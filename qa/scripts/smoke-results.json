@@ -13,7 +13,7 @@
     {
       "name": "trainer: Raise button gives feedback",
       "pass": true,
-      "detail": "✓ Đúng — AKo ở BTN: raise 100% / fold 0%"
+      "detail": "✓ Đúng — 96s ở SB: raise 100% / fold 0%"
     },
     {
       "name": "trainer: counter 1 after raise",
@@ -48,7 +48,7 @@
     {
       "name": "trainer: fold verdict consistent with freq (>=25% => correct)",
       "pass": true,
-      "detail": "✓ Đúng — K8o ở UTG: raise 0% / fold 100%"
+      "detail": "✓ Đúng — 42o ở CO: raise 0% / fold 100%"
     },
     {
       "name": "trainer: Space advances",
@@ -93,12 +93,12 @@
     {
       "name": "trainer: all positions unchecked still deals",
       "pass": true,
-      "detail": "Bạn ở BTN, mọi người fold tới bạn. 100bb."
+      "detail": "Bạn ở SB, mọi người fold tới bạn. 100bb."
     },
     {
       "name": "trainer: two distinct cards shown",
       "pass": true,
-      "detail": "4♦ A♥"
+      "detail": "Q♦ A♣"
     },
     {
       "name": "ranges: presets switch & % changes",
@@ -183,12 +183,12 @@
     {
       "name": "equity: default inputs",
       "pass": true,
-      "detail": "45.11% / 54.89% (205ms)"
+      "detail": "44.70% / 55.30% (206ms)"
     },
     {
       "name": "equity: AA vs KK on K72 board (KK ~91%)",
       "pass": true,
-      "detail": "8.59% / 91.41%"
+      "detail": "8.67% / 91.33%"
     },
     {
       "name": "equity: full 5-card board (KK 100%)",
@@ -198,7 +198,7 @@
     {
       "name": "equity: 4 players (exact + range)",
       "pass": true,
-      "detail": "51.39% / 15.55% / 19.70% / 13.36%"
+      "detail": "51.21% / 15.88% / 19.53% / 13.38%"
     },
     {
       "name": "equity: max 6 players (+ hidden)",
@@ -208,12 +208,17 @@
     {
       "name": "equity: empty middle player does not misalign results",
       "pass": false,
-      "detail": "P1..P6 = [41.51%, 15.65%, 17.47%, 10.05%, 15.32%, ]"
+      "detail": "P1..P6 = [41.41%, 15.80%, 17.34%, 10.13%, 15.32%, ]"
     },
     {
       "name": "equity: remove players down to 2",
+      "pass": true,
+      "detail": "inputs left: 2, rows: 4"
+    },
+    {
+      "name": "equity: removing a player clears/updates stale results",
       "pass": false,
-      "detail": "inputs left: 3, rows: 4"
+      "detail": "before [70.42%, 17.26%, 12.31%] -> after removing P2 (KsKh) row2 (now 2c7d) shows \"17.26%\""
     },
     {
       "name": "equity: invalid card \"AsXx\" -> error",
@@ -233,17 +238,17 @@
     {
       "name": "equity: same card in two hands -> error",
       "pass": true,
-      "detail": "Could not deal: ranges conflict with board/dead cards (578ms)"
+      "detail": "Could not deal: ranges conflict with board/dead cards (499ms)"
     },
     {
       "name": "equity: conflict detected quickly (<2s)",
       "pass": true,
-      "detail": "578ms"
+      "detail": "499ms"
     },
     {
       "name": "equity: hole card duplicated on board -> error",
       "pass": true,
-      "detail": "Could not deal: ranges conflict with board/dead cards (319ms)"
+      "detail": "Could not deal: ranges conflict with board/dead cards (674ms)"
     },
     {
       "name": "equity: duplicate card within board -> error",
@@ -253,27 +258,27 @@
     {
       "name": "equity: recovers after error",
       "pass": true,
-      "detail": "82.64% / 17.36%"
+      "detail": "82.59% / 17.41%"
     },
     {
       "name": "equity: range fully blocked (AA on AAA board) -> error",
       "pass": true,
-      "detail": "Could not deal: ranges conflict with board/dead cards (614ms)"
+      "detail": "Could not deal: ranges conflict with board/dead cards (657ms)"
     },
     {
       "name": "solver: 10bb solves",
       "pass": true,
-      "detail": "Effective stack: 10 bb; push 57.7% call 37.6%; EV của SB: -0.044 bb/hand (so với stack trước khi post blind).; 2462ms (incl. matrix build)"
+      "detail": "Effective stack: 10 bb; push 57.7% call 37.6%; EV của SB: -0.044 bb/hand (so với stack trước khi post blind).; 3165ms (incl. matrix build)"
     },
     {
       "name": "solver: 2bb solves",
       "pass": true,
-      "detail": "push 89.9% call 100%; EV của SB: +0.010 bb/hand (so với stack trước khi post blind).; 186ms"
+      "detail": "push 89.9% call 100%; EV của SB: +0.010 bb/hand (so với stack trước khi post blind).; 189ms"
     },
     {
       "name": "solver: 25bb solves",
       "pass": true,
-      "detail": "push 36% call 17.8%; EV của SB: -0.225 bb/hand (so với stack trước khi post blind).; 288ms"
+      "detail": "push 36% call 17.8%; EV của SB: -0.225 bb/hand (so với stack trước khi post blind).; 188ms"
     },
     {
       "name": "solver: push widens as stack shrinks (25<10<2)",

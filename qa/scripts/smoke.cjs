@@ -158,7 +158,7 @@ async function tab(page, name) {
     const err = await page.locator('p.error').count() ? await page.locator('p.error').textContent() : '';
     return { eqs, err };
   };
-  const inputsLoc = () => page.locator('.panel .row input.grow');
+  const inputsLoc = () => page.locator('.panel .row input.grow:not([placeholder])');
   let t0 = Date.now();
   let r = await runEq();
   const sum = (a) => a.filter(Boolean).reduce((s, x) => s + parseFloat(x), 0);
@@ -193,6 +193,16 @@ async function tab(page, name) {
   // remove extra players via ×
   while ((await page.locator('button.link.danger').count()) > 0) await page.locator('button.link.danger').last().click();
   rec('equity: remove players down to 2', (await inputsLoc().count()) === 2, 'inputs left: ' + (await inputsLoc().count()) + ', rows: ' + (await page.locator('.panel .row').count()));
+  // stale results after removing a player: run 3-way, remove P2, check P3's number moved to row 2 without recompute
+  await inputsLoc().nth(0).fill('AsAh');
+  await inputsLoc().nth(1).fill('KsKh');
+  await page.getByRole('button', { name: '+ Người chơi' }).click();
+  await inputsLoc().nth(2).fill('2c7d');
+  r = await runEq();
+  const before3 = r.eqs.slice();
+  await page.locator('button.link.danger').nth(1).click();
+  const after3 = await page.locator('.eq').allTextContents();
+  rec('equity: removing a player clears/updates stale results', !(after3[1] && after3[1] === before3[1]), `before [${before3.join(', ')}] -> after removing P2 (KsKh) row2 (now 2c7d) shows "${after3[1]}"`);
   // invalid cards
   await inputsLoc().nth(0).fill('AsXx');
   await inputsLoc().nth(1).fill('KsKh');
