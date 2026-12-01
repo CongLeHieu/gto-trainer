@@ -54,3 +54,16 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .field-row { display: flex; gap: 12px; }
 .payout-preview { margin: 4px 0 8px; }
 .settings-errors { padding-left: 18px; }
+/* ICM tab */
+.num-input { width: 96px; }
+.icm-table, .bf-matrix { border-collapse: collapse; margin: 8px 0; font-size: 14px; }
+.icm-table th, .icm-table td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+.icm-table th { color: var(--muted); font-weight: 500; font-size: 13px; }
+.icm-table tr.hero td, .bf-matrix tr.hero th { color: var(--accent); font-weight: 600; }
+.numc { text-align: right !important; font-variant-numeric: tabular-nums; }
+.eqc { font-weight: 600; }
+.bf-panel { margin-top: 16px; overflow-x: auto; }
+.bf-matrix th, .bf-matrix td { padding: 6px 8px; border: 1px solid var(--border); min-width: 48px; }
+.bf-matrix th { color: var(--muted); font-weight: 500; }
+.panel + .panel { margin-top: 16px; }
+.scroll-x { overflow-x: auto; }
