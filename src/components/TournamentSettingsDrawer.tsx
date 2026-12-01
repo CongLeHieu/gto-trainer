@@ -38,6 +38,8 @@ export default function SettingsDrawer({ initial, syncVersion, onClose, onSave }
   const seatsTouched = useRef(false);
   const dialogRef = useRef<HTMLElement>(null);
   const pasteTimer = useRef<number | undefined>(undefined);
+  // Only a click that both starts and ends on the backdrop closes the drawer (not a text selection dragged out of it).
+  const downOnBackdrop = useRef(false);
 
   const reset = useCallback((next: TournamentSettings) => {
     setS(next);
@@ -139,7 +141,9 @@ export default function SettingsDrawer({ initial, syncVersion, onClose, onSave }
   const seatMax = s.stacks?.length ?? s.tableSize;
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
+    <div className="drawer-backdrop"
+      onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget; }}
+      onClick={(e) => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false; }}>
       <aside ref={dialogRef} className="drawer" role="dialog" aria-modal="true" aria-label="Thiết lập giải đấu" onClick={(e) => e.stopPropagation()}>
         <div className="row">
           <h2 className="grow" style={{ margin: 0 }}>Thiết lập giải đấu</h2>

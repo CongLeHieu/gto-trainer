@@ -31,7 +31,7 @@ for (const r of results) {
   const ok = b == null ? null : b.max != null ? r.value <= b.max : r.value >= b.min;
   if (ok === false) failed++;
   const p = prev.get(r.id);
-  const delta = p ? (r.value - p) / p : null;
+  const delta = p != null && p !== 0 ? (r.value - p) / p : null;
   const worse = delta != null && (r.better === 'lower' ? delta > 0.1 : delta < -0.1);
   rows.push(`| ${r.id} | ${fmt(r.value)} ${r.unit} | ${b ? `${b.max != null ? '≤' : '≥'} ${fmt(limit)}` : 'n/a'} | ${fmt(p)} | ${delta == null ? '—' : `${delta > 0 ? '+' : ''}${(delta * 100).toFixed(1)}%${worse ? ' REGRESSION' : ''}`} | ${ok == null ? '—' : ok ? 'ok' : 'FAIL'} |`);
 }

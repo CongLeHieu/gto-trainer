@@ -553,7 +553,8 @@ export function validateSettings(s: TournamentSettings): string[] {
 // ---------------------------------------------------------------------------------------------
 // Serialization (localStorage / Supabase jsonb)
 //
-// Envelope: { v, updatedAt (ms since epoch), settings }. Since v2 generated payout tables are NOT stored
+// Envelope: { v, updatedAt (ms since epoch), ownerId?, settings }. ownerId (local copy only) is the account the copy
+// belongs to — null / missing for edits made while signed out (older v2 envelopes have none). Since v2 generated payout tables are NOT stored
 // (they are regenerated from payoutPreset + fieldSize + seats on load); custom tables are stored rounded to
 // 8 significant digits. v1 envelopes (no updatedAt, payouts always stored, no ICM fields) are migrated.
 // ---------------------------------------------------------------------------------------------
@@ -562,15 +563,17 @@ export const SETTINGS_VERSION = 2;
 /** Size limit for the remote copy (the DB rejects rows over 2 MB; custom tables are capped well below this). */
 export const MAX_SETTINGS_BYTES = 500000;
 
-export function serializeSettings(s: TournamentSettings, updatedAt: number = Date.now()): string {
+/** `ownerId` is only written for the local copy (undefined → omitted, e.g. for the account copy). */
+export function serializeSettings(s: TournamentSettings, updatedAt: number = Date.now(), ownerId?: string | null): string {
   const { payouts, ...rest } = s;
   const settings = s.payoutPreset === 'custom' && Array.isArray(payouts) ? { ...rest, payouts: payouts.map((x) => Number(x.toPrecision(8))) } : rest;
-  return JSON.stringify({ v: SETTINGS_VERSION, updatedAt, settings });
+  return JSON.stringify(ownerId === undefined ? { v: SETTINGS_VERSION, updatedAt, settings } : { v: SETTINGS_VERSION, updatedAt, ownerId, settings });
 }
 
 export type StoredSettings =
   | { kind: 'none' }
-  | { kind: 'ok'; settings: TournamentSettings; updatedAt: number }
+  /** ownerId: account the (local) copy belongs to; null = edited while signed out / unknown owner. */
+  | { kind: 'ok'; settings: TournamentSettings; updatedAt: number; ownerId?: string | null }
   | { kind: 'future'; version: number }
   | { kind: 'invalid' };
 
@@ -590,7 +593,7 @@ export function readStoredSettings(raw: unknown): StoredSettings {
     if (raw === null || raw === undefined) return { kind: 'none' };
     const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { kind: 'invalid' };
-    const { v, settings: s, updatedAt } = obj as { v?: unknown; settings?: unknown; updatedAt?: unknown };
+    const { v, settings: s, updatedAt, ownerId } = obj as { v?: unknown; settings?: unknown; updatedAt?: unknown; ownerId?: unknown };
     if (typeof v === 'number' && v > SETTINGS_VERSION) return { kind: 'future', version: v };
     if (v !== 1 && v !== SETTINGS_VERSION) return { kind: 'invalid' };
     if (!s || typeof s !== 'object' || Array.isArray(s)) return { kind: 'invalid' };
@@ -608,7 +611,7 @@ export function readStoredSettings(raw: unknown): StoredSettings {
       settings.payouts = presetPayouts(settings.payoutPreset, settings.fieldSize, settings.seats)!;
       settings.playersLeft = defaultPlayersLeft(settings);
     }
-    return { kind: 'ok', settings, updatedAt: isNum(updatedAt) ? updatedAt : 0 };
+    return { kind: 'ok', settings, updatedAt: isNum(updatedAt) ? updatedAt : 0, ownerId: typeof ownerId === 'string' && ownerId ? ownerId : null };
   } catch {
     return { kind: 'invalid' };
   }
@@ -620,15 +623,21 @@ export function deserializeSettings(raw: unknown): TournamentSettings | null {
   return r.kind === 'ok' ? r.settings : null;
 }
 
-export type SyncAction = 'pull' | 'push' | 'none' | 'blocked';
+export type SyncAction = 'pull' | 'push' | 'none' | 'blocked' | 'reset';
 
 /**
- * Sign-in / reload sync between the local copy and the account copy: the newer `updatedAt` wins.
+ * Sign-in / reload sync between the local copy and the account copy of user `userId`: the newer `updatedAt` wins.
+ *  - local copy owned by a DIFFERENT account → never push it: 'pull' the account copy if readable, otherwise
+ *    'reset' (replace the local copy with defaults; an unreadable / future account copy is still left alone);
  *  - remote written by a newer app version or unreadable → 'blocked' (never overwrite it automatically);
  *  - no remote row → 'push' the local copy (if there is one);
  *  - otherwise pull when the remote copy is newer (or there is no local copy), push when the local copy is newer.
+ * A local copy with no owner (edited while signed out) or owned by `userId` follows the newer-wins rules.
  */
-export function syncAction(local: StoredSettings, remote: StoredSettings): SyncAction {
+export function syncAction(local: StoredSettings, remote: StoredSettings, userId?: string): SyncAction {
+  if (local.kind === 'ok' && local.ownerId && userId !== undefined && local.ownerId !== userId) {
+    return remote.kind === 'ok' ? 'pull' : 'reset';
+  }
   if (remote.kind === 'future' || remote.kind === 'invalid') return 'blocked';
   if (remote.kind === 'none') return local.kind === 'ok' ? 'push' : 'none';
   if (local.kind !== 'ok' || remote.updatedAt > local.updatedAt) return 'pull';

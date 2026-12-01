@@ -54,6 +54,9 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
   const uploads = useRef<Promise<unknown>>(Promise.resolve());
   // The account copy was written by a newer app version: never overwrite it from here.
   const remoteFuture = useRef(false);
+  // Account the local copy is saved under (null while signed out). Read by save().
+  const userId = useRef<string | null>(user?.id ?? null);
+  userId.current = user?.id ?? null;
 
   const upload = useCallback((json: string) => {
     const run = uploads.current.then(() => saveTournamentSettings(JSON.parse(json)));
@@ -62,22 +65,45 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
   }, []);
 
   useEffect(() => {
+    // A new (or no) account: forget what the previous account's copy looked like.
+    remoteFuture.current = false;
+    // Signing out keeps the local copy owned by the previous account, so a different account never receives it.
     if (!user) return;
+    const uid = user.id;
     let cancelled = false;
     const seq = saveSeq.current;
     (async () => {
       try {
         const remote = readStoredSettings(await loadTournamentSettings());
-        if (cancelled || seq !== saveSeq.current) return;
+        if (cancelled) return;
+        // Record a newer-version account copy even when a local save raced the sync, so later saves leave it alone.
         remoteFuture.current = remote.kind === 'future';
-        const action = syncAction(local.current, remote);
+        if (seq !== saveSeq.current) return;
+        const action = syncAction(local.current, remote, uid);
         const l = local.current;
         if (action === 'pull' && remote.kind === 'ok') {
-          local.current = remote;
+          local.current = { ...remote, ownerId: uid };
           setSettings(remote.settings);
-          writeLocal(serializeSettings(remote.settings, remote.updatedAt));
+          writeLocal(serializeSettings(remote.settings, remote.updatedAt, uid));
           setSyncVersion((v) => v + 1);
-        } else if (action === 'push' && l.kind === 'ok') {
+          return;
+        }
+        if (action === 'reset') {
+          // The local copy belongs to another account and this account has no readable copy: start from defaults.
+          const d = defaultSettings();
+          local.current = { kind: 'ok', settings: d, updatedAt: 0, ownerId: uid };
+          setSettings(d);
+          writeLocal(serializeSettings(d, 0, uid));
+          setSyncVersion((v) => v + 1);
+          if (remote.kind !== 'none') console.warn('tournament settings: account copy is not readable here; not overwritten');
+          return;
+        }
+        // Unowned (signed-out) or own local copy: it now belongs to this account.
+        if (l.kind === 'ok' && l.ownerId !== uid) {
+          local.current = { ...l, ownerId: uid };
+          writeLocal(serializeSettings(l.settings, l.updatedAt, uid));
+        }
+        if (action === 'push' && l.kind === 'ok') {
           await upload(serializeSettings(l.settings, l.updatedAt));
         } else if (action === 'blocked') {
           console.warn(`tournament settings: account copy is ${remote.kind === 'future' ? 'from a newer app version' : 'unreadable'}; not overwritten`);
@@ -93,9 +119,10 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
     saveSeq.current++;
     const updatedAt = Date.now();
     const json = serializeSettings(s, updatedAt);
-    local.current = { kind: 'ok', settings: s, updatedAt };
+    const ownerId = userId.current;
+    local.current = { kind: 'ok', settings: s, updatedAt, ownerId };
     setSettings(s);
-    writeLocal(json);
+    writeLocal(serializeSettings(s, updatedAt, ownerId));
     if (json.length > MAX_SETTINGS_BYTES) return 'Đã lưu trên máy này; thiết lập quá lớn để lưu lên tài khoản';
     if (remoteFuture.current) return 'Đã lưu trên máy này; bản trên tài khoản do phiên bản mới hơn của ứng dụng lưu nên không bị ghi đè';
     try {

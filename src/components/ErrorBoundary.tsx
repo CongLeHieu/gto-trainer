@@ -20,7 +20,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; onReset?: ()
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div className="card error" role="alert">
+      <div className="panel error" role="alert">
         <p>Đã xảy ra lỗi: {this.state.error.message}</p>
         <button onClick={this.reset}>Thử lại</button>
       </div>

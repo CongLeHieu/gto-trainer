@@ -275,3 +275,35 @@ describe('sync decision (R-3, R-4, R-5)', () => {
     expect(syncAction(okAt(5), { kind: 'invalid' })).toBe('blocked');
   });
 });
+
+describe('sync decision: local copy owner (account switch)', () => {
+  const at = (updatedAt: number, ownerId?: string | null) => ({ kind: 'ok' as const, settings: defaultSettings(), updatedAt, ownerId });
+  it('ownerId round-trips in the local envelope; v2 envelopes without it read as unowned', () => {
+    expect(readStoredSettings(serializeSettings(defaultSettings(), 7, 'u1'))).toMatchObject({ kind: 'ok', updatedAt: 7, ownerId: 'u1' });
+    expect(readStoredSettings(serializeSettings(defaultSettings(), 7, null))).toMatchObject({ kind: 'ok', ownerId: null });
+    expect(readStoredSettings(serializeSettings(defaultSettings(), 7))).toMatchObject({ kind: 'ok', ownerId: null });
+    expect(JSON.parse(serializeSettings(defaultSettings(), 7))).not.toHaveProperty('ownerId');
+    expect(readStoredSettings({ v: 2, updatedAt: 1, ownerId: 5, settings: JSON.parse(serializeSettings(defaultSettings())).settings }))
+      .toMatchObject({ kind: 'ok', ownerId: null });
+  });
+  it('unowned (signed-out) local copy: newer wins, push allowed', () => {
+    expect(syncAction(at(20, null), at(10), 'U')).toBe('push');
+    expect(syncAction(at(20, null), { kind: 'none' }, 'U')).toBe('push');
+    expect(syncAction(at(10, null), at(20), 'U')).toBe('pull');
+    expect(syncAction(at(10), at(10), 'U')).toBe('none');
+  });
+  it('local copy owned by the same account: newer wins, push allowed', () => {
+    expect(syncAction(at(20, 'U'), at(10), 'U')).toBe('push');
+    expect(syncAction(at(20, 'U'), { kind: 'none' }, 'U')).toBe('push');
+    expect(syncAction(at(10, 'U'), at(20), 'U')).toBe('pull');
+    expect(syncAction(at(5, 'U'), { kind: 'future', version: 9 }, 'U')).toBe('blocked');
+  });
+  it('local copy owned by another account is never pushed: pull the account copy, else reset to defaults', () => {
+    expect(syncAction(at(20, 'V'), at(10), 'U')).toBe('pull');
+    expect(syncAction(at(5, 'V'), at(10), 'U')).toBe('pull');
+    expect(syncAction(at(20, 'V'), at(20), 'U')).toBe('pull');
+    expect(syncAction(at(20, 'V'), { kind: 'none' }, 'U')).toBe('reset');
+    expect(syncAction(at(20, 'V'), { kind: 'future', version: 9 }, 'U')).toBe('reset');
+    expect(syncAction(at(20, 'V'), { kind: 'invalid' }, 'U')).toBe('reset');
+  });
+});
