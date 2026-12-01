@@ -38,7 +38,7 @@ Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, 
 - API tokens for api.vercel.com and api.supabase.com are injected by the session's network proxy (never put them in files; CLIs that require a token can be given the placeholder `proxy-injected`).
 
 ## Release procedure (when the user asks for an update)
-1. Work on a branch (`feat/...` or `fix/...`), never directly on `main`.
+1. Work on a branch (`feat/...`, `fix/...`, `docs/...`), never directly on `main`: the GitHub ruleset `protect-main` rejects direct pushes, force pushes and deletion, and requires a PR whose `build` check is green (no bypass). Even docs-only changes go through a PR.
 2. Required checks (above) + `/qa-round` for non-trivial changes; CI on the branch must be green.
 3. If `supabase/schema.sql` changed: apply it to the Supabase project via the Management API (`POST /v1/projects/<ref>/database/query`); it must be idempotent, and every table/view needs explicit GRANTs to `authenticated` (Supabase does not auto-grant). Verify with a rolled-back transaction that impersonates two users (own rows visible, other user's rows not).
 4. Merge into `main` and push. Vercel is linked to the GitHub repo (production branch `main`), so the push deploys production automatically; every other pushed branch gets a preview deployment. Wait for the production deployment to be READY (Vercel API `GET /v6/deployments?projectId=prj_xCZrWC23YHSaLqIKDD6fnQirFMPe&target=production&limit=1`, teamId `team_6N1HFUy2dkaSAzydbKQ3qtz4`).
