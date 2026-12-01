@@ -1,6 +1,6 @@
 # Roadmap
 
-Goal: a **tournament-first (MTT)** GTO study app with four pillars — **Study**, **Practice vs bot**, **Post-practice analysis**, **Hand analysis** — personalized to the player's own tournaments and leaks, on free hosting (static site + Supabase). Own design and naming; functionality inspired by commercial GTO study tools, nothing copied.
+Goal: functional parity with the leading commercial GTO study platform, tournament-first (see docs/PARITY.md) — a **tournament-first (MTT)** GTO study app with four pillars — **Study**, **Practice vs bot**, **Post-practice analysis**, **Hand analysis** — personalized to the player's own tournaments and leaks, on free hosting (static site + Supabase). Own design and naming; functionality inspired by commercial GTO study tools, nothing copied.
 
 Cash-game specific content is out of scope. Shared fundamentals (ranges, equity, evaluator, solvers, board texture, blockers) stay and are reused.
 
@@ -102,3 +102,21 @@ Order of attack: shrink the game → faster algorithm → faster runtime → nev
    - Offline batch-solving of standard spots (common stacks × common flops) with GitHub Actions minutes, published as static files on the CDN.
    - Free-tier budgets to watch: Supabase 500 MB DB / 1 GB storage, Vercel 100 GB bandwidth. If exceeded: Cloudflare R2 (10 GB free, no egress fees) for the solution library.
 5. **App performance**: lazy-load heavy modules (done for the equity matrix), code-split per tab, keep all heavy maths in workers.
+
+## Brand identity (later — user request)
+Build our own, fully distinct brand and apply it consistently across the whole app (nothing resembling any existing poker tool):
+- Name (proposals for the user to choose; check availability of domain and trademarks before committing), tagline.
+- Logo + app icon/favicon (SVG, light/dark), social/OG image.
+- Design system: color tokens (incl. raise/call/fold/all-in action colors, color-blind safe, light + dark), typography, spacing, radii, iconography, motion.
+- Component library restyled on the tokens (buttons, tabs, grids, cards, drawers, charts, tables).
+- Voice & copy guide (Vietnamese + standard English poker terms).
+- Apply everywhere: app UI, page title/meta, emails (Supabase auth templates), README, docs.
+Planned after Phase 2 core items; owner: ux-critic (audit) + developer (implementation); user approves the name and logo.
+
+## Solution library ("solution factory")
+Policy: docs/SOURCES.md (own computed solutions + facts only; external material is validation-only).
+1. Grid definition: formats × stack depths (10–60bb) × positions × ante types × ICM stages (standard payout presets).
+2. Offline batch solving (GitHub Actions or the user's PC), quantized + compressed output with metadata (solver version, settings, exploitability).
+3. Storage: static files on the CDN for the standard grid; Supabase Storage for community-solved custom spots.
+4. App lookup order: local IndexedDB cache → library file → shared cache → solve in browser.
+5. Quality gates + poker-critic spot checks against published references.

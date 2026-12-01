@@ -5,3 +5,4 @@ dist
 *.tsbuildinfo
 .vercel
 .env*
+qa/scripts/*-results.json

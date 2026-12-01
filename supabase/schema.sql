@@ -71,3 +71,35 @@ revoke all on public.ranges, public.drill_results, public.drill_stats from authe
 grant select, insert, update, delete on public.ranges to authenticated;
 grant select, insert on public.drill_results to authenticated;
 grant select on public.drill_stats to authenticated;
+
+-- ---------------------------------------------------------------------------------------------
+-- B-1: tournament settings (one row per user). Idempotent.
+-- settings = { v: <version>, updatedAt, settings: TournamentSettings } (validated client-side in src/lib/tournament.ts).
+create table if not exists public.tournament_settings (
+  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  settings jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.tournament_settings enable row level security;
+
+drop policy if exists "own tournament settings" on public.tournament_settings;
+create policy "own tournament settings" on public.tournament_settings
+  for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- Shape / size check, defined only here (added when missing, for new and existing tables). The client caps the
+-- account copy at MAX_SETTINGS_BYTES = 500,000 characters (src/lib/tournament.ts); 2 MB is the server-side backstop.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.tournament_settings'::regclass and conname = 'tournament_settings_settings_check'
+  ) then
+    alter table public.tournament_settings add constraint tournament_settings_settings_check
+      check (jsonb_typeof(settings) = 'object' and octet_length(settings::text) <= 2000000) not valid;
+  end if;
+end $$;
+
+revoke all on public.tournament_settings from anon;
+revoke all on public.tournament_settings from authenticated;
+grant select, insert, update, delete on public.tournament_settings to authenticated;

@@ -1,0 +1,34 @@
+# Feature parity target (tournament-first)
+
+Goal (user): functional parity with the leading commercial GTO study platform, focused on tournaments.
+Rules: functionality only — own name, own visual design, own copy and our own computed solutions. No copied branding, layouts, assets, text or solution data.
+Feature list below is from public descriptions/reviews; verify details before building. Status: ✅ done · 🟡 partial · ⬜ not started.
+
+| Area | Capability (MTT focus) | Our item | Status |
+|---|---|---|---|
+| **Study** | Preflop solution browser for every node (RFI, vs open, vs 3bet, BvB, SB complete), by stack depth 10–100bb, antes | Phase 3 | ⬜ |
+| | Strategy / Ranges / EV / Equity views, 13×13 action-mix grid, per-hand combo breakdown, hand-class filters | B-5, Phase 3–4 | 🟡 (RFI grid only) |
+| | ICM & final-table solutions (custom stacks + payouts), chipEV vs ICM compare, bubble factors | B-2, B-3, B-5 | ⬜ |
+| | PKO / bounty solutions | B-3 | ⬜ |
+| | Postflop solutions (flop/turn/river), board texture, hand categories, draws, blockers | Phase 4 | ⬜ |
+| | Aggregated flop reports (strategy across all flops by texture) | Phase 4 | ⬜ |
+| | Custom solving in-app (own engine, WASM) incl. ICM terminal payoffs | Phase 4 | ⬜ |
+| | Pre-solved solution library for standard MTT spots (own solution factory, docs/SOURCES.md) | Solution factory (ROADMAP) | ⬜ |
+| | Node-locking (force a strategy, re-solve) | Phase 4+ | ⬜ |
+| | Range builder (build a range, compare to solution, scored) | Ranges tab → Phase 3 | 🟡 |
+| | Equity calculator | Equity tab | ✅ |
+| | Push/fold Nash charts | Solver tab → B-3/B-4 | 🟡 (HU only) |
+| **Practice** | Spot drills, full-hand vs bot, street drills | T-1…T-11, Phase 5 | 🟡 (RFI drill) |
+| | Difficulty levels, RNG mixed strategies, timebank, multi-table | T-2, T-3, T-5, T-12 | ⬜ |
+| | EV-loss scoring + accuracy score per hand/session | T-1, T-4 | ⬜ |
+| | Custom saved drills, spot filters by format/position/stack | T-9 | ⬜ |
+| | Tournament run simulation (rising blinds, ICM, PKO) | T-7 | ⬜ |
+| **Analyze** | Hand history upload (GG, PokerStars…), per-decision EV loss, accuracy score, filters, replay | Phase 7 | ⬜ |
+| | Leak reports, trends, personalized drill queue | T-8, Phase 6 | ⬜ |
+| **Platform** | Tournament settings & presets (formats, payouts, antes) | B-1 | 🟡 (in QA) |
+| | Accounts, saved ranges/drills/history | Supabase | ✅ basic |
+| | Mobile-friendly UI, keyboard shortcuts, fast loading | ongoing | 🟡 |
+| | Own brand identity (name, logo, design system) applied app-wide | Brand (ROADMAP) | ⬜ |
+| Deferred | Spin & Go, Mystery Bounty, cash games, PLO, multiplayer arena | — | — |
+
+The product-manager uses this table to pick work and updates Status when items ship; the player agent judges the app against it.

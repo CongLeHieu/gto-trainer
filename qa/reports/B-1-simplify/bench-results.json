@@ -1,0 +1,337 @@
+[
+  {
+    "id": "evaluator.7card",
+    "value": 6578154.311330548,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "checksum 2"
+  },
+  {
+    "id": "equity.2way.hand-vs-range",
+    "value": 1380377.633774327,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "50000 samples, 36.2 ms"
+  },
+  {
+    "id": "equity.6way.ranges",
+    "value": 236779.8246920061,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "20000 samples, 84.5 ms"
+  },
+  {
+    "id": "pushfold.matrix.load",
+    "value": 5.646093000000292,
+    "unit": "ms",
+    "better": "lower",
+    "note": "169x169 + blocking weights"
+  },
+  {
+    "id": "pushfold.matrix.retained",
+    "value": 0.0989227294921875,
+    "unit": "MB",
+    "better": "lower",
+    "note": "needs --expose-gc"
+  },
+  {
+    "id": "pushfold.solve.5bb",
+    "value": 904.9502159999997,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.10bb",
+    "value": 1165.9023120000002,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.20bb",
+    "value": 953.1476500000008,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.40bb",
+    "value": 994.8191790000019,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "payouts.generate.top20.N10",
+    "value": 0.00903900000048452,
+    "unit": "ms",
+    "better": "lower",
+    "note": "3 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100",
+    "value": 0.0061569999998027924,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20 places"
+  },
+  {
+    "id": "payouts.generate.top20.N1000",
+    "value": 0.029470000001310837,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 places"
+  },
+  {
+    "id": "payouts.generate.top20.N10000",
+    "value": 0.2602489999990212,
+    "unit": "ms",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100000",
+    "value": 2.57629100000122,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.json.size.N10000",
+    "value": 0.349609375,
+    "unit": "KB",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "settings.validate.N10000",
+    "value": 0.1368979999970179,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N10000",
+    "value": 0.002510999998776242,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N10000",
+    "value": 0.09030800000255113,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N10000",
+    "value": 0.026886999999987893,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.json.size.N100000",
+    "value": 0.3515625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.validate.N100000",
+    "value": 0.28612599999905797,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N100000",
+    "value": 0.001839000000472879,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N100000",
+    "value": 0.27794899999935296,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N100000",
+    "value": 0.27763799999956973,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "payouts.parsePaste.10k-lines",
+    "value": 3.424231000000873,
+    "unit": "ms",
+    "better": "lower",
+    "note": "128 KB text, per keystroke"
+  },
+  {
+    "id": "bundle.TournamentSettingsDrawer.js.raw",
+    "value": 10.5888671875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.TournamentSettingsDrawer.js.gzip",
+    "value": 3.5986328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-matrix.js.raw",
+    "value": 83.2890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-matrix.js.gzip",
+    "value": 37.1728515625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.css.raw",
+    "value": 3.6279296875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.css.gzip",
+    "value": 1.3935546875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.js.raw",
+    "value": 177.3837890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.js.gzip",
+    "value": 59.216796875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.worker.js.raw",
+    "value": 4.890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.worker.js.gzip",
+    "value": 2.392578125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "app.firstLoad.tti",
+    "value": 117.1000000005588,
+    "unit": "ms",
+    "better": "lower",
+    "note": "nav start → header rendered"
+  },
+  {
+    "id": "app.firstLoad.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Trainer.tti",
+    "value": 55.40000000037253,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Trainer.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Ranges.tti",
+    "value": 57.700000000186265,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Ranges.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Equity.tti",
+    "value": 47.90000000037253,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Equity.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.PushFoldSolver.tti",
+    "value": 37.10000000055879,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.PushFoldSolver.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.worker.startup",
+    "value": 14,
+    "unit": "ms",
+    "better": "lower",
+    "note": "new Worker → first reply"
+  },
+  {
+    "id": "app.pushfold.coldSolve",
+    "value": 858.1000000005588,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10bb, incl. matrix chunk"
+  },
+  {
+    "id": "app.settings.drawerOpen",
+    "value": 58.299999999813735,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.settings.type100k.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "6 keystrokes, top20"
+  },
+  {
+    "id": "app.settings.storage100k",
+    "value": 0.3515625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "localStorage value"
+  },
+  {
+    "id": "app.firstLoad.tti.saved100k",
+    "value": 74.20000000018626,
+    "unit": "ms",
+    "better": "lower",
+    "note": "reload with 100k-field settings saved"
+  }
+]

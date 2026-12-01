@@ -29,7 +29,7 @@ input[type=range] { flex: 1; min-width: 120px; }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
 .muted { color: var(--muted); } .small { font-size: 13px; }
-.error { color: var(--raise); } .ok { color: var(--accent); } .severe { font-weight: bold; }
+.error { color: var(--raise); } .ok { color: var(--accent); } .warn { color: #e0b040; } .severe { font-weight: bold; }
 .list { list-style: none; padding: 0; margin: 0; } .list li { padding: 3px 0; }
 table { border-collapse: collapse; margin-top: 8px; } td, th { padding: 3px 12px 3px 0; text-align: left; }
 
@@ -43,3 +43,14 @@ table { border-collapse: collapse; margin-top: 8px; } td, th { padding: 3px 12px
 .hand { display: flex; gap: 10px; margin: 16px 0; }
 .card { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 88px; background: #f4f4f4; border-radius: 8px; font-size: 28px; font-weight: 700; box-shadow: 0 2px 6px #0008; }
 .card.s0 { color: #1a7f37; } .card.s1 { color: #1f6feb; } .card.s2 { color: #cf222e; } .card.s3 { color: #111; }
+
+/* Tournament settings drawer */
+.settings-btn { font-size: 13px; }
+select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.drawer-backdrop { position: fixed; inset: 0; background: #0009; z-index: 50; display: flex; justify-content: flex-end; }
+.drawer { width: min(440px, 100%); height: 100%; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); padding: 16px 20px 24px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 13px; color: var(--muted); flex: 1; min-width: 0; }
+.field select, .field input, .field textarea { color: var(--text); font-size: 14px; min-width: 0; }
+.field-row { display: flex; gap: 12px; }
+.payout-preview { margin: 4px 0 8px; }
+.settings-errors { padding-left: 18px; }
