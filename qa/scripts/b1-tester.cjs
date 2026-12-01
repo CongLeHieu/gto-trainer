@@ -21,7 +21,7 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   const drawer = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
   const saveBtn = drawer.getByRole('button', { name: 'Lưu' });
   const errList = async () => (await drawer.locator('.settings-errors li').allTextContents());
-  const preview = async () => (await drawer.locator('.payout-preview').count()) ? drawer.locator('.payout-preview').textContent() : '';
+  const preview = async () => { try { await drawer.locator('.payout-preview').first().waitFor({ timeout: 5000 }); } catch { return ''; } return drawer.locator('.payout-preview').first().textContent(); };
   const counter = async () => (await page.locator('p.small', { hasText: 'Phiên này' }).textContent()).trim();
 
   // ---- every site preset loads valid, header summary

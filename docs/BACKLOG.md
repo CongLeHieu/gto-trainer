@@ -32,6 +32,8 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | T-7 | Trainer: tournament run mode (rising blinds, changing stacks, $EV) | feature | user + docs/TRAINER.md | med | 3 |
 | T-8 | Trainer: leak profile + spaced repetition + daily plan | feature | user + docs/TRAINER.md | high | 6 |
 | T-9 | Trainer: custom saved/shareable drills | feature | user + docs/TRAINER.md | med | 3 |
+| B-16 | Custom payouts: clearing the paste box shows no error and Save keeps the old table (T-10, B-1 verify) | bug | QA B-1 | low | — |
+| B-17 | Payout preview rounds tiny paid share to 0.00% (show <0.01%) (T-11) | polish | QA B-1 | low | — |
 | B-7 | rangeToString exports freq < 0.005 as 0.00 (lost on re-import) | bug | QA r1 O-1 | low | — |
 | B-8 | parseFreq accepts 0x1 / 0b1 / 1e0 | bug | QA r1 O-2 | low | — |
 | B-9 | Range-parse and equity errors are in English | polish | QA r1 O-3 | low | — |
