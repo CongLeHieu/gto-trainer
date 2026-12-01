@@ -4,6 +4,7 @@ const { chromium } = require('playwright');
 const BASE = process.argv[2] || 'http://localhost:4173/';
 const SHOTS = process.env.SHOTS || '/tmp';
 const results = [];
+const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field")][normalize-space(text()[1])="${label}"]`).locator('select,input,textarea').first();
 const rec = (name, pass, detail = '') => { results.push({ name, pass, detail }); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`); };
 
 (async () => {
@@ -31,13 +32,13 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
     rec(`preset ${id}: no validation errors, Save enabled`, errs.length === 0 && !(await saveBtn.isDisabled()), errs.join('; '));
   }
   await drawer.getByLabel('Site preset').selectOption('wpt');
-  rec('preset wpt: classic ante 0.125', (await drawer.getByLabel('Ante', { exact: true }).inputValue()) === 'classic' && (await drawer.getByLabel('Mức ante (bb)').inputValue()) === '0.125');
+  rec('preset wpt: classic ante 0.125', (await fld(drawer, 'Ante').inputValue()) === 'classic' && (await drawer.getByLabel('Mức ante (bb)').inputValue()) === '0.125');
   rec('preset wpt: 500 entries, top12.5 -> 63 places', /^63 giải/.test(await preview()), await preview());
 
   // ---- payout presets for each field size
   await drawer.getByLabel('Site preset').selectOption('gg');
   for (const n of ['9', '18', '45', '100', '10000']) {
-    await drawer.getByLabel('Số người chơi', { exact: true }).selectOption(n);
+    await fld(drawer, 'Số người chơi').selectOption(n);
     for (const pp of ['top10', 'top12_5', 'top15', 'top20', 'winnerHeavy', 'flat']) {
       await drawer.getByLabel('Trả thưởng').selectOption(pp);
       const errs = await errList();
@@ -45,12 +46,12 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
     }
   }
   rec('payout presets x field sizes (30 combos) all valid', !results.some((r) => !r.pass && r.name.startsWith('payout ')));
-  await drawer.getByLabel('Số người chơi', { exact: true }).selectOption('9');
+  await fld(drawer, 'Số người chơi').selectOption('9');
   await drawer.getByLabel('Trả thưởng').selectOption('top15');
   rec('9 players top15 -> 3 places', /^3 giải/.test(await preview()), await preview());
 
   // ---- custom field size
-  await drawer.getByLabel('Số người chơi', { exact: true }).selectOption('custom');
+  await fld(drawer, 'Số người chơi').selectOption('custom');
   const nInput = drawer.getByLabel('Nhập số người');
   await nInput.fill('1');
   rec('field size 1 -> error', (await errList()).some((e) => e.startsWith('Số người chơi phải là số nguyên từ 2')), (await errList()).join('; '));
@@ -104,7 +105,7 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   await drawer.getByLabel('Loại giải').selectOption('freezeout');
 
   // ---- other validation messages
-  await drawer.getByLabel('Ante', { exact: true }).selectOption('bb');
+  await fld(drawer, 'Ante').selectOption('bb');
   await drawer.getByLabel('Mức ante (bb)').fill('3');
   rec('ante 3bb -> error', (await errList()).includes('Mức ante phải lớn hơn 0 và không quá 2bb'));
   await drawer.getByLabel('Mức ante (bb)').fill('1');
@@ -178,7 +179,7 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   await drawer.getByLabel('Số ghế mỗi bàn').selectOption('6');
   await drawer.getByLabel('Loại giải').selectOption('ko');
   await drawer.getByLabel('Tốc độ').selectOption('hyper');
-  await drawer.getByLabel('Số người chơi', { exact: true }).selectOption('custom');
+  await fld(drawer, 'Số người chơi').selectOption('custom');
   await drawer.getByLabel('Nhập số người').fill('777');
   await drawer.getByLabel('Trả thưởng').selectOption('winnerHeavy');
   await drawer.getByLabel('Giai đoạn').selectOption('ftBubble');
