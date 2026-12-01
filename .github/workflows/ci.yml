@@ -1,12 +1,35 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
 jobs:
+  # Job name "build" is the required status check in the protect-main ruleset — keep it.
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npx tsc -p .
       - run: npm test
       - run: npm run build
+      # Browser smoke test of every tab against the production build (no install of playwright into package.json:
+      # local dev uses the machine's preinstalled Playwright).
+      - name: Install Playwright (CI only)
+        run: npm i --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Smoke test (vite preview)
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          npx --yes wait-on@8 -t 30000 http://localhost:4173/
+          node qa/scripts/smoke.cjs http://localhost:4173/
+      - name: Upload smoke results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: smoke-results, path: qa/scripts/smoke-results.json, retention-days: 7 }

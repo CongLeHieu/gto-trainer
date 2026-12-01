@@ -303,4 +303,5 @@ async function tab(page, name) {
   const failed = results.filter((x) => !x.pass);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   require('fs').writeFileSync(__dirname + '/smoke-results.json', JSON.stringify({ results, errors }, null, 2));
+  process.exitCode = failed.length ? 1 : 0;
 })().catch((e) => { console.error('SCRIPT ERROR', e); process.exit(2); });
