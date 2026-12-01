@@ -57,3 +57,25 @@ export async function drillStats(): Promise<{ position: string; total: number; c
   if (error) throw error;
   return data ?? [];
 }
+
+/** Tournament settings row for the signed-in user (raw jsonb; validate with deserializeSettings). null = none saved / not signed in. */
+export async function loadTournamentSettings(): Promise<unknown | null> {
+  if (!supabase) return null;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return null;
+  const { data, error } = await supabase.from('tournament_settings').select('settings').eq('user_id', session.user.id).maybeSingle();
+  if (error) throw error;
+  return data?.settings ?? null;
+}
+
+/** Upserts the signed-in user's tournament settings. Returns false when not signed in / no Supabase. */
+export async function saveTournamentSettings(settings: unknown): Promise<boolean> {
+  if (!supabase) return false;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return false;
+  const { error } = await supabase
+    .from('tournament_settings')
+    .upsert({ user_id: session.user.id, settings, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+  if (error) throw error;
+  return true;
+}
