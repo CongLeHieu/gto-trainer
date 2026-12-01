@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fmt } from './common.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const round = process.argv[2];
@@ -22,7 +23,6 @@ const prevFile = readdirSync(reports)
   .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
 const prev = new Map(prevFile ? read(prevFile).map((r) => [r.id, r.value]) : []);
 
-const fmt = (v) => (v == null ? '—' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(Math.abs(v) < 1 ? 3 : 2));
 let failed = 0;
 const rows = [];
 for (const r of results) {

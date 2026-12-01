@@ -2,6 +2,7 @@
 // Each benchmark records one headline metric; bench/check.mjs compares it with bench/budgets.json.
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { createRecorder, median } from './common.mjs';
 
 export type Unit = 'ms' | 'ops/s' | 'MB' | 'KB';
 export interface BenchResult {
@@ -13,13 +14,8 @@ export interface BenchResult {
   note?: string;
 }
 
-const results: BenchResult[] = [];
-
-export function record(r: BenchResult) {
-  results.push(r);
-  const v = r.value >= 100 ? Math.round(r.value).toLocaleString('en-US') : r.value.toFixed(r.value < 1 ? 4 : 2);
-  console.log(`${r.id.padEnd(44)} ${v.padStart(14)} ${r.unit}${r.note ? `  (${r.note})` : ''}`);
-}
+const { results, record } = createRecorder();
+export { record };
 
 /** Median wall time (ms) of `runs` calls after `warmup` calls. */
 export function timeMs(fn: () => unknown, runs = 5, warmup = 1): number {
@@ -30,8 +26,7 @@ export function timeMs(fn: () => unknown, runs = 5, warmup = 1): number {
     fn();
     t.push(performance.now() - s);
   }
-  t.sort((a, b) => a - b);
-  return t[t.length >> 1];
+  return median(t);
 }
 
 /** Heap growth (MB) retained by the value returned from `fn` (needs node --expose-gc for accuracy). */

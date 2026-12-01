@@ -9,6 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { createRecorder, median } from './common.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -16,12 +17,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 4176;
 const BASE = `http://localhost:${PORT}/`;
 const RUNS = 3;
-const results = [];
-const record = (r) => {
-  results.push(r);
-  console.log(`${r.id.padEnd(44)} ${(r.value >= 100 ? Math.round(r.value).toLocaleString('en-US') : r.value.toFixed(2)).padStart(12)} ${r.unit}${r.note ? `  (${r.note})` : ''}`);
-};
-const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+const { results, record } = createRecorder();
 
 // --- Bundle sizes per chunk (hash stripped from the id so runs are comparable) ------------------
 const OUT_DIR = 'bench/results/dist';
@@ -122,7 +118,7 @@ async function main() {
     await drawer.getByText(/20000 giải/).waitFor();
     keyTbt.push(await tbtSince(page, t3));
     await drawer.getByRole('button', { name: 'Lưu', exact: true }).click();
-    bigStorageKB = await page.evaluate(() => (localStorage.getItem('gto.tournamentSettings') || '').length / 1024);
+    bigStorageKB = await page.evaluate(() => (localStorage.getItem('gto.tournamentSettings:anon') || '').length / 1024);
 
     // Reload with the 100k-field settings in localStorage (readLocal parses + validates on startup).
     await page.reload();

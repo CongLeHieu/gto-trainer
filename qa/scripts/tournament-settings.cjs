@@ -51,11 +51,11 @@ const rec = (name, pass, detail = '') => { if (!pass) failed++; console.log(`${p
 
   await page.reload();
   rec('settings persist after reload', /PokerStars · 9-max · Freezeout/.test(await btn.textContent()), await btn.textContent());
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('gto.tournamentSettings')));
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('gto.tournamentSettings:anon')));
   rec('localStorage holds custom payouts', JSON.stringify(stored.settings.payouts) === '[0.5,0.3,0.2]', JSON.stringify(stored.settings.payouts));
 
   // Corrupt storage falls back to defaults
-  await page.evaluate(() => localStorage.setItem('gto.tournamentSettings', '{"v":1,"settings":{"payouts":[2]}}'));
+  await page.evaluate(() => localStorage.setItem('gto.tournamentSettings:anon', '{"v":1,"settings":{"payouts":[2]}}'));
   await page.reload();
   rec('invalid stored settings fall back to default', /GGPoker · 8-max · PKO/.test(await btn.textContent()));
 

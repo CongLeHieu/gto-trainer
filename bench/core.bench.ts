@@ -72,10 +72,10 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
   for (const n of [10_000, 100_000]) {
     // Worst preset (top20 = most places) at a field size the user can type (MAX_FIELD_SIZE = 100k).
     const s = withFieldSize({ ...sitePreset('gg'), payoutPreset: 'top20' }, n);
-    const json = serializeSettings(s);
+    const json = JSON.stringify(serializeSettings(s));
     record({ id: `settings.json.size.N${n}`, value: json.length / 1024, unit: 'KB', better: 'lower', note: `${s.payouts.length} places` });
     record({ id: `settings.validate.N${n}`, value: timeMs(() => validateSettings(s), 9, 2), unit: 'ms', better: 'lower' });
-    record({ id: `settings.serialize.N${n}`, value: timeMs(() => serializeSettings(s), 9, 2), unit: 'ms', better: 'lower' });
+    record({ id: `settings.serialize.N${n}`, value: timeMs(() => JSON.stringify(serializeSettings(s)), 9, 2), unit: 'ms', better: 'lower' });
     record({ id: `settings.deserialize.N${n}`, value: timeMs(() => deserializeSettings(json), 9, 2), unit: 'ms', better: 'lower', note: 'JSON.parse + validate (startup readLocal)' });
     // One keystroke in the custom field-size input = withFieldSize + validateSettings on the drawer render.
     record({ id: `settings.keystroke.N${n}`, value: timeMs(() => validateSettings(withFieldSize(s, n - 1)), 9, 2), unit: 'ms', better: 'lower' });

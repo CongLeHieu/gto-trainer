@@ -218,10 +218,10 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   await saveBtn.click();
 
   // ---- storage edge cases
-  await page.evaluate(() => localStorage.setItem('gto.tournamentSettings', 'not json'));
+  await page.evaluate(() => localStorage.setItem('gto.tournamentSettings:anon', 'not json'));
   await page.reload();
   rec('garbage localStorage -> default, no crash', /GGPoker · 8-max · PKO/.test(await btn.textContent()));
-  await page.evaluate(() => localStorage.setItem('gto.tournamentSettings', JSON.stringify({ v: 2, settings: {} })));
+  await page.evaluate(() => localStorage.setItem('gto.tournamentSettings:anon', JSON.stringify({ v: 2, settings: {} })));
   await page.reload();
   rec('future version -> default', /GGPoker/.test(await btn.textContent()));
 
