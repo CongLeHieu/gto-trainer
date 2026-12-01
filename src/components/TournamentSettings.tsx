@@ -4,33 +4,30 @@ import {
   defaultSettings, MAX_SETTINGS_BYTES, readStoredSettings, serializeSettings, StoredSettings, summarize, syncAction,
   TournamentSettings,
 } from '../lib/tournament';
+import { KeyValueStore, loadAccountCopy, migrateLegacyCopy, readLocalCopy, storageKey } from '../lib/settingsStorage';
 import { loadTournamentSettings, saveTournamentSettings } from '../lib/db';
 import { ErrorBoundary } from './ErrorBoundary';
 
-// The drawer (form UI, labels, paste parser wiring) is only needed when the user opens it.
+// The form (inputs, labels, paste parser wiring) is only needed when the user opens the dialog.
 const loadDrawer = () => import('./TournamentSettingsDrawer');
 const SettingsDrawer = lazy(loadDrawer);
 
-export const STORAGE_KEY = 'gto.tournamentSettings';
-
-function readLocal(): StoredSettings {
-  try {
-    return readStoredSettings(localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return { kind: 'invalid' };
-  }
-}
-
-function writeLocal(json: string) {
-  try { localStorage.setItem(STORAGE_KEY, json); } catch { /* storage full / disabled: keep in memory */ }
-}
+/** localStorage that never throws (storage disabled / full: the app keeps working in memory). */
+const browserStore: KeyValueStore = {
+  getItem: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { /* keep in memory */ } },
+  removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
 
 interface Ctx {
   settings: TournamentSettings;
   /** Persists locally and (when signed in) to Supabase. Resolves to a status message. */
   save: (s: TournamentSettings) => Promise<string>;
-  /** Bumped whenever the account copy replaced the settings (an open drawer reloads). */
+  /** Bumped whenever the shown settings were replaced from outside the dialog (an open dialog reloads). */
   syncVersion: number;
+  /** The settings dialog is open (it is modal: page shortcuts must ignore keys meanwhile). */
+  dialogOpen: boolean;
+  setDialogOpen: (open: boolean) => void;
 }
 
 const TournamentCtx = createContext<Ctx | null>(null);
@@ -42,11 +39,17 @@ export function useTournamentSettings(): TournamentSettings {
   return c.settings;
 }
 
+/** Whether the (modal) tournament settings dialog is open. */
+export function useSettingsDialogOpen(): boolean {
+  return useContext(TournamentCtx)?.dialogOpen ?? false;
+}
+
 export function TournamentSettingsProvider({ user, children }: { user: User | null; children: React.ReactNode }) {
-  const [initial] = useState(readLocal);
+  const [initial] = useState(() => { migrateLegacyCopy(browserStore); return readLocalCopy(browserStore, null); });
   const [settings, setSettings] = useState<TournamentSettings>(() => (initial.kind === 'ok' ? initial.settings : defaultSettings()));
   const [syncVersion, setSyncVersion] = useState(0);
-  // Latest local copy with its timestamp (the newer of local / account wins on sync).
+  const [dialogOpen, setDialogOpen] = useState(false);
+  // Latest local copy of the current owner with its timestamp (the newer of local / account wins on sync).
   const local = useRef<StoredSettings>(initial);
   // Bumped on every local save so a slow sign-in sync never overwrites a newer local choice.
   const saveSeq = useRef(0);
@@ -54,57 +57,53 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
   const uploads = useRef<Promise<unknown>>(Promise.resolve());
   // The account copy was written by a newer app version: never overwrite it from here.
   const remoteFuture = useRef(false);
-  // Account the local copy is saved under (null while signed out). Read by save().
+  // Owner of the local copy that save() writes (null while signed out).
   const userId = useRef<string | null>(user?.id ?? null);
   userId.current = user?.id ?? null;
 
-  const upload = useCallback((json: string) => {
-    const run = uploads.current.then(() => saveTournamentSettings(JSON.parse(json)));
+  const upload = useCallback((uid: string, envelope: unknown) => {
+    const run = uploads.current.then(() => saveTournamentSettings(uid, envelope));
     uploads.current = run.catch(() => undefined);
     return run;
+  }, []);
+
+  /** Shows `s` and stores it as `owner`'s local copy; `replaced` = not the user's own edit (an open dialog reloads). */
+  const commitLocal = useCallback((s: TournamentSettings, updatedAt: number, opts: { owner: string | null; replaced?: boolean }) => {
+    const envelope = serializeSettings(s, updatedAt);
+    const json = JSON.stringify(envelope);
+    local.current = { kind: 'ok', settings: s, updatedAt };
+    setSettings(s);
+    browserStore.setItem(storageKey(opts.owner), json);
+    if (opts.replaced) setSyncVersion((v) => v + 1);
+    return { envelope, json };
   }, []);
 
   useEffect(() => {
     // A new (or no) account: forget what the previous account's copy looked like.
     remoteFuture.current = false;
-    // Signing out keeps the local copy owned by the previous account, so a different account never receives it.
+    // Signing out keeps the shown settings; edits saved while signed out go to the signed-out copy.
     if (!user) return;
     const uid = user.id;
+    // Show this account's own local copy (or the adopted signed-out copy, else defaults) — never another account's.
+    const own = loadAccountCopy(browserStore, uid);
+    local.current = own;
+    setSettings(own.kind === 'ok' ? own.settings : defaultSettings());
+    setSyncVersion((v) => v + 1);
     let cancelled = false;
     const seq = saveSeq.current;
     (async () => {
       try {
-        const remote = readStoredSettings(await loadTournamentSettings());
+        const remote = readStoredSettings(await loadTournamentSettings(uid));
         if (cancelled) return;
         // Record a newer-version account copy even when a local save raced the sync, so later saves leave it alone.
         remoteFuture.current = remote.kind === 'future';
         if (seq !== saveSeq.current) return;
-        const action = syncAction(local.current, remote, uid);
+        const action = syncAction(local.current, remote);
         const l = local.current;
         if (action === 'pull' && remote.kind === 'ok') {
-          local.current = { ...remote, ownerId: uid };
-          setSettings(remote.settings);
-          writeLocal(serializeSettings(remote.settings, remote.updatedAt, uid));
-          setSyncVersion((v) => v + 1);
-          return;
-        }
-        if (action === 'reset') {
-          // The local copy belongs to another account and this account has no readable copy: start from defaults.
-          const d = defaultSettings();
-          local.current = { kind: 'ok', settings: d, updatedAt: 0, ownerId: uid };
-          setSettings(d);
-          writeLocal(serializeSettings(d, 0, uid));
-          setSyncVersion((v) => v + 1);
-          if (remote.kind !== 'none') console.warn('tournament settings: account copy is not readable here; not overwritten');
-          return;
-        }
-        // Unowned (signed-out) or own local copy: it now belongs to this account.
-        if (l.kind === 'ok' && l.ownerId !== uid) {
-          local.current = { ...l, ownerId: uid };
-          writeLocal(serializeSettings(l.settings, l.updatedAt, uid));
-        }
-        if (action === 'push' && l.kind === 'ok') {
-          await upload(serializeSettings(l.settings, l.updatedAt));
+          commitLocal(remote.settings, remote.updatedAt, { owner: uid, replaced: true });
+        } else if (action === 'push' && l.kind === 'ok') {
+          await upload(uid, serializeSettings(l.settings, l.updatedAt));
         } else if (action === 'blocked') {
           console.warn(`tournament settings: account copy is ${remote.kind === 'future' ? 'from a newer app version' : 'unreadable'}; not overwritten`);
         }
@@ -113,62 +112,101 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
       }
     })();
     return () => { cancelled = true; };
-  }, [user?.id, upload]);
+  }, [user?.id, upload, commitLocal]);
 
   const save = useCallback(async (s: TournamentSettings) => {
     saveSeq.current++;
-    const updatedAt = Date.now();
-    const json = serializeSettings(s, updatedAt);
-    const ownerId = userId.current;
-    local.current = { kind: 'ok', settings: s, updatedAt, ownerId };
-    setSettings(s);
-    writeLocal(serializeSettings(s, updatedAt, ownerId));
+    const uid = userId.current;
+    const { envelope, json } = commitLocal(s, Date.now(), { owner: uid });
     if (json.length > MAX_SETTINGS_BYTES) return 'Đã lưu trên máy này; thiết lập quá lớn để lưu lên tài khoản';
     if (remoteFuture.current) return 'Đã lưu trên máy này; bản trên tài khoản do phiên bản mới hơn của ứng dụng lưu nên không bị ghi đè';
+    if (!uid) return 'Đã lưu trên máy này';
     try {
-      const remote = await upload(json);
+      const remote = await upload(uid, envelope);
       return remote ? 'Đã lưu (máy này + tài khoản)' : 'Đã lưu trên máy này';
     } catch (e) {
       return `Đã lưu trên máy này; lỗi lưu lên tài khoản: ${(e as Error).message}`;
     }
-  }, [upload]);
+  }, [upload, commitLocal]);
 
-  const value = useMemo(() => ({ settings, save, syncVersion }), [settings, save, syncVersion]);
+  const value = useMemo(() => ({ settings, save, syncVersion, dialogOpen, setDialogOpen }), [settings, save, syncVersion, dialogOpen]);
   return <TournamentCtx.Provider value={value}>{children}</TournamentCtx.Provider>;
 }
 
-/** Header button + drawer. */
-export function TournamentSettingsButton() {
-  const c = useContext(TournamentCtx)!;
-  const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState('');
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => { setOpen(false); btnRef.current?.focus(); }, []);
-  // Esc closes the drawer — handled here so it also works while the drawer chunk is still loading.
+const FOCUSABLE = 'button:not([disabled]),select:not([disabled]),input:not([disabled]),textarea:not([disabled]),[href],[tabindex]:not([tabindex="-1"])';
+
+/**
+ * Modal shell, rendered as soon as the dialog opens (the form inside loads lazily): backdrop, Esc, focus trap.
+ * Focus moves into the dialog on open; the opener restores it on close.
+ */
+function SettingsDialog({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const dialogRef = useRef<HTMLElement>(null);
+  // Only a click that both starts and ends on the backdrop closes the dialog (not a text selection dragged out of it).
+  const downOnBackdrop = useRef(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    const root = dialogRef.current;
+    root?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { closeRef.current(); return; }
+      if (e.key !== 'Tab' || !root) return;
+      const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!root.contains(active)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, close]);
+  }, []);
+
+  return (
+    <div className="drawer-backdrop"
+      onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget; }}
+      onClick={(e) => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false; }}>
+      <aside ref={dialogRef} className="drawer" role="dialog" aria-modal="true" aria-label="Thiết lập giải đấu" onClick={(e) => e.stopPropagation()}>
+        <div className="row">
+          <h2 className="grow" style={{ margin: 0 }}>Thiết lập giải đấu</h2>
+          <button className="link" onClick={onClose} aria-label="Đóng">✕</button>
+        </div>
+        {children}
+      </aside>
+    </div>
+  );
+}
+
+/** Header button + settings dialog. */
+export function TournamentSettingsButton() {
+  const c = useContext(TournamentCtx)!;
+  const { dialogOpen: open, setDialogOpen } = c;
+  const [status, setStatus] = useState('');
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => { setDialogOpen(false); btnRef.current?.focus(); }, [setDialogOpen]);
   return (
     <>
-      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(''); setOpen(true); }} title="Thiết lập giải đấu"
+      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(''); setDialogOpen(true); }} title="Thiết lập giải đấu"
         onPointerEnter={loadDrawer} onFocus={loadDrawer}>
         ⚙ {summarize(c.settings)}
       </button>
       {status && !open && <span className="small ok">{status}</span>}
       {open && (
-        <ErrorBoundary onReset={close}>
-          <Suspense fallback={null}>
-            <SettingsDrawer
-              initial={c.settings}
-              syncVersion={c.syncVersion}
-              onClose={close}
-              onSave={async (s) => { close(); setStatus(await c.save(s)); }}
-            />
-          </Suspense>
-        </ErrorBoundary>
+        <SettingsDialog onClose={close}>
+          <ErrorBoundary onReset={close}>
+            <Suspense fallback={<p className="muted small">Đang tải…</p>}>
+              <SettingsDrawer
+                initial={c.settings}
+                syncVersion={c.syncVersion}
+                onSave={async (s) => { close(); setStatus(await c.save(s)); }}
+                onCancel={close}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </SettingsDialog>
       )}
     </>
   );

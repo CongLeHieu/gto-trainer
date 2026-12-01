@@ -76,9 +76,14 @@ export const MAX_FIELD_SIZE = 100000;
 export const MAX_CUSTOM_PLACES = 10000;
 /** Longest pasted payout text (characters). */
 export const MAX_PASTE_CHARS = 200000;
-/** Classic (per-player) ante cap in bb. */
-export const MAX_CLASSIC_ANTE = 0.5;
-export const MAX_STACK_BB = 1000;
+/** Ante amount (bb) set when the ante type is chosen, and the largest amount allowed per type. */
+export const ANTE_DEFAULTS: Record<AnteType, number> = { bb: 1, classic: 0.125, none: 0 };
+export const ANTE_MAX: Record<AnteType, number> = { bb: 2, classic: 0.5, none: 0 };
+const MAX_STACK_BB = 1000;
+
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+const isInt = (x: unknown): x is number => isNum(x) && Number.isInteger(x);
+const hasOwn = (o: object, k: unknown) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 
 // Vietnamese labels with standard English poker terms.
 export const EVENT_LABELS: Record<EventType, string> = {
@@ -91,6 +96,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   ftBubble: 'Bubble bàn cuối (còn 1 bàn + 1 người)', finalTable: 'Bàn cuối (final table)',
 };
 export const ANTE_LABELS: Record<AnteType, string> = { bb: 'BB ante', classic: 'Ante cổ điển (mỗi người)', none: 'Không ante' };
+export const SB_LABELS: Record<SbStrategy, string> = { limpRaise: 'Limp hoặc raise', raiseOnly: 'Chỉ raise' };
 export const SITE_LABELS: Record<SitePresetId, string> = { gg: 'GGPoker', stars: 'PokerStars', wpt: 'WPT Global / ACR', live: 'Live (kiểu WSOP)' };
 export const PAYOUT_LABELS: Record<PayoutPresetId, string> = {
   top10: 'Top 10% ITM', top12_5: 'Top 12.5% ITM', top15: 'Top 15% ITM (kiểu GG)', top20: 'Top 20% ITM',
@@ -116,7 +122,7 @@ export const PAYOUT_LABELS: Record<PayoutPresetId, string> = {
 // These are realistic approximations, NOT any site's official table; paste the real table if you have it.
 // ---------------------------------------------------------------------------------------------
 
-export interface PayoutCurve {
+interface PayoutCurve {
   itm: number;
   minCash: number;
   a: number;
@@ -137,7 +143,7 @@ export const PAYOUT_CURVES: Record<Exclude<PayoutPresetId, 'satellite' | 'custom
 /** Reference 1st-place share by number of paid places: [paid places, share], interpolated in log10(places). */
 const FIRST_SHARE_ANCHORS: [number, number][] = [[15, 0.235], [150, 0.155], [1500, 0.12]];
 
-export function referenceFirstShare(places: number): number {
+function referenceFirstShare(places: number): number {
   const L = Math.log10(Math.max(1, places));
   const a = FIRST_SHARE_ANCHORS;
   const [i, j] = L <= Math.log10(a[1][0]) ? [0, 1] : [1, 2];
@@ -184,9 +190,11 @@ export function smallFieldPayouts(fieldSize: number): number[] {
   if (n <= 27) return [0.4, 0.3, 0.2, 0.1];
   return [0.3, 0.2, 0.15, 0.12, 0.1, 0.08, 0.05];
 }
-export const SMALL_FIELD_MAX = 45;
+const SMALL_FIELD_MAX = 45;
 
-const validField = (n: number) => Number.isInteger(n) && n >= 2 && n <= MAX_FIELD_SIZE;
+/** Field size accepted by the payout generator and validation: an integer 2..MAX_FIELD_SIZE. */
+export const validField = (n: number) => Number.isInteger(n) && n >= 2 && n <= MAX_FIELD_SIZE;
+export const FIELD_SIZE_ERROR = `Số người chơi phải là số nguyên từ 2 đến ${MAX_FIELD_SIZE.toLocaleString('vi-VN')}`;
 const validSeatCount = (k: unknown): k is number => typeof k === 'number' && Number.isInteger(k) && k >= 1 && k <= MAX_FIELD_SIZE;
 
 /** Satellite: `seats` equal prizes (any leftover cash for the next place is ignored). Invalid seat counts → [1]. */
@@ -202,18 +210,31 @@ export function satellitePayouts(seats: number): number[] {
  */
 export function presetPayouts(preset: PayoutPresetId, fieldSize: number, seats = defaultSeats(fieldSize)): number[] | null {
   if (preset === 'custom' || !validField(fieldSize)) return null;
-  if (preset === 'satellite') return validSeatCount(seats) && seats < fieldSize ? satellitePayouts(seats) : null;
-  if (!Object.prototype.hasOwnProperty.call(PAYOUT_CURVES, preset)) return null;
-  if (fieldSize <= SMALL_FIELD_MAX) return smallFieldPayouts(fieldSize);
-  return generatePayouts(fieldSize, PAYOUT_CURVES[preset as keyof typeof PAYOUT_CURVES]);
+  const key = `${preset}|${fieldSize}|${seats}`;
+  const hit = payoutCache.get(key);
+  if (hit) return hit;
+  let p: number[] | null = null;
+  if (preset === 'satellite') p = validSeatCount(seats) && seats < fieldSize ? satellitePayouts(seats) : null;
+  else if (hasOwn(PAYOUT_CURVES, preset)) {
+    p = fieldSize <= SMALL_FIELD_MAX ? smallFieldPayouts(fieldSize) : generatePayouts(fieldSize, PAYOUT_CURVES[preset as keyof typeof PAYOUT_CURVES]);
+  }
+  if (!p) return null;
+  // Shared between callers (settings are treated as immutable): frozen so an accidental in-place edit throws.
+  Object.freeze(p);
+  if (payoutCache.size >= PAYOUT_CACHE_SIZE) payoutCache.delete(payoutCache.keys().next().value!);
+  payoutCache.set(key, p);
+  return p;
 }
+/** presetPayouts results by (preset, fieldSize, seats): load, validation and every drawer edit ask for the same tables. */
+const payoutCache = new Map<string, number[]>();
+const PAYOUT_CACHE_SIZE = 16;
 
 /** Default satellite seats: 1 seat per 10 entries (at least 1). */
 export function defaultSeats(fieldSize: number): number {
   return Math.max(1, Math.round(fieldSize / 10));
 }
 
-export type ParsedPayouts = { payouts: number[]; note: string; warning?: string } | { error: string };
+type ParsedPayouts = { payouts: number[]; note: string; warning?: string } | { error: string };
 
 // "1." / "1:" / "1)" / "1st" / "4-5:" / "6–9 " place prefix (a "." must be followed by a space so "0.5" is a value).
 const PLACE_PREFIX = /^(\d+)(?:st|nd|rd|th)?(?:\s*-\s*(\d+)(?:st|nd|rd|th)?)?(?:\s*[:)\]]\s*|\.\s+|\s+)/i;
@@ -236,8 +257,7 @@ function lastNumberToken(str: string): string | null {
 }
 
 /** Parses one number token ("1,200", "12.000.000", "30,5", "1.234,56"). `dotThousands`: vi-VN style (dot groups, comma decimal). */
-function parseNumberToken(tok: string, dotThousands: boolean): number {
-  const t = tok;
+function parseNumberToken(t: string, dotThousands: boolean): number {
   const hasComma = t.includes(',');
   const firstDot = t.indexOf('.');
   if (!hasComma && (firstDot < 0 || (!dotThousands && firstDot === t.lastIndexOf('.')))) return Number(t); // plain "1234" / "12.5"
@@ -249,8 +269,7 @@ function parseNumberToken(tok: string, dotThousands: boolean): number {
     if (more.length) return NaN;
     return Number(`${intPart.split(th).join('')}.${frac}`);
   }
-  const sep = hasDot ? '.' : hasComma ? ',' : null;
-  if (!sep) return Number(t);
+  const sep = hasDot ? '.' : ',';
   const parts = t.split(sep);
   const thousandsShape = /^\d{1,3}$/.test(parts[0]) && parts.slice(1).every((x) => /^\d{3}$/.test(x));
   if (parts.length > 2) return thousandsShape ? Number(parts.join('')) : NaN;
@@ -322,23 +341,18 @@ const KO_BOUNTY: BountySettings = { share: 0.5, progressive: 0 };
 type SiteBundle = Omit<TournamentSettings, 'payouts' | 'seats' | 'stacks' | 'bounties' | 'playersLeft' | 'avgStackBb'>;
 
 // Approximate typical formats per site (not official structures). heroSeat / buttonSeat default to seat 1.
+const BASE: Omit<SiteBundle, 'site' | 'open'> = {
+  tableSize: 9, ante: { type: 'bb', amount: 1 }, eventType: 'reentry', speed: 'regular', fieldSize: 1000,
+  payoutPreset: 'top15', stage: 'mid', startingStackBb: 100, heroSeat: 1, buttonSeat: 1,
+};
 const SITE_BUNDLES: Record<SitePresetId, SiteBundle> = {
-  gg: {
-    site: 'gg', tableSize: 8, ante: { type: 'bb', amount: 1 }, eventType: 'pko', speed: 'regular', fieldSize: 1000,
-    payoutPreset: 'top15', stage: 'mid', startingStackBb: 100, heroSeat: 1, buttonSeat: 1, bounty: PKO_BOUNTY, open: { openBb: 2, sb: 'limpRaise' },
-  },
-  stars: {
-    site: 'stars', tableSize: 9, ante: { type: 'bb', amount: 1 }, eventType: 'reentry', speed: 'regular', fieldSize: 1000,
-    payoutPreset: 'top15', stage: 'mid', startingStackBb: 100, heroSeat: 1, buttonSeat: 1, open: { openBb: 2.2, sb: 'limpRaise' },
-  },
+  gg: { ...BASE, site: 'gg', tableSize: 8, eventType: 'pko', bounty: PKO_BOUNTY, open: { openBb: 2, sb: 'limpRaise' } },
+  stars: { ...BASE, site: 'stars', open: { openBb: 2.2, sb: 'limpRaise' } },
   wpt: {
-    site: 'wpt', tableSize: 9, ante: { type: 'classic', amount: 0.125 }, eventType: 'reentry', speed: 'regular', fieldSize: 500,
-    payoutPreset: 'top12_5', stage: 'mid', startingStackBb: 100, heroSeat: 1, buttonSeat: 1, open: { openBb: 2.2, sb: 'raiseOnly' },
+    ...BASE, site: 'wpt', ante: { type: 'classic', amount: 0.125 }, fieldSize: 500, payoutPreset: 'top12_5',
+    open: { openBb: 2.2, sb: 'raiseOnly' },
   },
-  live: {
-    site: 'live', tableSize: 9, ante: { type: 'bb', amount: 1 }, eventType: 'freezeout', speed: 'regular', fieldSize: 1000,
-    payoutPreset: 'top15', stage: 'mid', startingStackBb: 100, heroSeat: 1, buttonSeat: 1, open: { openBb: 2.5, sb: 'raiseOnly' },
-  },
+  live: { ...BASE, site: 'live', eventType: 'freezeout', open: { openBb: 2.5, sb: 'raiseOnly' } },
 };
 
 export const SITE_PRESETS: SitePresetId[] = ['gg', 'stars', 'wpt', 'live'];
@@ -348,12 +362,12 @@ export const SITE_PRESETS: SitePresetId[] = ['gg', 'stars', 'wpt', 'live'];
 // ---------------------------------------------------------------------------------------------
 
 /** Typical average stack (bb) of the remaining players per stage (approximate). */
-export const STAGE_AVG_STACK_BB: Record<Stage, number> = {
+const STAGE_AVG_STACK_BB: Record<Stage, number> = {
   early: 80, mid: 40, nearBubble: 30, bubble: 28, itm: 30, ftBubble: 30, finalTable: 30,
 };
 
 /** Paid places of the current settings (satellite: seats). */
-export function paidCount(s: TournamentSettings): number {
+function paidCount(s: TournamentSettings): number {
   return s.eventType === 'satellite' && validSeatCount(s.seats) ? s.seats : s.payouts?.length ?? 0;
 }
 
@@ -410,11 +424,21 @@ export function withEventType(s: TournamentSettings, eventType: EventType): Tour
   let next: TournamentSettings = { ...s, eventType };
   if (hasBounty(eventType)) next.bounty = { ...(eventType === 'pko' ? PKO_BOUNTY : KO_BOUNTY), share: s.bounty?.share ?? 0.5 };
   else { delete next.bounty; delete next.bounties; }
-  if (eventType === 'sng' && !(next.fieldSize <= next.tableSize * 2)) next = withFieldSize(next, next.tableSize);
-  if (eventType === 'satellite') return withPayoutPreset(next, 'satellite');
-  if (s.eventType === 'satellite') delete next.seats;
-  if (s.payoutPreset === 'satellite') return withPayoutPreset(next, 'top15');
+  if (eventType === 'sng' && !(next.fieldSize <= next.tableSize * 2)) next = setFieldSize(next, next.tableSize);
+  if (eventType === 'satellite') next = setPayoutPreset(next, 'satellite');
+  else if (s.payoutPreset === 'satellite') next = setPayoutPreset(next, 'top15');
+  else if (s.eventType === 'satellite') delete next.seats;
   return withDefaultPlayersLeft(next);
+}
+
+/** withPayoutPreset without the players-left update. */
+function setPayoutPreset(s: TournamentSettings, preset: PayoutPresetId, seats?: number): TournamentSettings {
+  const next: TournamentSettings = { ...s, payoutPreset: preset };
+  if (preset === 'satellite' || s.eventType === 'satellite') next.seats = seats ?? s.seats ?? defaultSeats(s.fieldSize);
+  else delete next.seats;
+  const p = presetPayouts(preset, s.fieldSize, next.seats);
+  if (p) next.payouts = p;
+  return next;
 }
 
 /**
@@ -423,17 +447,22 @@ export function withEventType(s: TournamentSettings, eventType: EventType): Tour
  * reports it, and the previous table is kept.
  */
 export function withPayoutPreset(s: TournamentSettings, preset: PayoutPresetId, seats?: number): TournamentSettings {
-  const next: TournamentSettings = { ...s, payoutPreset: preset };
-  if (preset === 'satellite' || s.eventType === 'satellite') next.seats = seats ?? s.seats ?? defaultSeats(s.fieldSize);
-  else delete next.seats;
-  const p = presetPayouts(preset, s.fieldSize, next.seats);
-  if (p) next.payouts = p;
-  return withDefaultPlayersLeft(next);
+  return withDefaultPlayersLeft(setPayoutPreset(s, preset, seats));
 }
 
 /** Replaces the payout table with a custom one (preset 'custom'). */
 export function withCustomPayouts(s: TournamentSettings, payouts: number[]): TournamentSettings {
-  return withDefaultPlayersLeft({ ...withPayoutPreset(s, 'custom'), payouts });
+  return withDefaultPlayersLeft({ ...setPayoutPreset(s, 'custom'), payouts });
+}
+
+/** withFieldSize without the players-left update. */
+function setFieldSize(s: TournamentSettings, fieldSize: number): TournamentSettings {
+  const next = { ...s, fieldSize };
+  if (!validField(fieldSize)) return next;
+  if (s.eventType === 'satellite' && s.seats === defaultSeats(s.fieldSize)) next.seats = defaultSeats(fieldSize);
+  const p = presetPayouts(s.payoutPreset, fieldSize, next.seats);
+  if (p) next.payouts = p;
+  return next;
 }
 
 /**
@@ -442,12 +471,7 @@ export function withCustomPayouts(s: TournamentSettings, payouts: number[]): Tou
  * default for the old field follow the new field's default.
  */
 export function withFieldSize(s: TournamentSettings, fieldSize: number): TournamentSettings {
-  const next = { ...s, fieldSize };
-  if (!validField(fieldSize)) return next;
-  if (s.eventType === 'satellite' && s.seats === defaultSeats(s.fieldSize)) next.seats = defaultSeats(fieldSize);
-  const p = presetPayouts(s.payoutPreset, fieldSize, next.seats);
-  if (p) next.payouts = p;
-  return withDefaultPlayersLeft(next);
+  return withDefaultPlayersLeft(setFieldSize(s, fieldSize));
 }
 
 /** Changes the stage and resets players left / average stack to the stage defaults. */
@@ -466,9 +490,27 @@ export function withTableSize(s: TournamentSettings, tableSize: TableSize): Tour
 // Validation (Vietnamese messages)
 // ---------------------------------------------------------------------------------------------
 
-const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
-const isInt = (x: unknown): x is number => isNum(x) && Number.isInteger(x);
-const hasOwn = (o: object, k: unknown) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+/**
+ * Errors of a payout table (one pass): non-empty, every prize > 0, sums to 1, non-increasing; with `s`, also no more
+ * places than the field (when `fieldOk`) and the custom-table length cap.
+ */
+function payoutErrors(p: unknown, s?: TournamentSettings, fieldOk = false): string[] {
+  if (!Array.isArray(p) || p.length === 0) return ['Bảng trả thưởng trống'];
+  let sum = 0;
+  let increasing = false;
+  for (let i = 0; i < p.length; i++) {
+    const x: unknown = p[i];
+    if (!isNum(x) || x <= 0) return ['Mỗi giải thưởng phải là số lớn hơn 0'];
+    sum += x;
+    if (i > 0 && x > p[i - 1] + 1e-12) increasing = true;
+  }
+  const err: string[] = [];
+  if (Math.abs(sum - 1) > 1e-6) err.push(`Tổng giải thưởng phải bằng 100% (hiện tại ${(sum * 100).toFixed(4)}%)`);
+  if (increasing) err.push('Giải thưởng phải giảm dần theo thứ hạng');
+  if (fieldOk && s && p.length > s.fieldSize) err.push('Số giải trả thưởng không được nhiều hơn số người chơi');
+  if (s?.payoutPreset === 'custom' && p.length > MAX_CUSTOM_PLACES) err.push(`Bảng trả thưởng tự nhập tối đa ${MAX_CUSTOM_PLACES.toLocaleString('vi-VN')} hạng`);
+  return err;
+}
 
 /** Returns a list of Vietnamese error messages; empty = valid. */
 export function validateSettings(s: TournamentSettings): string[] {
@@ -481,27 +523,19 @@ export function validateSettings(s: TournamentSettings): string[] {
   if (!hasOwn(PAYOUT_LABELS, s.payoutPreset)) err.push('Kiểu trả thưởng không hợp lệ');
 
   // Ante
-  if (!s.ante || !['bb', 'classic', 'none'].includes(s.ante.type)) err.push('Loại ante không hợp lệ');
+  if (!s.ante || !hasOwn(ANTE_LABELS, s.ante.type)) err.push('Loại ante không hợp lệ');
   else if (!isNum(s.ante.amount) || s.ante.amount < 0) err.push('Ante phải là số ≥ 0');
   else if (s.ante.type === 'none' && s.ante.amount !== 0) err.push('Không ante thì mức ante phải bằng 0');
-  else if (s.ante.type !== 'none' && (s.ante.amount <= 0 || s.ante.amount > 2)) err.push('Mức ante phải lớn hơn 0 và không quá 2bb');
-  else if (s.ante.type === 'classic' && s.ante.amount > MAX_CLASSIC_ANTE) err.push(`Ante cổ điển (mỗi người) không quá ${MAX_CLASSIC_ANTE}bb`);
+  else if (s.ante.type !== 'none' && (s.ante.amount <= 0 || s.ante.amount > ANTE_MAX.bb)) err.push(`Mức ante phải lớn hơn 0 và không quá ${ANTE_MAX.bb}bb`);
+  else if (s.ante.type === 'classic' && s.ante.amount > ANTE_MAX.classic) err.push(`Ante cổ điển (mỗi người) không quá ${ANTE_MAX.classic}bb`);
 
   // Field + payouts
   const fieldOk = isNum(s.fieldSize) && validField(s.fieldSize);
-  if (!fieldOk) err.push(`Số người chơi phải là số nguyên từ 2 đến ${MAX_FIELD_SIZE.toLocaleString('vi-VN')}`);
+  if (!fieldOk) err.push(FIELD_SIZE_ERROR);
   else if (s.eventType === 'sng' && TABLE_SIZES.includes(s.tableSize) && s.fieldSize > s.tableSize * 2) {
     err.push(`Sit & Go chỉ 1–2 bàn: tối đa ${s.tableSize * 2} người chơi`);
   }
-  if (!Array.isArray(s.payouts) || s.payouts.length === 0) err.push('Bảng trả thưởng trống');
-  else if (!s.payouts.every((p) => isNum(p) && p > 0)) err.push('Mỗi giải thưởng phải là số lớn hơn 0');
-  else {
-    const sum = s.payouts.reduce((a, b) => a + b, 0);
-    if (Math.abs(sum - 1) > 1e-6) err.push(`Tổng giải thưởng phải bằng 100% (hiện tại ${(sum * 100).toFixed(4)}%)`);
-    if (s.payouts.some((p, i) => i > 0 && p > s.payouts[i - 1] + 1e-12)) err.push('Giải thưởng phải giảm dần theo thứ hạng');
-    if (fieldOk && s.payouts.length > s.fieldSize) err.push('Số giải trả thưởng không được nhiều hơn số người chơi');
-    if (s.payoutPreset === 'custom' && s.payouts.length > MAX_CUSTOM_PLACES) err.push(`Bảng trả thưởng tự nhập tối đa ${MAX_CUSTOM_PLACES.toLocaleString('vi-VN')} hạng`);
-  }
+  err.push(...payoutErrors(s.payouts, s, fieldOk));
   if (s.eventType === 'satellite') {
     if (!isInt(s.seats) || s.seats < 1) err.push('Satellite phải có số ghế (seat) nguyên ≥ 1');
     else if (fieldOk && s.seats >= s.fieldSize) err.push('Số ghế satellite phải ít hơn số người chơi');
@@ -524,8 +558,9 @@ export function validateSettings(s: TournamentSettings): string[] {
       if (isInt(s.playersLeft) && s.stacks.length > s.playersLeft) err.push(`Số stack (${s.stacks.length}) nhiều hơn số người còn lại (${s.playersLeft})`);
     }
   }
-  if (!isInt(s.heroSeat) || s.heroSeat < 1 || s.heroSeat > seatsAtTable) err.push(`Ghế của bạn phải từ 1 đến ${seatsAtTable}`);
-  if (!isInt(s.buttonSeat) || s.buttonSeat < 1 || s.buttonSeat > seatsAtTable) err.push(`Ghế button phải từ 1 đến ${seatsAtTable}`);
+  for (const [seat, label] of [[s.heroSeat, 'Ghế của bạn'], [s.buttonSeat, 'Ghế button']] as const) {
+    if (!isInt(seat) || seat < 1 || seat > seatsAtTable) err.push(`${label} phải từ 1 đến ${seatsAtTable}`);
+  }
 
   // Bounty
   if (hasBounty(s.eventType)) {
@@ -539,79 +574,80 @@ export function validateSettings(s: TournamentSettings): string[] {
   if (s.bounties !== undefined) {
     if (!hasBounty(s.eventType)) err.push('Bounty từng ghế chỉ dùng cho giải PKO/KO');
     else if (!Array.isArray(s.bounties) || !s.bounties.every((x) => isNum(x) && x > 0 && x <= 1000)) err.push('Bounty từng ghế phải là số lớn hơn 0 (đơn vị: bounty khởi điểm)');
-    else if (Array.isArray(s.stacks) ? s.bounties.length !== s.stacks.length : s.bounties.length > seatsAtTable) {
-      err.push(Array.isArray(s.stacks) ? `Số bounty (${s.bounties.length}) phải bằng số stack (${s.stacks.length})` : `Số bounty (${s.bounties.length}) nhiều hơn số ghế của bàn`);
-    }
+    else if (Array.isArray(s.stacks)) {
+      if (s.bounties.length !== s.stacks.length) err.push(`Số bounty (${s.bounties.length}) phải bằng số stack (${s.stacks.length})`);
+    } else if (s.bounties.length > seatsAtTable) err.push(`Số bounty (${s.bounties.length}) nhiều hơn số ghế của bàn`);
   }
 
   // Open size
   if (!s.open || !isNum(s.open.openBb) || s.open.openBb < 2 || s.open.openBb > 5) err.push('Open size phải từ 2bb đến 5bb');
-  else if (!['raiseOnly', 'limpRaise'].includes(s.open.sb)) err.push('Chiến lược SB không hợp lệ');
+  else if (!hasOwn(SB_LABELS, s.open.sb)) err.push('Chiến lược SB không hợp lệ');
   return err;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Serialization (localStorage / Supabase jsonb)
 //
-// Envelope: { v, updatedAt (ms since epoch), ownerId?, settings }. ownerId (local copy only) is the account the copy
-// belongs to — null / missing for edits made while signed out (older v2 envelopes have none). Since v2 generated payout tables are NOT stored
-// (they are regenerated from payoutPreset + fieldSize + seats on load); custom tables are stored rounded to
-// 8 significant digits. v1 envelopes (no updatedAt, payouts always stored, no ICM fields) are migrated.
+// Envelope: { v, updatedAt (ms since epoch), settings }. Since v2 generated payout tables are NOT stored (they are
+// regenerated from payoutPreset + fieldSize + seats on load); custom tables are stored rounded to 8 significant digits.
+// v1 envelopes (no updatedAt, payouts always stored, no ICM fields) are migrated. Older local copies may carry an
+// `ownerId` field (ignored here; see settingsStorage.ts).
 // ---------------------------------------------------------------------------------------------
 
 export const SETTINGS_VERSION = 2;
-/** Size limit for the remote copy (the DB rejects rows over 2 MB; custom tables are capped well below this). */
+/** Size limit (characters of the JSON envelope) for the account copy; the DB check in supabase/schema.sql is a 2 MB backstop. */
 export const MAX_SETTINGS_BYTES = 500000;
 
-/** `ownerId` is only written for the local copy (undefined → omitted, e.g. for the account copy). */
-export function serializeSettings(s: TournamentSettings, updatedAt: number = Date.now(), ownerId?: string | null): string {
+export interface SettingsEnvelope {
+  v: number;
+  updatedAt: number;
+  settings: Omit<TournamentSettings, 'payouts'> & { payouts?: number[] };
+}
+
+/** The stored envelope (stringify it for localStorage; Supabase takes the object as jsonb). */
+export function serializeSettings(s: TournamentSettings, updatedAt: number = Date.now()): SettingsEnvelope {
   const { payouts, ...rest } = s;
   const settings = s.payoutPreset === 'custom' && Array.isArray(payouts) ? { ...rest, payouts: payouts.map((x) => Number(x.toPrecision(8))) } : rest;
-  return JSON.stringify(ownerId === undefined ? { v: SETTINGS_VERSION, updatedAt, settings } : { v: SETTINGS_VERSION, updatedAt, ownerId, settings });
+  return { v: SETTINGS_VERSION, updatedAt, settings };
 }
 
 export type StoredSettings =
   | { kind: 'none' }
-  /** ownerId: account the (local) copy belongs to; null = edited while signed out / unknown owner. */
-  | { kind: 'ok'; settings: TournamentSettings; updatedAt: number; ownerId?: string | null }
+  | { kind: 'ok'; settings: TournamentSettings; updatedAt: number }
   | { kind: 'future'; version: number }
   | { kind: 'invalid' };
 
-/** Fills fields added after v1 with their defaults. */
-function migrateV1(s: TournamentSettings): TournamentSettings {
-  const next = { ...s, startingStackBb: 100, heroSeat: 1, buttonSeat: 1, avgStackBb: STAGE_AVG_STACK_BB[s.stage] ?? 40, playersLeft: 0 };
-  next.playersLeft = defaultPlayersLeft(next);
-  return next;
-}
+const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 
 /**
  * Reads a stored envelope (string or already-parsed jsonb) and tells apart: nothing stored, a valid copy (with its
  * updatedAt; 0 for v1), a copy written by a newer app version, and an unreadable / invalid copy. Never throws.
+ * Order: migrate v1 → regenerate a non-custom payout table → validate once.
  */
 export function readStoredSettings(raw: unknown): StoredSettings {
   try {
     if (raw === null || raw === undefined) return { kind: 'none' };
-    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { kind: 'invalid' };
-    const { v, settings: s, updatedAt, ownerId } = obj as { v?: unknown; settings?: unknown; updatedAt?: unknown; ownerId?: unknown };
+    const obj: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!isObject(obj)) return { kind: 'invalid' };
+    const { v, settings: s, updatedAt } = obj;
     if (typeof v === 'number' && v > SETTINGS_VERSION) return { kind: 'future', version: v };
-    if (v !== 1 && v !== SETTINGS_VERSION) return { kind: 'invalid' };
-    if (!s || typeof s !== 'object' || Array.isArray(s)) return { kind: 'invalid' };
-    let settings = { ...(s as TournamentSettings) };
+    if ((v !== 1 && v !== SETTINGS_VERSION) || !isObject(s)) return { kind: 'invalid' };
+    let settings = { ...s } as unknown as TournamentSettings;
     const generated = settings.payoutPreset !== 'custom';
-    if (generated && v === SETTINGS_VERSION) {
+    if (v === 1) {
+      // v1 stored every table (generated ones from an older formula): it must still have been a valid table.
+      if (generated && payoutErrors(settings.payouts).length) return { kind: 'invalid' };
+      // Fill the fields added after v1 with their defaults (playersLeft below, once the table is final).
+      settings = { ...settings, startingStackBb: 100, heroSeat: 1, buttonSeat: 1, avgStackBb: STAGE_AVG_STACK_BB[settings.stage] ?? 40 };
+    }
+    if (generated) {
       const p = hasOwn(PAYOUT_LABELS, settings.payoutPreset) ? presetPayouts(settings.payoutPreset, settings.fieldSize, settings.seats) : null;
       if (!p) return { kind: 'invalid' };
       settings.payouts = p;
     }
-    if (v === 1) settings = migrateV1(settings);
+    if (v === 1) settings.playersLeft = defaultPlayersLeft(settings);
     if (validateSettings(settings).length) return { kind: 'invalid' };
-    // v1 stored the generated table of an older formula: regenerate it with the current one.
-    if (generated && v === 1) {
-      settings.payouts = presetPayouts(settings.payoutPreset, settings.fieldSize, settings.seats)!;
-      settings.playersLeft = defaultPlayersLeft(settings);
-    }
-    return { kind: 'ok', settings, updatedAt: isNum(updatedAt) ? updatedAt : 0, ownerId: typeof ownerId === 'string' && ownerId ? ownerId : null };
+    return { kind: 'ok', settings, updatedAt: isNum(updatedAt) ? updatedAt : 0 };
   } catch {
     return { kind: 'invalid' };
   }
@@ -623,21 +659,16 @@ export function deserializeSettings(raw: unknown): TournamentSettings | null {
   return r.kind === 'ok' ? r.settings : null;
 }
 
-export type SyncAction = 'pull' | 'push' | 'none' | 'blocked' | 'reset';
+type SyncAction = 'pull' | 'push' | 'none' | 'blocked';
 
 /**
- * Sign-in / reload sync between the local copy and the account copy of user `userId`: the newer `updatedAt` wins.
- *  - local copy owned by a DIFFERENT account → never push it: 'pull' the account copy if readable, otherwise
- *    'reset' (replace the local copy with defaults; an unreadable / future account copy is still left alone);
+ * Sign-in / reload sync between this account's local copy and its account copy: the newer `updatedAt` wins.
  *  - remote written by a newer app version or unreadable → 'blocked' (never overwrite it automatically);
  *  - no remote row → 'push' the local copy (if there is one);
- *  - otherwise pull when the remote copy is newer (or there is no local copy), push when the local copy is newer.
- * A local copy with no owner (edited while signed out) or owned by `userId` follows the newer-wins rules.
+ *  - otherwise pull when the remote copy is newer (or there is no readable local copy), push when the local one is newer.
+ * Local copies are stored per account (settingsStorage.ts), so another account's copy never reaches this decision.
  */
-export function syncAction(local: StoredSettings, remote: StoredSettings, userId?: string): SyncAction {
-  if (local.kind === 'ok' && local.ownerId && userId !== undefined && local.ownerId !== userId) {
-    return remote.kind === 'ok' ? 'pull' : 'reset';
-  }
+export function syncAction(local: StoredSettings, remote: StoredSettings): SyncAction {
   if (remote.kind === 'future' || remote.kind === 'invalid') return 'blocked';
   if (remote.kind === 'none') return local.kind === 'ok' ? 'push' : 'none';
   if (local.kind !== 'ok' || remote.updatedAt > local.updatedAt) return 'pull';

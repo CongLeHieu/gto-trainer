@@ -40,12 +40,16 @@ export interface DrillResult {
   correct: boolean;
 }
 
+/** Id of the signed-in user, or null (no Supabase / signed out). getSession() reads the locally cached session (no Auth-server round-trip). */
+export async function currentUserId(): Promise<string | null> {
+  if (!supabase) return null;
+  const { data: { session } } = await supabase.auth.getSession();
+  return session?.user.id ?? null;
+}
+
 /** Saves one answer for the signed-in user. Returns false when there is nothing to save to; throws on DB errors. */
 export async function saveDrill(r: DrillResult): Promise<boolean> {
-  if (!supabase) return false;
-  // getSession() reads the locally cached session (no Auth-server round-trip per answer).
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return false;
+  if (!supabase || !(await currentUserId())) return false;
   const { error } = await supabase.from('drill_results').insert(r);
   if (error) throw error;
   return true;
@@ -58,24 +62,20 @@ export async function drillStats(): Promise<{ position: string; total: number; c
   return data ?? [];
 }
 
-/** Tournament settings row for the signed-in user (raw jsonb; validate with deserializeSettings). null = none saved / not signed in. */
-export async function loadTournamentSettings(): Promise<unknown | null> {
+/** Tournament settings row of user `userId` (raw jsonb; read it with readStoredSettings). null = none saved / no Supabase. */
+export async function loadTournamentSettings(userId: string): Promise<unknown | null> {
   if (!supabase) return null;
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return null;
-  const { data, error } = await supabase.from('tournament_settings').select('settings').eq('user_id', session.user.id).maybeSingle();
+  const { data, error } = await supabase.from('tournament_settings').select('settings').eq('user_id', userId).maybeSingle();
   if (error) throw error;
   return data?.settings ?? null;
 }
 
-/** Upserts the signed-in user's tournament settings. Returns false when not signed in / no Supabase. */
-export async function saveTournamentSettings(settings: unknown): Promise<boolean> {
+/** Upserts the tournament settings of user `userId` (the signed-in user; RLS rejects others). Returns false without Supabase. */
+export async function saveTournamentSettings(userId: string, settings: unknown): Promise<boolean> {
   if (!supabase) return false;
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return false;
   const { error } = await supabase
     .from('tournament_settings')
-    .upsert({ user_id: session.user.id, settings, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+    .upsert({ user_id: userId, settings, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
   if (error) throw error;
   return true;
 }
