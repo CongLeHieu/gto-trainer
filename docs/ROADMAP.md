@@ -1,6 +1,6 @@
 # Roadmap
 
-Goal: a **tournament-first (MTT)** GTO study app with four pillars — **Study**, **Practice vs bot**, **Post-practice analysis**, **Hand analysis** — personalized to the player's own tournaments and leaks, on free hosting (static site + Supabase). Own design and naming; functionality inspired by commercial GTO study tools, nothing copied.
+Goal: functional parity with the leading commercial GTO study platform, tournament-first (see docs/PARITY.md) — a **tournament-first (MTT)** GTO study app with four pillars — **Study**, **Practice vs bot**, **Post-practice analysis**, **Hand analysis** — personalized to the player's own tournaments and leaks, on free hosting (static site + Supabase). Own design and naming; functionality inspired by commercial GTO study tools, nothing copied.
 
 Cash-game specific content is out of scope. Shared fundamentals (ranges, equity, evaluator, solvers, board texture, blockers) stay and are reused.
 
