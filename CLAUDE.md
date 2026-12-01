@@ -30,8 +30,13 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - Improvement loop: `player` (simulated users practicing on the real site), `ux-critic`, `product-manager` (owns `docs/BACKLOG.md`), `developer` — run a full cycle with `/improve-loop` (dogfood → plan → build → QA → ship).
 Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 
+## Working directories (parallel agents)
+- Never switch branches in the primary checkout while agents are running. Each feature branch gets its own git worktree: `git worktree add ../wt-<branch> -b <branch> origin/main` (or `git worktree add ../wt-<branch> <branch>` if it exists). Pass that absolute path to every agent working on the branch.
+- Only ONE writing agent (developer or fixer) at a time per worktree; read-only agents (tester, reviewer, poker-critic, performance-engineer, player, ux-critic) may run in parallel but must not switch branches, must use distinct preview ports (tester 4173, perf 4176, player 4174, ux 4175) and may only write under `qa/` and `bench/`.
+- The orchestrator commits and pushes from the worktree; remove it with `git worktree remove` after the PR merges.
+
 ## Required checks on every change
-Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm test`, `npm run build` must pass.
+Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm test`, `npm run build` must pass. CI (`build` job, required by the ruleset) also runs typecheck, tests, build and the browser smoke test `qa/scripts/smoke.cjs` — keep smoke expectations in sync with intended UI changes. Other workflows: post-deploy smoke (deployment_status), CodeQL, Dependabot, nightly encrypted DB backup, @claude.
 
 ## Deployment
 - Production URL: https://gto-trainer-hazel.vercel.app (Vercel team `lehieu2`, project `gto-trainer`, auto-deployed from GitHub `main`; Supabase integration installed on the Vercel team), production = `main`. DB/auth: Supabase project "CongLeHieu's Project" (ref `rohthrfpeualwcmgdkwx`).

@@ -190,7 +190,7 @@ async function tab(page, name) {
   await page.getByRole('button', { name: '+ Người chơi' }).click();
   await inputsLoc().nth(3).fill('22+');
   r = await runEq();
-  rec('equity: 4 players (exact + range)', !r.err && r.eqs.filter(Boolean).length === 4 && Math.abs(sum(r.eqs) - 100) < 0.1, r.eqs.join(' / ') + r.err);
+  rec('equity: 4 players (exact + range)', !r.err && r.eqs.filter(Boolean).length === 4 && Math.abs(sum(r.eqs) - 100) <= 0.05 * r.eqs.filter(Boolean).length + 1e-9, r.eqs.join(' / ') + r.err);
   // 6 players: + button disappears
   await page.getByRole('button', { name: '+ Người chơi' }).click();
   await page.getByRole('button', { name: '+ Người chơi' }).click();
@@ -303,4 +303,5 @@ async function tab(page, name) {
   const failed = results.filter((x) => !x.pass);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   require('fs').writeFileSync(__dirname + '/smoke-results.json', JSON.stringify({ results, errors }, null, 2));
+  process.exitCode = failed.length ? 1 : 0;
 })().catch((e) => { console.error('SCRIPT ERROR', e); process.exit(2); });

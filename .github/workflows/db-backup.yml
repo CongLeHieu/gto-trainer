@@ -1,0 +1,32 @@
+name: DB backup
+# Nightly encrypted pg_dump of the Supabase database. The repo is public, so the dump is ENCRYPTED before upload.
+# Needs repo secrets: SUPABASE_DB_URL (session pooler connection string) and BACKUP_PASSPHRASE. Skips if missing.
+on:
+  schedule: [{ cron: '41 18 * * *' }]   # ~01:41 Vietnam time
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Check secrets
+        id: s
+        run: if [ -n "$DB_URL" ] && [ -n "$PASS" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "Secrets not set; skipping backup."; fi
+      - if: steps.s.outputs.ok == '1'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+      - if: steps.s.outputs.ok == '1'
+        run: |
+          pg_dump "$DB_URL" --schema=public --no-owner --no-privileges -Fc -f db.dump
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" --symmetric --cipher-algo AES256 -o db.dump.gpg db.dump
+          rm db.dump
+      - if: steps.s.outputs.ok == '1'
+        uses: actions/upload-artifact@v4
+        with: { name: 'db-backup-${{ github.run_id }}', path: db.dump.gpg, retention-days: 30 }

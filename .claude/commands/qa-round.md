@@ -5,7 +5,7 @@ argument-hint: "[round-name] [focus area]"
 
 Run one QA round on this repo. Round name: first word of "$ARGUMENTS" or today's date (YYYY-MM-DD). Extra focus: rest of "$ARGUMENTS" (may be empty).
 
-1. Create `qa/reports/<round>/`.
+1. Create (or reuse) the branch worktree per CLAUDE.md "Working directories" and `qa/reports/<round>/` inside it. Pass the worktree path to every agent.
 2. In parallel, launch the `tester`, `poker-critic`, `reviewer` and `performance-engineer` subagents. Tell each the report directory `qa/reports/<round>/` and the focus area.
 3. When all three return, launch `fixer` pointing at `qa/reports/<round>/`.
 4. On the fixer's diff (working tree vs HEAD), run these skills in order:

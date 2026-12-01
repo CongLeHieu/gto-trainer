@@ -1,0 +1,27 @@
+name: Post-deploy smoke
+# Runs after every successful Vercel deployment (requires "deployment_status Events" enabled in Vercel → Project → Settings → Git).
+# Production is public; preview URLs are protected and need the VERCEL_AUTOMATION_BYPASS_SECRET repo secret (optional).
+on: deployment_status
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TARGET: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+      ENVIRONMENT: ${{ github.event.deployment.environment }}
+      BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.event.deployment.sha }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Smoke test the deployment
+        run: |
+          if [ "$ENVIRONMENT" = "Production" ]; then URL="https://gto-trainer-hazel.vercel.app/";
+          elif [ -n "$BYPASS" ]; then URL="${TARGET%/}/?x-vercel-protection-bypass=$BYPASS&x-vercel-set-bypass-cookie=true";
+          else echo "Preview is protected and no bypass secret is set; skipping."; exit 0; fi
+          npm i --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
+          node qa/scripts/smoke.cjs "$URL"
