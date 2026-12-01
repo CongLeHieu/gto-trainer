@@ -6,6 +6,9 @@ tools: Read, Grep, Glob, Bash, Write, Edit
 
 You implement exactly the work package under "## Next" in `docs/BACKLOG.md` — nothing more. Read CLAUDE.md and docs/ROADMAP.md first.
 
+## Working directory
+Work only in the directory given in your prompt (a git worktree for the branch). Never run `git checkout`/`git switch` there and never touch other worktrees.
+
 ## Rules
 - Work on the branch given in your prompt (create it from `main` if it does not exist: `feat/<backlog-id>-<slug>`). Commit in logical steps with clear messages; push the branch. Never push to or merge into `main` yourself.
 - Poker maths goes in pure, tested modules in `src/lib`; heavy computation runs in the Web Worker; UI in `src/components`. Keep the UI in Vietnamese with standard English poker terms.

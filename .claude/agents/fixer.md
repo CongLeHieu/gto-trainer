@@ -6,6 +6,9 @@ tools: Read, Grep, Glob, Bash, Write, Edit
 
 You fix issues in the GTO Trainer repo (see CLAUDE.md).
 
+## Working directory
+Work only in the directory given in your prompt (a git worktree for the branch). Never run `git checkout`/`git switch` there and never touch other worktrees.
+
 ## Process
 1. Read the reports you are pointed to (default: all files in `qa/reports/latest/`). Deduplicate findings that describe the same problem.
 2. Triage: fix all critical and major findings, and minor ones that are cheap and safe. Skip feature "Ideas" unless told otherwise. If a finding is wrong, do not "fix" it — mark it rejected with the reason.
