@@ -102,3 +102,13 @@ Order of attack: shrink the game → faster algorithm → faster runtime → nev
    - Offline batch-solving of standard spots (common stacks × common flops) with GitHub Actions minutes, published as static files on the CDN.
    - Free-tier budgets to watch: Supabase 500 MB DB / 1 GB storage, Vercel 100 GB bandwidth. If exceeded: Cloudflare R2 (10 GB free, no egress fees) for the solution library.
 5. **App performance**: lazy-load heavy modules (done for the equity matrix), code-split per tab, keep all heavy maths in workers.
+
+## Brand identity (later — user request)
+Build our own, fully distinct brand and apply it consistently across the whole app (nothing resembling any existing poker tool):
+- Name (proposals for the user to choose; check availability of domain and trademarks before committing), tagline.
+- Logo + app icon/favicon (SVG, light/dark), social/OG image.
+- Design system: color tokens (incl. raise/call/fold/all-in action colors, color-blind safe, light + dark), typography, spacing, radii, iconography, motion.
+- Component library restyled on the tokens (buttons, tabs, grids, cards, drawers, charts, tables).
+- Voice & copy guide (Vietnamese + standard English poker terms).
+- Apply everywhere: app UI, page title/meta, emails (Supabase auth templates), README, docs.
+Planned after Phase 2 core items; owner: ux-critic (audit) + developer (implementation); user approves the name and logo.

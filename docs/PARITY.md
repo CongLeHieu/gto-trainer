@@ -27,6 +27,7 @@ Feature list below is from public descriptions/reviews; verify details before bu
 | **Platform** | Tournament settings & presets (formats, payouts, antes) | B-1 | 🟡 (in QA) |
 | | Accounts, saved ranges/drills/history | Supabase | ✅ basic |
 | | Mobile-friendly UI, keyboard shortcuts, fast loading | ongoing | 🟡 |
+| | Own brand identity (name, logo, design system) applied app-wide | Brand (ROADMAP) | ⬜ |
 | Deferred | Spin & Go, Mystery Bounty, cash games, PLO, multiplayer arena | — | — |
 
 The product-manager uses this table to pick work and updates Status when items ship; the player agent judges the app against it.
