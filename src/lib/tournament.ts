@@ -3,7 +3,7 @@
 
 export type TableSize = 2 | 6 | 7 | 8 | 9;
 export type AnteType = 'bb' | 'classic' | 'none';
-export type EventType = 'freezeout' | 'reentry' | 'pko' | 'ko' | 'satellite' | 'sng';
+export type EventType = 'freezeout' | 'reentry' | 'rebuy' | 'pko' | 'ko' | 'satellite' | 'sng';
 export type Speed = 'regular' | 'turbo' | 'hyper';
 export type Stage = 'early' | 'mid' | 'nearBubble' | 'bubble' | 'itm' | 'ftBubble' | 'finalTable';
 export type SitePresetId = 'gg' | 'stars' | 'wpt' | 'live';
@@ -38,34 +38,57 @@ export interface TournamentSettings {
   /** Number of entries (players). */
   fieldSize: number;
   payoutPreset: PayoutPresetId;
-  /** Prize share per finishing place (1st first); fractions of the prize pool summing to 1. */
+  /**
+   * Prize share per finishing place (1st first); fractions summing to 1.
+   * For PKO / KO events these are shares of the NON-bounty part of the prize pool (bounties are separate, see `bounty`).
+   * Generated from `payoutPreset` (+ fieldSize, seats) — only 'custom' tables are persisted as-is.
+   */
   payouts: number[];
-  /** Satellite only: number of equal seats awarded. */
+  /** Satellite events: number of equal seats awarded (kept for preset 'satellite' and for a custom table). */
   seats?: number;
   stage: Stage;
+  /** Players still in the tournament (ICM uses payouts.slice(0, playersLeft)). Defaults follow `stage`. */
+  playersLeft: number;
+  /** Starting stack in bb (at level 1). */
+  startingStackBb: number;
+  /** Average stack of the remaining players in bb (approximate; defaults follow `stage`). */
+  avgStackBb: number;
+  /** Hero's seat, 1-based (1..stacks.length when stacks are given, else 1..tableSize). */
+  heroSeat: number;
+  /** Button seat, 1-based (same range as heroSeat). */
+  buttonSeat: number;
   /** Optional chip stacks per seat in bb (e.g. final table); length ≤ tableSize. */
   stacks?: number[];
+  /** PKO / KO: bounty per seat in units of the starting bounty (1 = untouched); same length as stacks. Default: 1 each. */
+  bounties?: number[];
   /** Present for PKO / KO events. */
   bounty?: BountySettings;
   open: OpenSize;
 }
 
 export const TABLE_SIZES: TableSize[] = [9, 8, 7, 6, 2];
-export const EVENT_TYPES: EventType[] = ['freezeout', 'reentry', 'pko', 'ko', 'satellite', 'sng'];
+export const EVENT_TYPES: EventType[] = ['freezeout', 'reentry', 'rebuy', 'pko', 'ko', 'satellite', 'sng'];
 export const SPEEDS: Speed[] = ['regular', 'turbo', 'hyper'];
 export const STAGES: Stage[] = ['early', 'mid', 'nearBubble', 'bubble', 'itm', 'ftBubble', 'finalTable'];
 export const FIELD_SIZES = [9, 18, 45, 100, 500, 1000, 5000, 10000];
 export const MAX_FIELD_SIZE = 100000;
+/** Longest custom (pasted) payout table we accept / store — real MTT tables are far shorter. */
+export const MAX_CUSTOM_PLACES = 10000;
+/** Longest pasted payout text (characters). */
+export const MAX_PASTE_CHARS = 200000;
+/** Classic (per-player) ante cap in bb. */
+export const MAX_CLASSIC_ANTE = 0.5;
+export const MAX_STACK_BB = 1000;
 
 // Vietnamese labels with standard English poker terms.
 export const EVENT_LABELS: Record<EventType, string> = {
-  freezeout: 'Freezeout', reentry: 'Rebuy / Re-entry', pko: 'PKO (Progressive KO)', ko: 'KO thường',
+  freezeout: 'Freezeout', reentry: 'Re-entry', rebuy: 'Rebuy', pko: 'PKO (Progressive KO)', ko: 'KO thường',
   satellite: 'Satellite', sng: 'Sit & Go (1 bàn)',
 };
 export const SPEED_LABELS: Record<Speed, string> = { regular: 'Regular', turbo: 'Turbo', hyper: 'Hyper' };
 export const STAGE_LABELS: Record<Stage, string> = {
-  early: 'Đầu giải (early)', mid: 'Giữa giải (mid)', nearBubble: 'Gần bubble', bubble: 'Bubble', itm: 'ITM',
-  ftBubble: 'Bubble bàn cuối (FT bubble)', finalTable: 'Bàn cuối (final table)',
+  early: 'Đầu giải (early)', mid: 'Giữa giải (mid)', nearBubble: 'Gần bubble', bubble: 'Bubble', itm: 'ITM (vừa vào tiền)',
+  ftBubble: 'Bubble bàn cuối (còn 1 bàn + 1 người)', finalTable: 'Bàn cuối (final table)',
 };
 export const ANTE_LABELS: Record<AnteType, string> = { bb: 'BB ante', classic: 'Ante cổ điển (mỗi người)', none: 'Không ante' };
 export const SITE_LABELS: Record<SitePresetId, string> = { gg: 'GGPoker', stars: 'PokerStars', wpt: 'WPT Global / ACR', live: 'Live (kiểu WSOP)' };
