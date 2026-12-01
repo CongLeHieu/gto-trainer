@@ -1,0 +1,70 @@
+# GTO Trainer
+
+Webapp học poker theo hướng GTO (kiểu GTO Wizard, bản tối giản). Mọi tính toán (equity, solver) chạy **trong trình duyệt** bằng Web Worker → không cần server, host miễn phí.
+
+## Tính năng
+
+| Tab | Mô tả |
+|---|---|
+| **Trainer** | Drill preflop RFI 6-max 100bb: chia bài ngẫu nhiên theo vị trí, chọn Raise/Fold (phím `R`/`F`, `Space` = tiếp), chấm điểm theo tần suất range, lưu lịch sử vào DB. |
+| **Ranges** | Ma trận 13×13, tô range bằng chuột với brush tần suất, import/export dạng text (`22+, A2s+, AJo+, A5o:0.5`), lưu range vào DB. |
+| **Equity** | Equity Monte Carlo cho 2–6 người chơi, bài cụ thể hoặc range, có board. |
+| **Push/Fold Solver** | Solver Nash heads-up push/fold (SB shove/fold vs BB call/fold) với stack tuỳ chọn, dùng ma trận equity 169×169 + fictitious play. |
+
+> Range preset RFI là range xấp xỉ, không phải output solver chính xác — có thể thay bằng range của bạn.
+
+## Stack (100% free tier)
+
+- **Frontend:** Vite + React + TypeScript (static site)
+- **Hosting:** Vercel hoặc Cloudflare Pages (free, hỗ trợ repo private)
+- **DB + Auth:** Supabase (Postgres free 500MB, đăng nhập bằng magic link email)
+
+App vẫn chạy được khi chưa cấu hình Supabase (local mode, chỉ không lưu được dữ liệu).
+
+## Chạy local
+
+```bash
+npm install
+cp .env.example .env   # điền thông tin Supabase (tuỳ chọn)
+npm run dev
+```
+
+Test: `npm test` · Build: `npm run build` (output trong `dist/`).
+
+## Setup database (Supabase)
+
+1. Tạo project tại https://supabase.com (free).
+2. Dashboard → **SQL Editor** → chạy file [`supabase/schema.sql`](supabase/schema.sql) (tạo bảng `ranges`, `drill_results`, view `drill_stats`, bật Row Level Security).
+3. **Project Settings → API**: copy `Project URL` và `anon public key` vào `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+4. **Authentication → URL Configuration**: thêm domain deploy (vd `https://gto-trainer.vercel.app`) vào *Site URL* / *Redirect URLs*.
+
+Anon key được phép public; dữ liệu được bảo vệ bằng RLS (mỗi user chỉ đọc/ghi dữ liệu của mình).
+
+## Deploy
+
+### Vercel
+1. https://vercel.com/new → Import repo `gto-trainer`.
+2. Framework: **Vite** (tự nhận). Build `npm run build`, output `dist`.
+3. Environment Variables: thêm `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` → Deploy.
+
+### Cloudflare Pages (thay thế)
+Workers & Pages → Create → Pages → Connect to Git → build command `npm run build`, output `dist`, thêm 2 biến môi trường trên.
+
+## Cấu trúc
+
+```
+src/lib/evaluator.ts   bộ đánh giá bài 5–7 lá
+src/lib/hands.ts       169 hand class, parser range
+src/lib/equity.ts      equity Monte Carlo (có card removal)
+src/lib/pushfold.ts    solver Nash push/fold
+src/lib/presets.ts     range RFI preset
+src/lib/worker.ts      Web Worker chạy phần tính toán nặng
+src/lib/db.ts          Supabase client
+supabase/schema.sql    schema + RLS
+```
+
+## Hướng phát triển
+
+- Solver postflop (CFR+ cho river/turn với bet size giới hạn), chạy bằng WASM (Rust) cho nhanh.
+- Range vs-RFI (3-bet / call / fold), spot nhiều action.
+- Drill postflop từ kết quả solve lưu sẵn trong DB.

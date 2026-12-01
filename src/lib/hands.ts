@@ -1,0 +1,121 @@
+import { RANKS, makeCard } from './cards';
+
+// The 169 starting-hand classes laid out on the usual 13x13 grid:
+// row i / col j with rank index (12 - i). Diagonal = pairs, upper-right = suited, lower-left = offsuit.
+export interface HandClass {
+  index: number; // 0..168 (row * 13 + col)
+  label: string; // "AKs", "QJo", "77"
+  hi: number;
+  lo: number;
+  type: 'pair' | 'suited' | 'offsuit';
+  combos: [number, number][];
+}
+
+export const HAND_CLASSES: HandClass[] = [];
+for (let row = 0; row < 13; row++) {
+  for (let col = 0; col < 13; col++) {
+    const rRow = 12 - row;
+    const rCol = 12 - col;
+    const hi = Math.max(rRow, rCol);
+    const lo = Math.min(rRow, rCol);
+    let type: HandClass['type'];
+    let label: string;
+    const combos: [number, number][] = [];
+    if (row === col) {
+      type = 'pair';
+      label = RANKS[hi] + RANKS[hi];
+      for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) combos.push([makeCard(hi, a), makeCard(hi, b)]);
+    } else if (col > row) {
+      type = 'suited';
+      label = RANKS[hi] + RANKS[lo] + 's';
+      for (let s = 0; s < 4; s++) combos.push([makeCard(hi, s), makeCard(lo, s)]);
+    } else {
+      type = 'offsuit';
+      label = RANKS[hi] + RANKS[lo] + 'o';
+      for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) if (a !== b) combos.push([makeCard(hi, a), makeCard(lo, b)]);
+    }
+    HAND_CLASSES.push({ index: row * 13 + col, label, hi, lo, type, combos });
+  }
+}
+
+export const HAND_BY_LABEL = new Map(HAND_CLASSES.map((h) => [h.label, h]));
+
+/** Class index for two concrete cards. */
+export function classOf(c1: number, c2: number): number {
+  const r1 = c1 >> 2, r2 = c2 >> 2;
+  const hi = Math.max(r1, r2), lo = Math.min(r1, r2);
+  const row = 12 - hi, col = 12 - lo;
+  if (hi === lo) return row * 13 + row;
+  return (c1 & 3) === (c2 & 3) ? row * 13 + col : col * 13 + row;
+}
+
+/** A range = weight (0..1) per hand class. */
+export type Range = Float32Array | number[];
+
+export const emptyRange = () => new Array(169).fill(0);
+
+export function rangePercent(range: Range): number {
+  let combos = 0;
+  for (const h of HAND_CLASSES) combos += range[h.index] * h.combos.length;
+  return (combos / 1326) * 100;
+}
+
+/**
+ * Parse a range string like "22+, A2s+, KTs+, AJo+, KQo, 76s, A5o:0.5, 55-88".
+ * ":x" sets the frequency for that token.
+ */
+export function parseRange(text: string): number[] {
+  const range = emptyRange();
+  const set = (label: string, f: number) => {
+    const h = HAND_BY_LABEL.get(label);
+    if (!h) throw new Error(`Unknown hand: ${label}`);
+    range[h.index] = f;
+  };
+  for (const raw of text.split(/[,\s]+/).filter(Boolean)) {
+    const [tok, freqStr] = raw.split(':');
+    const f = freqStr === undefined ? 1 : Number(freqStr);
+    if (Number.isNaN(f)) throw new Error(`Bad frequency in ${raw}`);
+    const t = tok.toUpperCase().replace(/S$/, 's').replace(/O$/, 'o').replace(/S\+$/, 's+').replace(/O\+$/, 'o+');
+    const rk = (ch: string) => {
+      const i = RANKS.indexOf(ch);
+      if (i < 0) throw new Error(`Bad rank in ${raw}`);
+      return i;
+    };
+    let m: RegExpMatchArray | null;
+    if ((m = t.match(/^([2-9TJQKA])\1(\+)?$/))) {
+      const r = rk(m[1]);
+      const top = m[2] ? 12 : r;
+      for (let x = r; x <= top; x++) set(RANKS[x] + RANKS[x], f);
+    } else if ((m = t.match(/^([2-9TJQKA])\1-([2-9TJQKA])\2$/))) {
+      const a = rk(m[1]), b = rk(m[2]);
+      for (let x = Math.min(a, b); x <= Math.max(a, b); x++) set(RANKS[x] + RANKS[x], f);
+    } else if ((m = t.match(/^([2-9TJQKA])([2-9TJQKA])([so])(\+)?$/))) {
+      const hi = rk(m[1]), lo = rk(m[2]);
+      if (lo >= hi) throw new Error(`Write high card first: ${raw}`);
+      const top = m[4] ? hi - 1 : lo;
+      for (let x = lo; x <= top; x++) set(RANKS[hi] + RANKS[x] + m[3], f);
+    } else if ((m = t.match(/^([2-9TJQKA])([2-9TJQKA])([so])-([2-9TJQKA])([2-9TJQKA])\3$/))) {
+      const hi = rk(m[1]);
+      if (rk(m[4]) !== hi) throw new Error(`Bad range ${raw}`);
+      const a = rk(m[2]), b = rk(m[5]);
+      for (let x = Math.min(a, b); x <= Math.max(a, b); x++) set(RANKS[hi] + RANKS[x] + m[3], f);
+    } else if ((m = t.match(/^([2-9TJQKA])([2-9TJQKA])$/)) && m[1] !== m[2]) {
+      // both suited & offsuit
+      const hi = rk(m[1]), lo = rk(m[2]);
+      if (lo >= hi) throw new Error(`Write high card first: ${raw}`);
+      set(RANKS[hi] + RANKS[lo] + 's', f);
+      set(RANKS[hi] + RANKS[lo] + 'o', f);
+    } else {
+      throw new Error(`Cannot parse token: ${raw}`);
+    }
+  }
+  return range;
+}
+
+/** Serialize back to a compact list (one token per class, with frequency if < 1). */
+export function rangeToString(range: Range): string {
+  return HAND_CLASSES.filter((h) => range[h.index] > 0)
+    .sort((a, b) => b.hi - a.hi || b.lo - a.lo)
+    .map((h) => (range[h.index] >= 0.999 ? h.label : `${h.label}:${(+range[h.index]).toFixed(2)}`))
+    .join(', ');
+}

@@ -1,0 +1,55 @@
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+/** null when Supabase env vars are not configured: the app then runs local-only. */
+export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null;
+
+export interface SavedRange {
+  id: string;
+  name: string;
+  data: number[];
+  created_at: string;
+}
+
+export async function listRanges(): Promise<SavedRange[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('ranges').select('id,name,data,created_at').order('created_at', { ascending: false });
+  if (error) throw error;
+  return data as SavedRange[];
+}
+
+export async function saveRange(name: string, data: number[]) {
+  if (!supabase) throw new Error('Supabase is not configured');
+  const { error } = await supabase.from('ranges').insert({ name, data });
+  if (error) throw error;
+}
+
+export async function deleteRange(id: string) {
+  if (!supabase) return;
+  const { error } = await supabase.from('ranges').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export interface DrillResult {
+  position: string;
+  hand: string;
+  action: string;
+  correct_freq: number;
+  correct: boolean;
+}
+
+export async function saveDrill(r: DrillResult) {
+  if (!supabase) return;
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  await supabase.from('drill_results').insert(r);
+}
+
+export async function drillStats(): Promise<{ position: string; total: number; correct: number }[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('drill_stats').select('position,total,correct');
+  if (error) throw error;
+  return data ?? [];
+}
