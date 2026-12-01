@@ -4,32 +4,41 @@ import { compute } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import type { PushFoldResult } from '../lib/pushfold';
 
+const MAX_STACK = 20;
+const WARN_STACK = 15;
+
 export function SolverTab() {
   const [stack, setStack] = useState(10);
   const [res, setRes] = useState<PushFoldResult | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
 
   const solve = async () => {
-    setProgress(0);
-    const r = await compute<PushFoldResult>({ kind: 'pushfold', stack, iterations: 500 }, setProgress);
-    setRes(r);
-    setProgress(null);
+    setBusy(true); setErr('');
+    try {
+      setRes(await compute<PushFoldResult>({ kind: 'pushfold', stack, iterations: 5000 }));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div>
       <div className="panel">
         <p className="muted small">
-          Solver Nash heads-up push/fold: SB all-in hoặc fold, BB call hoặc fold. Dùng ma trận equity 169×169 (Monte Carlo, có tính card removal) + fictitious play.
-          Lần chạy đầu cần dựng ma trận (~vài giây), các lần sau tức thì.
+          Solver Nash heads-up push/fold: SB all-in hoặc fold, BB call hoặc fold, không có ante. Dùng ma trận equity 169×169 tính trước
+          (Monte Carlo 200k mẫu mỗi cặp, có tính card removal) + fictitious play 5000 vòng.
+          Push/fold chỉ là mô hình xấp xỉ hợp lý khi stack ≤ {WARN_STACK}bb; stack sâu hơn thì min-raise/limp tốt hơn.
         </p>
         <div className="row">
-          <label>Effective stack: <b>{stack} bb</b></label>
-          <input type="range" min={1} max={30} step={0.5} value={stack} onChange={(e) => setStack(+e.target.value)} />
-          <button className="primary" disabled={progress !== null} onClick={solve}>
-            {progress !== null ? `Đang dựng ma trận ${(progress * 100).toFixed(0)}%` : 'Solve'}
-          </button>
+          <label>Effective stack (stack hiệu dụng): <b>{stack} bb</b></label>
+          <input type="range" min={1} max={MAX_STACK} step={0.5} value={stack} onChange={(e) => setStack(+e.target.value)} />
+          <button className="primary" disabled={busy} onClick={solve}>{busy ? 'Đang giải…' : 'Solve'}</button>
         </div>
+        {stack > WARN_STACK && <p className="error small">Cảnh báo: trên {WARN_STACK}bb, push/fold thuần bỏ lỡ nhiều EV so với chiến lược thực tế (min-raise, limp).</p>}
+        {err && <p className="error">{err}</p>}
       </div>
       {res && (
         <div className="two-col">
@@ -41,7 +50,10 @@ export function SolverTab() {
             <h3>BB call — {rangePercent(res.call).toFixed(1)}%</h3>
             <RangeGrid range={res.call} color="var(--call)" />
           </div>
-          <p className="muted small">EV của SB: {res.sbEV >= 0 ? '+' : ''}{res.sbEV.toFixed(3)} bb/hand (so với stack trước khi post blind).</p>
+          <p className="muted small">
+            EV của SB: {res.sbEV >= 0 ? '+' : ''}{res.sbEV.toFixed(3)} bb/hand, tính từ stack trước khi post blind (fold ngay = −0.5bb,
+            tức hơn fold ngay {(res.sbEV + 0.5).toFixed(3)}bb).
+          </p>
         </div>
       )}
     </div>

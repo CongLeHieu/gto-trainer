@@ -17,6 +17,17 @@ worker.onmessage = (e) => {
   else p.resolve(result);
 };
 
+/** Fail every pending request instead of leaving the UI waiting forever (load error, crash, OOM…). */
+function failAll(message: string) {
+  for (const p of pending.values()) p.reject(new Error(message));
+  pending.clear();
+}
+worker.onerror = (e) => {
+  e.preventDefault();
+  failAll(`Worker lỗi: ${e.message || 'không tải/chạy được Web Worker'}`);
+};
+worker.onmessageerror = () => failAll('Worker lỗi: không đọc được dữ liệu trả về');
+
 /** Run heavy poker math off the main thread. */
 export function compute<T>(req: Req, onProgress?: (p: number) => void): Promise<T> {
   const id = nextId++;

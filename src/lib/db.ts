@@ -40,11 +40,15 @@ export interface DrillResult {
   correct: boolean;
 }
 
-export async function saveDrill(r: DrillResult) {
-  if (!supabase) return;
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return;
-  await supabase.from('drill_results').insert(r);
+/** Saves one answer for the signed-in user. Returns false when there is nothing to save to; throws on DB errors. */
+export async function saveDrill(r: DrillResult): Promise<boolean> {
+  if (!supabase) return false;
+  // getSession() reads the locally cached session (no Auth-server round-trip per answer).
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return false;
+  const { error } = await supabase.from('drill_results').insert(r);
+  if (error) throw error;
+  return true;
 }
 
 export async function drillStats(): Promise<{ position: string; total: number; correct: number }[]> {

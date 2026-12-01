@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { calcEquity, Player } from './equity';
-import { buildEquityMatrix, solvePushFold, EquityMatrix } from './pushfold';
+import { loadEquityMatrix, solvePushFold, EquityMatrix } from './pushfold';
 
 let matrix: EquityMatrix | null = null;
 
@@ -15,9 +15,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
       const result = calcEquity(msg.players, msg.board, msg.dead, msg.samples);
       postMessage({ id: msg.id, result });
     } else {
-      if (!matrix) {
-        matrix = buildEquityMatrix(400, (p) => postMessage({ id: msg.id, progress: p }));
-      }
+      if (!matrix) matrix = loadEquityMatrix();
       postMessage({ id: msg.id, result: solvePushFold(matrix, msg.stack, msg.iterations) });
     }
   } catch (err) {
