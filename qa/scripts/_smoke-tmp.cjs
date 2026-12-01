@@ -1,0 +1,293 @@
+// Headless smoke test of every tab. Usage: node qa/scripts/smoke.cjs [baseUrl]
+// Expects `npx vite preview --port 4173` to be running.
+const { chromium } = require('playwright');
+
+const BASE = process.argv[2] || 'http://localhost:4173/';
+const results = [];
+const errors = [];
+const rec = (name, pass, detail = '') => {
+  results.push({ name, pass, detail });
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`);
+};
+
+async function tab(page, name) {
+  await page.locator('nav button', { hasText: name }).first().click();
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  await page.goto(BASE);
+  await page.waitForSelector('nav button');
+  rec('app loads, local mode banner', (await page.textContent('header')).includes('Local mode'));
+
+  // ---------------- Trainer ----------------
+  const counter = async () => (await page.locator('p.small', { hasText: 'Phiên này' }).textContent()).trim();
+  const fb = async () => (await page.locator('p.ok, p.error').count()) ? (await page.locator('p.ok, p.error').first().textContent()) : null;
+  rec('trainer: initial counter 0/0', (await counter()).startsWith('Phiên này: 0/0'), await counter());
+  await page.getByRole('button', { name: 'Raise (R)' }).click();
+  let f = await fb();
+  rec('trainer: Raise button gives feedback', !!f && /(Đúng|Sai) — \S+ ở (UTG|HJ|CO|BTN|SB): raise \d+% \/ fold \d+%/.test(f), f);
+  rec('trainer: counter 1 after raise', (await counter()).startsWith('Phiên này: ') && /\/1 /.test(await counter() + ' '), await counter());
+  rec('trainer: range grid shown with highlight', (await page.locator('.cell.hl').count()) === 1);
+  rec('trainer: Raise disabled after answer', await page.getByRole('button', { name: 'Raise (R)' }).isDisabled());
+  // pressing r again must not double count
+  await page.keyboard.press('r');
+  rec('trainer: second R after answer ignored', /\/1 /.test(await counter() + ' '), await counter());
+  await page.getByRole('button', { name: 'Tiếp (Space)' }).click();
+  rec('trainer: Next clears feedback', (await fb()) === null);
+  await page.getByRole('button', { name: 'Fold (F)' }).click();
+  rec('trainer: Fold button feedback + counter 2', !!(await fb()) && /\/2 /.test(await counter() + ' '), await counter());
+  // Correctness logic check: compare feedback against displayed frequency
+  {
+    const t = await fb();
+    const m = t.match(/raise (\d+)% \/ fold (\d+)%/);
+    const foldPct = +m[2];
+    const ok = t.includes('Đúng');
+    rec('trainer: fold verdict consistent with freq (>=25% => correct)', ok === (foldPct >= 25), t);
+  }
+  // keyboard: Space -> next, lowercase r/f
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Space');
+  rec('trainer: Space advances', (await fb()) === null);
+  await page.keyboard.press('KeyR');
+  rec('trainer: key r answers', !!(await fb()) && /\/3 /.test(await counter() + ' '), await counter());
+  await page.keyboard.press('Space');
+  await page.keyboard.press('KeyF');
+  rec('trainer: key f answers', !!(await fb()) && /\/4 /.test(await counter() + ' '), await counter());
+  await page.keyboard.press('Enter');
+  rec('trainer: Enter advances', (await fb()) === null);
+  // Uppercase R (Shift+R / CapsLock) — README advertises keys `R`/`F`
+  await page.keyboard.press('Shift+KeyR');
+  rec('trainer: uppercase R (Shift+R) answers', !!(await fb()), 'feedback=' + (await fb()) + ' counter=' + (await counter()));
+  if (await fb()) await page.keyboard.press('Space');
+  // Space with focus on "Tiếp" button should advance exactly once
+  await page.getByRole('button', { name: 'Fold (F)' }).click();
+  await page.getByRole('button', { name: 'Tiếp (Space)' }).focus();
+  await page.keyboard.press('Space');
+  rec('trainer: Space with Next button focused advances', (await fb()) === null);
+  // After clicking a position checkbox, keys are ignored (target is <input>)
+  await page.locator('label', { hasText: 'UTG' }).locator('input').click();
+  await page.keyboard.press('KeyR');
+  const afterCb = await fb();
+  rec('trainer: R after toggling a position checkbox answers', !!afterCb, 'feedback=' + afterCb);
+  if (afterCb) { await page.locator('body').click({ position: { x: 5, y: 5 } }); await page.keyboard.press('Space'); }
+  // Only SB enabled -> new spots are SB
+  for (const p of ['HJ', 'CO', 'BTN']) await page.locator('label', { hasText: p }).locator('input').uncheck();
+  let allSB = true;
+  for (let i = 0; i < 8; i++) {
+    await page.getByRole('button', { name: 'Fold (F)' }).click();
+    await page.getByRole('button', { name: 'Tiếp (Space)' }).click();
+    const h2 = await page.textContent('h2');
+    if (!h2.includes('SB')) allSB = false;
+  }
+  rec('trainer: position filter (SB only) respected', allSB);
+  // Uncheck all
+  await page.locator('label', { hasText: 'SB' }).locator('input').uncheck();
+  await page.getByRole('button', { name: 'Fold (F)' }).click();
+  await page.getByRole('button', { name: 'Tiếp (Space)' }).click();
+  rec('trainer: all positions unchecked still deals', !!(await page.textContent('h2')), await page.textContent('h2'));
+  // Dealt cards should be two distinct
+  const cards = await page.locator('.hand .card').allTextContents();
+  rec('trainer: two distinct cards shown', cards.length === 2 && cards[0] !== cards[1], cards.join(' '));
+
+  // ---------------- Ranges ----------------
+  await tab(page, 'Ranges');
+  const pctText = async () => (await page.locator('p.muted.small', { hasText: '% combos' }).textContent()).match(/([\d.]+)% combos/)[1];
+  const pcts = {};
+  for (const p of ['UTG', 'HJ', 'CO', 'BTN', 'SB']) {
+    await page.getByRole('button', { name: `${p} RFI` }).click();
+    pcts[p] = +(await pctText());
+  }
+  rec('ranges: presets switch & % changes', new Set(Object.values(pcts)).size >= 4, JSON.stringify(pcts));
+  rec('ranges: UTG<HJ<CO<BTN', pcts.UTG < pcts.HJ && pcts.HJ < pcts.CO && pcts.CO < pcts.BTN, JSON.stringify(pcts));
+  await page.getByRole('button', { name: 'UTG RFI' }).click();
+  const cell72 = page.locator('.cell', { hasText: /^72o$/ });
+  const w0 = await cell72.locator('.fill').evaluate((e) => e.style.width);
+  await cell72.click();
+  const w1 = await cell72.locator('.fill').evaluate((e) => e.style.width);
+  rec('ranges: paint a cell (72o 0% -> 100%)', w0 === '0%' && w1 === '100%', `${w0} -> ${w1}`);
+  // Brush 50% drag paint
+  await page.getByRole('button', { name: '50%', exact: true }).click();
+  const c1 = await page.locator('.cell', { hasText: /^32o$/ }).boundingBox();
+  const c2 = await page.locator('.cell', { hasText: /^42o$/ }).boundingBox();
+  await page.mouse.move(c1.x + c1.width / 2, c1.y + c1.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c2.x + c2.width / 2, c2.y + c2.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const wd = await page.locator('.cell', { hasText: /^42o$/ }).locator('.fill').evaluate((e) => e.style.width);
+  rec('ranges: drag paint with 50% brush', wd === '50%', wd);
+  // Export -> Clear -> Import round trip
+  const before = await pctText();
+  await page.getByRole('button', { name: 'Export' }).click();
+  const exported = await page.locator('textarea').inputValue();
+  await page.getByRole('button', { name: 'Clear' }).click();
+  rec('ranges: Clear -> 0%', +(await pctText()) === 0);
+  await page.getByRole('button', { name: 'Import' }).click();
+  const after = await pctText();
+  rec('ranges: Export/Import round trip', before === after && exported.includes('72o'), `${before} vs ${after}; text="${exported.slice(0, 60)}..."`);
+  await page.getByRole('button', { name: 'Export' }).click();
+  rec('ranges: re-export identical', (await page.locator('textarea').inputValue()) === exported);
+  for (const bad of ['AKx', 'ZZ', 'KAs', 'AA:abc', 'A2s+;']) {
+    await page.locator('textarea').fill(bad);
+    await page.getByRole('button', { name: 'Import' }).click();
+    const e = await page.locator('p.error').count() ? await page.locator('p.error').textContent() : '';
+    rec(`ranges: invalid input "${bad}" shows error`, !!e, e);
+  }
+  // Questionable-but-accepted inputs
+  for (const odd of ['AA:2', 'AA:-1', 'AA:']) {
+    await page.locator('textarea').fill(odd);
+    await page.getByRole('button', { name: 'Import' }).click();
+    const e = await page.locator('p.error').count() ? await page.locator('p.error').textContent() : '';
+    rec(`ranges: out-of-range freq "${odd}" rejected`, !!e, e ? e : `accepted, shows ${await pctText()}% combos`);
+  }
+  // valid import clears error
+  await page.locator('textarea').fill('QQ+, AKs');
+  await page.getByRole('button', { name: 'Import' }).click();
+  rec('ranges: valid import clears error & sets range', (await page.locator('p.error').count()) === 0 && Math.abs(+(await pctText()) - (22 / 1326) * 100) < 0.05, await pctText());
+
+  // ---------------- Equity ----------------
+  await tab(page, 'Equity');
+  const runEq = async () => {
+    await page.getByRole('button', { name: 'Tính equity' }).click();
+    await page.waitForFunction(() => !document.querySelector('button.primary')?.disabled, null, { timeout: 120000 });
+    await page.waitForTimeout(50);
+    const eqs = await page.locator('.eq').allTextContents();
+    const err = await page.locator('p.error').count() ? await page.locator('p.error').textContent() : '';
+    return { eqs, err };
+  };
+  const inputsLoc = () => page.locator('.panel .row input.grow:not([placeholder])');
+  let t0 = Date.now();
+  let r = await runEq();
+  const sum = (a) => a.filter(Boolean).reduce((s, x) => s + parseFloat(x), 0);
+  rec('equity: default inputs', !r.err && r.eqs.filter(Boolean).length === 2 && Math.abs(sum(r.eqs) - 100) < 0.1, `${r.eqs.join(' / ')} (${Date.now() - t0}ms)`);
+  // Board
+  await inputsLoc().nth(0).fill('AsAh');
+  await inputsLoc().nth(1).fill('KsKh');
+  const boardInput = page.locator('input[placeholder="Ah7d2c"]');
+  await boardInput.fill('Kd7c2d');
+  r = await runEq();
+  rec('equity: AA vs KK on K72 board (KK ~91%)', !r.err && parseFloat(r.eqs[1]) > 88 && parseFloat(r.eqs[1]) < 94, r.eqs.join(' / ') + r.err);
+  await boardInput.fill('Kd7c2d3h4s');
+  r = await runEq();
+  rec('equity: full 5-card board (KK 100%)', !r.err && r.eqs[1] === '100.00%', r.eqs.join(' / ') + r.err);
+  // 3+ players
+  await boardInput.fill('');
+  await page.getByRole('button', { name: '+ Người chơi' }).click();
+  await inputsLoc().nth(2).fill('7c8c');
+  await page.getByRole('button', { name: '+ Người chơi' }).click();
+  await inputsLoc().nth(3).fill('22+');
+  r = await runEq();
+  rec('equity: 4 players (exact + range)', !r.err && r.eqs.filter(Boolean).length === 4 && Math.abs(sum(r.eqs) - 100) < 0.1, r.eqs.join(' / ') + r.err);
+  // 6 players: + button disappears
+  await page.getByRole('button', { name: '+ Người chơi' }).click();
+  await page.getByRole('button', { name: '+ Người chơi' }).click();
+  rec('equity: max 6 players (+ hidden)', (await page.getByRole('button', { name: '+ Người chơi' }).count()) === 0);
+  // leave P5 empty, fill P6 -> check alignment of displayed equities
+  await inputsLoc().nth(4).fill('');
+  await inputsLoc().nth(5).fill('QdQc');
+  r = await runEq();
+  rec('equity: empty middle player does not misalign results', !r.err && r.eqs[4] === '' && r.eqs[5] !== '', `P1..P6 = [${r.eqs.join(', ')}]`);
+  // remove extra players via ×
+  while ((await page.locator('button.link.danger').count()) > 0) await page.locator('button.link.danger').last().click();
+  rec('equity: remove players down to 2', (await inputsLoc().count()) === 2, 'inputs left: ' + (await inputsLoc().count()) + ', rows: ' + (await page.locator('.panel .row').count()));
+  // stale results after removing a player: run 3-way, remove P2, check P3's number moved to row 2 without recompute
+  await inputsLoc().nth(0).fill('AsAh');
+  await inputsLoc().nth(1).fill('KsKh');
+  await page.getByRole('button', { name: '+ Người chơi' }).click();
+  await inputsLoc().nth(2).fill('2c7d');
+  r = await runEq();
+  const before3 = r.eqs.slice();
+  await page.locator('button.link.danger').nth(1).click();
+  const after3 = await page.locator('.eq').allTextContents();
+  rec('equity: removing a player clears/updates stale results', !(after3[1] && after3[1] === before3[1]), `before [${before3.join(', ')}] -> after removing P2 (KsKh) row2 (now 2c7d) shows "${after3[1]}"`);
+  // invalid cards
+  await inputsLoc().nth(0).fill('AsXx');
+  await inputsLoc().nth(1).fill('KsKh');
+  r = await runEq();
+  rec('equity: invalid card "AsXx" -> error', !!r.err, r.err);
+  await inputsLoc().nth(0).fill('AsAh');
+  await boardInput.fill('Zz7c2d');
+  r = await runEq();
+  rec('equity: invalid board -> error', !!r.err, r.err);
+  await boardInput.fill('Kd7c2d3h4s5s');
+  r = await runEq();
+  rec('equity: 6-card board -> error', !!r.err, r.err);
+  // conflicting cards
+  await boardInput.fill('');
+  await inputsLoc().nth(0).fill('AsAh');
+  await inputsLoc().nth(1).fill('AsKh');
+  t0 = Date.now();
+  r = await runEq();
+  const dtConf = Date.now() - t0;
+  rec('equity: same card in two hands -> error', !!r.err, `${r.err || 'no error, ' + r.eqs.join(' / ')} (${dtConf}ms)`);
+  rec('equity: conflict detected quickly (<2s)', dtConf < 2000, `${dtConf}ms`);
+  await inputsLoc().nth(1).fill('KsKh');
+  await boardInput.fill('As7c2d');
+  t0 = Date.now();
+  r = await runEq();
+  rec('equity: hole card duplicated on board -> error', !!r.err, `${r.err || 'no error, ' + r.eqs.join(' / ')} (${Date.now() - t0}ms)`);
+  await boardInput.fill('As7cAs');
+  r = await runEq();
+  rec('equity: duplicate card within board -> error', !!r.err, r.err);
+  // Error then success clears error
+  await boardInput.fill('');
+  r = await runEq();
+  rec('equity: recovers after error', !r.err && r.eqs.filter(Boolean).length === 2, r.eqs.join(' / '));
+  // Range that is fully blocked by board
+  await inputsLoc().nth(0).fill('AA');
+  await inputsLoc().nth(1).fill('KsKh');
+  await boardInput.fill('AsAhAd');
+  t0 = Date.now();
+  r = await runEq();
+  rec('equity: range fully blocked (AA on AAA board) -> error', !!r.err, `${r.err} (${Date.now() - t0}ms)`);
+
+  // ---------------- Solver ----------------
+  await tab(page, 'Push/Fold Solver');
+  const setStack = async (v) => {
+    await page.locator('input[type=range]').evaluate((el, v) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(el, String(v));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, v);
+  };
+  const solveAt = async (v) => {
+    await setStack(v);
+    const label = await page.locator('label', { hasText: 'Effective stack' }).textContent();
+    const t = Date.now();
+    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /Solve|Đang/.test(x.textContent)); return b && b.textContent === 'Solve'; }, null, { timeout: 300000 });
+    const h3 = await page.locator('h3').allTextContents();
+    const push = parseFloat(h3[0].match(/— ([\d.]+)%/)[1]);
+    const call = parseFloat(h3[1].match(/— ([\d.]+)%/)[1]);
+    const ev = await page.locator('p.muted.small', { hasText: 'EV của SB' }).textContent();
+    return { label, push, call, h3, ev, ms: Date.now() - t };
+  };
+  const s10 = await solveAt(10);
+  rec('solver: 10bb solves', s10.h3[0].includes('(10bb)'), `${s10.label}; push ${s10.push}% call ${s10.call}%; ${s10.ev}; ${s10.ms}ms (incl. matrix build)`);
+  const s2 = await solveAt(2);
+  rec('solver: 2bb solves', s2.h3[0].includes('(2bb)'), `push ${s2.push}% call ${s2.call}%; ${s2.ev}; ${s2.ms}ms`);
+  const s25 = await solveAt(25);
+  rec('solver: 25bb solves', s25.h3[0].includes('(25bb)'), `push ${s25.push}% call ${s25.call}%; ${s25.ev}; ${s25.ms}ms`);
+  rec('solver: push widens as stack shrinks (25<10<2)', s25.push < s10.push && s10.push < s2.push, `${s25.push} < ${s10.push} < ${s2.push}`);
+  rec('solver: call widens as stack shrinks (25<10<2)', s25.call < s10.call && s10.call < s2.call, `${s25.call} < ${s10.call} < ${s2.call}`);
+  // AA shoved at 25bb
+  const aaW = await page.locator('.grid').first().locator('.cell', { hasText: /^AA$/ }).locator('.fill').evaluate((e) => e.style.width);
+  rec('solver: AA always shoved at 25bb', aaW === '100%', aaW);
+  const s1 = await solveAt(1);
+  rec('solver: 1bb (min) solves', s1.h3[0].includes('(1bb)'), `push ${s1.push}% call ${s1.call}%; ${s1.ev}`);
+  const s30 = await solveAt(30);
+  rec('solver: 30bb (max) solves', s30.h3[0].includes('(30bb)'), `push ${s30.push}% call ${s30.call}%; ${s30.ev}`);
+
+  // Tab switching back and forth keeps app alive
+  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver', 'Trainer']) await tab(page, t);
+  rec('tabs: switching all tabs no crash', (await page.locator('h2').count()) === 1);
+
+  rec('no pageerror / console errors', errors.length === 0, errors.join(' | '));
+  await browser.close();
+  const failed = results.filter((x) => !x.pass);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  require('fs').writeFileSync(__dirname + '/smoke-results.json', JSON.stringify({ results, errors }, null, 2));
+})().catch((e) => { console.error('SCRIPT ERROR', e); process.exit(2); });
