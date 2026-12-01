@@ -22,7 +22,8 @@ Cash-game specific content is out of scope. Shared fundamentals (ranges, equity,
 
 ## Tournament model
 
-- Format defaults: NLHE MTT, 8-max, **BB ante (1bb)**, opens 2–2.3bb. Every default is a setting above.
+- Format defaults (decided): **GGPoker preset, 8-max, BB ante (1bb), PKO**, opens 2–2.3bb. Every default is a setting above.
+- Deferred (decided): Mystery Bounty and Spin & Go / jackpot SNG — not in Phase 2; revisit after Phase 3.
 - Stack depths studied: 10, 15, 20, 25, 30, 40, 50, 60+ bb.
 - Payout-aware EV:
   - **chipEV** (early stage / reference),
