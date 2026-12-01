@@ -75,3 +75,29 @@ Evaluator, equity, range editor, trainer, HU push/fold Nash, Supabase auth + per
 
 ## Process per phase
 Implement → `/qa-round` (tester, poker-critic, reviewer, fixer) → `/code-review --fix`, `/simplify`, `/security-review` → merge → deploy.
+
+## Scaling strategy (as game complexity grows)
+
+Order of attack: shrink the game → faster algorithm → faster runtime → never solve the same thing twice.
+
+1. **Shrink the game (abstraction)**
+   - Suit isomorphism: 22,100 flops → 1,755 strategically distinct flops; same for hole cards per board.
+   - Action abstraction: 1–3 bet sizes per street (configurable), all-in threshold, no tiny raises.
+   - MTT advantage: short stacks = low SPR = small trees; preflop ≤ 20bb is all-in/fold/min-raise only.
+   - Postflop heads-up only (multiway preflop handled with equity-realization models).
+2. **Faster algorithms**
+   - Discounted CFR (DCFR) / CFR+ with linear averaging; regret-based pruning; stop at a target exploitability (e.g. 0.3% pot) instead of fixed iterations.
+   - Depth-limited / subgame solving: solve the flop with estimated turn values, re-solve turn/river on demand when the user (or bot) reaches them.
+   - Warm-start from a cached solution of a similar spot (same texture, nearby stack).
+   - ICM only changes terminal payoffs (chips → $EV mapping), so it adds almost no solve cost.
+3. **Faster runtime in the browser**
+   - Rust → WebAssembly with SIMD; multi-threaded via Web Workers + SharedArrayBuffer (needs COOP/COEP headers — supported on Vercel).
+   - Compact memory: f32/f16 regrets, quantized (8-bit) stored strategies.
+   - Progressive display: show the strategy while it converges.
+   - Later: WebGPU for river showdown/equity evaluation.
+4. **Never solve twice (caching)**
+   - Local cache in IndexedDB.
+   - Shared cache: solved spots stored compressed (quantized strategies) in Supabase Storage keyed by settings+node+board.
+   - Offline batch-solving of standard spots (common stacks × common flops) with GitHub Actions minutes, published as static files on the CDN.
+   - Free-tier budgets to watch: Supabase 500 MB DB / 1 GB storage, Vercel 100 GB bandwidth. If exceeded: Cloudflare R2 (10 GB free, no egress fees) for the solution library.
+5. **App performance**: lazy-load heavy modules (done for the equity matrix), code-split per tab, keep all heavy maths in workers.
