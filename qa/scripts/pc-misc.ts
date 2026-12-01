@@ -2,7 +2,7 @@
 import { buildEquityMatrix, solvePushFold } from '../../src/lib/pushfold';
 import { HAND_CLASSES } from '../../src/lib/hands';
 import { RFI_RANGES, POSITIONS } from '../../src/lib/presets';
-const ui = buildEquityMatrix(400), hi = buildEquityMatrix(4000, undefined, 999);
+const ui = buildEquityMatrix(400), hi = buildEquityMatrix(4000, 999);
 for (const S of [5, 10, 15, 20]) {
   const a = solvePushFold(ui, S, 500), b = solvePushFold(hi, S, 5000);
   const flips = (x: number[], y: number[]) => HAND_CLASSES.filter((h) => Math.abs(x[h.index] - y[h.index]) >= 0.5).map((h) => `${h.label}(${x[h.index]}->${y[h.index]})`);

@@ -16,7 +16,14 @@ export function isNearBoundary(range: Range, cls: number): boolean {
   return false;
 }
 
-export const boundaryClasses = (range: Range) => HAND_CLASSES.filter((h) => isNearBoundary(range, h.index)).map((h) => h.index);
+const boundaryCache = new WeakMap<Range, number[]>();
+
+/** Near-boundary class indices of a range (memoized per range object; treat ranges as immutable). */
+export function boundaryClasses(range: Range): number[] {
+  let out = boundaryCache.get(range);
+  if (!out) boundaryCache.set(range, (out = HAND_CLASSES.filter((h) => isNearBoundary(range, h.index)).map((h) => h.index)));
+  return out;
+}
 
 /** Share of deals drawn from near-boundary hands (the rest are uniformly random cards). */
 export const HARD_SHARE = 0.5;
@@ -50,6 +57,8 @@ export type Verdict = 'correct' | 'mixed' | 'minor' | 'severe';
 export interface Grade {
   /** Frequency of the chosen action in the reference range. */
   freq: number;
+  /** Raise frequency of the hand in the reference range. */
+  raise: number;
   /** Counted as correct for stats (chosen action played >= 25% of the time). */
   correct: boolean;
   verdict: Verdict;
@@ -67,6 +76,6 @@ export function grade(range: Range, cls: number, action: 'raise' | 'fold'): Grad
   let verdict: Verdict;
   if (correct) verdict = raise > 0 && raise < 1 ? 'mixed' : 'correct';
   else verdict = freq === 0 && !isNearBoundary(range, cls) ? 'severe' : 'minor';
-  return { freq, correct, verdict };
+  return { freq, raise, correct, verdict };
 }
 

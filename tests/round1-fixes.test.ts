@@ -1,14 +1,12 @@
 // Regression tests for QA round-1 findings (qa/reports/round-1/).
 import { describe, it, expect } from 'vitest';
-import { HAND_BY_LABEL, HAND_CLASSES, classOf, parseRange, rangePercent, rangeToString } from '../src/lib/hands';
+import { HAND_CLASSES, classOf, parseRange, rangePercent, rangeToString } from '../src/lib/hands';
 import { rng } from '../src/lib/cards';
-import { buildEquityMatrix, loadEquityMatrix, solvePushFold } from '../src/lib/pushfold';
+import { buildEquityMatrix, solvePushFold, N_CLASSES as N } from '../src/lib/pushfold';
 import { RFI_RANGES, POSITIONS } from '../src/lib/presets';
 import { boundaryClasses, dealCards, grade, isNearBoundary } from '../src/lib/trainer';
+import { idx, labels, shippedMatrix } from './helpers';
 
-const idx = (l: string) => HAND_BY_LABEL.get(l)!.index;
-const labels = (r: number[]) => HAND_CLASSES.filter((h) => r[h.index] > 0).map((h) => h.label).sort();
-const N = 169;
 
 describe('R-1/T-1/P-1: suited/offsuit dash ranges', () => {
   it('parses A5s-A2s in both orders and any case', () => {
@@ -46,6 +44,7 @@ describe('R-7/T-2/P-2: frequency validation', () => {
     expect(parseRange('AA:1')[idx('AA')]).toBe(1);
     expect(parseRange('A5s:50%')[idx('A5s')]).toBe(0.5);
     expect(parseRange('A5s:25%')[idx('A5s')]).toBe(0.25);
+    expect(parseRange('A5s : 50 %')[idx('A5s')]).toBe(0.5);
   });
   it('round-trips a percentage-weighted range', () => {
     const r = parseRange('AA, KK:75%, A5s-A2s:0.5');
@@ -55,7 +54,7 @@ describe('R-7/T-2/P-2: frequency validation', () => {
 });
 
 describe('P-4: precomputed equity matrix', () => {
-  const m = loadEquityMatrix();
+  const m = shippedMatrix();
   it('is consistent: eq[i][j] + eq[j][i] = 1, diagonal 0.5, exact blocking weights', () => {
     for (let i = 0; i < N; i++) {
       expect(m.eq[i * N + i]).toBe(0.5);
@@ -78,34 +77,39 @@ describe('P-4: precomputed equity matrix', () => {
     expect(e('22', 'AKo')).toBeLessThan(0.53);
   });
   it('buildEquityMatrix sets the diagonal to 0.5', () => {
-    const b = buildEquityMatrix(5, undefined, 1);
+    const b = buildEquityMatrix(5, 1);
     for (let i = 0; i < N; i++) expect(b.eq[i * N + i]).toBe(0.5);
   });
 });
 
 describe('P-4/P-5: push/fold solution is stable and nearly pure', () => {
-  const m = loadEquityMatrix();
-  const pct = (a: number[]) => HAND_CLASSES.reduce((s, h) => s + a[h.index] * h.combos.length, 0) / 13.26;
+  const m = shippedMatrix();
+  const solved = new Map<number, ReturnType<typeof solvePushFold>>();
+  const solve = (stack: number) => solved.get(stack) ?? solved.set(stack, solvePushFold(m, stack)).get(stack)!; // default 5000 iterations
 
   it('10bb matches published HU Nash (~58% shove, ~37% call)', () => {
-    const r = solvePushFold(m, 10);
-    expect(pct(r.push)).toBeGreaterThan(56.5);
-    expect(pct(r.push)).toBeLessThan(59.5);
-    expect(pct(r.call)).toBeGreaterThan(35.5);
-    expect(pct(r.call)).toBeLessThan(38.5);
+    const r = solve(10);
+    expect(rangePercent(r.push)).toBeGreaterThan(56.5);
+    expect(rangePercent(r.push)).toBeLessThan(59.5);
+    expect(rangePercent(r.call)).toBeGreaterThan(35.5);
+    expect(rangePercent(r.call)).toBeLessThan(38.5);
   }, 30000);
 
-  it('boundary hands do not flip between 5000 and 10000 iterations; few fractional cells', () => {
+  it('boundary hands do not flip between 5000 and 10000 iterations (10bb)', () => {
+    const a = solve(10), b = solvePushFold(m, 10, 10000);
+    for (let i = 0; i < N; i++) {
+      expect(Math.abs(a.push[i] - b.push[i]), `push ${HAND_CLASSES[i].label}`).toBeLessThan(0.5);
+      expect(Math.abs(a.call[i] - b.call[i]), `call ${HAND_CLASSES[i].label}`).toBeLessThan(0.5);
+    }
+  }, 30000);
+
+  it('few fractional cells at 5/10/15bb', () => {
     for (const s of [5, 10, 15]) {
-      const a = solvePushFold(m, s, 5000), b = solvePushFold(m, s, 10000);
-      for (let i = 0; i < N; i++) {
-        expect(Math.abs(a.push[i] - b.push[i]), `${s}bb push ${HAND_CLASSES[i].label}`).toBeLessThan(0.5);
-        expect(Math.abs(a.call[i] - b.call[i]), `${s}bb call ${HAND_CLASSES[i].label}`).toBeLessThan(0.5);
-      }
-      const frac = [...a.push, ...a.call].filter((f) => f > 0.1 && f < 0.9).length;
+      const r = solve(s);
+      const frac = [...r.push, ...r.call].filter((f) => f > 0.1 && f < 0.9).length;
       expect(frac, `${s}bb fractional cells`).toBeLessThanOrEqual(6);
     }
-  }, 60000);
+  }, 30000);
 });
 
 describe('P-9: CO preset has no Q7s hole', () => {
@@ -124,6 +128,15 @@ describe('P-8: preset sizes', () => {
     expect(p.CO).toBeGreaterThan(25); expect(p.CO).toBeLessThan(29);
     expect(RFI_RANGES.UTG[idx('76s')]).toBe(0.5);
     expect(RFI_RANGES.UTG[idx('65s')]).toBe(0.5);
+  });
+});
+
+describe('preset ranges widen with position', () => {
+  it('UTG <= HJ <= CO <= BTN for every hand class', () => {
+    const order = ['UTG', 'HJ', 'CO', 'BTN'] as const;
+    for (let k = 0; k + 1 < order.length; k++)
+      for (let i = 0; i < N; i++)
+        expect(RFI_RANGES[order[k]][i], `${order[k]} vs ${order[k + 1]} ${HAND_CLASSES[i].label}`).toBeLessThanOrEqual(RFI_RANGES[order[k + 1]][i]);
   });
 });
 

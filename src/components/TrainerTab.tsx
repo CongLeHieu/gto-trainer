@@ -31,6 +31,11 @@ function isTextTarget(t: EventTarget | null): boolean {
   return t instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range'].includes(t.type);
 }
 
+/** Focused controls (checkbox, button…) keep their native Space/Enter activation. */
+function isControlTarget(t: EventTarget | null): boolean {
+  return t instanceof HTMLInputElement || t instanceof HTMLButtonElement;
+}
+
 function Card({ c }: { c: number }) {
   const s = suitOf(c);
   return <span className={'card s' + s}>{RANKS[rankOf(c)]}{SUIT_SYMBOLS[s]}</span>;
@@ -53,7 +58,10 @@ export function TrainerTab({ user }: { user: User | null }) {
       .then((h) => { if (id === statsReq.current) setHistory(h); })
       .catch((e) => { if (id === statsReq.current) setDbErr(`Không tải được thống kê: ${e.message}`); });
   };
-  useEffect(() => { if (user) refreshStats(); else setHistory([]); }, [user]);
+  useEffect(() => {
+    if (user) refreshStats();
+    else { statsReq.current++; setHistory([]); setDbErr(''); } // drop in-flight responses for the old user
+  }, [user]);
 
   const freq = RFI_RANGES[spot.pos][spot.cls];
 
@@ -78,7 +86,7 @@ export function TrainerTab({ user }: { user: User | null }) {
       const k = e.key.toLowerCase();
       if (k === 'r') act('raise');
       else if (k === 'f') act('fold');
-      else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (answer) next(); }
+      else if ((e.key === ' ' || e.key === 'Enter') && !isControlTarget(e.target)) { e.preventDefault(); if (answer) next(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

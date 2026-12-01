@@ -63,11 +63,10 @@ describe('push/fold', () => {
     const t = performance.now();
     const r = solvePushFold(m, 10, 300);
     console.log('solve ms', performance.now() - t);
-    const pct = (a: number[]) => HAND_CLASSES.reduce((s, h) => s + a[h.index] * h.combos.length, 0) / 13.26;
-    console.log('push%', pct(r.push).toFixed(1), 'call%', pct(r.call).toFixed(1), 'sbEV', r.sbEV.toFixed(3));
+    console.log('push%', rangePercent(r.push).toFixed(1), 'call%', rangePercent(r.call).toFixed(1), 'sbEV', r.sbEV.toFixed(3));
     expect(r.push[HAND_BY_LABEL.get('AA')!.index]).toBe(1);
     expect(r.push[HAND_BY_LABEL.get('72o')!.index]).toBeLessThan(0.5);
-    expect(pct(r.push)).toBeGreaterThan(45);
-    expect(pct(r.call)).toBeGreaterThan(25);
+    expect(rangePercent(r.push)).toBeGreaterThan(45);
+    expect(rangePercent(r.call)).toBeGreaterThan(25);
   }, 60000);
 });

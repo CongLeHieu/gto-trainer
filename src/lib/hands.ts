@@ -82,8 +82,8 @@ export function parseRange(text: string): number[] {
     if (!h) throw new Error(`Unknown hand: ${label}`);
     range[h.index] = f;
   };
-  // Allow spaces around '-' and ':' ("A5s - A2s", "AA : 0.5"); separators: comma, semicolon, whitespace.
-  const normalized = text.replace(/\s*([-:])\s*/g, '$1');
+  // Allow spaces around '-' and ':' and before '%' ("A5s - A2s", "AA : 0.5", "AA:50 %"); separators: comma, semicolon, whitespace.
+  const normalized = text.replace(/\s*([-:])\s*/g, '$1').replace(/\s+%/g, '%');
   for (const raw of normalized.split(/[,;\s]+/).filter(Boolean)) {
     const [tok, freqStr, extra] = raw.split(':');
     if (extra !== undefined) throw new Error(`Bad frequency in ${raw}`);
