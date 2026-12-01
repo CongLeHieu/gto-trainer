@@ -2,21 +2,22 @@ import { useState } from 'react';
 import { RangeGrid } from './RangeGrid';
 import { compute } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
-import type { PushFoldResult } from '../lib/pushfold';
+import { DEFAULT_ITERATIONS } from '../lib/pushfold';
+import type { PushFoldSolution } from '../lib/worker';
 
 const MAX_STACK = 20;
 const WARN_STACK = 15;
 
 export function SolverTab() {
   const [stack, setStack] = useState(10);
-  const [res, setRes] = useState<PushFoldResult | null>(null);
+  const [res, setRes] = useState<PushFoldSolution | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
   const solve = async () => {
     setBusy(true); setErr('');
     try {
-      setRes(await compute<PushFoldResult>({ kind: 'pushfold', stack, iterations: 5000 }));
+      setRes(await compute<PushFoldSolution>({ kind: 'pushfold', stack, iterations: DEFAULT_ITERATIONS }));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -29,7 +30,7 @@ export function SolverTab() {
       <div className="panel">
         <p className="muted small">
           Solver Nash heads-up push/fold: SB all-in hoặc fold, BB call hoặc fold, không có ante. Dùng ma trận equity 169×169 tính trước
-          (Monte Carlo 200k mẫu mỗi cặp, có tính card removal) + fictitious play 5000 vòng.
+          (Monte Carlo{res && ` ${res.samplesPerPair.toLocaleString()} mẫu mỗi cặp`}, có tính card removal) + fictitious play {DEFAULT_ITERATIONS} vòng.
           Push/fold chỉ là mô hình xấp xỉ hợp lý khi stack ≤ {WARN_STACK}bb; stack sâu hơn thì min-raise/limp tốt hơn.
         </p>
         <div className="row">

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { RangeGrid } from './RangeGrid';
-import { POSITIONS, Position, RFI_RANGES } from '../lib/presets';
+import { OPEN_SIZE, POSITIONS, Position, RFI_RANGES } from '../lib/presets';
 import { parseRange, rangePercent, rangeToString } from '../lib/hands';
 import { deleteRange, listRanges, saveRange, SavedRange } from '../lib/db';
 
@@ -29,7 +29,7 @@ export function RangesTab({ user }: { user: User | null }) {
         </div>
         <RangeGrid range={range} onPaint={(i) => setRange((r) => { const n = [...r]; n[i] = brush; return n; })} />
         <p className="muted small">
-          {rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất brush. Preset là range xấp xỉ 6-max 100bb (không phải output solver chính xác). Giả định: open 2.5bb; SB chơi raise-or-fold (không limp), open 3bb.
+          {rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất brush. Preset là range xấp xỉ 6-max 100bb (không phải output solver chính xác). Giả định: open {OPEN_SIZE.UTG}bb; SB chơi raise-or-fold (không limp), open {OPEN_SIZE.SB}bb.
         </p>
       </div>
       <div className="panel">

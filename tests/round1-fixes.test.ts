@@ -2,8 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import { HAND_CLASSES, classOf, parseRange, rangePercent, rangeToString } from '../src/lib/hands';
 import { rng } from '../src/lib/cards';
-import { buildEquityMatrix, solvePushFold, N_CLASSES as N } from '../src/lib/pushfold';
-import { RFI_RANGES, POSITIONS } from '../src/lib/presets';
+import { blockingWeights, buildEquityMatrix, pairEquity, solvePushFold, validComboPairs, N_CLASSES as N } from '../src/lib/pushfold';
+import { OPEN_SIZE, RFI_RANGES, POSITIONS } from '../src/lib/presets';
 import { boundaryClasses, dealCards, grade, isNearBoundary } from '../src/lib/trainer';
 import { idx, labels, shippedMatrix } from './helpers';
 
@@ -171,5 +171,33 @@ describe('P-10: trainer dealing and grading', () => {
     // expected share = 0.5 + 0.5 * base
     expect(nHard / T).toBeGreaterThan(0.5 + 0.5 * base - 0.04);
     expect(nHard / T).toBeLessThan(0.5 + 0.5 * base + 0.04);
+  });
+});
+
+describe('simplify: shared pushfold helpers, memoized boundaries, open sizes', () => {
+  it('blockingWeights counts validComboPairs and matches known values', () => {
+    for (const [a, b, n] of [['AA', 'AA', 6], ['AA', 'KK', 36], ['AA', 'AKo', 36], ['AKs', 'AKs', 12]] as const) {
+      expect(blockingWeights(idx(a), idx(b)), `${a} vs ${b}`).toBe(n);
+      expect(validComboPairs(idx(a), idx(b))).toHaveLength(n);
+    }
+  });
+  it('pairEquity: random and stratified picks both estimate AA vs KK (~82%)', () => {
+    for (const stratified of [false, true]) {
+      const e = pairEquity(idx('AA'), idx('KK'), 4000, rng(3), stratified);
+      expect(e).toBeGreaterThan(0.79);
+      expect(e).toBeLessThan(0.85);
+    }
+  });
+  it('boundaryClasses is memoized per range and matches isNearBoundary', () => {
+    const r = RFI_RANGES.CO;
+    expect(boundaryClasses(r)).toBe(boundaryClasses(r));
+    expect(boundaryClasses(r)).toEqual(HAND_CLASSES.filter((h) => isNearBoundary(r, h.index)).map((h) => h.index));
+  });
+  it('grade returns the raise frequency of the hand for either action', () => {
+    expect(grade(RFI_RANGES.UTG, idx('76s'), 'fold')).toMatchObject({ raise: 0.5, freq: 0.5 });
+    expect(grade(RFI_RANGES.UTG, idx('AA'), 'fold')).toMatchObject({ raise: 1, freq: 0 });
+  });
+  it('OPEN_SIZE: 2.5bb opens, SB 3bb', () => {
+    expect(OPEN_SIZE).toEqual({ UTG: 2.5, HJ: 2.5, CO: 2.5, BTN: 2.5, SB: 3 });
   });
 });

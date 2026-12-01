@@ -40,5 +40,26 @@ create or replace view public.drill_stats with (security_invoker = on) as
   from public.drill_results
   group by position;
 
--- Existing projects: `create table if not exists` does not add the new CHECK constraints to tables that
--- already exist. Add them with `alter table ... add constraint ... not valid;` if needed.
+-- Existing projects: `create table if not exists` does not add CHECK constraints to tables that already
+-- exist. Add any that are missing (NOT VALID: old rows are not re-checked, new writes are). Idempotent.
+do $$
+declare
+  c record;
+begin
+  for c in select * from (values
+    ('ranges', 'ranges_name_check', 'check (length(name) between 1 and 100)'),
+    ('ranges', 'ranges_data_check', 'check (case when jsonb_typeof(data) = ''array'' then jsonb_array_length(data) = 169 else false end)'),
+    ('drill_results', 'drill_results_position_check', 'check (length(position) <= 8)'),
+    ('drill_results', 'drill_results_hand_check', 'check (length(hand) <= 4)'),
+    ('drill_results', 'drill_results_action_check', 'check (action in (''raise'', ''fold''))'),
+    ('drill_results', 'drill_results_correct_freq_check', 'check (correct_freq between 0 and 1)')
+  ) as t(tbl, name, def)
+  loop
+    if not exists (
+      select 1 from pg_constraint
+      where conrelid = ('public.' || c.tbl)::regclass and conname = c.name
+    ) then
+      execute format('alter table public.%I add constraint %I %s not valid', c.tbl, c.name, c.def);
+    end if;
+  end loop;
+end $$;

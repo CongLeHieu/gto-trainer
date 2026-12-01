@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { RangeGrid } from './RangeGrid';
-import { POSITIONS, Position, RFI_RANGES } from '../lib/presets';
+import { OPEN_SIZE, POSITIONS, Position, RFI_RANGES } from '../lib/presets';
 import { HAND_CLASSES, classOf } from '../lib/hands';
 import { dealCards, grade, Grade } from '../lib/trainer';
 import { RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
@@ -16,7 +16,7 @@ function deal(enabled: Position[]): Spot {
   return { pos, cards, cls: classOf(cards[0], cards[1]) };
 }
 
-/** Severity note shown after the frequencies. */
+/** Severity note shown after the frequencies (severe ones are bold). */
 const VERDICT_NOTE: Record<Grade['verdict'], string> = {
   correct: '',
   mixed: ' · Spot mix: cả hai hành động đều chấp nhận được.',
@@ -24,17 +24,11 @@ const VERDICT_NOTE: Record<Grade['verdict'], string> = {
   severe: ' · Lỗi nặng: hành động này không bao giờ đúng với hand ở xa biên range.',
 };
 
-/** Text-entry targets where single-letter shortcuts must not fire (checkboxes/buttons are fine). */
-function isTextTarget(t: EventTarget | null): boolean {
-  if (t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return true;
-  if (t instanceof HTMLElement && t.isContentEditable) return true;
-  return t instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range'].includes(t.type);
-}
-
-/** Focused controls (checkbox, button…) keep their native Space/Enter activation. */
-function isControlTarget(t: EventTarget | null): boolean {
-  return t instanceof HTMLInputElement || t instanceof HTMLButtonElement;
-}
+/** Text-entry targets get every key: no shortcuts there. */
+const TEXT_ENTRY = 'textarea,select,[contenteditable]:not([contenteditable=false]),'
+  + 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]):not([type=range])';
+/** Focused controls (checkbox, button, link…) keep native Space/Enter activation; R/F still work there. */
+const CONTROL = 'input,button,a,[role=button]';
 
 function Card({ c }: { c: number }) {
   const s = suitOf(c);
@@ -50,47 +44,58 @@ export function TrainerTab({ user }: { user: User | null }) {
   const [session, setSession] = useState<Stat>({ total: 0, correct: 0 });
   const [history, setHistory] = useState<{ position: string; total: number; correct: number }[]>([]);
   const [dbErr, setDbErr] = useState('');
-  const statsReq = useRef(0); // only the latest stats response is applied
+  const uid = user?.id;
+  const uidRef = useRef(uid);
 
-  const refreshStats = () => {
-    const id = ++statsReq.current;
-    drillStats()
-      .then((h) => { if (id === statsReq.current) setHistory(h); })
-      .catch((e) => { if (id === statsReq.current) setDbErr(`Không tải được thống kê: ${e.message}`); });
-  };
+  // Load the per-position stats once per signed-in user; later answers are added locally.
   useEffect(() => {
-    if (user) refreshStats();
-    else { statsReq.current++; setHistory([]); setDbErr(''); } // drop in-flight responses for the old user
-  }, [user]);
-
-  const freq = RFI_RANGES[spot.pos][spot.cls];
+    uidRef.current = uid;
+    setHistory([]); setDbErr('');
+    if (!uid) return;
+    let cancelled = false; // drop the response if the user changed meanwhile
+    drillStats()
+      .then((h) => { if (!cancelled) setHistory(h); })
+      .catch((e) => { if (!cancelled) setDbErr(`Không tải được thống kê: ${e.message}`); });
+    return () => { cancelled = true; };
+  }, [uid]);
 
   const act = (action: 'raise' | 'fold') => {
     if (answer) return;
-    // Mixed spots (>=25% frequency for the chosen action) count as correct.
     const g = grade(RFI_RANGES[spot.pos], spot.cls, action);
     setAnswer({ action, ...g });
     setSession((s) => ({ total: s.total + 1, correct: s.correct + (g.correct ? 1 : 0) }));
-    if (!user) return;
-    // Refresh the stats only after the insert has landed, so the table includes this answer.
-    saveDrill({ position: spot.pos, hand: HAND_CLASSES[spot.cls].label, action, correct_freq: g.freq, correct: g.correct })
-      .then((saved) => { setDbErr(''); if (saved) refreshStats(); })
+    if (!uid) return;
+    const { pos } = spot;
+    saveDrill({ position: pos, hand: HAND_CLASSES[spot.cls].label, action, correct_freq: g.freq, correct: g.correct })
+      .then((saved) => {
+        setDbErr('');
+        if (!saved || uidRef.current !== uid) return;
+        const add = (h: Stat) => ({ total: h.total + 1, correct: h.correct + (g.correct ? 1 : 0) });
+        setHistory((hs) => (hs.some((h) => h.position === pos)
+          ? hs.map((h) => (h.position === pos ? { ...h, ...add(h) } : h))
+          : [...hs, { position: pos, ...add({ total: 0, correct: 0 }) }]));
+      })
       .catch((e) => setDbErr(`Không lưu được kết quả: ${e.message}`));
   };
 
   const next = () => { setAnswer(null); setSpot(deal(enabled.length ? enabled : [...POSITIONS])); };
 
+  // One listener for the component's lifetime; it always calls the latest render's handlers.
+  const keys = useRef({ act, next, answered: false });
+  keys.current = { act, next, answered: !!answer };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTextTarget(e.target)) return;
+      const t = e.target as Element | null;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || t?.closest?.(TEXT_ENTRY)) return;
       const k = e.key.toLowerCase();
-      if (k === 'r') act('raise');
-      else if (k === 'f') act('fold');
-      else if ((e.key === ' ' || e.key === 'Enter') && !isControlTarget(e.target)) { e.preventDefault(); if (answer) next(); }
+      const h = keys.current;
+      if (k === 'r') h.act('raise');
+      else if (k === 'f') h.act('fold');
+      else if ((e.key === ' ' || e.key === 'Enter') && !t?.closest?.(CONTROL)) { e.preventDefault(); if (h.answered) h.next(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, []);
 
   return (
     <div className="two-col">
@@ -107,7 +112,7 @@ export function TrainerTab({ user }: { user: User | null }) {
           {spot.pos === 'UTG' ? <>Bạn mở đầu (first in) ở <b>UTG</b>.</> : <>Bạn ở <b>{spot.pos}</b>, mọi người fold tới bạn.</>} 100bb.
         </h2>
         <p className="muted small">
-          Raise = open {spot.pos === 'SB' ? '3bb (SB chơi raise-or-fold, không limp)' : '2.5bb'}. Range tham khảo là xấp xỉ 6-max 100bb, không phải output solver chính xác.
+          Raise = open {OPEN_SIZE[spot.pos]}bb{spot.pos === 'SB' && ' (SB chơi raise-or-fold, không limp)'}. Range tham khảo là xấp xỉ 6-max 100bb, không phải output solver chính xác.
         </p>
         <div className="hand"><Card c={spot.cards[0]} /><Card c={spot.cards[1]} /></div>
         <div className="row">
@@ -117,8 +122,8 @@ export function TrainerTab({ user }: { user: User | null }) {
         </div>
         {answer && (
           <p className={answer.correct ? 'ok' : 'error'}>
-            {answer.correct ? '✓ Đúng' : '✗ Sai'} — {HAND_CLASSES[spot.cls].label} ở {spot.pos}: raise {(freq * 100).toFixed(0)}% / fold {((1 - freq) * 100).toFixed(0)}%
-            {answer.verdict === 'severe' ? <b>{VERDICT_NOTE.severe}</b> : VERDICT_NOTE[answer.verdict]}
+            {answer.correct ? '✓ Đúng' : '✗ Sai'} — {HAND_CLASSES[spot.cls].label} ở {spot.pos}: raise {(answer.raise * 100).toFixed(0)}% / fold {((1 - answer.raise) * 100).toFixed(0)}%
+            <span className={answer.verdict === 'severe' ? 'severe' : undefined}>{VERDICT_NOTE[answer.verdict]}</span>
           </p>
         )}
         {dbErr && <p className="error small">{dbErr}</p>}
