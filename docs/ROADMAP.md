@@ -6,9 +6,23 @@ Cash-game specific content is out of scope. Shared fundamentals (ranges, equity,
 
 "Personalized" means: strategies adapted to *your* tournament settings (field size, payouts, ante structure, bounties, stack depth, stage) and drills targeted at *your* measured leaks. We do not claim to reproduce any specific pro's strategy — we compute equilibrium (GTO/ICM-aware) strategies, which is what top MTT players study.
 
+## Tournament settings (all common formats are selectable; nothing is hard-wired)
+
+| Setting | Options |
+|---|---|
+| Table size | 9-max, 8-max (default), 7-max, 6-max, heads-up |
+| Event type | Freezeout, Rebuy/Re-entry, **PKO** (progressive KO), Mystery Bounty, standard KO, **Satellite** (flat payouts, extreme ICM), Spin & Go / 3-max jackpot SNG, single-table SNG, Final-table-only |
+| Speed | Regular, Turbo, Hyper (changes typical stack depth distribution) |
+| Antes | **BB ante** (1bb, default), classic per-player ante (10–12.5%), no ante |
+| Field size | 9 / 18 / 45 / 100 / 500 / 1,000 / 5,000 / 10,000+ or custom |
+| Payouts | presets (top 10% / 12.5% / 15% / 20%, winner-heavy vs flat, satellite seats) or paste a custom payout table |
+| Stage | early, mid, near bubble, bubble, ITM, final-table bubble, final table (chip counts per seat) |
+| Site presets | GGPoker, PokerStars, WPT Global / ACR, live (WSOP-style) — preset bundles of the settings above, all editable |
+| Open sizes | 2bb / 2.2bb / 2.5bb, SB limp-or-raise, BB ante-adjusted |
+
 ## Tournament model
 
-- Format defaults: NLHE MTT, 8-max, **BB ante (1bb)**, opens 2–2.3bb.
+- Format defaults: NLHE MTT, 8-max, **BB ante (1bb)**, opens 2–2.3bb. Every default is a setting above.
 - Stack depths studied: 10, 15, 20, 25, 30, 40, 50, 60+ bb.
 - Payout-aware EV:
   - **chipEV** (early stage / reference),
