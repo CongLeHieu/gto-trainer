@@ -34,14 +34,13 @@ Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm test`, `npm run build` must pass.
 
 ## Deployment
-- Production URL: https://gto-trainer-hazel.vercel.app (Vercel team `lehieu2`, project `gto-trainer`, deployed by Claude via the Vercel CLI with `--scope lehieu2`), production = `main`. DB/auth: Supabase project "CongLeHieu's Project" (ref `rohthrfpeualwcmgdkwx`).
+- Production URL: https://gto-trainer-hazel.vercel.app (Vercel team `lehieu2`, project `gto-trainer`, auto-deployed from GitHub `main`; Supabase integration installed on the Vercel team), production = `main`. DB/auth: Supabase project "CongLeHieu's Project" (ref `rohthrfpeualwcmgdkwx`).
 - API tokens for api.vercel.com and api.supabase.com are injected by the session's network proxy (never put them in files; CLIs that require a token can be given the placeholder `proxy-injected`).
 
 ## Release procedure (when the user asks for an update)
 1. Work on a branch (`feat/...` or `fix/...`), never directly on `main`.
 2. Required checks (above) + `/qa-round` for non-trivial changes; CI on the branch must be green.
 3. If `supabase/schema.sql` changed: apply it to the Supabase project via the Management API (`POST /v1/projects/<ref>/database/query`); it must be idempotent, and every table/view needs explicit GRANTs to `authenticated` (Supabase does not auto-grant). Verify with a rolled-back transaction that impersonates two users (own rows visible, other user's rows not).
-4. Merge into `main` (fast-forward or merge commit) and push, then deploy production from the `main` checkout:
-   `npx -y vercel@latest deploy --prod --yes --scope lehieu2 --token proxyinjected` (the proxy injects the real token; the placeholder must not contain '-').
-   Vercel is NOT linked to GitHub (the Vercel GitHub app has no access to this private repo), so nothing deploys automatically on push — Claude deploys after every merge.
+4. Merge into `main` and push. Vercel is linked to the GitHub repo (production branch `main`), so the push deploys production automatically; every other pushed branch gets a preview deployment. Wait for the production deployment to be READY (Vercel API `GET /v6/deployments?projectId=prj_xCZrWC23YHSaLqIKDD6fnQirFMPe&target=production&limit=1`, teamId `team_6N1HFUy2dkaSAzydbKQ3qtz4`).
+   Fallback only if the Git deployment fails to start: `npx -y vercel@latest deploy --prod --yes --scope lehieu2 --token proxyinjected` (the proxy injects the real token; the placeholder must not contain '-').
 5. Verify production in a headless browser (all tabs load, no console errors); if broken, revert the merge commit on `main` and push.
