@@ -87,6 +87,8 @@ export function TrainerTab({ user }: { user: User | null }) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as Element | null;
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || t?.closest?.(TEXT_ENTRY)) return;
+      // A modal dialog (e.g. the tournament settings drawer) blocks the page behind it.
+      if (document.querySelector('[aria-modal="true"]')) return;
       const k = e.key.toLowerCase();
       const h = keys.current;
       if (k === 'r') h.act('raise');
