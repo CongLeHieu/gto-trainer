@@ -16,11 +16,12 @@ function deal(enabled: Position[]): Spot {
   return { pos, cards, cls: classOf(cards[0], cards[1]) };
 }
 
-const VERDICT_TEXT: Record<Grade['verdict'], string> = {
-  correct: '✓ Đúng',
-  mixed: '✓ Chấp nhận — spot mix, cả hai hành động đều dùng được',
-  minor: '✗ Sai (hand sát biên range)',
-  severe: '✗ Sai nặng — hand ở xa biên range',
+/** Severity note shown after the frequencies. */
+const VERDICT_NOTE: Record<Grade['verdict'], string> = {
+  correct: '',
+  mixed: ' · Spot mix: cả hai hành động đều chấp nhận được.',
+  minor: ' · Lỗi nhẹ: hand sát biên range.',
+  severe: ' · Lỗi nặng: hành động này không bao giờ đúng với hand ở xa biên range.',
 };
 
 /** Text-entry targets where single-letter shortcuts must not fire (checkboxes/buttons are fine). */
@@ -108,7 +109,8 @@ export function TrainerTab({ user }: { user: User | null }) {
         </div>
         {answer && (
           <p className={answer.correct ? 'ok' : 'error'}>
-            {VERDICT_TEXT[answer.verdict]} — {HAND_CLASSES[spot.cls].label} ở {spot.pos}: raise {(freq * 100).toFixed(0)}% / fold {((1 - freq) * 100).toFixed(0)}%
+            {answer.correct ? '✓ Đúng' : '✗ Sai'} — {HAND_CLASSES[spot.cls].label} ở {spot.pos}: raise {(freq * 100).toFixed(0)}% / fold {((1 - freq) * 100).toFixed(0)}%
+            {answer.verdict === 'severe' ? <b>{VERDICT_NOTE.severe}</b> : VERDICT_NOTE[answer.verdict]}
           </p>
         )}
         {dbErr && <p className="error small">{dbErr}</p>}

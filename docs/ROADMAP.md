@@ -1,44 +1,63 @@
 # Roadmap
 
-Goal: a GTO study app with four pillars — **Study**, **Practice vs bot**, **Post-practice analysis**, **Hand analysis** — running on free hosting (static site + Supabase). Own design and naming; functionality inspired by commercial GTO study tools, nothing copied.
+Goal: a **tournament-first (MTT)** GTO study app with four pillars — **Study**, **Practice vs bot**, **Post-practice analysis**, **Hand analysis** — personalized to the player's own tournaments and leaks, on free hosting (static site + Supabase). Own design and naming; functionality inspired by commercial GTO study tools, nothing copied.
 
-Default game format: **6-max cash, 100bb, NL Hold'em** (MTT/HU later).
+Cash-game specific content is out of scope. Shared fundamentals (ranges, equity, evaluator, solvers, board texture, blockers) stay and are reused.
 
-## Key technical decision: where solutions come from
+"Personalized" means: strategies adapted to *your* tournament settings (field size, payouts, ante structure, bounties, stack depth, stage) and drills targeted at *your* measured leaks. We do not claim to reproduce any specific pro's strategy — we compute equilibrium (GTO/ICM-aware) strategies, which is what top MTT players study.
 
-Free hosting = no solver servers. So:
-1. **Preflop**: precomputed range tables (JSON) for every node of a fixed preflop tree (RFI, vs open: 3bet/call/fold, vs 3bet: 4bet/call/fold, BB defense). Generated offline, shipped as static files.
-2. **Postflop**: our own **CFR+ solver written in Rust → WebAssembly**, run in a Web Worker, with a small abstract tree (1–2 bet sizes per street, e.g. 33%/75% pot + all-in). Heads-up single-raised and 3-bet pots. Target: flop solve in seconds–a minute on a laptop; turn/river near-instant.
-3. **Solution cache**: solved spots (keyed by preflop node + board + tree config) stored in Supabase Storage/Postgres so each spot is solved once and reused by everyone ("community cache"), staying inside the free tier by storing compressed, rounded strategies.
+## Tournament model
+
+- Format defaults: NLHE MTT, 8-max, **BB ante (1bb)**, opens 2–2.3bb.
+- Stack depths studied: 10, 15, 20, 25, 30, 40, 50, 60+ bb.
+- Payout-aware EV:
+  - **chipEV** (early stage / reference),
+  - **ICM** (Malmuth–Harville; FGS later) for bubble, ITM, final table,
+  - **bubble factor / risk premium** shown per spot,
+  - **PKO**: bounty value added to EV (bounty-to-chip conversion).
+- Stage presets: early, mid, near bubble, bubble, ITM, final table (with editable payout tables).
+
+## Where solutions come from (free hosting = no solver servers)
+
+1. **Short stacks (≤ ~20bb) — solved exactly in the browser**: all-in / fold / min-raise trees using the exact 169×169 equity table (static JSON). Multiway preflop push/fold for 8-max with antes, under chipEV or ICM. Fast enough to compute on demand → fully personalized to any stack/payout setting.
+2. **Mid/deep preflop (25–60bb+)**: own preflop solver (CFR+) with postflop modelled by equity-realization factors at first; later replaced by real postflop sub-solves. Results for standard settings precomputed and cached; custom settings computed on demand.
+3. **Postflop**: own **CFR+ solver in Rust → WebAssembly** (Web Worker), small bet-size trees (e.g. 33%/75%/all-in), stack-to-pot ratios typical of MTTs (low SPR = fast solves), with **ICM-adjusted terminal payoffs** (chip outcomes mapped through ICM).
+4. **Shared cache** in Supabase: solved spots keyed by (settings, node, board), compressed, so each spot is solved once for everyone.
 
 ## Phases
 
-### Phase 1 — Foundations (done / in QA)
-Evaluator, equity, range editor, RFI trainer, push/fold Nash solver, Supabase auth + persistence, QA agents.
+### Phase 1 — Foundations (in QA)
+Evaluator, equity, range editor, trainer, HU push/fold Nash, Supabase auth + persistence, QA agents.
 
-### Phase 2 — Full preflop + Study (preflop)
-- Preflop tree model (positions, sizes, node ids) + range tables for all nodes (approximate, clearly labelled, replaceable).
-- **Study browser**: pick a node → 13×13 grid with action mix (raise/call/fold colors), per-hand details, combo counts, range % per action.
-- Preflop drills for every node, scored by frequency + EV loss.
+### Phase 2 — Short-stack MTT core (≤ 20bb)
+- Exact 169×169 equity table shipped as static data.
+- **ICM engine** (Malmuth–Harville, payouts editor, stacks per seat), bubble factors.
+- **8-max push/fold + call-off solver with antes**, chipEV and ICM modes, PKO bounties.
+- Study: per-position shove / call ranges by stack depth; "Nash chart" view (max stack to shove/call per hand).
+- Drills: shove/fold, call/fold vs shove, under chosen stage/payouts; scored by EV loss in bb and in $/ICM%.
 
-### Phase 3 — Postflop solver (Rust/WASM)
-- `solver/` crate: game tree builder, CFR+ (discounted), isomorphism/suit reduction, exploitability.
-- Correctness tests vs known toy games (Kuhn, Leduc) and river spots with known solutions.
-- **Study (postflop)**: choose preflop node + board → solve/load → strategy grid per action, EV, equity, filters by hand category (sets, draws…), board texture summary.
+### Phase 3 — Tournament preflop at all depths
+- Preflop tree for MTT (open sizes, 3bet/shove, 4bet/jam, BB defense, SB complete) at 15–60bb.
+- Study browser for every node, action-mix grid, EV per hand, comparisons chipEV vs ICM.
+- Drills for every node.
 
-### Phase 4 — Practice vs bot
-- Table UI: play full hands vs bot(s) heads-up from a chosen spot or full 6-max.
-- Bot = samples from the solved strategy (preflop tables + postflop solves/cache). Difficulty modes: GTO, exploitable profiles.
-- Each decision records: spot id, hand, action, solver frequencies, EV of each action.
+### Phase 4 — Postflop solver (Rust/WASM) + postflop study
+- CFR+ with suit isomorphism, exploitability metric, ICM terminal payoffs.
+- Validated on Kuhn/Leduc and known river spots.
+- Study: pick preflop node + board → strategy per action, EV, equity, hand-category filters, board texture reports.
 
-### Phase 5 — Post-practice analysis
-- Session report: total EV loss (bb/100), mistakes ranked by EV loss, accuracy by street/position/spot type.
-- Replay any hand street by street with solver strategy shown next to the user's action.
-- Leak finder from history stored in Supabase (heat-grid by spot/hand class).
+### Phase 5 — Practice vs bot (tournament simulator)
+- Play from chosen spots (bubble, FT, PKO…) or run a mini-tournament vs bots with increasing blinds.
+- Bot samples solver strategies; each hero decision logs spot, hand, action, frequencies, EV/ICM-EV of every action.
 
-### Phase 6 — Hand analysis (import)
-- Hand history parser (PokerStars/GG text format first) → upload → each hero decision compared to nearest solved spot (solve on demand if missing) → EV loss and suggested action.
-- Batch upload, filters, tagging.
+### Phase 6 — Post-practice analysis + personalization
+- Session report: EV loss (bb and ICM $), mistakes ranked, accuracy by stage / stack depth / position / spot type.
+- Hand replay with solver strategy next to each decision.
+- **Leak profile** stored in Supabase → personalized drill queue that targets weakest spots (spaced repetition).
+
+### Phase 7 — Hand history analysis
+- Parsers for PokerStars / GGPoker tournament hand histories (stacks, antes, bounties, payouts when available).
+- Each hero decision compared to the nearest solved spot (solve on demand) with chipEV and ICM, EV loss, suggested action; batch upload, filters, tags; feeds the leak profile.
 
 ## Process per phase
 Implement → `/qa-round` (tester, poker-critic, reviewer, fixer) → `/code-review --fix`, `/simplify`, `/security-review` → merge → deploy.
