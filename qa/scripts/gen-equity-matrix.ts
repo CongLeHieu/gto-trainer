@@ -2,14 +2,14 @@
 // 169 hand classes (upper triangle i<j, row-major, values = round(equity * 1e5)).
 //
 // Usage (from the repo root):
-//   npx vite-node qa/scripts/gen-equity-matrix.ts               # default 60000 samples/pair, all cores
+//   npx vite-node qa/scripts/gen-equity-matrix.ts               # default 200000 samples/pair (what ships), all cores; ~4 min on 4 cores
 //   npx vite-node qa/scripts/gen-equity-matrix.ts -- 20000      # custom samples/pair
 //
 // Samples are stratified over the valid (non-blocking) combo pairs of each class pair, then random
 // 5-card boards are drawn, which removes combo-selection variance. Standard error per cell is
-// <= sqrt(0.25 / samples) (~0.2pp at 60k).
+// <= sqrt(0.25 / samples) (~0.11pp at 200k).
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir, cpus } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +69,7 @@ async function main() {
     writeFileSync(out, JSON.stringify(res));
     return;
   }
-  const samples = +(argv[0] ?? 60000);
+  const samples = +(argv[0] ?? 200000);
   const n = Math.max(1, cpus().length);
   const dir = mkdtempSync(join(tmpdir(), 'eqm-'));
   const self = fileURLToPath(import.meta.url);
@@ -81,6 +81,7 @@ async function main() {
   const eq = new Array(pairs().length).fill(-1);
   for (let k = 0; k < n; k++) for (const [p, v] of JSON.parse(readFileSync(join(dir, `${k}.json`), 'utf8'))) eq[p] = v;
   if (eq.some((v) => v < 0)) throw new Error('missing cells');
+  rmSync(dir, { recursive: true, force: true });
   const target = resolve(self, '../../../src/lib/equity-matrix.json');
   writeFileSync(target, JSON.stringify({ samplesPerPair: samples, scale: 1e5, eq }));
   console.log(`wrote ${target} in ${((Date.now() - t0) / 1000).toFixed(0)}s`);

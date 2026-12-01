@@ -29,7 +29,7 @@ export function RangesTab({ user }: { user: User | null }) {
         </div>
         <RangeGrid range={range} onPaint={(i) => setRange((r) => { const n = [...r]; n[i] = brush; return n; })} />
         <p className="muted small">
-          {rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất brush. Preset là range xấp xỉ 6-max 100bb (không phải output solver chính xác).
+          {rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất brush. Preset là range xấp xỉ 6-max 100bb (không phải output solver chính xác). Giả định: open 2.5bb; SB chơi raise-or-fold (không limp), open 3bb.
         </p>
       </div>
       <div className="panel">
@@ -51,7 +51,7 @@ export function RangesTab({ user }: { user: User | null }) {
         {!user ? <p className="muted small">Đăng nhập để lưu range vào database.</p> : (
           <>
             <div className="row">
-              <input placeholder="Tên range" value={name} onChange={(e) => setName(e.target.value)} />
+              <input placeholder="Tên range" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
               <button disabled={!name} onClick={() => saveRange(name, range).then(() => { setName(''); refresh(); }).catch((e) => setErr(e.message))}>Lưu</button>
             </div>
             <ul className="list">
@@ -59,7 +59,7 @@ export function RangesTab({ user }: { user: User | null }) {
                 <li key={s.id}>
                   <button className="link" onClick={() => setRange(s.data)}>{s.name}</button>
                   <span className="muted small"> {rangePercent(s.data).toFixed(1)}%</span>
-                  <button className="link danger" onClick={() => deleteRange(s.id).then(refresh)}>xoá</button>
+                  <button className="link danger" onClick={() => deleteRange(s.id).then(refresh).catch((e) => setErr(e.message))}>xoá</button>
                 </li>
               ))}
             </ul>
