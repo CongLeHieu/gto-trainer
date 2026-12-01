@@ -60,9 +60,20 @@ export function rangePercent(range: Range): number {
   return (combos / 1326) * 100;
 }
 
+/** Frequency after ':' — a number in [0,1] ("0.5") or a percentage in [0,100] ("50%"). */
+function parseFreq(str: string, raw: string): number {
+  const pct = str.endsWith('%');
+  const body = pct ? str.slice(0, -1) : str;
+  const v = body.trim() === '' ? NaN : Number(body);
+  const f = pct ? v / 100 : v;
+  if (!Number.isFinite(f) || f < 0 || f > 1) throw new Error(`Bad frequency in ${raw} (expected 0..1 or 0%..100%)`);
+  return f;
+}
+
 /**
  * Parse a range string like "22+, A2s+, KTs+, AJo+, KQo, 76s, A5o:0.5, 55-88".
- * ":x" sets the frequency for that token.
+ * ":x" sets the frequency for that token (0..1, or "50%"). Tokens may be separated by commas,
+ * semicolons or spaces. Frequencies are serialized with 2 decimals by rangeToString.
  */
 export function parseRange(text: string): number[] {
   const range = emptyRange();
@@ -71,11 +82,15 @@ export function parseRange(text: string): number[] {
     if (!h) throw new Error(`Unknown hand: ${label}`);
     range[h.index] = f;
   };
-  for (const raw of text.split(/[,\s]+/).filter(Boolean)) {
-    const [tok, freqStr] = raw.split(':');
-    const f = freqStr === undefined ? 1 : Number(freqStr);
-    if (Number.isNaN(f)) throw new Error(`Bad frequency in ${raw}`);
-    const t = tok.toUpperCase().replace(/S$/, 's').replace(/O$/, 'o').replace(/S\+$/, 's+').replace(/O\+$/, 'o+');
+  // Allow spaces around '-' and ':' and before '%' ("A5s - A2s", "AA : 0.5", "AA:50 %"); separators: comma, semicolon, whitespace.
+  const normalized = text.replace(/\s*([-:])\s*/g, '$1').replace(/\s+%/g, '%');
+  for (const raw of normalized.split(/[,;\s]+/).filter(Boolean)) {
+    const [tok, freqStr, extra] = raw.split(':');
+    if (extra !== undefined) throw new Error(`Bad frequency in ${raw}`);
+    const f = freqStr === undefined ? 1 : parseFreq(freqStr, raw);
+    // Ranks are upper case, suitedness markers lower case. 'S'/'O' are never ranks, so this is safe
+    // for dash ranges too ("a5s-a2s" -> "A5s-A2s").
+    const t = tok.toUpperCase().replace(/[SO]/g, (c) => c.toLowerCase());
     const rk = (ch: string) => {
       const i = RANKS.indexOf(ch);
       if (i < 0) throw new Error(`Bad rank in ${raw}`);

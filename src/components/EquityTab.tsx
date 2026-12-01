@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { compute } from '../lib/compute';
 import { parseCards } from '../lib/cards';
 import { parseRange } from '../lib/hands';
@@ -14,19 +14,32 @@ function toPlayer(s: string): Player {
 export function EquityTab() {
   const [inputs, setInputs] = useState(['AsKs', 'QQ+, AKo, AQs']);
   const [board, setBoard] = useState('');
-  const [res, setRes] = useState<EquityResult | null>(null);
+  // rows[k] = input row index of result entry k (empty rows are skipped when computing).
+  const [res, setRes] = useState<{ r: EquityResult; rows: number[] } | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const version = useRef(0); // bumped on every edit; results computed for older inputs are dropped
 
   const run = async () => {
     setErr(''); setBusy(true);
+    const v = version.current;
     try {
-      const players = inputs.filter((s) => s.trim()).map(toPlayer);
+      const rows = inputs.flatMap((s, i) => (s.trim() ? [i] : []));
+      if (rows.length < 2) throw new Error('Cần ít nhất 2 người chơi');
+      const players = rows.map((i) => toPlayer(inputs[i]));
       const b = board.trim() ? parseCards(board) : [];
       if (b.length > 5) throw new Error('Board tối đa 5 lá');
-      setRes(await compute<EquityResult>({ kind: 'equity', players, board: b, dead: [], samples: 100000 }));
-    } catch (e) { setErr((e as Error).message); setRes(null); }
+      const r = await compute<EquityResult>({ kind: 'equity', players, board: b, dead: [], samples: 100000 });
+      if (v === version.current) setRes({ r, rows });
+    } catch (e) { if (v === version.current) setErr((e as Error).message); setRes(null); }
     setBusy(false);
+  };
+  // Any edit invalidates the shown result.
+  const invalidate = () => { version.current++; setRes(null); };
+  const editInputs = (next: string[]) => { setInputs(next); invalidate(); };
+  const eqOf = (row: number) => {
+    const k = res ? res.rows.indexOf(row) : -1;
+    return res && k >= 0 ? (res.r.equity[k] * 100).toFixed(1) + '%' : '';
   };
 
   return (
@@ -35,21 +48,21 @@ export function EquityTab() {
       {inputs.map((v, i) => (
         <div className="row" key={i}>
           <label className="lbl">P{i + 1}</label>
-          <input className="grow" value={v} onChange={(e) => setInputs(inputs.map((x, j) => (j === i ? e.target.value : x)))} />
-          <span className="eq">{res && res.equity[i] !== undefined ? (res.equity[i] * 100).toFixed(2) + '%' : ''}</span>
-          {inputs.length > 2 && <button className="link danger" onClick={() => setInputs(inputs.filter((_, j) => j !== i))}>×</button>}
+          <input className="grow" value={v} onChange={(e) => editInputs(inputs.map((x, j) => (j === i ? e.target.value : x)))} />
+          <span className="eq">{eqOf(i)}</span>
+          {inputs.length > 2 && <button className="link danger" onClick={() => editInputs(inputs.filter((_, j) => j !== i))}>×</button>}
         </div>
       ))}
       <div className="row">
         <label className="lbl">Board</label>
-        <input className="grow" placeholder="Ah7d2c" value={board} onChange={(e) => setBoard(e.target.value)} />
+        <input className="grow" placeholder="Ah7d2c" value={board} onChange={(e) => { setBoard(e.target.value); invalidate(); }} />
       </div>
       <div className="row">
-        {inputs.length < 6 && <button onClick={() => setInputs([...inputs, ''])}>+ Người chơi</button>}
+        {inputs.length < 6 && <button onClick={() => editInputs([...inputs, ''])}>+ Người chơi</button>}
         <button className="primary" disabled={busy} onClick={run}>{busy ? 'Đang tính…' : 'Tính equity'}</button>
       </div>
       {err && <p className="error">{err}</p>}
-      {res && <p className="muted small">{res.samples.toLocaleString()} mẫu · win/tie: {res.win.map((w, i) => `${(w * 100).toFixed(1)}/${(res.tie[i] * 100).toFixed(1)}`).join(' · ')}</p>}
+      {res && <p className="muted small">{res.r.samples.toLocaleString()} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
     </div>
   );
 }

@@ -54,7 +54,7 @@ let t = performance.now();
 const m400 = buildEquityMatrix(400);
 console.log('matrix(400) ms', (performance.now() - t).toFixed(0));
 t = performance.now();
-const mHi = buildEquityMatrix(4000, undefined, 999);
+const mHi = buildEquityMatrix(4000, 999);
 console.log('matrix(4000) ms', (performance.now() - t).toFixed(0));
 // matrix noise
 let se = 0, maxd = 0, n = 0;

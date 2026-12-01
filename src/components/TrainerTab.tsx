@@ -1,20 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { RangeGrid } from './RangeGrid';
-import { POSITIONS, Position, RFI_RANGES } from '../lib/presets';
+import { OPEN_SIZE, POSITIONS, Position, RFI_RANGES } from '../lib/presets';
 import { HAND_CLASSES, classOf } from '../lib/hands';
+import { dealCards, grade, Grade } from '../lib/trainer';
 import { RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
 import { drillStats, saveDrill } from '../lib/db';
 
 interface Spot { pos: Position; cards: [number, number]; cls: number }
 
+// About half of the deals come from hands near the range boundary (see lib/trainer.ts).
 function deal(enabled: Position[]): Spot {
   const pos = enabled[(Math.random() * enabled.length) | 0];
-  const a = (Math.random() * 52) | 0;
-  let b: number;
-  do b = (Math.random() * 52) | 0; while (b === a);
-  return { pos, cards: [a, b], cls: classOf(a, b) };
+  const cards = dealCards(RFI_RANGES[pos]);
+  return { pos, cards, cls: classOf(cards[0], cards[1]) };
 }
+
+/** Severity note shown after the frequencies (severe ones are bold). */
+const VERDICT_NOTE: Record<Grade['verdict'], string> = {
+  correct: '',
+  mixed: ' · Spot mix: cả hai hành động đều chấp nhận được.',
+  minor: ' · Lỗi nhẹ: hand sát biên range.',
+  severe: ' · Lỗi nặng: hành động này không bao giờ đúng với hand ở xa biên range.',
+};
+
+/** Text-entry targets get every key: no shortcuts there. */
+const TEXT_ENTRY = 'textarea,select,[contenteditable]:not([contenteditable=false]),'
+  + 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]):not([type=range])';
+/** Focused controls (checkbox, button, link…) keep native Space/Enter activation; R/F still work there. */
+const CONTROL = 'input,button,a,[role=button]';
 
 function Card({ c }: { c: number }) {
   const s = suitOf(c);
@@ -26,36 +40,62 @@ type Stat = { total: number; correct: number };
 export function TrainerTab({ user }: { user: User | null }) {
   const [enabled, setEnabled] = useState<Position[]>([...POSITIONS]);
   const [spot, setSpot] = useState<Spot>(() => deal([...POSITIONS]));
-  const [answer, setAnswer] = useState<{ action: string; freq: number; correct: boolean } | null>(null);
+  const [answer, setAnswer] = useState<({ action: string } & Grade) | null>(null);
   const [session, setSession] = useState<Stat>({ total: 0, correct: 0 });
   const [history, setHistory] = useState<{ position: string; total: number; correct: number }[]>([]);
+  const [dbErr, setDbErr] = useState('');
+  const uid = user?.id;
+  const uidRef = useRef(uid);
 
-  useEffect(() => { if (user) drillStats().then(setHistory).catch(() => {}); }, [user, session.total]);
-
-  const freq = RFI_RANGES[spot.pos][spot.cls];
+  // Load the per-position stats once per signed-in user; later answers are added locally.
+  useEffect(() => {
+    uidRef.current = uid;
+    setHistory([]); setDbErr('');
+    if (!uid) return;
+    let cancelled = false; // drop the response if the user changed meanwhile
+    drillStats()
+      .then((h) => { if (!cancelled) setHistory(h); })
+      .catch((e) => { if (!cancelled) setDbErr(`Không tải được thống kê: ${e.message}`); });
+    return () => { cancelled = true; };
+  }, [uid]);
 
   const act = (action: 'raise' | 'fold') => {
     if (answer) return;
-    const f = action === 'raise' ? freq : 1 - freq;
-    // Mixed spots (>=25% frequency for the chosen action) count as correct.
-    const correct = f >= 0.25;
-    setAnswer({ action, freq: f, correct });
-    setSession((s) => ({ total: s.total + 1, correct: s.correct + (correct ? 1 : 0) }));
-    saveDrill({ position: spot.pos, hand: HAND_CLASSES[spot.cls].label, action, correct_freq: f, correct }).catch(() => {});
+    const g = grade(RFI_RANGES[spot.pos], spot.cls, action);
+    setAnswer({ action, ...g });
+    setSession((s) => ({ total: s.total + 1, correct: s.correct + (g.correct ? 1 : 0) }));
+    if (!uid) return;
+    const { pos } = spot;
+    saveDrill({ position: pos, hand: HAND_CLASSES[spot.cls].label, action, correct_freq: g.freq, correct: g.correct })
+      .then((saved) => {
+        setDbErr('');
+        if (!saved || uidRef.current !== uid) return;
+        const add = (h: Stat) => ({ total: h.total + 1, correct: h.correct + (g.correct ? 1 : 0) });
+        setHistory((hs) => (hs.some((h) => h.position === pos)
+          ? hs.map((h) => (h.position === pos ? { ...h, ...add(h) } : h))
+          : [...hs, { position: pos, ...add({ total: 0, correct: 0 }) }]));
+      })
+      .catch((e) => setDbErr(`Không lưu được kết quả: ${e.message}`));
   };
 
   const next = () => { setAnswer(null); setSpot(deal(enabled.length ? enabled : [...POSITIONS])); };
 
+  // One listener for the component's lifetime; it always calls the latest render's handlers.
+  const keys = useRef({ act, next, answered: false });
+  keys.current = { act, next, answered: !!answer };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
-      if (e.key === 'r') act('raise');
-      else if (e.key === 'f') act('fold');
-      else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (answer) next(); }
+      const t = e.target as Element | null;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || t?.closest?.(TEXT_ENTRY)) return;
+      const k = e.key.toLowerCase();
+      const h = keys.current;
+      if (k === 'r') h.act('raise');
+      else if (k === 'f') h.act('fold');
+      else if ((e.key === ' ' || e.key === 'Enter') && !t?.closest?.(CONTROL)) { e.preventDefault(); if (h.answered) h.next(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, []);
 
   return (
     <div className="two-col">
@@ -68,7 +108,12 @@ export function TrainerTab({ user }: { user: User | null }) {
             </label>
           ))}
         </div>
-        <h2>Bạn ở <b>{spot.pos}</b>, mọi người fold tới bạn. 100bb.</h2>
+        <h2>
+          {spot.pos === 'UTG' ? <>Bạn mở đầu (first in) ở <b>UTG</b>.</> : <>Bạn ở <b>{spot.pos}</b>, mọi người fold tới bạn.</>} 100bb.
+        </h2>
+        <p className="muted small">
+          Raise = open {OPEN_SIZE[spot.pos]}bb{spot.pos === 'SB' && ' (SB chơi raise-or-fold, không limp)'}. Range tham khảo là xấp xỉ 6-max 100bb, không phải output solver chính xác.
+        </p>
         <div className="hand"><Card c={spot.cards[0]} /><Card c={spot.cards[1]} /></div>
         <div className="row">
           <button className="primary" disabled={!!answer} onClick={() => act('raise')}>Raise (R)</button>
@@ -77,9 +122,11 @@ export function TrainerTab({ user }: { user: User | null }) {
         </div>
         {answer && (
           <p className={answer.correct ? 'ok' : 'error'}>
-            {answer.correct ? '✓ Đúng' : '✗ Sai'} — {HAND_CLASSES[spot.cls].label} ở {spot.pos}: raise {(freq * 100).toFixed(0)}% / fold {((1 - freq) * 100).toFixed(0)}%
+            {answer.correct ? '✓ Đúng' : '✗ Sai'} — {HAND_CLASSES[spot.cls].label} ở {spot.pos}: raise {(answer.raise * 100).toFixed(0)}% / fold {((1 - answer.raise) * 100).toFixed(0)}%
+            <span className={answer.verdict === 'severe' ? 'severe' : undefined}>{VERDICT_NOTE[answer.verdict]}</span>
           </p>
         )}
+        {dbErr && <p className="error small">{dbErr}</p>}
         <p className="small">Phiên này: {session.correct}/{session.total} {session.total > 0 && `(${((session.correct / session.total) * 100).toFixed(0)}%)`}</p>
         {user ? (
           history.length > 0 && (

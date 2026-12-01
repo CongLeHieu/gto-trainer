@@ -73,7 +73,10 @@ async function tab(page, name) {
   await page.keyboard.press('KeyR');
   const afterCb = await fb();
   rec('trainer: R after toggling a position checkbox answers', !!afterCb, 'feedback=' + afterCb);
+  // Focus is on the checkbox: Space would toggle it (intended), so move focus to body first.
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
   if (afterCb) await page.keyboard.press('Space');
+  rec('trainer: Space after body click advances (checkbox not toggled)', (await fb()) === null && await page.locator('label', { hasText: 'UTG' }).locator('input').isChecked() === false, 'feedback=' + (await fb()));
   // Only SB enabled -> new spots are SB
   for (const p of ['HJ', 'CO', 'BTN']) await page.locator('label', { hasText: p }).locator('input').uncheck();
   let allSB = true;
@@ -130,12 +133,19 @@ async function tab(page, name) {
   rec('ranges: Export/Import round trip', before === after && exported.includes('72o'), `${before} vs ${after}; text="${exported.slice(0, 60)}..."`);
   await page.getByRole('button', { name: 'Export' }).click();
   rec('ranges: re-export identical', (await page.locator('textarea').inputValue()) === exported);
-  for (const bad of ['AKx', 'ZZ', 'KAs', 'AA:abc', 'A2s+;']) {
+  for (const bad of ['AKx', 'ZZ', 'KAs', 'AA:abc', 'AA:1:1', 'AA:150%']) {
     await page.locator('textarea').fill(bad);
     await page.getByRole('button', { name: 'Import' }).click();
     const e = await page.locator('p.error').count() ? await page.locator('p.error').textContent() : '';
     rec(`ranges: invalid input "${bad}" shows error`, !!e, e);
   }
+  // ';' is a valid separator since round-1 (P-3)
+  await page.locator('textarea').fill('QQ+; AKs');
+  await page.getByRole('button', { name: 'Import' }).click();
+  rec('ranges: ";" separator accepted', (await page.locator('p.error').count()) === 0 && Math.abs(+(await pctText()) - (22 / 1326) * 100) < 0.05, await pctText());
+  await page.locator('textarea').fill('AA:50%');
+  await page.getByRole('button', { name: 'Import' }).click();
+  rec('ranges: "AA:50%" accepted (=0.5)', (await page.locator('p.error').count()) === 0 && Math.abs(+(await pctText()) - (3 / 1326) * 100) < 0.05, await pctText());
   // Questionable-but-accepted inputs
   for (const odd of ['AA:2', 'AA:-1', 'AA:']) {
     await page.locator('textarea').fill(odd);
@@ -172,7 +182,7 @@ async function tab(page, name) {
   rec('equity: AA vs KK on K72 board (KK ~91%)', !r.err && parseFloat(r.eqs[1]) > 88 && parseFloat(r.eqs[1]) < 94, r.eqs.join(' / ') + r.err);
   await boardInput.fill('Kd7c2d3h4s');
   r = await runEq();
-  rec('equity: full 5-card board (KK 100%)', !r.err && r.eqs[1] === '100.00%', r.eqs.join(' / ') + r.err);
+  rec('equity: full 5-card board (KK 100%)', !r.err && r.eqs[1] === '100.0%', r.eqs.join(' / ') + r.err);
   // 3+ players
   await boardInput.fill('');
   await page.getByRole('button', { name: '+ Người chơi' }).click();
@@ -267,19 +277,22 @@ async function tab(page, name) {
   };
   const s10 = await solveAt(10);
   rec('solver: 10bb solves', s10.h3[0].includes('(10bb)'), `${s10.label}; push ${s10.push}% call ${s10.call}%; ${s10.ev}; ${s10.ms}ms (incl. matrix build)`);
+  rec('solver: no warning at 10bb', (await page.locator('p.error', { hasText: 'Cảnh báo' }).count()) === 0);
   const s2 = await solveAt(2);
   rec('solver: 2bb solves', s2.h3[0].includes('(2bb)'), `push ${s2.push}% call ${s2.call}%; ${s2.ev}; ${s2.ms}ms`);
-  const s25 = await solveAt(25);
-  rec('solver: 25bb solves', s25.h3[0].includes('(25bb)'), `push ${s25.push}% call ${s25.call}%; ${s25.ev}; ${s25.ms}ms`);
-  rec('solver: push widens as stack shrinks (25<10<2)', s25.push < s10.push && s10.push < s2.push, `${s25.push} < ${s10.push} < ${s2.push}`);
-  rec('solver: call widens as stack shrinks (25<10<2)', s25.call < s10.call && s10.call < s2.call, `${s25.call} < ${s10.call} < ${s2.call}`);
+  // Slider max is 20bb since round-1 (P-6)
+  const s25 = await solveAt(20);
+  rec('solver: >15bb shows warning', (await page.locator('p.error', { hasText: 'Cảnh báo' }).count()) === 1);
+  rec('solver: 20bb solves', s25.h3[0].includes('(20bb)'), `push ${s25.push}% call ${s25.call}%; ${s25.ev}; ${s25.ms}ms`);
+  rec('solver: push widens as stack shrinks (20<10<2)', s25.push < s10.push && s10.push < s2.push, `${s25.push} < ${s10.push} < ${s2.push}`);
+  rec('solver: call widens as stack shrinks (20<10<2)', s25.call < s10.call && s10.call < s2.call, `${s25.call} < ${s10.call} < ${s2.call}`);
   // AA shoved at 25bb
   const aaW = await page.locator('.grid').first().locator('.cell', { hasText: /^AA$/ }).locator('.fill').evaluate((e) => e.style.width);
-  rec('solver: AA always shoved at 25bb', aaW === '100%', aaW);
+  rec('solver: AA always shoved at 20bb', aaW === '100%', aaW);
   const s1 = await solveAt(1);
   rec('solver: 1bb (min) solves', s1.h3[0].includes('(1bb)'), `push ${s1.push}% call ${s1.call}%; ${s1.ev}`);
   const s30 = await solveAt(30);
-  rec('solver: 30bb (max) solves', s30.h3[0].includes('(30bb)'), `push ${s30.push}% call ${s30.call}%; ${s30.ev}`);
+  rec('solver: 30bb input clamped to 20bb max', s30.h3[0].includes('(20bb)') && /20/.test(s30.label), `push ${s30.push}% call ${s30.call}%; ${s30.ev}`);
 
   // Tab switching back and forth keeps app alive
   for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver', 'Trainer']) await tab(page, t);
