@@ -1,7 +1,7 @@
 // App benchmarks: production bundle size per chunk (raw + gzip), first load / per-tab time-to-interactive
 // and main-thread blocking (Playwright + Performance API), worker start-up, cold push/fold solve, and
-// the B-1 settings drawer under a 100k-entry field. Needs a fresh `npm run build` (dist/).
-// Run: node bench/app.bench.mjs   (serves dist/ with `vite preview --port 4176`)
+// the B-1 settings drawer under a 100k-entry field. Builds into bench/results/dist (never touches the shared dist/ that other QA agents may be serving).
+// Run via `npm run bench` (builds first), or: npx vite build --outDir bench/results/dist && node bench/app.bench.mjs
 // Output: bench/results/app.json (consumed by bench/check.mjs).
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -24,7 +24,8 @@ const record = (r) => {
 const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 
 // --- Bundle sizes per chunk (hash stripped from the id so runs are comparable) ------------------
-const assets = join(ROOT, 'dist/assets');
+const OUT_DIR = 'bench/results/dist';
+const assets = join(ROOT, OUT_DIR, 'assets');
 for (const f of readdirSync(assets).sort()) {
   const buf = readFileSync(join(assets, f));
   const name = f.replace(/-[A-Za-z0-9_-]{8}(\.\w+)$/, '$1');
@@ -34,7 +35,7 @@ for (const f of readdirSync(assets).sort()) {
 const workerAsset = readdirSync(assets).find((f) => /^worker-.*\.js$/.test(f));
 
 // --- Browser metrics ----------------------------------------------------------------------------
-const server = spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT), '--strictPort'], { cwd: ROOT, stdio: 'pipe' });
+const server = spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT), '--strictPort', '--outDir', OUT_DIR], { cwd: ROOT, stdio: 'pipe' });
 const stop = () => server.kill('SIGTERM');
 process.on('exit', stop);
 

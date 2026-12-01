@@ -41,14 +41,14 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
 {
   const S = 50_000;
   const twoWay: Player[] = [{ cards: [48, 45] }, { range: parseRange('22+, A2s+, K9s+, ATo+, KJo+') }];
-  let ms = timeMs(() => calcEquity(twoWay, [], [], S, 7), 5, 1);
+  let ms = timeMs(() => calcEquity(twoWay, [], [], S, 7), 9, 2);
   record({ id: 'equity.2way.hand-vs-range', value: (S / ms) * 1000, unit: 'ops/s', better: 'higher', note: `${S} samples, ${ms.toFixed(1)} ms` });
 
   const wide = '22+, A2s+, K2s+, Q2s+, J2s+, T2s+, 92s+, 82s+, 72s+, 62s+, 52s+, 42s+, 32s, A2o+, K9o+';
   const sixWay: Player[] = [wide, '22+, A2s+, K9s+, ATo+', '55+, ATs+, KQs, AJo+', wide, '22+, A2s+, K9s+, ATo+', '22+, A2s+, K2s+, Q8s+, A2o+, K9o+']
     .map((t) => ({ range: parseRange(t) }));
   const S6 = 20_000;
-  ms = timeMs(() => calcEquity(sixWay, [], [], S6, 7), 5, 1);
+  ms = timeMs(() => calcEquity(sixWay, [], [], S6, 7), 9, 2);
   record({ id: 'equity.6way.ranges', value: (S6 / ms) * 1000, unit: 'ops/s', better: 'higher', note: `${S6} samples, ${ms.toFixed(1)} ms` });
 }
 

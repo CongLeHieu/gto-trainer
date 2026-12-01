@@ -49,7 +49,7 @@
   },
   {
     "id": "app.firstLoad.tti",
-    "value": 127.70000000018626,
+    "value": 104.5,
     "unit": "ms",
     "better": "lower",
     "note": "nav start → header rendered"
@@ -62,7 +62,7 @@
   },
   {
     "id": "app.tab.Trainer.tti",
-    "value": 56.5,
+    "value": 62.59999999962747,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -75,7 +75,7 @@
   },
   {
     "id": "app.tab.Ranges.tti",
-    "value": 75.39999999990687,
+    "value": 44.5,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -88,7 +88,7 @@
   },
   {
     "id": "app.tab.Equity.tti",
-    "value": 37.89999999990687,
+    "value": 31.59999999962747,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -101,7 +101,7 @@
   },
   {
     "id": "app.tab.PushFoldSolver.tti",
-    "value": 27.399999999906868,
+    "value": 27,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -114,21 +114,21 @@
   },
   {
     "id": "app.worker.startup",
-    "value": 9.399999999906868,
+    "value": 11.199999999254942,
     "unit": "ms",
     "better": "lower",
     "note": "new Worker → first reply"
   },
   {
     "id": "app.pushfold.coldSolve",
-    "value": 852,
+    "value": 845.8999999994412,
     "unit": "ms",
     "better": "lower",
     "note": "10bb, incl. matrix chunk"
   },
   {
     "id": "app.settings.drawerOpen",
-    "value": 58.299999999813735,
+    "value": 45.80000000074506,
     "unit": "ms",
     "better": "lower"
   },
@@ -148,7 +148,7 @@
   },
   {
     "id": "app.firstLoad.tti.saved100k",
-    "value": 81.5,
+    "value": 83.30000000074506,
     "unit": "ms",
     "better": "lower",
     "note": "reload with 100k-field settings saved"
