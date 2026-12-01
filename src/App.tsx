@@ -4,6 +4,7 @@ import { RangesTab } from './components/RangesTab';
 import { EquityTab } from './components/EquityTab';
 import { SolverTab } from './components/SolverTab';
 import { TrainerTab } from './components/TrainerTab';
+import { TournamentSettingsButton, TournamentSettingsProvider } from './components/TournamentSettings';
 
 const TABS = ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver'] as const;
 type Tab = (typeof TABS)[number];
@@ -12,22 +13,25 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('Trainer');
   const user = useUser();
   return (
-    <div className="app">
-      <header>
-        <h1>♠ GTO Trainer</h1>
-        <nav>
-          {TABS.map((t) => (
-            <button key={t} className={t === tab ? 'active' : ''} onClick={() => setTab(t)}>{t}</button>
-          ))}
-        </nav>
-        <AuthBox user={user} />
-      </header>
-      <main>
-        {tab === 'Trainer' && <TrainerTab user={user} />}
-        {tab === 'Ranges' && <RangesTab user={user} />}
-        {tab === 'Equity' && <EquityTab />}
-        {tab === 'Push/Fold Solver' && <SolverTab />}
-      </main>
-    </div>
+    <TournamentSettingsProvider user={user}>
+      <div className="app">
+        <header>
+          <h1>♠ GTO Trainer</h1>
+          <nav>
+            {TABS.map((t) => (
+              <button key={t} className={t === tab ? 'active' : ''} onClick={() => setTab(t)}>{t}</button>
+            ))}
+          </nav>
+          <TournamentSettingsButton />
+          <AuthBox user={user} />
+        </header>
+        <main>
+          {tab === 'Trainer' && <TrainerTab user={user} />}
+          {tab === 'Ranges' && <RangesTab user={user} />}
+          {tab === 'Equity' && <EquityTab />}
+          {tab === 'Push/Fold Solver' && <SolverTab />}
+        </main>
+      </div>
+    </TournamentSettingsProvider>
   );
 }
