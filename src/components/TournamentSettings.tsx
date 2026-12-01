@@ -8,7 +8,8 @@ import { loadTournamentSettings, saveTournamentSettings } from '../lib/db';
 import { ErrorBoundary } from './ErrorBoundary';
 
 // The drawer (form UI, labels, paste parser wiring) is only needed when the user opens it.
-const SettingsDrawer = lazy(() => import('./TournamentSettingsDrawer'));
+const loadDrawer = () => import('./TournamentSettingsDrawer');
+const SettingsDrawer = lazy(loadDrawer);
 
 export const STORAGE_KEY = 'gto.tournamentSettings';
 
@@ -116,9 +117,17 @@ export function TournamentSettingsButton() {
   const [status, setStatus] = useState('');
   const btnRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => { setOpen(false); btnRef.current?.focus(); }, []);
+  // Esc closes the drawer — handled here so it also works while the drawer chunk is still loading.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, close]);
   return (
     <>
-      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(''); setOpen(true); }} title="Thiết lập giải đấu">
+      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(''); setOpen(true); }} title="Thiết lập giải đấu"
+        onPointerEnter={loadDrawer} onFocus={loadDrawer}>
         ⚙ {summarize(c.settings)}
       </button>
       {status && !open && <span className="small ok">{status}</span>}

@@ -13,12 +13,12 @@
     {
       "name": "trainer: Raise button gives feedback",
       "pass": true,
-      "detail": "✓ Đúng — 77 ở CO: raise 100% / fold 0%"
+      "detail": "✗ Sai — Q2o ở CO: raise 0% / fold 100% · Lỗi nặng: hành động này không bao giờ đúng với hand ở xa biên range."
     },
     {
       "name": "trainer: counter 1 after raise",
       "pass": true,
-      "detail": "Phiên này: 1/1 (100%)"
+      "detail": "Phiên này: 0/1 (0%)"
     },
     {
       "name": "trainer: range grid shown with highlight",
@@ -33,7 +33,7 @@
     {
       "name": "trainer: second R after answer ignored",
       "pass": true,
-      "detail": "Phiên này: 1/1 (100%)"
+      "detail": "Phiên này: 0/1 (0%)"
     },
     {
       "name": "trainer: Next clears feedback",
@@ -48,7 +48,7 @@
     {
       "name": "trainer: fold verdict consistent with freq (>=25% => correct)",
       "pass": true,
-      "detail": "✗ Sai — QJo ở HJ: raise 100% / fold 0% · Lỗi nhẹ: hand sát biên range."
+      "detail": "✓ Đúng — 65o ở SB: raise 0% / fold 100%"
     },
     {
       "name": "trainer: Space advances",
@@ -63,7 +63,7 @@
     {
       "name": "trainer: key f answers",
       "pass": true,
-      "detail": "Phiên này: 1/4 (25%)"
+      "detail": "Phiên này: 2/4 (50%)"
     },
     {
       "name": "trainer: Enter advances",
@@ -73,7 +73,7 @@
     {
       "name": "trainer: uppercase R (Shift+R) answers",
       "pass": true,
-      "detail": "feedback=✗ Sai — 86o ở HJ: raise 0% / fold 100% · Lỗi nhẹ: hand sát biên range. counter=Phiên này: 1/5 (20%)"
+      "detail": "feedback=✗ Sai — T2s ở UTG: raise 0% / fold 100% · Lỗi nặng: hành động này không bao giờ đúng với hand ở xa biên range. counter=Phiên này: 2/5 (40%)"
     },
     {
       "name": "trainer: Space with Next button focused advances",
@@ -83,7 +83,7 @@
     {
       "name": "trainer: R after toggling a position checkbox answers",
       "pass": true,
-      "detail": "feedback=✗ Sai — A9o ở UTG: raise 0% / fold 100% · Lỗi nhẹ: hand sát biên range."
+      "detail": "feedback=✗ Sai — K2o ở CO: raise 0% / fold 100% · Lỗi nặng: hành động này không bao giờ đúng với hand ở xa biên range."
     },
     {
       "name": "trainer: Space after body click advances (checkbox not toggled)",
@@ -98,12 +98,12 @@
     {
       "name": "trainer: all positions unchecked still deals",
       "pass": true,
-      "detail": "Bạn ở SB, mọi người fold tới bạn. 100bb."
+      "detail": "Bạn ở CO, mọi người fold tới bạn. 100bb."
     },
     {
       "name": "trainer: two distinct cards shown",
       "pass": true,
-      "detail": "T♣ 8♦"
+      "detail": "3♦ 4♠"
     },
     {
       "name": "ranges: presets switch & % changes",
@@ -203,12 +203,12 @@
     {
       "name": "equity: default inputs",
       "pass": true,
-      "detail": "44.9% / 55.1% (191ms)"
+      "detail": "44.9% / 55.1% (194ms)"
     },
     {
       "name": "equity: AA vs KK on K72 board (KK ~91%)",
       "pass": true,
-      "detail": "8.5% / 91.5%"
+      "detail": "8.7% / 91.3%"
     },
     {
       "name": "equity: full 5-card board (KK 100%)",
@@ -218,7 +218,7 @@
     {
       "name": "equity: 4 players (exact + range)",
       "pass": true,
-      "detail": "51.5% / 15.7% / 19.5% / 13.3%"
+      "detail": "51.3% / 15.7% / 19.7% / 13.2%"
     },
     {
       "name": "equity: max 6 players (+ hidden)",
@@ -228,7 +228,7 @@
     {
       "name": "equity: empty middle player does not misalign results",
       "pass": true,
-      "detail": "P1..P6 = [41.3%, 15.7%, 17.5%, 10.0%, , 15.5%]"
+      "detail": "P1..P6 = [41.3%, 15.9%, 17.6%, 10.1%, , 15.1%]"
     },
     {
       "name": "equity: remove players down to 2",
@@ -238,7 +238,7 @@
     {
       "name": "equity: removing a player clears/updates stale results",
       "pass": true,
-      "detail": "before [70.6%, 17.2%, 12.2%] -> after removing P2 (KsKh) row2 (now 2c7d) shows \"\""
+      "detail": "before [70.7%, 17.0%, 12.3%] -> after removing P2 (KsKh) row2 (now 2c7d) shows \"\""
     },
     {
       "name": "equity: invalid card \"AsXx\" -> error",
@@ -258,17 +258,17 @@
     {
       "name": "equity: same card in two hands -> error",
       "pass": true,
-      "detail": "Could not deal: ranges conflict with board/dead cards (431ms)"
+      "detail": "Could not deal: ranges conflict with board/dead cards (421ms)"
     },
     {
       "name": "equity: conflict detected quickly (<2s)",
       "pass": true,
-      "detail": "431ms"
+      "detail": "421ms"
     },
     {
       "name": "equity: hole card duplicated on board -> error",
       "pass": true,
-      "detail": "Could not deal: ranges conflict with board/dead cards (452ms)"
+      "detail": "Could not deal: ranges conflict with board/dead cards (497ms)"
     },
     {
       "name": "equity: duplicate card within board -> error",
@@ -278,17 +278,17 @@
     {
       "name": "equity: recovers after error",
       "pass": true,
-      "detail": "82.5% / 17.5%"
+      "detail": "82.8% / 17.2%"
     },
     {
       "name": "equity: range fully blocked (AA on AAA board) -> error",
       "pass": true,
-      "detail": "Could not deal: ranges conflict with board/dead cards (513ms)"
+      "detail": "Could not deal: ranges conflict with board/dead cards (447ms)"
     },
     {
       "name": "solver: 10bb solves",
       "pass": true,
-      "detail": "Effective stack (stack hiệu dụng): 10 bb; push 58.3% call 37.3%; EV của SB: -0.045 bb/hand, tính từ stack trước khi post blind (fold ngay = −0.5bb, tức hơn fold ngay 0.455bb).; 644ms (incl. matrix build)"
+      "detail": "Effective stack (stack hiệu dụng): 10 bb; push 58.3% call 37.3%; EV của SB: -0.045 bb/hand, tính từ stack trước khi post blind (fold ngay = −0.5bb, tức hơn fold ngay 0.455bb).; 656ms (incl. matrix build)"
     },
     {
       "name": "solver: no warning at 10bb",
@@ -298,7 +298,7 @@
     {
       "name": "solver: 2bb solves",
       "pass": true,
-      "detail": "push 89.6% call 100%; EV của SB: +0.010 bb/hand, tính từ stack trước khi post blind (fold ngay = −0.5bb, tức hơn fold ngay 0.510bb).; 996ms"
+      "detail": "push 89.6% call 100%; EV của SB: +0.010 bb/hand, tính từ stack trước khi post blind (fold ngay = −0.5bb, tức hơn fold ngay 0.510bb).; 1037ms"
     },
     {
       "name": "solver: >15bb shows warning",
@@ -308,7 +308,7 @@
     {
       "name": "solver: 20bb solves",
       "pass": true,
-      "detail": "push 40.2% call 21.7%; EV của SB: -0.183 bb/hand, tính từ stack trước khi post blind (fold ngay = −0.5bb, tức hơn fold ngay 0.317bb).; 970ms"
+      "detail": "push 40.2% call 21.7%; EV của SB: -0.183 bb/hand, tính từ stack trước khi post blind (fold ngay = −0.5bb, tức hơn fold ngay 0.317bb).; 1002ms"
     },
     {
       "name": "solver: push widens as stack shrinks (20<10<2)",

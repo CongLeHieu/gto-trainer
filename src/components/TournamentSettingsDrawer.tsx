@@ -59,12 +59,11 @@ export default function SettingsDrawer({ initial, syncVersion, onClose, onSave }
     else reset(initial);
   }, [syncVersion]);
 
-  // Focus: move into the dialog on open, trap Tab inside, Esc closes (the opener restores focus).
+  // Focus: move into the dialog on open and trap Tab inside (Esc is handled by the opener, which restores focus).
   useEffect(() => {
     const root = dialogRef.current;
     root?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { onClose(); return; }
       if (e.key !== 'Tab' || !root) return;
       const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
       if (!items.length) return;
@@ -77,7 +76,7 @@ export default function SettingsDrawer({ initial, syncVersion, onClose, onSave }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   useEffect(() => () => window.clearTimeout(pasteTimer.current), []);
 
