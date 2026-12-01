@@ -1,0 +1,171 @@
+[
+  {
+    "id": "evaluator.7card",
+    "value": 6746244.694458027,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "checksum 2"
+  },
+  {
+    "id": "equity.2way.hand-vs-range",
+    "value": 1525667.4787591211,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "50000 samples, 32.8 ms"
+  },
+  {
+    "id": "equity.6way.ranges",
+    "value": 271989.36434548814,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "20000 samples, 73.5 ms"
+  },
+  {
+    "id": "pushfold.matrix.load",
+    "value": 5.257833000000119,
+    "unit": "ms",
+    "better": "lower",
+    "note": "169x169 + blocking weights"
+  },
+  {
+    "id": "pushfold.matrix.retained",
+    "value": 0,
+    "unit": "MB",
+    "better": "lower",
+    "note": "needs --expose-gc"
+  },
+  {
+    "id": "pushfold.solve.5bb",
+    "value": 767.9356460000004,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.10bb",
+    "value": 858.2270790000002,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.20bb",
+    "value": 861.5068689999989,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.40bb",
+    "value": 778.8208290000002,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "payouts.generate.top20.N10",
+    "value": 0.003034999999727006,
+    "unit": "ms",
+    "better": "lower",
+    "note": "3 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100",
+    "value": 0.0032499999997526174,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20 places"
+  },
+  {
+    "id": "payouts.generate.top20.N1000",
+    "value": 0.02585700000054203,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 places"
+  },
+  {
+    "id": "payouts.generate.top20.N10000",
+    "value": 0.2566900000001624,
+    "unit": "ms",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100000",
+    "value": 1.7611309999992955,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.json.size.N10000",
+    "value": 44.4140625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "settings.validate.N10000",
+    "value": 0.11270200000035402,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N10000",
+    "value": 0.267680000000837,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N10000",
+    "value": 0.20914099999936298,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N10000",
+    "value": 0.18555400000150257,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.json.size.N100000",
+    "value": 464.4970703125,
+    "unit": "KB",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.validate.N100000",
+    "value": 0.7353039999998146,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N100000",
+    "value": 2.9665750000003754,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N100000",
+    "value": 2.388716999999815,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N100000",
+    "value": 2.6030879999998433,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "payouts.parsePaste.10k-lines",
+    "value": 3.7102840000006836,
+    "unit": "ms",
+    "better": "lower",
+    "note": "128 KB text, per keystroke"
+  }
+]

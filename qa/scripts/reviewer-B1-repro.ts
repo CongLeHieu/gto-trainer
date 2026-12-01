@@ -13,3 +13,15 @@ let s = withEventType(defaultSettings(), 'satellite');
 console.log('R: satellite ok ->', validateSettings(s));
 s = withPayoutPreset(s, 'custom');
 console.log('R: satellite + custom payouts ->', validateSettings(s), 'seats=', s.seats);
+
+// Clearing the satellite "Số ghế" input -> valueAsNumber = NaN
+try {
+  const sat = withEventType(defaultSettings(), 'satellite');
+  withPayoutPreset(sat, 'satellite', NaN);
+  console.log('R: seats NaN -> no throw');
+} catch (e) { console.log('R: seats NaN -> THROWS', (e as Error).name, (e as Error).message); }
+try {
+  const sat = withEventType(defaultSettings(), 'satellite');
+  const r = withPayoutPreset(sat, 'satellite', 1e9);
+  console.log('R: seats 1e9 -> payouts', r.payouts.length);
+} catch (e) { console.log('R: seats 1e9 -> THROWS', (e as Error).message); }

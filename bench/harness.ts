@@ -38,10 +38,11 @@ export function timeMs(fn: () => unknown, runs = 5, warmup = 1): number {
 export function retainedMB(fn: () => unknown): number {
   const gc = (globalThis as { gc?: () => void }).gc;
   gc?.();
-  const before = process.memoryUsage().heapUsed;
+  const mem = () => { const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; }; // typed arrays live in arrayBuffers
+  const before = mem();
   const keep = fn();
   gc?.();
-  const after = process.memoryUsage().heapUsed;
+  const after = mem();
   void keep;
   return Math.max(0, (after - before) / 2 ** 20);
 }
