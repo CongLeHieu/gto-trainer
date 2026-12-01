@@ -41,15 +41,18 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
   const [settings, setSettings] = useState<TournamentSettings>(readLocal);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  // Bumped on every local save so a slow sign-in sync never overwrites a newer local choice.
+  const saveSeq = useRef(0);
 
   // On sign-in: the remote copy wins if there is a valid one; otherwise upload the local settings.
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
+    const seq = saveSeq.current;
     (async () => {
       try {
         const remote = deserializeSettings(await loadTournamentSettings());
-        if (cancelled) return;
+        if (cancelled || seq !== saveSeq.current) return;
         if (remote) {
           setSettings(remote);
           writeLocal(remote);
@@ -64,6 +67,7 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
   }, [user?.id]);
 
   const save = useCallback(async (s: TournamentSettings) => {
+    saveSeq.current++;
     setSettings(s);
     writeLocal(s);
     try {
