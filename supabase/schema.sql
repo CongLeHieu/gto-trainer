@@ -74,12 +74,10 @@ grant select on public.drill_stats to authenticated;
 
 -- ---------------------------------------------------------------------------------------------
 -- B-1: tournament settings (one row per user). Idempotent.
--- settings = { v: <version>, settings: TournamentSettings } (validated client-side in src/lib/tournament.ts).
+-- settings = { v: <version>, updatedAt, settings: TournamentSettings } (validated client-side in src/lib/tournament.ts).
 create table if not exists public.tournament_settings (
   user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
-  settings jsonb not null
-    constraint tournament_settings_settings_check
-    check (jsonb_typeof(settings) = 'object' and octet_length(settings::text) <= 2000000),
+  settings jsonb not null,
   updated_at timestamptz not null default now()
 );
 
@@ -89,6 +87,8 @@ drop policy if exists "own tournament settings" on public.tournament_settings;
 create policy "own tournament settings" on public.tournament_settings
   for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
+-- Shape / size check, defined only here (added when missing, for new and existing tables). The client caps the
+-- account copy at MAX_SETTINGS_BYTES = 500,000 characters (src/lib/tournament.ts); 2 MB is the server-side backstop.
 do $$
 begin
   if not exists (

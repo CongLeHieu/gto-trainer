@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { parseCards } from '../src/lib/cards';
 import { evaluate, categoryOf } from '../src/lib/evaluator';
-import { parseRange, rangePercent, classOf, HAND_CLASSES, HAND_BY_LABEL } from '../src/lib/hands';
+import { parseRange, rangePercent, classOf, HAND_CLASSES } from '../src/lib/hands';
 import { calcEquity } from '../src/lib/equity';
 import { buildEquityMatrix, solvePushFold } from '../src/lib/pushfold';
 import { RFI_RANGES } from '../src/lib/presets';
+import { idx } from './helpers';
 
 const ev = (s: string) => evaluate(parseCards(s));
 
@@ -33,9 +34,9 @@ describe('ranges', () => {
   it('parses', () => {
     expect(rangePercent(parseRange('22+'))).toBeCloseTo((13 * 6 / 1326) * 100, 5);
     const r = parseRange('A2s+, KQo:0.5');
-    expect(r[HAND_BY_LABEL.get('A5s')!.index]).toBe(1);
-    expect(r[HAND_BY_LABEL.get('KQo')!.index]).toBe(0.5);
-    expect(r[HAND_BY_LABEL.get('KQs')!.index]).toBe(0);
+    expect(r[idx('A5s')]).toBe(1);
+    expect(r[idx('KQo')]).toBe(0.5);
+    expect(r[idx('KQs')]).toBe(0);
   });
   it('classOf matches grid', () => {
     for (const h of HAND_CLASSES) for (const [a, b] of h.combos) expect(classOf(a, b)).toBe(h.index);
@@ -64,8 +65,8 @@ describe('push/fold', () => {
     const r = solvePushFold(m, 10, 300);
     console.log('solve ms', performance.now() - t);
     console.log('push%', rangePercent(r.push).toFixed(1), 'call%', rangePercent(r.call).toFixed(1), 'sbEV', r.sbEV.toFixed(3));
-    expect(r.push[HAND_BY_LABEL.get('AA')!.index]).toBe(1);
-    expect(r.push[HAND_BY_LABEL.get('72o')!.index]).toBeLessThan(0.5);
+    expect(r.push[idx('AA')]).toBe(1);
+    expect(r.push[idx('72o')]).toBeLessThan(0.5);
     expect(rangePercent(r.push)).toBeGreaterThan(45);
     expect(rangePercent(r.call)).toBeGreaterThan(25);
   }, 60000);

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ANTE_LABELS, AnteType, defaultSeats, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZES, hasBounty, MAX_FIELD_SIZE,
-  MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SITE_LABELS, SITE_PRESETS, sitePreset, SitePresetId, Speed,
-  SPEED_LABELS, SPEEDS, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, TableSize, TournamentSettings, validateSettings, withCustomPayouts,
-  withEventType, withFieldSize, withPayoutPreset, withStage, withTableSize,
+  ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
+  hasBounty, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
+  sitePreset, SitePresetId, Speed, SPEED_LABELS, SPEEDS, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, TableSize, TournamentSettings,
+  validateSettings, validField, withCustomPayouts, withEventType, withFieldSize, withPayoutPreset, withStage, withTableSize,
 } from '../lib/tournament';
 
 const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 2 : 1)}%`;
@@ -11,81 +11,97 @@ const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 2 : 1)}%`;
 const num = (x: number | undefined) => (typeof x === 'number' && Number.isFinite(x) ? x : '');
 /** Pasted text larger than this is parsed after a short pause instead of on every keystroke. */
 const IMMEDIATE_PARSE_CHARS = 20000;
+/** Typed field sizes above this regenerate the payout table after a short pause (or on blur), not on every keystroke. */
+const IMMEDIATE_FIELD_SIZE = 10000;
 
 /** The textarea content for a stored custom table (the original pasted text is not persisted). */
 const payoutsToText = (p: number[]) => p.map((x, i) => `${i + 1}. ${Number((x * 100).toPrecision(6))}%`).join('\n');
 
-const FOCUSABLE = 'button:not([disabled]),select:not([disabled]),input:not([disabled]),textarea:not([disabled]),[href],[tabindex]:not([tabindex="-1"])';
+/** Optional per-seat lists typed as text, with the message shown when the text is not a list of numbers. */
+const LIST_ERRORS = {
+  stacks: 'Stack phải là số (bb), cách nhau bởi dấu phẩy',
+  bounties: 'Bounty từng ghế phải là số, cách nhau bởi dấu phẩy',
+} as const;
+type ListKey = keyof typeof LIST_ERRORS;
+const LIST_KEYS = Object.keys(LIST_ERRORS) as ListKey[];
+const parseList = (text: string): number[] | null => {
+  const nums = text.split(/[,;\s]+/).filter(Boolean).map(Number);
+  return nums.some((n) => !Number.isFinite(n)) ? null : nums;
+};
 
-export default function SettingsDrawer({ initial, syncVersion, onClose, onSave }: {
+/** Control that keeps focus when the form is reloaded with new settings. */
+type FocusTarget = 'site' | 'defaults';
+type Load = (settings: TournamentSettings, edited: boolean, focus?: FocusTarget) => void;
+
+/** Dialog body (lazy-loaded inside the modal shell of TournamentSettings.tsx). */
+export default function SettingsDrawer({ initial, syncVersion, onSave, onCancel }: {
   initial: TournamentSettings;
   syncVersion: number;
-  onClose: () => void;
   onSave: (s: TournamentSettings) => void;
+  onCancel: () => void;
 }) {
-  const [s, setS] = useState<TournamentSettings>(initial);
-  const [paste, setPaste] = useState(() => (initial.payoutPreset === 'custom' ? payoutsToText(initial.payouts) : ''));
-  const [pasteMsg, setPasteMsg] = useState<{ ok: boolean; text: string; warning?: string } | null>(null);
-  const [stacksText, setStacksText] = useState(initial.stacks?.join(', ') ?? '');
-  const [stacksError, setStacksError] = useState('');
-  const [bountiesText, setBountiesText] = useState(initial.bounties?.join(', ') ?? '');
-  const [bountiesError, setBountiesError] = useState('');
-  const [fieldCustom, setFieldCustom] = useState(!FIELD_SIZES.includes(initial.fieldSize));
+  // Loading other settings (site preset, defaults, account copy) remounts the form via `key`.
+  const [form, setForm] = useState<{ key: number; settings: TournamentSettings; focus?: FocusTarget }>({ key: 0, settings: initial });
   const [syncNotice, setSyncNotice] = useState(false);
   // Whether the user edited anything (an account sync then asks before replacing the edits).
   const touched = useRef(false);
-  // Whether the user typed a satellite seat count (otherwise seats follow the field size).
-  const seatsTouched = useRef(false);
-  const dialogRef = useRef<HTMLElement>(null);
-  const pasteTimer = useRef<number | undefined>(undefined);
-  // Only a click that both starts and ends on the backdrop closes the drawer (not a text selection dragged out of it).
-  const downOnBackdrop = useRef(false);
+  const load: Load = (settings, edited, focus) => {
+    touched.current = edited;
+    setForm((f) => ({ key: f.key + 1, settings, focus }));
+  };
 
-  const reset = useCallback((next: TournamentSettings) => {
-    setS(next);
-    setFieldCustom(!FIELD_SIZES.includes(next.fieldSize));
-    setPaste(next.payoutPreset === 'custom' ? payoutsToText(next.payouts) : '');
-    setPasteMsg(null);
-    setStacksText(next.stacks?.join(', ') ?? '');
-    setStacksError('');
-    setBountiesText(next.bounties?.join(', ') ?? '');
-    setBountiesError('');
-    seatsTouched.current = false;
-  }, []);
-
-  // Account sync finished while the drawer is open: reload, or offer to when the user already edited.
+  // Account sync finished while the dialog is open: reload, or offer to when the user already edited.
   const firstSync = useRef(syncVersion);
   useEffect(() => {
     if (syncVersion === firstSync.current) return;
     if (touched.current) setSyncNotice(true);
-    else reset(initial);
+    else load(initial, false);
   }, [syncVersion]);
 
-  // Focus: move into the dialog on open and trap Tab inside (Esc is handled by the opener, which restores focus).
-  useEffect(() => {
-    const root = dialogRef.current;
-    root?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || !root) return;
-      const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
-      if (!items.length) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      if (!root.contains(active)) { e.preventDefault(); first.focus(); }
-      else if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  return (
+    <>
+      <p className="muted small">
+        Mọi công cụ (ICM, solver, study, drill) sẽ dùng thiết lập này. Preset site là cấu trúc điển hình (xấp xỉ, không phải cấu trúc chính thức), có thể sửa từng mục.
+      </p>
+      {syncNotice && (
+        <p className="small warn">
+          Thiết lập trên tài khoản vừa được tải về.{' '}
+          <button className="link" onClick={() => { load(initial, false); setSyncNotice(false); }}>Dùng bản từ tài khoản</button>
+        </p>
+      )}
+      <SettingsForm key={form.key} initial={form.settings} focus={form.focus} touched={touched} load={load} onSave={onSave} onCancel={onCancel} />
+    </>
+  );
+}
 
-  useEffect(() => () => window.clearTimeout(pasteTimer.current), []);
+function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
+  initial: TournamentSettings;
+  focus?: FocusTarget;
+  touched: MutableRefObject<boolean>;
+  load: Load;
+  onSave: (s: TournamentSettings) => void;
+  onCancel: () => void;
+}) {
+  const [s, setS] = useState<TournamentSettings>(initial);
+  const [paste, setPaste] = useState(() => (initial.payoutPreset === 'custom' ? payoutsToText(initial.payouts) : ''));
+  const [pasteMsg, setPasteMsg] = useState<{ ok: boolean; text: string; warning?: string } | null>(null);
+  const [lists, setLists] = useState<Record<ListKey, string>>(() => ({
+    stacks: initial.stacks?.join(', ') ?? '', bounties: initial.bounties?.join(', ') ?? '',
+  }));
+  const [fieldCustom, setFieldCustom] = useState(!FIELD_SIZES.includes(initial.fieldSize));
+  // Typed field size not applied yet: invalid (reported below) or large and waiting for the typing to pause.
+  const [fieldDraft, setFieldDraft] = useState<number | null>(null);
+  const pasteTimer = useRef<number | undefined>(undefined);
+  const fieldTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => { window.clearTimeout(pasteTimer.current); window.clearTimeout(fieldTimer.current); }, []);
 
-  const errors = [
-    ...validateSettings(s), ...(stacksError ? [stacksError] : []), ...(bountiesError ? [bountiesError] : []),
+  const validation = useMemo(() => validateSettings(s), [s]);
+  const errors = [...new Set([
+    ...validation,
+    ...(fieldDraft !== null && !validField(fieldDraft) ? [FIELD_SIZE_ERROR] : []),
+    ...LIST_KEYS.filter((k) => lists[k].trim() && !parseList(lists[k])).map((k) => LIST_ERRORS[k]),
     ...(pasteMsg && !pasteMsg.ok ? [pasteMsg.text] : []),
-  ];
+  ])];
   const edit = (f: (x: TournamentSettings) => TournamentSettings) => { touched.current = true; setS(f); };
   const set = (patch: Partial<TournamentSettings>) => edit((x) => ({ ...x, ...patch }));
 
@@ -106,231 +122,211 @@ export default function SettingsDrawer({ initial, syncVersion, onClose, onSave }
     else pasteTimer.current = window.setTimeout(() => parsePaste(text), 200);
   };
 
-  const parseList = (text: string): number[] | null => {
-    const nums = text.split(/[,;\s]+/).filter(Boolean).map(Number);
-    return nums.some((n) => !Number.isFinite(n)) ? null : nums;
-  };
-  const applyStacks = (text: string) => {
-    setStacksText(text);
-    if (!text.trim()) { setStacksError(''); edit((x) => { const n = { ...x }; delete n.stacks; return n; }); return; }
-    const nums = parseList(text);
-    if (!nums) { setStacksError('Stack phải là số (bb), cách nhau bởi dấu phẩy'); return; }
-    setStacksError('');
-    set({ stacks: nums });
-  };
-  const applyBounties = (text: string) => {
-    setBountiesText(text);
-    if (!text.trim()) { setBountiesError(''); edit((x) => { const n = { ...x }; delete n.bounties; return n; }); return; }
-    const nums = parseList(text);
-    if (!nums) { setBountiesError('Bounty từng ghế phải là số, cách nhau bởi dấu phẩy'); return; }
-    setBountiesError('');
-    set({ bounties: nums });
+  /** Stacks / bounties text: an empty box removes the list, a list of numbers is applied, anything else is reported. */
+  const applyList = (key: ListKey, text: string) => {
+    setLists((l) => ({ ...l, [key]: text }));
+    if (!text.trim()) edit((x) => { const n = { ...x }; delete n[key]; return n; });
+    else {
+      const nums = parseList(text);
+      if (nums) set({ [key]: nums } as Partial<TournamentSettings>);
+    }
   };
 
-  const applyField = (n: number) => edit((x) => {
-    const y = withFieldSize(x, n);
-    // Seats the user never typed follow the field (1 seat per 10 entries).
-    if (y.eventType === 'satellite' && !seatsTouched.current && Number.isInteger(n) && n >= 2 && n <= MAX_FIELD_SIZE) {
-      return withPayoutPreset(y, y.payoutPreset, defaultSeats(n));
-    }
-    return y;
-  });
+  // Field size: satellite seats that were the default follow the new field (withFieldSize). Only valid sizes are applied.
+  const commitField = (n: number) => {
+    window.clearTimeout(fieldTimer.current);
+    setFieldDraft(null);
+    edit((x) => withFieldSize(x, n));
+  };
+  const typeField = (n: number) => {
+    window.clearTimeout(fieldTimer.current);
+    if (validField(n) && n <= IMMEDIATE_FIELD_SIZE) { commitField(n); return; }
+    touched.current = true;
+    setFieldDraft(n);
+    if (validField(n)) fieldTimer.current = window.setTimeout(() => commitField(n), 250);
+  };
+  const pendingField = fieldDraft !== null && validField(fieldDraft) ? fieldDraft : null;
+  const save = () => {
+    const next = pendingField === null ? s : withFieldSize(s, pendingField);
+    if (next !== s && validateSettings(next).length) commitField(pendingField!);
+    else onSave(next);
+  };
 
   const p = s.payouts;
   const minCashMultiple = p.length ? p[p.length - 1] * s.fieldSize : 0;
   const seatMax = s.stacks?.length ?? s.tableSize;
 
   return (
-    <div className="drawer-backdrop"
-      onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false; }}>
-      <aside ref={dialogRef} className="drawer" role="dialog" aria-modal="true" aria-label="Thiết lập giải đấu" onClick={(e) => e.stopPropagation()}>
-        <div className="row">
-          <h2 className="grow" style={{ margin: 0 }}>Thiết lập giải đấu</h2>
-          <button className="link" onClick={onClose} aria-label="Đóng">✕</button>
-        </div>
-        <p className="muted small">
-          Mọi công cụ (ICM, solver, study, drill) sẽ dùng thiết lập này. Preset site là cấu trúc điển hình (xấp xỉ, không phải cấu trúc chính thức), có thể sửa từng mục.
+    <>
+      <label className="field">Site preset
+        <select value={s.site} autoFocus={focus === 'site'} onChange={(e) => load(sitePreset(e.target.value as SitePresetId), true, 'site')}>
+          {SITE_PRESETS.map((id) => <option key={id} value={id}>{SITE_LABELS[id]} (xấp xỉ)</option>)}
+        </select>
+      </label>
+
+      <label className="field">Số ghế mỗi bàn
+        <select value={s.tableSize} onChange={(e) => edit((x) => withTableSize(x, Number(e.target.value) as TableSize))}>
+          {TABLE_SIZES.map((t) => <option key={t} value={t}>{t === 2 ? 'Heads-up' : `${t}-max`}</option>)}
+        </select>
+      </label>
+
+      <label className="field">Loại giải
+        <select value={s.eventType} onChange={(e) => {
+          const ev = e.target.value as EventType;
+          edit((x) => withEventType(x, ev));
+          if (!hasBounty(ev)) setLists((l) => ({ ...l, bounties: '' }));
+        }}>
+          {EVENT_TYPES.map((t) => <option key={t} value={t}>{EVENT_LABELS[t]}</option>)}
+        </select>
+      </label>
+
+      {hasBounty(s.eventType) && s.bounty && (
+        <>
+          <div className="field-row">
+            <label className="field">Bounty (% buy-in)
+              <input type="number" min={0} max={99} step={5} value={num(Math.round(s.bounty.share * 1000) / 10)}
+                onChange={(e) => set({ bounty: { ...s.bounty!, share: e.target.valueAsNumber / 100 } })} />
+            </label>
+            <label className="field">Cộng vào đầu mình (%)
+              <input type="number" min={0} max={100} step={5} value={num(Math.round(s.bounty.progressive * 1000) / 10)}
+                onChange={(e) => set({ bounty: { ...s.bounty!, progressive: e.target.valueAsNumber / 100 } })} />
+            </label>
+          </div>
+          <label className="field">Bounty từng ghế (× bounty khởi điểm, tuỳ chọn)
+            <input type="text" value={lists.bounties} placeholder="vd: 1, 1.5, 1, 2 (mặc định 1)" onChange={(e) => applyList('bounties', e.target.value)} />
+          </label>
+        </>
+      )}
+
+      <label className="field">Tốc độ (ghi chú, chưa dùng trong tính toán)
+        <select value={s.speed} onChange={(e) => set({ speed: e.target.value as Speed })}>
+          {SPEEDS.map((t) => <option key={t} value={t}>{SPEED_LABELS[t]}</option>)}
+        </select>
+      </label>
+
+      <div className="field-row">
+        <label className="field">Ante
+          <select value={s.ante.type} onChange={(e) => {
+            const type = e.target.value as AnteType;
+            set({ ante: { type, amount: ANTE_DEFAULTS[type] } });
+          }}>
+            {(Object.keys(ANTE_LABELS) as AnteType[]).map((t) => <option key={t} value={t}>{ANTE_LABELS[t]}</option>)}
+          </select>
+        </label>
+        {s.ante.type !== 'none' && (
+          <label className="field">Mức ante (bb)
+            <input type="number" min={0} max={ANTE_MAX[s.ante.type]} step={s.ante.type === 'bb' ? 0.1 : 0.025} value={num(s.ante.amount)}
+              onChange={(e) => set({ ante: { ...s.ante, amount: e.target.valueAsNumber } })} />
+          </label>
+        )}
+      </div>
+      {s.ante.type === 'classic' && <p className="small muted">Ante cổ điển: mỗi người trả mức này (tổng = mức × số người ở bàn).</p>}
+
+      <div className="field-row">
+        <label className="field">Số người chơi
+          <select value={fieldCustom ? 'custom' : s.fieldSize} onChange={(e) => {
+            if (e.target.value === 'custom') { setFieldCustom(true); return; }
+            setFieldCustom(false);
+            commitField(Number(e.target.value));
+          }}>
+            {FIELD_SIZES.map((n) => <option key={n} value={n}>{n.toLocaleString('en-US')}</option>)}
+            <option value="custom">Tự nhập…</option>
+          </select>
+        </label>
+        {fieldCustom && (
+          <label className="field">Nhập số người
+            <input type="number" min={2} max={MAX_FIELD_SIZE} step={1} value={num(fieldDraft ?? s.fieldSize)}
+              onChange={(e) => typeField(e.target.valueAsNumber)} onBlur={() => { if (pendingField !== null) commitField(pendingField); }} />
+          </label>
+        )}
+      </div>
+
+      <label className="field">Trả thưởng
+        <select value={s.payoutPreset} onChange={(e) => {
+          const preset = e.target.value as PayoutPresetId;
+          edit((x) => withPayoutPreset(x, preset));
+          // Start a custom table from the current one (short tables only; long ones are pasted).
+          setPaste(preset === 'custom' && s.payouts.length <= 1000 ? payoutsToText(s.payouts) : '');
+          setPasteMsg(null);
+        }}>
+          {(Object.keys(PAYOUT_LABELS) as PayoutPresetId[])
+            .filter((id) => (id === 'satellite') === (s.eventType === 'satellite') || id === 'custom')
+            .map((id) => <option key={id} value={id}>{PAYOUT_LABELS[id]}</option>)}
+        </select>
+      </label>
+      {s.eventType === 'satellite' && (
+        <label className="field">Số ghế (seat)
+          <input type="number" min={1} max={MAX_FIELD_SIZE} step={1} value={num(s.seats)}
+            onChange={(e) => { const k = e.target.valueAsNumber; edit((x) => withPayoutPreset(x, x.payoutPreset, k)); }} />
+        </label>
+      )}
+      {s.payoutPreset === 'custom' && (
+        <label className="field">Dán bảng trả thưởng (mỗi hạng một dòng: %, tỉ lệ hoặc số tiền; "4-5: 10%" = mỗi hạng 10%)
+          <textarea rows={4} value={paste} maxLength={MAX_PASTE_CHARS} placeholder={'1. 25%\n2. 15%\n3. 10%\n4-5. 7%\n…'} onChange={(e) => applyPaste(e.target.value)} />
+          {pasteMsg && <span className={`small ${pasteMsg.ok ? 'ok' : 'error'}`}>{pasteMsg.text}</span>}
+          {pasteMsg?.warning && <span className="small warn">{pasteMsg.warning}</span>}
+        </label>
+      )}
+      {p.length > 0 && (
+        <p className="small muted payout-preview">
+          {p.length} giải · 1st {pct(p[0])}{p[1] !== undefined && <> · 2nd {pct(p[1])}</>}{p[2] !== undefined && <> · 3rd {pct(p[2])}</>}
+          {Number.isFinite(minCashMultiple) && p.length > 3 && <> · min-cash ≈ {minCashMultiple.toFixed(2)}× buy-in</>}
+          {Number.isFinite(s.fieldSize) && s.fieldSize > 0 && <> · trả {pct(Math.min(1, p.length / s.fieldSize))} số người</>}
+          {hasBounty(s.eventType) && <><br />Tỉ lệ trên là phần quỹ thưởng không tính bounty.</>}
+          {s.payoutPreset !== 'custom' && s.payoutPreset !== 'satellite' && <><br />Bảng ước lượng theo công thức (không phải bảng chính thức của site) — dán bảng thật nếu có.</>}
         </p>
-        {syncNotice && (
-          <p className="small warn">
-            Thiết lập trên tài khoản vừa được tải về.{' '}
-            <button className="link" onClick={() => { reset(initial); touched.current = false; setSyncNotice(false); }}>Dùng bản từ tài khoản</button>
-          </p>
-        )}
+      )}
 
-        <label className="field">Site preset
-          <select value={s.site} onChange={(e) => { reset(sitePreset(e.target.value as SitePresetId)); touched.current = true; }}>
-            {SITE_PRESETS.map((id) => <option key={id} value={id}>{SITE_LABELS[id]} (xấp xỉ)</option>)}
+      <label className="field">Giai đoạn
+        <select value={s.stage} onChange={(e) => edit((x) => withStage(x, e.target.value as Stage))}>
+          {STAGES.map((t) => <option key={t} value={t}>{STAGE_LABELS[t]}</option>)}
+        </select>
+      </label>
+      <div className="field-row">
+        <label className="field">Số người còn lại
+          <input type="number" min={2} max={Number.isFinite(s.fieldSize) ? s.fieldSize : undefined} step={1} value={num(s.playersLeft)}
+            onChange={(e) => set({ playersLeft: e.target.valueAsNumber })} />
+        </label>
+        <label className="field">Stack TB (bb)
+          <input type="number" min={1} step={1} value={num(s.avgStackBb)} onChange={(e) => set({ avgStackBb: e.target.valueAsNumber })} />
+        </label>
+        <label className="field">Stack đầu (bb)
+          <input type="number" min={1} step={1} value={num(s.startingStackBb)} onChange={(e) => set({ startingStackBb: e.target.valueAsNumber })} />
+        </label>
+      </div>
+      <p className="small muted">Số người còn lại và stack trung bình tự đặt theo giai đoạn (ước lượng), có thể sửa.</p>
+      <label className="field">Stack từng ghế (bb, tuỳ chọn — ví dụ bàn cuối)
+        <input type="text" value={lists.stacks} placeholder="vd: 25, 40, 12.5, 60" onChange={(e) => applyList('stacks', e.target.value)} />
+      </label>
+      <div className="field-row">
+        <label className="field">Ghế của bạn (hero)
+          <input type="number" min={1} max={seatMax} step={1} value={num(s.heroSeat)} onChange={(e) => set({ heroSeat: e.target.valueAsNumber })} />
+        </label>
+        <label className="field">Ghế button
+          <input type="number" min={1} max={seatMax} step={1} value={num(s.buttonSeat)} onChange={(e) => set({ buttonSeat: e.target.valueAsNumber })} />
+        </label>
+      </div>
+
+      <div className="field-row">
+        <label className="field">Open size (bb)
+          <input type="number" min={2} max={5} step={0.1} value={num(s.open.openBb)}
+            onChange={(e) => set({ open: { ...s.open, openBb: e.target.valueAsNumber } })} />
+        </label>
+        <label className="field">SB
+          <select value={s.open.sb} onChange={(e) => set({ open: { ...s.open, sb: e.target.value as TournamentSettings['open']['sb'] } })}>
+            {(Object.keys(SB_LABELS) as TournamentSettings['open']['sb'][]).map((k) => <option key={k} value={k}>{SB_LABELS[k]}</option>)}
           </select>
         </label>
+      </div>
 
-        <label className="field">Số ghế mỗi bàn
-          <select value={s.tableSize} onChange={(e) => edit((x) => withTableSize(x, Number(e.target.value) as TableSize))}>
-            {TABLE_SIZES.map((t) => <option key={t} value={t}>{t === 2 ? 'Heads-up' : `${t}-max`}</option>)}
-          </select>
-        </label>
-
-        <label className="field">Loại giải
-          <select value={s.eventType} onChange={(e) => {
-            const ev = e.target.value as EventType;
-            edit((x) => withEventType(x, ev));
-            if (!hasBounty(ev)) { setBountiesText(''); setBountiesError(''); }
-            if (ev !== 'satellite') seatsTouched.current = false;
-          }}>
-            {EVENT_TYPES.map((t) => <option key={t} value={t}>{EVENT_LABELS[t]}</option>)}
-          </select>
-        </label>
-
-        {hasBounty(s.eventType) && s.bounty && (
-          <>
-            <div className="field-row">
-              <label className="field">Bounty (% buy-in)
-                <input type="number" min={0} max={99} step={5} value={num(Math.round(s.bounty.share * 1000) / 10)}
-                  onChange={(e) => set({ bounty: { ...s.bounty!, share: e.target.valueAsNumber / 100 } })} />
-              </label>
-              <label className="field">Cộng vào đầu mình (%)
-                <input type="number" min={0} max={100} step={5} value={num(Math.round(s.bounty.progressive * 1000) / 10)}
-                  onChange={(e) => set({ bounty: { ...s.bounty!, progressive: e.target.valueAsNumber / 100 } })} />
-              </label>
-            </div>
-            <label className="field">Bounty từng ghế (× bounty khởi điểm, tuỳ chọn)
-              <input type="text" value={bountiesText} placeholder="vd: 1, 1.5, 1, 2 (mặc định 1)" onChange={(e) => applyBounties(e.target.value)} />
-            </label>
-          </>
-        )}
-
-        <label className="field">Tốc độ (ghi chú, chưa dùng trong tính toán)
-          <select value={s.speed} onChange={(e) => set({ speed: e.target.value as Speed })}>
-            {SPEEDS.map((t) => <option key={t} value={t}>{SPEED_LABELS[t]}</option>)}
-          </select>
-        </label>
-
-        <div className="field-row">
-          <label className="field">Ante
-            <select value={s.ante.type} onChange={(e) => {
-              const type = e.target.value as AnteType;
-              set({ ante: { type, amount: type === 'none' ? 0 : type === 'bb' ? 1 : 0.125 } });
-            }}>
-              {(Object.keys(ANTE_LABELS) as AnteType[]).map((t) => <option key={t} value={t}>{ANTE_LABELS[t]}</option>)}
-            </select>
-          </label>
-          {s.ante.type !== 'none' && (
-            <label className="field">Mức ante (bb)
-              <input type="number" min={0} max={s.ante.type === 'bb' ? 2 : 0.5} step={s.ante.type === 'bb' ? 0.1 : 0.025} value={num(s.ante.amount)}
-                onChange={(e) => set({ ante: { ...s.ante, amount: e.target.valueAsNumber } })} />
-            </label>
-          )}
-        </div>
-        {s.ante.type === 'classic' && <p className="small muted">Ante cổ điển: mỗi người trả mức này (tổng = mức × số người ở bàn).</p>}
-
-        <div className="field-row">
-          <label className="field">Số người chơi
-            <select value={fieldCustom ? 'custom' : s.fieldSize} onChange={(e) => {
-              if (e.target.value === 'custom') { setFieldCustom(true); return; }
-              setFieldCustom(false);
-              applyField(Number(e.target.value));
-            }}>
-              {FIELD_SIZES.map((n) => <option key={n} value={n}>{n.toLocaleString('en-US')}</option>)}
-              <option value="custom">Tự nhập…</option>
-            </select>
-          </label>
-          {fieldCustom && (
-            <label className="field">Nhập số người
-              <input type="number" min={2} max={MAX_FIELD_SIZE} step={1} value={num(s.fieldSize)}
-                onChange={(e) => applyField(e.target.valueAsNumber)} />
-            </label>
-          )}
-        </div>
-
-        <label className="field">Trả thưởng
-          <select value={s.payoutPreset} onChange={(e) => {
-            const preset = e.target.value as PayoutPresetId;
-            edit((x) => withPayoutPreset(x, preset));
-            // Start a custom table from the current one (short tables only; long ones are pasted).
-            setPaste(preset === 'custom' && s.payouts.length <= 1000 ? payoutsToText(s.payouts) : '');
-            setPasteMsg(null);
-          }}>
-            {(Object.keys(PAYOUT_LABELS) as PayoutPresetId[])
-              .filter((id) => (id === 'satellite') === (s.eventType === 'satellite') || id === 'custom')
-              .map((id) => <option key={id} value={id}>{PAYOUT_LABELS[id]}</option>)}
-          </select>
-        </label>
-        {s.eventType === 'satellite' && (
-          <label className="field">Số ghế (seat)
-            <input type="number" min={1} max={MAX_FIELD_SIZE} step={1} value={num(s.seats)}
-              onChange={(e) => { seatsTouched.current = true; const k = e.target.valueAsNumber; edit((x) => withPayoutPreset(x, x.payoutPreset, k)); }} />
-          </label>
-        )}
-        {s.payoutPreset === 'custom' && (
-          <label className="field">Dán bảng trả thưởng (mỗi hạng một dòng: %, tỉ lệ hoặc số tiền; "4-5: 10%" = mỗi hạng 10%)
-            <textarea rows={4} value={paste} maxLength={MAX_PASTE_CHARS} placeholder={'1. 25%\n2. 15%\n3. 10%\n4-5. 7%\n…'} onChange={(e) => applyPaste(e.target.value)} />
-            {pasteMsg && <span className={`small ${pasteMsg.ok ? 'ok' : 'error'}`}>{pasteMsg.text}</span>}
-            {pasteMsg?.warning && <span className="small warn">{pasteMsg.warning}</span>}
-          </label>
-        )}
-        {p.length > 0 && (
-          <p className="small muted payout-preview">
-            {p.length} giải · 1st {pct(p[0])}{p[1] !== undefined && <> · 2nd {pct(p[1])}</>}{p[2] !== undefined && <> · 3rd {pct(p[2])}</>}
-            {Number.isFinite(minCashMultiple) && p.length > 3 && <> · min-cash ≈ {minCashMultiple.toFixed(2)}× buy-in</>}
-            {Number.isFinite(s.fieldSize) && s.fieldSize > 0 && <> · trả {pct(Math.min(1, p.length / s.fieldSize))} số người</>}
-            {hasBounty(s.eventType) && <><br />Tỉ lệ trên là phần quỹ thưởng không tính bounty.</>}
-            {s.payoutPreset !== 'custom' && s.payoutPreset !== 'satellite' && <><br />Bảng ước lượng theo công thức (không phải bảng chính thức của site) — dán bảng thật nếu có.</>}
-          </p>
-        )}
-
-        <label className="field">Giai đoạn
-          <select value={s.stage} onChange={(e) => edit((x) => withStage(x, e.target.value as Stage))}>
-            {STAGES.map((t) => <option key={t} value={t}>{STAGE_LABELS[t]}</option>)}
-          </select>
-        </label>
-        <div className="field-row">
-          <label className="field">Số người còn lại
-            <input type="number" min={2} max={Number.isFinite(s.fieldSize) ? s.fieldSize : undefined} step={1} value={num(s.playersLeft)}
-              onChange={(e) => set({ playersLeft: e.target.valueAsNumber })} />
-          </label>
-          <label className="field">Stack TB (bb)
-            <input type="number" min={1} step={1} value={num(s.avgStackBb)} onChange={(e) => set({ avgStackBb: e.target.valueAsNumber })} />
-          </label>
-          <label className="field">Stack đầu (bb)
-            <input type="number" min={1} step={1} value={num(s.startingStackBb)} onChange={(e) => set({ startingStackBb: e.target.valueAsNumber })} />
-          </label>
-        </div>
-        <p className="small muted">Số người còn lại và stack trung bình tự đặt theo giai đoạn (ước lượng), có thể sửa.</p>
-        <label className="field">Stack từng ghế (bb, tuỳ chọn — ví dụ bàn cuối)
-          <input type="text" value={stacksText} placeholder="vd: 25, 40, 12.5, 60" onChange={(e) => applyStacks(e.target.value)} />
-        </label>
-        <div className="field-row">
-          <label className="field">Ghế của bạn (hero)
-            <input type="number" min={1} max={seatMax} step={1} value={num(s.heroSeat)} onChange={(e) => set({ heroSeat: e.target.valueAsNumber })} />
-          </label>
-          <label className="field">Ghế button
-            <input type="number" min={1} max={seatMax} step={1} value={num(s.buttonSeat)} onChange={(e) => set({ buttonSeat: e.target.valueAsNumber })} />
-          </label>
-        </div>
-
-        <div className="field-row">
-          <label className="field">Open size (bb)
-            <input type="number" min={2} max={5} step={0.1} value={num(s.open.openBb)}
-              onChange={(e) => set({ open: { ...s.open, openBb: e.target.valueAsNumber } })} />
-          </label>
-          <label className="field">SB
-            <select value={s.open.sb} onChange={(e) => set({ open: { ...s.open, sb: e.target.value as TournamentSettings['open']['sb'] } })}>
-              <option value="limpRaise">Limp hoặc raise</option>
-              <option value="raiseOnly">Chỉ raise</option>
-            </select>
-          </label>
-        </div>
-
-        {errors.length > 0 && (
-          <ul className="error small settings-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul>
-        )}
-        <div className="row">
-          <button className="primary" disabled={errors.length > 0} onClick={() => onSave(s)}>Lưu</button>
-          <button onClick={onClose}>Huỷ</button>
-          <button className="link" onClick={() => { reset(defaultSettings()); touched.current = true; }}>Mặc định (GG · 8-max · PKO)</button>
-        </div>
-      </aside>
-    </div>
+      {errors.length > 0 && (
+        <ul className="error small settings-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul>
+      )}
+      <div className="row">
+        <button className="primary" disabled={errors.length > 0} onClick={save}>Lưu</button>
+        <button onClick={onCancel}>Huỷ</button>
+        <button className="link" autoFocus={focus === 'defaults'} onClick={() => load(defaultSettings(), true, 'defaults')}>Mặc định (GG · 8-max · PKO)</button>
+      </div>
+    </>
   );
 }

@@ -6,6 +6,7 @@ import { HAND_CLASSES, classOf } from '../lib/hands';
 import { dealCards, grade, Grade } from '../lib/trainer';
 import { RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
 import { drillStats, saveDrill } from '../lib/db';
+import { useSettingsDialogOpen } from './TournamentSettings';
 
 interface Spot { pos: Position; cards: [number, number]; cls: number }
 
@@ -81,16 +82,16 @@ export function TrainerTab({ user }: { user: User | null }) {
   const next = () => { setAnswer(null); setSpot(deal(enabled.length ? enabled : [...POSITIONS])); };
 
   // One listener for the component's lifetime; it always calls the latest render's handlers.
-  const keys = useRef({ act, next, answered: false });
-  keys.current = { act, next, answered: !!answer };
+  // A modal dialog (the tournament settings) blocks the page behind it.
+  const blocked = useSettingsDialogOpen();
+  const keys = useRef({ act, next, answered: false, blocked });
+  keys.current = { act, next, answered: !!answer, blocked };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as Element | null;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || t?.closest?.(TEXT_ENTRY)) return;
-      // A modal dialog (e.g. the tournament settings drawer) blocks the page behind it.
-      if (document.querySelector('[aria-modal="true"]')) return;
-      const k = e.key.toLowerCase();
       const h = keys.current;
+      if (h.blocked || e.ctrlKey || e.metaKey || e.altKey || e.repeat || t?.closest?.(TEXT_ENTRY)) return;
+      const k = e.key.toLowerCase();
       if (k === 'r') h.act('raise');
       else if (k === 'f') h.act('fold');
       else if ((e.key === ' ' || e.key === 'Enter') && !t?.closest?.(CONTROL)) { e.preventDefault(); if (h.answered) h.next(); }

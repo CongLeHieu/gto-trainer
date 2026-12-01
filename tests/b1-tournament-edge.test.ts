@@ -7,12 +7,7 @@ import {
   MAX_FIELD_SIZE,
 } from '../src/lib/tournament';
 
-const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-const ok = (r: ReturnType<typeof parsePayoutTable>) => {
-  if ('error' in r) throw new Error('unexpected parse error: ' + r.error);
-  return r;
-};
-const round = (a: number[], d = 6) => a.map((x) => +x.toFixed(d));
+import { ok, round, sum } from './helpers';
 
 describe('generatePayouts boundaries', () => {
   it('tiny fields: 2 and 3 entries pay 1 place, 4 entries pay 3', () => {
@@ -141,8 +136,8 @@ describe('settings transitions', () => {
   it('every site preset survives serialize -> deserialize unchanged', () => {
     for (const id of ['gg', 'stars', 'wpt', 'live'] as const) {
       const s = sitePreset(id);
-      expect(deserializeSettings(serializeSettings(s))).toEqual(s);
-      expect(deserializeSettings(JSON.parse(serializeSettings(s)))).toEqual(s); // already-parsed (Supabase jsonb)
+      expect(deserializeSettings(JSON.stringify(serializeSettings(s)))).toEqual(s); // localStorage string
+      expect(deserializeSettings(serializeSettings(s))).toEqual(s); // already-parsed (Supabase jsonb)
     }
   });
 });

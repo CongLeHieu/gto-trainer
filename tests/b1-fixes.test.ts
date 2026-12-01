@@ -6,13 +6,9 @@ import {
   syncAction, TournamentSettings, validateSettings, withCustomPayouts, withEventType, withFieldSize, withPayoutPreset, withStage,
   withTableSize, PAYOUT_CURVES, generatePayouts,
 } from '../src/lib/tournament';
+import { KeyValueStore, LEGACY_KEY, loadAccountCopy, migrateLegacyCopy, readLocalCopy, storageKey } from '../src/lib/settingsStorage';
+import { ok, round, sum } from './helpers';
 
-const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-const round = (a: number[], d = 6) => a.map((x) => +x.toFixed(d));
-const ok = (r: ReturnType<typeof parsePayoutTable>) => {
-  if ('error' in r) throw new Error('unexpected parse error: ' + r.error);
-  return r;
-};
 const sat = () => withEventType(defaultSettings(), 'satellite');
 
 describe('R-1: invalid / huge satellite seats never crash', () => {
@@ -224,7 +220,7 @@ describe('ante cap (P-9), preset keys (R-8), rebuy vs re-entry (P-11)', () => {
 describe('serialization v2 (F-1) and migration from v1', () => {
   it('generated tables are not stored; 100k-entry settings stay tiny and round-trip', () => {
     const s = withFieldSize(withPayoutPreset(defaultSettings(), 'top20'), MAX_FIELD_SIZE);
-    const json = serializeSettings(s, 123);
+    const json = JSON.stringify(serializeSettings(s, 123));
     expect(json.length).toBeLessThan(2000);
     expect(JSON.parse(json).settings.payouts).toBeUndefined();
     expect(deserializeSettings(json)).toEqual(s);
@@ -276,34 +272,73 @@ describe('sync decision (R-3, R-4, R-5)', () => {
   });
 });
 
-describe('sync decision: local copy owner (account switch)', () => {
-  const at = (updatedAt: number, ownerId?: string | null) => ({ kind: 'ok' as const, settings: defaultSettings(), updatedAt, ownerId });
-  it('ownerId round-trips in the local envelope; v2 envelopes without it read as unowned', () => {
-    expect(readStoredSettings(serializeSettings(defaultSettings(), 7, 'u1'))).toMatchObject({ kind: 'ok', updatedAt: 7, ownerId: 'u1' });
-    expect(readStoredSettings(serializeSettings(defaultSettings(), 7, null))).toMatchObject({ kind: 'ok', ownerId: null });
-    expect(readStoredSettings(serializeSettings(defaultSettings(), 7))).toMatchObject({ kind: 'ok', ownerId: null });
-    expect(JSON.parse(serializeSettings(defaultSettings(), 7))).not.toHaveProperty('ownerId');
-    expect(readStoredSettings({ v: 2, updatedAt: 1, ownerId: 5, settings: JSON.parse(serializeSettings(defaultSettings())).settings }))
-      .toMatchObject({ kind: 'ok', ownerId: null });
+describe('local copies per owner (account switch)', () => {
+  const memStore = (init: Record<string, string> = {}): KeyValueStore & { data: Map<string, string> } => {
+    const data = new Map(Object.entries(init));
+    return {
+      data,
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => { data.set(k, v); },
+      removeItem: (k) => { data.delete(k); },
+    };
+  };
+  const copy = (updatedAt: number, s: TournamentSettings = defaultSettings()) => JSON.stringify(serializeSettings(s, updatedAt));
+  const stars = sitePreset('stars');
+
+  it('keys: one per account, one for signed-out edits', () => {
+    expect(storageKey('u1')).toBe('gto.tournamentSettings:u1');
+    expect(storageKey(null)).toBe('gto.tournamentSettings:anon');
   });
-  it('unowned (signed-out) local copy: newer wins, push allowed', () => {
-    expect(syncAction(at(20, null), at(10), 'U')).toBe('push');
-    expect(syncAction(at(20, null), { kind: 'none' }, 'U')).toBe('push');
-    expect(syncAction(at(10, null), at(20), 'U')).toBe('pull');
-    expect(syncAction(at(10), at(10), 'U')).toBe('none');
+  it('first sign-in adopts (moves) the signed-out copy; newer wins against the account copy', () => {
+    const store = memStore({ [storageKey(null)]: copy(20, stars) });
+    const local = loadAccountCopy(store, 'U');
+    expect(local).toMatchObject({ kind: 'ok', updatedAt: 20, settings: stars });
+    expect(store.getItem(storageKey(null))).toBeNull();
+    expect(readLocalCopy(store, 'U')).toMatchObject({ kind: 'ok', updatedAt: 20 });
+    expect(syncAction(local, { kind: 'ok', settings: defaultSettings(), updatedAt: 10 })).toBe('push');
+    expect(syncAction(local, { kind: 'none' })).toBe('push');
+    expect(syncAction(local, { kind: 'ok', settings: defaultSettings(), updatedAt: 30 })).toBe('pull');
   });
-  it('local copy owned by the same account: newer wins, push allowed', () => {
-    expect(syncAction(at(20, 'U'), at(10), 'U')).toBe('push');
-    expect(syncAction(at(20, 'U'), { kind: 'none' }, 'U')).toBe('push');
-    expect(syncAction(at(10, 'U'), at(20), 'U')).toBe('pull');
-    expect(syncAction(at(5, 'U'), { kind: 'future', version: 9 }, 'U')).toBe('blocked');
+  it("an account's own copy wins over the signed-out copy, which is left alone", () => {
+    const store = memStore({ [storageKey('U')]: copy(5), [storageKey(null)]: copy(50, stars) });
+    expect(loadAccountCopy(store, 'U')).toMatchObject({ kind: 'ok', updatedAt: 5, settings: defaultSettings() });
+    expect(readLocalCopy(store, null)).toMatchObject({ kind: 'ok', updatedAt: 50 });
   });
-  it('local copy owned by another account is never pushed: pull the account copy, else reset to defaults', () => {
-    expect(syncAction(at(20, 'V'), at(10), 'U')).toBe('pull');
-    expect(syncAction(at(5, 'V'), at(10), 'U')).toBe('pull');
-    expect(syncAction(at(20, 'V'), at(20), 'U')).toBe('pull');
-    expect(syncAction(at(20, 'V'), { kind: 'none' }, 'U')).toBe('reset');
-    expect(syncAction(at(20, 'V'), { kind: 'future', version: 9 }, 'U')).toBe('reset');
-    expect(syncAction(at(20, 'V'), { kind: 'invalid' }, 'U')).toBe('reset');
+  it("another account's copy is never seen, so never pushed: pull the account copy, else nothing", () => {
+    const store = memStore({ [storageKey('V')]: copy(99, stars) });
+    const local = loadAccountCopy(store, 'U');
+    expect(local).toEqual({ kind: 'none' });
+    expect(syncAction(local, { kind: 'none' })).toBe('none');
+    expect(syncAction(local, { kind: 'ok', settings: defaultSettings(), updatedAt: 1 })).toBe('pull');
+    expect(syncAction(local, { kind: 'future', version: 9 })).toBe('blocked');
+    expect(syncAction(local, { kind: 'invalid' })).toBe('blocked');
+    expect(readLocalCopy(store, 'V')).toMatchObject({ kind: 'ok', updatedAt: 99 });
+  });
+  it('a copy adopted by one account is gone for the next account', () => {
+    const store = memStore({ [storageKey(null)]: copy(20, stars) });
+    loadAccountCopy(store, 'U');
+    expect(loadAccountCopy(store, 'V')).toEqual({ kind: 'none' });
+  });
+  it('legacy unkeyed copy migrates once: by its ownerId, else as the signed-out copy', () => {
+    const legacyOwned = JSON.stringify({ ...serializeSettings(stars, 7), ownerId: 'u1' });
+    const a = memStore({ [LEGACY_KEY]: legacyOwned });
+    migrateLegacyCopy(a);
+    expect(a.getItem(LEGACY_KEY)).toBeNull();
+    expect(readLocalCopy(a, 'u1')).toMatchObject({ kind: 'ok', updatedAt: 7, settings: stars });
+    expect(readLocalCopy(a, null)).toEqual({ kind: 'none' });
+    expect(loadAccountCopy(a, 'u2')).toEqual({ kind: 'none' }); // never handed to another account
+
+    const b = memStore({ [LEGACY_KEY]: copy(7, stars) });
+    migrateLegacyCopy(b);
+    expect(readLocalCopy(b, null)).toMatchObject({ kind: 'ok', updatedAt: 7 });
+
+    // an existing per-owner copy is not overwritten; unreadable legacy data reads as invalid (→ defaults)
+    const c = memStore({ [LEGACY_KEY]: copy(1, stars), [storageKey(null)]: copy(2) });
+    migrateLegacyCopy(c);
+    expect(readLocalCopy(c, null)).toMatchObject({ kind: 'ok', updatedAt: 2, settings: defaultSettings() });
+    const d = memStore({ [LEGACY_KEY]: 'not json' });
+    migrateLegacyCopy(d);
+    expect(d.getItem(LEGACY_KEY)).toBeNull();
+    expect(readLocalCopy(d, null)).toEqual({ kind: 'invalid' });
   });
 });

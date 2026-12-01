@@ -5,8 +5,7 @@ import {
   TournamentSettings, PayoutPresetId,
 } from '../src/lib/tournament';
 
-const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-const nonIncreasing = (a: number[]) => a.every((v, i) => i === 0 || v <= a[i - 1] + 1e-12);
+import { nonIncreasing, sum } from './helpers';
 
 describe('tournament presets', () => {
   it('default is GG, 8-max, BB ante 1bb, PKO', () => {
@@ -155,8 +154,8 @@ describe('serialization', () => {
     cases.push({ ...withEventType(withFieldSize(defaultSettings(), 45), 'satellite'), stacks: [12.5, 30, 8], stage: 'bubble' });
     cases.push({ ...withPayoutPreset(defaultSettings(), 'custom'), payouts: [0.6, 0.4], tableSize: 2 });
     for (const s of cases) {
-      expect(deserializeSettings(serializeSettings(s))).toEqual(s);
-      expect(deserializeSettings(JSON.parse(serializeSettings(s)))).toEqual(s); // jsonb from Supabase
+      expect(deserializeSettings(JSON.stringify(serializeSettings(s)))).toEqual(s); // localStorage string
+      expect(deserializeSettings(serializeSettings(s))).toEqual(s); // jsonb from Supabase
     }
   });
   it('rejects malformed or invalid data', () => {
