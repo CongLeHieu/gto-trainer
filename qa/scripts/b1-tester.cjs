@@ -65,7 +65,7 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   // ---- custom paste variants
   await drawer.getByLabel('Trả thưởng').selectOption('custom');
   const paste = drawer.getByLabel(/Dán bảng trả thưởng/);
-  const pasteMsg = async () => (await drawer.locator('label', { has: paste }).locator('span.small').count()) ? drawer.locator('label', { has: paste }).locator('span.small').textContent() : '';
+  const pasteMsg = async () => (await drawer.locator('label.field span.small').count()) ? drawer.locator('label.field span.small').first().textContent() : '';
   const tryPaste = async (txt) => { await paste.fill(txt); return { msg: await pasteMsg(), prev: await preview(), errs: await errList() }; };
   let r = await tryPaste('50%\n30%\n20%');
   rec('paste percents multi-line', /phần trăm — 3 giải/.test(r.msg) && r.errs.length === 0, r.msg);

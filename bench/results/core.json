@@ -1,98 +1,98 @@
 [
   {
     "id": "evaluator.7card",
-    "value": 6905701.06366441,
+    "value": 6170160.628100152,
     "unit": "ops/s",
     "better": "higher",
     "note": "checksum 2"
   },
   {
     "id": "equity.2way.hand-vs-range",
-    "value": 1499477.7468955312,
+    "value": 1343036.5034635577,
     "unit": "ops/s",
     "better": "higher",
-    "note": "50000 samples, 33.3 ms"
+    "note": "50000 samples, 37.2 ms"
   },
   {
     "id": "equity.6way.ranges",
-    "value": 261082.1541992972,
+    "value": 238360.14702244513,
     "unit": "ops/s",
     "better": "higher",
-    "note": "20000 samples, 76.6 ms"
+    "note": "20000 samples, 83.9 ms"
   },
   {
     "id": "pushfold.matrix.load",
-    "value": 4.683193000000074,
+    "value": 7.114690999999993,
     "unit": "ms",
     "better": "lower",
     "note": "169x169 + blocking weights"
   },
   {
     "id": "pushfold.matrix.retained",
-    "value": 0.1440887451171875,
+    "value": 0.14414215087890625,
     "unit": "MB",
     "better": "lower",
     "note": "needs --expose-gc"
   },
   {
     "id": "pushfold.solve.5bb",
-    "value": 788.2360500000004,
+    "value": 906.9398009999995,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "pushfold.solve.10bb",
-    "value": 945.3244279999999,
+    "value": 965.1737330000005,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "pushfold.solve.20bb",
-    "value": 874.0118600000005,
+    "value": 883.0572659999998,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "pushfold.solve.40bb",
-    "value": 900.301687000001,
+    "value": 1022.0108959999998,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "payouts.generate.top20.N10",
-    "value": 0.004478000000744942,
+    "value": 0.002383999999437947,
     "unit": "ms",
     "better": "lower",
     "note": "3 places"
   },
   {
     "id": "payouts.generate.top20.N100",
-    "value": 0.007790999999997439,
+    "value": 0.003319999999803258,
     "unit": "ms",
     "better": "lower",
     "note": "20 places"
   },
   {
     "id": "payouts.generate.top20.N1000",
-    "value": 0.062319999999090214,
+    "value": 0.02920099999755621,
     "unit": "ms",
     "better": "lower",
     "note": "200 places"
   },
   {
     "id": "payouts.generate.top20.N10000",
-    "value": 0.43505000000004657,
+    "value": 0.29886400000032154,
     "unit": "ms",
     "better": "lower",
     "note": "2000 places"
   },
   {
     "id": "payouts.generate.top20.N100000",
-    "value": 3.19532000000072,
+    "value": 2.0069839999996475,
     "unit": "ms",
     "better": "lower",
     "note": "20000 places"
@@ -106,26 +106,26 @@
   },
   {
     "id": "settings.validate.N10000",
-    "value": 0.13360600000123668,
+    "value": 0.16298400000232505,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.serialize.N10000",
-    "value": 0.2990850000005594,
+    "value": 0.29370100000232924,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.deserialize.N10000",
-    "value": 0.28574900000057823,
+    "value": 0.27165099999911035,
     "unit": "ms",
     "better": "lower",
     "note": "JSON.parse + validate (startup readLocal)"
   },
   {
     "id": "settings.keystroke.N10000",
-    "value": 0.2282709999999497,
+    "value": 0.24281999999948312,
     "unit": "ms",
     "better": "lower"
   },
@@ -138,32 +138,32 @@
   },
   {
     "id": "settings.validate.N100000",
-    "value": 0.7882930000014312,
+    "value": 0.8163490000006277,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.serialize.N100000",
-    "value": 3.2535339999994903,
+    "value": 3.168939000002865,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.deserialize.N100000",
-    "value": 2.604338999999527,
+    "value": 2.458002999999735,
     "unit": "ms",
     "better": "lower",
     "note": "JSON.parse + validate (startup readLocal)"
   },
   {
     "id": "settings.keystroke.N100000",
-    "value": 2.7030720000002475,
+    "value": 2.7632510000003094,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "payouts.parsePaste.10k-lines",
-    "value": 3.6485200000006444,
+    "value": 3.6266109999996843,
     "unit": "ms",
     "better": "lower",
     "note": "128 KB text, per keystroke"
