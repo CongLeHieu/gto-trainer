@@ -13,6 +13,7 @@ Feature list below is from public descriptions/reviews; verify details before bu
 | | Postflop solutions (flop/turn/river), board texture, hand categories, draws, blockers | Phase 4 | ⬜ |
 | | Aggregated flop reports (strategy across all flops by texture) | Phase 4 | ⬜ |
 | | Custom solving in-app (own engine, WASM) incl. ICM terminal payoffs | Phase 4 | ⬜ |
+| | Pre-solved solution library for standard MTT spots (own solution factory, docs/SOURCES.md) | Solution factory (ROADMAP) | ⬜ |
 | | Node-locking (force a strategy, re-solve) | Phase 4+ | ⬜ |
 | | Range builder (build a range, compare to solution, scored) | Ranges tab → Phase 3 | 🟡 |
 | | Equity calculator | Equity tab | ✅ |

@@ -112,3 +112,11 @@ Build our own, fully distinct brand and apply it consistently across the whole a
 - Voice & copy guide (Vietnamese + standard English poker terms).
 - Apply everywhere: app UI, page title/meta, emails (Supabase auth templates), README, docs.
 Planned after Phase 2 core items; owner: ux-critic (audit) + developer (implementation); user approves the name and logo.
+
+## Solution library ("solution factory")
+Policy: docs/SOURCES.md (own computed solutions + facts only; external material is validation-only).
+1. Grid definition: formats × stack depths (10–60bb) × positions × ante types × ICM stages (standard payout presets).
+2. Offline batch solving (GitHub Actions or the user's PC), quantized + compressed output with metadata (solver version, settings, exploitability).
+3. Storage: static files on the CDN for the standard grid; Supabase Storage for community-solved custom spots.
+4. App lookup order: local IndexedDB cache → library file → shared cache → solve in browser.
+5. Quality gates + poker-critic spot checks against published references.
