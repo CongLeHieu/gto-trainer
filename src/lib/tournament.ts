@@ -216,16 +216,32 @@ export function defaultSeats(fieldSize: number): number {
 export type ParsedPayouts = { payouts: number[]; note: string; warning?: string } | { error: string };
 
 // "1." / "1:" / "1)" / "1st" / "4-5:" / "6–9 " place prefix (a "." must be followed by a space so "0.5" is a value).
-const PLACE_PREFIX = /^(\d+)(?:st|nd|rd|th)?(?:\s*-\s*(\d+)(?:st|nd|rd|th)?)?(?:\s*[:)\]]\s*|\.\s+|\s+)(?=.*\d)/i;
+const PLACE_PREFIX = /^(\d+)(?:st|nd|rd|th)?(?:\s*-\s*(\d+)(?:st|nd|rd|th)?)?(?:\s*[:)\]]\s*|\.\s+|\s+)/i;
 // A single line that starts like a place ("1. …", "1: …", "1st …", "4-5 …") is one table row, not a list of values.
 const LOOKS_LIKE_PLACE = /^\d+\s*(?:st|nd|rd|th|-|:|\)|\]|\.\s)/i;
 const DASHES = /[\u2010-\u2015\u2212]/g;
 
+const isDigit = (c: number) => c >= 48 && c <= 57;
+const isNumChar = (c: number) => isDigit(c) || c === 44 || c === 46; // digit , .
+
+/** The last number token in `str` (digits with "," / "." inside, e.g. "1,200" or "12.000.000"), or null. Linear scan. */
+function lastNumberToken(str: string): string | null {
+  let end = str.length - 1;
+  while (end >= 0 && !isDigit(str.charCodeAt(end))) end--;
+  if (end < 0) return null;
+  let start = end;
+  while (start > 0 && isNumChar(str.charCodeAt(start - 1))) start--;
+  while (!isDigit(str.charCodeAt(start))) start++;
+  return str.slice(start, end + 1);
+}
+
 /** Parses one number token ("1,200", "12.000.000", "30,5", "1.234,56"). `dotThousands`: vi-VN style (dot groups, comma decimal). */
 function parseNumberToken(tok: string, dotThousands: boolean): number {
-  const t = tok.replace(/[.,]+$/, '');
-  const hasDot = t.includes('.');
+  const t = tok;
   const hasComma = t.includes(',');
+  const firstDot = t.indexOf('.');
+  if (!hasComma && (firstDot < 0 || (!dotThousands && firstDot === t.lastIndexOf('.')))) return Number(t); // plain "1234" / "12.5"
+  const hasDot = firstDot >= 0;
   if (hasDot && hasComma) {
     const dec = t.lastIndexOf('.') > t.lastIndexOf(',') ? '.' : ',';
     const th = dec === '.' ? ',' : '.';
@@ -263,21 +279,20 @@ export function parsePayoutTable(text: string): ParsedPayouts {
   const items = single ? lines[0].split(dotThousands ? /\s+|,(?=\s)/ : /\s+|,(?!\d{3}(?![\d.]))/).filter(Boolean) : lines;
   const values: number[] = [];
   for (const item of items) {
-    let rest = item;
     let count = 1;
     const m = single ? null : PLACE_PREFIX.exec(item);
-    if (m) {
+    // A prefix only counts when a value follows it ("1." alone is the value 1).
+    let tok = m ? lastNumberToken(item.slice(m[0].length)) : null;
+    if (m && tok !== null) {
       const a = Number(m[1]);
       const b = m[2] !== undefined ? Number(m[2]) : a;
       if (a !== values.length + 1) return { error: `Thứ hạng không liên tục ở dòng "${item.slice(0, 30)}" (cần hạng ${values.length + 1})` };
       if (b < a) return { error: `Khoảng hạng không hợp lệ ở dòng "${item.slice(0, 30)}"` };
       count = b - a + 1;
-      rest = item.slice(m[0].length);
-    }
+    } else tok = lastNumberToken(item);
     if (values.length + count > MAX_CUSTOM_PLACES) return { error: `Bảng trả thưởng tối đa ${MAX_CUSTOM_PLACES.toLocaleString('vi-VN')} hạng` };
-    const nums = rest.match(/\d[\d.,]*/g);
-    if (!nums) return { error: `Không đọc được số trong dòng "${item.slice(0, 30)}"` };
-    const v = parseNumberToken(nums[nums.length - 1], dotThousands);
+    if (tok === null) return { error: `Không đọc được số trong dòng "${item.slice(0, 30)}"` };
+    const v = parseNumberToken(tok, dotThousands);
     if (!Number.isFinite(v)) return { error: `Không đọc được số trong dòng "${item.slice(0, 30)}"` };
     for (let k = 0; k < count; k++) values.push(v);
   }
