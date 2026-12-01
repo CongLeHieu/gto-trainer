@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { calcEquity, Player } from './equity';
 import { loadEquityMatrix, solvePushFold, EquityMatrix, PushFoldResult } from './pushfold';
-import { icmReport, IcmRequest } from './icm';
+import type { IcmRequest } from './icm';
 
 export type WorkerRequest =
   | { id: number; kind: 'equity'; players: Player[]; board: number[]; dead: number[]; samples: number }
@@ -26,6 +26,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
     if (msg.kind === 'equity') {
       postMessage({ id: msg.id, result: calcEquity(msg.players, msg.board, msg.dead, msg.samples) });
     } else if (msg.kind === 'icm') {
+      const { icmReport } = await import('./icm'); // own chunk: only loaded by the ICM tab
       postMessage({ id: msg.id, result: icmReport(msg) });
     } else {
       const key = `${msg.stack}|${msg.iterations}`;

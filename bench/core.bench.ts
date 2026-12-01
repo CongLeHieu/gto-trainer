@@ -10,6 +10,7 @@ import {
   generatePayouts, PAYOUT_CURVES, validateSettings, serializeSettings, deserializeSettings, withFieldSize, sitePreset,
   parsePayoutTable,
 } from '../src/lib/tournament';
+import { icm, icmEquity, bubbleFactorMatrix, icmReport } from '../src/lib/icm';
 import matrixData from '../src/lib/equity-matrix.json';
 import { flush, record, retainedMB, timeMs } from './harness';
 
@@ -82,6 +83,32 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
   }
   const pasted = Array.from({ length: 10_000 }, (_, i) => `${i + 1}. $${(1_000_000 / (i + 5) ** 1.2).toFixed(2)}`).join('\n');
   record({ id: 'payouts.parsePaste.10k-lines', value: timeMs(() => parsePayoutTable(pasted), 9, 2), unit: 'ms', better: 'lower', note: `${(pasted.length / 1024).toFixed(0)} KB text, per keystroke` });
+}
+
+// --- B-2 ICM: exact DP, table + field, Monte Carlo, bubble-factor matrix ----------------------
+{
+  const ft = generatePayouts(1000, PAYOUT_CURVES.top15); // 150 paid
+  const stacks = [40, 35, 30, 25, 20, 18, 15, 12, 5];
+  for (const n of [3, 6, 9]) {
+    record({ id: `icm.malmuthHarville.N${n}`, value: timeMs(() => icmEquity(stacks.slice(0, n), ft), 9, 2), unit: 'ms', better: 'lower', note: 'exact subset DP' });
+  }
+  const p20k = generatePayouts(100_000, PAYOUT_CURVES.top20);
+  record({ id: 'icm.finalTable.N9.payouts20000', value: timeMs(() => icmEquity(stacks, p20k), 9, 2), unit: 'ms', better: 'lower', note: `${p20k.length} places, slice(0, 9)` });
+  record({ id: 'icm.exact.N16', value: timeMs(() => icmEquity(Array.from({ length: 16 }, (_, i) => 5 + i), ft), 5, 1), unit: 'ms', better: 'lower', note: '2^16 states' });
+  const big = Array.from({ length: 1000 }, (_, i) => 1 + (i % 60));
+  const mc = icm(big, ft);
+  record({ id: 'icm.largeField.approx.N1000', value: timeMs(() => icm(big, ft), 5, 1), unit: 'ms', better: 'lower', note: `Monte Carlo ${mc.samples} samples, max std err ${(mc.stdErr * 100).toFixed(4)}% of pool` });
+  record({ id: 'icm.tableField.N9.left1000', value: timeMs(() => icm(stacks, ft, { count: 991, stack: 25 }), 5, 1), unit: 'ms', better: 'lower', note: 'exact, 2^9 x 150 states' });
+  const p10k = generatePayouts(10_000, PAYOUT_CURVES.top15);
+  record({ id: 'icm.tableField.N9.left5000', value: timeMs(() => icm(stacks, p10k, { count: 4991, stack: 25 }), 5, 1), unit: 'ms', better: 'lower', note: `exact, 2^9 x ${p10k.length} states` });
+  const p100k = generatePayouts(100_000, PAYOUT_CURVES.top15);
+  const r100k = icm(stacks, p100k, { count: 49_991, stack: 25 });
+  record({ id: 'icm.tableField.N9.left50000', value: timeMs(() => icm(stacks, p100k, { count: 49_991, stack: 25 }), 3, 1), unit: 'ms', better: 'lower', note: `${r100k.method}, ${p100k.length} paid` });
+  record({ id: 'icm.bfMatrix.N9', value: timeMs(() => bubbleFactorMatrix(stacks, ft.slice(0, 9)), 9, 2), unit: 'ms', better: 'lower', note: 'final table, 73 evaluations' });
+  // Worst cases the ICM tab sends to the worker (equity + matrix): 1000-field bubble (exact) and 10k-field bubble (merged matrix).
+  record({ id: 'icm.report.N9.bubble151', value: timeMs(() => icmReport({ stacks, payouts: ft, others: { count: 142, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '1000 entries, 150 paid' });
+  record({ id: 'icm.report.N9.bubble1501', value: timeMs(() => icmReport({ stacks, payouts: p10k, others: { count: 1492, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '10k entries, 1500 paid' });
+  record({ id: 'icm.report.N9.left50000', value: timeMs(() => icmReport({ stacks, payouts: p100k, others: { count: 49_991, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '100k entries, 15000 paid' });
 }
 
 flush(OUT);
