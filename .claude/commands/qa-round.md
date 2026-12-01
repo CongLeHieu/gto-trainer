@@ -8,5 +8,10 @@ Run one QA round on this repo. Round name: first word of "$ARGUMENTS" or today's
 1. Create `qa/reports/<round>/`.
 2. In parallel, launch the `tester`, `poker-critic` and `reviewer` subagents. Tell each the report directory `qa/reports/<round>/` and the focus area.
 3. When all three return, launch `fixer` pointing at `qa/reports/<round>/`.
-4. Launch `tester` again with report directory `qa/reports/<round>/verify/` to confirm the fixes and check for regressions.
-5. Summarize for the user: findings per agent, what was fixed / rejected / deferred, final test status, and remaining open items. Do not commit unless the user asks.
+4. On the fixer's diff (working tree vs HEAD), run these skills in order:
+   - `/code-review --fix` — find and fix correctness bugs in the diff
+   - `/simplify` — clean up the changed code
+   - `/security-review` — security pass; fix anything critical/major
+   Save a short summary of each to `qa/reports/<round>/skills.md`.
+5. Launch `tester` again with report directory `qa/reports/<round>/verify/` to confirm the fixes and check for regressions.
+6. Summarize for the user: findings per agent, what was fixed / rejected / deferred, final test status, and remaining open items. Do not commit unless the user asks.

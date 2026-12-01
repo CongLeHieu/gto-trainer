@@ -27,3 +27,6 @@ Poker study webapp. Vite + React + TS static site; all poker math runs client-si
 ## QA agents
 `.claude/agents/`: `tester`, `poker-critic`, `reviewer`, `fixer`. Run a full round with `/qa-round`.
 Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
+
+## Required checks on every change
+Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm test`, `npm run build` must pass.
