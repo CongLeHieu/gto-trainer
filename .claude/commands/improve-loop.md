@@ -5,10 +5,10 @@ argument-hint: "[cycle-name] [focus]"
 
 Run ONE improvement cycle. Cycle name: first word of "$ARGUMENTS" or `cycle-YYYY-MM-DD-HHMM`. Focus: rest of "$ARGUMENTS" (may be empty). Report dir: `qa/reports/<cycle>/`.
 
-1. **Dogfood** (parallel): launch `player` and `ux-critic` against the production URL (see CLAUDE.md "Deployment"; fall back to a local preview build) with the report dir and focus.
+1. **Dogfood** (parallel): launch `player`, `ux-critic` and `performance-engineer` (benchmarks + scale review only, no code changes) against the production URL (see CLAUDE.md "Deployment"; fall back to a local preview build) with the report dir and focus.
 2. **Plan**: launch `product-manager` with the report dir. It updates `docs/BACKLOG.md` and writes the "## Next" spec.
 3. **Build**: launch `developer` on branch `feat/<backlog-id>-<slug>`.
-4. **QA** on that branch: run `/qa-round <cycle>` (tester, poker-critic, reviewer in parallel → fixer → `/code-review --fix`, `/simplify`, `/security-review` → tester verify).
+4. **QA** on that branch: run `/qa-round <cycle>` (tester, poker-critic, reviewer, performance-engineer in parallel → fixer → `/code-review --fix`, `/simplify`, `/security-review` → tester verify).
 5. **Ship** only if everything is green (typecheck, tests, build, CI on the branch, no open critical/major findings): follow the "Release procedure" in CLAUDE.md (apply DB migration, merge to main, verify production).
    If anything is not green after one extra fixer pass, do NOT merge: leave the branch pushed and report why.
 6. **Close**: product-manager marks the item done in BACKLOG.md (on main). Summarize for the user: what users complained about, what was built, link to the live site, what is next in the backlog.

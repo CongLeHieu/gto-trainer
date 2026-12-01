@@ -6,7 +6,7 @@ argument-hint: "[round-name] [focus area]"
 Run one QA round on this repo. Round name: first word of "$ARGUMENTS" or today's date (YYYY-MM-DD). Extra focus: rest of "$ARGUMENTS" (may be empty).
 
 1. Create `qa/reports/<round>/`.
-2. In parallel, launch the `tester`, `poker-critic` and `reviewer` subagents. Tell each the report directory `qa/reports/<round>/` and the focus area.
+2. In parallel, launch the `tester`, `poker-critic`, `reviewer` and `performance-engineer` subagents. Tell each the report directory `qa/reports/<round>/` and the focus area.
 3. When all three return, launch `fixer` pointing at `qa/reports/<round>/`.
 4. On the fixer's diff (working tree vs HEAD), run these skills in order:
    - `/code-review --fix` — find and fix correctness bugs in the diff

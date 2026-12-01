@@ -26,7 +26,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - Don't claim preset ranges are exact GTO; label approximations honestly.
 
 ## Agents
-- QA: `tester`, `poker-critic`, `reviewer`, `fixer` — run a round with `/qa-round`.
+- QA: `tester`, `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`.
 - Improvement loop: `player` (simulated users practicing on the real site), `ux-critic`, `product-manager` (owns `docs/BACKLOG.md`), `developer` — run a full cycle with `/improve-loop` (dogfood → plan → build → QA → ship).
 Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 
