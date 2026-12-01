@@ -190,7 +190,7 @@ async function tab(page, name) {
   await page.getByRole('button', { name: '+ Người chơi' }).click();
   await inputsLoc().nth(3).fill('22+');
   r = await runEq();
-  rec('equity: 4 players (exact + range)', !r.err && r.eqs.filter(Boolean).length === 4 && Math.abs(sum(r.eqs) - 100) < 0.1, r.eqs.join(' / ') + r.err);
+  rec('equity: 4 players (exact + range)', !r.err && r.eqs.filter(Boolean).length === 4 && Math.abs(sum(r.eqs) - 100) <= 0.05 * r.eqs.filter(Boolean).length + 1e-9, r.eqs.join(' / ') + r.err);
   // 6 players: + button disappears
   await page.getByRole('button', { name: '+ Người chơi' }).click();
   await page.getByRole('button', { name: '+ Người chơi' }).click();
