@@ -21,7 +21,8 @@ async function tab(page, name) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   await page.goto(BASE);
   await page.waitForSelector('nav button');
-  rec('app loads, local mode banner', (await page.textContent('header')).includes('Local mode'));
+  const headerText = await page.textContent('header');
+  rec('app loads, auth area (local mode or sign-in)', /Local mode|Đăng nhập|Đăng xuất/.test(headerText), headerText.slice(0, 80));
 
   // ---------------- Trainer ----------------
   const counter = async () => (await page.locator('p.small', { hasText: 'Phiên này' }).textContent()).trim();
