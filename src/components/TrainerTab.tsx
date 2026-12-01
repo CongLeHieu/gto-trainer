@@ -103,7 +103,7 @@ export function TrainerTab({ user }: { user: User | null }) {
         </p>
         <div className="hand"><Card c={spot.cards[0]} /><Card c={spot.cards[1]} /></div>
         <div className="row">
-          <button className="primary" disabled={!!answer} onClick={() => act('raise')}>Raise {spot.pos === 'SB' ? '3bb' : '2.5bb'} (R)</button>
+          <button className="primary" disabled={!!answer} onClick={() => act('raise')}>Raise (R)</button>
           <button disabled={!!answer} onClick={() => act('fold')}>Fold (F)</button>
           {answer && <button onClick={next}>Tiếp (Space)</button>}
         </div>

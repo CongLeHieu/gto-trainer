@@ -36,7 +36,7 @@ const totalIs = async (page, n, ms = 1500) => {
   rec('R-4 Ctrl+F / Alt+R ignored', (await counter(page)) === '2');
   const h2 = await page.locator('h2').innerText();
   rec('P-11 prompt wording', /first in|fold tới bạn/.test(h2), h2);
-  rec('P-7 open size shown', /2\.5bb|3bb/.test(await page.locator('button.primary').first().innerText()));
+  rec('P-7 open size shown', /open (2\.5bb|3bb)/.test(await page.locator('p.muted.small').first().innerText()));
 
   // Equity: empty middle row and stale results
   await tab(page, 'Equity');
