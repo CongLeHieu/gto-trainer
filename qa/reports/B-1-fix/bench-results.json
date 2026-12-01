@@ -1,98 +1,98 @@
 [
   {
     "id": "evaluator.7card",
-    "value": 6317754.162223303,
+    "value": 6410019.938046521,
     "unit": "ops/s",
     "better": "higher",
     "note": "checksum 2"
   },
   {
     "id": "equity.2way.hand-vs-range",
-    "value": 1599028.5581703382,
+    "value": 1695374.7295241505,
     "unit": "ops/s",
     "better": "higher",
-    "note": "50000 samples, 31.3 ms"
+    "note": "50000 samples, 29.5 ms"
   },
   {
     "id": "equity.6way.ranges",
-    "value": 211709.20867945938,
+    "value": 257341.1947808686,
     "unit": "ops/s",
     "better": "higher",
-    "note": "20000 samples, 94.5 ms"
+    "note": "20000 samples, 77.7 ms"
   },
   {
     "id": "pushfold.matrix.load",
-    "value": 7.392429999999877,
+    "value": 8.872648000000027,
     "unit": "ms",
     "better": "lower",
     "note": "169x169 + blocking weights"
   },
   {
     "id": "pushfold.matrix.retained",
-    "value": 0.1337738037109375,
+    "value": 0.19013214111328125,
     "unit": "MB",
     "better": "lower",
     "note": "needs --expose-gc"
   },
   {
     "id": "pushfold.solve.5bb",
-    "value": 1147.6486159999995,
+    "value": 1117.9693180000004,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "pushfold.solve.10bb",
-    "value": 1099.3388720000003,
+    "value": 942.7048089999989,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "pushfold.solve.20bb",
-    "value": 978.0149899999997,
+    "value": 1047.641110999999,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "pushfold.solve.40bb",
-    "value": 1109.9782300000006,
+    "value": 912.1970929999989,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "payouts.generate.top20.N10",
-    "value": 0.005773000000772299,
+    "value": 0.005775999998149928,
     "unit": "ms",
     "better": "lower",
     "note": "3 places"
   },
   {
     "id": "payouts.generate.top20.N100",
-    "value": 0.004350999999587657,
+    "value": 0.004720000000816071,
     "unit": "ms",
     "better": "lower",
     "note": "20 places"
   },
   {
     "id": "payouts.generate.top20.N1000",
-    "value": 0.03059399999983725,
+    "value": 0.0286469999991823,
     "unit": "ms",
     "better": "lower",
     "note": "200 places"
   },
   {
     "id": "payouts.generate.top20.N10000",
-    "value": 0.24485899999854155,
+    "value": 0.29878699999972014,
     "unit": "ms",
     "better": "lower",
     "note": "2000 places"
   },
   {
     "id": "payouts.generate.top20.N100000",
-    "value": 1.879092999999557,
+    "value": 2.0764390000003914,
     "unit": "ms",
     "better": "lower",
     "note": "20000 places"
@@ -106,26 +106,26 @@
   },
   {
     "id": "settings.validate.N10000",
-    "value": 0.1316690000021481,
+    "value": 0.11745700000028592,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.serialize.N10000",
-    "value": 0.003440999997110339,
+    "value": 0.003014999998413259,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.deserialize.N10000",
-    "value": 0.23275899999862304,
+    "value": 0.20189699999900768,
     "unit": "ms",
     "better": "lower",
     "note": "JSON.parse + validate (startup readLocal)"
   },
   {
     "id": "settings.keystroke.N10000",
-    "value": 0.21018199999889475,
+    "value": 0.18754700000135927,
     "unit": "ms",
     "better": "lower"
   },
@@ -138,32 +138,32 @@
   },
   {
     "id": "settings.validate.N100000",
-    "value": 0.7984580000011192,
+    "value": 0.6905579999984184,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.serialize.N100000",
-    "value": 0.0018189999973401427,
+    "value": 0.0018010000021604355,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.deserialize.N100000",
-    "value": 2.974559999998746,
+    "value": 3.3424159999995027,
     "unit": "ms",
     "better": "lower",
     "note": "JSON.parse + validate (startup readLocal)"
   },
   {
     "id": "settings.keystroke.N100000",
-    "value": 3.441908999997395,
+    "value": 2.9185680000009597,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "payouts.parsePaste.10k-lines",
-    "value": 10.581623000001855,
+    "value": 3.5911569999989297,
     "unit": "ms",
     "better": "lower",
     "note": "128 KB text, per keystroke"
@@ -194,13 +194,13 @@
   },
   {
     "id": "bundle.index.js.raw",
-    "value": 175.07421875,
+    "value": 175.33984375,
     "unit": "KB",
     "better": "lower"
   },
   {
     "id": "bundle.index.js.gzip",
-    "value": 58.2333984375,
+    "value": 58.3330078125,
     "unit": "KB",
     "better": "lower"
   },
@@ -230,7 +230,7 @@
   },
   {
     "id": "app.firstLoad.tti",
-    "value": 104.29999999981374,
+    "value": 117.3999999994412,
     "unit": "ms",
     "better": "lower",
     "note": "nav start → header rendered"
@@ -243,7 +243,7 @@
   },
   {
     "id": "app.tab.Trainer.tti",
-    "value": 51.299999999813735,
+    "value": 55.299999999813735,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -256,7 +256,7 @@
   },
   {
     "id": "app.tab.Ranges.tti",
-    "value": 52.10000000055879,
+    "value": 47.299999999813735,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -269,7 +269,7 @@
   },
   {
     "id": "app.tab.Equity.tti",
-    "value": 42.200000000186265,
+    "value": 44.799999999813735,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -282,7 +282,7 @@
   },
   {
     "id": "app.tab.PushFoldSolver.tti",
-    "value": 25.299999999813735,
+    "value": 36.90000000037253,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -295,21 +295,21 @@
   },
   {
     "id": "app.worker.startup",
-    "value": 10.099999999627471,
+    "value": 10.5,
     "unit": "ms",
     "better": "lower",
     "note": "new Worker → first reply"
   },
   {
     "id": "app.pushfold.coldSolve",
-    "value": 835.5,
+    "value": 866.9000000003725,
     "unit": "ms",
     "better": "lower",
     "note": "10bb, incl. matrix chunk"
   },
   {
     "id": "app.settings.drawerOpen",
-    "value": 72.59999999962747,
+    "value": 69.6000000005588,
     "unit": "ms",
     "better": "lower"
   },
@@ -329,7 +329,7 @@
   },
   {
     "id": "app.firstLoad.tti.saved100k",
-    "value": 67.09999999962747,
+    "value": 77.29999999981374,
     "unit": "ms",
     "better": "lower",
     "note": "reload with 100k-field settings saved"
