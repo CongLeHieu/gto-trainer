@@ -18,13 +18,10 @@ jobs:
         with: { ref: '${{ github.event.deployment.sha }}' }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Decide target
-        id: t
+      - name: Smoke test the deployment
         run: |
-          if [ "$ENVIRONMENT" = "Production" ]; then echo "url=https://gto-trainer-hazel.vercel.app/" >> "$GITHUB_OUTPUT";
-          elif [ -n "$BYPASS" ]; then echo "url=${TARGET%/}/?x-vercel-protection-bypass=$BYPASS&x-vercel-set-bypass-cookie=true" >> "$GITHUB_OUTPUT";
-          else echo "Preview is protected and no bypass secret is set; skipping."; echo "url=" >> "$GITHUB_OUTPUT"; fi
-      - if: steps.t.outputs.url != ''
-        run: npm i --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
-      - if: steps.t.outputs.url != ''
-        run: node qa/scripts/smoke.cjs "${{ steps.t.outputs.url }}"
+          if [ "$ENVIRONMENT" = "Production" ]; then URL="https://gto-trainer-hazel.vercel.app/";
+          elif [ -n "$BYPASS" ]; then URL="${TARGET%/}/?x-vercel-protection-bypass=$BYPASS&x-vercel-set-bypass-cookie=true";
+          else echo "Preview is protected and no bypass secret is set; skipping."; exit 0; fi
+          npm i --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
+          node qa/scripts/smoke.cjs "$URL"
