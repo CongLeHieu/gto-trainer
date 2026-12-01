@@ -216,7 +216,9 @@ export function defaultSeats(fieldSize: number): number {
 export type ParsedPayouts = { payouts: number[]; note: string; warning?: string } | { error: string };
 
 // "1." / "1:" / "1)" / "1st" / "4-5:" / "6–9 " place prefix (a "." must be followed by a space so "0.5" is a value).
-const PLACE_PREFIX = /^(\d+)(?:\s*-\s*(\d+))?\s*(?:st|nd|rd|th)?(?:\s*[:)\]]\s*|\.\s+|\s+)(?=.*\d)/i;
+const PLACE_PREFIX = /^(\d+)(?:st|nd|rd|th)?(?:\s*-\s*(\d+)(?:st|nd|rd|th)?)?(?:\s*[:)\]]\s*|\.\s+|\s+)(?=.*\d)/i;
+// A single line that starts like a place ("1. …", "1: …", "1st …", "4-5 …") is one table row, not a list of values.
+const LOOKS_LIKE_PLACE = /^\d+\s*(?:st|nd|rd|th|-|:|\)|\]|\.\s)/i;
 const DASHES = /[\u2010-\u2015\u2212]/g;
 
 /** Parses one number token ("1,200", "12.000.000", "30,5", "1.234,56"). `dotThousands`: vi-VN style (dot groups, comma decimal). */
@@ -255,7 +257,7 @@ export function parsePayoutTable(text: string): ParsedPayouts {
   const norm = text.replace(DASHES, '-');
   const dotThousands = /\d{1,3}(?:\.\d{3}){2,}(?![\d.,])/.test(norm) || /[đ₫]|\bvnd\b/i.test(norm);
   const lines = norm.split(/\r?\n|;/).map((l) => l.trim()).filter(Boolean);
-  const single = lines.length === 1;
+  const single = lines.length === 1 && !LOOKS_LIKE_PLACE.test(lines[0]);
   // One value per line when there are several lines, otherwise split a single line on spaces / ", " (a comma inside
   // a number — "1,200" or the vi-VN decimal "30,5" — is kept).
   const items = single ? lines[0].split(dotThousands ? /\s+|,(?=\s)/ : /\s+|,(?!\d{3}(?![\d.]))/).filter(Boolean) : lines;
