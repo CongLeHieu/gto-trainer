@@ -1,6 +1,7 @@
 # GTO Trainer — project notes for Claude
 
 Poker study webapp. Vite + React + TS static site; all poker math runs client-side in a Web Worker. Supabase (Postgres + magic-link auth, RLS) is optional persistence.
+Product goal and phases: see `docs/ROADMAP.md` (Study, Practice vs bot, Post-practice analysis, Hand analysis).
 
 ## Commands
 - `npm test` — vitest (tests in `tests/`)
