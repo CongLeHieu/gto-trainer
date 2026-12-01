@@ -40,7 +40,7 @@ Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, 
 ## Release procedure (when the user asks for an update)
 1. Work on a branch (`feat/...` or `fix/...`), never directly on `main`.
 2. Required checks (above) + `/qa-round` for non-trivial changes; CI on the branch must be green.
-3. If `supabase/schema.sql` changed: apply it to the Supabase project via the Management API (`POST /v1/projects/<ref>/database/query`); it must be idempotent.
+3. If `supabase/schema.sql` changed: apply it to the Supabase project via the Management API (`POST /v1/projects/<ref>/database/query`); it must be idempotent, and every table/view needs explicit GRANTs to `authenticated` (Supabase does not auto-grant). Verify with a rolled-back transaction that impersonates two users (own rows visible, other user's rows not).
 4. Merge into `main` (fast-forward or merge commit) and push, then deploy production from the `main` checkout:
    `npx -y vercel@latest deploy --prod --yes --scope lehieu2 --token proxyinjected` (the proxy injects the real token; the placeholder must not contain '-').
    Vercel is NOT linked to GitHub (the Vercel GitHub app has no access to this private repo), so nothing deploys automatically on push — Claude deploys after every merge.

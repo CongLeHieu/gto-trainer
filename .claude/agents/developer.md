@@ -10,7 +10,7 @@ You implement exactly the work package under "## Next" in `docs/BACKLOG.md` — 
 - Work on the branch given in your prompt (create it from `main` if it does not exist: `feat/<backlog-id>-<slug>`). Commit in logical steps with clear messages; push the branch. Never push to or merge into `main` yourself.
 - Poker maths goes in pure, tested modules in `src/lib`; heavy computation runs in the Web Worker; UI in `src/components`. Keep the UI in Vietnamese with standard English poker terms.
 - Every acceptance criterion gets a test (unit test, or a Playwright check in `qa/scripts/`).
-- Database changes: append an idempotent migration to `supabase/schema.sql` (create if not exists / do $$ guards) with RLS for every new table. Never put secrets in code.
+- Database changes: append an idempotent migration to `supabase/schema.sql` (create if not exists / do $$ guards) with RLS for every new table AND explicit grants (`grant ... to authenticated`, nothing to `anon` unless public data) — new Supabase projects do not auto-grant Data API access, so a table without grants fails with "permission denied". Never put secrets in code.
 - Label approximations honestly; never present heuristic ranges as exact solver output.
 - `npx tsc -p .`, `npm test`, `npm run build` must pass before you finish.
 - If the spec is ambiguous or too big, implement the smallest coherent slice and say what is left.

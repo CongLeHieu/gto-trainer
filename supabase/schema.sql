@@ -63,3 +63,11 @@ begin
     end if;
   end loop;
 end $$;
+
+-- Table privileges. Newer Supabase projects do not auto-grant Data API access on new tables,
+-- so grant exactly what the app needs to signed-in users; anonymous users get nothing (RLS still applies).
+revoke all on public.ranges, public.drill_results, public.drill_stats from anon;
+revoke all on public.ranges, public.drill_results, public.drill_stats from authenticated;
+grant select, insert, update, delete on public.ranges to authenticated;
+grant select, insert on public.drill_results to authenticated;
+grant select on public.drill_stats to authenticated;
