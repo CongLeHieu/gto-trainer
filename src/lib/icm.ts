@@ -23,6 +23,8 @@ import { rng } from './cards';
 export const EXACT_MAX_PLAYERS = 18;
 /** Max DP states (table subsets × field counter) for one exact evaluation before the merged-field approximation is used. */
 export const DEFAULT_STATE_BUDGET = 1 << 22;
+/** Largest aggregated field (memory: one payout table of t + m places per evaluation). */
+export const MAX_OTHERS = 1_000_000;
 /** Default Monte Carlo sample count is chosen so that one run costs about this many key draws. */
 const MC_WORK = 4_000_000;
 
@@ -70,6 +72,7 @@ export function icmInputErrors(stacks: number[], payouts: number[], others?: Fie
   }
   if (others) {
     if (!Number.isInteger(others.count) || others.count < 0) err.push('Số người ngoài bàn phải là số nguyên ≥ 0');
+    else if (others.count > MAX_OTHERS) err.push(`Số người ngoài bàn tối đa ${MAX_OTHERS.toLocaleString('vi-VN')}`);
     else if (others.count > 0 && !(finite(others.stack) && others.stack > 0)) err.push('Stack trung bình ngoài bàn phải lớn hơn 0');
   }
   if (Array.isArray(stacks) && stacks.length + (others && Number.isInteger(others.count) ? Math.max(0, others.count) : 0) < 2) {

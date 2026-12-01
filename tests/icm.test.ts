@@ -225,6 +225,7 @@ describe('validation, report, units', () => {
     expect(icmInputErrors([10], [1], { count: 5, stack: 10 })).toEqual([]);
     expect(icmInputErrors([10], [1], { count: 5, stack: 0 }).length).toBe(1);
     expect(icmInputErrors([10], [1], { count: 1.5, stack: 3 }).join()).toMatch(/nguyên/);
+    expect(icmInputErrors([10], [1], { count: 2_000_000, stack: 3 }).join()).toMatch(/tối đa/);
     expect(() => icmEquity([10, 0], [1])).toThrow(/stack/);
   });
 

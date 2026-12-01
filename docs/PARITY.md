@@ -8,7 +8,7 @@ Feature list below is from public descriptions/reviews; verify details before bu
 |---|---|---|---|
 | **Study** | Preflop solution browser for every node (RFI, vs open, vs 3bet, BvB, SB complete), by stack depth 10–100bb, antes | Phase 3 | ⬜ |
 | | Strategy / Ranges / EV / Equity views, 13×13 action-mix grid, per-hand combo breakdown, hand-class filters | B-5, Phase 3–4 | 🟡 (RFI grid only) |
-| | ICM & final-table solutions (custom stacks + payouts), chipEV vs ICM compare, bubble factors | B-2, B-3, B-5 | ⬜ |
+| | ICM & final-table solutions (custom stacks + payouts), chipEV vs ICM compare, bubble factors | B-2, B-3, B-5 | 🟡 (ICM calculator + bubble factors; ICM solutions in B-3/B-5) |
 | | PKO / bounty solutions | B-3 | ⬜ |
 | | Postflop solutions (flop/turn/river), board texture, hand categories, draws, blockers | Phase 4 | ⬜ |
 | | Aggregated flop reports (strategy across all flops by texture) | Phase 4 | ⬜ |
