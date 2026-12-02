@@ -30,18 +30,19 @@ const store = moduleStore({
 
 const pct = (r: number[]) => rangePercent(r).toFixed(1);
 const fmtBb = (x: number) => String(Number(x.toFixed(2)));
-const median = (a: number[]) => { const s = a.slice().sort((x, y) => x - y); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
 
 export function MultiPushFold() {
   const settings = useTournamentSettings();
-  const { choice, solved, opener, caller, busy, progress, err } = store.use();
+  const { choice: stored, solved, opener, caller, busy, progress, err } = store.use();
 
   const hasStacks = Array.isArray(settings.stacks) && settings.stacks.length >= 2;
+  // 'settings' without per-seat stacks falls back to uniform stacks, and then PKO is off too (P-2: uniform + PKO = shove 100%).
+  const choice: PfChoice = stored.stackSource === 'settings' && !hasStacks ? { ...stored, stackSource: 'uniform', pko: false } : stored;
   const bountyEvent = hasBounty(settings.eventType) && !!settings.bounty;
   const sg = useMemo(() => gameFromSettings(settings, choice), [settings, choice]);
   const key = useMemo(() => gameKey(sg.game), [sg]);
   const n = sg.game.stacks.length;
-  const update = (c: Partial<PfChoice>) => store.set({ choice: { ...store.get().choice, ...c } });
+  const update = (c: Partial<PfChoice>) => store.set({ choice: { ...choice, ...c } });
   const setSource = (stackSource: PfChoice['stackSource']) => update({ stackSource, pko: stackSource === 'settings' });
 
   const solve = () => {
@@ -67,7 +68,8 @@ export function MultiPushFold() {
 
   // PKO: what one (starting) bounty is worth vs the effective stack (P-2).
   const bounty = bountyEvent ? bountyBb(settings) : null;
-  const effStack = choice.stackSource === 'settings' && hasStacks ? median(sg.game.stacks) : choice.uniformBb;
+  // The shortest stack is the one a bounty threatens most (it is covered by everyone).
+  const effStack = choice.stackSource === 'settings' ? Math.min(...sg.game.stacks) : choice.uniformBb;
   const bountyShare = bounty !== null && effStack > 0 ? bounty / effStack : 0;
 
   const maxStack = Math.max(...sg.game.stacks);
@@ -110,7 +112,7 @@ export function MultiPushFold() {
             <label><input type="checkbox" checked={choice.pko} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}</label>
           )}
           {bounty !== null && (
-            <span className="muted small pf-bounty">Bounty ≈ {fmtBb(bounty)} bb (= {Math.round(bountyShare * 100)}% stack hiệu dụng)</span>
+            <span className="muted small pf-bounty">Bounty ≈ {fmtBb(bounty)} bb (= {Math.round(bountyShare * 100)}% stack {choice.stackSource === 'settings' ? 'ngắn nhất' : 'hiệu dụng'})</span>
           )}
           <button className="primary" disabled={busy || sg.errors.length > 0} onClick={solve}>{busy ? 'Đang giải…' : 'Solve'}</button>
           {busy && (
