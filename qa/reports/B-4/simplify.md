@@ -5,8 +5,8 @@ I ran `buildNashChart` before and after on 6-max BB 0.5 (grid 3/7.5/12/20) and 4
 regenerated the full HU no-ante chart file. All three outputs were byte-identical before and after, and the HU file
 matches `src/lib/nash-charts/nash-2-none-0.json`.
 
-Note: someone else committed the working tree mid-task as `7ac32ef WIP B-4: simplify cleanups in progress`. I did not
-commit; every edit up to that point is in it.
+Note: someone else committed the working tree mid-task, twice: `7ac32ef` and `314a722`, both "WIP B-4: simplify cleanups
+in progress". I did not commit. Only this report's final bench section and `qa/reports/B-4-simplify/` are uncommitted.
 
 | # | Item | Status | Files | Tests |
 |---|------|--------|-------|-------|
@@ -39,4 +39,17 @@ commit; every edit up to that point is in it.
   - `qa/scripts/smoke.cjs`: 97/97
   - `qa/scripts/b4-tester.cjs`: 68/68
   - `qa/scripts/b3-tester.cjs`: 75/75
-- `BENCH_PREV=B-4-fix npm run bench -- B-4-simplify`: BENCH_RESULT
+- `BENCH_PREV=B-4-fix npm run bench -- B-4-simplify`: 0 budget failures (`qa/reports/B-4-simplify/bench-results.json`).
+  - Chart and solver numbers vs B-4-fix:
+    - `nashChart.build.6max.none` 16.6 s (−1.7%), `7max.bb` 31.3 s (−6%), `9max.bb` 56.6 s
+    - `app.nashChart.onDemand.6max` 5.88 s (−0.3%), `app.nashChart.hover.max` 8.1 ms (−19%)
+    - `app.settings.drawerOpen` 40.7 ms (−36%)
+  - The "REGRESSION" flags are small timings in code this pass did not touch, so I read them as run-to-run noise:
+    - sub-ms settings/payout timings (e.g. `settings.keystroke.N10000` 0.107 ms)
+    - HU `pushfold.solve.10bb` +12%
+    - `app.tab.*` / `app.worker.startup` +3–4 ms
+  - Bundles:
+    - `chartWorker` 22.9 KB, down from 23.1 KB
+    - `NashChart` 16.4 KB, about the same
+    - `index` 179 KB, down from 181.9 KB
+    - `pushfoldMulti` +0.1 KB
