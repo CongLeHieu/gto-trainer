@@ -28,6 +28,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 ## Agents
 - QA: `tester`, `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`.
 - Improvement loop: `player` (simulated users practicing on the real site), `ux-critic`, `product-manager` (owns `docs/BACKLOG.md`), `developer` — run a full cycle with `/improve-loop` (dogfood → plan → build → QA → ship).
+- Progress: `progress-reporter` (read-only status report) — run with `/status`.
 Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 
 ## Working directories (parallel agents)
