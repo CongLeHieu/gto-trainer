@@ -6,7 +6,7 @@ Webapp học poker theo hướng GTO (kiểu GTO Wizard, bản tối giản). M�
 
 | Tab | Mô tả |
 |---|---|
-| **Trainer** | Drill preflop RFI 6-max 100bb: chia bài ngẫu nhiên theo vị trí, chọn Raise/Fold (phím `R`/`F`, `Space` = tiếp), chấm điểm theo tần suất range, lưu lịch sử vào DB. |
+| **Trainer** | **Drill giải đấu** (mặc định): tình huống push/fold ≤ 20bb tạo từ Thiết lập giải (giai đoạn early / bubble / ITM / bàn cuối, số ghế, khoảng stack, open shove hoặc call vs shove, PKO), chia tay ưu tiên tay sát ngưỡng; trả lời Shove/Call/Fold (phím `S`/`C`/`F`, `Space` = tiếp), chấm theo EV mất (bb; ICM thêm % prize pool và buy-in) với bậc Best / Correct / Inaccuracy / Mistake / Blunder, accuracy theo EV của phiên, lịch sử theo phiên / giai đoạn / loại tình huống (tài khoản hoặc trình duyệt). Chế độ cũ **Preflop RFI (cash)**: 6-max 100bb, Raise/Fold (phím `R`/`F`), chấm theo tần suất range. |
 | **Ranges** | Ma trận 13×13, tô range bằng chuột với brush tần suất, import/export dạng text (`22+, A2s+, AJo+, A5o:0.5`), lưu range vào DB. |
 | **Equity** | Equity Monte Carlo cho 2–6 người chơi, bài cụ thể hoặc range, có board. |
 | **Push/Fold Solver** | Solver Nash heads-up push/fold (SB shove/fold vs BB call/fold) với stack tuỳ chọn, dùng ma trận equity 169×169 + fictitious play. |
@@ -35,7 +35,7 @@ Test: `npm test` · Build: `npm run build` (output trong `dist/`).
 ## Setup database (Supabase)
 
 1. Tạo project tại https://supabase.com (free).
-2. Dashboard → **SQL Editor** → chạy file [`supabase/schema.sql`](supabase/schema.sql) (tạo bảng `ranges`, `drill_results`, view `drill_stats`, bật Row Level Security).
+2. Dashboard → **SQL Editor** → chạy file [`supabase/schema.sql`](supabase/schema.sql) (tạo bảng `ranges`, `drill_results`, `tournament_settings`, `drill_decisions`, view `drill_stats`, bật Row Level Security).
 3. **Project Settings → API**: copy `Project URL` và `anon public key` vào `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
 4. **Authentication → URL Configuration**: thêm domain deploy (vd `https://gto-trainer.vercel.app`) vào *Site URL* / *Redirect URLs*.
 
