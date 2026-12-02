@@ -306,3 +306,14 @@ describe('drill: solved spots (study path)', () => {
     expect(scoreDecision(r, 0, 'play', 'early', 1).grade).toBe('best');
   });
 });
+
+describe('display: signed (B-6 regression)', () => {
+  it('a value that rounds to zero has no sign ("−0.00bb" in the drill feedback)', async () => {
+    const { signed } = await import('../src/lib/study');
+    expect(signed(-1e-12, 2)).toBe('0.00');
+    expect(signed(0.004, 2)).toBe('0.00');
+    expect(signed(-0.005, 2)).toBe('−0.01');
+    expect(signed(1.25, 2)).toBe('+1.25');
+    expect(signed(-0.5, 2)).toBe('−0.50');
+  });
+});

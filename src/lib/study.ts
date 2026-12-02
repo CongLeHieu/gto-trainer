@@ -407,8 +407,11 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
 export const poolInBuyIns = (s: TournamentSettings): number =>
   poolBuyIns(s.fieldSize, hasBounty(s.eventType) && s.bounty ? s.bounty.share : 0);
 
-/** A number with its sign ("+1.25", "−0.50", "0.00"), d decimals. */
-export const signed = (x: number, d: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}`;
+/** A number with its sign ("+1.25", "−0.50", "0.00"), d decimals; signed by the shown value (−1e-12 → "0.00"). */
+export const signed = (x: number, d: number) => {
+  const r = +x.toFixed(d);
+  return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(d)}`;
+};
 
 /**
  * An EV for display. chipEV: net bb vs the hero's stack before the hand ("+1.25bb"). ICM: $EV as % of the prize pool
