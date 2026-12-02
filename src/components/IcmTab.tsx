@@ -7,6 +7,7 @@ import {
 import { isInt } from '../lib/num';
 import { hasBounty, TournamentSettings } from '../lib/tournament';
 import { useTournamentSettings } from './TournamentSettings';
+import { BF_LOCKED, diverging, fmtBf, pct } from './display';
 
 const MIN_SEATS = 2;
 const MAX_SEATS = 10;
@@ -112,15 +113,11 @@ function parseForm(f: Form, payouts: number[], withBounty: boolean, fieldSize: n
 
 /** Heatmap colour: neutral at BF 1, red as the bubble factor grows (≥ 2.5 = full), green below 1. */
 function bfColor(bf: number): string {
-  if (!Number.isFinite(bf)) return Number.isNaN(bf) ? 'transparent' : 'rgba(229,72,77,.9)';
-  if (bf < 1) return `rgba(63,182,139,${Math.min(0.8, (1 - bf) * 2).toFixed(2)})`;
-  return `rgba(229,72,77,${Math.min(0.9, ((bf - 1) / 1.5) * 0.9).toFixed(2)})`;
+  if (!Number.isFinite(bf)) return Number.isNaN(bf) ? 'transparent' : diverging(false, '.9');
+  if (bf < 1) return diverging(true, Math.min(0.8, (1 - bf) * 2).toFixed(2));
+  return diverging(false, Math.min(0.9, ((bf - 1) / 1.5) * 0.9).toFixed(2));
 }
 
-const pct = (x: number, d = 2) => `${(x * 100).toFixed(d)}%`;
-/** BF at or above this: winning adds practically nothing (seat / prize already locked). */
-const BF_LOCKED = 1e4;
-const fmtBf = (bf: number) => (Number.isNaN(bf) ? '—' : bf >= BF_LOCKED ? '∞' : bf > 100 ? '> 100' : bf.toFixed(2));
 
 function bfTitle(i: number, j: number, bf: number): string {
   if (i === j) return '';

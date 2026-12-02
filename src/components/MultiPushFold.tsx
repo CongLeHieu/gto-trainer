@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react';
 import { RangeGrid } from './RangeGrid';
 import { useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
+import { fmtBb } from './display';
 import { computeLatest } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import { bountyBb, effectiveChoice, gameFromSettings, gameKey, hasSeatStacks, PfChoice, SettingsGame } from '../lib/pushfoldMulti';
@@ -33,7 +34,6 @@ const setCaller = (caller: number) => store.set({ caller });
 const done = (patch: Partial<ReturnType<typeof store.get>> = {}) => store.set({ controller: null, progress: null, ...patch });
 
 const pct = (r: number[]) => rangePercent(r).toFixed(1);
-const fmtBb = (x: number) => String(Number(x.toFixed(2)));
 
 export function MultiPushFold() {
   const settings = useTournamentSettings();

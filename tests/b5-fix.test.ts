@@ -6,17 +6,11 @@ import { bubbleFactor, matrixStateBudget } from '../src/lib/icm';
 import { MultiGame, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import {
   borderline, BORDERLINE_BB, bountyCompareAvailable, confrontationBfs, EV_TIE_BB, evBand, evBandCounts, formatDiff, heroChipValue,
-  RARE_NODE, StudyChoice, studyGames, studyReport, STUDY_SOLVE,
+  RARE_NODE, studyGames, studyReport, STUDY_SOLVE,
 } from '../src/lib/study';
 import { sitePreset, withEventType, withStage } from '../src/lib/tournament';
-import { chip, idx, shippedTieMatrix } from './helpers';
+import { chip, choice, idx, m, NO_ANTE, solve } from './helpers';
 
-const m = shippedTieMatrix();
-const NO_ANTE = { type: 'none' as const, amount: 0 };
-const choice = (patch: Partial<StudyChoice> = {}): StudyChoice => ({
-  mode: 'chipEV', stackSource: 'uniform', uniformBb: 10, pko: false, action: 'open', heroFromBb: 2, openerFromBb: 2, ...patch,
-});
-const solve = (g: MultiGame) => solveMultiPushFold(m, g, { evs: true });
 const sngBubble: MultiGame = { stacks: [15, 12, 8, 20], ante: { type: 'bb', amount: 1 }, mode: 'icm', payouts: [0.5, 0.3, 0.2] };
 
 describe('B-5 fix R-1 / P-2: call nodes the equilibrium does not reach', () => {
@@ -25,7 +19,7 @@ describe('B-5 fix R-1 / P-2: call nodes the equilibrium does not reach', () => {
     const r = studyReport(m, g, solve(g), { action: 'call', hero: 3, opener: 1 });
     expect(r.nodeReach).toBe(0);
     expect(r.rare).toBe(true);
-    expect(r.villainRange.every((x) => x === 0)).toBe(true);
+    expect(r.villainRange!.every((x) => x === 0)).toBe(true);
     // The SB's own call node is reachable.
     expect(studyReport(m, g, solve(g), { action: 'call', hero: 2, opener: 1 }).rare).toBe(false);
   });
@@ -51,13 +45,13 @@ describe('B-5 fix R-1 / P-2: call nodes the equilibrium does not reach', () => {
     const r = studyReport(m, g, res, { action: 'call', hero: 5, opener: 0 }); // BB vs UTG, 4 players folded
     expect(r.rare).toBe(false);
     expect(r.villain).toBe(0);
-    expect(r.villainRange.every((x, h) => x <= res.push[0][h] + 1e-3)).toBe(true);
-    expect(r.villainRange[idx('AA')]).toBeLessThan(res.push[0][idx('AA')]); // AA blocks the callers' aces: conditioned
-    expect(r.villainRange[idx('AA')]).toBeGreaterThan(0);
+    expect(r.villainRange!.every((x, h) => x <= res.push[0][h] + 1e-3)).toBe(true);
+    expect(r.villainRange![idx('AA')]).toBeLessThan(res.push[0][idx('AA')]); // AA blocks the callers' aces: conditioned
+    expect(r.villainRange![idx('AA')]).toBeGreaterThan(0);
     expect(r.nodeReach).toBeGreaterThan(RARE_NODE);
     expect(r.reach).toBeCloseTo(res.reach[0] * r.nodeReach, 3);
     // The unrounded strategies are kept next to the published ones.
-    expect(res.evs!.pushRaw[0].map((x) => Math.round(x * 1000) / 1000)).toEqual(res.push[0]);
+    expect(Array.from(res.evs!.pushRaw[0], (x) => Math.round(x * 1000) / 1000)).toEqual(res.push[0]);
     // Open nodes are never "rare" (each opener sub-game is solved given that the action folds to it).
     expect(studyReport(m, g, res, { action: 'open', hero: 4, opener: 4 }).rare).toBe(false);
   });
@@ -145,12 +139,13 @@ describe('B-5 fix R-6 / P-6', () => {
     expect(bountyCompareAvailable(withEventType(withStacks, 'freezeout'), choice({ stackSource: 'settings' }))).toBe(false);
   });
 
-  it('open node: every responder\'s call range, in order, the BB last (= villainRange)', () => {
+  it('open node: every responder\'s call range, in order, the BB last (no single villain range)', () => {
     const g = chip([10, 10, 10, 10, 10, 10]);
     const res = solve(g);
     const r = studyReport(m, g, res, { action: 'open', hero: 2, opener: 2 });
     expect(r.responders.map((x) => x.pos)).toEqual([3, 4, 5]);
-    expect(r.responders[2].range).toEqual(r.villainRange);
+    expect(r.responders[2].range).toEqual(res.call[2][5]);
+    expect(r.villainRange).toBeNull();
     expect(r.responders[0].range).toEqual(res.call[2][3]);
     expect(studyReport(m, g, res, { action: 'call', hero: 5, opener: 2 }).responders).toEqual([]);
   });

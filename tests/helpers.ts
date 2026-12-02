@@ -5,7 +5,8 @@ import { loadEquityMatrix } from '../src/lib/pushfold';
 import { parsePayoutTable } from '../src/lib/tournament';
 import matrixData from '../src/lib/equity-matrix.json';
 import tieData from '../src/lib/equity-ties.json';
-import { MultiGame, withTies } from '../src/lib/pushfoldMulti';
+import { MultiGame, solveMultiPushFold, withTies } from '../src/lib/pushfoldMulti';
+import type { StudyChoice } from '../src/lib/study';
 import { chartFileName, ChartFile, chartKey, decodeChartFile, NashChart, SHIPPED_SETUPS } from '../src/lib/nashChart';
 
 /** Grid index of a hand class label ("AKs"). */
@@ -39,3 +40,11 @@ export const ok = (r: ReturnType<typeof parsePayoutTable>) => {
   if ('error' in r) throw new Error('unexpected parse error: ' + r.error);
   return r;
 };
+
+/** Study view (B-5) tests: the shipped tie matrix, no ante, a study choice (BTN open, 10bb chipEV) and a solve with EVs. */
+export const m = shippedTieMatrix();
+export const NO_ANTE = { type: 'none' as const, amount: 0 };
+export const choice = (patch: Partial<StudyChoice> = {}): StudyChoice => ({
+  mode: 'chipEV', stackSource: 'uniform', uniformBb: 10, pko: false, action: 'open', heroFromBb: 2, openerFromBb: 2, ...patch,
+});
+export const solve = (g: MultiGame) => solveMultiPushFold(m, g, { evs: true });

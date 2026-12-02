@@ -1,19 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { HAND_CLASSES, rangePercent } from '../src/lib/hands';
-import { gameFromSettings, MultiGame, solveMultiPushFold } from '../src/lib/pushfoldMulti';
+import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import {
   borderline, confrontationBfs, filterClasses, formatDiff, formatEv, matchesFilter, poolInBuyIns, rangeSummary, settingsHero, strategyDiff,
-  StudyChoice, studyGames, studyNode, studyNodeErrors, studyReport, vsRange,
+  studyGames, studyNode, studyNodeErrors, studyReport, vsRange,
 } from '../src/lib/study';
 import { sitePreset, withStage, withTableSize } from '../src/lib/tournament';
-import { BB_ANTE, chip, idx, shippedTieMatrix } from './helpers';
+import { BB_ANTE, chip, choice, idx, m, NO_ANTE, solve } from './helpers';
 
-const m = shippedTieMatrix();
-const NO_ANTE = { type: 'none' as const, amount: 0 };
-const choice = (patch: Partial<StudyChoice> = {}): StudyChoice => ({
-  mode: 'chipEV', stackSource: 'uniform', uniformBb: 10, pko: false, action: 'open', heroFromBb: 2, openerFromBb: 2, ...patch,
-});
-const solve = (g: MultiGame) => solveMultiPushFold(m, g, { evs: true });
 
 describe('study: node construction', () => {
   it('positions counted from the BB, clamped to valid nodes', () => {
@@ -53,9 +47,13 @@ describe('study: node construction', () => {
     const icm = studyGames(gg, choice({ pko: true }), 'icm');
     expect(icm.games.map((g) => g.game.mode)).toEqual(['chipEV', 'icm']);
     expect(icm.labels).toEqual(['chipEV + bounty', 'ICM + bounty']);
-    const b = studyGames(gg, choice({ mode: 'icm' }), 'bounty');
+    const b = studyGames({ ...gg, stacks: [10, 12, 8, 20, 15, 9, 11, 14] }, choice({ mode: 'icm', stackSource: 'settings' }), 'bounty');
     expect(b.games.map((g) => !!g.game.bounty)).toEqual([true, false]);
     expect(b.bountyEvent).toBe(true);
+    expect(b.compare).toBe('bounty');
+    // Uniform stacks: the bounty comparison is not available (R-6), studyGames falls back to one game.
+    const uniform = studyGames(gg, choice({ mode: 'icm' }), 'bounty');
+    expect([uniform.compare, uniform.bountyCompare, uniform.games.length]).toEqual(['none', false, 1]);
     const stars = studyGames(sitePreset('stars'), choice({ pko: true }), 'bounty');
     expect(stars.bountyEvent).toBe(false);
     expect(stars.games).toHaveLength(1);
@@ -115,7 +113,9 @@ describe('study: per-hand report', () => {
       expect(rep.pCalled![idx(l)]).toBeCloseTo(a, 12);
       expect(rep.equity[idx(l)]).toBeCloseTo(e, 12);
     }
-    expect(rep.villain).toBe(2);
+    // Open node: the opponents are the responders (the BB here); no single villain range.
+    expect([rep.villain, rep.villainRange]).toEqual([null, null]);
+    expect(rep.responders.map((x) => x.pos)).toEqual([2]);
     expect(rep.pCalled![idx('AA')]).toBeLessThan(rep.pCalled![idx('72o')]); // blockers: AA is called less often
     expect(rep.equity[idx('72o')]).toBeLessThan(0.35);
   });

@@ -54,11 +54,15 @@ export type Range = Float32Array | number[];
 
 export const emptyRange = () => new Array(169).fill(0);
 
-export function rangePercent(range: Range): number {
+/** Share of all 1326 starting hands in the range (combos-weighted, 0..1). */
+export function rangeWeight(range: ArrayLike<number>): number {
   let combos = 0;
   for (const h of HAND_CLASSES) combos += range[h.index] * h.combos.length;
-  return (combos / 1326) * 100;
+  return combos / 1326;
 }
+
+/** rangeWeight in % (0..100). */
+export const rangePercent = (range: ArrayLike<number>): number => rangeWeight(range) * 100;
 
 /** Frequency after ':' — a number in [0,1] ("0.5") or a percentage in [0,100] ("50%"). */
 function parseFreq(str: string, raw: string): number {

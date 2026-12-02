@@ -8,14 +8,17 @@
 // summary, hand-class filters, "borderline" hands (smallest |EV difference|) and the difference between two solutions
 // of the same spot (chipEV vs ICM, with vs without bounty). Bubble factors of the hero's confrontations come from
 // icm.ts. Everything here is pure; the worker (worker.ts) runs `studyReport`, the UI (StudyTab.tsx) the rest.
-import { HAND_CLASSES, HandClass } from './hands';
-import { bubbleFactor, bubbleFactorMatrix, icm, matrixStateBudget, poolBuyIns, riskPremiumFromBf } from './icm';
+import { HAND_CLASSES, HandClass, rangePercent, rangeWeight } from './hands';
+import { bubbleFactorMatrix, icm, matrixStateBudget, poolBuyIns, riskPremiumFromBf } from './icm';
 import {
-  effectiveChoice, gameFromSettings, MultiGame, MultiPushFoldResult, PfChoice, PfMode, SettingsGame, TieEquityMatrix,
+  CHART_MAX_ITERATIONS, CHART_TARGET, effectiveChoice, gameFromSettings, matrixTables, MultiGame, MultiPushFoldResult, PfChoice, PfMode,
+  positionLabels, round3, SettingsGame, TieEquityMatrix,
 } from './pushfoldMulti';
 import { hasBounty, TournamentSettings } from './tournament';
 
 const N = 169;
+/** Every hand (a forced caller's range): shared, read-only — copy before handing it out. */
+const ALL: readonly number[] = new Array<number>(N).fill(1);
 const COMBOS = HAND_CLASSES.map((h) => h.combos.length);
 
 export type StudyAction = 'open' | 'call';
@@ -74,13 +77,19 @@ export interface StudyGames {
   /** Short label of each game ("chipEV", "ICM", "Có bounty" …). */
   labels: string[];
   node: StudyNode;
-  /** The bounty comparison applies (PKO / KO event with bounty settings). */
+  /** The choice actually solved (effectiveChoice: what the controls show and edit, QA B-5 T-1). */
+  choice: StudyChoice;
+  /** The comparison actually solved: 'bounty' falls back to 'none' when bountyCompareAvailable is false. */
+  compare: StudyCompare;
+  /** PKO / KO event with bounty settings (the bounty checkbox / comparison are shown). */
   bountyEvent: boolean;
+  /** The with ↔ without bounty comparison can be chosen (bountyCompareAvailable). */
+  bountyCompare: boolean;
   errors: string[];
 }
 
 /** Short label of a game's EV model. */
-export const modeLabel = (mode: PfMode, bounty: boolean) => `${mode === 'icm' ? 'ICM' : 'chipEV'}${bounty ? ' + bounty' : ''}`;
+const modeLabel = (mode: PfMode, bounty: boolean) => `${mode === 'icm' ? 'ICM' : 'chipEV'}${bounty ? ' + bounty' : ''}`;
 
 /**
  * The games of a study spot from the settings: the chosen game, or both sides of a comparison (chipEV ↔ ICM with the
@@ -90,10 +99,12 @@ export const modeLabel = (mode: PfMode, bounty: boolean) => `${mode === 'icm' ? 
 export function studyGames(s: TournamentSettings, choice: StudyChoice, compare: StudyCompare): StudyGames {
   const c = effectiveChoice(s, choice);
   const bountyEvent = hasBounty(s.eventType) && !!s.bounty;
+  const bountyCompare = bountyCompareAvailable(s, choice);
+  const cmp = compare === 'bounty' && !bountyCompare ? 'none' : compare;
   const pf = (patch: Partial<PfChoice>): PfChoice => ({ mode: c.mode, stackSource: c.stackSource, uniformBb: c.uniformBb, pko: c.pko && bountyEvent, ...patch });
   let choices: PfChoice[];
-  if (compare === 'icm') choices = [pf({ mode: 'chipEV' }), pf({ mode: 'icm' })];
-  else if (compare === 'bounty' && bountyEvent) choices = [pf({ pko: true }), pf({ pko: false })];
+  if (cmp === 'icm') choices = [pf({ mode: 'chipEV' }), pf({ mode: 'icm' })];
+  else if (cmp === 'bounty') choices = [pf({ pko: true }), pf({ pko: false })];
   else choices = [pf({})];
   const games = choices.map((x) => gameFromSettings(s, x));
   const first = games[0];
@@ -101,7 +112,7 @@ export function studyGames(s: TournamentSettings, choice: StudyChoice, compare: 
   const labels = games.map((g) => modeLabel(g.game.mode, !!g.game.bounty));
   const errors = [...new Set(games.flatMap((g) => g.errors))];
   errors.push(...studyNodeErrors(first.game.stacks.length, node));
-  return { games, labels, node, bountyEvent, errors };
+  return { games, labels, node, choice: c, compare: cmp, bountyEvent, bountyCompare, errors };
 }
 
 /**
@@ -110,6 +121,34 @@ export function studyGames(s: TournamentSettings, choice: StudyChoice, compare: 
  */
 export function bountyCompareAvailable(s: TournamentSettings, choice: PfChoice): boolean {
   return hasBounty(s.eventType) && !!s.bounty && effectiveChoice(s, choice).stackSource === 'settings';
+}
+
+/**
+ * The choice after a control edit, applied to the effective choice (what the controls show, QA B-5 T-1). Switching the
+ * stack source switches the bounty with it: off for uniform stacks (everyone covers everyone, QA B-3 P-2), on for
+ * per-seat stacks.
+ */
+export function editChoice(s: TournamentSettings, choice: StudyChoice, patch: Partial<StudyChoice>): StudyChoice {
+  const next = { ...effectiveChoice(s, choice), ...patch };
+  if (patch.stackSource !== undefined && patch.pko === undefined) next.pko = patch.stackSource === 'settings';
+  return next;
+}
+
+/** Effective stack of the node: call = min(hero, opener); open = min(hero, the biggest stack behind) (R-4). */
+export const effectiveStack = (stacks: number[], node: StudyNode): number =>
+  Math.min(stacks[node.hero], node.action === 'call' ? stacks[node.opener] : Math.max(...stacks.slice(node.hero + 1)));
+
+/**
+ * "Theo thiết lập" text of the hero selector: which position the settings' hero seat is and, when it is not the solved
+ * one (seat not at the table, or clamped to the node), which position is solved (R-5).
+ */
+export function settingsHeroLabel(s: TournamentSettings, sp: Pick<StudyGames, 'games' | 'node' | 'choice'>): string {
+  const sg = sp.games[0];
+  const labels = positionLabels(sg.seats.length);
+  const auto = sp.choice.heroFromBb === null;
+  const seatPos = sg.seats.indexOf(s.heroSeat);
+  if (seatPos < 0) return `ghế ${s.heroSeat} không ở bàn → ${labels[auto ? sp.node.hero : settingsHero(s, sg)]}`;
+  return `ghế ${s.heroSeat}: ${labels[seatPos]}${auto && sp.node.hero !== seatPos ? ` → ${labels[sp.node.hero]}` : ''}`;
 }
 
 export interface ConfrontationBf {
@@ -142,12 +181,15 @@ export interface StudyReport {
   equity: number[];
   /** Open node: probability that the shove is called, per class (null at call nodes). */
   pCalled: number[] | null;
+  /** How each class is shown (evBand) and its shown frequency (shownFreq): the grids, tables and comparison read these. */
+  band: EvBand[];
+  shown: number[];
   /**
-   * The opponent range shown with the node: call node: the opener's range AT THIS NODE (shoves, and every player in
-   * between folded: weight per class = P(shoves h and the others fold | h)); open node: the BB's call range.
+   * Call node: the opener (position) and his range AT THIS NODE (shoves, and every player in between folded: weight per
+   * class = P(shoves h and the others fold | h)); null at open nodes (see `responders`).
    */
-  villain: number;
-  villainRange: number[];
+  villain: number | null;
+  villainRange: number[] | null;
   /** Open node: every responder's call range facing the hero's shove (everyone between folded), in order; else []. */
   responders: { pos: number; range: number[] }[];
   /** Payoff units per bb at this table (1 in chipEV). */
@@ -178,29 +220,17 @@ export interface StudyReport {
   bf: ConfrontationBf[];
 }
 
-/** Row sums Σ_x w(h, x) per class (combo-pair weights of the matrix), cached per matrix. */
-const rowCache = new WeakMap<TieEquityMatrix, Float64Array>();
-
 /** Below this probability (given the action folded to the opener) a call node counts as not reached at equilibrium. */
 export const RARE_NODE = 0.001;
 /** |EV(action) − EV(fold)| below this (bb; ICM bb-equivalent) = "≈ hoà EV": the solver's mix there is noise (P-1). */
 export const EV_TIE_BB = 0.05;
 /** Borderline list: only hands with |EV(action) − EV(fold)| up to this (bb; ICM bb-equivalent) (P-5). */
 export const BORDERLINE_BB = 0.25;
-/** Exploitability target of the Study solves (bb per opening seat): 10× the solver default, like the Nash charts. */
-export const STUDY_TARGET = 0.0002;
-export const STUDY_MAX_ITERATIONS = 3000;
-/** Solver options of a Study solve (the worker's 'study' request): action EVs, the Study target. */
-export const STUDY_SOLVE = { evs: true, target: STUDY_TARGET, maxIterations: STUDY_MAX_ITERATIONS } as const;
-function rowWeights(m: TieEquityMatrix): Float64Array {
-  let r = rowCache.get(m);
-  if (!r) {
-    r = new Float64Array(N);
-    for (let h = 0; h < N; h++) for (let x = 0; x < N; x++) r[h] += m.w[h * N + x];
-    rowCache.set(m, r);
-  }
-  return r;
-}
+/**
+ * Solver options of a Study solve (the worker's 'study' request): action EVs, at the Nash charts' target (10× the solver
+ * default, bb per opening seat) and iteration cap.
+ */
+export const STUDY_SOLVE = { evs: true, target: CHART_TARGET, maxIterations: CHART_MAX_ITERATIONS } as const;
 
 /**
  * Hand h against a range (weight per class), card removal included: [P(range holds a hand | h) — the share of the
@@ -216,26 +246,40 @@ export function vsRange(m: TieEquityMatrix, h: number, range: ArrayLike<number>)
     a += w;
     e += w * m.eq[row + x];
   }
-  return [a / rowWeights(m)[h], a > 0 ? e / a : NaN];
+  return [a * matrixTables(m).invRowW[h], a > 0 ? e / a : NaN];
+}
+
+/** P(the range holds a hand | h), card removal included: the first part of vsRange, without the equity. */
+export function callProb(m: TieEquityMatrix, h: number, range: ArrayLike<number>): number {
+  let a = 0;
+  const row = h * N;
+  for (let x = 0; x < N; x++) {
+    const r = range[x];
+    if (r > 0) a += m.w[row + x] * r;
+  }
+  return a * matrixTables(m).invRowW[h];
+}
+
+/** The game's bubbleFactorMatrix (ICM games; null otherwise or on invalid ICM input). */
+function bfMatrix(g: MultiGame): number[][] | null {
+  if (g.mode !== 'icm' || !g.payouts) return null;
+  try {
+    return bubbleFactorMatrix(g.stacks, g.payouts, g.field, { stateBudget: matrixStateBudget(g.stacks.length) }).bf;
+  } catch {
+    return null; // invalid ICM input: NaN bubble factors
+  }
 }
 
 /**
- * Bubble factors of the hero's confrontations at the node (ICM games only; else []). `matrix`: the game's
- * bubbleFactorMatrix (same per-evaluation budget, same values), read instead of one bubbleFactor call per opponent.
+ * Bubble factors of the hero's confrontations at the node (ICM games only; else []), read from the game's
+ * bubbleFactorMatrix (`matrix`, computed when not given; null = invalid ICM input → NaN).
  */
-export function confrontationBfs(g: MultiGame, node: StudyNode, matrix?: number[][] | null): ConfrontationBf[] {
+export function confrontationBfs(g: MultiGame, node: StudyNode, matrix: number[][] | null = bfMatrix(g)): ConfrontationBf[] {
   if (g.mode !== 'icm' || !g.payouts) return [];
   const n = g.stacks.length;
   const vs = node.action === 'open' ? Array.from({ length: n - 1 - node.hero }, (_, i) => node.hero + 1 + i) : [node.opener];
-  const budget = matrixStateBudget(n);
   return vs.map((j) => {
-    let bf = NaN;
-    if (matrix) bf = matrix[node.hero]?.[j] ?? NaN;
-    else {
-      try {
-        bf = bubbleFactor(g.stacks, g.payouts!, node.hero, j, g.field, { stateBudget: budget });
-      } catch { /* invalid ICM input: reported as NaN */ }
-    }
+    const bf = matrix?.[node.hero]?.[j] ?? NaN;
     return { vs: j, bf, rp: riskPremiumFromBf(bf) };
   });
 }
@@ -248,15 +292,7 @@ interface IcmExtras { bf: number[][] | null; chip: Map<number, number> }
 const icmExtras = new WeakMap<MultiPushFoldResult, IcmExtras>();
 function extrasOf(g: MultiGame, res: MultiPushFoldResult): IcmExtras {
   let x = icmExtras.get(res);
-  if (!x) {
-    let bf: number[][] | null = null;
-    if (g.mode === 'icm' && g.payouts) {
-      try {
-        bf = bubbleFactorMatrix(g.stacks, g.payouts, g.field, { stateBudget: matrixStateBudget(g.stacks.length) }).bf;
-      } catch { /* invalid ICM input: NaN bubble factors */ }
-    }
-    icmExtras.set(res, (x = { bf, chip: new Map() }));
-  }
+  if (!x) icmExtras.set(res, (x = { bf: bfMatrix(g), chip: new Map() }));
   return x;
 }
 
@@ -281,8 +317,6 @@ export function heroChipValue(g: MultiGame, hero: number): number {
   }
 }
 
-const round3 = (x: number) => Math.round(x * 1000) / 1000;
-
 /**
  * The node's report from a solve with `evs` (solveMultiPushFold(..., { evs: true })) of game `g`. Throws on a solve
  * without EVs or an invalid node.
@@ -302,16 +336,16 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
   const equity = new Array<number>(N);
   let pCalled: number[] | null = null;
   let forced = false;
-  let reach = res.reach[k];
   let nodeReach = 1;
+  let pNode = 1;
   let breakEven = NaN;
-  let villainRange: number[];
+  let villainRange: number[] | null = null;
   let responders: StudyReport['responders'] = [];
-  // A responder's call range (forced callers: every hand).
-  const callRange = (j: number) => (res.forced[k][j] ? new Array<number>(N).fill(1) : res.call[k][j]);
+  // Seat j's range facing k's shove from a strategy table (published or unrounded): forced callers play every hand.
+  const rangeOf = (src: ArrayLike<number>[], j: number): ArrayLike<number> => (res.forced[k][j] ? ALL : src[j]);
   if (node.action === 'open') {
     pCalled = new Array<number>(N);
-    const ranges = Array.from({ length: n - 1 - k }, (_, i) => callRange(k + 1 + i));
+    const ranges = Array.from({ length: n - 1 - k }, (_, i) => rangeOf(res.call[k], k + 1 + i));
     for (let h = 0; h < N; h++) {
       freq[h] = res.push[k][h];
       evAction[h] = ev.push[k][h];
@@ -327,22 +361,17 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
       pCalled[h] = called;
       equity[h] = called > 0 ? eq / called : NaN;
     }
-    villainRange = callRange(n - 1).slice();
-    responders = ranges.map((range, i) => ({ pos: k + 1 + i, range: range.slice() }));
+    responders = ranges.map((range, i) => ({ pos: k + 1 + i, range: Array.from(range) }));
   } else {
     forced = !!res.forced[k][hero];
     // The opener's range at this node: shoves, and every responder between the opener and the hero folded (depends on
     // the opener's hand, as in the solver). From the unrounded strategies: a published call of 1.000 can be 0.9996.
-    const rawCall = (j: number) => (res.forced[k][j] ? new Array<number>(N).fill(1) : ev.callRaw[k][j]);
-    const between = Array.from({ length: hero - k - 1 }, (_, i) => rawCall(k + 1 + i));
-    const atNode = ev.pushRaw[k].map((p, h) => between.reduce((acc, range) => acc * (1 - vsRange(m, h, range)[0]), p));
-    nodeReach = 0;
-    for (let h = 0; h < N; h++) nodeReach += (COMBOS[h] / 1326) * atNode[h];
-    // Shown and used for the equities at the published precision (3 decimals, as the strategies).
+    const between = Array.from({ length: hero - k - 1 }, (_, i) => rangeOf(ev.callRaw[k], k + 1 + i));
+    const atNode = Array.from(ev.pushRaw[k], (p, h) => between.reduce((acc, range) => acc * (1 - callProb(m, h, range)), p));
+    nodeReach = rangeWeight(atNode);
+    // Shown and used for the equities / reach at the published precision (3 decimals, as the strategies).
     villainRange = atNode.map(round3);
-    let pNode = 0;
-    for (let h = 0; h < N; h++) pNode += (COMBOS[h] / 1326) * villainRange[h];
-    reach *= pNode;
+    pNode = rangeWeight(villainRange);
     let foldSum = 0, foldW = 0;
     for (let x = 0; x < N; x++) {
       freq[x] = forced ? 1 : res.call[k][hero][x];
@@ -355,7 +384,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     if (!forced && foldW > 0 && uWin > uLose) breakEven = clamp((foldSum / foldW - uLose) / (uWin - uLose), 0, 1);
   }
   const diffBb = evAction.map((a, h) => (forced ? NaN : (a - evFold[h]) / chipValue));
-  const villain = node.action === 'open' ? n - 1 : k;
+  const band = freq.map((f, h) => evBand(f, diffBb[h]));
   let heroChip = 1;
   if (g.mode === 'icm') {
     heroChip = extras.chip.get(hero) ?? heroChipValue(g, hero);
@@ -363,9 +392,10 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
   }
   return {
     node, mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
-    equity, pCalled, villain, villainRange, responders, chipValue, reach, nodeReach, rare: nodeReach < RARE_NODE, breakEven,
-    heroChipValue: heroChip, exploitability: res.exploitabilityBySeat[k], converged: res.converged, iterations: res.iterations[k],
-    icmApprox: res.icmApprox, bf: confrontationBfs(g, node, extras.bf),
+    band, shown: freq.map((f, h) => bandFreq(band[h], f)), equity, pCalled, villain: villainRange ? k : null, villainRange, responders,
+    chipValue, reach: res.reach[k] * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
+    exploitability: res.exploitabilityBySeat[k], converged: res.converged, iterations: res.iterations[k], icmApprox: res.icmApprox,
+    bf: confrontationBfs(g, node, extras.bf),
   };
 }
 
@@ -377,7 +407,8 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
 export const poolInBuyIns = (s: TournamentSettings): number =>
   poolBuyIns(s.fieldSize, hasBounty(s.eventType) && s.bounty ? s.bounty.share : 0);
 
-const signed = (x: number, d: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}`;
+/** A number with its sign ("+1.25", "−0.50", "0.00"), d decimals. */
+export const signed = (x: number, d: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}`;
 
 /**
  * An EV for display. chipEV: net bb vs the hero's stack before the hand ("+1.25bb"). ICM: $EV as % of the prize pool
@@ -415,20 +446,20 @@ export interface RangeSummary {
   evVsFold: number;
 }
 
-export const PURE = 0.995;
-export const NEVER = 0.005;
+const PURE = 0.995;
+const NEVER = 0.005;
 
 export function rangeSummary(r: Pick<StudyReport, 'freq' | 'diffBb'>): RangeSummary {
-  let combos = 0, pure = 0, mixed = 0, never = 0, gain = 0;
+  let pure = 0, mixed = 0, never = 0, gain = 0;
   for (let h = 0; h < N; h++) {
     const f = r.freq[h];
-    combos += f * COMBOS[h];
     if (f >= PURE) pure++;
     else if (f > NEVER) mixed++;
     else never++;
     if (Number.isFinite(r.diffBb[h])) gain += COMBOS[h] * f * r.diffBb[h];
   }
-  return { pct: (combos / 1326) * 100, combos, pure, mixed, never, evVsFold: gain / 1326 };
+  const w = rangeWeight(r.freq);
+  return { pct: w * 100, combos: w * 1326, pure, mixed, never, evVsFold: gain / 1326 };
 }
 
 export type HandFilter = 'all' | 'pairs' | 'suited' | 'offsuit' | 'broadway' | 'ax';
@@ -479,6 +510,11 @@ export function evBand(freq: number, diffBb: number): EvBand {
   return freq >= PURE ? 'play' : freq <= NEVER ? 'fold' : 'tie';
 }
 
+/** Shown frequency of a class in a band: the solver's mix inside the EV-tie band, else the pure action (P-1). */
+const bandFreq = (band: EvBand, freq: number) => (band === 'tie' ? freq : band === 'play' ? 1 : 0);
+/** Frequency shown for a class (StudyReport.shown): see bandFreq / evBand. */
+export const shownFreq = (freq: number, diffBb: number): number => bandFreq(evBand(freq, diffBb), freq);
+
 /** Classes per display band (see evBand). */
 export function evBandCounts(r: Pick<StudyReport, 'freq' | 'diffBb'>): Record<EvBand, number> {
   const c: Record<EvBand, number> = { play: 0, tie: 0, fold: 0 };
@@ -505,13 +541,18 @@ export function strategyDiff(a: ArrayLike<number>, b: ArrayLike<number>): Strate
   const delta: number[] = [];
   const onlyA: number[] = [];
   const onlyB: number[] = [];
-  let ca = 0, cb = 0;
   for (let h = 0; h < N; h++) {
     delta.push(b[h] - a[h]);
     if (plays(a[h]) && !plays(b[h])) onlyA.push(h);
     if (!plays(a[h]) && plays(b[h])) onlyB.push(h);
-    ca += a[h] * COMBOS[h];
-    cb += b[h] * COMBOS[h];
   }
-  return { delta, onlyA, onlyB, pctA: (ca / 1326) * 100, pctB: (cb / 1326) * 100 };
+  return { delta, onlyA, onlyB, pctA: rangePercent(a), pctB: rangePercent(b) };
+}
+
+/**
+ * Difference of two reports of a comparison, as shown (P-1: pure action outside the EV-tie band, so solver noise on
+ * clear hands is not a "change"); null when a node is rare (no strategy to compare, R-1 / P-2).
+ */
+export function reportDiff(a: Pick<StudyReport, 'shown' | 'rare'>, b: Pick<StudyReport, 'shown' | 'rare'>): StrategyDiff | null {
+  return a.rare || b.rare ? null : strategyDiff(a.shown, b.shown);
 }

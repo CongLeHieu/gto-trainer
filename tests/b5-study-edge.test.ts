@@ -1,20 +1,14 @@
 // QA round B-5 (tester): edge cases of the Study view maths (src/lib/study.ts) not covered by study.test.ts.
 import { describe, it, expect } from 'vitest';
 import { HAND_CLASSES } from '../src/lib/hands';
-import { gameFromSettings, MultiGame, solveMultiPushFold } from '../src/lib/pushfoldMulti';
+import { gameFromSettings, MultiGame } from '../src/lib/pushfoldMulti';
 import {
   borderline, confrontationBfs, filterClasses, formatDiff, formatEv, matchesFilter, rangeSummary, settingsHero, strategyDiff,
-  StudyChoice, studyGames, studyNode, studyNodeErrors, studyReport, vsRange,
+  studyGames, studyNode, studyNodeErrors, studyReport, vsRange,
 } from '../src/lib/study';
 import { sitePreset, withEventType, withTableSize } from '../src/lib/tournament';
-import { chip, idx, shippedTieMatrix } from './helpers';
+import { chip, choice, idx, m, NO_ANTE, solve } from './helpers';
 
-const m = shippedTieMatrix();
-const NO_ANTE = { type: 'none' as const, amount: 0 };
-const choice = (patch: Partial<StudyChoice> = {}): StudyChoice => ({
-  mode: 'chipEV', stackSource: 'uniform', uniformBb: 10, pko: false, action: 'open', heroFromBb: 2, openerFromBb: 2, ...patch,
-});
-const solve = (g: MultiGame) => solveMultiPushFold(m, g, { evs: true });
 const pct = (r: number[]) => rangeSummary({ freq: r, diffBb: [] }).pct;
 
 describe('b5 edge: nodes', () => {
@@ -69,8 +63,9 @@ describe('b5 edge: nodes', () => {
     expect(sp.games[0].game.stacks).toEqual(Array(s.tableSize).fill(10));
     expect(sp.games[0].game.bounty).toBeUndefined();
     expect(sp.labels).toEqual(['chipEV']);
-    // …while the bounty comparison still solves a with-bounty game.
-    expect(studyGames(s, choice({ stackSource: 'settings', pko: true }), 'bounty').labels).toEqual(['chipEV + bounty', 'chipEV']);
+    // …and so does the bounty comparison: it needs per-seat stacks (R-6), studyGames falls back to the single game.
+    const cmp = studyGames(s, choice({ stackSource: 'settings', pko: true }), 'bounty');
+    expect([cmp.compare, cmp.labels]).toEqual(['none', ['chipEV']]);
   });
 });
 

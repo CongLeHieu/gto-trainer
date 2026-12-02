@@ -90,20 +90,20 @@ export interface MultiMargins {
  * bb; ICM: share of the prize pool; PKO bounty value included), per class: push[k] = EV(shove) of opener k, pushFold[k] =
  * EV(fold) of k (same for every hand: the value of the later sub-games); call[k][j] / callFold[k][j] = EV(call) /
  * EV(fold) of seat j facing k's shove (card removal vs k's range; [] for j ≤ k; NaN for a forced caller, who has no
- * decision). `chipValue`: payoff units per bb at this table (1 in chipEV), the unit of the margins / exploitability.
+ * decision; one shared read-only array). Typed arrays handed over from the sub-game solves (no copies). `chipValue`: payoff units per bb at this table (1 in chipEV), the unit of the margins / exploitability.
  * `pushRaw` / `callRaw`: the unrounded average strategies (the published `push` / `call` are rounded to 3 decimals; a
  * call of 0.9996 published as 1 would make a node look unreachable or reachable by rounding, QA B-5 P-2).
  * `outcome[k][j]` = [utility of j when j beats k, when k beats j, when they tie] (payoff units, bounty included; [] for
  * j ≤ k): the break-even equity of j's call (QA B-5 P-3).
  */
 export interface MultiEvs {
-  push: number[][];
+  push: Float64Array[];
   pushFold: number[];
-  call: number[][][];
-  callFold: number[][][];
+  call: Float64Array[][];
+  callFold: Float64Array[][];
   chipValue: number;
-  pushRaw: number[][];
-  callRaw: number[][][];
+  pushRaw: Float64Array[];
+  callRaw: Float64Array[][];
   outcome: number[][][];
 }
 
@@ -137,8 +137,15 @@ export interface MultiPushFoldResult {
 
 export const MAX_SEATS = 9;
 export const MAX_STACK_BB = 100;
-const DEFAULT_TARGET = 0.002;
+/** Default exploitability target per opening seat (bb; the Push/Fold tab) and iteration cap per opening seat. */
+export const DEFAULT_TARGET = 0.002;
 const DEFAULT_MAX_ITERATIONS = 1000;
+/**
+ * Tight target (bb per opening seat) and iteration cap of every Nash chart solve (nashChart.ts) and Study solve
+ * (study.ts): 10× tighter than the default, at 0.002 the margins of boundary hands were still off by ~0.01bb.
+ */
+export const CHART_TARGET = 0.0002;
+export const CHART_MAX_ITERATIONS = 3000;
 /**
  * PKO: share of the "onto your own head" part of a won bounty that is counted as value now (QA B-3 P-3). That part is
  * only collected when someone busts you (or when you win the event); 0.5 is a conventional middle between ignoring it
@@ -344,7 +351,7 @@ export function withTies(m: EquityMatrix, data: TieMatrixData): TieEquityMatrix 
 }
 
 /** Per-matrix tables of the solver, built once per matrix object (the worker reuses its TieEquityMatrix). */
-interface MatrixTables {
+export interface MatrixTables {
   /** P(k wins) and P(tie) per class pair: equity = P(win) + P(tie)/2 (tie clamped so both P(win), P(lose) ≥ 0). */
   win: Float64Array;
   tie: Float64Array;
@@ -356,7 +363,7 @@ interface MatrixTables {
 }
 const tablesCache = new WeakMap<TieEquityMatrix, MatrixTables>();
 
-function matrixTables(m: TieEquityMatrix): MatrixTables {
+export function matrixTables(m: TieEquityMatrix): MatrixTables {
   let mt = tablesCache.get(m);
   if (mt) return mt;
   const win = new Float64Array(N * N);
@@ -431,12 +438,13 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
     }
     if (r.evs) {
       const e = r.evs;
-      evs.push[k] = Array.from(e.push);
+      const bySeat = (a: Float64Array[]) => Array.from({ length: n }, (_, j) => (j > k ? a[j - k - 1] : EMPTY));
+      evs.push[k] = e.push;
       evs.pushFold[k] = e.fold;
-      evs.call[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(e.call[j - k - 1]) : []));
-      evs.callFold[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(e.callFold[j - k - 1]) : []));
-      evs.pushRaw[k] = Array.from(r.push);
-      evs.callRaw[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(r.call[j - k - 1]) : []));
+      evs.call[k] = bySeat(e.call);
+      evs.callFold[k] = bySeat(e.callFold);
+      evs.pushRaw[k] = r.push;
+      evs.callRaw[k] = bySeat(r.call);
       evs.outcome[k] = Array.from({ length: n }, (_, j) => (j > k ? [P.jw[k][j][j], P.kw[k][j][j], P.tw[k][j][j]] : []));
     }
     V = r.value;
@@ -461,7 +469,11 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   };
 }
 
-const round3 = (x: number) => Math.round(x * 1000) / 1000;
+/** Published precision of the strategies (3 decimals). */
+export const round3 = (x: number) => Math.round(x * 1000) / 1000;
+const EMPTY = new Float64Array(0);
+/** EVs of a forced caller (no decision): shared, never written. */
+const NAN_ROW = new Float64Array(N).fill(NaN);
 
 interface SubgameResult {
   push: Float64Array;
@@ -680,11 +692,11 @@ function solveSubgame(
     r.callMargin = Array.from({ length: nc }, (_, c) => (forced[c] ? new Float64Array(N).fill(Infinity) : Float64Array.from(evCall[c], (e, x) => e - foldV[c][x])));
   }
   if (withEvs) {
-    const nan = () => new Float64Array(N).fill(NaN);
+    // evaluate() buffers, not reused after this point: handed over as they are.
     r.evs = {
-      push: Float64Array.from(evPush), fold: foldK,
-      call: evCall.map((e, c) => (forced[c] ? nan() : Float64Array.from(e))),
-      callFold: foldV.map((f, c) => (forced[c] ? nan() : Float64Array.from(f))),
+      push: evPush, fold: foldK,
+      call: evCall.map((e, c) => (forced[c] ? NAN_ROW : e)),
+      callFold: foldV.map((f, c) => (forced[c] ? NAN_ROW : f)),
     };
   }
   return r;
@@ -802,7 +814,7 @@ export const hasSeatStacks = (s: TournamentSettings): boolean => Array.isArray(s
  * The choice actually used: 'settings' without per-seat stacks falls back to uniform stacks, and then PKO is off too
  * (QA B-3 P-2: uniform stacks + PKO = everyone covers everyone, "shove 100%"). Returns `c` itself when it applies.
  */
-export function effectiveChoice(s: TournamentSettings, c: PfChoice): PfChoice {
+export function effectiveChoice<C extends PfChoice>(s: TournamentSettings, c: C): C {
   return c.stackSource === 'settings' && !hasSeatStacks(s) ? { ...c, stackSource: 'uniform', pko: false } : c;
 }
 
