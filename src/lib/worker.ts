@@ -27,7 +27,10 @@ export type StudySolution = (StudyReport & { ms: number; cached: boolean })[];
 const solved = new Map<string, PushFoldSolution>(); // key: `${stack}|${iterations}`
 /** Multiway solutions by game (gameKey: payouts hashed), least recently used first. */
 const multiSolved = lru<string, MultiPushFoldSolution>(24);
-/** Study view: solutions with action EVs (every node of the game), by gameKey. */
+/**
+ * Study view: solutions with action EVs (every node of the game), by gameKey. Also serves 'pushfoldMulti' requests for
+ * the same game (F-5). Node reports read a per-solve cache of bubble factors / chip values (study.ts).
+ */
 const studySolved = lru<string, { res: MultiPushFoldResult; ms: number }>(8);
 
 self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
@@ -42,8 +45,16 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       const { solveMultiPushFold, gameKey } = await import('./pushfoldMulti');
       const key = gameKey(msg.game);
       let result = multiSolved.get(key);
-      const hit = !!result;
-      if (!result) {
+      let hit = !!result;
+      const study = result ? undefined : studySolved.get(key);
+      if (study) {
+        // The Study view solved this game already (with EVs, tighter target: a superset; QA B-5 F-5). EVs not posted.
+        const { samplesPerPair } = await getTieMatrix();
+        const { evs: _evs, ...res } = study.res;
+        result = { ...res, samplesPerPair, ms: study.ms };
+        multiSolved.set(key, result);
+        hit = true;
+      } else if (!result) {
         const { m, samplesPerPair } = await getTieMatrix();
         const t0 = performance.now();
         const r = solveMultiPushFold(m, msg.game, {
@@ -54,7 +65,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       }
       postMessage({ id: msg.id, result: { ...result, cached: hit } });
     } else if (msg.kind === 'study') {
-      const [{ solveMultiPushFold, gameKey }, { studyReport }, { m }] = await Promise.all([import('./pushfoldMulti'), import('./study'), getTieMatrix()]);
+      const [{ solveMultiPushFold, gameKey }, { studyReport, STUDY_SOLVE }, { m }] = await Promise.all([import('./pushfoldMulti'), import('./study'), getTieMatrix()]);
       const n = msg.games[0]?.stacks.length ?? 0;
       const total = msg.games.length * n;
       const out: StudySolution = [];
@@ -65,7 +76,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
         if (!hit) {
           const t0 = performance.now();
           const res = solveMultiPushFold(m, game, {
-            evs: true,
+            ...STUDY_SOLVE,
             onProgress: (done) => postMessage({ id: msg.id, progress: [i * n + done, total] }),
           });
           hit = { res, ms: performance.now() - t0 };

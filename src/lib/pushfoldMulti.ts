@@ -91,6 +91,10 @@ export interface MultiMargins {
  * EV(fold) of k (same for every hand: the value of the later sub-games); call[k][j] / callFold[k][j] = EV(call) /
  * EV(fold) of seat j facing k's shove (card removal vs k's range; [] for j ≤ k; NaN for a forced caller, who has no
  * decision). `chipValue`: payoff units per bb at this table (1 in chipEV), the unit of the margins / exploitability.
+ * `pushRaw` / `callRaw`: the unrounded average strategies (the published `push` / `call` are rounded to 3 decimals; a
+ * call of 0.9996 published as 1 would make a node look unreachable or reachable by rounding, QA B-5 P-2).
+ * `outcome[k][j]` = [utility of j when j beats k, when k beats j, when they tie] (payoff units, bounty included; [] for
+ * j ≤ k): the break-even equity of j's call (QA B-5 P-3).
  */
 export interface MultiEvs {
   push: number[][];
@@ -98,6 +102,9 @@ export interface MultiEvs {
   call: number[][][];
   callFold: number[][][];
   chipValue: number;
+  pushRaw: number[][];
+  callRaw: number[][][];
+  outcome: number[][][];
 }
 
 export interface MultiPushFoldResult {
@@ -403,7 +410,10 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   const iterations = new Array<number>(n - 1);
   const mPush: Float64Array[] = new Array(n - 1);
   const mCall: Float64Array[][] = new Array(n - 1);
-  const evs: MultiEvs = { push: new Array(n - 1), pushFold: new Array(n - 1), call: new Array(n - 1), callFold: new Array(n - 1), chipValue };
+  const evs: MultiEvs = {
+    push: new Array(n - 1), pushFold: new Array(n - 1), call: new Array(n - 1), callFold: new Array(n - 1), chipValue,
+    pushRaw: new Array(n - 1), callRaw: new Array(n - 1), outcome: new Array(n - 1),
+  };
   let converged = true;
   let V = P.steal[n - 1]; // value of "folded to seat k + 1" for every player; starts at the BB walk
   for (let k = n - 2; k >= 0; k--) {
@@ -425,6 +435,9 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
       evs.pushFold[k] = e.fold;
       evs.call[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(e.call[j - k - 1]) : []));
       evs.callFold[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(e.callFold[j - k - 1]) : []));
+      evs.pushRaw[k] = Array.from(r.push);
+      evs.callRaw[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(r.call[j - k - 1]) : []));
+      evs.outcome[k] = Array.from({ length: n }, (_, j) => (j > k ? [P.jw[k][j][j], P.kw[k][j][j], P.tw[k][j][j]] : []));
     }
     V = r.value;
     opts.onProgress?.(n - k, n);

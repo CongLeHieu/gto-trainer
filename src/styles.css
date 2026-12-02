@@ -106,4 +106,5 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .st-table td, .st-table th { white-space: nowrap; }
 .st-explain { margin-top: 12px; }
 .st-villain { margin: 12px 0; }
+.st-rare { border-left: 3px solid #e0b040; padding: 2px 10px; margin: 8px 0; }
 .st-borderline, .st-grids > div { min-width: 0; }

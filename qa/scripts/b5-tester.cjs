@@ -137,10 +137,14 @@ const setSlider = (page, v) => page.locator('#st-uniform').evaluate((el, v) => {
     }
     rec('filters: pairs 13, suited 78, offsuit 78, broadway 20, Ax 24, all 169', JSON.stringify(dims) === JSON.stringify({ pairs: 13, suited: 78, offsuit: 78, broadway: 20, ax: 24, all: 169 }), JSON.stringify(dims));
     await fgroup.getByRole('button', { name: 'Ax', exact: true }).click();
+    const blAx = (await page.locator('.st-borderline tbody tr td:first-child').allTextContents()).map((x) => x.trim());
+    // B-5 fix P-5: only hands within the borderline threshold (0.25bb); none → explicit message.
+    const noneAx = await page.locator('.st-borderline').getByText(/Không có tay nào sát ngưỡng/).count();
+    rec('borderline list respects the Ax filter (≤12 rows, all Ax; or "none within threshold")', blAx.length <= 12 && (blAx.length > 0 ? blAx.every((x) => /^A[2-9TJQK][so]$/.test(x)) : noneAx === 1), blAx.join(' ') || 'none');
+    await fgroup.getByRole('button', { name: 'Tất cả', exact: true }).click();
     const bl = (await page.locator('.st-borderline tbody tr td:first-child').allTextContents()).map((x) => x.trim());
-    rec('borderline list respects the Ax filter (≤12 rows, all Ax)', bl.length > 0 && bl.length <= 12 && bl.every((x) => /^A[2-9TJQK][so]$/.test(x)), bl.join(' '));
     const diffs = (await page.locator('.st-borderline tbody tr td:nth-child(3)').allTextContents()).map((x) => Math.abs(parseFloat(x.replace('−', '-'))));
-    rec('borderline sorted by |EV diff| ascending', diffs.every((x, i) => i === 0 || x >= diffs[i - 1] - 1e-9), diffs.join(','));
+    rec('borderline (all hands) sorted by |EV diff| ascending, all within 0.25bb', bl.length > 0 && diffs.every((x, i) => x <= 0.25 + 1e-9 && (i === 0 || x >= diffs[i - 1] - 1e-9)), diffs.join(','));
     await page.locator('.st-borderline button.link').first().click();
     rec('borderline link selects the hand', new RegExp(`^${bl[0]} \\(`).test(await detail(page)), (await detail(page)).slice(0, 30));
     await fgroup.getByRole('button', { name: 'Tất cả', exact: true }).click();
@@ -281,7 +285,13 @@ const setSlider = (page, v) => page.locator('#st-uniform').evaluate((el, v) => {
     await pkoBox.check();
     await idle(page);
     rec('PKO with bounty: title "chipEV + bounty"', /chipEV \+ bounty$/.test(await title(page)), `${await title(page)} ${noB}% → ${await pctOf(page)}%`);
-    await page.getByRole('button', { name: 'So sánh có ↔ không bounty' }).click();
+    // B-5 fix R-6: with uniform stacks the bounty comparison is disabled and explained; it needs per-seat stacks.
+    const bcBtn = page.getByRole('button', { name: 'So sánh có ↔ không bounty' });
+    rec('bounty compare disabled with uniform stacks + note', (await bcBtn.isDisabled()) && (await page.locator('.study-spot').getByText(/cần stack từng ghế/).count()) === 1);
+    await settings(page, async (d) => { await field(d, 'Stack từng ghế').fill('12, 30, 8, 15, 20, 10, 25, 18'); });
+    await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
+    await idle(page);
+    await bcBtn.click();
     await idle(page);
     const bs = await page.locator('h3.st-sub').allTextContents();
     rec('bounty compare: "chipEV + bounty" vs "chipEV", checkbox disabled, bounty explanation', /chipEV \+ bounty/.test(bs[0]) && /^chipEV$/.test(bs[1].trim()) && (await pkoBox.isDisabled()) && /Ảnh hưởng của bounty/.test(await page.locator('.st-explain').textContent()), bs.join(' | '));

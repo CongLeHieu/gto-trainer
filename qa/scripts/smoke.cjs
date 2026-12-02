@@ -408,8 +408,10 @@ async function tab(page, name) {
   await page.getByRole('group', { name: 'Lọc tay bài' }).getByRole('button', { name: 'Đôi (pairs)' }).click();
   rec('study: pairs filter dims the 156 non-pairs', (await page.locator('.st-grid').first().locator('.st-cell.st-dim').count()) === 156);
   {
+    // B-5 fix P-5: only hands within the borderline threshold; none → an explicit "no borderline hand" message.
     const bl = await page.locator('.st-borderline tbody tr td:first-child').allTextContents();
-    rec('study: borderline hands panel (filtered to pairs)', bl.length > 0 && bl.every((x) => /^([2-9TJQKA])\1$/.test(x.trim())), bl.join(' '));
+    const none = await page.locator('.st-borderline').getByText(/Không có tay nào sát ngưỡng/).count();
+    rec('study: borderline hands panel (filtered to pairs)', (await page.locator('.st-borderline').count()) === 1 && (bl.length > 0 ? bl.every((x) => /^([2-9TJQKA])\1$/.test(x.trim())) : none === 1), bl.join(' ') || 'none within threshold');
   }
   await page.getByRole('group', { name: 'Lọc tay bài' }).getByRole('button', { name: 'Tất cả' }).click();
   await page.getByRole('radio', { name: /Facing shove/ }).check();
@@ -431,10 +433,29 @@ async function tab(page, name) {
     const det = await page.locator('.st-detail').textContent();
     rec('study: ICM EVs in % prize pool and buy-ins', /% pool = [\d.]+ buy-in/.test(det), det.slice(0, 200));
   }
+  // B-5 fix R-6: the bounty comparison needs per-seat stacks (uniform stacks: everyone covers everyone).
+  rec('study: bounty comparison disabled with uniform stacks (explained)', (await page.getByRole('button', { name: 'So sánh có ↔ không bounty' }).isDisabled())
+    && (await page.locator('.study-spot').getByText(/cần stack từng ghế/).count()) === 1);
+  await page.locator('button.settings-btn').click();
+  {
+    const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    await d.locator('label.field', { hasText: 'Stack từng ghế' }).locator('input, textarea').first().fill('12, 30, 8, 15, 20, 10, 25, 18');
+    await d.getByRole('button', { name: 'Lưu' }).click();
+    await d.waitFor({ state: 'detached' });
+  }
+  await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
   await page.getByRole('button', { name: 'So sánh có ↔ không bounty' }).click();
   await page.waitForSelector('.st-diff', { timeout: 120000 });
   await stIdle();
-  rec('study: PKO event: with ↔ without bounty comparison', /chipEV \+ bounty/.test((await page.locator('h3.st-sub').allTextContents()).join()) && /Ảnh hưởng của bounty/.test(await page.locator('.st-explain').textContent()));
+  rec('study: PKO event: with ↔ without bounty comparison (per-seat stacks)', /chipEV \+ bounty/.test((await page.locator('h3.st-sub').allTextContents()).join()) && /Ảnh hưởng của bounty/.test(await page.locator('.st-explain').textContent()));
+  await page.locator('button.settings-btn').click();
+  {
+    const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    await d.locator('label.field', { hasText: 'Stack từng ghế' }).locator('input, textarea').first().fill('');
+    await d.getByRole('button', { name: 'Lưu' }).click();
+    await d.waitFor({ state: 'detached' });
+  }
+  rec('study: per-seat stacks removed → "Mọi người cùng stack" checked again (T-1)', await page.getByRole('radio', { name: /Mọi người cùng stack/ }).isChecked());
   await page.getByRole('button', { name: 'Một lời giải' }).click();
   await page.getByRole('radio', { name: /Open shove/ }).check();
 
