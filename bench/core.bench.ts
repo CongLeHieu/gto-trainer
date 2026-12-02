@@ -15,6 +15,7 @@ import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
+import { dealHand, defaultDrillConfig, DrillConfig, generateSpot, pickDrillNode } from '../src/lib/drill';
 import { flush, record, retainedMB, timeMs } from './harness';
 import { shippedTieMatrix } from '../tests/helpers';
 
@@ -188,6 +189,29 @@ const tieMatrix = shippedTieMatrix();
   // bubbleFactorMatrix cached per solve, F-1).
   const utg = { action: 'open' as const, hero: 0, opener: 0 };
   record({ id: 'study.report.9max.icm.cached.utgOpen', value: timeMs(() => studyReport(m, g.games[0].game, res, utg), 5, 1), unit: 'ms', better: 'lower', note: 'node report from a cached solve, UTG open: 8 bubble factors' });
+}
+
+// --- B-6 tournament drill: spot generation (settings + config → game + candidate nodes) and a full spot as the worker's
+// 'drill' request does it uncached (solve with action EVs at STUDY_SOLVE + first drillable node report + deal). Fixed seeds.
+{
+  const m = tieMatrix;
+  const base = withFieldSize(sitePreset('gg'), 1000);
+  const cfg = (patch: Partial<DrillConfig>): DrillConfig => ({ ...defaultDrillConfig(base), ...patch });
+  const bubble9 = cfg({ stage: 'bubble', tableSize: 9, pko: true, stacks: 'random', minBb: 5, maxBb: 15 });
+  record({ id: 'drill.generate.9max.icm.pko.bubble', value: timeMs(() => generateSpot(base, bubble9, rng(3)), 9, 2), unit: 'ms', better: 'lower', note: 'gameFromSettings + ICM field model + candidates' });
+  const cases: [string, DrillConfig][] = [
+    ['drill.spot.8max.chipEV.early', cfg({ stage: 'early', tableSize: 8, pko: false })],
+    ['drill.spot.9max.icm.pko.bubble', bubble9],
+  ];
+  for (const [id, c] of cases) {
+    const run = () => {
+      const sp = generateSpot(base, c, rng(3));
+      const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
+      const r = pickDrillNode(sp.candidates, (n) => studyReport(m, sp.game, res, n));
+      return r && dealHand(r, c.hardShare, rng(1));
+    };
+    record({ id, value: timeMs(run, 3, 1), unit: 'ms', better: 'lower', note: 'generate + solve (STUDY_SOLVE) + node report + deal, uncached' });
+  }
 }
 
 flush(OUT);

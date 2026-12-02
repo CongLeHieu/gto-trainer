@@ -21,6 +21,9 @@
 import { HAND_CLASSES, classOf } from './hands';
 import { gameFromSettings, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
 import { EV_TIE_BB, poolInBuyIns, StudyNode, StudyReport } from './study';
+
+// The worker picks the drill node (study.ts: kept there so the worker does not load this module).
+export { drillableNode, pickDrillNode } from './study';
 import {
   hasBounty, Stage, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
@@ -187,18 +190,6 @@ export function generateSpot(base: TournamentSettings, c: DrillConfig, rand: () 
     settings, game: sg.game, stage: c.stage, nodeType, candidates: shuffle(nodesOf(n, nodeType), rand),
     labels: positionLabels(n), pool: poolInBuyIns(settings),
   };
-}
-
-/** A node worth drilling: reached at equilibrium (not rare) and a real decision (not a forced call). */
-export const drillableNode = (r: Pick<StudyReport, 'rare' | 'forced'>): boolean => !r.rare && !r.forced;
-
-/** The first drillable report of the candidates (lazily computed), or null when none is. */
-export function pickDrillNode<R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R): R | null {
-  for (const node of candidates) {
-    const r = report(node);
-    if (drillableNode(r)) return r;
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------------------------------

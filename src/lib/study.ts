@@ -399,6 +399,18 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
   };
 }
 
+/** Drill (B-6): a node worth drilling — reached at equilibrium (not rare) and a real decision (not a forced call). */
+export const drillableNode = (r: Pick<StudyReport, 'rare' | 'forced'>): boolean => !r.rare && !r.forced;
+
+/** Drill (B-6): the first drillable report of the candidate nodes (reports computed lazily), or null when none is. */
+export function pickDrillNode<R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R): R | null {
+  for (const node of candidates) {
+    const r = report(node);
+    if (drillableNode(r)) return r;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Units, summaries, filters, borderline hands, comparisons (main thread)
 // ---------------------------------------------------------------------------------------------
