@@ -68,7 +68,7 @@ const summary = (page) => page.locator('.pf-summary').textContent();
     await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
     rec('P-2: PKO on with the settings stacks', await box.isChecked());
     const b = await page.locator('.pf-bounty').textContent();
-    rec('P-2: "Bounty ≈ X bb (= Y% stack hiệu dụng)" shown', /^Bounty ≈ [\d.]+ bb \(= \d+% stack hiệu dụng\)$/.test(b), b);
+    rec('P-2: "Bounty ≈ X bb (= Y% stack ngắn nhất)" shown (per-seat stacks)', /^Bounty ≈ [\d.]+ bb \(= \d+% stack ngắn nhất\)$/.test(b), b);
     rec('P-2: warning when the bounty is ≥ 50% of the effective stack', (await page.locator('.panel p.warn', { hasText: 'một bounty đáng' }).count()) === 1);
     await page.getByRole('button', { name: 'Solve', exact: true }).click();
     await solveDone(page);

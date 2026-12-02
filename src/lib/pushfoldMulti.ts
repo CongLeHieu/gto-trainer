@@ -41,7 +41,7 @@
 // ChipEV is a zero-sum-per-confrontation game and converges reliably; ICM is general-sum (no convergence guarantee),
 // the reported exploitability says how close the result is.
 import { HAND_CLASSES } from './hands';
-import { bountyValue, fieldCount, FieldGroup, icm, poolBuyIns, realisticField, tupleCount } from './icm';
+import { bountyValue, fieldCount, FieldGroup, fieldGroups, groupLevels, icm, poolBuyIns, realisticField, tupleCount } from './icm';
 import { isNum } from './num';
 import { EquityMatrix, N_CLASSES } from './pushfold';
 import { AnteType, hasBounty, TournamentSettings } from './tournament';
@@ -61,8 +61,8 @@ export interface MultiGame {
   bounty?: { units: number[]; share: number; progressive: number; buyIn: number };
 }
 
-export interface MultiSolveOptions {
-  /** Exploitability target per opening seat, in bb (ICM: bb-equivalent, see `chipValue`). */
+interface MultiSolveOptions {
+  /** Exploitability target per opening seat, in bb (ICM: bb-equivalent: prize-pool share per bb at this table). */
   target?: number;
   /** Iteration cap per opening seat. */
   maxIterations?: number;
@@ -90,16 +90,14 @@ export interface MultiPushFoldResult {
   /** Every opening seat reached the target (else the iteration cap stopped it). */
   converged: boolean;
   target: number;
-  /** ICM: prize-pool share per bb (average $ value of a chip at this table) used to express ICM values in bb. 1 in chipEV. */
-  chipValue: number;
   /** ICM: some payoff evaluation was approximate (table players merged into the field, see icm.ts). */
   icmApprox: boolean;
 }
 
 export const MAX_SEATS = 9;
 export const MAX_STACK_BB = 100;
-export const DEFAULT_TARGET = 0.002;
-export const DEFAULT_MAX_ITERATIONS = 1000;
+const DEFAULT_TARGET = 0.002;
+const DEFAULT_MAX_ITERATIONS = 1000;
 /**
  * PKO: share of the "onto your own head" part of a won bounty that is counted as value now (QA B-3 P-3). That part is
  * only collected when someone busts you (or when you win the event); 0.5 is a conventional middle between ignoring it
@@ -143,8 +141,10 @@ export function multiGameErrors(g: MultiGame): string[] {
   return err;
 }
 
+type Posts = { blind: number[]; ante: number[]; live: number[] };
+
 /** Chips each seat posts before the cards are dealt (blind first, then ante, capped by the stack) and its live stack. */
-export function posts(g: MultiGame): { blind: number[]; ante: number[]; live: number[] } {
+export function posts(g: MultiGame): Posts {
   const n = g.stacks.length;
   const blind = g.stacks.map((s, p) => Math.min(s, p === n - 1 ? BB : p === n - 2 ? SB : 0));
   const ante = g.stacks.map((s, p) => {
@@ -158,16 +158,15 @@ export function posts(g: MultiGame): { blind: number[]; ante: number[]; live: nu
  * Final stacks when everyone folds to seat k's shove (k = last seat: the BB's walk). k wins every ante and each other
  * blind up to his own live stack (the excess of a bigger blind is returned; R-2).
  */
-export function stealStacks(g: MultiGame, k: number): number[] {
-  const { blind, ante, live } = posts(g);
+export function stealStacks(g: MultiGame, k: number, pg = posts(g)): number[] {
+  const { blind, ante, live } = pg;
   const taken = blind.map((b, p) => (p === k ? b : Math.min(b, live[k])));
   const dead = taken.reduce((a, b) => a + b, 0) + ante.reduce((a, b) => a + b, 0);
   return g.stacks.map((s, p) => (p === k ? s - ante[p] - blind[p] + dead : s - ante[p] - taken[p]));
 }
 
 /** Confrontation k vs j: effective stack, the dead money in the pot and what each folded player lost. */
-function confrontation(g: MultiGame, k: number, j: number): { e: number; dead: number; lost: number[] } {
-  const { blind, ante, live } = posts(g);
+function confrontation(g: MultiGame, k: number, j: number, { blind, ante, live }: Posts): { e: number; dead: number; lost: number[] } {
   const e = Math.min(live[k], live[j]);
   // Folded players lose their ante and their blind up to E (the excess of a bigger blind is returned).
   const lost = g.stacks.map((_, p) => ante[p] + (p === k || p === j ? 0 : Math.min(blind[p], e)));
@@ -175,17 +174,17 @@ function confrontation(g: MultiGame, k: number, j: number): { e: number; dead: n
 }
 
 /** Final stacks after the all-in of opener k vs caller j, won by `winner` (k or j). */
-export function showdownStacks(g: MultiGame, k: number, j: number, winner: number): number[] {
-  const { ante } = posts(g);
-  const { e, dead, lost } = confrontation(g, k, j);
+export function showdownStacks(g: MultiGame, k: number, j: number, winner: number, pg = posts(g)): number[] {
+  const { ante } = pg;
+  const { e, dead, lost } = confrontation(g, k, j, pg);
   const loser = winner === k ? j : k;
   return g.stacks.map((s, p) => (p === winner ? s - ante[p] + e + dead : p === loser ? s - ante[p] - e : s - lost[p]));
 }
 
 /** Final stacks after the all-in of opener k vs caller j when they tie: the pot is split, nobody busts (R-1). */
-export function tieStacks(g: MultiGame, k: number, j: number): number[] {
-  const { ante } = posts(g);
-  const { dead, lost } = confrontation(g, k, j);
+export function tieStacks(g: MultiGame, k: number, j: number, pg = posts(g)): number[] {
+  const { ante } = pg;
+  const { dead, lost } = confrontation(g, k, j, pg);
   return g.stacks.map((s, p) => (p === k || p === j ? s - ante[p] + dead / 2 : s - lost[p]));
 }
 
@@ -193,24 +192,27 @@ export function tieStacks(g: MultiGame, k: number, j: number): number[] {
  * Seat j has no decision facing k's shove: his posted blind already covers the effective stack (he is all-in on his
  * blind, or k's live stack is no bigger than his blind). He is a forced caller (R-2).
  */
-export function forcedCaller(g: MultiGame, k: number, j: number): boolean {
-  const { blind, live } = posts(g);
+export function forcedCaller(g: MultiGame, k: number, j: number, { blind, live } = posts(g)): boolean {
   return blind[j] > 0 && blind[j] >= Math.min(live[k], live[j]) - EPS;
 }
 
 /** ICM evaluation cache (by sorted stacks) and whether any evaluation had to merge players (icm.ts 'merged'). */
 interface IcmCtx { cache: Map<string, number[]>; approx: boolean; budget?: number }
 
+const newIcmCtx = (g: MultiGame): IcmCtx => ({ cache: new Map(), approx: false, budget: g.mode === 'icm' ? icmStateCap(g) : undefined });
+
+/** Cache key of a sorted stack multiset (busted = 0). */
+const stackKey = (sorted: number[]) => sorted.map((x) => x.toFixed(9)).join(',');
+
 /** ICM equity per table player (busted players: average payout of the places they take), cached by stack multiset. */
 function icmUtilities(g: MultiGame, final: number[], ctx: IcmCtx): number[] {
-  const cache = ctx.cache;
   const n = final.length;
   const payouts = g.payouts!;
   const others = fieldCount(g.field);
   const order = final.map((_, p) => p).sort((a, b) => final[a] - final[b]);
   const sorted = order.map((p) => (final[p] > EPS ? final[p] : 0));
-  const key = sorted.map((x) => x.toFixed(9)).join(',');
-  let eqSorted = cache.get(key);
+  const key = stackKey(sorted);
+  let eqSorted = ctx.cache.get(key);
   if (!eqSorted) {
     eqSorted = new Array<number>(n).fill(0);
     const busted = sorted.filter((x) => x === 0).length;
@@ -225,24 +227,27 @@ function icmUtilities(g: MultiGame, final: number[], ctx: IcmCtx): number[] {
       r.equity.forEach((e, i) => (eqSorted![busted + i] = e));
     }
     else if (alive.length === 1) eqSorted[n - 1] = payouts[0] ?? 0;
-    cache.set(key, eqSorted);
+    ctx.cache.set(key, eqSorted);
   }
   const u = new Array<number>(n);
   order.forEach((p, i) => (u[p] = eqSorted![i]));
   return u;
 }
 
+/** What busting a player carrying `units` bounties is worth, in buy-ins: cash + TOHEAD_FACTOR × the to-head part (P-3). */
+function bountyWorth(units: number, bounty: { share: number; progressive: number }): number {
+  const v = bountyValue(units, bounty);
+  return v.cash + TOHEAD_FACTOR * v.toHead;
+}
+
 /** Utility of every table player for final stacks (+ the loser's bounty cash to the winner when the loser busted). */
 function utilities(g: MultiGame, final: number[], ctx: IcmCtx, winner = -1, loser = -1): Float64Array {
   const u = Float64Array.from(g.mode === 'chipEV' ? final : icmUtilities(g, final, ctx));
-  if (g.bounty && winner >= 0 && final[loser] <= EPS) {
-    const v = bountyValue(g.bounty.units[loser], g.bounty);
-    u[winner] += (v.cash + TOHEAD_FACTOR * v.toHead) * g.bounty.buyIn;
-  }
+  if (g.bounty && winner >= 0 && final[loser] <= EPS) u[winner] += bountyWorth(g.bounty.units[loser], g.bounty) * g.bounty.buyIn;
   return u;
 }
 
-export interface Payoffs {
+interface Payoffs {
   /** steal[k][p]: utility of p when everyone folds to k's shove (k = n − 1: BB walk). */
   steal: Float64Array[];
   /** kw[k][j][p]: k beats j; jw[k][j][p]: j beats k; tw[k][j][p]: they tie (split pot). */
@@ -256,10 +261,10 @@ export interface Payoffs {
 }
 
 /** Utilities of every outcome (fold-around steals, the BB walk, both results of every shover/caller all-in). */
-export function payoffs(g: MultiGame): Payoffs {
+export function payoffs(g: MultiGame, ctx = newIcmCtx(g)): Payoffs {
   const n = g.stacks.length;
-  const ctx: IcmCtx = { cache: new Map(), approx: false, budget: g.mode === 'icm' ? icmStateCap(g) : undefined };
-  const steal = Array.from({ length: n }, (_, k) => utilities(g, stealStacks(g, k), ctx));
+  const pg = posts(g);
+  const steal = Array.from({ length: n }, (_, k) => utilities(g, stealStacks(g, k, pg), ctx));
   const kw: Float64Array[][] = [];
   const jw: Float64Array[][] = [];
   const tw: Float64Array[][] = [];
@@ -268,11 +273,11 @@ export function payoffs(g: MultiGame): Payoffs {
   for (let k = 0; k < n - 1; k++) {
     kw.push([]); jw.push([]); tw.push([]); forced.push([]);
     for (let j = 0; j < n; j++) {
-      forced[k].push(j > k && forcedCaller(g, k, j));
+      forced[k].push(j > k && forcedCaller(g, k, j, pg));
       if (j <= k) { kw[k].push(none); jw[k].push(none); tw[k].push(none); continue; }
-      kw[k].push(utilities(g, showdownStacks(g, k, j, k), ctx, k, j));
-      jw[k].push(utilities(g, showdownStacks(g, k, j, j), ctx, j, k));
-      tw[k].push(utilities(g, tieStacks(g, k, j), ctx));
+      kw[k].push(utilities(g, showdownStacks(g, k, j, k, pg), ctx, k, j));
+      jw[k].push(utilities(g, showdownStacks(g, k, j, j, pg), ctx, j, k));
+      tw[k].push(utilities(g, tieStacks(g, k, j, pg), ctx));
     }
   }
   return { steal, kw, jw, tw, forced, icmApprox: ctx.approx };
@@ -297,6 +302,45 @@ export function withTies(m: EquityMatrix, data: TieMatrixData): TieEquityMatrix 
   return { ...m, tie };
 }
 
+/** Per-matrix tables of the solver, built once per matrix object (the worker reuses its TieEquityMatrix). */
+interface MatrixTables {
+  /** P(k wins) and P(tie) per class pair: equity = P(win) + P(tie)/2 (tie clamped so both P(win), P(lose) ≥ 0). */
+  win: Float64Array;
+  tie: Float64Array;
+  /** Combo-pair weights w, w × win, w × tie, and 1 / Σ_x w(h, x) per row. */
+  w: Float64Array;
+  wWin: Float64Array;
+  wTie: Float64Array;
+  invRowW: Float64Array;
+}
+const tablesCache = new WeakMap<TieEquityMatrix, MatrixTables>();
+
+function matrixTables(m: TieEquityMatrix): MatrixTables {
+  let mt = tablesCache.get(m);
+  if (mt) return mt;
+  const win = new Float64Array(N * N);
+  const tie = new Float64Array(N * N);
+  const w = Float64Array.from(m.w);
+  const wWin = new Float64Array(N * N);
+  const wTie = new Float64Array(N * N);
+  for (let i = 0; i < N * N; i++) {
+    const e = m.eq[i];
+    const t = Math.min(m.tie ? m.tie[i] : 0, 2 * Math.min(e, 1 - e));
+    tie[i] = t;
+    win[i] = e - t / 2;
+    wWin[i] = w[i] * win[i];
+    wTie[i] = w[i] * t;
+  }
+  const invRowW = new Float64Array(N);
+  for (let h = 0; h < N; h++) {
+    let r = 0;
+    for (let x = 0; x < N; x++) r += w[h * N + x];
+    invRowW[h] = 1 / r;
+  }
+  tablesCache.set(m, (mt = { win, tie, w, wWin, wTie, invRowW }));
+  return mt;
+}
+
 /**
  * Solves the multiway push/fold game. Deterministic (no sampling). Throws an Error with a Vietnamese message on
  * invalid input.
@@ -307,27 +351,17 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   const target = opts.target ?? DEFAULT_TARGET;
   const maxIt = opts.maxIterations ?? DEFAULT_MAX_ITERATIONS;
   const n = g.stacks.length;
-  const steps = n;
-  const P = payoffs(g);
-  opts.onProgress?.(1, steps);
+  const ctx = newIcmCtx(g);
+  const P = payoffs(g, ctx);
+  opts.onProgress?.(1, n);
+  // ICM: prize-pool share per bb (average $ value of a chip at this table) expresses ICM values in bb; 1 in chipEV.
   let chipValue = 1;
   if (g.mode === 'icm') {
-    const base = utilities(g, g.stacks, { cache: new Map(), approx: false, budget: icmStateCap(g) });
+    const base = utilities(g, g.stacks, ctx);
     chipValue = base.reduce((a, b) => a + b, 0) / g.stacks.reduce((a, b) => a + b, 0);
     if (!(chipValue > 0)) chipValue = 1;
   }
-  // P(k wins) and P(tie) per class pair: equity = P(win) + P(tie)/2 (tie clamped so both P(win), P(lose) ≥ 0).
-  const win = new Float64Array(N * N);
-  const tie = new Float64Array(N * N);
-  for (let i = 0; i < N * N; i++) {
-    const e = m.eq[i];
-    const t = Math.min(m.tie ? m.tie[i] : 0, 2 * Math.min(e, 1 - e));
-    tie[i] = t;
-    win[i] = e - t / 2;
-  }
-  const w = Float64Array.from(m.w);
-  const rowW = new Float64Array(N);
-  for (let h = 0; h < N; h++) for (let x = 0; x < N; x++) rowW[h] += w[h * N + x];
+  const mt = matrixTables(m);
 
   const push: number[][] = new Array(n - 1);
   const call: number[][][] = new Array(n - 1);
@@ -336,14 +370,14 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   let converged = true;
   let V = P.steal[n - 1]; // value of "folded to seat k + 1" for every player; starts at the BB walk
   for (let k = n - 2; k >= 0; k--) {
-    const r = solveSubgame(k, n, P, V, win, tie, w, rowW, target * chipValue, maxIt);
+    const r = solveSubgame(k, n, P, V, mt, target * chipValue, maxIt);
     push[k] = Array.from(r.push, round3);
     call[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(r.call[j - k - 1], round3) : []));
     explBy[k] = r.expl / chipValue;
     iterations[k] = r.iterations;
     converged &&= r.converged;
     V = r.value;
-    opts.onProgress?.(n - k, steps);
+    opts.onProgress?.(n - k, n);
   }
   const reach: number[] = [];
   let rch = 1;
@@ -358,7 +392,7 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   reach.push(rch);
   return {
     n, labels: positionLabels(n), mode: g.mode, forced: P.forced, push, call, reach, exploitabilityBySeat: explBy,
-    exploitability: expl, iterations, converged, target, chipValue, icmApprox: P.icmApprox,
+    exploitability: expl, iterations, converged, target, icmApprox: P.icmApprox,
   };
 }
 
@@ -376,8 +410,7 @@ interface SubgameResult {
 
 /** Solves "folded to k": k shoves or folds, seats k+1..n−1 call or fold (first caller only). */
 function solveSubgame(
-  k: number, n: number, P: Payoffs, Vnext: Float64Array, win: Float64Array, tie: Float64Array, w: Float64Array,
-  rowW: Float64Array, target: number, maxIt: number,
+  k: number, n: number, P: Payoffs, Vnext: Float64Array, { win, tie, w, wWin, wTie, invRowW }: MatrixTables, target: number, maxIt: number,
 ): SubgameResult {
   const nc = n - 1 - k; // responders k+1..n−1 (index c ↔ seat k+1+c)
   // A[c][h] = P(responder c calls | k holds h), B[c][h] = P(calls and k wins | h), T[c][h] = P(calls and tie | h);
@@ -391,10 +424,14 @@ function solveSubgame(
   const foldV = Array.from({ length: nc }, () => new Float64Array(N)); // responder c's fold value holding x
   const reachW = Array.from({ length: nc }, () => new Float64Array(N)); // Σ_h ω(h) w(h, x): weight of reaching c with x
   const cont = new Float64Array(N); // responder c's value of folding when k holds h
+  const pr = new Float64Array(N); // push[h] × R[c][h]: k shoves h and the action reaches c
   const foldK = Vnext[k];
   const uSteal = P.steal[k];
   const kw = P.kw[k], jw = P.jw[k], tw = P.tw[k];
   const forced = Array.from({ length: nc }, (_, c) => P.forced[k][k + 1 + c]);
+  // Responders with a decision (forced callers always call: no regrets, no call / fold values needed). Indexed loops
+  // over it: `for…of` here made the solve ~10% slower in V8.
+  const decides = Int32Array.from(forced.flatMap((f, c) => (f ? [] : [c])));
   const nz = new Int32Array(N);
 
   /** Utility of player p when responder c (seat j) calls k holding h (reached): k wins b, ties t, loses a − b − t. */
@@ -411,14 +448,15 @@ function solveSubgame(
         const row = h * N;
         for (let i = 0; i < cnt; i++) {
           const x = nz[i];
-          const wc = w[row + x] * cl[x];
-          a += wc;
-          b += wc * win[row + x];
-          t += wc * tie[row + x];
+          const hx = row + x, s = cl[x];
+          a += w[hx] * s;
+          b += wWin[hx] * s;
+          t += wTie[hx] * s;
         }
-        A[c * N + h] = a / rowW[h];
-        B[c * N + h] = b / rowW[h];
-        T[c * N + h] = t / rowW[h];
+        const inv = invRowW[h];
+        A[c * N + h] = a * inv;
+        B[c * N + h] = b * inv;
+        T[c * N + h] = t * inv;
       }
     }
     for (let h = 0; h < N; h++) {
@@ -431,11 +469,12 @@ function solveSubgame(
       }
       evPush[h] = ev + reachP * uSteal[k];
     }
-    for (let c = 0; c < nc; c++) {
+    for (let di = 0; di < decides.length; di++) {
+      const c = decides[di];
       const j = k + 1 + c;
       const ec = evCall[c], rw = reachW[c], fv = foldV[c];
       let cnt = 0;
-      for (let h = 0; h < N; h++) if (push[h] * R[c * N + h] > 0) nz[cnt++] = h;
+      for (let h = 0; h < N; h++) if ((pr[h] = push[h] * R[c * N + h]) > 0) nz[cnt++] = h;
       // j's value of folding when k holds h: later responders may still call k, else k steals.
       let tot = 0, avgFold = 0;
       for (let i = 0; i < cnt; i++) {
@@ -447,7 +486,7 @@ function solveSubgame(
           reachP *= 1 - A[x];
         }
         cont[h] = v + reachP * uSteal[j];
-        const om = COMBOS[h] * push[h] * R[c * N + h];
+        const om = COMBOS[h] * pr[h];
         tot += om;
         avgFold += om * cont[h];
       }
@@ -458,10 +497,11 @@ function solveSubgame(
         for (let i = 0; i < cnt; i++) {
           const h = nz[i];
           const hx = h * N + x;
-          const om = push[h] * R[c * N + h] * w[hx];
+          const p = pr[h];
+          const om = p * w[hx];
           t += om;
-          qw += om * win[hx];
-          qt += om * tie[hx];
+          qw += p * wWin[hx];
+          qt += p * wTie[hx];
           qf += om * cont[h];
         }
         rw[x] = t;
@@ -480,8 +520,8 @@ function solveSubgame(
       const ev = evPush[h];
       gain += (COMBOS[h] / HANDS) * (Math.max(ev, foldK) - (push[h] * ev + (1 - push[h]) * foldK));
     }
-    for (let c = 0; c < nc; c++) {
-      if (forced[c]) continue;
+    for (let di = 0; di < decides.length; di++) {
+      const c = decides[di];
       const fv = foldV[c], cl = call[c];
       for (let x = 0; x < N; x++) {
         const e = evCall[c][x], f = fv[x];
@@ -495,8 +535,8 @@ function solveSubgame(
   // "call" (q) and of "fold" (r), the current strategy is q+ / (q+ + r+). Forced callers always call.
   const cur = new Float64Array(N);
   const curCall = Array.from({ length: nc }, () => new Float64Array(N));
-  const avg = new Float64Array(N);
-  const avgCall = Array.from({ length: nc }, () => new Float64Array(N));
+  const push = new Float64Array(N); // average strategies (the result)
+  const call = Array.from({ length: nc }, () => new Float64Array(N));
   const rq = new Float64Array(N), rf = new Float64Array(N);
   const cq = Array.from({ length: nc }, () => new Float64Array(N));
   const cf = Array.from({ length: nc }, () => new Float64Array(N));
@@ -514,8 +554,8 @@ function solveSubgame(
       rq[h] = Math.max(0, rq[h] + ev - v);
       rf[h] = Math.max(0, rf[h] + foldK - v);
     }
-    for (let c = 0; c < nc; c++) {
-      if (forced[c]) continue;
+    for (let di = 0; di < decides.length; di++) {
+      const c = decides[di];
       const fv = foldV[c], cl = curCall[c], q = cq[c], r = cf[c], ec = evCall[c], rw = reachW[c];
       for (let x = 0; x < N; x++) {
         const e = ec[x], f = fv[x], s = cl[x], wt = rw[x];
@@ -527,18 +567,21 @@ function solveSubgame(
     // Linear averaging of the strategies played this iteration, then the next strategies.
     wsum += t;
     const a = t / wsum;
-    for (let h = 0; h < N; h++) avg[h] += (cur[h] - avg[h]) * a;
-    for (let c = 0; c < nc; c++) for (let x = 0; x < N; x++) avgCall[c][x] += (curCall[c][x] - avgCall[c][x]) * a;
+    for (let h = 0; h < N; h++) push[h] += (cur[h] - push[h]) * a;
+    for (let c = 0; c < nc; c++) for (let x = 0; x < N; x++) call[c][x] += (curCall[c][x] - call[c][x]) * a;
     for (let h = 0; h < N; h++) cur[h] = strat(rq[h], rf[h]);
-    for (let c = 0; c < nc; c++) if (!forced[c]) for (let x = 0; x < N; x++) curCall[c][x] = strat(cq[c][x], cf[c][x]);
+    for (let di = 0; di < decides.length; di++) {
+      const c = decides[di];
+      for (let x = 0; x < N; x++) curCall[c][x] = strat(cq[c][x], cf[c][x]);
+    }
+    // The loop always ends right after this check (t === maxIt at the latest): A, B, T, R then hold the final strategies.
     if (t % CHECK_EVERY === 0 || t === maxIt) {
-      expl = exploitability(avg, avgCall);
+      expl = exploitability(push, call);
       if (expl <= target) break;
     }
   }
+  if (maxIt < 1) evaluate(push, call); // no iteration ran
   const iterations = Math.min(t, maxIt);
-  const push = avg, call = avgCall;
-  evaluate(push, call); // A, B, T, R of the final strategies
 
   // Value of reaching k for every player under the final strategies.
   const value = new Float64Array(n);
@@ -570,30 +613,30 @@ export const SOLVER_STATE_BUDGET = 1 << 22;
  * `icmEvaluations`). At ≈ 30 ns per state this keeps the payoffs of the worst case (9 distinct stacks) near 5 s; uniform
  * stacks share most evaluations and can afford a finer field (QA B-3 P-1 / F-2).
  */
-export const SOLVER_WORK_BUDGET = 1.6e8;
+const SOLVER_WORK_BUDGET = 1.6e8;
 
 /**
  * DP states of the exact ICM engine for t table players and these field groups: 2^t × #(placed counts per group,
  * Σ < k). Closed form per group pair; may stop counting (returning a value > cap) once the count exceeds `cap` (F-1).
  */
 export function icmStates(t: number, groups: FieldGroup[], paid: number, cap = Infinity): number {
-  const counts = groups.filter((g) => g.count > 0).map((g) => g.count);
-  const k = Math.min(paid, t + counts.reduce((a, c) => a + c, 0));
-  return 2 ** t * tupleCount(counts, k - 1, cap / 2 ** t);
+  const k = Math.min(paid, t + fieldCount(groups));
+  return 2 ** t * tupleCount(fieldGroups(groups).map((g) => g.count), k - 1, cap / 2 ** t);
 }
 
 /** Distinct sorted final stacks (busted = 0) of every outcome the solver evaluates, plus the starting stacks. */
 function outcomeStacks(g: MultiGame): number[][] {
   const n = g.stacks.length;
+  const pg = posts(g);
   const out = [g.stacks];
-  for (let k = 0; k < n; k++) out.push(stealStacks(g, k));
+  for (let k = 0; k < n; k++) out.push(stealStacks(g, k, pg));
   for (let k = 0; k < n - 1; k++) {
-    for (let j = k + 1; j < n; j++) out.push(showdownStacks(g, k, j, k), showdownStacks(g, k, j, j), tieStacks(g, k, j));
+    for (let j = k + 1; j < n; j++) out.push(showdownStacks(g, k, j, k, pg), showdownStacks(g, k, j, j, pg), tieStacks(g, k, j, pg));
   }
   const seen = new Map<string, number[]>();
   for (const f of out) {
     const sorted = f.map((x) => (x > EPS ? x : 0)).sort((a, b) => a - b);
-    seen.set(sorted.map((x) => x.toFixed(9)).join(','), sorted);
+    seen.set(stackKey(sorted), sorted);
   }
   return [...seen.values()];
 }
@@ -602,15 +645,13 @@ function outcomeStacks(g: MultiGame): number[][] {
  * ICM work of one solve in units of "one evaluation with every seat alive": Σ over the distinct outcome multisets of
  * 2^(alive − n) (busted players leave the DP; the payoffs are cached by multiset).
  */
-export function icmEvaluations(g: MultiGame): number {
+function icmEvaluations(g: MultiGame): number {
   const n = g.stacks.length;
   return outcomeStacks(g).reduce((a, f) => a + 2 ** (f.filter((x) => x > 0).length - n), 0);
 }
 
 /** ICM DP states allowed per payoff evaluation of this game: the work budget shared by its distinct evaluations. */
-export const icmStateCap = (g: MultiGame): number => Math.min(SOLVER_STATE_BUDGET, SOLVER_WORK_BUDGET / Math.max(1, icmEvaluations(g)));
-
-const fieldMemo = new Map<string, FieldGroup[]>();
+const icmStateCap = (g: MultiGame): number => Math.min(SOLVER_STATE_BUDGET, SOLVER_WORK_BUDGET / Math.max(1, icmEvaluations(g)));
 
 /**
  * The field model used by the solver's ICM payoffs (QA B-3 P-1). An evaluation may use `cap` DP states. If the exact
@@ -620,25 +661,13 @@ const fieldMemo = new Map<string, FieldGroup[]>();
  * (exact payoffs on one model, no per-evaluation noise in EV differences). If none fits, the given groups are kept and
  * icm.ts merges table seats into the field per evaluation within the cap (labelled approximate; the field's stack
  * shape matters more than exact seats, QA B-2). Merging down to ONE average group is never chosen: it removes the
- * field's short stacks and roughly doubled bubble call ranges (BB vs SB 17.3% instead of 9.8%). Memoised; the state
- * counts are closed-form with an early exit (F-1).
+ * field's short stacks and roughly doubled bubble call ranges (BB vs SB 17.3% instead of 9.8%). The state counts are
+ * closed-form with an early exit (F-1), cheap enough to run on every settings change.
  */
 export function solverField(groups: FieldGroup[], t: number, paid: number, cap = SOLVER_STATE_BUDGET): FieldGroup[] {
-  const gs0 = groups.filter((g) => g.count > 0).map((g) => ({ count: g.count, stack: g.stack })).sort((a, b) => a.stack - b.stack);
-  const key = `${JSON.stringify(gs0)}|${t}|${paid}|${cap}`;
-  let best = fieldMemo.get(key);
-  if (!best) {
-    best = gs0;
-    for (let gs = gs0; gs.length >= 2 || gs === gs0;) {
-      if (icmStates(t, gs, paid, cap) <= cap) { best = gs; break; }
-      if (gs.length <= 2) break;
-      const x = gs[gs.length - 2], y = gs[gs.length - 1];
-      gs = [...gs.slice(0, -2), { count: x.count + y.count, stack: (x.count * x.stack + y.count * y.stack) / (x.count + y.count) }];
-    }
-    if (fieldMemo.size >= 64) fieldMemo.delete(fieldMemo.keys().next().value!);
-    fieldMemo.set(key, best);
-  }
-  return best.map((g) => ({ ...g }));
+  // icm.ts groupLevels: the non-empty groups sorted by stack, then the two biggest merged one by one.
+  const levels = groupLevels(groups.map((g) => ({ n: g.count, s: g.stack }))).map((l) => l.groups.map(({ n, s }) => ({ count: n, stack: s })));
+  return levels.find((gs, i) => (i === 0 || gs.length >= 2) && icmStates(t, gs, paid, cap) <= cap) ?? levels[0];
 }
 
 /** 64-bit-ish FNV-1a hash of a number list (two 32-bit lanes over the float64 bits) + its length. */
@@ -678,6 +707,20 @@ export interface SettingsGame {
   errors: string[];
 }
 
+/** The settings hold per-seat stacks (at least 2). */
+export const hasSeatStacks = (s: TournamentSettings): boolean => Array.isArray(s.stacks) && s.stacks.length >= 2;
+
+/**
+ * The choice actually used: 'settings' without per-seat stacks falls back to uniform stacks, and then PKO is off too
+ * (QA B-3 P-2: uniform stacks + PKO = everyone covers everyone, "shove 100%"). Returns `c` itself when it applies.
+ */
+export function effectiveChoice(s: TournamentSettings, c: PfChoice): PfChoice {
+  return c.stackSource === 'settings' && !hasSeatStacks(s) ? { ...c, stackSource: 'uniform', pko: false } : c;
+}
+
+/** PKO / KO: bb per buy-in = chips in play / non-bounty prize pool. */
+const bbPerBuyIn = (s: TournamentSettings, share: number): number => (s.playersLeft * s.avgStackBb) / poolBuyIns(s.fieldSize, share);
+
 /** Seat (0-based) of each position in action order for a table of n with the button at seat index b. */
 export function seatOrder(n: number, b: number): number[] {
   return Array.from({ length: n }, (_, p) => (n === 2 ? b + p : b + 3 + p) % n);
@@ -688,12 +731,12 @@ export function seatOrder(n: number, b: number): number[] {
  * button seat; ICM: payouts, players left and the "realistic" field of the other players at the settings' average
  * stack (see icm.ts realisticField, merged by `solverField`); PKO / KO: bounty per seat (settings bounties, default 1)
  * and the value of one buy-in in the mode's unit (chipEV: bb per buy-in = chips in play / prize pool, ICM: share of
- * the pool).
+ * the pool). Uses effectiveChoice(s, c).
  */
-export function gameFromSettings(s: TournamentSettings, c: PfChoice): SettingsGame {
+export function gameFromSettings(s: TournamentSettings, choice: PfChoice): SettingsGame {
   const errors: string[] = [];
-  const useSettings = c.stackSource === 'settings' && Array.isArray(s.stacks) && s.stacks.length >= 2;
-  const bySeat = useSettings ? s.stacks!.slice() : Array<number>(s.tableSize).fill(c.uniformBb);
+  const c = effectiveChoice(s, choice);
+  const bySeat = c.stackSource === 'settings' ? s.stacks!.slice() : Array<number>(s.tableSize).fill(c.uniformBb);
   const n = bySeat.length;
   const b = Number.isInteger(s.buttonSeat) && s.buttonSeat >= 1 && s.buttonSeat <= n ? s.buttonSeat - 1 : 0;
   const order = seatOrder(n, b);
@@ -716,11 +759,9 @@ export function gameFromSettings(s: TournamentSettings, c: PfChoice): SettingsGa
     }
   }
   if (c.pko && hasBounty(s.eventType) && s.bounty) {
-    const share = s.bounty.share;
-    const pool = poolBuyIns(s.fieldSize, share);
-    const chips = s.playersLeft * s.avgStackBb;
-    const buyIn = c.mode === 'icm' ? 1 / pool : chips / pool;
-    game.bounty = { units: order.map((i) => s.bounties?.[i] ?? 1), share, progressive: s.bounty.progressive, buyIn };
+    const { share, progressive } = s.bounty;
+    const buyIn = c.mode === 'icm' ? 1 / poolBuyIns(s.fieldSize, share) : bbPerBuyIn(s, share);
+    game.bounty = { units: order.map((i) => s.bounties?.[i] ?? 1), share, progressive, buyIn };
   }
   errors.push(...multiGameErrors(game));
   return { game, seats: order.map((i) => i + 1), others, fieldGroups: groups, realisticGroups: realistic, errors };
@@ -732,7 +773,6 @@ export function gameFromSettings(s: TournamentSettings, c: PfChoice): SettingsGa
  */
 export function bountyBb(s: TournamentSettings): number | null {
   if (!hasBounty(s.eventType) || !s.bounty) return null;
-  const v = bountyValue(1, s.bounty);
-  const bb = ((v.cash + TOHEAD_FACTOR * v.toHead) * s.playersLeft * s.avgStackBb) / poolBuyIns(s.fieldSize, s.bounty.share);
+  const bb = bountyWorth(1, s.bounty) * bbPerBuyIn(s, s.bounty.share);
   return Number.isFinite(bb) ? bb : null;
 }

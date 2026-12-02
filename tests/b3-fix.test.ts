@@ -8,12 +8,10 @@ import { bountyValue, realisticField } from '../src/lib/icm';
 import { rangePercent } from '../src/lib/hands';
 import { sitePreset, withEventType, withFieldSize, withStage, withTableSize } from '../src/lib/tournament';
 import { workerErrorMessage } from '../src/lib/workerError';
-import { idx, shippedMatrix, shippedTieMatrix, sum } from './helpers';
+import { BB_ANTE, chip, idx, shippedMatrix, shippedTieMatrix, sum } from './helpers';
 
 const m = shippedMatrix();
 const mt = shippedTieMatrix();
-const BB_ANTE = { type: 'bb' as const, amount: 1 };
-const chip = (stacks: number[], ante = BB_ANTE): MultiGame => ({ stacks, ante, mode: 'chipEV' });
 const bubble = withStage(withEventType(sitePreset('stars'), 'freezeout'), 'bubble'); // 151 left, 150 paid, avg 28bb
 const icmUniform = { mode: 'icm' as const, stackSource: 'uniform' as const, uniformBb: 10, pko: false };
 

@@ -1,10 +1,10 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { RangeGrid } from './RangeGrid';
 import { useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
-import { Cancel, computeLatest } from '../lib/compute';
+import { computeLatest } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
-import { bountyBb, gameFromSettings, gameKey, PfChoice, SettingsGame } from '../lib/pushfoldMulti';
+import { bountyBb, effectiveChoice, gameFromSettings, gameKey, hasSeatStacks, PfChoice, SettingsGame } from '../lib/pushfoldMulti';
 import { ANTE_LABELS, hasBounty } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { MultiPushFoldSolution } from '../lib/worker';
@@ -22,22 +22,26 @@ const store = moduleStore({
   solved: null as Solved | null,
   opener: 0,
   caller: -1,
-  busy: false,
   progress: null as [number, number] | null,
   err: '',
-  cancel: null as Cancel | null,
+  /** Set while a solve runs (busy); aborting it stops the solve in the worker. */
+  controller: null as AbortController | null,
 });
+const setOpener = (opener: number) => store.set({ opener });
+const setCaller = (caller: number) => store.set({ caller });
+/** End of a solve (done, failed or aborted). */
+const done = (patch: Partial<ReturnType<typeof store.get>> = {}) => store.set({ controller: null, progress: null, ...patch });
 
 const pct = (r: number[]) => rangePercent(r).toFixed(1);
 const fmtBb = (x: number) => String(Number(x.toFixed(2)));
 
 export function MultiPushFold() {
   const settings = useTournamentSettings();
-  const { choice: stored, solved, opener, caller, busy, progress, err } = store.use();
+  const { choice: stored, solved, opener, caller, progress, err, controller } = store.use();
+  const busy = controller !== null;
 
-  const hasStacks = Array.isArray(settings.stacks) && settings.stacks.length >= 2;
-  // 'settings' without per-seat stacks falls back to uniform stacks, and then PKO is off too (P-2: uniform + PKO = shove 100%).
-  const choice: PfChoice = stored.stackSource === 'settings' && !hasStacks ? { ...stored, stackSource: 'uniform', pko: false } : stored;
+  const hasStacks = hasSeatStacks(settings);
+  const choice = useMemo(() => effectiveChoice(settings, stored), [settings, stored]);
   const bountyEvent = hasBounty(settings.eventType) && !!settings.bounty;
   const sg = useMemo(() => gameFromSettings(settings, choice), [settings, choice]);
   const key = useMemo(() => gameKey(sg.game), [sg]);
@@ -48,28 +52,21 @@ export function MultiPushFold() {
   const solve = () => {
     if (sg.errors.length) return;
     const req = { sg, choice, key };
-    store.get().cancel?.();
-    store.set({ busy: true, err: '', progress: null });
-    const cancel = computeLatest<MultiPushFoldSolution>('pushfoldMulti', { kind: 'pushfoldMulti', game: sg.game }, ({ result, error }) => {
-      if (error !== undefined) { store.set({ busy: false, cancel: null, progress: null, err: workerErrorMessage(error) }); return; }
-      const nn = result.n;
-      const { opener: o, caller: c } = store.get();
-      store.set({
-        busy: false, cancel: null, progress: null, solved: { ...req, res: result },
-        opener: Math.min(o, nn - 2), caller: c >= 0 && c < nn ? c : nn - 1,
-      });
-    }, (done, total) => store.set({ progress: [done, total] }));
-    store.set({ cancel });
+    const ctl = new AbortController();
+    store.set({ controller: ctl, err: '', progress: null });
+    computeLatest<MultiPushFoldSolution>('pushfoldMulti', { kind: 'pushfoldMulti', game: sg.game }, ({ result, error }) => {
+      done(error !== undefined ? { err: workerErrorMessage(error) } : { solved: { ...req, res: result } });
+    }, { onProgress: (d, total) => store.set({ progress: [d, total] }), signal: ctl.signal });
   };
   const abort = () => {
-    store.get().cancel?.(true);
-    store.set({ busy: false, cancel: null, progress: null });
+    controller?.abort();
+    done();
   };
 
   // PKO: what one (starting) bounty is worth vs the effective stack (P-2).
   const bounty = bountyEvent ? bountyBb(settings) : null;
   // The shortest stack is the one a bounty threatens most (it is covered by everyone).
-  const effStack = choice.stackSource === 'settings' ? Math.min(...sg.game.stacks) : choice.uniformBb;
+  const effStack = Math.min(...sg.game.stacks);
   const bountyShare = bounty !== null && effStack > 0 ? bounty / effStack : 0;
 
   const maxStack = Math.max(...sg.game.stacks);
@@ -90,12 +87,12 @@ export function MultiPushFold() {
           Push/fold chỉ hợp lý khi stack ngắn (≤ {WARN_STACK}bb).
         </p>
         <div className="row" role="radiogroup" aria-label="Nguồn stack">
-          <label><input type="radio" name="pf-stack" checked={choice.stackSource === 'uniform' || !hasStacks} onChange={() => setSource('uniform')} /> Mọi người cùng stack</label>
+          <label><input type="radio" name="pf-stack" checked={choice.stackSource === 'uniform'} onChange={() => setSource('uniform')} /> Mọi người cùng stack</label>
           <label title={hasStacks ? '' : 'Nhập stack từng ghế trong Thiết lập giải'}>
-            <input type="radio" name="pf-stack" disabled={!hasStacks} checked={choice.stackSource === 'settings' && hasStacks} onChange={() => setSource('settings')} /> Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}
+            <input type="radio" name="pf-stack" disabled={!hasStacks} checked={choice.stackSource === 'settings'} onChange={() => setSource('settings')} /> Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}
           </label>
         </div>
-        {(choice.stackSource === 'uniform' || !hasStacks) && (
+        {choice.stackSource === 'uniform' && (
           <div className="row">
             <label htmlFor="pf-uniform">Stack mỗi người: <b>{choice.uniformBb} bb</b></label>
             <input id="pf-uniform" type="range" min={1} max={MAX_UNIFORM} step={0.5} value={choice.uniformBb} onChange={(e) => update({ uniformBb: +e.target.value })} />
@@ -126,19 +123,14 @@ export function MultiPushFold() {
         {bounty !== null && choice.pko && bountyShare >= WARN_BOUNTY && (
           <p className="warn small">
             Cảnh báo: một bounty đáng ≈ {Math.round(bountyShare * 100)}% stack hiệu dụng — ghế nào cover được người khác sẽ shove/call gần như mọi bài.
-            {choice.stackSource === 'uniform' || !hasStacks ? ' Khi mọi người cùng stack (ai cũng cover nhau) kết quả này ít thực tế; nên nhập stack từng ghế.' : ''}
+            {choice.stackSource === 'uniform' ? ' Khi mọi người cùng stack (ai cũng cover nhau) kết quả này ít thực tế; nên nhập stack từng ghế.' : ''}
           </p>
         )}
         {maxStack > WARN_STACK && <p className="warn small">Cảnh báo: có stack trên {WARN_STACK}bb — push/fold thuần bỏ lỡ nhiều EV so với min-raise / limp.</p>}
         {sg.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
       </div>
-      {solved && (
-        <Results
-          solved={solved} stale={solved.key !== key} opener={opener} caller={caller}
-          setOpener={(o) => store.set({ opener: o })} setCaller={(c) => store.set({ caller: c })}
-        />
-      )}
+      {solved && <Results solved={solved} stale={solved.key !== key} opener={opener} caller={caller} />}
       <Assumptions />
     </div>
   );
@@ -149,15 +141,17 @@ interface ResultsProps {
   stale: boolean;
   opener: number;
   caller: number;
-  setOpener: (k: number) => void;
-  setCaller: (j: number) => void;
 }
 
-function Results({ solved, stale, opener, caller, setOpener, setCaller }: ResultsProps) {
+/** Memoised: only re-renders for a new result, the stale flag or the selected seats (not while a solve reports progress). */
+const Results = memo(function Results({ solved, stale, opener, caller }: ResultsProps) {
   const { res, sg, choice } = solved;
   const n = res.n;
+  // The stored seats may come from a bigger table: clamped here only.
   const k = Math.min(opener, n - 2);
   const j = caller > k && caller < n ? caller : n - 1;
+  // Per-row percentages (shove, BB call), computed once per result.
+  const rows = useMemo(() => res.push.map((r, p) => ({ push: pct(r), bbCall: pct(res.call[p][n - 1]) })), [res, n]);
   const stacks = sg.game.stacks;
   const bb = res.mode === 'icm' ? 'bb tương đương' : 'bb';
   const pickOpener = (x: number) => { setOpener(x); if (caller <= x) setCaller(n - 1); };
@@ -189,9 +183,9 @@ function Results({ solved, stale, opener, caller, setOpener, setCaller }: Result
                 <td>{p < n - 1 ? <button className="link" onClick={() => pickOpener(p)} aria-label={`Xem ${label}`}>{label}</button> : label}</td>
                 <td>{sg.seats[p]}</td>
                 <td className="numc">{fmtBb(stacks[p])}bb</td>
-                <td className="numc">{p < n - 1 ? `${pct(res.push[p])}%` : '—'}</td>
+                <td className="numc">{p < n - 1 ? `${rows[p].push}%` : '—'}</td>
                 <td className="numc">{(res.reach[p] * 100).toFixed(1)}%</td>
-                <td className="numc">{p < n - 1 ? `${pct(res.call[p][n - 1])}%${forced(p, n - 1) ? ' (bắt buộc)' : ''}` : '—'}</td>
+                <td className="numc">{p < n - 1 ? `${rows[p].bbCall}%${forced(p, n - 1) ? ' (bắt buộc)' : ''}` : '—'}</td>
               </tr>
             ))}
           </tbody>
@@ -204,7 +198,7 @@ function Results({ solved, stale, opener, caller, setOpener, setCaller }: Result
       </div>
       <div className="two-col">
         <div>
-          <h3 className="pf-shove">{res.labels[k]} shove — {pct(res.push[k])}% ({fmtBb(stacks[k])}bb)</h3>
+          <h3 className="pf-shove">{res.labels[k]} shove — {rows[k].push}% ({fmtBb(stacks[k])}bb)</h3>
           <RangeGrid range={res.push[k]} color="var(--raise)" />
         </div>
         <div>
@@ -223,7 +217,7 @@ function Results({ solved, stale, opener, caller, setOpener, setCaller }: Result
       </div>
     </div>
   );
-}
+});
 
 function Assumptions() {
   return (

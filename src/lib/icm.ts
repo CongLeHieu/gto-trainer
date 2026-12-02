@@ -186,7 +186,7 @@ function scaleFor(values: number[]): number {
 }
 
 /** Field group levels: the given non-empty groups, then the biggest-stack groups merged one by one (chips preserved). */
-function groupLevels(groups: Grp[]): Level[] {
+export function groupLevels(groups: Grp[]): Level[] {
   let level = groups.map((g, i) => ({ ...g, members: [i] })).filter((g) => g.n > 0).sort((a, b) => a.s - b.s);
   const out: Level[] = [];
   for (;;) {

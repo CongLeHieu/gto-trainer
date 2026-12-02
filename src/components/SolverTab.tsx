@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
 import { moduleStore } from './moduleStore';
@@ -11,13 +10,12 @@ import type { PushFoldSolution } from '../lib/worker';
 const MAX_STACK = 20;
 const WARN_STACK = 15;
 
-type View = 'multi' | 'hu';
 // Kept while the tab is unmounted (switching tabs).
-let savedView: View = 'multi';
+const viewStore = moduleStore({ view: 'multi' as 'multi' | 'hu' });
+const setView = (view: 'multi' | 'hu') => viewStore.set({ view });
 
 export function SolverTab() {
-  const [view, setViewState] = useState<View>(savedView);
-  const setView = (v: View) => { savedView = v; setViewState(v); };
+  const { view } = viewStore.use();
   return (
     <div>
       <div className="row" role="group" aria-label="Chế độ solver">

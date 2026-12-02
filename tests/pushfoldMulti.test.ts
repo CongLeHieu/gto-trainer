@@ -4,17 +4,13 @@ import {
   gameFromSettings, icmStates, MultiGame, multiGameErrors, payoffs, positionLabels, posts, seatOrder, showdownStacks,
   solveMultiPushFold, solverField, SOLVER_STATE_BUDGET, stealStacks,
 } from '../src/lib/pushfoldMulti';
-import { rangePercent } from '../src/lib/hands';
 import { realisticField } from '../src/lib/icm';
 import { sitePreset, withEventType, withStage, withTableSize } from '../src/lib/tournament';
 import { rng } from '../src/lib/cards';
-import { idx, shippedMatrix, sum } from './helpers';
+import { BB_ANTE, chip, idx, pct, shippedMatrix, sum } from './helpers';
 
 const m = shippedMatrix();
 const NO_ANTE = { type: 'none' as const, amount: 0 };
-const BB_ANTE = { type: 'bb' as const, amount: 1 };
-const pct = (r: number[]) => rangePercent(r);
-const chip = (stacks: number[], ante = BB_ANTE): MultiGame => ({ stacks, ante, mode: 'chipEV' });
 
 describe('multiway push/fold: game setup', () => {
   it('position labels for every table size', () => {
@@ -131,7 +127,7 @@ describe('multiway push/fold: solver', () => {
     const i = solveMultiPushFold(m, sg.game);
     for (let k = 0; k < 8; k++) for (let j = k + 1; j < 9; j++) expect(pct(i.call[k][j])).toBeLessThan(pct(c.call[k][j]));
     expect(pct(i.call[7][8])).toBeLessThan(pct(c.call[7][8]) / 2);
-    expect(i.chipValue).toBeGreaterThan(0);
+    expect(i.exploitability).toBeGreaterThanOrEqual(0);
   });
 
   it('PKO bounties widen calling for a covering stack', () => {

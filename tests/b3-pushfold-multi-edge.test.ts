@@ -3,15 +3,12 @@ import { describe, it, expect } from 'vitest';
 import {
   gameFromSettings, MultiGame, multiGameErrors, payoffs, positionLabels, posts, seatOrder, solveMultiPushFold,
 } from '../src/lib/pushfoldMulti';
-import { HAND_CLASSES, rangePercent } from '../src/lib/hands';
+import { HAND_CLASSES } from '../src/lib/hands';
 import { sitePreset, withEventType, withStage, withTableSize } from '../src/lib/tournament';
-import { idx, shippedMatrix, sum } from './helpers';
+import { BB_ANTE, chip, idx, pct, shippedMatrix, sum } from './helpers';
 
 const m = shippedMatrix();
 const NO_ANTE = { type: 'none' as const, amount: 0 };
-const BB_ANTE = { type: 'bb' as const, amount: 1 };
-const chip = (stacks: number[], ante = BB_ANTE): MultiGame => ({ stacks, ante, mode: 'chipEV' });
-const pct = (r: number[]) => rangePercent(r);
 
 describe('B-3 edge: setup', () => {
   it('position labels are unique, end with SB/BB, and have n entries for every n = 2..9', () => {
