@@ -10,8 +10,12 @@ export const LOAD_FAILED = /dynamically imported module|failed to fetch|importin
  * that retries in the view showing the message (QA B-4 T-2: the Nash chart view has "Tính chart" / "Tải lại chart").
  */
 export function workerErrorMessage(message: string, action = 'Solve'): string {
+  // QA B-6 T-2: a button already named "Thử lại" needs no "để thử lại" (no "Bấm Thử lại để thử lại").
+  const press = /thử lại/i.test(action) ? action : `${action} để thử lại`;
   if (LOAD_FAILED.test(message)) {
-    return `Không tải được dữ liệu của solver (mất mạng, hoặc trang vừa được cập nhật). Kiểm tra kết nối rồi bấm ${action} để thử lại; nếu vẫn lỗi, tải lại trang.`;
+    return `Không tải được dữ liệu của solver (mất mạng, hoặc trang vừa được cập nhật). Kiểm tra kết nối rồi bấm ${press}; nếu vẫn lỗi, tải lại trang.`;
   }
-  return `Lỗi khi giải: ${message || 'không rõ nguyên nhân'}. Bấm ${action} để thử lại.`;
+  // QA B-6 T-2: messages that end with their own period do not get a second one.
+  const text = message.replace(/[\s.]+$/, '');
+  return `Lỗi khi giải: ${text || 'không rõ nguyên nhân'}. Bấm ${press}.`;
 }

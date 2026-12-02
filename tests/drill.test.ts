@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { HAND_CLASSES } from '../src/lib/hands';
 import {
-  appendLocalHistory, BOUNTY_RANGE, dealHand, defaultDrillConfig, DrillConfig, drillConfigErrors, drillMode, drillRecord, DrillRecord,
+  appendLocalHistory, BOUNTY_CAP, bountyMean, dealHand, defaultDrillConfig, DrillConfig, drillConfigErrors, drillMode, drillRecord, DrillRecord,
   drillStageOf, drillStats, explainDecision, generateSpot, gradeOf, hardClasses, HARD_BB, historySummary, LOCAL_HISTORY_MAX, nodesOf,
   parseLocalHistory, pickDrillNode, readRecord, scoreDecision, drawStacks, drillPko,
 } from '../src/lib/drill';
@@ -28,7 +28,7 @@ function fakeReport(diff: (h: number) => number, mode: 'chipEV' | 'icm' = 'chipE
 describe('drill: config', () => {
   it('stage mapping and defaults from the settings', () => {
     expect(['early', 'mid', 'nearBubble', 'bubble', 'itm', 'ftBubble', 'finalTable'].map((s) => drillStageOf(s as never)))
-      .toEqual(['early', 'early', 'bubble', 'bubble', 'itm', 'bubble', 'finalTable']);
+      .toEqual(['early', 'early', 'bubble', 'bubble', 'itm', 'finalTable', 'finalTable']); // FT bubble: one table left (QA B-6 P-7)
     const d = defaultDrillConfig(gg);
     // PKO off by default in the early stage (bounty dwarfs short stacks), on later in a bounty event.
     expect([d.tableSize, d.pko, d.stage]).toEqual([8, false, 'early']);
@@ -82,14 +82,17 @@ describe('drill: spot generation', () => {
     expect(a.candidates).toEqual(b.candidates);
     expect(a.game.stacks).toHaveLength(6);
     expect(a.game.mode).toBe('icm');
+    // Bubble: from the stone bubble (preset, paid + 1) to ≈ 10% above the money (QA B-6 P-5).
     const bubble = withStage(withTableSize(gg, 6), 'bubble');
-    expect(a.settings.playersLeft).toBe(defaultPlayersLeft(bubble));
-    expect(a.settings.playersLeft).toBe(bubble.payouts.length + 1);
+    const paid = bubble.payouts.length;
+    expect(defaultPlayersLeft(bubble)).toBe(paid + 1);
+    expect(a.settings.playersLeft).toBeGreaterThanOrEqual(paid + 1);
+    expect(a.settings.playersLeft).toBeLessThanOrEqual(Math.round(1.1 * paid));
     expect(a.nodeType).toBe('call');
     expect(a.candidates).toHaveLength(15);
-    // PKO bounties within the stage range, in 0.25 steps
-    const [lo, hi] = BOUNTY_RANGE.bubble;
-    expect(a.game.bounty!.units.every((u) => u >= lo && u <= hi && Number.isInteger(u * 4))).toBe(true);
+    // PKO bounties: at least the starting bounty, in 0.25 steps, capped around the stage mean (QA B-6 P-3)
+    const mean = bountyMean(a.settings.fieldSize, a.settings.playersLeft, 0.5);
+    expect(a.game.bounty!.units.every((u) => u >= 1 && u <= BOUNTY_CAP * mean + 0.25 && Number.isInteger(u * 4))).toBe(true);
     expect(a.pool).toBeCloseTo(gg.fieldSize * 0.5);
     // Equal stacks: no bounty (everyone covers everyone); non-bounty event + PKO → switched to PKO.
     expect(generateSpot(gg, cfg({ stacks: 'equal' }), rng(1)).game.bounty).toBeUndefined();
@@ -120,8 +123,11 @@ describe('drill: dealing weighted toward non-trivial hands', () => {
   it('hard classes: |diff| ≤ HARD_BB and the strategy boundary', () => {
     for (const h of near) expect(hard.has(h)).toBe(true);
     for (let h = 0; h < N; h++) if (Math.abs(r.diffBb[h]) <= HARD_BB) expect(hard.has(h)).toBe(true);
-    // Every pair sits next to offsuit / suited cells? AA (row 0, col 0) neighbours AKs (play) and AKo (fold): boundary.
-    expect(hard.has(HAND_CLASSES.findIndex((h) => h.label === 'AA'))).toBe(true);
+    // AA (row 0, col 0) neighbours AKo (fold) but is 3bb from the line: not a hard decision (QA B-6 P-4).
+    expect(hard.has(HAND_CLASSES.findIndex((h) => h.label === 'AA'))).toBe(false);
+    // A boundary hand within HARD_EDGE_BB of the line is hard.
+    const edge = fakeReport((h) => (HAND_CLASSES[h].label === 'AA' ? 0.8 : HAND_CLASSES[h].type === 'offsuit' ? -3 : 3));
+    expect(hardClasses(edge)).toContain(HAND_CLASSES.findIndex((h) => h.label === 'AA'));
     // A hand surrounded by the same action and far from the line is not hard.
     const deep = fakeReport(() => 3);
     expect(hardClasses(deep)).toEqual([]);
@@ -176,9 +182,9 @@ describe('drill: scoring and grades', () => {
     expect(gradeOf(1, 0, 'finalTable')).toBe('blunder');
   });
 
-  it('tighter on the bubble (limits halved)', () => {
-    expect(scoreDecision(r, at('QQ'), 'fold', 'bubble', 1).grade).toBe('mistake');
-    expect(scoreDecision(r, at('KK'), 'fold', 'bubble', 1).grade).toBe('blunder');
+  it('the bubble uses the same limits (QA B-6 P-1: ICM losses in the hero\'s chips already price the bubble)', () => {
+    expect(scoreDecision(r, at('QQ'), 'fold', 'bubble', 1).grade).toBe('inaccuracy');
+    expect(scoreDecision(r, at('KK'), 'fold', 'bubble', 1).grade).toBe('mistake');
     expect(gradeOf(0.1, 0, 'bubble')).toBe('inaccuracy');
     expect(gradeOf(0.04, 0, 'bubble')).toBe('correct');
   });
@@ -281,7 +287,7 @@ describe('drill: solved spots (study path)', () => {
     expect(explainDecision(r, aa, null, null).some((t) => t.startsWith('Shove'))).toBe(true);
   });
 
-  it('ICM final table: losses in % pool / buy-ins consistent with the bb-equivalent; why mentions ICM and bounty', () => {
+  it('ICM final table: losses in % pool / buy-ins consistent with the bb of the hero\'s stack; why mentions ICM and bounty', () => {
     const { sp, r } = solveSpot(gg, cfg({ stage: 'finalTable', tableSize: 6, nodes: ['call'], minBb: 5, maxBb: 15 }), 7);
     expect(r.mode).toBe('icm');
     expect(r.node.action).toBe('call');
@@ -289,7 +295,7 @@ describe('drill: solved spots (study path)', () => {
     for (let h = 0; h < N; h++) {
       const s = [scoreDecision(r, h, 'play', 'finalTable', sp.pool), scoreDecision(r, h, 'fold', 'finalTable', sp.pool)].find((x) => x.lossBb > 0);
       if (!s) continue;
-      expect(s.lossShare! / r.chipValue).toBeCloseTo(s.lossBb, 9);
+      expect(s.lossShare! / r.heroChipValue).toBeCloseTo(s.lossBb, 9);
       expect(s.lossPct).toBeCloseTo(s.lossShare! * 100, 12);
       expect(s.lossBuyIns).toBeCloseTo(s.lossShare! * sp.pool, 12);
       checked++;

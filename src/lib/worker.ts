@@ -13,7 +13,7 @@ export type WorkerRequest =
   | ({ id: number; kind: 'icm' } & IcmRequest)
   | { id: number; kind: 'pushfoldMulti'; game: MultiGame }
   | { id: number; kind: 'study'; games: MultiGame[]; node: StudyNode }
-  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[] };
+  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; cache: boolean };
 
 /** Push/fold result plus the Monte Carlo sample count of the equity matrix it was solved on. */
 export type PushFoldSolution = PushFoldResult & { samplesPerPair: number };
@@ -21,8 +21,11 @@ export type PushFoldSolution = PushFoldResult & { samplesPerPair: number };
 export type MultiPushFoldSolution = MultiPushFoldResult & { samplesPerPair: number; ms: number; cached?: boolean };
 /** Study view (B-5): the node's report per game (same order as the request), with its solve time / cache flag. */
 export type StudySolution = (StudyReport & { ms: number; cached: boolean })[];
-/** Drill (B-6): the report of the first candidate node with a real decision (study.ts pickDrillNode), or null if none. */
-export type DrillSolution = (StudyReport & { ms: number; cached: boolean }) | null;
+/**
+ * Drill (B-6): the reports of the first `count` candidate nodes with a real decision (study.ts pickDrillNodes), in
+ * candidate order; empty if none.
+ */
+export type DrillSolution = (StudyReport & { ms: number; cached: boolean })[];
 
 // Lazy chunks (matrices.ts), loaded on the first request that needs them. Aborting a request (compute.ts) terminates
 // this worker and starts a fresh one: the chunks and every cache below are then lost (results are the same, the next
@@ -35,7 +38,11 @@ const solved = new Map<string, PushFoldSolution>(); // key: `${stack}|${iteratio
  */
 const multiSolved = lru<string, { res: MultiPushFoldResult; ms: number }>(24);
 
-interface SolveNeed { evs: boolean; target: number; maxIterations?: number; onProgress: (done: number, total: number) => void }
+interface SolveNeed {
+  evs: boolean; target: number; maxIterations?: number; onProgress: (done: number, total: number) => void;
+  /** false: do not store the solve (drill spots with random stacks never repeat; QA B-6 F-3). Default true. */
+  cache?: boolean;
+}
 
 /**
  * The game's solve from the cache when it covers the need — action EVs when needed, and every opening seat within the
@@ -53,7 +60,7 @@ async function multiSolve(m: TieEquityMatrix, game: MultiGame, need: SolveNeed) 
   const t0 = performance.now();
   const res = solveMultiPushFold(m, game, need);
   const entry = { res, ms: performance.now() - t0 };
-  multiSolved.set(key, entry);
+  if (need.cache !== false) multiSolved.set(key, entry);
   return { ...entry, cached: false };
 }
 
@@ -84,11 +91,12 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       postMessage({ id: msg.id, result: out });
     } else if (msg.kind === 'drill') {
       // Same solve (cache, options) as the Study view: a drill spot studied later is a cache hit, and vice versa.
-      const [{ studyReport, pickDrillNode, STUDY_SOLVE }, { m }] = await Promise.all([import('./study'), getTieMatrix()]);
+      // Random-stack spots skip the cache (msg.cache false): they never repeat and would evict Study / Push/Fold solves.
+      const [{ studyReport, pickDrillNodes, STUDY_SOLVE }, { m }] = await Promise.all([import('./study'), getTieMatrix()]);
       const onProgress = (done: number, total: number) => postMessage({ id: msg.id, progress: [done, total] });
-      const { res, ms, cached } = await multiSolve(m, msg.game, { ...STUDY_SOLVE, onProgress });
-      const r = pickDrillNode(msg.nodes, (node) => studyReport(m, msg.game, res, node));
-      postMessage({ id: msg.id, result: (r && { ...r, ms, cached }) satisfies DrillSolution });
+      const { res, ms, cached } = await multiSolve(m, msg.game, { ...STUDY_SOLVE, onProgress, cache: msg.cache });
+      const rs = pickDrillNodes(msg.nodes, (node) => studyReport(m, msg.game, res, node), msg.count);
+      postMessage({ id: msg.id, result: rs.map((r) => ({ ...r, ms, cached })) satisfies DrillSolution });
     } else {
       const key = `${msg.stack}|${msg.iterations}`;
       let result = solved.get(key);

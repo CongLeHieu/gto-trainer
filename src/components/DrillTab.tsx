@@ -1,6 +1,8 @@
 // Tournament drill (B-6 / T-1): short-stack shove/fold and call/fold spots generated from the tournament settings,
-// solved in the worker on the Study path (cache shared), one hand per spot, scored by EV loss. The next spot is solved
-// while the user answers. Maths in lib/drill.ts; persistence in lib/db.ts (signed in) or localStorage (signed out).
+// solved in the worker on the Study path, scored by EV loss. ICM spots deal several hands (different nodes) from one
+// solve; the next spot is solved while the user answers. Every request of a run shares one AbortController, so Huỷ,
+// Chia lại / Áp dụng and leaving the view stop the solve and the pre-solve in the worker (QA B-6 R-2 / F-2).
+// Maths in lib/drill.ts; persistence in lib/db.ts (signed in) or localStorage (signed out).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { RangeGrid } from './RangeGrid';
@@ -12,25 +14,27 @@ import { compute } from '../lib/compute';
 import { RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
 import { DrillHistoryRow, loadDrillDecisions, saveDrillDecision } from '../lib/db';
 import {
-  appendLocalHistory, DealtHand, defaultDrillConfig, DrillAction, DrillConfig, drillConfigErrors, drillMode, drillPko, drillRecord, DrillRecord,
-  DrillScore, DrillSpot, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, DrillStats, dealHand, explainDecision, generateSpot, GRADES, GRADE_LABELS,
-  gradeLimits, historySummary, MAX_BB, MIN_BB, NODE_LABELS, parseLocalHistory, playWord, scoreDecision,
+  appendLocalHistory, DealtHand, defaultDrillConfig, DrillAction, drillBountyBb, DrillConfig, drillConfigErrors, drillMode, drillPko, drillRecord,
+  DrillRecord, DrillScore, drillSeats, DrillSetupError, DrillSpot, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE,
+  DrillStats, dealHand, explainDecision, generateSpot, GRADES, GRADE_LABELS, gradeLimits, handsPerSolve, heroDiffBb, historySummary, ICM_STATIC_NOTE,
+  MAX_BB, mergeHistoryRows, MIN_BB, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, playWord, scoreDecision,
 } from '../lib/drill';
 import { HAND_CLASSES } from '../lib/hands';
-import { bountyBb } from '../lib/pushfoldMulti';
 import { formatEv, signed } from '../lib/study';
 import { browserStore } from '../lib/settingsStorage';
 import { anteLabel, TABLE_SIZES, tableLabel, TableSize, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
 
-type Report = NonNullable<DrillSolution>;
+type Report = DrillSolution[number];
 interface Prepared { spot: DrillSpot; r: Report; deal: DealtHand }
 interface Answer { score: DrillScore; why: string[]; record: DrillRecord }
 
 const LOCAL_KEY = 'gto.drillHistory:anon';
 /** Spots generated before giving up when no candidate node has a real decision. */
 const ATTEMPTS = 4;
+const CANCELLED = 'Đã huỷ. Bấm Thử lại để giải tình huống khác.';
+const NO_SPOT = 'Không tìm được tình huống có quyết định thật (mọi node đều hiếm hoặc bắt buộc call). Thử đổi stack hoặc loại tình huống.';
 
 const newSessionId = (): string => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
@@ -41,7 +45,7 @@ const newSessionId = (): string => {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 };
 
-// Module-level: a running drill survives tab switches (the solve in flight still lands here).
+// Module-level: a running drill survives tab switches (its requests are stopped and resumed, see suspend / resume).
 const store = moduleStore({
   /** Draft config (null = defaults from the settings) and the config / settings the running drill uses. */
   draft: null as DrillConfig | null,
@@ -51,6 +55,8 @@ const store = moduleStore({
   loading: false,
   progress: null as [number, number] | null,
   err: '',
+  /** The error can go away on another attempt ("Thử lại" shown); config errors cannot. */
+  errRetry: true,
   saveErr: '',
   sessionId: newSessionId(),
   session: [] as DrillRecord[],
@@ -59,65 +65,92 @@ const store = moduleStore({
 });
 type State = ReturnType<typeof store.get>;
 
-/** Generation of the running drill: results of an older one (config / restart) are dropped. */
+/** Generation of the running drill: results of an older one (config / restart / cancel) are dropped. */
 let gen = 0;
+/** Aborts every request of the current generation: its spot being solved and the pre-solved next one. */
 let ctl: AbortController | null = null;
-/** The next spot, solved while the user answers the current one. */
-let nextJob: { gen: number; promise: Promise<Prepared> } | null = null;
+/** The next spot, solved while the user answers the current one(s). */
+let nextJob: { gen: number; promise: Promise<Prepared[]>; done: boolean } | null = null;
+/** More hands of the current solved spot, dealt before the next spot (ICM, perf B-6 F-1). */
+let queue: Prepared[] = [];
+/** Left the view while a request ran: on return, solve the spot again ('start') or the next spot ('prefetch'). */
+let resumeWith: 'start' | 'prefetch' | null = null;
 
-/** Generates spots until one has a real decision, solved in the worker; then deals the hero hand. */
-async function prepare(a: NonNullable<State['active']>, g: number, signal?: AbortSignal): Promise<Prepared> {
+const abortError = () => new DOMException(CANCELLED, 'AbortError');
+
+/** Generates spots until one has a real decision, solved in the worker; then deals a hand at each drillable node. */
+async function prepare(a: NonNullable<State['active']>, g: number, signal: AbortSignal): Promise<Prepared[]> {
   for (let i = 0; i < ATTEMPTS; i++) {
+    if (g !== gen || signal.aborted) throw abortError();
     const spot = generateSpot(a.settings, a.config);
-    const r = await compute<DrillSolution>({ kind: 'drill', game: spot.game, nodes: spot.candidates }, {
+    const rs = await compute<DrillSolution>({
+      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: a.config.stacks === 'equal',
+    }, {
       signal, onProgress: (d, t) => { if (g === gen && store.get().loading) store.set({ progress: [d, t] }); },
     });
-    if (r) return { spot, r, deal: dealHand(r, a.config.hardShare) };
+    if (rs.length) return rs.map((r) => ({ spot, r, deal: dealHand(r, a.config.hardShare) }));
   }
-  throw new Error('Không tìm được tình huống có quyết định thật (mọi node đều hiếm hoặc bắt buộc call). Thử đổi stack hoặc loại tình huống.');
+  throw new DrillSetupError(NO_SPOT, true);
+}
+
+/** Stops the current generation's requests in the worker and starts a new generation. */
+function newGen(): number {
+  ctl?.abort();
+  ctl = new AbortController();
+  nextJob = null;
+  return ++gen;
 }
 
 function prefetch() {
   const a = store.get().active;
-  if (!a || (nextJob && nextJob.gen === gen)) return;
-  const promise = prepare(a, gen);
-  promise.catch(() => { /* reported when the user asks for the next spot */ });
-  nextJob = { gen, promise };
+  if (!a || !ctl || (nextJob && nextJob.gen === gen)) return;
+  const job = { gen, done: false, promise: prepare(a, gen, ctl.signal) };
+  const settle = () => { job.done = true; };
+  job.promise.then(settle, settle); // errors are reported when the user asks for the next spot
+  nextJob = job;
 }
 
+const errorState = (e: Error): Pick<State, 'err' | 'errRetry'> => {
+  if (e.name === 'AbortError') return { err: CANCELLED, errRetry: true };
+  if (e instanceof DrillSetupError) return { err: e.message, errRetry: e.retry };
+  return { err: workerErrorMessage(e.message, 'Thử lại'), errRetry: true };
+};
+
 /** Shows a prepared spot (or the error) if the drill is still the same generation. */
-function land(g: number, p: Promise<Prepared>) {
+function land(g: number, p: Promise<Prepared[]>) {
   p.then(
-    (cur) => {
+    ([cur, ...rest]) => {
       if (g !== gen) return;
+      queue = rest;
       store.set({ cur, answer: null, loading: false, progress: null, err: '' });
       prefetch();
     },
     (e: Error) => {
       if (g !== gen) return;
-      if (e.name === 'AbortError' || ctl?.signal.aborted) store.set({ loading: false, progress: null, err: 'Đã huỷ. Bấm Thử lại để giải tình huống khác.' });
-      else store.set({ loading: false, progress: null, err: workerErrorMessage(e.message, 'Thử lại') });
+      store.set({ loading: false, progress: null, ...errorState(e) });
     },
   );
 }
 
-/** (Re)starts the drill with this config and settings. */
+/** (Re)starts the drill with this config and settings (stops the previous run's requests). */
 function start(config: DrillConfig, settings: TournamentSettings) {
-  const g = ++gen;
-  nextJob = null;
-  ctl = new AbortController();
+  const g = newGen();
+  queue = [];
+  resumeWith = null;
   const active = { config, settings };
   store.set({ active, cur: null, answer: null, loading: true, progress: null, err: '' });
-  try {
-    land(g, prepare(active, g, ctl.signal));
-  } catch (e) {
-    store.set({ loading: false, err: (e as Error).message });
-  }
+  land(g, prepare(active, g, ctl!.signal));
 }
 
 function next() {
   const st = store.get();
   if (!st.active || st.loading) return;
+  const more = queue.shift();
+  if (more) {
+    store.set({ cur: more, answer: null, err: '' });
+    prefetch();
+    return;
+  }
   const job = nextJob && nextJob.gen === gen ? nextJob : null;
   nextJob = null;
   if (!job) { start(st.active.config, st.active.settings); return; }
@@ -125,11 +158,38 @@ function next() {
   land(gen, job.promise);
 }
 
+/** Stops every request of the run (Huỷ). */
 function cancel() {
   gen++;
-  nextJob = null;
   ctl?.abort();
-  store.set({ loading: false, progress: null, err: 'Đã huỷ. Bấm Thử lại để giải tình huống khác.' });
+  ctl = null;
+  nextJob = null;
+  queue = [];
+  resumeWith = null;
+  store.set({ loading: false, progress: null, err: CANCELLED, errRetry: true });
+}
+
+/** The view unmounts: stop the run's requests (they would hold the shared worker) and remember what to resume. */
+function suspend() {
+  const st = store.get();
+  const prefetching = !!nextJob && nextJob.gen === gen && !nextJob.done;
+  if (!st.loading && !prefetching) return;
+  resumeWith = st.loading ? 'start' : 'prefetch';
+  gen++;
+  ctl?.abort();
+  ctl = null;
+  nextJob = null;
+  if (st.loading) store.set({ loading: false, progress: null });
+}
+
+function resume() {
+  const how = resumeWith;
+  const a = store.get().active;
+  resumeWith = null;
+  if (!how || !a) return;
+  if (how === 'start') { start(a.config, a.settings); return; }
+  newGen();
+  prefetch();
 }
 
 function Card({ c }: { c: number }) {
@@ -147,7 +207,8 @@ function useHistory(uid: string | undefined) {
     setRows([]);
     let cancelled = false;
     loadDrillDecisions()
-      .then((r) => { if (!cancelled) setRows(r); })
+      // Rows saved while loading are kept (QA B-6 R-4): `added` holds them, the list was emptied above.
+      .then((r) => { if (!cancelled) setRows((added) => mergeHistoryRows(r, added)); })
       .catch((e: Error) => { if (!cancelled) setErr(`Không tải được lịch sử: ${e.message}`); });
     return () => { cancelled = true; };
   }, [uid]);
@@ -162,7 +223,7 @@ export function DrillTab({ user }: { user: User | null }) {
   const uidRef = useRef(uid);
   uidRef.current = uid;
   const { rows, setRows, err: historyErr } = useHistory(uid);
-  const errors = drillConfigErrors(draft);
+  const errors = useMemo(() => drillConfigErrors(draft, settings), [draft, settings]);
   const { cur, answer } = st;
   // The drill no longer matches what the user set up: offer to apply.
   const changed = !!st.active && (st.active.settings !== settings || st.active.config !== st.draft);
@@ -173,8 +234,8 @@ export function DrillTab({ user }: { user: User | null }) {
     const { spot, r, deal } = s.cur;
     const score = scoreDecision(r, deal.cls, action, spot.stage, spot.pool);
     const bounties = spot.game.bounty?.units ?? null;
-    const why = explainDecision(r, deal.cls, bounties, bounties ? bountyBb(spot.settings) : null);
-    const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId);
+    const why = explainDecision(r, deal.cls, bounties, drillBountyBb(spot.game, r));
+    const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), deal.hard);
     store.set({ answer: { score, why, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossBuyIns ?? 0) });
     if (!uid) {
       const list = appendLocalHistory(parseLocalHistory(browserStore.getItem(LOCAL_KEY)), record);
@@ -184,8 +245,10 @@ export function DrillTab({ user }: { user: User | null }) {
     }
     saveDrillDecision(record)
       .then((saved) => {
+        // Signed in here but no session in the client (expired): the decision was not saved (QA B-6 R-4).
+        if (!saved) { store.set({ saveErr: 'Không lưu được kết quả: phiên đăng nhập đã hết hạn. Đăng nhập lại để lưu vào tài khoản.' }); return; }
         store.set({ saveErr: '' });
-        if (saved && uidRef.current === uid) setRows((rs) => [record, ...rs]);
+        if (uidRef.current === uid) setRows((rs) => mergeHistoryRows(rs, [{ ...record, ...saved }]));
       })
       .catch((e: Error) => store.set({ saveErr: `Không lưu được kết quả: ${e.message}` }));
   };
@@ -209,6 +272,12 @@ export function DrillTab({ user }: { user: User | null }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Leaving the view stops the drill's requests in the shared worker; coming back resumes them.
+  useEffect(() => {
+    resume();
+    return suspend;
+  }, []);
+
   const startNow = () => {
     store.set({ draft });
     start(draft, settings);
@@ -222,7 +291,7 @@ export function DrillTab({ user }: { user: User | null }) {
           Mỗi ván một quyết định shove / fold hoặc call / fold, tình huống tạo từ Thiết lập giải. Chấm điểm theo EV mất so với lời giải
           Nash push/fold (chipEV hoặc ICM) của chính tình huống đó.
         </p>
-        <ConfigPanel draft={draft} errors={errors} open={!st.active} />
+        <ConfigPanel draft={draft} errors={errors} open={!st.active} settings={settings} />
         <div className="row">
           <button className="primary" disabled={errors.length > 0} onClick={startNow}>{st.active ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}</button>
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
@@ -237,7 +306,7 @@ export function DrillTab({ user }: { user: User | null }) {
         {st.err && (
           <div className="row">
             <span className="error small">{st.err}</span>
-            {st.active && <button onClick={() => start(st.active!.config, st.active!.settings)}>Thử lại</button>}
+            {st.active && st.errRetry && <button onClick={() => start(st.active!.config, st.active!.settings)}>Thử lại</button>}
           </div>
         )}
         {cur && <SpotView p={cur} answer={answer} act={act} />}
@@ -252,10 +321,13 @@ export function DrillTab({ user }: { user: User | null }) {
   );
 }
 
-function ConfigPanel({ draft, errors, open }: { draft: DrillConfig; errors: string[]; open: boolean }) {
+function ConfigPanel({ draft, errors, open, settings }: { draft: DrillConfig; errors: string[]; open: boolean; settings: TournamentSettings }) {
   const set = (patch: Partial<DrillConfig>) => store.set({ draft: { ...draft, ...patch } });
   const toggleNode = (n: 'open' | 'call', on: boolean) => set({ nodes: on ? [...new Set([...draft.nodes, n])] : draft.nodes.filter((x) => x !== n) });
   const mode = drillMode(draft);
+  // Fewer players left than seats (e.g. a Sit & Go bubble): the drill plays short-handed (QA B-6 R-1).
+  const left = useMemo(() => drillStageSettings(settings, draft).playersLeft, [settings, draft]);
+  const seats = drillSeats(left, draft);
   return (
     <details className="dr-config" open={open}>
       <summary className="small">
@@ -301,6 +373,12 @@ function ConfigPanel({ draft, errors, open }: { draft: DrillConfig; errors: stri
           <input type="checkbox" checked={drillPko(draft)} disabled={draft.stacks === 'equal'} onChange={(e) => set({ pko: e.target.checked })} /> PKO (bounty)
         </label>
       </div>
+      {seats < draft.tableSize && <p className="muted small">Giai đoạn này chỉ còn {left} người trong giải: drill chơi bàn {seats} người.</p>}
+      {draft.nodes.includes('open') && draft.maxBb > OPEN_SHOVE_MAX_BB && (
+        <p className="muted small">
+          Open shove sâu hơn {OPEN_SHOVE_MAX_BB}bb chỉ được drill ở BTN / SB: ở UTG–CO lối chơi chuẩn là min-raise hoặc fold (rồi reshove), ngoài mô hình push/fold.
+        </p>
+      )}
       {drillPko(draft) && draft.stage === 'early' && <p className="muted small">{EARLY_PKO_NOTE}</p>}
       {draft.pko && draft.stacks === 'equal' && <p className="muted small">PKO chỉ dùng với stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên hiệu ứng bounty bị phóng đại.</p>}
       <div className="row">
@@ -308,9 +386,8 @@ function ConfigPanel({ draft, errors, open }: { draft: DrillConfig; errors: stri
         <input id="dr-hard" type="range" min={0} max={1} step={0.1} value={draft.hardShare} onChange={(e) => set({ hardShare: +e.target.value })} />
       </div>
       <p className="muted small">
-        Bậc chấm (EV mất, bb; ICM quy ra bb theo giá trị chip trung bình ở bàn): Correct &lt; {gradeLimits('early').correct}bb hoặc tay hỗn hợp,
-        Inaccuracy &lt; {gradeLimits('early').inaccuracy}bb, Mistake &lt; {gradeLimits('early').mistake}bb, còn lại Blunder. Bubble chặt gấp đôi
-        ({gradeLimits('bubble').inaccuracy} / {gradeLimits('bubble').mistake}bb).
+        Bậc chấm (EV mất, bb; ICM quy ra bb theo giá trị một chip của chính bạn, nên áp lực bubble đã nằm trong EV): Correct &lt; {gradeLimits().correct}bb
+        hoặc tay hỗn hợp, Inaccuracy &lt; {gradeLimits().inaccuracy}bb, Mistake &lt; {gradeLimits().mistake}bb, còn lại Blunder — như nhau ở mọi giai đoạn.
       </p>
     </details>
   );
@@ -325,7 +402,7 @@ function SpotView({ p, answer, act }: { p: Prepared; answer: Answer | null; act:
   const s = spot.settings;
   const n = stacks.length;
   const bounties = spot.game.bounty?.units ?? null;
-  const bb1 = bounties ? bountyBb(s) : null;
+  const bb1 = drillBountyBb(spot.game, r);
   const word = playWord(node.action);
   const hero = labels[node.hero];
   const eff = node.action === 'call' ? Math.min(stacks[node.hero], stacks[node.opener]) : Math.min(stacks[node.hero], Math.max(...stacks.slice(node.hero + 1)));
@@ -353,7 +430,7 @@ function SpotView({ p, answer, act }: { p: Prepared; answer: Answer | null; act:
       </div>
       <p className="dr-prompt">
         {node.action === 'open'
-          ? <>Mọi người fold tới bạn ở <b>{hero}</b> ({fmtBb(stacks[node.hero])}bb, hiệu dụng {fmtBb(eff)}bb). Shove hay fold?</>
+          ? <>{node.hero === 0 ? 'Bạn hành động đầu tiên' : 'Mọi người fold tới bạn'} ở <b>{hero}</b> ({fmtBb(stacks[node.hero])}bb, hiệu dụng {fmtBb(eff)}bb). Shove hay fold?</>
           : <><b>{labels[node.opener]}</b> shove {fmtBb(stacks[node.opener])}bb{node.hero > node.opener + 1 ? ', những người giữa fold' : ''}. Bạn ở <b>{hero}</b> với {fmtBb(stacks[node.hero])}bb (hiệu dụng {fmtBb(eff)}bb): call hay fold?</>}
       </p>
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
@@ -367,9 +444,12 @@ function SpotView({ p, answer, act }: { p: Prepared; answer: Answer | null; act:
   );
 }
 
-function lossText(s: DrillScore, pool: number): string {
+/** PKO / KO: the ICM pool excludes the bounties (QA B-6 P-10). */
+const POOL_NOTE = '(quỹ thưởng, không tính bounty)';
+
+function lossText(s: DrillScore, pool: number, bounty: boolean): string {
   if (s.lossShare === null) return `${s.lossBb.toFixed(2)}bb`;
-  return `${(s.lossPct ?? 0).toFixed(4)}% pool = ${(s.lossShare * pool).toFixed(4)} buy-in (≈ ${s.lossBb.toFixed(2)}bb)`;
+  return `${(s.lossPct ?? 0).toFixed(4)}% pool${bounty ? ` ${POOL_NOTE}` : ''} = ${(s.lossShare * pool).toFixed(4)} buy-in (≈ ${s.lossBb.toFixed(2)}bb chip của bạn)`;
 }
 
 function Feedback({ p, a }: { p: Prepared; a: Answer }) {
@@ -378,23 +458,24 @@ function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const word = playWord(r.node.action);
   const hand = HAND_CLASSES[deal.cls].label;
   const freq = r.freq[deal.cls];
-  const diff = r.diffBb[deal.cls];
+  const diff = heroDiffBb(r, deal.cls);
   return (
     <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
       <p className="dr-grade-line">
         <span className={`dr-grade dr-g-${score.grade}`}>{GRADE_LABELS[score.grade]}</span>{' '}
         {hand}: bạn chọn <b>{score.action === 'play' ? word : 'fold'}</b>; tốt nhất là <b>{score.best === 'play' ? word : 'fold'}</b>
-        {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool)}</b></>}
+        {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty)}</b></>}
       </p>
       <table className="icm-table small">
         <tbody>
           <tr><td>EV {word}</td><td className="numc">{formatEv(r, score.evPlay, spot.pool)}</td></tr>
           <tr><td>EV fold</td><td className="numc">{formatEv(r, score.evFold, spot.pool)}</td></tr>
-          <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{r.mode === 'icm' ? ' (bb tương đương)' : ''}</td></tr>
+          <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{r.mode === 'icm' ? ' (bb tương đương, chip của bạn)' : ''}</td></tr>
           <tr><td>Solver</td><td className="numc">{word} {pct(freq, 0)} / fold {pct(1 - freq, 0)}</td></tr>
         </tbody>
       </table>
       {a.why.length > 0 && <ul className="small dr-why">{a.why.map((t) => <li key={t}>{t}</li>)}</ul>}
+      {r.mode === 'icm' && <p className="muted small">{ICM_STATIC_NOTE}</p>}
     </div>
   );
 }
@@ -418,6 +499,12 @@ function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
         Quyết định: <b>{s.n}</b> · Accuracy: <b>{s.accuracy.toFixed(1)}</b>/100 · EV mất: <b>{s.lossBb.toFixed(2)}bb</b> ({s.bbPer100.toFixed(1)}bb/100 quyết định)
         {s.icmN > 0 && <> · ICM: {(s.lossShare * 100).toFixed(4)}% pool{buyIns !== undefined && <> = {buyIns.toFixed(4)} buy-in</>}</>}
       </p>
+      {s.n > 0 && (
+        <p className="small dr-good">
+          Best/Correct: <b>{s.goodPct.toFixed(0)}%</b>
+          {s.hardN > 0 && <> · Tay khó: <b>{((100 * s.hardGood) / s.hardN).toFixed(0)}%</b> Best/Correct ({s.hardN} tay)</>}
+        </p>
+      )}
       <p className="small dr-counts">
         {GRADES.map((g) => <span key={g} className={`dr-grade dr-g-${g}`}>{GRADE_LABELS[g]} {s.counts[g]}</span>)}
       </p>
@@ -431,7 +518,10 @@ function SessionPanel({ session, buyIns }: { session: DrillRecord[]; buyIns: num
     <div className="panel dr-session">
       <h3>Phiên luyện tập</h3>
       <StatsLine s={s} buyIns={buyIns} />
-      <p className="muted small">Accuracy tính theo EV: 100 × (1 − EV mất / EV đặt cược) — tay sát ngưỡng ít ảnh hưởng, tay rõ ràng ảnh hưởng nhiều.</p>
+      <p className="muted small">
+        Accuracy tính theo EV: 100 × (1 − EV mất / EV đặt cược) — tay sát ngưỡng ít ảnh hưởng, tay rõ ràng ảnh hưởng nhiều; nên xem thêm % Best/Correct
+        trên tay khó. ICM: % pool là phần quỹ thưởng (PKO: không tính bounty).
+      </p>
       <button onClick={() => store.set({ session: [], sessionBuyIns: 0, sessionId: newSessionId() })} disabled={!session.length}>Phiên mới</button>
     </div>
   );

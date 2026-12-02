@@ -95,18 +95,21 @@ describe('B-6 edge: grade boundaries', () => {
     expect(gradeOf(0.3, 0, 'early')).toBe('mistake');
     expect(gradeOf(1, 0, 'early')).toBe('blunder');
   });
-  it('bubble halves the limits; other stages do not', () => {
-    expect(gradeOf(0.15, 0, 'bubble')).toBe('mistake');
-    expect(gradeOf(0.149, 0, 'bubble')).toBe('inaccuracy');
-    expect(gradeOf(0.5, 0, 'bubble')).toBe('blunder');
-    for (const s of ['itm', 'finalTable'] as const) expect(gradeOf(0.5, 0, s)).toBe('mistake');
+  // QA B-6 P-1 (fixer): the bubble no longer halves the limits — ICM losses are in the hero's own chips, which already
+  // price the bubble; the limits are the same at every stage.
+  it('the limits are the same at every stage (no bubble halving)', () => {
+    for (const s of DRILL_STAGES) {
+      expect(gradeOf(0.15, 0, s)).toBe('inaccuracy');
+      expect(gradeOf(0.5, 0, s)).toBe('mistake');
+      expect(gradeOf(1, 0, s)).toBe('blunder');
+    }
   });
   it('mixed hands: freq exactly 0.25 counts, just below does not; never lifts a mistake', () => {
     expect(gradeOf(0.2, 0.25, 'early')).toBe('correct');
     expect(gradeOf(0.2, 0.2499, 'early')).toBe('inaccuracy');
     expect(gradeOf(0.5, 0.9, 'early')).toBe('mistake');
     expect(gradeOf(0.1, 0.5, 'bubble')).toBe('correct');
-    expect(gradeOf(0.15, 0.5, 'bubble')).toBe('mistake');
+    expect(gradeOf(0.3, 0.5, 'bubble')).toBe('mistake');
   });
 });
 

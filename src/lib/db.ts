@@ -81,23 +81,28 @@ export async function saveTournamentSettings(userId: string, settings: unknown):
   return true;
 }
 
-/** Saves one tournament-drill decision (B-6) for the signed-in user. Returns false when there is nothing to save to. */
-export async function saveDrillDecision(r: DrillRecord): Promise<boolean> {
-  if (!supabase || !(await currentUserId())) return false;
-  const { error } = await supabase.from('drill_decisions').insert(r);
+/**
+ * Saves one tournament-drill decision (B-6) for the signed-in user: the row's id and its server timestamp, or null
+ * when there is nothing to save to (no Supabase / no session). `created_at` is left to the DB default (QA B-6 R-3:
+ * history order must not depend on the device clock).
+ */
+export async function saveDrillDecision(r: DrillRecord): Promise<{ id: number; created_at: string } | null> {
+  if (!supabase || !(await currentUserId())) return null;
+  const { created_at: _clientTime, ...row } = r;
+  const { data, error } = await supabase.from('drill_decisions').insert(row).select('id,created_at').single();
   if (error) throw error;
-  return true;
+  return data as { id: number; created_at: string };
 }
 
-/** Columns of drill_decisions read by the history summary (drill.ts historySummary). */
-export type DrillHistoryRow = Pick<DrillRecord, 'session_id' | 'stage' | 'node' | 'grade' | 'ev_loss_bb' | 'stake_bb' | 'ev_loss_icm' | 'created_at'>;
+/** Columns of drill_decisions read by the history summary (drill.ts historySummary); `id` only for rows from the DB. */
+export type DrillHistoryRow = Pick<DrillRecord, 'session_id' | 'stage' | 'node' | 'grade' | 'ev_loss_bb' | 'stake_bb' | 'ev_loss_icm' | 'created_at'> & { id?: number };
 
 /** The signed-in user's latest drill decisions (newest first, at most `limit`; RLS: own rows only). */
 export async function loadDrillDecisions(limit = 1000): Promise<DrillHistoryRow[]> {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('drill_decisions')
-    .select('session_id,stage,node,grade,ev_loss_bb,stake_bb,ev_loss_icm,created_at')
+    .select('id,session_id,stage,node,grade,ev_loss_bb,stake_bb,ev_loss_icm,created_at')
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw error;

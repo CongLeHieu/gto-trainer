@@ -288,6 +288,14 @@ function bountyWorth(units: number, bounty: { share: number; progressive: number
   return v.cash + TOHEAD_FACTOR * v.toHead;
 }
 
+/**
+ * What busting a player carrying `units` bounties is worth in the game's payoff units (chipEV: bb; ICM: share of the
+ * prize pool), exactly as the solver adds it; 0 without bounties (QA B-6 P-2: the drill shows this, not bountyBb).
+ */
+export function bountyPayoff(g: Pick<MultiGame, 'bounty'>, units: number): number {
+  return g.bounty ? bountyWorth(units, g.bounty) * g.bounty.buyIn : 0;
+}
+
 /** Utility of every table player for final stacks (+ the loser's bounty cash to the winner when the loser busted). */
 function utilities(g: MultiGame, final: number[], ctx: IcmCtx, winner = -1, loser = -1): Float64Array {
   const u = Float64Array.from(g.mode === 'chipEV' ? final : icmUtilities(g, final, ctx));

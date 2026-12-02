@@ -402,14 +402,23 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
 /** Drill (B-6): a node worth drilling — reached at equilibrium (not rare) and a real decision (not a forced call). */
 export const drillableNode = (r: Pick<StudyReport, 'rare' | 'forced'>): boolean => !r.rare && !r.forced;
 
-/** Drill (B-6): the first drillable report of the candidate nodes (reports computed lazily), or null when none is. */
-export function pickDrillNode<R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R): R | null {
+/**
+ * Drill (B-6): the first `count` drillable reports of the candidate nodes, in candidate order (reports computed lazily,
+ * stopping once `count` are found). Several hands per solve amortise slow ICM solves (perf B-6 F-1).
+ */
+export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R, count = 1): R[] {
+  const out: R[] = [];
   for (const node of candidates) {
+    if (out.length >= count) break;
     const r = report(node);
-    if (drillableNode(r)) return r;
+    if (drillableNode(r)) out.push(r);
   }
-  return null;
+  return out;
 }
+
+/** Drill (B-6): the first drillable report of the candidate nodes, or null when none is. */
+export const pickDrillNode = <R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R): R | null =>
+  pickDrillNodes(candidates, report, 1)[0] ?? null;
 
 // ---------------------------------------------------------------------------------------------
 // Units, summaries, filters, borderline hands, comparisons (main thread)

@@ -2,28 +2,30 @@
 // and a drill config, scored by EV loss against the solved spot.
 //
 // Flow: generateSpot (settings + config + PRNG → a game and candidate nodes) → the worker solves the game on the Study
-// path (same cache and solver options, `drill` request) and returns the report of the first candidate node with a real
-// decision (pickDrillNode) → dealHand (hero cards, weighted toward non-trivial hands) → the user answers →
+// path (same solver options, `drill` request; random-stack spots skip the cache) and returns the reports of the first
+// handsPerSolve candidate nodes with a real decision (pickDrillNodes) → dealHand per report (hero cards, weighted
+// toward non-trivial hands) → the user answers →
 // scoreDecision (EV loss, grade) → sessionStats / historySummary.
 //
-// Grades (EV loss in bb; ICM: bb-equivalent at the table's average chip value, as in the Study view):
+// Grades (EV loss in bb; ICM: bb of the hero's own stack, i.e. the $EV loss divided by the hero's marginal chip value
+// — QA B-6 P-1: the table's average chip value includes prize money already locked up and halved the real loss):
 //   Best        the chosen action has the higher EV (or both are equal)
 //   Correct     loss < EV_TIE_BB (0.05bb: the EV-neutral band, solver noise) — or the solver plays the chosen action
 //               ≥ MIXED_FREQ of the time (mixed hand) and the loss is below the Inaccuracy limit
-//   Inaccuracy  loss < 0.30bb   (bubble: 0.15bb)
-//   Mistake     loss < 1.00bb   (bubble: 0.50bb)
-//   Blunder     loss ≥ 1.00bb   (bubble: 0.50bb)
-// On the bubble every chip lost costs more prize money, so the limits are halved there (GRADE_LIMITS / BUBBLE_TIGHTEN).
+//   Inaccuracy  loss < 0.30bb
+//   Mistake     loss < 1.00bb
+//   Blunder     loss ≥ 1.00bb
+// The limits are the same at every stage: in ICM the hero's chip value already prices the bubble (no extra halving).
 //
 // Session accuracy (0–100) is EV-weighted: 100 × (1 − Σ EV lost / Σ EV at stake), where the stake of a decision is
 // |EV(play) − EV(fold)| (what the worst answer would lose). Trivial hands (big stake, answered right) count fully,
 // coin-flip hands (tiny stake) barely count, so the score is not "% right".
 import { HAND_CLASSES, classOf } from './hands';
-import { gameFromSettings, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
+import { bountyPayoff, gameFromSettings, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
 import { EV_TIE_BB, poolInBuyIns, StudyNode, StudyReport } from './study';
 
 // The worker picks the drill node (study.ts: kept there so the worker does not load this module).
-export { drillableNode, pickDrillNode } from './study';
+export { drillableNode, pickDrillNode, pickDrillNodes } from './study';
 import {
   hasBounty, Stage, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
@@ -66,11 +68,14 @@ export const MIN_BB = 2;
 export const MAX_BB = 20;
 export const DEFAULT_HARD_SHARE = 0.6;
 
-/** Drill stage of a settings stage (mid → early, near bubble / FT bubble → bubble). */
+/**
+ * Drill stage of a settings stage (mid → early, near bubble → bubble, FT bubble → final table: one table left, not the
+ * money bubble; QA B-6 P-7).
+ */
 export function drillStageOf(s: Stage): DrillStage {
-  if (s === 'nearBubble' || s === 'bubble' || s === 'ftBubble') return 'bubble';
+  if (s === 'nearBubble' || s === 'bubble') return 'bubble';
   if (s === 'itm') return 'itm';
-  if (s === 'finalTable') return 'finalTable';
+  if (s === 'finalTable' || s === 'ftBubble') return 'finalTable';
   return 'early';
 }
 
@@ -89,8 +94,22 @@ export function defaultDrillConfig(s: TournamentSettings): DrillConfig {
 
 export const EARLY_PKO_NOTE = 'Đầu giải PKO: một bounty khởi điểm đáng hàng chục bb so với stack 5–15bb, nên gần như mọi tay đều shove / call — ít quyết định khó.';
 
-/** Vietnamese validation messages; empty = valid. */
-export function drillConfigErrors(c: DrillConfig): string[] {
+/**
+ * A drill set-up problem (invalid config / settings, or no spot with a real decision): shown as is, not as a solver
+ * error (QA B-6 T-2). `retry`: another attempt can succeed (random spots), so the UI offers "Thử lại".
+ */
+export class DrillSetupError extends Error {
+  constructor(message: string, readonly retry = false) {
+    super(message);
+    this.name = 'DrillSetupError';
+  }
+}
+
+/**
+ * Vietnamese validation messages; empty = valid. With the tournament settings, also the errors of the game they give
+ * (QA B-6 R-1: checked up front, so the start button is disabled instead of every solve failing).
+ */
+export function drillConfigErrors(c: DrillConfig, settings?: TournamentSettings): string[] {
   const err: string[] = [];
   if (!DRILL_STAGES.includes(c.stage)) err.push('Giai đoạn không hợp lệ');
   if (!TABLE_SIZES.includes(c.tableSize)) err.push('Số ghế không hợp lệ');
@@ -99,6 +118,12 @@ export function drillConfigErrors(c: DrillConfig): string[] {
   else if (c.minBb > c.maxBb) err.push('Stack nhỏ nhất phải ≤ stack lớn nhất');
   if (!c.nodes.length || !c.nodes.every((x) => x === 'open' || x === 'call')) err.push('Chọn ít nhất một loại tình huống');
   if (!(c.hardShare >= 0 && c.hardShare <= 1)) err.push('Tỉ lệ tay khó phải từ 0 đến 100%');
+  if (!err.length && settings) {
+    const s = drillStageSettings(settings, c);
+    const stacks = new Array<number>(drillSeats(s.playersLeft, c)).fill(c.minBb);
+    const sg = gameFromSettings(drillSettings(settings, c, stacks), { mode: drillMode(c), stackSource: 'settings', uniformBb: c.minBb, pko: drillPko(c) });
+    err.push(...sg.errors);
+  }
   return err;
 }
 
@@ -111,8 +136,39 @@ export const drillPko = (c: Pick<DrillConfig, 'pko' | 'stacks'>): boolean => c.p
 // Spot generation
 // ---------------------------------------------------------------------------------------------
 
-/** Bounty (starting-bounty units) range per stage: bounties grow as players are knocked out (approximation). */
-export const BOUNTY_RANGE: Record<DrillStage, [number, number]> = { early: [1, 1.5], bubble: [1, 2.5], itm: [1, 3], finalTable: [1.5, 5] };
+/**
+ * Mean bounty (starting-bounty units) when `playersLeft` of `fieldSize` remain in a progressive KO that puts
+ * `progressive` of each collected bounty on the winner's head: (field / left)^progressive (QA B-6 P-3). Each bust removes
+ * (1 − progressive) of an average bounty from the heads, so their total falls as left^(1 − progressive). Matches the
+ * critic's random-KO simulation (1000 runners, 50%: bubble ≈ 2.6, ITM ≈ 3, final table ≈ 11); standard KO (0) stays 1.
+ */
+export function bountyMean(fieldSize: number, playersLeft: number, progressive: number): number {
+  const ratio = fieldSize / playersLeft;
+  return Number.isFinite(ratio) && ratio > 1 ? Math.pow(ratio, Math.min(1, Math.max(0, progressive))) : 1;
+}
+
+/** Log-normal spread of the drawn bounties (at mean ≥ 2; less below) and the cap (× the mean). */
+export const BOUNTY_SIGMA = 0.6;
+export const BOUNTY_CAP = 4;
+
+/** A standard normal draw (Box–Muller). */
+function normal(rand: () => number): number {
+  return Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+}
+
+/**
+ * Per-seat bounties (0.25 steps, ≥ 1: a head bounty never shrinks): log-normal around `mean` (skewed: a few big
+ * bounties), scaled by √(stack / table average) — big stacks have collected the KOs (QA B-6 P-3).
+ */
+export function drawBounties(stacks: readonly number[], mean: number, rand: () => number): number[] {
+  if (!(mean > 1)) return stacks.map(() => 1);
+  const sigma = BOUNTY_SIGMA * Math.min(1, Math.log(mean) / Math.LN2);
+  const avg = stacks.reduce((x, y) => x + y, 0) / stacks.length;
+  return stacks.map((st) => {
+    const v = mean * Math.exp(sigma * normal(rand) - (sigma * sigma) / 2) * Math.sqrt(st / avg);
+    return Math.min(roundTo(BOUNTY_CAP * mean, 0.25), Math.max(1, roundTo(v, 0.25)));
+  });
+}
 
 export interface DrillSpot {
   /** Settings the spot was built from (stage preset, table size, per-seat stacks / bounties). */
@@ -141,7 +197,7 @@ function shuffle<T>(a: T[], rand: () => number): T[] {
  * Stacks per seat in bb. Equal: one depth, a whole bb in [min, max] (few distinct games → worker cache hits). Random:
  * each seat uniform in [min, max], rounded to 0.5bb.
  */
-export function drawStacks(c: Pick<DrillConfig, 'minBb' | 'maxBb' | 'stacks' | 'tableSize'>, rand: () => number): number[] {
+export function drawStacks(c: Pick<DrillConfig, 'minBb' | 'maxBb' | 'stacks'> & { tableSize: number }, rand: () => number): number[] {
   if (c.stacks === 'equal') {
     const lo = Math.ceil(c.minBb), hi = Math.floor(c.maxBb);
     const v = hi >= lo ? lo + Math.floor(rand() * (hi - lo + 1)) : c.minBb;
@@ -158,58 +214,127 @@ export function nodesOf(n: number, type: DrillNodeType): StudyNode[] {
   return out;
 }
 
-/** Settings of a drill spot: table size, bounty event, stage preset, then the drawn stacks / bounties (button = seat 1). */
-export function drillSettings(base: TournamentSettings, c: DrillConfig, stacks: number[], bounties?: number[]): TournamentSettings {
+/** Settings of the drill's stage before the stacks: table size, bounty event (PKO on), stage preset (players left). */
+export function drillStageSettings(base: TournamentSettings, c: Pick<DrillConfig, 'tableSize' | 'stage' | 'pko' | 'stacks'>): TournamentSettings {
   let s = withTableSize(base, c.tableSize);
   if (drillPko(c) && !hasBounty(s.eventType)) s = withEventType(s, 'pko');
-  s = withStage(s, c.stage);
-  const out: TournamentSettings = { ...s, stacks, buttonSeat: 1, heroSeat: 1 };
+  return withStage(s, c.stage);
+}
+
+/**
+ * Seats at the drill table: the table size, or fewer when fewer players are left (QA B-6 R-1: a Sit & Go bubble with
+ * 4 left plays 4-handed; before, the game was rejected and every attempt failed).
+ */
+export const drillSeats = (playersLeft: number, c: Pick<DrillConfig, 'tableSize'>): number => Math.max(2, Math.min(c.tableSize, playersLeft));
+
+/**
+ * Players left for a spot. Bubble: from the stone bubble (paid + 1, the stage preset) up to ≈ 10% above the money, so
+ * the drill also shows near-bubble pressure (QA B-6 P-5). Other stages: the preset.
+ */
+export function drawPlayersLeft(s: TournamentSettings, stage: DrillStage, rand: () => number): number {
+  const lo = s.playersLeft;
+  if (stage !== 'bubble') return lo;
+  const hi = Math.min(s.fieldSize, Math.max(lo, Math.round(1.1 * (lo - 1))));
+  return lo + Math.floor(rand() * (hi - lo + 1));
+}
+
+/**
+ * Settings of a drill spot: stage settings (drillStageSettings), players left (default: the stage preset), then the
+ * drawn stacks / bounties (button = seat 1). When the table is the whole field (final table), the average stack is the
+ * table's, so the chips in play — and a bounty's chip value in chipEV — are the table's stacks (QA B-6 P-6).
+ */
+export function drillSettings(base: TournamentSettings, c: DrillConfig, stacks: number[], bounties?: number[], playersLeft?: number): TournamentSettings {
+  const s = drillStageSettings(base, c);
+  const left = playersLeft ?? s.playersLeft;
+  const out: TournamentSettings = { ...s, playersLeft: left, stacks, buttonSeat: 1, heroSeat: 1 };
+  if (left <= stacks.length) out.avgStackBb = stacks.reduce((x, y) => x + y, 0) / stacks.length;
   if (bounties && hasBounty(out.eventType)) out.bounties = bounties;
   else delete out.bounties;
   return out;
 }
 
 /**
- * A drill spot from the settings and the config (throws the Vietnamese errors of an invalid config / game). The node
- * type is drawn among the enabled ones; candidates are every node of that type in random order.
+ * Open shoves deeper than this (effective bb) are not drilled from UTG..CO: there the standard line is min-raise /
+ * fold, not a shove, so pure push/fold teaches a non-standard play (QA B-6 P-9). BTN / SB keep every depth.
+ */
+export const OPEN_SHOVE_MAX_BB = 12;
+
+/** An open node worth drilling at these stacks (action order): BTN / SB, or an effective stack ≤ OPEN_SHOVE_MAX_BB. */
+export function openShoveOk(stacks: readonly number[], hero: number): boolean {
+  if (hero >= stacks.length - 3) return true;
+  return Math.min(stacks[hero], Math.max(...stacks.slice(hero + 1))) <= OPEN_SHOVE_MAX_BB;
+}
+
+/**
+ * A drill spot from the settings and the config (throws a DrillSetupError for an invalid config / game). The node
+ * type is drawn among the enabled ones; candidates are every node of that type in random order (open nodes: those
+ * openShoveOk allows).
  */
 export function generateSpot(base: TournamentSettings, c: DrillConfig, rand: () => number = Math.random): DrillSpot {
   const errs = drillConfigErrors(c);
-  if (errs.length) throw new Error(errs[0]);
-  const stacks = drawStacks(c, rand);
+  if (errs.length) throw new DrillSetupError(errs[0]);
+  const stage = drillStageSettings(base, c);
+  const left = drawPlayersLeft(stage, c.stage, rand);
+  const stacks = drawStacks({ ...c, tableSize: drillSeats(left, c) }, rand);
   const pko = drillPko(c);
-  const [blo, bhi] = BOUNTY_RANGE[c.stage];
-  const bounties = pko ? stacks.map(() => roundTo(blo + rand() * (bhi - blo), 0.25)) : undefined;
-  const settings = drillSettings(base, c, stacks, bounties);
+  const bounties = pko ? drawBounties(stacks, bountyMean(stage.fieldSize, left, stage.bounty?.progressive ?? 0), rand) : undefined;
+  const settings = drillSettings(base, c, stacks, bounties, left);
   const mode = drillMode(c);
   const sg = gameFromSettings(settings, { mode, stackSource: 'settings', uniformBb: stacks[0], pko });
-  if (sg.errors.length) throw new Error(sg.errors[0]);
-  const n = sg.game.stacks.length;
+  if (sg.errors.length) throw new DrillSetupError(sg.errors[0]);
+  const g = sg.game;
+  const n = g.stacks.length;
   const nodeType = pick(c.nodes, rand);
+  const nodes = nodesOf(n, nodeType).filter((x) => nodeType !== 'open' || openShoveOk(g.stacks, x.hero));
   return {
-    settings, game: sg.game, stage: c.stage, nodeType, candidates: shuffle(nodesOf(n, nodeType), rand),
+    settings, game: g, stage: c.stage, nodeType, candidates: shuffle(nodes, rand),
     labels: positionLabels(n), pool: poolInBuyIns(settings),
   };
 }
+
+/** Hands dealt from one solved spot (different nodes): ICM solves take seconds, so they are amortised (perf B-6 F-1). */
+export const handsPerSolve = (mode: PfMode): number => (mode === 'icm' ? 3 : 1);
 
 // ---------------------------------------------------------------------------------------------
 // Dealing
 // ---------------------------------------------------------------------------------------------
 
-/** |EV(play) − EV(fold)| up to this (bb; ICM bb-equivalent) = a non-trivial hand. */
+/** The chip values a report gives (ICM: the table's average and the hero's own); absent → bb as given. */
+type ChipUnits = Partial<Pick<StudyReport, 'chipValue' | 'heroChipValue' | 'mode'>>;
+
+/**
+ * Payoff units per bb of the hero's own stack: ICM his marginal chip value (QA B-6 P-1; the table's average chip value
+ * when it is not available), chipEV the table's chip value (1).
+ */
+export function heroUnit(r: Pick<StudyReport, 'chipValue'> & ChipUnits): number {
+  const hc = r.heroChipValue;
+  return r.mode === 'icm' && hc !== undefined && Number.isFinite(hc) && hc > 0 ? hc : r.chipValue;
+}
+
+/** EV(play) − EV(fold) of class h in bb of the hero's own stack (diffBb is at the table's average chip value). */
+export function heroDiffBb(r: Pick<StudyReport, 'diffBb'> & ChipUnits, h: number): number {
+  return r.chipValue === undefined ? r.diffBb[h] : (r.diffBb[h] * r.chipValue) / heroUnit({ ...r, chipValue: r.chipValue });
+}
+
+/** |EV(play) − EV(fold)| up to this (bb of the hero's stack) = a non-trivial hand. */
 export const HARD_BB = 0.5;
+/** Boundary hands (a grid neighbour takes the other action) count as hard only up to this |difference| (QA B-6 P-4). */
+export const HARD_EDGE_BB = 1;
 
 /** Shown action of a class: true = play (shove / call); ties count as their solver majority. */
 const playsShown = (r: Pick<StudyReport, 'band' | 'freq'>, h: number) => (r.band[h] === 'tie' ? r.freq[h] >= 0.5 : r.band[h] === 'play');
 
 /**
- * Non-trivial classes: near the EV-neutral line (|diff| ≤ HARD_BB) or on the boundary of the shown strategy (a grid
- * neighbour takes the other action).
+ * Non-trivial classes: near the EV-neutral line (|diff| ≤ HARD_BB), or on the boundary of the shown strategy (a grid
+ * neighbour takes the other action) and within HARD_EDGE_BB of indifference — a boundary hand 3bb from the line (QQ
+ * next to a folded cell) is not a hard decision (QA B-6 P-4). Differences in bb of the hero's stack (heroDiffBb).
  */
-export function hardClasses(r: Pick<StudyReport, 'diffBb' | 'band' | 'freq'>): number[] {
+export function hardClasses(r: Pick<StudyReport, 'diffBb' | 'band' | 'freq'> & ChipUnits): number[] {
   const out: number[] = [];
   for (let h = 0; h < N; h++) {
-    if (Number.isFinite(r.diffBb[h]) && Math.abs(r.diffBb[h]) <= HARD_BB) { out.push(h); continue; }
+    const d = Math.abs(heroDiffBb(r, h));
+    if (d <= HARD_BB) { out.push(h); continue; }
+    if (Number.isFinite(d) && d > HARD_EDGE_BB) continue;
     const row = Math.floor(h / 13), col = h % 13, me = playsShown(r, h);
     let edge = false;
     for (let dr = -1; dr <= 1 && !edge; dr++) {
@@ -234,7 +359,7 @@ export interface DealtHand {
  * Hero cards: with probability `share` a class from hardClasses (weighted by combos) and one of its combos, else two
  * uniformly random cards.
  */
-export function dealHand(r: Pick<StudyReport, 'diffBb' | 'band' | 'freq'>, share: number, rand: () => number = Math.random): DealtHand {
+export function dealHand(r: Pick<StudyReport, 'diffBb' | 'band' | 'freq'> & ChipUnits, share: number, rand: () => number = Math.random): DealtHand {
   const hard = hardClasses(r);
   if (hard.length && rand() < share) {
     const total = hard.reduce((a, h) => a + HAND_CLASSES[h].combos.length, 0);
@@ -264,17 +389,12 @@ export const GRADES: DrillGrade[] = ['best', 'correct', 'inaccuracy', 'mistake',
 export const GRADE_LABELS: Record<DrillGrade, string> = {
   best: 'Best', correct: 'Correct', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder',
 };
-/** Upper EV-loss limits (bb) of Inaccuracy and Mistake; Blunder above. */
+/** Upper EV-loss limits (bb of the hero's stack) of Inaccuracy and Mistake; Blunder above. Same at every stage (P-1). */
 export const GRADE_LIMITS = { inaccuracy: 0.3, mistake: 1 } as const;
-/** Bubble: limits × this (every chip lost costs more prize money). */
-export const BUBBLE_TIGHTEN = 0.5;
 /** A mixed hand: the solver plays the chosen action at least this often. */
 export const MIXED_FREQ = 0.25;
 
-export const gradeLimits = (stage: DrillStage) => {
-  const f = stage === 'bubble' ? BUBBLE_TIGHTEN : 1;
-  return { correct: EV_TIE_BB, inaccuracy: GRADE_LIMITS.inaccuracy * f, mistake: GRADE_LIMITS.mistake * f };
-};
+export const gradeLimits = () => ({ correct: EV_TIE_BB, inaccuracy: GRADE_LIMITS.inaccuracy, mistake: GRADE_LIMITS.mistake });
 
 export interface DrillScore {
   action: DrillAction;
@@ -284,7 +404,7 @@ export interface DrillScore {
   evFold: number;
   /** Frequency of the chosen action in the solver's strategy. */
   freqChosen: number;
-  /** EV loss in bb (ICM: bb-equivalent at the table's average chip value) and the EV at stake |EV(play) − EV(fold)|. */
+  /** EV loss in bb (ICM: bb of the hero's stack, heroUnit) and the EV at stake |EV(play) − EV(fold)|. */
   lossBb: number;
   stakeBb: number;
   /** ICM: EV loss as share of the prize pool (0..1), % of the pool and buy-ins; null in chipEV. */
@@ -294,9 +414,9 @@ export interface DrillScore {
   grade: DrillGrade;
 }
 
-/** Grade of an EV loss (bb) at a stage, `freqChosen` = how often the solver takes the chosen action. */
-export function gradeOf(lossBb: number, freqChosen: number, stage: DrillStage): DrillGrade {
-  const lim = gradeLimits(stage);
+/** Grade of an EV loss (bb), `freqChosen` = how often the solver takes the chosen action. */
+export function gradeOf(lossBb: number, freqChosen: number): DrillGrade {
+  const lim = gradeLimits();
   if (!(lossBb > 1e-9)) return 'best';
   if (lossBb < lim.correct || (freqChosen >= MIXED_FREQ && lossBb < lim.inaccuracy)) return 'correct';
   if (lossBb < lim.inaccuracy) return 'inaccuracy';
@@ -304,22 +424,26 @@ export function gradeOf(lossBb: number, freqChosen: number, stage: DrillStage): 
   return 'blunder';
 }
 
-/** Scores an answer for class `cls` at the report's node. `pool`: prize pool in buy-ins (ICM units → buy-ins). */
+/**
+ * Scores an answer for class `cls` at the report's node. `pool`: prize pool in buy-ins (ICM units → buy-ins). The stage
+ * no longer changes the limits (QA B-6 P-1); the parameter is kept so call sites keep their argument order.
+ */
 export function scoreDecision(
-  r: Pick<StudyReport, 'evAction' | 'evFold' | 'freq' | 'chipValue' | 'mode'>, cls: number, action: DrillAction, stage: DrillStage, pool: number,
+  r: Pick<StudyReport, 'evAction' | 'evFold' | 'freq' | 'chipValue' | 'mode'> & { heroChipValue?: number }, cls: number, action: DrillAction, _stage: DrillStage, pool: number,
 ): DrillScore {
   const evPlay = r.evAction[cls], evFold = r.evFold[cls];
   if (!Number.isFinite(evPlay) || !Number.isFinite(evFold)) throw new Error('Tình huống không có EV cho tay này');
   const best: DrillAction = evPlay >= evFold ? 'play' : 'fold';
   const loss = Math.max(0, best === action ? 0 : Math.abs(evPlay - evFold));
-  const lossBb = loss / r.chipValue;
-  const stakeBb = Math.abs(evPlay - evFold) / r.chipValue;
+  const unit = heroUnit(r);
+  const lossBb = loss / unit;
+  const stakeBb = Math.abs(evPlay - evFold) / unit;
   const freqChosen = action === 'play' ? r.freq[cls] : 1 - r.freq[cls];
   const icm = r.mode === 'icm';
   return {
     action, best, evPlay, evFold, freqChosen, lossBb, stakeBb,
     lossShare: icm ? loss : null, lossPct: icm ? loss * 100 : null, lossBuyIns: icm ? loss * pool : null,
-    grade: gradeOf(lossBb, freqChosen, stage),
+    grade: gradeOf(lossBb, freqChosen),
   };
 }
 
@@ -338,6 +462,8 @@ export interface DrillSpotSummary {
   bounties?: number[];
   playersLeft: number;
   fieldSize: number;
+  /** The hand was dealt from the non-trivial classes (dealHand); for the hard-hand accuracy (QA B-6 P-8). */
+  hard?: boolean;
 }
 
 /** One saved decision (the drill_decisions row without id / user). ev_loss_icm: share of the prize pool (0..1). */
@@ -360,9 +486,9 @@ export const playWord = (node: DrillNodeType): 'shove' | 'call' => (node === 'op
 
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
-/** The record of a scored decision. */
+/** The record of a scored decision (`hard`: the hand came from the non-trivial classes). */
 export function drillRecord(
-  spot: Pick<DrillSpot, 'settings' | 'game' | 'stage'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(),
+  spot: Pick<DrillSpot, 'settings' | 'game' | 'stage'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(), hard?: boolean,
 ): DrillRecord {
   const g = spot.game;
   return {
@@ -372,13 +498,14 @@ export function drillRecord(
     spot: {
       n: g.stacks.length, stacks: g.stacks.slice(), hero: node.hero, opener: node.opener, mode: g.mode, ante: { ...g.ante },
       ...(g.bounty ? { bounties: g.bounty.units.slice() } : {}), playersLeft: spot.settings.playersLeft, fieldSize: spot.settings.fieldSize,
+      ...(hard === undefined ? {} : { hard }),
     },
     created_at: at.toISOString(),
   };
 }
 
-/** The fields the aggregates read. */
-export type DrillStatRow = Pick<DrillRecord, 'grade' | 'ev_loss_bb' | 'stake_bb' | 'ev_loss_icm'>;
+/** The fields the aggregates read (`spot.hard` when known: session and local history, not the DB history). */
+export type DrillStatRow = Pick<DrillRecord, 'grade' | 'ev_loss_bb' | 'stake_bb' | 'ev_loss_icm'> & { spot?: { hard?: unknown } };
 
 export interface DrillStats {
   n: number;
@@ -393,21 +520,29 @@ export interface DrillStats {
   /** ICM decisions: their count and Σ EV lost as share of the prize pool. */
   icmN: number;
   lossShare: number;
+  /** % of decisions graded Best or Correct (0 with none) — shown next to the EV-weighted accuracy (QA B-6 P-8). */
+  goodPct: number;
+  /** Decisions known to be hard-dealt hands, and how many of them were Best / Correct. */
+  hardN: number;
+  hardGood: number;
 }
 
 /** Aggregates of a list of decisions (session or history group). */
 export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
   const counts = Object.fromEntries(GRADES.map((g) => [g, 0])) as Record<DrillGrade, number>;
-  let lossBb = 0, stakeBb = 0, icmN = 0, lossShare = 0;
+  let lossBb = 0, stakeBb = 0, icmN = 0, lossShare = 0, hardN = 0, hardGood = 0;
   for (const r of rows) {
     if (r.grade in counts) counts[r.grade]++;
+    const good = r.grade === 'best' || r.grade === 'correct';
+    if (r.spot?.hard === true) { hardN++; if (good) hardGood++; }
     lossBb += r.ev_loss_bb;
     stakeBb += r.stake_bb;
     if (r.ev_loss_icm !== null && Number.isFinite(r.ev_loss_icm)) { icmN++; lossShare += r.ev_loss_icm; }
   }
   const n = rows.length;
   const accuracy = stakeBb > 0 ? Math.max(0, Math.min(100, 100 * (1 - lossBb / stakeBb))) : 100;
-  return { n, counts, lossBb, stakeBb, accuracy, bbPer100: n ? (lossBb / n) * 100 : 0, icmN, lossShare };
+  const goodPct = n ? (100 * (counts.best + counts.correct)) / n : 0;
+  return { n, counts, lossBb, stakeBb, accuracy, bbPer100: n ? (lossBb / n) * 100 : 0, icmN, lossShare, goodPct, hardN, hardGood };
 }
 
 export interface HistoryGroup<K extends string = string> { key: K; stats: DrillStats }
@@ -442,13 +577,25 @@ export function historySummary(rows: readonly (DrillStatRow & Pick<DrillRecord, 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 const isFiniteNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 
-/** A stored record (local history, untrusted JSON) or null when malformed. */
+/**
+ * Signed-in history: rows loaded from the DB merged with rows saved meanwhile (QA B-6 R-4: a decision saved while the
+ * history was loading must not be dropped by the load). Same DB id = one row; newest first.
+ */
+export function mergeHistoryRows<T extends { id?: number; created_at: string }>(loaded: readonly T[], added: readonly T[]): T[] {
+  const ids = new Set(loaded.map((r) => r.id).filter((id) => id !== undefined));
+  return [...added.filter((r) => r.id === undefined || !ids.has(r.id)), ...loaded].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+}
+
+/** Largest EV loss / stake (bb) a record may hold: as the DB check (tampered local storage showed "1e+308"). */
+export const RECORD_MAX_BB = 1000;
+
+/** A stored record (local history, untrusted JSON) or null when malformed or out of range. */
 export function readRecord(x: unknown): DrillRecord | null {
   if (!isObj(x)) return null;
   const ok = typeof x.session_id === 'string' && DRILL_STAGES.includes(x.stage as DrillStage) && (x.node === 'open' || x.node === 'call')
     && typeof x.hand === 'string' && ['shove', 'call', 'fold'].includes(x.action as string) && GRADES.includes(x.grade as DrillGrade)
-    && isFiniteNum(x.ev_loss_bb) && x.ev_loss_bb >= 0 && isFiniteNum(x.stake_bb) && x.stake_bb >= 0
-    && (x.ev_loss_icm === null || (isFiniteNum(x.ev_loss_icm) && x.ev_loss_icm >= 0)) && typeof x.created_at === 'string' && isObj(x.spot);
+    && isFiniteNum(x.ev_loss_bb) && x.ev_loss_bb >= 0 && x.ev_loss_bb <= RECORD_MAX_BB && isFiniteNum(x.stake_bb) && x.stake_bb >= 0 && x.stake_bb <= RECORD_MAX_BB
+    && (x.ev_loss_icm === null || (isFiniteNum(x.ev_loss_icm) && x.ev_loss_icm >= 0 && x.ev_loss_icm <= 1)) && typeof x.created_at === 'string' && isObj(x.spot);
   return ok ? (x as unknown as DrillRecord) : null;
 }
 
@@ -477,12 +624,25 @@ const pctText = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
 const bbText = (x: number) => String(Number(x.toFixed(2)));
 
 /**
+ * Value of busting a player with a 1× bounty in bb of the hero's stack, as the solver counts it (bountyPayoff / heroUnit;
+ * QA B-6 P-2: in ICM the settings' chip-based bountyBb overstated it 1.5–1.8×). null without bounties.
+ */
+export function drillBountyBb(g: Pick<MultiGame, 'bounty'>, r: Pick<StudyReport, 'chipValue'> & ChipUnits): number | null {
+  if (!g.bounty) return null;
+  const bb = bountyPayoff(g, 1) / heroUnit(r);
+  return Number.isFinite(bb) ? bb : null;
+}
+
+/** ICM spots: the model's limit (QA B-6 P-5), shown with the feedback. */
+export const ICM_STATIC_NOTE = 'ICM tĩnh, không tính việc bị blind ăn dần (không FGS): với stack rất ngắn, lời giải chặt hơn thực tế.';
+
+/**
  * Short reasons for the feedback card (Vietnamese): equity vs break-even (call), fold equity and equity when called
  * (shove), ICM pressure (bubble factor / risk premium of the hero's confrontations), bounty coverage. `bountyBb`: value
- * of a 1× bounty in bb (bountyBb(settings)), null without bounties.
+ * of a 1× bounty in bb (drillBountyBb), null without bounties.
  */
 export function explainDecision(
-  r: Pick<StudyReport, 'node' | 'labels' | 'stacks' | 'equity' | 'pCalled' | 'breakEven' | 'mode' | 'bf' | 'diffBb'>,
+  r: Pick<StudyReport, 'node' | 'labels' | 'stacks' | 'equity' | 'pCalled' | 'breakEven' | 'mode' | 'bf' | 'diffBb'> & ChipUnits,
   cls: number, bounties: number[] | null, bountyBb: number | null,
 ): string[] {
   const out: string[] = [];
@@ -513,7 +673,7 @@ export function explainDecision(
       out.push(`Bounty: ${hero} bị cover nên không lấy được bounty; đối thủ call rộng hơn vì bounty trên đầu ${hero}.`);
     }
   }
-  const d = r.diffBb[cls];
+  const d = heroDiffBb(r, cls);
   if (Number.isFinite(d) && Math.abs(d) < EV_TIE_BB) out.push(`Tay này gần như hoà EV (|chênh lệch| < ${EV_TIE_BB}bb): cả hai hành động đều chấp nhận được.`);
   return out;
 }
