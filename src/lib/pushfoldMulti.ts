@@ -68,6 +68,18 @@ interface MultiSolveOptions {
   maxIterations?: number;
   /** Progress: called after the payoffs (done = 1) and after every opening seat (done = 2 .. total). */
   onProgress?: (done: number, total: number) => void;
+  /** Also return the EV margins of every decision against the final strategies (`margins`; Nash charts, B-4). */
+  margins?: boolean;
+}
+
+/**
+ * EV margins (bb; ICM: bb-equivalent) against the final average strategies: push[k][class] = EV(shove) − EV(fold) of
+ * opener k; call[k][j][class] = EV(call) − EV(fold) of seat j facing k's shove, everyone in between folded ([] for
+ * j ≤ k; +Infinity for a forced caller). At an exact equilibrium a mixed hand has margin 0, a pure one its sign.
+ */
+export interface MultiMargins {
+  push: number[][];
+  call: number[][][];
 }
 
 export interface MultiPushFoldResult {
@@ -92,6 +104,8 @@ export interface MultiPushFoldResult {
   target: number;
   /** ICM: some payoff evaluation was approximate (table players merged into the field, see icm.ts). */
   icmApprox: boolean;
+  /** Only with the `margins` option. */
+  margins?: MultiMargins;
 }
 
 export const MAX_SEATS = 9;
@@ -367,6 +381,8 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   const call: number[][][] = new Array(n - 1);
   const explBy = new Array<number>(n - 1);
   const iterations = new Array<number>(n - 1);
+  const mPush: number[][] = new Array(n - 1);
+  const mCall: number[][][] = new Array(n - 1);
   let converged = true;
   let V = P.steal[n - 1]; // value of "folded to seat k + 1" for every player; starts at the BB walk
   for (let k = n - 2; k >= 0; k--) {
@@ -376,6 +392,10 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
     explBy[k] = r.expl / chipValue;
     iterations[k] = r.iterations;
     converged &&= r.converged;
+    if (opts.margins) {
+      mPush[k] = Array.from(r.pushMargin, (x) => x / chipValue);
+      mCall[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(r.callMargin[j - k - 1], (x) => x / chipValue) : []));
+    }
     V = r.value;
     opts.onProgress?.(n - k, n);
   }
@@ -393,6 +413,7 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   return {
     n, labels: positionLabels(n), mode: g.mode, forced: P.forced, push, call, reach, exploitabilityBySeat: explBy,
     exploitability: expl, iterations, converged, target, icmApprox: P.icmApprox,
+    ...(opts.margins ? { margins: { push: mPush, call: mCall } } : {}),
   };
 }
 
@@ -406,6 +427,9 @@ interface SubgameResult {
   converged: boolean;
   /** Value for every player of reaching this opener (folded to k). */
   value: Float64Array;
+  /** EV(shove) − EV(fold) of k per class, and EV(call) − EV(fold) per responder (+Infinity: forced), vs the result. */
+  pushMargin: Float64Array;
+  callMargin: Float64Array[];
 }
 
 /** Solves "folded to k": k shoves or folds, seats k+1..n−1 call or fold (first caller only). */
@@ -599,7 +623,10 @@ function solveSubgame(
     }
     for (let p = 0; p < n; p++) value[p] += f * ps * reachP * uSteal[p];
   }
-  return { push, call, expl, iterations, converged: expl <= target, value };
+  // evaluate() last ran on the final average strategies (the exploitability check), so these EVs are against them.
+  const pushMargin = Float64Array.from(evPush, (e) => e - foldK);
+  const callMargin = Array.from({ length: nc }, (_, c) => (forced[c] ? new Float64Array(N).fill(Infinity) : Float64Array.from(evCall[c], (e, x) => e - foldV[c][x])));
+  return { push, call, expl, iterations, converged: expl <= target, value, pushMargin, callMargin };
 }
 
 // ---------------------------------------------------------------------------------------------

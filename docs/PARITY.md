@@ -17,7 +17,7 @@ Feature list below is from public descriptions/reviews; verify details before bu
 | | Node-locking (force a strategy, re-solve) | Phase 4+ | ⬜ |
 | | Range builder (build a range, compare to solution, scored) | Ranges tab → Phase 3 | 🟡 |
 | | Equity calculator | Equity tab | ✅ |
-| | Push/fold Nash charts | Solver tab → B-3/B-4 | ✅ (2–9 handed shove + call ranges with antes, chipEV / ICM / PKO, one-caller model; Nash chart view B-4: max stack 1–20bb per hand for every opener + BB call vs every opener, chipEV, precomputed 9/8-max × no / BB / classic ante, other table sizes and antes computed on demand; ICM / PKO charts not offered — use the solver view) |
+| | Push/fold Nash charts | Solver tab → B-3/B-4 | ✅ (2–9 handed shove + call ranges with antes, chipEV / ICM / PKO, one-caller model; Nash chart view B-4: stack 1–20bb up to which each hand is played (lowest unbroken stack, deeper ranges listed, ≈ indifferent cells hatched; classified by EV margin of a tight solve) for every opener + every caller vs every opener, chipEV, precomputed 2/6/7/8/9-max × no / BB 1bb / classic 12.5% ante (+ HU 10%), other ante amounts computed on demand in parallel chart workers and kept in localStorage; ICM / PKO charts not offered — use the solver view) |
 | **Practice** | Spot drills, full-hand vs bot, street drills | T-1…T-11, Phase 5 | 🟡 (RFI drill) |
 | | Difficulty levels, RNG mixed strategies, timebank, multi-table | T-2, T-3, T-5, T-12 | ⬜ |
 | | EV-loss scoring + accuracy score per hand/session | T-1, T-4 | ⬜ |

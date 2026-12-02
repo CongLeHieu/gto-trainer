@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { ComponentType, lazy, Suspense } from 'react';
+import { ErrorBoundary } from './ErrorBoundary';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
 import { moduleStore } from './moduleStore';
@@ -11,24 +12,39 @@ import type { PushFoldSolution } from '../lib/worker';
 const MAX_STACK = 20;
 const WARN_STACK = 15;
 
-// The Nash chart view is its own chunk (only loaded when opened).
-const NashChartView = lazy(() => import('./NashChart').then((m) => ({ default: m.NashChartView })));
+// The Nash chart view is its own chunk (only loaded when opened). React.lazy caches a failed import for good, so a
+// failed load (offline, or a redeploy replaced the hashed chunk) replaces it with a fresh lazy component: the next
+// open of the view retries the chunk (QA B-4 R-1).
+const loadChartView = (): Promise<{ default: ComponentType }> => import('./NashChart').then(
+  (m) => ({ default: m.NashChartView }),
+  (e) => { NashChartView = lazy(loadChartView); throw e; },
+);
+let NashChartView = lazy(loadChartView);
 
 // Kept while the tab is unmounted (switching tabs).
 type View = 'multi' | 'hu' | 'chart';
-const viewStore = moduleStore({ view: 'multi' as View });
+const viewStore = moduleStore({ view: 'multi' as View, /** Bumped by every click on "Nash chart": remounts its error boundary (retry). */ chartOpen: 0 });
 const setView = (view: View) => viewStore.set({ view });
 
+/** The chart view with its own error boundary: a failure there leaves the view selector usable ("Thử lại" goes back to the multi view; opening "Nash chart" again retries). */
+function ChartView({ attempt }: { attempt: number }) {
+  return (
+    <ErrorBoundary key={attempt} format={(e) => workerErrorMessage(e.message, 'Nash chart')} onReset={() => setView('multi')}>
+      <Suspense fallback={<p className="muted">Đang tải…</p>}><NashChartView /></Suspense>
+    </ErrorBoundary>
+  );
+}
+
 export function SolverTab() {
-  const { view } = viewStore.use();
+  const { view, chartOpen } = viewStore.use();
   return (
     <div>
       <div className="row" role="group" aria-label="Chế độ solver">
         <button className={view === 'multi' ? 'active' : ''} aria-pressed={view === 'multi'} onClick={() => setView('multi')}>Nhiều người (theo thiết lập giải)</button>
         <button className={view === 'hu' ? 'active' : ''} aria-pressed={view === 'hu'} onClick={() => setView('hu')}>Heads-up (HU)</button>
-        <button className={view === 'chart' ? 'active' : ''} aria-pressed={view === 'chart'} onClick={() => setView('chart')}>Nash chart</button>
+        <button className={view === 'chart' ? 'active' : ''} aria-pressed={view === 'chart'} onClick={() => viewStore.set({ view: 'chart', chartOpen: chartOpen + 1 })}>Nash chart</button>
       </div>
-      {view === 'multi' ? <MultiPushFold /> : view === 'hu' ? <HuSolver /> : <Suspense fallback={<p className="muted">Đang tải…</p>}><NashChartView /></Suspense>}
+      {view === 'multi' ? <MultiPushFold /> : view === 'hu' ? <HuSolver /> : <ChartView attempt={chartOpen} />}
     </div>
   );
 }

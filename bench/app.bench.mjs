@@ -166,12 +166,23 @@ async function main() {
         return max;
       }));
       ncHoverTbt.push(await tbtSince(page, th));
+      // On demand since the B-4 fix: a non-standard ante (settings BB ante 0.5bb), 6-max, in the chart worker pool.
+      const setAnte = async (v) => {
+        await page.locator('button.settings-btn').click();
+        const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+        await d.locator('label.field', { hasText: 'Mức ante (bb)' }).locator('input').fill(v);
+        await d.getByRole('button', { name: 'Lưu', exact: true }).click();
+        await d.waitFor({ state: 'detached' });
+      };
+      await setAnte('0.5');
+      await page.evaluate(() => localStorage.removeItem('gto.nashCharts.v2'));
       await page.getByLabel('Số người ở bàn').selectOption('6');
       const tc = await page.evaluate(() => performance.now());
       await page.getByRole('button', { name: /Tính chart/ }).click();
       await page.waitForSelector('.nc-grid', { timeout: 120000 });
       ncDemand.push((await page.evaluate(() => performance.now())) - tc);
       ncDemandTbt.push(await tbtSince(page, tc));
+      await setAnte('1');
       await page.getByLabel('Số người ở bàn').selectOption('8');
     }
 
@@ -238,13 +249,13 @@ async function main() {
   record({ id: 'app.pushfoldMulti.coldSolve', value: median(multiCold), unit: 'ms', better: 'lower', note: '8-max PKO 10bb, incl. pushfoldMulti chunk' });
   record({ id: 'app.pushfoldMulti.icm100k.sliderTbt', value: median(sliderTbt), unit: 'ms', better: 'lower', note: 'ICM mode, 100k field: 10 slider ticks' });
   record({ id: 'app.pushfoldMulti.icm100k.solve', value: median(icmSolveBig), unit: 'ms', better: 'lower', note: 'ICM, 100k field top20, uniform stacks, warm matrix' });
-  record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-charts chunks cold → 169 cells' });
+  record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
   record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });
   record({ id: 'app.nashChart.switch.tbt', value: median(ncSwitchTbt), unit: 'ms', better: 'lower', note: '7 opener switches' });
   record({ id: 'app.nashChart.hover.max', value: median(ncHoverMax), unit: 'ms', better: 'lower', note: 'worst of 169 hovers, event → re-render committed' });
   record({ id: 'app.nashChart.hover.tbt', value: median(ncHoverTbt), unit: 'ms', better: 'lower', note: 'hover sweep over 169 cells' });
-  record({ id: 'app.nashChart.onDemand.6max', value: median(ncDemand), unit: 'ms', better: 'lower', note: '6-max no ante, 39 solves in the worker (warm matrix)' });
+  record({ id: 'app.nashChart.onDemand.6max', value: median(ncDemand), unit: 'ms', better: 'lower', note: '6-max BB ante 0.5bb (not shipped), 39 solves in the chart worker pool (cold workers)' });
   record({ id: 'app.nashChart.onDemand.6max.tbt', value: median(ncDemandTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.settings.drawerOpen', value: median(drawerOpen), unit: 'ms', better: 'lower' });
   record({ id: 'app.settings.type100k.tbt', value: median(keyTbt), unit: 'ms', better: 'lower', note: '6 keystrokes, top20' });

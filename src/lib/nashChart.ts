@@ -1,20 +1,25 @@
-// Push/fold "Nash charts" (B-4): for a table setup, per position and hand class, the LARGEST uniform stack (bb) at which
-// the hand is in the Nash shove range when the action folds to that position (opener chart), and the largest stack at
-// which the BB calls a shove from a given opener (call chart).
+// Push/fold "Nash charts" (B-4): for a table setup, per position and hand class, the stack (bb) up to which the hand is
+// in the Nash shove range when the action folds to that position (opener chart), and up to which a later seat calls a
+// shove from a given opener, everyone in between folded (call charts: any caller vs any opener, same solves).
 //
 // Method: the multiway push/fold game (pushfoldMulti.ts: one caller at most, chipEV) is solved at every stack of a
-// uniform-stack grid (CHART_MIN..CHART_MAX bb, step CHART_STEP; every seat holds the same stack); per class the chart
-// value is the largest grid stack where the solver's frequency is ≥ CHART_THRESHOLD.
-// Monotonicity assumption: a hand that is a shove (call) at stack S is one at every smaller stack, so one number per
-// hand describes the whole grid. This holds for almost every class; a few (mostly suited / connected hands near the
-// boundary, and hands whose frequency is mixed close to 0.5) drop below the threshold at some smaller grid stack. Those
-// classes are reported with their largest stack anyway and FLAGGED (`pushGaps` / `callGaps`), so the UI can say the
-// chart is approximate for them. Values are grid stacks (multiples of 0.5bb); the value is CHART_PLUS ("20+") when the
-// hand is played at every grid stack, 0 ("—") when at none.
+// uniform-stack grid (CHART_MIN..CHART_MAX bb, step CHART_STEP; every seat holds the same stack) to a tight target
+// (CHART_TARGET). Each decision is classified by its EV MARGIN against the solved strategies (EV(shove) − EV(fold), or
+// EV(call) − EV(fold)), not by the solver's average frequency (QA B-4 P-1): the frequency of a near-indifferent hand
+// keeps drifting long after its margin has settled, so a "freq ≥ 50%" rule read solver noise. A decision is
+//  - in when margin ≥ CHART_EPS, out when margin ≤ −CHART_EPS,
+//  - ≈ indifferent ("mixed") when |margin| < CHART_EPS (0.01bb per hand: whatever the choice, it costs < 1/100 bb);
+//    for the chart it counts as played.
+// Cell value (P-2): the LOWEST UNBROKEN stack S: the hand is played at every grid stack ≤ S ("shove at every stack ≤ S"
+// is always true). 0 ("—") when not played at the smallest stack, CHART_PLUS ("20+") when played at every grid stack.
+// Played stacks above S (non-monotone hands: wheel aces that shove short and again deeper because of blocker effects,
+// but also pairs, broadways and suited connectors near the boundary) are kept as `islands` and listed by the UI
+// ("A5s: ≤5, 11.5–20+"). A cell is `mixed` when the hand is ≈ indifferent at its boundary stack S: its exact number
+// barely matters.
 //
 // Only chipEV: an ICM / PKO chart depends on the payouts, field and bounties (one chart per tournament state, each ≈ 40
 // ICM solves): the solver view covers those spots.
-import { MultiGame, positionLabels, solveMultiPushFold, TieEquityMatrix } from './pushfoldMulti';
+import { MultiGame, MultiMargins, positionLabels, solveMultiPushFold, TieEquityMatrix } from './pushfoldMulti';
 import { N_CLASSES } from './pushfold';
 import type { AnteType } from './tournament';
 
@@ -25,8 +30,14 @@ export const CHART_STEP = 0.5;
 export const CHART_GRID: number[] = Array.from({ length: (CHART_MAX - CHART_MIN) / CHART_STEP + 1 }, (_, i) => CHART_MIN + i * CHART_STEP);
 /** "Played at every grid stack": shown as "20+". */
 export const CHART_PLUS = CHART_MAX + CHART_STEP;
-/** A class is in the range at a stack when the solver plays it with at least this frequency. */
-export const CHART_THRESHOLD = 0.5;
+/** Indifference band (bb per hand): |EV margin| below it = "≈ indifferent" (counted as played). */
+export const CHART_EPS = 0.01;
+/**
+ * Solver exploitability target (bb per opening seat) and iteration cap of every chart solve, shipped and on demand.
+ * 10× tighter than the solver default: at 0.002 the margins of boundary hands were still off by ~0.01bb.
+ */
+export const CHART_TARGET = 0.0002;
+export const CHART_MAX_ITERATIONS = 3000;
 
 export interface ChartSetup {
   /** Seats at the table (2..9). */
@@ -34,23 +45,27 @@ export interface ChartSetup {
   ante: { type: AnteType; amount: number };
 }
 
+/** Played-stack intervals [from, to] (grid stacks; to = CHART_PLUS: through the last grid stack). */
+export type ChartRanges = [number, number][];
+
+/** One chart (one opener, or one caller vs one opener): a value per class, plus the mixed and non-monotone classes. */
+export interface ChartRow {
+  /** Lowest unbroken stack per class: 0 = not played at CHART_MIN, CHART_PLUS = played at every grid stack. */
+  values: number[];
+  /** Classes ≈ indifferent at their boundary stack (ascending). */
+  mixed: number[];
+  /** Non-monotone classes: played stack ranges ABOVE the value (by class index). */
+  islands: Record<number, ChartRanges>;
+}
+
 export interface NashChart extends ChartSetup {
   mode: 'chipEV';
   /** Position names in action order (the last one, BB, never opens). */
   labels: string[];
-  /** push[k][class]: largest grid stack at which opener k (0 = first to act … n−2 = SB) shoves the class; 0 = none, CHART_PLUS = all. */
-  push: number[][];
-  /** call[k][class]: largest grid stack at which the BB calls opener k's shove (everyone in between folded). */
-  call: number[][];
-  /** Non-monotone classes per opener: below the reported value there is a grid stack where the class is NOT played. */
-  pushGaps: number[][];
-  callGaps: number[][];
-}
-
-/** Strategies of one solve that a chart reads: push[k][class] and the BB's call vs k, bbCall[k][class]. */
-export interface ChartSolve {
-  push: number[][];
-  bbCall: number[][];
+  /** push[k]: opener k (0 = first to act … n−2 = SB) shoves when folded to. */
+  push: ChartRow[];
+  /** call[k][j]: seat j (> k) calls k's shove, everyone in between folded; null for j ≤ k. */
+  call: (ChartRow | null)[][];
 }
 
 export const chartKey = (s: ChartSetup): string => `${s.n}|${s.ante.type}|${s.ante.amount}`;
@@ -60,54 +75,69 @@ export const chartGame = (s: ChartSetup, stack: number): MultiGame => ({
   stacks: Array<number>(s.n).fill(stack), ante: { ...s.ante }, mode: 'chipEV',
 });
 
-/**
- * One chart row from the frequencies of a class set at every grid stack (`freq[g][class]`, ascending `grid`): the
- * largest stack with freq ≥ threshold (0 if none, CHART_PLUS if the last grid stack), and the classes with a gap.
- */
-export function chartRow(grid: number[], freq: ArrayLike<number>[]): { values: number[]; gaps: number[] } {
+/** 2 = in, 1 = ≈ indifferent, 0 = out (NaN: out). */
+const classify = (margin: number): number => (margin >= CHART_EPS ? 2 : margin > -CHART_EPS ? 1 : 0);
+
+/** One chart row from the EV margins of a decision at every grid stack (`margins[g][class]`, ascending `grid`). */
+export function chartRow(grid: number[], margins: ArrayLike<number>[]): ChartRow {
+  const last = grid.length - 1;
   const values = new Array<number>(N_CLASSES).fill(0);
-  const gaps: number[] = [];
+  const mixed: number[] = [];
+  const islands: Record<number, ChartRanges> = {};
+  const at = (g: number) => (g === last ? CHART_PLUS : grid[g]);
   for (let h = 0; h < N_CLASSES; h++) {
+    const st = margins.map((m) => classify(m[h]));
     let top = -1;
-    for (let g = grid.length - 1; g >= 0; g--) if (freq[g][h] >= CHART_THRESHOLD) { top = g; break; }
-    if (top < 0) continue;
-    values[h] = top === grid.length - 1 ? CHART_PLUS : grid[top];
-    for (let g = 0; g < top; g++) if (freq[g][h] < CHART_THRESHOLD) { gaps.push(h); break; }
+    while (top < last && st[top + 1] > 0) top++;
+    if (top >= 0) {
+      values[h] = at(top);
+      if (st[top] === 1) mixed.push(h);
+    }
+    const ranges: ChartRanges = [];
+    for (let g = top + 1; g <= last; g++) {
+      if (!st[g]) continue;
+      let e = g;
+      while (e < last && st[e + 1] > 0) e++;
+      ranges.push([grid[g], at(e)]);
+      g = e;
+    }
+    if (ranges.length) islands[h] = ranges;
   }
-  return { values, gaps };
+  return { values, mixed, islands };
 }
 
-/** Builds a chart from one solve per grid stack (`solves[g]` solved at `grid[g]`, ascending). */
-export function chartFromSolves(setup: ChartSetup, grid: number[], solves: ChartSolve[]): NashChart {
-  const openers = setup.n - 1;
-  const push: number[][] = [];
-  const call: number[][] = [];
-  const pushGaps: number[][] = [];
-  const callGaps: number[][] = [];
-  for (let k = 0; k < openers; k++) {
-    const p = chartRow(grid, solves.map((s) => s.push[k]));
-    const c = chartRow(grid, solves.map((s) => s.bbCall[k]));
-    push.push(p.values); pushGaps.push(p.gaps);
-    call.push(c.values); callGaps.push(c.gaps);
+/** Builds a chart from the EV margins of one solve per grid stack (`solves[g]` solved at `grid[g]`, ascending). */
+export function chartFromSolves(setup: ChartSetup, grid: number[], solves: MultiMargins[]): NashChart {
+  const { n } = setup;
+  const push: ChartRow[] = [];
+  const call: (ChartRow | null)[][] = [];
+  for (let k = 0; k < n - 1; k++) {
+    push.push(chartRow(grid, solves.map((s) => s.push[k])));
+    call.push(Array.from({ length: n }, (_, j) => (j > k ? chartRow(grid, solves.map((s) => s.call[k][j])) : null)));
   }
-  return { n: setup.n, ante: { ...setup.ante }, mode: 'chipEV', labels: positionLabels(setup.n), push, call, pushGaps, callGaps };
+  return { n, ante: { ...setup.ante }, mode: 'chipEV', labels: positionLabels(n), push, call };
+}
+
+/** EV margins of the setup's solve at one grid stack (chipEV, uniform stacks; CHART_TARGET unless given). */
+export function chartStackSolve(m: TieEquityMatrix, setup: ChartSetup, stack: number, target = CHART_TARGET): MultiMargins {
+  return solveMultiPushFold(m, chartGame(setup, stack), { target, maxIterations: CHART_MAX_ITERATIONS, margins: true }).margins!;
 }
 
 export interface BuildChartOptions {
   grid?: number[];
   /** Called after each grid stack: done = 1..grid.length. */
   onProgress?: (done: number, total: number) => void;
-  /** Exploitability target per opening seat (bb) passed to the solver (default: the solver's). */
+  /** Exploitability target per opening seat (bb), default CHART_TARGET. */
   target?: number;
 }
 
 /** Solves the setup at every grid stack (chipEV, uniform stacks) and builds its chart. Deterministic. */
 export function buildNashChart(m: TieEquityMatrix, setup: ChartSetup, opts: BuildChartOptions = {}): NashChart {
   const grid = opts.grid ?? CHART_GRID;
-  const solves: ChartSolve[] = grid.map((stack, g) => {
-    const r = solveMultiPushFold(m, chartGame(setup, stack), { target: opts.target });
+  const solves = grid.map((stack, g) => {
+    const r = chartStackSolve(m, setup, stack, opts.target);
     opts.onProgress?.(g + 1, grid.length);
-    return { push: r.push, bbCall: r.call.slice(0, setup.n - 1).map((c) => c[setup.n - 1]) };
+    return r;
   });
   return chartFromSolves(setup, grid, solves);
 }
@@ -119,57 +149,155 @@ export function formatChartValue(v: number): string {
   return String(v);
 }
 
-// ---- Compact JSON (the shipped charts): one character per class and position, value = alphabet[v / CHART_STEP]. ------
+/** Played stacks of a class as text, e.g. "≤5, 11.5–20+" (value 5, range [11.5, CHART_PLUS]); "—" when none. */
+export function formatRanges(value: number, ranges: ChartRanges = []): string {
+  const parts = value > 0 ? [`≤${formatChartValue(value)}`] : [];
+  for (const [a, b] of ranges) parts.push(a === b ? formatChartValue(a) : `${formatChartValue(a)}–${formatChartValue(b)}`);
+  return parts.length ? parts.join(', ') : '—';
+}
+
+// ---- Compact JSON (shipped / stored charts): one character per class, value = alphabet[v / CHART_STEP]. ------------
 
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const MAX_INDEX = Math.round(CHART_PLUS / CHART_STEP);
+
+export interface EncodedRow {
+  /** 169 characters. */
+  v: string;
+  /** Mixed classes, and the non-monotone ranges by class (omitted when empty). */
+  m?: number[];
+  i?: Record<string, ChartRanges>;
+}
 
 export interface EncodedChart extends ChartSetup {
-  /** One 169-character string per opener. */
-  push: string[];
-  call: string[];
-  pushGaps: number[][];
-  callGaps: number[][];
+  push: EncodedRow[];
+  /** call[k][j]: null for j ≤ k. */
+  call: (EncodedRow | null)[][];
 }
 
+/** A shipped / stored chart file: the method parameters it was built with, and the chart. */
 export interface ChartFile {
-  /** Grid and threshold the charts were built with, and the solver's exploitability target (bb). */
   grid: { min: number; max: number; step: number };
-  threshold: number;
+  eps: number;
   target: number;
-  charts: Record<string, EncodedChart>;
+  chart: EncodedChart;
 }
 
-const encodeRow = (row: number[]): string => row.map((v) => {
-  const i = Math.round(v / CHART_STEP);
-  if (!(i >= 0 && i < ALPHABET.length)) throw new Error(`chart value out of range: ${v}`);
-  return ALPHABET[i];
-}).join('');
+/** A chart value is 0, a grid stack or CHART_PLUS. */
+const isChartValue = (v: unknown): v is number => {
+  if (typeof v !== 'number') return false;
+  const i = v / CHART_STEP;
+  return Number.isInteger(i) && (i === 0 || (v >= CHART_MIN && i <= MAX_INDEX));
+};
 
-const decodeRow = (s: string): number[] => {
-  if (s.length !== N_CLASSES) throw new Error('chart row must have 169 values');
+const encodeValues = (row: number[]): string => {
+  if (row.length !== N_CLASSES) throw new Error('chart row must have 169 values');
+  return row.map((v) => {
+    if (!isChartValue(v)) throw new Error(`chart value out of range: ${v}`);
+    return ALPHABET[v / CHART_STEP];
+  }).join('');
+};
+
+const decodeValues = (s: unknown): number[] => {
+  if (typeof s !== 'string' || s.length !== N_CLASSES) throw new Error('chart row must have 169 values');
   return Array.from(s, (ch) => {
     const i = ALPHABET.indexOf(ch);
-    if (i < 0) throw new Error(`bad chart character ${ch}`);
+    if (!isChartValue(i * CHART_STEP) || i < 0) throw new Error(`bad chart character ${ch}`);
     return i * CHART_STEP;
   });
 };
 
+const isClass = (h: unknown): h is number => Number.isInteger(h) && (h as number) >= 0 && (h as number) < N_CLASSES;
+
+function encodeRow(r: ChartRow): EncodedRow {
+  const e: EncodedRow = { v: encodeValues(r.values) };
+  if (r.mixed.length) e.m = r.mixed.slice();
+  if (Object.keys(r.islands).length) e.i = Object.fromEntries(Object.entries(r.islands).map(([h, rs]) => [h, rs.map(([a, b]) => [a, b] as [number, number])]));
+  return e;
+}
+
+function decodeRow(e: unknown): ChartRow {
+  if (!e || typeof e !== 'object') throw new Error('bad chart row');
+  const { v, m = [], i = {} } = e as EncodedRow;
+  const values = decodeValues(v);
+  if (!Array.isArray(m) || !m.every(isClass)) throw new Error('bad mixed classes');
+  if (!i || typeof i !== 'object') throw new Error('bad chart ranges');
+  const islands: Record<number, ChartRanges> = {};
+  for (const [hs, rs] of Object.entries(i)) {
+    const h = Number(hs);
+    const ok = isClass(h) && Array.isArray(rs) && rs.length > 0 && rs.every((x, k) => Array.isArray(x) && x.length === 2
+      && isChartValue(x[0]) && isChartValue(x[1]) && x[0] > values[h] && x[0] <= x[1] && (k === 0 || x[0] > rs[k - 1][1]));
+    if (!ok) throw new Error(`bad chart ranges for class ${hs}`);
+    islands[h] = rs.map(([a, b]) => [a, b]);
+  }
+  return { values, mixed: m.slice(), islands };
+}
+
 export function encodeChart(c: NashChart): EncodedChart {
-  return { n: c.n, ante: { ...c.ante }, push: c.push.map(encodeRow), call: c.call.map(encodeRow), pushGaps: c.pushGaps, callGaps: c.callGaps };
+  return { n: c.n, ante: { ...c.ante }, push: c.push.map(encodeRow), call: c.call.map((row) => row.map((r) => (r ? encodeRow(r) : null))) };
 }
 
+/** Decodes and validates a chart: throws on any malformed part (QA B-4 R-5). */
 export function decodeChart(e: EncodedChart): NashChart {
-  return {
-    n: e.n, ante: { ...e.ante }, mode: 'chipEV', labels: positionLabels(e.n), push: e.push.map(decodeRow), call: e.call.map(decodeRow),
-    pushGaps: e.pushGaps, callGaps: e.callGaps,
-  };
+  const n = e?.n;
+  if (!Number.isInteger(n) || n < 2 || n > 9) throw new Error('bad chart table size');
+  if (!e.ante || !['none', 'bb', 'classic'].includes(e.ante.type) || !(e.ante.amount >= 0)) throw new Error('bad chart ante');
+  if (!Array.isArray(e.push) || e.push.length !== n - 1 || !Array.isArray(e.call) || e.call.length !== n - 1) throw new Error('bad chart row count');
+  const call = e.call.map((row, k) => {
+    if (!Array.isArray(row) || row.length !== n) throw new Error('bad chart row count');
+    return row.map((r, j) => {
+      if (j > k) return decodeRow(r);
+      if (r !== null) throw new Error('bad chart row count');
+      return null;
+    });
+  });
+  return { n, ante: { type: e.ante.type, amount: e.ante.amount }, mode: 'chipEV', labels: positionLabels(n), push: e.push.map(decodeRow), call };
 }
 
-/** Setups shipped precomputed (qa/scripts/gen-nash-charts.ts → nash-charts.json). */
-export const SHIPPED_SETUPS: ChartSetup[] = [9, 8].flatMap((n) => [
-  { n, ante: { type: 'none' as const, amount: 0 } },
-  { n, ante: { type: 'bb' as const, amount: 1 } },
-  { n, ante: { type: 'classic' as const, amount: 0.125 } },
-]);
+/** The method parameters a chart file must have been built with (else it is stale and rejected). */
+export const chartFileHeader = (): Omit<ChartFile, 'chart'> => ({
+  grid: { min: CHART_MIN, max: CHART_MAX, step: CHART_STEP }, eps: CHART_EPS, target: CHART_TARGET,
+});
+
+export const encodeChartFile = (c: NashChart): ChartFile => ({ ...chartFileHeader(), chart: encodeChart(c) });
+
+/** Decodes a chart file, checking that it was built with the current grid, band and target. */
+export function decodeChartFile(f: ChartFile): NashChart {
+  const h = chartFileHeader();
+  if (!f || f.grid?.min !== h.grid.min || f.grid?.max !== h.grid.max || f.grid?.step !== h.grid.step || f.eps !== h.eps || f.target !== h.target) {
+    throw new Error('chart file built with other parameters');
+  }
+  return decodeChart(f.chart);
+}
+
+/** File name (without .json) of a setup's chart under src/lib/nash-charts/. */
+export const chartFileName = (s: ChartSetup): string => `nash-${s.n}-${s.ante.type}-${s.ante.amount}`;
+
+/** The standard antes of the chart view. */
+export const STANDARD_ANTES: ChartSetup['ante'][] = [{ type: 'none', amount: 0 }, { type: 'bb', amount: 1 }, { type: 'classic', amount: 0.125 }];
+
+/**
+ * Setups shipped precomputed (qa/scripts/gen-nash-charts.ts → src/lib/nash-charts/*.json, one lazy chunk each): every
+ * table size × standard ante, plus heads-up with a 10% ante. Only other ante amounts are computed on demand.
+ */
+export const SHIPPED_SETUPS: ChartSetup[] = [
+  ...[9, 8, 7, 6, 2].flatMap((n) => STANDARD_ANTES.map((ante) => ({ n, ante: { ...ante } }))),
+  { n: 2, ante: { type: 'classic', amount: 0.1 } },
+];
 
 export const isShipped = (s: ChartSetup): boolean => SHIPPED_SETUPS.some((x) => chartKey(x) === chartKey(s));
+
+/** Discrete colour scale of the chart view (cool = short stacks only, hot = played deep); upper bounds in bb. */
+export const CHART_BINS: { max: number; color: string; label: string }[] = [
+  { max: 3, color: '#34506e', label: '1–3' },
+  { max: 5, color: '#2f7391', label: '3.5–5' },
+  { max: 8, color: '#2c8c7a', label: '5.5–8' },
+  { max: 12, color: '#4f9a3c', label: '8.5–12' },
+  { max: 16, color: '#a8932a', label: '12.5–16' },
+  { max: CHART_MAX, color: '#c4672b', label: `16.5–${CHART_MAX}` },
+  { max: CHART_PLUS, color: '#c93c3c', label: `${CHART_MAX}+` },
+];
+
+/** Cell colour of a value: values above CHART_PLUS get the last bin, 0 / negative / NaN the empty cell (QA B-4 R-5). */
+export const chartColor = (v: number): string =>
+  (v > 0 ? (CHART_BINS.find((b) => v <= b.max) ?? CHART_BINS[CHART_BINS.length - 1]).color : 'var(--cell)');

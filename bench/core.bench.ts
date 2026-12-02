@@ -150,7 +150,9 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
   }
 }
 
-// --- B-4 Nash chart: on-demand generation (39 chipEV solves, 1..20bb) for a non-shipped setup and the worst shipped one --
+// --- B-4 Nash chart: generation (39 chipEV solves, 1..20bb, at CHART_TARGET), sequential in one thread. Every standard
+// setup is shipped since the B-4 fix; on demand (other ante amounts, same cost per table size) the browser splits the
+// stacks over chartPoolSize() workers (3 on 4 cores), see app.nashChart.onDemand.*.
 {
   const m = withTies(loadEquityMatrix(matrixData as EquityMatrixData), tieData as TieMatrixData);
   const cases: [string, Parameters<typeof buildNashChart>[1]][] = [
@@ -159,7 +161,7 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
     ['nashChart.build.9max.bb', { n: 9, ante: { type: 'bb', amount: 1 } }],
   ];
   for (const [id, setup] of cases) {
-    // One run each (a chart is 39 solves, ~5-16 s): the median of a single sample, no warm-up beyond the matrix tables.
+    // One run each (a chart is 39 solves, ~17-50 s): the median of a single sample, no warm-up beyond the matrix tables.
     record({ id, value: timeMs(() => buildNashChart(m, setup), 1, 0), unit: 'ms', better: 'lower', note: `${CHART_GRID.length} grid stacks` });
   }
 }

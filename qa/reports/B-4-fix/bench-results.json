@@ -1,0 +1,894 @@
+[
+  {
+    "id": "evaluator.7card",
+    "value": 5040861.983366468,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "checksum 2"
+  },
+  {
+    "id": "equity.2way.hand-vs-range",
+    "value": 1378318.4118419883,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "50000 samples, 36.3 ms"
+  },
+  {
+    "id": "equity.6way.ranges",
+    "value": 316207.783296482,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "20000 samples, 63.2 ms"
+  },
+  {
+    "id": "pushfold.matrix.load",
+    "value": 3.849351999999726,
+    "unit": "ms",
+    "better": "lower",
+    "note": "169x169 + blocking weights"
+  },
+  {
+    "id": "pushfold.matrix.retained",
+    "value": 0.09636688232421875,
+    "unit": "MB",
+    "better": "lower",
+    "note": "needs --expose-gc"
+  },
+  {
+    "id": "pushfold.solve.5bb",
+    "value": 962.0449140000001,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.10bb",
+    "value": 812.5708299999997,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.20bb",
+    "value": 854.1028879999994,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.40bb",
+    "value": 1007.9966060000006,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "payouts.generate.top20.N10",
+    "value": 0.0043150000001332955,
+    "unit": "ms",
+    "better": "lower",
+    "note": "3 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100",
+    "value": 0.0034130000003642635,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20 places"
+  },
+  {
+    "id": "payouts.generate.top20.N1000",
+    "value": 0.02461600000060571,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 places"
+  },
+  {
+    "id": "payouts.generate.top20.N10000",
+    "value": 0.2643470000002708,
+    "unit": "ms",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100000",
+    "value": 1.530267999998614,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.json.size.N10000",
+    "value": 0.349609375,
+    "unit": "KB",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "settings.validate.N10000",
+    "value": 0.08003199999984645,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N10000",
+    "value": 0.0025789999999688007,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N10000",
+    "value": 0.0830019999993965,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N10000",
+    "value": 0.03419000000030792,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.json.size.N100000",
+    "value": 0.3515625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.validate.N100000",
+    "value": 0.3965149999985442,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N100000",
+    "value": 0.0014510000000882428,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N100000",
+    "value": 0.3859679999986838,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N100000",
+    "value": 0.3643919999994978,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "payouts.parsePaste.10k-lines",
+    "value": 2.8615739999986545,
+    "unit": "ms",
+    "better": "lower",
+    "note": "128 KB text, per keystroke"
+  },
+  {
+    "id": "icm.malmuthHarville.N3",
+    "value": 0.028315999999904307,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact subset DP"
+  },
+  {
+    "id": "icm.malmuthHarville.N6",
+    "value": 0.03633399999853282,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact subset DP"
+  },
+  {
+    "id": "icm.malmuthHarville.N9",
+    "value": 0.21468000000095344,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact subset DP"
+  },
+  {
+    "id": "icm.finalTable.N9.payouts20000",
+    "value": 0.7516660000001139,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20000 places, slice(0, 9)"
+  },
+  {
+    "id": "icm.exact.N16",
+    "value": 6.591207999999824,
+    "unit": "ms",
+    "better": "lower",
+    "note": "2^16 states"
+  },
+  {
+    "id": "icm.largeField.approx.N1000",
+    "value": 57.66614400000253,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Monte Carlo 1000 samples, max std err 0.0433% of pool"
+  },
+  {
+    "id": "icm.tableField.N9.left1000",
+    "value": 3.4783580000002985,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact, 2^9 x 150 states"
+  },
+  {
+    "id": "icm.tableField.N9.left5000",
+    "value": 24.10052600000199,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact, 2^9 x 1500 states"
+  },
+  {
+    "id": "icm.tableField.N9.left50000",
+    "value": 31.712186999997357,
+    "unit": "ms",
+    "better": "lower",
+    "note": "merged, 15000 paid"
+  },
+  {
+    "id": "icm.bfMatrix.N9",
+    "value": 2.0622910000020056,
+    "unit": "ms",
+    "better": "lower",
+    "note": "final table, 73 evaluations"
+  },
+  {
+    "id": "icm.report.N9.bubble151",
+    "value": 149.5131650000003,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1000 entries, 150 paid"
+  },
+  {
+    "id": "icm.report.N9.bubble1501",
+    "value": 93.15836900000068,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10k entries, 1500 paid"
+  },
+  {
+    "id": "icm.report.N10.matrixBoundary256",
+    "value": 158.07022100000177,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10 seats, 266 left, 256 paid: matrix under the work budget"
+  },
+  {
+    "id": "icm.report.N8.realistic.bubble101",
+    "value": 272.31937200000175,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1000 entries top10, 101 left, 3 field groups"
+  },
+  {
+    "id": "icm.report.N8.realistic.bubble1501",
+    "value": 129.53236300000208,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10k entries, 1501 left, 3 field groups (over budget: merged to 1 group, labelled)"
+  },
+  {
+    "id": "icm.report.N9.left50000",
+    "value": 159.46849199999997,
+    "unit": "ms",
+    "better": "lower",
+    "note": "100k entries, 15000 paid"
+  },
+  {
+    "id": "multiway.solve.9max.chipEV",
+    "value": 375.6258860000016,
+    "unit": "ms",
+    "better": "lower",
+    "note": "910 CFR+ iterations, exploitability 0.0079bb"
+  },
+  {
+    "id": "multiway.solve.9max.chipEV.pko",
+    "value": 1302.4264399999993,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1550 CFR+ iterations, exploitability 0.0041bb"
+  },
+  {
+    "id": "multiway.solve.9max.icm.bubble151",
+    "value": 1882.5248199999987,
+    "unit": "ms",
+    "better": "lower",
+    "note": "660 CFR+ iterations, exploitability 0.0063bb"
+  },
+  {
+    "id": "multiway.solve.9max.icm.pko.bubble1501",
+    "value": 925.5402020000038,
+    "unit": "ms",
+    "better": "lower",
+    "note": "540 CFR+ iterations, exploitability 0.0085bb"
+  },
+  {
+    "id": "multiway.solve.9max.icm.pko.perSeat.left100k",
+    "value": 3504.995554000001,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1070 CFR+ iterations, exploitability 0.0059bb"
+  },
+  {
+    "id": "nashChart.build.6max.none",
+    "value": 16857.937159,
+    "unit": "ms",
+    "better": "lower",
+    "note": "39 grid stacks"
+  },
+  {
+    "id": "nashChart.build.7max.bb",
+    "value": 33293.095283999995,
+    "unit": "ms",
+    "better": "lower",
+    "note": "39 grid stacks"
+  },
+  {
+    "id": "nashChart.build.9max.bb",
+    "value": 58129.77266199999,
+    "unit": "ms",
+    "better": "lower",
+    "note": "39 grid stacks"
+  },
+  {
+    "id": "bundle.IcmTab.js.raw",
+    "value": 15.025390625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.IcmTab.js.gzip",
+    "value": 5.6435546875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.NashChart.js.raw",
+    "value": 17.0498046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.NashChart.js.gzip",
+    "value": 6.8818359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.SolverTab.js.raw",
+    "value": 19.732421875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.SolverTab.js.gzip",
+    "value": 7.748046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.TournamentSettingsDrawer.js.raw",
+    "value": 10.5888671875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.TournamentSettingsDrawer.js.gzip",
+    "value": 3.6015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.chartWorker.js.raw",
+    "value": 22.708984375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.chartWorker.js.gzip",
+    "value": 9.9677734375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-matrix.js.raw",
+    "value": 83.2890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-matrix.js.gzip",
+    "value": 37.1728515625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-ties.js.raw",
+    "value": 50.830078125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-ties.js.gzip",
+    "value": 19.9501953125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.js.raw",
+    "value": 10.90625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.js.gzip",
+    "value": 5.052734375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.2.js.raw",
+    "value": 2.796875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.2.js.gzip",
+    "value": 1.423828125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.js.raw",
+    "value": 177.5693359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.js.gzip",
+    "value": 59.298828125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.css.raw",
+    "value": 5.359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.css.gzip",
+    "value": 1.859375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-bb-1.js.raw",
+    "value": 0.8837890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-bb-1.js.gzip",
+    "value": 0.5361328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-classic-0.1.js.raw",
+    "value": 0.9736328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-classic-0.1.js.gzip",
+    "value": 0.6083984375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-classic-0.125.js.raw",
+    "value": 0.9677734375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-classic-0.125.js.gzip",
+    "value": 0.6015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-none-0.js.raw",
+    "value": 0.9365234375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-none-0.js.gzip",
+    "value": 0.6005859375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-bb-1.js.raw",
+    "value": 5.85546875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-bb-1.js.gzip",
+    "value": 2.541015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-classic-0.125.js.raw",
+    "value": 6.03515625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-classic-0.125.js.gzip",
+    "value": 2.658203125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-none-0.js.raw",
+    "value": 6.359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-none-0.js.gzip",
+    "value": 2.6318359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-bb-1.js.raw",
+    "value": 7.7529296875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-bb-1.js.gzip",
+    "value": 3.1171875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-classic-0.125.js.raw",
+    "value": 7.875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-classic-0.125.js.gzip",
+    "value": 3.1689453125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-none-0.js.raw",
+    "value": 8.4248046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-none-0.js.gzip",
+    "value": 3.212890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-bb-1.js.raw",
+    "value": 9.9326171875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-bb-1.js.gzip",
+    "value": 3.720703125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-classic-0.125.js.raw",
+    "value": 9.896484375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-classic-0.125.js.gzip",
+    "value": 3.755859375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-none-0.js.raw",
+    "value": 10.68359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-none-0.js.gzip",
+    "value": 3.748046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-bb-1.js.raw",
+    "value": 12.2666015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-bb-1.js.gzip",
+    "value": 4.318359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-classic-0.125.js.raw",
+    "value": 12.3076171875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-classic-0.125.js.gzip",
+    "value": 4.41796875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-none-0.js.raw",
+    "value": 13.1884765625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-none-0.js.gzip",
+    "value": 4.2919921875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.pushfoldMulti.js.raw",
+    "value": 11.8251953125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.pushfoldMulti.js.gzip",
+    "value": 5.3994140625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.worker.js.raw",
+    "value": 5.8505859375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.worker.js.gzip",
+    "value": 2.7802734375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "app.firstLoad.tti",
+    "value": 88.9000000001397,
+    "unit": "ms",
+    "better": "lower",
+    "note": "nav start → header rendered"
+  },
+  {
+    "id": "app.firstLoad.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Trainer.tti",
+    "value": 50.9000000001397,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Trainer.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Ranges.tti",
+    "value": 45,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Ranges.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Equity.tti",
+    "value": 46.300000000046566,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Equity.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.PushFoldSolver.tti",
+    "value": 26.4000000001397,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.PushFoldSolver.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.ICM.tti",
+    "value": 25.899999999906868,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.ICM.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.worker.startup",
+    "value": 8.599999999860302,
+    "unit": "ms",
+    "better": "lower",
+    "note": "new Worker → first reply"
+  },
+  {
+    "id": "app.pushfold.coldSolve",
+    "value": 832.7999999998137,
+    "unit": "ms",
+    "better": "lower",
+    "note": "HU 10bb, incl. matrix chunk"
+  },
+  {
+    "id": "app.pushfoldMulti.coldSolve",
+    "value": 831.8999999999069,
+    "unit": "ms",
+    "better": "lower",
+    "note": "8-max PKO 10bb, incl. pushfoldMulti chunk"
+  },
+  {
+    "id": "app.pushfoldMulti.icm100k.sliderTbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "ICM mode, 100k field: 10 slider ticks"
+  },
+  {
+    "id": "app.pushfoldMulti.icm100k.solve",
+    "value": 1317.3000000000466,
+    "unit": "ms",
+    "better": "lower",
+    "note": "ICM, 100k field top20, uniform stacks, warm matrix"
+  },
+  {
+    "id": "app.nashChart.open",
+    "value": 62.199999999953434,
+    "unit": "ms",
+    "better": "lower",
+    "note": "8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells"
+  },
+  {
+    "id": "app.nashChart.open.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.nashChart.switch",
+    "value": 48.60000000009313,
+    "unit": "ms",
+    "better": "lower",
+    "note": "opener button click → grid re-rendered (median of 7)"
+  },
+  {
+    "id": "app.nashChart.switch.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "7 opener switches"
+  },
+  {
+    "id": "app.nashChart.hover.max",
+    "value": 10,
+    "unit": "ms",
+    "better": "lower",
+    "note": "worst of 169 hovers, event → re-render committed"
+  },
+  {
+    "id": "app.nashChart.hover.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "hover sweep over 169 cells"
+  },
+  {
+    "id": "app.nashChart.onDemand.6max",
+    "value": 5897.300000000047,
+    "unit": "ms",
+    "better": "lower",
+    "note": "6-max BB ante 0.5bb (not shipped), 39 solves in the chart worker pool (cold workers)"
+  },
+  {
+    "id": "app.nashChart.onDemand.6max.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.settings.drawerOpen",
+    "value": 63.60000000009313,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.settings.type100k.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "6 keystrokes, top20"
+  },
+  {
+    "id": "app.settings.storage100k",
+    "value": 0.3515625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "localStorage value"
+  },
+  {
+    "id": "app.firstLoad.tti.saved100k",
+    "value": 61.300000000046566,
+    "unit": "ms",
+    "better": "lower",
+    "note": "reload with 100k-field settings saved"
+  },
+  {
+    "id": "app.icm.result.field100k",
+    "value": 124,
+    "unit": "ms",
+    "better": "lower",
+    "note": "ICM tab click → bubble-factor heatmap, 100k field top20 (cold worker)"
+  },
+  {
+    "id": "app.icm.result.field100k.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  }
+]
