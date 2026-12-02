@@ -104,7 +104,7 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
   await openers(page).nth(0).click();
   const colours = await page.locator('.nc-grid .nc-cell').evaluateAll((cs) => cs.map((c) => [c.querySelector('.nc-val').textContent, getComputedStyle(c).backgroundColor]));
   const byVal = {};
-  for (const [v, bg] of colours) { const b = v.replace('*', ''); const bin = b === '—' ? '—' : b === '20+' ? '20+' : +b <= 3 ? 'a' : +b <= 5 ? 'b' : +b <= 8 ? 'c' : +b <= 12 ? 'd' : +b <= 16 ? 'e' : 'f'; (byVal[bin] ??= new Set()).add(bg); }
+  for (const [v, bg] of colours) { const b = v.replaceAll('*', ''); const bin = b === '—' ? '—' : b === '20+' ? '20+' : +b <= 3 ? 'a' : +b <= 5 ? 'b' : +b <= 8 ? 'c' : +b <= 12 ? 'd' : +b <= 16 ? 'e' : 'f'; (byVal[bin] ??= new Set()).add(bg); }
   const binsOk = Object.values(byVal).every((s) => s.size === 1) && new Set(Object.values(byVal).map((s) => [...s][0])).size === Object.keys(byVal).length;
   rec('colour: one distinct colour per bin (incl. "—")', binsOk, JSON.stringify(Object.fromEntries(Object.entries(byVal).map(([k, s]) => [k, [...s]]))));
   const legend = await page.locator('.nc-legend').textContent();
