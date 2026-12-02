@@ -35,3 +35,40 @@ export function compute<T>(req: Req): Promise<T> {
     worker.postMessage({ ...req, id });
   });
 }
+
+export type ComputeOutcome<T> = { result: T; error?: undefined } | { result?: undefined; error: string };
+
+const channels = new Map<string, { busy: boolean; latest: number; next: (() => void) | null }>();
+let lastToken = 0;
+
+/**
+ * Latest-only requests on a channel (e.g. live recomputation while the user types): at most one request is in flight
+ * per channel; a call made while one is running waits and replaces any request still waiting; `onDone` is only called
+ * for the channel's latest call, results of superseded calls are dropped. Returns a cancel function (drops the result
+ * of this call, or removes it if it is still waiting).
+ */
+export function computeLatest<T>(channel: string, req: Req, onDone: (r: ComputeOutcome<T>) => void): () => void {
+  let ch = channels.get(channel);
+  if (!ch) channels.set(channel, (ch = { busy: false, latest: 0, next: null }));
+  const c = ch;
+  const token = ++lastToken;
+  c.latest = token;
+  const send = () => {
+    c.busy = true;
+    compute<T>(req)
+      .then((result): ComputeOutcome<T> => ({ result }), (e): ComputeOutcome<T> => ({ error: (e as Error).message }))
+      .then((r) => {
+        c.busy = false;
+        if (c.latest === token) onDone(r);
+        const next = c.next;
+        c.next = null;
+        next?.();
+      });
+  };
+  if (c.busy) c.next = send;
+  else send();
+  return () => {
+    if (c.latest === token) c.latest = 0;
+    if (c.next === send) c.next = null;
+  };
+}

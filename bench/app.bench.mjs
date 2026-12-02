@@ -51,13 +51,13 @@ const INIT = () => {
 };
 const tbtSince = (page, t0) => page.evaluate((t) => window.__lt.filter((e) => e.start >= t).reduce((a, e) => a + Math.max(0, e.dur - 50), 0), t0);
 
-const TABS = ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver'];
+const TABS = ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver', 'ICM'];
 
 async function main() {
   await waitForServer();
   const browser = await chromium.launch();
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
-  const workerStart = [], solveCold = [], drawerOpen = [], keyTbt = [], bigLoad = [];
+  const workerStart = [], solveCold = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
   let bigStorageKB = 0;
 
   for (let run = 0; run < RUNS; run++) {
@@ -125,6 +125,14 @@ async function main() {
     await page.locator('button.settings-btn').waitFor();
     bigLoad.push(await page.evaluate(() => performance.now()));
 
+    // B-2 ICM tab with the 100k-field settings (cold worker + icm chunk + equity and bubble-factor matrix for the
+    // table against 49,992 others, 20,000 paid places): click → heatmap shown, and main-thread blocking meanwhile.
+    const t4 = await page.evaluate(() => performance.now());
+    await page.locator('nav button', { hasText: 'ICM' }).click();
+    await page.locator('.bf-matrix').waitFor({ timeout: 60000 });
+    icmBig.push((await page.evaluate(() => performance.now())) - t4);
+    icmBigTbt.push(await tbtSince(page, t4));
+
     if (errors.length) console.warn('page errors:', errors);
     await ctx.close();
   }
@@ -143,6 +151,8 @@ async function main() {
   record({ id: 'app.settings.type100k.tbt', value: median(keyTbt), unit: 'ms', better: 'lower', note: '6 keystrokes, top20' });
   record({ id: 'app.settings.storage100k', value: bigStorageKB, unit: 'KB', better: 'lower', note: 'localStorage value' });
   record({ id: 'app.firstLoad.tti.saved100k', value: median(bigLoad), unit: 'ms', better: 'lower', note: 'reload with 100k-field settings saved' });
+  record({ id: 'app.icm.result.field100k', value: median(icmBig), unit: 'ms', better: 'lower', note: 'ICM tab click → bubble-factor heatmap, 100k field top20 (cold worker)' });
+  record({ id: 'app.icm.result.field100k.tbt', value: median(icmBigTbt), unit: 'ms', better: 'lower' });
 
   mkdirSync(join(ROOT, 'bench/results'), { recursive: true });
   writeFileSync(join(ROOT, 'bench/results/app.json'), JSON.stringify(results, null, 2));

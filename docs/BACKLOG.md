@@ -5,20 +5,19 @@ Priority rule: high-severity bugs first; the user asked for a harder, richer tra
 Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go are deferred (not Phase 2).
 
 ## Next
-### B-1 Tournament settings model + settings panel
-- **Story:** As an MTT player I pick my tournament format once and every tool (ICM, solver, study, drills) uses it.
+### B-2 ICM engine + bubble factors + ICM calculator tab
+- **Story:** As an MTT player I enter the stacks at my table (plus the rest of the field) and see each player's $EV under ICM and how much risk each all-in carries (bubble factors).
 - **Acceptance criteria**
-  1. `src/lib/tournament.ts`: typed `TournamentSettings` (tableSize 2|6|7|8|9, ante: 'bb'|'classic'|'none' + amount, eventType: 'freezeout'|'reentry'|'pko'|'ko'|'satellite'|'sng', speed, fieldSize, payouts: number[] (fractions summing to 1) or seats for satellite, stage, bounty settings for PKO/KO, open size).
-  2. Site presets (GG, PokerStars, WPT/ACR, Live) + payout presets (top 10/12.5/15/20%, winner-heavy/flat, satellite seats, custom paste). Default = GG, 8-max, BB ante 1bb, PKO.
-  3. Validation (payouts sum to 1 ±1e-6, table size vs stacks, bounty ≥ 0) with Vietnamese error messages.
-  4. Settings panel UI (header button/drawer) — persists to localStorage; when logged in also to Supabase table `tournament_settings` (one row per user, RLS own-row, idempotent migration appended to schema.sql).
-  5. Unit tests for presets, validation, serialization round-trip.
-- **Out of scope:** using the settings in solvers (next items).
+  1. `src/lib/icm.ts` (pure, tested): `icmEquity(stacks, payouts)` Malmuth–Harville, exact via memoised subset DP (never enumerates permutations), `payouts.slice(0, n)`; large n: seeded Monte Carlo finishing-order sampling with an error estimate; "table + rest of field" (others aggregated by average stack) when playersLeft > stacks at the table, approximation documented; `bubbleFactor(stacks, payouts, i, j)` + `riskPremium`; results in fraction of pool and buy-ins; PKO bounty value shown separately; input validation (positive stacks, payouts non-increasing, sum ≤ 1).
+  2. Tests: textbook values (5000/3000/2000, 50/30/20), brute-force permutation check for n ≤ 6, symmetry, sum = sum(payouts[0..n)), monotonic in stack, chip-leader bubble factor < short stack's, Monte Carlo within tolerance of exact for n = 9, n = 10 exact < 50 ms.
+  3. ICM tab (Vietnamese UI): prefilled from tournament settings, editable stacks (bb or chips), per player chips %, $EV % of pool, $EV in buy-ins, bubble-factor heatmap between seats, model assumptions stated; computed in the Web Worker.
+  4. bench/: real ICM benchmarks + budgets replacing the `pending` placeholders.
+  5. qa/scripts/smoke.cjs covers the ICM tab; docs/PARITY.md ICM row → 🟡.
+- **Out of scope:** FGS / future-game simulation, ICM inside the push/fold solver (B-3), chipEV vs ICM comparison (B-5).
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |
 |---|---|---|---|---|---|
-| B-2 | ICM engine (Malmuth–Harville exact for ≤ 10 players with memoised subsets; Monte Carlo/approx for big fields) + bubble factors + ICM calculator tab | feature | roadmap | high | 2 |
 | B-3 | 8/9-max push/fold solver with antes: first-in shove + call-off from every seat, chipEV and ICM modes, PKO bounty EV; per-seat stacks | feature | roadmap | high | 2 |
 | B-4 | Nash chart view: max stack (bb) to shove/call per hand per position | feature | roadmap | med | 2 |
 | B-5 | Study view: settings + position + stack → shove/call grid, range %, EV per hand, chipEV vs ICM side by side | feature | roadmap | high | 2 |
@@ -34,6 +33,7 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | T-9 | Trainer: custom saved/shareable drills | feature | user + docs/TRAINER.md | med | 3 |
 | B-16 | Custom payouts: clearing the paste box shows no error and Save keeps the old table (T-10, B-1 verify) | bug | QA B-1 | low | — |
 | B-17 | Payout preview rounds tiny paid share to 0.00% (show <0.01%) (T-11) | polish | QA B-1 | low | — |
+| B-18 | ICM: exact multi-group field model for very large bubbles (e.g. 10k entries, 1,501 left) — currently falls back to one average group (labelled), short stack $EV ~7% low | feature | QA B-2 fixer | med | 2 |
 | B-7 | rangeToString exports freq < 0.005 as 0.00 (lost on re-import) | bug | QA r1 O-1 | low | — |
 | B-8 | parseFreq accepts 0x1 / 0b1 / 1e0 | bug | QA r1 O-2 | low | — |
 | B-9 | Range-parse and equity errors are in English | polish | QA r1 O-3 | low | — |
@@ -48,3 +48,4 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | ID | Title | PR/commit |
 |---|---|---|
 | — | QA round 1 fixes, exact equity matrix, QA + improvement agents | merge 33ad6cd |
+| B-1 | Tournament settings model + settings panel | PR #12 |

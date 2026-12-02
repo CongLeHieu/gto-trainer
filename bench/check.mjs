@@ -15,12 +15,18 @@ const results = ['core', 'app'].flatMap((n) => {
 });
 const budgets = read(join(ROOT, 'bench/budgets.json')).budgets;
 
-// Previous = most recently modified qa/reports/<other round>/bench-results.json
+// Previous = BENCH_PREV=<round> if set, else the most recently modified qa/reports/<other round>/bench-results.json.
+// A fresh checkout gives every report the same mtime, so ties fall back to the greatest round name
+// (B-1-simplify > B-1-fix > B-1); set BENCH_PREV when that is not the round to compare with.
 const reports = join(ROOT, 'qa/reports');
-const prevFile = readdirSync(reports)
-  .filter((d) => d !== round && existsSync(join(reports, d, 'bench-results.json')))
-  .map((d) => join(reports, d, 'bench-results.json'))
-  .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+const prevFile = process.env.BENCH_PREV
+  ? join(reports, process.env.BENCH_PREV, 'bench-results.json')
+  : readdirSync(reports)
+    .filter((d) => d !== round && existsSync(join(reports, d, 'bench-results.json')))
+    .map((d) => ({ d, f: join(reports, d, 'bench-results.json') }))
+    // Compare round names, not paths: with the '/bench-results.json' suffix 'B-2/…' sorts above 'B-2-fix/…'.
+    .sort((a, b) => statSync(b.f).mtimeMs - statSync(a.f).mtimeMs || (a.d < b.d ? 1 : a.d > b.d ? -1 : 0))[0]?.f;
+if (prevFile && !existsSync(prevFile)) throw new Error(`BENCH_PREV: ${prevFile} not found`);
 const prev = new Map(prevFile ? read(prevFile).map((r) => [r.id, r.value]) : []);
 
 let failed = 0;

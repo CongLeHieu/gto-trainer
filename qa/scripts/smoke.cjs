@@ -1,5 +1,5 @@
 // Headless smoke test of every tab. Usage: node qa/scripts/smoke.cjs [baseUrl]
-// Expects `npx vite preview --port 4173` to be running.
+// Expects `npx vite preview --port 4173` to be running (or pass another base URL).
 const { chromium } = require('playwright');
 
 const BASE = process.argv[2] || 'http://localhost:4173/';
@@ -295,8 +295,44 @@ async function tab(page, name) {
   const s30 = await solveAt(30);
   rec('solver: 30bb input clamped to 20bb max', s30.h3[0].includes('(20bb)') && /20/.test(s30.label), `push ${s30.push}% call ${s30.call}%; ${s30.ev}`);
 
+  // ---------------- ICM ----------------
+  await tab(page, 'ICM');
+  await page.waitForSelector('.bf-matrix', { timeout: 30000 });
+  const icmRows = page.locator('.icm-table tbody tr:not(.muted)');
+  const seats = await icmRows.count();
+  rec('icm: prefilled from settings (8-max default)', seats === 8 && (await page.getByLabel('Số người còn lại').inputValue()) !== '', `${seats} seats`);
+  const evPct = async () => (await page.locator('.icm-table td.eqc').allTextContents()).map((x) => parseFloat(x));
+  const waitIcm = async () => {
+    await page.waitForFunction(() => !/Đang tính/.test(document.querySelector('.icm-status')?.textContent || ''), null, { timeout: 30000 });
+    await page.waitForTimeout(50);
+  };
+  await page.getByLabel('Số người còn lại').fill('3');
+  await page.getByLabel('Xoá ghế 8').click();
+  for (let i = 7; i > 3; i--) await page.getByLabel(`Xoá ghế ${i}`).click();
+  await page.getByLabel('Stack ghế 1').fill('50');
+  await page.getByLabel('Stack ghế 2').fill('30');
+  await page.getByLabel('Stack ghế 3').fill('20');
+  await waitIcm();
+  let ev = await evPct();
+  rec('icm: 3 seats, $EV ordered by stack', ev.length === 3 && ev[0] > ev[1] && ev[1] > ev[2], ev.join(' / '));
+  const bfText = await page.locator('.bf-matrix tbody tr').nth(2).locator('td').first().textContent();
+  const bfLeader = await page.locator('.bf-matrix tbody tr').nth(0).locator('td').nth(2).textContent();
+  rec('icm: short stack bubble factor vs leader > leader vs short', parseFloat(bfText) > parseFloat(bfLeader) && parseFloat(bfLeader) >= 1, `BF(3 vs 1)=${bfText}, BF(1 vs 3)=${bfLeader}`);
+  await page.getByLabel('Stack ghế 2').fill('0');
+  await waitIcm();
+  rec('icm: invalid stack shows error, no results', (await page.locator('.panel .error').count()) > 0 && (await page.locator('.bf-matrix').count()) === 0);
+  await page.getByLabel('Stack ghế 2').fill('30');
+  await page.getByLabel('Đơn vị stack').selectOption('chips');
+  await waitIcm();
+  const chipStack = await page.getByLabel('Stack ghế 1').inputValue();
+  const ev2 = await evPct();
+  rec('icm: bb -> chips keeps $EV (scale invariant)', chipStack === '50000' && ev2.join() === ev.join(), `${chipStack}; ${ev2.join(' / ')}`);
+  await page.getByRole('button', { name: 'Lấy lại từ thiết lập giải' }).click();
+  await waitIcm();
+  rec('icm: reset to settings restores the table', (await icmRows.count()) === 8 && (await page.locator('.bf-matrix').count()) === 1);
+
   // Tab switching back and forth keeps app alive
-  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver', 'Trainer']) await tab(page, t);
+  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver', 'ICM', 'Trainer']) await tab(page, t);
   rec('tabs: switching all tabs no crash', (await page.locator('h2').count()) === 1);
 
   rec('no pageerror / console errors', errors.length === 0, errors.join(' | '));

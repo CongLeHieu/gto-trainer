@@ -10,6 +10,7 @@ Webapp học poker theo hướng GTO (kiểu GTO Wizard, bản tối giản). M�
 | **Ranges** | Ma trận 13×13, tô range bằng chuột với brush tần suất, import/export dạng text (`22+, A2s+, AJo+, A5o:0.5`), lưu range vào DB. |
 | **Equity** | Equity Monte Carlo cho 2–6 người chơi, bài cụ thể hoặc range, có board. |
 | **Push/Fold Solver** | Solver Nash heads-up push/fold (SB shove/fold vs BB call/fold) với stack tuỳ chọn, dùng ma trận equity 169×169 + fictitious play. |
+| **ICM** | Máy tính ICM (Malmuth–Harville): stack từng ghế (bb hoặc chip) + phần còn lại của sân theo stack trung bình, bảng trả thưởng từ thiết lập giải → % chip, $EV (% pool và buy-in), bounty PKO tách riêng, heatmap bubble factor giữa các ghế. |
 
 > Range preset RFI là range xấp xỉ, không phải output solver chính xác — có thể thay bằng range của bạn.
 
@@ -57,6 +58,7 @@ src/lib/evaluator.ts   bộ đánh giá bài 5–7 lá
 src/lib/hands.ts       169 hand class, parser range
 src/lib/equity.ts      equity Monte Carlo (có card removal)
 src/lib/pushfold.ts    solver Nash push/fold
+src/lib/icm.ts         ICM Malmuth–Harville (DP tập con chính xác, sân gộp, Monte Carlo), bubble factor
 src/lib/presets.ts     range RFI preset
 src/lib/worker.ts      Web Worker chạy phần tính toán nặng
 src/lib/db.ts          Supabase client

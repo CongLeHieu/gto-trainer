@@ -1,0 +1,499 @@
+[
+  {
+    "id": "evaluator.7card",
+    "value": 7004885.662578643,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "checksum 2"
+  },
+  {
+    "id": "equity.2way.hand-vs-range",
+    "value": 1927015.223381724,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "50000 samples, 25.9 ms"
+  },
+  {
+    "id": "equity.6way.ranges",
+    "value": 292091.9208601472,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "20000 samples, 68.5 ms"
+  },
+  {
+    "id": "pushfold.matrix.load",
+    "value": 4.209785999999895,
+    "unit": "ms",
+    "better": "lower",
+    "note": "169x169 + blocking weights"
+  },
+  {
+    "id": "pushfold.matrix.retained",
+    "value": 0.1288909912109375,
+    "unit": "MB",
+    "better": "lower",
+    "note": "needs --expose-gc"
+  },
+  {
+    "id": "pushfold.solve.5bb",
+    "value": 867.6950820000002,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.10bb",
+    "value": 815.5323110000008,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.20bb",
+    "value": 863.855931,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.40bb",
+    "value": 801.1609869999993,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "payouts.generate.top20.N10",
+    "value": 0.00522600000113016,
+    "unit": "ms",
+    "better": "lower",
+    "note": "3 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100",
+    "value": 0.004005000000688597,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20 places"
+  },
+  {
+    "id": "payouts.generate.top20.N1000",
+    "value": 0.027353000001312466,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 places"
+  },
+  {
+    "id": "payouts.generate.top20.N10000",
+    "value": 0.2809509999988222,
+    "unit": "ms",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100000",
+    "value": 2.597939999999653,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.json.size.N10000",
+    "value": 0.349609375,
+    "unit": "KB",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "settings.validate.N10000",
+    "value": 0.10010099999999511,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N10000",
+    "value": 0.0024800000010145595,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N10000",
+    "value": 0.09272599999894737,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N10000",
+    "value": 0.04082600000037928,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.json.size.N100000",
+    "value": 0.3515625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.validate.N100000",
+    "value": 0.4158159999988129,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N100000",
+    "value": 0.001623000000108732,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N100000",
+    "value": 0.40362199999981385,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N100000",
+    "value": 0.415393999999651,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "payouts.parsePaste.10k-lines",
+    "value": 3.3156639999997424,
+    "unit": "ms",
+    "better": "lower",
+    "note": "128 KB text, per keystroke"
+  },
+  {
+    "id": "icm.malmuthHarville.N3",
+    "value": 0.03316400000039721,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact subset DP"
+  },
+  {
+    "id": "icm.malmuthHarville.N6",
+    "value": 0.03865899999982503,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact subset DP"
+  },
+  {
+    "id": "icm.malmuthHarville.N9",
+    "value": 0.2413169999999809,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact subset DP"
+  },
+  {
+    "id": "icm.finalTable.N9.payouts20000",
+    "value": 0.9055309999985184,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20000 places, slice(0, 9)"
+  },
+  {
+    "id": "icm.exact.N16",
+    "value": 7.493403000000399,
+    "unit": "ms",
+    "better": "lower",
+    "note": "2^16 states"
+  },
+  {
+    "id": "icm.largeField.approx.N1000",
+    "value": 62.4518079999998,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Monte Carlo 1000 samples, max std err 0.0433% of pool"
+  },
+  {
+    "id": "icm.tableField.N9.left1000",
+    "value": 3.522123000000647,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact, 2^9 x 150 states"
+  },
+  {
+    "id": "icm.tableField.N9.left5000",
+    "value": 27.82027299999936,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact, 2^9 x 1500 states"
+  },
+  {
+    "id": "icm.tableField.N9.left50000",
+    "value": 38.49875299999985,
+    "unit": "ms",
+    "better": "lower",
+    "note": "merged, 15000 paid"
+  },
+  {
+    "id": "icm.bfMatrix.N9",
+    "value": 2.363100000000486,
+    "unit": "ms",
+    "better": "lower",
+    "note": "final table, 73 evaluations"
+  },
+  {
+    "id": "icm.report.N9.bubble151",
+    "value": 146.58295699999871,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1000 entries, 150 paid"
+  },
+  {
+    "id": "icm.report.N9.bubble1501",
+    "value": 112.21744200000103,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10k entries, 1500 paid"
+  },
+  {
+    "id": "icm.report.N10.matrixBoundary256",
+    "value": 183.34168599999975,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10 seats, 266 left, 256 paid: matrix under the work budget"
+  },
+  {
+    "id": "icm.report.N8.realistic.bubble101",
+    "value": 329.65629199999967,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1000 entries top10, 101 left, 3 field groups"
+  },
+  {
+    "id": "icm.report.N8.realistic.bubble1501",
+    "value": 166.97543199999927,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10k entries, 1501 left, 3 field groups (over budget: merged to 1 group, labelled)"
+  },
+  {
+    "id": "icm.report.N9.left50000",
+    "value": 193.529978999999,
+    "unit": "ms",
+    "better": "lower",
+    "note": "100k entries, 15000 paid"
+  },
+  {
+    "id": "bundle.IcmTab.js.raw",
+    "value": 16.7724609375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.IcmTab.js.gzip",
+    "value": 6.2724609375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.TournamentSettingsDrawer.js.raw",
+    "value": 10.5888671875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.TournamentSettingsDrawer.js.gzip",
+    "value": 3.6015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-matrix.js.raw",
+    "value": 83.2890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-matrix.js.gzip",
+    "value": 37.1728515625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.js.raw",
+    "value": 10.8310546875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.js.gzip",
+    "value": 4.9736328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.js.raw",
+    "value": 178.12890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.js.gzip",
+    "value": 59.4638671875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.css.raw",
+    "value": 4.5966796875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.css.gzip",
+    "value": 1.625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.worker.js.raw",
+    "value": 5.0146484375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.worker.js.gzip",
+    "value": 2.44140625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "app.firstLoad.tti",
+    "value": 85.29999999981374,
+    "unit": "ms",
+    "better": "lower",
+    "note": "nav start → header rendered"
+  },
+  {
+    "id": "app.firstLoad.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Trainer.tti",
+    "value": 37.60000000009313,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Trainer.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Ranges.tti",
+    "value": 56.10000000009313,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Ranges.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Equity.tti",
+    "value": 35.799999999813735,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Equity.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.PushFoldSolver.tti",
+    "value": 24.700000000186265,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.PushFoldSolver.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.ICM.tti",
+    "value": 31.5,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.ICM.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.worker.startup",
+    "value": 8.199999999720603,
+    "unit": "ms",
+    "better": "lower",
+    "note": "new Worker → first reply"
+  },
+  {
+    "id": "app.pushfold.coldSolve",
+    "value": 824.0999999996275,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10bb, incl. matrix chunk"
+  },
+  {
+    "id": "app.settings.drawerOpen",
+    "value": 36.5,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.settings.type100k.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "6 keystrokes, top20"
+  },
+  {
+    "id": "app.settings.storage100k",
+    "value": 0.3515625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "localStorage value"
+  },
+  {
+    "id": "app.firstLoad.tti.saved100k",
+    "value": 54.799999999813735,
+    "unit": "ms",
+    "better": "lower",
+    "note": "reload with 100k-field settings saved"
+  },
+  {
+    "id": "app.icm.result.field100k",
+    "value": 111.3000000002794,
+    "unit": "ms",
+    "better": "lower",
+    "note": "ICM tab click → bubble-factor heatmap, 100k field top20 (cold worker)"
+  },
+  {
+    "id": "app.icm.result.field100k.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  }
+]
