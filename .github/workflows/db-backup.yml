@@ -28,5 +28,5 @@ jobs:
           gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" --symmetric --cipher-algo AES256 -o db.dump.gpg db.dump
           rm db.dump
       - if: steps.s.outputs.ok == '1'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: 'db-backup-${{ github.run_id }}', path: db.dump.gpg, retention-days: 30 }
