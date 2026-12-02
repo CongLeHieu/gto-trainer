@@ -22,9 +22,20 @@ const { results, record } = createRecorder();
 // --- Bundle sizes per chunk (hash stripped from the id so runs are comparable) ------------------
 const OUT_DIR = 'bench/results/dist';
 const assets = join(ROOT, OUT_DIR, 'assets');
+// Rollup can emit several chunks with the same name (B-3: icm.ts is split into a main-thread chunk with the field
+// helpers and the worker's full icm chunk). Same-name chunks are ordered by size: the biggest keeps the plain id,
+// the others get `.2`, `.3`... (e.g. bundle.icm.2.js) so ids stay unique and comparable between runs.
+const byName = new Map();
 for (const f of readdirSync(assets).sort()) {
-  const buf = readFileSync(join(assets, f));
   const name = f.replace(/-[A-Za-z0-9_-]{8}(\.\w+)$/, '$1');
+  if (!byName.has(name)) byName.set(name, []);
+  byName.get(name).push(f);
+}
+const chunkFiles = [...byName].flatMap(([name, fs]) => fs
+  .sort((a, b) => statSync(join(assets, b)).size - statSync(join(assets, a)).size)
+  .map((f, i) => [f, i ? name.replace(/(\.\w+)$/, `.${i + 1}$1`) : name]));
+for (const [f, name] of chunkFiles) {
+  const buf = readFileSync(join(assets, f));
   record({ id: `bundle.${name}.raw`, value: statSync(join(assets, f)).size / 1024, unit: 'KB', better: 'lower' });
   record({ id: `bundle.${name}.gzip`, value: gzipSync(buf).length / 1024, unit: 'KB', better: 'lower' });
 }
@@ -60,7 +71,7 @@ async function main() {
   await waitForServer();
   const browser = await chromium.launch();
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
-  const workerStart = [], solveCold = [], multiCold = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
+  const workerStart = [], solveCold = [], multiCold = [], sliderTbt = [], icmSolveBig = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
   let bigStorageKB = 0;
 
   for (let run = 0; run < RUNS; run++) {
@@ -144,6 +155,22 @@ async function main() {
     icmBig.push((await page.evaluate(() => performance.now())) - t4);
     icmBigTbt.push(await tbtSince(page, t4));
 
+    // B-3 multiway push/fold, ICM mode with the 100k-field settings: main-thread blocking while the stack slider is
+    // moved (each tick rebuilds the solver game: realisticField + solverField + JSON key), then the solve itself.
+    await page.locator('nav button', { hasText: PF_TAB }).click();
+    await page.getByRole('button', { name: /Nhiều người/ }).click();
+    await page.getByLabel('Mô hình EV').selectOption('icm');
+    const slider = page.locator('#pf-uniform');
+    await slider.focus();
+    const t5 = await page.evaluate(() => performance.now());
+    for (let i = 0; i < 10; i++) await slider.press('ArrowLeft');
+    await page.waitForTimeout(100);
+    sliderTbt.push(await tbtSince(page, t5));
+    const t6 = await page.evaluate(() => performance.now());
+    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.locator('.pf-summary', { hasText: 'ICM' }).waitFor({ timeout: 60000 });
+    icmSolveBig.push((await page.evaluate(() => performance.now())) - t6);
+
     if (errors.length) console.warn('page errors:', errors);
     await ctx.close();
   }
@@ -159,6 +186,8 @@ async function main() {
   record({ id: 'app.worker.startup', value: median(workerStart), unit: 'ms', better: 'lower', note: 'new Worker → first reply' });
   record({ id: 'app.pushfold.coldSolve', value: median(solveCold), unit: 'ms', better: 'lower', note: 'HU 10bb, incl. matrix chunk' });
   record({ id: 'app.pushfoldMulti.coldSolve', value: median(multiCold), unit: 'ms', better: 'lower', note: '8-max PKO 10bb, incl. pushfoldMulti chunk' });
+  record({ id: 'app.pushfoldMulti.icm100k.sliderTbt', value: median(sliderTbt), unit: 'ms', better: 'lower', note: 'ICM mode, 100k field: 10 slider ticks' });
+  record({ id: 'app.pushfoldMulti.icm100k.solve', value: median(icmSolveBig), unit: 'ms', better: 'lower', note: 'ICM, 100k field top20, uniform stacks, warm matrix' });
   record({ id: 'app.settings.drawerOpen', value: median(drawerOpen), unit: 'ms', better: 'lower' });
   record({ id: 'app.settings.type100k.tbt', value: median(keyTbt), unit: 'ms', better: 'lower', note: '6 keystrokes, top20' });
   record({ id: 'app.settings.storage100k', value: bigStorageKB, unit: 'KB', better: 'lower', note: 'localStorage value' });
