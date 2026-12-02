@@ -72,6 +72,7 @@ async function main() {
   const browser = await chromium.launch();
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
   const workerStart = [], solveCold = [], multiCold = [], sliderTbt = [], icmSolveBig = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
+  const stTti = [], stSolve = [], stTbt = [], stCompare = [], stCompareTbt = [];
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   let bigStorageKB = 0;
 
@@ -125,6 +126,29 @@ async function main() {
     await page.getByRole('button', { name: 'Solve', exact: true }).click();
     await page.locator('.pf-summary').waitFor({ timeout: 30000 });
     multiCold.push((await page.evaluate(() => performance.now())) - t1m);
+
+    // B-5 Study tab (measured on its own, not in the tab loop: it auto-solves in the shared worker, which would delay the
+    // solves above): tab → content (StudyTab chunk cold), → first grid (default spot, chipEV 10bb, study chunk in the
+    // worker, warm matrix), TBT; then the chipEV ↔ ICM comparison (one more solve: ICM) → diff grid.
+    {
+      const t = await page.evaluate(() => performance.now());
+      await page.locator('nav button', { hasText: 'Study' }).click();
+      await page.waitForFunction(() => document.querySelector('nav button.active')?.textContent === 'Study' && document.querySelector('main')?.children.length > 0);
+      stTti.push((await page.evaluate(() => performance.now())) - t);
+      await page.waitForSelector('.st-grid', { timeout: 60000 });
+      stSolve.push((await page.evaluate(() => performance.now())) - t);
+      await page.waitForTimeout(200);
+      stTbt.push(await tbtSince(page, t));
+      const tc = await page.evaluate(() => performance.now());
+      await page.getByRole('button', { name: 'So sánh chipEV ↔ ICM' }).click();
+      await page.waitForSelector('.st-diff', { timeout: 60000 });
+      await page.waitForFunction(() => !document.querySelector('.study-spot [role=status]'));
+      stCompare.push((await page.evaluate(() => performance.now())) - tc);
+      await page.waitForTimeout(200);
+      stCompareTbt.push(await tbtSince(page, tc));
+      await page.getByRole('button', { name: 'Một lời giải' }).click();
+      await page.locator('nav button', { hasText: PF_TAB }).click();
+    }
 
     // B-4 Nash chart view (default settings 8-max BB ante = shipped chart): open (NashChart + nash-charts chunks cold)
     // → 169-cell grid; re-render on every opener switch; hover sweep over all 169 cells (each hover re-renders the
@@ -249,6 +273,11 @@ async function main() {
   record({ id: 'app.pushfoldMulti.coldSolve', value: median(multiCold), unit: 'ms', better: 'lower', note: '8-max PKO 10bb, incl. pushfoldMulti chunk' });
   record({ id: 'app.pushfoldMulti.icm100k.sliderTbt', value: median(sliderTbt), unit: 'ms', better: 'lower', note: 'ICM mode, 100k field: 10 slider ticks' });
   record({ id: 'app.pushfoldMulti.icm100k.solve', value: median(icmSolveBig), unit: 'ms', better: 'lower', note: 'ICM, 100k field top20, uniform stacks, warm matrix' });
+  record({ id: 'app.tab.Study.tti', value: median(stTti), unit: 'ms', better: 'lower', note: 'StudyTab chunk cold → tab content' });
+  record({ id: 'app.study.firstSolve', value: median(stSolve), unit: 'ms', better: 'lower', note: 'tab click → first grid: default spot (8-max PKO, chipEV 10bb, BTN open), study chunk cold in the worker' });
+  record({ id: 'app.study.firstSolve.tbt', value: median(stTbt), unit: 'ms', better: 'lower' });
+  record({ id: 'app.study.compareIcm', value: median(stCompare), unit: 'ms', better: 'lower', note: 'chipEV ↔ ICM: chipEV cached + one ICM solve (mid stage) → diff grid' });
+  record({ id: 'app.study.compareIcm.tbt', value: median(stCompareTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
   record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });

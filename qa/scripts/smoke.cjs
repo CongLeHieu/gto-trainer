@@ -388,6 +388,77 @@ async function tab(page, name) {
   await page.getByLabel('Shove khi được fold tới').check();
   await page.getByRole('button', { name: 'Nhiều người (theo thiết lập giải)' }).click();
 
+  // ---------------- Study (B-5) ----------------
+  await tab(page, 'Study');
+  const stIdle = () => page.waitForFunction(() => !document.querySelector('.study-spot [role=status]') && !document.querySelector('.study-results .warn'), null, { timeout: 120000 });
+  await page.waitForSelector('.st-grid', { timeout: 60000 });
+  await stIdle();
+  const stTitle = async () => (await page.locator('h3.st-title').textContent()).trim();
+  const stCell = (l) => page.locator('.st-grid').first().locator('.st-cell', { has: page.locator('.st-hand', { hasText: new RegExp(`^${l}$`) }) });
+  rec('study: default spot solves (hero from settings, open shove 10bb chipEV, 169 cells)',
+    /shove khi được fold tới — 10bb — chipEV/.test(await stTitle()) && (await page.locator('.st-grid').first().locator('.st-cell').count()) === 169, await stTitle());
+  rec('study: range summary (% hands, combos, mixed)', /\d+\.\d% tay shove \([\d.]+\/1326 combo\).*hỗn hợp/.test(await page.locator('.st-summary').first().textContent()), await page.locator('.st-summary').first().textContent());
+  await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
+  await stIdle();
+  await stCell('AA').hover();
+  {
+    const d = await page.locator('.st-detail').textContent();
+    rec('study: hover shows frequency, EV of each action, EV diff, equity when called', /AA \(6 combo\)/.test(d) && /100%/.test(d) && /\+[\d.]+bb/.test(d) && /Equity khi bị call/.test(d) && /P\(bị call\)/.test(d), d.slice(0, 160));
+  }
+  await page.getByRole('group', { name: 'Lọc tay bài' }).getByRole('button', { name: 'Đôi (pairs)' }).click();
+  rec('study: pairs filter dims the 156 non-pairs', (await page.locator('.st-grid').first().locator('.st-cell.st-dim').count()) === 156);
+  {
+    // B-5 fix P-5: only hands within the borderline threshold; none → an explicit "no borderline hand" message.
+    const bl = await page.locator('.st-borderline tbody tr td:first-child').allTextContents();
+    const none = await page.locator('.st-borderline').getByText(/Không có tay nào sát ngưỡng/).count();
+    rec('study: borderline hands panel (filtered to pairs)', (await page.locator('.st-borderline').count()) === 1 && (bl.length > 0 ? bl.every((x) => /^([2-9TJQKA])\1$/.test(x.trim())) : none === 1), bl.join(' ') || 'none within threshold');
+  }
+  await page.getByRole('group', { name: 'Lọc tay bài' }).getByRole('button', { name: 'Tất cả' }).click();
+  await page.getByRole('radio', { name: /Facing shove/ }).check();
+  await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
+  await page.getByLabel('Người shove').selectOption({ label: 'SB' });
+  await stIdle();
+  rec('study: facing shove node (BB call vs SB)', /^BB call vs SB shove/.test(await stTitle()), await stTitle());
+  await stCell('A2o').hover();
+  rec('study: call node detail shows equity vs the shover range', /Equity vs range SB/.test(await page.locator('.st-detail').textContent()));
+  await page.getByRole('button', { name: 'So sánh chipEV ↔ ICM' }).click();
+  await page.waitForSelector('.st-diff', { timeout: 120000 });
+  await stIdle();
+  {
+    const sub = await page.locator('h3.st-sub').allTextContents();
+    rec('study: chipEV ↔ ICM side by side + diff grid', sub.length === 3 && /chipEV/.test(sub[0]) && /ICM/.test(sub[1]) && (await page.locator('.st-diff .st-cell').count()) === 169, sub.join(' | '));
+    const ex = await page.locator('.st-explain').textContent();
+    rec('study: bubble factor / risk premium + explanation', /BB vs SB\s*[\d.]+\s*\+[\d.]+%/.test(ex) && /Bubble factor =/.test(ex), ex.slice(0, 120));
+    await stCell('A2o').hover();
+    const det = await page.locator('.st-detail').textContent();
+    rec('study: ICM EVs in % prize pool and buy-ins', /% pool = [\d.]+ buy-in/.test(det), det.slice(0, 200));
+  }
+  // B-5 fix R-6: the bounty comparison needs per-seat stacks (uniform stacks: everyone covers everyone).
+  rec('study: bounty comparison disabled with uniform stacks (explained)', (await page.getByRole('button', { name: 'So sánh có ↔ không bounty' }).isDisabled())
+    && (await page.locator('.study-spot').getByText(/cần stack từng ghế/).count()) === 1);
+  await page.locator('button.settings-btn').click();
+  {
+    const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    await d.locator('label.field', { hasText: 'Stack từng ghế' }).locator('input, textarea').first().fill('12, 30, 8, 15, 20, 10, 25, 18');
+    await d.getByRole('button', { name: 'Lưu' }).click();
+    await d.waitFor({ state: 'detached' });
+  }
+  await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
+  await page.getByRole('button', { name: 'So sánh có ↔ không bounty' }).click();
+  await page.waitForSelector('.st-diff', { timeout: 120000 });
+  await stIdle();
+  rec('study: PKO event: with ↔ without bounty comparison (per-seat stacks)', /chipEV \+ bounty/.test((await page.locator('h3.st-sub').allTextContents()).join()) && /Ảnh hưởng của bounty/.test(await page.locator('.st-explain').textContent()));
+  await page.locator('button.settings-btn').click();
+  {
+    const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    await d.locator('label.field', { hasText: 'Stack từng ghế' }).locator('input, textarea').first().fill('');
+    await d.getByRole('button', { name: 'Lưu' }).click();
+    await d.waitFor({ state: 'detached' });
+  }
+  rec('study: per-seat stacks removed → "Mọi người cùng stack" checked again (T-1)', await page.getByRole('radio', { name: /Mọi người cùng stack/ }).isChecked());
+  await page.getByRole('button', { name: 'Một lời giải' }).click();
+  await page.getByRole('radio', { name: /Open shove/ }).check();
+
   // ---------------- ICM ----------------
   await tab(page, 'ICM');
   await page.waitForSelector('.bf-matrix', { timeout: 30000 });
@@ -425,7 +496,7 @@ async function tab(page, name) {
   rec('icm: reset to settings restores the table', (await icmRows.count()) === 8 && (await page.locator('.bf-matrix').count()) === 1);
 
   // Tab switching back and forth keeps app alive
-  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM', 'Trainer']) await tab(page, t);
+  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM', 'Trainer']) await tab(page, t);
   rec('tabs: switching all tabs no crash', (await page.locator('h2').count()) === 1);
 
   rec('no pageerror / console errors', errors.length === 0, errors.join(' | '));

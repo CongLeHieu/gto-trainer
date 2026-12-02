@@ -5,20 +5,20 @@ Priority rule: high-severity bugs first; the user asked for a harder, richer tra
 Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go are deferred (not Phase 2).
 
 ## Next
-### B-4 Nash chart view: max stack (bb) to shove / call per hand per position
-- **Story:** As an MTT player I want the classic "Nash chart" for my table: for each position and hand, the largest stack (bb) at which the hand is a shove when folded to, and the largest stack at which the BB calls a shove from a given opener — readable at a glance, without running a solve for each stack.
+### B-5 Study view: settings + position + stack → shove/call grid, range %, EV per hand, chipEV vs ICM side by side
+- **Story:** As an MTT player I want one place to study a short-stack spot of my tournament like a commercial study browser: pick the spot, see the strategy per hand with its EVs, and see how ICM and bounties change it.
 - **Acceptance criteria**
-  1. `src/lib/nashChart.ts` (pure, tested): for a setup (seat count, ante, chipEV; ICM optional only if cheap) solve the multiway game (`solveMultiPushFold`) on a uniform-stack grid 1..20bb step 0.5; per opener and class the largest grid stack with shove frequency ≥ 0.5 (opener chart) and the largest with BB call frequency ≥ 0.5 vs that opener (call chart). Monotonicity assumption documented; non-monotone classes report the max stack and are flagged; "20+" when shoved/called at every grid point.
-  2. Precomputed charts (qa/scripts/gen-nash-charts.ts) for 9-max and 8-max × no ante / BB ante 1bb / classic 12.5%, chipEV, shipped as a small lazily loaded static JSON (169 values per position, quantised to 0.5bb). Other settings: computed on demand in the worker with progress, cancelable (AbortSignal), cached.
-  3. UI: third view "Nash chart" in the Push/Fold tab: table size / ante (default from tournament settings), opener chart or "Call vs <opener>", 13×13 grid with the bb value per cell, colour scale by stack, legend, hover / tap shows the hand's value. Vietnamese, mobile friendly.
-  4. Tests: chart values consistent with direct solves at sample stacks (value ≥ S ⇔ freq ≥ 0.5 at S, grid tolerance); AA = "20+" for all positions; HU chart matches the HU solver.
-  5. Bench budgets for on-demand chart generation; qa/scripts/smoke.cjs covers the view; docs/PARITY.md push/fold Nash chart row.
-- **Out of scope:** ICM / PKO charts (payout-dependent, not cheap: use the solver view), callers other than the BB, non-uniform stacks.
+  1. Spot picker on a new top-level tab "Study": tournament settings (table size, ante, stage/payouts, field, PKO) with quick overrides — hero position, effective stack (1–20bb uniform or the settings' per-seat stacks), node "Open shove (folded to hero)" or "Facing shove from <position>" (hero calls / folds).
+  2. Results solved in the worker (solveMultiPushFold with action EVs, cached): 13×13 action grid (shove/fold or call/fold) with frequency colouring and mixed cells; per-hand detail on hover/tap (frequency, EV of each action, EV difference in bb — ICM also % prize pool and buy-ins —, equity vs the opponent's range); range summary (% hands, combos, pure/mixed counts, EV vs always folding); filters (pairs, suited, offsuit, broadways, Ax) and a "borderline hands" panel sorted by |EV difference|.
+  3. "So sánh chipEV ↔ ICM": both grids + a diff grid (hands that change action), bubble factor / risk premium of the hero's confrontations (icm.ts) and a short explanation.
+  4. PKO / KO events: with vs without bounty compared the same way.
+  5. Pure logic in src/lib/study.ts with unit tests; UI in src/components/StudyTab.tsx (lazyRetry chunk); heavy work in the worker via computeLatest + AbortSignal.
+  6. qa/scripts/smoke.cjs covers the tab; docs/PARITY.md Study rows; bench budgets for the new chunk and a study solve.
+- **Out of scope:** deeper stacks / raise-fold trees (Phase 3), multiway all-ins (one-caller model as B-3), saving studied spots.
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |
 |---|---|---|---|---|---|
-| B-5 | Study view: settings + position + stack → shove/call grid, range %, EV per hand, chipEV vs ICM side by side | feature | roadmap | high | 2 |
 | B-6 | Tournament drills: shove/fold and call/fold by stage, scored by EV loss (bb and ICM $), boundary-weighted dealing, saved history | feature | roadmap | high | 2 |
 | T-1 | Trainer: EV-loss scoring (bb + grade Best/Correct/Inaccuracy/Mistake/Blunder), using push/fold solver EVs | feature | user + docs/TRAINER.md | high | 2 |
 | T-2 | Trainer: difficulty levels 1–2 (pure hands → boundary hands), adaptive promotion | feature | user + docs/TRAINER.md | high | 2 |
@@ -33,6 +33,8 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-17 | Payout preview rounds tiny paid share to 0.00% (show <0.01%) (T-11) | polish | QA B-1 | low | — |
 | B-18 | ICM: exact multi-group field model for very large bubbles (e.g. 10k entries, 1,501 left) — currently falls back to one average group (labelled), short stack $EV ~7% low | feature | QA B-2 fixer | med | 2 |
 | B-19 | Nash chart: a locally stored computed chart overrides a later-shipped chart for the same setup (skip shipped setups in loadStoredCharts; rewrite storage tests) | bug | code-review B-4 | low | — |
+| B-20 | Study: satellite where all remaining players have seats → ICM break-even/diff meaningless; warn 'ICM không áp dụng' and make reportDiff respect the EV-neutral band; settings should warn seats ≥ players left | bug | QA B-5 verify T-1 | low | — |
+| B-21 | Study: call-node title shows hero stack instead of effective stack with per-seat stacks | polish | QA B-5 verify | low | — |
 | B-7 | rangeToString exports freq < 0.005 as 0.00 (lost on re-import) | bug | QA r1 O-1 | low | — |
 | B-8 | parseFreq accepts 0x1 / 0b1 / 1e0 | bug | QA r1 O-2 | low | — |
 | B-9 | Range-parse and equity errors are in English | polish | QA r1 O-3 | low | — |
@@ -50,3 +52,4 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-1 | Tournament settings model + settings panel | PR #12 |
 | B-2 | ICM engine + bubble factors + ICM calculator tab | PR #14 |
 | B-3 | Multiway push/fold solver (≤ 20bb): shove + call-off from every seat, antes, chipEV / ICM / PKO | PR #17 |
+| B-4 | Nash chart view: max stack to shove / call per hand per position | PR #19 |

@@ -14,6 +14,7 @@ import { icm, icmEquity, bubbleFactorMatrix, icmReport, realisticField } from '.
 import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
+import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
 import { flush, record, retainedMB, timeMs } from './harness';
 import { shippedTieMatrix } from '../tests/helpers';
 
@@ -166,6 +167,27 @@ const tieMatrix = shippedTieMatrix();
     // One run each (a chart is 39 solves, ~17-50 s): the median of a single sample, no warm-up beyond the matrix tables.
     record({ id, value: timeMs(() => buildNashChart(m, setup), 1, 0), unit: 'ms', better: 'lower', note: `${CHART_GRID.length} grid stacks` });
   }
+}
+
+// --- B-5 Study view: the worker's 'study' request without its cache — solve every game of the spot with action EVs, then
+// the node report (equity vs ranges, bubble factors). chipEV ↔ ICM comparison = two solves. 9-max bubble, 1000 entries.
+{
+  const m = tieMatrix;
+  const s = withTableSize(withStage(withFieldSize(sitePreset('gg'), 1000), 'bubble'), 9);
+  const choice = { mode: 'icm' as const, stackSource: 'uniform' as const, uniformBb: 10, pko: true, action: 'call' as const, heroFromBb: 0, openerFromBb: 2 };
+  const cases: [string, Parameters<typeof studyGames>[2]][] = [['study.solve.9max.icm.pko.bubble', 'none'], ['study.compare.9max.chipEV-icm.pko.bubble', 'icm']];
+  for (const [id, compare] of cases) {
+    const sp = studyGames(s, choice, compare);
+    const run = () => sp.games.map((g) => studyReport(m, g.game, solveMultiPushFold(m, g.game, STUDY_SOLVE), sp.node));
+    record({ id, value: timeMs(run, 3, 1), unit: 'ms', better: 'lower', note: `${sp.games.length} solve(s) + node report, BB vs BTN` });
+  }
+  const g = studyGames(s, choice, 'none');
+  const res = solveMultiPushFold(m, g.games[0].game, STUDY_SOLVE);
+  record({ id: 'study.report.9max.icm.cached', value: timeMs(() => studyReport(m, g.games[0].game, res, g.node), 5, 1), unit: 'ms', better: 'lower', note: 'node report from a cached solve (switching hero / node)' });
+  // B-5 perf review: worst node for the report = UTG open (8 confrontation bubble factors; since the B-5 fix read from one
+  // bubbleFactorMatrix cached per solve, F-1).
+  const utg = { action: 'open' as const, hero: 0, opener: 0 };
+  record({ id: 'study.report.9max.icm.cached.utgOpen', value: timeMs(() => studyReport(m, g.games[0].game, res, utg), 5, 1), unit: 'ms', better: 'lower', note: 'node report from a cached solve, UTG open: 8 bubble factors' });
 }
 
 flush(OUT);

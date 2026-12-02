@@ -70,6 +70,8 @@ interface MultiSolveOptions {
   onProgress?: (done: number, total: number) => void;
   /** Also return the EV margins of every decision against the final strategies (`margins`; Nash charts, B-4). */
   margins?: boolean;
+  /** Also return the EV of every action against the final strategies (`evs`; Study view, B-5). */
+  evs?: boolean;
 }
 
 /**
@@ -81,6 +83,28 @@ interface MultiSolveOptions {
 export interface MultiMargins {
   push: Float64Array[];
   call: Float64Array[][];
+}
+
+/**
+ * EVs of every action against the final average strategies (Study view, B-5), in the payoff unit (chipEV: final stack in
+ * bb; ICM: share of the prize pool; PKO bounty value included), per class: push[k] = EV(shove) of opener k, pushFold[k] =
+ * EV(fold) of k (same for every hand: the value of the later sub-games); call[k][j] / callFold[k][j] = EV(call) /
+ * EV(fold) of seat j facing k's shove (card removal vs k's range; [] for j ≤ k; NaN for a forced caller, who has no
+ * decision; one shared read-only array). Typed arrays handed over from the sub-game solves (no copies). `chipValue`: payoff units per bb at this table (1 in chipEV), the unit of the margins / exploitability.
+ * `pushRaw` / `callRaw`: the unrounded average strategies (the published `push` / `call` are rounded to 3 decimals; a
+ * call of 0.9996 published as 1 would make a node look unreachable or reachable by rounding, QA B-5 P-2).
+ * `outcome[k][j]` = [utility of j when j beats k, when k beats j, when they tie] (payoff units, bounty included; [] for
+ * j ≤ k): the break-even equity of j's call (QA B-5 P-3).
+ */
+export interface MultiEvs {
+  push: Float64Array[];
+  pushFold: number[];
+  call: Float64Array[][];
+  callFold: Float64Array[][];
+  chipValue: number;
+  pushRaw: Float64Array[];
+  callRaw: Float64Array[][];
+  outcome: number[][][];
 }
 
 export interface MultiPushFoldResult {
@@ -107,12 +131,21 @@ export interface MultiPushFoldResult {
   icmApprox: boolean;
   /** Only with the `margins` option. */
   margins?: MultiMargins;
+  /** Only with the `evs` option. */
+  evs?: MultiEvs;
 }
 
 export const MAX_SEATS = 9;
 export const MAX_STACK_BB = 100;
-const DEFAULT_TARGET = 0.002;
+/** Default exploitability target per opening seat (bb; the Push/Fold tab) and iteration cap per opening seat. */
+export const DEFAULT_TARGET = 0.002;
 const DEFAULT_MAX_ITERATIONS = 1000;
+/**
+ * Tight target (bb per opening seat) and iteration cap of every Nash chart solve (nashChart.ts) and Study solve
+ * (study.ts): 10× tighter than the default, at 0.002 the margins of boundary hands were still off by ~0.01bb.
+ */
+export const CHART_TARGET = 0.0002;
+export const CHART_MAX_ITERATIONS = 3000;
 /**
  * PKO: share of the "onto your own head" part of a won bounty that is counted as value now (QA B-3 P-3). That part is
  * only collected when someone busts you (or when you win the event); 0.5 is a conventional middle between ignoring it
@@ -318,7 +351,7 @@ export function withTies(m: EquityMatrix, data: TieMatrixData): TieEquityMatrix 
 }
 
 /** Per-matrix tables of the solver, built once per matrix object (the worker reuses its TieEquityMatrix). */
-interface MatrixTables {
+export interface MatrixTables {
   /** P(k wins) and P(tie) per class pair: equity = P(win) + P(tie)/2 (tie clamped so both P(win), P(lose) ≥ 0). */
   win: Float64Array;
   tie: Float64Array;
@@ -330,7 +363,7 @@ interface MatrixTables {
 }
 const tablesCache = new WeakMap<TieEquityMatrix, MatrixTables>();
 
-function matrixTables(m: TieEquityMatrix): MatrixTables {
+export function matrixTables(m: TieEquityMatrix): MatrixTables {
   let mt = tablesCache.get(m);
   if (mt) return mt;
   const win = new Float64Array(N * N);
@@ -384,10 +417,14 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   const iterations = new Array<number>(n - 1);
   const mPush: Float64Array[] = new Array(n - 1);
   const mCall: Float64Array[][] = new Array(n - 1);
+  const evs: MultiEvs = {
+    push: new Array(n - 1), pushFold: new Array(n - 1), call: new Array(n - 1), callFold: new Array(n - 1), chipValue,
+    pushRaw: new Array(n - 1), callRaw: new Array(n - 1), outcome: new Array(n - 1),
+  };
   let converged = true;
   let V = P.steal[n - 1]; // value of "folded to seat k + 1" for every player; starts at the BB walk
   for (let k = n - 2; k >= 0; k--) {
-    const r = solveSubgame(k, n, P, V, mt, target * chipValue, maxIt, !!opts.margins);
+    const r = solveSubgame(k, n, P, V, mt, target * chipValue, maxIt, !!opts.margins, !!opts.evs);
     push[k] = Array.from(r.push, round3);
     call[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(r.call[j - k - 1], round3) : []));
     explBy[k] = r.expl / chipValue;
@@ -398,6 +435,17 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
       for (const a of [r.pushMargin, ...cm]) for (let h = 0; h < N; h++) a[h] /= chipValue;
       mPush[k] = r.pushMargin;
       mCall[k] = Array.from({ length: n }, (_, j) => (j > k ? cm[j - k - 1] : new Float64Array(0)));
+    }
+    if (r.evs) {
+      const e = r.evs;
+      const bySeat = (a: Float64Array[]) => Array.from({ length: n }, (_, j) => (j > k ? a[j - k - 1] : EMPTY));
+      evs.push[k] = e.push;
+      evs.pushFold[k] = e.fold;
+      evs.call[k] = bySeat(e.call);
+      evs.callFold[k] = bySeat(e.callFold);
+      evs.pushRaw[k] = r.push;
+      evs.callRaw[k] = bySeat(r.call);
+      evs.outcome[k] = Array.from({ length: n }, (_, j) => (j > k ? [P.jw[k][j][j], P.kw[k][j][j], P.tw[k][j][j]] : []));
     }
     V = r.value;
     opts.onProgress?.(n - k, n);
@@ -417,10 +465,15 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
     n, labels: positionLabels(n), mode: g.mode, forced: P.forced, push, call, reach, exploitabilityBySeat: explBy,
     exploitability: expl, iterations, converged, target, icmApprox: P.icmApprox,
     ...(opts.margins ? { margins: { push: mPush, call: mCall } } : {}),
+    ...(opts.evs ? { evs } : {}),
   };
 }
 
-const round3 = (x: number) => Math.round(x * 1000) / 1000;
+/** Published precision of the strategies (3 decimals). */
+export const round3 = (x: number) => Math.round(x * 1000) / 1000;
+const EMPTY = new Float64Array(0);
+/** EVs of a forced caller (no decision): shared, never written. */
+const NAN_ROW = new Float64Array(N).fill(NaN);
 
 interface SubgameResult {
   push: Float64Array;
@@ -436,12 +489,14 @@ interface SubgameResult {
    */
   pushMargin?: Float64Array;
   callMargin?: Float64Array[];
+  /** Only when asked for: EV of each action (payoff units) vs the result; NaN call EVs for forced callers. */
+  evs?: { push: Float64Array; fold: number; call: Float64Array[]; callFold: Float64Array[] };
 }
 
 /** Solves "folded to k": k shoves or folds, seats k+1..n−1 call or fold (first caller only). */
 function solveSubgame(
   k: number, n: number, P: Payoffs, Vnext: Float64Array, { win, tie, w, wWin, wTie, invRowW }: MatrixTables, target: number, maxIt: number,
-  margins: boolean,
+  margins: boolean, withEvs = false,
 ): SubgameResult {
   const nc = n - 1 - k; // responders k+1..n−1 (index c ↔ seat k+1+c)
   // A[c][h] = P(responder c calls | k holds h), B[c][h] = P(calls and k wins | h), T[c][h] = P(calls and tie | h);
@@ -636,6 +691,14 @@ function solveSubgame(
     r.pushMargin = Float64Array.from(evPush, (e) => e - foldK);
     r.callMargin = Array.from({ length: nc }, (_, c) => (forced[c] ? new Float64Array(N).fill(Infinity) : Float64Array.from(evCall[c], (e, x) => e - foldV[c][x])));
   }
+  if (withEvs) {
+    // evaluate() buffers, not reused after this point: handed over as they are.
+    r.evs = {
+      push: evPush, fold: foldK,
+      call: evCall.map((e, c) => (forced[c] ? NAN_ROW : e)),
+      callFold: foldV.map((f, c) => (forced[c] ? NAN_ROW : f)),
+    };
+  }
   return r;
 }
 
@@ -751,7 +814,7 @@ export const hasSeatStacks = (s: TournamentSettings): boolean => Array.isArray(s
  * The choice actually used: 'settings' without per-seat stacks falls back to uniform stacks, and then PKO is off too
  * (QA B-3 P-2: uniform stacks + PKO = everyone covers everyone, "shove 100%"). Returns `c` itself when it applies.
  */
-export function effectiveChoice(s: TournamentSettings, c: PfChoice): PfChoice {
+export function effectiveChoice<C extends PfChoice>(s: TournamentSettings, c: C): C {
   return c.stackSource === 'settings' && !hasSeatStacks(s) ? { ...c, stackSource: 'uniform', pko: false } : c;
 }
 

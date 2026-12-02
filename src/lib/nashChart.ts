@@ -19,7 +19,9 @@
 //
 // Only chipEV: an ICM / PKO chart depends on the payouts, field and bounties (one chart per tournament state, each ≈ 40
 // ICM solves): the solver view covers those spots.
-import { MultiGame, MultiMargins, positionLabels, solveMultiPushFold, TieEquityMatrix } from './pushfoldMulti';
+import {
+  CHART_MAX_ITERATIONS, CHART_TARGET, MultiGame, MultiMargins, positionLabels, solveMultiPushFold, TieEquityMatrix,
+} from './pushfoldMulti';
 import { N_CLASSES } from './pushfold';
 import type { Ante } from './tournament';
 
@@ -32,12 +34,8 @@ export const CHART_GRID: number[] = Array.from({ length: (CHART_MAX - CHART_MIN)
 export const CHART_PLUS = CHART_MAX + CHART_STEP;
 /** Indifference band (bb per hand): |EV margin| below it = "≈ indifferent" (counted as played). */
 export const CHART_EPS = 0.01;
-/**
- * Solver exploitability target (bb per opening seat) and iteration cap of every chart solve, shipped and on demand.
- * 10× tighter than the solver default: at 0.002 the margins of boundary hands were still off by ~0.01bb.
- */
-export const CHART_TARGET = 0.0002;
-export const CHART_MAX_ITERATIONS = 3000;
+/** Solver exploitability target and iteration cap of every chart solve, shipped and on demand (see pushfoldMulti.ts). */
+export { CHART_MAX_ITERATIONS, CHART_TARGET };
 
 export interface ChartSetup {
   /** Seats at the table (2..9). */
