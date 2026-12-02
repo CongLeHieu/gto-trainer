@@ -1,5 +1,5 @@
 {
-  "_doc": "Budgets per benchmark id (bench/results/*.json). max = upper bound (time/size), min = lower bound (throughput). Measured on the QA container (4 vCPU Xeon 2.1 GHz, Node 22, headless Chromium); baseline B-1 2026-12-01; ICM budgets from B-2 (same container, same day; report budgets widened in the B-2 perf review after 128-210 ms run-to-run spread). Time budgets carry ~1.5x headroom for container noise (observed +-15% run to run); sizes ~1.15x. 'pending' = benchmark to add when the feature exists. Multiway push/fold (B-3) budgets are the spec limits (9-handed chipEV < 3 s, ICM < 8 s); measured values are far below. Nash chart (B-4): on-demand chart = 39 chipEV solves; budgets ~1.5x the measured Node time (6-max ~5 s, 9-max BB ante ~16 s), the UI shows progress and can cancel.",
+  "_doc": "Budgets per benchmark id (bench/results/*.json). max = upper bound (time/size), min = lower bound (throughput). Measured on the QA container (4 vCPU Xeon 2.1 GHz, Node 22, headless Chromium); baseline B-1 2026-12-01; ICM budgets from B-2 (same container, same day; report budgets widened in the B-2 perf review after 128-210 ms run-to-run spread). Time budgets carry ~1.5x headroom for container noise (observed +-15% run to run); sizes ~1.15x. 'pending' = benchmark to add when the feature exists. Multiway push/fold (B-3) budgets are the spec limits (9-handed chipEV < 3 s, ICM < 8 s); measured values are far below. Nash chart (B-4): on-demand chart = 39 chipEV solves; budgets ~1.5x the measured Node time (6-max ~5 s, 9-max BB ante ~16 s), the UI shows progress and can cancel. B-4 perf review: app.nashChart.* (open/switch/hover of the 169-cell chart, on-demand 6-max in the worker); hover.max 25 ms keeps one hover re-render well under a frame + the 50 ms long-task line on slower devices.",
   "budgets": {
     "evaluator.7card": { "min": 4500000 },
     "equity.2way.hand-vs-range": { "min": 1000000 },
@@ -10,7 +10,6 @@
     "pushfold.solve.10bb": { "max": 1400 },
     "pushfold.solve.20bb": { "max": 1400 },
     "pushfold.solve.40bb": { "max": 1400 },
-
     "payouts.generate.top20.N10": { "max": 0.05 },
     "payouts.generate.top20.N100": { "max": 0.05 },
     "payouts.generate.top20.N1000": { "max": 0.2 },
@@ -27,7 +26,6 @@
     "settings.keystroke.N10000": { "max": 1 },
     "settings.keystroke.N100000": { "max": 6 },
     "payouts.parsePaste.10k-lines": { "max": 8 },
-
     "bundle.index.js.raw": { "max": 200 },
     "bundle.index.js.gzip": { "max": 65 },
     "bundle.index.css.raw": { "max": 6 },
@@ -38,7 +36,6 @@
     "bundle.equity-matrix.js.gzip": { "max": 40 },
     "bundle.equity-ties.js.raw": { "max": 60 },
     "bundle.equity-ties.js.gzip": { "max": 24 },
-
     "app.firstLoad.tti": { "max": 300 },
     "app.firstLoad.tbt": { "max": 50 },
     "app.tab.Trainer.tti": { "max": 150 },
@@ -55,7 +52,6 @@
     "app.settings.type100k.tbt": { "max": 50 },
     "app.settings.storage100k": { "max": 500 },
     "app.firstLoad.tti.saved100k": { "max": 300 },
-
     "icm.malmuthHarville.N3": { "max": 0.05 },
     "icm.malmuthHarville.N6": { "max": 0.1 },
     "icm.malmuthHarville.N9": { "max": 0.5 },
@@ -103,6 +99,14 @@
     "bundle.nashChart.js.gzip": { "max": 1.5 },
     "bundle.nash-charts.js.raw": { "max": 20 },
     "bundle.nash-charts.js.gzip": { "max": 6 },
+    "app.nashChart.open": { "max": 150 },
+    "app.nashChart.open.tbt": { "max": 50 },
+    "app.nashChart.switch": { "max": 150 },
+    "app.nashChart.switch.tbt": { "max": 50 },
+    "app.nashChart.hover.max": { "max": 25 },
+    "app.nashChart.hover.tbt": { "max": 50 },
+    "app.nashChart.onDemand.6max": { "max": 12000 },
+    "app.nashChart.onDemand.6max.tbt": { "max": 50 },
     "postflop.iterations": { "pending": true, "min": 0 },
     "postflop.memoryMB": { "pending": true, "max": 512 }
   }
