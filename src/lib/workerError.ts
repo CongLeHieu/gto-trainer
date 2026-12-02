@@ -2,7 +2,8 @@
 // deployment replaced the hashed files) come from the browser in English; the solvers' own validation errors are
 // already Vietnamese.
 
-const LOAD_FAILED = /dynamically imported module|failed to fetch|importing a module script failed|error loading|load failed|networkerror|chunkloaderror/i;
+/** Message of a failed chunk / module load (also used by the error boundary for lazy UI chunks). */
+export const LOAD_FAILED = /dynamically imported module|failed to fetch|importing a module script failed|error loading|load failed|networkerror|chunkloaderror/i;
 
 /**
  * User-facing message for a failed worker request, always with what to do next: `action` is the label of the button

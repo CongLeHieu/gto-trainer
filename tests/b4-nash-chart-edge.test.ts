@@ -2,21 +2,17 @@
 // the EV-margin classification (P-1), lowest-unbroken values with ranges (P-2), every-caller charts (P-6), one file per
 // setup, and the decode validation (R-5).
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
 import {
-  buildNashChart, CHART_BINS, CHART_GRID, CHART_MAX, CHART_PLUS, chartColor, chartFileName, ChartFile, chartGame, chartKey,
-  chartRow, ChartRow, decodeChart, decodeChartFile, EncodedChart, encodeChart, formatChartValue, isShipped, NashChart,
+  buildNashChart, CHART_BINS, CHART_GRID, CHART_MAX, CHART_PLUS, chartColor, chartGame, chartKey,
+  chartRow, ChartRow, decodeChart, EncodedChart, encodeChart, formatChartValue, isShipped, NashChart,
   SHIPPED_SETUPS,
 } from '../src/lib/nashChart';
 import { N_CLASSES } from '../src/lib/pushfold';
 import { HAND_CLASSES } from '../src/lib/hands';
-import { idx, shippedTieMatrix } from './helpers';
+import { idx, shippedChart, shippedChartFile, shippedTieMatrix } from './helpers';
 
-const raw = (key: string): ChartFile => {
-  const s = SHIPPED_SETUPS.find((x) => chartKey(x) === key)!;
-  return JSON.parse(readFileSync(new URL(`../src/lib/nash-charts/${chartFileName(s)}.json`, import.meta.url), 'utf8'));
-};
-const shipped = (key: string): NashChart => decodeChartFile(raw(key));
+const raw = shippedChartFile;
+const shipped = shippedChart;
 const row = (f: (h: number) => number) => Array.from({ length: N_CLASSES }, (_, h) => f(h));
 /** Every chart row of a chart (shove rows, then every caller vs every opener). */
 const rowsOf = (c: NashChart): ChartRow[] => [...c.push, ...c.call.flat().filter((r): r is ChartRow => r !== null)];

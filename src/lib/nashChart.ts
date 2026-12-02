@@ -21,7 +21,7 @@
 // ICM solves): the solver view covers those spots.
 import { MultiGame, MultiMargins, positionLabels, solveMultiPushFold, TieEquityMatrix } from './pushfoldMulti';
 import { N_CLASSES } from './pushfold';
-import type { AnteType } from './tournament';
+import type { Ante } from './tournament';
 
 export const CHART_MIN = 1;
 export const CHART_MAX = 20;
@@ -42,7 +42,7 @@ export const CHART_MAX_ITERATIONS = 3000;
 export interface ChartSetup {
   /** Seats at the table (2..9). */
   n: number;
-  ante: { type: AnteType; amount: number };
+  ante: Ante;
 }
 
 /** Played-stack intervals [from, to] (grid stacks; to = CHART_PLUS: through the last grid stack). */
@@ -68,7 +68,11 @@ export interface NashChart extends ChartSetup {
   call: (ChartRow | null)[][];
 }
 
-export const chartKey = (s: ChartSetup): string => `${s.n}|${s.ante.type}|${s.ante.amount}`;
+/** The setup of a table size and ante: the amount of "no ante" is always 0 (one chart, one key). */
+export const chartSetup = (n: number, ante: Ante): ChartSetup => ({ n, ante: { type: ante.type, amount: ante.type === 'none' ? 0 : ante.amount } });
+
+/** Key of a setup (normalised: "no ante" with any amount is the same chart). */
+export const chartKey = (s: ChartSetup): string => `${s.n}|${s.ante.type}|${s.ante.type === 'none' ? 0 : s.ante.amount}`;
 
 /** The solver game of a chart at one uniform stack. */
 export const chartGame = (s: ChartSetup, stack: number): MultiGame => ({
@@ -123,7 +127,7 @@ export function chartStackSolve(m: TieEquityMatrix, setup: ChartSetup, stack: nu
   return solveMultiPushFold(m, chartGame(setup, stack), { target, maxIterations: CHART_MAX_ITERATIONS, margins: true }).margins!;
 }
 
-export interface BuildChartOptions {
+interface BuildChartOptions {
   grid?: number[];
   /** Called after each grid stack: done = 1..grid.length. */
   onProgress?: (done: number, total: number) => void;
@@ -203,7 +207,7 @@ const decodeValues = (s: unknown): number[] => {
   if (typeof s !== 'string' || s.length !== N_CLASSES) throw new Error('chart row must have 169 values');
   return Array.from(s, (ch) => {
     const i = ALPHABET.indexOf(ch);
-    if (!isChartValue(i * CHART_STEP) || i < 0) throw new Error(`bad chart character ${ch}`);
+    if (!isChartValue(i * CHART_STEP)) throw new Error(`bad chart character ${ch}`);
     return i * CHART_STEP;
   });
 };
@@ -212,8 +216,8 @@ const isClass = (h: unknown): h is number => Number.isInteger(h) && (h as number
 
 function encodeRow(r: ChartRow): EncodedRow {
   const e: EncodedRow = { v: encodeValues(r.values) };
-  if (r.mixed.length) e.m = r.mixed.slice();
-  if (Object.keys(r.islands).length) e.i = Object.fromEntries(Object.entries(r.islands).map(([h, rs]) => [h, rs.map(([a, b]) => [a, b] as [number, number])]));
+  if (r.mixed.length) e.m = r.mixed;
+  if (Object.keys(r.islands).length) e.i = r.islands;
   return e;
 }
 
@@ -229,9 +233,9 @@ function decodeRow(e: unknown): ChartRow {
     const ok = isClass(h) && Array.isArray(rs) && rs.length > 0 && rs.every((x, k) => Array.isArray(x) && x.length === 2
       && isChartValue(x[0]) && isChartValue(x[1]) && x[0] > values[h] && x[0] <= x[1] && (k === 0 || x[0] > rs[k - 1][1]));
     if (!ok) throw new Error(`bad chart ranges for class ${hs}`);
-    islands[h] = rs.map(([a, b]) => [a, b]);
+    islands[h] = rs;
   }
-  return { values, mixed: m.slice(), islands };
+  return { values, mixed: m, islands };
 }
 
 export function encodeChart(c: NashChart): EncodedChart {
@@ -256,16 +260,14 @@ export function decodeChart(e: EncodedChart): NashChart {
 }
 
 /** The method parameters a chart file must have been built with (else it is stale and rejected). */
-export const chartFileHeader = (): Omit<ChartFile, 'chart'> => ({
-  grid: { min: CHART_MIN, max: CHART_MAX, step: CHART_STEP }, eps: CHART_EPS, target: CHART_TARGET,
-});
+const HEADER = { grid: { min: CHART_MIN, max: CHART_MAX, step: CHART_STEP }, eps: CHART_EPS, target: CHART_TARGET } as const;
 
-export const encodeChartFile = (c: NashChart): ChartFile => ({ ...chartFileHeader(), chart: encodeChart(c) });
+export const encodeChartFile = (c: NashChart): ChartFile => ({ ...HEADER, chart: encodeChart(c) });
 
 /** Decodes a chart file, checking that it was built with the current grid, band and target. */
 export function decodeChartFile(f: ChartFile): NashChart {
-  const h = chartFileHeader();
-  if (!f || f.grid?.min !== h.grid.min || f.grid?.max !== h.grid.max || f.grid?.step !== h.grid.step || f.eps !== h.eps || f.target !== h.target) {
+  const g = f?.grid;
+  if (!f || g?.min !== HEADER.grid.min || g.max !== HEADER.grid.max || g.step !== HEADER.grid.step || f.eps !== HEADER.eps || f.target !== HEADER.target) {
     throw new Error('chart file built with other parameters');
   }
   return decodeChart(f.chart);
@@ -275,7 +277,7 @@ export function decodeChartFile(f: ChartFile): NashChart {
 export const chartFileName = (s: ChartSetup): string => `nash-${s.n}-${s.ante.type}-${s.ante.amount}`;
 
 /** The standard antes of the chart view. */
-export const STANDARD_ANTES: ChartSetup['ante'][] = [{ type: 'none', amount: 0 }, { type: 'bb', amount: 1 }, { type: 'classic', amount: 0.125 }];
+export const STANDARD_ANTES: Ante[] = [{ type: 'none', amount: 0 }, { type: 'bb', amount: 1 }, { type: 'classic', amount: 0.125 }];
 
 /**
  * Setups shipped precomputed (qa/scripts/gen-nash-charts.ts → src/lib/nash-charts/*.json, one lazy chunk each): every

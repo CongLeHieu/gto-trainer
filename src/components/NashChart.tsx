@@ -1,25 +1,25 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Dispatch, memo, SetStateAction, useEffect, useMemo, useState } from 'react';
 import { useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
 import { computeChart, chartPoolSize } from '../lib/chartPool';
-import { loadStoredCharts, storeChart } from '../lib/chartStorage';
+import { storedCharts, storeChart } from '../lib/chartStorage';
 import { HAND_CLASSES } from '../lib/hands';
 import {
-  CHART_BINS, CHART_EPS, CHART_GRID, CHART_MAX, CHART_MIN, CHART_PLUS, chartColor, chartKey, ChartRow, ChartSetup,
+  CHART_BINS, CHART_EPS, CHART_GRID, CHART_MAX, CHART_MIN, CHART_PLUS, chartColor, chartKey, ChartRow, chartSetup, ChartSetup,
   formatChartValue, formatRanges, isShipped, NashChart, STANDARD_ANTES,
 } from '../lib/nashChart';
 import { positionLabels } from '../lib/pushfoldMulti';
 import { loadShippedChart } from '../lib/shippedCharts';
-import { ANTE_LABELS, TABLE_SIZES } from '../lib/tournament';
+import { Ante, anteLabel, TABLE_SIZES, tableLabel } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 
-type Ante = ChartSetup['ante'];
 const anteId = (a: Ante) => `${a.type}:${a.amount}`;
-const normAnte = (a: Ante): Ante => ({ type: a.type, amount: a.type === 'none' ? 0 : a.amount });
-const anteText = (a: Ante) => a.type === 'none' ? ANTE_LABELS.none
-  : a.type === 'bb' ? `BB ante ${a.amount}bb` : `Ante cổ điển ${+(a.amount * 100).toFixed(1)}% (${a.amount}bb/người)`;
-const tableText = (n: number) => (n === 2 ? 'heads-up' : `${n}-max`);
+/** Mid-sentence table size ("heads-up", "9-max"). */
+const tableText = (n: number) => tableLabel(n, 'heads-up');
 const FOLLOW = 'follow';
+
+/** Computed charts saved on this device: decoded on first view. */
+const stored = storedCharts();
 
 const store = moduleStore({
   /** null: follow the tournament settings. */
@@ -31,23 +31,17 @@ const store = moduleStore({
   callerFromBb: 0,
   selected: -1,
   /** Loaded / computed charts by chartKey (kept while the view is unmounted; computed ones also in localStorage). */
-  charts: loadStoredCharts(),
-  /** Errors by chartKey: each shown only for its setup, cleared when it is loaded / computed again (QA B-4 R-2 / T-1). */
-  errs: {} as Record<string, string>,
+  charts: {} as Record<string, NashChart>,
+  /** Last error and its setup: shown only for that setup, cleared when it is loaded / computed again (QA B-4 R-2 / T-1). */
+  error: null as { key: string; msg: string } | null,
   /** Bumped by "Tải lại chart": loads the shipped chart again. */
   reload: 0,
-  controller: null as AbortController | null,
-  /** Setup being computed (the user may look at another one meanwhile), its start time and progress. */
-  busySetup: null as ChartSetup | null,
-  startedAt: 0,
-  progress: null as [number, number] | null,
+  /** Chart being computed (the user may look at another setup meanwhile): its controller, start time and progress. */
+  job: null as { ctl: AbortController; setup: ChartSetup; startedAt: number; progress: [number, number] | null } | null,
 });
 
-/** Sets (msg) or clears (null) the error of one setup, leaving the other setups' errors alone. */
-const setErr = (key: string, msg: string | null) => {
-  const { [key]: _, ...errs } = store.get().errs;
-  store.set({ errs: msg === null ? errs : { ...errs, [key]: msg } });
-};
+const addChart = (key: string, c: NashChart) => store.set({ charts: { ...store.get().charts, [key]: c } });
+const clearError = (key: string) => { if (store.get().error?.key === key) store.set({ error: null }); };
 
 /** Seconds per grid stack in one chart worker at the chart target (bench nashChart.build.*: 6-max 17 s, 9-max 58 s / 39), until measured. */
 const secondsPerStack = (n: number) => (n >= 9 ? 1.5 : n === 8 ? 1.15 : n === 7 ? 0.85 : n >= 3 ? 0.45 : 0.05);
@@ -59,50 +53,53 @@ const remainingS = ([done, total]: [number, number], startedAt: number) =>
 export function NashChartView() {
   const settings = useTournamentSettings();
   const st = store.use();
-  const settingsAnte = normAnte(settings.ante);
+  const settingsAnte = chartSetup(settings.tableSize, settings.ante).ante;
   const n = st.n ?? settings.tableSize;
   const ante = st.ante ?? settingsAnte;
-  const setup = useMemo<ChartSetup>(() => ({ n, ante: normAnte(ante) }), [n, ante.type, ante.amount]);
+  const setup = useMemo(() => chartSetup(n, ante), [n, ante.type, ante.amount]);
   const key = chartKey(setup);
-  const chart = st.charts[key];
+  const chart = st.charts[key] ?? stored(key);
   const shipped = isShipped(setup);
-  const busy = st.controller !== null;
+  const { job } = st;
   const labels = positionLabels(n);
   const opener = Math.min(st.opener, n - 2);
   const caller = Math.max(opener + 1, n - 1 - st.callerFromBb);
-  const err = st.errs[key] ?? '';
+  const err = st.error?.key === key ? st.error.msg : '';
 
   useEffect(() => {
     if (chart || !shipped) return;
-    if (store.get().errs[key]) setErr(key, null);
+    clearError(key);
     loadShippedChart(setup).then(
-      (c) => store.set({ charts: { ...store.get().charts, [key]: c } }),
-      (e) => setErr(key, workerErrorMessage((e as Error).message, 'Tải lại chart')),
+      (c) => addChart(key, c),
+      (e) => store.set({ error: { key, msg: workerErrorMessage((e as Error).message, 'Tải lại chart') } }),
     );
   }, [chart, shipped, key, st.reload]);
 
   const compute = () => {
     const ctl = new AbortController();
-    const s = setup, k = key;
-    setErr(k, null);
-    store.set({ controller: ctl, progress: null, busySetup: s, startedAt: performance.now() });
-    computeChart(s, { signal: ctl.signal, onProgress: (d, t) => { if (store.get().controller === ctl) store.set({ progress: [d, t] }); } })
+    clearError(key);
+    store.set({ job: { ctl, setup, startedAt: performance.now(), progress: null } });
+    const update = (j: Partial<NonNullable<typeof job>> | null) => {
+      const cur = store.get().job;
+      if (cur?.ctl === ctl) store.set({ job: j && { ...cur, ...j } });
+    };
+    computeChart(setup, { signal: ctl.signal, onProgress: (d, t) => update({ progress: [d, t] }) })
       .then(
-        (c) => { storeChart(c); store.set({ charts: { ...store.get().charts, [k]: c } }); },
-        (e) => { if (!ctl.signal.aborted) setErr(k, workerErrorMessage((e as Error).message, 'Tính chart')); },
+        (c) => { storeChart(c); addChart(key, c); },
+        (e) => { if (!ctl.signal.aborted) store.set({ error: { key, msg: workerErrorMessage((e as Error).message, 'Tính chart') } }); },
       )
-      .finally(() => { if (store.get().controller === ctl) store.set({ controller: null, progress: null, busySetup: null }); });
+      .finally(() => update(null));
   };
   const abort = () => {
-    st.controller?.abort();
-    store.set({ controller: null, progress: null, busySetup: null });
+    job?.ctl.abort();
+    store.set({ job: null });
   };
 
   // Ante choices (QA B-4 R-4 / T-3): the standard ones, plus the settings' ante and the current one when they are other
   // amounts; "Theo thiết lập giải" goes back to following the settings.
   const antes: Ante[] = [];
   for (const a of [...STANDARD_ANTES, settingsAnte, setup.ante]) if (!antes.some((b) => anteId(b) === anteId(a))) antes.push(a);
-  const busyOther = busy && st.busySetup !== null && chartKey(st.busySetup) !== key;
+  const busyOther = job !== null && chartKey(job.setup) !== key;
 
   return (
     <div>
@@ -117,14 +114,14 @@ export function NashChartView() {
             <select aria-label="Số người ở bàn" value={n}
               onChange={(e) => store.set({ n: e.target.value === FOLLOW ? null : +e.target.value, selected: -1 })}>
               {st.n !== null && <option value={FOLLOW}>Theo thiết lập giải ({tableText(settings.tableSize)})</option>}
-              {TABLE_SIZES.map((t) => <option key={t} value={t}>{t === 2 ? 'Heads-up (2)' : `${t}-max`}</option>)}
+              {TABLE_SIZES.map((t) => <option key={t} value={t}>{tableLabel(t)}</option>)}
             </select>
           </label>
           <label>Ante{' '}
             <select aria-label="Ante" value={anteId(setup.ante)}
               onChange={(e) => store.set({ ante: e.target.value === FOLLOW ? null : antes.find((a) => anteId(a) === e.target.value)! })}>
-              {st.ante !== null && <option value={FOLLOW}>Theo thiết lập giải ({anteText(settingsAnte)})</option>}
-              {antes.map((a) => <option key={anteId(a)} value={anteId(a)}>{anteText(a)}</option>)}
+              {st.ante !== null && <option value={FOLLOW}>Theo thiết lập giải ({anteLabel(settingsAnte)})</option>}
+              {antes.map((a) => <option key={anteId(a)} value={anteId(a)}>{anteLabel(a)}</option>)}
             </select>
           </label>
           <span className="muted small">
@@ -151,14 +148,14 @@ export function NashChartView() {
         </div>
         {!chart && !shipped && (
           <div className="row">
-            <button className="primary" disabled={busy} onClick={compute}>{busy ? 'Đang tính…' : `Tính chart (≈ ${estimateS(n)} giây)`}</button>
+            <button className="primary" disabled={job !== null} onClick={compute}>{job ? 'Đang tính…' : `Tính chart (≈ ${estimateS(n)} giây)`}</button>
           </div>
         )}
-        {busy && (
+        {job && (
           <div className="row">
             <span className="muted small" role="status">
-              {busyOther && `Đang tính chart khác (${tableText(st.busySetup!.n)}, ${anteText(st.busySetup!.ante)}) — `}
-              {st.progress ? `Stack ${st.progress[0]}/${st.progress[1]}, còn ≈ ${remainingS(st.progress, st.startedAt)} giây` : 'Đang chuẩn bị…'}
+              {busyOther && `Đang tính chart khác (${tableText(job.setup.n)}, ${anteLabel(job.setup.ante)}) — `}
+              {job.progress ? `Stack ${job.progress[0]}/${job.progress[1]}, còn ≈ ${remainingS(job.progress, job.startedAt)} giây` : 'Đang chuẩn bị…'}
             </span>
             <button onClick={abort}>Huỷ</button>
           </div>
@@ -167,7 +164,7 @@ export function NashChartView() {
         {err && (
           <div className="row">
             <p className="error">{err}</p>
-            {shipped && <button onClick={() => { setErr(key, null); store.set({ reload: st.reload + 1 }); }}>Tải lại chart</button>}
+            {shipped && <button onClick={() => store.set({ reload: st.reload + 1 })}>Tải lại chart</button>}
           </div>
         )}
       </div>
@@ -190,52 +187,37 @@ export function NashChartView() {
 
 interface PanelProps { chart: NashChart; kind: 'push' | 'call'; opener: number; caller: number; selected: number }
 
+interface CellData { label: string; text: string; mix: boolean; color: string; title: string }
+
 function ChartPanel({ chart, kind, opener, caller, selected }: PanelProps) {
   const [hover, setHover] = useState(-1);
   const row: ChartRow = (kind === 'call' && chart.call[opener]?.[caller]) || chart.push[opener];
-  const mixed = useMemo(() => new Set(row.mixed), [row]);
   const pos = chart.labels[opener];
   const who = chart.labels[caller];
   const title = kind === 'push' ? `${pos} shove khi được fold tới` : `${who} call khi ${pos} all-in${caller > opener + 1 ? ' (người giữa đã fold)' : ''}`;
   const shown = hover >= 0 ? hover : selected;
-  const describe = (h: number) => {
-    const v = row.values[h];
-    const ranges = row.islands[h];
+  // Cell texts and descriptions only change with the chart shown: a hover re-renders the two cells whose highlight changes.
+  const cells = useMemo((): CellData[] => {
+    const mixed = new Set(row.mixed);
     const what = kind === 'push' ? `${pos} shove` : `${who} call vs ${pos}`;
-    const when = v >= CHART_PLUS ? `ở mọi stack ${CHART_MIN}–${CHART_MAX}bb` : v > 0 ? `ở mọi stack ≤ ${v}bb` : `không chơi ở ${CHART_MIN}bb`;
-    const more = ranges ? `; còn chơi ở ${formatRanges(0, ranges)}bb — không đơn điệu (*)` : '';
-    const mix = mixed.has(h) ? ` — gần như hoà EV ở ngưỡng (< ${CHART_EPS}bb): con số không quan trọng` : '';
-    return `${HAND_CLASSES[h].label}: ${what} ${when}${more}${mix}.`;
-  };
+    return HAND_CLASSES.map(({ index: h, label }) => {
+      const v = row.values[h];
+      const ranges = row.islands[h];
+      const mix = mixed.has(h);
+      const when = v >= CHART_PLUS ? `ở mọi stack ${CHART_MIN}–${CHART_MAX}bb` : v > 0 ? `ở mọi stack ≤ ${v}bb` : `không chơi ở ${CHART_MIN}bb`;
+      const more = ranges ? `; còn chơi ở ${formatRanges(0, ranges)}bb — không đơn điệu (*)` : '';
+      const note = mix ? ` — gần như hoà EV ở ngưỡng (< ${CHART_EPS}bb): con số không quan trọng` : '';
+      return { label, text: formatChartValue(v) + (ranges ? '*' : ''), mix, color: chartColor(v), title: `${label}: ${what} ${when}${more}${note}.` };
+    });
+  }, [row, kind, pos, who]);
   const islandHands = HAND_CLASSES.filter((h) => row.islands[h.index]);
   return (
     <div className="panel">
-      <h3 className="nc-title">{title} — {tableText(chart.n)}, {anteText(chart.ante)}</h3>
+      <h3 className="nc-title">{title} — {tableText(chart.n)}, {anteLabel(chart.ante)}</h3>
       <div className="grid nc-grid" onMouseLeave={() => setHover(-1)}>
-        {HAND_CLASSES.map((h) => {
-          const v = row.values[h.index];
-          const text = formatChartValue(v) + (row.islands[h.index] ? '*' : '');
-          const mix = mixed.has(h.index);
-          return (
-            <button
-              key={h.index}
-              type="button"
-              className={'cell nc-cell' + (mix ? ' nc-mixed' : '') + (shown === h.index ? ' hl' : '')}
-              style={{ backgroundColor: chartColor(v) }}
-              title={describe(h.index)}
-              aria-label={`${h.label}: ${text}${mix ? ' (≈ hoà EV)' : ''}`}
-              onMouseEnter={() => setHover(h.index)}
-              onFocus={() => setHover(h.index)}
-              onBlur={() => setHover(-1)}
-              onClick={() => store.set({ selected: h.index })}
-            >
-              <span className="nc-hand">{h.label}</span>
-              <span className="nc-val">{text}</span>
-            </button>
-          );
-        })}
+        {cells.map((c, h) => <Cell key={h} h={h} c={c} hl={shown === h} setHover={setHover} />)}
       </div>
-      <p className="small nc-info" aria-live="polite">{shown >= 0 ? describe(shown) : 'Rê chuột hoặc chạm vào một ô để xem chi tiết.'}</p>
+      <p className="small nc-info" aria-live="polite">{shown >= 0 ? cells[shown].title : 'Rê chuột hoặc chạm vào một ô để xem chi tiết.'}</p>
       <div className="nc-legend small" aria-label="Chú giải màu (stack bb)">
         <span className="nc-swatch" style={{ backgroundColor: 'var(--cell)' }} /> —
         {CHART_BINS.map((b) => <span key={b.label}><span className="nc-swatch" style={{ backgroundColor: b.color }} /> {b.label}</span>)}
@@ -250,3 +232,22 @@ function ChartPanel({ chart, kind, opener, caller, selected }: PanelProps) {
     </div>
   );
 }
+
+const Cell = memo(function Cell({ h, c, hl, setHover }: { h: number; c: CellData; hl: boolean; setHover: Dispatch<SetStateAction<number>> }) {
+  return (
+    <button
+      type="button"
+      className={'cell nc-cell' + (c.mix ? ' nc-mixed' : '') + (hl ? ' hl' : '')}
+      style={{ backgroundColor: c.color }}
+      title={c.title}
+      aria-label={`${c.label}: ${c.text}${c.mix ? ' (≈ hoà EV)' : ''}`}
+      onMouseEnter={() => setHover(h)}
+      onFocus={() => setHover(h)}
+      onBlur={() => setHover(-1)}
+      onClick={() => store.set({ selected: h })}
+    >
+      <span className="nc-hand">{c.label}</span>
+      <span className="nc-val">{c.text}</span>
+    </button>
+  );
+});

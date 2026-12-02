@@ -1,10 +1,17 @@
 // Local (browser) copies of the tournament settings, one per owner: `gto.tournamentSettings:<user id>` for each
 // account that signed in on this device and `gto.tournamentSettings:anon` for edits made while signed out.
 // Keeping copies apart by key means one account's settings can never be shown to, or pushed into, another account.
-// The storage is injected (localStorage in the app, a Map in tests).
+// The storage is injected (browserStore in the app, a Map in tests).
 import { readStoredSettings, StoredSettings } from './tournament';
 
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** localStorage that never throws (storage missing, disabled or full: reads give null, writes are dropped). */
+export const browserStore: KeyValueStore = {
+  getItem: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { /* keep in memory */ } },
+  removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
 
 /** Single unkeyed copy written by earlier builds (envelope with an optional `ownerId`). */
 export const LEGACY_KEY = 'gto.tournamentSettings';

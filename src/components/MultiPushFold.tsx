@@ -5,7 +5,7 @@ import { moduleStore } from './moduleStore';
 import { computeLatest } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import { bountyBb, effectiveChoice, gameFromSettings, gameKey, hasSeatStacks, PfChoice, SettingsGame } from '../lib/pushfoldMulti';
-import { ANTE_LABELS, hasBounty } from '../lib/tournament';
+import { anteLabel, hasBounty } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { MultiPushFoldSolution } from '../lib/worker';
 
@@ -83,7 +83,7 @@ export function MultiPushFold() {
       <div className="panel">
         <p className="muted small">
           Nash push/fold nhiều người: khi mọi người trước đã fold, mỗi vị trí (UTG…SB) all-in hoặc fold; các vị trí sau (tới BB) call hoặc fold — tối đa 1 người call (đơn giản hoá).
-          Theo thiết lập giải: {n} người ở bàn, {ANTE_LABELS[settings.ante.type]}{settings.ante.type !== 'none' ? ` ${settings.ante.amount}bb` : ''}, button ở ghế {sg.seats[n === 2 ? 0 : n - 3]}.
+          Theo thiết lập giải: {n} người ở bàn, {anteLabel(settings.ante)}, button ở ghế {sg.seats[n === 2 ? 0 : n - 3]}.
           Push/fold chỉ hợp lý khi stack ngắn (≤ {WARN_STACK}bb).
         </p>
         <div className="row" role="radiogroup" aria-label="Nguồn stack">

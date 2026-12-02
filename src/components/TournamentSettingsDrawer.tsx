@@ -2,7 +2,7 @@ import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
   hasBounty, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
-  sitePreset, SitePresetId, Speed, SPEED_LABELS, SPEEDS, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, TableSize, TournamentSettings,
+  sitePreset, SitePresetId, Speed, SPEED_LABELS, SPEEDS, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, tableLabel, TableSize, TournamentSettings,
   validateSettings, validField, withCustomPayouts, withEventType, withFieldSize, withPayoutPreset, withStage, withTableSize,
 } from '../lib/tournament';
 
@@ -166,7 +166,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
 
       <label className="field">Số ghế mỗi bàn
         <select value={s.tableSize} onChange={(e) => edit((x) => withTableSize(x, Number(e.target.value) as TableSize))}>
-          {TABLE_SIZES.map((t) => <option key={t} value={t}>{t === 2 ? 'Heads-up' : `${t}-max`}</option>)}
+          {TABLE_SIZES.map((t) => <option key={t} value={t}>{tableLabel(t)}</option>)}
         </select>
       </label>
 

@@ -1,23 +1,17 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
   defaultSettings, MAX_SETTINGS_BYTES, readStoredSettings, serializeSettings, StoredSettings, summarize, syncAction,
   TournamentSettings,
 } from '../lib/tournament';
-import { KeyValueStore, loadAccountCopy, migrateLegacyCopy, readLocalCopy, storageKey } from '../lib/settingsStorage';
+import { browserStore, loadAccountCopy, migrateLegacyCopy, readLocalCopy, storageKey } from '../lib/settingsStorage';
 import { loadTournamentSettings, saveTournamentSettings } from '../lib/db';
 import { ErrorBoundary } from './ErrorBoundary';
+import { lazyRetry } from './lazyRetry';
 
 // The form (inputs, labels, paste parser wiring) is only needed when the user opens the dialog.
 const loadDrawer = () => import('./TournamentSettingsDrawer');
-const SettingsDrawer = lazy(loadDrawer);
-
-/** localStorage that never throws (storage disabled / full: the app keeps working in memory). */
-const browserStore: KeyValueStore = {
-  getItem: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
-  setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { /* keep in memory */ } },
-  removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
-};
+const SettingsDrawer = lazyRetry(loadDrawer);
 
 interface Ctx {
   settings: TournamentSettings;

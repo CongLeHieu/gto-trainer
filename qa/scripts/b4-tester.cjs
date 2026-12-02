@@ -294,7 +294,7 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
     void errs;
   }
 
-  // ---- failing NashChart view chunk (R-1): own error boundary, selector usable, next open retries ----
+  // ---- failing NashChart view chunk (R-1): own error boundary, selector usable, "Thử lại" retries (lazyRetry) ----
   {
     const { ctx, page: p } = await newPage(browser, { viewport: { width: 1280, height: 900 } });
     let block = true;
@@ -305,9 +305,9 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
     const alert = (await p.locator('[role=alert]').count()) ? await p.locator('[role=alert]').textContent() : '';
     rec('view chunk failure: error inside the tab, view selector still there, Vietnamese text', /Không tải được/.test(alert) && (await p.getByRole('button', { name: 'Heads-up (HU)' }).count()) === 1, alert.slice(0, 100));
     block = false;
-    await p.getByRole('button', { name: 'Nash chart', exact: true }).click();
+    await p.getByRole('button', { name: 'Thử lại', exact: true }).click();
     await p.waitForSelector('.nc-grid', { timeout: 15000 }).catch(() => {});
-    rec('view chunk failure: clicking "Nash chart" again retries and loads the view', (await p.locator('.nc-grid').count()) === 1 && (await p.locator('[role=alert]').count()) === 0);
+    rec('view chunk failure: "Thử lại" retries and loads the view', (await p.locator('.nc-grid').count()) === 1 && (await p.locator('[role=alert]').count()) === 0);
     await ctx.close();
   }
 

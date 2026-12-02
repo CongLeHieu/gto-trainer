@@ -2,24 +2,24 @@
 // the action-specific worker error text (T-2).
 import { describe, it, expect } from 'vitest';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { CHART_EPS, CHART_TARGET, chartGame, chartKey, decodeChartFile, NashChart, SHIPPED_SETUPS, chartFileName } from '../src/lib/nashChart';
+import { CHART_EPS, CHART_TARGET, chartGame, chartKey, NashChart, SHIPPED_SETUPS } from '../src/lib/nashChart';
 import { chartPoolSize } from '../src/lib/chartPool';
-import { CHART_STORAGE_KEY, loadStoredCharts, STORED_CHARTS, storeChart } from '../src/lib/chartStorage';
+import { CHART_STORAGE_KEY, storedCharts, STORED_CHARTS, storeChart } from '../src/lib/chartStorage';
+import type { KeyValueStore } from '../src/lib/settingsStorage';
 import { workerErrorMessage } from '../src/lib/workerError';
-import { readFileSync } from 'node:fs';
-import { chip, idx, shippedTieMatrix } from './helpers';
+import { chip, idx, shippedChart, shippedTieMatrix } from './helpers';
 
-class MemStorage {
-  m = new Map<string, string>();
-  failWrites = false;
-  get length() { return this.m.size; }
-  clear() { this.m.clear(); }
-  getItem(k: string) { return this.m.get(k) ?? null; }
-  key(i: number) { return [...this.m.keys()][i] ?? null; }
-  removeItem(k: string) { this.m.delete(k); }
-  setItem(k: string, v: string) { if (this.failWrites) throw new Error('QuotaExceededError'); this.m.set(k, v); }
-}
-const mem = () => new MemStorage() as unknown as Storage & MemStorage;
+/** In-memory KeyValueStore whose writes can be made to throw (quota). */
+const mem = () => {
+  const m = new Map<string, string>();
+  const s = {
+    failWrites: false,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => { if (s.failWrites) throw new Error('QuotaExceededError'); m.set(k, v); },
+    removeItem: (k: string) => { m.delete(k); },
+  };
+  return s satisfies KeyValueStore;
+};
 
 describe('B-4 fix: solver EV margins (P-1)', () => {
   it('margins only with the option; pure strategies match the sign of the margin', () => {
@@ -29,7 +29,7 @@ describe('B-4 fix: solver EV margins (P-1)', () => {
     const m = r.margins!;
     expect(m.push.length).toBe(5);
     expect(m.call[0].length).toBe(6);
-    expect(m.call[0][0]).toEqual([]);
+    expect(m.call[0][0].length).toBe(0); // j ≤ k: no decision
     for (let k = 0; k < 5; k++) {
       for (let h = 0; h < 169; h++) {
         if (r.push[k][h] >= 0.999) expect(m.push[k][h]).toBeGreaterThan(-CHART_EPS);
@@ -62,17 +62,17 @@ describe('B-4 fix: chart worker pool size (F-1)', () => {
 });
 
 describe('B-4 fix: computed charts persisted in localStorage (F-2)', () => {
-  const chartOf = (s: (typeof SHIPPED_SETUPS)[number]): NashChart =>
-    decodeChartFile(JSON.parse(readFileSync(new URL(`../src/lib/nash-charts/${chartFileName(s)}.json`, import.meta.url), 'utf8')));
+  const chartOf = (s: (typeof SHIPPED_SETUPS)[number]): NashChart => shippedChart(chartKey(s));
 
   it('round-trips, keeps the most recent STORED_CHARTS, replaces a re-stored key', () => {
     const s = mem();
     const charts = SHIPPED_SETUPS.slice(0, STORED_CHARTS + 2).map(chartOf);
     for (const c of charts) storeChart(c, s);
     storeChart(charts[STORED_CHARTS + 1], s);
-    const got = loadStoredCharts(s);
-    expect(Object.keys(got).sort()).toEqual(charts.slice(2).map(chartKey).sort());
-    expect(got[chartKey(charts[3])]).toEqual(charts[3]);
+    const got = storedCharts(s);
+    expect(JSON.parse(s.getItem(CHART_STORAGE_KEY)!).map((e: { key: string }) => e.key).sort()).toEqual(charts.slice(2).map(chartKey).sort());
+    for (const c of charts.slice(2)) expect(got(chartKey(c))).toEqual(c);
+    for (const c of charts.slice(0, 2)) expect(got(chartKey(c))).toBeUndefined();
   });
 
   it('ignores storage errors and malformed / stale entries', () => {
@@ -81,13 +81,16 @@ describe('B-4 fix: computed charts persisted in localStorage (F-2)', () => {
     expect(() => storeChart(chartOf(SHIPPED_SETUPS[0]), s)).not.toThrow();
     s.failWrites = false;
     s.setItem(CHART_STORAGE_KEY, '{not json');
-    expect(loadStoredCharts(s)).toEqual({});
+    expect(storedCharts(s)(chartKey(SHIPPED_SETUPS[1]))).toBeUndefined();
     storeChart(chartOf(SHIPPED_SETUPS[1]), s);
     const list = JSON.parse(s.getItem(CHART_STORAGE_KEY)!);
     list.push({ key: 'x', file: { ...list[0].file, target: 0.002 } }, { key: '8|bb|1', file: list[0].file }, null);
     s.setItem(CHART_STORAGE_KEY, JSON.stringify(list));
-    expect(Object.keys(loadStoredCharts(s))).toEqual([chartKey(SHIPPED_SETUPS[1])]);
-    expect(loadStoredCharts(undefined)).toEqual({});
+    const got = storedCharts(s);
+    expect(got(chartKey(SHIPPED_SETUPS[1]))).toEqual(chartOf(SHIPPED_SETUPS[1]));
+    expect(got('x')).toBeUndefined(); // stale (other target)
+    expect(got('8|bb|1')).toBeUndefined(); // key does not match the chart
+    expect(storedCharts(undefined)(chartKey(SHIPPED_SETUPS[1]))).toBeUndefined(); // no localStorage in node
   });
 });
 

@@ -1,18 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import {
-  buildNashChart, CHART_EPS, CHART_GRID, CHART_MAX, CHART_MIN, CHART_PLUS, CHART_STEP, CHART_TARGET, chartFileName, ChartFile,
-  chartFromSolves, chartGame, chartKey, chartRow, ChartRow, ChartSetup, decodeChart, decodeChartFile, encodeChart, encodeChartFile,
-  formatChartValue, formatRanges, isShipped, NashChart, SHIPPED_SETUPS,
+  buildNashChart, CHART_EPS, CHART_GRID, CHART_MAX, CHART_MIN, CHART_PLUS, CHART_STEP, CHART_TARGET, chartFileName,
+  chartFromSolves, chartGame, chartKey, chartRow, ChartRow, decodeChart, decodeChartFile, encodeChart, encodeChartFile,
+  formatChartValue, formatRanges, isShipped, SHIPPED_SETUPS,
 } from '../src/lib/nashChart';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { N_CLASSES } from '../src/lib/pushfold';
 import { loadShippedChart } from '../src/lib/shippedCharts';
-import { idx, shippedTieMatrix } from './helpers';
+import { idx, shippedChart, shippedChartFile, shippedTieMatrix } from './helpers';
 
 const DIR = new URL('../src/lib/nash-charts/', import.meta.url);
-const file = (s: ChartSetup): ChartFile => JSON.parse(readFileSync(new URL(`${chartFileName(s)}.json`, DIR), 'utf8'));
-const shipped = (key: string): NashChart => decodeChartFile(file(SHIPPED_SETUPS.find((s) => chartKey(s) === key)!));
+const shipped = shippedChart;
 const NO_ANTE = { type: 'none' as const, amount: 0 };
 
 /** Margins of one class over a grid, other classes clearly out. */
@@ -100,14 +99,14 @@ describe('nash chart: shipped charts (src/lib/nash-charts/*.json)', () => {
   });
 
   it('a file built with another target / band is rejected (stale)', () => {
-    const f = file(SHIPPED_SETUPS[0]);
+    const f = shippedChartFile(chartKey(SHIPPED_SETUPS[0]));
     expect(() => decodeChartFile({ ...f, target: 0.002 })).toThrow(/other parameters/);
     expect(() => decodeChartFile({ ...f, eps: 0.02 })).toThrow(/other parameters/);
   });
 
   it('the lazy loader finds every shipped setup', async () => {
     for (const s of SHIPPED_SETUPS) expect(chartKey(await loadShippedChart(s))).toBe(chartKey(s));
-    await expect(loadShippedChart({ n: 9, ante: { type: 'bb', amount: 0.5 } }, 0)).rejects.toThrow();
+    await expect(loadShippedChart({ n: 9, ante: { type: 'bb', amount: 0.5 } })).rejects.toThrow();
   });
 
   it('AA is "20+" for every position, shove and every call, in every shipped chart', () => {
@@ -141,7 +140,7 @@ describe('nash chart: shipped charts (src/lib/nash-charts/*.json)', () => {
     let checked = 0;
     const near = (x: number) => x > 0 && Math.abs(x - stack) <= CHART_STEP + 1e-9;
     for (let k = 0; k < c.n - 1; k++) {
-      const rows: [string, ChartRow, number[]][] = [[`push ${k}`, c.push[k], r.margins!.push[k]]];
+      const rows: [string, ChartRow, ArrayLike<number>][] = [[`push ${k}`, c.push[k], r.margins!.push[k]]];
       for (let j = k + 1; j < c.n; j++) rows.push([`call ${k}→${j}`, c.call[k][j]!, r.margins!.call[k][j]]);
       for (const [name, row, m] of rows) {
         for (let h = 0; h < N_CLASSES; h++) {
