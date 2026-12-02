@@ -37,7 +37,7 @@ Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 - The orchestrator commits and pushes from the worktree; remove it with `git worktree remove` after the PR merges.
 
 ## Required checks on every change
-Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm test`, `npm run build` must pass. CI (`build` job, required by the ruleset) also runs typecheck, tests, build and the browser smoke test `qa/scripts/smoke.cjs` — keep smoke expectations in sync with intended UI changes. Other workflows: post-deploy smoke (deployment_status), CodeQL, Dependabot, nightly encrypted DB backup, @claude.
+Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm test`, `npm run build` must pass. CI (`build` job, required by the ruleset) also runs typecheck, tests, build and the browser smoke test `qa/scripts/smoke.cjs` — keep smoke expectations in sync with intended UI changes. Other workflows: post-deploy smoke (deployment_status — Vercel `createDeployments` is enabled), CodeQL, Dependabot (npm majors ignored; upgrade majors in a dedicated task), nightly encrypted DB backup, @claude. Vercel Web Analytics + Speed Insights are mounted only on Vercel builds (`VITE_VERCEL_ENV`).
 
 ## Deployment
 - Production URL: https://gto-trainer-hazel.vercel.app (Vercel team `lehieu2`, project `gto-trainer`, auto-deployed from GitHub `main`; Supabase integration installed on the Vercel team), production = `main`. DB/auth: Supabase project "CongLeHieu's Project" (ref `rohthrfpeualwcmgdkwx`).
