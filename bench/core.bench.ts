@@ -108,6 +108,11 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
   // Worst cases the ICM tab sends to the worker (equity + matrix): 1000-field bubble (exact) and 10k-field bubble (merged matrix).
   record({ id: 'icm.report.N9.bubble151', value: timeMs(() => icmReport({ stacks, payouts: ft, others: { count: 142, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '1000 entries, 150 paid' });
   record({ id: 'icm.report.N9.bubble1501', value: timeMs(() => icmReport({ stacks, payouts: p10k, others: { count: 1492, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '10k entries, 1500 paid' });
+  // UI worst case (B-2 scale review F-1): 10 seats, 256 paid → matrix still exact (2^10 x 256 = MATRIX_STATE_BUDGET),
+  // 91 evaluations. One more paid place switches it to the merged approximation (~20 ms).
+  const p256 = generatePayouts(2000, PAYOUT_CURVES.top15).slice(0, 256);
+  const s10 = Array.from({ length: 10 }, (_, i) => 10 + 7 * i);
+  record({ id: 'icm.report.N10.matrixBoundary256', value: timeMs(() => icmReport({ stacks: s10, payouts: p256, others: { count: 255, stack: 40 } }), 3, 1), unit: 'ms', better: 'lower', note: '10 seats, 266 left, 256 paid: exact matrix at the state budget' });
   record({ id: 'icm.report.N9.left50000', value: timeMs(() => icmReport({ stacks, payouts: p100k, others: { count: 49_991, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '100k entries, 15000 paid' });
 }
 
