@@ -1,0 +1,63 @@
+PASS  default: hero select = settings seat + UTG..SB (8-max default)  -- Theo thiết lập (ghế 1),UTG,UTG+1,LJ,HJ,CO,BTN,SB
+PASS  default: title / 169 cells  -- BTN shove khi được fold tới — 10bb — chipEV
+PASS  open shove from every position: titles + range widens UTG→SB  -- {"UTG":16.7,"UTG+1":19.5,"LJ":23.5,"HJ":29.3,"CO":33.6,"BTN":43.6,"SB":74.1}
+PASS  switch to facing shove keeps the hero seat (SB)  -- SB call vs BTN shove — 10bb — chipEV
+PASS  opener options = UTG..SB for BB  -- UTG,UTG+1,LJ,HJ,CO,BTN,SB
+PASS  BB call vs each opener: titles + call range widens vs later openers  -- {"UTG":15.2,"UTG+1":17.9,"LJ":21.6,"HJ":26.7,"CO":29.9,"BTN":37.2,"SB":56.9}
+PASS  BTN call vs UTG (middle folded)  -- BTN call vs UTG shove (người giữa đã fold) — 10bb — chipEV
+PASS  hero moved before opener: opener clamped to a valid seat  -- LJ call vs UTG+1 shove — 10bb — chipEV
+PASS  call(BB) → open: hero clamped to SB  -- SB shove khi được fold tới — 10bb — chipEV
+PASS  hover: detail AA (freq, EV shove/fold, diff, equity, P(called))  -- AA (6 combo)shove %EV shoveEV foldEV shove − foldEquity khi bị callP(bị call)chipEV100%+4.79bb−0.50bb+5.29bb85.5%53.3%
+PASS  click selects a hand: detail persists after the mouse leaves  -- 72o (12 combo)shove %EV shoveEV foldEV shove − foldEquity kh
+PASS  keyboard focus on a cell shows its detail  -- KQs (4 combo)shove %EV shoveEV foldEV sh
+PASS  Tab moves focus to the next cell + detail follows  -- KJs: shove 100%
+PASS  Enter on a focused cell selects it (detail persists after blur)  -- KJs (4 combo)shove %EV shoveEV foldEV sh
+PASS  cell aria-label has hand + frequency  -- AA: shove 100%
+PASS  filters: pairs 13, suited 78, offsuit 78, broadway 20, Ax 24, all 169  -- {"pairs":13,"suited":78,"offsuit":78,"broadway":20,"ax":24,"all":169}
+PASS  borderline list respects the Ax filter (≤12 rows, all Ax)  -- A2o A3o A4o A5o A6o A2s A3s A7o A4s A5s A6s A8o
+PASS  borderline sorted by |EV diff| ascending  -- 1.7,1.78,1.84,1.94,1.95,1.99,2.06,2.12,2.12,2.21,2.22,2.3
+PASS  borderline link selects the hand  -- A2o (12 combo)shove %EV shoveE
+PASS  villain range (BB call vs SB shove) expands to a grid  -- Range đối thủ: BB call vs SB shove — 56.9%
+PASS  slider: rapid changes → final spot solved (3bb) + stale warning while pending  -- SB shove khi được fold tới — 3bb — chipEV stale=1
+PASS  1bb SB open: solves, no crash  -- SB shove khi được fold tới — 1bb — chipEV | 99.8% tay shove (1323.3/1326 combo) · 169 tay luôn shove, 0 hỗn hợp, 0 luôn fold
+PASS  SB open range at 3bb wider than at 10bb  -- 3bb 99.9 vs 10bb 74.1
+PASS  BB vs SB at 1bb: forced call shown, no borderline list  -- Bắt buộc call (blind đã đủ cho stack hiệu dụng) · P(tới tình huống này) 0.0%
+PASS  forced: detail says "bắt buộc", diff "—"  -- 72o (12 combo)call %EV callEV foldEV call − foldEquity vs range SBchipEVbắt buộc———34.6%
+PASS  Huỷ: stops the solve, Solve button shown, previous result kept as stale, not auto-restarted  -- {"status":0,"solveBtn":1,"stale":1}
+PASS  Huỷ: still not restarted after 1.5s
+PASS  manual Solve after cancel → chipEV | ICM | diff (3 grids)  -- chipEV | ICM | Khác biệt (ICM so với chipEV) 2403ms
+PASS  compare ICM: mode select disabled
+PASS  BTN open: BF/RP table has one row per responder (SB, BB)  -- BTN vs SB1.04+0.9% | BTN vs BB1.04+0.9%
+PASS  diff summary: chipEV % → ICM %  -- chipEV 43.6% → ICM 43.1%. Đổi hành động: 2 tay (1 chỉ shove ở chipEV, 1 chỉ ở ICM).
+PASS  compare detail: two rows (chipEV bb, ICM % pool)  -- A5o (12 combo)shove %EV shoveEV foldEV shove − foldEquity khi bị callP(bị call)chipEV100%+1.22bb0.00bb+1.22bb46.6%55.0%ICM100%0.060% pool = 0.299 buy-in0.054% pool = 0.270 buy-in+0.0058% pool = +0.0289 buy-in (≈ +1.07bb)
+PASS  compare: two borderline lists  -- 2
+PASS  compare: no villain panel (single-only)
+PASS  back to single (cached): solves from cache  -- ụ: exploitability 0.0020 bb ở vị trí mở BTN; 375 ms (cache).
+PASS  ICM single solve: title "ICM"  -- BTN shove khi được fold tới — 10bb — ICM
+PASS  ICM with players left < table: error shown, no Solve button, stale result flagged  -- Số người còn lại (5) phải ≥ số người ở bàn (8)
+PASS  table 9: hero options + solves  -- UTG,UTG+1,UTG+2,LJ,HJ,CO,BTN,SB | BTN shove khi được fold tới — 10bb — chipEV
+PASS  table 6: hero options + solves  -- UTG,HJ,CO,BTN,SB | BTN shove khi được fold tới — 10bb — chipEV
+PASS  table 2: hero options + solves  -- SB | SB shove khi được fold tới — 10bb — chipEV
+PASS  HU: BB call vs SB  -- BB call vs SB shove — 10bb — chipEV
+PASS  ante none: solves; header mentions ante  -- Theo thiết lập giải: 8-max, Không ante | 32.6%
+PASS  ante classic: solves; header mentions ante  -- Theo thiết lập giải: 8-max, Ante cổ điển 12.5% (0.125bb/người) | 43.5%
+PASS  ante bb: solves; header mentions ante  -- Theo thiết lập giải: 8-max, BB ante 1bb | 43.6%
+PASS  per-seat radio disabled without settings stacks
+PASS  per-seat radio enabled after entering stacks
+PASS  per-seat stacks: solves, slider hidden, effective stack shown  -- BTN shove khi được fold tới — 8bb — chipEV + bounty | → BTN shove khi được fold tới, stack hiệu dụng 8bb
+PASS  per-seat (6 stacks): 6-handed positions  -- Theo thiết lập (ghế 1),UTG,HJ,CO,BTN,SB
+PASS  per-seat with a 60bb stack: either solves or shows an error (no crash)  -- err="" title="BTN shove khi được fold tới — 8bb — chipEV + bounty"
+PASS  stacks removed: falls back to uniform (slider back, 8-max)  -- BTN shove khi được fold tới — 10bb — chipEV
+PASS  PKO: bounty checkbox + compare-bounty button appear
+PASS  PKO with bounty: title "chipEV + bounty"  -- BTN shove khi được fold tới — 10bb — chipEV + bounty 43.6% → 100%
+PASS  bounty compare: "chipEV + bounty" vs "chipEV", checkbox disabled, bounty explanation  -- chipEV + bounty | chipEV | Khác biệt (chipEV so với chipEV + bounty)
+PASS  event → freezeout while bounty compare: falls back to one solve, no bounty button  -- BTN shove khi được fold tới — 10bb — chipEV
+PASS  KO + chipEV↔ICM keeps the bounty choice in both labels  -- chipEV + bounty | ICM + bounty | Khác biệt (ICM + bounty so với chipEV + bounty)
+PASS  worker chunk blocked: error message or solved (chunk already cached)  -- Không tải được dữ liệu của solver (mất mạng, hoặc trang vừa được cập nhật). Kiểm tra kết nối rồi bấm Solve để thử lại; nếu vẫn lỗi, tải lại trang.
+PASS  leave tab mid-solve and come back: result lands  -- BTN shove khi được fold tới — 7.5bb
+PASS  mobile 390: no horizontal page overflow (single / compare)  -- scrollWidth 390 / 390, grid 324px
+PASS  mobile: tap a cell shows detail  -- AKo (12 combo)shove %EV shoveEV foldEV s
+PASS  mobile: detail table scrolls inside its box  -- table 1117 in 324
+PASS  no pageerror / console errors (excluding the deliberately blocked request)
+
+61/61 passed

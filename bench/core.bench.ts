@@ -184,6 +184,9 @@ const tieMatrix = shippedTieMatrix();
   const g = studyGames(s, choice, 'none');
   const res = solveMultiPushFold(m, g.games[0].game, { evs: true });
   record({ id: 'study.report.9max.icm.cached', value: timeMs(() => studyReport(m, g.games[0].game, res, g.node), 5, 1), unit: 'ms', better: 'lower', note: 'node report from a cached solve (switching hero / node)' });
+  // B-5 perf review: worst node for the report = UTG open (8 confrontation bubble factors, one bubbleFactor call each).
+  const utg = { action: 'open' as const, hero: 0, opener: 0 };
+  record({ id: 'study.report.9max.icm.cached.utgOpen', value: timeMs(() => studyReport(m, g.games[0].game, res, utg), 5, 1), unit: 'ms', better: 'lower', note: 'node report from a cached solve, UTG open: 8 bubble factors' });
 }
 
 flush(OUT);
