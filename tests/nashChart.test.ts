@@ -59,6 +59,9 @@ describe('nash chart: chart rows (EV margin classification, QA B-4 P-1 / P-2)', 
     expect(formatChartValue(12.5)).toBe('12.5');
     expect(formatChartValue(1)).toBe('1');
     expect(formatRanges(0)).toBe('—');
+    // Regression: a range of only the last grid stack reads "20+", not "20–20+".
+    expect(formatRanges(5, [[CHART_MAX, CHART_PLUS]])).toBe(`≤5, ${CHART_MAX}+`);
+    expect(formatRanges(5, [[11.5, CHART_PLUS]])).toBe(`≤5, 11.5–${CHART_MAX}+`);
   });
 
   it('grid: 1..20bb step 0.5; charts are solved 10× tighter than the solver default', () => {

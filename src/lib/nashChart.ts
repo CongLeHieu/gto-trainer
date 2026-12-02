@@ -152,7 +152,8 @@ export function formatChartValue(v: number): string {
 /** Played stacks of a class as text, e.g. "≤5, 11.5–20+" (value 5, range [11.5, CHART_PLUS]); "—" when none. */
 export function formatRanges(value: number, ranges: ChartRanges = []): string {
   const parts = value > 0 ? [`≤${formatChartValue(value)}`] : [];
-  for (const [a, b] of ranges) parts.push(a === b ? formatChartValue(a) : `${formatChartValue(a)}–${formatChartValue(b)}`);
+  // A range of only the last grid stack ([CHART_MAX, CHART_PLUS]) reads "20+", not "20–20+".
+  for (const [a, b] of ranges) parts.push(a === b || (a >= CHART_MAX && b >= CHART_PLUS) ? formatChartValue(b) : `${formatChartValue(a)}–${formatChartValue(b)}`);
   return parts.length ? parts.join(', ') : '—';
 }
 

@@ -1,6 +1,5 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 
-/** Catches render errors so one broken panel does not unmount the whole app. */
 interface Props {
   children: ReactNode;
   onReset?: () => void;
@@ -8,6 +7,7 @@ interface Props {
   format?: (e: Error) => string;
 }
 
+/** Catches render errors so one broken panel does not unmount the whole app. */
 export class ErrorBoundary extends Component<Props, { error: Error | null }> {
   state = { error: null as Error | null };
 

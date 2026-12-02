@@ -32,8 +32,8 @@ const store = moduleStore({
   selected: -1,
   /** Loaded / computed charts by chartKey (kept while the view is unmounted; computed ones also in localStorage). */
   charts: loadStoredCharts(),
-  /** Error of one setup: shown only for it, cleared when it is loaded / computed again (QA B-4 R-2 / T-1). */
-  err: null as { key: string; msg: string } | null,
+  /** Errors by chartKey: each shown only for its setup, cleared when it is loaded / computed again (QA B-4 R-2 / T-1). */
+  errs: {} as Record<string, string>,
   /** Bumped by "Tải lại chart": loads the shipped chart again. */
   reload: 0,
   controller: null as AbortController | null,
@@ -42,6 +42,12 @@ const store = moduleStore({
   startedAt: 0,
   progress: null as [number, number] | null,
 });
+
+/** Sets (msg) or clears (null) the error of one setup, leaving the other setups' errors alone. */
+const setErr = (key: string, msg: string | null) => {
+  const { [key]: _, ...errs } = store.get().errs;
+  store.set({ errs: msg === null ? errs : { ...errs, [key]: msg } });
+};
 
 /** Seconds per grid stack in one chart worker at the chart target (bench nashChart.build.*: 6-max 17 s, 9-max 58 s / 39), until measured. */
 const secondsPerStack = (n: number) => (n >= 9 ? 1.5 : n === 8 ? 1.15 : n === 7 ? 0.85 : n >= 3 ? 0.45 : 0.05);
@@ -64,25 +70,26 @@ export function NashChartView() {
   const labels = positionLabels(n);
   const opener = Math.min(st.opener, n - 2);
   const caller = Math.max(opener + 1, n - 1 - st.callerFromBb);
-  const err = st.err?.key === key ? st.err.msg : '';
+  const err = st.errs[key] ?? '';
 
   useEffect(() => {
     if (chart || !shipped) return;
-    if (store.get().err?.key === key) store.set({ err: null });
+    if (store.get().errs[key]) setErr(key, null);
     loadShippedChart(setup).then(
       (c) => store.set({ charts: { ...store.get().charts, [key]: c } }),
-      (e) => store.set({ err: { key, msg: workerErrorMessage((e as Error).message, 'Tải lại chart') } }),
+      (e) => setErr(key, workerErrorMessage((e as Error).message, 'Tải lại chart')),
     );
   }, [chart, shipped, key, st.reload]);
 
   const compute = () => {
     const ctl = new AbortController();
     const s = setup, k = key;
-    store.set({ controller: ctl, err: null, progress: null, busySetup: s, startedAt: performance.now() });
+    setErr(k, null);
+    store.set({ controller: ctl, progress: null, busySetup: s, startedAt: performance.now() });
     computeChart(s, { signal: ctl.signal, onProgress: (d, t) => { if (store.get().controller === ctl) store.set({ progress: [d, t] }); } })
       .then(
         (c) => { storeChart(c); store.set({ charts: { ...store.get().charts, [k]: c } }); },
-        (e) => { if (!ctl.signal.aborted) store.set({ err: { key: k, msg: workerErrorMessage((e as Error).message, 'Tính chart') } }); },
+        (e) => { if (!ctl.signal.aborted) setErr(k, workerErrorMessage((e as Error).message, 'Tính chart')); },
       )
       .finally(() => { if (store.get().controller === ctl) store.set({ controller: null, progress: null, busySetup: null }); });
   };
@@ -160,7 +167,7 @@ export function NashChartView() {
         {err && (
           <div className="row">
             <p className="error">{err}</p>
-            {shipped && <button onClick={() => store.set({ err: null, reload: st.reload + 1 })}>Tải lại chart</button>}
+            {shipped && <button onClick={() => { setErr(key, null); store.set({ reload: st.reload + 1 }); }}>Tải lại chart</button>}
           </div>
         )}
       </div>

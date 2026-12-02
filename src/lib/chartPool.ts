@@ -42,8 +42,14 @@ export function computeChart(setup: ChartSetup, { onProgress, signal }: ChartCom
         w.postMessage({ id: g, setup, stack: grid[g] });
       }
     };
-    for (let i = 0; i < Math.min(chartPoolSize(), grid.length); i++) {
-      const w = new Worker(new URL('./chartWorker.ts', import.meta.url), { type: 'module' });
+    for (let i = 0; i < Math.min(chartPoolSize(), grid.length) && !over; i++) {
+      let w: Worker;
+      try {
+        w = new Worker(new URL('./chartWorker.ts', import.meta.url), { type: 'module' });
+      } catch (e) {
+        finish(e); // terminates the workers already started
+        return;
+      }
       w.onmessage = (e: MessageEvent<{ id: number; result?: MultiMargins; error?: string }>) => {
         if (over) return;
         const { id, result, error } = e.data;
