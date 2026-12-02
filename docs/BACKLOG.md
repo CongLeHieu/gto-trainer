@@ -5,27 +5,24 @@ Priority rule: high-severity bugs first; the user asked for a harder, richer tra
 Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go are deferred (not Phase 2).
 
 ## Next
-### B-5 Study view: settings + position + stack → shove/call grid, range %, EV per hand, chipEV vs ICM side by side
-- **Story:** As an MTT player I want one place to study a short-stack spot of my tournament like a commercial study browser: pick the spot, see the strategy per hand with its EVs, and see how ICM and bounties change it.
+### B-6 + T-1 (+ T-6) Tournament drills: shove/fold and call/fold by stage, scored by EV loss
+- **Story:** As an MTT player I want to practise the short-stack decisions of my tournaments (by stage, table size, stack depth, PKO) one hand at a time and see how much EV each answer costs — in bb and, under ICM, in % of the prize pool and buy-ins — so I train the hands that matter, not trivial ones.
 - **Acceptance criteria**
-  1. Spot picker on a new top-level tab "Study": tournament settings (table size, ante, stage/payouts, field, PKO) with quick overrides — hero position, effective stack (1–20bb uniform or the settings' per-seat stacks), node "Open shove (folded to hero)" or "Facing shove from <position>" (hero calls / folds).
-  2. Results solved in the worker (solveMultiPushFold with action EVs, cached): 13×13 action grid (shove/fold or call/fold) with frequency colouring and mixed cells; per-hand detail on hover/tap (frequency, EV of each action, EV difference in bb — ICM also % prize pool and buy-ins —, equity vs the opponent's range); range summary (% hands, combos, pure/mixed counts, EV vs always folding); filters (pairs, suited, offsuit, broadways, Ax) and a "borderline hands" panel sorted by |EV difference|.
-  3. "So sánh chipEV ↔ ICM": both grids + a diff grid (hands that change action), bubble factor / risk premium of the hero's confrontations (icm.ts) and a short explanation.
-  4. PKO / KO events: with vs without bounty compared the same way.
-  5. Pure logic in src/lib/study.ts with unit tests; UI in src/components/StudyTab.tsx (lazyRetry chunk); heavy work in the worker via computeLatest + AbortSignal.
-  6. qa/scripts/smoke.cjs covers the tab; docs/PARITY.md Study rows; bench budgets for the new chunk and a study solve.
-- **Out of scope:** deeper stacks / raise-fold trees (Phase 3), multiway all-ins (one-caller model as B-3), saving studied spots.
+  1. Drill engine `src/lib/drill.ts` (pure, tested): spots generated from the tournament settings + a drill config — stage (early / bubble / ITM / final table via the settings' stage presets), table size, stack range (e.g. 5–20bb; everyone equal or per-seat random stacks), node types (open shove when folded to / call vs a shove from a position), PKO on/off. Hero hands dealt with a configurable share of non-trivial hands (near the EV-neutral line or on the band boundary of the grid).
+  2. Scoring from the solved spot's per-hand EVs: EV loss = EV(best) − EV(chosen) in bb (chipEV; ICM: bb-equivalent) and, in ICM mode, in % prize pool and buy-ins; grades Best / Correct (EV-neutral band or mixed) / Inaccuracy / Mistake / Blunder with documented thresholds, tighter on the bubble. Session aggregates: EV-weighted accuracy score (0–100), total EV lost, bb lost per 100 decisions, grade counts.
+  3. Spots solved in the worker on the Study path (same cache, action EVs); the next spot is pre-solved while the user answers; progress and graceful (retryable) errors.
+  4. UI: new "Drill giải đấu" mode in the Trainer tab (the old RFI drill kept as "Preflop RFI (cash, cũ)"): config panel, table view (positions, stacks, ante, stage / payout summary, bounties), hero cards, Shove/Call/Fold buttons + keys S / C / F, feedback card (grade, EV of each action, EV loss, short why: break-even equity, ICM effect, bounty), mini 13×13 with the hand highlighted, Next (Space); session panel (accuracy, EV lost, grade counts). Vietnamese, mobile-friendly.
+  5. Persistence: each decision saved to Supabase table `drill_decisions` (spot summary jsonb, hand, action, ev_loss_bb, ev_loss_icm, grade, created_at; RLS own rows, explicit grants to authenticated, idempotent migration); history summary (last sessions, accuracy by stage / node type) when signed in; local-only (localStorage) fallback when signed out.
+  6. Tests for drill.ts (dealing weights, scoring / grades, aggregates, ICM units); smoke.cjs covers the mode; PARITY rows (EV-loss scoring, tournament spot drills); bench budget for spot generation + solve.
+- **Out of scope:** difficulty ladder / adaptive promotion (T-2), timebank (T-3), full session report with worst mistakes (T-4), RNG mixed mode (T-5), deeper stacks / raise-fold trees (Phase 3).
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |
 |---|---|---|---|---|---|
-| B-6 | Tournament drills: shove/fold and call/fold by stage, scored by EV loss (bb and ICM $), boundary-weighted dealing, saved history | feature | roadmap | high | 2 |
-| T-1 | Trainer: EV-loss scoring (bb + grade Best/Correct/Inaccuracy/Mistake/Blunder), using push/fold solver EVs | feature | user + docs/TRAINER.md | high | 2 |
 | T-2 | Trainer: difficulty levels 1–2 (pure hands → boundary hands), adaptive promotion | feature | user + docs/TRAINER.md | high | 2 |
 | T-3 | Trainer: speed mode with timebank (timeout = worst action) | feature | user + docs/TRAINER.md | med | 2 |
 | T-4 | Trainer: session report v1 (accuracy score, EV lost, worst mistakes, "drill these again") | feature | user + docs/TRAINER.md | high | 2 |
 | T-5 | Trainer: RNG mode for mixed strategies (play at frequency) | feature | user + docs/TRAINER.md | med | 2 |
-| T-6 | Trainer: tournament spot drills by stage/ICM/PKO (needs B-2, B-3) | feature | user + docs/TRAINER.md | high | 2 |
 | T-7 | Trainer: tournament run mode (rising blinds, changing stacks, $EV) | feature | user + docs/TRAINER.md | med | 3 |
 | T-8 | Trainer: leak profile + spaced repetition + daily plan | feature | user + docs/TRAINER.md | high | 6 |
 | T-9 | Trainer: custom saved/shareable drills | feature | user + docs/TRAINER.md | med | 3 |
@@ -53,3 +50,4 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-2 | ICM engine + bubble factors + ICM calculator tab | PR #14 |
 | B-3 | Multiway push/fold solver (≤ 20bb): shove + call-off from every seat, antes, chipEV / ICM / PKO | PR #17 |
 | B-4 | Nash chart view: max stack to shove / call per hand per position | PR #19 |
+| B-5 | Study view: spot picker, shove/call grid, EV per hand, chipEV ↔ ICM and bounty comparisons | PR #21 |
