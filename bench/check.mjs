@@ -23,8 +23,9 @@ const prevFile = process.env.BENCH_PREV
   ? join(reports, process.env.BENCH_PREV, 'bench-results.json')
   : readdirSync(reports)
     .filter((d) => d !== round && existsSync(join(reports, d, 'bench-results.json')))
-    .map((d) => join(reports, d, 'bench-results.json'))
-    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs || (a < b ? 1 : a > b ? -1 : 0))[0];
+    .map((d) => ({ d, f: join(reports, d, 'bench-results.json') }))
+    // Compare round names, not paths: with the '/bench-results.json' suffix 'B-2/…' sorts above 'B-2-fix/…'.
+    .sort((a, b) => statSync(b.f).mtimeMs - statSync(a.f).mtimeMs || (a.d < b.d ? 1 : a.d > b.d ? -1 : 0))[0]?.f;
 if (prevFile && !existsSync(prevFile)) throw new Error(`BENCH_PREV: ${prevFile} not found`);
 const prev = new Map(prevFile ? read(prevFile).map((r) => [r.id, r.value]) : []);
 

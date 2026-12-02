@@ -30,7 +30,7 @@ interface Form {
   groups: GroupRow[];
 }
 
-const fmtNum = (x: number) => String(Number(x.toPrecision(6)));
+const fmtNum = (x: number, digits = 6) => String(Number(x.toPrecision(digits)));
 
 /** Prefill: stacks / bounties / hero seat from the settings when set, else one full table at the average stack. */
 function formFrom(s: TournamentSettings): Form {
@@ -135,10 +135,12 @@ export function IcmTab() {
   const [form, setForm] = useState<Form>(() => (saved && saved.settings === settings ? saved.form : formFrom(settings)));
   const [result, setResult] = useState<{ key: string; payouts: number[]; report?: IcmReport; error?: string } | null>(null);
 
-  // New tournament settings → prefill again.
-  const first = useRef(true);
+  // New tournament settings → prefill again (compares with the settings the form was built for, so StrictMode's
+  // double effect run does not wipe the saved edits).
+  const formSettings = useRef(settings);
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
+    if (formSettings.current === settings) return;
+    formSettings.current = settings;
     setForm(formFrom(settings));
   }, [settings]);
   useEffect(() => { saved = { settings, form }; }, [settings, form]);
@@ -213,7 +215,7 @@ export function IcmTab() {
     if (unit === f.unit) return f;
     const k = num(f.bbChips);
     if (!(k > 0)) return f; // stays in chips: the "1bb" error tells the user what to fix
-    const conv = (t: string) => { const x = num(t); return Number.isFinite(x) ? fmtNum(unit === 'chips' ? x * k : x / k) : t; };
+    const conv = (t: string) => { const x = num(t); return Number.isFinite(x) ? fmtNum(unit === 'chips' ? x * k : x / k, 12) : t; }; // 12 digits: 7+ digit chip counts survive a round trip
     return {
       ...f,
       unit,
@@ -343,7 +345,7 @@ export function IcmTab() {
                   </tr>
                 );
               })}
-              {others > 0 && parsed.others.map((g, gi) => (
+              {others > 0 && parsed.others.filter((g) => Number.isInteger(g.count) && g.count > 0).map((g, gi) => (
                 <tr className="muted" key={`g${gi}`}>
                   <td colSpan={3}>{groupLabel(form.fieldMode, g, avgNum, gi)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${fmtNum(g.stack)} ${unitLabel}`})</td>
                   {withBounty && <td />}
