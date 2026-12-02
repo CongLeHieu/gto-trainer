@@ -46,7 +46,9 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       const key = gameKey(msg.game);
       let result = multiSolved.get(key);
       let hit = !!result;
-      const study = result ? undefined : studySolved.get(key);
+      const cachedStudy = result ? undefined : studySolved.get(key);
+      // Only reuse a Study solve that converged: otherwise the Push/Fold tab would report its tighter target as "CHƯA đạt".
+      const study = cachedStudy?.res.converged ? cachedStudy : undefined;
       if (study) {
         // The Study view solved this game already (with EVs, tighter target: a superset; QA B-5 F-5). EVs not posted.
         const { samplesPerPair } = await getTieMatrix();

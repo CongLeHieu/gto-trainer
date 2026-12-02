@@ -224,7 +224,12 @@ const Results = memo(function Results({ solved, stale, filter, selected }: Resul
   const shown = hover >= 0 ? hover : selected;
   // Nodes not reached at equilibrium: no strategy to study there (R-1 / P-2).
   const live = reports.map((r) => !r.rare);
-  const diff = useMemo(() => (reports.length > 1 && reports.every((r) => !r.rare) ? strategyDiff(reports[0].freq, reports[1].freq) : null), [reports]);
+  // Compared as shown (P-1): pure action outside the EV-tie band, so solver noise on clear hands is not a "change".
+  const diff = useMemo(() => {
+    if (reports.length < 2 || reports.some((r) => r.rare)) return null;
+    const [a, b] = reports.map((r) => HAND_CLASSES.map(({ index: h }) => shownFreq(r, h)));
+    return { ...strategyDiff(a, b), a, b };
+  }, [reports]);
   const inFilter = useMemo(() => HAND_CLASSES.map((h) => matchesFilter(h, filter)), [filter]);
   const title = nodeTitle(main.labels, main.node);
   const anyLive = live.some(Boolean);
@@ -256,7 +261,7 @@ const Results = memo(function Results({ solved, stale, filter, selected }: Resul
               {names[0]} {diff.pctA.toFixed(1)}% → {names[1]} {diff.pctB.toFixed(1)}%. Đổi hành động: <b>{diff.onlyA.length + diff.onlyB.length}</b> tay
               {' '}({diff.onlyA.length} chỉ {actionWord(main)} ở {names[0]}, {diff.onlyB.length} chỉ ở {names[1]}).
             </p>
-            <DiffGrid delta={diff.delta} a={reports[0].freq} b={reports[1].freq} inFilter={inFilter} shown={shown} setHover={setHover} />
+            <DiffGrid delta={diff.delta} a={diff.a} b={diff.b} inFilter={inFilter} shown={shown} setHover={setHover} />
             <p className="small muted st-legend">
               <span className="nc-swatch" style={{ backgroundColor: 'rgba(63,182,139,.9)' }} /> {names[1]} {actionWord(main)} nhiều hơn{' '}
               <span className="nc-swatch" style={{ backgroundColor: 'rgba(229,72,77,.9)' }} /> {names[1]} {actionWord(main)} ít hơn · viền: đổi hành động chính
@@ -308,7 +313,7 @@ function Summary({ r }: { r: Report }) {
     <p className="small st-summary">
       {r.forced ? <b>Bắt buộc call (blind đã đủ cho stack hiệu dụng)</b> : <>
         <b>{s.pct.toFixed(1)}%</b> tay {actionWord(r)} ({s.combos.toFixed(1)}/1326 combo) · {b.play} tay {actionWord(r)}, {b.tie} ≈ hoà EV (hỗn hợp), {b.fold} fold
-        {' '}· EV so với luôn fold: {s.evVsFold >= 0 ? '+' : ''}{s.evVsFold.toFixed(3)}bb/ván
+        {' '}· EV so với luôn fold: {s.evVsFold >= 0 ? '+' : ''}{s.evVsFold.toFixed(3)}bb/ván{r.mode === 'icm' ? ' (bb tương đương)' : ''}
       </>}
       {Number.isFinite(r.breakEven) && <> · equity cần để call ≈ <b>{pct1(r.breakEven)}</b></>}
       {' '}· P(tới tình huống này) {pct1(r.reach)}
