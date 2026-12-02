@@ -1,5 +1,5 @@
 {
-  "_doc": "Budgets per benchmark id (bench/results/*.json). max = upper bound (time/size), min = lower bound (throughput). Measured on the QA container (4 vCPU Xeon 2.1 GHz, Node 22, headless Chromium); baseline B-1 2026-12-01; ICM budgets from B-2 (same container, same day; report budgets widened in the B-2 perf review after 128-210 ms run-to-run spread). Time budgets carry ~1.5x headroom for container noise (observed +-15% run to run); sizes ~1.15x. 'pending' = benchmark to add when the feature exists. Multiway push/fold (B-3) budgets are the spec limits (9-handed chipEV < 3 s, ICM < 8 s); measured values are far below.",
+  "_doc": "Budgets per benchmark id (bench/results/*.json). max = upper bound (time/size), min = lower bound (throughput). Measured on the QA container (4 vCPU Xeon 2.1 GHz, Node 22, headless Chromium); baseline B-1 2026-12-01; ICM budgets from B-2 (same container, same day; report budgets widened in the B-2 perf review after 128-210 ms run-to-run spread). Time budgets carry ~1.5x headroom for container noise (observed +-15% run to run); sizes ~1.15x. 'pending' = benchmark to add when the feature exists. Multiway push/fold (B-3) budgets are the spec limits (9-handed chipEV < 3 s, ICM < 8 s); measured values are far below. Nash chart (B-4): on-demand chart = 39 chipEV solves; budgets ~1.5x the measured Node time (6-max ~5 s, 9-max BB ante ~16 s), the UI shows progress and can cancel.",
   "budgets": {
     "evaluator.7card": { "min": 4500000 },
     "equity.2way.hand-vs-range": { "min": 1000000 },
@@ -94,6 +94,15 @@
     "bundle.SolverTab.js.gzip": { "max": 8.5 },
     "bundle.pushfoldMulti.js.raw": { "max": 14 },
     "bundle.pushfoldMulti.js.gzip": { "max": 6 },
+    "nashChart.build.6max.none": { "max": 12000 },
+    "nashChart.build.7max.bb": { "max": 18000 },
+    "nashChart.build.9max.bb": { "max": 25000 },
+    "bundle.NashChart.js.raw": { "max": 9 },
+    "bundle.NashChart.js.gzip": { "max": 4.2 },
+    "bundle.nashChart.js.raw": { "max": 3 },
+    "bundle.nashChart.js.gzip": { "max": 1.5 },
+    "bundle.nash-charts.js.raw": { "max": 20 },
+    "bundle.nash-charts.js.gzip": { "max": 6 },
     "postflop.iterations": { "pending": true, "min": 0 },
     "postflop.memoryMB": { "pending": true, "max": 512 }
   }

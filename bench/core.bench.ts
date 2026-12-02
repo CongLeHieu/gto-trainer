@@ -14,6 +14,7 @@ import { icm, icmEquity, bubbleFactorMatrix, icmReport, realisticField } from '.
 import { gameFromSettings, solveMultiPushFold, TieMatrixData, withTies } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import tieData from '../src/lib/equity-ties.json';
+import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { flush, record, retainedMB, timeMs } from './harness';
 
 const OUT = new URL('./results/core.json', import.meta.url).pathname;
@@ -146,6 +147,20 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
       id, value: timeMs(() => solveMultiPushFold(m, g), 3, 1), unit: 'ms', better: 'lower',
       note: `${r.iterations.reduce((a, b) => a + b, 0)} CFR+ iterations, exploitability ${r.exploitability.toFixed(4)}bb${r.converged ? '' : ' (cap)'}`,
     });
+  }
+}
+
+// --- B-4 Nash chart: on-demand generation (39 chipEV solves, 1..20bb) for a non-shipped setup and the worst shipped one --
+{
+  const m = withTies(loadEquityMatrix(matrixData as EquityMatrixData), tieData as TieMatrixData);
+  const cases: [string, Parameters<typeof buildNashChart>[1]][] = [
+    ['nashChart.build.6max.none', { n: 6, ante: { type: 'none', amount: 0 } }],
+    ['nashChart.build.7max.bb', { n: 7, ante: { type: 'bb', amount: 1 } }],
+    ['nashChart.build.9max.bb', { n: 9, ante: { type: 'bb', amount: 1 } }],
+  ];
+  for (const [id, setup] of cases) {
+    // One run each (a chart is 39 solves, ~5-16 s): the median of a single sample, no warm-up beyond the matrix tables.
+    record({ id, value: timeMs(() => buildNashChart(m, setup), 1, 0), unit: 'ms', better: 'lower', note: `${CHART_GRID.length} grid stacks` });
   }
 }
 
