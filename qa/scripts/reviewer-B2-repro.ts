@@ -30,7 +30,7 @@ console.log('--- 1. exact DP with field vs brute force (field expanded), incl. 0
     if (stacks.some((s) => s === 0)) continue;
     const r = icm(stacks, pay, { count: m, stack: so });
     const b = brute([...stacks, ...Array(m).fill(so)], pay);
-    worst = Math.max(worst, maxDiff(r.equity, b.slice(0, stacks.length)), Math.abs(r.othersEach - b[stacks.length]));
+    worst = Math.max(worst, maxDiff(r.equity, b.slice(0, stacks.length)), Math.abs(r.groupEach[0] - b[stacks.length]));
   }
   console.log('max |dp - brute| =', worst);
 }

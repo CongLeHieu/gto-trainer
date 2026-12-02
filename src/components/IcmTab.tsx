@@ -1,36 +1,45 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { compute } from '../lib/compute';
+import { computeLatest } from '../lib/compute';
 import {
-  bountyValue, FieldGroup, icmInputErrors, IcmApprox, IcmReport, MAX_FIELD_GROUPS, poolBuyIns, realisticField, riskPremiumFromBf,
+  bountyValue, fieldCount, FieldGroup, fieldGroups, icmInputErrors, IcmApprox, IcmReport, MAX_FIELD_GROUPS, paidOut, poolBuyIns,
+  REALISTIC_FIELD_SHAPE, realisticField, realisticGroups, riskPremiumFromBf,
 } from '../lib/icm';
+import { isInt } from '../lib/num';
 import { hasBounty, TournamentSettings } from '../lib/tournament';
 import { useTournamentSettings } from './TournamentSettings';
 
 const MIN_SEATS = 2;
 const MAX_SEATS = 10;
-const MAX_LEFT = 100000;
 const DEFAULT_BB_CHIPS = 1000;
+const BB_CHIPS_ERROR = 'Giá trị 1bb (chip) phải lớn hơn 0';
 
 type Unit = 'bb' | 'chips';
 /** How the players not at this table are described. */
 type FieldMode = 'real' | 'avg' | 'custom';
-interface Row { stack: string; bounty: string }
-interface GroupRow { count: string; stack: string }
+/**
+ * A stack as typed, with the unit it was typed in. The unit selector is display-only: values are never rewritten, and
+ * the engine always gets bb (so switching the unit reuses the last result).
+ */
+interface Amount { text: string; unit: Unit }
+interface Row { stack: Amount; bounty: string }
+interface GroupRow { count: string; stack: Amount }
 interface Form {
+  /** Display unit. */
   unit: Unit;
-  /** Chips per big blind (converts between units; the field average comes from the settings in bb). */
+  /** Chips per big blind (only needed to show / read stacks in the other unit). */
   bbChips: string;
   rows: Row[];
   hero: number;
   playersLeft: string;
   fieldMode: FieldMode;
-  /** Average stack of the players not at this table, in `unit` ('real' and 'avg' modes). */
-  fieldAvg: string;
-  /** 'custom' mode: up to MAX_FIELD_GROUPS groups (count 0 = unused), stacks in `unit`. */
+  /** Average stack of the players not at this table ('real' and 'avg' modes). */
+  fieldAvg: Amount;
+  /** 'custom' mode: up to MAX_FIELD_GROUPS groups (count 0 = unused). */
   groups: GroupRow[];
 }
 
 const fmtNum = (x: number, digits = 6) => String(Number(x.toPrecision(digits)));
+const bbAmount = (x: number): Amount => ({ text: fmtNum(x), unit: 'bb' });
 
 /** Prefill: stacks / bounties / hero seat from the settings when set, else one full table at the average stack. */
 function formFrom(s: TournamentSettings): Form {
@@ -39,11 +48,11 @@ function formFrom(s: TournamentSettings): Form {
   return {
     unit: 'bb',
     bbChips: String(DEFAULT_BB_CHIPS),
-    rows: stacks.map((x, i) => ({ stack: fmtNum(x), bounty: fmtNum(s.bounties?.[i] ?? 1) })),
+    rows: stacks.map((x, i) => ({ stack: bbAmount(x), bounty: fmtNum(s.bounties?.[i] ?? 1) })),
     hero: Math.min(Math.max(0, s.heroSeat - 1), seats - 1),
     playersLeft: String(s.playersLeft),
     fieldMode: 'real',
-    fieldAvg: fmtNum(s.avgStackBb),
+    fieldAvg: bbAmount(s.avgStackBb),
     groups: [],
   };
 }
@@ -54,44 +63,51 @@ let saved: { settings: TournamentSettings; form: Form } | null = null;
 const num = (t: string) => (t.trim() === '' ? NaN : Number(t));
 
 interface Parsed {
+  /** Table stacks in bb. */
   stacks: number[];
   bounties: number[];
-  /** Field groups sent to the engine (empty groups dropped). */
-  others: FieldGroup[];
+  /** Non-empty field groups sent to the engine (stacks in bb; 'real' mode: with their shape label). */
+  others: (FieldGroup & { label?: string })[];
   /** Players not at the table (NaN when "Số người còn lại" is invalid). */
   othersCount: number;
   errors: string[];
+  /** No blocking error: the inputs can be computed (a bad "1bb" value only blocks when a stack was typed in chips). */
+  ok: boolean;
 }
 
+/** Form-level checks; the stack / payout / field-group checks are the engine's own (icmInputErrors). */
 function parseForm(f: Form, payouts: number[], withBounty: boolean, fieldSize: number): Parsed {
-  const stacks = f.rows.map((r) => num(r.stack));
+  const k = num(f.bbChips);
+  const toBb = (a: Amount) => (a.unit === 'bb' ? num(a.text) : num(a.text) / k);
+  const stacks = f.rows.map((r) => toBb(r.stack));
   const bounties = f.rows.map((r) => num(r.bounty));
   const left = num(f.playersLeft);
-  const maxLeft = Math.min(MAX_LEFT, fieldSize);
   const m = Number.isInteger(left) ? left - stacks.length : NaN;
   const errors: string[] = [];
   if (!Number.isInteger(left) || left < stacks.length) errors.push(`Số người còn lại phải là số nguyên ≥ số người ở bàn (${stacks.length})`);
-  else if (left > maxLeft) errors.push(`Số người còn lại tối đa ${maxLeft.toLocaleString('vi-VN')}${maxLeft === fieldSize ? ' (số entry của giải)' : ''}`);
-  if (f.unit === 'chips' && !(num(f.bbChips) > 0)) errors.push('Giá trị 1bb (chip) phải lớn hơn 0');
+  else if (left > fieldSize) errors.push(`Số người còn lại tối đa ${fieldSize.toLocaleString('vi-VN')} (số entry của giải)`);
   if (withBounty && !bounties.every((b) => Number.isFinite(b) && b > 0)) errors.push('Bounty mỗi ghế phải là số lớn hơn 0');
-  let others: FieldGroup[] = [];
-  if (m > 0) {
-    if (f.fieldMode === 'custom') {
-      others = f.groups.map((g) => ({ count: num(g.count), stack: num(g.stack) }));
-      if (!others.every((g) => Number.isInteger(g.count) && g.count >= 0)) errors.push('Số người mỗi nhóm phải là số nguyên ≥ 0');
-      else {
-        const total = others.reduce((a, g) => a + g.count, 0);
-        if (total !== m) errors.push(`Tổng số người các nhóm (${total.toLocaleString('vi-VN')}) phải bằng số người ngoài bàn (${m.toLocaleString('vi-VN')})`);
-        others = others.filter((g) => g.count > 0);
-      }
-    } else {
-      const avg = num(f.fieldAvg);
-      others = f.fieldMode === 'avg' ? [{ count: m, stack: avg }] : realisticField(m, avg);
-      if (!(Number.isFinite(avg) && avg > 0)) errors.push('Stack trung bình ngoài bàn phải lớn hơn 0');
+  const custom = m > 0 && f.fieldMode === 'custom';
+  let field: (FieldGroup & { label?: string })[] = [];
+  if (custom) {
+    field = f.groups.map((g) => ({ count: num(g.count), stack: toBb(g.stack) }));
+    const total = fieldCount(field);
+    if (field.every((g) => isInt(g.count) && g.count >= 0) && total !== m) {
+      errors.push(`Tổng số người các nhóm (${total.toLocaleString('vi-VN')}) phải bằng số người ngoài bàn (${m.toLocaleString('vi-VN')})`);
     }
+  } else if (m > 0) {
+    const avg = toBb(f.fieldAvg);
+    if (!(Number.isFinite(avg) && avg > 0)) errors.push('Stack trung bình ngoài bàn phải lớn hơn 0');
+    field = f.fieldMode === 'avg' ? [{ count: m, stack: avg }] : realisticField(m, avg);
   }
-  if (!errors.length) errors.push(...icmInputErrors(stacks, payouts, others));
-  return { stacks, bounties, others, othersCount: m, errors };
+  const typedInChips = [...f.rows.map((r) => r.stack), ...(custom ? f.groups.map((g) => g.stack) : m > 0 ? [f.fieldAvg] : [])]
+    .some((a) => a.unit === 'chips');
+  const badBbChips = !(k > 0) && (f.unit === 'chips' || typedInChips);
+  if (badBbChips && typedInChips) errors.push(BB_CHIPS_ERROR);
+  if (!errors.length) errors.push(...icmInputErrors(stacks, payouts, field));
+  const ok = !errors.length;
+  if (badBbChips && !typedInChips) errors.push(BB_CHIPS_ERROR); // only the display needs it
+  return { stacks, bounties, others: fieldGroups(field), othersCount: m, errors, ok };
 }
 
 /** Heatmap colour: neutral at BF 1, red as the bubble factor grows (≥ 2.5 = full), green below 1. */
@@ -124,11 +140,15 @@ function approxText(a: IcmApprox | undefined, seats: number, groups: number): st
   return `xấp xỉ${parts.length ? `: ${parts.join('; ')}` : ''}`;
 }
 
-function groupLabel(mode: FieldMode, g: FieldGroup, avg: number, index: number): string {
+function groupLabel(mode: FieldMode, g: Parsed['others'][number], index: number): string {
   if (mode === 'avg') return 'Mỗi người ngoài bàn';
-  if (mode === 'custom') return `Ngoài bàn, nhóm ${index + 1}`;
-  return `Ngoài bàn, nhóm ${g.stack < avg * 0.6 ? 'ngắn' : g.stack > avg * 1.5 ? 'lớn' : 'vừa'}`;
+  return `Ngoài bàn, nhóm ${mode === 'real' && g.label ? g.label : index + 1}`;
 }
+
+/** "Phân bố thực tế" description, from the preset itself: "30% stack ngắn (≈ 0,37× TB), …". */
+const shapeParts = REALISTIC_FIELD_SHAPE.map((g, i) => `${Math.round(g.share * 100)}% ${i === 0 ? 'stack ' : ''}${g.label} (≈ ${g.factor.toFixed(2).replace('.', ',')}× TB)`);
+const SHAPE_TEXT = `${shapeParts.slice(0, -1).join(', ')} và ${shapeParts[shapeParts.length - 1]}`;
+const SHAPE_OPTION = `Phân bố thực tế (${REALISTIC_FIELD_SHAPE.length} nhóm ${REALISTIC_FIELD_SHAPE.map((g) => g.label).join(' / ')})`;
 
 export function IcmTab() {
   const settings = useTournamentSettings();
@@ -146,45 +166,33 @@ export function IcmTab() {
   useEffect(() => { saved = { settings, form }; }, [settings, form]);
 
   const payouts = settings.payouts;
-  const withBounty = hasBounty(settings.eventType) && !!settings.bounty;
-  const bountyShare = withBounty ? settings.bounty!.share : 0;
-  const progressive = withBounty ? settings.bounty!.progressive : 0;
+  const bounty = hasBounty(settings.eventType) ? settings.bounty : undefined;
+  const withBounty = !!bounty;
+  const bountyShare = bounty?.share ?? 0;
+  const progressive = bounty?.progressive ?? 0;
   const pool = poolBuyIns(settings.fieldSize, bountyShare);
   const parsed = useMemo(() => parseForm(form, payouts, withBounty, settings.fieldSize), [form, payouts, withBounty, settings.fieldSize]);
 
-  // Recompute in the Web Worker whenever the inputs are valid: immediately the first time, then debounced, with at
-  // most one ICM request in flight (only the latest inputs are sent when it finishes). A result is only shown for the
-  // inputs it was computed from, so "busy" is simply "no result for the current inputs yet".
-  const reqKey = parsed.errors.length ? '' : JSON.stringify([parsed.stacks, parsed.others]);
-  const inFlight = useRef(false);
-  const queued = useRef<(() => void) | null>(null);
+  // Recompute in the Web Worker whenever the inputs are valid: immediately the first time, then debounced, latest
+  // inputs only (computeLatest). A result is only shown for the inputs it was computed from, so "busy" is simply "no
+  // result for the current inputs yet". The key only depends on the engine input (bb), not on the display unit.
+  const reqKey = useMemo(() => (parsed.ok ? JSON.stringify([parsed.stacks, parsed.others]) : ''), [parsed]);
   const hasResult = useRef(false);
   useEffect(() => {
     if (!reqKey) return;
-    let live = true;
-    const [stacks, others] = JSON.parse(reqKey) as [number[], FieldGroup[]];
-    const send = () => {
-      if (!live) return;
-      inFlight.current = true;
-      const done = (r: { report?: IcmReport; error?: string }) => {
-        inFlight.current = false;
-        if (live) { hasResult.current = true; setResult({ key: reqKey, payouts, ...r }); }
-        const next = queued.current;
-        queued.current = null;
-        next?.();
-      };
-      compute<IcmReport>({ kind: 'icm', stacks, payouts, others }).then(
-        (report) => done({ report }),
-        (e) => done({ error: (e as Error).message }),
-      );
-    };
-    const timer = setTimeout(() => { if (inFlight.current) queued.current = send; else send(); }, hasResult.current ? 150 : 0);
+    const { stacks, others } = parsed; // the parsed inputs that produced reqKey
+    let cancel: (() => void) | undefined;
+    const timer = setTimeout(() => {
+      cancel = computeLatest<IcmReport>('icm', { kind: 'icm', stacks, payouts, others }, ({ result, error }) => {
+        hasResult.current = true;
+        setResult({ key: reqKey, payouts, report: result, error });
+      });
+    }, hasResult.current ? 150 : 0);
     return () => {
-      live = false;
       clearTimeout(timer);
-      if (queued.current === send) queued.current = null;
+      cancel?.();
     };
-  }, [reqKey, payouts]);
+  }, [reqKey, payouts]); // not `parsed`: reqKey identifies its engine input
   const current = result && result.key === reqKey && result.payouts === payouts ? result : null;
   const shown = current?.report ?? null;
   const calcErr = current?.error ?? '';
@@ -202,7 +210,7 @@ export function IcmTab() {
   }, [form.rows.length]);
 
   const setRow = (i: number, patch: Partial<Row>) => setForm((f) => ({ ...f, rows: f.rows.map((r, k) => (k === i ? { ...r, ...patch } : r)) }));
-  const addSeat = () => setForm((f) => ({ ...f, rows: [...f.rows, { stack: f.fieldAvg || '1', bounty: '1' }] }));
+  const addSeat = () => setForm((f) => ({ ...f, rows: [...f.rows, { stack: f.fieldAvg.text ? f.fieldAvg : { text: '1', unit: f.unit }, bounty: '1' }] }));
   const removeSeat = (i: number) => {
     focusAfterDelete.current = i;
     setForm((f) => ({
@@ -211,40 +219,34 @@ export function IcmTab() {
       hero: f.hero === i ? 0 : f.hero > i ? f.hero - 1 : f.hero,
     }));
   };
-  const setUnit = (unit: Unit) => setForm((f) => {
-    if (unit === f.unit) return f;
-    const k = num(f.bbChips);
-    if (!(k > 0)) return f; // stays in chips: the "1bb" error tells the user what to fix
-    const conv = (t: string) => { const x = num(t); return Number.isFinite(x) ? fmtNum(unit === 'chips' ? x * k : x / k, 12) : t; }; // 12 digits: 7+ digit chip counts survive a round trip
-    return {
-      ...f,
-      unit,
-      rows: f.rows.map((r) => ({ ...r, stack: conv(r.stack) })),
-      fieldAvg: conv(f.fieldAvg),
-      groups: f.groups.map((g) => ({ ...g, stack: conv(g.stack) })),
-    };
-  });
+  // Display only (stays in chips without a valid "1bb": its error tells the user what to fix).
+  const setUnit = (unit: Unit) => setForm((f) => (num(f.bbChips) > 0 ? { ...f, unit } : f));
   const setFieldMode = (mode: FieldMode) => setForm((f) => {
     if (mode !== 'custom' || f.groups.length) return { ...f, fieldMode: mode };
-    // First switch to custom: start from the realistic preset.
-    const m = num(f.playersLeft) - f.rows.length;
-    const preset = realisticField(Number.isInteger(m) && m > 0 ? m : 0, num(f.fieldAvg) > 0 ? num(f.fieldAvg) : 1);
-    const groups = Array.from({ length: MAX_FIELD_GROUPS }, (_, i) => (preset[i]
-      ? { count: String(preset[i].count), stack: fmtNum(preset[i].stack) }
-      : { count: '0', stack: f.fieldAvg || '1' }));
+    // First switch to custom: start from the realistic preset (every group, in the unit of the field average).
+    const avg = num(f.fieldAvg.text);
+    const groups = realisticGroups(num(f.playersLeft) - f.rows.length, avg > 0 ? avg : 1)
+      .map((g) => ({ count: String(g.count), stack: { text: fmtNum(g.stack), unit: f.fieldAvg.unit } }));
     return { ...f, fieldMode: mode, groups };
   });
   const setGroup = (i: number, patch: Partial<GroupRow>) => setForm((f) => ({ ...f, groups: f.groups.map((g, k) => (k === i ? { ...g, ...patch } : g)) }));
+  /** A stack typed in an input: in the unit shown. */
+  const typed = (text: string): Amount => ({ text, unit: form.unit });
+
+  // Stacks in the display unit.
+  const bbChips = num(form.bbChips);
+  const toUnit = (bb: number) => (form.unit === 'chips' ? bb * bbChips : bb);
+  const display = (a: Amount): string => {
+    if (a.unit === form.unit) return a.text;
+    const x = num(a.text) * (form.unit === 'chips' ? bbChips : 1 / bbChips);
+    return bbChips > 0 && Number.isFinite(x) ? fmtNum(x) : '';
+  };
 
   const others = parsed.othersCount;
   const paid = payouts.length;
   const unitLabel = form.unit === 'bb' ? 'bb' : 'chip';
-  const avgNum = num(form.fieldAvg);
-  // Money already paid to busted players (after ITM): the remaining players' $EV sums to less than 100%.
   const left = num(form.playersLeft);
-  const paidPlaces = Math.min(paid, settings.fieldSize);
-  const bustedPaid = Number.isInteger(left) ? Math.max(0, paidPlaces - left) : 0;
-  const bustedShare = bustedPaid ? payouts.slice(left, paidPlaces).reduce((a, b) => a + b, 0) : 0;
+  const busted = paidOut(payouts, left, settings.fieldSize);
   const fieldLabel = form.fieldMode === 'avg' ? 'sân: mọi người bằng stack TB' : `sân ${parsed.others.length} nhóm stack`;
 
   return (
@@ -279,23 +281,23 @@ export function IcmTab() {
           <div className="row">
             <label className="small">Stack ngoài bàn:{' '}
               <select value={form.fieldMode} onChange={(e) => setFieldMode(e.target.value as FieldMode)} aria-label="Phân bố stack ngoài bàn">
-                <option value="real">Phân bố thực tế (3 nhóm ngắn / vừa / lớn)</option>
+                <option value="real">{SHAPE_OPTION}</option>
                 <option value="avg">Đều nhau (mọi người = stack TB)</option>
                 <option value="custom">Tự nhập (tối đa {MAX_FIELD_GROUPS} nhóm)</option>
               </select>
             </label>
             {form.fieldMode !== 'custom' && (
               <label className="small">Stack TB ngoài bàn ({unitLabel}):{' '}
-                <input className="num-input" type="number" min={0} value={form.fieldAvg} aria-label="Stack trung bình ngoài bàn"
-                  onChange={(e) => setForm((f) => ({ ...f, fieldAvg: e.target.value }))} />
+                <input className="num-input" type="number" min={0} value={display(form.fieldAvg)} aria-label="Stack trung bình ngoài bàn"
+                  onChange={(e) => { const fieldAvg = typed(e.target.value); setForm((f) => ({ ...f, fieldAvg })); }} />
               </label>
             )}
             {form.fieldMode === 'custom' && form.groups.map((g, i) => (
               <span key={i} className="small icm-group">Nhóm {i + 1}:{' '}
                 <input className="num-input" type="number" min={0} step={1} value={g.count} aria-label={`Số người nhóm ${i + 1}`}
                   onChange={(e) => setGroup(i, { count: e.target.value })} /> người ×{' '}
-                <input className="num-input" type="number" min={0} value={g.stack} aria-label={`Stack nhóm ${i + 1}`}
-                  onChange={(e) => setGroup(i, { stack: e.target.value })} /> {unitLabel}
+                <input className="num-input" type="number" min={0} value={display(g.stack)} aria-label={`Stack nhóm ${i + 1}`}
+                  onChange={(e) => setGroup(i, { stack: typed(e.target.value) })} /> {unitLabel}
               </span>
             ))}
           </div>
@@ -321,14 +323,14 @@ export function IcmTab() {
             </thead>
             <tbody>
               {form.rows.map((r, i) => {
-                const bv = withBounty && Number.isFinite(parsed.bounties[i]) ? bountyValue(parsed.bounties[i], settings.bounty!) : null;
+                const bv = bounty && Number.isFinite(parsed.bounties[i]) ? bountyValue(parsed.bounties[i], bounty) : null;
                 return (
                   <tr key={i} className={i === form.hero ? 'hero' : ''}>
                     <td>{i + 1}</td>
                     <td><input type="radio" className="hero-radio" name="icm-hero" checked={i === form.hero} aria-label={`Ghế ${i + 1} là bạn`}
                       onChange={() => setForm((f) => ({ ...f, hero: i }))} /></td>
-                    <td><input className="num-input" type="number" min={0} value={r.stack} aria-label={`Stack ghế ${i + 1}`}
-                      onChange={(e) => setRow(i, { stack: e.target.value })} /></td>
+                    <td><input className="num-input" type="number" min={0} value={display(r.stack)} aria-label={`Stack ghế ${i + 1}`}
+                      onChange={(e) => setRow(i, { stack: typed(e.target.value) })} /></td>
                     {withBounty && (
                       <td><input className="num-input" type="number" min={0} step={0.5} value={r.bounty} aria-label={`Bounty ghế ${i + 1}`}
                         onChange={(e) => setRow(i, { bounty: e.target.value })} /></td>
@@ -345,9 +347,9 @@ export function IcmTab() {
                   </tr>
                 );
               })}
-              {others > 0 && parsed.others.filter((g) => Number.isInteger(g.count) && g.count > 0).map((g, gi) => (
+              {others > 0 && parsed.others.map((g, gi) => (
                 <tr className="muted" key={`g${gi}`}>
-                  <td colSpan={3}>{groupLabel(form.fieldMode, g, avgNum, gi)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${fmtNum(g.stack)} ${unitLabel}`})</td>
+                  <td colSpan={3}>{groupLabel(form.fieldMode, g, gi)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${fmtNum(toUnit(g.stack))} ${unitLabel}`})</td>
                   {withBounty && <td />}
                   <td className="numc">{shown ? pct(shown.groupChipShare[gi], 3) : ''}</td>
                   <td className="numc">{shown ? pct(shown.groupEach[gi], 3) : ''}</td>
@@ -366,10 +368,10 @@ export function IcmTab() {
               : others > 0 ? `tính đủ theo mô hình (${fieldLabel})` : 'tính chính xác theo mô hình'}` : ''}
           </span>
         </div>
-        {shown && bustedPaid > 0 && (
+        {shown && busted.players > 0 && (
           <p className="muted small">
-            Tổng $EV của {Number(left).toLocaleString('vi-VN')} người còn lại = {pct(1 - bustedShare, 1)} pool (&lt; 100%) vì đã trả
-            thưởng cho {bustedPaid.toLocaleString('vi-VN')} người bị loại ({pct(bustedShare, 1)} pool).
+            Tổng $EV của {left.toLocaleString('vi-VN')} người còn lại = {pct(1 - busted.share, 1)} pool (&lt; 100%) vì đã trả
+            thưởng cho {busted.players.toLocaleString('vi-VN')} người bị loại ({pct(busted.share, 1)} pool).
           </p>
         )}
         {parsed.errors.length > 0 && <ul className="error small settings-errors">{parsed.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
@@ -407,7 +409,7 @@ export function IcmTab() {
         <h3>Giả định của mô hình</h3>
         <ul className="muted small">
           <li>Malmuth–Harville: xác suất về nhất = stack / tổng chip; các hạng sau tính lần lượt theo cùng quy tắc. Không mô phỏng các ván sau (không FGS), không tính kỹ năng, vị trí hay blind. So với kết quả thực tế / FGS, mô hình này hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.</li>
-          <li>Người chơi ngoài bàn được mô tả bằng tối đa {MAX_FIELD_GROUPS} nhóm (số người × stack). “Phân bố thực tế” chia sân theo phân bố log-normal (hệ số biến thiên 0,8) thành 30% stack ngắn (≈ 0,37× TB), 45% vừa (≈ 0,84× TB) và 25% lớn (≈ 2,05× TB), tổng chip bằng số người × stack TB. “Đều nhau” cho mọi người stack TB: stack ngắn bị đánh giá thấp.</li>
+          <li>Người chơi ngoài bàn được mô tả bằng tối đa {MAX_FIELD_GROUPS} nhóm (số người × stack). “Phân bố thực tế” chia sân theo phân bố log-normal (hệ số biến thiên 0,8) thành {SHAPE_TEXT}, tổng chip bằng số người × stack TB. “Đều nhau” cho mọi người stack TB: stack ngắn bị đánh giá thấp.</li>
           <li>Khi số trạng thái quá lớn (sân hàng trăm / nghìn người, nhiều hạng trả thưởng), mỗi phép tính giữ riêng các ghế xa stack sân nhất (stack ngắn được giữ trước), gộp các ghế gần stack sân vào nhóm gần nhất, và nếu vẫn quá lớn thì gộp các nhóm stack lớn của sân trước — kết quả ghi “xấp xỉ” kèm phần đã gộp.</li>
           <li>Prize pool = số entry × buy-in (bỏ qua phí; giải re-entry tính mỗi lần mua vào){withBounty ? '; với PKO/KO chỉ tính phần không phải bounty' : ''}.
             {withBounty && (progressive > 0

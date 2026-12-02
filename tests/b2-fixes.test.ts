@@ -2,7 +2,7 @@
 // busted-player DP paths (R-6).
 import { describe, it, expect } from 'vitest';
 import {
-  icm, icmEquity, icmReport, bubbleFactor, bubbleFactorMatrix, realisticField, bountyValue, matrixStateBudget,
+  icm, icmEquity, icmReport, bubbleFactor, bubbleFactorMatrix, realisticField, realisticGroups, bountyValue, matrixStateBudget,
   REALISTIC_FIELD_SHAPE, MATRIX_WORK, EXACT_HARD_LIMIT, FieldGroup,
 } from '../src/lib/icm';
 import { generatePayouts, PAYOUT_CURVES } from '../src/lib/tournament';
@@ -75,7 +75,7 @@ describe('B-2 fix R-1: merged fallback keeps short stacks explicit', () => {
     const approx = icm(table, pay, others, { stateBudget: 1 << 16 }); // total for all merged evaluations
     expect(approx.method).toBe('merged');
     table.forEach((_, i) => expect(Math.abs(approx.equity[i] / exact.equity[i] - 1)).toBeLessThan(0.005));
-    expect(sum(approx.equity) + 742 * approx.othersEach).toBeCloseTo(sum(pay), 12);
+    expect(sum(approx.equity) + 742 * approx.groupEach[0]).toBeCloseTo(sum(pay), 12);
   });
 });
 
@@ -109,8 +109,13 @@ describe('B-2 fix P-1: field described by up to 3 stack groups', () => {
     expect(g[0].stack).toBeLessThan(15);
     expect(g[2].stack).toBeGreaterThan(55);
     expect(sum(REALISTIC_FIELD_SHAPE.map((s) => s.share * s.factor))).toBeCloseTo(1, 3);
-    expect(realisticField(1, 20)).toEqual([{ count: 1, stack: 20 }]);
+    expect(g.map((x) => x.label)).toEqual(['ngắn', 'vừa', 'lớn']);
+    expect(realisticField(1, 20)).toEqual([{ label: 'vừa', count: 1, stack: 20 }]);
     expect(realisticField(0, 20)).toEqual([]);
+    // All three groups (empty ones included) keep their shape index and label.
+    expect(realisticGroups(1, 20).map((x) => [x.label, x.count])).toEqual([['ngắn', 0], ['vừa', 1], ['lớn', 0]]);
+    expect(realisticGroups(2, 20).map((x) => x.label)).toEqual(['ngắn', 'vừa', 'lớn']);
+    expect(realisticGroups(NaN, 20).map((x) => x.count)).toEqual([0, 0, 0]);
   });
 
   // Poker-critic's explicit log-normal (CV 0.8) field, independent MC: hero 8bb $EV and BFs (table 8/45/22/14/60/30/11/26).
@@ -189,7 +194,7 @@ describe('B-2 fix F-1..F-5, P-6: performance', () => {
   it('huge field (1M others): only the paid places are allocated; finishes and conserves the pool', () => {
     const pay = generatePayouts(1_000_010, PAYOUT_CURVES.top15).slice(0, 2000);
     const r = icm([30, 10, 50], pay, { count: 1_000_000, stack: 25 });
-    expect(sum(r.equity) + 1_000_000 * r.othersEach).toBeCloseTo(sum(pay), 9);
+    expect(sum(r.equity) + 1_000_000 * r.groupEach[0]).toBeCloseTo(sum(pay), 9);
   });
 
   it('plain-list matrix: 16 players is budgeted (merged, close to exact); > 18 rejected', () => {
@@ -228,10 +233,10 @@ describe('B-2 fix R-5 / T-1 / T-2: validation and numerics', () => {
     const pay = generatePayouts(1000, PAYOUT_CURVES.top15);
     const big = icmReport({ stacks: [1e308, 1e308, 5e307], payouts: pay, others: [{ count: 3, stack: 1e308 }] });
     expect(big.equity.every(Number.isFinite)).toBe(true);
-    expect(sum(big.chipShare) + 3 * big.othersChipShare).toBeCloseTo(1, 12);
+    expect(sum(big.chipShare) + 3 * big.groupChipShare[0]).toBeCloseTo(1, 12);
     const tiny = icm([1e-320, 1e-321], [0.6, 0.4], [{ count: 2, stack: 1e-319 }]);
     expect(tiny.equity.every(Number.isFinite)).toBe(true);
-    expect(sum(tiny.equity) + 2 * tiny.othersEach).toBeCloseTo(1, 12);
+    expect(sum(tiny.equity) + 2 * tiny.groupEach[0]).toBeCloseTo(1, 12);
   });
 });
 

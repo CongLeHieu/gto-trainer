@@ -152,9 +152,10 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   rec('chips: 1bb = 0 -> error', (await errs()).some((e) => /Giá trị 1bb/.test(e)), (await errs()).join('; '));
   await page.getByLabel('Số chip của 1bb').fill('500');
   await waitIcm();
-  rec('chips: $EV unchanged by 1bb value (stacks are chips)', (await evPct()).join() === evBb.join(), (await evPct()).join(' / '));
+  rec('chips: $EV unchanged by 1bb value (unit is display-only)', (await evPct()).join() === evBb.join(), (await evPct()).join(' / '));
+  rec('chips: stack typed in bb shown with the current 1bb=500: 30 × 500 = 15000', (await st1.inputValue()) === '15000', await st1.inputValue());
   await unit.selectOption('bb');
-  rec('chips -> bb uses current 1bb=500: 30000/500 = 60', (await st1.inputValue()) === '60', await st1.inputValue());
+  rec('chips -> bb: the typed bb value is kept (30), never rewritten', (await st1.inputValue()) === '30', await st1.inputValue());
   await st1.fill('30');
   await unit.selectOption('chips');
   await page.getByLabel('Số chip của 1bb').fill('');

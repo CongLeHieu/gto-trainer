@@ -1,5 +1,6 @@
 // Tournament (MTT) settings model: types, site + payout presets, validation and (de)serialization.
 // Pure module — no DOM / storage access here (see components/TournamentSettings.tsx for persistence).
+import { isInt, isNum } from './num';
 
 export type TableSize = 2 | 6 | 7 | 8 | 9;
 export type AnteType = 'bb' | 'classic' | 'none';
@@ -81,8 +82,6 @@ export const ANTE_DEFAULTS: Record<AnteType, number> = { bb: 1, classic: 0.125, 
 export const ANTE_MAX: Record<AnteType, number> = { bb: 2, classic: 0.5, none: 0 };
 const MAX_STACK_BB = 1000;
 
-const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
-const isInt = (x: unknown): x is number => isNum(x) && Number.isInteger(x);
 const hasOwn = (o: object, k: unknown) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 
 // Vietnamese labels with standard English poker terms.

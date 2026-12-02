@@ -27,6 +27,6 @@ for (const [name, s] of Object.entries({
   const seats = Math.min(s.tableSize, s.playersLeft);
   try {
     const r = icmReport({ stacks: Array(seats).fill(s.avgStackBb), payouts: s.payouts, others: { count: s.playersLeft - seats, stack: s.avgStackBb } });
-    console.log(name, s.fieldSize, s.playersLeft, s.payouts.length, r.method, r.matrix.method, r.equity[0].toFixed(6), r.othersEach.toFixed(6), (performance.now() - t0).toFixed(0) + 'ms');
+    console.log(name, s.fieldSize, s.playersLeft, s.payouts.length, r.method, r.matrix.method, r.equity[0].toFixed(6), r.groupEach[0].toFixed(6), (performance.now() - t0).toFixed(0) + 'ms');
   } catch (e) { console.log(name, 'THROW', (e as Error).message); }
 }

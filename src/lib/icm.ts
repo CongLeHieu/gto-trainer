@@ -22,14 +22,16 @@
 // Model limits (shown in the UI): no future-game simulation (FGS), no skill edge, no blinds/position; players of a
 // field group all hold the group's stack.
 import { rng } from './cards';
+import { isInt, isNum } from './num';
 
-/** Plain stack lists up to this size are solved exactly (2^18 states); longer ones use Monte Carlo. */
+/** Plain stack lists up to this size are solved exactly (2^18 states); longer ones use Monte Carlo. Also the table
+ *  limit whenever there is a field or bubble factors are computed. */
 export const EXACT_MAX_PLAYERS = 18;
 /** Hard limit of the exact DP (2^26 states ≈ 0.5 GB of work arrays). */
 export const EXACT_HARD_LIMIT = 26;
 /** Max DP states for one exact evaluation before the merged-field approximation is used (the merged evaluations of
  *  one call share the same budget in total). */
-export const DEFAULT_STATE_BUDGET = 1 << 22;
+const DEFAULT_STATE_BUDGET = 1 << 22;
 /** Bubble-factor matrix work budget: (1 + t(t−1)) evaluations × states × t ≤ MATRIX_WORK (≈ 0.25 s). */
 export const MATRIX_WORK = 6e7;
 /** Largest field (players not at the table, all groups together). */
@@ -37,7 +39,7 @@ export const MAX_OTHERS = 1_000_000;
 /** Max number of field stack groups. */
 export const MAX_FIELD_GROUPS = 3;
 /** Max Monte Carlo samples accepted in `opts.samples`. */
-export const MAX_SAMPLES = 10_000_000;
+const MAX_SAMPLES = 10_000_000;
 /** Default Monte Carlo sample count: about MC_KEYS key draws per run, clamped to [MC_MIN, MC_MAX] samples. */
 const MC_KEYS = 1_000_000;
 const MC_MIN = 1000;
@@ -65,8 +67,6 @@ export interface IcmApprox {
 export interface IcmResult {
   /** Per table player: share of the prize pool (sums with the field to Σ payouts[0..n)). */
   equity: number[];
-  /** Average per field player (0 when there is no field). */
-  othersEach: number;
   /** Per player of each field group (same order as the given groups; 0 for empty groups). */
   groupEach: number[];
   method: IcmMethod;
@@ -86,76 +86,65 @@ export interface IcmOptions {
   seed?: number;
 }
 
-const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+/** Field as given: a list of groups (a single group is wrapped), empty ones included. */
+const groupList = (others?: Field): FieldGroup[] => (others == null ? [] : Array.isArray(others) ? others : [others]);
 
-/** Field as a list of groups (a single group is wrapped). */
-export function fieldGroups(others?: Field): FieldGroup[] {
-  if (others == null) return [];
-  return Array.isArray(others) ? others : [others];
-}
+/** Non-empty field groups (count > 0), in the given order. */
+export const fieldGroups = (others?: Field): FieldGroup[] => groupList(others).filter((g) => g && g.count > 0);
 
 /** Total players in the field (invalid counts ignored). */
-export const fieldCount = (others?: Field): number =>
-  fieldGroups(others).reduce((a, g) => a + (g && Number.isInteger(g.count) && g.count > 0 ? g.count : 0), 0);
+export const fieldCount = (others?: Field): number => fieldGroups(others).reduce((a, g) => a + (isInt(g.count) ? g.count : 0), 0);
 
 /**
  * "Phân bố thực tế": a default uneven field derived from the field size and its average stack. Shape: a log-normal
  * stack distribution with coefficient of variation 0.8 (typical mid-MTT spread), cut at its 30% / 75% quantiles into
  * short / medium / big groups (30% / 45% / 25% of the players) holding their conditional means ≈ 0.37× / 0.84× /
  * 2.05× the average. Counts are rounded; stacks are rescaled so the field total stays count × avg exactly.
- * Empty groups are dropped (tiny fields).
  */
-export const REALISTIC_FIELD_SHAPE: readonly { share: number; factor: number }[] = [
-  { share: 0.3, factor: 0.366 },
-  { share: 0.45, factor: 0.842 },
-  { share: 0.25, factor: 2.046 },
-];
-export function realisticField(count: number, avg: number): FieldGroup[] {
-  if (!(Number.isInteger(count) && count > 0)) return [];
-  const short = Math.round(count * REALISTIC_FIELD_SHAPE[0].share);
-  const big = Math.round(count * REALISTIC_FIELD_SHAPE[2].share);
-  const counts = [short, count - short - big, big];
-  const raw = counts.reduce((a, c, i) => a + c * REALISTIC_FIELD_SHAPE[i].factor, 0);
-  const scale = raw > 0 ? count / raw : 1;
-  return counts
-    .map((c, i) => ({ count: c, stack: avg * REALISTIC_FIELD_SHAPE[i].factor * scale }))
-    .filter((g) => g.count > 0);
+export const REALISTIC_FIELD_SHAPE = [
+  { label: 'ngắn', share: 0.3, factor: 0.366 },
+  { label: 'vừa', share: 0.45, factor: 0.842 },
+  { label: 'lớn', share: 0.25, factor: 2.046 },
+] as const;
+
+export interface LabelledGroup extends FieldGroup {
+  /** REALISTIC_FIELD_SHAPE label (ngắn / vừa / lớn). */
+  label: string;
 }
+
+/** Every REALISTIC_FIELD_SHAPE group, empty ones included (tiny fields; an invalid count gives empty groups). */
+export function realisticGroups(count: number, avg: number): LabelledGroup[] {
+  const n = isInt(count) && count > 0 ? count : 0;
+  const [short, , big] = REALISTIC_FIELD_SHAPE.map((g) => Math.round(n * g.share));
+  const counts = [short, n - short - big, big];
+  const raw = counts.reduce((a, c, i) => a + c * REALISTIC_FIELD_SHAPE[i].factor, 0);
+  const scale = raw > 0 ? n / raw : 1;
+  return REALISTIC_FIELD_SHAPE.map((g, i) => ({ label: g.label, count: counts[i], stack: avg * g.factor * scale }));
+}
+
+/** The realistic field without its empty groups. */
+export const realisticField = (count: number, avg: number): LabelledGroup[] => realisticGroups(count, avg).filter((g) => g.count > 0);
 
 /** Vietnamese validation messages for ICM inputs; empty = valid. */
 export function icmInputErrors(stacks: number[], payouts: number[], others?: Field): string[] {
   const err: string[] = [];
   if (!Array.isArray(stacks) || stacks.length < 1) err.push('Cần ít nhất 1 stack');
-  else if (!stacks.every((s) => finite(s) && s > 0)) err.push('Mỗi stack phải là số lớn hơn 0');
+  else if (!stacks.every((s) => isNum(s) && s > 0)) err.push('Mỗi stack phải là số lớn hơn 0');
   if (!Array.isArray(payouts) || payouts.length < 1) err.push('Cần bảng trả thưởng');
-  else if (!payouts.every((p) => finite(p) && p >= 0)) err.push('Mỗi mức thưởng phải là số ≥ 0');
+  else if (!payouts.every((p) => isNum(p) && p >= 0)) err.push('Mỗi mức thưởng phải là số ≥ 0');
   else {
     if (!payouts.every((p, i) => i === 0 || p <= payouts[i - 1] + 1e-12)) err.push('Bảng trả thưởng phải giảm dần (hạng 1 nhiều nhất)');
     if (payouts.reduce((a, b) => a + b, 0) > 1 + 1e-6) err.push('Tổng bảng trả thưởng không được vượt quá 100%');
   }
-  const groups = fieldGroups(others);
+  const groups = groupList(others);
   if (groups.length > MAX_FIELD_GROUPS) err.push(`Tối đa ${MAX_FIELD_GROUPS} nhóm stack ngoài bàn`);
-  else if (!groups.every((g) => g && Number.isInteger(g.count) && g.count >= 0)) err.push('Số người ngoài bàn phải là số nguyên ≥ 0');
+  else if (!groups.every((g) => g && isInt(g.count) && g.count >= 0)) err.push('Số người ngoài bàn phải là số nguyên ≥ 0');
   else if (fieldCount(others) > MAX_OTHERS) err.push(`Số người ngoài bàn tối đa ${MAX_OTHERS.toLocaleString('vi-VN')}`);
-  else if (!groups.every((g) => g.count === 0 || (finite(g.stack) && g.stack > 0))) {
+  else if (!groups.every((g) => g.count === 0 || (isNum(g.stack) && g.stack > 0))) {
     err.push(groups.length > 1 ? 'Stack mỗi nhóm ngoài bàn phải lớn hơn 0' : 'Stack trung bình ngoài bàn phải lớn hơn 0');
   }
   if (Array.isArray(stacks) && stacks.length + fieldCount(others) < 2) err.push('Cần ít nhất 2 người chơi');
   return err;
-}
-
-function check(stacks: number[], payouts: number[], others: Field | undefined, opts: IcmOptions = {}) {
-  const e = icmInputErrors(stacks, payouts, others);
-  if (opts.samples !== undefined && !(Number.isInteger(opts.samples) && opts.samples >= 1 && opts.samples <= MAX_SAMPLES)) {
-    e.push(`Số mẫu Monte Carlo phải là số nguyên từ 1 đến ${MAX_SAMPLES.toLocaleString('vi-VN')}`);
-  }
-  if (opts.stateBudget !== undefined && !(opts.stateBudget > 0)) e.push('Giới hạn số trạng thái phải lớn hơn 0');
-  if (e.length) throw new Error(e.join('; '));
-}
-
-/** DP states for one exact evaluation with a single field group: 2^t × min(m + 1, k). */
-export function icmStates(tablePlayers: number, others: number, paid: number): number {
-  return 2 ** tablePlayers * Math.max(1, Math.min(others + 1, paid));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -165,6 +154,9 @@ export function icmStates(tablePlayers: number, others: number, paid: number): n
 /** Internal field group (scaled stack). */
 interface Grp { n: number; s: number }
 
+/** Field group level: the groups of one evaluation and, per input group, the index of the group holding it. */
+interface Level { groups: Grp[]; groupOf: number[] }
+
 interface Problem {
   /** Payouts of the k paid places among the players in play (trailing zeros dropped). */
   pay: Float64Array;
@@ -173,11 +165,15 @@ interface Problem {
   tail: Float64Array;
   /** Scaled field groups (input order, empty ones kept with n = 0). */
   groups: Grp[];
-  /** Power-of-two scale applied to every stack. */
-  scale: number;
+  /** Field players, non-empty field groups and field chips (scaled). */
+  m: number;
+  nGroups: number;
+  fieldChips: number;
+  /** groupLevels(groups): the non-empty groups, then the biggest-stack groups merged one by one. */
+  levels: Level[];
   /** Max DP states per evaluation. */
   budget: number;
-  /** Evaluation cache (key: explicit stacks + groups). */
+  /** Evaluation cache (key: explicit stacks + groups, i.e. the whole DP input). */
   memo: Map<string, { eq: Float64Array; gTot: Float64Array }>;
 }
 
@@ -189,17 +185,54 @@ function scaleFor(values: number[]): number {
   return 2 ** -Math.max(-1000, Math.min(1000, Math.ceil(Math.log2(max))));
 }
 
-function setup(stacks: number[], payouts: number[], others: Field | undefined, budget: number): Problem {
-  const raw = fieldGroups(others).map((g) => (g.count > 0 ? { n: g.count, s: g.stack } : { n: 0, s: 0 }));
+/** Field group levels: the given non-empty groups, then the biggest-stack groups merged one by one (chips preserved). */
+function groupLevels(groups: Grp[]): Level[] {
+  let level = groups.map((g, i) => ({ ...g, members: [i] })).filter((g) => g.n > 0).sort((a, b) => a.s - b.s);
+  const out: Level[] = [];
+  for (;;) {
+    const groupOf = groups.map(() => -1);
+    level.forEach((g, h) => g.members.forEach((i) => { groupOf[i] = h; }));
+    out.push({ groups: level.map(({ n, s }) => ({ n, s })), groupOf });
+    if (level.length <= 1) return out;
+    const a = level[level.length - 2];
+    const b = level[level.length - 1];
+    const n = a.n + b.n;
+    level = [...level.slice(0, -2), { n, s: (a.n * a.s + b.n * b.s) / n, members: [...a.members, ...b.members] }];
+  }
+}
+
+/**
+ * Validates (throws an Error with Vietnamese messages), applies the table-size rule — at most EXACT_MAX_PLAYERS table
+ * players with a field or for bubble factors (`pairwise`) — and sets the problem up. Returns the scaled table stacks.
+ */
+function prepare(
+  stacks: number[], payouts: number[], others: Field | undefined, opts: IcmOptions, pairwise: boolean, budget = DEFAULT_STATE_BUDGET,
+): [number[], Problem] {
+  const e = icmInputErrors(stacks, payouts, others);
+  if (opts.samples !== undefined && !(isInt(opts.samples) && opts.samples >= 1 && opts.samples <= MAX_SAMPLES)) {
+    e.push(`Số mẫu Monte Carlo phải là số nguyên từ 1 đến ${MAX_SAMPLES.toLocaleString('vi-VN')}`);
+  }
+  if (opts.stateBudget !== undefined && !(opts.stateBudget > 0)) e.push('Giới hạn số trạng thái phải lớn hơn 0');
+  if (e.length) throw new Error(e.join('; '));
+  const m = fieldCount(others);
+  if (stacks.length > EXACT_MAX_PLAYERS && (pairwise || m > 0)) {
+    throw new Error(pairwise ? `Bubble factor: tối đa ${EXACT_MAX_PLAYERS} người ở bàn` : `Tối đa ${EXACT_MAX_PLAYERS} người ở bàn khi có người ngoài bàn`);
+  }
+  const raw = groupList(others).map((g) => (g.count > 0 ? { n: g.count, s: g.stack } : { n: 0, s: 0 }));
   const scale = scaleFor([...stacks, ...raw.map((g) => g.s)]);
-  const n = stacks.length + raw.reduce((a, g) => a + g.n, 0);
-  let k = Math.min(n, payouts.length);
+  const groups = raw.map((g) => ({ n: g.n, s: g.s * scale }));
+  let k = Math.min(stacks.length + m, payouts.length);
   while (k > 0 && !(payouts[k - 1] > 0)) k--;
   const pay = new Float64Array(k);
   for (let i = 0; i < k; i++) pay[i] = payouts[i];
   const tail = new Float64Array(k + 1);
   for (let d = k - 1; d >= 0; d--) tail[d] = tail[d + 1] + pay[d];
-  return { pay, k, tail, groups: raw.map((g) => ({ n: g.n, s: g.s * scale })), scale, budget, memo: new Map() };
+  const levels = groupLevels(groups);
+  const P: Problem = {
+    pay, k, tail, groups, m, nGroups: levels[0].groups.length, fieldChips: groups.reduce((a, g) => a + g.n * g.s, 0), levels,
+    budget: opts.stateBudget ?? budget, memo: new Map(),
+  };
+  return [stacks.map((s) => s * scale), P];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -345,26 +378,9 @@ function tupleCount(ns: number[], K: number, cap = Infinity): number {
 // Planning: which table players stay explicit, which field groups are used
 // ---------------------------------------------------------------------------------------------
 
-interface Level { groups: Grp[]; groupOf: number[] }
 interface Plan extends Level {
   explicit: number[];
   exact: boolean;
-}
-
-/** Field group levels: the given non-empty groups, then the biggest-stack groups merged one by one (chips preserved). */
-function groupLevels(groups: Grp[]): Level[] {
-  let level = groups.map((g, i) => ({ ...g, members: [i] })).filter((g) => g.n > 0).sort((a, b) => a.s - b.s);
-  const out: Level[] = [];
-  for (;;) {
-    const groupOf = groups.map(() => -1);
-    level.forEach((g, h) => g.members.forEach((i) => { groupOf[i] = h; }));
-    out.push({ groups: level.map(({ n, s }) => ({ n, s })), groupOf });
-    if (level.length <= 1) return out;
-    const a = level[level.length - 2];
-    const b = level[level.length - 1];
-    const n = a.n + b.n;
-    level = [...level.slice(0, -2), { n, s: (a.n * a.s + b.n * b.s) / n, members: [...a.members, ...b.members] }];
-  }
 }
 
 /** Index of the group nearest to stack x in log distance (0 when x = 0; −1 when there are no groups). */
@@ -378,57 +394,66 @@ function nearestGroup(x: number, groups: Grp[]): number {
   return best;
 }
 
+/** Whether an evaluation with r explicit table players and these field groups fits the state budget. */
+function fits(P: Problem, r: number, groups: Grp[]): boolean {
+  if (r > EXACT_HARD_LIMIT) return false;
+  const cap = P.budget / 2 ** r;
+  return tupleCount(groups.map((g) => g.n), P.k - 1, cap) <= cap;
+}
+
 /**
- * Chooses the evaluation for the `keep` table players: everything explicit when it fits the state budget, else the
- * largest set of explicit seats (stacks farthest from the field first) with as many field groups as possible.
+ * Chooses the evaluation for the `keep` table players: everything explicit when it fits the state budget (exact),
+ * else, keeping as many field groups as possible (QA B-2: the field's stack shape matters more than the exact stacks of
+ * table players near the field average), the most explicit seats that fit (stacks farthest from the field first).
+ * Nothing fits: the smallest evaluation (keep only, fewest groups; cost linear in k).
  */
 function plan(stacks: number[], keep: number[], P: Problem): Plan {
   const t = stacks.length;
-  const K = P.k - 1;
-  const levels = groupLevels(P.groups);
-  const fits = (r: number, gs: Grp[]) => {
-    if (r > EXACT_HARD_LIMIT) return false;
-    const cap = P.budget / 2 ** r;
-    return tupleCount(gs.map((g) => g.n), K, cap) <= cap;
-  };
-  if (fits(t, levels[0].groups)) return { ...levels[0], explicit: stacks.map((_, i) => i), exact: true };
-
   const others = stacks.map((_, i) => i).filter((i) => !keep.includes(i));
   const avg = stacks.reduce((a, b) => a + b, 0) / t;
-  const build = (lv: Level, r: number): Plan => {
-    // Distance of each non-kept table player from the field (or from the table average without a field).
+  let c: Omit<Plan, 'exact'> | undefined;
+  for (let li = 0; li < P.levels.length; li++) {
+    const lv = P.levels[li];
+    // Distance of each non-kept table player from the field (or from the table average without a field), farthest
+    // first; ties by stack then index, so the choice depends only on the stack values.
     const ref = lv.groups.length ? lv.groups : [{ n: 0, s: avg > 0 ? avg : 1 }];
-    const dist = (i: number) => (stacks[i] > 0 ? Math.abs(Math.log(stacks[i] / ref[nearestGroup(stacks[i], ref)].s)) : Infinity);
-    // Farthest first; ties by stack then index, so the choice depends only on the stack values.
-    const order = others.slice().sort((a, b) => dist(b) - dist(a) || stacks[a] - stacks[b] || a - b);
-    const nKeep = Math.max(0, r - keep.length);
-    const groups = lv.groups.map((g) => ({ ...g }));
-    let extra: Grp | null = null;
-    for (const i of order.slice(nKeep)) {
-      const h = nearestGroup(stacks[i], groups);
-      const g = h >= 0 ? groups[h] : (extra ??= { n: 0, s: 0 });
-      g.s = (g.n * g.s + stacks[i]) / (g.n + 1);
-      g.n++;
-    }
-    if (extra && extra.s > 0) groups.push(extra);
-    const explicit = [...keep, ...order.slice(0, nKeep)].sort((a, b) => a - b);
-    return { explicit, groups, groupOf: lv.groupOf, exact: false };
-  };
-  // Keep as many field groups as possible, then as many explicit seats as fit (QA B-2: the field's stack shape matters
-  // more than the exact stacks of table players near the field average).
-  for (let li = 0; li < levels.length; li++) {
-    for (let r = li === 0 ? t - 1 : t; r >= keep.length; r--) {
-      const c = build(levels[li], r);
-      if (fits(c.explicit.length, c.groups)) return c;
+    const dist = stacks.map((x) => (x > 0 ? Math.abs(Math.log(x / ref[nearestGroup(x, ref)].s)) : Infinity));
+    const order = others.slice().sort((a, b) => dist[b] - dist[a] || stacks[a] - stacks[b] || a - b);
+    for (let r = t; r >= keep.length; r--) {
+      const nKeep = r - keep.length;
+      const groups = lv.groups.map((g) => ({ ...g }));
+      let extra: Grp | null = null; // no field: the merged table players form a group of their own
+      for (const i of order.slice(nKeep)) {
+        const h = nearestGroup(stacks[i], groups);
+        const g = h >= 0 ? groups[h] : (extra ??= { n: 0, s: 0 });
+        g.s = (g.n * g.s + stacks[i]) / (g.n + 1);
+        g.n++;
+      }
+      if (extra && extra.s > 0) groups.push(extra);
+      c = { explicit: [...keep, ...order.slice(0, nKeep)].sort((a, b) => a - b), groups, groupOf: lv.groupOf };
+      if (fits(P, r, groups)) return { ...c, exact: li === 0 && r === t };
     }
   }
-  const last = levels[levels.length - 1];
-  return build(last, keep.length); // smallest evaluation (cost linear in k), whatever the budget
+  return { ...c!, exact: false };
 }
 
-/** Runs (or reuses) the DP of a plan. Returns equity per explicit table player and the total per plan group. */
-function run(stacks: number[], pl: Plan, P: Problem): { eq: Map<number, number>; gTot: Float64Array } {
-  // Equity depends only on the stack multiset: solve the sorted values once, map back.
+// ---------------------------------------------------------------------------------------------
+// Evaluations
+// ---------------------------------------------------------------------------------------------
+
+const approxFor = (P: Problem, t: number): IcmApprox => ({ explicitSeats: t, fieldGroups: P.nGroups });
+
+interface Evaluation {
+  /** Equity per explicit table player (by seat). */
+  eq: Map<number, number>;
+  /** Per player of each input field group (0 for empty groups), as seen by this evaluation. */
+  groupEach: number[];
+  exact: boolean;
+}
+
+/** Evaluation keeping (at least) the `keep` players explicit; notes in `approx` what a merged plan merged. */
+function evaluateKeep(stacks: number[], keep: number[], P: Problem, approx: IcmApprox, pl = plan(stacks, keep, P)): Evaluation {
+  // Equity depends only on the stack multiset: solve the sorted values once (cached per problem), map back.
   const order = pl.explicit.slice().sort((a, b) => stacks[a] - stacks[b] || a - b);
   const vals = order.map((i) => stacks[i]);
   const key = `${vals.join(',')}|${pl.groups.map((g) => `${g.n}:${g.s}`).join(',')}`;
@@ -439,41 +464,30 @@ function run(stacks: number[], pl: Plan, P: Problem): { eq: Map<number, number>;
   }
   const eq = new Map<number, number>();
   order.forEach((i, x) => eq.set(i, r!.eq[x]));
-  return { eq, gTot: r.gTot };
-}
-
-// ---------------------------------------------------------------------------------------------
-// Evaluations
-// ---------------------------------------------------------------------------------------------
-
-function noteApprox(a: IcmApprox, pl: Plan, P: Problem) {
-  a.explicitSeats = Math.min(a.explicitSeats, pl.explicit.length);
-  if (P.groups.some((g) => g.n > 0)) a.fieldGroups = Math.min(a.fieldGroups, Math.max(-1, ...pl.groupOf) + 1);
+  if (!pl.exact) {
+    approx.explicitSeats = Math.min(approx.explicitSeats, pl.explicit.length);
+    if (P.nGroups) approx.fieldGroups = Math.min(approx.fieldGroups, Math.max(-1, ...pl.groupOf) + 1);
+  }
+  const groupEach = P.groups.map((g, gi) => (g.n > 0 ? r!.gTot[pl.groupOf[gi]] / pl.groups[pl.groupOf[gi]].n : 0));
+  return { eq, groupEach, exact: pl.exact };
 }
 
 /** Table + field evaluation on scaled stacks (may contain zeros): every table player's equity. */
 function evaluate(stacks: number[], P: Problem, opts: IcmOptions): IcmResult {
   const t = stacks.length;
-  const m = P.groups.reduce((a, g) => a + g.n, 0);
-  if (m === 0 && (opts.method === 'montecarlo' || (t > EXACT_MAX_PLAYERS && opts.method !== 'exact'))) {
-    return monteCarlo(stacks, P, opts.samples, opts.seed);
+  if (P.m === 0) {
+    if (opts.method === 'montecarlo' || (t > EXACT_MAX_PLAYERS && opts.method !== 'exact')) return monteCarlo(stacks, P, opts.samples, opts.seed);
+    return { equity: Array.from(dp(stacks, [], P).eq), groupEach: P.groups.map(() => 0), method: 'exact', stdErr: 0 };
   }
-  if (m === 0 && (opts.method === 'exact' || t <= EXACT_MAX_PLAYERS)) {
-    const r = dp(stacks, [], P);
-    return { equity: Array.from(r.eq), othersEach: 0, groupEach: P.groups.map(() => 0), method: 'exact', stdErr: 0 };
-  }
-  if (t > EXACT_MAX_PLAYERS) throw new Error(`Tối đa ${EXACT_MAX_PLAYERS} người ở bàn khi có người ngoài bàn`);
+  const approx = approxFor(P, t);
   const first = plan(stacks, [], P);
   if (first.exact) {
-    const r = run(stacks, first, P);
-    const groupEach = P.groups.map((g, i) => (g.n > 0 ? r.gTot[first.groupOf[i]] / g.n : 0));
-    const fieldTotal = P.groups.reduce((a, g, i) => a + g.n * groupEach[i], 0);
-    return { equity: stacks.map((_, i) => r.eq.get(i)!), othersEach: fieldTotal / m, groupEach, method: 'exact', stdErr: 0 };
+    const e = evaluateKeep(stacks, [], P, approx, first);
+    return { equity: stacks.map((_, i) => e.eq.get(i)!), groupEach: e.groupEach, method: 'exact', stdErr: 0 };
   }
   // Merged: shortest seat first, then from the biggest down; every explicit seat of an evaluation is used.
   const equity = new Array<number>(t).fill(NaN);
   let rawEach: number[] | null = null;
-  const approx: IcmApprox = { explicitSeats: t, fieldGroups: P.groups.filter((g) => g.n > 0).length };
   const bySize = stacks.map((_, i) => i).sort((a, b) => stacks[a] - stacks[b] || a - b);
   // All merged evaluations together cost about one evaluation at the budget (up to ⌈t/2⌉ evaluations).
   const Pm: Problem = { ...P, budget: P.budget / Math.ceil(t / 2) };
@@ -482,26 +496,16 @@ function evaluate(stacks: number[], P: Problem, opts: IcmOptions): IcmResult {
     if (!Number.isNaN(equity[i])) continue;
     // Two seats still missing per evaluation (halves the evaluations; the planner adds the extreme stacks).
     const partner = queue.find((j) => j !== i && Number.isNaN(equity[j]));
-    const pl = plan(stacks, partner === undefined ? [i] : [i, partner], Pm);
-    const r = run(stacks, pl, Pm);
-    r.eq.forEach((v, j) => { if (Number.isNaN(equity[j])) equity[j] = v; });
-    noteApprox(approx, pl, P);
-    rawEach ??= P.groups.map((g, gi) => (g.n > 0 ? r.gTot[pl.groupOf[gi]] / pl.groups[pl.groupOf[gi]].n : 0));
+    const e = evaluateKeep(stacks, partner === undefined ? [i] : [i, partner], Pm, approx);
+    e.eq.forEach((v, j) => { if (Number.isNaN(equity[j])) equity[j] = v; });
+    rawEach ??= e.groupEach;
   }
   // The field gets the rest of the paid pool (conserved exactly), split in proportion to the merged evaluation.
   const rest = P.tail[0] - equity.reduce((a, b) => a + b, 0);
   const weights = P.groups.map((g, gi) => g.n * Math.max(0, rawEach![gi]));
   const wSum = weights.reduce((a, b) => a + b, 0);
-  const groupEach = P.groups.map((g, gi) => (g.n > 0 ? (wSum > 0 ? (rest * weights[gi]) / wSum / g.n : rest / m) : 0));
-  return { equity, othersEach: rest / m, groupEach, method: 'merged', stdErr: 0, approx };
-}
-
-/** Equity of the `keep` players only (exact when everything fits the budget, else merged). */
-function evaluateKeep(stacks: number[], keep: number[], P: Problem, approx: IcmApprox): { eq: number[]; exact: boolean } {
-  const pl = plan(stacks, keep, P);
-  const r = run(stacks, pl, P);
-  if (!pl.exact) noteApprox(approx, pl, P);
-  return { eq: keep.map((i) => r.eq.get(i)!), exact: pl.exact };
+  const groupEach = P.groups.map((g, gi) => (g.n > 0 ? (wSum > 0 ? (rest * weights[gi]) / wSum / g.n : rest / P.m) : 0));
+  return { equity, groupEach, method: 'merged', stdErr: 0, approx };
 }
 
 /** In-place selection: afterwards a[kth] holds the kth smallest of a[0..n) (Hoare partition, median of 3). */
@@ -530,13 +534,14 @@ function monteCarlo(stacks: number[], P: Problem, samples?: number, seed = 1): I
   const { pay, k } = P;
   const S = samples ?? Math.min(MC_MAX, Math.max(MC_MIN, Math.floor(MC_KEYS / Math.max(1, n))));
   const rand = rng(seed);
+  const invStack = stacks.map((x) => (x > 0 ? 1 / x : 0));
   const keys = new Float64Array(n);
   const work = new Float64Array(n);
   const sum = new Float64Array(n);
   const sumSq = new Float64Array(n);
   const idx: number[] = [];
   for (let s = 0; s < S; s++) {
-    for (let i = 0; i < n; i++) keys[i] = stacks[i] > 0 ? -Math.log(1 - rand()) / stacks[i] : Infinity;
+    for (let i = 0; i < n; i++) keys[i] = invStack[i] > 0 ? -Math.log(1 - rand()) * invStack[i] : Infinity;
     if (k === 0) continue;
     work.set(keys);
     select(work, n, k - 1);
@@ -557,10 +562,8 @@ function monteCarlo(stacks: number[], P: Problem, samples?: number, seed = 1): I
     stdErr = Math.max(stdErr, Math.sqrt(variance / S));
     return mean;
   });
-  return { equity, othersEach: 0, groupEach: P.groups.map(() => 0), method: 'montecarlo', stdErr, samples: S };
+  return { equity, groupEach: P.groups.map(() => 0), method: 'montecarlo', stdErr, samples: S };
 }
-
-const scaled = (stacks: number[], P: Problem) => stacks.map((s) => s * P.scale);
 
 /**
  * Malmuth–Harville ICM with engine details (exact / merged field / Monte Carlo). Validates inputs (throws an Error
@@ -568,9 +571,8 @@ const scaled = (stacks: number[], P: Problem) => stacks.map((s) => s * P.scale);
  * MAX_FIELD_GROUPS groups (count + stack each).
  */
 export function icm(stacks: number[], payouts: number[], others?: Field, opts: IcmOptions = {}): IcmResult {
-  check(stacks, payouts, others, opts);
-  const P = setup(stacks, payouts, others, opts.stateBudget ?? DEFAULT_STATE_BUDGET);
-  return evaluate(scaled(stacks, P), P, opts);
+  const [s, P] = prepare(stacks, payouts, others, opts, false);
+  return evaluate(s, P, opts);
 }
 
 /** ICM equity per player as a fraction of the prize pool (exact for n ≤ EXACT_MAX_PLAYERS). */
@@ -597,9 +599,9 @@ function pairStates(stacks: number[], P: Problem, i: number, j: number, approx: 
   const [iWins, jWins] = allInOutcomes(stacks, i, j);
   let exact = true;
   const f = (s: number[]): Pair => {
-    const r = evaluateKeep(s, [i, j], P, approx);
-    exact &&= r.exact;
-    return r.eq as Pair;
+    const e = evaluateKeep(s, [i, j], P, approx);
+    exact &&= e.exact;
+    return [e.eq.get(i)!, e.eq.get(j)!];
   };
   return { states: [f(stacks), f(iWins), f(jWins)], exact };
 }
@@ -612,35 +614,22 @@ function bfFrom(base: number, win: number, lose: number): number {
   return loss / gain;
 }
 
-function checkTableSize(stacks: number[], others: Field | undefined, max: number) {
-  if (stacks.length > max) throw new Error(`Bubble factor: tối đa ${max} người ở bàn`);
-  if (fieldCount(others) > 0 && stacks.length > EXACT_MAX_PLAYERS) throw new Error(`Tối đa ${EXACT_MAX_PLAYERS} người ở bàn khi có người ngoài bàn`);
-}
-
 /**
  * Bubble factor of player i against player j: ICM equity lost when i loses an all-in for the effective stack
  * (min of the two) divided by the equity gained when i wins it. 1 = chipEV; > 1 = losing hurts more than winning helps.
  * Infinity when winning gains nothing; NaN when nothing changes either way.
  */
 export function bubbleFactor(stacks: number[], payouts: number[], i: number, j: number, others?: Field, opts: IcmOptions = {}): number {
-  check(stacks, payouts, others, opts);
-  checkTableSize(stacks, others, 64);
-  if (!(Number.isInteger(i) && Number.isInteger(j) && i >= 0 && j >= 0 && i < stacks.length && j < stacks.length && i !== j)) {
-    throw new Error('Cần 2 ghế khác nhau');
-  }
-  const P = setup(stacks, payouts, others, opts.stateBudget ?? DEFAULT_STATE_BUDGET);
-  const [b, w, l] = pairStates(scaled(stacks, P), P, i, j, { explicitSeats: stacks.length, fieldGroups: 0 }).states;
+  const [s, P] = prepare(stacks, payouts, others, opts, true);
+  if (!(isInt(i) && isInt(j) && i >= 0 && j >= 0 && i < s.length && j < s.length && i !== j)) throw new Error('Cần 2 ghế khác nhau');
+  const [b, w, l] = pairStates(s, P, i, j, approxFor(P, s.length)).states;
   return bfFrom(b[0], w[0], l[0]);
 }
 
 /**
- * Risk premium: extra equity (fraction, 0.05 = 5 percentage points) i needs over chipEV to break even in an all-in
- * against j with no dead money: BF / (1 + BF) − 0.5.
+ * Risk premium from a bubble factor: extra equity (fraction, 0.05 = 5 percentage points) needed over chipEV to break
+ * even in an all-in with no dead money: BF / (1 + BF) − 0.5.
  */
-export function riskPremium(stacks: number[], payouts: number[], i: number, j: number, others?: Field, opts: IcmOptions = {}): number {
-  return riskPremiumFromBf(bubbleFactor(stacks, payouts, i, j, others, opts));
-}
-
 export const riskPremiumFromBf = (bf: number): number => (bf === Infinity ? 0.5 : bf / (1 + bf) - 0.5);
 
 export interface BubbleMatrix {
@@ -658,15 +647,13 @@ export const matrixStateBudget = (t: number): number => Math.max(1, Math.floor(M
  * solved once). Default per-evaluation budget: `matrixStateBudget(t)`; beyond it evaluations are merged (see top).
  */
 export function bubbleFactorMatrix(stacks: number[], payouts: number[], others?: Field, opts: IcmOptions = {}): BubbleMatrix {
-  check(stacks, payouts, others, opts);
-  checkTableSize(stacks, others, EXACT_MAX_PLAYERS);
-  const P = setup(stacks, payouts, others, opts.stateBudget ?? matrixStateBudget(stacks.length));
-  return matrixOn(scaled(stacks, P), P);
+  const [s, P] = prepare(stacks, payouts, others, opts, true, matrixStateBudget(stacks.length));
+  return matrixOn(s, P);
 }
 
 function matrixOn(stacks: number[], P: Problem): BubbleMatrix {
   const t = stacks.length;
-  const approx: IcmApprox = { explicitSeats: t, fieldGroups: P.groups.filter((g) => g.n > 0).length };
+  const approx = approxFor(P, t);
   let exact = true;
   const bf = stacks.map(() => new Array<number>(t).fill(NaN));
   for (let i = 0; i < t; i++) {
@@ -689,37 +676,23 @@ export interface IcmRequest {
   stacks: number[];
   payouts: number[];
   others?: Field;
-  /** Bubble-factor matrix state budget per evaluation (default `matrixStateBudget(t)`). */
-  matrixBudget?: number;
 }
 
 export interface IcmReport extends IcmResult {
-  /** Share of all chips in play per table player, per field player (average) and per player of each field group. */
+  /** Share of all chips in play per table player and per player of each field group. */
   chipShare: number[];
-  othersChipShare: number;
   groupChipShare: number[];
   matrix: BubbleMatrix;
 }
 
-export function icmReport(req: IcmRequest): IcmReport {
-  const { stacks, payouts, others } = req;
-  check(stacks, payouts, others);
-  checkTableSize(stacks, others, EXACT_MAX_PLAYERS);
-  const P = setup(stacks, payouts, others, DEFAULT_STATE_BUDGET);
-  const s = scaled(stacks, P);
+export function icmReport({ stacks, payouts, others }: IcmRequest): IcmReport {
+  const [s, P] = prepare(stacks, payouts, others, {}, true);
   const res = evaluate(s, P, {});
-  // Same payout table; the matrix has its own (smaller) per-evaluation budget and cache.
-  const matrix = matrixOn(s, { ...P, budget: req.matrixBudget ?? matrixStateBudget(stacks.length), memo: new Map() });
-  const m = P.groups.reduce((a, g) => a + g.n, 0);
-  const fieldChips = P.groups.reduce((a, g) => a + g.n * g.s, 0);
-  const total = s.reduce((a, b) => a + b, 0) + fieldChips;
-  return {
-    ...res,
-    chipShare: s.map((x) => x / total),
-    othersChipShare: m ? fieldChips / m / total : 0,
-    groupChipShare: P.groups.map((g) => (g.n > 0 ? g.s / total : 0)),
-    matrix,
-  };
+  // Same payout table and evaluation cache (its keys identify the whole DP input); the matrix has its own, smaller
+  // per-evaluation budget.
+  const matrix = matrixOn(s, { ...P, budget: matrixStateBudget(stacks.length) });
+  const total = s.reduce((a, b) => a + b, 0) + P.fieldChips;
+  return { ...res, chipShare: s.map((x) => x / total), groupChipShare: P.groups.map((g) => (g.n > 0 ? g.s / total : 0)), matrix };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -747,4 +720,15 @@ export function bountyValue(units: number, bounty: { share: number; progressive:
   const total = bountyBuyIns(units, bounty.share);
   const prog = Math.min(1, Math.max(0, bounty.progressive));
   return { cash: total * (1 - prog), toHead: total * prog };
+}
+
+/**
+ * Prize money already paid to busted players when `playersLeft` players remain (after ITM, the remaining players' $EV
+ * sums to less than the pool): how many busted players were paid and their share of the pool. Only the first
+ * min(payouts.length, fieldSize) places exist.
+ */
+export function paidOut(payouts: number[], playersLeft: number, fieldSize: number): { players: number; share: number } {
+  const paidCount = Math.min(payouts.length, fieldSize);
+  const players = isInt(playersLeft) ? Math.max(0, paidCount - playersLeft) : 0;
+  return { players, share: players ? payouts.slice(playersLeft, paidCount).reduce((a, b) => a + b, 0) : 0 };
 }

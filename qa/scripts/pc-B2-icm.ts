@@ -77,7 +77,7 @@ if (run('brute')) {
     const tn = 2 + (t % 5), m = 1 + (t % 7); const st = Array.from({ length: tn }, () => 1 + r() * 40); const so = 1 + r() * 40;
     const k = 1 + Math.floor(r() * (tn + m)); const raw = Array.from({ length: k }, () => r()).sort((a, b) => b - a); const p = raw.map((x) => x / sum(raw));
     const res = icm(st, p, { count: m, stack: so }); const o = memo([...st, ...Array(m).fill(so)], p);
-    wf = Math.max(wf, maxDiff(res.equity, o.slice(0, tn)), Math.abs(res.othersEach - o[tn]));
+    wf = Math.max(wf, maxDiff(res.equity, o.slice(0, tn)), Math.abs(res.groupEach[0] - o[tn]));
   }
   console.log('table+field exact vs explicit-field oracle (60 cases): max diff =', wf.toExponential(2));
   // bubble factors

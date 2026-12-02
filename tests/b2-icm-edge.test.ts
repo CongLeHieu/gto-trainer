@@ -70,7 +70,7 @@ describe('B-2 ICM: table + field invariants', () => {
       const t = [30, 12, 25, 8];
       const r = icm(t, pay, { count: m, stack: 20 });
       expect(r.method).toBe('exact');
-      expect(sum(r.equity) + m * r.othersEach).toBeCloseTo(sum(pay.slice(0, t.length + m)), 9);
+      expect(sum(r.equity) + m * r.groupEach[0]).toBeCloseTo(sum(pay.slice(0, t.length + m)), 9);
     }
   });
 
@@ -78,13 +78,13 @@ describe('B-2 ICM: table + field invariants', () => {
     const t = [30, 12, 25, 8, 40];
     const r = icm(t, pay, { count: 500, stack: 20 }, { stateBudget: 16 });
     expect(r.method).toBe('merged');
-    expect(sum(r.equity) + 500 * r.othersEach).toBeCloseTo(sum(pay.slice(0, 505)), 12);
+    expect(sum(r.equity) + 500 * r.groupEach[0]).toBeCloseTo(sum(pay.slice(0, 505)), 12);
   });
 
   it('table players with the field average get exactly the per-field-player equity', () => {
     const r = icm([20, 20, 50], pay, { count: 200, stack: 20 });
-    expect(r.equity[0]).toBeCloseTo(r.othersEach, 12);
-    expect(r.equity[1]).toBeCloseTo(r.othersEach, 12);
+    expect(r.equity[0]).toBeCloseTo(r.groupEach[0], 12);
+    expect(r.equity[1]).toBeCloseTo(r.groupEach[0], 12);
   });
 
   it('moving chips from the field to a table player raises that player’s equity', () => {
@@ -95,7 +95,7 @@ describe('B-2 ICM: table + field invariants', () => {
 
   it('report chip shares (table + field) sum to 1', () => {
     const r = icmReport({ stacks: [10, 40, 25, 7], payouts: pay, others: { count: 300, stack: 22 } });
-    expect(sum(r.chipShare) + 300 * r.othersChipShare).toBeCloseTo(1, 12);
+    expect(sum(r.chipShare) + 300 * r.groupChipShare[0]).toBeCloseTo(1, 12);
   });
 
   it(`rejects more than ${EXACT_MAX_PLAYERS} table players when a field is given`, () => {

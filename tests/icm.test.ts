@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  icm, icmEquity, icmInputErrors, bubbleFactor, bubbleFactorMatrix, riskPremium, riskPremiumFromBf, icmReport,
-  poolBuyIns, bountyBuyIns, icmStates, EXACT_MAX_PLAYERS,
+  icm, icmEquity, icmInputErrors, bubbleFactor, bubbleFactorMatrix, riskPremiumFromBf, icmReport,
+  poolBuyIns, bountyBuyIns, paidOut, fieldGroups, fieldCount, EXACT_MAX_PLAYERS,
 } from '../src/lib/icm';
 import { generatePayouts, PAYOUT_CURVES } from '../src/lib/tournament';
 import { rng } from '../src/lib/cards';
@@ -134,13 +134,13 @@ describe('table + rest of the field', () => {
     const explicit = icmEquity([10, 30, 5, 20, 20, 20], [0.5, 0.3, 0.2]);
     expect(r.method).toBe('exact');
     expect(close(r.equity, explicit.slice(0, 3), 1e-12)).toBe(true);
-    expect(r.othersEach).toBeCloseTo(explicit[3], 12);
+    expect(r.groupEach[0]).toBeCloseTo(explicit[3], 12);
   });
 
   it('bubble (151 left, 150 paid): totals and ordering', () => {
     const r = icm(table, payouts, { count: 142, stack: 25 });
     expect(r.method).toBe('exact');
-    expect(sum(r.equity) + 142 * r.othersEach).toBeCloseTo(sum(payouts), 9);
+    expect(sum(r.equity) + 142 * r.groupEach[0]).toBeCloseTo(sum(payouts), 9);
     for (let i = 1; i < table.length; i++) expect(r.equity[i]).toBeLessThan(r.equity[i - 1]);
   });
 
@@ -155,9 +155,12 @@ describe('table + rest of the field', () => {
     expect(Math.abs(bfApprox - bfExact) / bfExact).toBeLessThan(0.03);
   });
 
-  it('state count: 2^t × min(m + 1, k)', () => {
-    expect(icmStates(9, 142, 150)).toBe(512 * 143);
-    expect(icmStates(9, 5000, 150)).toBe(512 * 150);
+  it('exact while the state count 2^t × min(m + 1, k) fits the budget, merged one state below', () => {
+    for (const [m, states] of [[142, 512 * 143], [5000, 512 * 150]]) {
+      const others = { count: m, stack: 25 };
+      expect(icm(table, payouts, others, { stateBudget: states }).method).toBe('exact');
+      expect(icm(table, payouts, others, { stateBudget: states - 1 }).method).toBe('merged');
+    }
   });
 });
 
@@ -188,12 +191,12 @@ describe('bubble factors', () => {
 
   it('winner-take-all → BF = 1, risk premium 0', () => {
     expect(bubbleFactor([10, 20, 30], [1], 0, 1)).toBeCloseTo(1, 12);
-    expect(riskPremium([10, 20, 30], [1], 0, 1)).toBeCloseTo(0, 12);
+    expect(riskPremiumFromBf(bubbleFactor([10, 20, 30], [1], 0, 1))).toBeCloseTo(0, 12);
   });
 
   it('risk premium = BF/(1+BF) − 0.5', () => {
     const bf = bubbleFactor(stacks, payouts, 2, 0);
-    expect(riskPremium(stacks, payouts, 2, 0)).toBeCloseTo(bf / (1 + bf) - 0.5, 12);
+    expect(riskPremiumFromBf(bf)).toBeCloseTo(bf / (1 + bf) - 0.5, 12);
     expect(riskPremiumFromBf(1)).toBe(0);
     expect(riskPremiumFromBf(Infinity)).toBe(0.5);
   });
@@ -208,6 +211,15 @@ describe('bubble factors', () => {
   it('rejects bad seat indices', () => {
     expect(() => bubbleFactor(stacks, payouts, 0, 0)).toThrow();
     expect(() => bubbleFactor(stacks, payouts, 0, 3)).toThrow();
+  });
+
+  it(`one table-size rule: at most ${EXACT_MAX_PLAYERS} seats for bubble factors and whenever there is a field`, () => {
+    const big = Array(EXACT_MAX_PLAYERS + 1).fill(10);
+    expect(() => bubbleFactor(big, payouts, 0, 1)).toThrow(`Bubble factor: tối đa ${EXACT_MAX_PLAYERS} người ở bàn`);
+    expect(() => bubbleFactorMatrix(big, payouts)).toThrow(`Bubble factor: tối đa ${EXACT_MAX_PLAYERS} người ở bàn`);
+    expect(() => icmReport({ stacks: big, payouts })).toThrow(`Bubble factor: tối đa ${EXACT_MAX_PLAYERS} người ở bàn`);
+    expect(() => icm(big, payouts, { count: 1, stack: 10 })).toThrow(`Tối đa ${EXACT_MAX_PLAYERS} người ở bàn khi có người ngoài bàn`);
+    expect(icm(big, payouts).method).toBe('montecarlo'); // plain lists: any size
   });
 });
 
@@ -230,7 +242,7 @@ describe('validation, report, units', () => {
 
   it('report: chip shares, equity, matrix', () => {
     const r = icmReport({ stacks: [10, 20, 30], payouts: [0.5, 0.3, 0.2], others: { count: 2, stack: 20 } });
-    expect(sum(r.chipShare) + 2 * r.othersChipShare).toBeCloseTo(1, 12);
+    expect(sum(r.chipShare) + 2 * r.groupChipShare[0]).toBeCloseTo(1, 12);
     expect(r.chipShare[0]).toBeCloseTo(10 / 100, 12);
     expect(r.matrix.bf.length).toBe(3);
     expect(r.method).toBe('exact');
@@ -240,5 +252,28 @@ describe('validation, report, units', () => {
     expect(poolBuyIns(1000)).toBe(1000);
     expect(poolBuyIns(1000, 0.5)).toBe(500);
     expect(bountyBuyIns(2, 0.5)).toBe(1);
+  });
+
+  it('paidOut: money already paid to busted players (only places that exist in the field)', () => {
+    const pay = [0.4, 0.25, 0.15, 0.1, 0.06, 0.04];
+    expect(paidOut(pay, 10, 100)).toEqual({ players: 0, share: 0 }); // not yet in the money
+    expect(paidOut(pay, 6, 100)).toEqual({ players: 0, share: 0 });
+    const four = paidOut(pay, 4, 100); // places 5–6 paid out
+    expect(four.players).toBe(2);
+    expect(four.share).toBeCloseTo(0.1, 12);
+    const small = paidOut(pay, 3, 5); // 5 entries: only 5 places exist
+    expect(small.players).toBe(2);
+    expect(small.share).toBeCloseTo(0.16, 12);
+    expect(paidOut(pay, NaN, 100)).toEqual({ players: 0, share: 0 });
+    expect(paidOut(pay, 2.5, 100)).toEqual({ players: 0, share: 0 });
+  });
+
+  it('fieldGroups drops empty groups; fieldCount ignores invalid counts', () => {
+    const g = [{ count: 0, stack: NaN }, { count: 3, stack: 10 }, { count: 2, stack: 5 }];
+    expect(fieldGroups(g)).toEqual([g[1], g[2]]);
+    expect(fieldGroups({ count: 4, stack: 1 })).toEqual([{ count: 4, stack: 1 }]);
+    expect(fieldGroups(undefined)).toEqual([]);
+    expect(fieldCount(g)).toBe(5);
+    expect(fieldCount([{ count: 1.5, stack: 1 }, { count: 2, stack: 1 }])).toBe(2);
   });
 });
