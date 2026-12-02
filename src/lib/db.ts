@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import type { DrillRecord } from './drill';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -78,4 +79,27 @@ export async function saveTournamentSettings(userId: string, settings: unknown):
     .upsert({ user_id: userId, settings, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
   if (error) throw error;
   return true;
+}
+
+/** Saves one tournament-drill decision (B-6) for the signed-in user. Returns false when there is nothing to save to. */
+export async function saveDrillDecision(r: DrillRecord): Promise<boolean> {
+  if (!supabase || !(await currentUserId())) return false;
+  const { error } = await supabase.from('drill_decisions').insert(r);
+  if (error) throw error;
+  return true;
+}
+
+/** Columns of drill_decisions read by the history summary (drill.ts historySummary). */
+export type DrillHistoryRow = Pick<DrillRecord, 'session_id' | 'stage' | 'node' | 'grade' | 'ev_loss_bb' | 'stake_bb' | 'ev_loss_icm' | 'created_at'>;
+
+/** The signed-in user's latest drill decisions (newest first, at most `limit`; RLS: own rows only). */
+export async function loadDrillDecisions(limit = 1000): Promise<DrillHistoryRow[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('drill_decisions')
+    .select('session_id,stage,node,grade,ev_loss_bb,stake_bb,ev_loss_icm,created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as DrillHistoryRow[];
 }
