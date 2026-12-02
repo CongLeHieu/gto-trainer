@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { RangeGrid } from './RangeGrid';
 import { OPEN_SIZE, POSITIONS, Position, RFI_RANGES } from '../lib/presets';
@@ -7,6 +7,34 @@ import { dealCards, grade, Grade } from '../lib/trainer';
 import { RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
 import { drillStats, saveDrill } from '../lib/db';
 import { useSettingsDialogOpen } from './TournamentSettings';
+import { CONTROL, TEXT_ENTRY } from './keys';
+import { lazyRetry } from './lazyRetry';
+import { moduleStore } from './moduleStore';
+
+// Tournament drill (B-6): own chunk (drill engine, table view, history), loaded when the mode is shown.
+const DrillTab = lazyRetry(() => import('./DrillTab').then((m) => ({ default: m.DrillTab })));
+
+type Mode = 'drill' | 'rfi';
+const MODES: [Mode, string][] = [['drill', 'Drill giải đấu (push/fold)'], ['rfi', 'Preflop RFI (cash, cũ)']];
+/** Chosen mode, kept while the tab is unmounted. */
+const modeStore = moduleStore({ mode: 'drill' as Mode });
+
+/** Trainer tab: the tournament drill (default) or the old preflop RFI drill. */
+export function TrainerTab({ user }: { user: User | null }) {
+  const { mode } = modeStore.use();
+  return (
+    <div>
+      <div className="row" role="group" aria-label="Chế độ luyện tập">
+        {MODES.map(([m, l]) => (
+          <button key={m} className={mode === m ? 'active' : ''} aria-pressed={mode === m} onClick={() => modeStore.set({ mode: m })}>{l}</button>
+        ))}
+      </div>
+      {mode === 'drill'
+        ? <Suspense fallback={<p className="muted">Đang tải…</p>}><DrillTab user={user} /></Suspense>
+        : <RfiDrill user={user} />}
+    </div>
+  );
+}
 
 interface Spot { pos: Position; cards: [number, number]; cls: number }
 
@@ -25,11 +53,6 @@ const VERDICT_NOTE: Record<Grade['verdict'], string> = {
   severe: ' · Lỗi nặng: hành động này không bao giờ đúng với hand ở xa biên range.',
 };
 
-/** Text-entry targets get every key: no shortcuts there. */
-const TEXT_ENTRY = 'textarea,select,[contenteditable]:not([contenteditable=false]),'
-  + 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]):not([type=range])';
-/** Focused controls (checkbox, button, link…) keep native Space/Enter activation; R/F still work there. */
-const CONTROL = 'input,button,a,[role=button]';
 
 function Card({ c }: { c: number }) {
   const s = suitOf(c);
@@ -38,7 +61,8 @@ function Card({ c }: { c: number }) {
 
 type Stat = { total: number; correct: number };
 
-export function TrainerTab({ user }: { user: User | null }) {
+/** The old preflop RFI drill (approximate 6-max 100bb cash ranges). */
+function RfiDrill({ user }: { user: User | null }) {
   const [enabled, setEnabled] = useState<Position[]>([...POSITIONS]);
   const [spot, setSpot] = useState<Spot>(() => deal([...POSITIONS]));
   const [answer, setAnswer] = useState<({ action: string } & Grade) | null>(null);

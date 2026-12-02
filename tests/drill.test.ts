@@ -14,7 +14,7 @@ import { m } from './helpers';
 const N = 169;
 const gg = sitePreset('gg'); // PKO, 8-max, BB ante
 const stars = sitePreset('stars'); // re-entry, 9-max
-const cfg = (patch: Partial<DrillConfig> = {}): DrillConfig => ({ ...defaultDrillConfig(gg), ...patch });
+const cfg = (patch: Partial<DrillConfig> = {}): DrillConfig => ({ ...defaultDrillConfig(gg), pko: true, ...patch });
 
 /** A synthetic node report: diff per class (bb, chipValue 1), freq from the sign, fold EV 10. */
 function fakeReport(diff: (h: number) => number, mode: 'chipEV' | 'icm' = 'chipEV', chipValue = 1) {
@@ -30,7 +30,9 @@ describe('drill: config', () => {
     expect(['early', 'mid', 'nearBubble', 'bubble', 'itm', 'ftBubble', 'finalTable'].map((s) => drillStageOf(s as never)))
       .toEqual(['early', 'early', 'bubble', 'bubble', 'itm', 'bubble', 'finalTable']);
     const d = defaultDrillConfig(gg);
-    expect([d.tableSize, d.pko, d.stage]).toEqual([8, true, 'early']);
+    // PKO off by default in the early stage (bounty dwarfs short stacks), on later in a bounty event.
+    expect([d.tableSize, d.pko, d.stage]).toEqual([8, false, 'early']);
+    expect(defaultDrillConfig(withStage(gg, 'bubble')).pko).toBe(true);
     expect(defaultDrillConfig(stars).pko).toBe(false);
     expect(drillConfigErrors(d)).toEqual([]);
   });

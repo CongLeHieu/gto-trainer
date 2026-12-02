@@ -71,13 +71,20 @@ export function drillStageOf(s: Stage): DrillStage {
   return 'early';
 }
 
-/** Default config from the tournament settings (table size, stage, bounty event). */
+/**
+ * Default config from the tournament settings (table size, stage, bounty event). PKO starts off in the early stage:
+ * there a starting bounty is worth tens of bb next to a 5–15bb stack and nearly every hand shoves / calls (see
+ * EARLY_PKO_NOTE), which makes poor drills.
+ */
 export function defaultDrillConfig(s: TournamentSettings): DrillConfig {
+  const stage = drillStageOf(s.stage);
   return {
-    stage: drillStageOf(s.stage), tableSize: TABLE_SIZES.includes(s.tableSize) ? s.tableSize : 8, minBb: 5, maxBb: 15,
-    stacks: 'random', nodes: ['open', 'call'], pko: hasBounty(s.eventType), model: 'auto', hardShare: DEFAULT_HARD_SHARE,
+    stage, tableSize: TABLE_SIZES.includes(s.tableSize) ? s.tableSize : 8, minBb: 5, maxBb: 15,
+    stacks: 'random', nodes: ['open', 'call'], pko: hasBounty(s.eventType) && stage !== 'early', model: 'auto', hardShare: DEFAULT_HARD_SHARE,
   };
 }
+
+export const EARLY_PKO_NOTE = 'Đầu giải PKO: một bounty khởi điểm đáng hàng chục bb so với stack 5–15bb, nên gần như mọi tay đều shove / call — ít quyết định khó.';
 
 /** Vietnamese validation messages; empty = valid. */
 export function drillConfigErrors(c: DrillConfig): string[] {
