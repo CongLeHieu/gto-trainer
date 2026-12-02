@@ -12,7 +12,8 @@ export type WorkerRequest =
   | { id: number; kind: 'pushfold'; stack: number; iterations: number }
   | ({ id: number; kind: 'icm' } & IcmRequest)
   | { id: number; kind: 'pushfoldMulti'; game: MultiGame }
-  | { id: number; kind: 'study'; games: MultiGame[]; node: StudyNode };
+  | { id: number; kind: 'study'; games: MultiGame[]; node: StudyNode }
+  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[] };
 
 /** Push/fold result plus the Monte Carlo sample count of the equity matrix it was solved on. */
 export type PushFoldSolution = PushFoldResult & { samplesPerPair: number };
@@ -20,6 +21,8 @@ export type PushFoldSolution = PushFoldResult & { samplesPerPair: number };
 export type MultiPushFoldSolution = MultiPushFoldResult & { samplesPerPair: number; ms: number; cached?: boolean };
 /** Study view (B-5): the node's report per game (same order as the request), with its solve time / cache flag. */
 export type StudySolution = (StudyReport & { ms: number; cached: boolean })[];
+/** Drill (B-6): the report of the first candidate node with a real decision (drill.ts pickDrillNode), or null if none. */
+export type DrillSolution = (StudyReport & { ms: number; cached: boolean }) | null;
 
 // Lazy chunks (matrices.ts), loaded on the first request that needs them. Aborting a request (compute.ts) terminates
 // this worker and starts a fresh one: the chunks and every cache below are then lost (results are the same, the next
@@ -79,6 +82,13 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
         out.push({ ...studyReport(m, game, res, msg.node), ms, cached });
       }
       postMessage({ id: msg.id, result: out });
+    } else if (msg.kind === 'drill') {
+      // Same solve (cache, options) as the Study view: a drill spot studied later is a cache hit, and vice versa.
+      const [{ studyReport, STUDY_SOLVE }, { pickDrillNode }, { m }] = await Promise.all([import('./study'), import('./drill'), getTieMatrix()]);
+      const onProgress = (done: number, total: number) => postMessage({ id: msg.id, progress: [done, total] });
+      const { res, ms, cached } = await multiSolve(m, msg.game, { ...STUDY_SOLVE, onProgress });
+      const r = pickDrillNode(msg.nodes, (node) => studyReport(m, msg.game, res, node));
+      postMessage({ id: msg.id, result: (r && { ...r, ms, cached }) satisfies DrillSolution });
     } else {
       const key = `${msg.stack}|${msg.iterations}`;
       let result = solved.get(key);
