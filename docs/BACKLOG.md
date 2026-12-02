@@ -5,20 +5,18 @@ Priority rule: high-severity bugs first; the user asked for a harder, richer tra
 Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go are deferred (not Phase 2).
 
 ## Next
-### B-2 ICM engine + bubble factors + ICM calculator tab
-- **Story:** As an MTT player I enter the stacks at my table (plus the rest of the field) and see each player's $EV under ICM and how much risk each all-in carries (bubble factors).
+### B-3 Multiway push/fold solver (≤ 20bb): first-in shove + call-off from every seat, antes, chipEV / ICM / PKO
+- **Story:** As an MTT player with a short stack at a full table I see, for my table size, antes, stacks and payouts, which hands each position should shove when folded to, and which hands each later seat should call with.
 - **Acceptance criteria**
-  1. `src/lib/icm.ts` (pure, tested): `icmEquity(stacks, payouts)` Malmuth–Harville, exact via memoised subset DP (never enumerates permutations), `payouts.slice(0, n)`; large n: seeded Monte Carlo finishing-order sampling with an error estimate; "table + rest of field" (others aggregated by average stack) when playersLeft > stacks at the table, approximation documented; `bubbleFactor(stacks, payouts, i, j)` + `riskPremium`; results in fraction of pool and buy-ins; PKO bounty value shown separately; input validation (positive stacks, payouts non-increasing, sum ≤ 1).
-  2. Tests: textbook values (5000/3000/2000, 50/30/20), brute-force permutation check for n ≤ 6, symmetry, sum = sum(payouts[0..n)), monotonic in stack, chip-leader bubble factor < short stack's, Monte Carlo within tolerance of exact for n = 9, n = 10 exact < 50 ms.
-  3. ICM tab (Vietnamese UI): prefilled from tournament settings, editable stacks (bb or chips), per player chips %, $EV % of pool, $EV in buy-ins, bubble-factor heatmap between seats, model assumptions stated; computed in the Web Worker.
-  4. bench/: real ICM benchmarks + budgets replacing the `pending` placeholders.
-  5. qa/scripts/smoke.cjs covers the ICM tab; docs/PARITY.md ICM row → 🟡.
-- **Out of scope:** FGS / future-game simulation, ICM inside the push/fold solver (B-3), chipEV vs ICM comparison (B-5).
+  1. `src/lib/pushfoldMulti.ts` (pure, tested): N = 2..9 seats; folded to seat i (UTG..SB) who shoves or folds; later seats (through BB) call or fold; at most ONE caller (documented simplification + bias). Blinds 0.5/1, BB ante or classic ante (dead money), per-seat stacks, effective stack per confrontation, side pots (excess returned). Equity from the shipped 169×169 matrix with exact blocker weights between shover and caller; card removal from folded players ignored (documented). Payoffs: chipEV, ICM (final stacks → `icm()` with settings payouts / players left / field groups, fold-around outcomes included), PKO bounty cash added when the winner covers and busts the loser (own-head part not counted, as in B-2). Solver: fictitious play over push[i][class] and call[i][j][class], stops at an exploitability target (reported) or an iteration cap; deterministic; runs in the Web Worker, cached by settings key. Budgets: 9-handed chipEV < 3 s, ICM < 8 s (bench/budgets.json).
+  2. Tests: N = 2 reduces to the HU solver (±1%); equal stacks: later positions shove wider, BB calls wider vs SB than vs UTG; antes widen ranges; ICM tighter than chipEV on a bubble; PKO widens calling for covering stacks; side pots conserve chips; determinism.
+  3. UI: the "Push/Fold Solver" tab becomes "Push/Fold 8–9 người" (HU mode kept): tournament settings (table size, ante, stacks or a uniform 1–20bb slider, chipEV / ICM, PKO when applicable), per-position shove grids, call grid for a chosen (opener, caller) pair, range %, exploitability, assumptions note. Vietnamese UI.
+  4. qa/scripts/smoke.cjs updated for the tab; docs/PARITY.md push/fold row.
+- **Out of scope:** overcalls (second caller), min-raise / limp trees, Nash chart view (B-4), study / EV-per-hand view (B-5), drills (B-6, T-1).
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |
 |---|---|---|---|---|---|
-| B-3 | 8/9-max push/fold solver with antes: first-in shove + call-off from every seat, chipEV and ICM modes, PKO bounty EV; per-seat stacks | feature | roadmap | high | 2 |
 | B-4 | Nash chart view: max stack (bb) to shove/call per hand per position | feature | roadmap | med | 2 |
 | B-5 | Study view: settings + position + stack → shove/call grid, range %, EV per hand, chipEV vs ICM side by side | feature | roadmap | high | 2 |
 | B-6 | Tournament drills: shove/fold and call/fold by stage, scored by EV loss (bb and ICM $), boundary-weighted dealing, saved history | feature | roadmap | high | 2 |
@@ -49,3 +47,4 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 |---|---|---|
 | — | QA round 1 fixes, exact equity matrix, QA + improvement agents | merge 33ad6cd |
 | B-1 | Tournament settings model + settings panel | PR #12 |
+| B-2 | ICM engine + bubble factors + ICM calculator tab | PR #14 |
