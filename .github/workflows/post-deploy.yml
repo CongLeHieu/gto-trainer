@@ -14,7 +14,7 @@ jobs:
       ENVIRONMENT: ${{ github.event.deployment.environment }}
       BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { ref: '${{ github.event.deployment.sha }}' }
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
