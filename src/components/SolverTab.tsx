@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
 import { moduleStore } from './moduleStore';
@@ -10,9 +11,13 @@ import type { PushFoldSolution } from '../lib/worker';
 const MAX_STACK = 20;
 const WARN_STACK = 15;
 
+// The Nash chart view is its own chunk (only loaded when opened).
+const NashChartView = lazy(() => import('./NashChart').then((m) => ({ default: m.NashChartView })));
+
 // Kept while the tab is unmounted (switching tabs).
-const viewStore = moduleStore({ view: 'multi' as 'multi' | 'hu' });
-const setView = (view: 'multi' | 'hu') => viewStore.set({ view });
+type View = 'multi' | 'hu' | 'chart';
+const viewStore = moduleStore({ view: 'multi' as View });
+const setView = (view: View) => viewStore.set({ view });
 
 export function SolverTab() {
   const { view } = viewStore.use();
@@ -21,8 +26,9 @@ export function SolverTab() {
       <div className="row" role="group" aria-label="Chế độ solver">
         <button className={view === 'multi' ? 'active' : ''} aria-pressed={view === 'multi'} onClick={() => setView('multi')}>Nhiều người (theo thiết lập giải)</button>
         <button className={view === 'hu' ? 'active' : ''} aria-pressed={view === 'hu'} onClick={() => setView('hu')}>Heads-up (HU)</button>
+        <button className={view === 'chart' ? 'active' : ''} aria-pressed={view === 'chart'} onClick={() => setView('chart')}>Nash chart</button>
       </div>
-      {view === 'multi' ? <MultiPushFold /> : <HuSolver />}
+      {view === 'multi' ? <MultiPushFold /> : view === 'hu' ? <HuSolver /> : <Suspense fallback={<p className="muted">Đang tải…</p>}><NashChartView /></Suspense>}
     </div>
   );
 }
