@@ -212,6 +212,18 @@ const tieMatrix = shippedTieMatrix();
     };
     record({ id, value: timeMs(run, 3, 1), unit: 'ms', better: 'lower', note: 'generate + solve (STUDY_SOLVE) + node report + deal, uncached' });
   }
+  // B-6 perf review: one seed hides the tail (random per-seat stacks → up to the solver's ICM work budget). p90 over 8
+  // seeds of the heaviest preset config = what a user waits for on a slow spot (first spot, or next spot if answered fast).
+  const ts: number[] = [];
+  for (let s = 100; s < 108; s++) {
+    const t0 = performance.now();
+    const sp = generateSpot(base, bubble9, rng(s));
+    const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
+    pickDrillNode(sp.candidates, (n) => studyReport(m, sp.game, res, n));
+    ts.push(performance.now() - t0);
+  }
+  ts.sort((a, b) => a - b);
+  record({ id: 'drill.spot.9max.icm.pko.bubble.p90', value: ts[Math.floor(0.9 * ts.length)], unit: 'ms', better: 'lower', note: `slowest of 8 seeds ≈ p90 (min ${ts[0].toFixed(0)}, median ${ts[4].toFixed(0)} ms)` });
 }
 
 flush(OUT);
