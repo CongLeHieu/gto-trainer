@@ -11,6 +11,6 @@ Run ONE improvement cycle. Cycle name: first word of "$ARGUMENTS" or `cycle-YYYY
 4. **QA** on that branch: run `/qa-round <cycle>` (tester, poker-critic, reviewer, performance-engineer in parallel → fixer → `/code-review --fix`, `/simplify`, `/security-review` → tester verify).
 5. **Ship** only if everything is green (typecheck, tests, build, CI on the branch, no open critical/major findings): follow the "Release procedure" in CLAUDE.md (apply DB migration, merge to main, verify production).
    If anything is not green after one extra fixer pass, do NOT merge: leave the branch pushed and report why.
-6. **Close**: product-manager marks the item done in BACKLOG.md (on main). Summarize for the user: what users complained about, what was built, link to the live site, what is next in the backlog.
+6. **Close**: run `progress-reporter` and include its report in the summary; product-manager marks the item done in BACKLOG.md (on main). Summarize for the user: what users complained about, what was built, link to the live site, what is next in the backlog.
 
 Guardrails: one work package per cycle; never weaken or delete tests to get green; never touch secrets or permission settings; never change the product direction in ROADMAP.md.

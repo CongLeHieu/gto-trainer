@@ -6,6 +6,10 @@ updates:
     open-pull-requests-limit: 5
     groups:
       minor-and-patch: { update-types: [minor, patch] }
+    # Major upgrades (React, Vite, Vitest, TypeScript…) are breaking: done deliberately in a dedicated task, not by bot PRs.
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }

@@ -28,6 +28,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 ## Agents
 - QA: `tester`, `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`.
 - Improvement loop: `player` (simulated users practicing on the real site), `ux-critic`, `product-manager` (owns `docs/BACKLOG.md`), `developer` — run a full cycle with `/improve-loop` (dogfood → plan → build → QA → ship).
+- Progress: `progress-reporter` (read-only status report) — run with `/status`.
 Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 
 ## Working directories (parallel agents)
@@ -36,7 +37,7 @@ Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 - The orchestrator commits and pushes from the worktree; remove it with `git worktree remove` after the PR merges.
 
 ## Required checks on every change
-Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm test`, `npm run build` must pass. CI (`build` job, required by the ruleset) also runs typecheck, tests, build and the browser smoke test `qa/scripts/smoke.cjs` — keep smoke expectations in sync with intended UI changes. Other workflows: post-deploy smoke (deployment_status), CodeQL, Dependabot, nightly encrypted DB backup, @claude.
+Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm test`, `npm run build` must pass. CI (`build` job, required by the ruleset) also runs typecheck, tests, build and the browser smoke test `qa/scripts/smoke.cjs` — keep smoke expectations in sync with intended UI changes. Other workflows: post-deploy smoke (deployment_status — Vercel `createDeployments` is enabled), CodeQL, Dependabot (npm majors ignored; upgrade majors in a dedicated task), nightly encrypted DB backup, @claude. Vercel Speed Insights is mounted only on Vercel production builds (`PROD && VITE_VERCEL_ENV`), with URL hash/query stripped (auth tokens). Web Analytics: enable in Vercel → Analytics first, then mount `@vercel/analytics` the same way.
 
 ## Deployment
 - Production URL: https://gto-trainer-hazel.vercel.app (Vercel team `lehieu2`, project `gto-trainer`, auto-deployed from GitHub `main`; Supabase integration installed on the Vercel team), production = `main`. DB/auth: Supabase project "CongLeHieu's Project" (ref `rohthrfpeualwcmgdkwx`).
