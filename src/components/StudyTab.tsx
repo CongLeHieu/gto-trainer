@@ -65,12 +65,14 @@ export function StudyTab() {
   const { node } = sp;
   const update = (c: Partial<StudyChoice>) => store.set({ choice: { ...choice, ...c } });
   const bountyValue = sp.bountyEvent ? bountyBb(settings) : null;
+  // The bounty comparison falls back to a single solve when the event has no bounty (studyGames).
+  const shownCompare: StudyCompare = compare === 'bounty' && !sp.bountyEvent ? 'none' : compare;
 
   const solve = () => {
     if (sp.errors.length) return;
     running?.ctl.abort();
     const ctl = new AbortController();
-    const meta = { key, labels: sp.labels, compare: sp.games.length > 1 ? compare : 'none' as StudyCompare, pool: poolInBuyIns(settings), bountyBb: bountyValue };
+    const meta = { key, labels: sp.labels, compare: shownCompare, pool: poolInBuyIns(settings), bountyBb: bountyValue };
     store.set({ running: { key, ctl }, err: '', progress: null, cancelledKey: '' });
     computeLatest<StudySolution>('study', { kind: 'study', games: sp.games.map((g) => g.game), node }, ({ result, error }) => {
       done(error !== undefined ? { err: workerErrorMessage(error) } : { solved: { ...meta, reports: result } });
@@ -87,7 +89,6 @@ export function StudyTab() {
     if (sp.errors.length || solved?.key === key || running?.key === key || cancelledKey === key) return;
     const t = setTimeout(solve, 200);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, sp.errors.length, cancelledKey]);
 
   const heroOptions = node.action === 'open' ? labels.slice(0, n - 1) : labels.slice(1);
@@ -152,7 +153,7 @@ export function StudyTab() {
         </div>
         <div className="row" role="group" aria-label="So sánh">
           {([['none', 'Một lời giải'], ['icm', 'So sánh chipEV ↔ ICM'], ...(sp.bountyEvent ? [['bounty', 'So sánh có ↔ không bounty']] : [])] as [StudyCompare, string][]).map(([c, l]) => (
-            <button key={c} className={compare === c ? 'active' : ''} aria-pressed={compare === c} onClick={() => store.set({ compare: c })}>{l}</button>
+            <button key={c} className={shownCompare === c ? 'active' : ''} aria-pressed={shownCompare === c} onClick={() => store.set({ compare: c })}>{l}</button>
           ))}
         </div>
         <div className="row">
