@@ -8,8 +8,8 @@ Feature list below is from public descriptions/reviews; verify details before bu
 |---|---|---|---|
 | **Study** | Preflop solution browser for every node (RFI, vs open, vs 3bet, BvB, SB complete), by stack depth 10–100bb, antes | Phase 3 | ⬜ |
 | | Strategy / Ranges / EV / Equity views, 13×13 action-mix grid, per-hand combo breakdown, hand-class filters | B-5, Phase 3–4 | 🟡 (RFI grid only) |
-| | ICM & final-table solutions (custom stacks + payouts), chipEV vs ICM compare, bubble factors | B-2, B-3, B-5 | 🟡 (ICM calculator + bubble factors; ICM solutions in B-3/B-5) |
-| | PKO / bounty solutions | B-3 | ⬜ |
+| | ICM & final-table solutions (custom stacks + payouts), chipEV vs ICM compare, bubble factors | B-2, B-3, B-5 | 🟡 (ICM calculator + bubble factors; ICM push/fold B-3; chipEV vs ICM compare B-5) |
+| | PKO / bounty solutions | B-3 | 🟡 (push/fold ≤ 20bb only) |
 | | Postflop solutions (flop/turn/river), board texture, hand categories, draws, blockers | Phase 4 | ⬜ |
 | | Aggregated flop reports (strategy across all flops by texture) | Phase 4 | ⬜ |
 | | Custom solving in-app (own engine, WASM) incl. ICM terminal payoffs | Phase 4 | ⬜ |
@@ -17,7 +17,7 @@ Feature list below is from public descriptions/reviews; verify details before bu
 | | Node-locking (force a strategy, re-solve) | Phase 4+ | ⬜ |
 | | Range builder (build a range, compare to solution, scored) | Ranges tab → Phase 3 | 🟡 |
 | | Equity calculator | Equity tab | ✅ |
-| | Push/fold Nash charts | Solver tab → B-3/B-4 | 🟡 (HU only) |
+| | Push/fold Nash charts | Solver tab → B-3/B-4 | 🟡 (2–9 handed shove + call ranges with antes, chipEV / ICM / PKO, one-caller model; Nash chart view B-4) |
 | **Practice** | Spot drills, full-hand vs bot, street drills | T-1…T-11, Phase 5 | 🟡 (RFI drill) |
 | | Difficulty levels, RNG mixed strategies, timebank, multi-table | T-2, T-3, T-5, T-12 | ⬜ |
 | | EV-loss scoring + accuracy score per hand/session | T-1, T-4 | ⬜ |

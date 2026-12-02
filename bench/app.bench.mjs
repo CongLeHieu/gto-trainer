@@ -51,13 +51,16 @@ const INIT = () => {
 };
 const tbtSince = (page, t0) => page.evaluate((t) => window.__lt.filter((e) => e.start >= t).reduce((a, e) => a + Math.max(0, e.dur - 50), 0), t0);
 
-const TABS = ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver', 'ICM'];
+const PF_TAB = 'Push/Fold 8–9 người';
+const TABS = ['Trainer', 'Ranges', 'Equity', PF_TAB, 'ICM'];
+/** Budget id per tab (the push/fold tab keeps its pre-B-3 id). */
+const tabId = (t) => (t === PF_TAB ? 'PushFoldSolver' : t.replace(/[^A-Za-z]/g, ''));
 
 async function main() {
   await waitForServer();
   const browser = await chromium.launch();
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
-  const workerStart = [], solveCold = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
+  const workerStart = [], solveCold = [], multiCold = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
   let bigStorageKB = 0;
 
   for (let run = 0; run < RUNS; run++) {
@@ -96,12 +99,20 @@ async function main() {
       return performance.now() - t;
     }, `/assets/${workerAsset}`));
 
-    // Cold push/fold solve from the UI (matrix chunk fetch + load + 5000 FP iterations), 10bb default.
-    await page.locator('nav button', { hasText: 'Push/Fold Solver' }).click();
+    // Cold heads-up push/fold solve from the UI (matrix chunk fetch + load + 5000 FP iterations), 10bb default.
+    await page.locator('nav button', { hasText: PF_TAB }).click();
+    await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
     const t1 = await page.evaluate(() => performance.now());
     await page.getByRole('button', { name: 'Solve', exact: true }).click();
     await page.getByText(/SB shove/).waitFor({ timeout: 30000 });
     solveCold.push((await page.evaluate(() => performance.now())) - t1);
+
+    // B-3 multiway solve from the UI (default settings: 8-max, BB ante, PKO, 10bb; pushfoldMulti chunk cold).
+    await page.getByRole('button', { name: /Nhiều người/ }).click();
+    const t1m = await page.evaluate(() => performance.now());
+    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.locator('.pf-summary').waitFor({ timeout: 30000 });
+    multiCold.push((await page.evaluate(() => performance.now())) - t1m);
 
     // B-1 settings drawer: open time; typing a 100,000 field size (custom) keystroke by keystroke.
     const t2 = await page.evaluate(() => performance.now());
@@ -141,12 +152,13 @@ async function main() {
   record({ id: 'app.firstLoad.tti', value: median(coldLoad), unit: 'ms', better: 'lower', note: 'nav start → header rendered' });
   record({ id: 'app.firstLoad.tbt', value: median(coldTbt), unit: 'ms', better: 'lower' });
   for (const t of TABS) {
-    const id = t.replace(/[^A-Za-z]/g, '');
+    const id = tabId(t);
     record({ id: `app.tab.${id}.tti`, value: median(tabTti[t]), unit: 'ms', better: 'lower', note: 'click → content' });
     record({ id: `app.tab.${id}.tbt`, value: median(tabTbt[t]), unit: 'ms', better: 'lower' });
   }
   record({ id: 'app.worker.startup', value: median(workerStart), unit: 'ms', better: 'lower', note: 'new Worker → first reply' });
-  record({ id: 'app.pushfold.coldSolve', value: median(solveCold), unit: 'ms', better: 'lower', note: '10bb, incl. matrix chunk' });
+  record({ id: 'app.pushfold.coldSolve', value: median(solveCold), unit: 'ms', better: 'lower', note: 'HU 10bb, incl. matrix chunk' });
+  record({ id: 'app.pushfoldMulti.coldSolve', value: median(multiCold), unit: 'ms', better: 'lower', note: '8-max PKO 10bb, incl. pushfoldMulti chunk' });
   record({ id: 'app.settings.drawerOpen', value: median(drawerOpen), unit: 'ms', better: 'lower' });
   record({ id: 'app.settings.type100k.tbt', value: median(keyTbt), unit: 'ms', better: 'lower', note: '6 keystrokes, top20' });
   record({ id: 'app.settings.storage100k', value: bigStorageKB, unit: 'KB', better: 'lower', note: 'localStorage value' });

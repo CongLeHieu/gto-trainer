@@ -8,9 +8,10 @@ import { parseRange } from '../src/lib/hands';
 import { loadEquityMatrix, solvePushFold, DEFAULT_ITERATIONS, EquityMatrixData } from '../src/lib/pushfold';
 import {
   generatePayouts, PAYOUT_CURVES, validateSettings, serializeSettings, deserializeSettings, withFieldSize, sitePreset,
-  parsePayoutTable,
+  parsePayoutTable, withStage, withTableSize,
 } from '../src/lib/tournament';
 import { icm, icmEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
+import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import { flush, record, retainedMB, timeMs } from './harness';
 
@@ -120,6 +121,28 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
   const p1501 = p10k.slice(0, 1501);
   record({ id: 'icm.report.N8.realistic.bubble1501', value: timeMs(() => icmReport({ stacks: t8, payouts: p1501, others: realisticField(1493, 30) }), 3, 1), unit: 'ms', better: 'lower', note: '10k entries, 1501 left, 3 field groups (over budget: merged to 1 group, labelled)' });
   record({ id: 'icm.report.N9.left50000', value: timeMs(() => icmReport({ stacks, payouts: p100k, others: { count: 49_991, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '100k entries, 15000 paid' });
+}
+
+// --- B-3 multiway push/fold (9-handed, BB ante, uniform 10bb): chipEV and ICM (bubble) solves -----------------
+{
+  const m = loadEquityMatrix(matrixData as EquityMatrixData);
+  const spot = (fieldSize: number, mode: 'chipEV' | 'icm', pko: boolean) => {
+    const s = withTableSize(withStage(withFieldSize(sitePreset(pko ? 'gg' : 'stars'), fieldSize), 'bubble'), 9);
+    return gameFromSettings(s, { mode, stackSource: 'uniform', uniformBb: 10, pko }).game;
+  };
+  const cases: [string, ReturnType<typeof spot>][] = [
+    ['multiway.solve.9max.chipEV', spot(1000, 'chipEV', false)],
+    ['multiway.solve.9max.chipEV.pko', spot(1000, 'chipEV', true)],
+    ['multiway.solve.9max.icm.bubble151', spot(1000, 'icm', false)],
+    ['multiway.solve.9max.icm.pko.bubble1501', spot(10_000, 'icm', true)],
+  ];
+  for (const [id, g] of cases) {
+    const r = solveMultiPushFold(m, g);
+    record({
+      id, value: timeMs(() => solveMultiPushFold(m, g), 3, 1), unit: 'ms', better: 'lower',
+      note: `${r.iterations.reduce((a, b) => a + b, 0)} CFR+ iterations, exploitability ${r.exploitability.toFixed(4)}bb${r.converged ? '' : ' (cap)'}`,
+    });
+  }
 }
 
 flush(OUT);

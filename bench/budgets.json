@@ -1,5 +1,5 @@
 {
-  "_doc": "Budgets per benchmark id (bench/results/*.json). max = upper bound (time/size), min = lower bound (throughput). Measured on the QA container (4 vCPU Xeon 2.1 GHz, Node 22, headless Chromium); baseline B-1 2026-12-01; ICM budgets from B-2 (same container, same day; report budgets widened in the B-2 perf review after 128-210 ms run-to-run spread). Time budgets carry ~1.5x headroom for container noise (observed +-15% run to run); sizes ~1.15x. 'pending' = benchmark to add when the feature exists.",
+  "_doc": "Budgets per benchmark id (bench/results/*.json). max = upper bound (time/size), min = lower bound (throughput). Measured on the QA container (4 vCPU Xeon 2.1 GHz, Node 22, headless Chromium); baseline B-1 2026-12-01; ICM budgets from B-2 (same container, same day; report budgets widened in the B-2 perf review after 128-210 ms run-to-run spread). Time budgets carry ~1.5x headroom for container noise (observed +-15% run to run); sizes ~1.15x. 'pending' = benchmark to add when the feature exists. Multiway push/fold (B-3) budgets are the spec limits (9-handed chipEV < 3 s, ICM < 8 s); measured values are far below.",
   "budgets": {
     "evaluator.7card": { "min": 4500000 },
     "equity.2way.hand-vs-range": { "min": 1000000 },
@@ -78,7 +78,15 @@
     "bundle.IcmTab.js.gzip": { "max": 7.5 },
     "bundle.icm.js.raw": { "max": 13 },
     "bundle.icm.js.gzip": { "max": 6 },
-    "multiway.shoveCall.solve.3way": { "pending": true, "max": 3000 },
+    "multiway.solve.9max.chipEV": { "max": 3000 },
+    "multiway.solve.9max.chipEV.pko": { "max": 3000 },
+    "multiway.solve.9max.icm.bubble151": { "max": 8000 },
+    "multiway.solve.9max.icm.pko.bubble1501": { "max": 8000 },
+    "app.pushfoldMulti.coldSolve": { "max": 3000 },
+    "bundle.SolverTab.js.raw": { "max": 16 },
+    "bundle.SolverTab.js.gzip": { "max": 7 },
+    "bundle.pushfoldMulti.js.raw": { "max": 12 },
+    "bundle.pushfoldMulti.js.gzip": { "max": 5 },
     "postflop.iterations": { "pending": true, "min": 0 },
     "postflop.memoryMB": { "pending": true, "max": 512 }
   }
