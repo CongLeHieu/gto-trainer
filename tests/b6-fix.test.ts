@@ -264,3 +264,19 @@ describe('explanation uses the hero units', () => {
     expect(s.playersLeft).toBe(160);
   });
 });
+
+describe('code review: near-zero hero chip value (satellite)', () => {
+  it('heroUnit ignores a rounding-noise hero chip value and keeps a small real one', () => {
+    expect(heroUnit({ chipValue: 0.01, heroChipValue: 1e-18, mode: 'icm' })).toBe(0.01);
+    expect(heroUnit({ chipValue: 0.01, heroChipValue: 2e-6, mode: 'icm' })).toBe(2e-6);
+  });
+  it('drillRecord caps EV loss / stake at the DB limit, so the row is saved and readRecord keeps it', () => {
+    const sp = generateSpot(gg, cfg({ stage: 'early', tableSize: 6, pko: false }), rng(1));
+    const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
+    const [r] = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n), 1);
+    const s = { ...scoreDecision(r, 0, 'fold', sp.stage, sp.pool), lossBb: 5e15, stakeBb: 5e15 };
+    const rec = drillRecord(sp, r.node, 0, s, 'x');
+    expect([rec.ev_loss_bb, rec.stake_bb]).toEqual([1000, 1000]);
+    expect(readRecord(JSON.parse(JSON.stringify(rec)))).not.toBeNull();
+  });
+});

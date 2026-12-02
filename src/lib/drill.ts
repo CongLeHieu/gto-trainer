@@ -303,12 +303,18 @@ export const handsPerSolve = (mode: PfMode): number => (mode === 'icm' ? 3 : 1);
 type ChipUnits = Partial<Pick<StudyReport, 'chipValue' | 'heroChipValue' | 'mode'>>;
 
 /**
+ * A hero chip value below this share of the table's average is rounding noise of the ICM difference (e.g. a satellite
+ * where every player left already has a seat: ≈ 1e-17), not a real chip value; dividing by it gave 1e15bb losses.
+ */
+const HERO_UNIT_MIN = 1e-6;
+
+/**
  * Payoff units per bb of the hero's own stack: ICM his marginal chip value (QA B-6 P-1; the table's average chip value
- * when it is not available), chipEV the table's chip value (1).
+ * when it is not available or only rounding noise), chipEV the table's chip value (1).
  */
 export function heroUnit(r: Pick<StudyReport, 'chipValue'> & ChipUnits): number {
   const hc = r.heroChipValue;
-  return r.mode === 'icm' && hc !== undefined && Number.isFinite(hc) && hc > 0 ? hc : r.chipValue;
+  return r.mode === 'icm' && hc !== undefined && Number.isFinite(hc) && hc > HERO_UNIT_MIN * r.chipValue ? hc : r.chipValue;
 }
 
 /** EV(play) − EV(fold) of class h in bb of the hero's own stack (diffBb is at the table's average chip value). */
@@ -494,7 +500,9 @@ export function drillRecord(
   return {
     session_id: sessionId, stage: spot.stage, node: node.action, hand: HAND_CLASSES[cls].label,
     action: s.action === 'fold' ? 'fold' : playWord(node.action), grade: s.grade,
-    ev_loss_bb: round6(s.lossBb), stake_bb: round6(s.stakeBb), ev_loss_icm: s.lossShare === null ? null : s.lossShare,
+    // Capped as the DB check / readRecord: a near-locked ICM stack (tiny hero chip value) can exceed it, and the row
+    // would then be rejected (signed in) or dropped from the local history.
+    ev_loss_bb: round6(Math.min(RECORD_MAX_BB, s.lossBb)), stake_bb: round6(Math.min(RECORD_MAX_BB, s.stakeBb)), ev_loss_icm: s.lossShare === null ? null : s.lossShare,
     spot: {
       n: g.stacks.length, stacks: g.stacks.slice(), hero: node.hero, opener: node.opener, mode: g.mode, ante: { ...g.ante },
       ...(g.bounty ? { bounties: g.bounty.units.slice() } : {}), playersLeft: spot.settings.playersLeft, fieldSize: spot.settings.fieldSize,

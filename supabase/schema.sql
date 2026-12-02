@@ -106,7 +106,7 @@ grant select, insert, update, delete on public.tournament_settings to authentica
 
 -- ---------------------------------------------------------------------------------------------
 -- B-6: tournament drill decisions (one row per answered hand). Idempotent.
--- ev_loss_bb / stake_bb: EV lost / EV at stake in bb (ICM spots: bb-equivalent at the table's average chip value);
+-- ev_loss_bb / stake_bb: EV lost / EV at stake in bb (ICM spots: bb-equivalent at the hero's own marginal chip value, capped at 1000);
 -- ev_loss_icm: ICM spots only, EV lost as a share of the prize pool (0..1). spot = compact spot summary (src/lib/drill.ts).
 create table if not exists public.drill_decisions (
   id bigint generated always as identity primary key,
