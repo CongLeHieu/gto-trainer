@@ -1,6 +1,7 @@
 // Tournament (MTT) settings model: types, site + payout presets, validation and (de)serialization.
 // Pure module — no DOM / storage access here (see components/TournamentSettings.tsx for persistence).
 import { isInt, isNum } from './num';
+import { lru } from './lru';
 
 export type TableSize = 2 | 6 | 7 | 8 | 9;
 export type AnteType = 'bb' | 'classic' | 'none';
@@ -220,13 +221,11 @@ export function presetPayouts(preset: PayoutPresetId, fieldSize: number, seats =
   if (!p) return null;
   // Shared between callers (settings are treated as immutable): frozen so an accidental in-place edit throws.
   Object.freeze(p);
-  if (payoutCache.size >= PAYOUT_CACHE_SIZE) payoutCache.delete(payoutCache.keys().next().value!);
   payoutCache.set(key, p);
   return p;
 }
 /** presetPayouts results by (preset, fieldSize, seats): load, validation and every drawer edit ask for the same tables. */
-const payoutCache = new Map<string, number[]>();
-const PAYOUT_CACHE_SIZE = 16;
+const payoutCache = lru<string, number[]>(16);
 
 /** Default satellite seats: 1 seat per 10 entries (at least 1). */
 export function defaultSeats(fieldSize: number): number {

@@ -298,7 +298,7 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   await mp.getByLabel('Stack ghế 1').fill('80');
   await mp.waitForTimeout(800);
   rec('mobile ICM: edit stack recomputes', (await mp.locator('.bf-matrix').count()) === 1);
-  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver']) {
+  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người']) {
     await mp.locator('nav button', { hasText: t }).tap();
     await mp.waitForTimeout(300);
     const w = await mp.evaluate(() => document.documentElement.scrollWidth);

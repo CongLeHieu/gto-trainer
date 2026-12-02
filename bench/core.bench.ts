@@ -8,10 +8,12 @@ import { parseRange } from '../src/lib/hands';
 import { loadEquityMatrix, solvePushFold, DEFAULT_ITERATIONS, EquityMatrixData } from '../src/lib/pushfold';
 import {
   generatePayouts, PAYOUT_CURVES, validateSettings, serializeSettings, deserializeSettings, withFieldSize, sitePreset,
-  parsePayoutTable,
+  parsePayoutTable, withStage, withTableSize,
 } from '../src/lib/tournament';
 import { icm, icmEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
+import { gameFromSettings, solveMultiPushFold, TieMatrixData, withTies } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
+import tieData from '../src/lib/equity-ties.json';
 import { flush, record, retainedMB, timeMs } from './harness';
 
 const OUT = new URL('./results/core.json', import.meta.url).pathname;
@@ -120,6 +122,31 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
   const p1501 = p10k.slice(0, 1501);
   record({ id: 'icm.report.N8.realistic.bubble1501', value: timeMs(() => icmReport({ stacks: t8, payouts: p1501, others: realisticField(1493, 30) }), 3, 1), unit: 'ms', better: 'lower', note: '10k entries, 1501 left, 3 field groups (over budget: merged to 1 group, labelled)' });
   record({ id: 'icm.report.N9.left50000', value: timeMs(() => icmReport({ stacks, payouts: p100k, others: { count: 49_991, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '100k entries, 15000 paid' });
+}
+
+// --- B-3 multiway push/fold (9-handed, BB ante, uniform 10bb): chipEV and ICM (bubble) solves -----------------
+{
+  const m = withTies(loadEquityMatrix(matrixData as EquityMatrixData), tieData as TieMatrixData); // as the app's worker
+  const spot = (fieldSize: number, mode: 'chipEV' | 'icm', pko: boolean, stage: 'bubble' | 'itm' = 'bubble', stacks?: number[]) => {
+    const s = withTableSize(withStage(withFieldSize(sitePreset(pko ? 'gg' : 'stars'), fieldSize), stage), 9);
+    return gameFromSettings(stacks ? { ...s, stacks } : s, { mode, stackSource: stacks ? 'settings' : 'uniform', uniformBb: 10, pko }).game;
+  };
+  // QA B-3 F-2: worst case of the ICM payoffs — 9 distinct stacks (no shared evaluations), 100k field, 15-20k paid.
+  const perSeat = [6, 14, 9, 22, 11, 8, 17, 12, 10];
+  const cases: [string, ReturnType<typeof spot>][] = [
+    ['multiway.solve.9max.chipEV', spot(1000, 'chipEV', false)],
+    ['multiway.solve.9max.chipEV.pko', spot(1000, 'chipEV', true)],
+    ['multiway.solve.9max.icm.bubble151', spot(1000, 'icm', false)],
+    ['multiway.solve.9max.icm.pko.bubble1501', spot(10_000, 'icm', true)],
+    ['multiway.solve.9max.icm.pko.perSeat.left100k', spot(100_000, 'icm', true, 'itm', perSeat)],
+  ];
+  for (const [id, g] of cases) {
+    const r = solveMultiPushFold(m, g);
+    record({
+      id, value: timeMs(() => solveMultiPushFold(m, g), 3, 1), unit: 'ms', better: 'lower',
+      note: `${r.iterations.reduce((a, b) => a + b, 0)} CFR+ iterations, exploitability ${r.exploitability.toFixed(4)}bb${r.converged ? '' : ' (cap)'}`,
+    });
+  }
 }
 
 flush(OUT);

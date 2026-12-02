@@ -1,27 +1,47 @@
-import { useState } from 'react';
 import { RangeGrid } from './RangeGrid';
+import { MultiPushFold } from './MultiPushFold';
+import { moduleStore } from './moduleStore';
 import { compute } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import { DEFAULT_ITERATIONS } from '../lib/pushfold';
+import { workerErrorMessage } from '../lib/workerError';
 import type { PushFoldSolution } from '../lib/worker';
 
 const MAX_STACK = 20;
 const WARN_STACK = 15;
 
+// Kept while the tab is unmounted (switching tabs).
+const viewStore = moduleStore({ view: 'multi' as 'multi' | 'hu' });
+const setView = (view: 'multi' | 'hu') => viewStore.set({ view });
+
 export function SolverTab() {
-  const [stack, setStack] = useState(10);
-  const [res, setRes] = useState<PushFoldSolution | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const { view } = viewStore.use();
+  return (
+    <div>
+      <div className="row" role="group" aria-label="Chế độ solver">
+        <button className={view === 'multi' ? 'active' : ''} aria-pressed={view === 'multi'} onClick={() => setView('multi')}>Nhiều người (theo thiết lập giải)</button>
+        <button className={view === 'hu' ? 'active' : ''} aria-pressed={view === 'hu'} onClick={() => setView('hu')}>Heads-up (HU)</button>
+      </div>
+      {view === 'multi' ? <MultiPushFold /> : <HuSolver />}
+    </div>
+  );
+}
+
+// Module-level: the HU result and a running solve survive tab switches and the HU / multi toggle (QA B-3 R-6).
+const hu = moduleStore({ stack: 10, res: null as PushFoldSolution | null, busy: false, err: '' });
+
+function HuSolver() {
+  const { stack, res, busy, err } = hu.use();
+  const setStack = (v: number) => hu.set({ stack: v });
 
   const solve = async () => {
-    setBusy(true); setErr('');
+    hu.set({ busy: true, err: '' });
     try {
-      setRes(await compute<PushFoldSolution>({ kind: 'pushfold', stack, iterations: DEFAULT_ITERATIONS }));
+      hu.set({ res: await compute<PushFoldSolution>({ kind: 'pushfold', stack, iterations: DEFAULT_ITERATIONS }) });
     } catch (e) {
-      setErr((e as Error).message);
+      hu.set({ err: workerErrorMessage((e as Error).message) });
     } finally {
-      setBusy(false);
+      hu.set({ busy: false });
     }
   };
 

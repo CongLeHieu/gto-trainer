@@ -255,8 +255,45 @@ async function tab(page, name) {
   r = await runEq();
   rec('equity: range fully blocked (AA on AAA board) -> error', !!r.err, `${r.err} (${Date.now() - t0}ms)`);
 
-  // ---------------- Solver ----------------
-  await tab(page, 'Push/Fold Solver');
+  // ---------------- Push/fold multiway (default settings: GG 8-max, BB ante, PKO) ----------------
+  await tab(page, 'Push/Fold 8–9 người');
+  const solveMulti = async () => {
+    const t = Date.now();
+    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /Solve|Đang/.test(x.textContent)); return b && b.textContent === 'Solve'; }, null, { timeout: 120000 });
+    await page.waitForSelector('.pf-summary');
+    const rows = await page.locator('.pf-table tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent)));
+    return { rows, summary: await page.locator('.pf-summary').textContent(), ms: Date.now() - t };
+  };
+  const pctOf = (x) => parseFloat(x);
+  const pkoBox = page.getByLabel('Tính bounty PKO');
+  // QA B-3 P-2: PKO is off by default with uniform stacks (on only with the settings' per-seat stacks); bounty size shown.
+  await pkoBox.waitFor();
+  rec('pushfold multi: PKO bounty option shown for the PKO default (unchecked with uniform stacks)', !(await pkoBox.isChecked()));
+  rec('pushfold multi: bounty size vs effective stack shown', /Bounty ≈ [\d.]+ bb \(= \d+% stack hiệu dụng\)/.test(await page.locator('.pf-bounty').textContent()));
+  let mw = await solveMulti();
+  rec('pushfold multi: 8 positions (8-max default)', mw.rows.length === 8 && mw.rows[0][0] === 'UTG' && mw.rows[7][0] === 'BB', mw.rows.map((r) => r[0]).join(' '));
+  const shoves = mw.rows.slice(0, 7).map((r) => pctOf(r[3]));
+  rec('pushfold multi: later positions shove wider (UTG < CO < BTN < SB)', shoves[0] < shoves[4] && shoves[4] < shoves[5] && shoves[5] < shoves[6], shoves.join(' / '));
+  const bbCalls = mw.rows.slice(0, 7).map((r) => pctOf(r[5]));
+  rec('pushfold multi: BB calls wider vs SB than vs UTG', bbCalls[6] > bbCalls[0], bbCalls.join(' / '));
+  rec('pushfold multi: exploitability + iterations reported', /Exploitability: [\d.]+ bb\/ván/.test(mw.summary) && /đã đạt/.test(mw.summary), `${mw.summary.slice(0, 160)} (${mw.ms}ms)`);
+  rec('pushfold multi: shove + call grids shown', (await page.locator('.pf-results .grid').count()) === 2 && /UTG shove/.test(await page.locator('h3.pf-shove').textContent()));
+  await page.getByRole('group', { name: 'Vị trí shove' }).getByRole('button', { name: 'SB', exact: true }).click();
+  rec('pushfold multi: choose SB opener -> BB call grid', /SB shove/.test(await page.locator('h3.pf-shove').textContent()) && /BB/.test(await page.getByLabel('Người call').inputValue().then(() => page.locator('h3.pf-call').textContent())));
+  await pkoBox.check();
+  const mwPko = await solveMulti();
+  const pkoCalls = mwPko.rows.slice(0, 7).map((r) => pctOf(r[5]));
+  rec('pushfold multi: PKO bounties widen BB calls (equal stacks cover each other)', pkoCalls.every((c, i) => c > bbCalls[i]), pkoCalls.join(' / '));
+  await page.getByLabel('Mô hình EV').selectOption('icm');
+  rec('pushfold multi: stale result flagged after a settings change', (await page.locator('.pf-results .warn', { hasText: 'Thiết lập đã thay đổi' }).count()) === 1);
+  const mwIcm = await solveMulti();
+  const icmCalls = mwIcm.rows.slice(0, 7).map((r) => pctOf(r[5]));
+  rec('pushfold multi: ICM solves (mid stage) with bb-equivalent exploitability', /ICM/.test(mwIcm.summary) && /bb tương đương/.test(mwIcm.summary), `${icmCalls.join(' / ')}; ${mwIcm.ms}ms`);
+  await page.getByLabel('Mô hình EV').selectOption('chipEV');
+
+  // ---------------- Solver (heads-up) ----------------
+  await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
   const setStack = async (v) => {
     await page.locator('input[type=range]').evaluate((el, v) => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -332,7 +369,7 @@ async function tab(page, name) {
   rec('icm: reset to settings restores the table', (await icmRows.count()) === 8 && (await page.locator('.bf-matrix').count()) === 1);
 
   // Tab switching back and forth keeps app alive
-  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver', 'ICM', 'Trainer']) await tab(page, t);
+  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM', 'Trainer']) await tab(page, t);
   rec('tabs: switching all tabs no crash', (await page.locator('h2').count()) === 1);
 
   rec('no pageerror / console errors', errors.length === 0, errors.join(' | '));

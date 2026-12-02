@@ -63,7 +63,7 @@ const rec = (name, pass, detail = '') => { if (!pass) failed++; console.log(`${p
   await btn.click();
   await page.keyboard.press('Escape');
   rec('Escape closes drawer', !(await drawer.isVisible()));
-  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver']) {
+  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người']) {
     await page.locator('nav button', { hasText: t }).first().click();
     rec(`tab ${t} renders`, (await page.locator('main').innerText()).trim().length > 0);
   }

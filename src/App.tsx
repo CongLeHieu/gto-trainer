@@ -2,15 +2,15 @@ import { lazy, Suspense, useState } from 'react';
 import { AuthBox, useUser } from './components/Auth';
 import { RangesTab } from './components/RangesTab';
 import { EquityTab } from './components/EquityTab';
-import { SolverTab } from './components/SolverTab';
 import { TrainerTab } from './components/TrainerTab';
 import { TournamentSettingsButton, TournamentSettingsProvider } from './components/TournamentSettings';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 // Tabs that are not needed on first load are separate chunks.
 const IcmTab = lazy(() => import('./components/IcmTab').then((m) => ({ default: m.IcmTab })));
+const SolverTab = lazy(() => import('./components/SolverTab').then((m) => ({ default: m.SolverTab })));
 
-const TABS = ['Trainer', 'Ranges', 'Equity', 'Push/Fold Solver', 'ICM'] as const;
+const TABS = ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -35,7 +35,7 @@ export default function App() {
               {tab === 'Trainer' && <TrainerTab user={user} />}
               {tab === 'Ranges' && <RangesTab user={user} />}
               {tab === 'Equity' && <EquityTab />}
-              {tab === 'Push/Fold Solver' && <SolverTab />}
+              {tab === 'Push/Fold 8–9 người' && <Suspense fallback={<p className="muted">Đang tải…</p>}><SolverTab /></Suspense>}
               {tab === 'ICM' && <Suspense fallback={<p className="muted">Đang tải…</p>}><IcmTab /></Suspense>}
             </ErrorBoundary>
           </main>
