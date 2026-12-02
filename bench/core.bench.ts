@@ -11,12 +11,15 @@ import {
   parsePayoutTable, withStage, withTableSize,
 } from '../src/lib/tournament';
 import { icm, icmEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
-import { gameFromSettings, solveMultiPushFold, TieMatrixData, withTies } from '../src/lib/pushfoldMulti';
+import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
-import tieData from '../src/lib/equity-ties.json';
+import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { flush, record, retainedMB, timeMs } from './harness';
+import { shippedTieMatrix } from '../tests/helpers';
 
 const OUT = new URL('./results/core.json', import.meta.url).pathname;
+/** Equity + tie matrix as the app's workers use it, built once (the solver's per-matrix tables are then shared). */
+const tieMatrix = shippedTieMatrix();
 
 // --- Evaluator: 7-card hands/s on 200k pre-dealt random hands (seed 1) -----------------------
 {
@@ -126,7 +129,7 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
 
 // --- B-3 multiway push/fold (9-handed, BB ante, uniform 10bb): chipEV and ICM (bubble) solves -----------------
 {
-  const m = withTies(loadEquityMatrix(matrixData as EquityMatrixData), tieData as TieMatrixData); // as the app's worker
+  const m = tieMatrix;
   const spot = (fieldSize: number, mode: 'chipEV' | 'icm', pko: boolean, stage: 'bubble' | 'itm' = 'bubble', stacks?: number[]) => {
     const s = withTableSize(withStage(withFieldSize(sitePreset(pko ? 'gg' : 'stars'), fieldSize), stage), 9);
     return gameFromSettings(stacks ? { ...s, stacks } : s, { mode, stackSource: stacks ? 'settings' : 'uniform', uniformBb: 10, pko }).game;
@@ -146,6 +149,22 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
       id, value: timeMs(() => solveMultiPushFold(m, g), 3, 1), unit: 'ms', better: 'lower',
       note: `${r.iterations.reduce((a, b) => a + b, 0)} CFR+ iterations, exploitability ${r.exploitability.toFixed(4)}bb${r.converged ? '' : ' (cap)'}`,
     });
+  }
+}
+
+// --- B-4 Nash chart: generation (39 chipEV solves, 1..20bb, at CHART_TARGET), sequential in one thread. Every standard
+// setup is shipped since the B-4 fix; on demand (other ante amounts, same cost per table size) the browser splits the
+// stacks over chartPoolSize() workers (3 on 4 cores), see app.nashChart.onDemand.*.
+{
+  const m = tieMatrix;
+  const cases: [string, Parameters<typeof buildNashChart>[1]][] = [
+    ['nashChart.build.6max.none', { n: 6, ante: { type: 'none', amount: 0 } }],
+    ['nashChart.build.7max.bb', { n: 7, ante: { type: 'bb', amount: 1 } }],
+    ['nashChart.build.9max.bb', { n: 9, ante: { type: 'bb', amount: 1 } }],
+  ];
+  for (const [id, setup] of cases) {
+    // One run each (a chart is 39 solves, ~17-50 s): the median of a single sample, no warm-up beyond the matrix tables.
+    record({ id, value: timeMs(() => buildNashChart(m, setup), 1, 0), unit: 'ms', better: 'lower', note: `${CHART_GRID.length} grid stacks` });
   }
 }
 

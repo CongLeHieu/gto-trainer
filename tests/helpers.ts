@@ -1,10 +1,12 @@
 // Shared test helpers.
+import { readFileSync } from 'node:fs';
 import { HAND_BY_LABEL, HAND_CLASSES, rangePercent } from '../src/lib/hands';
 import { loadEquityMatrix } from '../src/lib/pushfold';
 import { parsePayoutTable } from '../src/lib/tournament';
 import matrixData from '../src/lib/equity-matrix.json';
 import tieData from '../src/lib/equity-ties.json';
 import { MultiGame, withTies } from '../src/lib/pushfoldMulti';
+import { chartFileName, ChartFile, chartKey, decodeChartFile, NashChart, SHIPPED_SETUPS } from '../src/lib/nashChart';
 
 /** Grid index of a hand class label ("AKs"). */
 export const idx = (l: string) => HAND_BY_LABEL.get(l)!.index;
@@ -14,6 +16,14 @@ export const labels = (r: number[]) => HAND_CLASSES.filter((h) => r[h.index] > 0
 export const shippedMatrix = () => loadEquityMatrix(matrixData);
 /** The shipped matrix plus the shipped tie probabilities (what the multiway solver uses in the app). */
 export const shippedTieMatrix = () => withTies(shippedMatrix(), tieData);
+
+/** The shipped chart file (src/lib/nash-charts/*.json) of a SHIPPED_SETUPS key ("9|bb|1"), and its decoded chart. */
+export const shippedChartFile = (key: string): ChartFile => {
+  const s = SHIPPED_SETUPS.find((x) => chartKey(x) === key);
+  if (!s) throw new Error(`not a shipped setup: ${key}`);
+  return JSON.parse(readFileSync(new URL(`../src/lib/nash-charts/${chartFileName(s)}.json`, import.meta.url), 'utf8'));
+};
+export const shippedChart = (key: string): NashChart => decodeChartFile(shippedChartFile(key));
 
 /** Multiway push/fold: BB ante of 1bb, a chipEV game with it, a range's percentage of hands. */
 export const BB_ANTE = { type: 'bb' as const, amount: 1 };

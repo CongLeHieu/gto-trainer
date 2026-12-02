@@ -1,0 +1,49 @@
+// Computed (non-shipped) Nash charts kept in localStorage across reloads (QA B-4 F-2): the encoded chart file
+// (≈ 3–9 KB each), the most recently computed STORED_CHARTS setups. Files built with other method parameters (grid,
+// indifference band, solver target) are dropped on read. Storage errors (private mode, quota) are ignored: the chart
+// is then only kept for the session.
+import { ChartFile, chartKey, decodeChartFile, encodeChartFile, NashChart } from './nashChart';
+import { browserStore, KeyValueStore } from './settingsStorage';
+
+export const CHART_STORAGE_KEY = 'gto.nashCharts.v2';
+export const STORED_CHARTS = 6;
+
+type Stored = { key: string; file: ChartFile }[];
+
+const read = (s: KeyValueStore): Stored => {
+  try {
+    const v = JSON.parse(s.getItem(CHART_STORAGE_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((e) => e && typeof e.key === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * The stored charts: the list is read once (now), each chart is decoded on its first lookup by chartKey. Stale or
+ * malformed entries give undefined.
+ */
+export function storedCharts(s: KeyValueStore = browserStore): (key: string) => NashChart | undefined {
+  const files = new Map(read(s).map((e) => [e.key, e.file]));
+  const decoded = new Map<string, NashChart | undefined>();
+  return (key) => {
+    if (!decoded.has(key)) {
+      let c: NashChart | undefined;
+      try {
+        const f = files.get(key);
+        c = f && decodeChartFile(f);
+      } catch { /* stale or malformed: skipped */ }
+      decoded.set(key, c && chartKey(c) === key ? c : undefined);
+    }
+    return decoded.get(key);
+  };
+}
+
+/** Stores a computed chart (most recent last; the oldest beyond STORED_CHARTS are dropped). */
+export function storeChart(c: NashChart, s: KeyValueStore = browserStore): void {
+  try {
+    const key = chartKey(c);
+    const list = [...read(s).filter((e) => e.key !== key), { key, file: encodeChartFile(c) }].slice(-STORED_CHARTS);
+    s.setItem(CHART_STORAGE_KEY, JSON.stringify(list));
+  } catch { /* quota / private mode: session only */ }
+}

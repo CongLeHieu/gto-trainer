@@ -1,14 +1,15 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { AuthBox, useUser } from './components/Auth';
 import { RangesTab } from './components/RangesTab';
 import { EquityTab } from './components/EquityTab';
 import { TrainerTab } from './components/TrainerTab';
 import { TournamentSettingsButton, TournamentSettingsProvider } from './components/TournamentSettings';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { lazyRetry } from './components/lazyRetry';
 
-// Tabs that are not needed on first load are separate chunks.
-const IcmTab = lazy(() => import('./components/IcmTab').then((m) => ({ default: m.IcmTab })));
-const SolverTab = lazy(() => import('./components/SolverTab').then((m) => ({ default: m.SolverTab })));
+// Tabs that are not needed on first load are separate chunks (a failed load is retried by "Thử lại").
+const IcmTab = lazyRetry(() => import('./components/IcmTab').then((m) => ({ default: m.IcmTab })));
+const SolverTab = lazyRetry(() => import('./components/SolverTab').then((m) => ({ default: m.SolverTab })));
 
 const TABS = ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'] as const;
 type Tab = (typeof TABS)[number];

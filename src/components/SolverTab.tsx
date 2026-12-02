@@ -1,3 +1,6 @@
+import { Suspense } from 'react';
+import { ErrorBoundary } from './ErrorBoundary';
+import { lazyRetry } from './lazyRetry';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
 import { moduleStore } from './moduleStore';
@@ -10,19 +13,29 @@ import type { PushFoldSolution } from '../lib/worker';
 const MAX_STACK = 20;
 const WARN_STACK = 15;
 
+// The Nash chart view is its own chunk (only loaded when opened); a failed load is retried by "Thử lại" (QA B-4 R-1).
+const NashChartView = lazyRetry(() => import('./NashChart').then((m) => ({ default: m.NashChartView })));
+
 // Kept while the tab is unmounted (switching tabs).
-const viewStore = moduleStore({ view: 'multi' as 'multi' | 'hu' });
-const setView = (view: 'multi' | 'hu') => viewStore.set({ view });
+type View = 'multi' | 'hu' | 'chart';
+const viewStore = moduleStore({ view: 'multi' as View });
+const VIEWS: [View, string][] = [['multi', 'Nhiều người (theo thiết lập giải)'], ['hu', 'Heads-up (HU)'], ['chart', 'Nash chart']];
 
 export function SolverTab() {
   const { view } = viewStore.use();
   return (
     <div>
       <div className="row" role="group" aria-label="Chế độ solver">
-        <button className={view === 'multi' ? 'active' : ''} aria-pressed={view === 'multi'} onClick={() => setView('multi')}>Nhiều người (theo thiết lập giải)</button>
-        <button className={view === 'hu' ? 'active' : ''} aria-pressed={view === 'hu'} onClick={() => setView('hu')}>Heads-up (HU)</button>
+        {VIEWS.map(([v, label]) => (
+          <button key={v} className={view === v ? 'active' : ''} aria-pressed={view === v} onClick={() => viewStore.set({ view: v })}>{label}</button>
+        ))}
       </div>
-      {view === 'multi' ? <MultiPushFold /> : <HuSolver />}
+      {view === 'multi' ? <MultiPushFold /> : view === 'hu' ? <HuSolver /> : (
+        // Own error boundary: a failure in the chart view leaves the view selector usable.
+        <ErrorBoundary>
+          <Suspense fallback={<p className="muted">Đang tải…</p>}><NashChartView /></Suspense>
+        </ErrorBoundary>
+      )}
     </div>
   );
 }

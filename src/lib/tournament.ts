@@ -96,6 +96,13 @@ export const STAGE_LABELS: Record<Stage, string> = {
   ftBubble: 'Bubble bàn cuối (còn 1 bàn + 1 người)', finalTable: 'Bàn cuối (final table)',
 };
 export const ANTE_LABELS: Record<AnteType, string> = { bb: 'BB ante', classic: 'Ante cổ điển (mỗi người)', none: 'Không ante' };
+
+/** Table size as text: "9-max", or `hu` for 2 seats ("Heads-up"; "HU" in the header summary, "heads-up" mid-sentence). */
+export const tableLabel = (n: number, hu = 'Heads-up'): string => (n === 2 ? hu : `${n}-max`);
+
+/** Ante with its amount: "Không ante", "BB ante 1bb", "Ante cổ điển 12.5% (0.125bb/người)". */
+export const anteLabel = (a: Ante): string => (a.type === 'none' ? ANTE_LABELS.none
+  : a.type === 'bb' ? `BB ante ${a.amount}bb` : `Ante cổ điển ${+(a.amount * 100).toFixed(1)}% (${a.amount}bb/người)`);
 export const SB_LABELS: Record<SbStrategy, string> = { limpRaise: 'Limp hoặc raise', raiseOnly: 'Chỉ raise' };
 export const SITE_LABELS: Record<SitePresetId, string> = { gg: 'GGPoker', stars: 'PokerStars', wpt: 'WPT Global / ACR', live: 'Live (kiểu WSOP)' };
 export const PAYOUT_LABELS: Record<PayoutPresetId, string> = {
@@ -676,6 +683,5 @@ export function syncAction(local: StoredSettings, remote: StoredSettings): SyncA
 /** Short one-line summary for the header button, e.g. "GGPoker · 8-max · PKO · 1,000 người". */
 export function summarize(s: TournamentSettings): string {
   const ev = s.eventType === 'pko' ? 'PKO' : s.eventType === 'ko' ? 'KO' : EVENT_LABELS[s.eventType].split(' ')[0];
-  const table = s.tableSize === 2 ? 'HU' : `${s.tableSize}-max`;
-  return `${SITE_LABELS[s.site].split(' ')[0]} · ${table} · ${ev} · ${s.fieldSize.toLocaleString('en-US')} người`;
+  return `${SITE_LABELS[s.site].split(' ')[0]} · ${tableLabel(s.tableSize, 'HU')} · ${ev} · ${s.fieldSize.toLocaleString('en-US')} người`;
 }

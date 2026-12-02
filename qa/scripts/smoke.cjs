@@ -332,6 +332,62 @@ async function tab(page, name) {
   const s30 = await solveAt(30);
   rec('solver: 30bb input clamped to 20bb max', s30.h3[0].includes('(20bb)') && /20/.test(s30.label), `push ${s30.push}% call ${s30.call}%; ${s30.ev}`);
 
+  // ---------------- Push/fold Nash chart (B-4) ----------------
+  await page.getByRole('button', { name: 'Nash chart', exact: true }).click();
+  const ncCell = (label) => page.locator('.nc-grid .nc-cell', { has: page.locator('.nc-hand', { hasText: new RegExp(`^${label}$`) }) });
+  const ncVal = async (label) => (await ncCell(label).locator('.nc-val').textContent()).trim();
+  await page.waitForSelector('.nc-grid', { timeout: 30000 });
+  rec('nash chart: defaults from settings (8-max, BB ante 1bb), shipped chart loads',
+    (await page.getByLabel('Số người ở bàn').inputValue()) === '8' && (await page.getByLabel('Ante').inputValue()) === 'bb:1'
+      && (await page.locator('.nc-grid .nc-cell').count()) === 169, await page.locator('h3.nc-title').textContent());
+  rec('nash chart: UTG shove chart, AA = 20+, 72o short only', (await ncVal('AA')) === '20+' && parseFloat(await ncVal('72o')) < 5, `AA ${await ncVal('AA')}, 72o ${await ncVal('72o')}`);
+  rec('nash chart: legend with colour scale', (await page.locator('.nc-legend .nc-swatch').count()) >= 7);
+  const utg22 = parseFloat(await ncVal('22'));
+  await page.getByRole('group', { name: 'Vị trí shove' }).getByRole('button', { name: 'BTN', exact: true }).click();
+  rec('nash chart: BTN shoves 22 deeper than UTG', (await ncVal('22')) === '20+' || parseFloat(await ncVal('22')) > utg22, `UTG ${utg22}, BTN ${await ncVal('22')}`);
+  await ncCell('A2o').hover();
+  rec('nash chart: hover shows the hand value', /^A2o: BTN shove/.test(await page.locator('.nc-info').textContent()), await page.locator('.nc-info').textContent());
+  await page.getByLabel('Call vs shove').check();
+  await page.getByRole('button', { name: 'Call vs SB', exact: true }).click();
+  rec('nash chart: BB call vs SB chart', /BB call khi SB all-in/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
+  await page.getByRole('button', { name: 'Call vs BTN', exact: true }).click();
+  await page.getByLabel('Người call').selectOption({ label: 'SB' });
+  rec('nash chart: SB call vs BTN chart (any caller)', /^SB call khi BTN all-in/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
+  await page.getByLabel('Người call').selectOption({ label: 'BB' });
+  await page.getByLabel('Số người ở bàn').selectOption('6');
+  await page.waitForSelector('.nc-grid', { timeout: 30000 });
+  rec('nash chart: 6-max is shipped (no compute button)', (await page.getByRole('button', { name: /Tính chart/ }).count()) === 0 && /6-max/.test(await page.locator('h3.nc-title').textContent()));
+  // A non-standard ante (BB ante 0.5bb in the settings) is computed on demand in the chart worker pool.
+  await page.locator('button.settings-btn').click();
+  {
+    const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    await d.locator('label.field', { hasText: 'Mức ante (bb)' }).locator('input').fill('0.5');
+    await d.getByRole('button', { name: 'Lưu' }).click();
+    await d.waitFor({ state: 'detached' });
+  }
+  const computeBtn = page.getByRole('button', { name: /Tính chart/ });
+  rec('nash chart: custom ante (BB 0.5bb) is computed on demand', (await page.getByLabel('Ante').inputValue()) === 'bb:0.5' && (await computeBtn.count()) === 1 && (await page.locator('.nc-grid').count()) === 0);
+  await computeBtn.click();
+  await page.getByRole('status').filter({ hasText: /Stack \d+\/39/ }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Huỷ', exact: true }).click();
+  rec('nash chart: on-demand computation can be cancelled', (await page.getByRole('button', { name: /Tính chart/ }).isEnabled()) && (await page.locator('.nc-grid').count()) === 0);
+  {
+    const t = Date.now();
+    await computeBtn.click();
+    await page.waitForSelector('.nc-grid', { timeout: 120000 });
+    rec('nash chart: 6-max BB ante 0.5bb computed in the chart workers, AA = 20+', (await ncVal('AA')) === '20+' && /6-max, BB ante 0.5bb/.test(await page.locator('h3.nc-title').textContent()), `${Date.now() - t}ms`);
+  }
+  await page.locator('button.settings-btn').click();
+  {
+    const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    await d.locator('label.field', { hasText: 'Mức ante (bb)' }).locator('input').fill('1');
+    await d.getByRole('button', { name: 'Lưu' }).click();
+    await d.waitFor({ state: 'detached' });
+  }
+  await page.getByLabel('Số người ở bàn').selectOption('8');
+  await page.getByLabel('Shove khi được fold tới').check();
+  await page.getByRole('button', { name: 'Nhiều người (theo thiết lập giải)' }).click();
+
   // ---------------- ICM ----------------
   await tab(page, 'ICM');
   await page.waitForSelector('.bf-matrix', { timeout: 30000 });

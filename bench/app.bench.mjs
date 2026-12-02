@@ -72,6 +72,7 @@ async function main() {
   const browser = await chromium.launch();
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
   const workerStart = [], solveCold = [], multiCold = [], sliderTbt = [], icmSolveBig = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
+  const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   let bigStorageKB = 0;
 
   for (let run = 0; run < RUNS; run++) {
@@ -124,6 +125,66 @@ async function main() {
     await page.getByRole('button', { name: 'Solve', exact: true }).click();
     await page.locator('.pf-summary').waitFor({ timeout: 30000 });
     multiCold.push((await page.evaluate(() => performance.now())) - t1m);
+
+    // B-4 Nash chart view (default settings 8-max BB ante = shipped chart): open (NashChart + nash-charts chunks cold)
+    // → 169-cell grid; re-render on every opener switch; hover sweep over all 169 cells (each hover re-renders the
+    // panel); then an on-demand 6-max chart computed in the worker (main thread must stay free).
+    {
+      const t = await page.evaluate(() => performance.now());
+      await page.getByRole('button', { name: 'Nash chart', exact: true }).click();
+      await page.waitForFunction(() => document.querySelectorAll('.nc-grid .nc-cell').length === 169, null, { timeout: 30000 });
+      ncOpen.push((await page.evaluate(() => performance.now())) - t);
+      await page.waitForTimeout(100);
+      ncOpenTbt.push(await tbtSince(page, t));
+      const group = page.getByRole('group', { name: 'Vị trí shove' });
+      const names = await group.getByRole('button').allTextContents();
+      const ts = await page.evaluate(() => performance.now());
+      const per = [];
+      for (const nm of names.slice(1).concat(names[0])) {
+        const a = await page.evaluate(() => performance.now());
+        await group.getByRole('button', { name: nm, exact: true }).click();
+        await page.waitForFunction((p) => document.querySelector('h3.nc-title')?.textContent.startsWith(p + ' '), nm);
+        per.push((await page.evaluate(() => performance.now())) - a);
+      }
+      ncSwitch.push(median(per));
+      ncSwitchTbt.push(await tbtSince(page, ts));
+      // Hover sweep in-page (synthetic mouseover, as React's onMouseEnter listens to it): per-hover time until the
+      // re-render has been committed (next macrotask), max over the 169 cells, and blocking time of the whole sweep.
+      const th = await page.evaluate(() => performance.now());
+      ncHoverMax.push(await page.evaluate(async () => {
+        const cells = [...document.querySelectorAll('.nc-grid .nc-cell')];
+        let max = 0, prev = null;
+        for (const el of cells) {
+          const a = performance.now();
+          if (prev) prev.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: el }));
+          el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: prev }));
+          await new Promise((r) => setTimeout(r, 0));
+          max = Math.max(max, performance.now() - a);
+          prev = el;
+        }
+        if (!document.querySelector('.nc-info')?.textContent.startsWith(cells[168].getAttribute('aria-label').split(':')[0])) throw new Error('hover did not update the info line');
+        return max;
+      }));
+      ncHoverTbt.push(await tbtSince(page, th));
+      // On demand since the B-4 fix: a non-standard ante (settings BB ante 0.5bb), 6-max, in the chart worker pool.
+      const setAnte = async (v) => {
+        await page.locator('button.settings-btn').click();
+        const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+        await d.locator('label.field', { hasText: 'Mức ante (bb)' }).locator('input').fill(v);
+        await d.getByRole('button', { name: 'Lưu', exact: true }).click();
+        await d.waitFor({ state: 'detached' });
+      };
+      await setAnte('0.5');
+      await page.evaluate(() => localStorage.removeItem('gto.nashCharts.v2'));
+      await page.getByLabel('Số người ở bàn').selectOption('6');
+      const tc = await page.evaluate(() => performance.now());
+      await page.getByRole('button', { name: /Tính chart/ }).click();
+      await page.waitForSelector('.nc-grid', { timeout: 120000 });
+      ncDemand.push((await page.evaluate(() => performance.now())) - tc);
+      ncDemandTbt.push(await tbtSince(page, tc));
+      await setAnte('1');
+      await page.getByLabel('Số người ở bàn').selectOption('8');
+    }
 
     // B-1 settings drawer: open time; typing a 100,000 field size (custom) keystroke by keystroke.
     const t2 = await page.evaluate(() => performance.now());
@@ -188,6 +249,14 @@ async function main() {
   record({ id: 'app.pushfoldMulti.coldSolve', value: median(multiCold), unit: 'ms', better: 'lower', note: '8-max PKO 10bb, incl. pushfoldMulti chunk' });
   record({ id: 'app.pushfoldMulti.icm100k.sliderTbt', value: median(sliderTbt), unit: 'ms', better: 'lower', note: 'ICM mode, 100k field: 10 slider ticks' });
   record({ id: 'app.pushfoldMulti.icm100k.solve', value: median(icmSolveBig), unit: 'ms', better: 'lower', note: 'ICM, 100k field top20, uniform stacks, warm matrix' });
+  record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
+  record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
+  record({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });
+  record({ id: 'app.nashChart.switch.tbt', value: median(ncSwitchTbt), unit: 'ms', better: 'lower', note: '7 opener switches' });
+  record({ id: 'app.nashChart.hover.max', value: median(ncHoverMax), unit: 'ms', better: 'lower', note: 'worst of 169 hovers, event → re-render committed' });
+  record({ id: 'app.nashChart.hover.tbt', value: median(ncHoverTbt), unit: 'ms', better: 'lower', note: 'hover sweep over 169 cells' });
+  record({ id: 'app.nashChart.onDemand.6max', value: median(ncDemand), unit: 'ms', better: 'lower', note: '6-max BB ante 0.5bb (not shipped), 39 solves in the chart worker pool (cold workers)' });
+  record({ id: 'app.nashChart.onDemand.6max.tbt', value: median(ncDemandTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.settings.drawerOpen', value: median(drawerOpen), unit: 'ms', better: 'lower' });
   record({ id: 'app.settings.type100k.tbt', value: median(keyTbt), unit: 'ms', better: 'lower', note: '6 keystrokes, top20' });
   record({ id: 'app.settings.storage100k', value: bigStorageKB, unit: 'KB', better: 'lower', note: 'localStorage value' });
