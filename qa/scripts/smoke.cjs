@@ -267,8 +267,10 @@ async function tab(page, name) {
   };
   const pctOf = (x) => parseFloat(x);
   const pkoBox = page.getByLabel('Tính bounty PKO');
-  rec('pushfold multi: PKO bounty option shown for the PKO default (checked)', await pkoBox.isChecked());
-  await pkoBox.uncheck();
+  // QA B-3 P-2: PKO is off by default with uniform stacks (on only with the settings' per-seat stacks); bounty size shown.
+  await pkoBox.waitFor();
+  rec('pushfold multi: PKO bounty option shown for the PKO default (unchecked with uniform stacks)', !(await pkoBox.isChecked()));
+  rec('pushfold multi: bounty size vs effective stack shown', /Bounty ≈ [\d.]+ bb \(= \d+% stack hiệu dụng\)/.test(await page.locator('.pf-bounty').textContent()));
   let mw = await solveMulti();
   rec('pushfold multi: 8 positions (8-max default)', mw.rows.length === 8 && mw.rows[0][0] === 'UTG' && mw.rows[7][0] === 'BB', mw.rows.map((r) => r[0]).join(' '));
   const shoves = mw.rows.slice(0, 7).map((r) => pctOf(r[3]));

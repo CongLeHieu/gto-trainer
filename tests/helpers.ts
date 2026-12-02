@@ -3,6 +3,8 @@ import { HAND_BY_LABEL, HAND_CLASSES } from '../src/lib/hands';
 import { loadEquityMatrix } from '../src/lib/pushfold';
 import { parsePayoutTable } from '../src/lib/tournament';
 import matrixData from '../src/lib/equity-matrix.json';
+import tieData from '../src/lib/equity-ties.json';
+import { withTies } from '../src/lib/pushfoldMulti';
 
 /** Grid index of a hand class label ("AKs"). */
 export const idx = (l: string) => HAND_BY_LABEL.get(l)!.index;
@@ -10,6 +12,8 @@ export const idx = (l: string) => HAND_BY_LABEL.get(l)!.index;
 export const labels = (r: number[]) => HAND_CLASSES.filter((h) => r[h.index] > 0).map((h) => h.label).sort();
 /** The precomputed matrix the app ships. */
 export const shippedMatrix = () => loadEquityMatrix(matrixData);
+/** The shipped matrix plus the shipped tie probabilities (what the multiway solver uses in the app). */
+export const shippedTieMatrix = () => withTies(shippedMatrix(), tieData);
 
 export const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 /** Rounds every entry to `d` decimals (stable comparisons of float tables). */

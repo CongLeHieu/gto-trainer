@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
+import { moduleStore } from './moduleStore';
 import { compute } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import { DEFAULT_ITERATIONS } from '../lib/pushfold';
+import { workerErrorMessage } from '../lib/workerError';
 import type { PushFoldSolution } from '../lib/worker';
 
 const MAX_STACK = 20;
@@ -27,20 +29,21 @@ export function SolverTab() {
   );
 }
 
+// Module-level: the HU result and a running solve survive tab switches and the HU / multi toggle (QA B-3 R-6).
+const hu = moduleStore({ stack: 10, res: null as PushFoldSolution | null, busy: false, err: '' });
+
 function HuSolver() {
-  const [stack, setStack] = useState(10);
-  const [res, setRes] = useState<PushFoldSolution | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const { stack, res, busy, err } = hu.use();
+  const setStack = (v: number) => hu.set({ stack: v });
 
   const solve = async () => {
-    setBusy(true); setErr('');
+    hu.set({ busy: true, err: '' });
     try {
-      setRes(await compute<PushFoldSolution>({ kind: 'pushfold', stack, iterations: DEFAULT_ITERATIONS }));
+      hu.set({ res: await compute<PushFoldSolution>({ kind: 'pushfold', stack, iterations: DEFAULT_ITERATIONS }) });
     } catch (e) {
-      setErr((e as Error).message);
+      hu.set({ err: workerErrorMessage((e as Error).message) });
     } finally {
-      setBusy(false);
+      hu.set({ busy: false });
     }
   };
 
