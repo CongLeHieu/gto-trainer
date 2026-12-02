@@ -67,3 +67,12 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .bf-matrix th { color: var(--muted); font-weight: 500; }
 .panel + .panel { margin-top: 16px; }
 .scroll-x { overflow-x: auto; }
+/* ICM tab: touch targets (WCAG 2.2 target size ≥ 24px; 40px on touch screens) */
+.icm-table .hero-radio { width: 24px; height: 24px; margin: 0; }
+.icm-table .seat-del { min-width: 32px; min-height: 32px; font-size: 18px; }
+.icm-group { display: inline-flex; align-items: center; gap: 4px; }
+.warn-note { margin: 4px 0; }
+@media (pointer: coarse) {
+  .icm-table .hero-radio { width: 32px; height: 32px; }
+  .icm-table .seat-del { min-width: 40px; min-height: 40px; }
+}

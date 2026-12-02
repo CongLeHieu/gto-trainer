@@ -30,12 +30,13 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   const sumEv = async () => {
     // Σ table $EV% + others × each, vs Σ payouts[0..playersLeft) (100% when everyone paid is still in)
     const eq = (await evPct()).map(parseFloat);
+    // one muted row per field group: "… (×count …)", 2nd numeric cell = $EV % each
     const oth = page.locator('.icm-table tbody tr.muted');
     let o = 0;
-    if (await oth.count()) {
-      const t = await oth.locator('td').first().textContent();
+    for (let g = 0; g < (await oth.count()); g++) {
+      const t = await oth.nth(g).locator('td').first().textContent();
       const cnt = Number(t.match(/×([\d.]+)/)[1].replace(/\./g, ''));
-      o = cnt * parseFloat(await oth.locator('td.numc').nth(1).textContent());
+      o += cnt * parseFloat(await oth.nth(g).locator('td.numc').nth(1).textContent());
     }
     return eq.reduce((a, b) => a + b, 0) + o;
   };
@@ -48,18 +49,27 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   await page.waitForSelector('.bf-matrix', { timeout: 30000 });
   await waitIcm();
   const hdr = await page.locator('.icm-table thead').textContent();
-  rec('default GG PKO: 8 seats, bounty columns', (await rows.count()) === 8 && /Bounty \(× khởi điểm\)/.test(hdr) && /Bounty \(buy-in\)/.test(hdr), hdr);
-  rec('default: field label exact-with-field', /tính đủ theo mô hình \(sân gộp theo stack TB\)/.test(await status()), await status());
+  rec('default GG PKO: 8 seats, bounty columns', (await rows.count()) === 8 && /Bounty \(× khởi điểm\)/.test(hdr) && /tiền ngay \(buy-in\)/.test(hdr) && /Cộng vào đầu bạn/.test(hdr), hdr);
+  rec('default: field "phân bố thực tế", 3 group rows, label', (await page.locator('.icm-table tbody tr.muted').count()) === 3 && /sân 3 nhóm stack|xấp xỉ/.test(await status()), await status());
   rec('default: Prize pool 500 buy-in (PKO 50% non-bounty)', /Prize pool 500 buy-in/.test(await status()), await status());
   let s = await sumEv();
   rec('default: Σ $EV (table + field) = 100% (all paid places still in)', Math.abs(s - 100) < 0.05, s.toFixed(3));
-  rec('default: bounty (buy-in) col = 0.50 for 1x bounty', (await page.locator('.icm-table tbody tr').first().locator('td.numc').nth(3).textContent()) === '0.50');
+  rec('default: PKO 1x bounty: 0.25 cash now + 0.25 to own head (progressive 50%)', (await page.locator('.icm-table tbody tr').first().locator('td.numc').nth(3).textContent()) === '0.25'
+    && (await page.locator('.icm-table tbody tr').first().locator('td.numc').nth(4).textContent()) === '0.25');
+  await page.getByLabel('Phân bố stack ngoài bàn').selectOption('avg');
+  await waitIcm();
+  rec('field "đều nhau": label + warning about short stacks', /tính đủ theo mô hình \(sân: mọi người bằng stack TB\)/.test(await status()) && (await page.locator('.warn-note').count()) === 1, await status());
+  await page.getByLabel('Phân bố stack ngoài bàn').selectOption('custom');
+  await page.getByLabel('Số người nhóm 1').fill('1');
+  rec('field custom: counts must add up', (await errs()).some((e) => /Tổng số người các nhóm/.test(e)), (await errs()).join('; '));
+  await page.getByLabel('Phân bố stack ngoài bàn').selectOption('real');
+  await waitIcm();
   // heatmap
   const cells = await page.locator('.bf-matrix tbody td').evaluateAll((tds) => tds.map((t) => [t.textContent, t.style.background, t.title]));
   const diag = cells.filter((_, k) => Math.floor(k / 8) === k % 8);
   rec('heatmap: 8x8, diagonal empty', cells.length === 64 && diag.every((c) => c[0] === '' && !c[1]), `${cells.length} cells`);
   rec('heatmap: equal stacks -> equal BF off-diagonal', new Set(cells.filter((c) => c[0]).map((c) => c[0])).size === 1, [...new Set(cells.map((c) => c[0]))].join(','));
-  rec('heatmap: tooltip text', /Ghế 1 all-in với ghế 2: BF [\d.]+ → cần [\d.]+% equity \(risk premium \+[\d.]+%\)/.test(cells[1][2]), cells[1][2]);
+  rec('heatmap: tooltip text', /Ghế 1 all-in với ghế 2: BF [\d.]+ → cần [\d.]+% equity \(risk premium \+[\d.]+%; all-in 2 người, không tính dead money/.test(cells[1][2]), cells[1][2]);
 
   // ---------- seats: add to 10, remove to 2
   for (let i = 0; i < 5; i++) if (await page.getByRole('button', { name: '+ Ghế' }).count()) await page.getByRole('button', { name: '+ Ghế' }).click();
@@ -80,8 +90,8 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   const left = page.getByLabel('Số người còn lại');
   await left.fill('1');
   rec('playersLeft < seats -> error', (await errs()).some((e) => /Số người còn lại phải là số nguyên ≥ số người ở bàn \(2\)/.test(e)), (await errs()).join('; '));
-  await left.fill('100001');
-  rec('playersLeft 100001 -> error', (await errs()).some((e) => /tối đa 100\.000/.test(e)), (await errs()).join('; '));
+  await left.fill('1001');
+  rec('playersLeft > entries (1001 > 1000) -> error', (await errs()).some((e) => /tối đa 1\.000 \(số entry/.test(e)), (await errs()).join('; '));
   await left.fill('2.5');
   rec('playersLeft 2.5 -> error', (await errs()).length > 0, (await errs()).join('; '));
   await left.fill('');
@@ -93,11 +103,11 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   rec('2 seats, 2 left: no others row, "chính xác" label', (await page.locator('.icm-table tbody tr.muted').count()) === 0 && /tính chính xác theo mô hình/.test(await status()), await status());
   let ev = await evPct();
   rec('2 left (1000 field, 150 paid): HU $EV 30/10', ev.length === 2 && parseFloat(ev[0]) > parseFloat(ev[1]), ev.join(' / '));
-  await left.fill('100000');
+  await left.fill('1000');
   await waitIcm();
-  rec('field 100000 (99998 others): computes, label', /Prize pool/.test(await status()), await status());
+  rec('field 1000 (998 others): computes, label', /Prize pool/.test(await status()), await status());
   s = await sumEv();
-  rec('field 100000: Σ $EV table + field ≈ 100% (only 150 paid)', Math.abs(s - 100) < 0.5, s.toFixed(3));
+  rec('field 1000: Σ $EV table + field ≈ 100% (only 150 paid)', Math.abs(s - 100) < 0.5, s.toFixed(3));
   await page.getByLabel('Stack trung bình ngoài bàn').fill('0');
   rec('field avg 0 -> error', (await errs()).some((e) => /Stack trung bình ngoài bàn phải lớn hơn 0/.test(e)), (await errs()).join('; '));
   await page.getByLabel('Stack trung bình ngoài bàn').fill('-5');
@@ -118,12 +128,13 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   await waitIcm();
   ev = await evPct();
   rec('huge stack 1e15: computes, no NaN', ev.every((x) => /^\d/.test(x)), ev.join(' / ') + ' | ' + (await errs()).join('; '));
+  const sumNormal = await sumEv(); // Σ payouts of the places still in play (10 left of 150 paid: < 100%)
   await st1.fill('1e308');
   await waitIcm();
   ev = await evPct();
   const chipCol = await page.locator('.icm-table tbody tr').first().locator('td.numc').first().textContent();
   const sum308 = await sumEv();
-  rec('stack 1e308: either rejected or $EV sums to the paid pool', (await errs()).length > 0 || (Math.abs(sum308 - 100) < 0.5 && !/NaN/.test(chipCol)),
+  rec('stack 1e308: either rejected or $EV sums to the paid pool', (await errs()).length > 0 || (Math.abs(sum308 - sumNormal) < 0.5 && !/NaN/.test(chipCol)),
     `$EV ${ev.join(' / ')}; chip% seat1 "${chipCol}"; Σ $EV ${sum308.toFixed(3)}%; errors: ${(await errs()).join('; ') || '(none)'}`);
   await page.screenshot({ path: SHOTS + '/b2-icm-1e308.png', fullPage: true });
   await st1.fill('1e-320');
@@ -148,7 +159,9 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   await unit.selectOption('chips');
   await page.getByLabel('Số chip của 1bb').fill('');
   await unit.selectOption('bb');
-  rec('chips -> bb with empty 1bb falls back to 1000 silently', true, `stack now ${await st1.inputValue()}`);
+  rec('chips -> bb with empty 1bb: stays in chips with an error (no silent default)', (await unit.inputValue()) === 'chips' && (await errs()).some((e) => /Giá trị 1bb/.test(e)), `unit ${await unit.inputValue()}, stack ${await st1.inputValue()}`);
+  await page.getByLabel('Số chip của 1bb').fill('1000');
+  await unit.selectOption('bb');
   await st1.fill('30');
   await page.getByLabel('Stack ghế 2').fill('10');
 
@@ -176,7 +189,7 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   await page.getByLabel('Xoá ghế 3').focus();
   await page.keyboard.press('Enter');
   const afterDel = await page.evaluate(() => document.activeElement?.tagName + ' ' + (document.activeElement?.getAttribute('aria-label') || ''));
-  rec('keyboard: Enter on "Xoá ghế 3" removes it', (await rows.count()) === 2, `focus after delete: ${afterDel}`);
+  rec('keyboard: Enter on "Xoá ghế 3" removes it; focus stays on a nearby control', (await rows.count()) === 2 && !/^BODY/.test(afterDel), `focus after delete: ${afterDel}`);
   await page.getByLabel('Stack ghế 1').focus();
   await page.keyboard.press('ArrowUp');
   rec('keyboard: ArrowUp on stack number input increments', (await page.getByLabel('Stack ghế 1').inputValue()) === '31', await page.getByLabel('Stack ghế 1').inputValue());
@@ -192,7 +205,7 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   const bty = await Promise.all([1, 2, 3].map((i) => page.getByLabel(`Bounty ghế ${i}`).inputValue()));
   rec('settings stacks/bounties prefill ICM (re-prefill on save)', stk.join() === '12.5,40,25' && bty.join() === '1,2.5,1', `${stk} | ${bty}`);
   rec('settings hero seat 2 -> radio seat 2', await page.getByLabel('Ghế 2 là bạn').isChecked());
-  rec('bounty 2.5x -> 1.25 buy-in (50% share)', (await page.locator('.icm-table tbody tr').nth(1).locator('td.numc').nth(3).textContent()) === '1.25');
+  rec('bounty 2.5x -> 1.25 buy-in total: 0.625 cash now (PKO 50%)', (await page.locator('.icm-table tbody tr').nth(1).locator('td.numc').nth(3).textContent()) === '0.63');
   await page.getByLabel('Bounty ghế 1').fill('0');
   rec('bounty 0 -> error', (await errs()).some((e) => /Bounty mỗi ghế/.test(e)), (await errs()).join('; '));
   await page.getByLabel('Bounty ghế 1').fill('1');
@@ -222,7 +235,7 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
     const st = await status();
     const sm = await sumEv();
     const e = await errs();
-    const hb = /Bounty \(buy-in\)/.test(await page.locator('.icm-table thead').textContent());
+    const hb = /tiền ngay \(buy-in\)/.test(await page.locator('.icm-table thead').textContent());
     rec(`preset ${name}: computes without error`, e.length === 0 && /Prize pool/.test(st), `${n} seats; ${others || 'no field'}; ${st}; ${h3}; Σ$EV ${sm.toFixed(3)}%; bounty cols ${hb}; ${dt}ms; ${e.join('; ')}`);
     await page.screenshot({ path: `${SHOTS}/b2-icm-${name.replace(/\W+/g, '_')}.png`, fullPage: true });
     if (name === 'freezeout (stars preset)') rec('freezeout: no bounty columns', !hb);
@@ -234,6 +247,10 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   await page.getByLabel('Stack ghế 1').fill('77');
   await applySettings(async (d) => { await d.getByLabel('Tốc độ (ghi chú, chưa dùng trong tính toán)').selectOption('turbo').catch(() => {}); });
   rec('note: saving unrelated settings re-prefills ICM (user edits replaced)', true, `stack ghế 1 after saving speed change: ${await page.getByLabel('Stack ghế 1').inputValue()}`);
+  await page.getByLabel('Stack ghế 1').fill('66');
+  await tab('Trainer');
+  await tab('ICM');
+  rec('ICM edits survive switching tabs', (await page.getByLabel('Stack ghế 1').inputValue()) === '66', await page.getByLabel('Stack ghế 1').inputValue());
 
   // ---------- worker chunk failure
   await page.evaluate(() => localStorage.clear());

@@ -30,12 +30,11 @@ const close = (a: number[], b: number[], tol: number) => a.every((x, i) => Math.
 describe('icmEquity (exact Malmuth–Harville)', () => {
   it('textbook 3-way: 5000/3000/2000 with 50/30/20', () => {
     const eq = icmEquity([5000, 3000, 2000], [0.5, 0.3, 0.2]);
-    // Hand-derived: P1 = .25 + .3·(.3·5/7 + .2·5/8) + .2·(1 − .5 − .3393) = 0.38393 (the often-quoted
-    // 0.3842 / 0.3290 / 0.2868 are rounded approximations of these exact values).
+    // Hand-derived: P1 = .25 + .3·(.3·5/7 + .2·5/8) + .2·(1 − .5 − .3393) = 0.38393; exact values confirmed by two
+    // independent oracles (QA B-2). Figures quoted elsewhere such as 0.3290 for P2 are NOT roundings of 0.3275.
     expect(eq[0]).toBeCloseTo(0.383929, 6);
     expect(eq[1]).toBeCloseTo(0.3275, 6);
     expect(eq[2]).toBeCloseTo(0.288571, 6);
-    expect(close(eq, [0.3842, 0.329, 0.2868], 0.002)).toBe(true);
   });
 
   it('matches brute-force permutations for random n ≤ 6 (and 7)', () => {
