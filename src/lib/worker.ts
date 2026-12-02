@@ -3,13 +3,15 @@ import { calcEquity, Player } from './equity';
 import { loadEquityMatrix, solvePushFold, EquityMatrix, PushFoldResult } from './pushfold';
 import type { IcmRequest } from './icm';
 import type { MultiGame, MultiPushFoldResult } from './pushfoldMulti';
+import type { ChartSetup, NashChart } from './nashChart';
 import { lazy, lru } from './lru';
 
 export type WorkerRequest =
   | { id: number; kind: 'equity'; players: Player[]; board: number[]; dead: number[]; samples: number }
   | { id: number; kind: 'pushfold'; stack: number; iterations: number }
   | ({ id: number; kind: 'icm' } & IcmRequest)
-  | { id: number; kind: 'pushfoldMulti'; game: MultiGame };
+  | { id: number; kind: 'pushfoldMulti'; game: MultiGame }
+  | { id: number; kind: 'nashChart'; setup: ChartSetup };
 
 /** Push/fold result plus the Monte Carlo sample count of the equity matrix it was solved on. */
 export type PushFoldSolution = PushFoldResult & { samplesPerPair: number };
@@ -29,6 +31,8 @@ const getTieMatrix = lazy(() =>
 const solved = new Map<string, PushFoldSolution>(); // key: `${stack}|${iterations}`
 /** Multiway solutions by game (gameKey: payouts hashed), least recently used first. */
 const multiSolved = lru<string, MultiPushFoldSolution>(24);
+/** On-demand Nash charts by chartKey (B-4; ~17 KB each). */
+const charts = lru<string, NashChart>(8);
 
 self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
   const msg = e.data;
@@ -53,6 +57,16 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
         multiSolved.set(key, result);
       }
       postMessage({ id: msg.id, result: { ...result, cached: hit } });
+    } else if (msg.kind === 'nashChart') {
+      const { buildNashChart, chartKey } = await import('./nashChart');
+      const key = chartKey(msg.setup);
+      let result = charts.get(key);
+      if (!result) {
+        const { m } = await getTieMatrix();
+        result = buildNashChart(m, msg.setup, { onProgress: (done, total) => postMessage({ id: msg.id, progress: [done, total] }) });
+        charts.set(key, result);
+      }
+      postMessage({ id: msg.id, result });
     } else {
       const key = `${msg.stack}|${msg.iterations}`;
       let result = solved.get(key);
