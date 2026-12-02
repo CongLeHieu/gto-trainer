@@ -89,3 +89,21 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 /* B-4 fix: ≈ indifferent chart cells (|ΔEV| < 0.01bb at the boundary) are hatched; footnote of non-monotone hands. */
 .nc-mixed { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, .28) 0 2px, transparent 2px 6px); }
 .nc-foot { margin-top: 6px; line-height: 1.5; }
+/* Study view (B-5): strategy grid with mixed cells, diff grid, filters, per-hand detail */
+.st-grids { display: grid; grid-template-columns: minmax(0, 560px); gap: 16px; }
+.st-grids-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1000px) { .st-grids-3 { grid-template-columns: 1fr; } }
+.st-cell { flex-direction: column; gap: 0; padding: 0; border: none; color: var(--text); line-height: 1.05; cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); }
+.st-cell .st-hand { font-weight: 600; text-shadow: 0 1px 2px #000; }
+.st-cell .st-freq { font-size: clamp(6px, 1.1vw, 9px); opacity: .9; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000; }
+.st-cell:focus-visible { outline: 2px solid #fff; z-index: 1; }
+.st-cell.st-dim { opacity: .22; }
+.st-cell.st-changed { box-shadow: inset 0 0 0 2px #e0b040; }
+.st-sub { margin: 4px 0; }
+.st-summary { min-height: 2.6em; }
+.st-legend { margin: 6px 0; }
+.st-detail { min-height: 3em; margin: 8px 0; }
+.st-table td, .st-table th { white-space: nowrap; }
+.st-explain { margin-top: 12px; }
+.st-villain { margin: 12px 0; }
+.st-borderline, .st-grids > div { min-width: 0; }
