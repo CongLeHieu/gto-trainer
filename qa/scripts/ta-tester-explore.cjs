@@ -86,7 +86,7 @@ const openPastReport = async (page) => {
   rec('S1 select shows Cấp 2, window cleared', (await page.getByLabel('Độ khó').inputValue()) === '2' && /Cấp 2 · 0\/30/.test(await session(page)), await session(page));
   let ls = await lvState(page);
   rec('S1 stored state level 2, window []', ls.level === 2 && ls.window.length === 0, JSON.stringify(ls));
-  rec('S1 max-level line shown', /Cấp 2 là cấp cao nhất hiện có \(cấp 3–4 với RNG và timebank sẽ có sau\)\./.test(await session(page)));
+  rec('S1 Cấp 2 promotion rule shown (T-B: Cấp 3 exists)', /Lên cấp nếu ≥ 75% sau 20 tay khó\./.test(await session(page)));
   await nextSpot(page);
   rec('S1 banner still shown until the next answer', (await page.locator('.dr-level-banner').count()) === 1);
   await answer(page);
