@@ -614,7 +614,10 @@ function ConfigPanel({ draft, errors, open, settings, level }: {
       </div>
       {level !== null && (
         <p className="muted small">
-          Do cấp độ quyết định: {levelDesc(level, draft.nodes)}. Giai đoạn, stack, mô hình EV và PKO vẫn theo cấu hình.
+          Do cấp độ quyết định: {levelDesc(level, draft.nodes)}. Giai đoạn, stack, mô hình EV và PKO vẫn theo cấu hình.{' '}
+          Muốn tự chỉnh tỉ lệ tay khó và loại tình huống:{' '}
+          <button className="link small" onClick={() => setLevelState({ ...levelStore.get().state, level: null, window: [] })}>chuyển Độ khó sang Tự chọn</button>
+          {' '}(câu trả lời ở Tự chọn không tính vào lên/xuống cấp).
         </p>
       )}
       <p className="muted small">
@@ -713,8 +716,8 @@ function LevelProgress({ state }: { state: LevelState }) {
   const base = `Cấp ${l} · ${w.n}/${LEVEL_WINDOW} quyết định`;
   const hardGood = w.hardN ? `${w.hardGoodPct.toFixed(0)}%` : '—';
   const text = l === 1
-    ? `${base} · Best/Correct ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'} · Accuracy ${w.n ? w.accuracy.toFixed(0) : '—'} — lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC} sau ${PROMOTE_MIN_N} quyết định.`
-    : `${base} · tay khó ${w.hardN}: Best/Correct ${hardGood} — xuống cấp nếu Best/Correct trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó.`;
+    ? `${base} · Best/Correct ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'} · Accuracy ${w.n ? w.accuracy.toFixed(0) : '—'}. Lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC} sau ${PROMOTE_MIN_N} quyết định.`
+    : `${base} · tay khó ${w.hardN}: Best/Correct ${hardGood}. Xuống cấp nếu Best/Correct trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó.`;
   return (
     <>
       <p className="small dr-level">
