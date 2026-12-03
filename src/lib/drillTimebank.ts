@@ -11,6 +11,8 @@
 // Defaults (QA T-B P-8): Cấp 4 runs a 10 s timebank (LEVEL4_TIMEBANK_S: each hand is a new table to read); the Tự chọn
 // speed toggle keeps its own default of 8 s, its user picks 5 / 8 / 10 / 15 s.
 import { DrillAction, DrillGrade, DrillScore, GRADES, scoreDecision } from './drill';
+import { RngInfo, rngScore } from './drillRng';
+import type { StudyReport } from './study';
 
 /** Timebank choices of "Chế độ tốc độ" (seconds) and its default (Cấp 4's is LEVEL4_TIMEBANK_S in drillLevel.ts). */
 export const TIMEBANK_CHOICES = [5, 8, 10, 15] as const;
@@ -35,6 +37,16 @@ export function worseAction(r: Pick<EvReport, 'evAction' | 'evFold'>, cls: numbe
 export function timeoutScore(r: EvReport, cls: number): DrillScore {
   const s = scoreDecision(r, cls, worseAction(r, cls));
   return { ...s, grade: atLeast(s.grade, 'inaccuracy') };
+}
+
+/** Score of an answer in its modes ('timeout': timeoutScore), then the RNG tag (drillRng rngScore) when the hand has a roll. */
+export function scoreModes(
+  r: EvReport & Pick<StudyReport, 'diffBb'>, cls: number, action: DrillAction | 'timeout', roll: number | undefined,
+  score: (a: DrillAction) => DrillScore,
+): { score: DrillScore; rng?: RngInfo } {
+  const timeout = action === 'timeout';
+  const s = timeout ? timeoutScore(r, cls) : score(action);
+  return roll === undefined ? { score: s } : rngScore(r, cls, roll, s, timeout);
 }
 
 /** Decision time to store: whole ms in [0, MS_CAP] (non-finite → MS_CAP). */

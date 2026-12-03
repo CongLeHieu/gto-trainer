@@ -2,22 +2,22 @@
 // lib/drillRng.ts and lib/drillTimebank.ts): DrillTab prefetches it when the Drill view mounts and every start awaits it,
 // so it is always there when a hand is shown.
 //
-// The user's own toggles (modeStore, used under Tự chọn), the roll / scoring of a hand in its modes, and the decision
-// clock: a countdown of the hand's timebank, or a stopwatch (decision time) without one. The clock starts when the hero
-// cards are committed and pauses while the page is hidden, the settings dialog is open or the drill view is unmounted.
-// Its ticks only update timerStore, so only the timer bar re-renders.
+// The user's own toggles (modeStore, used under Tự chọn), the roll of a hand in its modes (its scoring is
+// lib/drillTimebank.ts scoreModes), and the decision clock: a countdown of the hand's timebank, or a stopwatch (decision
+// time) without one. The clock starts when the hero cards are committed and pauses while the page is hidden, the
+// settings dialog is open or the drill view is unmounted. Its ticks only update timerStore, so only the timer bar
+// re-renders.
 //
 // Pause state (QA T-B R-5): the module set `pauses` is the single source of truth. The clock's Countdown mirrors it
 // (applyPauses) whenever a reason changes or a hand is shown, so the order in which DrillTab's effects (hidden, dialog)
 // and SpotView's (view) run does not matter.
 import { moduleStore } from './moduleStore';
-import type { DealtHand, DrillAction, DrillScore } from '../lib/drill';
+import type { DealtHand } from '../lib/drill';
 import { CustomModes, DrillLevel, DrillModes, LEVEL4_TIMEBANK_S, levelModes } from '../lib/drillLevel';
-import { dealRng, drawRoll, RngInfo, RNG_NOTE, rngScore } from '../lib/drillRng';
+import { dealRng, drawRoll, RNG_NOTE } from '../lib/drillRng';
 import {
-  Countdown, decisionMs, DEFAULT_TIMEBANK_S, elapsed, remaining, setPause, startCountdown, TIMEBANK_CHOICES, timeoutScore,
+  Countdown, decisionMs, DEFAULT_TIMEBANK_S, elapsed, remaining, setPause, startCountdown, TIMEBANK_CHOICES,
 } from '../lib/drillTimebank';
-import type { StudyReport } from '../lib/study';
 
 /** The user's own RNG / speed toggles (Tự chọn; not part of the drill config: no re-solve, apply from the next hand). */
 export const modeStore = moduleStore<CustomModes>({ rng: false, speed: false, secs: DEFAULT_TIMEBANK_S });
@@ -36,16 +36,6 @@ export function dealModes(r: Parameters<typeof dealRng>[0], modes: DrillModes, d
   if (modes.timebank) timerStore.set({ left: modes.timebank * 1000, total: modes.timebank * 1000, paused: false });
   if (!modes.rng) return { deal: deal() };
   return { deal: level ? dealRng(r, deal) : deal(), roll: drawRoll() };
-}
-
-/** Score of an answer ('timeout': the worse-EV action, ≥ Inaccuracy), then RNG grading when the hand has a roll. */
-export function scoreModes(
-  r: Parameters<typeof timeoutScore>[0] & Pick<StudyReport, 'diffBb'>, cls: number, action: DrillAction | 'timeout', roll: number | undefined,
-  score: (a: DrillAction) => DrillScore,
-): { score: DrillScore; rng?: RngInfo } {
-  const timeout = action === 'timeout';
-  const s = timeout ? timeoutScore(r, cls) : score(action);
-  return roll === undefined ? { score: s } : rngScore(r, cls, roll, s, timeout);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -486,7 +486,8 @@ function ReportPanel({ view, session, buyIns, settings, fallback, blocked }: {
       <SessionReport
         records={view.current ? session : view.records} id={view.id} owner={view.owner} partial={view.partial}
         buyIns={view.current ? buyIns : undefined} settings={settings} blocked={blocked}
-        onReplay={(groups, skipped) => withRun((m) => m.startReplay(groups, skipped, fallback))} onClose={close}
+        // With the drill config (as startReplay picks it), so a failed engine chunk load shows its error with "Thử lại".
+        onReplay={(groups, skipped) => withRun((m) => m.startReplay(groups, skipped, fallback), store.get().active ?? fallback)} onClose={close}
       />
     </LazySlot>
   );

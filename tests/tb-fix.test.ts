@@ -205,3 +205,15 @@ describe('decision clock (DrillModes)', () => {
     expect(clockStop(key)).toEqual({ ms: 1500, expired: false });
   });
 });
+
+describe('code-review T-B: a mixed hand that followed the roll counts as good in the level gate', () => {
+  it('Inaccuracy + followed roll is good for hardGood, accuracy keeps the real loss', async () => {
+    const { windowStats } = await import('../src/lib/drillLevel');
+    const s = windowStats([{ g: 'inaccuracy', l: 0.1, s: 5, h: true, f: true }]);
+    expect(s.hardN).toBe(1);
+    expect(s.hardGoodPct).toBe(100);
+    expect(s.lossBb).toBeCloseTo(0.1);
+    const t = windowStats([{ g: 'inaccuracy', l: 0.1, s: 5, h: true, f: false }]);
+    expect(t.hardGoodPct).toBe(0);
+  });
+});

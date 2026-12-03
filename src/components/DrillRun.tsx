@@ -20,7 +20,7 @@ import { Card } from './Card';
 import { fmtBb } from './display';
 import { LazySlot } from './ErrorBoundary';
 import { lazyRetry } from './lazyRetry';
-import { clockPause, clockShow, clockStop, dealModes, modesAt, ModesRow, scoreModes, TimerBar } from './DrillModes';
+import { clockPause, clockShow, clockStop, dealModes, modesAt, ModesRow, TimerBar } from './DrillModes';
 import { appendLocal, historyStore, levelStore, progressStore, setLevelState, store } from './DrillTab';
 import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
 import { compute } from '../lib/compute';
@@ -32,6 +32,7 @@ import {
 import { adaptStep, dealForLevel, DrillModes, level1Dealable, levelConfig } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
 import { RNG_RULE } from '../lib/drillRng';
+import { scoreModes } from '../lib/drillTimebank';
 import { dealWeighted } from '../lib/trainer';
 import { effectiveStack, StudyNode } from '../lib/study';
 import { anteLabel, paidCount, tableLabel, TournamentSettings } from '../lib/tournament';

@@ -7,11 +7,11 @@ import {
 } from '../src/lib/drillLevel';
 import { dealRng, drawRoll, isMixed, mixedClasses, rngAction, rngLine, rngScore, rngThreshold } from '../src/lib/drillRng';
 import {
-  decisionMs, elapsed, MS_CAP, remaining, setPause, startCountdown, timeoutScore, worseAction,
+  decisionMs, elapsed, MS_CAP, remaining, scoreModes, setPause, startCountdown, timeoutScore, worseAction,
 } from '../src/lib/drillTimebank';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { dealWeighted } from '../src/lib/trainer';
-import { dealModes, scoreModes } from '../src/components/DrillModes';
+import { dealModes } from '../src/components/DrillModes';
 import { modesText } from '../src/components/DrillStatsLine';
 
 const N = 169;

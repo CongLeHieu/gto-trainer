@@ -22,7 +22,7 @@
 // instead of resetting the state. Builds before T-B do not know levels 3–4: rolling T-B back resets those users to the
 // default Cấp 1 (Tự động on, empty window) on their next visit, and re-shipping does not restore their level.
 import {
-  DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, drillStats, GRADES, hardClasses, heroDiffBb,
+  DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, drillStats, GRADES, hardClasses, heroDiffBb, isGood,
 } from './drill';
 import { isNum, isObject } from './num';
 import type { StudyReport } from './study';
@@ -241,8 +241,11 @@ function median(xs: number[]): number {
  * `msN` / `medianMs` the ones with `ms`.
  */
 export function windowStats(w: readonly WindowEntry[]) {
+  // A mixed hand played as the roll said counts as good for the gate even when its EV grade is Inaccuracy: the
+  // mixed band (10–90%) is wider than the grader's minority-action band (25%), and the Cấp 3 gate asks the student to
+  // follow the roll (code-review T-B). EV accuracy still uses the real loss.
   const s = drillStats(w.map((e) => ({
-    grade: e.g, ev_loss_bb: e.l, stake_bb: e.s, ev_loss_icm: null,
+    grade: e.f === true && !isGood(e.g) ? 'correct' as const : e.g, ev_loss_bb: e.l, stake_bb: e.s, ev_loss_icm: null,
     spot: { hard: e.h === true || e.t === true, timeout: e.t === true, rng: e.f === undefined ? undefined : { mixed: true, followed: e.f }, ms: e.ms },
   })));
   return { ...s, medianMs: median(w.flatMap((e) => (e.ms === undefined ? [] : [e.ms]))) };
