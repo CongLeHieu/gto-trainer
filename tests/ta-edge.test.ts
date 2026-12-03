@@ -68,7 +68,7 @@ describe('sessionReport edge cases', () => {
   it('level group: replay wins over a level; an unknown level value is "unknown"', () => {
     const r = rec(spOpen, 'AA', 'best', 0, '2026-12-03T10:00:00Z');
     expect(levelGroupOf({ ...r, spot: { ...r.spot, level: 1, replay: true } })).toBe('replay');
-    expect(levelGroupOf({ ...r, spot: { ...r.spot, level: 3 as unknown as 1 } })).toBe('unknown');
+    expect(levelGroupOf({ ...r, spot: { ...r.spot, level: 5 as unknown as 1 } })).toBe('unknown');
     expect(levelGroupOf({ ...r, spot: { ...r.spot, level: '1' as unknown as 1 } })).toBe('unknown');
   });
 });
@@ -190,7 +190,7 @@ describe('levels edge cases', () => {
       }
       return change;
     };
-    expect(run(20, 0.41)).toBeNull(); // accuracy 59, all Best/Correct: stays
+    expect(run(20, 0.41)).toBe('up'); // accuracy 59, all Best/Correct: promotes to Cấp 3 (T-B), never down
     expect(run(10, 0)).toBeNull(); // 50%: stays
     expect(run(9, 0)).toBe('down'); // 45%
   });

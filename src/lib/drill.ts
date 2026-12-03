@@ -29,6 +29,8 @@ import {
   hasBounty, paidCount, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
 import { Dealt, dealWeighted, isNearBoundary } from './trainer';
+import type { DrillLevel } from './drillLevel';
+import type { RngInfo } from './drillRng';
 
 const N = 169;
 
@@ -432,10 +434,10 @@ export interface DrillSpotSummary {
   /** The hand was dealt from the non-trivial classes (dealHand); for the hard-hand accuracy (QA B-6 P-8). */
   hard?: boolean;
   /**
-   * Difficulty level the hand was dealt at (T-2): 1 / 2, null = Tự chọn (the user's own config). Absent in records
-   * older than T-2 (shown as "Không rõ"). Not set on replays.
+   * Difficulty level the hand was dealt at (T-2; levels 3–4 since T-B), null = Tự chọn (the user's own config). Absent
+   * in records older than T-2 (shown as "Không rõ"). Not set on replays.
    */
-  level?: 1 | 2 | null;
+  level?: DrillLevel | null;
   /** A "Drill lại" replay of an earlier mistake (T-4): excluded from the adaptive level window. */
   replay?: true;
   /**
@@ -444,13 +446,25 @@ export interface DrillSpotSummary {
    * Absent in records older than the T-A fix.
    */
   tourney?: string;
+  /** RNG mode (T-5): the roll, threshold, whether the hand was mixed and whether the answer followed (drillRng.ts). */
+  rng?: RngInfo;
+  /** Timebank ran out (T-3): the recorded action is the worse-EV one. */
+  timeout?: true;
+  /** Timebank of the hand in seconds (speed mode / Cấp 4); absent without one. */
+  tb?: number;
+  /** Decision time in whole ms (T-3: every answer since T-B; paused while the page is hidden / settings are open). */
+  ms?: number;
 }
 
-/** Options of drillRecord: `hard` = dealt from the non-trivial classes; `level` / `replay` as in DrillSpotSummary. */
+/** Options of drillRecord: `hard` = dealt from the non-trivial classes; the others as in DrillSpotSummary. */
 export interface DrillRecordOptions {
   hard?: boolean;
-  level?: 1 | 2 | null;
+  level?: DrillLevel | null;
   replay?: boolean;
+  rng?: RngInfo;
+  timeout?: boolean;
+  tb?: number;
+  ms?: number;
 }
 
 /** One saved decision (the drill_decisions row without id / user). ev_loss_icm: share of the prize pool (0..1). */
@@ -476,7 +490,7 @@ const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 /** The record of a scored decision (options: DrillRecordOptions; absent keys are not stored). */
 export function drillRecord(
   spot: Pick<DrillSpot, 'settings' | 'game' | 'stage'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(),
-  { hard, level, replay }: DrillRecordOptions = {},
+  { hard, level, replay, rng, timeout, tb, ms }: DrillRecordOptions = {},
 ): DrillRecord {
   const g = spot.game;
   return {
@@ -493,6 +507,10 @@ export function drillRecord(
       ...(level === undefined ? {} : { level }),
       ...(replay ? { replay: true as const } : {}),
       tourney: tourneyPrint(spot.settings),
+      ...(rng ? { rng: { ...rng } } : {}),
+      ...(timeout ? { timeout: true as const } : {}),
+      ...(tb === undefined ? {} : { tb }),
+      ...(ms === undefined ? {} : { ms }),
     },
     created_at: at.toISOString(),
   };
@@ -527,8 +545,13 @@ function computePrint(s: TournamentSettings): string {
   return `${s.eventType}|${paidCount(s)}|${h.toString(16).padStart(8, '0')}|${b}`;
 }
 
-/** The fields the aggregates read (`spot.hard` when known: session and local history, not the DB history). */
-export type DrillStatRow = Pick<DrillRecord, 'grade' | 'ev_loss_bb' | 'stake_bb' | 'ev_loss_icm'> & { spot?: { hard?: unknown } };
+/**
+ * The fields the aggregates read (`spot.hard` / `rng` / `timeout` / `tb` / `ms` when known: session, local history and
+ * the report, not the DB history list).
+ */
+export type DrillStatRow = Pick<DrillRecord, 'grade' | 'ev_loss_bb' | 'stake_bb' | 'ev_loss_icm'> & {
+  spot?: { hard?: unknown; rng?: unknown; timeout?: unknown; tb?: unknown; ms?: unknown };
+};
 
 export interface DrillStats {
   n: number;
@@ -549,15 +572,31 @@ export interface DrillStats {
   hardN: number;
   hardGood: number;
   hardGoodPct: number;
+  /** RNG mode (T-5): mixed hands and how many followed the roll ("Đúng tần suất x/y tay hỗn hợp"). */
+  mixedN: number;
+  mixedFollowed: number;
+  /** Speed mode (T-3): decisions with a timebank, timeouts, and the mean decision time (ms) over the decisions with one (NaN: none). */
+  timedN: number;
+  timeouts: number;
+  msN: number;
+  avgMs: number;
 }
 
 /** Aggregates of a list of decisions (session or history group). */
 export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
   const counts = Object.fromEntries(GRADES.map((g) => [g, 0])) as Record<DrillGrade, number>;
-  let lossBb = 0, stakeBb = 0, icmN = 0, lossShare = 0, hardN = 0, hardGood = 0;
+  let lossBb = 0, stakeBb = 0, icmN = 0, lossShare = 0, hardN = 0, hardGood = 0, mixedN = 0, mixedFollowed = 0, timedN = 0, timeouts = 0, msN = 0, msSum = 0;
   for (const r of rows) {
     if (r.grade in counts) counts[r.grade]++;
-    if (r.spot?.hard === true) { hardN++; if (isGood(r.grade)) hardGood++; }
+    const sp = r.spot;
+    if (sp) {
+      if (sp.hard === true) { hardN++; if (isGood(r.grade)) hardGood++; }
+      const x = sp.rng;
+      if (isObject(x) && x.mixed === true) { mixedN++; if (x.followed === true) mixedFollowed++; }
+      if (sp.timeout === true) timeouts++;
+      if (isNum(sp.tb) || sp.timeout === true) timedN++;
+      if (isNum(sp.ms) && sp.ms >= 0) { msN++; msSum += sp.ms; }
+    }
     lossBb += r.ev_loss_bb;
     stakeBb += r.stake_bb;
     if (r.ev_loss_icm !== null && Number.isFinite(r.ev_loss_icm)) { icmN++; lossShare += r.ev_loss_icm; }
@@ -567,7 +606,7 @@ export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
   const goodPct = n ? (100 * (counts.best + counts.correct)) / n : 0;
   return {
     n, counts, lossBb, stakeBb, accuracy, bbPer100: n ? (lossBb / n) * 100 : 0, icmN, lossShare, goodPct, hardN, hardGood,
-    hardGoodPct: hardN ? (100 * hardGood) / hardN : 0,
+    hardGoodPct: hardN ? (100 * hardGood) / hardN : 0, mixedN, mixedFollowed, timedN, timeouts, msN, avgMs: msN ? msSum / msN : NaN,
   };
 }
 
