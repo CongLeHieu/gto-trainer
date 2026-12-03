@@ -16,7 +16,7 @@ import matrixData from '../src/lib/equity-matrix.json';
 import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
 import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, generateSpot, GRADES, pickDrillNodes } from '../src/lib/drill';
-import { sessionReport } from '../src/lib/drillReport';
+import { replaySpot, sessionReport } from '../src/lib/drillReport';
 import { flush, record, retainedMB, timeMs } from './harness';
 import { shippedTieMatrix } from '../tests/helpers';
 
@@ -243,6 +243,10 @@ const tieMatrix = shippedTieMatrix();
     return drillRecord(sp, sp.candidates[i % sp.candidates.length], i % 169, score, 's', new Date(t0 + i * 20000), { hard: i % 3 === 0, level: i % 2 ? 1 : 2 });
   });
   record({ id: 'drill.report.1000', value: timeMs(() => sessionReport(records), 9, 2), unit: 'ms', better: 'lower', note: 'sessionReport: totals, 5 breakdowns, worst 10 of 1,000 records' });
+  // T-A perf review: the report's second memo (replaySpot of the worst 10), recomputed with sessionReport on every answer
+  // while the current-session report is open. The replay SOLVE per item is drill.spot.* (one uncached solve each).
+  const worst = sessionReport(records).worst;
+  record({ id: 'drill.replay.rebuild10', value: timeMs(() => worst.map((r) => replaySpot(base, r)), 9, 2), unit: 'ms', better: 'lower', note: `replaySpot of the ${worst.length} worst records (settings + game rebuild)` });
 }
 
 flush(OUT);
