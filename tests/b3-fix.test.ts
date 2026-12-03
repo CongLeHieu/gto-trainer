@@ -184,8 +184,8 @@ describe('B-3 fix F-2: progress', () => {
 
 describe('B-3 fix T-3: worker errors in Vietnamese with a retry hint', () => {
   it('chunk-load failures and other errors', () => {
-    expect(workerErrorMessage('Failed to fetch dynamically imported module: http://x/assets/equity-matrix-abc.js')).toMatch(/Không tải được.*thử lại/);
+    expect(workerErrorMessage('Failed to fetch dynamically imported module: http://x/assets/equity-matrix-abc.js')).toMatch(/Không tải được.*bấm "Solve"/);
     expect(workerErrorMessage('Importing a module script failed.')).toMatch(/Không tải được/);
-    expect(workerErrorMessage('Worker lỗi: boom')).toMatch(/^Lỗi khi giải: Worker lỗi: boom\. Bấm Solve để thử lại\.$/);
+    expect(workerErrorMessage('Worker lỗi: boom')).toMatch(/^Lỗi khi giải: Worker lỗi: boom\. Bấm "Solve"\.$/);
   });
 });

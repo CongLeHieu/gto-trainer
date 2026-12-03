@@ -96,9 +96,9 @@ describe('B-4 fix: computed charts persisted in localStorage (F-2)', () => {
 
 describe('B-4 fix: worker error text names the button of the view (T-2)', () => {
   it('default Solve, or the given action', () => {
-    expect(workerErrorMessage('Failed to fetch dynamically imported module: x')).toMatch(/bấm Solve để thử lại/);
-    expect(workerErrorMessage('Failed to fetch dynamically imported module: x', 'Tải lại chart')).toMatch(/bấm Tải lại chart để thử lại/);
-    expect(workerErrorMessage('boom', 'Tính chart')).toBe('Lỗi khi giải: boom. Bấm Tính chart để thử lại.');
+    expect(workerErrorMessage('Failed to fetch dynamically imported module: x')).toMatch(/bấm "Solve";/);
+    expect(workerErrorMessage('Failed to fetch dynamically imported module: x', 'Tải lại chart')).toMatch(/bấm "Tải lại chart";/);
+    expect(workerErrorMessage('boom', 'Tính chart')).toBe('Lỗi khi giải: boom. Bấm "Tính chart".');
     expect(workerErrorMessage('boom', 'Tính chart')).not.toMatch(/Solve/);
   });
 });

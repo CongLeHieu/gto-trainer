@@ -1,6 +1,6 @@
 // Tournament (MTT) settings model: types, site + payout presets, validation and (de)serialization.
 // Pure module — no DOM / storage access here (see components/TournamentSettings.tsx for persistence).
-import { isInt, isNum } from './num';
+import { isInt, isNum, isObject } from './num';
 import { lru } from './lru';
 
 export type TableSize = 2 | 6 | 7 | 8 | 9;
@@ -372,7 +372,7 @@ const STAGE_AVG_STACK_BB: Record<Stage, number> = {
 };
 
 /** Paid places of the current settings (satellite: seats). */
-function paidCount(s: TournamentSettings): number {
+export function paidCount(s: TournamentSettings): number {
   return s.eventType === 'satellite' && validSeatCount(s.seats) ? s.seats : s.payouts?.length ?? 0;
 }
 
@@ -621,8 +621,6 @@ export type StoredSettings =
   | { kind: 'ok'; settings: TournamentSettings; updatedAt: number }
   | { kind: 'future'; version: number }
   | { kind: 'invalid' };
-
-const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 
 /**
  * Reads a stored envelope (string or already-parsed jsonb) and tells apart: nothing stored, a valid copy (with its

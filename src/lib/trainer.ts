@@ -1,4 +1,4 @@
-import { HAND_CLASSES, Range } from './hands';
+import { classOf, HAND_CLASSES, Range } from './hands';
 
 /**
  * A class is "near the boundary" of a range when it is mixed (0 < f < 1) or one of its 8 grid
@@ -28,29 +28,42 @@ export function boundaryClasses(range: Range): number[] {
 /** Share of deals drawn from near-boundary hands (the rest are uniformly random cards). */
 export const HARD_SHARE = 0.5;
 
+/** Dealt hero cards, their class and whether they came from the weighted ("hard") classes. */
+export interface Dealt {
+  cards: [number, number];
+  cls: number;
+  hard: boolean;
+}
+
 /**
- * Deal two cards for a drill. With probability HARD_SHARE the hand class is drawn from the
- * near-boundary classes (weighted by combo count), otherwise two uniformly random cards.
+ * With probability `share` a class drawn from `classes` (weighted by combo count) and one of its combos in random
+ * order, otherwise two uniformly random cards. Shared by the RFI drill and the tournament drill (drill.ts dealHand).
  */
-export function dealCards(range: Range, rand: () => number = Math.random): [number, number] {
-  const hard = boundaryClasses(range);
-  if (hard.length && rand() < HARD_SHARE) {
-    const total = hard.reduce((s, i) => s + HAND_CLASSES[i].combos.length, 0);
+export function dealWeighted(classes: readonly number[], share: number, rand: () => number = Math.random): Dealt {
+  if (classes.length && rand() < share) {
+    const total = classes.reduce((s, i) => s + HAND_CLASSES[i].combos.length, 0);
     let x = rand() * total;
-    let cls = hard[hard.length - 1];
-    for (const i of hard) {
+    let cls = classes[classes.length - 1];
+    for (const i of classes) {
       x -= HAND_CLASSES[i].combos.length;
       if (x < 0) { cls = i; break; }
     }
     const combos = HAND_CLASSES[cls].combos;
     const [a, b] = combos[(rand() * combos.length) | 0];
-    return rand() < 0.5 ? [a, b] : [b, a];
+    return { cards: rand() < 0.5 ? [a, b] : [b, a], cls, hard: true };
   }
   const a = (rand() * 52) | 0;
   let b: number;
   do b = (rand() * 52) | 0; while (b === a);
-  return [a, b];
+  return { cards: [a, b], cls: classOf(a, b), hard: false };
 }
+
+/**
+ * Deal two cards for a drill. With probability HARD_SHARE the hand class is drawn from the
+ * near-boundary classes (weighted by combo count), otherwise two uniformly random cards.
+ */
+export const dealCards = (range: Range, rand: () => number = Math.random): [number, number] =>
+  dealWeighted(boundaryClasses(range), HARD_SHARE, rand).cards;
 
 export type Verdict = 'correct' | 'mixed' | 'minor' | 'severe';
 

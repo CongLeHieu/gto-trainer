@@ -297,8 +297,15 @@ function extrasOf(g: MultiGame, res: MultiPushFoldResult): IcmExtras {
 }
 
 /**
+ * A hero chip value below this share of the table's average chip value is rounding noise of the ICM difference (e.g. a
+ * satellite where every player left already has a seat: ≈ 1e-17), not a real chip value; dividing by it gave 1e15bb.
+ */
+export const HERO_CHIP_MIN = 1e-6;
+
+/**
  * ICM: marginal value of one of the hero's own chips (prize-pool share per bb): central difference of his $EV for
- * ± 1bb (at most half his stack), the other stacks fixed. 1 in chipEV; NaN on invalid ICM input (P-4).
+ * ± 1bb (at most half his stack), the other stacks fixed. 1 in chipEV; NaN on invalid ICM input (P-4) and when it is
+ * below HERO_CHIP_MIN × the table's average chip value (rounding noise), so every reader treats it as absent.
  */
 export function heroChipValue(g: MultiGame, hero: number): number {
   if (g.mode !== 'icm' || !g.payouts) return 1;
@@ -307,11 +314,14 @@ export function heroChipValue(g: MultiGame, hero: number): number {
   const at = (delta: number) => {
     const s = g.stacks.slice();
     s[hero] += delta;
-    return icm(s, g.payouts!, g.field, opts).equity[hero];
+    return icm(s, g.payouts!, g.field, opts).equity;
   };
   try {
-    const v = (at(d) - at(-d)) / (2 * d);
-    return v > 0 ? v : NaN;
+    const up = at(d);
+    const v = (up[hero] - at(-d)[hero]) / (2 * d);
+    // Table's average chip value at the +d stacks (close enough for a noise threshold; no extra ICM evaluation).
+    const avg = up.reduce((a, b) => a + b, 0) / (g.stacks.reduce((a, b) => a + b, 0) + d);
+    return v > 0 && v >= HERO_CHIP_MIN * avg ? v : NaN;
   } catch {
     return NaN;
   }
@@ -399,27 +409,6 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
   };
 }
 
-/** Drill (B-6): a node worth drilling — reached at equilibrium (not rare) and a real decision (not a forced call). */
-export const drillableNode = (r: Pick<StudyReport, 'rare' | 'forced'>): boolean => !r.rare && !r.forced;
-
-/**
- * Drill (B-6): the first `count` drillable reports of the candidate nodes, in candidate order (reports computed lazily,
- * stopping once `count` are found). Several hands per solve amortise slow ICM solves (perf B-6 F-1).
- */
-export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R, count = 1): R[] {
-  const out: R[] = [];
-  for (const node of candidates) {
-    if (out.length >= count) break;
-    const r = report(node);
-    if (drillableNode(r)) out.push(r);
-  }
-  return out;
-}
-
-/** Drill (B-6): the first drillable report of the candidate nodes, or null when none is. */
-export const pickDrillNode = <R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R): R | null =>
-  pickDrillNodes(candidates, report, 1)[0] ?? null;
-
 // ---------------------------------------------------------------------------------------------
 // Units, summaries, filters, borderline hands, comparisons (main thread)
 // ---------------------------------------------------------------------------------------------
@@ -453,8 +442,9 @@ export function formatDiff(r: Pick<StudyReport, 'mode' | 'chipValue'> & { heroCh
   if (r.mode === 'chipEV') return `${signed(diffBb, 2)}bb`;
   const share = diffBb * r.chipValue;
   const head = `${signed(share * 100, 4)}% pool = ${signed(share * pool, 4)} buy-in`;
-  const hc = r.heroChipValue;
-  if (hc === undefined || !(hc > 0)) return `${head} (≈ ${signed(diffBb, 2)}bb)`;
+  // Absent, NaN (invalid / rounding noise, see heroChipValue) or ±Infinity: only the table-average bb.
+  const hc = r.heroChipValue ?? NaN;
+  if (!(Number.isFinite(hc) && hc > 0)) return `${head} (≈ ${signed(diffBb, 2)}bb)`;
   return `${head} (≈ ${signed(diffBb, 2)}bb chip TB bàn; ≈ ${signed(share / hc, 2)}bb chip hero)`;
 }
 

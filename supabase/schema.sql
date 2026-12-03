@@ -131,6 +131,7 @@ drop policy if exists "own drill decisions" on public.drill_decisions;
 create policy "own drill decisions" on public.drill_decisions
   for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
+-- The 1000bb limit of drill_decisions_ev_check is mirrored in src/lib/drill.ts (RECORD_MAX_BB): change both together.
 do $$
 declare
   c record;

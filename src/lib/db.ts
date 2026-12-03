@@ -82,16 +82,30 @@ export async function saveTournamentSettings(userId: string, settings: unknown):
 }
 
 /**
- * Saves one tournament-drill decision (B-6) for the signed-in user: the row's id and its server timestamp, or null
- * when there is nothing to save to (no Supabase / no session). `created_at` is left to the DB default (QA B-6 R-3:
- * history order must not depend on the device clock).
+ * Saves one tournament-drill decision (B-6) of user `userId` (the signed-in user; RLS rejects others): the row's id and
+ * its server timestamp, or null without Supabase. `created_at` is left to the DB default (QA B-6 R-3: history order
+ * must not depend on the device clock). An expired session throws a SessionExpiredError (QA B-6 R-4).
  */
-export async function saveDrillDecision(r: DrillRecord): Promise<{ id: number; created_at: string } | null> {
-  if (!supabase || !(await currentUserId())) return null;
+export async function saveDrillDecision(userId: string, r: DrillRecord): Promise<{ id: number; created_at: string } | null> {
+  if (!supabase) return null;
   const { created_at: _clientTime, ...row } = r;
-  const { data, error } = await supabase.from('drill_decisions').insert(row).select('id,created_at').single();
-  if (error) throw error;
+  const { data, error } = await supabase.from('drill_decisions').insert({ ...row, user_id: userId }).select('id,created_at').single();
+  if (error) throw SESSION_ERRORS.has(error.code) ? new SessionExpiredError() : error;
   return data as { id: number; created_at: string };
+}
+
+/**
+ * Error codes of a request without a valid session: 42501 = the anon role (no session) has no grant / RLS rejected the
+ * row for another user id; PGRST301 / PGRST303 = the JWT is invalid or expired.
+ */
+const SESSION_ERRORS = new Set(['42501', 'PGRST301', 'PGRST303']);
+
+/** The signed-in user's session is gone (expired / signed out elsewhere): the write was not saved. */
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('phiên đăng nhập đã hết hạn');
+    this.name = 'SessionExpiredError';
+  }
 }
 
 /** Columns of drill_decisions read by the history summary (drill.ts historySummary); `id` only for rows from the DB. */

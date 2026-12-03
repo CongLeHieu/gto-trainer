@@ -99,12 +99,12 @@ const summary = (page) => page.locator('.pf-summary').textContent();
     await page.getByRole('button', { name: 'Solve', exact: true }).click();
     await solveDone(page, 60000);
     const e1 = await page.locator('.panel p.error').allTextContents();
-    rec('T-3: multi worker error is Vietnamese with a retry hint', e1.some((e) => /Không tải được.*thử lại/.test(e)), e1.join(' | '));
+    rec('T-3: multi worker error is Vietnamese with a retry hint', e1.some((e) => /Không tải được.*bấm "/.test(e)), e1.join(' | '));
     await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
     await page.getByRole('button', { name: 'Solve', exact: true }).click();
     await solveDone(page, 60000);
     const e2 = await page.locator('.panel p.error').allTextContents();
-    rec('T-3: HU worker error is Vietnamese with a retry hint', e2.some((e) => /Không tải được.*thử lại/.test(e)), e2.join(' | '));
+    rec('T-3: HU worker error is Vietnamese with a retry hint', e2.some((e) => /Không tải được.*bấm "/.test(e)), e2.join(' | '));
     await ctx.close();
   }
 

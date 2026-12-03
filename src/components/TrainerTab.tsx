@@ -4,7 +4,7 @@ import { RangeGrid } from './RangeGrid';
 import { OPEN_SIZE, POSITIONS, Position, RFI_RANGES } from '../lib/presets';
 import { HAND_CLASSES, classOf } from '../lib/hands';
 import { dealCards, grade, Grade } from '../lib/trainer';
-import { RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
+import { Card } from './Card';
 import { drillStats, saveDrill } from '../lib/db';
 import { useSettingsDialogOpen } from './TournamentSettings';
 import { CONTROL, TEXT_ENTRY } from './keys';
@@ -53,11 +53,6 @@ const VERDICT_NOTE: Record<Grade['verdict'], string> = {
   severe: ' · Lỗi nặng: hành động này không bao giờ đúng với hand ở xa biên range.',
 };
 
-
-function Card({ c }: { c: number }) {
-  const s = suitOf(c);
-  return <span className={'card s' + s}>{RANKS[rankOf(c)]}{SUIT_SYMBOLS[s]}</span>;
-}
 
 type Stat = { total: number; correct: number };
 
