@@ -337,7 +337,7 @@ function answerSpot(action: DrillAction, uid: string | undefined) {
 
 /** Opens the report of a past session: local records signed out; signed in, SessionReport loads the DB rows. */
 const openReport = (id: string, uid: string | undefined) =>
-  store.set({ report: uid ? { id } : { records: local.filter((r) => r.session_id === id) } });
+  store.set({ report: uid ? { id } : { id, records: local.filter((r) => r.session_id === id) } });
 
 export function DrillTab({ user }: { user: User | null }) {
   const settings = useTournamentSettings();
@@ -691,9 +691,9 @@ function ReportPanel({ view, session, buyIns, settings, fallback }: {
 }) {
   return (
     <ErrorBoundary>
-      <Suspense fallback={<p className="panel muted small">Đang tải phiên…</p>}>
+      <Suspense fallback={null}>
         <SessionReport
-          records={view.current ? session : view.records} id={view.id} buyIns={view.current ? buyIns : undefined} settings={settings}
+          key={view.current ? '' : view.id} records={view.current ? session : view.records} id={view.id} buyIns={view.current ? buyIns : undefined} settings={settings}
           onReplay={(items) => startReplay(items, fallback)} onClose={() => store.set({ report: null })}
         />
       </Suspense>

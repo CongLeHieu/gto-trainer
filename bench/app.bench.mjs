@@ -73,7 +73,7 @@ async function main() {
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
   const workerStart = [], solveCold = [], multiCold = [], sliderTbt = [], icmSolveBig = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
   const stTti = [], stSolve = [], stTbt = [], stCompare = [], stCompareTbt = [];
-  const drFirst = [], drTbt = [], drNext = [], drNextIcm = [];
+  const drFirst = [], drTbt = [], drNext = [], drNextIcm = [], drReport = [];
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   let bigStorageKB = 0;
 
@@ -170,6 +170,12 @@ async function main() {
       await page.keyboard.press('Space');
       await page.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback'), null, { timeout: 60000 });
       drNext.push((await page.evaluate(() => performance.now())) - tn);
+      // T-4: "Báo cáo phiên" → report rendered (SessionReport chunk not cached: new browser context per run).
+      const tr = await page.evaluate(() => performance.now());
+      await page.getByRole('button', { name: 'Báo cáo phiên' }).click();
+      await page.waitForSelector('.dr-report h3', { timeout: 30000 });
+      drReport.push((await page.evaluate(() => performance.now())) - tr);
+      await page.getByRole('button', { name: 'Đóng báo cáo' }).click();
       // B-6 fix (perf F-1): heavy ICM config (9-max PKO bubble, random 5–15bb): first spot, then 4 answers with 3 s on
       // the feedback each; worst Space → next spot (hands 2–3 come from the same solve, hand 4 from the pre-solve).
       await page.locator('.dr-config summary').click();
@@ -326,6 +332,7 @@ async function main() {
   record({ id: 'app.drill.firstSpot', value: median(drFirst), unit: 'ms', better: 'lower', note: 'Bắt đầu drill → first spot: 8-max early chipEV random 5–15bb (generate + solve + report in the worker)' });
   record({ id: 'app.drill.firstSpot.tbt', value: median(drTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.drill.next', value: median(drNext), unit: 'ms', better: 'lower', note: 'Space → next spot after 3 s on the feedback (pre-solved while answering)' });
+  record({ id: 'app.drill.report.open', value: median(drReport), unit: 'ms', better: 'lower', note: 'Báo cáo phiên click → report rendered (SessionReport chunk cold), 1 decision' });
   record({ id: 'app.drill.next.icm', value: median(drNextIcm), unit: 'ms', better: 'lower', note: '9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)' });
   record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
   record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });

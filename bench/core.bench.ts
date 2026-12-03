@@ -15,7 +15,8 @@ import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
-import { dealHand, defaultDrillConfig, DrillConfig, generateSpot, pickDrillNode } from '../src/lib/drill';
+import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, generateSpot, GRADES, pickDrillNodes } from '../src/lib/drill';
+import { sessionReport } from '../src/lib/drillReport';
 import { flush, record, retainedMB, timeMs } from './harness';
 import { shippedTieMatrix } from '../tests/helpers';
 
@@ -207,7 +208,7 @@ const tieMatrix = shippedTieMatrix();
     const run = () => {
       const sp = generateSpot(base, c, rng(3));
       const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
-      const r = pickDrillNode(sp.candidates, (n) => studyReport(m, sp.game, res, n));
+      const [r] = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n));
       return r && dealHand(r, c.hardShare, rng(1));
     };
     record({ id, value: timeMs(run, 3, 1), unit: 'ms', better: 'lower', note: 'generate + solve (STUDY_SOLVE) + node report + deal, uncached' });
@@ -219,11 +220,29 @@ const tieMatrix = shippedTieMatrix();
     const t0 = performance.now();
     const sp = generateSpot(base, bubble9, rng(s));
     const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
-    pickDrillNode(sp.candidates, (n) => studyReport(m, sp.game, res, n));
+    pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n));
     ts.push(performance.now() - t0);
   }
   ts.sort((a, b) => a - b);
   record({ id: 'drill.spot.9max.icm.pko.bubble.p90', value: ts[Math.floor(0.9 * ts.length)], unit: 'ms', better: 'lower', note: `slowest of 8 seeds ≈ p90 (min ${ts[0].toFixed(0)}, median ${ts[4].toFixed(0)} ms)` });
+}
+
+// --- T-4 session report: sessionReport over 1,000 decisions (a long session / the DB load cap): totals, 5 breakdowns,
+// worst 10 (sort + dedupe). Records from 40 generated spots (mixed stages, open / call, PKO), grades cycling. Fixed seeds.
+{
+  const base = withFieldSize(sitePreset('gg'), 1000);
+  const stages = ['early', 'bubble', 'itm', 'finalTable'] as const;
+  const spots = Array.from({ length: 40 }, (_, i) => generateSpot(base, { ...defaultDrillConfig(base), stage: stages[i % 4], pko: i % 2 === 0 }, rng(i + 1)));
+  const rand = rng(9);
+  const t0 = Date.parse('2026-12-03T10:00:00Z');
+  const records = Array.from({ length: 1000 }, (_, i) => {
+    const sp = spots[i % spots.length];
+    const grade: DrillGrade = GRADES[i % GRADES.length];
+    const loss = grade === 'best' ? 0 : rand() * 3;
+    const score = { action: 'fold' as const, best: 'play' as const, evPlay: 0, evFold: 0, freqChosen: 0, lossBb: loss, stakeBb: loss + rand(), lossShare: sp.game.mode === 'icm' ? loss / 1000 : null, grade };
+    return drillRecord(sp, sp.candidates[i % sp.candidates.length], i % 169, score, 's', new Date(t0 + i * 20000), { hard: i % 3 === 0, level: i % 2 ? 1 : 2 });
+  });
+  record({ id: 'drill.report.1000', value: timeMs(() => sessionReport(records), 9, 2), unit: 'ms', better: 'lower', note: 'sessionReport: totals, 5 breakdowns, worst 10 of 1,000 records' });
 }
 
 flush(OUT);
