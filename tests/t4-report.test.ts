@@ -39,17 +39,21 @@ describe('sessionReport', () => {
 
   it('totals match drillStats; header: start, n, minutes', () => {
     const rep = sessionReport(all);
-    expect(rep.stats).toEqual(drillStats(all));
+    // QA T-A P-5: the headline stats leave the "Drill lại" replays out; they have their own stats.
+    const played = all.filter((r) => !r.spot.replay);
+    expect(rep.stats).toEqual(drillStats(played));
+    expect(rep.replay).toEqual(drillStats(all.filter((r) => r.spot.replay)));
+    expect(sessionReport(played).replay).toBeNull();
     expect(rep.n).toBe(7);
     expect(rep.start).toBe(recs[0].created_at);
     expect(rep.minutes).toBe(5); // 6 decisions one minute apart
     expect(sessionReport([]).n).toBe(0);
     expect(sessionReport([]).minutes).toBe(0);
   });
-  it('every breakdown sums to n; empty groups hidden', () => {
+  it('every breakdown sums to n (without replays, QA T-A P-5; by level with them); empty groups hidden', () => {
     const rep = sessionReport(all);
     for (const g of [rep.byStage, rep.byNode, rep.byPosition, rep.byDepth, rep.byLevel]) {
-      expect(g.reduce((a, x) => a + x.stats.n, 0)).toBe(7);
+      expect(g.reduce((a, x) => a + x.stats.n, 0)).toBe(g === rep.byLevel ? 7 : 6);
       expect(g.every((x) => x.stats.n > 0)).toBe(true);
     }
     expect(rep.byStage.map((g) => g.key)).toEqual(['early', 'bubble']);
@@ -67,7 +71,7 @@ describe('sessionReport', () => {
     expect(rep.n).toBe(8);
     expect(rep.byPosition.find((g) => g.key === UNKNOWN)?.stats.n).toBe(2);
     expect(rep.byDepth.find((g) => g.key === UNKNOWN)?.stats.n).toBe(2);
-    expect(rep.byPosition.reduce((a, x) => a + x.stats.n, 0)).toBe(8);
+    expect(rep.byPosition.reduce((a, x) => a + x.stats.n, 0)).toBe(7); // 8 without the one replay (QA T-A P-5)
   });
   it('depth buckets are upper-inclusive', () => {
     expect([2, 7, 7.5, 10, 10.5, 15, 15.5, 20].map(depthBucket)).toEqual(['≤ 7bb', '≤ 7bb', '7–10bb', '7–10bb', '10–15bb', '10–15bb', '15–20bb', '15–20bb']);

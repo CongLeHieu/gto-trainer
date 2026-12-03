@@ -1,17 +1,21 @@
 // Session report v1 (T-4) and "Drill lại" replay spots: pure, read from the saved decision records. Lazy chunk
 // (SessionReport.tsx), not in the DrillTab chunk.
 //
-// sessionReport: header (start, decisions, minutes), the session's DrillStats, breakdowns by stage / node type /
-// position / effective-stack depth / level, and the worst mistakes (Inaccuracy or worse, by EV lost, deduped by spot).
-// replaySpot: rebuilds a record's spot (stacks, positions, bounties, ante, field size, players left) on the CURRENT
-// tournament settings (payouts, bounty structure), so EVs can differ from when it was played.
+// sessionReport: header (start, decisions, minutes), the session's DrillStats and breakdowns by stage / node type /
+// position / effective-stack depth (without "Drill lại" replays, which are a selection of past mistakes: QA T-A P-5;
+// they get their own stats line), by level (replays as their own group), and the worst mistakes (Inaccuracy or worse,
+// by EV lost, deduped by spot, replays included).
+// replaySpot: rebuilds a record's spot (stacks, positions, bounty counts, ante, field size, players left) on the CURRENT
+// tournament settings (payouts, bounty share / progressive part), so EVs can differ from when it was played; `changed`
+// flags a record whose tournament fingerprint (drill.ts tourneyPrint) differs from the current one (QA T-A P-4).
+// replayGroups: replay items grouped by game, one worker solve per group (perf T-A F-3).
 import {
   DRILL_STAGES, DRILL_STAGE_LABELS, drillSettings, DrillConfig, DrillGrade, DrillNodeType, DrillRecord, DrillSpot, DrillStage,
-  drillStats, DrillStats, MAX_BB, MIN_BB, NODE_LABELS, playWord,
+  drillStats, DrillStats, MAX_BB, MIN_BB, NODE_LABELS, playWord, tourneyPrint,
 } from './drill';
 import { HAND_BY_LABEL } from './hands';
 import { isInt, isNum, isObject } from './num';
-import { gameFromSettings, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
+import { gameFromSettings, gameKey, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
 import { effectiveStack, poolInBuyIns, StudyNode } from './study';
 import { MAX_FIELD_SIZE, TABLE_SIZES, TableSize, TournamentSettings, withFieldSize } from './tournament';
 
@@ -26,7 +30,10 @@ export interface SessionReport {
   end: string | null;
   /** Duration first → last decision in whole minutes. */
   minutes: number;
+  /** Stats of the decisions that are not "Drill lại" replays (headline and the stage / node / position / depth tables). */
   stats: DrillStats;
+  /** Stats of the replays, null without any. */
+  replay: DrillStats | null;
   byStage: ReportGroup[];
   byNode: ReportGroup[];
   byPosition: ReportGroup[];
@@ -119,13 +126,16 @@ export function sessionReport(records: readonly DrillRecord[], worstN = 10): Ses
     const k = spotKey(r);
     if (!seen.has(k)) { seen.add(k); worst.push(r); }
   }
+  const played = records.filter((r) => spotOf(r).replay !== true);
+  const replays = records.length - played.length;
   return {
     n: records.length, start, end, minutes: Number.isFinite(ms) && ms > 0 ? Math.round(ms / 60000) : 0,
-    stats: drillStats(records),
-    byStage: groups(records, DRILL_STAGES.map((key) => ({ key, label: DRILL_STAGE_LABELS[key] })), (r) => r.stage),
-    byNode: groups(records, (['open', 'call'] as DrillNodeType[]).map((key) => ({ key, label: NODE_LABELS[key] })), (r) => r.node),
-    byPosition: groups(records, asKeys([...POSITION_ORDER, UNKNOWN]), positionOf),
-    byDepth: groups(records, asKeys([...DEPTH_BUCKETS.map((b) => b.key), UNKNOWN]), (r) => depthBucket(effectiveOf(r))),
+    stats: drillStats(played),
+    replay: replays ? drillStats(records.filter((r) => spotOf(r).replay === true)) : null,
+    byStage: groups(played, DRILL_STAGES.map((key) => ({ key, label: DRILL_STAGE_LABELS[key] })), (r) => r.stage),
+    byNode: groups(played, (['open', 'call'] as DrillNodeType[]).map((key) => ({ key, label: NODE_LABELS[key] })), (r) => r.node),
+    byPosition: groups(played, asKeys([...POSITION_ORDER, UNKNOWN]), positionOf),
+    byDepth: groups(played, asKeys([...DEPTH_BUCKETS.map((b) => b.key), UNKNOWN]), (r) => depthBucket(effectiveOf(r))),
     byLevel: groups(records, LEVEL_GROUPS, levelGroupOf),
     worst,
   };
@@ -145,8 +155,12 @@ export const betterAction = (r: Pick<DrillRecord, 'action' | 'node'>): string =>
 // Replay ("Drill lại")
 // ---------------------------------------------------------------------------------------------
 
-/** A rebuilt spot to drill again: the spot with its one candidate node, the recorded hand class and hard flag. */
-export interface ReplayItem { spot: DrillSpot; cls: number; hard?: boolean }
+/**
+ * A rebuilt spot to drill again: the spot with its one candidate node, the recorded hand class and hard flag; `changed`:
+ * the tournament structure (payouts, paid places, event type, bounty structure) differs from when it was played
+ * (absent: unknown, record older than the fingerprint).
+ */
+export interface ReplayItem { spot: DrillSpot; cls: number; hard?: boolean; changed?: boolean }
 
 const okAnte = (a: unknown): a is DrillSpot['game']['ante'] => isObject(a) && (a.type === 'bb' || a.type === 'classic' || a.type === 'none')
   && isNum(a.amount) && a.amount >= 0;
@@ -191,5 +205,23 @@ export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem
   const spot: DrillSpot = {
     settings, game, stage: r.stage, nodeType: node.action, candidates: [node], labels: positionLabels(n), pool: poolInBuyIns(settings),
   };
-  return { spot, cls, ...(typeof s.hard === 'boolean' ? { hard: s.hard } : {}) };
+  return {
+    spot, cls, ...(typeof s.hard === 'boolean' ? { hard: s.hard } : {}),
+    ...(typeof s.tourney === 'string' ? { changed: s.tourney !== tourneyPrint(settings) } : {}),
+  };
+}
+
+/**
+ * Replay items grouped by game (gameKey), groups in order of their first item, items in order within a group: the
+ * worker solves each group once and reports all of its nodes (perf T-A F-3: mistakes from one ICM solve are separate
+ * worst-list entries and were each solved again).
+ */
+export function replayGroups(items: readonly ReplayItem[]): ReplayItem[][] {
+  const by = new Map<string, ReplayItem[]>();
+  for (const it of items) {
+    const k = gameKey(it.spot.game);
+    const g = by.get(k);
+    if (g) g.push(it); else by.set(k, [it]);
+  }
+  return [...by.values()];
 }

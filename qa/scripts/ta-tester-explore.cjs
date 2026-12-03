@@ -59,6 +59,13 @@ const seeded3 = JSON.stringify([
   mk('AA', 'fold', 'blunder', 9, '2026-12-01T10:01:00.000Z', 4),
   mk('KK', 'fold', 'blunder', 8, '2026-12-01T10:02:00.000Z', 2),
 ]);
+// Three mistakes at three different games (other stacks): one solve each (the replay groups items by game).
+const mkAt = (stacks, ...a) => { const r = mk(...a); r.spot.stacks = stacks; return r; };
+const seeded3games = JSON.stringify([
+  mkAt([10, 12, 8, 15, 9, 11], '72o', 'shove', 'blunder', 2.5, '2026-12-01T10:00:00.000Z'),
+  mkAt([11, 13, 9, 14, 10, 12], 'AA', 'fold', 'blunder', 9, '2026-12-01T10:01:00.000Z', 4),
+  mkAt([12, 9, 10, 13, 11, 8], 'KK', 'fold', 'blunder', 8, '2026-12-01T10:02:00.000Z', 2),
+]);
 const openPastReport = async (page) => {
   await page.waitForSelector('.dr-history');
   await page.locator('.dr-history').getByRole('button', { name: 'Báo cáo' }).first().click();
@@ -90,12 +97,12 @@ const openPastReport = async (page) => {
   rec('S1 window now 1/30 at Cấp 2', /Cấp 2 · 1\/30/.test(await session(page)), await session(page));
   await ctx.close();
 
-  // ---------- S2: demotion 2 -> 1 on the 15th answer ----------
-  ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: state(2, true, W(14, { g: 'mistake', l: 1, s: 2 })) }));
+  // ---------- S2: demotion 2 -> 1 once 20 hard decisions are in the window (QA T-A P-1 / P-8, fixer) ----------
+  ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: state(2, true, W(20, { g: 'mistake', l: 1, s: 2, h: true })) }));
   await startDrill(page);
   await answer(page);
   banner = await page.locator('.dr-level-banner').textContent().catch(() => '');
-  rec('S2 demotion banner on the 15th answer', banner === 'Xuống Cấp 1 — Cơ bản: luyện lại các tay rõ ràng trước đã.', banner);
+  rec('S2 demotion banner on the next answer (20 hard mistakes seeded)', banner === 'Xuống Cấp 1 — Cơ bản: luyện lại các tay rõ ràng trước đã.', banner);
   rec('S2 select Cấp 1, progress 0/30', (await page.getByLabel('Độ khó').inputValue()) === '1' && /Cấp 1 · 0\/30/.test(await session(page)));
   const nodes = [];
   for (let i = 0; i < 6; i++) {
@@ -110,17 +117,17 @@ const openPastReport = async (page) => {
   await ctx.close();
 
   // ---------- S3: auto off never changes the level; window still updates ----------
-  ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: state(2, false, W(14, { g: 'mistake', l: 1, s: 2 })) }));
+  ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: state(2, false, W(20, { g: 'mistake', l: 1, s: 2, h: true })) }));
   await startDrill(page);
   await answer(page);
-  rec('S3 auto off: still Cấp 2, window 15/30, note shown, no banner', (await page.getByLabel('Độ khó').inputValue()) === '2'
-    && /Cấp 2 · 15\/30.*Tự động đang tắt/.test(await session(page)) && (await page.locator('.dr-level-banner').count()) === 0, await session(page));
+  rec('S3 auto off: still Cấp 2, window 21/30, note shown, no banner', (await page.getByLabel('Độ khó').inputValue()) === '2'
+    && /Cấp 2 · 21\/30.*Tự động đang tắt/.test(await session(page)) && (await page.locator('.dr-level-banner').count()) === 0, await session(page));
   // Turning auto back on does not change the level by itself (only after the next counted answer).
   await page.getByLabel('Tự động lên/xuống cấp').check();
   rec('S3 auto on: no immediate change', (await page.getByLabel('Độ khó').inputValue()) === '2');
   await nextSpot(page);
   await answer(page);
-  rec('S3 auto on: next answer demotes (16 bad answers)', (await page.getByLabel('Độ khó').inputValue()) === '1');
+  rec('S3 auto on: next answer demotes (≥ 20 hard mistakes)', (await page.getByLabel('Độ khó').inputValue()) === '1');
   await ctx.close();
 
   // ---------- S4: Tự chọn answers are not counted; report per-level "Tự chọn" ----------
@@ -137,7 +144,7 @@ const openPastReport = async (page) => {
   await page.getByRole('button', { name: 'Báo cáo phiên' }).click();
   await page.waitForSelector('.dr-report h3');
   let rep = await page.locator('.dr-report').textContent();
-  rec('S4 report with 1 decision: title', /Báo cáo phiên — .+ · 1 quyết định · 0 phút/.test(rep), rep.slice(0, 80));
+  rec('S4 report with 1 decision: title (< 1 phút, QA T-A P-9)', /Báo cáo phiên — .+ · 1 quyết định · < 1 phút/.test(rep), rep.slice(0, 80));
   const tables = await page.locator('.dr-report table:not(.dr-worst)').evaluateAll((ts) => ts.map((t) => [...t.querySelectorAll('tbody tr')].map((tr) => +tr.children[1].textContent).reduce((a, b) => a + b, 0)));
   rec('S4 report with 1 decision: each breakdown sums to 1', tables.length === 5 && tables.every((x) => x === 1), JSON.stringify(tables));
   rec('S4 per level: Tự chọn group', /Tự chọn/.test(await page.locator('.dr-report table').nth(4).textContent()));
@@ -208,8 +215,8 @@ const openPastReport = async (page) => {
   rec('S6 Space on the focused "Đóng báo cáo" closes the report (native), does not deal', (await page.locator('.dr-report').count()) === 0 && (await page.locator('.dr-feedback').count()) === 1);
   await ctx.close();
 
-  // ---------- S7: cancel mid-replay ----------
-  ({ ctx, page } = await newPage(browser, { [HIST_KEY]: seeded3 }));
+  // ---------- S7: cancel mid-replay (three games: item 2 needs its own solve) ----------
+  ({ ctx, page } = await newPage(browser, { [HIST_KEY]: seeded3games }));
   await openPastReport(page);
   await page.getByRole('button', { name: 'Drill lại 3 lỗi này' }).click();
   await spotReady(page);
@@ -226,7 +233,9 @@ const openPastReport = async (page) => {
     await page.getByRole('button', { name: 'Thử lại' }).click();
     await spotReady(page);
     const b = await page.locator('.dr-replay-banner').count();
-    info('S7 after Thử lại: replay banner present?', b ? 'yes (replay resumed)' : 'no (replay run dropped)');
+    // QA T-A R-2 / T-1 (fixer): Thử lại resumes the replay with its unfinished items.
+    rec('S7 after Thử lại: the replay resumes (banner 2/3)', b === 1 && (await page.locator('.dr-replay-banner').textContent()).trim() === 'Drill lại lỗi 2/3',
+      await page.locator('.dr-replay-banner').textContent().catch(() => 'none'));
     info('S7 session panel after cancel + Thử lại', (await session(page)).slice(0, 200));
   } else {
     info('S7 replay item 2 already pre-solved, landed instantly (banner)', await page.locator('.dr-replay-banner').textContent().catch(() => 'none'));
@@ -253,7 +262,7 @@ const openPastReport = async (page) => {
   info('S8 after Áp dụng mid-replay: banner', await page.locator('.dr-replay-banner').count());
   info('S8 after Áp dụng mid-replay: session panel', sess8.slice(0, 220));
   rec('S8 after Áp dụng mid-replay: replay run ended', (await page.locator('.dr-replay-banner').count()) === 0);
-  rec('S8 after Áp dụng mid-replay: some result line for the abandoned replay', /Drill lại xong/.test(sess8), 'no "Drill lại xong" line: 1 of 3 replayed, run silently dropped');
+  rec('S8 after Áp dụng mid-replay: result line for the abandoned replay', /Drill lại dừng: \d\/1 Best\/Correct\. Còn 2 lỗi chưa drill lại\./.test(sess8), sess8.slice(0, 220));
   await ctx.close();
 
   // ---------- S9: mobile 390px with progress line, banner and report with mistakes ----------

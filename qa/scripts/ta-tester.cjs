@@ -68,10 +68,11 @@ const fbHand = async (page) => (await page.locator('.dr-feedback').textContent()
   await page.getByRole('button', { name: 'Báo cáo phiên' }).click();
   await page.waitForSelector('.dr-report h3');
   let rep = await page.locator('.dr-report').textContent();
-  rec('report title', new RegExp(`Báo cáo phiên — .* · ${n0} quyết định · \\d+ phút`).test(rep), rep.slice(0, 100));
+  rec('report title', new RegExp(`Báo cáo phiên — .* · ${n0} quyết định · (\\d+|< 1) phút`).test(rep), rep.slice(0, 100));
   rec('report sections', ['Theo giai đoạn', 'Theo loại tình huống', 'Theo vị trí', 'Theo stack hiệu dụng', 'Theo cấp độ', 'lỗi nặng nhất'].every((t) => rep.includes(t)));
   const firstWorst = await page.locator('.dr-worst tbody tr').first().locator('td').allTextContents();
-  rec('worst list: the forced mistake is listed (hand, fold → shove)', firstWorst[1] === mistake?.hand && /fold → shove/.test(firstWorst[6]), firstWorst.join(' | '));
+  // QA T-A P-9 (fixer): Vietnamese action words, the poker term in brackets.
+  rec('worst list: the forced mistake is listed (hand, bỏ (fold) → tất tay (shove))', firstWorst[1] === mistake?.hand && /bỏ \(fold\) → tất tay \(shove\)/.test(firstWorst[6]), firstWorst.join(' | '));
   rec('per level: Cấp 1 group', /Cấp 1/.test(await page.locator('.dr-report table').nth(4).textContent()));
   // Keyboard: the report does not steal S / F / Space (focus is on the report heading, not a control).
   await page.keyboard.press('Space');
@@ -88,7 +89,8 @@ const fbHand = async (page) => (await page.locator('.dr-feedback').textContent()
   const btn = page.getByRole('button', { name: /^Drill lại \d+ lỗi này$/ });
   const k = +(await btn.textContent()).match(/\d+/)[0];
   rec('Drill lại k = rebuilt mistakes', k === worstCount, `k=${k} rows=${worstCount}`);
-  rec('honest note under the button', /Dựng lại đúng stack, vị trí, bounty và tay; payout theo thiết lập giải hiện tại nên EV có thể khác lúc chơi\./.test(await page.locator('.dr-report').textContent()));
+  // QA T-A P-4 (fixer): the bounty structure also comes from the current settings.
+  rec('honest note under the button', /Dựng lại đúng stack, vị trí, số bounty và tay; payout và cấu trúc bounty \(tỉ lệ, progressive\) theo thiết lập giải hiện tại, nên EV\s+có thể khác lúc chơi\./.test(await page.locator('.dr-report').textContent()));
   await btn.click();
   await spotReady(page);
   rec('report closes on replay', (await page.locator('.dr-report').count()) === 0);

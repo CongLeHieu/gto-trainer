@@ -20,23 +20,23 @@ Levels change only **which hands are dealt and which node types are drilled**. S
 | Level | Node types | Hands dealt | Other |
 |---|---|---|---|
 | Tự chọn (`null`) | config checkboxes | config slider "Tay khó" (B-6 behaviour, unchanged) | no adaptation |
-| Cấp 1 — Cơ bản | open shove only (overrides the checkboxes) | only **clear** classes: not in `hardClasses(r)` and solver freq ≤ 0.02 or ≥ 0.98 (combo-weighted, share 1). If none: uniform random cards | — |
+| Cấp 1 — Cơ bản | open shove only (overrides the checkboxes; the raw config must still have a node type, QA T-A R-1) | only **clear** classes: not in `hardClasses(r)`, solver freq ≤ 0.02 or ≥ 0.98, and \|EV diff\| ≥ `CLEAR_BB = 1` (QA T-A P-3). The answer is drawn first, shove / fold 50/50 (the other side when one is empty, QA T-A P-2), then a class of that side, combo-weighted. If no class is clear: the non-hard classes, same 50/50 split; a spot whose classes are all hard is not dealt at Cấp 1 | — |
 | Cấp 2 — Trung bình | config checkboxes (open and/or call) | `dealHand(r, 0.8)`: 80% boundary/near-EV-tie hands | — |
 
 Default for a user with no stored state: **Cấp 1, Tự động on**. A stored state is restored.
 
 **Adaptive rule** (pure, `src/lib/drillLevel.ts`). These thresholds are heuristics; they will be tuned with player data later, and the code comment must say so.
-- Window: the last `LEVEL_WINDOW = 30` decisions answered **at the current level**. Excluded: replays (see below), and decisions made under Tự chọn.
-- After each counted answer:
-  - **Demote first.** If n ≥ `DEMOTE_MIN_N = 15` and (Best/Correct % < `DEMOTE_GOOD = 55` or EV-weighted accuracy < `DEMOTE_ACC = 60`), drop one level. Never below 1.
-  - **Then promote.** If n ≥ `PROMOTE_MIN_N = 30` and Best/Correct % ≥ `PROMOTE_GOOD = 85` and accuracy ≥ `PROMOTE_ACC = 90`, go up one level. Never above `MAX_LEVEL`, which is 2 in this package and 4 after T-B.
+- Window: the last `LEVEL_WINDOW = 30` decisions answered **at the current level**. Excluded: replays (see below), and decisions made under Tự chọn. Each entry records whether the hand was hard-dealt (`h`).
+- After each counted answer (`levelGate`):
+  - **Cấp 1** (never demotes): promote if n ≥ `PROMOTE_MIN_N = 30` and Best/Correct % ≥ `PROMOTE_GOOD = 85` and accuracy ≥ `PROMOTE_ACC = 90`.
+  - **Cấp 2+** (QA T-A P-1: the EV-weighted accuracy is driven by the ~20% random big-stake deals and barely measures the hard hands): only the **hard-dealt** decisions of the window count, and only Best/Correct %. **Demote first:** hard n ≥ `DEMOTE_MIN_N = 20` (was 15, QA T-A P-8) and Best/Correct < `DEMOTE_GOOD = 50`%. **Then promote** (T-B's Cấp 3): hard n ≥ `PROMOTE_HARD_MIN_N = 20` and Best/Correct ≥ `PROMOTE_HARD_GOOD = 75`%. Never below 1, never above `MAX_LEVEL` (2 in this package, 4 after T-B).
   - Metrics come from `drillStats` over the window (same definitions as the session panel). Bb/100 is not used: it depends on stack depth and on how hard the hands are.
-- On a level change the window is cleared. This is the hysteresis: at least 15 or 30 new decisions are needed before the next change.
+- On a level change the window is cleared. This is the hysteresis: a fresh window (20 hard or 30 decisions) is needed before the next change.
 - With "Tự động" off, the window still updates so the progress line keeps working, but the level never changes. A manual level change also clears the window.
 - At the max level, promotion is a no-op. The UI says the top level available now has been reached.
 - The difficulty select and the Tự động checkbox are not part of `DrillConfig`: changing them never sets the "Cấu hình … đã đổi — bấm Áp dụng" state and needs no re-solve.
 - Level changes apply to the **next hand shown**. Dealing moves from `prepare()` to the moment a hand is shown: `Prepared` keeps the report, and the hand is dealt in `land`/`next`. This is a cheap 169-class pass and must keep `app.drill.next` ≤ 500 ms. Hands already solved keep their node type. So after a demotion to Cấp 1, up to 3 queued or pre-solved call spots can still appear. This is accepted and documented in a code comment.
-- Persistence: `localStorage` key `gto.drillLevel:<uid>` (or `:anon` when signed out). Value `{ v: 1, level: 1|2|null, auto: boolean, window: {g: grade, l: lossBb, s: stakeBb}[] }`. It is validated on read by `parseLevelState`. Anything malformed, unknown versions, levels > MAX_LEVEL, and non-finite or negative numbers fall back to the default. The window is trimmed to its last 30 entries. No Supabase sync in v1 (B-26).
+- Persistence: `localStorage` key `gto.drillLevel:<uid>` (or `:anon` when signed out). Value `{ v: 1, level: 1|2|null, auto: boolean, window: {g: grade, l: lossBb, s: stakeBb, h?: hard}[] }` (entries stored before the T-A fix have no `h` and count as not hard). It is validated on read by `parseLevelState`. Anything malformed, unknown versions, levels > MAX_LEVEL, and non-finite or negative numbers fall back to the default. The window is trimmed to its last 30 entries. No Supabase sync in v1 (B-26).
 
 #### Session report v1 + "Drill lại"
 - **Opened from:**
@@ -62,17 +62,18 @@ Default for a user with no stored state: **Cấp 1, Tự động on**. A stored 
   - Rebuild: `withFieldSize(base, spot.fieldSize)`, then `drillSettings` with stage = record.stage, tableSize = the smallest `TABLE_SIZES` entry ≥ n, playersLeft = spot.playersLeft, and the recorded stacks and bounties (PKO iff bounties). Then `gameFromSettings` with the recorded mode. The game's `ante` is set to the recorded ante. Candidates = `[{ action: record.node, hero, opener }]`.
   - The class is the recorded hand. A new random combo of it is dealt, and `hard` is copied from the record.
   - Short-handed spots (e.g. a 4-left SNG bubble) must rebuild with n seats.
-  - The DrillTab run gets a **replay queue**. Each item is solved with the existing worker `drill` request (`count: 1`, `cache: false`), one ahead while answering, like `prefetch`.
+  - The DrillTab run gets a **replay queue**. Items are grouped by game (`replayGroups`, gameKey); each group is solved with the existing worker `drill` request (`count` = items, `cache: false`), one group ahead while answering, like `prefetch`.
   - If the worker returns no report (the node is now rare or forced under the current settings), the item is skipped and counted.
   - Replay decisions are graded and saved like any other, with `spot.replay = true`. They are excluded from the adaptive window.
   - When the queue ends, the normal drill continues with the active config, and the session panel shows a one-line result.
   - Starting a replay aborts the current run's pending requests (same `newGen()` path as Chia lại).
-- **Honest note** under the button: payouts and ante structure come from the **current** tournament settings plus the recorded field size, so EVs can differ from the original if the settings changed. Old records keep their original grade; the replay is graded fresh.
+- **Honest note** under the button: stacks, seats, bounty counts, ante and hand are rebuilt exactly; payouts and the bounty structure (share, progressive) come from the **current** tournament settings plus the recorded field size, so EVs can differ from the original if the settings changed (QA T-A P-4: the fingerprint `tourney` flags it). Old records keep their original grade; the replay is graded fresh.
 
 #### Records (no schema change)
 New optional keys in `DrillSpotSummary` (stored in the existing `spot` jsonb; the 4000-byte check is unaffected):
-- `level?: 1 | 2` — absent means Tự chọn;
-- `replay?: true`.
+- `level?: 1 | 2 | null` — `null` means Tự chọn; absent means a record from before T-2 (shown as "Không rõ");
+- `replay?: true`;
+- `tourney?: string` — fingerprint of the tournament structure the spot was played with (`tourneyPrint`: event type, paid places, payout-table hash, bounty share / progressive; QA T-A P-4). A replay warns when the current settings give a different one.
 
 `drillRecord` takes them via an options object. `readRecord` keeps accepting old records. `DrillHistoryRow` and `loadDrillDecisions` stay as they are (the history summary does not need `spot`).
 **Supabase:** no DDL in this package. If the developer finds a column is truly needed, it must use `add column if not exists`, a constraint inside the existing idempotent `do $$` loop, and no new grants beyond the current `select, insert, delete` to `authenticated` (anon revoked). It must be verified with `qa/scripts/schema-rls-check.sh`.
@@ -80,32 +81,33 @@ New optional keys in `DrillSpotSummary` (stored in the existing `spot` jsonb; th
 #### UI copy (Vietnamese, exact)
 - **Config.** A `<select aria-label="Độ khó">` labelled "Độ khó", placed in the always-visible row next to the start button (not inside the collapsed config `<details>`). Options:
   - "Cấp 1 — Cơ bản (chỉ open shove, tay rõ ràng)"
-  - "Cấp 2 — Trung bình (tay sát ngưỡng, cả call)"
+  - "Cấp 2 — Trung bình (tay sát ngưỡng, cả call)" — with only one node type enabled: "(tay sát ngưỡng, chỉ open shove)" / "(tay sát ngưỡng, chỉ call vs shove)" (QA T-A P-6)
   - "Tự chọn (theo cấu hình)"
 
   Checkbox "Tự động lên/xuống cấp" (disabled under Tự chọn). Under a level, the "Tay khó" slider and the node checkboxes are disabled, with the note "Do cấp độ quyết định: {mô tả}. Giai đoạn, stack, mô hình EV và PKO vẫn theo cấu hình."
 - **Progress line** (session panel, shown when a level is set):
-  - "Cấp {L} · {n}/30 quyết định · Best/Correct {x}% · Accuracy {y} — lên cấp khi ≥ 85% và Accuracy ≥ 90 sau 30 quyết định; xuống cấp nếu < 55% hoặc Accuracy < 60 sau 15."
+  - Cấp 1: "Cấp 1 · {n}/30 quyết định · Best/Correct {x}% · Accuracy {y} — lên cấp khi ≥ 85% và Accuracy ≥ 90 sau 30 quyết định. (Ngưỡng tạm tính, sẽ chỉnh theo dữ liệu.)"
+  - Cấp 2: "Cấp 2 · {n}/30 quyết định · tay khó {h}: Best/Correct {x}% — xuống cấp nếu Best/Correct trên tay khó < 50% sau 20 tay khó. (Ngưỡng tạm tính, sẽ chỉnh theo dữ liệu.)"
   - At max level: "Cấp {L} là cấp cao nhất hiện có (cấp 3–4 với RNG và timebank sẽ có sau)."
 - **Level-change banner** (`role="status"`, until the next answer):
-  - up: "Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn và có cả call vs shove."
+  - up: "Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn và có cả call vs shove." (without call enabled: "Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn."; built from the target level, QA T-A R-7)
   - down: "Xuống Cấp 1 — Cơ bản: luyện lại các tay rõ ràng trước đã."
 - **Report:**
-  - title "Báo cáo phiên — {ngày giờ} · {n} quyết định · {m} phút";
+  - title "Báo cáo phiên — {ngày giờ} · {n} quyết định · {m} phút" ("< 1 phút" under a minute);
   - section headings "Theo giai đoạn", "Theo loại tình huống", "Theo vị trí", "Theo stack hiệu dụng", "Theo cấp độ", "{N} lỗi nặng nhất";
   - no mistakes: "Không có lỗi nào từ Inaccuracy trở lên trong phiên này.";
   - buttons "Drill lại {k} lỗi này" and "Đóng báo cáo";
-  - note: "Dựng lại đúng stack, vị trí, bounty và tay; payout theo thiết lập giải hiện tại nên EV có thể khác lúc chơi.";
+  - note: "Dựng lại đúng stack, vị trí, số bounty và tay; payout và cấu trúc bounty (tỉ lệ, progressive) theo thiết lập giải hiện tại, nên EV có thể khác lúc chơi.";
   - skipped: "Bỏ qua {s} tình huống: với thiết lập hiện tại không còn là quyết định thật.";
   - loading "Đang tải phiên…"; error "Không tải được phiên: {lỗi}".
-- **Replay banner** on the spot: "Drill lại lỗi {i}/{k}". At the end, in the session panel: "Drill lại xong: {g}/{k} Best/Correct."
+- **Replay banner** on the spot: "Drill lại lỗi {i}/{k}" (i counts answered items, k excludes skipped ones). At the end, in the session panel: "Drill lại xong: {g}/{k} Best/Correct." A run stopped by Chia lại / Áp dụng / another "Drill lại" shows "Drill lại dừng: {g}/{n} Best/Correct. Còn {r} lỗi chưa drill lại."; Huỷ or a failed solve keeps the run and "Thử lại" resumes it (QA T-A R-2). Items of one game are solved in one `drill` request (QA T-A perf F-3).
 
 #### Acceptance criteria
 1. With no stored state, the first spot is an open shove at Cấp 1, and over 200 seeded Cấp 1 deals no class from `hardClasses(r)` is dealt (unit test).
 2. Cấp 2 deals a hard class with frequency 0.8 ± 0.05 over 2,000 seeded deals (unit test), and offers call spots when enabled.
 3. `adaptStep`:
    - 30 answers at 90% Best/Correct and accuracy ≥ 90 promote 1 → 2 on the 30th answer, not the 29th;
-   - 15 answers at 50% demote 2 → 1, but 14 do not;
+   - at Cấp 2, 20 hard-dealt answers at 45% Best/Correct demote 2 → 1, but 19 do not (was 15 / 14 on every answer before the QA T-A fix, P-1 / P-8);
    - Cấp 1 never demotes; the max level never promotes;
    - auto off never changes the level;
    - replay and Tự chọn answers are ignored;
@@ -218,6 +220,10 @@ This is spec'd now so that T-A's records and report are forward compatible. Re-c
 | B-25 | Worker: shared-cache admission policy instead of caller `cache` flag; merge drill/study worker branches | chore | simplify B-6 | low | — |
 | B-26 | Trainer: sync the difficulty level + adaptive window to Supabase (v1 keeps it in localStorage per user/device) | feature | PM T-A | low | — |
 | B-27 | Session report: filters (stage/stack/position/grade) and export/share a hand (TRAINER.md §5) | feature | PM T-A | low | 6 |
+| B-28 | DB: `create index if not exists drill_decisions_session_idx on public.drill_decisions(user_id, session_id, created_at)` — a past-session report now walks every row of the user (no DDL allowed in T-A; the client caches the last 5 loaded sessions) | perf | QA T-A perf F-6 | low | 2 |
+| B-29 | Session report: per-node weakness map ("too loose / too tight" per hand class) and a leak summary splitting EV lost into played −EV vs folded +EV hands | feature | QA T-A poker-critic ideas | med | 6 |
+| B-30 | "Drill lại" spaced repetition: re-queue a replayed spot still answered wrong a few hands later, retire it after two correct answers (with T-8) | feature | QA T-A poker-critic ideas | med | 6 |
+| B-31 | Trainer: separate adaptive level per node type (open vs call; ICM bubble calls are much harder than opens) | feature | QA T-A poker-critic ideas | low | 2 |
 | B-7 | rangeToString exports freq < 0.005 as 0.00 (lost on re-import) | bug | QA r1 O-1 | low | — |
 | B-8 | parseFreq accepts 0x1 / 0b1 / 1e0 | bug | QA r1 O-2 | low | — |
 | B-9 | Range-parse and equity errors are in English | polish | QA r1 O-3 | low | — |

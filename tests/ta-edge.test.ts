@@ -178,16 +178,21 @@ describe('levels edge cases', () => {
     expect(st.level).toBe(2);
     expect(st.window[LEVEL_WINDOW - 1].g).toBe('blunder'); // the 45th (i = 44)
   });
-  it('adaptStep: demotion is driven by accuracy at the boundary (61 stays, 59 demotes; exact 60 is float-sensitive)', () => {
-    // 15 answers, all Best/Correct (goodPct 100); accuracy = 100 × (1 − loss / stake).
-    const run = (lossEach: number) => {
+  it('adaptStep at Cấp 2: demotion is driven by Best/Correct on hard hands (QA T-A P-1), not by EV accuracy', () => {
+    // 20 hard answers; accuracy = 100 × (1 − loss / stake) no longer matters at Cấp 2.
+    const run = (good: number, lossEach: number) => {
       let st: LevelState = { v: 1, level: 2, auto: true, window: [] };
       let change = null as string | null;
-      for (let i = 0; i < 15; i++) { const x = adaptStep(st, r('correct', 2, lossEach, 1)); st = x.state; change = x.change ?? change; }
+      for (let i = 0; i < 20; i++) {
+        const x = adaptStep(st, { ...r(i < good ? 'correct' : 'inaccuracy', 2, lossEach, 1), spot: { level: 2, hard: true } });
+        st = x.state;
+        change = x.change?.dir ?? change;
+      }
       return change;
     };
-    expect(run(0.39)).toBeNull(); // accuracy 61
-    expect(run(0.41)).toBe('down'); // 59
+    expect(run(20, 0.41)).toBeNull(); // accuracy 59, all Best/Correct: stays
+    expect(run(10, 0)).toBeNull(); // 50%: stays
+    expect(run(9, 0)).toBe('down'); // 45%
   });
   it('parseLevelState: more malformed inputs fall back to the default; valid edge states are kept', () => {
     for (const raw of ['null', '[]', '"x"', '1', '{"v":"1","level":1,"auto":true,"window":[]}', '{"v":1,"level":0,"auto":true,"window":[]}',

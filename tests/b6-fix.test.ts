@@ -1,10 +1,11 @@
 // B-6 fixer: regressions for the QA B-6 findings (reviewer R-*, tester T-*, poker-critic P-*, performance F-*).
+import { explainDecision } from '../src/lib/drillExplain';
 import { describe, it, expect } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { HAND_CLASSES } from '../src/lib/hands';
 import {
   bountyMean, defaultDrillConfig, DrillConfig, drillBountyBb, drillConfigErrors, drillRecord, DrillSetupError, drillSettings, drillStageOf,
-  drillStats, drawBounties, drawPlayersLeft, drillStageSettings, explainDecision, generateSpot, GRADE_LIMITS, handsPerSolve, hardClasses,
+  drillStats, drawBounties, drawPlayersLeft, drillStageSettings, generateSpot, GRADE_LIMITS, handsPerSolve, hardClasses,
   heroDiffBb, heroUnit, ICM_STATIC_NOTE, mergeHistoryRows, OPEN_SHOVE_MAX_BB, openShoveOk, pickDrillNodes, readRecord, scoreDecision,
 } from '../src/lib/drill';
 import { bountyPayoff, solveMultiPushFold } from '../src/lib/pushfoldMulti';

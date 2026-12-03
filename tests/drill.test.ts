@@ -1,9 +1,10 @@
+import { explainDecision } from '../src/lib/drillExplain';
 import { describe, it, expect } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { HAND_CLASSES } from '../src/lib/hands';
 import {
   appendLocalHistory, BOUNTY_CAP, bountyMean, dealHand, defaultDrillConfig, DrillConfig, drillConfigErrors, drillMode, drillRecord, DrillRecord,
-  drillStageOf, drillStats, explainDecision, generateSpot, gradeOf, hardClasses, HARD_BB, historySummary, LOCAL_HISTORY_MAX, nodesOf,
+  drillStageOf, drillStats, generateSpot, gradeOf, hardClasses, HARD_BB, historySummary, LOCAL_HISTORY_MAX, nodesOf,
   parseLocalHistory, pickDrillNodes, readRecord, scoreDecision, drawStacks, drillPko,
 } from '../src/lib/drill';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';

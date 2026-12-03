@@ -20,14 +20,13 @@
 // Session accuracy (0–100) is EV-weighted: 100 × (1 − Σ EV lost / Σ EV at stake), where the stake of a decision is
 // |EV(play) − EV(fold)| (what the worst answer would lose). Trivial hands (big stake, answered right) count fully,
 // coin-flip hands (tiny stake) barely count, so the score is not "% right".
-// Pure module (no UI imports): the worker lazy-loads it for pickDrillNodes.
-import { fmtBb, fmtBf, pct } from './format';
+// Pure module (no UI imports). Not loaded by the worker (pickDrillNodes is in study.ts, perf T-A F-1).
 import { HAND_CLASSES } from './hands';
 import { isNum, isObject } from './num';
 import { bountyPayoff, gameFromSettings, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
-  hasBounty, Stage, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
+  hasBounty, paidCount, Stage, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
 import { Dealt, dealWeighted, isNearBoundary } from './trainer';
 
@@ -295,20 +294,8 @@ export function generateSpot(base: TournamentSettings, c: DrillConfig, rand: () 
 /** Hands dealt from one solved spot (different nodes): ICM solves take seconds, so they are amortised (perf B-6 F-1). */
 export const handsPerSolve = (mode: PfMode): number => (mode === 'icm' ? 3 : 1);
 
-/**
- * The first `count` reports of the candidate nodes worth drilling — reached at equilibrium (not rare) and a real
- * decision (not a forced call) — in candidate order. Reports are computed lazily, stopping once `count` are found
- * (worker `drill` request; several hands per solve amortise slow ICM solves, perf B-6 F-1).
- */
-export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R, count = 1): R[] {
-  const out: R[] = [];
-  for (const node of candidates) {
-    if (out.length >= count) break;
-    const r = report(node);
-    if (!r.rare && !r.forced) out.push(r);
-  }
-  return out;
-}
+// pickDrillNodes lives in study.ts (the worker's `drill` request only loads study.ts; perf T-A F-1) and is re-exported here.
+export { pickDrillNodes } from './study';
 
 // ---------------------------------------------------------------------------------------------
 // Dealing
@@ -449,6 +436,12 @@ export interface DrillSpotSummary {
   level?: 1 | 2 | null;
   /** A "Drill lại" replay of an earlier mistake (T-4): excluded from the adaptive level window. */
   replay?: true;
+  /**
+   * Fingerprint of the tournament structure the spot was played with (tourneyPrint: event type, paid places, payouts
+   * and bounty structure; QA T-A P-4). A replay rebuilds the spot on the current settings and warns when it differs.
+   * Absent in records older than the T-A fix.
+   */
+  tourney?: string;
 }
 
 /** Options of drillRecord: `hard` = dealt from the non-trivial classes; `level` / `replay` as in DrillSpotSummary. */
@@ -497,9 +490,28 @@ export function drillRecord(
       ...(hard === undefined ? {} : { hard }),
       ...(level === undefined ? {} : { level }),
       ...(replay ? { replay: true as const } : {}),
+      tourney: tourneyPrint(spot.settings),
     },
     created_at: at.toISOString(),
   };
+}
+
+/**
+ * Short fingerprint of what a replay takes from the current settings (QA T-A P-4): event type, number of paid places,
+ * a 32-bit FNV-1a hash of the payout table (to 1e-6) and the bounty share / progressive part. Example "pko|150|9c1e02af|0.5/0.5"
+ * (≤ ~40 bytes in the spot jsonb, well within its 4000-byte check).
+ */
+export function tourneyPrint(s: TournamentSettings): string {
+  let h = 0x811c9dc5;
+  for (const p of s.payouts ?? []) {
+    let x = Math.round(p * 1e6);
+    for (let i = 0; i < 4; i++) {
+      h = Math.imul(h ^ (x & 0xff), 0x01000193) >>> 0;
+      x = Math.floor(x / 256);
+    }
+  }
+  const b = s.bounty ? `${s.bounty.share}/${s.bounty.progressive}` : '-';
+  return `${s.eventType}|${paidCount(s)}|${h.toString(16).padStart(8, '0')}|${b}`;
 }
 
 /** The fields the aggregates read (`spot.hard` when known: session and local history, not the DB history). */
@@ -633,45 +645,3 @@ export function drillBountyBb(g: Pick<MultiGame, 'bounty'>, r: Pick<StudyReport,
 
 /** ICM spots: the model's limit (QA B-6 P-5), shown with the feedback. */
 export const ICM_STATIC_NOTE = 'ICM tĩnh, không tính việc bị blind ăn dần (không FGS): với stack rất ngắn, lời giải chặt hơn thực tế.';
-
-/**
- * Short reasons for the feedback card (Vietnamese): equity vs break-even (call), fold equity and equity when called
- * (shove), ICM pressure (bubble factor / risk premium of the hero's confrontations), bounty coverage. `bountyBb`: value
- * of a 1× bounty in bb (drillBountyBb), null without bounties.
- */
-export function explainDecision(
-  r: Pick<StudyReport, 'node' | 'labels' | 'stacks' | 'equity' | 'pCalled' | 'breakEven' | 'mode' | 'bf' | 'diffBb'> & ChipUnits,
-  cls: number, bounties: number[] | null, bountyBb: number | null,
-): string[] {
-  const out: string[] = [];
-  const { node, labels, stacks } = r;
-  const hero = labels[node.hero];
-  const eq = r.equity[cls];
-  if (node.action === 'call') {
-    if (Number.isFinite(r.breakEven) && Number.isFinite(eq)) {
-      out.push(`Equity của tay này vs range shove của ${labels[node.opener]}: ${pct(eq, 1)}; cần ≈ ${pct(r.breakEven, 1)} để call có lời${r.mode === 'icm' ? ' (theo ICM)' : ' (pot odds)'} → ${eq >= r.breakEven ? 'đủ' : 'không đủ'}.`);
-    }
-  } else if (r.pCalled) {
-    const pc = r.pCalled[cls];
-    out.push(`Shove: các người sau fold ${pct(1 - pc, 1)} (ăn blind + ante ngay); bị call ${pct(pc, 1)}${Number.isFinite(eq) ? `, khi đó equity ≈ ${pct(eq, 1)}` : ''}.`);
-  }
-  if (r.mode === 'icm' && r.bf.length) {
-    const worst = r.bf.reduce((a, b) => (b.bf > a.bf ? b : a));
-    if (Number.isFinite(worst.bf)) {
-      out.push(`ICM: bubble factor của ${hero} vs ${labels[worst.vs]} ≈ ${fmtBf(worst.bf)} (cần thêm ≈ ${pct(worst.rp, 1)} equity so với chipEV khi không có tiền chết) — thua all-in mất nhiều $ hơn thắng được, nên ${node.action === 'call' ? 'call' : 'shove'} chặt hơn chipEV.`);
-    }
-  }
-  if (bounties && bountyBb !== null) {
-    const vs = node.action === 'call' ? [node.opener] : Array.from({ length: stacks.length - 1 - node.hero }, (_, i) => node.hero + 1 + i);
-    const covered = vs.filter((j) => stacks[node.hero] >= stacks[j]);
-    if (covered.length) {
-      const best = covered.reduce((a, j) => (bounties[j] > bounties[a] ? j : a), covered[0]);
-      out.push(`Bounty: ${hero} cover ${covered.map((j) => labels[j]).join(', ')} — thắng all-in và loại họ được thêm bounty (vd. ${labels[best]} ${bounties[best]}× ≈ ${fmtBb(bounties[best] * bountyBb)}bb), nên chơi rộng hơn.`);
-    } else {
-      out.push(`Bounty: ${hero} bị cover nên không lấy được bounty; đối thủ call rộng hơn vì bounty trên đầu ${hero}.`);
-    }
-  }
-  const d = heroDiffBb(r, cls);
-  if (Number.isFinite(d) && Math.abs(d) < EV_TIE_BB) out.push(`Tay này gần như hoà EV (|chênh lệch| < ${EV_TIE_BB}bb): cả hai hành động đều chấp nhận được.`);
-  return out;
-}

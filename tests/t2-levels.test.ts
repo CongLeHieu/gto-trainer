@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, DrillGrade, generateSpot, hardClasses } from '../src/lib/drill';
 import {
-  adaptStep, clearClasses, CLEAR_FREQ, dealForLevel, defaultLevelState, DEMOTE_MIN_N, LEVEL_WINDOW, LEVEL2_HARD_SHARE, levelConfig, levelKey,
+  adaptStep, clearClasses, CLEAR_FREQ, dealForLevel, defaultLevelState, DEMOTE_MIN_N, LEVEL_WINDOW, LEVEL2_HARD_SHARE, LevelChange, levelConfig, levelKey,
   LevelState, MAX_LEVEL, parseLevelState, PROMOTE_MIN_N,
 } from '../src/lib/drillLevel';
 import { HAND_CLASSES } from '../src/lib/hands';
@@ -66,7 +66,7 @@ describe('dealing per level', () => {
       expect(d.cards[0]).not.toBe(d.cards[1]);
     }
   });
-  it('Cấp 1 without any clear class: uniform random cards', () => {
+  it('Cấp 1 without any clear class: any non-hard class (QA T-A P-3: never a hard hand)', () => {
     const mixed = { ...r, freq: r.freq.map(() => 0.5) };
     const seen = new Set<number>();
     const rand = rng(3);
@@ -99,8 +99,10 @@ describe('dealing per level', () => {
 });
 
 describe('adaptStep (AC 3)', () => {
-  const rec = (grade: DrillGrade, level: 1 | 2 | null | undefined, extra: { replay?: true; loss?: number; stake?: number } = {}) => ({
-    grade, ev_loss_bb: extra.loss ?? (grade === 'best' ? 0 : 1), stake_bb: extra.stake ?? 2, spot: { level, ...(extra.replay ? { replay: extra.replay } : {}) },
+  // Cấp 2 answers are hard-dealt unless said otherwise (QA T-A P-1: Cấp 2 gates on the hard-dealt decisions).
+  const rec = (grade: DrillGrade, level: 1 | 2 | null | undefined, extra: { replay?: true; loss?: number; stake?: number; hard?: boolean } = {}) => ({
+    grade, ev_loss_bb: extra.loss ?? (grade === 'best' ? 0 : 1), stake_bb: extra.stake ?? 2,
+    spot: { level, hard: extra.hard ?? level === 2, ...(extra.replay ? { replay: extra.replay } : {}) },
   });
   /** Feeds answers; returns the state and the 1-based answer index of each change. */
   const feed = (st: LevelState, grades: DrillGrade[], level = st.level) => {
@@ -108,7 +110,7 @@ describe('adaptStep (AC 3)', () => {
     for (const [i, g] of grades.entries()) {
       const x = adaptStep(st, rec(g, st.level ?? level));
       st = x.state;
-      if (x.change) changes.push([i + 1, x.change]);
+      if (x.change) changes.push([i + 1, x.change.dir]);
     }
     return { st, changes };
   };
@@ -122,28 +124,44 @@ describe('adaptStep (AC 3)', () => {
     expect(a.changes).toEqual([]);
     expect(a.st.window).toHaveLength(29);
     const b = adaptStep(a.st, rec('best', 1));
-    expect(b.change).toBe('up');
+    expect(b.change).toEqual({ dir: 'up', to: 2 });
     expect(b.state.level).toBe(2);
     expect(b.state.window).toEqual([]); // cleared after a change
     expect(PROMOTE_MIN_N).toBe(30);
   });
-  it('15 answers at 50% demote 2 → 1, but 14 do not', () => {
+  it('20 hard answers at 45% demote 2 → 1, but 19 do not (QA T-A P-1 / P-8: n ≥ 20 hard decisions, Best/Correct < 50%)', () => {
     const st0: LevelState = { ...defaultLevelState(), level: 2 };
-    const half = Array.from({ length: 14 }, (_, i): DrillGrade => (i % 2 ? 'best' : 'mistake'));
-    const a = feed(st0, half);
+    const bad = Array.from({ length: 19 }, (_, i): DrillGrade => (i % 20 < 9 ? 'best' : 'mistake')); // 9 / 19
+    const a = feed(st0, bad);
     expect(a.changes).toEqual([]);
     expect(a.st.level).toBe(2);
-    const b = adaptStep(a.st, rec('mistake', 2)); // 7 / 15 Best/Correct
-    expect([b.change, b.state.level, b.state.window.length]).toEqual(['down', 1, 0]);
-    expect(DEMOTE_MIN_N).toBe(15);
+    const b = adaptStep(a.st, rec('mistake', 2)); // 9 / 20 = 45%
+    expect([b.change, b.state.level, b.state.window.length]).toEqual([{ dir: 'down', to: 1 }, 1, 0]);
+    expect(DEMOTE_MIN_N).toBe(20);
   });
-  it('low accuracy alone demotes (good % fine, big losses)', () => {
-    // 11 best (0.5bb at stake) + 4 blunders losing their whole 2bb stake: good 73% (≥ 55) but accuracy 41 (< 60).
+  it('Cấp 2: only hard-dealt answers gate; EV accuracy is not used (QA T-A P-1)', () => {
+    // 30 non-hard blunders: in the window (progress line), but no hard decision → no demotion.
     const st0: LevelState = { ...defaultLevelState(), level: 2 };
-    const g = Array.from({ length: 15 }, (_, i): DrillGrade => (i % 10 < 6 ? 'best' : 'blunder'));
-    let st = st0, change = null as string | null;
-    for (const x of g) ({ state: st, change } = adaptStep(st, rec(x, 2, { loss: x === 'best' ? 0 : 2, stake: x === 'best' ? 0.5 : 2 })));
-    expect(change).toBe('down');
+    let st = st0, change = null as LevelChange;
+    for (let i = 0; i < 30; i++) ({ state: st, change } = adaptStep(st, rec('blunder', 2, { hard: false, loss: 2, stake: 2 })));
+    expect([change, st.level, st.window.length]).toEqual([null, 2, 30]);
+    // Hard answers all Best/Correct but with big non-hard losses around them: accuracy far below 60, no demotion.
+    st = st0;
+    for (let i = 0; i < 40; i++) {
+      const hard = i % 2 === 0;
+      ({ state: st, change } = adaptStep(st, rec(hard ? 'correct' : 'blunder', 2, { hard, loss: hard ? 0 : 5, stake: 5 })));
+      expect(change).toBeNull();
+    }
+    expect(st.level).toBe(2);
+    // Hard answers wrong: demoted once 20 hard ones are in the window, whatever the stakes.
+    st = st0;
+    let at = 0;
+    for (let i = 0; i < 40 && !at; i++) {
+      const hard = i % 3 !== 2;
+      ({ state: st, change } = adaptStep(st, rec(hard ? 'inaccuracy' : 'best', 2, { hard, loss: hard ? 0.05 : 0, stake: hard ? 0.1 : 10 })));
+      if (change) at = i + 1;
+    }
+    expect(at).toBe(29); // the 20th hard answer (2 of every 3)
   });
   it('Cấp 1 never demotes; the max level never promotes', () => {
     const a = feed(defaultLevelState(), pattern(60, 0));
@@ -173,8 +191,8 @@ describe('adaptStep (AC 3)', () => {
   it('the next change needs a fresh window (hysteresis)', () => {
     const up = feed(defaultLevelState(), pattern(30, 10));
     expect(up.changes).toEqual([[30, 'up']]);
-    // At Cấp 2 straight after the promotion: 14 bad answers do not demote yet.
-    const after = feed(up.st, pattern(14, 0));
+    // At Cấp 2 straight after the promotion: 19 bad hard answers do not demote yet.
+    const after = feed(up.st, pattern(19, 0));
     expect(after.changes).toEqual([]);
   });
 });

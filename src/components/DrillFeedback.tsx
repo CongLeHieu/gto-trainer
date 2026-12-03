@@ -1,0 +1,60 @@
+// Feedback of a drill answer (grade, EVs, reasons) and the range grid of the spot: own lazy chunk (perf T-A F-2) with
+// lib/drillExplain.ts, not needed for the first paint of the drill. DrillTab starts loading it when the first spot is
+// shown, so it is cached long before the first answer.
+import { memo, useMemo } from 'react';
+import { RangeGrid } from './RangeGrid';
+import { pct } from './display';
+import { drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord } from '../lib/drill';
+import { explainDecision } from '../lib/drillExplain';
+import { HAND_CLASSES } from '../lib/hands';
+import { formatEv, signed } from '../lib/study';
+import type { Answer, Prepared } from './DrillTab';
+
+/** PKO / KO: the ICM pool excludes the bounties (QA B-6 P-10). */
+const POOL_NOTE = '(quỹ thưởng, không tính bounty)';
+
+function lossText(s: DrillScore, pool: number, bounty: boolean): string {
+  if (s.lossShare === null) return `${s.lossBb.toFixed(2)}bb`;
+  return `${(s.lossShare * 100).toFixed(4)}% pool${bounty ? ` ${POOL_NOTE}` : ''} = ${(s.lossShare * pool).toFixed(4)} buy-in (≈ ${s.lossBb.toFixed(2)}bb chip của bạn)`;
+}
+
+export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
+  const { r, deal, spot } = p;
+  const { score } = a;
+  const word = playWord(r.node.action);
+  const hand = HAND_CLASSES[deal.cls].label;
+  const freq = r.freq[deal.cls];
+  const diff = heroDiffBb(r, deal.cls);
+  const why = useMemo(() => explainDecision(r, deal.cls, spot.game.bounty?.units ?? null, drillBountyBb(spot.game, r)), [r, deal.cls, spot.game]);
+  return (
+    <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
+      <p className="dr-grade-line">
+        <span className={`dr-grade dr-g-${score.grade}`}>{GRADE_LABELS[score.grade]}</span>{' '}
+        {hand}: bạn chọn <b>{score.action === 'play' ? word : 'fold'}</b>; tốt nhất là <b>{score.best === 'play' ? word : 'fold'}</b>
+        {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty)}</b></>}
+      </p>
+      <table className="icm-table small">
+        <tbody>
+          <tr><td>EV {word}</td><td className="numc">{formatEv(r, score.evPlay, spot.pool)}</td></tr>
+          <tr><td>EV fold</td><td className="numc">{formatEv(r, score.evFold, spot.pool)}</td></tr>
+          <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{r.mode === 'icm' ? ' (bb tương đương, chip của bạn)' : ''}</td></tr>
+          <tr><td>Solver</td><td className="numc">{word} {pct(freq, 0)} / fold {pct(1 - freq, 0)}</td></tr>
+        </tbody>
+      </table>
+      {why.length > 0 && <ul className="small dr-why">{why.map((t) => <li key={t}>{t}</li>)}</ul>}
+      {r.mode === 'icm' && <p className="muted small">{ICM_STATIC_NOTE}</p>}
+    </div>
+  );
+}
+
+export const MiniGrid = memo(function MiniGrid({ p }: { p: Prepared }) {
+  const { r, deal } = p;
+  const word = playWord(r.node.action);
+  return (
+    <div className="panel dr-grid">
+      <h3>Range {word} của {r.labels[r.node.hero]} — {HAND_CLASSES[deal.cls].label} được tô viền</h3>
+      <RangeGrid range={r.shown} highlight={deal.cls} color={r.node.action === 'open' ? 'var(--raise)' : 'var(--call)'} />
+      <p className="muted small">Lời giải Nash push/fold (một người call tối đa), xấp xỉ — không phải solver đầy đủ. Ô ≈ hoà EV hiển thị tần suất của solver.</p>
+    </div>
+  );
+});
