@@ -1,4 +1,4 @@
-import { Component, ErrorInfo, ReactNode } from 'react';
+import { Component, ErrorInfo, ReactNode, Suspense } from 'react';
 import { LOAD_FAILED } from '../lib/workerError';
 import { retryFailedLoads } from './lazyRetry';
 
@@ -44,4 +44,17 @@ export class ErrorBoundary extends Component<Props, { error: Error | null }> {
       </div>
     );
   }
+}
+
+/**
+ * A lazy (lazyRetry) panel in its own error boundary and Suspense: a failed chunk load or render error stays in the slot
+ * ("Thử lại" loads it again; `close`: a second action that removes the panel). Give it a `key` to start over with a
+ * fresh boundary (e.g. one per opened report, QA T-A R-3).
+ */
+export function LazySlot({ children, fallback = null, close }: { children: ReactNode; fallback?: ReactNode; close?: Props['close'] }) {
+  return (
+    <ErrorBoundary close={close}>
+      <Suspense fallback={fallback}>{children}</Suspense>
+    </ErrorBoundary>
+  );
 }

@@ -4,20 +4,21 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRILL_SESSION_MAX, loadDrillSession } from '../lib/db';
 import { DRILL_STAGE_LABELS, DrillRecord, GRADE_LABELS, LOCAL_HISTORY_MAX, readRecord } from '../lib/drill';
 import {
-  betterAction, effectiveOf, positionOf, replayGroups, replaySpot, ReplayItem, ReportGroup, sessionReport, situationText,
+  betterAction, effectiveOf, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, ReportGroup, sessionReport, situationText,
 } from '../lib/drillReport';
 import type { TournamentSettings } from '../lib/tournament';
-import { fmtBb } from './display';
-import { dateText, SKIPPED_NOTE, StatsLine } from './DrillStatsLine';
+import { dateText, fmtBb } from './display';
+import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
 
 interface Props {
-  /** The session's records; absent: loaded from the DB by session `id` (signed in, AC 7). */
+  /**
+   * The session's records (the current or an ended session of this page load, or the local history signed out);
+   * absent: loaded from the DB by session `id` (signed in, a session of an earlier page load, AC 7).
+   */
   records?: DrillRecord[];
   id?: string;
   /** The signed-in user the DB rows are loaded for ('' signed out): key of the loaded-session cache. */
   owner: string;
-  /** Signed in: the session's saves still in flight; the DB rows are loaded once they have landed. */
-  wait?: Promise<unknown>;
   /** The local history (signed out) lost the session's oldest decisions to its cap (QA T-A R-5). */
   partial?: boolean;
   /** Current session: ICM EV lost in buy-ins (past sessions do not keep it). */
@@ -26,37 +27,39 @@ interface Props {
   settings: TournamentSettings;
   /** Non-empty: "Drill lại" is disabled for this reason (no drill running and the draft config is invalid, QA T-A R-6). */
   blocked: string;
-  /** "Drill lại": the rebuilt spots grouped by game (one solve per group, perf T-A F-3). */
-  onReplay: (groups: ReplayItem[][]) => void;
+  /**
+   * "Drill lại": the rebuilt spots grouped by game (one solve per group, perf T-A F-3) and how many counted mistakes
+   * did not rebuild (the current settings reject their game).
+   */
+  onReplay: (groups: ReplayItem[][], skipped: number) => void;
   onClose: () => void;
 }
 
 /**
- * Past sessions loaded from the DB, by owner and session id (the last CACHE_MAX; perf T-A F-6: reopening a report does
- * not load it again). A past session no longer changes; the current one is always read from memory.
+ * Sessions of earlier page loads loaded from the DB, by owner and session id (the last CACHE_MAX; perf T-A F-6:
+ * reopening a report does not load it again). Such a session no longer changes and has no save in flight; sessions of
+ * this page load come from memory (DrillTab).
  */
 const CACHE_MAX = 5;
 const loaded = new Map<string, DrillRecord[]>();
 
+/** The report of one session; DrillTab mounts a fresh one (keyed) per opened report and closes it on a user change. */
 export default function SessionReport(p: Props) {
-  const { id, owner, wait } = p;
-  const cacheKey = `${owner}:${id}`;
-  const [db, setDb] = useState<{ key?: string; records?: DrillRecord[]; err?: string }>({});
-  const cached = !p.records && id ? loaded.get(cacheKey) : undefined;
+  const { id } = p;
+  const cacheKey = `${p.owner}:${id}`;
+  const [db, setDb] = useState<{ records?: DrillRecord[]; err?: string }>({});
   useEffect(() => {
     if (p.records || !id || loaded.has(cacheKey)) return;
-    let live = true;
-    (wait ?? Promise.resolve()).then(() => loadDrillSession(id, readRecord)).then(
+    loadDrillSession(id, readRecord).then(
       (records) => {
         loaded.set(cacheKey, records);
         if (loaded.size > CACHE_MAX) loaded.delete(loaded.keys().next().value!);
-        if (live) setDb({ key: cacheKey, records });
+        setDb({ records });
       },
-      (e: Error) => live && setDb({ key: cacheKey, err: e.message }),
+      (e: Error) => setDb({ err: e.message }),
     );
-    return () => { live = false; };
-  }, [p.records, id, cacheKey, wait]);
-  const records = p.records ?? cached ?? (db.key === cacheKey ? db.records : undefined);
+  }, [p.records, id, cacheKey]);
+  const records = p.records ?? loaded.get(cacheKey) ?? db.records;
   if (records) {
     // Signed out, a session cut by the local cap; signed in, a session with more rows than the query returns.
     const cut = p.partial ? `Lịch sử trên máy chỉ giữ ${LOCAL_HISTORY_MAX} quyết định gần nhất: báo cáo chỉ gồm ${records.length} quyết định còn lại của phiên.`
@@ -65,7 +68,7 @@ export default function SessionReport(p: Props) {
   }
   return (
     <div className="panel dr-report">
-      {db.key === cacheKey && db.err ? <p className="error small">Không tải được phiên: {db.err}</p> : <p className="muted small" aria-live="polite">Đang tải phiên…</p>}
+      {db.err ? <p className="error small">Không tải được phiên: {db.err}</p> : <p className="muted small" aria-live="polite">Đang tải phiên…</p>}
       <button onClick={p.onClose}>Đóng báo cáo</button>
     </div>
   );
@@ -77,23 +80,18 @@ const actionWord = (a: string) => ACTION_WORDS[a] ?? a;
 
 function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: Props & { records: DrillRecord[]; cut: string }) {
   const rep = useMemo(() => sessionReport(records), [records]);
-  // Replay spots cached per record (QA T-A R-8 / perf F-4): with the current-session report open, an answer only
-  // rebuilds the worst records not seen before; a settings change rebuilds them all. Grouped by game on click.
-  const built = useMemo(() => new WeakMap<DrillRecord, ReplayItem | null>(), [settings]);
-  const items = useMemo(() => rep.worst.map((r) => {
-    let x = built.get(r);
-    if (x === undefined) {
-      x = replaySpot(settings, r);
-      built.set(r, x);
-    }
-    return x;
-  }).filter((x): x is ReplayItem => x !== null), [rep, built, settings]);
+  // Counts only (perf T-A F-4 / R-8): the replay spots are built on click.
+  const counts = useMemo(() => replayCounts(settings, rep.worst), [settings, rep]);
+  const replay = () => {
+    const items = rep.worst.map((r) => replaySpot(settings, r)).filter((x): x is ReplayItem => x !== null);
+    onReplay(replayGroups(items), counts.n - items.length);
+  };
   const head = useRef<HTMLHeadingElement>(null);
   // Brought into view on open (the history rows are further down); a heading is not a control, so S / C / F / Space
   // keep working.
   useEffect(() => head.current?.focus(), []);
-  const unbuilt = rep.worst.length - items.length;
-  const changed = items.filter((x) => x.changed).length;
+  const unbuilt = rep.worst.length - counts.n;
+  const { changed } = counts;
   const rs = rep.replay;
   return (
     <div className="panel dr-report">
@@ -148,7 +146,7 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
       )}
       <div className="row">
         {rep.worst.length > 0 && (
-          <button className="primary" disabled={!items.length || !!blocked} onClick={() => onReplay(replayGroups(items))}>Drill lại {items.length} lỗi này</button>
+          <button className="primary" disabled={!counts.n || !!blocked} onClick={replay}>Drill lại {counts.n} lỗi này</button>
         )}
         <button onClick={onClose}>Đóng báo cáo</button>
       </div>
@@ -183,12 +181,7 @@ function GroupTable({ title, rows }: { title: string; rows: ReportGroup[] }) {
             <tr><th>Nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy</th><th className="numc">Best/Correct</th><th className="numc">EV mất (bb)</th></tr>
           </thead>
           <tbody>
-            {rows.map((g) => (
-              <tr key={g.key}>
-                <td>{g.label}</td><td className="numc">{g.stats.n}</td><td className="numc">{g.stats.accuracy.toFixed(1)}</td>
-                <td className="numc">{g.stats.goodPct.toFixed(0)}%</td><td className="numc">{g.stats.lossBb.toFixed(2)}</td>
-              </tr>
-            ))}
+            {rows.map((g) => <StatsRow key={g.key} label={g.label} s={g.stats} good />)}
           </tbody>
         </table>
       </div>

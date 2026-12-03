@@ -19,31 +19,32 @@ import type { TournamentSettings } from './tournament';
 import { dealWeighted } from './trainer';
 
 export type DrillLevel = 1 | 2;
-/** Highest level available now (T-B adds levels 3–4: RNG and timebank). */
-export const MAX_LEVEL: DrillLevel = 2;
-export const LEVELS: DrillLevel[] = [1, 2];
-/** Option labels of the "Độ khó" select (default node types); the part in brackets is what the level decides. */
-export const LEVEL_LABELS: Record<DrillLevel, string> = {
-  1: 'Cấp 1 — Cơ bản (chỉ open shove, tay rõ ràng)',
-  2: 'Cấp 2 — Trung bình (tay sát ngưỡng, cả call)',
-};
+/** The levels available now, ascending (T-B adds levels 3–4: RNG and timebank). */
+export const LEVELS: readonly DrillLevel[] = [1, 2];
+/** Highest level available now. */
+export const MAX_LEVEL: DrillLevel = LEVELS[LEVELS.length - 1];
+/** Name of a level ("Cấp 1 — Cơ bản"). */
+export const LEVEL_NAME: Record<DrillLevel, string> = { 1: 'Cấp 1 — Cơ bản', 2: 'Cấp 2 — Trung bình' };
 
 /**
- * Label of a level for the config's node types (QA T-A P-6: Cấp 2 keeps the node checkboxes, so it only promises call
- * spots when "Call vs shove" is on).
+ * What a level decides, for the config's node types (QA T-A P-6: Cấp 2 keeps the node checkboxes, so it only promises
+ * call spots when "Call vs shove" is on).
  */
-export function levelLabel(level: DrillLevel, nodes: readonly DrillNodeType[]): string {
-  if (level !== 2 || (nodes.includes('open') && nodes.includes('call'))) return LEVEL_LABELS[level];
-  const what = nodes.includes('call') ? 'chỉ call vs shove' : nodes.includes('open') ? 'chỉ open shove' : 'theo loại tình huống đã chọn';
-  return `Cấp 2 — Trung bình (tay sát ngưỡng, ${what})`;
+export function levelDesc(level: DrillLevel, nodes: readonly DrillNodeType[]): string {
+  if (level === 1) return 'chỉ open shove, tay rõ ràng';
+  const open = nodes.includes('open'), call = nodes.includes('call');
+  return `tay sát ngưỡng, ${open && call ? 'cả call' : call ? 'chỉ call vs shove' : open ? 'chỉ open shove' : 'theo loại tình huống đã chọn'}`;
 }
+
+/** Option label of the "Độ khó" select: the name, and in brackets what the level decides. */
+export const levelLabel = (level: DrillLevel, nodes: readonly DrillNodeType[]): string => `${LEVEL_NAME[level]} (${levelDesc(level, nodes)})`;
 
 /** Level change after an answer: direction and the new level (QA T-A R-7: the copy comes from the target level). */
 export type LevelChange = { dir: 'up' | 'down'; to: DrillLevel } | null;
 
 /** Banner of a level change (`nodes`: the running config's node types, for Cấp 2's call promise). */
 export function levelBanner(change: NonNullable<LevelChange>, nodes: readonly DrillNodeType[]): string {
-  const name = LEVEL_LABELS[change.to].split(' (')[0];
+  const name = LEVEL_NAME[change.to];
   if (change.dir === 'down') return change.to === 1 ? `Xuống ${name}: luyện lại các tay rõ ràng trước đã.` : `Xuống ${name}.`;
   if (change.to === 2) return `Lên ${name}: tay sát ngưỡng hơn${nodes.includes('call') ? ' và có cả call vs shove' : ''}.`;
   return `Lên ${name}.`;
@@ -183,9 +184,8 @@ export const windowStats = (w: readonly WindowEntry[]) =>
 export function levelGate(level: DrillLevel, window: readonly WindowEntry[]): 'up' | 'down' | null {
   const s = windowStats(window);
   if (level === 1) return s.n >= PROMOTE_MIN_N && s.goodPct >= PROMOTE_GOOD && s.accuracy >= PROMOTE_ACC ? 'up' : null;
-  const good = s.hardN ? (100 * s.hardGood) / s.hardN : 0;
-  if (s.hardN >= DEMOTE_MIN_N && good < DEMOTE_GOOD) return 'down';
-  if (s.hardN >= PROMOTE_HARD_MIN_N && good >= PROMOTE_HARD_GOOD) return 'up';
+  if (s.hardN >= DEMOTE_MIN_N && s.hardGoodPct < DEMOTE_GOOD) return 'down';
+  if (s.hardN >= PROMOTE_HARD_MIN_N && s.hardGoodPct >= PROMOTE_HARD_GOOD) return 'up';
   return null;
 }
 

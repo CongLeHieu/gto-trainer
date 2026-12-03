@@ -1,5 +1,6 @@
-// Session aggregates line of the tournament drill, shared by the session panel (DrillTab) and the session report
-// (SessionReport, lazy chunk).
+// Session aggregates line and the stats table row of the tournament drill, shared by the session panel and the history
+// table (DrillTab) and the session report (SessionReport, lazy chunk).
+import type { ReactNode } from 'react';
 import { DrillStats, GRADES, GRADE_LABELS } from '../lib/drill';
 
 export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
@@ -12,7 +13,7 @@ export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
       {s.n > 0 && (
         <p className="small dr-good">
           Best/Correct: <b>{s.goodPct.toFixed(0)}%</b>
-          {s.hardN > 0 && <> · Tay khó: <b>{((100 * s.hardGood) / s.hardN).toFixed(0)}%</b> Best/Correct ({s.hardN} tay)</>}
+          {s.hardN > 0 && <> · Tay khó: <b>{s.hardGoodPct.toFixed(0)}%</b> Best/Correct ({s.hardN} tay)</>}
         </p>
       )}
       <p className="small dr-counts">
@@ -22,11 +23,19 @@ export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
   );
 }
 
-/** Local date and time of an ISO timestamp (the raw string when it does not parse). */
-export const dateText = (iso: string) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
-};
+/**
+ * A stats table row: label, decisions, accuracy, Best/Correct % (`good`), EV lost (bb), then `children` (extra cells,
+ * e.g. the history's "Báo cáo" cell).
+ */
+export function StatsRow({ label, s, good, children }: { label: string; s: DrillStats; good?: boolean; children?: ReactNode }) {
+  return (
+    <tr>
+      <td>{label}</td><td className="numc">{s.n}</td><td className="numc">{s.accuracy.toFixed(1)}</td>
+      {good && <td className="numc">{s.goodPct.toFixed(0)}%</td>}
+      <td className="numc">{s.lossBb.toFixed(2)}</td>{children}
+    </tr>
+  );
+}
 
 /** Replay items skipped (record does not rebuild, or no longer a real decision under the current settings). */
 export const SKIPPED_NOTE = (s: number) => `Bỏ qua ${s} tình huống: với thiết lập hiện tại không còn là quyết định thật.`;

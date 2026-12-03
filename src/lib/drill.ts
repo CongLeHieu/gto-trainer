@@ -26,7 +26,7 @@ import { isNum, isObject } from './num';
 import { bountyPayoff, gameFromSettings, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
-  hasBounty, paidCount, Stage, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
+  hasBounty, paidCount, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
 import { Dealt, dealWeighted, isNearBoundary } from './trainer';
 
@@ -361,6 +361,8 @@ export function dealHand(r: Pick<StudyReport, 'diffBb' | 'shown'> & ChipUnits, s
 export type DrillAction = 'play' | 'fold';
 export type DrillGrade = 'best' | 'correct' | 'inaccuracy' | 'mistake' | 'blunder';
 export const GRADES: DrillGrade[] = ['best', 'correct', 'inaccuracy', 'mistake', 'blunder'];
+/** Best or Correct: the "good" answers of the Best/Correct % (QA B-6 P-8). */
+export const isGood = (g: DrillGrade): boolean => g === 'best' || g === 'correct';
 export const GRADE_LABELS: Record<DrillGrade, string> = {
   best: 'Best', correct: 'Correct', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder',
 };
@@ -502,11 +504,20 @@ export function drillRecord(
  * (≤ ~40 bytes in the spot jsonb, well within its 4000-byte check).
  */
 export function tourneyPrint(s: TournamentSettings): string {
+  let print = prints.get(s);
+  if (print === undefined) prints.set(s, print = computePrint(s));
+  return print;
+}
+
+/** tourneyPrint per settings object (settings are immutable: every change makes a new object). */
+const prints = new WeakMap<TournamentSettings, string>();
+
+function computePrint(s: TournamentSettings): string {
   let h = 0x811c9dc5;
   for (const p of s.payouts ?? []) {
-    // Canonicalised like the stored custom tables (tournament.ts serializeSettings: 8 significant digits), so a table
-    // reloaded from storage hashes like the in-memory one it was saved from.
-    let x = Math.round(Number(p.toPrecision(8)) * 1e6);
+    // Canonicalised like the stored custom tables (storedPayout), so a table reloaded from storage hashes like the
+    // in-memory one it was saved from.
+    let x = Math.round(storedPayout(p) * 1e6);
     for (let i = 0; i < 4; i++) {
       h = Math.imul(h ^ (x & 0xff), 0x01000193) >>> 0;
       x = Math.floor(x / 256);
@@ -534,9 +545,10 @@ export interface DrillStats {
   lossShare: number;
   /** % of decisions graded Best or Correct (0 with none) — shown next to the EV-weighted accuracy (QA B-6 P-8). */
   goodPct: number;
-  /** Decisions known to be hard-dealt hands, and how many of them were Best / Correct. */
+  /** Decisions known to be hard-dealt hands, how many of them were Best / Correct, and that as % (0 with none). */
   hardN: number;
   hardGood: number;
+  hardGoodPct: number;
 }
 
 /** Aggregates of a list of decisions (session or history group). */
@@ -545,8 +557,7 @@ export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
   let lossBb = 0, stakeBb = 0, icmN = 0, lossShare = 0, hardN = 0, hardGood = 0;
   for (const r of rows) {
     if (r.grade in counts) counts[r.grade]++;
-    const good = r.grade === 'best' || r.grade === 'correct';
-    if (r.spot?.hard === true) { hardN++; if (good) hardGood++; }
+    if (r.spot?.hard === true) { hardN++; if (isGood(r.grade)) hardGood++; }
     lossBb += r.ev_loss_bb;
     stakeBb += r.stake_bb;
     if (r.ev_loss_icm !== null && Number.isFinite(r.ev_loss_icm)) { icmN++; lossShare += r.ev_loss_icm; }
@@ -554,7 +565,29 @@ export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
   const n = rows.length;
   const accuracy = stakeBb > 0 ? Math.max(0, Math.min(100, 100 * (1 - lossBb / stakeBb))) : 100;
   const goodPct = n ? (100 * (counts.best + counts.correct)) / n : 0;
-  return { n, counts, lossBb, stakeBb, accuracy, bbPer100: n ? (lossBb / n) * 100 : 0, icmN, lossShare, goodPct, hardN, hardGood };
+  return {
+    n, counts, lossBb, stakeBb, accuracy, bbPer100: n ? (lossBb / n) * 100 : 0, icmN, lossShare, goodPct, hardN, hardGood,
+    hardGoodPct: hardN ? (100 * hardGood) / hardN : 0,
+  };
+}
+
+/** `xs` grouped by key, groups in order of their first element, elements in order within a group. */
+export function groupBy<T>(xs: readonly T[], key: (x: T) => string): Map<string, T[]> {
+  const by = new Map<string, T[]>();
+  for (const x of xs) {
+    const k = key(x);
+    const g = by.get(k);
+    if (g) g.push(x); else by.set(k, [x]);
+  }
+  return by;
+}
+
+/** The stats of the rows of each group in `groups` (in that order) with at least one row; `key`: a row's group key. */
+export function keyedStats<R extends DrillStatRow, G extends { key: string }>(
+  rows: readonly R[], groups: readonly G[], key: (r: R) => string,
+): (G & { stats: DrillStats })[] {
+  const by = groupBy(rows, key);
+  return groups.filter((g) => by.has(g.key)).map((g) => ({ ...g, stats: drillStats(by.get(g.key)!) }));
 }
 
 export interface HistoryGroup<K extends string = string> { key: K; stats: DrillStats }
@@ -569,24 +602,23 @@ type HistoryRow = DrillStatRow & Pick<DrillRecord, 'session_id' | 'stage' | 'nod
 
 /** History summary: the last `maxSessions` sessions (newest first), accuracy by stage and by node type. */
 export function historySummary(rows: readonly HistoryRow[], maxSessions = 5): DrillHistory {
-  const bySession = new Map<string, { rows: HistoryRow[]; start: string; last: string }>();
-  for (const r of rows) {
-    const g = bySession.get(r.session_id);
-    if (!g) bySession.set(r.session_id, { rows: [r], start: r.created_at, last: r.created_at });
-    else {
-      g.rows.push(r);
-      if (r.created_at < g.start) g.start = r.created_at;
-      if (r.created_at > g.last) g.last = r.created_at;
-    }
-  }
   // created_at: ISO timestamps, so the string order is the time order.
-  const sessions = [...bySession.entries()]
-    .sort(([, a], [, b]) => b.last.localeCompare(a.last))
+  const sessions = [...groupBy(rows, (r) => r.session_id)]
+    .map(([id, g]) => {
+      let start = g[0].created_at, last = start;
+      for (const r of g) {
+        if (r.created_at < start) start = r.created_at;
+        if (r.created_at > last) last = r.created_at;
+      }
+      return { id, start, last, rows: g };
+    })
+    .sort((a, b) => b.last.localeCompare(a.last))
     .slice(0, maxSessions)
-    .map(([id, g]) => ({ id, start: g.start, stats: drillStats(g.rows) }));
-  const group = <K extends string>(keys: readonly K[], f: (r: HistoryRow) => string): HistoryGroup<K>[] =>
-    keys.map((key) => ({ key, stats: drillStats(rows.filter((r) => f(r) === key)) })).filter((g) => g.stats.n > 0);
-  return { sessions, byStage: group(DRILL_STAGES, (r) => r.stage), byNode: group(['open', 'call'] as const, (r) => r.node) };
+    .map((g) => ({ id: g.id, start: g.start, stats: drillStats(g.rows) }));
+  const keys = <K extends string>(ks: readonly K[]) => ks.map((key) => ({ key }));
+  return {
+    sessions, byStage: keyedStats(rows, keys(DRILL_STAGES), (r) => r.stage), byNode: keyedStats(rows, keys(['open', 'call'] as const), (r) => r.node),
+  };
 }
 
 /**
