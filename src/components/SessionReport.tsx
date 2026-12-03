@@ -16,6 +16,8 @@ interface Props {
   id?: string;
   /** The signed-in user the DB rows are loaded for ('' signed out): key of the loaded-session cache. */
   owner: string;
+  /** Signed in: the session's saves still in flight; the DB rows are loaded once they have landed. */
+  wait?: Promise<unknown>;
   /** The local history (signed out) lost the session's oldest decisions to its cap (QA T-A R-5). */
   partial?: boolean;
   /** Current session: ICM EV lost in buy-ins (past sessions do not keep it). */
@@ -37,14 +39,14 @@ const CACHE_MAX = 5;
 const loaded = new Map<string, DrillRecord[]>();
 
 export default function SessionReport(p: Props) {
-  const { id, owner } = p;
+  const { id, owner, wait } = p;
   const cacheKey = `${owner}:${id}`;
   const [db, setDb] = useState<{ key?: string; records?: DrillRecord[]; err?: string }>({});
   const cached = !p.records && id ? loaded.get(cacheKey) : undefined;
   useEffect(() => {
     if (p.records || !id || loaded.has(cacheKey)) return;
     let live = true;
-    loadDrillSession(id, readRecord).then(
+    (wait ?? Promise.resolve()).then(() => loadDrillSession(id, readRecord)).then(
       (records) => {
         loaded.set(cacheKey, records);
         if (loaded.size > CACHE_MAX) loaded.delete(loaded.keys().next().value!);
@@ -53,7 +55,7 @@ export default function SessionReport(p: Props) {
       (e: Error) => live && setDb({ key: cacheKey, err: e.message }),
     );
     return () => { live = false; };
-  }, [p.records, id, cacheKey]);
+  }, [p.records, id, cacheKey, wait]);
   const records = p.records ?? cached ?? (db.key === cacheKey ? db.records : undefined);
   if (records) {
     // Signed out, a session cut by the local cap; signed in, a session with more rows than the query returns.

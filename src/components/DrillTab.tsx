@@ -54,9 +54,10 @@ type Active = { config: DrillConfig; settings: TournamentSettings };
 /**
  * Open session report: the current session (in-memory records) or a past one (local records, or `id` loaded from the
  * DB). `owner`: the user it was opened for ('' signed out; QA T-A R-4: closed when the user changes). `partial`: the
- * local history no longer holds the session's oldest decisions (QA T-A R-5).
+ * local history no longer holds the session's oldest decisions (QA T-A R-5). `wait`: the session's saves still in flight
+ * (signed in): the DB rows are loaded (and cached) once they have landed.
  */
-type ReportView = { records?: DrillRecord[]; id?: string; current?: boolean; owner: string; partial?: boolean };
+type ReportView = { records?: DrillRecord[]; id?: string; current?: boolean; owner: string; partial?: boolean; wait?: Promise<unknown> };
 
 // Session report (T-4): own chunk with lib/drillReport.ts. History panel: own chunk (DrillHistory.tsx). Answer feedback
 // and range grid: own chunk (DrillFeedback.tsx), prefetched when the first spot is shown.
@@ -111,6 +112,8 @@ const progressStore = moduleStore({ progress: null as [number, number] | null })
  */
 const historyStore = moduleStore({ key: null as string | null, rows: [] as DrillHistoryRow[], err: '' });
 let local: DrillRecord[] = [];
+/** Signed in: saves in flight per session id (a past session's report opened right after "Phiên mới" waits for them). */
+const saving = new Map<string, Set<Promise<unknown>>>();
 
 /**
  * Difficulty level state of `key` (levelKey: per signed-in user / anon), read once per key from localStorage and
@@ -375,7 +378,7 @@ function answerSpot(action: DrillAction, uid: string | undefined) {
     if (historyStore.get().key === '') historyStore.set({ rows: local });
     return;
   }
-  saveDrillDecision(uid, record)
+  const save = saveDrillDecision(uid, record)
     .then((saved) => {
       store.set({ saveErr: '' });
       if (saved && historyStore.get().key === uid) historyStore.set({ rows: [{ ...record, ...saved }, ...historyStore.get().rows] });
@@ -386,6 +389,9 @@ function answerSpot(action: DrillAction, uid: string | undefined) {
         ? 'Không lưu được kết quả: phiên đăng nhập đã hết hạn. Đăng nhập lại để lưu vào tài khoản.'
         : `Không lưu được kết quả: ${e.message}`,
     }));
+  const pending = saving.get(record.session_id) ?? new Set<Promise<unknown>>();
+  saving.set(record.session_id, pending.add(save));
+  void save.finally(() => { if (pending.delete(save) && !pending.size) saving.delete(record.session_id); });
 }
 
 /**
@@ -396,7 +402,10 @@ function answerSpot(action: DrillAction, uid: string | undefined) {
 function openReport(id: string, uid: string | undefined) {
   const owner = uid ?? '';
   if (id === store.get().sessionId) store.set({ report: { current: true, owner } });
-  else if (uid) store.set({ report: { id, owner } });
+  else if (uid) {
+    const pending = saving.get(id);
+    store.set({ report: { id, owner, ...(pending?.size ? { wait: Promise.all(pending) } : {}) } });
+  }
   else {
     const partial = local.length >= LOCAL_HISTORY_MAX && local[0]?.session_id === id;
     store.set({ report: { id, owner, records: local.filter((r) => r.session_id === id), partial } });
@@ -480,7 +489,7 @@ export function DrillTab({ user }: { user: User | null }) {
         {st.saveErr && <p className="error small">{st.saveErr}</p>}
       </div>
       <div>
-        {cur && answer && <Suspense fallback={null}><MiniGrid p={cur} /></Suspense>}
+        {cur && answer && <ErrorBoundary><Suspense fallback={null}><MiniGrid p={cur} /></Suspense></ErrorBoundary>}
         {report && (
           <ReportPanel
             view={report} session={st.session} buyIns={st.sessionBuyIns} settings={settings} fallback={{ config: draft, settings }}
@@ -656,7 +665,11 @@ const SpotView = memo(function SpotView({ p, answer, act }: { p: Prepared; answe
         <button disabled={!!answer} onClick={() => act('fold')}>Fold (F)</button>
         {answer && <button onClick={next}>Tiếp (Space)</button>}
       </div>
-      {answer && <Suspense fallback={<p className="muted small">Đang tải phần giải thích…</p>}><Feedback p={p} a={answer} /></Suspense>}
+      {answer && (
+        <ErrorBoundary>
+          <Suspense fallback={<p className="muted small">Đang tải phần giải thích…</p>}><Feedback p={p} a={answer} /></Suspense>
+        </ErrorBoundary>
+      )}
     </div>
   );
 });
@@ -729,7 +742,7 @@ function ReportPanel({ view, session, buyIns, settings, fallback, blocked }: {
     <ErrorBoundary key={key} close={{ label: 'Đóng báo cáo', onClick: close }}>
       <Suspense fallback={null}>
         <SessionReport
-          key={key} records={view.current ? session : view.records} id={view.id} owner={view.owner} partial={view.partial}
+          key={key} records={view.current ? session : view.records} id={view.id} owner={view.owner} partial={view.partial} wait={view.wait}
           buyIns={view.current ? buyIns : undefined} settings={settings} blocked={blocked}
           onReplay={(groups) => startReplay(groups, fallback)} onClose={close}
         />

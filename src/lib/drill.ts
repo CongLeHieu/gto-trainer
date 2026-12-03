@@ -504,7 +504,9 @@ export function drillRecord(
 export function tourneyPrint(s: TournamentSettings): string {
   let h = 0x811c9dc5;
   for (const p of s.payouts ?? []) {
-    let x = Math.round(p * 1e6);
+    // Canonicalised like the stored custom tables (tournament.ts serializeSettings: 8 significant digits), so a table
+    // reloaded from storage hashes like the in-memory one it was saved from.
+    let x = Math.round(Number(p.toPrecision(8)) * 1e6);
     for (let i = 0; i < 4; i++) {
       h = Math.imul(h ^ (x & 0xff), 0x01000193) >>> 0;
       x = Math.floor(x / 256);

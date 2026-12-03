@@ -12,7 +12,7 @@ import {
 import { replayGroups, replaySpot } from '../src/lib/drillReport';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { evBand, pickDrillNodes, shownFreq } from '../src/lib/study';
-import { sitePreset, withEventType, withPayoutPreset } from '../src/lib/tournament';
+import { deserializeSettings, serializeSettings, sitePreset, withEventType, withPayoutPreset } from '../src/lib/tournament';
 
 const gg = sitePreset('gg');
 const stars = sitePreset('stars');
@@ -142,6 +142,13 @@ describe('P-4: tournament fingerprint in the record; the replay flags a changed 
     expect(r.spot.tourney).toBe(tourneyPrint(sp.settings));
     expect(r.spot.tourney).toMatch(/^pko\|\d+\|[0-9a-f]{8}\|0\.5\/0\.5$/);
     expect(new TextEncoder().encode(JSON.stringify(r.spot)).length).toBeLessThan(4000);
+  });
+  it('a custom payout table reloaded from storage (8 significant digits) keeps its fingerprint', () => {
+    // 0.1234564999 rounds to 123456 at 1e-6, but its stored form 0.1234565 to 123457.
+    const custom = { ...gg, payoutPreset: 'custom' as const, payouts: [0.5, 0.3765435001, 0.1234564999] };
+    const reloaded = deserializeSettings(JSON.stringify(serializeSettings(custom)))!;
+    expect(reloaded.payouts).not.toEqual(custom.payouts);
+    expect(tourneyPrint(reloaded)).toBe(tourneyPrint(custom));
   });
   it('unchanged settings → changed false; other payouts / event type / bounty share → true; no fingerprint → unknown', () => {
     expect(replaySpot(gg, r)?.changed).toBe(false);
