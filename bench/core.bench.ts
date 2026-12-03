@@ -15,8 +15,9 @@ import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
-import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, generateSpot, GRADES, pickDrillNodes } from '../src/lib/drill';
+import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, generateSpot, GRADES, pickDrillNodes, scoreDecision } from '../src/lib/drill';
 import { replaySpot, sessionReport } from '../src/lib/drillReport';
+import { dealRng, drawRoll, rngScore } from '../src/lib/drillRng';
 import { flush, record, retainedMB, timeMs } from './harness';
 import { shippedTieMatrix } from '../tests/helpers';
 
@@ -213,6 +214,19 @@ const tieMatrix = shippedTieMatrix();
     };
     record({ id, value: timeMs(run, 3, 1), unit: 'ms', better: 'lower', note: 'generate + solve (STUDY_SOLVE) + node report + deal, uncached' });
   }
+  // T-B (T-5): an RNG-mode hand on the main thread = dealRng (mixed classes of the node + the level's dealing) + roll at
+  // show time, then rngScore at the answer. 9-max ICM bubble report (hero chip value scaling). Mean of 200 hands.
+  {
+    const sp = generateSpot(base, bubble9, rng(3));
+    const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
+    const [r] = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n));
+    const rand = rng(5);
+    const hand = () => {
+      const d = dealRng(r, () => dealHand(r, 0.9, rand), rand);
+      return rngScore(r, d.cls, drawRoll(rand), scoreDecision(r, d.cls, 'fold'));
+    };
+    record({ id: 'drill.rng.hand', value: timeMs(() => { for (let i = 0; i < 200; i++) hand(); }, 5, 1) / 200, unit: 'ms', better: 'lower', note: 'dealRng + roll + scoreDecision + rngScore per hand (9-max ICM bubble node)' });
+  }
   // B-6 perf review: one seed hides the tail (random per-seat stacks → up to the solver's ICM work budget). p90 over 8
   // seeds of the heaviest preset config = what a user waits for on a slow spot (first spot, or next spot if answered fast).
   const ts: number[] = [];
@@ -240,7 +254,10 @@ const tieMatrix = shippedTieMatrix();
     const grade: DrillGrade = GRADES[i % GRADES.length];
     const loss = grade === 'best' ? 0 : rand() * 3;
     const score = { action: 'fold' as const, best: 'play' as const, evPlay: 0, evFold: 0, freqChosen: 0, lossBb: loss, stakeBb: loss + rand(), lossShare: sp.game.mode === 'icm' ? loss / 1000 : null, grade };
-    return drillRecord(sp, sp.candidates[i % sp.candidates.length], i % 169, score, 's', new Date(t0 + i * 20000), { hard: i % 3 === 0, level: i % 2 ? 1 : 2 });
+    // T-B: levels 1–4, RNG / timebank keys on the level 3–4 records, decision time on every record.
+    const level = ((i % 4) + 1) as 1 | 2 | 3 | 4;
+    const modes = level >= 3 ? { rng: { roll: i % 100, t: 42, mixed: i % 5 === 0, followed: i % 2 === 0 }, ...(level === 4 ? { tb: 8, timeout: i % 7 === 0 } : {}) } : {};
+    return drillRecord(sp, sp.candidates[i % sp.candidates.length], i % 169, score, 's', new Date(t0 + i * 20000), { hard: i % 3 === 0, level, ms: 1000 + (i % 50) * 100, ...modes });
   });
   record({ id: 'drill.report.1000', value: timeMs(() => sessionReport(records), 9, 2), unit: 'ms', better: 'lower', note: 'sessionReport: totals, 5 breakdowns, worst 10 of 1,000 records' });
   // T-A perf review: the report's second memo (replaySpot of the worst 10), recomputed with sessionReport on every answer

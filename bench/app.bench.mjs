@@ -73,7 +73,7 @@ async function main() {
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
   const workerStart = [], solveCold = [], multiCold = [], sliderTbt = [], icmSolveBig = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
   const stTti = [], stSolve = [], stTbt = [], stCompare = [], stCompareTbt = [];
-  const drFirst = [], drTbt = [], drNext = [], drNextIcm = [], drReport = [];
+  const drFirst = [], drTbt = [], drNext = [], drNextIcm = [], drReport = [], drTimerTbt = [], drTimerOutside = [];
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   let bigStorageKB = 0;
 
@@ -176,6 +176,26 @@ async function main() {
       await page.waitForSelector('.dr-report h3', { timeout: 30000 });
       drReport.push((await page.evaluate(() => performance.now())) - tr);
       await page.getByRole('button', { name: 'Đóng báo cáo' }).click();
+      // T-B (T-3): Cấp 4 (RNG + 8 s timebank): TBT over 3 s of countdown and DOM mutations outside the timer bar (the
+      // ticks must re-render only the bar). Then back to Cấp 1 for the ICM part.
+      await page.getByLabel('Độ khó').selectOption('4');
+      await page.locator('body').click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press('KeyF');
+      await page.waitForSelector('.dr-feedback');
+      await page.keyboard.press('Space');
+      await page.waitForSelector('[role=timer]', { timeout: 60000 });
+      const tt = await page.evaluate(() => performance.now());
+      drTimerOutside.push(await page.evaluate(() => new Promise((res) => {
+        let n = 0;
+        const bar = document.querySelector('[role=timer]');
+        const mo = new MutationObserver((ms) => { for (const m of ms) if (!bar.contains(m.target)) n++; });
+        mo.observe(document.querySelector('.drill'), { subtree: true, childList: true, characterData: true, attributes: true });
+        setTimeout(() => { mo.disconnect(); res(n); }, 3000);
+      })));
+      drTimerTbt.push(await tbtSince(page, tt));
+      await page.keyboard.press('KeyF');
+      await page.waitForSelector('.dr-feedback');
+      await page.getByLabel('Độ khó').selectOption('1');
       // B-6 fix (perf F-1): heavy ICM config (9-max PKO bubble, random 5–15bb): first spot, then 4 answers with 3 s on
       // the feedback each; worst Space → next spot (hands 2–3 come from the same solve, hand 4 from the pre-solve).
       await page.locator('.dr-config summary').click();
@@ -333,6 +353,8 @@ async function main() {
   record({ id: 'app.drill.firstSpot.tbt', value: median(drTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.drill.next', value: median(drNext), unit: 'ms', better: 'lower', note: 'Space → next spot after 3 s on the feedback (pre-solved while answering)' });
   record({ id: 'app.drill.report.open', value: median(drReport), unit: 'ms', better: 'lower', note: 'Báo cáo phiên click → report rendered (SessionReport chunk cold), 1 decision' });
+  record({ id: 'app.drill.timer.tbt', value: median(drTimerTbt), unit: 'ms', better: 'lower', note: 'Cấp 4: total blocking time over 3 s of an 8 s timebank countdown' });
+  record({ id: 'app.drill.timer.outsideMutations', value: Math.max(...drTimerOutside), unit: 'count', better: 'lower', note: 'DOM mutations outside the timer bar during 3 s of countdown (ticks re-render only the bar)' });
   record({ id: 'app.drill.next.icm', value: median(drNextIcm), unit: 'ms', better: 'lower', note: '9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)' });
   record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
   record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
