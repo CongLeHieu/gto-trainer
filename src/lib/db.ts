@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import type { DrillRecord } from './drill';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -78,4 +79,46 @@ export async function saveTournamentSettings(userId: string, settings: unknown):
     .upsert({ user_id: userId, settings, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
   if (error) throw error;
   return true;
+}
+
+/**
+ * Saves one tournament-drill decision (B-6) of user `userId` (the signed-in user; RLS rejects others): the row's id and
+ * its server timestamp, or null without Supabase. `created_at` is left to the DB default (QA B-6 R-3: history order
+ * must not depend on the device clock). An expired session throws a SessionExpiredError (QA B-6 R-4).
+ */
+export async function saveDrillDecision(userId: string, r: DrillRecord): Promise<{ id: number; created_at: string } | null> {
+  if (!supabase) return null;
+  const { created_at: _clientTime, ...row } = r;
+  const { data, error } = await supabase.from('drill_decisions').insert({ ...row, user_id: userId }).select('id,created_at').single();
+  if (error) throw SESSION_ERRORS.has(error.code) ? new SessionExpiredError() : error;
+  return data as { id: number; created_at: string };
+}
+
+/**
+ * Error codes of a request without a valid session: 42501 = the anon role (no session) has no grant / RLS rejected the
+ * row for another user id; PGRST301 / PGRST303 = the JWT is invalid or expired.
+ */
+const SESSION_ERRORS = new Set(['42501', 'PGRST301', 'PGRST303']);
+
+/** The signed-in user's session is gone (expired / signed out elsewhere): the write was not saved. */
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('phiên đăng nhập đã hết hạn');
+    this.name = 'SessionExpiredError';
+  }
+}
+
+/** Columns of drill_decisions read by the history summary (drill.ts historySummary); `id` only for rows from the DB. */
+export type DrillHistoryRow = Pick<DrillRecord, 'session_id' | 'stage' | 'node' | 'grade' | 'ev_loss_bb' | 'stake_bb' | 'ev_loss_icm' | 'created_at'> & { id?: number };
+
+/** The signed-in user's latest drill decisions (newest first, at most `limit`; RLS: own rows only). */
+export async function loadDrillDecisions(limit = 1000): Promise<DrillHistoryRow[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('drill_decisions')
+    .select('id,session_id,stage,node,grade,ev_loss_bb,stake_bb,ev_loss_icm,created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as DrillHistoryRow[];
 }

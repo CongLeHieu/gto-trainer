@@ -24,7 +24,54 @@ async function tab(page, name) {
   const headerText = await page.textContent('header');
   rec('app loads, auth area (local mode or sign-in)', /Local mode|Đăng nhập|Đăng xuất/.test(headerText), headerText.slice(0, 80));
 
-  // ---------------- Trainer ----------------
+  // ---------------- Trainer: tournament drill (B-6, default mode) ----------------
+  {
+    rec('drill: default Trainer mode is the tournament drill', (await page.locator('h2').first().textContent()).includes('Drill giải đấu'));
+    rec('drill: old RFI mode still offered', (await page.getByRole('button', { name: 'Preflop RFI (cash, cũ)' }).count()) === 1);
+    await page.getByLabel('Số ghế').selectOption('6');
+    await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
+    await page.waitForSelector('.dr-spot', { timeout: 60000 });
+    rec('drill: table view shows 6 seats with stacks', (await page.locator('.dr-seat').count()) === 6 && /\dbb/.test(await page.locator('.dr-seat').first().textContent()));
+    const prompt = await page.locator('.dr-prompt').textContent();
+    rec('drill: prompt names the node (shove / call or fold)', /Shove hay fold\?|call hay fold\?/.test(prompt), prompt);
+    rec('drill: two hero cards', (await page.locator('.dr-spot .hand .card').count()) === 2);
+    const session = async () => (await page.locator('.dr-session').textContent()).match(/Quyết định: (\d+)/)[1];
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('KeyF');
+    await page.waitForSelector('.dr-feedback');
+    let fbText = await page.locator('.dr-feedback').textContent();
+    rec('drill: F answers fold with a grade, EVs of both actions and the solver mix', /^(Best|Correct|Inaccuracy|Mistake|Blunder)/.test(fbText.trim()) && /EV fold/.test(fbText) && /Solver/.test(fbText), fbText.slice(0, 120));
+    rec('drill: grade Best iff no EV lost', fbText.trim().startsWith('Best') === !/ — mất /.test(fbText), fbText.slice(0, 120));
+    rec('drill: mini grid with the hand highlighted', (await page.locator('.dr-grid .cell.hl').count()) === 1);
+    rec('drill: session counts 1 decision', (await session()) === '1', await session());
+    await page.keyboard.press('KeyF');
+    rec('drill: second F after answer ignored', (await session()) === '1');
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback'), null, { timeout: 60000 });
+    rec('drill: Space deals the next (pre-solved) spot', (await page.locator('.dr-feedback').count()) === 0);
+    const playBtn = (await page.locator('.dr-spot button.primary').textContent()).trim();
+    await page.keyboard.press(playBtn.startsWith('Shove') ? 'KeyS' : 'KeyC');
+    await page.waitForSelector('.dr-feedback');
+    fbText = await page.locator('.dr-feedback').textContent();
+    rec(`drill: ${playBtn[0]} key answers ${playBtn.split(' ')[0].toLowerCase()}`, new RegExp(`bạn chọn ${playBtn.split(' ')[0].toLowerCase()}`).test(fbText) && (await session()) === '2', fbText.slice(0, 80));
+    const hist = await page.locator('.dr-history').textContent();
+    rec('drill: local history (signed out) lists the session', /trên máy này/.test(hist) && /Phiên gần đây/.test(hist), hist.slice(0, 120));
+    // ICM stage: losses also in % of the prize pool.
+    await page.locator('.dr-config summary').click();
+    await page.getByLabel('Giai đoạn').selectOption('finalTable');
+    await page.getByRole('button', { name: 'Áp dụng & chia lại' }).click();
+    await page.waitForSelector('.dr-spot .dr-summary', { timeout: 60000 });
+    await page.waitForFunction(() => /ICM/.test(document.querySelector('.dr-summary')?.textContent || ''), null, { timeout: 60000 });
+    rec('drill: final table spot uses ICM', /Bàn cuối.*ICM/.test(await page.locator('.dr-summary').textContent()));
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('KeyF');
+    await page.waitForSelector('.dr-feedback');
+    fbText = await page.locator('.dr-feedback').textContent();
+    rec('drill: ICM EVs shown as % pool and buy-ins', /% pool = [\d.]+ buy-in/.test(fbText), fbText.slice(0, 160));
+    await page.getByRole('button', { name: 'Preflop RFI (cash, cũ)' }).click();
+  }
+
+  // ---------------- Trainer: preflop RFI (old mode) ----------------
   const counter = async () => (await page.locator('p.small', { hasText: 'Phiên này' }).textContent()).trim();
   const fb = async () => (await page.locator('p.ok, p.error').count()) ? (await page.locator('p.ok, p.error').first().textContent()) : null;
   rec('trainer: initial counter 0/0', (await counter()).startsWith('Phiên này: 0/0'), await counter());

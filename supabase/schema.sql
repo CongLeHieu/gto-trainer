@@ -103,3 +103,59 @@ end $$;
 revoke all on public.tournament_settings from anon;
 revoke all on public.tournament_settings from authenticated;
 grant select, insert, update, delete on public.tournament_settings to authenticated;
+
+-- ---------------------------------------------------------------------------------------------
+-- B-6: tournament drill decisions (one row per answered hand). Idempotent.
+-- ev_loss_bb / stake_bb: EV lost / EV at stake in bb (ICM spots: bb-equivalent at the hero's own marginal chip value, capped at 1000);
+-- ev_loss_icm: ICM spots only, EV lost as a share of the prize pool (0..1). spot = compact spot summary (src/lib/drill.ts).
+create table if not exists public.drill_decisions (
+  id bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  session_id uuid not null,
+  stage text not null,
+  node text not null,
+  hand text not null,
+  action text not null,
+  grade text not null,
+  ev_loss_bb real not null,
+  stake_bb real not null,
+  ev_loss_icm double precision,
+  spot jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists drill_decisions_user_idx on public.drill_decisions(user_id, created_at desc);
+
+alter table public.drill_decisions enable row level security;
+
+drop policy if exists "own drill decisions" on public.drill_decisions;
+create policy "own drill decisions" on public.drill_decisions
+  for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- The 1000bb limit of drill_decisions_ev_check is mirrored in src/lib/drill.ts (RECORD_MAX_BB): change both together.
+do $$
+declare
+  c record;
+begin
+  for c in select * from (values
+    ('drill_decisions_stage_check', 'check (stage in (''early'', ''bubble'', ''itm'', ''finalTable''))'),
+    ('drill_decisions_node_check', 'check (node in (''open'', ''call''))'),
+    ('drill_decisions_hand_check', 'check (length(hand) between 2 and 3)'),
+    ('drill_decisions_action_check', 'check (action in (''shove'', ''call'', ''fold''))'),
+    ('drill_decisions_grade_check', 'check (grade in (''best'', ''correct'', ''inaccuracy'', ''mistake'', ''blunder''))'),
+    ('drill_decisions_ev_check', 'check (ev_loss_bb >= 0 and ev_loss_bb <= 1000 and stake_bb >= 0 and stake_bb <= 1000)'),
+    ('drill_decisions_icm_check', 'check (ev_loss_icm is null or (ev_loss_icm >= 0 and ev_loss_icm <= 1))'),
+    ('drill_decisions_spot_check', 'check (jsonb_typeof(spot) = ''object'' and octet_length(spot::text) <= 4000)')
+  ) as t(name, def)
+  loop
+    if not exists (
+      select 1 from pg_constraint
+      where conrelid = 'public.drill_decisions'::regclass and conname = c.name
+    ) then
+      execute format('alter table public.drill_decisions add constraint %I %s', c.name, c.def);
+    end if;
+  end loop;
+end $$;
+
+revoke all on public.drill_decisions from anon;
+revoke all on public.drill_decisions from authenticated;
+grant select, insert, delete on public.drill_decisions to authenticated;

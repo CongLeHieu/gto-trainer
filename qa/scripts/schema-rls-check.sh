@@ -64,4 +64,52 @@ do $$ begin
 end $$;
 rollback;
 SQL
+# B-6: drill_decisions — own rows only, CHECK constraints, no anon access.
+psql -v ON_ERROR_STOP=1 -d $DB -At <<'SQL'
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.drill_decisions (session_id, stage, node, hand, action, grade, ev_loss_bb, stake_bb, ev_loss_icm, spot)
+  values ('00000000-0000-0000-0000-000000000001', 'bubble', 'call', 'AJo', 'call', 'mistake', 0.4, 0.4, 0.0003, '{"n":8}');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.drill_decisions (session_id, stage, node, hand, action, grade, ev_loss_bb, stake_bb, spot)
+  values ('00000000-0000-0000-0000-000000000002', 'early', 'open', 'K9s', 'shove', 'best', 0, 1.2, '{"n":8}');
+select 'B sees drill rows: ' || count(*) from public.drill_decisions;
+delete from public.drill_decisions where hand = 'AJo';
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select 'A drill rows after B delete: ' || count(*) from public.drill_decisions;
+do $$ begin
+  begin
+    insert into public.drill_decisions (user_id, session_id, stage, node, hand, action, grade, ev_loss_bb, stake_bb, spot)
+      values ('00000000-0000-0000-0000-00000000000b', gen_random_uuid(), 'early', 'open', 'AA', 'shove', 'best', 0, 1, '{}');
+    raise exception 'FAIL: A wrote a B drill row';
+  exception when insufficient_privilege then raise notice 'A cannot write B drill row: OK';
+  end;
+end $$;
+do $$ begin
+  begin
+    insert into public.drill_decisions (session_id, stage, node, hand, action, grade, ev_loss_bb, stake_bb, spot)
+      values (gen_random_uuid(), 'early', 'open', 'AA', 'raise', 'best', 0, 1, '{}');
+    raise exception 'FAIL: bad action accepted';
+  exception when check_violation then raise notice 'bad drill action rejected: OK';
+  end;
+end $$;
+do $$ begin
+  begin
+    update public.drill_decisions set grade = 'best';
+    raise exception 'FAIL: update allowed';
+  exception when insufficient_privilege then raise notice 'drill rows are append-only (no update): OK';
+  end;
+end $$;
+reset role;
+set local role anon;
+do $$ begin
+  begin
+    perform 1 from public.drill_decisions;
+    raise exception 'FAIL: anon can read drill rows';
+  exception when insufficient_privilege then raise notice 'anon has no drill access: OK';
+  end;
+end $$;
+rollback;
+SQL
 psql -q -d postgres -c "drop database $DB"

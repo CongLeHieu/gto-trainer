@@ -73,6 +73,7 @@ async function main() {
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
   const workerStart = [], solveCold = [], multiCold = [], sliderTbt = [], icmSolveBig = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
   const stTti = [], stSolve = [], stTbt = [], stCompare = [], stCompareTbt = [];
+  const drFirst = [], drTbt = [], drNext = [], drNextIcm = [];
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   let bigStorageKB = 0;
 
@@ -147,6 +148,50 @@ async function main() {
       await page.waitForTimeout(200);
       stCompareTbt.push(await tbtSince(page, tc));
       await page.getByRole('button', { name: 'Một lời giải' }).click();
+      await page.locator('nav button', { hasText: PF_TAB }).click();
+    }
+
+    // B-6 tournament drill (Trainer tab, default mode): "Bắt đầu drill" → first spot (default config: early, 8-max, chipEV,
+    // random 5–15bb stacks; DrillTab chunk already loaded by the tab loop) and TBT; then answer (F) and wait a few
+    // seconds as a user reading the feedback would, then Space → next spot (pre-solved while answering: ideally instant).
+    {
+      await page.locator('nav button', { hasText: 'Trainer' }).click();
+      const t = await page.evaluate(() => performance.now());
+      await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
+      await page.waitForSelector('.dr-spot', { timeout: 60000 });
+      drFirst.push((await page.evaluate(() => performance.now())) - t);
+      await page.waitForTimeout(200);
+      drTbt.push(await tbtSince(page, t));
+      await page.locator('body').click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press('KeyF');
+      await page.waitForSelector('.dr-feedback');
+      await page.waitForTimeout(3000);
+      const tn = await page.evaluate(() => performance.now());
+      await page.keyboard.press('Space');
+      await page.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback'), null, { timeout: 60000 });
+      drNext.push((await page.evaluate(() => performance.now())) - tn);
+      // B-6 fix (perf F-1): heavy ICM config (9-max PKO bubble, random 5–15bb): first spot, then 4 answers with 3 s on
+      // the feedback each; worst Space → next spot (hands 2–3 come from the same solve, hand 4 from the pre-solve).
+      await page.locator('.dr-config summary').click();
+      await page.getByLabel('Giai đoạn').selectOption('bubble');
+      await page.getByLabel('Số ghế').selectOption('9');
+      const pko = page.locator('.dr-config input[type=checkbox]').nth(2);
+      if (!(await pko.isChecked())) await pko.check();
+      await page.getByRole('button', { name: 'Áp dụng & chia lại' }).click();
+      const spotReady = () => page.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback') && !document.querySelector('[role=status]'), null, { timeout: 120000 });
+      await spotReady();
+      let worst = 0;
+      for (let i = 0; i < 4; i++) {
+        await page.locator('body').click({ position: { x: 5, y: 5 } });
+        await page.keyboard.press('KeyF');
+        await page.waitForSelector('.dr-feedback');
+        await page.waitForTimeout(3000);
+        const ti = await page.evaluate(() => performance.now());
+        await page.keyboard.press('Space');
+        await spotReady();
+        worst = Math.max(worst, (await page.evaluate(() => performance.now())) - ti);
+      }
+      drNextIcm.push(worst);
       await page.locator('nav button', { hasText: PF_TAB }).click();
     }
 
@@ -278,6 +323,10 @@ async function main() {
   record({ id: 'app.study.firstSolve.tbt', value: median(stTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.study.compareIcm', value: median(stCompare), unit: 'ms', better: 'lower', note: 'chipEV ↔ ICM: chipEV cached + one ICM solve (mid stage) → diff grid' });
   record({ id: 'app.study.compareIcm.tbt', value: median(stCompareTbt), unit: 'ms', better: 'lower' });
+  record({ id: 'app.drill.firstSpot', value: median(drFirst), unit: 'ms', better: 'lower', note: 'Bắt đầu drill → first spot: 8-max early chipEV random 5–15bb (generate + solve + report in the worker)' });
+  record({ id: 'app.drill.firstSpot.tbt', value: median(drTbt), unit: 'ms', better: 'lower' });
+  record({ id: 'app.drill.next', value: median(drNext), unit: 'ms', better: 'lower', note: 'Space → next spot after 3 s on the feedback (pre-solved while answering)' });
+  record({ id: 'app.drill.next.icm', value: median(drNextIcm), unit: 'ms', better: 'lower', note: '9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)' });
   record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
   record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });
