@@ -1,4 +1,5 @@
 import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
+import type { SettingsFocus } from './TournamentSettings';
 import {
   ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
   hasBounty, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
@@ -30,18 +31,20 @@ const parseList = (text: string): number[] | null => {
 };
 
 /** Control that keeps focus when the form is reloaded with new settings. */
-type FocusTarget = 'site' | 'defaults';
+type FocusTarget = 'site' | 'defaults' | SettingsFocus;
 type Load = (settings: TournamentSettings, edited: boolean, focus?: FocusTarget) => void;
 
 /** Dialog body (lazy-loaded inside the modal shell of TournamentSettings.tsx). */
-export default function SettingsDrawer({ initial, syncVersion, onSave, onCancel }: {
+export default function SettingsDrawer({ initial, focus, syncVersion, onSave, onCancel }: {
   initial: TournamentSettings;
+  /** Field to focus first (opened from another tab). */
+  focus?: SettingsFocus;
   syncVersion: number;
   onSave: (s: TournamentSettings) => void;
   onCancel: () => void;
 }) {
   // Loading other settings (site preset, defaults, account copy) remounts the form via `key`.
-  const [form, setForm] = useState<{ key: number; settings: TournamentSettings; focus?: FocusTarget }>({ key: 0, settings: initial });
+  const [form, setForm] = useState<{ key: number; settings: TournamentSettings; focus?: FocusTarget }>({ key: 0, settings: initial, focus });
   const [syncNotice, setSyncNotice] = useState(false);
   // Whether the user edited anything (an account sync then asks before replacing the edits).
   const touched = useRef(false);
@@ -296,7 +299,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
       </div>
       <p className="small muted">Số người còn lại và stack trung bình tự đặt theo giai đoạn (ước lượng), có thể sửa.</p>
       <label className="field">Stack từng ghế (bb, tuỳ chọn — ví dụ bàn cuối)
-        <input type="text" value={lists.stacks} placeholder="vd: 25, 40, 12.5, 60" onChange={(e) => applyList('stacks', e.target.value)} />
+        <input type="text" autoFocus={focus === 'stacks'} value={lists.stacks} placeholder="vd: 25, 40, 12.5, 60" onChange={(e) => applyList('stacks', e.target.value)} />
       </label>
       <div className="field-row">
         <label className="field">Ghế của bạn (hero)

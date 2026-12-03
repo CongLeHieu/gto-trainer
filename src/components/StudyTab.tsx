@@ -3,7 +3,7 @@
 // side. Solved in the worker (all nodes of the game at once, cached there); the node maths is in lib/study.ts.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { RangeGrid } from './RangeGrid';
-import { useTournamentSettings } from './TournamentSettings';
+import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
 import { moduleStore } from './moduleStore';
 import { computeLatest } from '../lib/compute';
@@ -153,6 +153,12 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
   const n = stacks.length;
   const labels = positionLabels(n);
   const hasStacks = hasSeatStacks(settings);
+  const openSettings = useOpenSettings();
+  // Opened the settings from the "Nhập stack từng ghế" link: use the per-seat stacks once they are saved.
+  const wantSeatStacks = useRef(false);
+  useEffect(() => {
+    if (hasStacks && wantSeatStacks.current) { wantSeatStacks.current = false; update({ stackSource: 'settings' }); }
+  }, [hasStacks]);
   const update = (patch: Partial<StudyChoice>) => store.set({ choice: editChoice(settings, store.get().choice, patch) });
   const heroOptions = node.action === 'open' ? labels.slice(0, n - 1) : labels.slice(1);
   const heroOffset = node.action === 'open' ? 0 : 1;
@@ -187,6 +193,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
           <input type="radio" name="st-stack" disabled={!hasStacks} checked={c.stackSource === 'settings'} onChange={() => update({ stackSource: 'settings' })} />
           {' '}Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}
         </label>
+        {!hasStacks && <button className="link small" onClick={() => { wantSeatStacks.current = true; openSettings('stacks'); }}>Nhập stack từng ghế</button>}
       </div>
       {deep && <p className="warn small">Có stack trên {MAX_UNIFORM}bb: mô hình push/fold (chỉ all-in hoặc fold) kém chính xác khi sâu hơn {MAX_UNIFORM}bb — kết quả chỉ để tham khảo.</p>}
       {c.stackSource === 'uniform' && (

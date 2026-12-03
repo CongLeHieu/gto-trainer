@@ -22,7 +22,14 @@ interface Ctx {
   /** The settings dialog is open (it is modal: page shortcuts must ignore keys meanwhile). */
   dialogOpen: boolean;
   setDialogOpen: (open: boolean) => void;
+  /** Field to focus when the dialog opens (set by openSettings from a tool, e.g. Study's "chưa nhập" link). */
+  dialogFocus?: SettingsFocus;
+  openSettings: (focus?: SettingsFocus) => void;
+  opener: React.MutableRefObject<HTMLElement | null>;
 }
+
+/** A settings field that another tab can open the dialog on. */
+export type SettingsFocus = 'stacks';
 
 const TournamentCtx = createContext<Ctx | null>(null);
 
@@ -31,6 +38,13 @@ export function useTournamentSettings(): TournamentSettings {
   const c = useContext(TournamentCtx);
   if (!c) throw new Error('useTournamentSettings outside TournamentSettingsProvider');
   return c.settings;
+}
+
+/** Opens the settings dialog, optionally focused on one field. */
+export function useOpenSettings(): (focus?: SettingsFocus) => void {
+  const c = useContext(TournamentCtx);
+  if (!c) throw new Error('useOpenSettings outside TournamentSettingsProvider');
+  return c.openSettings;
 }
 
 /** Whether the (modal) tournament settings dialog is open. */
@@ -42,7 +56,14 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
   const [initial] = useState(() => { migrateLegacyCopy(browserStore); return readLocalCopy(browserStore, null); });
   const [settings, setSettings] = useState<TournamentSettings>(() => (initial.kind === 'ok' ? initial.settings : defaultSettings()));
   const [syncVersion, setSyncVersion] = useState(0);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialog, setDialog] = useState<{ open: boolean; focus?: SettingsFocus }>({ open: false });
+  const setDialogOpen = useCallback((open: boolean) => setDialog({ open }), []);
+  // Element that opened the dialog from a tool (gets focus back on close).
+  const opener = useRef<HTMLElement | null>(null);
+  const openSettings = useCallback((focus?: SettingsFocus) => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDialog({ open: true, focus });
+  }, []);
   // Latest local copy of the current owner with its timestamp (the newer of local / account wins on sync).
   const local = useRef<StoredSettings>(initial);
   // Bumped on every local save so a slow sign-in sync never overwrites a newer local choice.
@@ -123,7 +144,10 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
     }
   }, [upload, commitLocal]);
 
-  const value = useMemo(() => ({ settings, save, syncVersion, dialogOpen, setDialogOpen }), [settings, save, syncVersion, dialogOpen]);
+  const value = useMemo(
+    () => ({ settings, save, syncVersion, dialogOpen: dialog.open, dialogFocus: dialog.focus, setDialogOpen, openSettings, opener }),
+    [settings, save, syncVersion, dialog, setDialogOpen, openSettings],
+  );
   return <TournamentCtx.Provider value={value}>{children}</TournamentCtx.Provider>;
 }
 
@@ -142,7 +166,8 @@ function SettingsDialog({ onClose, children }: { onClose: () => void; children: 
 
   useEffect(() => {
     const root = dialogRef.current;
-    root?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    // A field inside may already have taken focus (autoFocus when opened on a specific field).
+    if (!root?.contains(document.activeElement)) root?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { closeRef.current(); return; }
       if (e.key !== 'Tab' || !root) return;
@@ -180,10 +205,17 @@ export function TournamentSettingsButton() {
   const { dialogOpen: open, setDialogOpen } = c;
   const [status, setStatus] = useState('');
   const btnRef = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => { setDialogOpen(false); btnRef.current?.focus(); }, [setDialogOpen]);
+  const { opener } = c;
+  const close = useCallback(() => {
+    setDialogOpen(false);
+    // Back to the control that opened the dialog (a tool's link) if it is still on the page, else the header button.
+    const back = opener.current?.isConnected ? opener.current : btnRef.current;
+    opener.current = null;
+    back?.focus();
+  }, [setDialogOpen, opener]);
   return (
     <>
-      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(''); setDialogOpen(true); }} title="Thiết lập giải đấu"
+      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(''); opener.current = null; setDialogOpen(true); }} title="Thiết lập giải đấu"
         onPointerEnter={loadDrawer} onFocus={loadDrawer}>
         ⚙ {summarize(c.settings)}
       </button>
@@ -194,6 +226,7 @@ export function TournamentSettingsButton() {
             <Suspense fallback={<p className="muted small">Đang tải…</p>}>
               <SettingsDrawer
                 initial={c.settings}
+                focus={c.dialogFocus}
                 syncVersion={c.syncVersion}
                 onSave={async (s) => { close(); setStatus(await c.save(s)); }}
                 onCancel={close}
