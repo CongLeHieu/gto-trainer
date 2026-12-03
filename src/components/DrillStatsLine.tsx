@@ -24,11 +24,17 @@ export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
   );
 }
 
-/** RNG / speed stats (T-B): "Đúng tần suất x/y tay hỗn hợp · Thời gian TB: 3.2 s · Hết giờ: n" (parts with data only). */
+/**
+ * RNG / speed stats (T-B): "Đúng tần suất x/y tay hỗn hợp · Thời gian TB: 3.2 s · Hết giờ: n" (parts with data only).
+ * The mean time of the timed answers is added when untimed answers (replays, no timebank) are mixed in (QA T-B R-4); the
+ * EV lost to timeouts and the EV lost without them when timeouts cost EV (QA T-B P-5: the loss of a hand never played).
+ */
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 export const modesText = (s: DrillStats): string => [
   s.mixedN > 0 && `Đúng tần suất ${s.mixedFollowed}/${s.mixedN} tay hỗn hợp`,
-  s.msN > 0 && `Thời gian TB: ${(s.avgMs / 1000).toFixed(1)} s`,
-  s.timedN > 0 && `Hết giờ: ${s.timeouts}`,
+  s.msN > 0 && `Thời gian TB: ${secs(s.avgMs)}${s.timedMsN > 0 && s.timedMsN < s.msN ? ` (có timebank: ${secs(s.timedAvgMs)})` : ''}`,
+  s.timedN > 0 && `Hết giờ: ${s.timeouts}${s.timeoutLossBb > 0
+    ? ` (mất ${s.timeoutLossBb.toFixed(2)}bb; EV mất không tính hết giờ: ${Math.max(0, s.lossBb - s.timeoutLossBb).toFixed(2)}bb)` : ''}`,
 ].filter(Boolean).join(' · ');
 
 /**

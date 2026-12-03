@@ -1,6 +1,8 @@
 // Compares bench/results/*.json with bench/budgets.json and with the previous round's results.
 // Usage: node bench/check.mjs [round]   — with a round, results are also saved to qa/reports/<round>/bench-results.json
-// Exit code 1 if any budget fails (regressions > 10% vs previous are flagged but do not fail).
+// Exit code 1 if any budget fails (regressions > 10% vs previous are flagged but do not fail). A result within 3% of
+// its budget (above 97% of a max, below 103% of a min) passes with a "near budget" warning (perf T-B F-3), so a
+// shortage shows one round before it fails.
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,19 +33,24 @@ const prev = new Map(prevFile ? read(prevFile).map((r) => [r.id, r.value]) : [])
 
 let failed = 0;
 const rows = [];
+const near = [];
+const NEAR = 0.97;
 for (const r of results) {
   const b = budgets[r.id];
   const limit = b?.max ?? b?.min;
   const ok = b == null ? null : b.max != null ? r.value <= b.max : r.value >= b.min;
   if (ok === false) failed++;
+  const isNear = ok === true && (b.max != null ? r.value > NEAR * b.max : r.value < b.min / NEAR);
+  if (isNear) near.push(`${r.id} (${((100 * r.value) / limit).toFixed(1)}% of ${fmt(limit)})`);
   const p = prev.get(r.id);
   const delta = p != null && p !== 0 ? (r.value - p) / p : null;
   const worse = delta != null && (r.better === 'lower' ? delta > 0.1 : delta < -0.1);
-  rows.push(`| ${r.id} | ${fmt(r.value)} ${r.unit} | ${b ? `${b.max != null ? '≤' : '≥'} ${fmt(limit)}` : 'n/a'} | ${fmt(p)} | ${delta == null ? '—' : `${delta > 0 ? '+' : ''}${(delta * 100).toFixed(1)}%${worse ? ' REGRESSION' : ''}`} | ${ok == null ? '—' : ok ? 'ok' : 'FAIL'} |`);
+  rows.push(`| ${r.id} | ${fmt(r.value)} ${r.unit} | ${b ? `${b.max != null ? '≤' : '≥'} ${fmt(limit)}` : 'n/a'} | ${fmt(p)} | ${delta == null ? '—' : `${delta > 0 ? '+' : ''}${(delta * 100).toFixed(1)}%${worse ? ' REGRESSION' : ''}`} | ${ok == null ? '—' : ok ? (isNear ? 'ok (near budget)' : 'ok') : 'FAIL'} |`);
 }
 const missing = Object.keys(budgets).filter((id) => !budgets[id].pending && !results.some((r) => r.id === id));
 console.log(`| benchmark | value | budget | previous | delta | status |\n|---|---|---|---|---|---|\n${rows.join('\n')}`);
 if (missing.length) console.log(`\nBudgets without a result: ${missing.join(', ')}`);
+if (near.length) console.log(`\nWARNING near budget (> ${Math.round(NEAR * 100)}%): ${near.join(', ')}`);
 console.log(`\nprevious: ${prevFile ?? 'none'}; ${failed} budget failure(s)`);
 if (round) {
   mkdirSync(join(reports, round), { recursive: true });

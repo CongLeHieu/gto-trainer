@@ -7,8 +7,9 @@ import {
   LevelChange, LEVELS, LEVEL_NAME, LevelState, MAX_LEVEL, parseLevelState, WindowEntry,
 } from '../src/lib/drillLevel';
 import { LEVEL_GROUPS, levelGroupOf, replaySpot } from '../src/lib/drillReport';
+import { atLeast } from '../src/lib/drillTimebank';
 import {
-  atLeast, dealRng, drawRoll, isMixed, mixedClasses, PURE_LINE, RNG_MIXED_SHARE, RNG_NOTE, rngAction, rngLine, rngScore, rngThreshold,
+  dealRng, drawRoll, isMixed, mixedClasses, PURE_LINE, RNG_MIXED_SHARE, RNG_NOTE, RNG_RULE, rngAction, rngLine, rngScore, rngThreshold,
 } from '../src/lib/drillRng';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { sitePreset } from '../src/lib/tournament';
@@ -58,24 +59,26 @@ describe('RNG grading', () => {
   const r = report({ A5s: [0.42, 0.04], AA: [1, 5] });
   const a5 = idx('A5s');
   const sc = (a: 'play' | 'fold') => scoreDecision(r, a5, a);
-  it('mixed, following the roll → Best (true EV loss kept)', () => {
+  // QA T-B P-1: the solver frequencies of mixed hands are not converged, so the roll never changes the grade.
+  it('mixed, following the roll → tagged followed, the EV grade as is (true EV loss kept)', () => {
     const fold = sc('fold'); // EV-worse by 0.04bb
     const x = rngScore(r, a5, 77, fold);
-    expect(x.score.grade).toBe('best');
+    expect(x.score).toBe(fold);
+    expect(x.score.grade).toBe('correct');
     expect(x.score.lossBb).toBeCloseTo(0.04, 9);
     expect(x.rng).toEqual({ roll: 77, t: 42, mixed: true, followed: true });
     expect(rngLine(x.rng, 'shove')).toBe('Đúng tần suất: RNG 77 → fold (solver shove 42%)');
   });
-  it('mixed, against the roll → the EV grade but at least Inaccuracy', () => {
+  it('mixed, against the roll → tagged not followed, the EV grade as is (no Inaccuracy floor, QA T-B P-1)', () => {
     const play = sc('play'); // EV-best, but roll 77 ≥ 42 says fold
     expect(play.grade).toBe('best');
     const x = rngScore(r, a5, 77, play);
-    expect(x.score.grade).toBe('inaccuracy');
+    expect(x.score.grade).toBe('best');
     expect(x.score.lossBb).toBe(0);
     expect(x.rng.followed).toBe(false);
     expect(rngLine(x.rng, 'shove')).toBe('Sai tần suất: RNG 77 → nên fold (solver shove 42%)');
     const y = rngScore(r, a5, 3, sc('fold'));
-    expect(y.score.grade).toBe('inaccuracy');
+    expect(y.score.grade).toBe('correct');
     expect(rngLine(y.rng, 'call')).toBe('Sai tần suất: RNG 3 → nên call (solver call 42%)');
     const worse: DrillScore = { ...sc('fold'), grade: 'mistake' };
     expect(rngScore(r, a5, 3, worse).score.grade).toBe('mistake');
@@ -91,6 +94,8 @@ describe('RNG grading', () => {
     const x = rngScore(r, a5, 77, { ...sc('fold'), grade: 'inaccuracy' }, true);
     expect(x.rng.followed).toBe(false);
     expect(x.score.grade).toBe('inaccuracy');
+    // QA T-B P-7: no "Sai tần suất" for a frequency choice that never happened.
+    expect(rngLine(x.rng, 'shove', true)).toBe('RNG 77 → lẽ ra fold (solver shove 42%)');
   });
   it('atLeast', () => {
     expect(atLeast('best', 'inaccuracy')).toBe('inaccuracy');
@@ -99,6 +104,11 @@ describe('RNG grading', () => {
   it('the honest note says Nash push/fold is almost pure', () => {
     expect(RNG_NOTE).toMatch(/gần như thuần/);
     expect(RNG_NOTE).toMatch(/không phải để kiếm thêm EV/);
+    // QA T-B P-2 / P-3: no "every node has mixed hands", the real gap bound, the roll rule.
+    expect(RNG_NOTE).toMatch(/một nửa số node không có tay hỗn hợp/);
+    expect(RNG_NOTE).toMatch(/< 0\.3bb, thường < 0\.05bb/);
+    expect(RNG_NOTE).toMatch(/shove\/call nếu RNG < tần suất solver/);
+    expect(RNG_RULE('call')).toBe('tay hỗn hợp: call nếu RNG < tần suất call của solver (%), ngược lại fold');
   });
 });
 
@@ -135,12 +145,12 @@ describe('levels 3–4', () => {
     expect(levelDesc(3, ['open', 'call'])).toBe('tay sát ngưỡng, cả call, RNG');
     expect(levelDesc(4, ['open'])).toBe(`tay sát ngưỡng, chỉ open shove, RNG, timebank ${LEVEL4_TIMEBANK_S} s`);
   });
-  it('modes: Cấp 1–2 none, Cấp 3 RNG, Cấp 4 RNG + 8 s; Tự chọn = the independent toggles', () => {
+  it('modes: Cấp 1–2 none, Cấp 3 RNG, Cấp 4 RNG + 10 s (QA T-B P-8); Tự chọn = the independent toggles', () => {
     const c = { rng: true, speed: true, secs: 15 };
     expect(levelModes(1, c)).toEqual({ rng: false, timebank: null });
     expect(levelModes(2, c)).toEqual({ rng: false, timebank: null });
     expect(levelModes(3, c)).toEqual({ rng: true, timebank: null });
-    expect(levelModes(4, c)).toEqual({ rng: true, timebank: 8 });
+    expect(levelModes(4, c)).toEqual({ rng: true, timebank: 10 });
     expect(levelModes(null, c)).toEqual({ rng: true, timebank: 15 });
     expect(levelModes(null, { rng: false, speed: true, secs: 5 })).toEqual({ rng: false, timebank: 5 });
     expect(levelModes(null, { rng: true, speed: false, secs: 5 })).toEqual({ rng: true, timebank: null });
@@ -156,17 +166,20 @@ describe('levels 3–4', () => {
     for (let i = 0; i < 4000; i++) if (dealForLevel(r, 3, 0, rand).hard) hard++;
     expect(Math.abs(hard / 4000 - 0.9)).toBeLessThan(0.02);
   });
-  it('gates: same hard-hand thresholds at Cấp 3 / 4; Cấp 4 never promotes; timeouts count as hard', () => {
+  it('gates: same hard-hand thresholds at Cấp 3 / 4 (Cấp 3 → 4 also frequency + speed); Cấp 4 never promotes; timeouts count as hard', () => {
     const e = (good: boolean, x: Partial<WindowEntry> = { h: true }): WindowEntry => ({ g: good ? 'best' : 'inaccuracy', l: 0, s: 1, ...x });
     const run = (good: number, n: number, x?: Partial<WindowEntry>) => Array.from({ length: n }, (_, i) => e(i < good, x));
-    expect(levelGate(3, run(15, 20))).toBe('up');
+    // Cấp 3 → 4 needs ≥ 5 mixed hands with ≥ 70% "Đúng tần suất" and ≥ 10 timed answers with median ≤ 6 s (QA T-B P-4).
+    expect(levelGate(3, run(15, 20))).toBeNull();
+    expect(levelGate(3, run(15, 20, { h: true, f: true, ms: 3000 }))).toBe('up');
     expect(levelGate(3, run(9, 20))).toBe('down');
     // 20 timeouts on clear (not hard) hands: they count, and demote Cấp 4.
     expect(levelGate(4, run(0, 20, { h: false, t: true }))).toBe('down');
     expect(levelGate(4, run(0, 19, { h: false, t: true }))).toBeNull();
     let st: LevelState = { ...defaultLevelState(), level: 3 };
     let change: LevelChange = null;
-    for (let i = 0; i < 20 && !change; i++) ({ state: st, change } = adaptStep(st, { grade: 'best', ev_loss_bb: 0, stake_bb: 1, spot: { level: 3, hard: true } }));
+    const mixed = { roll: 1, t: 40, mixed: true, followed: true };
+    for (let i = 0; i < 20 && !change; i++) ({ state: st, change } = adaptStep(st, { grade: 'best', ev_loss_bb: 0, stake_bb: 1, spot: { level: 3, hard: true, rng: mixed, ms: 2500 } }));
     expect(change).toEqual({ dir: 'up', to: 4 });
     expect(st.level).toBe(4);
     let st4: LevelState = { ...defaultLevelState(), level: 4 };
@@ -179,16 +192,16 @@ describe('levels 3–4', () => {
     expect(t.state.window[0]).toEqual({ g: 'inaccuracy', l: 0.1, s: 0.1, h: false, t: true });
   });
   it('banners', () => {
-    expect(levelBanner({ dir: 'up', to: 3 }, ['open'])).toBe('Lên Cấp 3 — Nâng cao: chế độ RNG — tay hỗn hợp chơi theo tần suất.');
-    expect(levelBanner({ dir: 'up', to: 4 }, ['open'])).toBe('Lên Cấp 4 — Chuyên gia: thêm timebank 8 giây mỗi tay.');
+    expect(levelBanner({ dir: 'up', to: 3 }, ['open'])).toBe('Lên Cấp 3 — Nâng cao: bật chế độ RNG (tay hỗn hợp chơi theo tần suất).');
+    expect(levelBanner({ dir: 'up', to: 4 }, ['open'])).toBe('Lên Cấp 4 — Chuyên gia: thêm timebank 10 giây mỗi tay.');
     expect(levelBanner({ dir: 'down', to: 3 }, ['open'])).toBe('Xuống Cấp 3 — Nâng cao: tắt timebank.');
     expect(levelBanner({ dir: 'down', to: 2 }, ['open'])).toBe('Xuống Cấp 2 — Trung bình: tắt RNG.');
   });
-  it('parseLevelState accepts levels 3–4 and window entries with `t`; rejects a non-boolean `t` and level 5', () => {
+  it('parseLevelState accepts levels 3–4 and window entries with `t`; rejects a non-boolean `t`; clamps level 5 (QA T-B R-2)', () => {
     const ok = { v: 1, level: 4, auto: true, window: [{ g: 'inaccuracy', l: 0.1, s: 0.1, h: false, t: true }] };
     expect(parseLevelState(JSON.stringify(ok))).toEqual(ok);
     expect(parseLevelState(JSON.stringify({ ...ok, level: 3 })).level).toBe(3);
-    expect(parseLevelState(JSON.stringify({ ...ok, level: 5 }))).toEqual(defaultLevelState());
+    expect(parseLevelState(JSON.stringify({ ...ok, level: 5, auto: false }))).toEqual({ v: 1, level: 4, auto: false, window: [] });
     expect(parseLevelState(JSON.stringify({ ...ok, window: [{ g: 'best', l: 0, s: 1, t: 1 }] }))).toEqual(defaultLevelState());
   });
   it('report level groups include Cấp 3 and Cấp 4', () => {

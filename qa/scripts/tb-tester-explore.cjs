@@ -42,7 +42,7 @@ const hist = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) |
 const lastRec = async (page) => (await hist(page)).slice(-1)[0];
 const roll = async (page) => {
   if (!(await page.locator('.dr-rng').count())) return null;
-  const m = (await page.locator('.dr-rng').textContent()).match(/^RNG: (\d+)$/);
+  const m = (await page.locator('.dr-rng').textContent()).match(/^RNG: (\d+) \(tay hỗn hợp: (shove|call) nếu RNG < tần suất \2 của solver/);
   return m ? +m[1] : null;
 };
 const openConfig = async (page) => { if (!(await page.locator('.dr-config').evaluate((d) => d.open))) await page.locator('.dr-config summary').click(); };
@@ -80,7 +80,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
       mixedRecs.push(last);
       const ind = x.roll < x.t ? 'play' : 'fold';
       const act = last.action === 'fold' ? 'fold' : 'play';
-      if ((ind === act) !== x.followed || (x.followed ? last.grade !== 'best' : !BAD.includes(last.grade))) badMixedGrade++;
+      // QA T-B P-1: the roll is only a tag; the grade is the EV grade (Best iff no EV loss).
+      if ((ind === act) !== x.followed || (last.ev_loss_bb === 0 ? last.grade !== 'best' : last.grade === 'best')) badMixedGrade++;
     } else if (x) {
       pure++;
       // pure: followed = action is EV-best = no loss
@@ -145,8 +146,8 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
     await page.waitForSelector('.dr-feedback', { timeout: 15000 });
     const r = await lastRec(page);
     const fb = await page.locator('.dr-feedback').textContent();
-    const ok = r.spot.timeout === true && BAD.includes(r.grade) && Math.abs(r.ev_loss_bb - r.stake_bb) < 1e-6 && r.spot.tb === 5 && r.spot.ms >= 4950 && r.spot.ms <= 5300
-      && /hết giờ, tính/.test(fb) && /Hết giờ — tính như hành động tệ nhất/.test(fb);
+    const ok = r.spot.timeout === true && BAD.includes(r.grade) && Math.abs(r.ev_loss_bb - r.stake_bb) < 1e-6 && r.spot.tb === 5 && r.spot.ms >= 4950 && r.spot.ms <= 5000
+      && /hết giờ, tính/.test(fb) && /Hết giờ: tính như hành động tệ hơn \(theo EV\)/.test(fb) && !/Sai tần suất/.test(fb);
     if (!ok) { toOk = false; info('timeout rec', JSON.stringify({ a: r.action, g: r.grade, l: r.ev_loss_bb, s: r.stake_bb, sp: r.spot })); }
     await nextSpot(page);
   }
@@ -198,7 +199,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
   const added = (await hist(page)).length - nBefore;
   rec('deadline race: exactly one record', added === 1, added);
   info('late answer after the deadline (main thread busy 5.3 s, keydown before a tick)', JSON.stringify({ timeout: late.spot.timeout, ms: late.spot.ms, tb: late.spot.tb, grade: late.grade, action: late.action }));
-  rec('deadline: an answer after the timebank ran out is not graded as in time (ms ≤ tb·1000 or timeout)', late.spot.timeout === true || late.spot.ms <= 5000, `ms=${late.spot.ms} timeout=${late.spot.timeout}`);
+  rec('deadline: an answer after the timebank ran out is a timeout, ms capped at tb·1000 (QA T-B T-2)', late.spot.timeout === true && late.spot.ms <= 5000, `ms=${late.spot.ms} timeout=${late.spot.timeout}`);
   // 3f. near-deadline click with the normal ticker: many trials at ~4.95 s
   let raceDouble = 0, raceLate = 0;
   for (let i = 0; i < 4; i++) {
@@ -277,7 +278,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
   await page.getByLabel('Số ghế').selectOption('6');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);
-  rec('Cấp 4: roll + 8 s timer', (await roll(page)) !== null && /8 giây/.test(await page.locator('[role=timer]').getAttribute('aria-label')));
+  rec('Cấp 4: roll + 10 s timer', (await roll(page)) !== null && /10 giây/.test(await page.locator('[role=timer]').getAttribute('aria-label')));
   b = await runUntilBanner(page, 2, null, true); // let it time out
   rec('Cấp 4 → 3 demotion on a timeout (20th hard decision), banner "tắt timebank"', b === 'Xuống Cấp 3 — Nâng cao: tắt timebank.', b);
   const st4 = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), LEVEL_KEY);
@@ -304,6 +305,15 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
   const timerBox = await page.locator('[role=timer]').boundingBox();
   rec('mobile: timer bar visible within 390px', timerBox && timerBox.x >= 0 && timerBox.x + timerBox.width <= 390, JSON.stringify(timerBox));
   rec('mobile: no horizontal overflow with the timer', (await ov()) <= 0, await ov());
+  // QA T-B T-3: the closed "Độ khó" select shows the whole level name (text width vs the select's content box).
+  const sel = await page.getByLabel('Độ khó').evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const ctx2 = document.createElement('canvas').getContext('2d');
+    ctx2.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const text = el.options[el.selectedIndex].text;
+    return { text, need: ctx2.measureText(text).width, have: el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16 };
+  });
+  rec('mobile: "Độ khó" shows the full level name', sel.text === 'Cấp 4 — Chuyên gia' && sel.need <= sel.have, JSON.stringify(sel));
   await shot(page, 'tb-mobile-timer.png');
   await answer(page);
   rec('mobile: no horizontal overflow with RNG feedback', (await ov()) <= 0, await ov());

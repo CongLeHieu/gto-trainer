@@ -43,7 +43,7 @@ describe('timeout scoring', () => {
     }
   });
   it('feedback line', () => {
-    expect(TIMEOUT_LINE('fold')).toBe('Hết giờ — tính như hành động tệ nhất (fold).');
+    expect(TIMEOUT_LINE('fold')).toBe('Hết giờ: tính như hành động tệ hơn (theo EV): fold.'); // QA T-B P-7
   });
 });
 

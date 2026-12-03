@@ -51,20 +51,23 @@ describe('RNG boundaries', () => {
     expect(drawRoll(() => 0.99999999999)).toBe(99);
     expect(Number.isInteger(drawRoll())).toBe(true);
   });
-  it('mixed hand: following the roll is Best even when the roll says the EV-worse action (true loss kept)', () => {
+  // QA T-B P-1: the roll is an informational tag; the grade stays the EV grade (mixed hands: Correct by frequency).
+  it('mixed hand: following the roll when it says the EV-worse action keeps the EV grade and the true loss', () => {
     const r = report({ A5s: [0.6, -0.05] }); // fold is EV-best by 0.05bb
     const s = scoreDecision(r, idx('A5s'), 'play');
     const out = rngScore(r, idx('A5s'), 10, s); // roll 10 < 60 → play
-    expect(out.score.grade).toBe('best');
+    expect(out.score.grade).toBe(s.grade);
+    expect(['best', 'correct']).toContain(out.score.grade);
     expect(out.score.lossBb).toBeCloseTo(0.05, 9);
     expect(out.rng).toEqual({ roll: 10, t: 60, mixed: true, followed: true });
   });
-  it('mixed hand against the roll on the EV-best action is still at least Inaccuracy', () => {
+  it('mixed hand against the roll on the EV-best action keeps Best (no Inaccuracy floor), tagged "Sai tần suất"', () => {
     const r = report({ A5s: [0.6, -0.05] });
     const s = scoreDecision(r, idx('A5s'), 'fold'); // EV-best, grade best
     expect(s.grade).toBe('best');
     const out = rngScore(r, idx('A5s'), 10, s);
-    expect(out.score.grade).toBe('inaccuracy');
+    expect(out.score.grade).toBe('best');
+    expect(out.rng.followed).toBe(false);
     expect(out.score.lossBb).toBe(0);
     expect(rngLine(out.rng, 'shove')).toBe('Sai tần suất: RNG 10 → nên shove (solver shove 60%)');
   });
@@ -151,12 +154,12 @@ describe('levels 3–4: gates, adaptStep, parsing', () => {
     expect(s.window).toEqual([]);
     expect(levelBanner(change!, ['open'])).toBe('Xuống Cấp 3 — Nâng cao: tắt timebank.');
   });
-  it('Cấp 3: demotion to Cấp 2 ("tắt RNG"), promotion to Cấp 4', () => {
+  it('Cấp 3: demotion to Cấp 2 ("tắt RNG"), promotion to Cấp 4 (with the frequency and speed criteria, QA T-B P-4)', () => {
     const bad = Array.from({ length: 19 }, (): WindowEntry => ({ g: 'mistake', l: 0.5, s: 1, h: true }));
     const d = adaptStep(st(3, bad), recAt(3, 'mistake'));
     expect(d.change).toEqual({ dir: 'down', to: 2 });
     expect(levelBanner(d.change!, ['open'])).toBe('Xuống Cấp 2 — Trung bình: tắt RNG.');
-    const good = Array.from({ length: 19 }, (): WindowEntry => ({ g: 'best', l: 0, s: 1, h: true }));
+    const good = Array.from({ length: 19 }, (): WindowEntry => ({ g: 'best', l: 0, s: 1, h: true, f: true, ms: 2000 }));
     const u = adaptStep(st(3, good), recAt(3, 'best'));
     expect(u.change).toEqual({ dir: 'up', to: 4 });
   });
@@ -171,9 +174,10 @@ describe('levels 3–4: gates, adaptStep, parsing', () => {
     const x = adaptStep(st(4), recAt(3, 'best'));
     expect(x.state.window).toEqual([]);
   });
-  it('parseLevelState: rejects level 0 / 5 / "3" / 3.5; keeps t:false entries', () => {
+  it('parseLevelState: rejects level 0 / "3" / 3.5, clamps 5 to MAX_LEVEL (QA T-B R-2); keeps t:false entries', () => {
     const mk = (level: unknown, window: unknown[] = []) => JSON.stringify({ v: 1, level, auto: true, window });
-    for (const l of [0, 5, '3', 3.5]) expect(parseLevelState(mk(l))).toEqual(defaultLevelState());
+    for (const l of [0, '3', 3.5]) expect(parseLevelState(mk(l))).toEqual(defaultLevelState());
+    expect(parseLevelState(mk(5, [{ g: 'best', l: 0, s: 1 }]))).toEqual({ v: 1, level: 4, auto: true, window: [] });
     const p = parseLevelState(mk(4, [{ g: 'best', l: 0, s: 1, h: true, t: false }]));
     expect(p.level).toBe(4);
     expect(p.window[0]).toEqual({ g: 'best', l: 0, s: 1, h: true, t: false });
@@ -181,7 +185,7 @@ describe('levels 3–4: gates, adaptStep, parsing', () => {
   it('levelModes: Tự chọn with speed off ignores secs; Cấp 4 ignores the custom secs', () => {
     expect(levelModes(null, { rng: false, speed: false, secs: 15 })).toEqual({ rng: false, timebank: null });
     expect(levelModes(null, { rng: true, speed: true, secs: 5 })).toEqual({ rng: true, timebank: 5 });
-    expect(levelModes(4, { rng: false, speed: true, secs: 15 })).toEqual({ rng: true, timebank: 8 });
+    expect(levelModes(4, { rng: false, speed: true, secs: 15 })).toEqual({ rng: true, timebank: 10 });
     expect(levelModes(2, { rng: true, speed: true, secs: 15 })).toEqual({ rng: false, timebank: null });
   });
 });
@@ -210,7 +214,7 @@ describe('RNG dealing (dealModes)', () => {
   // QA T-B: a "Drill lại" replay of an RNG record runs in RNG mode (DrillTab.show → dealModes with modes.rng), and
   // dealModes wraps the replay's dealing in dealRng. At a node with any mixed class, 25% of the replays then deal a
   // random mixed class instead of the replayed hand. The replayed class must always be the hand shown.
-  it('a replay in RNG mode always deals the replayed class (fails: dealRng replaces it 25% of the time)', () => {
+  it('a replay in RNG mode always deals the replayed class (QA T-B T-1: dealRng replaced it 25% of the time)', () => {
     const r = report({ A5s: [0.5, 0.01] }); // one mixed class
     const replayCls = idx('KK');
     const fb = () => ({ ...dealWeighted([replayCls], 1), hard: false });
@@ -218,5 +222,13 @@ describe('RNG dealing (dealModes)', () => {
     const out = dealModes(r, { rng: true, timebank: null }, fb);
     expect(out.roll).toBe(10);
     expect(out.deal.cls).toBe(replayCls);
+  });
+  it('a level-dealt hand in RNG mode still draws from the mixed classes (the same roll of the dice)', () => {
+    const r = report({ A5s: [0.5, 0.01] });
+    const fb = () => ({ ...dealWeighted([idx('KK')], 1), hard: false });
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    const out = dealModes(r, { rng: true, timebank: null }, fb, true);
+    expect(out.deal).toMatchObject({ cls: idx('A5s'), hard: true });
+    expect(out.roll).toBe(10);
   });
 });

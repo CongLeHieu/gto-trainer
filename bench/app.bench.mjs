@@ -176,7 +176,7 @@ async function main() {
       await page.waitForSelector('.dr-report h3', { timeout: 30000 });
       drReport.push((await page.evaluate(() => performance.now())) - tr);
       await page.getByRole('button', { name: 'Đóng báo cáo' }).click();
-      // T-B (T-3): Cấp 4 (RNG + 8 s timebank): TBT over 3 s of countdown and DOM mutations outside the timer bar (the
+      // T-B (T-3): Cấp 4 (RNG + 10 s timebank): TBT over 3 s of countdown and DOM mutations outside the timer bar (the
       // ticks must re-render only the bar). Then back to Cấp 1 for the ICM part.
       await page.getByLabel('Độ khó').selectOption('4');
       await page.locator('body').click({ position: { x: 5, y: 5 } });
@@ -353,7 +353,7 @@ async function main() {
   record({ id: 'app.drill.firstSpot.tbt', value: median(drTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.drill.next', value: median(drNext), unit: 'ms', better: 'lower', note: 'Space → next spot after 3 s on the feedback (pre-solved while answering)' });
   record({ id: 'app.drill.report.open', value: median(drReport), unit: 'ms', better: 'lower', note: 'Báo cáo phiên click → report rendered (SessionReport chunk cold), 1 decision' });
-  record({ id: 'app.drill.timer.tbt', value: median(drTimerTbt), unit: 'ms', better: 'lower', note: 'Cấp 4: total blocking time over 3 s of an 8 s timebank countdown' });
+  record({ id: 'app.drill.timer.tbt', value: median(drTimerTbt), unit: 'ms', better: 'lower', note: 'Cấp 4: total blocking time over 3 s of a 10 s timebank countdown' });
   record({ id: 'app.drill.timer.outsideMutations', value: Math.max(...drTimerOutside), unit: 'count', better: 'lower', note: 'DOM mutations outside the timer bar during 3 s of countdown (ticks re-render only the bar)' });
   record({ id: 'app.drill.next.icm', value: median(drNextIcm), unit: 'ms', better: 'lower', note: '9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)' });
   record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });

@@ -34,11 +34,13 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
     <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
       <p className="dr-grade-line">
         <span className={`dr-grade dr-g-${score.grade}`}>{GRADE_LABELS[score.grade]}</span>{' '}
-        {hand}: {timeout ? <>hết giờ, tính <b>{chosen}</b></> : <>bạn chọn <b>{chosen}</b></>}; tốt nhất là <b>{score.best === 'play' ? word : 'fold'}</b>
+        {hand}: {timeout ? <>hết giờ, tính <b>{chosen}</b></> : <>bạn chọn <b>{chosen}</b></>};{' '}
+        {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
+        {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{score.best === 'play' ? word : 'fold'}</b>
         {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty)}</b></>}
       </p>
       {timeout && <p className="dr-timeout small">{TIMEOUT_LINE(chosen)}</p>}
-      {rng && <p className={`dr-rng-line small${rng.mixed && !rng.followed ? ' warn' : ''}`}>{rngLine(rng, word)}</p>}
+      {rng && <p className={`dr-rng-line small${rng.mixed && !rng.followed && !timeout ? ' warn' : ''}`}>{rngLine(rng, word, !!timeout)}</p>}
       <table className="icm-table small">
         <tbody>
           <tr><td>EV {word}</td><td className="numc">{formatEv(r, score.evPlay, spot.pool)}</td></tr>

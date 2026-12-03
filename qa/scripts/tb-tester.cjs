@@ -44,7 +44,8 @@ const lastRec = async (page) => (await hist(page)).slice(-1)[0];
 const roll = async (page) => {
   if (!(await page.locator('.dr-rng').count())) return null;
   const t = await page.locator('.dr-rng').textContent();
-  const m = t && t.match(/^RNG: (\d+)$/);
+  // QA T-B P-3: the roll rule is shown with the roll, before the answer.
+  const m = t && t.match(/^RNG: (\d+) \(tay hỗn hợp: (shove|call) nếu RNG < tần suất \2 của solver \(%\), ngược lại fold\)$/);
   return m ? +m[1] : null;
 };
 const openConfig = async (page) => {
@@ -59,15 +60,20 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
 
   // ---------------- Levels 3–4 in the select; toggles locked under a level ----------------
   const opts = await page.getByLabel('Độ khó').locator('option').allTextContents();
-  rec('Độ khó lists Cấp 1–4 and Tự chọn', opts.length === 5 && /^Cấp 3 — Nâng cao \(.*RNG\)$/.test(opts[2]) && /^Cấp 4 — Chuyên gia \(.*RNG, timebank 8 s\)$/.test(opts[3]), opts.join(' | '));
+  // QA T-B T-3: short option labels; the details are in the option title and the description line.
+  const titles = await page.getByLabel('Độ khó').locator('option').evaluateAll((os) => os.map((o) => o.title));
+  rec('Độ khó lists Cấp 1–4 and Tự chọn (short labels)', opts.length === 5 && opts[2] === 'Cấp 3 — Nâng cao' && opts[3] === 'Cấp 4 — Chuyên gia'
+    && /RNG$/.test(titles[2]) && /RNG, timebank 10 s$/.test(titles[3]), `${opts.join(' | ')} / ${titles.join(' | ')}`);
   const rngBox = page.getByLabel('Chế độ RNG (tay hỗn hợp chơi theo tần suất)');
   const speedBox = page.getByLabel('Chế độ tốc độ');
   rec('Cấp 1: RNG / speed toggles off and locked', !(await rngBox.isChecked()) && await rngBox.isDisabled() && !(await speedBox.isChecked()) && await speedBox.isDisabled());
   const cfgText = await page.locator('.dr-config').textContent();
-  rec('honest RNG note shown with the toggle', /Push\/fold Nash gần như thuần/.test(cfgText) && /không phải để kiếm thêm EV/.test(cfgText));
+  rec('honest RNG note shown with the toggle (accurate: half the nodes have no mixed hand, < 0.3bb; the roll rule)', /Push\/fold Nash gần như thuần/.test(cfgText)
+    && /không phải để kiếm thêm EV/.test(cfgText) && /một nửa số node không có tay hỗn hợp/.test(cfgText) && /chênh < 0\.3bb/.test(cfgText)
+    && /shove\/call nếu RNG < tần suất solver/.test(cfgText) && /hành động tệ hơn \(theo EV\)/.test(cfgText) && !/tệ nhất/.test(cfgText));
   await page.getByLabel('Độ khó').selectOption('4');
-  rec('Cấp 4: toggles show RNG + speed (locked), timebank 8 s', await rngBox.isChecked() && await speedBox.isChecked() && await rngBox.isDisabled()
-    && (await page.getByLabel('Timebank').inputValue()) === '8' && await page.getByLabel('Timebank').isDisabled());
+  rec('Cấp 4: toggles show RNG + speed (locked), timebank 10 s (QA T-B P-8)', await rngBox.isChecked() && await speedBox.isChecked() && await rngBox.isDisabled()
+    && (await page.getByLabel('Timebank').inputValue()) === '10' && await page.getByLabel('Timebank').isDisabled());
   await page.getByLabel('Độ khó').selectOption('custom');
   rec('Tự chọn: toggles editable, timebank select disabled until speed mode is on', !(await rngBox.isDisabled()) && !(await speedBox.isDisabled()) && await page.getByLabel('Timebank').isDisabled());
   const tbOpts = await page.getByLabel('Timebank').locator('option').allTextContents();
@@ -95,14 +101,15 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
       const indicated = x.roll < x.t ? 'play' : 'fold';
       const followed = indicated === 'fold'; // we always answer fold
       if (x.followed !== followed) okRecords = false;
-      if (followed ? last.grade !== 'best' : !BAD.includes(last.grade)) { okGrades = false; info('mixed grade', `${last.grade} ${JSON.stringify(x)}`); }
+      // QA T-B P-1: the EV grade whatever the roll (no Best bonus, no Inaccuracy floor).
+      if (last.ev_loss_bb === 0 ? last.grade !== 'best' : last.grade === 'best') { okGrades = false; info('mixed grade', `${last.grade} ${last.ev_loss_bb} ${JSON.stringify(x)}`); }
       const word = last.node === 'open' ? 'shove' : 'call';
       const line = followed ? `Đúng tần suất: RNG ${x.roll} → fold (solver ${word} ${x.t}%)` : `Sai tần suất: RNG ${x.roll} → nên ${word} (solver ${word} ${x.t}%)`;
       if (!fb.includes(line)) { okLines = false; info('mixed line', fb.slice(0, 300)); }
       if (x.t < 10 || x.t > 90) okRecords = false;
     } else if (x) {
       pureSeen++;
-      if (!fb.includes('Tay thuần — RNG không đổi hành động')) okLines = false;
+      if (!fb.includes('Tay thuần (RNG không áp dụng)')) okLines = false;
     }
     await nextSpot(page);
   }
@@ -110,7 +117,7 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   rec('RNG records: spot.rng.roll = the shown roll, ms integer, no timeout / tb', okRecords);
   rec(`feedback lines: mixed "Đúng/Sai tần suất …", pure "Tay thuần …" (mixed ${mixedSeen}, pure ${pureSeen})`, okLines && pureSeen > 0);
   rec('mixed hands seen (25% of deals come from mixed classes)', mixedSeen > 0, mixedSeen);
-  rec('mixed grading: following the roll = Best, against = at least Inaccuracy', okGrades);
+  rec('mixed grading: the EV grade, the roll is only the "Đúng/Sai tần suất" tag', okGrades);
   const ses = await session(page);
   rec('session panel: "Đúng tần suất x/y tay hỗn hợp" and "Thời gian TB"', (mixedSeen === 0 || /Đúng tần suất \d+\/\d+ tay hỗn hợp/.test(ses)) && /Thời gian TB: \d+\.\d s/.test(ses), ses.slice(0, 300));
   rec('no "Hết giờ" stat without speed mode', !/Hết giờ/.test(ses));
@@ -157,11 +164,11 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   await page.waitForSelector('.dr-feedback', { timeout: 15000 });
   const fbT = await page.locator('.dr-feedback').textContent();
   const tRec = await lastRec(page);
-  rec('timeout: feedback "Hết giờ — tính như hành động tệ nhất (…)."', /Hết giờ — tính như hành động tệ nhất \((shove|call|fold)\)\./.test(fbT), fbT.slice(0, 200));
+  rec('timeout: feedback "Hết giờ: tính như hành động tệ hơn (theo EV): …."', /Hết giờ: tính như hành động tệ hơn \(theo EV\): (shove|call|fold)\./.test(fbT) && !/Sai tần suất/.test(fbT), fbT.slice(0, 200));
   rec('timeout: grade at least Inaccuracy', BAD.includes(tRec.grade), tRec.grade);
-  rec('timeout record: spot.timeout, tb 5, ms ≈ 5000 (pauses excluded), action column = the recorded action',
-    tRec.spot.timeout === true && tRec.spot.tb === 5 && tRec.spot.ms >= 4900 && tRec.spot.ms <= 5300 && ['shove', 'call', 'fold'].includes(tRec.action)
-      && fbT.includes(`(${tRec.action === 'fold' ? 'fold' : tRec.action})`), JSON.stringify({ a: tRec.action, ms: tRec.spot.ms }));
+  rec('timeout record: spot.timeout, tb 5, ms ≈ 5000 (pauses excluded, capped at the timebank), action column = the recorded action',
+    tRec.spot.timeout === true && tRec.spot.tb === 5 && tRec.spot.ms >= 4900 && tRec.spot.ms <= 5000 && ['shove', 'call', 'fold'].includes(tRec.action)
+      && fbT.includes(`(theo EV): ${tRec.action}.`), JSON.stringify({ a: tRec.action, ms: tRec.spot.ms }));
   rec('timer bar hidden after the answer', (await timer.count()) === 0);
   rec('session panel: "Hết giờ: 1"', /Hết giờ: 1/.test(await session(page)), (await session(page)).slice(0, 300));
   // Answer in time: no timeout.
@@ -207,21 +214,39 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   await answer(page);
   let r3 = await lastRec(page);
   rec('Cấp 3 record: level 3, spot.rng', r3.spot.level === 3 && typeof r3.spot.rng?.roll === 'number');
-  rec('Cấp 3 progress line shows the promotion rule', /Cấp 3 · 1\/30 .*Lên cấp nếu ≥ 75% sau 20 tay khó\./.test(await session(page)), (await session(page)).slice(0, 200));
+  rec('Cấp 3 progress line shows the promotion rule (hard hands + frequency + speed, QA T-B P-4)',
+    /Cấp 3 · 1\/30 .*Đúng tần suất \d+\/\d+ tay hỗn hợp · thời gian trung vị [\d.]+ s\. Lên cấp nếu ≥ 75% sau 20 tay khó, Đúng tần suất ≥ 70% trên ≥ 5 tay hỗn hợp và thời gian trung vị ≤ 6\.0 s\./
+      .test(await session(page)), (await session(page)).slice(0, 400));
   await page.getByLabel('Độ khó').selectOption('4');
   await nextSpot(page);
-  rec('Cấp 4: RNG roll and an 8 s timer', (await roll(page)) !== null && /Timebank 8 giây/.test(await page.locator('[role=timer]').getAttribute('aria-label')));
+  rec('Cấp 4: RNG roll and a 10 s timer', (await roll(page)) !== null && /Timebank 10 giây/.test(await page.locator('[role=timer]').getAttribute('aria-label')));
   await answer(page);
   const r4 = await lastRec(page);
-  rec('Cấp 4 record: level 4, tb 8, rng', r4.spot.level === 4 && r4.spot.tb === 8 && !!r4.spot.rng);
+  rec('Cấp 4 record: level 4, tb 10, rng', r4.spot.level === 4 && r4.spot.tb === 10 && !!r4.spot.rng);
   const s4 = await session(page);
-  rec('Cấp 4 is the top level; no promotion rule', /Cấp 4 là cấp cao nhất\./.test(s4) && !/Lên cấp nếu/.test(s4), s4.slice(0, 250));
+  rec('Cấp 4 is the top level; no promotion rule; timeout demotion rule (QA T-B P-5)', /Cấp 4 là cấp cao nhất\./.test(s4) && !/Lên cấp nếu/.test(s4)
+    && /hoặc hết giờ ≥ 20% sau 20 quyết định\./.test(s4), s4.slice(0, 300));
   await page.reload();
   await page.waitForSelector('h2');
   rec('reload keeps Cấp 4', (await page.getByLabel('Độ khó').inputValue()) === '4');
-  // Seeded window: 19 hard Best at Cấp 3 → the 20th good hard answer promotes to Cấp 4 (heuristic gate as Cấp 2).
+  // Seeded window: 19 hard Best at Cấp 3 → the 20th good hard answer promotes to Cấp 4 only when the window also has
+  // ≥ 5 mixed hands with ≥ 70% "Đúng tần suất" and a median decision time ≤ 6 s (QA T-B P-4). First without them: no
+  // promotion; then with them.
   await ctx.close();
-  ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: JSON.stringify({ v: 1, level: 3, auto: true, window: Array.from({ length: 19 }, () => ({ g: 'best', l: 0, s: 1, h: true })) }) }));
+  const hard19 = (extra) => Array.from({ length: 19 }, (_, i) => ({ g: 'best', l: 0, s: 1, h: true, ...extra(i) }));
+  ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: JSON.stringify({ v: 1, level: 3, auto: true, window: hard19(() => ({ ms: 2000 })) }) }));
+  await page.getByLabel('Số ghế').selectOption('6');
+  await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
+  await spotReady(page);
+  let early = false;
+  for (let i = 0; i < 4; i++) {
+    await answer(page);
+    if (await page.locator('.dr-level-banner').count()) { early = true; break; }
+    await nextSpot(page);
+  }
+  rec('Cấp 3 → 4: no promotion on the hard-hand gate alone (no mixed hands followed)', !early);
+  await ctx.close();
+  ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: JSON.stringify({ v: 1, level: 3, auto: true, window: hard19((i) => ({ ms: 2000, ...(i < 8 ? { f: true } : {}) })) }) }));
   await page.getByLabel('Số ghế').selectOption('6');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);
@@ -229,10 +254,10 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   for (let i = 0; i < 12 && !promoted; i++) {
     await answer(page);
     const b = await page.locator('.dr-level-banner').textContent().catch(() => '');
-    if (b) { promoted = b === 'Lên Cấp 4 — Chuyên gia: thêm timebank 8 giây mỗi tay.'; info('banner', b); break; }
+    if (b) { promoted = b === 'Lên Cấp 4 — Chuyên gia: thêm timebank 10 giây mỗi tay.'; info('banner', b); break; }
     await nextSpot(page);
   }
-  rec('Cấp 3 → 4 promotion on a good hard answer with ≥ 75% over 20 hard', promoted);
+  rec('Cấp 3 → 4 promotion on a good hard answer with ≥ 75% over 20 hard, frequency and speed met', promoted);
   await ctx.close();
 
   rec('no console / page errors', errors.length === 0, errors.join(' | '));

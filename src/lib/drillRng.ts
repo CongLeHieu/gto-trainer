@@ -3,15 +3,19 @@
 // A roll 0–99 (uniform) is drawn when a hand is shown and displayed for EVERY hand, so its presence does not tell which
 // hands are mixed. A hand is mixed iff the solver plays it between MIXED_MIN and 1 − MIXED_MIN of the time AND its EV
 // gap |EV(play) − EV(fold)| is below the Inaccuracy limit (bb of the hero's stack): a 10–90% frequency with a real EV gap
-// is a non-converged solver frequency, not a mix. Threshold T = round(100 · freq); the roll says play iff roll < T.
+// is a non-converged solver frequency, not a mix. Threshold T = round(100 · freq); the roll says play iff roll < T
+// (RNG_RULE, shown with the roll before the answer, QA T-B P-3).
 //
-// Grading of a mixed hand: following the roll is Best; against the roll it is the EV grade but at least Inaccuracy (the
-// recorded EV loss stays the true, tiny one, so EV accuracy is unchanged). Pure hands are graded exactly as without RNG.
+// Grading (QA T-B P-1): every hand keeps its EV grade. The drill's solve (STUDY_SOLVE) leaves the frequencies of these
+// near-indifferent hands far from converged (QA measured |Δfreq| median 0.10 and 14 of 26 mixed classes flipping or
+// turning pure against a 10× tighter solve), so following the roll or not is only an informational tag
+// ("Đúng / Sai tần suất") and the "Đúng tần suất x/y" stat; Cấp 3 → 4 gates on that stat (drillLevel.ts). A
+// stability-aware mixed test (frequency at an intermediate solver checkpoint vs the final one, P-1 option c) would need
+// a snapshot inside the CFR+ loop and a new result field through the worker and its caches: not done (BACKLOG).
 //
-// Honest limit (RNG_NOTE): push/fold Nash is almost pure. Each node has only a few classes near the threshold, the EV of
-// the two actions there differs by < 0.05bb, and the solver frequencies carry convergence error. RNG trains frequency
-// discipline, it does not win EV.
-import { DrillAction, DrillGrade, DrillScore, GRADE_LIMITS, GRADES, heroDiffBb } from './drill';
+// Honest limit (RNG_NOTE): push/fold Nash is almost pure; about half of the nodes have no mixed class, the others
+// usually 1–3, with an EV gap below 0.3bb (usually < 0.05bb). RNG trains frequency discipline, it does not win EV.
+import { DrillAction, DrillScore, GRADE_LIMITS, heroDiffBb } from './drill';
 import type { StudyReport } from './study';
 import { Dealt, dealWeighted } from './trainer';
 
@@ -20,8 +24,13 @@ export const MIXED_MIN = 0.1;
 /** Share of the deals drawn from the mixed classes in RNG mode (when the node has any). */
 export const RNG_MIXED_SHARE = 0.25;
 
-export const RNG_NOTE = 'Push/fold Nash gần như thuần: mỗi node chỉ vài tay sát ngưỡng là hỗn hợp, EV hai hành động ở đó chênh < 0.05bb, và tần suất solver có sai số hội tụ. RNG ở đây để luyện kỷ luật tần suất, không phải để kiếm thêm EV.';
-export const PURE_LINE = 'Tay thuần — RNG không đổi hành động';
+/** The roll rule (`word`: shove / call), stated before the answer (QA T-B P-3). */
+export const RNG_RULE = (word: string): string => `tay hỗn hợp: ${word} nếu RNG < tần suất ${word} của solver (%), ngược lại fold`;
+export const RNG_NOTE = 'Push/fold Nash gần như thuần: khoảng một nửa số node không có tay hỗn hợp nào, các node còn lại thường chỉ 1–3 tay. '
+  + 'EV hai hành động ở đó gần như bằng nhau (chênh < 0.3bb, thường < 0.05bb), và tần suất solver của các tay này chưa hội tụ hẳn (có thể lệch '
+  + 'vài chục %), nên mọi tay vẫn chấm theo EV; Đúng / Sai tần suất chỉ để tham khảo. Tay hỗn hợp: shove/call nếu RNG < tần suất solver (%), '
+  + 'ngược lại fold. RNG ở đây để luyện kỷ luật tần suất, không phải để kiếm thêm EV.';
+export const PURE_LINE = 'Tay thuần (RNG không áp dụng)';
 
 type MixReport = Pick<StudyReport, 'freq' | 'diffBb'> & Partial<Pick<StudyReport, 'chipValue' | 'heroChipValue' | 'mode'>>;
 
@@ -60,27 +69,27 @@ export function dealRng(r: MixReport, fallback: () => Dealt, rand: () => number 
 /** What is stored in `spot.rng`: roll, threshold, mixed, followed (pure hands: followed = the action is EV-best). */
 export interface RngInfo { roll: number; t: number; mixed: boolean; followed: boolean }
 
-/** The grade `g` but at least `floor` (GRADES order: best < correct < inaccuracy < mistake < blunder). */
-export const atLeast = (g: DrillGrade, floor: DrillGrade): DrillGrade => (GRADES.indexOf(g) >= GRADES.indexOf(floor) ? g : floor);
-
 /**
- * RNG grading of a scored answer for class `cls` with `roll`. Mixed: followed → Best, against → at least Inaccuracy
- * (lossBb / stakeBb untouched). Pure: the score as is (followed = the score's action is the EV-best one). `timeout`:
- * no answer was given, so a mixed hand counts as not followed (the timeout's own grade already is ≥ Inaccuracy).
+ * RNG tag of a scored answer for class `cls` with `roll` (QA T-B P-1: the score, grade included, is returned as is).
+ * Mixed: followed = the action is the one the roll indicates. Pure: followed = the action is the EV-best one. `timeout`:
+ * no answer was given, so it is never followed.
  */
 export function rngScore(r: MixReport, cls: number, roll: number, s: DrillScore, timeout = false): { score: DrillScore; rng: RngInfo } {
   const t = rngThreshold(r.freq[cls]);
-  if (!isMixed(r, cls)) return { score: s, rng: { roll, t, mixed: false, followed: !timeout && s.action === s.best } };
-  const followed = !timeout && s.action === rngAction(roll, t);
-  return { score: { ...s, grade: followed ? 'best' : atLeast(s.grade, 'inaccuracy') }, rng: { roll, t, mixed: true, followed } };
+  const mixed = isMixed(r, cls);
+  const followed = !timeout && s.action === (mixed ? rngAction(roll, t) : s.best);
+  return { score: s, rng: { roll, t, mixed, followed } };
 }
 
 /**
  * Feedback line of an RNG answer (`word`: shove / call). Mixed followed: "Đúng tần suất: RNG 37 → shove (solver shove
- * 42%)"; against: "Sai tần suất: RNG 37 → nên shove (solver shove 42%)"; pure: PURE_LINE.
+ * 42%)"; against: "Sai tần suất: RNG 37 → nên shove (…)"; timed out (QA T-B P-7: no frequency choice was made):
+ * "RNG 37 → lẽ ra shove (…)"; pure: PURE_LINE.
  */
-export function rngLine(x: RngInfo, word: string): string {
+export function rngLine(x: RngInfo, word: string, timeout = false): string {
   if (!x.mixed) return PURE_LINE;
   const act = rngAction(x.roll, x.t) === 'play' ? word : 'fold';
-  return x.followed ? `Đúng tần suất: RNG ${x.roll} → ${act} (solver ${word} ${x.t}%)` : `Sai tần suất: RNG ${x.roll} → nên ${act} (solver ${word} ${x.t}%)`;
+  const sol = `(solver ${word} ${x.t}%)`;
+  if (timeout) return `RNG ${x.roll} → lẽ ra ${act} ${sol}`;
+  return x.followed ? `Đúng tần suất: RNG ${x.roll} → ${act} ${sol}` : `Sai tần suất: RNG ${x.roll} → nên ${act} ${sol}`;
 }

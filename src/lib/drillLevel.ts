@@ -6,15 +6,21 @@
 //                    line), shove-side and fold-side hands 50/50 (QA T-A P-2 / P-3)
 //   Cấp 2 Trung bình the config's node types; 80% of deals from the hard (boundary / near-EV-tie) hands
 //   Cấp 3 Nâng cao   Cấp 2 + RNG mode (drillRng.ts: 25% of deals from the mixed classes) and 90% hard deals
-//   Cấp 4 Chuyên gia Cấp 3 + an 8 s timebank (drillTimebank.ts)
+//   Cấp 4 Chuyên gia Cấp 3 + a 10 s timebank (drillTimebank.ts; 10 s, not 8: each hand is a new table to read, QA T-B P-8)
 // Under Tự chọn, RNG and the timebank are the user's own toggles (levelModes).
 //
 // Adaptive promotion / demotion (adaptStep) over the last LEVEL_WINDOW decisions answered at the current level. Cấp 1
 // gates on Best/Correct % and EV accuracy over every decision; Cấp 2+ on Best/Correct % over the HARD-dealt decisions
 // only (QA T-A P-1: the EV-weighted accuracy is driven by the few random big-stake deals and barely measures the hard
-// hands the level is about). The same gate and thresholds hold at Cấp 3 and 4: there a mixed hand answered against the
-// roll is ≥ Inaccuracy (not good), and a timeout counts as a hard decision whatever was dealt (it is never good; the
-// speed is what Cấp 4 tests). Pure module (no UI imports).
+// hands the level is about). The same hard-hand gate holds at Cấp 3 and 4 (a timeout counts as a hard decision whatever
+// was dealt: it is never good). Cấp 3 → 4 also needs what the two levels add (QA T-B P-4): "Đúng tần suất" on the mixed
+// hands (RNG grading is EV only, QA T-B P-1, so the hard gate alone does not test it) and decision speed (median
+// decision time well under Cấp 4's timebank). Cấp 4 also demotes on timeouts alone (QA T-B P-5). Pure module (no UI
+// imports).
+//
+// Stored state compatibility (QA T-B R-2): a level above MAX_LEVEL (written by a newer build) is clamped to MAX_LEVEL
+// instead of resetting the state. Builds before T-B do not know levels 3–4: rolling T-B back resets those users to the
+// default Cấp 1 (Tự động on, empty window) on their next visit, and re-shipping does not restore their level.
 import {
   DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, drillStats, GRADES, hardClasses, heroDiffBb,
 } from './drill';
@@ -31,8 +37,8 @@ export const MAX_LEVEL: DrillLevel = LEVELS[LEVELS.length - 1];
 /** Name of a level ("Cấp 1 — Cơ bản"). */
 export const LEVEL_NAME: Record<DrillLevel, string> = { 1: 'Cấp 1 — Cơ bản', 2: 'Cấp 2 — Trung bình', 3: 'Cấp 3 — Nâng cao', 4: 'Cấp 4 — Chuyên gia' };
 
-/** Cấp 4's timebank (seconds). */
-export const LEVEL4_TIMEBANK_S = 8;
+/** Cấp 4's timebank (seconds; QA T-B P-8: 10 s, the time includes reading a new table). */
+export const LEVEL4_TIMEBANK_S = 10;
 
 /** Practice modes of a hand: RNG (T-5) and the timebank in seconds (T-3; null = none). */
 export interface DrillModes { rng: boolean; timebank: number | null }
@@ -57,8 +63,11 @@ export function levelDesc(level: DrillLevel, nodes: readonly DrillNodeType[]): s
   return `${base}, RNG${level === 4 ? `, timebank ${LEVEL4_TIMEBANK_S} s` : ''}`;
 }
 
-/** Option label of the "Độ khó" select: the name, and in brackets what the level decides. */
-export const levelLabel = (level: DrillLevel, nodes: readonly DrillNodeType[]): string => `${LEVEL_NAME[level]} (${levelDesc(level, nodes)})`;
+/**
+ * Option label of the "Độ khó" select: the name only (QA T-B T-3: readable in the closed select at 390px); what the
+ * level decides is the description line (levelDesc) under the config.
+ */
+export const levelLabel = (level: DrillLevel): string => LEVEL_NAME[level];
 
 /** Level change after an answer: direction and the new level (QA T-A R-7: the copy comes from the target level). */
 export type LevelChange = { dir: 'up' | 'down'; to: DrillLevel } | null;
@@ -70,7 +79,7 @@ export function levelBanner(change: NonNullable<LevelChange>, nodes: readonly Dr
     return `Xuống ${name}${change.to === 1 ? ': luyện lại các tay rõ ràng trước đã' : change.to === 2 ? ': tắt RNG' : change.to === 3 ? ': tắt timebank' : ''}.`;
   }
   if (change.to === 2) return `Lên ${name}: tay sát ngưỡng hơn${nodes.includes('call') ? ' và có cả call vs shove' : ''}.`;
-  if (change.to === 3) return `Lên ${name}: chế độ RNG — tay hỗn hợp chơi theo tần suất.`;
+  if (change.to === 3) return `Lên ${name}: bật chế độ RNG (tay hỗn hợp chơi theo tần suất).`;
   if (change.to === 4) return `Lên ${name}: thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay.`;
   return `Lên ${name}.`;
 }
@@ -104,6 +113,20 @@ export const DEMOTE_MIN_N = 20;
 export const DEMOTE_GOOD = 50;
 export const PROMOTE_HARD_MIN_N = 20;
 export const PROMOTE_HARD_GOOD = 75;
+/**
+ * Cấp 3 → 4 also needs (QA T-B P-4): at least PROMOTE_MIXED_MIN_N mixed hands in the window with "Đúng tần suất" ≥
+ * PROMOTE_FOLLOW %, and at least PROMOTE_MS_MIN_N timed answers (the Cấp 3 stopwatch) with a median decision time ≤
+ * PROMOTE_MEDIAN_MS. About 15% of Cấp 3 deals are mixed, so 5 is what a 30-decision window usually holds (8 would need
+ * ~50 decisions). The median limit is 60% of Cấp 4's timebank, so a player promoted on it does not time out 20% of the
+ * hands and fall straight back (DEMOTE_TIMEOUT_PCT).
+ */
+export const PROMOTE_MIXED_MIN_N = 5;
+export const PROMOTE_FOLLOW = 70;
+export const PROMOTE_MS_MIN_N = 10;
+export const PROMOTE_MEDIAN_MS = LEVEL4_TIMEBANK_S * 600;
+/** Cấp 4 → 3 on timeouts alone (QA T-B P-5): ≥ DEMOTE_TIMEOUT_PCT % of at least DEMOTE_TIMEOUT_MIN_N decisions timed out. */
+export const DEMOTE_TIMEOUT_MIN_N = 20;
+export const DEMOTE_TIMEOUT_PCT = 20;
 
 /**
  * The config the drill runs with at a level: Tự chọn = the config itself; Cấp 1 = open shove only; Cấp 2+ = the hard
@@ -187,9 +210,10 @@ export function levelConfigErrors(draft: DrillConfig, level: DrillLevel | null, 
 
 /**
  * One counted decision in the window: grade, EV lost and EV at stake (bb); `h`: dealt from the hard classes (QA T-A
- * P-1; absent in states stored before it = not hard); `t`: a timeout (T-3; counted as a hard decision by the gate).
+ * P-1; absent in states stored before it = not hard); `t`: a timeout (T-3; counted as a hard decision by the gate);
+ * `f`: a mixed hand (RNG mode), whether the answer followed the roll; `ms`: the decision time (QA T-B P-4).
  */
-export interface WindowEntry { g: DrillGrade; l: number; s: number; h?: boolean; t?: boolean }
+export interface WindowEntry { g: DrillGrade; l: number; s: number; h?: boolean; t?: boolean; f?: boolean; ms?: number }
 
 /** Stored level state (localStorage `gto.drillLevel:<uid|anon>`). */
 export interface LevelState {
@@ -204,23 +228,44 @@ export const defaultLevelState = (): LevelState => ({ v: 1, level: 1, auto: true
 
 export const levelKey = (uid: string | undefined | null): string => `gto.drillLevel:${uid || 'anon'}`;
 
+/** Median of a non-empty list (NaN when empty). */
+function median(xs: number[]): number {
+  if (!xs.length) return NaN;
+  const a = [...xs].sort((x, y) => x - y), m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
 /**
  * Window aggregates (same definitions as the session panel); `hardN` / `hardGood` count the entries with `h` or `t` (a
- * timeout is a hard decision for the gate), `timeouts` the ones with `t`.
+ * timeout is a hard decision for the gate), `timeouts` the ones with `t`, `mixedN` / `mixedFollowed` the ones with `f`,
+ * `msN` / `medianMs` the ones with `ms`.
  */
-export const windowStats = (w: readonly WindowEntry[]) =>
-  drillStats(w.map((e) => ({ grade: e.g, ev_loss_bb: e.l, stake_bb: e.s, ev_loss_icm: null, spot: { hard: e.h === true || e.t === true, timeout: e.t === true } })));
+export function windowStats(w: readonly WindowEntry[]) {
+  const s = drillStats(w.map((e) => ({
+    grade: e.g, ev_loss_bb: e.l, stake_bb: e.s, ev_loss_icm: null,
+    spot: { hard: e.h === true || e.t === true, timeout: e.t === true, rng: e.f === undefined ? undefined : { mixed: true, followed: e.f }, ms: e.ms },
+  })));
+  return { ...s, medianMs: median(w.flatMap((e) => (e.ms === undefined ? [] : [e.ms]))) };
+}
+
+/** Cấp 3 → 4's own criteria (QA T-B P-4): "Đúng tần suất" on the mixed hands and the median decision time. */
+export function level3Ready(s: ReturnType<typeof windowStats>): boolean {
+  return s.mixedN >= PROMOTE_MIXED_MIN_N && 100 * s.mixedFollowed >= PROMOTE_FOLLOW * s.mixedN
+    && s.msN >= PROMOTE_MS_MIN_N && s.medianMs <= PROMOTE_MEDIAN_MS;
+}
 
 /**
  * The level the window calls for, before the MAX_LEVEL / Cấp 1 bounds: 'down', 'up' or null. Cấp 1: promote on every
  * decision (n, Best/Correct %, EV accuracy; it never demotes). Cấp 2+: hard-dealt decisions and timeouts only,
- * Best/Correct % (same thresholds at Cấp 2, 3 and 4; heuristics, see above).
+ * Best/Correct % (same thresholds at Cấp 2, 3 and 4); Cấp 3 → 4 also needs level3Ready; Cấp 4 also demotes on the
+ * timeout share. Heuristics, see above.
  */
 export function levelGate(level: DrillLevel, window: readonly WindowEntry[]): 'up' | 'down' | null {
   const s = windowStats(window);
   if (level === 1) return s.n >= PROMOTE_MIN_N && s.goodPct >= PROMOTE_GOOD && s.accuracy >= PROMOTE_ACC ? 'up' : null;
   if (s.hardN >= DEMOTE_MIN_N && s.hardGoodPct < DEMOTE_GOOD) return 'down';
-  if (s.hardN >= PROMOTE_HARD_MIN_N && s.hardGoodPct >= PROMOTE_HARD_GOOD) return 'up';
+  if (level === 4 && s.n >= DEMOTE_TIMEOUT_MIN_N && 100 * s.timeouts >= DEMOTE_TIMEOUT_PCT * s.n) return 'down';
+  if (s.hardN >= PROMOTE_HARD_MIN_N && s.hardGoodPct >= PROMOTE_HARD_GOOD && (level !== 3 || level3Ready(s))) return 'up';
   return null;
 }
 
@@ -231,11 +276,18 @@ export function levelGate(level: DrillLevel, window: readonly WindowEntry[]): 'u
  */
 export function adaptStep(
   state: LevelState,
-  rec: Pick<DrillRecord, 'grade' | 'ev_loss_bb' | 'stake_bb'> & { spot: { level?: unknown; replay?: unknown; hard?: unknown; timeout?: unknown } },
+  rec: Pick<DrillRecord, 'grade' | 'ev_loss_bb' | 'stake_bb'> & {
+    spot: { level?: unknown; replay?: unknown; hard?: unknown; timeout?: unknown; rng?: unknown; ms?: unknown };
+  },
 ): { state: LevelState; change: LevelChange } {
   const level = state.level;
-  if (level === null || rec.spot.replay === true || rec.spot.level !== level) return { state, change: null };
-  const entry: WindowEntry = { g: rec.grade, l: rec.ev_loss_bb, s: rec.stake_bb, h: rec.spot.hard === true, ...(rec.spot.timeout === true ? { t: true } : {}) };
+  const sp = rec.spot;
+  if (level === null || sp.replay === true || sp.level !== level) return { state, change: null };
+  const entry: WindowEntry = {
+    g: rec.grade, l: rec.ev_loss_bb, s: rec.stake_bb, h: sp.hard === true, ...(sp.timeout === true ? { t: true } : {}),
+    ...(isObject(sp.rng) && sp.rng.mixed === true ? { f: sp.rng.followed === true } : {}),
+    ...(isNum(sp.ms) && sp.ms >= 0 ? { ms: sp.ms } : {}),
+  };
   const window = [...state.window, entry].slice(-LEVEL_WINDOW);
   if (!state.auto) return { state: { ...state, window }, change: null };
   const gate = levelGate(level, window);
@@ -246,13 +298,16 @@ export function adaptStep(
   return { state: { ...state, window }, change: null };
 }
 
+const optBool = (x: unknown): boolean => x === undefined || typeof x === 'boolean';
 const okEntry = (e: unknown): e is WindowEntry => isObject(e) && GRADES.includes(e.g as DrillGrade)
-  && isNum(e.l) && e.l >= 0 && isNum(e.s) && e.s >= 0 && (e.h === undefined || typeof e.h === 'boolean') && (e.t === undefined || typeof e.t === 'boolean');
+  && isNum(e.l) && e.l >= 0 && isNum(e.s) && e.s >= 0 && optBool(e.h) && optBool(e.t) && optBool(e.f) && (e.ms === undefined || (isNum(e.ms) && e.ms >= 0));
 
 /**
- * The stored level state (untrusted JSON). Malformed JSON, unknown versions, levels above MAX_LEVEL, a bad window entry
- * (unknown grade, non-finite or negative numbers, a non-boolean `h` / `t`) → the default. Entries without `h` (stored
- * before QA T-A P-1) are kept as not hard. The window is trimmed to its last LEVEL_WINDOW entries.
+ * The stored level state (untrusted JSON). Malformed JSON, unknown versions, a level that is not null or an integer ≥ 1,
+ * a bad window entry (unknown grade, non-finite or negative numbers, a non-boolean `h` / `t` / `f`) → the default. A
+ * level above MAX_LEVEL (a newer build's) is clamped to MAX_LEVEL, keeping Tự động, with an empty window (its entries
+ * were answered at that other level; QA T-B R-2). Entries without `h` (stored before QA T-A P-1) are kept as not hard.
+ * The window is trimmed to its last LEVEL_WINDOW entries.
  */
 export function parseLevelState(raw: string | null): LevelState {
   if (!raw) return defaultLevelState();
@@ -260,7 +315,11 @@ export function parseLevelState(raw: string | null): LevelState {
   try { x = JSON.parse(raw); } catch { return defaultLevelState(); }
   if (!isObject(x) || x.v !== 1 || typeof x.auto !== 'boolean' || !Array.isArray(x.window)) return defaultLevelState();
   const level = x.level;
-  if (level !== null && !LEVELS.includes(level as DrillLevel)) return defaultLevelState();
+  if (level !== null && !(Number.isInteger(level) && (level as number) >= 1)) return defaultLevelState();
   if (!x.window.every(okEntry)) return defaultLevelState();
-  return { v: 1, level: level as DrillLevel | null, auto: x.auto, window: (x.window as WindowEntry[]).slice(-LEVEL_WINDOW).map((e) => ({ g: e.g, l: e.l, s: e.s, ...(e.h === undefined ? {} : { h: e.h }), ...(e.t === undefined ? {} : { t: e.t }) })) };
+  if (level !== null && (level as number) > MAX_LEVEL) return { v: 1, level: MAX_LEVEL, auto: x.auto, window: [] };
+  const pick = ({ g, l, s, h, t, f, ms }: WindowEntry): WindowEntry => ({
+    g, l, s, ...(h === undefined ? {} : { h }), ...(t === undefined ? {} : { t }), ...(f === undefined ? {} : { f }), ...(ms === undefined ? {} : { ms }),
+  });
+  return { v: 1, level: level as DrillLevel | null, auto: x.auto, window: (x.window as WindowEntry[]).slice(-LEVEL_WINDOW).map(pick) };
 }

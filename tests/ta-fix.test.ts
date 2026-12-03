@@ -7,7 +7,7 @@ import {
 } from '../src/lib/drill';
 import {
   adaptStep, CLEAR_BB, clearClasses, dealForLevel, defaultLevelState, level1Dealable, levelBanner, levelConfig, levelConfigErrors, levelGate,
-  levelLabel, LevelState, parseLevelState, WindowEntry,
+  levelDesc, levelLabel, LevelState, parseLevelState, WindowEntry,
 } from '../src/lib/drillLevel';
 import { replayGroups, replaySpot } from '../src/lib/drillReport';
 import { HAND_CLASSES } from '../src/lib/hands';
@@ -119,11 +119,13 @@ describe('P-3: Cấp 1 clear hands are ≥ 1bb from the line; the fallback never
 
 describe('P-6 / R-7: level copy from the node types and the target level', () => {
   it('Cấp 2 promises call spots only when they are enabled', () => {
-    expect(levelLabel(2, ['open', 'call'])).toBe('Cấp 2 — Trung bình (tay sát ngưỡng, cả call)');
-    expect(levelLabel(2, ['open'])).toBe('Cấp 2 — Trung bình (tay sát ngưỡng, chỉ open shove)');
-    expect(levelLabel(2, ['call'])).toBe('Cấp 2 — Trung bình (tay sát ngưỡng, chỉ call vs shove)');
-    expect(levelLabel(1, [])).toBe('Cấp 1 — Cơ bản (chỉ open shove, tay rõ ràng)');
-    expect(levelLabel(1, ['open', 'call'])).toBe('Cấp 1 — Cơ bản (chỉ open shove, tay rõ ràng)');
+    // QA T-B T-3: the select shows the name only; the description line (levelDesc) carries the node-type promise.
+    expect(levelLabel(2)).toBe('Cấp 2 — Trung bình');
+    expect(levelDesc(2, ['open', 'call'])).toBe('tay sát ngưỡng, cả call');
+    expect(levelDesc(2, ['open'])).toBe('tay sát ngưỡng, chỉ open shove');
+    expect(levelDesc(2, ['call'])).toBe('tay sát ngưỡng, chỉ call vs shove');
+    expect(levelDesc(1, [])).toBe('chỉ open shove, tay rõ ràng');
+    expect(levelDesc(1, ['open', 'call'])).toBe('chỉ open shove, tay rõ ràng');
     expect(levelBanner({ dir: 'up', to: 2 }, ['open', 'call'])).toBe('Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn và có cả call vs shove.');
     expect(levelBanner({ dir: 'up', to: 2 }, ['open'])).toBe('Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn.');
     expect(levelBanner({ dir: 'down', to: 1 }, ['open'])).toBe('Xuống Cấp 1 — Cơ bản: luyện lại các tay rõ ràng trước đã.');

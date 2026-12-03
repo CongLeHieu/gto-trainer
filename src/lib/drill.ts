@@ -575,17 +575,25 @@ export interface DrillStats {
   /** RNG mode (T-5): mixed hands and how many followed the roll ("Đúng tần suất x/y tay hỗn hợp"). */
   mixedN: number;
   mixedFollowed: number;
-  /** Speed mode (T-3): decisions with a timebank, timeouts, and the mean decision time (ms) over the decisions with one (NaN: none). */
+  /**
+   * Speed mode (T-3): decisions with a timebank, timeouts and their EV lost (bb; QA T-B P-5: the loss of the worse
+   * action recorded for a hand never played), the mean decision time (ms) over the decisions with one (NaN: none) and
+   * over the timed ones only (QA T-B R-4: replays and untimed answers are not under time pressure).
+   */
   timedN: number;
   timeouts: number;
+  timeoutLossBb: number;
   msN: number;
   avgMs: number;
+  timedMsN: number;
+  timedAvgMs: number;
 }
 
 /** Aggregates of a list of decisions (session or history group). */
 export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
   const counts = Object.fromEntries(GRADES.map((g) => [g, 0])) as Record<DrillGrade, number>;
   let lossBb = 0, stakeBb = 0, icmN = 0, lossShare = 0, hardN = 0, hardGood = 0, mixedN = 0, mixedFollowed = 0, timedN = 0, timeouts = 0, msN = 0, msSum = 0;
+  let timeoutLossBb = 0, timedMsN = 0, timedMsSum = 0;
   for (const r of rows) {
     if (r.grade in counts) counts[r.grade]++;
     const sp = r.spot;
@@ -593,9 +601,13 @@ export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
       if (sp.hard === true) { hardN++; if (isGood(r.grade)) hardGood++; }
       const x = sp.rng;
       if (isObject(x) && x.mixed === true) { mixedN++; if (x.followed === true) mixedFollowed++; }
-      if (sp.timeout === true) timeouts++;
-      if (isNum(sp.tb) || sp.timeout === true) timedN++;
-      if (isNum(sp.ms) && sp.ms >= 0) { msN++; msSum += sp.ms; }
+      if (sp.timeout === true) { timeouts++; timeoutLossBb += r.ev_loss_bb; }
+      const timed = isNum(sp.tb) || sp.timeout === true;
+      if (timed) timedN++;
+      if (isNum(sp.ms) && sp.ms >= 0) {
+        msN++; msSum += sp.ms;
+        if (timed) { timedMsN++; timedMsSum += sp.ms; }
+      }
     }
     lossBb += r.ev_loss_bb;
     stakeBb += r.stake_bb;
@@ -606,7 +618,8 @@ export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
   const goodPct = n ? (100 * (counts.best + counts.correct)) / n : 0;
   return {
     n, counts, lossBb, stakeBb, accuracy, bbPer100: n ? (lossBb / n) * 100 : 0, icmN, lossShare, goodPct, hardN, hardGood,
-    hardGoodPct: hardN ? (100 * hardGood) / hardN : 0, mixedN, mixedFollowed, timedN, timeouts, msN, avgMs: msN ? msSum / msN : NaN,
+    hardGoodPct: hardN ? (100 * hardGood) / hardN : 0, mixedN, mixedFollowed, timedN, timeouts, timeoutLossBb, msN, avgMs: msN ? msSum / msN : NaN,
+    timedMsN, timedAvgMs: timedMsN ? timedMsSum / timedMsN : NaN,
   };
 }
 
