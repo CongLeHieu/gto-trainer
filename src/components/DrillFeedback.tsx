@@ -6,6 +6,8 @@ import { RangeGrid } from './RangeGrid';
 import { pct } from './display';
 import { drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
+import { rngLine } from '../lib/drillRng';
+import { TIMEOUT_LINE } from '../lib/drillTimebank';
 import { HAND_CLASSES } from '../lib/hands';
 import { formatEv, signed } from '../lib/study';
 import type { Answer, Prepared } from './DrillTab';
@@ -21,7 +23,9 @@ function lossText(s: DrillScore, pool: number, bounty: boolean): string {
 export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const { r, deal, spot } = p;
   const { score } = a;
+  const { rng, timeout } = a.record.spot;
   const word = playWord(r.node.action);
+  const chosen = score.action === 'play' ? word : 'fold';
   const hand = HAND_CLASSES[deal.cls].label;
   const freq = r.freq[deal.cls];
   const diff = heroDiffBb(r, deal.cls);
@@ -30,9 +34,11 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
     <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
       <p className="dr-grade-line">
         <span className={`dr-grade dr-g-${score.grade}`}>{GRADE_LABELS[score.grade]}</span>{' '}
-        {hand}: bạn chọn <b>{score.action === 'play' ? word : 'fold'}</b>; tốt nhất là <b>{score.best === 'play' ? word : 'fold'}</b>
+        {hand}: {timeout ? <>hết giờ, tính <b>{chosen}</b></> : <>bạn chọn <b>{chosen}</b></>}; tốt nhất là <b>{score.best === 'play' ? word : 'fold'}</b>
         {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty)}</b></>}
       </p>
+      {timeout && <p className="dr-timeout small">{TIMEOUT_LINE(chosen)}</p>}
+      {rng && <p className={`dr-rng-line small${rng.mixed && !rng.followed ? ' warn' : ''}`}>{rngLine(rng, word)}</p>}
       <table className="icm-table small">
         <tbody>
           <tr><td>EV {word}</td><td className="numc">{formatEv(r, score.evPlay, spot.pool)}</td></tr>

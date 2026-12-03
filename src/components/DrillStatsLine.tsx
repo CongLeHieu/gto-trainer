@@ -16,12 +16,20 @@ export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
           {s.hardN > 0 && <> · Tay khó: <b>{s.hardGoodPct.toFixed(0)}%</b> Best/Correct ({s.hardN} tay)</>}
         </p>
       )}
+      {modesText(s) && <p className="small dr-modes-stats">{modesText(s)}</p>}
       <p className="small dr-counts">
         {GRADES.map((g) => <span key={g} className={`dr-grade dr-g-${g}`}>{GRADE_LABELS[g]} {s.counts[g]}</span>)}
       </p>
     </>
   );
 }
+
+/** RNG / speed stats (T-B): "Đúng tần suất x/y tay hỗn hợp · Thời gian TB: 3.2 s · Hết giờ: n" (parts with data only). */
+export const modesText = (s: DrillStats): string => [
+  s.mixedN > 0 && `Đúng tần suất ${s.mixedFollowed}/${s.mixedN} tay hỗn hợp`,
+  s.msN > 0 && `Thời gian TB: ${(s.avgMs / 1000).toFixed(1)} s`,
+  s.timedN > 0 && `Hết giờ: ${s.timeouts}`,
+].filter(Boolean).join(' · ');
 
 /**
  * A stats table row: label, decisions, accuracy, Best/Correct % (`good`), EV lost (bb), then `children` (extra cells,

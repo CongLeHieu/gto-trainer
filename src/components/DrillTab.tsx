@@ -12,6 +12,10 @@
 // answering), then the normal drill continues. Huỷ or a failed solve keeps the unfinished items, and "Thử lại" resumes
 // them (QA T-A R-2). The answer feedback and range grid are a lazy chunk too (DrillFeedback.tsx, perf T-A F-2), loaded
 // when the first spot is shown. The history panel is part of this chunk.
+// RNG and speed modes (T-B): Cấp 3–4 set them, Tự chọn has its own toggles. Their dealing, scoring, decision clock,
+// toggles and timer bar are the lazy DrillModes chunk (with lib/drillRng.ts / lib/drillTimebank.ts), loaded with the
+// first spot's solve, so it is there when a hand is shown (`M`). A hand's modes and RNG roll are fixed when it is shown.
+// A replay never runs the timebank (RNG: a new roll).
 // Maths in lib/drill.ts; persistence in lib/db.ts (signed in) or localStorage (signed out).
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { User } from '@supabase/supabase-js';
@@ -32,8 +36,9 @@ import {
   MAX_BB, mergeHistoryRows, MIN_BB, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, playWord, scoreDecision,
 } from '../lib/drill';
 import {
-  adaptStep, dealForLevel, defaultLevelState, DEMOTE_GOOD, DEMOTE_MIN_N, DrillLevel, level1Dealable, levelBanner, LEVELS, LEVEL_WINDOW, LevelChange,
-  levelConfig, levelConfigErrors, levelDesc, levelKey, levelLabel, LevelState, MAX_LEVEL, parseLevelState, PROMOTE_ACC, PROMOTE_GOOD, PROMOTE_MIN_N, windowStats,
+  adaptStep, dealForLevel, defaultLevelState, DEMOTE_GOOD, DEMOTE_MIN_N, DrillLevel, DrillModes, level1Dealable, levelBanner, LEVELS, LEVEL_WINDOW, LevelChange,
+  levelConfig, levelConfigErrors, levelDesc, levelKey, levelLabel, LevelState, MAX_LEVEL, parseLevelState, PROMOTE_ACC, PROMOTE_GOOD, PROMOTE_HARD_GOOD,
+  PROMOTE_HARD_MIN_N, PROMOTE_MIN_N, windowStats,
 } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
 import { dealWeighted } from '../lib/trainer';
@@ -48,9 +53,9 @@ type Report = DrillSolution[number];
 interface Solved { spot: DrillSpot; r: Report; replay?: ReplayItem }
 /**
  * A spot shown with its hand, dealt at `level` (null: Tự chọn or a replay); `pos`: a replay's number in its run and the
- * run size without the skipped items.
+ * run size without the skipped items; `modes`: RNG / timebank of the hand; `roll`: the RNG roll (RNG mode only).
  */
-export interface Prepared extends Solved { deal: DealtHand; level: DrillLevel | null; pos?: [number, number] }
+export interface Prepared extends Solved { deal: DealtHand; level: DrillLevel | null; pos?: [number, number]; modes: DrillModes; roll?: number }
 export interface Answer { score: DrillScore; record: DrillRecord }
 type Active = { config: DrillConfig; settings: TournamentSettings };
 /**
@@ -67,6 +72,11 @@ const SessionReport = lazyRetry(() => import('./SessionReport'));
 const loadFeedback = () => import('./DrillFeedback');
 const Feedback = lazyRetry(() => loadFeedback().then((m) => ({ default: m.Feedback })));
 const MiniGrid = lazyRetry(() => loadFeedback().then((m) => ({ default: m.MiniGrid })));
+/** RNG / speed modes chunk (T-B): `M` once loaded (it is awaited with the first spot of every run). */
+let M: typeof import('./DrillModes') | null = null;
+let modesLoad: Promise<typeof import('./DrillModes')> | null = null;
+const modesReady = () => (modesLoad ??= import('./DrillModes').then((m) => (M = m), (e) => { modesLoad = null; throw e; }));
+const ModesRow = lazyRetry(() => modesReady().then((m) => ({ default: m.ModesRow })));
 /** Hover / focus of a "Báo cáo" button: the report chunk starts loading before the click. */
 const reportPrefetch = { onMouseEnter: SessionReport.preload, onFocus: SessionReport.preload };
 
@@ -107,7 +117,6 @@ const store = moduleStore({
 type State = ReturnType<typeof store.get>;
 /** Solve progress of the spot being loaded: its own store, so progress ticks only re-render the status line. */
 const progressStore = moduleStore({ progress: null as [number, number] | null });
-
 /**
  * History rows of `key` (the signed-in user id, '' signed out), loaded once per key and kept while the view is
  * unmounted. `local`: the signed-out list as read from localStorage (validated once; answers are appended to it).
@@ -218,14 +227,19 @@ async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solve
   throw new DrillSetupError(NO_SPOT, true);
 }
 
-/** Deals the hand of a solved spot as it is shown: at the current level, or the replayed class (a new random combo). */
+/**
+ * Deals the hand of a solved spot as it is shown: at the current level and modes, or the replayed class (a new random
+ * combo; no timebank, RNG with a new roll when the mistake was played in RNG mode). The RNG roll is drawn here.
+ */
 function show(s: Solved): Prepared {
-  if (s.replay) {
-    const pos: [number, number] | undefined = rp ? [rp.n + 1, rp.n + rp.left.size] : undefined;
-    return { ...s, deal: { ...dealWeighted([s.replay.cls], 1), hard: s.replay.hard ?? false }, level: null, pos };
-  }
-  const level = levelStore.get().state.level;
-  return { ...s, deal: dealForLevel(s.r, level, store.get().active?.config.hardShare ?? 0), level };
+  const replay = s.replay;
+  const level = replay ? null : levelStore.get().state.level;
+  // M is loaded with the first spot of the run (start); without it (never in practice) the hand has no modes.
+  const modes: DrillModes = !M ? { rng: false, timebank: null } : replay ? { rng: !!replay.rng, timebank: null } : M.modesAt(level);
+  const deal = replay ? () => ({ ...dealWeighted([replay.cls], 1), hard: replay.hard ?? false }) : () => dealForLevel(s.r, level, store.get().active?.config.hardShare ?? 0);
+  const dealt = M ? M.dealModes(s.r, modes, deal) : { deal: deal() };
+  const pos: [number, number] | undefined = replay && rp ? [rp.n + 1, rp.n + rp.left.size] : undefined;
+  return { ...s, ...dealt, level, modes, ...(pos ? { pos } : {}) };
 }
 
 /**
@@ -323,7 +337,8 @@ function start(config: DrillConfig, settings: TournamentSettings, mode: StartMod
   else if (rp) endReplay(rp, true);
   progressStore.set({ progress: null });
   store.set({ active, cur: null, answer: null, loading: true, err: null });
-  land(g, produce(active, g, ctl!.signal));
+  // The modes chunk loads while the first spot is solved (show needs it).
+  land(g, Promise.all([produce(active, g, ctl!.signal), modesReady()]).then(([x]) => x));
 }
 
 /**
@@ -364,13 +379,19 @@ function cancel() {
   store.set({ loading: false, err: { msg, retry: true } });
 }
 
-/** Records an answer: session, then the history (Supabase when signed in, else localStorage). */
-function answerSpot(action: DrillAction, uid: string | undefined) {
+/**
+ * Records an answer ('timeout': the timebank ran out, scored as the worse-EV action): session, then the history
+ * (Supabase when signed in, else localStorage).
+ */
+function answerSpot(action: DrillAction | 'timeout', uid: string | undefined) {
   const s = store.get();
   if (!s.cur || s.answer || s.loading) return;
-  const { spot, r, deal, replay, level } = s.cur;
-  const score = scoreDecision(r, deal.cls, action);
-  const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true } : { hard: deal.hard, level });
+  const { spot, r, deal, replay, level, modes, roll } = s.cur;
+  const score1 = (a: DrillAction) => scoreDecision(r, deal.cls, a);
+  // M is loaded whenever a hand is shown; a timeout only comes from its clock.
+  const { score, rng } = M ? M.scoreModes(r, deal.cls, action, roll, score1) : { score: score1(action === 'timeout' ? 'fold' : action), rng: undefined };
+  const extra = { rng, timeout: action === 'timeout', ms: M ? M.clockStop(s.cur) : 0, ...(modes.timebank ? { tb: modes.timebank } : {}) };
+  const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true, ...extra } : { hard: deal.hard, level, ...extra });
   store.set({ answer: { score, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
   if (replay && rp) settle(rp, replay, isGood(score.grade));
   // Adaptive level (replays and Tự chọn answers are not counted); a change shows its banner until the next answer.
@@ -447,6 +468,14 @@ export function DrillTab({ user }: { user: User | null }) {
   const blocked = useSettingsDialogOpen();
   const keys = useRef({ act, blocked });
   keys.current = { act, blocked };
+  // The clock pauses while the settings dialog is open or the page is hidden.
+  useEffect(() => { void modesReady().then((m) => m.clockPause('dialog', blocked), () => {}); }, [blocked]);
+  useEffect(() => {
+    const onVis = () => { void modesReady().then((m) => m.clockPause('hidden', document.hidden), () => {}); };
+    onVis();
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as Element | null;
@@ -495,7 +524,7 @@ export function DrillTab({ user }: { user: User | null }) {
             {st.active && st.err.retry && <button onClick={() => start(st.active!.config, st.active!.settings, 'resume')}>Thử lại</button>}
           </div>
         )}
-        {cur && <SpotView p={cur} answer={answer} act={act} />}
+        {cur && <SpotView p={cur} answer={answer} act={act} uid={uid} />}
         {st.saveErr && <p className="error small">{st.saveErr}</p>}
       </div>
       <div>
@@ -612,6 +641,7 @@ function ConfigPanel({ draft, errors, open, settings, level }: {
         <label htmlFor="dr-hard">Tay khó (sát ngưỡng EV / biên range): <b>{level === null ? `${Math.round(draft.hardShare * 100)}%` : 'theo cấp độ'}</b></label>
         <input id="dr-hard" type="range" min={0} max={1} step={0.1} value={draft.hardShare} disabled={level !== null} onChange={(e) => set({ hardShare: +e.target.value })} />
       </div>
+      <LazySlot><ModesRow level={level} /></LazySlot>
       {level !== null && (
         <p className="muted small">
           Do cấp độ quyết định: {levelDesc(level, draft.nodes)}. Giai đoạn, stack, mô hình EV và PKO vẫn theo cấu hình.{' '}
@@ -628,7 +658,7 @@ function ConfigPanel({ draft, errors, open, settings, level }: {
   );
 }
 
-const SpotView = memo(function SpotView({ p, answer, act }: { p: Prepared; answer: Answer | null; act: (a: DrillAction) => void }) {
+const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Prepared; answer: Answer | null; act: (a: DrillAction) => void; uid: string | undefined }) {
   const { spot, r, deal } = p;
   const { node, labels, stacks } = r;
   const s = spot.settings;
@@ -638,6 +668,14 @@ const SpotView = memo(function SpotView({ p, answer, act }: { p: Prepared; answe
   const word = playWord(node.action);
   const hero = labels[node.hero];
   const eff = effectiveStack(stacks, node);
+  // The clock starts once the hero cards are committed; leaving the view pauses it.
+  // Timeout: answered for the user the drill shows (`uid` is stable within a hand: a user change re-renders).
+  const uidRef = useRef(uid);
+  uidRef.current = uid;
+  useEffect(() => {
+    M?.clockShow(p, p.modes.timebank, () => store.get().cur === p && !store.get().answer, () => answerSpot('timeout', uidRef.current));
+    return () => M?.clockPause('view', true);
+  }, [p]);
   const status = (pos: number): string => {
     if (pos === node.hero) return 'bạn';
     if (node.action === 'call' && pos === node.opener) return 'shove';
@@ -668,6 +706,8 @@ const SpotView = memo(function SpotView({ p, answer, act }: { p: Prepared; answe
           : <><b>{labels[node.opener]}</b> shove {fmtBb(stacks[node.opener])}bb{node.hero > node.opener + 1 ? ', những người giữa fold' : ''}. Bạn ở <b>{hero}</b> với {fmtBb(stacks[node.hero])}bb (hiệu dụng {fmtBb(eff)}bb): call hay fold?</>}
       </p>
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
+      {p.roll !== undefined && <p className="dr-rng">RNG: <b>{p.roll}</b></p>}
+      {p.modes.timebank && !answer && M && <M.TimerBar />}
       <div className="row">
         <button className="primary" disabled={!!answer} onClick={() => act('play')}>{word === 'shove' ? 'Shove (S)' : 'Call (C)'}</button>
         <button disabled={!!answer} onClick={() => act('fold')}>Fold (F)</button>
@@ -708,7 +748,7 @@ function SessionPanel({ session, buyIns, level, replayDone, uid }: {
 
 /**
  * Adaptive level progress (session panel): window size and stats, and the promotion / demotion rule (Cấp 1: every
- * decision; Cấp 2: Best/Correct on the hard-dealt decisions, QA T-A P-1). The thresholds are heuristics.
+ * decision; Cấp 2+: Best/Correct on the hard-dealt decisions, QA T-A P-1, and timeouts). The thresholds are heuristics.
  */
 function LevelProgress({ state }: { state: LevelState }) {
   const l = state.level!;
@@ -717,14 +757,14 @@ function LevelProgress({ state }: { state: LevelState }) {
   const hardGood = w.hardN ? `${w.hardGoodPct.toFixed(0)}%` : '—';
   const text = l === 1
     ? `${base} · Best/Correct ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'} · Accuracy ${w.n ? w.accuracy.toFixed(0) : '—'}. Lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC} sau ${PROMOTE_MIN_N} quyết định.`
-    : `${base} · tay khó ${w.hardN}: Best/Correct ${hardGood}. Xuống cấp nếu Best/Correct trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó.`;
+    : `${base} · tay khó${l === 4 ? ' / hết giờ' : ''} ${w.hardN}: Best/Correct ${hardGood}.${l < MAX_LEVEL ? ` Lên cấp nếu ≥ ${PROMOTE_HARD_GOOD}% sau ${PROMOTE_HARD_MIN_N} tay khó.` : ''} Xuống cấp nếu Best/Correct trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó.`;
   return (
     <>
       <p className="small dr-level">
         {text} (Ngưỡng tạm tính, sẽ chỉnh theo dữ liệu.)
         {!state.auto && ' (Tự động đang tắt: cấp không đổi.)'}
       </p>
-      {l === MAX_LEVEL && <p className="muted small">Cấp {l} là cấp cao nhất hiện có (cấp 3–4 với RNG và timebank sẽ có sau).</p>}
+      {l === MAX_LEVEL && <p className="muted small">Cấp {l} là cấp cao nhất.</p>}
     </>
   );
 }
