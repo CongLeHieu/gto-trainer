@@ -483,13 +483,20 @@ async function tab(page, name) {
   // B-5 fix R-6: the bounty comparison needs per-seat stacks (uniform stacks: everyone covers everyone).
   rec('study: bounty comparison disabled with uniform stacks (explained)', (await page.getByRole('button', { name: 'So sánh có ↔ không bounty' }).isDisabled())
     && (await page.locator('.study-spot').getByText(/cần stack từng ghế/).count()) === 1);
-  await page.locator('button.settings-btn').click();
+  // "Nhập stack từng ghế" link: opens the settings on the per-seat stacks field; after saving, per-seat stacks are selected.
+  await page.getByRole('button', { name: 'Nhập stack từng ghế' }).click();
   {
     const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
-    await d.locator('label.field', { hasText: 'Stack từng ghế' }).locator('input, textarea').first().fill('12, 30, 8, 15, 20, 10, 25, 18');
+    const input = d.locator('label.field', { hasText: 'Stack từng ghế' }).locator('input, textarea').first();
+    await input.waitFor();
+    await page.waitForTimeout(200);
+    rec('study: "Nhập stack từng ghế" opens settings focused on the per-seat stacks field', await input.evaluate((el) => el === document.activeElement));
+    await input.fill('12, 30, 8, 15, 20, 10, 25, 18');
     await d.getByRole('button', { name: 'Lưu' }).click();
     await d.waitFor({ state: 'detached' });
   }
+  await page.waitForTimeout(200);
+  rec('study: per-seat stacks selected after saving them from the link', await page.getByRole('radio', { name: /Stack từng ghế/ }).isChecked());
   await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
   await page.getByRole('button', { name: 'So sánh có ↔ không bounty' }).click();
   await page.waitForSelector('.st-diff', { timeout: 120000 });
