@@ -117,6 +117,7 @@ const store = moduleStore({
 type State = ReturnType<typeof store.get>;
 /** Solve progress of the spot being loaded: its own store, so progress ticks only re-render the status line. */
 const progressStore = moduleStore({ progress: null as [number, number] | null });
+
 /**
  * History rows of `key` (the signed-in user id, '' signed out), loaded once per key and kept while the view is
  * unmounted. `local`: the signed-out list as read from localStorage (validated once; answers are appended to it).
