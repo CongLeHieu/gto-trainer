@@ -28,12 +28,16 @@ async function tab(page, name) {
   {
     rec('drill: default Trainer mode is the tournament drill', (await page.locator('h2').first().textContent()).includes('Drill giải đấu'));
     rec('drill: old RFI mode still offered', (await page.getByRole('button', { name: 'Preflop RFI (cash, cũ)' }).count()) === 1);
+    // T-2: a new user starts at Cấp 1 with Tự động on (open shove only).
+    const lvlSel = page.getByLabel('Độ khó');
+    rec('drill: Độ khó shows Cấp 1, Tự động checked', /^Cấp 1/.test(await lvlSel.locator('option:checked').textContent())
+      && await page.getByLabel('Tự động lên/xuống cấp').isChecked());
     await page.getByLabel('Số ghế').selectOption('6');
     await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
     await page.waitForSelector('.dr-spot', { timeout: 60000 });
     rec('drill: table view shows 6 seats with stacks', (await page.locator('.dr-seat').count()) === 6 && /\dbb/.test(await page.locator('.dr-seat').first().textContent()));
     const prompt = await page.locator('.dr-prompt').textContent();
-    rec('drill: prompt names the node (shove / call or fold)', /Shove hay fold\?|call hay fold\?/.test(prompt), prompt);
+    rec('drill: Cấp 1 first prompt is an open shove (Shove hay fold?)', /Shove hay fold\?/.test(prompt), prompt);
     rec('drill: two hero cards', (await page.locator('.dr-spot .hand .card').count()) === 2);
     const session = async () => (await page.locator('.dr-session').textContent()).match(/Quyết định: (\d+)/)[1];
     await page.locator('body').click({ position: { x: 5, y: 5 } });
@@ -44,6 +48,7 @@ async function tab(page, name) {
     rec('drill: grade Best iff no EV lost', fbText.trim().startsWith('Best') === !/ — mất /.test(fbText), fbText.slice(0, 120));
     rec('drill: mini grid with the hand highlighted', (await page.locator('.dr-grid .cell.hl').count()) === 1);
     rec('drill: session counts 1 decision', (await session()) === '1', await session());
+    rec('drill: level progress line "Cấp 1 · 1/30"', /Cấp 1 · 1\/30/.test(await page.locator('.dr-session').textContent()));
     await page.keyboard.press('KeyF');
     rec('drill: second F after answer ignored', (await session()) === '1');
     await page.keyboard.press('Space');
@@ -54,6 +59,15 @@ async function tab(page, name) {
     await page.waitForSelector('.dr-feedback');
     fbText = await page.locator('.dr-feedback').textContent();
     rec(`drill: ${playBtn[0]} key answers ${playBtn.split(' ')[0].toLowerCase()}`, new RegExp(`bạn chọn ${playBtn.split(' ')[0].toLowerCase()}`).test(fbText) && (await session()) === '2', fbText.slice(0, 80));
+    // T-4: session report opens (lazy chunk) and closes.
+    await page.getByRole('button', { name: 'Báo cáo phiên' }).click();
+    await page.waitForSelector('.dr-report h3', { timeout: 10000 });
+    const repText = await page.locator('.dr-report').textContent();
+    rec('drill: Báo cáo phiên shows "Theo vị trí" and the worst mistakes (or none)', /Báo cáo phiên — /.test(repText) && /Theo vị trí/.test(repText)
+      && (/lỗi nặng nhất/.test(repText) || /Không có lỗi nào từ Inaccuracy/.test(repText)), repText.slice(0, 160));
+    await page.getByRole('button', { name: 'Đóng báo cáo' }).click();
+    rec('drill: Đóng báo cáo closes the report', (await page.locator('.dr-report').count()) === 0);
+    await page.waitForSelector('.dr-history');
     const hist = await page.locator('.dr-history').textContent();
     rec('drill: local history (signed out) lists the session', /trên máy này/.test(hist) && /Phiên gần đây/.test(hist), hist.slice(0, 120));
     // ICM stage: losses also in % of the prize pool.

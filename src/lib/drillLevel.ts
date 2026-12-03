@@ -16,11 +16,10 @@ export type DrillLevel = 1 | 2;
 /** Highest level available now (T-B adds levels 3–4: RNG and timebank). */
 export const MAX_LEVEL: DrillLevel = 2;
 export const LEVELS: DrillLevel[] = [1, 2];
-export const LEVEL_NAMES: Record<DrillLevel, string> = { 1: 'Cơ bản', 2: 'Trung bình' };
-/** What the level decides (the note under the config: "Do cấp độ quyết định: …"). */
-export const LEVEL_RULES: Record<DrillLevel, string> = {
-  1: 'chỉ open shove, chỉ chia tay rõ ràng (solver gần như luôn shove hoặc luôn fold)',
-  2: '80% tay sát ngưỡng EV / biên range',
+/** Option labels of the "Độ khó" select; the part in brackets is what the level decides. */
+export const LEVEL_LABELS: Record<DrillLevel, string> = {
+  1: 'Cấp 1 — Cơ bản (chỉ open shove, tay rõ ràng)',
+  2: 'Cấp 2 — Trung bình (tay sát ngưỡng, cả call)',
 };
 
 /** Cấp 2: share of deals from the hard classes. */
