@@ -4,7 +4,7 @@ import { rng } from '../src/lib/cards';
 import { classOf, HAND_CLASSES } from '../src/lib/hands';
 import {
   appendLocalHistory, dealHand, defaultDrillConfig, DrillConfig, drillConfigErrors, drillRecord, DrillRecord, drillSettings, drillStats,
-  drawStacks, DRILL_STAGES, explainDecision, generateSpot, gradeOf, historySummary, nodesOf, parseLocalHistory, pickDrillNode, readRecord,
+  drawStacks, DRILL_STAGES, explainDecision, generateSpot, gradeOf, historySummary, nodesOf, parseLocalHistory, pickDrillNodes, readRecord,
   scoreDecision,
 } from '../src/lib/drill';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
@@ -116,28 +116,28 @@ describe('B-6 edge: grade boundaries', () => {
 describe('B-6 edge: scoring', () => {
   it('equal EVs: both answers are Best with zero loss, best = play', () => {
     for (const a of ['play', 'fold'] as const) {
-      const s = scoreDecision(rep(0, 0.5), 0, a, 'early', 1);
+      const s = scoreDecision(rep(0, 0.5), 0, a);
       expect([s.best, s.lossBb, s.stakeBb, s.grade]).toEqual(['play', 0, 0, 'best']);
     }
   });
   it('freqChosen is the solver frequency of the chosen action', () => {
-    expect(scoreDecision(rep(1, 0.8), 0, 'play', 'early', 1).freqChosen).toBeCloseTo(0.8);
-    expect(scoreDecision(rep(1, 0.8), 0, 'fold', 'early', 1).freqChosen).toBeCloseTo(0.2);
+    expect(scoreDecision(rep(1, 0.8), 0, 'play').freqChosen).toBeCloseTo(0.8);
+    expect(scoreDecision(rep(1, 0.8), 0, 'fold').freqChosen).toBeCloseTo(0.2);
   });
   it('ICM chip value scales the bb loss; chipEV has no pool units', () => {
-    const s = scoreDecision(rep(-0.4, 0, 'icm', 0.002), 0, 'play', 'finalTable', 900);
+    const s = scoreDecision(rep(-0.4, 0, 'icm', 0.002), 0, 'play');
     expect(s.lossBb).toBeCloseTo(0.4, 9);
     expect(s.lossShare).toBeCloseTo(0.0008, 12);
-    expect(s.lossBuyIns).toBeCloseTo(0.72, 9);
-    const c = scoreDecision(rep(-0.4, 0), 0, 'play', 'early', 900);
-    expect([c.lossShare, c.lossPct, c.lossBuyIns]).toEqual([null, null, null]);
+    expect(s.lossShare! * 900).toBeCloseTo(0.72, 9); // buy-ins = share × pool
+    const c = scoreDecision(rep(-0.4, 0), 0, 'play');
+    expect(c.lossShare).toBeNull();
   });
   it('non-finite EVs throw (no silent Best grade)', () => {
     const r = rep(1, 1);
     r.evAction[5] = NaN;
-    expect(() => scoreDecision(r, 5, 'play', 'early', 1)).toThrow();
+    expect(() => scoreDecision(r, 5, 'play')).toThrow();
     r.evFold[6] = Infinity;
-    expect(() => scoreDecision(r, 6, 'fold', 'early', 1)).toThrow();
+    expect(() => scoreDecision(r, 6, 'fold')).toThrow();
   });
 });
 
@@ -145,7 +145,7 @@ describe('B-6 edge: dealing', () => {
   it('cards are always two distinct cards of the dealt class (hard and uniform)', () => {
     const diffBb = Array.from({ length: N }, (_, h) => (h % 7) - 3);
     const freq = diffBb.map((d) => (d > 0 ? 1 : 0));
-    const r = { diffBb, freq, band: freq.map((f) => (f ? 'play' : 'fold')) as ('play' | 'fold')[] };
+    const r = { diffBb, freq, band: freq.map((f) => (f ? 'play' : 'fold')) as ('play' | 'fold')[], shown: freq };
     const g = rng(5);
     for (let i = 0; i < 2000; i++) {
       const d = dealHand(r as never, i % 2 ? 1 : 0, g);
@@ -185,7 +185,7 @@ describe('B-6 edge: history and storage', () => {
     expect(h.sessions[0].start).toBe('2026-12-01T00:00:00Z');
     expect(h.byStage.map((g) => g.key)).toEqual(['early']);
     expect(h.byNode.map((g) => g.key)).toEqual(['open']);
-    expect(historySummary([])).toMatchObject({ sessions: [], byStage: [], byNode: [], total: { n: 0, accuracy: 100 } });
+    expect(historySummary([])).toEqual({ sessions: [], byStage: [], byNode: [] });
   });
 });
 
@@ -193,7 +193,7 @@ describe('B-6 edge: solved spots', () => {
   const solve = (base = gg, c: DrillConfig, seed: number) => {
     const sp = generateSpot(base, c, rng(seed));
     const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
-    return { sp, r: pickDrillNode(sp.candidates, (n) => studyReport(m, sp.game, res, n)) };
+    return { sp, r: pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n), 1)[0] ?? null };
   };
   it('heads-up spots solve and score every class with finite values (open and call)', () => {
     const seen = new Set<string>();
@@ -202,7 +202,7 @@ describe('B-6 edge: solved spots', () => {
       expect(r).not.toBeNull();
       seen.add(r!.node.action);
       for (let h = 0; h < N; h++) {
-        const s = scoreDecision(r!, h, 'fold', sp.stage, sp.pool);
+        const s = scoreDecision(r!, h, 'fold');
         expect(Number.isFinite(s.lossBb) && Number.isFinite(s.stakeBb)).toBe(true);
       }
     }
@@ -211,7 +211,7 @@ describe('B-6 edge: solved spots', () => {
   it('drillRecord round-trips through readRecord / parseLocalHistory (JSON)', () => {
     const { sp, r } = solve(gg, cfg({ tableSize: 6, stage: 'bubble', pko: true }), 3);
     const aa = idxOf('AA');
-    const rec = drillRecord(sp, r!.node, aa, scoreDecision(r!, aa, 'fold', sp.stage, sp.pool), 'sid');
+    const rec = drillRecord(sp, r!.node, aa, scoreDecision(r!, aa, 'fold'), 'sid');
     expect(parseLocalHistory(JSON.stringify([rec]))).toEqual([rec]);
     expect(rec.spot.bounties).toHaveLength(6);
     expect(rec.ev_loss_icm).not.toBeNull();

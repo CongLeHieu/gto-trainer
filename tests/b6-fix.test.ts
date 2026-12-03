@@ -4,12 +4,12 @@ import { rng } from '../src/lib/cards';
 import { HAND_CLASSES } from '../src/lib/hands';
 import {
   bountyMean, defaultDrillConfig, DrillConfig, drillBountyBb, drillConfigErrors, drillRecord, DrillSetupError, drillSettings, drillStageOf,
-  drillStats, drawBounties, drawPlayersLeft, drillStageSettings, explainDecision, generateSpot, gradeLimits, handsPerSolve, hardClasses,
+  drillStats, drawBounties, drawPlayersLeft, drillStageSettings, explainDecision, generateSpot, GRADE_LIMITS, handsPerSolve, hardClasses,
   heroDiffBb, heroUnit, ICM_STATIC_NOTE, mergeHistoryRows, OPEN_SHOVE_MAX_BB, openShoveOk, pickDrillNodes, readRecord, scoreDecision,
 } from '../src/lib/drill';
 import { bountyPayoff, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { bountyValue, poolBuyIns } from '../src/lib/icm';
-import { evBand, studyReport, STUDY_SOLVE } from '../src/lib/study';
+import { evBand, formatDiff, heroChipValue, shownFreq, studyReport, STUDY_SOLVE } from '../src/lib/study';
 import { workerErrorMessage } from '../src/lib/workerError';
 import { sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
 import { m } from './helpers';
@@ -72,14 +72,14 @@ describe('P-1: ICM losses in the hero\'s own chips; same limits at every stage',
     chipValue, heroChipValue, mode: 'icm' as const,
   });
   it('loss / heroChipValue; falls back to the table chip value when the hero value is invalid', () => {
-    const s = scoreDecision(rep(0.001, 0.002, 0.001), 0, 'fold', 'bubble', 500);
+    const s = scoreDecision(rep(0.001, 0.002, 0.001), 0, 'fold');
     expect(s.lossBb).toBeCloseTo(1, 9); // 0.5bb at the table average, 1bb of the hero's chips
     expect(s.grade).toBe('blunder');
-    expect(scoreDecision(rep(0.001, 0.002, NaN), 0, 'fold', 'bubble', 500).lossBb).toBeCloseTo(0.5, 9);
+    expect(scoreDecision(rep(0.001, 0.002, NaN), 0, 'fold').lossBb).toBeCloseTo(0.5, 9);
     expect(heroUnit({ chipValue: 1, heroChipValue: 0.5, mode: 'chipEV' })).toBe(1);
   });
-  it('gradeLimits has no stage factor', () => {
-    expect(gradeLimits()).toEqual({ correct: 0.05, inaccuracy: 0.3, mistake: 1 });
+  it('GRADE_LIMITS has no stage factor', () => {
+    expect(GRADE_LIMITS).toEqual({ correct: 0.05, inaccuracy: 0.3, mistake: 1 });
   });
 });
 
@@ -136,7 +136,7 @@ describe('P-4: hard hands are close decisions', () => {
   const fake = (diff: (h: number) => number, chipValue = 1, heroChipValue = 1, mode: 'chipEV' | 'icm' = 'chipEV') => {
     const diffBb = Array.from({ length: N }, (_, h) => diff(h));
     const freq = diffBb.map((d) => (d > 0 ? 1 : 0));
-    return { diffBb, freq, band: freq.map((f, h) => evBand(f, diffBb[h])), chipValue, heroChipValue, mode };
+    return { diffBb, freq, band: freq.map((f, h) => evBand(f, diffBb[h])), shown: freq.map((f, h) => shownFreq(f, diffBb[h])), chipValue, heroChipValue, mode };
   };
   it('boundary hands more than HARD_EDGE_BB from the line are excluded', () => {
     const r = fake((h) => (HAND_CLASSES[h].type === 'offsuit' ? -3 : 3));
@@ -203,7 +203,7 @@ describe('P-8: % Best/Correct and hard-hand results', () => {
     const sp = generateSpot(gg, cfg({ stage: 'early', tableSize: 6, pko: false }), rng(1));
     const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
     const [r] = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n), 1);
-    const s = scoreDecision(r, 0, 'fold', sp.stage, sp.pool);
+    const s = scoreDecision(r, 0, 'fold');
     expect(drillRecord(sp, r.node, 0, s, 'x', new Date(), true).spot.hard).toBe(true);
     expect(drillRecord(sp, r.node, 0, s, 'x').spot.hard).toBeUndefined();
   });
@@ -266,15 +266,34 @@ describe('explanation uses the hero units', () => {
 });
 
 describe('code review: near-zero hero chip value (satellite)', () => {
-  it('heroUnit ignores a rounding-noise hero chip value and keeps a small real one', () => {
-    expect(heroUnit({ chipValue: 0.01, heroChipValue: 1e-18, mode: 'icm' })).toBe(0.01);
+  it('heroUnit falls back to the table chip value when the hero value is absent (NaN) and keeps a small real one', () => {
+    // The rounding-noise threshold now lives in study.ts heroChipValue, which gives NaN for it (see the next test).
+    expect(heroUnit({ chipValue: 0.01, heroChipValue: NaN, mode: 'icm' })).toBe(0.01);
+    expect(heroUnit({ chipValue: 0.01, heroChipValue: Infinity, mode: 'icm' })).toBe(0.01);
     expect(heroUnit({ chipValue: 0.01, heroChipValue: 2e-6, mode: 'icm' })).toBe(2e-6);
+  });
+  it('heroChipValue is NaN (absent) when every player left is paid the same (rounding noise), finite otherwise', () => {
+    const ante = { type: 'bb' as const, amount: 1 };
+    // Satellite with a seat for everyone (equal prizes), and the same with a 1e-12 smaller last prize: the hero's
+    // marginal chip value is 0 / rounding noise, far below 1e-6 × the table's average.
+    expect(heroChipValue({ stacks: [10, 12, 8, 15], ante, mode: 'icm', payouts: [0.25, 0.25, 0.25, 0.25] }, 1)).toBeNaN();
+    expect(heroChipValue({ stacks: [10, 12, 8], ante, mode: 'icm', payouts: [1 / 3, 1 / 3, 1 / 3 - 1e-12] }, 0)).toBeNaN();
+    const real = heroChipValue({ stacks: [10, 12, 8], ante, mode: 'icm', payouts: [0.5, 0.3, 0.2] }, 0);
+    expect(Number.isFinite(real) && real > 0).toBe(true);
+  });
+  it('formatDiff treats a non-finite hero chip value as absent (no "chip hero" part)', () => {
+    for (const hc of [NaN, Infinity, undefined]) {
+      const t = formatDiff({ mode: 'icm', chipValue: 0.01, heroChipValue: hc }, 0.5, 100);
+      expect(t).not.toMatch(/chip hero|NaN|Infinity/);
+      expect(t).toMatch(/\(≈ \+0\.50bb\)$/);
+    }
+    expect(formatDiff({ mode: 'icm', chipValue: 0.01, heroChipValue: 0.005 }, 0.5, 100)).toMatch(/≈ \+1\.00bb chip hero\)$/);
   });
   it('drillRecord caps EV loss / stake at the DB limit, so the row is saved and readRecord keeps it', () => {
     const sp = generateSpot(gg, cfg({ stage: 'early', tableSize: 6, pko: false }), rng(1));
     const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
     const [r] = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n), 1);
-    const s = { ...scoreDecision(r, 0, 'fold', sp.stage, sp.pool), lossBb: 5e15, stakeBb: 5e15 };
+    const s = { ...scoreDecision(r, 0, 'fold'), lossBb: 5e15, stakeBb: 5e15 };
     const rec = drillRecord(sp, r.node, 0, s, 'x');
     expect([rec.ev_loss_bb, rec.stake_bb]).toEqual([1000, 1000]);
     expect(readRecord(JSON.parse(JSON.stringify(rec)))).not.toBeNull();

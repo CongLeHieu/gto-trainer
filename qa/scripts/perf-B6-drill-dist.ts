@@ -4,7 +4,7 @@ import { rng } from '../../src/lib/cards';
 import { withFieldSize, sitePreset } from '../../src/lib/tournament';
 import { solveMultiPushFold } from '../../src/lib/pushfoldMulti';
 import { studyReport, STUDY_SOLVE } from '../../src/lib/study';
-import { defaultDrillConfig, DrillConfig, generateSpot, pickDrillNode, dealHand, drillRecord, scoreDecision } from '../../src/lib/drill';
+import { defaultDrillConfig, DrillConfig, generateSpot, pickDrillNodes, dealHand, drillRecord, scoreDecision } from '../../src/lib/drill';
 import { shippedTieMatrix } from '../../tests/helpers';
 
 const m = shippedTieMatrix();
@@ -25,12 +25,12 @@ for (const [name, c] of cases) {
     const t0 = performance.now();
     const sp = generateSpot(base, c, rng(100 + s));
     const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
-    const r = pickDrillNode(sp.candidates, (n) => studyReport(m, sp.game, res, n));
+    const r = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n), 1)[0] ?? null;
     ts.push(performance.now() - t0);
     iters.push((res as any).iterations ?? NaN);
     if (!r) { nulls++; continue; }
     const d = dealHand(r, c.hardShare, rng(s));
-    const rec = drillRecord(sp, r.node, d.cls, scoreDecision(r, d.cls, 'fold', sp.stage, sp.pool), '00000000-0000-0000-0000-000000000000');
+    const rec = drillRecord(sp, r.node, d.cls, scoreDecision(r, d.cls, 'fold'), '00000000-0000-0000-0000-000000000000');
     recBytes = Math.max(recBytes, JSON.stringify(rec).length);
   }
   ts.sort((a, b) => a - b);

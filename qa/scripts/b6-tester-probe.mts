@@ -2,7 +2,7 @@
 // B-6 tester probe: generateSpot over the whole config space; solve a sample of extreme spots.
 import { it, expect } from 'vitest';
 import { rng } from '../../src/lib/cards';
-import { DRILL_STAGES, DrillConfig, generateSpot, pickDrillNode, scoreDecision, explainDecision, dealHand, drillConfigErrors } from '../../src/lib/drill';
+import { DRILL_STAGES, DrillConfig, generateSpot, pickDrillNodes, scoreDecision, explainDecision, dealHand, drillConfigErrors } from '../../src/lib/drill';
 import { bountyBb, solveMultiPushFold } from '../../src/lib/pushfoldMulti';
 import { studyReport, STUDY_SOLVE } from '../../src/lib/study';
 import { sitePreset, SITE_PRESETS, TABLE_SIZES, withEventType, EventType } from '../../src/lib/tournament';
@@ -49,11 +49,11 @@ it('solves extreme spots; scoring/why have no NaN/undefined', () => {
     for (let seed = 1; seed <= 3; seed++) {
       const sp = generateSpot(base, c, rng(seed));
       const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
-      const r = pickDrillNode(sp.candidates, (nd) => studyReport(m, sp.game, res, nd));
+      const r = pickDrillNodes(sp.candidates, (nd) => studyReport(m, sp.game, res, nd), 1)[0] ?? null;
       if (!r) { out.push(`${name}#${seed}: no drillable node`); continue; }
       const b = sp.game.bounty?.units ?? null;
       for (let h = 0; h < 169; h++) for (const a of ['play', 'fold'] as const) {
-        const s = scoreDecision(r, h, a, sp.stage, sp.pool);
+        const s = scoreDecision(r, h, a);
         if (![s.lossBb, s.stakeBb, s.evPlay, s.evFold].every(Number.isFinite)) out.push(`${name}#${seed} h${h}: non-finite score`);
       }
       const deal = dealHand(r, 0.6, rng(seed));

@@ -4,10 +4,10 @@ import { HAND_CLASSES } from '../src/lib/hands';
 import {
   appendLocalHistory, BOUNTY_CAP, bountyMean, dealHand, defaultDrillConfig, DrillConfig, drillConfigErrors, drillMode, drillRecord, DrillRecord,
   drillStageOf, drillStats, explainDecision, generateSpot, gradeOf, hardClasses, HARD_BB, historySummary, LOCAL_HISTORY_MAX, nodesOf,
-  parseLocalHistory, pickDrillNode, readRecord, scoreDecision, drawStacks, drillPko,
+  parseLocalHistory, pickDrillNodes, readRecord, scoreDecision, drawStacks, drillPko,
 } from '../src/lib/drill';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { evBand, studyReport, STUDY_SOLVE, StudyReport } from '../src/lib/study';
+import { evBand, shownFreq, studyReport, STUDY_SOLVE, StudyReport } from '../src/lib/study';
 import { defaultPlayersLeft, sitePreset, withStage, withTableSize } from '../src/lib/tournament';
 import { m } from './helpers';
 
@@ -22,7 +22,7 @@ function fakeReport(diff: (h: number) => number, mode: 'chipEV' | 'icm' = 'chipE
   const freq = diffBb.map((d) => (d > 0 ? 1 : d < 0 ? 0 : 0.5));
   const evFold = new Array<number>(N).fill(10 * chipValue);
   const evAction = diffBb.map((d, h) => evFold[h] + d * chipValue);
-  return { diffBb, freq, band: freq.map((f, h) => evBand(f, diffBb[h])), evFold, evAction, chipValue, mode };
+  return { diffBb, freq, band: freq.map((f, h) => evBand(f, diffBb[h])), shown: freq.map((f, h) => shownFreq(f, diffBb[h])), evFold, evAction, chipValue, mode };
 }
 
 describe('drill: config', () => {
@@ -105,12 +105,12 @@ describe('drill: spot generation', () => {
     expect(generateSpot(gg, cfg({ stage: 'early' }), rng(2)).game.mode).toBe('chipEV');
   });
 
-  it('pickDrillNode skips rare and forced nodes', () => {
+  it('pickDrillNodes skips rare and forced nodes', () => {
     const nodes = nodesOf(4, 'call');
     const marks = [{ rare: true, forced: false }, { rare: false, forced: true }, { rare: false, forced: false, id: 3 }];
     let i = 0;
-    expect(pickDrillNode(nodes, () => marks[i++])).toEqual(marks[2]);
-    expect(pickDrillNode(nodes, () => ({ rare: true, forced: false }))).toBeNull();
+    expect(pickDrillNodes(nodes, () => marks[i++], 1)[0]).toEqual(marks[2]);
+    expect(pickDrillNodes(nodes, () => ({ rare: true, forced: false }), 1)).toEqual([]);
   });
 });
 
@@ -165,26 +165,26 @@ describe('drill: scoring and grades', () => {
   const r = fakeReport((h) => losses[HAND_CLASSES[h].label] ?? 1);
 
   it('best action = higher EV; EV loss = EV(best) − EV(chosen); stake = |difference|', () => {
-    const s = scoreDecision(r, at('AA'), 'fold', 'early', 1000);
+    const s = scoreDecision(r, at('AA'), 'fold');
     expect([s.best, s.lossBb, s.stakeBb, s.grade]).toEqual(['play', 5, 5, 'blunder']);
     expect(s.lossShare).toBeNull();
-    const ok = scoreDecision(r, at('AA'), 'play', 'early', 1000);
+    const ok = scoreDecision(r, at('AA'), 'play');
     expect([ok.lossBb, ok.grade, ok.freqChosen]).toEqual([0, 'best', 1]);
-    expect(scoreDecision(r, at('TT'), 'fold', 'early', 1).grade).toBe('best');
-    expect(scoreDecision(r, at('TT'), 'play', 'early', 1).lossBb).toBe(2);
+    expect(scoreDecision(r, at('TT'), 'fold').grade).toBe('best');
+    expect(scoreDecision(r, at('TT'), 'play').lossBb).toBe(2);
   });
 
   it('thresholds (bb): correct < 0.05, inaccuracy < 0.3, mistake < 1, else blunder', () => {
-    expect(scoreDecision(r, at('JJ'), 'fold', 'early', 1).grade).toBe('correct');
-    expect(scoreDecision(r, at('QQ'), 'fold', 'early', 1).grade).toBe('inaccuracy');
-    expect(scoreDecision(r, at('KK'), 'fold', 'early', 1).grade).toBe('mistake');
+    expect(scoreDecision(r, at('JJ'), 'fold').grade).toBe('correct');
+    expect(scoreDecision(r, at('QQ'), 'fold').grade).toBe('inaccuracy');
+    expect(scoreDecision(r, at('KK'), 'fold').grade).toBe('mistake');
     expect(gradeOf(0.999, 0, 'itm')).toBe('mistake');
     expect(gradeOf(1, 0, 'finalTable')).toBe('blunder');
   });
 
   it('the bubble uses the same limits (QA B-6 P-1: ICM losses in the hero\'s chips already price the bubble)', () => {
-    expect(scoreDecision(r, at('QQ'), 'fold', 'bubble', 1).grade).toBe('inaccuracy');
-    expect(scoreDecision(r, at('KK'), 'fold', 'bubble', 1).grade).toBe('mistake');
+    expect(scoreDecision(r, at('QQ'), 'fold').grade).toBe('inaccuracy');
+    expect(scoreDecision(r, at('KK'), 'fold').grade).toBe('mistake');
     expect(gradeOf(0.1, 0, 'bubble')).toBe('inaccuracy');
     expect(gradeOf(0.04, 0, 'bubble')).toBe('correct');
   });
@@ -195,14 +195,12 @@ describe('drill: scoring and grades', () => {
     expect(gradeOf(0.5, 0.4, 'early')).toBe('mistake');
   });
 
-  it('ICM units: loss as share of the pool, % pool and buy-ins; bb-equivalent at the table chip value', () => {
+  it('ICM units: loss as share of the pool; bb-equivalent at the table chip value', () => {
     // chipValue 0.001 share of the pool per bb: a 0.4bb-equivalent loss = 0.0004 of the pool.
     const icm = fakeReport((h) => (h === 0 ? 0.4 : -1), 'icm', 0.001);
-    const s = scoreDecision(icm, 0, 'fold', 'itm', 500);
+    const s = scoreDecision(icm, 0, 'fold');
     expect(s.lossBb).toBeCloseTo(0.4, 9);
     expect(s.lossShare).toBeCloseTo(0.0004, 12);
-    expect(s.lossPct).toBeCloseTo(0.04, 10);
-    expect(s.lossBuyIns).toBeCloseTo(0.2, 10);
     expect(s.grade).toBe('mistake');
   });
 });
@@ -240,7 +238,7 @@ describe('drill: session aggregates and history', () => {
     expect(h.sessions[1].stats.n).toBe(2);
     expect(h.byStage.map((g) => [g.key, g.stats.n])).toEqual([['early', 2], ['bubble', 1], ['finalTable', 1]]);
     expect(h.byNode.map((g) => [g.key, g.stats.n])).toEqual([['open', 3], ['call', 1]]);
-    expect(h.total.n).toBe(4);
+    expect(h.sessions.reduce((a, s) => a + s.stats.n, 0)).toBe(3); // 2 of the 3 sessions shown
   });
 
   it('local history: malformed entries dropped, capped to the newest', () => {
@@ -263,7 +261,7 @@ describe('drill: solved spots (study path)', () => {
   const solveSpot = (base = gg, c: DrillConfig, seed: number) => {
     const sp = generateSpot(base, c, rng(seed));
     const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
-    const r = pickDrillNode(sp.candidates, (n) => studyReport(m, sp.game, res, n))!;
+    const r = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n), 1)[0];
     return { sp, r };
   };
 
@@ -272,15 +270,15 @@ describe('drill: solved spots (study path)', () => {
     expect(r).not.toBeNull();
     expect(r.mode).toBe('chipEV');
     for (let h = 0; h < N; h++) {
-      const play = scoreDecision(r, h, 'play', sp.stage, sp.pool);
-      const fold = scoreDecision(r, h, 'fold', sp.stage, sp.pool);
+      const play = scoreDecision(r, h, 'play');
+      const fold = scoreDecision(r, h, 'fold');
       expect(play.best).toBe(r.diffBb[h] >= 0 ? 'play' : 'fold');
       expect(Math.min(play.lossBb, fold.lossBb)).toBe(0);
       expect(Math.max(play.lossBb, fold.lossBb)).toBeCloseTo(Math.abs(r.diffBb[h]), 9);
     }
     const aa = HAND_CLASSES.findIndex((h) => h.label === 'AA');
-    expect(scoreDecision(r, aa, 'fold', sp.stage, sp.pool).grade).toBe('blunder');
-    const rec = drillRecord(sp, r.node, aa, scoreDecision(r, aa, 'fold', sp.stage, sp.pool), 'sess', new Date('2026-12-02T00:00:00Z'));
+    expect(scoreDecision(r, aa, 'fold').grade).toBe('blunder');
+    const rec = drillRecord(sp, r.node, aa, scoreDecision(r, aa, 'fold'), 'sess', new Date('2026-12-02T00:00:00Z'));
     expect(rec).toMatchObject({ session_id: 'sess', hand: 'AA', action: 'fold', node: 'open', stage: 'early', grade: 'blunder', ev_loss_icm: null });
     expect(rec.spot.stacks).toEqual(sp.game.stacks);
     expect(readRecord(rec)).not.toBeNull();
@@ -293,11 +291,9 @@ describe('drill: solved spots (study path)', () => {
     expect(r.node.action).toBe('call');
     let checked = 0;
     for (let h = 0; h < N; h++) {
-      const s = [scoreDecision(r, h, 'play', 'finalTable', sp.pool), scoreDecision(r, h, 'fold', 'finalTable', sp.pool)].find((x) => x.lossBb > 0);
+      const s = [scoreDecision(r, h, 'play'), scoreDecision(r, h, 'fold')].find((x) => x.lossBb > 0);
       if (!s) continue;
       expect(s.lossShare! / r.heroChipValue).toBeCloseTo(s.lossBb, 9);
-      expect(s.lossPct).toBeCloseTo(s.lossShare! * 100, 12);
-      expect(s.lossBuyIns).toBeCloseTo(s.lossShare! * sp.pool, 12);
       checked++;
     }
     expect(checked).toBeGreaterThan(100);
@@ -309,7 +305,7 @@ describe('drill: solved spots (study path)', () => {
 
   it('report shape fits the scorer (types)', () => {
     const r: Pick<StudyReport, 'evAction' | 'evFold' | 'freq' | 'chipValue' | 'mode'> = fakeReport(() => 1);
-    expect(scoreDecision(r, 0, 'play', 'early', 1).grade).toBe('best');
+    expect(scoreDecision(r, 0, 'play').grade).toBe('best');
   });
 });
 

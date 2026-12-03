@@ -6,7 +6,7 @@ import { withFieldSize, sitePreset } from '../../src/lib/tournament';
 import { solveMultiPushFold, bountyBb } from '../../src/lib/pushfoldMulti';
 import { studyReport, STUDY_SOLVE } from '../../src/lib/study';
 import {
-  dealHand, defaultDrillConfig, DrillConfig, DRILL_STAGES, generateSpot, pickDrillNode, hardClasses, scoreDecision,
+  dealHand, defaultDrillConfig, DrillConfig, DRILL_STAGES, generateSpot, pickDrillNodes, hardClasses, scoreDecision,
   drillStats, drillMode, drillPko,
 } from '../../src/lib/drill';
 import { shippedTieMatrix } from '../../tests/helpers';
@@ -32,7 +32,7 @@ for (const stage of DRILL_STAGES) {
     const sp = generateSpot(base, c, rand);
     if (i === 0) info = `playersLeft=${sp.settings.playersLeft} paid=${sp.settings.payouts.length} avgStack=${sp.settings.avgStackBb} pool=${sp.pool} field=${JSON.stringify(sp.game.field)} ante=${JSON.stringify(sp.game.ante)} mode=${drillMode(c)} pko=${drillPko(c)} bountyBb(1x)=${bountyBb(sp.settings)?.toFixed(2)}`;
     const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
-    const r = pickDrillNode(sp.candidates, (n) => studyReport(m, sp.game, res, n));
+    const r = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n), 1)[0] ?? null;
     if (!r) { none++; continue; }
     nodeCounts[`${r.node.action}`] = (nodeCounts[r.node.action] ?? 0) + 1;
     if (r.mode === 'icm') heroRatio.push(r.heroChipValue / r.chipValue);
@@ -59,7 +59,7 @@ for (const stage of DRILL_STAGES) {
       (dh.hard ? hardAbs : randAbs).push(a);
       dealtN++; if (a < 0.05) neutralShare++;
       const maj = r.freq[dh.cls] >= 0.5 ? 'play' : 'fold';
-      const mk = (act: 'play' | 'fold') => { const s = scoreDecision(r, dh.cls, act, stage, sp.pool); return { grade: s.grade, ev_loss_bb: s.lossBb, stake_bb: s.stakeBb, ev_loss_icm: s.lossShare }; };
+      const mk = (act: 'play' | 'fold') => { const s = scoreDecision(r, dh.cls, act); return { grade: s.grade, ev_loss_bb: s.lossBb, stake_bb: s.stakeBb, ev_loss_icm: s.lossShare }; };
       rowsMajority.push(mk(maj));
       rowsRandomPick.push(mk(dr() < 0.5 ? 'play' : 'fold'));
       rowsAlwaysPlay.push(mk('play'));
