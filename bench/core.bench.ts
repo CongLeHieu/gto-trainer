@@ -25,6 +25,20 @@ const OUT = new URL('./results/core.json', import.meta.url).pathname;
 /** Equity + tie matrix as the app's workers use it, built once (the solver's per-matrix tables are then shared). */
 const tieMatrix = shippedTieMatrix();
 
+// --- Host speed control (perf T-B F-1): a fixed integer loop that uses no project code, no budget. A drop of the CPU
+// throughput floors together with a slower control is the host (shared vCPU), not the code. ~150 ms on the QA container.
+{
+  let sink = 0;
+  const control = () => {
+    let x = 1;
+    const a = new Int32Array(4096);
+    for (let i = 0; i < 20_000_000; i++) { x = (x * 1103515245 + 12345) | 0; a[i & 4095] ^= x; }
+    sink ^= a[7];
+  };
+  const ms = timeMs(control, 5, 1);
+  record({ id: 'host.cpu.control', value: ms, unit: 'ms', better: 'lower', note: `20M LCG steps, no project code; informational (checksum ${sink & 1})` });
+}
+
 // --- Evaluator: 7-card hands/s on 200k pre-dealt random hands (seed 1) -----------------------
 {
   const rand = rng(1);
