@@ -135,4 +135,7 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .dr-why li { margin: 3px 0; }
 .drill .panel + .panel, .drill > div > .panel + .panel { margin-top: 16px; }
 .dr-history th[colspan] { padding-top: 10px; }
-@media (max-width: 560px) { .dr-table { grid-template-columns: repeat(3, minmax(0, 1fr)); } .card { width: 54px; height: 76px; font-size: 24px; } }
+.dr-level-banner, .dr-replay-banner { border-left: 3px solid var(--accent); padding: 4px 10px; margin: 8px 0; background: var(--cell); }
+.dr-report h3:focus { outline: none; }
+.dr-report h4 { margin: 12px 0 4px; }
+@media (max-width: 560px) { .dr-level-pick select { max-width: 15em; } .dr-table { grid-template-columns: repeat(3, minmax(0, 1fr)); } .card { width: 54px; height: 76px; font-size: 24px; } }

@@ -609,10 +609,13 @@ export interface SettingsEnvelope {
   settings: Omit<TournamentSettings, 'payouts'> & { payouts?: number[] };
 }
 
+/** A payout share as stored (8 significant digits): custom tables are saved this way, and tourneyPrint hashes it. */
+export const storedPayout = (x: number): number => Number(x.toPrecision(8));
+
 /** The stored envelope (stringify it for localStorage; Supabase takes the object as jsonb). */
 export function serializeSettings(s: TournamentSettings, updatedAt: number = Date.now()): SettingsEnvelope {
   const { payouts, ...rest } = s;
-  const settings = s.payoutPreset === 'custom' && Array.isArray(payouts) ? { ...rest, payouts: payouts.map((x) => Number(x.toPrecision(8))) } : rest;
+  const settings = s.payoutPreset === 'custom' && Array.isArray(payouts) ? { ...rest, payouts: payouts.map(storedPayout) } : rest;
   return { v: SETTINGS_VERSION, updatedAt, settings };
 }
 

@@ -122,3 +122,23 @@ export async function loadDrillDecisions(limit = 1000): Promise<DrillHistoryRow[
   if (error) throw error;
   return (data ?? []) as DrillHistoryRow[];
 }
+
+/** Most decisions loadDrillSession returns (the report says when a session has more, QA T-A R-5). */
+export const DRILL_SESSION_MAX = 1000;
+
+/**
+ * Every decision of one drill session of the signed-in user (session report, T-4), oldest first, at most DRILL_SESSION_MAX. RLS:
+ * own rows only. The spot jsonb is untrusted: every row goes through `read` = drill.ts readRecord (malformed rows
+ * dropped; passed in so that drill.ts stays out of the main chunk).
+ */
+export async function loadDrillSession(sessionId: string, read: (x: unknown) => DrillRecord | null): Promise<DrillRecord[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('drill_decisions')
+    .select('id,session_id,stage,node,hand,action,grade,ev_loss_bb,stake_bb,ev_loss_icm,spot,created_at')
+    .eq('session_id', sessionId)
+    .order('created_at', { ascending: true })
+    .limit(DRILL_SESSION_MAX);
+  if (error) throw error;
+  return (data ?? []).map(read).filter((r): r is DrillRecord => r !== null);
+}

@@ -41,6 +41,11 @@ async function startOrApply(page) {
   let { ctx, page } = await newPage(browser);
 
   // ---------------- Config panel ----------------
+  // T-2: new users start at Cấp 1 (open shove only, node checkboxes / hard slider locked). The B-6 checks below test
+  // the user's own config, so they switch to "Tự chọn" first.
+  rec('level: default Cấp 1 locks the node checkboxes', /^Cấp 1/.test(await page.getByLabel('Độ khó').locator('option:checked').textContent())
+    && await page.locator('.dr-config input[type=checkbox]').first().isDisabled());
+  await page.getByLabel('Độ khó').selectOption('custom');
   rec('cfg: open by default before start', (await page.locator('details.dr-config').getAttribute('open')) !== null);
   const stageOpts = await page.getByLabel('Giai đoạn').locator('option').allTextContents();
   rec('cfg: 4 stages', stageOpts.length === 4, stageOpts.join('|'));

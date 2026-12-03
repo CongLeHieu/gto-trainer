@@ -5,15 +5,48 @@ Priority rule: high-severity bugs first; the user asked for a harder, richer tra
 Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go are deferred (not Phase 2).
 
 ## Next
-(product-manager picks the next item: T-2 / T-4 / T-5 / T-3)
+
+### Package T-B (T-5 RNG mode + T-3 speed / timebank, completing levels 3–4)
+This is spec'd now so that T-A's records and report are forward compatible. Re-check sizing before starting.
+- **Levels:**
+  - Cấp 3 — Nâng cao = Cấp 2 + RNG mode + `hardShare` 0.9;
+  - Cấp 4 — Chuyên gia = Cấp 3 + timebank 8 s.
+  - `MAX_LEVEL` = 4, `parseLevelState` accepts 3–4, and the adaptive thresholds are unchanged.
+  - Under Tự chọn, RNG and timebank are independent toggles: "Chế độ RNG (tay hỗn hợp chơi theo tần suất)" and "Chế độ tốc độ" with a 5 / 8 / 10 / 15 s select, default 8.
+- **RNG (T-5):**
+  - A roll 0–99 (uniform, drawn when the hand is shown) is displayed for **every** hand ("RNG: 37"), so its presence does not reveal which hands are mixed.
+  - A hand is **mixed** iff 0.10 ≤ solver `freq[cls]` ≤ 0.90 **and** |`heroDiffBb`| < 0.30bb (`GRADE_LIMITS.inaccuracy`). This guards against non-converged frequencies on hands that have a real EV gap.
+  - Threshold T = round(100·freq). The indicated action is shove/call iff roll < T.
+  - **Mixed hand grading:**
+    - following the roll → Best;
+    - against the roll → the EV grade, but at least Inaccuracy, with the feedback "Sai tần suất: RNG {roll} → nên {action} (solver {action} {T}%)".
+    - `ev_loss_bb` stays the true EV loss (tiny), so EV accuracy is unaffected.
+    - "Đúng tần suất x/y tay hỗn hợp" is a separate stat.
+  - **Pure hands:** graded exactly as today, with the line "Tay thuần — RNG không đổi hành động".
+  - In RNG mode, 25% of deals come from mixed classes when the node has any; otherwise level dealing as usual.
+  - Record: `spot.rng = { roll, t, mixed, followed }`.
+  - Honest note (shown with the toggle): "Push/fold Nash gần như thuần: mỗi node chỉ vài tay sát ngưỡng là hỗn hợp, EV hai hành động ở đó chênh < 0.05bb, và tần suất solver có sai số hội tụ. RNG ở đây để luyện kỷ luật tần suất, không phải để kiếm thêm EV." The B-6 poker-critic found all 33 mixed classes in 8,000 decisions had |diff| < 0.05bb.
+- **Timebank (T-3):**
+  - The countdown starts when the hero cards render, not while solving. It pauses while `document.hidden` or the settings dialog is open.
+  - The bar has `role="timer"` and no per-second aria-live.
+  - **Timeout:**
+    - the recorded action is the **worse-EV action** (on an exact EV tie: fold);
+    - loss = its EV loss;
+    - grade = `gradeOf(loss)` but **at least Inaccuracy**, so a timeout is never Best or Correct;
+    - `spot.timeout = true`;
+    - the `action` column holds that action (shove / call / fold), so no schema change is needed.
+  - Feedback: "Hết giờ — tính như hành động tệ nhất ({action})."
+  - Race: an answer and the timeout in the same tick → whichever is recorded first wins. The store's `answer` guard already blocks the second.
+  - `spot.ms` (decision time, integer ms, capped at 600,000) is recorded for every answer. The report then adds "Thời gian TB" and "Hết giờ: n".
+  - Timeouts count in the adaptive window.
+- **Persistence:** still none beyond the jsonb keys.
+- **Perf:** the timer must re-render only the timer bar (its own store, like `Progress`). `app.drill.next` stays ≤ 500 ms.
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |
 |---|---|---|---|---|---|
-| T-2 | Trainer: difficulty levels 1–2 (pure hands → boundary hands), adaptive promotion | feature | user + docs/TRAINER.md | high | 2 |
-| T-3 | Trainer: speed mode with timebank (timeout = worst action) | feature | user + docs/TRAINER.md | med | 2 |
-| T-4 | Trainer: session report v1 (accuracy score, EV lost, worst mistakes, "drill these again") | feature | user + docs/TRAINER.md | high | 2 |
-| T-5 | Trainer: RNG mode for mixed strategies (play at frequency) | feature | user + docs/TRAINER.md | med | 2 |
+| T-5 | Trainer: RNG mode for mixed strategies (roll 0–99, mixed = 10–90% and < 0.3bb gap); becomes level 3 — **in Next (package T-B)** | feature | user + docs/TRAINER.md | med | 2 |
+| T-3 | Trainer: speed mode with timebank (timeout = worse-EV action, at least Inaccuracy); becomes level 4 — **in Next (package T-B)** | feature | user + docs/TRAINER.md | med | 2 |
 | T-7 | Trainer: tournament run mode (rising blinds, changing stacks, $EV) | feature | user + docs/TRAINER.md | med | 3 |
 | T-8 | Trainer: leak profile + spaced repetition + daily plan | feature | user + docs/TRAINER.md | high | 6 |
 | T-9 | Trainer: custom saved/shareable drills | feature | user + docs/TRAINER.md | med | 3 |
@@ -27,6 +60,13 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-23 | Drill: satellite stage where everyone left has a seat teaches nothing — block/warn (with B-20) | bug | code-review B-6 | low | 2 |
 | B-24 | drill_decisions retention (keep newest ~5k/user) + compact `spot` (perf F-4); modulepreload for the drill chunk (F-5) | perf | QA B-6 perf | low | — |
 | B-25 | Worker: shared-cache admission policy instead of caller `cache` flag; merge drill/study worker branches | chore | simplify B-6 | low | — |
+| B-26 | Trainer: sync the difficulty level + adaptive window to Supabase (v1 keeps it in localStorage per user/device) | feature | PM T-A | low | — |
+| B-27 | Session report: filters (stage/stack/position/grade) and export/share a hand (TRAINER.md §5) | feature | PM T-A | low | 6 |
+| B-28 | DB: `create index if not exists drill_decisions_session_idx on public.drill_decisions(user_id, session_id, created_at)` — a past-session report now walks every row of the user (no DDL allowed in T-A; the client caches the last 5 loaded sessions) | perf | QA T-A perf F-6 | low | 2 | (done in T-A code-review: drill_decisions_session_idx)
+| B-29 | Session report: per-node weakness map ("too loose / too tight" per hand class) and a leak summary splitting EV lost into played −EV vs folded +EV hands | feature | QA T-A poker-critic ideas | med | 6 |
+| B-30 | "Drill lại" spaced repetition: re-queue a replayed spot still answered wrong a few hands later, retire it after two correct answers (with T-8) | feature | QA T-A poker-critic ideas | med | 6 |
+| B-31 | Trainer: separate adaptive level per node type (open vs call; ICM bubble calls are much harder than opens) | feature | QA T-A poker-critic ideas | low | 2 |
+| B-32 | Drill code structure (deferred from the T-A simplify): running aggregates for the session report and session panel instead of recomputing over every record per answer; a per-level policy object (node types, dealing, gate, copy) replacing the level special cases, which also drops stale queued call spots after a demotion to Cấp 1; a replay queue instead of the replay run's cursor + `left` set; debounced localStorage writes (level state, local history) | chore | simplify T-A | low | 2 |
 | B-7 | rangeToString exports freq < 0.005 as 0.00 (lost on re-import) | bug | QA r1 O-1 | low | — |
 | B-8 | parseFreq accepts 0x1 / 0b1 / 1e0 | bug | QA r1 O-2 | low | — |
 | B-9 | Range-parse and equity errors are in English | polish | QA r1 O-3 | low | — |
@@ -46,4 +86,5 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-3 | Multiway push/fold solver (≤ 20bb): shove + call-off from every seat, antes, chipEV / ICM / PKO | PR #17 |
 | B-4 | Nash chart view: max stack to shove / call per hand per position | PR #19 |
 | B-5 | Study view: spot picker, shove/call grid, EV per hand, chipEV ↔ ICM and bounty comparisons | PR #21 |
-| B-6 + T-1 | Tournament drills (shove/call/fold by stage, EV-loss grades, history) | PR (feat/B-6-tournament-drills) |
+| B-6 + T-1 | Tournament drills (shove/call/fold by stage, EV-loss grades, history) | PR #22 |
+| T-2 + T-4 | Difficulty levels 1–2 with adaptive gates, session report + "Drill lại" (package T-A; spec in git history) | feat/T-trainer-phase2 |

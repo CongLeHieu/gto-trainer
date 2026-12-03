@@ -124,6 +124,8 @@ create table if not exists public.drill_decisions (
   created_at timestamptz not null default now()
 );
 create index if not exists drill_decisions_user_idx on public.drill_decisions(user_id, created_at desc);
+-- Session report (src/lib/db.ts loadDrillSession): one session's rows of a user, oldest first.
+create index if not exists drill_decisions_session_idx on public.drill_decisions(user_id, session_id, created_at);
 
 alter table public.drill_decisions enable row level security;
 

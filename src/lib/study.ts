@@ -233,6 +233,22 @@ export const BORDERLINE_BB = 0.25;
 export const STUDY_SOLVE = { evs: true, target: CHART_TARGET, maxIterations: CHART_MAX_ITERATIONS } as const;
 
 /**
+ * The first `count` reports of the candidate nodes worth drilling — reached at equilibrium (not rare) and a real
+ * decision (not a forced call) — in candidate order. Reports are computed lazily, stopping once `count` are found
+ * (worker `drill` request; several hands per solve amortise slow ICM solves, perf B-6 F-1). Here rather than in
+ * drill.ts so that the worker does not load drill.ts / tournament.ts for it (perf T-A F-1); drill.ts re-exports it.
+ */
+export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R, count = 1): R[] {
+  const out: R[] = [];
+  for (const node of candidates) {
+    if (out.length >= count) break;
+    const r = report(node);
+    if (!r.rare && !r.forced) out.push(r);
+  }
+  return out;
+}
+
+/**
  * Hand h against a range (weight per class), card removal included: [P(range holds a hand | h) — the share of the
  * possible opponent hands in the range —, h's all-in equity vs those hands (NaN when none)].
  */

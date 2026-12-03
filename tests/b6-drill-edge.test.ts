@@ -1,10 +1,11 @@
 // B-6 tester: edge cases of the tournament drill (lib/drill.ts) not covered by drill.test.ts.
+import { explainDecision } from '../src/lib/drillExplain';
 import { describe, it, expect } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { classOf, HAND_CLASSES } from '../src/lib/hands';
 import {
   appendLocalHistory, dealHand, defaultDrillConfig, DrillConfig, drillConfigErrors, drillRecord, DrillRecord, drillSettings, drillStats,
-  drawStacks, DRILL_STAGES, explainDecision, generateSpot, gradeOf, historySummary, nodesOf, parseLocalHistory, pickDrillNodes, readRecord,
+  drawStacks, DRILL_STAGES, generateSpot, gradeOf, historySummary, nodesOf, parseLocalHistory, pickDrillNodes, readRecord,
   scoreDecision,
 } from '../src/lib/drill';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';

@@ -1,0 +1,41 @@
+// Session aggregates line and the stats table row of the tournament drill, shared by the session panel and the history
+// table (DrillTab) and the session report (SessionReport, lazy chunk).
+import type { ReactNode } from 'react';
+import { DrillStats, GRADES, GRADE_LABELS } from '../lib/drill';
+
+export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
+  return (
+    <>
+      <p className="small">
+        Quyết định: <b>{s.n}</b> · Accuracy: <b>{s.accuracy.toFixed(1)}</b>/100 · EV mất: <b>{s.lossBb.toFixed(2)}bb</b> ({s.bbPer100.toFixed(1)}bb/100 quyết định)
+        {s.icmN > 0 && <> · ICM: {(s.lossShare * 100).toFixed(4)}% pool{buyIns !== undefined && <> = {buyIns.toFixed(4)} buy-in</>}</>}
+      </p>
+      {s.n > 0 && (
+        <p className="small dr-good">
+          Best/Correct: <b>{s.goodPct.toFixed(0)}%</b>
+          {s.hardN > 0 && <> · Tay khó: <b>{s.hardGoodPct.toFixed(0)}%</b> Best/Correct ({s.hardN} tay)</>}
+        </p>
+      )}
+      <p className="small dr-counts">
+        {GRADES.map((g) => <span key={g} className={`dr-grade dr-g-${g}`}>{GRADE_LABELS[g]} {s.counts[g]}</span>)}
+      </p>
+    </>
+  );
+}
+
+/**
+ * A stats table row: label, decisions, accuracy, Best/Correct % (`good`), EV lost (bb), then `children` (extra cells,
+ * e.g. the history's "Báo cáo" cell).
+ */
+export function StatsRow({ label, s, good, children }: { label: string; s: DrillStats; good?: boolean; children?: ReactNode }) {
+  return (
+    <tr>
+      <td>{label}</td><td className="numc">{s.n}</td><td className="numc">{s.accuracy.toFixed(1)}</td>
+      {good && <td className="numc">{s.goodPct.toFixed(0)}%</td>}
+      <td className="numc">{s.lossBb.toFixed(2)}</td>{children}
+    </tr>
+  );
+}
+
+/** Replay items skipped (record does not rebuild, or no longer a real decision under the current settings). */
+export const SKIPPED_NOTE = (s: number) => `Bỏ qua ${s} tình huống: với thiết lập hiện tại không còn là quyết định thật.`;
