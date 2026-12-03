@@ -206,7 +206,7 @@ function answerSpot(action: DrillAction, uid: string | undefined) {
   const { spot, r, deal } = s.cur;
   const score = scoreDecision(r, deal.cls, action);
   const why = explainDecision(r, deal.cls, spot.game.bounty?.units ?? null, drillBountyBb(spot.game, r));
-  const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), deal.hard);
+  const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), { hard: deal.hard });
   store.set({ answer: { score, why, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
   if (!uid) {
     local = appendLocalHistory(local, record);

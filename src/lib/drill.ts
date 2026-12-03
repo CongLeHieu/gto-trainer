@@ -442,6 +442,20 @@ export interface DrillSpotSummary {
   fieldSize: number;
   /** The hand was dealt from the non-trivial classes (dealHand); for the hard-hand accuracy (QA B-6 P-8). */
   hard?: boolean;
+  /**
+   * Difficulty level the hand was dealt at (T-2): 1 / 2, null = Tự chọn (the user's own config). Absent in records
+   * older than T-2 (shown as "Không rõ"). Not set on replays.
+   */
+  level?: 1 | 2 | null;
+  /** A "Drill lại" replay of an earlier mistake (T-4): excluded from the adaptive level window. */
+  replay?: true;
+}
+
+/** Options of drillRecord: `hard` = dealt from the non-trivial classes; `level` / `replay` as in DrillSpotSummary. */
+export interface DrillRecordOptions {
+  hard?: boolean;
+  level?: 1 | 2 | null;
+  replay?: boolean;
 }
 
 /** One saved decision (the drill_decisions row without id / user). ev_loss_icm: share of the prize pool (0..1). */
@@ -464,9 +478,10 @@ export const playWord = (node: DrillNodeType): 'shove' | 'call' => (node === 'op
 
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
-/** The record of a scored decision (`hard`: the hand came from the non-trivial classes). */
+/** The record of a scored decision (options: DrillRecordOptions; absent keys are not stored). */
 export function drillRecord(
-  spot: Pick<DrillSpot, 'settings' | 'game' | 'stage'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(), hard?: boolean,
+  spot: Pick<DrillSpot, 'settings' | 'game' | 'stage'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(),
+  { hard, level, replay }: DrillRecordOptions = {},
 ): DrillRecord {
   const g = spot.game;
   return {
@@ -480,6 +495,8 @@ export function drillRecord(
       n: g.stacks.length, stacks: g.stacks.slice(), hero: node.hero, opener: node.opener, mode: g.mode, ante: { ...g.ante },
       ...(g.bounty ? { bounties: g.bounty.units.slice() } : {}), playersLeft: spot.settings.playersLeft, fieldSize: spot.settings.fieldSize,
       ...(hard === undefined ? {} : { hard }),
+      ...(level === undefined ? {} : { level }),
+      ...(replay ? { replay: true as const } : {}),
     },
     created_at: at.toISOString(),
   };

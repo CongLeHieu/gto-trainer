@@ -204,7 +204,7 @@ describe('P-8: % Best/Correct and hard-hand results', () => {
     const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
     const [r] = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n), 1);
     const s = scoreDecision(r, 0, 'fold');
-    expect(drillRecord(sp, r.node, 0, s, 'x', new Date(), true).spot.hard).toBe(true);
+    expect(drillRecord(sp, r.node, 0, s, 'x', new Date(), { hard: true }).spot.hard).toBe(true);
     expect(drillRecord(sp, r.node, 0, s, 'x').spot.hard).toBeUndefined();
   });
 });
