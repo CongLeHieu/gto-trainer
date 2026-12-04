@@ -1,7 +1,9 @@
 // Study view (B-5): one short-stack push/fold spot of the tournament settings, studied hand by hand — strategy grid,
 // EV of each action, equity, range summary, filters, borderline hands; chipEV vs ICM and with vs without bounty side by
 // side. Solved in the worker (all nodes of the game at once, cached there); the node maths is in lib/study.ts.
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyRetry } from './lazyRetry';
+import type { PushFoldLink } from './PreflopStudy';
 import { RangeGrid } from './RangeGrid';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
@@ -29,6 +31,8 @@ interface Solved { key: string; reports: StudySolution; labels: string[]; compar
 // Module-level: kept while the tab is unmounted; a running solve still lands here. `choice` / `compare`: what the user
 // picked (studyGames derives what is actually solved).
 const store = moduleStore({
+  /** Study mode (B-42): the push/fold view or the preflop 15–60bb view (its own lazy chunk). */
+  view: 'pushfold' as 'pushfold' | 'preflop',
   choice: { mode: 'chipEV', stackSource: 'uniform', uniformBb: 10, pko: false, action: 'open', heroFromBb: null, openerFromBb: 2 } as StudyChoice,
   compare: 'none' as StudyCompare,
   filter: 'all' as HandFilter,
@@ -71,7 +75,35 @@ export function nodeTitle(labels: string[], node: StudyNode): string {
     : `${labels[node.hero]} call vs ${labels[node.opener]} shove${node.hero > node.opener + 1 ? ' (người giữa đã fold)' : ''}`;
 }
 
+const PreflopStudy = lazyRetry(() => import('./PreflopStudy').then((m) => ({ default: m.PreflopStudy })));
+const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb (xấp xỉ)']] as const;
+const showPreflop = () => store.set({ view: 'preflop' });
+
+/** Study tab: the push/fold view (B-5) or the preflop view (B-42), switched at the top. */
 export function StudyTab() {
+  const settings = useTournamentSettings();
+  const { view } = store.use();
+  // "Mở Study push/fold {S}bb" from the preflop view: the same hero / opener as a push/fold node at the same uniform stack.
+  const openPushFold = ({ stackBb, action, heroFromBb, openerFromBb }: PushFoldLink) => store.set({
+    view: 'pushfold', compare: 'none',
+    choice: editChoice(settings, store.get().choice, { stackSource: 'uniform', uniformBb: stackBb, action, heroFromBb, openerFromBb }),
+  });
+  return (
+    <div>
+      <div className="row" role="group" aria-label="Chế độ Study">
+        {VIEWS.map(([v, l]) => (
+          <button key={v} className={view === v ? 'active' : ''} aria-pressed={view === v} onMouseEnter={v === 'preflop' ? PreflopStudy.preload : undefined}
+            onClick={() => store.set({ view: v })}>{l}</button>
+        ))}
+      </div>
+      {view === 'pushfold' ? <PushFoldStudy /> : (
+        <Suspense fallback={<p className="muted">Đang tải…</p>}><PreflopStudy onOpenPushFold={openPushFold} /></Suspense>
+      )}
+    </div>
+  );
+}
+
+function PushFoldStudy() {
   const settings = useTournamentSettings();
   const { choice, compare, filter, solved, progress, err, running, cancelledKey } = store.use();
   const sp = useMemo(() => studyGames(settings, choice, compare), [settings, choice, compare]);
@@ -195,7 +227,12 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
         </label>
         {!hasStacks && <button className="link small" onClick={() => { wantSeatStacks.current = true; openSettings('stacks'); }}>Nhập stack từng ghế</button>}
       </div>
-      {deep && <p className="warn small">Có stack trên {MAX_UNIFORM}bb: mô hình push/fold (chỉ all-in hoặc fold) kém chính xác khi sâu hơn {MAX_UNIFORM}bb — kết quả chỉ để tham khảo.</p>}
+      {deep && (
+        <p className="warn small">
+          Có stack trên {MAX_UNIFORM}bb: mô hình push/fold (chỉ all-in hoặc fold) kém chính xác khi sâu hơn {MAX_UNIFORM}bb — kết quả chỉ để tham khảo.{' '}
+          <button onClick={showPreflop}>Xem Preflop 15–60bb</button>
+        </p>
+      )}
       {c.stackSource === 'uniform' && (
         <div className="row">
           <label htmlFor="st-uniform">Stack mỗi người: <b>{c.uniformBb} bb</b></label>
