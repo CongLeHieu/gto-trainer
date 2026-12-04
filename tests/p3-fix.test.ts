@@ -2,14 +2,18 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HAND_CLASSES } from '../src/lib/hands';
-import { PreflopGame, preflopKey, PreflopNodeSolution, solvePreflopOpener } from '../src/lib/preflop';
+import { preflopKey, PreflopNodeSolution, solvePreflopOpener } from '../src/lib/preflop';
 import { fmtEvBb, keepOpener, nodeTitle, preflopNode, preflopReport, shownEv, summaryText } from '../src/lib/preflopStudy';
-import { GOLDEN_CASES } from './p3-golden-cases';
+import { GOLDEN_CASES, SIMREF_CASES } from './p3-golden-cases';
 import { m } from './helpers';
 
 interface Packed { actions: string[]; freq: number[][]; ev?: number[][] }
 interface Golden { label: string; exploitability: number; open: Packed; vsRaiseBB: Packed; vsRaiseNext: Packed | null; vs3betNext: Packed | null }
 const golden: Golden[] = JSON.parse(readFileSync(new URL('./fixtures/p3-preflop-golden.json', import.meta.url), 'utf8'));
+/** Converged results of the removed simultaneous-update solver: range % per action, EV where it plays the action ≥ 5%. */
+interface SimNode { actions: string[]; pct: number[]; ev: (number | null)[][] }
+const simref: { label: string; iterations: number; open: SimNode; vsRaiseBB: SimNode; vsJamBB: SimNode }[] =
+  JSON.parse(readFileSync(new URL('./fixtures/p3-preflop-simref.json', import.meta.url), 'utf8'));
 
 /** Largest |difference| between a node and its golden copy (frequencies, and EVs when stored). */
 function maxDiff(s: PreflopNodeSolution | null, g: Packed | null): { freq: number; ev: number } {
@@ -22,13 +26,15 @@ function maxDiff(s: PreflopNodeSolution | null, g: Packed | null): { freq: numbe
   return { freq, ev };
 }
 
-describe('preflop solver speedups (QA P3-1a F-6 / R-4): same output as before at a fixed iteration count', () => {
-  // The fixture was written by the (simultaneous-update) solver BEFORE the speedups (qa/scripts/fx-p3-golden.ts). Fused / derived sums only
-  // change floating-point rounding: frequencies within 1e-8, EVs within 1e-6 bb (the fixture keeps 9 significant digits).
+describe('preflop solver golden output (QA P3-1a F-6 / R-4; P3-1a simplify): same output at a fixed iteration count', () => {
+  // The fixture is the output of the shipped (alternating-update) solver of the P3-1a QA round, written right before
+  // the P3-1a simplify refactor (qa/scripts/fx-p3-golden.ts; the first fixture, from the simultaneous-update solver
+  // before the F-6 speedups, is in git history). Refactors may only change floating-point rounding: frequencies within
+  // 1e-8, EVs within 1e-6 bb (the fixture keeps 9 significant digits).
   for (const c of GOLDEN_CASES) {
     it(c.label, () => {
       const g = golden.find((x) => x.label === c.label)!;
-      const r = solvePreflopOpener(m, c.game, c.k, { target: 0, maxIterations: c.iterations, updates: 'simultaneous' });
+      const r = solvePreflopOpener(m, c.game, c.k, { target: 0, maxIterations: c.iterations });
       expect(r.iterations).toBe(c.iterations);
       expect(Math.abs(r.exploitability - g.exploitability)).toBeLessThanOrEqual(1e-8);
       const j = c.k + 1, bb = c.game.n - 1;
@@ -42,28 +48,27 @@ describe('preflop solver speedups (QA P3-1a F-6 / R-4): same output as before at
 });
 
 describe('alternating updates (QA P3-1a R-4): same equilibrium as the simultaneous B-42 solver, in fewer iterations', () => {
+  // The simultaneous-update solver was removed in the P3-1a simplify: its converged results (default target) are frozen in
+  // tests/fixtures/p3-preflop-simref.json (qa/scripts/fx-p3-simref.ts, from commit 3312f5e).
   const pct = (f: ArrayLike<number>) => (HAND_CLASSES.reduce((a, h) => a + f[h.index] * h.combos.length, 0) / 1326) * 100;
-  const cases: [string, PreflopGame, number][] = [
-    ['8-max 25bb BTN', { n: 8, stackBb: 25, ante: { type: 'bb', amount: 1 }, openBb: 2 }, 5],
-    ['HU 40bb', { n: 2, stackBb: 40, ante: { type: 'bb', amount: 1 }, openBb: 2 }, 0],
-    ['9-max 19bb classic 0.5 UTG (the R-4 worst case)', { n: 9, stackBb: 19, ante: { type: 'classic', amount: 0.5 }, openBb: 2 }, 0],
-  ];
-  for (const [label, g, k] of cases) {
-    it(label, () => {
-      const alt = solvePreflopOpener(m, g, k);
-      const sim = solvePreflopOpener(m, g, k, { updates: 'simultaneous' });
-      expect(alt.converged && sim.converged).toBe(true);
+  for (const c of SIMREF_CASES) {
+    it(c.label, () => {
+      const sim = simref.find((x) => x.label === c.label)!;
+      const alt = solvePreflopOpener(m, c.game, c.k);
+      expect(alt.converged).toBe(true);
       expect(alt.iterations).toBeLessThan(sim.iterations);
       // Both are within 0.002 bb of an equilibrium: every action's range within 1 point; the EVs of the actions both
       // play (≥ 5%) within 0.1 bb. (EVs of actions a class never takes depend on barely trained later nodes; facing
       // nodes the opener reaches with < 5% of hands are compared on ranges only: EVs conditional on so narrow a range
       // amplify the 0.002 bb tolerance, e.g. BB vs a 3.7% UTG raise at 19bb: KK jam 24.54 vs 24.71.)
       const reached = (a: string) => pct(alt.open.freq[alt.open.actions.indexOf(a as 'raise')]) >= 5;
-      const pairs = [[alt.open, sim.open, true], [alt.vsRaise[g.n - 1]!, sim.vsRaise[g.n - 1]!, reached('raise')], [alt.vsJam[g.n - 1]!, sim.vsJam[g.n - 1]!, reached('allin')]] as const;
+      const bb = c.game.n - 1;
+      const pairs = [[alt.open, sim.open, true], [alt.vsRaise[bb]!, sim.vsRaiseBB, reached('raise')], [alt.vsJam[bb]!, sim.vsJamBB, reached('allin')]] as const;
       for (const [x, y, evs] of pairs) {
+        expect(x.actions).toEqual(y.actions);
         x.freq.forEach((f, a) => {
-          expect(Math.abs(pct(f) - pct(y.freq[a]))).toBeLessThanOrEqual(1);
-          if (evs) for (let h = 0; h < 169; h++) if (f[h] >= 0.05 && y.freq[a][h] >= 0.05) expect(Math.abs(x.ev[a][h] - y.ev[a][h])).toBeLessThanOrEqual(0.1);
+          expect(Math.abs(pct(f) - y.pct[a])).toBeLessThanOrEqual(1);
+          if (evs) for (let h = 0; h < 169; h++) { const e = y.ev[a][h]; if (f[h] >= 0.05 && e !== null) expect(Math.abs(x.ev[a][h] - e)).toBeLessThanOrEqual(0.1); }
         });
       }
     }, 60000);

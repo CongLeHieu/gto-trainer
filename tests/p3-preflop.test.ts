@@ -167,41 +167,26 @@ describe('preflop: accounting and share identities (§5.2)', () => {
   });
 });
 
-describe('preflop: push/fold parity with allowRaise false (§5.1)', () => {
-  for (const [n, S, ante] of [[8, 15, BB_ANTE], [6, 12, NO_ANTE]] as const) {
-    it(`${n}-max ${S}bb ${ante.type} ante: every opener matches solveMultiPushFold (chipEV)`, () => {
-      const pf = solveMultiPushFold(m, { stacks: new Array(n).fill(S), ante: { ...ante }, mode: 'chipEV' }, { target: 0.0002, maxIterations: 5000, evs: true, margins: true });
-      for (let k = 0; k < n - 1; k++) {
-        // Same algorithm as solveMultiPushFold (simultaneous CFR+ updates), so the same iterates: tight per-class parity.
-        // The shipped alternating updates reach the same equilibrium by another path (next test).
-        const r = solvePreflopOpener(m, game(n, S, { ante: { ...ante }, allowRaise: false }), k, { target: 0.0002, maxIterations: 5000, updates: 'simultaneous' });
-        expect(r.open.actions).toEqual(['fold', 'allin']);
-        expect(r.vsRaise.every((v) => v === null)).toBe(true);
-        for (let h = 0; h < N; h++) {
-          if (Math.abs(pf.margins!.push[k][h]) >= 0.05) expect(Math.abs(r.open.freq[1][h] - pf.evs!.pushRaw[k][h])).toBeLessThanOrEqual(0.02);
-          expect(Math.abs(r.open.ev[1][h] - pf.evs!.push[k][h])).toBeLessThanOrEqual(0.01);
-          for (let j = k + 1; j < n; j++) {
-            if (Math.abs(pf.margins!.call[k][j][h]) >= 0.05) expect(Math.abs(r.vsJam[j]!.freq[1][h] - pf.evs!.callRaw[k][j][h])).toBeLessThanOrEqual(0.02);
-          }
-        }
-      }
-    }, 60000);
-  }
-});
-
-describe('preflop: push/fold parity of the shipped (alternating-update) solver (QA P3-1a R-4)', () => {
-  // Another ε-equilibrium (ε = 0.0002 bb) of the same game: per-class mixes of hands near indifference may differ (a
-  // 0.1bb-margin call can move ~0.1 at a node the opener rarely reaches), the ranges and EVs may not.
+describe('preflop: push/fold parity with allowRaise false (§5.1, QA P3-1a R-4)', () => {
+  // The push/fold solver updates simultaneously, the preflop solver alternately: another ε-equilibrium (ε = 0.0002 bb)
+  // of the same game. Per-class mixes of hands near indifference may differ (a 0.1bb-margin call can move ~0.1 at a node
+  // the opener rarely reaches), the ranges, the EVs and the clear decisions may not.
   for (const [n, S, ante] of [[8, 15, BB_ANTE], [6, 12, NO_ANTE]] as const) {
     it(`${n}-max ${S}bb ${ante.type} ante: push / call ranges within 1 point, push EVs within 0.02 bb, clear decisions identical`, () => {
       const pf = solveMultiPushFold(m, { stacks: new Array(n).fill(S), ante: { ...ante }, mode: 'chipEV' }, { target: 0.0002, maxIterations: 5000, evs: true, margins: true });
       for (let k = 0; k < n - 1; k++) {
         const r = solvePreflopOpener(m, game(n, S, { ante: { ...ante }, allowRaise: false }), k, { target: 0.0002, maxIterations: 5000 });
+        expect(r.open.actions).toEqual(['fold', 'allin']);
+        expect(r.vsRaise.every((v) => v === null)).toBe(true);
         expect(Math.abs(pctOf(r.open.freq[1]) - pctOf(pf.evs!.pushRaw[k]))).toBeLessThanOrEqual(1);
         for (let j = k + 1; j < n; j++) expect(Math.abs(pctOf(r.vsJam[j]!.freq[1]) - pctOf(pf.evs!.callRaw[k][j]))).toBeLessThanOrEqual(1);
         for (let h = 0; h < N; h++) {
           expect(Math.abs(r.open.ev[1][h] - pf.evs!.push[k][h])).toBeLessThanOrEqual(0.02);
           if (Math.abs(pf.margins!.push[k][h]) >= 0.25) expect(Math.abs(r.open.freq[1][h] - pf.evs!.pushRaw[k][h])).toBeLessThanOrEqual(0.02);
+          for (let j = k + 1; j < n; j++) {
+            // Call nodes are reached less often than the root: a looser per-class tolerance (6-max 12bb: 0.021 at ≥ 0.25 bb).
+            if (Math.abs(pf.margins!.call[k][j][h]) >= 0.25) expect(Math.abs(r.vsJam[j]!.freq[1][h] - pf.evs!.callRaw[k][j][h])).toBeLessThanOrEqual(0.05);
+          }
         }
       }
     }, 60000);

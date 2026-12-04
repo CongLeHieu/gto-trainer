@@ -1,14 +1,15 @@
 // Study view (B-5): one short-stack push/fold spot of the tournament settings, studied hand by hand — strategy grid,
 // EV of each action, equity, range summary, filters, borderline hands; chipEV vs ICM and with vs without bounty side by
 // side. Solved in the worker (all nodes of the game at once, cached there); the node maths is in lib/study.ts.
-import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { latestSolver, SolveState } from './latestSolve';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { LazySlot } from './ErrorBoundary';
+import { initialSolveState, latestSolver } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
 import type { PushFoldLink } from './PreflopStudy';
 import { RangeGrid } from './RangeGrid';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
-import { moduleStore } from './moduleStore';
+import { handFocus, moduleStore } from './moduleStore';
 import { HAND_CLASSES, rangePercent } from '../lib/hands';
 import { bountyBb, gameKey, hasSeatStacks, positionLabels } from '../lib/pushfoldMulti';
 import {
@@ -35,26 +36,12 @@ const store = moduleStore({
   choice: { mode: 'chipEV', stackSource: 'uniform', uniformBb: 10, pko: false, action: 'open', heroFromBb: null, openerFromBb: 2 } as StudyChoice,
   compare: 'none' as StudyCompare,
   filter: 'all' as HandFilter,
-  solved: null as Solved | null,
-  progress: null as [number, number] | null,
-  err: '',
-  running: null as SolveState<Solved>['running'],
-  cancelledKey: '',
+  ...initialSolveState<Solved>(),
 });
 /** Requests on the 'study' channel (Solve / Huỷ / automatic solve, shared with the preflop view: latestSolve.ts). */
 const solver = latestSolver<Solved, StudySolution>(store, 'study');
-const isSolvedKey = (key: string) => (st: SolveState<Solved>) => st.solved?.key === key;
-/**
- * Hand under the pointer / focus and the clicked hand: read only by the grids and the detail table, so hovering does
- * not re-render the rest of the results.
- */
-const focus = moduleStore({ hover: -1, selected: -1 });
-const setHover = (hover: number) => focus.set({ hover });
-const select = (selected: number) => focus.set({ selected });
-function useFocused(): number {
-  const { hover, selected } = focus.use();
-  return hover >= 0 ? hover : selected;
-}
+/** Hand under the pointer / focus and the clicked hand (grids and detail table only). */
+const { setHover, select, useFocused } = handFocus();
 
 const freqText = (f: number) => `${Math.round(f * 100)}%`;
 const actionWord = (r: Pick<StudyReport, 'node'>) => (r.node.action === 'open' ? 'shove' : 'call');
@@ -89,7 +76,7 @@ export function StudyTab() {
         ))}
       </div>
       {view === 'pushfold' ? <PushFoldStudy /> : (
-        <Suspense fallback={<p className="muted">Đang tải…</p>}><PreflopStudy onOpenPushFold={openPushFold} /></Suspense>
+        <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopStudy onOpenPushFold={openPushFold} /></LazySlot>
       )}
     </div>
   );
@@ -111,7 +98,7 @@ function PushFoldStudy() {
 
   // Study browser: the spot is solved as soon as it changes (debounced only for the stack slider, F-4). Results come from
   // the worker cache when the game was solved before (another node of it, or a previous visit).
-  solver.useAutoSolve(key, sp.errors.length > 0, isSolvedKey(key), choice.uniformBb, 200, solve);
+  solver.useAutoSolve(key, { blocked: sp.errors.length > 0, slider: choice.uniformBb, debounceMs: 200, start: solve });
 
   return (
     <div>

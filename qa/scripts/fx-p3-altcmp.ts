@@ -1,4 +1,5 @@
 // fixer P3-1a: converged alternating vs simultaneous CFR+ (range % per node, max EV difference of reached classes).
+// Since the P3-1a simplify the shipped solver has no `updates` option: run against the solver of commit 3312f5e.
 import { shippedTieMatrix } from '../../tests/helpers';
 import { HAND_CLASSES } from '../../src/lib/hands';
 import { PreflopGame, PreflopNodeSolution, solvePreflopOpener } from '../../src/lib/preflop';

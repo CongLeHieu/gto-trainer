@@ -16,6 +16,9 @@ export interface SolveState<S> {
   cancelledKey: string;
 }
 
+/** The request fields of a view's module store before any request (spread into its moduleStore). */
+export const initialSolveState = <S>(): SolveState<S> => ({ solved: null, progress: null, err: '', running: null, cancelledKey: '' });
+
 interface Store<S> { get(): SolveState<S>; set(patch: Partial<SolveState<S>>): void; use(): SolveState<S> }
 
 /**
@@ -23,7 +26,7 @@ interface Store<S> { get(): SolveState<S>; set(patch: Partial<SolveState<S>>): v
  * and not shown; going back to them needs no request. Without a cache the latest answer is always shown (the view
  * marks it stale when the spot has changed).
  */
-export function latestSolver<S, R>(store: Store<S>, channel: string, cache?: { get(k: string): S | undefined; set(k: string, v: S): void }) {
+export function latestSolver<S extends { key: string }, R>(store: Store<S>, channel: string, cache?: { get(k: string): S | undefined; set(k: string, v: S): void }) {
   let autoTimer: ReturnType<typeof setTimeout> | undefined;
   /** The key the view currently shows / wants. */
   let wantedKey = '';
@@ -67,9 +70,9 @@ export function latestSolver<S, R>(store: Store<S>, channel: string, cache?: { g
 
   /**
    * Solves `key` as soon as it changes (debounced by `debounceMs` when `slider` changed, e.g. a stack slider) unless it
-   * is blocked (invalid input), already solved / cached, running, or was cancelled. `start` sends the request.
+   * is blocked (invalid input), already solved (shown or cached), running, or was cancelled. `start` sends the request.
    */
-  function useAutoSolve(key: string, blocked: boolean, isSolved: (s: SolveState<S>) => boolean, slider: number, debounceMs: number, start: () => void) {
+  function useAutoSolve(key: string, { blocked, slider, debounceMs, start }: { blocked: boolean; slider: number; debounceMs: number; start: () => void }) {
     const { cancelledKey } = store.use();
     const lastSlider = useRef(slider);
     useEffect(() => {
@@ -85,7 +88,7 @@ export function latestSolver<S, R>(store: Store<S>, channel: string, cache?: { g
         if (st.running && st.running.key !== key && cancelLatest?.({ ifWaiting: true })) done();
         return;
       }
-      if (blocked || isSolved(st) || st.running?.key === key || st.cancelledKey === key) return;
+      if (blocked || st.solved?.key === key || st.running?.key === key || st.cancelledKey === key) return;
       clearTimeout(autoTimer);
       autoTimer = setTimeout(start, moved ? debounceMs : 0);
       return () => clearTimeout(autoTimer);

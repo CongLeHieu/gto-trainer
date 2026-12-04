@@ -1,5 +1,7 @@
 // fixer P3-1a: writes tests/fixtures/p3-preflop-golden.json — solver output at a FIXED iteration count (target 0) of a
-// few sub-games, from the solver before the F-6 speedups; tests/p3-fix.test.ts checks the optimised solver against it.
+// few sub-games; tests/p3-fix.test.ts checks later solver versions against it. Written first from the solver before the
+// F-6 speedups (simultaneous updates), then regenerated from the shipped alternating-update solver right before the
+// P3-1a simplify refactor (which removed simultaneous updates). Regenerate only from a solver whose output is trusted.
 // Usage: npx vite-node qa/scripts/fx-p3-golden.ts
 import { writeFileSync } from 'node:fs';
 import { shippedTieMatrix } from '../../tests/helpers';

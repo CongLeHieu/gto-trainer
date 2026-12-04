@@ -6,8 +6,8 @@ import { memo, useMemo } from 'react';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { fmtBb, fmtSecs, pct, PF_COLORS } from './display';
-import { latestSolver, SolveState } from './latestSolve';
-import { moduleStore } from './moduleStore';
+import { initialSolveState, latestSolver } from './latestSolve';
+import { handFocus, moduleStore } from './moduleStore';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
 import { PfAction, preflopGameErrors, preflopKey } from '../lib/preflop';
@@ -15,7 +15,7 @@ import {
   actionLabel, fmtEvBb, keepOpener, nodeSolution, nodeTitle, PF_MAX_STACK, PF_MIN_STACK, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PreflopChoice,
   preflopGameFromSettings, PreflopNode, PreflopNodeKind, preflopNode, preflopReport, PreflopReport, settingsHeroPosition, shownEv, summaryText,
 } from '../lib/preflopStudy';
-import { positionLabels } from '../lib/pushfoldMulti';
+import { positionLabels } from '../lib/chips';
 import { HAND_FILTERS, HandFilter, matchesFilter } from '../lib/study';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import type { PreflopSolution } from '../lib/worker';
@@ -32,11 +32,7 @@ interface Solved { key: string; node: PreflopNode; res: PreflopSolution }
 const store = moduleStore({
   choice: { stackBb: 25, kind: 'rfi', heroFromBb: null, openerFromBb: null } as PreflopChoice,
   filter: 'all' as HandFilter,
-  solved: null as Solved | null,
-  progress: null as [number, number] | null,
-  err: '',
-  running: null as SolveState<Solved>['running'],
-  cancelledKey: '',
+  ...initialSolveState<Solved>(),
   /** "Vì sao xấp xỉ?" panel: open the first time, then as the user left it. */
   whyOpen: true,
 });
@@ -45,15 +41,9 @@ const store = moduleStore({
  * answers): a result that lands after the user moved on is kept but not shown; going back to it needs no request.
  */
 const solver = latestSolver<Solved, PreflopSolution>(store, 'preflop', lru<string, Solved>(8));
-const isSolved = () => false; // the cache answers solved spots
 
-/** Hand under the pointer / focus and the clicked hand: read only by the grid and the detail (hover re-renders them only). */
-const focus = moduleStore({ hover: -1, selected: -1 });
-const setHover = (hover: number) => focus.set({ hover });
-function useFocused(): number {
-  const { hover, selected } = focus.use();
-  return hover >= 0 ? hover : selected;
-}
+/** Hand under the pointer / focus and the clicked hand (grid and detail only). */
+const { setHover, select, useFocused } = handFocus();
 
 const update = (patch: Partial<PreflopChoice>) => store.set({ choice: { ...store.get().choice, ...patch } });
 
@@ -72,13 +62,13 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   };
   // Solved as soon as the opener sub-game changes (debounced for the stack slider); switching hero among the responders
   // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve.
-  solver.useAutoSolve(key, errors.length > 0, isSolved, choice.stackBb, 250, solve);
+  solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: 250, start: solve });
 
   const fresh = solved?.key === key;
   // Status and Huỷ only for the spot on screen: a cached spot never shows another spot's progress (QA P3-1a T-2 / R-3).
   const busy = running?.key === key;
   const shownNode = fresh ? node : solved?.node;
-  const report = useMemo(() => (solved && shownNode && nodeSolution(solved.res, shownNode) ? preflopReport(null, solved.res, shownNode, solved.res.equities) : null),
+  const report = useMemo(() => (solved && shownNode && nodeSolution(solved.res, shownNode) ? preflopReport(solved.res, shownNode, solved.res.equities) : null),
     [solved, shownNode]);
 
   return (
@@ -254,7 +244,7 @@ const Cell = memo(function Cell({ h, c, dim, hl }: { h: number; c: CellData; dim
   return (
     <button
       type="button" className={'cell pf-cell' + (dim ? ' st-dim' : '') + (hl ? ' hl' : '')} aria-label={c.aria} title={c.aria}
-      onMouseEnter={() => setHover(h)} onFocus={() => setHover(h)} onBlur={() => setHover(-1)} onClick={() => focus.set({ selected: h })}
+      onMouseEnter={() => setHover(h)} onFocus={() => setHover(h)} onBlur={() => setHover(-1)} onClick={() => select(h)}
     >
       <span className="pf-bars" aria-hidden="true">
         {c.bars.map((b) => <span key={b.a} style={{ width: `${b.f * 100}%`, background: PF_COLORS[b.a] }} />)}
