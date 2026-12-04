@@ -203,10 +203,11 @@ describe('parseLevelState (AC 4)', () => {
     expect(parseLevelState(JSON.stringify(ok))).toEqual(ok);
     expect(parseLevelState(JSON.stringify({ ...ok, level: null }))).toEqual({ ...ok, level: null });
   });
-  it('garbage, wrong version, level 3, NaN / negative numbers, bad grades → the default (no throw)', () => {
+  it('garbage, wrong version, level 0, NaN / negative numbers, bad grades → the default (no throw); level 5 is clamped (QA T-B R-2)', () => {
     const d = defaultLevelState();
+    expect(parseLevelState(JSON.stringify({ ...ok, level: 5 }))).toEqual({ ...ok, level: 4, window: [] });
     for (const raw of [
-      '{{', 'null', '[]', '5', '"x"', JSON.stringify({ ...ok, v: 2 }), JSON.stringify({ ...ok, level: 3 }), JSON.stringify({ ...ok, level: 0 }),
+      '{{', 'null', '[]', '5', '"x"', JSON.stringify({ ...ok, v: 2 }), JSON.stringify({ ...ok, level: 0 }),
       JSON.stringify({ ...ok, level: '1' }), JSON.stringify({ ...ok, auto: 'yes' }), JSON.stringify({ ...ok, window: {} }),
       JSON.stringify({ ...ok, window: [{ g: 'best', l: -1, s: 1 }] }), JSON.stringify({ ...ok, window: [{ g: 'perfect', l: 0, s: 1 }] }),
       JSON.stringify({ ...ok, window: [{ g: 'best', l: 0, s: 1e400 }] }), '{"v":1,"level":1,"auto":true,"window":[{"g":"best","l":NaN,"s":1}]}',

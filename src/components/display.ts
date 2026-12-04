@@ -1,6 +1,6 @@
 // Number / date formats and colours shared by the UI tabs. Only imports the dependency-free lib/format: every tab can load it for free.
 
-export { BF_LOCKED, fmtBb, fmtBf, pct } from '../lib/format';
+export { BF_LOCKED, fmtBb, fmtBf, fmtSecs, pct } from '../lib/format';
 
 /** Diverging colour scale: UP = green (more / better), DOWN = red (less / worse), as "r,g,b" for rgba(). */
 export const UP = '63,182,139';

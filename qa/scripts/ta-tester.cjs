@@ -131,7 +131,7 @@ const fbHand = async (page) => (await page.locator('.dr-feedback').textContent()
   // ---------------- AC 3 (UI): manual level change, Tự chọn ----------------
   await sel.selectOption('2');
   rec('manual change to Cấp 2 clears the window', /Cấp 2 · 0\/30/.test(await page.locator('.dr-session').textContent()));
-  rec('Cấp 2 is the top level available now', /Cấp 2 là cấp cao nhất hiện có \(cấp 3–4 với RNG và timebank sẽ có sau\)\./.test(await page.locator('.dr-session').textContent()));
+  rec('Cấp 2 shows its promotion rule (T-B: Cấp 3 exists)', /Lên cấp nếu ≥ 75% sau 20 tay khó\./.test(await page.locator('.dr-session').textContent()));
   rec('Cấp 2: node checkboxes enabled, slider disabled', !(await page.locator('.dr-config input[type=checkbox]').first().isDisabled()) && await page.locator('#dr-hard').isDisabled());
   rec('level change keeps "Chia lại" (no re-solve needed)', (await page.getByRole('button', { name: 'Chia lại' }).count()) === 1);
   await sel.selectOption('custom');

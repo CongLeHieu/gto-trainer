@@ -9,6 +9,8 @@
 // tournament settings (payouts, bounty share / progressive part), so EVs can differ from when it was played; `changed`
 // flags a record whose tournament fingerprint (drill.ts tourneyPrint) differs from the current one (QA T-A P-4).
 // replayGroups: replay items grouped by game, one worker solve per group (perf T-A F-3).
+// RNG / timebank (T-B): a replay is drilled WITHOUT the timebank; a record played in RNG mode is replayed in RNG mode
+// with a new roll (ReplayItem `rng`).
 // Each record's spot is read and validated once (parse, a WeakMap per record): the report, its breakdowns, the replay
 // counts and the replay rebuild all read that parsed form.
 import {
@@ -118,7 +120,10 @@ export function effectiveOf(r: DrillRecord): number {
 
 const isReplay = (r: DrillRecord): boolean => parse(r).s.replay === true;
 
-/** Level group key of a record: a level of LEVELS ('1', '2') / 'custom' (Tự chọn) / 'replay' / 'unknown' (older records). */
+/** The record timed out (T-3): its action is the worse-EV one, recorded for the timeout. */
+export const isTimeout = (r: DrillRecord): boolean => parse(r).s.timeout === true;
+
+/** Level group key of a record: a level of LEVELS ('1'..'4') / 'custom' (Tự chọn) / 'replay' / 'unknown' (older records). */
 export function levelGroupOf(r: DrillRecord): string {
   const { s } = parse(r);
   if (s.replay === true) return 'replay';
@@ -185,9 +190,10 @@ export const betterAction = (r: Pick<DrillRecord, 'action' | 'node'>): string =>
  * A rebuilt spot to drill again: the spot with its one candidate node, the recorded hand class and hard flag; `changed`:
  * the tournament structure (payouts, paid places, event type, bounty structure) differs from when it was played
  * (absent: unknown, record older than the fingerprint); `cache`: the worker may cache the solve (equal stacks, like
- * the drill's own equal-stack spots: such a game can come back, random stacks never do).
+ * the drill's own equal-stack spots: such a game can come back, random stacks never do); `rng`: the record was played
+ * in RNG mode, so the replay is too (with a new roll). Replays never run the timebank.
  */
-export interface ReplayItem { spot: DrillSpot; cls: number; hard?: boolean; changed?: boolean; cache: boolean }
+export interface ReplayItem { spot: DrillSpot; cls: number; hard?: boolean; changed?: boolean; cache: boolean; rng?: true }
 
 const okAnte = (a: unknown): a is DrillSpot['game']['ante'] => isObject(a) && (a.type === 'bb' || a.type === 'classic' || a.type === 'none')
   && isNum(a.amount) && a.amount >= 0;
@@ -281,6 +287,7 @@ export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem
     spot, cls: input.cls, ...(typeof s.hard === 'boolean' ? { hard: s.hard } : {}),
     ...(typeof s.tourney === 'string' ? { changed: s.tourney !== tourneyPrint(settings) } : {}),
     cache: stacks.every((v) => v === stacks[0]),
+    ...(isObject(s.rng) ? { rng: true as const } : {}),
   };
 }
 

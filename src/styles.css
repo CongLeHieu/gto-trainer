@@ -137,5 +137,11 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .dr-history th[colspan] { padding-top: 10px; }
 .dr-level-banner, .dr-replay-banner { border-left: 3px solid var(--accent); padding: 4px 10px; margin: 8px 0; background: var(--cell); }
 .dr-report h3:focus { outline: none; }
+.dr-rng { margin: 4px 0; font-variant-numeric: tabular-nums; }
+.dr-timer { position: relative; height: 18px; margin: 6px 0; background: var(--cell); border-radius: 4px; overflow: hidden; max-width: 320px; }
+.dr-timer-fill { height: 100%; background: var(--accent); transform-origin: left; will-change: transform; transition: transform .1s linear; }
+.dr-timer-fill.low { background: var(--raise); }
+.dr-timer span { position: absolute; inset: 0; text-align: center; line-height: 18px; font-variant-numeric: tabular-nums; }
+.dr-timeout { color: var(--raise); margin: 4px 0; }
 .dr-report h4 { margin: 12px 0 4px; }
 @media (max-width: 560px) { .dr-level-pick select { max-width: 15em; } .dr-table { grid-template-columns: repeat(3, minmax(0, 1fr)); } .card { width: 54px; height: 76px; font-size: 24px; } }

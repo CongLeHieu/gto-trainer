@@ -45,10 +45,8 @@ describe('groupBy / keyedStats', () => {
 });
 
 describe('level names and descriptions compose the labels', () => {
-  it('levelLabel = name (desc); MAX_LEVEL is the last of LEVELS', () => {
-    for (const l of LEVELS) for (const nodes of [['open'], ['call'], ['open', 'call'], []] as const) {
-      expect(levelLabel(l, nodes)).toBe(`${LEVEL_NAME[l]} (${levelDesc(l, nodes)})`);
-    }
+  it('levelLabel = the name (QA T-B T-3: short in the select); MAX_LEVEL is the last of LEVELS', () => {
+    for (const l of LEVELS) expect(levelLabel(l)).toBe(LEVEL_NAME[l]);
     expect(levelDesc(2, [])).toBe('tay sát ngưỡng, theo loại tình huống đã chọn');
     expect(MAX_LEVEL).toBe(LEVELS[LEVELS.length - 1]);
   });

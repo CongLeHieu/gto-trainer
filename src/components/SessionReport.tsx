@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRILL_SESSION_MAX, loadDrillSession } from '../lib/db';
 import { DRILL_STAGE_LABELS, DrillRecord, GRADE_LABELS, LOCAL_HISTORY_MAX, readRecord } from '../lib/drill';
 import {
-  betterAction, effectiveOf, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, ReportGroup, sessionReport, situationText,
+  betterAction, effectiveOf, isTimeout, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, ReportGroup, sessionReport, situationText,
 } from '../lib/drillReport';
 import type { TournamentSettings } from '../lib/tournament';
 import { dateText, fmtBb } from './display';
@@ -130,7 +130,7 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
                     <tr key={`${r.created_at}-${i}`}>
                       <td>{i + 1}</td><td><b>{r.hand}</b></td><td>{positionOf(r)}</td><td>{situationText(r)}</td>
                       <td className="numc">{Number.isFinite(eff) ? `${fmtBb(eff)}bb` : '—'}</td><td>{DRILL_STAGE_LABELS[r.stage]}</td>
-                      <td>{actionWord(r.action)} → {actionWord(betterAction(r))}</td>
+                      <td>{isTimeout(r) ? 'hết giờ: ' : ''}{actionWord(r.action)} → {actionWord(betterAction(r))}</td>
                       <td><span className={`dr-grade dr-g-${r.grade}`}>{GRADE_LABELS[r.grade]}</span></td>
                       <td className="numc">
                         {r.ev_loss_bb.toFixed(2)}bb
@@ -154,7 +154,8 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
       {rep.worst.length > 0 && (
         <p className="muted small">
           Dựng lại đúng stack, vị trí, số bounty và tay; payout và cấu trúc bounty (tỉ lệ, progressive) theo thiết lập giải hiện tại, nên EV
-          có thể khác lúc chơi. Lỗi cũ giữ nguyên bậc chấm; lần drill lại được chấm mới.
+          có thể khác lúc chơi. Lỗi cũ giữ nguyên bậc chấm; lần drill lại được chấm mới, không có timebank; tay chơi ở chế độ RNG được drill
+          lại với số RNG mới.
         </p>
       )}
       {changed > 0 && (
