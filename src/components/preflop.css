@@ -1,17 +1,17 @@
 /* Preflop Study (B-42): loaded with the PreflopStudy chunk only. */
 .pf-approx { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 2px; background: #3a2f12; color: #e0b040; border: 1px solid #e0b040; cursor: help; }
-.pf-title { margin: 4px 0 8px; }
-.pf-grid { max-width: 560px; }
+.pfs-results .pf-title { margin: 4px 0 8px; }
+.pfs-results .pf-grid { max-width: 560px; }
 .pf-cell { flex-direction: column; justify-content: flex-end; padding: 0; border: none; color: var(--text); cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); background: var(--cell); }
 .pf-cell:focus-visible { outline: 2px solid #fff; z-index: 1; }
 .pf-cell.st-dim { opacity: .22; }
 .pf-cell .pf-bars { position: absolute; inset: 0; display: flex; }
 .pf-cell .pf-bars > span { position: static; height: 100%; }
 .pf-cell .pf-hand { position: relative; margin: auto; font-weight: 600; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
-.pf-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 6px 0; }
+.pfs-results .pf-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 6px 0; }
 .pf-legend-item { white-space: nowrap; }
-.pf-summary { min-height: 1.4em; }
-.pf-detail { min-height: 3em; margin: 8px 0; }
-.pf-why summary { cursor: pointer; font-weight: 600; }
-.pf-notice, .pf-settings, .pf-pushfold-note { margin: 4px 0; }
+.pfs-results .pf-summary { min-height: 1.4em; }
+.pfs-results .pf-detail { min-height: 3em; margin: 8px 0; }
+.pfs-why summary { cursor: pointer; font-weight: 600; }
+.pfs-spot .pf-notice, .pfs-spot .pf-settings, .pfs-spot .pf-pushfold-note { margin: 4px 0; }
 .pf-status { display: inline-block; min-width: 15em; }

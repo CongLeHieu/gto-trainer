@@ -22,14 +22,14 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
   rec('switch: push/fold view is the default (aria-pressed)', (await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).getAttribute('aria-pressed')) === 'true');
   await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
 
-  const idle = () => page.waitForFunction(() => !document.querySelector('.pf-spot [role=status]') && document.querySelector('.pf-results') && !document.querySelector('.pf-results .warn'), null, { timeout: 120000 });
+  const idle = () => page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]') && document.querySelector('.pfs-results') && !document.querySelector('.pfs-results .warn'), null, { timeout: 120000 });
   const title = async () => (await page.locator('h3.pf-title').textContent()).trim();
   const footer = async () => (await page.locator('.pf-footer').textContent()).trim();
   /** Watches for a solve during `fn` (a [role=status] or a footer change): true when none happened. */
   const noSolve = async (fn) => {
     await page.evaluate(() => {
       window.__pfSolve = false;
-      window.__pfObs = new MutationObserver(() => { if (document.querySelector('.pf-spot [role=status]')) window.__pfSolve = true; });
+      window.__pfObs = new MutationObserver(() => { if (document.querySelector('.pfs-spot [role=status]')) window.__pfSolve = true; });
       window.__pfObs.observe(document.body, { childList: true, subtree: true });
     });
     const before = await footer();
@@ -42,22 +42,22 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
   await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 60000 });
   await idle();
   rec('default: hero from settings (BTN), RFI, 25bb, chipEV', (await title()) === 'BTN mở bài — 25bb — chipEV xấp xỉ', await title());
-  rec('default: slider at 25 and quick button 25 pressed', (await page.locator('#pf-stack').inputValue()) === '25'
+  rec('default: slider at 25 and quick button 25 pressed', (await page.locator('#pfs-stack').inputValue()) === '25'
     && (await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '25', exact: true }).getAttribute('aria-pressed')) === 'true');
   const settingsLine = await page.locator('.pf-settings').textContent();
   rec('settings line: 8-max · BB ante 1bb · open 2bb · SB open 3bb (chỉ raise) + Thiết lập giải', /8-max · BB ante 1bb · open 2bb · SB open 3bb \(chỉ raise\)/.test(settingsLine)
     && (await page.locator('.pf-settings').getByRole('button', { name: 'Thiết lập giải' }).count()) === 1, settingsLine);
   const notices = (await page.locator('.pf-notice').allTextContents()).join(' | ');
   rec('notices: PKO → chipEV only (ICM / bounty later); SB limp setting → SB raise-only', /PKO.*chưa tính ICM \/ bounty/.test(notices) && /SB chỉ raise trong đợt này/.test(notices), notices);
-  rec('honest labels: "xấp xỉ" badge in the title with a tooltip', /Sau flop không được giải/.test(await page.locator('.pf-results .pf-approx').getAttribute('title')));
-  const why = await page.locator('details.pf-why').textContent();
-  rec('"Vì sao xấp xỉ?" open at first, realization / one-caller / chipEV text', await page.locator('details.pf-why').evaluate((d) => d.open)
+  rec('honest labels: "xấp xỉ" badge in the title with a tooltip', /Sau flop không được giải/.test(await page.locator('.pfs-results .pf-approx').getAttribute('title')));
+  const why = await page.locator('details.pfs-why').textContent();
+  rec('"Vì sao xấp xỉ?" open at first, realization / one-caller / chipEV text', await page.locator('details.pfs-why').evaluate((d) => d.open)
     && /105%/.test(why) && /88%/.test(why) && /chỉ BB được call/.test(why) && /Chỉ chipEV/.test(why) && /all-in tính chính xác/.test(why));
-  await page.locator('details.pf-why summary').click();
+  await page.locator('details.pfs-why summary').click();
   await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
   await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
-  await page.locator('details.pf-why').waitFor();
-  rec('"Vì sao xấp xỉ?" state remembered across view switches', !(await page.locator('details.pf-why').evaluate((d) => d.open)));
+  await page.locator('details.pfs-why').waitFor();
+  rec('"Vì sao xấp xỉ?" state remembered across view switches', !(await page.locator('details.pfs-why').evaluate((d) => d.open)));
   await idle();
 
   // Grid, legend, colours
@@ -102,13 +102,13 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
   await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
   await page.getByLabel('Người open').selectOption({ label: 'UTG' });
   await idle();
-  const rare = await page.locator('.pf-results [role=note]').textContent().catch(() => '');
+  const rare = await page.locator('.pfs-results [role=note]').textContent().catch(() => '');
   rec('rare node: UTG (almost) never jams 25bb → message, no grid', /UTG gần như không open all-in ở 25bb \([\d.]+% tay\) — tình huống hiếm/.test(rare) && (await page.locator('.pf-grid').count()) === 0, rare);
 
   // Stack slider + progress / Huỷ
   await page.getByRole('radio', { name: 'Mở bài (RFI)' }).check();
   await page.getByLabel('Vị trí hero').selectOption({ label: 'UTG' });
-  await page.locator('#pf-stack').fill('57');
+  await page.locator('#pfs-stack').fill('57');
   await page.getByRole('status').waitFor({ timeout: 10000 });
   const status = await page.getByRole('status').textContent();
   rec('progress: "Đang giải… i/cap vòng lặp" while solving', /Đang giải…( \d+\/2000 vòng lặp)?/.test(status), status);

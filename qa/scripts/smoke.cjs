@@ -530,13 +530,13 @@ async function tab(page, name) {
   // ---------------- Study: Preflop 15–60bb (B-42) ----------------
   await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
   {
-    const pfIdle = () => page.waitForFunction(() => !document.querySelector('.pf-spot [role=status]') && document.querySelector('.pf-results') && !document.querySelector('.pf-results .warn'), null, { timeout: 120000 });
+    const pfIdle = () => page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]') && document.querySelector('.pfs-results') && !document.querySelector('.pfs-results .warn'), null, { timeout: 120000 });
     await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 60000 });
     await pfIdle();
     const pfTitle = async () => (await page.locator('h3.pf-title').textContent()).trim();
     const legend = async () => page.locator('.pf-legend').textContent();
     rec('preflop: default RFI spot 25bb chipEV, 169 cells, "xấp xỉ" badge', /mở bài — 25bb — chipEV/.test(await pfTitle())
-      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /xấp xỉ/.test(await page.locator('.pf-results .pf-approx').textContent()), await pfTitle());
+      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /xấp xỉ/.test(await page.locator('.pfs-results .pf-approx').textContent()), await pfTitle());
     const sum = await page.locator('.pf-summary').textContent();
     rec('preflop: RFI range summary (Raise % and combos)', /Raise [\d.]+% \([\d.]+\/1326 combo\)/.test(sum), sum);
     await page.getByRole('radio', { name: 'Gặp open raise' }).check();

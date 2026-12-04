@@ -118,7 +118,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
 
   return (
     <div>
-      <div className="panel pf-spot">
+      <div className="panel pfs-spot">
         <h2>Study — Preflop 15–60bb <span className="pf-approx" title={WHY}>xấp xỉ</span></h2>
         <SettingsLine settings={settings} />
         <Notices settings={settings} />
@@ -143,7 +143,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         {err && <p className="error">{err}</p>}
       </div>
       {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} />}
-      <details className="panel pf-why" open={whyOpen} onToggle={(e) => store.set({ whyOpen: e.currentTarget.open })}>
+      <details className="panel pfs-why" open={whyOpen} onToggle={(e) => store.set({ whyOpen: e.currentTarget.open })}>
         <summary>Vì sao xấp xỉ?</summary>
         <ul className="muted small">
           <li>{WHY} Người có vị trí nhận 105% equity, không vị trí 88% (±2–4% theo loại tay: đôi, đồng chất, khác chất), tiến dần về 100% khi SPR thấp. Đây là giả định của chúng tôi, chưa phải solver postflop.</li>
@@ -189,8 +189,8 @@ function Controls({ n, node, choice }: { n: number; node: PreflopNode; choice: P
   return (
     <>
       <div className="row">
-        <label htmlFor="pf-stack">Stack mỗi người: <b>{fmtBb(choice.stackBb)} bb</b></label>
-        <input id="pf-stack" type="range" min={PF_MIN_STACK} max={PF_MAX_STACK} step={1} value={choice.stackBb} onChange={(e) => update({ stackBb: +e.target.value })} />
+        <label htmlFor="pfs-stack">Stack mỗi người: <b>{fmtBb(choice.stackBb)} bb</b></label>
+        <input id="pfs-stack" type="range" min={PF_MIN_STACK} max={PF_MAX_STACK} step={1} value={choice.stackBb} onChange={(e) => update({ stackBb: +e.target.value })} />
         <span role="group" aria-label="Stack nhanh">
           {PF_QUICK_STACKS.map((s) => (
             <button key={s} className={choice.stackBb === s ? 'active' : ''} aria-pressed={choice.stackBb === s} onClick={() => update({ stackBb: s })}>{s}</button>
@@ -199,7 +199,7 @@ function Controls({ n, node, choice }: { n: number; node: PreflopNode; choice: P
       </div>
       <div className="row" role="radiogroup" aria-label="Tình huống">
         {NODES.map(([k, l]) => (
-          <label key={k}><input type="radio" name="pf-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>
+          <label key={k}><input type="radio" name="pfs-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>
         ))}
       </div>
       <div className="row">
@@ -226,7 +226,7 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
   const inFilter = useMemo(() => HAND_CLASSES.map((h) => matchesFilter(h, filter)), [filter]);
   const opener = r.labels[r.node.opener];
   return (
-    <div className="panel pf-results">
+    <div className="panel pfs-results">
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
       <h3 className="pf-title">{nodeTitle(r)} <span className="pf-approx" title={WHY}>xấp xỉ</span></h3>
       {r.rare ? (
