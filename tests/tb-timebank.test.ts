@@ -5,7 +5,7 @@ import { defaultDrillConfig, drillRecord, drillStats, generateSpot, GRADES } fro
 import { adaptStep, defaultLevelState, windowStats } from '../src/lib/drillLevel';
 import { isTimeout, sessionReport } from '../src/lib/drillReport';
 import {
-  decisionMs, DEFAULT_TIMEBANK_S, elapsed, MS_CAP, remaining, setPause, startCountdown, TIMEBANK_CHOICES, TIMEOUT_LINE, timeoutScore, worseAction,
+  decisionMs, DEFAULT_TIMEBANK_S, elapsed, MS_CAP, remaining, setRunning, startCountdown, TIMEBANK_CHOICES, TIMEOUT_LINE, timeoutScore, worseAction,
 } from '../src/lib/drillTimebank';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { sitePreset } from '../src/lib/tournament';
@@ -68,21 +68,20 @@ describe('pausable countdown (fake times)', () => {
     expect(remaining(c, 4000)).toBe(5000);
     expect(remaining(c, 99999)).toBe(0);
   });
-  it('pauses while hidden / settings open; runs only when no reason is set', () => {
+  it('pauses and resumes; setting the same state is a no-op', () => {
     let c = startCountdown(8000, 0);
-    c = setPause(c, 'hidden', true, 2000);
+    c = setRunning(c, false, 2000);
     expect(remaining(c, 10000)).toBe(6000);
-    c = setPause(c, 'dialog', true, 3000);
-    c = setPause(c, 'hidden', false, 4000);
-    expect(remaining(c, 9000)).toBe(6000); // still paused by the dialog
-    c = setPause(c, 'dialog', false, 9000);
+    expect(setRunning(c, false, 3000)).toBe(c); // still paused (another reason set: the caller's pause set)
+    expect(remaining(c, 9000)).toBe(6000);
+    c = setRunning(c, true, 9000);
     expect(remaining(c, 10000)).toBe(5000);
-    expect(setPause(c, 'dialog', false, 11000)).toBe(c); // no change
+    expect(setRunning(c, true, 11000)).toBe(c); // no change
   });
-  it('starts paused when a pause reason is already active (page hidden when the cards render)', () => {
-    let c = startCountdown(5000, 0, ['hidden']);
+  it('starts paused when not running (page hidden when the cards render)', () => {
+    let c = startCountdown(5000, 0, false);
     expect(remaining(c, 60000)).toBe(5000);
-    c = setPause(c, 'hidden', false, 60000);
+    c = setRunning(c, true, 60000);
     expect(remaining(c, 61000)).toBe(4000);
   });
   it('a stopwatch (no timebank) never runs out', () => {
@@ -118,9 +117,9 @@ describe('records, adaptive window, stats and report', () => {
   });
   it('stats: "Thời gian TB" over every answer with ms, "Hết giờ: n" over timed hands', () => {
     const st = drillStats([timedOut, answered, plain]);
-    expect(st.avgMs).toBeCloseTo((8000 + 2000 + 3000) / 3, 9);
+    expect(st.msSum / st.msN).toBeCloseTo((8000 + 2000 + 3000) / 3, 9);
     expect([st.msN, st.timedN, st.timeouts]).toEqual([3, 2, 1]);
-    expect(Number.isNaN(drillStats([]).avgMs)).toBe(true);
+    expect([drillStats([]).msN, drillStats([]).msSum]).toEqual([0, 0]);
   });
   it('the session report carries them; replays are excluded from its headline', () => {
     const replay = drillRecord(sp, node, idx('JJ'), s, 's', new Date(t0 + 20000), { hard: true, replay: true, ms: 60000 });

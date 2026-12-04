@@ -7,9 +7,9 @@ import {
   LevelChange, LEVELS, LEVEL_NAME, LevelState, MAX_LEVEL, parseLevelState, WindowEntry,
 } from '../src/lib/drillLevel';
 import { LEVEL_GROUPS, levelGroupOf, replaySpot } from '../src/lib/drillReport';
-import { atLeast } from '../src/lib/drillTimebank';
+import { atLeast, scoreModes } from '../src/lib/drillTimebank';
 import {
-  dealRng, drawRoll, isMixed, mixedClasses, PURE_LINE, RNG_MIXED_SHARE, RNG_NOTE, RNG_RULE, rngAction, rngLine, rngScore, rngThreshold,
+  dealRng, drawRoll, isMixed, mixedClasses, PURE_LINE, RNG_MIXED_SHARE, RNG_NOTE, RNG_RULE, rngAction, rngInfo, rngLine, rngThreshold,
 } from '../src/lib/drillRng';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { sitePreset } from '../src/lib/tournament';
@@ -62,40 +62,37 @@ describe('RNG grading', () => {
   // QA T-B P-1: the solver frequencies of mixed hands are not converged, so the roll never changes the grade.
   it('mixed, following the roll → tagged followed, the EV grade as is (true EV loss kept)', () => {
     const fold = sc('fold'); // EV-worse by 0.04bb
-    const x = rngScore(r, a5, 77, fold);
-    expect(x.score).toBe(fold);
-    expect(x.score.grade).toBe('correct');
-    expect(x.score.lossBb).toBeCloseTo(0.04, 9);
-    expect(x.rng).toEqual({ roll: 77, t: 42, mixed: true, followed: true });
-    expect(rngLine(x.rng, 'shove')).toBe('Đúng tần suất: RNG 77 → fold (solver shove 42%)');
+    const x = rngInfo(r, a5, 77, fold);
+    expect(fold.grade).toBe('correct');
+    expect(fold.lossBb).toBeCloseTo(0.04, 9);
+    expect(x).toEqual({ roll: 77, t: 42, mixed: true, followed: true });
+    expect(rngLine(x, 'shove')).toBe('Đúng tần suất: RNG 77 → fold (solver shove 42%)');
   });
   it('mixed, against the roll → tagged not followed, the EV grade as is (no Inaccuracy floor, QA T-B P-1)', () => {
     const play = sc('play'); // EV-best, but roll 77 ≥ 42 says fold
     expect(play.grade).toBe('best');
-    const x = rngScore(r, a5, 77, play);
-    expect(x.score.grade).toBe('best');
-    expect(x.score.lossBb).toBe(0);
-    expect(x.rng.followed).toBe(false);
-    expect(rngLine(x.rng, 'shove')).toBe('Sai tần suất: RNG 77 → nên fold (solver shove 42%)');
-    const y = rngScore(r, a5, 3, sc('fold'));
-    expect(y.score.grade).toBe('correct');
-    expect(rngLine(y.rng, 'call')).toBe('Sai tần suất: RNG 3 → nên call (solver call 42%)');
+    const x = rngInfo(r, a5, 77, play);
+    expect(play.lossBb).toBe(0);
+    expect(x.followed).toBe(false);
+    expect(rngLine(x, 'shove')).toBe('Sai tần suất: RNG 77 → nên fold (solver shove 42%)');
+    const y = rngInfo(r, a5, 3, sc('fold'));
+    expect(sc('fold').grade).toBe('correct');
+    expect(rngLine(y, 'call')).toBe('Sai tần suất: RNG 3 → nên call (solver call 42%)');
     const worse: DrillScore = { ...sc('fold'), grade: 'mistake' };
-    expect(rngScore(r, a5, 3, worse).score.grade).toBe('mistake');
+    expect(rngInfo(r, a5, 3, worse).followed).toBe(false); // the tag only; the grade is the caller's
   });
   it('pure hands are graded exactly as without RNG', () => {
     const s = scoreDecision(r, idx('AA'), 'fold');
-    const x = rngScore(r, idx('AA'), 10, s);
-    expect(x.score).toBe(s);
-    expect(x.rng).toEqual({ roll: 10, t: 100, mixed: false, followed: false });
-    expect(rngLine(x.rng, 'shove')).toBe(PURE_LINE);
+    const x = rngInfo(r, idx('AA'), 10, s);
+    expect(x).toEqual({ roll: 10, t: 100, mixed: false, followed: false });
+    expect(scoreModes(r, idx('AA'), 'fold', 10)).toEqual({ score: s, rng: x });
+    expect(rngLine(x, 'shove')).toBe(PURE_LINE);
   });
   it('a timeout never follows the roll', () => {
-    const x = rngScore(r, a5, 77, { ...sc('fold'), grade: 'inaccuracy' }, true);
-    expect(x.rng.followed).toBe(false);
-    expect(x.score.grade).toBe('inaccuracy');
+    const x = rngInfo(r, a5, 77, sc('fold'), true);
+    expect(x.followed).toBe(false);
     // QA T-B P-7: no "Sai tần suất" for a frequency choice that never happened.
-    expect(rngLine(x.rng, 'shove', true)).toBe('RNG 77 → lẽ ra fold (solver shove 42%)');
+    expect(rngLine(x, 'shove', true)).toBe('RNG 77 → lẽ ra fold (solver shove 42%)');
   });
   it('atLeast', () => {
     expect(atLeast('best', 'inaccuracy')).toBe('inaccuracy');

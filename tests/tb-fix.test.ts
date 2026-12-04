@@ -7,8 +7,8 @@ import {
   adaptStep, defaultLevelState, DEMOTE_TIMEOUT_MIN_N, DEMOTE_TIMEOUT_PCT, LEVEL4_TIMEBANK_S, level3Ready, levelGate, LevelState, parseLevelState,
   PROMOTE_FOLLOW, PROMOTE_MEDIAN_MS, PROMOTE_MIXED_MIN_N, PROMOTE_MS_MIN_N, WindowEntry, windowStats,
 } from '../src/lib/drillLevel';
-import { isMixed, rngScore } from '../src/lib/drillRng';
-import { DEFAULT_TIMEBANK_S } from '../src/lib/drillTimebank';
+import { isMixed, rngInfo } from '../src/lib/drillRng';
+import { DEFAULT_TIMEBANK_S, scoreModes } from '../src/lib/drillTimebank';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { clockPause, clockShow, clockStop } from '../src/components/DrillModes';
 import { modesText } from '../src/components/DrillStatsLine';
@@ -34,9 +34,10 @@ describe('P-1: RNG never changes the grade (unconverged solver frequencies)', ()
       for (const a of ['play', 'fold'] as const) {
         const s = scoreDecision(r, h, a);
         for (let roll = 0; roll < 100; roll++) {
-          const x = rngScore(r, h, roll, s);
-          expect(x.score).toBe(s);
-          expect(x.rng.followed).toBe(a === (roll < Math.round(100 * f) ? 'play' : 'fold'));
+          const x = scoreModes(r, h, a, roll);
+          expect(x.score).toEqual(s);
+          expect(x.rng).toEqual(rngInfo(r, h, roll, s));
+          expect(x.rng?.followed).toBe(a === (roll < Math.round(100 * f) ? 'play' : 'fold'));
         }
       }
     }
@@ -111,7 +112,7 @@ describe('P-5: timeouts', () => {
     const s = drillStats([row(1.5, { tb: 10, timeout: true, ms: 10000 }), row(0.25, { tb: 10, ms: 4000 }), row(0.25, { replay: true, ms: 1000 })]);
     expect(s.timeoutLossBb).toBe(1.5);
     expect(s.lossBb).toBe(2);
-    expect([s.msN, s.avgMs, s.timedMsN, s.timedAvgMs]).toEqual([3, 5000, 2, 7000]);
+    expect([s.msN, s.msSum / s.msN, s.timedMsN, s.timedMsSum / s.timedMsN]).toEqual([3, 5000, 2, 7000]);
     expect(modesText(s)).toBe('Thời gian TB: 5.0 s (có timebank: 7.0 s) · Hết giờ: 1 (mất 1.50bb; EV mất không tính hết giờ: 0.50bb)');
   });
 });
@@ -124,6 +125,8 @@ describe('P-8: timebanks', () => {
 });
 
 describe('decision clock (DrillModes)', () => {
+  /** A shown hand (the clock's key) with this timebank (s; null: stopwatch). */
+  const hand = (timebank: number | null) => ({ modes: { rng: false, timebank } });
   let now = 0;
   beforeEach(() => {
     now = 0;
@@ -138,13 +141,13 @@ describe('decision clock (DrillModes)', () => {
   });
 
   it('R-1: back in view, the same hand\'s timeout calls the NEW callback (current user)', () => {
-    const key = {};
+    const key = hand(5);
     const first = vi.fn(), second = vi.fn();
-    clockShow(key, 5, () => true, first);
+    clockShow(key, () => true, first);
     now = 1000;
     clockPause('view', true); // view unmounted (tab switch)
     now = 30000;
-    clockShow(key, 5, () => true, second); // remounted: same Prepared
+    clockShow(key, () => true, second); // remounted: same Prepared
     now = 34100;
     vi.advanceTimersByTime(100);
     expect(first).not.toHaveBeenCalled();
@@ -152,53 +155,66 @@ describe('decision clock (DrillModes)', () => {
   });
 
   it('R-1: the new `live` is used too (an answered hand never times out)', () => {
-    const key = {};
+    const key = hand(5);
     const onTimeout = vi.fn();
-    clockShow(key, 5, () => true, onTimeout);
+    clockShow(key, () => true, onTimeout);
     clockPause('view', true);
-    clockShow(key, 5, () => false, onTimeout);
+    clockShow(key, () => false, onTimeout);
     now = 6000;
     vi.advanceTimersByTime(500);
     expect(onTimeout).not.toHaveBeenCalled();
   });
 
   it('T-2: an answer after the deadline, before the next tick, is expired; ms capped at the timebank', () => {
-    const key = {};
+    const key = hand(5);
     const onTimeout = vi.fn();
-    clockShow(key, 5, () => true, onTimeout);
+    clockShow(key, () => true, onTimeout);
     now = 5300; // main thread blocked: no tick ran
     expect(clockStop(key)).toEqual({ ms: 5000, expired: true });
     expect(onTimeout).not.toHaveBeenCalled();
   });
 
   it('T-2: an answer in time is not expired; a stopwatch hand never expires', () => {
-    const a = {};
-    clockShow(a, 5, () => true, () => {});
+    const a = hand(5);
+    clockShow(a, () => true, () => {});
     now = 4999;
     expect(clockStop(a)).toEqual({ ms: 4999, expired: false });
-    const b = {};
-    clockShow(b, null, () => true, () => {});
+    const b = hand(null);
+    clockShow(b, () => true, () => {});
     now += 700000;
     expect(clockStop(b)).toEqual({ ms: 600000, expired: false });
   });
 
+  it('an answered hand never times out afterwards (clockStop drops the view callbacks)', () => {
+    const key = hand(5);
+    const onTimeout = vi.fn();
+    clockShow(key, () => true, onTimeout);
+    now = 1000;
+    clockStop(key);
+    clockPause('dialog', true);
+    clockPause('dialog', false);
+    now = 10000;
+    vi.advanceTimersByTime(500);
+    expect(onTimeout).not.toHaveBeenCalled();
+  });
+
   it('R-4: another hand\'s key → undefined (no bogus 0 ms)', () => {
-    clockShow({}, 5, () => true, () => {});
+    clockShow(hand(5), () => true, () => {});
     now = 100;
-    expect(clockStop({})).toBeUndefined();
+    expect(clockStop(hand(5))).toBeUndefined();
   });
 
   it('R-5: the pause set is the single source; effect order does not matter', () => {
-    const key = {};
+    const key = hand(null);
     clockPause('dialog', true); // before the hand is shown: applies to its clock
-    clockShow(key, null, () => true, () => {});
+    clockShow(key, () => true, () => {});
     now = 1000;
     clockPause('dialog', false);
     now = 2000; // ran 1000 ms
     clockPause('view', true); // unmount, then the page is hidden while unmounted
     clockPause('hidden', true);
     now = 9000;
-    clockShow(key, null, () => true, () => {}); // remount while still hidden: stays paused
+    clockShow(key, () => true, () => {}); // remount while still hidden: stays paused
     now = 12000;
     clockPause('hidden', false); // visible again
     now = 12500;
@@ -212,7 +228,7 @@ describe('code-review T-B: a mixed hand that followed the roll counts as good in
     const s = windowStats([{ g: 'inaccuracy', l: 0.1, s: 5, h: true, f: true }]);
     expect(s.hardN).toBe(1);
     expect(s.hardGoodPct).toBe(100);
-    expect(s.lossBb).toBeCloseTo(0.1);
+    expect(s.accuracy).toBeCloseTo(100 * (1 - 0.1 / 5)); // the real loss
     const t = windowStats([{ g: 'inaccuracy', l: 0.1, s: 5, h: true, f: false }]);
     expect(t.hardGoodPct).toBe(0);
   });

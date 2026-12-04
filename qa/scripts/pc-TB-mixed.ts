@@ -8,8 +8,8 @@ import { solveMultiPushFold } from '../../src/lib/pushfoldMulti';
 import { studyReport, STUDY_SOLVE } from '../../src/lib/study';
 import { defaultDrillConfig, DrillConfig, DRILL_STAGES, generateSpot, pickDrillNodes, scoreDecision, heroDiffBb, isGood, GRADE_LIMITS } from '../../src/lib/drill';
 import { dealForLevel, levelConfig, adaptStep, LevelState } from '../../src/lib/drillLevel';
-import { isMixed, mixedClasses, dealRng, drawRoll, rngScore, rngThreshold, rngAction } from '../../src/lib/drillRng';
-import { timeoutScore } from '../../src/lib/drillTimebank';
+import { isMixed, mixedClasses, dealRng, drawRoll, rngThreshold, rngAction } from '../../src/lib/drillRng';
+import { scoreModes } from '../../src/lib/drillTimebank';
 import { shippedTieMatrix } from '../../tests/helpers';
 
 const m = shippedTieMatrix();
@@ -59,14 +59,14 @@ for (const stage of DRILL_STAGES) {
         if (dh.hard) hardDeals++;
         const best = scoreDecision(r, dh.cls, 'play').best;
         const t = rngThreshold(r.freq[dh.cls]);
-        const grade = (a: 'play' | 'fold') => rngScore(r, dh.cls, roll, scoreDecision(r, dh.cls, a)).score.grade;
+        const grade = (a: 'play' | 'fold') => scoreModes(r, dh.cls, a, roll).score.grade;
         const rngA = mx ? rngAction(roll, t) : best;
         seqs.rngPerfect.push({ g: grade(rngA), h: dh.hard, mixed: mx });
         seqs.evBest.push({ g: grade(best), h: dh.hard, mixed: mx });
         seqs.majority.push({ g: grade(r.freq[dh.cls] >= 0.5 ? 'play' : 'fold'), h: dh.hard, mixed: mx });
         for (const [k, p] of [['rngPerfect_to10', 0.1], ['rngPerfect_to20', 0.2]] as const) {
           const to = rand() < p;
-          const g = to ? rngScore(r, dh.cls, roll, timeoutScore(r, dh.cls), true).score.grade : grade(rngA);
+          const g = to ? scoreModes(r, dh.cls, 'timeout', roll).score.grade : grade(rngA);
           seqs[k].push({ g, h: dh.hard, t: to, mixed: mx });
         }
       }

@@ -1,18 +1,19 @@
 // T-B QA edge cases (tester): RNG boundaries, timeout corner cases, countdown pauses, level 3–4 gates and parsing,
-// stats, and the RNG replay dealing (DrillModes.dealModes).
+// stats, and RNG dealing.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { drillStats, DrillScore, scoreDecision } from '../src/lib/drill';
 import {
   adaptStep, defaultLevelState, DrillLevel, levelBanner, levelGate, levelModes, LevelState, parseLevelState, WindowEntry,
 } from '../src/lib/drillLevel';
-import { dealRng, drawRoll, isMixed, mixedClasses, rngAction, rngLine, rngScore, rngThreshold } from '../src/lib/drillRng';
+import { dealRng, drawRoll, isMixed, mixedClasses, rngAction, rngInfo, rngLine, rngThreshold } from '../src/lib/drillRng';
 import {
-  decisionMs, elapsed, MS_CAP, remaining, scoreModes, setPause, startCountdown, timeoutScore, worseAction,
+  decisionMs, elapsed, MS_CAP, remaining, scoreModes, setRunning, startCountdown, timeoutScore, worseAction,
 } from '../src/lib/drillTimebank';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { dealWeighted } from '../src/lib/trainer';
-import { dealModes } from '../src/components/DrillModes';
+import { show } from '../src/components/DrillRun';
 import { modesText } from '../src/components/DrillStatsLine';
+import { levelStore, type Solved } from '../src/components/DrillTab';
 
 const N = 169;
 const idx = (l: string) => HAND_CLASSES.findIndex((h) => h.label === l);
@@ -55,8 +56,8 @@ describe('RNG boundaries', () => {
   it('mixed hand: following the roll when it says the EV-worse action keeps the EV grade and the true loss', () => {
     const r = report({ A5s: [0.6, -0.05] }); // fold is EV-best by 0.05bb
     const s = scoreDecision(r, idx('A5s'), 'play');
-    const out = rngScore(r, idx('A5s'), 10, s); // roll 10 < 60 → play
-    expect(out.score.grade).toBe(s.grade);
+    const out = scoreModes(r, idx('A5s'), 'play', 10); // roll 10 < 60 → play
+    expect(out.score).toEqual(s);
     expect(['best', 'correct']).toContain(out.score.grade);
     expect(out.score.lossBb).toBeCloseTo(0.05, 9);
     expect(out.rng).toEqual({ roll: 10, t: 60, mixed: true, followed: true });
@@ -65,20 +66,21 @@ describe('RNG boundaries', () => {
     const r = report({ A5s: [0.6, -0.05] });
     const s = scoreDecision(r, idx('A5s'), 'fold'); // EV-best, grade best
     expect(s.grade).toBe('best');
-    const out = rngScore(r, idx('A5s'), 10, s);
+    const out = scoreModes(r, idx('A5s'), 'fold', 10);
     expect(out.score.grade).toBe('best');
-    expect(out.rng.followed).toBe(false);
+    expect(out.rng?.followed).toBe(false);
     expect(out.score.lossBb).toBe(0);
-    expect(rngLine(out.rng, 'shove')).toBe('Sai tần suất: RNG 10 → nên shove (solver shove 60%)');
+    expect(rngLine(out.rng!, 'shove')).toBe('Sai tần suất: RNG 10 → nên shove (solver shove 60%)');
   });
   it('timeout on a mixed hand: never followed, ≥ Inaccuracy; on a pure hand: followed false, PURE line', () => {
     const r = report({ A5s: [0.5, 0.01] });
-    const t = timeoutScore(r, idx('A5s'));
-    const m = rngScore(r, idx('A5s'), 0, t, true);
-    expect(m.rng.followed).toBe(false);
+    const m = scoreModes(r, idx('A5s'), 'timeout', 0);
+    expect(m.score).toEqual(timeoutScore(r, idx('A5s')));
+    expect(m.rng?.followed).toBe(false);
     expect(['inaccuracy', 'mistake', 'blunder']).toContain(m.score.grade);
-    const p = rngScore(r, idx('AA'), 0, timeoutScore(r, idx('AA')), true);
+    const p = scoreModes(r, idx('AA'), 'timeout', 0);
     expect(p.rng).toMatchObject({ mixed: false, followed: false });
+    expect(rngInfo(r, idx('AA'), 0, p.score, true)).toEqual(p.rng);
     expect(['inaccuracy', 'mistake', 'blunder']).toContain(p.score.grade);
   });
 });
@@ -101,30 +103,30 @@ describe('timeout corner cases', () => {
   });
   it('scoreModes("timeout") without a roll records the worse action and no rng info', () => {
     const r = report({ AA: [1, 3] });
-    const out = scoreModes(r, idx('AA'), 'timeout', undefined, () => { throw new Error('must not score a user action'); });
+    const out = scoreModes(r, idx('AA'), 'timeout', undefined);
     expect(out.score.action).toBe('fold');
     expect(out.rng).toBeUndefined();
   });
 });
 
 describe('countdown edge cases', () => {
-  it('setPause is idempotent and clearing an absent reason is a no-op', () => {
+  it('setRunning is idempotent', () => {
     const c = startCountdown(8000, 0);
-    const p1 = setPause(c, 'hidden', true, 1000);
-    const p2 = setPause(p1, 'hidden', true, 5000);
+    const p1 = setRunning(c, false, 1000);
+    const p2 = setRunning(p1, false, 5000);
     expect(p2).toBe(p1);
-    expect(setPause(c, 'dialog', false, 2000)).toBe(c);
+    expect(setRunning(c, true, 2000)).toBe(c);
     expect(elapsed(p2, 9000)).toBe(1000);
   });
-  it('two overlapping reasons: runs only after both clear', () => {
+  it('pause, resume, pause again: only the running spans count', () => {
     let c = startCountdown(8000, 0);
-    c = setPause(c, 'hidden', true, 1000);
-    c = setPause(c, 'dialog', true, 2000);
-    c = setPause(c, 'hidden', false, 3000);
+    c = setRunning(c, false, 1000);
     expect(elapsed(c, 4000)).toBe(1000);
-    c = setPause(c, 'dialog', false, 5000);
+    c = setRunning(c, true, 5000);
     expect(elapsed(c, 6000)).toBe(2000);
     expect(remaining(c, 6000)).toBe(6000);
+    c = setRunning(c, false, 6500);
+    expect(elapsed(c, 9000)).toBe(2500);
   });
   it('remaining is clamped at 0 past the deadline; a clock that goes backwards adds no time', () => {
     const c = startCountdown(5000, 100);
@@ -194,7 +196,7 @@ describe('stats edge cases', () => {
   const row = (spot: Record<string, unknown>) => ({ grade: 'best' as const, ev_loss_bb: 0, stake_bb: 1, ev_loss_icm: null, spot });
   it('negative / non-numeric ms are ignored; rng without mixed:true is not counted', () => {
     const s = drillStats([row({ ms: -1 }), row({ ms: '500' }), row({ ms: 1000 }), row({ rng: { mixed: 'yes', followed: true } }), row({ rng: null })]);
-    expect([s.msN, s.avgMs, s.mixedN]).toEqual([1, 1000, 0]);
+    expect([s.msN, s.msSum, s.mixedN]).toEqual([1, 1000, 0]);
   });
   it('modesText: only the parts with data; avg rounded to 0.1 s', () => {
     expect(modesText(drillStats([]))).toBe('');
@@ -205,30 +207,38 @@ describe('stats edge cases', () => {
   });
 });
 
-describe('RNG dealing (dealModes)', () => {
+describe('RNG dealing (DrillRun show)', () => {
   it('without a mixed class dealRng always uses the fallback', () => {
     const r = report();
     const fb = () => ({ ...dealWeighted([idx('AA')], 1), hard: false });
     for (let i = 0; i < 50; i++) expect(dealRng(r, fb).cls).toBe(idx('AA'));
   });
-  // QA T-B: a "Drill lại" replay of an RNG record runs in RNG mode (DrillTab.show → dealModes with modes.rng), and
-  // dealModes wraps the replay's dealing in dealRng. At a node with any mixed class, 25% of the replays then deal a
-  // random mixed class instead of the replayed hand. The replayed class must always be the hand shown.
+  // QA T-B: a "Drill lại" replay of an RNG record runs in RNG mode (DrillRun.show with modes.rng). It used to wrap the
+  // replay's dealing in dealRng: at a node with any mixed class, 25% of the replays then dealt a random mixed class
+  // instead of the replayed hand. The replayed class must always be the hand shown.
+  const solved = (r: ReturnType<typeof report>, replay?: object) => ({ spot: {}, r, ...(replay ? { replay } : {}) }) as unknown as Solved;
   it('a replay in RNG mode always deals the replayed class (QA T-B T-1: dealRng replaced it 25% of the time)', () => {
     const r = report({ A5s: [0.5, 0.01] }); // one mixed class
     const replayCls = idx('KK');
-    const fb = () => ({ ...dealWeighted([replayCls], 1), hard: false });
     vi.spyOn(Math, 'random').mockReturnValue(0.1); // < RNG_MIXED_SHARE
-    const out = dealModes(r, { rng: true, timebank: null }, fb);
+    const out = show(solved(r, { cls: replayCls, rng: true, hard: true }));
     expect(out.roll).toBe(10);
-    expect(out.deal.cls).toBe(replayCls);
+    expect(out.deal).toMatchObject({ cls: replayCls, hard: true });
+    expect(out.modes).toEqual({ rng: true, timebank: null });
+    expect(out.level).toBeNull();
   });
   it('a level-dealt hand in RNG mode still draws from the mixed classes (the same roll of the dice)', () => {
     const r = report({ A5s: [0.5, 0.01] });
-    const fb = () => ({ ...dealWeighted([idx('KK')], 1), hard: false });
-    vi.spyOn(Math, 'random').mockReturnValue(0.1);
-    const out = dealModes(r, { rng: true, timebank: null }, fb, true);
-    expect(out.deal).toMatchObject({ cls: idx('A5s'), hard: true });
-    expect(out.roll).toBe(10);
+    const prev = levelStore.get().state;
+    levelStore.set({ state: { ...prev, level: 3 } });
+    try {
+      vi.spyOn(Math, 'random').mockReturnValue(0.1);
+      const out = show(solved(r));
+      expect(out.deal).toMatchObject({ cls: idx('A5s'), hard: true });
+      expect(out.roll).toBe(10);
+      expect(out.level).toBe(3);
+    } finally {
+      levelStore.set({ state: prev });
+    }
   });
 });

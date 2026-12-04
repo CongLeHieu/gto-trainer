@@ -20,18 +20,18 @@ import { Card } from './Card';
 import { fmtBb } from './display';
 import { LazySlot } from './ErrorBoundary';
 import { lazyRetry } from './lazyRetry';
-import { clockPause, clockShow, clockStop, dealModes, modesAt, ModesRow, TimerBar } from './DrillModes';
+import { clockPause, clockShow, clockStop, modesAt, ModesRow, TimerBar } from './DrillModes';
 import { appendLocal, historyStore, levelStore, progressStore, setLevelState, store } from './DrillTab';
 import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
 import { compute } from '../lib/compute';
 import { saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
   DrillAction, drillBountyBb, DrillConfig, drillRecord, DrillSetupError, DRILL_STAGE_LABELS, generateSpot, handsPerSolve, isGood,
-  playWord, scoreDecision,
+  playWord,
 } from '../lib/drill';
 import { adaptStep, dealForLevel, DrillModes, level1Dealable, levelConfig } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
-import { RNG_RULE } from '../lib/drillRng';
+import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
 import { scoreModes } from '../lib/drillTimebank';
 import { dealWeighted } from '../lib/trainer';
 import { effectiveStack, StudyNode } from '../lib/study';
@@ -112,17 +112,20 @@ async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solve
 /**
  * Deals the hand of a solved spot as it is shown: at the current level and modes (RNG mode: dealRng around the level's
  * dealing), or the replayed class (a new random combo; no timebank; RNG with a new roll when the mistake was played in
- * RNG mode, but never another class, QA T-B T-1). The RNG roll is drawn here.
+ * RNG mode, but never another class, QA T-B T-1). The RNG roll is drawn here. Exported for tests.
  */
-function show(s: Solved): Prepared {
+export function show(s: Solved): Prepared {
   const replay = s.replay;
-  const level = replay ? null : levelStore.get().state.level;
-  const modes: DrillModes = replay ? { rng: !!replay.rng, timebank: null } : modesAt(level);
-  const deal = replay
-    ? () => ({ ...dealWeighted([replay.cls], 1), hard: replay.hard ?? false })
-    : () => dealForLevel(s.r, level, store.get().active?.config.hardShare ?? 0);
-  const pos: [number, number] | undefined = replay && rp ? [rp.n + 1, rp.n + rp.left.size] : undefined;
-  return { ...s, ...dealModes(s.r, modes, deal, !replay), level, modes, ...(pos ? { pos } : {}) };
+  if (replay) {
+    const modes: DrillModes = { rng: !!replay.rng, timebank: null };
+    const deal = { ...dealWeighted([replay.cls], 1), hard: replay.hard ?? false };
+    const pos: [number, number] | undefined = rp ? [rp.n + 1, rp.n + rp.left.size] : undefined;
+    return { ...s, deal, level: null, modes, ...(modes.rng ? { roll: drawRoll() } : {}), ...(pos ? { pos } : {}) };
+  }
+  const level = levelStore.get().state.level;
+  const modes = modesAt(level);
+  const deal = () => dealForLevel(s.r, level, store.get().active?.config.hardShare ?? 0);
+  return { ...s, level, modes, ...(modes.rng ? { deal: dealRng(s.r, deal), roll: drawRoll() } : { deal: deal() }) };
 }
 
 /**
@@ -273,7 +276,7 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
   const { spot, r, deal, replay, level, modes, roll } = s.cur;
   const clock = clockStop(s.cur);
   const a = clock?.expired ? 'timeout' : action;
-  const { score, rng } = scoreModes(r, deal.cls, a, roll, (x) => scoreDecision(r, deal.cls, x));
+  const { score, rng } = scoreModes(r, deal.cls, a, roll);
   const extra = { rng, timeout: a === 'timeout', ms: clock?.ms, ...(modes.timebank ? { tb: modes.timebank } : {}) };
   const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true, ...extra } : { hard: deal.hard, level, ...extra });
   store.set({ answer: { score, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
@@ -315,7 +318,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
   const uidRef = useRef(uid);
   uidRef.current = uid;
   useEffect(() => {
-    clockShow(p, p.modes.timebank, () => store.get().cur === p && !store.get().answer, () => answerSpot('timeout', uidRef.current));
+    clockShow(p, () => store.get().cur === p && !store.get().answer, () => answerSpot('timeout', uidRef.current));
     return () => clockPause('view', true);
   }, [p]);
   const status = (pos: number): string => {
