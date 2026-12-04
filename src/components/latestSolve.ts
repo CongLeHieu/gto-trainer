@@ -60,8 +60,11 @@ export function latestSolver<S, R>(store: Store<S>, channel: string, cache?: { g
   function abort() {
     const { running } = store.get();
     if (!running) return;
+    // A pending automatic solve is dropped too, and the spot on screen is the cancelled one (it may not be the running
+    // request's yet while the stack slider is debounced).
+    clearTimeout(autoTimer);
     ctl?.abort();
-    done({ cancelledKey: running.key });
+    done({ cancelledKey: wantedKey || running.key });
   }
 
   /**
@@ -78,7 +81,7 @@ export function latestSolver<S, R>(store: Store<S>, channel: string, cache?: { g
       const st = store.get();
       const hit = cache?.get(key);
       if (hit !== undefined) {
-        if (st.solved !== hit) store.set({ solved: hit, err: '' });
+        if (st.solved !== hit || st.err) store.set({ solved: hit, err: '' });
         // A request for a spot the user has left that is still waiting behind another solve is dropped (it would hold
         // the worker for seconds; QA P3-1a T-3). One already running finishes and lands in the cache.
         if (st.running && st.running.key !== key && !started) {

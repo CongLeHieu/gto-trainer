@@ -282,7 +282,6 @@ export function payoffs(g: MultiGame, ctx = newIcmCtx(g)): Payoffs {
   return { steal, kw, jw, tw, forced, icmApprox: ctx.approx };
 }
 
-/** Shape of src/lib/equity-ties.json: upper triangle with the diagonal (i ≤ j, row-major) of round(P(tie) × scale). */
 /**
  * Solves the multiway push/fold game. Deterministic (no sampling). Throws an Error with a Vietnamese message on
  * invalid input.

@@ -88,7 +88,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         <SettingsLine settings={settings} />
         <Notices settings={settings} />
         <Controls n={n} node={node} choice={choice} />
-        {node.kind !== 'rfi' && node.hero !== n - 1 && (
+        {node.kind === 'vsRaise' && node.hero !== n - 1 && (
           <p className="muted small pf-notice pf-noflat">{positionLabels(n)[node.hero]} không có lựa chọn call trong mô hình này — tay lẽ ra flat nằm trong 3-bet / all-in hoặc fold.</p>
         )}
         {choice.stackBb <= PF_PUSHFOLD_MAX && (

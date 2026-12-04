@@ -77,6 +77,7 @@ export function forcedCaller(g: ChipGame, k: number, j: number, { blind, live } 
   return blind[j] > 0 && blind[j] >= Math.min(live[k], live[j]) - EPS;
 }
 
+/** Shape of src/lib/equity-ties.json: upper triangle with the diagonal (i ≤ j, row-major) of round(P(tie) × scale). */
 export interface TieMatrixData {
   samplesPerPair: number;
   scale: number;
