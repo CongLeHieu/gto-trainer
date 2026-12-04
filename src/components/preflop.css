@@ -14,3 +14,4 @@
 .pf-detail { min-height: 3em; margin: 8px 0; }
 .pf-why summary { cursor: pointer; font-weight: 600; }
 .pf-notice, .pf-settings, .pf-pushfold-note { margin: 4px 0; }
+.pf-status { display: inline-block; min-width: 15em; }
