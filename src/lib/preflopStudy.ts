@@ -4,7 +4,8 @@
 import { fmtBb } from './format';
 import { HAND_CLASSES, rangeWeight } from './hands';
 import type { PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult } from './preflop';
-import { matrixTables, seatOrder, TieEquityMatrix } from './pushfoldMulti';
+import { seatOrder, TieEquityMatrix } from './pushfoldMulti';
+import { callProb, vsRange } from './study';
 import type { TournamentSettings } from './tournament';
 
 const N = 169;
@@ -64,6 +65,15 @@ export function preflopNode(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFrom
   return { kind: c.kind, hero, opener };
 }
 
+/**
+ * The opener to keep when the hero changes on a facing node (QA P3-1a R-2): the picked opener stays while it still acts
+ * before the new hero, so switching between responders of the same opener needs no new solve; else null (default).
+ */
+export function keepOpener(n: number, c: Pick<PreflopChoice, 'kind' | 'openerFromBb'>, heroFromBb: number): number | null {
+  if (c.kind === 'rfi' || c.openerFromBb === null) return null;
+  return n - 1 - c.openerFromBb < n - 1 - heroFromBb ? c.openerFromBb : null;
+}
+
 /** The solved node of a sub-game (null when the result does not have it). */
 export function nodeSolution(res: PreflopOpenerResult, node: PreflopNode): PreflopNodeSolution | null {
   if (node.kind === 'rfi') return res.open;
@@ -116,18 +126,11 @@ function roundRow(vals: number[]): number[] {
  * strategies at the node kind (card removal opener ↔ each responder, as the solver).
  */
 function foldThrough(m: TieEquityMatrix, res: PreflopOpenerResult, node: PreflopNode): Float64Array {
-  const { invRowW } = matrixTables(m);
   const out = new Float64Array(N).fill(1);
   for (let d = node.opener + 1; d < node.hero; d++) {
     const s = (node.kind === 'vsRaise' ? res.vsRaise : res.vsJam)[d];
     if (!s) continue;
-    const fold = s.freq[0];
-    for (let h = 0; h < N; h++) {
-      let a = 0;
-      const row = h * N;
-      for (let x = 0; x < N; x++) a += m.w[row + x] * fold[x];
-      out[h] *= a * invRowW[h];
-    }
+    for (let h = 0; h < N; h++) out[h] *= callProb(m, h, s.freq[0]);
   }
   return out;
 }
@@ -141,20 +144,7 @@ export function openerRange(m: TieEquityMatrix | null, res: PreflopOpenerResult,
 }
 
 /** All-in equity of each class vs a range (weight per class), card removal included; NaN when the range is empty. */
-function equityVs(m: TieEquityMatrix, range: ArrayLike<number>): number[] {
-  return Array.from({ length: N }, (_, h) => {
-    let wt = 0, e = 0;
-    const row = h * N;
-    for (let x = 0; x < N; x++) {
-      const r = range[x];
-      if (!(r > 0)) continue;
-      const w = m.w[row + x] * r;
-      wt += w;
-      e += w * m.eq[row + x];
-    }
-    return wt > 0 ? e / wt : NaN;
-  });
-}
+const equityVs = (m: TieEquityMatrix, range: ArrayLike<number>): number[] => Array.from({ length: N }, (_, h) => vsRange(m, h, range)[1]);
 
 /** Equity of every responder's classes vs the opener's range reaching him, per facing node kind (index = responder seat). */
 export interface PreflopEquities { vsRaise: (number[] | null)[]; vsJam: (number[] | null)[] }
@@ -225,11 +215,11 @@ export function actionLabel(kind: PreflopNodeKind, a: PfAction, size?: number): 
   return size !== undefined && size > 0 && (a === 'raise' || a === 'allin') ? `${name} ${fmtBb(size)}bb` : name;
 }
 
-/** "BTN mở bài — 25bb — chipEV" / "BB vs BTN open 2bb — 25bb — chipEV" / "BB vs BTN all-in — 25bb — chipEV". */
+/** "BTN open (RFI) — 25bb — chipEV" / "BB vs BTN open 2bb — 25bb — chipEV" / "BB vs BTN all-in — 25bb — chipEV". */
 export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'>): string {
   const { node, labels } = r;
   const tail = `— ${fmtBb(r.stackBb)}bb — chipEV`;
-  if (node.kind === 'rfi') return `${labels[node.hero]} mở bài ${tail}`;
+  if (node.kind === 'rfi') return `${labels[node.hero]} open (RFI) ${tail}`;
   const what = node.kind === 'vsRaise' ? `open ${fmtBb(r.openSize)}bb` : 'all-in';
   return `${labels[node.hero]} vs ${labels[node.opener]} ${what} ${tail}`;
 }
@@ -238,7 +228,7 @@ const pct1 = (x: number) => `${x.toFixed(1)}%`;
 
 /**
  * Range summary: RFI "Raise 18.6% (247/1326 combo) · All-in 0.8% · Fold 80.6%"; facing "Defend 42.1% = Call 30.2% ·
- * 3-bet 8.1% · All-in 3.8% · Fold 57.9%"; then "hỗn hợp: N tay".
+ * 3-bet 8.1% · All-in 3.8% · Fold 57.9%"; then "hỗn hợp: N loại tay" (hand classes of 169).
  */
 export function summaryText(r: Pick<PreflopReport, 'node' | 'summary' | 'mixed'>): string {
   const kind = r.node.kind;
@@ -246,8 +236,18 @@ export function summaryText(r: Pick<PreflopReport, 'node' | 'summary' | 'mixed'>
   const plays = r.summary.filter((s) => s.action !== 'fold');
   const parts = plays.map((s, i) => `${actionLabel(kind, s.action)} ${pct1(s.pct)}${kind === 'rfi' && i === 0 ? ` (${s.combos.toFixed(0)}/1326 combo)` : ''}`);
   const head = kind === 'rfi' ? parts.join(' · ') : `Defend ${pct1(100 - fold.pct)} = ${parts.join(' · ')}`;
-  return `${head} · Fold ${pct1(fold.pct)} · hỗn hợp: ${r.mixed} tay`;
+  return `${head} · Fold ${pct1(fold.pct)} · hỗn hợp: ${r.mixed} loại tay`;
 }
 
-/** EV difference in bb with an explicit sign ("+0.52bb", "−1.20bb"). */
-export const fmtEvBb = (x: number): string => (Number.isFinite(x) ? `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(2)}bb` : '—');
+/**
+ * An EV difference rounded as shown (2 decimals; −0.004 → 0, no −0): the sign and the colour follow the displayed value,
+ * as study.ts `signed` (QA P3-1a T-4: "−0.00bb" in red read as a loss).
+ */
+export const shownEv = (x: number): number => +x.toFixed(2) || 0;
+
+/** EV difference in bb with an explicit sign ("+0.52bb", "−1.20bb", "+0.00bb" for anything that rounds to 0). */
+export const fmtEvBb = (x: number): string => {
+  if (!Number.isFinite(x)) return '—';
+  const r = shownEv(x);
+  return `${r < 0 ? '−' : '+'}${Math.abs(r).toFixed(2)}bb`;
+};

@@ -4,7 +4,7 @@ const L = require('./p3a-tester-lib.cjs');
   const { browser, page } = await L.open();
   await L.gotoPreflop(page);
   await L.idle(page);
-  for (const [kind, hero] of [['Mở bài (RFI)', 'BTN'], ['Gặp open raise', 'BB']]) {
+  for (const [kind, hero] of [['Open (RFI)', 'BTN'], ['Gặp open raise', 'BB']]) {
     await page.getByRole('radio', { name: kind }).check();
     await page.getByLabel('Vị trí hero').selectOption({ label: hero });
     await L.idle(page);

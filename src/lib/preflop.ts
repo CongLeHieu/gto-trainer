@@ -22,31 +22,35 @@
 // Card removal between the opener and the active responder only (combo-pair weights of matrixTables); the folded
 // players' cards are ignored (as in push/fold).
 //
-// Solver: CFR+ over the 169 classes, full width, simultaneous updates, regret matching+, average strategy weighted by
+// Solver: CFR+ over the 169 classes, full width, alternating updates (opener, then responders), regret matching+, average strategy weighted by
 // t × the player's own reach at the infoset (ownReachAverage). Exploitability (Σ over the sub-game's players of what a
 // best response gains, per time the action reaches k — the unit of pushfoldMulti's exploitabilityBySeat) every
 // CHECK_EVERY iterations; stops at the target or the iteration cap.
 import { HAND_CLASSES } from './hands';
 import { isNum } from './num';
 import { N_CLASSES } from './pushfold';
-import { matrixTables, MultiGame, positionLabels, posts, showdownStacks, stealStacks, tieStacks, TieEquityMatrix } from './pushfoldMulti';
+import { ChipGame, matrixTables, positionLabels, posts, showdownStacks, stealStacks, tieStacks, TieEquityMatrix } from './chips';
 import type { AnteType } from './tournament';
 
 /**
  * Equity-realization model of called pots (PREFLOP.md §2.1). OUR OWN round-number assumptions, not copied from any
  * chart or database; the concept and order of magnitude follow the commonly published ones (equity realization as in
  * W. Tipton, Expert Heads Up No-Limit Hold'em; M. Janda, Applications of No-Limit Hold'em; public training-site
- * articles: in-position ranges realize ≈ 95–110% of their equity, out-of-position ≈ 70–90%, suited / paired hands better
- * than offsuit, realization → 100% as the SPR falls). Validation-only sources (docs/SOURCES.md Tier B); replaced by
- * real postflop sub-solves in Phase 4 (B-49).
+ * articles: weak / dominated hands realize ≈ 40–60% of their equity out of position, coin flips ≈ 100%, strong hands
+ * more than their equity; in position better than out of position; suited / paired hands better than offsuit;
+ * realization → 100% as the SPR falls). Validation-only sources (docs/SOURCES.md Tier B); calibrated later against real
+ * postflop sub-solves (B-49).
  *   pot = 2·I + dead, behind = E − I, spr = behind / pot,
  *   depth = clamp((spr − sprNone) / (sprFull − sprNone), 0, 1),
- *   r = 1 + depth · (R_role − 1 + δ(hand)),  share_A = e·r_A / (e·r_A + (1 − e)·r_B).
+ *   γ = 1 + depth · (gamma − 1),  ê = e^γ / (e^γ + (1 − e)^γ)   (logit stretch: the hand that is behind realizes less),
+ *   r = 1 + depth · (R_role − 1 + δ(hand)),  share_A = ê·r_A / (ê·r_A + (1 − ê)·r_B).
+ * Equivalently logit(share_A) = γ·logit(e) + ln(r_A / r_B). A proportional factor alone (gamma 1) left trash hands with
+ * ≈ 90% of their equity and the BB defending ≈ 100% vs every open (QA P3-1a P-1); the stretch fixes that.
  * Known biases: one number per role (no range advantage, no board coverage), no implied odds beyond the pot share, no
- * playability beyond δ, no stack-off risk. Tests switch the model off with ip = oop = 1, δ = 0.
+ * playability beyond δ, no stack-off risk. Tests switch the model off with gamma = ip = oop = 1, δ = 0.
  */
-export interface RealizationModel { ip: number; oop: number; pair: number; suited: number; offsuit: number; sprNone: number; sprFull: number }
-export const REALIZATION: RealizationModel = { ip: 1.05, oop: 0.88, pair: 0.02, suited: 0.04, offsuit: -0.03, sprNone: 1, sprFull: 6 };
+export interface RealizationModel { gamma: number; ip: number; oop: number; pair: number; suited: number; offsuit: number; sprNone: number; sprFull: number }
+export const REALIZATION: RealizationModel = { gamma: 2.3, ip: 1.05, oop: 0.88, pair: 0.02, suited: 0.04, offsuit: -0.03, sprNone: 0, sprFull: 3 };
 
 export interface PreflopGame {
   /** Table size: 2, 6, 7, 8, 9. */
@@ -135,8 +139,8 @@ export function preflopGameErrors(g: PreflopGame): string[] {
 
 const round05 = (x: number) => Math.round(x * 2) / 2;
 
-/** The push/fold game of the same table (stacks / antes), for the chip accounting of pushfoldMulti. */
-const multiGame = (g: PreflopGame): MultiGame => ({ stacks: new Array<number>(g.n).fill(g.stackBb), ante: { ...g.ante }, mode: 'chipEV' });
+/** The chip-accounting game of the same table (stacks / antes; lib/chips.ts, shared with pushfoldMulti). */
+const multiGame = (g: PreflopGame): ChipGame => ({ stacks: new Array<number>(g.n).fill(g.stackBb), ante: { ...g.ante } });
 
 /** Postflop acting order (0 acts first): SB, BB, then UTG … BTN. Heads-up: the BB acts first (the SB/BTN is IP). */
 export const postflopOrder = (n: number, p: number): number => (n === 2 ? 1 - p : p >= n - 2 ? p - (n - 2) : p + 2);
@@ -158,6 +162,13 @@ export function preflopSizes(g: PreflopGame, k: number): { open: number; threeBe
     return x <= Math.min(live[k], live[j]) / 3 + 1e-9 ? x : null;
   });
   return { open, threeBet, allIn: live };
+}
+
+/** Logit stretch of an all-in equity: e^γ / (e^γ + (1 − e)^γ); e ≤ 0 / ≥ 1 and γ = 1 return e. */
+export function stretchEquity(e: number, gamma: number): number {
+  if (gamma === 1 || e <= 0 || e >= 1) return e;
+  const a = Math.pow(e, gamma);
+  return a / (a + Math.pow(1 - e, gamma));
 }
 
 /** Realized pot share of player A (equity e, realization factors rA / rB): e·rA / (e·rA + (1 − e)·rB). */
@@ -347,7 +358,11 @@ interface Branch {
  */
 export function solvePreflopOpener(
   m: TieEquityMatrix, g: PreflopGame, k: number,
-  opts: { target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void } = {},
+  opts: {
+    target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void;
+    /** Tests only: 'simultaneous' = the B-42 update order (both sides against σ_t), kept to prove the F-6 speedups. */
+    updates?: 'alternating' | 'simultaneous';
+  } = {},
 ): PreflopOpenerResult {
   const errors = preflopGameErrors(g);
   if (!(Number.isInteger(k) && k >= 0 && k <= g.n - 2)) errors.push('Vị trí người open không hợp lệ');
@@ -385,9 +400,10 @@ export function solvePreflopOpener(
       const out = new Float64Array(N * N);
       const rK = new Float64Array(N), rJ = new Float64Array(N);
       for (let h = 0; h < N; h++) { rK[h] = realizationFactor(rm, h, !ip, depth); rJ[h] = realizationFactor(rm, h, ip, depth); }
+      const gamma = 1 + depth * (rm.gamma - 1);
       for (let h = 0; h < N; h++) {
         const row = h * N;
-        for (let x = 0; x < N; x++) out[row + x] = w[row + x] * realizedShare(m.eq[row + x], rK[h], rJ[x]);
+        for (let x = 0; x < N; x++) out[row + x] = w[row + x] * realizedShare(stretchEquity(m.eq[row + x], gamma), rK[h], rJ[x]);
       }
       return out;
     };
@@ -423,23 +439,31 @@ export function solvePreflopOpener(
   const evJam = new Float64Array(N), evRaise = new Float64Array(N), brRaise = new Float64Array(N);
   const n3 = Array.from({ length: nc }, () => new Float64Array(N));
   const nRJ = Array.from({ length: nc }, () => new Float64Array(N));
-  const acc = Array.from({ length: 12 }, () => new Float64Array(N));
+  const acc = Array.from({ length: 10 }, () => new Float64Array(N));
   const accJ = Array.from({ length: 3 }, () => new Float64Array(N));
 
-  /** Sparse sums over x of w(h, x)·v(x) (and w·win, w·tie, wt·v) for every h. */
-  const sums = (v: Float64Array, tabs: Float64Array[], out: Float64Array[]) => {
+  /**
+   * Sparse sums over x of tab(h, x)·v(x) for every h, for two tables (`c` null) or three, in ONE pass over the non-zero
+   * x (QA P3-1a F-6; same summation order per table as separate passes, so bit-identical). An empty table (a
+   * responder who may not flat has no SRP share table) contributes 0 (QA P3-1a R-5: never read out of bounds → NaN).
+   */
+  const sums = (v: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, c: ArrayLike<number> | null, out: Float64Array[]) => {
     let cnt = 0;
     for (let x = 0; x < N; x++) if (v[x] > 0) nzx[cnt++] = x;
-    for (let i = 0; i < out.length; i++) out[i].fill(0);
-    if (!cnt) return;
-    for (let ti = 0; ti < tabs.length; ti++) {
-      const tab = tabs[ti], o2 = out[ti];
-      for (let h = 0; h < N; h++) {
-        const row = h * N;
-        let s = 0;
-        for (let i = 0; i < cnt; i++) { const x = nzx[i]; s += tab[row + x] * v[x]; }
-        o2[h] = s;
+    const o0 = out[0], o1 = out[1], o2 = out[2];
+    if (!cnt || a.length < N * N || b.length < N * N || (c && c.length < N * N)) {
+      o0.fill(0); o1.fill(0); o2.fill(0);
+      return;
+    }
+    for (let h = 0; h < N; h++) {
+      const row = h * N;
+      let s0 = 0, s1 = 0, s2 = 0;
+      if (c) {
+        for (let i = 0; i < cnt; i++) { const x = nzx[i], vx = v[x], ix = row + x; s0 += a[ix] * vx; s1 += b[ix] * vx; s2 += c[ix] * vx; }
+      } else {
+        for (let i = 0; i < cnt; i++) { const x = nzx[i], vx = v[x], ix = row + x; s0 += a[ix] * vx; s1 += b[ix] * vx; }
       }
+      o0[h] = s0; o1[h] = s1; o2[h] = s2;
     }
   };
   const tmp = Array.from({ length: 3 }, () => new Float64Array(N));
@@ -450,26 +474,32 @@ export function solvePreflopOpener(
    * Fills every infoset's counterfactual values for the profile `P` (cur or avg), plus the opener's root EVs
    * (evJam / evRaise) and brRaise (raise EV with the opener's best responses at his later infosets).
    */
-  const evaluate = (P: 'cur' | 'avg') => {
+  const evaluate = (P: 'cur' | 'avg', side: 'both' | 'opener' | 'responders' = 'both') => {
     const sg = (s: Infoset) => s[P];
     const r0 = sg(root);
+    if (side !== 'responders') evaluateOpener(sg);
+    if (side !== 'opener') evaluateResponders(sg, r0);
+  };
+
+  /** The opener's counterfactual values (root, vs 3-bet, vs responder jam) and the responders' reach RJ / RR. */
+  const evaluateOpener = (sg: (s: Infoset) => Float64Array[]) => {
     // Opener side.
     for (let c = 0; c < nc; c++) {
       const b = branches[c];
       // vs open jam: responder's call.
       const callJ = sg(vsJam[c])[C_CALL];
-      sums(callJ, [w, wWin, wTie], tmp);
+      sums(callJ, w, wWin, wTie, tmp);
       const aj = aJ[c];
       for (let h = 0; h < N; h++) { aj[h * 3] = tmp[0][h]; aj[h * 3 + 1] = tmp[1][h]; aj[h * 3 + 2] = tmp[2][h]; }
       if (!allowRaise) continue;
       const vr = sg(vsRaise[c]), t3 = sg(vs3[c]), rj = sg(vsRJ[c]);
       const cf3 = vs3[c].cfv, cfRJ = vsRJ[c].cfv;
       // Call: n and Σ w·share.
-      sums(vr[R_CALL], [w, b.wS], tmp);
+      sums(vr[R_CALL], w, b.wS, null, tmp);
       const rs = raiseSum[c], nf = nonfoldR[c];
       for (let h = 0; h < N; h++) { rs[h] = tmp[0][h] * b.srpK0 + b.srpPot * tmp[1][h]; nf[h] = tmp[0][h]; }
       // Responder's jam over the raise: k calls (showdown) or folds.
-      sums(vr[R_JAM], [w, wWin, wTie], tmp);
+      sums(vr[R_JAM], w, wWin, wTie, tmp);
       for (let h = 0; h < N; h++) {
         const a = tmp[0][h], bw = tmp[1][h], tt = tmp[2][h];
         nRJ[c][h] = a;
@@ -479,9 +509,9 @@ export function solvePreflopOpener(
       }
       // 3-bet: k folds / calls (3-bet pot) / jams (j calls: showdown, folds: k wins x).
       if (b.threeBet !== null) {
-        sums(vr[R_3BET], [w, b.w3], tmp);
+        sums(vr[R_3BET], w, b.w3, null, tmp);
         for (let x = 0; x < N; x++) v4[x] = vr[R_3BET][x] * sg(vs4[c])[C_CALL][x];
-        sums(v4, [w, wWin, wTie], tmp2);
+        sums(v4, w, wWin, wTie, tmp2);
         for (let h = 0; h < N; h++) {
           const a = tmp[0][h], s3 = tmp[1][h];
           const a4 = tmp2[0][h], b4 = tmp2[1][h], tt4 = tmp2[2][h];
@@ -537,7 +567,10 @@ export function solvePreflopOpener(
     root.cfv[O_FOLD].fill(foldK);
     root.cfv[O_JAM].set(evJam);
     root.cfv[O_RAISE].set(allowRaise ? evRaise : root.cfv[O_FOLD]);
+  };
 
+  /** The responders' counterfactual values (vs open jam, vs raise, vs 4-bet jam) against the opener's profile. */
+  const evaluateResponders = (sg: (s: Infoset) => Float64Array[], r0: Float64Array[]) => {
     // Responder side: sums over h of w(h, x)·ρ(h)·(…), ρ = the opener's action × P(reach c | h).
     for (let c = 0; c < nc; c++) {
       const b = branches[c];
@@ -558,40 +591,47 @@ export function solvePreflopOpener(
       }
       if (!allowRaise) continue;
       // vs raise (+ vs 4-bet jam).
+      // One pass over x per opener class (QA P3-1a F-6). The complements are derived, not summed: the opener's vs-jam
+      // fold = AR − call (his row sums to 1), his vs-3-bet fold = AR − call − jam.
       for (const a of acc) a.fill(0);
       const t3 = sg(vs3[c]), rj = sg(vsRJ[c]);
-      const [AR, SR, F3, C3, S3, J3, B3, T3, RJc, BRJ, TRJ, RJf] = acc;
+      const [AR, SR, C3, S3, J3, B3, T3, RJc, BRJ, TRJ] = acc;
       const has3 = b.threeBet !== null;
+      const wS = b.wS, w3 = b.w3, hasS = wS.length > 0; // only a responder who may flat has an SRP table
+      const rr0 = r0[O_RAISE], rjC = rj[C_CALL], t3C = t3[T_CALL], t3J = t3[T_JAM];
       for (let h = 0; h < N; h++) {
-        const r = r0[O_RAISE][h] * RR[c * N + h];
+        const r = rr0[h] * RR[c * N + h];
         if (!(r > 0)) continue;
         const row = h * N;
-        const wS = b.wS, w3 = b.w3;
-        const rc = r * rj[C_CALL][h], rf = r * rj[C_FOLD][h];
-        for (let x = 0; x < N; x++) {
-          const i = row + x, wv = w[i], ww = wWin[i], wt = wTie[i];
-          AR[x] += wv * r;
-          RJc[x] += wv * rc; BRJ[x] += ww * rc; TRJ[x] += wt * rc; RJf[x] += wv * rf;
-        }
-        if (wS.length) for (let x = 0; x < N; x++) SR[x] += wS[row + x] * r; // only a responder who may flat
+        const rc = r * rjC[h];
         if (has3) {
-          const f3 = r * t3[T_FOLD][h], c3 = r * t3[T_CALL][h], j3 = r * t3[T_JAM][h];
+          const c3 = r * t3C[h], j3 = r * t3J[h];
+          for (let x = 0; x < N; x++) {
+            const i = row + x, wv = w[i], ww = wWin[i], wt = wTie[i];
+            AR[x] += wv * r;
+            RJc[x] += wv * rc; BRJ[x] += ww * rc; TRJ[x] += wt * rc;
+            C3[x] += wv * c3; S3[x] += w3[i] * c3;
+            J3[x] += wv * j3; B3[x] += ww * j3; T3[x] += wt * j3;
+          }
+        } else {
           for (let x = 0; x < N; x++) {
             const i = row + x, wv = w[i];
-            F3[x] += wv * f3; C3[x] += wv * c3; S3[x] += w3[i] * c3;
-            J3[x] += wv * j3; B3[x] += wWin[i] * j3; T3[x] += wTie[i] * j3;
+            AR[x] += wv * r;
+            RJc[x] += wv * rc; BRJ[x] += wWin[i] * rc; TRJ[x] += wTie[i] * rc;
           }
         }
+        if (hasS) for (let x = 0; x < N; x++) SR[x] += wS[row + x] * r;
       }
       const cr = vsRaise[c].cfv, c4 = vs4[c].cfv, s4 = sg(vs4[c]);
       for (let x = 0; x < N; x++) {
+        const RJf = AR[x] - RJc[x], F3 = AR[x] - C3[x] - J3[x];
         cr[R_FOLD][x] = AR[x] * b.foldJ;
         cr[R_CALL][x] = AR[x] * b.srpJ0 - b.srpPot * SR[x];
-        cr[R_JAM][x] = RJf[x] * b.jWinsOpen + BRJ[x] * b.sdJ[0] + TRJ[x] * b.sdJ[2] + (RJc[x] - BRJ[x] - TRJ[x]) * b.sdJ[1];
+        cr[R_JAM][x] = RJf * b.jWinsOpen + BRJ[x] * b.sdJ[0] + TRJ[x] * b.sdJ[2] + (RJc[x] - BRJ[x] - TRJ[x]) * b.sdJ[1];
         if (has3) {
           c4[C_CALL][x] = B3[x] * b.sdJ[0] + T3[x] * b.sdJ[2] + (J3[x] - B3[x] - T3[x]) * b.sdJ[1];
           c4[C_FOLD][x] = J3[x] * b.jLoses3bet;
-          cr[R_3BET][x] = F3[x] * b.jWinsOpen + C3[x] * b.tbpJ0 - b.tbpPot * S3[x] + s4[C_CALL][x] * c4[C_CALL][x] + s4[C_FOLD][x] * c4[C_FOLD][x];
+          cr[R_3BET][x] = F3 * b.jWinsOpen + C3[x] * b.tbpJ0 - b.tbpPot * S3[x] + s4[C_CALL][x] * c4[C_CALL][x] + s4[C_FOLD][x] * c4[C_FOLD][x];
         } else {
           c4[C_CALL][x] = c4[C_FOLD][x] = cr[R_3BET][x] = 0;
         }
@@ -642,20 +682,46 @@ export function solvePreflopOpener(
 
   let expl = Infinity;
   let t = 1;
-  for (; t <= maxIt; t++) {
-    evaluate('cur');
-    for (const s of all) updateRegrets(s);
-    // Own reach: the opener's raise probability for his later infosets, the 3-bet probability for vs 4-bet.
+  const openerSets = [root, ...vs3, ...vsRJ];
+  const responderSets = [...vsJam, ...vsRaise, ...vs4];
+  // Average strategies, weighted by t × own reach: the opener's raise probability for his later infosets, the 3-bet
+  // probability for vs 4-bet.
+  const accumulateOpener = (t: number) => {
     accumulateAverage(root.acc, root.cur, t, null);
+    if (allowRaise) for (let c = 0; c < nc; c++) {
+      accumulateAverage(vs3[c].acc, vs3[c].cur, t, root.cur[O_RAISE]);
+      accumulateAverage(vsRJ[c].acc, vsRJ[c].cur, t, root.cur[O_RAISE]);
+    }
+  };
+  const accumulateResponders = (t: number) => {
     for (let c = 0; c < nc; c++) {
       accumulateAverage(vsJam[c].acc, vsJam[c].cur, t, null);
       if (!allowRaise) continue;
       accumulateAverage(vsRaise[c].acc, vsRaise[c].cur, t, null);
-      accumulateAverage(vs3[c].acc, vs3[c].cur, t, root.cur[O_RAISE]);
-      accumulateAverage(vsRJ[c].acc, vsRJ[c].cur, t, root.cur[O_RAISE]);
       accumulateAverage(vs4[c].acc, vs4[c].cur, t, vsRaise[c].cur[R_3BET]);
     }
-    for (const s of all) regretMatch(s);
+  };
+  const alternating = opts.updates !== 'simultaneous';
+  for (; t <= maxIt; t++) {
+    if (alternating) {
+      // Alternating updates (QA P3-1a R-4: 1.3–4× fewer iterations than simultaneous ones, and no more 1,500-iteration
+      // spikes at 18–19bb with classic antes): the opener against the responders' σ_t, then the responders against the
+      // opener's σ_t+1. Same cost per iteration (each half evaluates one side).
+      evaluate('cur', 'opener');
+      for (const s of openerSets) updateRegrets(s);
+      accumulateOpener(t);
+      for (const s of openerSets) regretMatch(s);
+      evaluate('cur', 'responders');
+      for (const s of responderSets) updateRegrets(s);
+      accumulateResponders(t);
+      for (const s of responderSets) regretMatch(s);
+    } else {
+      evaluate('cur');
+      for (const s of all) updateRegrets(s);
+      accumulateOpener(t);
+      accumulateResponders(t);
+      for (const s of all) regretMatch(s);
+    }
     if (t % CHECK_EVERY === 0 || t === maxIt) {
       average();
       evaluate('avg');

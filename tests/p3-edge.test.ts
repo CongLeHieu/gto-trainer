@@ -124,7 +124,7 @@ describe('solver + report at the edges of the validator', () => {
       expect(sum(r.summary.map((x) => x.combos))).toBeCloseTo(1326, 6);
       if (r.equityVsOpener) for (const e of r.equityVsOpener) if (!Number.isNaN(e)) { expect(e).toBeGreaterThanOrEqual(0); expect(e).toBeLessThanOrEqual(1); }
       if (r.rare) expect(r.openerFreq).toBeLessThan(0.001);
-      expect(summaryText(r)).toMatch(/Fold [\d.]+% · hỗn hợp: \d+ tay$/);
+      expect(summaryText(r)).toMatch(/Fold [\d.]+% · hỗn hợp: \d+ loại tay$/);
       expect(nodeTitle(r)).toContain(`— ${res.stackBb}bb — chipEV`);
     }
   };

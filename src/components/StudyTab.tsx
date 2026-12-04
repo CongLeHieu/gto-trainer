@@ -2,13 +2,13 @@
 // EV of each action, equity, range summary, filters, borderline hands; chipEV vs ICM and with vs without bounty side by
 // side. Solved in the worker (all nodes of the game at once, cached there); the node maths is in lib/study.ts.
 import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { latestSolver, SolveState } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
 import type { PushFoldLink } from './PreflopStudy';
 import { RangeGrid } from './RangeGrid';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
 import { moduleStore } from './moduleStore';
-import { computeLatest } from '../lib/compute';
 import { HAND_CLASSES, rangePercent } from '../lib/hands';
 import { bountyBb, gameKey, hasSeatStacks, positionLabels } from '../lib/pushfoldMulti';
 import {
@@ -17,7 +17,6 @@ import {
   StudyGames, StudyNode, StudyReport, STUDY_SOLVE,
 } from '../lib/study';
 import { anteLabel, EVENT_LABELS, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
-import { workerErrorMessage } from '../lib/workerError';
 import type { StudySolution } from '../lib/worker';
 
 const MAX_UNIFORM = 20;
@@ -39,19 +38,12 @@ const store = moduleStore({
   solved: null as Solved | null,
   progress: null as [number, number] | null,
   err: '',
-  /**
-   * Key of the latest request (busy) and the controller shared by the requests in flight / queued since the last idle
-   * moment: Huỷ aborts them all in the worker. A spot change does NOT abort (that would restart the worker and drop its
-   * caches, QA B-5 F-2/F-3): computeLatest queues the new spot behind the running solve, whose result is cached.
-   */
-  running: null as { key: string; ctl: AbortController } | null,
-  /** A cancelled request is not started again automatically (until the spot changes). */
+  running: null as SolveState<Solved>['running'],
   cancelledKey: '',
 });
-type State = ReturnType<typeof store.get>;
-const done = (patch: Partial<State> = {}) => store.set({ running: null, progress: null, ...patch });
-/** Pending automatic solve (debounced for the stack slider); a manual Solve clears it (QA B-5 R-3). */
-let autoTimer: ReturnType<typeof setTimeout> | undefined;
+/** Requests on the 'study' channel (Solve / Huỷ / automatic solve, shared with the preflop view: latestSolve.ts). */
+const solver = latestSolver<Solved, StudySolution>(store, 'study');
+const isSolvedKey = (key: string) => (st: SolveState<Solved>) => st.solved?.key === key;
 /**
  * Hand under the pointer / focus and the clicked hand: read only by the grids and the detail table, so hovering does
  * not re-render the rest of the results.
@@ -112,33 +104,14 @@ function PushFoldStudy() {
   const bountyValue = sp.bountyEvent ? bountyBb(settings) : null;
 
   const solve = () => {
-    clearTimeout(autoTimer);
-    const st = store.get();
-    if (sp.errors.length || st.running?.key === key) return;
-    const ctl = st.running?.ctl ?? new AbortController();
+    if (sp.errors.length) return;
     const meta = { key, labels: sp.labels, compare: sp.compare, pool: poolInBuyIns(settings), bountyBb: bountyValue };
-    store.set({ running: { key, ctl }, err: '', progress: null, cancelledKey: '' });
-    computeLatest<StudySolution>('study', { kind: 'study', games: sp.games.map((g) => g.game), node: sp.node }, ({ result, error }) => {
-      done(error !== undefined ? { err: workerErrorMessage(error) } : { solved: { ...meta, reports: result } });
-    }, { onProgress: (d, t) => store.set({ progress: [d, t] }), signal: ctl.signal });
-  };
-  const abort = () => {
-    running?.ctl.abort();
-    done({ cancelledKey: key });
+    solver.solve(key, { kind: 'study', games: sp.games.map((g) => g.game), node: sp.node }, (reports) => ({ ...meta, reports }));
   };
 
   // Study browser: the spot is solved as soon as it changes (debounced only for the stack slider, F-4). Results come from
   // the worker cache when the game was solved before (another node of it, or a previous visit).
-  const lastBb = useRef(choice.uniformBb);
-  useEffect(() => {
-    const slider = lastBb.current !== choice.uniformBb;
-    lastBb.current = choice.uniformBb;
-    const st = store.get();
-    if (sp.errors.length || st.solved?.key === key || st.running?.key === key || st.cancelledKey === key) return;
-    clearTimeout(autoTimer);
-    autoTimer = setTimeout(solve, slider ? 200 : 0);
-    return () => clearTimeout(autoTimer);
-  }, [key, sp.errors.length, cancelledKey]);
+  solver.useAutoSolve(key, sp.errors.length > 0, isSolvedKey(key), choice.uniformBb, 200, solve);
 
   return (
     <div>
@@ -155,7 +128,7 @@ function PushFoldStudy() {
           {running ? (
             <>
               <span className="muted small" role="status">Đang giải… {progress ? `bước ${progress[0]}/${progress[1]}` : ''}</span>
-              <button onClick={abort}>Huỷ</button>
+              <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (solved?.key !== key || cancelledKey === key) && !sp.errors.length && <button className="primary" onClick={solve}>Solve</button>}
         </div>

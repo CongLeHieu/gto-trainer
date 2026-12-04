@@ -15,3 +15,9 @@
 .pfs-why summary { cursor: pointer; font-weight: 600; }
 .pfs-spot .pf-notice, .pfs-spot .pf-settings, .pfs-spot .pf-pushfold-note { margin: 4px 0; }
 .pf-status { display: inline-block; min-width: 15em; }
+/* QA P3-1a T-6: the detail table (4 actions + "★ tốt nhất") fits a 390px screen: headers wrap, tighter cells. */
+@media (max-width: 480px) {
+  .pf-detail table { font-size: 13px; }
+  .pf-detail th { white-space: normal; }
+  .pf-detail :is(th, td) { padding: 4px 5px; }
+}

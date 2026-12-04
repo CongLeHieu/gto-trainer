@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   accumulateAverage, inPosition, newAverage, ownReachAverage, PF_TERMINALS, PreflopGame, preflopGameErrors, preflopKey, PreflopOpenerResult,
-  preflopSizes, PREFLOP_MAX_ITERATIONS, PREFLOP_TARGET, realizationFactor, REALIZATION, realizedShare, solvePreflopOpener, sprDepth,
+  preflopSizes, PREFLOP_MAX_ITERATIONS, PREFLOP_TARGET, realizationFactor, REALIZATION, realizedShare, solvePreflopOpener, sprDepth, stretchEquity,
   terminalStacks,
 } from '../src/lib/preflop';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
@@ -118,17 +118,36 @@ describe('preflop: accounting and share identities (§5.2)', () => {
     expect(realizedShare(1, 0.88, 1.05)).toBe(1);
     // Deep SRP, e = 0.5, δ = 0: the IP share is 0.544 (§2.1).
     expect(realizedShare(0.5, REALIZATION.ip, REALIZATION.oop)).toBeCloseTo(0.544, 3);
-    // Low SPR: no realization edge; between SPR 1 and 6 linear.
-    expect(sprDepth(REALIZATION, 1, 1)).toBe(0);
-    expect(sprDepth(REALIZATION, 6, 1)).toBe(1);
-    expect(sprDepth(REALIZATION, 3.5, 1)).toBeCloseTo(0.5, 12);
+    // SPR 0: no realization edge; full effect from SPR 3, linear in between (QA P3-1a P-1: was 1 → 6).
+    expect(sprDepth(REALIZATION, 0, 1)).toBe(0);
+    expect(sprDepth(REALIZATION, 3, 1)).toBe(1);
+    expect(sprDepth(REALIZATION, 9, 1)).toBe(1);
+    expect(sprDepth(REALIZATION, 1.5, 1)).toBeCloseTo(0.5, 12);
     expect(realizationFactor(REALIZATION, idx('AKs'), true, 1)).toBeCloseTo(1.09, 12);
     expect(realizationFactor(REALIZATION, idx('72o'), false, 1)).toBeCloseTo(0.85, 12);
     expect(realizationFactor(REALIZATION, idx('22'), false, 0.5)).toBeCloseTo(0.95, 12);
   });
 
-  it('realization off (ip = oop = 1, δ = 0) ⇒ called-pot EV = all-in equity EV', () => {
-    const off = { ip: 1, oop: 1, pair: 0, suited: 0, offsuit: 0 };
+  it('logit stretch (P3-1a P-1): γ = 1 and e ∈ {0, ½, 1} unchanged; symmetric; full-depth realization curve', () => {
+    const rand = rng(7);
+    for (let i = 0; i < 500; i++) {
+      const e = 0.01 + 0.98 * rand(), g = 1 + 2 * rand();
+      expect(stretchEquity(e, 1)).toBe(e);
+      expect(stretchEquity(e, g) + stretchEquity(1 - e, g)).toBeCloseTo(1, 12);
+      // logit(ê) = γ·logit(e)
+      const s = stretchEquity(e, g);
+      expect(Math.log(s / (1 - s))).toBeCloseTo(g * Math.log(e / (1 - e)), 9);
+    }
+    for (const e of [0, 0.5, 1]) expect(stretchEquity(e, REALIZATION.gamma)).toBe(e);
+    // Behind → realizes less than its equity, ahead → more (PREFLOP.md §2.1 table).
+    expect(stretchEquity(0.3, 2.3)).toBeCloseTo(0.125, 3);
+    expect(stretchEquity(0.4, 2.3)).toBeCloseTo(0.28, 2);
+    expect(stretchEquity(0.6, 2.3)).toBeCloseTo(0.72, 2);
+    expect(REALIZATION.gamma).toBe(2.3);
+  });
+
+  it('realization off (gamma = ip = oop = 1, δ = 0) ⇒ called-pot EV = all-in equity EV', () => {
+    const off = { gamma: 1, ip: 1, oop: 1, pair: 0, suited: 0, offsuit: 0 };
     const r = { ...REALIZATION, ...off };
     for (const h of [idx('AA'), idx('72o'), idx('T9s')]) for (const ip of [true, false]) expect(realizationFactor(r, h, ip, 1)).toBe(1);
     const g = game(8, 40, { realization: off });
@@ -153,7 +172,9 @@ describe('preflop: push/fold parity with allowRaise false (§5.1)', () => {
     it(`${n}-max ${S}bb ${ante.type} ante: every opener matches solveMultiPushFold (chipEV)`, () => {
       const pf = solveMultiPushFold(m, { stacks: new Array(n).fill(S), ante: { ...ante }, mode: 'chipEV' }, { target: 0.0002, maxIterations: 5000, evs: true, margins: true });
       for (let k = 0; k < n - 1; k++) {
-        const r = solvePreflopOpener(m, game(n, S, { ante: { ...ante }, allowRaise: false }), k, { target: 0.0002, maxIterations: 5000 });
+        // Same algorithm as solveMultiPushFold (simultaneous CFR+ updates), so the same iterates: tight per-class parity.
+        // The shipped alternating updates reach the same equilibrium by another path (next test).
+        const r = solvePreflopOpener(m, game(n, S, { ante: { ...ante }, allowRaise: false }), k, { target: 0.0002, maxIterations: 5000, updates: 'simultaneous' });
         expect(r.open.actions).toEqual(['fold', 'allin']);
         expect(r.vsRaise.every((v) => v === null)).toBe(true);
         for (let h = 0; h < N; h++) {
@@ -162,6 +183,25 @@ describe('preflop: push/fold parity with allowRaise false (§5.1)', () => {
           for (let j = k + 1; j < n; j++) {
             if (Math.abs(pf.margins!.call[k][j][h]) >= 0.05) expect(Math.abs(r.vsJam[j]!.freq[1][h] - pf.evs!.callRaw[k][j][h])).toBeLessThanOrEqual(0.02);
           }
+        }
+      }
+    }, 60000);
+  }
+});
+
+describe('preflop: push/fold parity of the shipped (alternating-update) solver (QA P3-1a R-4)', () => {
+  // Another ε-equilibrium (ε = 0.0002 bb) of the same game: per-class mixes of hands near indifference may differ (a
+  // 0.1bb-margin call can move ~0.1 at a node the opener rarely reaches), the ranges and EVs may not.
+  for (const [n, S, ante] of [[8, 15, BB_ANTE], [6, 12, NO_ANTE]] as const) {
+    it(`${n}-max ${S}bb ${ante.type} ante: push / call ranges within 1 point, push EVs within 0.02 bb, clear decisions identical`, () => {
+      const pf = solveMultiPushFold(m, { stacks: new Array(n).fill(S), ante: { ...ante }, mode: 'chipEV' }, { target: 0.0002, maxIterations: 5000, evs: true, margins: true });
+      for (let k = 0; k < n - 1; k++) {
+        const r = solvePreflopOpener(m, game(n, S, { ante: { ...ante }, allowRaise: false }), k, { target: 0.0002, maxIterations: 5000 });
+        expect(Math.abs(pctOf(r.open.freq[1]) - pctOf(pf.evs!.pushRaw[k]))).toBeLessThanOrEqual(1);
+        for (let j = k + 1; j < n; j++) expect(Math.abs(pctOf(r.vsJam[j]!.freq[1]) - pctOf(pf.evs!.callRaw[k][j]))).toBeLessThanOrEqual(1);
+        for (let h = 0; h < N; h++) {
+          expect(Math.abs(r.open.ev[1][h] - pf.evs!.push[k][h])).toBeLessThanOrEqual(0.02);
+          if (Math.abs(pf.margins!.push[k][h]) >= 0.25) expect(Math.abs(r.open.freq[1][h] - pf.evs!.pushRaw[k][h])).toBeLessThanOrEqual(0.02);
         }
       }
     }, 60000);
@@ -291,15 +331,31 @@ describe('preflop: poker sanity bands (§5.4, 8-max BB ante 1bb, open 2bb, chipE
     expect(vsBtn).toBeGreaterThanOrEqual(vsUtg);
   }, 60000);
 
-  // KNOWN GAP (B-42, reported): with the §2.1 realization constants the BB's 1bb call into a pot with the dead SB +
-  // ante is +EV for every hand (≈ 100% defense vs any open); the band needs equity-dependent realization (B-49).
-  // `it.fails` turns red once the model is recalibrated, so the band is then enforced again.
-  it.fails('BB defends vs the BTN 2bb open at most 85% at 25bb and strictly more than vs UTG', () => {
-    const vsBtn = pctOf(notFold(solve(game(8, 25), 5).vsRaise[7]!.freq[0]));
-    const vsUtg = pctOf(notFold(solve(game(8, 25), 0).vsRaise[7]!.freq[0]));
-    expect(vsBtn).toBeLessThanOrEqual(85);
-    expect(vsBtn).toBeGreaterThan(vsUtg);
+  // QA P3-1a P-1: with a proportional realization factor only, the BB defended ≈ 100% vs every open (was an `it.fails`).
+  // The logit realization model brings the band back (reference ≈ 60–75% vs BTN, ≈ 35–45% vs UTG).
+  const defend = (S: number, k: number) => pctOf(notFold(solve(game(8, S), k).vsRaise[7]!.freq[0]));
+  it('BB defends vs the BTN 2bb open in [55, 78]% at 20 / 25 / 40 / 60bb, and more than vs UTG', () => {
+    for (const S of [20, 25, 40, 60]) {
+      const vsBtn = defend(S, 5), vsUtg = defend(S, 0);
+      expect(vsBtn).toBeGreaterThanOrEqual(55);
+      expect(vsBtn).toBeLessThanOrEqual(78);
+      expect(vsBtn).toBeGreaterThan(vsUtg);
+    }
+  }, 120000);
+
+  it('BB vs BTN at 25bb: 72o, 32o, T2o fold ≥ 95% (calling them was +EV under the old model)', () => {
+    const bb = solve(game(8, 25), 5).vsRaise[7]!;
+    for (const l of ['72o', '32o', 'T2o']) expect(bb.freq[0][idx(l)]).toBeGreaterThanOrEqual(0.95);
   }, 60000);
+
+  // SB vs BTN: ≤ 3% (the P-3 proposal said 2%, but its own measurement with this model is 2.4%: the SB may not flat, so
+  // a few more hands go to the jam; still "almost none").
+  it('60bb: a reshove over a 2bb open is ≤ 2% of hands (BB vs BTN, BTN vs CO; SB vs BTN ≤ 3%; QA P3-1a P-3)', () => {
+    for (const [k, j, max] of [[5, 7, 2], [4, 5, 2], [5, 6, 3]]) {
+      const v = solve(game(8, 60), k).vsRaise[j]!;
+      expect(pctOf(v.freq[v.actions.indexOf('allin')])).toBeLessThanOrEqual(max);
+    }
+  }, 120000);
 
   it('15bb: no small 3-bet anywhere; every Nash push (margin ≥ +1bb) is played ≥ 95% by the same opener', () => {
     const pf = solveMultiPushFold(m, { stacks: new Array(8).fill(15), ante: { ...BB_ANTE }, mode: 'chipEV' }, { target: 0.0002, maxIterations: 3000, margins: true });

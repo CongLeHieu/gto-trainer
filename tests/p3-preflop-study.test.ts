@@ -104,14 +104,14 @@ describe('preflop study: node report', () => {
 
   it('texts: titles, action labels with sizes, summaries, signed EVs', () => {
     const rfi = preflopReport(m, btn, { kind: 'rfi', hero: 5, opener: 5 });
-    expect(nodeTitle(rfi)).toBe('BTN mở bài — 25bb — chipEV');
+    expect(nodeTitle(rfi)).toBe('BTN open (RFI) — 25bb — chipEV');
     const vr = preflopReport(m, btn, { kind: 'vsRaise', hero: 7, opener: 5 });
     expect(nodeTitle(vr)).toBe('BB vs BTN open 2bb — 25bb — chipEV');
     expect(nodeTitle(preflopReport(m, btn, { kind: 'vsJam', hero: 7, opener: 5 }))).toBe('BB vs BTN all-in — 25bb — chipEV');
     expect(rfi.actions.map((a, i) => actionLabel('rfi', a, rfi.sizes[i]))).toEqual(['Fold', 'Raise 2bb', 'All-in 25bb']);
     expect(vr.actions.map((a, i) => actionLabel('vsRaise', a, vr.sizes[i]))).toEqual(['Fold', 'Call', '3-bet 8bb', 'All-in 24bb']);
-    expect(summaryText(rfi)).toMatch(/^Raise [\d.]+% \(\d+\/1326 combo\) · All-in [\d.]+% · Fold [\d.]+% · hỗn hợp: \d+ tay$/);
-    expect(summaryText(vr)).toMatch(/^Defend [\d.]+% = Call [\d.]+% · 3-bet [\d.]+% · All-in [\d.]+% · Fold [\d.]+% · hỗn hợp: \d+ tay$/);
+    expect(summaryText(rfi)).toMatch(/^Raise [\d.]+% \(\d+\/1326 combo\) · All-in [\d.]+% · Fold [\d.]+% · hỗn hợp: \d+ loại tay$/);
+    expect(summaryText(vr)).toMatch(/^Defend [\d.]+% = Call [\d.]+% · 3-bet [\d.]+% · All-in [\d.]+% · Fold [\d.]+% · hỗn hợp: \d+ loại tay$/);
     expect(fmtEvBb(0.523)).toBe('+0.52bb');
     expect(fmtEvBb(-1.2)).toBe('−1.20bb');
     expect(fmtEvBb(NaN)).toBe('—');

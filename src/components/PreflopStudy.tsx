@@ -2,30 +2,29 @@
 // solved on demand in the worker (cached there per opener), studied hand by hand — action mix per class, EV of every
 // action vs fold, equity vs the opener's range, range summary. chipEV only; postflop is approximated ("xấp xỉ").
 // The node logic and texts are in lib/preflopStudy.ts; this file is its own lazy chunk.
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useMemo } from 'react';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { fmtBb, fmtSecs, pct, PF_COLORS } from './display';
+import { latestSolver, SolveState } from './latestSolve';
 import { moduleStore } from './moduleStore';
-import { computeLatest } from '../lib/compute';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
 import { PfAction, preflopGameErrors, preflopKey } from '../lib/preflop';
 import {
-  actionLabel, fmtEvBb, nodeSolution, nodeTitle, PF_MAX_STACK, PF_MIN_STACK, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PreflopChoice,
-  preflopGameFromSettings, PreflopNode, PreflopNodeKind, preflopNode, preflopReport, PreflopReport, settingsHeroPosition, summaryText,
+  actionLabel, fmtEvBb, keepOpener, nodeSolution, nodeTitle, PF_MAX_STACK, PF_MIN_STACK, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PreflopChoice,
+  preflopGameFromSettings, PreflopNode, PreflopNodeKind, preflopNode, preflopReport, PreflopReport, settingsHeroPosition, shownEv, summaryText,
 } from '../lib/preflopStudy';
 import { positionLabels } from '../lib/pushfoldMulti';
 import { HAND_FILTERS, HandFilter, matchesFilter } from '../lib/study';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
-import { workerErrorMessage } from '../lib/workerError';
 import type { PreflopSolution } from '../lib/worker';
 
 /** The push/fold Study spot matching a preflop node (§4.5). */
 export interface PushFoldLink { stackBb: number; action: 'open' | 'call'; heroFromBb: number; openerFromBb: number }
 
-const WHY = 'Sau flop không được giải mà ước lượng bằng hệ số hiện thực hoá equity.';
-const NODES: [PreflopNodeKind, string][] = [['rfi', 'Mở bài (RFI)'], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp open all-in']];
+const WHY = 'Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” theo hiện thực hoá equity, cộng lợi thế vị trí.';
+const NODES: [PreflopNodeKind, string][] = [['rfi', 'Open (RFI)'], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp open all-in']];
 
 interface Solved { key: string; node: PreflopNode; res: PreflopSolution }
 
@@ -36,22 +35,17 @@ const store = moduleStore({
   solved: null as Solved | null,
   progress: null as [number, number] | null,
   err: '',
-  /** Key of the latest request and its controller (Huỷ aborts it in the worker). */
-  running: null as { key: string; ctl: AbortController } | null,
-  /** A cancelled request is not started again automatically (until the spot changes). */
+  running: null as SolveState<Solved>['running'],
   cancelledKey: '',
   /** "Vì sao xấp xỉ?" panel: open the first time, then as the user left it. */
   whyOpen: true,
 });
-type State = ReturnType<typeof store.get>;
-const done = (patch: Partial<State> = {}) => store.set({ running: null, progress: null, ...patch });
-let autoTimer: ReturnType<typeof setTimeout> | undefined;
 /**
- * Sub-games solved this session (main-thread copy of the worker's answers) and the key the view currently wants: a
- * result that lands after the user moved on is kept here but not shown; going back to it needs no request.
+ * Requests on the 'preflop' channel. Sub-games solved this session are kept on the main thread (copy of the worker's
+ * answers): a result that lands after the user moved on is kept but not shown; going back to it needs no request.
  */
-const recent = lru<string, Solved>(8);
-let wantedKey = '';
+const solver = latestSolver<Solved, PreflopSolution>(store, 'preflop', lru<string, Solved>(8));
+const isSolved = () => false; // the cache answers solved spots
 
 /** Hand under the pointer / focus and the clicked hand: read only by the grid and the detail (hover re-renders them only). */
 const focus = moduleStore({ hover: -1, selected: -1 });
@@ -73,45 +67,16 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const key = useMemo(() => preflopKey(game, node.opener), [game, node.opener]);
 
   const solve = () => {
-    clearTimeout(autoTimer);
-    const st = store.get();
-    if (errors.length || st.running?.key === key) return;
-    const ctl = new AbortController();
-    const solvedNode = node;
-    store.set({ running: { key, ctl }, err: '', progress: null, cancelledKey: '' });
-    computeLatest<PreflopSolution>('preflop', { kind: 'preflop', game, opener: node.opener }, ({ result, error }) => {
-      const current = wantedKey === key;
-      if (error !== undefined) return done(current ? { err: workerErrorMessage(error) } : {});
-      const s: Solved = { key, node: solvedNode, res: result };
-      recent.set(key, s);
-      done(current ? { solved: s } : {});
-    }, { onProgress: (d, t) => store.set({ progress: [d, t] }), signal: ctl.signal });
+    if (errors.length) return;
+    solver.solve(key, { kind: 'preflop', game, opener: node.opener }, (res) => ({ key, node, res }));
   };
-  const abort = () => {
-    running?.ctl.abort();
-    done({ cancelledKey: key });
-  };
-
   // Solved as soon as the opener sub-game changes (debounced for the stack slider); switching hero among the responders
   // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve.
-  const lastBb = useRef(choice.stackBb);
-  useEffect(() => {
-    const slider = lastBb.current !== choice.stackBb;
-    lastBb.current = choice.stackBb;
-    wantedKey = key;
-    const st = store.get();
-    const hit = recent.get(key);
-    if (hit) {
-      if (st.solved !== hit) store.set({ solved: hit, err: '' });
-      return;
-    }
-    if (errors.length || st.running?.key === key || st.cancelledKey === key) return;
-    clearTimeout(autoTimer);
-    autoTimer = setTimeout(solve, slider ? 250 : 0);
-    return () => clearTimeout(autoTimer);
-  }, [key, errors.length, cancelledKey]);
+  solver.useAutoSolve(key, errors.length > 0, isSolved, choice.stackBb, 250, solve);
 
   const fresh = solved?.key === key;
+  // Status and Huỷ only for the spot on screen: a cached spot never shows another spot's progress (QA P3-1a T-2 / R-3).
+  const busy = running?.key === key;
   const shownNode = fresh ? node : solved?.node;
   const report = useMemo(() => (solved && shownNode && nodeSolution(solved.res, shownNode) ? preflopReport(null, solved.res, shownNode, solved.res.equities) : null),
     [solved, shownNode]);
@@ -123,19 +88,24 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         <SettingsLine settings={settings} />
         <Notices settings={settings} />
         <Controls n={n} node={node} choice={choice} />
+        {node.kind !== 'rfi' && node.hero !== n - 1 && (
+          <p className="muted small pf-notice pf-noflat">{positionLabels(n)[node.hero]} không có lựa chọn call trong mô hình này — tay lẽ ra flat nằm trong 3-bet / all-in hoặc fold.</p>
+        )}
         {choice.stackBb <= PF_PUSHFOLD_MAX && (
           <p className="small pf-pushfold-note">
-            Ở {fmtBb(choice.stackBb)}bb 3-bet nhỏ chỉ có khi ≤ 1/3 stack; phần all-in / fold được giải chính xác. Study push/fold (chỉ all-in / fold, có ICM + bounty) cho cùng spot:{' '}
-            <button onClick={() => onOpenPushFold({
-              stackBb: choice.stackBb, action: node.kind === 'rfi' ? 'open' : 'call', heroFromBb: n - 1 - node.hero, openerFromBb: n - 1 - node.opener,
-            })}>Mở Study push/fold {fmtBb(choice.stackBb)}bb</button>
+            Ở {fmtBb(choice.stackBb)}bb 3-bet nhỏ chỉ có khi ≤ 1/3 stack; phần all-in / fold được giải chính xác.
+            {/* Facing a min-raise has no push/fold counterpart (push/fold Study covers open shove and call vs shove; QA P3-1a R-7 / T-5). */}
+            {node.kind !== 'vsRaise' && <>{' '}Study push/fold (chỉ all-in / fold, có ICM + bounty) cho cùng spot:{' '}
+              <button onClick={() => onOpenPushFold({
+                stackBb: choice.stackBb, action: node.kind === 'rfi' ? 'open' : 'call', heroFromBb: n - 1 - node.hero, openerFromBb: n - 1 - node.opener,
+              })}>Mở Study push/fold {fmtBb(choice.stackBb)}bb</button></>}
           </p>
         )}
         <div className="row">
-          {running ? (
+          {busy ? (
             <>
               <span className="muted small pf-status" role="status">Đang giải… {progress ? `${progress[0]}/${progress[1]} vòng lặp` : ''}</span>
-              <button onClick={abort}>Huỷ</button>
+              <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (!fresh || cancelledKey === key) && !errors.length && <button className="primary" onClick={solve}>Solve</button>}
         </div>
@@ -146,10 +116,11 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
       <details className="panel pfs-why" open={whyOpen} onToggle={(e) => store.set({ whyOpen: e.currentTarget.open })}>
         <summary>Vì sao xấp xỉ?</summary>
         <ul className="muted small">
-          <li>{WHY} Người có vị trí nhận 105% equity, không vị trí 88% (±2–4% theo loại tay: đôi, đồng chất, khác chất), tiến dần về 100% khi SPR thấp. Đây là giả định của chúng tôi, chưa phải solver postflop.</li>
+          <li>Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” (tay đang dẫn nhận nhiều hơn equity, tay yếu nhận ít hơn — tay rác thường chỉ hiện thực hoá ~40–60% equity), cộng lợi thế vị trí (IP ×1.05, OOP ×0.88, ±2–4% theo đôi / đồng chất / khác chất). Hiệu ứng đầy đủ khi SPR ≥ 3, giảm dần về equity all-in khi SPR → 0. Đây là giả định của chúng tôi, chưa phải solver postflop.</li>
           <li>Các nhánh all-in tính chính xác (equity all-in 169×169, hoà chia pot, card removal giữa người open và người theo).</li>
-          <li>Mô hình một người theo: người đầu tiên vào pot (3-bet / all-in, hoặc BB call) kết thúc lượt, người sau fold (không squeeze, không pot nhiều người). Vì vậy chỉ BB được call (flat); các vị trí khác chỉ fold / 3-bet / all-in. BB defend có thể quá rộng: hệ số hiện thực hoá chưa phụ thuộc sức mạnh tay.</li>
-          <li>Sau 3-bet, người open chỉ có fold / call / all-in. Chỉ chipEV (chưa ICM / bounty). Solver postflop thật: Giai đoạn 4.</li>
+          <li>Mô hình một người theo: người đầu tiên vào pot (3-bet / all-in, hoặc BB call) kết thúc lượt, người sau fold. Chỉ BB được call (flat) open raise. Các vị trí khác chỉ fold / 3-bet / all-in, nên những tay lẽ ra flat (đôi nhỏ, đồng chất nối, broadway đồng chất) bị dồn sang all-in hoặc 3-bet: range all-in / 3-bet của các vị trí trước BB rộng hơn thực tế, nhất là ở 25–60bb. Không có squeeze, overcall hay pot nhiều người.</li>
+          <li>Sau 3-bet, người open chỉ có fold / call / all-in, nên ở 35–60bb tỉ lệ all-in (3-bet jam và 4-bet jam) cao hơn thực tế.</li>
+          <li>Chỉ chipEV (chưa ICM / bounty). Solver postflop thật: Giai đoạn 4.</li>
         </ul>
       </details>
     </div>
@@ -204,7 +175,7 @@ function Controls({ n, node, choice }: { n: number; node: PreflopNode; choice: P
       </div>
       <div className="row">
         <label>Vị trí hero{' '}
-          <select aria-label="Vị trí hero" value={n - 1 - node.hero} onChange={(e) => update({ heroFromBb: +e.target.value, openerFromBb: null })}>
+          <select aria-label="Vị trí hero" value={n - 1 - node.hero} onChange={(e) => update({ heroFromBb: +e.target.value, openerFromBb: keepOpener(n, choice, +e.target.value) })}>
             {heroes.map(([l, p]) => <option key={l} value={n - 1 - p}>{l}</option>)}
           </select>
         </label>
@@ -310,8 +281,8 @@ function Detail({ r }: { r: PreflopReport }) {
               <tr key={a}>
                 <td><span className="nc-swatch" style={{ background: PF_COLORS[a] }} /> {actionLabel(r.node.kind, a, r.sizes[i])}</td>
                 <td className="numc">{pct(r.freq[i][h], 1)}</td>
-                <td className={'numc' + (r.evVsFold[i][h] > 0 ? ' ok' : r.evVsFold[i][h] < 0 ? ' error' : '')}>{fmtEvBb(r.evVsFold[i][h])}</td>
-                <td>{r.best[h] === i ? '★ tốt nhất' : ''}</td>
+                <td className={'numc' + (shownEv(r.evVsFold[i][h]) > 0 ? ' ok' : shownEv(r.evVsFold[i][h]) < 0 ? ' error' : '')}>{fmtEvBb(r.evVsFold[i][h])}</td>
+                <td className="pf-best">{r.best[h] === i ? '★ tốt nhất' : ''}</td>
               </tr>
             ))}
           </tbody>
@@ -320,7 +291,7 @@ function Detail({ r }: { r: PreflopReport }) {
       {r.node.kind !== 'rfi' && (
         <p className="small">
           Equity vs range {r.node.kind === 'vsRaise' ? 'open' : 'all-in'} của {r.labels[r.node.opener]}: <b>{eq !== undefined && Number.isFinite(eq) ? pct(eq, 1) : '—'}</b>
-          <span className="muted"> (all-in equity, card removal)</span>
+          <span className="muted"> (equity all-in, chưa tính hiện thực hoá; card removal)</span>
         </p>
       )}
     </div>

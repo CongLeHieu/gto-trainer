@@ -288,7 +288,7 @@ const tieMatrix = shippedTieMatrix();
 // worker sends); the peak heap + typed-array growth during the biggest solve (9-max 60bb UTG).
 {
   const m = tieMatrix;
-  const g = (n: number, stackBb: number): PreflopGame => ({ n, stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2 });
+  const g = (n: number, stackBb: number, ante: PreflopGame['ante'] = { type: 'bb', amount: 1 }): PreflopGame => ({ n, stackBb, ante, openBb: 2 });
   const cases: [string, PreflopGame, number][] = [
     ['preflop.solve.8max.25bb.utg', g(8, 25), 0],
     ['preflop.solve.9max.60bb.utg', g(9, 60), 0],
@@ -297,6 +297,8 @@ const tieMatrix = shippedTieMatrix();
     // Perf P3-1a F-1 / F-2: the slowest sub-games of the 567-solve sweep (every table, 15–60bb, 3 ante types, every opener).
     ['preflop.solve.9max.40bb.utg', g(9, 40), 0],
     ['preflop.solve.hu.50bb', g(2, 50), 0],
+    // Reviewer P3-1a R-4: the worst iteration count found (1,800 iterations / 6.5 s with simultaneous updates).
+    ['preflop.solve.9max.19bb.classic.utg', g(9, 19, { type: 'classic', amount: 0.5 }), 0],
   ];
   for (const [id, game, k] of cases) {
     const r = solvePreflopOpener(m, game, k);

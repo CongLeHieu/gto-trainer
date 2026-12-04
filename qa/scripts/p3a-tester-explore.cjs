@@ -69,12 +69,12 @@ const { rec, info } = L;
   const op = await page.getByLabel('Người open').inputValue();
   const opLbl = await page.getByLabel('Người open').locator(`option[value="${op}"]`).textContent();
   rec('hero BB → SB resets the opener to the default (BTN)', opLbl === 'BTN', opLbl);
-  await kind('Mở bài (RFI)');
-  rec('facing SB → RFI keeps hero SB', /^SB mở bài/.test(await (async () => { await L.idle(page); return L.title(page); })()), await L.title(page));
-  await kind('Gặp open raise'); await hero('BB'); await kind('Mở bài (RFI)'); await L.idle(page);
-  rec('facing BB → RFI clamps the hero to SB', /^SB mở bài/.test(await L.title(page)), await L.title(page));
-  await kind('Gặp open raise'); await hero('UTG+1'); await kind('Mở bài (RFI)'); await L.idle(page);
-  rec('facing UTG+1 → RFI keeps UTG+1', /^UTG\+1 mở bài/.test(await L.title(page)), await L.title(page));
+  await kind('Open (RFI)');
+  rec('facing SB → RFI keeps hero SB', /^SB open \(RFI\)/.test(await (async () => { await L.idle(page); return L.title(page); })()), await L.title(page));
+  await kind('Gặp open raise'); await hero('BB'); await kind('Open (RFI)'); await L.idle(page);
+  rec('facing BB → RFI clamps the hero to SB', /^SB open \(RFI\)/.test(await L.title(page)), await L.title(page));
+  await kind('Gặp open raise'); await hero('UTG+1'); await kind('Open (RFI)'); await L.idle(page);
+  rec('facing UTG+1 → RFI keeps UTG+1', /^UTG\+1 open \(RFI\)/.test(await L.title(page)), await L.title(page));
   // table change with a deep position chosen (9-max UTG+2 → 6-max)
   await L.setSettings(page, { table: 9 });
   await hero('UTG+2'); await L.idle(page);
@@ -82,7 +82,7 @@ const { rec, info } = L;
   await L.idle(page);
   const sel = await page.getByLabel('Vị trí hero').inputValue();
   info('9-max UTG+2 → 6-max', `${await L.title(page)} | select value ${sel} | options ${(await L.options(page, 'Vị trí hero')).join(',')}`);
-  rec('9-max UTG+2 → 6-max: hero clamped to UTG, select shows UTG', /^UTG mở bài/.test(await L.title(page)) && (await page.getByLabel('Vị trí hero').evaluate((s) => s.options[s.selectedIndex]?.text)) === 'UTG');
+  rec('9-max UTG+2 → 6-max: hero clamped to UTG, select shows UTG', /^UTG open \(RFI\)/.test(await L.title(page)) && (await page.getByLabel('Vị trí hero').evaluate((s) => s.options[s.selectedIndex]?.text)) === 'UTG');
   await kind('Gặp open raise'); await hero('BB'); await opener('UTG');
   await L.setSettings(page, { table: 2 }); await L.idle(page);
   rec('6-max BB vs UTG → HU: BB vs SB', /^BB vs SB open/.test(await L.title(page)), await L.title(page));
@@ -99,9 +99,9 @@ const { rec, info } = L;
 
   // ---- push/fold link ----
   const cases = [
-    ['Mở bài (RFI)', 'UTG+1', null, 15, /^UTG\+1 shove khi được fold tới — 15bb/],
-    ['Mở bài (RFI)', 'SB', null, 18, /^SB shove khi được fold tới — 18bb/],
-    ['Gặp open raise', 'BB', 'CO', 20, /^BB call vs CO shove( \(.*\))? — 20bb/],
+    ['Open (RFI)', 'UTG+1', null, 15, /^UTG\+1 shove khi được fold tới — 15bb/],
+    ['Open (RFI)', 'SB', null, 18, /^SB shove khi được fold tới — 18bb/],
+    ['Gặp open raise', 'BB', 'CO', 20, null],
     ['Gặp open all-in', 'SB', 'BTN', 16, /^SB call vs BTN shove — 16bb/],
     ['Gặp open all-in', 'HJ', 'UTG', 17, /^HJ call vs UTG shove( \(.*\))? — 17bb/],
   ];
@@ -112,6 +112,10 @@ const { rec, info } = L;
     await page.locator('#pfs-stack').fill(String(s));
     await L.idle(page);
     const btn = page.getByRole('button', { name: `Mở Study push/fold ${s}bb` });
+    if (!exp) { // fixer P3-1a R-7 / T-5: facing a min-raise has no push/fold counterpart
+      rec(`${k} ${h} ${o || ''} ${s}bb: no link (facing a raise)`, (await btn.count()) === 0);
+      continue;
+    }
     rec(`${k} ${h} ${o || ''} ${s}bb: link present`, (await btn.count()) === 1);
     await btn.click();
     await page.waitForFunction((s) => new RegExp(`— ${s}bb`).test(document.querySelector('h3.st-title')?.textContent || ''), s, { timeout: 60000 });
@@ -125,7 +129,7 @@ const { rec, info } = L;
   info('state after returning to preflop', await L.title(page));
   // HU link
   await L.setSettings(page, { table: 2 });
-  await kind('Mở bài (RFI)'); await L.quick(page, 15); await L.idle(page);
+  await kind('Open (RFI)'); await L.quick(page, 15); await L.idle(page);
   await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).click();
   await page.waitForFunction(() => /15bb/.test(document.querySelector('h3.st-title')?.textContent || ''), null, { timeout: 60000 });
   info('HU link → push/fold', await pfTitle());
@@ -135,7 +139,7 @@ const { rec, info } = L;
   // ---- fast switching / stale results ----
   await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
   await page.locator('.pfs-spot').waitFor();
-  await kind('Mở bài (RFI)');
+  await kind('Open (RFI)');
   await hero('UTG');
   for (const s of [60, 50, 40, 30, 15, 57]) await L.quick(page, s).catch(() => page.locator('#pfs-stack').fill(String(s)));
   for (const h of ['UTG+1', 'LJ', 'HJ']) await hero(h);
@@ -146,7 +150,7 @@ const { rec, info } = L;
   const finalTitle = await L.title(page);
   const sliderVal = await page.locator('#pfs-stack').inputValue();
   const heroSel = await page.getByLabel('Vị trí hero').evaluate((s) => s.options[s.selectedIndex].text);
-  rec('after rapid switching: shown title matches the controls', finalTitle === `${heroSel} mở bài — ${sliderVal}bb — chipEV`, `${finalTitle} | controls ${heroSel} ${sliderVal}`);
+  rec('after rapid switching: shown title matches the controls', finalTitle === `${heroSel} open (RFI) — ${sliderVal}bb — chipEV`, `${finalTitle} | controls ${heroSel} ${sliderVal}`);
   rec('after rapid switching: no stale warning, no status', (await page.locator('.pfs-results > .warn').count()) === 0 && (await page.locator('.pfs-spot [role=status]').count()) === 0);
 
   // Stale banner while solving: switch to an unsolved key and look at the banner + title immediately
@@ -181,7 +185,7 @@ const { rec, info } = L;
   await hero('LJ'); // new key: should solve now
   await L.idle(page);
   info('time to LJ 46 after Huỷ of a queued request (superseded UTG 46 may still be running)', `${Date.now() - tq}ms | ${await L.text(page, '.pf-footer')}`);
-  rec('LJ 46 shown after Huỷ', /^LJ mở bài — 46bb/.test(await L.title(page)), await L.title(page));
+  rec('LJ 46 shown after Huỷ', /^LJ open \(RFI\) — 46bb/.test(await L.title(page)), await L.title(page));
 
   // superseded request is not aborted: measure. UTG 60 at 9-max takes ~1.5s; switch away after 100ms to an IP spot
   await L.setSettings(page, { table: 9 });

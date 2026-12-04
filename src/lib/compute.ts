@@ -3,6 +3,8 @@ import { createWorkerClient, RequestOptions } from './workerClient';
 
 type Distributive<T> = T extends unknown ? Omit<T, 'id'> : never;
 type Req = Distributive<WorkerRequest>;
+/** A worker request without its id. */
+export type ComputeRequest = Req;
 
 export type ComputeOptions = RequestOptions;
 
@@ -28,10 +30,11 @@ let lastToken = 0;
  * per channel; a call made while one is running waits and replaces any request still waiting; `onDone` is only called
  * for the channel's latest call, results of superseded calls are dropped. Returns a cancel function (drops the result
  * of this call, or removes it if it is still waiting). Aborting `signal` cancels the call AND stops it in the worker if
- * it is running. `onProgress` is only called while this call is the channel's latest.
+ * it is running. `onProgress` is only called while this call is the channel's latest; `onStart` when the call is sent
+ * to the worker (it may first wait behind the channel's running call).
  */
 export function computeLatest<T>(
-  channel: string, req: Req, onDone: (r: ComputeOutcome<T>) => void, { onProgress, signal }: ComputeOptions = {},
+  channel: string, req: Req, onDone: (r: ComputeOutcome<T>) => void, { onProgress, signal, onStart }: ComputeOptions & { onStart?: () => void } = {},
 ): () => void {
   const ch = channels.get(channel) ?? { busy: false, latest: 0, next: null };
   channels.set(channel, ch);
@@ -43,6 +46,7 @@ export function computeLatest<T>(
   };
   const run = () => {
     ch.busy = true;
+    onStart?.();
     compute<T>(req, { onProgress: onProgress && ((d, t) => { if (ch.latest === token) onProgress(d, t); }), signal })
       .then((result): ComputeOutcome<T> => ({ result }), (e): ComputeOutcome<T> => ({ error: (e as Error).message }))
       .then((r) => {

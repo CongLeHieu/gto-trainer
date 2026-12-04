@@ -67,6 +67,16 @@ k: fold | raise o_k | all-in
   `flats: 'bb'`: only the BB may flat the open raise; every other responder folds, 3-bets (when available) or jams.
   Measured RFI (8-max, BB ante 1bb, open 2bb): 25bb UTG 14.4 / UTG+1 16.7 / LJ 18.6 / HJ 22.2 / CO 27.6 / BTN 36.9 /
   SB 56.3%; 40bb UTG 18.1 … BTN 45.8%. `flats: 'all'` keeps the original tree for validation. Needs PM sign-off.
+- **Recorded deviation from the tree above (QA P3-1a P-2): `flats: 'bb'` stays the v1 default**, also after the P-1
+  realization fix. With `flats: 'all'` and the fixed model the tree is no longer degenerate (25bb RFI UTG 21.1 / CO
+  33.8 / BTN 44.1%) but cold calls are still 4–5× too frequent (UTG+1 vs UTG 20.2%, BTN vs CO 24.6%, SB vs BTN 26.3%,
+  vs ≈ 2–12% in published solutions): with one responder at most, a cold call never faces a squeeze or an overcall.
+  What BB-only flats distort (stated in the UI, "Vì sao xấp xỉ?" + a per-node note on every non-BB "Gặp open raise"
+  node): the hands that would flat (small pairs, suited connectors, suited broadways) move into the jam / 3-bet of the
+  responders before the BB, so their jam / 3-bet ranges are wider than real, most at 25–60bb (BTN vs CO 40bb shipped:
+  jam 13.5% with 22–66, JTs; SB vs BTN 25bb jam ≈ 30% vs ≈ 15–20% in references). The opener's RFI is barely affected
+  (fold equity is roughly right). Revisit with B-47 (squeeze / multiway), e.g. IP flats with a realization penalty per
+  player left to act.
 - An option `allowRaise: false` (tests / validation only) removes the raise branch: the tree is then exactly the push/fold
   game of `solveMultiPushFold` (§5.1).
 
@@ -86,9 +96,10 @@ values; batch 2 solves openers backward from the SB like `pushfoldMulti`.)
 
 ## 2. Postflop model
 
-### 2.1 Equity-realization factors (our assumptions)
+### 2.1 Equity-realization model (our assumptions)
 When a raise is called (single-raised pot, SRP) or a 3-bet is called (3-bet pot, 3BP) the hand is not played out;
-each player gets a share of the pot from all-in equity adjusted by a realization factor.
+each player gets a share of the pot from all-in equity, stretched in log-odds (the hand that is behind realizes less
+than its equity, the hand that is ahead more) and adjusted by a position / hand-type factor.
 
 For players A (holding class h) and B (class x), all-in equity `e = eq(h, x)` (ties count half; shipped matrix):
 ```
@@ -96,18 +107,38 @@ pot    = 2·I + dead          I = each player's total preflop investment (o_k or
                              dead = every ante posted + the blinds of the seats that folded
 behind = E_AB − I            (E = effective live stack)
 spr    = behind / pot
-depth  = clamp((spr − SPR_NONE) / (SPR_FULL − SPR_NONE), 0, 1)        SPR_NONE = 1, SPR_FULL = 6
+depth  = clamp((spr − SPR_NONE) / (SPR_FULL − SPR_NONE), 0, 1)        SPR_NONE = 0, SPR_FULL = 3
+γ      = 1 + depth · (GAMMA − 1)                                       GAMMA = 2.3
+ê      = e^γ / (e^γ + (1 − e)^γ)                                       (e = 0 or 1: ê = e)
 r_A    = 1 + depth · (R_role(A) − 1 + δ(h))                            R_IP = 1.05, R_OOP = 0.88
 δ(h)   = +0.02 pair, +0.04 suited, −0.03 offsuit
-shareA = e·r_A / (e·r_A + (1 − e)·r_B)        (e = 0 or 1: shareA = e)
+shareA = ê·r_A / (ê·r_A + (1 − ê)·r_B)        (e = 0 or 1: shareA = e)
 final_A = live_A − I + shareA · pot,   final_B = live_B − I + (1 − shareA) · pot
 ```
 Folded seats end with `live − blind`. Chips are conserved exactly (Σ finals = Σ stacks; test §5.2).
-Properties: `r_A = r_B ⇒ share = e`; `share(e, rA, rB) + share(1 − e, rB, rA) = 1`; low SPR (3-bet pots at 15–25bb)
-→ realization → 1 (close to all-in equity), deep SRP → full IP edge (at e = 0.5: IP share 0.544 with δ = 0).
+Equivalently `logit(shareA) = γ·logit(e) + ln(r_A / r_B)`: the pot share in log-odds is the all-in log-odds stretched
+by γ, plus a position / hand-type term.
+Properties: `ê(e) + ê(1 − e) = 1`, `r_A = r_B ⇒ share = ê`; `share(e, rA, rB) + share(1 − e, rB, rA) = 1`; e = 0 / 1
+exact; depth 0 (SPR → 0, e.g. 3-bet pots at 15–20bb) → share = e; deep SRP → full effect (at e = 0.5: IP share 0.544
+with δ = 0). Full-depth stretch before position: e 0.30 → 0.125 (realizes 42% of its equity), 0.40 → 0.28 (70%),
+0.50 → 0.50, 0.60 → 0.72 (120%), 0.85 → 0.98 (116%). Effective factors at MTT depths (SRP after a 2bb open, BB ante):
+25bb SPR ≈ 4 → full effect; 20bb SPR ≈ 3.1 → full effect; 15bb SPR ≈ 2.2 → depth ≈ 0.75.
 
-All constants live in one exported object `REALIZATION` in `src/lib/preflop.ts` with this comment block; the game may
-override them (tests set `ip = oop = 1, δ = 0` to switch the model off).
+**Revision (QA P3-1a P-1, 2026-12-04).** The B-42 model had no stretch (γ = 1) and SPR_NONE 1 / SPR_FULL 6. A
+proportional factor of 0.85–0.93 barely moves a hand with 30% equity (72o vs the BTN range realized a 0.26–0.28 share
+and needed 0.18), and the SPR ramp switched most of it off at MTT depths (25bb: depth 0.6, OOP offsuit factor ≈ 0.91), so
+the BB defended 98–100% vs every open at every depth, table size and ante type, every opener range was solved against a
+~100% defender (late-position RFI too tight, 15–20bb openers jammed instead of min-raising) and 60bb reshoves contained
+22 / 33 / suited connectors. With the stretch (8-max BB ante 1bb, open 2bb, chipEV, shipped solver): BB defence vs BTN
+64.1 / 65.4 / 70.3 / 71.9% at 20 / 25 / 40 / 60bb (vs UTG 37.7 / 39.2 / 44.1 / 43.1%); RFI 25bb UTG 17.1 / UTG+1
+19.7 / LJ 22.4 / HJ 27.1 / CO 31.9 / BTN 41.2 / SB 60.5%, 40bb UTG 19.5 / BTN 47.6%; 72o / 32o / T2o fold vs the BTN;
+60bb reshoves over an open ≤ 2.3%. γ is the lever: tuning
+the role constants alone cannot reach the band (γ 1.6 + OOP 0.85 + offsuit −0.06 still defends 92.9%). B-49 calibrates
+γ, the SPR ramp and the role constants against our own postflop solver (per role and hand bucket).
+
+All constants live in one exported object `REALIZATION` in `src/lib/preflop.ts` (`gamma`, `ip`, `oop`, `pair`,
+`suited`, `offsuit`, `sprNone`, `sprFull`; all part of `preflopKey`) with this comment block; the game may override them
+(tests set `gamma = ip = oop = 1, δ = 0` to switch the model off).
 
 **Where the numbers come from (validation-only, docs/SOURCES.md Tier B).** They are **our own round-number
 assumptions**, not copied from any chart or database. The concept and order of magnitude are the commonly published
@@ -115,7 +146,8 @@ ones: equity realization as defined in the poker-theory literature (e.g. W. Tipt
 M. Janda, *Applications of No-Limit Hold'em*) and public training-site articles on equity realization, which describe
 in-position ranges realizing roughly their equity or more (≈ 95–110%) and out-of-position ranges clearly less
 (≈ 70–90%, lowest for weak offsuit hands), suited / paired hands realizing better than offsuit ones, and realization
-approaching 100% as SPR falls. The poker-critic checks the resulting ranges against published references (§5.4); the
+approaching 100% as SPR falls; weak / dominated hands realize least (≈ 40–60% of their equity out of position), coin
+flips about 100%, strong hands more than their equity. The poker-critic checks the resulting ranges against published references (§5.4); the
 factors are replaced by real postflop sub-solves in Phase 4 (B-49: calibrate them against our own postflop solver
 first).
 
@@ -149,8 +181,19 @@ full-width (deterministic, no sampling), as in `pushfoldMulti.solveSubgame`:
 - Information sets per class: opener root (2–3 actions), opener vs each responder's 3-bet (fold / call / jam), opener vs
   each responder's jam (call / fold); responder vs raise (3–4 actions), responder vs open-jam (call / fold), responder vs
   4-bet jam (call / fold). UTG 9-max: 1 + 2·8 + 3·8 = 41 infosets × 169 classes.
-- Regret matching+ with N actions, simultaneous updates, counterfactual values weighted by the opponents' reach (chance
-  = combo-pair weights, the earlier responders' folds, the other player's strategy).
+- Regret matching+ with N actions, counterfactual values weighted by the opponents' reach (chance = combo-pair weights,
+  the earlier responders' folds, the other player's strategy). **Alternating updates** (QA P3-1a R-4): each iteration
+  updates the opener against the responders' σ_t, then the responders against the opener's σ_t+1 (each half evaluates one
+  side, so the cost per iteration is unchanged). With the B-42 simultaneous updates the iteration count oscillated
+  around the target (9-max classic 0.5bb UTG: 570 iterations at 18bb, 1,800 / 6.5 s at 19bb); alternating needs
+  1.3–2.5× fewer iterations (19bb: 370) and a scan of 270 worst-case sub-games (9-max, classic 0.5bb / BB ante 2bb,
+  15–55bb, open 2 / 2.2 / 2.5) peaks at 480 iterations. `opts.updates: 'simultaneous'` keeps the old order for tests
+  (push/fold parity §5.1 and the speedup proof).
+- Per-iteration work (QA P3-1a F-6): one fused pass over the non-zero responder classes fills the w / w·win / w·tie
+  (or w·share) sums; the complements are derived (opener's vs-jam fold = reach − call, vs-3-bet fold = reach − call −
+  jam) instead of summed. Proven on fixed inputs: `tests/p3-fix.test.ts` compares the output at a fixed iteration count
+  with a golden file written by the B-42 solver (frequencies within 1e-8, EVs within 1e-6 bb). Float32 share tables
+  were measured and dropped: no measurable gain, EVs moved by up to 5e-5 bb.
 - **Average strategy weighted by t × the player's own reach** at that infoset (opener vs 3-bet: his raise probability;
   responder vs 4-bet jam: his 3-bet probability). The push/fold solver did not need own-reach weighting (one decision
   per player); this one does — unit-tested (§5.5).
@@ -237,18 +280,28 @@ the controls).
 At S ≤ 20 the preflop view shows the extra note "Ở {S}bb 3-bet nhỏ chỉ có khi ≤ 1/3 stack; phần all-in / fold được giải
 chính xác. Study push/fold (chỉ all-in / fold, có ICM + bounty) cho cùng spot:" + button "Mở Study push/fold {S}bb"
 (switches mode, sets the uniform stack and the matching node: RFI → open shove of the same hero, facing all-in → call
-vs the same opener). The preflop view adds what push/fold cannot show: the min-raise option, flat calls, small 3-bets.
+vs the same opener). "Gặp open raise" has no push/fold counterpart (facing a min-raise ≠ facing a shove), so the button
+is not shown there (QA P3-1a R-7 / T-5). The preflop view adds what push/fold cannot show: the min-raise option, flat calls, small 3-bets.
 
 ### 4.6 Honest labels (Vietnamese copy)
-- Title `h3.pf-title`: "{HERO} mở bài — {S}bb — chipEV", "{HERO} vs {OPENER} open {o}bb — {S}bb — chipEV",
+- Title `h3.pf-title`: "{HERO} open (RFI) — {S}bb — chipEV" (node "Open (RFI)", as the Trainer; was "mở bài", QA P-8), "{HERO} vs {OPENER} open {o}bb — {S}bb — chipEV",
   "{HERO} vs {OPENER} all-in — {S}bb — chipEV", followed by the badge `.pf-approx` "xấp xỉ" (tooltip: first sentence
   of the panel below).
-- Collapsible panel "Vì sao xấp xỉ?" (open the first time, state remembered in the module store):
-  "Sau flop không được giải mà ước lượng bằng hệ số hiện thực hoá equity: người có vị trí nhận 105% equity, không vị
-  trí 88% (±2–4% theo loại tay: đôi, đồng chất, khác chất), tiến dần về 100% khi SPR thấp. Các nhánh all-in tính chính
-  xác. Mô hình một người theo: người đầu tiên call / 3-bet kết thúc lượt, người sau fold (không squeeze, không pot
-  nhiều người) — call nguội vì vậy hơi rộng. Sau 3-bet, người open chỉ có fold / call / all-in. Chỉ chipEV. Solver
-  postflop thật: Giai đoạn 4."
+- Collapsible panel "Vì sao xấp xỉ?" (open the first time, state remembered in the module store; QA P3-1a P-2 / P-3 /
+  P-4 wording): "Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” (tay
+  đang dẫn nhận nhiều hơn equity, tay yếu nhận ít hơn — tay rác thường chỉ hiện thực hoá ~40–60% equity), cộng lợi thế
+  vị trí (IP ×1.05, OOP ×0.88, ±2–4% theo đôi / đồng chất / khác chất). Hiệu ứng đầy đủ khi SPR ≥ 3, giảm dần về
+  equity all-in khi SPR → 0. Đây là giả định của chúng tôi, chưa phải solver postflop." · "Các nhánh all-in tính chính
+  xác (…)." · "Mô hình một người theo: người đầu tiên vào pot (3-bet / all-in, hoặc BB call) kết thúc lượt, người sau
+  fold. Chỉ BB được call (flat) open raise. Các vị trí khác chỉ fold / 3-bet / all-in, nên những tay lẽ ra flat (đôi
+  nhỏ, đồng chất nối, broadway đồng chất) bị dồn sang all-in hoặc 3-bet: range all-in / 3-bet của các vị trí trước BB
+  rộng hơn thực tế, nhất là ở 25–60bb. Không có squeeze, overcall hay pot nhiều người." · "Sau 3-bet, người open chỉ có
+  fold / call / all-in, nên ở 35–60bb tỉ lệ all-in (3-bet jam và 4-bet jam) cao hơn thực tế." · "Chỉ chipEV (chưa ICM
+  / bounty). Solver postflop thật: Giai đoạn 4."
+- On every "Gặp open raise" node whose hero is not the BB, a `.pf-notice`: "{HERO} không có lựa chọn call trong mô hình
+  này — tay lẽ ra flat nằm trong 3-bet / all-in hoặc fold."
+- Summary: "… · hỗn hợp: N loại tay" (hand classes of 169, not hands). EV differences that round to 0 show "+0.00bb",
+  neither green nor red.
 - Notice when the settings imply ICM (stage ≠ early / mid) or bounties (PKO / KO): "Thiết lập giải: {stage}{, PKO} —
   kết quả ở đây là chipEV, chưa tính ICM / bounty (đợt sau). Với ≤ 20bb dùng Study push/fold."
 - Notice when `open.sb = 'limpRaise'`: "SB chỉ raise trong đợt này (limp sẽ có sau)."
@@ -262,7 +315,10 @@ vs the same opener). The preflop view adds what push/fold cannot show: the min-r
 `allowRaise: false` turns the tree into the push/fold game. For 8-max 15bb BB ante and 6-max 12bb no ante (chipEV),
 `solvePreflopOpener` for every opener vs `solveMultiPushFold` (both at target 0.0002): open-jam and call frequencies
 agree within 0.02 on every class whose push/call EV margin is ≥ 0.05bb in absolute value; EVs of jam agree within
-0.01bb.
+0.01bb. This compares the same algorithm (simultaneous updates, `updates: 'simultaneous'`), so the iterates agree. The
+shipped alternating solver reaches another 0.0002-equilibrium of the same game; a second test checks it: push / call
+ranges within 1 point, push EVs within 0.02bb, classes with |margin| ≥ 0.25bb within 0.02 (hands near indifference at
+nodes the opener rarely reaches may mix differently).
 
 ### 5.2 Accounting (test)
 For every terminal type (10 of them) and random (n, k, j, S, ante type): Σ final stacks = Σ starting stacks (1e-9);
@@ -282,11 +338,13 @@ Tests (8-max, BB ante 1bb, open 2bb, chipEV):
 - At 15bb: no small 3-bet action at any node; every class with Nash push margin ≥ +1bb (push/fold 15bb) is played
   (raise + jam) ≥ 95% by the same opener.
 - Small 3-bet present for IP responders at 20bb and for every responder at 25bb+.
-**Known gap (B-42 implementation):** the BB defends ≈ 100% vs any 2bb open at 25–60bb (the band asks ≤ 85%): with the
-§2.1 factors the BB's 1bb call into a pot with the dead SB + ante is +EV for every class (72o vs the BTN range: share
-≈ 0.28 vs 0.18 needed), whatever the role constants (OOP 0.7–0.88 and SPR_FULL 4 tried: still ≈ 100%). Fixing it needs
-realization that falls with equity (weak offsuit hands OOP realize ≈ 50–60%), i.e. B-49. The test is `it.fails` so it
-turns red once the model is recalibrated.
+- Added in the P3-1a fix (with the §2.1 revision): BB defence vs the BTN 2bb open in [55%, 78%] at 20 / 25 / 40 /
+  60bb and greater than vs UTG at each; 72o, 32o, T2o fold ≥ 95% as the BB vs the BTN at 25bb; at 60bb a reshove over a
+  2bb open is ≤ 2% of hands for BB vs BTN and BTN vs CO, ≤ 3% for SB vs BTN (the poker-critic's proposal said 2% for
+  all three, but its own measurement with this model is 2.4% for the SB, which may not flat; the band was set from the
+  data, not the other way round).
+The B-42 "known gap" (BB ≈ 100% defence, `it.fails`) is closed by the §2.1 revision; the `it.fails` test is now the
+band above.
 Poker-critic (QA round, validation-only Tier B references: published MTT preflop charts / articles at 20–40bb with BB
 ante): RFI % per position, BB defense vs BTN / CO, SB vs BTN 3-bet/jam share, flat-call frequency of IP cold callers
 (expect too wide, one-caller bias). Findings feed B-49 / B-47, not acceptance, unless a range is outside the bands above.
@@ -306,7 +364,7 @@ ante): RFI % per position, BB defense vs BTN / CO, SB vs BTN 3-bet/jam share, fl
 
 ```ts
 // src/lib/preflop.ts
-export interface RealizationModel { ip: number; oop: number; pair: number; suited: number; offsuit: number; sprNone: number; sprFull: number }
+export interface RealizationModel { gamma: number; ip: number; oop: number; pair: number; suited: number; offsuit: number; sprNone: number; sprFull: number }
 export const REALIZATION: RealizationModel;            // §2.1 values
 export interface PreflopGame {
   n: number;                                          // 2, 6, 7, 8, 9

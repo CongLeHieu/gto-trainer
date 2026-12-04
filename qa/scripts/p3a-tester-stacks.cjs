@@ -21,7 +21,7 @@ const { rec, info } = L;
       const t = await L.title(page);
       const foot = await L.text(page, '.pf-footer');
       const sum = await L.text(page, '.pf-summary');
-      rec(`9-max ${s}bb RFI ${h}: title + converged`, t === `${h} mở bài — ${s}bb — chipEV` && !/chưa đạt/.test(foot), `${t} | ${foot}`);
+      rec(`9-max ${s}bb RFI ${h}: title + converged`, t === `${h} open (RFI) — ${s}bb — chipEV` && !/chưa đạt/.test(foot), `${t} | ${foot}`);
       info(`9-max ${s}bb ${h}`, `${sum} | ${ms}ms wall`);
     }
   }
@@ -66,7 +66,7 @@ const { rec, info } = L;
   await L.setSettings(page, { table: 2 });
   for (const s of [15, 60]) {
     await L.quick(page, s);
-    for (const kind of ['Mở bài (RFI)', 'Gặp open raise', 'Gặp open all-in']) {
+    for (const kind of ['Open (RFI)', 'Gặp open raise', 'Gặp open all-in']) {
       await page.getByRole('radio', { name: kind }).check();
       await L.idle(page);
       const t = await L.title(page);

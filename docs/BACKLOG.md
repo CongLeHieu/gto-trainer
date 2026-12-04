@@ -133,6 +133,52 @@ shipped grid (B-43); SB limp (B-46); multiway / squeeze (B-47); per-seat stacks 
 | B-14 | Satellite: leftover cash for the first non-seat place; decide whether PKO + satellite combinations are allowed | feature | QA B-1 P-10 | low | 2 |
 | B-15 | Payout realism follow-ups: calibrate curves on real fixtures (WSOP 2023 Main, one GG, one Stars table); preview "1st = X× buy-in, FT = Y%"; "N left / M paid" control; bubble factor next to chipEV results; tie open size to stack depth; keep EventType extensible (Spin / Mystery) | idea | QA B-1 poker-critic ideas | low | 2 |
 
+### Deferred from the P3-1a QA round (fixer, 2026-12-04; reports in qa/reports/P3-1a/)
+- **B-43 (1b grid):**
+  - Perf F-7: canonical sub-game keys. With a BB ante or no ante, opener k's sub-game depends only on the seats behind
+    it, so 9-max LJ ≡ 6-max UTG (tested, PREFLOP.md §5.3). Key on `[behind = n − 1 − k, HU flag, ante, S, open, model…]`
+    and remap seats when serving. This saves re-solves on a table-size change and cuts the grid by ×0.58 (not for
+    classic antes).
+  - Perf F-8: the §8 format (all infosets, base64) is 9.0 MB raw, over the 4 MB budget, and 8- / 9-max files exceed
+    12 KB gz. Decide: (1) mask unreached classes to a canonical action before quantizing; (2) F-7 dedup; (3) reach-sparse
+    rows or binary assets; or restate the budget as total gz (≈ 1.9 MB gz unmasked, no dedup).
+  - Perf F-9: recompute EVs on load lazily per requested opener (a whole 9-max file costs ≈ 30–40 ms, over the 20 ms of
+    §8; one opener ≤ 6 ms), in the worker. Build-time estimate ≈ 27 min single-thread before the P3-1a alternating-update
+    speedup, which needs 1.3–2.5× fewer iterations (re-measure).
+  - Poker-critic idea 4: a fast sanity dashboard script (RFI per position, BB defence per opener, reshove share at 20 / 25
+    / 40 / 60bb) to check the grid against the §5.4 bands before files are generated.
+- **B-44 (4-bet to size, ICM):**
+  - Poker-critic P-5: small 3-bets are rare at 20–30bb (BTN vs CO 0.8%, BB vs BTN 0.1% at 25bb). Consider IP 3-bets of
+    2.5× at ≤ 40bb (modern MTT ≈ 2.2–2.7×) once 4-bets to size exist. Measured with IP 2.5×: 1.9 / 1.8 / 2.6%, so the
+    sizing is not the main cause (the flat rule and the post-3-bet truncation are). Until then the UI could say "3-bet
+    nhỏ hiếm ở 20–30bb trong mô hình này; phần lớn là all-in". Knife-edge worth a comment: at 25bb with a 1bb BB ante the
+    BB's small 3-bet exists only by equality (8 ≤ 24/3); a 1.25bb ante removes it.
+  - Poker-critic P-3 remainder: at 40bb the BB still jams 14.4% over a BTN open (small 3-bet 0.7%), and the BTN 4-bet-jams
+    16% of its range over an 8bb 3-bet. This comes from the fold / call / jam truncation after a 3-bet (labelled in the
+    UI). Re-check it with 4-bet to size.
+  - Perf F-4: Huỷ terminates the worker and drops every cache (push/fold, Study, preflop). Use cooperative cancellation
+    (a SharedArrayBuffer flag checked in onProgress; needs COOP / COEP) or keep the caches in a long-lived second worker.
+    Once that exists, also abort a superseded solve that is < 50% done (F-5; today it finishes and lands in the cache).
+- **B-46 (SB limp):** poker-critic P-6: the SB is raise-or-fold, so the BB-vs-SB node is the least representative one.
+  Add to the SB notice "BB vs SB cũng dựa trên SB chỉ raise".
+- **B-47 (multiway):**
+  - Poker-critic P-2: BB-only flats make the IP jams / 3-bets of the responders before the BB too wide (deviation
+    recorded in PREFLOP.md §1.3).
+  - Poker-critic idea 5: IP flats with a realization penalty per player left to act (e.g. −0.05 per seat behind) as a
+    cheap step before real multiway trees.
+  - Poker-critic P-6: with the P-1 fix, UTG at 40–60bb is 19–19.5%, about 1–3 points wider than the references, because
+    there are no IP flats or squeezes. It is labelled; no change.
+- **B-49 (calibration):**
+  - Poker-critic idea 3: `gamma` and the SPR ramp are in `REALIZATION` (P3-1a P-1), ready to fit per role and hand bucket
+    against our postflop solver.
+  - Poker-critic idea 1: show the break-even share next to the equity on facing nodes ("Cần 18.2% pot share để call; tay
+    này nhận ≈ 14% sau hiện thực hoá").
+  - Poker-critic idea 2: a "realization off" teaching toggle (gamma = ip = oop = 1).
+  - With no ante the BB defence vs BTN at 25bb is 44.8% (a little tight, right direction).
+  - EVs of actions a class never takes depend on barely trained later nodes. Up to ≈ 1bb apart between two
+    0.002-equilibria, e.g. J2s UTG raise, while fold is clearly best in both. Consider showing "—" for an action whose
+    EV rests on unreached nodes.
+
 ## Done
 | ID | Title | PR/commit |
 |---|---|---|

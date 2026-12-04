@@ -535,7 +535,7 @@ async function tab(page, name) {
     await pfIdle();
     const pfTitle = async () => (await page.locator('h3.pf-title').textContent()).trim();
     const legend = async () => page.locator('.pf-legend').textContent();
-    rec('preflop: default RFI spot 25bb chipEV, 169 cells, "xấp xỉ" badge', /mở bài — 25bb — chipEV/.test(await pfTitle())
+    rec('preflop: default RFI spot 25bb chipEV, 169 cells, "xấp xỉ" badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
       && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /xấp xỉ/.test(await page.locator('.pfs-results .pf-approx').textContent()), await pfTitle());
     const sum = await page.locator('.pf-summary').textContent();
     rec('preflop: RFI range summary (Raise % and combos)', /Raise [\d.]+% \([\d.]+\/1326 combo\)/.test(sum), sum);
@@ -553,8 +553,11 @@ async function tab(page, name) {
     await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '15', exact: true }).click();
     await page.waitForFunction(() => /15bb/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
     await pfIdle();
-    rec('preflop: 15bb → no 3-bet in the legend, "Mở Study push/fold 15bb" offered', !/3-bet/.test(await legend())
-      && (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 1, await legend());
+    rec('preflop: 15bb → no 3-bet in the legend, no push/fold link facing a raise', !/3-bet/.test(await legend())
+      && (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 0, await legend());
+    await page.getByRole('radio', { name: 'Gặp open all-in' }).check();
+    await pfIdle();
+    rec('preflop: 15bb facing all-in → "Mở Study push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 1);
   }
   await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
   await page.waitForSelector('.st-grid', { timeout: 60000 });

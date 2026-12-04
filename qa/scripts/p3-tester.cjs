@@ -41,7 +41,7 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
 
   await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 60000 });
   await idle();
-  rec('default: hero from settings (BTN), RFI, 25bb, chipEV', (await title()) === 'BTN mở bài — 25bb — chipEV xấp xỉ', await title());
+  rec('default: hero from settings (BTN), RFI, 25bb, chipEV', (await title()) === 'BTN open (RFI) — 25bb — chipEV xấp xỉ', await title());
   rec('default: slider at 25 and quick button 25 pressed', (await page.locator('#pfs-stack').inputValue()) === '25'
     && (await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '25', exact: true }).getAttribute('aria-pressed')) === 'true');
   const settingsLine = await page.locator('.pf-settings').textContent();
@@ -52,7 +52,8 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
   rec('honest labels: "xấp xỉ" badge in the title with a tooltip', /Sau flop không được giải/.test(await page.locator('.pfs-results .pf-approx').getAttribute('title')));
   const why = await page.locator('details.pfs-why').textContent();
   rec('"Vì sao xấp xỉ?" open at first, realization / one-caller / chipEV text', await page.locator('details.pfs-why').evaluate((d) => d.open)
-    && /105%/.test(why) && /88%/.test(why) && /chỉ BB được call/.test(why) && /Chỉ chipEV/.test(why) && /all-in tính chính xác/.test(why));
+    && /IP ×1\.05/.test(why) && /OOP ×0\.88/.test(why) && /kéo giãn/.test(why) && /Chỉ BB được call/.test(why) && /Chỉ chipEV/.test(why) && /all-in tính chính xác/.test(why)
+    && /tỉ lệ all-in \(3-bet jam và 4-bet jam\) cao hơn thực tế/.test(why) && !/BB defend có thể quá rộng/.test(why), why);
   await page.locator('details.pfs-why summary').click();
   await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
   await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
@@ -73,7 +74,7 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
     rec('filter Suited dims the 91 other classes', (await page.locator('.pf-grid .pf-cell.st-dim').count()) === 91);
     await page.getByRole('group', { name: 'Lọc tay bài' }).getByRole('button', { name: 'Tất cả' }).click();
     const sum = await page.locator('.pf-summary').textContent();
-    rec('RFI summary: Raise % (combos) · All-in % · Fold % · hỗn hợp', /^Raise [\d.]+% \(\d+\/1326 combo\) · All-in [\d.]+% · Fold [\d.]+% · hỗn hợp: \d+ tay$/.test(sum.trim()), sum);
+    rec('RFI summary: Raise % (combos) · All-in % · Fold % · hỗn hợp', /^Raise [\d.]+% \(\d+\/1326 combo\) · All-in [\d.]+% · Fold [\d.]+% · hỗn hợp: \d+ loại tay$/.test(sum.trim()), sum);
     rec('footer: exploitability per reach of the opener, iterations, time', /^Exploitability 0\.00\d+ bb \/ lượt tới BTN · \d+ vòng lặp · [\d.]+ s/.test(await footer()), await footer());
     await page.locator('.pf-grid .pf-cell').nth(13 * 12 + 11).hover(); // 32o
     const det = await page.locator('.pf-detail').textContent();
@@ -106,7 +107,7 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
   rec('rare node: UTG (almost) never jams 25bb → message, no grid', /UTG gần như không open all-in ở 25bb \([\d.]+% tay\) — tình huống hiếm/.test(rare) && (await page.locator('.pf-grid').count()) === 0, rare);
 
   // Stack slider + progress / Huỷ
-  await page.getByRole('radio', { name: 'Mở bài (RFI)' }).check();
+  await page.getByRole('radio', { name: 'Open (RFI)' }).check();
   await page.getByLabel('Vị trí hero').selectOption({ label: 'UTG' });
   await page.locator('#pfs-stack').fill('57');
   await page.getByRole('status').waitFor({ timeout: 10000 });
@@ -117,7 +118,7 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
   rec('Huỷ stops the solve: no status, Solve button offered', (await page.getByRole('status').count()) === 0 && (await page.getByRole('button', { name: 'Solve', exact: true }).count()) === 1);
   await page.getByRole('button', { name: 'Solve', exact: true }).click();
   await idle();
-  rec('slider: 57bb solves after Solve', /^UTG mở bài — 57bb/.test(await title()), await title());
+  rec('slider: 57bb solves after Solve', /^UTG open \(RFI\) — 57bb/.test(await title()), await title());
   rec('above 20bb: no push/fold link', (await page.getByRole('button', { name: /Mở Study push\/fold/ }).count()) === 0);
 
   // 15–20bb: link to the push/fold Study with the same node and stack

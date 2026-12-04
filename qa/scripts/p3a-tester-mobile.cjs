@@ -45,8 +45,16 @@ const OUT = path.join(__dirname, '..', 'reports', 'P3-1a');
   await L.quick(page, 15); await L.idle(page);
   o = await overflow();
   rec('390px 15bb with push/fold note: no overflow', o.sw <= o.W && o.wide.length === 0, JSON.stringify(o));
-  const btn = await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).boundingBox();
-  info('push/fold link button box', JSON.stringify(btn));
+  // Fixer P3-1a R-7 / T-5: facing a min-raise has no push/fold counterpart, so no link there.
+  rec('390px 15bb facing a raise: no push/fold link', (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 0);
+  await page.locator('.pf-grid .pf-cell').first().tap();
+  // Fixer P3-1a T-6: the "★ tốt nhất" column is not clipped by the scroll box at 390px.
+  const clip = await page.evaluate(() => {
+    const box = document.querySelector('.pf-detail .scroll-x').getBoundingClientRect();
+    const t = document.querySelector('.pf-detail table').getBoundingClientRect();
+    return { box: Math.round(box.right), table: Math.round(t.right) };
+  });
+  rec('390px detail table fits (★ tốt nhất not clipped)', clip.table <= clip.box + 1, JSON.stringify(clip));
   const tapTargets = await page.locator('[aria-label="Stack nhanh"] button').evaluateAll((b) => b.map((x) => Math.round(x.getBoundingClientRect().height)));
   info('quick stack buttons heights', tapTargets.join(','));
   await page.screenshot({ path: path.join(OUT, 'tester-mobile-bb15.png'), fullPage: true });

@@ -10,7 +10,7 @@ const { rec, info } = L;
     for (const [ante, amt] of [['bb', 1], ['classic', 0.125], ['none', undefined]]) {
       for (const open of (n === 8 && ante === 'bb') || n === 2 ? [2, 2.2, 2.5] : [2.2]) {
         await L.setSettings(page, { table: n, ante, anteAmt: amt, open });
-        await page.getByRole('radio', { name: 'Mở bài (RFI)' }).check();
+        await page.getByRole('radio', { name: 'Open (RFI)' }).check();
         const t0 = Date.now();
         await L.idle(page);
         const ms = Date.now() - t0;
@@ -25,7 +25,7 @@ const { rec, info } = L;
         const lg = await L.text(page, '.pf-legend');
         const foot = await L.text(page, '.pf-footer');
         const sum = await L.text(page, '.pf-summary');
-        rec(`${tag}: RFI 169 cells, title, legend Raise ${open}bb`, cells === 169 && / mở bài — 25bb — chipEV$/.test(t) && lg.includes(`Raise ${open}bb`) || (lg.includes('Raise') && /SB/.test(t)), `${t} | ${lg} | ${ms}ms`);
+        rec(`${tag}: RFI 169 cells, title, legend Raise ${open}bb`, cells === 169 && / open \(RFI\) — 25bb — chipEV$/.test(t) && lg.includes(`Raise ${open}bb`) || (lg.includes('Raise') && /SB/.test(t)), `${t} | ${lg} | ${ms}ms`);
         rec(`${tag}: converged`, !/chưa đạt/.test(foot), foot);
         const m = sum.match(/\((\d+)\/1326 combo\)/);
         info(`${tag}`, `${t} | ${sum} | heroes ${heroes.join(',')} | ${foot}`);

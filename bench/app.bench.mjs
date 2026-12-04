@@ -171,7 +171,7 @@ async function main() {
       await page.getByLabel('Vị trí hero').selectOption({ label: 'SB' });
       await page.waitForFunction(() => /^SB vs BTN open/.test(document.querySelector('h3.pf-title')?.textContent || ''));
       pfSwitch.push((await page.evaluate(() => performance.now())) - ts);
-      await page.getByRole('radio', { name: 'Mở bài (RFI)' }).check();
+      await page.getByRole('radio', { name: 'Open (RFI)' }).check();
       await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
       await page.locator('nav button', { hasText: PF_TAB }).click();
     }
