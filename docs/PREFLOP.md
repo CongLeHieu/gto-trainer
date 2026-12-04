@@ -60,6 +60,13 @@ k: fold | raise o_k | all-in
   make the 3-bet EVs meaningful) but **not shown** in Study until batch 2.
 - **Batch 2 adds**: 4-bet to size (≈ 2.2× the 3-bet IP / 2.5× OOP) with 5-bet jam / call / fold, Study nodes "vs 3-bet",
   "vs 4-bet", "vs 5-bet jam", ICM + bounty payoffs and the chipEV ↔ ICM comparison. SB limp: B-46. Multiway: B-47.
+- **Developer note (B-42 implementation): flat calls by the BB only.** With the tree above (every responder may flat,
+  `flats: 'all'`), a cold call ends the action and leaves the blinds + antes as dead money split by two players, so the
+  first responder flatted almost every hand (UTG+1 folded 0.1% vs a UTG open) and openers opened ~70% from every
+  position at 15–60bb (8-max BB ante: UTG 70.9% at 25bb), far outside the §5.4 bands. The default is therefore
+  `flats: 'bb'`: only the BB may flat the open raise; every other responder folds, 3-bets (when available) or jams.
+  Measured RFI (8-max, BB ante 1bb, open 2bb): 25bb UTG 14.4 / UTG+1 16.7 / LJ 18.6 / HJ 22.2 / CO 27.6 / BTN 36.9 /
+  SB 56.3%; 40bb UTG 18.1 … BTN 45.8%. `flats: 'all'` keeps the original tree for validation. Needs PM sign-off.
 - An option `allowRaise: false` (tests / validation only) removes the raise branch: the tree is then exactly the push/fold
   game of `solveMultiPushFold` (§5.1).
 
@@ -275,6 +282,11 @@ Tests (8-max, BB ante 1bb, open 2bb, chipEV):
 - At 15bb: no small 3-bet action at any node; every class with Nash push margin ≥ +1bb (push/fold 15bb) is played
   (raise + jam) ≥ 95% by the same opener.
 - Small 3-bet present for IP responders at 20bb and for every responder at 25bb+.
+**Known gap (B-42 implementation):** the BB defends ≈ 100% vs any 2bb open at 25–60bb (the band asks ≤ 85%): with the
+§2.1 factors the BB's 1bb call into a pot with the dead SB + ante is +EV for every class (72o vs the BTN range: share
+≈ 0.28 vs 0.18 needed), whatever the role constants (OOP 0.7–0.88 and SPR_FULL 4 tried: still ≈ 100%). Fixing it needs
+realization that falls with equity (weak offsuit hands OOP realize ≈ 50–60%), i.e. B-49. The test is `it.fails` so it
+turns red once the model is recalibrated.
 Poker-critic (QA round, validation-only Tier B references: published MTT preflop charts / articles at 20–40bb with BB
 ante): RFI % per position, BB defense vs BTN / CO, SB vs BTN 3-bet/jam share, flat-call frequency of IP cold callers
 (expect too wide, one-caller bias). Findings feed B-49 / B-47, not acceptance, unless a range is outside the bands above.
