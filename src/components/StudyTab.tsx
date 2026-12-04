@@ -2,11 +2,14 @@
 // EV of each action, equity, range summary, filters, borderline hands; chipEV vs ICM and with vs without bounty side by
 // side. Solved in the worker (all nodes of the game at once, cached there); the node maths is in lib/study.ts.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { LazySlot } from './ErrorBoundary';
+import { initialSolveState, latestSolver } from './latestSolve';
+import { lazyRetry } from './lazyRetry';
+import type { PushFoldLink } from './PreflopStudy';
 import { RangeGrid } from './RangeGrid';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
-import { moduleStore } from './moduleStore';
-import { computeLatest } from '../lib/compute';
+import { handFocus, moduleStore } from './moduleStore';
 import { HAND_CLASSES, rangePercent } from '../lib/hands';
 import { bountyBb, gameKey, hasSeatStacks, positionLabels } from '../lib/pushfoldMulti';
 import {
@@ -15,7 +18,6 @@ import {
   StudyGames, StudyNode, StudyReport, STUDY_SOLVE,
 } from '../lib/study';
 import { anteLabel, EVENT_LABELS, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
-import { workerErrorMessage } from '../lib/workerError';
 import type { StudySolution } from '../lib/worker';
 
 const MAX_UNIFORM = 20;
@@ -29,36 +31,17 @@ interface Solved { key: string; reports: StudySolution; labels: string[]; compar
 // Module-level: kept while the tab is unmounted; a running solve still lands here. `choice` / `compare`: what the user
 // picked (studyGames derives what is actually solved).
 const store = moduleStore({
+  /** Study mode (B-42): the push/fold view or the preflop 15–60bb view (its own lazy chunk). */
+  view: 'pushfold' as 'pushfold' | 'preflop',
   choice: { mode: 'chipEV', stackSource: 'uniform', uniformBb: 10, pko: false, action: 'open', heroFromBb: null, openerFromBb: 2 } as StudyChoice,
   compare: 'none' as StudyCompare,
   filter: 'all' as HandFilter,
-  solved: null as Solved | null,
-  progress: null as [number, number] | null,
-  err: '',
-  /**
-   * Key of the latest request (busy) and the controller shared by the requests in flight / queued since the last idle
-   * moment: Huỷ aborts them all in the worker. A spot change does NOT abort (that would restart the worker and drop its
-   * caches, QA B-5 F-2/F-3): computeLatest queues the new spot behind the running solve, whose result is cached.
-   */
-  running: null as { key: string; ctl: AbortController } | null,
-  /** A cancelled request is not started again automatically (until the spot changes). */
-  cancelledKey: '',
+  ...initialSolveState<Solved>(),
 });
-type State = ReturnType<typeof store.get>;
-const done = (patch: Partial<State> = {}) => store.set({ running: null, progress: null, ...patch });
-/** Pending automatic solve (debounced for the stack slider); a manual Solve clears it (QA B-5 R-3). */
-let autoTimer: ReturnType<typeof setTimeout> | undefined;
-/**
- * Hand under the pointer / focus and the clicked hand: read only by the grids and the detail table, so hovering does
- * not re-render the rest of the results.
- */
-const focus = moduleStore({ hover: -1, selected: -1 });
-const setHover = (hover: number) => focus.set({ hover });
-const select = (selected: number) => focus.set({ selected });
-function useFocused(): number {
-  const { hover, selected } = focus.use();
-  return hover >= 0 ? hover : selected;
-}
+/** Requests on the 'study' channel (Solve / Huỷ / automatic solve, shared with the preflop view: latestSolve.ts). */
+const solver = latestSolver<Solved, StudySolution>(store, 'study');
+/** Hand under the pointer / focus and the clicked hand (grids and detail table only). */
+const { setHover, select, useFocused } = handFocus();
 
 const freqText = (f: number) => `${Math.round(f * 100)}%`;
 const actionWord = (r: Pick<StudyReport, 'node'>) => (r.node.action === 'open' ? 'shove' : 'call');
@@ -71,7 +54,35 @@ export function nodeTitle(labels: string[], node: StudyNode): string {
     : `${labels[node.hero]} call vs ${labels[node.opener]} shove${node.hero > node.opener + 1 ? ' (người giữa đã fold)' : ''}`;
 }
 
+const PreflopStudy = lazyRetry(() => import('./PreflopStudy').then((m) => ({ default: m.PreflopStudy })));
+const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb (xấp xỉ)']] as const;
+const showPreflop = () => store.set({ view: 'preflop' });
+
+/** Study tab: the push/fold view (B-5) or the preflop view (B-42), switched at the top. */
 export function StudyTab() {
+  const settings = useTournamentSettings();
+  const { view } = store.use();
+  // "Mở Study push/fold {S}bb" from the preflop view: the same hero / opener as a push/fold node at the same uniform stack.
+  const openPushFold = ({ stackBb, action, heroFromBb, openerFromBb }: PushFoldLink) => store.set({
+    view: 'pushfold', compare: 'none',
+    choice: editChoice(settings, store.get().choice, { stackSource: 'uniform', uniformBb: stackBb, action, heroFromBb, openerFromBb }),
+  });
+  return (
+    <div>
+      <div className="row" role="group" aria-label="Chế độ Study">
+        {VIEWS.map(([v, l]) => (
+          <button key={v} className={view === v ? 'active' : ''} aria-pressed={view === v} onMouseEnter={v === 'preflop' ? PreflopStudy.preload : undefined}
+            onClick={() => store.set({ view: v })}>{l}</button>
+        ))}
+      </div>
+      {view === 'pushfold' ? <PushFoldStudy /> : (
+        <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopStudy onOpenPushFold={openPushFold} /></LazySlot>
+      )}
+    </div>
+  );
+}
+
+function PushFoldStudy() {
   const settings = useTournamentSettings();
   const { choice, compare, filter, solved, progress, err, running, cancelledKey } = store.use();
   const sp = useMemo(() => studyGames(settings, choice, compare), [settings, choice, compare]);
@@ -80,33 +91,14 @@ export function StudyTab() {
   const bountyValue = sp.bountyEvent ? bountyBb(settings) : null;
 
   const solve = () => {
-    clearTimeout(autoTimer);
-    const st = store.get();
-    if (sp.errors.length || st.running?.key === key) return;
-    const ctl = st.running?.ctl ?? new AbortController();
+    if (sp.errors.length) return;
     const meta = { key, labels: sp.labels, compare: sp.compare, pool: poolInBuyIns(settings), bountyBb: bountyValue };
-    store.set({ running: { key, ctl }, err: '', progress: null, cancelledKey: '' });
-    computeLatest<StudySolution>('study', { kind: 'study', games: sp.games.map((g) => g.game), node: sp.node }, ({ result, error }) => {
-      done(error !== undefined ? { err: workerErrorMessage(error) } : { solved: { ...meta, reports: result } });
-    }, { onProgress: (d, t) => store.set({ progress: [d, t] }), signal: ctl.signal });
-  };
-  const abort = () => {
-    running?.ctl.abort();
-    done({ cancelledKey: key });
+    solver.solve(key, { kind: 'study', games: sp.games.map((g) => g.game), node: sp.node }, (reports) => ({ ...meta, reports }));
   };
 
   // Study browser: the spot is solved as soon as it changes (debounced only for the stack slider, F-4). Results come from
   // the worker cache when the game was solved before (another node of it, or a previous visit).
-  const lastBb = useRef(choice.uniformBb);
-  useEffect(() => {
-    const slider = lastBb.current !== choice.uniformBb;
-    lastBb.current = choice.uniformBb;
-    const st = store.get();
-    if (sp.errors.length || st.solved?.key === key || st.running?.key === key || st.cancelledKey === key) return;
-    clearTimeout(autoTimer);
-    autoTimer = setTimeout(solve, slider ? 200 : 0);
-    return () => clearTimeout(autoTimer);
-  }, [key, sp.errors.length, cancelledKey]);
+  solver.useAutoSolve(key, { blocked: sp.errors.length > 0, slider: choice.uniformBb, debounceMs: 200, start: solve });
 
   return (
     <div>
@@ -123,7 +115,7 @@ export function StudyTab() {
           {running ? (
             <>
               <span className="muted small" role="status">Đang giải… {progress ? `bước ${progress[0]}/${progress[1]}` : ''}</span>
-              <button onClick={abort}>Huỷ</button>
+              <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (solved?.key !== key || cancelledKey === key) && !sp.errors.length && <button className="primary" onClick={solve}>Solve</button>}
         </div>
@@ -195,7 +187,12 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
         </label>
         {!hasStacks && <button className="link small" onClick={() => { wantSeatStacks.current = true; openSettings('stacks'); }}>Nhập stack từng ghế</button>}
       </div>
-      {deep && <p className="warn small">Có stack trên {MAX_UNIFORM}bb: mô hình push/fold (chỉ all-in hoặc fold) kém chính xác khi sâu hơn {MAX_UNIFORM}bb — kết quả chỉ để tham khảo.</p>}
+      {deep && (
+        <p className="warn small">
+          Có stack trên {MAX_UNIFORM}bb: mô hình push/fold (chỉ all-in hoặc fold) kém chính xác khi sâu hơn {MAX_UNIFORM}bb — kết quả chỉ để tham khảo.{' '}
+          <button onClick={showPreflop}>Xem Preflop 15–60bb</button>
+        </p>
+      )}
       {c.stackSource === 'uniform' && (
         <div className="row">
           <label htmlFor="st-uniform">Stack mỗi người: <b>{c.uniformBb} bb</b></label>

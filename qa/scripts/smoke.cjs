@@ -527,6 +527,41 @@ async function tab(page, name) {
   await page.getByRole('button', { name: 'Một lời giải' }).click();
   await page.getByRole('radio', { name: /Open shove/ }).check();
 
+  // ---------------- Study: Preflop 15–60bb (B-42) ----------------
+  await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+  {
+    const pfIdle = () => page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]') && document.querySelector('.pfs-results') && !document.querySelector('.pfs-results .warn'), null, { timeout: 120000 });
+    await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 60000 });
+    await pfIdle();
+    const pfTitle = async () => (await page.locator('h3.pf-title').textContent()).trim();
+    const legend = async () => page.locator('.pf-legend').textContent();
+    rec('preflop: default RFI spot 25bb chipEV, 169 cells, "xấp xỉ" badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
+      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /xấp xỉ/.test(await page.locator('.pfs-results .pf-approx').textContent()), await pfTitle());
+    const sum = await page.locator('.pf-summary').textContent();
+    rec('preflop: RFI range summary (Raise % and combos)', /Raise [\d.]+% \([\d.]+\/1326 combo\)/.test(sum), sum);
+    await page.getByRole('radio', { name: 'Gặp open raise' }).check();
+    await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
+    await page.getByLabel('Người open').selectOption({ label: 'BTN' });
+    await pfIdle();
+    const lg = await legend();
+    rec('preflop: BB vs BTN open 2bb, legend Call / 3-bet / All-in', /^BB vs BTN open 2bb — 25bb/.test(await pfTitle()) && /Call/.test(lg) && /3-bet/.test(lg) && /All-in/.test(lg), `${await pfTitle()} | ${lg}`);
+    await page.locator('.pf-grid .pf-cell', { has: page.locator('.pf-hand', { hasText: /^AA$/ }) }).hover();
+    const det = await page.locator('.pf-detail').textContent();
+    const rows = await page.locator('.pf-detail tbody tr').allTextContents();
+    rec('preflop: hover AA → frequency and EV vs fold per action, equity vs the open range',
+      rows.length >= 3 && rows.every((r) => /%/.test(r) && /[+−-][\d.]+bb/.test(r)) && /Equity vs range open/.test(det), det.slice(0, 160));
+    await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '15', exact: true }).click();
+    await page.waitForFunction(() => /15bb/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
+    await pfIdle();
+    rec('preflop: 15bb → no 3-bet in the legend, no push/fold link facing a raise', !/3-bet/.test(await legend())
+      && (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 0, await legend());
+    await page.getByRole('radio', { name: 'Gặp open all-in' }).check();
+    await pfIdle();
+    rec('preflop: 15bb facing all-in → "Mở Study push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 1);
+  }
+  await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
+  await page.waitForSelector('.st-grid', { timeout: 60000 });
+
   // ---------------- ICM ----------------
   await tab(page, 'ICM');
   await page.waitForSelector('.bf-matrix', { timeout: 30000 });

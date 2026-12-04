@@ -8,12 +8,15 @@
 // summary, hand-class filters, "borderline" hands (smallest |EV difference|) and the difference between two solutions
 // of the same spot (chipEV vs ICM, with vs without bounty). Bubble factors of the hero's confrontations come from
 // icm.ts. Everything here is pure; the worker (worker.ts) runs `studyReport`, the UI (StudyTab.tsx) the rest.
+import { callProb, nodePositions, RARE_NODE, settingsHero, vsRange } from './chips';
 import { HAND_CLASSES, HandClass, rangePercent, rangeWeight } from './hands';
 import { bubbleFactorMatrix, icm, matrixStateBudget, poolBuyIns, riskPremiumFromBf } from './icm';
 import {
   CHART_MAX_ITERATIONS, CHART_TARGET, effectiveChoice, gameFromSettings, matrixTables, MultiGame, MultiPushFoldResult, PfChoice, PfMode,
   positionLabels, round3, SettingsGame, TieEquityMatrix,
 } from './pushfoldMulti';
+import { signed } from './format';
+import { clamp } from './num';
 import { hasBounty, TournamentSettings } from './tournament';
 
 const N = 169;
@@ -41,20 +44,13 @@ export interface StudyChoice extends PfChoice {
 /** Side-by-side comparison: none, chipEV ↔ ICM, or with ↔ without the bounty (PKO / KO events). */
 export type StudyCompare = 'none' | 'icm' | 'bounty';
 
-const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
-
 /**
  * The node for a table of n seats: positions counted from the BB, clamped to a valid node (open: UTG..SB; call: the
  * hero after the opener, an opener before the hero). `heroDefault` (position index) is used when heroFromBb is null.
  */
 export function studyNode(n: number, c: Pick<StudyChoice, 'action' | 'heroFromBb' | 'openerFromBb'>, heroDefault = n - 3): StudyNode {
-  const heroRaw = c.heroFromBb === null ? heroDefault : n - 1 - c.heroFromBb;
-  if (c.action === 'open') {
-    const hero = clamp(Math.round(heroRaw), 0, n - 2);
-    return { action: 'open', hero, opener: hero };
-  }
-  const hero = clamp(Math.round(heroRaw), 1, n - 1);
-  return { action: 'call', hero, opener: clamp(Math.round(n - 1 - c.openerFromBb), 0, hero - 1) };
+  const open = c.action === 'open';
+  return { action: open ? 'open' : 'call', ...nodePositions(n, open, c.heroFromBb === null ? heroDefault : n - 1 - c.heroFromBb, c.openerFromBb) };
 }
 
 /** Vietnamese validation messages for a node of an n-seat game; empty = valid. */
@@ -64,12 +60,8 @@ export function studyNodeErrors(n: number, node: StudyNode): string[] {
   return ok ? [] : ['Tình huống (vị trí hero / người shove) không hợp lệ'];
 }
 
-/** Position (action order) of the settings' hero seat, or the BTN when that seat is not at the table. */
-export function settingsHero(s: TournamentSettings, sg: SettingsGame): number {
-  const p = sg.seats.indexOf(s.heroSeat);
-  const n = sg.seats.length;
-  return p >= 0 ? p : Math.max(0, n - 3);
-}
+// Position of the settings' hero seat (lib/chips.ts, shared with the preflop Study); re-exported.
+export { settingsHero };
 
 export interface StudyGames {
   /** The games to solve: one, or two for a comparison (A first: chipEV / with bounty). */
@@ -220,8 +212,8 @@ export interface StudyReport {
   bf: ConfrontationBf[];
 }
 
-/** Below this probability (given the action folded to the opener) a call node counts as not reached at equilibrium. */
-export const RARE_NODE = 0.001;
+/** Below this probability (given the action folded to the opener) a call node counts as not reached at equilibrium (lib/chips.ts). */
+export { RARE_NODE };
 /** |EV(action) − EV(fold)| below this (bb; ICM bb-equivalent) = "≈ hoà EV": the solver's mix there is noise (P-1). */
 export const EV_TIE_BB = 0.05;
 /** Borderline list: only hands with |EV(action) − EV(fold)| up to this (bb; ICM bb-equivalent) (P-5). */
@@ -248,33 +240,8 @@ export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'>>(c
   return out;
 }
 
-/**
- * Hand h against a range (weight per class), card removal included: [P(range holds a hand | h) — the share of the
- * possible opponent hands in the range —, h's all-in equity vs those hands (NaN when none)].
- */
-export function vsRange(m: TieEquityMatrix, h: number, range: ArrayLike<number>): [number, number] {
-  let a = 0, e = 0;
-  const row = h * N;
-  for (let x = 0; x < N; x++) {
-    const r = range[x];
-    if (!(r > 0)) continue;
-    const w = m.w[row + x] * r;
-    a += w;
-    e += w * m.eq[row + x];
-  }
-  return [a * matrixTables(m).invRowW[h], a > 0 ? e / a : NaN];
-}
-
-/** P(the range holds a hand | h), card removal included: the first part of vsRange, without the equity. */
-export function callProb(m: TieEquityMatrix, h: number, range: ArrayLike<number>): number {
-  let a = 0;
-  const row = h * N;
-  for (let x = 0; x < N; x++) {
-    const r = range[x];
-    if (r > 0) a += m.w[row + x] * r;
-  }
-  return a * matrixTables(m).invRowW[h];
-}
+// Hand vs range helpers: lib/chips.ts (the preflop worker path uses them without this module); re-exported.
+export { callProb, vsRange };
 
 /** The game's bubbleFactorMatrix (ICM games; null otherwise or on invalid ICM input). */
 function bfMatrix(g: MultiGame): number[][] | null {
@@ -433,11 +400,8 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
 export const poolInBuyIns = (s: TournamentSettings): number =>
   poolBuyIns(s.fieldSize, hasBounty(s.eventType) && s.bounty ? s.bounty.share : 0);
 
-/** A number with its sign ("+1.25", "−0.50", "0.00"), d decimals; signed by the shown value (−1e-12 → "0.00"). */
-export const signed = (x: number, d: number) => {
-  const r = +x.toFixed(d);
-  return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(d)}`;
-};
+/** A number with its sign, d decimals (lib/format.ts); re-exported. */
+export { signed };
 
 /**
  * An EV for display. chipEV: net bb vs the hero's stack before the hand ("+1.25bb"). ICM: $EV as % of the prize pool

@@ -3,6 +3,8 @@ import { createWorkerClient, RequestOptions } from './workerClient';
 
 type Distributive<T> = T extends unknown ? Omit<T, 'id'> : never;
 type Req = Distributive<WorkerRequest>;
+/** A worker request without its id. */
+export type ComputeRequest = Req;
 
 export type ComputeOptions = RequestOptions;
 
@@ -24,25 +26,36 @@ const channels = new Map<string, Channel>();
 let lastToken = 0;
 
 /**
+ * Cancels a computeLatest call: drops its result, or removes it if it is still waiting. With `ifWaiting`, only a call
+ * still waiting behind the channel's running one is cancelled (one already sent to the worker goes on, its result is
+ * still delivered). Returns whether the call was cancelled.
+ */
+export type CancelLatest = (opts?: { ifWaiting?: boolean }) => boolean;
+
+/**
  * Latest-only requests on a channel (e.g. live recomputation while the user types): at most one request is in flight
  * per channel; a call made while one is running waits and replaces any request still waiting; `onDone` is only called
- * for the channel's latest call, results of superseded calls are dropped. Returns a cancel function (drops the result
- * of this call, or removes it if it is still waiting). Aborting `signal` cancels the call AND stops it in the worker if
- * it is running. `onProgress` is only called while this call is the channel's latest.
+ * for the channel's latest call, results of superseded calls are dropped. Returns its cancel function (CancelLatest).
+ * Aborting `signal` cancels the call AND stops it in the worker if it is running. `onProgress` is only called while
+ * this call is the channel's latest.
  */
 export function computeLatest<T>(
   channel: string, req: Req, onDone: (r: ComputeOutcome<T>) => void, { onProgress, signal }: ComputeOptions = {},
-): () => void {
+): CancelLatest {
   const ch = channels.get(channel) ?? { busy: false, latest: 0, next: null };
   channels.set(channel, ch);
   const token = ++lastToken;
   ch.latest = token;
-  const cancel = () => {
+  let started = false;
+  const cancel: CancelLatest = ({ ifWaiting = false } = {}) => {
+    if (ifWaiting && started) return false;
     if (ch.latest === token) ch.latest = 0;
     if (ch.next === run) ch.next = null;
+    return true;
   };
   const run = () => {
     ch.busy = true;
+    started = true;
     compute<T>(req, { onProgress: onProgress && ((d, t) => { if (ch.latest === token) onProgress(d, t); }), signal })
       .then((result): ComputeOutcome<T> => ({ result }), (e): ComputeOutcome<T> => ({ error: (e as Error).message }))
       .then((r) => {
@@ -54,7 +67,7 @@ export function computeLatest<T>(
       });
   };
   // Cancel first: the abort's rejection then never reaches onDone.
-  signal?.addEventListener('abort', cancel, { once: true });
+  signal?.addEventListener('abort', () => cancel(), { once: true });
   if (signal?.aborted) cancel();
   else if (ch.busy) ch.next = run;
   else run();

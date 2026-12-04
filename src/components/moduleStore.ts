@@ -18,3 +18,20 @@ export function moduleStore<T extends object>(initial: T) {
     use: () => useSyncExternalStore(subscribe, get),
   };
 }
+
+/**
+ * Hand under the pointer / focus and the clicked hand of a Study view (−1 = none), in their own module store: read only
+ * by the grids and the detail, so hovering does not re-render the rest of the results.
+ */
+export function handFocus() {
+  const store = moduleStore({ hover: -1, selected: -1 });
+  return {
+    setHover: (hover: number) => store.set({ hover }),
+    select: (selected: number) => store.set({ selected }),
+    /** The hovered hand, else the selected one. */
+    useFocused(): number {
+      const { hover, selected } = store.use();
+      return hover >= 0 ? hover : selected;
+    },
+  };
+}

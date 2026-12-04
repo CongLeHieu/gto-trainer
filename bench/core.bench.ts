@@ -17,7 +17,10 @@ import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
 import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, generateSpot, GRADES, pickDrillNodes, scoreDecision } from '../src/lib/drill';
 import { replaySpot, sessionReport } from '../src/lib/drillReport';
-import { dealRng, drawRoll, rngScore } from '../src/lib/drillRng';
+import { dealRng, drawRoll } from '../src/lib/drillRng';
+import { scoreModes } from '../src/lib/drillTimebank';
+import { PreflopGame, solvePreflopOpener } from '../src/lib/preflop';
+import { preflopEquities, preflopReport } from '../src/lib/preflopStudy';
 import { flush, record, retainedMB, timeMs } from './harness';
 import { shippedTieMatrix } from '../tests/helpers';
 
@@ -237,9 +240,9 @@ const tieMatrix = shippedTieMatrix();
     const rand = rng(5);
     const hand = () => {
       const d = dealRng(r, () => dealHand(r, 0.9, rand), rand);
-      return rngScore(r, d.cls, drawRoll(rand), scoreDecision(r, d.cls, 'fold'));
+      return scoreModes(r, d.cls, 'fold', drawRoll(rand));
     };
-    record({ id: 'drill.rng.hand', value: timeMs(() => { for (let i = 0; i < 200; i++) hand(); }, 5, 1) / 200, unit: 'ms', better: 'lower', note: 'dealRng + roll + scoreDecision + rngScore per hand (9-max ICM bubble node)' });
+    record({ id: 'drill.rng.hand', value: timeMs(() => { for (let i = 0; i < 200; i++) hand(); }, 5, 1) / 200, unit: 'ms', better: 'lower', note: 'dealRng + roll + scoreModes (scoreDecision + rngInfo) per hand (9-max ICM bubble node)' });
   }
   // B-6 perf review: one seed hides the tail (random per-seat stacks → up to the solver's ICM work budget). p90 over 8
   // seeds of the heaviest preset config = what a user waits for on a slow spot (first spot, or next spot if answered fast).
@@ -278,6 +281,51 @@ const tieMatrix = shippedTieMatrix();
   // while the current-session report is open. The replay SOLVE per item is drill.spot.* (one uncached solve each).
   const worst = sessionReport(records).worst;
   record({ id: 'drill.replay.rebuild10', value: timeMs(() => worst.map((r) => replaySpot(base, r)), 9, 2), unit: 'ms', better: 'lower', note: `replaySpot of the ${worst.length} worst records (settings + game rebuild)` });
+}
+
+// --- B-42 preflop solver (docs/PREFLOP.md §3.3): one opener sub-game as the worker solves it on demand (CFR+, target
+// 0.002 bb, cap 2,000), BB ante 1bb, open 2bb, chipEV; the Study node report on the main thread (with the equities the
+// worker sends); the peak heap + typed-array growth during the biggest solve (9-max 60bb UTG).
+{
+  const m = tieMatrix;
+  const g = (n: number, stackBb: number, ante: PreflopGame['ante'] = { type: 'bb', amount: 1 }): PreflopGame => ({ n, stackBb, ante, openBb: 2 });
+  const cases: [string, PreflopGame, number][] = [
+    ['preflop.solve.8max.25bb.utg', g(8, 25), 0],
+    ['preflop.solve.9max.60bb.utg', g(9, 60), 0],
+    ['preflop.solve.8max.25bb.btn', g(8, 25), 5],
+    ['preflop.solve.hu.40bb', g(2, 40), 0],
+    // Perf P3-1a F-1 / F-2: the slowest sub-games of the 567-solve sweep (every table, 15–60bb, 3 ante types, every opener).
+    ['preflop.solve.9max.40bb.utg', g(9, 40), 0],
+    ['preflop.solve.hu.50bb', g(2, 50), 0],
+    // Reviewer P3-1a R-4: the worst iteration count found (1,800 iterations / 6.5 s with simultaneous updates).
+    ['preflop.solve.9max.19bb.classic.utg', g(9, 19, { type: 'classic', amount: 0.5 }), 0],
+  ];
+  for (const [id, game, k] of cases) {
+    const r = solvePreflopOpener(m, game, k);
+    record({ id, value: timeMs(() => solvePreflopOpener(m, game, k), 3, 1), unit: 'ms', better: 'lower', note: `${r.iterations} iterations, exploitability ${r.exploitability.toFixed(4)} bb` });
+  }
+  const res = solvePreflopOpener(m, g(8, 25), 0);
+  const eqs = preflopEquities(m, res);
+  const node = { kind: 'vsRaise' as const, hero: 7, opener: 0 }; // BB vs UTG: the widest facing node
+  record({ id: 'preflop.report.node', value: timeMs(() => preflopReport(res, node, eqs), 9, 2), unit: 'ms', better: 'lower', note: 'main thread: node report from a solved sub-game (BB vs UTG open, 8-max 25bb)' });
+  record({ id: 'preflop.equities.8max.utg', value: timeMs(() => preflopEquities(m, res), 5, 1), unit: 'ms', better: 'lower', note: 'worker, once per solve: equity vs the opener range for every facing node; informational' });
+  const gc = (globalThis as { gc?: () => void }).gc;
+  const mem = () => { const u = process.memoryUsage(); return u.heapUsed + u.arrayBuffers; };
+  gc?.();
+  const base = mem();
+  let peak = base;
+  solvePreflopOpener(m, g(9, 60), 0, { onProgress: () => { peak = Math.max(peak, mem()); } });
+  peak = Math.max(peak, mem());
+  record({ id: 'preflop.solve.peakMemory', value: (peak - base) / 2 ** 20, unit: 'MB', better: 'lower', note: 'heap + array buffers growth during the 9-max 60bb UTG solve (sampled every 10 iterations)' });
+  // Perf P3-1a F-3: the growth above includes short-lived garbage (GC timing: 8–19.5 MB run to run); the live set after a
+  // full GC every 50 iterations is what PREFLOP.md §3.3 "≤ 16 MB (typed arrays)" means.
+  if (gc) {
+    gc();
+    const base2 = mem();
+    let live = 0;
+    solvePreflopOpener(m, g(9, 60), 0, { onProgress: (it) => { if (it % 50 === 0) { gc(); live = Math.max(live, mem() - base2); } } });
+    record({ id: 'preflop.solve.liveMemory', value: live / 2 ** 20, unit: 'MB', better: 'lower', note: 'live heap + array buffers after a full GC every 50 iterations, 9-max 60bb UTG' });
+  }
 }
 
 flush(OUT);

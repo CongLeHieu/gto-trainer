@@ -13,3 +13,9 @@ export const dateText = (iso: string): string => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 };
+
+/**
+ * Preflop Study action colours (Okabe–Ito based, colour-blind safe): fold = the existing fold colour, call green,
+ * raise / 3-bet orange, all-in purple.
+ */
+export const PF_COLORS = { fold: '#2b3642', call: '#009E73', raise: '#E69F00', allin: '#CC79A7' } as const;

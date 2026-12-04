@@ -4,6 +4,8 @@ import { solvePushFold, PushFoldResult } from './pushfold';
 import type { IcmRequest } from './icm';
 import type { MultiGame, MultiPushFoldResult, TieEquityMatrix } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
+import type { PreflopGame, PreflopOpenerResult } from './preflop';
+import type { PreflopEquities } from './preflopStudy';
 import { getMatrix, getTieMatrix } from './matrices';
 import { lru } from './lru';
 
@@ -13,7 +15,8 @@ export type WorkerRequest =
   | ({ id: number; kind: 'icm' } & IcmRequest)
   | { id: number; kind: 'pushfoldMulti'; game: MultiGame }
   | { id: number; kind: 'study'; games: MultiGame[]; node: StudyNode }
-  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; cache: boolean };
+  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; cache: boolean }
+  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number };
 
 /** Push/fold result plus the Monte Carlo sample count of the equity matrix it was solved on. */
 export type PushFoldSolution = PushFoldResult & { samplesPerPair: number };
@@ -26,6 +29,8 @@ export type StudySolution = (StudyReport & { ms: number; cached: boolean })[];
  * candidate order; empty if none.
  */
 export type DrillSolution = StudySolution;
+/** Preflop Study (B-42): one opener sub-game, with its solve time and whether it came from the worker cache. */
+export type PreflopSolution = PreflopOpenerResult & { ms: number; cached: boolean; equities: PreflopEquities };
 
 // Lazy chunks (matrices.ts), loaded on the first request that needs them. Aborting a request (compute.ts) terminates
 // this worker and starts a fresh one: the chunks and every cache below are then lost (results are the same, the next
@@ -37,6 +42,8 @@ const solved = new Map<string, PushFoldSolution>(); // key: `${stack}|${iteratio
  * reports read a per-solve cache of bubble factors / chip values (study.ts).
  */
 const multiSolved = lru<string, { res: MultiPushFoldResult; ms: number }>(24);
+/** Preflop opener sub-games (preflopKey), least recently used first; ≈ 0.3 MB each. */
+const preflopSolved = lru<string, { res: PreflopOpenerResult; ms: number; equities: PreflopEquities }>(32);
 
 interface SolveNeed {
   evs: boolean; target: number; maxIterations?: number; onProgress: (done: number, total: number) => void;
@@ -97,6 +104,18 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       const { res, ms, cached } = await multiSolve(m, msg.game, { ...STUDY_SOLVE, onProgress, cache: msg.cache });
       const rs = pickDrillNodes(msg.nodes, (node) => studyReport(m, msg.game, res, node), msg.count);
       postMessage({ id: msg.id, result: rs.map((r) => ({ ...r, ms, cached })) satisfies DrillSolution });
+    } else if (msg.kind === 'preflop') {
+      // Own chunk (preflop.ts); progress every 10 iterations as [iteration, cap].
+      const [{ solvePreflopOpener, preflopKey }, { preflopEquities }, { m }] = await Promise.all([import('./preflop'), import('./preflopStudy'), getTieMatrix()]);
+      const key = preflopKey(msg.game, msg.opener);
+      let hit = preflopSolved.get(key);
+      const cached = !!hit;
+      if (!hit) {
+        const t0 = performance.now();
+        const res = solvePreflopOpener(m, msg.game, msg.opener, { onProgress: (it, cap) => postMessage({ id: msg.id, progress: [it, cap] }) });
+        preflopSolved.set(key, (hit = { res, ms: performance.now() - t0, equities: preflopEquities(m, res) }));
+      }
+      postMessage({ id: msg.id, result: { ...hit.res, ms: hit.ms, cached, equities: hit.equities } satisfies PreflopSolution });
     } else {
       const key = `${msg.stack}|${msg.iterations}`;
       let result = solved.get(key);

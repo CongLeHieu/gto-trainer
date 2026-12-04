@@ -73,6 +73,7 @@ async function main() {
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
   const workerStart = [], solveCold = [], multiCold = [], sliderTbt = [], icmSolveBig = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
   const stTti = [], stSolve = [], stTbt = [], stCompare = [], stCompareTbt = [];
+  const pfFirst = [], pfFirstTbt = [], pfSwitch = [];
   const drFirst = [], drTbt = [], drNext = [], drNextIcm = [], drReport = [], drTimerTbt = [], drTimerOutside = [];
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   let bigStorageKB = 0;
@@ -148,6 +149,30 @@ async function main() {
       await page.waitForTimeout(200);
       stCompareTbt.push(await tbtSince(page, tc));
       await page.getByRole('button', { name: 'Một lời giải' }).click();
+    }
+
+    // B-42 preflop Study: "Preflop 15–60bb (xấp xỉ)" → 169-cell grid of the default spot (BTN RFI 25bb, PreflopStudy chunk
+    // cold, preflop solver chunk cold in the worker, matrix warm) and TBT; then, on a solved facing node (BB vs BTN open),
+    // switching the hero to the SB (same opener: no solve) → the new title rendered.
+    {
+      const idle = () => page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]') && document.querySelector('.pfs-results') && !document.querySelector('.pfs-results .warn'), null, { timeout: 60000 });
+      const t = await page.evaluate(() => performance.now());
+      await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+      await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 60000 });
+      pfFirst.push((await page.evaluate(() => performance.now())) - t);
+      await page.waitForTimeout(200);
+      pfFirstTbt.push(await tbtSince(page, t));
+      await idle();
+      await page.getByRole('radio', { name: 'Gặp open raise' }).check();
+      await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
+      await page.getByLabel('Người open').selectOption({ label: 'BTN' });
+      await idle();
+      const ts = await page.evaluate(() => performance.now());
+      await page.getByLabel('Vị trí hero').selectOption({ label: 'SB' });
+      await page.waitForFunction(() => /^SB vs BTN open/.test(document.querySelector('h3.pf-title')?.textContent || ''));
+      pfSwitch.push((await page.evaluate(() => performance.now())) - ts);
+      await page.getByRole('radio', { name: 'Open (RFI)' }).check();
+      await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
       await page.locator('nav button', { hasText: PF_TAB }).click();
     }
 
@@ -349,6 +374,9 @@ async function main() {
   record({ id: 'app.study.firstSolve.tbt', value: median(stTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.study.compareIcm', value: median(stCompare), unit: 'ms', better: 'lower', note: 'chipEV ↔ ICM: chipEV cached + one ICM solve (mid stage) → diff grid' });
   record({ id: 'app.study.compareIcm.tbt', value: median(stCompareTbt), unit: 'ms', better: 'lower' });
+  record({ id: 'app.study.preflop.first', value: median(pfFirst), unit: 'ms', better: 'lower', note: 'Preflop switch → 169-cell grid: BTN RFI 25bb, PreflopStudy + preflop solver chunks cold, worker matrix warm' });
+  record({ id: 'app.study.preflop.first.tbt', value: median(pfFirstTbt), unit: 'ms', better: 'lower' });
+  record({ id: 'app.study.preflop.switchHero', value: median(pfSwitch), unit: 'ms', better: 'lower', note: 'BB → SB vs the same BTN open (cached sub-game, no solve) → title rendered' });
   record({ id: 'app.drill.firstSpot', value: median(drFirst), unit: 'ms', better: 'lower', note: 'Bắt đầu drill → first spot: 8-max early chipEV random 5–15bb (generate + solve + report in the worker)' });
   record({ id: 'app.drill.firstSpot.tbt', value: median(drTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.drill.next', value: median(drNext), unit: 'ms', better: 'lower', note: 'Space → next spot after 3 s on the feedback (pre-solved while answering)' });
