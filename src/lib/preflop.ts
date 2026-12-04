@@ -366,7 +366,8 @@ export function solvePreflopOpener(
   const steal = terminalStacks(g, k, k, 'openJamSteal');
   const stealK = steal[k];
 
-  // --- Per responder constants and share tables
+  // --- Per responder constants and share tables (the SRP table only for a responder who may flat)
+  const canFlat = (j: number) => g.flats === 'all' || j === n - 1;
   const branches: Branch[] = [];
   for (let c = 0; c < nc; c++) {
     const j = k + 1 + c;
@@ -398,7 +399,7 @@ export function solvePreflopOpener(
       srpK0: s0[k], srpJ0: s0[j], srpPot, tbpK0: t0[k], tbpJ0: t0[j], tbpPot,
       kLosesOpen: tf[k], jWinsOpen: tf[j], kWins3bet: ff[k], jLoses3bet: ff[j],
       foldJ: steal[j],
-      wS: allowRaise ? tables(o, srpPot) : new Float64Array(0),
+      wS: allowRaise && canFlat(j) ? tables(o, srpPot) : new Float64Array(0),
       w3: tb !== null ? tables(tb, tbpPot) : new Float64Array(0),
     });
   }
@@ -406,7 +407,6 @@ export function solvePreflopOpener(
   // --- Infosets
   const root = infoset([true, allowRaise, true]);
   const vsJam = branches.map(() => infoset([true, true]));
-  const canFlat = (j: number) => g.flats === 'all' || j === n - 1;
   const vsRaise = branches.map((b) => infoset([true, canFlat(b.j), b.threeBet !== null, true]));
   const vs3 = branches.map(() => infoset([true, true, true]));
   const vs4 = branches.map(() => infoset([true, true]));
@@ -570,9 +570,10 @@ export function solvePreflopOpener(
         const rc = r * rj[C_CALL][h], rf = r * rj[C_FOLD][h];
         for (let x = 0; x < N; x++) {
           const i = row + x, wv = w[i], ww = wWin[i], wt = wTie[i];
-          AR[x] += wv * r; SR[x] += wS[i] * r;
+          AR[x] += wv * r;
           RJc[x] += wv * rc; BRJ[x] += ww * rc; TRJ[x] += wt * rc; RJf[x] += wv * rf;
         }
+        if (wS.length) for (let x = 0; x < N; x++) SR[x] += wS[row + x] * r; // only a responder who may flat
         if (has3) {
           const f3 = r * t3[T_FOLD][h], c3 = r * t3[T_CALL][h], j3 = r * t3[T_JAM][h];
           for (let x = 0; x < N; x++) {
@@ -680,8 +681,8 @@ export function solvePreflopOpener(
   const rootActs: PfAction[] = allowRaise ? ['fold', 'raise', 'allin'] : ['fold', 'allin'];
   const open = node(root, rootActs, rootSlots, allowRaise ? [0, o, live[k]] : [0, live[k]], (a, h) => root.cfv[a][h]);
   const bySeat = <T>(f: (c: number) => T | null): (T | null)[] => Array.from({ length: n }, (_, j) => (j > k ? f(j - k - 1) : null));
-  const accJ0 = (c: number) => {
-    // Reach weights of responder c's infosets (recomputed from the average profile).
+  /** Reach weights of responder c's infosets under the average profile (Σ_h w·the opener's action·reach, per x). */
+  const reachWeights = (c: number) => {
     const r0 = root.avg;
     const AJ = new Float64Array(N), AR = new Float64Array(N), J3 = new Float64Array(N);
     for (let h = 0; h < N; h++) {
@@ -693,7 +694,7 @@ export function solvePreflopOpener(
     }
     return { AJ, AR, J3 };
   };
-  const reachW = Array.from({ length: nc }, (_, c) => accJ0(c));
+  const reachW = Array.from({ length: nc }, (_, c) => reachWeights(c));
   const vsJamOut = bySeat((c) => node(vsJam[c], ['fold', 'call'], [C_FOLD, C_CALL], [0, 0], cond(vsJam[c], (x) => reachW[c].AJ[x], branches[c].foldJ)));
   const vsRaiseOut = bySeat((c) => {
     if (!allowRaise) return null;
