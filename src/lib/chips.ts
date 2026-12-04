@@ -1,9 +1,11 @@
-// What the push/fold solver (pushfoldMulti.ts) and the preflop solver (preflop.ts) share: position labels, the chip
-// accounting of a preflop hand with uniform blinds (SB 0.5, BB 1) and BB / classic antes (what each seat posts, final
-// stacks of the steal, showdown and split-pot terminals) and the combo-pair tables of the equity matrix. Its own small
-// module so the preflop solver does not load the push/fold solver's chunk (QA P3-1a F-10).
+// What the push/fold solver (pushfoldMulti.ts) and the preflop solver (preflop.ts) share: position labels and seat
+// order, the chip accounting of a preflop hand with uniform blinds (SB 0.5, BB 1) and BB / classic antes (what each
+// seat posts, final stacks of the steal, showdown and split-pot terminals), the tie matrix and the combo-pair tables of
+// the equity matrix (vsRange / callProb). Its own small module so the preflop path of the worker loads neither the
+// push/fold solver's chunk nor icm.ts (QA P3-1a F-10).
+import { clamp } from './num';
 import { EquityMatrix, N_CLASSES } from './pushfold';
-import type { AnteType } from './tournament';
+import type { AnteType, TournamentSettings } from './tournament';
 
 const N = N_CLASSES;
 
@@ -21,6 +23,38 @@ export function positionLabels(n: number): string[] {
   return ['UTG', ...Array.from({ length: n - 7 }, (_, i) => `UTG+${i + 1}`), 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 }
 
+/** Seat (0-based) of each position in action order for a table of n with the button at seat index b. */
+export function seatOrder(n: number, b: number): number[] {
+  return Array.from({ length: n }, (_, p) => (n === 2 ? b + p : b + 3 + p) % n);
+}
+
+/** Position (action order) of the settings' hero seat in `seats` (1-based seats in action order), else the BTN. */
+export function settingsHero(s: Pick<TournamentSettings, 'heroSeat'>, { seats }: { seats: number[] }): number {
+  const p = seats.indexOf(s.heroSeat);
+  return p >= 0 ? p : Math.max(0, seats.length - 3);
+}
+
+/**
+ * Hero and opener positions (action order) of a Study node at a table of n, rounded and clamped to a valid node. First
+ * in (push/fold open, preflop RFI): hero ∈ UTG..SB, opener = hero. Facing an opener: hero ∈ first responder..BB and the
+ * opener before the hero, from `openerFromBb` (counted from the BB) or, when null, `defaultOpener(hero)`.
+ */
+export function nodePositions(
+  n: number, firstIn: boolean, heroRaw: number, openerFromBb: number | null, defaultOpener = (hero: number) => hero - 1,
+): { hero: number; opener: number } {
+  if (firstIn) {
+    const hero = clamp(Math.round(heroRaw), 0, n - 2);
+    return { hero, opener: hero };
+  }
+  const hero = clamp(Math.round(heroRaw), 1, n - 1);
+  return { hero, opener: openerFromBb === null ? defaultOpener(hero) : clamp(Math.round(n - 1 - openerFromBb), 0, hero - 1) };
+}
+
+/**
+ * Below this probability a facing node counts as not reached at equilibrium (push/fold Study: the action reaching the
+ * hero given it folded to the opener; preflop Study: the opener's raise / jam share).
+ */
+export const RARE_NODE = 0.001;
 
 type Posts = { blind: number[]; ante: number[]; live: number[] };
 
@@ -133,4 +167,32 @@ export function matrixTables(m: TieEquityMatrix): MatrixTables {
   }
   tablesCache.set(m, (mt = { win, tie, w, wWin, wTie, invRowW }));
   return mt;
+}
+
+/**
+ * Hand h against a range (weight per class), card removal included: [P(range holds a hand | h) — the share of the
+ * possible opponent hands in the range —, h's all-in equity vs those hands (NaN when none)].
+ */
+export function vsRange(m: TieEquityMatrix, h: number, range: ArrayLike<number>): [number, number] {
+  let a = 0, e = 0;
+  const row = h * N;
+  for (let x = 0; x < N; x++) {
+    const r = range[x];
+    if (!(r > 0)) continue;
+    const w = m.w[row + x] * r;
+    a += w;
+    e += w * m.eq[row + x];
+  }
+  return [a * matrixTables(m).invRowW[h], a > 0 ? e / a : NaN];
+}
+
+/** P(the range holds a hand | h), card removal included: the first part of vsRange, without the equity. */
+export function callProb(m: TieEquityMatrix, h: number, range: ArrayLike<number>): number {
+  let a = 0;
+  const row = h * N;
+  for (let x = 0; x < N; x++) {
+    const r = range[x];
+    if (r > 0) a += m.w[row + x] * r;
+  }
+  return a * matrixTables(m).invRowW[h];
 }

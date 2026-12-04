@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PreflopGame, preflopGameErrors, preflopKey, preflopSizes, PREFLOP_MAX_ITERATIONS, solvePreflopOpener, terminalStacks, PF_TERMINALS,
 } from '../src/lib/preflop';
-import { fmtEvBb, nodeSolution, nodeTitle, preflopReport, PreflopNodeKind, summaryText } from '../src/lib/preflopStudy';
+import { fmtEvBb, nodeSolution, nodeTitle, preflopEquities, preflopReport, PreflopNodeKind, summaryText } from '../src/lib/preflopStudy';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { idx, m, sum } from './helpers';
 
@@ -111,10 +111,11 @@ describe('solver + report at the edges of the validator', () => {
     return out;
   };
   const checkReport = (res: ReturnType<typeof solvePreflopOpener>) => {
+    const eqs = preflopEquities(m, res);
     for (const node of nodesOf(res.n, res.k)) {
       const sol = nodeSolution(res, node);
       expect(sol).not.toBeNull();
-      const r = preflopReport(m, res, node);
+      const r = preflopReport(res, node, eqs);
       for (let h = 0; h < N; h++) {
         const s = r.freq.reduce((a, f) => a + f[h], 0);
         expect(s).toBeCloseTo(1, 9);
@@ -146,7 +147,7 @@ describe('solver + report at the edges of the validator', () => {
 
   it('a rare all-in node (UTG at 60bb) is flagged rare and its equity row does not throw (NaN or in [0, 1])', () => {
     const res = solvePreflopOpener(m, game(8, 60, 2), 0);
-    const r = preflopReport(m, res, { kind: 'vsJam', hero: 7, opener: 0 });
+    const r = preflopReport(res, { kind: 'vsJam', hero: 7, opener: 0 }, preflopEquities(m, res));
     expect(r.rare).toBe(true);
     expect(r.equityVsOpener).toHaveLength(N);
   });
@@ -161,8 +162,8 @@ describe('solver + report at the edges of the validator', () => {
 
   it('report of a node the sub-game does not have (hero ≤ opener) throws the Vietnamese message', () => {
     const res = solvePreflopOpener(m, game(6, 25), 3);
-    expect(() => preflopReport(m, res, { kind: 'vsRaise', hero: 2, opener: 3 })).toThrow('Tình huống không có trong lời giải');
-    expect(() => preflopReport(m, res, { kind: 'vsJam', hero: 3, opener: 3 })).toThrow('Tình huống không có trong lời giải');
+    expect(() => preflopReport(res, { kind: 'vsRaise', hero: 2, opener: 3 })).toThrow('Tình huống không có trong lời giải');
+    expect(() => preflopReport(res, { kind: 'vsJam', hero: 3, opener: 3 })).toThrow('Tình huống không có trong lời giải');
   });
 });
 
@@ -184,7 +185,7 @@ describe('fmtEvBb', () => {
 describe('every hand class appears in the report grid order', () => {
   it('report arrays are indexed by HAND_CLASSES index (AA first, 22 last)', () => {
     const res = solvePreflopOpener(m, game(2, 20, 2), 0);
-    const r = preflopReport(m, res, { kind: 'rfi', hero: 0, opener: 0 });
+    const r = preflopReport(res, { kind: 'rfi', hero: 0, opener: 0 });
     expect(HAND_CLASSES[0].label).toBe('AA');
     const allin = r.actions.indexOf('allin');
     const fold = r.actions.indexOf('fold');

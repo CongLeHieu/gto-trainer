@@ -40,7 +40,9 @@
 // later sub-games (this is what makes ICM folds correct: a fold still changes your $EV when others play after you).
 // ChipEV is a zero-sum-per-confrontation game and converges reliably; ICM is general-sum (no convergence guarantee),
 // the reported exploitability says how close the result is.
-import { forcedCaller, matrixTables, MatrixTables, positionLabels, posts, showdownStacks, stealStacks, tieStacks, TieEquityMatrix, TieMatrixData, withTies } from './chips';
+import {
+  forcedCaller, matrixTables, MatrixTables, positionLabels, posts, seatOrder, showdownStacks, stealStacks, tieStacks, TieEquityMatrix, TieMatrixData, withTies,
+} from './chips';
 import { HAND_CLASSES } from './hands';
 import { bountyValue, fieldCount, FieldGroup, fieldGroups, groupLevels, icm, poolBuyIns, realisticField, tupleCount } from './icm';
 import { isNum } from './num';
@@ -181,10 +183,10 @@ export function multiGameErrors(g: MultiGame): string[] {
   return err;
 }
 
-// Position labels, chip accounting (posts / steal / showdown / tie stacks, forced callers) and the combo-pair tables of
-// the equity matrix: lib/chips.ts, shared with the preflop solver, which then does not load this chunk's solver code
-// (QA P3-1a F-10). Re-exported for existing callers.
-export { forcedCaller, matrixTables, positionLabels, posts, showdownStacks, stealStacks, tieStacks, withTies };
+// Position labels, seat order, chip accounting (posts / steal / showdown / tie stacks, forced callers) and the
+// combo-pair tables of the equity matrix: lib/chips.ts, shared with the preflop solver, which then does not load this
+// chunk's solver code (QA P3-1a F-10). Re-exported for existing callers.
+export { forcedCaller, matrixTables, positionLabels, posts, seatOrder, showdownStacks, stealStacks, tieStacks, withTies };
 export type { MatrixTables, TieEquityMatrix, TieMatrixData };
 
 /** ICM evaluation cache (by sorted stacks) and whether any evaluation had to merge players (icm.ts 'merged'). */
@@ -713,11 +715,6 @@ export function effectiveChoice<C extends PfChoice>(s: TournamentSettings, c: C)
 
 /** PKO / KO: bb per buy-in = chips in play / non-bounty prize pool. */
 const bbPerBuyIn = (s: TournamentSettings, share: number): number => (s.playersLeft * s.avgStackBb) / poolBuyIns(s.fieldSize, share);
-
-/** Seat (0-based) of each position in action order for a table of n with the button at seat index b. */
-export function seatOrder(n: number, b: number): number[] {
-  return Array.from({ length: n }, (_, p) => (n === 2 ? b + p : b + 3 + p) % n);
-}
 
 /**
  * Builds the solver game from the tournament settings: table size (or the settings' per-seat stacks), antes,

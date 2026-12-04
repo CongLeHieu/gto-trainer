@@ -1,11 +1,10 @@
 // Preflop Study (Phase 3 batch 1a, docs/PREFLOP.md §4): the game of the tournament settings at a uniform stack, the
 // node the user picked (RFI / facing an open raise / facing an open all-in) and the node report shown by the UI
 // (PreflopStudy.tsx). Pure; runs on the main thread on a solved opener sub-game (preflop.ts, solved in the worker).
-import { fmtBb } from './format';
+import { callProb, nodePositions, RARE_NODE, seatOrder, settingsHero, TieEquityMatrix, vsRange } from './chips';
+import { fmtBb, signed } from './format';
 import { HAND_CLASSES, rangeWeight } from './hands';
 import type { PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult } from './preflop';
-import { seatOrder, TieEquityMatrix } from './pushfoldMulti';
-import { callProb, vsRange } from './study';
 import type { TournamentSettings } from './tournament';
 
 const N = 169;
@@ -28,8 +27,6 @@ export const PF_MAX_STACK = 60;
 export const PF_QUICK_STACKS = [15, 20, 25, 30, 40, 50, 60];
 /** The push/fold Study covers ≤ 20bb: below this the view links to it. */
 export const PF_PUSHFOLD_MAX = 20;
-/** A facing node is "rare" when the opener raises / jams less than this share of hands. */
-export const PF_RARE = 0.001;
 /** A class is "mixed" when no action reaches this frequency. */
 export const PF_PURE = 0.9;
 
@@ -41,11 +38,8 @@ export function preflopGameFromSettings(s: TournamentSettings, stackBb: number):
 /** Position (action order) of the settings' hero seat at a table of n with the settings' button, else the BTN. */
 export function settingsHeroPosition(s: TournamentSettings, n: number): number {
   const b = Number.isInteger(s.buttonSeat) && s.buttonSeat >= 1 && s.buttonSeat <= n ? s.buttonSeat - 1 : 0;
-  const p = seatOrder(n, b).indexOf(s.heroSeat - 1);
-  return p >= 0 ? p : Math.max(0, n - 3);
+  return settingsHero(s, { seats: seatOrder(n, b).map((i) => i + 1) });
 }
-
-const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
 /** Default opener facing an open: the position just before the hero; the BB faces the BTN (n ≥ 3). */
 export const defaultOpener = (n: number, hero: number): number => (hero === n - 1 && n >= 3 ? n - 3 : hero - 1);
@@ -56,13 +50,7 @@ export const defaultOpener = (n: number, hero: number): number => (hero === n - 
  */
 export function preflopNode(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFromBb' | 'openerFromBb'>, heroDefault: number): PreflopNode {
   const raw = c.heroFromBb === null ? heroDefault : n - 1 - c.heroFromBb;
-  if (c.kind === 'rfi') {
-    const hero = clamp(Math.round(raw), 0, n - 2);
-    return { kind: 'rfi', hero, opener: hero };
-  }
-  const hero = clamp(Math.round(raw), 1, n - 1);
-  const opener = c.openerFromBb === null ? defaultOpener(n, hero) : clamp(Math.round(n - 1 - c.openerFromBb), 0, hero - 1);
-  return { kind: c.kind, hero, opener };
+  return { kind: c.kind, ...nodePositions(n, c.kind === 'rfi', raw, c.openerFromBb, (hero) => defaultOpener(n, hero)) };
 }
 
 /**
@@ -100,7 +88,7 @@ export interface PreflopReport {
   mixed: number;
   /** Facing nodes: all-in equity of each class vs the opener's range reaching the hero (card removal); NaN when none. */
   equityVsOpener: number[] | null;
-  /** Facing nodes: the opener raises (vsRaise) / jams (vsJam) less than PF_RARE of hands. */
+  /** Facing nodes: the opener raises (vsRaise) / jams (vsJam) less than RARE_NODE of hands. */
   rare: boolean;
   /** Share of hands (0..1) the opener raises / jams (facing nodes; RFI: the hero's raise + all-in). */
   openerFreq: number;
@@ -122,25 +110,21 @@ function roundRow(vals: number[]): number[] {
 }
 
 /**
- * P(the responders strictly between the opener and the hero all fold | the opener holds h), per class, from their
- * strategies at the node kind (card removal opener ↔ each responder, as the solver).
+ * The opener's range reaching each responder seat j at a facing node kind (index = seat; null for j ≤ the opener): his
+ * raise / jam frequency × P(the responders between him and j all fold | he holds h), from their strategies at that node
+ * kind (card removal opener ↔ each responder, as the solver). The fold-through product is built seat by seat.
  */
-function foldThrough(m: TieEquityMatrix, res: PreflopOpenerResult, node: PreflopNode): Float64Array {
-  const out = new Float64Array(N).fill(1);
-  for (let d = node.opener + 1; d < node.hero; d++) {
-    const s = (node.kind === 'vsRaise' ? res.vsRaise : res.vsJam)[d];
-    if (!s) continue;
-    for (let h = 0; h < N; h++) out[h] *= callProb(m, h, s.freq[0]);
-  }
-  return out;
-}
-
-/** The opener's range reaching the hero at a facing node: his raise / jam frequency × P(everyone between folds). */
-export function openerRange(m: TieEquityMatrix | null, res: PreflopOpenerResult, node: PreflopNode): number[] {
-  const a = res.open.actions.indexOf(node.kind === 'vsJam' ? 'allin' : 'raise');
+export function openerRanges(m: TieEquityMatrix, res: PreflopOpenerResult, kind: 'vsRaise' | 'vsJam'): (number[] | null)[] {
+  const a = res.open.actions.indexOf(kind === 'vsJam' ? 'allin' : 'raise');
   const f = a >= 0 ? res.open.freq[a] : new Float64Array(N);
-  const through = m && node.hero > node.opener + 1 ? foldThrough(m, res, node) : null;
-  return Array.from(f, (x, h) => x * (through ? through[h] : 1));
+  const through = new Float64Array(N).fill(1);
+  return Array.from({ length: res.n }, (_, j) => {
+    if (j <= res.k) return null;
+    const range = Array.from(f, (x, h) => x * through[h]);
+    const s = res[kind][j];
+    if (s && j < res.n - 1) for (let h = 0; h < N; h++) through[h] *= callProb(m, h, s.freq[0]);
+    return range;
+  });
 }
 
 /** All-in equity of each class vs a range (weight per class), card removal included; NaN when the range is empty. */
@@ -154,18 +138,12 @@ export interface PreflopEquities { vsRaise: (number[] | null)[]; vsJam: (number[
  * the result, so the page does not load the equity matrix.
  */
 export function preflopEquities(m: TieEquityMatrix, res: PreflopOpenerResult): PreflopEquities {
-  const of = (kind: 'vsRaise' | 'vsJam') => Array.from({ length: res.n }, (_, j) => {
-    const node: PreflopNode = { kind, hero: j, opener: res.k };
-    return j > res.k && nodeSolution(res, node) ? equityVs(m, openerRange(m, res, node)) : null;
-  });
+  const of = (kind: 'vsRaise' | 'vsJam') => openerRanges(m, res, kind).map((range, j) => (range && res[kind][j] ? equityVs(m, range) : null));
   return { vsRaise: of('vsRaise'), vsJam: of('vsJam') };
 }
 
-/**
- * The node report of a solved sub-game. Equities vs the opener's range: from `m` when given, else from `eqs`
- * (preflopEquities sent by the worker); none without either.
- */
-export function preflopReport(m: TieEquityMatrix | null, res: PreflopOpenerResult, node: PreflopNode, eqs?: PreflopEquities): PreflopReport {
+/** The node report of a solved sub-game; equities vs the opener's range from `eqs` (preflopEquities, sent by the worker). */
+export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?: PreflopEquities): PreflopReport {
   const sol = nodeSolution(res, node);
   if (!sol) throw new Error('Tình huống không có trong lời giải');
   const nA = sol.actions.length;
@@ -195,11 +173,11 @@ export function preflopReport(m: TieEquityMatrix | null, res: PreflopOpenerResul
   } else {
     const a = res.open.actions.indexOf(node.kind === 'vsJam' ? 'allin' : 'raise');
     openerFreq = a >= 0 ? rangeWeight(res.open.freq[a]) : 0;
-    equityVsOpener = m ? equityVs(m, openerRange(m, res, node)) : (eqs?.[node.kind][node.hero] ?? null);
+    equityVsOpener = eqs?.[node.kind][node.hero] ?? null;
   }
   return {
     node, labels: res.labels, stackBb: res.stackBb, actions: sol.actions, sizes: sol.sizes, freq, evVsFold, best, summary, mixed,
-    equityVsOpener, rare: node.kind !== 'rfi' && openerFreq < PF_RARE, openerFreq,
+    equityVsOpener, rare: node.kind !== 'rfi' && openerFreq < RARE_NODE, openerFreq,
     openSize: res.open.sizes[res.open.actions.indexOf('raise')] ?? NaN, openerAllIn: res.open.sizes[res.open.actions.indexOf('allin')],
     exploitability: res.exploitability, iterations: res.iterations, converged: res.converged, target: res.target,
   };
@@ -246,8 +224,4 @@ export function summaryText(r: Pick<PreflopReport, 'node' | 'summary' | 'mixed'>
 export const shownEv = (x: number): number => +x.toFixed(2) || 0;
 
 /** EV difference in bb with an explicit sign ("+0.52bb", "−1.20bb", "+0.00bb" for anything that rounds to 0). */
-export const fmtEvBb = (x: number): string => {
-  if (!Number.isFinite(x)) return '—';
-  const r = shownEv(x);
-  return `${r < 0 ? '−' : '+'}${Math.abs(r).toFixed(2)}bb`;
-};
+export const fmtEvBb = (x: number): string => (Number.isFinite(x) ? `${signed(x, 2, { forceSign: true })}bb` : '—');

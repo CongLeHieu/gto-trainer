@@ -153,8 +153,7 @@ export const inPosition = (n: number, k: number, j: number): boolean => postflop
  * each responder j (3× the open in position, 4× out of position, rounded to 0.5bb; null for j ≤ k or when it exceeds a
  * third of the effective live stack) and every seat's all-in (its live stack).
  */
-export function preflopSizes(g: PreflopGame, k: number): { open: number; threeBet: (number | null)[]; allIn: number[] } {
-  const { live } = posts(multiGame(g));
+export function preflopSizes(g: PreflopGame, k: number, { live } = posts(multiGame(g))): { open: number; threeBet: (number | null)[]; allIn: number[] } {
   const open = g.n >= 3 && k === g.n - 2 ? g.openBb + 1 : g.openBb;
   const threeBet = live.map((_, j) => {
     if (j <= k) return null;
@@ -208,21 +207,28 @@ export const PF_TERMINALS: PfTerminal[] = [
   'responderJamFold', 'responderJamShowdown',
 ];
 
+/** What terminalStacks needs of opener k's sub-game, computed once per solve: chip game, posts and sizes. */
+interface TerminalCtx { mg: ChipGame; pg: ReturnType<typeof posts>; sz: ReturnType<typeof preflopSizes> }
+function terminalCtx(g: PreflopGame, k: number): TerminalCtx {
+  const mg = multiGame(g);
+  const pg = posts(mg);
+  return { mg, pg, sz: preflopSizes(g, k, pg) };
+}
+
 /**
  * Final stacks (bb, every seat) at a terminal of opener k's sub-game with responder j (ignored for the steals).
  * `outcome`: showdowns: 'k' | 'j' | 'tie' (winner); called pots ('srp', 'threeBetPot'): k's share of the pot (0..1).
  * Uncontested pots: the winner takes back his own chips plus everything else posted. Folded seats keep stack − ante −
- * blind. Showdowns / steals: pushfoldMulti's accounting (excess of a bigger stack returned).
+ * blind. Showdowns / steals: pushfoldMulti's accounting (excess of a bigger stack returned). `ctx`: terminalCtx(g, k).
  */
-export function terminalStacks(g: PreflopGame, k: number, j: number, t: PfTerminal, outcome: 'k' | 'j' | 'tie' | number = 'k'): number[] {
-  const mg = multiGame(g);
-  const pg = posts(mg);
+export function terminalStacks(
+  g: PreflopGame, k: number, j: number, t: PfTerminal, outcome: 'k' | 'j' | 'tie' | number = 'k', { mg, pg, sz }: TerminalCtx = terminalCtx(g, k),
+): number[] {
   const { blind, ante, live } = pg;
   if (t === 'openJamSteal' || t === 'raiseSteal') return stealStacks(mg, k, pg);
   if (t === 'openJamShowdown' || t === 'fourBetJamShowdown' || t === 'responderJamShowdown') {
     return outcome === 'tie' ? tieStacks(mg, k, j, pg) : showdownStacks(mg, k, j, outcome === 'j' ? j : k, pg);
   }
-  const sz = preflopSizes(g, k);
   const x = sz.threeBet[j] ?? round05((inPosition(g.n, k, j) ? 3 : 4) * sz.open);
   // Dead money of a k vs j pot: every ante + the blinds of the other (folded) seats.
   let dead = 0;
@@ -358,11 +364,7 @@ interface Branch {
  */
 export function solvePreflopOpener(
   m: TieEquityMatrix, g: PreflopGame, k: number,
-  opts: {
-    target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void;
-    /** Tests only: 'simultaneous' = the B-42 update order (both sides against σ_t), kept to prove the F-6 speedups. */
-    updates?: 'alternating' | 'simultaneous';
-  } = {},
+  opts: { target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void } = {},
 ): PreflopOpenerResult {
   const errors = preflopGameErrors(g);
   if (!(Number.isInteger(k) && k >= 0 && k <= g.n - 2)) errors.push('Vị trí người open không hợp lệ');
@@ -373,12 +375,14 @@ export function solvePreflopOpener(
   const allowRaise = g.allowRaise !== false;
   const rm = model(g);
   const { w, wWin, wTie, invRowW } = matrixTables(m);
-  const sz = preflopSizes(g, k);
-  const { live, blind } = posts(multiGame(g));
+  const ctx = terminalCtx(g, k);
+  const { sz } = ctx;
+  const { live, blind } = ctx.pg;
   const o = sz.open;
   const nc = n - 1 - k;
   const foldK = live[k] - blind[k]; // a folded opener keeps stack − ante − blind
-  const steal = terminalStacks(g, k, k, 'openJamSteal');
+  const ts = (j: number, t: PfTerminal, outcome?: 'k' | 'j' | 'tie' | number) => terminalStacks(g, k, j, t, outcome, ctx);
+  const steal = ts(k, 'openJamSteal');
   const stealK = steal[k];
 
   // --- Per responder constants and share tables (the SRP table only for a responder who may flat)
@@ -388,12 +392,11 @@ export function solvePreflopOpener(
     const j = k + 1 + c;
     const ip = inPosition(n, k, j);
     const tb = allowRaise ? sz.threeBet[j] : null;
-    const sd = (who: 'k' | 'j' | 'tie') => terminalStacks(g, k, j, 'openJamShowdown', who);
-    const sk = sd('k'), sj = sd('j'), st = sd('tie');
-    const s0 = terminalStacks(g, k, j, 'srp', 0), s1 = terminalStacks(g, k, j, 'srp', 1);
-    const t0 = terminalStacks(g, k, j, 'threeBetPot', 0), t1 = terminalStacks(g, k, j, 'threeBetPot', 1);
-    const tf = terminalStacks(g, k, j, 'threeBetFold');
-    const ff = terminalStacks(g, k, j, 'fourBetJamFold');
+    const sk = ts(j, 'openJamShowdown', 'k'), sj = ts(j, 'openJamShowdown', 'j'), st = ts(j, 'openJamShowdown', 'tie');
+    const s0 = ts(j, 'srp', 0), s1 = ts(j, 'srp', 1);
+    const t0 = ts(j, 'threeBetPot', 0), t1 = ts(j, 'threeBetPot', 1);
+    const tf = ts(j, 'threeBetFold');
+    const ff = ts(j, 'fourBetJamFold');
     const E = Math.min(live[k], live[j]);
     const tables = (inv: number, pot: number) => {
       const depth = sprDepth(rm, E - inv, pot);
@@ -434,7 +437,9 @@ export function solvePreflopOpener(
   const RJ = new Float64Array((nc + 1) * N); // P(action reaches responder c | k holds h), open-jam branch
   const RR = new Float64Array((nc + 1) * N); // same, raise branch
   const aJ = Array.from({ length: nc }, () => new Float64Array(N * 3)); // [a, b, t] per h, vs open jam calls
-  const raiseSum = Array.from({ length: nc }, () => new Float64Array(N)); // srp part (unscaled)
+  // Opener's raise value per responder c (unscaled): the SRP part and the part of his later infosets (vs 3-bet, vs jam).
+  const srpPart = Array.from({ length: nc }, () => new Float64Array(N));
+  const laterPart = Array.from({ length: nc }, () => new Float64Array(N));
   const nonfoldR = Array.from({ length: nc }, () => new Float64Array(N));
   const evJam = new Float64Array(N), evRaise = new Float64Array(N), brRaise = new Float64Array(N);
   const n3 = Array.from({ length: nc }, () => new Float64Array(N));
@@ -472,17 +477,17 @@ export function solvePreflopOpener(
 
   /**
    * Fills every infoset's counterfactual values for the profile `P` (cur or avg), plus the opener's root EVs
-   * (evJam / evRaise) and brRaise (raise EV with the opener's best responses at his later infosets).
+   * (evJam / evRaise) and, for the average profile (exploitability), brRaise (raise EV with the opener's best responses
+   * at his later infosets).
    */
   const evaluate = (P: 'cur' | 'avg', side: 'both' | 'opener' | 'responders' = 'both') => {
     const sg = (s: Infoset) => s[P];
-    const r0 = sg(root);
-    if (side !== 'responders') evaluateOpener(sg);
-    if (side !== 'opener') evaluateResponders(sg, r0);
+    if (side !== 'responders') evaluateOpener(sg, P === 'avg');
+    if (side !== 'opener') evaluateResponders(sg, sg(root));
   };
 
-  /** The opener's counterfactual values (root, vs 3-bet, vs responder jam) and the responders' reach RJ / RR. */
-  const evaluateOpener = (sg: (s: Infoset) => Float64Array[]) => {
+  /** The opener's counterfactual values (root, vs 3-bet, vs responder jam), the responders' reach RJ / RR and (withBr) brRaise. */
+  const evaluateOpener = (sg: (s: Infoset) => Float64Array[], withBr: boolean) => {
     // Opener side.
     for (let c = 0; c < nc; c++) {
       const b = branches[c];
@@ -496,8 +501,8 @@ export function solvePreflopOpener(
       const cf3 = vs3[c].cfv, cfRJ = vsRJ[c].cfv;
       // Call: n and Σ w·share.
       sums(vr[R_CALL], w, b.wS, null, tmp);
-      const rs = raiseSum[c], nf = nonfoldR[c];
-      for (let h = 0; h < N; h++) { rs[h] = tmp[0][h] * b.srpK0 + b.srpPot * tmp[1][h]; nf[h] = tmp[0][h]; }
+      const sp = srpPart[c], nf = nonfoldR[c];
+      for (let h = 0; h < N; h++) { sp[h] = tmp[0][h] * b.srpK0 + b.srpPot * tmp[1][h]; nf[h] = tmp[0][h]; }
       // Responder's jam over the raise: k calls (showdown) or folds.
       sums(vr[R_JAM], w, wWin, wTie, tmp);
       for (let h = 0; h < N; h++) {
@@ -525,8 +530,9 @@ export function solvePreflopOpener(
         n3[c].fill(0);
         for (const a of cf3) a.fill(0);
       }
+      const lp = laterPart[c];
       for (let h = 0; h < N; h++) {
-        rs[h] += t3[T_FOLD][h] * cf3[T_FOLD][h] + t3[T_CALL][h] * cf3[T_CALL][h] + t3[T_JAM][h] * cf3[T_JAM][h]
+        lp[h] = t3[T_FOLD][h] * cf3[T_FOLD][h] + t3[T_CALL][h] * cf3[T_CALL][h] + t3[T_JAM][h] * cf3[T_JAM][h]
           + rj[C_FOLD][h] * cfRJ[C_FOLD][h] + rj[C_CALL][h] * cfRJ[C_CALL][h];
       }
     }
@@ -544,15 +550,13 @@ export function solvePreflopOpener(
         pj *= 1 - a * inv;
         if (allowRaise) {
           const scale = pr * inv;
-          er += scale * raiseSum[c][h];
+          er += scale * (srpPart[c][h] + laterPart[c][h]);
           const cf3 = vs3[c].cfv, cfRJ = vsRJ[c].cfv;
-          let best = raiseSum[c][h];
-          // raiseSum holds the srp part + the opener's strategy at his later infosets; swap in their best responses.
-          const t3 = sg(vs3[c]), rj = sg(vsRJ[c]);
-          best -= t3[T_FOLD][h] * cf3[T_FOLD][h] + t3[T_CALL][h] * cf3[T_CALL][h] + t3[T_JAM][h] * cf3[T_JAM][h]
-            + rj[C_FOLD][h] * cfRJ[C_FOLD][h] + rj[C_CALL][h] * cfRJ[C_CALL][h];
-          best += (b.threeBet !== null ? Math.max(cf3[T_FOLD][h], cf3[T_CALL][h], cf3[T_JAM][h]) : 0) + Math.max(cfRJ[C_FOLD][h], cfRJ[C_CALL][h]);
-          br += scale * best;
+          // Best response: the SRP part + the best action at each of the opener's later infosets.
+          if (withBr) {
+            br += scale * (srpPart[c][h] + ((b.threeBet !== null ? Math.max(cf3[T_FOLD][h], cf3[T_CALL][h], cf3[T_JAM][h]) : 0)
+              + Math.max(cfRJ[C_FOLD][h], cfRJ[C_CALL][h])));
+          }
           // Scale the opener's later counterfactual values by the opponents' reach (pr / W(h)).
           for (const a3 of cf3) a3[h] *= scale;
           for (const ar of cfRJ) ar[h] *= scale;
@@ -701,27 +705,18 @@ export function solvePreflopOpener(
       accumulateAverage(vs4[c].acc, vs4[c].cur, t, vsRaise[c].cur[R_3BET]);
     }
   };
-  const alternating = opts.updates !== 'simultaneous';
   for (; t <= maxIt; t++) {
-    if (alternating) {
-      // Alternating updates (QA P3-1a R-4: 1.3–4× fewer iterations than simultaneous ones, and no more 1,500-iteration
-      // spikes at 18–19bb with classic antes): the opener against the responders' σ_t, then the responders against the
-      // opener's σ_t+1. Same cost per iteration (each half evaluates one side).
-      evaluate('cur', 'opener');
-      for (const s of openerSets) updateRegrets(s);
-      accumulateOpener(t);
-      for (const s of openerSets) regretMatch(s);
-      evaluate('cur', 'responders');
-      for (const s of responderSets) updateRegrets(s);
-      accumulateResponders(t);
-      for (const s of responderSets) regretMatch(s);
-    } else {
-      evaluate('cur');
-      for (const s of all) updateRegrets(s);
-      accumulateOpener(t);
-      accumulateResponders(t);
-      for (const s of all) regretMatch(s);
-    }
+    // Alternating updates (QA P3-1a R-4: 1.3–4× fewer iterations than simultaneous ones, and no more 1,500-iteration
+    // spikes at 18–19bb with classic antes): the opener against the responders' σ_t, then the responders against the
+    // opener's σ_t+1. Same cost per iteration (each half evaluates one side).
+    evaluate('cur', 'opener');
+    for (const s of openerSets) updateRegrets(s);
+    accumulateOpener(t);
+    for (const s of openerSets) regretMatch(s);
+    evaluate('cur', 'responders');
+    for (const s of responderSets) updateRegrets(s);
+    accumulateResponders(t);
+    for (const s of responderSets) regretMatch(s);
     if (t % CHECK_EVERY === 0 || t === maxIt) {
       average();
       evaluate('avg');

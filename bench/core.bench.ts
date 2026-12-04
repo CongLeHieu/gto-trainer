@@ -307,7 +307,7 @@ const tieMatrix = shippedTieMatrix();
   const res = solvePreflopOpener(m, g(8, 25), 0);
   const eqs = preflopEquities(m, res);
   const node = { kind: 'vsRaise' as const, hero: 7, opener: 0 }; // BB vs UTG: the widest facing node
-  record({ id: 'preflop.report.node', value: timeMs(() => preflopReport(null, res, node, eqs), 9, 2), unit: 'ms', better: 'lower', note: 'main thread: node report from a solved sub-game (BB vs UTG open, 8-max 25bb)' });
+  record({ id: 'preflop.report.node', value: timeMs(() => preflopReport(res, node, eqs), 9, 2), unit: 'ms', better: 'lower', note: 'main thread: node report from a solved sub-game (BB vs UTG open, 8-max 25bb)' });
   record({ id: 'preflop.equities.8max.utg', value: timeMs(() => preflopEquities(m, res), 5, 1), unit: 'ms', better: 'lower', note: 'worker, once per solve: equity vs the opener range for every facing node; informational' });
   const gc = (globalThis as { gc?: () => void }).gc;
   const mem = () => { const u = process.memoryUsage(); return u.heapUsed + u.arrayBuffers; };

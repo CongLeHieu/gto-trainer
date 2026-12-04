@@ -6,7 +6,7 @@ import {
   terminalStacks,
 } from '../src/lib/preflop';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { openerRange } from '../src/lib/preflopStudy';
+import { openerRanges } from '../src/lib/preflopStudy';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { rng } from '../src/lib/cards';
 import { BB_ANTE, idx, m, NO_ANTE, sum } from './helpers';
@@ -157,7 +157,7 @@ describe('preflop: accounting and share identities (§5.2)', () => {
     const call = res.vsRaise[bb]!;
     const h = idx('AKo');
     // The BTN's range reaching the BB: his raise frequency × P(the SB folds | his hand).
-    const range = openerRange(m, res, { kind: 'vsRaise', hero: bb, opener: 5 });
+    const range = openerRanges(m, res, 'vsRaise')[bb]!;
     let wt = 0, e = 0;
     for (let x = 0; x < N; x++) { const w = m.w[x * N + h] * range[x]; wt += w; e += w * (1 - m.eq[x * N + h]); }
     const s0 = terminalStacks(g, 5, bb, 'srp', 0), s1 = terminalStacks(g, 5, bb, 'srp', 1);

@@ -103,7 +103,7 @@ describe('Study preflop texts (QA P3-1a T-4 / P-8)', () => {
   });
   it('RFI title says "open (RFI)", the summary counts hand classes ("loại tay")', () => {
     const res = solvePreflopOpener(m, { n: 6, stackBb: 30, ante: { type: 'bb', amount: 1 }, openBb: 2 }, 3, { maxIterations: 30 });
-    const r = preflopReport(null, res, { kind: 'rfi', hero: 3, opener: 3 });
+    const r = preflopReport(res, { kind: 'rfi', hero: 3, opener: 3 });
     expect(nodeTitle(r)).toBe('BTN open (RFI) — 30bb — chipEV');
     expect(summaryText(r)).toMatch(/· hỗn hợp: \d+ loại tay$/);
   });

@@ -2,7 +2,7 @@
 // latest-only worker channel per view, Solve / Huỷ, the debounced automatic solve when the spot changes, and an
 // optional main-thread cache of answers. The state lives in the view's module store, so it outlives the component.
 import { useEffect, useRef } from 'react';
-import { ComputeRequest, computeLatest } from '../lib/compute';
+import { CancelLatest, ComputeRequest, computeLatest } from '../lib/compute';
 import { workerErrorMessage } from '../lib/workerError';
 
 /** The request fields a view's module store holds. */
@@ -27,9 +27,8 @@ export function latestSolver<S, R>(store: Store<S>, channel: string, cache?: { g
   let autoTimer: ReturnType<typeof setTimeout> | undefined;
   /** The key the view currently shows / wants. */
   let wantedKey = '';
-  /** Cancels the latest request (computeLatest) and whether it was sent to the worker yet. */
-  let cancelLatest: (() => void) | null = null;
-  let started = false;
+  /** Cancels the latest request (computeLatest). */
+  let cancelLatest: CancelLatest | null = null;
   /**
    * The controller shared by the requests in flight / queued since the channel was last idle: Huỷ aborts them all in
    * the worker (QA P3-1a R-1). A spot change does NOT abort (that would restart the worker and drop its caches, QA B-5
@@ -45,7 +44,6 @@ export function latestSolver<S, R>(store: Store<S>, channel: string, cache?: { g
     if (st.running?.key === key) return;
     if (!ctl || ctl.signal.aborted) ctl = new AbortController();
     store.set({ running: { key }, err: '', progress: null, cancelledKey: '' });
-    started = false;
     cancelLatest = computeLatest<R>(channel, req, ({ result, error }) => {
       ctl = null; // the channel's latest call is done: nothing else is in flight
       const shown = !cache || wantedKey === key;
@@ -53,7 +51,7 @@ export function latestSolver<S, R>(store: Store<S>, channel: string, cache?: { g
       const s = toSolved(result);
       cache?.set(key, s);
       done(shown ? { solved: s } : {});
-    }, { onProgress: (d, t) => store.set({ progress: [d, t] }), signal: ctl.signal, onStart: () => { started = true; } });
+    }, { onProgress: (d, t) => store.set({ progress: [d, t] }), signal: ctl.signal });
   }
 
   /** Huỷ: stops every request of the shared controller in the worker; the cancelled spot is not solved again automatically. */
@@ -84,10 +82,7 @@ export function latestSolver<S, R>(store: Store<S>, channel: string, cache?: { g
         if (st.solved !== hit || st.err) store.set({ solved: hit, err: '' });
         // A request for a spot the user has left that is still waiting behind another solve is dropped (it would hold
         // the worker for seconds; QA P3-1a T-3). One already running finishes and lands in the cache.
-        if (st.running && st.running.key !== key && !started) {
-          cancelLatest?.();
-          done();
-        }
+        if (st.running && st.running.key !== key && cancelLatest?.({ ifWaiting: true })) done();
         return;
       }
       if (blocked || isSolved(st) || st.running?.key === key || st.cancelledKey === key) return;
