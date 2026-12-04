@@ -1,9 +1,11 @@
 // Session aggregates line and the stats table row of the tournament drill, shared by the session panel and the history
 // table (DrillTab) and the session report (SessionReport, lazy chunk).
 import type { ReactNode } from 'react';
+import { fmtSecs } from './display';
 import { DrillStats, GRADES, GRADE_LABELS } from '../lib/drill';
 
 export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
+  const modes = modesText(s);
   return (
     <>
       <p className="small">
@@ -16,7 +18,7 @@ export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
           {s.hardN > 0 && <> · Tay khó: <b>{s.hardGoodPct.toFixed(0)}%</b> Best/Correct ({s.hardN} tay)</>}
         </p>
       )}
-      {modesText(s) && <p className="small dr-modes-stats">{modesText(s)}</p>}
+      {modes && <p className="small dr-modes-stats">{modes}</p>}
       <p className="small dr-counts">
         {GRADES.map((g) => <span key={g} className={`dr-grade dr-g-${g}`}>{GRADE_LABELS[g]} {s.counts[g]}</span>)}
       </p>
@@ -29,10 +31,9 @@ export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
  * The mean time of the timed answers is added when untimed answers (replays, no timebank) are mixed in (QA T-B R-4); the
  * EV lost to timeouts and the EV lost without them when timeouts cost EV (QA T-B P-5: the loss of a hand never played).
  */
-const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 export const modesText = (s: DrillStats): string => [
   s.mixedN > 0 && `Đúng tần suất ${s.mixedFollowed}/${s.mixedN} tay hỗn hợp`,
-  s.msN > 0 && `Thời gian TB: ${secs(s.avgMs)}${s.timedMsN > 0 && s.timedMsN < s.msN ? ` (có timebank: ${secs(s.timedAvgMs)})` : ''}`,
+  s.msN > 0 && `Thời gian TB: ${fmtSecs(s.msSum / s.msN)}${s.timedMsN > 0 && s.timedMsN < s.msN ? ` (có timebank: ${fmtSecs(s.timedMsSum / s.timedMsN)})` : ''}`,
   s.timedN > 0 && `Hết giờ: ${s.timeouts}${s.timeoutLossBb > 0
     ? ` (mất ${s.timeoutLossBb.toFixed(2)}bb; EV mất không tính hết giờ: ${Math.max(0, s.lossBb - s.timeoutLossBb).toFixed(2)}bb)` : ''}`,
 ].filter(Boolean).join(' · ');

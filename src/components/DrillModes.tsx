@@ -2,21 +2,21 @@
 // lib/drillRng.ts and lib/drillTimebank.ts): DrillTab prefetches it when the Drill view mounts and every start awaits it,
 // so it is always there when a hand is shown.
 //
-// The user's own toggles (modeStore, used under Tự chọn), the roll of a hand in its modes (its scoring is
+// The user's own toggles (modeStore, used under Tự chọn; the roll of a hand is drawn by DrillRun show, its scoring is
 // lib/drillTimebank.ts scoreModes), and the decision clock: a countdown of the hand's timebank, or a stopwatch (decision
 // time) without one. The clock starts when the hero cards are committed and pauses while the page is hidden, the
 // settings dialog is open or the drill view is unmounted. Its ticks only update timerStore, so only the timer bar
 // re-renders.
 //
-// Pause state (QA T-B R-5): the module set `pauses` is the single source of truth. The clock's Countdown mirrors it
-// (applyPauses) whenever a reason changes or a hand is shown, so the order in which DrillTab's effects (hidden, dialog)
-// and SpotView's (view) run does not matter.
+// Pause state (QA T-B R-5): the module set `pauses` is the single source of truth. The clock's Countdown only runs or
+// not (setRunning with `pauses.size === 0`) whenever a reason changes or a hand is shown, so the order in which
+// DrillTab's effects (hidden, dialog) and SpotView's (view) run does not matter.
+import { fmtSecs } from './display';
 import { moduleStore } from './moduleStore';
-import type { DealtHand } from '../lib/drill';
 import { CustomModes, DrillLevel, DrillModes, LEVEL4_TIMEBANK_S, levelModes } from '../lib/drillLevel';
-import { dealRng, drawRoll, RNG_NOTE } from '../lib/drillRng';
+import { RNG_NOTE } from '../lib/drillRng';
 import {
-  Countdown, decisionMs, DEFAULT_TIMEBANK_S, elapsed, remaining, setPause, startCountdown, TIMEBANK_CHOICES,
+  Countdown, decisionMs, DEFAULT_TIMEBANK_S, elapsed, remaining, setRunning, startCountdown, TIMEBANK_CHOICES,
 } from '../lib/drillTimebank';
 
 /** The user's own RNG / speed toggles (Tự chọn; not part of the drill config: no re-solve, apply from the next hand). */
@@ -27,24 +27,16 @@ const timerStore = moduleStore({ left: 0, total: 0, paused: false });
 /** The hand's modes at `level` (null: Tự chọn = the user's toggles). */
 export const modesAt = (level: DrillLevel | null): DrillModes => levelModes(level, modeStore.get());
 
-/**
- * Deals the hand with `deal` and, in RNG mode, draws the roll; resets the timer bar for a timed hand. `level`: a hand
- * dealt by the level / config, which RNG mode wraps in dealRng (a share of mixed classes); otherwise (a replay) `deal`
- * is used as is, so a replay always shows the replayed class (QA T-B T-1).
- */
-export function dealModes(r: Parameters<typeof dealRng>[0], modes: DrillModes, deal: () => DealtHand, level = false): { deal: DealtHand; roll?: number } {
-  if (modes.timebank) timerStore.set({ left: modes.timebank * 1000, total: modes.timebank * 1000, paused: false });
-  if (!modes.rng) return { deal: deal() };
-  return { deal: level ? dealRng(r, deal) : deal(), roll: drawRoll() };
-}
-
 // ---------------------------------------------------------------------------------------------
 // Decision clock
 // ---------------------------------------------------------------------------------------------
 
-/** Clock of the shown hand (`key`: its Prepared object); `live`: still shown and unanswered; `onTimeout`: answers it. */
-let clock: { key: object; timed: boolean; c: Countdown; live: () => boolean; onTimeout: () => void } | null = null;
-/** Active pause reasons ('hidden', 'dialog', 'view'): the single source of truth, mirrored into the clock. */
+/**
+ * Clock of the shown hand (`key`: its Prepared object); `live`: still shown and unanswered; `onTimeout`: answers it.
+ * Timed (a countdown) iff `c.total` is finite; a stopwatch otherwise.
+ */
+let clock: { key: object; c: Countdown; live: () => boolean; onTimeout: () => void } | null = null;
+/** Active pause reasons ('hidden', 'dialog', 'view'): the single source of truth; the clock runs while it is empty. */
 const pauses = new Set<string>(['view']);
 let ticker: ReturnType<typeof setInterval> | null = null;
 const TICK_MS = 100;
@@ -54,7 +46,7 @@ function stopTicker() {
   ticker = null;
 }
 
-const timing = (): boolean => !!clock && clock.timed && clock.live();
+const timing = (): boolean => !!clock && Number.isFinite(clock.c.total) && clock.live();
 
 /** Updates the timer bar and fires the timeout (DrillTab's answer guard blocks a second answer in the same tick). */
 function tick() {
@@ -75,27 +67,23 @@ function sync() {
   if (clock && timing() && clock.c.since !== null) ticker = setInterval(tick, TICK_MS);
 }
 
-/** The clock's pause reasons set to exactly `pauses`. */
-function applyPauses(now: number) {
-  if (!clock) return;
-  let c = clock.c;
-  for (const why of c.pauses) if (!pauses.has(why)) c = setPause(c, why, false, now);
-  for (const why of pauses) c = setPause(c, why, true, now);
-  clock.c = c;
-}
-
 /**
- * The hero cards of hand `key` are committed: a new clock (new hand) or back in view (same hand). Back in view, the
- * clock takes the new `live` / `onTimeout` (QA T-B R-1: the old ones belong to the unmounted view and its user).
+ * The hero cards of hand `p` are committed: a new clock (new hand; `p.modes.timebank` s, or a stopwatch without one;
+ * the timer bar starts full) or back in view (same hand). Back in view, the clock takes the new `live` / `onTimeout`
+ * (QA T-B R-1: the old ones belong to the unmounted view and its user).
  */
-export function clockShow(key: object, timebank: number | null, live: () => boolean, onTimeout: () => void) {
+export function clockShow(p: { modes: DrillModes }, live: () => boolean, onTimeout: () => void) {
   pauses.delete('view');
   const now = performance.now();
-  if (clock?.key !== key) clock = { key, timed: !!timebank, c: startCountdown(timebank ? timebank * 1000 : Infinity, now, [...pauses]), live, onTimeout };
-  else {
+  if (clock?.key !== p) {
+    const tb = p.modes.timebank;
+    const total = tb ? tb * 1000 : Infinity;
+    clock = { key: p, c: startCountdown(total, now, pauses.size === 0), live, onTimeout };
+    if (tb) timerStore.set({ left: total, total, paused: false });
+  } else {
     clock.live = live;
     clock.onTimeout = onTimeout;
-    applyPauses(now);
+    clock.c = setRunning(clock.c, pauses.size === 0, now);
   }
   sync();
 }
@@ -103,7 +91,7 @@ export function clockShow(key: object, timebank: number | null, live: () => bool
 /** Sets / clears a pause reason (page hidden, settings dialog, drill view unmounted). */
 export function clockPause(why: string, on: boolean) {
   if (on) pauses.add(why); else pauses.delete(why);
-  applyPauses(performance.now());
+  if (clock) clock.c = setRunning(clock.c, pauses.size === 0, performance.now());
   sync();
 }
 
@@ -115,9 +103,13 @@ export function clockPause(why: string, on: boolean) {
 export function clockStop(key: object): { ms: number; expired: boolean } | undefined {
   stopTicker();
   if (clock?.key !== key) return undefined;
+  // Answered: nothing may time it out any more, and the view's callbacks are not kept.
+  clock.live = () => false;
+  clock.onTimeout = () => {};
   const now = performance.now();
   const ms = decisionMs(elapsed(clock.c, now));
-  return clock.timed ? { ms: Math.min(ms, clock.c.total), expired: remaining(clock.c, now) <= 0 } : { ms, expired: false };
+  const total = clock.c.total;
+  return Number.isFinite(total) ? { ms: Math.min(ms, total), expired: remaining(clock.c, now) <= 0 } : { ms, expired: false };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -158,7 +150,7 @@ export function TimerBar() {
     <div className="dr-timer" role="timer" aria-label={`Timebank ${Math.round(total / 1000)} giây`}>
       {/* scaleX, not width (perf T-B F-4): the bar animates on the compositor, with no layout per frame. */}
       <div className={`dr-timer-fill${frac < 0.25 ? ' low' : ''}`} style={{ transform: `scaleX(${frac.toFixed(3)})` }} />
-      <span className="small">{(left / 1000).toFixed(1)} s{paused ? ' (tạm dừng)' : ''}</span>
+      <span className="small">{fmtSecs(left)}{paused ? ' (tạm dừng)' : ''}</span>
     </div>
   );
 }

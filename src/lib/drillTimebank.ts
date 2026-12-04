@@ -11,7 +11,7 @@
 // Defaults (QA T-B P-8): Cấp 4 runs a 10 s timebank (LEVEL4_TIMEBANK_S: each hand is a new table to read); the Tự chọn
 // speed toggle keeps its own default of 8 s, its user picks 5 / 8 / 10 / 15 s.
 import { DrillAction, DrillGrade, DrillScore, GRADES, scoreDecision } from './drill';
-import { RngInfo, rngScore } from './drillRng';
+import { RngInfo, rngInfo } from './drillRng';
 import type { StudyReport } from './study';
 
 /** Timebank choices of "Chế độ tốc độ" (seconds) and its default (Cấp 4's is LEVEL4_TIMEBANK_S in drillLevel.ts). */
@@ -39,14 +39,13 @@ export function timeoutScore(r: EvReport, cls: number): DrillScore {
   return { ...s, grade: atLeast(s.grade, 'inaccuracy') };
 }
 
-/** Score of an answer in its modes ('timeout': timeoutScore), then the RNG tag (drillRng rngScore) when the hand has a roll. */
+/** Score of an answer in its modes ('timeout': timeoutScore, else scoreDecision), and the RNG tag (drillRng rngInfo) when the hand has a roll. */
 export function scoreModes(
   r: EvReport & Pick<StudyReport, 'diffBb'>, cls: number, action: DrillAction | 'timeout', roll: number | undefined,
-  score: (a: DrillAction) => DrillScore,
 ): { score: DrillScore; rng?: RngInfo } {
   const timeout = action === 'timeout';
-  const s = timeout ? timeoutScore(r, cls) : score(action);
-  return roll === undefined ? { score: s } : rngScore(r, cls, roll, s, timeout);
+  const score = timeout ? timeoutScore(r, cls) : scoreDecision(r, cls, action);
+  return roll === undefined ? { score } : { score, rng: rngInfo(r, cls, roll, score, timeout) };
 }
 
 /** Decision time to store: whole ms in [0, MS_CAP] (non-finite → MS_CAP). */
@@ -54,14 +53,13 @@ export const decisionMs = (ms: number): number => (Number.isFinite(ms) ? Math.mi
 
 /**
  * A pausable countdown (times in ms from any monotonic clock). `total` Infinity = a stopwatch (decision time without a
- * timebank). `used`: running time before `since`; `since`: when it last started running, null while paused. `pauses`:
- * the active pause reasons (it runs only with none).
+ * timebank). `used`: running time before `since`; `since`: when it last started running, null while paused. Why it is
+ * paused is the caller's state (DrillModes' pause set), not the countdown's.
  */
-export interface Countdown { total: number; used: number; since: number | null; pauses: readonly string[] }
+export interface Countdown { total: number; used: number; since: number | null }
 
-/** A countdown of `total` ms, running from `now` unless `pauses` are active. */
-export const startCountdown = (total: number, now: number, pauses: readonly string[] = []): Countdown =>
-  ({ total, used: 0, since: pauses.length ? null : now, pauses: [...pauses] });
+/** A countdown of `total` ms, running from `now` (or paused when `running` is false). */
+export const startCountdown = (total: number, now: number, running = true): Countdown => ({ total, used: 0, since: running ? now : null });
 
 /** Running time so far (ms). */
 export const elapsed = (c: Countdown, now: number): number => c.used + (c.since === null ? 0 : Math.max(0, now - c.since));
@@ -69,12 +67,8 @@ export const elapsed = (c: Countdown, now: number): number => c.used + (c.since 
 /** Time left (ms, ≥ 0). */
 export const remaining = (c: Countdown, now: number): number => Math.max(0, c.total - elapsed(c, now));
 
-/** The countdown with pause reason `why` set (on) or cleared (off); it runs while no reason is set. */
-export function setPause(c: Countdown, why: string, on: boolean, now: number): Countdown {
-  const has = c.pauses.includes(why);
-  if (has === on) return c;
-  const pauses = on ? [...c.pauses, why] : c.pauses.filter((p) => p !== why);
-  if (pauses.length && c.since !== null) return { ...c, used: elapsed(c, now), since: null, pauses };
-  if (!pauses.length && c.since === null) return { ...c, since: now, pauses };
-  return { ...c, pauses };
+/** The countdown running or paused from `now` (the same object when it already is). */
+export function setRunning(c: Countdown, running: boolean, now: number): Countdown {
+  if (running === (c.since !== null)) return c;
+  return running ? { ...c, since: now } : { ...c, used: elapsed(c, now), since: null };
 }

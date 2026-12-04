@@ -8,3 +8,5 @@ export const pct = (x: number, d = 2) => `${(x * 100).toFixed(d)}%`;
 export const BF_LOCKED = 1e4;
 /** A bubble factor: "—" (undefined), "∞" (locked), "> 100", else 2 decimals. */
 export const fmtBf = (bf: number) => (Number.isNaN(bf) ? '—' : bf >= BF_LOCKED ? '∞' : bf > 100 ? '> 100' : bf.toFixed(2));
+/** A duration in ms as seconds with 1 decimal ("3.2 s"). */
+export const fmtSecs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;

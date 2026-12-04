@@ -15,7 +15,7 @@
 //
 // Honest limit (RNG_NOTE): push/fold Nash is almost pure; about half of the nodes have no mixed class, the others
 // usually 1–3, with an EV gap below 0.3bb (usually < 0.05bb). RNG trains frequency discipline, it does not win EV.
-import { DrillAction, DrillScore, GRADE_LIMITS, heroDiffBb } from './drill';
+import { actName, DrillAction, DrillScore, GRADE_LIMITS, heroDiffBb } from './drill';
 import type { StudyReport } from './study';
 import { Dealt, dealWeighted } from './trainer';
 
@@ -70,15 +70,15 @@ export function dealRng(r: MixReport, fallback: () => Dealt, rand: () => number 
 export interface RngInfo { roll: number; t: number; mixed: boolean; followed: boolean }
 
 /**
- * RNG tag of a scored answer for class `cls` with `roll` (QA T-B P-1: the score, grade included, is returned as is).
- * Mixed: followed = the action is the one the roll indicates. Pure: followed = the action is the EV-best one. `timeout`:
- * no answer was given, so it is never followed.
+ * RNG tag of an answer (`s`: its score) for class `cls` with `roll` (QA T-B P-1: the tag never changes the score).
+ * Mixed: followed = the action is the one the roll indicates. Pure: followed = the action is the EV-best one.
+ * `timeout`: no answer was given, so it is never followed.
  */
-export function rngScore(r: MixReport, cls: number, roll: number, s: DrillScore, timeout = false): { score: DrillScore; rng: RngInfo } {
+export function rngInfo(r: MixReport, cls: number, roll: number, s: Pick<DrillScore, 'action' | 'best'>, timeout = false): RngInfo {
   const t = rngThreshold(r.freq[cls]);
   const mixed = isMixed(r, cls);
   const followed = !timeout && s.action === (mixed ? rngAction(roll, t) : s.best);
-  return { score: s, rng: { roll, t, mixed, followed } };
+  return { roll, t, mixed, followed };
 }
 
 /**
@@ -88,7 +88,7 @@ export function rngScore(r: MixReport, cls: number, roll: number, s: DrillScore,
  */
 export function rngLine(x: RngInfo, word: string, timeout = false): string {
   if (!x.mixed) return PURE_LINE;
-  const act = rngAction(x.roll, x.t) === 'play' ? word : 'fold';
+  const act = actName(rngAction(x.roll, x.t), word);
   const sol = `(solver ${word} ${x.t}%)`;
   if (timeout) return `RNG ${x.roll} → lẽ ra ${act} ${sol}`;
   return x.followed ? `Đúng tần suất: RNG ${x.roll} → ${act} ${sol}` : `Sai tần suất: RNG ${x.roll} → nên ${act} ${sol}`;

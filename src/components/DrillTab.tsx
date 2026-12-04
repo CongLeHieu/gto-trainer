@@ -12,10 +12,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { User } from '@supabase/supabase-js';
 import { useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { CONTROL, TEXT_ENTRY } from './keys';
-import { dateText } from './display';
+import { dateText, fmtSecs } from './display';
 import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
 import { LazySlot } from './ErrorBoundary';
-import { lazyRetry } from './lazyRetry';
+import { lazyRetry, memoImport } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
@@ -58,8 +58,7 @@ const MiniGrid = lazyRetry(() => import('./DrillFeedback').then((m) => ({ defaul
 type Run = typeof import('./DrillRun');
 /** The run engine chunk (DrillRun, perf T-B F-3): `R` once loaded; prefetched on mount, awaited by every start. */
 let R: Run | null = null;
-let runLoad: Promise<Run> | null = null;
-const runReady = () => (runLoad ??= import('./DrillRun').then((m) => (R = m), (e) => { runLoad = null; throw e; }));
+const runReady = memoImport(() => import('./DrillRun').then((m) => (R = m)));
 const ModesRow = lazyRetry(() => runReady().then((m) => ({ default: m.ModesRow })));
 
 /**
@@ -449,18 +448,28 @@ function SessionPanel({ session, buyIns, level, replayDone, uid }: {
 function LevelProgress({ state }: { state: LevelState }) {
   const l = state.level!;
   const w = useMemo(() => windowStats(state.window), [state.window]);
-  const base = `Cấp ${l} · ${w.n}/${LEVEL_WINDOW} quyết định`;
-  const hardGood = w.hardN ? `${w.hardGoodPct.toFixed(0)}%` : '—';
-  const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-  const text = l === 1
-    ? `${base} · Best/Correct ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'} · Accuracy ${w.n ? w.accuracy.toFixed(0) : '—'}. Lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC} sau ${PROMOTE_MIN_N} quyết định.`
-    : `${base} · tay khó${l === 4 ? ' / hết giờ' : ''} ${w.hardN}: Best/Correct ${hardGood}`
-      + (l === 3 ? ` · Đúng tần suất ${w.mixedFollowed}/${w.mixedN} tay hỗn hợp · thời gian trung vị ${w.msN ? secs(w.medianMs) : '—'}` : '')
-      + (l === 4 ? ` · hết giờ ${w.timeouts}/${w.n}` : '')
-      + `.${l < MAX_LEVEL ? ` Lên cấp nếu ≥ ${PROMOTE_HARD_GOOD}% sau ${PROMOTE_HARD_MIN_N} tay khó` : ''}`
-      + (l === 3 ? `, Đúng tần suất ≥ ${PROMOTE_FOLLOW}% trên ≥ ${PROMOTE_MIXED_MIN_N} tay hỗn hợp và thời gian trung vị ≤ ${secs(PROMOTE_MEDIAN_MS)}` : '')
-      + `${l < MAX_LEVEL ? '.' : ''} Xuống cấp nếu Best/Correct trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó`
-      + (l === 4 ? ` hoặc hết giờ ≥ ${DEMOTE_TIMEOUT_PCT}% sau ${DEMOTE_TIMEOUT_MIN_N} quyết định` : '') + '.';
+  // Sentences, each "part · part · …", ended by a period: the window stats, then the promotion and demotion rules.
+  const stats = [`Cấp ${l} · ${w.n}/${LEVEL_WINDOW} quyết định`];
+  const rules: string[] = [];
+  if (l === 1) {
+    stats.push(`Best/Correct ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'}`, `Accuracy ${w.n ? w.accuracy.toFixed(0) : '—'}`);
+    rules.push(`Lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC} sau ${PROMOTE_MIN_N} quyết định`);
+  } else {
+    stats.push(`tay khó${l === 4 ? ' / hết giờ' : ''} ${w.hardN}: Best/Correct ${w.hardN ? `${w.hardGoodPct.toFixed(0)}%` : '—'}`);
+    const up = [`≥ ${PROMOTE_HARD_GOOD}% sau ${PROMOTE_HARD_MIN_N} tay khó`];
+    const down = [`Best/Correct trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó`];
+    if (l === 3) {
+      stats.push(`Đúng tần suất ${w.mixedFollowed}/${w.mixedN} tay hỗn hợp`, `thời gian trung vị ${w.msN ? fmtSecs(w.medianMs) : '—'}`);
+      up.push(`Đúng tần suất ≥ ${PROMOTE_FOLLOW}% trên ≥ ${PROMOTE_MIXED_MIN_N} tay hỗn hợp và thời gian trung vị ≤ ${fmtSecs(PROMOTE_MEDIAN_MS)}`);
+    }
+    if (l === 4) {
+      stats.push(`hết giờ ${w.timeouts}/${w.n}`);
+      down.push(`hết giờ ≥ ${DEMOTE_TIMEOUT_PCT}% sau ${DEMOTE_TIMEOUT_MIN_N} quyết định`);
+    }
+    if (l < MAX_LEVEL) rules.push(`Lên cấp nếu ${up.join(', ')}`);
+    rules.push(`Xuống cấp nếu ${down.join(' hoặc ')}`);
+  }
+  const text = [stats.join(' · '), ...rules].map((x) => `${x}.`).join(' ');
   return (
     <>
       <p className="small dr-level">

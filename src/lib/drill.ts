@@ -484,6 +484,8 @@ export interface DrillRecord {
 
 /** Action word of a node: shove (open) / call. */
 export const playWord = (node: DrillNodeType): 'shove' | 'call' => (node === 'open' ? 'shove' : 'call');
+/** Name of an action at a node whose play word is `word` (playWord): `word` or 'fold'. */
+export const actName = (a: DrillAction, word: string): string => (a === 'play' ? word : 'fold');
 
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
@@ -507,7 +509,7 @@ export function drillRecord(
       ...(level === undefined ? {} : { level }),
       ...(replay ? { replay: true as const } : {}),
       tourney: tourneyPrint(spot.settings),
-      ...(rng ? { rng: { ...rng } } : {}),
+      ...(rng ? { rng } : {}),
       ...(timeout ? { timeout: true as const } : {}),
       ...(tb === undefined ? {} : { tb }),
       ...(ms === undefined ? {} : { ms }),
@@ -576,17 +578,18 @@ export interface DrillStats {
   mixedN: number;
   mixedFollowed: number;
   /**
-   * Speed mode (T-3): decisions with a timebank, timeouts and their EV lost (bb; QA T-B P-5: the loss of the worse
-   * action recorded for a hand never played), the mean decision time (ms) over the decisions with one (NaN: none) and
-   * over the timed ones only (QA T-B R-4: replays and untimed answers are not under time pressure).
+   * Speed mode (T-3): decisions with a timebank (`tb`), timeouts and their EV lost (bb; QA T-B P-5: the loss of the
+   * worse action recorded for a hand never played); count and sum (ms) of the decision times over every decision with
+   * one and over the timed ones only (QA T-B R-4: replays and untimed answers are not under time pressure). Means are
+   * computed for display (DrillStatsLine modesText).
    */
   timedN: number;
   timeouts: number;
   timeoutLossBb: number;
   msN: number;
-  avgMs: number;
+  msSum: number;
   timedMsN: number;
-  timedAvgMs: number;
+  timedMsSum: number;
 }
 
 /** Aggregates of a list of decisions (session or history group). */
@@ -602,7 +605,7 @@ export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
       const x = sp.rng;
       if (isObject(x) && x.mixed === true) { mixedN++; if (x.followed === true) mixedFollowed++; }
       if (sp.timeout === true) { timeouts++; timeoutLossBb += r.ev_loss_bb; }
-      const timed = isNum(sp.tb) || sp.timeout === true;
+      const timed = isNum(sp.tb);
       if (timed) timedN++;
       if (isNum(sp.ms) && sp.ms >= 0) {
         msN++; msSum += sp.ms;
@@ -618,8 +621,7 @@ export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
   const goodPct = n ? (100 * (counts.best + counts.correct)) / n : 0;
   return {
     n, counts, lossBb, stakeBb, accuracy, bbPer100: n ? (lossBb / n) * 100 : 0, icmN, lossShare, goodPct, hardN, hardGood,
-    hardGoodPct: hardN ? (100 * hardGood) / hardN : 0, mixedN, mixedFollowed, timedN, timeouts, timeoutLossBb, msN, avgMs: msN ? msSum / msN : NaN,
-    timedMsN, timedAvgMs: timedMsN ? timedMsSum / timedMsN : NaN,
+    hardGoodPct: hardN ? (100 * hardGood) / hardN : 0, mixedN, mixedFollowed, timedN, timeouts, timeoutLossBb, msN, msSum, timedMsN, timedMsSum,
   };
 }
 

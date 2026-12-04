@@ -4,6 +4,12 @@ import { ComponentType, lazy, LazyExoticComponent } from 'react';
 let generation = 0;
 export const retryFailedLoads = () => { generation++; };
 
+/** `load` memoised: one call in flight or done; after a failure (rejected promise) the next call loads again. */
+export function memoImport<T>(load: () => Promise<T>): () => Promise<T> {
+  let loading: Promise<T> | null = null;
+  return () => (loading ??= load().catch((e) => { loading = null; throw e; }));
+}
+
 /**
  * React.lazy that can retry (QA B-4 R-1): React.lazy caches a failed import for good (offline, or a redeploy replaced
  * the hashed chunk). After a failure, the first render of the stable wrapper following a retryFailedLoads() (the error
@@ -14,8 +20,7 @@ export const retryFailedLoads = () => { generation++; };
  */
 export function lazyRetry<C extends ComponentType<any>>(load: () => Promise<{ default: C }>): C & { preload: () => Promise<void> } {
   let failedAt = -1;
-  let loading: Promise<{ default: C }> | null = null;
-  const get = () => (loading ??= load().catch((e) => { loading = null; throw e; }));
+  const get = memoImport(load);
   const fresh = (): LazyExoticComponent<C> => lazy(() => get().catch((e) => { failedAt = generation; throw e; }));
   let current = fresh();
   const Wrapper = ((props: any) => {

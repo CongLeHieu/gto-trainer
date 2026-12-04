@@ -4,7 +4,7 @@
 import { memo, useMemo } from 'react';
 import { RangeGrid } from './RangeGrid';
 import { pct } from './display';
-import { drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord } from '../lib/drill';
+import { actName, drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
 import { TIMEOUT_LINE } from '../lib/drillTimebank';
@@ -25,7 +25,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const { score } = a;
   const { rng, timeout } = a.record.spot;
   const word = playWord(r.node.action);
-  const chosen = score.action === 'play' ? word : 'fold';
+  const chosen = actName(score.action, word);
   const hand = HAND_CLASSES[deal.cls].label;
   const freq = r.freq[deal.cls];
   const diff = heroDiffBb(r, deal.cls);
@@ -36,7 +36,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
         <span className={`dr-grade dr-g-${score.grade}`}>{GRADE_LABELS[score.grade]}</span>{' '}
         {hand}: {timeout ? <>hết giờ, tính <b>{chosen}</b></> : <>bạn chọn <b>{chosen}</b></>};{' '}
         {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
-        {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{score.best === 'play' ? word : 'fold'}</b>
+        {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{actName(score.best, word)}</b>
         {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty)}</b></>}
       </p>
       {timeout && <p className="dr-timeout small">{TIMEOUT_LINE(chosen)}</p>}

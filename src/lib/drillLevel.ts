@@ -22,7 +22,7 @@
 // instead of resetting the state. Builds before T-B do not know levels 3–4: rolling T-B back resets those users to the
 // default Cấp 1 (Tự động on, empty window) on their next visit, and re-shipping does not restore their level.
 import {
-  DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, drillStats, GRADES, hardClasses, heroDiffBb, isGood,
+  DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, GRADES, hardClasses, heroDiffBb, isGood,
 } from './drill';
 import { isNum, isObject } from './num';
 import type { StudyReport } from './study';
@@ -72,16 +72,19 @@ export const levelLabel = (level: DrillLevel): string => LEVEL_NAME[level];
 /** Level change after an answer: direction and the new level (QA T-A R-7: the copy comes from the target level). */
 export type LevelChange = { dir: 'up' | 'down'; to: DrillLevel } | null;
 
-/** Banner of a level change (`nodes`: the running config's node types, for Cấp 2's call promise). */
+/** What a demotion to a level turns off (banner). */
+const DOWN_NOTE: Partial<Record<DrillLevel, string>> = { 1: 'luyện lại các tay rõ ràng trước đã', 2: 'tắt RNG', 3: 'tắt timebank' };
+/** What a promotion to a level adds (banner; `nodes`: the running config's node types, for Cấp 2's call promise). */
+const upNote = (to: DrillLevel, nodes: readonly DrillNodeType[]): string | undefined => ({
+  2: `tay sát ngưỡng hơn${nodes.includes('call') ? ' và có cả call vs shove' : ''}`,
+  3: 'bật chế độ RNG (tay hỗn hợp chơi theo tần suất)',
+  4: `thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay`,
+} as Partial<Record<DrillLevel, string>>)[to];
+
+/** Banner of a level change: "Lên / Xuống <name>: <what changes>." (`nodes`: the running config's node types). */
 export function levelBanner(change: NonNullable<LevelChange>, nodes: readonly DrillNodeType[]): string {
-  const name = LEVEL_NAME[change.to];
-  if (change.dir === 'down') {
-    return `Xuống ${name}${change.to === 1 ? ': luyện lại các tay rõ ràng trước đã' : change.to === 2 ? ': tắt RNG' : change.to === 3 ? ': tắt timebank' : ''}.`;
-  }
-  if (change.to === 2) return `Lên ${name}: tay sát ngưỡng hơn${nodes.includes('call') ? ' và có cả call vs shove' : ''}.`;
-  if (change.to === 3) return `Lên ${name}: bật chế độ RNG (tay hỗn hợp chơi theo tần suất).`;
-  if (change.to === 4) return `Lên ${name}: thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay.`;
-  return `Lên ${name}.`;
+  const note = change.dir === 'down' ? DOWN_NOTE[change.to] : upNote(change.to, nodes);
+  return `${change.dir === 'down' ? 'Xuống' : 'Lên'} ${LEVEL_NAME[change.to]}${note ? `: ${note}` : ''}.`;
 }
 
 /** Cấp 2: share of deals from the hard classes. */
@@ -235,24 +238,49 @@ function median(xs: number[]): number {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
+/** What levelGate and LevelProgress read from the window (windowStats). */
+export interface WindowStats {
+  /** Decisions, Best/Correct % and EV accuracy over all of them (Cấp 1's gate; same definitions as drillStats). */
+  n: number; goodPct: number; accuracy: number;
+  /** Hard-dealt decisions and timeouts (Cấp 2+'s gate), the Best/Correct ones and their %. */
+  hardN: number; hardGood: number; hardGoodPct: number;
+  timeouts: number;
+  /** Mixed hands (RNG mode) and the ones that followed the roll. */
+  mixedN: number; mixedFollowed: number;
+  /** Decisions with a decision time and its median (NaN: none). */
+  msN: number; medianMs: number;
+}
+
 /**
- * Window aggregates (same definitions as the session panel); `hardN` / `hardGood` count the entries with `h` or `t` (a
- * timeout is a hard decision for the gate), `timeouts` the ones with `t`, `mixedN` / `mixedFollowed` the ones with `f`,
- * `msN` / `medianMs` the ones with `ms`.
+ * Window aggregates. `hardN` / `hardGood` count the entries with `h` or `t` (a timeout is a hard decision for the gate),
+ * `timeouts` the ones with `t`, `mixedN` / `mixedFollowed` the ones with `f`, `msN` / `medianMs` the ones with `ms`.
+ *
+ * Followed-roll override: a mixed hand played as the roll said (`f` true) counts as GOOD here (goodPct, hardGood) even
+ * when its EV grade is Inaccuracy or worse: the mixed band (10–90%) is wider than the grader's minority-action band
+ * (25%), and the Cấp 3 gate asks the student to follow the roll (code-review T-B). EV accuracy keeps the real loss.
  */
-export function windowStats(w: readonly WindowEntry[]) {
-  // A mixed hand played as the roll said counts as good for the gate even when its EV grade is Inaccuracy: the
-  // mixed band (10–90%) is wider than the grader's minority-action band (25%), and the Cấp 3 gate asks the student to
-  // follow the roll (code-review T-B). EV accuracy still uses the real loss.
-  const s = drillStats(w.map((e) => ({
-    grade: e.f === true && !isGood(e.g) ? 'correct' as const : e.g, ev_loss_bb: e.l, stake_bb: e.s, ev_loss_icm: null,
-    spot: { hard: e.h === true || e.t === true, timeout: e.t === true, rng: e.f === undefined ? undefined : { mixed: true, followed: e.f }, ms: e.ms },
-  })));
-  return { ...s, medianMs: median(w.flatMap((e) => (e.ms === undefined ? [] : [e.ms]))) };
+export function windowStats(w: readonly WindowEntry[]): WindowStats {
+  let good = 0, lossBb = 0, stakeBb = 0, hardN = 0, hardGood = 0, timeouts = 0, mixedN = 0, mixedFollowed = 0;
+  const ms: number[] = [];
+  for (const e of w) {
+    const ok = isGood(e.g) || e.f === true; // the followed-roll override (above)
+    if (ok) good++;
+    lossBb += e.l;
+    stakeBb += e.s;
+    if (e.h === true || e.t === true) { hardN++; if (ok) hardGood++; }
+    if (e.t === true) timeouts++;
+    if (e.f !== undefined) { mixedN++; if (e.f) mixedFollowed++; }
+    if (e.ms !== undefined) ms.push(e.ms);
+  }
+  const n = w.length;
+  return {
+    n, goodPct: n ? (100 * good) / n : 0, accuracy: stakeBb > 0 ? Math.max(0, Math.min(100, 100 * (1 - lossBb / stakeBb))) : 100,
+    hardN, hardGood, hardGoodPct: hardN ? (100 * hardGood) / hardN : 0, timeouts, mixedN, mixedFollowed, msN: ms.length, medianMs: median(ms),
+  };
 }
 
 /** Cấp 3 → 4's own criteria (QA T-B P-4): "Đúng tần suất" on the mixed hands and the median decision time. */
-export function level3Ready(s: ReturnType<typeof windowStats>): boolean {
+export function level3Ready(s: WindowStats): boolean {
   return s.mixedN >= PROMOTE_MIXED_MIN_N && 100 * s.mixedFollowed >= PROMOTE_FOLLOW * s.mixedN
     && s.msN >= PROMOTE_MS_MIN_N && s.medianMs <= PROMOTE_MEDIAN_MS;
 }
