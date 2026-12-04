@@ -294,6 +294,9 @@ const tieMatrix = shippedTieMatrix();
     ['preflop.solve.9max.60bb.utg', g(9, 60), 0],
     ['preflop.solve.8max.25bb.btn', g(8, 25), 5],
     ['preflop.solve.hu.40bb', g(2, 40), 0],
+    // Perf P3-1a F-1 / F-2: the slowest sub-games of the 567-solve sweep (every table, 15–60bb, 3 ante types, every opener).
+    ['preflop.solve.9max.40bb.utg', g(9, 40), 0],
+    ['preflop.solve.hu.50bb', g(2, 50), 0],
   ];
   for (const [id, game, k] of cases) {
     const r = solvePreflopOpener(m, game, k);
@@ -312,6 +315,15 @@ const tieMatrix = shippedTieMatrix();
   solvePreflopOpener(m, g(9, 60), 0, { onProgress: () => { peak = Math.max(peak, mem()); } });
   peak = Math.max(peak, mem());
   record({ id: 'preflop.solve.peakMemory', value: (peak - base) / 2 ** 20, unit: 'MB', better: 'lower', note: 'heap + array buffers growth during the 9-max 60bb UTG solve (sampled every 10 iterations)' });
+  // Perf P3-1a F-3: the growth above includes short-lived garbage (GC timing: 8–19.5 MB run to run); the live set after a
+  // full GC every 50 iterations is what PREFLOP.md §3.3 "≤ 16 MB (typed arrays)" means.
+  if (gc) {
+    gc();
+    const base2 = mem();
+    let live = 0;
+    solvePreflopOpener(m, g(9, 60), 0, { onProgress: (it) => { if (it % 50 === 0) { gc(); live = Math.max(live, mem() - base2); } } });
+    record({ id: 'preflop.solve.liveMemory', value: live / 2 ** 20, unit: 'MB', better: 'lower', note: 'live heap + array buffers after a full GC every 50 iterations, 9-max 60bb UTG' });
+  }
 }
 
 flush(OUT);
