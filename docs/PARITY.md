@@ -6,14 +6,14 @@ Feature list below is from public descriptions/reviews; verify details before bu
 
 | Area | Capability (MTT focus) | Our item | Status |
 |---|---|---|---|
-| **Study** | Preflop solution browser for every node (RFI, vs open, vs 3bet, BvB, SB complete), by stack depth 10–100bb, antes | Phase 3 | ⬜ |
+| **Study** | Preflop solution browser for every node (RFI, vs open, vs 3bet, BvB, SB complete), by stack depth 10–100bb, antes | Phase 3: B-42 (P3-1a), B-43, B-44, B-46 | ⬜ (next: B-42 = own CFR+ preflop solver, chipEV, RFI + facing open raise / all-in at 15–60bb, postflop approximated by equity-realization factors and labelled "xấp xỉ", all-ins exact, one-responder model; vs 3bet/4bet + ICM/PKO B-44, SB limp B-46, docs/PREFLOP.md) |
 | | Strategy / Ranges / EV / Equity views, 13×13 action-mix grid, per-hand combo breakdown, hand-class filters | B-5, Phase 3–4 | 🟡 (Study tab B-5, push/fold ≤ 20bb: open shove / facing shove nodes from the tournament settings, action-mix grid, per-hand frequency + EV of each action + EV diff (bb; ICM % pool / buy-ins) + equity vs the opponent's range + P(called), range summary, pairs / suited / offsuit / broadway / Ax filters, borderline-hands list; deeper preflop nodes Phase 3, postflop Phase 4) |
-| | ICM & final-table solutions (custom stacks + payouts), chipEV vs ICM compare, bubble factors | B-2, B-3, B-5 | 🟡 (ICM calculator + bubble factors; ICM push/fold B-3; Study B-5: chipEV ↔ ICM grids side by side + diff grid + bubble factor / risk premium of the hero's all-ins; ≤ 20bb push/fold only) |
+| | ICM & final-table solutions (custom stacks + payouts), chipEV vs ICM compare, bubble factors | B-2, B-3, B-5, B-44 (preflop 15–60bb) | 🟡 (ICM calculator + bubble factors; ICM push/fold B-3; Study B-5: chipEV ↔ ICM grids side by side + diff grid + bubble factor / risk premium of the hero's all-ins; ≤ 20bb push/fold only) |
 | | PKO / bounty solutions | B-3, B-5 | 🟡 (push/fold ≤ 20bb only; Study B-5 compares with ↔ without bounty) |
 | | Postflop solutions (flop/turn/river), board texture, hand categories, draws, blockers | Phase 4 | ⬜ |
 | | Aggregated flop reports (strategy across all flops by texture) | Phase 4 | ⬜ |
 | | Custom solving in-app (own engine, WASM) incl. ICM terminal payoffs | Phase 4 | ⬜ |
-| | Pre-solved solution library for standard MTT spots (own solution factory, docs/SOURCES.md) | Solution factory (ROADMAP) | ⬜ |
+| | Pre-solved solution library for standard MTT spots (own solution factory, docs/SOURCES.md) | Solution factory (ROADMAP), B-43 | ⬜ (push/fold Nash charts shipped (B-4); preflop 15–60bb grid planned in B-43) |
 | | Node-locking (force a strategy, re-solve) | Phase 4+ | ⬜ |
 | | Range builder (build a range, compare to solution, scored) | Ranges tab → Phase 3 | 🟡 |
 | | Equity calculator | Equity tab | ✅ |

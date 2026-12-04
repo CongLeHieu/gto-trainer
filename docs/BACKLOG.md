@@ -6,11 +6,94 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 ## Next
 
-(product-manager writes the next package: Phase 3 batch 1 — preflop solver + Study for open / facing open)
+### B-42 (P3-1a) — Tournament preflop solver + Study "Preflop 15–60bb" for RFI / facing open (chipEV, approximate postflop)
+
+Design note with all formulas, numbers and data shapes: **docs/PREFLOP.md** (§ references below). Phase 3 batch 1 is
+split: 1a (this package, ~1,500 lines incl. tests) and 1b (B-43: shipped precomputed grid). Branch
+`feat/P3-1-preflop-solver`. No drills (batch 3), no ICM / bounty (batch 2).
+
+**User story.** As an MTT player with 15–60bb I open the Study tab, pick "Preflop 15–60bb", my position and stack, and
+see — for my tournament's table size, antes and open size — which hands to fold / raise / jam first in, and which to
+fold / call / 3-bet / jam facing an open from any earlier position, with the EV of every action per hand, clearly
+labelled as an approximation of postflop play.
+
+**Decisions (see PREFLOP.md).**
+- Tree per opener k (§1.3): k fold / raise o_k / all-in; responders in order fold / call / 3-bet x / all-in; opener vs
+  3-bet fold / call / 4-bet jam; 3-bettor vs jam call / fold; opener vs jam call / fold; responders vs open-jam call /
+  fold. One responder at most (first non-fold ends the action). Sizes §1.2: open = setting, SB open = setting + 1
+  (raise-only), HU SB open = setting; 3-bet 3× IP / 4× OOP, only when ≤ 1/3 of the effective stack (15bb: jam only).
+- Uniform stacks 15–60bb (validator 10–100), table sizes 2 / 6 / 7 / 8 / 9, antes from settings, **chipEV only**.
+- Called pots (§2.1): normalized realized share `e·rA / (e·rA + (1−e)·rB)`, R_IP 1.05, R_OOP 0.88, δ pair +0.02 /
+  suited +0.04 / offsuit −0.03, scaled to 0 between SPR 6 and SPR 1. Our own assumptions; sources validation-only.
+  All-in terminals exact (shipped win / tie tables, `posts` / `showdownStacks` / `tieStacks`).
+- Solver (§3.1): CFR+ per opener sub-game (chipEV sub-games are independent, §1.5), 169 classes, opener ↔ responder
+  card removal, own-reach-weighted linear averaging, exploitability every 10 iterations, target 0.002 bb per reach of
+  k, cap 2,000. On demand in the interactive worker, worker LRU of 32 sub-games; no shipped JSON in 1a.
+
+**Acceptance criteria.**
+1. `src/lib/preflop.ts` exports the API of PREFLOP.md §6; `preflopGameErrors` returns Vietnamese messages for n ∉
+   {2,6,7,8,9}, stack ∉ [10, 100], open ∉ [2, 5], bad ante; `solvePreflopOpener` throws them.
+2. Sizes follow §1.2 exactly (open / SB open / HU open / 3-bet IP vs OOP / availability rule / all-in), unit-tested at
+   15, 20, 25, 60bb, open 2 / 2.2 / 2.5, 8-max and HU.
+3. Chip conservation and share identities of §5.2 hold for all 10 terminal types (1e-9).
+4. `allowRaise: false` reproduces `solveMultiPushFold` chipEV (§5.1 tolerances) for 8-max 15bb BB ante and 6-max 12bb no
+   ante, every opener.
+5. Symmetry (§5.3): 9-max LJ ≡ 6-max UTG and 9-max CO ≡ 6-max CO with BB ante and no ante; two solves identical.
+6. Sanity bands of §5.4 pass; solver checks of §5.5 pass (converged within the cap for 8-max 25bb UTG + BTN, 9-max
+   60bb UTG, HU 40bb).
+7. Study tab: switch "Push/fold ≤ 20bb" | "Preflop 15–60bb (xấp xỉ)"; the push/fold view is unchanged (all existing
+   smoke checks pass). Preflop view per §4: settings line, stack slider 15–60 + quick buttons, node radio (Mở bài (RFI)
+   / Gặp open raise / Gặp open all-in), hero / opener selects (default hero from settings, 25bb, RFI), 169-cell
+   action-mix grid with the 4 action colours and a legend of the actions present, hand filters, detail (frequency +
+   EV vs fold per action, best action, equity vs opener range on facing nodes), range summary, exploitability footer,
+   rare-node message, progress + Huỷ.
+8. Honest labelling (§4.6): "xấp xỉ" badge on every title, "Vì sao xấp xỉ?" panel with the realization / one-caller /
+   chipEV text, ICM / bounty notice when the stage is not early / mid or the event has bounties, SB-limp notice when the
+   setting is "Limp hoặc raise".
+9. 15–20bb (§4.5): note + "Mở Study push/fold {S}bb" button that switches to the push/fold view on the matching node
+   and stack; push/fold view's > 20bb warning has "Xem Preflop 15–60bb".
+10. Switching hero between responders of the same opener, or vs raise ↔ vs all-in, triggers no new solve.
+11. Budgets of PREFLOP.md §3.3 added to `bench/budgets.json` (with `_doc` text) and met; `bundle.StudyTab.js` stays within
+    its current budget.
+12. `npx tsc -p .`, `npm test`, `npm run build`, `qa/scripts/smoke.cjs` pass.
+
+**UI notes.** New lazy component `src/components/PreflopStudy.tsx` (own chunk), pure node logic in
+`src/lib/preflopStudy.ts`, colours in `display.ts` (Fold #2b3642, Call #009E73, Raise/3-bet #E69F00, All-in #CC79A7),
+CSS classes `.pf-grid .pf-cell .pf-legend .pf-detail .pf-summary .pf-approx h3.pf-title`. Reuse `RangeGrid` layout
+helpers, `HAND_FILTERS`, `vsRange`, the focus-store hover pattern and `computeLatest` from StudyTab. All copy
+Vietnamese (strings in §4).
+
+**Poker / maths notes and assumptions.** All in PREFLOP.md §1–§2: realization numbers are our assumptions (labelled),
+one-caller bias (cold calls too wide), batch-1 truncation after 3-bets (opener: fold / call / jam only), SB raise-only,
+chipEV only (ICM mapping decided for batch 2: two-outcome pot lottery through ICM, §2.4), card removal opener ↔
+responder only.
+
+**Test plan.** `tests/p3-preflop.test.ts` (sizes, errors, accounting, share identities, push/fold parity, symmetry,
+determinism, convergence, own-reach averaging helper, sanity bands) and `tests/p3-preflop-study.test.ts` (node
+clamping from settings for every table size, report: freq rows sum to 1, EV vs fold = 0 for fold, best action, summary
+combos sum to 1326, rare flag, equity vs opener range in [0, 1]). Bench: `bench/core.bench.ts` preflop.* cases,
+`bench/app.bench.mjs` app.study.preflop.*. Smoke (`qa/scripts/smoke.cjs`, after the push/fold Study block): click
+"Preflop 15–60bb (xấp xỉ)" → `.pf-grid .pf-cell` count 169 within 60 s, title matches `/mở bài — 25bb — chipEV/` and
+`.pf-approx` has "xấp xỉ"; summary matches `/Raise [\d.]+% \([\d.]+\/1326 combo\)/`; "Gặp open raise", hero BB, opener
+BTN → title `/^BB vs BTN open 2bb — 25bb/`, legend has Call, 3-bet and All-in; hover AA → detail has a `%` and a
+`[+−-][\d.]+bb` per action and "Equity vs range open"; stack quick button 15 → legend has no "3-bet" and the
+"Mở Study push/fold 15bb" button exists; no console errors.
+
+**Out of scope.** Drills; Study nodes vs 3-bet / vs 4-bet and 4-bet-to-size (B-44); ICM, PKO, chipEV ↔ ICM (B-44);
+shipped grid (B-43); SB limp (B-46); multiway / squeeze (B-47); per-seat stacks (B-48); realization calibration
+(B-49); Ranges-tab comparison.
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |
 |---|---|---|---|---|---|
+| B-42 | P3-1a: tournament preflop solver (chipEV, realization-factor postflop, exact all-ins) + Study "Preflop 15–60bb" for RFI / facing open raise / facing open all-in, on demand (spec in Next, docs/PREFLOP.md) | feature | user plan Phase 3 batch 1 | next | 3 |
+| B-43 | P3-1b: shipped preflop grid (tables × antes × open 2/2.2/2.5 × 15–60bb) via scripts/build-preflop.mjs, lazy JSON loader, instant stack switching, poker-critic validation report (PREFLOP.md §8) | feature | PM P3-1 split | high | 3 |
+| B-44 | P3-2: 4-bet to size + 5-bet jam branches, Study nodes vs 3-bet / vs 4-bet / vs 5-bet jam, ICM + PKO terminal payoffs (pot lottery through ICM, PREFLOP.md §2.4), chipEV ↔ ICM comparison | feature | user plan Phase 3 batch 2 | high | 3 |
+| B-45 | P3-3: Trainer drills for every preflop node (Fold / Call / Raise / 3-bet / 4-bet / All-in) | feature | user plan Phase 3 batch 3 | high | 3 |
+| B-46 | Preflop: SB limp-or-raise tree (BB vs limp check / iso / jam; SB vs iso fold / call / jam), honours `open.sb` | feature | PM P3-1 (ROADMAP "SB complete") | med | 3 |
+| B-47 | Preflop: multiway (cold call + squeeze, BB overcall) beyond the one-responder model | feature | PM P3-1 | med | 3 |
+| B-48 | Preflop: per-seat stacks (final table) in the preflop solver | feature | PM P3-1 | med | 3 |
+| B-49 | Preflop: calibrate the equity-realization factors against our own postflop solver, then replace them by postflop sub-solves | feature | PM P3-1 | med | 4 |
 | T-7 | Trainer: tournament run mode (rising blinds, changing stacks, $EV) | feature | user + docs/TRAINER.md | med | 3 |
 | T-8 | Trainer: leak profile + spaced repetition + daily plan | feature | user + docs/TRAINER.md | high | 6 |
 | T-9 | Trainer: custom saved/shareable drills | feature | user + docs/TRAINER.md | med | 3 |
