@@ -406,4 +406,11 @@ describe('AC 15: universal invariants over all shipped files (open / vsRaise row
   it('the §5.4 bands hold for BB ante 1bb open 2 at 25 / 40bb (8-max-equivalent openers)', () => {
     expect(gridBandFailures(FILES, PREFLOP_GRID_ID)).toEqual([]);
   });
+  it('AC 14: the band check (build-preflop --check exit code) catches a grid outside the bands', () => {
+    // The no-ante 25bb ring file in place of the BB ante one: BB defence vs the BTN 49% < 55%.
+    const doctored = new Map(FILES);
+    doctored.set('pf-bb1-ring-o2-s25', FILES.get('pf-none-ring-o2-s25'));
+    const fails = gridBandFailures(doctored, PREFLOP_GRID_ID);
+    expect(fails.some((f) => /^25bb: BB defence vs BTN [\d.]+% outside \[55, 78\]$/.test(f))).toBe(true);
+  });
 });
