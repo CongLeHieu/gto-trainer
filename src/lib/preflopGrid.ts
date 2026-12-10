@@ -151,6 +151,8 @@ export interface DecodedOpener {
   /** Unstored rows (filled with best responses by evaluatePreflopProfile). */
   unreached: PreflopUnreached;
   iterations: number;
+  /** The build target (header). */
+  target: number;
   exploitability: number;
   decodedExploitability: number;
 }
@@ -173,7 +175,7 @@ export function decodeOpener(file: unknown, kFile: number, gridId: string = PREF
   const f = file as Partial<PreflopGridFile> | null;
   if (!f || typeof f !== 'object' || f.format !== PREFLOP_GRID_FORMAT) throw new Error('preflop grid: wrong format');
   if (f.gridId !== gridId) throw new Error(`preflop grid: gridId ${String(f.gridId)} ≠ ${gridId}`);
-  if (f.solver?.quant !== PREFLOP_GRID_QUANT) throw new Error('preflop grid: wrong quant');
+  if (f.solver?.quant !== PREFLOP_GRID_QUANT || !isNumber(f.solver.buildTarget)) throw new Error('preflop grid: wrong solver header');
   const gg = f.game;
   if (!gg || !gg.ante) throw new Error('preflop grid: no game');
   const game: PreflopGame = { n: gg.n, stackBb: gg.stackBb, ante: { type: gg.ante.type, amount: gg.ante.amount }, openBb: gg.openBb };
@@ -211,5 +213,5 @@ export function decodeOpener(file: unknown, kFile: number, gridId: string = PREF
     return units;
   });
   if (pos !== bytes.length) throw new Error('preflop grid: data too long');
-  return { game, k: kFile, profile, unreached, iterations: o.iterations, exploitability: o.exploitability, decodedExploitability: o.decodedExploitability };
+  return { game, k: kFile, profile, unreached, iterations: o.iterations, target: f.solver.buildTarget, exploitability: o.exploitability, decodedExploitability: o.decodedExploitability };
 }

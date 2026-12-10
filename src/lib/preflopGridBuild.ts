@@ -136,8 +136,8 @@ const header = (g: PreflopGame, gridId: string, fingerprint: string, openers: Pr
 });
 
 /** EVs + exploitability of a decoded opener exactly as the loader rebuilds them (best-response fill, two passes). */
-export const evaluateDecoded = (m: TieEquityMatrix, d: DecodedOpener, target = PREFLOP_BUILD_TARGET): PreflopOpenerResult =>
-  evaluatePreflopProfile(m, d.game, d.k, d.profile, d.unreached, { iterations: d.iterations, target });
+export const evaluateDecoded = (m: TieEquityMatrix, d: DecodedOpener): PreflopOpenerResult =>
+  evaluatePreflopProfile(m, d.game, d.k, d.profile, d.unreached, { iterations: d.iterations, target: d.target });
 
 /**
  * Builds one grid file (deterministic JSON string, no timestamps). Each opener is solved to the build target; the
