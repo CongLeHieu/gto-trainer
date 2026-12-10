@@ -61,11 +61,13 @@ function SignIn() {
       setOpen(false);
       if (inside) btn.current?.focus();
     };
-    // An outside click closes it; focus goes back to the button unless the click focused another control.
+    // An outside click closes it; if focus was inside, it goes back to the button (without scrolling) unless the click
+    // focused another control. Focus elsewhere (e.g. the popover reopened to show a result) is left alone.
     const onDown = (e: PointerEvent) => {
       if (el.contains(e.target as Node)) return;
+      const inside = el.contains(document.activeElement);
       setOpen(false);
-      setTimeout(() => { if (document.activeElement === document.body) btn.current?.focus(); });
+      if (inside) setTimeout(() => { if (document.activeElement === document.body) btn.current?.focus({ preventScroll: true }); });
     };
     // Focus moved (Tab) to a control outside: close without moving focus. relatedTarget is null for clicks on
     // non-focusable areas (handled by onDown) and window switches (kept open).

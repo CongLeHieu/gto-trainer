@@ -90,7 +90,8 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
     solver.solve(key, { kind: 'preflop', game, opener: node.opener }, (res) => ({ key, node, res }));
   };
   // Solved as soon as the opener sub-game changes (debounced for the stack slider); switching hero among the responders
-  // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve.
+  // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve. Exception: a BB hero with the default
+  // opener faces the BTN raise but the SB jam (B-63), so that switch changes the opener and the key.
   solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: onGrid ? 0 : 250, start: solve });
 
   const fresh = solved?.key === key;

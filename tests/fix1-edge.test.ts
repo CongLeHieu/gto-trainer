@@ -197,6 +197,23 @@ describe('B-11 edge: crash recovery corner cases', () => {
     FakeWorker.all[1].reply(2, 2);
     await expect(p).resolves.toBe(2);
   });
+
+  it('an abort whose respawn throws rejects the aborted request and fails the others (none left pending)', async () => {
+    let fail = false;
+    const { c, spawns } = client(() => { if (fail) throw new Error('no worker'); return new FakeWorker() as unknown as Worker; });
+    const ctl = new AbortController();
+    const a = c.request({ x: 1 }, { signal: ctl.signal });
+    const b = c.request({ x: 2 });
+    fail = true;
+    expect(() => ctl.abort(new Error('stop'))).not.toThrow();
+    await expect(a).rejects.toThrow('stop');
+    await expect(b).rejects.toThrow('no worker');
+    fail = false;
+    const p = c.request({ x: 3 });
+    expect(spawns()).toBe(3);
+    FakeWorker.all[1].reply(3, 3);
+    await expect(p).resolves.toBe(3);
+  });
 });
 
 const mem = () => {

@@ -15,6 +15,8 @@ export function RangesTab({ user }: { user: User | null }) {
   const [name, setName] = useState('');
 
   const refresh = () => user && listRanges().then(setSaved).catch((e) => setErr(e.message));
+  // Another account (or none): never show the previous account's list while the new one loads.
+  useEffect(() => { setSaved(null); }, [user?.id]);
   useEffect(() => { refresh(); }, [user]);
 
   const loadPreset = (p: Position) => { setPos(p); setRange([...RFI_RANGES[p]]); };

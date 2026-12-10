@@ -32,6 +32,8 @@ header nav button { flex: none; white-space: nowrap; scroll-snap-align: start; }
 /* Below the settings drawer backdrop (50), above its sticky footer (1) */
 .hdr-toast, .hdr-popover { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; width: max-content; max-width: min(100%, 24em); }
 .hdr-toast.panel { padding: 6px 10px; }
+/* Same spot: the open sign-in popover hides the toast (a sticky warning comes back when it closes) */
+.hdr-tools:has(.hdr-popover:not([hidden])) .hdr-toast { display: none; }
 .hdr-popover .row { margin: 0; flex-wrap: nowrap; }
 @media (max-width: 900px) {
   header { flex-wrap: wrap; padding: 8px 0; }

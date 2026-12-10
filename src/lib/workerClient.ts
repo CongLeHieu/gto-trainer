@@ -79,8 +79,13 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
     if (!p) return;
     pending.delete(id);
     stop();
-    for (const [pid, q] of pending) post(pid, q.req);
     p.reject(toError(reason));
+    // A fresh worker that cannot be started fails the others instead of leaving them pending forever.
+    try {
+      for (const [pid, q] of pending) post(pid, q.req);
+    } catch (e) {
+      failAll(e);
+    }
   };
 
   return {
