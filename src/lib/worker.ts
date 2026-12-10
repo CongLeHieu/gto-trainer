@@ -110,15 +110,17 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
     } else if (msg.kind === 'preflop') {
       // Own chunk (preflop.ts); lookup order (PREFLOP.md §8): worker cache → shipped grid file (B-43) → solve on demand,
       // with progress every 10 iterations as [iteration, cap].
-      const [{ solvePreflopOpener, preflopKey }, { preflopEquities }, { loadShippedPreflop }, { m }] = await Promise.all([
-        import('./preflop'), import('./preflopStudy'), import('./shippedPreflop'), getTieMatrix()]);
+      const loader = import('./shippedPreflop'); // in parallel; a failed load is handled below (falls back to solving)
+      loader.catch(() => {});
+      const [{ solvePreflopOpener, preflopKey }, { preflopEquities }, { m }] = await Promise.all([import('./preflop'), import('./preflopStudy'), getTieMatrix()]);
       const key = preflopKey(msg.game, msg.opener);
       let hit = preflopSolved.get(key);
       const cached = !!hit;
       if (!hit) {
         const t0 = performance.now();
-        // A failed fetch of the file (offline, redeploy) falls back to solving; the next request tries the file again.
-        const shippedRes = await loadShippedPreflop(m, msg.game, msg.opener).catch(() => null);
+        // A failed fetch of the loader or the file (offline, redeploy) falls back to solving; the next request tries again.
+        const shippedRes = await loader.then(({ loadShippedPreflop }) => loadShippedPreflop(m, msg.game, msg.opener))
+          .catch((e: Error) => { console.warn('shipped preflop grid not used:', e.message); return null; });
         const res = shippedRes ?? solvePreflopOpener(m, msg.game, msg.opener, { onProgress: (it, cap) => postMessage({ id: msg.id, progress: [it, cap] }) });
         preflopSolved.set(key, (hit = { res, ms: performance.now() - t0, shipped: !!shippedRes, equities: preflopEquities(m, res) }));
       }

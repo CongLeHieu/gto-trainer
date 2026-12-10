@@ -10,15 +10,9 @@ import type { TieEquityMatrix } from './chips';
 const files = import.meta.glob<GridFile>('./preflop-charts/*.json', { import: 'default' });
 const grid = new Map(Object.entries(files).map(([path, load]) => [path, lazy(() => load().then((f) => { checkGridFile(f); return f; }))]));
 
-/** Whether opener k of game g is shipped (no fetch). */
-export const isShippedPreflop = (g: PreflopGame, k: number): boolean => {
-  const src = gridSource(g, k);
-  return !!src && grid.has(`./preflop-charts/${src.file}.json`);
-};
-
 /**
- * The shipped solution of opener k of game g, null when it is not shipped. `iterations` and the convergence are those
- * of the offline solve; `exploitability` is that of the shipped (quantized) strategies in this game.
+ * The shipped solution of opener k of game g, null when it is not shipped. `iterations` is that of the offline solve;
+ * `exploitability` and `converged` (against the file's target) are those of the shipped (quantized) strategies in this game.
  */
 export async function loadShippedPreflop(m: TieEquityMatrix, g: PreflopGame, k: number): Promise<PreflopOpenerResult | null> {
   const src = gridSource(g, k);

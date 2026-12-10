@@ -7,7 +7,7 @@ import {
   checkGridFile, decodeOpener, encodeOpener, freqsOf, GridFile, gridFileName, gridGames, gridSource, GRID_QUANT, GRID_TARGET,
   quantizeRow, shiftFreqs,
 } from '../src/lib/preflopGrid';
-import { isShippedPreflop, loadShippedPreflop } from '../src/lib/shippedPreflop';
+import { loadShippedPreflop } from '../src/lib/shippedPreflop';
 import { m } from './helpers';
 
 const DIR = new URL('../src/lib/preflop-charts/', import.meta.url);
@@ -95,7 +95,6 @@ describe('B-43 grid: sources and dedup across table sizes (F-7)', () => {
     expect(gridSource({ ...game(9, 25), flats: 'all' }, 0)).toBeNull();
     expect(gridSource({ ...game(9, 25), realization: { gamma: 1 } }, 0)).toBeNull();
     expect(gridSource(game(9, 25), 8)).toBeNull();
-    expect(isShippedPreflop(game(9, 35), 0)).toBe(false);
   });
 
   it('shiftFreqs moves the responders down and keeps the opener\'s root', () => {

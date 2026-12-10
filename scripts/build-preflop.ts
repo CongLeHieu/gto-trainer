@@ -28,6 +28,11 @@ const jobs = jobsAt >= 0 ? Math.max(1, +args[jobsAt + 1] || 1) : Math.min(4, cpu
 const only = args.filter((a, i) => !a.startsWith('--') && (jobsAt < 0 || i !== jobsAt + 1));
 // Biggest files first, so the processes finish together.
 const games = gridGames().filter((g) => !only.length || only.includes(gridFileName(g))).sort((a, b) => b.n - a.n || b.stackBb - a.stackBb);
+const unknown = only.filter((name) => !games.some((g) => gridFileName(g) === name));
+if (unknown.length) {
+  console.error(`not grid files: ${unknown.join(', ')}`);
+  process.exit(1);
+}
 
 if (!only.length && jobs > 1) {
   // Parent: split the files round-robin over `jobs` child processes (each one solves its list sequentially).
