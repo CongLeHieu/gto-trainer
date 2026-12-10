@@ -67,12 +67,15 @@ export const rangePercent = (range: ArrayLike<number>): number => rangeWeight(ra
 /** The frequency error of a range token (parseFreq and an extra ':'). */
 const badFrequency = (raw: string) => new Error(`Tần suất không hợp lệ trong ${raw} (cần 0..1 hoặc 0%..100%)`);
 
+/** A plain decimal ("1", "1.", "0.5", ".5"), optionally a percentage: no sign, exponent, hex/binary/octal or Infinity (B-8). */
+const FREQ_RE = /^(\d+(\.\d*)?|\.\d+)(%?)$/;
+
 /** Frequency after ':' — a number in [0,1] ("0.5") or a percentage in [0,100] ("50%"). */
 function parseFreq(str: string, raw: string): number {
-  const pct = str.endsWith('%');
-  const body = pct ? str.slice(0, -1) : str;
-  const v = body.trim() === '' ? NaN : Number(body);
-  const f = pct ? v / 100 : v;
+  const m = FREQ_RE.exec(str);
+  if (!m) throw badFrequency(raw);
+  const v = Number(m[1]);
+  const f = m[3] ? v / 100 : v;
   if (!Number.isFinite(f) || f < 0 || f > 1) throw badFrequency(raw);
   return f;
 }
@@ -80,7 +83,7 @@ function parseFreq(str: string, raw: string): number {
 /**
  * Parse a range string like "22+, A2s+, KTs+, AJo+, KQo, 76s, A5o:0.5, 55-88".
  * ":x" sets the frequency for that token (0..1, or "50%"). Tokens may be separated by commas,
- * semicolons or spaces. Frequencies are serialized with 2 decimals by rangeToString.
+ * semicolons or spaces. Frequencies are serialized by rangeToString with 2 decimals, 4 for frequencies below 0.005.
  */
 export function parseRange(text: string): number[] {
   const range = emptyRange();
@@ -134,10 +137,19 @@ export function parseRange(text: string): number[] {
   return range;
 }
 
+/**
+ * A frequency token for rangeToString: 2 decimals, or up to 4 (floor 0.0001, trailing zeros trimmed) when 2 decimals
+ * would round a non-zero frequency to "0.00", so it survives re-import (B-7).
+ */
+function freqToString(f: number): string {
+  const two = f.toFixed(2);
+  return two !== '0.00' ? two : Math.max(f, 0.0001).toFixed(4).replace(/0+$/, '');
+}
+
 /** Serialize back to a compact list (one token per class, with frequency if < 1). */
 export function rangeToString(range: Range): string {
   return HAND_CLASSES.filter((h) => range[h.index] > 0)
     .sort((a, b) => b.hi - a.hi || b.lo - a.lo)
-    .map((h) => (range[h.index] >= 0.999 ? h.label : `${h.label}:${(+range[h.index]).toFixed(2)}`))
+    .map((h) => (range[h.index] >= 0.999 ? h.label : `${h.label}:${freqToString(+range[h.index])}`))
     .join(', ');
 }
