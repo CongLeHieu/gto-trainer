@@ -19,9 +19,18 @@ export function explainDecision(
   const { node, labels, stacks } = r;
   const hero = labels[node.hero];
   const eq = r.equity[cls];
+  const d = heroDiffBb(r, cls);
+  const tie = Number.isFinite(d) && Math.abs(d) < EV_TIE_BB;
+  // B-65(a): the verdict comes from the hand's own EV difference (the grading unit), not from equity vs break-even
+  // (measured vs the rounded villain range and averaged over every class: they can disagree by noise).
+  let tieShown = false;
   if (node.action === 'call') {
     if (Number.isFinite(r.breakEven) && Number.isFinite(eq)) {
-      out.push(`Equity của tay này vs range shove của ${labels[node.opener]}: ${pct(eq, 1)}; cần ≈ ${pct(r.breakEven, 1)} để call có lời${r.mode === 'icm' ? ' (theo ICM)' : ' (pot odds)'} → ${eq >= r.breakEven ? 'đủ' : 'không đủ'}.`);
+      const verdict = tie ? '≈ ngang EV (solver trộn call / fold)' : d > 0 ? 'đủ' : 'không đủ';
+      tieShown = tie;
+      // Equal at 1 decimal but not a tie: one more decimal so the two numbers do not read the same.
+      const dec = !tie && pct(eq, 1) === pct(r.breakEven, 1) ? 2 : 1;
+      out.push(`Equity của tay này vs range shove của ${labels[node.opener]}: ${pct(eq, dec)}; cần ≈ ${pct(r.breakEven, dec)} để call có lời${r.mode === 'icm' ? ' (theo ICM)' : ' (pot odds)'} → ${verdict}.`);
     }
   } else if (r.pCalled) {
     const pc = r.pCalled[cls];
@@ -43,7 +52,6 @@ export function explainDecision(
       out.push(`Bounty: ${hero} bị cover nên không lấy được bounty; đối thủ call rộng hơn vì bounty trên đầu ${hero}.`);
     }
   }
-  const d = heroDiffBb(r, cls);
-  if (Number.isFinite(d) && Math.abs(d) < EV_TIE_BB) out.push(`Tay này gần như hoà EV (|chênh lệch| < ${EV_TIE_BB}bb): cả hai hành động đều chấp nhận được.`);
+  if (tie && !tieShown) out.push(`Tay này gần như hoà EV (|chênh lệch| < ${EV_TIE_BB}bb): cả hai hành động đều chấp nhận được.`);
   return out;
 }
