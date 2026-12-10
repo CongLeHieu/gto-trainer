@@ -236,7 +236,9 @@ export function pctRow(f: readonly number[]): number[] {
   const raw = f.map((x) => (tot > 0 ? (x / tot) * 100 : 0));
   const out = raw.map((x) => Math.floor(x + 1e-9));
   let rest = tot > 0 ? 100 - out.reduce((a, b) => a + b, 0) : 0;
-  const order = raw.map((_, i) => i).sort((a, b) => (raw[b] - out[b]) - (raw[a] - out[a]) || raw[a] - raw[b] || a - b);
+  // Remainders compared at 1e-6: float noise (0.145 × 100 = 14.4999…) must not break a .5 / .5 tie.
+  const rem = raw.map((x, i) => Math.round((x - out[i]) * 1e6));
+  const order = raw.map((_, i) => i).sort((a, b) => rem[b] - rem[a] || raw[a] - raw[b] || a - b);
   for (let i = 0; rest > 0 && i < order.length; i++, rest--) out[order[i]]++;
   return out;
 }

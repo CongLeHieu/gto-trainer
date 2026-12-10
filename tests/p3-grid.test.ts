@@ -473,6 +473,12 @@ describe('AC 10: loader behaviour (mocked fetch)', () => {
     await svc.get(game(2, 27, CL), 0);
     await svc.prefetched();
     expect(fetched.length).toBeLessThan(7);
+    // Going back to another family answered from the worker LRU (no prefetch of its own) stops the queue too.
+    fetched.length = 0;
+    await svc.get(game(2, 30, NONE, 2.2), 0); // a new family: its queue runs
+    await svc.get(game(2, 25, NONE), 0); // the none-hu o2 answer from the LRU
+    await svc.prefetched();
+    expect(fetched.filter((x) => x.startsWith('pf-none-hu-o2.2')).length).toBeLessThan(7);
   }, 30000);
 });
 

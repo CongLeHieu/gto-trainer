@@ -1014,6 +1014,8 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
     evaluate('avg');
     const open = result(expl, iterations, target, converged).open;
     restore(snap);
+    // The responders' best responses are taken against the opener's own (restored) strategy, not the one just filled.
+    evaluate('avg');
     publishBestResponses(null, PREFLOP_DISPLAY_EPS, 'responders');
     evaluate('avg');
     const resp = result(expl, iterations, target, converged).vsRaise;

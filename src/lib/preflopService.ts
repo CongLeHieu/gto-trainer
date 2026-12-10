@@ -89,10 +89,14 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
   let prefetching: Promise<void> = Promise.resolve();
   /** Bumped by every prefetch and off-grid request: an older family's queue stops at its next file (perf F-3). */
   let generation = 0;
+  /** The family the running prefetch belongs to (its file name at stack 0). */
+  let prefetchFamily = '';
+  const familyOf = (g: PreflopGame) => preflopGridFileName({ ...g, stackBb: 0 });
   /** The other stacks of a grid family, nearest first, one after another (fetch + parse only; decoding stays per request). */
   const prefetch = (g: PreflopGame) => {
     if (saveData?.()) return;
     const gen = ++generation;
+    prefetchFamily = familyOf(g);
     const names = prefetchOrder(g.stackBb).map((s) => preflopGridFileName({ ...g, stackBb: s }));
     prefetching = (async () => {
       for (const name of names) {
@@ -102,7 +106,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     })();
   };
 
-/** From the grid file of `ref`, or null with the reason. */
+  /** The entry from the grid file of `ref`, or the reason it could not be used (PreflopGridNote). */
   async function fromGrid(c: ReturnType<typeof canonicalPreflop>, ref: NonNullable<ReturnType<typeof preflopGridRef>>): Promise<Entry | PreflopGridNote> {
     const t0 = performance.now();
     let json: unknown;
@@ -142,7 +146,8 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     };
     const hit = solved.get(key);
     const ref = preflopGridRef(game, k);
-    if (!ref) generation++; // settings off the grid: the previous family's prefetch stops too (perf F-3)
+    // Settings off the grid, or another family (also when served from the LRU): the previous family's prefetch stops (perf F-3).
+    if (!ref || familyOf(game) !== prefetchFamily) generation++;
     // A solve cached after a failed load (QA P3-1b T-4) does not stand in for the grid: the grid is tried again first.
     if (hit && !(ref && hit.gridNote === 'fetch')) return serve(hit, true);
     let note: PreflopGridNote | undefined;

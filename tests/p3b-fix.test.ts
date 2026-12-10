@@ -51,6 +51,16 @@ describe('Study helpers', () => {
     expect(pctRow([0.335, 0.33, 0.335])).toEqual([34, 33, 33]);
     expect(pctRow([1, 0, 0])).toEqual([100, 0, 0]);
     expect(pctRow([0.998, 0.002])).toEqual([100, 0]); // a live 0.2%: shown as "<1%" by the grid
+    // .5 / .5 ties go to the smaller frequency despite float noise (14.5 × 100 / 100 → 14.4999…).
+    expect(pctRow([0.145, 0.855])).toEqual([15, 85]);
+    expect(pctRow([0, 0.855, 0.145])).toEqual([0, 85, 15]);
+    expect(pctRow([0.445, 0.555])).toEqual([45, 55]);
+    for (let a = 1; a < 200; a += 2) {
+      if (a === 100) continue;
+      const row = pctRow([a / 200, (200 - a) / 200]);
+      const small = a < 100 ? 0 : 1;
+      expect(row[small]).toBe(Math.ceil(Math.min(a, 200 - a) / 2));
+    }
     for (let a = 0; a <= 200; a++) for (let b = 0; a + b <= 200; b += 7) {
       const row = pctRow([a / 200, b / 200, (200 - a - b) / 200]);
       expect(row.reduce((x, y) => x + y, 0)).toBe(100);
@@ -134,4 +144,25 @@ describe('P-4 / P-3: published strategies and shown EVs of live solves', () => {
       expect(checked).toBeGreaterThan(0);
     }, 30000);
   }
+  it('9-max no ante 40bb UTG: vs-raise EVs below 2% own 3-bet = best-response vs 4-bet continuation against the opener\'s own strategy', () => {
+    const g: PreflopGame = { n: 9, stackBb: 40, ante: NONE, openBb: 2 };
+    const r = solvePreflopOpener(m, g, 0);
+    // The responders' vs 4-bet rows as best responses to the published opener (not to the opener's display fill).
+    const pR = toProfile(r);
+    for (let j = 1; j < g.n; j++) if (r.vs4bet[j]) pR.vs4bet[j] = brRows(r.vs4bet[j]!);
+    const rR = evaluatePreflopProfile(m, g, 0, pR, null, { iterations: r.iterations, target: r.target });
+    let checked = 0;
+    for (let j = 1; j < g.n; j++) {
+      const s = r.vsRaise[j], t = rR.vsRaise[j];
+      if (!s || !t || !r.vs4bet[j]) continue;
+      const a = s.actions.indexOf('raise');
+      for (let h = 0; h < 169; h++) {
+        const f = s.freq[a][h];
+        if (!(f >= 0.005 && f < PREFLOP_DISPLAY_EPS)) continue;
+        expect(Math.abs(t.ev[a][h] - s.ev[a][h])).toBeLessThanOrEqual(0.005);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  }, 30000);
 });

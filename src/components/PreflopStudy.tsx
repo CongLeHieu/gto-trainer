@@ -62,7 +62,8 @@ const GRID_LOAD_CANCEL_MS = 1500;
 function useAfter(key: string | null, ms: number): boolean {
   const [done, setDone] = useState<string | null>(null);
   useEffect(() => {
-    if (key === null) return;
+    // Reset when the wait ends, so a later load of the same key waits `ms` again.
+    if (key === null) { setDone(null); return; }
     const t = setTimeout(() => setDone(key), ms);
     return () => clearTimeout(t);
   }, [key, ms]);
