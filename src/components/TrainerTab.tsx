@@ -138,9 +138,9 @@ function RfiDrill({ user }: { user: User | null }) {
         </p>
         <div className="hand"><Card c={spot.cards[0]} /><Card c={spot.cards[1]} /></div>
         <div className="row">
-          <button className="primary" disabled={!!answer} onClick={() => act('raise')}>Raise (R)</button>
-          <button disabled={!!answer} onClick={() => act('fold')}>Fold (F)</button>
-          {answer && <button onClick={next}>Tiếp (Space)</button>}
+          <button className="primary" disabled={!!answer} onClick={() => act('raise')}>Raise <span className="kbd">(R)</span></button>
+          <button disabled={!!answer} onClick={() => act('fold')}>Fold <span className="kbd">(F)</span></button>
+          {answer && <button onClick={next}>Tiếp <span className="kbd">(Space)</span></button>}
         </div>
         {answer && (
           <p className={answer.correct ? 'ok' : 'error'}>
