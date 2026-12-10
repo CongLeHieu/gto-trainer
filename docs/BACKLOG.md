@@ -6,342 +6,458 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 ## Next
 
-(product-manager picks the next package: candidates B-58 "Bàn của tôi", B-60/B-61 satellite + PKO defaults, B-44 Phase 3 batch 2; B-43 spec is in git history + docs/PREFLOP.md §8)
+### Package "Bàn của tôi" (feat/B-58-my-table): B-58 + B-60 + B-61 + B-65(a)
 
-### Parallel package UX-1 (fix/ux-dogfood-1) — SHIPPED (see Done)
+**Scope.**
+- **What it is:** drill on the settings' own table (B-58), with the two content fixes that share its rules: realistic satellite scenarios
+  (B-60) and honest PKO defaults (B-61). Also the B-65(a) copy fix ("cần X% → không đủ" on a tie).
+- **Chosen by the user.** The estimate is ≈ 1,400 changed lines (table at the end), above the usual ~600 for one cycle. This is
+  a deliberate exception: the three items share one node-validity rule, one dealing change and one record format, and
+  splitting them would mean touching `generateSpot`, the replay rebuild and the record format twice.
+- **B-59 (mid stage + realistic field) is NOT included.** It needs a DB check-constraint change (`drill_decisions_stage_check`),
+  level progression and copy, about +450 lines, so it would take the package near 1,900. It is the next package and can reuse
+  `drawFieldStacks` and `pushFoldNodeOk` from this one.
+- **No DB schema change.** New record data goes into the `spot` jsonb (≤ 4,000 bytes, checked).
+- **Inputs:** `qa/reports/dogfood-2026-12-10/poker-critic.md` §B-58, §B-60, §B-61, §B-65(a); `player.md` U-1, U-2, U-3, U-8, U-15.
 
-**Scope.** UX-1 contains B-50, B-51, B-52, B-53, B-54, B-55, B-56, B-57 and B-9: quick wins from the 2026-12-10 dogfood
-(`qa/reports/dogfood-2026-12-10/`).
-- **Kind of change:** UI, CSS and copy, plus error-message strings in `src/lib`.
-- **Not touched:** poker maths and the DB schema.
-- **Size:** about 800 changed lines, one developer cycle. It runs in parallel with B-43 on feat/P3-1b-preflop-grid.
-
-**Merge rules with B-43 (hard constraints).**
-- **Files UX-1 must not edit:**
-  - `src/lib/preflop*.ts`, `src/components/PreflopStudy.tsx`, `src/components/preflop.css`;
-  - `PF_COLORS` in `src/components/display.ts` (leave `display.ts` unchanged);
-  - the preflop section of `qa/scripts/smoke.cjs`.
-- **Selectors UX-1 must not change.**
-  - No new or changed rule may match the Preflop Study grid. Its cells are `button.cell.pf-cell` with `span.pf-hand`
-    and `.pf-bars > span` inside.
-  - So the base rules `.grid`, `.cell`, `.cell span` and `.cell.hl` stay as they are. New label styling goes through a
-    new class `.cell-label`.
-  - The one allowed addition is `.cell:focus-visible { outline-offset: 0 }`. It keeps every grid cell's ring exactly as
-    today under the new global focus rule.
-- **`bench/budgets.json`.**
-  - Do not edit the one-line `_doc` (B-43 edits it too).
-  - Put the UX-1 reason in a new top-level key `"_doc_ux1"`, placed after the `"budgets"` object (not next to `_doc`,
-    or the lines conflict; QA UX-1 R-4). `bench/check.mjs` reads only `.budgets`.
-  - Change only the `bundle.index.css.*` (and, if needed, `bundle.DrillRun.js.*`) lines.
-- **Expected doc conflict.** This section sits right under "## Next", which B-43 rewrites, so `docs/BACKLOG.md` will
-  conflict on merge. Resolve by keeping both: the B-43 spec, then this section. No other file is expected to conflict.
-- **Visual side effects on the Preflop view.** The global `:focus-visible` ring and `--border-input` reach its
-  buttons, selects and sliders. This is intended, and there is no file overlap. Tell the B-43 developer.
+**Where the spec departs from the poker-critic (PC) report, and why.**
+1. **Open-node rule.** PC: "effective stack ≤ 20bb" (hero ≤ 20bb *or* effective ≤ 20bb). Here: the shover's own stack must
+   also be ≤ 20bb, **except from BTN / SB** when every seat behind is ≤ 20bb.
+   - Why: the user asked for "shover ≤ 20bb". A deep stack open-shoving from UTG–CO into several players is the same
+     artefact PC measured for a 60bb UTG (82–100% shoves).
+   - BTN / SB stay allowed because the shove risks only the effective stack against one or two short blinds. This keeps PC's
+     satellite "safe seat steals from BTN / SB" node.
+2. **"All-pure" nodes.** The literal rule ("skip when the solver is ≥ 99.5% pure for every class") would skip almost every
+   push/fold node, because Nash push/fold is pure for nearly every class. It would also skip the satellite "fold AA" call
+   nodes (call 0% with every hand), which PC names as *the* satellite lesson (10 of 18 call nodes).
+   - Here: skip a node when **every class plays ≥ 99.5%** ("shove / call any two": no decision). Also skip it when **every
+     class folds ≥ 99.5% in chipEV**.
+   - **All-fold nodes under ICM are kept**, together with the premium dealing below.
+   - The skip applies only to the new generators (Bàn của tôi and the satellite scenario). The random drill is unchanged:
+     its tiny-stack all-shove spots are Cấp 1 material, and skipping them would add NO_SPOT retries and first-spot latency.
+3. **Own-average bb unit outside satellites.** PC also wants it "whenever heroChip ÷ ownAverage < 0.3". It is included: one
+   condition, and it only bites on near-locked stacks.
+4. **"Bàn PKO mẫu" (one-click sample PKO table).** It would write to the user's saved settings. It is deferred to B-76 and is
+   not needed to fix U-2 once uniform-stack PKO is off.
 
 **User stories.**
-- As a new player on a phone, I open the Trainer and see a big "Bắt đầu drill" right away. I am not given three screens
-  of settings and grading theory first.
-- After I answer, the screen shows what I chose and what was best. Space or tapping "Tiếp" always deals the next hand
-  and never flips a checkbox.
-- The session report and the ICM $EV fit on my 390px phone without sideways scrolling of the whole page.
-- Shove looks the same on every grid in the app. Red means "you were wrong" and nothing else.
+- As an MTT grinder at a final table, I enter my 8 stacks, bounties, my seat and the button in Thiết lập giải. The drill then
+  deals spots from **that exact table**: my seat, my opponents' stacks and bounties, the real payouts and players left. It tells
+  me which seats are too deep for push/fold, and why.
+- As a satellite player on the bubble, I sometimes have a big or safe stack. The drill then shows me spots where folding AA is
+  right, and reports my losses in "% of a seat", not in absurd bb numbers.
+- As a recreational player, the default PKO push/fold chart no longer tells me to shove any two cards from UTG.
+- When a hand is a coin flip for the solver, the explanation does not say "không đủ" next to a "Best" grade.
 
-#### Acceptance criteria
+#### Shared definitions (lib)
+- **`PUSH_FOLD_MAX_BB = 20`** (`src/lib/drill.ts`). It equals `MAX_BB`, but it is a separate constant: B-59 may change
+  `MAX_BB`, not this one.
+- **`pushFoldNodeOk(stacks, node): boolean`** (action-order stacks, `drill.ts`). It replaces the `openShoveOk` call sites;
+  `openShoveOk` stays exported for its tests.
+  - **call node:** `stacks[opener] ≤ 20`. The effective stack is then ≤ 20 too. The hero may be deeper, e.g. a safe 45bb
+    stack facing a 12bb shove.
+  - **open node:** all of these must hold:
+    - the effective stack (`effectiveStack`: min(hero, biggest stack behind)) is ≤ 20;
+    - the hero's own stack is ≤ 20, or the hero is BTN / SB (HU: the SB);
+    - for UTG–CO, the effective stack is ≤ `OPEN_SHOVE_MAX_BB` (12), as today.
+  - With stacks ≤ 20bb it gives the same answer as `openShoveOk`, so the random drill is unchanged.
+- **Degenerate node:** `isDegenerate(r)` (`study.ts`, next to `pickDrillNodes`).
+  - every class `freq ≥ 0.995` → degenerate;
+  - every class `freq ≤ 0.005` → degenerate only when `r.mode === 'chipEV'`.
+  - `pickDrillNodes(candidates, report, count, skipDegenerate = false)` also skips degenerate reports when the flag is set.
+  - The worker's `drill` request gets an optional `skipDegenerate?: boolean`, passed through.
+- **Premium dealing (B-60, also used by B-58).**
+  - `PREMIUM = {AA, KK, QQ, JJ, TT, AKs, AKo, AQs}`.
+  - `playShare(r)` = the combo-weighted play frequency at the node (as `rangeSummary.pct / 100`).
+  - When `r.mode === 'icm'` and `playShare(r) ≤ 0.05`, a hand is dealt from PREMIUM (combo-weighted) with probability
+    `PREMIUM_SHARE = 0.5`; otherwise it is dealt as today.
+  - Applies to Tự chọn and Cấp 2–4. Not Cấp 1, which deals clear hands only, and not replays.
+  - A premium-dealt hand has `deal.hard = true` and its record gets `spot.prem = true`.
+- **`drawFieldStacks(n, avg, rand, lo = MIN_BB, hi = 80)`:** log-normal around `avg` (σ 0.6, mean-preserving), clamped to
+  [lo, hi], rounded to 0.5bb. Used for the other seats in satellite spots; B-59 reuses it.
+- **`bountyMean`** moves to `src/lib/tournament.ts`. `drill.ts` re-exports it, so the existing imports and tests keep working.
 
-**B-50 Mobile overflow (D-4, U-6a/b).**
-1. At 390×844 (`isMobile`, `hasTouch`), `document.documentElement.scrollWidth ≤ 390` on every tab. This includes the
-   Trainer with the session report open and ≥ 3 mistakes listed, and the ICM tab with default settings.
-   - Fix: `@media (max-width: 860px) { .two-col { grid-template-columns: minmax(0, 1fr); } }`.
-2. Session report "N lỗi nặng nhất" at ≤ 560px is a stacked card list, one block per mistake.
-   - Line 1: "# · hand · position · situation · stack · stage".
-   - Line 2: "chose → best · grade chip · EV lost".
-   - All 9 fields stay present as text, and the table has no horizontal scroll (`scrollWidth ≤ clientWidth`).
-   - CSS only (`display: block` / flex rows, `thead` visually hidden). Desktop is unchanged.
-3. ICM tab at 390×844 with default settings (GG PKO 8-max, so the bounty column shows, table scrolled to 0):
-   - The "$EV (% pool)" header cell and the hero row's `td.eqc` are fully inside the viewport (`getBoundingClientRect().right ≤ 390`).
-   - How:
-     - merge the "Ghế" and "Bạn" columns into one cell: the radio next to the seat number, aria-label still
-       "Ghế N là bạn";
-     - at ≤ 560px, narrower number inputs (≈ 4.5em) and 4px cell padding;
-     - if it still does not fit, hide "% chip" at ≤ 560px.
-   - Keep the order of the `td.numc` cells, because `qa/scripts/b2-*.cjs` index them: % chip, $EV %, $EV buy-in,
-     cash now, to head. Fix the field-group rows (`tr.muted`) `colSpan` for the merged column.
-   - Below 560px, a muted hint "Kéo ngang để xem thêm cột →" sits under the table.
+#### Acceptance criteria: B-58 "Bàn của tôi"
 
-**B-51 Drill focus and answer marking (U-5, D-6).**
-1. After an answer (click, S / C / F key, or timeout), focus moves to "Tiếp" with `focus({ preventScroll: true })`.
-   - Exceptions: focus stays put when it is in a text-entry field (`TEXT_ENTRY`) or the settings dialog is open.
-2. U-5 regression:
-   - open Cấu hình mid-drill and click "Chế độ tốc độ" (focus on the checkbox);
-   - answer with F, then press Space;
-   - exactly one new hand is dealt and the checkbox state is unchanged.
-3. Click "Bắt đầu drill" and wait for the hand. Space then does not re-deal: same cards, no "Đang giải" status, and
-   the session count is unchanged. S / F still answer.
-   - How: when a hand is shown and focus is on the start / "Chia lại" button, on `body`, or inside the previous
-     `.dr-spot`, focus the `.dr-spot` container.
-   - The container gets `tabIndex={-1}` and `aria-label="Tình huống"`, with no visible ring.
-   - A deliberate Tab back to "Chia lại" + Space still re-deals (native activation).
-4. After an answer:
-   - The chosen action button has `aria-pressed="true"`, class `dr-chosen`, full opacity (still disabled), and a 2px
-     outline in the grade colour: `--good` (Best / Correct), `--warn` (Inaccuracy), `--bad` (Mistake / Blunder).
-   - The other action button has `aria-pressed="false"`.
-   - The best action's button contains the text badge "✓ tốt nhất". It is on the same button when chosen = best.
-   - A timeout marks the action it was scored as.
-5. "Tiếp (Space)" is the `primary` button after the answer. Shove / Call are action-coloured (B-55), not `primary`,
-   and carry the class `dr-play`.
-6. The existing keyboard behaviour holds: b6-tester "Space on focused Tiếp advances once", ta-tester AC9 (Space deals
-   with the report open), "Space before answering does nothing", "second F after answer ignored".
+**Config and plan (lib).**
+1. **Config fields.** `DrillConfig` gains `source: 'random' | 'table'` and `rotate: boolean`.
+   - `defaultDrillConfig(s)`: `source = hasSeatStacks(s) ? 'table' : 'random'`, `rotate = false`.
+   - Table mode defaults to `pko = hasBounty(s.eventType)`, at every stage: with real stacks the "early PKO" problem does not
+     apply.
+   - A replay's config uses `source: 'random'` unless the record is a table record (AC 9).
+2. **The plan.** A new pure module `src/lib/drillTable.ts` exports
+   `tablePlan(settings, config, turn = 0): TablePlan`. It holds:
+   - `settings`: the settings of this turn. The button is `((buttonSeat − 1 + turn) mod n) + 1` when `config.rotate`, else
+     the settings' button. Hero seat, stacks, bounties, stage, players left, average stack and payouts are unchanged.
+   - `game`: built by `gameFromSettings(settings, { mode, stackSource: 'settings', uniformBb: stacks[0], pko })`.
+     - `mode = tableMode(config, settings)`: config `chipEV` / `icm`. With `auto`: chipEV when the settings stage is
+       `early` or `mid`, else ICM. This follows PC "ICM from the bubble on"; the mid-stage ICM question is B-59.
+     - `pko = config.pko && hasBounty(eventType)`.
+   - `hero`: the hero's position, from `seats.indexOf(heroSeat)`.
+   - `nodes`: the drillable nodes, in action order.
+     - The hero's open node, if `'open'` is enabled, the hero is not the BB, and `pushFoldNodeOk` holds.
+     - A call node vs each earlier position whose `pushFoldNodeOk` holds, if `'call'` is enabled.
+   - `skipped: { seat, pos, stack, reason: 'deep' | 'heroDeep' | 'openDepth' }[]`: one entry per shover it excludes.
+     - `deep`: the shover is > 20bb.
+     - `heroDeep`: the hero's open is excluded because the hero is > 20bb at UTG–CO, or the effective stack is > 20bb.
+     - `openDepth`: UTG–CO with effective stack > 12bb.
+   - `errors: string[]` (Vietnamese).
+     - No per-seat stacks: "Bàn của tôi cần stack từng ghế trong Thiết lập giải".
+     - The settings / game errors, e.g. a stack over 100bb: "Stack trên 100bb (ghế N): push/fold không mô hình hoá được".
+     - No drillable node: "Bàn này không có tình huống push/fold (người shove ≤ 20bb) cho ghế của bạn", plus
+       "— thử bật Xoay button" when `rotate` is off.
+3. **U-1 fixture** (unit test).
+   - Settings: FT, 8-max, GG PKO; stacks `45, 12, 28, 8, 60, 19, 33, 15`; bounties `3, 1, 2, 1, 5, 1.5, 2, 1`; hero 4;
+     button 2.
+   - Positions: UTG = s5 60, UTG+1 = s6 19, LJ = s7 33, HJ = s8 15, CO = s1 45, BTN = s2 12, SB = s3 28, BB = s4 8 (the
+     hero).
+   - Turn 0: hero = BB (no open node). Nodes: call vs UTG+1, vs HJ, vs BTN. `skipped` = seats 5, 7, 1, 3, all `deep`.
+     - The game's stacks are `[60, 19, 33, 15, 45, 12, 28, 8]`.
+     - The game's bounty units are `[5, 1.5, 2, 1, 3, 1, 2, 1]`.
+     - `game.mode` is `'icm'`, and `game.payouts.length === 8` (players left 8).
+   - Turn 1 with `rotate`: button s3, hero = SB. Nodes: open SB (eff 8), calls vs s6, s8, s2.
+   - Turn 2: hero = BTN. Nodes: open BTN (behind: SB 60, BB 19 → eff 8), calls vs s8 and s2.
+4. **Open-rule fixture** (unit test, 6-max stacks in action order).
+   - `[15, 30, 20, 45, 12, 8]`, hero BTN 45bb (behind: 12, 8): open allowed (BTN exception, eff 12).
+   - Hero CO at 20bb with the BTN 45bb behind: eff 20 > 12, so excluded (`openDepth`).
+   - The same table with the CO at 30bb: the CO's open is excluded (`heroDeep`).
+   - Hero UTG at 15bb: excluded (`openDepth`, eff 15 > 12).
+5. **Spot generation.** `generateTableSpot(settings, config, turn, rand)` returns a `DrillSpot`:
+   - `candidates` = `plan.nodes` shuffled by `rand`;
+   - `stage = drillStageOf(settings.stage)`;
+   - `labels = positionLabels(n)`;
+   - `pool = poolInBuyIns(settings)`;
+   - extra fields: `table: { seats, stage: settings.stage, avg: settings.avgStackBb }` (seats = 1-based seat per position).
+   - It throws `DrillSetupError(plan.errors[0], false)` when the plan has errors.
+   - The node type is not drawn: both enabled types are mixed through the shuffled candidates.
 
-**B-52 Drill landing (D-2, U-13 part).**
-1. Fresh profile at 1440×900 and 1280×800: the "Bắt đầu drill" button is fully above the fold without scrolling. At
-   390×844 its top is < 844.
-2. Layout of the drill panel:
-   - the h2;
-   - **one** sentence of intro;
-   - a row with "Bắt đầu drill" (class `primary dr-start`, min-height 48px; it stays the first
-     `.drill .row button.primary`, which the b6 / ta / tb testers use) plus Độ khó and Tự động;
-   - then the Cấu hình `<details>`.
-3. Cấu hình is **closed by default**, before the first session and after it. Its summary line ("Cấu hình: Đầu giải
-   (early), 8-max, 5–15bb, chipEV…") is the collapsed state. Config errors stay visible outside the details, as today.
-4. A closed `<details className="dr-grading"><summary>Cách chấm điểm</summary>` goes under the start row. It holds:
-   - the "Bậc chấm …" paragraph (moved out of Cấu hình);
-   - the "Accuracy tính theo EV …" paragraph (moved out of the session panel).
+**Engine (DrillRun).**
 
-   The RNG / timebank note (ModesRow) and the level paragraph stay inside Cấu hình.
-5. Session panel at 0 decisions:
-   - It shows "Accuracy: —" and "EV mất: —" (no "100.0/100", no "0.0bb/100 quyết định"). From the first decision it
-     shows numbers as today.
-   - `Quyết định: 0` stays, because smoke parses `Quyết định: (\d+)`.
-   - The disabled "Báo cáo phiên" / "Phiên mới" buttons get `title="Cần ít nhất 1 quyết định"`.
+6. **The run.**
+   - With `source = 'table'`, `prepare` calls `generateTableSpot` with `turn` = a module counter. The counter is reset by
+     `start` and incremented per generated spot, only when `rotate` is on.
+   - The drill request sends `cache: true`: the same game repeats, so later spots are worker cache hits. `count` is
+     `handsPerSolve(mode)` and `skipDegenerate` is `true`.
+   - When every attempt finds nothing, the error is table-specific and has no "Thử lại": "Mọi tình huống của bàn này đều là
+     hiếm / bắt buộc call / không có quyết định (ví dụ shove mọi bài). Thử bật Xoay button hoặc đổi loại tình huống."
+   - With a fixed table and no rotation, the first attempt can only repeat the same game. So `ATTEMPTS` for a fixed table is 1
+     (no pointless re-solves); with rotation it is n.
+7. **Level.**
+   - Table hands are dealt and recorded as Tự chọn (`level: null`), whatever the stored level. The config's `hardShare`
+     and the Tự chọn RNG / speed toggles apply.
+   - The adaptive window is not touched, which is already the case for `level: null`.
+   - The stored level state is not changed.
+8. **SpotView in table mode.**
+   - Each seat shows "ghế N" under the position label (from `spot.table.seats`), its stack and, with PKO, "bounty X×".
+   - The summary line shows `STAGE_LABELS[settings.stage]`, e.g. "Bàn cuối" or "Giữa giải", instead of the drill-stage
+     label, followed by "· Bàn của tôi".
+   - Everything else is unchanged (players left / field, paid places, mode, 1× bounty in bb).
 
-**B-53 Touch (U-6c/d).**
-1. Under `(hover: none) and (pointer: coarse)`, the key hints "(S)", "(C)", "(F)", "(Space)" and "(R)" are hidden. This
-   covers the tournament drill and the old RFI trainer.
-   - Wrap each hint in `<span className="kbd">`, keeping the exact text: `Fold <span className="kbd">(F)</span>`.
-   - On desktop the hints show, and the accessible names stay identical ("Fold (F)", "Tiếp (Space)", "Shove (S)",
-     "Call (C)", "Raise (R)"); smoke selects by these names.
-2. Under `(pointer: coarse)`, the drill's Shove / Call, Fold and Tiếp buttons are ≥ 44px tall and ≥ 88px wide.
-3. At viewport width ≤ 560px, check after each newly shown hand (start, Tiếp / Space, Drill lại):
-   - the `.dr-spot` stage summary line is inside the viewport;
-   - the action buttons are fully visible at 390×844.
+**Records and replays.**
 
-   Use `scrollIntoView({ block: 'start' })` when the spot's top is above 0 or below a third of the viewport. Desktop
-   gets no programmatic scrolling.
+9. **Record format.**
+   - A table record has `stage = drillStageOf(settings.stage)`, which satisfies the DB check.
+   - New `spot` keys:
+     - `table: { stage: Stage; avg: number; seats: number[] }`;
+     - `prem?: true` (premium-dealt);
+     - `sat?: number` (satellite seats, B-60).
+   - `drillRecord` takes these from the spot / options. The 8-seat fixture record's JSON is < 1,000 bytes (test).
+   - The `level` key is `null` for table records.
+10. **Replay rebuild.** `replaySpot` rebuilds a table record from:
+    - its stacks / bounties placed back by seat (`seats`);
+    - `buttonSeat = seats[n − 3]` (HU: `seats[0]`) and `heroSeat = seats[hero]`;
+    - `stage` / `avg` from `table`, and the recorded players left / field;
+    - the current base settings for payouts and bounty structure, as today.
 
-**B-54 Contrast, focus ring, landmarks (D-5 part, D-11 part).**
-1. Red text uses `--bad-text` #ff6b6b (≥ 5.1:1 on panel and cell, docs/DESIGN-TOKENS.md):
-   - `.error`, `button.danger`, `.dr-timeout`;
-   - the Mistake / Blunder chips;
-   - negative EV cells.
+    On unchanged settings, the rebuilt `spot.game` **deep-equals** the original game (stacks, ante, bounty units, payouts,
+    field groups), and `changed` is false.
+11. **Replay validation (all records).**
+    - Stacks are accepted in (0, `MAX_STACK_BB` = 100] instead of [MIN_BB, MAX_BB], because satellite and table records now
+      hold seats above 20bb. Bounties are accepted when > 0 (the settings allow < 1).
+    - A malformed `table` (stage not in STAGES, `avg` not in 1..1000, `seats` not a permutation of 1..n) makes the record
+      non-replayable (null), never throws.
+12. **Report grouping.** `levelGroupOf` returns `'table'` for table records. `LEVEL_GROUPS` gains
+    `{ key: 'table', label: 'Bàn của tôi' }`, placed after Tự chọn. Table records are not counted under 'custom'.
 
-   `--bad` #e5484d is for fills only (timer low, feedback border).
-2. Hand labels:
-   - RangeGrid labels get the class `.cell-label`.
-   - `.cell-label` and the Study `.st-hand` / `.st-freq` sit on the dark pill from DESIGN-TOKENS.md.
-   - At 390px the minimum font size is 9px (`.cell-label`, `.st-hand`) and 8px (`.st-freq`).
-   - Nash chart cells are unchanged (B-73).
-3. `input`, `select` and `textarea` borders use `--border-input` #607084 (≥ 3:1 on panel and bg).
-4. Global ring: `:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }`.
-   - Zero specificity, so the existing cell rules win. Add `.cell:focus-visible { outline-offset: 0 }`.
-   - `.dr-spot:focus` and `.dr-report h3:focus` have no outline.
-   - Tab through the header, the drill and the drawer: every focused control has a computed `outline-width ≥ 2px`.
-5. Landmarks and labels:
-   - `<nav aria-label="Mục chính">`, and the active tab has `aria-current="page"`.
-   - A skip link "Bỏ qua tới nội dung" is the first focusable element, visible on focus, and targets
-     `<main id="main" tabIndex={-1}>`.
-   - The email input has a visually hidden `<label>` "Email", so `getByLabel('Email')` resolves.
-   - The Equity result area has `aria-live="polite"`.
+**UI (DrillTab + a lazy table panel).**
 
-**B-55 Action colours (D-1 part).**
-1. `:root` defines the Part 1 tokens of docs/DESIGN-TOKENS.md. A unit test parses `src/styles.css` and asserts that
-   `--act-fold/-call/-raise/-allin` equal `PF_COLORS` (case-insensitive).
-2. Shove / all-in uses `--act-allin`:
-   - drill mini grid (open node);
-   - Push/Fold multi and HU push grids;
-   - Study open-shove grid;
-   - Study villain grid when the villain shoves;
-   - `.dr-seat.dr-shove` border and label: 4.62:1 on cell.
+13. **The "Bàn" select.** The start row becomes:
+    [Bắt đầu drill] [Bàn: select] [Độ khó] [Tự động].
+    - The select has `aria-label="Bàn"` and two options: "Bàn ngẫu nhiên" (`random`) and "Bàn của tôi (Thiết lập giải)"
+      (`table`).
+    - It is part of the draft config, so a change while a drill runs shows "Áp dụng & chia lại".
+    - In table mode, Độ khó and Tự động are disabled, with `title="Bàn của tôi luôn chạy như Tự chọn (không tính lên/xuống
+      cấp)"`, and a muted line says the same.
+14. **No per-seat stacks.**
+    - With `source = 'table'` and `!hasSeatStacks(settings)`, "Bắt đầu drill" is disabled. A line under the start row reads
+      "Bàn của tôi cần stack từng ghế trong Thiết lập giải." followed by a link button **"Nhập stack từng ghế"**.
+    - The link opens the drawer focused on the stacks field (`openSettings('stacks')`), the Study pattern.
+    - After "Lưu", the start button is enabled with no further click. After "Huỷ", nothing changes.
+15. **Cấu hình in table mode.**
+    - **Summary:** "Cấu hình: Bàn của tôi · {STAGE_LABELS[stage]} · {n} người · bạn ghế {heroSeat} ({position}) · {ICM |
+      chipEV}{, PKO} · {k} tình huống". With `rotate`: "· xoay button" instead of the position.
+    - **Hidden controls** (they do not apply): Giai đoạn, Bàn (table size), stack range, stack distribution and the stage
+      note.
+    - **Kept:** Mô hình EV, the node checkboxes, PKO (enabled for a bounty event), the hard-hand slider and ModesRow.
+    - **New "Xoay button" checkbox**, with the hint "stack giữ nguyên, chỉ button đi một ghế mỗi tình huống". When the plan
+      has fewer than 3 nodes and rotation is off, a muted line suggests it: "Bàn này chỉ có {k} tình huống cho ghế của bạn —
+      bật Xoay button để luyện mọi vị trí."
+    - **Plan preview** (`.dr-table-plan`): one line per seat in action order, as "{position} · ghế N · {stack}bb{ · bounty
+      X×}". The hero is marked "(bạn)", and a seat in `skipped` gets "— quá sâu cho push/fold (> 20bb), không drill node
+      shove của ghế này".
+      - Under it: "Sẽ drill: open shove ở {pos}; call vs {pos} ({stack}bb), …".
+      - Honest note: "Ghế sâu hơn 20bb vẫn có trong lời giải (mô hình push/fold, xấp xỉ) nhưng không được drill khi họ
+        shove. Stack không đổi giữa các ván."
+      - When bounties are missing: "Chưa nhập bounty từng ghế: mỗi ghế dùng bounty TB ≈ {bountyMean}× (ước lượng theo số
+        người còn lại)."
+    - **Plan errors** show as `.error` lines and disable the start button.
+16. **Bundle placement.**
+    - The plan preview and the table-mode controls are a lazy component, `src/components/DrillTable.tsx`, loaded with
+      `lazyRetry` when `source = 'table'`. Its chunk shares `lib/drillTable.ts` with DrillRun.
+    - DrillTab only gets the select, the link line, the summary text and the disabled level controls. The T-B process rule
+      applies: at most +1 KB gz on DrillTab.
+17. **Drawer copy (replaces the B-56 sentence):** "ICM, solver, study và drill «Bàn của tôi» dùng toàn bộ thiết lập này;
+    drill «Bàn ngẫu nhiên» dùng định dạng, payout, ante và giai đoạn."
 
-   Call uses `--act-call`:
-   - drill mini grid (call node);
-   - Push/Fold call grids;
-   - Study call node;
-   - Study villain grid when the villain calls.
+#### Acceptance criteria: B-60 satellite scenarios
+Applies to random-drill spots when `settings.eventType === 'satellite'`, the drill stage is `bubble`, and stacks are `random`
+(the "satellite scenario"). Equal stacks and the other stages are unchanged; B-23 covers satellite ITM / FT.
 
-   Open raise uses `--act-raise`: the RangeGrid default, used by the Ranges tab and the old RFI trainer.
+1. **Players left.**
+   - `drawPlayersLeft` for a satellite bubble with S seats gives S + 1 with probability 0.5. Otherwise it is uniform on
+     S + 2 … S + max(2, round(0.3·S)), clamped to the field size.
+   - Test, S = 10, 2,000 draws: every value is in 11..13, and the share of 11 is in [0.45, 0.55].
+2. **Hero bucket**, drawn per spot (A = the stage preset's average stack, 28bb for the bubble):
+   - safe, 35%: 1.3–3 × A, capped at 80;
+   - around average, 35%: 0.7–1.3 × A;
+   - short, 30%: 0.15–0.5 × A, at least `MIN_BB`.
+   - Test, 3,000 spots: bucket shares within ±0.04 of the weights, and each hero stack inside its bucket's range.
+3. **Spot shape.**
+   - The node type is drawn as today. The hero position is drawn next:
+     - open: UTG..SB, but only BTN / SB for the safe bucket;
+     - call: any position after the first.
+   - The other seats come from `drawFieldStacks(n − 1, A, rand, MIN_BB, 80)`.
+   - **Call nodes have a designated shover** (an earlier position):
+     - safe bucket: 50% "medium" (uniform 0.5·A..20, i.e. 14–20bb), 50% "tiny" (uniform MIN_BB..0.3·A, i.e. 2–8.4bb);
+     - other buckets: uniform MIN_BB..20.
+   - **Safe bucket:** at least 2 seats at the table are ≤ 0.35 × A.
+   - **Open nodes with hero > 20bb:** every seat behind is ≤ 20bb.
+   - **Repair rule:** a draw that breaks a rule is redrawn (≤ 50 tries, then the short bucket). Every spot satisfies
+     `pushFoldNodeOk` for the designated node. Tested over 3,000 spots: no exception.
+   - **Candidates:** the designated node first, then the other nodes with the same hero that pass `pushFoldNodeOk`,
+     shuffled. The drill request sends `skipDegenerate: true`.
+4. **Stack-range copy.** The config's stack range does not apply in the satellite scenario. The Cấu hình shows "Satellite
+   bubble: stack theo kịch bản (an toàn 35% / quanh trung bình 35% / ngắn 30%), không theo khoảng stack." The summary keeps its
+   "5–15bb" text, with " (satellite: theo kịch bản)" appended.
+5. **Premium dealing** (shared definition). Test: for an ICM report with `playShare ≤ 0.05`, at Tự chọn with hardShare 0.6:
+   - over 4,000 deals, the share of PREMIUM classes is in [0.47, 0.60];
+   - with `mode: 'chipEV'` or Cấp 1 it equals the old dealing (same PRNG sequence).
+6. **Bounded unit.** In satellite ICM spots (always), and in any ICM spot where `heroChipValue / ownAvg < 0.3`, the hero unit
+   of class h is the hero's own average chip value:
+   - `ownAvg(h) = evFold[h] / stacks[hero]`;
+   - `lossBb = min(stacks[hero], loss / ownAvg(h))`, and the same cap for `stakeBb`;
+   - `hardClasses` / `heroDiffBb` use the same unit in those spots.
+   - **PC example as a test:** S = 10, hero 17bb, `evFold = 0.0966`, `evCall = 0.0849` (pool shares).
+     - Loss 0.0117 = **11.7% ghế** and **≈ 2.06bb**, graded Blunder.
+     - With the marginal unit it would have been tens of bb.
+   - **Property test:** over the satellite spots of AC 3 (solved via the worker path in the test helper or a recorded
+     fixture), no `lossBb` exceeds the hero's stack.
+7. **"% ghế".**
+   - Satellite records store `spot.sat = S`.
+   - **Feedback** (DrillFeedback) for satellite spots shows the loss as "mất ≈ {lossShare·S·100}% một ghế" before the bb
+     figure, plus the seat-equity line: "Bạn có ≈ {evFold·S·100}% một ghế nếu fold; {play} ≈ {evPlay·S·100}%." When the best
+     action is fold and the hero is ≥ 1.3·A, add: "Satellite: chip thừa gần như không có giá trị — đừng mạo hiểm ghế."
+   - **Session report** worst list: "(x% ghế)" instead of "(x% pool)" for records with `sat`.
+   - Grade copy: "bb (theo giá trị chip trung bình của bạn)" in the Cách chấm điểm text.
 
-   Fold uses `--act-fold`: Study fold cells and the `.st-tie` hatch.
-3. Grades and states use the feedback tokens only:
-   - Best / Correct and `.ok`: `--good`;
-   - Inaccuracy and `.warn`: `--warn`;
-   - Mistake / Blunder and `.error`: `--bad-text`.
+#### Acceptance criteria: B-61 PKO defaults
+1. **Uniform stacks turn PKO off.**
+   - `effectiveChoice` returns `pko: false` whenever the effective `stackSource` is `'uniform'`, chosen or fallen back.
+   - Push/Fold and Study: with uniform stacks the "Tính bounty PKO/KO" checkbox is **disabled and unchecked**, with
+     `title="PKO cần stack từng ghế (ai cover ai)"`. A muted line says: "PKO cần stack từng ghế (ai cover ai): khi mọi người
+     cùng stack, ai cũng cover nhau nên bounty bị phóng đại."
+   - Choosing per-seat stacks enables the checkbox. As today, `editChoice` turns PKO on.
+   - The drill is unchanged: equal stacks already disable PKO.
+   - Test: `gameFromSettings(GG default, { stackSource: 'uniform', pko: true, … }).game.bounty` is undefined.
+2. **Missing per-seat bounties default to `bountyMean(fieldSize, playersLeft, progressive)`, not 1.** This applies in
+   `gameFromSettings` (Push/Fold, Study, drill table mode) and in the ICM tab prefill.
+   - Tests:
+     - GG PKO mid (1,000 / 500, progressive 0.5): units ≈ 1.414 (1e-9);
+     - FT 8 left: ≈ 11.18;
+     - KO (progressive 0): 1;
+     - explicit settings bounties are used as given.
+   - The drawer placeholder becomes "vd: 1, 1.5, 1, 2 (để trống: bounty TB ≈ {mean}× theo giai đoạn)".
+3. **Bounty / stack ratio line.**
+   - The pure helper `bountyRatio(settings, units, refBb)` returns `{ meanUnits, bb: meanUnits × bountyBb(settings), ratio:
+     bb / refBb }`.
+   - **Push/Fold** (per-seat stacks, PKO on; refBb = the table's mean stack) replaces the old `.pf-bounty` text with:
+     "Bounty TB ≈ {bb} bb ({meanUnits}× bounty khởi điểm) ≈ {ratio}× stack TB ở bàn".
+   - **Study** (PKO on; refBb = the node's effective stack) shows the same line, with "stack hiệu dụng".
+   - **Warning** when ratio > 1 (`.warn`, replaces the WARN_BOUNTY one): "Bounty lớn hơn stack {…}: ghế cover được người khác
+     sẽ shove / call rất rộng — thực tế với stack ngắn trong PKO, nhưng xem kỹ ai cover ai."
+   - Test: GG PKO mid, per-seat stacks all 20bb, no bounties → meanUnits 1.414, bb ≈ 21.2, ratio ≈ 1.06, warning shown.
+4. **Model untouched.** `bountyWorth`, `TOHEAD_FACTOR` and `bbPerBuyIn` do not change (PC verified the conversion).
 
-   `--accent` stays for primary buttons, the active tab and the hero seat. `button.link` uses `--link`.
-4. Drill buttons:
-   - Shove = `--act-allin` background with `--on-fill` text;
-   - Call = `--act-call` background with `--on-fill` text;
-   - Fold = the neutral default button.
-5. Lint test (vitest): `var(--raise)` and `var(--call)` do not occur in `src/components/*.tsx` or in `src/styles.css`
-   outside their alias definitions.
-   - `PreflopStudy.tsx` and `preflop.css` are excluded.
-   - The aliases stay defined (DESIGN-TOKENS.md, "Deprecated aliases").
-   - The Nash chart ramp is unchanged (B-73).
-
-**B-56 Drill stage follows the settings (D-8, U-1 UI part).**
-1. Add a pure helper in `src/lib/drill.ts`, `drillStageNote(settingsStage: Stage, drillStage: DrillStage)`. It returns:
-   - `null` when the drill stage is the settings stage (early / bubble / itm / finalTable);
-   - `{ kind: 'nearest' }` when the settings stage has no drill stage (mid → early, nearBubble → bubble,
-     ftBubble → finalTable) and the drill uses that mapping;
-   - `{ kind: 'override' }` when the user picked another stage.
-
-   Unit tests cover all 7 settings stages × {mapped, other}.
-2. The note shows next to the Giai đoạn select and as a suffix of the collapsed summary:
-   - override: "(khác thiết lập giải: Giữa giải (mid))" plus a link button "Theo thiết lập giải", which sets
-     `draft.stage = drillStageOf(settings.stage)`;
-   - nearest: muted "Thiết lập giải: Giữa giải (mid) — drill chưa có giai đoạn này, dùng gần nhất: Đầu giải (early)".
-3. An untouched draft still follows the settings, as today. After a user edit, a later settings stage change shows the
-   override note; it does not silently change the drill.
-4. The drawer sentence "Mọi công cụ (ICM, solver, study, drill) sẽ dùng thiết lập này" becomes accurate. Suggested
-   text: "ICM, solver và study dùng toàn bộ thiết lập này; drill dùng định dạng, payout, ante và giai đoạn, còn stack /
-   bounty từng ghế chưa dùng trong drill".
-
-**B-57 Settings drawer footer (D-9 part).**
-1. Lưu / Huỷ / Mặc định sit in `.drawer-footer`:
-   - `position: sticky; bottom: 0`;
-   - panel background, top border, padding 12px 0, and a negative bottom margin so it meets the drawer edge.
-
-   At 1280×800 and 390×844, with the drawer scrolled to the top, "Lưu" is fully inside the viewport and not covered.
-2. The ✕ button is ≥ 40×40px and keeps `aria-label="Đóng"`. The focus trap and Esc still work
-   (`qa/scripts/tournament-settings.cjs` stays green).
-
-**B-9 Vietnamese parse and equity errors (U-11).**
-1. Every `Error` thrown by `cards.ts` (parseCard / parseCards), `hands.ts` (parseRange / parseFreq) and `equity.ts` is
-   Vietnamese and keeps the offending token. Suggested:
-   - "Không đọc được: foo";
-   - "Lá bài không hợp lệ: Ax";
-   - "Lá bài bị trùng";
-   - "Tần suất không hợp lệ trong AA:abc (cần 0..1 hoặc 0%..100%)";
-   - "Không biết tay: …";
-   - "Hạng bài không hợp lệ trong …";
-   - "Viết lá cao trước: …";
-   - "Range không hợp lệ: …";
-   - "Mỗi người chơi cần bài hoặc một range không rỗng";
-   - "Không chia được bài: range trùng với board / lá chết".
-2. Regression test `tests/ux1-errors.test.ts` covers each message. Update the existing regexes deliberately:
-   - `tests/round1-fixes.test.ts` `/frequency/` → `/tần suất/i`;
-   - `tests/edge.test.ts` `/Duplicate/` → `/trùng/`.
-3. Equity and the Ranges import show only Vietnamese errors. Smoke's 6 "invalid input shows error" checks stay green.
+#### Acceptance criteria: B-65(a) tie wording
+1. In `explainDecision` (call nodes), the verdict comes from `d = heroDiffBb(r, cls)` (the grading unit):
+   - |d| < EV_TIE_BB → "→ ≈ ngang EV (solver trộn call / fold)";
+   - d > 0 → "→ đủ";
+   - d < 0 → "→ không đủ".
+2. When `pct(eq, 1)` equals `pct(breakEven, 1)` but the verdict is not the tie, both are printed with 2 decimals.
+3. **Tests:**
+   - eq 0.4638 / breakEven 0.4640 / d +0.01 → contains "ngang EV", not "không đủ";
+   - eq 0.4600 / breakEven 0.4700 / d −0.30 → "không đủ";
+   - eq 0.4641 / breakEven 0.4639 / d −0.20 (equal at 1 decimal) → "46.41%", "46.39%" and "không đủ".
+   - The existing "gần như hoà EV" line stays and is not duplicated: it is dropped when the tie verdict is shown.
 
 #### UI notes
-- Landing order: h2 → intro sentence → [Bắt đầu drill | Độ khó | Tự động] → ▸ Cấu hình: … → ▸ Cách chấm điểm.
-  The spot appears below that.
-- Answered state: [Shove ✓ tốt nhất] [Fold (outlined red, pressed)] [**Tiếp (Space)**]. The grade line is unchanged.
-- Keep the copy in Vietnamese. Keep the poker nouns (shove, fold, call) as they are. The wider copy pass is B-71.
-- Every colour comes from a token. No new hex literal goes into components.
+- Keep Vietnamese copy and the poker nouns. Every colour comes from tokens, with no new hex values. The plan preview uses the
+  existing `.muted.small` list styles; a skipped seat is muted text, not red (not an error).
+- Phone (390px): the start row wraps. The plan preview lines wrap without horizontal scroll (`scrollWidth ≤ 390`, as UX-1
+  B-50).
+- The "Bàn" select must keep `.drill .row button.primary` as the first primary button (b6 / ta / tb / smoke select it).
 
-#### Poker / maths notes
-- No maths changes.
-- B-56 shows the existing `drillStageOf` mapping honestly; it does not add a "mid" drill stage (that is B-59, which
-  needs a schema check-constraint change and poker-critic input).
-- The drawer copy change (B-56 AC 4) only stops over-promising. B-58 implements per-seat stacks in the drill.
+#### Poker / maths notes and assumptions
+- **Static table.** Stacks do not change between hands (no chips won or lost, no blinds moving). Rotation moves only the
+  button. This is labelled in the plan preview.
+- **Deep seats stay in the game.** A seat > 20bb keeps its push/fold strategy in the solve (it affects reach and the callers
+  behind it) but is never the drilled shover. This is the same approximation the Study view labels for per-seat stacks over
+  20bb.
+- **Model.** Table mode, auto: chipEV at early / mid and ICM from near-bubble on. Mid-stage ICM ("gần chipEV") is decided in
+  B-59. Records of a mid-stage table are stored with `stage = 'early'` (DB check). `spot.table.stage` keeps 'mid' for the
+  report and B-59.
+- **Satellite own-average unit.** Because EV(call) ≥ 0, a fold-best loss ≤ EV(fold), so `lossBb ≤ stack`. The cap covers the
+  call-best side. The grade limits are unchanged.
+- **Premium dealing** changes only *which* hands are dealt, not the grading. Accuracy (EV-weighted) is unaffected in
+  expectation, and the Best/Correct-on-hard-hands stat now includes premium-dealt hands (`hard = true`).
+- **No "exact GTO" claims.** Copy keeps "Nash push/fold", "xấp xỉ" and "ICM tĩnh".
 
 #### Test plan
-- **vitest:**
-  - `tests/ux1.test.ts`:
-    - `drillStageNote`, 7 × 2 cases;
-    - CSS token ↔ `PF_COLORS` sync;
-    - the `var(--raise)` / `var(--call)` lint.
-  - `tests/ux1-errors.test.ts` (B-9).
-  - The two updated regexes.
-- **`qa/scripts/smoke.cjs` (CI), deliberate updates in the drill section only:**
-  - open `.dr-config summary` before `getByLabel('Số ghế')`;
-  - read the play button via `.dr-spot button.dr-play`, not `button.primary`;
-  - new checks:
-    - Cấu hình closed on load;
-    - "Accuracy: —" at 0 decisions;
-    - Tiếp focused after F;
-    - `aria-pressed="true"` on Fold after F;
-    - desktop "Bắt đầu drill" above the fold at 1280×800;
-    - nav `aria-current="page"`.
-
-  Every other check stays as it is.
-- **New `qa/scripts/ux1-tester.cjs`** (Playwright, preview port 4173). It runs desktop 1280×800 and phone 390×844
-  (`isMobile`, `hasTouch`) and checks every AC above:
-  - scrollWidth on each tab and with the report open (force ≥ 3 mistakes by answering against the best action);
-  - the ICM `$EV (% pool)` bounding box;
-  - the U-5 reproduction;
-  - the Space-after-start reproduction;
-  - hints hidden on touch;
-  - button sizes on coarse pointers;
-  - the sticky "Lưu";
-  - focus-ring outline widths;
-  - the skip link;
-  - `getByLabel('Email')`;
-  - the stage override note and reset;
-  - Vietnamese errors in Equity ("foo", and a conflicting board).
-- **Re-run and keep green (update setup steps deliberately if the closed Cấu hình blocks them; note each change in the
-  QA report):**
-  - `b6-tester.cjs`, `ta-tester.cjs`, `tb-tester.cjs` and their `-explore` variants;
-  - `b6-tester-probe-*.cjs`;
-  - `tournament-settings.cjs`;
-  - `b2-tester.cjs` and `b2-verify.cjs` (ICM column indexes).
-- **QA round:** tester, reviewer and performance-engineer. A poker-critic is not needed (no maths). Add the ux-critic
-  for a re-check of D-1 / D-2 / D-4 / D-5 / D-6 at 1280 and 390.
+- **vitest, new files:**
+  - `tests/b58-table.test.ts`: plan fixtures (AC 3, 4), errors, `generateTableSpot` determinism with a seeded PRNG, record JSON
+    size, replay deep-equality (AC 10), replay validation (AC 11), `levelGroupOf` 'table', `defaultDrillConfig` source.
+  - `tests/b60-satellite.test.ts`: players-left distribution, bucket shares and ranges, shape rules over 3,000 spots, premium
+    dealing, the bounded unit (PC example), the `sat` key.
+  - `tests/b61-pko.test.ts`: `effectiveChoice` for uniform, default units (mid / FT / KO / explicit), `bountyRatio`.
+    - It also includes a solve check: 6-max chipEV with per-seat stacks `[10, 25, 12, 30, 15, 20]`, PKO on vs off; the 30bb
+      seat (covers every shover) calls wider vs the 10bb UTG with PKO. This replaces the smoke check below.
+  - `tests/b65-explain.test.ts`: the 3 cases of B-65(a).
+- **`pushFoldNodeOk` / `isDegenerate`:** unit tests, including an all-fold ICM report kept and an all-fold chipEV report
+  skipped by `pickDrillNodes(…, true)`.
+- **Deliberately updated existing tests (note each change in the QA report):**
+  - `tests/ta-edge.test.ts` "more invalid summaries": `MIN_BB − 0.01` / `MAX_BB + 0.01` → `0` / `MAX_STACK_BB + 0.01`;
+    bounties `0` stays invalid;
+  - any test of `drillPko` / `defaultDrillConfig` shapes (the new `source` / `rotate` keys);
+  - `tests/b6-fix.test.ts` `openShoveOk` tests stay as they are (the function stays).
+- **`qa/scripts/smoke.cjs` (CI). Deliberate updates:**
+  - Push/Fold: "PKO bounty option shown … unchecked with uniform stacks" → "Tính bounty disabled with uniform stacks, title
+    'PKO cần stack từng ghế'". Drop the "bounty size vs effective stack" regex and "PKO bounties widen BB calls (equal stacks
+    cover each other)": uniform PKO no longer exists, and the widening moves to `tests/b61-pko.test.ts`.
+  - After the Study per-seat stacks are saved (current line ~524), add Push/Fold checks with per-seat stacks: "Tính bounty"
+    enabled, and the `.pf-bounty` text matches `/Bounty TB ≈ [\d.]+ ?bb .*≈ [\d.]+× stack/`. No solve.
+  - Drill: add "Bàn select defaults to Bàn ngẫu nhiên without per-seat stacks; choosing Bàn của tôi disables Bắt đầu drill and
+    shows 'Nhập stack từng ghế'; back to Bàn ngẫu nhiên". Every other check stays as it is.
+- **`qa/scripts/ux1-tester.cjs`:** the B-56 drawer copy regex → the new sentence (AC B-58 17). Other checks unchanged.
+- **Re-run and keep green:** `b6-tester.cjs` (+ `-probe-*`), `ta-tester.cjs`, `tb-tester.cjs` (+ `-explore`),
+  `tournament-settings.cjs`, `b2-tester.cjs`, `b2-verify.cjs`.
+  - These use settings without per-seat stacks, so the drill default stays "Bàn ngẫu nhiên".
+  - If a script leaves per-seat stacks in storage before drilling, set the select to "Bàn ngẫu nhiên" in its setup and note
+    it.
+  - `b2-*` set their bounties explicitly; the ICM prefill change applies only when the settings have none.
+- **New `qa/scripts/b58-tester.cjs`** (Playwright, port 4173, desktop 1280×800 + phone 390×844):
+  1. **U-1 table** (drawer: FT, stacks, bounties, hero 4, button 2, Lưu → Trainer).
+     - The select shows "Bàn của tôi" and the summary has "Bàn của tôi · Bàn cuối · 8 người · bạn ghế 4 (BB)".
+     - The preview lists 4 "quá sâu" seats and "Sẽ drill: call vs UTG+1 (19bb), …".
+     - Over 8 hands: every seat's stack / bounty matches the settings by seat number, the hero is BB 8bb, the node is a call
+       vs UTG+1 / HJ / BTN only, and Độ khó is disabled.
+     - The local record has `spot.table.seats`, `stage: 'finalTable'` and `level: null`.
+  2. **Xoay button:** over 8 hands, ≥ 3 distinct hero positions, and stacks by seat unchanged.
+  3. **No stacks:** "Bàn của tôi" → start disabled → "Nhập stack từng ghế" focuses the stacks field → Lưu → start enabled.
+  4. **Replay:** answer against the best action, then Báo cáo phiên → Drill lại. The replayed seats, stacks, bounties and "ghế
+     N" labels equal the mistake's, and the report has a "Bàn của tôi" level row.
+  5. **Satellite** (100 runners, 10 seats, bubble, Tự chọn, ICM, random stacks, 15 hands):
+     - the players-left text is in 11..13;
+     - at least one hero stack > 28bb;
+     - every feedback with a loss shows "% một ghế";
+     - no shown bb loss exceeds the hero's stack.
+  6. **PKO:**
+     - Push/Fold uniform: checkbox disabled with its title.
+     - Per-seat: enabled, ratio line shown, and the warning shown with all-10bb stacks.
+     - Study: same disabled state with uniform stacks.
+  7. **Phone:** 390×844 `scrollWidth ≤ 390` with the plan preview open, and no console or page errors in any run.
+- **QA round:** tester, reviewer, performance-engineer, **poker-critic** (sign-off list below), and ux-critic for the table
+  panel at 1280 / 390.
 
 #### Budgets
-- **Total:** all emitted JS + CSS grows by ≤ 2 KB gz (sum over `dist/assets`, measured against `origin/main`).
-- **`bundle.index.css`:** today 8.98 KB raw / 2.71 KB gz against a 9.5 / 2.9 budget.
-  - Expected growth +1.5 KB raw / +0.5 KB gz (tokens, focus ring, mobile cards, sticky footer, `.kbd`), so it will
-    exceed the budget.
-  - Re-base it to 1.15× the measured size, with the written reason in `"_doc_ux1"`: an a11y / mobile baseline that
-    must apply app-wide, so it cannot be lazy.
-  - Hard cap: +0.8 KB gz.
-- **`bundle.DrillTab.js`:** stays within its unchanged 37.1 / 14.4 KB (growth ≤ 0.5 KB gz). The T-B process rule
-  holds: do not raise it.
-- **`bundle.DrillRun.js`:** stays within its 12.8 / 5.7 KB.
-- **All other bundles:** within their current budgets.
-- **No timing budget may regress:** `app.drill.next`, `app.drill.firstSpot`, `app.tab.*.tti`. The focus and scroll
-  calls run once per hand.
+- **No regression:** `app.drill.firstSpot`, `app.drill.next`, `app.drill.next.icm`, `drill.generate.*`, `drill.spot.*`. The
+  default random path only gains a `source` check, and the satellite scenario only runs for satellite events.
+- **New benches** (performance-engineer adds them in the QA round):
+  - `drill.table.plan` (U-1 plan, pure; budget 2 ms);
+  - `app.drill.table.first` (U-1 FT ICM PKO: Bắt đầu → first hand; budget 8,000 ms = the ICM spec limit);
+  - `app.drill.table.next` (Space → next hand after 3 s on the feedback; budget 500 ms, cache hits);
+  - `drill.satellite.generate` (budget 2 ms including retries).
+- **Bundles:**
+  - `bundle.DrillTab.js`: ≤ +1.0 KB gz, inside its unchanged 37.1 / 14.4 KB (T-B process rule; do not raise it).
+  - `bundle.DrillRun.js`: may grow by ≤ 1.0 KB gz. If it passes 12.8 / 5.7 KB, re-base it at 1.15× the measured size with a
+    written reason in a new `"_doc_b58"` key placed after `"budgets"`. It is lazy and prefetched on mount.
+  - New lazy chunks (DrillTable + shared `drillTable`): 1.15× of the measured size.
+  - `bundle.MultiPushFold.js` / `bundle.StudyTab.js`: within their budgets (copy only).
+  - `bundle.worker.js` / `bundle.study.js`: + `isDegenerate` only (< 0.2 KB gz).
+
+#### Poker-critic sign-off points (QA)
+1. **Node validity on the U-1 table and 3 rotations:** the drilled nodes, the skipped seats and the BTN / SB deep-hero
+   exception (departure 1). Is a 45bb BTN shoving 12bb effective into short blinds an acceptable push/fold spot?
+2. **Degenerate rule (departure 2):** all-play nodes are skipped; all-fold ICM nodes are kept. Sample 30 table and satellite
+   spots and confirm that no kept node is a non-decision.
+3. **Satellite scenarios:**
+   - the bucket shares and stack ranges;
+   - the players-left gradient;
+   - "fold AA vs a medium shover" and "call AA vs a tiny shover" both occur;
+   - safe-seat BTN / SB steals look right.
+
+   Re-run `qa/scripts/pc-dog-sat.mts` against the branch.
+4. **Bounded unit:** the PC example (≈ 2.1bb, Blunder) and the worst trash call (≈ 11bb, not 129) reproduce. The 0.3
+   threshold for non-satellite ICM spots does not change grades on 20 random FT / bubble spots, except near-locked stacks.
+5. **Premium dealing** frequency, and that it does not distort the Cấp 2 gate stats in a harmful way.
+6. **PKO defaults:**
+   - default per-seat bounties = `bountyMean` (mid 1.41×, FT ≈ 11×);
+   - the ratio line and the > 1× warning on the mixed-stack table;
+   - uniform PKO gone from Push/Fold and Study.
+
+   Re-run `qa/scripts/pc-dog-pko.mts`.
+7. **B-65(a):** the tie wording matches the grade on the dogfood 55-vs-UTG spot.
+8. **Copy honesty:** static stacks, deep seats as an approximation, chipEV at mid in table mode (pending B-59).
 
 #### Estimated size
 
 | Area | Lines |
 |---|---|
-| `styles.css` (tokens, mapping, focus, mobile, footer, kbd) | ~90 |
-| DrillTab (landing, grading disclosure, stage note) + DrillStatsLine | ~80 |
-| DrillRun (focus, chosen / best marking, scroll, kbd spans) + TrainerTab spans | ~60 |
-| IcmTab (merged column, hint), SessionReport (card class), Equity aria-live | ~40 |
-| RangeGrid / StudyTab / SolverTab / MultiPushFold / DrillFeedback colours | ~25 |
-| App (nav aria, skip link), Auth (label), TournamentSettings(+Drawer) footer / close / copy | ~25 |
-| `lib/drill.ts` helper, `cards` / `hands` / `equity` messages | ~40 |
-| vitest (ux1, ux1-errors, regex updates) | ~120 |
-| `ux1-tester.cjs` + smoke updates + other tester setup fixes | ~280 |
+| `lib/drillTable.ts` (plan, rotation, table spot) | ~170 |
+| `lib/drill.ts` (pushFoldNodeOk, satellite scenario, drawFieldStacks, premium dealing, bounded unit, record keys) | ~190 |
+| `lib/study.ts` + `worker.ts` (isDegenerate, flag) | ~25 |
+| `lib/tournament.ts` / `pushfoldMulti.ts` (bountyMean move, default units, uniform PKO off, bountyRatio) | ~35 |
+| `lib/drillReport.ts` (table replay, validation, 'table' group) + `drillExplain.ts` (B-65(a), satellite lines) | ~90 |
+| DrillTab (select, link, summary, level lock) + `DrillTable.tsx` (controls, preview) + DrillRun (turn, cache, seat labels) | ~230 |
+| DrillFeedback / SessionReport (% ghế), MultiPushFold / StudyTab (PKO lock, ratio), drawer, IcmTab | ~80 |
+| vitest (4 new files + updates) | ~330 |
+| `b58-tester.cjs` + smoke / ux1 updates | ~260 |
 | `bench/budgets.json` | ~5 |
-| **Total** | **≈ 765** |
+| **Total** | **≈ 1,415** |
 
 #### Out of scope (deferred, with the reason)
-- **Full design system (B-73):** `HandGrid`, `ActionLegend`, the type / space scale, the Nash single-hue ramp,
-  side-by-side grid + detail, and Preflop label contrast.
-  - It touches every grid, including `PreflopStudy.tsx` / `preflop.css`, which are reserved for B-43.
-  - It is an L-size refactor, and it should land with the brand phase (B-75) so the colours are chosen once.
-- **Nav / header redesign (B-70):** the scrollable tab strip or bottom bar, the login popover, and the U-7 header jump.
-  - It needs a design decision (bottom bar vs strip), changes the App / Auth structure, and moves every tab selector the
-    QA scripts use. Too big for a quick-win cycle.
-- **Drill from the settings' per-seat stacks and bounties (B-58):** this changes spot generation (`lib/drill.ts`, the
-  worker path), replay rebuilding and the history format.
-  - It needs poker-critic input on which nodes a fixed final table deals.
-  - It is the top candidate after B-43, not a quick win.
-- **Satellite drill scenarios (B-60):** content. The poker-critic must first define the "safe stack" spots and the
-  meaning of the bb equivalent under satellite ICM.
-- **PKO default bounty (B-61):** this may be a model issue (the bounty-to-chip conversion at mid stage), not a default.
-  The poker-critic must assess it before any change; changing a default by fiat could hide a real bug.
-- **Beginner mode and glossary (B-66):** an L-size feature that needs a content plan. UX-1 only removes the wall of
-  text from the landing (B-52).
-- **Copy pass (B-71):** it renames buttons that QA scripts select by name ("Solve" → "Tính Nash"). Do it as its own
-  package, with a smoke sweep.
-- **Roving-tabindex grids and keyboard Ranges painting (B-72):** they touch all grid components, including Preflop.
-- **Also deferred:** the mid drill stage (B-59), drill-copy contradictions (B-65, which need lib changes plus a
-  poker-critic look), empty states (B-74) and the legacy cash mode (B-67, a product decision).
+- **B-59 mid stage + realistic field + level progression:** schema change and level copy. It is the next package and reuses
+  `drawFieldStacks` and `pushFoldNodeOk`. Applying the degenerate-node skip to the random drill also waits for B-59, because
+  of Cấp 1 dealing and first-spot latency.
+- **B-76 "Bàn PKO mẫu":** a one-click sample mixed-stack PKO table. It writes to the user's saved settings, so it needs its
+  own UX decision.
+- **B-77 PKO cover map** in the drill / Study feedback (PC idea 2).
+- **B-78 "AA fold" challenge pack** (PC idea 4): curated spots, which needs T-9 (saved drills).
+- **Changing stacks between hands** (a tournament run mode): T-7.
+- **15–60bb spots on my table:** B-48 / B-45.
+- **B-64** (ICM merged-group rows) and **B-65(b) / (c):** separate polish.
+- **B-14 / B-23:** satellite leftover cash and satellite ITM / FT stages.
+
+_Earlier "Next" specs (UX-1, B-43, …) are in git history._
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |
@@ -367,7 +483,6 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-25 | Worker: shared-cache admission policy instead of caller `cache` flag; merge drill/study worker branches | chore | simplify B-6 | low | — |
 | B-26 | Trainer: sync the difficulty level + adaptive window to Supabase (v1 keeps it in localStorage per user/device) | feature | PM T-A | low | — |
 | B-27 | Session report: filters (stage/stack/position/grade) and export/share a hand (TRAINER.md §5) | feature | PM T-A | low | 6 |
-| B-28 | DB: `create index if not exists drill_decisions_session_idx on public.drill_decisions(user_id, session_id, created_at)` — a past-session report now walks every row of the user (no DDL allowed in T-A; the client caches the last 5 loaded sessions) | perf | QA T-A perf F-6 | low | 2 | (done in T-A code-review: drill_decisions_session_idx)
 | B-29 | Session report: per-node weakness map ("too loose / too tight" per hand class) and a leak summary splitting EV lost into played −EV vs folded +EV hands | feature | QA T-A poker-critic ideas | med | 6 |
 | B-30 | "Drill lại" spaced repetition: re-queue a replayed spot still answered wrong a few hands later, retire it after two correct answers (with T-8) | feature | QA T-A poker-critic ideas | med | 6 |
 | B-31 | Trainer: separate adaptive level per node type (open vs call; ICM bubble calls are much harder than opens) | feature | QA T-A poker-critic ideas | low | 2 |
@@ -383,7 +498,6 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-41 | Drill: persist the Tự chọn RNG / speed toggles and timebank seconds (localStorage per user, like the level state; in memory only since T-B) | feature | QA T-B tester note / fixer | low | 2 |
 | B-7 | rangeToString exports freq < 0.005 as 0.00 (lost on re-import) | bug | QA r1 O-1 | low | — |
 | B-8 | parseFreq accepts 0x1 / 0b1 / 1e0 | bug | QA r1 O-2 | low | — |
-| B-9 | Range-parse and equity errors are in English (dogfood 2026-12-10 U-11: "Could not deal…", "Cannot parse token: foo" in the Equity tab) → **UX-1** | polish | QA r1 O-3 + dogfood U-11 | 6 (2×3÷1) | — |
 | B-10 | Typecheck tests/ (tsconfig includes only src) | chore | QA r1 | low | — |
 | B-11 | Requests to a dead worker never settle (restart worker on failure) | bug | code-review r1 | low | — |
 | B-12 | ICM engine approach (for B-2): Malmuth–Harville with memoised subsets over players at the table only (O(n·2^n)), `payouts.slice(0, playersLeft)` + locked-in cash; Monte Carlo / top-k bucketing for big fields; never permute finishing orders; fill the `pending` ICM budgets in bench/budgets.json | perf note | QA B-1 F-5 | high | 2 |
@@ -391,22 +505,13 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-14 | Satellite: leftover cash for the first non-seat place; decide whether PKO + satellite combinations are allowed | feature | QA B-1 P-10 | low | 2 |
 | B-15 | Payout realism follow-ups: calibrate curves on real fixtures (WSOP 2023 Main, one GG, one Stars table); preview "1st = X× buy-in, FT = Y%"; "N left / M paid" control; bubble factor next to chipEV results; tie open size to stack depth; keep EventType extensible (Spin / Mystery) | idea | QA B-1 poker-critic ideas | low | 2 |
 | **Dogfood 2026-12-10** (`qa/reports/dogfood-2026-12-10/`; score = impact 1–5 × confidence 1–3 ÷ effort S1 / M2 / L4; **PC** = needs poker-critic input before any change) | | | | | |
-| B-50 | Mobile overflow at 390px: session-report "lỗi nặng nhất" table widens the whole page to ~540px (`.two-col` `1fr` → `minmax(0,1fr)`, stacked mistake cards); ICM $EV columns hidden off-screen with no hint → **UX-1** | bug | dogfood U-6a/b, D-4 | 12 (4×3÷1) | — |
-| B-51 | Drill focus + answer marking: Space toggles a focused checkbox (U-5) or re-deals via the focused "Chia lại"; after answering, the chosen action is not shown (Shove stays primary-green after a Fold); focus "Tiếp", `aria-pressed` + grade outline, "✓ tốt nhất" badge → **UX-1** | bug | dogfood U-5, D-6 | 12 (4×3÷1) | — |
-| B-52 | Drill landing: "Bắt đầu drill" below the fold (about 3 screens down on a phone); Cấu hình collapsed by default, grading text in a "Cách chấm điểm" disclosure, one-line intro; empty session shows "Accuracy 100.0" → "—" → **UX-1** | ux | dogfood D-2, U-13 part | 12 (4×3÷1) | — |
-| B-53 | Touch: keyboard hints "(S) (F) (Space)" shown on phones; drill buttons 36px tall; situation line scrolled above the fold when a hand is dealt → **UX-1** | ux | dogfood U-6c/d, D-5 targets part | 9 (3×3÷1) | — |
-| B-54 | AA contrast (red text 4.20 / chips 3.62, labels on fills 1.9–2.9, input borders 1.32) + global `:focus-visible` ring + nav `aria-label` / `aria-current`, skip link, email label, Equity `aria-live` → **UX-1** | a11y | dogfood D-5 part, D-11 part | 9 (3×3÷1) | — |
-| B-55 | One action palette (`--act-fold/call/raise/allin` = Okabe–Ito, as `PF_COLORS`) on every non-preflop grid, the drill seats and buttons; feedback colours (`--good/--warn/--bad`) separate from action colours (docs/DESIGN-TOKENS.md) → **UX-1** | ux | dogfood D-1 part | 9 (3×3÷1) | — |
-| B-56 | Drill stage silently differs from the settings stage (settings "Giữa giải" → drill "Đầu giải", no note); show a "khác thiết lập giải" / "gần nhất" note and a reset; drawer copy no longer promises per-seat stacks in the drill → **UX-1** | ux | dogfood D-8, U-1 UI part | 9 (3×3÷1) | 2 |
-| B-57 | Settings drawer: Lưu / Huỷ / Mặc định only at the bottom of a long scroll → sticky footer; ✕ close 40×40 → **UX-1** | ux | dogfood D-9 part | 9 (3×3÷1) | — |
-| B-58 | Drill "Bàn của tôi": deal spots from the settings' per-seat stacks, bounties, hero and button seat (FT / any stage), instead of random 5–15bb stacks and random bounties (21.25×) — the drawer says every tool uses the settings. Replays and history must carry the fixed table. **PC light:** which nodes a fixed table deals (opens of the hero's seat; calls vs each earlier seat; skip non-decisions) | bug (high) | dogfood U-1, U-15, U-8 part | 7.5 (5×3÷2) | 2 |
-| B-59 | Drill realism: a "mid" drill stage (players left / avg stack from the settings, needs the `drill_decisions_stage_check` schema change) and levels that move through stages (mid → bubble → FT) instead of "Đầu giải · 1.000/1.000" chipEV at every level, Cấp 4 included. **PC:** model at mid (chipEV vs ICM far from the money), stack ranges per stage | feature | dogfood U-8, D-8 | 3 (3×2÷2) | 2 |
-| B-60 | Satellite drills: hero is always shorter than average, so every answer is "shove any two". Add stacks around / above average and a "ghế an toàn" (safe-seat) scenario where big stacks fold AA; explain the ICM → bb conversion ("EV call − fold −34.80bb" with 15bb at risk). **PC required:** define the scenarios and whether the hero-chip bb equivalent is meaningful when chips beyond a seat are worth ~0 | content | dogfood U-3 | 4 (4×2÷2) | 2 |
-| B-61 | Default PKO push/fold (GG PKO, mid stage, 10bb, ICM + bounty) gives "UTG shove 100%, BB call 75.9%" with "Bounty ≈ 15bb (150% stack)". **PC required first:** is this a model bug (bounty-to-chip conversion at mid stage, average bounty (field / left)^progressive vs starting stack) or a realistic but unlucky default (10bb at mid stage)? Then fix the model or change the default (e.g. 20bb, or a bounty / stack ratio check with a warning). No change by fiat | content (high, pending PC) | dogfood U-2, U-8 part | 4 (4×2÷2) | 2 |
-| B-62 | Preflop 15–60bb review: BTN RFI 25bb (8-max, BB ante, 2bb, chipEV) folds 98s–54s, T7s, T9o but opens Q8o, K3o, K2o, Q5s, J9o and jams 22 100%. This is not covered by the labelled P3-1a limits (BB-only flats → B-47, small 3-bets rare → B-44, chipEV, realization). **PC required:** report whether the cause is the realization model (no playability credit for suited connectors → B-49), the fold / call / jam truncation after a 3-bet, or a bug; compare with the §5.4 bands. No range edits without the report | content | dogfood U-4 | 2 (4×1÷2) | 3 |
+| B-58 | Drill "Bàn của tôi": deal spots from the settings' per-seat stacks, bounties, hero and button seat (optional rotating button), honest plan preview of drillable / too-deep seats, replays + records carry the fixed table → **Next package (feat/B-58-my-table)**; PC rules applied (§B-58 of the dogfood PC report) | bug (high) | dogfood U-1, U-15, U-8 part | 7.5 (5×3÷2) | 2 |
+| B-59 | Drill realism: a "mid" drill stage (ICM with the realistic field, labelled "gần chipEV"; needs the `drill_decisions_stage_check` schema change), non-hero seats from `drawFieldStacks` around the stage average with no 20bb cap (only the drilled confrontation ≤ 20bb, `pushFoldNodeOk` from B-58), levels moving mid → bubble → ITM / FT bubble → FT + PKO / satellite, drop "Đầu giải 1.000/1.000 · 5–15bb" as a default level; consider the degenerate-node skip for the random drill. PC done (dogfood PC §B-59). **Next after the B-58 package** | feature | dogfood U-8, D-8 | 4.5 (3×3÷2) | 2 |
+| B-60 | Satellite drill scenarios: hero buckets (safe 35% / average 35% / short 30%), players left S+1…≈1.3·S, only the drilled confrontation ≤ 20bb (other seats to 80bb), premium hands dealt 50% in ICM nodes played ≤ 5%, losses in "% ghế" + bb at the hero's own average chip value (capped by the stack). PC done → **in the B-58 package** | content | dogfood U-3 | 6 (4×3÷2) | 2 |
+| B-61 | PKO defaults: not a model bug (PC). PKO off for uniform stacks in Push/Fold and Study, missing per-seat bounties default to `bountyMean` (mid ≈ 1.41×), "Bounty TB ≈ X bb ≈ Y× stack" with a warning above 1× → **in the B-58 package** | content | dogfood U-2, U-8 part | 6 (4×3÷2) | 2 |
 | B-63 | Preflop Study default nodes: "Gặp open raise" opens on UTG+1 vs UTG and "Gặp open all-in" on an empty node ("UTG gần như không open all-in ở 25bb"); default to BB vs BTN and BB vs SB jam. Touches `PreflopStudy.tsx` → after B-43 merges (or inside B-43 if it fits) | ux | dogfood U-4 | 9 (3×3÷1) | 3 |
-| B-64 | ICM tab: merged outside-table field groups show identical $EV (33.7bb and 81.9bb groups both 1.26 buy-in, above a 40bb seat at 1.01): an artefact of the merged-field approximation displayed as real. Show merged groups as one row (or flag "gộp, xấp xỉ") so values stay monotone; with B-18. **PC light:** confirm the display rule | bug | dogfood U-10 | 4.5 (3×3÷2) | 2 |
-| B-65 | Drill copy contradictions: (a) "Equity 46.4%; cần ≈ 46.4% → không đủ" while the solver calls 75% and grades Best (near-tie wording, `drillExplain.ts`; **PC** check); (b) a "tay hỗn hợp" RNG line on a pure hand; (c) a 0.00bb timeout listed among "lỗi nặng nhất" | bug | dogfood U-12 | 6 (2×3÷1) | 2 |
+| B-64 | ICM tab: merged outside-table field groups show identical $EV (33.7bb and 81.9bb groups both 1.26 buy-in, above a 40bb seat at 1.01): an artefact of the merged-field approximation. PC confirmed the rule: show merged groups as ONE row ("Ngoài bàn, nhóm vừa + lớn (gộp) ×344, TB 50.9bb, $EV mỗi người ≈ … (xấp xỉ)") and test that displayed rows are non-decreasing in $EV by stack; with B-18 | bug | dogfood U-10 | 4.5 (3×3÷2) | 2 |
+| B-65 | Drill copy contradictions: (a) "cần ≈ 46.4% → không đủ" on a mixed hand graded Best → **in the B-58 package**; remaining: (b) a "tay hỗn hợp" RNG line on a pure hand; (c) a 0.00bb timeout listed among "lỗi nặng nhất" | bug | dogfood U-12 | 6 (2×3÷1) | 2 |
 | B-66 | Beginner mode: short intros, tooltips / glossary for jargon (Accuracy, Best/Correct, bb tương đương, % pool, bubble factor, exploitability, node, cover, FGS, Malmuth–Harville) | feature | dogfood U-13, D-7 jargon | 2 (4×2÷4) | 6 |
 | B-67 | Cash / legacy content in a tournament app: "Preflop RFI (cash, cũ)" is the second drill mode, Ranges uses 6-max 100bb cash presets, HU push/fold says "không có ante". Move it behind "Chế độ cũ" or remove it (product decision; smoke selects the RFI button) | ux | dogfood U-14, D-7 | 6 (2×3÷1) | — |
 | B-68 | ICM: Future Game Simulation (FGS) option next to Malmuth–Harville (ROADMAP "FGS later") | feature | dogfood U-15 | 1 (2×2÷4) | 2 |
@@ -417,6 +522,9 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-73 | Design system (docs/DESIGN-TOKENS.md Part 2): `HandGrid` replacing the 4 grid implementations, `ActionLegend` on every grid (Push/Fold and the drill mini grid have none), single-hue Nash ramp (colour-blind safe), Preflop label contrast, grid + detail side by side ≥ 1100px, larger phone labels, type / space / radius scales, 40px touch targets, drawer field groups (hide "Tốc độ"), active tab ≠ primary button. Retire the `--raise` / `--call` aliases | ux | dogfood D-1 rest, D-5 rest, D-9 rest, D-10, critic "design system" | 2 (4×2÷4) | — |
 | B-74 | Empty / loading states: placeholder grid before Solve on Push/Fold multi and HU, equity bars, "Bắt đầu drill" CTA in the empty history, explain disabled buttons | ux | dogfood D-12, D-5 part | 6 (2×3÷1) | — |
 | B-75 | Brand identity (ROADMAP "Brand identity"): name, logo, display font with Vietnamese diacritics, signature colour that is not an action colour, Vietnamese grade names / badge shapes; user approves name and logo | feature | dogfood D-13 + ROADMAP | 1.5 (3×2÷4) | — |
+| B-76 | Push/Fold + Study: one-click "Bàn PKO mẫu" (realistic mixed-stack table drawn like the drill: log-normal around the average, bounties from `drawBounties`) — writes to the saved settings, needs a UX decision (confirm / undo) | feature | dogfood PC §B-61 rec. 1 | 3 (3×2÷2) | 2 |
+| B-77 | PKO "cover map" in drill / Study feedback: who covers whom, each seat's bounty in bb | feature | dogfood PC idea 2 | 3 (3×2÷2) | 2 |
+| B-78 | Drill "AA fold" challenge pack: ~20 curated satellite / FT-bubble spots where premiums fold, mixed with "call AA vs a tiny stack" counter-examples (needs T-9 saved drills) | feature | dogfood PC idea 4 | 2 (2×2÷2) | 6 |
 
 ### Deferred from the P3-1a QA round (fixer, 2026-12-04; reports in qa/reports/P3-1a/)
 - **B-43 (1b grid):**
@@ -557,14 +665,13 @@ after a 3-bet.
 - Light checks, which can run alongside the implementation: B-58 (nodes of a fixed table), B-64 (display rule), and
   B-65 part (a).
 
-Recommendation: run one poker-critic preflight on B-60 / B-61 / B-62 while UX-1 and B-43 are in development. Its
-report goes to `qa/reports/dogfood-2026-12-10/poker-critic.md`.
+Done: the poker-critic preflight is in `qa/reports/dogfood-2026-12-10/poker-critic.md` (verdicts for B-58…B-65(a) and the
+new P-1, fixed in B-43).
 
-**Queue after B-43 and UX-1**
-1. B-58 (high-severity bug: the drawer promise; 7.5).
-2. B-61 / B-60, once the PC report lands.
-3. B-63.
-4. B-70.
+**Queue (updated 2026-12-10 after B-43 and UX-1 shipped; PC preflight done)**
+1. Package "Bàn của tôi": B-58 + B-60 + B-61 + B-65(a) (spec under "## Next").
+2. B-59 (mid stage, realistic field, level progression; schema change).
+3. B-63, then B-70.
 
 ## Done
 | ID | Title | PR/commit |
@@ -579,5 +686,7 @@ report goes to `qa/reports/dogfood-2026-12-10/poker-critic.md`.
 | T-2 + T-4 | Difficulty levels 1–2 with adaptive gates, session report + "Drill lại" (package T-A; spec in git history) | PR #24 |
 | T-5 + T-3 | RNG mode + timebank, drill levels 3–4 (package T-B; spec in git history) | PR #26 |
 | B-42 | P3-1a: tournament preflop solver + Study "Preflop 15–60bb" (chipEV, logit realization model; spec in git history + docs/PREFLOP.md) | feat/P3-1-preflop-solver |
-| UX-1 (B-50..B-57, B-9) | Dogfood quick wins: mobile overflow, drill landing/focus/marking, touch, contrast + focus ring, action-colour tokens, stage note, sticky drawer footer, Vietnamese errors | fix/ux-dogfood-1 |
-| B-43 | P3-1b: shipped preflop grid (189 files, content-hash dir), lazy loader, instant stack switching, P-1 off-path EV fix | feat/P3-1b-preflop-grid |
+| UX-1 (B-50..B-57, B-9) | Dogfood quick wins: mobile overflow, drill landing/focus/marking, touch, contrast + focus ring, action-colour tokens, stage note, sticky drawer footer, Vietnamese errors | PR #29 |
+| B-43 | P3-1b: shipped preflop grid (189 files, content-hash dir), lazy loader, instant stack switching, P-1 off-path EV fix | PR #30 |
+| B-62 | BTN 25bb RFI ordering: PC report (not a solver bug; one-responder reshove pressure + no playability term); labelled in "Vì sao xấp xỉ?" in B-43. Root-cause fix tracked in B-44 / B-47 / B-49 | PR #30 |
+| B-28 | `drill_decisions_session_idx` index | T-A code-review (schema.sql) |
