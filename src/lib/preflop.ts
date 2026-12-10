@@ -123,6 +123,7 @@ const COMBOS = HAND_CLASSES.map((h) => h.combos.length);
 const HANDS = 1326;
 const PAIRS = 1326 * 1225;
 const CHECK_EVERY = 10;
+const ONE = new Float64Array(N_CLASSES).fill(1);
 
 /** Vietnamese validation messages; empty = valid. */
 export function preflopGameErrors(g: PreflopGame): string[] {
@@ -411,15 +412,21 @@ export function solvePreflopOpener(
       if (expl <= target) break;
     }
   }
-  if (maxIt < 1) { average(); evaluate('avg'); expl = exploitability(); }
+  if (maxIt < 1) { average(); evaluate('avg'); }
+  // QA dogfood 2026-12-10 P-1: the published continuations of classes that (almost) never reach a later decision are
+  // best responses, not their stale own-reach averages (see publishBestResponses); EVs and exploitability follow.
+  sg.publishBestResponses(null);
+  evaluate('avg');
+  expl = exploitability();
   return sg.result(expl, Math.max(0, Math.min(t, maxIt)), target, expl <= target);
 }
 
 /**
  * The EVs and exploitability of a given strategy profile of opener k's sub-game (the shipped grid, PREFLOP.md §8.4),
  * through the solver's own evaluation code (preflopSubgame). Rows marked in `unreached` (classes that never reach the
- * infoset) are first filled with the PURE best response at that infoset — from the counterfactual values of a first
- * evaluation pass, ties to the first action (fold) — then the profile is evaluated again. Filling a row whose own
+ * infoset), and every row below PREFLOP_REACH_EPS own reach (the solver's publishing rule, publishBestResponses), are
+ * first filled with the PURE best response at that infoset — from the counterfactual values of a first evaluation
+ * pass, ties to the first action (fold) — then the profile is evaluated again. Filling a row whose own
  * reach is 0 cannot change any reached EV or anyone else's values; it only defines the EV of an action a class never
  * takes as "this action + the best continuation". (On-demand solves keep the average strategy there instead: the two
  * differ only on untaken actions.) `iterations` / `target` are reported as given (the grid header's); converged means
@@ -441,22 +448,8 @@ export function evaluatePreflopProfile(
   put(views.open, profile.open);
   for (const key of PREFLOP_SEAT_NODES) views[key].forEach((v, j) => put(v, profile[key][j]));
   sg.evaluate('avg');
-  if (unreached) {
-    for (const key of PREFLOP_SEAT_NODES) {
-      views[key].forEach((v, j) => {
-        const mask = unreached[key][j];
-        if (!v || !mask) return;
-        const { s, slots } = v;
-        for (let h = 0; h < N; h++) {
-          if (!mask[h]) continue;
-          let b = slots[0];
-          for (const a of slots) if (s.cfv[a][h] > s.cfv[b][h]) b = a;
-          for (const a of slots) s.avg[a][h] = a === b ? 1 : 0;
-        }
-      });
-    }
-    sg.evaluate('avg');
-  }
+  sg.publishBestResponses(unreached);
+  sg.evaluate('avg');
   const expl = sg.exploitability();
   return sg.result(expl, meta.iterations, meta.target, expl <= PREFLOP_TARGET);
 }
@@ -478,6 +471,14 @@ function stretchedEquities(m: TieEquityMatrix, gamma: number): Float64Array {
   }
   return eh;
 }
+
+/**
+ * Own reach (probability of the class's own earlier action) below which a later decision's published strategy is the
+ * best response (QA dogfood 2026-12-10 P-1). One grid quantization step (1/200), so the shipped grid and a live solve
+ * publish the same rows: a row the solver fills is either stored as that best response or rounds to 0 reach and is
+ * filled again by the loader.
+ */
+export const PREFLOP_REACH_EPS = 0.005;
 
 /** An infoset as a result node: its action slots in the result's action order. */
 interface View { s: Infoset; slots: number[] }
@@ -885,5 +886,39 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
     };
   };
 
-  return { all, views, evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders, result };
+  /**
+   * QA dogfood 2026-12-10 P-1: the average strategy at a later decision is weighted by the class's own reach, so a class
+   * that raised in the first (uniform) iterations and then stopped keeps those early continuations (BTN 25bb: 54s called
+   * a reshove 35% at −4bb, its raise EV read −0.94bb instead of −0.34bb). Rows whose own reach is below
+   * PREFLOP_REACH_EPS — the opener's vs 3-bet / vs responder jam rows (own reach: his raise) and the responder's vs
+   * 4-bet rows (own reach: his 3-bet) — and the rows marked in `extra` are set to the pure best response to the
+   * profile (counterfactual values of the last evaluate('avg'), ties to the first action). The EV of an action a class
+   * (almost) never takes then means "this action + the best continuation". Changes the profile by < ε × reach on those
+   * rows only; the caller evaluates again.
+   */
+  const publishBestResponses = (extra: PreflopUnreached | null) => {
+    const fill = (v: View | null, own: ArrayLike<number>, mask: Uint8Array | null | undefined) => {
+      if (!v) return;
+      const { s, slots } = v;
+      for (let h = 0; h < N; h++) {
+        if (!(own[h] < PREFLOP_REACH_EPS) && !mask?.[h]) continue;
+        let b = slots[0];
+        for (const a of slots) if (s.cfv[a][h] > s.cfv[b][h]) b = a;
+        for (const a of slots) s.avg[a][h] = a === b ? 1 : 0;
+      }
+    };
+    if (!allowRaise) return;
+    const raise = root.avg[O_RAISE];
+    for (let c = 0; c < nc; c++) {
+      const j = k + 1 + c;
+      fill(views.vs3bet[j], raise, extra?.vs3bet[j]);
+      fill(views.vsResponderJam[j], raise, extra?.vsResponderJam[j]);
+      fill(views.vs4bet[j], vsRaise[c].avg[R_3BET], extra?.vs4bet[j]);
+      // Rows of the first decisions are only filled when the caller marks them (unstored grid rows).
+      fill(views.vsJam[j], ONE, extra?.vsJam[j]);
+      fill(views.vsRaise[j], ONE, extra?.vsRaise[j]);
+    }
+  };
+
+  return { all, views, evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders, result, publishBestResponses };
 }

@@ -1,7 +1,11 @@
 // fixer P3-1a: writes tests/fixtures/p3-preflop-golden.json — solver output at a FIXED iteration count (target 0) of a
 // few sub-games; tests/p3-fix.test.ts checks later solver versions against it. Written first from the solver before the
 // F-6 speedups (simultaneous updates), then regenerated from the shipped alternating-update solver right before the
-// P3-1a simplify refactor (which removed simultaneous updates). Regenerate only from a solver whose output is trusted.
+// P3-1a simplify refactor (which removed simultaneous updates). Regenerated deliberately in P3-1b for the QA dogfood
+// 2026-12-10 P-1 fix (publishBestResponses): the strategies of every row with own reach ≥ PREFLOP_REACH_EPS were
+// unchanged (≤ 5e-10, the fixture's rounding); rows below it became best responses, so the EVs of actions taken < 0.5%
+// moved by up to 2.9bb (the bug), other EVs by ≤ 0.13bb through those rows (80-iteration 19bb case), and the
+// exploitability fell in all four cases. Regenerate only from a solver whose output is trusted.
 // Usage: npx vite-node qa/scripts/fx-p3-golden.ts
 import { writeFileSync } from 'node:fs';
 import { shippedTieMatrix } from '../../tests/helpers';
