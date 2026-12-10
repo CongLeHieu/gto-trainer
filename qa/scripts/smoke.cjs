@@ -547,7 +547,7 @@ async function tab(page, name) {
     await pfIdle();
     const pfSource = async () => (await page.locator('.pfs-results .pf-source').textContent()).trim();
     rec('preflop: default spot from the shipped grid (badge "Dữ liệu tính sẵn", footer after rounding)', (await pfSource()) === 'Dữ liệu tính sẵn'
-      && /^Dữ liệu tính sẵn · exploitability 0\.00\d\d bb \/ lượt tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test((await page.locator('.pf-footer').textContent()).trim()),
+      && /^Dữ liệu tính sẵn · exploitability 0\.00\d\d bb \/ khi fold tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test((await page.locator('.pf-footer').textContent()).trim()),
       `${await pfSource()} | ${await page.locator('.pf-footer').textContent()}`);
     rec('preflop: stack slider snaps to the 7 grid stacks', (await page.locator('#pfs-stack').getAttribute('max')) === '6'
       && (await page.locator('#pfs-stack').getAttribute('aria-valuetext')) === '25 bb');

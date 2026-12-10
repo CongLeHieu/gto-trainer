@@ -76,7 +76,7 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
     await page.getByRole('group', { name: 'Lọc tay bài' }).getByRole('button', { name: 'Tất cả' }).click();
     const sum = await page.locator('.pf-summary').textContent();
     rec('RFI summary: Raise % (combos) · All-in % · Fold % · hỗn hợp', /^Raise [\d.]+% \(\d+\/1326 combo\) · All-in [\d.]+% · Fold [\d.]+% · hỗn hợp: \d+ loại tay$/.test(sum.trim()), sum);
-    rec('footer: exploitability per reach of the opener (after rounding), build iterations', /^Dữ liệu tính sẵn · exploitability 0\.00\d+ bb \/ lượt tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test(await footer()), await footer());
+    rec('footer: exploitability per reach of the opener (after rounding), build iterations', /^Dữ liệu tính sẵn · exploitability 0\.00\d+ bb \/ khi fold tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test(await footer()), await footer());
     await page.locator('.pf-grid .pf-cell').nth(13 * 12 + 11).hover(); // 32o
     const det = await page.locator('.pf-detail').textContent();
     rec('detail: "32o (12 combo)", fold row +0.00bb, best action marked', /32o \(12 combo\)/.test(det) && /Fold[\d.]+%\+0\.00bb/.test(det.replace(/\s/g, '')) && /★ tốt nhất/.test(det), det.slice(0, 160));

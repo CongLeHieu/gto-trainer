@@ -1,10 +1,10 @@
 // Preflop Study (Phase 3 batch 1a, docs/PREFLOP.md §4): the game of the tournament settings at a uniform stack, the
 // node the user picked (RFI / facing an open raise / facing an open all-in) and the node report shown by the UI
 // (PreflopStudy.tsx). Pure; runs on the main thread on a solved opener sub-game (preflop.ts, solved in the worker).
-import { callProb, nodePositions, RARE_NODE, seatOrder, settingsHero, TieEquityMatrix, vsRange } from './chips';
+import { callProb, nodePositions, positionLabels, RARE_NODE, seatOrder, settingsHero, TieEquityMatrix, vsRange } from './chips';
 import { fmtBb, signed } from './format';
 import { HAND_CLASSES, rangeWeight } from './hands';
-import { largestRemainder } from './num';
+import { clamp, largestRemainder } from './num';
 import { PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_TARGET } from './preflop';
 import { PF_GRID } from './preflopGrid';
 import type { PreflopGridNote, PreflopSource } from './preflopService';
@@ -54,12 +54,35 @@ export function settingsHeroPosition(s: TournamentSettings, n: number): number {
 export const defaultOpener = (n: number, hero: number): number => (hero === n - 1 && n >= 3 ? n - 3 : hero - 1);
 
 /**
+ * Default opener of a facing node kind: vs a raise `defaultOpener`; vs an all-in the BB faces the SB (the most studied
+ * jam node, B-63), any other hero the position just before him (heads-up: position 0 either way).
+ */
+export const defaultOpenerOf = (n: number, kind: PreflopNodeKind, hero: number): number =>
+  kind === 'vsJam' && hero === n - 1 ? n - 2 : defaultOpener(n, hero);
+
+/** The hero position asked for (settings or the picked one), rounded into the table; may be one no facing node has. */
+const requestedHero = (n: number, c: Pick<PreflopChoice, 'heroFromBb'>, heroDefault: number): number =>
+  clamp(Math.round(c.heroFromBb === null ? heroDefault : n - 1 - c.heroFromBb), 0, n - 1);
+
+/**
  * The node for a table of n: RFI hero ∈ UTG..SB (opener = hero); facing nodes hero ∈ first responder..BB and the
- * opener before the hero. `heroDefault` (position) is used when heroFromBb is null.
+ * opener before the hero. `heroDefault` (position) is used when heroFromBb is null. Facing an open, a hero at position
+ * 0 (who never faces one: from the settings, or picked on the RFI node and carried over) becomes the BB (B-63), not
+ * the rare "UTG+1 vs UTG".
  */
 export function preflopNode(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFromBb' | 'openerFromBb'>, heroDefault: number): PreflopNode {
-  const raw = c.heroFromBb === null ? heroDefault : n - 1 - c.heroFromBb;
-  return { kind: c.kind, ...nodePositions(n, c.kind === 'rfi', raw, c.openerFromBb, (hero) => defaultOpener(n, hero)) };
+  const raw = requestedHero(n, c, heroDefault);
+  const hero = c.kind !== 'rfi' && raw === 0 ? n - 1 : raw;
+  return { kind: c.kind, ...nodePositions(n, c.kind === 'rfi', hero, c.openerFromBb, (h) => defaultOpenerOf(n, c.kind, h)) };
+}
+
+/** The note next to "Vị trí hero" when the node shows another hero than the one asked for: "UTG không gặp open → BB"; else null. */
+export function facingHeroNote(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFromBb' | 'openerFromBb'>, heroDefault: number): string | null {
+  const asked = requestedHero(n, c, heroDefault);
+  const shown = preflopNode(n, c, heroDefault).hero;
+  if (c.kind === 'rfi' || shown === asked) return null;
+  const labels = positionLabels(n);
+  return `${labels[asked]} không gặp open → ${labels[shown]}`;
 }
 
 /**
@@ -281,7 +304,7 @@ export function gridNoteText(note: PreflopGridNote): string {
  * it is above the on-demand target (the loader does not serve such a file, R-1; kept honest if one ever shows).
  */
 export function gridFooterText(exploitability: number, opener: string, iterations: number, converged = true): string {
-  return `Dữ liệu tính sẵn · exploitability ${exploitability.toFixed(4)} bb / lượt tới ${opener} (sau làm tròn) · giải trước ${iterations} vòng lặp`
+  return `Dữ liệu tính sẵn · exploitability ${exploitability.toFixed(4)} bb / khi fold tới ${opener} (sau làm tròn) · giải trước ${iterations} vòng lặp`
     + (converged ? '' : ` — chưa đạt mục tiêu ${PREFLOP_TARGET} bb`);
 }
 
