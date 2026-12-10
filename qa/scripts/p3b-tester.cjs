@@ -142,8 +142,9 @@ async function noSolveStatus(page, fn) {
       && (await page.getByLabel('Stack khác (bb)').count()) === 0);
     rec('off grid: badge "Giải trực tiếp", title open 2.3bb spot', (await source(page)) === 'Giải trực tiếp' && /— 25bb —/.test(await title(page)), await title(page));
     await slider.fill('31');
-    await page.getByRole('status').waitFor({ timeout: 10000 });
-    rec('off grid: moving the slider solves on demand ("Đang giải")', /Đang giải/.test(await page.getByRole('status').textContent()));
+    // Scoped: the header's save status (B-70 toast) is also a role=status for 6 s after the settings save above.
+    await page.locator('.pfs-spot').getByRole('status').waitFor({ timeout: 10000 });
+    rec('off grid: moving the slider solves on demand ("Đang giải")', /Đang giải/.test(await page.locator('.pfs-spot').getByRole('status').textContent()));
     await idle(page);
     rec('off grid: 31bb solved', /— 31bb —/.test(await title(page)) && (await source(page)) === 'Giải trực tiếp', await title(page));
     await ctx.close();

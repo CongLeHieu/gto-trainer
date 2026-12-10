@@ -23,6 +23,23 @@ async function tab(page, name) {
   await page.waitForSelector('nav button');
   const headerText = await page.textContent('header');
   rec('app loads, auth area (local mode or sign-in)', /Local mode|Đăng nhập|Đăng xuất/.test(headerText), headerText.slice(0, 80));
+  // B-70: one-row header on desktop; on a phone a compact header (≤ 112px) with the 6 tabs on one scrollable line.
+  const headerBox = (p) => p.evaluate(() => ({
+    h: document.querySelector('header').getBoundingClientRect().height, sw: document.documentElement.scrollWidth,
+    tops: [...new Set([...document.querySelectorAll('nav[aria-label="Mục chính"] button')].map((b) => b.offsetTop))].length,
+  }));
+  {
+    const d = await headerBox(page);
+    rec('header (desktop): nav on one line, header ≤ 64px', d.tops === 1 && d.h <= 64, JSON.stringify(d));
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const mp = await ctx.newPage();
+    mp.on('pageerror', (e) => errors.push('pageerror (phone): ' + e.message));
+    await mp.goto(BASE);
+    await mp.waitForSelector('nav button');
+    const m = await headerBox(mp);
+    rec('header (phone 390): ≤ 112px, tabs on one line, no page overflow', m.h <= 112 && m.tops === 1 && m.sw <= 390, JSON.stringify(m));
+    await ctx.close();
+  }
 
   // ---------------- Trainer: tournament drill (B-6, default mode) ----------------
   {

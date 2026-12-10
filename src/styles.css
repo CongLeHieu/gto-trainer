@@ -17,9 +17,26 @@
 main:focus { outline: none; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
 .app { max-width: 1200px; margin: 0 auto; padding: 0 16px 40px; }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
-header h1 { font-size: 20px; margin: 0; }
-header nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+header { position: relative; display: flex; align-items: center; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+header h1 { font-size: 20px; margin: 0; white-space: nowrap; }
+header nav { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+/* Header (B-70): one row on desktop; narrow: brand + tools, then the tab strip (one scrollable line, right-edge fade).
+   The save status (toast) and the sign-in popover do not move the layout. */
+header nav button { flex: none; white-space: nowrap; scroll-snap-align: start; }
+.hdr-tools { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.hdr-tools .settings-btn, .hdr-email { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hdr-chip, .hdr-user, .hdr-auth { flex: none; white-space: nowrap; }
+.hdr-user { display: inline-flex; align-items: center; max-width: 16em; }
+.hdr-toast, .hdr-popover { position: absolute; right: 0; top: calc(100% + 4px); z-index: 60; width: max-content; max-width: min(100%, 24em); }
+.hdr-toast { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+.hdr-popover .row { margin: 0; flex-wrap: nowrap; }
+@media (max-width: 900px) {
+  header { flex-wrap: wrap; padding: 8px 0; }
+  /* The end padding lets the last tab scroll clear of the fade */
+  header nav { order: 3; flex: 1 0 100%; padding-right: 24px; mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
+}
+@media (max-width: 560px) { header h1 { font-size: 16px; } .hdr-user { max-width: 11em; } }
+@media (pointer: coarse) { header button { min-height: 40px; } }
 h2 { font-size: 18px; font-weight: 500; } h3 { font-size: 15px; margin: 16px 0 8px; }
 button { background: var(--cell); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
 button:hover:not(:disabled) { border-color: var(--muted); }

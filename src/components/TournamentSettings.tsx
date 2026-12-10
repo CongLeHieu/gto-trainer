@@ -199,6 +199,9 @@ function SettingsDialog({ onClose, children }: { onClose: () => void; children: 
   );
 }
 
+/** How long the header's save status stays (ms). */
+const STATUS_MS = 6000;
+
 /** Header button + settings dialog. */
 export function TournamentSettingsButton() {
   const c = useContext(TournamentCtx)!;
@@ -213,13 +216,22 @@ export function TournamentSettingsButton() {
     opener.current = null;
     back?.focus();
   }, [setDialogOpen, opener]);
+  // The save status is a toast (B-70: it must not move the header): hidden after STATUS_MS or on the next click.
+  useEffect(() => {
+    if (!status) return;
+    const hide = () => setStatus('');
+    const t = setTimeout(hide, STATUS_MS);
+    document.addEventListener('click', hide, true);
+    return () => { clearTimeout(t); document.removeEventListener('click', hide, true); };
+  }, [status]);
+  const summary = summarize(c.settings);
   return (
     <>
-      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(''); opener.current = null; setDialogOpen(true); }} title="Thiết lập giải đấu"
+      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(''); opener.current = null; setDialogOpen(true); }} title={`Thiết lập giải đấu: ${summary}`}
         onPointerEnter={loadDrawer} onFocus={loadDrawer}>
-        ⚙ {summarize(c.settings)}
+        ⚙ {summary}
       </button>
-      {status && !open && <span className="small ok">{status}</span>}
+      {status && !open && <span className="small ok hdr-toast" role="status">{status}</span>}
       {open && (
         <SettingsDialog onClose={close}>
           <ErrorBoundary onReset={close}>

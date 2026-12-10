@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { AuthBox, useUser } from './components/Auth';
 import { RangesTab } from './components/RangesTab';
 import { EquityTab } from './components/EquityTab';
@@ -15,9 +15,27 @@ const SolverTab = lazyRetry(() => import('./components/SolverTab').then((m) => (
 const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'] as const;
 type Tab = (typeof TABS)[number];
 
+/**
+ * The tab strip (B-70; one scrollable line on narrow screens): keeps the active tab inside it, clear of the 24px
+ * right-edge fade, by scrolling the strip only, never the page.
+ */
+function useTabStrip(tab: Tab) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = ref.current;
+    const b = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !b) return;
+    const n = nav.getBoundingClientRect(), r = b.getBoundingClientRect();
+    if (r.left < n.left) nav.scrollLeft += r.left - n.left;
+    else if (r.right > n.right - 24) nav.scrollLeft += r.right - n.right + 24;
+  }, [tab]);
+  return ref;
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('Trainer');
   const user = useUser();
+  const navRef = useTabStrip(tab);
   return (
     <ErrorBoundary>
       <TournamentSettingsProvider user={user}>
@@ -26,13 +44,15 @@ export default function App() {
           <a className="skip-link sr-only" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Bỏ qua tới nội dung</a>
           <header>
             <h1>♠ GTO Trainer</h1>
-            <nav aria-label="Mục chính">
+            <nav aria-label="Mục chính" ref={navRef}>
               {TABS.map((t) => (
                 <button key={t} className={t === tab ? 'active' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>
               ))}
             </nav>
-            <TournamentSettingsButton />
-            <AuthBox user={user} />
+            <div className="hdr-tools">
+              <TournamentSettingsButton />
+              <AuthBox user={user} />
+            </div>
           </header>
           <main id="main" tabIndex={-1}>
             <ErrorBoundary key={tab}>
