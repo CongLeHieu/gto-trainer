@@ -41,10 +41,13 @@ describe('study: node construction', () => {
 
   it('games of a spot: single, chipEV ↔ ICM, with ↔ without bounty (falls back without a bounty event)', () => {
     const gg = withStage(sitePreset('gg'), 'bubble'); // PKO
-    const one = studyGames(gg, choice({ pko: true }), 'none');
+    // B-61: uniform stacks turn PKO off; with per-seat stacks the bounty is on.
+    expect(studyGames(gg, choice({ pko: true }), 'none').games[0].game.bounty).toBeUndefined();
+    const seated = { ...gg, stacks: [10, 12, 8, 20, 15, 9, 11, 14] };
+    const one = studyGames(seated, choice({ pko: true, stackSource: 'settings' }), 'none');
     expect(one.games).toHaveLength(1);
     expect(one.games[0].game.bounty).toBeDefined();
-    const icm = studyGames(gg, choice({ pko: true }), 'icm');
+    const icm = studyGames(seated, choice({ pko: true, stackSource: 'settings' }), 'icm');
     expect(icm.games.map((g) => g.game.mode)).toEqual(['chipEV', 'icm']);
     expect(icm.labels).toEqual(['chipEV + bounty', 'ICM + bounty']);
     const b = studyGames({ ...gg, stacks: [10, 12, 8, 20, 15, 9, 11, 14] }, choice({ mode: 'icm', stackSource: 'settings' }), 'bounty');

@@ -5,15 +5,14 @@ import { moduleStore } from './moduleStore';
 import { fmtBb } from './display';
 import { computeLatest } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
-import { bountyBb, effectiveChoice, gameFromSettings, gameKey, hasSeatStacks, PfChoice, SettingsGame } from '../lib/pushfoldMulti';
+import { bountyRatio, bountyRatioText, bountyRatioWarn, PKO_SEATS_NOTE, PKO_SEATS_TITLE } from '../lib/pkoRatio';
+import { effectiveChoice, gameFromSettings, gameKey, hasSeatStacks, PfChoice, SettingsGame } from '../lib/pushfoldMulti';
 import { anteLabel, hasBounty } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { MultiPushFoldSolution } from '../lib/worker';
 
 const MAX_UNIFORM = 20;
 const WARN_STACK = 20;
-/** Warn when one bounty is worth at least this share of the effective stack (QA B-3 P-2). */
-const WARN_BOUNTY = 0.5;
 
 interface Solved { key: string; sg: SettingsGame; choice: PfChoice; res: MultiPushFoldSolution }
 // Module-level: kept while the tab / view is unmounted, and a running solve still lands here (QA B-3 R-6).
@@ -63,11 +62,10 @@ export function MultiPushFold() {
     done();
   };
 
-  // PKO: what one (starting) bounty is worth vs the effective stack (P-2).
-  const bounty = bountyEvent ? bountyBb(settings) : null;
-  // The shortest stack is the one a bounty threatens most (it is covered by everyone).
-  const effStack = Math.min(...sg.game.stacks);
-  const bountyShare = bounty !== null && effStack > 0 ? bounty / effStack : 0;
+  // PKO (per-seat stacks only, B-61): the table's mean bounty vs its mean stack.
+  const uniform = choice.stackSource === 'uniform';
+  const units = sg.game.bounty?.units;
+  const ratio = units ? bountyRatio(settings, units, sg.game.stacks.reduce((a, b) => a + b, 0) / n) : null;
 
   const maxStack = Math.max(...sg.game.stacks);
   const icmInfo = choice.mode === 'icm' && !sg.errors.length && (
@@ -106,11 +104,11 @@ export function MultiPushFold() {
             </select>
           </label>
           {bountyEvent && (
-            <label><input type="checkbox" checked={choice.pko} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}</label>
+            <label title={uniform ? PKO_SEATS_TITLE : undefined}>
+              <input type="checkbox" checked={choice.pko} disabled={uniform} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}
+            </label>
           )}
-          {bounty !== null && (
-            <span className="muted small pf-bounty">Bounty ≈ {fmtBb(bounty)} bb (= {Math.round(bountyShare * 100)}% stack {choice.stackSource === 'settings' ? 'ngắn nhất' : 'hiệu dụng'})</span>
-          )}
+          {ratio && <span className="muted small pf-bounty">{bountyRatioText(ratio, 'stack TB ở bàn')}</span>}
           <button className="primary" disabled={busy || sg.errors.length > 0} onClick={solve}>{busy ? 'Đang giải…' : 'Solve'}</button>
           {busy && (
             <>
@@ -120,12 +118,8 @@ export function MultiPushFold() {
           )}
         </div>
         {icmInfo}
-        {bounty !== null && choice.pko && bountyShare >= WARN_BOUNTY && (
-          <p className="warn small">
-            Cảnh báo: một bounty đáng ≈ {Math.round(bountyShare * 100)}% stack hiệu dụng — ghế nào cover được người khác sẽ shove/call gần như mọi bài.
-            {choice.stackSource === 'uniform' ? ' Khi mọi người cùng stack (ai cũng cover nhau) kết quả này ít thực tế; nên nhập stack từng ghế.' : ''}
-          </p>
-        )}
+        {bountyEvent && uniform && <p className="muted small">{PKO_SEATS_NOTE}</p>}
+        {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack TB ở bàn')}</p>}
         {maxStack > WARN_STACK && <p className="warn small">Cảnh báo: có stack trên {WARN_STACK}bb — push/fold thuần bỏ lỡ nhiều EV so với min-raise / limp.</p>}
         {sg.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
@@ -228,7 +222,7 @@ function Assumptions() {
         <li>Equity all-in lấy từ ma trận 169×169 tính trước (Monte Carlo), có card removal giữa người shove và người call (cả khi tính EV call lẫn EV fold); bỏ qua card removal của những người đã fold. Hoà (chia pot) là một kết quả riêng: không ai bị loại, không ai nhận bounty.</li>
         <li>SB 0.5bb, BB 1bb; ante (BB ante do BB trả, hoặc ante cổ điển mỗi người) là tiền chết trong pot. Stack khác nhau: chỉ tranh phần stack hiệu dụng, phần dư (kể cả phần blind lớn hơn stack hiệu dụng) trả lại. Người đã all-in bằng blind (hoặc blind đã đủ cho stack người shove) không có lựa chọn: bắt buộc call.</li>
         <li>chipEV: tối đa hoá số chip. ICM: Malmuth–Harville trên stack sau ván (gồm cả người ngoài bàn theo phân bố stack “thực tế” quanh stack TB của thiết lập giải), không FGS — kết quả ICM tính bằng % prize pool, exploitability quy đổi ra bb theo giá trị chip trung bình ở bàn. Bubble: ICM làm range call chặt hơn nhiều; range shove ở vị trí cuối có thể rộng hơn vì người call chặt lại.</li>
-        <li>PKO/KO: khi người thắng cover và loại người thua, cộng phần bounty nhận ngay bằng tiền + 50% phần cộng vào bounty trên đầu mình (phần này chỉ nhận về sau, khi có người loại mình hoặc mình thắng giải). Mỗi ghế mặc định mang 1 bounty khởi điểm (nhập bounty từng ghế trong Thiết lập giải); giữa giải bounty trung bình thường lớn hơn, nên giá trị bounty ở đây có thể hơi thấp. chipEV quy đổi 1 buy-in = tổng chip đang chơi / prize pool.</li>
+        <li>PKO/KO: khi người thắng cover và loại người thua, cộng phần bounty nhận ngay bằng tiền + 50% phần cộng vào bounty trên đầu mình (phần này chỉ nhận về sau, khi có người loại mình hoặc mình thắng giải). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ (ước lượng; nhập bounty từng ghế trong Thiết lập giải). Chỉ tính bounty khi có stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên bounty bị phóng đại. chipEV quy đổi 1 buy-in = tổng chip đang chơi / prize pool.</li>
         <li>Giải bằng CFR+ (regret matching) theo từng vị trí mở, từ SB ngược về UTG; dừng khi exploitability dưới mục tiêu hoặc tới giới hạn vòng lặp (con số exploitability được hiển thị).</li>
       </ul>
     </div>

@@ -196,8 +196,9 @@ const tieMatrix = shippedTieMatrix();
 // the node report (equity vs ranges, bubble factors). chipEV ↔ ICM comparison = two solves. 9-max bubble, 1000 entries.
 {
   const m = tieMatrix;
-  const s = withTableSize(withStage(withFieldSize(sitePreset('gg'), 1000), 'bubble'), 9);
-  const choice = { mode: 'icm' as const, stackSource: 'uniform' as const, uniformBb: 10, pko: true, action: 'call' as const, heroFromBb: 0, openerFromBb: 2 };
+  // B-61: PKO needs per-seat stacks (uniform turns it off), so the same 9 × 10bb table is given as per-seat stacks.
+  const s = { ...withTableSize(withStage(withFieldSize(sitePreset('gg'), 1000), 'bubble'), 9), stacks: new Array<number>(9).fill(10) };
+  const choice = { mode: 'icm' as const, stackSource: 'settings' as const, uniformBb: 10, pko: true, action: 'call' as const, heroFromBb: 0, openerFromBb: 2 };
   const cases: [string, Parameters<typeof studyGames>[2]][] = [['study.solve.9max.icm.pko.bubble', 'none'], ['study.compare.9max.chipEV-icm.pko.bubble', 'icm']];
   for (const [id, compare] of cases) {
     const sp = studyGames(s, choice, compare);

@@ -5,7 +5,7 @@ import {
   REALISTIC_FIELD_SHAPE, realisticField, realisticGroups, riskPremiumFromBf,
 } from '../lib/icm';
 import { isInt } from '../lib/num';
-import { hasBounty, TournamentSettings } from '../lib/tournament';
+import { defaultBountyUnits, hasBounty, TournamentSettings } from '../lib/tournament';
 import { useTournamentSettings } from './TournamentSettings';
 import { BF_LOCKED, diverging, fmtBf, pct } from './display';
 
@@ -49,7 +49,8 @@ function formFrom(s: TournamentSettings): Form {
   return {
     unit: 'bb',
     bbChips: String(DEFAULT_BB_CHIPS),
-    rows: stacks.map((x, i) => ({ stack: bbAmount(x), bounty: fmtNum(s.bounties?.[i] ?? 1) })),
+    // Missing bounties: the stage's mean bounty (B-61), as the solvers use.
+    rows: stacks.map((x, i) => ({ stack: bbAmount(x), bounty: fmtNum(s.bounties?.[i] ?? defaultBountyUnits(s), s.bounties ? 6 : 3) })),
     hero: Math.min(Math.max(0, s.heroSeat - 1), seats - 1),
     playersLeft: String(s.playersLeft),
     fieldMode: 'real',

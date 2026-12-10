@@ -11,6 +11,7 @@ import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
 import { handFocus, moduleStore } from './moduleStore';
 import { HAND_CLASSES, rangePercent } from '../lib/hands';
+import { bountyRatio, bountyRatioText, bountyRatioWarn, PKO_SEATS_NOTE, PKO_SEATS_TITLE } from '../lib/pkoRatio';
 import { bountyBb, gameKey, hasSeatStacks, positionLabels } from '../lib/pushfoldMulti';
 import {
   borderline, BORDERLINE_BB, editChoice, effectiveStack, EV_TIE_BB, evBandCounts, formatDiff, formatEv, HAND_FILTERS, HandFilter, matchesFilter,
@@ -128,7 +129,7 @@ function PushFoldStudy() {
           <li>Mô hình push/fold: chỉ all-in hoặc fold, tối đa một người call (như tab Push/Fold). Hợp lý khi stack ≤ 20bb; sâu hơn thì min-raise / limp tốt hơn.</li>
           <li>EV: chipEV = stack sau ván (hiển thị lời / lỗ so với stack trước ván, bb). ICM = $EV Malmuth–Harville, % prize pool và số buy-in (giải PKO: phần prize pool không gồm bounty); chênh lệch EV còn quy ra “≈ bb”: theo giá trị chip trung bình ở bàn (chip TB bàn) và theo giá trị biên của chip hero (chip hero — với stack lớn, mỗi chip của hero thường đáng ít hơn chip trung bình).</li>
           <li>Lời giải đạt exploitability ≤ {STUDY_SOLVE.target}bb mỗi vị trí mở (chặt như bảng Nash). Ô có |EV − EV fold| &lt; {EV_TIE_BB}bb được tô sọc “≈ hoà EV”: hai hành động gần như bằng EV, tần suất hỗn hợp ở đó không có ý nghĩa thực tế; các ô khác hiển thị hành động thuần theo dấu của chênh lệch EV.</li>
-          {sp.bountyEvent && <li>Bounty: mỗi ghế mặc định 1× bounty khởi điểm (trừ khi nhập bounty từng ghế trong Thiết lập giải). Ở giữa / cuối giải bounty trung bình thường lớn hơn (≈ số người đăng ký / số người còn lại × phần tích luỹ), nên hiệu ứng bounty ở đây có thể bị đánh giá thấp.</li>}
+          {sp.bountyEvent && <li>Bounty: chỉ tính khi có stack từng ghế (ai cover ai). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ — ước lượng; nhập bounty từng ghế trong Thiết lập giải để chính xác hơn.</li>}
           <li>Equity: all-in equity từ ma trận 169×169 (có card removal giữa hai người, hoà tính một nửa). Khi open shove: equity khi bị call, theo xác suất từng người phía sau call.</li>
           <li>Range summary tính theo số combo; “EV so với fold” là trung bình trên mọi tay được chia (không tính card removal với người khác).</li>
         </ul>
@@ -154,6 +155,10 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
   const heroOptions = node.action === 'open' ? labels.slice(0, n - 1) : labels.slice(1);
   const heroOffset = node.action === 'open' ? 0 : 1;
   const deep = c.stackSource === 'settings' && stacks.some((x) => x > MAX_UNIFORM);
+  const uniform = c.stackSource === 'uniform';
+  // PKO on (B-61): the table's mean bounty vs the node's effective stack.
+  const units = sp.games[0].game.bounty?.units;
+  const ratio = units ? bountyRatio(settings, units, effectiveStack(stacks, node)) : null;
   const compares: [StudyCompare, string][] = [['none', 'Một lời giải'], ['icm', 'So sánh chipEV ↔ ICM'], ...(sp.bountyEvent ? [['bounty', 'So sánh có ↔ không bounty'] as [StudyCompare, string]] : [])];
   return (
     <>
@@ -206,16 +211,21 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
           </select>
         </label>
         {sp.bountyEvent && (
-          <label><input type="checkbox" checked={sp.compare === 'bounty' || c.pko} disabled={sp.compare === 'bounty'} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}</label>
+          <label title={uniform ? PKO_SEATS_TITLE : undefined}>
+            <input type="checkbox" checked={sp.compare === 'bounty' || c.pko} disabled={uniform || sp.compare === 'bounty'} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}
+          </label>
         )}
+        {ratio && <span className="muted small st-bounty">{bountyRatioText(ratio, 'stack hiệu dụng')}</span>}
       </div>
+      {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack hiệu dụng')}</p>}
       <div className="row" role="group" aria-label="So sánh">
         {compares.map(([x, l]) => (
           <button key={x} className={sp.compare === x ? 'active' : ''} aria-pressed={sp.compare === x} onClick={() => store.set({ compare: x })}
             disabled={x === 'bounty' && !sp.bountyCompare} title={x === 'bounty' && !sp.bountyCompare ? BOUNTY_CMP_NOTE : undefined}>{l}</button>
         ))}
       </div>
-      {sp.bountyEvent && !sp.bountyCompare && <p className="muted small">{BOUNTY_CMP_NOTE}</p>}
+      {/* Uniform stacks: no bounty at all (B-61), which also rules out the comparison. */}
+      {sp.bountyEvent && uniform && <p className="muted small">{PKO_SEATS_NOTE}</p>}
     </>
   );
 }
@@ -519,7 +529,7 @@ function BountyExplain({ r, bountyBb }: { r: Report; bountyBb: number | null }) 
         Bounty chỉ được nhận khi người thắng <b>cover</b> người thua (loại được họ): khi đó call / shove rộng hơn vì có thêm “tiền chết”.
         Người bị cover không nhận bounty, nhưng đối thủ call họ rộng hơn, nên họ shove chặt hơn một chút.
         {r.stacks.every((s) => s === r.stacks[0]) && ' Mọi người cùng stack: ai cũng cover nhau — hiệu ứng bounty bị phóng đại; nên nhập stack từng ghế.'}
-        {' '}Giả định: mỗi ghế mang 1× bounty khởi điểm trừ khi nhập bounty từng ghế; ở giữa / cuối giải bounty trung bình thường lớn hơn, nên hiệu ứng thực tế có thể mạnh hơn.
+        {' '}Giả định: ghế chưa nhập bounty mang bounty trung bình của giai đoạn (ước lượng theo số người còn lại).
       </p>
     </div>
   );

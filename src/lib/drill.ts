@@ -26,7 +26,7 @@ import { isNum, isObject } from './num';
 import { bountyPayoff, gameFromSettings, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
-  hasBounty, paidCount, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
+  bountyMean, hasBounty, paidCount, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
 import { Dealt, dealWeighted, isNearBoundary } from './trainer';
 import type { DrillLevel } from './drillLevel';
@@ -148,16 +148,8 @@ export const drillPko = (c: Pick<DrillConfig, 'pko' | 'stacks'>): boolean => c.p
 // Spot generation
 // ---------------------------------------------------------------------------------------------
 
-/**
- * Mean bounty (starting-bounty units) when `playersLeft` of `fieldSize` remain in a progressive KO that puts
- * `progressive` of each collected bounty on the winner's head: (field / left)^progressive (QA B-6 P-3). Each bust removes
- * (1 − progressive) of an average bounty from the heads, so their total falls as left^(1 − progressive). Matches the
- * critic's random-KO simulation (1000 runners, 50%: bubble ≈ 2.6, ITM ≈ 3, final table ≈ 11); standard KO (0) stays 1.
- */
-export function bountyMean(fieldSize: number, playersLeft: number, progressive: number): number {
-  const ratio = fieldSize / playersLeft;
-  return Number.isFinite(ratio) && ratio > 1 ? Math.pow(ratio, Math.min(1, Math.max(0, progressive))) : 1;
-}
+// bountyMean moved to tournament.ts (B-61: also the default per-seat bounty of gameFromSettings); re-exported.
+export { bountyMean };
 
 /** Log-normal spread of the drawn bounties (at mean ≥ 2; less below) and the cap (× the mean). */
 export const BOUNTY_SIGMA = 0.6;

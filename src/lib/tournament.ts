@@ -422,6 +422,21 @@ export const defaultSettings = (): TournamentSettings => sitePreset('gg');
 export const hasBounty = (e: EventType) => e === 'pko' || e === 'ko';
 
 /**
+ * Mean bounty (starting-bounty units) when `playersLeft` of `fieldSize` remain in a progressive KO that puts
+ * `progressive` of each collected bounty on the winner's head: (field / left)^progressive (QA B-6 P-3). Each bust removes
+ * (1 − progressive) of an average bounty from the heads, so their total falls as left^(1 − progressive). Matches the
+ * critic's random-KO simulation (1000 runners, 50%: bubble ≈ 2.6, ITM ≈ 3, final table ≈ 11); standard KO (0) stays 1.
+ * Also the default per-seat bounty when the settings have none (B-61).
+ */
+export function bountyMean(fieldSize: number, playersLeft: number, progressive: number): number {
+  const ratio = fieldSize / playersLeft;
+  return Number.isFinite(ratio) && ratio > 1 ? Math.pow(ratio, Math.min(1, Math.max(0, progressive))) : 1;
+}
+
+/** Default per-seat bounty of the settings (B-61): the stage's mean bounty (bountyMean), 1 without a bounty structure. */
+export const defaultBountyUnits = (s: TournamentSettings): number => bountyMean(s.fieldSize, s.playersLeft, s.bounty?.progressive ?? 0);
+
+/**
  * Changes the event type keeping the rest consistent: bounty settings for PKO/KO, satellite payouts for satellite,
  * a field of at most two tables for Sit & Go.
  */
