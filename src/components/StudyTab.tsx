@@ -6,7 +6,7 @@ import { LazySlot } from './ErrorBoundary';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
 import type { PushFoldLink } from './PreflopStudy';
-import { RangeGrid } from './RangeGrid';
+import { actionColor, RangeGrid } from './RangeGrid';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
 import { handFocus, moduleStore } from './moduleStore';
@@ -22,7 +22,7 @@ import type { StudySolution } from '../lib/worker';
 
 const MAX_UNIFORM = 20;
 const BOUNTY_CMP_NOTE = 'So sánh có ↔ không bounty cần stack từng ghế (Thiết lập giải): khi mọi người cùng stack, ai cũng cover nhau nên hiệu ứng bounty bị phóng đại.';
-const FOLD_COLOR = '#2b3642';
+const FOLD_COLOR = 'var(--act-fold)';
 const BORDERLINE = 12;
 
 type Report = StudySolution[number];
@@ -45,7 +45,6 @@ const { setHover, select, useFocused } = handFocus();
 
 const freqText = (f: number) => `${Math.round(f * 100)}%`;
 const actionWord = (r: Pick<StudyReport, 'node'>) => (r.node.action === 'open' ? 'shove' : 'call');
-const actionColor = (r: Pick<StudyReport, 'node'>) => (r.node.action === 'open' ? 'var(--raise)' : 'var(--call)');
 
 /** Title of a node: "BTN shove khi được fold tới" / "BB call vs SB shove". */
 export function nodeTitle(labels: string[], node: StudyNode): string {
@@ -372,8 +371,8 @@ const Cell = memo(function Cell({ h, c, dim, hl }: { h: number; c: CellData; dim
       onBlur={() => setHover(-1)}
       onClick={() => select(h)}
     >
-      <span className="st-hand">{c.label}</span>
-      {c.sub && <span className="st-freq">{c.sub}</span>}
+      <span className="st-hand on-fill-label">{c.label}</span>
+      {c.sub && <span className="st-freq on-fill-label">{c.sub}</span>}
     </button>
   );
 });
@@ -465,7 +464,7 @@ const Villain = memo(function Villain({ r }: { r: Report }) {
         </label>
       )}
       {!isOpen && between && <p className="muted small">Trọng số mỗi tay = xác suất {who} shove tay đó và mọi người giữa fold.</p>}
-      {open && <RangeGrid range={range} color={isOpen ? 'var(--call)' : 'var(--raise)'} />}
+      {open && <RangeGrid range={range} color={isOpen ? 'var(--act-call)' : 'var(--act-allin)'} />}
     </details>
   );
 });

@@ -64,7 +64,7 @@ export default function SettingsDrawer({ initial, focus, syncVersion, onSave, on
   return (
     <>
       <p className="muted small">
-        Mọi công cụ (ICM, solver, study, drill) sẽ dùng thiết lập này. Preset site là cấu trúc điển hình (xấp xỉ, không phải cấu trúc chính thức), có thể sửa từng mục.
+        ICM, solver và study dùng toàn bộ thiết lập này; drill dùng định dạng, payout, ante và giai đoạn, còn stack / bounty từng ghế chưa dùng trong drill. Preset site là cấu trúc điển hình (xấp xỉ, không phải cấu trúc chính thức), có thể sửa từng mục.
       </p>
       {syncNotice && (
         <p className="small warn">
@@ -325,7 +325,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
       {errors.length > 0 && (
         <ul className="error small settings-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul>
       )}
-      <div className="row">
+      <div className="row drawer-footer">
         <button className="primary" disabled={errors.length > 0} onClick={save}>Lưu</button>
         <button onClick={onCancel}>Huỷ</button>
         <button className="link" autoFocus={focus === 'defaults'} onClick={() => load(defaultSettings(), true, 'defaults')}>Mặc định (GG · 8-max · PKO)</button>

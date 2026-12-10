@@ -28,8 +28,8 @@
     "payouts.parsePaste.10k-lines": { "max": 8 },
     "bundle.index.js.raw": { "max": 200 },
     "bundle.index.js.gzip": { "max": 65 },
-    "bundle.index.css.raw": { "max": 9.5 },
-    "bundle.index.css.gzip": { "max": 2.9 },
+    "bundle.index.css.raw": { "max": 13 },
+    "bundle.index.css.gzip": { "max": 3.8 },
     "bundle.worker.js.raw": { "max": 8 },
     "bundle.worker.js.gzip": { "max": 4 },
     "bundle.equity-matrix.js.raw": { "max": 90 },
@@ -209,5 +209,6 @@
     "bundle.chips.js.gzip": { "max": 1.6 },
     "bundle.display.js.raw": { "max": 0.35 },
     "bundle.display.js.gzip": { "max": 0.3 }
-  }
+  },
+  "_doc_ux1": "UX-1 (dogfood 2026-12-10 quick wins, B-50..B-57): bundle.index.css re-based at 1.15x of the measured 11.28 KB raw / 3.28 KB gz (was 8.77 / 2.63, +0.65 KB gz, within the spec's +0.8 KB gz hard cap) = 13 / 3.8 KB. Written reason: the added CSS is an accessibility / mobile baseline that must apply app-wide, so it cannot be a lazy chunk: the DESIGN-TOKENS.md Part 1 tokens, the global :focus-visible ring, hand-label pills, the drill answer marking / action-coloured buttons / touch target sizes / hidden key hints, the 560px stacked-card report table and ICM table rules, the skip link and the sticky settings-drawer footer. Other bundles stay within their unchanged budgets (DrillTab 32.61 / 12.64 KB, +0.26 KB gz; DrillRun 11.95 / 5.30 KB; worker 7.66 / 3.49 KB with the Vietnamese equity errors); all emitted JS + CSS grew by 1.66 KB gz against origin/main (spec limit 2 KB)."
 }

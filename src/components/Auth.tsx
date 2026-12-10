@@ -42,7 +42,8 @@ export function AuthBox({ user }: { user: User | null }) {
         } catch (err) { setMsg(`Lỗi đăng nhập: ${(err as Error).message}`); }
       }}
     >
-      <input type="email" required placeholder="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <label className="sr-only" htmlFor="auth-email">Email</label>
+      <input id="auth-email" type="email" required placeholder="email" value={email} onChange={(e) => setEmail(e.target.value)} />
       <button>Đăng nhập</button>
       {msg && <span className="muted">{msg}</span>}
     </form>

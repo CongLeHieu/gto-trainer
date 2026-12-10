@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { compute } from '../lib/compute';
-import { parseCards } from '../lib/cards';
+import { assertNoCardConflict, parseCards } from '../lib/cards';
 import { parseRange } from '../lib/hands';
 import type { EquityResult, Player } from '../lib/equity';
 
@@ -29,6 +29,8 @@ export function EquityTab() {
       const players = rows.map((i) => toPlayer(inputs[i]));
       const b = board.trim() ? parseCards(board) : [];
       if (b.length > 5) throw new Error('Board tối đa 5 lá');
+      // The same exact card in two places: name both and the card (QA UX-1 R-7).
+      assertNoCardConflict([['Board', b], ...rows.map((row, k): [string, number[]] => [`P${row + 1}`, players[k].cards ?? []])]);
       const r = await compute<EquityResult>({ kind: 'equity', players, board: b, dead: [], samples: 100000 });
       if (v === version.current) setRes({ r, rows });
     } catch (e) { if (v === version.current) setErr((e as Error).message); setRes(null); }
@@ -61,8 +63,11 @@ export function EquityTab() {
         {inputs.length < 6 && <button onClick={() => editInputs([...inputs, ''])}>+ Người chơi</button>}
         <button className="primary" disabled={busy} onClick={run}>{busy ? 'Đang tính…' : 'Tính equity'}</button>
       </div>
-      {err && <p className="error">{err}</p>}
-      {res && <p className="muted small">{res.r.samples.toLocaleString()} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
+      <div aria-live="polite">
+        {err && <p className="error">{err}</p>}
+        {res && <p className="sr-only">Equity: {res.rows.map((row, k) => `P${row + 1} ${(res.r.equity[k] * 100).toFixed(1)}%`).join(' · ')}</p>}
+        {res && <p className="muted small">{res.r.samples.toLocaleString()} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
+      </div>
     </div>
   );
 }
