@@ -48,11 +48,18 @@ const workerAsset = readdirSync(assets).find((f) => /^worker-.*\.js$/.test(f));
   const dirs = readdirSync(root);
   if (dirs.length !== 1) throw new Error(`dist/preflop: expected one gridId directory, found ${dirs.join(', ')}`);
   let raw = 0, gz = 0, max = 0;
+  const families = new Map(); // (ante, table, open) → gzip sizes of its 7 stacks
   for (const f of readdirSync(join(root, dirs[0]))) {
     const buf = readFileSync(join(root, dirs[0], f));
     const z = gzipSync(buf, { level: 9 }).length;
     raw += buf.length; gz += z; max = Math.max(max, z);
+    const fam = f.replace(/-s[\d.]+\.json$/, '');
+    families.set(fam, [...(families.get(fam) ?? []), z]);
   }
+  // Perf P3-1b: the prefetch after a first view = the family's other 6 stacks; worst case = the largest family minus
+  // its smallest file (the user viewed that one). §8.4 says "at most ≈ 70 KB gz".
+  const prefetch = Math.max(...[...families.values()].map((zs) => zs.reduce((a, b) => a + b, 0) - Math.min(...zs)));
+  record({ id: 'preflop.grid.prefetch.max.gzip', value: prefetch / 1024, unit: 'KB', better: 'lower', note: `worst family prefetch (6 stacks), gzip -9; ${families.size} families` });
   record({ id: 'preflop.grid.file.max.gzip', value: max / 1024, unit: 'KB', better: 'lower', note: 'largest shipped grid file, gzip -9' });
   record({ id: 'preflop.grid.total.gzip', value: gz / 1024, unit: 'KB', better: 'lower', note: 'all 189 files, gzip -9 (CDN storage)' });
   record({ id: 'preflop.grid.total.raw', value: raw / 1024, unit: 'KB', better: 'lower', note: 'all 189 files raw (repo footprint per generation)' });
