@@ -216,14 +216,17 @@ export function TournamentSettingsButton() {
     opener.current = null;
     back?.focus();
   }, [setDialogOpen, opener]);
-  // The save status is a toast (B-70: it must not move the header): hidden after STATUS_MS or on the next click.
+  // The save status is a toast (B-70: it must not move the header). A plain success hides after STATUS_MS or on the
+  // next click outside it; a warning / error (the message has a "; …" part) stays until dismissed (FIX-1 R-4).
+  const warn = status.includes(';');
+  const toast = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (!status) return;
-    const hide = () => setStatus('');
+    if (!status || warn) return;
+    const hide = (e?: Event) => { if (!(e && toast.current?.contains(e.target as Node))) setStatus(''); };
     const t = setTimeout(hide, STATUS_MS);
     document.addEventListener('click', hide, true);
     return () => { clearTimeout(t); document.removeEventListener('click', hide, true); };
-  }, [status]);
+  }, [status, warn]);
   const summary = summarize(c.settings);
   return (
     <>
@@ -231,7 +234,12 @@ export function TournamentSettingsButton() {
         onPointerEnter={loadDrawer} onFocus={loadDrawer}>
         ⚙ {summary}
       </button>
-      {status && !open && <span className="small ok hdr-toast" role="status">{status}</span>}
+      {status && !open && (
+        <span ref={toast} className={`small panel hdr-toast ${warn ? 'warn' : 'ok'}`} role="status">
+          {status}
+          {warn && <button className="link" aria-label="Đóng thông báo" onClick={() => setStatus('')}>×</button>}
+        </span>
+      )}
       {open && (
         <SettingsDialog onClose={close}>
           <ErrorBoundary onReset={close}>

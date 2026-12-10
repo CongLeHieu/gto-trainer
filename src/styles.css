@@ -23,12 +23,15 @@ header nav { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-
 /* Header (B-70): one row on desktop; narrow: brand + tools, then the tab strip (one scrollable line, right-edge fade).
    The save status (toast) and the sign-in popover do not move the layout. */
 header nav button { flex: none; white-space: nowrap; scroll-snap-align: start; }
-.hdr-tools { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.hdr-tools { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; }
+/* margin-left (not justify-content: flex-end): an overflow goes to the end, never over the nav (FIX-1 R-1) */
+.hdr-tools > :first-child { margin-left: auto; }
 .hdr-tools .settings-btn, .hdr-email { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.hdr-chip, .hdr-user, .hdr-auth { flex: none; white-space: nowrap; }
-.hdr-user { display: inline-flex; align-items: center; max-width: 16em; }
-.hdr-toast, .hdr-popover { position: absolute; right: 0; top: calc(100% + 4px); z-index: 60; width: max-content; max-width: min(100%, 24em); }
-.hdr-toast { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+.hdr-chip, .hdr-auth { flex: none; white-space: nowrap; }
+.hdr-user { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; white-space: nowrap; max-width: 16em; }
+/* Below the settings drawer backdrop (50), above its sticky footer (1) */
+.hdr-toast, .hdr-popover { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; width: max-content; max-width: min(100%, 24em); }
+.hdr-toast.panel { padding: 6px 10px; }
 .hdr-popover .row { margin: 0; flex-wrap: nowrap; }
 @media (max-width: 900px) {
   header { flex-wrap: wrap; padding: 8px 0; }
@@ -36,7 +39,6 @@ header nav button { flex: none; white-space: nowrap; scroll-snap-align: start; }
   header nav { order: 3; flex: 1 0 100%; padding-right: 24px; mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
 }
 @media (max-width: 560px) { header h1 { font-size: 16px; } .hdr-user { max-width: 11em; } }
-@media (pointer: coarse) { header button { min-height: 40px; } }
 h2 { font-size: 18px; font-weight: 500; } h3 { font-size: 15px; margin: 16px 0 8px; }
 button { background: var(--cell); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
 button:hover:not(:disabled) { border-color: var(--muted); }
@@ -53,7 +55,6 @@ input[type=range] { flex: 1; min-width: 120px; }
 .lbl { width: 48px; color: var(--muted); }
 .eq { width: 72px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 /* Equity bar (B-74): the track is always there, so a result causes no layout jump */
-.eq-row { row-gap: 4px; }
 .eq-track { flex: 0 0 calc(100% - 56px); height: 3px; margin-left: 56px; background: var(--cell); }
 .eq-bar { display: block; height: 100%; background: var(--accent); }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
@@ -108,25 +109,14 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .icm-table .seat-del { min-width: 32px; min-height: 32px; font-size: 18px; }
 .icm-group { display: inline-flex; align-items: center; gap: 4px; }
 .warn-note { margin: 4px 0; }
+/* + header buttons (B-70) */
 @media (pointer: coarse) {
+  header button { min-height: 40px; }
   .icm-table .hero-radio { width: 32px; height: 32px; }
   .icm-table .seat-del { min-width: 40px; min-height: 40px; }
 }
-/* Nash chart (B-4): value per cell, colour by stack; greyed placeholder before an on-demand chart (B-74) */
-.nc-placeholder { opacity: .45; }
-.nc-placeholder span { aspect-ratio: 1; display: grid; place-items: center; background: var(--cell); border-radius: 3px; color: var(--muted); font-size: clamp(7px, 1.4vw, 11px); }
-.nc-cell { flex-direction: column; gap: 0; padding: 0; border: none; color: var(--text); line-height: 1.05; cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); }
-.nc-cell .nc-hand { opacity: .85; font-weight: 500; }
-.nc-cell .nc-val { font-size: clamp(8px, 1.7vw, 13px); font-weight: 700; font-variant-numeric: tabular-nums; }
-.nc-cell:focus-visible { z-index: 1; }
-.nc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
+/* Swatch of chart / grid legends (Nash chart, Study, Preflop); the rest of the Nash chart CSS is in NashChart.css */
 .nc-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; border: 1px solid var(--border); }
-.nc-info { min-height: 2.6em; }
-.nc-controls select { max-width: 100%; }
-.nc-controls label { max-width: 100%; }
-/* B-4 fix: ≈ indifferent chart cells (|ΔEV| < 0.01bb at the boundary) are hatched; footnote of non-monotone hands. */
-.nc-mixed { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, .28) 0 2px, transparent 2px 6px); }
-.nc-foot { margin-top: 6px; line-height: 1.5; }
 /* Study view (B-5): strategy grid with mixed cells, diff grid, filters, per-hand detail */
 .st-grids { display: grid; grid-template-columns: minmax(0, 560px); gap: 16px; }
 .st-grids-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/db';
+import { useSettingsDialogOpen } from './TournamentSettings';
 
 export function useUser() {
   const [user, setUser] = useState<User | null>(null);
@@ -35,32 +36,53 @@ export function AuthBox({ user }: { user: User | null }) {
   return <SignIn />;
 }
 
-/** The sign-in popover: the form stays in the DOM (hidden when closed); Esc / outside click close it, focus back to the button. */
+/**
+ * The sign-in popover: the form stays in the DOM (hidden when closed). Esc / outside click / Tab out of it / opening the
+ * settings dialog close it; Esc returns focus to the button only if focus was inside. A sign-in result that arrives
+ * after it was closed reopens it (without taking focus) so the message is not lost.
+ */
 function SignIn() {
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState('');
-  const [open, setOpen] = useState(false);
+  // 'focus': opened by the button (focus goes to the email field); 'show': reopened to show a result.
+  const [open, setOpen] = useState<false | 'focus' | 'show'>(false);
+  const settingsOpen = useSettingsDialogOpen();
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (settingsOpen) setOpen(false); }, [settingsOpen]);
   useEffect(() => {
     if (!open) return;
-    input.current?.focus();
-    const close = () => { setOpen(false); btn.current?.focus(); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    if (open === 'focus') input.current?.focus();
+    const el = box.current!;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const inside = el.contains(document.activeElement);
+      setOpen(false);
+      if (inside) btn.current?.focus();
+    };
     // An outside click closes it; focus goes back to the button unless the click focused another control.
     const onDown = (e: PointerEvent) => {
-      if (box.current?.contains(e.target as Node)) return;
+      if (el.contains(e.target as Node)) return;
       setOpen(false);
       setTimeout(() => { if (document.activeElement === document.body) btn.current?.focus(); });
     };
+    // Focus moved (Tab) to a control outside: close without moving focus. relatedTarget is null for clicks on
+    // non-focusable areas (handled by onDown) and window switches (kept open).
+    const onFocusOut = (e: FocusEvent) => { if (e.relatedTarget && !el.contains(e.relatedTarget as Node)) setOpen(false); };
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onDown);
-    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDown); };
+    el.addEventListener('focusout', onFocusOut);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('focusout', onFocusOut);
+    };
   }, [open]);
+  const result = (m: string) => { setMsg(m); setOpen((o) => o || 'show'); };
   return (
     <div className="hdr-auth" ref={box}>
-      <button ref={btn} aria-expanded={open} aria-controls="auth-popover" onClick={() => setOpen((o) => !o)}>Đăng nhập</button>
+      <button ref={btn} aria-expanded={!!open} aria-controls="auth-popover" onClick={() => setOpen((o) => (o ? false : 'focus'))}>Đăng nhập</button>
       <div id="auth-popover" className="hdr-popover panel" hidden={!open}>
         <form
           className="row small"
@@ -68,8 +90,8 @@ function SignIn() {
             e.preventDefault();
             try {
               const { error } = await supabase!.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
-              setMsg(error ? error.message : 'Đã gửi link đăng nhập tới email');
-            } catch (err) { setMsg(`Lỗi đăng nhập: ${(err as Error).message}`); }
+              result(error ? error.message : 'Đã gửi link đăng nhập tới email');
+            } catch (err) { result(`Lỗi đăng nhập: ${(err as Error).message}`); }
           }}
         >
           <label className="sr-only" htmlFor="auth-email">Email</label>

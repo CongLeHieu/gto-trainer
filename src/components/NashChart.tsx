@@ -1,5 +1,6 @@
 import { Dispatch, memo, SetStateAction, useEffect, useMemo, useState } from 'react';
 import { useTournamentSettings } from './TournamentSettings';
+import './NashChart.css';
 import { moduleStore } from './moduleStore';
 import { computeChart, chartPoolSize } from '../lib/chartPool';
 import { storedCharts, storeChart } from '../lib/chartStorage';

@@ -3,6 +3,10 @@
 // Usage: node qa/scripts/fix1-tester.cjs [baseUrl] [authBuildUrl]
 //   baseUrl: `npx vite preview --port 4173` (default). authBuildUrl (optional): a preview of a build made with a fake
 //   VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY, for the login popover checks; without it they are skipped with a note.
+//   The fake URL MUST be https://fake-project.invalid (the signed-in step seeds the session under the key
+//   sb-fake-project-auth-token and mocks /fake-project\.invalid\/rest\/v1\//; any other URL crashes that step), e.g.
+//     VITE_SUPABASE_URL=https://fake-project.invalid VITE_SUPABASE_ANON_KEY=x npx vite build --outDir <dir>
+//     npx vite preview --port 4179 --outDir <dir>
 const { chromium } = require('playwright');
 
 const BASE = process.argv[2] || 'http://localhost:4173/';
@@ -35,6 +39,25 @@ const header = (page) => page.evaluate(() => ({
   navOverflowX: getComputedStyle(document.querySelector('header nav')).overflowX,
 }));
 const headerH = async (page) => (await header(page)).h;
+
+/**
+ * FIX-1 R-1: the header tools at a width just above the 900px breakpoint, signed in with a long email (injected in
+ * place of the Local mode chip unless a real .hdr-user is there): nothing overlaps the nav, the settings chip keeps a
+ * readable width, nothing leaves the header / page.
+ */
+const toolsClear = (p) => p.evaluate(() => {
+  if (!document.querySelector('.hdr-tools .hdr-user')) {
+    const u = document.createElement('span');
+    u.className = 'small hdr-user';
+    u.innerHTML = '<span class="hdr-email">a-very-long-address-for-the-header@example.com</span><button class="link">Đăng xuất</button>';
+    document.querySelector('.hdr-tools > :last-child').replaceWith(u);
+  }
+  const r = (s) => document.querySelector(s).getBoundingClientRect();
+  const nav = r('header nav'), btn = r('.hdr-tools .settings-btn'), user = r('.hdr-tools .hdr-user'), hdr = r('header');
+  const d = { navRight: Math.round(nav.right), btnLeft: Math.round(btn.left), btnW: Math.round(btn.width), userRight: Math.round(user.right), hdrRight: Math.round(hdr.right), sw: document.documentElement.scrollWidth };
+  d.ok = btn.left >= nav.right && btn.width >= 40 && user.right <= hdr.right + 0.5 && d.sw <= innerWidth;
+  return d;
+});
 
 /** Tabs through the header from the top; every focused control inside it shows a ≥ 2px ring (ux1-tester helper). */
 async function headerRings(page) {
@@ -82,6 +105,14 @@ async function desktop(browser) {
       && (await page.locator('header .hdr-chip').getAttribute('title')) === 'chưa cấu hình Supabase');
   }
   rec('B-70: header text still matches Local mode|Đăng nhập|Đăng xuất', /Local mode|Đăng nhập|Đăng xuất/.test(auth));
+  for (const w of [901, 960]) {
+    const tp = await browser.newPage({ viewport: { width: w, height: 800 } });
+    await tp.goto(BASE);
+    await tp.waitForSelector('nav button');
+    const t = await toolsClear(tp);
+    rec(`FIX-1 R-1 ${w}: long signed-in email (injected): tools clear of the nav, settings chip ≥ 40px, no overflow`, t.ok, JSON.stringify(t));
+    await tp.close();
+  }
 
   // Status toast (AC 20)
   const before = await headerH(page);
@@ -266,6 +297,42 @@ async function login(browser) {
     await btn.click();
     await btn.click();
     rec(`B-70 ${w}: the button toggles the popover`, !(await pop.isVisible()) && (await btn.getAttribute('aria-expanded')) === 'false');
+    // FIX-1 R-3: Tab out of the popover closes it without moving focus; a later Esc does not pull focus back.
+    await btn.click();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+    const outside = await page.evaluate(() => !document.activeElement.closest('.hdr-auth') && document.activeElement !== document.body);
+    rec(`FIX-1 R-3 ${w}: Tab out of the popover closes it, focus stays outside`, outside && !(await pop.isVisible()) && (await btn.getAttribute('aria-expanded')) === 'false');
+    const before = await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80));
+    await page.keyboard.press('Escape');
+    rec(`FIX-1 R-3 ${w}: a later Esc leaves focus where it is`, (await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80))) === before);
+    // FIX-1 R-2: the settings dialog closes the popover (programmatic click: no pointerdown / focus change first).
+    await btn.click();
+    await page.evaluate(() => document.querySelector('button.settings-btn').click());
+    const dlg = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    await dlg.waitFor();
+    const z = await page.evaluate(() => getComputedStyle(document.querySelector('.hdr-popover')).zIndex);
+    rec(`FIX-1 R-2 ${w}: opening the settings dialog closes the popover; header layers (z ${z}) below the drawer backdrop`,
+      !(await pop.isVisible()) && Number(z) < Number(await page.evaluate(() => getComputedStyle(document.querySelector('.drawer-backdrop')).zIndex)));
+    await page.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'detached' });
+    // FIX-1 R-6: a sign-in result that arrives after the popover was closed reopens it (focus not taken).
+    await page.unroute(/supabase|\.invalid/);
+    await page.route(/supabase|\.invalid/, (r) => setTimeout(() => r.abort().catch(() => {}), 600));
+    const errCount = errors.length;
+    await btn.click();
+    await page.locator('#auth-email').fill('a@example.com');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    const closedFirst = !(await pop.isVisible());
+    await page.locator('#auth-popover [role=status]').waitFor({ timeout: 5000 }).catch(() => {});
+    rec(`FIX-1 R-6 ${w}: closed before the result → reopened with the message, focus stays on the button`,
+      closedFirst && await pop.isVisible() && /Lỗi đăng nhập|fetch/i.test(await pop.textContent())
+        && (await page.evaluate(() => document.activeElement.getAttribute('aria-controls'))) === 'auth-popover');
+    // The aborted OTP request is logged as a failed resource load: expected here, not a page error.
+    errors.splice(errCount, errors.length, ...errors.slice(errCount).filter((e) => !/Failed to load resource: net::ERR_FAILED/.test(e)));
+    await page.locator('header h1').click();
+    await page.unroute(/supabase|\.invalid/);
+    await page.route(/supabase|\.invalid/, (r) => r.abort());
     if (w > 400) {
       const rings = await headerRings(page);
       rec('B-70: Tab through the header (Supabase build): every control has a ≥ 2px ring, incl. "Đăng nhập"',
@@ -310,6 +377,26 @@ async function signedIn(browser) {
     (await save.isDisabled()) && (await save.getAttribute('title')) === 'Nhập tên range để lưu');
   await page.getByPlaceholder('Tên range').fill('x');
   rec('B-74: with a name, "Lưu" is enabled and has no title', (await save.isEnabled()) && (await save.getAttribute('title')) === null);
+  // FIX-1 R-4: an account save error is a .warn toast that stays (click elsewhere / 6 s) until "×".
+  await ctx.unroute(/fake-project\.invalid\/rest\/v1\//);
+  await ctx.route(/fake-project\.invalid\/rest\/v1\//, (r) => r.request().method() === 'GET'
+    ? r.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+    : r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' }));
+  await page.locator('button.settings-btn').click();
+  const dlg = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+  await dlg.getByRole('button', { name: 'Lưu' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  const warnToast = page.locator('header .hdr-toast.warn');
+  await warnToast.waitFor({ timeout: 5000 }).catch(() => {});
+  await warnToast.click().catch(() => {});
+  await page.locator('main').click({ position: { x: 5, y: 5 } });
+  await page.waitForTimeout(6300);
+  const kept = (await warnToast.count()) === 1 && /lỗi lưu lên tài khoản/.test(await warnToast.textContent());
+  await warnToast.getByRole('button', { name: 'Đóng thông báo' }).click().catch(() => {});
+  rec('FIX-1 R-4: account save error = .warn toast, survives clicks and 6 s, closed by "Đóng thông báo"', kept && (await warnToast.count()) === 0);
+  await page.setViewportSize({ width: 960, height: 800 });
+  const t = await toolsClear(page);
+  rec('FIX-1 R-1 960 signed in (real session): tools clear of the nav, settings chip ≥ 40px, no overflow', t.ok && !!t.userRight, JSON.stringify(t));
   rec('signed-in page: no page errors', errs.length === 0, errs.join(' | '));
   await ctx.close();
 }

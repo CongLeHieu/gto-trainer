@@ -139,11 +139,12 @@ export function parseRange(text: string): number[] {
 
 /**
  * A frequency token for rangeToString: 2 decimals, or up to 4 (floor 0.0001, trailing zeros trimmed) when 2 decimals
- * would round a non-zero frequency to "0.00", so it survives re-import (B-7).
+ * would round a non-zero frequency to "0.00", so it survives re-import (B-7). The 4-decimal value is clamped to
+ * [0.0001, 0.0049]: rounding up to "0.005" would re-import into the 2-decimal branch and export as "0.01" (FIX-1 T-2).
  */
 function freqToString(f: number): string {
   const two = f.toFixed(2);
-  return two !== '0.00' ? two : Math.max(f, 0.0001).toFixed(4).replace(/0+$/, '');
+  return two !== '0.00' ? two : Math.min(Math.max(f, 0.0001), 0.0049).toFixed(4).replace(/0+$/, '');
 }
 
 /** Serialize back to a compact list (one token per class, with frequency if < 1). */

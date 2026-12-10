@@ -28,6 +28,24 @@ async function tab(page, name) {
     h: document.querySelector('header').getBoundingClientRect().height, sw: document.documentElement.scrollWidth,
     tops: [...new Set([...document.querySelectorAll('nav[aria-label="Mục chính"] button')].map((b) => b.offsetTop))].length,
   }));
+  /**
+   * FIX-1 R-1: the header tools at a width just above the 900px breakpoint, signed in with a long email (injected in
+   * place of the Local mode chip unless a real .hdr-user is there): nothing overlaps the nav, the settings chip keeps a
+   * readable width, nothing leaves the header / page.
+   */
+  const toolsClear = (p) => p.evaluate(() => {
+    if (!document.querySelector('.hdr-tools .hdr-user')) {
+      const u = document.createElement('span');
+      u.className = 'small hdr-user';
+      u.innerHTML = '<span class="hdr-email">a-very-long-address-for-the-header@example.com</span><button class="link">Đăng xuất</button>';
+      document.querySelector('.hdr-tools > :last-child').replaceWith(u);
+    }
+    const r = (s) => document.querySelector(s).getBoundingClientRect();
+    const nav = r('header nav'), btn = r('.hdr-tools .settings-btn'), user = r('.hdr-tools .hdr-user'), hdr = r('header');
+    const d = { navRight: Math.round(nav.right), btnLeft: Math.round(btn.left), btnW: Math.round(btn.width), userRight: Math.round(user.right), hdrRight: Math.round(hdr.right), sw: document.documentElement.scrollWidth };
+    d.ok = btn.left >= nav.right && btn.width >= 40 && user.right <= hdr.right + 0.5 && d.sw <= innerWidth;
+    return d;
+  });
   {
     const d = await headerBox(page);
     rec('header (desktop): nav on one line, header ≤ 64px', d.tops === 1 && d.h <= 64, JSON.stringify(d));
@@ -39,6 +57,12 @@ async function tab(page, name) {
     const m = await headerBox(mp);
     rec('header (phone 390): ≤ 112px, tabs on one line, no page overflow', m.h <= 112 && m.tops === 1 && m.sw <= 390, JSON.stringify(m));
     await ctx.close();
+    const tp = await browser.newPage({ viewport: { width: 960, height: 800 } });
+    await tp.goto(BASE);
+    await tp.waitForSelector('nav button');
+    const t = await toolsClear(tp);
+    rec('header (960, signed in with a long email): tools clear of the nav, settings chip ≥ 40px, no overflow', t.ok && (await headerBox(tp)).tops === 1, JSON.stringify(t));
+    await tp.close();
   }
 
   // ---------------- Trainer: tournament drill (B-6, default mode) ----------------

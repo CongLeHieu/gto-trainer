@@ -16,6 +16,12 @@ const AA = HAND_BY_LABEL.get('AA')!.index;
 const withAA = (f: number) => { const r = emptyRange(); r[AA] = f; return r; };
 
 describe('B-7: rangeToString keeps small frequencies', () => {
+  it('the 4-decimal branch is clamped to 0.0049, so export → import → export is a fixed point (FIX-1 T-2)', () => {
+    expect(rangeToString(withAA(0.00495))).toBe('AA:0.0049');
+    expect(rangeToString(withAA(0.004999))).toBe('AA:0.0049');
+    expect(rangeToString(parseRange('AA:0.0049'))).toBe('AA:0.0049');
+  });
+
   it('exact strings: label only ≥ 0.999, 2 decimals unless they read 0.00, else up to 4 (floor 0.0001)', () => {
     expect(rangeToString(withAA(1))).toBe('AA');
     expect(rangeToString(withAA(0.999))).toBe('AA');
@@ -204,6 +210,13 @@ describe('B-63: Preflop Study facing-node defaults', () => {
     expect(facingHeroNote(8, { kind: 'rfi', heroFromBb: 7, openerFromBb: null }, 5)).toBeNull();
     expect(facingHeroNote(8, { kind: 'vsRaise', heroFromBb: null, openerFromBb: null }, 5)).toBeNull();
     expect(facingHeroNote(2, { kind: 'vsRaise', heroFromBb: null, openerFromBb: null }, 0)).toBe('SB không gặp open → BB');
+  });
+
+  it('facingHeroNote on RFI: a BB hero (from the settings or picked) is shown as SB with "BB không open → SB" (FIX-1 T-7)', () => {
+    expect(facingHeroNote(8, { kind: 'rfi', heroFromBb: null, openerFromBb: null }, 7)).toBe('BB không open → SB');
+    expect(facingHeroNote(8, { kind: 'rfi', heroFromBb: 0, openerFromBb: null }, 3)).toBe('BB không open → SB');
+    expect(facingHeroNote(8, { kind: 'rfi', heroFromBb: 1, openerFromBb: null }, 3)).toBeNull();
+    expect(facingHeroNote(2, { kind: 'rfi', heroFromBb: null, openerFromBb: null }, 1)).toBe('BB không open → SB');
   });
 });
 

@@ -76,13 +76,16 @@ export function preflopNode(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFrom
   return { kind: c.kind, ...nodePositions(n, c.kind === 'rfi', hero, c.openerFromBb, (h) => defaultOpenerOf(n, c.kind, h)) };
 }
 
-/** The note next to "Vị trí hero" when the node shows another hero than the one asked for: "UTG không gặp open → BB"; else null. */
+/**
+ * The note next to "Vị trí hero" when the node shows another hero than the one asked for: facing an open
+ * "UTG không gặp open → BB", on RFI "BB không open → SB" (FIX-1 T-7); else null.
+ */
 export function facingHeroNote(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFromBb' | 'openerFromBb'>, heroDefault: number): string | null {
   const asked = requestedHero(n, c, heroDefault);
   const shown = preflopNode(n, c, heroDefault).hero;
-  if (c.kind === 'rfi' || shown === asked) return null;
+  if (shown === asked) return null;
   const labels = positionLabels(n);
-  return `${labels[asked]} không gặp open → ${labels[shown]}`;
+  return `${labels[asked]} ${c.kind === 'rfi' ? 'không open' : 'không gặp open'} → ${labels[shown]}`;
 }
 
 /**
