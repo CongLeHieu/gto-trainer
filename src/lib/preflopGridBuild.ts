@@ -4,12 +4,13 @@
 // so src typechecks without Node types).
 import { HAND_BY_LABEL, HAND_CLASSES } from './hands';
 import { positionLabels, TieEquityMatrix } from './chips';
+import { largestRemainder } from './num';
 import {
-  evaluatePreflopProfile, PREFLOP_DISPLAY_EPS, PREFLOP_REACH_EPS, PREFLOP_SEAT_NODES, PREFLOP_SLIVER_EV, PREFLOP_SLIVER_FREQ, PREFLOP_TARGET,
+  PREFLOP_DISPLAY_EPS, PREFLOP_REACH_EPS, PREFLOP_SEAT_NODES, PREFLOP_SLIVER_EV, PREFLOP_SLIVER_FREQ, PREFLOP_TARGET,
   PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopProfile, REALIZATION, solvePreflopOpener,
 } from './preflop';
 import {
-  decodeOpener, DecodedOpener, fnv1a64, PF_GRID, PREFLOP_GRID_FORMAT, PREFLOP_GRID_QUANT, preflopGridFileName, PreflopGridFile,
+  canonicalPreflop, decodeOpener, evaluateDecoded, fnv1a64, PF_GRID, PREFLOP_GRID_FORMAT, PREFLOP_GRID_QUANT, preflopGridFileName, PreflopGridFile,
   PreflopGridOpener, preflopGridRef, walkGridOpener,
 } from './preflopGrid';
 
@@ -84,11 +85,7 @@ export function quantizeRow(f: ArrayLike<number>): number[] {
   for (let a = 0; a < f.length; a++) tot += Math.max(0, f[a]);
   const raw = Array.from(f, (x) => (tot > 0 ? (Math.max(0, x) / tot) * PREFLOP_GRID_QUANT : 0));
   if (!(tot > 0)) raw[0] = PREFLOP_GRID_QUANT;
-  const q = raw.map(Math.floor);
-  let rest = PREFLOP_GRID_QUANT - q.reduce((a, b) => a + b, 0);
-  const order = raw.map((x, a) => a).sort((a, b) => (raw[b] - q[b]) - (raw[a] - q[a]) || a - b);
-  for (let i = 0; rest > 0; i = (i + 1) % order.length, rest--) q[order[i]]++;
-  return q;
+  return largestRemainder(raw, PREFLOP_GRID_QUANT, (a, b) => a - b);
 }
 
 const toBase64 = (bytes: number[]): string => {
@@ -146,10 +143,6 @@ const header = (g: PreflopGame, gridId: string, fingerprint: string, openers: Pr
   openers,
 });
 
-/** EVs + exploitability of a decoded opener exactly as the loader rebuilds them (best-response fill, two passes). */
-export const evaluateDecoded = (m: TieEquityMatrix, d: DecodedOpener): PreflopOpenerResult =>
-  evaluatePreflopProfile(m, d.game, d.k, d.profile, d.unreached, { iterations: d.iterations, target: d.target });
-
 /**
  * Builds one grid file (deterministic JSON string, no timestamps). Each opener is solved to the build target; the
  * builder decodes its own output with the runtime loader and, when the decoded profile is above PREFLOP_TARGET,
@@ -202,14 +195,13 @@ export function servedOpeners(files: Map<string, unknown>, fingerprint: string):
   return (g, k) => {
     const ref = preflopGridRef(g, k);
     if (!ref) throw new Error(`servedOpeners: ${preflopGridFileName(g)} k=${k} is off the grid`);
-    const { file: name, kFile, shift } = ref;
+    const { file: name, kFile } = ref;
     const key = `${name}|${kFile}|${g.n}`;
     let o = memo.get(key);
     if (!o) {
       const d = decodeOpener(files.get(name), kFile, fingerprint);
-      const acts: (string[] | null)[] = new Array(d.game.n).fill(null);
-      walkGridOpener(d.game, d.k, (inf) => { if (inf.key === 'vsRaise') acts[inf.j] = inf.actions; return inf.actions.map(() => new Uint8Array(169)); });
-      o = { open: d.profile.open, vsRaise: d.profile.vsRaise.slice(shift), vsRaiseActions: acts.slice(shift) };
+      const { shift } = canonicalPreflop(g, k);
+      o = { open: d.profile.open, vsRaise: d.profile.vsRaise.slice(shift), vsRaiseActions: d.actions.vsRaise.slice(shift) };
       memo.set(key, o);
     }
     return o;

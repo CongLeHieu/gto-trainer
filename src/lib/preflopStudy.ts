@@ -4,8 +4,10 @@
 import { callProb, nodePositions, RARE_NODE, seatOrder, settingsHero, TieEquityMatrix, vsRange } from './chips';
 import { fmtBb, signed } from './format';
 import { HAND_CLASSES, rangeWeight } from './hands';
+import { largestRemainder } from './num';
 import { PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_TARGET } from './preflop';
 import { PF_GRID } from './preflopGrid';
+import type { PreflopGridNote, PreflopSource } from './preflopService';
 import type { TournamentSettings } from './tournament';
 
 const N = 169;
@@ -234,13 +236,8 @@ export function summaryText(r: Pick<PreflopReport, 'node' | 'summary' | 'mixed'>
 export function pctRow(f: readonly number[]): number[] {
   const tot = f.reduce((a, b) => a + b, 0);
   const raw = f.map((x) => (tot > 0 ? (x / tot) * 100 : 0));
-  const out = raw.map((x) => Math.floor(x + 1e-9));
-  let rest = tot > 0 ? 100 - out.reduce((a, b) => a + b, 0) : 0;
   // Remainders compared at 1e-6: float noise (0.145 × 100 = 14.4999…) must not break a .5 / .5 tie.
-  const rem = raw.map((x, i) => Math.round((x - out[i]) * 1e6));
-  const order = raw.map((_, i) => i).sort((a, b) => rem[b] - rem[a] || raw[a] - raw[b] || a - b);
-  for (let i = 0; rest > 0 && i < order.length; i++, rest--) out[order[i]]++;
-  return out;
+  return largestRemainder(raw, tot > 0 ? 100 : 0, (a, b) => raw[a] - raw[b] || a - b, { eps: 1e-9, remScale: 1e6 });
 }
 
 /** The note of a narrow facing node (PF_NARROW_RANGE): "Range của BTN rất hẹp (1.2% tay) — …". */
@@ -261,7 +258,7 @@ export const fmtEvBb = (x: number): string => (Number.isFinite(x) ? `${signed(x,
 // ---------------------------------------------------------------------------------------------
 
 /** Badge `.pf-source`: where the chart on screen comes from (neither is "more exact": same solver, same model). */
-export const PF_SOURCE: Record<'grid' | 'solve', { label: string; tip: string }> = {
+export const PF_SOURCE: Record<PreflopSource, { label: string; tip: string }> = {
   grid: {
     label: 'Dữ liệu tính sẵn',
     tip: 'Giải trước bằng cùng solver và cùng mô hình xấp xỉ (exploitability ≤ 0.002 bb sau khi làm tròn), tần suất làm tròn 0.5%. Nhanh hơn; độ chính xác ngang giải trực tiếp.',
@@ -273,7 +270,7 @@ export const PF_SOURCE: Record<'grid' | 'solve', { label: string; tip: string }>
 export const PF_OFF_GRID_NOTICE = 'Thiết lập này không có dữ liệu tính sẵn (có sẵn: open 2 / 2.2 / 2.5bb; BB ante 1bb, ante cổ điển 12.5% hoặc không ante; stack 15/20/25/30/40/50/60bb) — mỗi stack được giải khi chọn (vài giây).';
 
 /** A grid setting that had to be solved on demand (gridNote of the worker's answer). */
-export function gridNoteText(note: 'fetch' | 'stale'): string {
+export function gridNoteText(note: PreflopGridNote): string {
   return note === 'fetch'
     ? 'Không tải được dữ liệu tính sẵn (mạng?) — đã giải trực tiếp.'
     : 'Dữ liệu tính sẵn không đọc được hoặc không khớp phiên bản solver — đã giải trực tiếp.';

@@ -191,6 +191,8 @@ function Notices({ settings }: { settings: TournamentSettings }) {
 /**
  * The snapping slider's pick: also when the value equals the thumb's (an off-grid stack sits at its nearest grid stack,
  * QA P3-1b T-3 / R-7: choosing that notch loads the grid stack). Idempotent (called from change, input and pointer-up).
+ * All three are needed: choosing the thumb's own notch does not change the input's value, so React's onChange
+ * (deduplicated on the value) does not fire; onInput (keyboard, programmatic) and onPointerUp (click, drag) do.
  */
 const pickGridStack = (value: string) => {
   const s = PF_QUICK_STACKS[+value];

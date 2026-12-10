@@ -3,8 +3,10 @@
 // quantized files in public/preflop/<gridId>/ (written by scripts/build-preflop.ts via preflopGridBuild.ts).
 // Runtime code: the worker decodes (preflopService.ts), the page only asks preflopGridRef / onPreflopGridFamily.
 import { positionLabels } from './chips';
+import type { TieEquityMatrix } from './chips';
+import { isInt, isNum, isObject } from './num';
 import {
-  PfAction, preflopGameErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, PreflopSeatNode, preflopSizes,
+  evaluatePreflopProfile, PfAction, preflopGameErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, PreflopSeatNode, preflopSizes,
   PreflopUnreached, REALIZATION, RealizationModel,
 } from './preflop';
 import { PREFLOP_GRID_FINGERPRINT } from './preflopGridId';
@@ -64,13 +66,13 @@ export function preflopGridFileName(g: Pick<PreflopGame, 'n' | 'ante' | 'openBb'
 }
 
 /**
- * The shipped file of opener k's sub-game, or null when the game is off the grid. `kFile`: the opener in the file's
- * solved game; `shift`: seats to drop when serving it (ring files hold the 9-max game).
+ * The shipped file of opener k's sub-game, or null when the game is off the grid: the file of its canonical sub-game
+ * (ring files hold the 9-max game), `kFile` the opener in the file's solved game.
  */
-export function preflopGridRef(g: PreflopGame, k: number): { file: string; kFile: number; shift: number } | null {
+export function preflopGridRef(g: PreflopGame, k: number): { file: string; kFile: number } | null {
   if (!onPreflopGridFamily(g) || !PF_GRID.stacks.includes(g.stackBb) || !(Number.isInteger(k) && k >= 0 && k <= g.n - 2)) return null;
-  const shift = isRing(g) ? RING_N - g.n : 0;
-  return { file: preflopGridFileName(g), kFile: k + shift, shift };
+  const c = canonicalPreflop(g, k);
+  return { file: preflopGridFileName(c.game), kFile: c.k };
 }
 
 /**
@@ -167,6 +169,8 @@ export interface DecodedOpener {
   game: PreflopGame;
   k: number;
   profile: PreflopProfile;
+  /** The actions of every stored infoset (profile layout: seat-indexed, null where the profile is). */
+  actions: { open: PfAction[] } & Record<PreflopSeatNode, (PfAction[] | null)[]>;
   /** Unstored rows (filled with best responses by evaluatePreflopProfile). */
   unreached: PreflopUnreached;
   iterations: number;
@@ -183,8 +187,6 @@ const fromBase64 = (s: string): Uint8Array => {
   return out;
 };
 
-const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
-
 /**
  * Decodes opener `kFile` of a grid file. Throws (the loader then solves on demand, "stale") when the header is not
  * this build's (format, gridId = `fingerprint`, quant), the game or opener is invalid, `iterations` is not a
@@ -192,24 +194,25 @@ const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.is
  * from the game (walkGridOpener), or a row's stored units exceed 200.
  */
 export function decodeOpener(file: unknown, kFile: number, fingerprint: string = PREFLOP_GRID_FINGERPRINT): DecodedOpener {
-  const f = file as Partial<PreflopGridFile> | null;
-  if (!f || typeof f !== 'object' || f.format !== PREFLOP_GRID_FORMAT) throw new Error('preflop grid: wrong format');
+  if (!isObject(file) || file.format !== PREFLOP_GRID_FORMAT) throw new Error('preflop grid: wrong format');
+  const f = file as Partial<PreflopGridFile>;
   if (f.gridId !== fingerprint) throw new Error(`preflop grid: gridId ${String(f.gridId)} ≠ ${fingerprint}`);
-  if (f.solver?.quant !== PREFLOP_GRID_QUANT || !isNumber(f.solver.buildTarget)) throw new Error('preflop grid: wrong solver header');
+  if (f.solver?.quant !== PREFLOP_GRID_QUANT || !isNum(f.solver.buildTarget)) throw new Error('preflop grid: wrong solver header');
   const gg = f.game;
   if (!gg || !gg.ante) throw new Error('preflop grid: no game');
   const game: PreflopGame = { n: gg.n, stackBb: gg.stackBb, ante: { type: gg.ante.type, amount: gg.ante.amount }, openBb: gg.openBb };
   if (preflopGameErrors(game).length || !Number.isInteger(kFile) || kFile < 0 || kFile > game.n - 2) throw new Error('preflop grid: invalid game');
   const o = Array.isArray(f.openers) ? f.openers.find((x) => x?.k === kFile) : undefined;
-  if (!o || typeof o.data !== 'string' || !isNumber(o.iterations) || !isNumber(o.exploitability) || !isNumber(o.decodedExploitability)) {
+  if (!o || typeof o.data !== 'string' || !isNum(o.iterations) || !isNum(o.exploitability) || !isNum(o.decodedExploitability)) {
     throw new Error(`preflop grid: no opener ${kFile}`);
   }
-  if (!Number.isInteger(o.iterations) || o.iterations < 0) throw new Error('preflop grid: invalid iterations');
+  if (!isInt(o.iterations) || o.iterations < 0) throw new Error('preflop grid: invalid iterations');
   if (o.checksum !== fnv1a64(o.data)) throw new Error('preflop grid: checksum mismatch');
   const bytes = fromBase64(o.data);
   const seats = () => new Array<null>(game.n).fill(null);
   const profile = { open: [] as Float64Array[], vsJam: seats(), vsRaise: seats(), vs3bet: seats(), vsResponderJam: seats(), vs4bet: seats() } as PreflopProfile;
   const unreached = { vsJam: seats(), vsRaise: seats(), vs3bet: seats(), vsResponderJam: seats(), vs4bet: seats() } as PreflopUnreached;
+  const acts = { open: [] as PfAction[], vsJam: seats(), vsRaise: seats(), vs3bet: seats(), vsResponderJam: seats(), vs4bet: seats() } as DecodedOpener['actions'];
   let pos = 0;
   walkGridOpener(game, kFile, ({ key, j, actions }, stored) => {
     const nA = actions.length;
@@ -223,9 +226,9 @@ export function decodeOpener(file: unknown, kFile: number, fingerprint: string =
       units[nA - 1][h] = PREFLOP_GRID_QUANT - s;
     }
     const freq = units.map((u) => Float64Array.from(u, (x) => x / PREFLOP_GRID_QUANT));
-    if (key === 'open') profile.open = freq;
-    else {
+    if (key === 'open') { profile.open = freq; acts.open = actions; } else {
       profile[key][j] = freq;
+      acts[key][j] = actions;
       if (stored.length < 169) {
         const mask = new Uint8Array(169).fill(1);
         for (const h of stored) mask[h] = 0;
@@ -235,5 +238,9 @@ export function decodeOpener(file: unknown, kFile: number, fingerprint: string =
     return units;
   });
   if (pos !== bytes.length) throw new Error('preflop grid: data too long');
-  return { game, k: kFile, profile, unreached, iterations: o.iterations, target: f.solver.buildTarget, exploitability: o.exploitability, decodedExploitability: o.decodedExploitability };
+  return { game, k: kFile, profile, actions: acts, unreached, iterations: o.iterations, target: f.solver.buildTarget, exploitability: o.exploitability, decodedExploitability: o.decodedExploitability };
 }
+
+/** EVs + exploitability of a decoded opener as the loader serves them (evaluatePreflopProfile: best-response fill, two passes). */
+export const evaluateDecoded = (m: TieEquityMatrix, d: DecodedOpener): PreflopOpenerResult =>
+  evaluatePreflopProfile(m, d.game, d.k, d.profile, d.unreached, { iterations: d.iterations, target: d.target });

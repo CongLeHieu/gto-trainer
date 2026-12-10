@@ -27,6 +27,7 @@
 // best response gains, per time the action reaches k — the unit of pushfoldMulti's exploitabilityBySeat) every
 // CHECK_EVERY iterations; stops at the target or the iteration cap.
 import { HAND_CLASSES } from './hands';
+import { lru } from './lru';
 import { isNum } from './num';
 import { N_CLASSES } from './pushfold';
 import { ChipGame, matrixTables, positionLabels, posts, showdownStacks, stealStacks, tieStacks, TieEquityMatrix } from './chips';
@@ -462,16 +463,12 @@ export function evaluatePreflopProfile(
  * every sub-game deeper than SPR 3) share one γ, so the 2 × 169² Math.pow per share table are paid once (QA P3-1b:
  * this was most of the cost of evaluating a shipped profile). A few γ values per matrix are kept.
  */
-const stretchedCache = new WeakMap<TieEquityMatrix, Map<number, Float64Array>>();
+const stretchedCache = new WeakMap<TieEquityMatrix, ReturnType<typeof lru<number, Float64Array>>>();
 function stretchedEquities(m: TieEquityMatrix, gamma: number): Float64Array {
   let byGamma = stretchedCache.get(m);
-  if (!byGamma) stretchedCache.set(m, (byGamma = new Map()));
+  if (!byGamma) stretchedCache.set(m, (byGamma = lru(8)));
   let eh = byGamma.get(gamma);
-  if (!eh) {
-    eh = Float64Array.from(m.eq, (e) => stretchEquity(e, gamma));
-    if (byGamma.size >= 8) byGamma.delete(byGamma.keys().next().value!);
-    byGamma.set(gamma, eh);
-  }
+  if (!eh) byGamma.set(gamma, (eh = Float64Array.from(m.eq, (e) => stretchEquity(e, gamma))));
   return eh;
 }
 
@@ -503,6 +500,10 @@ const PURIFY_PASSES = 3;
 
 /** An infoset as a result node: its action slots in the result's action order. */
 interface View { s: Infoset; slots: number[] }
+type NodeKey = 'open' | PreflopSeatNode;
+const NODE_KEYS: readonly NodeKey[] = ['open', ...PREFLOP_SEAT_NODES];
+/** Conditional EVs of the result's nodes, one row per action slot (seat-indexed for the responder nodes). */
+type NodeEvs = { open: Float64Array[] } & Record<PreflopSeatNode, (Float64Array[] | null)[]>;
 
 /**
  * Opener k's sub-game (PREFLOP.md §1.3): the branch constants, share tables, infosets and the evaluation of a profile,
@@ -856,54 +857,72 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
     vs4bet: bySeat((c) => (has3(c) ? { s: vs4[c], slots: [C_FOLD, C_CALL] } : null)),
   };
 
-  /** Output: average strategies and conditional EVs (final stacks) vs the average profile (evaluate('avg') must have run last). */
-  const result = (expl: number, iterations: number, target: number, converged: boolean): PreflopOpenerResult => {
-    const node = ({ s, slots }: View, actions: PfAction[], sizes: number[], ev: (a: number, h: number) => number): PreflopNodeSolution => ({
-      actions, sizes,
-      freq: slots.map((a) => Float64Array.from(s.avg[a])),
-      ev: slots.map((a) => Float64Array.from({ length: N }, (_, h) => ev(a, h))),
-    });
+  /** Reach weights of responder c's infosets under the average profile (Σ_h w·the opener's action·reach, per x). */
+  const reachWeights = (c: number) => {
+    const r0 = root.avg;
+    const AJ = new Float64Array(N), AR = new Float64Array(N), J3 = new Float64Array(N);
+    for (let h = 0; h < N; h++) {
+      const rj = r0[O_JAM][h] * RJ[c * N + h], rr = r0[O_RAISE][h] * RR[c * N + h];
+      if (!(rj > 0) && !(rr > 0)) continue;
+      const row = h * N;
+      const j3 = rr * vs3[c].avg[T_JAM][h];
+      for (let x = 0; x < N; x++) { const wv = w[row + x]; AJ[x] += wv * rj; AR[x] += wv * rr; J3[x] += wv * j3; }
+    }
+    return { AJ, AR, J3 };
+  };
+
+  /**
+   * Conditional EVs (final stacks) of the result's `keys` nodes vs the average profile (evaluate('avg') must have run
+   * last), one row per action slot of the view; seat-indexed (null where the view is) for the responder nodes. Only the
+   * nodes asked for are computed (and the reach weights only when a responder node needs them).
+   */
+  const nodeEvs = <K extends NodeKey>(keys: readonly K[]): Pick<NodeEvs, K> => {
+    const evs = ({ slots }: View, ev: (a: number, h: number) => number) => slots.map((a) => Float64Array.from({ length: N }, (_, h) => ev(a, h)));
     const cond = (s: Infoset, weight: (h: number) => number, fallback: number) => (a: number, h: number) => {
       const wt = weight(h);
       return wt > 0 ? s.cfv[a][h] / wt : fallback;
     };
-    const rootActs: PfAction[] = allowRaise ? ['fold', 'raise', 'allin'] : ['fold', 'allin'];
-    const open = node(views.open, rootActs, allowRaise ? [0, o, live[k]] : [0, live[k]], (a, h) => root.cfv[a][h]);
-    /** Reach weights of responder c's infosets under the average profile (Σ_h w·the opener's action·reach, per x). */
-    const reachWeights = (c: number) => {
-      const r0 = root.avg;
-      const AJ = new Float64Array(N), AR = new Float64Array(N), J3 = new Float64Array(N);
-      for (let h = 0; h < N; h++) {
-        const rj = r0[O_JAM][h] * RJ[c * N + h], rr = r0[O_RAISE][h] * RR[c * N + h];
-        if (!(rj > 0) && !(rr > 0)) continue;
-        const row = h * N;
-        const j3 = rr * vs3[c].avg[T_JAM][h];
-        for (let x = 0; x < N; x++) { const wv = w[row + x]; AJ[x] += wv * rj; AR[x] += wv * rr; J3[x] += wv * j3; }
-      }
-      return { AJ, AR, J3 };
-    };
-    const reachW = Array.from({ length: nc }, (_, c) => reachWeights(c));
-    const at = (key: PreflopSeatNode, c: number) => views[key][k + 1 + c]!;
-    const vsJamOut = bySeat((c) => node(at('vsJam', c), ['fold', 'call'], [0, 0], cond(vsJam[c], (x) => reachW[c].AJ[x], branches[c].foldJ)));
-    const vsRaiseOut = bySeat((c) => {
-      if (!allowRaise) return null;
-      const b = branches[c];
-      const v = at('vsRaise', c);
-      const acts: PfAction[] = ['fold', 'call', 'raise', 'allin'];
-      const sizes = [0, 0, b.threeBet ?? 0, live[b.j]];
-      return node(v, v.slots.map((a) => acts[a]), v.slots.map((a) => sizes[a]), cond(vsRaise[c], (x) => reachW[c].AR[x], b.foldJ));
-    });
+    const reachW: ReturnType<typeof reachWeights>[] = [];
+    const rw = (c: number) => (reachW[c] ??= reachWeights(c));
     // The opener's later infosets: cfvs were scaled by pr / W(h); the conditional weight is that scale × n3 / nRJ.
     const scaleOf = (c: number, h: number) => RR[c * N + h] * invRowW[h];
-    const vs3Out = bySeat((c) => (!has3(c) ? null
-      : node(at('vs3bet', c), ['fold', 'call', 'allin'], [0, 0, live[k]], cond(vs3[c], (h) => scaleOf(c, h) * n3[c][h], branches[c].kLosesOpen))));
-    const vs4Out = bySeat((c) => (!has3(c) ? null
-      : node(at('vs4bet', c), ['fold', 'call'], [0, 0], cond(vs4[c], (x) => reachW[c].J3[x], branches[c].jLoses3bet))));
-    const vsRJOut = bySeat((c) => (!allowRaise ? null
-      : node(at('vsResponderJam', c), ['fold', 'call'], [0, 0], cond(vsRJ[c], (h) => scaleOf(c, h) * nRJ[c][h], branches[c].kLosesOpen))));
+    const seat = (key: PreflopSeatNode, ev: (c: number) => (a: number, h: number) => number) =>
+      bySeat((c) => { const v = views[key][k + 1 + c]; return v && evs(v, ev(c)); });
+    const build: { [P in NodeKey]: () => NodeEvs[P] } = {
+      open: () => evs(views.open, (a, h) => root.cfv[a][h]),
+      vsJam: () => seat('vsJam', (c) => cond(vsJam[c], (x) => rw(c).AJ[x], branches[c].foldJ)),
+      vsRaise: () => seat('vsRaise', (c) => cond(vsRaise[c], (x) => rw(c).AR[x], branches[c].foldJ)),
+      vs3bet: () => seat('vs3bet', (c) => cond(vs3[c], (h) => scaleOf(c, h) * n3[c][h], branches[c].kLosesOpen)),
+      vs4bet: () => seat('vs4bet', (c) => cond(vs4[c], (x) => rw(c).J3[x], branches[c].jLoses3bet)),
+      vsResponderJam: () => seat('vsResponderJam', (c) => cond(vsRJ[c], (h) => scaleOf(c, h) * nRJ[c][h], branches[c].kLosesOpen)),
+    };
+    const out = {} as Pick<NodeEvs, K>;
+    for (const key of keys) out[key] = build[key]() as Pick<NodeEvs, K>[K];
+    return out;
+  };
+
+  /** Output: average strategies and conditional EVs (final stacks) vs the average profile (evaluate('avg') must have run last). */
+  const result = (expl: number, iterations: number, target: number, converged: boolean): PreflopOpenerResult => {
+    const ev = nodeEvs(NODE_KEYS);
+    const node = ({ s, slots }: View, evs: Float64Array[], actions: PfAction[], sizes: number[]): PreflopNodeSolution => ({
+      actions, sizes, freq: slots.map((a) => Float64Array.from(s.avg[a])), ev: evs,
+    });
+    const foldCall = (key: 'vsJam' | 'vs4bet' | 'vsResponderJam') => ev[key].map((e, j) => e && node(views[key][j]!, e, ['fold', 'call'], [0, 0]));
+    const raiseActs: PfAction[] = ['fold', 'call', 'raise', 'allin'];
     return {
-      n, k, labels: positionLabels(n), stackBb: g.stackBb, open, vsRaise: vsRaiseOut, vsJam: vsJamOut, vs3bet: vs3Out, vs4bet: vs4Out,
-      vsResponderJam: vsRJOut, exploitability: expl, iterations, converged, target,
+      n, k, labels: positionLabels(n), stackBb: g.stackBb,
+      open: node(views.open, ev.open, allowRaise ? ['fold', 'raise', 'allin'] : ['fold', 'allin'], allowRaise ? [0, o, live[k]] : [0, live[k]]),
+      vsRaise: ev.vsRaise.map((e, j) => {
+        if (!e) return null;
+        const v = views.vsRaise[j]!, b = branches[j - k - 1];
+        const sizes = [0, 0, b.threeBet ?? 0, live[b.j]];
+        return node(v, e, v.slots.map((a) => raiseActs[a]), v.slots.map((a) => sizes[a]));
+      }),
+      vsJam: foldCall('vsJam'),
+      vs3bet: ev.vs3bet.map((e, j) => e && node(views.vs3bet[j]!, e, ['fold', 'call', 'allin'], [0, 0, live[k]])),
+      vs4bet: foldCall('vs4bet'),
+      vsResponderJam: foldCall('vsResponderJam'),
+      exploitability: expl, iterations, converged, target,
     };
   };
 
@@ -946,10 +965,11 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
 
   const snapshot = () => all.map((s) => s.avg.map((a) => Float64Array.from(a)));
   const restore = (snap: Float64Array[][]) => all.forEach((s, i) => s.avg.forEach((a, x) => a.set(snap[i][x])));
-  /** Every result node with its view (seat-indexed nodes flattened). */
-  const viewNodes = (r: PreflopOpenerResult): [View, PreflopNodeSolution][] => {
-    const out: [View, PreflopNodeSolution][] = [[views.open, r.open]];
-    for (const key of PREFLOP_SEAT_NODES) views[key].forEach((v, j) => { const s = r[key][j]; if (v && s) out.push([v, s]); });
+  /** Every result node's view with its conditional EVs (nodeEvs; seat-indexed nodes flattened). */
+  const viewEvs = (): [View, Float64Array[]][] => {
+    const ev = nodeEvs(NODE_KEYS);
+    const out: [View, Float64Array[]][] = [[views.open, ev.open]];
+    for (const key of PREFLOP_SEAT_NODES) views[key].forEach((v, j) => { const e = ev[key][j]; if (v && e) out.push([v, e]); });
     return out;
   };
 
@@ -969,17 +989,16 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
   };
   /** One purification pass: the new exploitability, or null when nothing was cut or the cut was undone. */
   const purifyOnce = (expl: number): number | null => {
-    const res = result(expl, 0, 0, false);
     const snap = snapshot();
     let changed = false;
-    for (const [{ s, slots }, node] of viewNodes(res)) {
+    for (const [{ s, slots }, ev] of viewEvs()) {
       for (let h = 0; h < N; h++) {
         let best = -Infinity;
-        for (let i = 0; i < slots.length; i++) best = Math.max(best, node.ev[i][h]);
+        for (let i = 0; i < slots.length; i++) best = Math.max(best, ev[i][h]);
         let cut = false;
         for (let i = 0; i < slots.length; i++) {
           const f = s.avg[slots[i]][h];
-          if (f > 0 && f < PREFLOP_SLIVER_FREQ && node.ev[i][h] < best - PREFLOP_SLIVER_EV) { s.avg[slots[i]][h] = 0; cut = true; }
+          if (f > 0 && f < PREFLOP_SLIVER_FREQ && ev[i][h] < best - PREFLOP_SLIVER_EV) { s.avg[slots[i]][h] = 0; cut = true; }
         }
         if (!cut) continue;
         changed = true;
@@ -1012,18 +1031,18 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
     const snap = snapshot();
     publishBestResponses(null, PREFLOP_DISPLAY_EPS, 'opener');
     evaluate('avg');
-    const open = result(expl, iterations, target, converged).open;
+    const open = nodeEvs(['open']).open;
     restore(snap);
     // The responders' best responses are taken against the opener's own (restored) strategy, not the one just filled.
     evaluate('avg');
     publishBestResponses(null, PREFLOP_DISPLAY_EPS, 'responders');
     evaluate('avg');
-    const resp = result(expl, iterations, target, converged).vsRaise;
-    return { ...res, open: { ...res.open, ev: open.ev }, vsRaise: res.vsRaise.map((s, j) => (s && resp[j] ? { ...s, ev: resp[j]!.ev } : s)) };
+    const resp = nodeEvs(['vsRaise']).vsRaise;
+    return { ...res, open: { ...res.open, ev: open }, vsRaise: res.vsRaise.map((s, j) => (s && resp[j] ? { ...s, ev: resp[j]! } : s)) };
   };
 
   return {
-    all, views, evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders, result, publishBestResponses,
+    all, views, evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders, publishBestResponses,
     purifySlivers, publish,
   };
 }

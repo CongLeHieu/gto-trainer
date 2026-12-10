@@ -26,8 +26,10 @@ import type { TieMatrixData } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import tieData from '../src/lib/equity-ties.json';
 import {
-  buildGridFile, gridBandFailures, gridContentId, gridDashboard, gridFileCost, gridFileSpecs, gridIdOf, OpenerBuildStats, preflopFingerprint,
+  buildGridFile, gridBandFailures, gridContentId, gridDashboard, gridFileCost, gridFileSpecs, gridIdOf, OpenerBuildStats, PREFLOP_BUILD_TARGET,
+  preflopFingerprint,
 } from '../src/lib/preflopGridBuild';
+import type { PreflopGridFile } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -51,18 +53,17 @@ const gz = (s: string | Buffer) => gzipSync(s, { level: 9 }).length;
 const readTexts = (dir: string): [string, string][] => specs.map((s) => [s.name, readFileSync(join(dir, `${s.name}.json`), 'utf8')]);
 
 /**
- * Size table + sanity dashboard + §5.4 bands of a built directory; returns the number of failures (band failures, and a
- * directory name that is not the content hash of its files).
+ * Size table + sanity dashboard + §5.4 bands of a built directory's files (readTexts); returns the number of failures
+ * (band failures, and a directory name `contentId` that is not the content hash of its files).
  */
-function report(dir: string, contentId: string, fingerprint: string): number {
-  const files = new Map<string, unknown>();
+function report(texts: [string, string][], contentId: string, fingerprint: string): number {
+  const files = new Map<string, PreflopGridFile>();
   let raw = 0, gzTot = 0;
   const sizes: [string, number, number][] = [];
-  const texts = readTexts(dir);
   const actual = gridContentId(texts);
   if (actual !== contentId) console.log(`CONTENT MISMATCH: the files hash to ${actual}, the directory is ${contentId}`);
   for (const [name, text] of texts) {
-    files.set(name, JSON.parse(text));
+    files.set(name, JSON.parse(text) as PreflopGridFile);
     const r = Buffer.byteLength(text), z = gz(text);
     raw += r; gzTot += z;
     sizes.push([name, r, z]);
@@ -73,7 +74,7 @@ function report(dir: string, contentId: string, fingerprint: string): number {
   console.log(`files ${sizes.length} · total raw ${kb(raw)} KB · total gz ${kb(gzTot)} KB · max gz ${kb(sizes[0][2])} KB (${sizes[0][0]})`);
   let worst = { v: 0, at: '' }, maxIt = { v: 0, at: '' };
   for (const [name, f] of files) {
-    for (const o of (f as { openers: { k: number; iterations: number; decodedExploitability: number }[] }).openers) {
+    for (const o of f.openers) {
       if (o.decodedExploitability > worst.v) worst = { v: o.decodedExploitability, at: `${name} k=${o.k}` };
       if (o.iterations > maxIt.v) maxIt = { v: o.iterations, at: `${name} k=${o.k}` };
     }
@@ -170,7 +171,7 @@ async function orchestrate() {
   for (const s of todo) {
     const st = stats.filter((x) => x.file === s.name);
     const its = st.map((x) => x.iterations);
-    const tight = st.filter((x) => x.target < 0.001).map((x) => `k${x.k}@${x.target}`);
+    const tight = st.filter((x) => x.target < PREFLOP_BUILD_TARGET).map((x) => `k${x.k}@${x.target}`);
     console.log(`${s.name.padEnd(28)} ${st.length} · ${Math.min(...its)}–${Math.max(...its)} · ${Math.max(...st.map((x) => x.exploitability)).toFixed(5)} / ${Math.max(...st.map((x) => x.decodedExploitability)).toFixed(5)}${tight.length ? ` · ${tight.join(' ')}` : ''}`);
   }
   if (only) {
@@ -184,7 +185,8 @@ async function orchestrate() {
     console.log(`\nrebuilt ${todo.length} files (${stats.length} sub-games) in ${secs.toFixed(0)} s with ${jobs} jobs: identical to public/preflop/${PREFLOP_GRID_ID}/`);
     return;
   }
-  const contentId = gridContentId(readTexts(dir));
+  const texts = readTexts(dir);
+  const contentId = gridContentId(texts);
   for (const d of readdirSync(OUT)) if (join(OUT, d) !== dir) rmSync(join(OUT, d), { recursive: true, force: true });
   renameSync(dir, join(OUT, contentId));
   const src = readFileSync(ID_FILE, 'utf8')
@@ -192,13 +194,13 @@ async function orchestrate() {
     .replace(/PREFLOP_GRID_FINGERPRINT = '[^']*'/, `PREFLOP_GRID_FINGERPRINT = '${gridId}'`);
   writeFileSync(ID_FILE, src);
   console.log(`\nbuilt ${todo.length} files (${stats.length} sub-games) in ${secs.toFixed(0)} s with ${jobs} jobs → public/preflop/${contentId}/ (gridId ${gridId})`);
-  process.exitCode = report(join(OUT, contentId), contentId, gridId) ? 1 : 0;
+  process.exitCode = report(texts, contentId, gridId) ? 1 : 0;
 }
 
 if (flag('worker')) worker();
 else if (flag('check')) {
   const t0 = performance.now();
-  const fails = report(join(OUT, PREFLOP_GRID_ID), PREFLOP_GRID_ID, PREFLOP_GRID_FINGERPRINT);
+  const fails = report(readTexts(join(OUT, PREFLOP_GRID_ID)), PREFLOP_GRID_ID, PREFLOP_GRID_FINGERPRINT);
   console.log(`check done in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   process.exitCode = fails ? 1 : 0;
 } else {

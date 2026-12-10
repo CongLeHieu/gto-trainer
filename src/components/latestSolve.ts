@@ -14,7 +14,7 @@ export interface SolveState<S> {
    * Key of the latest request while it is waiting or running (the status and Huỷ are shown for that spot only);
    * `started`: sent to the worker (false while it waits behind another request of the channel, QA P3-1b R-3).
    */
-  running: { key: string; started?: boolean } | null;
+  running: { key: string; started: boolean } | null;
   /** A cancelled request is not started again automatically (until the spot changes). */
   cancelledKey: string;
 }

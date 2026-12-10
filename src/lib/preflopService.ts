@@ -7,13 +7,15 @@
 // Pure apart from the injected fetch, so tests run it in Node with a mocked fetch reading public/preflop/.
 import type { TieEquityMatrix } from './chips';
 import { lazy, lru } from './lru';
-import { evaluatePreflopProfile, preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, solvePreflopOpener } from './preflop';
-import { canonicalPreflop, decodeOpener, PF_GRID, preflopGridFileName, preflopGridRef, remapOpenerResult } from './preflopGrid';
+import { preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, solvePreflopOpener } from './preflop';
+import { canonicalPreflop, decodeOpener, evaluateDecoded, PF_GRID, preflopGridFileName, preflopGridRef, remapOpenerResult } from './preflopGrid';
 import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from './preflopGridId';
 import { preflopEquities, PreflopEquities } from './preflopStudy';
 
 /** Why a grid setting was solved on demand: the file did not load (network / timeout), or it is not usable. */
 export type PreflopGridNote = 'fetch' | 'stale';
+/** Where a Preflop Study answer came from: the shipped grid file or an on-demand solve. */
+export type PreflopSource = 'grid' | 'solve';
 
 /**
  * Preflop Study answer: one opener sub-game with its equities; `source` 'grid' (shipped file; `ms` = load + decode,
@@ -21,10 +23,17 @@ export type PreflopGridNote = 'fetch' | 'stale';
  * `cached`: from the worker LRU; `gridNote`: a grid setting that had to be solved (kept on cache hits).
  */
 export type PreflopSolution = PreflopOpenerResult & {
-  ms: number; cached: boolean; equities: PreflopEquities; source: 'grid' | 'solve'; gridNote?: PreflopGridNote;
+  ms: number; cached: boolean; equities: PreflopEquities; source: PreflopSource; gridNote?: PreflopGridNote;
 };
 
-interface Entry { res: PreflopOpenerResult; ms: number; equities: PreflopEquities; source: 'grid' | 'solve'; gridNote?: PreflopGridNote }
+interface Entry { res: PreflopOpenerResult; ms: number; equities: PreflopEquities; source: PreflopSource; gridNote?: PreflopGridNote }
+
+/** An entry of the canonical game served to an n-max table: result and equities drop the first res.n − n seats alike. */
+function remapEntry(e: Entry, n: number): Entry {
+  const shift = e.res.n - n;
+  if (!shift) return e;
+  return { ...e, res: remapOpenerResult(e.res, n), equities: { vsRaise: e.equities.vsRaise.slice(shift), vsJam: e.equities.vsJam.slice(shift) } };
+}
 
 export interface PreflopServiceOptions {
   m: TieEquityMatrix;
@@ -106,30 +115,28 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     })();
   };
 
-  /** The entry from the grid file of `ref`, or the reason it could not be used (PreflopGridNote). */
-  async function fromGrid(c: ReturnType<typeof canonicalPreflop>, ref: NonNullable<ReturnType<typeof preflopGridRef>>): Promise<Entry | PreflopGridNote> {
+  /** The entry of the canonical sub-game `c` (on the grid) from its file, or the reason it could not be used (PreflopGridNote). */
+  async function fromGrid(c: ReturnType<typeof canonicalPreflop>): Promise<Entry | PreflopGridNote> {
     const t0 = performance.now();
+    const name = preflopGridFileName(c.game);
     let json: unknown;
     try {
-      json = await file(ref.file);
+      json = await file(name);
     } catch (e) {
       const bad = e instanceof PreflopGridFileError;
-      warn?.(`preflop grid: ${ref.file} ${bad ? 'unusable' : 'not loaded'} (${(e as Error).message}); solving on demand`);
+      warn?.(`preflop grid: ${name} ${bad ? 'unusable' : 'not loaded'} (${(e as Error).message}); solving on demand`);
       return bad ? 'stale' : 'fetch';
     }
     try {
-      const d = decodeOpener(json, ref.kFile, fingerprint);
-      const g = c.game;
-      if (d.game.n !== g.n || d.game.stackBb !== g.stackBb || d.game.openBb !== g.openBb || d.game.ante.type !== g.ante.type || d.game.ante.amount !== g.ante.amount) {
-        throw new Error('preflop grid: file holds another game');
-      }
-      const res = evaluatePreflopProfile(m, d.game, d.k, d.profile, d.unreached, { iterations: d.iterations, target: d.target });
+      const d = decodeOpener(json, c.k, fingerprint);
+      if (preflopKey(d.game, d.k) !== preflopKey(c.game, c.k)) throw new Error('preflop grid: file holds another game');
+      const res = evaluateDecoded(m, d);
       // QA P3-1b R-1: a stored strategy that this solver rates above the on-demand target is not this model's answer
       // (a solver change the fingerprint missed, or a corrupt file): never served as 'grid'.
       if (!res.converged) throw new Error(`preflop grid: decoded exploitability ${res.exploitability} above the on-demand target`);
       return { res, ms: performance.now() - t0, equities: preflopEquities(m, res), source: 'grid' };
     } catch (e) {
-      warn?.(`preflop grid: ${ref.file} rejected (${(e as Error).message}); solving on demand`);
+      warn?.(`preflop grid: ${name} rejected (${(e as Error).message}); solving on demand`);
       return 'stale';
     }
   }
@@ -140,19 +147,19 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     if (errors.length) throw new Error(errors.join('; '));
     const c = canonicalPreflop(game, k);
     const key = preflopKey(c.game, c.k);
-    const serve = (e: Entry, cached: boolean): PreflopSolution => {
-      const eq = c.shift ? { vsRaise: e.equities.vsRaise.slice(c.shift), vsJam: e.equities.vsJam.slice(c.shift) } : e.equities;
-      return { ...remapOpenerResult(e.res, game.n), ms: e.ms, cached, equities: eq, source: e.source, ...(e.gridNote ? { gridNote: e.gridNote } : {}) };
+    const serve = (entry: Entry, cached: boolean): PreflopSolution => {
+      const e = remapEntry(entry, game.n);
+      return { ...e.res, ms: e.ms, cached, equities: e.equities, source: e.source, ...(e.gridNote ? { gridNote: e.gridNote } : {}) };
     };
     const hit = solved.get(key);
-    const ref = preflopGridRef(game, k);
+    const onGrid = preflopGridRef(game, k) !== null;
     // Settings off the grid, or another family (also when served from the LRU): the previous family's prefetch stops (perf F-3).
-    if (!ref || familyOf(game) !== prefetchFamily) generation++;
+    if (!onGrid || familyOf(game) !== prefetchFamily) generation++;
     // A solve cached after a failed load (QA P3-1b T-4) does not stand in for the grid: the grid is tried again first.
-    if (hit && !(ref && hit.gridNote === 'fetch')) return serve(hit, true);
+    if (hit && !(onGrid && hit.gridNote === 'fetch')) return serve(hit, true);
     let note: PreflopGridNote | undefined;
-    if (ref) {
-      const r = await fromGrid(c, ref);
+    if (onGrid) {
+      const r = await fromGrid(c);
       if (typeof r !== 'string') {
         solved.set(key, r);
         prefetch(game);

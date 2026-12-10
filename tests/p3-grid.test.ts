@@ -48,8 +48,8 @@ describe('AC 1: preflopGridRef — a file ref exactly for the grid settings', ()
         const ref = preflopGridRef(g, k)!;
         expect(FILES.has(ref.file)).toBe(true);
         const ring = n >= 3 && a.type !== 'classic';
-        expect(ref.shift).toBe(ring ? 9 - n : 0);
-        expect(ref.kFile).toBe(k + ref.shift);
+        expect(ref.kFile).toBe(k + (ring ? 9 - n : 0));
+        expect(canonicalPreflop(g, k).shift).toBe(ring ? 9 - n : 0);
         expect(ref.file).toBe(`pf-${a.tag}-${n === 2 ? 'hu' : ring ? 'ring' : `${n}max`}-o${o}-s${S}`);
         count++;
       }
@@ -102,7 +102,7 @@ async function servedVsFresh(g: PreflopGame, k: number) {
   const ref = preflopGridRef(g, k)!;
   const d = decodeOpener(file(ref.file), ref.kFile);
   const fresh = solvePreflopOpener(m, g, k, { target: PREFLOP_BUILD_TARGET, maxIterations: PREFLOP_BUILD_CAP });
-  const d2 = compare(served, fresh, (key, j, h) => key === 'open' || !d.unreached[key][j + ref.shift]?.[h]);
+  const d2 = compare(served, fresh, (key, j, h) => key === 'open' || !d.unreached[key][j + ref.kFile - k]?.[h]);
   return { served, fresh, ...d2 };
 }
 

@@ -7,16 +7,7 @@
   "ignoreCommand": "git diff --quiet ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD -- . ':(exclude)docs' ':(exclude)qa' ':(exclude).claude' ':(exclude)*.md' ':(exclude)bench'",
   "headers": [
     {
-      "source": "/assets/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
-        }
-      ]
-    },
-    {
-      "source": "/preflop/(.*)",
+      "source": "/(assets|preflop)/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
