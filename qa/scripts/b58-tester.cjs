@@ -53,7 +53,7 @@ async function setU1(page) {
 /** The shown table: per position its label, seat number, stack, bounty and status. */
 const seatsShown = (page) => page.locator('.dr-table .dr-seat').evaluateAll((els) => els.map((el) => {
   const t = (sel) => el.querySelector(sel)?.textContent ?? null;
-  return { pos: t('b'), seat: +(t('.dr-seatno') ?? 'ghế NaN').replace('ghế ', ''), stack: parseFloat(el.querySelectorAll('span')[1]?.textContent ?? ''), bounty: t('.dr-bounty'), status: t('.dr-act') };
+  return { pos: t('b'), seat: +(t('.dr-seatno') ?? 'ghế NaN').replace('ghế ', ''), stack: parseFloat([...el.querySelectorAll('span')].find((x) => /bb$/.test(x.textContent))?.textContent ?? ''), bounty: t('.dr-bounty'), status: t('.dr-act') };
 }));
 
 async function answerAndNext(page, key = 'f') {
@@ -183,6 +183,67 @@ async function noStacks(browser) {
   await ctx.close();
 }
 
+async function satellite(browser) {
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1280, height: 800 } });
+  await editSettings(page, async (d) => {
+    await field(d, 'Loại giải').selectOption('satellite');
+    await field(d, 'Số người chơi').selectOption('100');
+    await field(d, 'Giai đoạn').selectOption('bubble');
+  });
+  rec('5: satellite settings → Bàn ngẫu nhiên', (await sourceSel(page).inputValue()) === 'random');
+  await page.getByLabel('Độ khó').selectOption('custom');
+  await openCfg(page);
+  await page.getByLabel('Mô hình EV').selectOption('icm');
+  rec('5: Cấu hình explains the scenario stacks', /Satellite bubble: stack theo kịch bản/.test(await page.locator('.dr-config').textContent())
+    && /\(satellite: theo kịch bản\)/.test(await page.locator('.dr-config summary').textContent()));
+  await page.locator('.dr-start').click();
+  const left = new Set();
+  let maxHero = 0, lossOk = true, seatOk = true, n = 0, detail = '';
+  for (let i = 0; i < 15; i++) {
+    await spotReady(page);
+    const sum = await page.locator('.dr-summary').textContent();
+    left.add(+sum.match(/còn ([\d.]+)\//)[1]);
+    const hero = (await seatsShown(page)).find((x) => x.status === 'bạn');
+    maxHero = Math.max(maxHero, hero.stack);
+    await answerAndNext(page, i % 2 ? 'f' : (await page.locator('.dr-play').textContent()).startsWith('Shove') ? 's' : 'c');
+    const fb = await page.locator('.dr-grade-line').textContent();
+    if (/mất/.test(fb)) {
+      n++;
+      if (!/% một ghế/.test(fb)) { seatOk = false; detail = fb; }
+      const bb = fb.match(/≈ ([\d.]+)bb/);
+      if (!bb || +bb[1] > hero.stack + 1e-9) { lossOk = false; detail = `${fb} (stack ${hero.stack})`; }
+    }
+    if (i < 14) await nextHand(page);
+  }
+  rec('5: players left in 11..13', [...left].every((x) => x >= 11 && x <= 13), [...left].join(','));
+  rec('5: at least one hero stack > 28bb', maxHero > 28, String(maxHero));
+  rec('5: every feedback with a loss shows "% một ghế"', seatOk, `${n} losses; ${detail}`);
+  rec('5: no shown bb loss exceeds the hero stack', lossOk, detail);
+  await ctx.close();
+}
+
+async function pko(browser) {
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1280, height: 800 } });
+  await tab(page, 'Push/Fold 8–9 người');
+  const box = page.getByLabel('Tính bounty PKO');
+  await box.waitFor();
+  rec('6: Push/Fold uniform: Tính bounty disabled with its title', (await box.isDisabled()) && !(await box.isChecked())
+    && /PKO cần stack từng ghế \(ai cover ai\)/.test(await page.locator('label', { has: box }).getAttribute('title')));
+  await editSettings(page, async (d) => { await field(d, 'Stack từng ghế').fill('10, 10, 10, 10, 10, 10, 10, 10'); });
+  await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
+  const line = (await page.locator('.pf-bounty').textContent()) ?? '';
+  rec('6: per-seat: enabled, ratio line', !(await box.isDisabled()) && (await box.isChecked()) && /Bounty TB ≈ [\d.]+ ?bb \([\d.]+× bounty khởi điểm\) ≈ [\d.]+× stack TB ở bàn/.test(line), line);
+  rec('6: per-seat all-10bb: the > 1× warning', (await page.locator('.warn', { hasText: 'Bounty lớn hơn stack' }).count()) === 1);
+  await page.getByRole('radio', { name: /Mọi người cùng stack/ }).check();
+  await tab(page, 'Study');
+  await page.waitForSelector('.study-spot');
+  await page.getByRole('radio', { name: /Mọi người cùng stack/ }).check();
+  const sbox = page.locator('.study-spot').getByLabel('Tính bounty PKO');
+  rec('6: Study uniform: Tính bounty disabled and unchecked with its title', (await sbox.isDisabled()) && !(await sbox.isChecked())
+    && /PKO cần stack từng ghế/.test(await page.locator('.study-spot label', { hasText: 'Tính bounty' }).getAttribute('title')));
+  await ctx.close();
+}
+
 async function phone(browser) {
   const { ctx, page } = await newPage(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await setU1(page);
@@ -196,7 +257,7 @@ async function phone(browser) {
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv[3];
-  const parts = { u1Table, rotate, noStacks, phone };
+  const parts = { u1Table, rotate, noStacks, satellite, pko, phone };
   for (const [k, f] of Object.entries(parts)) {
     if (only && !only.split(',').includes(k)) continue;
     try { await f(browser); } catch (e) { rec(`${k}: no exception`, false, e.message); }
