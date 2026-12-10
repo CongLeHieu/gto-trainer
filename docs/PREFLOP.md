@@ -751,6 +751,15 @@ These are given per ante × open × table at 25 and 40bb, plus a trend check:
   the four AC 7 keys + 8-max no ante 40bb HJ are within 0.05bb.
 - Speed-up kept in the solver: stretched equities are memoized per matrix and γ (`stretchedEquities`), which took the
   per-opener evaluation of a 9-max UTG profile from ~30 ms to ~10 ms; output bit-identical.
-- Measured (QA container, Node 22, 4 jobs): build 120 s for 945 sub-games; 189 files, total 3,732 KB raw / 1,025 KB
-  gzip −9, largest 11.3 KB gz (`pf-bb1-ring-o2-s30`); worst decoded exploitability 0.0009 bb, max 810 iterations, no
-  re-solve at a tighter target. `--check` (sizes + dashboard + bands) ≈ 2 s.
+- **P-1 (QA dogfood 2026-12-10): best-response continuations.** The own-reach-weighted average kept the early uniform
+  continuations of a class that stopped raising (BTN 25bb 54s called a reshove 35% at −4bb; its raise EV read −0.94bb
+  instead of −0.34bb, 32o −2.11 instead of −0.66). The solver and `evaluatePreflopProfile` now publish the pure best
+  response on every vs 3-bet / vs responder jam row whose own raise frequency is below `PREFLOP_REACH_EPS` = 0.005 and
+  every vs 4-bet row below it in own 3-bet frequency (one grid step, so live solves and the grid agree), and recompute
+  EVs and exploitability. Strategies of all other rows are unchanged; the golden fixture was regenerated deliberately.
+- B-62: "Vì sao xấp xỉ?" gains a line on the reshove pressure of the one-responder tree (≈ 42% of BTN 25bb opens face an
+  all-in vs ≈ 25–32% in published charts, so 98s–54s open less than offsuit Kx / Qx; fixed later by B-44 / B-47 / B-49).
+- Measured (QA container, Node 22, 4 jobs): build 120–148 s for 945 sub-games, byte-identical across job counts;
+  grid `df9ff312dc`: 189 files, total 3,732 KB raw / 1,005 KB gzip −9, largest 11.1 KB gz (`pf-bb1-ring-o2-s30`); worst
+  decoded exploitability 0.00089 bb, max 810 iterations, no re-solve at a tighter target. `--check` (sizes + dashboard
+  + bands) ≈ 2 s. Main-thread `PreflopStudy` chunk: +0.94 KB gz for the grid UI, +0.19 KB gz for the B-62 copy.

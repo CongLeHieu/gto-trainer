@@ -1,105 +1,105 @@
 [
   {
     "id": "host.cpu.control",
-    "value": 103.36912000000007,
+    "value": 116.16860399999996,
     "unit": "ms",
     "better": "lower",
     "note": "20M LCG steps, no project code; informational (checksum 0)"
   },
   {
     "id": "evaluator.7card",
-    "value": 7560534.268178298,
+    "value": 4665789.60708895,
     "unit": "ops/s",
     "better": "higher",
     "note": "checksum 2"
   },
   {
     "id": "equity.2way.hand-vs-range",
-    "value": 2068941.7743509626,
+    "value": 2111324.481563226,
     "unit": "ops/s",
     "better": "higher",
-    "note": "50000 samples, 24.2 ms"
+    "note": "50000 samples, 23.7 ms"
   },
   {
     "id": "equity.6way.ranges",
-    "value": 324896.1432927149,
+    "value": 317074.51327159675,
     "unit": "ops/s",
     "better": "higher",
-    "note": "20000 samples, 61.6 ms"
+    "note": "20000 samples, 63.1 ms"
   },
   {
     "id": "pushfold.matrix.load",
-    "value": 3.8779899999999543,
+    "value": 3.8606979999999567,
     "unit": "ms",
     "better": "lower",
     "note": "169x169 + blocking weights"
   },
   {
     "id": "pushfold.matrix.retained",
-    "value": 0.20766448974609375,
+    "value": 0.20662689208984375,
     "unit": "MB",
     "better": "lower",
     "note": "needs --expose-gc"
   },
   {
     "id": "pushfold.solve.5bb",
-    "value": 797.4244130000006,
+    "value": 813.6211430000003,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "pushfold.solve.10bb",
-    "value": 740.0869720000001,
+    "value": 741.911134,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "pushfold.solve.20bb",
-    "value": 826.5392779999984,
+    "value": 739.5245310000009,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "pushfold.solve.40bb",
-    "value": 740.7056229999998,
+    "value": 955.5631740000008,
     "unit": "ms",
     "better": "lower",
     "note": "5000 FP iterations"
   },
   {
     "id": "payouts.generate.top20.N10",
-    "value": 0.003794000000198139,
+    "value": 0.0071869999992486555,
     "unit": "ms",
     "better": "lower",
     "note": "3 places"
   },
   {
     "id": "payouts.generate.top20.N100",
-    "value": 0.0036259999997128034,
+    "value": 0.004699000000982778,
     "unit": "ms",
     "better": "lower",
     "note": "20 places"
   },
   {
     "id": "payouts.generate.top20.N1000",
-    "value": 0.02689700000155426,
+    "value": 0.03364099999998871,
     "unit": "ms",
     "better": "lower",
     "note": "200 places"
   },
   {
     "id": "payouts.generate.top20.N10000",
-    "value": 0.23257199999898148,
+    "value": 0.30125499999849126,
     "unit": "ms",
     "better": "lower",
     "note": "2000 places"
   },
   {
     "id": "payouts.generate.top20.N100000",
-    "value": 1.5352469999997993,
+    "value": 2.154803000001266,
     "unit": "ms",
     "better": "lower",
     "note": "20000 places"
@@ -113,26 +113,26 @@
   },
   {
     "id": "settings.validate.N10000",
-    "value": 0.1149359999999433,
+    "value": 0.160132999999405,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.serialize.N10000",
-    "value": 0.0034909999994852114,
+    "value": 0.0039150000011431985,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.deserialize.N10000",
-    "value": 0.08377699999982724,
+    "value": 0.11830600000030245,
     "unit": "ms",
     "better": "lower",
     "note": "JSON.parse + validate (startup readLocal)"
   },
   {
     "id": "settings.keystroke.N10000",
-    "value": 0.08095800000046438,
+    "value": 0.1210030000002007,
     "unit": "ms",
     "better": "lower"
   },
@@ -145,361 +145,361 @@
   },
   {
     "id": "settings.validate.N100000",
-    "value": 0.37039800000093237,
+    "value": 0.6275769999992917,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.serialize.N100000",
-    "value": 0.0014670000000478467,
+    "value": 0.002247999998871819,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "settings.deserialize.N100000",
-    "value": 0.359984999999142,
+    "value": 0.6512910000001284,
     "unit": "ms",
     "better": "lower",
     "note": "JSON.parse + validate (startup readLocal)"
   },
   {
     "id": "settings.keystroke.N100000",
-    "value": 0.3592399999997724,
+    "value": 0.629650999999285,
     "unit": "ms",
     "better": "lower"
   },
   {
     "id": "payouts.parsePaste.10k-lines",
-    "value": 3.0480640000005224,
+    "value": 4.912414999998873,
     "unit": "ms",
     "better": "lower",
     "note": "128 KB text, per keystroke"
   },
   {
     "id": "icm.malmuthHarville.N3",
-    "value": 0.03157600000122329,
+    "value": 0.03494899999896006,
     "unit": "ms",
     "better": "lower",
     "note": "exact subset DP"
   },
   {
     "id": "icm.malmuthHarville.N6",
-    "value": 0.03733499999907508,
+    "value": 0.04147200000079465,
     "unit": "ms",
     "better": "lower",
     "note": "exact subset DP"
   },
   {
     "id": "icm.malmuthHarville.N9",
-    "value": 0.22333600000092702,
+    "value": 0.23986999999942782,
     "unit": "ms",
     "better": "lower",
     "note": "exact subset DP"
   },
   {
     "id": "icm.finalTable.N9.payouts20000",
-    "value": 0.749218999999357,
+    "value": 0.8991179999993619,
     "unit": "ms",
     "better": "lower",
     "note": "20000 places, slice(0, 9)"
   },
   {
     "id": "icm.exact.N16",
-    "value": 6.850170000001526,
+    "value": 8.867725000000064,
     "unit": "ms",
     "better": "lower",
     "note": "2^16 states"
   },
   {
     "id": "icm.largeField.approx.N1000",
-    "value": 56.05828500000098,
+    "value": 66.03812900000048,
     "unit": "ms",
     "better": "lower",
     "note": "Monte Carlo 1000 samples, max std err 0.0433% of pool"
   },
   {
     "id": "icm.tableField.N9.left1000",
-    "value": 2.919506000000183,
+    "value": 3.002260999999635,
     "unit": "ms",
     "better": "lower",
     "note": "exact, 2^9 x 150 states"
   },
   {
     "id": "icm.tableField.N9.left5000",
-    "value": 22.92099700000108,
+    "value": 22.822175000001153,
     "unit": "ms",
     "better": "lower",
     "note": "exact, 2^9 x 1500 states"
   },
   {
     "id": "icm.tableField.N9.left50000",
-    "value": 31.53593499999988,
+    "value": 32.22335500000008,
     "unit": "ms",
     "better": "lower",
     "note": "merged, 15000 paid"
   },
   {
     "id": "icm.bfMatrix.N9",
-    "value": 2.065973999999187,
+    "value": 2.2559799999999086,
     "unit": "ms",
     "better": "lower",
     "note": "final table, 73 evaluations"
   },
   {
     "id": "icm.report.N9.bubble151",
-    "value": 149.92456500000117,
+    "value": 155.55435299999954,
     "unit": "ms",
     "better": "lower",
     "note": "1000 entries, 150 paid"
   },
   {
     "id": "icm.report.N9.bubble1501",
-    "value": 94.31033500000194,
+    "value": 94.14152499999909,
     "unit": "ms",
     "better": "lower",
     "note": "10k entries, 1500 paid"
   },
   {
     "id": "icm.report.N10.matrixBoundary256",
-    "value": 147.97708800000328,
+    "value": 147.53412899999967,
     "unit": "ms",
     "better": "lower",
     "note": "10 seats, 266 left, 256 paid: matrix under the work budget"
   },
   {
     "id": "icm.report.N8.realistic.bubble101",
-    "value": 260.0603250000022,
+    "value": 259.9918549999966,
     "unit": "ms",
     "better": "lower",
     "note": "1000 entries top10, 101 left, 3 field groups"
   },
   {
     "id": "icm.report.N8.realistic.bubble1501",
-    "value": 133.22251300000062,
+    "value": 133.62147499999992,
     "unit": "ms",
     "better": "lower",
     "note": "10k entries, 1501 left, 3 field groups (over budget: merged to 1 group, labelled)"
   },
   {
     "id": "icm.report.N9.left50000",
-    "value": 157.89883499999996,
+    "value": 159.13363399999798,
     "unit": "ms",
     "better": "lower",
     "note": "100k entries, 15000 paid"
   },
   {
     "id": "multiway.solve.9max.chipEV",
-    "value": 364.27954300000056,
+    "value": 382.81333900000027,
     "unit": "ms",
     "better": "lower",
     "note": "910 CFR+ iterations, exploitability 0.0079bb"
   },
   {
     "id": "multiway.solve.9max.chipEV.pko",
-    "value": 1239.493771999998,
+    "value": 1172.762275000001,
     "unit": "ms",
     "better": "lower",
     "note": "1550 CFR+ iterations, exploitability 0.0041bb"
   },
   {
     "id": "multiway.solve.9max.icm.bubble151",
-    "value": 1639.3282899999977,
+    "value": 1684.8648749999993,
     "unit": "ms",
     "better": "lower",
     "note": "660 CFR+ iterations, exploitability 0.0063bb"
   },
   {
     "id": "multiway.solve.9max.icm.pko.bubble1501",
-    "value": 621.241872999999,
+    "value": 643.1977680000055,
     "unit": "ms",
     "better": "lower",
     "note": "540 CFR+ iterations, exploitability 0.0085bb"
   },
   {
     "id": "multiway.solve.9max.icm.pko.perSeat.left100k",
-    "value": 2877.2787369999933,
+    "value": 2915.5763959999967,
     "unit": "ms",
     "better": "lower",
     "note": "1070 CFR+ iterations, exploitability 0.0059bb"
   },
   {
     "id": "nashChart.build.6max.none",
-    "value": 15853.700394000007,
+    "value": 16651.486793000004,
     "unit": "ms",
     "better": "lower",
     "note": "39 grid stacks"
   },
   {
     "id": "nashChart.build.7max.bb",
-    "value": 28592.807817999987,
+    "value": 27015.601557999995,
     "unit": "ms",
     "better": "lower",
     "note": "39 grid stacks"
   },
   {
     "id": "nashChart.build.9max.bb",
-    "value": 58821.650920000015,
+    "value": 48496.881852999984,
     "unit": "ms",
     "better": "lower",
     "note": "39 grid stacks"
   },
   {
     "id": "study.solve.9max.icm.pko.bubble",
-    "value": 2544.340238999983,
+    "value": 1947.4512190000096,
     "unit": "ms",
     "better": "lower",
     "note": "1 solve(s) + node report, BB vs BTN"
   },
   {
     "id": "study.compare.9max.chipEV-icm.pko.bubble",
-    "value": 9093.910467000009,
+    "value": 6770.994593999989,
     "unit": "ms",
     "better": "lower",
     "note": "2 solve(s) + node report, BB vs BTN"
   },
   {
     "id": "study.report.9max.icm.cached",
-    "value": 0.24224599997978657,
+    "value": 0.21096600001328625,
     "unit": "ms",
     "better": "lower",
     "note": "node report from a cached solve (switching hero / node)"
   },
   {
     "id": "study.report.9max.icm.cached.utgOpen",
-    "value": 0.5960459999914747,
+    "value": 0.6848300000128802,
     "unit": "ms",
     "better": "lower",
     "note": "node report from a cached solve, UTG open: 8 bubble factors"
   },
   {
     "id": "drill.generate.9max.icm.pko.bubble",
-    "value": 0.4364449999993667,
+    "value": 0.41899299999931827,
     "unit": "ms",
     "better": "lower",
     "note": "gameFromSettings + ICM field model + candidates"
   },
   {
     "id": "drill.spot.8max.chipEV.early",
-    "value": 1118.5078510000021,
+    "value": 1094.4743579999777,
     "unit": "ms",
     "better": "lower",
     "note": "generate + solve (STUDY_SOLVE) + node report + deal, uncached"
   },
   {
     "id": "drill.spot.9max.icm.pko.bubble",
-    "value": 4751.699070000002,
+    "value": 4219.7014130000025,
     "unit": "ms",
     "better": "lower",
     "note": "generate + solve (STUDY_SOLVE) + node report + deal, uncached"
   },
   {
     "id": "drill.rng.hand",
-    "value": 0.005489124999876367,
+    "value": 0.005421605000010459,
     "unit": "ms",
     "better": "lower",
     "note": "dealRng + roll + scoreModes (scoreDecision + rngInfo) per hand (9-max ICM bubble node)"
   },
   {
     "id": "drill.spot.9max.icm.pko.bubble.p90",
-    "value": 10641.659396999981,
+    "value": 9585.148228999984,
     "unit": "ms",
     "better": "lower",
-    "note": "slowest of 8 seeds ≈ p90 (min 4536, median 6805 ms)"
+    "note": "slowest of 8 seeds ≈ p90 (min 4235, median 5360 ms)"
   },
   {
     "id": "drill.report.1000",
-    "value": 2.8448050000006333,
+    "value": 1.525114999996731,
     "unit": "ms",
     "better": "lower",
     "note": "sessionReport: totals, 5 breakdowns, worst 10 of 1,000 records"
   },
   {
     "id": "drill.replay.rebuild10",
-    "value": 1.3338000000221655,
+    "value": 0.9047349999891594,
     "unit": "ms",
     "better": "lower",
     "note": "replaySpot of the 10 worst records (settings + game rebuild)"
   },
   {
     "id": "preflop.solve.8max.25bb.utg",
-    "value": 648.3813700000173,
+    "value": 556.0369399999909,
     "unit": "ms",
     "better": "lower",
-    "note": "280 iterations, exploitability 0.0019 bb"
+    "note": "280 iterations, exploitability 0.0017 bb"
   },
   {
     "id": "preflop.solve.9max.60bb.utg",
-    "value": 1458.87477699999,
+    "value": 1097.5013679999975,
     "unit": "ms",
     "better": "lower",
-    "note": "520 iterations, exploitability 0.0020 bb"
+    "note": "520 iterations, exploitability 0.0019 bb"
   },
   {
     "id": "preflop.solve.8max.25bb.btn",
-    "value": 216.22542999999132,
+    "value": 136.9908829999622,
     "unit": "ms",
     "better": "lower",
-    "note": "160 iterations, exploitability 0.0020 bb"
+    "note": "160 iterations, exploitability 0.0019 bb"
   },
   {
     "id": "preflop.solve.hu.40bb",
-    "value": 108.16705500002718,
+    "value": 107.59309499996016,
     "unit": "ms",
     "better": "lower",
-    "note": "180 iterations, exploitability 0.0019 bb"
+    "note": "180 iterations, exploitability 0.0018 bb"
   },
   {
     "id": "preflop.solve.9max.40bb.utg",
-    "value": 821.1298600000446,
+    "value": 822.8474810000043,
     "unit": "ms",
     "better": "lower",
-    "note": "380 iterations, exploitability 0.0020 bb"
+    "note": "380 iterations, exploitability 0.0019 bb"
   },
   {
     "id": "preflop.solve.hu.50bb",
-    "value": 134.14175399998203,
+    "value": 129.832572000043,
     "unit": "ms",
     "better": "lower",
-    "note": "210 iterations, exploitability 0.0019 bb"
+    "note": "210 iterations, exploitability 0.0018 bb"
   },
   {
     "id": "preflop.solve.9max.19bb.classic.utg",
-    "value": 765.912256999989,
+    "value": 781.1607949999743,
     "unit": "ms",
     "better": "lower",
-    "note": "370 iterations, exploitability 0.0019 bb"
+    "note": "370 iterations, exploitability 0.0017 bb"
   },
   {
     "id": "preflop.report.node",
-    "value": 0.24130300001706928,
+    "value": 0.21674699999857694,
     "unit": "ms",
     "better": "lower",
     "note": "main thread: node report from a solved sub-game (BB vs UTG open, 8-max 25bb)"
   },
   {
     "id": "preflop.equities.8max.utg",
-    "value": 2.014201999991201,
+    "value": 1.9870569999911822,
     "unit": "ms",
     "better": "lower",
     "note": "worker, once per solve: equity vs the opener range for every facing node; informational"
   },
   {
     "id": "preflop.solve.peakMemory",
-    "value": 17.145103454589844,
+    "value": 9.663742065429688,
     "unit": "MB",
     "better": "lower",
     "note": "heap + array buffers growth during the 9-max 60bb UTG solve (sampled every 10 iterations)"
   },
   {
     "id": "preflop.solve.liveMemory",
-    "value": 2.768024444580078,
+    "value": 0.3394889831542969,
     "unit": "MB",
     "better": "lower",
     "note": "live heap + array buffers after a full GC every 50 iterations, 9-max 60bb UTG"
   },
   {
     "id": "preflop.grid.decode.ring.b8",
-    "value": 10.480780000041705,
+    "value": 9.490265000029467,
     "unit": "ms",
     "better": "lower",
     "note": "worker: decode + evaluate (2 passes, BR fill) + remap + equities of 9-max UTG 40bb from its shipped file"
@@ -512,7 +512,7 @@
   },
   {
     "id": "bundle.DrillFeedback.js.gzip",
-    "value": 2.2294921875,
+    "value": 2.2333984375,
     "unit": "KB",
     "better": "lower"
   },
@@ -524,7 +524,7 @@
   },
   {
     "id": "bundle.DrillRun.js.gzip",
-    "value": 4.84375,
+    "value": 4.8427734375,
     "unit": "KB",
     "better": "lower"
   },
@@ -548,7 +548,7 @@
   },
   {
     "id": "bundle.IcmTab.js.gzip",
-    "value": 5.5986328125,
+    "value": 5.59765625,
     "unit": "KB",
     "better": "lower"
   },
@@ -566,13 +566,13 @@
   },
   {
     "id": "bundle.PreflopStudy.js.raw",
-    "value": 17.4599609375,
+    "value": 17.8701171875,
     "unit": "KB",
     "better": "lower"
   },
   {
     "id": "bundle.PreflopStudy.js.gzip",
-    "value": 6.958984375,
+    "value": 7.1474609375,
     "unit": "KB",
     "better": "lower"
   },
@@ -596,7 +596,7 @@
   },
   {
     "id": "bundle.SessionReport.js.gzip",
-    "value": 4.3818359375,
+    "value": 4.3837890625,
     "unit": "KB",
     "better": "lower"
   },
@@ -608,7 +608,7 @@
   },
   {
     "id": "bundle.SolverTab.js.gzip",
-    "value": 5.32421875,
+    "value": 5.3251953125,
     "unit": "KB",
     "better": "lower"
   },
@@ -620,7 +620,7 @@
   },
   {
     "id": "bundle.StudyTab.js.gzip",
-    "value": 8.57421875,
+    "value": 8.572265625,
     "unit": "KB",
     "better": "lower"
   },
@@ -632,7 +632,7 @@
   },
   {
     "id": "bundle.TournamentSettingsDrawer.js.gzip",
-    "value": 3.6123046875,
+    "value": 3.6103515625,
     "unit": "KB",
     "better": "lower"
   },
@@ -656,7 +656,7 @@
   },
   {
     "id": "bundle.chips.js.gzip",
-    "value": 1.36328125,
+    "value": 1.3642578125,
     "unit": "KB",
     "better": "lower"
   },
@@ -716,7 +716,7 @@
   },
   {
     "id": "bundle.icm.js.gzip",
-    "value": 4.9853515625,
+    "value": 4.984375,
     "unit": "KB",
     "better": "lower"
   },
@@ -752,7 +752,7 @@
   },
   {
     "id": "bundle.index.js.gzip",
-    "value": 60.982421875,
+    "value": 60.9814453125,
     "unit": "KB",
     "better": "lower"
   },
@@ -962,13 +962,13 @@
   },
   {
     "id": "bundle.preflopService.js.raw",
-    "value": 19.7109375,
+    "value": 20.1328125,
     "unit": "KB",
     "better": "lower"
   },
   {
     "id": "bundle.preflopService.js.gzip",
-    "value": 8.330078125,
+    "value": 8.4619140625,
     "unit": "KB",
     "better": "lower"
   },
@@ -980,7 +980,7 @@
   },
   {
     "id": "bundle.pushfoldMulti.js.gzip",
-    "value": 5.14453125,
+    "value": 5.1455078125,
     "unit": "KB",
     "better": "lower"
   },
@@ -992,7 +992,7 @@
   },
   {
     "id": "bundle.pushfoldMulti.2.js.gzip",
-    "value": 2.4599609375,
+    "value": 2.4609375,
     "unit": "KB",
     "better": "lower"
   },
@@ -1004,7 +1004,7 @@
   },
   {
     "id": "bundle.study.js.gzip",
-    "value": 3.6259765625,
+    "value": 3.625,
     "unit": "KB",
     "better": "lower"
   },
@@ -1028,34 +1028,34 @@
   },
   {
     "id": "bundle.worker.js.gzip",
-    "value": 3.45703125,
+    "value": 3.458984375,
     "unit": "KB",
     "better": "lower"
   },
   {
     "id": "preflop.grid.file.max.gzip",
-    "value": 11.3056640625,
+    "value": 11.07421875,
     "unit": "KB",
     "better": "lower",
     "note": "largest shipped grid file, gzip -9"
   },
   {
     "id": "preflop.grid.total.gzip",
-    "value": 1025.09375,
+    "value": 1004.5947265625,
     "unit": "KB",
     "better": "lower",
     "note": "all 189 files, gzip -9 (CDN storage)"
   },
   {
     "id": "preflop.grid.total.raw",
-    "value": 3732.2685546875,
+    "value": 3732.3486328125,
     "unit": "KB",
     "better": "lower",
     "note": "all 189 files raw (repo footprint per generation)"
   },
   {
     "id": "app.firstLoad.tti",
-    "value": 79.20000000018626,
+    "value": 85.29999999981374,
     "unit": "ms",
     "better": "lower",
     "note": "nav start → header rendered"
@@ -1068,7 +1068,7 @@
   },
   {
     "id": "app.tab.Trainer.tti",
-    "value": 36.10000000009313,
+    "value": 48.89999999990687,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -1081,7 +1081,7 @@
   },
   {
     "id": "app.tab.Ranges.tti",
-    "value": 32.40000000037253,
+    "value": 38.299999999813735,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -1094,7 +1094,7 @@
   },
   {
     "id": "app.tab.Equity.tti",
-    "value": 34.39999999990687,
+    "value": 21.800000000279397,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -1107,7 +1107,7 @@
   },
   {
     "id": "app.tab.PushFoldSolver.tti",
-    "value": 23.5,
+    "value": 27.899999999906868,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -1120,7 +1120,7 @@
   },
   {
     "id": "app.tab.ICM.tti",
-    "value": 29.700000000186265,
+    "value": 27.90000000037253,
     "unit": "ms",
     "better": "lower",
     "note": "click → content"
@@ -1133,21 +1133,21 @@
   },
   {
     "id": "app.worker.startup",
-    "value": 8,
+    "value": 8.5,
     "unit": "ms",
     "better": "lower",
     "note": "new Worker → first reply"
   },
   {
     "id": "app.pushfold.coldSolve",
-    "value": 819.7000000001863,
+    "value": 821.8000000002794,
     "unit": "ms",
     "better": "lower",
     "note": "HU 10bb, incl. matrix chunk"
   },
   {
     "id": "app.pushfoldMulti.coldSolve",
-    "value": 357,
+    "value": 821.8000000002794,
     "unit": "ms",
     "better": "lower",
     "note": "8-max PKO 10bb, incl. pushfoldMulti chunk"
@@ -1161,21 +1161,21 @@
   },
   {
     "id": "app.pushfoldMulti.icm100k.solve",
-    "value": 1304.6999999997206,
+    "value": 1319.6000000000931,
     "unit": "ms",
     "better": "lower",
     "note": "ICM, 100k field top20, uniform stacks, warm matrix"
   },
   {
     "id": "app.tab.Study.tti",
-    "value": 31.100000000093132,
+    "value": 34.39999999990687,
     "unit": "ms",
     "better": "lower",
     "note": "StudyTab chunk cold → tab content"
   },
   {
     "id": "app.study.firstSolve",
-    "value": 834.7000000001863,
+    "value": 820.7999999998137,
     "unit": "ms",
     "better": "lower",
     "note": "tab click → first grid: default spot (8-max PKO, chipEV 10bb, BTN open), study chunk cold in the worker"
@@ -1188,7 +1188,7 @@
   },
   {
     "id": "app.study.compareIcm",
-    "value": 1834.0999999996275,
+    "value": 1832.7999999998137,
     "unit": "ms",
     "better": "lower",
     "note": "chipEV ↔ ICM: chipEV cached + one ICM solve (mid stage) → diff grid"
@@ -1201,7 +1201,7 @@
   },
   {
     "id": "app.study.preflop.first",
-    "value": 148.79999999981374,
+    "value": 147.20000000018626,
     "unit": "ms",
     "better": "lower",
     "note": "Preflop switch → 169-cell grid: BTN RFI 25bb from the shipped grid (file not cached), PreflopStudy + worker preflop chunks cold, matrix warm"
@@ -1214,28 +1214,28 @@
   },
   {
     "id": "app.study.preflop.switchHero",
-    "value": 17.59999999962747,
+    "value": 15.600000000093132,
     "unit": "ms",
     "better": "lower",
     "note": "BB → SB vs the same BTN open (cached sub-game, no solve) → title rendered"
   },
   {
     "id": "app.study.preflop.switchStack",
-    "value": 81,
+    "value": 70.5,
     "unit": "ms",
     "better": "lower",
     "note": "BTN RFI 25 → 40bb after 1 s idle (file prefetched): decode + evaluate in the worker → title rendered"
   },
   {
     "id": "app.study.preflop.offGrid",
-    "value": 258.89999999990687,
+    "value": 243.10000000009313,
     "unit": "ms",
     "better": "lower",
     "note": "\"Giải 27bb\", BTN RFI 8-max BB ante: on-demand solve (1a path) → title rendered"
   },
   {
     "id": "app.drill.firstSpot",
-    "value": 836.7000000001863,
+    "value": 830.3999999999069,
     "unit": "ms",
     "better": "lower",
     "note": "Bắt đầu drill → first spot: 8-max early chipEV random 5–15bb (generate + solve + report in the worker)"
@@ -1248,14 +1248,14 @@
   },
   {
     "id": "app.drill.next",
-    "value": 10.899999999906868,
+    "value": 14.699999999720603,
     "unit": "ms",
     "better": "lower",
     "note": "Space → next spot after 3 s on the feedback (pre-solved while answering)"
   },
   {
     "id": "app.drill.report.open",
-    "value": 60.200000000186265,
+    "value": 54,
     "unit": "ms",
     "better": "lower",
     "note": "Báo cáo phiên click → report rendered (SessionReport chunk cold), 1 decision"
@@ -1276,14 +1276,14 @@
   },
   {
     "id": "app.drill.next.icm",
-    "value": 15.5,
+    "value": 19.600000000093132,
     "unit": "ms",
     "better": "lower",
     "note": "9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)"
   },
   {
     "id": "app.nashChart.open",
-    "value": 66.79999999981374,
+    "value": 67.5,
     "unit": "ms",
     "better": "lower",
     "note": "8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells"
@@ -1296,7 +1296,7 @@
   },
   {
     "id": "app.nashChart.switch",
-    "value": 47.799999999813735,
+    "value": 48.3000000002794,
     "unit": "ms",
     "better": "lower",
     "note": "opener button click → grid re-rendered (median of 7)"
@@ -1310,7 +1310,7 @@
   },
   {
     "id": "app.nashChart.hover.max",
-    "value": 8.100000000093132,
+    "value": 7.600000000093132,
     "unit": "ms",
     "better": "lower",
     "note": "worst of 169 hovers, event → re-render committed"
@@ -1324,7 +1324,7 @@
   },
   {
     "id": "app.nashChart.onDemand.6max",
-    "value": 5355.200000000186,
+    "value": 4872.9000000003725,
     "unit": "ms",
     "better": "lower",
     "note": "6-max BB ante 0.5bb (not shipped), 39 solves in the chart worker pool (cold workers)"
@@ -1337,7 +1337,7 @@
   },
   {
     "id": "app.settings.drawerOpen",
-    "value": 54.59999999962747,
+    "value": 42.5,
     "unit": "ms",
     "better": "lower"
   },
@@ -1357,14 +1357,14 @@
   },
   {
     "id": "app.firstLoad.tti.saved100k",
-    "value": 62.799999999813735,
+    "value": 76.10000000009313,
     "unit": "ms",
     "better": "lower",
     "note": "reload with 100k-field settings saved"
   },
   {
     "id": "app.icm.result.field100k",
-    "value": 120.59999999962747,
+    "value": 122.39999999990687,
     "unit": "ms",
     "better": "lower",
     "note": "ICM tab click → bubble-factor heatmap, 100k field top20 (cold worker)"
