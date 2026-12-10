@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { flushSync } from 'react-dom';
 import { supabase } from '../lib/db';
 import { useSettingsDialogOpen } from './TournamentSettings';
+import { useDismiss } from './useDismiss';
 
 export function useUser() {
   const [user, setUser] = useState<User | null>(null);
@@ -38,53 +40,37 @@ export function AuthBox({ user }: { user: User | null }) {
 
 /**
  * The sign-in popover: the form stays in the DOM (hidden when closed). Esc / outside click / Tab out of it / opening the
- * settings dialog close it; Esc returns focus to the button only if focus was inside. A sign-in result that arrives
- * after it was closed reopens it (without taking focus) so the message is not lost.
+ * settings dialog close it; focus returns to the button only if it was inside. A sign-in result that arrives after it
+ * was closed reopens it (without taking focus) so the message is not lost.
  */
 function SignIn() {
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState('');
-  // 'focus': opened by the button (focus goes to the email field); 'show': reopened to show a result.
-  const [open, setOpen] = useState<false | 'focus' | 'show'>(false);
+  const [open, setOpen] = useState(false);
   const settingsOpen = useSettingsDialogOpen();
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (settingsOpen) setOpen(false); }, [settingsOpen]);
-  useEffect(() => {
-    if (!open) return;
-    if (open === 'focus') input.current?.focus();
-    const el = box.current!;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      const inside = el.contains(document.activeElement);
-      setOpen(false);
-      if (inside) btn.current?.focus();
-    };
-    // An outside click closes it; if focus was inside, it goes back to the button (without scrolling) unless the click
-    // focused another control. Focus elsewhere (e.g. the popover reopened to show a result) is left alone.
-    const onDown = (e: PointerEvent) => {
-      if (el.contains(e.target as Node)) return;
-      const inside = el.contains(document.activeElement);
-      setOpen(false);
-      if (inside) setTimeout(() => { if (document.activeElement === document.body) btn.current?.focus({ preventScroll: true }); });
-    };
-    // Focus moved (Tab) to a control outside: close without moving focus. relatedTarget is null for clicks on
-    // non-focusable areas (handled by onDown) and window switches (kept open).
-    const onFocusOut = (e: FocusEvent) => { if (e.relatedTarget && !el.contains(e.relatedTarget as Node)) setOpen(false); };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onDown);
-    el.addEventListener('focusout', onFocusOut);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onDown);
-      el.removeEventListener('focusout', onFocusOut);
-    };
-  }, [open]);
-  const result = (m: string) => { setMsg(m); setOpen((o) => o || 'show'); };
+  const close = (e?: Event) => {
+    // During a focusout the active element is already the body: Tab out never pulls focus back.
+    const inside = box.current?.contains(document.activeElement);
+    setOpen(false);
+    if (!inside) return;
+    // A click outside moves focus itself (to the clicked control, or to the body): only a lost focus comes back.
+    if (e?.type === 'pointerdown') setTimeout(() => { if (document.activeElement === document.body) btn.current?.focus({ preventScroll: true }); });
+    else btn.current?.focus();
+  };
+  useDismiss(box, close, { active: open });
+  const toggle = () => {
+    if (open) return close();
+    flushSync(() => setOpen(true)); // shown now, so the email field can take focus
+    input.current?.focus();
+  };
+  const result = (m: string) => { setMsg(m); setOpen(true); };
   return (
     <div className="hdr-auth" ref={box}>
-      <button ref={btn} aria-expanded={!!open} aria-controls="auth-popover" onClick={() => setOpen((o) => (o ? false : 'focus'))}>Đăng nhập</button>
+      <button ref={btn} aria-expanded={open} aria-controls="auth-popover" onClick={toggle}>Đăng nhập</button>
       <div id="auth-popover" className="hdr-popover panel" hidden={!open}>
         <form
           className="row small"

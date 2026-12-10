@@ -8,6 +8,7 @@ import { browserStore, loadAccountCopy, migrateLegacyCopy, readLocalCopy, storag
 import { loadTournamentSettings, saveTournamentSettings } from '../lib/db';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry } from './lazyRetry';
+import { useDismiss } from './useDismiss';
 
 // The form (inputs, labels, paste parser wiring) is only needed when the user opens the dialog.
 const loadDrawer = () => import('./TournamentSettingsDrawer');
@@ -15,8 +16,8 @@ const SettingsDrawer = lazyRetry(loadDrawer);
 
 interface Ctx {
   settings: TournamentSettings;
-  /** Persists locally and (when signed in) to Supabase. Resolves to a status message. */
-  save: (s: TournamentSettings) => Promise<string>;
+  /** Persists locally and (when signed in) to Supabase. Resolves to the header's save status. */
+  save: (s: TournamentSettings) => Promise<SaveStatus>;
   /** Bumped whenever the shown settings were replaced from outside the dialog (an open dialog reloads). */
   syncVersion: number;
   /** The settings dialog is open (it is modal: page shortcuts must ignore keys meanwhile). */
@@ -27,6 +28,11 @@ interface Ctx {
   openSettings: (focus?: SettingsFocus) => void;
   opener: React.MutableRefObject<HTMLElement | null>;
 }
+
+/** The header's save status: `warn` = not (fully) saved to the account; it stays until dismissed (FIX-1 R-4). */
+export interface SaveStatus { text: string; warn: boolean }
+
+const saved = (text: string, warn = false): SaveStatus => ({ text, warn });
 
 /** A settings field that another tab can open the dialog on. */
 export type SettingsFocus = 'stacks';
@@ -133,14 +139,14 @@ export function TournamentSettingsProvider({ user, children }: { user: User | nu
     saveSeq.current++;
     const uid = userId.current;
     const { envelope, json } = commitLocal(s, Date.now(), { owner: uid });
-    if (json.length > MAX_SETTINGS_BYTES) return 'Đã lưu trên máy này; thiết lập quá lớn để lưu lên tài khoản';
-    if (remoteFuture.current) return 'Đã lưu trên máy này; bản trên tài khoản do phiên bản mới hơn của ứng dụng lưu nên không bị ghi đè';
-    if (!uid) return 'Đã lưu trên máy này';
+    if (json.length > MAX_SETTINGS_BYTES) return saved('Đã lưu trên máy này; thiết lập quá lớn để lưu lên tài khoản', true);
+    if (remoteFuture.current) return saved('Đã lưu trên máy này; bản trên tài khoản do phiên bản mới hơn của ứng dụng lưu nên không bị ghi đè', true);
+    if (!uid) return saved('Đã lưu trên máy này');
     try {
       const remote = await upload(uid, envelope);
-      return remote ? 'Đã lưu (máy này + tài khoản)' : 'Đã lưu trên máy này';
+      return saved(remote ? 'Đã lưu (máy này + tài khoản)' : 'Đã lưu trên máy này');
     } catch (e) {
-      return `Đã lưu trên máy này; lỗi lưu lên tài khoản: ${(e as Error).message}`;
+      return saved(`Đã lưu trên máy này; lỗi lưu lên tài khoản: ${(e as Error).message}`, true);
     }
   }, [upload, commitLocal]);
 
@@ -206,7 +212,7 @@ const STATUS_MS = 6000;
 export function TournamentSettingsButton() {
   const c = useContext(TournamentCtx)!;
   const { dialogOpen: open, setDialogOpen } = c;
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<SaveStatus | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const { opener } = c;
   const close = useCallback(() => {
@@ -217,27 +223,21 @@ export function TournamentSettingsButton() {
     back?.focus();
   }, [setDialogOpen, opener]);
   // The save status is a toast (B-70: it must not move the header). A plain success hides after STATUS_MS or on the
-  // next click outside it; a warning / error (the message has a "; …" part) stays until dismissed (FIX-1 R-4).
-  const warn = status.includes(';');
+  // next click elsewhere; a warning stays until dismissed (FIX-1 R-4).
   const toast = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!status || warn) return;
-    const hide = (e?: Event) => { if (!(e && toast.current?.contains(e.target as Node))) setStatus(''); };
-    const t = setTimeout(hide, STATUS_MS);
-    document.addEventListener('click', hide, true);
-    return () => { clearTimeout(t); document.removeEventListener('click', hide, true); };
-  }, [status, warn]);
+  const hide = useCallback(() => setStatus(null), []);
+  useDismiss(toast, hide, { active: !!status && !status.warn, timeoutMs: STATUS_MS });
   const summary = summarize(c.settings);
   return (
     <>
-      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(''); opener.current = null; setDialogOpen(true); }} title={`Thiết lập giải đấu: ${summary}`}
+      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(null); opener.current = null; setDialogOpen(true); }} title={`Thiết lập giải đấu: ${summary}`}
         onPointerEnter={loadDrawer} onFocus={loadDrawer}>
         ⚙ {summary}
       </button>
       {status && !open && (
-        <span ref={toast} className={`small panel hdr-toast ${warn ? 'warn' : 'ok'}`} role="status">
-          {status}
-          {warn && <button className="link" aria-label="Đóng thông báo" onClick={() => setStatus('')}>×</button>}
+        <span ref={toast} className={`small panel hdr-toast ${status.warn ? 'warn' : 'ok'}`} role="status">
+          {status.text}
+          {status.warn && <button className="link" aria-label="Đóng thông báo" onClick={hide}>×</button>}
         </span>
       )}
       {open && (

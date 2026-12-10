@@ -7,8 +7,8 @@ import { createWorkerClient } from '../src/lib/workerClient';
 import { chartKey, encodeChartFile, isShipped, SHIPPED_KEYS, SHIPPED_SETUPS } from '../src/lib/nashChart';
 import { CHART_STORAGE_KEY, STORED_CHARTS, storedCharts, storeChart } from '../src/lib/chartStorage';
 import type { KeyValueStore } from '../src/lib/settingsStorage';
-import { defaultOpenerOf, facingHeroNote, preflopNode, PreflopNodeKind } from '../src/lib/preflopStudy';
-import { nonShippedChart, shippedChart } from './helpers';
+import { defaultOpenerOf, preflopNode, PreflopNodeKind } from '../src/lib/preflopStudy';
+import { facingHeroNote, nonShippedChart, shippedChart } from './helpers';
 
 const AA = HAND_BY_LABEL.get('AA')!.index;
 const KK = HAND_BY_LABEL.get('KK')!.index;

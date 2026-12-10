@@ -8,6 +8,7 @@ import tieData from '../src/lib/equity-ties.json';
 import { MultiGame, solveMultiPushFold, withTies } from '../src/lib/pushfoldMulti';
 import type { StudyChoice } from '../src/lib/study';
 import { chartFileName, ChartFile, chartKey, decodeChartFile, NashChart, SHIPPED_SETUPS } from '../src/lib/nashChart';
+import { heroNote, PreflopChoice, preflopNode, requestedHero } from '../src/lib/preflopStudy';
 
 /** Grid index of a hand class label ("AKs"). */
 export const idx = (l: string) => HAND_BY_LABEL.get(l)!.index;
@@ -53,3 +54,7 @@ export const choice = (patch: Partial<StudyChoice> = {}): StudyChoice => ({
   mode: 'chipEV', stackSource: 'uniform', uniformBb: 10, pko: false, action: 'open', heroFromBb: 2, openerFromBb: 2, ...patch,
 });
 export const solve = (g: MultiGame) => solveMultiPushFold(m, g, { evs: true });
+
+/** The Preflop Study hero note as PreflopStudy.tsx computes it (requested hero vs the node's hero). */
+export const facingHeroNote = (n: number, c: Pick<PreflopChoice, 'kind' | 'heroFromBb' | 'openerFromBb'>, heroDefault: number) =>
+  heroNote(n, c.kind, requestedHero(n, c, heroDefault), preflopNode(n, c, heroDefault).hero);

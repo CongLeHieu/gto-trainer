@@ -3,6 +3,7 @@ import { compute } from '../lib/compute';
 import { assertNoCardConflict, parseCards } from '../lib/cards';
 import { parseRange } from '../lib/hands';
 import type { EquityResult, Player } from '../lib/equity';
+import { pct } from './display';
 
 /** Input is either exact cards ("AsKd") or a range ("QQ+, AKs"). */
 function toPlayer(s: string): Player {
@@ -55,7 +56,7 @@ export function EquityTab() {
             <label className="lbl">P{i + 1}</label>
             <input className="grow" value={v} onChange={(e) => editInputs(inputs.map((x, j) => (j === i ? e.target.value : x)))} />
             {/* "—" until a result exists (B-74); a row left out of the result (empty input) stays blank. */}
-            <span className="eq">{eq !== null ? (eq * 100).toFixed(1) + '%' : res ? '' : '—'}</span>
+            <span className="eq">{eq !== null ? pct(eq, 1) : res ? '' : '—'}</span>
             {inputs.length > 2 && <button className="link danger" onClick={() => editInputs(inputs.filter((_, j) => j !== i))}>×</button>}
             <span className="eq-track" aria-hidden="true">{eq !== null && <span className="eq-bar" style={{ width: `${eq * 100}%` }} />}</span>
           </div>
@@ -72,7 +73,7 @@ export function EquityTab() {
       {!res && !err && <p className="muted small eq-hint">Nhập bài / range rồi bấm Tính equity</p>}
       <div aria-live="polite">
         {err && <p className="error">{err}</p>}
-        {res && <p className="sr-only">Equity: {res.rows.map((row, k) => `P${row + 1} ${(res.r.equity[k] * 100).toFixed(1)}%`).join(' · ')}</p>}
+        {res && <p className="sr-only">Equity: {res.rows.map((row, k) => `P${row + 1} ${pct(res.r.equity[k], 1)}`).join(' · ')}</p>}
         {res && <p className="muted small">{res.r.samples.toLocaleString()} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
       </div>
     </div>

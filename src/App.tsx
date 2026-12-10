@@ -16,8 +16,8 @@ const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người'
 type Tab = (typeof TABS)[number];
 
 /**
- * The tab strip (B-70; one scrollable line on narrow screens): keeps the active tab inside it, clear of the 24px
- * right-edge fade, by scrolling the strip only, never the page.
+ * The tab strip (B-70; one scrollable line on narrow screens): keeps the active tab inside it, clear of the right-edge
+ * fade (CSS --nav-fade), by scrolling the strip only, never the page.
  */
 function useTabStrip(tab: Tab) {
   const ref = useRef<HTMLElement>(null);
@@ -25,9 +25,10 @@ function useTabStrip(tab: Tab) {
     const nav = ref.current;
     const b = nav?.querySelector('[aria-current="page"]');
     if (!nav || !b) return;
+    const fade = parseFloat(getComputedStyle(nav).getPropertyValue('--nav-fade')) || 0;
     const n = nav.getBoundingClientRect(), r = b.getBoundingClientRect();
     if (r.left < n.left) nav.scrollLeft += r.left - n.left;
-    else if (r.right > n.right - 24) nav.scrollLeft += r.right - n.right + 24;
+    else if (r.right > n.right - fade) nav.scrollLeft += r.right - n.right + fade;
   }, [tab]);
   return ref;
 }

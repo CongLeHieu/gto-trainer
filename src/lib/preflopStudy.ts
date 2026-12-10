@@ -60,8 +60,8 @@ export const defaultOpener = (n: number, hero: number): number => (hero === n - 
 export const defaultOpenerOf = (n: number, kind: PreflopNodeKind, hero: number): number =>
   kind === 'vsJam' && hero === n - 1 ? n - 2 : defaultOpener(n, hero);
 
-/** The hero position asked for (settings or the picked one), rounded into the table; may be one no facing node has. */
-const requestedHero = (n: number, c: Pick<PreflopChoice, 'heroFromBb'>, heroDefault: number): number =>
+/** The hero position asked for (settings or the picked one), rounded into the table; may be one no node of this kind has. */
+export const requestedHero = (n: number, c: Pick<PreflopChoice, 'heroFromBb'>, heroDefault: number): number =>
   clamp(Math.round(c.heroFromBb === null ? heroDefault : n - 1 - c.heroFromBb), 0, n - 1);
 
 /**
@@ -77,15 +77,13 @@ export function preflopNode(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFrom
 }
 
 /**
- * The note next to "Vị trí hero" when the node shows another hero than the one asked for: facing an open
- * "UTG không gặp open → BB", on RFI "BB không open → SB" (FIX-1 T-7); else null.
+ * The note next to "Vị trí hero" when the node shows another hero (`shown`, the node's) than the one `asked`
+ * (requestedHero): facing an open "UTG không gặp open → BB", on RFI "BB không open → SB" (FIX-1 T-7); else null.
  */
-export function facingHeroNote(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFromBb' | 'openerFromBb'>, heroDefault: number): string | null {
-  const asked = requestedHero(n, c, heroDefault);
-  const shown = preflopNode(n, c, heroDefault).hero;
+export function heroNote(n: number, kind: PreflopNodeKind, asked: number, shown: number): string | null {
   if (shown === asked) return null;
   const labels = positionLabels(n);
-  return `${labels[asked]} ${c.kind === 'rfi' ? 'không open' : 'không gặp open'} → ${labels[shown]}`;
+  return `${labels[asked]} ${kind === 'rfi' ? 'không open' : 'không gặp open'} → ${labels[shown]}`;
 }
 
 /**

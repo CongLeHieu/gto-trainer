@@ -44,7 +44,7 @@ export function storedCharts(s: KeyValueStore = browserStore): (key: string) => 
 export function storeChart(c: NashChart, s: KeyValueStore = browserStore): void {
   try {
     const key = chartKey(c);
-    if (SHIPPED_KEYS.has(key)) return;
+    if (SHIPPED_KEYS.has(key)) return; // defensive: callers only store computed (non-shipped) charts
     const list = [...read(s).filter((e) => e.key !== key), { key, file: encodeChartFile(c) }].slice(-STORED_CHARTS);
     s.setItem(CHART_STORAGE_KEY, JSON.stringify(list));
   } catch { /* quota / private mode: session only */ }

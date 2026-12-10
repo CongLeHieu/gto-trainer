@@ -8,9 +8,9 @@ import { chartKey, isShipped, SHIPPED_KEYS, SHIPPED_SETUPS } from '../src/lib/na
 import { CHART_STORAGE_KEY, storedCharts, storeChart } from '../src/lib/chartStorage';
 import { encodeChartFile } from '../src/lib/nashChart';
 import type { KeyValueStore } from '../src/lib/settingsStorage';
-import { facingHeroNote, gridFooterText, preflopNode, PreflopNodeKind, settingsHeroPosition } from '../src/lib/preflopStudy';
+import { gridFooterText, preflopNode, PreflopNodeKind, settingsHeroPosition } from '../src/lib/preflopStudy';
 import { defaultSettings } from '../src/lib/tournament';
-import { nonShippedChart, shippedChart } from './helpers';
+import { facingHeroNote, nonShippedChart, shippedChart } from './helpers';
 
 const AA = HAND_BY_LABEL.get('AA')!.index;
 const withAA = (f: number) => { const r = emptyRange(); r[AA] = f; return r; };

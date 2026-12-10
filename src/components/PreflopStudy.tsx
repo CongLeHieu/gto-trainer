@@ -13,9 +13,9 @@ import { HAND_CLASSES } from '../lib/hands';
 import { PfAction, preflopGameErrors, preflopKey } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import {
-  actionLabel, facingHeroNote, fmtEvBb, gridFooterText, gridNoteText, keepOpener, narrowRangeText, nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint,
+  actionLabel, fmtEvBb, gridFooterText, gridNoteText, heroNote, keepOpener, narrowRangeText, nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint,
   PF_MAX_STACK, PF_MIN_STACK, PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
-  PreflopNodeKind, preflopNode, preflopReport, PreflopReport, settingsHeroPosition, shownEv, summaryText,
+  PreflopNodeKind, preflopNode, preflopReport, PreflopReport, requestedHero, settingsHeroPosition, shownEv, summaryText,
 } from '../lib/preflopStudy';
 import { positionLabels } from '../lib/chips';
 import { HAND_FILTERS, HandFilter, matchesFilter } from '../lib/study';
@@ -77,7 +77,6 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const game = useMemo(() => preflopGameFromSettings(settings, choice.stackBb), [settings, choice.stackBb]);
   const heroDefault = settingsHeroPosition(settings, n);
   const node = useMemo(() => preflopNode(n, choice, heroDefault), [n, choice, heroDefault]);
-  const heroNote = facingHeroNote(n, choice, heroDefault);
   const errors = useMemo(() => preflopGameErrors(game), [game]);
   const key = useMemo(() => preflopKey(game, node.opener), [game, node.opener]);
   // Settings of the shipped grid (B-43): the slider snaps to the grid stacks (instant loads, no debounce); other stacks
@@ -111,7 +110,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         <h2>Study — Preflop 15–60bb <span className="pf-approx" title={WHY}>xấp xỉ</span></h2>
         <SettingsLine settings={settings} />
         <Notices settings={settings} />
-        <Controls n={n} node={node} choice={choice} onGrid={onGrid} heroNote={heroNote} />
+        <Controls n={n} node={node} choice={choice} onGrid={onGrid} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} />
         {!onGrid && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
         {node.kind === 'vsRaise' && node.hero !== n - 1 && (
           <p className="muted small pf-notice pf-noflat">{positionLabels(n)[node.hero]} không có lựa chọn call trong mô hình này — tay lẽ ra flat nằm trong 3-bet / all-in hoặc fold.</p>
@@ -202,7 +201,7 @@ const pickGridStack = (value: string) => {
   if (s !== undefined && s !== store.get().choice.stackBb) update({ stackBb: s });
 };
 
-function Controls({ n, node, choice, onGrid, heroNote }: { n: number; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; heroNote: string | null }) {
+function Controls({ n, node, choice, onGrid, note }: { n: number; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; note: string | null }) {
   const labels = positionLabels(n);
   const [other, setOther] = useState('');
   const custom = otherStack(other);
@@ -247,7 +246,7 @@ function Controls({ n, node, choice, onGrid, heroNote }: { n: number; node: Pref
             {heroes.map(([l, p]) => <option key={l} value={n - 1 - p}>{l}</option>)}
           </select>
         </label>
-        {heroNote && <span className="muted small pf-hero-note">{heroNote}</span>}
+        {note && <span className="muted small pf-hero-note">{note}</span>}
         {node.kind !== 'rfi' && (
           <label>Người open{' '}
             <select aria-label="Người open" value={n - 1 - node.opener} onChange={(e) => update({ openerFromBb: +e.target.value })}>
