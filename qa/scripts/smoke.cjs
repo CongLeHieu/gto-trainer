@@ -38,6 +38,14 @@ async function tab(page, name) {
     const startBox = await page.getByRole('button', { name: 'Bắt đầu drill' }).boundingBox();
     rec('drill: "Bắt đầu drill" above the fold (desktop)', !!startBox && startBox.y + startBox.height <= page.viewportSize().height, JSON.stringify(startBox));
     rec('nav: active tab has aria-current="page"', (await page.locator('nav[aria-label="Mục chính"] button[aria-current="page"]').textContent()) === 'Trainer');
+    // B-58: the "Bàn" select (random table by default without per-seat stacks; "Bàn của tôi" needs them).
+    const srcSel = page.getByRole('combobox', { name: 'Bàn', exact: true });
+    rec('drill: Bàn select defaults to Bàn ngẫu nhiên without per-seat stacks', (await srcSel.inputValue()) === 'random');
+    await srcSel.selectOption('table');
+    rec('drill: Bàn của tôi without stacks disables Bắt đầu drill and shows "Nhập stack từng ghế"',
+      (await page.getByRole('button', { name: 'Bắt đầu drill' }).isDisabled()) && (await page.getByRole('button', { name: 'Nhập stack từng ghế' }).count()) === 1);
+    await srcSel.selectOption('random');
+    rec('drill: back to Bàn ngẫu nhiên enables Bắt đầu drill', !(await page.getByRole('button', { name: 'Bắt đầu drill' }).isDisabled()));
     await page.locator('.dr-config summary').click();
     await page.getByLabel('Số ghế').selectOption('6');
     await page.getByRole('button', { name: 'Bắt đầu drill' }).click();

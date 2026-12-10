@@ -21,7 +21,7 @@
 // |EV(play) − EV(fold)| (what the worst answer would lose). Trivial hands (big stake, answered right) count fully,
 // coin-flip hands (tiny stake) barely count, so the score is not "% right".
 // Pure module (no UI imports). Not loaded by the worker (pickDrillNodes is in study.ts, perf T-A F-1).
-import { HAND_CLASSES } from './hands';
+import { HAND_BY_LABEL, HAND_CLASSES, rangeWeight } from './hands';
 import { isNum, isObject } from './num';
 import { bountyPayoff, gameFromSettings, hasSeatStacks, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
@@ -142,14 +142,24 @@ export function drillConfigErrors(c: DrillConfig, settings?: TournamentSettings)
   const okBb = (x: number) => Number.isFinite(x) && x >= MIN_BB && x <= MAX_BB;
   if (!okBb(c.minBb) || !okBb(c.maxBb)) err.push(`Stack phải trong khoảng ${MIN_BB}–${MAX_BB}bb`);
   else if (c.minBb > c.maxBb) err.push('Stack nhỏ nhất phải ≤ stack lớn nhất');
-  if (!c.nodes.length || !c.nodes.every((x) => x === 'open' || x === 'call')) err.push('Chọn ít nhất một loại tình huống');
-  if (!(c.hardShare >= 0 && c.hardShare <= 1)) err.push('Tỉ lệ tay khó phải từ 0 đến 100%');
+  err.push(...tableConfigErrors(c));
   if (!err.length && settings) {
     const s = drillStageSettings(settings, c);
     const stacks = new Array<number>(drillSeats(s.playersLeft, c)).fill(c.minBb);
     const sg = gameFromSettings(drillSettings(settings, c, stacks), { mode: drillMode(c), stackSource: 'settings', uniformBb: c.minBb, pko: drillPko(c) });
     err.push(...sg.errors);
   }
+  return err;
+}
+
+/**
+ * The config errors that also apply to "Bàn của tôi" (B-58): node types and the hard-hand share. Its stage, table size
+ * and stacks come from the settings (drillTable.ts tablePlan has those errors).
+ */
+export function tableConfigErrors(c: Pick<DrillConfig, 'nodes' | 'hardShare'>): string[] {
+  const err: string[] = [];
+  if (!c.nodes.length || !c.nodes.every((x) => x === 'open' || x === 'call')) err.push('Chọn ít nhất một loại tình huống');
+  if (!(c.hardShare >= 0 && c.hardShare <= 1)) err.push('Tỉ lệ tay khó phải từ 0 đến 100%');
   return err;
 }
 
@@ -397,6 +407,29 @@ export function hardClasses(r: Pick<StudyReport, 'diffBb' | 'shown'> & ChipUnits
     if (d <= HARD_BB || ((!Number.isFinite(d) || d <= HARD_EDGE_BB) && isNearBoundary(shown, h))) out.push(h);
   }
   return out;
+}
+
+/**
+ * Premium dealing (B-60, also "Bàn của tôi"): at an ICM node where the hero plays at most PREMIUM_MAX_PLAY of the hands
+ * (combo-weighted, rangeSummary.pct / 100), a hand is dealt from PREMIUM with probability PREMIUM_SHARE — "fold AA on
+ * the bubble" is the decision such a node trains; random cards would almost always be a trivial fold. Only WHICH hands
+ * are dealt changes, never the grading.
+ */
+export const PREMIUM: readonly number[] = ['AA', 'KK', 'QQ', 'JJ', 'TT', 'AKs', 'AKo', 'AQs'].map((l) => HAND_BY_LABEL.get(l)!.index);
+export const PREMIUM_SHARE = 0.5;
+export const PREMIUM_MAX_PLAY = 0.05;
+/** Combo-weighted play frequency of the node. */
+export const playShare = (r: Pick<StudyReport, 'freq'>): number => rangeWeight(r.freq);
+/** The node deals premium hands (ICM, plays ≤ PREMIUM_MAX_PLAY). */
+export const premiumNode = (r: Partial<Pick<StudyReport, 'freq' | 'mode'>>): boolean => r.mode === 'icm' && !!r.freq && playShare(r as Pick<StudyReport, 'freq'>) <= PREMIUM_MAX_PLAY;
+
+/**
+ * `deal()` or, at a premium node, with probability PREMIUM_SHARE a premium hand (hard, prem). No PRNG draw at other
+ * nodes, so their dealing is unchanged.
+ */
+export function dealPremium(r: Partial<Pick<StudyReport, 'freq' | 'mode'>>, deal: () => DealtHand, rand: () => number = Math.random): DealtHand {
+  if (premiumNode(r) && rand() < PREMIUM_SHARE) return { ...dealWeighted(PREMIUM, 1, rand), hard: true, prem: true };
+  return deal();
 }
 
 /** Hero cards and their class; `hard`: drawn from the non-trivial classes. */
