@@ -47,7 +47,7 @@ export function explainDecision(
     const covered = vs.filter((j) => stacks[node.hero] >= stacks[j]);
     if (covered.length) {
       const best = covered.reduce((a, j) => (bounties[j] > bounties[a] ? j : a), covered[0]);
-      out.push(`Bounty: ${hero} cover ${covered.map((j) => labels[j]).join(', ')} — thắng all-in và loại họ được thêm bounty (vd. ${labels[best]} ${bounties[best]}× ≈ ${fmtBb(bounties[best] * bountyBb)}bb), nên chơi rộng hơn.`);
+      out.push(`Bounty: ${hero} cover ${covered.map((j) => labels[j]).join(', ')} — thắng all-in và loại họ được thêm bounty (vd. ${labels[best]} ${fmtBb(bounties[best])}× ≈ ${fmtBb(bounties[best] * bountyBb)}bb), nên chơi rộng hơn.`);
     } else {
       out.push(`Bounty: ${hero} bị cover nên không lấy được bounty; đối thủ call rộng hơn vì bounty trên đầu ${hero}.`);
     }

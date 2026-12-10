@@ -142,7 +142,8 @@ async function allDeep(browser) {
   await page.waitForFunction(() => /Bàn của tôi/.test(document.querySelector('.dr-config summary')?.textContent ?? ''), null, { timeout: T });
   await page.waitForTimeout(300);
   const errs = [await drillError(page)];
-  rec('all > 20bb: start disabled, plan error shown with rotate hint', (await page.locator('.dr-start').isDisabled()) && errs.some((e) => /không có tình huống push\/fold.*thử bật Xoay button/.test(e)), errs.join(' | '));
+  // T-3 (fixed by the fixer): rotation cannot help when every seat is over 20bb, so the error has no rotate hint.
+  rec('all > 20bb: start disabled, plan error shown, no rotate hint (T-3)', (await page.locator('.dr-start').isDisabled()) && errs.some((e) => /không có tình huống push\/fold/.test(e)) && !errs.some((e) => /Xoay/.test(e)), errs.join(' | '));
   await openCfg(page);
   const preview = await page.locator('.dr-table-plan').textContent().catch(() => '');
   info('all deep preview', preview);

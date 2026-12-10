@@ -605,6 +605,22 @@ _Earlier "Next" specs (UX-1, B-43, …) are in git history._
 - **Poker-critic P-6 polish:** the footer's "/ lượt tới BTN" would read better as "khi fold tới BTN" (1a copy, shared
   by the on-demand footer and tests).
 
+### Deferred from the B-58 QA round (fixer, 2026-12-10; reports in qa/reports/B-58/)
+- **Reviewer R-5 (rotation cache loss on abort):** with Xoay button, "Chia lại" / "Áp dụng & chia lại" / "Huỷ" during
+  the prefetch terminates the worker (`stopRun` → `ctl.abort()`), and every table solve already cached (LRU 24) is lost,
+  so the next rotation re-solves each button position (seconds each with ICM 8–9-max). Options: in table mode let the
+  in-flight prefetch finish and drop its result (same game set, useful for the cache), or a cooperative "cancel" message
+  the solver checks between iterations instead of terminating the worker.
+- **Perf F-3 (lazy drillTable import):** DrillRun imports `lib/drillTable` statically, so every random-drill user
+  downloads its 1.3 KB gz chunk. Load it in `prepareTable` with `memoImport(() => import('../lib/drillTable'))`, like
+  the satellite chunk. Bytes only (DrillRun is prefetched on mount).
+- **Perf F-7 (satellite next-hand bench):** satellite spots return fewer than 3 drillable reports in ~40% of solves, so
+  the next hand needs a new solve more often (cold solve median 2.5 s, p90 3.7 s). Add `app.drill.satellite.next`
+  (budget 500 ms, like `app.drill.next.icm`) in the next perf round.
+- **Perf F-8 (bench method):** `host.cpu.control` (single-thread loop) reads normal under multi-agent contention that
+  slows unchanged code up to 2×. Until the control measures contention (a 4-thread worker loop, or the load average
+  recorded with each run), confirm drill / app deltas with an interleaved origin/main A/B. (Related: P3-1b perf F-6.)
+
 ### Dogfood 2026-12-10: finding → backlog map (PM, 2026-12-10)
 Every finding is mapped. Report IDs: player U-1…U-16, ux-critic D-1…D-13.
 

@@ -41,7 +41,8 @@ describe('AC 2–3: buckets and spot shape', () => {
       expect(Math.abs(share - SAT_BUCKETS[b].w), b).toBeLessThanOrEqual(0.04);
     }
     for (const { d } of draws) {
-      const [lo, hi] = satRange(d.bucket, A);
+      // QA B-58 P-1: a safe hero facing a medium shover is 1.0–1.3·A (SAT_MEDIUM), the others in their bucket range.
+      const [lo, hi] = satRange(d.bucket, A, !!d.medium);
       const h = d.stacks[d.node.hero];
       expect(h).toBeGreaterThanOrEqual(lo - 0.25);
       expect(h).toBeLessThanOrEqual(hi + 0.25);
@@ -65,8 +66,14 @@ describe('AC 2–3: buckets and spot shape', () => {
         expect(stacks[node.opener]).toBeLessThanOrEqual(20);
         if (bucket === 'safe') {
           const sh = stacks[node.opener];
-          if (sh <= 0.3 * A + 0.25) tinyAA++;
-          else { expect(sh).toBeGreaterThanOrEqual(0.5 * A - 0.25); medium++; }
+          if (sh <= 0.3 * A + 0.25) { expect(d.medium).toBeUndefined(); tinyAA++; } else {
+            // QA B-58 P-1: the medium shover is 0.55–0.75 × the hero (≤ 20bb).
+            expect(d.medium).toBe(true);
+            const hs = stacks[node.hero];
+            expect(sh).toBeGreaterThanOrEqual(Math.min(20, 0.55 * hs) - 0.25);
+            expect(sh).toBeLessThanOrEqual(Math.min(20, 0.75 * hs) + 0.25);
+            medium++;
+          }
         }
       }
       if (bucket === 'safe') expect(stacks.filter((x, i) => i !== node.hero && x <= 0.35 * A).length).toBeGreaterThanOrEqual(2);
@@ -104,7 +111,8 @@ describe('AC 5: premium dealing', () => {
     const share = deals.filter((d) => prem.has(d.cls)).length / deals.length;
     expect(share).toBeGreaterThanOrEqual(0.47);
     expect(share).toBeLessThanOrEqual(0.6);
-    expect(deals.filter((d) => d.prem).every((d) => d.hard && prem.has(d.cls))).toBe(true);
+    // QA B-58 P-3: a premium deal is hard only when hardClasses has it (here every |diff| = 5bb: none is).
+    expect(deals.filter((d) => d.prem).every((d) => !d.hard && prem.has(d.cls))).toBe(true);
   });
   it('chipEV or Cấp 1: the old dealing (same PRNG sequence)', () => {
     const a = rng(9), b = rng(9);

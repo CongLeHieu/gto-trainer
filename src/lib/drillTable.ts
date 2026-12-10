@@ -32,7 +32,7 @@ export interface TablePlan {
 }
 
 export const NO_SEAT_STACKS = 'Bàn của tôi cần stack từng ghế trong Thiết lập giải';
-const NO_NODE = 'Bàn này không có tình huống push/fold (người shove ≤ 20bb) cho ghế của bạn';
+export const NO_NODE = 'Bàn này không có tình huống push/fold (người shove ≤ 20bb) cho ghế của bạn';
 
 /** EV model of the table: config chipEV / ICM; auto = chipEV at the early / mid stage, ICM from near-bubble on. */
 export const tableMode = (c: Pick<DrillConfig, 'model'>, s: Pick<TournamentSettings, 'stage'>): PfMode =>
@@ -69,7 +69,8 @@ export function tablePlan(settings: TournamentSettings, config: Pick<DrillConfig
   };
   if (config.nodes.includes('open') && hero < n - 1) consider({ action: 'open', hero, opener: hero }, hero);
   if (config.nodes.includes('call')) for (let k = 0; k < hero; k++) consider({ action: 'call', hero, opener: k }, k);
-  if (!plan.nodes.length) plan.errors.push(config.rotate ? NO_NODE : `${NO_NODE} — thử bật Xoay button`);
+  // The rotate hint only when rotation helps: another button position has a node (QA B-58 T-3).
+  if (!plan.nodes.length) plan.errors.push(!config.rotate && rotationNodeCount(settings, config) > 0 ? `${NO_NODE} — thử bật Xoay button` : NO_NODE);
   return plan;
 }
 
@@ -87,4 +88,23 @@ export function generateTableSpot(settings: TournamentSettings, config: DrillCon
     labels: positionLabels(plan.game.stacks.length), pool: poolInBuyIns(s),
     table: { seats: plan.seats, stage: s.stage, avg: s.avgStackBb },
   };
+}
+
+/**
+ * The next table spot from turn `turn` on (QA B-58 R-1): with `rotate`, turns whose plan has no node (e.g. the hero at
+ * UTG with nothing to call) are skipped, at most one full rotation; `turn` is the turn dealt. Throws like
+ * generateTableSpot when the fixed table, or every turn of the rotation, has no node (or the table is invalid).
+ */
+export function nextTableSpot(settings: TournamentSettings, config: DrillConfig, turn: number, rand: () => number = Math.random): { spot: DrillSpot; turn: number } {
+  const last = turn + (config.rotate ? (settings.stacks ?? []).length - 1 : 0);
+  let t = turn;
+  while (t < last && !tablePlan(settings, config, t).nodes.length) t++;
+  return { spot: generateTableSpot(settings, config, t, rand), turn: t };
+}
+
+/** Drillable nodes over a full rotation (every button position). */
+export function rotationNodeCount(settings: TournamentSettings, config: Pick<DrillConfig, 'model' | 'pko' | 'nodes'>): number {
+  let k = 0;
+  for (let t = 0; t < (settings.stacks ?? []).length; t++) k += tablePlan(settings, { ...config, rotate: true }, t).nodes.length;
+  return k;
 }

@@ -1,0 +1,5 @@
+/* "Bàn của tôi" (B-58): seat numbers on the drill table and the plan preview. Lazy, with the DrillTable / DrillRun
+   chunks (perf B-58 F-4: index.css keeps its headroom). */
+.dr-seat .dr-seatno { font-size: 11px; color: var(--muted); }
+.dr-table-plan ul { margin: 4px 0; padding-left: 18px; }
+.dr-table-plan li, .dr-table-plan p { overflow-wrap: anywhere; }

@@ -62,10 +62,12 @@ export function MultiPushFold() {
     done();
   };
 
-  // PKO (per-seat stacks only, B-61): the table's mean bounty vs its mean stack.
+  // PKO (per-seat stacks only, B-61): the table's mean bounty vs its mean stack and its shortest stack (QA B-58 P-5).
   const uniform = choice.stackSource === 'uniform';
   const units = sg.game.bounty?.units;
   const ratio = units ? bountyRatio(settings, units, sg.game.stacks.reduce((a, b) => a + b, 0) / n) : null;
+  const minStack = Math.min(...sg.game.stacks);
+  const shortWarn = !!ratio && ratio.ratio <= 1 && ratio.bb > minStack;
 
   const maxStack = Math.max(...sg.game.stacks);
   const icmInfo = choice.mode === 'icm' && !sg.errors.length && (
@@ -108,7 +110,7 @@ export function MultiPushFold() {
               <input type="checkbox" checked={choice.pko} disabled={uniform} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}
             </label>
           )}
-          {ratio && <span className="muted small pf-bounty">{bountyRatioText(ratio, 'stack TB ở bàn')}</span>}
+          {ratio && <span className="muted small pf-bounty">{bountyRatioText(ratio, 'stack TB ở bàn')}, ≈ {fmtBb(ratio.bb / minStack)}× stack ngắn nhất ({fmtBb(minStack)}bb)</span>}
           <button className="primary" disabled={busy || sg.errors.length > 0} onClick={solve}>{busy ? 'Đang giải…' : 'Solve'}</button>
           {busy && (
             <>
@@ -120,6 +122,7 @@ export function MultiPushFold() {
         {icmInfo}
         {bountyEvent && uniform && <p className="muted small">{PKO_SEATS_NOTE}</p>}
         {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack TB ở bàn')}</p>}
+        {shortWarn && <p className="warn small">Bounty TB lớn hơn stack ngắn nhất ({fmtBb(minStack)}bb): mọi ghế cover được ghế đó sẽ shove / call rất rộng khi đụng nó — thực tế trong PKO, nhưng đừng áp range đó cho cả bàn.</p>}
         {maxStack > WARN_STACK && <p className="warn small">Cảnh báo: có stack trên {WARN_STACK}bb — push/fold thuần bỏ lỡ nhiều EV so với min-raise / limp.</p>}
         {sg.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}

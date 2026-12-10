@@ -268,7 +268,7 @@ export const drillSeats = (playersLeft: number, c: Pick<DrillConfig, 'tableSize'
 
 /**
  * Players left for a spot. Bubble: from the stone bubble (paid + 1, the stage preset) up to ≈ 10% above the money, so
- * the drill also shows near-bubble pressure (QA B-6 P-5). Other stages: the preset. (Satellite scenario: drillScenario.ts.)
+ * the drill also shows near-bubble pressure (QA B-6 P-5). Other stages: the preset. (Satellite scenario: drillSatellite.ts.)
  */
 export function drawPlayersLeft(s: TournamentSettings, stage: DrillStage, rand: () => number): number {
   const lo = s.playersLeft;
@@ -277,7 +277,7 @@ export function drawPlayersLeft(s: TournamentSettings, stage: DrillStage, rand: 
   return lo + Math.floor(rand() * (hi - lo + 1));
 }
 
-/** The satellite scenario applies (B-60; generation in drillScenario.ts): satellite event, bubble drill stage, random per-seat stacks. */
+/** The satellite scenario applies (B-60; generation in drillSatellite.ts): satellite event, bubble drill stage, random per-seat stacks. */
 export const satelliteScenario = (s: Pick<TournamentSettings, 'eventType'>, c: Pick<DrillConfig, 'stage' | 'stacks'>): boolean =>
   s.eventType === 'satellite' && c.stage === 'bubble' && c.stacks === 'random';
 
@@ -373,9 +373,10 @@ export { pickDrillNodes } from './study';
 
 /**
  * The chip values a report gives (ICM: the table's average and the hero's own); absent → bb as given. With the node,
- * stacks and fold EVs (and `sat`: a satellite scenario spot), the bounded own-average unit applies (B-60, ownAvg).
+ * stacks and fold EVs (and `sat`: a satellite scenario spot; `floor`: the last-place payout), the bounded own-average
+ * unit may apply (B-60, ownAvg).
  */
-type ChipUnits = Partial<Pick<StudyReport, 'chipValue' | 'heroChipValue' | 'mode' | 'evFold' | 'stacks' | 'node'>> & { sat?: number };
+type ChipUnits = Partial<Pick<StudyReport, 'chipValue' | 'heroChipValue' | 'mode' | 'evFold' | 'stacks' | 'node'>> & { sat?: number; floor?: number };
 
 /**
  * Payoff units per bb of the hero's own stack: ICM his marginal chip value (QA B-6 P-1; the table's average chip value
@@ -386,33 +387,46 @@ export function heroUnit(r: Pick<StudyReport, 'chipValue'> & ChipUnits): number 
   return r.mode === 'icm' && Number.isFinite(hc) && hc > 0 ? hc : r.chipValue;
 }
 
-/** Below this marginal / own-average chip value ratio an ICM stack is near-locked and uses the own-average unit (B-60). */
+/** Below this marginal / at-risk average chip value ratio an ICM stack is near-locked and uses the own-average unit (B-60). */
 export const BOUNDED_RATIO = 0.3;
 
+const COMBOS = HAND_CLASSES.map((h) => h.combos.length);
+/** ownAvg per report object: decided once per node (perf B-58 F-5: not per class and hand). */
+const ownCache = new WeakMap<object, number | null>();
+
 /**
- * The hero's own average chip value for class h (B-60): EV(fold)[h] ÷ his stack, used as the unit instead of the
- * marginal chip value in satellite scenario spots (`sat`) and in ICM spots where heroChipValue ÷ ownAvg <
- * BOUNDED_RATIO (or the marginal value is absent: rounding noise of a locked stack). Chips beyond a seat are worth
- * about 0, so the marginal unit turned a 1.8 table-bb loss into 30+ "bb"; this one keeps a loss ≤ the hero's stack
- * (EV(call) ≥ 0). null when it does not apply.
+ * The hero's own at-risk average chip value at the node (B-60; QA B-58 P-2): (EV(fold) − floor) ÷ his stack, EV(fold)
+ * combo-weighted over the classes, `floor` the payout already banked (drillUnits.ts icmFloor; 0 when absent). It is the unit instead of the marginal
+ * chip value in satellite scenario spots (`sat`) and in ICM spots where heroChipValue ÷ it < BOUNDED_RATIO (or the
+ * marginal value is absent: rounding noise of a locked stack). Chips beyond a seat are worth about 0, so the marginal
+ * unit turned a 1.8 table-bb loss into 30+ "bb"; this one keeps a loss ≤ the hero's stack (EV(call) ≥ 0). Without the
+ * floor a short stack in the money looked near-locked (its min-cash inflates EV(fold) ÷ stack) and flipped units
+ * between turns. One decision per node (every class uses the same unit). null when it does not apply.
  */
-export function ownAvg(r: Pick<StudyReport, 'chipValue'> & ChipUnits, h: number): number | null {
-  if (r.mode !== 'icm' || !r.evFold || !r.stacks || !r.node) return null;
-  const own = r.evFold[h] / r.stacks[r.node.hero];
-  if (!(Number.isFinite(own) && own > 0)) return null;
-  const hc = r.heroChipValue ?? NaN;
-  return r.sat !== undefined || !(Number.isFinite(hc) && hc > 0) || hc / own < BOUNDED_RATIO ? own : null;
+export function ownAvg(r: Pick<StudyReport, 'chipValue'> & ChipUnits): number | null {
+  const hit = ownCache.get(r);
+  if (hit !== undefined) return hit;
+  let out: number | null = null;
+  if (r.mode === 'icm' && r.evFold && r.stacks && r.node) {
+    let sum = 0, w = 0;
+    for (let h = 0; h < r.evFold.length; h++) if (Number.isFinite(r.evFold[h])) { sum += COMBOS[h] * r.evFold[h]; w += COMBOS[h]; }
+    const own = w ? (sum / w - (r.floor ?? 0)) / r.stacks[r.node.hero] : NaN;
+    const hc = r.heroChipValue ?? NaN;
+    if (Number.isFinite(own) && own > 0 && (r.sat !== undefined || !(Number.isFinite(hc) && hc > 0) || hc / own < BOUNDED_RATIO)) out = own;
+  }
+  ownCache.set(r, out);
+  return out;
 }
 
-/** The unit of class h: ownAvg when it applies, else heroUnit. */
-export const heroUnitAt = (r: Pick<StudyReport, 'chipValue'> & ChipUnits, h: number): number => ownAvg(r, h) ?? heroUnit(r);
+/** The hero's unit at the node: ownAvg when it applies, else heroUnit. */
+export const heroUnitOf = (r: Pick<StudyReport, 'chipValue'> & ChipUnits): number => ownAvg(r) ?? heroUnit(r);
 
-/** Factor from diffBb (bb at the table's average chip value) to bb of the hero's own stack for class h. */
-const heroScale = (r: ChipUnits, h: number): number => (r.chipValue === undefined ? 1 : r.chipValue / heroUnitAt({ ...r, chipValue: r.chipValue }, h));
+/** Factor from diffBb (bb at the table's average chip value) to bb of the hero's own stack. */
+const heroScale = (r: ChipUnits): number => (r.chipValue === undefined ? 1 : r.chipValue / heroUnitOf(r as ChipUnits & { chipValue: number }));
 
 /** EV(play) − EV(fold) of class h in bb of the hero's own stack (diffBb is at the table's average chip value). */
 export function heroDiffBb(r: Pick<StudyReport, 'diffBb'> & ChipUnits, h: number): number {
-  return r.diffBb[h] * heroScale(r, h);
+  return r.diffBb[h] * heroScale(r);
 }
 
 /** |EV(play) − EV(fold)| up to this (bb of the hero's stack) = a non-trivial hand. */
@@ -428,9 +442,10 @@ export const HARD_EDGE_BB = 1;
 export function hardClasses(r: Pick<StudyReport, 'diffBb' | 'shown'> & ChipUnits): number[] {
   // Shown action per class as 0 / 1 (ties: their solver majority), for the grid-neighbour test.
   const shown = r.shown.map((f) => (plays(f) ? 1 : 0));
+  const scale = heroScale(r);
   const out: number[] = [];
   for (let h = 0; h < N; h++) {
-    const d = Math.abs(heroDiffBb(r, h));
+    const d = Math.abs(r.diffBb[h] * scale);
     if (d <= HARD_BB || ((!Number.isFinite(d) || d <= HARD_EDGE_BB) && isNearBoundary(shown, h))) out.push(h);
   }
   return out;
@@ -499,7 +514,7 @@ export function scoreDecision(
   const best: DrillAction = evPlay >= evFold ? 'play' : 'fold';
   const loss = Math.max(0, best === action ? 0 : Math.abs(evPlay - evFold));
   // Bounded own-average unit (B-60): the loss and the stake are capped at the hero's stack.
-  const own = ownAvg(r, cls);
+  const own = ownAvg(r);
   const cap = own === null ? Infinity : r.stacks![r.node!.hero];
   const unit = own ?? heroUnit(r);
   const lossBb = Math.min(cap, loss / unit);

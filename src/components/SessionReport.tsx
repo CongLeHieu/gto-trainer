@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRILL_SESSION_MAX, loadDrillSession } from '../lib/db';
 import { DRILL_STAGE_LABELS, DrillRecord, GRADE_LABELS, LOCAL_HISTORY_MAX, readRecord } from '../lib/drill';
 import {
-  betterAction, effectiveOf, isTimeout, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, ReportGroup, sessionReport, situationText,
+  betterAction, effectiveOf, isTimeout, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, ReportGroup, satOf, sessionReport, situationText,
 } from '../lib/drillReport';
 import type { TournamentSettings } from '../lib/tournament';
 import { dateText, fmtBb } from './display';
@@ -126,6 +126,7 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
               <tbody>
                 {rep.worst.map((r, i) => {
                   const eff = effectiveOf(r);
+                  const sat = satOf(r);
                   return (
                     <tr key={`${r.created_at}-${i}`}>
                       <td>{i + 1}</td><td><b>{r.hand}</b></td><td>{positionOf(r)}</td><td>{situationText(r)}</td>
@@ -134,8 +135,8 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
                       <td><span className={`dr-grade dr-g-${r.grade}`}>{GRADE_LABELS[r.grade]}</span></td>
                       <td className="numc">
                         {r.ev_loss_bb.toFixed(2)}bb
-                        {r.ev_loss_icm !== null && (typeof r.spot?.sat === 'number'
-                          ? <> ({(r.ev_loss_icm * r.spot.sat * 100).toFixed(1)}% ghế)</>
+                        {r.ev_loss_icm !== null && (sat !== undefined
+                          ? <> ({(r.ev_loss_icm * sat * 100).toFixed(1)}% ghế)</>
                           : <> ({(r.ev_loss_icm * 100).toFixed(4)}% {r.spot?.bounties ? 'quỹ thưởng' : 'pool'})</>)}
                       </td>
                     </tr>

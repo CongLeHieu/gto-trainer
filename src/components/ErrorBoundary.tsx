@@ -9,10 +9,10 @@ interface Props {
   close?: { label: string; onClick: () => void };
 }
 
+/** A lazy chunk did not load: what to do (also DrillTab's "Bàn của tôi" chunk, QA B-58 R-4). */
+export const LOAD_FAILED_TEXT = 'Không tải được phần này của trang (mất mạng, hoặc trang vừa được cập nhật). Kiểm tra kết nối rồi bấm Thử lại; nếu vẫn lỗi, tải lại trang.';
 /** User-facing text of a caught error: a failed chunk load (lazyRetry) says what to do; else the message. */
-const errorText = (e: Error): string => (LOAD_FAILED.test(e.message)
-  ? 'Không tải được phần này của trang (mất mạng, hoặc trang vừa được cập nhật). Kiểm tra kết nối rồi bấm Thử lại; nếu vẫn lỗi, tải lại trang.'
-  : `Đã xảy ra lỗi: ${e.message}`);
+const errorText = (e: Error): string => (LOAD_FAILED.test(e.message) ? LOAD_FAILED_TEXT : `Đã xảy ra lỗi: ${e.message}`);
 
 /** Catches render errors so one broken panel does not unmount the whole app. "Thử lại" renders the children again (failed lazy chunks load again). */
 export class ErrorBoundary extends Component<Props, { error: Error | null }> {

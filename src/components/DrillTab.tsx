@@ -14,8 +14,8 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { isNative, TEXT_ENTRY } from './keys';
 import { dateText, fmtSecs } from './display';
 import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
-import { LazySlot } from './ErrorBoundary';
-import { lazyRetry, memoImport } from './lazyRetry';
+import { LazySlot, LOAD_FAILED_TEXT } from './ErrorBoundary';
+import { lazyRetry, memoImport, retryFailedLoads } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
@@ -36,7 +36,7 @@ import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
 
 /** A solved spot at one node, before its hand is dealt; `replay`: the replayed mistake it rebuilds. */
-export interface Solved { spot: DrillSpot; r: DrillSolution[number] & { sat?: number }; replay?: ReplayItem }
+export interface Solved { spot: DrillSpot; r: DrillSolution[number] & { sat?: number; floor?: number }; replay?: ReplayItem }
 /**
  * A spot shown with its hand, dealt at `level` (null: Tự chọn or a replay); `pos`: a replay's number in its run and the
  * run size without the skipped items; `modes`: RNG / timebank of the hand; `roll`: the RNG roll (RNG mode only).
@@ -62,9 +62,16 @@ let R: Run | null = null;
 const runReady = memoImport(() => import('./DrillRun').then((m) => (R = m)));
 const ModesRow = lazyRetry(() => runReady().then((m) => ({ default: m.ModesRow })));
 type TableMod = typeof import('./DrillTable');
-/** "Bàn của tôi" panel chunk (B-58, with lib/drillTable.ts): `T` once loaded; loaded when the "Bàn" select is on it. */
+/**
+ * "Bàn của tôi" panel chunk (B-58, with lib/drillTable.ts): `T` once loaded; loaded when the "Bàn" select is on it.
+ * `tableChunk`: loaded (by any path: DrillTab or the panel's own "Thử lại") or the load error (QA B-58 R-4).
+ */
 let T: TableMod | null = null;
-const tableReady = memoImport(() => import('./DrillTable').then((m) => (T = m)));
+const tableChunk = moduleStore({ loaded: false, err: '' });
+const tableReady = memoImport(() => import('./DrillTable').then((m) => { T = m; tableChunk.set({ loaded: true, err: '' }); return m; }));
+const loadTable = () => { tableReady().catch(() => tableChunk.set({ err: LOAD_FAILED_TEXT })); };
+/** "Thử lại": the chunk again, and the panel's lazy component (retryFailedLoads) too. */
+const retryTable = () => { retryFailedLoads(); tableChunk.set({ err: '' }); loadTable(); };
 const TablePanel = lazyRetry(() => tableReady().then((m) => ({ default: m.TablePanel })));
 const LEVEL_LOCK = 'Bàn của tôi luôn chạy như Tự chọn (không tính lên/xuống cấp)';
 
@@ -215,8 +222,8 @@ export function DrillTab({ user }: { user: User | null }) {
   // "Bàn của tôi" (B-58): dealt as Tự chọn; its plan (lazy chunk) gives the summary and the table errors.
   const table = draft.source === 'table';
   const seatStacks = hasSeatStacks(settings);
-  const [tableLoaded, loadedTable] = useReducer(() => true, !!T);
-  useEffect(() => { if (table && !T) tableReady().then(loadedTable, () => {}); }, [table]);
+  const { loaded: tableLoaded, err: tableErr } = tableChunk.use();
+  useEffect(() => { if (table && !T) loadTable(); }, [table]);
   const plan = useMemo(() => (table && seatStacks && tableLoaded && T ? T.planInfo(settings, draft) : null), [table, seatStacks, tableLoaded, settings, draft]);
   const errors = useMemo(() => (table ? [...tableConfigErrors(draft), ...(plan?.errors ?? [])] : levelConfigErrors(draft, level, settings)), [table, plan, draft, settings, level]);
   // Table mode waits for its plan (or the per-seat stacks) before it can start.
@@ -292,6 +299,9 @@ export function DrillTab({ user }: { user: User | null }) {
           <LevelPicker state={lv} nodes={draft.nodes} locked={table} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
+        {table && !tableLoaded && tableErr && (
+          <p className="error small">{tableErr} <button className="link small" onClick={retryTable}>Thử lại</button></p>
+        )}
         {table && !seatStacks && (
           <p className="small dr-table-need">
             Bàn của tôi cần stack từng ghế trong Thiết lập giải.{' '}

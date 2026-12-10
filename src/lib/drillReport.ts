@@ -108,6 +108,15 @@ function spotNode(r: DrillRecord, s: Spot): SpotNode | null {
   return { n, stacks: stacks as number[], node: { action: r.node, hero, opener } };
 }
 
+/**
+ * The satellite seat count of a record (B-60), when valid: an integer with 1 ≤ sat < players left (QA B-58 R-6: a
+ * corrupt value would turn the bounded unit on and print "0.0% ghế"); else undefined.
+ */
+export function satOf(r: DrillRecord): number | undefined {
+  const { sat, playersLeft } = parse(r).s;
+  return isInt(sat) && isInt(playersLeft) && sat >= 1 && sat < playersLeft ? sat : undefined;
+}
+
 /** Position label of the hero ("BTN") or "Không rõ". */
 export function positionOf(r: DrillRecord): string {
   const x = parse(r).x;
@@ -322,10 +331,11 @@ export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem
   const game = { ...sg.game, ante: { ...input.ante } };
   if (pko && !game.bounty) return null; // the current settings cannot carry bounties
   const { s } = parse(r);
+  const sat = satOf(r);
   const spot: DrillSpot = {
     settings, game, stage: r.stage, nodeType: node.action, candidates: [node], labels: positionLabels(n), pool: poolInBuyIns(settings),
     ...(table ? { table: { ...table, seats: table.seats.slice() } } : {}),
-    ...(isInt(s.sat) ? { sat: s.sat } : {}),
+    ...(sat === undefined ? {} : { sat }),
   };
   return {
     spot, cls: input.cls, ...(typeof s.hard === 'boolean' ? { hard: s.hard } : {}),

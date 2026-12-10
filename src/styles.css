@@ -131,9 +131,6 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .dr-summary { margin: 8px 0 4px; }
 .dr-table { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; margin: 8px 0; }
 .dr-seat { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--cell); font-size: 13px; font-variant-numeric: tabular-nums; }
-.dr-seat .dr-seatno { font-size: 11px; color: var(--muted); }
-.dr-table-plan ul { margin: 4px 0; padding-left: 18px; }
-.dr-table-plan li, .dr-table-plan p { overflow-wrap: anywhere; }
 .dr-seat .dr-act { font-size: 11px; color: var(--muted); }
 .dr-seat .dr-bounty { font-size: 11px; color: var(--warn); }
 .dr-seat.dr-hero { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
