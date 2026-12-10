@@ -26,6 +26,8 @@ async function newPage(browser, opts = {}, init) {
 }
 const spotReady = (page) => page.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback') && !document.querySelector('.drill [role=status] button'), null, { timeout: T });
 const blur = (page) => page.locator('body').click({ position: { x: 2, y: 2 } });
+// UX-1 B-52: Cấu hình is closed by default (and on start): open it before using its controls.
+const openCfg = async (page) => { if (!(await page.locator('.dr-config').evaluate((d) => d.open))) await page.locator('.dr-config summary').click(); };
 const seats = (page) => page.locator('.dr-seat').allTextContents();
 const fbHand = async (page) => (await page.locator('.dr-feedback').textContent()).match(/^\s*\w+\s+(\S+):/)?.[1];
 
@@ -38,6 +40,7 @@ const fbHand = async (page) => (await page.locator('.dr-feedback').textContent()
   rec('AC1: Độ khó default Cấp 1, Tự động on', (await sel.inputValue()) === '1' && await page.getByLabel('Tự động lên/xuống cấp').isChecked());
   rec('AC1: Tay khó slider disabled under a level, note shown', await page.locator('#dr-hard').isDisabled()
     && /Do cấp độ quyết định: chỉ open shove, tay rõ ràng\. Giai đoạn, stack, mô hình EV và PKO vẫn theo cấu hình\./.test(await page.locator('.dr-config').textContent()));
+  await openCfg(page);
   await page.getByLabel('Số ghế').selectOption('6');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);
@@ -198,6 +201,7 @@ const fbHand = async (page) => (await page.locator('.dr-feedback').textContent()
     ({ ctx, page } = await newPage(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }));
     const ov = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     rec('AC10 mobile: config row with Độ khó does not overflow', (await ov()) <= 0, `overflow=${await ov()}`);
+    await openCfg(page);
     await page.getByLabel('Số ghế').selectOption('9');
     await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
     await spotReady(page);
