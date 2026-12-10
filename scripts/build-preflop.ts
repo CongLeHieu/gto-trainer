@@ -51,7 +51,7 @@ mkdirSync(DIR, { recursive: true });
 const m = withTies(loadEquityMatrix(matrixData as EquityMatrixData), tieData as TieMatrixData);
 for (const g of games) {
   const t0 = performance.now();
-  const file: GridFile = { ...gridFileHeader({ n: g.n, stackBb: g.stackBb, ante: g.ante, openBb: g.openBb }), openers: [] };
+  const file: GridFile = { ...gridFileHeader(g), openers: [] };
   for (let k = 0; k <= g.n - 2; k++) {
     const res = solvePreflopOpener(m, g, k, { target: GRID_TARGET });
     if (!res.converged) console.warn(`${gridFileName(g)} k=${k}: not converged (${res.exploitability.toFixed(5)} bb after ${res.iterations})`);

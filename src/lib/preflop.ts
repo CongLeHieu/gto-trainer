@@ -451,18 +451,19 @@ export function solvePreflopOpener(
   if (opts.fixed) {
     const f = opts.fixed;
     /** The available actions of `s`, in slot order, take the node's frequencies (no own reach: avg = cur below). */
-    // `used`: the infoset is part of this game's tree (no 3-bet: no vs 3-bet / vs 4-bet; no raise: only the jams).
-    const set = (s: Infoset, freq: Float64Array[] | null | undefined, used: boolean) => {
-      if (!used) return;
+    /** The available actions of `s`, in slot order, take the node's frequencies (no own reach: avg = cur below). */
+    const set = (s: Infoset, freq: Float64Array[] | null | undefined) => {
       const slots = s.avail.flatMap((ok, a) => (ok ? [a] : []));
       if (!freq || freq.length !== slots.length || freq.some((r) => r.length !== N)) throw new Error('preflop strategies do not match the game');
       slots.forEach((a, i) => s.cur[a].set(freq[i]));
     };
-    set(root, f.open, true);
+    // Only the infosets of this game's tree (no raise: only the jams; no 3-bet: no vs 3-bet / vs 4-bet).
+    set(root, f.open);
     branches.forEach(({ j, threeBet }, c) => {
-      const has3 = allowRaise && threeBet !== null;
-      set(vsJam[c], f.vsJam[j], true); set(vsRaise[c], f.vsRaise[j], allowRaise); set(vsRJ[c], f.vsResponderJam[j], allowRaise);
-      set(vs3[c], f.vs3bet[j], has3); set(vs4[c], f.vs4bet[j], has3);
+      set(vsJam[c], f.vsJam[j]);
+      if (!allowRaise) return;
+      set(vsRaise[c], f.vsRaise[j]); set(vsRJ[c], f.vsResponderJam[j]);
+      if (threeBet !== null) { set(vs3[c], f.vs3bet[j]); set(vs4[c], f.vs4bet[j]); }
     });
   }
 

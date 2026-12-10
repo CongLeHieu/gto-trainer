@@ -110,19 +110,23 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
     } else if (msg.kind === 'preflop') {
       // Own chunk (preflop.ts); lookup order (PREFLOP.md §8): worker cache → shipped grid file (B-43) → solve on demand,
       // with progress every 10 iterations as [iteration, cap].
-      const loader = import('./shippedPreflop'); // in parallel; a failed load is handled below (falls back to solving)
-      loader.catch(() => {});
+      // The shipped file is fetched in parallel with the solver chunks and the matrices. A failure (offline, redeploy,
+      // stale file) falls back to solving; the next request tries again.
+      const t0 = performance.now();
+      const shippedP = import('./shippedPreflop').then(async (l) => {
+        const s = await l.fetchShippedPreflop(msg.game, msg.opener);
+        return s && { s, evaluate: l.evaluateShipped };
+      }).catch((e: Error) => { console.warn('shipped preflop grid not used:', e.message); return null; });
       const [{ solvePreflopOpener, preflopKey }, { preflopEquities }, { m }] = await Promise.all([import('./preflop'), import('./preflopStudy'), getTieMatrix()]);
       const key = preflopKey(msg.game, msg.opener);
       let hit = preflopSolved.get(key);
       const cached = !!hit;
       if (!hit) {
-        const t0 = performance.now();
-        // A failed fetch of the loader or the file (offline, redeploy) falls back to solving; the next request tries again.
-        const shippedRes = await loader.then(({ loadShippedPreflop }) => loadShippedPreflop(m, msg.game, msg.opener))
-          .catch((e: Error) => { console.warn('shipped preflop grid not used:', e.message); return null; });
-        const res = shippedRes ?? solvePreflopOpener(m, msg.game, msg.opener, { onProgress: (it, cap) => postMessage({ id: msg.id, progress: [it, cap] }) });
-        preflopSolved.set(key, (hit = { res, ms: performance.now() - t0, shipped: !!shippedRes, equities: preflopEquities(m, res) }));
+        const sh = await shippedP;
+        const t = sh ? t0 : performance.now(); // shipped: time to fetch + evaluate; else the solve time
+        const res = sh ? sh.evaluate(m, msg.game, msg.opener, sh.s)
+          : solvePreflopOpener(m, msg.game, msg.opener, { onProgress: (it, cap) => postMessage({ id: msg.id, progress: [it, cap] }) });
+        preflopSolved.set(key, (hit = { res, ms: performance.now() - t, shipped: !!sh, equities: preflopEquities(m, res) }));
       }
       postMessage({ id: msg.id, result: { ...hit.res, ms: hit.ms, cached, shipped: hit.shipped, equities: hit.equities } satisfies PreflopSolution });
     } else {

@@ -96,36 +96,46 @@ export function quantizeRow(f: number[]): number[] {
   return q;
 }
 
-const qKey = (s: Shape) => `${s.key}|${s.j}`;
+const RESPONDER_KEYS = ['vsRaise', 'vsJam', 'vs3bet', 'vs4bet', 'vsResponderJam'] as const;
 
-/** Which class rows are stored for a node: own reach > 0 under the quantized strategies of the earlier nodes. */
-function stored(g: PreflopGame, k: number, s: Shape, q: Map<string, number[][]>): (h: number) => boolean {
-  if (s.key === 'vs3bet' || s.key === 'vsResponderJam') { const open = q.get(`open|${k}`)!; return (h) => open[h][1] > 0; }
-  if (s.key === 'vs4bet') { const vr = q.get(`vsRaise|${s.j}`)!; return (h) => vr[h][vr[h].length - 2] > 0; } // 3-bet: before all-in
+/** Empty strategies of a table of n (every responder node null). */
+const emptyFreqs = (n: number): PreflopFreqs => {
+  const none = () => new Array<null>(n).fill(null);
+  return { open: [], vsRaise: none(), vsJam: none(), vs3bet: none(), vs4bet: none(), vsResponderJam: none() };
+};
+
+const nodeOf = (f: PreflopFreqs, s: Shape): Float64Array[] | null => (s.key === 'open' ? f.open : f[s.key][s.j]);
+const setNode = (f: PreflopFreqs, s: Shape, freq: Float64Array[]) => { if (s.key === 'open') f.open = freq; else f[s.key][s.j] = freq; };
+
+/**
+ * Which class rows are stored for a node: own reach > 0 under the quantized strategies of the earlier nodes (`q`, as
+ * decoded): the opener's raise for his vs 3-bet / vs jam rows, the responder's 3-bet (slot before all-in) for vs 4-bet.
+ */
+function stored(k: number, s: Shape, q: PreflopFreqs): (h: number) => boolean {
+  if (s.key === 'vs3bet' || s.key === 'vsResponderJam') { const raise = q.open[1]; return (h) => raise[h] > 0; }
+  if (s.key === 'vs4bet') { const vr = q.vsRaise[s.j]!; const tb = vr[vr.length - 2]; return (h) => tb[h] > 0; }
   return () => true;
 }
 
 /** The strategies of a solve, without its EVs. */
 export function freqsOf(res: PreflopOpenerResult): PreflopFreqs {
-  const f = (a: ({ freq: Float64Array[] } | null)[]) => a.map((x) => x?.freq ?? null);
-  return {
-    open: res.open.freq, vsRaise: f(res.vsRaise), vsJam: f(res.vsJam), vs3bet: f(res.vs3bet), vs4bet: f(res.vs4bet), vsResponderJam: f(res.vsResponderJam),
-  };
+  const out = emptyFreqs(res.n);
+  out.open = res.open.freq;
+  for (const key of RESPONDER_KEYS) out[key] = res[key].map((x) => x?.freq ?? null);
+  return out;
 }
-
-const nodeOf = (f: PreflopFreqs, s: Shape): Float64Array[] | null => (s.key === 'open' ? f.open : f[s.key][s.j]);
 
 /** Encodes the strategies of a solved opener (game g) to the shipped bytes (base64). */
 export function encodeOpener(g: PreflopGame, res: PreflopOpenerResult): string {
   const bytes: number[] = [];
-  const q = new Map<string, number[][]>();
   const f = freqsOf(res);
+  const q = emptyFreqs(g.n);
   for (const s of shapes(g, res.k)) {
     const freq = nodeOf(f, s);
     if (!freq || freq.length !== s.nA) throw new Error(`node ${s.key} ${s.j}: shape mismatch`);
-    const keep = stored(g, res.k, s, q);
+    const keep = stored(res.k, s, q);
     const rows = Array.from({ length: N }, (_, h) => quantizeRow(freq.map((x) => x[h])));
-    q.set(qKey(s), rows);
+    setNode(q, s, Array.from({ length: s.nA }, (_, a) => Float64Array.from(rows, (r) => r[a] / GRID_QUANT)));
     for (let h = 0; h < N; h++) {
       if (!keep(h)) continue;
       const pure = rows[h].indexOf(GRID_QUANT);
@@ -139,44 +149,42 @@ export function encodeOpener(g: PreflopGame, res: PreflopOpenerResult): string {
 /** Decodes opener k of game g (the game the bytes were encoded for) to its strategies. */
 export function decodeOpener(g: PreflopGame, k: number, b64: string): PreflopFreqs {
   const bytes = fromBase64(b64);
-  const out: PreflopFreqs = { open: [], vsRaise: [], vsJam: [], vs3bet: [], vs4bet: [], vsResponderJam: [] };
-  for (const key of ['vsRaise', 'vsJam', 'vs3bet', 'vs4bet', 'vsResponderJam'] as const) out[key] = new Array(g.n).fill(null);
-  const q = new Map<string, number[][]>();
+  const out = emptyFreqs(g.n);
+  const bad = () => new Error('corrupt preflop grid data');
   let p = 0;
   for (const s of shapes(g, k)) {
-    const keep = stored(g, k, s, q);
-    const rows = Array.from({ length: N }, (_, h) => {
-      if (!keep(h)) return [GRID_QUANT, ...new Array<number>(s.nA - 1).fill(0)]; // never reached: fold
-      const r = new Array<number>(s.nA).fill(0);
+    const keep = stored(k, s, out);
+    const freq = Array.from({ length: s.nA }, () => new Float64Array(N));
+    for (let h = 0; h < N; h++) {
+      if (!keep(h)) { freq[0][h] = 1; continue; } // never reached: fold
       if (bytes[p] > GRID_QUANT) { // pure row: one byte
         const a = bytes[p++] - GRID_QUANT - 1;
-        if (a >= s.nA) throw new Error('corrupt preflop grid data');
-        r[a] = GRID_QUANT;
-        return r;
+        if (a >= s.nA) throw bad();
+        freq[a][h] = 1;
+        continue;
       }
       let sum = 0;
-      for (let a = 0; a < s.nA - 1; a++) { r[a] = bytes[p++]; sum += r[a]; }
-      if (p > bytes.length || sum > GRID_QUANT) throw new Error('corrupt preflop grid data');
-      r[s.nA - 1] = GRID_QUANT - sum;
-      return r;
-    });
-    q.set(qKey(s), rows);
-    const freq = Array.from({ length: s.nA }, (_, a) => Float64Array.from(rows, (r) => r[a] / GRID_QUANT));
-    if (s.key === 'open') out.open = freq;
-    else out[s.key][s.j] = freq;
+      for (let a = 0; a < s.nA - 1; a++) { const x = bytes[p++]; freq[a][h] = x / GRID_QUANT; sum += x; }
+      if (p > bytes.length || sum > GRID_QUANT) throw bad();
+      freq[s.nA - 1][h] = (GRID_QUANT - sum) / GRID_QUANT;
+    }
+    setNode(out, s, freq);
   }
-  if (p !== bytes.length) throw new Error('corrupt preflop grid data');
+  if (p !== bytes.length) throw bad();
   return out;
 }
 
 /** Seats of a 9-max decode shifted down to a table of n (gridSource shift); the opener's own nodes are unchanged. */
 export function shiftFreqs(f: PreflopFreqs, shift: number, n: number): PreflopFreqs {
   if (!shift) return f;
-  const down = (a: (Float64Array[] | null)[]) => Array.from({ length: n }, (_, j) => a[j + shift] ?? null);
-  return {
-    open: f.open, vsRaise: down(f.vsRaise), vsJam: down(f.vsJam), vs3bet: down(f.vs3bet), vs4bet: down(f.vs4bet), vsResponderJam: down(f.vsResponderJam),
-  };
+  const out = emptyFreqs(n);
+  out.open = f.open;
+  for (const key of RESPONDER_KEYS) out[key] = Array.from({ length: n }, (_, j) => f[key][j + shift] ?? null);
+  return out;
 }
+
+/** The settings of g (any stack) are on the grid. */
+export const onGrid = (g: PreflopGame): boolean => gridSource({ ...g, stackBb: GRID_STACKS[0] }, 0) !== null;
 
 /** Throws when a file was built with another version, target, quantization or realization model. */
 export function checkGridFile(f: GridFile): void {

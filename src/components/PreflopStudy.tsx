@@ -11,7 +11,7 @@ import { handFocus, moduleStore } from './moduleStore';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
 import { PfAction, preflopGameErrors, preflopKey } from '../lib/preflop';
-import { GRID_STACKS, gridSource } from '../lib/preflopGrid';
+import { GRID_STACKS, gridSource, onGrid } from '../lib/preflopGrid';
 import {
   actionLabel, fmtEvBb, keepOpener, nodeSolution, nodeTitle, PF_MAX_STACK, PF_MIN_STACK, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PreflopChoice,
   preflopGameFromSettings, PreflopNode, PreflopNodeKind, preflopNode, preflopReport, PreflopReport, settingsHeroPosition, shownEv, summaryText,
@@ -57,8 +57,8 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const errors = useMemo(() => preflopGameErrors(game), [game]);
   const key = useMemo(() => preflopKey(game, node.opener), [game, node.opener]);
   /** The settings are on the shipped grid (B-43) at some stack, and at this one. */
-  const gridSettings = useMemo(() => gridSource({ ...game, stackBb: GRID_STACKS[0] }, 0) !== null, [game]);
-  const shipped = gridSettings && GRID_STACKS.includes(choice.stackBb);
+  const gridSettings = useMemo(() => onGrid(game), [game]);
+  const shipped = useMemo(() => gridSource(game, 0) !== null, [game]);
 
   const solve = () => {
     if (errors.length) return;
@@ -217,7 +217,8 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
         <Detail r={r} />
       </>}
       <p className="small muted pf-footer">
-        {res.shipped && 'Dựng sẵn · '}Exploitability {res.exploitability.toFixed(4)} bb / lượt tới {opener} · {res.iterations} vòng lặp{res.shipped ? ' (giải trước)' : ''} · {res.shipped ? `${Math.round(res.ms)} ms` : fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
+        {res.shipped ? 'Dựng sẵn · ' : ''}Exploitability {res.exploitability.toFixed(4)} bb / lượt tới {opener} · {res.shipped
+          ? `${res.iterations} vòng lặp (giải trước) · tải ${Math.round(res.ms)} ms` : `${res.iterations} vòng lặp · ${fmtSecs(res.ms)}`}{res.cached ? ' (cache)' : ''}
         {!res.converged && ` — chưa đạt mục tiêu ${res.target} bb`}
       </p>
     </div>

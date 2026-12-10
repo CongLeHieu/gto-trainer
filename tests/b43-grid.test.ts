@@ -15,6 +15,11 @@ const BB = { type: 'bb' as const, amount: 1 };
 const CLASSIC = { type: 'classic' as const, amount: 0.125 };
 const game = (n: number, stackBb: number, ante = BB, openBb = 2): PreflopGame => ({ n, stackBb, ante, openBb });
 const readFile = (name: string): GridFile => JSON.parse(readFileSync(new URL(`${name}.json`, DIR), 'utf8'));
+/** One quantization step (+ float noise). */
+const STEP = 1 / GRID_QUANT + 1e-12;
+/** Every action row of `a` within one quantization step of `b` (over the classes `keep` accepts). */
+const expectWithinStep = (a: Float64Array[], b: Float64Array[], keep?: (h: number) => boolean) =>
+  a.forEach((x, i) => expect(maxDiff(x, b[i], keep)).toBeLessThanOrEqual(STEP));
 const maxDiff = (a: ArrayLike<number>, b: ArrayLike<number>, keep: (h: number) => boolean = () => true) => {
   let d = 0;
   for (let h = 0; h < a.length; h++) if (keep(h)) d = Math.max(d, Math.abs(a[h] - b[h]));
@@ -40,12 +45,12 @@ describe('B-43 grid: encode / decode', () => {
   it('every stored row decodes within one quantization step (≤ 0.005) of the solve', () => {
     const f = freqsOf(res);
     for (const key of ['vsRaise', 'vsJam'] as const) {
-      f[key].forEach((node, j) => node?.forEach((a, i) => expect(maxDiff(a, dec[key][j]![i])).toBeLessThanOrEqual(1 / GRID_QUANT)));
+      f[key].forEach((node, j) => node && expectWithinStep(node, dec[key][j]!));
     }
-    f.open.forEach((a, i) => expect(maxDiff(a, dec.open[i])).toBeLessThanOrEqual(1 / GRID_QUANT));
+    expectWithinStep(f.open, dec.open);
     // The opener's later nodes only for the classes that raise (the others are not stored).
     for (const key of ['vs3bet', 'vsResponderJam'] as const) {
-      f[key].forEach((node, j) => node?.forEach((a, i) => expect(maxDiff(a, dec[key][j]![i], raised)).toBeLessThanOrEqual(1 / GRID_QUANT)));
+      f[key].forEach((node, j) => node && expectWithinStep(node, dec[key][j]!, raised));
     }
   });
 
@@ -113,8 +118,8 @@ describe('B-43 grid: sources and dedup across table sizes (F-7)', () => {
     expect(shipped.labels).toEqual(fresh.labels);
     expect(shipped.k).toBe(0);
     // Same deterministic solve up to the seat shift: frequencies within one quantization step.
-    fresh.open.freq.forEach((a, i) => expect(maxDiff(a, shipped.open.freq[i])).toBeLessThanOrEqual(1 / GRID_QUANT + 1e-12));
-    fresh.vsRaise[5]!.freq.forEach((a, i) => expect(maxDiff(a, shipped.vsRaise[5]!.freq[i])).toBeLessThanOrEqual(1 / GRID_QUANT + 1e-12));
+    expectWithinStep(fresh.open.freq, shipped.open.freq);
+    expectWithinStep(fresh.vsRaise[5]!.freq, shipped.vsRaise[5]!.freq);
     // EVs of the shipped strategies are close to the solve's (rounding moves them by well under 0.05 bb).
     fresh.open.ev.forEach((a, i) => expect(maxDiff(a, shipped.open.ev[i], (h) => fresh.open.freq[i][h] > 0.01)).toBeLessThan(0.05));
     expect(shipped.exploitability).toBeLessThanOrEqual(GRID_TARGET);
@@ -174,7 +179,7 @@ describe('B-43 grid: shipped files', () => {
     const g = game(9, 25);
     const fresh = solvePreflopOpener(m, g, 6, { target: GRID_TARGET });
     const shipped = (await loadShippedPreflop(m, g, 6))!;
-    fresh.open.freq.forEach((a, i) => expect(maxDiff(a, shipped.open.freq[i])).toBeLessThanOrEqual(1 / GRID_QUANT + 1e-12));
-    fresh.vsRaise[8]!.freq.forEach((a, i) => expect(maxDiff(a, shipped.vsRaise[8]!.freq[i])).toBeLessThanOrEqual(1 / GRID_QUANT + 1e-12));
+    expectWithinStep(fresh.open.freq, shipped.open.freq);
+    expectWithinStep(fresh.vsRaise[8]!.freq, shipped.vsRaise[8]!.freq);
   });
 });
