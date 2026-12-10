@@ -43,9 +43,16 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
     for (const p of ps) p.reject(err);
   };
 
+  let worker: Worker | null = null;
+  const stop = () => { worker?.terminate(); worker = null; };
+  /** A crashed worker (load error, OOM, unreadable reply): fail what it owed, then drop it so the next request spawns a fresh one (B-11). */
+  const crash = (reason: string) => { failAll(reason); stop(); };
+
+  // Every handler ignores events of a worker that has been replaced (terminated after an abort or a crash).
   const start = (): Worker => {
     const w = spawn();
     w.onmessage = (e: MessageEvent<WorkerReply<Res>>) => {
+      if (w !== worker) return;
       const { id, result, error, progress } = e.data;
       const p = pending.get(id);
       if (!p) return;
@@ -56,18 +63,16 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
     };
     w.onerror = (e) => {
       e.preventDefault();
-      failAll(`Worker lỗi: ${e.message || 'không tải/chạy được Web Worker'}`);
+      if (w === worker) crash(`Worker lỗi: ${e.message || 'không tải/chạy được Web Worker'}`);
     };
-    w.onmessageerror = () => failAll('Worker lỗi: không đọc được dữ liệu trả về');
+    w.onmessageerror = () => { if (w === worker) crash('Worker lỗi: không đọc được dữ liệu trả về'); };
     return w;
   };
 
-  let worker: Worker | null = null;
   try {
     worker = start();
   } catch { /* reported by the first request (post starts it again) */ }
   const post = (id: number, req: Req) => (worker ??= start()).postMessage({ ...req, id });
-  const stop = () => { worker?.terminate(); worker = null; };
 
   const abort = (id: number, reason: unknown) => {
     const p = pending.get(id);
