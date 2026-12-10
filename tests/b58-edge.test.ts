@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import {
   bountyMean as bountyMeanDrill, defaultDrillConfig, defaultPko, DrillConfig, drillRecord, MIN_BB, ownAvg, PUSH_FOLD_MAX_BB, pushFoldNodeOk,
-  pushFoldSkip, readRecord, scoreDecision,
+  pushFoldSkip, readRecord, scoreDecision, drillBountyBb,
 } from '../src/lib/drill';
 import { explainDecision } from '../src/lib/drillExplain';
 import { dealPremium, premiumNode } from '../src/lib/drillPremium';
@@ -12,7 +12,7 @@ import { levelGroupOf, replaySpot } from '../src/lib/drillReport';
 import { drawFieldStacks, satelliteDraw, satPlayersLeft } from '../src/lib/drillSatellite';
 import { generateTableSpot, tablePlan, turnSettings } from '../src/lib/drillTable';
 import { bountyRatio } from '../src/lib/pkoRatio';
-import { effectiveChoice, solveMultiPushFold } from '../src/lib/pushfoldMulti';
+import { bountyPayoff, effectiveChoice, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { EV_TIE_BB, isDegenerate, STUDY_SOLVE, StudyNode, studyReport } from '../src/lib/study';
 import { bountyMean, sitePreset, TournamentSettings, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
 import { m } from './helpers';
@@ -335,8 +335,23 @@ describe('table records and replays: edges', () => {
     expect(replaySpot(t9, mod({ seats: [1, 2, 3, 4, 5, 6, 7, 8, 9] }))).not.toBeNull();
     expect(replaySpot(t9, mod({ seats: [1, 2, 3, 4, 5, 6, 7, 8, 9.5] }))).toBeNull();
   });
-  it('a record with a sat key keeps it on replay', () => {
+  it('a sat key is dropped on replay when the current settings are not a satellite (code-review B-58)', () => {
     const it0 = replaySpot(t9, { ...rec, spot: { ...rec.spot, sat: 4 } })!;
-    expect(it0.spot.sat).toBe(4);
+    expect(t9.eventType).not.toBe('satellite');
+    expect(it0.spot.sat).toBeUndefined();
+  });
+});
+
+describe('drillBountyBb uses the graded unit (review: bounded own-average unit)', () => {
+  it('a near-locked ICM stack: bounty bb divided by ownAvg, not the marginal chip value', () => {
+    const g = { bounty: { units: [1, 1, 1], share: 0.5, progressive: 0.5, buyIn: 0.01 } };
+    // own = EV(fold) / hero stack = 0.001 / 10 = 1e-4; marginal 1e-5 → ratio 0.1 < BOUNDED_RATIO.
+    const r = {
+      mode: 'icm' as const, chipValue: 0.01, heroChipValue: 1e-5, evFold: new Array<number>(169).fill(0.001), stacks: [10, 20, 10],
+      node: { action: 'call' as const, hero: 2, opener: 0 },
+    };
+    const own = ownAvg(r)!;
+    expect(own).toBeCloseTo(1e-4, 12);
+    expect(drillBountyBb(g, r)).toBeCloseTo(bountyPayoff(g, 1) / own, 9);
   });
 });

@@ -430,8 +430,9 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
               className="link small"
               onClick={() => {
                 // Stage and PKO as an untouched draft would have them (QA R-6); the link removes itself, so focus moves to the stage select.
+                // PKO by this draft's source: defaultDrillConfig picks 'table' when the settings hold per-seat stacks.
                 const d = defaultDrillConfig(settings);
-                set({ stage: d.stage, pko: d.pko });
+                set({ stage: d.stage, pko: defaultPko(settings, draft.source) });
                 stageRef.current?.focus();
               }}
             >Theo thiết lập giải</button>

@@ -331,7 +331,8 @@ export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem
   const game = { ...sg.game, ante: { ...input.ante } };
   if (pko && !game.bounty) return null; // the current settings cannot carry bounties
   const { s } = parse(r);
-  const sat = satOf(r);
+  // The satellite unit / "% một ghế" only make sense when the rebuilt game is still a satellite (code-review B-58).
+  const sat = settings.eventType === 'satellite' ? satOf(r) : undefined;
   const spot: DrillSpot = {
     settings, game, stage: r.stage, nodeType: node.action, candidates: [node], labels: positionLabels(n), pool: poolInBuyIns(settings),
     ...(table ? { table: { ...table, seats: table.seats.slice() } } : {}),

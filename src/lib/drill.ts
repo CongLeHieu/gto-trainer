@@ -841,12 +841,13 @@ export const appendLocalHistory = (list: DrillRecord[], r: DrillRecord): DrillRe
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Value of busting a player with a 1× bounty in bb of the hero's stack, as the solver counts it (bountyPayoff / heroUnit;
+ * Value of busting a player with a 1× bounty in bb of the hero's stack, as the solver counts it (bountyPayoff / heroUnitOf;
  * QA B-6 P-2: in ICM the settings' chip-based bountyBb overstated it 1.5–1.8×). null without bounties.
  */
 export function drillBountyBb(g: Pick<MultiGame, 'bounty'>, r: Pick<StudyReport, 'chipValue'> & ChipUnits): number | null {
   if (!g.bounty) return null;
-  const bb = bountyPayoff(g, 1) / heroUnit(r);
+  // The same unit as the graded EVs (heroUnitOf: the bounded own-average unit when it applies, B-60).
+  const bb = bountyPayoff(g, 1) / heroUnitOf(r);
   return Number.isFinite(bb) ? bb : null;
 }
 
