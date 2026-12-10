@@ -225,17 +225,36 @@ export const BORDERLINE_BB = 0.25;
 export const STUDY_SOLVE = { evs: true, target: CHART_TARGET, maxIterations: CHART_MAX_ITERATIONS } as const;
 
 /**
- * The first `count` reports of the candidate nodes worth drilling — reached at equilibrium (not rare) and a real
- * decision (not a forced call) — in candidate order. Reports are computed lazily, stopping once `count` are found
- * (worker `drill` request; several hands per solve amortise slow ICM solves, perf B-6 F-1). Here rather than in
- * drill.ts so that the worker does not load drill.ts / tournament.ts for it (perf T-A F-1); drill.ts re-exports it.
+ * A node with no decision to drill (B-58 departure 2): every class plays ≥ 99.5% ("shove / call any two"), or — in
+ * chipEV only — every class folds ≥ 99.5%. All-fold ICM nodes are kept: "fold AA" on a satellite / ICM bubble is the
+ * lesson (premium dealing makes it show up). Reports without frequencies are never degenerate.
  */
-export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'>>(candidates: StudyNode[], report: (n: StudyNode) => R, count = 1): R[] {
+export function isDegenerate(r: { freq?: ArrayLike<number>; mode?: PfMode }): boolean {
+  const f = r.freq;
+  if (!f || !f.length) return false;
+  let all = true, none = true;
+  for (let h = 0; h < f.length; h++) {
+    if (f[h] < PURE) all = false;
+    if (f[h] > NEVER) none = false;
+  }
+  return all || (none && r.mode === 'chipEV');
+}
+
+/**
+ * The first `count` reports of the candidate nodes worth drilling — reached at equilibrium (not rare) and a real
+ * decision (not a forced call; with `skipDegenerate`, not isDegenerate either) — in candidate order. Reports are
+ * computed lazily, stopping once `count` are found (worker `drill` request; several hands per solve amortise slow ICM
+ * solves, perf B-6 F-1). Here rather than in drill.ts so that the worker does not load drill.ts / tournament.ts for it
+ * (perf T-A F-1); drill.ts re-exports it.
+ */
+export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'>>(
+  candidates: StudyNode[], report: (n: StudyNode) => R, count = 1, skipDegenerate = false,
+): R[] {
   const out: R[] = [];
   for (const node of candidates) {
     if (out.length >= count) break;
     const r = report(node);
-    if (!r.rare && !r.forced) out.push(r);
+    if (!r.rare && !r.forced && !(skipDegenerate && isDegenerate(r as { freq?: ArrayLike<number>; mode?: PfMode }))) out.push(r);
   }
   return out;
 }

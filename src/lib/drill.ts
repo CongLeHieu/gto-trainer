@@ -269,9 +269,36 @@ export function openShoveOk(stacks: number[], hero: number): boolean {
 }
 
 /**
+ * Deepest shover (bb) a push/fold node is drilled for (B-58). Equal to MAX_BB today, but separate: B-59 may change
+ * MAX_BB, not this.
+ */
+export const PUSH_FOLD_MAX_BB = 20;
+
+/**
+ * Why a node is not a push/fold node to drill (B-58), or null when it is. Stacks in action order.
+ *  - call: 'deep' when the shover is deeper than PUSH_FOLD_MAX_BB (the effective stack is then ≤ 20 too; the hero may
+ *    be deeper, e.g. a safe 45bb stack facing a 12bb shove);
+ *  - open: 'heroDeep' when the effective stack is > 20bb, or the hero is > 20bb at UTG–CO (BTN / SB may be deeper: the
+ *    shove risks only the effective stack against one or two short blinds); 'openDepth' at UTG–CO with an effective
+ *    stack > OPEN_SHOVE_MAX_BB.
+ * With every stack ≤ 20bb it gives openShoveOk's answer, so the random drill is unchanged.
+ */
+export type PushFoldSkip = 'deep' | 'heroDeep' | 'openDepth';
+export function pushFoldSkip(stacks: readonly number[], node: StudyNode): PushFoldSkip | null {
+  if (node.action === 'call') return stacks[node.opener] <= PUSH_FOLD_MAX_BB ? null : 'deep';
+  const eff = effectiveStack(stacks as number[], node);
+  const early = node.hero < stacks.length - 3; // UTG–CO (HU: the SB is never early)
+  if (eff > PUSH_FOLD_MAX_BB || (early && stacks[node.hero] > PUSH_FOLD_MAX_BB)) return 'heroDeep';
+  return early && eff > OPEN_SHOVE_MAX_BB ? 'openDepth' : null;
+}
+
+/** A node worth drilling as push/fold at these stacks (pushFoldSkip gives no reason). Replaces openShoveOk's call sites. */
+export const pushFoldNodeOk = (stacks: readonly number[], node: StudyNode): boolean => pushFoldSkip(stacks, node) === null;
+
+/**
  * A drill spot from the settings and the config (throws a DrillSetupError for an invalid config / game). The node
- * type is drawn among the enabled ones; candidates are every node of that type in random order (open nodes: those
- * openShoveOk allows).
+ * type is drawn among the enabled ones; candidates are every node of that type in random order (those pushFoldNodeOk
+ * allows).
  */
 export function generateSpot(base: TournamentSettings, c: DrillConfig, rand: () => number = Math.random): DrillSpot {
   const errs = drillConfigErrors(c);
@@ -288,7 +315,7 @@ export function generateSpot(base: TournamentSettings, c: DrillConfig, rand: () 
   const g = sg.game;
   const n = g.stacks.length;
   const nodeType = pick(c.nodes, rand);
-  const nodes = nodesOf(n, nodeType).filter((x) => nodeType !== 'open' || openShoveOk(g.stacks, x.hero));
+  const nodes = nodesOf(n, nodeType).filter((x) => pushFoldNodeOk(g.stacks, x));
   return {
     settings, game: g, stage: c.stage, nodeType, candidates: shuffle(nodes, rand),
     labels: positionLabels(n), pool: poolInBuyIns(settings),
