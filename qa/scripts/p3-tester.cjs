@@ -54,7 +54,7 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
   const why = await page.locator('details.pfs-why').textContent();
   rec('"Vì sao xấp xỉ?" open at first, realization / one-caller / chipEV text', await page.locator('details.pfs-why').evaluate((d) => d.open)
     && /IP ×1\.05/.test(why) && /OOP ×0\.88/.test(why) && /kéo giãn/.test(why) && /Chỉ BB được call/.test(why) && /Chỉ chipEV/.test(why) && /all-in tính chính xác/.test(why)
-    && /tỉ lệ all-in \(3-bet jam và 4-bet jam\) cao hơn thực tế/.test(why) && !/BB defend có thể quá rộng/.test(why), why);
+    && /tỉ lệ all-in \(3-bet jam và 4-bet jam\) cao hơn thực tế/.test(why) && /gặp all-in \(reshove\) quá thường xuyên \(BTN 25bb: khoảng 42%/.test(why) && /98s–54s/.test(why) && /B-44 \/ B-47 \/ B-49/.test(why) && !/BB defend có thể quá rộng/.test(why), why);
   await page.locator('details.pfs-why summary').click();
   await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
   await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
