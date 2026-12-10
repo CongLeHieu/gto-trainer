@@ -23,6 +23,47 @@ async function tab(page, name) {
   await page.waitForSelector('nav button');
   const headerText = await page.textContent('header');
   rec('app loads, auth area (local mode or sign-in)', /Local mode|Đăng nhập|Đăng xuất/.test(headerText), headerText.slice(0, 80));
+  // B-70: one-row header on desktop; on a phone a compact header (≤ 112px) with the 6 tabs on one scrollable line.
+  const headerBox = (p) => p.evaluate(() => ({
+    h: document.querySelector('header').getBoundingClientRect().height, sw: document.documentElement.scrollWidth,
+    tops: [...new Set([...document.querySelectorAll('nav[aria-label="Mục chính"] button')].map((b) => b.offsetTop))].length,
+  }));
+  /**
+   * FIX-1 R-1: the header tools at a width just above the 900px breakpoint, signed in with a long email (injected in
+   * place of the Local mode chip unless a real .hdr-user is there): nothing overlaps the nav, the settings chip keeps a
+   * readable width, nothing leaves the header / page.
+   */
+  const toolsClear = (p) => p.evaluate(() => {
+    if (!document.querySelector('.hdr-tools .hdr-user')) {
+      const u = document.createElement('span');
+      u.className = 'small hdr-user';
+      u.innerHTML = '<span class="hdr-email">a-very-long-address-for-the-header@example.com</span><button class="link">Đăng xuất</button>';
+      document.querySelector('.hdr-tools > :last-child').replaceWith(u);
+    }
+    const r = (s) => document.querySelector(s).getBoundingClientRect();
+    const nav = r('header nav'), btn = r('.hdr-tools .settings-btn'), user = r('.hdr-tools .hdr-user'), hdr = r('header');
+    const d = { navRight: Math.round(nav.right), btnLeft: Math.round(btn.left), btnW: Math.round(btn.width), userRight: Math.round(user.right), hdrRight: Math.round(hdr.right), sw: document.documentElement.scrollWidth };
+    d.ok = btn.left >= nav.right && btn.width >= 40 && user.right <= hdr.right + 0.5 && d.sw <= innerWidth;
+    return d;
+  });
+  {
+    const d = await headerBox(page);
+    rec('header (desktop): nav on one line, header ≤ 64px', d.tops === 1 && d.h <= 64, JSON.stringify(d));
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const mp = await ctx.newPage();
+    mp.on('pageerror', (e) => errors.push('pageerror (phone): ' + e.message));
+    await mp.goto(BASE);
+    await mp.waitForSelector('nav button');
+    const m = await headerBox(mp);
+    rec('header (phone 390): ≤ 112px, tabs on one line, no page overflow', m.h <= 112 && m.tops === 1 && m.sw <= 390, JSON.stringify(m));
+    await ctx.close();
+    const tp = await browser.newPage({ viewport: { width: 960, height: 800 } });
+    await tp.goto(BASE);
+    await tp.waitForSelector('nav button');
+    const t = await toolsClear(tp);
+    rec('header (960, signed in with a long email): tools clear of the nav, settings chip ≥ 40px, no overflow', t.ok && (await headerBox(tp)).tops === 1, JSON.stringify(t));
+    await tp.close();
+  }
 
   // ---------------- Trainer: tournament drill (B-6, default mode) ----------------
   {
@@ -547,7 +588,7 @@ async function tab(page, name) {
     await pfIdle();
     const pfSource = async () => (await page.locator('.pfs-results .pf-source').textContent()).trim();
     rec('preflop: default spot from the shipped grid (badge "Dữ liệu tính sẵn", footer after rounding)', (await pfSource()) === 'Dữ liệu tính sẵn'
-      && /^Dữ liệu tính sẵn · exploitability 0\.00\d\d bb \/ lượt tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test((await page.locator('.pf-footer').textContent()).trim()),
+      && /^Dữ liệu tính sẵn · exploitability 0\.00\d\d bb \/ khi fold tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test((await page.locator('.pf-footer').textContent()).trim()),
       `${await pfSource()} | ${await page.locator('.pf-footer').textContent()}`);
     rec('preflop: stack slider snaps to the 7 grid stacks', (await page.locator('#pfs-stack').getAttribute('max')) === '6'
       && (await page.locator('#pfs-stack').getAttribute('aria-valuetext')) === '25 bb');

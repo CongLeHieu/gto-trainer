@@ -1,0 +1,14 @@
+/* Nash chart (B-4): value per cell, colour by stack; greyed placeholder before an on-demand chart (B-74) */
+.nc-placeholder { opacity: .45; }
+.nc-placeholder span { aspect-ratio: 1; display: grid; place-items: center; background: var(--cell); border-radius: 3px; color: var(--muted); font-size: clamp(7px, 1.4vw, 11px); }
+.nc-cell { flex-direction: column; gap: 0; padding: 0; border: none; color: var(--text); line-height: 1.05; cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); }
+.nc-cell .nc-hand { opacity: .85; font-weight: 500; }
+.nc-cell .nc-val { font-size: clamp(8px, 1.7vw, 13px); font-weight: 700; font-variant-numeric: tabular-nums; }
+.nc-cell:focus-visible { z-index: 1; }
+.nc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
+.nc-info { min-height: 2.6em; }
+.nc-controls select { max-width: 100%; }
+.nc-controls label { max-width: 100%; }
+/* B-4 fix: ≈ indifferent chart cells (|ΔEV| < 0.01bb at the boundary) are hatched; footnote of non-monotone hands. */
+.nc-mixed { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, .28) 0 2px, transparent 2px 6px); }
+.nc-foot { margin-top: 6px; line-height: 1.5; }

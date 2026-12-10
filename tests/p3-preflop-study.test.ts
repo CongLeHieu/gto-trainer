@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { solvePreflopOpener } from '../src/lib/preflop';
 import {
-  actionLabel, defaultOpener, fmtEvBb, nodeTitle, openerRanges, preflopEquities, preflopGameFromSettings, preflopNode, preflopReport,
+  actionLabel, defaultOpenerOf, fmtEvBb, nodeTitle, openerRanges, preflopEquities, preflopGameFromSettings, preflopNode, preflopReport,
   PreflopNodeKind, settingsHeroPosition, summaryText,
 } from '../src/lib/preflopStudy';
 import { callProb, RARE_NODE } from '../src/lib/chips';
@@ -27,7 +27,7 @@ describe('preflop study: game and node from the settings', () => {
     expect(settingsHeroPosition(withTableSize(defaultSettings(), 2), 2)).toBe(0); // HU: the button is the SB
   });
 
-  it('node clamping for every table size; default opener = the position before the hero (BB: the BTN)', () => {
+  it('node clamping for every table size; default opener = the position before the hero (BB: the BTN; vs a jam: the SB, B-63)', () => {
     for (const n of [2, 6, 7, 8, 9]) {
       for (const kind of ['rfi', 'vsRaise', 'vsJam'] as PreflopNodeKind[]) {
         for (let fromBb = -1; fromBb <= n + 1; fromBb++) {
@@ -43,7 +43,7 @@ describe('preflop study: game and node from the settings', () => {
               expect(node.hero).toBeLessThanOrEqual(n - 1);
               expect(node.opener).toBeGreaterThanOrEqual(0);
               expect(node.opener).toBeLessThan(node.hero);
-              if (opener === null) expect(node.opener).toBe(defaultOpener(n, node.hero));
+              if (opener === null) expect(node.opener).toBe(defaultOpenerOf(n, kind, node.hero)); // B-63: vs a jam the BB faces the SB
             }
           }
         }

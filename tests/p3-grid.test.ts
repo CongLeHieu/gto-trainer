@@ -488,8 +488,8 @@ describe('AC 13 / UI helpers: texts of the grid', () => {
     expect(gridNoteText('stale')).toBe('Dữ liệu tính sẵn không đọc được hoặc không khớp phiên bản solver — đã giải trực tiếp.');
   });
   it('grid footer (R-1: "chưa đạt mục tiêu" when not converged)', () => {
-    expect(gridFooterText(0.00071234, 'BTN', 310)).toBe('Dữ liệu tính sẵn · exploitability 0.0007 bb / lượt tới BTN (sau làm tròn) · giải trước 310 vòng lặp');
-    expect(gridFooterText(0.0505, 'SB', 310, false)).toBe('Dữ liệu tính sẵn · exploitability 0.0505 bb / lượt tới SB (sau làm tròn) · giải trước 310 vòng lặp — chưa đạt mục tiêu 0.002 bb');
+    expect(gridFooterText(0.00071234, 'BTN', 310)).toBe('Dữ liệu tính sẵn · exploitability 0.0007 bb / khi fold tới BTN (sau làm tròn) · giải trước 310 vòng lặp');
+    expect(gridFooterText(0.0505, 'SB', 310, false)).toBe('Dữ liệu tính sẵn · exploitability 0.0505 bb / khi fold tới SB (sau làm tròn) · giải trước 310 vòng lặp — chưa đạt mục tiêu 0.002 bb');
   });
   it('"Stack khác": whole 15–60 stacks off the grid only; the slider snaps to the nearest grid stack', () => {
     expect([otherStack('27'), otherStack(' 59 '), otherStack('15')]).toEqual([27, 59, null]);
