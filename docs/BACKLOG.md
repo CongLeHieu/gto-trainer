@@ -8,7 +8,7 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 (product-manager writes the next package: B-43 P3-1b shipped preflop grid — see the deferred F-7/F-8/F-9 notes)
 
-### Parallel package UX-1 (fix/ux-dogfood-1)
+### Parallel package UX-1 (fix/ux-dogfood-1) — SHIPPED (see Done)
 
 **Scope.** UX-1 contains B-50, B-51, B-52, B-53, B-54, B-55, B-56, B-57 and B-9: quick wins from the 2026-12-10 dogfood
 (`qa/reports/dogfood-2026-12-10/`).
@@ -547,3 +547,4 @@ report goes to `qa/reports/dogfood-2026-12-10/poker-critic.md`.
 | T-2 + T-4 | Difficulty levels 1–2 with adaptive gates, session report + "Drill lại" (package T-A; spec in git history) | PR #24 |
 | T-5 + T-3 | RNG mode + timebank, drill levels 3–4 (package T-B; spec in git history) | PR #26 |
 | B-42 | P3-1a: tournament preflop solver + Study "Preflop 15–60bb" (chipEV, logit realization model; spec in git history + docs/PREFLOP.md) | feat/P3-1-preflop-solver |
+| UX-1 (B-50..B-57, B-9) | Dogfood quick wins: mobile overflow, drill landing/focus/marking, touch, contrast + focus ring, action-colour tokens, stage note, sticky drawer footer, Vietnamese errors | fix/ux-dogfood-1 |
