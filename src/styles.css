@@ -152,6 +152,7 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .dr-history th[colspan] { padding-top: 10px; }
 .dr-level-banner, .dr-replay-banner { border-left: 3px solid var(--accent); padding: 4px 10px; margin: 8px 0; background: var(--cell); }
 .dr-report h3:focus, .dr-spot:focus { outline: none; }
+.dr-spot { scroll-margin-top: 8px; }
 .dr-rng { margin: 4px 0; font-variant-numeric: tabular-nums; }
 .dr-timer { position: relative; height: 18px; margin: 6px 0; background: var(--cell); border-radius: 4px; overflow: hidden; max-width: 320px; }
 .dr-timer-fill { height: 100%; background: var(--accent); transform-origin: left; will-change: transform; transition: transform .1s linear; }
