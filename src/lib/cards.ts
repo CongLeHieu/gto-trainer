@@ -8,6 +8,7 @@ export const suitOf = (c: number) => c & 3;
 export const makeCard = (rank: number, suit: number) => (rank << 2) | suit;
 
 export function parseCard(s: string): number {
+  if (s.length !== 2) throw new Error(`Lá bài không hợp lệ: ${s}`);
   const r = RANKS.indexOf(s[0].toUpperCase());
   const su = SUITS.indexOf(s[1].toLowerCase());
   if (r < 0 || su < 0) throw new Error(`Lá bài không hợp lệ: ${s}`);
@@ -20,7 +21,8 @@ export function parseCards(s: string): number[] {
   if (clean.length % 2 !== 0) throw new Error(`Lá bài không hợp lệ: ${s}`);
   const out: number[] = [];
   for (let i = 0; i < clean.length; i += 2) out.push(parseCard(clean.slice(i, i + 2)));
-  if (new Set(out).size !== out.length) throw new Error('Lá bài bị trùng');
+  const dup = out.find((c, i) => out.indexOf(c) !== i);
+  if (dup !== undefined) throw new Error(`Lá bài bị trùng: ${cardToString(dup)}`);
   return out;
 }
 

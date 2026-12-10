@@ -304,6 +304,9 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
     }));
 }
 
+/** The hand / answer SpotView last focused and scrolled for (module scope: survives a remount). */
+const handled: { p: Prepared | null; answer: Answer | null } = { p: null, answer: null };
+
 export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Prepared; answer: Answer | null; act: (a: DrillAction) => void; uid: string | undefined }) {
   const { spot, r, deal } = p;
   const { node, labels, stacks } = r;
@@ -322,23 +325,27 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     clockShow(p, () => store.get().cur === p && !store.get().answer, () => answerSpot('timeout', uidRef.current));
     return () => clockPause('view', true);
   }, [p]);
-  // Focus and scroll once per hand / answer (UX-1 B-51 / B-53).
+  // Focus and scroll once per hand / answer (UX-1 B-51 / B-53), only when it changes: not when the view mounts again
+  // with the same hand (tab switch, QA R-3).
   const spotRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const el = spotRef.current;
-    if (!el) return;
+    if (!el || handled.p === p) return;
+    handled.p = p;
     // A new hand: focus leaves the start / "Chia lại" button (Space would re-deal), the body or the previous hand's
     // controls, so Space / S / C / F act on this hand. Focus anywhere else (a config field, the report) stays.
     const a = document.activeElement;
     if (!a || a === document.body || a.matches('.dr-start') || el.contains(a)) el.focus({ preventScroll: true });
-    // Phones: the stage line and the action buttons in view (desktop: no programmatic scrolling).
-    if (window.matchMedia('(max-width: 560px)').matches) {
-      const top = el.getBoundingClientRect().top;
-      if (top < 0 || top > window.innerHeight / 3) el.scrollIntoView({ block: 'start' });
-    }
+    // The stage line and the action buttons in view: the hand's top above the viewport in the one-column layout
+    // (≤ 860px) or on a replay ("Drill lại" sits far below, QA T-4); on phones also when it starts below a third.
+    const top = el.getBoundingClientRect().top;
+    const narrow = (q: number) => window.matchMedia(`(max-width: ${q}px)`).matches;
+    if ((top < 0 && (p.replay || narrow(860))) || (top > window.innerHeight / 3 && narrow(560))) el.scrollIntoView({ block: 'start' });
   }, [p]);
   useEffect(() => {
+    if (handled.answer === answer) return;
+    handled.answer = answer;
     // After an answer (click, key or timeout), "Tiếp" takes focus, so Space deals the next hand and never toggles the
     // control that had focus (QA U-5). Not while typing in a field or inside the settings dialog.
     const a = document.activeElement;
@@ -350,7 +357,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     return pos < node.hero ? 'fold' : 'chờ';
   };
   return (
-    <div className="dr-spot" ref={spotRef} tabIndex={-1} aria-label="Tình huống">
+    <div className="dr-spot" ref={spotRef} tabIndex={-1} role="group" aria-label="Tình huống">
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}
       {p.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, số giải trả, loại giải hoặc bounty) — kết quả có thể khác.</p>}
       <p className="small muted dr-summary">
@@ -381,7 +388,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
         {(['play', 'fold'] as const).map((x) => (
           <button
             key={x} disabled={!!answer} onClick={() => act(x)} aria-pressed={answer ? x === answer.score.action : undefined}
-            className={(x === 'play' ? `dr-play dr-play-${word}` : 'dr-fold') + (answer && x === answer.score.action ? ` dr-chosen dr-g-${answer.score.grade}` : '')}
+            className={(x === 'play' ? `dr-play dr-play-${word}` : 'dr-act-fold') + (answer && x === answer.score.action ? ` dr-chosen dr-g-${answer.score.grade}` : '')}
           >
             {x === 'play' ? (word === 'shove' ? 'Shove' : 'Call') : 'Fold'} <span className="kbd">({x === 'play' ? (word === 'shove' ? 'S' : 'C') : 'F'})</span>
             {answer && x === answer.score.best && <span className="dr-best"> ✓ tốt nhất</span>}

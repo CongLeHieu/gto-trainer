@@ -15,7 +15,11 @@ describe('B-9: Vietnamese error messages', () => {
     expect(msg(() => parseCard('Ax'))).toBe('Lá bài không hợp lệ: Ax');
     expect(msg(() => parseCards('AsXx'))).toBe('Lá bài không hợp lệ: Xx');
     expect(msg(() => parseCards('AsK'))).toBe('Lá bài không hợp lệ: AsK');
-    expect(msg(() => parseCards('AsAs'))).toBe('Lá bài bị trùng');
+    expect(msg(() => parseCards('AsAs'))).toBe('Lá bài bị trùng: As');
+    // QA UX-1 R-7: the first repeated card is named.
+    expect(msg(() => parseCards('Ah7d7d'))).toBe('Lá bài bị trùng: 7d');
+    expect(msg(() => parseCard('A'))).toBe('Lá bài không hợp lệ: A');
+    expect(msg(() => parseCard(''))).toBe('Lá bài không hợp lệ: ');
   });
 
   it('ranges: unparsable token, frequency, order, dash range ("Không biết tay" / "Hạng bài không hợp lệ" are guards the token regexes never reach)', () => {
@@ -33,7 +37,12 @@ describe('B-9: Vietnamese error messages', () => {
     expect(msg(() => calcEquity([{ range: new Array(169).fill(0) }, { cards: two('KsKh') }], [], [], 100, 1)))
       .toBe('Mỗi người chơi cần bài hoặc một range không rỗng');
     expect(msg(() => calcEquity([{ cards: two('AsAh') }, { cards: two('AsKh') }], [], [], 100, 1)))
-      .toBe('Không chia được bài: range trùng với board / lá chết');
+      .toBe('Không chia được bài: bài / range trùng lá với bài người chơi khác');
+    // QA UX-1 R-7: the board / dead cards are blamed only when there are some.
+    expect(msg(() => calcEquity([{ cards: two('KsKd') }, { range: parseRange('AA') }], parseCards('AsAhAd'), [], 100, 1)))
+      .toBe('Không chia được bài: bài / range trùng lá với bài người chơi khác / board');
+    expect(msg(() => calcEquity([{ cards: two('KsKd') }, { range: parseRange('AA') }], [], parseCards('AsAhAd'), 100, 1)))
+      .toBe('Không chia được bài: bài / range trùng lá với bài người chơi khác / lá chết');
   });
 
   it('no English left in the messages', () => {

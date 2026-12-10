@@ -15,7 +15,7 @@ const SHOTS = process.argv[3] || null;
     await ready();
     let bad = 0;
     for (let i = 0; i < 40 && bad < 3; i++) {
-      await page.locator(i % 2 ? '.dr-spot button.dr-fold' : '.dr-spot button.dr-play').tap();
+      await page.locator(i % 2 ? '.dr-spot button.dr-act-fold' : '.dr-spot button.dr-play').tap();
       await page.waitForSelector('.dr-feedback');
       if (/dr-g-(inaccuracy|mistake|blunder)/.test(await page.locator('.dr-feedback').getAttribute('class'))) bad++;
       if (bad < 3) { await page.getByRole('button', { name: /^Tiếp/ }).tap(); await ready(); }

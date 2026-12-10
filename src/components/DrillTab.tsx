@@ -232,8 +232,11 @@ export function DrillTab({ user }: { user: User | null }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as Element | null;
-      if (keys.current.blocked || e.ctrlKey || e.metaKey || e.altKey || e.repeat || t?.closest?.(TEXT_ENTRY)) return;
+      if (keys.current.blocked || e.ctrlKey || e.metaKey || e.altKey || t?.closest?.(TEXT_ENTRY)) return;
       const s = store.get();
+      // A hand is shown and focus is not on a control or a disclosure: Space never scrolls the page, before an answer or held down (QA R-2).
+      if (e.key === ' ' && s.cur && !t?.closest?.(`${CONTROL},summary`)) e.preventDefault();
+      if (e.repeat) return;
       const k = e.key.toLowerCase();
       const node = s.cur?.r.node.action;
       if ((k === 's' && node === 'open') || (k === 'c' && node === 'call')) keys.current.act('play');
@@ -348,6 +351,7 @@ function ConfigPanel({ draft, errors, detailsRef, settings, level }: {
   const lockNodes = level === 1 && draft.nodes.length > 0;
   // The drill stage vs the settings stage (B-56): another stage picked, or the nearest drill stage of the settings one.
   const note = drillStageNote(settings.stage, draft.stage);
+  const stageRef = useRef<HTMLSelectElement>(null);
   const settingsStage = STAGE_LABELS[settings.stage];
   return (
     <details className="dr-config" ref={detailsRef}>
@@ -357,14 +361,22 @@ function ConfigPanel({ draft, errors, detailsRef, settings, level }: {
       </summary>
       <div className="row">
         <label>Giai đoạn{' '}
-          <select aria-label="Giai đoạn" value={draft.stage} onChange={(e) => set({ stage: e.target.value as DrillConfig['stage'] })}>
+          <select ref={stageRef} aria-label="Giai đoạn" value={draft.stage} onChange={(e) => set({ stage: e.target.value as DrillConfig['stage'] })}>
             {DRILL_STAGES.map((s) => <option key={s} value={s}>{DRILL_STAGE_LABELS[s]}</option>)}
           </select>
         </label>
         {note?.kind === 'override' && (
           <span className="small dr-stage-note">
             (khác thiết lập giải: {settingsStage}){' '}
-            <button className="link small" onClick={() => set({ stage: drillStageOf(settings.stage) })}>Theo thiết lập giải</button>
+            <button
+              className="link small"
+              onClick={() => {
+                // Stage and PKO as an untouched draft would have them (QA R-6); the link removes itself, so focus moves to the stage select.
+                const d = defaultDrillConfig(settings);
+                set({ stage: d.stage, pko: d.pko });
+                stageRef.current?.focus();
+              }}
+            >Theo thiết lập giải</button>
           </span>
         )}
         <label>Bàn{' '}

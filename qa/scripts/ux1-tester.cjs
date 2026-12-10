@@ -159,7 +159,7 @@ async function desktop(browser) {
     && (await page.getByRole('button', { name: `${word} (${word[0]})`, exact: true }).count()) === 1 && (await css(page.locator('.dr-spot .kbd').first(), 'display')) !== 'none');
   let grade = await answer(page, 'KeyF');
   a = await active(page);
-  const fold = page.locator('.dr-spot button.dr-fold');
+  const fold = page.locator('.dr-spot button.dr-act-fold');
   const bestWord = (await page.locator('.dr-grade-line').textContent()).match(/(tốt nhất|EV cao hơn một chút) là (\w+)/)[2];
   rec('B-51: after F, focus on Tiếp (Space)', a.tag === 'BUTTON' && a.text === 'Tiếp (Space)', JSON.stringify(a));
   rec('B-51: Fold aria-pressed=true, dr-chosen, full opacity, disabled, 2px outline in the grade colour', (await fold.getAttribute('aria-pressed')) === 'true'
@@ -230,10 +230,10 @@ async function desktop(browser) {
   await inputs.nth(0).fill('AsAh');
   await page.locator('input[placeholder="Ah7d2c"]').fill('As7c2d');
   err = await run();
-  rec('B-9: Equity hole card on the board → Vietnamese error', err === 'Không chia được bài: range trùng với board / lá chết', err);
+  rec('B-9: Equity hole card on the board → Vietnamese error naming the card', err === 'Board và P1 cùng có As', err);
   await page.locator('input[placeholder="Ah7d2c"]').fill('As7cAs');
   err = await run();
-  rec('B-9: Equity duplicate board card → "Lá bài bị trùng"', err === 'Lá bài bị trùng', err);
+  rec('B-9: Equity duplicate board card → "Lá bài bị trùng: As"', err === 'Lá bài bị trùng: As', err);
   rec('B-54: Equity result area aria-live=polite', (await page.locator('.panel [aria-live="polite"] p.error').count()) === 1);
   rec('B-54: .error text uses --bad-text #ff6b6b', (await css(page.locator('p.error'), 'color')) === 'rgb(255, 107, 107)');
   // Ranges: RangeGrid default = open raise (--act-raise) with the label pill.
@@ -316,7 +316,7 @@ async function phone(browser) {
   for (let i = 0; i < 40 && bad < 3; i++) {
     const w = (await page.locator('.dr-spot button.dr-play').textContent()).trim();
     const tapPlay = i % 2 === 0;
-    await page.locator(tapPlay ? '.dr-spot button.dr-play' : '.dr-spot button.dr-fold').tap();
+    await page.locator(tapPlay ? '.dr-spot button.dr-play' : '.dr-spot button.dr-act-fold').tap();
     await page.waitForSelector('.dr-feedback');
     const g = (await page.locator('.dr-feedback').getAttribute('class')).match(/dr-g-(\w+)/)[1];
     if (['inaccuracy', 'mistake', 'blunder'].includes(g)) bad++;

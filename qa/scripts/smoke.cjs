@@ -56,7 +56,7 @@ async function tab(page, name) {
     rec('drill: mini grid with the hand highlighted', (await page.locator('.dr-grid .cell.hl').count()) === 1);
     rec('drill: session counts 1 decision', (await session()) === '1', await session());
     rec('drill: Tiếp focused after F', (await page.evaluate(() => document.activeElement?.textContent)) === 'Tiếp (Space)');
-    rec('drill: Fold aria-pressed="true" after F', (await page.locator('.dr-spot button.dr-fold').getAttribute('aria-pressed')) === 'true');
+    rec('drill: Fold aria-pressed="true" after F', (await page.locator('.dr-spot button.dr-act-fold').getAttribute('aria-pressed')) === 'true');
     rec('drill: level progress line "Cấp 1 · 1/30"', /Cấp 1 · 1\/30/.test(await page.locator('.dr-session').textContent()));
     await page.keyboard.press('KeyF');
     rec('drill: second F after answer ignored', (await session()) === '1');

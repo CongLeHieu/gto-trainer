@@ -56,7 +56,7 @@ const contrast = (loc, under) => loc.evaluate((el, u) => window.__textContrast(e
 async function forceMistakes(page, n, tapper) {
   let bad = 0;
   for (let i = 0; i < 40 && bad < n; i++) {
-    await page.locator(i % 2 === 0 ? '.dr-spot button.dr-play' : '.dr-spot button.dr-fold')[tapper]();
+    await page.locator(i % 2 === 0 ? '.dr-spot button.dr-play' : '.dr-spot button.dr-act-fold')[tapper]();
     await page.waitForSelector('.dr-feedback');
     const g = (await page.locator('.dr-feedback').getAttribute('class')).match(/dr-g-(\w+)/)[1];
     if (['inaccuracy', 'mistake', 'blunder'].includes(g)) bad++;
@@ -144,10 +144,10 @@ async function sweep(browser, W, H, touch) {
   rec(`${tag} U-6d: key hints ${touch ? 'hidden' : 'shown'}`, touch ? kbd === 'none' : kbd !== 'none', kbd);
   await shot(page, `ux1x-${tag}-hand.png`);
   // D-6: answer the worse action on purpose when possible: fold first.
-  await page.locator('.dr-spot button.dr-fold')[tapper]();
+  await page.locator('.dr-spot button.dr-act-fold')[tapper]();
   await page.waitForSelector('.dr-feedback');
   const marks = await page.locator('.dr-spot .dr-actions button').evaluateAll((bs) => bs.map((b) => ({ t: b.innerText.trim().replace(/\s+/g, ' '), p: b.getAttribute('aria-pressed'), c: b.className, o: getComputedStyle(b).opacity, ow: getComputedStyle(b).outlineWidth, oc: getComputedStyle(b).outlineColor })));
-  const fold = marks.find((m) => /dr-fold/.test(m.c));
+  const fold = marks.find((m) => /dr-act-fold/.test(m.c));
   const best = marks.filter((m) => /tốt nhất/.test(m.t));
   rec(`${tag} D-6: chosen Fold pressed, outlined, opaque; one "✓ tốt nhất"; Tiếp primary`, fold.p === 'true' && /dr-chosen/.test(fold.c) && fold.o === '1' && fold.ow === '2px' && best.length === 1
     && marks.some((m) => /^Tiếp/.test(m.t) && /primary/.test(m.c)), JSON.stringify(marks));
@@ -189,11 +189,11 @@ async function sweep(browser, W, H, touch) {
   };
   const cases = [
     ['foo', 'QQ+', '', /^Không đọc được: foo$/],
-    ['AsKs', 'AsQd', '', /^Không chia được bài/],
+    ['AsKs', 'AsQd', '', /^P1 và P2 cùng có As$/],
     ['AsKs', 'QQ+', 'Ah7d2', /^Lá bài không hợp lệ: Ah7d2$/],
     ['AsKs', 'QQ+', 'Xx7d2c', /^Lá bài không hợp lệ: Xx$/],
     ['AsKs', 'QQ+', 'Ah7d2c3s4s5s', /^Board tối đa 5 lá$/],
-    ['AsKs', 'QQ+', 'AhAh', /^Lá bài bị trùng$/],
+    ['AsKs', 'QQ+', 'AhAh', /^Lá bài bị trùng: Ah$/],
     ['AsKs', 'AA:2', '', /^Tần suất không hợp lệ trong AA:2/],
     ['AsKs', 'AA:0', '', /^Mỗi người chơi cần bài hoặc một range không rỗng$/],
     ['AsKs', 'KAs', '', /^Viết lá cao trước: KAs$/],
@@ -435,7 +435,7 @@ async function contrasts(browser) {
   await page.locator('.dr-start').click();
   await spotReady(page);
   await check('Shove/Call text on action fill', page.locator('.dr-spot button.dr-play'), 4.5);
-  await check('Fold button text', page.locator('.dr-spot button.dr-fold'), 4.5);
+  await check('Fold button text', page.locator('.dr-spot button.dr-act-fold'), 4.5);
   await page.addScriptTag({ content: CONTRAST_FN });
   // Force a blunder-ish answer to get red chips.
   let gotBad = false;

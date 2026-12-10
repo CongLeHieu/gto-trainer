@@ -18,7 +18,7 @@ const css = readFileSync(join(ROOT, 'src/styles.css'), 'utf8');
 
 /** English phrases the old messages used; none may leak into a user-facing error any more. */
 const ENGLISH = /\b(Invalid|Cannot|Could not|Bad|Unknown|Write high|Duplicate|Each player|expected|undefined|properties)\b/;
-const VIET = /^(Lá bài không hợp lệ: |Lá bài bị trùng$|Tần suất không hợp lệ trong |Không biết tay: |Hạng bài không hợp lệ trong |Viết lá cao trước: |Range không hợp lệ: |Không đọc được: |Mỗi người chơi cần bài|Không chia được bài)/;
+const VIET = /^(Lá bài không hợp lệ: |Lá bài bị trùng: |Tần suất không hợp lệ trong |Không biết tay: |Hạng bài không hợp lệ trong |Viết lá cao trước: |Range không hợp lệ: |Không đọc được: |Mỗi người chơi cần bài|Không chia được bài)/;
 const msg = (f: () => unknown): string => { try { f(); } catch (e) { return (e as Error).message; } return ''; };
 
 describe('B-9 edge: parseCard / parseCards', () => {
@@ -32,7 +32,7 @@ describe('B-9 edge: parseCard / parseCards', () => {
   it('odd length keeps the whole input as the token', () => expect(msg(() => parseCards('Ah7d2'))).toBe('Lá bài không hợp lệ: Ah7d2'));
   it('a bad card in a list names that card', () => expect(msg(() => parseCards('Ah Xx 2c'))).toBe('Lá bài không hợp lệ: Xx'));
   it('suit symbols are rejected in Vietnamese and keep the token', () => expect(msg(() => parseCards('A♠K♥'))).toBe('Lá bài không hợp lệ: A♠'));
-  it('case-insensitive duplicate (As / AS) → "Lá bài bị trùng"', () => expect(msg(() => parseCards('As,AS'))).toBe('Lá bài bị trùng'));
+  it('case-insensitive duplicate (As / AS) → "Lá bài bị trùng: As"', () => expect(msg(() => parseCards('As,AS'))).toBe('Lá bài bị trùng: As'));
   it('separators only → no cards, no error', () => expect(parseCards(' , ,')).toEqual([]));
 });
 

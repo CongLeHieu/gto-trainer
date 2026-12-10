@@ -206,6 +206,20 @@ export function IcmTab() {
     (delRefs.current[Math.min(i, form.rows.length - 1)] ?? addRef.current)?.focus();
   }, [form.rows.length]);
 
+  // The "Kéo ngang" hint only while the seat table really overflows its box (QA UX-1 R-8).
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const check = () => setOverflow(box.scrollWidth > box.clientWidth + 1);
+    const ro = new ResizeObserver(check);
+    ro.observe(box);
+    if (box.firstElementChild) ro.observe(box.firstElementChild);
+    check();
+    return () => ro.disconnect();
+  }, []);
+
   const setRow = (i: number, patch: Partial<Row>) => setForm((f) => ({ ...f, rows: f.rows.map((r, k) => (k === i ? { ...r, ...patch } : r)) }));
   const addSeat = () => setForm((f) => ({ ...f, rows: [...f.rows, { stack: f.fieldAvg.text ? f.fieldAvg : { text: '1', unit: f.unit }, bounty: '1' }] }));
   const removeSeat = (i: number) => {
@@ -307,8 +321,8 @@ export function IcmTab() {
           </p>
         )}
 
-        <div className="scroll-x">
-          <table className="icm-table">
+        <div className="scroll-x" ref={scrollRef}>
+          <table className="icm-table icm-seats">
             <thead>
               <tr>
                 <th>Ghế (bạn)</th><th>Stack ({unitLabel})</th>{withBounty && <th>Bounty (× khởi điểm)</th>}
@@ -356,7 +370,7 @@ export function IcmTab() {
             </tbody>
           </table>
         </div>
-        <p className="muted small icm-scroll-hint">Kéo ngang để xem thêm cột →</p>
+        <p className={`muted small icm-scroll-hint${overflow ? ' icm-overflow' : ''}`}>Kéo ngang để xem thêm cột →</p>
         <div className="row">
           {form.rows.length < MAX_SEATS && <button ref={addRef} onClick={addSeat}>+ Ghế</button>}
           <span className="muted small icm-status" aria-live="polite">

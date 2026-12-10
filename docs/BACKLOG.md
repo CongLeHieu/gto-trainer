@@ -30,7 +30,8 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
     today under the new global focus rule.
 - **`bench/budgets.json`.**
   - Do not edit the one-line `_doc` (B-43 edits it too).
-  - Put the UX-1 reason in a new top-level key `"_doc_ux1"`. `bench/check.mjs` reads only `.budgets`.
+  - Put the UX-1 reason in a new top-level key `"_doc_ux1"`, placed after the `"budgets"` object (not next to `_doc`,
+    or the lines conflict; QA UX-1 R-4). `bench/check.mjs` reads only `.budgets`.
   - Change only the `bundle.index.css.*` (and, if needed, `bundle.DrillRun.js.*`) lines.
 - **Expected doc conflict.** This section sits right under "## Next", which B-43 rewrites, so `docs/BACKLOG.md` will
   conflict on merge. Resolve by keeping both: the B-43 spec, then this section. No other file is expected to conflict.

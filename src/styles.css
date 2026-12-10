@@ -62,7 +62,7 @@ table { border-collapse: collapse; margin-top: 8px; } td, th { padding: 3px 12px
 .settings-btn { font-size: 13px; }
 select { background: var(--bg); color: var(--text); border: 1px solid var(--border-input); border-radius: 6px; padding: 6px 8px; font: inherit; }
 .drawer-backdrop { position: fixed; inset: 0; background: #0009; z-index: 50; display: flex; justify-content: flex-end; }
-.drawer { width: min(440px, 100%); height: 100%; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); padding: 16px 20px 24px; }
+.drawer { width: min(440px, 100%); height: 100%; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); padding: 16px 20px 24px; scroll-padding-bottom: 96px; }
 .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 13px; color: var(--muted); flex: 1; min-width: 0; }
 .field select, .field input, .field textarea { color: var(--text); font-size: 14px; min-width: 0; }
 .field-row { display: flex; gap: 12px; }
@@ -172,16 +172,17 @@ button.dr-play-call { background: var(--act-call); border-color: var(--act-call)
 .dr-spot button.dr-chosen.dr-g-inaccuracy { outline-color: var(--warn); }
 .dr-spot button.dr-chosen.dr-g-mistake, .dr-spot button.dr-chosen.dr-g-blunder { outline-color: var(--bad); }
 .dr-best { font-weight: 700; }
+.dr-spot .dr-actions button:has(.dr-best) { opacity: 1; }
 @media (hover: none) and (pointer: coarse) { .kbd { display: none; } }
 @media (pointer: coarse) { .dr-actions button { min-height: 44px; min-width: 88px; } }
 .icm-seat { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .icm-scroll-hint { display: none; margin: 0; }
-.drawer-footer { position: sticky; bottom: 0; z-index: 1; background: var(--panel); border-top: 1px solid var(--border); padding: 12px 0; margin: 8px 0 -24px; }
+.drawer-footer { position: sticky; bottom: -24px; z-index: 1; background: var(--panel); border-top: 1px solid var(--border); padding: 12px 0; margin: 8px 0 -24px; }
 .drawer-close { min-width: 40px; min-height: 40px; font-size: 18px; }
 @media (max-width: 560px) {
-  .icm-table th, .icm-table td { padding: 4px; }
-  .icm-table .num-input { width: 4.5em; }
-  .icm-scroll-hint { display: block; }
+  .icm-seats th, .icm-seats td { padding: 4px; }
+  .icm-seats .num-input { width: 4.5em; }
+  .icm-scroll-hint.icm-overflow { display: block; }
   .dr-worst, .dr-worst tbody, .dr-worst tr { display: block; }
   .dr-worst thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .dr-worst tr { padding: 6px 0; border-bottom: 1px solid var(--border); }
