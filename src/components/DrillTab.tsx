@@ -21,7 +21,7 @@ import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
   appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeats, DrillSpot,
   drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
-  MAX_BB, mergeHistoryRows, MIN_BB, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, tableConfigErrors,
+  MAX_BB, mergeHistoryRows, MIN_BB, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, tableConfigErrors,
 } from '../lib/drill';
 import { hasSeatStacks } from '../lib/pushfoldMulti';
 import {
@@ -36,7 +36,7 @@ import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
 
 /** A solved spot at one node, before its hand is dealt; `replay`: the replayed mistake it rebuilds. */
-export interface Solved { spot: DrillSpot; r: DrillSolution[number]; replay?: ReplayItem }
+export interface Solved { spot: DrillSpot; r: DrillSolution[number] & { sat?: number }; replay?: ReplayItem }
 /**
  * A spot shown with its hand, dealt at `level` (null: Tự chọn or a replay); `pos`: a replay's number in its run and the
  * run size without the skipped items; `modes`: RNG / timebank of the hand; `roll`: the RNG roll (RNG mode only).
@@ -303,7 +303,8 @@ export function DrillTab({ user }: { user: User | null }) {
         <details className="dr-grading">
           <summary className="small">Cách chấm điểm</summary>
           <p className="muted small">
-            Bậc chấm (EV mất, bb; ICM quy ra bb theo giá trị một chip của chính bạn, nên áp lực bubble đã nằm trong EV): Correct &lt; {GRADE_LIMITS.correct}bb
+            Bậc chấm (EV mất, bb; ICM quy ra bb theo giá trị một chip của chính bạn, nên áp lực bubble đã nằm trong EV; satellite và stack gần như
+            chắc tiền: bb (theo giá trị chip trung bình của bạn), không quá stack của bạn): Correct &lt; {GRADE_LIMITS.correct}bb
             hoặc tay hỗn hợp, Inaccuracy &lt; {GRADE_LIMITS.inaccuracy}bb, Mistake &lt; {GRADE_LIMITS.mistake}bb, còn lại Blunder — như nhau ở mọi giai đoạn.
           </p>
           <p className="muted small">
@@ -393,6 +394,7 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   const stageRef = useRef<HTMLSelectElement>(null);
   const settingsStage = STAGE_LABELS[settings.stage];
   const bountyEvent = hasBounty(settings.eventType);
+  const sat = satelliteScenario(settings, draft) && !drillPko(draft); // PKO turns the drill event into a PKO one
   return (
     <details className="dr-config">
       {summary !== null ? (
@@ -401,7 +403,7 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       <summary className="small">
         {/* The stage note is shown once: here while closed, next to Giai đoạn while open (CSS). */}
         Cấu hình: {DRILL_STAGE_LABELS[draft.stage]}{note && <span className="dr-config-note">{` (${note === 'override' ? 'khác' : 'gần nhất với'} thiết lập giải: ${settingsStage})`}</span>}, {tableLabel(draft.tableSize)},
-        {' '}{draft.minBb}–{draft.maxBb}bb, {mode === 'icm' ? 'ICM' : 'chipEV'}{drillPko(draft) ? ', PKO' : ''}{errors.length ? ' (chưa hợp lệ)' : ''}
+        {' '}{draft.minBb}–{draft.maxBb}bb{sat && ' (satellite: theo kịch bản)'}, {mode === 'icm' ? 'ICM' : 'chipEV'}{drillPko(draft) ? ', PKO' : ''}{errors.length ? ' (chưa hợp lệ)' : ''}
       </summary>
       )}
       <div className="row">
@@ -445,6 +447,7 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
         </p>
       )}
       {summary === null && <>
+      {sat && <p className="muted small">Satellite bubble: stack theo kịch bản (an toàn 35% / quanh trung bình 35% / ngắn 30%), không theo khoảng stack.</p>}
       <div className="row">
         <label>Stack từ{' '}
           <input className="num-input" type="number" aria-label="Stack nhỏ nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={draft.minBb} onChange={(e) => set({ minBb: +e.target.value })} />

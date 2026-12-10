@@ -92,6 +92,9 @@ function settle(run: ReplayRun, item: ReplayItem, good?: boolean) {
   if (!run.left.size) endReplay(run, false);
 }
 
+/** A satellite scenario report carries the seat count (B-60: bounded unit, "% ghế"). */
+const withSat = (r: DrillSolution[number], spot: { sat?: number }): Solved['r'] => (spot.sat === undefined ? r : { ...r, sat: spot.sat });
+
 const sameNode = (a: StudyNode, b: StudyNode) => a.action === b.action && a.hero === b.hero && a.opener === b.opener;
 
 /**
@@ -107,9 +110,11 @@ async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solve
     if (g !== gen || signal.aborted) throw abortError();
     const level = levelStore.get().state.level;
     const spot = generateSpot(a.settings, levelConfig(a.config, level));
+    // Satellite scenario (B-60): its tables are built around a decision, so degenerate nodes are skipped.
     const rs = (await compute<DrillSolution>({
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: a.config.stacks === 'equal',
-    }, { signal, onProgress: progressOf(g) })).filter((r) => level !== 1 || level1Dealable(r));
+      ...(spot.sat === undefined ? {} : { skipDegenerate: true }),
+    }, { signal, onProgress: progressOf(g) })).map((r) => withSat(r, spot)).filter((r) => level !== 1 || level1Dealable(r));
     if (rs.length) return rs.map((r) => ({ spot, r }));
   }
   throw new DrillSetupError(NO_SPOT, true);
@@ -172,7 +177,7 @@ async function produce(a: Active, g: number, signal: AbortSignal): Promise<Solve
     const out: Solved[] = [];
     for (const it of group) {
       const r = rs.find((x) => sameNode(x.node, it.spot.candidates[0]));
-      if (r) out.push({ spot: it.spot, r, replay: it });
+      if (r) out.push({ spot: it.spot, r: withSat(r, it.spot), replay: it });
       else settle(run, it);
     }
     if (out.length) return out;

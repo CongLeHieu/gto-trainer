@@ -134,7 +134,9 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
                       <td><span className={`dr-grade dr-g-${r.grade}`}>{GRADE_LABELS[r.grade]}</span></td>
                       <td className="numc">
                         {r.ev_loss_bb.toFixed(2)}bb
-                        {r.ev_loss_icm !== null && <> ({(r.ev_loss_icm * 100).toFixed(4)}% {r.spot?.bounties ? 'quỹ thưởng' : 'pool'})</>}
+                        {r.ev_loss_icm !== null && (typeof r.spot?.sat === 'number'
+                          ? <> ({(r.ev_loss_icm * r.spot.sat * 100).toFixed(1)}% ghế)</>
+                          : <> ({(r.ev_loss_icm * 100).toFixed(4)}% {r.spot?.bounties ? 'quỹ thưởng' : 'pool'})</>)}
                       </td>
                     </tr>
                   );
