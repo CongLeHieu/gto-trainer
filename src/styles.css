@@ -52,6 +52,10 @@ input[type=range] { flex: 1; min-width: 120px; }
 .grow { flex: 1; min-width: 0; }
 .lbl { width: 48px; color: var(--muted); }
 .eq { width: 72px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+/* Equity bar (B-74): the track is always there, so a result causes no layout jump */
+.eq-row { row-gap: 4px; }
+.eq-track { flex: 0 0 calc(100% - 56px); height: 3px; margin-left: 56px; background: var(--cell); }
+.eq-bar { display: block; height: 100%; background: var(--accent); }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
 .narrow { max-width: 640px; }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -108,7 +112,9 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
   .icm-table .hero-radio { width: 32px; height: 32px; }
   .icm-table .seat-del { min-width: 40px; min-height: 40px; }
 }
-/* Nash chart (B-4): value per cell, colour by stack */
+/* Nash chart (B-4): value per cell, colour by stack; greyed placeholder before an on-demand chart (B-74) */
+.nc-placeholder { opacity: .45; }
+.nc-placeholder span { aspect-ratio: 1; display: grid; place-items: center; background: var(--cell); border-radius: 3px; color: var(--muted); font-size: clamp(7px, 1.4vw, 11px); }
 .nc-cell { flex-direction: column; gap: 0; padding: 0; border: none; color: var(--text); line-height: 1.05; cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); }
 .nc-cell .nc-hand { opacity: .85; font-weight: 500; }
 .nc-cell .nc-val { font-size: clamp(8px, 1.7vw, 13px); font-weight: 700; font-variant-numeric: tabular-nums; }

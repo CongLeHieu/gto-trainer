@@ -39,22 +39,28 @@ export function EquityTab() {
   // Any edit invalidates the shown result.
   const invalidate = () => { version.current++; setRes(null); };
   const editInputs = (next: string[]) => { setInputs(next); invalidate(); };
-  const eqOf = (row: number) => {
+  /** Equity (0..1) of an input row; null for a row left out of the shown result (empty input). */
+  const eqOf = (row: number): number | null => {
     const k = res ? res.rows.indexOf(row) : -1;
-    return res && k >= 0 ? (res.r.equity[k] * 100).toFixed(1) + '%' : '';
+    return res && k >= 0 ? res.r.equity[k] : null;
   };
 
   return (
     <div className="panel narrow">
       <p className="muted small">Mỗi người chơi: bài cụ thể (<code>AsKs</code>) hoặc range (<code>TT+, AQs+, AKo</code>). Monte Carlo 100k mẫu.</p>
-      {inputs.map((v, i) => (
-        <div className="row" key={i}>
-          <label className="lbl">P{i + 1}</label>
-          <input className="grow" value={v} onChange={(e) => editInputs(inputs.map((x, j) => (j === i ? e.target.value : x)))} />
-          <span className="eq">{eqOf(i)}</span>
-          {inputs.length > 2 && <button className="link danger" onClick={() => editInputs(inputs.filter((_, j) => j !== i))}>×</button>}
-        </div>
-      ))}
+      {inputs.map((v, i) => {
+        const eq = eqOf(i);
+        return (
+          <div className="row eq-row" key={i}>
+            <label className="lbl">P{i + 1}</label>
+            <input className="grow" value={v} onChange={(e) => editInputs(inputs.map((x, j) => (j === i ? e.target.value : x)))} />
+            {/* "—" until a result exists (B-74); a row left out of the result (empty input) stays blank. */}
+            <span className="eq">{eq !== null ? (eq * 100).toFixed(1) + '%' : res ? '' : '—'}</span>
+            {inputs.length > 2 && <button className="link danger" onClick={() => editInputs(inputs.filter((_, j) => j !== i))}>×</button>}
+            <span className="eq-track" aria-hidden="true">{eq !== null && <span className="eq-bar" style={{ width: `${eq * 100}%` }} />}</span>
+          </div>
+        );
+      })}
       <div className="row">
         <label className="lbl">Board</label>
         <input className="grow" placeholder="Ah7d2c" value={board} onChange={(e) => { setBoard(e.target.value); invalidate(); }} />
@@ -63,6 +69,7 @@ export function EquityTab() {
         {inputs.length < 6 && <button onClick={() => editInputs([...inputs, ''])}>+ Người chơi</button>}
         <button className="primary" disabled={busy} onClick={run}>{busy ? 'Đang tính…' : 'Tính equity'}</button>
       </div>
+      {!res && !err && <p className="muted small eq-hint">Nhập bài / range rồi bấm Tính equity</p>}
       <div aria-live="polite">
         {err && <p className="error">{err}</p>}
         {res && <p className="sr-only">Equity: {res.rows.map((row, k) => `P${row + 1} ${(res.r.equity[k] * 100).toFixed(1)}%`).join(' · ')}</p>}

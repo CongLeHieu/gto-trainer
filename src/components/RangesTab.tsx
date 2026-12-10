@@ -11,7 +11,7 @@ export function RangesTab({ user }: { user: User | null }) {
   const [brush, setBrush] = useState(1);
   const [text, setText] = useState('');
   const [err, setErr] = useState('');
-  const [saved, setSaved] = useState<SavedRange[]>([]);
+  const [saved, setSaved] = useState<SavedRange[] | null>(null); // null until the list has loaded
   const [name, setName] = useState('');
 
   const refresh = () => user && listRanges().then(setSaved).catch((e) => setErr(e.message));
@@ -52,10 +52,11 @@ export function RangesTab({ user }: { user: User | null }) {
           <>
             <div className="row">
               <input placeholder="Tên range" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-              <button disabled={!name} onClick={() => saveRange(name, range).then(() => { setName(''); refresh(); }).catch((e) => setErr(e.message))}>Lưu</button>
+              <button disabled={!name} title={name ? undefined : 'Nhập tên range để lưu'} onClick={() => saveRange(name, range).then(() => { setName(''); refresh(); }).catch((e) => setErr(e.message))}>Lưu</button>
             </div>
+            {saved?.length === 0 && <p className="muted small">Chưa có range đã lưu</p>}
             <ul className="list">
-              {saved.map((s) => (
+              {saved?.map((s) => (
                 <li key={s.id}>
                   <button className="link" onClick={() => setRange(s.data)}>{s.name}</button>
                   <span className="muted small"> {rangePercent(s.data).toFixed(1)}%</span>
