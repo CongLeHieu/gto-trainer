@@ -1,0 +1,409 @@
+// B-43 (P3-1b): the shipped preflop grid (docs/PREFLOP.md §8) — lookup, canonical sub-games, file format, staleness,
+// determinism, shipped ≡ fresh solve, best-response fill, profile evaluation, loader behaviour, texts, invariants.
+// Reads the committed files in public/preflop/<gridId>/ (no solving except where an AC asks for a fresh solve).
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { RARE_NODE } from '../src/lib/chips';
+import { HAND_BY_LABEL, rangeWeight } from '../src/lib/hands';
+import {
+  evaluatePreflopProfile, PREFLOP_SEAT_NODES, PREFLOP_TARGET, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopProfile,
+  PreflopSeatNode, preflopKey, REALIZATION, solvePreflopOpener,
+} from '../src/lib/preflop';
+import { canonicalPreflop, decodeOpener, onPreflopGridFamily, PF_GRID, preflopGridRef, PreflopGridFile, remapOpenerResult } from '../src/lib/preflopGrid';
+import {
+  buildGridFile, gridBandFailures, gridFileSpecs, gridIdOf, PREFLOP_BUILD_CAP, PREFLOP_BUILD_TARGET, preflopFingerprint, servedOpeners, pctOfRows,
+} from '../src/lib/preflopGridBuild';
+import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
+import { preflopService } from '../src/lib/preflopService';
+import { gridFooterText, gridNoteText, nearestGridStack, otherStack, PF_QUICK_STACKS } from '../src/lib/preflopStudy';
+import { m } from './helpers';
+
+const ROOT = new URL('../public/preflop/', import.meta.url);
+const DIR = new URL(`${PREFLOP_GRID_ID}/`, ROOT);
+const text = (name: string) => readFileSync(new URL(`${name}.json`, DIR), 'utf8');
+const SPECS = gridFileSpecs();
+const FILES = new Map<string, unknown>(SPECS.map((s) => [s.name, JSON.parse(text(s.name))]));
+const file = (name: string) => FILES.get(name) as PreflopGridFile;
+
+const BB = { type: 'bb' as const, amount: 1 }, NONE = { type: 'none' as const, amount: 0 }, CL = { type: 'classic' as const, amount: 0.125 };
+const game = (n: number, stackBb: number, ante: PreflopGame['ante'] = BB, openBb = 2, extra: Partial<PreflopGame> = {}): PreflopGame => ({ n, stackBb, ante, openBb, ...extra });
+const idx = (l: string) => HAND_BY_LABEL.get(l)!.index;
+
+/** A service whose fetch reads the committed files (the worker's path, minus the network); counts the loads. */
+function fsService(over: { fetchFile?: (name: string) => Promise<unknown>; saveData?: () => boolean; warn?: (s: string) => void } = {}) {
+  const fetched: string[] = [];
+  const fetchFile = over.fetchFile ?? (async (name: string) => { fetched.push(name); return JSON.parse(text(name)); });
+  return { svc: preflopService({ m, fetchFile, saveData: over.saveData, warn: over.warn ?? (() => undefined) }), fetched };
+}
+
+describe('AC 1: preflopGridRef — a file ref exactly for the grid settings', () => {
+  it('every grid table × ante × open × stack × opener has a ref to a shipped file (ring: 9-max opener k + 9 − n)', () => {
+    let count = 0;
+    for (const n of PF_GRID.tables) for (const a of PF_GRID.antes) for (const o of PF_GRID.opens) for (const S of PF_GRID.stacks) {
+      const g = game(n, S, { type: a.type, amount: a.amount }, o);
+      expect(onPreflopGridFamily(g)).toBe(true);
+      for (let k = 0; k <= n - 2; k++) {
+        const ref = preflopGridRef(g, k)!;
+        expect(FILES.has(ref.file)).toBe(true);
+        const ring = n >= 3 && a.type !== 'classic';
+        expect(ref.shift).toBe(ring ? 9 - n : 0);
+        expect(ref.kFile).toBe(k + ref.shift);
+        expect(ref.file).toBe(`pf-${a.tag}-${n === 2 ? 'hu' : ring ? 'ring' : `${n}max`}-o${o}-s${S}`);
+        count++;
+      }
+    }
+    expect(count).toBe(7 * 3 * 3 * (8 + 7 + 6 + 5 + 1));
+  });
+  it('null for anything else', () => {
+    const base = game(8, 25);
+    expect(preflopGridRef(base, 5)).not.toBeNull();
+    expect(preflopGridRef({ ...base, realization: { gamma: REALIZATION.gamma } }, 5)).not.toBeNull(); // same constant: no override
+    for (const g of [
+      { ...base, ante: { type: 'bb' as const, amount: 1.25 } }, { ...base, ante: { type: 'classic' as const, amount: 0.1 } }, { ...base, openBb: 2.3 },
+      { ...base, stackBb: 27 }, { ...base, flats: 'all' as const }, { ...base, allowRaise: false }, { ...base, realization: { gamma: 2 } },
+    ]) expect(preflopGridRef(g, 5)).toBeNull();
+    for (const k of [-1, 7, 1.5]) expect(preflopGridRef(base, k)).toBeNull();
+  });
+  it('the grid stacks are the quick stack buttons', () => expect(PF_GRID.stacks).toEqual(PF_QUICK_STACKS));
+});
+
+/** Largest |Δfreq| over the rows `stored(key, j, h)` and |ΔEV| at the Study nodes where fresh plays the action ≥ 5%. */
+function compare(served: PreflopOpenerResult, fresh: PreflopOpenerResult, stored: (key: 'open' | PreflopSeatNode, j: number, h: number) => boolean) {
+  let freq = 0, ev = 0;
+  const one = (key: 'open' | PreflopSeatNode, j: number, a: PreflopNodeSolution | null, b: PreflopNodeSolution | null) => {
+    expect(a === null).toBe(b === null);
+    if (!a || !b) return;
+    expect(a.actions).toEqual(b.actions);
+    const study = key === 'open' || key === 'vsRaise' || key === 'vsJam';
+    // Facing nodes the Study view shows (the opener raises / jams ≥ RARE_NODE of hands; else "tình huống hiếm" and no
+    // grid): below that the conditional EVs rest on a range of a few 0.5% steps, or on no range at all.
+    const act = served.open.actions.indexOf(key === 'vsJam' ? 'allin' : 'raise');
+    const openerFreq = key === 'open' ? 1 : Math.min(rangeWeight(served.open.freq[act]), rangeWeight(fresh.open.freq[act]));
+    const shown = openerFreq >= RARE_NODE;
+    for (let x = 0; x < a.actions.length; x++) {
+      for (let h = 0; h < 169; h++) {
+        if (stored(key, j, h)) freq = Math.max(freq, Math.abs(a.freq[x][h] - b.freq[x][h]));
+        if (study && shown && b.freq[x][h] >= 0.05) ev = Math.max(ev, Math.abs(a.ev[x][h] - b.ev[x][h]));
+      }
+    }
+  };
+  one('open', served.k, served.open, fresh.open);
+  for (const key of PREFLOP_SEAT_NODES) for (let j = 0; j < served.n; j++) one(key, j, served[key][j], fresh[key][j]);
+  return { freq, ev };
+}
+
+/** Served (grid) vs fresh solve at the build target / cap, with the stored rows of the shipped file. */
+async function servedVsFresh(g: PreflopGame, k: number) {
+  const { svc } = fsService();
+  const served = await svc.get(g, k);
+  expect(served.source).toBe('grid');
+  const ref = preflopGridRef(g, k)!;
+  const d = decodeOpener(file(ref.file), ref.kFile);
+  const fresh = solvePreflopOpener(m, g, k, { target: PREFLOP_BUILD_TARGET, maxIterations: PREFLOP_BUILD_CAP });
+  const d2 = compare(served, fresh, (key, j, h) => key === 'open' || !d.unreached[key][j + ref.shift]?.[h]);
+  return { served, fresh, ...d2 };
+}
+
+describe('AC 2 / AC 7: shipped ≡ fresh solve (frequencies ± 0.005 on stored rows, Study EVs ± 0.05bb, decoded ≤ 0.002)', () => {
+  it('canonical remap is exact: a 9-max ring sub-game served to 6 / 8-max equals the direct n-max solve (1e-9)', () => {
+    for (const ante of [BB, NONE]) {
+      for (const [n, k] of [[6, 0], [8, 4]]) {
+        const g = game(n, 30, ante);
+        const c = canonicalPreflop(g, k);
+        expect(c.game.n).toBe(9);
+        expect(c.k).toBe(k + 9 - n);
+        const via = remapOpenerResult(solvePreflopOpener(m, c.game, c.k, { target: 0, maxIterations: 40 }), n);
+        const direct = solvePreflopOpener(m, g, k, { target: 0, maxIterations: 40 });
+        expect(via.labels).toEqual(direct.labels);
+        expect(via.k).toBe(k);
+        const d = compare(via, direct, () => true);
+        expect(d.freq).toBeLessThanOrEqual(1e-9);
+        expect(Math.abs(via.exploitability - direct.exploitability)).toBeLessThanOrEqual(1e-9);
+      }
+    }
+  }, 30000);
+  it('classic antes and HU are never canonicalized', () => {
+    for (const g of [game(6, 25, CL), game(8, 40, CL), game(2, 25, BB), game(2, 25, NONE), game(9, 25, BB)]) {
+      const c = canonicalPreflop(g, 0);
+      expect(c).toEqual({ game: g, k: 0, shift: 0 });
+    }
+  });
+  const cases: [string, PreflopGame, number][] = [
+    ['6-max BB ante 25bb open 2 UTG (via ring)', game(6, 25, BB), 0],
+    ['9-max none 15bb open 2 UTG (ring b = 8)', game(9, 15, NONE), 0],
+    ['8-max classic 60bb open 2.2 BTN', game(8, 60, CL, 2.2), 5],
+    ['HU none 40bb open 2.5', game(2, 40, NONE, 2.5), 0],
+    ['8-max no ante 40bb open 2 HJ (via ring)', game(8, 40, NONE), 3],
+  ];
+  for (const [label, g, k] of cases) {
+    it(label, async () => {
+      const { served, freq, ev } = await servedVsFresh(g, k);
+      expect(served.n).toBe(g.n);
+      expect(served.k).toBe(k);
+      expect(freq).toBeLessThanOrEqual(0.005);
+      expect(ev).toBeLessThanOrEqual(0.05);
+      expect(served.exploitability).toBeLessThanOrEqual(PREFLOP_TARGET);
+    }, 30000);
+  }
+});
+
+describe('AC 3: the worker LRU uses the canonical key', () => {
+  it('9-max LJ and 6-max UTG (same ante / open / stack) share one key; classic does not', () => {
+    const key = (g: PreflopGame, k: number) => { const c = canonicalPreflop(g, k); return preflopKey(c.game, c.k); };
+    for (const ante of [BB, NONE, { type: 'bb' as const, amount: 1.5 }]) expect(key(game(6, 27, ante, 2.3), 0)).toBe(key(game(9, 27, ante, 2.3), 3));
+    expect(key(game(6, 25, CL), 0)).not.toBe(key(game(9, 25, CL), 3));
+  });
+  it('grid: after loading 9-max LJ, a 6-max UTG request is a cache hit (no fetch)', async () => {
+    const { svc, fetched } = fsService({ saveData: () => true });
+    const a = await svc.get(game(9, 25), 3);
+    expect(a.cached).toBe(false);
+    const b = await svc.get(game(6, 25), 0);
+    expect(b.cached).toBe(true);
+    expect(fetched).toEqual(['pf-bb1-ring-o2-s25']);
+    expect(b.labels[b.k]).toBe('UTG');
+    expect(b.vsRaise.length).toBe(6);
+    expect(Array.from(b.open.freq[1])).toEqual(Array.from(a.open.freq[1]));
+  });
+  it('on demand (off grid, open 2.3): after solving 9-max LJ, 6-max UTG is a cache hit', async () => {
+    const { svc, fetched } = fsService();
+    const a = await svc.get(game(9, 20, BB, 2.3), 3);
+    expect([a.source, a.cached, a.gridNote]).toEqual(['solve', false, undefined]);
+    const b = await svc.get(game(6, 20, BB, 2.3), 0);
+    expect([b.source, b.cached]).toEqual(['solve', true]);
+    expect(b.equities.vsRaise.length).toBe(6);
+    expect(fetched).toEqual([]);
+  }, 30000);
+});
+
+describe('AC 4: every committed file', () => {
+  it('public/preflop/ holds exactly one directory (the gridId) with the 189 expected names', () => {
+    expect(readdirSync(ROOT)).toEqual([PREFLOP_GRID_ID]);
+    expect(SPECS.length).toBe(189);
+    expect(readdirSync(DIR).sort()).toEqual(SPECS.map((s) => `${s.name}.json`).sort());
+  });
+  it('parses against the schema; one opener per k; build bounds; data consumed exactly; rows sum to 200 units', () => {
+    let bad = 0, checked = 0;
+    for (const s of SPECS) {
+      const raw = text(s.name);
+      const f = file(s.name);
+      expect(JSON.stringify(f) + '\n').toBe(raw); // compact, fixed key order
+      expect(Object.keys(f)).toEqual(['format', 'gridId', 'solver', 'game', 'openers']);
+      expect(f.format).toBe(1);
+      expect(f.gridId).toBe(PREFLOP_GRID_ID);
+      expect(f.solver).toEqual({ fingerprint: f.solver.fingerprint, realization: REALIZATION, flats: 'bb', buildTarget: 0.001, quant: 200 });
+      expect(f.solver.fingerprint).toMatch(/^[0-9a-f]{16}$/);
+      expect(f.game).toEqual({ n: s.game.n, stackBb: s.game.stackBb, ante: s.game.ante, openBb: s.game.openBb });
+      expect(f.openers.map((o) => o.k)).toEqual(s.openers);
+      for (const o of f.openers) {
+        expect(Object.keys(o)).toEqual(['k', 'iterations', 'exploitability', 'decodedExploitability', 'data']);
+        expect(o.exploitability).toBeLessThanOrEqual(0.001);
+        expect(o.decodedExploitability).toBeLessThanOrEqual(0.002);
+        expect(o.iterations).toBeLessThan(4000);
+        const d = decodeOpener(f, o.k); // throws on leftover / missing bytes
+        const rows = (rs: ArrayLike<number>[], mask: Uint8Array | null) => {
+          for (let h = 0; h < 169; h++) {
+            let units = 0;
+            for (const r of rs) units += Math.round(r[h] * 200);
+            if (units !== (mask?.[h] ? 0 : 200)) bad++;
+            checked++;
+          }
+        };
+        rows(d.profile.open, null);
+        for (const key of PREFLOP_SEAT_NODES) d.profile[key].forEach((r, j) => r && rows(r, d.unreached[key][j]));
+      }
+    }
+    expect(bad).toBe(0);
+    expect(checked).toBeGreaterThan(945 * 169 * 5);
+  }, 60000);
+});
+
+describe('AC 5: staleness', () => {
+  it('the solver fingerprint / gridId equal PREFLOP_GRID_ID', () => {
+    const id = gridIdOf(preflopFingerprint(m));
+    expect(id, 'Solver / model changed: run `npm run build:preflop` (≈ 2–5 min, 4 jobs) and commit public/preflop/ + src/lib/preflopGridId.ts').toBe(PREFLOP_GRID_ID);
+    expect(file(SPECS[0].name).solver.fingerprint).toBe(preflopFingerprint(m));
+  });
+  const name = 'pf-none-hu-o2-s25';
+  const doctored: [string, (f: PreflopGridFile) => void][] = [
+    ['wrong gridId', (f) => { f.gridId = 'ffffffffff'; }],
+    ['wrong format', (f) => { f.format = 2; }],
+    ['data one byte longer', (f) => { f.openers[0].data += 'AA=='; }],
+    ['data shorter', (f) => { f.openers[0].data = f.openers[0].data.slice(0, -8); }],
+  ];
+  for (const [label, doctor] of doctored) {
+    it(`${label}: the loader rejects the file and the request solves with gridNote 'stale'`, async () => {
+      const f = structuredClone(file(name));
+      doctor(f);
+      expect(() => decodeOpener(f, 0)).toThrow();
+      const warn = vi.fn();
+      const { svc } = fsService({ fetchFile: async () => f, warn });
+      const r = await svc.get(game(2, 25, NONE), 0);
+      expect([r.source, r.gridNote]).toEqual(['solve', 'stale']);
+      expect(warn).toHaveBeenCalledOnce();
+    }, 20000);
+  }
+});
+
+describe('AC 6: determinism', () => {
+  it('the three HU files of (open 2, 25bb) built twice in-process are identical and equal the committed files', () => {
+    const fp = preflopFingerprint(m);
+    for (const s of SPECS.filter((x) => x.game.n === 2 && x.game.openBb === 2 && x.game.stackBb === 25)) {
+      const a = buildGridFile(m, s, PREFLOP_GRID_ID, fp);
+      const b = buildGridFile(m, s, PREFLOP_GRID_ID, fp);
+      expect(a).toBe(b);
+      expect(a).toBe(text(s.name));
+    }
+  }, 30000);
+});
+
+describe('AC 8: reach-sparse best-response fill', () => {
+  // 9-max 40bb BB ante UTG: many unstored vs-3-bet / vs-4-bet rows.
+  const ref = preflopGridRef(game(9, 40), 0)!;
+  const d = decodeOpener(file(ref.file), ref.kFile);
+  const meta = { iterations: d.iterations, target: d.target };
+  const br = evaluatePreflopProfile(m, d.game, d.k, d.profile, d.unreached, meta);
+  // The same profile with every unstored row set to pure fold, evaluated as given.
+  const foldProfile = { open: d.profile.open } as PreflopProfile;
+  for (const key of PREFLOP_SEAT_NODES) {
+    foldProfile[key] = d.profile[key].map((rows, j) => rows && rows.map((r, a) => Float64Array.from(r as Float64Array, (x, h) => (d.unreached[key][j]?.[h] ? (a === 0 ? 1 : 0) : x))));
+  }
+  const fold = evaluatePreflopProfile(m, d.game, d.k, foldProfile, null, meta);
+  const nodes = (r: PreflopOpenerResult) => [['open', r.k, r.open] as const, ...PREFLOP_SEAT_NODES.flatMap((key) => r[key].map((s, j) => [key, j, s] as const))];
+  it('there are unstored rows to fill', () => {
+    const n = PREFLOP_SEAT_NODES.reduce((a, key) => a + d.unreached[key].reduce((b, mk) => b + (mk ? mk.reduce((c, x) => c + x, 0) : 0), 0), 0);
+    expect(n).toBeGreaterThan(500);
+  });
+  it('no unstored row changes the EV of an action a reached class takes (vs the pure-fold fill, 1e-9)', () => {
+    let checked = 0;
+    nodes(br).forEach(([key, j, s], i) => {
+      const f = nodes(fold)[i][2];
+      if (!s || !f) return;
+      for (let a = 0; a < s.actions.length; a++) {
+        for (let h = 0; h < 169; h++) {
+          if (key !== 'open' && d.unreached[key][j]?.[h]) continue;
+          if (!(s.freq[a][h] > 0)) continue;
+          expect(Math.abs(s.ev[a][h] - f.ev[a][h])).toBeLessThanOrEqual(1e-9);
+          checked++;
+        }
+      }
+    });
+    expect(checked).toBeGreaterThan(2000);
+  });
+  it('a filled row is pure; an untaken action is worth at least its value under the fold fill', () => {
+    let filled = 0, untaken = 0;
+    nodes(br).forEach(([key, j, s], i) => {
+      const f = nodes(fold)[i][2];
+      if (!s || !f) return;
+      for (let h = 0; h < 169; h++) {
+        if (key !== 'open' && d.unreached[key][j]?.[h]) {
+          const row = s.freq.map((x) => x[h]);
+          expect(row.filter((x) => x === 1).length).toBe(1);
+          expect(row.filter((x) => x === 0).length).toBe(row.length - 1);
+          filled++;
+        }
+        for (let a = 0; a < s.actions.length; a++) {
+          if (s.freq[a][h] === 0) { expect(s.ev[a][h]).toBeGreaterThanOrEqual(f.ev[a][h] - 1e-9); untaken++; }
+        }
+      }
+    });
+    expect(filled).toBeGreaterThan(500);
+    expect(untaken).toBeGreaterThan(1000);
+    expect(br.exploitability).toBeLessThanOrEqual(PREFLOP_TARGET);
+  });
+});
+
+describe('AC 9: evaluatePreflopProfile = the solver on its own unrounded profile', () => {
+  for (const [label, g, k] of [['8-max 25bb UTG', game(8, 25), 0], ['HU 40bb', game(2, 40), 0], ['6-max 30bb classic CO', game(6, 30, CL, 2.2), 2]] as const) {
+    it(label, () => {
+      const r = solvePreflopOpener(m, g, k);
+      const profile = { open: r.open.freq } as PreflopProfile;
+      for (const key of PREFLOP_SEAT_NODES) profile[key] = r[key].map((s) => s && s.freq);
+      const e = evaluatePreflopProfile(m, g, k, profile, null, { iterations: r.iterations, target: r.target });
+      expect(Math.abs(e.exploitability - r.exploitability)).toBeLessThanOrEqual(1e-12);
+      expect([e.iterations, e.target]).toEqual([r.iterations, r.target]);
+      const nodes = (x: PreflopOpenerResult) => [x.open, ...PREFLOP_SEAT_NODES.flatMap((key) => x[key])];
+      const ra = nodes(r), ea = nodes(e);
+      ra.forEach((s, i) => {
+        expect(ea[i] === null).toBe(s === null);
+        s?.ev.forEach((row, a) => row.forEach((v, h) => expect(Math.abs(ea[i]!.ev[a][h] - v)).toBeLessThanOrEqual(1e-9)));
+      });
+    }, 20000);
+  }
+});
+
+describe('AC 10: loader behaviour (mocked fetch)', () => {
+  it("a grid answer: source 'grid', iterations from the header, the decoded exploitability", async () => {
+    const { svc, fetched } = fsService({ saveData: () => true });
+    const r = await svc.get(game(8, 25), 5);
+    const f = file('pf-bb1-ring-o2-s25');
+    const o = f.openers.find((x) => x.k === 6)!;
+    expect([r.source, r.cached, r.gridNote]).toEqual(['grid', false, undefined]);
+    expect(r.iterations).toBe(o.iterations);
+    expect(r.target).toBe(0.001);
+    expect(Math.abs(r.exploitability - o.decodedExploitability)).toBeLessThanOrEqual(1e-6);
+    expect(r.labels[r.k]).toBe('BTN');
+    expect(fetched).toEqual(['pf-bb1-ring-o2-s25']);
+  });
+  for (const [label, fail] of [['404', async () => { throw new Error('HTTP 404'); }], ['network error', async () => { throw new TypeError('Failed to fetch'); }]] as const) {
+    it(`${label}: solves with gridNote 'fetch'; the failed fetch is not cached (the next request fetches again)`, async () => {
+      let calls = 0;
+      const { svc } = fsService({ fetchFile: async (name) => (++calls === 1 ? fail() : JSON.parse(text(name))), saveData: () => true });
+      const a = await svc.get(game(6, 15, CL), 3);
+      expect([a.source, a.gridNote]).toEqual(['solve', 'fetch']);
+      const b = await svc.get(game(6, 15, CL), 4); // same file, another opener
+      expect(calls).toBe(2);
+      expect([b.source, b.gridNote]).toEqual(['grid', undefined]);
+    }, 20000);
+  }
+  it('prefetch: the other 6 stacks of the family, one after another; skipped with saveData', async () => {
+    const { svc, fetched } = fsService({ saveData: () => false });
+    await svc.get(game(7, 40, CL, 2.5), 2);
+    await svc.prefetched();
+    expect(fetched).toEqual([40, 15, 20, 25, 30, 50, 60].map((s) => `pf-cl0.125-7max-o2.5-s${s}`));
+    const t0 = fetched.length;
+    const r = await svc.get(game(7, 20, CL, 2.5), 2); // prefetched: no new fetch
+    expect(r.source).toBe('grid');
+    expect(fetched.length).toBe(t0);
+    const s2 = fsService({ saveData: () => true });
+    await s2.svc.get(game(7, 40, CL, 2.5), 2);
+    await s2.svc.prefetched();
+    expect(s2.fetched).toEqual(['pf-cl0.125-7max-o2.5-s40']);
+  }, 20000);
+});
+
+describe('AC 13 / UI helpers: texts of the grid', () => {
+  it('fallback notices (§8.5 copy)', () => {
+    expect(gridNoteText('fetch')).toBe('Không tải được dữ liệu tính sẵn (mạng?) — đã giải trực tiếp.');
+    expect(gridNoteText('stale')).toBe('Dữ liệu tính sẵn không khớp phiên bản solver — đã giải trực tiếp.');
+  });
+  it('grid footer', () => {
+    expect(gridFooterText(0.00071234, 'BTN', 310)).toBe('Dữ liệu tính sẵn · exploitability 0.0007 bb / lượt tới BTN (sau làm tròn) · giải trước 310 vòng lặp');
+  });
+  it('"Stack khác": whole 15–60 stacks off the grid only; the slider snaps to the nearest grid stack', () => {
+    expect([otherStack('27'), otherStack(' 59 '), otherStack('15')]).toEqual([27, 59, null]);
+    for (const s of ['', ' ', '14', '61', '27.5', 'abc', '25', '60']) expect(otherStack(s)).toBeNull();
+    expect([27, 28, 15, 17, 18, 35, 45, 55, 60].map((s) => PF_QUICK_STACKS[nearestGridStack(s)])).toEqual([25, 30, 15, 15, 20, 30, 40, 50, 60]);
+  });
+});
+
+describe('AC 15: universal invariants over all shipped files (open / vsRaise rows only)', () => {
+  const served = servedOpeners(FILES, PREFLOP_GRID_ID);
+  it('AA / KK RFI ≥ 99% from every position; 72o UTG ≤ 1%; RFI non-decreasing UTG → BTN (1 pt)', () => {
+    let families = 0;
+    for (const n of PF_GRID.tables) for (const a of PF_GRID.antes) for (const o of PF_GRID.opens) for (const S of PF_GRID.stacks) {
+      const g = game(n, S, { type: a.type, amount: a.amount }, o);
+      const os = Array.from({ length: n - 1 }, (_, k) => served(g, k));
+      for (const x of os) for (const l of ['AA', 'KK']) expect(1 - x.open[0][idx(l)]).toBeGreaterThanOrEqual(0.99);
+      if (n >= 3) {
+        expect(1 - os[0].open[0][idx('72o')]).toBeLessThanOrEqual(0.01);
+        const rfi = os.slice(0, n - 2).map((x) => 100 - pctOfRows(x.open[0]));
+        for (let k = 1; k < rfi.length; k++) expect(rfi[k], `${n}max ${a.tag} o${o} ${S}bb k=${k}`).toBeGreaterThanOrEqual(rfi[k - 1] - 1);
+      }
+      families++;
+    }
+    expect(families).toBe(5 * 3 * 3 * 7);
+  });
+  it('the §5.4 bands hold for BB ante 1bb open 2 at 25 / 40bb (8-max-equivalent openers)', () => {
+    expect(gridBandFailures(FILES, PREFLOP_GRID_ID)).toEqual([]);
+  });
+});
