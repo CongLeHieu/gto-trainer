@@ -28,6 +28,21 @@ export function parseCards(s: string): number[] {
 
 export const cardToString = (c: number) => RANKS[rankOf(c)] + SUITS[suitOf(c)];
 
+/**
+ * The first exact card held by two named owners, e.g. [['Board', board], ['P1', p1cards]]: throws
+ * "Board và P1 cùng có As" (QA UX-1 R-7). Duplicates inside one owner are parseCards' job.
+ */
+export function assertNoCardConflict(owners: [name: string, cards: readonly number[]][]): void {
+  const seen = new Map<number, string>();
+  for (const [name, cards] of owners) {
+    for (const c of cards) {
+      const o = seen.get(c);
+      if (o !== undefined && o !== name) throw new Error(`${o} và ${name} cùng có ${cardToString(c)}`);
+      seen.set(c, name);
+    }
+  }
+}
+
 /** Small fast PRNG (mulberry32) so simulations can be seeded / reproducible. */
 export function rng(seed = (Math.random() * 2 ** 32) >>> 0) {
   let a = seed >>> 0;

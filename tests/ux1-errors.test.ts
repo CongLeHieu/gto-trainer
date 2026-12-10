@@ -1,6 +1,6 @@
 // UX-1 / B-9 (U-11): every parse / equity error is Vietnamese and keeps the offending token.
 import { describe, expect, it } from 'vitest';
-import { parseCard, parseCards } from '../src/lib/cards';
+import { assertNoCardConflict, parseCard, parseCards } from '../src/lib/cards';
 import { parseRange } from '../src/lib/hands';
 import { calcEquity } from '../src/lib/equity';
 
@@ -20,6 +20,12 @@ describe('B-9: Vietnamese error messages', () => {
     expect(msg(() => parseCards('Ah7d7d'))).toBe('Lá bài bị trùng: 7d');
     expect(msg(() => parseCard('A'))).toBe('Lá bài không hợp lệ: A');
     expect(msg(() => parseCard(''))).toBe('Lá bài không hợp lệ: ');
+  });
+
+  it('cards: the same exact card in two places names both owners and the card (Equity tab, QA UX-1 R-7)', () => {
+    expect(msg(() => assertNoCardConflict([['Board', parseCards('As2d3c')], ['P1', parseCards('AsKs')]]))).toBe('Board và P1 cùng có As');
+    expect(msg(() => assertNoCardConflict([['Board', []], ['P1', parseCards('AsKs')], ['P3', parseCards('QdKs')]]))).toBe('P1 và P3 cùng có Ks');
+    expect(() => assertNoCardConflict([['Board', parseCards('2d3c4h')], ['P1', parseCards('AsKs')], ['P2', []], ['P3', parseCards('AhKh')]])).not.toThrow();
   });
 
   it('ranges: unparsable token, frequency, order, dash range ("Không biết tay" / "Hạng bài không hợp lệ" are guards the token regexes never reach)', () => {

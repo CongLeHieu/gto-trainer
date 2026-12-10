@@ -234,14 +234,16 @@ export function DrillTab({ user }: { user: User | null }) {
       const t = e.target as Element | null;
       if (keys.current.blocked || e.ctrlKey || e.metaKey || e.altKey || t?.closest?.(TEXT_ENTRY)) return;
       const s = store.get();
+      // Controls and disclosures (<summary>) keep their native Space / Enter: no scroll block, no next hand.
+      const native = !!t?.closest?.(`${CONTROL},summary`);
       // A hand is shown and focus is not on a control or a disclosure: Space never scrolls the page, before an answer or held down (QA R-2).
-      if (e.key === ' ' && s.cur && !t?.closest?.(`${CONTROL},summary`)) e.preventDefault();
+      if (e.key === ' ' && s.cur && !native) e.preventDefault();
       if (e.repeat) return;
       const k = e.key.toLowerCase();
       const node = s.cur?.r.node.action;
       if ((k === 's' && node === 'open') || (k === 'c' && node === 'call')) keys.current.act('play');
       else if (k === 'f') keys.current.act('fold');
-      else if ((e.key === ' ' || e.key === 'Enter') && !t?.closest?.(CONTROL) && s.answer) { e.preventDefault(); R?.next(); }
+      else if ((e.key === ' ' || e.key === 'Enter') && !native && s.answer) { e.preventDefault(); R?.next(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

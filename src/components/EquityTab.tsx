@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { compute } from '../lib/compute';
-import { cardToString, parseCards } from '../lib/cards';
+import { assertNoCardConflict, parseCards } from '../lib/cards';
 import { parseRange } from '../lib/hands';
 import type { EquityResult, Player } from '../lib/equity';
 
@@ -30,14 +30,7 @@ export function EquityTab() {
       const b = board.trim() ? parseCards(board) : [];
       if (b.length > 5) throw new Error('Board tối đa 5 lá');
       // The same exact card in two places: name both and the card (QA UX-1 R-7).
-      const owner = new Map<number, string>(b.map((c) => [c, 'Board']));
-      rows.forEach((row, k) => {
-        for (const c of players[k].cards ?? []) {
-          const o = owner.get(c);
-          if (o) throw new Error(`${o} và P${row + 1} cùng có ${cardToString(c)}`);
-          owner.set(c, `P${row + 1}`);
-        }
-      });
+      assertNoCardConflict([['Board', b], ...rows.map((row, k): [string, number[]] => [`P${row + 1}`, players[k].cards ?? []])]);
       const r = await compute<EquityResult>({ kind: 'equity', players, board: b, dead: [], samples: 100000 });
       if (v === version.current) setRes({ r, rows });
     } catch (e) { if (v === version.current) setErr((e as Error).message); setRes(null); }
