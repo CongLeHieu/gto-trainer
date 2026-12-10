@@ -6,6 +6,312 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 ## Next
 
+### Parallel package FIX-1 (fix/backlog-bugs-1)
+
+**Why now.** The user asked to fix every remaining known bug and then continue the plan. The bug, polish and chore items are
+split into two packages:
+- **FIX-1** runs now, in parallel with "Bàn của tôi" (feat/B-58-my-table). It touches no file that B-58 touches.
+- **FIX-2** runs right after B-58 merges and takes every bug item that shares files with B-58.
+
+Feature-sized items go to the feature packages, and product questions get a recommended default.
+
+**B-58 file set (FIX-1 must not edit these).**
+- **lib:** `drill.ts`, `drillTable.ts` (new), `drillReport.ts`, `drillExplain.ts`, `study.ts`, `worker.ts`,
+  `tournament.ts`, `pushfoldMulti.ts`.
+- **components:** `DrillTab.tsx`, `DrillTable.tsx` (new), `DrillRun.tsx`, `DrillFeedback.tsx`, `SessionReport.tsx`,
+  `MultiPushFold.tsx`, `SolverTab.tsx`, `StudyTab.tsx`, `IcmTab.tsx`, `TournamentSettingsDrawer.tsx`.
+- **tests:** `ta-edge`, `b6-fix`, the `drillPko` / `defaultDrillConfig` shape tests, and 4 new test files.
+- **QA:** `qa/scripts/smoke.cjs` (drill, push/fold and ICM sections), `ux1-tester.cjs`, `b58-tester.cjs` (new).
+- **bench:** `bench/budgets.json`.
+
+`docs/BACKLOG.md` is edited by both branches. Whichever merges second keeps both "## Next" sub-sections and both sets of
+Open / Done row changes; the conflict is text only.
+
+#### Classification of every open bug / polish / chore item
+
+Each row gives the package, a one-line fix approach and the files it touches. "B-58 file" means the item must wait for
+FIX-2.
+
+| ID | Package | Fix approach (one line) | Files |
+|---|---|---|---|
+| B-7 | **FIX-1** | `rangeToString`: a frequency that rounds to 0.00 at 2 decimals is written with 4 decimals (floor 0.0001), so it survives re-import | `lib/hands.ts`, tests |
+| B-8 | **FIX-1** | `parseFreq` accepts only plain decimals (`/^(\d+(\.\d*)?\|\.\d+)$/`, optional `%`): rejects `0x1`, `0b1`, `1e0`, `Infinity` | `lib/hands.ts`, tests |
+| B-10 | FIX-2 | `tsconfig.tests.json` (src + tests, `@types/node`) plus a `typecheck:tests` step in CI. Today 43 errors: 21 stale 3-arg `gradeOf` calls in drill tests, `node:fs` types, implicit any. It edits drill test files B-58 changes, and after B-58 it also gates B-58's 4 new test files | `tsconfig.tests.json`, `package.json`, `.github/workflows/ci.yml`, ~11 test files |
+| B-11 | **FIX-1** | `workerClient`: on `onerror` / `onmessageerror`, terminate and drop the worker (`stop()`) after failing pending requests, so the next request spawns a fresh one. Messages from a replaced worker are ignored | `lib/workerClient.ts`, tests |
+| B-16 | FIX-2 | Drawer: clearing the payout paste box reverts to the preset payouts (or shows "Dán bảng trả thưởng hoặc chọn preset"), so Save never keeps a stale custom table silently (B-58 file) | `TournamentSettingsDrawer.tsx` |
+| B-17 | FIX-2 | Payout preview shows `<0.01%` for a positive share below 0.005% (B-58 file) | `TournamentSettingsDrawer.tsx` (+ `lib/format.ts` helper) |
+| B-19 | **FIX-1** | `storedCharts` ignores keys of shipped setups, and `storeChart` neither stores nor keeps them (pruned on the next write). Shipped charts always win. Storage tests use a non-shipped ante | `lib/chartStorage.ts`, `lib/nashChart.ts` (`SHIPPED_KEYS`), `tests/b4-fix` / `b4-simplify` storage cases |
+| B-20 | FIX-2 | Study: when seats ≥ players left, show "ICM không áp dụng (mọi người đều có ghế)" and make `reportDiff` respect the EV-neutral band; the drawer warns. Re-check after B-60 | `lib/study.ts`, `StudyTab.tsx`, drawer |
+| B-21 | FIX-2 | Study call-node title uses the effective stack (min(hero, shover)) with per-seat stacks, and the hero stack in brackets | `lib/study.ts` (`nodeTitle`), `StudyTab.tsx` |
+| B-22 | Feature package "drill realism + speed" (with B-59) | Parallel ICM payoffs across the chart-worker pool, or a pre-solved spot pool in IndexedDB; bench a 1 s answer cadence | `worker.ts`, `drill.ts`, `DrillRun.tsx`, bench |
+| B-23 | FIX-2 (verify first) | Satellite stage where everyone left has a seat: blocked in the drill generator. B-60 may already remove it, so verify on B-58's `generateSpot` first | `lib/drill.ts` |
+| B-24 | Feature package (with B-59) | `drill_decisions` retention (newest 5k per user, SQL function + trigger), compact `spot`, modulepreload of the drill chunk. It ships with B-59's schema change (one migration) | `supabase/schema.sql`, `lib/db.ts`, `vite.config.ts` |
+| B-25 | Feature package (with B-22) | Shared-cache admission policy in the worker; merge the drill / study branches. Same code as B-22's worker change | `lib/worker.ts`, `compute.ts` |
+| B-32 | Feature package (with B-59) | Running aggregates, a per-level policy object, a replay queue, debounced storage. The policy object is what B-59's stage progression needs | `drill*.ts`, `DrillTab/DrillRun` |
+| B-63 | **FIX-1** | Preflop Study facing nodes: a UTG hero (settings or carried from RFI), which cannot face an open, becomes the BB instead of being clamped to UTG+1 vs UTG. The auto opener for "Gặp open all-in" is the SB when the hero is the BB. Plus the P3-1b P-6 footer copy | `lib/preflopStudy.ts`, `PreflopStudy.tsx`, tests, smoke (preflop section) |
+| B-64 | FIX-2 | ICM tab: show merged outside-table field groups as one row, "gộp (xấp xỉ)", so $EV stays monotone in stack (PC light) | `IcmTab.tsx` (B-58 file), `lib/icm.ts` |
+| B-65(b) | FIX-2 | The RNG "tay hỗn hợp" line only when the class is mixed (frequency in 10–90%) | `lib/drillExplain.ts`, `DrillFeedback.tsx` |
+| B-65(c) | FIX-2 | A timeout with 0.00bb loss is not listed among "lỗi nặng nhất" (filter `lossBb > EV_TIE_BB`). Also fix the T-5 flaky tb-tester case on a deterministic spot | `lib/drillReport.ts`, `SessionReport.tsx`, `qa/scripts/tb-tester.cjs` |
+| B-67 | **Needs product decision** | **Recommended default:** keep the code and move "Preflop RFI (cash, cũ)" and the Ranges 6-max 100bb cash presets behind one collapsed "Chế độ cũ (cash 100bb)" disclosure. Keep HU push/fold, relabelled "HU push/fold (không ante, tham khảo)". No deletion. Smoke keeps selecting the RFI button after opening the disclosure. Do it in FIX-2 if the user agrees | `TrainerTab.tsx`, `DrillTab.tsx`, `RangesTab.tsx`, `SolverTab.tsx`, smoke |
+| B-69 | FIX-2 | Study "Theo thiết lập": when the open-shove node moves the hero off the settings seat, say why ("BB không open-shove → SB") and show the effective stack (with B-21) | `lib/study.ts` (`settingsHeroLabel`), `StudyTab.tsx` |
+| B-70 | **FIX-1** | Header redesign: one-line scrollable tab strip, compact brand, ellipsised settings chip, login popover, status message that does not move the layout; mobile header ≤ 112px | `App.tsx`, `Auth.tsx`, `TournamentSettings.tsx` (button + status only), `styles.css` (header block) |
+| B-71 | FIX-2 | Copy pass (one term per concept; "Solve" → "Tính Nash" / "Giải"; session-report verbs; one "xấp xỉ" disclosure; tab names) with a QA selector sweep. "Solve" lives in `MultiPushFold`, `SolverTab`, `StudyTab` (B-58 files) and `PreflopStudy`; a partial rename would leave mixed copy, so it stays whole. Exception: the P-6 footer copy is in FIX-1 | many components + ~15 `qa/scripts` |
+| B-72 | Feature package UX-2 (with B-73 `HandGrid`) | Roving tabindex + arrow keys implemented once in the shared `HandGrid`. Doing it before B-73 means 4 grid implementations | all grid components |
+| B-74 | **Split: FIX-1 (a) / FIX-2 (b)** | (a) Equity rows show "—" plus an empty bar before computing; Ranges "Chưa có range đã lưu" and a title on the disabled "Lưu"; Nash chart greyed placeholder grid before "Tính chart". (b) Push/Fold multi + HU placeholder grids, drill empty-history CTA, `DrillModes` locked-toggle explanation | (a) `EquityTab.tsx`, `RangesTab.tsx`, `NashChart.tsx`, `styles.css`; (b) B-58 files |
+| Dependabot (9 stale branches) | **Close / delete branches (ops, no PR)** | The 4 `github_actions/*` bumps are already on main (`checkout@v7`, `setup-node@v7`, `upload-artifact@v7`, `codeql-action@v4`). The 5 `npm_and_yarn/*` branches are all **majors**: react 19, react-dom 19, typescript 7, vite 8, vitest 5. Config ignores majors, so these predate the rule and none is CI-safe. `npm outdated` shows no pending minor/patch update, so none goes in FIX-1. The orchestrator deletes the 9 branches (with the user's OK; there are no open PRs). Majors → B-76 / B-77 | — |
+| B-76 (new) | Chore package "toolchain majors" | vite 5→8, vitest 2→5, @vitejs/plugin-react 4→6, typescript 5→7 in one dedicated PR. `npm audit` (dev only) shows 6 findings: tinypool ×2 critical (via vitest), esbuild / vite moderate. `npm audit --omit=dev` = 0, so production is unaffected. Note: `npm run bench` / `build:preflop` call `node_modules/vite-node/vite-node.mjs`, which vitest 5 no longer brings, so switch to `npx vite-node` or `tsx` | `package.json`, lock, `vite.config.ts`, `bench/`, scripts |
+| B-77 (new) | Chore package (after B-76) | React 18→19 + @types, @vercel/analytics 2, @vercel/speed-insights 2; smoke + every tester re-run | `package.json`, lock, `VercelInsights.tsx`, possibly components |
+
+**Totals.** FIX-1: B-7, B-8, B-11, B-19, B-63 (+ P-6 copy), B-70, B-74(a). FIX-2: B-10, B-16, B-17, B-20, B-21, B-23,
+B-64, B-65(b, c) + T-5, B-69, B-71, B-74(b), and B-67 if approved. Feature packages: B-22, B-24, B-25, B-32 (with B-59);
+B-72 (with B-73); B-76, B-77 (toolchain). Closed: B-39, B-40.
+
+#### Scope
+
+| Item | What changes |
+|---|---|
+| B-7 + B-8 | Range string round-trip and strict frequency parsing (`lib/hands.ts`) |
+| B-11 | A dead worker is replaced instead of swallowing later requests (`lib/workerClient.ts`, also used by the chart pool) |
+| B-19 | Shipped Nash charts always beat a locally stored copy (`lib/chartStorage.ts`, `lib/nashChart.ts`) |
+| B-63 + P3-1b P-6 | Preflop Study facing-node defaults; footer copy "khi fold tới X" |
+| B-70 | Header / nav redesign (App, Auth, settings button status, header CSS) |
+| B-74(a) | Empty states in Equity, Ranges and on-demand Nash chart |
+
+Score order: B-70 (6, user-visible on every screen), B-63 (9), B-74a (6), then the low-score lib bugs. The lib bugs are
+cheap and carry regression tests, so they are all in.
+
+#### Acceptance criteria
+
+**B-7: export keeps small frequencies (`lib/hands.ts`)**
+1. `rangeToString` writes a class with frequency `f`:
+   - `f ≥ 0.999`: the label only (unchanged);
+   - else, if `f.toFixed(2)` is not `"0.00"`: `label:f.toFixed(2)` (unchanged, so existing tests and exports keep their
+     strings);
+   - else: `label:` + `max(f, 0.0001).toFixed(4)` with trailing zeros trimmed (`0.004` → `AA:0.004`, `0.00004` →
+     `AA:0.0001`).
+2. Round trip: for every `f` in `{0.00004, 0.004, 0.0049, 0.005, 0.25, 0.996}`, `parseRange(rangeToString(r))` keeps
+   the class non-zero. The value is within 0.005 absolute for `f ≥ 0.005` and within 0.0001 for smaller `f`.
+3. Update the `parseRange` doc comment ("2 decimals, 4 for frequencies below 0.005").
+
+**B-8: strict frequencies (`lib/hands.ts`)**
+4. `parseFreq` accepts only `digits[.digits]` or `.digits`, optionally followed by `%`. `0.5`, `.5`, `1`, `1.`, `50%`
+   and `12.5%` are valid. These throw the existing Vietnamese `badFrequency` error: `0x1`, `0b1`, `0o1`, `1e0`, `1e-1`,
+   `Infinity`, `+0.5`, `-0`, `0.5.5`, `%`, `50%%`.
+5. The range bounds are unchanged: `[0, 1]`, or `[0, 100]` with `%`. `AA:0` is still accepted (it clears the class, as
+   today).
+
+**B-11: dead worker (`lib/workerClient.ts`)**
+6. On `onerror` (and `onmessageerror`), the client rejects every pending request with the current message. It then
+   terminates the worker and sets it to `null`. The next `request` spawns a new worker (`spawn` is called again), and that
+   request settles.
+7. Events from a worker that has already been replaced (a late `onmessage` / `onerror` of the old instance) are
+   ignored. The handlers check `w === worker`.
+8. Abort behaviour (QA B-3 F-2) is unchanged: re-sending pending requests to a fresh worker after an abort still works
+   (existing tests stay green).
+
+**B-19: shipped charts win (`lib/chartStorage.ts`)**
+9. `nashChart.ts` exports `SHIPPED_KEYS: ReadonlySet<string>` (`chartKey` of each `SHIPPED_SETUPS`). `isShipped` uses
+   it.
+10. `storedCharts(store)(key)` returns `undefined` for a key in `SHIPPED_KEYS`, even when localStorage holds a valid
+    file for it.
+11. `storeChart(c)` for a shipped setup is a no-op. Any write drops shipped entries already in the list, so they no
+    longer count against `STORED_CHARTS`.
+12. `NashChart.tsx` needs no change (`st.charts[key] ?? stored(key)` now falls through to the shipped loader). The B-4
+    storage tests that stored a shipped setup are rewritten to use a non-shipped one (6-max, BB ante 0.5bb), plus the
+    new shipped-key cases.
+
+**B-63: Preflop Study defaults (`lib/preflopStudy.ts`, `PreflopStudy.tsx`)**
+13. **Facing nodes (`vsRaise`, `vsJam`).** A hero at position 0 (UTG never faces an open) becomes the **BB** (n − 1).
+    This applies whether the UTG hero comes from the settings (auto, `heroFromBb === null`) or was picked on the RFI node
+    and carried over. Today's clamp to "UTG+1 vs UTG" is the dogfood U-4 case, and it is gone. Any other hero is kept,
+    so the settings hero is still honoured: the default settings, hero seat 1 = BTN, still give BTN vs CO.
+14. **Auto opener (`openerFromBb === null`):**
+    - `vsRaise`: unchanged (`defaultOpener`: BB → BTN, else the seat before the hero).
+    - `vsJam` with the hero = BB: the **SB**.
+    - `vsJam` with any other hero: the seat before the hero (unchanged).
+    - Heads-up (n = 2): the opener is position 0, as today.
+15. **Hero note.** When the shown hero differs from the requested one, a muted note next to "Vị trí hero" says
+    `UTG không gặp open → BB`, built by a pure `facingHeroNote(...)` in `preflopStudy.ts`.
+16. **Fixtures (8-max BB ante, 25bb).**
+    - RFI with hero UTG picked, then "Gặp open raise" → title `BB vs BTN open 2bb — 25bb`.
+    - Then "Gặp open all-in" → BB vs SB. The SB jam range on the shipped grid is non-empty, so the "tình huống hiếm"
+      notice is not shown.
+    - Default settings (BTN hero) + "Gặp open raise" → BTN vs CO (unchanged).
+17. **P3-1b P-6 copy.** `gridFooterText` and the on-demand footer read `… bb / khi fold tới {opener} …` instead of
+    `/ lượt tới {opener}`. Update `tests/p3-grid.test.ts` (2 assertions), smoke line ~550, and the regexes in
+    `qa/scripts/p3-tester.cjs` / `p3b-tester.cjs`.
+
+**B-70: header / nav (`App.tsx`, `Auth.tsx`, `TournamentSettings.tsx` button + status only, `styles.css` header block)**
+18. **Phone, 390×844, default local mode:**
+    - The header's bounding box is **≤ 112px** tall (today 298px).
+    - The 6 tabs sit on one line in a horizontally scrollable strip (`overflow-x: auto`, no wrap; `scrollWidth` may
+      exceed the width, the page's must not).
+    - The active tab is scrolled into view on change.
+19. **Desktop, 1280×800:** the header is one row and the nav does not wrap (all 6 tab buttons share one `offsetTop`).
+    The header is ≤ 64px tall.
+20. **Header height is unchanged (Δ = 0px) when the "Đã lưu trên máy này" status appears after a settings save.**
+    - The status is an absolutely positioned toast inside `header`: `span.small.ok`, `role="status"`, hidden after 6 s
+      or on the next click.
+    - It keeps the selector `header span.small.ok` (b1-tester).
+21. **Login popover.**
+    - Signed out with Supabase: one "Đăng nhập" button (`aria-expanded`, `aria-controls`) toggles a popover that holds
+      the existing form (`#auth-email`, its `<label>`, "Đăng nhập" submit, message).
+    - The form stays in the DOM (`hidden` when closed), so `header input[type=email]` and `getByLabel('Email')` still
+      resolve (ux1-tester).
+    - Esc and outside clicks close the popover; focus returns to the button.
+    - Signed in: the email is truncated with an ellipsis (`title` = full email) + "Đăng xuất".
+    - Local mode: the chip reads "Local mode" (`title` = "chưa cấu hình Supabase"), so `header` text still matches
+      `/Local mode|Đăng nhập|Đăng xuất/`.
+22. **Settings chip.** `button.settings-btn` keeps its full `summarize()` text as textContent (tournament-settings.cjs
+    matches it). On phones it is shown with `max-width` + `text-overflow: ellipsis`, with `title` = the full text.
+    `summarize` (in `tournament.ts`, a B-58 file) is NOT changed.
+23. **No change to tab names, tab order, the skip link or `nav[aria-label="Mục chính"]`.** The `aria-current` and the
+    B-54 focus ring on every header control stay. Header tap targets are ≥ 40px tall on coarse pointers.
+24. **Brand.** `h1` "♠ GTO Trainer" is kept as text (B-75 decides the brand). On phones, ≤ 560px, it is a smaller
+    font, not hidden.
+
+**B-74(a): empty states (`EquityTab.tsx`, `RangesTab.tsx`, `NashChart.tsx`)**
+25. **Equity.**
+    - Each player row shows "—" in `.eq` until a result exists.
+    - A thin bar (`.eq-bar`, width = equity %) appears with the result; before that it is empty, with no layout jump.
+    - A muted hint "Nhập bài / range rồi bấm Tính equity" shows when there is no result and no error.
+26. **Ranges.** When signed in with no saved range: "Chưa có range đã lưu". The disabled "Lưu" has
+    `title="Nhập tên range để lưu"`.
+27. **Nash chart.**
+    - When the setup is not shipped and not computed, a greyed 13×13 placeholder grid renders below "Tính chart":
+      `.nc-placeholder`, `aria-hidden="true"`, hand labels only, NOT `.nc-grid`, so smoke's `.nc-grid` waits keep their
+      meaning.
+    - Its caption reads "Chart sẽ hiện ở đây sau khi tính (≈ N giây)".
+    - Shipped setups never show it.
+
+#### UI notes
+- Vietnamese copy. Colours come from tokens only (docs/DESIGN-TOKENS.md); no new hex.
+- The header CSS lives in the existing header block at the top of `styles.css` (lines ~20–22) plus one new block right
+  after it, **not at the end of the file**, so it does not collide with B-58's additions.
+- The popover is a positioned `div` inside `header` (no portal) with `z-index` above the sticky drawer footer.
+- Tab strip on phones:
+  - `scroll-snap-type: x proximity`;
+  - a right-edge fade (mask gradient) as the "more tabs" hint;
+  - `scrollIntoView({ inline: 'nearest', block: 'nearest' })` on tab change, which must not scroll the page vertically.
+- Keep `.kbd` hiding and the UX-1 coarse-pointer rules.
+
+#### Poker / maths notes and assumptions
+- B-63 changes defaults only. A position that cannot face an open is replaced by the most-studied node (BB vs BTN,
+  BB vs SB jam), not by the rarest one. Solver output is untouched, and the "tình huống hiếm" notice stays for nodes a user picks.
+- B-7: exporting 0.004 as `0.004` is still a lossy, approximate representation. That is fine: ranges are study aids,
+  not solver files.
+- B-19: shipped and on-demand charts are solved to the same target (AC of B-4), so preferring the shipped file changes
+  no number. It removes the stale-file risk after a regenerated shipped chart.
+
+#### Test plan
+- **New `tests/fix1.test.ts` (vitest, node):**
+  - B-7: the round-trip table (AC 2) and the exact strings (AC 1).
+  - B-8: the valid / invalid lists (AC 4, 5).
+  - B-11: a `FakeWorker` (records `postMessage`, exposes `fireError()`, `reply(id, result)`, counts `terminate`):
+    - request A in flight + `fireError()` → A rejects with "Worker lỗi…", `terminate` was called once;
+    - request B then → `spawn` count 2, B resolves when the new fake replies;
+    - a late reply / error from the old fake changes nothing.
+  - B-19: a memory `KeyValueStore`:
+    - a shipped key stored by hand → `storedCharts()(key) === undefined`;
+    - `storeChart` of a shipped chart leaves storage unchanged;
+    - a write after a hand-stored shipped entry drops it;
+    - non-shipped keys behave as before.
+  - B-63: `preflopNode` for n = 8:
+    - hero UTG, auto or picked → BB vs BTN (vsRaise) / BB vs SB (vsJam);
+    - BTN → BTN vs CO;
+    - CO → CO vs HJ.
+    Also n = 2 and n = 3, and the `facingHeroNote` text.
+  - P-6: `gridFooterText` strings.
+- **Updated tests (note each in the QA report):** `tests/p3-grid.test.ts` footer strings; the `tests/b4-fix.test.ts` /
+  `b4-simplify.test.ts` storage cases moved to a non-shipped setup (AC 12).
+- **`qa/scripts/smoke.cjs` (CI).** Edits ONLY in the header block (lines ~23–25) and the Preflop 15–60bb section
+  (~541–592); none in the drill, push/fold, Nash chart or ICM sections.
+  - Header (in a 390×844 context opened and closed right after the first page load):
+    `header` height ≤ 112, `document.documentElement.scrollWidth ≤ 390`, nav buttons share one `offsetTop`.
+  - Desktop: nav buttons share one `offsetTop`.
+  - Preflop: the footer regex `/ lượt tới BTN` → `/ khi fold tới BTN`. Smoke already selects BB / BTN explicitly, so
+    the B-63 defaults are covered by vitest and `fix1-tester.cjs`, not smoke.
+- **New `qa/scripts/fix1-tester.cjs`** (Playwright, port 4173, desktop 1280×800 + phone 390×844):
+  1. Header heights (AC 18, 19). Open the drawer, Lưu, measure the header before / after the status (Δ = 0, AC 20); the
+     status disappears after 6 s.
+  2. Tab strip: click each of the 6 tabs on the phone; the active one is fully inside the strip's visible box, and
+     `window.scrollY` is unchanged.
+  3. Login popover in a build with a fake `VITE_SUPABASE_URL` (or skip with a note in local mode): toggle, Esc,
+     focus-return, `getByLabel('Email')` count 1.
+  4. Tab through the header: every control has a ≥ 2px ring (reuse the ux1-tester helper).
+  5. Equity: "—" before compute; bars after; the hint disappears.
+  6. Ranges (local mode, no saved list): the "Lưu" title is checked only when signed in, otherwise skipped with a note.
+  7. Nash chart: pick ante "BB 0.5bb" (non-shipped) → `.nc-placeholder` with 169 cells, no `.nc-grid`. Pick a shipped
+     ante → no placeholder.
+  8. Preflop: the B-63 fixtures (AC 16) at 25bb, and the note text (AC 15).
+  9. Console: no errors on any tab, at both sizes.
+- **Re-run and keep green:** `smoke.cjs`, `ux1-tester.cjs` (header Tab rings, email label), `tournament-settings.cjs`
+  (chip text), `b1-tester.cjs` (status selector), `b4-tester.cjs` (charts), `p3-tester.cjs` / `p3b-tester.cjs` (footer
+  regex updated).
+
+#### Budgets
+- **No new chunk.** `bundle.index.js` ≤ 200 KB raw / 65 KB gz. It is 186.45 / 63.00 KB today, and B-58 also adds to
+  it. FIX-1's share is ≤ +1.5 KB raw / +0.6 KB gz; report the measured delta.
+- **CSS.** `bundle.index.css` ≤ 13 KB raw / 3.8 KB gz (11.55 / 3.39 today).
+- **Lazy chunks.** `bundle.NashChart.js`, `bundle.EquityTab` (if split) and the preflop chunk each grow ≤ +0.5 KB gz.
+- **Interaction.**
+  - Tab switch long task < 50 ms.
+  - `app.nashChart.hover.max` ≤ 25 ms (unchanged; the placeholder is not interactive).
+  - No layout shift from the header status (CLS contribution 0).
+- **Perf hand-off.** Run `npm run bench`. No `bench/budgets.json` edit in FIX-1 (B-58 owns that file in this cycle).
+  If a budget needs a change, the perf engineer writes it into the QA report for FIX-2.
+
+#### Estimated size
+
+| Area | Lines |
+|---|---|
+| `lib/hands.ts` (B-7, B-8) | ~20 |
+| `lib/workerClient.ts` (B-11) | ~15 |
+| `lib/chartStorage.ts` + `nashChart.ts` (B-19) | ~15 |
+| `lib/preflopStudy.ts` + `PreflopStudy.tsx` (B-63, P-6) | ~45 |
+| `App.tsx`, `Auth.tsx`, `TournamentSettings.tsx`, `styles.css` (B-70) | ~170 |
+| `EquityTab.tsx`, `RangesTab.tsx`, `NashChart.tsx`, CSS (B-74a) | ~70 |
+| `tests/fix1.test.ts` + updated tests | ~260 |
+| `fix1-tester.cjs` + smoke / p3 tester regexes | ~230 |
+| **Total** | **≈ 825** |
+
+#### Out of scope
+- Everything marked FIX-2 or feature package in the table above.
+- `summarize()` wording, because `tournament.ts` is a B-58 file.
+- Tab renames (B-71).
+- Dependency majors (B-76 / B-77).
+- Deleting the stale Dependabot branches: an ops step for the orchestrator, outside this PR.
+
+#### FIX-2 outline (fix/backlog-bugs-2, after B-58 merges)
+- **Scope:**
+  - Drawer: B-16, B-17.
+  - Study: B-20, B-21, B-69.
+  - B-23: verify against B-60 first, then fix or close.
+  - B-64: ICM merged-group rows, PC light.
+  - B-65(b, c) + tb-tester T-5.
+  - B-74(b): Push/Fold multi + HU placeholder grids, drill empty-history CTA, `DrillModes` lock explanation.
+  - B-10: test typecheck in CI, including B-58's new tests and the stale `gradeOf` calls.
+  - B-71: the whole copy pass with the QA selector sweep across ~15 scripts.
+  - B-67: only if the user approves the recommended default.
+- **Estimate:** ≈ 950 lines (B-71 ≈ 350, mostly QA selectors).
+- **Fallback:** if B-67 is approved and the total passes ~1,100, B-71 becomes its own package right after FIX-2.
+- **Budgets:** same as FIX-1. Apply any budget change the FIX-1 perf review asked for.
+- **Result:** after FIX-2, no open item of type bug / polish / chore remains, except the ones folded into feature
+  packages (B-22, B-24, B-25, B-32, B-72).
+
+#### Order after FIX-2
+1. **B-59 + B-22 "drill realism + speed"**, with B-24 (retention + modulepreload, one migration with the
+   `drill_decisions_stage_check` change), B-25 (worker cache policy, same code as B-22) and B-32 (the level policy
+   object needed by the stage progression). It reuses `drawFieldStacks` / `pushFoldNodeOk` from B-58. PC is needed for
+   the mid-stage model.
+   - Can run in parallel with B-76 (toolchain majors: `package.json` / lock / config / bench scripts only).
+2. **Phase 3 batch 2: B-44.** It includes poker-critic P-5 / P-3 from the P3-1a deferrals. B-77 (React 19) can run in
+   parallel.
+3. **Phase 3 batch 3: B-45.**
+4. **T-7** (tournament run mode), then **T-9** (spot builder / custom drills).
+5. **UX-2 (B-73 HandGrid + B-72 a11y II)** and B-66 / B-75 are scheduled by score between these; B-75 needs the user to
+   approve the name and logo.
+
 (product-manager picks the next package: candidates B-58 "Bàn của tôi", B-60/B-61 satellite + PKO defaults, B-44 Phase 3 batch 2; B-43 spec is in git history + docs/PREFLOP.md §8)
 
 ### Parallel package UX-1 (fix/ux-dogfood-1) — SHIPPED (see Done)
@@ -378,8 +684,6 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-36 | Drill speed analytics: decision-time distribution per node type and per grade ("slow but correct" vs "fast and wrong"), flag wrong answers in < 1 s (autopilot leaks), per-hand time column in the session report | feature | QA T-B poker-critic ideas | low | 6 |
 | B-37 | Drill: progressive timebank (15 → 10 → 8 → 5 s as the speed stats improve) instead of Cấp 4's fixed 10 s | feature | QA T-B poker-critic ideas | low | 2 |
 | B-38 | Drill Cấp 4: bias dealing toward bubble / ITM call nodes (ICM pressure at speed; with B-31) | feature | QA T-B poker-critic ideas | low | 2 |
-| B-39 | Bench: `app.nashChart.hover.max` and `icm.tableField.N9.left5000` sit at 95–99.6% of budget on a slow host with unchanged code; re-run when they fail together with a slow `host.cpu.control` before acting, and consider widening with a written reason | perf note | QA T-B perf F-7 | low | — |
-| B-40 | Bench: `bundle.display.js` (0.21 KB shared chunk: rgba helper + dateText) has no budget; add 0.3 / 0.3 KB or let `manualChunks` merge it into `index` (one request fewer) | perf | QA T-B perf F-8 | low | — |
 | B-41 | Drill: persist the Tự chọn RNG / speed toggles and timebank seconds (localStorage per user, like the level state; in memory only since T-B) | feature | QA T-B tester note / fixer | low | 2 |
 | B-7 | rangeToString exports freq < 0.005 as 0.00 (lost on re-import) | bug | QA r1 O-1 | low | — |
 | B-8 | parseFreq accepts 0x1 / 0b1 / 1e0 | bug | QA r1 O-2 | low | — |
@@ -417,6 +721,8 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 | B-73 | Design system (docs/DESIGN-TOKENS.md Part 2): `HandGrid` replacing the 4 grid implementations, `ActionLegend` on every grid (Push/Fold and the drill mini grid have none), single-hue Nash ramp (colour-blind safe), Preflop label contrast, grid + detail side by side ≥ 1100px, larger phone labels, type / space / radius scales, 40px touch targets, drawer field groups (hide "Tốc độ"), active tab ≠ primary button. Retire the `--raise` / `--call` aliases | ux | dogfood D-1 rest, D-5 rest, D-9 rest, D-10, critic "design system" | 2 (4×2÷4) | — |
 | B-74 | Empty / loading states: placeholder grid before Solve on Push/Fold multi and HU, equity bars, "Bắt đầu drill" CTA in the empty history, explain disabled buttons | ux | dogfood D-12, D-5 part | 6 (2×3÷1) | — |
 | B-75 | Brand identity (ROADMAP "Brand identity"): name, logo, display font with Vietnamese diacritics, signature colour that is not an action colour, Vietnamese grade names / badge shapes; user approves name and logo | feature | dogfood D-13 + ROADMAP | 1.5 (3×2÷4) | — |
+| B-76 | Toolchain majors: vite 5→8, vitest 2→5, @vitejs/plugin-react 4→6, typescript 5→7 (clears 6 dev-only `npm audit` findings incl. 2 critical tinypool via vitest; prod audit 0); bench / build:preflop must stop calling `node_modules/vite-node/vite-node.mjs` | chore | PM FIX-1 triage (stale Dependabot major branches) | 4.5 (3×3÷2) | — |
+| B-77 | React 18→19 (+ @types/react, @types/react-dom), @vercel/analytics 2, @vercel/speed-insights 2; full smoke + tester re-run (after B-76) | chore | PM FIX-1 triage (stale Dependabot major branches) | 2 (2×2÷2) | — |
 
 ### Deferred from the P3-1a QA round (fixer, 2026-12-04; reports in qa/reports/P3-1a/)
 - **B-43 (1b grid):**
@@ -581,3 +887,5 @@ report goes to `qa/reports/dogfood-2026-12-10/poker-critic.md`.
 | B-42 | P3-1a: tournament preflop solver + Study "Preflop 15–60bb" (chipEV, logit realization model; spec in git history + docs/PREFLOP.md) | feat/P3-1-preflop-solver |
 | UX-1 (B-50..B-57, B-9) | Dogfood quick wins: mobile overflow, drill landing/focus/marking, touch, contrast + focus ring, action-colour tokens, stage note, sticky drawer footer, Vietnamese errors | fix/ux-dogfood-1 |
 | B-43 | P3-1b: shipped preflop grid (189 files, content-hash dir), lazy loader, instant stack switching, P-1 off-path EV fix | feat/P3-1b-preflop-grid |
+| B-40 | `bundle.display.js` budget: verified on main (0.35 KB raw / 0.3 KB gz in bench/budgets.json; measured 0.29 / 0.25 KB 2026-12-10) | closed in FIX-1 triage (already on main) |
+| B-39 | Bench noise note (hover.max / tableField near budget on a slow host): closed, no code change; re-open only if both fail with a normal `host.cpu.control` (perf F-6 tooling note stays) | closed in FIX-1 triage (not a bug) |
