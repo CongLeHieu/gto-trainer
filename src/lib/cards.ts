@@ -10,17 +10,17 @@ export const makeCard = (rank: number, suit: number) => (rank << 2) | suit;
 export function parseCard(s: string): number {
   const r = RANKS.indexOf(s[0].toUpperCase());
   const su = SUITS.indexOf(s[1].toLowerCase());
-  if (r < 0 || su < 0) throw new Error(`Invalid card: ${s}`);
+  if (r < 0 || su < 0) throw new Error(`Lá bài không hợp lệ: ${s}`);
   return makeCard(r, su);
 }
 
 /** Parse "AsKd" / "As Kd" / "As,Kd" into card ids. */
 export function parseCards(s: string): number[] {
   const clean = s.replace(/[\s,]/g, '');
-  if (clean.length % 2 !== 0) throw new Error(`Invalid cards: ${s}`);
+  if (clean.length % 2 !== 0) throw new Error(`Lá bài không hợp lệ: ${s}`);
   const out: number[] = [];
   for (let i = 0; i < clean.length; i += 2) out.push(parseCard(clean.slice(i, i + 2)));
-  if (new Set(out).size !== out.length) throw new Error('Duplicate cards');
+  if (new Set(out).size !== out.length) throw new Error('Lá bài bị trùng');
   return out;
 }
 
