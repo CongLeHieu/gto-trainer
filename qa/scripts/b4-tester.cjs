@@ -340,6 +340,9 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
     rec('mobile 390: value font size ≥ 8px', parseFloat(fs) >= 8, fs);
     await cell(m, 'QJs').tap();
     rec('mobile tap shows the hand info', /^QJs:/.test(await info(m)), await info(m));
+    // Scroll first (FIX-1 T-1): a tap that needs Playwright's own scroll gets a stale emulated mouseover at the old pointer
+    // position (pointerType "mouse", so the chart cannot tell it from a real hover) that lands on another cell.
+    await cell(m, '22').scrollIntoViewIfNeeded();
     await cell(m, '22').tap();
     rec('mobile second tap switches info', /^22:/.test(await info(m)), await info(m));
     const ctlOv = await m.locator('.nc-controls select, [role=group] button').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).length);

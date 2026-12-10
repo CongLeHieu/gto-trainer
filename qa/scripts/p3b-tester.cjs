@@ -60,7 +60,7 @@ async function noSolveStatus(page, fn) {
     rec('grid load: the file of the family is fetched from /preflop/<gridId>/', grid[0] === 'pf-bb1-ring-o2-s25', grid.join(', '));
     const tip = await page.locator('.pfs-results .pf-source').getAttribute('title');
     rec('badge tooltip: same solver and model, rounded 0.5%, "độ chính xác ngang giải trực tiếp" (QA P3-1b P-6)', /cùng solver và cùng mô hình xấp xỉ/.test(tip) && /0\.5%/.test(tip) && /độ chính xác ngang giải trực tiếp/.test(tip), tip);
-    rec('footer: decoded exploitability (sau làm tròn) and build iterations', /^Dữ liệu tính sẵn · exploitability 0\.00\d\d bb \/ lượt tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test((await page.locator('.pf-footer').textContent()).trim()));
+    rec('footer: decoded exploitability (sau làm tròn) and build iterations', /^Dữ liệu tính sẵn · exploitability 0\.00\d\d bb \/ khi fold tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test((await page.locator('.pf-footer').textContent()).trim()));
     await page.waitForTimeout(1500);
     const fam = [15, 20, 25, 30, 40, 50, 60].map((s) => `pf-bb1-ring-o2-s${s}`);
     rec('prefetch: the other 6 stacks of the family were fetched', fam.every((f) => grid.includes(f)), grid.join(', '));
@@ -102,7 +102,7 @@ async function noSolveStatus(page, fn) {
     await idle(page);
     rec('on-demand: 33bb solved, badge "Giải trực tiếp", label "(giải trực tiếp)", 1a footer', /— 33bb —/.test(await title(page)) && (await source(page)) === 'Giải trực tiếp'
       && /33 bb \(giải trực tiếp\)/.test(await page.locator('label[for=pfs-stack]').textContent())
-      && /^Exploitability 0\.00\d+ bb \/ lượt tới UTG · \d+ vòng lặp · /.test((await page.locator('.pf-footer').textContent()).trim()), `${await title(page)} | ${await source(page)}`);
+      && /^Exploitability 0\.00\d+ bb \/ khi fold tới UTG · \d+ vòng lặp · /.test((await page.locator('.pf-footer').textContent()).trim()), `${await title(page)} | ${await source(page)}`);
     // QA P3-1b R-7: the thumb sits at the nearest grid stack (30), aria-valuetext announces the real stack.
     rec('on-demand: the slider thumb sits at the nearest grid stack (30), aria-valuetext "33 bb (giải trực tiếp)"', (await slider.inputValue()) === '3'
       && (await slider.getAttribute('aria-valuetext')) === '33 bb (giải trực tiếp)', await slider.getAttribute('aria-valuetext'));
@@ -142,8 +142,9 @@ async function noSolveStatus(page, fn) {
       && (await page.getByLabel('Stack khác (bb)').count()) === 0);
     rec('off grid: badge "Giải trực tiếp", title open 2.3bb spot', (await source(page)) === 'Giải trực tiếp' && /— 25bb —/.test(await title(page)), await title(page));
     await slider.fill('31');
-    await page.getByRole('status').waitFor({ timeout: 10000 });
-    rec('off grid: moving the slider solves on demand ("Đang giải")', /Đang giải/.test(await page.getByRole('status').textContent()));
+    // Scoped: the header's save status (B-70 toast) is also a role=status for 6 s after the settings save above.
+    await page.locator('.pfs-spot').getByRole('status').waitFor({ timeout: 10000 });
+    rec('off grid: moving the slider solves on demand ("Đang giải")', /Đang giải/.test(await page.locator('.pfs-spot').getByRole('status').textContent()));
     await idle(page);
     rec('off grid: 31bb solved', /— 31bb —/.test(await title(page)) && (await source(page)) === 'Giải trực tiếp', await title(page));
     await ctx.close();
