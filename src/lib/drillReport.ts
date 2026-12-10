@@ -120,7 +120,6 @@ export function effectiveOf(r: DrillRecord): number {
   return x ? effectiveStack(x.stacks, x.node) : NaN;
 }
 
-const s0 = (r: DrillRecord): Spot => parse(r).s;
 const isReplay = (r: DrillRecord): boolean => parse(r).s.replay === true;
 
 /** The record timed out (T-3): its action is the worse-EV one, recorded for the timeout. */
@@ -255,19 +254,12 @@ function readTable(t: unknown, n: number): TableInfo | null {
  * the recorded field size, players left, stage and average stack, and the stacks / bounties put back on their seats;
  * the button is the BTN's seat (HU: the SB's) and the hero seat the hero's.
  */
-function tableSettings(base: TournamentSettings, input: ReplayInput, table: TableInfo): TournamentSettings {
-  const { n, stacks, bounties, node } = input;
-  const bySeat = new Array<number>(n);
-  const bountiesBySeat = bounties ? new Array<number>(n) : undefined;
-  table.seats.forEach((seat, p) => {
-    bySeat[seat - 1] = stacks[p];
-    if (bountiesBySeat) bountiesBySeat[seat - 1] = bounties![p];
-  });
+function tableSettings(fs: TournamentSettings, input: ReplayInput, table: TableInfo, stacks: number[], bounties?: number[]): TournamentSettings {
+  const { n, node } = input;
   const s: TournamentSettings = {
-    ...withFieldSize(base, input.fieldSize), stage: table.stage, avgStackBb: table.avg, playersLeft: input.playersLeft, stacks: bySeat,
-    buttonSeat: table.seats[n === 2 ? 0 : n - 3], heroSeat: table.seats[node.hero],
+    ...fs, stage: table.stage, avgStackBb: table.avg, playersLeft: input.playersLeft, stacks, buttonSeat: table.seats[n === 2 ? 0 : n - 3], heroSeat: table.seats[node.hero],
   };
-  if (bountiesBySeat) s.bounties = bountiesBySeat;
+  if (bounties) s.bounties = bounties;
   else delete s.bounties;
   return s;
 }
@@ -315,28 +307,26 @@ export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem
   if (!input) return null;
   const { n, stacks, node, bounties, mode, config, table } = input;
   const pko = config.pko;
-  let settings: TournamentSettings;
-  if (table) settings = tableSettings(base, input, table);
-  else {
-    // drillSettings takes stacks by seat (button = seat 1) and the game lists them in action order: invert seatOrder.
-    const bySeat = new Array<number>(n);
-    const bountiesBySeat = bounties ? new Array<number>(n) : undefined;
-    seatOrder(n, 0).forEach((seat, p) => {
-      bySeat[seat] = stacks[p];
-      if (bountiesBySeat) bountiesBySeat[seat] = bounties![p];
-    });
-    settings = drillSettings(withFieldSize(base, input.fieldSize), config, bySeat, bountiesBySeat, input.playersLeft);
-  }
+  // The settings take stacks by seat and the game lists them in action order: a table record by its seats, a random
+  // one by seatOrder (drillSettings: button = seat 1).
+  const bySeat = new Array<number>(n);
+  const bountiesBySeat = bounties ? new Array<number>(n) : undefined;
+  (table ? table.seats.map((x) => x - 1) : seatOrder(n, 0)).forEach((seat, p) => {
+    bySeat[seat] = stacks[p];
+    if (bountiesBySeat) bountiesBySeat[seat] = bounties![p];
+  });
+  const fs = withFieldSize(base, input.fieldSize);
+  const settings = table ? tableSettings(fs, input, table, bySeat, bountiesBySeat) : drillSettings(fs, config, bySeat, bountiesBySeat, input.playersLeft);
   const sg = gameFromSettings(settings, { mode, stackSource: 'settings', uniformBb: settings.stacks![0], pko });
   if (sg.errors.length) return null;
   const game = { ...sg.game, ante: { ...input.ante } };
   if (pko && !game.bounty) return null; // the current settings cannot carry bounties
+  const { s } = parse(r);
   const spot: DrillSpot = {
     settings, game, stage: r.stage, nodeType: node.action, candidates: [node], labels: positionLabels(n), pool: poolInBuyIns(settings),
     ...(table ? { table: { ...table, seats: table.seats.slice() } } : {}),
-    ...(isInt(s0(r).sat) ? { sat: s0(r).sat as number } : {}),
+    ...(isInt(s.sat) ? { sat: s.sat } : {}),
   };
-  const { s } = parse(r);
   return {
     spot, cls: input.cls, ...(typeof s.hard === 'boolean' ? { hard: s.hard } : {}),
     ...(typeof s.tourney === 'string' ? { changed: s.tourney !== tourneyPrint(settings) } : {}),
