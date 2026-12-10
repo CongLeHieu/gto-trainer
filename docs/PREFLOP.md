@@ -734,3 +734,23 @@ These are given per ante × open × table at 25 and 40bb, plus a trend check:
 | `app.study.preflop.offGrid` (ms, new) | ≤ 4,000 | "Giải 27bb", BTN 8-max (on-demand 1a path; the 1a 8-max budget) |
 | `bundle.preflop.js`, `bundle.PreflopStudy.js` | 1.15 × measured, with a reason | The sub-game refactor + profile evaluation; snap slider + badge. Main-thread `PreflopStudy` growth ≤ 1 KB gz |
 | Build (`npm run build:preflop`, 4 jobs, QA container) | ≤ 20 min | Informational; measured value in the PR |
+
+### 8.8 Developer notes (B-43 implementation, 2026-12-10)
+- **Deviation from §8.2: `vsJam[j]` and `vsRaise[j]` always store all 169 rows**, also when the opener never jams /
+  raises after rounding. A responder's counterfactual values are weighted by the opener's reach, so with zero reach every
+  action is worth 0 and the best-response fill picks fold: the opener's untaken jam then looks like a free steal (decoded
+  exploitability 2.36 bb on 9-max 40bb UTG, BB ante). Reach-sparsity stays for `vs3bet` / `vsResponderJam` (classes the
+  opener raises) and `vs4bet` (classes j 3-bets), whose values are weighted by the other player's reach and stay
+  meaningful. Cost: still within every size budget (below). No §8.2 size fallback was needed.
+- Header: `solver` has no `buildCap` field (the schema above); the cap (4,000) is part of the gridId hash instead.
+- `DecodedOpener.target` = header `solver.buildTarget`, reported as the answer's `target`; `converged` = decoded
+  exploitability ≤ `PREFLOP_TARGET`.
+- §8.6 EV comparison (AC 7): made on the facing nodes the Study view shows (opener frequency ≥ `RARE_NODE`, 0.1%).
+  Below that the conditional EVs rest on a range of a few 0.5% steps or on no range at all (HU 40bb no ante: the
+  0.2% open jam rounds to 0, so the served node has no reach and the UI shows "tình huống hiếm"). On every shown node
+  the four AC 7 keys + 8-max no ante 40bb HJ are within 0.05bb.
+- Speed-up kept in the solver: stretched equities are memoized per matrix and γ (`stretchedEquities`), which took the
+  per-opener evaluation of a 9-max UTG profile from ~30 ms to ~10 ms; output bit-identical.
+- Measured (QA container, Node 22, 4 jobs): build 120 s for 945 sub-games; 189 files, total 3,732 KB raw / 1,025 KB
+  gzip −9, largest 11.3 KB gz (`pf-bb1-ring-o2-s30`); worst decoded exploitability 0.0009 bb, max 810 iterations, no
+  re-solve at a tighter target. `--check` (sizes + dashboard + bands) ≈ 2 s.
