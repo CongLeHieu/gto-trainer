@@ -85,10 +85,10 @@ export function drillStageOf(s: Stage): DrillStage {
  * How the drill stage relates to the settings stage (UX-1 B-56): null = the same stage; 'nearest' = the settings stage
  * has no drill stage and the drill uses its mapping (drillStageOf); 'override' = the user picked another stage.
  */
-export type DrillStageNote = null | { kind: 'nearest' | 'override' };
+export type DrillStageNote = 'nearest' | 'override' | null;
 export function drillStageNote(settingsStage: Stage, drillStage: DrillStage): DrillStageNote {
-  if (drillStage !== drillStageOf(settingsStage)) return { kind: 'override' };
-  return (settingsStage as string) === drillStage ? null : { kind: 'nearest' };
+  if (drillStage !== drillStageOf(settingsStage)) return 'override';
+  return (settingsStage as string) === drillStage ? null : 'nearest';
 }
 
 /**

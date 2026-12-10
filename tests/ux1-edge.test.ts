@@ -137,7 +137,9 @@ describe('B-54 / B-55 edge: contrast of the tokens as defined in src/styles.css'
   });
   it('--act-allin label on --cell ≥ 4.5 (.dr-seat.dr-shove .dr-act)', () => expect(ratio(hex('act-allin'), cell)).toBeGreaterThanOrEqual(4.5));
   it('label pill rgba(15,20,25,.72): --text on the pill over every action fill (at the .85 fill opacity) ≥ 9', () => {
-    expect(css).toMatch(/\.cell \.cell-label \{[^}]*background: rgba\(15, 20, 25, \.72\)/);
+    // The pill is the shared .on-fill-label class, on the Ranges grid label and the Study grid labels.
+    expect(css).toMatch(/\.on-fill-label \{[^}]*background: rgba\(15, 20, 25, \.72\)/);
+    expect(readFileSync(join(ROOT, 'src/components/RangeGrid.tsx'), 'utf8')).toContain('className="cell-label on-fill-label"');
     for (const a of ['act-allin', 'act-call', 'act-raise', 'act-fold']) {
       const fill = over(hex(a), 0.85, cell);
       const pill = over([15, 20, 25], 0.72, fill);
@@ -187,8 +189,8 @@ describe('B-56 edge: drillStageNote invariants over every (settings stage, drill
     it(`${s} × ${d}`, () => {
       const n = drillStageNote(s, d);
       if ((s as string) === d) expect(n).toBeNull();
-      else if (d === drillStageOf(s)) expect(n).toEqual({ kind: 'nearest' });
-      else expect(n).toEqual({ kind: 'override' });
+      else if (d === drillStageOf(s)) expect(n).toEqual('nearest');
+      else expect(n).toEqual('override');
     });
   }
 });

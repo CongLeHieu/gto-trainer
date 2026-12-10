@@ -7,7 +7,7 @@ import { dealCards, grade, Grade } from '../lib/trainer';
 import { Card } from './Card';
 import { drillStats, saveDrill } from '../lib/db';
 import { useSettingsDialogOpen } from './TournamentSettings';
-import { CONTROL, TEXT_ENTRY } from './keys';
+import { isNative, TEXT_ENTRY } from './keys';
 import { lazyRetry } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 
@@ -113,7 +113,7 @@ function RfiDrill({ user }: { user: User | null }) {
       const k = e.key.toLowerCase();
       if (k === 'r') h.act('raise');
       else if (k === 'f') h.act('fold');
-      else if ((e.key === ' ' || e.key === 'Enter') && !t?.closest?.(CONTROL)) { e.preventDefault(); if (h.answered) h.next(); }
+      else if ((e.key === ' ' || e.key === 'Enter') && !isNative(t)) { e.preventDefault(); if (h.answered) h.next(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

@@ -11,9 +11,9 @@
 }
 * { box-sizing: border-box; }
 :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.skip-link { position: absolute; left: -9999px; top: 8px; z-index: 100; padding: 8px 12px; background: var(--panel); color: var(--text); border-radius: 6px; }
-.skip-link:focus { left: 8px; }
+/* Visually hidden; the skip link (also .sr-only) shows while focused */
+.sr-only:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip-link { position: absolute; left: 8px; top: 8px; z-index: 100; padding: 8px 12px; background: var(--panel); color: var(--text); border-radius: 6px; }
 main:focus { outline: none; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
 .app { max-width: 1200px; margin: 0 auto; padding: 0 16px 40px; }
@@ -51,8 +51,9 @@ table { border-collapse: collapse; margin-top: 8px; } td, th { padding: 3px 12px
 .cell span { position: relative; text-shadow: 0 1px 2px #000; }
 .cell.hl { outline: 2px solid #fff; z-index: 1; }
 .cell:focus-visible { outline-offset: 0; }
-/* Hand label on a fill: dark pill (>= 9:1 on every action colour, docs/DESIGN-TOKENS.md) */
-.cell .cell-label { background: rgba(15, 20, 25, .72); border-radius: 3px; padding: 0 2px; text-shadow: none; font-size: clamp(9px, 1.6vw, 12px); }
+/* Hand label on a fill: dark pill (>= 9:1 on every action colour, docs/DESIGN-TOKENS.md); Ranges grid and Study grid */
+.on-fill-label { background: rgba(15, 20, 25, .72); border-radius: 3px; padding: 0 2px; }
+.cell .cell-label { text-shadow: none; font-size: clamp(9px, 1.6vw, 12px); }
 
 .hand { display: flex; gap: 10px; margin: 16px 0; }
 .card { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 88px; background: #f4f4f4; border-radius: 8px; font-size: 28px; font-weight: 700; box-shadow: 0 2px 6px #0008; }
@@ -94,7 +95,7 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .nc-cell { flex-direction: column; gap: 0; padding: 0; border: none; color: var(--text); line-height: 1.05; cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); }
 .nc-cell .nc-hand { opacity: .85; font-weight: 500; }
 .nc-cell .nc-val { font-size: clamp(8px, 1.7vw, 13px); font-weight: 700; font-variant-numeric: tabular-nums; }
-.nc-cell:focus-visible { outline: 2px solid #fff; z-index: 1; }
+.nc-cell:focus-visible { z-index: 1; }
 .nc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
 .nc-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; border: 1px solid var(--border); }
 .nc-info { min-height: 2.6em; }
@@ -108,10 +109,9 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .st-grids-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1000px) { .st-grids-3 { grid-template-columns: 1fr; } }
 .st-cell { flex-direction: column; gap: 0; padding: 0; border: none; color: var(--text); line-height: 1.05; cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); }
-.st-cell .st-hand, .st-cell .st-freq { background: rgba(15, 20, 25, .72); border-radius: 3px; padding: 0 2px; }
 .st-cell .st-hand { font-weight: 600; font-size: clamp(9px, 1.4vw, 11px); }
 .st-cell .st-freq { font-size: clamp(8px, 1.1vw, 9px); font-variant-numeric: tabular-nums; }
-.st-cell:focus-visible { outline: 2px solid #fff; z-index: 1; }
+.st-cell:focus-visible { z-index: 1; }
 .st-cell.st-dim { opacity: .22; }
 .st-cell.st-changed { box-shadow: inset 0 0 0 2px var(--warn); }
 /* "≈ hoà EV" cell / swatch: the action colour (inline background-color) hatched with the fold colour */
@@ -127,6 +127,7 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .st-borderline, .st-grids > div { min-width: 0; }
 /* Tournament drill (B-6) */
 .dr-config summary { cursor: pointer; margin: 4px 0; }
+.dr-config[open] .dr-config-note { display: none; }
 .dr-summary { margin: 8px 0 4px; }
 .dr-table { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; margin: 8px 0; }
 .dr-seat { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--cell); font-size: 13px; font-variant-numeric: tabular-nums; }

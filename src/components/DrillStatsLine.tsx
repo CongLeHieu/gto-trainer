@@ -10,7 +10,8 @@ export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
     <>
       <p className="small">
         {/* No decision yet: dashes, not a perfect score (UX-1 B-52). */}
-        Quyết định: <b>{s.n}</b> · {s.n ? <>Accuracy: <b>{s.accuracy.toFixed(1)}</b>/100 · EV mất: <b>{s.lossBb.toFixed(2)}bb</b> ({s.bbPer100.toFixed(1)}bb/100 quyết định)</> : <>Accuracy: <b>—</b> · EV mất: <b>—</b></>}
+        Quyết định: <b>{s.n}</b> · Accuracy: <b>{s.n ? s.accuracy.toFixed(1) : '—'}</b>{s.n > 0 && '/100'} · EV mất: <b>{s.n ? `${s.lossBb.toFixed(2)}bb` : '—'}</b>
+        {s.n > 0 && <> ({s.bbPer100.toFixed(1)}bb/100 quyết định)</>}
         {s.icmN > 0 && <> · ICM: {(s.lossShare * 100).toFixed(4)}% pool{buyIns !== undefined && <> = {buyIns.toFixed(4)} buy-in</>}</>}
       </p>
       {s.n > 0 && (

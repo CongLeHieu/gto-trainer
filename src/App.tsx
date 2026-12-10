@@ -23,7 +23,7 @@ export default function App() {
       <TournamentSettingsProvider user={user}>
         <div className="app">
           {/* Skip link (UX-1 B-54): first focusable element; focuses <main id="main" tabIndex={-1}> without touching the URL hash (auth tokens). */}
-          <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Bỏ qua tới nội dung</a>
+          <a className="skip-link sr-only" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Bỏ qua tới nội dung</a>
           <header>
             <h1>♠ GTO Trainer</h1>
             <nav aria-label="Mục chính">

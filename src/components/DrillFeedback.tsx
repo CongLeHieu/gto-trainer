@@ -2,7 +2,7 @@
 // lib/drillExplain.ts, not needed for the first paint of the drill. DrillTab starts loading it when the first spot is
 // shown, so it is cached long before the first answer.
 import { memo, useMemo } from 'react';
-import { RangeGrid } from './RangeGrid';
+import { actionColor, RangeGrid } from './RangeGrid';
 import { pct } from './display';
 import { actName, drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
@@ -61,7 +61,7 @@ export const MiniGrid = memo(function MiniGrid({ p }: { p: Prepared }) {
   return (
     <div className="panel dr-grid">
       <h3>Range {word} của {r.labels[r.node.hero]} — {HAND_CLASSES[deal.cls].label} được tô viền</h3>
-      <RangeGrid range={r.shown} highlight={deal.cls} color={r.node.action === 'open' ? 'var(--act-allin)' : 'var(--act-call)'} />
+      <RangeGrid range={r.shown} highlight={deal.cls} color={actionColor(r)} />
       <p className="muted small">Lời giải Nash push/fold (một người call tối đa), xấp xỉ — không phải solver đầy đủ. Ô ≈ hoà EV hiển thị tần suất của solver.</p>
     </div>
   );

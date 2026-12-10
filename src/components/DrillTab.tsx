@@ -8,10 +8,10 @@
 // button is hovered or focused; the report of a session of this page load (current or ended with "Phiên mới") is read
 // from memory. The range grid next to the feedback is the lazy DrillFeedback chunk (perf T-A F-2).
 // Maths in lib/drill.ts; persistence in lib/db.ts (signed in) or localStorage (signed out).
-import { RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
-import { CONTROL, TEXT_ENTRY } from './keys';
+import { isNative, TEXT_ENTRY } from './keys';
 import { dateText, fmtSecs } from './display';
 import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
 import { LazySlot } from './ErrorBoundary';
@@ -235,7 +235,7 @@ export function DrillTab({ user }: { user: User | null }) {
       if (keys.current.blocked || e.ctrlKey || e.metaKey || e.altKey || t?.closest?.(TEXT_ENTRY)) return;
       const s = store.get();
       // Controls and disclosures (<summary>) keep their native Space / Enter: no scroll block, no next hand.
-      const native = !!t?.closest?.(`${CONTROL},summary`);
+      const native = isNative(t);
       // A hand is shown and focus is not on a control or a disclosure: Space never scrolls the page, before an answer or held down (QA R-2).
       if (e.key === ' ' && s.cur && !native) e.preventDefault();
       if (e.repeat) return;
@@ -249,11 +249,11 @@ export function DrillTab({ user }: { user: User | null }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // The Cấu hình disclosure is closed by default (UX-1 B-52) and closes again when a run starts.
-  const configRef = useRef<HTMLDetailsElement>(null);
+  // The Cấu hình disclosure is closed by default (UX-1 B-52) and closes again when a run starts: a new key remounts it.
+  const [configKey, closeConfig] = useReducer((n: number) => n + 1, 0);
   const startNow = () => {
     store.set({ draft });
-    if (configRef.current) configRef.current.open = false;
+    closeConfig();
     startRun(draft, settings);
   };
 
@@ -267,7 +267,7 @@ export function DrillTab({ user }: { user: User | null }) {
           <LevelPicker state={lv} nodes={draft.nodes} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
-        <ConfigPanel draft={draft} errors={errors} detailsRef={configRef} settings={settings} level={level} />
+        <ConfigPanel key={configKey} draft={draft} errors={errors} settings={settings} level={level} />
         <details className="dr-grading">
           <summary className="small">Cách chấm điểm</summary>
           <p className="muted small">
@@ -339,8 +339,8 @@ function LevelPicker({ state, nodes }: { state: LevelState; nodes: DrillConfig['
   );
 }
 
-function ConfigPanel({ draft, errors, detailsRef, settings, level }: {
-  draft: DrillConfig; errors: string[]; detailsRef: RefObject<HTMLDetailsElement>; settings: TournamentSettings; level: DrillLevel | null;
+function ConfigPanel({ draft, errors, settings, level }: {
+  draft: DrillConfig; errors: string[]; settings: TournamentSettings; level: DrillLevel | null;
 }) {
   const set = (patch: Partial<DrillConfig>) => store.set({ draft: { ...draft, ...patch } });
   const toggleNode = (n: 'open' | 'call', on: boolean) => set({ nodes: on ? [...new Set([...draft.nodes, n])] : draft.nodes.filter((x) => x !== n) });
@@ -356,9 +356,10 @@ function ConfigPanel({ draft, errors, detailsRef, settings, level }: {
   const stageRef = useRef<HTMLSelectElement>(null);
   const settingsStage = STAGE_LABELS[settings.stage];
   return (
-    <details className="dr-config" ref={detailsRef}>
+    <details className="dr-config">
       <summary className="small">
-        Cấu hình: {DRILL_STAGE_LABELS[draft.stage]}{note && ` (${note.kind === 'override' ? 'khác' : 'gần nhất với'} thiết lập giải: ${settingsStage})`}, {tableLabel(draft.tableSize)},
+        {/* The stage note is shown once: here while closed, next to Giai đoạn while open (CSS). */}
+        Cấu hình: {DRILL_STAGE_LABELS[draft.stage]}{note && <span className="dr-config-note">{` (${note === 'override' ? 'khác' : 'gần nhất với'} thiết lập giải: ${settingsStage})`}</span>}, {tableLabel(draft.tableSize)},
         {' '}{draft.minBb}–{draft.maxBb}bb, {mode === 'icm' ? 'ICM' : 'chipEV'}{drillPko(draft) ? ', PKO' : ''}{errors.length ? ' (chưa hợp lệ)' : ''}
       </summary>
       <div className="row">
@@ -367,7 +368,7 @@ function ConfigPanel({ draft, errors, detailsRef, settings, level }: {
             {DRILL_STAGES.map((s) => <option key={s} value={s}>{DRILL_STAGE_LABELS[s]}</option>)}
           </select>
         </label>
-        {note?.kind === 'override' && (
+        {note === 'override' && (
           <span className="small dr-stage-note">
             (khác thiết lập giải: {settingsStage}){' '}
             <button
@@ -394,7 +395,7 @@ function ConfigPanel({ draft, errors, detailsRef, settings, level }: {
           </select>
         </label>
       </div>
-      {note?.kind === 'nearest' && (
+      {note === 'nearest' && (
         <p className="muted small dr-stage-note">
           Thiết lập giải: {settingsStage} — drill chưa có giai đoạn này, dùng gần nhất: {DRILL_STAGE_LABELS[drillStageOf(settings.stage)]}
         </p>
@@ -453,6 +454,7 @@ function SessionPanel({ session, buyIns, level, replayDone, uid }: {
   session: DrillRecord[]; buyIns: number; level: LevelState; replayDone: State['replayDone']; uid: string | undefined;
 }) {
   const s = useMemo(() => drillStats(session), [session]);
+  const needOne = session.length ? undefined : NEED_ONE;
   return (
     <div className="panel dr-session">
       <h3>Phiên luyện tập</h3>
@@ -466,8 +468,8 @@ function SessionPanel({ session, buyIns, level, replayDone, uid }: {
       )}
       <StatsLine s={s} buyIns={buyIns} />
       <div className="row">
-        <button onClick={() => openReport(store.get().sessionId, uid)} {...reportPrefetch} disabled={!session.length} title={session.length ? undefined : NEED_ONE}>Báo cáo phiên</button>
-        <button onClick={newSession} disabled={!session.length} title={session.length ? undefined : NEED_ONE}>Phiên mới</button>
+        <button onClick={() => openReport(store.get().sessionId, uid)} {...reportPrefetch} disabled={!session.length} title={needOne}>Báo cáo phiên</button>
+        <button onClick={newSession} disabled={!session.length} title={needOne}>Phiên mới</button>
       </div>
     </div>
   );

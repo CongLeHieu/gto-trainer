@@ -6,7 +6,7 @@ import { LazySlot } from './ErrorBoundary';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
 import type { PushFoldLink } from './PreflopStudy';
-import { RangeGrid } from './RangeGrid';
+import { actionColor, RangeGrid } from './RangeGrid';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
 import { handFocus, moduleStore } from './moduleStore';
@@ -45,7 +45,6 @@ const { setHover, select, useFocused } = handFocus();
 
 const freqText = (f: number) => `${Math.round(f * 100)}%`;
 const actionWord = (r: Pick<StudyReport, 'node'>) => (r.node.action === 'open' ? 'shove' : 'call');
-const actionColor = (r: Pick<StudyReport, 'node'>) => (r.node.action === 'open' ? 'var(--act-allin)' : 'var(--act-call)');
 
 /** Title of a node: "BTN shove khi được fold tới" / "BB call vs SB shove". */
 export function nodeTitle(labels: string[], node: StudyNode): string {
@@ -372,8 +371,8 @@ const Cell = memo(function Cell({ h, c, dim, hl }: { h: number; c: CellData; dim
       onBlur={() => setHover(-1)}
       onClick={() => select(h)}
     >
-      <span className="st-hand">{c.label}</span>
-      {c.sub && <span className="st-freq">{c.sub}</span>}
+      <span className="st-hand on-fill-label">{c.label}</span>
+      {c.sub && <span className="st-freq on-fill-label">{c.sub}</span>}
     </button>
   );
 });

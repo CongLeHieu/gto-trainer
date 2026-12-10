@@ -18,12 +18,12 @@ describe('B-56: drillStageNote', () => {
   const SAME = new Set(['early', 'bubble', 'itm', 'finalTable']);
   for (const s of STAGES) {
     it(`${s}: mapped drill stage ${drillStageOf(s)} → ${SAME.has(s) ? 'null' : 'nearest'}`, () => {
-      expect(drillStageNote(s, drillStageOf(s))).toEqual(SAME.has(s) ? null : { kind: 'nearest' });
+      expect(drillStageNote(s, drillStageOf(s))).toEqual(SAME.has(s) ? null : 'nearest');
     });
     it(`${s}: any other drill stage → override`, () => {
       const others = DRILL_STAGES.filter((d) => d !== drillStageOf(s));
       expect(others.length).toBe(3);
-      for (const d of others) expect(drillStageNote(s, d)).toEqual({ kind: 'override' });
+      for (const d of others) expect(drillStageNote(s, d)).toEqual('override');
     });
   }
   it('the nearest mapping: mid → early, nearBubble → bubble, ftBubble → finalTable', () => {

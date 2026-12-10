@@ -64,13 +64,16 @@ export function rangeWeight(range: ArrayLike<number>): number {
 /** rangeWeight in % (0..100). */
 export const rangePercent = (range: ArrayLike<number>): number => rangeWeight(range) * 100;
 
+/** The frequency error of a range token (parseFreq and an extra ':'). */
+const badFrequency = (raw: string) => new Error(`Tần suất không hợp lệ trong ${raw} (cần 0..1 hoặc 0%..100%)`);
+
 /** Frequency after ':' — a number in [0,1] ("0.5") or a percentage in [0,100] ("50%"). */
 function parseFreq(str: string, raw: string): number {
   const pct = str.endsWith('%');
   const body = pct ? str.slice(0, -1) : str;
   const v = body.trim() === '' ? NaN : Number(body);
   const f = pct ? v / 100 : v;
-  if (!Number.isFinite(f) || f < 0 || f > 1) throw new Error(`Tần suất không hợp lệ trong ${raw} (cần 0..1 hoặc 0%..100%)`);
+  if (!Number.isFinite(f) || f < 0 || f > 1) throw badFrequency(raw);
   return f;
 }
 
@@ -90,7 +93,7 @@ export function parseRange(text: string): number[] {
   const normalized = text.replace(/\s*([-:])\s*/g, '$1').replace(/\s+%/g, '%');
   for (const raw of normalized.split(/[,;\s]+/).filter(Boolean)) {
     const [tok, freqStr, extra] = raw.split(':');
-    if (extra !== undefined) throw new Error(`Tần suất không hợp lệ trong ${raw} (cần 0..1 hoặc 0%..100%)`);
+    if (extra !== undefined) throw badFrequency(raw);
     const f = freqStr === undefined ? 1 : parseFreq(freqStr, raw);
     // Ranks are upper case, suitedness markers lower case. 'S'/'O' are never ranks, so this is safe
     // for dash ranges too ("a5s-a2s" -> "A5s-A2s").
