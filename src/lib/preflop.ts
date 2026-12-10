@@ -111,6 +111,16 @@ export interface PreflopOpenerResult {
   target: number;
 }
 
+/** The strategies of an opener sub-game alone (per node, per available action, 169 classes), as shipped (B-43). */
+export interface PreflopFreqs {
+  open: Float64Array[];
+  vsRaise: (Float64Array[] | null)[];
+  vsJam: (Float64Array[] | null)[];
+  vs3bet: (Float64Array[] | null)[];
+  vs4bet: (Float64Array[] | null)[];
+  vsResponderJam: (Float64Array[] | null)[];
+}
+
 /** Exploitability target (bb per reach of k) and iteration cap of an opener sub-game (PREFLOP.md §3.1). */
 export const PREFLOP_TARGET = 0.002;
 export const PREFLOP_MAX_ITERATIONS = 2000;
@@ -364,13 +374,20 @@ interface Branch {
  */
 export function solvePreflopOpener(
   m: TieEquityMatrix, g: PreflopGame, k: number,
-  opts: { target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void } = {},
+  opts: {
+    target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void;
+    /**
+     * Evaluate these strategies instead of solving (B-43 shipped grid): no iteration; the EVs and the exploitability
+     * of the result are those of `fixed` (same node shapes as the result of a solve of this game).
+     */
+    fixed?: PreflopFreqs;
+  } = {},
 ): PreflopOpenerResult {
   const errors = preflopGameErrors(g);
   if (!(Number.isInteger(k) && k >= 0 && k <= g.n - 2)) errors.push('Vị trí người open không hợp lệ');
   if (errors.length) throw new Error(errors.join('; '));
   const target = opts.target ?? PREFLOP_TARGET;
-  const maxIt = opts.maxIterations ?? PREFLOP_MAX_ITERATIONS;
+  const maxIt = opts.fixed ? 0 : opts.maxIterations ?? PREFLOP_MAX_ITERATIONS;
   const n = g.n;
   const allowRaise = g.allowRaise !== false;
   const rm = model(g);
@@ -431,6 +448,23 @@ export function solvePreflopOpener(
   const vs4 = branches.map(() => infoset([true, true]));
   const vsRJ = branches.map(() => infoset([true, true]));
   const all = [root, ...vsJam, ...vsRaise, ...vs3, ...vs4, ...vsRJ];
+  if (opts.fixed) {
+    const f = opts.fixed;
+    /** The available actions of `s`, in slot order, take the node's frequencies (no own reach: avg = cur below). */
+    // `used`: the infoset is part of this game's tree (no 3-bet: no vs 3-bet / vs 4-bet; no raise: only the jams).
+    const set = (s: Infoset, freq: Float64Array[] | null | undefined, used: boolean) => {
+      if (!used) return;
+      const slots = s.avail.flatMap((ok, a) => (ok ? [a] : []));
+      if (!freq || freq.length !== slots.length || freq.some((r) => r.length !== N)) throw new Error('preflop strategies do not match the game');
+      slots.forEach((a, i) => s.cur[a].set(freq[i]));
+    };
+    set(root, f.open, true);
+    branches.forEach(({ j, threeBet }, c) => {
+      const has3 = allowRaise && threeBet !== null;
+      set(vsJam[c], f.vsJam[j], true); set(vsRaise[c], f.vsRaise[j], allowRaise); set(vsRJ[c], f.vsResponderJam[j], allowRaise);
+      set(vs3[c], f.vs3bet[j], has3); set(vs4[c], f.vs4bet[j], has3);
+    });
+  }
 
   // --- Evaluation buffers. Opener side (per c, per h; sums over x of w·σ_responder); responder side (per c, per x).
   const nzx = new Int32Array(N);

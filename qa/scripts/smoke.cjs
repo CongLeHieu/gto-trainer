@@ -537,6 +537,8 @@ async function tab(page, name) {
     const legend = async () => page.locator('.pf-legend').textContent();
     rec('preflop: default RFI spot 25bb chipEV, 169 cells, "xấp xỉ" badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
       && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /xấp xỉ/.test(await page.locator('.pfs-results .pf-approx').textContent()), await pfTitle());
+    const foot = await page.locator('.pf-footer').textContent();
+    rec('preflop: default spot served from the shipped grid (B-43)', /Dựng sẵn/.test(foot) && /Lời giải dựng sẵn/.test(await page.locator('.pf-grid-note').textContent()), foot);
     const sum = await page.locator('.pf-summary').textContent();
     rec('preflop: RFI range summary (Raise % and combos)', /Raise [\d.]+% \([\d.]+\/1326 combo\)/.test(sum), sum);
     await page.getByRole('radio', { name: 'Gặp open raise' }).check();

@@ -11,6 +11,7 @@ import { handFocus, moduleStore } from './moduleStore';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
 import { PfAction, preflopGameErrors, preflopKey } from '../lib/preflop';
+import { GRID_STACKS, gridSource } from '../lib/preflopGrid';
 import {
   actionLabel, fmtEvBb, keepOpener, nodeSolution, nodeTitle, PF_MAX_STACK, PF_MIN_STACK, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PreflopChoice,
   preflopGameFromSettings, PreflopNode, PreflopNodeKind, preflopNode, preflopReport, PreflopReport, settingsHeroPosition, shownEv, summaryText,
@@ -55,14 +56,18 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const node = useMemo(() => preflopNode(n, choice, settingsHeroPosition(settings, n)), [n, choice, settings]);
   const errors = useMemo(() => preflopGameErrors(game), [game]);
   const key = useMemo(() => preflopKey(game, node.opener), [game, node.opener]);
+  /** The settings are on the shipped grid (B-43) at some stack, and at this one. */
+  const gridSettings = useMemo(() => gridSource({ ...game, stackBb: GRID_STACKS[0] }, 0) !== null, [game]);
+  const shipped = gridSettings && GRID_STACKS.includes(choice.stackBb);
 
   const solve = () => {
     if (errors.length) return;
     solver.solve(key, { kind: 'preflop', game, opener: node.opener }, (res) => ({ key, node, res }));
   };
-  // Solved as soon as the opener sub-game changes (debounced for the stack slider); switching hero among the responders
+  // Solved as soon as the opener sub-game changes (debounced for the stack slider, except for a shipped stack: loading
+  // one is cheap); switching hero among the responders
   // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve.
-  solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: 250, start: solve });
+  solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: shipped ? 0 : 250, start: solve });
 
   const fresh = solved?.key === key;
   // Status and Huỷ only for the spot on screen: a cached spot never shows another spot's progress (QA P3-1a T-2 / R-3).
@@ -78,6 +83,11 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         <SettingsLine settings={settings} />
         <Notices settings={settings} />
         <Controls n={n} node={node} choice={choice} />
+        <p className="muted small pf-grid-note">
+          {!gridSettings ? 'Thiết lập này chưa có lời giải dựng sẵn — mỗi vị trí open được giải khi mở (vài giây).'
+            : shipped ? 'Lời giải dựng sẵn — chuyển stack / vị trí gần như tức thì.'
+            : `Stack ${fmtBb(choice.stackBb)}bb được giải khi mở (vài giây). Dựng sẵn: ${GRID_STACKS.join(' / ')}bb.`}
+        </p>
         {node.kind === 'vsRaise' && node.hero !== n - 1 && (
           <p className="muted small pf-notice pf-noflat">{positionLabels(n)[node.hero]} không có lựa chọn call trong mô hình này — tay lẽ ra flat nằm trong 3-bet / all-in hoặc fold.</p>
         )}
@@ -94,7 +104,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         <div className="row">
           {busy ? (
             <>
-              <span className="muted small pf-status" role="status">Đang giải… {progress ? `${progress[0]}/${progress[1]} vòng lặp` : ''}</span>
+              <span className="muted small pf-status" role="status">{shipped && !progress ? 'Đang tải lời giải dựng sẵn…' : `Đang giải… ${progress ? `${progress[0]}/${progress[1]} vòng lặp` : ''}`}</span>
               <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (!fresh || cancelledKey === key) && !errors.length && <button className="primary" onClick={solve}>Solve</button>}
@@ -207,7 +217,7 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
         <Detail r={r} />
       </>}
       <p className="small muted pf-footer">
-        Exploitability {res.exploitability.toFixed(4)} bb / lượt tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
+        {res.shipped && 'Dựng sẵn · '}Exploitability {res.exploitability.toFixed(4)} bb / lượt tới {opener} · {res.iterations} vòng lặp{res.shipped ? ' (giải trước)' : ''} · {res.shipped ? `${Math.round(res.ms)} ms` : fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
         {!res.converged && ` — chưa đạt mục tiêu ${res.target} bb`}
       </p>
     </div>

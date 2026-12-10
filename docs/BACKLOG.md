@@ -6,7 +6,7 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 ## Next
 
-(product-manager writes the next package: B-43 P3-1b shipped preflop grid — see the deferred F-7/F-8/F-9 notes)
+B-43 P3-1b shipped preflop grid: spec and decisions in docs/PREFLOP.md §8 (built on branch claude/project-thread-kv141o, in review).
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |

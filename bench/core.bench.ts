@@ -21,6 +21,8 @@ import { dealRng, drawRoll } from '../src/lib/drillRng';
 import { scoreModes } from '../src/lib/drillTimebank';
 import { PreflopGame, solvePreflopOpener } from '../src/lib/preflop';
 import { preflopEquities, preflopReport } from '../src/lib/preflopStudy';
+import { decodeOpener, gridFileName, GridFile } from '../src/lib/preflopGrid';
+import { readFileSync } from 'node:fs';
 import { flush, record, retainedMB, timeMs } from './harness';
 import { shippedTieMatrix } from '../tests/helpers';
 
@@ -309,6 +311,13 @@ const tieMatrix = shippedTieMatrix();
   const node = { kind: 'vsRaise' as const, hero: 7, opener: 0 }; // BB vs UTG: the widest facing node
   record({ id: 'preflop.report.node', value: timeMs(() => preflopReport(res, node, eqs), 9, 2), unit: 'ms', better: 'lower', note: 'main thread: node report from a solved sub-game (BB vs UTG open, 8-max 25bb)' });
   record({ id: 'preflop.equities.8max.utg', value: timeMs(() => preflopEquities(m, res), 5, 1), unit: 'ms', better: 'lower', note: 'worker, once per solve: equity vs the opener range for every facing node; informational' });
+  // B-43 (PREFLOP.md §8.2, perf F-9): a shipped opener as the worker serves it: decode its bytes + evaluate the fixed
+  // strategies (EVs, exploitability). The file fetch itself is app.study.preflop.first.
+  for (const [id, game, k] of [['preflop.load.shipped.9max.25bb.utg', g(9, 25), 0], ['preflop.load.shipped.9max.25bb.btn', g(9, 25), 6]] as const) {
+    const file: GridFile = JSON.parse(readFileSync(new URL(`../src/lib/preflop-charts/${gridFileName(game)}.json`, import.meta.url), 'utf8'));
+    const s = file.openers[k].s;
+    record({ id, value: timeMs(() => solvePreflopOpener(m, game, k, { fixed: decodeOpener(game, k, s) }), 5, 1), unit: 'ms', better: 'lower', note: 'worker: decode one shipped opener + recompute its EVs' });
+  }
   const gc = (globalThis as { gc?: () => void }).gc;
   const mem = () => { const u = process.memoryUsage(); return u.heapUsed + u.arrayBuffers; };
   gc?.();

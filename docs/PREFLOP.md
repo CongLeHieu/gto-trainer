@@ -415,13 +415,45 @@ Drills (batch 3), vs-3-bet / vs-4-bet Study nodes and 4-bet-to-size (batch 2), I
 chipEV ↔ ICM comparison (batch 2), SB limp (B-46), multiway / squeeze (B-47), per-seat stacks (B-48), real postflop
 (Phase 4), the Ranges-tab range builder comparison.
 
-## 8. Batch 1b outline (B-43)
-- `scripts/build-preflop.mjs`: solves the standard grid (§3.2) in Node `worker_threads`, target 0.001 bb, writes one
-  file per (table, ante, open, stack) to `src/lib/preflop-charts/` with metadata {solver version, settings,
-  exploitability per opener, realization constants}; strategies quantized to 1/200 (one byte per action-1 per class,
-  base64), EVs **not** shipped (recomputed by one evaluation pass on load, ≤ 20 ms).
-- Lazy loader like `shippedCharts.ts`; lookup order shipped file → worker LRU → on-demand solve. Stack slider snaps to
-  the grid stacks when the setting is standard, with "Giải stack khác" for other stacks.
-- Tests: decoded file ≡ fresh solve within 0.005 per frequency; every file's exploitability ≤ 0.001 bb per opener.
-- Poker-critic validation report against published references (§5.4).
-- Budgets: per file ≤ 12 KB gz, grid ≤ 4 MB raw; `app.study.preflop.first` ≤ 500 ms on a shipped setting.
+## 8. Batch 1b: shipped grid (B-43)
+
+Status: built (B-43). Decisions on the P3-1a perf findings F-7 / F-8 / F-9 are recorded here.
+
+### 8.1 Grid and files
+- Grid (`src/lib/preflopGrid.ts`): tables {9, 8, 7, 6, HU} × ante {BB 1bb, classic 0.125bb, none} × open {2, 2.2, 2.5} ×
+  stacks {15, 20, 25, 30, 40, 50, 60}, default realization model, flats by the BB only, every opener solved to
+  `GRID_TARGET` = 0.001 bb (the on-demand target is 0.002).
+- **Dedup (F-7):** with a BB ante or no ante, opener k's sub-game depends only on the seats behind it (§5.3), so the
+  6/7/8-max sub-games are served from the 9-max file: opener k ↔ k + 9 − n, responders shifted the same way, labels and
+  EVs recomputed for the requested table. Classic antes (n antes in the pot) and HU (SB = BTN, in position) have their
+  own files. 189 files instead of 315.
+- One JSON file per (table, ante, open, stack) in `src/lib/preflop-charts/` = one lazy chunk: header {version, target,
+  quantization, realization constants, game}, then per opener {k, exploitability of the solve, exploitability of the
+  shipped strategies, iterations, strategy bytes}. A file whose header does not match the current code is rejected.
+- **Encoding (F-8):** strategies only. Each class row is quantized to 1/200 with the largest-remainder method (integers
+  sum to 200; the last action is implied), one byte per action − 1; a pure row is one byte (201 + action). Rows of
+  classes that never reach a node are not stored and decode to fold: the opener's vs-3-bet / vs-responder-jam rows of
+  classes whose quantized raise frequency is 0, and a responder's vs-4-bet rows of classes whose quantized 3-bet
+  frequency is 0 (their strategy changes no EV; unmasked they were regret-matching noise that did not compress). Bytes
+  are base64 in the JSON (same lazy-chunk loader as the Nash charts; binary assets were not needed).
+- Measured: 9-max file ≈ 29 KB raw / ≈ 11 KB gz; see the PR / bench for the whole grid (budget ≤ 4 MB raw, ≤ 12 KB gz per
+  file, both enforced by `tests/b43-grid.test.ts`).
+- Built by `scripts/build-preflop.ts` (vite-node, split over 4 processes, ≈ 7 min on the 4-vCPU container). Re-run and
+  bump `GRID_VERSION` whenever the solver, the realization model, the matrices or the encoding change.
+
+### 8.2 Loading (F-9)
+- Lookup order in the worker's `preflop` request: worker LRU → shipped file (`shippedPreflop.ts`) → solve on demand. A
+  failed fetch falls back to the solve. The page is unchanged apart from labels.
+- EVs are not shipped: the loader decodes **one opener** and runs `solvePreflopOpener(…, { fixed })`, which evaluates
+  the given strategies with no iteration (share tables + one evaluation pass: ≈ 5 ms BTN to ≈ 40 ms 9-max UTG). The
+  reported exploitability is that of the shipped (quantized) strategies; the iteration count is the offline solve's.
+- UI: the stack slider and quick stacks are unchanged (any 15–60bb stack still works); a line under the controls says
+  whether the spot is shipped ("Lời giải dựng sẵn"), and which stacks are, when the settings are on the grid but the
+  stack is not. The footer shows "Dựng sẵn". Custom settings (other ante amounts, open sizes, per-seat stacks) solve on
+  demand as before.
+
+### 8.3 Validation
+- Tests (`tests/b43-grid.test.ts`): quantization, encode/decode round trip (≤ 1/200 per frequency), the files match
+  `gridGames()` and the current header, every opener's exploitability ≤ 0.001 bb before and after quantization, size
+  budgets, dedup (6-max served from 9-max ≡ fresh 6-max solve), shipped ≡ fresh solve.
+- Poker-critic validation report against published references (§5.4): QA round of this batch.
