@@ -2,7 +2,7 @@
 // solved on demand in the worker (cached there per opener), studied hand by hand — action mix per class, EV of every
 // action vs fold, equity vs the opener's range, range summary. chipEV only; postflop is approximated ("xấp xỉ").
 // The node logic and texts are in lib/preflopStudy.ts; this file is its own lazy chunk.
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { fmtBb, fmtSecs, pct, PF_COLORS } from './display';
@@ -11,9 +11,11 @@ import { handFocus, moduleStore } from './moduleStore';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
 import { PfAction, preflopGameErrors, preflopKey } from '../lib/preflop';
+import { onPreflopGridFamily } from '../lib/preflopGrid';
 import {
-  actionLabel, fmtEvBb, keepOpener, nodeSolution, nodeTitle, PF_MAX_STACK, PF_MIN_STACK, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PreflopChoice,
-  preflopGameFromSettings, PreflopNode, PreflopNodeKind, preflopNode, preflopReport, PreflopReport, settingsHeroPosition, shownEv, summaryText,
+  actionLabel, fmtEvBb, gridFooterText, gridNoteText, keepOpener, narrowRangeText, nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint,
+  PF_MAX_STACK, PF_MIN_STACK, PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
+  PreflopNodeKind, preflopNode, preflopReport, PreflopReport, settingsHeroPosition, shownEv, summaryText,
 } from '../lib/preflopStudy';
 import { positionLabels } from '../lib/chips';
 import { HAND_FILTERS, HandFilter, matchesFilter } from '../lib/study';
@@ -39,13 +41,34 @@ const store = moduleStore({
 /**
  * Requests on the 'preflop' channel. Sub-games solved this session are kept on the main thread (copy of the worker's
  * answers): a result that lands after the user moved on is kept but not shown; going back to it needs no request.
+ * Except a solve made because the grid file did not load (gridNote 'fetch', QA P3-1b T-4): going back asks the worker,
+ * which tries the grid again.
  */
-const solver = latestSolver<Solved, PreflopSolution>(store, 'preflop', lru<string, Solved>(8));
+const answers = lru<string, Solved>(8);
+const solver = latestSolver<Solved, PreflopSolution>(store, 'preflop', {
+  get: (k) => answers.get(k),
+  set: (k, v) => { if (v.res.gridNote !== 'fetch') answers.set(k, v); },
+});
 
 /** Hand under the pointer / focus and the clicked hand (grid and detail only). */
 const { setHover, select, useFocused } = handFocus();
 
 const update = (patch: Partial<PreflopChoice>) => store.set({ choice: { ...store.get().choice, ...patch } });
+
+/** Huỷ appears for a grid load that takes longer than this (stalled connection; the load itself times out at 8 s). */
+const GRID_LOAD_CANCEL_MS = 1500;
+
+/** True once `key` (non-null) has stayed the same for `ms`. */
+function useAfter(key: string | null, ms: number): boolean {
+  const [done, setDone] = useState<string | null>(null);
+  useEffect(() => {
+    // Reset when the wait ends, so a later load of the same key waits `ms` again.
+    if (key === null) { setDone(null); return; }
+    const t = setTimeout(() => setDone(key), ms);
+    return () => clearTimeout(t);
+  }, [key, ms]);
+  return key !== null && done === key;
+}
 
 export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFoldLink) => void }) {
   const settings = useTournamentSettings();
@@ -55,6 +78,10 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const node = useMemo(() => preflopNode(n, choice, settingsHeroPosition(settings, n)), [n, choice, settings]);
   const errors = useMemo(() => preflopGameErrors(game), [game]);
   const key = useMemo(() => preflopKey(game, node.opener), [game, node.opener]);
+  // Settings of the shipped grid (B-43): the slider snaps to the grid stacks (instant loads, no debounce); other stacks
+  // are solved on demand via "Stack khác". Off the grid: the 1a slider with a debounced auto-solve.
+  const onGrid = useMemo(() => onPreflopGridFamily(game), [game]);
+  const gridStack = onGrid && PF_QUICK_STACKS.includes(choice.stackBb);
 
   const solve = () => {
     if (errors.length) return;
@@ -62,11 +89,15 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   };
   // Solved as soon as the opener sub-game changes (debounced for the stack slider); switching hero among the responders
   // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve.
-  solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: 250, start: solve });
+  solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: onGrid ? 0 : 250, start: solve });
 
   const fresh = solved?.key === key;
   // Status and Huỷ only for the spot on screen: a cached spot never shows another spot's progress (QA P3-1a T-2 / R-3).
   const busy = running?.key === key;
+  // Waiting behind another spot's solve (QA P3-1b R-3): not a grid load, and Huỷ stops that solve.
+  const waiting = busy && !running?.started;
+  const gridLoad = busy && !waiting && gridStack && !progress;
+  const slowLoad = useAfter(gridLoad ? key : null, GRID_LOAD_CANCEL_MS);
   const shownNode = fresh ? node : solved?.node;
   const report = useMemo(() => (solved && shownNode && nodeSolution(solved.res, shownNode) ? preflopReport(solved.res, shownNode, solved.res.equities) : null),
     [solved, shownNode]);
@@ -77,7 +108,8 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         <h2>Study — Preflop 15–60bb <span className="pf-approx" title={WHY}>xấp xỉ</span></h2>
         <SettingsLine settings={settings} />
         <Notices settings={settings} />
-        <Controls n={n} node={node} choice={choice} />
+        <Controls n={n} node={node} choice={choice} onGrid={onGrid} />
+        {!onGrid && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
         {node.kind === 'vsRaise' && node.hero !== n - 1 && (
           <p className="muted small pf-notice pf-noflat">{positionLabels(n)[node.hero]} không có lựa chọn call trong mô hình này — tay lẽ ra flat nằm trong 3-bet / all-in hoặc fold.</p>
         )}
@@ -91,8 +123,19 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
               })}>Mở Study push/fold {fmtBb(choice.stackBb)}bb</button></>}
           </p>
         )}
-        <div className="row">
-          {busy ? (
+        <div className="row pf-statusrow">
+          {waiting ? (
+            <>
+              <span className="muted small pf-status" role="status">Đang chờ lượt giải trước…</span>
+              <button onClick={solver.abort}>Huỷ</button>
+            </>
+          ) : gridLoad ? (
+            // A grid load is sub-second: Huỷ (it restarts the worker and drops every cache, perf F-4) only once it is slow.
+            <>
+              <span className="muted small pf-status" role="status">Đang tải dữ liệu tính sẵn…</span>
+              {slowLoad && <button onClick={solver.abort}>Huỷ</button>}
+            </>
+          ) : busy ? (
             <>
               <span className="muted small pf-status" role="status">Đang giải… {progress ? `${progress[0]}/${progress[1]} vòng lặp` : ''}</span>
               <button onClick={solver.abort}>Huỷ</button>
@@ -109,6 +152,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” (tay đang dẫn nhận nhiều hơn equity, tay yếu nhận ít hơn — tay rác thường chỉ hiện thực hoá ~40–60% equity), cộng lợi thế vị trí (IP ×1.05, OOP ×0.88, ±2–4% theo đôi / đồng chất / khác chất). Hiệu ứng đầy đủ khi SPR ≥ 3, giảm dần về equity all-in khi SPR → 0. Đây là giả định của chúng tôi, chưa phải solver postflop.</li>
           <li>Các nhánh all-in tính chính xác (equity all-in 169×169, hoà chia pot, card removal giữa người open và người theo).</li>
           <li>Mô hình một người theo: người đầu tiên vào pot (3-bet / all-in, hoặc BB call) kết thúc lượt, người sau fold. Chỉ BB được call (flat) open raise. Các vị trí khác chỉ fold / 3-bet / all-in, nên những tay lẽ ra flat (đôi nhỏ, đồng chất nối, broadway đồng chất) bị dồn sang all-in hoặc 3-bet: range all-in / 3-bet của các vị trí trước BB rộng hơn thực tế, nhất là ở 25–60bb. Không có squeeze, overcall hay pot nhiều người.</li>
+          <li>Ở 20–25bb người open gặp all-in (reshove) quá thường xuyên vì chỉ một người được theo (BTN 25bb: ≈ 42% số lần open, so với ≈ 25–32% trong các bảng tham khảo). Ngoài ra mô hình hiện thực hoá equity chưa tính khả năng chơi sau flop của tay đồng chất nối, nên ở mọi stack (kể cả 40–60bb) 87s–54s bị fold trong khi Kx / Qx khác chất yếu được open — ngược với các bảng tham khảo. Sẽ sửa ở B-49 (và B-44 / B-47).</li>
           <li>Sau 3-bet, người open chỉ có fold / call / all-in, nên ở 35–60bb tỉ lệ all-in (3-bet jam và 4-bet jam) cao hơn thực tế.</li>
           <li>Chỉ chipEV (chưa ICM / bounty). Solver postflop thật: Giai đoạn 4.</li>
         </ul>
@@ -144,19 +188,50 @@ function Notices({ settings }: { settings: TournamentSettings }) {
   );
 }
 
-function Controls({ n, node, choice }: { n: number; node: PreflopNode; choice: PreflopChoice }) {
+/**
+ * The snapping slider's pick: also when the value equals the thumb's (an off-grid stack sits at its nearest grid stack,
+ * QA P3-1b T-3 / R-7: choosing that notch loads the grid stack). Idempotent (called from change, input and pointer-up).
+ * All three are needed: choosing the thumb's own notch does not change the input's value, so React's onChange
+ * (deduplicated on the value) does not fire; onInput (keyboard, programmatic) and onPointerUp (click, drag) do.
+ */
+const pickGridStack = (value: string) => {
+  const s = PF_QUICK_STACKS[+value];
+  if (s !== undefined && s !== store.get().choice.stackBb) update({ stackBb: s });
+};
+
+function Controls({ n, node, choice, onGrid }: { n: number; node: PreflopNode; choice: PreflopChoice; onGrid: boolean }) {
   const labels = positionLabels(n);
+  const [other, setOther] = useState('');
+  const custom = otherStack(other);
+  const hint = otherStackHint(other);
+  const offGridStack = onGrid && !PF_QUICK_STACKS.includes(choice.stackBb);
+  const snap = nearestGridStack(choice.stackBb);
   const heroes = node.kind === 'rfi' ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
   return (
     <>
       <div className="row">
-        <label htmlFor="pfs-stack">Stack mỗi người: <b>{fmtBb(choice.stackBb)} bb</b></label>
-        <input id="pfs-stack" type="range" min={PF_MIN_STACK} max={PF_MAX_STACK} step={1} value={choice.stackBb} onChange={(e) => update({ stackBb: +e.target.value })} />
+        <label htmlFor="pfs-stack">Stack mỗi người: <b>{fmtBb(choice.stackBb)} bb</b>{offGridStack && ' (giải trực tiếp)'}</label>
+        {onGrid ? (
+          <input id="pfs-stack" type="range" min={0} max={PF_QUICK_STACKS.length - 1} step={1} value={snap}
+            aria-valuetext={offGridStack ? `${fmtBb(choice.stackBb)} bb (giải trực tiếp)` : `${PF_QUICK_STACKS[snap]} bb`}
+            onChange={(e) => pickGridStack(e.target.value)} onInput={(e) => pickGridStack(e.currentTarget.value)}
+            onPointerUp={(e) => pickGridStack(e.currentTarget.value)} />
+        ) : (
+          <input id="pfs-stack" type="range" min={PF_MIN_STACK} max={PF_MAX_STACK} step={1} value={choice.stackBb} onChange={(e) => update({ stackBb: +e.target.value })} />
+        )}
         <span role="group" aria-label="Stack nhanh">
           {PF_QUICK_STACKS.map((s) => (
             <button key={s} className={choice.stackBb === s ? 'active' : ''} aria-pressed={choice.stackBb === s} onClick={() => update({ stackBb: s })}>{s}</button>
           ))}
         </span>
+        {onGrid && (
+          <span className="pf-other">
+            <label>Stack khác: <input type="number" min={PF_MIN_STACK} max={PF_MAX_STACK} step={1} value={other} aria-label="Stack khác (bb)"
+              onChange={(e) => setOther(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && custom !== null) update({ stackBb: custom }); }} /></label>
+            <button disabled={custom === null} title={hint ?? undefined} onClick={() => custom !== null && update({ stackBb: custom })}>{custom === null ? 'Giải' : `Giải ${custom}bb`}</button>
+            {hint && <span className="muted small pf-other-hint" role="note">{hint}</span>}
+          </span>
+        )}
       </div>
       <div className="row" role="radiogroup" aria-label="Tình huống">
         {NODES.map(([k, l]) => (
@@ -189,13 +264,15 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
   return (
     <div className="panel pfs-results">
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
-      <h3 className="pf-title">{nodeTitle(r)} <span className="pf-approx" title={WHY}>xấp xỉ</span></h3>
+      {res.gridNote && <p className="small pf-gridnote">{gridNoteText(res.gridNote)}</p>}
+      <h3 className="pf-title">{nodeTitle(r)} <span className="pf-approx" title={WHY}>xấp xỉ</span> <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
       {r.rare ? (
         <p className="small st-rare" role="note">
           {opener} gần như không open {r.node.kind === 'vsRaise' ? 'raise' : 'all-in'} ở {fmtBb(r.stackBb)}bb ({(r.openerFreq * 100).toFixed(2)}% tay) — tình huống hiếm.
           {r.node.kind === 'vsRaise' ? ' Thử Gặp open all-in hoặc stack sâu hơn.' : ' Thử Gặp open raise hoặc stack nông hơn.'}
         </p>
       ) : <>
+        {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(opener, r.openerFreq)}</p>}
         <p className="small pf-summary">{summaryText(r)}</p>
         <div className="row" role="group" aria-label="Lọc tay bài">
           {HAND_FILTERS.map(([f, l]) => (
@@ -207,8 +284,10 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
         <Detail r={r} />
       </>}
       <p className="small muted pf-footer">
-        Exploitability {res.exploitability.toFixed(4)} bb / lượt tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
-        {!res.converged && ` — chưa đạt mục tiêu ${res.target} bb`}
+        {res.source === 'grid' ? gridFooterText(res.exploitability, opener, res.iterations, res.converged) : <>
+          Exploitability {res.exploitability.toFixed(4)} bb / lượt tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
+          {!res.converged && ` — chưa đạt mục tiêu ${res.target} bb`}
+        </>}
       </p>
     </div>
   );
@@ -225,13 +304,15 @@ function Legend({ r }: { r: PreflopReport }) {
   );
 }
 
-interface CellData { label: string; bars: { a: PfAction; f: number }[]; aria: string }
+interface CellData { label: string; bars: { a: PfAction; f: number; p: number }[]; aria: string }
 
 function Grid({ r, inFilter }: { r: PreflopReport; inFilter: boolean[] }) {
   const shown = useFocused();
   const cells = useMemo(() => HAND_CLASSES.map(({ index: h, label }): CellData => {
-    const bars = r.actions.map((a, i) => ({ a, f: r.freq[i][h] })).filter((b) => b.f > 0);
-    return { label, bars, aria: `${label}: ${bars.map((b) => `${actionLabel(r.node.kind, b.a)} ${Math.round(b.f * 100)}%`).join(', ')}` };
+    // Whole percentages summing to 100 per row (QA P3-1b P-7); "<1%" for an action taken less than that.
+    const pcts = pctRow(r.actions.map((_, i) => r.freq[i][h]));
+    const bars = r.actions.map((a, i) => ({ a, f: r.freq[i][h], p: pcts[i] })).filter((b) => b.f > 0);
+    return { label, bars, aria: `${label}: ${bars.map((b) => `${actionLabel(r.node.kind, b.a)} ${b.p > 0 ? b.p : '<1'}%`).join(', ')}` };
   }), [r]);
   return (
     <div className="grid pf-grid" onMouseLeave={() => setHover(-1)}>

@@ -1,6 +1,13 @@
 /* Preflop Study (B-42): loaded with the PreflopStudy chunk only. */
 .pf-approx { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 2px; background: #3a2f12; color: #e0b040; border: 1px solid #e0b040; cursor: help; }
 .pfs-results .pf-title { margin: 4px 0 8px; }
+/* B-43: grid vs on-demand badge — neutral (not "better", only faster); a fixed width so the title does not shift when
+   its text changes (QA P3-1b T-7). */
+.pf-source { display: inline-block; box-sizing: border-box; width: 10.5em; white-space: nowrap; text-align: center; margin-left: 4px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 2px; background: #26303b; color: #c4cfda; border: 1px solid #6d7c8c; cursor: help; }
+.pf-gridnote { color: #e0b040; margin: 4px 0; }
+.pf-other { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pf-other input { width: 4.5em; }
+@media (max-width: 400px) { .pf-other { flex-basis: 100%; } }
 .pfs-results .pf-grid { max-width: 560px; }
 .pf-cell { flex-direction: column; justify-content: flex-end; padding: 0; border: none; color: var(--text); cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); background: var(--cell); }
 .pf-cell:focus-visible { outline: 2px solid #fff; z-index: 1; }
@@ -15,6 +22,10 @@
 .pfs-why summary { cursor: pointer; font-weight: 600; }
 .pfs-spot .pf-notice, .pfs-spot .pf-settings, .pfs-spot .pf-pushfold-note { margin: 4px 0; }
 .pf-status { display: inline-block; min-width: 15em; }
+/* QA P3-1b T-8: the status row keeps one button's height when idle, so an instant stack switch does not move the results. */
+.pfs-spot .pf-statusrow { min-height: calc(1.5em + 14px); }
+.pf-other-hint { flex-basis: 100%; }
+.pfs-results .pf-narrow { color: #e0b040; margin: 4px 0; }
 /* QA P3-1a T-6: the detail table (4 actions + "★ tốt nhất") fits a 390px screen: headers wrap, tighter cells. */
 @media (max-width: 480px) {
   .pf-detail table { font-size: 13px; }

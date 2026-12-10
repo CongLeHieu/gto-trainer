@@ -337,7 +337,11 @@ Tests (8-max, BB ante 1bb, open 2bb, chipEV):
   [45%, 85%] and greater than vs UTG.
 - At 15bb: no small 3-bet action at any node; every class with Nash push margin ≥ +1bb (push/fold 15bb) is played
   (raise + jam) ≥ 95% by the same opener.
-- Small 3-bet present for IP responders at 20bb and for every responder at 25bb+.
+- Small 3-bet present for IP responders at 20bb and for every responder at 25bb+, **except the BB facing the SB**
+  (QA P3-1b P-8): the SB opens to open + 1bb, so with a 1bb BB ante at 25bb the BB's 3-bet (3 × 3bb = 9) exceeds 1/3 of
+  its 24bb behind and the tree has no small 3-bet there (BB vs SB 3-bet 0.0 on the dashboard). Revisit with B-44 sizing.
+- `build-preflop --check` (`gridBandFailures`) applies these bands to the shipped grid at every grid stack (15–60bb),
+  each band at the stacks it names above (QA P3-1b P-8).
 - Added in the P3-1a fix (with the §2.1 revision): BB defence vs the BTN 2bb open in [55%, 78%] at 20 / 25 / 40 /
   60bb and greater than vs UTG at each; 72o, 32o, T2o fold ≥ 95% as the BB vs the BTN at 25bb; at 60bb a reshove over a
   2bb open is ≤ 2% of hands for BB vs BTN and BTN vs CO, ≤ 3% for SB vs BTN (the poker-critic's proposal said 2% for
@@ -415,13 +419,426 @@ Drills (batch 3), vs-3-bet / vs-4-bet Study nodes and 4-bet-to-size (batch 2), I
 chipEV ↔ ICM comparison (batch 2), SB limp (B-46), multiway / squeeze (B-47), per-seat stacks (B-48), real postflop
 (Phase 4), the Ranges-tab range builder comparison.
 
-## 8. Batch 1b outline (B-43)
-- `scripts/build-preflop.mjs`: solves the standard grid (§3.2) in Node `worker_threads`, target 0.001 bb, writes one
-  file per (table, ante, open, stack) to `src/lib/preflop-charts/` with metadata {solver version, settings,
-  exploitability per opener, realization constants}; strategies quantized to 1/200 (one byte per action-1 per class,
-  base64), EVs **not** shipped (recomputed by one evaluation pass on load, ≤ 20 ms).
-- Lazy loader like `shippedCharts.ts`; lookup order shipped file → worker LRU → on-demand solve. Stack slider snaps to
-  the grid stacks when the setting is standard, with "Giải stack khác" for other stacks.
-- Tests: decoded file ≡ fresh solve within 0.005 per frequency; every file's exploitability ≤ 0.001 bb per opener.
-- Poker-critic validation report against published references (§5.4).
-- Budgets: per file ≤ 12 KB gz, grid ≤ 4 MB raw; `app.study.preflop.first` ≤ 500 ms on a shipped setting.
+## 8. Batch 1b: shipped preflop grid (B-43) — specification
+
+Status: specified 2026-12-10 (product-manager). This section replaces the 1b outline. Where §3.2 and §3.3 describe 1b
+(grid list, "≤ 4 MB raw", "≤ 12 KB gz per (table, ante, open, stack) file"), the decisions below supersede them.
+Inputs: QA P3-1a perf F-7 (canonical keys), F-8 (format and size), F-9 (build time, per-opener EV recompute), and
+poker-critic idea 4 (sanity dashboard).
+
+### 8.1 Grid dimensions and canonical sub-games
+The grid covers only the **standard game**: chipEV, `realization` = `REALIZATION` (no override), `flats: 'bb'`,
+`allowRaise` true, uniform stacks.
+
+| Dimension | Values |
+|---|---|
+| Table | 9, 8, 7, 6-max, HU |
+| Ante | BB ante 1bb · classic 0.125bb per player (12.5%) · none (the `ANTE_DEFAULTS` values) |
+| Open | 2 · 2.2 · 2.5bb (the GG / Stars / live presets) |
+| Stack | 15 · 20 · 25 · 30 · 40 · 50 · 60bb (`PF_QUICK_STACKS`) |
+
+**Canonical sub-games (F-7).** In chipEV the sub-game "folded to opener k" depends only on the seats behind k
+(§1.5). With a BB ante or no ante it does not depend on n, as long as n ≥ 3. With a classic ante it does, because the
+dead money is n × ante.
+- BB ante / no ante, n ≥ 3 ("ring"): opener key `b = n − 1 − k` (the seats behind, including the blinds; b = 1 is the
+  SB opener, b = 8 is the 9-max UTG). Each b is solved once, as **9-max opener `k' = 8 − b`**. It is served to an
+  n-max table by remapping: per-seat arrays `slice(9 − n)`, `k = k' − (9 − n)`, `n = n`, `labels = positionLabels(n)`.
+  This is exact, not approximate: the §5.3 test proves 9-max LJ ≡ 6-max UTG to 1e-9.
+- HU is its own game (SB = BTN opens `openBb`, and the SB is IP postflop), so it is never merged with ring b = 1.
+- Classic ante: one game per table size, with no dedup.
+
+**Unique sub-games per (open, stack):**
+- ring BB ante: 8
+- ring none: 8
+- HU × 3 antes: 3
+- classic 6 / 7 / 8 / 9-max: 5 + 6 + 7 + 8 = 26
+- **Total: 45** (vs 81 without dedup, ×0.56).
+
+Over 3 opens × 7 stacks: **945 unique sub-games** (vs 1,701).
+
+**Files: 9 per (open, stack), 189 in total.** Each file is one lazy fetch.
+
+| File family (`table` tag) | Ante tags | Sub-games per file |
+|---|---|---|
+| `ring` (serves 6 / 7 / 8 / 9-max) | `bb1`, `none` | 8 (9-max openers k' = 0..7) |
+| `hu` | `bb1`, `none`, `cl0.125` | 1 |
+| `6max`, `7max`, `8max`, `9max` | `cl0.125` | n − 1 |
+
+The same canonical mapping keys the worker LRU for **on-demand** solves too (non-classic, n ≥ 3: solve the 9-max game
+at k' and remap). A table-size change therefore no longer re-solves sub-games the worker already holds.
+
+### 8.2 File format (versioned JSON, reach-sparse, 8-bit quantized)
+**Why JSON + base64 and not binary.**
+- Vercel compresses `application/json` (gzip / brotli). It does not reliably compress `application/octet-stream`, so
+  binary would lose more on the wire than it saves raw.
+- The push/fold charts already ship as JSON (precedent).
+- Measured on the reach-sparse content, gzip removes most of the base64 overhead.
+
+Files live in `public/preflop/<contentId>/` and are served by the CDN at `/preflop/<contentId>/<name>.json`. They are not
+in the JS bundle: no `import.meta.glob` map of 189 entries in any chunk.
+
+- **Name:** `pf-{ante}-{table}-o{open}-s{stack}.json`, e.g. `pf-bb1-ring-o2-s25.json`, `pf-cl0.125-8max-o2.2-s40.json`,
+  `pf-none-hu-o2.5-s60.json`. Open and stack are printed with `String(x)`.
+- **Schema** (`PREFLOP_GRID_FORMAT = 2`; key order fixed; numbers rounded to 6 decimals; no timestamps or host data):
+```ts
+interface PreflopGridFile {
+  format: 2;                            // 2 (QA P3-1b R-5): per-opener checksum
+  gridId: string;                       // = PREFLOP_GRID_FINGERPRINT (§8.3, solver-side id); the directory is PREFLOP_GRID_ID
+  solver: { fingerprint: string; realization: RealizationModel; flats: 'bb'; buildTarget: number; quant: 200 };
+  game: { n: number; stackBb: number; ante: { type: AnteType; amount: number }; openBb: number }; // the SOLVED game (ring: n = 9)
+  openers: {
+    k: number;                          // opener in the solved game
+    iterations: number;
+    exploitability: number;             // of the unrounded solve (≤ buildTarget)
+    decodedExploitability: number;      // of the decoded profile, as the loader rebuilds it (≤ PREFLOP_TARGET)
+    checksum: string;                   // fnv1a64(data), 16 hex: same-length corruptions are rejected
+    data: string;                       // base64 of the strategy bytes below
+  }[];
+}
+```
+- **Quantization.** Each strategy row is stored in units of 1/200 (0.5%), using **largest-remainder rounding** so the
+  units sum to exactly 200. One byte is stored for each of the first A − 1 available actions; the last action is
+  200 − Σ. Decoded frequency = byte / 200.
+- **Infoset order inside `data`.** The loader rebuilds the available actions from `preflopSizes` and the flats rule,
+  exactly as the solver does.
+  1. `open` (169 rows).
+  2. Then, for each responder j = k+1 … n−1:
+     - `vsJam[j]`
+     - `vsRaise[j]`
+     - `vs3bet[j]` (only if j has a 3-bet)
+     - `vsResponderJam[j]`
+     - `vs4bet[j]` (only if j has a 3-bet)
+- **Layout within one infoset:** action-major (all stored classes' bytes for action 0, then action 1, …). Classes
+  appear in index order 0..168. Columns that are mostly 0 / 200 compress better than interleaved rows.
+- **Reach-sparse rule.** Both the builder and the loader decide it from already-decoded quantized bytes, so no flags
+  are stored.
+  - Rows always stored: `open`, `vsJam[j]`, `vsRaise[j]`. All 169 classes, because the responder's own reach is 1.
+  - `vs3bet[j]` and `vsResponderJam[j]`: a row of opener class h is stored only if `q(open.raise[h]) > 0`.
+  - `vs4bet[j]`: a row of class x is stored only if `q(vsRaise[j].raise[x]) > 0`.
+  - A whole infoset is omitted when its opponent never gets there:
+    - `vsJam[*]` when `q(open.allin) = 0` for every h;
+    - `vsRaise[*]` and its descendants when `q(open.raise) = 0` for every h.
+  - **Unstored rows are "unreached".** The loader fills them with the **pure best response** at that infoset, using
+    the counterfactual values of a first evaluation pass. Ties go to the first action in order, so fold wins a tie.
+    It then evaluates again (§8.4).
+  - Filling a zero-own-reach row cannot change any reached EV or anyone else's strategy value. It only defines the EV
+    of an action the class never takes, such as KK's "3-bet" when KK always jams, as "this action followed by the best
+    continuation". The noise of barely trained later nodes no longer appears there, which partly answers the B-49
+    note on untaken-action EVs.
+  - On-demand solves keep the 1a output (average strategy everywhere); the difference only affects untaken actions.
+- **Strategies only.** EVs are **not** shipped. They are recomputed per opener on load (§8.4).
+- **Size estimate** (perf F-8 measurements, masked 9-max ≈ 9.3–10.8 KB gz):
+
+| | Estimate |
+|---|---|
+| `ring` / `9max` file | ≈ 8–11 KB gz |
+| `hu` file | ≈ 1 KB gz |
+| Grid total | ≈ 0.8–1.2 MB gz, ≈ 3.2 MB raw |
+
+**Fallback if a file is over 12 KB gz** (in this order; the developer records what was used):
+1. Store `vs3bet` / `vsResponderJam` / `vs4bet` rows at 1/100 (one byte, values 0..100).
+2. Split `ring` into `ring-a` (b = 1..4) and `ring-b` (b = 5..8).
+
+### 8.3 Build script, determinism and staleness
+**Code layout.**
+- `src/lib/preflopGrid.ts` (runtime, worker and main thread; tree-shaken per bundle):
+  - grid constants `PF_GRID = { opens, stacks, antes, tables }`;
+  - `preflopGridRef(g, k): { file; kFile; shift } | null` (null = off grid);
+  - `canonicalPreflop(g, k): { game; k; shift }`, which also gives the canonical LRU key;
+  - `remapOpenerResult(res, n)`;
+  - `decodeOpener(file, kFile)`: validates the header and the exact byte lengths, and returns strategies plus an
+    unreached mask; it throws on any mismatch.
+- `src/lib/preflopGridBuild.ts` (Node-only helpers, imported by the script and tests, never by the app):
+  - `encodeOpener(res)` (quantize + reach-sparse);
+  - `buildGridFile(m, spec)`;
+  - `preflopFingerprint(m)`;
+  - `gridIdOf(fingerprint)`;
+  - a pure-TS 64-bit FNV-1a hash (no `node:crypto`, so `src` typechecks without Node types).
+- `src/lib/preflopGridId.ts` (generated, committed): `PREFLOP_GRID_ID` (the directory, content hash) and
+  `PREFLOP_GRID_FINGERPRINT` (the solver-side gridId in the headers), 10 hex each.
+- `scripts/build-preflop.ts`:
+  - run as `npm run build:preflop` = `node node_modules/vite-node/vite-node.mjs scripts/build-preflop.ts`, the same
+    runner as `qa/scripts/gen-nash-charts.ts`, because it imports the TS solver;
+  - flags `--jobs N` (default `min(4, availableParallelism())`), `--only <name,…>`, `--check`.
+
+**Solving.**
+- Build target `PREFLOP_BUILD_TARGET = 0.001` bb, cap 4,000 iterations.
+- After quantizing, the builder decodes its own output with the runtime loader and records `decodedExploitability`.
+- If that is > `PREFLOP_TARGET` (0.002, the on-demand target), the sub-game is re-solved at half the target, down to
+  0.00025. If it still fails, the build fails and names the sub-game.
+- Rule: **shipped data is never less accurate than what the on-demand solver would show.**
+- Any sub-game that hits the cap fails the build.
+
+**Parallelism.** The orchestrator assigns whole files to N child processes (`vite-node … --shard i/N`). It uses
+longest-processing-time-first ordering on a static cost estimate (responders × stack factor).
+- `worker_threads` is not used because vite-node workers would need their own TS loader. Child processes give the same
+  speed-up and follow the `xargs -P` precedent.
+- Each file is built entirely inside one shard, so the output does not depend on N.
+
+**Expected build time.**
+- Perf F-9: 27 min single-thread before dedup and before alternating updates.
+- With ×0.58 dedup and 1.3–2.5× fewer iterations: ≈ 7–12 min single-thread, **≈ 3–5 min with 4 jobs** on the QA
+  container.
+- Acceptance: ≤ 20 min with 4 jobs. The measured time goes in the PR and the bench `_doc`.
+
+**Output steps.**
+1. Shards write to `public/preflop/build.tmp/`.
+2. When every expected file exists, the orchestrator hashes them (`gridContentId`) and deletes the other
+   `public/preflop/*` directories.
+3. It renames the tmp directory to that content id and writes `src/lib/preflopGridId.ts` (`PREFLOP_GRID_ID` = the
+   content id, `PREFLOP_GRID_FINGERPRINT` = the gridId).
+4. It prints:
+   - a size table (raw and gz per file; max; totals);
+   - the **sanity dashboard** (§8.6);
+   - per-sub-game iterations and exploitability.
+- Timing goes to stdout only, never into the files.
+
+**Deterministic.** The solver is deterministic and the files contain no timestamps, so the same code yields
+byte-identical files.
+
+**Fingerprint, gridId and content id (staleness, immutable URLs).**
+- `preflopFingerprint(m)` solves four fixed probe sub-games at a **fixed iteration count** (40, no target):
+  - 6-max classic 0.125, open 2.2, 30bb, k = 2. This exercises n-dependent dead money, the 3-bet branch, the SRP and
+    3BP share tables, and the 4-bet jam.
+  - HU BB ante, open 2, 25bb.
+  - 9-max BB ante, open 2, 40bb, k = 7: the SB opener (open + 1bb, one responder; QA P3-1b R-1).
+  - 6-max no ante, open 2.5, 60bb, k = 1: deep stacks (3-bet sizes, SPR caps).
+- It hashes their `freq` arrays rounded to 1e-6, together with the `ev` arrays rounded to 1e-6. Cost ≈ 0.3 s.
+- `gridId = hash(fingerprint, PREFLOP_GRID_FORMAT, build target / cap / tightest re-solve target, PREFLOP_TARGET, the
+  publishing thresholds (PREFLOP_REACH_EPS, PREFLOP_DISPLAY_EPS, sliver frequency / EV), quant, JSON of PF_GRID)`,
+  truncated to 10 hex. It is written in every file header and committed as `PREFLOP_GRID_FINGERPRINT`.
+- Any change to the solver, the realization constants, the sizes rule, the matrices, the grid, the build policy or the
+  format changes the gridId.
+- **The directory is named by content, not by gridId** (QA P3-1b R-4 / perf F-2): `PREFLOP_GRID_ID =
+  gridContentId(files)`, 10 hex of a hash over every file's name and bytes. Any byte change (encoder, re-solve loop,
+  a solver change the probes miss) therefore changes the URL, which is what makes `immutable` safe.
+- `--only <names>` never writes into `public/preflop/`: it fails at once when the gridId no longer equals
+  `PREFLOP_GRID_FINGERPRINT`, otherwise rebuilds the files in a tmp directory and fails if any differs byte-wise from
+  the shipped one (a full build is then required). `--jobs` must be a positive integer; children's stats lines carry
+  an `@@stats ` prefix and a malformed one is logged, not fatal; a failed build kills its shards and removes its tmp
+  directory.
+
+**CI check (in `npm test`, so in the required `build` job).** `tests/p3-grid.test.ts` recomputes the fingerprint and the
+gridId and asserts:
+- it equals `PREFLOP_GRID_FINGERPRINT`;
+- `public/preflop/` contains exactly one directory, `PREFLOP_GRID_ID`, with the 189 expected names, and the content
+  hash of its files equals that name;
+- every header carries that gridId and format, every opener its checksum.
+
+On failure the message is: "Solver / model changed: run `npm run build:preflop` (≈ 5 min, 4 jobs) and commit
+public/preflop/ + src/lib/preflopGridId.ts". Regeneration is a manual developer step that CI enforces. CI never writes
+data.
+
+**Committed.** Yes.
+- The files are static data served from the CDN, and the Vercel build must not run a 5–20 min solve.
+- They are reproducible with one command.
+- `.gitattributes`: `public/preflop/** -diff linguist-generated=true`.
+- Each regeneration adds ≈ 3 MB raw to git history. This is acceptable; regenerations happen only on solver or model
+  changes.
+
+**Caching headers.** `vercel.json` gets `headers` for `/preflop/(.*)`: `Cache-Control: public, max-age=31536000,
+immutable`. This is safe because the directory is the content hash of the files. Since the P3-1b QA fix the same header
+covers Vite's content-hashed `/assets/(.*)` (perf F-7).
+
+**Runtime staleness check.** A fetched file whose `format` ≠ 2 or `gridId` ≠ `PREFLOP_GRID_FINGERPRINT`, whose opener
+`checksum` does not match its `data`, whose `iterations` is not a non-negative integer, whose `data` length does not
+match the rebuilt infoset layout, or **whose decoded profile is above `PREFLOP_TARGET` for this solver** (QA P3-1b R-1:
+catches a model change the probes miss and any larger corruption), is **not used**. The worker logs `console.warn` and
+solves on demand (`gridNote: 'stale'`).
+
+### 8.4 Loader (worker) and EV recompute
+- **Lookup order** for a `preflop` request (the request shape is unchanged):
+  1. Worker LRU (canonical key).
+  2. `preflopGridRef(game, k)` non-null: shipped file.
+  3. On-demand solve (1a path, canonical key).
+- **File cache.**
+  - `lru(32)` of `lazy(() => fetchGridJson(url))`, keyed by file name.
+  - URL: `${import.meta.env.BASE_URL}preflop/${PREFLOP_GRID_ID}/${name}.json` (`preflopGridUrl(base, name, gridId?)`).
+  - A failed fetch is not cached (the `lazy` retry rule).
+  - **Timeout** (QA P3-1b R-2): `fetchGridJson` aborts after 8 s (`AbortSignal.timeout`), so a stalled connection
+    falls back like a network error instead of holding the latest-only channel.
+  - Network error, timeout, 5xx: fall back to the on-demand solve with `gridNote: 'fetch'`. After such a fallback the
+    next request for the spot tries the grid again before serving the cached solve (T-4); the main thread does not
+    keep answers with that note.
+  - 4xx, a body that is not JSON (truncated, an HTML page from a proxy) and every decoder rejection:
+    `gridNote: 'stale'` (QA P3-1b R-6 / T-6). The note is stored with the cached solve and survives worker-cache hits.
+- **Prefetch.** After serving from a file, the worker fetches the other 6 stacks of the same (ante, table, open)
+  family one after another in the background, **nearest stack first** (the slider moves one step at a time). It only
+  fetches and parses JSON; decoding stays lazy. A newer prefetch stops the queue of an older family at its next file
+  (generation counter, perf F-3).
+  - Skipped when `navigator.connection?.saveData` is true.
+  - At most ≈ 70 KB gz.
+  - This makes stack switching instant after the first view.
+- **Per-opener decode (F-9: never the whole file).** `evaluatePreflopProfile(m, game, k, strategies, unreached)` in
+  `preflop.ts`:
+  1. Builds the sub-game (the branch constants and share tables of the solver, refactored out of
+     `solvePreflopOpener` into one internal `preflopSubgame(m, g, k)` shared by both paths).
+  2. Sets the average profile.
+  3. Runs `evaluate('avg')`.
+  4. Fills unreached rows with best responses.
+  5. Runs `evaluate('avg')` again.
+  6. Computes exploitability and returns a `PreflopOpenerResult` with EVs. `iterations` and `target` come from the
+     header; `exploitability` is the **decoded** profile's; `converged` = exploitability ≤ `PREFLOP_TARGET`.
+
+  Then the remap (ring) and `preflopEquities` run as today. The result is cached in the worker LRU.
+  - The refactor must keep `tests/p3-fix.test.ts` (golden output at a fixed iteration count) bit-identical.
+  - The result goes through the same `publish` step as a live solve: the open-raise EVs below `PREFLOP_DISPLAY_EPS` own
+    reach with the opener's best-response continuations, the vs-raise EVs with the responder's (QA P3-1b P-3).
+  - Cost: share tables (2 per responder) plus 2 evaluation passes. Worst case: ring b = 8. Budget ≤ 30 ms in Node.
+- **Response.** `PreflopSolution` gains `source: 'grid' | 'solve'` and `gridNote?: 'fetch' | 'stale'`. `ms` is the load
+  + decode time for grid answers.
+- **Off-grid settings** (BB ante ≠ 1, classic ≠ 0.125, open ∉ {2, 2.2, 2.5}, non-grid stack): on-demand solve as in 1a.
+
+### 8.5 UI (PreflopStudy)
+**Stack control — decision: snap + explicit solve.**
+- Settings on the grid: the slider moves over the **7 grid stacks only**. It is `type=range`, 0..6 over
+  `PF_QUICK_STACKS`, with `aria-valuetext` "25 bb". The quick buttons stay as they are.
+  - Auto-solve debounce is **0 ms** on grid stacks: a load is ≤ ~30 ms, and the latest-only channel drops waiting
+    requests.
+  - Next to the slider is "Stack khác:" with a number input (15–60, step 1, `aria-label` "Stack khác (bb)") and a
+    button **"Giải {S}bb"** (e.g. "Giải 27bb").
+    - The button is disabled while the value is empty, out of range or a grid stack.
+    - Pressing it sets the stack to S. The normal on-demand path then runs, with progress and Huỷ.
+  - While S is off-grid, the stack label reads "Stack mỗi người: **27 bb** (giải trực tiếp)". The slider thumb sits at
+    the nearest grid stack, and moving it returns to grid stacks.
+  - Why snap rather than auto-solve: a drag across 15–60 would queue up to 2.4 s solves per step, while snapping keeps
+    browsing instant and makes the cost of a custom stack explicit.
+  - Why "Giải {S}bb" rather than "Giải chính xác": the shipped data is the same model at a tighter target, so calling
+    the on-demand solve "chính xác" would imply that the grid is not.
+- Settings off the grid: the 1a behaviour is unchanged (slider 15–60 step 1, debounced 250 ms auto-solve). A one-line
+  `.pf-notice` reads: "Thiết lập này không có dữ liệu tính sẵn (có sẵn: open 2 / 2.2 / 2.5bb; BB ante 1bb, ante cổ
+  điển 12.5% hoặc không ante; stack 15/20/25/30/40/50/60bb) — mỗi stack được giải khi chọn (vài giây)."
+
+**Source indicator** `.pf-source`, a badge next to `.pf-approx` in the results title:
+
+| State | Text | Tooltip / extra |
+|---|---|---|
+| Grid answer shown | **"Dữ liệu tính sẵn"** | "Giải trước bằng cùng solver và cùng mô hình xấp xỉ (exploitability ≤ 0.002 bb sau khi làm tròn), tần suất làm tròn 0.5%. Nhanh hơn; độ chính xác ngang giải trực tiếp." (QA P3-1b P-6: "không chính xác hơn" read as "inaccurate") |
+| On-demand answer shown | **"Giải trực tiếp"** | "Giải ngay trên máy bạn cho thiết lập / stack này." |
+| Waiting behind another solve | status "Đang chờ lượt giải trước…" + Huỷ | QA P3-1b R-3: `computeLatest` reports when a call is sent (`running.started`) |
+| Busy, grid | status "Đang tải dữ liệu tính sẵn…"; Huỷ after 1.5 s | The load is sub-second; Huỷ restarts the worker, so it only appears for a slow load (R-2) |
+| Busy, solve | status "Đang giải… i/cap vòng lặp" + Huỷ | As in 1a |
+
+The badge has a fixed width and the status row keeps one button's height when idle, so a stack switch does not move
+the title or the results (QA P3-1b T-7 / T-8). The slider's `aria-valuetext` names the real stack ("27 bb (giải trực
+tiếp)") at an off-grid stack, and choosing the thumb's own notch there loads that grid stack (R-7 / T-3). The "Giải"
+button stays disabled for a grid stack or an invalid value and shows why ("25bb có dữ liệu tính sẵn — chọn nút 25." /
+"Nhập stack nguyên từ 15 đến 60bb."). Cell tooltips print whole percentages that sum to 100 per row (largest
+remainder; "<1%" for a taken action below that, P-7). A facing node whose opener range is below 3% of hands (and not
+"hiếm") shows "Range của {OPENER} rất hẹp ({x}% tay) — EV ở đây nhạy với làm tròn / hội tụ (±0.4bb); xem tần suất hơn là
+EV." (P-5).
+
+**Footer.**
+- Grid: "Dữ liệu tính sẵn · exploitability {decoded, 4 dp} bb / lượt tới {OPENER} (sau làm tròn) · giải trước {iterations}
+  vòng lặp".
+- On-demand: as in 1a.
+
+**Fallback notice** (`gridNote`), shown above the grid:
+- fetch: "Không tải được dữ liệu tính sẵn (mạng?) — đã giải trực tiếp."
+- stale: "Dữ liệu tính sẵn không đọc được hoặc không khớp phiên bản solver — đã giải trực tiếp."
+
+### 8.6 Validation
+**Tests** (vitest; listed in BACKLOG "## Next").
+- Shipped ≡ fresh solve within the quantization error, on sampled keys:
+  - For every stored row: |decoded − fresh| ≤ 0.005.
+  - For the Study nodes, every action with fresh frequency ≥ 0.05: |ΔEV| ≤ 0.05bb.
+  - Decoded exploitability ≤ 0.002.
+- The canonical remap is checked against a **non-canonical** fresh solve: 6-max served from `ring`.
+
+**Sanity dashboard** (poker-critic idea 4). Part of `build-preflop --check`: it reads the shipped files, solves
+nothing, and finishes in seconds. Tables:
+- RFI % per position;
+- BB defence (call / 3-bet / jam) vs every opener;
+- SB vs BTN (3-bet + jam);
+- reshove share over a 2bb open at 20 / 25 / 40 / 60bb.
+
+These are given per ante × open × table at 25 and 40bb, plus a trend check:
+- RFI no narrower with antes than without;
+- BB defence vs 2.5bb ≤ vs 2bb + 1 pt;
+- jam share of the RFI (jam % / RFI %, in points) non-increasing in stack (QA P3-1b P-8: it was the absolute jam %).
+
+**Poker-critic validation report** (QA round, `qa/reports/P3-1b/poker-critic.md`).
+- Uses the dashboard output against published MTT preflop references at 20–40bb. These are Tier B in
+  docs/SOURCES.md: validation only, never copied into data or code.
+- Covers RFI per position; BB defence vs BTN / CO; SB vs BTN; the effect of open size (2 vs 2.5) and of ante type (none
+  / classic / BB ante); and spot checks of 6 / 9-max served from `ring`.
+- **Blocking** only if a §5.4 band fails or a trend above is inverted by more than its tolerance.
+- Every other deviation feeds B-47 / B-49 with numbers.
+
+### 8.7 Budgets (restated in gzip terms; added to `bench/budgets.json` with a `_doc` reason)
+| Bench id | Budget | Notes |
+|---|---|---|
+| `preflop.grid.file.max.gzip` (KB) | ≤ 12 | The largest of the 189 files (gzip −9 as Vercel / brotli is smaller). Fallback in §8.2 |
+| `preflop.grid.total.gzip` (KB) | ≤ 1,500 | What the CDN stores. A user fetches 1 file + ≤ 6 prefetched |
+| `preflop.grid.total.raw` (KB) | ≤ 4,000 | The repo footprint per generation (the old "≤ 4 MB raw" kept as a repo budget) |
+| First-view download on a grid setting | ≤ 15 KB gz on top of 1a | 1 file ≤ 12 KB + loader code ≤ 3 KB gz (`bundle.preflopGrid.js` / growth of the worker chunks) |
+| `preflop.grid.decode.ring.b8` (ms, Node) | ≤ 30 | `decodeOpener` + `evaluatePreflopProfile` (2 passes, BR fill, exploitability) + remap + `preflopEquities`, 9-max UTG-equivalent at 40bb |
+| `app.study.preflop.first` (ms) | ≤ 500 (was 6,000) | Default spot (8-max BB ante, BTN RFI 25bb) is on the grid; chunks cold, file not cached. TBT ≤ 50 unchanged |
+| `app.study.preflop.switchStack` (ms, new) | ≤ 150 | Click stack 40 after the first view + 1 s idle (prefetched) → title shows 40bb |
+| `app.study.preflop.offGrid` (ms, new) | ≤ 4,000 | "Giải 27bb", BTN 8-max (on-demand 1a path; the 1a 8-max budget) |
+| `bundle.preflop.js`, `bundle.PreflopStudy.js` | 1.15 × measured, with a reason | The sub-game refactor + profile evaluation; snap slider + badge. Main-thread `PreflopStudy` growth ≤ 1 KB gz |
+| Build (`npm run build:preflop`, 4 jobs, QA container) | ≤ 20 min | Informational; measured value in the PR |
+
+### 8.8 Developer notes (B-43 implementation, 2026-12-10)
+- **Deviation from §8.2: `vsJam[j]` and `vsRaise[j]` always store all 169 rows**, also when the opener never jams /
+  raises after rounding. A responder's counterfactual values are weighted by the opener's reach, so with zero reach every
+  action is worth 0 and the best-response fill picks fold: the opener's untaken jam then looks like a free steal (decoded
+  exploitability 2.36 bb on 9-max 40bb UTG, BB ante). Reach-sparsity stays for `vs3bet` / `vsResponderJam` (classes the
+  opener raises) and `vs4bet` (classes j 3-bets), whose values are weighted by the other player's reach and stay
+  meaningful. Cost: still within every size budget (below). No §8.2 size fallback was needed.
+- Header: `solver` has no `buildCap` field (the schema above); the cap (4,000) is part of the gridId hash instead.
+- `DecodedOpener.target` = header `solver.buildTarget`, reported as the answer's `target`; `converged` = decoded
+  exploitability ≤ `PREFLOP_TARGET`.
+- §8.6 EV comparison (AC 7): made on the facing nodes the Study view shows (opener frequency ≥ `RARE_NODE`, 0.1%).
+  Below that the conditional EVs rest on a range of a few 0.5% steps or on no range at all (HU 40bb no ante: the
+  0.2% open jam rounds to 0, so the served node has no reach and the UI shows "tình huống hiếm"). On every shown node
+  the four AC 7 keys + 8-max no ante 40bb HJ are within 0.05bb.
+- Speed-up kept in the solver: stretched equities are memoized per matrix and γ (`stretchedEquities`), which took the
+  per-opener evaluation of a 9-max UTG profile from ~30 ms to ~10 ms; output bit-identical.
+- **P-1 (QA dogfood 2026-12-10): best-response continuations.** The own-reach-weighted average kept the early uniform
+  continuations of a class that stopped raising (BTN 25bb 54s called a reshove 35% at −4bb; its raise EV read −0.94bb
+  instead of −0.34bb, 32o −2.11 instead of −0.66). The solver and `evaluatePreflopProfile` now publish the pure best
+  response on every vs 3-bet / vs responder jam row whose own raise frequency is below `PREFLOP_REACH_EPS` = 0.005 and
+  every vs 4-bet row below it in own 3-bet frequency (one grid step, so live solves and the grid agree), and recompute
+  EVs and exploitability. Strategies of all other rows are unchanged; the golden fixture was regenerated deliberately.
+- B-62: "Vì sao xấp xỉ?" gains a line on the reshove pressure of the one-responder tree (≈ 42% of BTN 25bb opens face an
+  all-in vs ≈ 25–32% in published charts, so 98s–54s open less than offsuit Kx / Qx; fixed later by B-44 / B-47 / B-49).
+  QA P3-1b P-1 corrected it: reshove pressure explains 20–25bb only; at every stack (also 40–60bb, where the reshove
+  share is in or below the references) 87s–54s fold because the realization model has no playability term for suited
+  connectors (B-49).
+- Measured (QA container, Node 22, 4 jobs): build 120–148 s for 945 sub-games, byte-identical across job counts;
+  grid `df9ff312dc`: 189 files, total 3,732 KB raw / 1,005 KB gzip −9, largest 11.1 KB gz (`pf-bb1-ring-o2-s30`); worst
+  decoded exploitability 0.00089 bb, max 810 iterations, no re-solve at a tighter target. `--check` (sizes + dashboard
+  + bands) ≈ 2 s. Main-thread `PreflopStudy` chunk: +0.94 KB gz for the grid UI, +0.19 KB gz for the B-62 copy.
+- **QA P3-1b fixes (2026-12-10).**
+  - P-4: the solver removes convergence slivers before publishing: a frequency < `PREFLOP_SLIVER_FREQ` (1%) on an
+    action more than `PREFLOP_SLIVER_EV` (0.05bb) below the row's best is set to 0 and the row renormalized, then the
+    best-response rows are re-published; a pass is kept only if the exploitability does not rise (up to 3 passes). It
+    fell in every case measured (e.g. 9-max no ante 40bb UTG 0.0018 → 0.0011). The shipped grid is built from these
+    solves, so live and shipped agree. Slivers on the grid's Study rows: 52,549 → 4,364 (counted with best-response
+    continuations, `pc-P3b-star.mts`).
+  - P-3: shown EVs use best-response continuations below `PREFLOP_DISPLAY_EPS` = 2% own reach (the published
+    frequencies are unchanged): the open-raise EVs with the opener's vs 3-bet / vs responder jam rows, the vs-raise EVs
+    with the responder's vs 4-bet rows, the opponents unchanged. On the grid, rows understated by > 0.05bb: 770 → 88
+    (> 0.10bb: 181 → 14, max 0.38 → 0.23bb; the largest sit at exactly 2.0–3.0%). Measured alternatives: 2.5% gives
+    58 / 10 / 0.21bb, 5% gives 15 / 0 / 0.095bb.
+  - The golden fixture (`tests/fixtures/p3-preflop-golden.json`) was regenerated deliberately for P-3 / P-4 (the
+    exploitability fell in all four cases); the push/fold parity test allows 0.025bb on push EVs (was 0.02: the purified
+    solve moves the EV of a hand UTG never pushes by 0.002bb).
+  - Grid `76e8e12981` (gridId `a9d53ec796`): 189 files, 3,695 KB raw / 880 KB gzip −9 (purification removed residue
+    that did not compress), largest 9.7 KB gz (`pf-bb1-ring-o2-s30`); worst decoded exploitability 0.000873 bb, max 810
+    iterations, no re-solve at a tighter target; built in 137 s with 4 jobs; trend checks 3159 / 3159, bands all pass at
+    every stack.
+
+### 8.9 Regeneration policy (perf F-5)
+- Only the latest grid is in the tree (the builder deletes the other `public/preflop/*` directories and
+  `tests/p3-grid.test.ts` enforces one directory).
+- **One data commit per PR, built last**, after the code is final. If the grid must be rebuilt on the branch, replace
+  the earlier data commit (non-interactive `git reset` + recommit) instead of stacking another: PRs are merged with a
+  merge commit, so every data commit on a branch stays in `main`'s history (≈ 1 MB packed per generation).
+- Regenerate only when CI says the gridId changed (or a format / policy change requires it); never commit exploratory
+  grids. The data commit message carries the directory, the gridId and the sizes.
+- Revisit when the cumulative grid history passes ≈ 25 MB packed (≈ 20 generations) or one generation passes ≈ 5 MB raw
+  (e.g. an ICM / PKO or extra-stack extension): then build in GitHub Actions and publish per content id to object
+  storage (Vercel Blob, R2 or Supabase Storage) with the id committed, or use an orphan `data` branch. CI and most
+  clones are shallow, so only full clones grow meanwhile.

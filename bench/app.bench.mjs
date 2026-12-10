@@ -41,6 +41,30 @@ for (const [f, name] of chunkFiles) {
 }
 const workerAsset = readdirSync(assets).find((f) => /^worker-.*\.js$/.test(f));
 
+// --- B-43 shipped preflop grid (docs/PREFLOP.md §8.7): the 189 static files the CDN serves (gzip -9 as the budget says;
+// Vercel's brotli is smaller). Not chunks: they are fetched by the worker per family, one file + ≤ 6 prefetched.
+{
+  const root = join(ROOT, OUT_DIR, 'preflop');
+  const dirs = readdirSync(root);
+  if (dirs.length !== 1) throw new Error(`dist/preflop: expected one gridId directory, found ${dirs.join(', ')}`);
+  let raw = 0, gz = 0, max = 0;
+  const families = new Map(); // (ante, table, open) → gzip sizes of its 7 stacks
+  for (const f of readdirSync(join(root, dirs[0]))) {
+    const buf = readFileSync(join(root, dirs[0], f));
+    const z = gzipSync(buf, { level: 9 }).length;
+    raw += buf.length; gz += z; max = Math.max(max, z);
+    const fam = f.replace(/-s[\d.]+\.json$/, '');
+    families.set(fam, [...(families.get(fam) ?? []), z]);
+  }
+  // Perf P3-1b: the prefetch after a first view = the family's other 6 stacks; worst case = the largest family minus
+  // its smallest file (the user viewed that one). §8.4 says "at most ≈ 70 KB gz".
+  const prefetch = Math.max(...[...families.values()].map((zs) => zs.reduce((a, b) => a + b, 0) - Math.min(...zs)));
+  record({ id: 'preflop.grid.prefetch.max.gzip', value: prefetch / 1024, unit: 'KB', better: 'lower', note: `worst family prefetch (6 stacks), gzip -9; ${families.size} families` });
+  record({ id: 'preflop.grid.file.max.gzip', value: max / 1024, unit: 'KB', better: 'lower', note: 'largest shipped grid file, gzip -9' });
+  record({ id: 'preflop.grid.total.gzip', value: gz / 1024, unit: 'KB', better: 'lower', note: 'all 189 files, gzip -9 (CDN storage)' });
+  record({ id: 'preflop.grid.total.raw', value: raw / 1024, unit: 'KB', better: 'lower', note: 'all 189 files raw (repo footprint per generation)' });
+}
+
 // --- Browser metrics ----------------------------------------------------------------------------
 const server = spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT), '--strictPort', '--outDir', OUT_DIR], { cwd: ROOT, stdio: 'pipe' });
 const stop = () => server.kill('SIGTERM');
@@ -73,7 +97,7 @@ async function main() {
   const coldLoad = [], coldTbt = [], tabTti = Object.fromEntries(TABS.map((t) => [t, []])), tabTbt = Object.fromEntries(TABS.map((t) => [t, []]));
   const workerStart = [], solveCold = [], multiCold = [], sliderTbt = [], icmSolveBig = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
   const stTti = [], stSolve = [], stTbt = [], stCompare = [], stCompareTbt = [];
-  const pfFirst = [], pfFirstTbt = [], pfSwitch = [];
+  const pfFirst = [], pfFirstTbt = [], pfSwitch = [], pfStack = [], pfOffGrid = [];
   const drFirst = [], drTbt = [], drNext = [], drNextIcm = [], drReport = [], drTimerTbt = [], drTimerOutside = [];
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   let bigStorageKB = 0;
@@ -152,8 +176,10 @@ async function main() {
     }
 
     // B-42 preflop Study: "Preflop 15–60bb (xấp xỉ)" → 169-cell grid of the default spot (BTN RFI 25bb, PreflopStudy chunk
-    // cold, preflop solver chunk cold in the worker, matrix warm) and TBT; then, on a solved facing node (BB vs BTN open),
-    // switching the hero to the SB (same opener: no solve) → the new title rendered.
+    // cold, preflop chunk cold in the worker, matrix warm; B-43: served from the shipped grid file, not cached) and TBT;
+    // then, on a facing node (BB vs BTN open), switching the hero to the SB (same opener: no request) → the new title.
+    // B-43: back on the RFI, after 1 s idle (the family's other stacks prefetched) the "40" button → 40bb title; then
+    // "Stack khác" 27 + "Giải 27bb" → the on-demand 1a solve of BTN 8-max 27bb.
     {
       const idle = () => page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]') && document.querySelector('.pfs-results') && !document.querySelector('.pfs-results .warn'), null, { timeout: 60000 });
       const t = await page.evaluate(() => performance.now());
@@ -172,6 +198,20 @@ async function main() {
       await page.waitForFunction(() => /^SB vs BTN open/.test(document.querySelector('h3.pf-title')?.textContent || ''));
       pfSwitch.push((await page.evaluate(() => performance.now())) - ts);
       await page.getByRole('radio', { name: 'Open (RFI)' }).check();
+      await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
+      await idle();
+      await page.waitForTimeout(1000);
+      const tk = await page.evaluate(() => performance.now());
+      await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '40', exact: true }).click();
+      await page.waitForFunction(() => /^BTN open \(RFI\) — 40bb/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
+      pfStack.push((await page.evaluate(() => performance.now())) - tk);
+      await page.getByLabel('Stack khác (bb)').fill('27');
+      const to = await page.evaluate(() => performance.now());
+      await page.getByRole('button', { name: 'Giải 27bb' }).click();
+      await page.waitForFunction(() => /^BTN open \(RFI\) — 27bb/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
+      pfOffGrid.push((await page.evaluate(() => performance.now())) - to);
+      await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '25', exact: true }).click();
+      await idle();
       await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
       await page.locator('nav button', { hasText: PF_TAB }).click();
     }
@@ -374,9 +414,11 @@ async function main() {
   record({ id: 'app.study.firstSolve.tbt', value: median(stTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.study.compareIcm', value: median(stCompare), unit: 'ms', better: 'lower', note: 'chipEV ↔ ICM: chipEV cached + one ICM solve (mid stage) → diff grid' });
   record({ id: 'app.study.compareIcm.tbt', value: median(stCompareTbt), unit: 'ms', better: 'lower' });
-  record({ id: 'app.study.preflop.first', value: median(pfFirst), unit: 'ms', better: 'lower', note: 'Preflop switch → 169-cell grid: BTN RFI 25bb, PreflopStudy + preflop solver chunks cold, worker matrix warm' });
+  record({ id: 'app.study.preflop.first', value: median(pfFirst), unit: 'ms', better: 'lower', note: 'Preflop switch → 169-cell grid: BTN RFI 25bb from the shipped grid (file not cached), PreflopStudy + worker preflop chunks cold, matrix warm' });
   record({ id: 'app.study.preflop.first.tbt', value: median(pfFirstTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.study.preflop.switchHero', value: median(pfSwitch), unit: 'ms', better: 'lower', note: 'BB → SB vs the same BTN open (cached sub-game, no solve) → title rendered' });
+  record({ id: 'app.study.preflop.switchStack', value: median(pfStack), unit: 'ms', better: 'lower', note: 'BTN RFI 25 → 40bb after 1 s idle (file prefetched): decode + evaluate in the worker → title rendered' });
+  record({ id: 'app.study.preflop.offGrid', value: median(pfOffGrid), unit: 'ms', better: 'lower', note: '"Giải 27bb", BTN RFI 8-max BB ante: on-demand solve (1a path) → title rendered' });
   record({ id: 'app.drill.firstSpot', value: median(drFirst), unit: 'ms', better: 'lower', note: 'Bắt đầu drill → first spot: 8-max early chipEV random 5–15bb (generate + solve + report in the worker)' });
   record({ id: 'app.drill.firstSpot.tbt', value: median(drTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.drill.next', value: median(drNext), unit: 'ms', better: 'lower', note: 'Space → next spot after 3 s on the feedback (pre-solved while answering)' });

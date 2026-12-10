@@ -27,6 +27,7 @@
 // best response gains, per time the action reaches k — the unit of pushfoldMulti's exploitabilityBySeat) every
 // CHECK_EVERY iterations; stops at the target or the iteration cap.
 import { HAND_CLASSES } from './hands';
+import { lru } from './lru';
 import { isNum } from './num';
 import { N_CLASSES } from './pushfold';
 import { ChipGame, matrixTables, positionLabels, posts, showdownStacks, stealStacks, tieStacks, TieEquityMatrix } from './chips';
@@ -123,6 +124,7 @@ const COMBOS = HAND_CLASSES.map((h) => h.combos.length);
 const HANDS = 1326;
 const PAIRS = 1326 * 1225;
 const CHECK_EVERY = 10;
+const ONE = new Float64Array(N_CLASSES).fill(1);
 
 /** Vietnamese validation messages; empty = valid. */
 export function preflopGameErrors(g: PreflopGame): string[] {
@@ -358,6 +360,25 @@ interface Branch {
   w3: Float64Array;
 }
 
+/** Vietnamese validation messages of an opener sub-game (the game and the opener k = 0 … n − 2); empty = valid. */
+export function preflopOpenerErrors(g: PreflopGame, k: number): string[] {
+  const errors = preflopGameErrors(g);
+  if (!(Number.isInteger(k) && k >= 0 && k <= g.n - 2)) errors.push('Vị trí người open không hợp lệ');
+  return errors;
+}
+
+/** The Study-facing infoset kinds of a result, per responder seat (PreflopOpenerResult minus `open`). */
+export type PreflopSeatNode = 'vsJam' | 'vsRaise' | 'vs3bet' | 'vsResponderJam' | 'vs4bet';
+export const PREFLOP_SEAT_NODES: PreflopSeatNode[] = ['vsJam', 'vsRaise', 'vs3bet', 'vsResponderJam', 'vs4bet'];
+
+/**
+ * A strategy profile of an opener sub-game in the result's layout: per infoset, one row per action (in the result's
+ * action order), 169 classes each; seat-indexed for the responder infosets (null for j ≤ k or when absent).
+ */
+export type PreflopProfile = { open: ArrayLike<number>[] } & Record<PreflopSeatNode, (ArrayLike<number>[] | null)[]>;
+/** Per responder infoset (seat-indexed): 1 = the class's row is unreached (not stored); null = every row is given. */
+export type PreflopUnreached = Record<PreflopSeatNode, (Uint8Array | null)[]>;
+
 /**
  * Solves the sub-game "folded to k" (k = 0 … n − 2). Deterministic (no sampling). Throws an Error with the Vietnamese
  * messages of preflopGameErrors on invalid input.
@@ -366,11 +387,131 @@ export function solvePreflopOpener(
   m: TieEquityMatrix, g: PreflopGame, k: number,
   opts: { target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void } = {},
 ): PreflopOpenerResult {
-  const errors = preflopGameErrors(g);
-  if (!(Number.isInteger(k) && k >= 0 && k <= g.n - 2)) errors.push('Vị trí người open không hợp lệ');
-  if (errors.length) throw new Error(errors.join('; '));
+  const sg = preflopSubgame(m, g, k);
   const target = opts.target ?? PREFLOP_TARGET;
   const maxIt = opts.maxIterations ?? PREFLOP_MAX_ITERATIONS;
+  const { evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders } = sg;
+  let expl = Infinity;
+  let t = 1;
+  for (; t <= maxIt; t++) {
+    // Alternating updates (QA P3-1a R-4: 1.3–4× fewer iterations than simultaneous ones, and no more 1,500-iteration
+    // spikes at 18–19bb with classic antes): the opener against the responders' σ_t, then the responders against the
+    // opener's σ_t+1. Same cost per iteration (each half evaluates one side).
+    evaluate('cur', 'opener');
+    for (const s of openerSets) updateRegrets(s);
+    accumulateOpener(t);
+    for (const s of openerSets) regretMatch(s);
+    evaluate('cur', 'responders');
+    for (const s of responderSets) updateRegrets(s);
+    accumulateResponders(t);
+    for (const s of responderSets) regretMatch(s);
+    if (t % CHECK_EVERY === 0 || t === maxIt) {
+      average();
+      evaluate('avg');
+      expl = exploitability();
+      opts.onProgress?.(t, maxIt, expl);
+      if (expl <= target) break;
+    }
+  }
+  if (maxIt < 1) { average(); evaluate('avg'); }
+  // QA dogfood 2026-12-10 P-1: the published continuations of classes that (almost) never reach a later decision are
+  // best responses, not their stale own-reach averages (see publishBestResponses); EVs and exploitability follow.
+  sg.publishBestResponses(null);
+  evaluate('avg');
+  expl = exploitability();
+  // QA P3-1b P-4: convergence slivers (< 1% on an action > 0.05bb worse than the row's best) are removed when that
+  // does not raise the exploitability.
+  expl = sg.purifySlivers(expl);
+  return sg.publish(expl, Math.max(0, Math.min(t, maxIt)), target, expl <= target);
+}
+
+/**
+ * The EVs and exploitability of a given strategy profile of opener k's sub-game (the shipped grid, PREFLOP.md §8.4),
+ * through the solver's own evaluation code (preflopSubgame). Rows marked in `unreached` (classes that never reach the
+ * infoset), and every row below PREFLOP_REACH_EPS own reach (the solver's publishing rule, publishBestResponses), are
+ * first filled with the PURE best response at that infoset — from the counterfactual values of a first evaluation
+ * pass, ties to the first action (fold) — then the profile is evaluated again. Filling a row whose own
+ * reach is 0 cannot change any reached EV or anyone else's values; it only defines the EV of an action a class never
+ * takes as "this action + the best continuation". (On-demand solves keep the average strategy there instead: the two
+ * differ only on untaken actions.) `iterations` / `target` are reported as given (the grid header's); converged means
+ * the profile is within PREFLOP_TARGET.
+ */
+export function evaluatePreflopProfile(
+  m: TieEquityMatrix, g: PreflopGame, k: number, profile: PreflopProfile, unreached: PreflopUnreached | null,
+  meta: { iterations: number; target: number },
+): PreflopOpenerResult {
+  const sg = preflopSubgame(m, g, k);
+  const { views } = sg;
+  // Infosets the profile does not give (e.g. vs 3-bet without a 3-bet) keep the solver's untouched uniform strategy.
+  for (const s of sg.all) s.cur.forEach((c, a) => s.avg[a].set(c));
+  const put = (v: View | null, rows: ArrayLike<number>[] | null | undefined) => {
+    if (!v || !rows) return;
+    if (rows.length !== v.slots.length) throw new Error('profile: wrong action count');
+    v.slots.forEach((a, i) => v.s.avg[a].set(rows[i]));
+  };
+  put(views.open, profile.open);
+  for (const key of PREFLOP_SEAT_NODES) views[key].forEach((v, j) => put(v, profile[key][j]));
+  sg.evaluate('avg');
+  sg.publishBestResponses(unreached);
+  sg.evaluate('avg');
+  const expl = sg.exploitability();
+  return sg.publish(expl, meta.iterations, meta.target, expl <= PREFLOP_TARGET);
+}
+
+/**
+ * The matrix's all-in equities stretched by γ (stretchEquity), per matrix and γ: most responders of a sub-game (and
+ * every sub-game deeper than SPR 3) share one γ, so the 2 × 169² Math.pow per share table are paid once (QA P3-1b:
+ * this was most of the cost of evaluating a shipped profile). A few γ values per matrix are kept.
+ */
+const stretchedCache = new WeakMap<TieEquityMatrix, ReturnType<typeof lru<number, Float64Array>>>();
+function stretchedEquities(m: TieEquityMatrix, gamma: number): Float64Array {
+  let byGamma = stretchedCache.get(m);
+  if (!byGamma) stretchedCache.set(m, (byGamma = lru(8)));
+  let eh = byGamma.get(gamma);
+  if (!eh) byGamma.set(gamma, (eh = Float64Array.from(m.eq, (e) => stretchEquity(e, gamma))));
+  return eh;
+}
+
+/**
+ * Own reach (probability of the class's own earlier action) below which a later decision's published strategy is the
+ * best response (QA dogfood 2026-12-10 P-1). One grid quantization step (1/200), so the shipped grid and a live solve
+ * publish the same rows: a row the solver fills is either stored as that best response or rounds to 0 reach and is
+ * filled again by the loader.
+ */
+export const PREFLOP_REACH_EPS = 0.005;
+
+/**
+ * QA P3-1b P-3: own reach below which the EVs SHOWN for an earlier action use the best-response continuation (the
+ * published strategy of those rows is unchanged). Between PREFLOP_REACH_EPS and this, the own-reach average of a later
+ * decision still carries the early uniform iterates (e.g. UTG 20bb 55 raising 0.5%: −0.45 shown vs −0.14 with the best
+ * continuation). Applied by the solver and by evaluatePreflopProfile alike, so live solves and the grid agree.
+ */
+export const PREFLOP_DISPLAY_EPS = 0.02;
+
+/**
+ * QA P3-1b P-4: a published frequency below PREFLOP_SLIVER_FREQ on an action more than PREFLOP_SLIVER_EV bb below the
+ * row's best is convergence residue ("jams AQo 0.5% at −0.37bb"), set to 0 by the solver unless that raises the
+ * exploitability.
+ */
+export const PREFLOP_SLIVER_FREQ = 0.01;
+export const PREFLOP_SLIVER_EV = 0.05;
+/** Purification passes at most (a cut moves the other rows' EVs, which can expose further slivers). */
+const PURIFY_PASSES = 3;
+
+/** An infoset as a result node: its action slots in the result's action order. */
+interface View { s: Infoset; slots: number[] }
+type NodeKey = 'open' | PreflopSeatNode;
+const NODE_KEYS: readonly NodeKey[] = ['open', ...PREFLOP_SEAT_NODES];
+/** Conditional EVs of the result's nodes, one row per action slot (seat-indexed for the responder nodes). */
+type NodeEvs = { open: Float64Array[] } & Record<PreflopSeatNode, (Float64Array[] | null)[]>;
+
+/**
+ * Opener k's sub-game (PREFLOP.md §1.3): the branch constants, share tables, infosets and the evaluation of a profile,
+ * shared by the solver (solvePreflopOpener) and the evaluation of a given profile (evaluatePreflopProfile).
+ */
+function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
+  const errors = preflopOpenerErrors(g, k);
+  if (errors.length) throw new Error(errors.join('; '));
   const n = g.n;
   const allowRaise = g.allowRaise !== false;
   const rm = model(g);
@@ -403,10 +544,10 @@ export function solvePreflopOpener(
       const out = new Float64Array(N * N);
       const rK = new Float64Array(N), rJ = new Float64Array(N);
       for (let h = 0; h < N; h++) { rK[h] = realizationFactor(rm, h, !ip, depth); rJ[h] = realizationFactor(rm, h, ip, depth); }
-      const gamma = 1 + depth * (rm.gamma - 1);
+      const eh = stretchedEquities(m, 1 + depth * (rm.gamma - 1));
       for (let h = 0; h < N; h++) {
         const row = h * N;
-        for (let x = 0; x < N; x++) out[row + x] = w[row + x] * realizedShare(stretchEquity(m.eq[row + x], gamma), rK[h], rJ[x]);
+        for (let x = 0; x < N; x++) out[row + x] = w[row + x] * realizedShare(eh[row + x], rK[h], rJ[x]);
       }
       return out;
     };
@@ -684,8 +825,6 @@ export function solvePreflopOpener(
     for (const s of all) ownReachAverage(s.acc, s.cur, s.avg);
   };
 
-  let expl = Infinity;
-  let t = 1;
   const openerSets = [root, ...vs3, ...vsRJ];
   const responderSets = [...vsJam, ...vsRaise, ...vs4];
   // Average strategies, weighted by t × own reach: the opener's raise probability for his later infosets, the 3-bet
@@ -705,43 +844,19 @@ export function solvePreflopOpener(
       accumulateAverage(vs4[c].acc, vs4[c].cur, t, vsRaise[c].cur[R_3BET]);
     }
   };
-  for (; t <= maxIt; t++) {
-    // Alternating updates (QA P3-1a R-4: 1.3–4× fewer iterations than simultaneous ones, and no more 1,500-iteration
-    // spikes at 18–19bb with classic antes): the opener against the responders' σ_t, then the responders against the
-    // opener's σ_t+1. Same cost per iteration (each half evaluates one side).
-    evaluate('cur', 'opener');
-    for (const s of openerSets) updateRegrets(s);
-    accumulateOpener(t);
-    for (const s of openerSets) regretMatch(s);
-    evaluate('cur', 'responders');
-    for (const s of responderSets) updateRegrets(s);
-    accumulateResponders(t);
-    for (const s of responderSets) regretMatch(s);
-    if (t % CHECK_EVERY === 0 || t === maxIt) {
-      average();
-      evaluate('avg');
-      expl = exploitability();
-      opts.onProgress?.(t, maxIt, expl);
-      if (expl <= target) break;
-    }
-  }
-  if (maxIt < 1) { average(); evaluate('avg'); expl = exploitability(); }
-  const iterations = Math.max(0, Math.min(t, maxIt));
 
-  // --- Output: average strategies and conditional EVs (final stacks) vs the average profile (evaluate('avg') last ran).
-  const node = (s: Infoset, actions: PfAction[], slots: number[], sizes: number[], ev: (a: number, h: number) => number): PreflopNodeSolution => ({
-    actions, sizes,
-    freq: slots.map((a) => Float64Array.from(s.avg[a])),
-    ev: slots.map((a) => Float64Array.from({ length: N }, (_, h) => ev(a, h))),
-  });
-  const cond = (s: Infoset, weight: (h: number) => number, fallback: number) => (a: number, h: number) => {
-    const wt = weight(h);
-    return wt > 0 ? s.cfv[a][h] / wt : fallback;
-  };
-  const rootSlots = allowRaise ? [O_FOLD, O_RAISE, O_JAM] : [O_FOLD, O_JAM];
-  const rootActs: PfAction[] = allowRaise ? ['fold', 'raise', 'allin'] : ['fold', 'allin'];
-  const open = node(root, rootActs, rootSlots, allowRaise ? [0, o, live[k]] : [0, live[k]], (a, h) => root.cfv[a][h]);
+  // --- The result's nodes: infoset + action slots in the result's action order, per responder seat.
   const bySeat = <T>(f: (c: number) => T | null): (T | null)[] => Array.from({ length: n }, (_, j) => (j > k ? f(j - k - 1) : null));
+  const has3 = (c: number) => allowRaise && branches[c].threeBet !== null;
+  const views: { open: View } & Record<PreflopSeatNode, (View | null)[]> = {
+    open: { s: root, slots: allowRaise ? [O_FOLD, O_RAISE, O_JAM] : [O_FOLD, O_JAM] },
+    vsJam: bySeat((c) => ({ s: vsJam[c], slots: [C_FOLD, C_CALL] })),
+    vsRaise: bySeat((c) => (allowRaise ? { s: vsRaise[c], slots: [R_FOLD, R_CALL, R_3BET, R_JAM].filter((a) => vsRaise[c].avail[a]) } : null)),
+    vs3bet: bySeat((c) => (has3(c) ? { s: vs3[c], slots: [T_FOLD, T_CALL, T_JAM] } : null)),
+    vsResponderJam: bySeat((c) => (allowRaise ? { s: vsRJ[c], slots: [C_FOLD, C_CALL] } : null)),
+    vs4bet: bySeat((c) => (has3(c) ? { s: vs4[c], slots: [C_FOLD, C_CALL] } : null)),
+  };
+
   /** Reach weights of responder c's infosets under the average profile (Σ_h w·the opener's action·reach, per x). */
   const reachWeights = (c: number) => {
     const r0 = root.avg;
@@ -755,26 +870,179 @@ export function solvePreflopOpener(
     }
     return { AJ, AR, J3 };
   };
-  const reachW = Array.from({ length: nc }, (_, c) => reachWeights(c));
-  const vsJamOut = bySeat((c) => node(vsJam[c], ['fold', 'call'], [C_FOLD, C_CALL], [0, 0], cond(vsJam[c], (x) => reachW[c].AJ[x], branches[c].foldJ)));
-  const vsRaiseOut = bySeat((c) => {
-    if (!allowRaise) return null;
-    const b = branches[c];
-    const slots = [R_FOLD, R_CALL, R_3BET, R_JAM].filter((a) => vsRaise[c].avail[a]);
-    const acts: PfAction[] = ['fold', 'call', 'raise', 'allin'];
-    const sizes = [0, 0, b.threeBet ?? 0, live[b.j]];
-    return node(vsRaise[c], slots.map((a) => acts[a]), slots, slots.map((a) => sizes[a]), cond(vsRaise[c], (x) => reachW[c].AR[x], b.foldJ));
-  });
-  // The opener's later infosets: cfvs were scaled by pr / W(h); the conditional weight is that scale × n3 / nRJ.
-  const scaleOf = (c: number, h: number) => RR[c * N + h] * invRowW[h];
-  const vs3Out = bySeat((c) => (!allowRaise || branches[c].threeBet === null ? null
-    : node(vs3[c], ['fold', 'call', 'allin'], [T_FOLD, T_CALL, T_JAM], [0, 0, live[k]], cond(vs3[c], (h) => scaleOf(c, h) * n3[c][h], branches[c].kLosesOpen))));
-  const vs4Out = bySeat((c) => (!allowRaise || branches[c].threeBet === null ? null
-    : node(vs4[c], ['fold', 'call'], [C_FOLD, C_CALL], [0, 0], cond(vs4[c], (x) => reachW[c].J3[x], branches[c].jLoses3bet))));
-  const vsRJOut = bySeat((c) => (!allowRaise ? null
-    : node(vsRJ[c], ['fold', 'call'], [C_FOLD, C_CALL], [0, 0], cond(vsRJ[c], (h) => scaleOf(c, h) * nRJ[c][h], branches[c].kLosesOpen))));
+
+  /**
+   * Conditional EVs (final stacks) of the result's `keys` nodes vs the average profile (evaluate('avg') must have run
+   * last), one row per action slot of the view; seat-indexed (null where the view is) for the responder nodes. Only the
+   * nodes asked for are computed (and the reach weights only when a responder node needs them).
+   */
+  const nodeEvs = <K extends NodeKey>(keys: readonly K[]): Pick<NodeEvs, K> => {
+    const evs = ({ slots }: View, ev: (a: number, h: number) => number) => slots.map((a) => Float64Array.from({ length: N }, (_, h) => ev(a, h)));
+    const cond = (s: Infoset, weight: (h: number) => number, fallback: number) => (a: number, h: number) => {
+      const wt = weight(h);
+      return wt > 0 ? s.cfv[a][h] / wt : fallback;
+    };
+    const reachW: ReturnType<typeof reachWeights>[] = [];
+    const rw = (c: number) => (reachW[c] ??= reachWeights(c));
+    // The opener's later infosets: cfvs were scaled by pr / W(h); the conditional weight is that scale × n3 / nRJ.
+    const scaleOf = (c: number, h: number) => RR[c * N + h] * invRowW[h];
+    const seat = (key: PreflopSeatNode, ev: (c: number) => (a: number, h: number) => number) =>
+      bySeat((c) => { const v = views[key][k + 1 + c]; return v && evs(v, ev(c)); });
+    const build: { [P in NodeKey]: () => NodeEvs[P] } = {
+      open: () => evs(views.open, (a, h) => root.cfv[a][h]),
+      vsJam: () => seat('vsJam', (c) => cond(vsJam[c], (x) => rw(c).AJ[x], branches[c].foldJ)),
+      vsRaise: () => seat('vsRaise', (c) => cond(vsRaise[c], (x) => rw(c).AR[x], branches[c].foldJ)),
+      vs3bet: () => seat('vs3bet', (c) => cond(vs3[c], (h) => scaleOf(c, h) * n3[c][h], branches[c].kLosesOpen)),
+      vs4bet: () => seat('vs4bet', (c) => cond(vs4[c], (x) => rw(c).J3[x], branches[c].jLoses3bet)),
+      vsResponderJam: () => seat('vsResponderJam', (c) => cond(vsRJ[c], (h) => scaleOf(c, h) * nRJ[c][h], branches[c].kLosesOpen)),
+    };
+    const out = {} as Pick<NodeEvs, K>;
+    for (const key of keys) out[key] = build[key]() as Pick<NodeEvs, K>[K];
+    return out;
+  };
+
+  /** Output: average strategies and conditional EVs (final stacks) vs the average profile (evaluate('avg') must have run last). */
+  const result = (expl: number, iterations: number, target: number, converged: boolean): PreflopOpenerResult => {
+    const ev = nodeEvs(NODE_KEYS);
+    const node = ({ s, slots }: View, evs: Float64Array[], actions: PfAction[], sizes: number[]): PreflopNodeSolution => ({
+      actions, sizes, freq: slots.map((a) => Float64Array.from(s.avg[a])), ev: evs,
+    });
+    const foldCall = (key: 'vsJam' | 'vs4bet' | 'vsResponderJam') => ev[key].map((e, j) => e && node(views[key][j]!, e, ['fold', 'call'], [0, 0]));
+    const raiseActs: PfAction[] = ['fold', 'call', 'raise', 'allin'];
+    return {
+      n, k, labels: positionLabels(n), stackBb: g.stackBb,
+      open: node(views.open, ev.open, allowRaise ? ['fold', 'raise', 'allin'] : ['fold', 'allin'], allowRaise ? [0, o, live[k]] : [0, live[k]]),
+      vsRaise: ev.vsRaise.map((e, j) => {
+        if (!e) return null;
+        const v = views.vsRaise[j]!, b = branches[j - k - 1];
+        const sizes = [0, 0, b.threeBet ?? 0, live[b.j]];
+        return node(v, e, v.slots.map((a) => raiseActs[a]), v.slots.map((a) => sizes[a]));
+      }),
+      vsJam: foldCall('vsJam'),
+      vs3bet: ev.vs3bet.map((e, j) => e && node(views.vs3bet[j]!, e, ['fold', 'call', 'allin'], [0, 0, live[k]])),
+      vs4bet: foldCall('vs4bet'),
+      vsResponderJam: foldCall('vsResponderJam'),
+      exploitability: expl, iterations, converged, target,
+    };
+  };
+
+  /**
+   * QA dogfood 2026-12-10 P-1: the average strategy at a later decision is weighted by the class's own reach, so a class
+   * that raised in the first (uniform) iterations and then stopped keeps those early continuations (BTN 25bb: 54s called
+   * a reshove 35% at −4bb, its raise EV read −0.94bb instead of −0.34bb). Rows whose own reach is below
+   * PREFLOP_REACH_EPS — the opener's vs 3-bet / vs responder jam rows (own reach: his raise) and the responder's vs
+   * 4-bet rows (own reach: his 3-bet) — and the rows marked in `extra` are set to the pure best response to the
+   * profile (counterfactual values of the last evaluate('avg'), ties to the first action). The EV of an action a class
+   * (almost) never takes then means "this action + the best continuation". Changes the profile by < ε × reach on those
+   * rows only; the caller evaluates again.
+   */
+  const publishBestResponses = (extra: PreflopUnreached | null, eps = PREFLOP_REACH_EPS, side: 'both' | 'opener' | 'responders' = 'both') => {
+    const fill = (v: View | null, own: ArrayLike<number>, mask: Uint8Array | null | undefined) => {
+      if (!v) return;
+      const { s, slots } = v;
+      for (let h = 0; h < N; h++) {
+        if (!(own[h] < eps) && !mask?.[h]) continue;
+        let b = slots[0];
+        for (const a of slots) if (s.cfv[a][h] > s.cfv[b][h]) b = a;
+        for (const a of slots) s.avg[a][h] = a === b ? 1 : 0;
+      }
+    };
+    if (!allowRaise) return;
+    const raise = root.avg[O_RAISE];
+    for (let c = 0; c < nc; c++) {
+      const j = k + 1 + c;
+      if (side !== 'responders') {
+        fill(views.vs3bet[j], raise, extra?.vs3bet[j]);
+        fill(views.vsResponderJam[j], raise, extra?.vsResponderJam[j]);
+      }
+      if (side === 'opener') continue;
+      fill(views.vs4bet[j], vsRaise[c].avg[R_3BET], extra?.vs4bet[j]);
+      // Rows of the first decisions are only filled when the caller marks them (unstored grid rows).
+      fill(views.vsJam[j], ONE, extra?.vsJam[j]);
+      fill(views.vsRaise[j], ONE, extra?.vsRaise[j]);
+    }
+  };
+
+  const snapshot = () => all.map((s) => s.avg.map((a) => Float64Array.from(a)));
+  const restore = (snap: Float64Array[][]) => all.forEach((s, i) => s.avg.forEach((a, x) => a.set(snap[i][x])));
+  /** Every result node's view with its conditional EVs (nodeEvs; seat-indexed nodes flattened). */
+  const viewEvs = (): [View, Float64Array[]][] => {
+    const ev = nodeEvs(NODE_KEYS);
+    const out: [View, Float64Array[]][] = [[views.open, ev.open]];
+    for (const key of PREFLOP_SEAT_NODES) views[key].forEach((v, j) => { const e = ev[key][j]; if (v && e) out.push([v, e]); });
+    return out;
+  };
+
+  /**
+   * QA P3-1b P-4 (up to PURIFY_PASSES passes): sets to 0 every published frequency in (0, PREFLOP_SLIVER_FREQ) on an action whose conditional EV is
+   * more than PREFLOP_SLIVER_EV below the row's best (rows renormalized), then re-publishes the best-response rows and
+   * re-evaluates. Kept only when the exploitability does not rise; returns the exploitability of the profile left in
+   * place (evaluate('avg') has run on it).
+   */
+  const purifySlivers = (expl: number): number => {
+    for (let pass = 0; pass < PURIFY_PASSES; pass++) {
+      const e = purifyOnce(expl);
+      if (e === null) break;
+      expl = e;
+    }
+    return expl;
+  };
+  /** One purification pass: the new exploitability, or null when nothing was cut or the cut was undone. */
+  const purifyOnce = (expl: number): number | null => {
+    const snap = snapshot();
+    let changed = false;
+    for (const [{ s, slots }, ev] of viewEvs()) {
+      for (let h = 0; h < N; h++) {
+        let best = -Infinity;
+        for (let i = 0; i < slots.length; i++) best = Math.max(best, ev[i][h]);
+        let cut = false;
+        for (let i = 0; i < slots.length; i++) {
+          const f = s.avg[slots[i]][h];
+          if (f > 0 && f < PREFLOP_SLIVER_FREQ && ev[i][h] < best - PREFLOP_SLIVER_EV) { s.avg[slots[i]][h] = 0; cut = true; }
+        }
+        if (!cut) continue;
+        changed = true;
+        let sum = 0;
+        for (const a of slots) sum += s.avg[a][h];
+        for (const a of slots) s.avg[a][h] /= sum;
+      }
+    }
+    if (!changed) return null;
+    evaluate('avg');
+    publishBestResponses(null);
+    evaluate('avg');
+    const e2 = exploitability();
+    if (e2 <= expl) return e2;
+    restore(snap);
+    evaluate('avg');
+    return null;
+  };
+
+  /**
+   * The result of the profile in place (evaluate('avg') must have run last) with the EVs as shown (QA P3-1b P-3): the
+   * opener's open EVs with his best-response continuations (vs 3-bet / vs responder jam) on every row he raises less
+   * than PREFLOP_DISPLAY_EPS, the responders' vs-raise EVs with theirs (vs 4-bet) below it in own 3-bet frequency — the
+   * opponents' strategies unchanged in each case. Frequencies, the other nodes' EVs and the exploitability are those of
+   * the profile. Leaves the subgame's profile modified (callers build one result per subgame).
+   */
+  const publish = (expl: number, iterations: number, target: number, converged: boolean): PreflopOpenerResult => {
+    const res = result(expl, iterations, target, converged);
+    if (!allowRaise) return res;
+    const snap = snapshot();
+    publishBestResponses(null, PREFLOP_DISPLAY_EPS, 'opener');
+    evaluate('avg');
+    const open = nodeEvs(['open']).open;
+    restore(snap);
+    // The responders' best responses are taken against the opener's own (restored) strategy, not the one just filled.
+    evaluate('avg');
+    publishBestResponses(null, PREFLOP_DISPLAY_EPS, 'responders');
+    evaluate('avg');
+    const resp = nodeEvs(['vsRaise']).vsRaise;
+    return { ...res, open: { ...res.open, ev: open }, vsRaise: res.vsRaise.map((s, j) => (s && resp[j] ? { ...s, ev: resp[j]! } : s)) };
+  };
+
   return {
-    n, k, labels: positionLabels(n), stackBb: g.stackBb, open, vsRaise: vsRaiseOut, vsJam: vsJamOut, vs3bet: vs3Out, vs4bet: vs4Out,
-    vsResponderJam: vsRJOut, exploitability: expl, iterations, converged: expl <= target, target,
+    all, views, evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders, publishBestResponses,
+    purifySlivers, publish,
   };
 }

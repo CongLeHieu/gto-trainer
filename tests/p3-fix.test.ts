@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HAND_CLASSES } from '../src/lib/hands';
-import { preflopKey, PreflopNodeSolution, solvePreflopOpener } from '../src/lib/preflop';
+import { PREFLOP_REACH_EPS, preflopKey, PreflopNodeSolution, solvePreflopOpener } from '../src/lib/preflop';
 import { fmtEvBb, keepOpener, nodeTitle, preflopNode, preflopReport, shownEv, summaryText } from '../src/lib/preflopStudy';
 import { GOLDEN_CASES, SIMREF_CASES } from './p3-golden-cases';
 import { m } from './helpers';
@@ -29,7 +29,8 @@ function maxDiff(s: PreflopNodeSolution | null, g: Packed | null): { freq: numbe
 describe('preflop solver golden output (QA P3-1a F-6 / R-4; P3-1a simplify): same output at a fixed iteration count', () => {
   // The fixture is the output of the shipped (alternating-update) solver of the P3-1a QA round, written right before
   // the P3-1a simplify refactor (qa/scripts/fx-p3-golden.ts; the first fixture, from the simultaneous-update solver
-  // before the F-6 speedups, is in git history). Refactors may only change floating-point rounding: frequencies within
+  // before the F-6 speedups, is in git history), regenerated in P3-1b for the P-1 best-response continuations (only
+  // rows below PREFLOP_REACH_EPS own reach changed; see the script) and again for the P3-1b QA P-3 / P-4 fixes. Refactors may only change floating-point rounding: frequencies within
   // 1e-8, EVs within 1e-6 bb (the fixture keeps 9 significant digits).
   for (const c of GOLDEN_CASES) {
     it(c.label, () => {
@@ -111,5 +112,39 @@ describe('Study preflop texts (QA P3-1a T-4 / P-8)', () => {
     const r = preflopReport(res, { kind: 'rfi', hero: 3, opener: 3 });
     expect(nodeTitle(r)).toBe('BTN open (RFI) — 30bb — chipEV');
     expect(summaryText(r)).toMatch(/· hỗn hợp: \d+ loại tay$/);
+  });
+});
+
+describe('QA dogfood 2026-12-10 P-1: EVs of actions a class (almost) never takes use best-response continuations', () => {
+  const g = { n: 8, stackBb: 25, ante: { type: 'bb' as const, amount: 1 }, openBb: 2 };
+  const r = solvePreflopOpener(m, g, 5); // BTN 25bb
+  const ix = (l: string) => HAND_CLASSES.find((h) => h.label === l)!.index;
+  const raiseVsFold = (l: string) => r.open.ev[1][ix(l)] - r.open.ev[0][ix(l)];
+  it('BTN 25bb raise EV vs fold: 54s −0.34, 65s −0.29, 32o −0.66 (best-response reference; the average continuation read −0.94 / −0.70 / −2.11)', () => {
+    for (const [l, ref] of [['54s', -0.34], ['65s', -0.29], ['76s', -0.22], ['32o', -0.66], ['J3o', -0.28]] as const) {
+      expect(r.open.freq[1][ix(l)]).toBeLessThan(PREFLOP_REACH_EPS);
+      expect(Math.abs(raiseVsFold(l) - ref)).toBeLessThanOrEqual(0.01);
+    }
+  });
+  it('every published continuation of a class below ε own reach is a pure best response (no EV loss), opener and 3-bettor', () => {
+    let rows = 0;
+    const check = (s: PreflopNodeSolution | null, own: ArrayLike<number>) => {
+      if (!s) return;
+      for (let h = 0; h < 169; h++) {
+        if (!(own[h] < PREFLOP_REACH_EPS)) continue;
+        const a = s.freq.findIndex((f) => f[h] === 1);
+        expect(a).toBeGreaterThanOrEqual(0);
+        expect(Math.max(...s.ev.map((e) => e[h])) - s.ev[a][h]).toBeLessThanOrEqual(1e-9);
+        rows++;
+      }
+    };
+    for (let j = 6; j < 8; j++) {
+      check(r.vs3bet[j], r.open.freq[1]);
+      check(r.vsResponderJam[j], r.open.freq[1]);
+      const v = r.vsRaise[j]!;
+      check(r.vs4bet[j], v.freq[v.actions.indexOf('raise')] ?? new Float64Array(169).fill(1));
+    }
+    expect(rows).toBeGreaterThan(300);
+    expect(r.converged).toBe(true);
   });
 });

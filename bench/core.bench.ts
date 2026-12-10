@@ -19,7 +19,10 @@ import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, gen
 import { replaySpot, sessionReport } from '../src/lib/drillReport';
 import { dealRng, drawRoll } from '../src/lib/drillRng';
 import { scoreModes } from '../src/lib/drillTimebank';
-import { PreflopGame, solvePreflopOpener } from '../src/lib/preflop';
+import { readFileSync } from 'node:fs';
+import { evaluatePreflopProfile, PreflopGame, solvePreflopOpener } from '../src/lib/preflop';
+import { decodeOpener, remapOpenerResult } from '../src/lib/preflopGrid';
+import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { preflopEquities, preflopReport } from '../src/lib/preflopStudy';
 import { flush, record, retainedMB, timeMs } from './harness';
 import { shippedTieMatrix } from '../tests/helpers';
@@ -326,6 +329,20 @@ const tieMatrix = shippedTieMatrix();
     solvePreflopOpener(m, g(9, 60), 0, { onProgress: (it) => { if (it % 50 === 0) { gc(); live = Math.max(live, mem() - base2); } } });
     record({ id: 'preflop.solve.liveMemory', value: live / 2 ** 20, unit: 'MB', better: 'lower', note: 'live heap + array buffers after a full GC every 50 iterations, 9-max 60bb UTG' });
   }
+}
+
+// --- B-43 shipped grid (docs/PREFLOP.md §8.4 / §8.7): one opener served from a committed file as the worker does it
+// after the fetch — decodeOpener + evaluatePreflopProfile (EVs, best-response fill of unstored rows, second pass,
+// exploitability) + remap + preflopEquities. Worst case: ring b = 8 (9-max UTG, 8 responders) at 40bb.
+{
+  const m = tieMatrix;
+  const f = JSON.parse(readFileSync(new URL(`../public/preflop/${PREFLOP_GRID_ID}/pf-bb1-ring-o2-s40.json`, import.meta.url), 'utf8'));
+  const load = () => {
+    const d = decodeOpener(f, 0);
+    const res = remapOpenerResult(evaluatePreflopProfile(m, d.game, d.k, d.profile, d.unreached, { iterations: d.iterations, target: d.target }), 9);
+    return preflopEquities(m, res);
+  };
+  record({ id: 'preflop.grid.decode.ring.b8', value: timeMs(load, 9, 2), unit: 'ms', better: 'lower', note: 'worker: decode + evaluate (2 passes, BR fill) + remap + equities of 9-max UTG 40bb from its shipped file' });
 }
 
 flush(OUT);

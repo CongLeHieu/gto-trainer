@@ -4,10 +4,9 @@ import { solvePushFold, PushFoldResult } from './pushfold';
 import type { IcmRequest } from './icm';
 import type { MultiGame, MultiPushFoldResult, TieEquityMatrix } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
-import type { PreflopGame, PreflopOpenerResult } from './preflop';
-import type { PreflopEquities } from './preflopStudy';
+import type { PreflopGame } from './preflop';
 import { getMatrix, getTieMatrix } from './matrices';
-import { lru } from './lru';
+import { lazy, lru } from './lru';
 
 export type WorkerRequest =
   | { id: number; kind: 'equity'; players: Player[]; board: number[]; dead: number[]; samples: number }
@@ -29,8 +28,8 @@ export type StudySolution = (StudyReport & { ms: number; cached: boolean })[];
  * candidate order; empty if none.
  */
 export type DrillSolution = StudySolution;
-/** Preflop Study (B-42): one opener sub-game, with its solve time and whether it came from the worker cache. */
-export type PreflopSolution = PreflopOpenerResult & { ms: number; cached: boolean; equities: PreflopEquities };
+/** Preflop Study (B-42 / B-43): one opener sub-game, from the shipped grid or solved (preflopService.ts). */
+export type { PreflopSolution } from './preflopService';
 
 // Lazy chunks (matrices.ts), loaded on the first request that needs them. Aborting a request (compute.ts) terminates
 // this worker and starts a fresh one: the chunks and every cache below are then lost (results are the same, the next
@@ -42,8 +41,17 @@ const solved = new Map<string, PushFoldSolution>(); // key: `${stack}|${iteratio
  * reports read a per-solve cache of bubble factors / chip values (study.ts).
  */
 const multiSolved = lru<string, { res: MultiPushFoldResult; ms: number }>(24);
-/** Preflop opener sub-games (preflopKey), least recently used first; ≈ 0.3 MB each. */
-const preflopSolved = lru<string, { res: PreflopOpenerResult; ms: number; equities: PreflopEquities }>(32);
+/**
+ * Preflop Study requests (own chunk, preflopService.ts): the LRU of sub-games (canonical key, ≈ 0.3 MB each), the
+ * shipped grid files (fetched from /preflop/<contentId>/ and prefetched per family unless Save-Data) and on-demand solves.
+ */
+const getPreflop = lazy(() => Promise.all([import('./preflopService'), getTieMatrix()]).then(([{ preflopService, preflopGridUrl, fetchGridJson }, { m }]) => preflopService({
+  m,
+  // With a timeout (QA P3-1b R-2): a stalled load falls back to the on-demand solve instead of holding the channel.
+  fetchFile: (name) => fetchGridJson(preflopGridUrl(import.meta.env.BASE_URL, name)),
+  saveData: () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true,
+  warn: (msg) => console.warn(msg),
+})));
 
 interface SolveNeed {
   evs: boolean; target: number; maxIterations?: number; onProgress: (done: number, total: number) => void;
@@ -105,17 +113,9 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       const rs = pickDrillNodes(msg.nodes, (node) => studyReport(m, msg.game, res, node), msg.count);
       postMessage({ id: msg.id, result: rs.map((r) => ({ ...r, ms, cached })) satisfies DrillSolution });
     } else if (msg.kind === 'preflop') {
-      // Own chunk (preflop.ts); progress every 10 iterations as [iteration, cap].
-      const [{ solvePreflopOpener, preflopKey }, { preflopEquities }, { m }] = await Promise.all([import('./preflop'), import('./preflopStudy'), getTieMatrix()]);
-      const key = preflopKey(msg.game, msg.opener);
-      let hit = preflopSolved.get(key);
-      const cached = !!hit;
-      if (!hit) {
-        const t0 = performance.now();
-        const res = solvePreflopOpener(m, msg.game, msg.opener, { onProgress: (it, cap) => postMessage({ id: msg.id, progress: [it, cap] }) });
-        preflopSolved.set(key, (hit = { res, ms: performance.now() - t0, equities: preflopEquities(m, res) }));
-      }
-      postMessage({ id: msg.id, result: { ...hit.res, ms: hit.ms, cached, equities: hit.equities } satisfies PreflopSolution });
+      // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).
+      const svc = await getPreflop();
+      postMessage({ id: msg.id, result: await svc.get(msg.game, msg.opener, (it, cap) => postMessage({ id: msg.id, progress: [it, cap] })) });
     } else {
       const key = `${msg.stack}|${msg.iterations}`;
       let result = solved.get(key);
