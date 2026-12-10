@@ -1,6 +1,12 @@
 /* Preflop Study (B-42): loaded with the PreflopStudy chunk only. */
 .pf-approx { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 2px; background: #3a2f12; color: #e0b040; border: 1px solid #e0b040; cursor: help; }
 .pfs-results .pf-title { margin: 4px 0 8px; }
+/* B-43: grid vs on-demand badge — neutral (not "better", only faster); min-width so the title does not shift. */
+.pf-source { display: inline-block; min-width: 8.5em; text-align: center; margin-left: 4px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 2px; background: #26303b; color: #c4cfda; border: 1px solid #6d7c8c; cursor: help; }
+.pf-gridnote { color: #e0b040; margin: 4px 0; }
+.pf-other { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pf-other input { width: 4.5em; }
+@media (max-width: 400px) { .pf-other { flex-basis: 100%; } }
 .pfs-results .pf-grid { max-width: 560px; }
 .pf-cell { flex-direction: column; justify-content: flex-end; padding: 0; border: none; color: var(--text); cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); background: var(--cell); }
 .pf-cell:focus-visible { outline: 2px solid #fff; z-index: 1; }

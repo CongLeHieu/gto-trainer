@@ -225,3 +225,44 @@ export const shownEv = (x: number): number => +x.toFixed(2) || 0;
 
 /** EV difference in bb with an explicit sign ("+0.52bb", "−1.20bb", "+0.00bb" for anything that rounds to 0). */
 export const fmtEvBb = (x: number): string => (Number.isFinite(x) ? `${signed(x, 2, { forceSign: true })}bb` : '—');
+
+// ---------------------------------------------------------------------------------------------
+// Shipped grid vs on-demand solve (B-43, docs/PREFLOP.md §8.5)
+// ---------------------------------------------------------------------------------------------
+
+/** Badge `.pf-source`: where the chart on screen comes from (neither is "more exact": same solver, same model). */
+export const PF_SOURCE: Record<'grid' | 'solve', { label: string; tip: string }> = {
+  grid: {
+    label: 'Dữ liệu tính sẵn',
+    tip: 'Giải trước bằng cùng solver và cùng mô hình xấp xỉ (exploitability ≤ 0.002 bb sau khi làm tròn), tần suất làm tròn 0.5%. Nhanh hơn, không chính xác hơn giải trực tiếp.',
+  },
+  solve: { label: 'Giải trực tiếp', tip: 'Giải ngay trên máy bạn cho thiết lập / stack này.' },
+};
+
+/** Settings off the grid: every stack is solved when chosen. */
+export const PF_OFF_GRID_NOTICE = 'Thiết lập này không có dữ liệu tính sẵn (có sẵn: open 2 / 2.2 / 2.5bb; BB ante 1bb, ante cổ điển 12.5% hoặc không ante; stack 15/20/25/30/40/50/60bb) — mỗi stack được giải khi chọn (vài giây).';
+
+/** A grid setting that had to be solved on demand (gridNote of the worker's answer). */
+export function gridNoteText(note: 'fetch' | 'stale'): string {
+  return note === 'fetch'
+    ? 'Không tải được dữ liệu tính sẵn (mạng?) — đã giải trực tiếp.'
+    : 'Dữ liệu tính sẵn không khớp phiên bản solver — đã giải trực tiếp.';
+}
+
+/** Footer of a grid answer: the decoded profile's exploitability and the build's iterations. */
+export function gridFooterText(exploitability: number, opener: string, iterations: number): string {
+  return `Dữ liệu tính sẵn · exploitability ${exploitability.toFixed(4)} bb / lượt tới ${opener} (sau làm tròn) · giải trước ${iterations} vòng lặp`;
+}
+
+/** The "Stack khác" input: a whole stack in the UI range that is not a grid stack (those are on the slider); else null. */
+export function otherStack(input: string): number | null {
+  const s = Number(input);
+  return input.trim() !== '' && Number.isInteger(s) && s >= PF_MIN_STACK && s <= PF_MAX_STACK && !PF_QUICK_STACKS.includes(s) ? s : null;
+}
+
+/** Index of the grid stack nearest to `stackBb` (the snapping slider's thumb; ties to the smaller stack). */
+export function nearestGridStack(stackBb: number): number {
+  let b = 0;
+  PF_QUICK_STACKS.forEach((s, i) => { if (Math.abs(s - stackBb) < Math.abs(PF_QUICK_STACKS[b] - stackBb)) b = i; });
+  return b;
+}
