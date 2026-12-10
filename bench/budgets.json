@@ -160,8 +160,8 @@
     "drill.spot.9max.icm.pko.bubble.p90": { "max": 8000 },
     "bundle.DrillTab.js.raw": { "max": 37.1 },
     "bundle.DrillTab.js.gzip": { "max": 14.4 },
-    "bundle.DrillFeedback.js.raw": { "max": 4.85 },
-    "bundle.DrillFeedback.js.gzip": { "max": 2.35 },
+    "bundle.DrillFeedback.js.raw": { "max": 6.05 },
+    "bundle.DrillFeedback.js.gzip": { "max": 2.9 },
     "app.drill.firstSpot": { "max": 3000 },
     "app.drill.firstSpot.tbt": { "max": 50 },
     "app.drill.next": { "max": 500 },
@@ -181,10 +181,10 @@
     "drill.report.1000": { "max": 10 },
     "drill.replay.rebuild10": { "max": 10 },
     "app.drill.report.open": { "max": 300 },
-    "bundle.SessionReport.js.raw": { "max": 11.3 },
-    "bundle.SessionReport.js.gzip": { "max": 4.8 },
-    "bundle.DrillRun.js.raw": { "max": 12.8 },
-    "bundle.DrillRun.js.gzip": { "max": 5.7 },
+    "bundle.SessionReport.js.raw": { "max": 12.7 },
+    "bundle.SessionReport.js.gzip": { "max": 5.5 },
+    "bundle.DrillRun.js.raw": { "max": 15.45 },
+    "bundle.DrillRun.js.gzip": { "max": 6.8 },
     "bundle.drillTimebank.js.raw": { "max": 2.85 },
     "bundle.drillTimebank.js.gzip": { "max": 1.6 },
     "drill.rng.hand": { "max": 1 },
@@ -222,5 +222,6 @@
     "bundle.display.js.raw": { "max": 0.35 },
     "bundle.display.js.gzip": { "max": 0.3 }
   },
-  "_doc_ux1": "UX-1 (dogfood 2026-12-10 quick wins, B-50..B-57): bundle.index.css re-based at 1.15x of the measured 11.28 KB raw / 3.28 KB gz (was 8.77 / 2.63, +0.65 KB gz, within the spec's +0.8 KB gz hard cap) = 13 / 3.8 KB. Written reason: the added CSS is an accessibility / mobile baseline that must apply app-wide, so it cannot be a lazy chunk: the DESIGN-TOKENS.md Part 1 tokens, the global :focus-visible ring, hand-label pills, the drill answer marking / action-coloured buttons / touch target sizes / hidden key hints, the 560px stacked-card report table and ICM table rules, the skip link and the sticky settings-drawer footer. Other bundles stay within their unchanged budgets (DrillTab 32.61 / 12.64 KB, +0.26 KB gz; DrillRun 11.95 / 5.30 KB; worker 7.66 / 3.49 KB with the Vietnamese equity errors); all emitted JS + CSS grew by 1.66 KB gz against origin/main (spec limit 2 KB)."
+  "_doc_ux1": "UX-1 (dogfood 2026-12-10 quick wins, B-50..B-57): bundle.index.css re-based at 1.15x of the measured 11.28 KB raw / 3.28 KB gz (was 8.77 / 2.63, +0.65 KB gz, within the spec's +0.8 KB gz hard cap) = 13 / 3.8 KB. Written reason: the added CSS is an accessibility / mobile baseline that must apply app-wide, so it cannot be a lazy chunk: the DESIGN-TOKENS.md Part 1 tokens, the global :focus-visible ring, hand-label pills, the drill answer marking / action-coloured buttons / touch target sizes / hidden key hints, the 560px stacked-card report table and ICM table rules, the skip link and the sticky settings-drawer footer. Other bundles stay within their unchanged budgets (DrillTab 32.61 / 12.64 KB, +0.26 KB gz; DrillRun 11.95 / 5.30 KB; worker 7.66 / 3.49 KB with the Vietnamese equity errors); all emitted JS + CSS grew by 1.66 KB gz against origin/main (spec limit 2 KB).",
+  "_doc_b58": "B-58 package (Bàn của tôi + B-60 satellite + B-61 PKO defaults + B-65a), perf review qa/reports/B-58/performance.md. Re-based at 1.15x of the measured size (sizes are deterministic; origin/main eddee64 in brackets): bundle.DrillRun.js 13.42 / 5.90 KB [11.84 / 5.28] -> 15.45 / 6.8 (spec ## Next Budgets: may grow <= 1.0 KB gz, re-base at 1.15x once past 12.8 / 5.7; grew +0.63 KB gz: prepareTable + the table error copy, the satellite branch + its lazy-chunk loader, the table seat / summary display, premium dealing drillPremium.ts 0.32 KB raw; lazy and prefetched on mount). bundle.DrillFeedback.js 5.25 / 2.50 KB [4.63 / 2.22] -> 6.05 / 2.9 (+0.29 KB gz: the B-60 \"% một ghế\" satellite feedback line and loss text, and the B-65a tie verdict in drillExplain.ts, all required copy; moving the satellite copy to a lazy chunk would save ~0.2 KB gz for one more request on the answer path). bundle.SessionReport.js 11.04 / 4.78 KB [10.07 / 4.38] -> 12.7 / 5.5 (passed at 99.5% gz, would fail on the next change: +0.39 KB gz = the B-58 table-record replay rebuild readTable / tableSettings and the Bàn của tôi level group in drillReport.ts, and the satellite % ghế column). All emitted JS + CSS: +7.6 KB gz vs origin/main, of which 4.7 KB gz in the new lazy chunks (DrillTable, drillTable, drillSatellite, pkoRatio, format) and +0.93 KB gz on DrillTab (cap +1.0). bundle.index.css unchanged (13 / 3.8): B-58 adds 0.16 / 0.04 KB; merged with fix/backlog-bugs-1 it measures 12.91 / 3.71 KB (99.3% / 97.7%), see perf B-58 F-4."
 }

@@ -158,7 +158,11 @@ const tieMatrix = shippedTieMatrix();
   const m = tieMatrix;
   const spot = (fieldSize: number, mode: 'chipEV' | 'icm', pko: boolean, stage: 'bubble' | 'itm' = 'bubble', stacks?: number[]) => {
     const s = withTableSize(withStage(withFieldSize(sitePreset(pko ? 'gg' : 'stars'), fieldSize), stage), 9);
-    return gameFromSettings(stacks ? { ...s, stacks } : s, { mode, stackSource: stacks ? 'settings' : 'uniform', uniformBb: 10, pko }).game;
+    // Perf B-58 F-1: since B-61 uniform stacks turn PKO off and missing bounties default to the stage mean, so the PKO
+    // cases give per-seat stacks (uniform 10bb) and explicit 1× bounties: the same games as measured before B-61.
+    const seats = stacks ?? (pko ? new Array<number>(9).fill(10) : undefined);
+    const ss = seats ? { ...s, stacks: seats, ...(pko ? { bounties: new Array<number>(9).fill(1) } : {}) } : s;
+    return gameFromSettings(ss, { mode, stackSource: seats ? 'settings' : 'uniform', uniformBb: 10, pko }).game;
   };
   // QA B-3 F-2: worst case of the ICM payoffs — 9 distinct stacks (no shared evaluations), 100k field, 15-20k paid.
   const perSeat = [6, 14, 9, 22, 11, 8, 17, 12, 10];
@@ -199,7 +203,8 @@ const tieMatrix = shippedTieMatrix();
 {
   const m = tieMatrix;
   // B-61: PKO needs per-seat stacks (uniform turns it off), so the same 9 × 10bb table is given as per-seat stacks.
-  const s = { ...withTableSize(withStage(withFieldSize(sitePreset('gg'), 1000), 'bubble'), 9), stacks: new Array<number>(9).fill(10) };
+  // Explicit 1× bounties (perf B-58 F-1): missing bounties now default to the stage mean, not the game measured before.
+  const s = { ...withTableSize(withStage(withFieldSize(sitePreset('gg'), 1000), 'bubble'), 9), stacks: new Array<number>(9).fill(10), bounties: new Array<number>(9).fill(1) };
   const choice = { mode: 'icm' as const, stackSource: 'settings' as const, uniformBb: 10, pko: true, action: 'call' as const, heroFromBb: 0, openerFromBb: 2 };
   const cases: [string, Parameters<typeof studyGames>[2]][] = [['study.solve.9max.icm.pko.bubble', 'none'], ['study.compare.9max.chipEV-icm.pko.bubble', 'icm']];
   for (const [id, compare] of cases) {
