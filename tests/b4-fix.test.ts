@@ -2,12 +2,12 @@
 // the action-specific worker error text (T-2).
 import { describe, it, expect } from 'vitest';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { CHART_EPS, CHART_TARGET, chartGame, chartKey, NashChart, SHIPPED_SETUPS } from '../src/lib/nashChart';
+import { CHART_EPS, CHART_TARGET, chartGame, chartKey, NashChart } from '../src/lib/nashChart';
 import { chartPoolSize } from '../src/lib/chartPool';
 import { CHART_STORAGE_KEY, storedCharts, STORED_CHARTS, storeChart } from '../src/lib/chartStorage';
 import type { KeyValueStore } from '../src/lib/settingsStorage';
 import { workerErrorMessage } from '../src/lib/workerError';
-import { chip, idx, shippedChart, shippedTieMatrix } from './helpers';
+import { chip, idx, nonShippedChart, shippedTieMatrix } from './helpers';
 
 /** In-memory KeyValueStore whose writes can be made to throw (quota). */
 const mem = () => {
@@ -62,11 +62,11 @@ describe('B-4 fix: chart worker pool size (F-1)', () => {
 });
 
 describe('B-4 fix: computed charts persisted in localStorage (F-2)', () => {
-  const chartOf = (s: (typeof SHIPPED_SETUPS)[number]): NashChart => shippedChart(chartKey(s));
+  // Non-shipped setups (6-max, BB ante 0.5bb, 0.55bb… 0.85bb): shipped ones are never stored (B-19).
+  const charts: NashChart[] = Array.from({ length: STORED_CHARTS + 2 }, (_, i) => nonShippedChart(0.5 + i / 20));
 
   it('round-trips, keeps the most recent STORED_CHARTS, replaces a re-stored key', () => {
     const s = mem();
-    const charts = SHIPPED_SETUPS.slice(0, STORED_CHARTS + 2).map(chartOf);
     for (const c of charts) storeChart(c, s);
     storeChart(charts[STORED_CHARTS + 1], s);
     const got = storedCharts(s);
@@ -78,19 +78,19 @@ describe('B-4 fix: computed charts persisted in localStorage (F-2)', () => {
   it('ignores storage errors and malformed / stale entries', () => {
     const s = mem();
     s.failWrites = true;
-    expect(() => storeChart(chartOf(SHIPPED_SETUPS[0]), s)).not.toThrow();
+    expect(() => storeChart(charts[0], s)).not.toThrow();
     s.failWrites = false;
     s.setItem(CHART_STORAGE_KEY, '{not json');
-    expect(storedCharts(s)(chartKey(SHIPPED_SETUPS[1]))).toBeUndefined();
-    storeChart(chartOf(SHIPPED_SETUPS[1]), s);
+    expect(storedCharts(s)(chartKey(charts[1]))).toBeUndefined();
+    storeChart(charts[1], s);
     const list = JSON.parse(s.getItem(CHART_STORAGE_KEY)!);
-    list.push({ key: 'x', file: { ...list[0].file, target: 0.002 } }, { key: '8|bb|1', file: list[0].file }, null);
+    list.push({ key: 'x', file: { ...list[0].file, target: 0.002 } }, { key: '8|bb|0.7', file: list[0].file }, null);
     s.setItem(CHART_STORAGE_KEY, JSON.stringify(list));
     const got = storedCharts(s);
-    expect(got(chartKey(SHIPPED_SETUPS[1]))).toEqual(chartOf(SHIPPED_SETUPS[1]));
+    expect(got(chartKey(charts[1]))).toEqual(charts[1]);
     expect(got('x')).toBeUndefined(); // stale (other target)
-    expect(got('8|bb|1')).toBeUndefined(); // key does not match the chart
-    expect(storedCharts(undefined)(chartKey(SHIPPED_SETUPS[1]))).toBeUndefined(); // no localStorage in node
+    expect(got('8|bb|0.7')).toBeUndefined(); // key does not match the chart
+    expect(storedCharts(undefined)(chartKey(charts[1]))).toBeUndefined(); // no localStorage in node
   });
 });
 

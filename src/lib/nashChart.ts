@@ -286,7 +286,10 @@ export const SHIPPED_SETUPS: ChartSetup[] = [
   { n: 2, ante: { type: 'classic', amount: 0.1 } },
 ];
 
-export const isShipped = (s: ChartSetup): boolean => SHIPPED_SETUPS.some((x) => chartKey(x) === chartKey(s));
+/** chartKey of every shipped setup. */
+export const SHIPPED_KEYS: ReadonlySet<string> = new Set(SHIPPED_SETUPS.map(chartKey));
+
+export const isShipped = (s: ChartSetup): boolean => SHIPPED_KEYS.has(chartKey(s));
 
 /** Discrete colour scale of the chart view (cool = short stacks only, hot = played deep); upper bounds in bb. */
 export const CHART_BINS: { max: number; color: string; label: string }[] = [

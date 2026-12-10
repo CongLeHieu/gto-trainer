@@ -25,6 +25,11 @@ export const shippedChartFile = (key: string): ChartFile => {
   return JSON.parse(readFileSync(new URL(`../src/lib/nash-charts/${chartFileName(s)}.json`, import.meta.url), 'utf8'));
 };
 export const shippedChart = (key: string): NashChart => decodeChartFile(shippedChartFile(key));
+/**
+ * A non-shipped chart for storage tests (B-19: shipped setups are never stored): the shipped 6-max BB-ante-1bb chart
+ * relabelled to a BB ante of `amount` (default 0.5bb). Its numbers are not that setup's solution; only the key matters.
+ */
+export const nonShippedChart = (amount = 0.5): NashChart => ({ ...shippedChart('6|bb|1'), ante: { type: 'bb', amount } });
 
 /** Multiway push/fold: BB ante of 1bb, a chipEV game with it, a range's percentage of hands. */
 export const BB_ANTE = { type: 'bb' as const, amount: 1 };

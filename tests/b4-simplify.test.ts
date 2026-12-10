@@ -7,7 +7,7 @@ import { anteLabel, defaultSettings, summarize, tableLabel } from '../src/lib/to
 import { CHART_STORAGE_KEY, storedCharts, storeChart } from '../src/lib/chartStorage';
 import { loadShippedChart } from '../src/lib/shippedCharts';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { chip, shippedChart, shippedTieMatrix } from './helpers';
+import { chip, nonShippedChart, shippedTieMatrix } from './helpers';
 
 /** Minimal Worker stand-in: records posted messages; `reply` plays the worker's answer. */
 class FakeWorker {
@@ -96,7 +96,7 @@ describe('B-4 simplify: stored and shipped charts', () => {
     const m = new Map<string, string>();
     let reads = 0;
     const s = { getItem: (k: string) => { reads++; return m.get(k) ?? null; }, setItem: (k: string, v: string) => { m.set(k, v); }, removeItem: () => {} };
-    const c = shippedChart(chartKey(SHIPPED_SETUPS[0]));
+    const c = nonShippedChart(); // shipped setups are never stored (B-19)
     storeChart(c, s);
     expect(m.has(CHART_STORAGE_KEY)).toBe(true);
     reads = 0;
