@@ -215,7 +215,7 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
   return (
     <div className="panel pfs-results">
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
-      {res.gridNote && <p className="small pf-gridnote" role="note">{gridNoteText(res.gridNote)}</p>}
+      {res.gridNote && <p className="small pf-gridnote">{gridNoteText(res.gridNote)}</p>}
       <h3 className="pf-title">{nodeTitle(r)} <span className="pf-approx" title={WHY}>xấp xỉ</span> <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
       {r.rare ? (
         <p className="small st-rare" role="note">
