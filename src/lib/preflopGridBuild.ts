@@ -1,0 +1,325 @@
+// Builder of the shipped preflop grid (docs/PREFLOP.md §8.2 / §8.3 / §8.6): quantization + reach-sparse encoding of a
+// solved opener, one grid file, the solver fingerprint and the gridId, and the sanity dashboard / §5.4 bands over the
+// decoded files. Used by scripts/build-preflop.ts and the tests only — never imported by the app (no Node APIs here,
+// so src typechecks without Node types).
+import { HAND_BY_LABEL, HAND_CLASSES } from './hands';
+import { positionLabels, TieEquityMatrix } from './chips';
+import {
+  evaluatePreflopProfile, PREFLOP_SEAT_NODES, PREFLOP_TARGET, PreflopGame, PreflopNodeSolution, PreflopOpenerResult,
+  PreflopProfile, REALIZATION, solvePreflopOpener,
+} from './preflop';
+import {
+  decodeOpener, DecodedOpener, PF_GRID, PREFLOP_GRID_FORMAT, PREFLOP_GRID_QUANT, preflopGridFileName, PreflopGridFile,
+  PreflopGridOpener, walkGridOpener,
+} from './preflopGrid';
+
+/** Build target (bb per reach of the opener) and iteration cap of the shipped grid (§8.3). */
+export const PREFLOP_BUILD_TARGET = 0.001;
+export const PREFLOP_BUILD_CAP = 4000;
+/** Tightest re-solve target when the decoded profile misses PREFLOP_TARGET (else the build fails). */
+export const PREFLOP_BUILD_MIN_TARGET = 0.00025;
+
+// ---------------------------------------------------------------------------------------------
+// Hash (pure TS, no node:crypto)
+// ---------------------------------------------------------------------------------------------
+
+/** 64-bit FNV-1a over the string's UTF-16 code units (16-bit limbs), as 16 hex digits. */
+export function fnv1a64(s: string): string {
+  // Offset basis 0xcbf29ce484222325, prime 0x100000001b3 = 2^40 + 0x1b3.
+  let h0 = 0x2325, h1 = 0x8422, h2 = 0x9ce4, h3 = 0xcbf2;
+  for (let i = 0; i < s.length; i++) {
+    h0 ^= s.charCodeAt(i);
+    let t0 = h0 * 0x1b3, t1 = h1 * 0x1b3, t2 = h2 * 0x1b3 + (h0 << 8), t3 = h3 * 0x1b3 + (h1 << 8);
+    t1 += t0 >>> 16; t2 += t1 >>> 16; t3 += t2 >>> 16;
+    h0 = t0 & 0xffff; h1 = t1 & 0xffff; h2 = t2 & 0xffff; h3 = t3 & 0xffff;
+  }
+  return [h3, h2, h1, h0].map((x) => x.toString(16).padStart(4, '0')).join('');
+}
+
+const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
+
+/**
+ * Solver fingerprint (§8.3): two probe sub-games at a FIXED iteration count (no target) — 6-max classic 0.125 open 2.2
+ * 30bb CO-1 (n-dependent dead money, 3-bets, SRP and 3-bet-pot share tables, 4-bet jams) and HU BB ante open 2 25bb —
+ * hashed over every node's frequencies and EVs rounded to 1e-6 (robust to last-bit float noise).
+ */
+export function preflopFingerprint(m: TieEquityMatrix): string {
+  const probes: [PreflopGame, number][] = [
+    [{ n: 6, stackBb: 30, ante: { type: 'classic', amount: 0.125 }, openBb: 2.2 }, 2],
+    [{ n: 2, stackBb: 25, ante: { type: 'bb', amount: 1 }, openBb: 2 }, 0],
+  ];
+  const parts: string[] = [];
+  const q = (a: ArrayLike<number>) => Array.from(a, (x) => String(Math.round(x * 1e6))).join(',');
+  for (const [g, k] of probes) {
+    const r = solvePreflopOpener(m, g, k, { target: 0, maxIterations: 40 });
+    const nodes = [r.open, ...PREFLOP_SEAT_NODES.flatMap((key) => r[key])];
+    for (const s of nodes) parts.push(s ? `${s.actions.join('/')}|${s.sizes.join('/')}|${s.freq.map(q).join('|')}|${s.ev.map(q).join('|')}` : '-');
+  }
+  return fnv1a64(parts.join(';'));
+}
+
+/** The grid id (10 hex): fingerprint + format + build target / cap + quant + grid dimensions. */
+export function gridIdOf(fingerprint: string): string {
+  return fnv1a64(JSON.stringify([fingerprint, PREFLOP_GRID_FORMAT, PREFLOP_BUILD_TARGET, PREFLOP_BUILD_CAP, PREFLOP_GRID_QUANT, PF_GRID])).slice(0, 10);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Encoding (§8.2)
+// ---------------------------------------------------------------------------------------------
+
+/** Largest-remainder rounding of a strategy row to units of 1/200 summing to exactly 200 (ties: first action). */
+export function quantizeRow(f: ArrayLike<number>): number[] {
+  let tot = 0;
+  for (let a = 0; a < f.length; a++) tot += Math.max(0, f[a]);
+  const raw = Array.from(f, (x) => (tot > 0 ? (Math.max(0, x) / tot) * PREFLOP_GRID_QUANT : 0));
+  if (!(tot > 0)) raw[0] = PREFLOP_GRID_QUANT;
+  const q = raw.map(Math.floor);
+  let rest = PREFLOP_GRID_QUANT - q.reduce((a, b) => a + b, 0);
+  const order = raw.map((x, a) => a).sort((a, b) => (raw[b] - q[b]) - (raw[a] - q[a]) || a - b);
+  for (let i = 0; rest > 0; i = (i + 1) % order.length, rest--) q[order[i]]++;
+  return q;
+}
+
+const toBase64 = (bytes: number[]): string => {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.slice(i, i + 0x8000));
+  return btoa(bin);
+};
+
+/** The `data` of a solved opener (game `g`): quantized rows of the stored classes, action-major per infoset, base64. */
+export function encodeOpener(g: PreflopGame, res: PreflopOpenerResult): string {
+  const bytes: number[] = [];
+  walkGridOpener(g, res.k, ({ key, j, actions }, stored) => {
+    const node: PreflopNodeSolution | null = key === 'open' ? res.open : res[key][j];
+    if (!node || node.actions.join() !== actions.join()) throw new Error(`encodeOpener: ${key}[${j}] does not match the layout`);
+    const units = actions.map(() => new Uint8Array(169));
+    for (const h of stored) quantizeRow(node.freq.map((f) => f[h])).forEach((u, a) => { units[a][h] = u; });
+    for (let a = 0; a < actions.length - 1; a++) for (const h of stored) bytes.push(units[a][h]);
+    return units;
+  });
+  return toBase64(bytes);
+}
+
+/** One grid file: its name, the solved game and the openers it holds. */
+export interface GridFileSpec { name: string; game: PreflopGame; openers: number[] }
+
+/** The 189 files (§8.1): per (open, stack) ring × {bb1, none}, hu × 3 antes, classic 6 / 7 / 8 / 9-max. */
+export function gridFileSpecs(): GridFileSpec[] {
+  const out: GridFileSpec[] = [];
+  for (const openBb of PF_GRID.opens) {
+    for (const stackBb of PF_GRID.stacks) {
+      for (const a of PF_GRID.antes) {
+        const ante = { type: a.type, amount: a.amount };
+        const ns = a.type === 'classic' ? [2, 6, 7, 8, 9] : [2, 9];
+        for (const n of ns) {
+          const game: PreflopGame = { n, stackBb, ante, openBb };
+          out.push({ name: preflopGridFileName(game), game, openers: Array.from({ length: n - 1 }, (_, k) => k) });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Relative build cost of a file (LPT scheduling): Σ over openers of (responders + 1) × stack factor. */
+export const gridFileCost = (s: GridFileSpec): number =>
+  s.openers.reduce((a, k) => a + (s.game.n - k), 0) * (1 + s.game.stackBb / 30);
+
+export interface OpenerBuildStats { file: string; k: number; iterations: number; exploitability: number; decodedExploitability: number; target: number; ms: number }
+
+const header = (g: PreflopGame, gridId: string, fingerprint: string, openers: PreflopGridOpener[]): PreflopGridFile => ({
+  format: PREFLOP_GRID_FORMAT,
+  gridId,
+  solver: { fingerprint, realization: { ...REALIZATION }, flats: 'bb', buildTarget: PREFLOP_BUILD_TARGET, quant: PREFLOP_GRID_QUANT },
+  game: { n: g.n, stackBb: g.stackBb, ante: { type: g.ante.type, amount: g.ante.amount }, openBb: g.openBb },
+  openers,
+});
+
+/** EVs + exploitability of a decoded opener exactly as the loader rebuilds them (best-response fill, two passes). */
+export const evaluateDecoded = (m: TieEquityMatrix, d: DecodedOpener, target = PREFLOP_BUILD_TARGET): PreflopOpenerResult =>
+  evaluatePreflopProfile(m, d.game, d.k, d.profile, d.unreached, { iterations: d.iterations, target });
+
+/**
+ * Builds one grid file (deterministic JSON string, no timestamps). Each opener is solved to the build target; the
+ * builder decodes its own output with the runtime loader and, when the decoded profile is above PREFLOP_TARGET,
+ * re-solves at half the target (down to PREFLOP_BUILD_MIN_TARGET). A capped solve or a still-failing opener throws.
+ */
+export function buildGridFile(m: TieEquityMatrix, spec: GridFileSpec, gridId: string, fingerprint: string, onOpener?: (s: OpenerBuildStats) => void): string {
+  const openers: PreflopGridOpener[] = [];
+  for (const k of spec.openers) {
+    const t0 = performance.now();
+    for (let target = PREFLOP_BUILD_TARGET; ; target /= 2) {
+      const res = solvePreflopOpener(m, spec.game, k, { target, maxIterations: PREFLOP_BUILD_CAP });
+      if (!res.converged) throw new Error(`${spec.name} k=${k}: hit the cap (${res.iterations} iterations, exploitability ${res.exploitability})`);
+      const entry: PreflopGridOpener = { k, iterations: res.iterations, exploitability: r6(res.exploitability), decodedExploitability: 0, data: encodeOpener(spec.game, res) };
+      const dec = evaluateDecoded(m, decodeOpener(header(spec.game, gridId, fingerprint, [entry]), k, gridId));
+      if (dec.exploitability <= PREFLOP_TARGET) {
+        entry.decodedExploitability = r6(dec.exploitability);
+        openers.push(entry);
+        onOpener?.({ file: spec.name, k, iterations: res.iterations, exploitability: res.exploitability, decodedExploitability: dec.exploitability, target, ms: performance.now() - t0 });
+        break;
+      }
+      if (target / 2 < PREFLOP_BUILD_MIN_TARGET) throw new Error(`${spec.name} k=${k}: decoded exploitability ${dec.exploitability} > ${PREFLOP_TARGET} at target ${target}`);
+    }
+  }
+  return JSON.stringify(header(spec.game, gridId, fingerprint, openers)) + '\n';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sanity dashboard and §5.4 bands over decoded files (§8.6; no solving, no EVs)
+// ---------------------------------------------------------------------------------------------
+
+const COMBOS = HAND_CLASSES.map((h) => h.combos.length);
+/** % of the 1326 hands of a weight per class (sum of rows of a node). */
+export const pctOfRows = (...rows: ArrayLike<number>[]): number => {
+  let s = 0;
+  for (let h = 0; h < 169; h++) for (const r of rows) s += COMBOS[h] * r[h];
+  return (s / 1326) * 100;
+};
+const idx = (l: string) => HAND_BY_LABEL.get(l)!.index;
+
+/** Decoded strategies of an n-max table's opener k (served from its file; seats in n-max positions). */
+export interface ServedOpener { open: PreflopProfile['open']; vsRaise: (ArrayLike<number>[] | null)[]; vsRaiseActions: (string[] | null)[] }
+
+/**
+ * A memoized getter of the decoded opener k of an n-max table from the loaded files (`files`: name → parsed JSON).
+ * Ring files are remapped (seat j of the n-max table = seat j + 9 − n of the file).
+ */
+export function servedOpeners(files: Map<string, unknown>, gridId: string): (g: PreflopGame, k: number) => ServedOpener {
+  const memo = new Map<string, ServedOpener>();
+  return (g, k) => {
+    const shift = g.n >= 3 && g.ante.type !== 'classic' ? 9 - g.n : 0;
+    const name = preflopGridFileName(g);
+    const key = `${name}|${k + shift}|${g.n}`;
+    let o = memo.get(key);
+    if (!o) {
+      const d = decodeOpener(files.get(name), k + shift, gridId);
+      const acts: (string[] | null)[] = new Array(d.game.n).fill(null);
+      walkGridOpener(d.game, d.k, (inf) => { if (inf.key === 'vsRaise') acts[inf.j] = inf.actions; return inf.actions.map(() => new Uint8Array(169)); });
+      o = { open: d.profile.open, vsRaise: d.profile.vsRaise.slice(shift), vsRaiseActions: acts.slice(shift) };
+      memo.set(key, o);
+    }
+    return o;
+  };
+}
+
+const rfi = (o: ServedOpener) => 100 - pctOfRows(o.open[0]);
+/** Responder j's defence (call + 3-bet + jam) vs the opener, and its parts, in % of hands. */
+const defence = (o: ServedOpener, j: number) => {
+  const rows = o.vsRaise[j];
+  const acts = o.vsRaiseActions[j] ?? [];
+  const part = (a: string) => (rows && acts.includes(a) ? pctOfRows(rows[acts.indexOf(a)]) : 0);
+  return { all: rows ? 100 - pctOfRows(rows[0]) : 0, call: part('call'), threeBet: part('raise'), jam: part('allin') };
+};
+
+const f1 = (x: number) => x.toFixed(1);
+
+/**
+ * The §5.4 bands that need no solve, on the shipped BB ante 1bb / open 2bb 8-max-equivalent openers at 25 and 40bb:
+ * AA / KK played ≥ 99% from every position, 72o UTG ≤ 1%, RFI non-decreasing UTG → BTN (1 pt), UTG RFI in [10, 25]%,
+ * BTN in [35, 65]%, BB defence vs the BTN in [55, 78]% and above vs UTG, 72o / 32o / T2o fold ≥ 95% as the BB vs the
+ * BTN at 25bb. Returns the failures (empty = pass).
+ */
+export function gridBandFailures(files: Map<string, unknown>, gridId: string): string[] {
+  const fails: string[] = [];
+  const served = servedOpeners(files, gridId);
+  for (const S of [25, 40]) {
+    const g: PreflopGame = { n: 8, stackBb: S, ante: { type: 'bb', amount: 1 }, openBb: 2 };
+    const os = Array.from({ length: 7 }, (_, k) => served(g, k));
+    const p = os.map(rfi);
+    os.forEach((o, k) => {
+      for (const l of ['AA', 'KK']) if (100 * (1 - o.open[0][idx(l)]) < 99) fails.push(`${S}bb: ${l} played < 99% from k=${k}`);
+    });
+    if (100 * (1 - os[0].open[0][idx('72o')]) > 1) fails.push(`${S}bb: 72o UTG played > 1%`);
+    for (let k = 1; k < 6; k++) if (p[k] < p[k - 1] - 1) fails.push(`${S}bb: RFI decreases ${k - 1}→${k} (${f1(p[k - 1])} → ${f1(p[k])})`);
+    if (p[0] < 10 || p[0] > 25) fails.push(`${S}bb: UTG RFI ${f1(p[0])}% outside [10, 25]`);
+    if (p[5] < 35 || p[5] > 65) fails.push(`${S}bb: BTN RFI ${f1(p[5])}% outside [35, 65]`);
+    const vsBtn = defence(os[5], 7).all, vsUtg = defence(os[0], 7).all;
+    if (vsBtn < 55 || vsBtn > 78) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn)}% outside [55, 78]`);
+    if (!(vsBtn > vsUtg)) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn)}% ≤ vs UTG ${f1(vsUtg)}%`);
+    if (S === 25) for (const l of ['72o', '32o', 'T2o']) if (os[5].vsRaise[7]![0][idx(l)] < 0.95) fails.push(`25bb: BB vs BTN folds ${l} < 95%`);
+  }
+  return fails;
+}
+
+/**
+ * The sanity dashboard (§8.6) as text lines: per ante × open × table at 25 and 40bb the RFI % per position, the BB
+ * defence vs every opener (call / 3-bet / jam), SB vs BTN (3-bet + jam); the reshove share over a 2bb open at 20 / 25
+ * / 40 / 60bb; and the trend checks (RFI no narrower with antes than without, BB defence vs 2.5bb ≤ vs 2bb + 1 pt, jam
+ * share of the RFI non-increasing in stack, 1 pt tolerance). `warnings` lists inverted trends.
+ */
+export function gridDashboard(files: Map<string, unknown>, gridId: string): { lines: string[]; warnings: string[] } {
+  const lines: string[] = [];
+  const warnings: string[] = [];
+  const game = (n: number, a: (typeof PF_GRID.antes)[number], openBb: number, stackBb: number): PreflopGame => ({ n, stackBb, ante: { type: a.type, amount: a.amount }, openBb });
+  const served = servedOpeners(files, gridId);
+  const openersOf = (g: PreflopGame) => Array.from({ length: g.n - 1 }, (_, k) => served(g, k));
+  for (const S of [25, 40]) {
+    lines.push(`=== ${S}bb ===`);
+    for (const a of PF_GRID.antes) {
+      for (const o of PF_GRID.opens) {
+        for (const n of PF_GRID.tables) {
+          const g = game(n, a, o, S);
+          const os = openersOf(g);
+          const L = positionLabels(n);
+          const bb = n - 1;
+          const head = `${a.tag} o${o} ${n === 2 ? 'HU' : `${n}max`}`.padEnd(18);
+          lines.push(`${head} RFI   ${os.map((x, k) => `${L[k]} ${f1(rfi(x))}`).join(' · ')}`);
+          lines.push(`${''.padEnd(18)} BBdef ${os.map((x, k) => { const d = defence(x, bb); return `${L[k]} ${f1(d.all)} (${f1(d.call)}/${f1(d.threeBet)}/${f1(d.jam)})`; }).join(' · ')}`);
+          if (n >= 3) {
+            const d = defence(os[n - 3], n - 2);
+            lines.push(`${''.padEnd(18)} SB vs BTN 3-bet ${f1(d.threeBet)} + jam ${f1(d.jam)}`);
+          }
+        }
+      }
+    }
+  }
+  lines.push('=== reshove (jam %) over a 2bb open: BB vs BTN · BTN vs CO · SB vs BTN ===');
+  for (const a of PF_GRID.antes) {
+    for (const n of [9, 8, 7, 6]) {
+      const cells = [20, 25, 40, 60].map((S) => {
+        const os = openersOf(game(n, a, 2, S));
+        return `${S}bb ${f1(defence(os[n - 3], n - 1).jam)} · ${f1(defence(os[n - 4], n - 3).jam)} · ${f1(defence(os[n - 3], n - 2).jam)}`;
+      });
+      lines.push(`${`${a.tag} ${n}max`.padEnd(14)} ${cells.join(' | ')}`);
+    }
+  }
+  // Trend checks over every table / open / stack.
+  let checks = 0;
+  const none = PF_GRID.antes.find((x) => x.type === 'none')!;
+  for (const n of PF_GRID.tables) {
+    for (const o of PF_GRID.opens) {
+      for (const S of PF_GRID.stacks) {
+        const base = openersOf(game(n, none, o, S)).map(rfi);
+        for (const a of PF_GRID.antes) {
+          if (a === none) continue;
+          openersOf(game(n, a, o, S)).map(rfi).forEach((p, k) => {
+            checks++;
+            if (p < base[k] - 1) warnings.push(`RFI narrower with ${a.tag} than without: ${n}max o${o} ${S}bb k=${k} ${f1(p)} < ${f1(base[k])}`);
+          });
+        }
+      }
+    }
+    for (const a of PF_GRID.antes) {
+      for (const S of PF_GRID.stacks) {
+        const d2 = openersOf(game(n, a, 2, S)), d25 = openersOf(game(n, a, 2.5, S));
+        d2.forEach((x, k) => {
+          checks++;
+          const v2 = defence(x, n - 1).all, v25 = defence(d25[k], n - 1).all;
+          if (v25 > v2 + 1) warnings.push(`BB defence vs 2.5bb above vs 2bb + 1: ${a.tag} ${n}max ${S}bb k=${k} ${f1(v25)} > ${f1(v2)}`);
+        });
+      }
+      for (const o of PF_GRID.opens) {
+        const jams = PF_GRID.stacks.map((S) => openersOf(game(n, a, o, S)).map((x) => pctOfRows(x.open[2])));
+        for (let i = 1; i < jams.length; i++) {
+          jams[i].forEach((j, k) => {
+            checks++;
+            if (j > jams[i - 1][k] + 1) warnings.push(`jam % rises with the stack: ${a.tag} ${n}max o${o} k=${k} ${PF_GRID.stacks[i - 1]}→${PF_GRID.stacks[i]}bb ${f1(jams[i - 1][k])} → ${f1(j)}`);
+          });
+        }
+      }
+    }
+  }
+  lines.push(`=== trend checks: ${checks - warnings.length}/${checks} pass ===`);
+  return { lines, warnings };
+}
