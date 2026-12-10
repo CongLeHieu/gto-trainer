@@ -15,14 +15,14 @@
 // counts and the replay rebuild all read that parsed form.
 import {
   DRILL_STAGES, DRILL_STAGE_LABELS, drillSettings, drillStageSettings, DrillConfig, DrillRecord, DrillSpot, DrillStage, drillStats,
-  DrillStats, groupBy, isGood, keyedStats, MAX_BB, MIN_BB, NODE_LABELS, playWord, tourneyPrint,
+  DrillStats, groupBy, isGood, keyedStats, MAX_BB, MIN_BB, NODE_LABELS, playWord, TableInfo, tourneyPrint,
 } from './drill';
 import { DrillLevel, LEVELS } from './drillLevel';
 import { HAND_BY_LABEL } from './hands';
 import { isInt, isNum, isObject } from './num';
-import { gameFromSettings, gameKey, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
+import { gameFromSettings, gameKey, MAX_STACK_BB, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
 import { effectiveStack, poolInBuyIns, StudyNode } from './study';
-import { MAX_FIELD_SIZE, TABLE_SIZES, TableSize, TournamentSettings, withFieldSize } from './tournament';
+import { MAX_FIELD_SIZE, Stage, STAGES, TABLE_SIZES, TableSize, TournamentSettings, withFieldSize } from './tournament';
 
 export const UNKNOWN = 'Không rõ';
 
@@ -58,7 +58,7 @@ const POSITION_ORDER = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 
 /** Level groups of the report: one per level in LEVELS, then Tự chọn, the replays and older records. */
 export const LEVEL_GROUPS: { key: string; label: string }[] = [
   ...LEVELS.map((l) => ({ key: String(l), label: `Cấp ${l}` })),
-  { key: 'custom', label: 'Tự chọn' }, { key: 'replay', label: 'Drill lại' }, { key: 'unknown', label: UNKNOWN },
+  { key: 'custom', label: 'Tự chọn' }, { key: 'table', label: 'Bàn của tôi' }, { key: 'replay', label: 'Drill lại' }, { key: 'unknown', label: UNKNOWN },
 ];
 /** Table sizes, smallest first: a replay plays at the smallest table that seats the record's players. */
 const TABLE_SIZES_ASC = [...TABLE_SIZES].sort((a, b) => a - b);
@@ -75,6 +75,8 @@ interface ReplayInput extends SpotNode {
   fieldSize: number;
   playersLeft: number;
   config: DrillConfig;
+  /** "Bàn của tôi" record (B-58): rebuilt on its seats, stage and average stack. */
+  table?: TableInfo;
 }
 
 /**
@@ -118,15 +120,20 @@ export function effectiveOf(r: DrillRecord): number {
   return x ? effectiveStack(x.stacks, x.node) : NaN;
 }
 
+const s0 = (r: DrillRecord): Spot => parse(r).s;
 const isReplay = (r: DrillRecord): boolean => parse(r).s.replay === true;
 
 /** The record timed out (T-3): its action is the worse-EV one, recorded for the timeout. */
 export const isTimeout = (r: DrillRecord): boolean => parse(r).s.timeout === true;
 
-/** Level group key of a record: a level of LEVELS ('1'..'4') / 'custom' (Tự chọn) / 'replay' / 'unknown' (older records). */
+/**
+ * Level group key of a record: a level of LEVELS ('1'..'4') / 'custom' (Tự chọn) / 'table' ("Bàn của tôi", B-58) /
+ * 'replay' / 'unknown' (older records).
+ */
 export function levelGroupOf(r: DrillRecord): string {
   const { s } = parse(r);
   if (s.replay === true) return 'replay';
+  if (isObject(s.table)) return 'table';
   if (LEVELS.includes(s.level as DrillLevel)) return String(s.level);
   if (s.level === null) return 'custom';
   return 'unknown';
@@ -200,8 +207,9 @@ const okAnte = (a: unknown): a is DrillSpot['game']['ante'] => isObject(a) && (a
 
 /**
  * The replay inputs of a record (parsed once), or null when the summary is invalid (seats outside 2..9, stacks outside
- * MIN_BB..MAX_BB or not one per seat, hero / opener out of range, bounties not one per seat, unknown hand, mode not
- * chipEV / icm, bad ante, bad field size / players left).
+ * (0, MAX_STACK_BB] or not one per seat — satellite and table records hold seats above 20bb, B-58 —, hero / opener out
+ * of range, bounties not one per seat or not > 0, unknown hand, mode not chipEV / icm, bad ante, bad field size /
+ * players left, a malformed `table`).
  */
 function inputOf(r: DrillRecord): ReplayInput | null {
   const p = parse(r);
@@ -213,19 +221,55 @@ function readInput(r: DrillRecord, { s, x }: Parsed): ReplayInput | null {
   const cls = HAND_BY_LABEL.get(r.hand)?.index;
   if (!x || cls === undefined || !DRILL_STAGES.includes(r.stage as DrillStage)) return null;
   const { n, stacks, node } = x;
-  if (!stacks.every((v) => v >= MIN_BB && v <= MAX_BB)) return null;
+  if (!stacks.every((v) => v > 0 && v <= MAX_STACK_BB)) return null;
   const mode = s.mode as PfMode;
   if (mode !== 'chipEV' && mode !== 'icm') return null;
   if (!okAnte(s.ante)) return null;
   const bounties = s.bounties;
-  if (bounties !== undefined && (!Array.isArray(bounties) || bounties.length !== n || !bounties.every((b) => isNum(b) && b >= 1))) return null;
+  if (bounties !== undefined && (!Array.isArray(bounties) || bounties.length !== n || !bounties.every((b) => isNum(b) && b > 0))) return null;
+  const table = s.table === undefined ? undefined : readTable(s.table, n);
+  if (table === null) return null;
   if (!isInt(s.fieldSize) || s.fieldSize > MAX_FIELD_SIZE || !isInt(s.playersLeft) || s.playersLeft < n || s.playersLeft > s.fieldSize) return null;
   const tableSize = TABLE_SIZES_ASC.find((t) => t >= n) as TableSize | undefined;
   if (!tableSize) return null;
   const config: DrillConfig = {
     stage: r.stage, tableSize, minBb: MIN_BB, maxBb: MAX_BB, stacks: 'random', nodes: [node.action], pko: bounties !== undefined, model: mode, hardShare: 0,
+    source: table ? 'table' : 'random', rotate: false,
   };
-  return { ...x, cls, mode, ante: s.ante, bounties: bounties as number[] | undefined, fieldSize: s.fieldSize, playersLeft: s.playersLeft, config };
+  return {
+    ...x, cls, mode, ante: s.ante, bounties: bounties as number[] | undefined, fieldSize: s.fieldSize, playersLeft: s.playersLeft, config,
+    ...(table ? { table } : {}),
+  };
+}
+
+/** A record's `table` (B-58): stage in STAGES, avg in 1..1000, seats a permutation of 1..n; else null. */
+function readTable(t: unknown, n: number): TableInfo | null {
+  if (!isObject(t) || !STAGES.includes(t.stage as Stage) || !isNum(t.avg) || t.avg < 1 || t.avg > 1000) return null;
+  const seats = t.seats;
+  if (!Array.isArray(seats) || seats.length !== n || !seats.every((x) => isInt(x) && x >= 1 && x <= n) || new Set(seats).size !== n) return null;
+  return { stage: t.stage as Stage, avg: t.avg, seats: seats as number[] };
+}
+
+/**
+ * The settings a table record is replayed on (B-58 AC 10): the current base settings (payouts, bounty structure) with
+ * the recorded field size, players left, stage and average stack, and the stacks / bounties put back on their seats;
+ * the button is the BTN's seat (HU: the SB's) and the hero seat the hero's.
+ */
+function tableSettings(base: TournamentSettings, input: ReplayInput, table: TableInfo): TournamentSettings {
+  const { n, stacks, bounties, node } = input;
+  const bySeat = new Array<number>(n);
+  const bountiesBySeat = bounties ? new Array<number>(n) : undefined;
+  table.seats.forEach((seat, p) => {
+    bySeat[seat - 1] = stacks[p];
+    if (bountiesBySeat) bountiesBySeat[seat - 1] = bounties![p];
+  });
+  const s: TournamentSettings = {
+    ...withFieldSize(base, input.fieldSize), stage: table.stage, avgStackBb: table.avg, playersLeft: input.playersLeft, stacks: bySeat,
+    buttonSeat: table.seats[n === 2 ? 0 : n - 3], heroSeat: table.seats[node.hero],
+  };
+  if (bountiesBySeat) s.bounties = bountiesBySeat;
+  else delete s.bounties;
+  return s;
 }
 
 /** Fingerprints of the replay settings per base settings object, by field size / stage / table / PKO. */
@@ -248,10 +292,14 @@ export function replayCounts(base: TournamentSettings, records: readonly DrillRe
     const played = parse(r).s.tourney;
     if (typeof played !== 'string') continue;
     const c = input.config;
-    const k = `${input.fieldSize}|${c.stage}|${c.tableSize}|${c.pko}`;
+    const k = `${input.fieldSize}|${c.stage}|${c.tableSize}|${c.pko}|${input.table ? 't' : ''}`;
     let now = prints.get(k);
-    // drillSettings only adds seats / stacks / bounties to drillStageSettings: the same fingerprint as replaySpot's.
-    if (now === undefined) prints.set(k, now = tourneyPrint(drillStageSettings(withFieldSize(base, input.fieldSize), c)));
+    // drillSettings only adds seats / stacks / bounties to drillStageSettings: the same fingerprint as replaySpot's. A
+    // table record keeps the base settings' structure (tableSettings changes no fingerprinted field).
+    if (now === undefined) {
+      const fs = withFieldSize(base, input.fieldSize);
+      prints.set(k, now = tourneyPrint(input.table ? fs : drillStageSettings(fs, c)));
+    }
     if (played !== now) changed++;
   }
   return { n, changed };
@@ -265,28 +313,35 @@ export function replayCounts(base: TournamentSettings, records: readonly DrillRe
 export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem | null {
   const input = inputOf(r);
   if (!input) return null;
-  const { n, stacks, node, bounties, mode, config } = input;
+  const { n, stacks, node, bounties, mode, config, table } = input;
   const pko = config.pko;
-  // drillSettings takes stacks by seat (button = seat 1) and the game lists them in action order: invert seatOrder.
-  const bySeat = new Array<number>(n);
-  const bountiesBySeat = bounties ? new Array<number>(n) : undefined;
-  seatOrder(n, 0).forEach((seat, p) => {
-    bySeat[seat] = stacks[p];
-    if (bountiesBySeat) bountiesBySeat[seat] = bounties![p];
-  });
-  const settings = drillSettings(withFieldSize(base, input.fieldSize), config, bySeat, bountiesBySeat, input.playersLeft);
-  const sg = gameFromSettings(settings, { mode, stackSource: 'settings', uniformBb: bySeat[0], pko });
+  let settings: TournamentSettings;
+  if (table) settings = tableSettings(base, input, table);
+  else {
+    // drillSettings takes stacks by seat (button = seat 1) and the game lists them in action order: invert seatOrder.
+    const bySeat = new Array<number>(n);
+    const bountiesBySeat = bounties ? new Array<number>(n) : undefined;
+    seatOrder(n, 0).forEach((seat, p) => {
+      bySeat[seat] = stacks[p];
+      if (bountiesBySeat) bountiesBySeat[seat] = bounties![p];
+    });
+    settings = drillSettings(withFieldSize(base, input.fieldSize), config, bySeat, bountiesBySeat, input.playersLeft);
+  }
+  const sg = gameFromSettings(settings, { mode, stackSource: 'settings', uniformBb: settings.stacks![0], pko });
   if (sg.errors.length) return null;
   const game = { ...sg.game, ante: { ...input.ante } };
   if (pko && !game.bounty) return null; // the current settings cannot carry bounties
   const spot: DrillSpot = {
     settings, game, stage: r.stage, nodeType: node.action, candidates: [node], labels: positionLabels(n), pool: poolInBuyIns(settings),
+    ...(table ? { table: { ...table, seats: table.seats.slice() } } : {}),
+    ...(isInt(s0(r).sat) ? { sat: s0(r).sat as number } : {}),
   };
   const { s } = parse(r);
   return {
     spot, cls: input.cls, ...(typeof s.hard === 'boolean' ? { hard: s.hard } : {}),
     ...(typeof s.tourney === 'string' ? { changed: s.tourney !== tourneyPrint(settings) } : {}),
-    cache: stacks.every((v) => v === stacks[0]),
+    // A table's game comes back (same seats), like the drill's equal-stack spots.
+    cache: !!table || stacks.every((v) => v === stacks[0]),
     ...(isObject(s.rng) ? { rng: true as const } : {}),
   };
 }

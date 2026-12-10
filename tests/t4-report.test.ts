@@ -149,7 +149,7 @@ describe('replaySpot', () => {
     const bad = (spot: Record<string, unknown>, extra: Partial<DrillRecord> = {}) => replaySpot(gg, { ...r, ...extra, spot: { ...r.spot, ...spot } as DrillRecord['spot'] });
     expect(bad({})).not.toBeNull();
     for (const s of [
-      { n: 1 }, { n: 10 }, { n: 6.5 }, { stacks: r.spot.stacks.slice(1) }, { stacks: r.spot.stacks.map(() => 1) }, { stacks: r.spot.stacks.map(() => 25) },
+      { n: 1 }, { n: 10 }, { n: 6.5 }, { stacks: r.spot.stacks.slice(1) }, { stacks: r.spot.stacks.map(() => 0) }, { stacks: r.spot.stacks.map(() => 101) }, // B-58: stacks in (0, 100]
       { stacks: r.spot.stacks.map(() => NaN) }, { hero: 6 }, { hero: -1 }, { opener: r.spot.hero + 1 }, { opener: r.spot.hero },
       { bounties: [1, 2] }, { bounties: 'x' }, { mode: 'cash' }, { ante: null }, { ante: { type: 'x', amount: 1 } }, { playersLeft: 3 }, { fieldSize: 'big' },
     ]) expect(bad(s)).toBeNull();

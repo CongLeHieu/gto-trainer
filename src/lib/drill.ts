@@ -23,7 +23,7 @@
 // Pure module (no UI imports). Not loaded by the worker (pickDrillNodes is in study.ts, perf T-A F-1).
 import { HAND_CLASSES } from './hands';
 import { isNum, isObject } from './num';
-import { bountyPayoff, gameFromSettings, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
+import { bountyPayoff, gameFromSettings, hasSeatStacks, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
   bountyMean, hasBounty, paidCount, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
@@ -64,6 +64,13 @@ export interface DrillConfig {
   model: DrillModel;
   /** Share of deals drawn from the non-trivial hands (0..1); the rest are uniformly random cards. */
   hardShare: number;
+  /**
+   * Where the table comes from (B-58): 'random' = drawn from this config; 'table' = "Bàn của tôi", the settings' own
+   * table (per-seat stacks, bounties, hero seat, button; drillTable.ts), dealt as Tự chọn.
+   */
+  source: 'random' | 'table';
+  /** Table mode: the button moves one seat per generated spot (stacks unchanged). */
+  rotate: boolean;
 }
 
 export const MIN_BB = 2;
@@ -92,17 +99,24 @@ export function drillStageNote(settingsStage: Stage, drillStage: DrillStage): Dr
 }
 
 /**
- * Default config from the tournament settings (table size, stage, bounty event). PKO starts off in the early stage:
- * there a starting bounty is worth tens of bb next to a 5–15bb stack and nearly every hand shoves / calls (see
- * EARLY_PKO_NOTE), which makes poor drills.
+ * Default config from the tournament settings (table size, stage, bounty event; B-58: "Bàn của tôi" when the settings
+ * hold per-seat stacks). PKO starts off in the early stage of a random table: there a starting bounty is worth tens of
+ * bb next to a 5–15bb stack and nearly every hand shoves / calls (see EARLY_PKO_NOTE), which makes poor drills. With the
+ * settings' real stacks that problem does not apply: table mode starts with PKO on for a bounty event at every stage.
  */
 export function defaultDrillConfig(s: TournamentSettings): DrillConfig {
   const stage = drillStageOf(s.stage);
+  const source = hasSeatStacks(s) ? 'table' : 'random';
   return {
     stage, tableSize: TABLE_SIZES.includes(s.tableSize) ? s.tableSize : 8, minBb: 5, maxBb: 15,
-    stacks: 'random', nodes: ['open', 'call'], pko: hasBounty(s.eventType) && stage !== 'early', model: 'auto', hardShare: DEFAULT_HARD_SHARE,
+    stacks: 'random', nodes: ['open', 'call'], pko: defaultPko(s, source), model: 'auto', hardShare: DEFAULT_HARD_SHARE,
+    source, rotate: false,
   };
 }
+
+/** Default PKO of a config source (defaultDrillConfig; also when the "Bàn" select switches source). */
+export const defaultPko = (s: TournamentSettings, source: DrillConfig['source']): boolean =>
+  hasBounty(s.eventType) && (source === 'table' || drillStageOf(s.stage) !== 'early');
 
 export const EARLY_PKO_NOTE = 'Đầu giải PKO: một bounty khởi điểm đáng hàng chục bb so với stack 5–15bb, nên gần như mọi tay đều shove / call — ít quyết định khó.';
 
@@ -185,11 +199,22 @@ export interface DrillSpot {
   labels: string[];
   /** Prize pool in buy-ins (ICM units → buy-ins). */
   pool: number;
+  /**
+   * "Bàn của tôi" (B-58): the 1-based seat of each position (action order), the settings stage and average stack. A
+   * table spot is recorded with them (record `spot.table`) and replayed on the same seats.
+   */
+  table?: TableInfo;
+  /** Satellite scenario (B-60): the number of seats; feedback in "% ghế", bounded hero unit. */
+  sat?: number;
 }
+
+/** The table of a "Bàn của tôi" spot / record (B-58). */
+export interface TableInfo { stage: Stage; avg: number; seats: number[] }
 
 const pick = <T>(a: readonly T[], rand: () => number): T => a[Math.min(a.length - 1, Math.floor(rand() * a.length))];
 const roundTo = (x: number, step: number) => Math.round(x / step) * step;
-function shuffle<T>(a: T[], rand: () => number): T[] {
+/** Fisher–Yates in place (also drillTable.ts). */
+export function shuffle<T>(a: T[], rand: () => number): T[] {
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
@@ -483,11 +508,18 @@ export interface DrillSpotSummary {
   tb?: number;
   /** Decision time in whole ms (T-3: every answer since T-B; paused while the page is hidden / settings are open). */
   ms?: number;
+  /** "Bàn của tôi" (B-58): the settings stage, average stack and the seat of each position; the record's level is null. */
+  table?: TableInfo;
+  /** The hand was premium-dealt (B-60: an ICM node that plays ≤ 5%, PREMIUM_SHARE of the deals from PREMIUM). */
+  prem?: true;
+  /** Satellite scenario (B-60): the number of seats ("% ghế"). */
+  sat?: number;
 }
 
 /** Options of drillRecord: `hard` = dealt from the non-trivial classes; the others as in DrillSpotSummary. */
 export interface DrillRecordOptions {
   hard?: boolean;
+  prem?: boolean;
   level?: DrillLevel | null;
   replay?: boolean;
   rng?: RngInfo;
@@ -520,8 +552,8 @@ const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
 /** The record of a scored decision (options: DrillRecordOptions; absent keys are not stored). */
 export function drillRecord(
-  spot: Pick<DrillSpot, 'settings' | 'game' | 'stage'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(),
-  { hard, level, replay, rng, timeout, tb, ms }: DrillRecordOptions = {},
+  spot: Pick<DrillSpot, 'settings' | 'game' | 'stage' | 'table' | 'sat'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(),
+  { hard, prem, level, replay, rng, timeout, tb, ms }: DrillRecordOptions = {},
 ): DrillRecord {
   const g = spot.game;
   return {
@@ -542,6 +574,9 @@ export function drillRecord(
       ...(timeout ? { timeout: true as const } : {}),
       ...(tb === undefined ? {} : { tb }),
       ...(ms === undefined ? {} : { ms }),
+      ...(spot.table ? { table: { stage: spot.table.stage, avg: spot.table.avg, seats: spot.table.seats.slice() } } : {}),
+      ...(prem ? { prem: true as const } : {}),
+      ...(spot.sat === undefined ? {} : { sat: spot.sat }),
     },
     created_at: at.toISOString(),
   };
