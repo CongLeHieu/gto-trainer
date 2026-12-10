@@ -8,10 +8,10 @@
 // button is hovered or focused; the report of a session of this page load (current or ended with "Phiên mới") is read
 // from memory. The range grid next to the feedback is the lazy DrillFeedback chunk (perf T-A F-2).
 // Maths in lib/drill.ts; persistence in lib/db.ts (signed in) or localStorage (signed out).
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
-import { CONTROL, TEXT_ENTRY } from './keys';
+import { isNative, TEXT_ENTRY } from './keys';
 import { dateText, fmtSecs } from './display';
 import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
 import { LazySlot } from './ErrorBoundary';
@@ -20,7 +20,7 @@ import { moduleStore } from './moduleStore';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
   appendLocalHistory, DealtHand, defaultDrillConfig, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeats, DrillSpot,
-  drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
+  drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
   MAX_BB, mergeHistoryRows, MIN_BB, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory,
 } from '../lib/drill';
 import {
@@ -30,7 +30,7 @@ import {
 } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
 import { browserStore } from '../lib/settingsStorage';
-import { TABLE_SIZES, tableLabel, TableSize, TournamentSettings } from '../lib/tournament';
+import { STAGE_LABELS, TABLE_SIZES, tableLabel, TableSize, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
 
@@ -232,20 +232,28 @@ export function DrillTab({ user }: { user: User | null }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as Element | null;
-      if (keys.current.blocked || e.ctrlKey || e.metaKey || e.altKey || e.repeat || t?.closest?.(TEXT_ENTRY)) return;
+      if (keys.current.blocked || e.ctrlKey || e.metaKey || e.altKey || t?.closest?.(TEXT_ENTRY)) return;
       const s = store.get();
+      // Controls and disclosures (<summary>) keep their native Space / Enter: no scroll block, no next hand.
+      const native = isNative(t);
+      // A hand is shown and focus is not on a control or a disclosure: Space never scrolls the page, before an answer or held down (QA R-2).
+      if (e.key === ' ' && s.cur && !native) e.preventDefault();
+      if (e.repeat) return;
       const k = e.key.toLowerCase();
       const node = s.cur?.r.node.action;
       if ((k === 's' && node === 'open') || (k === 'c' && node === 'call')) keys.current.act('play');
       else if (k === 'f') keys.current.act('fold');
-      else if ((e.key === ' ' || e.key === 'Enter') && !t?.closest?.(CONTROL) && s.answer) { e.preventDefault(); R?.next(); }
+      else if ((e.key === ' ' || e.key === 'Enter') && !native && s.answer) { e.preventDefault(); R?.next(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // The Cấu hình disclosure is closed by default (UX-1 B-52) and closes again when a run starts: a new key remounts it.
+  const [configKey, closeConfig] = useReducer((n: number) => n + 1, 0);
   const startNow = () => {
     store.set({ draft });
+    closeConfig();
     startRun(draft, settings);
   };
 
@@ -253,16 +261,24 @@ export function DrillTab({ user }: { user: User | null }) {
     <div className="two-col drill">
       <div className="panel">
         <h2>Drill giải đấu — push/fold ≤ 20bb</h2>
-        <p className="muted small">
-          Mỗi ván một quyết định shove / fold hoặc call / fold, tình huống tạo từ Thiết lập giải. Chấm điểm theo EV mất so với lời giải
-          Nash push/fold (chipEV hoặc ICM) của chính tình huống đó.
-        </p>
-        <ConfigPanel draft={draft} errors={errors} open={!st.active} settings={settings} level={level} />
+        <p className="muted small">Mỗi ván một quyết định shove / fold hoặc call / fold, chấm theo EV mất so với lời giải Nash push/fold của chính tình huống đó.</p>
         <div className="row">
-          <button className="primary" disabled={errors.length > 0} onClick={startNow}>{st.active ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}</button>
+          <button className="primary dr-start" disabled={errors.length > 0} onClick={startNow}>{st.active ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}</button>
           <LevelPicker state={lv} nodes={draft.nodes} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
+        <ConfigPanel key={configKey} draft={draft} errors={errors} settings={settings} level={level} />
+        <details className="dr-grading">
+          <summary className="small">Cách chấm điểm</summary>
+          <p className="muted small">
+            Bậc chấm (EV mất, bb; ICM quy ra bb theo giá trị một chip của chính bạn, nên áp lực bubble đã nằm trong EV): Correct &lt; {GRADE_LIMITS.correct}bb
+            hoặc tay hỗn hợp, Inaccuracy &lt; {GRADE_LIMITS.inaccuracy}bb, Mistake &lt; {GRADE_LIMITS.mistake}bb, còn lại Blunder — như nhau ở mọi giai đoạn.
+          </p>
+          <p className="muted small">
+            Accuracy tính theo EV: 100 × (1 − EV mất / EV đặt cược) — tay sát ngưỡng ít ảnh hưởng, tay rõ ràng ảnh hưởng nhiều; nên xem thêm % Best/Correct
+            trên tay khó. ICM: % pool là phần quỹ thưởng (PKO: không tính bounty).
+          </p>
+        </details>
         {banner && <p role="status" className="dr-level-banner small">{levelBanner(banner, (st.active?.config ?? draft).nodes)}</p>}
         {errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {st.loading && (
@@ -323,8 +339,8 @@ function LevelPicker({ state, nodes }: { state: LevelState; nodes: DrillConfig['
   );
 }
 
-function ConfigPanel({ draft, errors, open, settings, level }: {
-  draft: DrillConfig; errors: string[]; open: boolean; settings: TournamentSettings; level: DrillLevel | null;
+function ConfigPanel({ draft, errors, settings, level }: {
+  draft: DrillConfig; errors: string[]; settings: TournamentSettings; level: DrillLevel | null;
 }) {
   const set = (patch: Partial<DrillConfig>) => store.set({ draft: { ...draft, ...patch } });
   const toggleNode = (n: 'open' | 'call', on: boolean) => set({ nodes: on ? [...new Set([...draft.nodes, n])] : draft.nodes.filter((x) => x !== n) });
@@ -335,18 +351,37 @@ function ConfigPanel({ draft, errors, open, settings, level }: {
   // Cấp 1 drills open shove whatever the checkboxes say; they stay editable while the draft has no node type (QA T-A
   // R-1: that config is rejected, since a promotion would use it).
   const lockNodes = level === 1 && draft.nodes.length > 0;
+  // The drill stage vs the settings stage (B-56): another stage picked, or the nearest drill stage of the settings one.
+  const note = drillStageNote(settings.stage, draft.stage);
+  const stageRef = useRef<HTMLSelectElement>(null);
+  const settingsStage = STAGE_LABELS[settings.stage];
   return (
-    <details className="dr-config" open={open}>
+    <details className="dr-config">
       <summary className="small">
-        Cấu hình: {DRILL_STAGE_LABELS[draft.stage]}, {tableLabel(draft.tableSize)}, {draft.minBb}–{draft.maxBb}bb, {mode === 'icm' ? 'ICM' : 'chipEV'}
-        {drillPko(draft) ? ', PKO' : ''}{errors.length ? ' (chưa hợp lệ)' : ''}
+        {/* The stage note is shown once: here while closed, next to Giai đoạn while open (CSS). */}
+        Cấu hình: {DRILL_STAGE_LABELS[draft.stage]}{note && <span className="dr-config-note">{` (${note === 'override' ? 'khác' : 'gần nhất với'} thiết lập giải: ${settingsStage})`}</span>}, {tableLabel(draft.tableSize)},
+        {' '}{draft.minBb}–{draft.maxBb}bb, {mode === 'icm' ? 'ICM' : 'chipEV'}{drillPko(draft) ? ', PKO' : ''}{errors.length ? ' (chưa hợp lệ)' : ''}
       </summary>
       <div className="row">
         <label>Giai đoạn{' '}
-          <select aria-label="Giai đoạn" value={draft.stage} onChange={(e) => set({ stage: e.target.value as DrillConfig['stage'] })}>
+          <select ref={stageRef} aria-label="Giai đoạn" value={draft.stage} onChange={(e) => set({ stage: e.target.value as DrillConfig['stage'] })}>
             {DRILL_STAGES.map((s) => <option key={s} value={s}>{DRILL_STAGE_LABELS[s]}</option>)}
           </select>
         </label>
+        {note === 'override' && (
+          <span className="small dr-stage-note">
+            (khác thiết lập giải: {settingsStage}){' '}
+            <button
+              className="link small"
+              onClick={() => {
+                // Stage and PKO as an untouched draft would have them (QA R-6); the link removes itself, so focus moves to the stage select.
+                const d = defaultDrillConfig(settings);
+                set({ stage: d.stage, pko: d.pko });
+                stageRef.current?.focus();
+              }}
+            >Theo thiết lập giải</button>
+          </span>
+        )}
         <label>Bàn{' '}
           <select aria-label="Số ghế" value={draft.tableSize} onChange={(e) => set({ tableSize: +e.target.value as TableSize })}>
             {TABLE_SIZES.map((n) => <option key={n} value={n}>{tableLabel(n)}</option>)}
@@ -360,6 +395,11 @@ function ConfigPanel({ draft, errors, open, settings, level }: {
           </select>
         </label>
       </div>
+      {note === 'nearest' && (
+        <p className="muted small dr-stage-note">
+          Thiết lập giải: {settingsStage} — drill chưa có giai đoạn này, dùng gần nhất: {DRILL_STAGE_LABELS[drillStageOf(settings.stage)]}
+        </p>
+      )}
       <div className="row">
         <label>Stack từ{' '}
           <input className="num-input" type="number" aria-label="Stack nhỏ nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={draft.minBb} onChange={(e) => set({ minBb: +e.target.value })} />
@@ -403,19 +443,18 @@ function ConfigPanel({ draft, errors, open, settings, level }: {
           {' '}(câu trả lời ở Tự chọn không tính vào lên/xuống cấp).
         </p>
       )}
-      <p className="muted small">
-        Bậc chấm (EV mất, bb; ICM quy ra bb theo giá trị một chip của chính bạn, nên áp lực bubble đã nằm trong EV): Correct &lt; {GRADE_LIMITS.correct}bb
-        hoặc tay hỗn hợp, Inaccuracy &lt; {GRADE_LIMITS.inaccuracy}bb, Mistake &lt; {GRADE_LIMITS.mistake}bb, còn lại Blunder — như nhau ở mọi giai đoạn.
-      </p>
     </details>
   );
 }
 
 
+const NEED_ONE = 'Cần ít nhất 1 quyết định';
+
 function SessionPanel({ session, buyIns, level, replayDone, uid }: {
   session: DrillRecord[]; buyIns: number; level: LevelState; replayDone: State['replayDone']; uid: string | undefined;
 }) {
   const s = useMemo(() => drillStats(session), [session]);
+  const needOne = session.length ? undefined : NEED_ONE;
   return (
     <div className="panel dr-session">
       <h3>Phiên luyện tập</h3>
@@ -428,13 +467,9 @@ function SessionPanel({ session, buyIns, level, replayDone, uid }: {
         </p>
       )}
       <StatsLine s={s} buyIns={buyIns} />
-      <p className="muted small">
-        Accuracy tính theo EV: 100 × (1 − EV mất / EV đặt cược) — tay sát ngưỡng ít ảnh hưởng, tay rõ ràng ảnh hưởng nhiều; nên xem thêm % Best/Correct
-        trên tay khó. ICM: % pool là phần quỹ thưởng (PKO: không tính bounty).
-      </p>
       <div className="row">
-        <button onClick={() => openReport(store.get().sessionId, uid)} {...reportPrefetch} disabled={!session.length}>Báo cáo phiên</button>
-        <button onClick={newSession} disabled={!session.length}>Phiên mới</button>
+        <button onClick={() => openReport(store.get().sessionId, uid)} {...reportPrefetch} disabled={!session.length} title={needOne}>Báo cáo phiên</button>
+        <button onClick={newSession} disabled={!session.length} title={needOne}>Phiên mới</button>
       </div>
     </div>
   );

@@ -15,13 +15,14 @@
 // are the lazy DrillFeedback chunk, loaded when the first spot is shown.
 // RNG and speed modes (T-B): Cấp 3–4 set them, Tự chọn has its own toggles. A hand's modes and RNG roll are fixed when it
 // is shown. A replay never runs the timebank and always deals the replayed class (RNG: only a new roll, QA T-B T-1).
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { Card } from './Card';
 import { fmtBb } from './display';
 import { LazySlot } from './ErrorBoundary';
 import { lazyRetry } from './lazyRetry';
 import { clockPause, clockShow, clockStop, modesAt, ModesRow, TimerBar } from './DrillModes';
 import { appendLocal, historyStore, levelStore, progressStore, setLevelState, store } from './DrillTab';
+import { mayTakeFocus } from './keys';
 import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
 import { compute } from '../lib/compute';
 import { saveDrillDecision, SessionExpiredError } from '../lib/db';
@@ -303,6 +304,11 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
     }));
 }
 
+/** The hands / answers SpotView already focused and scrolled for: a remount with the same one (tab switch, QA R-3) does nothing. */
+const handled = new WeakSet<object>();
+/** Action button label and key hint by play word (playWord) or fold. */
+const ACTION_LABEL = { shove: ['Shove', 'S'], call: ['Call', 'C'], fold: ['Fold', 'F'] } as const;
+
 export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Prepared; answer: Answer | null; act: (a: DrillAction) => void; uid: string | undefined }) {
   const { spot, r, deal } = p;
   const { node, labels, stacks } = r;
@@ -321,13 +327,37 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     clockShow(p, () => store.get().cur === p && !store.get().answer, () => answerSpot('timeout', uidRef.current));
     return () => clockPause('view', true);
   }, [p]);
+  // Focus and scroll once per hand / answer (UX-1 B-51 / B-53), only when it changes: not when the view mounts again
+  // with the same hand (tab switch, QA R-3). Focus never leaves a text field or the settings dialog (mayTakeFocus).
+  const spotRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const el = spotRef.current;
+    if (!el || handled.has(p)) return;
+    handled.add(p);
+    // A new hand: focus leaves the start / "Chia lại" button (Space would re-deal), the body or the previous hand's
+    // controls, so Space / S / C / F act on this hand.
+    if (mayTakeFocus(document.activeElement)) el.focus({ preventScroll: true });
+    // The hand, stage line to action buttons, in view when it starts above the viewport (Tiếp under the feedback, a
+    // replay started far below, QA T-4) or, in the one-column layout, ends below it. Desktop does not scroll otherwise.
+    const { top, bottom } = el.getBoundingClientRect();
+    if (top < 0 || (bottom > window.innerHeight && window.matchMedia('(max-width: 860px)').matches)) el.scrollIntoView({ block: 'nearest' });
+  }, [p]);
+  useEffect(() => {
+    if (!answer || handled.has(answer)) return;
+    handled.add(answer);
+    // After an answer (click, key or timeout), "Tiếp" takes focus, so Space deals the next hand and never toggles the
+    // control that had focus (QA U-5).
+    if (mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true });
+  }, [answer]);
+  const chosen = answer?.score.action;
   const status = (pos: number): string => {
     if (pos === node.hero) return 'bạn';
     if (node.action === 'call' && pos === node.opener) return 'shove';
     return pos < node.hero ? 'fold' : 'chờ';
   };
   return (
-    <div className="dr-spot">
+    <div className="dr-spot" ref={spotRef} tabIndex={-1} role="group" aria-label="Tình huống">
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}
       {p.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, số giải trả, loại giải hoặc bounty) — kết quả có thể khác.</p>}
       <p className="small muted dr-summary">
@@ -353,10 +383,21 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
       {p.roll !== undefined && <p className="dr-rng">RNG: <b>{p.roll}</b> <span className="muted small">({RNG_RULE(word)})</span></p>}
       {p.modes.timebank && !answer && <TimerBar />}
-      <div className="row">
-        <button className="primary" disabled={!!answer} onClick={() => act('play')}>{word === 'shove' ? 'Shove (S)' : 'Call (C)'}</button>
-        <button disabled={!!answer} onClick={() => act('fold')}>Fold (F)</button>
-        {answer && <button onClick={next}>Tiếp (Space)</button>}
+      <div className="row dr-actions">
+        {/* Answered: the chosen action is pressed and outlined in its grade colour, the best one says "✓ tốt nhất". */}
+        {(['play', 'fold'] as const).map((x) => {
+          const [label, key] = ACTION_LABEL[x === 'play' ? word : 'fold'];
+          return (
+            <button
+              key={x} disabled={!!answer} onClick={() => act(x)} aria-pressed={answer ? x === chosen : undefined}
+              className={(x === 'play' ? `dr-play dr-play-${word}` : 'dr-act-fold') + (x === chosen ? ` dr-chosen dr-g-${answer!.score.grade}` : '')}
+            >
+              {label} <span className="kbd">({key})</span>
+              {answer && x === answer.score.best && <span className="dr-best"> ✓ tốt nhất</span>}
+            </button>
+          );
+        })}
+        {answer && <button className="primary" ref={nextRef} onClick={next}>Tiếp <span className="kbd">(Space)</span></button>}
       </div>
       {answer && <LazySlot fallback={<p className="muted small">Đang tải phần giải thích…</p>}><Feedback p={p} a={answer} /></LazySlot>}
     </div>

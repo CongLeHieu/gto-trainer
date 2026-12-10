@@ -56,6 +56,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
   // ---------- 1. RNG (Tự chọn) on open + call nodes: roll on every hand; mixed vs pure ----------
   let { ctx, page } = await newPage(browser);
   await page.getByLabel('Độ khó').selectOption('custom');
+  await openConfig(page); // UX-1 B-52: Cấu hình closed by default
   await page.getByLabel('Chế độ RNG (tay hỗn hợp chơi theo tần suất)').check();
   await page.getByLabel('Số ghế').selectOption('6');
   await page.locator('#dr-hard').fill('1');
@@ -132,6 +133,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
   // ---------- 3. Speed mode: timeout grading, pauses excluded from ms, deadline race, toggles ----------
   ({ ctx, page } = await newPage(browser));
   await page.getByLabel('Độ khó').selectOption('custom');
+  await openConfig(page); // UX-1 B-52: Cấu hình closed by default
   const speed = page.getByLabel('Chế độ tốc độ');
   await speed.check();
   rec('toggle: timebank select enabled once speed is on', !(await page.getByLabel('Timebank', { exact: true }).isDisabled()));
@@ -260,6 +262,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
     return '';
   };
   ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: seedWin(2, 'best') }));
+  await openConfig(page); // UX-1 B-52: Cấu hình closed by default
   await page.getByLabel('Số ghế').selectOption('6');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);
@@ -275,6 +278,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
   await ctx.close();
 
   ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: seedWin(4, 'mistake') }));
+  await openConfig(page); // UX-1 B-52: Cấu hình closed by default
   await page.getByLabel('Số ghế').selectOption('6');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);
@@ -288,6 +292,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
   await ctx.close();
 
   ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: seedWin(3, 'mistake') }));
+  await openConfig(page); // UX-1 B-52: Cấu hình closed by default
   await page.getByLabel('Số ghế').selectOption('6');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);

@@ -35,7 +35,7 @@ export function calcEquity(players: Player[], board: number[] = [], dead: number
   const rand = rng(seed);
   const n = players.length;
   const lists = players.map(expand);
-  if (lists.some((l) => l.length === 0)) throw new Error('Each player needs cards or a non-empty range');
+  if (lists.some((l) => l.length === 0)) throw new Error('Mỗi người chơi cần bài hoặc một range không rỗng');
   const cum = lists.map((l) => {
     const a = new Float64Array(l.length);
     let s = 0;
@@ -92,6 +92,10 @@ export function calcEquity(players: Player[], board: number[] = [], dead: number
     }
     done++;
   }
-  if (done === 0) throw new Error('Could not deal: ranges conflict with board/dead cards');
+  if (done === 0) {
+    // Name only what is there: no board / dead cards means the players' cards or ranges collide (QA UX-1 R-7).
+    const parts = [...(n > 1 ? ['bài người chơi khác'] : []), ...(board.length ? ['board'] : []), ...(dead.length ? ['lá chết'] : [])];
+    throw new Error(`Không chia được bài: bài / range trùng lá với ${parts.join(' / ')}`);
+  }
   return { equity: eq.map((x) => x / done), win: win.map((x) => x / done), tie: tie.map((x) => x / done), samples: done };
 }

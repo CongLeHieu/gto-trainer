@@ -78,11 +78,11 @@ function HuSolver() {
         <div className="two-col">
           <div>
             <h3>SB shove — {rangePercent(res.push).toFixed(1)}% ({res.stack}bb)</h3>
-            <RangeGrid range={res.push} color="var(--raise)" />
+            <RangeGrid range={res.push} color="var(--act-allin)" />
           </div>
           <div>
             <h3>BB call — {rangePercent(res.call).toFixed(1)}%</h3>
-            <RangeGrid range={res.call} color="var(--call)" />
+            <RangeGrid range={res.call} color="var(--act-call)" />
           </div>
           <p className="muted small">
             EV của SB: {res.sbEV >= 0 ? '+' : ''}{res.sbEV.toFixed(3)} bb/hand, tính từ stack trước khi post blind (fold ngay = −0.5bb,

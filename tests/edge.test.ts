@@ -21,7 +21,7 @@ describe('cards', () => {
   });
   it('rejects bad input', () => {
     expect(() => parseCards('10s')).toThrow();
-    expect(() => parseCards('AsAs')).toThrow(/Duplicate/);
+    expect(() => parseCards('AsAs')).toThrow(/trùng/);
     expect(() => parseCards('Ax')).toThrow();
     expect(() => parseCards('A')).toThrow();
   });
@@ -201,8 +201,8 @@ describe('equity edge cases', () => {
     expect(() => calcEquity([{ range: parseRange('AA') }, { cards: two('KsKh') }], [], parseCards('AsAhAd'), 100, 1)).toThrow();
   });
   it('conflicting exact cards throw', () => {
-    expect(() => calcEquity([{ cards: two('AsAh') }, { cards: two('AsKh') }], [], [], 100, 1)).toThrow(/conflict/);
-    expect(() => calcEquity([{ cards: two('AsAh') }, { cards: two('KsKh') }], parseCards('As2d3c'), [], 100, 1)).toThrow(/conflict/);
+    expect(() => calcEquity([{ cards: two('AsAh') }, { cards: two('AsKh') }], [], [], 100, 1)).toThrow(/trùng/);
+    expect(() => calcEquity([{ cards: two('AsAh') }, { cards: two('KsKh') }], parseCards('As2d3c'), [], 100, 1)).toThrow(/trùng/);
   });
   it('empty range throws', () => {
     expect(() => calcEquity([{ range: parseRange('') }, { cards: two('KsKh') }], [], [], 100, 1)).toThrow();

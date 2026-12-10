@@ -80,6 +80,7 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   rec('Timebank choices 5 / 8 / 10 / 15 s, default 8', tbOpts.join(',') === '5 giây,8 giây,10 giây,15 giây' && (await page.getByLabel('Timebank').inputValue()) === '8', tbOpts.join(','));
 
   // ---------------- RNG mode (Tự chọn): a roll on every hand; grading ----------------
+  await openConfig(page); // UX-1 B-52: Cấu hình closed by default
   await rngBox.check();
   await page.getByLabel('Số ghế').selectOption('6');
   await page.locator('#dr-hard').fill('1');
@@ -207,6 +208,7 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   // ---------------- Cấp 3 / Cấp 4 ----------------
   ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: JSON.stringify({ v: 1, level: 3, auto: true, window: [] }) }));
   rec('stored Cấp 3 is restored', (await page.getByLabel('Độ khó').inputValue()) === '3');
+  await openConfig(page); // UX-1 B-52: Cấu hình closed by default
   await page.getByLabel('Số ghế').selectOption('6');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);
@@ -235,6 +237,7 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   await ctx.close();
   const hard19 = (extra) => Array.from({ length: 19 }, (_, i) => ({ g: 'best', l: 0, s: 1, h: true, ...extra(i) }));
   ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: JSON.stringify({ v: 1, level: 3, auto: true, window: hard19(() => ({ ms: 2000 })) }) }));
+  await openConfig(page); // UX-1 B-52: Cấu hình closed by default
   await page.getByLabel('Số ghế').selectOption('6');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);
@@ -247,6 +250,7 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   rec('Cấp 3 → 4: no promotion on the hard-hand gate alone (no mixed hands followed)', !early);
   await ctx.close();
   ({ ctx, page } = await newPage(browser, { [LEVEL_KEY]: JSON.stringify({ v: 1, level: 3, auto: true, window: hard19((i) => ({ ms: 2000, ...(i < 8 ? { f: true } : {}) })) }) }));
+  await openConfig(page); // UX-1 B-52: Cấu hình closed by default
   await page.getByLabel('Số ghế').selectOption('6');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);

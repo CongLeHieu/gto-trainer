@@ -36,7 +36,7 @@ describe('P-3: separators and whitespace', () => {
 describe('R-7/T-2/P-2: frequency validation', () => {
   it('rejects values outside [0,1], empty and non-finite values', () => {
     for (const s of ['AA:2', 'AA:-1', 'AA:', 'AA:Infinity', 'AA:NaN', 'AA:150%', 'AA:%', 'AA:abc', 'AA:0.5:1']) {
-      expect(() => parseRange(s), s).toThrow(/frequency/);
+      expect(() => parseRange(s), s).toThrow(/tần suất/i);
     }
   });
   it('accepts 0..1 and percentages', () => {

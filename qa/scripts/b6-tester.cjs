@@ -46,7 +46,9 @@ async function startOrApply(page) {
   rec('level: default Cấp 1 locks the node checkboxes', /^Cấp 1/.test(await page.getByLabel('Độ khó').locator('option:checked').textContent())
     && await page.locator('.dr-config input[type=checkbox]').first().isDisabled());
   await page.getByLabel('Độ khó').selectOption('custom');
-  rec('cfg: open by default before start', (await page.locator('details.dr-config').getAttribute('open')) !== null);
+  // UX-1 B-52: Cấu hình is closed by default (was: open before start); the config checks open it first.
+  rec('cfg: closed by default before start (UX-1)', (await page.locator('details.dr-config').getAttribute('open')) === null);
+  await openCfg(page);
   const stageOpts = await page.getByLabel('Giai đoạn').locator('option').allTextContents();
   rec('cfg: 4 stages', stageOpts.length === 4, stageOpts.join('|'));
   const sizeOpts = await page.getByLabel('Số ghế').locator('option').allTextContents();
@@ -98,7 +100,7 @@ async function startOrApply(page) {
   rec('start: config collapses after start', (await page.locator('details.dr-config').getAttribute('open')) === null);
   let prompt = await page.locator('.dr-prompt').textContent();
   rec('call-only: prompt is call vs shove', /call hay fold\?/.test(prompt), prompt);
-  rec('call-only: button label Call (C)', (await page.locator('.dr-spot button.primary').textContent()).trim() === 'Call (C)');
+  rec('call-only: button label Call (C)', (await page.locator('.dr-spot button.dr-play').textContent()).trim() === 'Call (C)');
   const seats = await page.locator('.dr-seat').allTextContents();
   rec('table: 6 seats, one hero, one shove, statuses', seats.length === 6 && seats.filter((t) => /bạn/.test(t)).length === 1 && seats.filter((t) => /shove$/.test(t)).length === 1, seats.join(' | '));
   rec('table: summary chipEV in early', /chipEV/.test(await page.locator('.dr-summary').textContent()));
@@ -253,6 +255,7 @@ async function startOrApply(page) {
       rec('corrupt storage (mixed): bad date shown raw, 1e308 loss formatted', true, rows.join(' | ').slice(0, 300));
     }
     // answering one spot rewrites a clean, capped list
+    await openCfg(page); // UX-1: Cấu hình closed by default
     await page.getByLabel('Số ghế').selectOption('6');
     await startOrApply(page);
     await blur(page);
@@ -266,6 +269,7 @@ async function startOrApply(page) {
   {
     const e0 = errors.length;
     ({ ctx, page } = await newPage(browser, {}, { fn: () => { Storage.prototype.setItem = function () { throw new Error('QuotaExceededError'); }; }, arg: null }));
+    await openCfg(page); // UX-1: Cấu hình closed by default
     await page.getByLabel('Số ghế').selectOption('6');
     await startOrApply(page);
     await blur(page);
@@ -279,6 +283,7 @@ async function startOrApply(page) {
   {
     const env = fs.readFileSync(path.join(__dirname, 'b6-tester-sng-settings.json'), 'utf8').trim();
     ({ ctx, page } = await newPage(browser, {}, { fn: ([k, v]) => localStorage.setItem(k, v), arg: [SET_KEY, env] }));
+    await openCfg(page); // UX-1: Cấu hình closed by default
     await page.getByLabel('Giai đoạn').selectOption('bubble');
     await page.getByLabel('Số ghế').selectOption('6');
     const disabled = await page.getByRole('button', { name: 'Bắt đầu drill' }).isDisabled();
@@ -294,6 +299,7 @@ async function startOrApply(page) {
   {
     ({ ctx, page } = await newPage(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }));
     const ov = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    await openCfg(page); // UX-1: Cấu hình closed by default
     rec('mobile: config no horizontal overflow', (await ov()) <= 0, `overflow=${await ov()}`);
     await page.getByLabel('Số ghế').selectOption('9');
     await page.getByLabel('Giai đoạn').selectOption('finalTable');

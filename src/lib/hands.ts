@@ -64,13 +64,16 @@ export function rangeWeight(range: ArrayLike<number>): number {
 /** rangeWeight in % (0..100). */
 export const rangePercent = (range: ArrayLike<number>): number => rangeWeight(range) * 100;
 
+/** The frequency error of a range token (parseFreq and an extra ':'). */
+const badFrequency = (raw: string) => new Error(`Tần suất không hợp lệ trong ${raw} (cần 0..1 hoặc 0%..100%)`);
+
 /** Frequency after ':' — a number in [0,1] ("0.5") or a percentage in [0,100] ("50%"). */
 function parseFreq(str: string, raw: string): number {
   const pct = str.endsWith('%');
   const body = pct ? str.slice(0, -1) : str;
   const v = body.trim() === '' ? NaN : Number(body);
   const f = pct ? v / 100 : v;
-  if (!Number.isFinite(f) || f < 0 || f > 1) throw new Error(`Bad frequency in ${raw} (expected 0..1 or 0%..100%)`);
+  if (!Number.isFinite(f) || f < 0 || f > 1) throw badFrequency(raw);
   return f;
 }
 
@@ -83,21 +86,21 @@ export function parseRange(text: string): number[] {
   const range = emptyRange();
   const set = (label: string, f: number) => {
     const h = HAND_BY_LABEL.get(label);
-    if (!h) throw new Error(`Unknown hand: ${label}`);
+    if (!h) throw new Error(`Không biết tay: ${label}`);
     range[h.index] = f;
   };
   // Allow spaces around '-' and ':' and before '%' ("A5s - A2s", "AA : 0.5", "AA:50 %"); separators: comma, semicolon, whitespace.
   const normalized = text.replace(/\s*([-:])\s*/g, '$1').replace(/\s+%/g, '%');
   for (const raw of normalized.split(/[,;\s]+/).filter(Boolean)) {
     const [tok, freqStr, extra] = raw.split(':');
-    if (extra !== undefined) throw new Error(`Bad frequency in ${raw}`);
+    if (extra !== undefined) throw badFrequency(raw);
     const f = freqStr === undefined ? 1 : parseFreq(freqStr, raw);
     // Ranks are upper case, suitedness markers lower case. 'S'/'O' are never ranks, so this is safe
     // for dash ranges too ("a5s-a2s" -> "A5s-A2s").
     const t = tok.toUpperCase().replace(/[SO]/g, (c) => c.toLowerCase());
     const rk = (ch: string) => {
       const i = RANKS.indexOf(ch);
-      if (i < 0) throw new Error(`Bad rank in ${raw}`);
+      if (i < 0) throw new Error(`Hạng bài không hợp lệ trong ${raw}`);
       return i;
     };
     let m: RegExpMatchArray | null;
@@ -110,22 +113,22 @@ export function parseRange(text: string): number[] {
       for (let x = Math.min(a, b); x <= Math.max(a, b); x++) set(RANKS[x] + RANKS[x], f);
     } else if ((m = t.match(/^([2-9TJQKA])([2-9TJQKA])([so])(\+)?$/))) {
       const hi = rk(m[1]), lo = rk(m[2]);
-      if (lo >= hi) throw new Error(`Write high card first: ${raw}`);
+      if (lo >= hi) throw new Error(`Viết lá cao trước: ${raw}`);
       const top = m[4] ? hi - 1 : lo;
       for (let x = lo; x <= top; x++) set(RANKS[hi] + RANKS[x] + m[3], f);
     } else if ((m = t.match(/^([2-9TJQKA])([2-9TJQKA])([so])-([2-9TJQKA])([2-9TJQKA])\3$/))) {
       const hi = rk(m[1]);
-      if (rk(m[4]) !== hi) throw new Error(`Bad range ${raw}`);
+      if (rk(m[4]) !== hi) throw new Error(`Range không hợp lệ: ${raw}`);
       const a = rk(m[2]), b = rk(m[5]);
       for (let x = Math.min(a, b); x <= Math.max(a, b); x++) set(RANKS[hi] + RANKS[x] + m[3], f);
     } else if ((m = t.match(/^([2-9TJQKA])([2-9TJQKA])$/)) && m[1] !== m[2]) {
       // both suited & offsuit
       const hi = rk(m[1]), lo = rk(m[2]);
-      if (lo >= hi) throw new Error(`Write high card first: ${raw}`);
+      if (lo >= hi) throw new Error(`Viết lá cao trước: ${raw}`);
       set(RANKS[hi] + RANKS[lo] + 's', f);
       set(RANKS[hi] + RANKS[lo] + 'o', f);
     } else {
-      throw new Error(`Cannot parse token: ${raw}`);
+      throw new Error(`Không đọc được: ${raw}`);
     }
   }
   return range;

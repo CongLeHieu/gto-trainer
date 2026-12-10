@@ -1,5 +1,9 @@
 import { useRef } from 'react';
 import { HAND_CLASSES, Range } from '../lib/hands';
+import type { StudyNode } from '../lib/study';
+
+/** Fill colour of a push/fold node's play action: shove (open) or call. */
+export const actionColor = (r: { node: Pick<StudyNode, 'action'> }) => (r.node.action === 'open' ? 'var(--act-allin)' : 'var(--act-call)');
 
 interface Props {
   range: Range;
@@ -10,7 +14,7 @@ interface Props {
 }
 
 /** 13x13 hand matrix. Cell fill height = frequency. Click / drag to paint when onPaint is set. */
-export function RangeGrid({ range, color = 'var(--raise)', onPaint, highlight }: Props) {
+export function RangeGrid({ range, color = 'var(--act-raise)', onPaint, highlight }: Props) {
   const painting = useRef(false);
   return (
     <div
@@ -29,7 +33,7 @@ export function RangeGrid({ range, color = 'var(--raise)', onPaint, highlight }:
             onMouseEnter={() => { if (painting.current && onPaint) onPaint(h.index); }}
           >
             <div className="fill" style={{ background: color, width: `${f * 100}%` }} />
-            <span>{h.label}</span>
+            <span className="cell-label on-fill-label">{h.label}</span>
           </div>
         );
       })}
