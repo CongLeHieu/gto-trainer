@@ -32,6 +32,13 @@ async function tab(page, name) {
     const lvlSel = page.getByLabel('Độ khó');
     rec('drill: Độ khó shows Cấp 1, Tự động checked', /^Cấp 1/.test(await lvlSel.locator('option:checked').textContent())
       && await page.getByLabel('Tự động lên/xuống cấp').isChecked());
+    // UX-1 B-52 / B-54: compact landing (Cấu hình closed, no score before the first decision), nav landmark.
+    rec('drill: Cấu hình closed on load', (await page.locator('details.dr-config').getAttribute('open')) === null);
+    rec('drill: "Accuracy: —" at 0 decisions', /Accuracy: — · EV mất: —/.test(await page.locator('.dr-session').textContent()));
+    const startBox = await page.getByRole('button', { name: 'Bắt đầu drill' }).boundingBox();
+    rec('drill: "Bắt đầu drill" above the fold (desktop)', !!startBox && startBox.y + startBox.height <= page.viewportSize().height, JSON.stringify(startBox));
+    rec('nav: active tab has aria-current="page"', (await page.locator('nav[aria-label="Mục chính"] button[aria-current="page"]').textContent()) === 'Trainer');
+    await page.locator('.dr-config summary').click();
     await page.getByLabel('Số ghế').selectOption('6');
     await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
     await page.waitForSelector('.dr-spot', { timeout: 60000 });
@@ -48,13 +55,15 @@ async function tab(page, name) {
     rec('drill: grade Best iff no EV lost', fbText.trim().startsWith('Best') === !/ — mất /.test(fbText), fbText.slice(0, 120));
     rec('drill: mini grid with the hand highlighted', (await page.locator('.dr-grid .cell.hl').count()) === 1);
     rec('drill: session counts 1 decision', (await session()) === '1', await session());
+    rec('drill: Tiếp focused after F', (await page.evaluate(() => document.activeElement?.textContent)) === 'Tiếp (Space)');
+    rec('drill: Fold aria-pressed="true" after F', (await page.locator('.dr-spot button.dr-fold').getAttribute('aria-pressed')) === 'true');
     rec('drill: level progress line "Cấp 1 · 1/30"', /Cấp 1 · 1\/30/.test(await page.locator('.dr-session').textContent()));
     await page.keyboard.press('KeyF');
     rec('drill: second F after answer ignored', (await session()) === '1');
     await page.keyboard.press('Space');
     await page.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback'), null, { timeout: 60000 });
     rec('drill: Space deals the next (pre-solved) spot', (await page.locator('.dr-feedback').count()) === 0);
-    const playBtn = (await page.locator('.dr-spot button.primary').textContent()).trim();
+    const playBtn = (await page.locator('.dr-spot button.dr-play').textContent()).trim();
     await page.keyboard.press(playBtn.startsWith('Shove') ? 'KeyS' : 'KeyC');
     await page.waitForSelector('.dr-feedback');
     fbText = await page.locator('.dr-feedback').textContent();
