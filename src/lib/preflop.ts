@@ -418,7 +418,10 @@ export function solvePreflopOpener(
   sg.publishBestResponses(null);
   evaluate('avg');
   expl = exploitability();
-  return sg.result(expl, Math.max(0, Math.min(t, maxIt)), target, expl <= target);
+  // QA P3-1b P-4: convergence slivers (< 1% on an action > 0.05bb worse than the row's best) are removed when that
+  // does not raise the exploitability.
+  expl = sg.purifySlivers(expl);
+  return sg.publish(expl, Math.max(0, Math.min(t, maxIt)), target, expl <= target);
 }
 
 /**
@@ -451,7 +454,7 @@ export function evaluatePreflopProfile(
   sg.publishBestResponses(unreached);
   sg.evaluate('avg');
   const expl = sg.exploitability();
-  return sg.result(expl, meta.iterations, meta.target, expl <= PREFLOP_TARGET);
+  return sg.publish(expl, meta.iterations, meta.target, expl <= PREFLOP_TARGET);
 }
 
 /**
@@ -479,6 +482,24 @@ function stretchedEquities(m: TieEquityMatrix, gamma: number): Float64Array {
  * filled again by the loader.
  */
 export const PREFLOP_REACH_EPS = 0.005;
+
+/**
+ * QA P3-1b P-3: own reach below which the EVs SHOWN for an earlier action use the best-response continuation (the
+ * published strategy of those rows is unchanged). Between PREFLOP_REACH_EPS and this, the own-reach average of a later
+ * decision still carries the early uniform iterates (e.g. UTG 20bb 55 raising 0.5%: −0.45 shown vs −0.14 with the best
+ * continuation). Applied by the solver and by evaluatePreflopProfile alike, so live solves and the grid agree.
+ */
+export const PREFLOP_DISPLAY_EPS = 0.02;
+
+/**
+ * QA P3-1b P-4: a published frequency below PREFLOP_SLIVER_FREQ on an action more than PREFLOP_SLIVER_EV bb below the
+ * row's best is convergence residue ("jams AQo 0.5% at −0.37bb"), set to 0 by the solver unless that raises the
+ * exploitability.
+ */
+export const PREFLOP_SLIVER_FREQ = 0.01;
+export const PREFLOP_SLIVER_EV = 0.05;
+/** Purification passes at most (a cut moves the other rows' EVs, which can expose further slivers). */
+const PURIFY_PASSES = 3;
 
 /** An infoset as a result node: its action slots in the result's action order. */
 interface View { s: Infoset; slots: number[] }
@@ -896,12 +917,12 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
    * (almost) never takes then means "this action + the best continuation". Changes the profile by < ε × reach on those
    * rows only; the caller evaluates again.
    */
-  const publishBestResponses = (extra: PreflopUnreached | null) => {
+  const publishBestResponses = (extra: PreflopUnreached | null, eps = PREFLOP_REACH_EPS, side: 'both' | 'opener' | 'responders' = 'both') => {
     const fill = (v: View | null, own: ArrayLike<number>, mask: Uint8Array | null | undefined) => {
       if (!v) return;
       const { s, slots } = v;
       for (let h = 0; h < N; h++) {
-        if (!(own[h] < PREFLOP_REACH_EPS) && !mask?.[h]) continue;
+        if (!(own[h] < eps) && !mask?.[h]) continue;
         let b = slots[0];
         for (const a of slots) if (s.cfv[a][h] > s.cfv[b][h]) b = a;
         for (const a of slots) s.avg[a][h] = a === b ? 1 : 0;
@@ -911,8 +932,11 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
     const raise = root.avg[O_RAISE];
     for (let c = 0; c < nc; c++) {
       const j = k + 1 + c;
-      fill(views.vs3bet[j], raise, extra?.vs3bet[j]);
-      fill(views.vsResponderJam[j], raise, extra?.vsResponderJam[j]);
+      if (side !== 'responders') {
+        fill(views.vs3bet[j], raise, extra?.vs3bet[j]);
+        fill(views.vsResponderJam[j], raise, extra?.vsResponderJam[j]);
+      }
+      if (side === 'opener') continue;
       fill(views.vs4bet[j], vsRaise[c].avg[R_3BET], extra?.vs4bet[j]);
       // Rows of the first decisions are only filled when the caller marks them (unstored grid rows).
       fill(views.vsJam[j], ONE, extra?.vsJam[j]);
@@ -920,5 +944,84 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
     }
   };
 
-  return { all, views, evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders, result, publishBestResponses };
+  const snapshot = () => all.map((s) => s.avg.map((a) => Float64Array.from(a)));
+  const restore = (snap: Float64Array[][]) => all.forEach((s, i) => s.avg.forEach((a, x) => a.set(snap[i][x])));
+  /** Every result node with its view (seat-indexed nodes flattened). */
+  const viewNodes = (r: PreflopOpenerResult): [View, PreflopNodeSolution][] => {
+    const out: [View, PreflopNodeSolution][] = [[views.open, r.open]];
+    for (const key of PREFLOP_SEAT_NODES) views[key].forEach((v, j) => { const s = r[key][j]; if (v && s) out.push([v, s]); });
+    return out;
+  };
+
+  /**
+   * QA P3-1b P-4 (up to PURIFY_PASSES passes): sets to 0 every published frequency in (0, PREFLOP_SLIVER_FREQ) on an action whose conditional EV is
+   * more than PREFLOP_SLIVER_EV below the row's best (rows renormalized), then re-publishes the best-response rows and
+   * re-evaluates. Kept only when the exploitability does not rise; returns the exploitability of the profile left in
+   * place (evaluate('avg') has run on it).
+   */
+  const purifySlivers = (expl: number): number => {
+    for (let pass = 0; pass < PURIFY_PASSES; pass++) {
+      const e = purifyOnce(expl);
+      if (e === null) break;
+      expl = e;
+    }
+    return expl;
+  };
+  /** One purification pass: the new exploitability, or null when nothing was cut or the cut was undone. */
+  const purifyOnce = (expl: number): number | null => {
+    const res = result(expl, 0, 0, false);
+    const snap = snapshot();
+    let changed = false;
+    for (const [{ s, slots }, node] of viewNodes(res)) {
+      for (let h = 0; h < N; h++) {
+        let best = -Infinity;
+        for (let i = 0; i < slots.length; i++) best = Math.max(best, node.ev[i][h]);
+        let cut = false;
+        for (let i = 0; i < slots.length; i++) {
+          const f = s.avg[slots[i]][h];
+          if (f > 0 && f < PREFLOP_SLIVER_FREQ && node.ev[i][h] < best - PREFLOP_SLIVER_EV) { s.avg[slots[i]][h] = 0; cut = true; }
+        }
+        if (!cut) continue;
+        changed = true;
+        let sum = 0;
+        for (const a of slots) sum += s.avg[a][h];
+        for (const a of slots) s.avg[a][h] /= sum;
+      }
+    }
+    if (!changed) return null;
+    evaluate('avg');
+    publishBestResponses(null);
+    evaluate('avg');
+    const e2 = exploitability();
+    if (e2 <= expl) return e2;
+    restore(snap);
+    evaluate('avg');
+    return null;
+  };
+
+  /**
+   * The result of the profile in place (evaluate('avg') must have run last) with the EVs as shown (QA P3-1b P-3): the
+   * opener's open EVs with his best-response continuations (vs 3-bet / vs responder jam) on every row he raises less
+   * than PREFLOP_DISPLAY_EPS, the responders' vs-raise EVs with theirs (vs 4-bet) below it in own 3-bet frequency — the
+   * opponents' strategies unchanged in each case. Frequencies, the other nodes' EVs and the exploitability are those of
+   * the profile. Leaves the subgame's profile modified (callers build one result per subgame).
+   */
+  const publish = (expl: number, iterations: number, target: number, converged: boolean): PreflopOpenerResult => {
+    const res = result(expl, iterations, target, converged);
+    if (!allowRaise) return res;
+    const snap = snapshot();
+    publishBestResponses(null, PREFLOP_DISPLAY_EPS, 'opener');
+    evaluate('avg');
+    const open = result(expl, iterations, target, converged).open;
+    restore(snap);
+    publishBestResponses(null, PREFLOP_DISPLAY_EPS, 'responders');
+    evaluate('avg');
+    const resp = result(expl, iterations, target, converged).vsRaise;
+    return { ...res, open: { ...res.open, ev: open.ev }, vsRaise: res.vsRaise.map((s, j) => (s && resp[j] ? { ...s, ev: resp[j]!.ev } : s)) };
+  };
+
+  return {
+    all, views, evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders, result, publishBestResponses,
+    purifySlivers, publish,
+  };
 }

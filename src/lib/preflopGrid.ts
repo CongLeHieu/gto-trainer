@@ -7,11 +7,11 @@ import {
   PfAction, preflopGameErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, PreflopSeatNode, preflopSizes,
   PreflopUnreached, REALIZATION, RealizationModel,
 } from './preflop';
-import { PREFLOP_GRID_ID } from './preflopGridId';
+import { PREFLOP_GRID_FINGERPRINT } from './preflopGridId';
 import type { AnteType } from './tournament';
 
-/** File format version (header `format`). */
-export const PREFLOP_GRID_FORMAT = 1;
+/** File format version (header `format`). 2: per-opener `checksum` (QA P3-1b R-5). */
+export const PREFLOP_GRID_FORMAT = 2;
 /** Strategy units per row: frequencies are stored in steps of 1/200 (0.5%). */
 export const PREFLOP_GRID_QUANT = 200;
 
@@ -29,6 +29,19 @@ export const PF_GRID = {
   opens: [2, 2.2, 2.5],
   stacks: [15, 20, 25, 30, 40, 50, 60],
 };
+
+/** 64-bit FNV-1a over the string's UTF-16 code units (16-bit limbs), as 16 hex digits (pure TS, no node:crypto). */
+export function fnv1a64(s: string): string {
+  // Offset basis 0xcbf29ce484222325, prime 0x100000001b3 = 2^40 + 0x1b3.
+  let h0 = 0x2325, h1 = 0x8422, h2 = 0x9ce4, h3 = 0xcbf2;
+  for (let i = 0; i < s.length; i++) {
+    h0 ^= s.charCodeAt(i);
+    let t0 = h0 * 0x1b3, t1 = h1 * 0x1b3, t2 = h2 * 0x1b3 + (h0 << 8), t3 = h3 * 0x1b3 + (h1 << 8);
+    t1 += t0 >>> 16; t2 += t1 >>> 16; t3 += t2 >>> 16;
+    h0 = t0 & 0xffff; h1 = t1 & 0xffff; h2 = t2 & 0xffff; h3 = t3 & 0xffff;
+  }
+  return [h3, h2, h1, h0].map((x) => x.toString(16).padStart(4, '0')).join('');
+}
 
 /** BB ante / no ante, n ≥ 3: the sub-game of opener k depends only on the seats behind him (§8.1, "ring"). */
 const isRing = (g: Pick<PreflopGame, 'n' | 'ante'>) => g.n >= 3 && g.ante.type !== 'classic';
@@ -94,12 +107,18 @@ export interface PreflopGridOpener {
   exploitability: number;
   /** Of the decoded profile, as the loader rebuilds it (≤ PREFLOP_TARGET). */
   decodedExploitability: number;
+  /** fnv1a64 of `data` (format 2): same-length corruptions of the bytes are rejected. */
+  checksum: string;
   /** Base64 of the strategy bytes (walkGridOpener order). */
   data: string;
 }
 
 export interface PreflopGridFile {
   format: number;
+  /**
+   * The solver-side id of the build (PREFLOP_GRID_FINGERPRINT: fingerprint + format + build policy + grid). The
+   * directory the file is served from is named by the content hash of all files instead (PREFLOP_GRID_ID).
+   */
   gridId: string;
   solver: { fingerprint: string; realization: RealizationModel; flats: 'bb'; buildTarget: number; quant: number };
   /** The SOLVED game (ring files: n = 9). */
@@ -168,13 +187,14 @@ const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.is
 
 /**
  * Decodes opener `kFile` of a grid file. Throws (the loader then solves on demand, "stale") when the header is not
- * this build's (format, gridId, quant), the game or opener is invalid, or the data does not have exactly the bytes of
- * the layout rebuilt from the game (walkGridOpener), or a row's stored units exceed 200.
+ * this build's (format, gridId = `fingerprint`, quant), the game or opener is invalid, `iterations` is not a
+ * non-negative integer, the data does not match its checksum or does not have exactly the bytes of the layout rebuilt
+ * from the game (walkGridOpener), or a row's stored units exceed 200.
  */
-export function decodeOpener(file: unknown, kFile: number, gridId: string = PREFLOP_GRID_ID): DecodedOpener {
+export function decodeOpener(file: unknown, kFile: number, fingerprint: string = PREFLOP_GRID_FINGERPRINT): DecodedOpener {
   const f = file as Partial<PreflopGridFile> | null;
   if (!f || typeof f !== 'object' || f.format !== PREFLOP_GRID_FORMAT) throw new Error('preflop grid: wrong format');
-  if (f.gridId !== gridId) throw new Error(`preflop grid: gridId ${String(f.gridId)} ≠ ${gridId}`);
+  if (f.gridId !== fingerprint) throw new Error(`preflop grid: gridId ${String(f.gridId)} ≠ ${fingerprint}`);
   if (f.solver?.quant !== PREFLOP_GRID_QUANT || !isNumber(f.solver.buildTarget)) throw new Error('preflop grid: wrong solver header');
   const gg = f.game;
   if (!gg || !gg.ante) throw new Error('preflop grid: no game');
@@ -184,6 +204,8 @@ export function decodeOpener(file: unknown, kFile: number, gridId: string = PREF
   if (!o || typeof o.data !== 'string' || !isNumber(o.iterations) || !isNumber(o.exploitability) || !isNumber(o.decodedExploitability)) {
     throw new Error(`preflop grid: no opener ${kFile}`);
   }
+  if (!Number.isInteger(o.iterations) || o.iterations < 0) throw new Error('preflop grid: invalid iterations');
+  if (o.checksum !== fnv1a64(o.data)) throw new Error('preflop grid: checksum mismatch');
   const bytes = fromBase64(o.data);
   const seats = () => new Array<null>(game.n).fill(null);
   const profile = { open: [] as Float64Array[], vsJam: seats(), vsRaise: seats(), vs3bet: seats(), vsResponderJam: seats(), vs4bet: seats() } as PreflopProfile;

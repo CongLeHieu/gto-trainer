@@ -6,7 +6,8 @@ type Req = Distributive<WorkerRequest>;
 /** A worker request without its id. */
 export type ComputeRequest = Req;
 
-export type ComputeOptions = RequestOptions;
+/** `onStart` (computeLatest only): the call was sent to the worker (it no longer waits behind the channel's running call). */
+export type ComputeOptions = RequestOptions & { onStart?: () => void };
 
 // The interactive worker (equity, ICM, solvers). Nash charts have their own worker pool (chartPool.ts).
 const client = createWorkerClient<Req>(() => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }));
@@ -37,10 +38,10 @@ export type CancelLatest = (opts?: { ifWaiting?: boolean }) => boolean;
  * per channel; a call made while one is running waits and replaces any request still waiting; `onDone` is only called
  * for the channel's latest call, results of superseded calls are dropped. Returns its cancel function (CancelLatest).
  * Aborting `signal` cancels the call AND stops it in the worker if it is running. `onProgress` is only called while
- * this call is the channel's latest.
+ * this call is the channel's latest; `onStart` when it is sent to the worker (immediately when the channel is idle).
  */
 export function computeLatest<T>(
-  channel: string, req: Req, onDone: (r: ComputeOutcome<T>) => void, { onProgress, signal }: ComputeOptions = {},
+  channel: string, req: Req, onDone: (r: ComputeOutcome<T>) => void, { onProgress, signal, onStart }: ComputeOptions = {},
 ): CancelLatest {
   const ch = channels.get(channel) ?? { busy: false, latest: 0, next: null };
   channels.set(channel, ch);
@@ -56,6 +57,7 @@ export function computeLatest<T>(
   const run = () => {
     ch.busy = true;
     started = true;
+    if (ch.latest === token) onStart?.();
     compute<T>(req, { onProgress: onProgress && ((d, t) => { if (ch.latest === token) onProgress(d, t); }), signal })
       .then((result): ComputeOutcome<T> => ({ result }), (e): ComputeOutcome<T> => ({ error: (e as Error).message }))
       .then((r) => {

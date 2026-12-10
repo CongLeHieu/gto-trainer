@@ -43,6 +43,17 @@ describe('decodeOpener: malformed input is rejected with an Error (never a TypeE
     ['kFile -1', load(name), -1],
     ['kFile 0.5', load(name), 0.5],
     ['iterations NaN', (() => { const f = load(name); f.openers[0].iterations = NaN; return f; })(), 0],
+    // QA P3-1b R-5: iterations a non-negative integer; the data must match its checksum.
+    ['iterations -5', (() => { const f = load(name); f.openers[0].iterations = -5; return f; })(), 0],
+    ['iterations 1.5', (() => { const f = load(name); f.openers[0].iterations = 1.5; return f; })(), 0],
+    ['checksum missing', (() => { const f = load(name); delete (f.openers[0] as Partial<PreflopGridFile['openers'][0]>).checksum; return f; })(), 0],
+    ['checksum of another opener', (() => { const f = load('pf-bb1-ring-o2-s25'); f.openers[0].checksum = f.openers[1].checksum; return f; })(), 0],
+    ['same-length byte corruption (checksum mismatch)', (() => {
+      const f = load(name);
+      const d = f.openers[0].data;
+      f.openers[0].data = d.slice(0, 20) + (d[20] === 'B' ? 'C' : 'B') + d.slice(21);
+      return f;
+    })(), 0],
     ['decodedExploitability missing', (() => { const f = load(name); delete (f.openers[0] as Partial<PreflopGridFile['openers'][0]>).decodedExploitability; return f; })(), 0],
     ['data a number', (() => { const f = load(name); (f.openers[0] as { data: unknown }).data = 42; return f; })(), 0],
     ['data empty', (() => { const f = load(name); f.openers[0].data = ''; return f; })(), 0],
@@ -187,12 +198,12 @@ describe('preflopService: loader edges', () => {
     await expect(svc.get(game(8, 25), -1)).rejects.toThrow();
     expect(fetched).toEqual([]);
   });
-  it('prefetch of a 6-max ring family requests ring files (never 6max)', async () => {
+  it('prefetch of a 6-max ring family requests ring files (never 6max), nearest stacks first', async () => {
     const fetched: string[] = [];
     const { svc } = service(async (name) => { fetched.push(name); return JSON.parse(text(name)); }, false);
     await svc.get(game(6, 50, NONE, 2.2), 4);
     await svc.prefetched();
-    expect(fetched).toEqual([50, 15, 20, 25, 30, 40, 60].map((s) => `pf-none-ring-o2.2-s${s}`));
+    expect(fetched).toEqual([50, 40, 60, 30, 25, 20, 15].map((s) => `pf-none-ring-o2.2-s${s}`));
   });
   it('a grid answer served to 7-max carries 7-max labels and per-seat arrays of length 7', async () => {
     const { svc } = service(async (name) => JSON.parse(text(name)));

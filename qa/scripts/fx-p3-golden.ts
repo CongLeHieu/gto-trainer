@@ -5,7 +5,10 @@
 // 2026-12-10 P-1 fix (publishBestResponses): the strategies of every row with own reach ≥ PREFLOP_REACH_EPS were
 // unchanged (≤ 5e-10, the fixture's rounding); rows below it became best responses, so the EVs of actions taken < 0.5%
 // moved by up to 2.9bb (the bug), other EVs by ≤ 0.13bb through those rows (80-iteration 19bb case), and the
-// exploitability fell in all four cases. Regenerate only from a solver whose output is trusted.
+// exploitability fell in all four cases. Regenerated again in the P3-1b QA fix for P-4 (convergence slivers < 1% on an
+// action > 0.05bb below the row's best set to 0 when the exploitability does not rise: frequencies moved by ≤ 0.01,
+// only on those rows and their renormalization) and P-3 (shown open / vs-raise EVs with best-response continuations
+// below PREFLOP_DISPLAY_EPS own reach). Regenerate only from a solver whose output is trusted.
 // Usage: npx vite-node qa/scripts/fx-p3-golden.ts
 import { writeFileSync } from 'node:fs';
 import { shippedTieMatrix } from '../../tests/helpers';

@@ -170,7 +170,10 @@ describe('preflop: accounting and share identities (§5.2)', () => {
 describe('preflop: push/fold parity with allowRaise false (§5.1, QA P3-1a R-4)', () => {
   // The push/fold solver updates simultaneously, the preflop solver alternately: another ε-equilibrium (ε = 0.0002 bb)
   // of the same game. Per-class mixes of hands near indifference may differ (a 0.1bb-margin call can move ~0.1 at a node
-  // the opener rarely reaches), the ranges, the EVs and the clear decisions may not.
+  // the opener rarely reaches), the ranges, the EVs and the clear decisions may not. Push EVs within 0.025 bb (was 0.02):
+  // since QA P3-1b P-4 the preflop solver removes the callers' convergence slivers (< 1% calls > 0.05bb below the best),
+  // which lowers its exploitability (8-max 15bb UTG: 0.00020 → 0.00005) and moves the push EV of a hand UTG never pushes
+  // by 0.002 bb (0.0198 → 0.0218 vs the push/fold solver's own 0.0002-equilibrium).
   for (const [n, S, ante] of [[8, 15, BB_ANTE], [6, 12, NO_ANTE]] as const) {
     it(`${n}-max ${S}bb ${ante.type} ante: push / call ranges within 1 point, push EVs within 0.02 bb, clear decisions identical`, () => {
       const pf = solveMultiPushFold(m, { stacks: new Array(n).fill(S), ante: { ...ante }, mode: 'chipEV' }, { target: 0.0002, maxIterations: 5000, evs: true, margins: true });
@@ -181,7 +184,7 @@ describe('preflop: push/fold parity with allowRaise false (§5.1, QA P3-1a R-4)'
         expect(Math.abs(pctOf(r.open.freq[1]) - pctOf(pf.evs!.pushRaw[k]))).toBeLessThanOrEqual(1);
         for (let j = k + 1; j < n; j++) expect(Math.abs(pctOf(r.vsJam[j]!.freq[1]) - pctOf(pf.evs!.callRaw[k][j]))).toBeLessThanOrEqual(1);
         for (let h = 0; h < N; h++) {
-          expect(Math.abs(r.open.ev[1][h] - pf.evs!.push[k][h])).toBeLessThanOrEqual(0.02);
+          expect(Math.abs(r.open.ev[1][h] - pf.evs!.push[k][h])).toBeLessThanOrEqual(0.025);
           if (Math.abs(pf.margins!.push[k][h]) >= 0.25) expect(Math.abs(r.open.freq[1][h] - pf.evs!.pushRaw[k][h])).toBeLessThanOrEqual(0.02);
           for (let j = k + 1; j < n; j++) {
             // Call nodes are reached less often than the root: a looser per-class tolerance (6-max 12bb: 0.021 at ≥ 0.25 bb).

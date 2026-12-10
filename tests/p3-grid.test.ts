@@ -1,6 +1,6 @@
 // B-43 (P3-1b): the shipped preflop grid (docs/PREFLOP.md §8) — lookup, canonical sub-games, file format, staleness,
 // determinism, shipped ≡ fresh solve, best-response fill, profile evaluation, loader behaviour, texts, invariants.
-// Reads the committed files in public/preflop/<gridId>/ (no solving except where an AC asks for a fresh solve).
+// Reads the committed files in public/preflop/<contentId>/ (no solving except where an AC asks for a fresh solve).
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { RARE_NODE } from '../src/lib/chips';
@@ -9,12 +9,14 @@ import {
   evaluatePreflopProfile, PREFLOP_SEAT_NODES, PREFLOP_TARGET, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopProfile,
   PreflopSeatNode, preflopKey, REALIZATION, solvePreflopOpener,
 } from '../src/lib/preflop';
-import { canonicalPreflop, decodeOpener, onPreflopGridFamily, PF_GRID, preflopGridRef, PreflopGridFile, remapOpenerResult } from '../src/lib/preflopGrid';
 import {
-  buildGridFile, gridBandFailures, gridFileSpecs, gridIdOf, PREFLOP_BUILD_CAP, PREFLOP_BUILD_TARGET, preflopFingerprint, servedOpeners, pctOfRows,
+  canonicalPreflop, decodeOpener, fnv1a64, onPreflopGridFamily, PF_GRID, preflopGridRef, PreflopGridFile, remapOpenerResult, walkGridOpener,
+} from '../src/lib/preflopGrid';
+import {
+  buildGridFile, gridBandFailures, gridContentId, gridFileSpecs, gridIdOf, PREFLOP_BUILD_CAP, PREFLOP_BUILD_TARGET, preflopFingerprint, servedOpeners, pctOfRows,
 } from '../src/lib/preflopGridBuild';
-import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
-import { preflopService } from '../src/lib/preflopService';
+import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
+import { fetchGridJson, preflopGridUrl, PreflopGridFileError, preflopService } from '../src/lib/preflopService';
 import { gridFooterText, gridNoteText, nearestGridStack, otherStack, PF_QUICK_STACKS } from '../src/lib/preflopStudy';
 import { m } from './helpers';
 
@@ -134,6 +136,9 @@ describe('AC 2 / AC 7: shipped ≡ fresh solve (frequencies ± 0.005 on stored r
     ['8-max classic 60bb open 2.2 BTN', game(8, 60, CL, 2.2), 5],
     ['HU none 40bb open 2.5', game(2, 40, NONE, 2.5), 0],
     ['8-max no ante 40bb open 2 HJ (via ring)', game(8, 40, NONE), 3],
+    // QA P3-1b R-1: the SB opener (open + 1bb, one responder), from a ring file and from a classic file.
+    ['6-max BB ante 40bb open 2 SB (via ring)', game(6, 40, BB), 4],
+    ['9-max classic 50bb open 2.2 SB', game(9, 50, CL, 2.2), 7],
   ];
   for (const [label, g, k] of cases) {
     it(label, async () => {
@@ -181,6 +186,16 @@ describe('AC 4: every committed file', () => {
     expect(SPECS.length).toBe(189);
     expect(readdirSync(DIR).sort()).toEqual(SPECS.map((s) => `${s.name}.json`).sort());
   });
+  it('the directory is named by the content hash of its files (R-4 / perf F-2: immutable URLs never change bytes)', () => {
+    expect(gridContentId(SPECS.map((s) => [s.name, text(s.name)]))).toBe(PREFLOP_GRID_ID);
+    // Any byte change of any file changes it; the order of the list does not.
+    const texts = SPECS.map((s): [string, string] => [s.name, text(s.name)]);
+    expect(gridContentId([...texts].reverse())).toBe(PREFLOP_GRID_ID);
+    texts[7] = [texts[7][0], texts[7][1].replace(/"iterations":(\d+)/, (_, x) => `"iterations":${+x + 1}`)];
+    expect(gridContentId(texts)).not.toBe(PREFLOP_GRID_ID);
+    expect(preflopGridUrl('/', 'pf-x')).toBe(`/preflop/${PREFLOP_GRID_ID}/pf-x.json`);
+    expect(preflopGridUrl('/b/', 'pf-x', 'abc')).toBe('/b/preflop/abc/pf-x.json');
+  });
   it('parses against the schema; one opener per k; build bounds; data consumed exactly; rows sum to 200 units', () => {
     let bad = 0, checked = 0;
     for (const s of SPECS) {
@@ -188,14 +203,15 @@ describe('AC 4: every committed file', () => {
       const f = file(s.name);
       expect(JSON.stringify(f) + '\n').toBe(raw); // compact, fixed key order
       expect(Object.keys(f)).toEqual(['format', 'gridId', 'solver', 'game', 'openers']);
-      expect(f.format).toBe(1);
-      expect(f.gridId).toBe(PREFLOP_GRID_ID);
+      expect(f.format).toBe(2);
+      expect(f.gridId).toBe(PREFLOP_GRID_FINGERPRINT);
       expect(f.solver).toEqual({ fingerprint: f.solver.fingerprint, realization: REALIZATION, flats: 'bb', buildTarget: 0.001, quant: 200 });
       expect(f.solver.fingerprint).toMatch(/^[0-9a-f]{16}$/);
       expect(f.game).toEqual({ n: s.game.n, stackBb: s.game.stackBb, ante: s.game.ante, openBb: s.game.openBb });
       expect(f.openers.map((o) => o.k)).toEqual(s.openers);
       for (const o of f.openers) {
-        expect(Object.keys(o)).toEqual(['k', 'iterations', 'exploitability', 'decodedExploitability', 'data']);
+        expect(Object.keys(o)).toEqual(['k', 'iterations', 'exploitability', 'decodedExploitability', 'checksum', 'data']);
+        expect(o.checksum).toBe(fnv1a64(o.data));
         expect(o.exploitability).toBeLessThanOrEqual(0.001);
         expect(o.decodedExploitability).toBeLessThanOrEqual(0.002);
         expect(o.iterations).toBeLessThan(4000);
@@ -218,23 +234,44 @@ describe('AC 4: every committed file', () => {
 });
 
 describe('AC 5: staleness', () => {
-  it('the solver fingerprint / gridId equal PREFLOP_GRID_ID', () => {
+  it('the solver fingerprint / gridId equal PREFLOP_GRID_FINGERPRINT', () => {
     const id = gridIdOf(preflopFingerprint(m));
-    expect(id, 'Solver / model changed: run `npm run build:preflop` (≈ 2–5 min, 4 jobs) and commit public/preflop/ + src/lib/preflopGridId.ts').toBe(PREFLOP_GRID_ID);
+    expect(id, 'Solver / model changed: run `npm run build:preflop` (≈ 2–5 min, 4 jobs) and commit public/preflop/ + src/lib/preflopGridId.ts').toBe(PREFLOP_GRID_FINGERPRINT);
     expect(file(SPECS[0].name).solver.fingerprint).toBe(preflopFingerprint(m));
   });
   const name = 'pf-none-hu-o2-s25';
+  /** Rewrites opener 0's bytes and re-signs them (a corruption the checksum cannot see; the decoded profile must). */
+  const rewrite = (f: PreflopGridFile, edit: (bytes: Uint8Array, at: (key: string, j: number) => number) => void) => {
+    const o = f.openers[0];
+    const bytes = Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0));
+    const starts = new Map<string, number>();
+    let pos = 0;
+    walkGridOpener({ ...f.game, ante: { ...f.game.ante } }, 0, ({ key, j, actions }, stored) => {
+      starts.set(`${key}${j}`, pos);
+      const units = actions.map(() => new Uint8Array(169));
+      for (let a = 0; a < actions.length - 1; a++) for (const h of stored) units[a][h] = bytes[pos++];
+      return units;
+    });
+    edit(bytes, (key, j) => starts.get(`${key}${j}`)!);
+    o.data = btoa(String.fromCharCode(...bytes));
+    o.checksum = fnv1a64(o.data);
+  };
   const doctored: [string, (f: PreflopGridFile) => void][] = [
     ['wrong gridId', (f) => { f.gridId = 'ffffffffff'; }],
-    ['wrong format', (f) => { f.format = 2; }],
-    ['data one byte longer', (f) => { f.openers[0].data += 'AA=='; }],
-    ['data shorter', (f) => { f.openers[0].data = f.openers[0].data.slice(0, -8); }],
+    ['wrong format', (f) => { f.format = 1; }],
+    ['data one byte longer', (f) => { f.openers[0].data += 'AA=='; f.openers[0].checksum = fnv1a64(f.openers[0].data); }],
+    ['data shorter', (f) => { f.openers[0].data = f.openers[0].data.slice(0, -8); f.openers[0].checksum = fnv1a64(f.openers[0].data); }],
+    // R-5: a same-length corruption of the bytes.
+    ['checksum mismatch (one base64 character changed)', (f) => { const d = f.openers[0].data; f.openers[0].data = (d[0] === 'A' ? 'B' : 'A') + d.slice(1); }],
+    ['negative iterations', (f) => { f.openers[0].iterations = -5; }],
+    // R-1: a valid, re-signed file whose strategy this solver rates far above PREFLOP_TARGET (BB calls every jam).
+    ['decoded profile not converged', (f) => rewrite(f, (bytes, at) => { bytes.fill(0, at('vsJam', 1), at('vsJam', 1) + 169); })],
   ];
   for (const [label, doctor] of doctored) {
     it(`${label}: the loader rejects the file and the request solves with gridNote 'stale'`, async () => {
       const f = structuredClone(file(name));
       doctor(f);
-      expect(() => decodeOpener(f, 0)).toThrow();
+      if (label !== 'decoded profile not converged') expect(() => decodeOpener(f, 0)).toThrow();
       const warn = vi.fn();
       const { svc } = fsService({ fetchFile: async () => f, warn });
       const r = await svc.get(game(2, 25, NONE), 0);
@@ -248,8 +285,8 @@ describe('AC 6: determinism', () => {
   it('the three HU files of (open 2, 25bb) built twice in-process are identical and equal the committed files', () => {
     const fp = preflopFingerprint(m);
     for (const s of SPECS.filter((x) => x.game.n === 2 && x.game.openBb === 2 && x.game.stackBb === 25)) {
-      const a = buildGridFile(m, s, PREFLOP_GRID_ID, fp);
-      const b = buildGridFile(m, s, PREFLOP_GRID_ID, fp);
+      const a = buildGridFile(m, s, PREFLOP_GRID_FINGERPRINT, fp);
+      const b = buildGridFile(m, s, PREFLOP_GRID_FINGERPRINT, fp);
       expect(a).toBe(b);
       expect(a).toBe(text(s.name));
     }
@@ -344,22 +381,72 @@ describe('AC 10: loader behaviour (mocked fetch)', () => {
     expect(r.labels[r.k]).toBe('BTN');
     expect(fetched).toEqual(['pf-bb1-ring-o2-s25']);
   });
-  for (const [label, fail] of [['404', async () => { throw new Error('HTTP 404'); }], ['network error', async () => { throw new TypeError('Failed to fetch'); }]] as const) {
-    it(`${label}: solves with gridNote 'fetch'; the failed fetch is not cached (the next request fetches again)`, async () => {
-      let calls = 0;
-      const { svc } = fsService({ fetchFile: async (name) => (++calls === 1 ? fail() : JSON.parse(text(name))), saveData: () => true });
-      const a = await svc.get(game(6, 15, CL), 3);
-      expect([a.source, a.gridNote]).toEqual(['solve', 'fetch']);
-      const b = await svc.get(game(6, 15, CL), 4); // same file, another opener
-      expect(calls).toBe(2);
-      expect([b.source, b.gridNote]).toEqual(['grid', undefined]);
-    }, 20000);
-  }
-  it('prefetch: the other 6 stacks of the family, one after another; skipped with saveData', async () => {
+  it("a network error: solves with gridNote 'fetch'; the failed fetch is not cached (the next request fetches again)", async () => {
+    let calls = 0;
+    const { svc } = fsService({ fetchFile: async (name) => (++calls === 1 ? Promise.reject(new TypeError('Failed to fetch')) : JSON.parse(text(name))), saveData: () => true });
+    const a = await svc.get(game(6, 15, CL), 3);
+    expect([a.source, a.gridNote]).toEqual(['solve', 'fetch']);
+    const b = await svc.get(game(6, 15, CL), 4); // same file, another opener
+    expect(calls).toBe(2);
+    expect([b.source, b.gridNote]).toEqual(['grid', undefined]);
+  }, 20000);
+  it("T-4: after a 'fetch' fallback the same spot tries the grid again (served from it once it loads); still failing: the cached solve", async () => {
+    let calls = 0, fail = true;
+    const { svc } = fsService({ fetchFile: async (name) => { calls++; if (fail) throw new TypeError('Failed to fetch'); return JSON.parse(text(name)); }, saveData: () => true });
+    const a = await svc.get(game(2, 20, NONE), 0);
+    expect([a.source, a.gridNote, a.cached]).toEqual(['solve', 'fetch', false]);
+    const b = await svc.get(game(2, 20, NONE), 0);
+    expect([b.source, b.gridNote, b.cached, calls]).toEqual(['solve', 'fetch', true, 2]); // retried, no new solve
+    fail = false;
+    const c = await svc.get(game(2, 20, NONE), 0);
+    expect([c.source, c.gridNote, c.cached, calls]).toEqual(['grid', undefined, false, 3]);
+    const d = await svc.get(game(2, 20, NONE), 0);
+    expect([d.source, d.cached, calls]).toEqual(['grid', true, 3]);
+  }, 20000);
+  it("R-6: a 'stale' note survives a worker-cache hit (and the grid is not retried for it)", async () => {
+    let calls = 0;
+    const { svc } = fsService({ fetchFile: async () => { calls++; throw new PreflopGridFileError('HTTP 404'); }, saveData: () => true });
+    const a = await svc.get(game(2, 20, NONE), 0);
+    expect([a.source, a.gridNote]).toEqual(['solve', 'stale']);
+    const b = await svc.get(game(2, 20, NONE), 0);
+    expect([b.source, b.gridNote, b.cached, calls]).toEqual(['solve', 'stale', true, 1]);
+  }, 20000);
+  it('R-2 / T-1: a stalled load times out into a fallback solve (note fetch), is not kept, and does not block other files', async () => {
+    const hang = (_u: string, init: RequestInit) => new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+    let stall = true;
+    const fetchFile = (name: string) => fetchGridJson(`/x/${name}.json`, stall && name.endsWith('-s25')
+      ? hang : async () => new Response(text(name)), 50);
+    const { svc } = fsService({ fetchFile, saveData: () => true });
+    const t0 = performance.now();
+    const a = await svc.get(game(2, 25, NONE), 0);
+    expect([a.source, a.gridNote]).toEqual(['solve', 'fetch']);
+    expect(performance.now() - t0).toBeLessThan(10000);
+    const b = await svc.get(game(2, 40, NONE), 0); // another file of the family
+    expect([b.source, b.gridNote]).toEqual(['grid', undefined]);
+    stall = false;
+    const c = await svc.get(game(2, 25, NONE), 0); // the timed-out load was dropped: fetched again, from the grid
+    expect([c.source, c.gridNote]).toEqual(['grid', undefined]);
+  }, 30000);
+  it("R-6 / T-6: fetchGridJson — 4xx and a body that is not JSON are file errors ('stale'); network errors, 5xx and the timeout are not ('fetch')", async () => {
+    const res = (body: string, status = 200) => async () => new Response(body, { status });
+    const kind = (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e instanceof PreflopGridFileError ? 'file' : 'network'));
+    expect(await fetchGridJson('/x', res('{"a":1}'))).toEqual({ a: 1 });
+    expect(await kind(fetchGridJson('/x', res('nope', 404)))).toBe('file');
+    expect(await kind(fetchGridJson('/x', res('{"a":', 200)))).toBe('file');
+    expect(await kind(fetchGridJson('/x', res('<!doctype html><html></html>', 200)))).toBe('file');
+    expect(await kind(fetchGridJson('/x', res('busy', 503)))).toBe('network');
+    expect(await kind(fetchGridJson('/x', async () => { throw new TypeError('Failed to fetch'); }))).toBe('network');
+    const hang = (_u: string, init: RequestInit) => new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+    expect(await kind(fetchGridJson('/x', hang, 30))).toBe('network');
+    const { svc } = fsService({ fetchFile: () => fetchGridJson('/x', res('<html>', 200)), saveData: () => true });
+    const r = await svc.get(game(2, 20, NONE), 0);
+    expect([r.source, r.gridNote]).toEqual(['solve', 'stale']);
+  }, 20000);
+  it('prefetch: the other 6 stacks of the family, one after another, nearest first (perf F-3); skipped with saveData', async () => {
     const { svc, fetched } = fsService({ saveData: () => false });
     await svc.get(game(7, 40, CL, 2.5), 2);
     await svc.prefetched();
-    expect(fetched).toEqual([40, 15, 20, 25, 30, 50, 60].map((s) => `pf-cl0.125-7max-o2.5-s${s}`));
+    expect(fetched).toEqual([40, 30, 50, 25, 60, 20, 15].map((s) => `pf-cl0.125-7max-o2.5-s${s}`));
     const t0 = fetched.length;
     const r = await svc.get(game(7, 20, CL, 2.5), 2); // prefetched: no new fetch
     expect(r.source).toBe('grid');
@@ -369,15 +456,34 @@ describe('AC 10: loader behaviour (mocked fetch)', () => {
     await s2.svc.prefetched();
     expect(s2.fetched).toEqual(['pf-cl0.125-7max-o2.5-s40']);
   }, 20000);
+  it("perf F-3: a newer family's prefetch stops the older family's queue", async () => {
+    const fetched: string[] = [];
+    const { svc } = fsService({
+      fetchFile: async (name) => { fetched.push(name); await new Promise((r) => setTimeout(r, 10)); return JSON.parse(text(name)); }, saveData: () => false,
+    });
+    await svc.get(game(2, 25, NONE), 0);
+    await svc.get(game(2, 25, BB), 0); // another family while the first one's queue runs
+    await svc.prefetched();
+    const none = fetched.filter((x) => x.startsWith('pf-none-hu'));
+    expect(none.length).toBeLessThan(7);
+    expect(fetched.filter((x) => x.startsWith('pf-bb1-hu')).length).toBe(7);
+    // An off-grid request stops the running queue as well.
+    fetched.length = 0;
+    await svc.get(game(2, 25, CL), 0);
+    await svc.get(game(2, 27, CL), 0);
+    await svc.prefetched();
+    expect(fetched.length).toBeLessThan(7);
+  }, 30000);
 });
 
 describe('AC 13 / UI helpers: texts of the grid', () => {
   it('fallback notices (§8.5 copy)', () => {
     expect(gridNoteText('fetch')).toBe('Không tải được dữ liệu tính sẵn (mạng?) — đã giải trực tiếp.');
-    expect(gridNoteText('stale')).toBe('Dữ liệu tính sẵn không khớp phiên bản solver — đã giải trực tiếp.');
+    expect(gridNoteText('stale')).toBe('Dữ liệu tính sẵn không đọc được hoặc không khớp phiên bản solver — đã giải trực tiếp.');
   });
-  it('grid footer', () => {
+  it('grid footer (R-1: "chưa đạt mục tiêu" when not converged)', () => {
     expect(gridFooterText(0.00071234, 'BTN', 310)).toBe('Dữ liệu tính sẵn · exploitability 0.0007 bb / lượt tới BTN (sau làm tròn) · giải trước 310 vòng lặp');
+    expect(gridFooterText(0.0505, 'SB', 310, false)).toBe('Dữ liệu tính sẵn · exploitability 0.0505 bb / lượt tới SB (sau làm tròn) · giải trước 310 vòng lặp — chưa đạt mục tiêu 0.002 bb');
   });
   it('"Stack khác": whole 15–60 stacks off the grid only; the slider snaps to the nearest grid stack', () => {
     expect([otherStack('27'), otherStack(' 59 '), otherStack('15')]).toEqual([27, 59, null]);
@@ -387,7 +493,7 @@ describe('AC 13 / UI helpers: texts of the grid', () => {
 });
 
 describe('AC 15: universal invariants over all shipped files (open / vsRaise rows only)', () => {
-  const served = servedOpeners(FILES, PREFLOP_GRID_ID);
+  const served = servedOpeners(FILES, PREFLOP_GRID_FINGERPRINT);
   it('AA / KK RFI ≥ 99% from every position; 72o UTG ≤ 1%; RFI non-decreasing UTG → BTN (1 pt)', () => {
     let families = 0;
     for (const n of PF_GRID.tables) for (const a of PF_GRID.antes) for (const o of PF_GRID.opens) for (const S of PF_GRID.stacks) {
@@ -403,14 +509,14 @@ describe('AC 15: universal invariants over all shipped files (open / vsRaise row
     }
     expect(families).toBe(5 * 3 * 3 * 7);
   });
-  it('the §5.4 bands hold for BB ante 1bb open 2 at 25 / 40bb (8-max-equivalent openers)', () => {
-    expect(gridBandFailures(FILES, PREFLOP_GRID_ID)).toEqual([]);
+  it('the §5.4 bands hold for BB ante 1bb open 2 at every grid stack (8-max-equivalent openers)', () => {
+    expect(gridBandFailures(FILES, PREFLOP_GRID_FINGERPRINT)).toEqual([]);
   });
   it('AC 14: the band check (build-preflop --check exit code) catches a grid outside the bands', () => {
     // The no-ante 25bb ring file in place of the BB ante one: BB defence vs the BTN 49% < 55%.
     const doctored = new Map(FILES);
     doctored.set('pf-bb1-ring-o2-s25', FILES.get('pf-none-ring-o2-s25'));
-    const fails = gridBandFailures(doctored, PREFLOP_GRID_ID);
+    const fails = gridBandFailures(doctored, PREFLOP_GRID_FINGERPRINT);
     expect(fails.some((f) => /^25bb: BB defence vs BTN [\d.]+% outside \[55, 78\]$/.test(f))).toBe(true);
   });
 });

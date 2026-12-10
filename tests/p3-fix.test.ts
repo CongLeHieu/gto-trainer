@@ -30,7 +30,7 @@ describe('preflop solver golden output (QA P3-1a F-6 / R-4; P3-1a simplify): sam
   // The fixture is the output of the shipped (alternating-update) solver of the P3-1a QA round, written right before
   // the P3-1a simplify refactor (qa/scripts/fx-p3-golden.ts; the first fixture, from the simultaneous-update solver
   // before the F-6 speedups, is in git history), regenerated in P3-1b for the P-1 best-response continuations (only
-  // rows below PREFLOP_REACH_EPS own reach changed; see the script). Refactors may only change floating-point rounding: frequencies within
+  // rows below PREFLOP_REACH_EPS own reach changed; see the script) and again for the P3-1b QA P-3 / P-4 fixes. Refactors may only change floating-point rounding: frequencies within
   // 1e-8, EVs within 1e-6 bb (the fixture keeps 9 significant digits).
   for (const c of GOLDEN_CASES) {
     it(c.label, () => {

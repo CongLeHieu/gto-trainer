@@ -10,8 +10,11 @@ export interface SolveState<S> {
   solved: S | null;
   progress: [number, number] | null;
   err: string;
-  /** Key of the latest request while it is waiting or running (the status and Huỷ are shown for that spot only). */
-  running: { key: string } | null;
+  /**
+   * Key of the latest request while it is waiting or running (the status and Huỷ are shown for that spot only);
+   * `started`: sent to the worker (false while it waits behind another request of the channel, QA P3-1b R-3).
+   */
+  running: { key: string; started?: boolean } | null;
   /** A cancelled request is not started again automatically (until the spot changes). */
   cancelledKey: string;
 }
@@ -46,7 +49,7 @@ export function latestSolver<S extends { key: string }, R>(store: Store<S>, chan
     const st = store.get();
     if (st.running?.key === key) return;
     if (!ctl || ctl.signal.aborted) ctl = new AbortController();
-    store.set({ running: { key }, err: '', progress: null, cancelledKey: '' });
+    store.set({ running: { key, started: false }, err: '', progress: null, cancelledKey: '' });
     cancelLatest = computeLatest<R>(channel, req, ({ result, error }) => {
       ctl = null; // the channel's latest call is done: nothing else is in flight
       const shown = !cache || wantedKey === key;
@@ -54,7 +57,11 @@ export function latestSolver<S extends { key: string }, R>(store: Store<S>, chan
       const s = toSolved(result);
       cache?.set(key, s);
       done(shown ? { solved: s } : {});
-    }, { onProgress: (d, t) => store.set({ progress: [d, t] }), signal: ctl.signal });
+    }, {
+      onProgress: (d, t) => store.set({ progress: [d, t] }),
+      onStart: () => { if (store.get().running?.key === key) store.set({ running: { key, started: true } }); },
+      signal: ctl.signal,
+    });
   }
 
   /** Huỷ: stops every request of the shared controller in the worker; the cancelled spot is not solved again automatically. */

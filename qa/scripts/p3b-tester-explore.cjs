@@ -127,6 +127,9 @@ const want = (s) => !ONLY || ONLY.includes(s);
       { name: 'BB ante 1.0', s: { ante: 'bb', amount: '1.0' }, grid: true },
     ];
     for (const c of cases) {
+      // The previous family's prefetch may still be running (legitimate): count only fetches after it settled
+      // (no new grid request for 1 s).
+      for (let n = -1; n !== grid.length;) { n = grid.length; await page.waitForTimeout(1000); }
       const before = grid.length;
       await settings(page, c.s);
       await quick(page, 20).click();
@@ -175,8 +178,9 @@ const want = (s) => !ONLY || ONLY.includes(s);
     rec('Stack khác: Enter on 27 starts an on-demand solve with Huỷ', /Đang giải/.test(st) && (await page.getByRole('button', { name: 'Huỷ' }).count()) === 1, st);
     await idle(page);
     const label = await page.locator('label[for=pfs-stack]').textContent();
+    // QA P3-1b R-7: the thumb sits at 25, aria-valuetext announces the real stack.
     rec('27bb: label "27 bb (giải trực tiếp)", badge "Giải trực tiếp", thumb at 25', /27 bb \(giải trực tiếp\)/.test(label) && (await source(page)) === 'Giải trực tiếp'
-      && (await page.locator('#pfs-stack').getAttribute('aria-valuetext')) === '25 bb', `${label} | ${await source(page)} | ${await page.locator('#pfs-stack').getAttribute('aria-valuetext')}`);
+      && (await page.locator('#pfs-stack').inputValue()) === '2' && (await page.locator('#pfs-stack').getAttribute('aria-valuetext')) === '27 bb (giải trực tiếp)', `${label} | ${await source(page)} | ${await page.locator('#pfs-stack').getAttribute('aria-valuetext')}`);
     rec('27bb: no quick button pressed', (await page.locator('[aria-label="Stack nhanh"] button[aria-pressed=true]').count()) === 0);
     // Slider back to the thumb's own position (25): does it return to a grid stack?
     await page.locator('#pfs-stack').fill('2');
@@ -253,7 +257,8 @@ const want = (s) => !ONLY || ONLY.includes(s);
     const variants = {
       'invalid JSON (truncated body)': (txt) => txt.slice(0, txt.length >> 1),
       'data base64 truncated by 8 chars': (txt) => { const j = JSON.parse(txt); j.openers = j.openers.map((o) => ({ ...o, data: o.data.slice(0, -8) })); return JSON.stringify(j); },
-      'format 2': (txt) => { const j = JSON.parse(txt); j.format = 2; return JSON.stringify(j); },
+      // The current format is 2 (QA P3-1b R-5: checksum); another format is stale.
+      'format 99': (txt) => { const j = JSON.parse(txt); j.format = 99; return JSON.stringify(j); },
       'file of another stack (s40 content)': null,
       'bytes flipped (one row value 255)': (txt) => { const j = JSON.parse(txt); j.openers = j.openers.map((o) => { const b = Buffer.from(o.data, 'base64'); b[0] = 255; return { ...o, data: b.toString('base64') }; }); return JSON.stringify(j); },
       'bytes tweaked (still valid units)': (txt) => { const j = JSON.parse(txt); j.openers = j.openers.map((o) => { const b = Buffer.from(o.data, 'base64'); for (let i = 0; i < 169; i++) b[i] = 0; return { ...o, data: b.toString('base64') }; }); return JSON.stringify(j); },

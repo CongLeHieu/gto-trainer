@@ -4,7 +4,8 @@
 import { callProb, nodePositions, RARE_NODE, seatOrder, settingsHero, TieEquityMatrix, vsRange } from './chips';
 import { fmtBb, signed } from './format';
 import { HAND_CLASSES, rangeWeight } from './hands';
-import type { PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult } from './preflop';
+import { PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_TARGET } from './preflop';
+import { PF_GRID } from './preflopGrid';
 import type { TournamentSettings } from './tournament';
 
 const N = 169;
@@ -24,11 +25,17 @@ export interface PreflopNode { kind: PreflopNodeKind; hero: number; opener: numb
 /** Uniform-stack range of the UI (the solver accepts 10–100). */
 export const PF_MIN_STACK = 15;
 export const PF_MAX_STACK = 60;
-export const PF_QUICK_STACKS = [15, 20, 25, 30, 40, 50, 60];
+/** The quick stack buttons and the snapping slider: the grid stacks (QA P3-1b R-9: one list). */
+export const PF_QUICK_STACKS: readonly number[] = PF_GRID.stacks;
 /** The push/fold Study covers ≤ 20bb: below this the view links to it. */
 export const PF_PUSHFOLD_MAX = 20;
 /** A class is "mixed" when no action reaches this frequency. */
 export const PF_PURE = 0.9;
+/**
+ * A shown facing node whose opener range is below this share of hands gets the "range rất hẹp" note (QA P3-1b P-5):
+ * there the EVs move by up to ±0.4bb between two equally valid solves (grid vs fresh), the frequencies do not.
+ */
+export const PF_NARROW_RANGE = 0.03;
 
 /** The solver game of the settings: table size, antes and open size; every seat holds `stackBb`. */
 export function preflopGameFromSettings(s: TournamentSettings, stackBb: number): PreflopGame {
@@ -90,6 +97,8 @@ export interface PreflopReport {
   equityVsOpener: number[] | null;
   /** Facing nodes: the opener raises (vsRaise) / jams (vsJam) less than RARE_NODE of hands. */
   rare: boolean;
+  /** Facing nodes (not rare): the opener's range is below PF_NARROW_RANGE of hands (EVs unstable, P-5). */
+  narrow: boolean;
   /** Share of hands (0..1) the opener raises / jams (facing nodes; RFI: the hero's raise + all-in). */
   openerFreq: number;
   /** The opener's raise size (bb; NaN without a raise branch) and all-in (his live stack). */
@@ -177,7 +186,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
   }
   return {
     node, labels: res.labels, stackBb: res.stackBb, actions: sol.actions, sizes: sol.sizes, freq, evVsFold, best, summary, mixed,
-    equityVsOpener, rare: node.kind !== 'rfi' && openerFreq < RARE_NODE, openerFreq,
+    equityVsOpener, rare: node.kind !== 'rfi' && openerFreq < RARE_NODE, narrow: node.kind !== 'rfi' && openerFreq >= RARE_NODE && openerFreq < PF_NARROW_RANGE, openerFreq,
     openSize: res.open.sizes[res.open.actions.indexOf('raise')] ?? NaN, openerAllIn: res.open.sizes[res.open.actions.indexOf('allin')],
     exploitability: res.exploitability, iterations: res.iterations, converged: res.converged, target: res.target,
   };
@@ -218,6 +227,25 @@ export function summaryText(r: Pick<PreflopReport, 'node' | 'summary' | 'mixed'>
 }
 
 /**
+ * Whole percentages of a strategy row (frequencies summing to 1) that sum to exactly 100 (QA P3-1b P-7: the grid's
+ * 0.5% steps rounded one by one gave "Fold 100%, Raise 1%"): largest remainder, ties to the smaller frequency, so a
+ * 99.5 / 0.5 row reads 99 / 1.
+ */
+export function pctRow(f: readonly number[]): number[] {
+  const tot = f.reduce((a, b) => a + b, 0);
+  const raw = f.map((x) => (tot > 0 ? (x / tot) * 100 : 0));
+  const out = raw.map((x) => Math.floor(x + 1e-9));
+  let rest = tot > 0 ? 100 - out.reduce((a, b) => a + b, 0) : 0;
+  const order = raw.map((_, i) => i).sort((a, b) => (raw[b] - out[b]) - (raw[a] - out[a]) || raw[a] - raw[b] || a - b);
+  for (let i = 0; rest > 0 && i < order.length; i++, rest--) out[order[i]]++;
+  return out;
+}
+
+/** The note of a narrow facing node (PF_NARROW_RANGE): "Range của BTN rất hẹp (1.2% tay) — …". */
+export const narrowRangeText = (opener: string, openerFreq: number): string =>
+  `Range của ${opener} rất hẹp (${(openerFreq * 100).toFixed(1)}% tay) — EV ở đây nhạy với làm tròn / hội tụ (±0.4bb); xem tần suất hơn là EV.`;
+
+/**
  * An EV difference rounded as shown (2 decimals; −0.004 → 0, no −0): the sign and the colour follow the displayed value,
  * as study.ts `signed` (QA P3-1a T-4: "−0.00bb" in red read as a loss).
  */
@@ -234,7 +262,7 @@ export const fmtEvBb = (x: number): string => (Number.isFinite(x) ? `${signed(x,
 export const PF_SOURCE: Record<'grid' | 'solve', { label: string; tip: string }> = {
   grid: {
     label: 'Dữ liệu tính sẵn',
-    tip: 'Giải trước bằng cùng solver và cùng mô hình xấp xỉ (exploitability ≤ 0.002 bb sau khi làm tròn), tần suất làm tròn 0.5%. Nhanh hơn, không chính xác hơn giải trực tiếp.',
+    tip: 'Giải trước bằng cùng solver và cùng mô hình xấp xỉ (exploitability ≤ 0.002 bb sau khi làm tròn), tần suất làm tròn 0.5%. Nhanh hơn; độ chính xác ngang giải trực tiếp.',
   },
   solve: { label: 'Giải trực tiếp', tip: 'Giải ngay trên máy bạn cho thiết lập / stack này.' },
 };
@@ -246,18 +274,34 @@ export const PF_OFF_GRID_NOTICE = 'Thiết lập này không có dữ liệu tí
 export function gridNoteText(note: 'fetch' | 'stale'): string {
   return note === 'fetch'
     ? 'Không tải được dữ liệu tính sẵn (mạng?) — đã giải trực tiếp.'
-    : 'Dữ liệu tính sẵn không khớp phiên bản solver — đã giải trực tiếp.';
+    : 'Dữ liệu tính sẵn không đọc được hoặc không khớp phiên bản solver — đã giải trực tiếp.';
 }
 
-/** Footer of a grid answer: the decoded profile's exploitability and the build's iterations. */
-export function gridFooterText(exploitability: number, opener: string, iterations: number): string {
-  return `Dữ liệu tính sẵn · exploitability ${exploitability.toFixed(4)} bb / lượt tới ${opener} (sau làm tròn) · giải trước ${iterations} vòng lặp`;
+/**
+ * Footer of a grid answer: the decoded profile's exploitability and the build's iterations; "chưa đạt mục tiêu" when
+ * it is above the on-demand target (the loader does not serve such a file, R-1; kept honest if one ever shows).
+ */
+export function gridFooterText(exploitability: number, opener: string, iterations: number, converged = true): string {
+  return `Dữ liệu tính sẵn · exploitability ${exploitability.toFixed(4)} bb / lượt tới ${opener} (sau làm tròn) · giải trước ${iterations} vòng lặp`
+    + (converged ? '' : ` — chưa đạt mục tiêu ${PREFLOP_TARGET} bb`);
 }
 
 /** The "Stack khác" input: a whole stack in the UI range that is not a grid stack (those are on the slider); else null. */
 export function otherStack(input: string): number | null {
   const s = Number(input);
   return input.trim() !== '' && Number.isInteger(s) && s >= PF_MIN_STACK && s <= PF_MAX_STACK && !PF_QUICK_STACKS.includes(s) ? s : null;
+}
+
+/**
+ * Why the "Stack khác" input cannot be solved (QA P3-1b R-7), or null (empty input, or a valid stack): a grid stack
+ * has its quick button; anything else is outside the whole 15–60bb stacks.
+ */
+export function otherStackHint(input: string): string | null {
+  if (input.trim() === '' || otherStack(input) !== null) return null;
+  const s = Number(input);
+  return PF_QUICK_STACKS.includes(s)
+    ? `${s}bb có dữ liệu tính sẵn — chọn nút ${s}.`
+    : `Nhập stack nguyên từ ${PF_MIN_STACK} đến ${PF_MAX_STACK}bb.`;
 }
 
 /** Index of the grid stack nearest to `stackBb` (the snapping slider's thumb; ties to the smaller stack). */

@@ -43,11 +43,12 @@ const solved = new Map<string, PushFoldSolution>(); // key: `${stack}|${iteratio
 const multiSolved = lru<string, { res: MultiPushFoldResult; ms: number }>(24);
 /**
  * Preflop Study requests (own chunk, preflopService.ts): the LRU of sub-games (canonical key, ≈ 0.3 MB each), the
- * shipped grid files (fetched from /preflop/<gridId>/ and prefetched per family unless Save-Data) and on-demand solves.
+ * shipped grid files (fetched from /preflop/<contentId>/ and prefetched per family unless Save-Data) and on-demand solves.
  */
-const getPreflop = lazy(() => Promise.all([import('./preflopService'), getTieMatrix()]).then(([{ preflopService, preflopGridUrl }, { m }]) => preflopService({
+const getPreflop = lazy(() => Promise.all([import('./preflopService'), getTieMatrix()]).then(([{ preflopService, preflopGridUrl, fetchGridJson }, { m }]) => preflopService({
   m,
-  fetchFile: (name) => fetch(preflopGridUrl(import.meta.env.BASE_URL, name)).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
+  // With a timeout (QA P3-1b R-2): a stalled load falls back to the on-demand solve instead of holding the channel.
+  fetchFile: (name) => fetchGridJson(preflopGridUrl(import.meta.env.BASE_URL, name)),
   saveData: () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true,
   warn: (msg) => console.warn(msg),
 })));

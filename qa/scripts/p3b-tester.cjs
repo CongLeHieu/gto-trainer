@@ -59,7 +59,7 @@ async function noSolveStatus(page, fn) {
       `${Date.now() - t0} ms, ${await source(page)}`);
     rec('grid load: the file of the family is fetched from /preflop/<gridId>/', grid[0] === 'pf-bb1-ring-o2-s25', grid.join(', '));
     const tip = await page.locator('.pfs-results .pf-source').getAttribute('title');
-    rec('badge tooltip: same solver and model, rounded 0.5%, "không chính xác hơn"', /cùng solver và cùng mô hình xấp xỉ/.test(tip) && /0\.5%/.test(tip) && /không chính xác hơn giải trực tiếp/.test(tip), tip);
+    rec('badge tooltip: same solver and model, rounded 0.5%, "độ chính xác ngang giải trực tiếp" (QA P3-1b P-6)', /cùng solver và cùng mô hình xấp xỉ/.test(tip) && /0\.5%/.test(tip) && /độ chính xác ngang giải trực tiếp/.test(tip), tip);
     rec('footer: decoded exploitability (sau làm tròn) and build iterations', /^Dữ liệu tính sẵn · exploitability 0\.00\d\d bb \/ lượt tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test((await page.locator('.pf-footer').textContent()).trim()));
     await page.waitForTimeout(1500);
     const fam = [15, 20, 25, 30, 40, 50, 60].map((s) => `pf-bb1-ring-o2-s${s}`);
@@ -103,7 +103,9 @@ async function noSolveStatus(page, fn) {
     rec('on-demand: 33bb solved, badge "Giải trực tiếp", label "(giải trực tiếp)", 1a footer', /— 33bb —/.test(await title(page)) && (await source(page)) === 'Giải trực tiếp'
       && /33 bb \(giải trực tiếp\)/.test(await page.locator('label[for=pfs-stack]').textContent())
       && /^Exploitability 0\.00\d+ bb \/ lượt tới UTG · \d+ vòng lặp · /.test((await page.locator('.pf-footer').textContent()).trim()), `${await title(page)} | ${await source(page)}`);
-    rec('on-demand: the slider thumb sits at the nearest grid stack (30 bb)', (await slider.getAttribute('aria-valuetext')) === '30 bb');
+    // QA P3-1b R-7: the thumb sits at the nearest grid stack (30), aria-valuetext announces the real stack.
+    rec('on-demand: the slider thumb sits at the nearest grid stack (30), aria-valuetext "33 bb (giải trực tiếp)"', (await slider.inputValue()) === '3'
+      && (await slider.getAttribute('aria-valuetext')) === '33 bb (giải trực tiếp)', await slider.getAttribute('aria-valuetext'));
     await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '60', exact: true }).click();
     await idle(page);
     rec('back to a grid stack (60) → badge "Dữ liệu tính sẵn"', /— 60bb —/.test(await title(page)) && (await source(page)) === 'Dữ liệu tính sẵn', await title(page));
@@ -174,7 +176,7 @@ async function noSolveStatus(page, fn) {
     await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 60000 });
     await idle(page);
     const note = await page.locator('.pf-gridnote').textContent().catch(() => '');
-    rec('stale file: solved on demand, notice "Dữ liệu tính sẵn không khớp phiên bản solver — đã giải trực tiếp."', note === 'Dữ liệu tính sẵn không khớp phiên bản solver — đã giải trực tiếp.'
+    rec('stale file: solved on demand, notice "Dữ liệu tính sẵn không đọc được hoặc không khớp phiên bản solver — đã giải trực tiếp."', note === 'Dữ liệu tính sẵn không đọc được hoặc không khớp phiên bản solver — đã giải trực tiếp.'
       && (await source(page)) === 'Giải trực tiếp', `${note} | ${await source(page)}`);
     await ctx.close();
   }

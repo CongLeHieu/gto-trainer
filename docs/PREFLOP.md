@@ -337,7 +337,11 @@ Tests (8-max, BB ante 1bb, open 2bb, chipEV):
   [45%, 85%] and greater than vs UTG.
 - At 15bb: no small 3-bet action at any node; every class with Nash push margin ≥ +1bb (push/fold 15bb) is played
   (raise + jam) ≥ 95% by the same opener.
-- Small 3-bet present for IP responders at 20bb and for every responder at 25bb+.
+- Small 3-bet present for IP responders at 20bb and for every responder at 25bb+, **except the BB facing the SB**
+  (QA P3-1b P-8): the SB opens to open + 1bb, so with a 1bb BB ante at 25bb the BB's 3-bet (3 × 3bb = 9) exceeds 1/3 of
+  its 24bb behind and the tree has no small 3-bet there (BB vs SB 3-bet 0.0 on the dashboard). Revisit with B-44 sizing.
+- `build-preflop --check` (`gridBandFailures`) applies these bands to the shipped grid at every grid stack (15–60bb),
+  each band at the stacks it names above (QA P3-1b P-8).
 - Added in the P3-1a fix (with the §2.1 revision): BB defence vs the BTN 2bb open in [55%, 78%] at 20 / 25 / 40 /
   60bb and greater than vs UTG at each; 72o, 32o, T2o fold ≥ 95% as the BB vs the BTN at 25bb; at 60bb a reshove over a
   2bb open is ≤ 2% of hands for BB vs BTN and BTN vs CO, ≤ 3% for SB vs BTN (the poker-critic's proposal said 2% for
@@ -470,16 +474,16 @@ at k' and remap). A table-size change therefore no longer re-solves sub-games th
 - The push/fold charts already ship as JSON (precedent).
 - Measured on the reach-sparse content, gzip removes most of the base64 overhead.
 
-Files live in `public/preflop/<gridId>/` and are served by the CDN at `/preflop/<gridId>/<name>.json`. They are not
+Files live in `public/preflop/<contentId>/` and are served by the CDN at `/preflop/<contentId>/<name>.json`. They are not
 in the JS bundle: no `import.meta.glob` map of 189 entries in any chunk.
 
 - **Name:** `pf-{ante}-{table}-o{open}-s{stack}.json`, e.g. `pf-bb1-ring-o2-s25.json`, `pf-cl0.125-8max-o2.2-s40.json`,
   `pf-none-hu-o2.5-s60.json`. Open and stack are printed with `String(x)`.
-- **Schema** (`PREFLOP_GRID_FORMAT = 1`; key order fixed; numbers rounded to 6 decimals; no timestamps or host data):
+- **Schema** (`PREFLOP_GRID_FORMAT = 2`; key order fixed; numbers rounded to 6 decimals; no timestamps or host data):
 ```ts
 interface PreflopGridFile {
-  format: 1;
-  gridId: string;                       // = PREFLOP_GRID_ID (§8.3), also the directory name
+  format: 2;                            // 2 (QA P3-1b R-5): per-opener checksum
+  gridId: string;                       // = PREFLOP_GRID_FINGERPRINT (§8.3, solver-side id); the directory is PREFLOP_GRID_ID
   solver: { fingerprint: string; realization: RealizationModel; flats: 'bb'; buildTarget: number; quant: 200 };
   game: { n: number; stackBb: number; ante: { type: AnteType; amount: number }; openBb: number }; // the SOLVED game (ring: n = 9)
   openers: {
@@ -487,6 +491,7 @@ interface PreflopGridFile {
     iterations: number;
     exploitability: number;             // of the unrounded solve (≤ buildTarget)
     decodedExploitability: number;      // of the decoded profile, as the loader rebuilds it (≤ PREFLOP_TARGET)
+    checksum: string;                   // fnv1a64(data), 16 hex: same-length corruptions are rejected
     data: string;                       // base64 of the strategy bytes below
   }[];
 }
@@ -549,7 +554,8 @@ interface PreflopGridFile {
   - `preflopFingerprint(m)`;
   - `gridIdOf(fingerprint)`;
   - a pure-TS 64-bit FNV-1a hash (no `node:crypto`, so `src` typechecks without Node types).
-- `src/lib/preflopGridId.ts` (generated, committed): `export const PREFLOP_GRID_ID = '<10 hex>';`.
+- `src/lib/preflopGridId.ts` (generated, committed): `PREFLOP_GRID_ID` (the directory, content hash) and
+  `PREFLOP_GRID_FINGERPRINT` (the solver-side gridId in the headers), 10 hex each.
 - `scripts/build-preflop.ts`:
   - run as `npm run build:preflop` = `node node_modules/vite-node/vite-node.mjs scripts/build-preflop.ts`, the same
     runner as `qa/scripts/gen-nash-charts.ts`, because it imports the TS solver;
@@ -576,9 +582,11 @@ longest-processing-time-first ordering on a static cost estimate (responders × 
 - Acceptance: ≤ 20 min with 4 jobs. The measured time goes in the PR and the bench `_doc`.
 
 **Output steps.**
-1. Shards write to `public/preflop/<gridId>.tmp/`.
-2. When every expected file exists, the orchestrator deletes the other `public/preflop/*` directories.
-3. It renames the tmp directory to `<gridId>` and writes `src/lib/preflopGridId.ts`.
+1. Shards write to `public/preflop/build.tmp/`.
+2. When every expected file exists, the orchestrator hashes them (`gridContentId`) and deletes the other
+   `public/preflop/*` directories.
+3. It renames the tmp directory to that content id and writes `src/lib/preflopGridId.ts` (`PREFLOP_GRID_ID` = the
+   content id, `PREFLOP_GRID_FINGERPRINT` = the gridId).
 4. It prints:
    - a size table (raw and gz per file; max; totals);
    - the **sanity dashboard** (§8.6);
@@ -588,21 +596,34 @@ longest-processing-time-first ordering on a static cost estimate (responders × 
 **Deterministic.** The solver is deterministic and the files contain no timestamps, so the same code yields
 byte-identical files.
 
-**Fingerprint and gridId (staleness).**
-- `preflopFingerprint(m)` solves two fixed probe sub-games at a **fixed iteration count** (no target):
-  - 6-max classic 0.125, open 2.2, 30bb, k = 2, 40 iterations. This exercises n-dependent dead money, the 3-bet branch,
-    the SRP and 3BP share tables, and the 4-bet jam.
-  - HU BB ante, open 2, 25bb, 40 iterations.
-- It hashes their `freq` arrays rounded to 1e-6, together with the `ev` arrays rounded to 1e-6. Cost ≈ 150 ms.
-- `gridId = hash(fingerprint, PREFLOP_GRID_FORMAT, PREFLOP_BUILD_TARGET, quant, JSON of PF_GRID)`, truncated to 10 hex.
-- Any change to the solver, the realization constants, the sizes rule, the matrices, the grid or the format changes
-  the gridId.
+**Fingerprint, gridId and content id (staleness, immutable URLs).**
+- `preflopFingerprint(m)` solves four fixed probe sub-games at a **fixed iteration count** (40, no target):
+  - 6-max classic 0.125, open 2.2, 30bb, k = 2. This exercises n-dependent dead money, the 3-bet branch, the SRP and
+    3BP share tables, and the 4-bet jam.
+  - HU BB ante, open 2, 25bb.
+  - 9-max BB ante, open 2, 40bb, k = 7: the SB opener (open + 1bb, one responder; QA P3-1b R-1).
+  - 6-max no ante, open 2.5, 60bb, k = 1: deep stacks (3-bet sizes, SPR caps).
+- It hashes their `freq` arrays rounded to 1e-6, together with the `ev` arrays rounded to 1e-6. Cost ≈ 0.3 s.
+- `gridId = hash(fingerprint, PREFLOP_GRID_FORMAT, build target / cap / tightest re-solve target, PREFLOP_TARGET, the
+  publishing thresholds (PREFLOP_REACH_EPS, PREFLOP_DISPLAY_EPS, sliver frequency / EV), quant, JSON of PF_GRID)`,
+  truncated to 10 hex. It is written in every file header and committed as `PREFLOP_GRID_FINGERPRINT`.
+- Any change to the solver, the realization constants, the sizes rule, the matrices, the grid, the build policy or the
+  format changes the gridId.
+- **The directory is named by content, not by gridId** (QA P3-1b R-4 / perf F-2): `PREFLOP_GRID_ID =
+  gridContentId(files)`, 10 hex of a hash over every file's name and bytes. Any byte change (encoder, re-solve loop,
+  a solver change the probes miss) therefore changes the URL, which is what makes `immutable` safe.
+- `--only <names>` never writes into `public/preflop/`: it fails at once when the gridId no longer equals
+  `PREFLOP_GRID_FINGERPRINT`, otherwise rebuilds the files in a tmp directory and fails if any differs byte-wise from
+  the shipped one (a full build is then required). `--jobs` must be a positive integer; children's stats lines carry
+  an `@@stats ` prefix and a malformed one is logged, not fatal; a failed build kills its shards and removes its tmp
+  directory.
 
 **CI check (in `npm test`, so in the required `build` job).** `tests/p3-grid.test.ts` recomputes the fingerprint and the
 gridId and asserts:
-- it equals `PREFLOP_GRID_ID`;
-- `public/preflop/` contains exactly that one directory with the 189 expected names;
-- every header carries that gridId and format.
+- it equals `PREFLOP_GRID_FINGERPRINT`;
+- `public/preflop/` contains exactly one directory, `PREFLOP_GRID_ID`, with the 189 expected names, and the content
+  hash of its files equals that name;
+- every header carries that gridId and format, every opener its checksum.
 
 On failure the message is: "Solver / model changed: run `npm run build:preflop` (≈ 5 min, 4 jobs) and commit
 public/preflop/ + src/lib/preflopGridId.ts". Regeneration is a manual developer step that CI enforces. CI never writes
@@ -616,11 +637,14 @@ data.
   changes.
 
 **Caching headers.** `vercel.json` gets `headers` for `/preflop/(.*)`: `Cache-Control: public, max-age=31536000,
-immutable`. This is safe because the path contains the content-derived gridId.
+immutable`. This is safe because the directory is the content hash of the files. Since the P3-1b QA fix the same header
+covers Vite's content-hashed `/assets/(.*)` (perf F-7).
 
-**Runtime staleness check.** A fetched file whose `format` ≠ 1 or `gridId` ≠ `PREFLOP_GRID_ID`, or whose `data` length
-does not match the rebuilt infoset layout, is **not used**. The worker logs `console.warn` and solves on demand
-(`gridNote: 'stale'`).
+**Runtime staleness check.** A fetched file whose `format` ≠ 2 or `gridId` ≠ `PREFLOP_GRID_FINGERPRINT`, whose opener
+`checksum` does not match its `data`, whose `iterations` is not a non-negative integer, whose `data` length does not
+match the rebuilt infoset layout, or **whose decoded profile is above `PREFLOP_TARGET` for this solver** (QA P3-1b R-1:
+catches a model change the probes miss and any larger corruption), is **not used**. The worker logs `console.warn` and
+solves on demand (`gridNote: 'stale'`).
 
 ### 8.4 Loader (worker) and EV recompute
 - **Lookup order** for a `preflop` request (the request shape is unchanged):
@@ -628,12 +652,20 @@ does not match the rebuilt infoset layout, is **not used**. The worker logs `con
   2. `preflopGridRef(game, k)` non-null: shipped file.
   3. On-demand solve (1a path, canonical key).
 - **File cache.**
-  - `lru(32)` of `lazy(() => fetch(url).then(r => r.ok ? r.json() : Promise.reject(…)))`, keyed by file name.
-  - URL: `${import.meta.env.BASE_URL}preflop/${PREFLOP_GRID_ID}/${name}.json`.
+  - `lru(32)` of `lazy(() => fetchGridJson(url))`, keyed by file name.
+  - URL: `${import.meta.env.BASE_URL}preflop/${PREFLOP_GRID_ID}/${name}.json` (`preflopGridUrl(base, name, gridId?)`).
   - A failed fetch is not cached (the `lazy` retry rule).
-  - Fetch failure (offline, 404): fall back to the on-demand solve, with `gridNote: 'fetch'`.
+  - **Timeout** (QA P3-1b R-2): `fetchGridJson` aborts after 8 s (`AbortSignal.timeout`), so a stalled connection
+    falls back like a network error instead of holding the latest-only channel.
+  - Network error, timeout, 5xx: fall back to the on-demand solve with `gridNote: 'fetch'`. After such a fallback the
+    next request for the spot tries the grid again before serving the cached solve (T-4); the main thread does not
+    keep answers with that note.
+  - 4xx, a body that is not JSON (truncated, an HTML page from a proxy) and every decoder rejection:
+    `gridNote: 'stale'` (QA P3-1b R-6 / T-6). The note is stored with the cached solve and survives worker-cache hits.
 - **Prefetch.** After serving from a file, the worker fetches the other 6 stacks of the same (ante, table, open)
-  family one after another in the background. It only fetches and parses JSON; decoding stays lazy.
+  family one after another in the background, **nearest stack first** (the slider moves one step at a time). It only
+  fetches and parses JSON; decoding stays lazy. A newer prefetch stops the queue of an older family at its next file
+  (generation counter, perf F-3).
   - Skipped when `navigator.connection?.saveData` is true.
   - At most ≈ 70 KB gz.
   - This makes stack switching instant after the first view.
@@ -650,6 +682,8 @@ does not match the rebuilt infoset layout, is **not used**. The worker logs `con
 
   Then the remap (ring) and `preflopEquities` run as today. The result is cached in the worker LRU.
   - The refactor must keep `tests/p3-fix.test.ts` (golden output at a fixed iteration count) bit-identical.
+  - The result goes through the same `publish` step as a live solve: the open-raise EVs below `PREFLOP_DISPLAY_EPS` own
+    reach with the opener's best-response continuations, the vs-raise EVs with the responder's (QA P3-1b P-3).
   - Cost: share tables (2 per responder) plus 2 evaluation passes. Worst case: ring b = 8. Budget ≤ 30 ms in Node.
 - **Response.** `PreflopSolution` gains `source: 'grid' | 'solve'` and `gridNote?: 'fetch' | 'stale'`. `ms` is the load
   + decode time for grid answers.
@@ -679,10 +713,20 @@ does not match the rebuilt infoset layout, is **not used**. The worker logs `con
 
 | State | Text | Tooltip / extra |
 |---|---|---|
-| Grid answer shown | **"Dữ liệu tính sẵn"** | "Giải trước bằng cùng solver và cùng mô hình xấp xỉ (exploitability ≤ 0.002 bb sau khi làm tròn), tần suất làm tròn 0.5%. Nhanh hơn, không chính xác hơn giải trực tiếp." |
+| Grid answer shown | **"Dữ liệu tính sẵn"** | "Giải trước bằng cùng solver và cùng mô hình xấp xỉ (exploitability ≤ 0.002 bb sau khi làm tròn), tần suất làm tròn 0.5%. Nhanh hơn; độ chính xác ngang giải trực tiếp." (QA P3-1b P-6: "không chính xác hơn" read as "inaccurate") |
 | On-demand answer shown | **"Giải trực tiếp"** | "Giải ngay trên máy bạn cho thiết lập / stack này." |
-| Busy, grid | status "Đang tải dữ liệu tính sẵn…" | No Huỷ: the load is sub-second, and Huỷ would restart the worker |
+| Waiting behind another solve | status "Đang chờ lượt giải trước…" + Huỷ | QA P3-1b R-3: `computeLatest` reports when a call is sent (`running.started`) |
+| Busy, grid | status "Đang tải dữ liệu tính sẵn…"; Huỷ after 1.5 s | The load is sub-second; Huỷ restarts the worker, so it only appears for a slow load (R-2) |
 | Busy, solve | status "Đang giải… i/cap vòng lặp" + Huỷ | As in 1a |
+
+The badge has a fixed width and the status row keeps one button's height when idle, so a stack switch does not move
+the title or the results (QA P3-1b T-7 / T-8). The slider's `aria-valuetext` names the real stack ("27 bb (giải trực
+tiếp)") at an off-grid stack, and choosing the thumb's own notch there loads that grid stack (R-7 / T-3). The "Giải"
+button stays disabled for a grid stack or an invalid value and shows why ("25bb có dữ liệu tính sẵn — chọn nút 25." /
+"Nhập stack nguyên từ 15 đến 60bb."). Cell tooltips print whole percentages that sum to 100 per row (largest
+remainder; "<1%" for a taken action below that, P-7). A facing node whose opener range is below 3% of hands (and not
+"hiếm") shows "Range của {OPENER} rất hẹp ({x}% tay) — EV ở đây nhạy với làm tròn / hội tụ (±0.4bb); xem tần suất hơn là
+EV." (P-5).
 
 **Footer.**
 - Grid: "Dữ liệu tính sẵn · exploitability {decoded, 4 dp} bb / lượt tới {OPENER} (sau làm tròn) · giải trước {iterations}
@@ -691,7 +735,7 @@ does not match the rebuilt infoset layout, is **not used**. The worker logs `con
 
 **Fallback notice** (`gridNote`), shown above the grid:
 - fetch: "Không tải được dữ liệu tính sẵn (mạng?) — đã giải trực tiếp."
-- stale: "Dữ liệu tính sẵn không khớp phiên bản solver — đã giải trực tiếp."
+- stale: "Dữ liệu tính sẵn không đọc được hoặc không khớp phiên bản solver — đã giải trực tiếp."
 
 ### 8.6 Validation
 **Tests** (vitest; listed in BACKLOG "## Next").
@@ -711,7 +755,7 @@ nothing, and finishes in seconds. Tables:
 These are given per ante × open × table at 25 and 40bb, plus a trend check:
 - RFI no narrower with antes than without;
 - BB defence vs 2.5bb ≤ vs 2bb + 1 pt;
-- jam share of the RFI non-increasing in stack.
+- jam share of the RFI (jam % / RFI %, in points) non-increasing in stack (QA P3-1b P-8: it was the absolute jam %).
 
 **Poker-critic validation report** (QA round, `qa/reports/P3-1b/poker-critic.md`).
 - Uses the dashboard output against published MTT preflop references at 20–40bb. These are Tier B in
@@ -759,7 +803,42 @@ These are given per ante × open × table at 25 and 40bb, plus a trend check:
   EVs and exploitability. Strategies of all other rows are unchanged; the golden fixture was regenerated deliberately.
 - B-62: "Vì sao xấp xỉ?" gains a line on the reshove pressure of the one-responder tree (≈ 42% of BTN 25bb opens face an
   all-in vs ≈ 25–32% in published charts, so 98s–54s open less than offsuit Kx / Qx; fixed later by B-44 / B-47 / B-49).
+  QA P3-1b P-1 corrected it: reshove pressure explains 20–25bb only; at every stack (also 40–60bb, where the reshove
+  share is in or below the references) 87s–54s fold because the realization model has no playability term for suited
+  connectors (B-49).
 - Measured (QA container, Node 22, 4 jobs): build 120–148 s for 945 sub-games, byte-identical across job counts;
   grid `df9ff312dc`: 189 files, total 3,732 KB raw / 1,005 KB gzip −9, largest 11.1 KB gz (`pf-bb1-ring-o2-s30`); worst
   decoded exploitability 0.00089 bb, max 810 iterations, no re-solve at a tighter target. `--check` (sizes + dashboard
   + bands) ≈ 2 s. Main-thread `PreflopStudy` chunk: +0.94 KB gz for the grid UI, +0.19 KB gz for the B-62 copy.
+- **QA P3-1b fixes (2026-12-10).**
+  - P-4: the solver removes convergence slivers before publishing: a frequency < `PREFLOP_SLIVER_FREQ` (1%) on an
+    action more than `PREFLOP_SLIVER_EV` (0.05bb) below the row's best is set to 0 and the row renormalized, then the
+    best-response rows are re-published; a pass is kept only if the exploitability does not rise (up to 3 passes). It
+    fell in every case measured (e.g. 9-max no ante 40bb UTG 0.0018 → 0.0011). The shipped grid is built from these
+    solves, so live and shipped agree. Slivers on the grid's Study rows: 52,549 → 4,364 (counted with best-response
+    continuations, `pc-P3b-star.mts`).
+  - P-3: shown EVs use best-response continuations below `PREFLOP_DISPLAY_EPS` = 2% own reach (the published
+    frequencies are unchanged): the open-raise EVs with the opener's vs 3-bet / vs responder jam rows, the vs-raise EVs
+    with the responder's vs 4-bet rows, the opponents unchanged. On the grid, rows understated by > 0.05bb: 770 → 88
+    (> 0.10bb: 181 → 14, max 0.38 → 0.23bb; the largest sit at exactly 2.0–3.0%). Measured alternatives: 2.5% gives
+    58 / 10 / 0.21bb, 5% gives 15 / 0 / 0.095bb.
+  - The golden fixture (`tests/fixtures/p3-preflop-golden.json`) was regenerated deliberately for P-3 / P-4 (the
+    exploitability fell in all four cases); the push/fold parity test allows 0.025bb on push EVs (was 0.02: the purified
+    solve moves the EV of a hand UTG never pushes by 0.002bb).
+  - Grid `76e8e12981` (gridId `a9d53ec796`): 189 files, 3,695 KB raw / 880 KB gzip −9 (purification removed residue
+    that did not compress), largest 9.7 KB gz (`pf-bb1-ring-o2-s30`); worst decoded exploitability 0.000873 bb, max 810
+    iterations, no re-solve at a tighter target; built in 137 s with 4 jobs; trend checks 3159 / 3159, bands all pass at
+    every stack.
+
+### 8.9 Regeneration policy (perf F-5)
+- Only the latest grid is in the tree (the builder deletes the other `public/preflop/*` directories and
+  `tests/p3-grid.test.ts` enforces one directory).
+- **One data commit per PR, built last**, after the code is final. If the grid must be rebuilt on the branch, replace
+  the earlier data commit (non-interactive `git reset` + recommit) instead of stacking another: PRs are merged with a
+  merge commit, so every data commit on a branch stays in `main`'s history (≈ 1 MB packed per generation).
+- Regenerate only when CI says the gridId changed (or a format / policy change requires it); never commit exploratory
+  grids. The data commit message carries the directory, the gridId and the sizes.
+- Revisit when the cumulative grid history passes ≈ 25 MB packed (≈ 20 generations) or one generation passes ≈ 5 MB raw
+  (e.g. an ICM / PKO or extra-stack extension): then build in GitHub Actions and publish per content id to object
+  storage (Vercel Blob, R2 or Supabase Storage) with the id committed, or use an orphan `data` branch. CI and most
+  clones are shallow, so only full clones grow meanwhile.
