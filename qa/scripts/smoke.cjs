@@ -53,6 +53,8 @@ async function tab(page, name) {
     let fbText = await page.locator('.dr-feedback').textContent();
     rec('drill: F answers fold with a grade, EVs of both actions and the solver mix', /^(Best|Correct|Inaccuracy|Mistake|Blunder)/.test(fbText.trim()) && /EV fold/.test(fbText) && /Solver/.test(fbText), fbText.slice(0, 120));
     rec('drill: grade Best iff no EV lost', fbText.trim().startsWith('Best') === !/ — mất /.test(fbText), fbText.slice(0, 120));
+    // The mini grid is in a lazy chunk (LazySlot): wait for it instead of reading it the moment the feedback appears.
+    await page.waitForSelector('.dr-grid .cell.hl', { timeout: 10000 }).catch(() => {});
     rec('drill: mini grid with the hand highlighted', (await page.locator('.dr-grid .cell.hl').count()) === 1);
     rec('drill: session counts 1 decision', (await session()) === '1', await session());
     rec('drill: Tiếp focused after F', (await page.evaluate(() => document.activeElement?.textContent)) === 'Tiếp (Space)');
