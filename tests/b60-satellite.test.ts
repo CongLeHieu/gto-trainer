@@ -2,10 +2,12 @@
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import {
-  dealHand, defaultDrillConfig, DrillConfig, drillRecord, drillStageSettings, drawPlayersLeft, generateSpot, heroUnit, MIN_BB, PREMIUM,
-  pushFoldNodeOk, satelliteDraw, satRange, SatBucket, SAT_BUCKETS, scoreDecision,
+  dealHand, defaultDrillConfig, DrillConfig, drillRecord, drillStageSettings, generateSpot as plainSpot, heroUnit, MIN_BB, pushFoldNodeOk, scoreDecision,
 } from '../src/lib/drill';
-import { dealForLevel } from '../src/lib/drillLevel';
+import {
+  generateDrillSpot as generateSpot, satelliteDraw, satPlayersLeft, satRange, SatBucket, SAT_BUCKETS,
+} from '../src/lib/drillSatellite';
+import { dealAt as dealForLevel, PREMIUM } from '../src/lib/drillPremium';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { pickDrillNodes, STUDY_SOLVE, studyReport } from '../src/lib/study';
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
@@ -21,7 +23,7 @@ describe('AC 1: players left', () => {
     expect(sat.seats).toBe(10);
     const st = drillStageSettings(sat, cfg());
     const rand = rng(11);
-    const xs = Array.from({ length: 2000 }, () => drawPlayersLeft(st, 'bubble', rand, true));
+    const xs = Array.from({ length: 2000 }, () => satPlayersLeft(st, rand));
     expect(xs.every((x) => x >= 11 && x <= 13)).toBe(true);
     const share = xs.filter((x) => x === 11).length / xs.length;
     expect(share).toBeGreaterThanOrEqual(0.45);
@@ -86,7 +88,8 @@ describe('AC 2–3: buckets and spot shape', () => {
       }
     }
   });
-  it('equal stacks and other stages are unchanged (no sat)', () => {
+  it('drill.ts generateSpot itself is unchanged (no scenario); equal stacks and other stages: no sat', () => {
+    expect(plainSpot(sat, cfg(), rng(1)).sat).toBeUndefined();
     expect(generateSpot(sat, cfg({ stacks: 'equal' }), rng(1)).sat).toBeUndefined();
     expect(generateSpot(sat, cfg({ stage: 'itm' }), rng(1)).sat).toBeUndefined();
   });

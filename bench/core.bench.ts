@@ -8,7 +8,7 @@ import { parseRange } from '../src/lib/hands';
 import { loadEquityMatrix, solvePushFold, DEFAULT_ITERATIONS, EquityMatrixData } from '../src/lib/pushfold';
 import {
   generatePayouts, PAYOUT_CURVES, validateSettings, serializeSettings, deserializeSettings, withFieldSize, sitePreset,
-  parsePayoutTable, withStage, withTableSize,
+  parsePayoutTable, withEventType, withStage, withTableSize,
 } from '../src/lib/tournament';
 import { icm, icmEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
 import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
@@ -17,6 +17,8 @@ import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
 import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, generateSpot, GRADES, pickDrillNodes, scoreDecision } from '../src/lib/drill';
 import { replaySpot, sessionReport } from '../src/lib/drillReport';
+import { tablePlan } from '../src/lib/drillTable';
+import { generateDrillSpot } from '../src/lib/drillSatellite';
 import { dealRng, drawRoll } from '../src/lib/drillRng';
 import { scoreModes } from '../src/lib/drillTimebank';
 import { readFileSync } from 'node:fs';
@@ -222,6 +224,14 @@ const tieMatrix = shippedTieMatrix();
   const cfg = (patch: Partial<DrillConfig>): DrillConfig => ({ ...defaultDrillConfig(base), ...patch });
   const bubble9 = cfg({ stage: 'bubble', tableSize: 9, pko: true, stacks: 'random', minBb: 5, maxBb: 15 });
   record({ id: 'drill.generate.9max.icm.pko.bubble', value: timeMs(() => generateSpot(base, bubble9, rng(3)), 9, 2), unit: 'ms', better: 'lower', note: 'gameFromSettings + ICM field model + candidates' });
+  // B-58: the U-1 "Bàn của tôi" plan (FT 8-max PKO, hero BB) and B-60: a satellite bubble scenario spot (retries included).
+  const u1 = { ...withStage(sitePreset('gg'), 'finalTable'), stacks: [45, 12, 28, 8, 60, 19, 33, 15], bounties: [3, 1, 2, 1, 5, 1.5, 2, 1], heroSeat: 4, buttonSeat: 2 };
+  const u1cfg = defaultDrillConfig(u1);
+  record({ id: 'drill.table.plan', value: timeMs(() => tablePlan(u1, u1cfg), 9, 2), unit: 'ms', better: 'lower', note: 'U-1 plan: game + node rule + skipped seats' });
+  const satBase = withFieldSize(withEventType(sitePreset('gg'), 'satellite'), 100);
+  const satCfg: DrillConfig = { ...defaultDrillConfig(satBase), stage: 'bubble', model: 'icm' };
+  let satSeed = 1;
+  record({ id: 'drill.satellite.generate', value: timeMs(() => generateDrillSpot(satBase, satCfg, rng(satSeed++)), 9, 2), unit: 'ms', better: 'lower', note: 'satellite scenario spot (100 runners, 10 seats, bubble), retries included' });
   const cases: [string, DrillConfig][] = [
     ['drill.spot.8max.chipEV.early', cfg({ stage: 'early', tableSize: 8, pko: false })],
     ['drill.spot.9max.icm.pko.bubble', bubble9],

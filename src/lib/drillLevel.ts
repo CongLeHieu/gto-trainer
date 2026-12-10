@@ -22,7 +22,7 @@
 // instead of resetting the state. Builds before T-B do not know levels 3–4: rolling T-B back resets those users to the
 // default Cấp 1 (Tự động on, empty window) on their next visit, and re-shipping does not restore their level.
 import {
-  DealtHand, dealHand, dealPremium, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, GRADES, hardClasses, heroDiffBb, isGood,
+  DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, GRADES, hardClasses, heroDiffBb, isGood,
 } from './drill';
 import { isNum, isObject } from './num';
 import type { StudyReport } from './study';
@@ -198,8 +198,7 @@ export const level1Dealable = (r: DealReport): boolean => hardClasses(r).length 
  */
 export function dealForLevel(r: DealReport, level: DrillLevel | null, hardShare: number, rand: () => number = Math.random): DealtHand {
   if (level === 1) return dealClear(r, rand);
-  // Tự chọn and Cấp 2–4: premium dealing at ICM nodes that play ≤ 5% (B-60).
-  return dealPremium(r, () => dealHand(r, level === null ? hardShare : levelHardShare(level), rand), rand);
+  return dealHand(r, level === null ? hardShare : levelHardShare(level), rand);
 }
 
 /**

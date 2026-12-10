@@ -19,7 +19,7 @@ import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { Card } from './Card';
 import { fmtBb } from './display';
 import { LazySlot } from './ErrorBoundary';
-import { lazyRetry } from './lazyRetry';
+import { lazyRetry, memoImport } from './lazyRetry';
 import { clockPause, clockShow, clockStop, modesAt, ModesRow, TimerBar } from './DrillModes';
 import { appendLocal, historyStore, levelStore, progressStore, setLevelState, store } from './DrillTab';
 import { mayTakeFocus } from './keys';
@@ -27,11 +27,13 @@ import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
 import { compute } from '../lib/compute';
 import { saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
-  DrillAction, drillBountyBb, DrillConfig, drillRecord, DrillSetupError, DRILL_STAGE_LABELS, generateSpot, handsPerSolve, isGood,
+  DrillAction, drillBountyBb, DrillConfig, drillRecord, DrillSetupError, DRILL_STAGE_LABELS, drillStageSettings, generateSpot, handsPerSolve, isGood,
+  satelliteScenario,
   playWord,
 } from '../lib/drill';
+import { dealAt } from '../lib/drillPremium';
 import { generateTableSpot } from '../lib/drillTable';
-import { adaptStep, dealForLevel, DrillModes, level1Dealable, levelConfig } from '../lib/drillLevel';
+import { adaptStep, DrillModes, level1Dealable, levelConfig } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
 import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
 import { scoreModes } from '../lib/drillTimebank';
@@ -44,6 +46,8 @@ import type { DrillSolution } from '../lib/worker';
 export { clockPause, ModesRow };
 
 const Feedback = lazyRetry(() => import('./DrillFeedback').then((m) => ({ default: m.Feedback })));
+
+const satChunk = memoImport(() => import('../lib/drillSatellite'));
 
 /** Spots generated before giving up when no candidate node has a real decision. */
 const ATTEMPTS = 4;
@@ -109,7 +113,10 @@ async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solve
   for (let i = 0; i < ATTEMPTS; i++) {
     if (g !== gen || signal.aborted) throw abortError();
     const level = levelStore.get().state.level;
-    const spot = generateSpot(a.settings, levelConfig(a.config, level));
+    const cfg = levelConfig(a.config, level);
+    // The satellite scenario's generator is its own chunk, loaded only for a satellite event (B-60).
+    const spot = satelliteScenario(drillStageSettings(a.settings, cfg), cfg)
+      ? (await satChunk()).generateDrillSpot(a.settings, cfg) : generateSpot(a.settings, cfg);
     // Satellite scenario (B-60): its tables are built around a decision, so degenerate nodes are skipped.
     const rs = (await compute<DrillSolution>({
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: a.config.stacks === 'equal',
@@ -156,7 +163,7 @@ export function show(s: Solved): Prepared {
   // Table spots are Tự chọn (B-58 AC 7): their own hard share / modes, never counted for the level.
   const level = s.spot.table ? null : levelStore.get().state.level;
   const modes = modesAt(level);
-  const deal = () => dealForLevel(s.r, level, store.get().active?.config.hardShare ?? 0);
+  const deal = () => dealAt(s.r, level, store.get().active?.config.hardShare ?? 0);
   return { ...s, level, modes, ...(modes.rng ? { deal: dealRng(s.r, deal), roll: drawRoll() } : { deal: deal() }) };
 }
 
