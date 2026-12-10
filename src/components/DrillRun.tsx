@@ -344,13 +344,6 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     const a = document.activeElement;
     if (answer && !a?.closest(TEXT_ENTRY) && !a?.closest('[aria-modal="true"]')) nextRef.current?.focus({ preventScroll: true });
   }, [answer]);
-  const chosen = answer?.score.action;
-  const best = answer?.score.best;
-  /** Answered: the chosen action is pressed and outlined in its grade colour, the best one carries "✓ tốt nhất". */
-  const mark = (x: DrillAction) => (!answer ? {} : {
-    'aria-pressed': x === chosen,
-    className: x === chosen ? ` dr-chosen dr-g-${answer.score.grade}` : '',
-  });
   const status = (pos: number): string => {
     if (pos === node.hero) return 'bạn';
     if (node.action === 'call' && pos === node.opener) return 'shove';
@@ -384,18 +377,16 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       {p.roll !== undefined && <p className="dr-rng">RNG: <b>{p.roll}</b> <span className="muted small">({RNG_RULE(word)})</span></p>}
       {p.modes.timebank && !answer && <TimerBar />}
       <div className="row dr-actions">
-        {(['play', 'fold'] as const).map((x) => {
-          const { className = '', ...pressed } = mark(x);
-          return (
-            <button
-              key={x} disabled={!!answer} onClick={() => act(x)} {...pressed}
-              className={(x === 'play' ? `dr-play dr-play-${word}` : 'dr-fold') + className}
-            >
-              {x === 'play' ? (word === 'shove' ? 'Shove' : 'Call') : 'Fold'} <span className="kbd">({x === 'play' ? (word === 'shove' ? 'S' : 'C') : 'F'})</span>
-              {answer && x === best && <span className="dr-best"> ✓ tốt nhất</span>}
-            </button>
-          );
-        })}
+        {/* Answered: the chosen action is pressed and outlined in its grade colour, the best one says "✓ tốt nhất". */}
+        {(['play', 'fold'] as const).map((x) => (
+          <button
+            key={x} disabled={!!answer} onClick={() => act(x)} aria-pressed={answer ? x === answer.score.action : undefined}
+            className={(x === 'play' ? `dr-play dr-play-${word}` : 'dr-fold') + (answer && x === answer.score.action ? ` dr-chosen dr-g-${answer.score.grade}` : '')}
+          >
+            {x === 'play' ? (word === 'shove' ? 'Shove' : 'Call') : 'Fold'} <span className="kbd">({x === 'play' ? (word === 'shove' ? 'S' : 'C') : 'F'})</span>
+            {answer && x === answer.score.best && <span className="dr-best"> ✓ tốt nhất</span>}
+          </button>
+        ))}
         {answer && <button className="primary" ref={nextRef} onClick={next}>Tiếp <span className="kbd">(Space)</span></button>}
       </div>
       {answer && <LazySlot fallback={<p className="muted small">Đang tải phần giải thích…</p>}><Feedback p={p} a={answer} /></LazySlot>}
