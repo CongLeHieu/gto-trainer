@@ -33,6 +33,8 @@ const spotReady = (page) => page.waitForFunction(() => document.querySelector('.
   && !document.querySelector('.drill [role=status] button'), null, { timeout: T });
 const blur = (page) => page.locator('body').click({ position: { x: 2, y: 2 } });
 const startDrill = async (page, seats = '6') => {
+  // UX-1 B-52: Cấu hình is closed by default (and on start).
+  if (!(await page.locator('.dr-config').evaluate((d) => d.open))) await page.locator('.dr-config summary').click();
   await page.getByLabel('Số ghế').selectOption(seats);
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
   await spotReady(page);
@@ -210,9 +212,12 @@ const openPastReport = async (page) => {
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(200);
   rec('S6 F answers while a report button has focus', (await page.locator('.dr-feedback').count()) === 1);
+  // UX-1 B-51: the answer moves focus to "Tiếp" (only text fields and the settings dialog keep it), so Space deals the
+  // next hand and the report stays open (was: Space activated the still-focused "Đóng báo cáo").
+  rec('S6 UX-1: after F, focus moves from "Đóng báo cáo" to Tiếp', (await page.evaluate(() => document.activeElement?.textContent)) === 'Tiếp (Space)');
   await page.keyboard.press('Space');
-  await page.waitForTimeout(300);
-  rec('S6 Space on the focused "Đóng báo cáo" closes the report (native), does not deal', (await page.locator('.dr-report').count()) === 0 && (await page.locator('.dr-feedback').count()) === 1);
+  await spotReady(page);
+  rec('S6 UX-1: Space then deals the next hand, the report stays open', (await page.locator('.dr-report').count()) === 1 && (await page.locator('.dr-feedback').count()) === 0);
   await ctx.close();
 
   // ---------- S7: cancel mid-replay (three games: item 2 needs its own solve) ----------
