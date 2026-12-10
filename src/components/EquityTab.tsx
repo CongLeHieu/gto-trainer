@@ -61,8 +61,10 @@ export function EquityTab() {
         {inputs.length < 6 && <button onClick={() => editInputs([...inputs, ''])}>+ Người chơi</button>}
         <button className="primary" disabled={busy} onClick={run}>{busy ? 'Đang tính…' : 'Tính equity'}</button>
       </div>
-      {err && <p className="error">{err}</p>}
-      {res && <p className="muted small">{res.r.samples.toLocaleString()} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
+      <div aria-live="polite">
+        {err && <p className="error">{err}</p>}
+        {res && <p className="muted small">{res.r.samples.toLocaleString()} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
+      </div>
     </div>
   );
 }

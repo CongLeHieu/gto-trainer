@@ -22,17 +22,19 @@ export default function App() {
     <ErrorBoundary>
       <TournamentSettingsProvider user={user}>
         <div className="app">
+          {/* Skip link (UX-1 B-54): first focusable element; focuses <main id="main" tabIndex={-1}> without touching the URL hash (auth tokens). */}
+          <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Bỏ qua tới nội dung</a>
           <header>
             <h1>♠ GTO Trainer</h1>
-            <nav>
+            <nav aria-label="Mục chính">
               {TABS.map((t) => (
-                <button key={t} className={t === tab ? 'active' : ''} onClick={() => setTab(t)}>{t}</button>
+                <button key={t} className={t === tab ? 'active' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>
               ))}
             </nav>
             <TournamentSettingsButton />
             <AuthBox user={user} />
           </header>
-          <main>
+          <main id="main" tabIndex={-1}>
             <ErrorBoundary key={tab}>
               {tab === 'Trainer' && <TrainerTab user={user} />}
               {tab === 'Study' && <Suspense fallback={<p className="muted">Đang tải…</p>}><StudyTab /></Suspense>}

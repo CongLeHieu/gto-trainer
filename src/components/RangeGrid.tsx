@@ -10,7 +10,7 @@ interface Props {
 }
 
 /** 13x13 hand matrix. Cell fill height = frequency. Click / drag to paint when onPaint is set. */
-export function RangeGrid({ range, color = 'var(--raise)', onPaint, highlight }: Props) {
+export function RangeGrid({ range, color = 'var(--act-raise)', onPaint, highlight }: Props) {
   const painting = useRef(false);
   return (
     <div
@@ -29,7 +29,7 @@ export function RangeGrid({ range, color = 'var(--raise)', onPaint, highlight }:
             onMouseEnter={() => { if (painting.current && onPaint) onPaint(h.index); }}
           >
             <div className="fill" style={{ background: color, width: `${f * 100}%` }} />
-            <span>{h.label}</span>
+            <span className="cell-label">{h.label}</span>
           </div>
         );
       })}

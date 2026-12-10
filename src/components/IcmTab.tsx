@@ -311,7 +311,7 @@ export function IcmTab() {
           <table className="icm-table">
             <thead>
               <tr>
-                <th>Ghế</th><th>Bạn</th><th>Stack ({unitLabel})</th>{withBounty && <th>Bounty (× khởi điểm)</th>}
+                <th>Ghế (bạn)</th><th>Stack ({unitLabel})</th>{withBounty && <th>Bounty (× khởi điểm)</th>}
                 <th>% chip</th><th>$EV (% pool)</th><th>$EV (buy-in)</th>
                 {withBounty && <th title="Tiền mặt bạn nhận ngay khi loại người này">Loại được: tiền ngay (buy-in)</th>}
                 {withBounty && progressive > 0 && <th title="Phần bounty cộng vào đầu bạn, chỉ nhận về sau">Cộng vào đầu bạn (buy-in)</th>}
@@ -323,9 +323,8 @@ export function IcmTab() {
                 const bv = bounty && Number.isFinite(parsed.bounties[i]) ? bountyValue(parsed.bounties[i], bounty) : null;
                 return (
                   <tr key={i} className={i === form.hero ? 'hero' : ''}>
-                    <td>{i + 1}</td>
-                    <td><input type="radio" className="hero-radio" name="icm-hero" checked={i === form.hero} aria-label={`Ghế ${i + 1} là bạn`}
-                      onChange={() => setForm((f) => ({ ...f, hero: i }))} /></td>
+                    <td><label className="icm-seat"><input type="radio" className="hero-radio" name="icm-hero" checked={i === form.hero} aria-label={`Ghế ${i + 1} là bạn`}
+                      onChange={() => setForm((f) => ({ ...f, hero: i }))} />{i + 1}</label></td>
                     <td><input className="num-input" type="number" min={0} value={display(r.stack)} aria-label={`Stack ghế ${i + 1}`}
                       onChange={(e) => setRow(i, { stack: typed(e.target.value) })} /></td>
                     {withBounty && (
@@ -346,7 +345,7 @@ export function IcmTab() {
               })}
               {others > 0 && parsed.others.map((g, gi) => (
                 <tr className="muted" key={`g${gi}`}>
-                  <td colSpan={3}>{groupLabel(form.fieldMode, g, gi)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${fmtNum(toUnit(g.stack))} ${unitLabel}`})</td>
+                  <td colSpan={2}>{groupLabel(form.fieldMode, g, gi)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${fmtNum(toUnit(g.stack))} ${unitLabel}`})</td>
                   {withBounty && <td />}
                   <td className="numc">{shown ? pct(shown.groupChipShare[gi], 3) : ''}</td>
                   <td className="numc">{shown ? pct(shown.groupEach[gi], 3) : ''}</td>
@@ -357,6 +356,7 @@ export function IcmTab() {
             </tbody>
           </table>
         </div>
+        <p className="muted small icm-scroll-hint">Kéo ngang để xem thêm cột →</p>
         <div className="row">
           {form.rows.length < MAX_SEATS && <button ref={addRef} onClick={addSeat}>+ Ghế</button>}
           <span className="muted small icm-status" aria-live="polite">

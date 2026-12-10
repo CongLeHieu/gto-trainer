@@ -191,7 +191,7 @@ function SettingsDialog({ onClose, children }: { onClose: () => void; children: 
       <aside ref={dialogRef} className="drawer" role="dialog" aria-modal="true" aria-label="Thiết lập giải đấu" onClick={(e) => e.stopPropagation()}>
         <div className="row">
           <h2 className="grow" style={{ margin: 0 }}>Thiết lập giải đấu</h2>
-          <button className="link" onClick={onClose} aria-label="Đóng">✕</button>
+          <button className="link drawer-close" onClick={onClose} aria-label="Đóng">✕</button>
         </div>
         {children}
       </aside>

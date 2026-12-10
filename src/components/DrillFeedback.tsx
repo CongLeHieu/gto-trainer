@@ -61,7 +61,7 @@ export const MiniGrid = memo(function MiniGrid({ p }: { p: Prepared }) {
   return (
     <div className="panel dr-grid">
       <h3>Range {word} của {r.labels[r.node.hero]} — {HAND_CLASSES[deal.cls].label} được tô viền</h3>
-      <RangeGrid range={r.shown} highlight={deal.cls} color={r.node.action === 'open' ? 'var(--raise)' : 'var(--call)'} />
+      <RangeGrid range={r.shown} highlight={deal.cls} color={r.node.action === 'open' ? 'var(--act-allin)' : 'var(--act-call)'} />
       <p className="muted small">Lời giải Nash push/fold (một người call tối đa), xấp xỉ — không phải solver đầy đủ. Ô ≈ hoà EV hiển thị tần suất của solver.</p>
     </div>
   );
