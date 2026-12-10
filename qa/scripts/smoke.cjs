@@ -531,8 +531,15 @@ async function tab(page, name) {
   await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
   {
     const pfIdle = () => page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]') && document.querySelector('.pfs-results') && !document.querySelector('.pfs-results .warn'), null, { timeout: 120000 });
-    await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 60000 });
+    // B-43: the default spot (8-max BB ante open 2bb 25bb) is on the shipped grid: no solve.
+    await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 10000 });
     await pfIdle();
+    const pfSource = async () => (await page.locator('.pfs-results .pf-source').textContent()).trim();
+    rec('preflop: default spot from the shipped grid (badge "Dữ liệu tính sẵn", footer after rounding)', (await pfSource()) === 'Dữ liệu tính sẵn'
+      && /^Dữ liệu tính sẵn · exploitability 0\.00\d\d bb \/ lượt tới BTN \(sau làm tròn\) · giải trước \d+ vòng lặp$/.test((await page.locator('.pf-footer').textContent()).trim()),
+      `${await pfSource()} | ${await page.locator('.pf-footer').textContent()}`);
+    rec('preflop: stack slider snaps to the 7 grid stacks', (await page.locator('#pfs-stack').getAttribute('max')) === '6'
+      && (await page.locator('#pfs-stack').getAttribute('aria-valuetext')) === '25 bb');
     const pfTitle = async () => (await page.locator('h3.pf-title').textContent()).trim();
     const legend = async () => page.locator('.pf-legend').textContent();
     rec('preflop: default RFI spot 25bb chipEV, 169 cells, "xấp xỉ" badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
@@ -550,14 +557,36 @@ async function tab(page, name) {
     const rows = await page.locator('.pf-detail tbody tr').allTextContents();
     rec('preflop: hover AA → frequency and EV vs fold per action, equity vs the open range',
       rows.length >= 3 && rows.every((r) => /%/.test(r) && /[+−-][\d.]+bb/.test(r)) && /Equity vs range open/.test(det), det.slice(0, 160));
+    await page.evaluate(() => {
+      window.__pfSolving = false;
+      window.__pfObs = new MutationObserver(() => { if (/Đang giải/.test(document.querySelector('.pf-status')?.textContent || '')) window.__pfSolving = true; });
+      window.__pfObs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
     await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '15', exact: true }).click();
     await page.waitForFunction(() => /15bb/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
     await pfIdle();
+    const solving15 = await page.evaluate(() => { window.__pfObs.disconnect(); return window.__pfSolving; });
+    rec('preflop: "15" → 15bb chart without a "Đang giải" status, badge still "Dữ liệu tính sẵn"', !solving15 && (await pfSource()) === 'Dữ liệu tính sẵn', await pfSource());
     rec('preflop: 15bb → no 3-bet in the legend, no push/fold link facing a raise', !/3-bet/.test(await legend())
       && (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 0, await legend());
     await page.getByRole('radio', { name: 'Gặp open all-in' }).check();
     await pfIdle();
     rec('preflop: 15bb facing all-in → "Mở Study push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 1);
+    // B-43: a stack off the grid is solved on demand.
+    await page.getByLabel('Stack khác (bb)').fill('27');
+    await page.getByRole('button', { name: 'Giải 27bb' }).click();
+    await page.waitForFunction(() => /27bb/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
+    await pfIdle();
+    rec('preflop: "Stack khác" 27 + "Giải 27bb" → 27bb solved on demand, badge "Giải trực tiếp"', /— 27bb — chipEV/.test(await pfTitle()) && (await pfSource()) === 'Giải trực tiếp'
+      && /27 bb \(giải trực tiếp\)/.test(await page.locator('label[for=pfs-stack]').textContent()), `${await pfTitle()} | ${await pfSource()}`);
+  }
+  // B-43 / AC 17: on a deployment (not the local preview), a grid file is served compressed with the immutable cache header.
+  if (!/localhost|127\.0\.0\.1/.test(BASE)) {
+    const id = require('fs').readFileSync(require('path').join(__dirname, '../../src/lib/preflopGridId.ts'), 'utf8').match(/PREFLOP_GRID_ID = '([0-9a-f]+)'/)[1];
+    const resp = await page.request.get(new URL(`preflop/${id}/pf-bb1-ring-o2-s25.json`, BASE).href, { headers: { 'Accept-Encoding': 'br, gzip' } });
+    const h = resp.headers();
+    rec('deploy: preflop grid file 200, br/gzip, Cache-Control immutable', resp.status() === 200 && /^(br|gzip)$/.test(h['content-encoding'] || '')
+      && /max-age=31536000/.test(h['cache-control'] || '') && /immutable/.test(h['cache-control'] || ''), `${resp.status()} ${h['content-encoding']} ${h['cache-control']}`);
   }
   await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
   await page.waitForSelector('.st-grid', { timeout: 60000 });
