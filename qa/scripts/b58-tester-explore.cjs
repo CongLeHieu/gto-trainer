@@ -305,7 +305,7 @@ async function studyPko(browser) {
   rec('Study per-seat PKO: ratio line with "stack hiệu dụng"', !!m, m ? m[0] : txt.slice(0, 300));
   info('Study per-seat PKO warn', (await page.locator('.study-spot .warn').allTextContents()).join(' | '));
   // Push/Fold mixed stacks: ratio line + warning per ratio
-  await page.locator('nav button', { hasText: 'Push/Fold 8–9 người' }).first().click();
+  await page.locator('nav button', { hasText: 'Push/Fold' }).first().click();
   await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
   const pf = await page.locator('.pf-bounty').textContent();
   const ratio = +((pf.match(/≈ ([\d.]+)× stack TB/) || [])[1]);

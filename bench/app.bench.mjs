@@ -88,7 +88,7 @@ const INIT = () => {
 };
 const tbtSince = (page, t0) => page.evaluate((t) => window.__lt.filter((e) => e.start >= t).reduce((a, e) => a + Math.max(0, e.dur - 50), 0), t0);
 
-const PF_TAB = 'Push/Fold 8–9 người';
+const PF_TAB = 'Push/Fold';
 const TABS = ['Trainer', 'Ranges', 'Equity', PF_TAB, 'ICM'];
 /** Budget id per tab (the push/fold tab keeps its pre-B-3 id). */
 const tabId = (t) => (t === PF_TAB ? 'PushFoldSolver' : t.replace(/[^A-Za-z]/g, ''));
@@ -146,7 +146,7 @@ async function main() {
     await page.locator('nav button', { hasText: PF_TAB }).click();
     await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
     const t1 = await page.evaluate(() => performance.now());
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     // The B-74(b) placeholder is titled "SB shove" too: wait for the result heading "SB shove — x% (10bb)".
     await page.getByText(/SB shove — /).waitFor({ timeout: 30000 });
     solveCold.push((await page.evaluate(() => performance.now())) - t1);
@@ -154,7 +154,7 @@ async function main() {
     // B-3 multiway solve from the UI (default settings: 8-max, BB ante, PKO, 10bb; pushfoldMulti chunk cold).
     await page.getByRole('button', { name: /Nhiều người/ }).click();
     const t1m = await page.evaluate(() => performance.now());
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.locator('.pf-summary').waitFor({ timeout: 30000 });
     multiCold.push((await page.evaluate(() => performance.now())) - t1m);
 
@@ -180,7 +180,7 @@ async function main() {
       await page.getByRole('button', { name: 'Một lời giải' }).click();
     }
 
-    // B-42 preflop Study: "Preflop 15–60bb (xấp xỉ)" → 169-cell grid of the default spot (BTN RFI 25bb, PreflopStudy chunk
+    // B-42 preflop Study: "Preflop 15–60bb" → 169-cell grid of the default spot (BTN RFI 25bb, PreflopStudy chunk
     // cold, preflop chunk cold in the worker, matrix warm; B-43: served from the shipped grid file, not cached) and TBT;
     // then, on a facing node (BB vs BTN open), switching the hero to the SB (same opener: no request) → the new title.
     // B-43: back on the RFI, after 1 s idle (the family's other stacks prefetched) the "40" button → 40bb title; then
@@ -188,7 +188,7 @@ async function main() {
     {
       const idle = () => page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]') && document.querySelector('.pfs-results') && !document.querySelector('.pfs-results .warn'), null, { timeout: 60000 });
       const t = await page.evaluate(() => performance.now());
-      await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+      await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
       await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 60000 });
       pfFirst.push((await page.evaluate(() => performance.now())) - t);
       await page.waitForTimeout(200);
@@ -424,7 +424,7 @@ async function main() {
     await page.waitForTimeout(100);
     sliderTbt.push(await tbtSince(page, t5));
     const t6 = await page.evaluate(() => performance.now());
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.locator('.pf-summary', { hasText: 'ICM' }).waitFor({ timeout: 60000 });
     icmSolveBig.push((await page.evaluate(() => performance.now())) - t6);
 

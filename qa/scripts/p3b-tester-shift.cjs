@@ -9,7 +9,7 @@ const BASE = process.argv[2] || 'http://localhost:4173/';
     const page = await ctx.newPage();
     await page.goto(BASE);
     await page.locator('nav button', { hasText: 'Study' }).click();
-    await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+    await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.pfs-results') && !document.querySelector('.pfs-spot [role=status]'), null, { timeout: 60000 });
     await page.waitForTimeout(1500);
     await page.evaluate(() => {

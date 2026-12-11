@@ -14,7 +14,7 @@ const rec = (name, pass, detail = '') => {
   results.push({ name, pass, detail });
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`);
 };
-const TAB = 'Push/Fold 8–9 người';
+const TAB = 'Push/Fold';
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const RANKS = 'AKQJT98765432';
 /** Grid labels in row-major order (same as HAND_CLASSES). */
@@ -78,7 +78,7 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
       const checks = [['push', 0], ['push', +n - 2], ['call', +n - 3]];
       let bad = [];
       for (const [kind, k] of checks) {
-        await page.getByLabel(kind === 'push' ? 'Shove khi được fold tới' : 'Call vs shove').check();
+        await page.getByLabel(kind === 'push' ? 'Open shove (được fold tới)' : 'Gặp shove (call / fold)').check();
         await openers(page).nth(k).click();
         const got = await cellTexts(page);
         const exp = expected(key, kind, k);
@@ -86,18 +86,18 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
       }
       const noCompute = (await computeBtn(page).count()) === 0 && /Chart có sẵn/.test(await page.locator('.nc-controls').textContent());
       rec(`shipped ${key}: ${+n - 1} openers, cells match JSON (UTG/SB shove, call vs BTN), no compute button`, bad.length === 0 && nOpen === +n - 1 && noCompute, bad.slice(0, 3).join('; ') + ` openers=${nOpen}`);
-      await page.getByLabel('Shove khi được fold tới').check();
+      await page.getByLabel('Open shove (được fold tới)').check();
     }
   }
   // 9-max opener labels
   await page.getByLabel('Số người ở bàn').selectOption('9');
   const lab9 = await openers(page).allTextContents();
   rec('9-max opener labels', lab9.join(',') === 'UTG,UTG+1,UTG+2,LJ,HJ,CO,BTN,SB', lab9.join(','));
-  await page.getByLabel('Call vs shove').check();
+  await page.getByLabel('Gặp shove (call / fold)').check();
   const lab9c = await openers(page).allTextContents();
   rec('call chart opener labels "Call vs X"', lab9c[0] === 'Call vs UTG' && lab9c[7] === 'Call vs SB' && lab9c.length === 8, lab9c.join(','));
-  rec('call chart title', /^BB call khi \S+ all-in/.test(await title(page)), await title(page));
-  await page.getByLabel('Shove khi được fold tới').check();
+  rec('call chart title', /^BB call vs \S+ shove/.test(await title(page)), await title(page));
+  await page.getByLabel('Open shove (được fold tới)').check();
 
   // ---- colours / legend / flagged ----
   await page.getByLabel('Ante').selectOption('none:0');
@@ -182,8 +182,8 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
   {
     await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
     const th = Date.now();
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
-    await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Solve') && document.querySelectorAll('.grid .cell').length >= 169, null, { timeout: 60000 });
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Giải') && document.querySelectorAll('.grid .cell').length >= 169, null, { timeout: 60000 });
     const huMs = Date.now() - th;
     await page.getByRole('button', { name: 'Nash chart', exact: true }).click();
     const still = await page.getByRole('status').filter({ hasText: /Stack \d+\/39/ }).count();
@@ -229,18 +229,18 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
   // ---- caller selector (P-6) ----
   await page.getByLabel('Số người ở bàn').selectOption('9');
   await page.getByLabel('Ante').selectOption('bb:1');
-  await page.getByLabel('Call vs shove').check();
+  await page.getByLabel('Gặp shove (call / fold)').check();
   await openers(page).nth(6).click();
   await page.getByLabel('Người call').selectOption({ label: 'SB' });
   const sbTitle = await title(page);
   const sbVals = await cellTexts(page);
   const expSb = (() => { const e = chartFile('9|bb|1').call[6][7]; return Array.from(e.v, (ch, h) => fmt(ALPHABET.indexOf(ch) * 0.5) + (e.i && e.i[h] ? '*' : '')); })();
-  rec('caller selector: SB call vs BTN matches the JSON', /^SB call khi BTN all-in/.test(sbTitle) && sbVals.every(([, v], h) => v === expSb[h]), sbTitle);
+  rec('caller selector: SB call vs BTN matches the JSON', /^SB call vs BTN shove/.test(sbTitle) && sbVals.every(([, v], h) => v === expSb[h]), sbTitle);
   await openers(page).nth(5).click();
   await page.getByLabel('Người call').selectOption({ label: 'BTN' });
-  rec('caller selector: BTN call vs CO', /^BTN call khi CO all-in/.test(await title(page)), await title(page));
+  rec('caller selector: BTN call vs CO', /^BTN call vs CO shove/.test(await title(page)), await title(page));
   await page.getByLabel('Người call').selectOption({ label: 'BB' });
-  await page.getByLabel('Shove khi được fold tới').check();
+  await page.getByLabel('Open shove (được fold tới)').check();
 
   // ---- compute in flight + leave the view; regression on other views ----
   await page.getByLabel('Số người ở bàn').selectOption('6');
@@ -258,8 +258,8 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
 
   // HU view and multi view still work
   await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
-  await page.getByRole('button', { name: 'Solve', exact: true }).click();
-  await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Solve'), null, { timeout: 120000 });
+  await page.getByRole('button', { name: 'Giải', exact: true }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Giải'), null, { timeout: 120000 });
   rec('HU view still solves', (await page.locator('.grid .cell').count()) >= 169);
 
   rec('desktop: no pageerror / console errors', errors.length === 0, errors.join(' | '));
@@ -273,7 +273,7 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
     await p.locator('.panel p.error').waitFor({ timeout: 15000 }).catch(() => {});
     const e1 = await p.locator('.panel p.error').allTextContents();
     rec('chunk load failure: Vietnamese error shown', e1.length === 1 && /Không tải được/.test(e1[0]), e1.join(' | '));
-    rec('chunk load failure: error text does not point to a non-existent "Solve" button', !(/Solve/.test(e1[0] || '') && (await p.getByRole('button', { name: 'Solve', exact: true }).count()) === 0), e1[0]);
+    rec('chunk load failure: error text does not point to a non-existent "Giải" button', !(/"Giải"/.test(e1[0] || '') && (await p.getByRole('button', { name: 'Giải', exact: true }).count()) === 0), e1[0]);
     rec('chunk load failure: "Tải lại chart" button offered and named in the text (T-1 / T-2)', (await p.getByRole('button', { name: 'Tải lại chart' }).count()) === 1 && /Tải lại chart/.test(e1[0] || ''), e1[0]);
     block = false;
     await p.getByRole('button', { name: 'Tải lại chart' }).click();

@@ -15,7 +15,7 @@ const rec = (name, pass, detail = '') => {
   const tag = pass === 'info' ? 'INFO' : pass ? 'PASS' : 'FAIL';
   console.log(`${tag}  ${name}${detail ? '  -- ' + String(detail).slice(0, 300) : ''}`);
 };
-const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'];
+const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM'];
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name), fullPage: false }); };
 
 async function newPage(browser, opts = {}) {
@@ -294,7 +294,7 @@ async function colours(browser) {
   // Call node: switch to Tự chọn with call only.
   await page.getByLabel('Độ khó').selectOption('custom');
   await page.locator('.dr-config summary').click();
-  const callBox = page.getByLabel(/call vs shove/i).first();
+  const callBox = page.getByLabel(/Gặp shove/).first();
   const openBox = page.getByLabel(/open shove/i).first();
   if (await callBox.count() && await openBox.count()) {
     if (!(await callBox.isChecked())) await callBox.check();
@@ -311,7 +311,7 @@ async function colours(browser) {
     await page.waitForSelector('.dr-grid .grid');
     const cg = await fills(page, '.dr-grid .grid .fill');
     rec('COL: drill mini grid (call node) fill = --act-call', cg.length === 1 && cg[0] === CALL, cg.join());
-  } else rec('COL: call-node checkbox labels not found', false, 'getByLabel(/call vs shove/) / (/open shove/)');
+  } else rec('COL: call-node checkbox labels not found', false, 'getByLabel(/Gặp shove/) / (/open shove/)');
   await ctx.close();
   ({ ctx, page } = await newPage(browser, { viewport: { width: 1280, height: 800 } }));
   // Ranges (B-67: the editor starts empty, so paint one cell first).
@@ -325,7 +325,7 @@ async function colours(browser) {
   const pfBtn = page.getByRole('button', { name: 'Push/fold ≤ 20bb', exact: true });
   if (await pfBtn.count()) await pfBtn.click();
   const solve = async () => {
-    const s = page.getByRole('button', { name: 'Solve', exact: true });
+    const s = page.getByRole('button', { name: 'Giải', exact: true });
     await page.waitForTimeout(300);
     if (await s.count()) await s.click({ timeout: 3000 }).catch(() => {});
     await page.waitForSelector('.st-grid .st-cell', { timeout: T });
@@ -338,7 +338,7 @@ async function colours(browser) {
   await page.waitForSelector('.st-villain .grid .fill');
   let vg = await fills(page, '.st-villain .grid .fill');
   rec('COL: Study villain grid (open node → villain calls) = --act-call', vg.length === 1 && vg[0] === CALL, vg.join());
-  await page.getByText('Facing shove (call / fold)').click();
+  await page.getByText('Gặp shove (call / fold)').click();
   await solve();
   sg = await fills(page, '.st-grid:not(.st-diff) .st-cell');
   rec('COL: Study call grid uses only --act-call / --act-fold', sg.every((c) => c === CALL || c === FOLD) && sg.includes(CALL), sg.join(' '));
@@ -349,14 +349,14 @@ async function colours(browser) {
   const tie = await page.locator('.st-tie').first().count() ? await css(page.locator('.st-tie').first(), 'backgroundImage') : 'none';
   rec('COL: .st-tie hatch uses --act-fold', /rgb\(43, 54, 66\)/.test(tie) || tie === 'none', tie.slice(0, 120));
   // Push/Fold multi + HU.
-  await tab(page, 'Push/Fold 8–9 người');
-  await page.getByRole('button', { name: 'Solve', exact: true }).click();
+  await tab(page, 'Push/Fold');
+  await page.getByRole('button', { name: 'Giải', exact: true }).click();
   await page.waitForSelector('.pf-shove + .grid .fill', { timeout: T });
   const ms = await fills(page, '.pf-shove + .grid .fill');
   const mc = await fills(page, '.pf-call + .grid .fill');
   rec('COL: Push/Fold multi shove = --act-allin, call = --act-call', ms.length === 1 && ms[0] === ALLIN && mc.length === 1 && mc[0] === CALL, `${ms} / ${mc}`);
   await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
-  await page.getByRole('button', { name: 'Solve', exact: true }).click();
+  await page.getByRole('button', { name: 'Giải', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.grid').length >= 2, null, { timeout: T });
   const hu = await page.locator('.grid').evaluateAll((gs) => gs.map((g) => [...new Set(Array.from(g.querySelectorAll('.fill')).map((f) => getComputedStyle(f).backgroundColor))].join()));
   rec('COL: HU push = --act-allin, call = --act-call', hu[0] === ALLIN && hu[1] === CALL, hu.join(' / '));
@@ -465,7 +465,7 @@ async function contrasts(browser) {
   rec('CONTRAST: Equity input border vs panel ≥ 3', ib >= 3, ib.toFixed(2));
   // Study: st-hand / st-freq on their pill over the fills.
   await tab(page, 'Study');
-  const s = page.getByRole('button', { name: 'Solve', exact: true });
+  const s = page.getByRole('button', { name: 'Giải', exact: true });
   if (await s.count()) await s.click();
   await page.waitForSelector('.st-grid .st-cell', { timeout: T });
   const st = await page.locator('.st-grid .st-cell .st-hand').evaluateAll((els) => {
@@ -500,11 +500,11 @@ async function regressions(browser) {
     await tab(page, 'Ranges');
     const ta = page.locator('textarea');
     await ta.fill('QQ+, AKs, A5s:0.5');
-    await page.getByRole('button', { name: 'Import' }).click();
-    await page.getByRole('button', { name: 'Export' }).click();
+    await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
+    await page.getByRole('button', { name: 'Lưới → text', exact: true }).click();
     const exp = await ta.inputValue();
     await ta.fill('AKx');
-    await page.getByRole('button', { name: 'Import' }).click();
+    await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
     const err = await page.locator('p.error').textContent().catch(() => '');
     rec(`REG ${W}: Ranges import/export round trip + Vietnamese error`, /\bQQ\b/.test(exp) && /\bKK\b/.test(exp) && /A5s:0\.50?\b/.test(exp) && /^Không đọc được: AKx$/.test(err), `${exp} | ${err}`);
     // ICM hero switch via the merged radio.

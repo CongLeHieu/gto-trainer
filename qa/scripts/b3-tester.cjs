@@ -8,7 +8,7 @@ const rec = (name, pass, detail = '') => {
   results.push({ name, pass, detail });
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`);
 };
-const TAB = 'Push/Fold 8–9 người';
+const TAB = 'Push/Fold';
 
 async function newPage(browser, opts = {}) {
   const ctx = await browser.newContext(opts);
@@ -21,11 +21,11 @@ async function newPage(browser, opts = {}) {
   return { ctx, page, errors };
 }
 const tab = (page, name) => page.locator('nav button', { hasText: name }).first().click();
-const solveBtn = (page) => page.getByRole('button', { name: /^(Solve|Đang giải…)$/ });
+const solveBtn = (page) => page.getByRole('button', { name: /^(Giải|Đang giải…)$/ });
 async function solve(page, timeout = 180000) {
   const t = Date.now();
-  await page.getByRole('button', { name: 'Solve', exact: true }).click();
-  await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /^(Solve|Đang giải…)$/.test(x.textContent)); return b && b.textContent === 'Solve'; }, null, { timeout });
+  await page.getByRole('button', { name: 'Giải', exact: true }).click();
+  await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /^(Giải|Đang giải…)$/.test(x.textContent)); return b && b.textContent === 'Giải'; }, null, { timeout });
   await page.waitForTimeout(50);
   return Date.now() - t;
 }
@@ -126,10 +126,10 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   const after = await page.locator('#pf-uniform').inputValue();
   rec('keyboard: ArrowRight on slider steps 0.5bb', after === '10.5', after);
   await page.keyboard.press('ArrowLeft');
-  const solveB = page.getByRole('button', { name: 'Solve', exact: true });
+  const solveB = page.getByRole('button', { name: 'Giải', exact: true });
   await solveB.focus();
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Solve'));
+  await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Giải'));
   rec('keyboard: Enter on Solve works (no stale)', !(await stale(page)));
   await grp.getByRole('button', { name: 'BTN', exact: true }).focus();
   await page.keyboard.press('Space');
@@ -162,9 +162,9 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   await solve(page);
   const hu2 = await rows(page);
   await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
-  await page.getByRole('button', { name: 'Solve', exact: true }).click();
+  await page.getByRole('button', { name: 'Giải', exact: true }).click();
   await page.waitForSelector('h3');
-  await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Solve'), null, { timeout: 120000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Giải'), null, { timeout: 120000 });
   const huH = await page.locator('h3').allTextContents();
   const huPush = parseFloat(huH[0].match(/— ([\d.]+)%/)[1]);
   rec('HU via multi (no ante, 10bb) ≈ HU solver shove % (±1)', Math.abs(parseFloat(hu2[0][3]) - huPush) < 1, `multi ${hu2[0][3]} vs HU ${huPush}%`);
@@ -214,7 +214,7 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   const errsBig = await settings(page, async (d) => { await field(d, 'Ghế button').fill('1'); await field(d, 'Stack từng ghế').fill('8, 150, 12'); });
   rec('settings accept 150bb seat (settings max 1000)', errsBig.length === 0, errsBig.join(' | '));
   const e150 = await errTexts(page);
-  rec('150bb seat: solver error shown + Solve disabled', e150.some((e) => /không quá 100bb/.test(e)) && await page.getByRole('button', { name: 'Solve', exact: true }).isDisabled(), e150.join(' | '));
+  rec('150bb seat: solver error shown + Solve disabled', e150.some((e) => /không quá 100bb/.test(e)) && await page.getByRole('button', { name: 'Giải', exact: true }).isDisabled(), e150.join(' | '));
   // Fewer seats than 3 -> button input
   await settings(page, async (d) => { await field(d, 'Stack từng ghế').fill('0.5, 3, 1'); });
   await solve(page);
@@ -239,9 +239,9 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   await page.getByLabel('Mô hình EV').selectOption('icm');
   const errsPL = await settings(page, async (d) => { await field(d, 'Số người còn lại').fill('5'); });
   const ePL = await errTexts(page);
-  rec('ICM players left 5 < 9 seats: error + Solve disabled (or settings refuse)', errsPL.length > 0 || (ePL.some((e) => /Số người còn lại/.test(e)) && await page.getByRole('button', { name: 'Solve', exact: true }).isDisabled()), (errsPL.join('|') || ePL.join(' | ')));
+  rec('ICM players left 5 < 9 seats: error + Solve disabled (or settings refuse)', errsPL.length > 0 || (ePL.some((e) => /Số người còn lại/.test(e)) && await page.getByRole('button', { name: 'Giải', exact: true }).isDisabled()), (errsPL.join('|') || ePL.join(' | ')));
   await page.getByLabel('Mô hình EV').selectOption('chipEV');
-  rec('chipEV ignores players-left error', !(await page.getByRole('button', { name: 'Solve', exact: true }).isDisabled()));
+  rec('chipEV ignores players-left error', !(await page.getByRole('button', { name: 'Giải', exact: true }).isDisabled()));
 
   // Settle settings back to defaults
   await settings(page, async (d) => { await d.getByRole('button', { name: /Mặc định/ }).click(); });
@@ -251,11 +251,11 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   {
     await page.getByLabel('Mô hình EV').selectOption('icm');
     await setSlider(page, 7.5);
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     const busyTxt = await solveBtn(page).textContent();
     const disabled = await solveBtn(page).isDisabled();
     await setSlider(page, 8);
-    await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Solve'), null, { timeout: 300000 });
+    await page.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Giải'), null, { timeout: 300000 });
     rec('busy: button "Đang giải…" disabled; settings change mid-solve -> stale', busyTxt === 'Đang giải…' && disabled && await stale(page), `${busyTxt}, disabled=${disabled}`);
     await page.getByLabel('Mô hình EV').selectOption('chipEV');
   }
@@ -267,8 +267,8 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
     await ctx.route(/equity-matrix-.*\.js/, (route) => (blocked ? route.abort() : route.continue()));
     await tab(p2, TAB);
     await p2.waitForSelector('#pf-uniform');
-    await p2.getByRole('button', { name: 'Solve', exact: true }).click();
-    await p2.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Solve'), null, { timeout: 60000 });
+    await p2.getByRole('button', { name: 'Giải', exact: true }).click();
+    await p2.waitForFunction(() => [...document.querySelectorAll('button.primary')].some((x) => x.textContent === 'Giải'), null, { timeout: 60000 });
     const we = await p2.locator('.panel p.error').allTextContents();
     rec('worker error (matrix chunk blocked): error message, button re-enabled', we.length > 0, we.join(' | '));
     blocked = false;

@@ -26,9 +26,9 @@ const heroSel = (page) => page.getByLabel('Vị trí hero');
 const parsePct = (aria) => { const m = aria.match(/(\d+)%/); return m ? +m[1] : NaN; };
 
 async function pushFoldRows(page) {
-  await tab(page, 'Push/Fold 8–9 người');
-  await page.getByRole('button', { name: 'Solve', exact: true }).click();
-  await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /Solve|Đang/.test(x.textContent)); return b && b.textContent === 'Solve'; }, null, { timeout: 120000 });
+  await tab(page, 'Push/Fold');
+  await page.getByRole('button', { name: 'Giải', exact: true }).click();
+  await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /Giải|Đang/.test(x.textContent)); return b && b.textContent === 'Giải'; }, null, { timeout: 120000 });
   await page.waitForSelector('.pf-summary');
   const rows = await page.locator('.pf-table tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent).join('|')));
   return { rows, summary: await page.locator('.pf-summary').textContent() };
@@ -79,7 +79,7 @@ async function pushFoldRows(page) {
     await idle(page);
     const pko = page.getByRole('checkbox', { name: /Tính bounty/ });
     if (!(await pko.isChecked())) await pko.check();
-    await page.getByRole('radio', { name: /Facing shove/ }).check();
+    await page.getByRole('radio', { name: /Gặp shove/ }).check();
     await heroSel(page).selectOption({ label: 'BB' });
     await page.getByLabel('Người shove').selectOption({ label: 'BTN' });
     await idle(page);
@@ -123,7 +123,7 @@ async function pushFoldRows(page) {
     // ---- ICM compare at a call node (bubble), chipEV→ICM break-even primary line, BF/RP secondary ----
     await settings(page, async (d) => { await field(d, 'Giai đoạn').selectOption({ label: 'Bubble' }); });
     if (await pko.isChecked()) await pko.uncheck();
-    await page.getByRole('radio', { name: /Facing shove/ }).check();
+    await page.getByRole('radio', { name: /Gặp shove/ }).check();
     await heroSel(page).selectOption({ label: 'BB' });
     await page.getByLabel('Người shove').selectOption({ label: 'SB' });
     await idle(page);

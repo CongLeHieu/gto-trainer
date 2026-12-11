@@ -75,7 +75,7 @@ const fbHand = async (page) => (await page.locator('.dr-feedback').textContent()
   rec('report sections', ['Theo giai đoạn', 'Theo loại tình huống', 'Theo vị trí', 'Theo stack hiệu dụng', 'Theo cấp độ', 'lỗi nặng nhất'].every((t) => rep.includes(t)));
   const firstWorst = await page.locator('.dr-worst tbody tr').first().locator('td').allTextContents();
   // QA T-A P-9 (fixer): Vietnamese action words, the poker term in brackets.
-  rec('worst list: the forced mistake is listed (hand, bỏ (fold) → tất tay (shove))', firstWorst[1] === mistake?.hand && /bỏ \(fold\) → tất tay \(shove\)/.test(firstWorst[6]), firstWorst.join(' | '));
+  rec('worst list: the forced mistake is listed (hand, fold → shove)', firstWorst[1] === mistake?.hand && /fold → shove/.test(firstWorst[6]), firstWorst.join(' | '));
   rec('per level: Cấp 1 group', /Cấp 1/.test(await page.locator('.dr-report table').nth(4).textContent()));
   // Keyboard: the report does not steal S / F / Space (focus is on the report heading, not a control).
   await page.keyboard.press('Space');

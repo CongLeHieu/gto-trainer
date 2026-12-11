@@ -27,7 +27,7 @@ async function open(browser, { viewport = { width: 1280, height: 1000 }, route, 
   page.on('console', (m) => { if (m.type() === 'error' && !allowErrors) errors.push('console: ' + m.text()); });
   await page.goto(BASE);
   await page.locator('nav button', { hasText: 'Study' }).click();
-  await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+  await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
   return { ctx, page, grid };
 }
 

@@ -8,7 +8,7 @@ const BASE = process.argv[2] || 'http://localhost:4173/';
   const page = await ctx.newPage();
   await page.goto(BASE);
   await page.locator('nav button', { hasText: 'Study' }).click();
-  await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+  await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
   await page.locator('button.settings-btn').click();
   const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
   await d.locator('label.field', { hasText: 'Số ghế mỗi bàn' }).locator('select').selectOption('9');

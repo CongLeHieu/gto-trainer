@@ -195,7 +195,7 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   const snap = async () => JSON.stringify([await page.getByLabel('Đơn vị stack').inputValue(), await page.getByLabel('Số chip của 1bb').inputValue(), await left.inputValue(),
     await page.getByLabel('Phân bố stack ngoài bàn').inputValue(), await page.getByLabel('Ghế 2 là bạn').isChecked(), await page.getByLabel('Stack ghế 1').inputValue(), await rows.count(), await evPct()]);
   const before = await snap();
-  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người']) { await tab(t); await page.waitForTimeout(150); }
+  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold']) { await tab(t); await page.waitForTimeout(150); }
   await tab('ICM');
   await page.waitForSelector('.icm-table');
   await waitIcm();

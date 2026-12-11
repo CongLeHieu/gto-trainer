@@ -26,7 +26,7 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   await page.locator('nav button', { hasText: 'Study' }).click();
   await page.waitForSelector('.study-spot');
   await page.getByRole('radio', { name: /Stack từng ghế \(thiết lập giải\)/ }).check();
-  await page.getByRole('radio', { name: /Facing shove/ }).check();
+  await page.getByRole('radio', { name: /Gặp shove/ }).check();
   await page.getByLabel('Vị trí hero').selectOption('settings');
   await page.waitForTimeout(3000);
   console.log('title call:', await page.locator('h3.st-title').textContent(), '| radio per-seat checked', await page.getByRole('radio', { name: /Stack từng ghế/ }).isChecked());
@@ -37,7 +37,7 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   console.log('title open BTN 6bb:', await page.locator('h3.st-title').textContent(), '|', await page.getByLabel('Vị trí hero').locator('option[value=settings]').textContent());
   // hero = SB (seat 2, 30bb), BB seat 3 30bb, opener BTN 6bb: call node
   await drawer(async (d) => { await fld(d, 'Ghế của bạn (hero)').fill('3'); });
-  await page.getByRole('radio', { name: /Facing shove/ }).check();
+  await page.getByRole('radio', { name: /Gặp shove/ }).check();
   await page.waitForTimeout(3000);
   console.log('title call BB vs opener:', await page.locator('h3.st-title').textContent(), '|', await page.getByLabel('Vị trí hero').locator('option[value=settings]').textContent());
   const openers = await page.getByLabel(/Người shove|Opener|shove/).first().locator('option').allTextContents().catch(() => []);

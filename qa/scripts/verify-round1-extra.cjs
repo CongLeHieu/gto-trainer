@@ -41,7 +41,7 @@ const rec = (n, p, d = '') => { if (!p) fails++; console.log(`${p ? 'PASS' : 'FA
   // Ranges: textarea typing of 'r' must not answer a drill (trainer unmounted anyway); Ctrl+R not hijacked
   // Mobile viewport renders all tabs without horizontal overflow errors
   await page.setViewportSize({ width: 375, height: 800 });
-  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người']) {
+  for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold']) {
     await tab(t);
     const ow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     rec(`mobile 375px: ${t} no horizontal overflow`, ow <= 1, `overflow ${ow}px`);

@@ -24,7 +24,7 @@ async function open(browser, { viewport = { width: 1280, height: 1000 }, route, 
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); if (m.type() === 'warning') warns.push(m.text()); });
   await page.goto(BASE);
   await page.locator('nav button', { hasText: 'Study' }).click();
-  await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+  await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
   return { ctx, page, grid, errors, warns };
 }
 
@@ -208,7 +208,7 @@ const want = (s) => !ONLY || ONLY.includes(s);
     await page.getByRole('button', { name: 'Huỷ' }).waitFor({ timeout: 10000 });
     await page.getByRole('button', { name: 'Huỷ' }).click();
     await page.waitForTimeout(300);
-    const afterCancel = { solveBtn: await page.getByRole('button', { name: 'Solve', exact: true }).count(), st: await status(page) };
+    const afterCancel = { solveBtn: await page.getByRole('button', { name: 'Giải', exact: true }).count(), st: await status(page) };
     rec('Huỷ on 33bb: status cleared and a Solve button offered', afterCancel.solveBtn === 1 && afterCancel.st === '', JSON.stringify(afterCancel));
     await quick(page, 40).click();
     await idle(page);
@@ -238,7 +238,7 @@ const want = (s) => !ONLY || ONLY.includes(s);
     const { ctx, page } = await open(browser, { route });
     await page.waitForTimeout(8000);
     const st = await status(page);
-    rec('hanging fetch (8 s): status and cancel control', true, `status "${st}", Huỷ buttons ${await page.getByRole('button', { name: 'Huỷ' }).count()}, Solve buttons ${await page.getByRole('button', { name: 'Solve', exact: true }).count()}, results ${await page.locator('.pfs-results').count()}`);
+    rec('hanging fetch (8 s): status and cancel control', true, `status "${st}", Huỷ buttons ${await page.getByRole('button', { name: 'Huỷ' }).count()}, Solve buttons ${await page.getByRole('button', { name: 'Giải', exact: true }).count()}, results ${await page.locator('.pfs-results').count()}`);
     await quick(page, 40).click();
     await page.waitForTimeout(5000);
     rec('hanging fetch: switching to 40bb (another file) loads within 5 s', /— 40bb/.test(await title(page)) && (await status(page)) === '', `title "${await title(page)}", status "${await status(page)}"`);
@@ -391,7 +391,7 @@ const want = (s) => !ONLY || ONLY.includes(s);
     const n0 = grid.length;
     await page.waitForTimeout(1500);
     const afterPrefetch = grid.length;
-    for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM', 'Study']) {
+    for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Study']) {
       await page.locator('nav button', { hasText: t }).first().click();
       await page.waitForTimeout(700);
     }
@@ -407,7 +407,7 @@ const want = (s) => !ONLY || ONLY.includes(s);
     p2.on('pageerror', (e) => e2.push(e.message));
     p2.on('console', (m) => { if (m.type() === 'error') e2.push(m.text()); });
     await p2.goto(BASE);
-    for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM']) { await p2.locator('nav button', { hasText: t }).first().click(); await p2.waitForTimeout(700); }
+    for (const t of ['Trainer', 'Ranges', 'Equity', 'Push/Fold', 'ICM']) { await p2.locator('nav button', { hasText: t }).first().click(); await p2.waitForTimeout(700); }
     await p2.locator('nav button', { hasText: 'Study' }).click();
     await p2.waitForTimeout(2000);
     rec('fresh load: no /preflop/ fetch before opening Preflop Study', g2.length === 0, g2.join(', '));

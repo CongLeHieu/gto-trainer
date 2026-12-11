@@ -18,7 +18,7 @@ const rec = (name, pass, detail = '') => {
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + String(detail).slice(0, 240) : ''}`);
 };
 const skip = (name, why) => console.log(`SKIP  ${name}  -- ${why}`);
-const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'];
+const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM'];
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 
@@ -157,7 +157,7 @@ async function desktop(browser) {
   }
 
   // 7. Nash chart placeholder (AC 27)
-  await tab(page, 'Push/Fold 8–9 người');
+  await tab(page, 'Push/Fold');
   await page.getByRole('button', { name: 'Nash chart', exact: true }).click();
   await page.waitForSelector('.nc-grid', { timeout: 30000 });
   rec('B-74: shipped setup (BB ante 1bb): chart, no placeholder', (await page.locator('.nc-placeholder').count()) === 0);
@@ -236,7 +236,7 @@ async function preflop(browser) {
   const open = async () => {
     const { ctx, page } = await newPage(browser, DESKTOP);
     await tab(page, 'Study');
-    await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+    await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 30000 });
     await pfIdle(page);
     return { ctx, page };
@@ -251,9 +251,9 @@ async function preflop(browser) {
   rec('B-63: then "Gặp open raise" → BB vs BTN open 2bb — 25bb', /^BB vs BTN open 2bb — 25bb/.test(await title(page)), await title(page));
   rec('B-63: hero select shows BB, note "UTG không gặp open → BB"', (await page.getByLabel('Vị trí hero').locator('option:checked').textContent()) === 'BB'
     && (await note.count()) === 1 && (await note.textContent()) === 'UTG không gặp open → BB', (await note.count()) ? await note.textContent() : 'no note');
-  await page.getByRole('radio', { name: 'Gặp open all-in' }).check();
+  await page.getByRole('radio', { name: 'Gặp shove' }).check();
   await pfIdle(page);
-  rec('B-63: then "Gặp open all-in" → BB vs SB all-in, no "tình huống hiếm" notice', /^BB vs SB all-in — 25bb/.test(await title(page))
+  rec('B-63: then "Gặp shove" → BB vs SB shove, no "tình huống hiếm" notice', /^BB vs SB shove — 25bb/.test(await title(page))
     && (await page.locator('.st-rare').count()) === 0 && (await page.locator('.pf-grid .pf-cell').count()) === 169, await title(page));
   rec('P-6: footer "khi fold tới SB"', /\/ khi fold tới SB /.test(await page.locator('.pf-footer').textContent()), await page.locator('.pf-footer').textContent());
   await ctx.close();

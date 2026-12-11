@@ -73,7 +73,7 @@ async function u1Table(browser) {
   const plan = await page.locator('.dr-table-plan').textContent();
   rec('1: plan preview lists 4 "quá sâu" seats', (plan.match(/quá sâu/g) || []).length === 4, plan.slice(0, 300));
   rec('1: plan preview "Sẽ drill: call vs UTG+1 (19bb), …"', /Sẽ drill: call vs UTG\+1 \(19bb\); call vs HJ \(15bb\); call vs BTN \(12bb\)/.test(plan));
-  rec('1: honest notes (deep seats approximate, static stacks)', /xấp xỉ/.test(plan) && /Stack không đổi giữa các ván/.test(plan));
+  rec('1: honest notes (deep seats approximate, static stacks)', /mô hình push\/fold/.test(plan) && /Stack không đổi giữa các ván/.test(plan));
   rec('1: hidden random-only controls (Giai đoạn, Số ghế, stack range)', (await page.getByLabel('Giai đoạn', { exact: true }).count()) === 0
     && (await page.getByLabel('Số ghế').count()) === 0 && (await page.getByLabel('Stack nhỏ nhất').count()) === 0);
   rec('1: Độ khó disabled with the Tự chọn title', (await page.getByLabel('Độ khó').isDisabled())
@@ -224,7 +224,7 @@ async function satellite(browser) {
 
 async function pko(browser) {
   const { ctx, page } = await newPage(browser, { viewport: { width: 1280, height: 800 } });
-  await tab(page, 'Push/Fold 8–9 người');
+  await tab(page, 'Push/Fold');
   const box = page.getByLabel('Tính bounty PKO');
   await box.waitFor();
   rec('6: Push/Fold uniform: Tính bounty disabled with its title', (await box.isDisabled()) && !(await box.isChecked())

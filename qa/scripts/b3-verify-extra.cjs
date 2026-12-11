@@ -3,7 +3,7 @@
 const { chromium } = require('playwright');
 const fx = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
 const BASE = process.argv[3] || 'http://localhost:4173/';
-const TAB = 'Push/Fold 8–9 người';
+const TAB = 'Push/Fold';
 const results = [];
 const rec = (n, p, d = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${d ? ' — ' + d : ''}`); };
 async function open(browser, settings, vp) {
@@ -36,7 +36,7 @@ async function open(browser, settings, vp) {
     const setDis = await page.getByRole('radio', { name: /Stack từng ghế/ }).isDisabled();
     rec('stacks removed -> uniform selected, settings radio disabled', uni && setDis, `uniform=${uni} disabled=${setDis}`);
     rec('stacks removed -> PKO off', !(await box.isChecked()));
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.locator('.pf-summary').waitFor({ timeout: 120000 });
     const s = await page.locator('.pf-summary').textContent();
     rec('solve after stack removal uses uniform stacks', /mỗi người/.test(s), s.slice(0, 120));
@@ -50,24 +50,24 @@ async function open(browser, settings, vp) {
     const { ctx, page, errors } = await open(browser, fx.bub);
     // Cancel then fresh solve: no stale result, new solve completes.
     await page.getByRole('radio', { name: /ICM/ }).first().check().catch(() => {});
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.getByRole('button', { name: 'Huỷ' }).click();
     await page.waitForTimeout(3000);
     rec('after Huỷ + 3s: no late result appears', (await page.locator('.pf-results').count()) === 0);
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.locator('.pf-summary').waitFor({ timeout: 120000 });
     rec('fresh solve after Huỷ completes', true);
     // HU solve survives toggle + tab switch.
     await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.getByRole('button', { name: /Nhiều người/ }).click();
     await page.locator('nav button', { hasText: 'Ranges' }).first().click();
     await page.waitForTimeout(200);
     await page.locator('nav button', { hasText: TAB }).first().click();
     rec('multi result kept after HU toggle + tab switch', (await page.locator('.pf-summary').count()) === 1);
     await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
-    await page.getByRole('button', { name: 'Solve', exact: true }).waitFor();
-    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Solve' && !b.disabled), null, { timeout: 60000 });
+    await page.getByRole('button', { name: 'Giải', exact: true }).waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Giải' && !b.disabled), null, { timeout: 60000 });
     const huTxt = await page.locator('main').innerText();
     rec('HU solve started before toggle shows its result', /SB|BB/.test(huTxt) && (await page.locator('.two-col').count()) > 0);
     rec('no errors (bubble)', errors.length === 0, errors.join(' | '));
@@ -76,7 +76,7 @@ async function open(browser, settings, vp) {
   {
     const { ctx, page, errors } = await open(browser, fx.pko, { width: 390, height: 844 });
     await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.locator('.pf-summary').waitFor({ timeout: 120000 });
     const ov = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     rec('mobile 390: no horizontal page overflow', ov <= 1, `overflow ${ov}px`);

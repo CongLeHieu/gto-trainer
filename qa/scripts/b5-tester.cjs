@@ -75,7 +75,7 @@ const setSlider = (page, v) => page.locator('#st-uniform').evaluate((el, v) => {
     rec('open shove from every position: titles + range widens UTG→SB', seq.every((x, i) => i === 0 || x >= seq[i - 1] - 0.5) && seq[6] > seq[0], JSON.stringify(openPct));
 
     // facing shove from each position
-    await page.getByRole('radio', { name: /Facing shove/ }).check();
+    await page.getByRole('radio', { name: /Gặp shove/ }).check();
     await idle(page);
     rec('switch to facing shove keeps the hero seat (SB)', /^SB call vs/.test(await title(page)), await title(page));
     await heroSel(page).selectOption({ label: 'BB' });
@@ -169,7 +169,7 @@ const setSlider = (page, v) => page.locator('#st-uniform').evaluate((el, v) => {
     rec('1bb SB open: solves, no crash', /— 1bb/.test(t1), `${t1} | ${s1.slice(0, 80)}`);
     rec('SB open range at 3bb wider than at 10bb', pct3 >= openPct.SB, `3bb ${pct3} vs 10bb ${openPct.SB}`);
     // forced call: BB at 1bb (blind already all-in)
-    await page.getByRole('radio', { name: /Facing shove/ }).check();
+    await page.getByRole('radio', { name: /Gặp shove/ }).check();
     await heroSel(page).selectOption({ label: 'BB' });
     await openerSel(page).selectOption({ label: 'SB' });
     await idle(page);
@@ -189,14 +189,14 @@ const setSlider = (page, v) => page.locator('#st-uniform').evaluate((el, v) => {
     await page.waitForTimeout(800);
     const afterCancel = {
       status: await page.locator('.study-spot [role=status]').count(),
-      solveBtn: await page.getByRole('button', { name: 'Solve', exact: true }).count(),
+      solveBtn: await page.getByRole('button', { name: 'Giải', exact: true }).count(),
       stale: await page.locator('.study-results .warn').count(),
     };
     rec('Huỷ: stops the solve, Solve button shown, previous result kept as stale, not auto-restarted', afterCancel.status === 0 && afterCancel.solveBtn === 1 && afterCancel.stale === 1, JSON.stringify(afterCancel));
     await page.waitForTimeout(1500);
     rec('Huỷ: still not restarted after 1.5s', (await page.locator('.study-spot [role=status]').count()) === 0);
     const t0 = Date.now();
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await idle(page);
     const icmMs = Date.now() - t0;
     const subs = await page.locator('h3.st-sub').allTextContents();
@@ -224,7 +224,7 @@ const setSlider = (page, v) => page.locator('#st-uniform').evaluate((el, v) => {
     await settings(page, async (d) => { await field(d, 'Số người còn lại').fill('5'); });
     await page.waitForTimeout(500);
     const e1 = await errs(page);
-    rec('ICM with players left < table: error shown, no Solve button, stale result flagged', /Số người còn lại \(5\)/.test(e1) && (await page.getByRole('button', { name: 'Solve', exact: true }).count()) === 0 && (await page.locator('.study-results .warn').count()) === 1, e1);
+    rec('ICM with players left < table: error shown, no Solve button, stale result flagged', /Số người còn lại \(5\)/.test(e1) && (await page.getByRole('button', { name: 'Giải', exact: true }).count()) === 0 && (await page.locator('.study-results .warn').count()) === 1, e1);
     await settings(page, async (d) => { await d.getByRole('button', { name: /Mặc định/ }).click(); });
     await page.getByLabel('Mô hình EV').selectOption('chipEV');
     await idle(page);
@@ -237,7 +237,7 @@ const setSlider = (page, v) => page.locator('#st-uniform').evaluate((el, v) => {
       rec(`table ${size}: hero options + solves`, o === expect && (await page.locator('.st-grid .st-cell').count()) === 169, `${o} | ${await title(page)}`);
     }
     // HU facing shove
-    await page.getByRole('radio', { name: /Facing shove/ }).check();
+    await page.getByRole('radio', { name: /Gặp shove/ }).check();
     await idle(page);
     rec('HU: BB call vs SB', /^BB call vs SB shove — /.test(await title(page)), await title(page));
     await page.getByRole('radio', { name: /Open shove/ }).check();
@@ -315,7 +315,7 @@ const setSlider = (page, v) => page.locator('#st-uniform').evaluate((el, v) => {
     await setSlider(page, 13.5);
     await page.waitForTimeout(260);
     if (await page.getByRole('button', { name: 'Huỷ' }).count()) await page.getByRole('button', { name: 'Huỷ' }).click();
-    await page.getByRole('button', { name: 'Solve', exact: true }).click().catch(() => {});
+    await page.getByRole('button', { name: 'Giải', exact: true }).click().catch(() => {});
     await page.waitForFunction(() => !document.querySelector('.study-spot [role=status]'), null, { timeout: 120000 });
     const werr = await page.locator('.study-spot p.error').allTextContents();
     rec('worker chunk blocked: error message or solved (chunk already cached)', werr.length > 0 || /13.5bb/.test(await title(page)), werr.join(' | ') || await title(page));
