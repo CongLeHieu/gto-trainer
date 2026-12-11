@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { RangeGrid } from './RangeGrid';
-import { parseRange, rangePercent, rangeToString } from '../lib/hands';
+import { emptyRange, parseRange, rangePercent, rangeToString } from '../lib/hands';
 import { deleteRange, listRanges, saveRange, SavedRange } from '../lib/db';
 
 export function RangesTab({ user }: { user: User | null }) {
-  const [range, setRange] = useState<number[]>(() => new Array(169).fill(0));
+  const [range, setRange] = useState<number[]>(emptyRange);
   const [brush, setBrush] = useState(1);
   const [text, setText] = useState('');
   const [err, setErr] = useState('');
@@ -35,7 +35,7 @@ export function RangesTab({ user }: { user: User | null }) {
         <div className="row">
           <button onClick={() => { try { setRange(parseRange(text)); setErr(''); } catch (e) { setErr((e as Error).message); } }}>Import</button>
           <button onClick={() => setText(rangeToString(range))}>Export</button>
-          <button onClick={() => setRange(new Array(169).fill(0))}>Clear</button>
+          <button onClick={() => setRange(emptyRange())}>Clear</button>
         </div>
         {err && <p className="error">{err}</p>}
         <h3>Range đã lưu</h3>

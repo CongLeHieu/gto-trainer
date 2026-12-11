@@ -176,4 +176,8 @@ describe('B-65 edge', () => {
     const recs = [rec(11, 'blunder', Number.NaN), rec(12, 'best', 3), rec(13, 'mistake', 0.050001), rec(14, 'blunder', 2)];
     expect(sessionReport(recs).worst.map((r) => r.ev_loss_bb)).toEqual([2, 0.050001]);
   });
+  it('worst list: a loss of exactly EV_TIE_BB is listed (gradeOf grades it Inaccuracy, QA FIX-2 R-3); just below is not', () => {
+    const recs = [rec(15, 'inaccuracy', 0.05), rec(16, 'inaccuracy', 0.049999)];
+    expect(sessionReport(recs).worst.map((r) => r.ev_loss_bb)).toEqual([0.05]);
+  });
 });

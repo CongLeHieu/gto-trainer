@@ -194,7 +194,9 @@ const hits = async (page, re) => page.evaluate((src) => {
       await page.waitForTimeout(700);
       const st = await page.locator('.icm-status').textContent();
       info(`ICM tab ${n} left:`, st.slice(0, 160));
-      if (!ALL_SEATED.test(st)) rec(`C: ICM tab ${n} left (≤ 10 seats) shows the message`, false, st.slice(0, 160));
+      // QA FIX-2 T-2 (fixer): the message only for a valid players left (3 / 2 left < the seats at the table is an input error).
+      const invalid = (await page.locator('ul.settings-errors').count()) > 0;
+      if (ALL_SEATED.test(st) === invalid) rec(`C: ICM tab ${n} left (≤ 10 seats) shows the message iff the input is valid (invalid: ${invalid})`, false, st.slice(0, 160));
     }
     await ctx.close();
   }

@@ -98,6 +98,9 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
   // Typed field size not applied yet: invalid (reported below) or large and waiting for the typing to pause.
   const [fieldDraft, setFieldDraft] = useState<number | null>(null);
   const pasteTimer = useRef<number | undefined>(undefined);
+  // Custom table started from a long (> 1,000 rows) current table with an empty box: clearing the box after an edit goes
+  // back to it with the hint, not to an error (QA FIX-2 R-6a; B-16 AC 3).
+  const longStart = useRef<number[] | null>(null);
   const fieldTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => { window.clearTimeout(pasteTimer.current); window.clearTimeout(fieldTimer.current); }, []);
 
@@ -113,7 +116,12 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
   const set = (patch: Partial<TournamentSettings>) => edit((x) => ({ ...x, ...patch }));
 
   const parsePaste = (text: string) => {
-    if (!text.trim()) { setPasteMsg({ ok: false, text: PASTE_EMPTY }); return; }
+    if (!text.trim()) {
+      const base = longStart.current;
+      if (base) { setPasteMsg(null); edit((x) => (x.payouts === base ? x : withCustomPayouts(x, base))); }
+      else setPasteMsg({ ok: false, text: PASTE_EMPTY });
+      return;
+    }
     const r = parsePayoutTable(text);
     if ('error' in r) setPasteMsg({ ok: false, text: r.error });
     else {
@@ -251,9 +259,13 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
       <label className="field">Trả thưởng
         <select value={s.payoutPreset} onChange={(e) => {
           const preset = e.target.value as PayoutPresetId;
+          // A paste still waiting to be parsed must not switch the table back to custom (QA FIX-2 R-6b).
+          window.clearTimeout(pasteTimer.current);
           edit((x) => withPayoutPreset(x, preset));
           // Start a custom table from the current one (short tables only; long ones are pasted).
-          setPaste(preset === 'custom' && s.payouts.length <= 1000 ? payoutsToText(s.payouts) : '');
+          const long = preset === 'custom' && s.payouts.length > 1000;
+          longStart.current = long ? s.payouts : null;
+          setPaste(preset === 'custom' && !long ? payoutsToText(s.payouts) : '');
           setPasteMsg(null);
         }}>
           {(Object.keys(PAYOUT_LABELS) as PayoutPresetId[])
@@ -272,7 +284,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
           <textarea rows={4} value={paste} maxLength={MAX_PASTE_CHARS} placeholder={'1. 25%\n2. 15%\n3. 10%\n4-5. 7%\n…'} onChange={(e) => applyPaste(e.target.value)} />
           {pasteMsg && <span className={`small ${pasteMsg.ok ? 'ok' : 'error'}`}>{pasteMsg.text}</span>}
           {pasteMsg?.warning && <span className="small warn">{pasteMsg.warning}</span>}
-          {!pasteMsg && !paste && p.length > 0 && <span className="small muted">Đang dùng bảng hiện tại ({p.length} giải) — dán bảng mới để thay.</span>}
+          {!pasteMsg && !paste.trim() && p.length > 0 && <span className="small muted">Đang dùng bảng hiện tại ({p.length} giải) — dán bảng mới để thay.</span>}
         </label>
       )}
       {p.length > 0 && (

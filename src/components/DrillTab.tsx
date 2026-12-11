@@ -127,7 +127,7 @@ export const progressStore = moduleStore({ progress: null as [number, number] | 
  * History rows of `key` (the signed-in user id, '' signed out), loaded once per key and kept while the view is
  * unmounted. `local`: the signed-out list as read from localStorage (validated once; answers are appended to it).
  */
-export const historyStore = moduleStore({ key: null as string | null, rows: [] as DrillHistoryRow[], err: '' });
+export const historyStore = moduleStore({ key: null as string | null, rows: [] as DrillHistoryRow[], err: '', loading: false });
 let local: DrillRecord[] = [];
 
 /** Appends a signed-out answer to the local history (localStorage, and the history panel when it shows it). */
@@ -167,15 +167,15 @@ function loadHistory(uid: string | undefined) {
   if (historyStore.get().key === key) return;
   if (!uid) {
     local = parseLocalHistory(browserStore.getItem(LOCAL_KEY));
-    historyStore.set({ key, rows: local, err: '' });
+    historyStore.set({ key, rows: local, err: '', loading: false });
     return;
   }
-  historyStore.set({ key, rows: [], err: '' });
+  historyStore.set({ key, rows: [], err: '', loading: true });
   loadDrillDecisions().then(
     // Rows saved while loading are kept (QA B-6 R-4): they were prepended to the emptied list.
-    (r) => { if (historyStore.get().key === key) historyStore.set({ rows: mergeHistoryRows(r, historyStore.get().rows) }); },
+    (r) => { if (historyStore.get().key === key) historyStore.set({ rows: mergeHistoryRows(r, historyStore.get().rows), loading: false }); },
     // key reset: the next visit of the view loads again.
-    (e: Error) => { if (historyStore.get().key === key) historyStore.set({ key: null, err: `Không tải được lịch sử: ${e.message}` }); },
+    (e: Error) => { if (historyStore.get().key === key) historyStore.set({ key: null, err: `Không tải được lịch sử: ${e.message}`, loading: false }); },
   );
 }
 
@@ -316,7 +316,8 @@ export function DrillTab({ user }: { user: User | null }) {
           </p>
         </details>
         {banner && <p role="status" className="dr-level-banner small">{levelBanner(banner, (st.active?.config ?? draft).nodes)}</p>}
-        {errors.map((e) => <p key={e} className="error small">{e}</p>)}
+        {/* tabIndex -1: "Chơi tay đầu tiên" focuses the first one while Start is disabled (QA FIX-2 R-5). */}
+        {errors.map((e) => <p key={e} className="error small dr-config-error" tabIndex={-1}>{e}</p>)}
         {st.loading && (
           <div className="row" role="status">
             <Progress />
@@ -341,7 +342,7 @@ export function DrillTab({ user }: { user: User | null }) {
           />
         )}
         <SessionPanel session={st.session} buyIns={st.sessionBuyIns} level={lv} replayDone={st.replayDone} uid={uid} />
-        <HistoryPanel rows={history.rows} signedIn={!!uid} err={history.err} uid={uid} />
+        <HistoryPanel rows={history.rows} signedIn={!!uid} err={history.err} loading={history.loading} uid={uid} />
       </div>
     </div>
   );
@@ -603,8 +604,25 @@ function ReportPanel({ view, session, buyIns, settings, fallback, blocked }: {
   );
 }
 
+/**
+ * B-74b: brings "Bắt đầu drill" into view and focuses it (it does not start a run). While it is disabled, the first
+ * config error (or the stage select) gets the focus instead, so the reason is read out (QA FIX-2 R-5).
+ */
+function focusStart() {
+  const b = document.querySelector<HTMLButtonElement>('.dr-start');
+  const target = b && !b.disabled ? b
+    : document.querySelector<HTMLElement>('.dr-config-error') ?? document.querySelector<HTMLElement>('select[aria-label="Giai đoạn"]') ?? b;
+  if (!target) return;
+  const d = target.closest('details');
+  if (d) d.open = true; // the stage select sits in the (maybe closed) config panel
+  target.scrollIntoView({ block: 'center' });
+  target.focus();
+}
+
 /** Drill history panel (B-6; T-4: "Báo cáo" per recent session). */
-function HistoryPanel({ rows, signedIn, err, uid }: { rows: DrillHistoryRow[]; signedIn: boolean; err: string; uid: string | undefined }) {
+function HistoryPanel({ rows, signedIn, err, loading, uid }: {
+  rows: DrillHistoryRow[]; signedIn: boolean; err: string; loading: boolean; uid: string | undefined;
+}) {
   const h = useMemo(() => historySummary(rows), [rows]);
   return (
     <div className="panel dr-history">
@@ -612,15 +630,13 @@ function HistoryPanel({ rows, signedIn, err, uid }: { rows: DrillHistoryRow[]; s
       {!signedIn && <p className="muted small">Chưa đăng nhập: lịch sử lưu trong trình duyệt này (tối đa 500 quyết định). Đăng nhập để lưu vào tài khoản.</p>}
       {err && <p className="error small">{err}</p>}
       {rows.length === 0 ? (
-        <p className="muted small">
-          Chưa có quyết định nào.{' '}
-          {/* B-74b: brings "Bắt đầu drill" into view and focuses it; it does not start a run. */}
-          <button className="link" onClick={() => {
-            const b = document.querySelector<HTMLButtonElement>('.dr-start');
-            b?.scrollIntoView({ block: 'center' });
-            b?.focus();
-          }}>Chơi tay đầu tiên</button>
-        </p>
+        // While loading or after a failed load the history is unknown: no "empty" text and no CTA (QA FIX-2 R-4).
+        loading ? <p className="muted small" role="status">Đang tải lịch sử…</p> : !err && (
+          <p className="muted small">
+            Chưa có quyết định nào.{' '}
+            <button className="link" onClick={focusStart}>Chơi tay đầu tiên</button>
+          </p>
+        )
       ) : (
         <div className="scroll-x">
           <table className="icm-table small">

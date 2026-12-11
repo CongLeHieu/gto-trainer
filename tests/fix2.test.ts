@@ -202,9 +202,9 @@ describe('B-65(c): worst list skips losses within EV_TIE_BB', () => {
     return drillRecord(sp, sp.candidates[0], idx('72o'), score(grade, loss), 's1', new Date((clock += 60_000)),
       timeout ? { timeout: true, tb: 5, ms: 5000 } : { tb: 5, ms: 2000 });
   };
-  it('timeout records with loss 0 and 0.05 are not listed, 0.06 is; stats unchanged', () => {
+  it('timeout records with loss 0 and 0.049 are not listed, 0.06 is; stats unchanged', () => {
     expect(EV_TIE_BB).toBe(0.05);
-    const recs = [rec(1, 'inaccuracy', 0, true), rec(2, 'inaccuracy', 0.05, true), rec(3, 'inaccuracy', 0.06, true), rec(4, 'best', 0)];
+    const recs = [rec(1, 'inaccuracy', 0, true), rec(2, 'inaccuracy', 0.049, true), rec(3, 'inaccuracy', 0.06, true), rec(4, 'best', 0)];
     const rep = sessionReport(recs);
     expect(rep.worst.map((r) => r.ev_loss_bb)).toEqual([0.06]);
     expect(rep.stats).toEqual(drillStats(recs));

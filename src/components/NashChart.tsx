@@ -188,10 +188,6 @@ export function NashChartView() {
   );
 }
 
-/**
- * Greyed 13×13 grid where an on-demand chart will appear (B-74): hand labels only, not interactive, no `.cell` and not
- * `.nc-grid` (QA waits on those for a real chart).
- */
 interface PanelProps { chart: NashChart; kind: 'push' | 'call'; opener: number; caller: number; selected: number }
 
 interface CellData { label: string; text: string; mix: boolean; color: string; title: string }

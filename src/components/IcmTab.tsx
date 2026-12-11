@@ -40,6 +40,8 @@ interface Form {
 }
 
 const fmtNum = (x: number, digits = 6) => String(Number(x.toPrecision(digits)));
+/** Field-row stack: 3 significant digits, whole units kept (14.6 bb, 50.9 bb, 14643 chip; QA FIX-2 T-1). */
+const fmtStack = (x: number) => fmtNum(x, Math.max(3, Math.floor(Math.log10(Math.abs(x)) + 1) || 3));
 const bbAmount = (x: number): Amount => ({ text: fmtNum(x), unit: 'bb' });
 
 /** Prefill: stacks / bounties / hero seat from the settings when set, else one full table at the average stack. */
@@ -264,7 +266,8 @@ export function IcmTab() {
   // Field rows: groups merged by an approximate evaluation are one row (B-64).
   const rows = useMemo(() => fieldRows(parsed.others, shown ?? { groupEach: parsed.others.map(() => 0) }), [parsed.others, shown]);
   // B-20: a satellite where everyone left has a seat: every action has the same $EV.
-  const seatedMsg = Number.isInteger(left) && allSeated({ ...settings, playersLeft: left }) ? allSeatedMsg({ ...settings, playersLeft: left }) : '';
+  // Only for a valid players left (QA FIX-2 T-2): an input error describes no state this message could apply to.
+  const seatedMsg = !parsed.errors.length && allSeated({ ...settings, playersLeft: left }) ? allSeatedMsg({ ...settings, playersLeft: left }) : '';
   const fieldLabel = form.fieldMode === 'avg' ? 'sân: mọi người bằng stack TB' : `sân ${parsed.others.length} nhóm stack`;
 
   return (
@@ -366,7 +369,7 @@ export function IcmTab() {
               })}
               {others > 0 && rows.map((g) => (
                 <tr className="muted" key={`g${g.members.join('-')}`}>
-                  <td colSpan={2}>{groupLabel(form.fieldMode, parsed.others, g.members)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${g.merged ? `TB ${fmtNum(toUnit(g.avgStack), 3)}` : fmtNum(toUnit(g.avgStack))} ${unitLabel}`})</td>
+                  <td colSpan={2}>{groupLabel(form.fieldMode, parsed.others, g.members)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${g.merged ? 'TB ' : ''}${fmtStack(toUnit(g.avgStack))} ${unitLabel}`})</td>
                   {withBounty && <td />}
                   <td className="numc">{shown ? pct(g.chipShare, 3) : ''}</td>
                   <td className="numc">{shown ? pct(g.each, 3) : ''}</td>
