@@ -15,10 +15,10 @@ import { bountyRatio, bountyRatioText, bountyRatioWarn, PKO_SEATS_NOTE, PKO_SEAT
 import { bountyBb, gameKey, hasSeatStacks, positionLabels } from '../lib/pushfoldMulti';
 import {
   borderline, BORDERLINE_BB, editChoice, effectiveStack, EV_TIE_BB, evBandCounts, formatDiff, formatEv, HAND_FILTERS, HandFilter, matchesFilter,
-  plays, poolInBuyIns, rangeSummary, RARE_NODE, reportDiff, settingsHeroLabel, signed, StrategyDiff, StudyChoice, StudyCompare, studyGames,
+  plays, poolInBuyIns, rangeSummary, RARE_NODE, reportDiff, settingsHeroLabel, signed, titleStack, StrategyDiff, StudyChoice, StudyCompare, studyGames,
   StudyGames, StudyNode, StudyReport, STUDY_SOLVE,
 } from '../lib/study';
-import { anteLabel, EVENT_LABELS, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
+import { anteLabel, EVENT_LABELS, seatedNote, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import type { StudySolution } from '../lib/worker';
 
 const MAX_UNIFORM = 20;
@@ -27,7 +27,7 @@ const FOLD_COLOR = 'var(--act-fold)';
 const BORDERLINE = 12;
 
 type Report = StudySolution[number];
-interface Solved { key: string; reports: StudySolution; labels: string[]; compare: StudyCompare; pool: number; bountyBb: number | null }
+interface Solved { key: string; reports: StudySolution; labels: string[]; compare: StudyCompare; pool: number; bountyBb: number | null; perSeat: boolean }
 
 // Module-level: kept while the tab is unmounted; a running solve still lands here. `choice` / `compare`: what the user
 // picked (studyGames derives what is actually solved).
@@ -92,7 +92,7 @@ function PushFoldStudy() {
 
   const solve = () => {
     if (sp.errors.length) return;
-    const meta = { key, labels: sp.labels, compare: sp.compare, pool: poolInBuyIns(settings), bountyBb: bountyValue };
+    const meta = { key, labels: sp.labels, compare: sp.compare, pool: poolInBuyIns(settings), bountyBb: bountyValue, perSeat: sp.choice.stackSource === 'settings' };
     solver.solve(key, { kind: 'study', games: sp.games.map((g) => g.game), node: sp.node }, (reports) => ({ ...meta, reports }));
   };
 
@@ -159,6 +159,8 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
   // PKO on (B-61): the table's mean bounty vs the node's effective stack.
   const units = sp.games[0].game.bounty?.units;
   const ratio = units ? bountyRatio(settings, units, effectiveStack(stacks, node)) : null;
+  // B-20: a satellite where everyone left has a seat: ICM (and the chipEV ↔ ICM comparison) is meaningless.
+  const seated = seatedNote(settings);
   const compares: [StudyCompare, string][] = [['none', 'Một lời giải'], ['icm', 'So sánh chipEV ↔ ICM'], ...(sp.bountyEvent ? [['bounty', 'So sánh có ↔ không bounty'] as [StudyCompare, string]] : [])];
   return (
     <>
@@ -207,7 +209,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
         <label>Mô hình EV{' '}
           <select aria-label="Mô hình EV" value={c.mode} disabled={sp.compare === 'icm'} onChange={(e) => update({ mode: e.target.value as StudyChoice['mode'] })}>
             <option value="chipEV">chipEV (chip)</option>
-            <option value="icm">ICM ($EV theo bảng thưởng)</option>
+            <option value="icm" disabled={!!seated} title={seated || undefined}>ICM ($EV theo bảng thưởng)</option>
           </select>
         </label>
         {sp.bountyEvent && (
@@ -221,9 +223,11 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
       <div className="row" role="group" aria-label="So sánh">
         {compares.map(([x, l]) => (
           <button key={x} className={sp.compare === x ? 'active' : ''} aria-pressed={sp.compare === x} onClick={() => store.set({ compare: x })}
-            disabled={x === 'bounty' && !sp.bountyCompare} title={x === 'bounty' && !sp.bountyCompare ? BOUNTY_CMP_NOTE : undefined}>{l}</button>
+            disabled={(x === 'bounty' && !sp.bountyCompare) || (x === 'icm' && !!seated)}
+            title={x === 'bounty' && !sp.bountyCompare ? BOUNTY_CMP_NOTE : x === 'icm' && seated ? seated : undefined}>{l}</button>
         ))}
       </div>
+      {seated && <p className="warn small">{seated}</p>}
       {/* Uniform stacks: no bounty at all (B-61), which also rules out the comparison. */}
       {sp.bountyEvent && uniform && <p className="muted small">{PKO_SEATS_NOTE}</p>}
     </>
@@ -244,7 +248,7 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
   return (
     <div className="panel study-results">
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
-      <h3 className="st-title">{title} — {fmtBb(main.stacks[main.node.hero])}bb{reports.length === 1 ? ` — ${names[0]}` : ''}</h3>
+      <h3 className="st-title">{title} — {titleStack(main.stacks, main.node, solved.perSeat)}{reports.length === 1 ? ` — ${names[0]}` : ''}</h3>
       {anyLive && (
         <div className="row" role="group" aria-label="Lọc tay bài">
           {HAND_FILTERS.map(([f, l]) => (

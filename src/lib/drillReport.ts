@@ -3,8 +3,8 @@
 //
 // sessionReport: header (start, decisions, minutes), the session's DrillStats and breakdowns by stage / node type /
 // position / effective-stack depth (without "Drill lại" replays, which are a selection of past mistakes: QA T-A P-5;
-// they get their own stats line), by level (replays as their own group), and the worst mistakes (Inaccuracy or worse,
-// by EV lost, deduped by spot, replays included).
+// they get their own stats line), by level (replays as their own group), and the worst mistakes (Inaccuracy or worse
+// losing at least EV_TIE_BB, by EV lost, deduped by spot, replays included).
 // replaySpot: rebuilds a record's spot (stacks, positions, bounty counts, ante, field size, players left) on the CURRENT
 // tournament settings (payouts, bounty share / progressive part), so EVs can differ from when it was played; `changed`
 // flags a record whose tournament fingerprint (drill.ts tourneyPrint) differs from the current one (QA T-A P-4).
@@ -21,7 +21,7 @@ import { DrillLevel, LEVELS } from './drillLevel';
 import { HAND_BY_LABEL } from './hands';
 import { isInt, isNum, isObject } from './num';
 import { gameFromSettings, gameKey, MAX_STACK_BB, PfMode, positionLabels } from './pushfoldMulti';
-import { effectiveStack, poolInBuyIns, StudyNode } from './study';
+import { effectiveStack, EV_TIE_BB, poolInBuyIns, StudyNode } from './study';
 import { MAX_FIELD_SIZE, Stage, STAGES, TABLE_SIZES, TableSize, TournamentSettings, withFieldSize } from './tournament';
 
 export const UNKNOWN = 'Không rõ';
@@ -44,7 +44,7 @@ export interface SessionReport {
   byPosition: ReportGroup[];
   byDepth: ReportGroup[];
   byLevel: ReportGroup[];
-  /** Worst mistakes (Inaccuracy or worse), EV lost desc then oldest first, one per spot, at most worstN. */
+  /** Worst mistakes (Inaccuracy or worse, losing at least EV_TIE_BB), EV lost desc then oldest first, one per spot, at most worstN. */
   worst: DrillRecord[];
 }
 
@@ -167,7 +167,9 @@ export function sessionReport(records: readonly DrillRecord[], worstN = 10): Ses
   const ms = start && end ? Date.parse(end) - Date.parse(start) : 0;
   const worst: DrillRecord[] = [];
   const seen = new Set<string>();
-  const sorted = records.filter((r) => !isGood(r.grade))
+  // A loss below the EV tie band is no mistake worth listing, e.g. a timeout graded Inaccuracy by the floor (B-65c);
+  // from EV_TIE_BB on it is listed, as gradeOf grades it Inaccuracy (QA FIX-2 R-3).
+  const sorted = records.filter((r) => !isGood(r.grade) && r.ev_loss_bb >= EV_TIE_BB)
     .sort((a, b) => b.ev_loss_bb - a.ev_loss_bb || a.created_at.localeCompare(b.created_at));
   for (const r of sorted) {
     if (worst.length >= worstN) break;

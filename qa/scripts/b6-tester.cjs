@@ -317,30 +317,6 @@ async function startOrApply(page) {
     await ctx.close();
   }
 
-  // ---------------- Old RFI drill ----------------
-  {
-    ({ ctx, page } = await newPage(browser));
-    await page.getByRole('button', { name: 'Preflop RFI (cash, cũ)' }).click();
-    await page.waitForSelector('text=Phiên này');
-    await blur(page);
-    await page.keyboard.press('KeyR');
-    const ok1 = (await page.locator('p.ok, p.error').count()) > 0;
-    await page.keyboard.press('Space');
-    await page.keyboard.press('KeyF');
-    const c = await page.locator('p.small', { hasText: 'Phiên này' }).textContent();
-    rec('RFI: R / Space / F work, counter 2', ok1 && /\/2/.test(c), c);
-    // drill keys don't leak into RFI: S does nothing
-    await page.keyboard.press('Space');
-    await page.keyboard.press('KeyS');
-    rec('RFI: S key does nothing', (await page.locator('p.ok, p.error').count()) === 0);
-    await page.getByRole('button', { name: 'Drill giải đấu (push/fold)' }).click();
-    await page.waitForSelector('.drill');
-    await blur(page);
-    await page.keyboard.press('KeyR');
-    rec('drill mode: R key does nothing', (await page.locator('.dr-feedback').count()) === 0);
-    await ctx.close();
-  }
-
   rec('no page errors / console errors', errors.length === 0, errors.join(' | '));
   await browser.close();
   const failed = results.filter((r) => !r.pass);

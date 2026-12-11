@@ -372,9 +372,35 @@ const STAGE_AVG_STACK_BB: Record<Stage, number> = {
 };
 
 /** Paid places of the current settings (satellite: seats). */
-export function paidCount(s: TournamentSettings): number {
+export function paidCount(s: Pick<TournamentSettings, 'eventType' | 'seats' | 'payouts'>): number {
   return s.eventType === 'satellite' && validSeatCount(s.seats) ? s.seats : s.payouts?.length ?? 0;
 }
+
+type SeatInfo = Pick<TournamentSettings, 'eventType' | 'playersLeft' | 'payouts'>;
+
+/**
+ * Satellite: the number of equal top prizes of the payout table in use (the seats), 0 for other events. Read from the
+ * payouts, not `seats`: a satellite may use a custom table with unequal places (QA FIX-2 R-1).
+ */
+export function equalSeats(s: Pick<SeatInfo, 'eventType' | 'payouts'>): number {
+  const p = s.eventType === 'satellite' && Array.isArray(s.payouts) ? s.payouts : [];
+  let k = 0;
+  while (k < p.length && p[k] > 0 && Math.abs(p[k] - p[0]) <= 1e-9 * p[0]) k++;
+  return k;
+}
+
+/**
+ * Satellite where everyone left has a seat (B-20 / B-23): the first `playersLeft` prizes are equal, so every action has
+ * the same $EV (ICM does not apply; chipEV still does).
+ */
+export const allSeated = (s: SeatInfo): boolean => { const k = equalSeats(s); return k > 0 && s.playersLeft <= k; };
+
+/** The message shown wherever allSeated(s) disables ICM (drill config, table mode, Study, ICM tab, drawer). */
+export const allSeatedMsg = (s: SeatInfo): string =>
+  `ICM không áp dụng: mọi người còn lại (${s.playersLeft}) đều có ghế (${equalSeats(s)}) — mọi hành động có cùng $EV.`;
+
+/** allSeatedMsg(s) when allSeated(s), else '' (the note / disabled-ICM title of the UI and the drill errors). */
+export const seatedNote = (s: SeatInfo): string => (allSeated(s) ? allSeatedMsg(s) : '');
 
 /**
  * Default players left for a stage: early = whole field, mid = half the field (above the money), near bubble ≈ paid + 10%,

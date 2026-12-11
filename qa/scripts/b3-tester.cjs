@@ -139,14 +139,10 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   const modeAfter = await page.getByLabel('Mô hình EV').inputValue();
   rec('keyboard: EV-model select reachable/changeable', modeAfter === 'icm', modeAfter);
   await page.getByLabel('Mô hình EV').selectOption('chipEV');
-  // Trainer keys must not leak: press R on this tab, then check trainer counter unchanged.
-  await page.locator('body').click({ position: { x: 2, y: 2 } });
-  await page.keyboard.press('KeyR');
 
   // ---- tab switch keeps state ----
   await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
   await tab(page, 'Trainer');
-  rec('trainer counter untouched by R on push/fold tab', (await page.locator('p.small', { hasText: 'Phiên này' }).textContent()).includes('0/0'));
   await tab(page, TAB);
   rec('HU view kept across tab switch', (await page.getByRole('button', { name: 'Heads-up (HU)' }).getAttribute('aria-pressed')) === 'true' && (await page.locator('label', { hasText: 'Effective stack' }).count()) === 1);
   await page.getByRole('button', { name: 'Nhiều người (theo thiết lập giải)' }).click();
@@ -191,9 +187,9 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   rec('freezeout: bounty checkbox hidden', (await page.getByLabel(/Tính bounty/).count()) === 0);
   await settings(page, async (d) => { await field(d, 'Loại giải').selectOption('ko'); });
   rec('KO: "Tính bounty KO" checkbox shown', (await page.getByLabel('Tính bounty KO').count()) === 1);
-  await page.getByLabel('Tính bounty KO').check();
-  await solve(page);
-  rec('KO + bounty solves, summary says bounty', /\+ bounty/.test(await summary(page)), (await summary(page)).slice(0, 80));
+  // B-61: the bounty needs per-seat stacks (who covers whom), so with uniform stacks the box is disabled; the KO + bounty
+  // solve is checked below with per-seat stacks (FIX-2: this step predated B-61 and was hidden behind an earlier crash).
+  rec('KO: uniform stacks → "Tính bounty KO" disabled (B-61)', await page.getByLabel('Tính bounty KO').isDisabled());
 
   // ---- per-seat stacks ----
   const errsPS = await settings(page, async (d) => { await field(d, 'Stack từng ghế').fill('8, 30, 12, 6, 15, 10'); });
@@ -207,6 +203,7 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   const btnSeat = await page.locator('.panel p.muted.small').first().textContent();
   rec('per-seat: 6 rows, stacks follow seat numbers', r6.length === 6 && r6.every((x) => ['8', '30', '12', '6', '15', '10'][+x[1] - 1] + 'bb' === x[2]), r6.map((x) => `${x[0]}:s${x[1]}:${x[2]}`).join(' ') + ' | ' + btnSeat.match(/button ở ghế \d+/)?.[0]);
   rec('per-seat summary says "stack theo thiết lập giải"', /stack theo thiết lập giải/.test(await summary(page)));
+  rec('KO + bounty (per-seat stacks) solves, summary says bounty', (await page.getByLabel('Tính bounty KO').isChecked()) && /\+ bounty/.test(await summary(page)), (await summary(page)).slice(0, 80));
   // Button move rotates seats
   await settings(page, async (d) => { await field(d, 'Ghế button').fill('4'); });
   rec('button seat change -> stale', await stale(page));
@@ -309,10 +306,7 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   // ---- regression: other tabs quick pass in a fresh context ----
   {
     const { ctx, page: p4, errors: e4 } = await newPage(browser);
-    await p4.getByRole('button', { name: 'Raise (R)' }).click();
-    rec('regression trainer: answer works', (await p4.locator('p.ok, p.error').count()) > 0);
     await tab(p4, 'Ranges');
-    await p4.getByRole('button', { name: 'BTN RFI' }).click();
     rec('regression ranges: grid present', (await p4.locator('.cell').count()) === 169);
     await tab(p4, 'Equity');
     await p4.getByRole('button', { name: 'Tính equity' }).click();

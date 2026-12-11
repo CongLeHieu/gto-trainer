@@ -20,7 +20,7 @@ Contrast is WCAG 2.x relative luminance. The UI is dark only.
 |---|---|---|---|
 | `--act-fold` | `#2b3642` | fold | Replaces `FOLD_COLOR` in StudyTab and the `#2b3642` in `.st-tie`. |
 | `--act-call` | `#009E73` | call | Was `--call` (blue #3e8ed0) on the push/fold and Study grids. |
-| `--act-raise` | `#E69F00` | open raise / 3-bet (to a size) | Ranges tab and old RFI trainer (RangeGrid default). |
+| `--act-raise` | `#E69F00` | open raise / 3-bet (to a size) | Ranges tab (RangeGrid default). |
 | `--act-allin` | `#CC79A7` | shove / all-in | Was `--raise` (red) on the push/fold, Study and drill grids and the drill seats. |
 | `--on-fill` | `#0f1419` | text on a solid action fill | Contrast: on all-in 6.05, on raise 8.22, on call 5.41. |
 

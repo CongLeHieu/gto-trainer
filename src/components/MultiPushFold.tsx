@@ -3,11 +3,12 @@ import { RangeGrid } from './RangeGrid';
 import { useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
 import { fmtBb } from './display';
+import { GridPlaceholder } from './GridPlaceholder';
 import { computeLatest } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import { bountyRatio, bountyRatioText, bountyRatioWarn, PKO_SEATS_NOTE, PKO_SEATS_TITLE } from '../lib/pkoRatio';
 import { effectiveChoice, gameFromSettings, gameKey, hasSeatStacks, PfChoice, SettingsGame } from '../lib/pushfoldMulti';
-import { anteLabel, hasBounty } from '../lib/tournament';
+import { anteLabel, hasBounty, seatedNote } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { MultiPushFoldSolution } from '../lib/worker';
 
@@ -40,12 +41,15 @@ export function MultiPushFold() {
   const busy = controller !== null;
 
   const hasStacks = hasSeatStacks(settings);
+  // B-20 (QA FIX-2 R-2): a satellite where everyone left has a seat: ICM is meaningless (effectiveChoice solves chipEV).
+  const seated = seatedNote(settings);
   const choice = useMemo(() => effectiveChoice(settings, stored), [settings, stored]);
   const bountyEvent = hasBounty(settings.eventType) && !!settings.bounty;
   const sg = useMemo(() => gameFromSettings(settings, choice), [settings, choice]);
   const key = useMemo(() => gameKey(sg.game), [sg]);
   const n = sg.game.stacks.length;
-  const update = (c: Partial<PfChoice>) => store.set({ choice: { ...choice, ...c } });
+  // The stored mode is kept while ICM is disabled (it applies again when the settings change).
+  const update = (c: Partial<PfChoice>) => store.set({ choice: { ...choice, mode: stored.mode, ...c } });
   const setSource = (stackSource: PfChoice['stackSource']) => update({ stackSource, pko: stackSource === 'settings' });
 
   const solve = () => {
@@ -102,7 +106,7 @@ export function MultiPushFold() {
           <label>Mô hình EV{' '}
             <select aria-label="Mô hình EV" value={choice.mode} onChange={(e) => update({ mode: e.target.value as PfChoice['mode'] })}>
               <option value="chipEV">chipEV (chip)</option>
-              <option value="icm">ICM ($EV theo bảng thưởng)</option>
+              <option value="icm" disabled={!!seated} title={seated || undefined}>ICM ($EV theo bảng thưởng)</option>
             </select>
           </label>
           {bountyEvent && (
@@ -120,6 +124,7 @@ export function MultiPushFold() {
           )}
         </div>
         {icmInfo}
+        {seated && <p className="warn small">{seated}</p>}
         {bountyEvent && uniform && <p className="muted small">{PKO_SEATS_NOTE}</p>}
         {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack TB ở bàn')}</p>}
         {shortWarn && <p className="warn small">Bounty TB lớn hơn stack ngắn nhất ({fmtBb(minStack)}bb): mọi ghế cover được ghế đó sẽ shove / call rất rộng khi đụng nó — thực tế trong PKO, nhưng đừng áp range đó cho cả bàn.</p>}
@@ -127,7 +132,7 @@ export function MultiPushFold() {
         {sg.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
       </div>
-      {solved && <Results solved={solved} stale={solved.key !== key} opener={opener} caller={caller} />}
+      {solved ? <Results solved={solved} stale={solved.key !== key} opener={opener} caller={caller} /> : <GridPlaceholder />}
       <Assumptions />
     </div>
   );

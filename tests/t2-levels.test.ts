@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, DrillGrade, generateSpot, hardClasses } from '../src/lib/drill';
 import {
-  adaptStep, clearClasses, CLEAR_FREQ, dealForLevel, defaultLevelState, DEMOTE_MIN_N, LEVEL_WINDOW, LEVEL2_HARD_SHARE, LevelChange, levelConfig, levelKey,
+  adaptStep, clearClasses, DrillLevel, CLEAR_FREQ, dealForLevel, defaultLevelState, DEMOTE_MIN_N, LEVEL_WINDOW, LEVEL2_HARD_SHARE, LevelChange, levelConfig, levelKey,
   LevelState, MAX_LEVEL, parseLevelState, PROMOTE_MIN_N,
 } from '../src/lib/drillLevel';
 import { HAND_CLASSES } from '../src/lib/hands';
@@ -100,7 +100,7 @@ describe('dealing per level', () => {
 
 describe('adaptStep (AC 3)', () => {
   // Cấp 2 answers are hard-dealt unless said otherwise (QA T-A P-1: Cấp 2 gates on the hard-dealt decisions).
-  const rec = (grade: DrillGrade, level: 1 | 2 | null | undefined, extra: { replay?: true; loss?: number; stake?: number; hard?: boolean } = {}) => ({
+  const rec = (grade: DrillGrade, level: DrillLevel | null | undefined, extra: { replay?: true; loss?: number; stake?: number; hard?: boolean } = {}) => ({
     grade, ev_loss_bb: extra.loss ?? (grade === 'best' ? 0 : 1), stake_bb: extra.stake ?? 2,
     spot: { level, hard: extra.hard ?? level === 2, ...(extra.replay ? { replay: extra.replay } : {}) },
   });

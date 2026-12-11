@@ -15,9 +15,9 @@ import {
   CHART_MAX_ITERATIONS, CHART_TARGET, effectiveChoice, gameFromSettings, matrixTables, MultiGame, MultiPushFoldResult, PfChoice, PfMode,
   positionLabels, round3, SettingsGame, TieEquityMatrix,
 } from './pushfoldMulti';
-import { signed } from './format';
+import { fmtBb, signed } from './format';
 import { clamp } from './num';
-import { hasBounty, TournamentSettings } from './tournament';
+import { allSeated, hasBounty, TournamentSettings } from './tournament';
 
 const N = 169;
 /** Every hand (a forced caller's range): shared, read-only — copy before handing it out. */
@@ -92,7 +92,7 @@ export function studyGames(s: TournamentSettings, choice: StudyChoice, compare: 
   const c = effectiveChoice(s, choice);
   const bountyEvent = hasBounty(s.eventType) && !!s.bounty;
   const bountyCompare = bountyCompareAvailable(s, choice);
-  const cmp = compare === 'bounty' && !bountyCompare ? 'none' : compare;
+  const cmp = (compare === 'bounty' && !bountyCompare) || (compare === 'icm' && allSeated(s)) ? 'none' : compare;
   const pf = (patch: Partial<PfChoice>): PfChoice => ({ mode: c.mode, stackSource: c.stackSource, uniformBb: c.uniformBb, pko: c.pko && bountyEvent, ...patch });
   let choices: PfChoice[];
   if (cmp === 'icm') choices = [pf({ mode: 'chipEV' }), pf({ mode: 'icm' })];
@@ -121,7 +121,8 @@ export function bountyCompareAvailable(s: TournamentSettings, choice: PfChoice):
  * per-seat stacks.
  */
 export function editChoice(s: TournamentSettings, choice: StudyChoice, patch: Partial<StudyChoice>): StudyChoice {
-  const next = { ...effectiveChoice(s, choice), ...patch };
+  // The stored mode is kept while ICM is disabled (allSeated): it applies again when the settings change.
+  const next = { ...effectiveChoice(s, choice), mode: choice.mode, ...patch };
   if (patch.stackSource !== undefined && patch.pko === undefined) next.pko = patch.stackSource === 'settings';
   return next;
 }
@@ -140,7 +141,22 @@ export function settingsHeroLabel(s: TournamentSettings, sp: Pick<StudyGames, 'g
   const auto = sp.choice.heroFromBb === null;
   const seatPos = sg.seats.indexOf(s.heroSeat);
   if (seatPos < 0) return `ghế ${s.heroSeat} không ở bàn → ${labels[auto ? sp.node.hero : settingsHero(s, sg)]}`;
-  return `ghế ${s.heroSeat}: ${labels[seatPos]}${auto && sp.node.hero !== seatPos ? ` → ${labels[sp.node.hero]}` : ''}`;
+  if (!auto || sp.node.hero === seatPos) return `ghế ${s.heroSeat}: ${labels[seatPos]}`;
+  // Why the hero moved (B-69): the BB has no open node, the first position never faces a shove.
+  const n = labels.length;
+  const why = sp.node.action === 'open' && seatPos === n - 1 ? ` (${labels[n - 1]} không open-shove)`
+    : sp.node.action === 'call' && seatPos === 0 ? ` (${labels[0]} không gặp shove)` : '';
+  return `ghế ${s.heroSeat}: ${labels[seatPos]} → ${labels[sp.node.hero]}${why}`;
+}
+
+/**
+ * Stack part of the Study title (B-21): the hero's stack; with per-seat stacks whose effective stack differs from the
+ * hero's, "hiệu dụng {eff}bb (hero {hero}bb)".
+ */
+export function titleStack(stacks: number[], node: StudyNode, perSeat: boolean): string {
+  const hero = stacks[node.hero];
+  const eff = effectiveStack(stacks, node);
+  return perSeat && eff !== hero ? `hiệu dụng ${fmtBb(eff)}bb (hero ${fmtBb(hero)}bb)` : `${fmtBb(hero)}bb`;
 }
 
 export interface ConfrontationBf {

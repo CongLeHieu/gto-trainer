@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { computeLatest } from '../lib/compute';
 import {
-  bountyValue, fieldCount, FieldGroup, fieldGroups, icmInputErrors, IcmApprox, IcmReport, MAX_FIELD_GROUPS, paidOut, poolBuyIns,
+  bountyValue, fieldCount, FieldGroup, fieldGroups, fieldRows, icmInputErrors, IcmApprox, IcmReport, MAX_FIELD_GROUPS, paidOut, poolBuyIns,
   REALISTIC_FIELD_SHAPE, realisticField, realisticGroups, riskPremiumFromBf,
 } from '../lib/icm';
 import { isInt } from '../lib/num';
-import { defaultBountyUnits, hasBounty, TournamentSettings } from '../lib/tournament';
+import { defaultBountyUnits, hasBounty, seatedNote, TournamentSettings } from '../lib/tournament';
 import { useTournamentSettings } from './TournamentSettings';
 import { BF_LOCKED, diverging, fmtBf, pct } from './display';
 
@@ -40,6 +40,8 @@ interface Form {
 }
 
 const fmtNum = (x: number, digits = 6) => String(Number(x.toPrecision(digits)));
+/** Field-row stack: 3 significant digits, whole units kept (14.6 bb, 50.9 bb, 14643 chip; QA FIX-2 T-1). */
+const fmtStack = (x: number) => (Math.abs(x) >= 100 ? String(Math.round(x)) : fmtNum(x, 3));
 const bbAmount = (x: number): Amount => ({ text: fmtNum(x), unit: 'bb' });
 
 /** Prefill: stacks / bounties / hero seat from the settings when set, else one full table at the average stack. */
@@ -138,9 +140,11 @@ function approxText(a: IcmApprox | undefined, seats: number, groups: number): st
   return `xấp xỉ${parts.length ? `: ${parts.join('; ')}` : ''}`;
 }
 
-function groupLabel(mode: FieldMode, g: Parsed['others'][number], index: number): string {
+/** Field row label; a row of merged groups (B-64) lists its groups and says it is approximate. */
+function groupLabel(mode: FieldMode, groups: Parsed['others'], members: number[]): string {
   if (mode === 'avg') return 'Mỗi người ngoài bàn';
-  return `Ngoài bàn, nhóm ${mode === 'real' && g.label ? g.label : index + 1}`;
+  const names = members.map((i) => (mode === 'real' && groups[i].label ? groups[i].label : String(i + 1)));
+  return `Ngoài bàn, nhóm ${names.join(' + ')}${members.length > 1 ? ' (gộp, xấp xỉ)' : ''}`;
 }
 
 /** "Phân bố thực tế" description, from the preset itself: "30% stack ngắn (≈ 0,37× TB), …". */
@@ -259,6 +263,11 @@ export function IcmTab() {
   const unitLabel = form.unit === 'bb' ? 'bb' : 'chip';
   const left = num(form.playersLeft);
   const busted = paidOut(payouts, left, settings.fieldSize);
+  // Field rows: groups merged by an approximate evaluation are one row (B-64).
+  const rows = useMemo(() => fieldRows(parsed.others, shown), [parsed.others, shown]);
+  // B-20: a satellite where everyone left has a seat: every action has the same $EV.
+  // Only for a valid players left (QA FIX-2 T-2): an input error describes no state this message could apply to.
+  const seatedMsg = parsed.errors.length ? '' : seatedNote({ eventType: settings.eventType, payouts, playersLeft: left });
   const fieldLabel = form.fieldMode === 'avg' ? 'sân: mọi người bằng stack TB' : `sân ${parsed.others.length} nhóm stack`;
 
   return (
@@ -358,13 +367,13 @@ export function IcmTab() {
                   </tr>
                 );
               })}
-              {others > 0 && parsed.others.map((g, gi) => (
-                <tr className="muted" key={`g${gi}`}>
-                  <td colSpan={2}>{groupLabel(form.fieldMode, g, gi)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${fmtNum(toUnit(g.stack))} ${unitLabel}`})</td>
+              {others > 0 && rows.map((g) => (
+                <tr className="muted" key={`g${g.members.join('-')}`}>
+                  <td colSpan={2}>{groupLabel(form.fieldMode, parsed.others, g.members)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${g.merged ? 'TB ' : ''}${fmtStack(toUnit(g.avgStack))} ${unitLabel}`})</td>
                   {withBounty && <td />}
-                  <td className="numc">{shown ? pct(shown.groupChipShare[gi], 3) : ''}</td>
-                  <td className="numc">{shown ? pct(shown.groupEach[gi], 3) : ''}</td>
-                  <td className="numc">{shown ? (shown.groupEach[gi] * pool).toFixed(2) : ''}</td>
+                  <td className="numc">{shown ? pct(g.chipShare, 3) : ''}</td>
+                  <td className="numc">{shown ? pct(g.each, 3) : ''}</td>
+                  <td className="numc">{shown ? (g.each * pool).toFixed(2) : ''}</td>
                   {withBounty && <td />}{withBounty && progressive > 0 && <td />}<td />
                 </tr>
               ))}
@@ -378,6 +387,7 @@ export function IcmTab() {
             {busy ? 'Đang tính…' : shown ? `Prize pool ${pool.toLocaleString('vi-VN')} buy-in · ${shown.method === 'merged'
               ? `${approxText(shown.approx, form.rows.length, parsed.others.length)} (xem ghi chú)`
               : others > 0 ? `tính đủ theo mô hình (${fieldLabel})` : 'tính chính xác theo mô hình'}` : ''}
+            {seatedMsg && <>{busy || shown ? ' · ' : ''}{seatedMsg}</>}
           </span>
         </div>
         {shown && busted.players > 0 && (

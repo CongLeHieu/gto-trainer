@@ -250,7 +250,8 @@ describe('premium dealing edges', () => {
     let calls = 0;
     const rand = () => { calls++; return 0; };
     const h = { cards: [0, 1] as [number, number], cls: 3, hard: false };
-    expect(dealPremium({ mode: 'chipEV', freq: freq(0) }, () => h, rand)).toBe(h);
+    // B-10: cast (a non-premium node never reads the hard-hand fields diffBb / shown); the test only compiled untyped.
+    expect(dealPremium({ mode: 'chipEV', freq: freq(0) } as Parameters<typeof dealPremium>[0], () => h, rand)).toBe(h);
     expect(calls).toBe(0);
   });
 });
@@ -267,13 +268,13 @@ describe('bounded unit edges', () => {
     expect(s.stakeBb).toBe(10);
   });
   it('ownAvg is null in chipEV, without stacks / node, or with a non-positive EV(fold)', () => {
-    expect(ownAvg({ ...rep(), mode: 'chipEV', sat: 3 }, 0)).toBeNull();
-    expect(ownAvg({ ...rep(), stacks: undefined, sat: 3 }, 0)).toBeNull();
-    expect(ownAvg({ ...rep({ evFold: new Array<number>(N).fill(0) }), sat: 3 }, 0)).toBeNull();
+    expect(ownAvg({ ...rep(), mode: 'chipEV', sat: 3 })).toBeNull();
+    expect(ownAvg({ ...rep(), stacks: undefined, sat: 3 })).toBeNull();
+    expect(ownAvg({ ...rep({ evFold: new Array<number>(N).fill(0) }), sat: 3 })).toBeNull();
   });
   it('a missing marginal chip value uses the own-average unit (locked stack noise)', () => {
-    expect(ownAvg(rep({ heroChipValue: undefined }), 0)).toBeCloseTo(0.001 / 10, 12);
-    expect(ownAvg(rep({ heroChipValue: 0 }), 0)).toBeCloseTo(0.001 / 10, 12);
+    expect(ownAvg(rep({ heroChipValue: undefined }))).toBeCloseTo(0.001 / 10, 12);
+    expect(ownAvg(rep({ heroChipValue: 0 }))).toBeCloseTo(0.001 / 10, 12);
   });
 });
 
@@ -330,7 +331,7 @@ describe('table records and replays: edges', () => {
     expect(levelGroupOf({ ...rec, spot: { ...rec.spot, replay: true } })).toBe('replay');
   });
   it('table avg bounds 1 and 1000 accepted; identity seat order accepted', () => {
-    const mod = (table: object) => ({ ...rec, spot: { ...rec.spot, table: { ...rec.spot.table, ...table } } });
+    const mod = (table: object) => ({ ...rec, spot: { ...rec.spot, table: { ...rec.spot.table!, ...table } } });
     expect(replaySpot(t9, mod({ avg: 1 }))).not.toBeNull();
     expect(replaySpot(t9, mod({ avg: 1000 }))).not.toBeNull();
     expect(replaySpot(t9, mod({ seats: [1, 2, 3, 4, 5, 6, 7, 8, 9] }))).not.toBeNull();

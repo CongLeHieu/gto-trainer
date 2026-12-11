@@ -26,7 +26,7 @@ import { isNum, isObject } from './num';
 import { bountyPayoff, gameFromSettings, hasSeatStacks, MultiGame, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
-  bountyMean, hasBounty, paidCount, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
+  allSeated, bountyMean, hasBounty, paidCount, seatedNote, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
 import { Dealt, dealWeighted, isNearBoundary } from './trainer';
 import type { DrillLevel } from './drillLevel';
@@ -145,6 +145,9 @@ export function drillConfigErrors(c: DrillConfig, settings?: TournamentSettings)
   err.push(...tableConfigErrors(c));
   if (!err.length && settings) {
     const s = drillStageSettings(settings, c);
+    // A satellite stage where everyone left has a seat: every action has the same $EV (B-23).
+    const seated = seatedNote(s);
+    if (seated) return [seated];
     const stacks = new Array<number>(drillSeats(s.playersLeft, c)).fill(c.minBb);
     const sg = gameFromSettings(drillSettings(settings, c, stacks), { mode: drillMode(c), stackSource: 'settings', uniformBb: c.minBb, pko: drillPko(c) });
     err.push(...sg.errors);
@@ -259,6 +262,13 @@ export function drillStageSettings(base: TournamentSettings, c: Pick<DrillConfig
   if (drillPko(c) && !hasBounty(s.eventType)) s = withEventType(s, 'pko');
   return withStage(s, c.stage);
 }
+
+/**
+ * The drill stages that cannot be drilled with `draft` on `base` (B-23): a satellite stage where everyone left has a
+ * seat (allSeated, every action has the same $EV). The stage select disables them.
+ */
+export const seatedStages = (base: TournamentSettings, draft: Pick<DrillConfig, 'tableSize' | 'pko' | 'stacks'>): Set<DrillStage> =>
+  new Set(DRILL_STAGES.filter((stage) => allSeated(drillStageSettings(base, { ...draft, stage }))));
 
 /**
  * Seats at the drill table: the table size, or fewer when fewer players are left (QA B-6 R-1: a Sit & Go bubble with

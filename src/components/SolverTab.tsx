@@ -3,6 +3,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry } from './lazyRetry';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
+import { GridPlaceholder } from './GridPlaceholder';
 import { moduleStore } from './moduleStore';
 import { compute } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
@@ -62,7 +63,7 @@ function HuSolver() {
     <div>
       <div className="panel">
         <p className="muted small">
-          Solver Nash heads-up push/fold: SB all-in hoặc fold, BB call hoặc fold, không có ante. Dùng ma trận equity 169×169 tính trước
+          Heads-up cuối giải, chỉ có blind (SB all-in hoặc fold, BB call hoặc fold) — mô hình tham khảo; bàn có ante, ICM hoặc PKO: dùng "Nhiều người (theo thiết lập giải)". Dùng ma trận equity 169×169 tính trước
           (Monte Carlo{res && ` ${res.samplesPerPair.toLocaleString()} mẫu mỗi cặp`}, có tính card removal) + fictitious play {DEFAULT_ITERATIONS} vòng.
           Push/fold chỉ là mô hình xấp xỉ hợp lý khi stack ≤ {WARN_STACK}bb; stack sâu hơn thì min-raise/limp tốt hơn.
         </p>
@@ -74,6 +75,12 @@ function HuSolver() {
         {stack > WARN_STACK && <p className="error small">Cảnh báo: trên {WARN_STACK}bb, push/fold thuần bỏ lỡ nhiều EV so với chiến lược thực tế (min-raise, limp).</p>}
         {err && <p className="error">{err}</p>}
       </div>
+      {!res && (
+        <div className="two-col">
+          <GridPlaceholder title="SB shove" />
+          <GridPlaceholder title="BB call" />
+        </div>
+      )}
       {res && (
         <div className="two-col">
           <div>

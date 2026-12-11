@@ -1,11 +1,11 @@
 // QA round-1 verify pass: extra edge cases not covered by core/edge/round1-fixes tests.
 import { describe, it, expect } from 'vitest';
-import { parseCards, rng } from '../src/lib/cards';
+import { parseCards } from '../src/lib/cards';
 import { evaluate, categoryOf } from '../src/lib/evaluator';
-import { emptyRange, parseRange, rangePercent, rangeToString, HAND_CLASSES } from '../src/lib/hands';
+import { emptyRange, parseRange, rangePercent, rangeToString } from '../src/lib/hands';
 import { calcEquity } from '../src/lib/equity';
 import { solvePushFold, DEFAULT_ITERATIONS } from '../src/lib/pushfold';
-import { boundaryClasses, dealCards, grade, isNearBoundary } from '../src/lib/trainer';
+import { isNearBoundary } from '../src/lib/trainer';
 import { idx, labels, shippedMatrix } from './helpers';
 
 const ev = (s: string) => evaluate(parseCards(s));
@@ -110,40 +110,12 @@ describe('push/fold on the shipped matrix', () => {
   });
 });
 
-describe('trainer grading and dealing edges', () => {
-  it('freq exactly 0.25 counts as correct (mixed); 0 < freq < 0.25 is minor', () => {
-    const r = emptyRange();
-    r[idx('A5s')] = 0.25;
-    expect(grade(r, idx('A5s'), 'raise')).toMatchObject({ correct: true, verdict: 'mixed', freq: 0.25 });
-    r[idx('A5s')] = 0.1;
-    expect(grade(r, idx('A5s'), 'raise')).toMatchObject({ correct: false, verdict: 'minor' });
-    expect(grade(r, idx('A5s'), 'fold')).toMatchObject({ correct: true, verdict: 'mixed' });
-  });
+describe('trainer isNearBoundary edges', () => {
   it('grid corners do not read out of bounds', () => {
     const r = emptyRange();
     r[idx('AA')] = 1;
     expect(isNearBoundary(r, idx('AA'))).toBe(true);
     expect(isNearBoundary(r, idx('22'))).toBe(false);
     expect(isNearBoundary(r, 168)).toBe(false);
-  });
-  it('empty and full ranges have no boundary; dealing still gives two valid distinct cards', () => {
-    const full = new Array(169).fill(1);
-    for (const r of [emptyRange(), full]) {
-      expect(boundaryClasses(r)).toEqual([]);
-      const rand = rng(5);
-      for (let i = 0; i < 500; i++) {
-        const [a, b] = dealCards(r, rand);
-        expect(a).not.toBe(b);
-        expect(a >= 0 && a < 52 && b >= 0 && b < 52).toBe(true);
-      }
-    }
-    // folding anything with a 100% range is a severe mistake, raising anything with an empty range too
-    expect(grade(full, idx('72o'), 'fold').verdict).toBe('severe');
-    expect(grade(emptyRange(), idx('AA'), 'raise').verdict).toBe('severe');
-  });
-  it('every class can be dealt from the boundary pool', () => {
-    // checkerboard range: every class is near the boundary
-    const r = HAND_CLASSES.map((_, i) => ((Math.floor(i / 13) + (i % 13)) % 2 ? 1 : 0));
-    expect(boundaryClasses(r)).toHaveLength(169);
   });
 });

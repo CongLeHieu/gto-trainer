@@ -4,7 +4,6 @@ import { evaluate, categoryOf } from '../src/lib/evaluator';
 import { parseRange, rangePercent, classOf, HAND_CLASSES } from '../src/lib/hands';
 import { calcEquity } from '../src/lib/equity';
 import { buildEquityMatrix, solvePushFold } from '../src/lib/pushfold';
-import { RFI_RANGES } from '../src/lib/presets';
 import { idx } from './helpers';
 
 const ev = (s: string) => evaluate(parseCards(s));
@@ -40,13 +39,6 @@ describe('ranges', () => {
   });
   it('classOf matches grid', () => {
     for (const h of HAND_CLASSES) for (const [a, b] of h.combos) expect(classOf(a, b)).toBe(h.index);
-  });
-  it('preset sizes look sane', () => {
-    const p = (k: keyof typeof RFI_RANGES) => rangePercent(RFI_RANGES[k]);
-    expect(p('UTG')).toBeLessThan(p('HJ'));
-    expect(p('HJ')).toBeLessThan(p('CO'));
-    expect(p('CO')).toBeLessThan(p('BTN'));
-    console.log('RFI %', ['UTG','HJ','CO','BTN','SB'].map((k) => p(k as any).toFixed(1)));
   });
 });
 

@@ -31,6 +31,16 @@ const prevFile = process.env.BENCH_PREV
 if (prevFile && !existsSync(prevFile)) throw new Error(`BENCH_PREV: ${prevFile} not found`);
 const prev = new Map(prevFile ? read(prevFile).map((r) => [r.id, r.value]) : []);
 
+// Host noise (B-58 perf F-8 / P3-1b perf F-6): the controls use no project code, so their slowdown vs the previous round
+// is the host's. A timing REGRESSION is tagged "(host?)" when the regression does not exceed the worst control
+// slowdown + 10% — confirm those with an interleaved origin/main A/B before acting on them.
+const ctrlSlow = Math.max(0, ...['host.cpu.control', 'host.alloc.control'].map((id) => {
+  const v = results.find((r) => r.id === id)?.value;
+  const p = prev.get(id);
+  return v != null && p ? v / p - 1 : 0;
+}));
+const isTiming = (r) => r.unit === 'ms' || r.unit === 'ops/s';
+
 let failed = 0;
 const rows = [];
 const near = [];
@@ -44,13 +54,17 @@ for (const r of results) {
   if (isNear) near.push(`${r.id} (${((100 * r.value) / limit).toFixed(1)}% of ${fmt(limit)})`);
   const p = prev.get(r.id);
   const delta = p != null && p !== 0 ? (r.value - p) / p : null;
-  const worse = delta != null && (r.better === 'lower' ? delta > 0.1 : delta < -0.1);
-  rows.push(`| ${r.id} | ${fmt(r.value)} ${r.unit} | ${b ? `${b.max != null ? '≤' : '≥'} ${fmt(limit)}` : 'n/a'} | ${fmt(p)} | ${delta == null ? '—' : `${delta > 0 ? '+' : ''}${(delta * 100).toFixed(1)}%${worse ? ' REGRESSION' : ''}`} | ${ok == null ? '—' : ok ? (isNear ? 'ok (near budget)' : 'ok') : 'FAIL'} |`);
+  const worse = !r.id.startsWith('host.') && delta != null && (r.better === 'lower' ? delta > 0.1 : delta < -0.1);
+  const slow = delta == null ? 0 : r.better === 'lower' ? delta : 1 / (1 + delta) - 1;
+  const host = worse && isTiming(r) && ctrlSlow > 0.1 && slow <= ctrlSlow + 0.1;
+  rows.push(`| ${r.id} | ${fmt(r.value)} ${r.unit} | ${b ? `${b.max != null ? '≤' : '≥'} ${fmt(limit)}` : 'n/a'} | ${fmt(p)} | ${delta == null ? '—' : `${delta > 0 ? '+' : ''}${(delta * 100).toFixed(1)}%${worse ? (host ? ' REGRESSION (host?)' : ' REGRESSION') : ''}`} | ${ok == null ? '—' : ok ? (isNear ? 'ok (near budget)' : 'ok') : 'FAIL'} |`);
 }
 const missing = Object.keys(budgets).filter((id) => !budgets[id].pending && !results.some((r) => r.id === id));
 console.log(`| benchmark | value | budget | previous | delta | status |\n|---|---|---|---|---|---|\n${rows.join('\n')}`);
 if (missing.length) console.log(`\nBudgets without a result: ${missing.join(', ')}`);
 if (near.length) console.log(`\nWARNING near budget (> ${Math.round(NEAR * 100)}%): ${near.join(', ')}`);
+const load = ['host.loadavg.core', 'host.loadavg.app'].map((id) => results.find((r) => r.id === id)).filter(Boolean);
+console.log(`\nhost: worst control slowdown vs previous ${ctrlSlow > 0 ? `+${(ctrlSlow * 100).toFixed(1)}%` : 'none'}; ${load.map((r) => `${r.id} ${fmt(r.value)}`).join(', ') || 'no load average recorded'}`);
 console.log(`\nprevious: ${prevFile ?? 'none'}; ${failed} budget failure(s)`);
 if (round) {
   mkdirSync(join(reports, round), { recursive: true });

@@ -39,7 +39,9 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   let g = await groupInfo();
   const counts = g.map((t) => Number(t.match(/×([\d.]+)/)[1].replace(/\./g, '')));
   const nLeft = Number(await left.inputValue());
-  rec('P-1 default "real" field: 3 labelled groups ngắn/vừa/lớn', g.length === 3 && /ngắn/.test(g[0]) && /vừa/.test(g[1]) && /lớn/.test(g[2]), g.join(' | '));
+  // B-64 (FIX-2): groups merged by the approximate evaluation share one "(gộp, xấp xỉ)" row ("vừa + lớn" at GG 1000 mid).
+  rec('P-1 default "real" field: 3 labelled groups ngắn/vừa/lớn (merged ones in one row)', /ngắn/.test(g[0]) && /vừa/.test(g.join(' ')) && /lớn/.test(g[g.length - 1])
+    && (g.length === 3 || (g.length === 2 && /vừa \+ lớn \(gộp, xấp xỉ\)/.test(g[1]))), g.join(' | '));
   rec('P-1 group counts add up to players not at the table', counts.reduce((a, b) => a + b, 0) === nLeft - (await rows.count()), `${counts.join('+')} vs ${nLeft}-${await rows.count()}`);
   const evReal = (await evPct()).map(parseFloat);
   await page.getByLabel('Phân bố stack ngoài bàn').selectOption('avg');
@@ -81,13 +83,19 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   await waitIcm();
 
   // ---- R-3 players left capped by entries
-  const fs = (await page.locator('.panel').first().textContent()).match(/\(([\d.]+) entry/);
+  // QA-1 (FIX-2): read the field size from the ICM tab's text anywhere in <main> (the first .panel is another panel
+  // since UX-1); never fill("NaN").
+  const entryText = page.locator('main').getByText(/\([\d.]+ entry/).first();
+  const fs = (await entryText.count()) ? (await entryText.textContent()).match(/\(([\d.]+) entry/) : null;
   const fieldSize = fs ? Number(fs[1].replace(/\./g, '')) : NaN;
-  await left.fill(String(fieldSize + 1));
-  rec('R-3 players left = entries + 1 -> error', (await errs()).some((e) => /tối đa .*số entry/.test(e)) && (await page.locator('.bf-matrix').count()) === 0, `${fieldSize + 1}: ${(await errs()).join('; ')}`);
-  await left.fill(String(fieldSize));
-  await waitIcm();
-  rec('R-3 players left = entries -> computes', (await errs()).length === 0 && /Prize pool/.test(await status()), await status());
+  if (!Number.isInteger(fieldSize)) rec('R-3 field size read from the ICM tab', false, 'field size not found');
+  else {
+    await left.fill(String(fieldSize + 1));
+    rec('R-3 players left = entries + 1 -> error', (await errs()).some((e) => /tối đa .*số entry/.test(e)) && (await page.locator('.bf-matrix').count()) === 0, `${fieldSize + 1}: ${(await errs()).join('; ')}`);
+    await left.fill(String(fieldSize));
+    await waitIcm();
+    rec('R-3 players left = entries -> computes', (await errs()).length === 0 && /Prize pool/.test(await status()), await status());
+  }
   await applySettings(async (d) => { await d.getByLabel('Site preset').selectOption('gg'); await d.locator('xpath=.//label[contains(@class,"field")][normalize-space(text()[1])="Số người chơi"]').locator('select').first().selectOption('10000'); });
   await waitIcm();
   await left.fill('10001');

@@ -33,36 +33,6 @@ export async function deleteRange(id: string) {
   if (error) throw error;
 }
 
-export interface DrillResult {
-  position: string;
-  hand: string;
-  action: string;
-  correct_freq: number;
-  correct: boolean;
-}
-
-/** Id of the signed-in user, or null (no Supabase / signed out). getSession() reads the locally cached session (no Auth-server round-trip). */
-export async function currentUserId(): Promise<string | null> {
-  if (!supabase) return null;
-  const { data: { session } } = await supabase.auth.getSession();
-  return session?.user.id ?? null;
-}
-
-/** Saves one answer for the signed-in user. Returns false when there is nothing to save to; throws on DB errors. */
-export async function saveDrill(r: DrillResult): Promise<boolean> {
-  if (!supabase || !(await currentUserId())) return false;
-  const { error } = await supabase.from('drill_results').insert(r);
-  if (error) throw error;
-  return true;
-}
-
-export async function drillStats(): Promise<{ position: string; total: number; correct: number }[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase.from('drill_stats').select('position,total,correct');
-  if (error) throw error;
-  return data ?? [];
-}
-
 /** Tournament settings row of user `userId` (raw jsonb; read it with readStoredSettings). null = none saved / no Supabase. */
 export async function loadTournamentSettings(userId: string): Promise<unknown | null> {
   if (!supabase) return null;

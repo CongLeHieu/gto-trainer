@@ -25,7 +25,8 @@ export const MIXED_MIN = 0.1;
 export const RNG_MIXED_SHARE = 0.25;
 
 /** The roll rule (`word`: shove / call), stated before the answer (QA T-B P-3). */
-export const RNG_RULE = (word: string): string => `tay hỗn hợp: ${word} nếu RNG < tần suất ${word} của solver (%), ngược lại fold`;
+// Worded conditionally (B-65b): the line shows on every hand, so it must not claim this hand is mixed (that would be a hint).
+export const RNG_RULE = (word: string): string => `nếu tay hỗn hợp: ${word} khi RNG < tần suất ${word} của solver (%), ngược lại fold; tay thuần: bỏ qua RNG`;
 export const RNG_NOTE = 'Push/fold Nash gần như thuần: khoảng một nửa số node không có tay hỗn hợp nào, các node còn lại thường chỉ 1–3 tay. '
   + 'EV hai hành động ở đó gần như bằng nhau (chênh < 0.3bb, thường < 0.05bb), và tần suất solver của các tay này chưa hội tụ hẳn (có thể lệch '
   + 'vài chục %), nên mọi tay vẫn chấm theo EV; Đúng / Sai tần suất chỉ để tham khảo. Tay hỗn hợp: shove/call nếu RNG < tần suất solver (%), '

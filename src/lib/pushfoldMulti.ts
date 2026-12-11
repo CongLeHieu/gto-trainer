@@ -47,7 +47,7 @@ import { HAND_CLASSES } from './hands';
 import { bountyValue, fieldCount, FieldGroup, fieldGroups, groupLevels, icm, poolBuyIns, realisticField, tupleCount } from './icm';
 import { isNum } from './num';
 import { EquityMatrix, N_CLASSES } from './pushfold';
-import { AnteType, defaultBountyUnits, hasBounty, TournamentSettings } from './tournament';
+import { allSeated, AnteType, defaultBountyUnits, hasBounty, TournamentSettings } from './tournament';
 
 export type PfMode = 'chipEV' | 'icm';
 
@@ -710,13 +710,23 @@ export const settingsSeatOrder = (s: Pick<TournamentSettings, 'buttonSeat'>, n: 
 export const hasSeatStacks = (s: TournamentSettings): boolean => Array.isArray(s.stacks) && s.stacks.length >= 2;
 
 /**
- * The choice actually used: 'settings' without per-seat stacks falls back to uniform stacks, and with uniform stacks
- * (chosen or fallen back) PKO is off (QA B-3 P-2 / B-61: uniform stacks + PKO = everyone covers everyone, "shove any
- * two"). Returns `c` itself when it applies.
+ * The stack source / PKO actually used: 'settings' without per-seat stacks falls back to uniform stacks, and with
+ * uniform stacks (chosen or fallen back) PKO is off (QA B-3 P-2 / B-61: uniform stacks + PKO = everyone covers
+ * everyone, "shove any two"). Returns `c` itself when it applies.
  */
-export function effectiveChoice<C extends PfChoice>(s: TournamentSettings, c: C): C {
+function stackChoice<C extends PfChoice>(s: TournamentSettings, c: C): C {
   if (c.stackSource === 'settings' && !hasSeatStacks(s)) return { ...c, stackSource: 'uniform', pko: false };
   return c.stackSource === 'uniform' && c.pko ? { ...c, pko: false } : c;
+}
+
+/**
+ * The choice actually used (what the controls show): stackChoice, and ICM falls back to chipEV in a satellite where
+ * everyone left has a seat (allSeated, B-20: every action has the same $EV). Returns `c` itself when it applies. A
+ * stored choice keeps its mode (it applies again when the settings change): edits patch the stored mode back in.
+ */
+export function effectiveChoice<C extends PfChoice>(s: TournamentSettings, c: C): C {
+  const e = stackChoice(s, c);
+  return e.mode === 'icm' && allSeated(s) ? { ...e, mode: 'chipEV' } : e;
 }
 
 /** PKO / KO: bb per buy-in = chips in play / non-bounty prize pool. */
@@ -727,11 +737,11 @@ const bbPerBuyIn = (s: TournamentSettings, share: number): number => (s.playersL
  * button seat; ICM: payouts, players left and the "realistic" field of the other players at the settings' average
  * stack (see icm.ts realisticField, merged by `solverField`); PKO / KO: bounty per seat (settings bounties, default 1)
  * and the value of one buy-in in the mode's unit (chipEV: bb per buy-in = chips in play / prize pool, ICM: share of
- * the pool). Uses effectiveChoice(s, c).
+ * the pool). Uses stackChoice(s, c): the mode is the one given (callers pass effectiveChoice for the UI's choice).
  */
 export function gameFromSettings(s: TournamentSettings, choice: PfChoice): SettingsGame {
   const errors: string[] = [];
-  const c = effectiveChoice(s, choice);
+  const c = stackChoice(s, choice);
   const bySeat = c.stackSource === 'settings' ? s.stacks!.slice() : Array<number>(s.tableSize).fill(c.uniformBb);
   const n = bySeat.length;
   const order = settingsSeatOrder(s, n);

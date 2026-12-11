@@ -97,7 +97,7 @@ describe('P-5: facing nodes with a narrow opener range carry the "range ráº¥t há
 });
 
 const toProfile = (r: PreflopOpenerResult): PreflopProfile => {
-  const p = { open: r.open.freq.map((f) => Float64Array.from(f)) } as PreflopProfile;
+  const p = { open: r.open.freq.map((f) => Float64Array.from(f)) } as unknown as PreflopProfile; // B-10: filled below (cast via unknown)
   for (const key of PREFLOP_SEAT_NODES) p[key] = r[key].map((s) => (s ? s.freq.map((f) => Float64Array.from(f)) : null));
   return p;
 };

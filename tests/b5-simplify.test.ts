@@ -80,7 +80,7 @@ describe('B-5 simplify: controls derived in the lib', () => {
     expect(at({ heroFromBb: null })).toBe('ghế 1: BTN');
     expect(at({ heroFromBb: null, action: 'call' })).toBe('ghế 1: BTN');
     const bb = { ...s, heroSeat: 3 }; // seat 3 = BB: cannot open, clamped to the SB
-    expect(settingsHeroLabel(bb, studyGames(bb, choice({ heroFromBb: null }), 'none'))).toBe('ghế 3: BB → SB');
+    expect(settingsHeroLabel(bb, studyGames(bb, choice({ heroFromBb: null }), 'none'))).toBe('ghế 3: BB → SB (BB không open-shove)');
     const away = { ...s, heroSeat: 12 };
     expect(settingsHeroLabel(away, studyGames(away, choice({ heroFromBb: null }), 'none'))).toBe('ghế 12 không ở bàn → BTN');
   });

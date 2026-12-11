@@ -89,28 +89,30 @@ describe('B-6 edge: stacks and nodes', () => {
 
 describe('B-6 edge: grade boundaries', () => {
   it('limits are strict upper bounds (early)', () => {
-    expect(gradeOf(0, 0, 'early')).toBe('best');
-    expect(gradeOf(1e-12, 0, 'early')).toBe('best');
-    expect(gradeOf(EV_TIE_BB - 1e-9, 0, 'early')).toBe('correct');
-    expect(gradeOf(EV_TIE_BB, 0, 'early')).toBe('inaccuracy');
-    expect(gradeOf(0.3, 0, 'early')).toBe('mistake');
-    expect(gradeOf(1, 0, 'early')).toBe('blunder');
+    expect(gradeOf(0, 0)).toBe('best');
+    expect(gradeOf(1e-12, 0)).toBe('best');
+    expect(gradeOf(EV_TIE_BB - 1e-9, 0)).toBe('correct');
+    expect(gradeOf(EV_TIE_BB, 0)).toBe('inaccuracy');
+    expect(gradeOf(0.3, 0)).toBe('mistake');
+    expect(gradeOf(1, 0)).toBe('blunder');
   });
   // QA B-6 P-1 (fixer): the bubble no longer halves the limits — ICM losses are in the hero's own chips, which already
   // price the bubble; the limits are the same at every stage.
+  // B-10: gradeOf no longer takes a stage (the 3rd argument only compiled because tests were not type-checked); the
+  // loop keeps the original assertions, which now hold by construction.
   it('the limits are the same at every stage (no bubble halving)', () => {
     for (const s of DRILL_STAGES) {
-      expect(gradeOf(0.15, 0, s)).toBe('inaccuracy');
-      expect(gradeOf(0.5, 0, s)).toBe('mistake');
-      expect(gradeOf(1, 0, s)).toBe('blunder');
+      expect(gradeOf(0.15, 0)).toBe('inaccuracy');
+      expect(gradeOf(0.5, 0)).toBe('mistake');
+      expect(gradeOf(1, 0)).toBe('blunder');
     }
   });
   it('mixed hands: freq exactly 0.25 counts, just below does not; never lifts a mistake', () => {
-    expect(gradeOf(0.2, 0.25, 'early')).toBe('correct');
-    expect(gradeOf(0.2, 0.2499, 'early')).toBe('inaccuracy');
-    expect(gradeOf(0.5, 0.9, 'early')).toBe('mistake');
-    expect(gradeOf(0.1, 0.5, 'bubble')).toBe('correct');
-    expect(gradeOf(0.3, 0.5, 'bubble')).toBe('mistake');
+    expect(gradeOf(0.2, 0.25)).toBe('correct');
+    expect(gradeOf(0.2, 0.2499)).toBe('inaccuracy');
+    expect(gradeOf(0.5, 0.9)).toBe('mistake');
+    expect(gradeOf(0.1, 0.5)).toBe('correct');
+    expect(gradeOf(0.3, 0.5)).toBe('mistake');
   });
 });
 

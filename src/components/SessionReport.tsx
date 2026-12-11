@@ -7,6 +7,7 @@ import {
   betterAction, effectiveOf, isTimeout, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, ReportGroup, satOf, sessionReport, situationText,
 } from '../lib/drillReport';
 import type { TournamentSettings } from '../lib/tournament';
+import { EV_TIE_BB } from '../lib/study';
 import { dateText, fmtBb } from './display';
 import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
 
@@ -111,7 +112,7 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
       <GroupTable title="Theo vị trí" rows={rep.byPosition} />
       <GroupTable title="Theo stack hiệu dụng" rows={rep.byDepth} />
       <GroupTable title="Theo cấp độ" rows={rep.byLevel} />
-      {rep.worst.length === 0 ? <p className="small">Không có lỗi nào từ Inaccuracy trở lên trong phiên này.</p> : (
+      {rep.worst.length === 0 ? <p className="small">Không có lỗi nào mất từ {EV_TIE_BB}bb trở lên trong phiên này.</p> : (
         <>
           <h4>{rep.worst.length} lỗi nặng nhất</h4>
           <div className="scroll-x">

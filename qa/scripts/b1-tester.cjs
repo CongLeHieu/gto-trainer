@@ -22,7 +22,6 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   const saveBtn = drawer.getByRole('button', { name: 'Lưu' });
   const errList = async () => (await drawer.locator('.settings-errors li').allTextContents());
   const preview = async () => { try { await drawer.locator('.payout-preview').first().waitFor({ timeout: 5000 }); } catch { return ''; } return drawer.locator('.payout-preview').first().textContent(); };
-  const counter = async () => (await page.locator('p.small', { hasText: 'Phiên này' }).textContent()).trim();
 
   // ---- every site preset loads valid, header summary
   await btn.click();
@@ -162,16 +161,23 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   const backToBtn = await page.evaluate(() => document.activeElement?.classList.contains('settings-btn'));
   rec('focus returns to settings button after Esc', !!backToBtn, 'activeElement=' + (await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 60))));
 
-  // ---- trainer shortcuts while drawer is open
-  await page.evaluate(() => document.activeElement?.blur());
-  const c0 = await counter();
+  // ---- drill shortcuts while drawer is open (T-6; rewritten on the tournament drill, B-67 removed the RFI drill)
+  await page.locator('nav button', { hasText: 'Trainer' }).first().click();
+  await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
+  await page.waitForSelector('.dr-spot', { timeout: 60000 });
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
   await btn.click(); // focus is now on the header button (outside the dialog)
-  await page.keyboard.press('KeyR');
+  await page.keyboard.press('KeyS');
   await drawer.getByRole('button', { name: 'Huỷ' }).focus();
   await page.keyboard.press('KeyF');
-  const c1 = await counter();
-  rec('R/F while drawer is open do not answer the trainer behind it', c0 === c1, `before "${c0}" after "${c1}"`);
+  await page.waitForTimeout(300);
+  const fbWhileOpen = await page.locator('.dr-feedback').count();
+  rec('S/F while drawer is open do not answer the drill behind it', fbWhileOpen === 0, `.dr-feedback count ${fbWhileOpen}`);
   await page.keyboard.press('Escape');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('KeyF');
+  const answered = await page.waitForSelector('.dr-feedback', { timeout: 10000 }).then(() => true, () => false);
+  rec('F answers the drill again after the drawer closes', answered);
 
   // ---- persistence across reload of every field
   await btn.click();

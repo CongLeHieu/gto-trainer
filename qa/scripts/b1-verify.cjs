@@ -48,19 +48,21 @@ async function setup(browser, opts = {}) {
   await page.keyboard.press('Escape');
   rec('T-5 Esc closes, focus back on ⚙', (await drawer.count()) === 0 && await page.evaluate(() => document.activeElement?.classList.contains('settings-btn')));
 
-  // T-6 Trainer keys behind the dialog
-  const counter = async () => (await page.locator('p.small', { hasText: 'Phiên này' }).textContent().catch(() => '')).trim();
-  const c0 = await counter();
+  // T-6 drill keys behind the dialog (rewritten on the tournament drill; B-67 removed the RFI drill)
+  await page.locator('nav button', { hasText: 'Trainer' }).first().click();
+  await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
+  await page.waitForSelector('.dr-spot', { timeout: 60000 });
+  const fbCount = () => page.locator('.dr-feedback').count();
   await open();
-  await page.locator('body').click({ position: { x: 2, y: 2 } }).catch(() => {});
-  if (!(await drawer.count())) await open();
   await drawer.locator('h2').click();
-  for (const k of ['r', 'f', ' ', 'R', 'F']) await page.keyboard.press(k);
-  rec('T-6 R/F/Space ignored while dialog open', (await counter()) === c0, `${c0} -> ${await counter()}`);
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('r');
+  for (const k of ['s', 'f', ' ', 'S', 'F']) await page.keyboard.press(k);
   await page.waitForTimeout(200);
-  rec('T-6 shortcuts work again after close', (await counter()) !== c0, `${c0} -> ${await counter()}`);
+  rec('T-6 S/F/Space ignored while dialog open', (await fbCount()) === 0, `.dr-feedback count ${await fbCount()}`);
+  await page.keyboard.press('Escape');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('f');
+  const answered = await page.waitForSelector('.dr-feedback', { timeout: 10000 }).then(() => true, () => false);
+  rec('T-6 shortcuts work again after close', answered);
 
   // Paste parser findings (T-1..T-3, P-4, P-5, R-7)
   await open();

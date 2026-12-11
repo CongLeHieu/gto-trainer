@@ -22,6 +22,7 @@ import { generateDrillSpot } from '../src/lib/drillSatellite';
 import { dealRng, drawRoll } from '../src/lib/drillRng';
 import { scoreModes } from '../src/lib/drillTimebank';
 import { readFileSync } from 'node:fs';
+import { cpus, loadavg } from 'node:os';
 import { evaluatePreflopProfile, PreflopGame, solvePreflopOpener } from '../src/lib/preflop';
 import { decodeOpener, remapOpenerResult } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
@@ -45,6 +46,28 @@ const tieMatrix = shippedTieMatrix();
   };
   const ms = timeMs(control, 5, 1);
   record({ id: 'host.cpu.control', value: ms, unit: 'ms', better: 'lower', note: `20M LCG steps, no project code; informational (checksum ${sink & 1})` });
+}
+
+// --- Host noise controls (B-58 perf F-8 / P3-1b perf F-6): the integer loop above measures ALU throughput only and
+// read normal under multi-agent contention that slowed unchanged code by up to 2×. So record the 1-minute load average
+// (vs the core count) and a second, allocation-heavy control: build a ~1 MB object graph, JSON round-trip it, and
+// stream a 64 MB Float64Array (allocation + GC + memory bandwidth). No project code, no budget.
+{
+  const [l1] = loadavg();
+  record({ id: 'host.loadavg.core', value: l1, unit: 'load', better: 'lower', note: `1-min load average at core-bench start, ${cpus().length} CPUs; informational` });
+  let sink = 0;
+  const control = () => {
+    const nodes = [];
+    for (let i = 0; i < 12_000; i++) nodes.push({ id: i, name: `n${i}`, w: [i * 0.5, i * 0.25, i & 7], tag: { k: i % 13 } });
+    const back = JSON.parse(JSON.stringify(nodes)) as typeof nodes;
+    const f = new Float64Array(8 * 1024 * 1024);
+    for (let i = 0; i < f.length; i++) f[i] = i * 0.5;
+    let s = 0;
+    for (let i = 0; i < f.length; i += 7) s += f[i];
+    sink ^= (back.length + (s & 1)) & 1;
+  };
+  const ms = timeMs(control, 5, 1);
+  record({ id: 'host.alloc.control', value: ms, unit: 'ms', better: 'lower', note: `~1 MB JSON round trip + 64 MB Float64Array stream, no project code; informational (checksum ${sink})` });
 }
 
 // --- Evaluator: 7-card hands/s on 200k pre-dealt random hands (seed 1) -----------------------

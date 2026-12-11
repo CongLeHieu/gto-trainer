@@ -1,5 +1,5 @@
-// "Bàn của tôi" (B-58): the drill run's table spots, from the plan (drillTable.ts). Only DrillRun imports this module,
-// so it is part of the DrillRun chunk, not of the plan's chunk shared with the DrillTable panel. Pure.
+// "Bàn của tôi" (B-58): the drill run's table spots, from the plan (drillTable.ts). DrillRun imports this module lazily
+// (only for a table-mode run, perf B-58 F-3), so a random-table session never loads it or the plan chunk. Pure.
 import { DrillConfig, DrillSetupError, DrillSpot, drillStageOf, shuffle } from './drill';
 import { tablePlan, turnNodeCount } from './drillTable';
 import { positionLabels } from './pushfoldMulti';

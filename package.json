@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "typecheck:tests": "tsc -p tsconfig.tests.json",
     "bench": "node --expose-gc node_modules/vite-node/vite-node.mjs bench/core.bench.ts && vite build --outDir bench/results/dist --emptyOutDir --logLevel warn && node bench/app.bench.mjs && node bench/check.mjs",
     "build:preflop": "node node_modules/vite-node/vite-node.mjs scripts/build-preflop.ts"
   },
@@ -19,6 +20,7 @@
     "react-dom": "18.3.1"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "@vitejs/plugin-react": "^4",
