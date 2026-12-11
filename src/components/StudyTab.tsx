@@ -39,7 +39,7 @@ const store = moduleStore({
   filter: 'all' as HandFilter,
   ...initialSolveState<Solved>(),
 });
-/** Requests on the 'study' channel (Solve / Huỷ / automatic solve, shared with the preflop view: latestSolve.ts). */
+/** Requests on the 'study' channel (Giải / Huỷ / automatic solve, shared with the preflop view: latestSolve.ts). */
 const solver = latestSolver<Solved, StudySolution>(store, 'study');
 /** Hand under the pointer / focus and the clicked hand (grids and detail table only). */
 const { setHover, select, useFocused } = handFocus();
@@ -55,7 +55,7 @@ export function nodeTitle(labels: string[], node: StudyNode): string {
 }
 
 const PreflopStudy = lazyRetry(() => import('./PreflopStudy').then((m) => ({ default: m.PreflopStudy })));
-const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb (xấp xỉ)']] as const;
+const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb']] as const;
 const showPreflop = () => store.set({ view: 'preflop' });
 
 /** Study tab: the push/fold view (B-5) or the preflop view (B-42), switched at the top. */
@@ -117,7 +117,7 @@ function PushFoldStudy() {
               <span className="muted small" role="status">Đang giải… {progress ? `bước ${progress[0]}/${progress[1]}` : ''}</span>
               <button onClick={solver.abort}>Huỷ</button>
             </>
-          ) : (solved?.key !== key || cancelledKey === key) && !sp.errors.length && <button className="primary" onClick={solve}>Solve</button>}
+          ) : (solved?.key !== key || cancelledKey === key) && !sp.errors.length && <button className="primary" onClick={solve}>Giải</button>}
         </div>
         {sp.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
@@ -126,7 +126,7 @@ function PushFoldStudy() {
       <div className="panel">
         <h3>Giả định (xấp xỉ, không phải solver đầy đủ)</h3>
         <ul className="muted small">
-          <li>Mô hình push/fold: chỉ all-in hoặc fold, tối đa một người call (như tab Push/Fold). Hợp lý khi stack ≤ 20bb; sâu hơn thì min-raise / limp tốt hơn.</li>
+          <li>Mô hình push/fold: chỉ shove hoặc fold, tối đa một người call (như tab Push/Fold). Hợp lý khi stack ≤ 20bb; sâu hơn thì min-raise / limp tốt hơn.</li>
           <li>EV: chipEV = stack sau ván (hiển thị lời / lỗ so với stack trước ván, bb). ICM = $EV Malmuth–Harville, % prize pool và số buy-in (giải PKO: phần prize pool không gồm bounty); chênh lệch EV còn quy ra “≈ bb”: theo giá trị chip trung bình ở bàn (chip TB bàn) và theo giá trị biên của chip hero (chip hero — với stack lớn, mỗi chip của hero thường đáng ít hơn chip trung bình).</li>
           <li>Lời giải đạt exploitability ≤ {STUDY_SOLVE.target}bb mỗi vị trí mở (chặt như bảng Nash). Ô có |EV − EV fold| &lt; {EV_TIE_BB}bb được tô sọc “≈ hoà EV”: hai hành động gần như bằng EV, tần suất hỗn hợp ở đó không có ý nghĩa thực tế; các ô khác hiển thị hành động thuần theo dấu của chênh lệch EV.</li>
           {sp.bountyEvent && <li>Bounty: chỉ tính khi có stack từng ghế (ai cover ai). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ — ước lượng; nhập bounty từng ghế trong Thiết lập giải để chính xác hơn.</li>}
@@ -166,7 +166,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
     <>
       <div className="row" role="radiogroup" aria-label="Tình huống">
         <label><input type="radio" name="st-action" checked={c.action === 'open'} onChange={() => update({ action: 'open' })} /> Open shove (được fold tới)</label>
-        <label><input type="radio" name="st-action" checked={c.action === 'call'} onChange={() => update({ action: 'call' })} /> Facing shove (call / fold)</label>
+        <label><input type="radio" name="st-action" checked={c.action === 'call'} onChange={() => update({ action: 'call' })} /> Gặp shove (call / fold)</label>
       </div>
       <div className="row">
         <label>Hero{' '}
@@ -177,7 +177,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
           </select>
         </label>
         {node.action === 'call' && (
-          <label>vs shove từ{' '}
+          <label>Người shove{' '}
             <select aria-label="Người shove" value={n - 1 - node.opener} onChange={(e) => update({ openerFromBb: +e.target.value })}>
               {labels.slice(0, node.hero).map((l, p) => <option key={l} value={n - 1 - p}>{l}</option>)}
             </select>
@@ -195,7 +195,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
       </div>
       {deep && (
         <p className="warn small">
-          Có stack trên {MAX_UNIFORM}bb: mô hình push/fold (chỉ all-in hoặc fold) kém chính xác khi sâu hơn {MAX_UNIFORM}bb — kết quả chỉ để tham khảo.{' '}
+          Có stack trên {MAX_UNIFORM}bb: mô hình push/fold (chỉ shove hoặc fold) kém chính xác khi sâu hơn {MAX_UNIFORM}bb — kết quả chỉ để tham khảo.{' '}
           <button onClick={showPreflop}>Xem Preflop 15–60bb</button>
         </p>
       )}

@@ -53,12 +53,12 @@ export function levelModes(level: DrillLevel | null, custom: CustomModes): Drill
 
 /**
  * What a level decides, for the config's node types (QA T-A P-6: Cấp 2 keeps the node checkboxes, so it only promises
- * call spots when "Call vs shove" is on).
+ * call spots when "Gặp shove (call / fold)" is on).
  */
 export function levelDesc(level: DrillLevel, nodes: readonly DrillNodeType[]): string {
   if (level === 1) return 'chỉ open shove, tay rõ ràng';
   const open = nodes.includes('open'), call = nodes.includes('call');
-  const base = `tay sát ngưỡng, ${open && call ? 'cả call' : call ? 'chỉ call vs shove' : open ? 'chỉ open shove' : 'theo loại tình huống đã chọn'}`;
+  const base = `tay sát ngưỡng, ${open && call ? 'cả open shove và gặp shove' : call ? 'chỉ gặp shove' : open ? 'chỉ open shove' : 'theo loại tình huống đã chọn'}`;
   if (level === 2) return base;
   return `${base}, RNG${level === 4 ? `, timebank ${LEVEL4_TIMEBANK_S} s` : ''}`;
 }
@@ -76,7 +76,7 @@ export type LevelChange = { dir: 'up' | 'down'; to: DrillLevel } | null;
 const DOWN_NOTE: Partial<Record<DrillLevel, string>> = { 1: 'luyện lại các tay rõ ràng trước đã', 2: 'tắt RNG', 3: 'tắt timebank' };
 /** What a promotion to a level adds (banner; `nodes`: the running config's node types, for Cấp 2's call promise). */
 const upNote = (to: DrillLevel, nodes: readonly DrillNodeType[]): string | undefined => ({
-  2: `tay sát ngưỡng hơn${nodes.includes('call') ? ' và có cả call vs shove' : ''}`,
+  2: `tay sát ngưỡng hơn${nodes.includes('call') ? ' và có cả tình huống gặp shove' : ''}`,
   3: 'bật chế độ RNG (tay hỗn hợp chơi theo tần suất)',
   4: `thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay`,
 } as Partial<Record<DrillLevel, string>>)[to];

@@ -121,12 +121,12 @@ describe('P-6 / R-7: level copy from the node types and the target level', () =>
   it('Cấp 2 promises call spots only when they are enabled', () => {
     // QA T-B T-3: the select shows the name only; the description line (levelDesc) carries the node-type promise.
     expect(levelLabel(2)).toBe('Cấp 2 — Trung bình');
-    expect(levelDesc(2, ['open', 'call'])).toBe('tay sát ngưỡng, cả call');
+    expect(levelDesc(2, ['open', 'call'])).toBe('tay sát ngưỡng, cả open shove và gặp shove');
     expect(levelDesc(2, ['open'])).toBe('tay sát ngưỡng, chỉ open shove');
-    expect(levelDesc(2, ['call'])).toBe('tay sát ngưỡng, chỉ call vs shove');
+    expect(levelDesc(2, ['call'])).toBe('tay sát ngưỡng, chỉ gặp shove');
     expect(levelDesc(1, [])).toBe('chỉ open shove, tay rõ ràng');
     expect(levelDesc(1, ['open', 'call'])).toBe('chỉ open shove, tay rõ ràng');
-    expect(levelBanner({ dir: 'up', to: 2 }, ['open', 'call'])).toBe('Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn và có cả call vs shove.');
+    expect(levelBanner({ dir: 'up', to: 2 }, ['open', 'call'])).toBe('Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn và có cả tình huống gặp shove.');
     expect(levelBanner({ dir: 'up', to: 2 }, ['open'])).toBe('Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn.');
     expect(levelBanner({ dir: 'down', to: 1 }, ['open'])).toBe('Xuống Cấp 1 — Cơ bản: luyện lại các tay rõ ràng trước đã.');
   });

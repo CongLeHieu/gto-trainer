@@ -144,7 +144,7 @@ export function settingsHeroLabel(s: TournamentSettings, sp: Pick<StudyGames, 'g
   if (!auto || sp.node.hero === seatPos) return `ghế ${s.heroSeat}: ${labels[seatPos]}`;
   // Why the hero moved (B-69): the BB has no open node, the first position never faces a shove.
   const n = labels.length;
-  const why = sp.node.action === 'open' && seatPos === n - 1 ? ` (${labels[n - 1]} không open-shove)`
+  const why = sp.node.action === 'open' && seatPos === n - 1 ? ` (${labels[n - 1]} không open shove)`
     : sp.node.action === 'call' && seatPos === 0 ? ` (${labels[0]} không gặp shove)` : '';
   return `ghế ${s.heroSeat}: ${labels[seatPos]} → ${labels[sp.node.hero]}${why}`;
 }

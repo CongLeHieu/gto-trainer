@@ -25,8 +25,7 @@ import type { PreflopSolution } from '../lib/worker';
 /** The push/fold Study spot matching a preflop node (§4.5). */
 export interface PushFoldLink { stackBb: number; action: 'open' | 'call'; heroFromBb: number; openerFromBb: number }
 
-const WHY = 'Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” theo hiện thực hoá equity, cộng lợi thế vị trí.';
-const NODES: [PreflopNodeKind, string][] = [['rfi', 'Open (RFI)'], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp open all-in']];
+const NODES: [PreflopNodeKind, string][] = [['rfi', 'Open (RFI)'], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp shove']];
 
 interface Solved { key: string; node: PreflopNode; res: PreflopSolution }
 
@@ -107,7 +106,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   return (
     <div>
       <div className="panel pfs-spot">
-        <h2>Study — Preflop 15–60bb <span className="pf-approx" title={WHY}>xấp xỉ</span></h2>
+        <h2>Study — Preflop 15–60bb</h2>
         <SettingsLine settings={settings} />
         <Notices settings={settings} />
         <Controls n={n} node={node} choice={choice} onGrid={onGrid} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} />
@@ -119,7 +118,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <p className="small pf-pushfold-note">
             Ở {fmtBb(choice.stackBb)}bb 3-bet nhỏ chỉ có khi ≤ 1/3 stack; phần all-in / fold được giải chính xác.
             {/* Facing a min-raise has no push/fold counterpart (push/fold Study covers open shove and call vs shove; QA P3-1a R-7 / T-5). */}
-            {node.kind !== 'vsRaise' && <>{' '}Study push/fold (chỉ all-in / fold, có ICM + bounty) cho cùng spot:{' '}
+            {node.kind !== 'vsRaise' && <>{' '}Study push/fold (chỉ shove / fold, có ICM + bounty) cho cùng spot:{' '}
               <button onClick={() => onOpenPushFold({
                 stackBb: choice.stackBb, action: node.kind === 'rfi' ? 'open' : 'call', heroFromBb: n - 1 - node.hero, openerFromBb: n - 1 - node.opener,
               })}>Mở Study push/fold {fmtBb(choice.stackBb)}bb</button></>}
@@ -142,7 +141,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
               <span className="muted small pf-status" role="status">Đang giải… {progress ? `${progress[0]}/${progress[1]} vòng lặp` : ''}</span>
               <button onClick={solver.abort}>Huỷ</button>
             </>
-          ) : (!fresh || cancelledKey === key) && !errors.length && <button className="primary" onClick={solve}>Solve</button>}
+          ) : (!fresh || cancelledKey === key) && !errors.length && <button className="primary" onClick={solve}>Giải</button>}
         </div>
         {errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
@@ -154,7 +153,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” (tay đang dẫn nhận nhiều hơn equity, tay yếu nhận ít hơn — tay rác thường chỉ hiện thực hoá ~40–60% equity), cộng lợi thế vị trí (IP ×1.05, OOP ×0.88, ±2–4% theo đôi / đồng chất / khác chất). Hiệu ứng đầy đủ khi SPR ≥ 3, giảm dần về equity all-in khi SPR → 0. Đây là giả định của chúng tôi, chưa phải solver postflop.</li>
           <li>Các nhánh all-in tính chính xác (equity all-in 169×169, hoà chia pot, card removal giữa người open và người theo).</li>
           <li>Mô hình một người theo: người đầu tiên vào pot (3-bet / all-in, hoặc BB call) kết thúc lượt, người sau fold. Chỉ BB được call (flat) open raise. Các vị trí khác chỉ fold / 3-bet / all-in, nên những tay lẽ ra flat (đôi nhỏ, đồng chất nối, broadway đồng chất) bị dồn sang all-in hoặc 3-bet: range all-in / 3-bet của các vị trí trước BB rộng hơn thực tế, nhất là ở 25–60bb. Không có squeeze, overcall hay pot nhiều người.</li>
-          <li>Ở 20–25bb người open gặp all-in (reshove) quá thường xuyên vì chỉ một người được theo (BTN 25bb: ≈ 42% số lần open, so với ≈ 25–32% trong các bảng tham khảo). Ngoài ra mô hình hiện thực hoá equity chưa tính khả năng chơi sau flop của tay đồng chất nối, nên ở mọi stack (kể cả 40–60bb) 87s–54s bị fold trong khi Kx / Qx khác chất yếu được open — ngược với các bảng tham khảo. Sẽ sửa ở B-49 (và B-44 / B-47).</li>
+          <li>Ở 20–25bb người open gặp reshove quá thường xuyên vì chỉ một người được theo (BTN 25bb: ≈ 42% số lần open, so với ≈ 25–32% trong các bảng tham khảo). Ngoài ra mô hình hiện thực hoá equity chưa tính khả năng chơi sau flop của tay đồng chất nối, nên ở mọi stack (kể cả 40–60bb) 87s–54s bị fold trong khi Kx / Qx khác chất yếu được open — ngược với các bảng tham khảo. Sẽ sửa ở B-49 (và B-44 / B-47).</li>
           <li>Sau 3-bet, người open chỉ có fold / call / all-in, nên ở 35–60bb tỉ lệ all-in (3-bet jam và 4-bet jam) cao hơn thực tế.</li>
           <li>Chỉ chipEV (chưa ICM / bounty). Solver postflop thật: Giai đoạn 4.</li>
         </ul>
@@ -230,7 +229,7 @@ function Controls({ n, node, choice, onGrid, note }: { n: number; node: PreflopN
           <span className="pf-other">
             <label>Stack khác: <input type="number" min={PF_MIN_STACK} max={PF_MAX_STACK} step={1} value={other} aria-label="Stack khác (bb)"
               onChange={(e) => setOther(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && custom !== null) update({ stackBb: custom }); }} /></label>
-            <button disabled={custom === null} title={hint ?? undefined} onClick={() => custom !== null && update({ stackBb: custom })}>{custom === null ? 'Giải' : `Giải ${custom}bb`}</button>
+            <button disabled={custom === null} title={hint ?? undefined} onClick={() => custom !== null && update({ stackBb: custom })}>{custom === null ? 'Giải stack này' : `Giải ${custom}bb`}</button>
             {hint && <span className="muted small pf-other-hint" role="note">{hint}</span>}
           </span>
         )}
@@ -268,11 +267,11 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
     <div className="panel pfs-results">
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
       {res.gridNote && <p className="small pf-gridnote">{gridNoteText(res.gridNote)}</p>}
-      <h3 className="pf-title">{nodeTitle(r)} <span className="pf-approx" title={WHY}>xấp xỉ</span> <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
+      <h3 className="pf-title">{nodeTitle(r)} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
       {r.rare ? (
         <p className="small st-rare" role="note">
-          {opener} gần như không open {r.node.kind === 'vsRaise' ? 'raise' : 'all-in'} ở {fmtBb(r.stackBb)}bb ({(r.openerFreq * 100).toFixed(2)}% tay) — tình huống hiếm.
-          {r.node.kind === 'vsRaise' ? ' Thử Gặp open all-in hoặc stack sâu hơn.' : ' Thử Gặp open raise hoặc stack nông hơn.'}
+          {opener} gần như không open {r.node.kind === 'vsRaise' ? 'raise' : 'shove'} ở {fmtBb(r.stackBb)}bb ({(r.openerFreq * 100).toFixed(2)}% tay) — tình huống hiếm.
+          {r.node.kind === 'vsRaise' ? ' Thử "Gặp shove" hoặc stack sâu hơn.' : ' Thử "Gặp open raise" hoặc stack nông hơn.'}
         </p>
       ) : <>
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(opener, r.openerFreq)}</p>}
@@ -364,7 +363,7 @@ function Detail({ r }: { r: PreflopReport }) {
       </div>
       {r.node.kind !== 'rfi' && (
         <p className="small">
-          Equity vs range {r.node.kind === 'vsRaise' ? 'open' : 'all-in'} của {r.labels[r.node.opener]}: <b>{eq !== undefined && Number.isFinite(eq) ? pct(eq, 1) : '—'}</b>
+          Equity vs range {r.node.kind === 'vsRaise' ? 'open' : 'shove'} của {r.labels[r.node.opener]}: <b>{eq !== undefined && Number.isFinite(eq) ? pct(eq, 1) : '—'}</b>
           <span className="muted"> (equity all-in, chưa tính hiện thực hoá; card removal)</span>
         </p>
       )}

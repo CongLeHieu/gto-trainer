@@ -75,10 +75,6 @@ export default function SessionReport(p: Props) {
   );
 }
 
-/** Action words of the worst-mistakes table (QA T-A P-9): Vietnamese, the poker term in brackets. */
-const ACTION_WORDS: Record<string, string> = { shove: 'tất tay (shove)', call: 'theo (call)', fold: 'bỏ (fold)' };
-const actionWord = (a: string) => ACTION_WORDS[a] ?? a;
-
 function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: Props & { records: DrillRecord[]; cut: string }) {
   const rep = useMemo(() => sessionReport(records), [records]);
   // Counts only (perf T-A F-4 / R-8): the replay spots are built on click.
@@ -132,7 +128,7 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
                     <tr key={`${r.created_at}-${i}`}>
                       <td>{i + 1}</td><td><b>{r.hand}</b></td><td>{positionOf(r)}</td><td>{situationText(r)}</td>
                       <td className="numc">{Number.isFinite(eff) ? `${fmtBb(eff)}bb` : '—'}</td><td>{DRILL_STAGE_LABELS[r.stage]}</td>
-                      <td>{isTimeout(r) ? 'hết giờ: ' : ''}{actionWord(r.action)} → {actionWord(betterAction(r))}</td>
+                      <td>{isTimeout(r) ? 'hết giờ: ' : ''}{r.action} → {betterAction(r)}</td>
                       <td><span className={`dr-grade dr-g-${r.grade}`}>{GRADE_LABELS[r.grade]}</span></td>
                       <td className="numc">
                         {r.ev_loss_bb.toFixed(2)}bb

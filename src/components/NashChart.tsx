@@ -108,7 +108,7 @@ export function NashChartView() {
       <div className="panel">
         <p className="muted small">
           Nash chart: với mỗi vị trí và mỗi tay bài, stack (bb, mọi người cùng stack) mà tới mức đó tay bài vẫn nằm trong range
-          shove khi được fold tới — hoặc range call vs một vị trí all-in. Lấy từ solver push/fold nhiều người (chipEV, tối đa 1
+          shove khi được fold tới — hoặc range call khi gặp shove của một vị trí. Lấy từ solver push/fold nhiều người (chipEV, tối đa 1
           người call), giải ở mọi stack {CHART_MIN}–{CHART_MAX}bb, bước 0.5bb. Mặc định theo thiết lập giải.
         </p>
         <div className="row nc-controls">
@@ -131,8 +131,8 @@ export function NashChartView() {
           </span>
         </div>
         <div className="row" role="radiogroup" aria-label="Loại chart">
-          <label><input type="radio" name="nc-kind" checked={st.kind === 'push'} onChange={() => store.set({ kind: 'push' })} /> Shove khi được fold tới</label>
-          <label><input type="radio" name="nc-kind" checked={st.kind === 'call'} onChange={() => store.set({ kind: 'call' })} /> Call vs shove</label>
+          <label><input type="radio" name="nc-kind" checked={st.kind === 'push'} onChange={() => store.set({ kind: 'push' })} /> Open shove (được fold tới)</label>
+          <label><input type="radio" name="nc-kind" checked={st.kind === 'call'} onChange={() => store.set({ kind: 'call' })} /> Gặp shove (call / fold)</label>
           {st.kind === 'call' && (
             <label>Người call{' '}
               <select aria-label="Người call" value={n - 1 - caller} onChange={(e) => store.set({ callerFromBb: +e.target.value })}>
@@ -173,13 +173,13 @@ export function NashChartView() {
       {chart && <ChartPanel chart={chart} kind={st.kind} opener={opener} caller={caller} selected={st.selected} />}
       {!chart && !shipped && <GridPlaceholder caption={`Chart sẽ hiện ở đây sau khi tính (≈ ${estimateS(n)} giây)`} />}
       <div className="panel">
-        <h3>Cách đọc và giả định (xấp xỉ)</h3>
+        <h3>Cách đọc và giả định (xấp xỉ, không phải solver đầy đủ)</h3>
         <ul className="muted small">
           <li>Số trong ô = stack S lớn nhất sao cho tay đó được chơi ở MỌI stack ≤ S. “{CHART_MAX}+”: chơi ở mọi stack tới {CHART_MAX}bb; “—”: không chơi ở {CHART_MIN}bb.</li>
           <li>Phân loại theo EV, không theo tần suất: tay được chơi khi EV(shove/call) − EV(fold) ≥ −{CHART_EPS}bb. Ô gạch chéo = gần như hoà EV ở ngưỡng (chênh lệch &lt; {CHART_EPS}bb): chơi hay fold đều được, đừng học thuộc con số đó.</li>
           <li>Dấu *: không đơn điệu — tay đó còn được chơi ở vài stack lớn hơn S (ví dụ A5s: ≤5, 11.5–20+, do hiệu ứng blocker); các khoảng được liệt kê dưới bảng.</li>
           <li>Trên ~12–15bb, open-raise/limp thường tốt hơn shove; chart chỉ đúng trong trò chơi chỉ shove/fold.</li>
-          <li>Mô hình như solver push/fold: chỉ all-in hoặc fold, tối đa 1 người call, mọi người cùng stack, chipEV (không ICM, không bounty), equity 169×169 có card removal giữa 2 người. Đây là cân bằng của mô hình đơn giản hoá, không phải lời giải đầy đủ. Khác HRC/ICMIZER (cho phép nhiều người call) chủ yếu ở các vị trí đầu (UTG–LJ).</li>
+          <li>Mô hình như solver push/fold: chỉ shove hoặc fold, tối đa 1 người call, mọi người cùng stack, chipEV (không ICM, không bounty), equity 169×169 có card removal giữa 2 người. Đây là cân bằng của mô hình đơn giản hoá, không phải lời giải đầy đủ. Khác HRC/ICMIZER (cho phép nhiều người call) chủ yếu ở các vị trí đầu (UTG–LJ).</li>
           <li>Không ante hoặc BB ante: chart của bàn n người giống bàn n+1 người bỏ ghế đầu (ví dụ 8-max UTG = 9-max UTG+1), vì khi được fold tới chỉ những người phía sau mới quan trọng. Ante cổ điển thì khác (bàn đông, pot lớn hơn).</li>
           <li>Chart có sẵn và chart tính trong trình duyệt được giải cùng độ chính xác (exploitability ≤ 0.0002bb mỗi vị trí).</li>
         </ul>
@@ -197,7 +197,7 @@ function ChartPanel({ chart, kind, opener, caller, selected }: PanelProps) {
   const row: ChartRow = (kind === 'call' && chart.call[opener]?.[caller]) || chart.push[opener];
   const pos = chart.labels[opener];
   const who = chart.labels[caller];
-  const title = kind === 'push' ? `${pos} shove khi được fold tới` : `${who} call khi ${pos} all-in${caller > opener + 1 ? ' (người giữa đã fold)' : ''}`;
+  const title = kind === 'push' ? `${pos} shove khi được fold tới` : `${who} call vs ${pos} shove${caller > opener + 1 ? ' (người giữa đã fold)' : ''}`;
   const shown = hover >= 0 ? hover : selected;
   // Cell texts and descriptions only change with the chart shown: a hover re-renders the two cells whose highlight changes.
   const cells = useMemo((): CellData[] => {
