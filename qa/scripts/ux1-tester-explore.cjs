@@ -313,17 +313,10 @@ async function colours(browser) {
     rec('COL: drill mini grid (call node) fill = --act-call', cg.length === 1 && cg[0] === CALL, cg.join());
   } else rec('COL: call-node checkbox labels not found', false, 'getByLabel(/call vs shove/) / (/open shove/)');
   await ctx.close();
-  // Old RFI trainer.
   ({ ctx, page } = await newPage(browser, { viewport: { width: 1280, height: 800 } }));
-  await page.getByRole('button', { name: 'Preflop RFI (cash, cũ)' }).click();
-  await page.getByRole('button', { name: 'Fold (F)', exact: true }).click();
-  await page.waitForSelector('.grid .fill');
-  const rf = await fills(page, '.grid .fill');
-  rec('COL: old RFI trainer grid = --act-raise', rf.length === 1 && rf[0] === RAISE, rf.join());
-  const rbtn = await css(page.getByRole('button', { name: 'Raise (R)' }), 'backgroundColor');
-  rec('COL: RFI Raise button background (still --accent primary, not --act-raise)', 'info', rbtn);
-  // Ranges.
+  // Ranges (B-67: the editor starts empty, so paint one cell first).
   await tab(page, 'Ranges');
+  await page.locator('.cell', { hasText: /^AA$/ }).click();
   await page.waitForSelector('.grid .fill');
   const rg = await fills(page, '.grid .fill');
   rec('COL: Ranges grid = --act-raise', rg.length === 1 && rg[0] === RAISE, rg.join());
@@ -458,6 +451,7 @@ async function contrasts(browser) {
   // Ranges: label pill over the raise fill and over an empty cell; danger "×" in Equity; error text.
   await tab(page, 'Ranges');
   await page.waitForSelector('.grid .cell-label');
+  await page.locator('.cell', { hasText: /^AA$/ }).click(); // B-67: the editor starts empty
   await check('Ranges .cell-label on pill over --act-raise', page.locator('.grid .cell').filter({ has: page.locator('.fill[style*="width: 100%"]') }).locator('.cell-label'), 4.5, 'rgb(230, 159, 0)');
   await check('Ranges .cell-label on an empty cell', page.locator('.grid .cell').filter({ has: page.locator('.fill[style*="width: 0%"]') }).locator('.cell-label'), 4.5);
   await tab(page, 'Equity');
@@ -526,20 +520,6 @@ async function regressions(browser) {
       const span = (tr) => Array.from(tr.children).reduce((s, td) => s + (td.colSpan || 1), 0);
       return !muted || (span(muted) <= head && span(hero) === head);
     }), labelClick);
-    // Old RFI trainer keys.
-    await tab(page, 'Trainer');
-    await page.getByRole('button', { name: 'Preflop RFI (cash, cũ)' }).click();
-    const rb = page.locator('.panel button.primary').first();
-    const rn = (await rb.innerText()).trim();
-    rec(`REG ${W}: RFI Raise button text ${touch ? 'without' : 'with'} the (R) hint`, touch ? rn === 'Raise' : rn === 'Raise (R)', rn);
-    if (!touch) {
-      await page.evaluate(() => document.activeElement?.blur());
-      await page.keyboard.press('KeyR');
-      await page.waitForSelector('p.ok, .panel p.error');
-      await page.keyboard.press('Space');
-      await page.waitForTimeout(200);
-      rec(`REG ${W}: RFI R + Space still work`, (await page.locator('.panel p.ok, .panel p.error').count()) === 0);
-    }
     await ctx.close();
   }
 }

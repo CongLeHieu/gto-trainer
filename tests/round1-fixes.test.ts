@@ -3,8 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { HAND_CLASSES, classOf, parseRange, rangePercent, rangeToString } from '../src/lib/hands';
 import { rng } from '../src/lib/cards';
 import { blockingWeights, buildEquityMatrix, pairEquity, solvePushFold, validComboPairs, N_CLASSES as N } from '../src/lib/pushfold';
-import { OPEN_SIZE, RFI_RANGES, POSITIONS } from '../src/lib/presets';
-import { boundaryClasses, dealCards, grade, isNearBoundary } from '../src/lib/trainer';
+import { isNearBoundary } from '../src/lib/trainer';
 import { idx, labels, shippedMatrix } from './helpers';
 
 
@@ -112,69 +111,18 @@ describe('P-4/P-5: push/fold solution is stable and nearly pure', () => {
   }, 30000);
 });
 
-describe('P-9: CO preset has no Q7s hole', () => {
-  it('Q7s is at least as wide as Q6s at CO', () => {
-    expect(RFI_RANGES.CO[idx('Q7s')]).toBeGreaterThanOrEqual(RFI_RANGES.CO[idx('Q6s')]);
-  });
-});
-
-describe('P-8: preset sizes', () => {
-  it('UTG < HJ < CO < BTN and HJ/CO near ~21%/~27%', () => {
-    const p = Object.fromEntries(POSITIONS.map((x) => [x, rangePercent(RFI_RANGES[x])]));
-    expect(p.UTG).toBeLessThan(p.HJ);
-    expect(p.HJ).toBeLessThan(p.CO);
-    expect(p.CO).toBeLessThan(p.BTN);
-    expect(p.HJ).toBeGreaterThan(19); expect(p.HJ).toBeLessThan(23);
-    expect(p.CO).toBeGreaterThan(25); expect(p.CO).toBeLessThan(29);
-    expect(RFI_RANGES.UTG[idx('76s')]).toBe(0.5);
-    expect(RFI_RANGES.UTG[idx('65s')]).toBe(0.5);
-  });
-});
-
-describe('preset ranges widen with position', () => {
-  it('UTG <= HJ <= CO <= BTN for every hand class', () => {
-    const order = ['UTG', 'HJ', 'CO', 'BTN'] as const;
-    for (let k = 0; k + 1 < order.length; k++)
-      for (let i = 0; i < N; i++)
-        expect(RFI_RANGES[order[k]][i], `${order[k]} vs ${order[k + 1]} ${HAND_CLASSES[i].label}`).toBeLessThanOrEqual(RFI_RANGES[order[k + 1]][i]);
-  });
-});
-
-describe('P-10: trainer dealing and grading', () => {
-  const utg = RFI_RANGES.UTG;
+describe('P-10: isNearBoundary', () => {
+  // Inline test range (the former UTG cash preset text; B-67 removed the presets from the app).
+  const utg = parseRange('22+, A2s+, K9s+, Q9s+, J9s+, T9s, 98s, 87s, AJo+, KQo, ATo:0.5, KJo:0.5, K8s:0.5, 76s:0.5, 65s:0.5, 54s:0.5, 22:0.5, 33:0.5');
   it('isNearBoundary: mixed and edge hands yes, AA and 72o no', () => {
     expect(isNearBoundary(utg, idx('76s'))).toBe(true); // mixed
     expect(isNearBoundary(utg, idx('K7s'))).toBe(true); // fold next to K8s:0.5
     expect(isNearBoundary(utg, idx('AA'))).toBe(false);
     expect(isNearBoundary(utg, idx('72o'))).toBe(false);
   });
-  it('grades severity', () => {
-    expect(grade(utg, idx('AA'), 'fold').verdict).toBe('severe');
-    expect(grade(utg, idx('72o'), 'raise').verdict).toBe('severe');
-    expect(grade(utg, idx('K7s'), 'raise').verdict).toBe('minor');
-    expect(grade(utg, idx('76s'), 'fold')).toMatchObject({ verdict: 'mixed', correct: true });
-    expect(grade(utg, idx('AA'), 'raise')).toMatchObject({ verdict: 'correct', correct: true, freq: 1 });
-    expect(grade(utg, idx('72o'), 'raise').correct).toBe(false);
-  });
-  it('deals about half of the spots from near-boundary hands, and valid distinct cards', () => {
-    const rand = rng(42);
-    const hard = new Set(boundaryClasses(utg));
-    let nHard = 0;
-    const T = 4000;
-    for (let k = 0; k < T; k++) {
-      const [a, b] = dealCards(utg, rand);
-      expect(a).not.toBe(b);
-      expect(a >= 0 && a < 52 && b >= 0 && b < 52).toBe(true);
-      if (hard.has(classOf(a, b))) nHard++;
-    }
-    const base = [...hard].reduce((s, i) => s + HAND_CLASSES[i].combos.length, 0) / 1326;
-    // expected share = 0.5 + 0.5 * base
-    expect(nHard / T).toBeGreaterThan(0.5 + 0.5 * base - 0.04);
-    expect(nHard / T).toBeLessThan(0.5 + 0.5 * base + 0.04);
-  });
 });
 
-describe('simplify: shared pushfold helpers, memoized boundaries, open sizes', () => {
+describe('simplify: shared pushfold helpers', () => {
   it('blockingWeights counts validComboPairs and matches known values', () => {
     for (const [a, b, n] of [['AA', 'AA', 6], ['AA', 'KK', 36], ['AA', 'AKo', 36], ['AKs', 'AKs', 12]] as const) {
       expect(blockingWeights(idx(a), idx(b)), `${a} vs ${b}`).toBe(n);
@@ -187,17 +135,5 @@ describe('simplify: shared pushfold helpers, memoized boundaries, open sizes', (
       expect(e).toBeGreaterThan(0.79);
       expect(e).toBeLessThan(0.85);
     }
-  });
-  it('boundaryClasses is memoized per range and matches isNearBoundary', () => {
-    const r = RFI_RANGES.CO;
-    expect(boundaryClasses(r)).toBe(boundaryClasses(r));
-    expect(boundaryClasses(r)).toEqual(HAND_CLASSES.filter((h) => isNearBoundary(r, h.index)).map((h) => h.index));
-  });
-  it('grade returns the raise frequency of the hand for either action', () => {
-    expect(grade(RFI_RANGES.UTG, idx('76s'), 'fold')).toMatchObject({ raise: 0.5, freq: 0.5 });
-    expect(grade(RFI_RANGES.UTG, idx('AA'), 'fold')).toMatchObject({ raise: 1, freq: 0 });
-  });
-  it('OPEN_SIZE: 2.5bb opens, SB 3bb', () => {
-    expect(OPEN_SIZE).toEqual({ UTG: 2.5, HJ: 2.5, CO: 2.5, BTN: 2.5, SB: 3 });
   });
 });

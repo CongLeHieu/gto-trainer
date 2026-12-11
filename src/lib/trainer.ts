@@ -16,18 +16,6 @@ export function isNearBoundary(range: Range, cls: number): boolean {
   return false;
 }
 
-const boundaryCache = new WeakMap<Range, number[]>();
-
-/** Near-boundary class indices of a range (memoized per range object; treat ranges as immutable). */
-export function boundaryClasses(range: Range): number[] {
-  let out = boundaryCache.get(range);
-  if (!out) boundaryCache.set(range, (out = HAND_CLASSES.filter((h) => isNearBoundary(range, h.index)).map((h) => h.index)));
-  return out;
-}
-
-/** Share of deals drawn from near-boundary hands (the rest are uniformly random cards). */
-export const HARD_SHARE = 0.5;
-
 /** Dealt hero cards, their class and whether they came from the weighted ("hard") classes. */
 export interface Dealt {
   cards: [number, number];
@@ -39,7 +27,7 @@ export interface Dealt {
 
 /**
  * With probability `share` a class drawn from `classes` (weighted by combo count) and one of its combos in random
- * order, otherwise two uniformly random cards. Shared by the RFI drill and the tournament drill (drill.ts dealHand).
+ * order, otherwise two uniformly random cards. Used by the tournament drill (drill.ts dealHand).
  */
 export function dealWeighted(classes: readonly number[], share: number, rand: () => number = Math.random): Dealt {
   if (classes.length && rand() < share) {
@@ -59,38 +47,3 @@ export function dealWeighted(classes: readonly number[], share: number, rand: ()
   do b = (rand() * 52) | 0; while (b === a);
   return { cards: [a, b], cls: classOf(a, b), hard: false };
 }
-
-/**
- * Deal two cards for a drill. With probability HARD_SHARE the hand class is drawn from the
- * near-boundary classes (weighted by combo count), otherwise two uniformly random cards.
- */
-export const dealCards = (range: Range, rand: () => number = Math.random): [number, number] =>
-  dealWeighted(boundaryClasses(range), HARD_SHARE, rand).cards;
-
-export type Verdict = 'correct' | 'mixed' | 'minor' | 'severe';
-
-export interface Grade {
-  /** Frequency of the chosen action in the reference range. */
-  freq: number;
-  /** Raise frequency of the hand in the reference range. */
-  raise: number;
-  /** Counted as correct for stats (chosen action played >= 25% of the time). */
-  correct: boolean;
-  verdict: Verdict;
-}
-
-/**
- * correct: pure spot answered right; mixed: mixed spot where the chosen action is played >= 25%;
- * minor: wrong but the hand is near the range boundary; severe: the chosen action is never played
- * and the hand is far from the boundary (e.g. folding AA, opening 72o).
- */
-export function grade(range: Range, cls: number, action: 'raise' | 'fold'): Grade {
-  const raise = +range[cls];
-  const freq = action === 'raise' ? raise : 1 - raise;
-  const correct = freq >= 0.25;
-  let verdict: Verdict;
-  if (correct) verdict = raise > 0 && raise < 1 ? 'mixed' : 'correct';
-  else verdict = freq === 0 && !isNearBoundary(range, cls) ? 'severe' : 'minor';
-  return { freq, raise, correct, verdict };
-}
-

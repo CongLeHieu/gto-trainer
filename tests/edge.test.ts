@@ -5,7 +5,7 @@ import { evaluate, categoryOf } from '../src/lib/evaluator';
 import { parseRange, rangeToString, rangePercent, HAND_CLASSES, classOf } from '../src/lib/hands';
 import { calcEquity } from '../src/lib/equity';
 import { buildEquityMatrix, solvePushFold, N_CLASSES as N } from '../src/lib/pushfold';
-import { RFI_RANGES, RFI_TEXTS, POSITIONS } from '../src/lib/presets';
+import { RANGE_STRINGS } from './fixtures/rangeStrings';
 import { idx, labels } from './helpers';
 
 const ev = (s: string) => evaluate(parseCards(s));
@@ -78,19 +78,16 @@ describe('range parser edge syntax', () => {
 });
 
 describe('range serializer', () => {
-  it('round-trips every preset exactly', () => {
-    for (const p of POSITIONS) {
-      const r = RFI_RANGES[p];
-      expect(parseRange(rangeToString(r)), p).toEqual(r);
+  it('round-trips the fixture range strings exactly', () => {
+    for (const t of RANGE_STRINGS) {
+      const r = parseRange(t);
+      expect(parseRange(rangeToString(r)), t).toEqual(r);
     }
   });
   it('round-trips a full range', () => {
     const full = new Array(169).fill(1);
     expect(parseRange(rangeToString(full))).toEqual(full);
     expect(rangePercent(full)).toBeCloseTo(100, 9);
-  });
-  it('presets text parses without error', () => {
-    for (const p of POSITIONS) expect(() => parseRange(RFI_TEXTS[p])).not.toThrow();
   });
 });
 

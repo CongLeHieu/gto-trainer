@@ -68,7 +68,8 @@ async function tab(page, name) {
   // ---------------- Trainer: tournament drill (B-6, default mode) ----------------
   {
     rec('drill: default Trainer mode is the tournament drill', (await page.locator('h2').first().textContent()).includes('Drill giải đấu'));
-    rec('drill: old RFI mode still offered', (await page.getByRole('button', { name: 'Preflop RFI (cash, cũ)' }).count()) === 1);
+    rec('drill: no cash / RFI mode', (await page.getByRole('button', { name: /RFI/ }).count()) === 0
+      && (await page.locator('[aria-label="Chế độ luyện tập"]').count()) === 0);
     // T-2: a new user starts at Cấp 1 with Tự động on (open shove only).
     const lvlSel = page.getByLabel('Độ khó');
     rec('drill: Độ khó shows Cấp 1, Tự động checked', /^Cấp 1/.test(await lvlSel.locator('option:checked').textContent())
@@ -142,93 +143,12 @@ async function tab(page, name) {
     await page.waitForSelector('.dr-feedback');
     fbText = await page.locator('.dr-feedback').textContent();
     rec('drill: ICM EVs shown as % pool and buy-ins', /% pool = [\d.]+ buy-in/.test(fbText), fbText.slice(0, 160));
-    await page.getByRole('button', { name: 'Preflop RFI (cash, cũ)' }).click();
   }
-
-  // ---------------- Trainer: preflop RFI (old mode) ----------------
-  const counter = async () => (await page.locator('p.small', { hasText: 'Phiên này' }).textContent()).trim();
-  const fb = async () => (await page.locator('p.ok, p.error').count()) ? (await page.locator('p.ok, p.error').first().textContent()) : null;
-  rec('trainer: initial counter 0/0', (await counter()).startsWith('Phiên này: 0/0'), await counter());
-  await page.getByRole('button', { name: 'Raise (R)' }).click();
-  let f = await fb();
-  rec('trainer: Raise button gives feedback', !!f && /(Đúng|Sai) — \S+ ở (UTG|HJ|CO|BTN|SB): raise \d+% \/ fold \d+%/.test(f), f);
-  rec('trainer: counter 1 after raise', (await counter()).startsWith('Phiên này: ') && /\/1 /.test(await counter() + ' '), await counter());
-  rec('trainer: range grid shown with highlight', (await page.locator('.cell.hl').count()) === 1);
-  rec('trainer: Raise disabled after answer', await page.getByRole('button', { name: 'Raise (R)' }).isDisabled());
-  // pressing r again must not double count
-  await page.keyboard.press('r');
-  rec('trainer: second R after answer ignored', /\/1 /.test(await counter() + ' '), await counter());
-  await page.getByRole('button', { name: 'Tiếp (Space)' }).click();
-  rec('trainer: Next clears feedback', (await fb()) === null);
-  await page.getByRole('button', { name: 'Fold (F)' }).click();
-  rec('trainer: Fold button feedback + counter 2', !!(await fb()) && /\/2 /.test(await counter() + ' '), await counter());
-  // Correctness logic check: compare feedback against displayed frequency
-  {
-    const t = await fb();
-    const m = t.match(/raise (\d+)% \/ fold (\d+)%/);
-    const foldPct = +m[2];
-    const ok = t.includes('Đúng');
-    rec('trainer: fold verdict consistent with freq (>=25% => correct)', ok === (foldPct >= 25), t);
-  }
-  // keyboard: Space -> next, lowercase r/f
-  await page.locator('body').click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press('Space');
-  rec('trainer: Space advances', (await fb()) === null);
-  await page.keyboard.press('KeyR');
-  rec('trainer: key r answers', !!(await fb()) && /\/3 /.test(await counter() + ' '), await counter());
-  await page.keyboard.press('Space');
-  await page.keyboard.press('KeyF');
-  rec('trainer: key f answers', !!(await fb()) && /\/4 /.test(await counter() + ' '), await counter());
-  await page.keyboard.press('Enter');
-  rec('trainer: Enter advances', (await fb()) === null);
-  // Uppercase R (Shift+R / CapsLock) — README advertises keys `R`/`F`
-  await page.keyboard.press('Shift+KeyR');
-  rec('trainer: uppercase R (Shift+R) answers', !!(await fb()), 'feedback=' + (await fb()) + ' counter=' + (await counter()));
-  if (await fb()) await page.keyboard.press('Space');
-  // Space with focus on "Tiếp" button should advance exactly once
-  await page.getByRole('button', { name: 'Fold (F)' }).click();
-  await page.getByRole('button', { name: 'Tiếp (Space)' }).focus();
-  await page.keyboard.press('Space');
-  rec('trainer: Space with Next button focused advances', (await fb()) === null);
-  // After clicking a position checkbox, keys are ignored (target is <input>)
-  await page.locator('label', { hasText: 'UTG' }).locator('input').click();
-  await page.keyboard.press('KeyR');
-  const afterCb = await fb();
-  rec('trainer: R after toggling a position checkbox answers', !!afterCb, 'feedback=' + afterCb);
-  // Focus is on the checkbox: Space would toggle it (intended), so move focus to body first.
-  await page.locator('body').click({ position: { x: 5, y: 5 } });
-  if (afterCb) await page.keyboard.press('Space');
-  rec('trainer: Space after body click advances (checkbox not toggled)', (await fb()) === null && await page.locator('label', { hasText: 'UTG' }).locator('input').isChecked() === false, 'feedback=' + (await fb()));
-  // Only SB enabled -> new spots are SB
-  for (const p of ['HJ', 'CO', 'BTN']) await page.locator('label', { hasText: p }).locator('input').uncheck();
-  let allSB = true;
-  for (let i = 0; i < 8; i++) {
-    await page.getByRole('button', { name: 'Fold (F)' }).click();
-    await page.getByRole('button', { name: 'Tiếp (Space)' }).click();
-    const h2 = await page.textContent('h2');
-    if (!h2.includes('SB')) allSB = false;
-  }
-  rec('trainer: position filter (SB only) respected', allSB);
-  // Uncheck all
-  await page.locator('label', { hasText: 'SB' }).locator('input').uncheck();
-  await page.getByRole('button', { name: 'Fold (F)' }).click();
-  await page.getByRole('button', { name: 'Tiếp (Space)' }).click();
-  rec('trainer: all positions unchecked still deals', !!(await page.textContent('h2')), await page.textContent('h2'));
-  // Dealt cards should be two distinct
-  const cards = await page.locator('.hand .card').allTextContents();
-  rec('trainer: two distinct cards shown', cards.length === 2 && cards[0] !== cards[1], cards.join(' '));
 
   // ---------------- Ranges ----------------
   await tab(page, 'Ranges');
   const pctText = async () => (await page.locator('p.muted.small', { hasText: '% combos' }).textContent()).match(/([\d.]+)% combos/)[1];
-  const pcts = {};
-  for (const p of ['UTG', 'HJ', 'CO', 'BTN', 'SB']) {
-    await page.getByRole('button', { name: `${p} RFI` }).click();
-    pcts[p] = +(await pctText());
-  }
-  rec('ranges: presets switch & % changes', new Set(Object.values(pcts)).size >= 4, JSON.stringify(pcts));
-  rec('ranges: UTG<HJ<CO<BTN', pcts.UTG < pcts.HJ && pcts.HJ < pcts.CO && pcts.CO < pcts.BTN, JSON.stringify(pcts));
-  await page.getByRole('button', { name: 'UTG RFI' }).click();
+  rec('ranges: starts empty (0.0% combos), no RFI preset buttons', (await pctText()) === '0.0' && (await page.getByRole('button', { name: /RFI/ }).count()) === 0, await pctText());
   const cell72 = page.locator('.cell', { hasText: /^72o$/ });
   const w0 = await cell72.locator('.fill').evaluate((e) => e.style.width);
   await cell72.click();
@@ -412,6 +332,8 @@ async function tab(page, name) {
 
   // ---------------- Solver (heads-up) ----------------
   await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
+  const huCopy = await page.locator('.panel p.muted.small').first().textContent();
+  rec('solver: HU copy has no "không có ante"', !/không có ante/.test(huCopy) && /Heads-up cuối giải, chỉ có blind/.test(huCopy), huCopy.slice(0, 120));
   const setStack = async (v) => {
     await page.locator('input[type=range]').evaluate((el, v) => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -698,6 +620,16 @@ async function tab(page, name) {
   // Tab switching back and forth keeps app alive
   for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM', 'Trainer']) await tab(page, t);
   rec('tabs: switching all tabs no crash', (await page.locator('h2').count()) === 1);
+
+  // B-67: no cash copy left on any tab (default settings, drawer closed).
+  const cashHits = [];
+  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM']) {
+    await tab(page, t);
+    await page.waitForTimeout(300);
+    const txt = await page.evaluate(() => document.body.innerText);
+    for (const re of [/(?<!min-)cash/i, /100bb/, /6-max 100/, /không có ante/]) if (re.test(txt)) cashHits.push(`${t}: ${re}`);
+  }
+  rec('no cash copy on any tab', cashHits.length === 0, cashHits.join(' | '));
 
   rec('no pageerror / console errors', errors.length === 0, errors.join(' | '));
   await browser.close();

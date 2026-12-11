@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { RangeGrid } from './RangeGrid';
-import { OPEN_SIZE, POSITIONS, Position, RFI_RANGES } from '../lib/presets';
 import { parseRange, rangePercent, rangeToString } from '../lib/hands';
 import { deleteRange, listRanges, saveRange, SavedRange } from '../lib/db';
 
 export function RangesTab({ user }: { user: User | null }) {
-  const [pos, setPos] = useState<Position>('BTN');
-  const [range, setRange] = useState<number[]>(() => [...RFI_RANGES.BTN]);
+  const [range, setRange] = useState<number[]>(() => new Array(169).fill(0));
   const [brush, setBrush] = useState(1);
   const [text, setText] = useState('');
   const [err, setErr] = useState('');
@@ -18,20 +16,12 @@ export function RangesTab({ user }: { user: User | null }) {
   // (Re)load the account's list; another account (or none) never shows the previous account's list meanwhile.
   useEffect(() => { setSaved(null); refresh(); }, [user?.id]);
 
-  const loadPreset = (p: Position) => { setPos(p); setRange([...RFI_RANGES[p]]); };
-
   return (
     <div className="two-col">
       <div>
-        <div className="row">
-          {POSITIONS.map((p) => (
-            <button key={p} className={p === pos ? 'active' : ''} onClick={() => loadPreset(p)}>{p} RFI</button>
-          ))}
-        </div>
         <RangeGrid range={range} onPaint={(i) => setRange((r) => { const n = [...r]; n[i] = brush; return n; })} />
-        <p className="muted small">
-          {rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất brush. Preset là range xấp xỉ 6-max 100bb (không phải output solver chính xác). Giả định: open {OPEN_SIZE.UTG}bb; SB chơi raise-or-fold (không limp), open {OPEN_SIZE.SB}bb.
-        </p>
+        <p className="muted small">{rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất brush.</p>
+        <p className="muted small">Range giải đấu có sẵn: Study → Preflop 15–60bb và Push/Fold → Nash chart.</p>
       </div>
       <div className="panel">
         <h3>Brush</h3>

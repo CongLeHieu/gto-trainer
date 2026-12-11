@@ -62,7 +62,7 @@ function HuSolver() {
     <div>
       <div className="panel">
         <p className="muted small">
-          Solver Nash heads-up push/fold: SB all-in hoặc fold, BB call hoặc fold, không có ante. Dùng ma trận equity 169×169 tính trước
+          Heads-up cuối giải, chỉ có blind (SB all-in hoặc fold, BB call hoặc fold) — mô hình tham khảo; bàn có ante, ICM hoặc PKO: dùng "Nhiều người (theo thiết lập giải)". Dùng ma trận equity 169×169 tính trước
           (Monte Carlo{res && ` ${res.samplesPerPair.toLocaleString()} mẫu mỗi cặp`}, có tính card removal) + fictitious play {DEFAULT_ITERATIONS} vòng.
           Push/fold chỉ là mô hình xấp xỉ hợp lý khi stack ≤ {WARN_STACK}bb; stack sâu hơn thì min-raise/limp tốt hơn.
         </p>

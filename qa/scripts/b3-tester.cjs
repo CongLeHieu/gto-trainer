@@ -139,14 +139,10 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   const modeAfter = await page.getByLabel('Mô hình EV').inputValue();
   rec('keyboard: EV-model select reachable/changeable', modeAfter === 'icm', modeAfter);
   await page.getByLabel('Mô hình EV').selectOption('chipEV');
-  // Trainer keys must not leak: press R on this tab, then check trainer counter unchanged.
-  await page.locator('body').click({ position: { x: 2, y: 2 } });
-  await page.keyboard.press('KeyR');
 
   // ---- tab switch keeps state ----
   await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
   await tab(page, 'Trainer');
-  rec('trainer counter untouched by R on push/fold tab', (await page.locator('p.small', { hasText: 'Phiên này' }).textContent()).includes('0/0'));
   await tab(page, TAB);
   rec('HU view kept across tab switch', (await page.getByRole('button', { name: 'Heads-up (HU)' }).getAttribute('aria-pressed')) === 'true' && (await page.locator('label', { hasText: 'Effective stack' }).count()) === 1);
   await page.getByRole('button', { name: 'Nhiều người (theo thiết lập giải)' }).click();
@@ -309,10 +305,7 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   // ---- regression: other tabs quick pass in a fresh context ----
   {
     const { ctx, page: p4, errors: e4 } = await newPage(browser);
-    await p4.getByRole('button', { name: 'Raise (R)' }).click();
-    rec('regression trainer: answer works', (await p4.locator('p.ok, p.error').count()) > 0);
     await tab(p4, 'Ranges');
-    await p4.getByRole('button', { name: 'BTN RFI' }).click();
     rec('regression ranges: grid present', (await p4.locator('.cell').count()) === 169);
     await tab(p4, 'Equity');
     await p4.getByRole('button', { name: 'Tính equity' }).click();
