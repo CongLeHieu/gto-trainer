@@ -179,21 +179,22 @@ describe('drill: scoring and grades', () => {
     expect(scoreDecision(r, at('JJ'), 'fold').grade).toBe('correct');
     expect(scoreDecision(r, at('QQ'), 'fold').grade).toBe('inaccuracy');
     expect(scoreDecision(r, at('KK'), 'fold').grade).toBe('mistake');
-    expect(gradeOf(0.999, 0, 'itm')).toBe('mistake');
-    expect(gradeOf(1, 0, 'finalTable')).toBe('blunder');
+    expect(gradeOf(0.999, 0)).toBe('mistake');
+    expect(gradeOf(1, 0)).toBe('blunder');
   });
 
+  // B-10: gradeOf has no stage argument any more (the stale 3rd argument was removed; assertions unchanged).
   it('the bubble uses the same limits (QA B-6 P-1: ICM losses in the hero\'s chips already price the bubble)', () => {
     expect(scoreDecision(r, at('QQ'), 'fold').grade).toBe('inaccuracy');
     expect(scoreDecision(r, at('KK'), 'fold').grade).toBe('mistake');
-    expect(gradeOf(0.1, 0, 'bubble')).toBe('inaccuracy');
-    expect(gradeOf(0.04, 0, 'bubble')).toBe('correct');
+    expect(gradeOf(0.1, 0)).toBe('inaccuracy');
+    expect(gradeOf(0.04, 0)).toBe('correct');
   });
 
   it('mixed hands: the solver plays the chosen action ≥ 25% → correct below the inaccuracy limit', () => {
-    expect(gradeOf(0.1, 0.4, 'early')).toBe('correct');
-    expect(gradeOf(0.1, 0.1, 'early')).toBe('inaccuracy');
-    expect(gradeOf(0.5, 0.4, 'early')).toBe('mistake');
+    expect(gradeOf(0.1, 0.4)).toBe('correct');
+    expect(gradeOf(0.1, 0.1)).toBe('inaccuracy');
+    expect(gradeOf(0.5, 0.4)).toBe('mistake');
   });
 
   it('ICM units: loss as share of the pool; bb-equivalent at the table chip value', () => {

@@ -353,7 +353,7 @@ describe('AC 9: evaluatePreflopProfile = the solver on its own unrounded profile
   for (const [label, g, k] of [['8-max 25bb UTG', game(8, 25), 0], ['HU 40bb', game(2, 40), 0], ['6-max 30bb classic CO', game(6, 30, CL, 2.2), 2]] as const) {
     it(label, () => {
       const r = solvePreflopOpener(m, g, k);
-      const profile = { open: r.open.freq } as PreflopProfile;
+      const profile = { open: r.open.freq } as unknown as PreflopProfile; // B-10: filled below (cast via unknown)
       for (const key of PREFLOP_SEAT_NODES) profile[key] = r[key].map((s) => s && s.freq);
       const e = evaluatePreflopProfile(m, g, k, profile, null, { iterations: r.iterations, target: r.target });
       expect(Math.abs(e.exploitability - r.exploitability)).toBeLessThanOrEqual(1e-12);

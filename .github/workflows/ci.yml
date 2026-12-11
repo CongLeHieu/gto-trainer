@@ -18,6 +18,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx tsc -p .
+      - run: npm run typecheck:tests
       - run: npm test
       - run: npm run build
       # Browser smoke test of every tab against the production build (no install of playwright into package.json:

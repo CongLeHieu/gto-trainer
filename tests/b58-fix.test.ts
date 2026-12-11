@@ -17,7 +17,7 @@ import { generateTableSpot, nextTableSpot } from '../src/lib/drillTableSpot';
 import { planInfo } from '../src/lib/drillTableInfo';
 import { positionLabels, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { STUDY_SOLVE, studyReport } from '../src/lib/study';
-import { sitePreset, TournamentSettings, withEventType, withFieldSize, withStage, withTableSize } from '../src/lib/tournament';
+import { EventType, sitePreset, TournamentSettings, withEventType, withFieldSize, withStage, withTableSize } from '../src/lib/tournament';
 import { idx, shippedMatrix } from './helpers';
 
 const N = 169;
@@ -25,7 +25,8 @@ const N = 169;
 describe('P-2: the bounded unit measures the at-risk average (EV(fold) − floor) and is decided once per node', () => {
   // U-1 (poker-critic): MTT final table, ICM, no PKO; hero seat 4 = 8bb, the shortest stack.
   const u1: TournamentSettings = {
-    ...withEventType(withStage(sitePreset('gg'), 'finalTable'), 'mtt'), stacks: [45, 12, 28, 8, 60, 19, 33, 15], heroSeat: 4, buttonSeat: 2,
+    // B-10: 'mtt' is not an EventType (it only compiled untyped); it acts as a non-bounty event here. Cast, assertions unchanged.
+    ...withEventType(withStage(sitePreset('gg'), 'finalTable'), 'mtt' as EventType), stacks: [45, 12, 28, 8, 60, 19, 33, 15], heroSeat: 4, buttonSeat: 2,
   };
   const cfg: DrillConfig = { ...defaultDrillConfig(u1), rotate: true, pko: false };
   const m = shippedMatrix(); // the critic's matrix (no ties): his 1.71bb
