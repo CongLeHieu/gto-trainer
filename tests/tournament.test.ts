@@ -7,7 +7,7 @@ import {
 
 import { nonIncreasing, sum } from './helpers';
 
-describe('tournament presets', () => {
+describe('tournament site presets (GG, Stars, WPT, live)', () => {
   it('default is GG, 8-max, BB ante 1bb, PKO', () => {
     const s = defaultSettings();
     expect(s.site).toBe('gg');

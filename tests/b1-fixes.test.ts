@@ -205,7 +205,7 @@ describe('ante cap (P-9), preset keys (R-8), rebuy vs re-entry (P-11)', () => {
     expect(e(0.6)).toContain('Ante cổ điển (mỗi người) không quá 0.5bb');
     expect(validateSettings({ ...defaultSettings(), ante: { type: 'bb', amount: 1.5 } })).toEqual([]);
   });
-  it('prototype keys are not payout presets', () => {
+  it('prototype keys are not payout preset ids', () => {
     for (const k of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
       expect(validateSettings({ ...defaultSettings(), payoutPreset: k as never })).toContain('Kiểu trả thưởng không hợp lệ');
       expect(deserializeSettings({ v: SETTINGS_VERSION, updatedAt: 1, settings: { ...defaultSettings(), payoutPreset: k } })).toBeNull();
