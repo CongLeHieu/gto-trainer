@@ -6,6 +6,8 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 ## Next
 
+_FIX-2 shipped in PR #33; its spec stays below until the FIX-3 spec replaces it._
+
 ### Package FIX-2 (fix/backlog-bugs-2): last bug / polish package + B-67 cash removal
 
 **Why now.** FIX-1 (PR #31) and "Bàn của tôi" (PR #32) shipped. FIX-2 takes every remaining bug / polish item that
@@ -570,13 +572,8 @@ _Earlier "Next" specs (FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git his
 | T-7 | Trainer: tournament run mode (rising blinds, changing stacks, $EV) | feature | user + docs/TRAINER.md | med | 3 |
 | T-8 | Trainer: leak profile + spaced repetition + daily plan | feature | user + docs/TRAINER.md | high | 6 |
 | T-9 | Trainer: custom saved/shareable drills; spot builder (pick position, stacks, action, then drill) | feature | user + docs/TRAINER.md (+ dogfood U-15) | med | 3 |
-| B-16 | Custom payouts: clearing the paste box shows no error and Save keeps the old table (T-10, B-1 verify) — **in FIX-2** | bug | QA B-1 | low | — |
-| B-17 | Payout preview rounds tiny paid share to 0.00% (show <0.01%) (T-11) — **in FIX-2** | polish | QA B-1 | low | — |
 | B-18 | ICM: exact multi-group field model for very large bubbles (e.g. 10k entries, 1,501 left) — currently falls back to one average group (labelled), short stack $EV ~7% low | feature | QA B-2 fixer | med | 2 |
-| B-20 | Study: satellite where all remaining players have seats → ICM break-even/diff meaningless; warn 'ICM không áp dụng' (Study, ICM tab, drawer) via one `allSeated` rule; reportDiff already compares EV-band frequencies (B-5 P-1) — **in FIX-2** | bug | QA B-5 verify T-1 | low | — |
-| B-21 | Study: node title shows hero stack instead of effective stack with per-seat stacks — **in FIX-2** | polish | QA B-5 verify | low | — |
 | B-22 | Drill: first ICM bubble/ITM spot p90 ~9–10 s (> 8 s budget); parallel ICM payoffs across workers (perf F-1 opt 3) or runtime spot pool in IndexedDB. Dogfood U-9 (production, 1,000 runners, bubble, ICM, call + shove, 5–20bb): with quick answers the pre-solve does not keep up, and every 3rd–4th hand waits 1.8–4.8 s (3.8 s, 0.01, 0.01, 1.8 s, 0.01, 0.01, 2.8 s). `app.drill.next.icm` assumes 3 s on each feedback, so also bench a 1 s answer cadence (Cấp 4, timebank) | perf | QA B-6 perf + dogfood U-9 | med (raised: user-visible) | 2 |
-| B-23 | Drill: satellite stage where everyone left has a seat teaches nothing. Re-checked 2026-12-11: the B-60 random satellite bubble is fine (≥ S + 1 left); still degenerate: satellite at the ITM / Bàn cuối stage (S ≥ t + 2) and table mode with players left ≤ seats — block (with B-20) — **in FIX-2** | bug | code-review B-6 | low | 2 |
 | B-24 | drill_decisions retention (keep newest ~5k/user) + compact `spot` (perf F-4); modulepreload for the drill chunk (F-5) | perf | QA B-6 perf | low | — |
 | B-25 | Worker: shared-cache admission policy instead of caller `cache` flag; merge drill/study worker branches; cooperative cancel instead of terminating the worker, which also fixes B-58 reviewer R-5 (rotation cache lost on Chia lại / Huỷ) | chore | simplify B-6 + QA B-58 R-5 | low | — |
 | B-26 | Trainer: sync the difficulty level + adaptive window to Supabase (v1 keeps it in localStorage per user/device) | feature | PM T-A | low | — |
@@ -592,23 +589,17 @@ _Earlier "Next" specs (FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git his
 | B-37 | Drill: progressive timebank (15 → 10 → 8 → 5 s as the speed stats improve) instead of Cấp 4's fixed 10 s | feature | QA T-B poker-critic ideas | low | 2 |
 | B-38 | Drill Cấp 4: bias dealing toward bubble / ITM call nodes (ICM pressure at speed; with B-31) | feature | QA T-B poker-critic ideas | low | 2 |
 | B-41 | Drill: persist the Tự chọn RNG / speed toggles and timebank seconds (localStorage per user, like the level state; in memory only since T-B) | feature | QA T-B tester note / fixer | low | 2 |
-| B-10 | Typecheck tests/ (tsconfig includes only src); 54 errors in 13 files on 2026-12-11 — **in FIX-2** | chore | QA r1 | low | — |
 | B-12 | ICM engine approach (for B-2): Malmuth–Harville with memoised subsets over players at the table only (O(n·2^n)), `payouts.slice(0, playersLeft)` + locked-in cash; Monte Carlo / top-k bucketing for big fields; never permute finishing orders; fill the `pending` ICM budgets in bench/budgets.json | perf note | QA B-1 F-5 | high | 2 |
 | B-13 | Push/fold solve 0.75–0.95 s per spot: stop on exploitability target, precompute 1–20bb grid as lazy JSON (per ante option), skip zero-weight rows; verify max Δfreq ≤ 0.01 | perf | QA B-1 F-6 | med | 2 |
 | B-14 | Satellite: leftover cash for the first non-seat place; decide whether PKO + satellite combinations are allowed | feature | QA B-1 P-10 | low | 2 |
 | B-15 | Payout realism follow-ups: calibrate curves on real fixtures (WSOP 2023 Main, one GG, one Stars table); preview "1st = X× buy-in, FT = Y%"; "N left / M paid" control; bubble factor next to chipEV results; tie open size to stack depth; keep EventType extensible (Spin / Mystery) | idea | QA B-1 poker-critic ideas | low | 2 |
 | **Dogfood 2026-12-10** (`qa/reports/dogfood-2026-12-10/`; score = impact 1–5 × confidence 1–3 ÷ effort S1 / M2 / L4; **PC** = needs poker-critic input before any change) | | | | | |
 | B-59 | Drill realism: a "mid" drill stage (ICM with the realistic field, labelled "gần chipEV"; needs the `drill_decisions_stage_check` schema change), non-hero seats from `drawFieldStacks` around the stage average with no 20bb cap (only the drilled confrontation ≤ 20bb, `pushFoldNodeOk` from B-58), levels moving mid → bubble → ITM / FT bubble → FT + PKO / satellite, drop "Đầu giải 1.000/1.000 · 5–15bb" as a default level; consider the degenerate-node skip for the random drill. PC done (dogfood PC §B-59). **Next after the B-58 package** | feature | dogfood U-8, D-8 | 4.5 (3×3÷2) | 2 |
-| B-64 | **In FIX-2.** ICM tab: merged outside-table field groups show identical $EV (33.7bb and 81.9bb groups both 1.26 buy-in, above a 40bb seat at 1.01): an artefact of the merged-field approximation. PC confirmed the rule: show merged groups as ONE row ("Ngoài bàn, nhóm vừa + lớn (gộp) ×344, TB 50.9bb, $EV mỗi người ≈ … (xấp xỉ)") and test that displayed rows are non-decreasing in $EV by stack; with B-18 | bug | dogfood U-10 | 4.5 (3×3÷2) | 2 |
-| B-65 | (a) shipped in "Bàn của tôi"; (b) + (c) **in FIX-2** ((b) reworded conditionally instead of hiding the line, so the roll does not reveal a mixed hand). Drill copy contradictions: (a) "cần ≈ 46.4% → không đủ" on a mixed hand graded Best → **in the B-58 package**; remaining: (b) a "tay hỗn hợp" RNG line on a pure hand; (c) a 0.00bb timeout listed among "lỗi nặng nhất" | bug | dogfood U-12 | 6 (2×3÷1) | 2 |
 | B-66 | Beginner mode: short intros, tooltips / glossary for jargon (Accuracy, Best/Correct, bb tương đương, % pool, bubble factor, exploitability, node, cover, FGS, Malmuth–Harville) | feature | dogfood U-13, D-7 jargon | 2 (4×2÷4) | 6 |
-| B-67 | Cash / legacy content in a tournament app: "Preflop RFI (cash, cũ)" is the second drill mode, Ranges uses 6-max 100bb cash presets, HU push/fold says "không có ante". **User decision 2026-12-11: delete entirely** (no disclosure; `drill_results` / `drill_stats` and their rows stay, no schema change) — **in FIX-2** | ux | dogfood U-14, D-7 | 6 (2×3÷1) | — |
 | B-68 | ICM: Future Game Simulation (FGS) option next to Malmuth–Harville (ROADMAP "FGS later") | feature | dogfood U-15 | 1 (2×2÷4) | 2 |
-| B-69 | **In FIX-2.** Study "Theo thiết lập (ghế 4: BB → SB)": with hero = BB, the open-shove node silently switches the hero to SB with the SB's 28bb in the title next to "stack hiệu dụng 8bb"; say why and show the effective stack (with B-21) | polish | dogfood U-16 | 6 (2×3÷1) | 2 |
 | B-71 | **Package FIX-3, right after FIX-2** (split: does not fit FIX-2 with B-67). Copy pass: one term per concept ("Gặp shove", "Gặp open raise"), Vietnamese button verbs ("Tính Nash" for "Solve"), the session report's "bỏ (fold) → tất tay (shove)" aligned with the app, assumptions behind one "xấp xỉ" disclosure, tab names. Smoke sweep needed | ux | dogfood D-7 | 4.5 (3×3÷2) | — |
 | B-72 | A11y II: roving tabindex + arrow keys on 13×13 grids (169 tab stops today), Ranges cells as buttons with keyboard paint, sub-mode toggles as tablists / `aria-pressed`, `aria-live` on Study / ICM status lines | a11y | dogfood D-11 rest | 4.5 (3×3÷2) | — |
 | B-73 | Design system (docs/DESIGN-TOKENS.md Part 2): `HandGrid` replacing the 4 grid implementations, `ActionLegend` on every grid (Push/Fold and the drill mini grid have none), single-hue Nash ramp (colour-blind safe), Preflop label contrast, grid + detail side by side ≥ 1100px, larger phone labels, type / space / radius scales, 40px touch targets, drawer field groups (hide "Tốc độ"), active tab ≠ primary button. Retire the `--raise` / `--call` aliases | ux | dogfood D-1 rest, D-5 rest, D-9 rest, D-10, critic "design system" | 2 (4×2÷4) | — |
-| B-74 | (part (a) shipped in FIX-1; (b) **in FIX-2**: shared `GridPlaceholder`, history CTA "Chơi tay đầu tiên", locked-mode title) Empty / loading states: placeholder grid before Solve on Push/Fold multi and HU, equity bars, "Bắt đầu drill" CTA in the empty history, explain disabled buttons | ux | dogfood D-12, D-5 part | 6 (2×3÷1) | — |
 | B-75 | Brand identity (ROADMAP "Brand identity"): name, logo, display font with Vietnamese diacritics, signature colour that is not an action colour, Vietnamese grade names / badge shapes; user approves name and logo | feature | dogfood D-13 + ROADMAP | 1.5 (3×2÷4) | — |
 | B-76 | Push/Fold + Study: one-click "Bàn PKO mẫu" (realistic mixed-stack table drawn like the drill: log-normal around the average, bounties from `drawBounties`) — writes to the saved settings, needs a UX decision (confirm / undo) | feature | dogfood PC §B-61 rec. 1 | 3 (3×2÷2) | 2 |
 | B-77 | PKO "cover map" in drill / Study feedback: who covers whom, each seat's bounty in bb | feature | dogfood PC idea 2 | 3 (3×2÷2) | 2 |
@@ -784,7 +775,7 @@ new P-1, fixed in B-43).
 2. B-59 (mid stage, realistic field, level progression; schema change).
 3. B-63, then B-70.
 
-Updated 2026-12-11: FIX-1 and "Bàn của tôi" shipped; next is FIX-2 (spec under "## Next"), then FIX-3 (B-71), then B-59 + B-22.
+Updated 2026-12-11: FIX-2 shipped (PR #33); next is FIX-3 (B-71, outline under "## Next"), then B-59 + B-22.
 
 ## Done
 | ID | Title | PR/commit |
@@ -806,5 +797,6 @@ Updated 2026-12-11: FIX-1 and "Bàn của tôi" shipped; next is FIX-2 (spec und
 | B-40 | `bundle.display.js` budget: verified on main (0.35 KB raw / 0.3 KB gz in bench/budgets.json; measured 0.29 / 0.25 KB 2026-12-10) | closed in FIX-1 triage (already on main) |
 | B-39 | Bench noise note (hover.max / tableField near budget on a slow host): closed, no code change; re-open only if both fail with a normal `host.cpu.control` (perf F-6 tooling note stays) | closed in FIX-1 triage (not a bug) |
 | FIX-1 (B-7, B-8, B-11, B-19, B-63, B-70, B-74a) | Range round-trip + strict frequencies, dead-worker restart, shipped Nash charts win, Preflop Study defaults, header/nav redesign, empty states | PR #31 |
+| FIX-2 (B-16, B-17, B-20, B-21, B-23, B-10, B-64, B-65, B-67, B-69, B-74) | Cash content removed (B-67), all-seated rule (ICM/drill), effective-stack titles, merged ICM field row, worst-list threshold, paste-box errors, `<0.01%`, shared GridPlaceholder, tests typechecked in CI | PR #33 |
 | B-58 + B-60 + B-61 + B-65a | "Bàn của tôi" drill on the settings table (rotating button, plan preview), satellite scenarios incl. safe-vs-medium fold-AA spots and "% một ghế", PKO defaults (bountyMean, ratio warnings, PKO off for uniform stacks), call verdict copy | feat/B-58-my-table |
 - Note (FIX-2): qa/scripts/b2-verify.cjs fails at `fill("NaN")` on a number input in the ICM tab (Playwright refuses it) on main too — fix the script. → in FIX-2 (QA-1; cause: `.panel.first()` no longer holds the "(N entry" text).
