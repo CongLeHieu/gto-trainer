@@ -312,7 +312,10 @@ async function tab(page, name) {
   await pkoBox.waitFor();
   rec('pushfold multi: Tính bounty disabled with uniform stacks, title "PKO cần stack từng ghế"', (await pkoBox.isDisabled()) && !(await pkoBox.isChecked())
     && /PKO cần stack từng ghế/.test(await page.locator('label', { has: pkoBox }).getAttribute('title')));
+  const phMulti = await page.locator('.nc-placeholder').count();
   let mw = await solveMulti();
+  rec('push/fold: placeholder grid before Solve (Nhiều người)', phMulti === 1 && (await page.locator('.nc-placeholder').count()) === 0
+    && (await page.locator('.nc-placeholder-caption').count()) === 0, `before ${phMulti}`);
   rec('pushfold multi: 8 positions (8-max default)', mw.rows.length === 8 && mw.rows[0][0] === 'UTG' && mw.rows[7][0] === 'BB', mw.rows.map((r) => r[0]).join(' '));
   const shoves = mw.rows.slice(0, 7).map((r) => pctOf(r[3]));
   rec('pushfold multi: later positions shove wider (UTG < CO < BTN < SB)', shoves[0] < shoves[4] && shoves[4] < shoves[5] && shoves[5] < shoves[6], shoves.join(' / '));
@@ -353,7 +356,9 @@ async function tab(page, name) {
     const ev = await page.locator('p.muted.small', { hasText: 'EV của SB' }).textContent();
     return { label, push, call, h3, ev, ms: Date.now() - t };
   };
+  const phHu = await page.locator('.nc-placeholder').count();
   const s10 = await solveAt(10);
+  rec('push/fold: placeholder grids before Solve (HU: SB shove + BB call)', phHu === 2 && (await page.locator('.nc-placeholder').count()) === 0, `before ${phHu}`);
   rec('solver: 10bb solves', s10.h3[0].includes('(10bb)'), `${s10.label}; push ${s10.push}% call ${s10.call}%; ${s10.ev}; ${s10.ms}ms (incl. matrix build)`);
   rec('solver: no warning at 10bb', (await page.locator('p.error', { hasText: 'Cảnh báo' }).count()) === 0);
   const s2 = await solveAt(2);

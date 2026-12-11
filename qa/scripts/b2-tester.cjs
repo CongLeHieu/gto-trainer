@@ -50,7 +50,10 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   await waitIcm();
   const hdr = await page.locator('.icm-table thead').textContent();
   rec('default GG PKO: 8 seats, bounty columns', (await rows.count()) === 8 && /Bounty \(× khởi điểm\)/.test(hdr) && /tiền ngay \(buy-in\)/.test(hdr) && /Cộng vào đầu bạn/.test(hdr), hdr);
-  rec('default: field "phân bố thực tế", 3 group rows, label', (await page.locator('.icm-table tbody tr.muted').count()) === 3 && /sân 3 nhóm stack|xấp xỉ/.test(await status()), await status());
+  // B-64 (FIX-2): groups merged by the approximate evaluation are one "(gộp, xấp xỉ)" row (GG 1000 mid: vừa + lớn).
+  const fieldRowsText = await page.locator('.icm-table tbody tr.muted').allTextContents();
+  rec('default: field "phân bố thực tế", 3 groups (merged ones in one "(gộp, xấp xỉ)" row), label',
+    (fieldRowsText.length === 3 || (fieldRowsText.length === 2 && fieldRowsText.some((t) => /\(gộp, xấp xỉ\)/.test(t)))) && /sân 3 nhóm stack|xấp xỉ/.test(await status()), `${fieldRowsText.join(' | ')} — ${await status()}`);
   rec('default: Prize pool 500 buy-in (PKO 50% non-bounty)', /Prize pool 500 buy-in/.test(await status()), await status());
   let s = await sumEv();
   rec('default: Σ $EV (table + field) = 100% (all paid places still in)', Math.abs(s - 100) < 0.05, s.toFixed(3));
@@ -259,15 +262,24 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   const p2 = await ctx2.newPage();
   const e2 = [];
   p2.on('pageerror', (e) => e2.push(e.message));
+  // QA-2 (FIX-2): block only the worker's ICM chunk (the main-thread one, imported statically by IcmTab, must load),
+  // read from the built worker chunk's import ("./icm-XXXX.js").
+  const fsm = require('fs'), pathm = require('path');
+  const assetsDir = pathm.join(__dirname, '../../dist/assets');
+  const workerFile = fsm.readdirSync(assetsDir).find((f) => /^worker-.*\.js$/.test(f));
+  const workerIcm = workerFile && (fsm.readFileSync(pathm.join(assetsDir, workerFile), 'utf8').match(/"\.\/(icm-[A-Za-z0-9_-]+\.js)"/) || [])[1];
+  rec('worker icm chunk found in dist/assets/worker-*.js', !!workerIcm, `${workerFile} -> ${workerIcm}`);
+  const workerIcmRe = new RegExp(`/assets/${(workerIcm || 'icm-none.js').replace(/[.]/g, '\\.')}$`);
   let blocked = 0;
-  await ctx2.route(/\/assets\/icm-[^/]+\.js$/, (r) => { blocked++; r.abort(); });
+  await ctx2.route(workerIcmRe, (r) => { blocked++; r.abort(); });
   await p2.goto(BASE);
   await p2.locator('nav button', { hasText: 'ICM' }).click();
   await p2.waitForTimeout(3000);
-  const st2 = await p2.locator('.icm-status').textContent();
+  const st2 = await p2.locator('.icm-status').textContent({ timeout: 10000 }).catch(() => null);
+  rec('worker icm chunk blocked: the ICM tab renders', st2 !== null && (await p2.getByLabel('Stack ghế 1').count()) === 1, `status=${st2 === null ? 'missing' : `"${st2}"`}`);
   const err2 = await p2.locator('.panel p.error').allTextContents();
-  rec('worker icm chunk blocked: error shown, not stuck on "Đang tính…"', blocked === 0 || (err2.length > 0 && !/Đang tính/.test(st2)), `blocked=${blocked}; status="${st2}"; errors=${err2.join(' | ')}`);
-  await ctx2.unroute(/\/assets\/icm-[^/]+\.js$/);
+  rec('worker icm chunk blocked: error shown, not stuck on "Đang tính…"', blocked >= 1 && err2.length > 0 && st2 !== null && !/Đang tính/.test(st2), `blocked=${blocked}; status="${st2}"; errors=${err2.join(' | ')}`);
+  await ctx2.unroute(workerIcmRe);
   await p2.getByLabel('Stack ghế 1').fill('31');
   await p2.waitForTimeout(3000);
   rec('worker chunk unblocked: next edit recovers', (await p2.locator('.bf-matrix').count()) === 1, `status="${await p2.locator('.icm-status').textContent()}"; errors=${(await p2.locator('.panel p.error').allTextContents()).join(' | ')}`);
