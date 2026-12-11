@@ -273,7 +273,7 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   const workerFile = fsm.readdirSync(assetsDir).find((f) => /^worker-.*\.js$/.test(f));
   const workerIcm = workerFile && (fsm.readFileSync(pathm.join(assetsDir, workerFile), 'utf8').match(/"\.\/(icm-[A-Za-z0-9_-]+\.js)"/) || [])[1];
   rec('worker icm chunk found in dist/assets/worker-*.js', !!workerIcm, `${workerFile} -> ${workerIcm}`);
-  const workerIcmRe = new RegExp(`/assets/${(workerIcm || 'icm-none.js').replace(/[.]/g, '\\.')}$`);
+  const workerIcmRe = new RegExp(`/assets/${(workerIcm || 'icm-none.js').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
   let blocked = 0;
   await ctx2.route(workerIcmRe, (r) => { blocked++; r.abort(); });
   await p2.goto(BASE);
