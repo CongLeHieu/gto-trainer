@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
+import { loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createRecorder, median } from './common.mjs';
@@ -16,7 +17,8 @@ const { chromium } = require('playwright');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 4176;
 const BASE = `http://localhost:${PORT}/`;
-const RUNS = 3;
+// B-58 perf F-8 / P3-1b perf F-6: 5 runs (was 3) so one noisy run cannot move a median.
+const RUNS = 5;
 const { results, record } = createRecorder();
 
 // --- Bundle sizes per chunk (hash stripped from the id so runs are comparable) ------------------
@@ -100,9 +102,11 @@ async function main() {
   const pfFirst = [], pfFirstTbt = [], pfSwitch = [], pfStack = [], pfOffGrid = [];
   const drFirst = [], drTbt = [], drNext = [], drNextIcm = [], drReport = [], drTimerTbt = [], drTimerOutside = [], drTableFirst = [], drTableNext = [];
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
+  const satFirst = [], satNext = [], load1 = [];
   let bigStorageKB = 0;
 
   for (let run = 0; run < RUNS; run++) {
+    load1.push(loadavg()[0]);
     const ctx = await browser.newContext();
     await ctx.addInitScript(INIT);
     const page = await ctx.newPage();
@@ -143,7 +147,8 @@ async function main() {
     await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
     const t1 = await page.evaluate(() => performance.now());
     await page.getByRole('button', { name: 'Solve', exact: true }).click();
-    await page.getByText(/SB shove/).waitFor({ timeout: 30000 });
+    // The B-74(b) placeholder is titled "SB shove" too: wait for the result heading "SB shove — x% (10bb)".
+    await page.getByText(/SB shove — /).waitFor({ timeout: 30000 });
     solveCold.push((await page.evaluate(() => performance.now())) - t1);
 
     // B-3 multiway solve from the UI (default settings: 8-max, BB ante, PKO, 10bb; pushfoldMulti chunk cold).
@@ -425,6 +430,50 @@ async function main() {
 
     if (errors.length) console.warn('page errors:', errors);
     await ctx.close();
+
+    // B-58 perf F-7: satellite bubble drill (B-60 scenario stacks, 100 players, Bàn ngẫu nhiên, custom level with ICM).
+    // Satellite spots are uncached and often give fewer than handsPerSolve('icm') = 3 hands per solve, so the next hand
+    // needs a new solve more often than in the other ICM drills. Fresh context (the main run leaves 100k-field settings).
+    {
+      const sctx = await browser.newContext();
+      await sctx.addInitScript(INIT);
+      const sp = await sctx.newPage();
+      sp.on('pageerror', (e) => errors.push(e.message));
+      await sp.goto(BASE);
+      await sp.locator('button.settings-btn').click();
+      const d = sp.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+      const fld = (l) => d.locator('label.field', { hasText: l }).locator('input, select, textarea').first();
+      await d.getByRole('button', { name: 'Lưu', exact: true }).waitFor();
+      await fld('Loại giải').selectOption('satellite');
+      await fld('Số người chơi').selectOption('100');
+      await fld('Giai đoạn').selectOption('bubble');
+      await d.getByRole('button', { name: 'Lưu', exact: true }).click();
+      await d.waitFor({ state: 'detached' });
+      await sp.locator('nav button', { hasText: 'Trainer' }).click();
+      await sp.getByLabel('Độ khó').selectOption('custom');
+      if (!(await sp.locator('.dr-config').evaluate((el) => el.open))) await sp.locator('.dr-config summary').click();
+      await sp.getByLabel('Mô hình EV').selectOption('icm');
+      if (!/satellite/.test(await sp.locator('.dr-config summary').textContent())) throw new Error('satellite drill not configured');
+      const ready = () => sp.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback') && !document.querySelector('[role=status]'), null, { timeout: 120000 });
+      const ts = await sp.evaluate(() => performance.now());
+      await sp.locator('.dr-start').click();
+      await ready();
+      satFirst.push((await sp.evaluate(() => performance.now())) - ts);
+      let worstS = 0;
+      for (let i = 0; i < 6; i++) {
+        await sp.locator('body').click({ position: { x: 5, y: 5 } });
+        await sp.keyboard.press('KeyF');
+        await sp.waitForSelector('.dr-feedback');
+        await sp.waitForTimeout(3000);
+        const ti = await sp.evaluate(() => performance.now());
+        await sp.keyboard.press('Space');
+        await ready();
+        worstS = Math.max(worstS, (await sp.evaluate(() => performance.now())) - ti);
+      }
+      satNext.push(worstS);
+      if (errors.length) console.warn('page errors (satellite):', errors);
+      await sctx.close();
+    }
   }
   await browser.close();
 
@@ -459,6 +508,9 @@ async function main() {
   record({ id: 'app.drill.next.icm', value: median(drNextIcm), unit: 'ms', better: 'lower', note: '9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)' });
   record({ id: 'app.drill.table.first', value: median(drTableFirst), unit: 'ms', better: 'lower', note: 'Bàn của tôi U-1 (FT 8-max ICM PKO, hero BB): Bắt đầu / Áp dụng → first hand' });
   record({ id: 'app.drill.table.next', value: median(drTableNext), unit: 'ms', better: 'lower', note: 'Bàn của tôi U-1: worst Space → next of 3 hands after 3 s on the feedback (cached game)' });
+  record({ id: 'app.drill.satellite.first', value: median(satFirst), unit: 'ms', better: 'lower', note: 'satellite 100 players, bubble, custom ICM, Bàn ngẫu nhiên: Bắt đầu drill → first spot (cold solve); informational' });
+  record({ id: 'app.drill.satellite.next', value: median(satNext), unit: 'ms', better: 'lower', note: 'same: worst Space → next of 6 hands, 3 s on each feedback (B-58 perf F-7)' });
+  record({ id: 'host.loadavg.app', value: median(load1), unit: 'load', better: 'lower', note: `1-min load average at each run start, median of ${RUNS} (min ${Math.min(...load1).toFixed(2)}, max ${Math.max(...load1).toFixed(2)}); informational` });
   record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
   record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });

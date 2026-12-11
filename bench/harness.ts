@@ -4,7 +4,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createRecorder, median } from './common.mjs';
 
-export type Unit = 'ms' | 'ops/s' | 'MB' | 'KB';
+export type Unit = 'ms' | 'ops/s' | 'MB' | 'KB' | 'load';
 export interface BenchResult {
   id: string;
   value: number;
