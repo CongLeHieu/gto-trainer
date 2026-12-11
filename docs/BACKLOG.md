@@ -6,6 +6,8 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 ## Next
 
+_FIX-3 shipped in PR #35; its spec stays below until the next package spec replaces it._
+
 ### Package FIX-3 (fix/copy-pass): B-71, the copy pass
 
 **Why now.** FIX-2 shipped in PR #33 and removed the cash content (B-67), so the copy is now tournament-only. Dogfood D-7
@@ -272,7 +274,6 @@ _Earlier "Next" specs (FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in 
 | B-59 | Drill realism: a "mid" drill stage (ICM with the realistic field, labelled "gần chipEV"; needs the `drill_decisions_stage_check` schema change), non-hero seats from `drawFieldStacks` around the stage average with no 20bb cap (only the drilled confrontation ≤ 20bb, `pushFoldNodeOk` from B-58), levels moving mid → bubble → ITM / FT bubble → FT + PKO / satellite, drop "Đầu giải 1.000/1.000 · 5–15bb" as a default level; consider the degenerate-node skip for the random drill. PC done (dogfood PC §B-59). **Next after the B-58 package** | feature | dogfood U-8, D-8 | 4.5 (3×3÷2) | 2 |
 | B-66 | Beginner mode: short intros, tooltips / glossary for jargon (Accuracy, Best/Correct, bb tương đương, % pool, bubble factor, exploitability, node, cover, FGS, Malmuth–Harville) | feature | dogfood U-13, D-7 jargon | 2 (4×2÷4) | 6 |
 | B-68 | ICM: Future Game Simulation (FGS) option next to Malmuth–Harville (ROADMAP "FGS later") | feature | dogfood U-15 | 1 (2×2÷4) | 2 |
-| B-71 | **Package FIX-3 — spec under "## Next" (branch fix/copy-pass)**. Copy pass: one term per concept ("Open shove", "Gặp shove", "Gặp open raise"), Vietnamese button verbs ("Giải" for "Solve"), the session report's "bỏ (fold) → tất tay (shove)" aligned with the app, assumptions behind one "xấp xỉ" disclosure, tab names. Smoke sweep needed | ux | dogfood D-7 | 4.5 (3×3÷2) | — |
 | B-72 | A11y II: roving tabindex + arrow keys on 13×13 grids (169 tab stops today), Ranges cells as buttons with keyboard paint, sub-mode toggles as tablists / `aria-pressed`, `aria-live` on Study / ICM status lines | a11y | dogfood D-11 rest | 4.5 (3×3÷2) | — |
 | B-73 | Design system (docs/DESIGN-TOKENS.md Part 2): `HandGrid` replacing the 4 grid implementations, `ActionLegend` on every grid (Push/Fold and the drill mini grid have none), single-hue Nash ramp (colour-blind safe), Preflop label contrast, grid + detail side by side ≥ 1100px, larger phone labels, type / space / radius scales, 40px touch targets, drawer field groups (hide "Tốc độ"), active tab ≠ primary button. Retire the `--raise` / `--call` aliases | ux | dogfood D-1 rest, D-5 rest, D-9 rest, D-10, critic "design system" | 2 (4×2÷4) | — |
 | B-75 | Brand identity (ROADMAP "Brand identity"): name, logo, display font with Vietnamese diacritics, signature colour that is not an action colour, Vietnamese grade names / badge shapes; user approves name and logo | feature | dogfood D-13 + ROADMAP | 1.5 (3×2÷4) | — |
@@ -285,6 +286,7 @@ _Earlier "Next" specs (FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in 
 | B-82 | Ranges loses the painted range on any tab switch (`App.tsx` unmounts `RangesTab`, state is component-local): keep the work in progress in a module store (signed-out users have no other way to keep it; more visible since B-67 starts the editor empty) | bug | QA FIX-2 T-3 | 3 (2×3÷2) | — |
 | B-83 | Satellite drill: fast answers still hit a solve (`app.drill.satellite.next` 20–25 ms at 3 s reading time, but 1 s → 2/24 hands at 0.4–1 s, 0.3 s → 8/24 at 0.5–2.5 s): scenario spots are uncached and often give fewer than `handsPerSolve('icm')` = 3 reports, so keep two solves in flight (pre-solve depth 2) when the last solve returned fewer than 3 hands; with B-25 / cooperative cancel | perf | QA FIX-2 perf F-2 (B-58 perf F-7) | 2 (2×2÷2) | — |
 | B-84 | Tech debt: drop the unused `drill_results` table and `drill_stats` view (the cash RFI trainer's, unused since B-67) from `supabase/schema.sql`, after a verified DB backup; keep the schema idempotent (`drop view if exists` / `drop table if exists`) | chore | FIX-2 /simplify | low | — |
+| B-85 | Stale QA scripts that fail on main too: p3a-tester-stacks / p3a-tester-explore (drive the removed stack slider, "Malformed value"), fix1-tester-explore (B-7 second round trip), b5-tester ("Mọi người cùng stack"), ta-tester-explore (S9 mobile overflow), fix2-tester-explore ("min-cash" counted as cash, <0.01% fixture), b3-fixer-ui (P-2 bounty text), ux1-tester-explore (COL HU colours): fix or retire each | chore | FIX-3 developer / fixer | low | — |
 
 ### Deferred from the P3-1a QA round (fixer, 2026-12-04; reports in qa/reports/P3-1a/)
 - **B-43 (1b grid):**
@@ -450,7 +452,7 @@ new P-1, fixed in B-43).
 2. B-59 (mid stage, realistic field, level progression; schema change).
 3. B-63, then B-70.
 
-Updated 2026-12-11: FIX-2 shipped (PR #33); next is FIX-3 (B-71, spec under "## Next"), then B-59 + B-22.
+Updated 2026-12-11: FIX-3 shipped (PR #35); next is B-59 + B-22 (see "Order after FIX-3").
 
 ## Done
 | ID | Title | PR/commit |
@@ -473,5 +475,6 @@ Updated 2026-12-11: FIX-2 shipped (PR #33); next is FIX-3 (B-71, spec under "## 
 | B-39 | Bench noise note (hover.max / tableField near budget on a slow host): closed, no code change; re-open only if both fail with a normal `host.cpu.control` (perf F-6 tooling note stays) | closed in FIX-1 triage (not a bug) |
 | FIX-1 (B-7, B-8, B-11, B-19, B-63, B-70, B-74a) | Range round-trip + strict frequencies, dead-worker restart, shipped Nash charts win, Preflop Study defaults, header/nav redesign, empty states | PR #31 |
 | FIX-2 (B-16, B-17, B-20, B-21, B-23, B-10, B-64, B-65, B-67, B-69, B-74) | Cash content removed (B-67), all-seated rule (ICM/drill), effective-stack titles, merged ICM field row, worst-list threshold, paste-box errors, `<0.01%`, shared GridPlaceholder, tests typechecked in CI | PR #33 |
+| FIX-3 (B-71) | Copy pass: one Vietnamese name per spot ("Open shove", "Gặp shove", "Gặp open shove"), "Solve" → "Giải", tab "Push/Fold", one "xấp xỉ" disclosure per view (Preflop on the first screen), session report "fold → shove" | PR #35 |
 | B-58 + B-60 + B-61 + B-65a | "Bàn của tôi" drill on the settings table (rotating button, plan preview), satellite scenarios incl. safe-vs-medium fold-AA spots and "% một ghế", PKO defaults (bountyMean, ratio warnings, PKO off for uniform stacks), call verdict copy | feat/B-58-my-table |
 - Note (FIX-2): qa/scripts/b2-verify.cjs fails at `fill("NaN")` on a number input in the ICM tab (Playwright refuses it) on main too — fix the script. → in FIX-2 (QA-1; cause: `.panel.first()` no longer holds the "(N entry" text).

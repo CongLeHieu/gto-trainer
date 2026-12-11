@@ -23,7 +23,6 @@ describe('FIX-3: glossary terms', () => {
     const labels = ['UTG', 'UTG1', 'MP', 'LJ', 'HJ', 'BTN', 'SB', 'BB'];
     const title = nodeTitle({ node: { kind: 'vsJam', hero: 7, opener: 5 }, labels, stackBb: 25, openSize: NaN });
     expect(title).toBe('BB vs BTN shove — 25bb — chipEV');
-    expect(title.endsWith('shove — 25bb — chipEV')).toBe(true);
   });
 
   it('session report situation: a call record without a well-formed spot reads "Gặp shove" (QA FIX-3 P-2 / R-1)', () => {
@@ -41,28 +40,16 @@ describe('FIX-3: glossary terms', () => {
 });
 
 describe('FIX-3: no old copy left in the UI sources', () => {
-  const dir = join(ROOT, 'src/components');
-  const files = [...readdirSync(dir).filter((f) => f.endsWith('.tsx')).map((f) => join(dir, f)), join(ROOT, 'src/App.tsx')];
-  const banned = ['>Solve<', "'Solve'", 'Facing shove', 'Call vs shove', 'Gặp open all-in', 'tất tay', '8–9 người', 'pf-approx'];
+  const list = (d: string, ext: string) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith(ext)).map((f) => join(ROOT, d, f));
+  // src/lib feeds rendered text too (QA FIX-3 R-1); 'Solve' is checked in components only (lib identifiers like coldSolve).
+  const ui = [...list('src/components', '.tsx'), join(ROOT, 'src/App.tsx')];
+  const all = [...ui, ...list('src/lib', '.ts')];
+  const banned: [string, string[]][] = [
+    ['>Solve<', ui], ["'Solve'", ui], ['8–9 người', ui], ['pf-approx', ui],
+    ['Facing shove', all], ['Call vs shove', all], ['Gặp open all-in', all], ['tất tay', all],
+  ];
 
-  it.each(banned)('no %s', (s) => {
-    const hits = files.filter((f) => readFileSync(f, 'utf8').includes(s));
-    expect(hits).toEqual([]);
-  });
-
-  // src/lib feeds rendered text too (QA FIX-3 R-1). Quoted string literals only: identifiers (coldSolve) and comments may
-  // still use the English names. 'Solve' is left out on purpose for that reason.
-  const libDir = join(ROOT, 'src/lib');
-  const libFiles = readdirSync(libDir).filter((f) => f.endsWith('.ts')).map((f) => join(libDir, f));
-  const literals = (src: string): string[] => src.match(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g) ?? [];
-  const libBanned = ['Call vs shove', 'Facing shove', 'Gặp open all-in', 'tất tay'];
-
-  it('finds a banned phrase in a quoted literal (scanner self-check)', () => {
-    expect(literals("const a = 'x'; // Call vs shove\nreturn y ? `Call vs ${p} shove` : 'Call vs shove';").filter((l) => l.includes('Call vs shove'))).toEqual(["'Call vs shove'"]);
-  });
-
-  it.each(libBanned)('no %s in a src/lib string literal', (s) => {
-    const hits = libFiles.filter((f) => literals(readFileSync(f, 'utf8')).some((l) => l.includes(s)));
-    expect(hits).toEqual([]);
+  it.each(banned)('no %s', (s, files) => {
+    expect(files.filter((f) => readFileSync(f, 'utf8').includes(s))).toEqual([]);
   });
 });
