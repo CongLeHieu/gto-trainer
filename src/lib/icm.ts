@@ -75,6 +75,11 @@ export interface IcmResult {
   samples?: number;
   /** Set when method = 'merged': how much was merged. */
   approx?: IcmApprox;
+  /**
+   * method = 'merged' only (B-64): per given field group, the index of the group it was merged into in the evaluation
+   * whose groupEach is returned (groups with the same index share one groupEach; -1 = empty group).
+   */
+  groupMerge?: number[];
 }
 
 export interface IcmOptions {
@@ -124,6 +129,47 @@ export function realisticGroups(count: number, avg: number): LabelledGroup[] {
 
 /** The realistic field without its empty groups. */
 export const realisticField = (count: number, avg: number): LabelledGroup[] => realisticGroups(count, avg).filter((g) => g.count > 0);
+
+/** A displayed field row (B-64): one given group, or the groups an approximate ('merged') evaluation merged together. */
+export interface FieldRow {
+  /** Indices of the given groups in this row (ascending). */
+  members: number[];
+  count: number;
+  /** Chip-preserving mean stack (Σ count × stack / count). */
+  avgStack: number;
+  /** $EV per player (pool share): shared by every member of a merged row. */
+  each: number;
+  /** Per-player share of all chips in play (when the result has groupChipShare). */
+  chipShare: number;
+  /** More than one given group in the row. */
+  merged: boolean;
+}
+
+/**
+ * Display rows of the field (B-64): the groups that a merged evaluation merged into one share one $EV per player, so
+ * they are shown as ONE row (count summed, chip-preserving mean stack) instead of rows that contradict each other.
+ * exact / montecarlo: one row per non-empty group.
+ */
+export function fieldRows(groups: FieldGroup[], result: Pick<IcmResult, 'groupEach' | 'groupMerge'> & { groupChipShare?: number[] }): FieldRow[] {
+  const rows = new Map<string, FieldRow>();
+  groups.forEach((g, i) => {
+    if (!(g.count > 0)) return;
+    const m = result.groupMerge?.[i];
+    const key = m !== undefined && m >= 0 ? `m${m}` : `g${i}`;
+    const r = rows.get(key);
+    const chips = (result.groupChipShare?.[i] ?? 0) * g.count;
+    if (!r) {
+      rows.set(key, { members: [i], count: g.count, avgStack: g.stack, each: result.groupEach[i], chipShare: chips, merged: false });
+      return;
+    }
+    r.avgStack = (r.avgStack * r.count + g.stack * g.count) / (r.count + g.count);
+    r.chipShare += chips;
+    r.count += g.count;
+    r.members.push(i);
+    r.merged = true;
+  });
+  return [...rows.values()].map((r) => ({ ...r, chipShare: r.chipShare / r.count }));
+}
 
 /** Vietnamese validation messages for ICM inputs; empty = valid. */
 export function icmInputErrors(stacks: number[], payouts: number[], others?: Field): string[] {
@@ -448,6 +494,8 @@ interface Evaluation {
   eq: Map<number, number>;
   /** Per player of each input field group (0 for empty groups), as seen by this evaluation. */
   groupEach: number[];
+  /** Per input field group, its group in this evaluation (Level.groupOf). */
+  groupOf: number[];
   exact: boolean;
 }
 
@@ -469,7 +517,7 @@ function evaluateKeep(stacks: number[], keep: number[], P: Problem, approx: IcmA
     if (P.nGroups) approx.fieldGroups = Math.min(approx.fieldGroups, Math.max(-1, ...pl.groupOf) + 1);
   }
   const groupEach = P.groups.map((g, gi) => (g.n > 0 ? r!.gTot[pl.groupOf[gi]] / pl.groups[pl.groupOf[gi]].n : 0));
-  return { eq, groupEach, exact: pl.exact };
+  return { eq, groupEach, groupOf: pl.groupOf, exact: pl.exact };
 }
 
 /** Table + field evaluation on scaled stacks (may contain zeros): every table player's equity. */
@@ -487,7 +535,7 @@ function evaluate(stacks: number[], P: Problem, opts: IcmOptions): IcmResult {
   }
   // Merged: shortest seat first, then from the biggest down; every explicit seat of an evaluation is used.
   const equity = new Array<number>(t).fill(NaN);
-  let rawEach: number[] | null = null;
+  let raw: Evaluation | null = null;
   const bySize = stacks.map((_, i) => i).sort((a, b) => stacks[a] - stacks[b] || a - b);
   // All merged evaluations together cost about one evaluation at the budget (up to ⌈t/2⌉ evaluations).
   const Pm: Problem = { ...P, budget: P.budget / Math.ceil(t / 2) };
@@ -498,14 +546,14 @@ function evaluate(stacks: number[], P: Problem, opts: IcmOptions): IcmResult {
     const partner = queue.find((j) => j !== i && Number.isNaN(equity[j]));
     const e = evaluateKeep(stacks, partner === undefined ? [i] : [i, partner], Pm, approx);
     e.eq.forEach((v, j) => { if (Number.isNaN(equity[j])) equity[j] = v; });
-    rawEach ??= e.groupEach;
+    raw ??= e;
   }
   // The field gets the rest of the paid pool (conserved exactly), split in proportion to the merged evaluation.
   const rest = P.tail[0] - equity.reduce((a, b) => a + b, 0);
-  const weights = P.groups.map((g, gi) => g.n * Math.max(0, rawEach![gi]));
+  const weights = P.groups.map((g, gi) => g.n * Math.max(0, raw!.groupEach[gi]));
   const wSum = weights.reduce((a, b) => a + b, 0);
   const groupEach = P.groups.map((g, gi) => (g.n > 0 ? (wSum > 0 ? (rest * weights[gi]) / wSum / g.n : rest / P.m) : 0));
-  return { equity, groupEach, method: 'merged', stdErr: 0, approx };
+  return { equity, groupEach, method: 'merged', stdErr: 0, approx, groupMerge: raw!.groupOf.slice() };
 }
 
 /** In-place selection: afterwards a[kth] holds the kth smallest of a[0..n) (Hoare partition, median of 3). */
