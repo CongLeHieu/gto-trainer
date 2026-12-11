@@ -33,7 +33,6 @@ import {
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
-import { nextTableSpot } from '../lib/drillTableSpot';
 import { adaptStep, DrillModes, level1Dealable, levelConfig } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
 import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
@@ -49,6 +48,8 @@ export { clockPause, ModesRow };
 const Feedback = lazyRetry(() => import('./DrillFeedback').then((m) => ({ default: m.Feedback })));
 
 const satChunk = memoImport(() => import('../lib/drillSatellite'));
+// "Bàn của tôi" spots (lib/drillTableSpot + lib/drillTable): loaded only by a table-mode run (perf B-58 F-3).
+const tableSpotChunk = memoImport(() => import('../lib/drillTableSpot'));
 
 /** Spots generated before giving up when no candidate node has a real decision. */
 const ATTEMPTS = 4;
@@ -138,6 +139,7 @@ async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solve
 async function prepareTable(a: Active, g: number, signal: AbortSignal): Promise<Solved[]> {
   const { config, settings } = a;
   const attempts = config.rotate ? Math.min(TABLE_ATTEMPTS, settings.stacks?.length ?? 1) : 1;
+  const { nextTableSpot } = await tableSpotChunk();
   for (let i = 0; i < attempts; i++) {
     if (g !== gen || signal.aborted) throw abortError();
     const { spot, turn } = nextTableSpot(settings, config, a.turn ?? 0);
