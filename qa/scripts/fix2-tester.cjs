@@ -142,6 +142,11 @@ async function settings(page, fn) {
     const hint = await d.locator('span.small.muted', { hasText: 'Đang dùng bảng hiện tại' }).textContent().catch(() => '');
     rec('B-16: custom from a long table → empty box, hint, no error, Lưu enabled',
       n > 1000 && (await paste.inputValue()) === '' && hint === `Đang dùng bảng hiện tại (${n} giải) — dán bảng mới để thay.` && (await errs()).length === 0 && !(await save.isDisabled()), `${n}: ${hint}`);
+    // A cleared box's error does not outlive the custom table (an event change switches the payouts to the satellite preset).
+    await paste.fill('1. 70%\n2. 30%');
+    await paste.fill('');
+    await fld(d, 'Loại giải').selectOption('satellite');
+    rec('B-16: the paste error goes with the custom table (event → satellite)', !(await errs()).includes('Dán bảng trả thưởng hoặc chọn preset'), (await errs()).join('; '));
     await page.keyboard.press('Escape');
     await ctx.close();
   }

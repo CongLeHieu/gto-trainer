@@ -187,9 +187,9 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   rec('freezeout: bounty checkbox hidden', (await page.getByLabel(/Tính bounty/).count()) === 0);
   await settings(page, async (d) => { await field(d, 'Loại giải').selectOption('ko'); });
   rec('KO: "Tính bounty KO" checkbox shown', (await page.getByLabel('Tính bounty KO').count()) === 1);
-  await page.getByLabel('Tính bounty KO').check();
-  await solve(page);
-  rec('KO + bounty solves, summary says bounty', /\+ bounty/.test(await summary(page)), (await summary(page)).slice(0, 80));
+  // B-61: the bounty needs per-seat stacks (who covers whom), so with uniform stacks the box is disabled; the KO + bounty
+  // solve is checked below with per-seat stacks (FIX-2: this step predated B-61 and was hidden behind an earlier crash).
+  rec('KO: uniform stacks → "Tính bounty KO" disabled (B-61)', await page.getByLabel('Tính bounty KO').isDisabled());
 
   // ---- per-seat stacks ----
   const errsPS = await settings(page, async (d) => { await field(d, 'Stack từng ghế').fill('8, 30, 12, 6, 15, 10'); });
@@ -203,6 +203,7 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   const btnSeat = await page.locator('.panel p.muted.small').first().textContent();
   rec('per-seat: 6 rows, stacks follow seat numbers', r6.length === 6 && r6.every((x) => ['8', '30', '12', '6', '15', '10'][+x[1] - 1] + 'bb' === x[2]), r6.map((x) => `${x[0]}:s${x[1]}:${x[2]}`).join(' ') + ' | ' + btnSeat.match(/button ở ghế \d+/)?.[0]);
   rec('per-seat summary says "stack theo thiết lập giải"', /stack theo thiết lập giải/.test(await summary(page)));
+  rec('KO + bounty (per-seat stacks) solves, summary says bounty', (await page.getByLabel('Tính bounty KO').isChecked()) && /\+ bounty/.test(await summary(page)), (await summary(page)).slice(0, 80));
   // Button move rotates seats
   await settings(page, async (d) => { await field(d, 'Ghế button').fill('4'); });
   rec('button seat change -> stale', await stale(page));

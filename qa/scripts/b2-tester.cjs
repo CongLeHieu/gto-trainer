@@ -57,8 +57,12 @@ const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field
   rec('default: Prize pool 500 buy-in (PKO 50% non-bounty)', /Prize pool 500 buy-in/.test(await status()), await status());
   let s = await sumEv();
   rec('default: Σ $EV (table + field) = 100% (all paid places still in)', Math.abs(s - 100) < 0.05, s.toFixed(3));
-  rec('default: PKO 1x bounty: 0.25 cash now + 0.25 to own head (progressive 50%)', (await page.locator('.icm-table tbody tr').first().locator('td.numc').nth(3).textContent()) === '0.25'
-    && (await page.locator('.icm-table tbody tr').first().locator('td.numc').nth(4).textContent()) === '0.25');
+  // B-61 prefills the stage's mean bounty (not 1×): cash now = to own head = units × 0.25 (share 50%, progressive 50%).
+  // FIX-2: this rec predated B-61 (it failed on main); the rule is unchanged, the expected value follows the prefilled units.
+  const units1 = Number(await page.getByLabel('Bounty ghế 1').inputValue());
+  const cash1 = await page.locator('.icm-table tbody tr').first().locator('td.numc').nth(3).textContent();
+  const head1 = await page.locator('.icm-table tbody tr').first().locator('td.numc').nth(4).textContent();
+  rec('default: PKO bounty of seat 1: units × 0.25 cash now + units × 0.25 to own head (progressive 50%)', cash1 === (units1 * 0.25).toFixed(2) && head1 === cash1, `${units1}× → ${cash1} / ${head1}`);
   await page.getByLabel('Phân bố stack ngoài bàn').selectOption('avg');
   await waitIcm();
   rec('field "đều nhau": label + warning about short stacks', /tính đủ theo mô hình \(sân: mọi người bằng stack TB\)/.test(await status()) && (await page.locator('.warn-note').count()) === 1, await status());
