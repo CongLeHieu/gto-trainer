@@ -366,7 +366,7 @@ export function IcmTab() {
               })}
               {others > 0 && rows.map((g) => (
                 <tr className="muted" key={`g${g.members.join('-')}`}>
-                  <td colSpan={2}>{groupLabel(form.fieldMode, parsed.others, g.members)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${g.merged ? 'TB ' : ''}${fmtNum(toUnit(g.avgStack))} ${unitLabel}`})</td>
+                  <td colSpan={2}>{groupLabel(form.fieldMode, parsed.others, g.members)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${g.merged ? `TB ${fmtNum(toUnit(g.avgStack), 3)}` : fmtNum(toUnit(g.avgStack))} ${unitLabel}`})</td>
                   {withBounty && <td />}
                   <td className="numc">{shown ? pct(g.chipShare, 3) : ''}</td>
                   <td className="numc">{shown ? pct(g.each, 3) : ''}</td>
