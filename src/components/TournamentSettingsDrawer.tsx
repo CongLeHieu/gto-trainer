@@ -1,14 +1,16 @@
 import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { SettingsFocus } from './TournamentSettings';
-import { fmtBb } from '../lib/format';
+import { fmtBb, pctShare } from '../lib/format';
 import {
-  ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultBountyUnits, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
+  allSeated, allSeatedMsg, ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultBountyUnits, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
   hasBounty, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
   sitePreset, SitePresetId, Speed, SPEED_LABELS, SPEEDS, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, tableLabel, TableSize, TournamentSettings,
   validateSettings, validField, withCustomPayouts, withEventType, withFieldSize, withPayoutPreset, withStage, withTableSize,
 } from '../lib/tournament';
 
-const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 2 : 1)}%`;
+const pct = (x: number) => pctShare(x, x < 0.1 ? 2 : 1);
+/** Error of a paste box cleared after it held text (B-16): Save stays blocked until a table is pasted or a preset chosen. */
+const PASTE_EMPTY = 'Dán bảng trả thưởng hoặc chọn preset';
 /** Controlled number inputs must never receive NaN (React warns); an empty / invalid entry shows as ''. */
 const num = (x: number | undefined) => (typeof x === 'number' && Number.isFinite(x) ? x : '');
 /** Pasted text larger than this is parsed after a short pause instead of on every keystroke. */
@@ -110,7 +112,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
   const set = (patch: Partial<TournamentSettings>) => edit((x) => ({ ...x, ...patch }));
 
   const parsePaste = (text: string) => {
-    if (!text.trim()) { setPasteMsg(null); return; }
+    if (!text.trim()) { setPasteMsg({ ok: false, text: PASTE_EMPTY }); return; }
     const r = parsePayoutTable(text);
     if ('error' in r) setPasteMsg({ ok: false, text: r.error });
     else {
@@ -269,6 +271,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
           <textarea rows={4} value={paste} maxLength={MAX_PASTE_CHARS} placeholder={'1. 25%\n2. 15%\n3. 10%\n4-5. 7%\n…'} onChange={(e) => applyPaste(e.target.value)} />
           {pasteMsg && <span className={`small ${pasteMsg.ok ? 'ok' : 'error'}`}>{pasteMsg.text}</span>}
           {pasteMsg?.warning && <span className="small warn">{pasteMsg.warning}</span>}
+          {!pasteMsg && !paste && p.length > 0 && <span className="small muted">Đang dùng bảng hiện tại ({p.length} giải) — dán bảng mới để thay.</span>}
         </label>
       )}
       {p.length > 0 && (
@@ -298,6 +301,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
           <input type="number" min={1} step={1} value={num(s.startingStackBb)} onChange={(e) => set({ startingStackBb: e.target.valueAsNumber })} />
         </label>
       </div>
+      {allSeated(s) && <p className="warn small">{allSeatedMsg(s)}</p>}
       <p className="small muted">Số người còn lại và stack trung bình tự đặt theo giai đoạn (ước lượng), có thể sửa.</p>
       <label className="field">Stack từng ghế (bb, tuỳ chọn — ví dụ bàn cuối)
         <input type="text" autoFocus={focus === 'stacks'} value={lists.stacks} placeholder="vd: 25, 40, 12.5, 60" onChange={(e) => applyList('stacks', e.target.value)} />

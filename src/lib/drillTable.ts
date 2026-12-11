@@ -9,7 +9,7 @@
 import { DrillConfig, DrillNodeType, drillMode, drillStageOf, PushFoldSkip, pushFoldSkip } from './drill';
 import { gameFromSettings, hasSeatStacks, MAX_STACK_BB, MultiGame, settingsSeatOrder } from './pushfoldMulti';
 import type { StudyNode } from './study';
-import { hasBounty, TournamentSettings } from './tournament';
+import { allSeated, allSeatedMsg, hasBounty, TournamentSettings } from './tournament';
 
 /** A shover the plan does not drill (one per excluded shove): seat (1-based), position, stack, why (pushFoldSkip). */
 export interface SkippedSeat { seat: number; pos: number; stack: number; reason: PushFoldSkip }
@@ -71,6 +71,8 @@ export function turnNodeCount(settings: TournamentSettings, types: readonly Dril
 export function tablePlan(settings: TournamentSettings, config: PlanConfig, turn = 0): TablePlan {
   const s = turnSettings(settings, config.rotate, turn);
   const empty: TablePlan = { settings: s, game: null, seats: [], hero: -1, nodes: [], skipped: [], rotation: 0, errors: [] };
+  // A satellite where everyone left has a seat: every action has the same $EV (B-23).
+  if (allSeated(s)) return { ...empty, errors: [allSeatedMsg(s)] };
   if (!hasSeatStacks(s)) return { ...empty, errors: [NO_SEAT_STACKS] };
   const deep = s.stacks!.findIndex((x) => x > MAX_STACK_BB);
   if (deep >= 0) return { ...empty, errors: [`Stack trên ${MAX_STACK_BB}bb (ghế ${deep + 1}): push/fold không mô hình hoá được`] };

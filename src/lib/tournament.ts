@@ -372,9 +372,21 @@ const STAGE_AVG_STACK_BB: Record<Stage, number> = {
 };
 
 /** Paid places of the current settings (satellite: seats). */
-export function paidCount(s: TournamentSettings): number {
+export function paidCount(s: Pick<TournamentSettings, 'eventType' | 'seats' | 'payouts'>): number {
   return s.eventType === 'satellite' && validSeatCount(s.seats) ? s.seats : s.payouts?.length ?? 0;
 }
+
+/**
+ * Satellite where everyone left has a seat (B-20 / B-23): every prize is fixed, so every action has the same $EV (ICM
+ * does not apply; chipEV still does).
+ */
+type SeatInfo = Pick<TournamentSettings, 'eventType' | 'playersLeft' | 'seats' | 'payouts'>;
+export const allSeated = (s: SeatInfo): boolean =>
+  s.eventType === 'satellite' && s.playersLeft <= paidCount(s);
+
+/** The message shown wherever allSeated(s) disables ICM (drill config, table mode, Study, ICM tab, drawer). */
+export const allSeatedMsg = (s: SeatInfo): string =>
+  `ICM không áp dụng: mọi người còn lại (${s.playersLeft}) đều có ghế (${paidCount(s)}) — mọi hành động có cùng $EV.`;
 
 /**
  * Default players left for a stage: early = whole field, mid = half the field (above the money), near bubble ≈ paid + 10%,

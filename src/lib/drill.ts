@@ -26,7 +26,7 @@ import { isNum, isObject } from './num';
 import { bountyPayoff, gameFromSettings, hasSeatStacks, MultiGame, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
-  bountyMean, hasBounty, paidCount, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
+  allSeated, allSeatedMsg, bountyMean, hasBounty, paidCount, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
 import { Dealt, dealWeighted, isNearBoundary } from './trainer';
 import type { DrillLevel } from './drillLevel';
@@ -145,6 +145,8 @@ export function drillConfigErrors(c: DrillConfig, settings?: TournamentSettings)
   err.push(...tableConfigErrors(c));
   if (!err.length && settings) {
     const s = drillStageSettings(settings, c);
+    // A satellite stage where everyone left has a seat: every action has the same $EV (B-23).
+    if (allSeated(s)) return [allSeatedMsg(s)];
     const stacks = new Array<number>(drillSeats(s.playersLeft, c)).fill(c.minBb);
     const sg = gameFromSettings(drillSettings(settings, c, stacks), { mode: drillMode(c), stackSource: 'settings', uniformBb: c.minBb, pko: drillPko(c) });
     err.push(...sg.errors);
