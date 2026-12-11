@@ -312,7 +312,7 @@ cheap and carry regression tests, so they are all in.
 5. **UX-2 (B-73 HandGrid + B-72 a11y II)** and B-66 / B-75 are scheduled by score between these; B-75 needs the user to
    approve the name and logo.
 
-### Package "Bàn của tôi" (feat/B-58-my-table): B-58 + B-60 + B-61 + B-65(a)
+### Package "Bàn của tôi" (feat/B-58-my-table): B-58 + B-60 + B-61 + B-65(a) — SHIPPED (see Done)
 
 **Scope.**
 - **What it is:** drill on the settings' own table (B-58), with the two content fixes that share its rules: realistic satellite scenarios
@@ -805,12 +805,9 @@ _Earlier "Next" specs (UX-1, B-43, …) are in git history._
 | B-14 | Satellite: leftover cash for the first non-seat place; decide whether PKO + satellite combinations are allowed | feature | QA B-1 P-10 | low | 2 |
 | B-15 | Payout realism follow-ups: calibrate curves on real fixtures (WSOP 2023 Main, one GG, one Stars table); preview "1st = X× buy-in, FT = Y%"; "N left / M paid" control; bubble factor next to chipEV results; tie open size to stack depth; keep EventType extensible (Spin / Mystery) | idea | QA B-1 poker-critic ideas | low | 2 |
 | **Dogfood 2026-12-10** (`qa/reports/dogfood-2026-12-10/`; score = impact 1–5 × confidence 1–3 ÷ effort S1 / M2 / L4; **PC** = needs poker-critic input before any change) | | | | | |
-| B-58 | Drill "Bàn của tôi": deal spots from the settings' per-seat stacks, bounties, hero and button seat (optional rotating button), honest plan preview of drillable / too-deep seats, replays + records carry the fixed table → **Next package (feat/B-58-my-table)**; PC rules applied (§B-58 of the dogfood PC report) | bug (high) | dogfood U-1, U-15, U-8 part | 7.5 (5×3÷2) | 2 |
 | B-59 | Drill realism: a "mid" drill stage (ICM with the realistic field, labelled "gần chipEV"; needs the `drill_decisions_stage_check` schema change), non-hero seats from `drawFieldStacks` around the stage average with no 20bb cap (only the drilled confrontation ≤ 20bb, `pushFoldNodeOk` from B-58), levels moving mid → bubble → ITM / FT bubble → FT + PKO / satellite, drop "Đầu giải 1.000/1.000 · 5–15bb" as a default level; consider the degenerate-node skip for the random drill. PC done (dogfood PC §B-59). **Next after the B-58 package** | feature | dogfood U-8, D-8 | 4.5 (3×3÷2) | 2 |
-| B-60 | Satellite drill scenarios: hero buckets (safe 35% / average 35% / short 30%), players left S+1…≈1.3·S, only the drilled confrontation ≤ 20bb (other seats to 80bb), premium hands dealt 50% in ICM nodes played ≤ 5%, losses in "% ghế" + bb at the hero's own average chip value (capped by the stack). PC done → **in the B-58 package** | content | dogfood U-3 | 6 (4×3÷2) | 2 |
-| B-61 | PKO defaults: not a model bug (PC). PKO off for uniform stacks in Push/Fold and Study, missing per-seat bounties default to `bountyMean` (mid ≈ 1.41×), "Bounty TB ≈ X bb ≈ Y× stack" with a warning above 1× → **in the B-58 package** | content | dogfood U-2, U-8 part | 6 (4×3÷2) | 2 |
 | B-64 | ICM tab: merged outside-table field groups show identical $EV (33.7bb and 81.9bb groups both 1.26 buy-in, above a 40bb seat at 1.01): an artefact of the merged-field approximation. PC confirmed the rule: show merged groups as ONE row ("Ngoài bàn, nhóm vừa + lớn (gộp) ×344, TB 50.9bb, $EV mỗi người ≈ … (xấp xỉ)") and test that displayed rows are non-decreasing in $EV by stack; with B-18 | bug | dogfood U-10 | 4.5 (3×3÷2) | 2 |
-| B-65 | Drill copy contradictions: (a) "cần ≈ 46.4% → không đủ" on a mixed hand graded Best → **in the B-58 package**; remaining: (b) a "tay hỗn hợp" RNG line on a pure hand; (c) a 0.00bb timeout listed among "lỗi nặng nhất" | bug | dogfood U-12 | 6 (2×3÷1) | 2 |
+| B-65 | (a) shipped in "Bàn của tôi". Drill copy contradictions: (a) "cần ≈ 46.4% → không đủ" on a mixed hand graded Best → **in the B-58 package**; remaining: (b) a "tay hỗn hợp" RNG line on a pure hand; (c) a 0.00bb timeout listed among "lỗi nặng nhất" | bug | dogfood U-12 | 6 (2×3÷1) | 2 |
 | B-66 | Beginner mode: short intros, tooltips / glossary for jargon (Accuracy, Best/Correct, bb tương đương, % pool, bubble factor, exploitability, node, cover, FGS, Malmuth–Harville) | feature | dogfood U-13, D-7 jargon | 2 (4×2÷4) | 6 |
 | B-67 | Cash / legacy content in a tournament app: "Preflop RFI (cash, cũ)" is the second drill mode, Ranges uses 6-max 100bb cash presets, HU push/fold says "không có ante". Move it behind "Chế độ cũ" or remove it (product decision; smoke selects the RFI button) | ux | dogfood U-14, D-7 | 6 (2×3÷1) | — |
 | B-68 | ICM: Future Game Simulation (FGS) option next to Malmuth–Harville (ROADMAP "FGS later") | feature | dogfood U-15 | 1 (2×2÷4) | 2 |
@@ -1009,3 +1006,5 @@ new P-1, fixed in B-43).
 | B-40 | `bundle.display.js` budget: verified on main (0.35 KB raw / 0.3 KB gz in bench/budgets.json; measured 0.29 / 0.25 KB 2026-12-10) | closed in FIX-1 triage (already on main) |
 | B-39 | Bench noise note (hover.max / tableField near budget on a slow host): closed, no code change; re-open only if both fail with a normal `host.cpu.control` (perf F-6 tooling note stays) | closed in FIX-1 triage (not a bug) |
 | FIX-1 (B-7, B-8, B-11, B-19, B-63, B-70, B-74a) | Range round-trip + strict frequencies, dead-worker restart, shipped Nash charts win, Preflop Study defaults, header/nav redesign, empty states | PR #31 |
+| B-58 + B-60 + B-61 + B-65a | "Bàn của tôi" drill on the settings table (rotating button, plan preview), satellite scenarios incl. safe-vs-medium fold-AA spots and "% một ghế", PKO defaults (bountyMean, ratio warnings, PKO off for uniform stacks), call verdict copy | feat/B-58-my-table |
+- Note (FIX-2): qa/scripts/b2-verify.cjs fails at `fill("NaN")` on a number input in the ICM tab (Playwright refuses it) on main too — fix the script.
