@@ -147,8 +147,8 @@
     "bundle.StudyTab.js.gzip": { "max": 10.8 },
     "bundle.study.js.raw": { "max": 8.1 },
     "bundle.study.js.gzip": { "max": 3.9 },
-    "bundle.pushfoldMulti.2.js.raw": { "max": 5.6 },
-    "bundle.pushfoldMulti.2.js.gzip": { "max": 2.7 },
+    "bundle.moduleStore.js.raw": { "max": 6.6 },
+    "bundle.moduleStore.js.gzip": { "max": 3.2 },
     "app.tab.Study.tti": { "max": 150 },
     "app.study.firstSolve": { "max": 3000 },
     "app.study.firstSolve.tbt": { "max": 50 },
@@ -158,8 +158,8 @@
     "drill.spot.8max.chipEV.early": { "max": 3000 },
     "drill.spot.9max.icm.pko.bubble": { "max": 8000 },
     "drill.spot.9max.icm.pko.bubble.p90": { "max": 8000 },
-    "bundle.DrillTab.js.raw": { "max": 37.1 },
-    "bundle.DrillTab.js.gzip": { "max": 14.4 },
+    "bundle.DrillTab.js.raw": { "max": 38.5 },
+    "bundle.DrillTab.js.gzip": { "max": 14.9 },
     "bundle.DrillFeedback.js.raw": { "max": 6.05 },
     "bundle.DrillFeedback.js.gzip": { "max": 2.9 },
     "app.drill.firstSpot": { "max": 3000 },
@@ -223,5 +223,6 @@
     "bundle.display.js.gzip": { "max": 0.3 }
   },
   "_doc_ux1": "UX-1 (dogfood 2026-12-10 quick wins, B-50..B-57): bundle.index.css re-based at 1.15x of the measured 11.28 KB raw / 3.28 KB gz (was 8.77 / 2.63, +0.65 KB gz, within the spec's +0.8 KB gz hard cap) = 13 / 3.8 KB. Written reason: the added CSS is an accessibility / mobile baseline that must apply app-wide, so it cannot be a lazy chunk: the DESIGN-TOKENS.md Part 1 tokens, the global :focus-visible ring, hand-label pills, the drill answer marking / action-coloured buttons / touch target sizes / hidden key hints, the 560px stacked-card report table and ICM table rules, the skip link and the sticky settings-drawer footer. Other bundles stay within their unchanged budgets (DrillTab 32.61 / 12.64 KB, +0.26 KB gz; DrillRun 11.95 / 5.30 KB; worker 7.66 / 3.49 KB with the Vietnamese equity errors); all emitted JS + CSS grew by 1.66 KB gz against origin/main (spec limit 2 KB).",
-  "_doc_b58": "B-58 package (Bàn của tôi + B-60 satellite + B-61 PKO defaults + B-65a), perf review qa/reports/B-58/performance.md. Re-based at 1.15x of the measured size (sizes are deterministic; origin/main eddee64 in brackets): bundle.DrillRun.js 13.42 / 5.90 KB [11.84 / 5.28] -> 15.45 / 6.8 (spec ## Next Budgets: may grow <= 1.0 KB gz, re-base at 1.15x once past 12.8 / 5.7; grew +0.63 KB gz: prepareTable + the table error copy, the satellite branch + its lazy-chunk loader, the table seat / summary display, premium dealing drillPremium.ts 0.32 KB raw; lazy and prefetched on mount). bundle.DrillFeedback.js 5.25 / 2.50 KB [4.63 / 2.22] -> 6.05 / 2.9 (+0.29 KB gz: the B-60 \"% một ghế\" satellite feedback line and loss text, and the B-65a tie verdict in drillExplain.ts, all required copy; moving the satellite copy to a lazy chunk would save ~0.2 KB gz for one more request on the answer path). bundle.SessionReport.js 11.04 / 4.78 KB [10.07 / 4.38] -> 12.7 / 5.5 (passed at 99.5% gz, would fail on the next change: +0.39 KB gz = the B-58 table-record replay rebuild readTable / tableSettings and the Bàn của tôi level group in drillReport.ts, and the satellite % ghế column). All emitted JS + CSS: +7.6 KB gz vs origin/main, of which 4.7 KB gz in the new lazy chunks (DrillTable, drillTable, drillSatellite, pkoRatio, format) and +0.93 KB gz on DrillTab (cap +1.0). bundle.index.css unchanged (13 / 3.8): B-58 adds 0.16 / 0.04 KB; merged with fix/backlog-bugs-1 it measures 12.91 / 3.71 KB (99.3% / 97.7%), see perf B-58 F-4."
+  "_doc_b58": "B-58 package (Bàn của tôi + B-60 satellite + B-61 PKO defaults + B-65a), perf review qa/reports/B-58/performance.md. Re-based at 1.15x of the measured size (sizes are deterministic; origin/main eddee64 in brackets): bundle.DrillRun.js 13.42 / 5.90 KB [11.84 / 5.28] -> 15.45 / 6.8 (spec ## Next Budgets: may grow <= 1.0 KB gz, re-base at 1.15x once past 12.8 / 5.7; grew +0.63 KB gz: prepareTable + the table error copy, the satellite branch + its lazy-chunk loader, the table seat / summary display, premium dealing drillPremium.ts 0.32 KB raw; lazy and prefetched on mount). bundle.DrillFeedback.js 5.25 / 2.50 KB [4.63 / 2.22] -> 6.05 / 2.9 (+0.29 KB gz: the B-60 \"% một ghế\" satellite feedback line and loss text, and the B-65a tie verdict in drillExplain.ts, all required copy; moving the satellite copy to a lazy chunk would save ~0.2 KB gz for one more request on the answer path). bundle.SessionReport.js 11.04 / 4.78 KB [10.07 / 4.38] -> 12.7 / 5.5 (passed at 99.5% gz, would fail on the next change: +0.39 KB gz = the B-58 table-record replay rebuild readTable / tableSettings and the Bàn của tôi level group in drillReport.ts, and the satellite % ghế column). All emitted JS + CSS: +7.6 KB gz vs origin/main, of which 4.7 KB gz in the new lazy chunks (DrillTable, drillTable, drillSatellite, pkoRatio, format) and +0.93 KB gz on DrillTab (cap +1.0). bundle.index.css unchanged (13 / 3.8): B-58 adds 0.16 / 0.04 KB; merged with fix/backlog-bugs-1 it measures 12.91 / 3.71 KB (99.3% / 97.7%), see perf B-58 F-4.",
+  "_doc_fix2": "FIX-2 (B-67 cash removal + bug / polish package, 2026-12-11). bundle.DrillTab.js re-based to 38.5 KB raw / 14.9 KB gz (written reason): lib/trainer.ts (isNearBoundary, dealWeighted) was in index only because the deleted RFI drill imported it; after B-67 Rollup moves it into DrillTab (+0.94 KB raw / +0.40 KB gz measured, moved code, not new code; the main thread is about -2.4 KB gz net). The new budget also covers the B-23 stage options and the B-74(b) history CTA (<= 0.15 KB gz). The rule 'no new drill feature in DrillTab' stands. Chunk re-key: with moduleStore gone from index, Rollup names the shared main-thread chunk (was bundle.pushfoldMulti.2.js, 5.39 / 2.57 KB) after it: bundle.moduleStore.js (5.6-5.8 / 2.7-2.8 KB), budget 1.15x = 6.6 / 3.2 KB; the pushfoldMulti.2 keys are dropped."
 }
