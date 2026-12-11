@@ -611,7 +611,17 @@ function HistoryPanel({ rows, signedIn, err, uid }: { rows: DrillHistoryRow[]; s
       <h3>Lịch sử {signedIn ? '(tài khoản)' : '(trên máy này)'}</h3>
       {!signedIn && <p className="muted small">Chưa đăng nhập: lịch sử lưu trong trình duyệt này (tối đa 500 quyết định). Đăng nhập để lưu vào tài khoản.</p>}
       {err && <p className="error small">{err}</p>}
-      {rows.length === 0 ? <p className="muted small">Chưa có quyết định nào.</p> : (
+      {rows.length === 0 ? (
+        <p className="muted small">
+          Chưa có quyết định nào.{' '}
+          {/* B-74b: brings "Bắt đầu drill" into view and focuses it; it does not start a run. */}
+          <button className="link" onClick={() => {
+            const b = document.querySelector<HTMLButtonElement>('.dr-start');
+            b?.scrollIntoView({ block: 'center' });
+            b?.focus();
+          }}>Chơi tay đầu tiên</button>
+        </p>
+      ) : (
         <div className="scroll-x">
           <table className="icm-table small">
             <thead><tr><th>Phiên / nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy</th><th className="numc">EV mất (bb)</th><th /></tr></thead>

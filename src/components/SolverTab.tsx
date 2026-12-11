@@ -3,6 +3,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry } from './lazyRetry';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
+import { GridPlaceholder, RESULT_CAPTION } from './GridPlaceholder';
 import { moduleStore } from './moduleStore';
 import { compute } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
@@ -74,6 +75,12 @@ function HuSolver() {
         {stack > WARN_STACK && <p className="error small">Cảnh báo: trên {WARN_STACK}bb, push/fold thuần bỏ lỡ nhiều EV so với chiến lược thực tế (min-raise, limp).</p>}
         {err && <p className="error">{err}</p>}
       </div>
+      {!res && (
+        <div className="two-col">
+          <GridPlaceholder title="SB shove" caption={RESULT_CAPTION} />
+          <GridPlaceholder title="BB call" caption={RESULT_CAPTION} />
+        </div>
+      )}
       {res && (
         <div className="two-col">
           <div>

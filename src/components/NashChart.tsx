@@ -2,6 +2,7 @@ import { Dispatch, memo, SetStateAction, useEffect, useMemo, useState } from 're
 import { useTournamentSettings } from './TournamentSettings';
 import './NashChart.css';
 import { moduleStore } from './moduleStore';
+import { GridPlaceholder } from './GridPlaceholder';
 import { computeChart, chartPoolSize } from '../lib/chartPool';
 import { storedCharts, storeChart } from '../lib/chartStorage';
 import { HAND_CLASSES } from '../lib/hands';
@@ -170,7 +171,7 @@ export function NashChartView() {
         )}
       </div>
       {chart && <ChartPanel chart={chart} kind={st.kind} opener={opener} caller={caller} selected={st.selected} />}
-      {!chart && !shipped && <ChartPlaceholder seconds={estimateS(n)} />}
+      {!chart && !shipped && <GridPlaceholder caption={`Chart sẽ hiện ở đây sau khi tính (≈ ${estimateS(n)} giây)`} />}
       <div className="panel">
         <h3>Cách đọc và giả định (xấp xỉ)</h3>
         <ul className="muted small">
@@ -191,17 +192,6 @@ export function NashChartView() {
  * Greyed 13×13 grid where an on-demand chart will appear (B-74): hand labels only, not interactive, no `.cell` and not
  * `.nc-grid` (QA waits on those for a real chart).
  */
-const ChartPlaceholder = memo(function ChartPlaceholder({ seconds }: { seconds: number }) {
-  return (
-    <div className="panel">
-      <p className="muted small nc-placeholder-caption">Chart sẽ hiện ở đây sau khi tính (≈ {seconds} giây)</p>
-      <div className="grid nc-placeholder" aria-hidden="true">
-        {HAND_CLASSES.map((h) => <span key={h.index}>{h.label}</span>)}
-      </div>
-    </div>
-  );
-});
-
 interface PanelProps { chart: NashChart; kind: 'push' | 'call'; opener: number; caller: number; selected: number }
 
 interface CellData { label: string; text: string; mix: boolean; color: string; title: string }

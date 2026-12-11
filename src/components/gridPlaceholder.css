@@ -1,0 +1,2 @@
+.nc-placeholder { opacity: .45; }
+.nc-placeholder span { aspect-ratio: 1; display: grid; place-items: center; background: var(--cell); border-radius: 3px; color: var(--muted); font-size: clamp(7px, 1.4vw, 11px); }

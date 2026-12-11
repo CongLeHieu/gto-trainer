@@ -3,6 +3,7 @@ import { RangeGrid } from './RangeGrid';
 import { useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
 import { fmtBb } from './display';
+import { GridPlaceholder, RESULT_CAPTION } from './GridPlaceholder';
 import { computeLatest } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import { bountyRatio, bountyRatioText, bountyRatioWarn, PKO_SEATS_NOTE, PKO_SEATS_TITLE } from '../lib/pkoRatio';
@@ -127,7 +128,7 @@ export function MultiPushFold() {
         {sg.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
       </div>
-      {solved && <Results solved={solved} stale={solved.key !== key} opener={opener} caller={caller} />}
+      {solved ? <Results solved={solved} stale={solved.key !== key} opener={opener} caller={caller} /> : <GridPlaceholder caption={RESULT_CAPTION} />}
       <Assumptions />
     </div>
   );
