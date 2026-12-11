@@ -106,7 +106,8 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
     ...validation,
     ...(fieldDraft !== null && !validField(fieldDraft) ? [FIELD_SIZE_ERROR] : []),
     ...LIST_KEYS.filter((k) => lists[k].trim() && !parseList(lists[k])).map((k) => LIST_ERRORS[k]),
-    ...(pasteMsg && !pasteMsg.ok ? [pasteMsg.text] : []),
+    // The paste box's error only while the table is custom (an event / site change can leave it: B-16 regression).
+    ...(pasteMsg && !pasteMsg.ok && s.payoutPreset === 'custom' ? [pasteMsg.text] : []),
   ])];
   const edit = (f: (x: TournamentSettings) => TournamentSettings) => { touched.current = true; setS(f); };
   const set = (patch: Partial<TournamentSettings>) => edit((x) => ({ ...x, ...patch }));
