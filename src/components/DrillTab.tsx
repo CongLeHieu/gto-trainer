@@ -21,7 +21,7 @@ import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
   appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeats, DrillSpot,
   drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
-  MAX_BB, mergeHistoryRows, MIN_BB, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, tableConfigErrors,
+  MAX_BB, mergeHistoryRows, MIN_BB, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
 } from '../lib/drill';
 import { hasSeatStacks } from '../lib/pushfoldMulti';
 import {
@@ -32,7 +32,7 @@ import {
 import type { ReplayItem } from '../lib/drillReport';
 import type { WithUnits } from '../lib/drillUnits';
 import { browserStore } from '../lib/settingsStorage';
-import { allSeated, hasBounty, STAGE_LABELS, TABLE_SIZES, tableLabel, TableSize, TournamentSettings } from '../lib/tournament';
+import { hasBounty, STAGE_LABELS, TABLE_SIZES, tableLabel, TableSize, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
 
@@ -389,6 +389,8 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   const mode = drillMode(draft);
   // Fewer players left than seats (e.g. a Sit & Go bubble): the drill plays short-handed (QA B-6 R-1).
   const left = useMemo(() => drillStageSettings(settings, draft).playersLeft, [settings, draft]); // draft is memoized (DrillTab)
+  // B-23: satellite stages where everyone left has a seat cannot be drilled (every action has the same $EV).
+  const seated = useMemo(() => seatedStages(settings, draft), [settings, draft]);
   const seats = drillSeats(left, draft);
   // Cấp 1 drills open shove whatever the checkboxes say; they stay editable while the draft has no node type (QA T-A
   // R-1: that config is rejected, since a promotion would use it).
@@ -414,11 +416,9 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
         {summary === null && <>
         <label>Giai đoạn{' '}
           <select ref={stageRef} aria-label="Giai đoạn" value={draft.stage} onChange={(e) => set({ stage: e.target.value as DrillConfig['stage'] })}>
-            {DRILL_STAGES.map((s) => {
-              // B-23: a satellite stage where everyone left has a seat cannot be drilled (every action has the same $EV).
-              const seated = allSeated(drillStageSettings(settings, { ...draft, stage: s }));
-              return <option key={s} value={s} disabled={seated}>{DRILL_STAGE_LABELS[s]}{seated && ' (satellite: mọi người đã có ghế)'}</option>;
-            })}
+            {DRILL_STAGES.map((s) => (
+              <option key={s} value={s} disabled={seated.has(s)}>{DRILL_STAGE_LABELS[s]}{seated.has(s) && ' (satellite: mọi người đã có ghế)'}</option>
+            ))}
           </select>
         </label>
         {note === 'override' && (

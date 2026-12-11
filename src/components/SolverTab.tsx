@@ -3,7 +3,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry } from './lazyRetry';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
-import { GridPlaceholder, RESULT_CAPTION } from './GridPlaceholder';
+import { GridPlaceholder } from './GridPlaceholder';
 import { moduleStore } from './moduleStore';
 import { compute } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
@@ -77,8 +77,8 @@ function HuSolver() {
       </div>
       {!res && (
         <div className="two-col">
-          <GridPlaceholder title="SB shove" caption={RESULT_CAPTION} />
-          <GridPlaceholder title="BB call" caption={RESULT_CAPTION} />
+          <GridPlaceholder title="SB shove" />
+          <GridPlaceholder title="BB call" />
         </div>
       )}
       {res && (

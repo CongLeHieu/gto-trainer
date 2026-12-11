@@ -124,14 +124,14 @@ export function ModesRow({ level }: { level: DrillLevel | null }) {
   const custom = modeStore.use();
   const m = levelModes(level, custom);
   const locked = level !== null;
-  // B-74b: why the controls are locked.
+  // B-74b: why the controls are locked (the visible line below; one title per control for hover).
   const title = locked ? `Cấp ${level} tự đặt chế độ — chọn Tự chọn để đổi` : undefined;
   return (
     <>
       <div className="row dr-modes">
-        <label title={title}><input type="checkbox" title={title} checked={m.rng} disabled={locked} onChange={(e) => modeStore.set({ rng: e.target.checked })} /> Chế độ RNG (tay hỗn hợp chơi theo tần suất)</label>
-        <label title={title}><input type="checkbox" title={title} checked={m.timebank !== null} disabled={locked} onChange={(e) => modeStore.set({ speed: e.target.checked })} /> Chế độ tốc độ</label>
-        <label title={title}>Timebank{' '}
+        <label><input type="checkbox" title={title} checked={m.rng} disabled={locked} onChange={(e) => modeStore.set({ rng: e.target.checked })} /> Chế độ RNG (tay hỗn hợp chơi theo tần suất)</label>
+        <label><input type="checkbox" title={title} checked={m.timebank !== null} disabled={locked} onChange={(e) => modeStore.set({ speed: e.target.checked })} /> Chế độ tốc độ</label>
+        <label>Timebank{' '}
           <select aria-label="Timebank" title={title} value={m.timebank ?? custom.secs} disabled={locked || !custom.speed} onChange={(e) => modeStore.set({ secs: +e.target.value })}>
             {TIMEBANK_CHOICES.map((x) => <option key={x} value={x}>{x} giây</option>)}
           </select>

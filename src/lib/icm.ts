@@ -148,18 +148,18 @@ export interface FieldRow {
 /**
  * Display rows of the field (B-64): the groups that a merged evaluation merged into one share one $EV per player, so
  * they are shown as ONE row (count summed, chip-preserving mean stack) instead of rows that contradict each other.
- * exact / montecarlo: one row per non-empty group.
+ * exact / montecarlo: one row per non-empty group. Without a result (none yet): one row per group, $EV and chip share 0.
  */
-export function fieldRows(groups: FieldGroup[], result: Pick<IcmResult, 'groupEach' | 'groupMerge'> & { groupChipShare?: number[] }): FieldRow[] {
+export function fieldRows(groups: FieldGroup[], result?: (Pick<IcmResult, 'groupEach' | 'groupMerge'> & { groupChipShare?: number[] }) | null): FieldRow[] {
   const rows = new Map<string, FieldRow>();
   groups.forEach((g, i) => {
     if (!(g.count > 0)) return;
-    const m = result.groupMerge?.[i];
+    const m = result?.groupMerge?.[i];
     const key = m !== undefined && m >= 0 ? `m${m}` : `g${i}`;
     const r = rows.get(key);
-    const chips = (result.groupChipShare?.[i] ?? 0) * g.count;
+    const chips = (result?.groupChipShare?.[i] ?? 0) * g.count;
     if (!r) {
-      rows.set(key, { members: [i], count: g.count, avgStack: g.stack, each: result.groupEach[i], chipShare: chips, merged: false });
+      rows.set(key, { members: [i], count: g.count, avgStack: g.stack, each: result ? result.groupEach[i] : 0, chipShare: chips, merged: false });
       return;
     }
     r.avgStack = (r.avgStack * r.count + g.stack * g.count) / (r.count + g.count);

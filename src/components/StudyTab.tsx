@@ -18,7 +18,7 @@ import {
   plays, poolInBuyIns, rangeSummary, RARE_NODE, reportDiff, settingsHeroLabel, signed, titleStack, StrategyDiff, StudyChoice, StudyCompare, studyGames,
   StudyGames, StudyNode, StudyReport, STUDY_SOLVE,
 } from '../lib/study';
-import { allSeated, allSeatedMsg, anteLabel, EVENT_LABELS, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
+import { anteLabel, EVENT_LABELS, seatedNote, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import type { StudySolution } from '../lib/worker';
 
 const MAX_UNIFORM = 20;
@@ -160,7 +160,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
   const units = sp.games[0].game.bounty?.units;
   const ratio = units ? bountyRatio(settings, units, effectiveStack(stacks, node)) : null;
   // B-20: a satellite where everyone left has a seat: ICM (and the chipEV ↔ ICM comparison) is meaningless.
-  const seated = allSeated(settings) ? allSeatedMsg(settings) : '';
+  const seated = seatedNote(settings);
   const compares: [StudyCompare, string][] = [['none', 'Một lời giải'], ['icm', 'So sánh chipEV ↔ ICM'], ...(sp.bountyEvent ? [['bounty', 'So sánh có ↔ không bounty'] as [StudyCompare, string]] : [])];
   return (
     <>

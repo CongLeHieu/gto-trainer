@@ -89,13 +89,10 @@ const modeLabel = (mode: PfMode, bounty: boolean) => `${mode === 'icm' ? 'ICM' :
  * comparison does not apply.
  */
 export function studyGames(s: TournamentSettings, choice: StudyChoice, compare: StudyCompare): StudyGames {
-  // A satellite where everyone left has a seat (B-20): ICM does not apply, so a stored ICM choice / comparison falls back to chipEV.
-  const seated = allSeated(s);
-  const c0 = effectiveChoice(s, choice);
-  const c = seated && c0.mode === 'icm' ? { ...c0, mode: 'chipEV' as const } : c0;
+  const c = effectiveChoice(s, choice);
   const bountyEvent = hasBounty(s.eventType) && !!s.bounty;
   const bountyCompare = bountyCompareAvailable(s, choice);
-  const cmp = (compare === 'bounty' && !bountyCompare) || (compare === 'icm' && seated) ? 'none' : compare;
+  const cmp = (compare === 'bounty' && !bountyCompare) || (compare === 'icm' && allSeated(s)) ? 'none' : compare;
   const pf = (patch: Partial<PfChoice>): PfChoice => ({ mode: c.mode, stackSource: c.stackSource, uniformBb: c.uniformBb, pko: c.pko && bountyEvent, ...patch });
   let choices: PfChoice[];
   if (cmp === 'icm') choices = [pf({ mode: 'chipEV' }), pf({ mode: 'icm' })];
@@ -124,7 +121,8 @@ export function bountyCompareAvailable(s: TournamentSettings, choice: PfChoice):
  * per-seat stacks.
  */
 export function editChoice(s: TournamentSettings, choice: StudyChoice, patch: Partial<StudyChoice>): StudyChoice {
-  const next = { ...effectiveChoice(s, choice), ...patch };
+  // The stored mode is kept while ICM is disabled (allSeated): it applies again when the settings change.
+  const next = { ...effectiveChoice(s, choice), mode: choice.mode, ...patch };
   if (patch.stackSource !== undefined && patch.pko === undefined) next.pko = patch.stackSource === 'settings';
   return next;
 }

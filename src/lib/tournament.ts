@@ -399,6 +399,9 @@ export const allSeated = (s: SeatInfo): boolean => { const k = equalSeats(s); re
 export const allSeatedMsg = (s: SeatInfo): string =>
   `ICM không áp dụng: mọi người còn lại (${s.playersLeft}) đều có ghế (${equalSeats(s)}) — mọi hành động có cùng $EV.`;
 
+/** allSeatedMsg(s) when allSeated(s), else '' (the note / disabled-ICM title of the UI and the drill errors). */
+export const seatedNote = (s: SeatInfo): string => (allSeated(s) ? allSeatedMsg(s) : '');
+
 /**
  * Default players left for a stage: early = whole field, mid = half the field (above the money), near bubble ≈ paid + 10%,
  * bubble = paid + 1, ITM ≈ 75% of paid, FT bubble = one table + 1, final table = one table; clamped to 2..fieldSize.

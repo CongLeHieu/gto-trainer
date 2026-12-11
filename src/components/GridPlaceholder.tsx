@@ -3,13 +3,14 @@ import './gridPlaceholder.css';
 import { HAND_CLASSES } from '../lib/hands';
 
 /** Caption of a solver result placeholder (Push/Fold multi and HU). */
-export const RESULT_CAPTION = 'Kết quả sẽ hiện ở đây sau khi giải.';
+const RESULT_CAPTION = 'Kết quả sẽ hiện ở đây sau khi giải.';
 
 /**
- * An empty 13×13 grid (hand labels only, aria-hidden) where a result will appear (B-74b), with its caption. Imported only
+ * An empty 13×13 grid (hand labels only, aria-hidden) where a result will appear (B-74b), with its caption (default:
+ * RESULT_CAPTION). Imported only
  * by lazy chunks, so its CSS stays out of index.css.
  */
-export const GridPlaceholder = memo(function GridPlaceholder({ caption, title }: { caption: string; title?: string }) {
+export const GridPlaceholder = memo(function GridPlaceholder({ caption = RESULT_CAPTION, title }: { caption?: string; title?: string }) {
   return (
     <div className="panel">
       {title && <h3>{title}</h3>}

@@ -3,12 +3,12 @@ import { RangeGrid } from './RangeGrid';
 import { useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
 import { fmtBb } from './display';
-import { GridPlaceholder, RESULT_CAPTION } from './GridPlaceholder';
+import { GridPlaceholder } from './GridPlaceholder';
 import { computeLatest } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import { bountyRatio, bountyRatioText, bountyRatioWarn, PKO_SEATS_NOTE, PKO_SEATS_TITLE } from '../lib/pkoRatio';
 import { effectiveChoice, gameFromSettings, gameKey, hasSeatStacks, PfChoice, SettingsGame } from '../lib/pushfoldMulti';
-import { allSeated, allSeatedMsg, anteLabel, hasBounty } from '../lib/tournament';
+import { anteLabel, hasBounty, seatedNote } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { MultiPushFoldSolution } from '../lib/worker';
 
@@ -41,12 +41,9 @@ export function MultiPushFold() {
   const busy = controller !== null;
 
   const hasStacks = hasSeatStacks(settings);
-  // B-20 (QA FIX-2 R-2): a satellite where everyone left has a seat: ICM is meaningless, so a stored ICM choice solves chipEV.
-  const seated = allSeated(settings) ? allSeatedMsg(settings) : '';
-  const choice = useMemo(() => {
-    const c = effectiveChoice(settings, stored);
-    return seated && c.mode === 'icm' ? { ...c, mode: 'chipEV' as const } : c;
-  }, [settings, stored, seated]);
+  // B-20 (QA FIX-2 R-2): a satellite where everyone left has a seat: ICM is meaningless (effectiveChoice solves chipEV).
+  const seated = seatedNote(settings);
+  const choice = useMemo(() => effectiveChoice(settings, stored), [settings, stored]);
   const bountyEvent = hasBounty(settings.eventType) && !!settings.bounty;
   const sg = useMemo(() => gameFromSettings(settings, choice), [settings, choice]);
   const key = useMemo(() => gameKey(sg.game), [sg]);
@@ -135,7 +132,7 @@ export function MultiPushFold() {
         {sg.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
       </div>
-      {solved ? <Results solved={solved} stale={solved.key !== key} opener={opener} caller={caller} /> : <GridPlaceholder caption={RESULT_CAPTION} />}
+      {solved ? <Results solved={solved} stale={solved.key !== key} opener={opener} caller={caller} /> : <GridPlaceholder />}
       <Assumptions />
     </div>
   );

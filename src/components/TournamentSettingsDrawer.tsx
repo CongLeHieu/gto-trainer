@@ -1,10 +1,10 @@
-import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SettingsFocus } from './TournamentSettings';
 import { fmtBb, pctShare } from '../lib/format';
 import {
-  allSeated, allSeatedMsg, ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultBountyUnits, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
+  ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultBountyUnits, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
   hasBounty, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
-  sitePreset, SitePresetId, Speed, SPEED_LABELS, SPEEDS, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, tableLabel, TableSize, TournamentSettings,
+  seatedNote, sitePreset, SitePresetId, Speed, SPEED_LABELS, SPEEDS, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, tableLabel, TableSize, TournamentSettings,
   validateSettings, validField, withCustomPayouts, withEventType, withFieldSize, withPayoutPreset, withStage, withTableSize,
 } from '../lib/tournament';
 
@@ -103,14 +103,18 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
   const longStart = useRef<number[] | null>(null);
   const fieldTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => { window.clearTimeout(pasteTimer.current); window.clearTimeout(fieldTimer.current); }, []);
+  /** Empties the paste box: its text, message, pending parse and long-table start. */
+  const resetPaste = () => { window.clearTimeout(pasteTimer.current); setPaste(''); setPasteMsg(null); longStart.current = null; };
+  // The table left 'custom' (preset or event type change): the box is gone, so is its state — before paint, so no stale
+  // error blocks Save and no pending parse switches the table back to custom (B-16 regression, QA FIX-2 R-6b).
+  useLayoutEffect(() => { if (s.payoutPreset !== 'custom') resetPaste(); }, [s.payoutPreset]);
 
   const validation = useMemo(() => validateSettings(s), [s]);
   const errors = [...new Set([
     ...validation,
     ...(fieldDraft !== null && !validField(fieldDraft) ? [FIELD_SIZE_ERROR] : []),
     ...LIST_KEYS.filter((k) => lists[k].trim() && !parseList(lists[k])).map((k) => LIST_ERRORS[k]),
-    // The paste box's error only while the table is custom (an event / site change can leave it: B-16 regression).
-    ...(pasteMsg && !pasteMsg.ok && s.payoutPreset === 'custom' ? [pasteMsg.text] : []),
+    ...(pasteMsg && !pasteMsg.ok ? [pasteMsg.text] : []),
   ])];
   const edit = (f: (x: TournamentSettings) => TournamentSettings) => { touched.current = true; setS(f); };
   const set = (patch: Partial<TournamentSettings>) => edit((x) => ({ ...x, ...patch }));
@@ -118,7 +122,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
   const parsePaste = (text: string) => {
     if (!text.trim()) {
       const base = longStart.current;
-      if (base) { setPasteMsg(null); edit((x) => (x.payoutPreset !== 'custom' || x.payouts === base ? x : withCustomPayouts(x, base))); }
+      if (base) { setPasteMsg(null); edit((x) => (x.payouts === base ? x : withCustomPayouts(x, base))); }
       else setPasteMsg({ ok: false, text: PASTE_EMPTY });
       return;
     }
@@ -126,9 +130,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
     if ('error' in r) setPasteMsg({ ok: false, text: r.error });
     else {
       setPasteMsg({ ok: true, text: `${r.note} — ${r.payouts.length} giải`, warning: r.warning });
-      // A debounced parse that lands after the table left custom (e.g. an event type change to / from satellite) must
-      // not switch it back: the box is only shown, and only applies, while the table is custom.
-      edit((x) => (x.payoutPreset === 'custom' ? withCustomPayouts(x, r.payouts) : x));
+      edit((x) => withCustomPayouts(x, r.payouts));
     }
   };
   const applyPaste = (text: string) => {
@@ -171,6 +173,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
 
   const p = s.payouts;
   const minCashMultiple = p.length ? p[p.length - 1] * s.fieldSize : 0;
+  const seated = seatedNote(s);
   const seatMax = s.stacks?.length ?? s.tableSize;
 
   return (
@@ -261,13 +264,12 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
       <label className="field">Trả thưởng
         <select value={s.payoutPreset} onChange={(e) => {
           const preset = e.target.value as PayoutPresetId;
-          // A paste still waiting to be parsed must not switch the table back to custom (QA FIX-2 R-6b).
-          window.clearTimeout(pasteTimer.current);
           edit((x) => withPayoutPreset(x, preset));
+          if (preset !== 'custom') return; // leaving custom: resetPaste (layout effect above)
           // Start a custom table from the current one (short tables only; long ones are pasted).
-          const long = preset === 'custom' && s.payouts.length > 1000;
+          const long = s.payouts.length > 1000;
           longStart.current = long ? s.payouts : null;
-          setPaste(preset === 'custom' && !long ? payoutsToText(s.payouts) : '');
+          setPaste(long ? '' : payoutsToText(s.payouts));
           setPasteMsg(null);
         }}>
           {(Object.keys(PAYOUT_LABELS) as PayoutPresetId[])
@@ -316,7 +318,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
           <input type="number" min={1} step={1} value={num(s.startingStackBb)} onChange={(e) => set({ startingStackBb: e.target.valueAsNumber })} />
         </label>
       </div>
-      {allSeated(s) && <p className="warn small">{allSeatedMsg(s)}</p>}
+      {seated && <p className="warn small">{seated}</p>}
       <p className="small muted">Số người còn lại và stack trung bình tự đặt theo giai đoạn (ước lượng), có thể sửa.</p>
       <label className="field">Stack từng ghế (bb, tuỳ chọn — ví dụ bàn cuối)
         <input type="text" autoFocus={focus === 'stacks'} value={lists.stacks} placeholder="vd: 25, 40, 12.5, 60" onChange={(e) => applyList('stacks', e.target.value)} />
