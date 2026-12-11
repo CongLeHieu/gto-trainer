@@ -2,16 +2,15 @@
 // Its own lazy chunk: the drill run loads it only for a satellite event (not in DrillTab, whose lib/drill.ts is shared
 // with the panels, nor in DrillRun). Pure module.
 import {
-  DrillConfig, DrillNodeType, DrillSetupError, DrillSpot, drillMode, drillSeats, drillSettings, drillStageSettings,
-  generateSpot, MIN_BB, nodesOf, normal, OPEN_SHOVE_MAX_BB, pick, PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, satelliteScenario, shuffle,
+  DrillConfig, DrillNodeType, DrillSpot, drillSeats, drillStageSettings, generateSpot, MIN_BB, nodesOf, normal, OPEN_SHOVE_MAX_BB, pick,
+  PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, SAT_SAFE_AVG, satelliteScenario, shuffle, spotFromStacks, toSeatOrder,
 } from './drill';
-import { gameFromSettings, positionLabels, seatOrder } from './pushfoldMulti';
-import { poolInBuyIns, StudyNode } from './study';
+import { StudyNode } from './study';
 import { paidCount, TournamentSettings } from './tournament';
 
 /**
- * A random-table drill spot (the run's generator): the satellite scenario when it applies (satelliteScenario), else
- * drill.ts generateSpot.
+ * A random-table drill spot: the satellite scenario when it applies (satelliteScenario), else drill.ts generateSpot.
+ * Tests and benchmarks only: the drill run dispatches itself (it has the stage settings already) and calls satelliteSpot.
  */
 export function generateDrillSpot(base: TournamentSettings, c: DrillConfig, rand: () => number = Math.random): DrillSpot {
   const stage = drillStageSettings(base, c);
@@ -44,14 +43,14 @@ export function drawFieldStacks(n: number, avg: number, rand: () => number, lo =
 export type SatBucket = 'safe' | 'avg' | 'short';
 /** Hero buckets: weight and stack range (× the stage average A; safe capped at SAT_MAX_BB, short at least MIN_BB). */
 export const SAT_BUCKETS: Record<SatBucket, { w: number; lo: number; hi: number }> = {
-  safe: { w: 0.35, lo: 1.3, hi: 3 }, avg: { w: 0.35, lo: 0.7, hi: 1.3 }, short: { w: 0.3, lo: 0.15, hi: 0.5 },
+  safe: { w: 0.35, lo: SAT_SAFE_AVG, hi: 3 }, avg: { w: 0.35, lo: 0.7, hi: SAT_SAFE_AVG }, short: { w: 0.3, lo: 0.15, hi: 0.5 },
 };
 /**
  * "Safe vs medium shover" (QA B-58 P-1): the hero 1.0–1.3·A and the deepest seat at the table, safe by his rank above
  * the short stacks rather than by size, facing a shover of 0.55–0.75 × his stack (≤ PUSH_FOLD_MAX_BB) that can cripple him: the fold-AA lesson. (A safe
  * 54–80bb hero vs a 14–18bb shover rightly calls AA: a loss still leaves 35+bb.)
  */
-export const SAT_MEDIUM = { lo: 1.0, hi: 1.3, shoverLo: 0.55, shoverHi: 0.75 };
+export const SAT_MEDIUM = { lo: 1.0, hi: SAT_SAFE_AVG, shoverLo: 0.55, shoverHi: 0.75 };
 /** [lo, hi] clamped to [MIN_BB, SAT_MAX_BB] and never inverted (QA B-58 R-7: any stage average A). */
 function span(lo: number, hi: number): [number, number] {
   const h = Math.min(SAT_MAX_BB, Math.max(MIN_BB, hi));
@@ -144,19 +143,12 @@ export function satelliteTable(stage: TournamentSettings, c: DrillConfig, rand: 
 }
 
 /** The satellite scenario's spot (generateSpot): satelliteTable on the drill table, designated node first. */
-export function satelliteSpot(base: TournamentSettings, c: DrillConfig, stage: TournamentSettings, rand: () => number): DrillSpot {
+export function satelliteSpot(base: TournamentSettings, c: DrillConfig, stage: TournamentSettings, rand: () => number = Math.random): DrillSpot {
   const { left, draw: { stacks, node } } = satelliteTable(stage, c, rand);
-  const n = stacks.length;
-  // drillSettings takes the stacks by seat (button = seat 1).
-  const bySeat = new Array<number>(n);
-  seatOrder(n, 0).forEach((seat, p) => { bySeat[seat] = stacks[p]; });
-  const settings = drillSettings(base, c, bySeat, undefined, left);
-  const sg = gameFromSettings(settings, { mode: drillMode(c), stackSource: 'settings', uniformBb: stacks[0], pko: false });
-  if (sg.errors.length) throw new DrillSetupError(sg.errors[0]);
   const same = (x: StudyNode) => x.action === node.action && x.opener === node.opener;
-  const rest = c.nodes.flatMap((t) => nodesOf(n, t)).filter((x) => x.hero === node.hero && !same(x) && pushFoldNodeOk(stacks, x));
-  return {
-    settings, game: sg.game, stage: c.stage, nodeType: node.action, candidates: [node, ...shuffle(rest, rand)],
-    labels: positionLabels(n), pool: poolInBuyIns(settings), sat: paidCount(settings),
-  };
+  const spot = spotFromStacks(base, c, toSeatOrder(stacks), left, undefined, () => {
+    const rest = c.nodes.flatMap((t) => nodesOf(stacks.length, t)).filter((x) => x.hero === node.hero && !same(x) && pushFoldNodeOk(stacks, x));
+    return { nodeType: node.action, candidates: [node, ...shuffle(rest, rand)] };
+  });
+  return { ...spot, sat: paidCount(spot.settings) };
 }

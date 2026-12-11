@@ -4,7 +4,7 @@
 import { memo, useMemo } from 'react';
 import { actionColor, RangeGrid } from './RangeGrid';
 import { pct } from './display';
-import { actName, drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord } from '../lib/drill';
+import { actName, drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord, SAT_SAFE_AVG } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
 import { TIMEOUT_LINE } from '../lib/drillTimebank';
@@ -46,7 +46,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
       {r.sat !== undefined && r.mode === 'icm' && (
         <p className="small dr-sat">
           Bạn có ≈ {seatPct(score.evFold, r.sat)} một ghế nếu fold; {word} ≈ {seatPct(score.evPlay, r.sat)}.
-          {score.best === 'fold' && r.stacks[r.node.hero] >= 1.3 * spot.settings.avgStackBb && ' Satellite: chip thừa gần như không có giá trị — đừng mạo hiểm ghế.'}
+          {score.best === 'fold' && r.stacks[r.node.hero] >= SAT_SAFE_AVG * spot.settings.avgStackBb && ' Satellite: chip thừa gần như không có giá trị — đừng mạo hiểm ghế.'}
         </p>
       )}
       {timeout && <p className="dr-timeout small">{TIMEOUT_LINE(chosen)}</p>}

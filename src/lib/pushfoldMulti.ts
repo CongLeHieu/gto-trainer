@@ -703,6 +703,10 @@ export interface SettingsGame {
 }
 
 /** The settings hold per-seat stacks (at least 2). */
+/** 0-based seat of each position (action order) at the settings' table of n seats: button `buttonSeat`, else seat 1. */
+export const settingsSeatOrder = (s: Pick<TournamentSettings, 'buttonSeat'>, n: number): number[] =>
+  seatOrder(n, Number.isInteger(s.buttonSeat) && s.buttonSeat >= 1 && s.buttonSeat <= n ? s.buttonSeat - 1 : 0);
+
 export const hasSeatStacks = (s: TournamentSettings): boolean => Array.isArray(s.stacks) && s.stacks.length >= 2;
 
 /**
@@ -730,8 +734,7 @@ export function gameFromSettings(s: TournamentSettings, choice: PfChoice): Setti
   const c = effectiveChoice(s, choice);
   const bySeat = c.stackSource === 'settings' ? s.stacks!.slice() : Array<number>(s.tableSize).fill(c.uniformBb);
   const n = bySeat.length;
-  const b = Number.isInteger(s.buttonSeat) && s.buttonSeat >= 1 && s.buttonSeat <= n ? s.buttonSeat - 1 : 0;
-  const order = seatOrder(n, b);
+  const order = settingsSeatOrder(s, n);
   const game: MultiGame = { stacks: order.map((i) => bySeat[i]), ante: { ...s.ante }, mode: c.mode };
   let others = 0;
   let groups = 0;

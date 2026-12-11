@@ -14,8 +14,8 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { isNative, TEXT_ENTRY } from './keys';
 import { dateText, fmtSecs } from './display';
 import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
-import { LazySlot, LOAD_FAILED_TEXT } from './ErrorBoundary';
-import { lazyRetry, memoImport, retryFailedLoads } from './lazyRetry';
+import { LazySlot } from './ErrorBoundary';
+import { lazyRetry, memoImport } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
@@ -30,20 +30,22 @@ import {
   PROMOTE_HARD_GOOD, PROMOTE_HARD_MIN_N, PROMOTE_MEDIAN_MS, PROMOTE_MIN_N, PROMOTE_MIXED_MIN_N, windowStats,
 } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
+import type { WithUnits } from '../lib/drillUnits';
 import { browserStore } from '../lib/settingsStorage';
 import { hasBounty, STAGE_LABELS, TABLE_SIZES, tableLabel, TableSize, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
 
 /** A solved spot at one node, before its hand is dealt; `replay`: the replayed mistake it rebuilds. */
-export interface Solved { spot: DrillSpot; r: DrillSolution[number] & { sat?: number; floor?: number }; replay?: ReplayItem }
+export interface Solved { spot: DrillSpot; r: WithUnits<DrillSolution[number]>; replay?: ReplayItem }
 /**
  * A spot shown with its hand, dealt at `level` (null: Tự chọn or a replay); `pos`: a replay's number in its run and the
  * run size without the skipped items; `modes`: RNG / timebank of the hand; `roll`: the RNG roll (RNG mode only).
  */
 export interface Prepared extends Solved { deal: DealtHand; level: DrillLevel | null; pos?: [number, number]; modes: DrillModes; roll?: number }
 export interface Answer { score: DrillScore; record: DrillRecord }
-export type Active = { config: DrillConfig; settings: TournamentSettings };
+/** `turn`: "Bàn của tôi" with rotation, the turn of the next spot (DrillRun; kept by a 'resume' start, QA B-58 R-1). */
+export type Active = { config: DrillConfig; settings: TournamentSettings; turn?: number };
 /**
  * Open session report: the current session (in-memory records), an ended one of this page load (in-memory `records`),
  * or a past one (local records signed out, or `id` loaded from the DB signed in). `owner`: the user it was opened for
@@ -61,18 +63,13 @@ type Run = typeof import('./DrillRun');
 let R: Run | null = null;
 const runReady = memoImport(() => import('./DrillRun').then((m) => (R = m)));
 const ModesRow = lazyRetry(() => runReady().then((m) => ({ default: m.ModesRow })));
-type TableMod = typeof import('./DrillTable');
 /**
- * "Bàn của tôi" panel chunk (B-58, with lib/drillTable.ts): `T` once loaded; loaded when the "Bàn" select is on it.
- * `tableChunk`: loaded (by any path: DrillTab or the panel's own "Thử lại") or the load error (QA B-58 R-4).
+ * "Bàn của tôi" panel chunk (B-58, with lib/drillTable.ts): loaded when the "Bàn" select is on it (the panel renders);
+ * once loaded, `planInfo` gives the summary and the table errors. A failed load shows in the panel's LazySlot, whose
+ * "Thử lại" loads it again (QA B-58 R-4).
  */
-let T: TableMod | null = null;
-const tableChunk = moduleStore({ loaded: false, err: '' });
-const tableReady = memoImport(() => import('./DrillTable').then((m) => { T = m; tableChunk.set({ loaded: true, err: '' }); return m; }));
-const loadTable = () => { tableReady().catch(() => tableChunk.set({ err: LOAD_FAILED_TEXT })); };
-/** "Thử lại": the chunk again, and the panel's lazy component (retryFailedLoads) too. */
-const retryTable = () => { retryFailedLoads(); tableChunk.set({ err: '' }); loadTable(); };
-const TablePanel = lazyRetry(() => tableReady().then((m) => ({ default: m.TablePanel })));
+const tableChunk = moduleStore({ planInfo: null as typeof import('./DrillTable').planInfo | null });
+const TablePanel = lazyRetry(() => import('./DrillTable').then((m) => { tableChunk.set({ planInfo: m.planInfo }); return { default: m.TablePanel }; }));
 const LEVEL_LOCK = 'Bàn của tôi luôn chạy như Tự chọn (không tính lên/xuống cấp)';
 
 /**
@@ -222,9 +219,8 @@ export function DrillTab({ user }: { user: User | null }) {
   // "Bàn của tôi" (B-58): dealt as Tự chọn; its plan (lazy chunk) gives the summary and the table errors.
   const table = draft.source === 'table';
   const seatStacks = hasSeatStacks(settings);
-  const { loaded: tableLoaded, err: tableErr } = tableChunk.use();
-  useEffect(() => { if (table && !T) loadTable(); }, [table]);
-  const plan = useMemo(() => (table && seatStacks && tableLoaded && T ? T.planInfo(settings, draft) : null), [table, seatStacks, tableLoaded, settings, draft]);
+  const { planInfo } = tableChunk.use();
+  const plan = useMemo(() => (table && seatStacks && planInfo ? planInfo(settings, draft) : null), [table, seatStacks, planInfo, settings, draft]);
   const errors = useMemo(() => (table ? [...tableConfigErrors(draft), ...(plan?.errors ?? [])] : levelConfigErrors(draft, level, settings)), [table, plan, draft, settings, level]);
   // Table mode waits for its plan (or the per-seat stacks) before it can start.
   const blockedStart = errors.length > 0 || (table && !plan);
@@ -299,9 +295,6 @@ export function DrillTab({ user }: { user: User | null }) {
           <LevelPicker state={lv} nodes={draft.nodes} locked={table} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
-        {table && !tableLoaded && tableErr && (
-          <p className="error small">{tableErr} <button className="link small" onClick={retryTable}>Thử lại</button></p>
-        )}
         {table && !seatStacks && (
           <p className="small dr-table-need">
             Bàn của tôi cần stack từng ghế trong Thiết lập giải.{' '}

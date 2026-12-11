@@ -1,41 +1,15 @@
-// "Bàn của tôi" (B-58) controls and plan preview: lazy chunk (with lib/drillTable.ts, shared with the DrillRun engine),
-// loaded when the drill's "Bàn" select is on the settings' table. DrillTab keeps only the select, the "Nhập stack từng
-// ghế" line, the summary text (planInfo) and the disabled level controls.
+// "Bàn của tôi" (B-58) controls and plan preview: lazy chunk (with lib/drillTableInfo.ts; lib/drillTable.ts is shared with
+// the DrillRun engine), loaded when the drill's "Bàn" select is on the settings' table. Its planInfo gives DrillTab the
+// summary text and the table errors once the chunk is loaded; DrillTab keeps the select, the "Nhập stack từng ghế" line
+// and the disabled level controls.
 import { fmtBb } from './display';
 import './drillTable.css';
 import { DrillConfig, pushFoldSkip } from '../lib/drill';
-import { NO_NODE, rotationNodeCount, tableMode, tablePko, tablePlan, TablePlan } from '../lib/drillTable';
+import { planOf } from '../lib/drillTableInfo';
 import { positionLabels } from '../lib/pushfoldMulti';
-import { defaultBountyUnits, STAGE_LABELS, TournamentSettings } from '../lib/tournament';
+import { defaultBountyUnits, TournamentSettings } from '../lib/tournament';
 
-type Cfg = Pick<DrillConfig, 'model' | 'pko' | 'nodes' | 'rotate'>;
-
-/** Plans by settings object and config (both immutable): DrillTab's summary and the panel share one computation. */
-const plans = new WeakMap<TournamentSettings, WeakMap<Cfg, TablePlan>>();
-function planOf(s: TournamentSettings, c: Cfg): TablePlan {
-  let byCfg = plans.get(s);
-  if (!byCfg) plans.set(s, byCfg = new WeakMap());
-  let p = byCfg.get(c);
-  if (!p) byCfg.set(c, p = tablePlan(s, c));
-  return p;
-}
-
-/**
- * DrillTab's summary text ("Bàn của tôi · … · k tình huống") and the plan errors (they disable the start button). With
- * rotation, the current button having no node is not an error while another turn has one (QA B-58 R-2: the run starts
- * at the first turn with a node, nextTableSpot).
- */
-export function planInfo(s: TournamentSettings, c: Cfg): { summary: string; errors: string[] } {
-  const p = planOf(s, c);
-  if (p.errors.length && !p.game) return { summary: 'Bàn của tôi', errors: p.errors };
-  const n = p.seats.length;
-  const count = c.rotate ? rotationNodeCount(s, c) : p.nodes.length;
-  const where = c.rotate ? `bạn ghế ${s.heroSeat} · xoay button` : `bạn ghế ${s.heroSeat} (${p.hero >= 0 ? positionLabels(n)[p.hero] : '?'})`;
-  const model = tableMode(c, s) === 'icm' ? 'ICM' : 'chipEV';
-  const summary = `Bàn của tôi · ${STAGE_LABELS[s.stage]} · ${n} người · ${where} · ${model}${tablePko(c, s) ? ', PKO' : ''} · ${count} tình huống`;
-  const errors = c.rotate && count > 0 ? p.errors.filter((e) => e !== NO_NODE) : p.errors;
-  return { summary, errors };
-}
+export { planInfo } from '../lib/drillTableInfo';
 
 /** Xoay button, the rotation hint and the plan preview (one line per seat in action order). */
 export function TablePanel({ draft, settings, set }: { draft: DrillConfig; settings: TournamentSettings; set: (patch: Partial<DrillConfig>) => void }) {
@@ -43,6 +17,7 @@ export function TablePanel({ draft, settings, set }: { draft: DrillConfig; setti
   const g = p.game;
   const labels = g ? positionLabels(g.stacks.length) : [];
   const skipped = new Map(p.skipped.map((x) => [x.pos, x]));
+  const heroSkip = skipped.get(p.hero);
   const units = g?.bounty?.units;
   // QA B-58 P-6: a UTG–CO shover deeper than the open-shove rule allows (> 12bb effective) jams a Nash range there that a
   // real player mostly min-raises: said under the list of drilled spots.
@@ -76,8 +51,8 @@ export function TablePanel({ draft, settings, set }: { draft: DrillConfig; setti
           {nashOnly.length > 0 && (
             <p>Đối thủ shove từ UTG–CO với stack hiệu dụng trên 12bb ({nashOnly.join(', ')}): range shove ở đây là Nash push/fold, thực tế stack này thường min-raise hơn là shove.</p>
           )}
-          {p.skipped.some((x) => x.pos === p.hero) && (
-            <p>Không drill open shove của bạn ở {labels[p.hero]}: {p.skipped.find((x) => x.pos === p.hero)!.reason === 'openDepth'
+          {heroSkip && (
+            <p>Không drill open shove của bạn ở {labels[p.hero]}: {heroSkip.reason === 'openDepth'
               ? 'ở UTG–CO chỉ open shove khi stack hiệu dụng ≤ 12bb (sâu hơn thì min-raise / fold)'
               : 'stack quá sâu cho push/fold (> 20bb)'}.</p>
           )}
@@ -85,7 +60,7 @@ export function TablePanel({ draft, settings, set }: { draft: DrillConfig; setti
           {units && !settings.bounties && (
             <p>Chưa nhập bounty từng ghế: mỗi ghế dùng bounty TB ≈ {fmtBb(defaultBountyUnits(settings))}× (ước lượng theo số người còn lại).</p>
           )}
-          {tableMode(draft, settings) === 'chipEV' && draft.model === 'auto' && (
+          {g.mode === 'chipEV' && draft.model === 'auto' && (
             <p>Mô hình tự động: chipEV ở đầu / giữa giải (ICM giữa giải sẽ xét sau), ICM từ gần bubble.</p>
           )}
         </div>

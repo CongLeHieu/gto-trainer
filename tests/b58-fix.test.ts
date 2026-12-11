@@ -12,11 +12,12 @@ import { replaySpot, satOf } from '../src/lib/drillReport';
 import {
   generateDrillSpot, SAT_MEDIUM, SAT_MAX_BB, satelliteDraw, satelliteSpot, satelliteTable, satRange, SatBucket,
 } from '../src/lib/drillSatellite';
-import { generateTableSpot, nextTableSpot, NO_NODE, rotationNodeCount, tablePlan } from '../src/lib/drillTable';
+import { NO_NODE, rotationNodeCount, tablePlan } from '../src/lib/drillTable';
+import { generateTableSpot, nextTableSpot } from '../src/lib/drillTableSpot';
+import { planInfo } from '../src/lib/drillTableInfo';
 import { positionLabels, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { STUDY_SOLVE, studyReport } from '../src/lib/study';
 import { sitePreset, TournamentSettings, withEventType, withFieldSize, withStage, withTableSize } from '../src/lib/tournament';
-import { planInfo } from '../src/components/DrillTable';
 import { idx, shippedMatrix } from './helpers';
 
 const N = 169;

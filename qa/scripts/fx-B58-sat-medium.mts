@@ -9,7 +9,8 @@ import { withSpotUnits } from '../../src/lib/drillUnits';
 import { satelliteSpot, satelliteTable } from '../../src/lib/drillSatellite';
 import { solveMultiPushFold } from '../../src/lib/pushfoldMulti';
 import { studyReport, STUDY_SOLVE } from '../../src/lib/study';
-import { playShare } from '../../src/lib/drillPremium';
+import { rangeWeight } from '../../src/lib/hands';
+const playShare = (r: { freq: ArrayLike<number> }) => rangeWeight(r.freq); // inlined in drillPremium (B-58 simplify)
 import { HAND_CLASSES } from '../../src/lib/hands';
 import { rng } from '../../src/lib/cards';
 const m = shippedMatrix();

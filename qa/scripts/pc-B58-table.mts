@@ -4,10 +4,13 @@
 import { shippedMatrix } from '../../tests/helpers';
 import { sitePreset, withStage, TournamentSettings, defaultBountyUnits } from '../../src/lib/tournament';
 import { defaultDrillConfig, scoreDecision, heroDiffBb, ownAvg, heroUnit } from '../../src/lib/drill';
-import { tablePlan, generateTableSpot } from '../../src/lib/drillTable';
+import { tablePlan } from '../../src/lib/drillTable';
+import { generateTableSpot } from '../../src/lib/drillTableSpot';
 import { solveMultiPushFold, positionLabels, MultiGame } from '../../src/lib/pushfoldMulti';
 import { studyReport, STUDY_SOLVE, isDegenerate, pickDrillNodes } from '../../src/lib/study';
-import { premiumNode, playShare } from '../../src/lib/drillPremium';
+import { premiumNode } from '../../src/lib/drillPremium';
+import { rangeWeight } from '../../src/lib/hands';
+const playShare = (r: { freq: ArrayLike<number> }) => rangeWeight(r.freq); // inlined in drillPremium (B-58 simplify)
 import { HAND_CLASSES } from '../../src/lib/hands';
 const m = shippedMatrix();
 const AA = HAND_CLASSES.findIndex((h) => h.label === 'AA');

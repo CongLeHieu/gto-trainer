@@ -23,7 +23,7 @@
 // Pure module (no UI imports). Not loaded by the worker (pickDrillNodes is in study.ts, perf T-A F-1).
 import { HAND_CLASSES } from './hands';
 import { isNum, isObject } from './num';
-import { bountyPayoff, gameFromSettings, hasSeatStacks, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
+import { bountyPayoff, gameFromSettings, hasSeatStacks, MultiGame, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
   bountyMean, hasBounty, paidCount, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
@@ -277,6 +277,12 @@ export function drawPlayersLeft(s: TournamentSettings, stage: DrillStage, rand: 
   return lo + Math.floor(rand() * (hi - lo + 1));
 }
 
+/**
+ * Satellite (B-60): a stack of at least this × the average is "safe" (drillSatellite.ts buckets; the feedback's "don't
+ * risk the seat" line).
+ */
+export const SAT_SAFE_AVG = 1.3;
+
 /** The satellite scenario applies (B-60; generation in drillSatellite.ts): satellite event, bubble drill stage, random per-seat stacks. */
 export const satelliteScenario = (s: Pick<TournamentSettings, 'eventType'>, c: Pick<DrillConfig, 'stage' | 'stacks'>): boolean =>
   s.eventType === 'satellite' && c.stage === 'bubble' && c.stacks === 'random';
@@ -345,20 +351,37 @@ export function generateSpot(base: TournamentSettings, c: DrillConfig, rand: () 
   const stage = drillStageSettings(base, c);
   const left = drawPlayersLeft(stage, c.stage, rand);
   const stacks = drawStacks({ ...c, tableSize: drillSeats(left, c) }, rand);
-  const pko = drillPko(c);
-  const bounties = pko ? drawBounties(stacks, bountyMean(stage.fieldSize, left, stage.bounty?.progressive ?? 0), rand) : undefined;
-  const settings = drillSettings(base, c, stacks, bounties, left);
-  const mode = drillMode(c);
-  const sg = gameFromSettings(settings, { mode, stackSource: 'settings', uniformBb: stacks[0], pko });
+  const bounties = drillPko(c) ? drawBounties(stacks, bountyMean(stage.fieldSize, left, stage.bounty?.progressive ?? 0), rand) : undefined;
+  return spotFromStacks(base, c, stacks, left, bounties, (st) => {
+    const nodeType = pick(c.nodes, rand);
+    return { nodeType, candidates: shuffle(nodesOf(st.length, nodeType).filter((x) => pushFoldNodeOk(st, x)), rand) };
+  });
+}
+
+/**
+ * The spot of a drawn table (generateSpot, the satellite scenario): drillSettings with the stacks / bounties by seat
+ * (button = seat 1; bounties = PKO) and the players left, its game (a DrillSetupError when invalid), and the node type
+ * and candidates `nodes` picks at the game's stacks (action order).
+ */
+export function spotFromStacks(
+  base: TournamentSettings, c: DrillConfig, bySeat: number[], left: number, bounties: number[] | undefined,
+  nodes: (stacks: number[]) => Pick<DrillSpot, 'nodeType' | 'candidates'>,
+): DrillSpot {
+  const settings = drillSettings(base, c, bySeat, bounties, left);
+  const sg = gameFromSettings(settings, { mode: drillMode(c), stackSource: 'settings', uniformBb: bySeat[0], pko: bounties !== undefined });
   if (sg.errors.length) throw new DrillSetupError(sg.errors[0]);
   const g = sg.game;
-  const n = g.stacks.length;
-  const nodeType = pick(c.nodes, rand);
-  const nodes = nodesOf(n, nodeType).filter((x) => pushFoldNodeOk(g.stacks, x));
-  return {
-    settings, game: g, stage: c.stage, nodeType, candidates: shuffle(nodes, rand),
-    labels: positionLabels(n), pool: poolInBuyIns(settings),
-  };
+  return { settings, game: g, stage: c.stage, ...nodes(g.stacks), labels: positionLabels(g.stacks.length), pool: poolInBuyIns(settings) };
+}
+
+/**
+ * Values in action order put back by seat: `order` is the 0-based seat of each position (default: button = seat 1, the
+ * drill's tables, seatOrder).
+ */
+export function toSeatOrder(xs: readonly number[], order: readonly number[] = seatOrder(xs.length, 0)): number[] {
+  const out = new Array<number>(xs.length);
+  order.forEach((seat, p) => { out[seat] = xs[p]; });
+  return out;
 }
 
 /** Hands dealt from one solved spot (different nodes): ICM solves take seconds, so they are amortised (perf B-6 F-1). */

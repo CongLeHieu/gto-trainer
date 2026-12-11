@@ -1,5 +1,6 @@
-// fixer B-58 (R-4): the "Bàn của tôi" chunk fails to load (route aborted), the error shows near Bắt đầu with "Thử lại";
-// after the network is back, Thử lại loads it and table mode works (summary, start enabled, a table spot).
+// fixer B-58 (R-4): the "Bàn của tôi" chunk fails to load (route aborted), the error shows in the panel's LazySlot (in
+// Cấu hình) with "Thử lại"; after the network is back, Thử lại loads it and table mode works (summary, start enabled,
+// a table spot). (B-58 simplify: the hand-rolled loader and its error line near Bắt đầu were replaced by the LazySlot.)
 // Usage: node qa/scripts/fx-B58-r4.cjs [baseUrl]
 const { chromium } = require('playwright');
 const BASE = process.argv[2] || 'http://localhost:4177/';
@@ -25,9 +26,10 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   await field(d, 'Ghế button').fill('2');
   await d.getByRole('button', { name: 'Lưu' }).click();
   await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
-  const errLine = page.locator('.drill p.error', { hasText: 'Không tải được phần này' });
+  await page.locator('.dr-config summary').click();
+  const errLine = page.locator('.dr-config [role=alert]', { hasText: 'Không tải được phần này' });
   await errLine.waitFor({ timeout: 15000 }).catch(() => {});
-  rec('load failure: error shown near the start button with Thử lại', await errLine.count() === 1 && await errLine.getByRole('button', { name: 'Thử lại' }).count() === 1, await errLine.textContent().catch(() => 'none'));
+  rec('load failure: error shown in Cấu hình with Thử lại', await errLine.count() === 1 && await errLine.getByRole('button', { name: 'Thử lại' }).count() === 1, await errLine.textContent().catch(() => 'none'));
   rec('load failure: start disabled', await page.locator('.dr-start').isDisabled());
   block = false;
   await errLine.getByRole('button', { name: 'Thử lại' }).click();

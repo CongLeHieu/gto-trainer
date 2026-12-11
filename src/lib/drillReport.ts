@@ -15,12 +15,12 @@
 // counts and the replay rebuild all read that parsed form.
 import {
   DRILL_STAGES, DRILL_STAGE_LABELS, drillSettings, drillStageSettings, DrillConfig, DrillRecord, DrillSpot, DrillStage, drillStats,
-  DrillStats, groupBy, isGood, keyedStats, MAX_BB, MIN_BB, NODE_LABELS, playWord, TableInfo, tourneyPrint,
+  DrillStats, groupBy, isGood, keyedStats, MAX_BB, MIN_BB, NODE_LABELS, playWord, TableInfo, toSeatOrder, tourneyPrint,
 } from './drill';
 import { DrillLevel, LEVELS } from './drillLevel';
 import { HAND_BY_LABEL } from './hands';
 import { isInt, isNum, isObject } from './num';
-import { gameFromSettings, gameKey, MAX_STACK_BB, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
+import { gameFromSettings, gameKey, MAX_STACK_BB, PfMode, positionLabels } from './pushfoldMulti';
 import { effectiveStack, poolInBuyIns, StudyNode } from './study';
 import { MAX_FIELD_SIZE, Stage, STAGES, TABLE_SIZES, TableSize, TournamentSettings, withFieldSize } from './tournament';
 
@@ -317,13 +317,10 @@ export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem
   const { n, stacks, node, bounties, mode, config, table } = input;
   const pko = config.pko;
   // The settings take stacks by seat and the game lists them in action order: a table record by its seats, a random
-  // one by seatOrder (drillSettings: button = seat 1).
-  const bySeat = new Array<number>(n);
-  const bountiesBySeat = bounties ? new Array<number>(n) : undefined;
-  (table ? table.seats.map((x) => x - 1) : seatOrder(n, 0)).forEach((seat, p) => {
-    bySeat[seat] = stacks[p];
-    if (bountiesBySeat) bountiesBySeat[seat] = bounties![p];
-  });
+  // one by the drill's seat order (toSeatOrder's default: button = seat 1, as drillSettings).
+  const order = table?.seats.map((x) => x - 1);
+  const bySeat = toSeatOrder(stacks, order);
+  const bountiesBySeat = bounties && toSeatOrder(bounties, order);
   const fs = withFieldSize(base, input.fieldSize);
   const settings = table ? tableSettings(fs, input, table, bySeat, bountiesBySeat) : drillSettings(fs, config, bySeat, bountiesBySeat, input.playersLeft);
   const sg = gameFromSettings(settings, { mode, stackSource: 'settings', uniformBb: settings.stacks![0], pko });

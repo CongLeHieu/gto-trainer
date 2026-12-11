@@ -14,7 +14,10 @@ export function icmFloor(g: Pick<MultiGame, 'mode' | 'payouts' | 'stacks' | 'fie
   return Number.isFinite(p) && p > 0 ? p : 0;
 }
 
+/** A report with the spot's unit inputs: the ICM floor and the satellite seat count (drill.ts ownAvg). */
+export type WithUnits<R> = R & { floor: number; sat?: number };
+
 /** A drill report with the spot's satellite seat count and ICM floor (the inputs of drill.ts ownAvg; DrillRun, tests). */
-export function withSpotUnits<R extends object>(r: R, spot: Pick<DrillSpot, 'game' | 'sat'>): R & { floor: number; sat?: number } {
+export function withSpotUnits<R extends object>(r: R, spot: Pick<DrillSpot, 'game' | 'sat'>): WithUnits<R> {
   return { ...r, floor: icmFloor(spot.game), ...(spot.sat === undefined ? {} : { sat: spot.sat }) };
 }

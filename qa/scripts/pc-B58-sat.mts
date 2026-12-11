@@ -6,7 +6,9 @@ import { shippedMatrix } from '../../tests/helpers';
 import { sitePreset, withEventType, withFieldSize, paidCount } from '../../src/lib/tournament';
 import { defaultDrillConfig, drillStageSettings, scoreDecision, heroUnit } from '../../src/lib/drill';
 import { generateDrillSpot, satelliteDraw } from '../../src/lib/drillSatellite';
-import { premiumNode, playShare, dealAt, PREMIUM } from '../../src/lib/drillPremium';
+import { premiumNode, dealAt, PREMIUM } from '../../src/lib/drillPremium';
+import { rangeWeight } from '../../src/lib/hands';
+const playShare = (r: { freq: ArrayLike<number> }) => rangeWeight(r.freq); // inlined in drillPremium (B-58 simplify)
 import { solveMultiPushFold } from '../../src/lib/pushfoldMulti';
 import { studyReport, STUDY_SOLVE, pickDrillNodes, isDegenerate } from '../../src/lib/study';
 import { HAND_CLASSES } from '../../src/lib/hands';

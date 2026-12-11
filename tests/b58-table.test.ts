@@ -66,7 +66,8 @@ describe('isDegenerate / pickDrillNodes(…, skipDegenerate)', () => {
 import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, DrillConfig, drillRecord, readRecord, scoreDecision } from '../src/lib/drill';
 import { levelGroupOf, LEVEL_GROUPS, replayCounts, replaySpot, sessionReport } from '../src/lib/drillReport';
-import { generateTableSpot, tablePlan } from '../src/lib/drillTable';
+import { tablePlan } from '../src/lib/drillTable';
+import { generateTableSpot } from '../src/lib/drillTableSpot';
 import { positionLabels } from '../src/lib/pushfoldMulti';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { STUDY_SOLVE, studyReport } from '../src/lib/study';

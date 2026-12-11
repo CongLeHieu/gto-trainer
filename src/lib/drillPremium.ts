@@ -18,13 +18,22 @@ import { dealWeighted } from './trainer';
 export const PREMIUM: readonly number[] = ['AA', 'KK', 'QQ', 'JJ', 'TT', 'AKs', 'AKo', 'AQs'].map((l) => HAND_BY_LABEL.get(l)!.index);
 export const PREMIUM_SHARE = 0.5;
 export const PREMIUM_MAX_PLAY = 0.05;
-/** Combo-weighted play frequency of the node. */
-export const playShare = (r: Pick<StudyReport, 'freq'>): number => rangeWeight(r.freq);
-/** The node deals premium hands (ICM, plays ≤ PREMIUM_MAX_PLAY, folds a premium). */
-export const premiumNode = (r: Partial<Pick<StudyReport, 'freq' | 'mode'>>): boolean =>
-  r.mode === 'icm' && !!r.freq && playShare(r as Pick<StudyReport, 'freq'>) <= PREMIUM_MAX_PLAY && PREMIUM.some((h) => r.freq![h] <= 0.5);
 
 type DealReport = Parameters<typeof hardClasses>[0] & Partial<Pick<StudyReport, 'freq' | 'mode'>>;
+
+/** `f` once per report object (a solved node's report never changes; dealing calls these per hand). */
+function perReport<R extends object, T>(f: (r: R) => T): (r: R) => T {
+  const cache = new WeakMap<R, T>();
+  return (r) => {
+    if (!cache.has(r)) cache.set(r, f(r));
+    return cache.get(r)!;
+  };
+}
+
+/** The node deals premium hands (ICM, combo-weighted play share ≤ PREMIUM_MAX_PLAY, folds a premium). */
+export const premiumNode = perReport((r: Partial<Pick<StudyReport, 'freq' | 'mode'>>): boolean =>
+  r.mode === 'icm' && !!r.freq && rangeWeight(r.freq) <= PREMIUM_MAX_PLAY && PREMIUM.some((h) => r.freq![h] <= 0.5));
+const hardSet = perReport((r: DealReport) => new Set(hardClasses(r)));
 
 /**
  * `deal()` or, at a premium node, with probability PREMIUM_SHARE a premium hand (prem; hard when hardClasses has it).
@@ -33,7 +42,7 @@ type DealReport = Parameters<typeof hardClasses>[0] & Partial<Pick<StudyReport, 
 export function dealPremium(r: DealReport, deal: () => DealtHand, rand: () => number = Math.random): DealtHand {
   if (premiumNode(r) && rand() < PREMIUM_SHARE) {
     const d = dealWeighted(PREMIUM, 1, rand);
-    return { ...d, hard: hardClasses(r).includes(d.cls), prem: true };
+    return { ...d, hard: hardSet(r).has(d.cls), prem: true };
   }
   return deal();
 }

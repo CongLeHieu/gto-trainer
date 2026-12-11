@@ -247,14 +247,14 @@ export function isDegenerate(r: { freq?: ArrayLike<number>; mode?: PfMode }): bo
  * solves, perf B-6 F-1). Here rather than in drill.ts so that the worker does not load drill.ts / tournament.ts for it
  * (perf T-A F-1); drill.ts re-exports it.
  */
-export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'>>(
+export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'> & Parameters<typeof isDegenerate>[0]>(
   candidates: StudyNode[], report: (n: StudyNode) => R, count = 1, skipDegenerate = false,
 ): R[] {
   const out: R[] = [];
   for (const node of candidates) {
     if (out.length >= count) break;
     const r = report(node);
-    if (!r.rare && !r.forced && !(skipDegenerate && isDegenerate(r as { freq?: ArrayLike<number>; mode?: PfMode }))) out.push(r);
+    if (!r.rare && !r.forced && !(skipDegenerate && isDegenerate(r))) out.push(r);
   }
   return out;
 }

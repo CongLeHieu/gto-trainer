@@ -1,15 +1,14 @@
 // "Bàn của tôi" (B-58): drill spots dealt from the tournament settings' own table — the per-seat stacks and bounties,
-// the hero seat and the button, the settings' stage, players left, average stack and payouts. Pure module, shared by
-// the lazy DrillTable panel (plan preview) and the lazy DrillRun engine (spot generation); not in the DrillTab chunk.
+// the hero seat and the button, the settings' stage, players left, average stack and payouts. This module is the plan,
+// shared by the lazy DrillTable panel (plan preview; DrillTab's summary: drillTableInfo.ts) and the lazy DrillRun engine
+// (its spots: drillTableSpot.ts); not in the DrillTab chunk. Pure.
 //
 // The table is static: stacks never change between hands; with `rotate` only the button moves one seat per spot. Seats
 // deeper than PUSH_FOLD_MAX_BB stay in the solve (their push/fold strategy shapes the reach and the callers behind) but
 // are never drilled as the shover (drill.ts pushFoldSkip). Table hands are dealt and recorded as Tự chọn (level null).
-import {
-  DrillConfig, DrillSetupError, DrillSpot, drillStageOf, PushFoldSkip, pushFoldSkip, shuffle,
-} from './drill';
-import { gameFromSettings, hasSeatStacks, MAX_STACK_BB, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
-import { poolInBuyIns, StudyNode } from './study';
+import { DrillConfig, DrillNodeType, drillMode, drillStageOf, PushFoldSkip, pushFoldSkip } from './drill';
+import { gameFromSettings, hasSeatStacks, MAX_STACK_BB, MultiGame, settingsSeatOrder } from './pushfoldMulti';
+import type { StudyNode } from './study';
 import { hasBounty, TournamentSettings } from './tournament';
 
 /** A shover the plan does not drill (one per excluded shove): seat (1-based), position, stack, why (pushFoldSkip). */
@@ -27,16 +26,16 @@ export interface TablePlan {
   /** Drillable nodes in action order: the hero's open node, then a call node per earlier shover. */
   nodes: StudyNode[];
   skipped: SkippedSeat[];
+  /** Drillable nodes over a full rotation (every button position); 0 when the table is invalid. */
+  rotation: number;
   /** Vietnamese; non-empty = no spot can be dealt. */
   errors: string[];
 }
 
+export type PlanConfig = Pick<DrillConfig, 'model' | 'pko' | 'nodes' | 'rotate'>;
+
 export const NO_SEAT_STACKS = 'Bàn của tôi cần stack từng ghế trong Thiết lập giải';
 export const NO_NODE = 'Bàn này không có tình huống push/fold (người shove ≤ 20bb) cho ghế của bạn';
-
-/** EV model of the table: config chipEV / ICM; auto = chipEV at the early / mid stage, ICM from near-bubble on. */
-export const tableMode = (c: Pick<DrillConfig, 'model'>, s: Pick<TournamentSettings, 'stage'>): PfMode =>
-  c.model !== 'auto' ? c.model : s.stage === 'early' || s.stage === 'mid' ? 'chipEV' : 'icm';
 
 /** The table's PKO: the config's checkbox on a bounty event. */
 export const tablePko = (c: Pick<DrillConfig, 'pko'>, s: Pick<TournamentSettings, 'eventType'>): boolean => c.pko && hasBounty(s.eventType);
@@ -48,63 +47,53 @@ export function turnSettings(s: TournamentSettings, rotate: boolean, turn: numbe
   return { ...s, buttonSeat: ((((s.buttonSeat - 1 + turn) % n) + n) % n) + 1 };
 }
 
+/** The hero's nodes of the enabled types at a table of n seats: his open node, then a call node per earlier shover. */
+function nodesAt(n: number, hero: number, types: readonly DrillNodeType[]): StudyNode[] {
+  const out: StudyNode[] = [];
+  if (types.includes('open') && hero < n - 1) out.push({ action: 'open', hero, opener: hero });
+  if (types.includes('call')) for (let k = 0; k < hero; k++) out.push({ action: 'call', hero, opener: k });
+  return out;
+}
+
+/**
+ * Drillable nodes (pushFoldSkip) at rotation turn `t` of a table with seat stacks, from the stacks alone
+ * (gameFromSettings' seat order; no game built); 0 when the hero is not seated.
+ */
+export function turnNodeCount(settings: TournamentSettings, types: readonly DrillNodeType[], t: number): number {
+  const s = turnSettings(settings, true, t);
+  const order = settingsSeatOrder(s, s.stacks!.length);
+  const stacks = order.map((i) => s.stacks![i]);
+  const hero = order.indexOf(s.heroSeat - 1);
+  return hero < 0 ? 0 : nodesAt(stacks.length, hero, types).filter((x) => !pushFoldSkip(stacks, x)).length;
+}
+
 /** The drill plan of the settings' table at turn `turn` (pure). */
-export function tablePlan(settings: TournamentSettings, config: Pick<DrillConfig, 'model' | 'pko' | 'nodes' | 'rotate'>, turn = 0): TablePlan {
+export function tablePlan(settings: TournamentSettings, config: PlanConfig, turn = 0): TablePlan {
   const s = turnSettings(settings, config.rotate, turn);
-  const empty: TablePlan = { settings: s, game: null, seats: [], hero: -1, nodes: [], skipped: [], errors: [] };
+  const empty: TablePlan = { settings: s, game: null, seats: [], hero: -1, nodes: [], skipped: [], rotation: 0, errors: [] };
   if (!hasSeatStacks(s)) return { ...empty, errors: [NO_SEAT_STACKS] };
   const deep = s.stacks!.findIndex((x) => x > MAX_STACK_BB);
   if (deep >= 0) return { ...empty, errors: [`Stack trên ${MAX_STACK_BB}bb (ghế ${deep + 1}): push/fold không mô hình hoá được`] };
-  const sg = gameFromSettings(s, { mode: tableMode(config, s), stackSource: 'settings', uniformBb: s.stacks![0], pko: tablePko(config, s) });
+  // EV model: auto = chipEV at the early / mid stage, ICM from near-bubble on.
+  const mode = drillMode({ model: config.model, stage: drillStageOf(s.stage) });
+  const sg = gameFromSettings(s, { mode, stackSource: 'settings', uniformBb: s.stacks![0], pko: tablePko(config, s) });
   const g = sg.game;
   const hero = sg.seats.indexOf(s.heroSeat);
   const plan: TablePlan = { ...empty, game: g, seats: sg.seats, hero };
   if (sg.errors.length) return { ...plan, errors: sg.errors };
   if (hero < 0) return { ...plan, errors: [`Ghế của bạn (ghế ${s.heroSeat}) không có ở bàn`] };
-  const n = g.stacks.length;
-  const consider = (node: StudyNode, shover: number) => {
+  for (const node of nodesAt(g.stacks.length, hero, config.nodes)) {
     const why = pushFoldSkip(g.stacks, node);
-    if (why) plan.skipped.push({ seat: sg.seats[shover], pos: shover, stack: g.stacks[shover], reason: why });
+    if (why) plan.skipped.push({ seat: sg.seats[node.opener], pos: node.opener, stack: g.stacks[node.opener], reason: why });
     else plan.nodes.push(node);
-  };
-  if (config.nodes.includes('open') && hero < n - 1) consider({ action: 'open', hero, opener: hero }, hero);
-  if (config.nodes.includes('call')) for (let k = 0; k < hero; k++) consider({ action: 'call', hero, opener: k }, k);
+  }
+  // Every button position of the user's settings (the game's validity does not depend on the button).
+  for (let t = 0; t < settings.stacks!.length; t++) plan.rotation += turnNodeCount(settings, config.nodes, t);
   // The rotate hint only when rotation helps: another button position has a node (QA B-58 T-3).
-  if (!plan.nodes.length) plan.errors.push(!config.rotate && rotationNodeCount(settings, config) > 0 ? `${NO_NODE} — thử bật Xoay button` : NO_NODE);
+  if (!plan.nodes.length) plan.errors.push(!config.rotate && plan.rotation > 0 ? `${NO_NODE} — thử bật Xoay button` : NO_NODE);
   return plan;
 }
 
-/**
- * A table spot at turn `turn` (throws DrillSetupError(plan error, no retry)). Both enabled node types are mixed: the
- * candidates are the plan's nodes in random order (the worker takes the first ones with a real decision).
- */
-export function generateTableSpot(settings: TournamentSettings, config: DrillConfig, turn: number, rand: () => number = Math.random): DrillSpot {
-  const plan = tablePlan(settings, config, turn);
-  if (plan.errors.length || !plan.game) throw new DrillSetupError(plan.errors[0] ?? NO_SEAT_STACKS, false);
-  const s = plan.settings;
-  const candidates = shuffle(plan.nodes.slice(), rand);
-  return {
-    settings: s, game: plan.game, stage: drillStageOf(s.stage), nodeType: candidates[0].action, candidates,
-    labels: positionLabels(plan.game.stacks.length), pool: poolInBuyIns(s),
-    table: { seats: plan.seats, stage: s.stage, avg: s.avgStackBb },
-  };
-}
-
-/**
- * The next table spot from turn `turn` on (QA B-58 R-1): with `rotate`, turns whose plan has no node (e.g. the hero at
- * UTG with nothing to call) are skipped, at most one full rotation; `turn` is the turn dealt. Throws like
- * generateTableSpot when the fixed table, or every turn of the rotation, has no node (or the table is invalid).
- */
-export function nextTableSpot(settings: TournamentSettings, config: DrillConfig, turn: number, rand: () => number = Math.random): { spot: DrillSpot; turn: number } {
-  const last = turn + (config.rotate ? (settings.stacks ?? []).length - 1 : 0);
-  let t = turn;
-  while (t < last && !tablePlan(settings, config, t).nodes.length) t++;
-  return { spot: generateTableSpot(settings, config, t, rand), turn: t };
-}
-
 /** Drillable nodes over a full rotation (every button position). */
-export function rotationNodeCount(settings: TournamentSettings, config: Pick<DrillConfig, 'model' | 'pko' | 'nodes'>): number {
-  let k = 0;
-  for (let t = 0; t < (settings.stacks ?? []).length; t++) k += tablePlan(settings, { ...config, rotate: true }, t).nodes.length;
-  return k;
-}
+export const rotationNodeCount = (settings: TournamentSettings, config: Pick<DrillConfig, 'model' | 'pko' | 'nodes'>): number =>
+  tablePlan(settings, { ...config, rotate: true }).rotation;
