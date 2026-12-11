@@ -393,9 +393,9 @@ async function tab(page, name) {
   await ncCell('A2o').hover();
   rec('nash chart: hover shows the hand value', /^A2o: BTN shove/.test(await page.locator('.nc-info').textContent()), await page.locator('.nc-info').textContent());
   await page.getByLabel('Gặp shove (call / fold)').check();
-  await page.getByRole('button', { name: 'Call vs SB', exact: true }).click();
+  await page.getByRole('group', { name: 'Người shove', exact: true }).getByRole('button', { name: 'SB', exact: true }).click();
   rec('nash chart: BB call vs SB chart', /BB call vs SB shove/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
-  await page.getByRole('button', { name: 'Call vs BTN', exact: true }).click();
+  await page.getByRole('group', { name: 'Người shove', exact: true }).getByRole('button', { name: 'BTN', exact: true }).click();
   await page.getByLabel('Người call').selectOption({ label: 'SB' });
   rec('nash chart: SB call vs BTN chart (any caller)', /^SB call vs BTN shove/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
   await page.getByLabel('Người call').selectOption({ label: 'BB' });
@@ -564,7 +564,7 @@ async function tab(page, name) {
     rec('preflop: "15" → 15bb chart without a "Đang giải" status, badge still "Dữ liệu tính sẵn"', !solving15 && (await pfSource()) === 'Dữ liệu tính sẵn', await pfSource());
     rec('preflop: 15bb → no 3-bet in the legend, no push/fold link facing a raise', !/3-bet/.test(await legend())
       && (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 0, await legend());
-    await page.getByRole('radio', { name: 'Gặp shove' }).check();
+    await page.getByRole('radio', { name: 'Gặp open shove', exact: true }).check();
     await pfIdle();
     rec('preflop: 15bb facing all-in → "Mở Study push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 1);
     // B-43: a stack off the grid is solved on demand.

@@ -189,11 +189,11 @@ export function sessionReport(records: readonly DrillRecord[], worstN = 10): Ses
   };
 }
 
-/** "Open shove" / "Call vs CO shove" of a record (positions when the spot is well formed). */
+/** "Open shove" / "Call vs CO shove" of a record (positions when the spot is well formed, else "Gặp shove"). */
 export function situationText(r: DrillRecord): string {
   if (r.node === 'open') return 'Open shove';
   const x = parse(r).x;
-  return x ? `Call vs ${positionLabels(x.n)[x.node.opener]} shove` : 'Call vs shove';
+  return x ? `Call vs ${positionLabels(x.n)[x.node.opener]} shove` : 'Gặp shove';
 }
 
 /** The better action of a mistake: the other one ("fold" when the user played, else shove / call). */

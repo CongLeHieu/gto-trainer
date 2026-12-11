@@ -1,5 +1,7 @@
 // FIX-3 (B-71 copy pass) browser checks: nav names (AC 3), no "Solve" button and "Giải" solve buttons (AC 4), glossary
 // spot names and no old copy in the rendered views (AC 6), one "xấp xỉ" per view (AC 8), shove titles (AC 9).
+// QA FIX-3 round: Preflop "xấp xỉ" on the first 1280×800 screen (P-1), "Gặp open shove" (P-3), Nash chart opener buttons
+// = positions in group "Người shove" (P-5), exactly one "Giải" after "Huỷ" (R-2).
 // Usage: node qa/scripts/fix3-tester.cjs [baseUrl]   (default http://localhost:4177/)
 const { chromium } = require('playwright');
 
@@ -77,6 +79,9 @@ async function checkView(page, label) {
     await page.waitForFunction(() => /call vs/.test(document.querySelector('h3.nc-title')?.textContent || ''), null, { timeout: 60000 });
     const title = await page.locator('h3.nc-title').textContent();
     rec('AC9 Nash chart call title "BB call vs {pos} shove"', /^BB call vs \S+ shove/.test(title), title);
+    const openers = await page.getByRole('group', { name: 'Người shove', exact: true }).getByRole('button').allTextContents();
+    rec('Nash chart: call opener buttons are positions in group "Người shove"', openers.length > 0 && openers.every((l) => /^[A-Z][A-Z0-9+]*$/.test(l))
+      && (await page.getByRole('group', { name: 'Call vs vị trí' }).count()) === 0, openers.join(','));
   }
 
   // Study: push/fold ≤ 20bb and Preflop 15–60bb.
@@ -94,14 +99,31 @@ async function checkView(page, label) {
     await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
     await page.locator('.pf-grid .pf-cell').first().waitFor({ timeout: 120000 });
     await checkView(page, 'Study preflop');
+    // P-1: the approximation disclosure is on the first 1280×800 screen (not below the results).
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const inView = await page.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => e.children.length === 0 && /xấp xỉ/.test(e.textContent)
+      && e.getBoundingClientRect().bottom > 0 && e.getBoundingClientRect().top < 800).map((e) => `${e.textContent.trim().slice(0, 40)} @${Math.round(e.getBoundingClientRect().top)}`));
+    rec('Preflop: "xấp xỉ" inside the first 1280×800 viewport', inView.length === 1, inView.join(' | ') || 'none');
+    await page.setViewportSize({ width: 1280, height: 900 });
     const radios = await page.locator('.pfs-spot input[type=radio]').evaluateAll((xs) => xs.map((x) => x.closest('label')?.textContent?.trim()));
-    rec('Preflop: spot names Open (RFI) / Gặp open raise / Gặp shove', ['Open (RFI)', 'Gặp open raise', 'Gặp shove'].every((n) => radios.includes(n)), radios.join(' | '));
-    rec('Preflop: one exact "Giải" button at most, "Stack khác" reads "Giải stack này"', (await page.getByRole('button', { name: 'Giải', exact: true }).count()) <= 1
+    rec('Preflop: spot names Open (RFI) / Gặp open raise / Gặp open shove', ['Open (RFI)', 'Gặp open raise', 'Gặp open shove'].every((n) => radios.includes(n))
+      && !radios.includes('Gặp shove'), radios.join(' | '));
+    rec('Preflop: no exact "Giải" button on a solved spot, "Stack khác" reads "Giải stack này"', (await page.getByRole('button', { name: 'Giải', exact: true }).count()) === 0
       && (await page.getByRole('button', { name: 'Giải stack này', exact: true }).count()) === 1);
-    await page.getByRole('radio', { name: 'Gặp shove' }).check();
+    await page.getByRole('radio', { name: 'Gặp open shove', exact: true }).check();
     await page.waitForFunction(() => / vs \S+ shove — /.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 120000 });
     const t = (await page.locator('h3.pf-title').textContent()).trim();
     rec('AC9 preflop facing-shove title "{hero} vs {opener} shove — {S}bb — chipEV"', /^\S+ vs \S+ shove — [\d.]+bb — chipEV/.test(t), t);
+    // AC 4 (R-2): an off-grid stack solves on demand; after "Huỷ" exactly one exact-name "Giải" button is offered.
+    await page.getByRole('radio', { name: 'Open (RFI)', exact: true }).check();
+    await page.getByLabel('Stack khác (bb)').fill('57');
+    await page.getByRole('button', { name: 'Giải 57bb', exact: true }).click();
+    await page.getByRole('status').waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: 'Huỷ', exact: true }).click({ force: true, timeout: 5000 });
+    await page.getByRole('button', { name: 'Giải', exact: true }).first().waitFor({ timeout: 5000 }).catch(() => {});
+    rec('AC4 Preflop: exactly one exact "Giải" button after "Huỷ"', (await page.getByRole('button', { name: 'Giải', exact: true }).count()) === 1
+      && (await page.getByRole('status').count()) === 0, `Giải ×${await page.getByRole('button', { name: 'Giải', exact: true }).count()}`);
   }
 
   // AC 3 at 390 px: the active Push/Fold tab stays in view of the nav strip.

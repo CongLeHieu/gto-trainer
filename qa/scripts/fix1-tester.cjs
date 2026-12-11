@@ -251,9 +251,9 @@ async function preflop(browser) {
   rec('B-63: then "Gặp open raise" → BB vs BTN open 2bb — 25bb', /^BB vs BTN open 2bb — 25bb/.test(await title(page)), await title(page));
   rec('B-63: hero select shows BB, note "UTG không gặp open → BB"', (await page.getByLabel('Vị trí hero').locator('option:checked').textContent()) === 'BB'
     && (await note.count()) === 1 && (await note.textContent()) === 'UTG không gặp open → BB', (await note.count()) ? await note.textContent() : 'no note');
-  await page.getByRole('radio', { name: 'Gặp shove' }).check();
+  await page.getByRole('radio', { name: 'Gặp open shove', exact: true }).check();
   await pfIdle(page);
-  rec('B-63: then "Gặp shove" → BB vs SB shove, no "tình huống hiếm" notice', /^BB vs SB shove — 25bb/.test(await title(page))
+  rec('B-63: then "Gặp open shove" → BB vs SB shove, no "tình huống hiếm" notice', /^BB vs SB shove — 25bb/.test(await title(page))
     && (await page.locator('.st-rare').count()) === 0 && (await page.locator('.pf-grid .pf-cell').count()) === 169, await title(page));
   rec('P-6: footer "khi fold tới SB"', /\/ khi fold tới SB /.test(await page.locator('.pf-footer').textContent()), await page.locator('.pf-footer').textContent());
   await ctx.close();

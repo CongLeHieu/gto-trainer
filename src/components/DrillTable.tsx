@@ -56,7 +56,7 @@ export function TablePanel({ draft, settings, set }: { draft: DrillConfig; setti
               ? 'ở UTG–CO chỉ open shove khi stack hiệu dụng ≤ 12bb (sâu hơn thì min-raise / fold)'
               : 'stack quá sâu cho push/fold (> 20bb)'}.</p>
           )}
-          <p>Ghế sâu hơn 20bb vẫn có trong lời giải (mô hình push/fold) nhưng không được drill khi họ shove. Stack không đổi giữa các ván.</p>
+          <p>Ghế sâu hơn 20bb vẫn có trong lời giải (mô hình push/fold, kém chính xác khi {'>'} 20bb) nhưng không được drill khi họ shove. Stack không đổi giữa các ván.</p>
           {units && !settings.bounties && (
             <p>Chưa nhập bounty từng ghế: mỗi ghế dùng bounty TB ≈ {fmtBb(defaultBountyUnits(settings))}× (ước lượng theo số người còn lại).</p>
           )}

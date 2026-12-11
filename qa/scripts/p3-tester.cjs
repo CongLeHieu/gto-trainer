@@ -97,7 +97,7 @@ const COLORS = ['rgb(43, 54, 66)', 'rgb(0, 158, 115)', 'rgb(230, 159, 0)', 'rgb(
   }), await title());
   rec('non-BB responder: no flat call (fold / 3-bet / all-in)', !/Call/.test(await page.locator('.pf-legend').textContent()) && /3-bet 8bb/.test(await page.locator('.pf-legend').textContent()));
   rec('vs raise → vs all-in (same opener): no new solve', await noSolve(async () => {
-    await page.getByRole('radio', { name: 'Gặp shove' }).check();
+    await page.getByRole('radio', { name: 'Gặp open shove', exact: true }).check();
     await page.waitForFunction(() => /^SB vs BTN shove/.test(document.querySelector('h3.pf-title')?.textContent || ''));
   }), await title());
   await page.locator('.pf-grid .pf-cell').first().hover();

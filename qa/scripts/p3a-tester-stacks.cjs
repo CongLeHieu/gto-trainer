@@ -51,7 +51,7 @@ const { rec, info } = L;
     }
   }
   // vs all-in across depths: rare node at deep stacks?
-  await page.getByRole('radio', { name: 'Gặp shove' }).check();
+  await page.getByRole('radio', { name: 'Gặp open shove', exact: true }).check();
   await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
   await page.getByLabel('Người open').selectOption({ label: 'BTN' });
   for (const s of [15, 25, 40, 60]) {
@@ -66,8 +66,8 @@ const { rec, info } = L;
   await L.setSettings(page, { table: 2 });
   for (const s of [15, 60]) {
     await L.quick(page, s);
-    for (const kind of ['Open (RFI)', 'Gặp open raise', 'Gặp shove']) {
-      await page.getByRole('radio', { name: kind }).check();
+    for (const kind of ['Open (RFI)', 'Gặp open raise', 'Gặp open shove']) {
+      await page.getByRole('radio', { name: kind, exact: true }).check();
       await L.idle(page);
       const t = await L.title(page);
       info(`HU ${s}bb ${kind}`, `${t} | ${await L.text(page, '.pf-legend')} | ${await L.text(page, '.pfs-results [role=note]')} | ${await L.text(page, '.pf-summary')} | ${await L.text(page, '.pf-footer')}`);

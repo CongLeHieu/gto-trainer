@@ -22,7 +22,7 @@ const openChart = async (page) => {
   await page.getByRole('button', { name: 'Nash chart', exact: true }).click();
   await page.getByLabel('Số người ở bàn').waitFor({ timeout: 30000 });
 };
-const openers = (page) => page.locator('[role=group][aria-label^="Vị trí shove"], [role=group][aria-label^="Call vs"]').getByRole('button');
+const openers = (page) => page.locator('[role=group][aria-label^="Vị trí shove"], [role=group][aria-label="Người shove"]').getByRole('button');
 const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đang tính)/ });
 async function settings(page, fn) {
   await page.locator('button.settings-btn').click();

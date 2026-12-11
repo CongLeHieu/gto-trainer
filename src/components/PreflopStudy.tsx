@@ -25,7 +25,7 @@ import type { PreflopSolution } from '../lib/worker';
 /** The push/fold Study spot matching a preflop node (§4.5). */
 export interface PushFoldLink { stackBb: number; action: 'open' | 'call'; heroFromBb: number; openerFromBb: number }
 
-const NODES: [PreflopNodeKind, string][] = [['rfi', 'Open (RFI)'], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp shove']];
+const NODES: [PreflopNodeKind, string][] = [['rfi', 'Open (RFI)'], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp open shove']];
 
 interface Solved { key: string; node: PreflopNode; res: PreflopSolution }
 
@@ -146,7 +146,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         {errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
       </div>
-      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} />}
+      {/* Above the results so the approximation disclosure is on the first screen (QA FIX-3 P-1). */}
       <details className="panel pfs-why" open={whyOpen} onToggle={(e) => store.set({ whyOpen: e.currentTarget.open })}>
         <summary>Vì sao xấp xỉ?</summary>
         <ul className="muted small">
@@ -158,6 +158,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>Chỉ chipEV (chưa ICM / bounty). Solver postflop thật: Giai đoạn 4.</li>
         </ul>
       </details>
+      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} />}
     </div>
   );
 }
@@ -271,7 +272,7 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
       {r.rare ? (
         <p className="small st-rare" role="note">
           {opener} gần như không open {r.node.kind === 'vsRaise' ? 'raise' : 'shove'} ở {fmtBb(r.stackBb)}bb ({(r.openerFreq * 100).toFixed(2)}% tay) — tình huống hiếm.
-          {r.node.kind === 'vsRaise' ? ' Thử "Gặp shove" hoặc stack sâu hơn.' : ' Thử "Gặp open raise" hoặc stack nông hơn.'}
+          {r.node.kind === 'vsRaise' ? ' Thử "Gặp open shove" hoặc stack sâu hơn.' : ' Thử "Gặp open raise" hoặc stack nông hơn.'}
         </p>
       ) : <>
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(opener, r.openerFreq)}</p>}

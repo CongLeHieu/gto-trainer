@@ -314,9 +314,9 @@ async function preflopDefaults(browser) {
     await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 30000 });
     await idle();
     const row = { seat };
-    for (const [k, radio] of [['rfi', null], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp shove']]) {
+    for (const [k, radio] of [['rfi', null], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp open shove']]) {
       if (radio) {
-        await page.getByRole('radio', { name: radio }).check();
+        await page.getByRole('radio', { name: radio, exact: true }).check();
         const re = k === 'vsRaise' ? ' vs .* open ' : ' vs .* shove';
         await page.waitForFunction((r) => new RegExp(r).test(document.querySelector('h3.pf-title')?.textContent || ''), re, { timeout: 120000 });
         await idle();

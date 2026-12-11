@@ -2,7 +2,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NODE_LABELS } from '../src/lib/drill';
+import { DrillRecord, NODE_LABELS } from '../src/lib/drill';
+import { situationText } from '../src/lib/drillReport';
 import { levelDesc } from '../src/lib/drillLevel';
 import { nodeTitle } from '../src/lib/preflopStudy';
 import { workerErrorMessage } from '../src/lib/workerError';
@@ -25,6 +26,15 @@ describe('FIX-3: glossary terms', () => {
     expect(title.endsWith('shove — 25bb — chipEV')).toBe(true);
   });
 
+  it('session report situation: a call record without a well-formed spot reads "Gặp shove" (QA FIX-3 P-2 / R-1)', () => {
+    const call = { node: 'call', action: 'fold', hand: 'AKo' } as DrillRecord;
+    const legacy = { ...call, spot: { n: 8, hero: 7, opener: 5 } } as unknown as DrillRecord; // no stacks (legacy / corrupt row)
+    const ok = { ...call, spot: { n: 8, hero: 7, opener: 5, stacks: [10, 10, 10, 10, 10, 10, 10, 10] } } as unknown as DrillRecord;
+    expect(situationText(legacy)).toBe('Gặp shove');
+    expect(situationText(ok)).toBe('Call vs BTN shove');
+    expect(situationText({ ...call, node: 'open' } as DrillRecord)).toBe('Open shove');
+  });
+
   it('level 2 with both node types names both spots', () => {
     expect(levelDesc(2, ['open', 'call'])).toBe('tay sát ngưỡng, cả open shove và gặp shove');
   });
@@ -37,6 +47,22 @@ describe('FIX-3: no old copy left in the UI sources', () => {
 
   it.each(banned)('no %s', (s) => {
     const hits = files.filter((f) => readFileSync(f, 'utf8').includes(s));
+    expect(hits).toEqual([]);
+  });
+
+  // src/lib feeds rendered text too (QA FIX-3 R-1). Quoted string literals only: identifiers (coldSolve) and comments may
+  // still use the English names. 'Solve' is left out on purpose for that reason.
+  const libDir = join(ROOT, 'src/lib');
+  const libFiles = readdirSync(libDir).filter((f) => f.endsWith('.ts')).map((f) => join(libDir, f));
+  const literals = (src: string): string[] => src.match(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g) ?? [];
+  const libBanned = ['Call vs shove', 'Facing shove', 'Gặp open all-in', 'tất tay'];
+
+  it('finds a banned phrase in a quoted literal (scanner self-check)', () => {
+    expect(literals("const a = 'x'; // Call vs shove\nreturn y ? `Call vs ${p} shove` : 'Call vs shove';").filter((l) => l.includes('Call vs shove'))).toEqual(["'Call vs shove'"]);
+  });
+
+  it.each(libBanned)('no %s in a src/lib string literal', (s) => {
+    const hits = libFiles.filter((f) => literals(readFileSync(f, 'utf8')).some((l) => l.includes(s)));
     expect(hits).toEqual([]);
   });
 });

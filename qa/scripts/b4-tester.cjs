@@ -48,7 +48,7 @@ const cellTexts = (page) => page.locator('.nc-grid .nc-cell').evaluateAll((cs) =
 const cell = (page, label) => page.locator('.nc-grid .nc-cell', { has: page.locator('.nc-hand', { hasText: new RegExp(`^${label}$`) }) });
 const title = async (page) => ((await page.locator('h3.nc-title').count()) ? page.locator('h3.nc-title').textContent() : '');
 const info = (page) => page.locator('.nc-info').textContent();
-const openers = (page) => page.locator('[role=group][aria-label^="Vị trí shove"], [role=group][aria-label^="Call vs"]').getByRole('button');
+const openers = (page) => page.locator('[role=group][aria-label^="Vị trí shove"], [role=group][aria-label="Người shove"]').getByRole('button');
 async function settings(page, fn) {
   await page.locator('button.settings-btn').click();
   const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
@@ -95,7 +95,7 @@ const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đa
   rec('9-max opener labels', lab9.join(',') === 'UTG,UTG+1,UTG+2,LJ,HJ,CO,BTN,SB', lab9.join(','));
   await page.getByLabel('Gặp shove (call / fold)').check();
   const lab9c = await openers(page).allTextContents();
-  rec('call chart opener labels "Call vs X"', lab9c[0] === 'Call vs UTG' && lab9c[7] === 'Call vs SB' && lab9c.length === 8, lab9c.join(','));
+  rec('call chart opener labels = positions (group "Người shove")', lab9c[0] === 'UTG' && lab9c[7] === 'SB' && lab9c.length === 8, lab9c.join(','));
   rec('call chart title', /^BB call vs \S+ shove/.test(await title(page)), await title(page));
   await page.getByLabel('Open shove (được fold tới)').check();
 

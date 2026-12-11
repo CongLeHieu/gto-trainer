@@ -141,10 +141,10 @@ export function NashChartView() {
             </label>
           )}
         </div>
-        <div className="row" role="group" aria-label={st.kind === 'push' ? 'Vị trí shove' : 'Call vs vị trí'}>
+        <div className="row" role="group" aria-label={st.kind === 'push' ? 'Vị trí shove' : 'Người shove'}>
           {labels.slice(0, n - 1).map((l, k) => (
             <button key={l} className={k === opener ? 'active' : ''} aria-pressed={k === opener} onClick={() => store.set({ opener: k })}>
-              {st.kind === 'push' ? l : `Call vs ${l}`}
+              {l}
             </button>
           ))}
         </div>

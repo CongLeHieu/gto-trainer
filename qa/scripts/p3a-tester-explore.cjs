@@ -8,7 +8,7 @@ const { rec, info } = L;
   await L.idle(page);
   const hero = (l) => page.getByLabel('Vị trí hero').selectOption({ label: l });
   const opener = (l) => page.getByLabel('Người open').selectOption({ label: l });
-  const kind = (k) => page.getByRole('radio', { name: k }).check();
+  const kind = (k) => page.getByRole('radio', { name: k, exact: true }).check();
   const pfTitle = async () => ((await page.locator('h3.st-title').textContent({ timeout: 60000 })) || '').trim();
 
   // ---- notices (default GG = 8-max PKO, SB limp) ----
@@ -90,7 +90,7 @@ const { rec, info } = L;
   info('HU BB vs SB → 8-max', await L.title(page));
 
   // ---- rare node hiding ----
-  await kind('Gặp shove'); await hero('BB'); await opener('UTG'); await L.quick(page, 40); await L.idle(page);
+  await kind('Gặp open shove'); await hero('BB'); await opener('UTG'); await L.quick(page, 40); await L.idle(page);
   const rare = await L.text(page, '.pfs-results [role=note]');
   rec('rare: BB vs UTG all-in 40bb → note, no grid / legend / summary / filters', !!rare && (await page.locator('.pf-grid, .pf-legend, .pf-summary, .pf-detail').count()) === 0, rare);
   rec('rare: footer still shown', (await page.locator('.pf-footer').count()) === 1, await L.text(page, '.pf-footer'));
@@ -102,8 +102,8 @@ const { rec, info } = L;
     ['Open (RFI)', 'UTG+1', null, 15, /^UTG\+1 shove khi được fold tới — 15bb/],
     ['Open (RFI)', 'SB', null, 18, /^SB shove khi được fold tới — 18bb/],
     ['Gặp open raise', 'BB', 'CO', 20, null],
-    ['Gặp shove', 'SB', 'BTN', 16, /^SB call vs BTN shove — 16bb/],
-    ['Gặp shove', 'HJ', 'UTG', 17, /^HJ call vs UTG shove( \(.*\))? — 17bb/],
+    ['Gặp open shove', 'SB', 'BTN', 16, /^SB call vs BTN shove — 16bb/],
+    ['Gặp open shove', 'HJ', 'UTG', 17, /^HJ call vs UTG shove( \(.*\))? — 17bb/],
   ];
   for (const [k, h, o, s, exp] of cases) {
     await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
