@@ -45,7 +45,7 @@ const roll = async (page) => {
   if (!(await page.locator('.dr-rng').count())) return null;
   const t = await page.locator('.dr-rng').textContent();
   // QA T-B P-3: the roll rule is shown with the roll, before the answer.
-  const m = t && t.match(/^RNG: (\d+) \(tay hỗn hợp: (shove|call) nếu RNG < tần suất \2 của solver \(%\), ngược lại fold\)$/);
+  const m = t && t.match(/^RNG: (\d+) \(nếu tay hỗn hợp: (shove|call) khi RNG < tần suất \2 của solver \(%\), ngược lại fold; tay thuần: bỏ qua RNG\)$/);
   return m ? +m[1] : null;
 };
 const openConfig = async (page) => {
@@ -195,14 +195,19 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   const rep = await page.locator('.dr-report').textContent();
   rec('report: "Thời gian TB" and "Hết giờ: 1"', /Thời gian TB: \d+\.\d s/.test(rep) && /Hết giờ: 1/.test(rep));
   const worst = await page.locator('.dr-worst').textContent().catch(() => '');
-  rec('report: the timeout shows as "hết giờ: …" in the worst list', /hết giờ: /.test(worst));
-  // Replay: no timebank.
-  await page.getByRole('button', { name: /^Drill lại \d+ lỗi này$/ }).click();
-  await spotReady(page);
-  rec('replay: drilled without the timebank', (await page.locator('.dr-replay-banner').count()) === 1 && (await page.locator('[role=timer]').count()) === 0);
-  await answer(page);
-  const rRec = await lastRec(page);
-  rec('replay record: no tb / timeout, ms recorded', rRec.spot.replay === true && !('tb' in rRec.spot) && !('timeout' in rRec.spot) && Number.isInteger(rRec.spot.ms));
+  // T-5 (B-65c): asserts on the recorded loss, not on luck: a timeout losing ≤ EV_TIE_BB (0.05bb) is no listed mistake.
+  if (tRec.ev_loss_bb > 0.05) rec('report: the timeout (loss > 0.05bb) shows as "hết giờ: …" in the worst list', /hết giờ: /.test(worst), `loss ${tRec.ev_loss_bb}`);
+  else rec('report: the timeout (loss ≤ 0.05bb) has no worst row', !/hết giờ: /.test(worst), `loss ${tRec.ev_loss_bb}`);
+  // Replay: no timebank (needs a listed mistake; the session's answers are not controlled).
+  const replayBtn = page.getByRole('button', { name: /^Drill lại \d+ lỗi này$/ });
+  if (await replayBtn.count()) {
+    await replayBtn.click();
+    await spotReady(page);
+    rec('replay: drilled without the timebank', (await page.locator('.dr-replay-banner').count()) === 1 && (await page.locator('[role=timer]').count()) === 0);
+    await answer(page);
+    const rRec = await lastRec(page);
+    rec('replay record: no tb / timeout, ms recorded', rRec.spot.replay === true && !('tb' in rRec.spot) && !('timeout' in rRec.spot) && Number.isInteger(rRec.spot.ms));
+  } else console.log('INFO  replay checks skipped: no mistake losing more than 0.05bb in this session');
   await ctx.close();
 
   // ---------------- Cấp 3 / Cấp 4 ----------------

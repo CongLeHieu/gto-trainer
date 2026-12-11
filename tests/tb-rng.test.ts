@@ -105,7 +105,7 @@ describe('RNG grading', () => {
     expect(RNG_NOTE).toMatch(/một nửa số node không có tay hỗn hợp/);
     expect(RNG_NOTE).toMatch(/< 0\.3bb, thường < 0\.05bb/);
     expect(RNG_NOTE).toMatch(/shove\/call nếu RNG < tần suất solver/);
-    expect(RNG_RULE('call')).toBe('tay hỗn hợp: call nếu RNG < tần suất call của solver (%), ngược lại fold');
+    expect(RNG_RULE('call')).toBe('nếu tay hỗn hợp: call khi RNG < tần suất call của solver (%), ngược lại fold; tay thuần: bỏ qua RNG');
   });
 });
 

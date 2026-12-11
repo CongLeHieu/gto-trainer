@@ -42,7 +42,7 @@ const hist = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) |
 const lastRec = async (page) => (await hist(page)).slice(-1)[0];
 const roll = async (page) => {
   if (!(await page.locator('.dr-rng').count())) return null;
-  const m = (await page.locator('.dr-rng').textContent()).match(/^RNG: (\d+) \(tay hỗn hợp: (shove|call) nếu RNG < tần suất \2 của solver/);
+  const m = (await page.locator('.dr-rng').textContent()).match(/^RNG: (\d+) \(nếu tay hỗn hợp: (shove|call) khi RNG < tần suất \2 của solver/);
   return m ? +m[1] : null;
 };
 const openConfig = async (page) => { if (!(await page.locator('.dr-config').evaluate((d) => d.open))) await page.locator('.dr-config summary').click(); };

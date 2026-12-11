@@ -150,7 +150,7 @@ const openPastReport = async (page) => {
   const tables = await page.locator('.dr-report table:not(.dr-worst)').evaluateAll((ts) => ts.map((t) => [...t.querySelectorAll('tbody tr')].map((tr) => +tr.children[1].textContent).reduce((a, b) => a + b, 0)));
   rec('S4 report with 1 decision: each breakdown sums to 1', tables.length === 5 && tables.every((x) => x === 1), JSON.stringify(tables));
   rec('S4 per level: Tự chọn group', /Tự chọn/.test(await page.locator('.dr-report table').nth(4).textContent()));
-  const worstOrNone = rep.includes('lỗi nặng nhất') || rep.includes('Không có lỗi nào từ Inaccuracy trở lên trong phiên này.');
+  const worstOrNone = rep.includes('lỗi nặng nhất') || rep.includes('Không có lỗi nào mất hơn 0.05bb trong phiên này.');
   rec('S4 worst list or the no-mistakes line', worstOrNone);
   if (!rep.includes('lỗi nặng nhất')) rec('S4 no mistakes: no Drill lại button, no honest note', (await page.getByRole('button', { name: /Drill lại/ }).count()) === 0);
   // Live update while open: answer another hand.

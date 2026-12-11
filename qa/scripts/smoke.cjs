@@ -125,7 +125,7 @@ async function tab(page, name) {
     await page.waitForSelector('.dr-report h3', { timeout: 10000 });
     const repText = await page.locator('.dr-report').textContent();
     rec('drill: Báo cáo phiên shows "Theo vị trí" and the worst mistakes (or none)', /Báo cáo phiên — /.test(repText) && /Theo vị trí/.test(repText)
-      && (/lỗi nặng nhất/.test(repText) || /Không có lỗi nào từ Inaccuracy/.test(repText)), repText.slice(0, 160));
+      && (/lỗi nặng nhất/.test(repText) || /Không có lỗi nào mất hơn 0\.05bb/.test(repText)), repText.slice(0, 160));
     await page.getByRole('button', { name: 'Đóng báo cáo' }).click();
     rec('drill: Đóng báo cáo closes the report', (await page.locator('.dr-report').count()) === 0);
     await page.waitForSelector('.dr-history');
