@@ -118,7 +118,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
   const parsePaste = (text: string) => {
     if (!text.trim()) {
       const base = longStart.current;
-      if (base) { setPasteMsg(null); edit((x) => (x.payouts === base ? x : withCustomPayouts(x, base))); }
+      if (base) { setPasteMsg(null); edit((x) => (x.payoutPreset !== 'custom' || x.payouts === base ? x : withCustomPayouts(x, base))); }
       else setPasteMsg({ ok: false, text: PASTE_EMPTY });
       return;
     }
@@ -126,7 +126,9 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
     if ('error' in r) setPasteMsg({ ok: false, text: r.error });
     else {
       setPasteMsg({ ok: true, text: `${r.note} — ${r.payouts.length} giải`, warning: r.warning });
-      edit((x) => withCustomPayouts(x, r.payouts));
+      // A debounced parse that lands after the table left custom (e.g. an event type change to / from satellite) must
+      // not switch it back: the box is only shown, and only applies, while the table is custom.
+      edit((x) => (x.payoutPreset === 'custom' ? withCustomPayouts(x, r.payouts) : x));
     }
   };
   const applyPaste = (text: string) => {

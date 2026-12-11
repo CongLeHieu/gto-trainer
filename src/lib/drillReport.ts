@@ -4,7 +4,7 @@
 // sessionReport: header (start, decisions, minutes), the session's DrillStats and breakdowns by stage / node type /
 // position / effective-stack depth (without "Drill lại" replays, which are a selection of past mistakes: QA T-A P-5;
 // they get their own stats line), by level (replays as their own group), and the worst mistakes (Inaccuracy or worse
-// losing more than EV_TIE_BB, by EV lost, deduped by spot, replays included).
+// losing at least EV_TIE_BB, by EV lost, deduped by spot, replays included).
 // replaySpot: rebuilds a record's spot (stacks, positions, bounty counts, ante, field size, players left) on the CURRENT
 // tournament settings (payouts, bounty share / progressive part), so EVs can differ from when it was played; `changed`
 // flags a record whose tournament fingerprint (drill.ts tourneyPrint) differs from the current one (QA T-A P-4).
@@ -44,7 +44,7 @@ export interface SessionReport {
   byPosition: ReportGroup[];
   byDepth: ReportGroup[];
   byLevel: ReportGroup[];
-  /** Worst mistakes (Inaccuracy or worse, losing more than EV_TIE_BB), EV lost desc then oldest first, one per spot, at most worstN. */
+  /** Worst mistakes (Inaccuracy or worse, losing at least EV_TIE_BB), EV lost desc then oldest first, one per spot, at most worstN. */
   worst: DrillRecord[];
 }
 
