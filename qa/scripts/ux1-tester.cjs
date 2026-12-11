@@ -257,7 +257,7 @@ async function drawerChecks(page, W, H, what) {
   const close = dialog.getByRole('button', { name: 'Đóng' });
   const cb = await close.boundingBox();
   rec(`B-57 ${what}: ✕ ≥ 40×40, aria-label Đóng`, cb.width >= 40 && cb.height >= 40 && (await close.textContent()) === '✕', JSON.stringify(cb));
-  rec(`B-56 ${what}: drawer copy states what the drill uses`, /drill dùng định dạng, payout, ante và giai đoạn, còn stack \/ bounty từng ghế chưa dùng trong drill/.test(await dialog.textContent()));
+  rec(`B-56 ${what}: drawer copy states what the drill uses`, /ICM, solver, study và drill «Bàn của tôi» dùng toàn bộ thiết lập này; drill «Bàn ngẫu nhiên» dùng định dạng, payout, ante và giai đoạn/ /* B-58 AC 17 */.test(await dialog.textContent()));
   // Focus ring inside the drawer.
   const rings = [];
   for (let i = 0; i < 6; i++) {

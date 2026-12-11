@@ -14,7 +14,7 @@ export type WorkerRequest =
   | ({ id: number; kind: 'icm' } & IcmRequest)
   | { id: number; kind: 'pushfoldMulti'; game: MultiGame }
   | { id: number; kind: 'study'; games: MultiGame[]; node: StudyNode }
-  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; cache: boolean }
+  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; cache: boolean; skipDegenerate?: boolean }
   | { id: number; kind: 'preflop'; game: PreflopGame; opener: number };
 
 /** Push/fold result plus the Monte Carlo sample count of the equity matrix it was solved on. */
@@ -110,7 +110,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       const [{ studyReport, STUDY_SOLVE, pickDrillNodes }, { m }] = await Promise.all([import('./study'), getTieMatrix()]);
       const onProgress = (done: number, total: number) => postMessage({ id: msg.id, progress: [done, total] });
       const { res, ms, cached } = await multiSolve(m, msg.game, { ...STUDY_SOLVE, onProgress, cache: msg.cache });
-      const rs = pickDrillNodes(msg.nodes, (node) => studyReport(m, msg.game, res, node), msg.count);
+      const rs = pickDrillNodes(msg.nodes, (node) => studyReport(m, msg.game, res, node), msg.count, msg.skipDegenerate);
       postMessage({ id: msg.id, result: rs.map((r) => ({ ...r, ms, cached })) satisfies DrillSolution });
     } else if (msg.kind === 'preflop') {
       // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).

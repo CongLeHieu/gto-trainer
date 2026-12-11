@@ -17,9 +17,10 @@
 // is shown. A replay never runs the timebank and always deals the replayed class (RNG: only a new roll, QA T-B T-1).
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { Card } from './Card';
+import './drillTable.css';
 import { fmtBb } from './display';
 import { LazySlot } from './ErrorBoundary';
-import { lazyRetry } from './lazyRetry';
+import { lazyRetry, memoImport } from './lazyRetry';
 import { clockPause, clockShow, clockStop, modesAt, ModesRow, TimerBar } from './DrillModes';
 import { appendLocal, historyStore, levelStore, progressStore, setLevelState, store } from './DrillTab';
 import { mayTakeFocus } from './keys';
@@ -27,16 +28,19 @@ import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
 import { compute } from '../lib/compute';
 import { saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
-  DrillAction, drillBountyBb, DrillConfig, drillRecord, DrillSetupError, DRILL_STAGE_LABELS, generateSpot, handsPerSolve, isGood,
-  playWord,
+  DrillAction, drillBountyBb, DrillConfig, drillRecord, DrillSetupError, DrillSpot, DRILL_STAGE_LABELS, drillStageSettings, generateSpot, handsPerSolve,
+  isGood, playWord, satelliteScenario,
 } from '../lib/drill';
-import { adaptStep, dealForLevel, DrillModes, level1Dealable, levelConfig } from '../lib/drillLevel';
+import { withSpotUnits } from '../lib/drillUnits';
+import { dealAt } from '../lib/drillPremium';
+import { nextTableSpot } from '../lib/drillTableSpot';
+import { adaptStep, DrillModes, level1Dealable, levelConfig } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
 import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
 import { scoreModes } from '../lib/drillTimebank';
 import { dealWeighted } from '../lib/trainer';
 import { effectiveStack, StudyNode } from '../lib/study';
-import { anteLabel, paidCount, tableLabel, TournamentSettings } from '../lib/tournament';
+import { anteLabel, paidCount, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
 
@@ -44,10 +48,16 @@ export { clockPause, ModesRow };
 
 const Feedback = lazyRetry(() => import('./DrillFeedback').then((m) => ({ default: m.Feedback })));
 
+const satChunk = memoImport(() => import('../lib/drillSatellite'));
+
 /** Spots generated before giving up when no candidate node has a real decision. */
 const ATTEMPTS = 4;
 const CANCELLED = 'Đã huỷ. Bấm Thử lại để giải tình huống khác.';
 const NO_SPOT = 'Không tìm được tình huống có quyết định thật (mọi node đều hiếm hoặc bắt buộc call). Thử đổi stack hoặc loại tình huống.';
+const NO_TABLE_SPOT = 'Mọi tình huống của bàn này đều là hiếm / bắt buộc call / không có quyết định (ví dụ shove mọi bài). Thử bật Xoay button hoặc đổi loại tình huống.';
+const NO_ROTATE_SPOT = 'Mấy vị trí button vừa rồi không có tình huống có quyết định thật (hiếm / bắt buộc call / shove mọi bài). Bấm Thử lại để xoay tiếp, hoặc đổi loại tình huống.';
+/** Rotating table: button positions solved before giving up when no node has a real decision (perf B-58 F-6). */
+const TABLE_ATTEMPTS = 3;
 
 /** Generation of the running drill: results of an older one (config / restart / cancel) are dropped. */
 let gen = 0;
@@ -88,7 +98,10 @@ function settle(run: ReplayRun, item: ReplayItem, good?: boolean) {
   if (!run.left.size) endReplay(run, false);
 }
 
+
 const sameNode = (a: StudyNode, b: StudyNode) => a.action === b.action && a.hero === b.hero && a.opener === b.opener;
+/** A solved spot: the worker's report with the spot's unit inputs (drillUnits.ts), attached once here. */
+const solved = (spot: DrillSpot, r: DrillSolution[number], replay?: ReplayItem): Solved => ({ spot, r: withSpotUnits(r, spot), ...(replay ? { replay } : {}) });
 
 /**
  * Generates spots until one has a real decision, solved in the worker. The node types come from the level when the
@@ -98,16 +111,44 @@ const sameNode = (a: StudyNode, b: StudyNode) => a.action === b.action && a.hero
  * decision for the level (QA T-A P-3).
  */
 async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solved[]> {
+  if (a.config.source === 'table') return prepareTable(a, g, signal);
   for (let i = 0; i < ATTEMPTS; i++) {
     if (g !== gen || signal.aborted) throw abortError();
     const level = levelStore.get().state.level;
-    const spot = generateSpot(a.settings, levelConfig(a.config, level));
+    const cfg = levelConfig(a.config, level);
+    // The satellite scenario's generator is its own chunk, loaded only for a satellite event (B-60).
+    const stage = drillStageSettings(a.settings, cfg);
+    const spot = satelliteScenario(stage, cfg) ? (await satChunk()).satelliteSpot(a.settings, cfg, stage) : generateSpot(a.settings, cfg);
+    // Satellite scenario (B-60): its tables are built around a decision, so degenerate nodes are skipped.
     const rs = (await compute<DrillSolution>({
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: a.config.stacks === 'equal',
-    }, { signal, onProgress: progressOf(g) })).filter((r) => level !== 1 || level1Dealable(r));
-    if (rs.length) return rs.map((r) => ({ spot, r }));
+      ...(spot.sat === undefined ? {} : { skipDegenerate: true }),
+    }, { signal, onProgress: progressOf(g) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r));
+    if (rs.length) return rs;
   }
   throw new DrillSetupError(NO_SPOT, true);
+}
+
+/**
+ * "Bàn của tôi" (B-58): spots of the settings' own table, dealt as Tự chọn whatever the level. The same game repeats
+ * (cached in the worker); degenerate nodes are skipped. A fixed table has one attempt (another would re-solve the same
+ * game); with rotation, turns without a node are skipped (nextTableSpot, QA B-58 R-1) and at most TABLE_ATTEMPTS turns
+ * are solved (cold solves, perf B-58 F-6).
+ */
+async function prepareTable(a: Active, g: number, signal: AbortSignal): Promise<Solved[]> {
+  const { config, settings } = a;
+  const attempts = config.rotate ? Math.min(TABLE_ATTEMPTS, settings.stacks?.length ?? 1) : 1;
+  for (let i = 0; i < attempts; i++) {
+    if (g !== gen || signal.aborted) throw abortError();
+    const { spot, turn } = nextTableSpot(settings, config, a.turn ?? 0);
+    if (config.rotate) a.turn = turn + 1;
+    const rs = await compute<DrillSolution>({
+      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: true, skipDegenerate: true,
+    }, { signal, onProgress: progressOf(g) });
+    if (rs.length) return rs.map((r) => solved(spot, r));
+  }
+  // Rotation: Thử lại goes on with the next button positions ('resume' keeps the turn).
+  throw new DrillSetupError(config.rotate ? NO_ROTATE_SPOT : NO_TABLE_SPOT, config.rotate);
 }
 
 /**
@@ -123,9 +164,10 @@ export function show(s: Solved): Prepared {
     const pos: [number, number] | undefined = rp ? [rp.n + 1, rp.n + rp.left.size] : undefined;
     return { ...s, deal, level: null, modes, ...(modes.rng ? { roll: drawRoll() } : {}), ...(pos ? { pos } : {}) };
   }
-  const level = levelStore.get().state.level;
+  // Table spots are Tự chọn (B-58 AC 7): their own hard share / modes, never counted for the level.
+  const level = s.spot.table ? null : levelStore.get().state.level;
   const modes = modesAt(level);
-  const deal = () => dealForLevel(s.r, level, store.get().active?.config.hardShare ?? 0);
+  const deal = () => dealAt(s.r, level, store.get().active?.config.hardShare ?? 0);
   return { ...s, level, modes, ...(modes.rng ? { deal: dealRng(s.r, deal), roll: drawRoll() } : { deal: deal() }) };
 }
 
@@ -146,7 +188,7 @@ async function produce(a: Active, g: number, signal: AbortSignal): Promise<Solve
     const out: Solved[] = [];
     for (const it of group) {
       const r = rs.find((x) => sameNode(x.node, it.spot.candidates[0]));
-      if (r) out.push({ spot: it.spot, r, replay: it });
+      if (r) out.push(solved(it.spot, r, it));
       else settle(run, it);
     }
     if (out.length) return out;
@@ -214,7 +256,8 @@ export type StartMode = 'new' | 'resume' | { groups: ReplayItem[][]; skipped: nu
 
 export function start(config: DrillConfig, settings: TournamentSettings, mode: StartMode = 'new') {
   const g = newGen();
-  const active = { config, settings };
+  // 'resume' (Thử lại) continues the table rotation (QA B-58 R-1); any other start begins at the settings' button.
+  const active: Active = { config, settings, turn: mode === 'resume' ? store.get().active?.turn : 0 };
   if (typeof mode === 'object') {
     store.set({ report: null, replayDone: null });
     if (rp) endReplay(rp, true);
@@ -279,7 +322,7 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
   const a = clock?.expired ? 'timeout' : action;
   const { score, rng } = scoreModes(r, deal.cls, a, roll);
   const extra = { rng, timeout: a === 'timeout', ms: clock?.ms, ...(modes.timebank ? { tb: modes.timebank } : {}) };
-  const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true, ...extra } : { hard: deal.hard, level, ...extra });
+  const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true, ...extra } : { hard: deal.hard, prem: deal.prem, level, ...extra });
   store.set({ answer: { score, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
   if (replay && rp) settle(rp, replay, isGood(score.grade));
   // Adaptive level (replays and Tự chọn answers are not counted); a change shows its banner until the next answer.
@@ -319,6 +362,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
   const word = playWord(node.action);
   const hero = labels[node.hero];
   const eff = effectiveStack(stacks, node);
+  const table = spot.table;
   // The clock starts once the hero cards are committed; leaving the view pauses it. Back in view, the clock of the same
   // hand takes this instance's callbacks (QA T-B R-1): a timeout is answered for the user the drill shows now.
   const uidRef = useRef(uid);
@@ -361,7 +405,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}
       {p.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, số giải trả, loại giải hoặc bounty) — kết quả có thể khác.</p>}
       <p className="small muted dr-summary">
-        {DRILL_STAGE_LABELS[spot.stage]} · {tableLabel(n)} · {anteLabel(spot.game.ante)} · còn {s.playersLeft.toLocaleString('vi-VN')}/{s.fieldSize.toLocaleString('vi-VN')} người,
+        {table ? <>{STAGE_LABELS[table.stage]} · Bàn của tôi</> : DRILL_STAGE_LABELS[spot.stage]} · {tableLabel(n)} · {anteLabel(spot.game.ante)} · còn {s.playersLeft.toLocaleString('vi-VN')}/{s.fieldSize.toLocaleString('vi-VN')} người,
         {' '}{paidCount(s).toLocaleString('vi-VN')} giải được trả · {r.mode === 'icm' ? 'ICM' : 'chipEV'}
         {bounties && bb1 !== null && <> · PKO: 1× bounty ≈ {fmtBb(bb1)}bb</>}
       </p>
@@ -369,8 +413,9 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
         {labels.map((l, pos) => (
           <div key={l} className={`dr-seat dr-${status(pos) === 'bạn' ? 'hero' : status(pos)}`}>
             <b>{l}</b>
+            {table && <span className="dr-seatno">ghế {table.seats[pos]}</span>}
             <span>{fmtBb(stacks[pos])}bb</span>
-            {bounties && <span className="dr-bounty">bounty {bounties[pos]}×</span>}
+            {bounties && <span className="dr-bounty">bounty {fmtBb(bounties[pos])}×</span>}
             <span className="dr-act">{status(pos)}</span>
           </div>
         ))}

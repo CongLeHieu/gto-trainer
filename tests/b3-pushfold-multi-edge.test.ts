@@ -139,7 +139,8 @@ describe('B-3 edge: solver', () => {
 
   it('ICM bubble from settings with PKO bounty solves with finite values', () => {
     const s = withTableSize(withStage(withEventType(sitePreset('gg'), 'pko'), 'bubble'), 9);
-    const sg = gameFromSettings(s, { mode: 'icm', stackSource: 'uniform', uniformBb: 10, pko: true });
+    // B-61: uniform stacks turn PKO off, so the bounty game uses per-seat stacks (all 10bb, as before).
+    const sg = gameFromSettings({ ...s, stacks: new Array<number>(9).fill(10) }, { mode: 'icm', stackSource: 'settings', uniformBb: 10, pko: true });
     expect(sg.errors).toEqual([]);
     expect(sg.game.bounty).toBeDefined();
     const r = solveMultiPushFold(m, sg.game);

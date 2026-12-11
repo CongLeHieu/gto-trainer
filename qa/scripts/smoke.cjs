@@ -79,6 +79,14 @@ async function tab(page, name) {
     const startBox = await page.getByRole('button', { name: 'Bắt đầu drill' }).boundingBox();
     rec('drill: "Bắt đầu drill" above the fold (desktop)', !!startBox && startBox.y + startBox.height <= page.viewportSize().height, JSON.stringify(startBox));
     rec('nav: active tab has aria-current="page"', (await page.locator('nav[aria-label="Mục chính"] button[aria-current="page"]').textContent()) === 'Trainer');
+    // B-58: the "Bàn" select (random table by default without per-seat stacks; "Bàn của tôi" needs them).
+    const srcSel = page.getByRole('combobox', { name: 'Bàn', exact: true });
+    rec('drill: Bàn select defaults to Bàn ngẫu nhiên without per-seat stacks', (await srcSel.inputValue()) === 'random');
+    await srcSel.selectOption('table');
+    rec('drill: Bàn của tôi without stacks disables Bắt đầu drill and shows "Nhập stack từng ghế"',
+      (await page.getByRole('button', { name: 'Bắt đầu drill' }).isDisabled()) && (await page.getByRole('button', { name: 'Nhập stack từng ghế' }).count()) === 1);
+    await srcSel.selectOption('random');
+    rec('drill: back to Bàn ngẫu nhiên enables Bắt đầu drill', !(await page.getByRole('button', { name: 'Bắt đầu drill' }).isDisabled()));
     await page.locator('.dr-config summary').click();
     await page.getByLabel('Số ghế').selectOption('6');
     await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
@@ -380,10 +388,10 @@ async function tab(page, name) {
   };
   const pctOf = (x) => parseFloat(x);
   const pkoBox = page.getByLabel('Tính bounty PKO');
-  // QA B-3 P-2: PKO is off by default with uniform stacks (on only with the settings' per-seat stacks); bounty size shown.
+  // B-61: PKO needs per-seat stacks (who covers whom): with uniform stacks "Tính bounty" is disabled and unchecked.
   await pkoBox.waitFor();
-  rec('pushfold multi: PKO bounty option shown for the PKO default (unchecked with uniform stacks)', !(await pkoBox.isChecked()));
-  rec('pushfold multi: bounty size vs effective stack shown', /Bounty ≈ [\d.]+ bb \(= \d+% stack hiệu dụng\)/.test(await page.locator('.pf-bounty').textContent()));
+  rec('pushfold multi: Tính bounty disabled with uniform stacks, title "PKO cần stack từng ghế"', (await pkoBox.isDisabled()) && !(await pkoBox.isChecked())
+    && /PKO cần stack từng ghế/.test(await page.locator('label', { has: pkoBox }).getAttribute('title')));
   let mw = await solveMulti();
   rec('pushfold multi: 8 positions (8-max default)', mw.rows.length === 8 && mw.rows[0][0] === 'UTG' && mw.rows[7][0] === 'BB', mw.rows.map((r) => r[0]).join(' '));
   const shoves = mw.rows.slice(0, 7).map((r) => pctOf(r[3]));
@@ -394,10 +402,7 @@ async function tab(page, name) {
   rec('pushfold multi: shove + call grids shown', (await page.locator('.pf-results .grid').count()) === 2 && /UTG shove/.test(await page.locator('h3.pf-shove').textContent()));
   await page.getByRole('group', { name: 'Vị trí shove' }).getByRole('button', { name: 'SB', exact: true }).click();
   rec('pushfold multi: choose SB opener -> BB call grid', /SB shove/.test(await page.locator('h3.pf-shove').textContent()) && /BB/.test(await page.getByLabel('Người call').inputValue().then(() => page.locator('h3.pf-call').textContent())));
-  await pkoBox.check();
-  const mwPko = await solveMulti();
-  const pkoCalls = mwPko.rows.slice(0, 7).map((r) => pctOf(r[5]));
-  rec('pushfold multi: PKO bounties widen BB calls (equal stacks cover each other)', pkoCalls.every((c, i) => c > bbCalls[i]), pkoCalls.join(' / '));
+  // B-61: the PKO widening check moved to tests/b61-pko.test.ts (uniform PKO no longer exists).
   await page.getByLabel('Mô hình EV').selectOption('icm');
   rec('pushfold multi: stale result flagged after a settings change', (await page.locator('.pf-results .warn', { hasText: 'Thiết lập đã thay đổi' }).count()) === 1);
   const mwIcm = await solveMulti();
@@ -568,6 +573,17 @@ async function tab(page, name) {
   await page.waitForSelector('.st-diff', { timeout: 120000 });
   await stIdle();
   rec('study: PKO event: with ↔ without bounty comparison (per-seat stacks)', /chipEV \+ bounty/.test((await page.locator('h3.st-sub').allTextContents()).join()) && /Ảnh hưởng của bounty/.test(await page.locator('.st-explain').textContent()));
+  // B-61: Push/Fold with the per-seat stacks just saved: "Tính bounty" enabled and the bounty / stack ratio line (no solve).
+  await tab(page, 'Push/Fold 8–9 người');
+  await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
+  rec('pushfold multi: per-seat stacks → Tính bounty enabled', !(await pkoBox.isDisabled()) && (await pkoBox.isChecked()));
+  {
+    const t = (await page.locator('.pf-bounty').textContent()) ?? '';
+    rec('pushfold multi: bounty / stack ratio line with per-seat stacks', /Bounty TB ≈ [\d.]+ ?bb .*≈ [\d.]+× stack/.test(t), t);
+  }
+  await page.getByRole('radio', { name: /Mọi người cùng stack/ }).check();
+  await tab(page, 'Study');
+  await page.waitForSelector('.study-spot');
   await page.locator('button.settings-btn').click();
   {
     const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });

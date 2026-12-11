@@ -4,7 +4,7 @@
 import { memo, useMemo } from 'react';
 import { actionColor, RangeGrid } from './RangeGrid';
 import { pct } from './display';
-import { actName, drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord } from '../lib/drill';
+import { actName, drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord, SAT_SAFE_AVG } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
 import { TIMEOUT_LINE } from '../lib/drillTimebank';
@@ -15,8 +15,12 @@ import type { Answer, Prepared } from './DrillTab';
 /** PKO / KO: the ICM pool excludes the bounties (QA B-6 P-10). */
 const POOL_NOTE = '(quỹ thưởng, không tính bounty)';
 
-function lossText(s: DrillScore, pool: number, bounty: boolean): string {
+const seatPct = (x: number, sat: number) => `${(x * sat * 100).toFixed(1)}%`;
+
+function lossText(s: DrillScore, pool: number, bounty: boolean, sat?: number): string {
   if (s.lossShare === null) return `${s.lossBb.toFixed(2)}bb`;
+  // Satellite (B-60): the loss as a share of one seat first; bb at the hero's own average chip value.
+  if (sat !== undefined) return `≈ ${seatPct(s.lossShare, sat)} một ghế (≈ ${s.lossBb.toFixed(2)}bb theo giá trị chip trung bình của bạn)`;
   return `${(s.lossShare * 100).toFixed(4)}% pool${bounty ? ` ${POOL_NOTE}` : ''} = ${(s.lossShare * pool).toFixed(4)} buy-in (≈ ${s.lossBb.toFixed(2)}bb chip của bạn)`;
 }
 
@@ -37,8 +41,14 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
         {hand}: {timeout ? <>hết giờ, tính <b>{chosen}</b></> : <>bạn chọn <b>{chosen}</b></>};{' '}
         {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
         {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{actName(score.best, word)}</b>
-        {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty)}</b></>}
+        {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty, r.sat)}</b></>}
       </p>
+      {r.sat !== undefined && r.mode === 'icm' && (
+        <p className="small dr-sat">
+          Bạn có ≈ {seatPct(score.evFold, r.sat)} một ghế nếu fold; {word} ≈ {seatPct(score.evPlay, r.sat)}.
+          {score.best === 'fold' && r.stacks[r.node.hero] >= SAT_SAFE_AVG * spot.settings.avgStackBb && ' Satellite: chip thừa gần như không có giá trị — đừng mạo hiểm ghế.'}
+        </p>
+      )}
       {timeout && <p className="dr-timeout small">{TIMEOUT_LINE(chosen)}</p>}
       {rng && <p className={`dr-rng-line small${rng.mixed && !rng.followed && !timeout ? ' warn' : ''}`}>{rngLine(rng, word, !!timeout)}</p>}
       <table className="icm-table small">

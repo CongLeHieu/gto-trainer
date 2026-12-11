@@ -62,7 +62,9 @@ const rec = (name, pass, detail = '') => { results.push({ name, pass, detail });
   await page.getByLabel('Stack ghế 1').fill(String(evReal.length ? 25 : 25));
   await waitIcm();
 
-  // ---- P-2 PKO cash vs head
+  // ---- P-2 PKO cash vs head (B-61: the prefill is the stage's mean bounty, ≈ 1.41× at mid; set 1× explicitly)
+  await page.getByLabel('Bounty ghế 1').fill('1');
+  await waitIcm();
   const hdr = await page.locator('.icm-table thead').textContent();
   const r1 = page.locator('.icm-table tbody tr').first().locator('td.numc');
   rec('P-2 GG PKO default: cash 0.25 + head 0.25 for 1× bounty', /tiền ngay/.test(hdr) && /Cộng vào đầu bạn/.test(hdr) && (await r1.nth(3).textContent()) === '0.25' && (await r1.nth(4).textContent()) === '0.25');

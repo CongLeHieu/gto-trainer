@@ -8,7 +8,7 @@ import { parseRange } from '../src/lib/hands';
 import { loadEquityMatrix, solvePushFold, DEFAULT_ITERATIONS, EquityMatrixData } from '../src/lib/pushfold';
 import {
   generatePayouts, PAYOUT_CURVES, validateSettings, serializeSettings, deserializeSettings, withFieldSize, sitePreset,
-  parsePayoutTable, withStage, withTableSize,
+  parsePayoutTable, withEventType, withStage, withTableSize,
 } from '../src/lib/tournament';
 import { icm, icmEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
 import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
@@ -17,6 +17,8 @@ import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
 import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, generateSpot, GRADES, pickDrillNodes, scoreDecision } from '../src/lib/drill';
 import { replaySpot, sessionReport } from '../src/lib/drillReport';
+import { tablePlan } from '../src/lib/drillTable';
+import { generateDrillSpot } from '../src/lib/drillSatellite';
 import { dealRng, drawRoll } from '../src/lib/drillRng';
 import { scoreModes } from '../src/lib/drillTimebank';
 import { readFileSync } from 'node:fs';
@@ -156,7 +158,11 @@ const tieMatrix = shippedTieMatrix();
   const m = tieMatrix;
   const spot = (fieldSize: number, mode: 'chipEV' | 'icm', pko: boolean, stage: 'bubble' | 'itm' = 'bubble', stacks?: number[]) => {
     const s = withTableSize(withStage(withFieldSize(sitePreset(pko ? 'gg' : 'stars'), fieldSize), stage), 9);
-    return gameFromSettings(stacks ? { ...s, stacks } : s, { mode, stackSource: stacks ? 'settings' : 'uniform', uniformBb: 10, pko }).game;
+    // Perf B-58 F-1: since B-61 uniform stacks turn PKO off and missing bounties default to the stage mean, so the PKO
+    // cases give per-seat stacks (uniform 10bb) and explicit 1× bounties: the same games as measured before B-61.
+    const seats = stacks ?? (pko ? new Array<number>(9).fill(10) : undefined);
+    const ss = seats ? { ...s, stacks: seats, ...(pko ? { bounties: new Array<number>(9).fill(1) } : {}) } : s;
+    return gameFromSettings(ss, { mode, stackSource: seats ? 'settings' : 'uniform', uniformBb: 10, pko }).game;
   };
   // QA B-3 F-2: worst case of the ICM payoffs — 9 distinct stacks (no shared evaluations), 100k field, 15-20k paid.
   const perSeat = [6, 14, 9, 22, 11, 8, 17, 12, 10];
@@ -196,8 +202,10 @@ const tieMatrix = shippedTieMatrix();
 // the node report (equity vs ranges, bubble factors). chipEV ↔ ICM comparison = two solves. 9-max bubble, 1000 entries.
 {
   const m = tieMatrix;
-  const s = withTableSize(withStage(withFieldSize(sitePreset('gg'), 1000), 'bubble'), 9);
-  const choice = { mode: 'icm' as const, stackSource: 'uniform' as const, uniformBb: 10, pko: true, action: 'call' as const, heroFromBb: 0, openerFromBb: 2 };
+  // B-61: PKO needs per-seat stacks (uniform turns it off), so the same 9 × 10bb table is given as per-seat stacks.
+  // Explicit 1× bounties (perf B-58 F-1): missing bounties now default to the stage mean, not the game measured before.
+  const s = { ...withTableSize(withStage(withFieldSize(sitePreset('gg'), 1000), 'bubble'), 9), stacks: new Array<number>(9).fill(10), bounties: new Array<number>(9).fill(1) };
+  const choice = { mode: 'icm' as const, stackSource: 'settings' as const, uniformBb: 10, pko: true, action: 'call' as const, heroFromBb: 0, openerFromBb: 2 };
   const cases: [string, Parameters<typeof studyGames>[2]][] = [['study.solve.9max.icm.pko.bubble', 'none'], ['study.compare.9max.chipEV-icm.pko.bubble', 'icm']];
   for (const [id, compare] of cases) {
     const sp = studyGames(s, choice, compare);
@@ -221,6 +229,14 @@ const tieMatrix = shippedTieMatrix();
   const cfg = (patch: Partial<DrillConfig>): DrillConfig => ({ ...defaultDrillConfig(base), ...patch });
   const bubble9 = cfg({ stage: 'bubble', tableSize: 9, pko: true, stacks: 'random', minBb: 5, maxBb: 15 });
   record({ id: 'drill.generate.9max.icm.pko.bubble', value: timeMs(() => generateSpot(base, bubble9, rng(3)), 9, 2), unit: 'ms', better: 'lower', note: 'gameFromSettings + ICM field model + candidates' });
+  // B-58: the U-1 "Bàn của tôi" plan (FT 8-max PKO, hero BB) and B-60: a satellite bubble scenario spot (retries included).
+  const u1 = { ...withStage(sitePreset('gg'), 'finalTable'), stacks: [45, 12, 28, 8, 60, 19, 33, 15], bounties: [3, 1, 2, 1, 5, 1.5, 2, 1], heroSeat: 4, buttonSeat: 2 };
+  const u1cfg = defaultDrillConfig(u1);
+  record({ id: 'drill.table.plan', value: timeMs(() => tablePlan(u1, u1cfg), 9, 2), unit: 'ms', better: 'lower', note: 'U-1 plan: game + node rule + skipped seats' });
+  const satBase = withFieldSize(withEventType(sitePreset('gg'), 'satellite'), 100);
+  const satCfg: DrillConfig = { ...defaultDrillConfig(satBase), stage: 'bubble', model: 'icm' };
+  let satSeed = 1;
+  record({ id: 'drill.satellite.generate', value: timeMs(() => generateDrillSpot(satBase, satCfg, rng(satSeed++)), 9, 2), unit: 'ms', better: 'lower', note: 'satellite scenario spot (100 runners, 10 seats, bubble), retries included' });
   const cases: [string, DrillConfig][] = [
     ['drill.spot.8max.chipEV.early', cfg({ stage: 'early', tableSize: 8, pko: false })],
     ['drill.spot.9max.icm.pko.bubble', bubble9],

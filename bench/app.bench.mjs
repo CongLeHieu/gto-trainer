@@ -98,7 +98,7 @@ async function main() {
   const workerStart = [], solveCold = [], multiCold = [], sliderTbt = [], icmSolveBig = [], drawerOpen = [], keyTbt = [], bigLoad = [], icmBig = [], icmBigTbt = [];
   const stTti = [], stSolve = [], stTbt = [], stCompare = [], stCompareTbt = [];
   const pfFirst = [], pfFirstTbt = [], pfSwitch = [], pfStack = [], pfOffGrid = [];
-  const drFirst = [], drTbt = [], drNext = [], drNextIcm = [], drReport = [], drTimerTbt = [], drTimerOutside = [];
+  const drFirst = [], drTbt = [], drNext = [], drNextIcm = [], drReport = [], drTimerTbt = [], drTimerOutside = [], drTableFirst = [], drTableNext = [];
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   let bigStorageKB = 0;
 
@@ -283,6 +283,37 @@ async function main() {
         worst = Math.max(worst, (await page.evaluate(() => performance.now())) - ti);
       }
       drNextIcm.push(worst);
+      // B-58 "Bàn của tôi": the U-1 table (FT 8-max ICM PKO, hero BB): start / apply → first hand (cold ICM solve), then
+      // 3 answers with 3 s on the feedback each; worst Space → next hand (same game: worker cache hits).
+      await page.locator('button.settings-btn').click();
+      const dlg = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+      const fld = (l) => dlg.locator('label.field', { hasText: l }).locator('input, select, textarea').first();
+      await dlg.getByRole('button', { name: /^Mặc định/ }).click();
+      await fld('Giai đoạn').selectOption('finalTable');
+      await fld('Stack từng ghế').fill('45, 12, 28, 8, 60, 19, 33, 15');
+      await fld('Bounty từng ghế').fill('3, 1, 2, 1, 5, 1.5, 2, 1');
+      await fld('Ghế của bạn').fill('4');
+      await fld('Ghế button').fill('2');
+      await dlg.getByRole('button', { name: 'Lưu', exact: true }).click();
+      await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
+      await page.getByRole('combobox', { name: 'Bàn', exact: true }).selectOption('table');
+      await page.waitForFunction(() => !document.querySelector('.dr-start').disabled, null, { timeout: 30000 });
+      const tf = await page.evaluate(() => performance.now());
+      await page.locator('.dr-start').click();
+      await spotReady();
+      drTableFirst.push((await page.evaluate(() => performance.now())) - tf);
+      let worstT = 0;
+      for (let i = 0; i < 3; i++) {
+        await page.locator('body').click({ position: { x: 5, y: 5 } });
+        await page.keyboard.press('KeyF');
+        await page.waitForSelector('.dr-feedback');
+        await page.waitForTimeout(3000);
+        const ti = await page.evaluate(() => performance.now());
+        await page.keyboard.press('Space');
+        await spotReady();
+        worstT = Math.max(worstT, (await page.evaluate(() => performance.now())) - ti);
+      }
+      drTableNext.push(worstT);
       await page.locator('nav button', { hasText: PF_TAB }).click();
     }
 
@@ -426,6 +457,8 @@ async function main() {
   record({ id: 'app.drill.timer.tbt', value: median(drTimerTbt), unit: 'ms', better: 'lower', note: 'Cấp 4: total blocking time over 3 s of a 10 s timebank countdown' });
   record({ id: 'app.drill.timer.outsideMutations', value: Math.max(...drTimerOutside), unit: 'count', better: 'lower', note: 'DOM mutations outside the timer bar during 3 s of countdown (ticks re-render only the bar)' });
   record({ id: 'app.drill.next.icm', value: median(drNextIcm), unit: 'ms', better: 'lower', note: '9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)' });
+  record({ id: 'app.drill.table.first', value: median(drTableFirst), unit: 'ms', better: 'lower', note: 'Bàn của tôi U-1 (FT 8-max ICM PKO, hero BB): Bắt đầu / Áp dụng → first hand' });
+  record({ id: 'app.drill.table.next', value: median(drTableNext), unit: 'ms', better: 'lower', note: 'Bàn của tôi U-1: worst Space → next of 3 hands after 3 s on the feedback (cached game)' });
   record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
   record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });

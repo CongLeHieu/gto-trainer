@@ -1,7 +1,8 @@
 import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { SettingsFocus } from './TournamentSettings';
+import { fmtBb } from '../lib/format';
 import {
-  ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
+  ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultBountyUnits, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
   hasBounty, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
   sitePreset, SitePresetId, Speed, SPEED_LABELS, SPEEDS, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, tableLabel, TableSize, TournamentSettings,
   validateSettings, validField, withCustomPayouts, withEventType, withFieldSize, withPayoutPreset, withStage, withTableSize,
@@ -64,7 +65,7 @@ export default function SettingsDrawer({ initial, focus, syncVersion, onSave, on
   return (
     <>
       <p className="muted small">
-        ICM, solver và study dùng toàn bộ thiết lập này; drill dùng định dạng, payout, ante và giai đoạn, còn stack / bounty từng ghế chưa dùng trong drill. Preset site là cấu trúc điển hình (xấp xỉ, không phải cấu trúc chính thức), có thể sửa từng mục.
+        ICM, solver, study và drill «Bàn của tôi» dùng toàn bộ thiết lập này; drill «Bàn ngẫu nhiên» dùng định dạng, payout, ante và giai đoạn. Preset site là cấu trúc điển hình (xấp xỉ, không phải cấu trúc chính thức), có thể sửa từng mục.
       </p>
       {syncNotice && (
         <p className="small warn">
@@ -196,7 +197,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
             </label>
           </div>
           <label className="field">Bounty từng ghế (× bounty khởi điểm, tuỳ chọn)
-            <input type="text" value={lists.bounties} placeholder="vd: 1, 1.5, 1, 2 (mặc định 1)" onChange={(e) => applyList('bounties', e.target.value)} />
+            <input type="text" value={lists.bounties} placeholder={`vd: 1, 1.5, 1, 2 (để trống: bounty TB ≈ ${fmtBb(defaultBountyUnits(s))}× theo giai đoạn)`} onChange={(e) => applyList('bounties', e.target.value)} />
           </label>
         </>
       )}

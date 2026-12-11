@@ -256,7 +256,7 @@ describe('explanation uses the hero units', () => {
     const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE);
     const [r] = pickDrillNodes(sp.candidates, (n) => studyReport(m, sp.game, res, n), 1);
     for (let h = 0; h < N; h++) {
-      const tie = explainDecision(r, h, null, null).some((t) => /hoà EV/.test(t));
+      const tie = explainDecision(r, h, null, null).some((t) => /hoà EV|ngang EV/.test(t)); // B-65(a): call nodes say "ngang EV"
       expect(tie).toBe(Math.abs(heroDiffBb(r, h)) < 0.05);
     }
   });

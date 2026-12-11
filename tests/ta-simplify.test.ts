@@ -51,7 +51,7 @@ describe('level names and descriptions compose the labels', () => {
     expect(MAX_LEVEL).toBe(LEVELS[LEVELS.length - 1]);
   });
   it('report level groups come from LEVELS (a level never falls into "Không rõ")', () => {
-    expect(LEVEL_GROUPS.map((g) => g.key)).toEqual([...LEVELS.map(String), 'custom', 'replay', 'unknown']);
+    expect(LEVEL_GROUPS.map((g) => g.key)).toEqual([...LEVELS.map(String), 'custom', 'table', 'replay', 'unknown']);
     const r = rec(generateSpot(gg, cfg({ tableSize: 8, stage: 'early', nodes: ['open'] }), rng(5)), 'AA');
     for (const l of LEVELS) expect(levelGroupOf({ ...r, spot: { ...r.spot, level: l } })).toBe(String(l));
   });

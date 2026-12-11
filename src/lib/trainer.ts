@@ -33,6 +33,8 @@ export interface Dealt {
   cards: [number, number];
   cls: number;
   hard: boolean;
+  /** Drill (B-60): dealt from the premium hands of an ICM node that plays ≤ 5% (drill.ts dealPremium). */
+  prem?: true;
 }
 
 /**

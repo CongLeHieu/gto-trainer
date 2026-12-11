@@ -11,6 +11,7 @@ import { levelGroupOf, positionOf, replaySpot, sessionReport, UNKNOWN } from '..
 import { HAND_CLASSES } from '../src/lib/hands';
 import { evBand, shownFreq } from '../src/lib/study';
 import { sitePreset } from '../src/lib/tournament';
+import { MAX_STACK_BB } from '../src/lib/pushfoldMulti';
 
 const gg = sitePreset('gg');
 const cfg = (patch: Partial<DrillConfig> = {}): DrillConfig => ({ ...defaultDrillConfig(gg), ...patch });
@@ -114,7 +115,7 @@ describe('replaySpot edge cases', () => {
   it('more invalid summaries → null (no throw)', () => {
     const n = base.spot.n;
     for (const s of [
-      { stacks: base.spot.stacks.map(String) }, { stacks: [...base.spot.stacks.slice(1), MIN_BB - 0.01] }, { stacks: [...base.spot.stacks.slice(1), MAX_BB + 0.01] },
+      { stacks: base.spot.stacks.map(String) }, { stacks: [...base.spot.stacks.slice(1), 0] }, { stacks: [...base.spot.stacks.slice(1), MAX_STACK_BB + 0.01] }, // B-58: (0, MAX_STACK_BB]
       { bounties: Array(n).fill(0) }, { bounties: Array(n).fill(Infinity) }, { fieldSize: 0 }, { fieldSize: 1e9 }, { playersLeft: 1 },
       { playersLeft: base.spot.fieldSize + 1 }, { ante: { type: 'bb', amount: -1 } }, { ante: { type: 'bb', amount: NaN } }, { hero: 1.5, opener: 1.5 },
     ]) expect(() => replaySpot(gg, withSpot(s))).not.toThrow(), expect(replaySpot(gg, withSpot(s)), JSON.stringify(s)).toBeNull();

@@ -47,7 +47,7 @@ import { HAND_CLASSES } from './hands';
 import { bountyValue, fieldCount, FieldGroup, fieldGroups, groupLevels, icm, poolBuyIns, realisticField, tupleCount } from './icm';
 import { isNum } from './num';
 import { EquityMatrix, N_CLASSES } from './pushfold';
-import { AnteType, hasBounty, TournamentSettings } from './tournament';
+import { AnteType, defaultBountyUnits, hasBounty, TournamentSettings } from './tournament';
 
 export type PfMode = 'chipEV' | 'icm';
 
@@ -703,14 +703,20 @@ export interface SettingsGame {
 }
 
 /** The settings hold per-seat stacks (at least 2). */
+/** 0-based seat of each position (action order) at the settings' table of n seats: button `buttonSeat`, else seat 1. */
+export const settingsSeatOrder = (s: Pick<TournamentSettings, 'buttonSeat'>, n: number): number[] =>
+  seatOrder(n, Number.isInteger(s.buttonSeat) && s.buttonSeat >= 1 && s.buttonSeat <= n ? s.buttonSeat - 1 : 0);
+
 export const hasSeatStacks = (s: TournamentSettings): boolean => Array.isArray(s.stacks) && s.stacks.length >= 2;
 
 /**
- * The choice actually used: 'settings' without per-seat stacks falls back to uniform stacks, and then PKO is off too
- * (QA B-3 P-2: uniform stacks + PKO = everyone covers everyone, "shove 100%"). Returns `c` itself when it applies.
+ * The choice actually used: 'settings' without per-seat stacks falls back to uniform stacks, and with uniform stacks
+ * (chosen or fallen back) PKO is off (QA B-3 P-2 / B-61: uniform stacks + PKO = everyone covers everyone, "shove any
+ * two"). Returns `c` itself when it applies.
  */
 export function effectiveChoice<C extends PfChoice>(s: TournamentSettings, c: C): C {
-  return c.stackSource === 'settings' && !hasSeatStacks(s) ? { ...c, stackSource: 'uniform', pko: false } : c;
+  if (c.stackSource === 'settings' && !hasSeatStacks(s)) return { ...c, stackSource: 'uniform', pko: false };
+  return c.stackSource === 'uniform' && c.pko ? { ...c, pko: false } : c;
 }
 
 /** PKO / KO: bb per buy-in = chips in play / non-bounty prize pool. */
@@ -728,8 +734,7 @@ export function gameFromSettings(s: TournamentSettings, choice: PfChoice): Setti
   const c = effectiveChoice(s, choice);
   const bySeat = c.stackSource === 'settings' ? s.stacks!.slice() : Array<number>(s.tableSize).fill(c.uniformBb);
   const n = bySeat.length;
-  const b = Number.isInteger(s.buttonSeat) && s.buttonSeat >= 1 && s.buttonSeat <= n ? s.buttonSeat - 1 : 0;
-  const order = seatOrder(n, b);
+  const order = settingsSeatOrder(s, n);
   const game: MultiGame = { stacks: order.map((i) => bySeat[i]), ante: { ...s.ante }, mode: c.mode };
   let others = 0;
   let groups = 0;
@@ -751,7 +756,9 @@ export function gameFromSettings(s: TournamentSettings, choice: PfChoice): Setti
   if (c.pko && hasBounty(s.eventType) && s.bounty) {
     const { share, progressive } = s.bounty;
     const buyIn = c.mode === 'icm' ? 1 / poolBuyIns(s.fieldSize, share) : bbPerBuyIn(s, share);
-    game.bounty = { units: order.map((i) => s.bounties?.[i] ?? 1), share, progressive, buyIn };
+    // Missing per-seat bounties: the stage's mean bounty (B-61), not 1 (mid ≈ 1.41×, final table ≈ 11×).
+    const dflt = defaultBountyUnits(s);
+    game.bounty = { units: order.map((i) => s.bounties?.[i] ?? dflt), share, progressive, buyIn };
   }
   errors.push(...multiGameErrors(game));
   return { game, seats: order.map((i) => i + 1), others, fieldGroups: groups, realisticGroups: realistic, errors };
