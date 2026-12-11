@@ -228,12 +228,12 @@ export function actionLabel(kind: PreflopNodeKind, a: PfAction, size?: number): 
   return size !== undefined && size > 0 && (a === 'raise' || a === 'allin') ? `${name} ${fmtBb(size)}bb` : name;
 }
 
-/** "BTN open (RFI) — 25bb — chipEV" / "BB vs BTN open 2bb — 25bb — chipEV" / "BB vs BTN all-in — 25bb — chipEV". */
+/** "BTN open (RFI) — 25bb — chipEV" / "BB vs BTN open 2bb — 25bb — chipEV" / "BB vs BTN shove — 25bb — chipEV". */
 export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'>): string {
   const { node, labels } = r;
   const tail = `— ${fmtBb(r.stackBb)}bb — chipEV`;
   if (node.kind === 'rfi') return `${labels[node.hero]} open (RFI) ${tail}`;
-  const what = node.kind === 'vsRaise' ? `open ${fmtBb(r.openSize)}bb` : 'all-in';
+  const what = node.kind === 'vsRaise' ? `open ${fmtBb(r.openSize)}bb` : 'shove';
   return `${labels[node.hero]} vs ${labels[node.opener]} ${what} ${tail}`;
 }
 

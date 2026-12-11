@@ -24,18 +24,18 @@ export function RangesTab({ user }: { user: User | null }) {
         <p className="muted small">Range giải đấu có sẵn: Study → Preflop 15–60bb và Push/Fold → Nash chart.</p>
       </div>
       <div className="panel">
-        <h3>Brush</h3>
+        <h3>Cọ tô</h3>
         <div className="row">
           {[1, 0.75, 0.5, 0.25, 0].map((b) => (
             <button key={b} className={b === brush ? 'active' : ''} onClick={() => setBrush(b)}>{b * 100}%</button>
           ))}
         </div>
-        <h3>Import / Export</h3>
+        <h3>Range dạng text</h3>
         <textarea rows={5} value={text} placeholder="22+, A2s+, KTs+, AJo+, A5o:0.5" onChange={(e) => setText(e.target.value)} />
         <div className="row">
-          <button onClick={() => { try { setRange(parseRange(text)); setErr(''); } catch (e) { setErr((e as Error).message); } }}>Import</button>
-          <button onClick={() => setText(rangeToString(range))}>Export</button>
-          <button onClick={() => setRange(emptyRange())}>Clear</button>
+          <button onClick={() => { try { setRange(parseRange(text)); setErr(''); } catch (e) { setErr((e as Error).message); } }}>Text → lưới</button>
+          <button onClick={() => setText(rangeToString(range))}>Lưới → text</button>
+          <button onClick={() => setRange(emptyRange())}>Xoá lưới</button>
         </div>
         {err && <p className="error">{err}</p>}
         <h3>Range đã lưu</h3>

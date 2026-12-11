@@ -139,7 +139,7 @@ describe('levels 3–4', () => {
     expect(MAX_LEVEL).toBe(4);
     expect(LEVEL_NAME[3]).toBe('Cấp 3 — Nâng cao');
     expect(LEVEL_NAME[4]).toBe('Cấp 4 — Chuyên gia');
-    expect(levelDesc(3, ['open', 'call'])).toBe('tay sát ngưỡng, cả call, RNG');
+    expect(levelDesc(3, ['open', 'call'])).toBe('tay sát ngưỡng, cả open shove và gặp shove, RNG');
     expect(levelDesc(4, ['open'])).toBe(`tay sát ngưỡng, chỉ open shove, RNG, timebank ${LEVEL4_TIMEBANK_S} s`);
   });
   it('modes: Cấp 1–2 none, Cấp 3 RNG, Cấp 4 RNG + 10 s (QA T-B P-8); Tự chọn = the independent toggles', () => {

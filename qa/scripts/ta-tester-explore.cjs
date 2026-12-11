@@ -84,7 +84,7 @@ const openPastReport = async (page) => {
   await startDrill(page);
   await answer(page);
   let banner = await page.locator('.dr-level-banner').textContent().catch(() => '');
-  rec('S1 promotion banner (role=status) on the 30th answer', banner === 'Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn và có cả call vs shove.', banner);
+  rec('S1 promotion banner (role=status) on the 30th answer', banner === 'Lên Cấp 2 — Trung bình: tay sát ngưỡng hơn và có cả tình huống gặp shove.', banner);
   rec('S1 select shows Cấp 2, window cleared', (await page.getByLabel('Độ khó').inputValue()) === '2' && /Cấp 2 · 0\/30/.test(await session(page)), await session(page));
   let ls = await lvState(page);
   rec('S1 stored state level 2, window []', ls.level === 2 && ls.window.length === 0, JSON.stringify(ls));

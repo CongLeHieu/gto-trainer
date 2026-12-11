@@ -45,7 +45,7 @@ export const DRILL_STAGE_LABELS: Record<DrillStage, string> = {
   early: 'Đầu giải (early)', bubble: 'Bubble', itm: 'ITM (vừa vào tiền)', finalTable: 'Bàn cuối (final table)',
 };
 export type DrillNodeType = 'open' | 'call';
-export const NODE_LABELS: Record<DrillNodeType, string> = { open: 'Open shove (được fold tới)', call: 'Call vs shove' };
+export const NODE_LABELS: Record<DrillNodeType, string> = { open: 'Open shove (được fold tới)', call: 'Gặp shove (call / fold)' };
 /** EV model: auto = chipEV early, ICM from the bubble on. */
 export type DrillModel = 'auto' | 'chipEV' | 'icm';
 /** Stacks: everyone the same random depth, or a random depth per seat. */

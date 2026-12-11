@@ -7,7 +7,7 @@ const rec = (name, pass, detail = '') => {
   results.push({ name, pass, detail });
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + String(detail).slice(0, 220) : ''}`);
 };
-const TAB = 'Push/Fold 8–9 người';
+const TAB = 'Push/Fold';
 async function newPage(browser, opts = {}) {
   const ctx = await browser.newContext(opts);
   const page = await ctx.newPage();
@@ -22,7 +22,7 @@ const openChart = async (page) => {
   await page.getByRole('button', { name: 'Nash chart', exact: true }).click();
   await page.getByLabel('Số người ở bàn').waitFor({ timeout: 30000 });
 };
-const openers = (page) => page.locator('[role=group][aria-label^="Vị trí shove"], [role=group][aria-label^="Call vs"]').getByRole('button');
+const openers = (page) => page.locator('[role=group][aria-label^="Vị trí shove"], [role=group][aria-label="Người shove"]').getByRole('button');
 const computeBtn = (page) => page.getByRole('button', { name: /^(Tính chart|Đang tính)/ });
 async function settings(page, fn) {
   await page.locator('button.settings-btn').click();
@@ -51,14 +51,14 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
       for (const ante of ['none:0', 'bb:1', 'classic:0.125']) {
         await page.getByLabel('Ante').selectOption(ante);
         await page.waitForSelector('.nc-grid');
-        for (const kind of ['Shove khi được fold tới', 'Call vs shove']) {
+        for (const kind of ['Open shove (được fold tới)', 'Gặp shove (call / fold)']) {
           await page.getByLabel(kind).check();
           const no = await openers(page).count();
           for (let k = 0; k < no; k++) {
             await openers(page).nth(k).click();
-            const callers = kind === 'Call vs shove' ? await page.getByLabel('Người call').locator('option').count() : 1;
+            const callers = kind === 'Gặp shove (call / fold)' ? await page.getByLabel('Người call').locator('option').count() : 1;
             for (let c = 0; c < callers; c++) {
-              if (kind === 'Call vs shove') await page.getByLabel('Người call').selectOption({ index: c });
+              if (kind === 'Gặp shove (call / fold)') await page.getByLabel('Người call').selectOption({ index: c });
               views++;
               const d = await page.evaluate(() => ({
                 vals: [...document.querySelectorAll('.nc-grid .nc-val')].map((e) => e.textContent),
@@ -72,7 +72,7 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
             }
           }
         }
-        await page.getByLabel('Shove khi được fold tới').check();
+        await page.getByLabel('Open shove (được fold tới)').check();
       }
     }
     rec('no "20+*" cell / "20–20+" range in any shipped setup, opener, caller', bad.length === 0, `${views} views; ${bad.slice(0, 3).join('; ')}`);

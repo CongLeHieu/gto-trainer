@@ -252,7 +252,7 @@ store. The existing deep-stack warning of the push/fold view (> 20bb) gets a but
   "Thiết lập giải" button (existing drawer).
 - Stack: slider 15–60 step 1 ("Stack mỗi người: **25 bb**") + quick buttons 15 / 20 / 25 / 30 / 40 / 50 / 60.
   Debounced auto-solve like the push/fold Study.
-- Node (radio group "Tình huống"): **Mở bài (RFI)** · **Gặp open raise** · **Gặp open all-in**.
+- Node (radio group "Tình huống"): **Mở bài (RFI)** · **Gặp open raise** · **Gặp open shove** (was "Gặp open all-in", then "Gặp shove"; QA FIX-3 P-3).
 - "Vị trí hero" select; for facing nodes also "Người open" (positions before the hero). Default hero = the settings'
   hero position (BTN if not at the table); default node RFI; default stack 25bb; facing default opener = the position
   just before the hero (BB: BTN).
@@ -274,7 +274,7 @@ the controls).
 - Footer: "Exploitability 0.0015 bb / lượt tới {OPENER} · 640 vòng lặp · 2.1 s" (+ "chưa đạt mục tiêu 0.002 bb" when
   the cap stopped it).
 - Rare node: facing raise / all-in when the opener's raise / jam frequency is < 0.1% of hands: grid hidden, message
-  "{OPENER} gần như không open raise ở {S}bb ({p}% tay) — tình huống hiếm. Thử Gặp open all-in hoặc stack sâu hơn."
+  "{OPENER} gần như không open raise ở {S}bb ({p}% tay) — tình huống hiếm. Thử "Gặp open shove" hoặc stack sâu hơn."
 
 ### 4.5 15–20bb vs the push/fold Study
 At S ≤ 20 the preflop view shows the extra note "Ở {S}bb 3-bet nhỏ chỉ có khi ≤ 1/3 stack; phần all-in / fold được giải
@@ -287,7 +287,7 @@ is not shown there (QA P3-1a R-7 / T-5). The preflop view adds what push/fold ca
 - Title `h3.pf-title`: "{HERO} open (RFI) — {S}bb — chipEV" (node "Open (RFI)", as the Trainer; was "mở bài", QA P-8), "{HERO} vs {OPENER} open {o}bb — {S}bb — chipEV",
   "{HERO} vs {OPENER} all-in — {S}bb — chipEV", followed by the badge `.pf-approx` "xấp xỉ" (tooltip: first sentence
   of the panel below).
-- Collapsible panel "Vì sao xấp xỉ?" (open the first time, state remembered in the module store; QA P3-1a P-2 / P-3 /
+- Collapsible panel "Vì sao xấp xỉ?", placed above the results so the disclosure is on the first screen (QA FIX-3 P-1) (open the first time, state remembered in the module store; QA P3-1a P-2 / P-3 /
   P-4 wording): "Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” (tay
   đang dẫn nhận nhiều hơn equity, tay yếu nhận ít hơn — tay rác thường chỉ hiện thực hoá ~40–60% equity), cộng lợi thế
   vị trí (IP ×1.05, OOP ×0.88, ±2–4% theo đôi / đồng chất / khác chất). Hiệu ứng đầy đủ khi SPR ≥ 3, giảm dần về

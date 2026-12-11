@@ -108,7 +108,7 @@ describe('B-69 edge: heads-up hero labels', () => {
       return settingsHeroLabel(x, studyGames(x, choice(patch), 'none'));
     };
     const labels = [label(1), label(2), label(1, { action: 'call' }), label(2, { action: 'call' })];
-    expect(labels.filter((l) => l.includes('BB không open-shove'))).toHaveLength(1);
+    expect(labels.filter((l) => l.includes('BB không open shove'))).toHaveLength(1);
     expect(labels.filter((l) => l.includes('SB không gặp shove'))).toHaveLength(1);
     // A label without an arrow never carries a reason.
     for (const l of labels) if (!l.includes('→')) expect(l).not.toMatch(/không/);

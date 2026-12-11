@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const BASE = process.argv[2] || 'http://localhost:4175/';
 const AUTH = process.argv[3] || '';
 const ONLY = (process.argv[4] || '').split(',').filter(Boolean);
-const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'];
+const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM'];
 const results = [];
 const rec = (name, pass, detail = '') => {
   results.push({ name, pass: !!pass });
@@ -164,8 +164,8 @@ async function ranges(browser) {
   const { ctx, page, errs } = await newPage(browser, vp(1280));
   await tab(page, 'Ranges');
   const ta = page.locator('textarea');
-  const imp = page.getByRole('button', { name: 'Import' });
-  const exp = page.getByRole('button', { name: 'Export' });
+  const imp = page.getByRole('button', { name: 'Text → lưới', exact: true });
+  const exp = page.getByRole('button', { name: 'Lưới → text', exact: true });
   const err = () => page.locator('.error').count().then((c) => (c ? page.locator('.error').first().textContent() : ''));
   const pct = () => page.locator('p.muted.small').first().textContent().then((t) => t.split('%')[0]);
   await ta.fill('AA:0.004, KK:0.00004, QQ:0.0049, JJ:0.005, TT:0.25, 99:0.996, 88:0.0001, 77:0.00005');
@@ -252,7 +252,7 @@ async function workerCrash(browser) {
 async function storedShipped(browser) {
   // 1. compute a non-shipped chart (6-max? use defaults n = 8, BB ante 0.5bb) to obtain a valid stored file
   const { ctx, page, errs } = await newPage(browser, vp(1280));
-  await tab(page, 'Push/Fold 8–9 người');
+  await tab(page, 'Push/Fold');
   await page.getByRole('button', { name: 'Nash chart', exact: true }).click();
   await page.getByLabel('Số người ở bàn').waitFor({ timeout: 30000 });
   await page.waitForSelector('.nc-grid', { timeout: 30000 });
@@ -286,7 +286,7 @@ async function storedShipped(browser) {
   const forged = { ...nonShipped.file, chart: { ...nonShipped.file.chart, ante: { type: aType, amount: +aAmt } } };
   const list = JSON.stringify([{ key: shippedKey, file: forged }]);
   const { ctx: c2, page: p2, errs: e2 } = await newPage(browser, vp(1280), BASE, `localStorage.setItem('gto.nashCharts.v2', ${JSON.stringify(list)})`);
-  await tab(p2, 'Push/Fold 8–9 người');
+  await tab(p2, 'Push/Fold');
   await p2.getByRole('button', { name: 'Nash chart', exact: true }).click();
   await p2.waitForSelector('.nc-grid', { timeout: 30000 });
   await p2.waitForTimeout(500);
@@ -309,15 +309,15 @@ async function preflopDefaults(browser) {
     await d.getByRole('button', { name: 'Lưu' }).click();
     await d.waitFor({ state: 'detached' });
     await tab(page, 'Study');
-    await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+    await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
     const idle = () => page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]') && document.querySelector('.pfs-results'), null, { timeout: 120000 });
     await page.waitForFunction(() => document.querySelectorAll('.pf-grid .pf-cell').length === 169, null, { timeout: 30000 });
     await idle();
     const row = { seat };
-    for (const [k, radio] of [['rfi', null], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp open all-in']]) {
+    for (const [k, radio] of [['rfi', null], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp open shove']]) {
       if (radio) {
-        await page.getByRole('radio', { name: radio }).check();
-        const re = k === 'vsRaise' ? ' vs .* open ' : ' vs .* all-in';
+        await page.getByRole('radio', { name: radio, exact: true }).check();
+        const re = k === 'vsRaise' ? ' vs .* open ' : ' vs .* shove';
         await page.waitForFunction((r) => new RegExp(r).test(document.querySelector('h3.pf-title')?.textContent || ''), re, { timeout: 120000 });
         await idle();
         await page.waitForFunction(() => !document.querySelector('.pfs-results .warn'), null, { timeout: 120000 }).catch(() => {});

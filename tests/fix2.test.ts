@@ -112,7 +112,7 @@ describe('B-69: settingsHeroLabel says why the hero moved', () => {
       const x = { ...s, heroSeat };
       return settingsHeroLabel(x, studyGames(x, choice(patch), 'none'));
     };
-    expect(label(3, {})).toBe('ghế 3: BB → SB (BB không open-shove)');
+    expect(label(3, {})).toBe('ghế 3: BB → SB (BB không open shove)');
     expect(label(4, { action: 'call' })).toBe('ghế 4: UTG → UTG+1 (UTG không gặp shove)');
     expect(label(1, {})).toBe('ghế 1: BTN');
     // Manual hero: no arrow.
@@ -124,13 +124,13 @@ describe('B-69: settingsHeroLabel says why the hero moved', () => {
       const x = { ...s, heroSeat };
       return settingsHeroLabel(x, studyGames(x, choice({ stackSource: 'settings', ...patch }), 'none'));
     };
-    expect(label(3, {})).toBe('ghế 3: BB → SB (BB không open-shove)');
+    expect(label(3, {})).toBe('ghế 3: BB → SB (BB không open shove)');
     expect(label(1, { action: 'call' })).toBe('ghế 1: BTN → SB (BTN không gặp shove)');
   });
   it('dogfood U-16: hero seat = BB with the SB at 28bb and the BB at 8bb → SB shove, effective 8bb', () => {
     const s: TournamentSettings = { ...sitePreset('gg'), buttonSeat: 1, heroSeat: 3, stacks: [30, 28, 8, 30, 30, 30, 30, 30] };
     const sp = studyGames(s, choice({ stackSource: 'settings' }), 'none');
-    expect(settingsHeroLabel(s, sp)).toBe('ghế 3: BB → SB (BB không open-shove)');
+    expect(settingsHeroLabel(s, sp)).toBe('ghế 3: BB → SB (BB không open shove)');
     const stacks = sp.games[0].game.stacks;
     expect(titleStack(stacks, sp.node, true)).toBe('hiệu dụng 8bb (hero 28bb)');
   });

@@ -13,7 +13,7 @@ const rec = (name, pass, detail = '') => {
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`);
 };
 const info = (...a) => console.log('INFO ', ...a);
-const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'];
+const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM'];
 const ALL_SEATED = /ICM không áp dụng: mọi người còn lại \((\d+)\) đều có ghế \((\d+)\) — mọi hành động có cùng \$EV\./;
 const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field")][normalize-space(text()[1])="${label}"]`).locator('select,input,textarea').first();
 
@@ -59,11 +59,11 @@ const hits = async (page, re) => page.evaluate((src) => {
       await page.waitForTimeout(500);
       if (t === 'Study') {
         await scan('Study push/fold');
-        await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+        await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
         await page.waitForTimeout(1500);
         await scan('Study preflop');
         await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
-      } else if (t === 'Push/Fold 8–9 người') {
+      } else if (t === 'Push/Fold') {
         for (const v of ['Nhiều người (theo thiết lập giải)', 'Heads-up (HU)', 'Nash chart']) {
           await page.getByRole('button', { name: v, exact: true }).click();
           await page.waitForTimeout(500);
@@ -103,20 +103,20 @@ const hits = async (page, re) => page.evaluate((src) => {
     const after72 = await pct();
     await page.getByRole('button', { name: '50%', exact: true }).click();
     await page.locator('.cell', { hasText: /^AKs$/ }).click();
-    await page.getByRole('button', { name: 'Export' }).click();
+    await page.getByRole('button', { name: 'Lưới → text', exact: true }).click();
     const exp = await page.locator('textarea').inputValue();
     rec('B: paint 72o 100% + AKs 50% → Export', after72 > 0 && /72o/.test(exp) && /AKs:0\.5/.test(exp), `${after72}% "${exp}"`);
     const before = await pct();
-    await page.getByRole('button', { name: 'Clear' }).click();
+    await page.getByRole('button', { name: 'Xoá lưới', exact: true }).click();
     const cleared = await pct();
-    await page.getByRole('button', { name: 'Import' }).click();
+    await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
     rec('B: Clear → 0%, Import of the export restores it', cleared === 0 && (await pct()) === before, `${cleared} → ${await pct()} (want ${before})`);
     await page.locator('textarea').fill('ZZ+, A1s');
-    await page.getByRole('button', { name: 'Import' }).click();
+    await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
     const err = await page.locator('p.error').textContent().catch(() => '');
     rec('B: invalid import shows an error, range unchanged', err.length > 0 && (await pct()) === before, err);
     await page.locator('textarea').fill('');
-    await page.getByRole('button', { name: 'Import' }).click();
+    await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
     info('empty import →', await pct(), (await page.locator('p.error').textContent().catch(() => '')) || '(no error)');
     rec('B: signed out → "Đăng nhập để lưu range vào database.", no Lưu button / name input',
       (await page.getByText('Đăng nhập để lưu range vào database.').count()) === 1 && (await page.getByPlaceholder('Tên range').count()) === 0);
@@ -183,7 +183,7 @@ const hits = async (page, re) => page.evaluate((src) => {
     rec(`C: all-seated message consistent in drawer / Study / ICM tab / drill (${checked} settings, ${seatedCases} all-seated)`, bad.length === 0 && seatedCases > 0, bad.join(' | '));
     // Study preflop view under all-seated settings: informational.
     await tab(page, 'Study');
-    await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+    await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
     await page.waitForTimeout(1500);
     info('Study preflop under all-seated:', (await hits(page, /ICM không áp dụng|ICM/)).slice(0, 3).join(' | '));
     await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
@@ -251,7 +251,7 @@ const hits = async (page, re) => page.evaluate((src) => {
     await tab(page, 'Study');
     await page.waitForSelector('.study-spot');
     await page.getByRole('radio', { name: /Stack từng ghế \(thiết lập giải\)/ }).check();
-    await page.getByRole('radio', { name: /Facing shove/ }).check();
+    await page.getByRole('radio', { name: /Gặp shove/ }).check();
     await page.getByLabel('Vị trí hero').selectOption('settings');
     await page.waitForTimeout(800);
     const opt = await page.getByLabel('Vị trí hero').locator('option[value=settings]').textContent();
@@ -412,7 +412,7 @@ const hits = async (page, re) => page.evaluate((src) => {
       await page.waitForTimeout(600);
       const w = await page.evaluate(() => document.documentElement.scrollWidth);
       if (w > 392) over.push(`${t}: ${w}px`);
-      if (t === 'Push/Fold 8–9 người') {
+      if (t === 'Push/Fold') {
         for (const v of ['Nhiều người (theo thiết lập giải)', 'Heads-up (HU)']) {
           await page.getByRole('button', { name: v, exact: true }).click();
           await page.waitForTimeout(400);

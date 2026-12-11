@@ -1,5 +1,4 @@
 /* Preflop Study (B-42): loaded with the PreflopStudy chunk only. */
-.pf-approx { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 2px; background: #3a2f12; color: #e0b040; border: 1px solid #e0b040; cursor: help; }
 .pfs-results .pf-title { margin: 4px 0 8px; }
 /* B-43: grid vs on-demand badge — neutral (not "better", only faster); a fixed width so the title does not shift when
    its text changes (QA P3-1b T-7). */

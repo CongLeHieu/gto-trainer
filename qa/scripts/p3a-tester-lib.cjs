@@ -46,7 +46,7 @@ async function setSettings(page, o) {
 
 async function gotoPreflop(page) {
   await page.locator('nav button', { hasText: 'Study' }).click();
-  await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+  await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
   await page.locator('.pfs-spot').waitFor({ timeout: 30000 });
 }
 

@@ -39,10 +39,10 @@ const { rec, info } = L;
   if (await page.getByRole('button', { name: 'Huỷ' }).count()) {
     await page.getByRole('button', { name: 'Huỷ' }).click();
     await page.waitForTimeout(100);
-    const solveBtn = await page.getByRole('button', { name: 'Solve', exact: true }).count();
+    const solveBtn = await page.getByRole('button', { name: 'Giải', exact: true }).count();
     rec('after Huỷ on a displayed, already-solved spot: no Solve button', solveBtn === 0, `Solve buttons ${solveBtn}, title ${await L.title(page)}, stale ${await page.locator('.pfs-results > .warn').count()}`);
     await hero('UTG'); await page.waitForTimeout(300);
-    info('back to UTG 50 after that Huỷ', `${await L.title(page)} | status "${await L.text(page, '.pfs-spot [role=status]')}" | Solve ${await page.getByRole('button', { name: 'Solve', exact: true }).count()} | stale ${await L.text(page, '.pfs-results > .warn')}`);
+    info('back to UTG 50 after that Huỷ', `${await L.title(page)} | status "${await L.text(page, '.pfs-spot [role=status]')}" | Solve ${await page.getByRole('button', { name: 'Giải', exact: true }).count()} | stale ${await L.text(page, '.pfs-results > .warn')}`);
   }
   await L.finish(browser);
 })().catch((e) => { console.error('SCRIPT ERROR', e); process.exit(2); });

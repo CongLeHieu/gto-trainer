@@ -6,546 +6,223 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 ## Next
 
-_FIX-2 shipped in PR #33; its spec stays below until the FIX-3 spec replaces it._
+_FIX-3 shipped in PR #35; its spec stays below until the next package spec replaces it._
 
-### Package FIX-2 (fix/backlog-bugs-2): last bug / polish package + B-67 cash removal
+### Package FIX-3 (fix/copy-pass): B-71, the copy pass
 
-**Why now.** FIX-1 (PR #31) and "Bàn của tôi" (PR #32) shipped. FIX-2 takes every remaining bug / polish item that
-shared files with B-58, plus the user's B-67 decision: **delete the cash content entirely**. After FIX-2 and FIX-3 no
-open bug / polish / chore item remains, except the ones folded into feature packages (B-22, B-24, B-25, B-32, B-72).
+**Why now.** FIX-2 shipped in PR #33 and removed the cash content (B-67), so the copy is now tournament-only. Dogfood D-7
+found the same concept under three or four names ("Facing shove", "Call vs shove", "Gặp open all-in", "vs shove từ"),
+an English "Solve" button next to Vietnamese labels, a session report that says "bỏ (fold) → tất tay (shove)" while
+the drill says "fold / shove", several "xấp xỉ" labels in one view, and a tab named "Push/Fold 8–9 người" that also
+serves 6-max, 7-max and HU tables. This package is copy only. No poker maths, no state, no layout and no behaviour
+changes.
 
-**User story.** As a tournament player, I only see tournament content (no "cash, cũ" mode, no 6-max 100bb presets),
-and the remaining rough edges (stale payout tables, misleading Study titles, satellite spots where nothing is at stake,
-ICM rows that contradict each other, a "heavy mistake" that lost 0.00bb) are gone.
+#### User story
+As a tournament player studying push/fold and preflop spots, I want each spot type, action and button to have one
+Vietnamese name across Trainer, Study and Push/Fold, so I can carry what I learn in one tab to the others without
+working out whether "Facing shove", "Call vs shove" and "Gặp open all-in" are the same spot.
 
-**Split.** B-71 (copy pass, "Solve" → Vietnamese, one term per concept, ≈ 80 selector hits in 15 QA scripts + bench)
-does **not** fit: FIX-2 is already ≈ 1,000 authored lines plus ≈ 690 deleted lines (table at the end). B-71 becomes
-**FIX-3**, right after FIX-2 (outline at the end of this section).
+#### Glossary (binding; one term per concept)
+Rule of thumb: spot types and buttons get Vietnamese names. Poker action verbs stay as the English poker terms the
+drill already uses: **shove / call / fold** (lowercase in sentences, capitalised on buttons and table headers).
+"all-in" is kept only as a noun ("equity all-in", "thua all-in", "all-in 2 người") and as the size name "All-in" in
+the Preflop 15–60bb action legend, where it covers 3-bet and 4-bet jams too.
 
-**Scope (each item below has approach, files, AC and tests).**
-
-| Item | One-line approach |
-|---|---|
-| B-67 | Delete the RFI drill, the cash presets, `lib/presets.ts`, the RFI-only helpers and the cash copy; keep DB rows |
-| B-16 | Clearing a non-empty payout paste box is an error that blocks Save |
-| B-17 | Payout preview shows `<0.01%` for a positive share below 0.005% |
-| B-20 | One `allSeated(s)` rule; Study / ICM / drawer say "ICM không áp dụng" for a satellite where everyone left has a seat |
-| B-23 | Verified against B-60: the random satellite bubble is fine; block the remaining degenerate cases (ITM / FT stages, table mode) |
-| B-21 | Study title shows the effective stack (hero stack in brackets) with per-seat stacks |
-| B-69 | "Theo thiết lập" label says why the hero moved ("BB không open-shove") |
-| B-64 | ICM tab: merged field groups are one row "(gộp, xấp xỉ)"; displayed $EV non-decreasing in stack |
-| B-65(b) | RNG rule before the answer is worded conditionally (does not claim the hand is mixed) |
-| B-65(c) + T-5 | A timeout with loss ≤ EV_TIE_BB is not a "lỗi nặng nhất"; tb-tester asserts on the record, not on luck |
-| B-74(b) | Placeholder grids on Push/Fold multi + HU, empty-history CTA, locked-toggle explanation |
-| B-10 | `tsconfig.tests.json` + `typecheck:tests` in CI; fix the 54 current errors |
-| QA-1 | `b2-verify.cjs` reads the field size robustly (no `fill("NaN")`) |
-| QA-2 | `b2-tester.cjs` blocks only the worker's ICM chunk |
-| B-58 perf F-3 | Lazy `lib/drillTable` import in DrillRun |
-
-**Deferred polish: what is in and what is not.**
-- **In:** B-58 perf F-3 (≈ 10 lines); P3-1b tester T-5 (with B-65(c)).
-- **Perf engineer in the FIX-2 QA perf round, bench only, no developer lines:**
-  - B-58 perf F-7: `app.drill.satellite.next`, budget 500 ms.
-  - B-58 perf F-8 / P3-1b perf F-6: record the load average with each run; add an allocation-heavy second control; app
-    `RUNS` 3 → 5.
-- **Out, moved:**
-  - B-58 reviewer R-5 (rotation cache loss on abort) → B-25. Cooperative cancel is the same worker code.
-  - UX-1 "long first summary" → B-66.
-  - UX-1 "`--good` = `--accent`" → B-73.
-  - FIX-1 R-4 (live region mounted already filled) → B-72 (needs a screen-reader check).
-  - UX-1 "RFI Raise colour": closed by B-67.
-- **Not changed:** FIX-1 T-5 (`[0.995, 0.999)` exports as `:1.00`). It predates FIX-1, and the FIX-1 spec kept it
-  on purpose.
-
-#### B-67: delete the cash content
-
-**Decision (user, 2026-12-11).**
-- Delete; no "Chế độ cũ" disclosure.
-- No schema change: `drill_results` and the `drill_stats` view stay in `supabase/schema.sql`, untouched (not even
-  comments) with their rows. The app only stops reading and writing them.
-
-**Approach.**
-- The Trainer tab is the tournament drill only.
-- Ranges is a range editor with no presets.
-- Remove the dead code in `lib/` and the tests and QA steps that exist only for it.
-
-**Files.**
-- **Source:**
-  - `src/components/TrainerTab.tsx`: reduced to the lazy `DrillTab` wrapper, no mode group, no `moduleStore`. Inlining
-    it into `App.tsx` is also fine.
-  - `src/components/RangesTab.tsx`.
-  - `src/lib/presets.ts`: **deleted**.
-  - `src/lib/trainer.ts`: keep `isNearBoundary`, `Dealt`, `dealWeighted`; delete `boundaryClasses`, `HARD_SHARE`,
-    `dealCards`, `Verdict`, `Grade`, `grade`.
-  - `src/lib/db.ts`: delete `DrillResult`, `saveDrill`, `drillStats`.
-  - `src/components/SolverTab.tsx`: HU copy.
-- **Docs:** `README.md` (Trainer row, the "Range preset RFI" note, the `presets.ts` layout line) and
-  `docs/DESIGN-TOKENS.md` (`--act-raise` row: "Ranges tab (RangeGrid default)").
-
-**Acceptance criteria.**
-1. **Trainer.**
-   - The Trainer tab renders the drill directly.
-   - No button "Preflop RFI (cash, cũ)" or "Drill giải đấu (push/fold)", and no `[aria-label="Chế độ luyện tập"]` group.
-   - The `R` key does nothing on any tab (the drill uses S / C / F).
-   - The drill keeps everything else: h2 "Drill giải đấu…", Cấp 1 default, Bắt đầu drill.
-2. **Ranges.**
-   - No "{pos} RFI" buttons.
-   - The editor starts with an empty range (`0.0% combos`).
-   - Brush, paint, Import / Export / Clear and saved ranges are unchanged.
-   - The footnote drops the 6-max 100bb / open-size text. It reads `{x}% combos · kéo chuột để tô với tần suất brush.`
-     plus a muted hint: `Range giải đấu có sẵn: Study → Preflop 15–60bb và Push/Fold → Nash chart.`
-   - A one-click import of those ranges is B-81, not here.
-3. **HU push/fold copy.**
-   - The SolverTab HU paragraph no longer contains "không có ante".
-   - New text: `Heads-up cuối giải, chỉ có blind (SB all-in hoặc fold, BB call hoặc fold) — mô hình tham khảo; bàn có
-     ante, ICM hoặc PKO: dùng "Nhiều người (theo thiết lập giải)".` The rest of the paragraph (matrix, iterations,
-     ≤ 20bb warning) is unchanged.
-   - The "Heads-up (HU)" button label is unchanged (QA selectors).
-4. **No cash copy left.** On every tab at default settings, with the drawer closed, `document.body.innerText` matches
-   none of `/(?<!min-)cash/i`, `/100bb/`, `/6-max 100/`, `/không có ante/`.
-5. **Dead code.**
-   - `grep -rn "presets'" src tests` is empty.
-   - `saveDrill`, `drillStats()` (the db one), `dealCards`, `grade(` and `RFI_RANGES` appear nowhere in `src/` or
-     `tests/`.
-   - `npx tsc -p .` passes.
-6. **DB.** `git diff origin/main -- supabase/` is empty. Existing `drill_results` rows are neither read nor written
-   (no `from('drill_results')` / `from('drill_stats')` in `src/`).
-7. **Bundles.** `bundle.index.js` drops by ≥ 6.5 KB raw / ≥ 2.3 KB gz against main (189.09 / 63.81 KB measured
-   2026-12-11). See Budgets.
-
-**Tests (deliberate removals; list each in the QA report).**
-
-| File | Removed | Kept / rewritten |
+| Concept | Term (exact) | Current variants found (file:line) |
 |---|---|---|
-| `tests/round1-fixes.test.ts` | "P-9 CO preset Q7s", "P-8 preset sizes", "preset ranges widen with position", the `grade` / `dealCards` / `boundaryClasses` cases of "P-10" and the `OPEN_SIZE` / `boundaryClasses` memo cases of "simplify" | `isNearBoundary` cases on an inline test range (`parseRange` of a literal string in the test) |
-| `tests/verify-round1.test.ts` | the `grade` / `dealCards` / `boundaryClasses` cases of "trainer grading and dealing edges" | the `isNearBoundary` grid-corner cases |
-| `tests/core.test.ts` | "preset sizes look sane" | — |
-| `tests/edge.test.ts` | "presets text parses", preset round-trip | Round trip of the 5 former preset strings, moved to `tests/fixtures/rangeStrings.ts` as parser fixtures (comment: "former cash presets, parser fixtures only; not shown in the app") |
-| `tests/tb-edge.test.ts` | nothing (imports `dealWeighted`, kept) | — |
+| Spot: first in, everyone folded to hero, hero shoves or folds | **Open shove (được fold tới)** in selectors / filters / group tables; **Open shove** in prose | "Shove khi được fold tới" (NashChart.tsx:134); "Open shove (được fold tới)" (StudyTab.tsx:168, drill.ts:48, already correct); "open-shove" (study.ts:147) |
+| Spot: someone shoved, hero calls or folds | **Gặp shove (call / fold)** in selectors / filters / group tables; **gặp shove** in prose | "Facing shove (call / fold)" (StudyTab.tsx:169); "Call vs shove" (NashChart.tsx:135, drill.ts:48); "Gặp open all-in" (PreflopStudy.tsx:29, 275); "chỉ call vs shove", "có cả call vs shove" (drillLevel.ts:61, 79); "vs shove từ" (StudyTab.tsx:180); "gặp all-in (reshove)" (PreflopStudy.tsx:157); "call vs một vị trí all-in" (NashChart.tsx:111) |
+| Spot: someone open-raised (not all-in), hero acts | **Gặp open raise** | already used (PreflopStudy.tsx:29, 275); no variants |
+| Spot: first in at 15–60bb (preflop solver) | **Open (RFI)** | already used (PreflopStudy.tsx:29); no change |
+| Heading / title of a single node (compact poker shorthand, unchanged form) | "{pos} shove khi được fold tới", "{hero} call vs {opener} shove[ (người giữa đã fold)]", "{hero} vs {opener} open {x}bb", "{hero} vs {opener} shove" | NashChart.tsx:200 uses "{who} call khi {pos} all-in" → align to the Study form; preflopStudy.ts:236 "vs {opener} all-in" → "vs {opener} shove"; StudyTab.tsx:53–54, 467 and drillReport.ts:194–196 already use the canonical form |
+| Action verb "go all-in" in push/fold models | **shove** ("shove hoặc fold") | "all-in hoặc fold" (MultiPushFold.tsx:89, 229; NashChart.tsx:182; SolverTab.tsx:66; StudyTab.tsx:129, 198); "all-in / fold" (PreflopStudy.tsx:122); "Khi {X} all-in và" (MultiPushFold.tsx:215) |
+| Action words in the session report and the drill feedback | **shove / call / fold** (same words as the drill buttons S / C / F and the feedback line) | "tất tay (shove)", "theo (call)", "bỏ (fold)" (SessionReport.tsx:79); DrillFeedback.tsx, drillRng.ts and drillTimebank.ts already use shove / call / fold |
+| Button that starts a solve | **Giải** (busy state stays "Đang giải…") | "Solve" (MultiPushFold.tsx:118, SolverTab.tsx:73, StudyTab.tsx:120, PreflopStudy.tsx:145); "Bấm Solve" (MultiPushFold.tsx:165); default action "Solve" in error text (workerError.ts:13) |
+| Button that solves an off-grid stack (Preflop "Stack khác") | **Giải {S}bb** when a stack is entered; **Giải stack này** when none is entered (disabled) | "Giải" when none is entered (PreflopStudy.tsx:233). It would otherwise share the exact name "Giải" with the solve button above it |
+| Ranges text box buttons | **Text → lưới**, **Lưới → text**, **Xoá lưới**; heading **Range dạng text**; brush heading **Cọ tô** | "Import", "Export", "Clear", "Import / Export", "Brush" (RangesTab.tsx:27, 33, 36–38) |
+| Approximation disclosure | The word **xấp xỉ** appears **once per view**, in that view's assumptions block (heading or `<summary>`); canonical heading suffix "(xấp xỉ, không phải solver đầy đủ)" | see the "xấp xỉ" table below |
 
-**QA scripts (deliberate removals / rewrites; list each in the QA report).**
+Out of the glossary, by decision: preflop prose about "reshove", "3-bet jam", "4-bet jam" (PreflopStudy.tsx:157–158),
+drill messages "Bấm Thử lại" (DrillRun.tsx), "Effective stack (stack hiệu dụng)" (SolverTab.tsx:71; jargon is B-66),
+and every `title=` tooltip.
 
-| Script | Change |
-|---|---|
-| `qa/scripts/smoke.cjs` | **Remove:** the whole "Trainer: preflop RFI (old mode)" section (~70 lines, ~25 recs); the RFI button click at the end of the drill section; "drill: old RFI mode still offered"; the two Ranges preset recs and the `UTG RFI` click. **Add:** see "Smoke expectations" |
-| `qa/scripts/b1-tester.cjs` | The T-6 "shortcuts blocked while the drawer is open" check used the RFI "Phiên này" counter. Rewrite it on the drill: Bắt đầu drill → `.dr-spot` → open the drawer → `S` / `F` give no `.dr-feedback` → close → `F` answers |
-| `qa/scripts/b1-verify.cjs` | Same T-6 rewrite |
-| `qa/scripts/b1-verify-probe.cjs` | **Delete** (one-off B-1 probe; its paste-box step is covered by fix2-tester B-16) |
-| `qa/scripts/fixer-round1-ui.cjs` | **Delete** (round-1 RFI key checks only) |
-| `qa/scripts/b3-tester.cjs` | Remove "trainer counter untouched by R on push/fold tab" and the regression pass's `Raise (R)` / `BTN RFI` clicks (Ranges check = 169 cells only) |
-| `qa/scripts/b6-tester.cjs` | Remove the "Old RFI drill" block (RFI keys, "S does nothing in RFI", switching back to the drill) |
-| `qa/scripts/ux1-tester-explore.cjs` | Remove the two RFI blocks (RFI grid colour, RFI Raise colour / `(R)` hint). The Ranges colour check paints one cell first (the editor starts empty) |
-| `qa/scripts/pc-presets.ts` | **Delete** |
-| `qa/scripts/pc-misc.ts` | Remove the presets part; keep the matrix flip part |
+#### Tab names (decided)
+| Now | After FIX-3 | Why |
+|---|---|---|
+| Trainer, Study, Ranges, Equity, ICM | **unchanged** | Established study-tool terms; renaming would touch ≈ 150 nav selectors for no comprehension gain. Jargon review is B-66 |
+| Push/Fold 8–9 người | **Push/Fold** | The tab follows the settings' table size (2, 6, 7, 8 or 9 seats) and has an HU view, so "8–9 người" is wrong for most tables |
 
-#### B-16: clearing the payout paste box
+Bench budget ids do not change: `bench/app.bench.mjs` maps `PF_TAB` to the id `PushFoldSolver` (line 93).
 
-**Approach.**
-- `applyPaste('')` after the box held text sets `pasteMsg = { ok: false, text: 'Dán bảng trả thưởng hoặc chọn preset' }`.
-  It is listed in the errors, so Save is disabled.
-- An empty box that was never filled (the custom table started from a long current table) shows a muted hint, not an
-  error.
+#### "xấp xỉ": one disclosure per view (decided)
+| View | Keeps (the one disclosure) | Removes |
+|---|---|---|
+| Push/Fold → Nhiều người | h3 "Giả định của mô hình (xấp xỉ, không phải solver đầy đủ)" (MultiPushFold.tsx:227, unchanged) | nothing |
+| Push/Fold → Heads-up | intro sentence "Push/fold chỉ là mô hình xấp xỉ…" (SolverTab.tsx:68, unchanged) | nothing |
+| Push/Fold → Nash chart | h3 "Cách đọc và giả định (xấp xỉ, không phải solver đầy đủ)" (NashChart.tsx:176: add ", không phải solver đầy đủ") | nothing |
+| Study → Push/fold ≤ 20bb | h3 "Giả định (xấp xỉ, không phải solver đầy đủ)" (StudyTab.tsx:127, unchanged) | nothing |
+| Study → Preflop 15–60bb | `<details class="pfs-why">` summary "Vì sao xấp xỉ?" (PreflopStudy.tsx:152; it is open on the first visit, so it is visible) | the h2 badge (PreflopStudy.tsx:110), the title badge (PreflopStudy.tsx:271), "(xấp xỉ)" in the view toggle (StudyTab.tsx:58 → "Preflop 15–60bb"). Delete the now-unused `WHY` const (PreflopStudy.tsx:28) and the `.pf-approx` rule (preflop.css:2) |
+| Trainer → drill (both modes) | the grid caption "Lời giải Nash push/fold (một người call tối đa), xấp xỉ — không phải solver đầy đủ…" (DrillFeedback.tsx:75, unchanged) | ", xấp xỉ" in the "Bàn của tôi" plan (DrillTable.tsx:59 → "(mô hình push/fold)") |
 
-**Files.** `src/components/TournamentSettingsDrawer.tsx`.
+Exempt (data-dependent warnings or data labels, not a view's disclosure): the merged-field notes
+(MultiPushFold.tsx:172, StudyTab.tsx:302), the ICM tab's "xấp xỉ" status on merged computations (IcmTab.tsx:136–147,
+435), the site-preset labels and sentence in the settings drawer (TournamentSettingsDrawer.tsx:70, 183; QA B-1 P-8
+honest labelling), and the "Dữ liệu tính sẵn" tooltip (preflopStudy.ts:288).
 
-**Acceptance criteria.**
-1. Trả thưởng = custom → paste `1. 70%\n2. 30%` → clear the box. `.settings-errors` lists "Dán bảng trả thưởng hoặc
-   chọn preset", Lưu is disabled, and the preview still shows the last valid table.
-2. Paste a valid table again → the error goes and Lưu is enabled. Choosing a preset also clears the error.
-3. Custom started from a > 1,000-row table (box empty, never edited) → no error, and the muted hint reads
-   `Đang dùng bảng hiện tại ({n} giải) — dán bảng mới để thay.` Lưu stays enabled.
+#### Exact string changes (source)
+Line numbers are at `main` 089d547.
 
-#### B-17: tiny payout shares
+| # | File:line | Now | After |
+|---|---|---|---|
+| 1 | src/App.tsx:15, 64 | `'Push/Fold 8–9 người'` (both) | `'Push/Fold'` |
+| 2 | src/components/MultiPushFold.tsx:89 | "mỗi vị trí (UTG…SB) all-in hoặc fold" | "mỗi vị trí (UTG…SB) shove hoặc fold" |
+| 3 | src/components/MultiPushFold.tsx:118 | `'Solve'` | `'Giải'` |
+| 4 | src/components/MultiPushFold.tsx:165 | "Bấm Solve để giải lại." | `Bấm "Giải" để giải lại.` |
+| 5 | src/components/MultiPushFold.tsx:215 | "Khi {X} all-in và những người giữa" | "Khi {X} shove và những người giữa" |
+| 6 | src/components/MultiPushFold.tsx:229 | "Chỉ có all-in hoặc fold" | "Chỉ có shove hoặc fold" |
+| 7 | src/components/SolverTab.tsx:66 | "(SB all-in hoặc fold, BB call hoặc fold)" | "(SB shove hoặc fold, BB call hoặc fold)" |
+| 8 | src/components/SolverTab.tsx:73 | `'Solve'` | `'Giải'` |
+| 9 | src/components/NashChart.tsx:111 | "hoặc range call vs một vị trí all-in" | "hoặc range call khi gặp shove của một vị trí" |
+| 10 | src/components/NashChart.tsx:134 | "Shove khi được fold tới" | "Open shove (được fold tới)" |
+| 11 | src/components/NashChart.tsx:135 | "Call vs shove" | "Gặp shove (call / fold)" |
+| 12 | src/components/NashChart.tsx:176 | "Cách đọc và giả định (xấp xỉ)" | "Cách đọc và giả định (xấp xỉ, không phải solver đầy đủ)" |
+| 13 | src/components/NashChart.tsx:182 | "chỉ all-in hoặc fold" | "chỉ shove hoặc fold" |
+| 14 | src/components/NashChart.tsx:200 | `` `${who} call khi ${pos} all-in${…}` `` | `` `${who} call vs ${pos} shove${…}` `` (same suffix) |
+| 15 | src/components/StudyTab.tsx:58 | `'Preflop 15–60bb (xấp xỉ)'` | `'Preflop 15–60bb'` |
+| 16 | src/components/StudyTab.tsx:120 | `Solve` | `Giải` |
+| 17 | src/components/StudyTab.tsx:129, 198 | "chỉ all-in hoặc fold" (both) | "chỉ shove hoặc fold" |
+| 18 | src/components/StudyTab.tsx:169 | "Facing shove (call / fold)" | "Gặp shove (call / fold)" |
+| 19 | src/components/StudyTab.tsx:180 | visible label "vs shove từ" | "Người shove" (equals its aria-label, WCAG label-in-name) |
+| 20 | src/components/PreflopStudy.tsx:28 | `const WHY = …` | delete (unused after #22, #26) |
+| 21 | src/components/PreflopStudy.tsx:29 | `'Gặp open all-in'` | `'Gặp shove'` |
+| 22 | src/components/PreflopStudy.tsx:110 | h2 "Study — Preflop 15–60bb `<span class="pf-approx">xấp xỉ</span>`" | h2 "Study — Preflop 15–60bb" |
+| 23 | src/components/PreflopStudy.tsx:122 | "(chỉ all-in / fold, có ICM + bounty)" | "(chỉ shove / fold, có ICM + bounty)" |
+| 24 | src/components/PreflopStudy.tsx:145 | `Solve` | `Giải` |
+| 25 | src/components/PreflopStudy.tsx:157 | "người open gặp all-in (reshove)" | "người open gặp reshove" |
+| 26 | src/components/PreflopStudy.tsx:271 | the `pf-approx` span in the title | delete the span (the source badge stays) |
+| 27 | src/components/PreflopStudy.tsx:233 | `custom === null ? 'Giải' : …` | `custom === null ? 'Giải stack này' : …` |
+| 28 | src/components/PreflopStudy.tsx:274 | "không open {raise \| all-in}" | "không open {raise \| shove}" |
+| 29 | src/components/PreflopStudy.tsx:275 | " Thử Gặp open all-in hoặc stack sâu hơn." / " Thử Gặp open raise hoặc stack nông hơn." | ` Thử "Gặp shove" hoặc stack sâu hơn.` / ` Thử "Gặp open raise" hoặc stack nông hơn.` |
+| 30 | src/components/PreflopStudy.tsx:367 | "Equity vs range {open \| all-in} của" | "Equity vs range {open \| shove} của" |
+| 31 | src/components/preflop.css:2 | `.pf-approx { … }` | delete |
+| 32 | src/components/DrillTable.tsx:59 | "(mô hình push/fold, xấp xỉ)" | "(mô hình push/fold)" |
+| 33 | src/components/SessionReport.tsx:78–80, 135 | `ACTION_WORDS` map + `actionWord()` | delete both; the cell renders `{r.action} → {betterAction(r)}` (shows "fold → shove") |
+| 34 | src/components/RangesTab.tsx:27 | h3 "Brush" | "Cọ tô" |
+| 35 | src/components/RangesTab.tsx:33 | h3 "Import / Export" | "Range dạng text" |
+| 36 | src/components/RangesTab.tsx:36, 37, 38 | "Import", "Export", "Clear" | "Text → lưới", "Lưới → text", "Xoá lưới" |
+| 37 | src/lib/drill.ts:48 | `call: 'Call vs shove'` | `call: 'Gặp shove (call / fold)'` (open stays "Open shove (được fold tới)") |
+| 38 | src/lib/drillLevel.ts:61 | `'cả call'` / `'chỉ call vs shove'` | `'cả open shove và gặp shove'` / `'chỉ gặp shove'` |
+| 39 | src/lib/drillLevel.ts:79 | `' và có cả call vs shove'` | `' và có cả tình huống gặp shove'` |
+| 40 | src/lib/preflopStudy.ts:236 (+ doc comment at 230) | `: 'all-in'` | `: 'shove'` ("BB vs BTN shove — 25bb — chipEV") |
+| 41 | src/lib/study.ts:147 | "không open-shove" | "không open shove" |
+| 42 | src/lib/workerError.ts:13 (+ doc comment) | `action = 'Solve'` | `action = 'Giải'` (messages read `Bấm "Giải".`) |
 
-**Approach.**
-- New `pctShare(x, d = 2)` in `lib/format.ts`:
-  - `0 < x < 0.5·10^-d / 100` → `<0.01%` (for d = 2);
-  - else `(x·100).toFixed(d)%`.
-- The drawer's local `pct` uses it for every preview share.
+Comments that quote the old strings (e.g. drillLevel.ts:56, preflopStudy.ts:230) are updated in the same edit; identifiers (`useAutoSolve`, `handsPerSolve`, `coldSolve`, …) are not renamed.
 
-**Files.** `src/lib/format.ts`, `TournamentSettingsDrawer.tsx`.
+#### Unit tests to update (string expectations only)
+- tests/b3-fix.test.ts:187, 189; tests/b4-fix.test.ts:98–102; tests/b6-fix.test.ts:56: `"Solve"` → `"Giải"`.
+- tests/p3-preflop-study.test.ts:125: "BB vs BTN all-in — 25bb — chipEV" → "BB vs BTN shove — 25bb — chipEV".
+- tests/ta-fix.test.ts:124, 126, 129 and tests/tb-rng.test.ts:142: the levelDesc / levelBanner strings of #38–#39.
+- New, in `tests/fix3.test.ts` (≈ 40 lines): `NODE_LABELS` equals `{ open: 'Open shove (được fold tới)', call:
+  'Gặp shove (call / fold)' }`; `workerErrorMessage('boom')` is `Lỗi khi giải: boom. Bấm "Giải".`; `nodeTitle` of a
+  vsJam node ends in "shove — {S}bb — chipEV"; `levelDesc(2, ['open', 'call'])` is "tay sát ngưỡng, cả open shove
+  và gặp shove"; a source scan of `src/components/*.tsx` and `src/App.tsx` finds no `>Solve<`, `'Solve'`,
+  `Facing shove`, `Call vs shove`, `Gặp open all-in`, `tất tay`, `8–9 người` or `pf-approx`.
 
-**Acceptance criteria.**
-1. `pctShare(0.00004)` → `<0.01%`.
-2. `pctShare(0.00005)` → `0.01%`.
-3. `pctShare(0)` → `0.00%`.
-4. `pctShare(0.25, 1)` → `25.0%`.
-5. The preview of a custom table whose 3rd place is 0.001% reads `3rd <0.01%`.
+#### QA sweep (qa/scripts + bench)
+Edit only the `.cjs`, `.mts`, `.ts` scripts and `bench/app.bench.mjs`. Do not edit `*-results.json` or
+`bench/results/**` (they are recorded outputs). After the edits, `grep -rnE` for every old string in
+`qa/scripts/*.{cjs,mts,ts}` and `bench/app.bench.mjs` must return only comments and `rec()` description text.
 
-#### B-20 + B-23: satellite where everyone left has a seat
+| Old | New | Where (hits) |
+|---|---|---|
+| `getByRole('button', { name: 'Solve', exact: true })` | `{ name: 'Giải', exact: true }` (keep `exact: true`; "Giải 27bb" and "Giải stack này" must not match) | smoke.cjs:303, 351; bench/app.bench.mjs:149, 157, 427; b3-fixer-ui (7), b3-tester (8), b3-verify-extra (6), b4-tester (3), b5-tester (4), b5-tester-probe-error (2), b5-verify-final (1), fix2-tester (2), p3-tester (2), p3a-tester-explore (1), p3a-tester-probe-stale (2), p3b-tester-explore (2), ux1-tester-explore (4) |
+| `textContent === 'Solve'`, `/Solve\|Đang/`, `/^(Solve\|Đang giải…)$/` | `'Giải'`, `/Giải\|Đang/`, `/^(Giải\|Đang giải…)$/` | smoke.cjs:304, 352; b3-fixer-ui:24; b3-tester:24, 28, 132, 167, 258, 271; b3-verify-extra:70; b4-tester:186, 262; b5-verify-final:31 |
+| `/Solve/` in b4-tester:276 (error text must not name a missing button) | `/"Giải"/` | b4-tester:276 |
+| `'Push/Fold 8–9 người'` | `'Push/Fold'` (all callers use `nav button` + `hasText`, so the shorter name only matches the nav) | smoke.cjs:300, 504, 626, 631; bench/app.bench.mjs:91; 29 more hits in 19 scripts (b2-tester, b2-verify, b3-fixer-ui, b3-tester, b3-verify-extra, b4-tester, b4-verify-final, b5-verify-final, b58-tester, b58-tester-explore, fix1-tester, fix1-tester-explore, fix2-tester, fix2-tester-explore, p3b-tester-explore, tournament-settings, ux1-tester, ux1-tester-explore, verify-round1-extra) |
+| `name: 'Preflop 15–60bb (xấp xỉ)'` | `{ name: 'Preflop 15–60bb', exact: true }` (`exact` is required: "Xem Preflop 15–60bb" also exists) | smoke.cjs:526; bench/app.bench.mjs:191 (+ comment 183); fix1-tester, fix1-tester-explore, fix2-tester, fix2-tester-explore, p3-tester, p3a-tester-explore, p3a-tester-lib, p3b-tester, p3b-tester-explore, p3b-tester-queue, p3b-tester-shift (16 hits) |
+| `.pfs-results .pf-approx` badge checks | check `details.pfs-why summary` has text "Vì sao xấp xỉ?" and `.pf-approx` count is 0 | smoke.cjs:541; p3-tester:53 |
+| `{ name: /Facing shove/ }`, `getByText('Facing shove (call / fold)')` | `/Gặp shove/`, `'Gặp shove (call / fold)'` | smoke.cjs:462; b5-tester:78, 172, 240; b5-verify-bf-locked:23; b5-verify-final:82, 126; fix2-tester-explore:254; fix2-tester-probe:29, 40; fx-B5-ui:43, 66; ux1-tester-explore:341 |
+| `getByLabel('Shove khi được fold tới')` / `getByLabel('Call vs shove')` (Nash chart radios) | `'Open shove (được fold tới)'` / `'Gặp shove (call / fold)'` | smoke.cjs:395, 433; b4-tester:81, 89, 96, 100, 232, 243; b4-verify-final:54, 59, 61, 75 |
+| Nash chart title regexes `call khi X all-in` | `call vs X shove` | smoke.cjs:397, 400; b4-tester:99, 238, 241 |
+| `name: 'Gặp open all-in'` (preflop radio) and `vs X all-in` title regexes | `'Gặp shove'` and `vs X shove` | smoke.cjs:567; p3-tester:99, 100; p3a-tester-explore:93, 105, 106; p3a-tester-stacks:54, 69; fix1-tester:254, 256; fix1-tester-explore:317, 320 |
+| p3-tester:103 `/Equity vs range all-in của BTN/`, p3-tester:108 `/không open all-in ở 25bb/` | `range shove của BTN`, `không open shove ở 25bb` | p3-tester:103, 108 |
+| `name: 'Import' / 'Export' / 'Clear'` (Ranges) | `{ name: 'Text → lưới', exact: true }` / `'Lưới → text'` / `'Xoá lưới'` | smoke.cjs:169, 171, 173, 176, 180, 186, 189, 194, 200; fix1-tester-explore:167, 168; fix2-tester:92; fix2-tester-explore:106–119 (5); ux1-tester-explore:503, 504, 507 |
+| HU intro regex `\(SB all-in hoặc fold` | `\(SB shove hoặc fold` | fix2-tester:99 |
+| Session report `/bỏ \(fold\) → tất tay \(shove\)/` | `/fold → shove/` | ta-tester:78 |
+| Promotion banner "…có cả call vs shove." | "…có cả tình huống gặp shove." | ta-tester-explore:87 |
+| Drill node checkbox `getByLabel(/call vs shove/i)` | `getByLabel(/Gặp shove/)` | ux1-tester-explore:297 (+ message 314) |
+| b58-tester:76 `/xấp xỉ/.test(plan)` | `/mô hình push\/fold/.test(plan)` | b58-tester:76 |
 
-**B-23 re-check against B-60 (done for this spec).**
-- **Random satellite bubble: OK.** `satelliteScenario` = satellite + bubble stage + random stacks. `satPlayersLeft`
-  always gives ≥ S + 1 players for S seats.
-- **Still degenerate, case 1 (stages):** the random drill with a satellite event at the **ITM** or **Bàn cuối**
-  stage. `defaultPlayersLeft`:
-  - ITM: max(t + 2, round(0.75·S));
-  - FT: t.
-  Both are ≤ S whenever S ≥ t + 2 (e.g. 10 seats, 8-max). Every action then has the same $EV, so all answers grade
-  Best.
-- **Still degenerate, case 2 (table mode):** "Bàn của tôi" with satellite settings whose players left ≤ seats. Nothing
-  in `validateSettings` prevents it.
-- **Not degenerate:** a satellite with fewer seats than a table (3 seats, FT 9 left).
+Not changed: b1-verify:182 (site presets keep "(xấp xỉ)"), b2-tester:250 (ICM merged status), p3b-tester:62
+(tooltip), every "Giải {S}bb" selector (smoke.cjs:572, bench/app.bench.mjs:215, p3-tester:115), the `Người shove`
+aria-label selectors and all bench metric ids / `bench/budgets.json`.
 
-So the fix is a rule on the settings, not on the stage.
-
-**Approach.**
-- Pure `allSeated(s) = s.eventType === 'satellite' && s.playersLeft <= paidCount(s)` in `lib/tournament.ts`.
-- One message constant `ALL_SEATED`:
-  `ICM không áp dụng: mọi người còn lại ({left}) đều có ghế ({seats}) — mọi hành động có cùng $EV.`
-
-**Files.**
-- **lib:** `lib/tournament.ts`, `lib/drill.ts` (config errors), `lib/drillTable.ts` (`tablePlan`).
-- **components:** `DrillTab.tsx` (stage options), `StudyTab.tsx`, `IcmTab.tsx`, `TournamentSettingsDrawer.tsx`.
-
-**Acceptance criteria.**
-1. **`allSeated`.**
-   - True: satellite, 10 seats, 10 or 9 left.
-   - False: 11 left.
-   - False for a non-satellite event with any players left.
-2. **Drill config.**
-   - When `allSeated(drillStageSettings(base, c))`, the config errors include `ALL_SEATED` and Bắt đầu drill is disabled.
-   - Each such stage's `<option>` in "Giai đoạn" is `disabled` and suffixed ` (satellite: mọi người đã có ghế)`.
-   - With "PKO" on, the drill event is PKO, not satellite (`drillPko`), so there is no error.
-3. **Table mode.** `tablePlan` of allSeated settings returns `errors = [ALL_SEATED]` and no nodes.
-4. **Study (push/fold).**
-   - With `allSeated(settings)`, the ICM model and the chipEV ↔ ICM comparison are disabled (`title` = `ALL_SEATED`).
-   - A `p.warn.small` shows `ALL_SEATED`.
-   - A stored choice of ICM / that comparison falls back to chipEV with no comparison, so no meaningless diff is drawn.
-   - The other comparisons are unchanged: `reportDiff` already compares the EV-band `shown` frequencies (B-5 P-1); no
-     change there.
-5. **ICM tab.** With a satellite event and "Số người còn lại" ≤ seats, the status line adds `ALL_SEATED`, and the
-   results are still shown.
-6. **Drawer.** With satellite settings where `allSeated`, a `p.warn.small` under "Số người còn lại" shows `ALL_SEATED`.
-   It is a warning only; Lưu stays enabled.
-7. **Regression (random drill).** For 200 seeds of a satellite at the bubble stage, `generateDrillSpot` never returns
-   settings with `allSeated`.
-
-#### B-21 + B-69: Study title and hero label
-
-**Approach.**
-- Pure `titleStack(stacks, node, perSeat)` in `lib/study.ts`.
-- `settingsHeroLabel` appends the reason when the solved hero differs from the settings seat.
-
-**Files.** `lib/study.ts`, `StudyTab.tsx`.
-
-**Acceptance criteria.**
-1. **B-21.** `h3.st-title`:
-   - Uniform stacks: unchanged (`… — 12bb`). The b5 / p3 / smoke regexes stay valid.
-   - Per-seat stacks with effective ≠ hero stack: `{nodeTitle} — hiệu dụng {eff}bb (hero {hero}bb)`, using
-     `effectiveStack`.
-   - Per-seat stacks with equal values: `— {hero}bb`.
-2. **B-69.** In `settingsHeroLabel`, when auto (`heroFromBb === null`) and the node moved the hero:
-   - Open node, settings seat = BB: `ghế 3: BB → SB (BB không open-shove)`.
-   - Call node, settings seat = UTG (position 0): `ghế {k}: UTG → {labels[1]} (UTG không gặp shove)`.
-   - Other moves keep `→ X` without a reason.
-   - "không ở bàn" is unchanged.
-   - Update `tests/b5-simplify.test.ts` line 83 (`'ghế 3: BB → SB'` → with the reason).
-3. The dogfood U-16 case shows `… → SB (BB không open-shove)` in the select, and the title reads
-   `SB shove khi được fold tới — hiệu dụng 8bb (hero 28bb)`: 8-max, hero seat = BB, per-seat stacks with the SB at 28bb
-   and the BB at 8bb.
-
-#### B-64: ICM merged field groups
-
-**Approach.**
-- `IcmResult` gains `groupMerge?: number[]`: per given field group, the index of the group it was merged into in the
-  evaluation whose `groupEach` is returned (`pl.groupOf`). It is present only for `method: 'merged'`.
-- A pure `fieldRows(groups, result)` in `lib/icm.ts` returns display rows:
-  `{ members: number[], count, avgStack (chip-weighted), each, merged: boolean }`.
-- IcmTab renders one row per entry.
-- PC rule (dogfood U-10, confirmed): show merged groups as ONE row.
-
-**Files.** `lib/icm.ts`, `IcmTab.tsx`.
-
-**Acceptance criteria.**
-1. Groups merged together render as one row, e.g.
-   `Ngoài bàn, nhóm vừa + lớn (gộp, xấp xỉ) (×344, TB 50.9bb)`:
-   - labels joined with " + " in the "Phân bố thực tế" mode, group numbers otherwise;
-   - count = the sum;
-   - TB = the chip-weighted mean;
-   - % chip, % pool and $EV per person of the merged group.
-   Unmerged groups render as today.
-2. `exact` / `montecarlo` results are unchanged (`groupMerge` is absent, one row per group).
-3. **Monotonicity (dogfood U-10 fixture: GG 8-max, real field distribution, 1,000 entries near the bubble, a 40bb
-   seat).** Sort the displayed rows (table seats + field rows) by stack: $EV per person is non-decreasing. Today the
-   33.7bb and 81.9bb groups both show 1.26 above the 40bb seat at 1.01, which fails this.
-4. Pool conservation is unchanged: Σ seats + Σ rows count·each = the paid pool to 1e-9.
-
-#### B-65(b), B-65(c) + T-5: drill copy
-
-**Approach.**
-- **(b)** Reword `RNG_RULE` so it does not claim the hand is mixed. The roll stays visible on every hand: showing the
-  line only on mixed hands would tell the user the class is mixed before answering, which is a hint (PC-light;
-  deviation from the outline, on purpose).
-- **(c)** `sessionReport.worst` keeps only records with `ev_loss_bb > EV_TIE_BB`.
-- **T-5** asserts on the recorded loss.
-
-**Files.** `lib/drillRng.ts`, `lib/drillReport.ts`, `qa/scripts/tb-tester.cjs`, `qa/scripts/tb-tester-explore.cjs`
-(regex).
-
-**Acceptance criteria.**
-1. **(b)** `RNG_RULE('shove')` =
-   `nếu tay hỗn hợp: shove khi RNG < tần suất shove của solver (%), ngược lại fold; tay thuần: bỏ qua RNG`. The
-   `.dr-rng` line reads `RNG: 67 (nếu tay hỗn hợp: …)`. Update `tests/tb-rng.test.ts:108` and the tb-tester / tb-tester-explore
-   regexes.
-2. **(c)** A timeout record with `ev_loss_bb` 0 (Inaccuracy by the timeout floor) is **not** in `worst`, and neither
-   is a record with 0.05. A record with 0.06 is.
-   - Stats, "Hết giờ: n" and the breakdowns are unchanged.
-   - When nothing is left, the report shows the existing "Không có lỗi nào từ Inaccuracy trở lên…" line, reworded to
-     `Không có lỗi nào mất hơn {EV_TIE_BB}bb trong phiên này.`
-3. **T-5.** tb-tester reads the timeout record (`tRec.ev_loss_bb`):
-   - if > EV_TIE_BB: the worst list contains `hết giờ: `;
-   - else: no worst row for that spot.
-   The check passes on both branches and on 5 consecutive runs.
-
-#### B-74(b): empty / locked states
-
-**Approach.**
-- A shared `GridPlaceholder` component (moved out of `NashChart.tsx`'s `ChartPlaceholder`) with its own CSS file,
-  imported only by lazy chunks. `index.css` is unchanged.
-- Copy-only notes for history and modes.
-
-**Files.**
-- **New:** `src/components/GridPlaceholder.tsx`, `src/components/gridPlaceholder.css` (the 2 `.nc-placeholder` rules
-  move there from `NashChart.css`).
-- **Changed:** `NashChart.tsx`, `MultiPushFold.tsx`, `SolverTab.tsx`, `DrillTab.tsx` (HistoryPanel), `DrillModes.tsx`.
-
-**Acceptance criteria.**
-1. **Push/Fold "Nhiều người".** Before the first solve (no result) a `.nc-placeholder` grid shows: 169 labels,
-   `aria-hidden`, no `.cell`, no `.nc-grid`. The caption reads `Kết quả sẽ hiện ở đây sau khi giải.` It is gone once
-   a result exists.
-2. **HU.** Same before the first solve; two placeholders (SB shove, BB call) in the existing `two-col`.
-3. **Nash chart.** The placeholder is unchanged visually and keeps its caption and selectors (fix1-tester).
-4. **Drill history (0 rows).**
-   - `Chưa có quyết định nào.` plus a `button.link` "Chơi tay đầu tiên". It scrolls "Bắt đầu drill" into view and
-     focuses it; it does not start a run.
-   - Its accessible name differs from "Bắt đầu drill" (smoke uses that name strictly).
-5. **DrillModes locked (a level is selected).**
-   - The three controls get `title="Cấp {n} tự đặt chế độ — chọn Tự chọn để đổi"`.
-   - A muted line with the same text shows above the note.
-   - Under Tự chọn: no line, no title.
-
-#### B-10: typecheck tests in CI
-
-**Approach.**
-- `tsconfig.tests.json` extends `tsconfig.json` with `include: ["src", "tests"]` and `types: ["vite/client", "node"]`.
-- Add `@types/node@^22` (dev) and the `typecheck:tests` script (`tsc -p tsconfig.tests.json`).
-- CI runs it after `npx tsc -p .`.
-
-**Files.** `tsconfig.tests.json` (new), `package.json`, `package-lock.json`, `.github/workflows/ci.yml`, plus the 13
-test files with errors.
-
-**Acceptance criteria.**
-1. `npm run typecheck:tests` passes. On main (2026-12-11) it reports 54 errors in 13 files:
-   - 26 × TS2554: stale 3-arg `gradeOf` calls and other arity errors (b6-drill-edge 14, drill 7, …);
-   - 9 × TS2307: `node:*` modules;
-   - 8 × TS7006: implicit any;
-   - 7 × TS2345;
-   - 2 × TS2352;
-   - 2 × TS2304.
-2. Fixes do not change what a test asserts: only arity, types, casts and imports. A test that only compiled by
-   accident gets a comment.
-3. The CI `build` job fails on a deliberately broken test type (checked once locally, not committed).
-4. The production `tsconfig.json` and the build are unchanged.
-
-#### QA-1, QA-2: broken QA scripts on main
-
-**QA-1: `qa/scripts/b2-verify.cjs`.**
-- **Cause.** The field size is read with `.panel.first()` + `/\(([\d.]+) entry/`. Since UX-1 the first `.panel` is
-  another panel, so the match fails, `fieldSize` is NaN, and Playwright refuses `fill("NaN")` on a number input.
-- **Fix.** Read the text from `main` (`page.locator('main').getByText(/\([\d.]+ entry/)`). If it is missing, `rec(…,
-  false, 'field size not found')` and skip the R-3 steps instead of throwing.
-- **AC.** The script runs to the end on main + FIX-2, with no exception.
-
-**QA-2: `qa/scripts/b2-tester.cjs` "worker icm chunk blocked".**
-- **Cause.** The route `/\/assets\/icm-[^/]+\.js$/` matches **both** ICM chunks: the main-thread one, which IcmTab
-  imports statically, and the worker's. The ICM tab itself fails to load, `.icm-status` never appears, and the 30 s
-  `textContent()` throws.
-- **Fix.** Parse the worker chunk's ICM import from `dist/assets/worker-*.js` (`"./icm-XXXX.js"`) and block only that
-  file. Read `.icm-status` with a 10 s timeout and a failing `rec` instead of a throw.
-- **AC.**
-  - `blocked ≥ 1`.
-  - The ICM tab renders.
-  - The error is shown, with no stuck "Đang tính…".
-  - After unblocking, the next edit recovers.
-  - The script runs to the end.
-
-#### B-58 perf F-3: lazy `drillTable`
-
-- **Approach.** `DrillRun` loads `lib/drillTable` in `prepareTable` through `memoImport(() => import('../lib/drillTable'))`,
-  like the satellite chunk.
-- **Files.** `DrillRun.tsx`.
-- **AC.**
-  - A random-drill session (table mode off) never requests `drillTable-*.js` (Playwright request log in fix2-tester).
-  - Table mode still works (b58-tester green).
+#### Acceptance criteria
+1. Every string in the "Exact string changes" table reads as specified on the preview build; no other user-visible
+   string changes.
+2. No logic change: the diff under `src/` only edits string literals, JSX text, comments, the unused `WHY` const,
+   the `.pf-approx` CSS rule and the `ACTION_WORDS` map; `git diff --stat src/lib` lists only drill.ts, drillLevel.ts,
+   preflopStudy.ts, study.ts and workerError.ts. Every existing unit test passes, either unchanged or with only its
+   string expectation updated as listed.
+3. The nav shows "Trainer · Study · Ranges · Equity · Push/Fold · ICM", and at 390 px the strip still keeps the active
+   tab in view (B-70 behaviour unchanged).
+4. No button with the text "Solve" exists in any view. Each solve button reads "Giải" (busy: "Đang giải…"). In
+   Preflop 15–60bb, after "Huỷ", exactly one button has the exact name "Giải" (the "Stack khác" button reads "Giải
+   stack này" or "Giải {S}bb").
+5. Worker-error messages end in `Bấm "Giải".` in Push/Fold (multi + HU) and Study. Drill and Nash-chart messages keep
+   their own button names ("Thử lại", "Tính chart", "Tải lại chart").
+6. The spot names in Study push/fold, Nash chart, Drill config, Drill history / session-report group tables and
+   Preflop 15–60bb are exactly the glossary terms: "Open shove (được fold tới)", "Gặp shove (call / fold)" (Preflop:
+   "Gặp shove"), "Gặp open raise", "Open (RFI)". "Facing", "Call vs shove", "Gặp open all-in" and "tất tay" occur
+   nowhere in the rendered app.
+7. The worst-mistakes table in the session report shows e.g. "fold → shove" and "hết giờ: fold → call".
+8. Each view in the "xấp xỉ" table renders the word "xấp xỉ" exactly once outside the exempt notes. Check with
+   Playwright: the `innerText` of `main` on the default state of each view.
+9. Nash chart titles read "BB call vs SB shove…", and preflop facing-shove titles read "BB vs BTN shove — 25bb —
+   chipEV".
+10. `npx tsc -p .`, `npm test`, `npm run build` and `qa/scripts/smoke.cjs` pass. `bench/app.bench.mjs` runs to
+    completion, and no budget changes or regresses beyond noise.
 
 #### UI notes
-- Vietnamese copy. Colours from tokens only (docs/DESIGN-TOKENS.md); no new hex.
-- No new rules in `styles.css`. `GridPlaceholder` CSS lives in its own file, imported by the lazy components.
-- Warnings use the existing `p.warn.small`, and errors the existing `.settings-errors` / config-error list.
-- The Trainer tab keeps its name and position. B-71 / FIX-3 decides tab names.
+- Keep the quoted-button form `Bấm "Giải"` from workerError.ts for the new stale line (#4).
+- "Giải stack này" is wider than "Giải": check that the "Stack khác" row still wraps cleanly at 390 px (it wraps
+  today; no CSS change expected).
+- The Ranges buttons keep their order; "Text → lưới" uses the arrow character U+2192, as the rest of the UI does.
 
-#### Poker / maths notes and assumptions
-- **B-20 / B-23.** With every player left holding a seat, each player's prize is fixed, so every action has the same
-  $EV (bubble factor undefined / ∞). chipEV is still meaningful, so chipEV stays available. The rule is
-  `playersLeft ≤ seats`. The B-14 leftover cash for the first non-seat place is not modelled, and it would not change
-  this case: nobody finishes outside the seats.
-- **B-64.** Merging field groups is the existing approximation (B-2 / B-18). Showing merged groups as one row is the
-  honest display of what was computed, not a model change. B-18 (exact multi-group field) stays open.
-- **B-65(b).** Grading is unchanged. Only the wording changes, and it reveals nothing about the hand.
-- **B-65(c).** EV_TIE_BB (0.05bb) is the same tie band used by Study and the drill grades.
-- **B-67.** No tournament feature depended on the presets. `isNearBoundary` / `dealWeighted` stay because the
-  tournament drill deals with them.
+#### Poker / maths notes
+None. No solver, EV, range or ICM code changes. Naming the preflop vsJam node "Gặp shove" is correct: at 15–60bb the
+node is the opener's all-in open, which the push/fold views also call a shove. "All-in" stays as the preflop action
+name because there it also covers 3-bet and 4-bet jams.
 
 #### Test plan
-- **New `tests/fix2.test.ts`** (vitest, node). Every `src/lib` change gets a regression test:
-  - B-17: `pctShare` table.
-  - B-20: `allSeated` (AC 1).
-  - B-23: drill config errors per stage for a 10-seat / 8-max satellite (ITM + FT error, bubble OK, PKO on OK);
-    `tablePlan` error; 200 seeds of `generateDrillSpot` (AC 7).
-  - B-21: `titleStack` (uniform, per-seat differing, per-seat equal).
-  - B-69: `settingsHeroLabel` reasons for n = 8 and n = 3.
-  - B-64:
-    - `groupMerge` present only for `merged`;
-    - `fieldRows` merging (count, chip-weighted mean, shared `each`);
-    - monotonicity on the U-10 fixture (sorted rows non-decreasing);
-    - pool conservation.
-  - B-65(b): `RNG_RULE` string.
-  - B-65(c): `sessionReport.worst` with timeout records of loss 0 / 0.05 / 0.06, and stats unchanged.
-  - B-67: a static check that `src/lib/presets.ts` does not exist, and that `trainer.ts` exports only `isNearBoundary`,
-    `dealWeighted` and the `Dealt` type.
-- **Updated tests (note each in the QA report).**
-  - The B-67 removals table.
-  - `tests/b5-simplify.test.ts` hero label.
-  - `tests/tb-rng.test.ts` RNG_RULE.
-  - The B-10 type fixes (no assertion changes).
-- **New `qa/scripts/fix2-tester.cjs`** (Playwright, port 4173, 1280×800 + 390×844):
-  1. **B-67:**
-     - no RFI / mode buttons;
-     - the no-cash regex on all 6 tabs (+ the 3 Push/Fold views and both Study views);
-     - Ranges starts at 0.0%, and paint + export work;
-     - `R` on Trainer does nothing;
-     - HU copy.
-  2. **B-16:** clear → error + Lưu disabled → re-paste → enabled.
-  3. **B-17:** preview `<0.01%` for a custom table with a 0.001% place.
-  4. **B-20 / B-23:**
-     - satellite 10 seats, 8-max, stage ITM → drill error + option disabled;
-     - Study ICM disabled + warn;
-     - ICM tab status;
-     - drawer warn.
-  5. **B-21 / B-69:** the U-16 case (title + select text).
-  6. **B-64:** the U-10 case → one "(gộp, xấp xỉ)" row; rows sorted by stack have non-decreasing $EV.
-  7. **B-65:** RNG line wording in Cấp 3.
-  8. **B-74(b):**
-     - placeholders on Nhiều người / HU before Solve and gone after;
-     - history CTA focuses Bắt đầu drill;
-     - locked title / line under Cấp 2.
-  9. **F-3:** no `drillTable-*.js` request in a random-drill session.
-  10. **Console:** no errors on any tab at both sizes.
-- **Re-run and keep green:**
-  - smoke;
-  - `b1-tester`, `b1-verify` (T-6 rewritten);
-  - `b2-verify`, `b2-tester` (now finish);
-  - `b3-tester`, `b5-tester`, `b6-tester`, `b58-tester`, `tb-tester` (5 runs);
-  - `ux1-tester`, `fix1-tester`, `tournament-settings`, `p3-tester`, `p3b-tester`.
-
-#### Smoke expectations (`qa/scripts/smoke.cjs`, CI)
-- **Drill section.**
-  - "drill: old RFI mode still offered" becomes `drill: no cash / RFI mode` (RFI button count 0, no
-    `[aria-label="Chế độ luyện tập"]`).
-  - The final RFI click is removed; the section ends on the ICM final-table check.
-- **Trainer RFI section.** Deleted (~70 lines). No replacement beyond the drill checks: the drill section already
-  covers keys and answers.
-- **Ranges section.**
-  - The two preset recs are replaced by `ranges: starts empty (0.0% combos), no RFI preset buttons`.
-  - The `UTG RFI` click is removed.
-  - The 72o paint (0% → 100%), brush drag, Export / Clear / Import round trip, invalid inputs and separators are
-    unchanged; the round trip works on the painted range.
-- **Push/Fold section.**
-  - `push/fold: placeholder grid before Solve` (`.nc-placeholder` count 1, then 0 after the solve) in both Nhiều
-    người and HU.
-  - HU: `HU copy has no "không có ante"`.
-  - "Solve" selectors are unchanged (FIX-3 renames them).
-- **New last check:** `no cash copy on any tab` (the AC 4 regex over the 6 tabs).
-- **Net:** about −25 recs, +5 recs.
-
-#### Budgets
-- **Measured** in a scratch build of main with the B-67 deletions only (2026-12-11, vite output, gzip as reported):
-  - `index.js` 189.09 / 63.81 → 181.55 / 61.02 KB (**−7.5 KB raw / −2.8 KB gz**);
-  - `index.css` unchanged (12.22 / 3.63 KB).
-- **`bundle.index.js`.**
-  - After all of FIX-2: ≤ 182.5 raw / ≤ 61.4 gz. That is ≥ −6.5 / −2.4 KB against main; other FIX-2 items may add
-    ≤ +0.4 KB gz to index.
-  - Budget 200 / 65 is kept, so the headroom goes to B-59. Report the measured delta.
-- **`bundle.index.css`.** ≤ +0.1 KB gz (budget 3.8 gz, measured 3.63). No new rules in `styles.css`.
-- **`bundle.DrillTab.js`: re-base needed (written reason for budgets.json).**
-  - `lib/trainer.ts` (`isNearBoundary`, `dealWeighted`) was in index because the RFI drill imported it. After B-67,
-    Rollup moves it into DrillTab: +0.94 KB raw / +0.40 KB gz measured, 14.49 KB gz vs the 14.4 budget.
-  - This is moved code, not new code; the main thread is −2.4 KB gz net.
-  - New budget 38.5 raw / 14.9 gz, which also covers the B-23 stage options and the B-74(b) CTA (≤ 0.15 KB gz).
-  - The "no new drill feature in DrillTab" rule stands.
-- **Chunk rename.** With `moduleStore` gone from index, Rollup names the shared main-thread chunk after it.
-  - Measured: `bundle.pushfoldMulti.2.js` 5.39 / 2.57 KB → `bundle.moduleStore.js` 5.76 / 2.76 KB (+ `moduleStore.ts`).
-  - Re-key the budget to `bundle.moduleStore.js` at 1.15× = 6.6 / 3.2 KB and drop the `pushfoldMulti.2` keys.
-  - If the real build names chunks differently, the perf engineer maps them; the limit is the same rule.
-- **Lazy chunks.** IcmTab (B-64), StudyTab (B-20 / B-21 / B-69), SolverTab (placeholders), SessionReport (B-65c), the
-  drawer (B-16 / B-17 / B-20) and the `icm` chunks each grow ≤ +0.5 KB gz within their current budgets. DrillRun gets
-  ≤ +0.1 KB gz, and F-3 removes the static `drillTable` edge.
-- **Interaction.**
-  - `app.tab.Trainer.tti` ≤ 150 ms (expected lower: index is smaller and nothing is parsed at module load; the old
-    presets ran `parseRange` ×5 at startup).
-  - Tab switch long task < 50 ms.
-  - ICM `fieldRows` adds < 1 ms (`icm.*` budgets unchanged).
-- **Perf hand-off.**
-  - Run `npm run bench`.
-  - Apply the DrillTab re-base and the chunk re-key in `bench/budgets.json` with the reasons above.
-  - Add F-7 (`app.drill.satellite.next`, 500 ms) and the F-6 / F-8 control changes.
-
-#### Estimated size
-
-| Area | Authored | Deleted |
-|---|---|---|
-| B-67 source (TrainerTab, RangesTab, trainer.ts, db.ts, SolverTab copy, presets.ts) | ~25 | ~290 |
-| B-67 tests (rewrites + fixture) | ~40 | ~150 |
-| B-67 QA scripts (smoke, b1, b3, b6, ux1-explore, 4 deleted files) | ~45 | ~250 |
-| B-16, B-17 (drawer, format.ts) | ~30 | — |
-| B-20, B-23 (tournament.ts, drill.ts, drillTable.ts, DrillTab, StudyTab, IcmTab, drawer) | ~70 | — |
-| B-21, B-69 (study.ts, StudyTab) | ~30 | — |
-| B-64 (icm.ts, IcmTab) | ~70 | — |
-| B-65(b, c) (drillRng.ts, drillReport.ts, SessionReport copy) | ~20 | — |
-| B-74(b) (GridPlaceholder + CSS, MultiPushFold, SolverTab, DrillTab, DrillModes, NashChart) | ~55 | — |
-| F-3 (DrillRun) | ~10 | — |
-| B-10 (tsconfig, package.json / lock, CI, 13 test files) | ~110 | — |
-| `tests/fix2.test.ts` | ~230 | — |
-| `fix2-tester.cjs` + smoke additions + b2 / tb script fixes | ~250 | — |
-| budgets.json, README, DESIGN-TOKENS | ~20 | — |
-| **Total** | **≈ 1,005** | **≈ 690** |
-
-**Fallback.** If review load is too high, B-64 (≈ 150 lines with its tests) moves to FIX-3. Nothing else moves.
+1. `npm test`: updated expectations plus `tests/fix3.test.ts`.
+2. `smoke.cjs` against `vite preview` (CI also runs it).
+3. The tester runs the swept scripts most affected: b3-tester, b4-tester, b5-tester, p3-tester, p3a-tester-explore,
+   p3b-tester, fix1-tester, fix2-tester and ta-tester, plus a 390 px pass over every view for AC 3, 4 and 8.
+4. The performance engineer runs `bench/app.bench.mjs` once (selectors only, so there should be no metric change).
+5. QA round: the tester and the ux-critic. The poker-critic only checks the glossary rows.
 
 #### Out of scope
-- **B-71:** the copy pass, including "Solve" and tab names → FIX-3.
-- **B-81:** one-click import of tournament ranges into Ranges.
-- **B-18:** exact multi-group field.
-- **B-14:** satellite leftover cash.
-- **B-25 / R-5:** worker cooperative cancel.
-- **Schema changes:** dropping `drill_results` / `drill_stats` needs a separate user decision; it is not planned.
-- **`CLAUDE.md`.** Its Layout line for `src/lib/presets.ts` and the "preset ranges" convention become stale. Agents
-  must not edit CLAUDE.md, so the orchestrator asks the user to update those two lines after the merge.
+- Renaming the Trainer / Study / Ranges / Equity / ICM tabs, and the jargon pass (B-66: "Effective stack",
+  "exploitability", "RFI"…).
+- Copy in the ICM tab and the settings drawer, except that both must still render.
+- Layout, CSS (except removing `.pf-approx`), behaviour, schema.
+- Recorded QA outputs (`qa/scripts/*-results.json`, `bench/results/**`) and old QA reports.
+- B-81 (Ranges one-click import of tournament ranges); the Ranges button rename here is copy only.
 
-#### FIX-3 outline (fix/copy-pass, right after FIX-2): B-71
-- **Scope:**
-  - One term per concept: "Gặp shove", "Gặp open raise", "Open shove".
-  - Vietnamese verbs: "Solve" → "Giải" (Push/Fold multi + HU, Study, Preflop "Giải {S}bb" is already Vietnamese).
-  - Session-report verbs aligned with the app: "bỏ (fold) → tất tay (shove)".
-  - One "xấp xỉ" disclosure per view.
-  - Tab names: decide "Push/Fold 8–9 người" → "Push/Fold".
-- **QA sweep:** ≈ 80 "Solve" hits in 15 scripts plus `bench/app.bench.mjs`, plus `h3`/regex copy in smoke, b3, b4, b5,
-  p3, p3b, ux1.
-- **Estimate:** ≈ 350 lines, mostly QA selectors.
-- **Files:** components (MultiPushFold, SolverTab, StudyTab, PreflopStudy, SessionReport, DrillFeedback, App), and
-  `qa/scripts/*`.
-- **Gate:** smoke and every listed tester green; no logic change.
+#### Estimate
+| Part | Changed lines |
+|---|---|
+| Source (14 files, 42 rows above) | ≈ 70 |
+| Unit-test expectations + `tests/fix3.test.ts` | ≈ 55 |
+| QA sweep (≈ 200 hits in ≈ 40 scripts, mostly mechanical) + bench | ≈ 210 |
+| **Total** | **≈ 335** (one PR; S/M effort, about half a developer cycle) |
+
+#### Files
+src/App.tsx; src/components/{MultiPushFold, SolverTab, NashChart, StudyTab, PreflopStudy, DrillTable, SessionReport,
+RangesTab}.tsx; src/components/preflop.css; src/lib/{drill, drillLevel, preflopStudy, study, workerError}.ts; tests
+listed above; qa/scripts as listed; bench/app.bench.mjs.
 
 #### Order after FIX-3
 1. **B-59 + B-22 "drill realism + speed"**, with:
@@ -558,7 +235,7 @@ test files with errors.
 4. **T-7**, then **T-9**.
 5. **UX-2** (B-73 + B-72), B-66, B-75 and B-81 by score between these.
 
-_Earlier "Next" specs (FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git history._
+_Earlier "Next" specs (FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git history._
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |
@@ -597,7 +274,6 @@ _Earlier "Next" specs (FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git his
 | B-59 | Drill realism: a "mid" drill stage (ICM with the realistic field, labelled "gần chipEV"; needs the `drill_decisions_stage_check` schema change), non-hero seats from `drawFieldStacks` around the stage average with no 20bb cap (only the drilled confrontation ≤ 20bb, `pushFoldNodeOk` from B-58), levels moving mid → bubble → ITM / FT bubble → FT + PKO / satellite, drop "Đầu giải 1.000/1.000 · 5–15bb" as a default level; consider the degenerate-node skip for the random drill. PC done (dogfood PC §B-59). **Next after the B-58 package** | feature | dogfood U-8, D-8 | 4.5 (3×3÷2) | 2 |
 | B-66 | Beginner mode: short intros, tooltips / glossary for jargon (Accuracy, Best/Correct, bb tương đương, % pool, bubble factor, exploitability, node, cover, FGS, Malmuth–Harville) | feature | dogfood U-13, D-7 jargon | 2 (4×2÷4) | 6 |
 | B-68 | ICM: Future Game Simulation (FGS) option next to Malmuth–Harville (ROADMAP "FGS later") | feature | dogfood U-15 | 1 (2×2÷4) | 2 |
-| B-71 | **Package FIX-3, right after FIX-2** (split: does not fit FIX-2 with B-67). Copy pass: one term per concept ("Gặp shove", "Gặp open raise"), Vietnamese button verbs ("Tính Nash" for "Solve"), the session report's "bỏ (fold) → tất tay (shove)" aligned with the app, assumptions behind one "xấp xỉ" disclosure, tab names. Smoke sweep needed | ux | dogfood D-7 | 4.5 (3×3÷2) | — |
 | B-72 | A11y II: roving tabindex + arrow keys on 13×13 grids (169 tab stops today), Ranges cells as buttons with keyboard paint, sub-mode toggles as tablists / `aria-pressed`, `aria-live` on Study / ICM status lines | a11y | dogfood D-11 rest | 4.5 (3×3÷2) | — |
 | B-73 | Design system (docs/DESIGN-TOKENS.md Part 2): `HandGrid` replacing the 4 grid implementations, `ActionLegend` on every grid (Push/Fold and the drill mini grid have none), single-hue Nash ramp (colour-blind safe), Preflop label contrast, grid + detail side by side ≥ 1100px, larger phone labels, type / space / radius scales, 40px touch targets, drawer field groups (hide "Tốc độ"), active tab ≠ primary button. Retire the `--raise` / `--call` aliases | ux | dogfood D-1 rest, D-5 rest, D-9 rest, D-10, critic "design system" | 2 (4×2÷4) | — |
 | B-75 | Brand identity (ROADMAP "Brand identity"): name, logo, display font with Vietnamese diacritics, signature colour that is not an action colour, Vietnamese grade names / badge shapes; user approves name and logo | feature | dogfood D-13 + ROADMAP | 1.5 (3×2÷4) | — |
@@ -610,6 +286,7 @@ _Earlier "Next" specs (FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git his
 | B-82 | Ranges loses the painted range on any tab switch (`App.tsx` unmounts `RangesTab`, state is component-local): keep the work in progress in a module store (signed-out users have no other way to keep it; more visible since B-67 starts the editor empty) | bug | QA FIX-2 T-3 | 3 (2×3÷2) | — |
 | B-83 | Satellite drill: fast answers still hit a solve (`app.drill.satellite.next` 20–25 ms at 3 s reading time, but 1 s → 2/24 hands at 0.4–1 s, 0.3 s → 8/24 at 0.5–2.5 s): scenario spots are uncached and often give fewer than `handsPerSolve('icm')` = 3 reports, so keep two solves in flight (pre-solve depth 2) when the last solve returned fewer than 3 hands; with B-25 / cooperative cancel | perf | QA FIX-2 perf F-2 (B-58 perf F-7) | 2 (2×2÷2) | — |
 | B-84 | Tech debt: drop the unused `drill_results` table and `drill_stats` view (the cash RFI trainer's, unused since B-67) from `supabase/schema.sql`, after a verified DB backup; keep the schema idempotent (`drop view if exists` / `drop table if exists`) | chore | FIX-2 /simplify | low | — |
+| B-85 | Stale QA scripts that fail on main too: p3a-tester-stacks / p3a-tester-explore (drive the removed stack slider, "Malformed value"), fix1-tester-explore (B-7 second round trip), b5-tester ("Mọi người cùng stack"), ta-tester-explore (S9 mobile overflow), fix2-tester-explore ("min-cash" counted as cash, <0.01% fixture), b3-fixer-ui (P-2 bounty text), ux1-tester-explore (COL HU colours): fix or retire each | chore | FIX-3 developer / fixer | low | — |
 
 ### Deferred from the P3-1a QA round (fixer, 2026-12-04; reports in qa/reports/P3-1a/)
 - **B-43 (1b grid):**
@@ -775,7 +452,7 @@ new P-1, fixed in B-43).
 2. B-59 (mid stage, realistic field, level progression; schema change).
 3. B-63, then B-70.
 
-Updated 2026-12-11: FIX-2 shipped (PR #33); next is FIX-3 (B-71, outline under "## Next"), then B-59 + B-22.
+Updated 2026-12-11: FIX-3 shipped (PR #35); next is B-59 + B-22 (see "Order after FIX-3").
 
 ## Done
 | ID | Title | PR/commit |
@@ -798,5 +475,6 @@ Updated 2026-12-11: FIX-2 shipped (PR #33); next is FIX-3 (B-71, outline under "
 | B-39 | Bench noise note (hover.max / tableField near budget on a slow host): closed, no code change; re-open only if both fail with a normal `host.cpu.control` (perf F-6 tooling note stays) | closed in FIX-1 triage (not a bug) |
 | FIX-1 (B-7, B-8, B-11, B-19, B-63, B-70, B-74a) | Range round-trip + strict frequencies, dead-worker restart, shipped Nash charts win, Preflop Study defaults, header/nav redesign, empty states | PR #31 |
 | FIX-2 (B-16, B-17, B-20, B-21, B-23, B-10, B-64, B-65, B-67, B-69, B-74) | Cash content removed (B-67), all-seated rule (ICM/drill), effective-stack titles, merged ICM field row, worst-list threshold, paste-box errors, `<0.01%`, shared GridPlaceholder, tests typechecked in CI | PR #33 |
+| FIX-3 (B-71) | Copy pass: one Vietnamese name per spot ("Open shove", "Gặp shove", "Gặp open shove"), "Solve" → "Giải", tab "Push/Fold", one "xấp xỉ" disclosure per view (Preflop on the first screen), session report "fold → shove" | PR #35 |
 | B-58 + B-60 + B-61 + B-65a | "Bàn của tôi" drill on the settings table (rotating button, plan preview), satellite scenarios incl. safe-vs-medium fold-AA spots and "% một ghế", PKO defaults (bountyMean, ratio warnings, PKO off for uniform stacks), call verdict copy | feat/B-58-my-table |
 - Note (FIX-2): qa/scripts/b2-verify.cjs fails at `fill("NaN")` on a number input in the ICM tab (Playwright refuses it) on main too — fix the script. → in FIX-2 (QA-1; cause: `.panel.first()` no longer holds the "(N entry" text).

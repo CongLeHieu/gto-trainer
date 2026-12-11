@@ -86,7 +86,7 @@ export function MultiPushFold() {
     <div>
       <div className="panel">
         <p className="muted small">
-          Nash push/fold nhiều người: khi mọi người trước đã fold, mỗi vị trí (UTG…SB) all-in hoặc fold; các vị trí sau (tới BB) call hoặc fold — tối đa 1 người call (đơn giản hoá).
+          Nash push/fold nhiều người: khi mọi người trước đã fold, mỗi vị trí (UTG…SB) shove hoặc fold; các vị trí sau (tới BB) call hoặc fold — tối đa 1 người call (đơn giản hoá).
           Theo thiết lập giải: {n} người ở bàn, {anteLabel(settings.ante)}, button ở ghế {sg.seats[n === 2 ? 0 : n - 3]}.
           Push/fold chỉ hợp lý khi stack ngắn (≤ {WARN_STACK}bb).
         </p>
@@ -115,7 +115,7 @@ export function MultiPushFold() {
             </label>
           )}
           {ratio && <span className="muted small pf-bounty">{bountyRatioText(ratio, 'stack TB ở bàn')}, ≈ {fmtBb(ratio.bb / minStack)}× stack ngắn nhất ({fmtBb(minStack)}bb)</span>}
-          <button className="primary" disabled={busy || sg.errors.length > 0} onClick={solve}>{busy ? 'Đang giải…' : 'Solve'}</button>
+          <button className="primary" disabled={busy || sg.errors.length > 0} onClick={solve}>{busy ? 'Đang giải…' : 'Giải'}</button>
           {busy && (
             <>
               <span className="muted small" role="status">{progress ? `Bước ${progress[0]}/${progress[1]}` : 'Đang chuẩn bị…'}</span>
@@ -162,7 +162,7 @@ const Results = memo(function Results({ solved, stale, opener, caller }: Results
   const forced = (o: number, c: number) => !!res.forced?.[o]?.[c];
   return (
     <div className="panel pf-results">
-      {stale && <p className="warn small">Thiết lập đã thay đổi — kết quả dưới đây là của lần giải trước. Bấm Solve để giải lại.</p>}
+      {stale && <p className="warn small">Thiết lập đã thay đổi — kết quả dưới đây là của lần giải trước. Bấm "Giải" để giải lại.</p>}
       <p className="small pf-summary">
         {res.mode === 'icm' ? 'ICM' : 'chipEV'}{sg.game.bounty ? ' + bounty' : ''}, {n} người, 1 người call (đơn giản hoá)
         {choice.stackSource === 'uniform' ? `, mỗi người ${fmtBb(choice.uniformBb)}bb` : ', stack theo thiết lập giải'}.
@@ -212,7 +212,7 @@ const Results = memo(function Results({ solved, stale, opener, caller }: Results
           </h3>
           <RangeGrid range={res.call[k][j]} color="var(--act-call)" />
           <p className="muted small">
-            Khi {res.labels[k]} all-in và những người giữa {res.labels[k]} và {res.labels[j]} đã fold.
+            Khi {res.labels[k]} shove và những người giữa {res.labels[k]} và {res.labels[j]} đã fold.
             {forced(k, j) && ` ${res.labels[j]} không có lựa chọn: blind đã đặt đủ cho stack hiệu dụng (all-in bằng blind), nên luôn call.`}
           </p>
         </div>
@@ -226,7 +226,7 @@ function Assumptions() {
     <div className="panel">
       <h3>Giả định của mô hình (xấp xỉ, không phải solver đầy đủ)</h3>
       <ul className="muted small">
-        <li>Chỉ có all-in hoặc fold (không min-raise, không limp). Tối đa MỘT người call: người call đầu tiên kết thúc hành động, những người sau fold. Thực tế có overcall / isolate, nên range call ở đây hơi rộng và shove vào nhiều người hơi rộng.</li>
+        <li>Chỉ có shove hoặc fold (không min-raise, không limp). Tối đa MỘT người call: người call đầu tiên kết thúc hành động, những người sau fold. Thực tế có overcall / isolate, nên range call ở đây hơi rộng và shove vào nhiều người hơi rộng.</li>
         <li>Equity all-in lấy từ ma trận 169×169 tính trước (Monte Carlo), có card removal giữa người shove và người call (cả khi tính EV call lẫn EV fold); bỏ qua card removal của những người đã fold. Hoà (chia pot) là một kết quả riêng: không ai bị loại, không ai nhận bounty.</li>
         <li>SB 0.5bb, BB 1bb; ante (BB ante do BB trả, hoặc ante cổ điển mỗi người) là tiền chết trong pot. Stack khác nhau: chỉ tranh phần stack hiệu dụng, phần dư (kể cả phần blind lớn hơn stack hiệu dụng) trả lại. Người đã all-in bằng blind (hoặc blind đã đủ cho stack người shove) không có lựa chọn: bắt buộc call.</li>
         <li>chipEV: tối đa hoá số chip. ICM: Malmuth–Harville trên stack sau ván (gồm cả người ngoài bàn theo phân bố stack “thực tế” quanh stack TB của thiết lập giải), không FGS — kết quả ICM tính bằng % prize pool, exploitability quy đổi ra bb theo giá trị chip trung bình ở bàn. Bubble: ICM làm range call chặt hơn nhiều; range shove ở vị trí cuối có thể rộng hơn vì người call chặt lại.</li>

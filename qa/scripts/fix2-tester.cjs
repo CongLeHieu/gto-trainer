@@ -10,7 +10,7 @@ const rec = (name, pass, detail = '') => {
   results.push({ name, pass, detail });
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`);
 };
-const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'];
+const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM'];
 const CASH = [/(?<!min-)cash/i, /100bb/, /6-max 100/, /không có ante/];
 const ALL_SEATED = /ICM không áp dụng: mọi người còn lại \(\d+\) đều có ghế \(\d+\) — mọi hành động có cùng \$EV\./;
 const fld = (root, label) => root.locator(`xpath=.//label[contains(@class,"field")][normalize-space(text()[1])="${label}"]`).locator('select,input,textarea').first();
@@ -63,11 +63,11 @@ async function settings(page, fn) {
       await page.waitForTimeout(400);
       if (t === 'Study') {
         hits.push(...await cashHits(page, 'Study push/fold'));
-        await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+        await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
         await page.waitForTimeout(800);
         hits.push(...await cashHits(page, 'Study preflop'));
         await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
-      } else if (t === 'Push/Fold 8–9 người') {
+      } else if (t === 'Push/Fold') {
         for (const v of ['Nhiều người (theo thiết lập giải)', 'Heads-up (HU)', 'Nash chart']) {
           await page.getByRole('button', { name: v, exact: true }).click();
           await page.waitForTimeout(400);
@@ -89,14 +89,14 @@ async function settings(page, fn) {
     rec('B-67: Ranges starts empty, footnote without the cash text', (await pct()) === '0.0' && foot.trim() === '0.0% combos · kéo chuột để tô với tần suất brush.', foot);
     rec('B-67: Ranges hint points to the tournament ranges', (await page.getByText('Range giải đấu có sẵn: Study → Preflop 15–60bb và Push/Fold → Nash chart.').count()) === 1);
     await page.locator('.cell', { hasText: /^AA$/ }).click();
-    await page.getByRole('button', { name: 'Export' }).click();
+    await page.getByRole('button', { name: 'Lưới → text', exact: true }).click();
     rec('B-67: paint AA + Export', (await page.locator('textarea').inputValue()) === 'AA' && +(await pct()) > 0, await page.locator('textarea').inputValue());
     // HU copy.
-    await tab(page, 'Push/Fold 8–9 người');
+    await tab(page, 'Push/Fold');
     await page.getByRole('button', { name: 'Heads-up (HU)', exact: true }).click();
     const hu = await page.locator('.panel p.muted.small').first().textContent();
     rec('B-67: HU copy (blind-only end of tournament, points to "Nhiều người")',
-      /Heads-up cuối giải, chỉ có blind \(SB all-in hoặc fold, BB call hoặc fold\) — mô hình tham khảo; bàn có ante, ICM hoặc PKO: dùng "Nhiều người \(theo thiết lập giải\)"\./.test(hu)
+      /Heads-up cuối giải, chỉ có blind \(SB shove hoặc fold, BB call hoặc fold\) — mô hình tham khảo; bàn có ante, ICM hoặc PKO: dùng "Nhiều người \(theo thiết lập giải\)"\./.test(hu)
         && !/không có ante/.test(hu) && /169×169/.test(hu), hu.slice(0, 200));
     // R on Trainer does nothing (with a spot shown).
     await tab(page, 'Trainer');
@@ -213,7 +213,7 @@ async function settings(page, fn) {
     await page.getByRole('radio', { name: /Open shove/ }).check();
     await page.getByLabel('Vị trí hero').selectOption('settings');
     const opt = await page.getByLabel('Vị trí hero').locator('option[value=settings]').textContent();
-    rec('B-69: "Theo thiết lập (ghế 3: BB → SB (BB không open-shove))"', opt === 'Theo thiết lập (ghế 3: BB → SB (BB không open-shove))', opt);
+    rec('B-69: "Theo thiết lập (ghế 3: BB → SB (BB không open shove))"', opt === 'Theo thiết lập (ghế 3: BB → SB (BB không open shove))', opt);
     await page.waitForFunction(() => /hiệu dụng|bb/.test(document.querySelector('h3.st-title')?.textContent || ''), null, { timeout: T });
     const title = await page.locator('h3.st-title').textContent();
     rec('B-21: title "SB shove khi được fold tới — hiệu dụng 8bb (hero 28bb)"', title.startsWith('SB shove khi được fold tới — hiệu dụng 8bb (hero 28bb)'), title);
@@ -283,7 +283,7 @@ async function settings(page, fn) {
     const tableReq = requests.filter((u) => /\/assets\/drillTable(Spot)?-[^/]+\.js$/.test(u));
     rec('F-3: random-drill session requests no drillTable-*.js', tableReq.length === 0 && requests.some((u) => /DrillRun-/.test(u)), tableReq.join(' '));
     // B-74(b) placeholders on Push/Fold.
-    await tab(page, 'Push/Fold 8–9 người');
+    await tab(page, 'Push/Fold');
     await page.getByRole('button', { name: 'Nhiều người (theo thiết lập giải)', exact: true }).click();
     const ph = page.locator('.nc-placeholder');
     await ph.first().waitFor();
@@ -291,14 +291,14 @@ async function settings(page, fn) {
     rec('B-74b: Nhiều người placeholder before the first solve (169 labels, aria-hidden, no .cell / .nc-grid, caption)',
       (await ph.count()) === 1 && phInfo.n === 169 && phInfo.hidden === 'true' && phInfo.cells === 0 && !phInfo.ncGrid
         && (await page.getByText('Kết quả sẽ hiện ở đây sau khi giải.').count()) === 1 && (await page.locator('.nc-grid').count()) === 0, JSON.stringify(phInfo));
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.waitForSelector('.pf-summary', { timeout: T });
     rec('B-74b: Nhiều người placeholder gone after the solve', (await ph.count()) === 0);
     await page.getByRole('button', { name: 'Heads-up (HU)', exact: true }).click();
     const huPh = await page.locator('.two-col .nc-placeholder').count();
     const huTitles = await page.locator('.two-col h3').allTextContents();
     rec('B-74b: HU two placeholders (SB shove, BB call) in the two-col', huPh === 2 && huTitles.join('|') === 'SB shove|BB call', huTitles.join('|'));
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.waitForFunction(() => /SB shove — /.test(document.querySelector('.two-col h3')?.textContent || ''), null, { timeout: 300000 });
     rec('B-74b: HU placeholders gone after the solve', (await page.locator('.nc-placeholder').count()) === 0);
     await page.getByRole('button', { name: 'Nash chart', exact: true }).click();

@@ -166,38 +166,38 @@ async function tab(page, name) {
   rec('ranges: drag paint with 50% brush', wd === '50%', wd);
   // Export -> Clear -> Import round trip
   const before = await pctText();
-  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('button', { name: 'Lưới → text', exact: true }).click();
   const exported = await page.locator('textarea').inputValue();
-  await page.getByRole('button', { name: 'Clear' }).click();
+  await page.getByRole('button', { name: 'Xoá lưới', exact: true }).click();
   rec('ranges: Clear -> 0%', +(await pctText()) === 0);
-  await page.getByRole('button', { name: 'Import' }).click();
+  await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
   const after = await pctText();
   rec('ranges: Export/Import round trip', before === after && exported.includes('72o'), `${before} vs ${after}; text="${exported.slice(0, 60)}..."`);
-  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('button', { name: 'Lưới → text', exact: true }).click();
   rec('ranges: re-export identical', (await page.locator('textarea').inputValue()) === exported);
   for (const bad of ['AKx', 'ZZ', 'KAs', 'AA:abc', 'AA:1:1', 'AA:150%']) {
     await page.locator('textarea').fill(bad);
-    await page.getByRole('button', { name: 'Import' }).click();
+    await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
     const e = await page.locator('p.error').count() ? await page.locator('p.error').textContent() : '';
     rec(`ranges: invalid input "${bad}" shows error`, !!e, e);
   }
   // ';' is a valid separator since round-1 (P-3)
   await page.locator('textarea').fill('QQ+; AKs');
-  await page.getByRole('button', { name: 'Import' }).click();
+  await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
   rec('ranges: ";" separator accepted', (await page.locator('p.error').count()) === 0 && Math.abs(+(await pctText()) - (22 / 1326) * 100) < 0.05, await pctText());
   await page.locator('textarea').fill('AA:50%');
-  await page.getByRole('button', { name: 'Import' }).click();
+  await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
   rec('ranges: "AA:50%" accepted (=0.5)', (await page.locator('p.error').count()) === 0 && Math.abs(+(await pctText()) - (3 / 1326) * 100) < 0.05, await pctText());
   // Questionable-but-accepted inputs
   for (const odd of ['AA:2', 'AA:-1', 'AA:']) {
     await page.locator('textarea').fill(odd);
-    await page.getByRole('button', { name: 'Import' }).click();
+    await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
     const e = await page.locator('p.error').count() ? await page.locator('p.error').textContent() : '';
     rec(`ranges: out-of-range freq "${odd}" rejected`, !!e, e ? e : `accepted, shows ${await pctText()}% combos`);
   }
   // valid import clears error
   await page.locator('textarea').fill('QQ+, AKs');
-  await page.getByRole('button', { name: 'Import' }).click();
+  await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
   rec('ranges: valid import clears error & sets range', (await page.locator('p.error').count()) === 0 && Math.abs(+(await pctText()) - (22 / 1326) * 100) < 0.05, await pctText());
 
   // ---------------- Equity ----------------
@@ -297,11 +297,11 @@ async function tab(page, name) {
   rec('equity: range fully blocked (AA on AAA board) -> error', !!r.err, `${r.err} (${Date.now() - t0}ms)`);
 
   // ---------------- Push/fold multiway (default settings: GG 8-max, BB ante, PKO) ----------------
-  await tab(page, 'Push/Fold 8–9 người');
+  await tab(page, 'Push/Fold');
   const solveMulti = async () => {
     const t = Date.now();
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
-    await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /Solve|Đang/.test(x.textContent)); return b && b.textContent === 'Solve'; }, null, { timeout: 120000 });
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
+    await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /Giải|Đang/.test(x.textContent)); return b && b.textContent === 'Giải'; }, null, { timeout: 120000 });
     await page.waitForSelector('.pf-summary');
     const rows = await page.locator('.pf-table tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent)));
     return { rows, summary: await page.locator('.pf-summary').textContent(), ms: Date.now() - t };
@@ -348,8 +348,8 @@ async function tab(page, name) {
     await setStack(v);
     const label = await page.locator('label', { hasText: 'Effective stack' }).textContent();
     const t = Date.now();
-    await page.getByRole('button', { name: 'Solve', exact: true }).click();
-    await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /Solve|Đang/.test(x.textContent)); return b && b.textContent === 'Solve'; }, null, { timeout: 300000 });
+    await page.getByRole('button', { name: 'Giải', exact: true }).click();
+    await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /Giải|Đang/.test(x.textContent)); return b && b.textContent === 'Giải'; }, null, { timeout: 300000 });
     const h3 = await page.locator('h3').allTextContents();
     const push = parseFloat(h3[0].match(/— ([\d.]+)%/)[1]);
     const call = parseFloat(h3[1].match(/— ([\d.]+)%/)[1]);
@@ -392,12 +392,12 @@ async function tab(page, name) {
   rec('nash chart: BTN shoves 22 deeper than UTG', (await ncVal('22')) === '20+' || parseFloat(await ncVal('22')) > utg22, `UTG ${utg22}, BTN ${await ncVal('22')}`);
   await ncCell('A2o').hover();
   rec('nash chart: hover shows the hand value', /^A2o: BTN shove/.test(await page.locator('.nc-info').textContent()), await page.locator('.nc-info').textContent());
-  await page.getByLabel('Call vs shove').check();
-  await page.getByRole('button', { name: 'Call vs SB', exact: true }).click();
-  rec('nash chart: BB call vs SB chart', /BB call khi SB all-in/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
-  await page.getByRole('button', { name: 'Call vs BTN', exact: true }).click();
+  await page.getByLabel('Gặp shove (call / fold)').check();
+  await page.getByRole('group', { name: 'Người shove', exact: true }).getByRole('button', { name: 'SB', exact: true }).click();
+  rec('nash chart: BB call vs SB chart', /BB call vs SB shove/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
+  await page.getByRole('group', { name: 'Người shove', exact: true }).getByRole('button', { name: 'BTN', exact: true }).click();
   await page.getByLabel('Người call').selectOption({ label: 'SB' });
-  rec('nash chart: SB call vs BTN chart (any caller)', /^SB call khi BTN all-in/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
+  rec('nash chart: SB call vs BTN chart (any caller)', /^SB call vs BTN shove/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
   await page.getByLabel('Người call').selectOption({ label: 'BB' });
   await page.getByLabel('Số người ở bàn').selectOption('6');
   await page.waitForSelector('.nc-grid', { timeout: 30000 });
@@ -430,7 +430,7 @@ async function tab(page, name) {
     await d.waitFor({ state: 'detached' });
   }
   await page.getByLabel('Số người ở bàn').selectOption('8');
-  await page.getByLabel('Shove khi được fold tới').check();
+  await page.getByLabel('Open shove (được fold tới)').check();
   await page.getByRole('button', { name: 'Nhiều người (theo thiết lập giải)' }).click();
 
   // ---------------- Study (B-5) ----------------
@@ -459,7 +459,7 @@ async function tab(page, name) {
     rec('study: borderline hands panel (filtered to pairs)', (await page.locator('.st-borderline').count()) === 1 && (bl.length > 0 ? bl.every((x) => /^([2-9TJQKA])\1$/.test(x.trim())) : none === 1), bl.join(' ') || 'none within threshold');
   }
   await page.getByRole('group', { name: 'Lọc tay bài' }).getByRole('button', { name: 'Tất cả' }).click();
-  await page.getByRole('radio', { name: /Facing shove/ }).check();
+  await page.getByRole('radio', { name: /Gặp shove/ }).check();
   await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
   await page.getByLabel('Người shove').selectOption({ label: 'SB' });
   await stIdle();
@@ -501,7 +501,7 @@ async function tab(page, name) {
   await stIdle();
   rec('study: PKO event: with ↔ without bounty comparison (per-seat stacks)', /chipEV \+ bounty/.test((await page.locator('h3.st-sub').allTextContents()).join()) && /Ảnh hưởng của bounty/.test(await page.locator('.st-explain').textContent()));
   // B-61: Push/Fold with the per-seat stacks just saved: "Tính bounty" enabled and the bounty / stack ratio line (no solve).
-  await tab(page, 'Push/Fold 8–9 người');
+  await tab(page, 'Push/Fold');
   await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
   rec('pushfold multi: per-seat stacks → Tính bounty enabled', !(await pkoBox.isDisabled()) && (await pkoBox.isChecked()));
   {
@@ -523,7 +523,7 @@ async function tab(page, name) {
   await page.getByRole('radio', { name: /Open shove/ }).check();
 
   // ---------------- Study: Preflop 15–60bb (B-42) ----------------
-  await page.getByRole('button', { name: 'Preflop 15–60bb (xấp xỉ)' }).click();
+  await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
   {
     const pfIdle = () => page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]') && document.querySelector('.pfs-results') && !document.querySelector('.pfs-results .warn'), null, { timeout: 120000 });
     // B-43: the default spot (8-max BB ante open 2bb 25bb) is on the shipped grid: no solve.
@@ -537,8 +537,8 @@ async function tab(page, name) {
       && (await page.locator('#pfs-stack').getAttribute('aria-valuetext')) === '25 bb');
     const pfTitle = async () => (await page.locator('h3.pf-title').textContent()).trim();
     const legend = async () => page.locator('.pf-legend').textContent();
-    rec('preflop: default RFI spot 25bb chipEV, 169 cells, "xấp xỉ" badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
-      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /xấp xỉ/.test(await page.locator('.pfs-results .pf-approx').textContent()), await pfTitle());
+    rec('preflop: default RFI spot 25bb chipEV, 169 cells, "Vì sao xấp xỉ?" disclosure, no badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
+      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && (await page.locator('details.pfs-why summary').textContent()).trim() === 'Vì sao xấp xỉ?' && (await page.locator('.pf-approx').count()) === 0, await pfTitle());
     const sum = await page.locator('.pf-summary').textContent();
     rec('preflop: RFI range summary (Raise % and combos)', /Raise [\d.]+% \([\d.]+\/1326 combo\)/.test(sum), sum);
     await page.getByRole('radio', { name: 'Gặp open raise' }).check();
@@ -564,7 +564,7 @@ async function tab(page, name) {
     rec('preflop: "15" → 15bb chart without a "Đang giải" status, badge still "Dữ liệu tính sẵn"', !solving15 && (await pfSource()) === 'Dữ liệu tính sẵn', await pfSource());
     rec('preflop: 15bb → no 3-bet in the legend, no push/fold link facing a raise', !/3-bet/.test(await legend())
       && (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 0, await legend());
-    await page.getByRole('radio', { name: 'Gặp open all-in' }).check();
+    await page.getByRole('radio', { name: 'Gặp open shove', exact: true }).check();
     await pfIdle();
     rec('preflop: 15bb facing all-in → "Mở Study push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 1);
     // B-43: a stack off the grid is solved on demand.
@@ -623,12 +623,12 @@ async function tab(page, name) {
   rec('icm: reset to settings restores the table', (await icmRows.count()) === 8 && (await page.locator('.bf-matrix').count()) === 1);
 
   // Tab switching back and forth keeps app alive
-  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM', 'Trainer']) await tab(page, t);
+  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Trainer']) await tab(page, t);
   rec('tabs: switching all tabs no crash', (await page.locator('h2').count()) === 1);
 
   // B-67: no cash copy left on any tab (default settings, drawer closed).
   const cashHits = [];
-  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM']) {
+  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM']) {
     await tab(page, t);
     await page.waitForTimeout(300);
     const txt = await page.evaluate(() => document.body.innerText);

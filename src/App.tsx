@@ -12,7 +12,7 @@ const IcmTab = lazyRetry(() => import('./components/IcmTab').then((m) => ({ defa
 const StudyTab = lazyRetry(() => import('./components/StudyTab').then((m) => ({ default: m.StudyTab })));
 const SolverTab = lazyRetry(() => import('./components/SolverTab').then((m) => ({ default: m.SolverTab })));
 
-const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'] as const;
+const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM'] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -61,7 +61,7 @@ export default function App() {
               {tab === 'Study' && <Suspense fallback={<p className="muted">Đang tải…</p>}><StudyTab /></Suspense>}
               {tab === 'Ranges' && <RangesTab user={user} />}
               {tab === 'Equity' && <EquityTab />}
-              {tab === 'Push/Fold 8–9 người' && <Suspense fallback={<p className="muted">Đang tải…</p>}><SolverTab /></Suspense>}
+              {tab === 'Push/Fold' && <Suspense fallback={<p className="muted">Đang tải…</p>}><SolverTab /></Suspense>}
               {tab === 'ICM' && <Suspense fallback={<p className="muted">Đang tải…</p>}><IcmTab /></Suspense>}
             </ErrorBoundary>
           </main>

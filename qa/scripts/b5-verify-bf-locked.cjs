@@ -20,7 +20,7 @@ const BASE = process.argv[2] || 'http://localhost:4173/';
   const idle = () => page.waitForFunction(() => !document.querySelector('.study-spot [role=status]') && !!document.querySelector('.st-title'), null, { timeout: 180000 });
   await idle();
   await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
-  await page.getByRole('radio', { name: /Facing shove/ }).check();
+  await page.getByRole('radio', { name: /Gặp shove/ }).check();
   for (const [hero, opener] of (process.env.CFG === 'leader' ? [['BTN', 'CO']] : [['BB', 'SB'], ['SB', 'BTN'], ['BB', 'BTN']])) {
     await page.getByLabel('Vị trí hero').selectOption({ label: hero }).catch(() => {});
     await page.getByLabel('Người shove').selectOption({ label: opener }).catch(() => {});

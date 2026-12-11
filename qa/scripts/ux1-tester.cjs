@@ -10,7 +10,7 @@ const rec = (name, pass, detail = '') => {
   results.push({ name, pass: !!pass, detail });
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + String(detail).slice(0, 240) : ''}`);
 };
-const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold 8–9 người', 'ICM'];
+const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM'];
 const ALLIN = 'rgb(204, 121, 167)';
 const CALL = 'rgb(0, 158, 115)';
 const GRADE_OUTLINE = { best: 'rgb(63, 182, 139)', correct: 'rgb(63, 182, 139)', inaccuracy: 'rgb(224, 176, 64)', mistake: 'rgb(229, 72, 77)', blunder: 'rgb(229, 72, 77)' };

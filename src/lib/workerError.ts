@@ -10,7 +10,7 @@ export const LOAD_FAILED = /dynamically imported module|failed to fetch|importin
  * that retries in the view showing the message (QA B-4 T-2: the Nash chart view has "Tính chart" / "Tải lại chart").
  * One form for every label, the button name quoted (QA B-6 T-2: no "Bấm Thử lại để thử lại").
  */
-export function workerErrorMessage(message: string, action = 'Solve'): string {
+export function workerErrorMessage(message: string, action = 'Giải'): string {
   const button = `"${action}"`;
   if (LOAD_FAILED.test(message)) {
     return `Không tải được dữ liệu của solver (mất mạng, hoặc trang vừa được cập nhật). Kiểm tra kết nối rồi bấm ${button}; nếu vẫn lỗi, tải lại trang.`;

@@ -53,7 +53,7 @@ describe('T-2: error wording', () => {
     expect(msg).not.toMatch(/Thử lại để thử lại/);
     expect(msg).toMatch(/Bấm "Thử lại"\.$/);
     expect(workerErrorMessage('Failed to fetch dynamically imported module', 'Thử lại')).not.toMatch(/Thử lại để thử lại/);
-    expect(workerErrorMessage('boom')).toBe('Lỗi khi giải: boom. Bấm "Solve".');
+    expect(workerErrorMessage('boom')).toBe('Lỗi khi giải: boom. Bấm "Giải".');
   });
 });
 
