@@ -3,23 +3,44 @@ import type { User } from '@supabase/supabase-js';
 import { RangeGrid } from './RangeGrid';
 import { emptyRange, parseRange, rangePercent, rangeToString } from '../lib/hands';
 import { deleteRange, listRanges, saveRange, SavedRange } from '../lib/db';
+import { moduleStore } from './moduleStore';
+
+export const emptyWork = () => ({ range: emptyRange(), brush: 1, text: '', name: '' });
+
+/**
+ * The range being edited, kept outside the component: switching tabs unmounts RangesTab, and a signed-out user has no
+ * other way to keep a painted range (B-82). `owner` is the account the work belongs to (null = signed out): signing in
+ * keeps it (so it can be saved), signing out or switching to another account clears it.
+ */
+export const rangesWork = moduleStore({ ...emptyWork(), owner: null as string | null });
+
+/** Hand the work in progress to account `uid` (null = signed out): kept when signed out before, cleared otherwise. */
+export function claimRangesWork(uid: string | null) {
+  const { owner } = rangesWork.get();
+  if (owner !== uid) rangesWork.set(owner === null ? { owner: uid } : { ...emptyWork(), owner: uid });
+}
 
 export function RangesTab({ user }: { user: User | null }) {
-  const [range, setRange] = useState<number[]>(emptyRange);
-  const [brush, setBrush] = useState(1);
-  const [text, setText] = useState('');
+  const uid = user?.id ?? null;
+  const stored = rangesWork.use();
+  // Another account's work is never shown, not even for the frame before the effect below clears it.
+  const { range, brush, text, name } = stored.owner === null || stored.owner === uid ? stored : emptyWork();
+  const setRange = (range: number[]) => rangesWork.set({ range });
   const [err, setErr] = useState('');
   const [saved, setSaved] = useState<SavedRange[] | null>(null); // null until the list has loaded
-  const [name, setName] = useState('');
 
   const refresh = () => user && listRanges().then(setSaved).catch((e) => setErr(e.message));
   // (Re)load the account's list; another account (or none) never shows the previous account's list meanwhile.
-  useEffect(() => { setSaved(null); refresh(); }, [user?.id]);
+  useEffect(() => {
+    claimRangesWork(uid);
+    setSaved(null);
+    refresh();
+  }, [uid]);
 
   return (
     <div className="two-col">
       <div>
-        <RangeGrid range={range} onPaint={(i) => setRange((r) => { const n = [...r]; n[i] = brush; return n; })} />
+        <RangeGrid range={range} onPaint={(i) => { const n = [...rangesWork.get().range]; n[i] = brush; setRange(n); }} />
         <p className="muted small">{rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất brush.</p>
         <p className="muted small">Range giải đấu có sẵn: Study → Preflop 15–60bb và Push/Fold → Nash chart.</p>
       </div>
@@ -27,14 +48,14 @@ export function RangesTab({ user }: { user: User | null }) {
         <h3>Cọ tô</h3>
         <div className="row">
           {[1, 0.75, 0.5, 0.25, 0].map((b) => (
-            <button key={b} className={b === brush ? 'active' : ''} onClick={() => setBrush(b)}>{b * 100}%</button>
+            <button key={b} className={b === brush ? 'active' : ''} onClick={() => rangesWork.set({ brush: b })}>{b * 100}%</button>
           ))}
         </div>
         <h3>Range dạng text</h3>
-        <textarea rows={5} value={text} placeholder="22+, A2s+, KTs+, AJo+, A5o:0.5" onChange={(e) => setText(e.target.value)} />
+        <textarea rows={5} value={text} placeholder="22+, A2s+, KTs+, AJo+, A5o:0.5" onChange={(e) => rangesWork.set({ text: e.target.value })} />
         <div className="row">
           <button onClick={() => { try { setRange(parseRange(text)); setErr(''); } catch (e) { setErr((e as Error).message); } }}>Text → lưới</button>
-          <button onClick={() => setText(rangeToString(range))}>Lưới → text</button>
+          <button onClick={() => rangesWork.set({ text: rangeToString(range) })}>Lưới → text</button>
           <button onClick={() => setRange(emptyRange())}>Xoá lưới</button>
         </div>
         {err && <p className="error">{err}</p>}
@@ -42,8 +63,8 @@ export function RangesTab({ user }: { user: User | null }) {
         {!user ? <p className="muted small">Đăng nhập để lưu range vào database.</p> : (
           <>
             <div className="row">
-              <input placeholder="Tên range" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-              <button disabled={!name} title={name ? undefined : 'Nhập tên range để lưu'} onClick={() => saveRange(name, range).then(() => { setName(''); refresh(); }).catch((e) => setErr(e.message))}>Lưu</button>
+              <input placeholder="Tên range" maxLength={100} value={name} onChange={(e) => rangesWork.set({ name: e.target.value })} />
+              <button disabled={!name} title={name ? undefined : 'Nhập tên range để lưu'} onClick={() => saveRange(name, range).then(() => { rangesWork.set({ name: '' }); refresh(); }).catch((e) => setErr(e.message))}>Lưu</button>
             </div>
             {saved?.length === 0 && <p className="muted small">Chưa có range đã lưu</p>}
             <ul className="list">

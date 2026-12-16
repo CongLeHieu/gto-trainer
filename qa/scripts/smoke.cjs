@@ -175,6 +175,10 @@ async function tab(page, name) {
   rec('ranges: Export/Import round trip', before === after && exported.includes('72o'), `${before} vs ${after}; text="${exported.slice(0, 60)}..."`);
   await page.getByRole('button', { name: 'Lưới → text', exact: true }).click();
   rec('ranges: re-export identical', (await page.locator('textarea').inputValue()) === exported);
+  // B-82: a tab switch keeps the work in progress (grid + text box)
+  await tab(page, 'Equity');
+  await tab(page, 'Ranges');
+  rec('ranges: tab switch keeps painted range and text', (await pctText()) === after && (await page.locator('textarea').inputValue()) === exported, await pctText());
   for (const bad of ['AKx', 'ZZ', 'KAs', 'AA:abc', 'AA:1:1', 'AA:150%']) {
     await page.locator('textarea').fill(bad);
     await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
