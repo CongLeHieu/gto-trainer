@@ -237,6 +237,11 @@ async function tab(page, name) {
   await inputsLoc().nth(3).fill('22+');
   r = await runEq();
   rec('equity: 4 players (exact + range)', !r.err && r.eqs.filter(Boolean).length === 4 && Math.abs(sum(r.eqs) - 100) <= 0.05 * r.eqs.filter(Boolean).length + 1e-9, r.eqs.join(' / ') + r.err);
+  // B-86: a tab switch keeps the inputs and the result
+  await tab(page, 'ICM');
+  await tab(page, 'Equity');
+  const eqsBack = await page.locator('.eq').allTextContents();
+  rec('equity: tab switch keeps inputs and result', (await inputsLoc().count()) === 4 && (await inputsLoc().nth(3).inputValue()) === '22+' && eqsBack.join() === r.eqs.join(), eqsBack.join(' / '));
   // 6 players: + button disappears
   await page.getByRole('button', { name: '+ Người chơi' }).click();
   await page.getByRole('button', { name: '+ Người chơi' }).click();
