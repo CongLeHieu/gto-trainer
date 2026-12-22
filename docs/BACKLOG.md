@@ -347,6 +347,29 @@ is shown. Each case runs 24 hands. Wait = Space until the next `.dr-spot` withou
 
 ---
 
+
+### DRILL-2 additions deferred from the DRILL-1 QA round (fixer, 2026-12-22; reports in qa/reports/DRILL-1/)
+No code in DRILL-1; each item names its finding.
+- **P-4 node-type share.** With open + call on, about 64% of drilled hands are calls (call tables have more extra
+  candidates). Draw the node type per hand, or cap call extras so the open:call share matches the checkboxes.
+- **P-5 players left per stage.** Draw players left per stage (final table in [3, tableSize], mid in [~2× paid,
+  0.6× field], ITM from paid down to ~0.6× paid); Cấp 4 never drills 3–6-handed final tables today.
+- **P-6 field dispersion.** Biggest stack averages only 1.8×A (σ 0.6); at the final table rescale the drawn stacks to
+  sum to left × A; consider σ ≈ 0.8 for mid / ITM once calibrated data exists.
+- **P-7 Cấp 1 realism.** Both blinds are always 10–15bb; draw the non-hero blind from the field (now possible since
+  extras are filtered to the hero range) or limit Cấp 1 to 8–13bb; level copy may say "≤ 15bb: mô hình push/fold".
+- **R-5 helper memory.** Cap the ICM helpers at 1 when `navigator.deviceMemory ≤ 4` (send it with `cores`); kept DP
+  layers (F-7) could drop to 2^18 or be freed when the pool idles.
+- **R-6 sub-game `reach`.** Reports of a `fromSeat > 0` solve carry a fold-profile reach; mark `StudyReport.reach` or
+  set it to NaN for sub-game reports before any consumer shows it.
+- **F-2 split3 bench model.** `drill.payoffs.split3.max` times a serial makespan model; add a real worker_threads
+  variant (qa/scripts/drill1-perf-pool.mts) or rename the id, and track a typical drill sub-game id next to it.
+- **F-3 pool sizing.** Measure on a real 8-core device; if scaling holds, allow `min(5, cores − 2)` helpers.
+- **F-6 helper messages.** Send `{payouts, field, budget}` once per solve and helper, then only `lists` (100k field:
+  ~16-21 MB cloned per solve today).
+- **F-8 seedless bench cases.** `app.drill.firstSpot.bubble` and the satellite 1 s case draw random spots; use 5–7
+  contexts or a test-only `?seed=` hook in DrillRun.
+
 #### Poker / maths notes and assumptions
 - **Mid stage (PC §B-59).** ICM is 1–3 points tighter than chipEV on calls at 10bb 8-max (BB call vs UTG 15.2% vs
   12.5%). Hence ICM with the realistic field, labelled "gần chipEV". That label is a description of the result, not an

@@ -1,0 +1,549 @@
+[
+  {
+    "id": "host.cpu.control",
+    "value": 145.46949800000016,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20M LCG steps, no project code; informational (checksum 0)"
+  },
+  {
+    "id": "host.loadavg.core",
+    "value": 2.57,
+    "unit": "load",
+    "better": "lower",
+    "note": "1-min load average at core-bench start, 4 CPUs; informational"
+  },
+  {
+    "id": "host.alloc.control",
+    "value": 89.28519300000016,
+    "unit": "ms",
+    "better": "lower",
+    "note": "~1 MB JSON round trip + 64 MB Float64Array stream, no project code; informational (checksum 0)"
+  },
+  {
+    "id": "evaluator.7card",
+    "value": 3944356.3340978906,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "checksum 2"
+  },
+  {
+    "id": "equity.2way.hand-vs-range",
+    "value": 886196.2544348115,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "50000 samples, 56.4 ms"
+  },
+  {
+    "id": "equity.6way.ranges",
+    "value": 203523.26864230837,
+    "unit": "ops/s",
+    "better": "higher",
+    "note": "20000 samples, 98.3 ms"
+  },
+  {
+    "id": "pushfold.matrix.load",
+    "value": 8.085019000000102,
+    "unit": "ms",
+    "better": "lower",
+    "note": "169x169 + blocking weights"
+  },
+  {
+    "id": "pushfold.matrix.retained",
+    "value": 0.21509552001953125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "needs --expose-gc"
+  },
+  {
+    "id": "pushfold.solve.5bb",
+    "value": 1414.6638999999996,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.10bb",
+    "value": 1493.9947109999994,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.20bb",
+    "value": 1802.942783999999,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "pushfold.solve.40bb",
+    "value": 1645.6829539999999,
+    "unit": "ms",
+    "better": "lower",
+    "note": "5000 FP iterations"
+  },
+  {
+    "id": "payouts.generate.top20.N10",
+    "value": 0.006865999999718042,
+    "unit": "ms",
+    "better": "lower",
+    "note": "3 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100",
+    "value": 0.006528999998408835,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20 places"
+  },
+  {
+    "id": "payouts.generate.top20.N1000",
+    "value": 0.033262000000831904,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 places"
+  },
+  {
+    "id": "payouts.generate.top20.N10000",
+    "value": 0.2982449999981327,
+    "unit": "ms",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "payouts.generate.top20.N100000",
+    "value": 3.399849000001268,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.json.size.N10000",
+    "value": 0.349609375,
+    "unit": "KB",
+    "better": "lower",
+    "note": "2000 places"
+  },
+  {
+    "id": "settings.validate.N10000",
+    "value": 0.2042010000004666,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N10000",
+    "value": 0.0044989999987592455,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N10000",
+    "value": 0.12357100000008359,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N10000",
+    "value": 0.12959799999953248,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.json.size.N100000",
+    "value": 0.3515625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "20000 places"
+  },
+  {
+    "id": "settings.validate.N100000",
+    "value": 0.5562910000007832,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.serialize.N100000",
+    "value": 0.001781999999366235,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "settings.deserialize.N100000",
+    "value": 0.5830000000023574,
+    "unit": "ms",
+    "better": "lower",
+    "note": "JSON.parse + validate (startup readLocal)"
+  },
+  {
+    "id": "settings.keystroke.N100000",
+    "value": 0.555636000000959,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "payouts.parsePaste.10k-lines",
+    "value": 4.153560999999172,
+    "unit": "ms",
+    "better": "lower",
+    "note": "128 KB text, per keystroke"
+  },
+  {
+    "id": "icm.malmuthHarville.N3",
+    "value": 0.0524729999997362,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact subset DP"
+  },
+  {
+    "id": "icm.malmuthHarville.N6",
+    "value": 0.0643500000005588,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact subset DP"
+  },
+  {
+    "id": "icm.malmuthHarville.N9",
+    "value": 0.45122499999706633,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact subset DP"
+  },
+  {
+    "id": "icm.finalTable.N9.payouts20000",
+    "value": 1.4594770000003336,
+    "unit": "ms",
+    "better": "lower",
+    "note": "20000 places, slice(0, 9)"
+  },
+  {
+    "id": "icm.exact.N16",
+    "value": 7.66466699999728,
+    "unit": "ms",
+    "better": "lower",
+    "note": "2^16 states"
+  },
+  {
+    "id": "icm.largeField.approx.N1000",
+    "value": 114.3031630000005,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Monte Carlo 1000 samples, max std err 0.0433% of pool"
+  },
+  {
+    "id": "icm.tableField.N9.left1000",
+    "value": 4.994839999999385,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact, 2^9 x 150 states"
+  },
+  {
+    "id": "icm.tableField.N9.left5000",
+    "value": 50.60969499999919,
+    "unit": "ms",
+    "better": "lower",
+    "note": "exact, 2^9 x 1500 states"
+  },
+  {
+    "id": "icm.tableField.N9.left50000",
+    "value": 101.46215099999972,
+    "unit": "ms",
+    "better": "lower",
+    "note": "merged, 15000 paid"
+  },
+  {
+    "id": "icm.bfMatrix.N9",
+    "value": 3.1393799999968905,
+    "unit": "ms",
+    "better": "lower",
+    "note": "final table, 73 evaluations"
+  },
+  {
+    "id": "icm.report.N9.bubble151",
+    "value": 322.29787399999987,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1000 entries, 150 paid"
+  },
+  {
+    "id": "icm.report.N9.bubble1501",
+    "value": 203.72572799999762,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10k entries, 1500 paid"
+  },
+  {
+    "id": "icm.report.N10.matrixBoundary256",
+    "value": 398.8873450000028,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10 seats, 266 left, 256 paid: matrix under the work budget"
+  },
+  {
+    "id": "icm.report.N8.realistic.bubble101",
+    "value": 590.7287969999961,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1000 entries top10, 101 left, 3 field groups"
+  },
+  {
+    "id": "icm.report.N8.realistic.bubble1501",
+    "value": 295.8931589999993,
+    "unit": "ms",
+    "better": "lower",
+    "note": "10k entries, 1501 left, 3 field groups (over budget: merged to 1 group, labelled)"
+  },
+  {
+    "id": "icm.report.N9.left50000",
+    "value": 367.0251419999986,
+    "unit": "ms",
+    "better": "lower",
+    "note": "100k entries, 15000 paid"
+  },
+  {
+    "id": "multiway.solve.9max.chipEV",
+    "value": 719.6982110000026,
+    "unit": "ms",
+    "better": "lower",
+    "note": "910 CFR+ iterations, exploitability 0.0079bb"
+  },
+  {
+    "id": "multiway.solve.9max.chipEV.pko",
+    "value": 1993.4918150000012,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1550 CFR+ iterations, exploitability 0.0041bb"
+  },
+  {
+    "id": "multiway.solve.9max.icm.bubble151",
+    "value": 1840.1048910000027,
+    "unit": "ms",
+    "better": "lower",
+    "note": "660 CFR+ iterations, exploitability 0.0063bb"
+  },
+  {
+    "id": "multiway.solve.9max.icm.pko.bubble1501",
+    "value": 807.9784199999995,
+    "unit": "ms",
+    "better": "lower",
+    "note": "540 CFR+ iterations, exploitability 0.0085bb"
+  },
+  {
+    "id": "multiway.solve.9max.icm.pko.perSeat.left100k",
+    "value": 4031.949867000003,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1070 CFR+ iterations, exploitability 0.0059bb"
+  },
+  {
+    "id": "nashChart.build.6max.none",
+    "value": 28525.340784999993,
+    "unit": "ms",
+    "better": "lower",
+    "note": "39 grid stacks"
+  },
+  {
+    "id": "nashChart.build.7max.bb",
+    "value": 45054.014864,
+    "unit": "ms",
+    "better": "lower",
+    "note": "39 grid stacks"
+  },
+  {
+    "id": "nashChart.build.9max.bb",
+    "value": 71896.75523099999,
+    "unit": "ms",
+    "better": "lower",
+    "note": "39 grid stacks"
+  },
+  {
+    "id": "study.solve.9max.icm.pko.bubble",
+    "value": 1878.3765490000078,
+    "unit": "ms",
+    "better": "lower",
+    "note": "1 solve(s) + node report, BB vs BTN"
+  },
+  {
+    "id": "study.compare.9max.chipEV-icm.pko.bubble",
+    "value": 8556.653415000008,
+    "unit": "ms",
+    "better": "lower",
+    "note": "2 solve(s) + node report, BB vs BTN"
+  },
+  {
+    "id": "study.report.9max.icm.cached",
+    "value": 0.2785440000006929,
+    "unit": "ms",
+    "better": "lower",
+    "note": "node report from a cached solve (switching hero / node)"
+  },
+  {
+    "id": "study.report.9max.icm.cached.utgOpen",
+    "value": 0.8893869999446906,
+    "unit": "ms",
+    "better": "lower",
+    "note": "node report from a cached solve, UTG open: 8 bubble factors"
+  },
+  {
+    "id": "drill.generate.9max.icm.pko.bubble",
+    "value": 0.4761500000022352,
+    "unit": "ms",
+    "better": "lower",
+    "note": "gameFromSettings + ICM field model + candidates"
+  },
+  {
+    "id": "drill.table.plan",
+    "value": 0.022975999978370965,
+    "unit": "ms",
+    "better": "lower",
+    "note": "U-1 plan: game + node rule + skipped seats"
+  },
+  {
+    "id": "drill.satellite.generate",
+    "value": 0.40371799998683855,
+    "unit": "ms",
+    "better": "lower",
+    "note": "satellite scenario spot (100 runners, 10 seats, bubble), retries included"
+  },
+  {
+    "id": "drill.spot.8max.chipEV.early",
+    "value": 1549.3556550000212,
+    "unit": "ms",
+    "better": "lower",
+    "note": "generate + solve (STUDY_SOLVE) + node report + deal, uncached"
+  },
+  {
+    "id": "drill.spot.9max.icm.pko.bubble",
+    "value": 6020.7176340000005,
+    "unit": "ms",
+    "better": "lower",
+    "note": "generate + solve (STUDY_SOLVE) + node report + deal, uncached"
+  },
+  {
+    "id": "drill.rng.hand",
+    "value": 0.012289394999970681,
+    "unit": "ms",
+    "better": "lower",
+    "note": "dealRng + roll + scoreModes (scoreDecision + rngInfo) per hand (9-max ICM bubble node)"
+  },
+  {
+    "id": "drill.spot.9max.icm.pko.bubble.p90",
+    "value": 13320.941667000006,
+    "unit": "ms",
+    "better": "lower",
+    "note": "slowest of 8 seeds ≈ p90 (min 7465, median 9482 ms)"
+  },
+  {
+    "id": "drill.payoffs.split3.max",
+    "value": 3027.3130900000106,
+    "unit": "ms",
+    "better": "lower",
+    "note": "pool schedule over 3 threads (makespan), worst of the 8 p90 seeds (serial worst 8961 ms)"
+  },
+  {
+    "id": "drill.generate.field.mid",
+    "unit": "ms",
+    "better": "lower",
+    "note": "levelSpotConfig (Cấp 1) + fieldSpot: field draw, game + ICM field model, candidates",
+    "value": 0.7068379999836907
+  },
+  {
+    "id": "drill.report.1000",
+    "value": 2.841845999995712,
+    "unit": "ms",
+    "better": "lower",
+    "note": "sessionReport: totals, 5 breakdowns, worst 10 of 1,000 records"
+  },
+  {
+    "id": "drill.replay.rebuild10",
+    "value": 2.2624610000057146,
+    "unit": "ms",
+    "better": "lower",
+    "note": "replaySpot of the 10 worst records (settings + game rebuild)"
+  },
+  {
+    "id": "preflop.solve.8max.25bb.utg",
+    "value": 1056.4772740000044,
+    "unit": "ms",
+    "better": "lower",
+    "note": "280 iterations, exploitability 0.0010 bb"
+  },
+  {
+    "id": "preflop.solve.9max.60bb.utg",
+    "value": 2081.5469699999667,
+    "unit": "ms",
+    "better": "lower",
+    "note": "520 iterations, exploitability 0.0012 bb"
+  },
+  {
+    "id": "preflop.solve.8max.25bb.btn",
+    "value": 272.3563420000137,
+    "unit": "ms",
+    "better": "lower",
+    "note": "160 iterations, exploitability 0.0011 bb"
+  },
+  {
+    "id": "preflop.solve.hu.40bb",
+    "value": 220.94882300001336,
+    "unit": "ms",
+    "better": "lower",
+    "note": "180 iterations, exploitability 0.0010 bb"
+  },
+  {
+    "id": "preflop.solve.9max.40bb.utg",
+    "value": 1452.5596539999824,
+    "unit": "ms",
+    "better": "lower",
+    "note": "380 iterations, exploitability 0.0011 bb"
+  },
+  {
+    "id": "preflop.solve.hu.50bb",
+    "value": 196.34113700001035,
+    "unit": "ms",
+    "better": "lower",
+    "note": "210 iterations, exploitability 0.0009 bb"
+  },
+  {
+    "id": "preflop.solve.9max.19bb.classic.utg",
+    "value": 1496.1694450000068,
+    "unit": "ms",
+    "better": "lower",
+    "note": "370 iterations, exploitability 0.0007 bb"
+  },
+  {
+    "id": "preflop.report.node",
+    "value": 0.43323900003451854,
+    "unit": "ms",
+    "better": "lower",
+    "note": "main thread: node report from a solved sub-game (BB vs UTG open, 8-max 25bb)"
+  },
+  {
+    "id": "preflop.equities.8max.utg",
+    "value": 3.093614000012167,
+    "unit": "ms",
+    "better": "lower",
+    "note": "worker, once per solve: equity vs the opener range for every facing node; informational"
+  },
+  {
+    "id": "preflop.solve.peakMemory",
+    "value": 11.599906921386719,
+    "unit": "MB",
+    "better": "lower",
+    "note": "heap + array buffers growth during the 9-max 60bb UTG solve (sampled every 10 iterations)"
+  },
+  {
+    "id": "preflop.solve.liveMemory",
+    "value": 0,
+    "unit": "MB",
+    "better": "lower",
+    "note": "live heap + array buffers after a full GC every 50 iterations, 9-max 60bb UTG"
+  },
+  {
+    "id": "preflop.grid.decode.ring.b8",
+    "value": 25.989211999985855,
+    "unit": "ms",
+    "better": "lower",
+    "note": "worker: decode + evaluate (2 passes, BR fill) + remap + equities of 9-max UTG 40bb from its shipped file"
+  }
+]
