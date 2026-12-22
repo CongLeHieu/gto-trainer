@@ -20,8 +20,13 @@ grant execute on function auth.uid() to anon, authenticated;
 insert into auth.users values ('00000000-0000-0000-0000-00000000000a'), ('00000000-0000-0000-0000-00000000000b');
 SQL
 psql -q -v ON_ERROR_STOP=1 -d $DB -f "$SCHEMA"
+# DRILL-1: simulate a database migrated before B-59 (stage check without 'mid'); the next run must replace it.
+psql -q -v ON_ERROR_STOP=1 -d $DB -c "alter table public.drill_decisions drop constraint drill_decisions_stage_check" \
+  -c "alter table public.drill_decisions add constraint drill_decisions_stage_check check (stage in ('early', 'bubble', 'itm', 'finalTable'))"
+psql -q -v ON_ERROR_STOP=1 -d $DB -f "$SCHEMA"
 psql -q -v ON_ERROR_STOP=1 -d $DB -f "$SCHEMA"   # idempotent: second run must succeed
 echo "schema applied twice: OK"
+psql -v ON_ERROR_STOP=1 -d $DB -At -c "select 'stage check has mid: ' || (pg_get_constraintdef(oid) like '%''mid''%') from pg_constraint where conname = 'drill_decisions_stage_check'"
 psql -v ON_ERROR_STOP=1 -d $DB -At <<'SQL'
 begin;
 set local role authenticated;
@@ -110,6 +115,47 @@ do $$ begin
   exception when insufficient_privilege then raise notice 'anon has no drill access: OK';
   end;
 end $$;
+rollback;
+SQL
+# DRILL-1 (B-59 / B-24): 'mid' accepted, unknown stage rejected, retention trims only the inserting user, the trim
+# function cannot be executed by API roles (so not through /rest/v1/rpc).
+psql -v ON_ERROR_STOP=1 -d $DB -At <<'SQL'
+begin;
+-- 5,060 old rows of A and 10 of B, inserted as the owner with the trigger off.
+alter table public.drill_decisions disable trigger drill_decisions_trim;
+insert into public.drill_decisions (user_id, session_id, stage, node, hand, action, grade, ev_loss_bb, stake_bb, spot, created_at)
+  select '00000000-0000-0000-0000-00000000000a', gen_random_uuid(), 'mid', 'open', 'AA', 'shove', 'best', 0, 1, '{}', now() - make_interval(secs => 10000 - i)
+  from generate_series(1, 5060) i;
+insert into public.drill_decisions (user_id, session_id, stage, node, hand, action, grade, ev_loss_bb, stake_bb, spot, created_at)
+  select '00000000-0000-0000-0000-00000000000b', gen_random_uuid(), 'bubble', 'call', 'KK', 'call', 'best', 0, 1, '{}', now() - make_interval(secs => 20000 - i)
+  from generate_series(1, 10) i;
+alter table public.drill_decisions enable trigger drill_decisions_trim;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+do $$ declare k int := 0; begin
+  -- Insert as A until an insert hits id % 50 = 0 (the trim runs on that one).
+  loop
+    k := k + 1;
+    insert into public.drill_decisions (session_id, stage, node, hand, action, grade, ev_loss_bb, stake_bb, spot)
+      values (gen_random_uuid(), 'mid', 'open', 'QQ', 'shove', 'best', 0, 1, '{}');
+    exit when (select max(id) from public.drill_decisions) % 50 = 0 or k > 60;
+  end loop;
+  if (select count(*) from public.drill_decisions) > 5049 then raise exception 'FAIL: A not trimmed (% rows)', (select count(*) from public.drill_decisions); end if;
+  raise notice 'mid insert OK; A trimmed to % rows (<= 5049): OK', (select count(*) from public.drill_decisions);
+end $$;
+do $$ begin
+  begin
+    insert into public.drill_decisions (session_id, stage, node, hand, action, grade, ev_loss_bb, stake_bb, spot)
+      values (gen_random_uuid(), 'late', 'open', 'AA', 'shove', 'best', 0, 1, '{}');
+    raise exception 'FAIL: stage late accepted';
+  exception when check_violation then raise notice 'stage late rejected: OK';
+  end;
+end $$;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select 'B rows untouched (10): ' || count(*) from public.drill_decisions;
+reset role;
+select 'trim executable by authenticated/anon/public: ' || has_function_privilege('authenticated', 'public.drill_decisions_trim()', 'execute')
+  || '/' || has_function_privilege('anon', 'public.drill_decisions_trim()', 'execute');
 rollback;
 SQL
 psql -q -d postgres -c "drop database $DB"

@@ -171,11 +171,12 @@ describe('AC 9–12: records and replays', () => {
     expect(JSON.stringify(rec).length).toBeLessThan(1000);
     expect(readRecord(JSON.parse(JSON.stringify(rec)))).not.toBeNull();
   });
-  it('a mid-stage table record is stored with stage early (DB check), table.stage mid', () => {
+  it('a mid-stage table record is stored with stage mid (B-59: the DB check accepts it), table.stage mid', () => {
     const mid = { ...withStage(u1, 'mid'), stacks: u1.stacks, bounties: u1.bounties, heroSeat: 4, buttonSeat: 2 };
     const sp = generateTableSpot(mid, tcfg(), 0, rng(1));
-    expect(sp.stage).toBe('early');
+    expect(sp.stage).toBe('mid');
     expect(sp.table!.stage).toBe('mid');
+    expect(sp.game.mode).toBe('icm'); // B-59 AC 9: table mode at the mid stage solves with ICM
   });
   it('replay rebuild: the game deep-equals the original on unchanged settings; not changed; table kept', () => {
     const it0 = replaySpot(u1, JSON.parse(JSON.stringify(rec)))!;

@@ -10,14 +10,28 @@ export type ComputeRequest = Req;
 export type ComputeOptions = RequestOptions & { onStart?: () => void };
 
 // The interactive worker (equity, ICM, solvers). Nash charts have their own worker pool (chartPool.ts).
-const client = createWorkerClient<Req>(() => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }));
+const spawnWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+const client = createWorkerClient<Req>(spawnWorker);
+/** The page's logical cores (sizes the worker's ICM payoff pool, icmPool.ts; DrillRun's second solver). */
+export const pageCores = (): number | undefined => (typeof navigator === 'undefined' ? undefined : navigator.hardwareConcurrency);
 
 /**
  * Run heavy poker math off the main thread. Aborting `signal` stops the request in the worker (the worker is restarted
  * and the other pending requests are sent again); the promise rejects with the signal's reason.
  */
 export function compute<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
-  return client.request<T>(req, opts);
+  return client.request<T>({ ...req, cores: pageCores() }, opts);
+}
+
+let second: ReturnType<typeof createWorkerClient<Req>> | null = null;
+/**
+ * compute() on a second interactive worker, started on first use (perf DRILL-1 F-1): a satellite drill solves its next
+ * spot there while the first worker solves the current one (its solves are CFR-bound and too small for the ICM pool,
+ * so one solving thread could not keep up with a 1 s answer cadence). Nothing else uses it; its caches are its own.
+ */
+export function computeSecond<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
+  second ??= createWorkerClient<Req>(spawnWorker);
+  return second.request<T>({ ...req, cores: 0 }, opts); // no ICM helper pool next to the first worker's
 }
 
 export type ComputeOutcome<T> = { result: T; error?: undefined } | { result?: undefined; error: string };

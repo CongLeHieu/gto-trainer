@@ -29,10 +29,12 @@ function fakeReport(diff: (h: number) => number, mode: 'chipEV' | 'icm' = 'chipE
 describe('drill: config', () => {
   it('stage mapping and defaults from the settings', () => {
     expect(['early', 'mid', 'nearBubble', 'bubble', 'itm', 'ftBubble', 'finalTable'].map((s) => drillStageOf(s as never)))
-      .toEqual(['early', 'early', 'bubble', 'bubble', 'itm', 'finalTable', 'finalTable']); // FT bubble: one table left (QA B-6 P-7)
+      .toEqual(['early', 'mid', 'bubble', 'bubble', 'itm', 'finalTable', 'finalTable']); // FT bubble: one table left (QA B-6 P-7)
     const d = defaultDrillConfig(gg);
-    // PKO off by default in the early stage (bounty dwarfs short stacks), on later in a bounty event.
-    expect([d.tableSize, d.pko, d.stage]).toEqual([8, false, 'early']);
+    // PKO off by default in the early stage (bounty dwarfs short stacks), on later in a bounty event. GG's preset stage
+    // is mid, its own drill stage since B-59; the default stacks are the realistic field.
+    expect([d.tableSize, d.pko, d.stage, d.stacks]).toEqual([8, true, 'mid', 'field']);
+    expect(defaultDrillConfig(withStage(gg, 'early')).pko).toBe(false);
     expect(defaultDrillConfig(withStage(gg, 'bubble')).pko).toBe(true);
     expect(defaultDrillConfig(stars).pko).toBe(false);
     expect(drillConfigErrors(d)).toEqual([]);
