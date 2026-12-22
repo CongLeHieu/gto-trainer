@@ -519,6 +519,26 @@ async function tab(page, name) {
   rec('study: default spot solves (hero from settings, open shove 10bb chipEV, 169 cells)',
     /shove khi được fold tới — 10bb — chipEV/.test(await stTitle()) && (await page.locator('.st-grid').first().locator('.st-cell').count()) === 169, await stTitle());
   rec('study: range summary (% hands, combos, mixed)', /\d+\.\d% tay shove \([\d.]+\/1326 combo\).*hỗn hợp/.test(await page.locator('.st-summary').first().textContent()), await page.locator('.st-summary').first().textContent());
+  // DRILL-2 Part B AC 3: two drill restarts (Chia lại) keep the Study solve in the worker cache: back on the default
+  // spot (after another one), it is answered from the cache.
+  const heroDefault = await page.getByLabel('Vị trí hero').inputValue();
+  const stWorkers0 = await page.evaluate(() => window.__workers);
+  await tab(page, 'Trainer');
+  await page.locator('.dr-start').click();
+  await page.waitForSelector('.drill [role=status]', { timeout: 5000 }).catch(() => {});
+  await page.locator('.dr-start').click(); // aborts the first restart's solve while it runs
+  await page.waitForFunction(() => document.querySelector('.dr-spot .hand .card') && !document.querySelector('[role=status]'), null, { timeout: 60000 });
+  await tab(page, 'Study');
+  await page.waitForSelector('.st-grid', { timeout: 60000 });
+  await page.getByLabel('Vị trí hero').selectOption({ label: heroDefault === 'CO' ? 'HJ' : 'CO' });
+  await stIdle();
+  await page.getByLabel('Vị trí hero').selectOption(heroDefault);
+  await stIdle();
+  {
+    const timing = await page.locator('.study-results p', { hasText: 'exploitability' }).first().textContent();
+    const stWorkers1 = await page.evaluate(() => window.__workers);
+    rec('study: after 2 drill Chia lại (no new Worker) the same game comes from the worker cache ("(cache)")', /\(cache\)/.test(timing) && stWorkers1 === stWorkers0, `${timing.trim().slice(-40)}; Workers ${stWorkers0} → ${stWorkers1}`);
+  }
   await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
   await stIdle();
   await stCell('AA').hover();

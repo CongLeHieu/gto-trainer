@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const [dirA, dirB, runsArg] = process.argv.slice(2);
 const RUNS = +(runsArg || 15);
-const serve = (dir, port) => spawn('npx', ['vite', 'preview', '--outDir', dir, '--port', String(port), '--strictPort'], { stdio: 'ignore' });
+const serve = (dir, port) => spawn('npx', ['vite', 'preview', '--outDir', dir, '--port', String(port), '--strictPort'], { stdio: 'ignore', detached: true });
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 (async () => {
   const servers = [serve(dirA, 4177), serve(dirB, 4178)];
@@ -40,7 +40,7 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.fl
     }
   } finally {
     await browser.close();
-    servers.forEach((s) => s.kill());
+    servers.forEach((s) => { try { process.kill(-s.pid); } catch { /* gone */ } });
   }
   for (const k of ['A', 'B']) {
     console.log(`${k}: header tti median ${median(out[k].tti).toFixed(1)} ms, Trainer ready median ${median(out[k].trainer).toFixed(1)} ms, DrillTab requested before mount ${out[k].pre}/${RUNS}`);
