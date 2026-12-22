@@ -46,8 +46,8 @@ export function encodeInput(c: RiverConfig): Float64Array {
   for (const p of [0, 1] as const) v.push(c.betSizes[p].length, ...c.betSizes[p], c.raiseSizes[p].length, ...c.raiseSizes[p]);
   const out = new Float64Array(v.length + 2 * NUM_COMBOS);
   out.set(v);
-  out.set(Array.from(c.ranges[0]), v.length);
-  out.set(Array.from(c.ranges[1]), v.length + NUM_COMBOS);
+  out.set(c.ranges[0], v.length);
+  out.set(c.ranges[1], v.length + NUM_COMBOS);
   return out;
 }
 
@@ -89,7 +89,7 @@ export function decodeExport(v: Float64Array): RiverSolution {
     if (type === 0) {
       const player = who as 0 | 1;
       const len = na * nHands[player];
-      nodes.push({ type: 'decision', player, x, actions, strategy: v.slice(i, i + len) });
+      nodes.push({ type: 'decision', player, x, actions, strategy: v.subarray(i, i + len) });
       i += len;
     } else if (type === 1) nodes.push({ type: 'fold', folder: who as 0 | 1, x });
     else nodes.push({ type: 'showdown', x });
@@ -104,16 +104,24 @@ interface Exports {
   pf_alloc(len: number): number;
   pf_free(ptr: number, len: number): void;
   pf_new(ptr: number, len: number): number;
-  /** Why the last pf_new returned 0: 1 = invalid input, 2 = betting tree over the solver's memory limit (256 MiB). */
+  /** Why the last pf_new returned 0: a GameError code (crates/postflop/src/game.rs), see NEW_ERRORS. */
   pf_last_error(): number;
   pf_destroy(h: number): void;
   pf_run(h: number, iterations: number): void;
   pf_exploitability(h: number): number;
-  pf_buffer_len(h: number): number;
   pf_export(h: number): number;
   pf_export_len(h: number): number;
   pf_eval7(c0: number, c1: number, c2: number, c3: number, c4: number, c5: number, c6: number): number;
 }
+
+/** Messages for the GameError codes of pf_last_error (crates/postflop/src/game.rs). */
+const NEW_ERRORS: Record<number, string> = {
+  1: 'Dữ liệu gửi cho solver bị lỗi',
+  2: 'Pot, stack, size cược hoặc số lần raise không hợp lệ',
+  3: 'Board phải có 5 lá khác nhau',
+  4: 'Range trống (sau khi bỏ combo trùng board) hoặc hai range không thể cùng tồn tại',
+  5: 'Cây quá lớn: bớt size cược hoặc số lần raise',
+};
 
 /** One loaded WASM instance. Each solve owns a native handle: always `dispose()` it. */
 export class PostflopEngine {
@@ -133,10 +141,8 @@ export class PostflopEngine {
     new Float64Array(this.x.memory.buffer, ptr, input.length).set(input);
     const h = this.x.pf_new(ptr, input.length);
     this.x.pf_free(ptr, input.length);
-    if (!h) {
-      // the size limit is enforced in Rust while the tree is built, before any solver memory is allocated
-      throw new Error(this.x.pf_last_error() === 2 ? 'Cây quá lớn: bớt size cược hoặc số lần raise' : 'Cấu hình river không hợp lệ (board, range hoặc size cược)');
-    }
+    // the size limit is enforced in Rust while the tree is built, before any solver memory is allocated
+    if (!h) throw new Error(NEW_ERRORS[this.x.pf_last_error()] ?? 'Cấu hình river không hợp lệ');
     return new RiverSolve(this.x, h);
   }
 }

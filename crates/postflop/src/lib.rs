@@ -3,8 +3,8 @@
 //!
 //! JS protocol (see `src/lib/postflop/postflop.ts`):
 //! 1. `pf_alloc(n)` -> ptr to room for n f64 (8-byte aligned); write the input (`encode_input`
-//!    layout below); `pf_new(ptr, n)` -> handle (0 on error: `pf_last_error()` is then 1 for an
-//!    invalid input, 2 for a tree over `MAX_BUFFER_LEN`); `pf_free(ptr, n)`.
+//!    layout below); `pf_new(ptr, n)` -> handle (0 on error: `pf_last_error()` then gives the
+//!    `GameError` code); `pf_free(ptr, n)`.
 //! 2. `pf_run(handle, iterations)`, `pf_exploitability(handle)` as often as wanted.
 //! 3. `pf_export(handle)` -> ptr to an f64 buffer of `pf_export_len(handle)` values (valid until
 //!    the next call on this handle); `pf_destroy(handle)`.
@@ -22,21 +22,22 @@ pub mod eval;
 pub mod game;
 pub mod solver;
 
-use game::{Config, Game, Node, ERR_TREE_TOO_LARGE, NUM_COMBOS};
+use game::{Config, Game, GameError, Node, NUM_COMBOS};
 use solver::Solver;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const FORMAT_VERSION: f64 = 1.0;
 
-pub fn parse_input(v: &[f64]) -> Result<Config, &'static str> {
+/// Decodes the input buffer; value rules (board, sizes, limits) are `Config::validate`'s job.
+pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
     let mut i = 0usize;
-    let mut next = || -> Result<f64, &'static str> {
-        let x = *v.get(i).ok_or("input too short")?;
+    let mut next = || -> Result<f64, GameError> {
+        let x = *v.get(i).ok_or(GameError::Input)?;
         i += 1;
         Ok(x)
     };
     if next()? != FORMAT_VERSION {
-        return Err("unsupported input version");
+        return Err(GameError::Input);
     }
     let pot = next()?;
     let stack = next()?;
@@ -44,29 +45,22 @@ pub fn parse_input(v: &[f64]) -> Result<Config, &'static str> {
     let max_raises = next()?;
     let mut board = Vec::with_capacity(5);
     for _ in 0..5 {
-        let c = next()?;
-        if !(c >= 0.0 && c < 52.0 && c.fract() == 0.0) {
-            return Err("invalid board card");
-        }
-        board.push(c as u8);
+        board.push(count(next()?)?.min(255) as u8);
     }
-    let sizes = |next: &mut dyn FnMut() -> Result<f64, &'static str>| -> Result<Vec<f64>, &'static str> {
-        let n = next()?;
-        if !(n >= 0.0 && n <= 8.0 && n.fract() == 0.0) {
-            return Err("at most 8 sizes per list");
+    let sizes = |next: &mut dyn FnMut() -> Result<f64, GameError>| -> Result<Vec<f64>, GameError> {
+        let n = count(next()?)?;
+        if n > 8 {
+            return Err(GameError::Settings);
         }
-        (0..n as usize).map(|_| next()).collect()
+        (0..n).map(|_| next()).collect()
     };
     let b0 = sizes(&mut next)?;
     let r0 = sizes(&mut next)?;
     let b1 = sizes(&mut next)?;
     let r1 = sizes(&mut next)?;
-    let range = |next: &mut dyn FnMut() -> Result<f64, &'static str>| (0..NUM_COMBOS).map(|_| next()).collect::<Result<Vec<f64>, _>>();
+    let range = |next: &mut dyn FnMut() -> Result<f64, GameError>| (0..NUM_COMBOS).map(|_| next()).collect::<Result<Vec<f64>, _>>();
     let w0 = range(&mut next)?;
     let w1 = range(&mut next)?;
-    if !(max_raises >= 0.0 && max_raises.fract() == 0.0 && max_raises <= 8.0) {
-        return Err("max raises must be an integer in 0..8");
-    }
     Ok(Config {
         pot,
         stack,
@@ -74,9 +68,18 @@ pub fn parse_input(v: &[f64]) -> Result<Config, &'static str> {
         bet_sizes: [b0, b1],
         raise_sizes: [r0, r1],
         allin_threshold,
-        max_raises: max_raises as u32,
+        max_raises: count(max_raises)?.min(u32::MAX as usize) as u32,
         ranges: [w0, w1],
     })
+}
+
+/// A non-negative integer field of the input.
+fn count(x: f64) -> Result<usize, GameError> {
+    if x >= 0.0 && x.fract() == 0.0 && x < 1e9 {
+        Ok(x as usize)
+    } else {
+        Err(GameError::Input)
+    }
 }
 
 pub fn encode_input(cfg: &Config) -> Vec<f64> {
@@ -155,8 +158,7 @@ pub unsafe extern "C" fn pf_new(ptr: *const f64, len: usize) -> *mut Handle {
     let input = std::slice::from_raw_parts(ptr, len);
     let (handle, err) = match parse_input(input).and_then(Game::new) {
         Ok(game) => (Box::into_raw(Box::new(Handle { solver: Solver::new(game), out: Vec::new() })), 0),
-        Err(e) if e == ERR_TREE_TOO_LARGE => (std::ptr::null_mut(), 2),
-        Err(_) => (std::ptr::null_mut(), 1),
+        Err(e) => (std::ptr::null_mut(), e as u32),
     };
     LAST_ERROR.store(err, Ordering::Relaxed);
     handle
@@ -164,7 +166,7 @@ pub unsafe extern "C" fn pf_new(ptr: *const f64, len: usize) -> *mut Handle {
 
 static LAST_ERROR: AtomicU32 = AtomicU32::new(0);
 
-/// Why the last `pf_new` failed: 0 = it did not, 1 = invalid input, 2 = betting tree too large.
+/// Why the last `pf_new` failed: 0 = it did not, else a `GameError` code.
 #[no_mangle]
 pub extern "C" fn pf_last_error() -> u32 {
     LAST_ERROR.load(Ordering::Relaxed)
@@ -191,14 +193,6 @@ pub unsafe extern "C" fn pf_run(h: *mut Handle, iterations: u32) {
 #[no_mangle]
 pub unsafe extern "C" fn pf_exploitability(h: *mut Handle) -> f64 {
     (*h).solver.exploitability()
-}
-
-/// Size of the decision-node buffers (actions x hands summed over nodes): a memory estimate.
-/// # Safety
-/// `h` must be a live handle from `pf_new`.
-#[no_mangle]
-pub unsafe extern "C" fn pf_buffer_len(h: *mut Handle) -> usize {
-    (*h).solver.game.buffer_len
 }
 
 /// # Safety

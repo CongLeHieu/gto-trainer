@@ -1,16 +1,20 @@
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { parseCards, assertNoCardConflict } from '../lib/cards';
 import { HAND_CLASSES, parseRange } from '../lib/hands';
-import { fmtBb, fmtSecs, pct } from '../lib/format';
-
-const fmtTime = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : fmtSecs(ms));
+import { fmtBb, fmtSecs } from '../lib/format';
 import { actionFrequencies, classesToCombos, classMix, reachAlong, RiverAction, RiverConfig } from '../lib/postflop/postflop';
 import type { RiverResponse } from '../lib/postflop/postflopWorker';
 import { solveRiverInWorker } from '../lib/postflop/postflopClient';
+import { largestRemainder } from '../lib/num';
 import { Card } from './Card';
 import './postflopLab.css';
 
 const PLAYER = ['OOP', 'IP'] as const;
+
+/** Whole percentages of a strategy row that add up to 100 (no "Check 100% · Bet 1%"). */
+const pcts = (freqs: number[]) => largestRemainder(freqs.map((f) => f * 100), 100).map((p) => `${p}%`);
+
+const fmtTime = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : fmtSecs(ms));
 
 const DEFAULTS = {
   board: 'Ks 8h 5d 2c 7s',
@@ -118,9 +122,9 @@ export function PostflopLab() {
   }
 
   return (
-    <div className="pf-lab">
-      <header className="pf-head">
-        <h1>Postflop solver <span className="pf-badge">bản thử</span></h1>
+    <div className="pfl-lab">
+      <header className="pfl-head">
+        <h1>Postflop solver <span className="pfl-badge">bản thử</span></h1>
         <p className="muted small">
           Giải một spot river heads-up bằng CFR (Rust → WebAssembly, chạy ngay trong trình duyệt). Range river nhập tay, tính theo chip (chưa ICM),
           chỉ có các size cược bạn chọn: đây là mô hình rút gọn, không phải lời giải GTO đầy đủ. Flop/turn, ICM và nối với preflop sẽ làm ở các bước sau.
@@ -158,13 +162,14 @@ export function PostflopLab() {
   );
 }
 
-function Result({ sol, path, setPath }: { sol: RiverResponse; path: number[]; setPath: (p: number[]) => void }) {
+/** Memoised: the form re-renders on every keystroke and progress tick while an old solution is shown. */
+const Result = memo(function Result({ sol, path, setPath }: { sol: RiverResponse; path: number[]; setPath: (p: number[]) => void }) {
   const nodeId = path[path.length - 1];
   const node = sol.nodes[nodeId];
   const reach = useMemo(() => reachAlong(sol, path), [sol, path]);
   if (node.type !== 'decision') return null;
   const actorReach = reach[node.player];
-  const freqs = actionFrequencies(sol, nodeId, actorReach);
+  const freqs = pcts(actionFrequencies(sol, nodeId, actorReach));
   const mix = classMix(sol, nodeId, actorReach);
   const colors = actionColors(node.actions);
   const pot = sol.pot;
@@ -181,8 +186,8 @@ function Result({ sol, path, setPath }: { sol: RiverResponse; path: number[]; se
         {sol.iterations} vòng · độ lệch khỏi cân bằng (exploitability) <b>{sol.exploitability.toFixed(2)}% pot</b> · {fmtTime(sol.ms)} ·
         EV OOP {fmtBb(sol.ev[0])} bb, IP {fmtBb(sol.ev[1])} bb (tổng = pot {fmtBb(pot)} bb)
       </p>
-      <div className="row pf-board" aria-label="Board">{sol.board.map((c) => <Card key={c} c={c} />)}</div>
-      <nav className="pf-path small" aria-label="Đường đi trong cây">
+      <div className="row pfl-board" aria-label="Board">{sol.board.map((c) => <Card key={c} c={c} />)}</div>
+      <nav className="pfl-path small" aria-label="Đường đi trong cây">
         <button className="link" onClick={() => setPath([0])}>Gốc</button>
         {crumbs.map((c, k) => (
           <span key={k}> › <button className="link" onClick={() => setPath(path.slice(0, k + 2))}>{c}</button></span>
@@ -194,22 +199,22 @@ function Result({ sol, path, setPath }: { sol: RiverResponse; path: number[]; se
           const child = sol.nodes[a.child];
           const next = child.type === 'decision';
           return (
-            <button key={i} className="pf-act" disabled={!next} onClick={() => setPath([...path, a.child])} title={next ? 'Xem nhánh này' : 'Kết thúc ván'}>
-              <i style={{ background: colors[i] }} /> {actionLabel(a, node.x[node.player])} <b>{pct(freqs[i], 0)}</b>
+            <button key={i} className="pfl-act" disabled={!next} onClick={() => setPath([...path, a.child])} title={next ? 'Xem nhánh này' : 'Kết thúc ván'}>
+              <i style={{ background: colors[i] }} /> {actionLabel(a, node.x[node.player])} <b>{freqs[i]}</b>
             </button>
           );
         })}
       </div>
-      <div className="grid pf-grid">
+      <div className="grid pfl-grid">
         {HAND_CLASSES.map((h) => {
           const m = mix[h.index];
           const tip = m.weight > 0
-            ? `${h.label}: ${node.actions.map((a, i) => `${actionLabel(a, node.x[node.player])} ${pct(m.freqs[i], 0)}`).join(', ')} · EV ${fmtBb(m.ev)} bb`
+            ? `${h.label}: ${pcts(m.freqs).map((p, i) => `${actionLabel(node.actions[i], node.x[node.player])} ${p}`).join(', ')} · EV ${fmtBb(m.ev)} bb`
             : `${h.label}: không có trong range ở nút này`;
           return (
-            <div key={h.index} className={'cell' + (m.weight > 0 ? '' : ' pf-out')} title={tip}>
+            <div key={h.index} className={'cell' + (m.weight > 0 ? '' : ' pfl-out')} title={tip}>
               {m.weight > 0 && (
-                <div className="pf-mix">
+                <div className="pfl-mix">
                   {m.freqs.map((f, i) => (f > 0.005 ? <span key={i} style={{ flexGrow: f, background: colors[i] }} /> : null))}
                 </div>
               )}
@@ -221,4 +226,4 @@ function Result({ sol, path, setPath }: { sol: RiverResponse; path: number[]; se
       <p className="muted small">Mỗi ô: tỉ lệ từng hành động của tay đó (đã tính cả những combo còn lại tới nút này). EV là EV ở gốc river, tính theo chip.</p>
     </section>
   );
-}
+});

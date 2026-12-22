@@ -92,6 +92,8 @@ pub struct Game {
     pub same: [Vec<Option<usize>>; 2],
     /// Total size of the regret / strategy buffers.
     pub buffer_len: usize,
+    /// Sum over compatible (OOP hand, IP hand) pairs of w0 * w1: normaliser for root EVs.
+    pub compatible_pairs: f64,
 }
 
 const EPS: f64 = 1e-9;
@@ -99,81 +101,80 @@ const EPS: f64 = 1e-9;
 /// Largest regret / strategy buffer (entries) a game may need: 2 x f64 each, so 256 MiB. Checked while the tree is
 /// built, before the solver allocates anything, so an oversized tree is rejected instead of exhausting wasm memory.
 pub const MAX_BUFFER_LEN: usize = 16 * 1024 * 1024;
-pub const ERR_TREE_TOO_LARGE: &str = "betting tree too large";
+
+/// Why a game cannot be built. The discriminant is the code `pf_last_error` reports to JS
+/// (`src/lib/postflop/postflop.ts` maps it to a Vietnamese message).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum GameError {
+    /// Malformed input buffer (length, version, non-integer counts).
+    Input = 1,
+    /// Pot, stack, threshold, sizes or raise cap out of range.
+    Settings = 2,
+    /// Board not 5 distinct cards.
+    Board = 3,
+    /// A range is empty once board-blocked combos are removed, or the two ranges never coexist.
+    Ranges = 4,
+    /// Betting tree over MAX_BUFFER_LEN.
+    TreeTooLarge = 5,
+}
 
 impl Config {
-    pub fn validate(&self) -> Result<(), &'static str> {
-        if !(self.pot > 0.0 && self.pot.is_finite()) {
-            return Err("pot must be > 0");
+    pub fn validate(&self) -> Result<(), GameError> {
+        use GameError::*;
+        if !(self.pot > 0.0 && self.pot.is_finite() && self.stack >= 0.0 && self.stack.is_finite()) {
+            return Err(Settings);
         }
-        if !(self.stack >= 0.0 && self.stack.is_finite()) {
-            return Err("stack must be >= 0");
-        }
-        if self.board.len() != 5 {
-            return Err("river solver needs 5 board cards");
-        }
-        for (i, &c) in self.board.iter().enumerate() {
-            if c >= 52 || self.board[..i].contains(&c) {
-                return Err("invalid or duplicate board card");
-            }
+        if self.board.len() != 5 || self.board.iter().enumerate().any(|(i, &c)| c >= 52 || self.board[..i].contains(&c)) {
+            return Err(Board);
         }
         for p in 0..2 {
-            if self.ranges[p].len() != NUM_COMBOS {
-                return Err("range must have 1326 weights");
+            if self.ranges[p].len() != NUM_COMBOS || self.ranges[p].iter().any(|w| !(w.is_finite() && *w >= 0.0)) {
+                return Err(Ranges);
             }
-            if self.ranges[p].iter().any(|w| !(w.is_finite() && *w >= 0.0)) {
-                return Err("range weights must be >= 0");
-            }
-            if self.bet_sizes[p].iter().chain(&self.raise_sizes[p]).any(|s| !(s.is_finite() && *s > 0.0)) {
-                return Err("bet sizes must be > 0");
+            let sizes = &self.bet_sizes[p];
+            if sizes.len() > 8 || self.raise_sizes[p].len() > 8 || sizes.iter().chain(&self.raise_sizes[p]).any(|s| !(s.is_finite() && *s > 0.0)) {
+                return Err(Settings);
             }
         }
-        if !(self.allin_threshold.is_finite() && self.allin_threshold >= 0.0) {
-            return Err("allin threshold must be >= 0");
-        }
-        if self.max_raises > 8 {
-            return Err("max raises must be <= 8");
+        if !(self.allin_threshold.is_finite() && self.allin_threshold >= 0.0) || self.max_raises > 8 {
+            return Err(Settings);
         }
         Ok(())
     }
 }
 
 impl Game {
-    pub fn new(cfg: Config) -> Result<Game, &'static str> {
+    pub fn new(cfg: Config) -> Result<Game, GameError> {
         cfg.validate()?;
         let hands = [build_hands(&cfg, 0), build_hands(&cfg, 1)];
         if hands[0].cards.is_empty() || hands[1].cards.is_empty() {
-            return Err("both ranges need at least one combo that does not touch the board");
+            return Err(GameError::Ranges);
         }
         let same = [same_index(&hands[0], &hands[1]), same_index(&hands[1], &hands[0])];
-        let mut g = Game { cfg, nodes: Vec::new(), hands, same, buffer_len: 0 };
-        g.build(0, [0.0, 0.0], 0, false);
-        if g.buffer_len > MAX_BUFFER_LEN {
-            return Err(ERR_TREE_TOO_LARGE);
-        }
-        if g.compatible_pairs() <= 0.0 {
-            return Err("the two ranges have no compatible combos");
+        let mut g = Game { cfg, nodes: Vec::new(), hands, same, buffer_len: 0, compatible_pairs: 0.0 };
+        g.build(0, [0.0, 0.0], 0)?;
+        let w0 = &g.hands[0].weight;
+        g.compatible_pairs = g.compat_totals(0, &g.hands[1].weight).iter().zip(w0).map(|(t, w)| t * w).sum();
+        if g.compatible_pairs <= 0.0 {
+            return Err(GameError::Ranges);
         }
         Ok(g)
     }
 
-    /// Sum over compatible (hand0, hand1) pairs of w0 * w1: normaliser for root EVs.
-    pub fn compatible_pairs(&self) -> f64 {
-        let opp = &self.hands[1].weight;
-        (0..self.hands[0].cards.len())
-            .map(|h| self.hands[0].weight[h] * self.compat_sum(0, h, opp))
-            .sum()
-    }
-
-    /// Sum of `reach` (indexed by the opponent's hands) over opponent combos that share no card
-    /// with hand `h` of player `p`. O(opp hands); used outside the hot loop only.
-    pub fn compat_sum(&self, p: usize, h: usize, reach: &[f64]) -> f64 {
-        let (a, b) = self.hands[p].cards[h];
-        let opp = &self.hands[1 - p].cards;
-        (0..opp.len()).filter(|&o| {
-            let (c, d) = opp[o];
-            c != a && c != b && d != a && d != b
-        }).map(|o| reach[o]).sum()
+    /// For each hand of `t`: total of `opp` (indexed by the opponent's hands) over opponent combos that share no card
+    /// with it. O(hands) with per-card sums; the identical combo is subtracted twice, so it is added back once.
+    pub fn compat_totals(&self, t: usize, opp: &[f64]) -> Vec<f64> {
+        let mut sums = CardSums::default();
+        for (i, &c) in self.hands[1 - t].cards.iter().enumerate() {
+            sums.add(c, opp[i]);
+        }
+        self.hands[t]
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(h, &c)| sums.compatible(c) + self.same[t][h].map_or(0.0, |j| opp[j]))
+            .collect()
     }
 
     fn push(&mut self, n: Node) -> usize {
@@ -181,77 +182,94 @@ impl Game {
         self.nodes.len() - 1
     }
 
-    /// Builds the subtree where `player` acts with contributions `x`. `raises` counts bets and
-    /// raises so far; `checked` is true after OOP checked.
-    fn build(&mut self, player: usize, x: [f64; 2], raises: u32, checked: bool) -> usize {
-        if self.buffer_len > MAX_BUFFER_LEN {
-            // already over the limit: stop expanding (Game::new rejects the game)
-            return self.push(Node::Showdown { x });
-        }
+    /// Actions of `player` with river contributions `x`. Bet / raise amounts are snapped to all-in when they would
+    /// leave less than `allin_threshold` x (pot after a call) behind, then de-duplicated; the kind follows the amount.
+    fn actions(&self, player: usize, x: [f64; 2], raises: u32) -> Vec<Action> {
         let cfg = &self.cfg;
         let opp = 1 - player;
-        let pot = cfg.pot + x[0] + x[1];
-        let facing = x[opp] - x[player] > EPS;
         let max_to = cfg.stack; // both players start the river with the effective stack
-        let mut actions: Vec<Action> = Vec::new();
-        // A bet or raise that leaves less than `allin_threshold` x (pot after a call) behind is
-        // turned into an all-in; sizes that land on the same amount are merged.
-        let add = |kind: ActionKind, to: f64, actions: &mut Vec<Action>| {
-            let (kind, to) = if max_to - to < cfg.allin_threshold * (cfg.pot + 2.0 * to) + EPS { (ActionKind::AllIn, max_to) } else { (kind, to) };
-            if !actions.iter().any(|a| a.kind != ActionKind::Fold && (a.to - to).abs() < 1e-6) {
-                actions.push(Action { kind, to });
-            }
-        };
-        if facing {
+        let facing = x[opp] - x[player] > EPS;
+        let mut actions = Vec::new();
+        let (amounts, aggressive): (Vec<f64>, ActionKind) = if facing {
             actions.push(Action { kind: ActionKind::Fold, to: x[player] });
             actions.push(Action { kind: ActionKind::Call, to: x[opp] });
-            if x[opp] < max_to - EPS && raises < cfg.max_raises {
-                let call_pot = cfg.pot + 2.0 * x[opp];
-                for &s in &cfg.raise_sizes[player] {
-                    add(ActionKind::Raise, (x[opp] + s * call_pot).min(max_to), &mut actions);
-                }
-                add(ActionKind::AllIn, max_to, &mut actions);
+            if x[opp] >= max_to - EPS || raises >= cfg.max_raises {
+                return actions;
             }
+            let call_pot = cfg.pot + 2.0 * x[opp];
+            (cfg.raise_sizes[player].iter().map(|s| x[opp] + s * call_pot).collect(), ActionKind::Raise)
         } else {
             actions.push(Action { kind: ActionKind::Check, to: x[player] });
-            if max_to > x[player] + EPS {
-                for &s in &cfg.bet_sizes[player] {
-                    add(ActionKind::Bet, (x[player] + s * pot).min(max_to), &mut actions);
-                }
-                add(ActionKind::AllIn, max_to, &mut actions);
+            if max_to <= x[player] + EPS {
+                return actions;
             }
-        }
+            let pot = cfg.pot + x[0] + x[1];
+            (cfg.bet_sizes[player].iter().map(|s| x[player] + s * pot).collect(), ActionKind::Bet)
+        };
+        let mut tos: Vec<f64> = amounts
+            .into_iter()
+            .map(|to| if max_to - to < cfg.allin_threshold * (cfg.pot + 2.0 * to) + EPS { max_to } else { to })
+            .chain(std::iter::once(max_to))
+            .collect();
+        tos.sort_by(f64::total_cmp);
+        tos.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        actions.extend(tos.into_iter().map(|to| Action { kind: if to >= max_to - EPS { ActionKind::AllIn } else { aggressive }, to }));
+        actions
+    }
+
+    /// Builds the subtree where `player` acts with contributions `x`; `raises` counts raises after the first bet.
+    fn build(&mut self, player: usize, x: [f64; 2], raises: u32) -> Result<usize, GameError> {
+        let actions = self.actions(player, x, raises);
         let id = self.push(Node::Decision { player, x, actions: actions.clone(), children: Vec::new(), offset: self.buffer_len });
         self.buffer_len += actions.len() * self.hands[player].cards.len();
+        if self.buffer_len > MAX_BUFFER_LEN {
+            return Err(GameError::TreeTooLarge);
+        }
         let mut children = Vec::with_capacity(actions.len());
         for a in &actions {
-            let child = match a.kind {
+            let mut nx = x;
+            nx[player] = a.to;
+            children.push(match a.kind {
                 ActionKind::Fold => self.push(Node::Fold { folder: player, x }),
-                ActionKind::Call => {
-                    let mut nx = x;
-                    nx[player] = a.to;
-                    self.push(Node::Showdown { x: nx })
+                ActionKind::Call => self.push(Node::Showdown { x: nx }),
+                // only OOP's first action can be a check that passes the turn to IP
+                ActionKind::Check if player == 0 => self.build(1, x, raises)?,
+                ActionKind::Check => self.push(Node::Showdown { x }),
+                ActionKind::Bet => self.build(1 - player, nx, raises)?,
+                ActionKind::Raise | ActionKind::AllIn => {
+                    let facing = x[1 - player] > x[player] + EPS;
+                    self.build(1 - player, nx, raises + facing as u32)?
                 }
-                ActionKind::Check => {
-                    if player == 0 && !checked {
-                        self.build(1, x, raises, true)
-                    } else {
-                        self.push(Node::Showdown { x })
-                    }
-                }
-                ActionKind::Bet | ActionKind::Raise | ActionKind::AllIn => {
-                    let mut nx = x;
-                    nx[player] = a.to;
-                    let r = if facing { raises + 1 } else { raises };
-                    self.build(opp, nx, r, checked)
-                }
-            };
-            children.push(child);
+            });
         }
         if let Node::Decision { children: c, .. } = &mut self.nodes[id] {
             *c = children;
         }
-        id
+        Ok(id)
+    }
+}
+
+/// Reach summed overall and per card, for card-removal-exact sums over compatible opponent combos.
+pub struct CardSums {
+    card: [f64; 52],
+    sum: f64,
+}
+
+impl Default for CardSums {
+    fn default() -> Self {
+        CardSums { card: [0.0; 52], sum: 0.0 }
+    }
+}
+
+impl CardSums {
+    pub fn add(&mut self, (a, b): (u8, u8), r: f64) {
+        self.card[a as usize] += r;
+        self.card[b as usize] += r;
+        self.sum += r;
+    }
+    /// Sum over added combos sharing no card with (a, b), except that an identical combo is counted −1 times.
+    pub fn compatible(&self, (a, b): (u8, u8)) -> f64 {
+        self.sum - self.card[a as usize] - self.card[b as usize]
     }
 }
 
@@ -282,7 +300,11 @@ fn build_hands(cfg: &Config, p: usize) -> Hands {
 }
 
 fn same_index(mine: &Hands, opp: &Hands) -> Vec<Option<usize>> {
-    mine.cards.iter().map(|c| opp.cards.iter().position(|o| o == c)).collect()
+    let mut at = vec![None; NUM_COMBOS];
+    for (j, &(a, b)) in opp.cards.iter().enumerate() {
+        at[combo_index(a, b)] = Some(j);
+    }
+    mine.cards.iter().map(|&(a, b)| at[combo_index(a, b)]).collect()
 }
 
 #[cfg(test)]

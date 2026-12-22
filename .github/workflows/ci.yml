@@ -21,7 +21,7 @@ jobs:
       # pinned toolchain (crates/postflop/rust-toolchain.toml) builds from the source.
       - name: Postflop solver (cargo test + wasm freshness)
         run: |
-          rustup toolchain install 1.97.0 --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' crates/postflop/rust-toolchain.toml)" --profile minimal --target wasm32-unknown-unknown
           (cd crates/postflop && cargo test --release --locked)
           sh scripts/build-wasm.sh
           git diff --exit-code -- src/lib/postflop/solver.wasm || { echo "solver.wasm is stale: run sh scripts/build-wasm.sh and commit it"; exit 1; }

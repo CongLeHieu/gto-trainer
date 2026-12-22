@@ -1,6 +1,8 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { lazyRetry } from './components/lazyRetry';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { shouldLoadAuthAtStartup } from './lib/authBoot';
 import { restoreSession, supabaseConfigured } from './lib/db';
 import './styles.css';
@@ -20,14 +22,16 @@ function storageKeys(): string[] {
 const VercelInsights = import.meta.env.PROD && import.meta.env.VITE_VERCEL_ENV ? React.lazy(() => import('./components/VercelInsights')) : null;
 
 // Phase 4 prototype: /?lab=postflop opens the postflop solver page (a lazy chunk) instead of the app.
-const PostflopLab = new URLSearchParams(location.search).get('lab') === 'postflop' ? React.lazy(() => import('./postflop/LabPage')) : null;
+const PostflopLab = new URLSearchParams(location.search).get('lab') === 'postflop' ? lazyRetry(() => import('./postflop/LabPage')) : null;
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {PostflopLab ? (
-      <React.Suspense fallback={<p className="muted">Đang tải…</p>}>
-        <PostflopLab />
-      </React.Suspense>
+      <ErrorBoundary>
+        <React.Suspense fallback={<p className="muted">Đang tải…</p>}>
+          <PostflopLab />
+        </React.Suspense>
+      </ErrorBoundary>
     ) : (
       <App />
     )}

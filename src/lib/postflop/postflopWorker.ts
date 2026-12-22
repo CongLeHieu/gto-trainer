@@ -5,16 +5,12 @@
 import wasmUrl from './solver.wasm?url';
 import { PostflopEngine, RiverConfig, RiverSolution, solveRiver } from './postflop';
 import type { WorkerReply } from '../workerClient';
+import { lazy } from '../lru';
 
 export interface RiverRequest { config: RiverConfig; maxIterations: number; targetExploitability: number }
 export type RiverResponse = RiverSolution & { ms: number; board: number[]; pot: number };
 
-let engine: Promise<PostflopEngine> | null = null;
-const getEngine = () =>
-  (engine ??= WebAssembly.compileStreaming(fetch(wasmUrl)).then((m) => new PostflopEngine(m)).catch((e) => {
-    engine = null;
-    throw e;
-  }));
+const getEngine = lazy(() => WebAssembly.compileStreaming(fetch(wasmUrl)).then((m) => new PostflopEngine(m)));
 
 self.onmessage = async (e: MessageEvent<RiverRequest & { id: number }>) => {
   const { id, config, maxIterations, targetExploitability } = e.data;

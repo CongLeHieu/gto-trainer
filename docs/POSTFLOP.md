@@ -21,7 +21,7 @@ Status: **prototype P4-0 shipped as a lab page** (`/?lab=postflop`), not yet in 
 ## Code
 - `crates/postflop/` Rust crate, **no dependencies** (`eval.rs` evaluator port, `game.rs` tree + hands, `solver.rs`
   DCFR + best response, `lib.rs` C-ABI exports and the f64 in/out layouts). `cargo test --release` in that folder.
-- Built with `npm run build:wasm` (pinned toolchain in `crates/postflop/rust-toolchain.toml`); the 59 KB
+- Built with `npm run build:wasm` (pinned toolchain in `crates/postflop/rust-toolchain.toml`); the ~65 KB
   `src/lib/postflop/solver.wasm` is committed so Vercel and `npm test` need no Rust. CI rebuilds it and fails if the
   committed file is stale (the build is byte-reproducible).
 - `src/lib/postflop/postflop.ts` typed wrapper (encode/decode, `solveRiver`, `reachAlong`, `classMix`);

@@ -126,11 +126,11 @@ fn oversized_tree_is_rejected_before_allocation() {
     c.raise_sizes = [c.bet_sizes[0].clone(), c.bet_sizes[0].clone()];
     c.max_raises = 8;
     c.stack = 1e6;
-    assert_eq!(Game::new(c.clone()).err(), Some(ERR_TREE_TOO_LARGE));
+    assert_eq!(Game::new(c.clone()).err(), Some(GameError::TreeTooLarge));
     let v = encode_input(&c);
     let h = unsafe { pf_new(v.as_ptr(), v.len()) };
     assert!(h.is_null());
-    assert_eq!(pf_last_error(), 2);
+    assert_eq!(pf_last_error(), GameError::TreeTooLarge as u32);
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn card_removal_in_showdown_sums() {
     let mut c = cfg("2c 7d 9h 4s 3c", &[], &["AK"], vec![]);
     c.ranges[0] = w0;
     let g = Game::new(c).unwrap();
-    assert_eq!(g.compatible_pairs(), 9.0); // 16 AK minus 7 that share Ah or Kh
+    assert_eq!(g.compatible_pairs, 9.0); // 16 AK minus 7 that share Ah or Kh
 }
 
 #[test]
@@ -152,13 +152,15 @@ fn input_roundtrip_and_rejects() {
     assert!(parse_input(&v[..20]).is_err());
     let mut bad = v.clone();
     bad[5] = 60.0;
-    assert!(parse_input(&bad).is_err());
+    assert_eq!(parse_input(&bad).and_then(Game::new).err(), Some(GameError::Board));
+    bad[5] = 1.5;
+    assert_eq!(parse_input(&bad).err(), Some(GameError::Input));
     let mut dup = c.clone();
     dup.board[1] = dup.board[0];
-    assert!(Game::new(dup).is_err());
+    assert_eq!(Game::new(dup).err(), Some(GameError::Board));
     let mut empty = c.clone();
     empty.ranges[1] = vec![0.0; NUM_COMBOS];
-    assert!(Game::new(empty).is_err());
+    assert_eq!(Game::new(empty).err(), Some(GameError::Ranges));
 }
 
 #[test]
