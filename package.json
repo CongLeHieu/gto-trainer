@@ -9,8 +9,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck:tests": "tsc -p tsconfig.tests.json",
-    "bench": "node --expose-gc node_modules/vite-node/vite-node.mjs bench/core.bench.ts && vite build --outDir bench/results/dist --emptyOutDir --logLevel warn && node bench/app.bench.mjs && node bench/check.mjs",
-    "build:preflop": "node node_modules/vite-node/vite-node.mjs scripts/build-preflop.ts"
+    "bench": "node --expose-gc node_modules/vite-node/vite-node.mjs bench/core.bench.ts && node --expose-gc node_modules/vite-node/vite-node.mjs bench/postflop.bench.ts && vite build --outDir bench/results/dist --emptyOutDir --logLevel warn && node bench/app.bench.mjs && node bench/check.mjs",
+    "build:preflop": "node node_modules/vite-node/vite-node.mjs scripts/build-preflop.ts",
+    "build:wasm": "sh scripts/build-wasm.sh"
   },
   "dependencies": {
     "@fontsource/phudu": "^5.3.1",

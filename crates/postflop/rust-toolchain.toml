@@ -1,0 +1,5 @@
+# Pinned so the committed src/lib/postflop/solver.wasm rebuilds byte-for-byte in CI.
+[toolchain]
+channel = "1.97.0"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

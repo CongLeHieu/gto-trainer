@@ -17,6 +17,14 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      # Postflop solver (Rust -> WASM): crate tests, and the committed src/lib/postflop/solver.wasm must be what the
+      # pinned toolchain (crates/postflop/rust-toolchain.toml) builds from the source.
+      - name: Postflop solver (cargo test + wasm freshness)
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' crates/postflop/rust-toolchain.toml)" --profile minimal --target wasm32-unknown-unknown
+          (cd crates/postflop && cargo test --release --locked)
+          sh scripts/build-wasm.sh
+          git diff --exit-code -- src/lib/postflop/solver.wasm || { echo "solver.wasm is stale: run sh scripts/build-wasm.sh and commit it"; exit 1; }
       - run: npx tsc -p .
       - run: npm run typecheck:tests
       - run: npm test
@@ -30,6 +38,7 @@ jobs:
           npx vite preview --port 4173 --strictPort &
           npx --yes wait-on@8 -t 30000 http://localhost:4173/
           node qa/scripts/smoke.cjs http://localhost:4173/
+          node qa/scripts/postflop-smoke.cjs http://localhost:4173/
       - name: Upload smoke results
         if: always()
         uses: actions/upload-artifact@v7

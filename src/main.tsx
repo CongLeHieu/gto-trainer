@@ -1,6 +1,8 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { lazyRetry } from './components/lazyRetry';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { shouldLoadAuthAtStartup } from './lib/authBoot';
 import { restoreSession, supabaseConfigured } from './lib/db';
 // Phudu (Dương Trần): a revival of the hand-painted lettering on old Saigon shop signs; brand name only
@@ -21,9 +23,20 @@ function storageKeys(): string[] {
 // Vercel exposes VITE_VERCEL_ENV at build time on Vercel only; elsewhere the insights chunk is never loaded.
 const VercelInsights = import.meta.env.PROD && import.meta.env.VITE_VERCEL_ENV ? React.lazy(() => import('./components/VercelInsights')) : null;
 
+// Phase 4 prototype: /?lab=postflop opens the postflop solver page (a lazy chunk) instead of the app.
+const PostflopLab = new URLSearchParams(location.search).get('lab') === 'postflop' ? lazyRetry(() => import('./postflop/LabPage')) : null;
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {PostflopLab ? (
+      <ErrorBoundary>
+        <React.Suspense fallback={<p className="muted">Đang tải…</p>}>
+          <PostflopLab />
+        </React.Suspense>
+      </ErrorBoundary>
+    ) : (
+      <App />
+    )}
     {VercelInsights && (
       <React.Suspense fallback={null}>
         <VercelInsights />
