@@ -1,4 +1,6 @@
-# GTO Trainer
+# Nước Chuẩn
+
+_Tìm nước đi chuẩn ở mọi mức stack._ (Tên cũ: GTO Trainer; repo vẫn là `gto-trainer`.)
 
 Webapp học poker theo hướng GTO (kiểu GTO Wizard, bản tối giản). Mọi tính toán (equity, solver) chạy **trong trình duyệt** bằng Web Worker → không cần server, host miễn phí.
 

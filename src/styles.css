@@ -1,6 +1,7 @@
 :root {
   --bg: #0f1419; --panel: #182029; --border: #2a3542; --text: #e6edf3; --muted: #8b98a5;
-  --accent: #3fb68b; --cell: #222c37;
+  /* Brand (B-75 "Nước Chuẩn"): signature indigo, kept apart from the four action colours below */
+  --brand: #7C83FF; --accent: var(--brand); --cell: #222c37;
   /* UX-1 tokens (docs/DESIGN-TOKENS.md Part 1): actions (= PF_COLORS, tests/ux1.test.ts), feedback, chrome */
   --act-fold: #2b3642; --act-call: #009E73; --act-raise: #E69F00; --act-allin: #CC79A7; --on-fill: #0f1419;
   --good: #3fb68b; --warn: #e0b040; --bad: #e5484d; --bad-text: #ff6b6b;
@@ -19,6 +20,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 sys
 .app { max-width: 1200px; margin: 0 auto; padding: 0 16px 40px; }
 header { position: relative; display: flex; align-items: center; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
 header h1 { font-size: 20px; margin: 0; white-space: nowrap; }
+header h1.brand { display: inline-flex; align-items: center; gap: 8px; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-weight: 800; letter-spacing: -0.01em; }
+.brand-logo { flex: none; }
 header nav { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
 /* Header (B-70): one row on desktop; narrow: brand + tools, then the tab strip (one scrollable line, right-edge fade).
    The save status (toast) and the sign-in popover do not move the layout. */
@@ -46,8 +49,8 @@ h2 { font-size: 18px; font-weight: 500; } h3 { font-size: 15px; margin: 16px 0 8
 button { background: var(--cell); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
 button:hover:not(:disabled) { border-color: var(--muted); }
 button:disabled { opacity: .5; cursor: default; }
-button.active { background: var(--accent); border-color: var(--accent); color: #062016; font-weight: 600; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #062016; font-weight: 600; }
+button.active { background: var(--accent); border-color: var(--accent); color: var(--on-fill); font-weight: 600; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-fill); font-weight: 600; }
 button.link { background: none; border: none; color: var(--link); padding: 0 4px; }
 button.danger { color: var(--bad-text); }
 input, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border-input); border-radius: 6px; padding: 6px 8px; font: inherit; }

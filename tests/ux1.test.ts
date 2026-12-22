@@ -48,6 +48,17 @@ describe('B-55: action colour tokens', () => {
   });
 });
 
+describe('B-75: brand colour', () => {
+  const token = (name: string) => css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`))?.[1];
+  it('--brand is the Nước Chuẩn indigo and the accent follows it', () => {
+    expect(token('brand')?.toLowerCase()).toBe('#7c83ff');
+    expect(css).toContain('--accent: var(--brand);');
+  });
+  it('--brand is none of the four action colours', () => {
+    for (const k of ['fold', 'call', 'raise', 'allin'] as const) expect(token('brand')?.toLowerCase(), k).not.toBe(PF_COLORS[k].toLowerCase());
+  });
+});
+
 describe('B-55 lint: no var(--raise) / var(--call) outside the alias definitions', () => {
   it('src/styles.css', () => expect(css.match(/var\(--(raise|call)\)/g)).toBeNull());
   it('src/components/*.tsx (PreflopStudy.tsx excluded: reserved for B-43)', () => {
