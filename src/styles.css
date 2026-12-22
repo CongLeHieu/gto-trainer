@@ -240,14 +240,31 @@ button.term { display: inline-block; background: none; border: none; border-radi
 .hdr-help { flex: none; min-width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-weight: 700; }
 /* Hands tab (phase 7): hand-history upload and EV-loss table. */
 .hh-paste { display: block; width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
-.hh-file { position: relative; display: inline-block; background: var(--cell); border: 1px solid #7A6352; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.hh-file { position: relative; display: inline-block; background: var(--cell); border: 1px solid #7A6352; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
 .hh-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .hh-file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-.hh-summary { margin: 0 0 4px; } .hh-grades { display: inline-block; margin-left: 8px; }
+button.primary:disabled::before { display: none; }
+.hh-progress { width: 160px; accent-color: var(--accent); }
+.hh-stop { min-height: 40px; }
+.hh-summary p { margin: 0 0 4px; } .hh-headline { font-size: 18px; } .hh-grades { display: inline-block; margin-left: 8px; }
+.hh-filters label { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
 .hh-table-wrap { overflow-x: auto; }
 .hh-table { width: 100%; font-size: 14px; }
 .hh-table th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .hh-table td { border-bottom: 1px solid var(--border); vertical-align: top; padding-top: 6px; padding-bottom: 6px; }
-.hh-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.hh-cards { white-space: nowrap; } .hh-cards .card { width: 26px; height: 34px; font-size: 14px; border-radius: 4px; box-shadow: none; margin-right: 2px; } .hh-id { font-variant-numeric: tabular-nums; }
+.hh-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hh-cards { white-space: nowrap; } .hh-cards .card { width: 26px; height: 34px; font-size: 14px; border-radius: 4px; box-shadow: none; margin-right: 2px; }
+.hh-id { font-variant-numeric: tabular-nums; } .hh-date, .hh-mix { display: block; white-space: nowrap; }
+.hh-wrong { color: var(--bad-text); font-weight: 600; }
 .hh-uncovered td { color: var(--muted); }
+@media (max-width: 560px) {
+  .hh-table thead { display: none; }
+  .hh-table, .hh-table tbody, .hh-table tr, .hh-table td { display: block; width: auto; }
+  .hh-table tr { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
+  .hh-table td { border: none; padding: 2px 0; display: flex; flex-wrap: wrap; gap: 0 8px; text-align: left; }
+  .hh-table td > * { min-width: 0; } .hh-date { white-space: normal; display: inline; }
+  .hh-table td.num { text-align: left; }
+  .hh-table td::before { content: attr(data-label); flex: 0 0 6.5em; color: var(--muted); font-size: 13px; }
+  .hh-table td[data-label="Mô hình"] { flex-wrap: wrap; } .hh-note { display: block; }
+}
+.hh-note { display: block; }

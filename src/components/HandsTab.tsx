@@ -2,9 +2,9 @@
 // preflop decision the models cover by EV loss (lib/hhAnalysis.ts). Lazy chunk; state outlives the tab (moduleStore).
 import { useMemo } from 'react';
 import { compute } from '../lib/compute';
-import { GRADE_LABELS } from '../lib/drill';
-import { heroPreflopSpots, parseHandHistories, type ParsedHand, type ParseResult } from '../lib/handHistory';
-import { analyzeSpot, SITUATION_LABELS, summarize, type HhResult, type HhSolvers } from '../lib/hhAnalysis';
+import { GRADES, GRADE_LABELS } from '../lib/drill';
+import { heroPreflopSpots, parseHandHistories, type HeroPreflopSpot, type ParsedHand, type ParseResult } from '../lib/handHistory';
+import { analyzeSpot, situationLabel, summarize, type HhResult, type HhSolvers } from '../lib/hhAnalysis';
 import type { PreflopSolution } from '../lib/preflopService';
 import type { StudySolution } from '../lib/worker';
 import { Card } from './Card';
@@ -13,13 +13,20 @@ import { moduleStore } from './moduleStore';
 /** Total size of the files read at once (a month of hands is a few MB). */
 export const HH_MAX_BYTES = 20 * 1024 * 1024;
 const SHOWN_ERRORS = 5;
+/** Parse errors that only mean "not a hand this tab analyses" (cash, other games): counted as skipped, not as failures. */
+const SKIPPED = /^(Không phải hand giải đấu|Chỉ hỗ trợ Hold'em No Limit)/;
+const EXPORT_HINT = 'Lấy file: PokerStars lưu sẵn trong thư mục HandHistory của máy (Cài đặt → Lịch sử hand); GGPoker tải trong PokerCraft. Dùng bản tiếng Anh.';
 
 type Sort = 'hand' | 'loss';
+interface Work { hand: ParsedHand; spot: HeroPreflopSpot }
 const store = moduleStore({
   text: '',
+  files: '',
   parsed: null as ParseResult | null,
   results: [] as HhResult[],
-  progress: null as { done: number; total: number } | null,
+  total: 0,
+  running: false,
+  editing: true,
   err: '',
   onlyErrors: false,
   hideUncovered: false,
@@ -32,54 +39,64 @@ const solversFor = (signal: AbortSignal): HhSolvers => ({
   preflop: (game, opener) => compute<PreflopSolution>({ kind: 'preflop', game, opener }, { signal }),
 });
 
-function load(text: string) {
+const workOf = (hands: ParsedHand[]): Work[] => hands.flatMap((hand) => heroPreflopSpots(hand).map((spot) => ({ hand, spot })));
+
+function load(text: string, files = '') {
   abort?.abort();
   const parsed = text.trim() ? parseHandHistories(text) : null;
-  store.set({ text, parsed, results: [], progress: null, err: parsed && !parsed.hands.length && !parsed.errors.length ? 'Không tìm thấy hand PokerStars / GGPoker nào trong nội dung này' : '' });
+  store.set({ text, files, parsed, results: [], total: 0, running: false, editing: true, err: '' });
 }
 
-async function readFiles(files: FileList | null) {
-  if (!files?.length) return;
-  const total = [...files].reduce((s, f) => s + f.size, 0);
+async function readFiles(list: FileList | null) {
+  if (!list?.length) return;
+  const files = [...list];
+  const total = files.reduce((s, f) => s + f.size, 0);
   if (total > HH_MAX_BYTES) { store.set({ err: `Tối đa ${HH_MAX_BYTES / 1024 / 1024} MB mỗi lần (đang chọn ${(total / 1024 / 1024).toFixed(1)} MB)` }); return; }
   try {
-    load((await Promise.all([...files].map((f) => f.text()))).join('\n\n'));
+    load((await Promise.all(files.map((f) => f.text()))).join('\n\n'), files.map((f) => f.name).join(', '));
   } catch (e) { store.set({ err: `Không đọc được file: ${(e as Error).message}` }); }
 }
 
-async function analyze(hands: ParsedHand[]) {
+/** Analyses the decisions from `results.length` on (empty: a fresh run; else: resume after Dừng). */
+async function analyze(hands: ParsedHand[], fresh: boolean) {
   abort?.abort();
   const ctl = new AbortController();
   abort = ctl;
-  const work = hands.flatMap((hand) => heroPreflopSpots(hand).map((spot) => ({ hand, spot })));
-  const results: HhResult[] = [];
-  store.set({ results, progress: { done: 0, total: work.length }, err: '' });
+  const work = workOf(hands);
+  const results = fresh ? [] : store.get().results.slice(0, work.length);
+  store.set({ results: [...results], total: work.length, running: true, editing: false, err: '' });
   const solvers = solversFor(ctl.signal);
   try {
-    for (const { hand, spot } of work) {
-      results.push(await analyzeSpot(hand, spot, solvers));
+    for (const { hand, spot } of work.slice(results.length)) {
+      const r = await analyzeSpot(hand, spot, solvers);
       if (ctl.signal.aborted) return;
-      store.set({ results: [...results], progress: { done: results.length, total: work.length } });
+      results.push(r);
+      store.set({ results: [...results] });
     }
   } catch (e) {
     if (!ctl.signal.aborted) store.set({ err: (e as Error).message });
   } finally {
-    if (abort === ctl) { abort = null; store.set({ progress: null }); }
+    if (abort === ctl) {
+      abort = null;
+      store.set({ running: false });
+    }
   }
 }
 
 const bb = (x: number) => (Math.round(x * 100) / 100).toFixed(2);
 
-function Summary({ results }: { results: HhResult[] }) {
+function Summary({ results, total, running }: { results: HhResult[]; total: number; running: boolean }) {
   const s = summarize(results.map((r) => r.result));
+  const grades = GRADES.filter((g) => s.byGrade[g] > 0);
   return (
-    <p className="hh-summary">
-      Đã chấm <b>{s.scored}</b> / {s.decisions} quyết định · tổng EV mất <b>{bb(s.totalLossBb)}bb</b>
-      {s.scored > 0 && <> · trung bình {bb(s.totalLossBb / s.scored)}bb</>}
-      <span className="hh-grades">
-        {(Object.keys(s.byGrade) as (keyof typeof s.byGrade)[]).map((g) => <span key={g} className={`dr-grade dr-g-${g}`}>{GRADE_LABELS[g]} {s.byGrade[g]}</span>)}
-      </span>
-    </p>
+    <div className="hh-summary">
+      <p className="hh-headline">EV mất <b>{bb(s.totalLossBb)}bb</b>{s.scored > 0 && <span className="muted"> · trung bình {bb(s.totalLossBb / s.scored)}bb mỗi quyết định</span>}</p>
+      <p className="small">
+        Đã chấm {s.scored} quyết định · {s.decisions - s.scored} chưa chấm được
+        {results.length < total && <> · <span className="warn">{running ? 'đang giải' : 'đã dừng ở'} {results.length} / {total}</span></>}
+        {grades.length > 0 && <span className="hh-grades">{grades.map((g) => <span key={g} className={`dr-grade dr-g-${g}`}>{GRADE_LABELS[g]} {s.byGrade[g]}</span>)}</span>}
+      </p>
+    </div>
   );
 }
 
@@ -88,29 +105,30 @@ function Row({ r }: { r: HhResult }) {
   const scored = !('model' in result);
   return (
     <tr className={scored ? '' : 'hh-uncovered'}>
-      <td><span className="hh-id">#{hand.handId}</span>{hand.date && <div className="muted small">{hand.date}</div>}</td>
-      <td>{spot.position}<div className="muted small">{spot.players} người</div></td>
-      <td className="hh-cards">{spot.heroCards.map((c) => <Card key={c} c={c} />)}</td>
-      <td>{bb(spot.stackBb)}bb</td>
-      <td>{plan.model ? SITUATION_LABELS[plan.situation] : '—'}</td>
+      <td data-label="Hand"><span className="hh-id">#{hand.handId}</span>{hand.date && <span className="muted small hh-date">{hand.date}</span>}</td>
+      <td data-label="Vị trí">{spot.position} <span className="muted small">· {spot.players} người · {bb(spot.stackBb)}bb</span></td>
+      <td data-label="Bài" className="hh-cards">{spot.heroCards.map((c) => <Card key={c} c={c} />)}</td>
+      <td data-label="Tình huống">{situationLabel(spot)}</td>
       {scored ? (
         <>
-          <td>{result.chosen}</td>
-          <td>{result.best}{result.freqChosen > 0.05 && result.freqChosen < 0.95 && <div className="muted small">lời giải chọn {result.chosen} {Math.round(result.freqChosen * 100)}%</div>}</td>
-          <td className="num">{bb(result.lossBb)}</td>
-          <td><span className={`dr-grade dr-g-${result.grade}`}>{GRADE_LABELS[result.grade]}</span></td>
-          <td className="small">{plan.model === 'pushfold' ? 'Push/fold, stack thật' : 'Preflop 15–60bb'}{result.notes.map((n) => <div key={n} className="muted">{n}</div>)}</td>
+          <td data-label="Bạn chơi" className={result.chosen !== result.best ? 'hh-wrong' : ''}>{result.chosen}</td>
+          <td data-label="Nên chơi">{result.best}{result.freqChosen > 0.05 && result.freqChosen < 0.95 && <span className="muted small hh-mix">lời giải chọn {result.chosen} {Math.round(result.freqChosen * 100)}%</span>}</td>
+          <td data-label="EV mất" className={`num${result.lossBb > 0.005 ? '' : ' muted'}`}>{bb(result.lossBb)}bb</td>
+          <td data-label="Đánh giá"><span className={`dr-grade dr-g-${result.grade}`}>{GRADE_LABELS[result.grade]}</span></td>
+          <td data-label="Mô hình" className="small"><span>{plan.model && plan.modelLabel}</span>{result.notes.map((n) => <span key={n} className="muted hh-note">{n}</span>)}</td>
         </>
       ) : (
-        <td colSpan={5} className="muted small">Chưa chấm: {result.reason}</td>
+        <td colSpan={5} data-label="Chưa chấm" className="muted small">{result.reason}</td>
       )}
     </tr>
   );
 }
 
 export function HandsTab() {
-  const { text, parsed, results, progress, err, onlyErrors, hideUncovered, sort } = store.use();
-  const decisions = useMemo(() => parsed?.hands.reduce((s, h) => s + heroPreflopSpots(h).length, 0) ?? 0, [parsed]);
+  const { text, files, parsed, results, total, running, editing, err, onlyErrors, hideUncovered, sort } = store.use();
+  const decisions = useMemo(() => (parsed ? workOf(parsed.hands).length : 0), [parsed]);
+  const skipped = parsed?.errors.filter((e) => SKIPPED.test(e.message)).length ?? 0;
+  const failed = parsed?.errors.filter((e) => !SKIPPED.test(e.message)) ?? [];
   const shown = useMemo(() => {
     let rs = results;
     if (hideUncovered || onlyErrors) rs = rs.filter((r) => !('model' in r.result));
@@ -119,55 +137,80 @@ export function HandsTab() {
     if (sort === 'loss') rs = [...rs].sort((a, b) => loss(b) - loss(a));
     return rs;
   }, [results, onlyErrors, hideUncovered, sort]);
+  const nothing = parsed !== null && !parsed.hands.length;
+  const start = (fresh: boolean) => { if (parsed) void analyze(parsed.hands, fresh); };
 
   return (
     <div>
       <div className="panel">
         <h2>Phân tích lịch sử hand</h2>
-        <p className="muted small">
-          Tải file lịch sử hand giải đấu của PokerStars hoặc GGPoker (tiếng Anh, No-Limit Hold&apos;em). Mỗi quyết định preflop của bạn
-          được so với lời giải gần nhất và chấm theo EV mất. File chỉ được đọc trên máy bạn, không gửi lên đâu cả.
-        </p>
-        <div className="row">
-          <label className="hh-file">Chọn file .txt <input type="file" accept=".txt,text/plain" multiple onChange={(e) => { void readFiles(e.target.files); e.target.value = ''; }} /></label>
-          <span className="muted small">hoặc dán nội dung vào ô dưới</span>
-        </div>
-        <textarea className="hh-paste" aria-label="Nội dung lịch sử hand" rows={6} value={text} spellCheck={false}
-          placeholder="PokerStars Hand #…  /  Poker Hand #TM…" onChange={(e) => load(e.target.value)} />
+        {editing || !parsed ? (
+          <>
+            <p className="muted small">
+              Tải file lịch sử hand giải đấu của PokerStars hoặc GGPoker (tiếng Anh, No-Limit Hold&apos;em). Mỗi quyết định preflop của bạn
+              được so với lời giải gần nhất và chấm theo EV mất. File chỉ được đọc trên máy bạn, không gửi đi đâu.
+            </p>
+            <div className="row">
+              <label className="hh-file">Chọn file .txt <input type="file" accept=".txt,text/plain" multiple onChange={(e) => { void readFiles(e.target.files); e.target.value = ''; }} /></label>
+              <span className="muted small">{files ? `Đã tải: ${files}` : 'hoặc dán nội dung vào ô dưới'}</span>
+            </div>
+            <textarea className="hh-paste" aria-label="Nội dung lịch sử hand" rows={6} value={text} spellCheck={false}
+              placeholder="PokerStars Hand #…  /  Poker Hand #TM…" onChange={(e) => load(e.target.value)} />
+          </>
+        ) : (
+          <p className="row small">
+            <span>{files || 'Nội dung đã dán'} · {parsed.hands.length} hand</span>
+            <button type="button" className="link" onClick={() => store.set({ editing: true })}>Đổi file / nội dung</button>
+          </p>
+        )}
         {err && <p className="error" role="alert">{err}</p>}
-        {parsed && (parsed.hands.length > 0 || parsed.errors.length > 0) && (
+        {nothing && (
+          <p className="warn small">
+            {skipped ? `Không có hand giải đấu No-Limit Hold'em nào (bỏ qua ${skipped} hand cash / game khác).` : 'Không tìm thấy hand PokerStars / GGPoker nào trong nội dung này.'} {EXPORT_HINT}
+          </p>
+        )}
+        {parsed && parsed.hands.length > 0 && (
           <div className="small">
             <p>
               Đọc được <b>{parsed.hands.length}</b> hand · <b>{decisions}</b> quyết định preflop của bạn
-              {parsed.duplicates > 0 && <> · bỏ {parsed.duplicates} hand trùng</>}
-              {parsed.errors.length > 0 && <> · <span className="warn">{parsed.errors.length} hand không đọc được</span></>}
+              {parsed.duplicates > 0 && <span className="muted"> · bỏ {parsed.duplicates} hand trùng</span>}
+              {skipped > 0 && <span className="muted"> · bỏ qua {skipped} hand cash / game khác</span>}
+              {failed.length > 0 && <> · <span className="warn">{failed.length} hand không đọc được</span></>}
             </p>
-            {parsed.errors.length > 0 && (
+            {failed.length > 0 && (
               <ul className="muted">
-                {parsed.errors.slice(0, SHOWN_ERRORS).map((e) => <li key={e.index}>Hand {e.handId ? `#${e.handId}` : e.index + 1}: {e.message}</li>)}
-                {parsed.errors.length > SHOWN_ERRORS && <li>… và {parsed.errors.length - SHOWN_ERRORS} hand khác</li>}
+                {failed.slice(0, SHOWN_ERRORS).map((e) => <li key={e.index}>Hand {e.handId ? `#${e.handId}` : e.index + 1}: {e.message}</li>)}
+                {failed.length > SHOWN_ERRORS && <li>… và {failed.length - SHOWN_ERRORS} hand khác</li>}
               </ul>
             )}
           </div>
         )}
         <div className="row">
-          <button type="button" className="primary" disabled={!decisions || progress !== null} onClick={() => void analyze(parsed!.hands)}>
-            Phân tích {decisions || ''} quyết định
-          </button>
-          {progress && (
+          {running ? (
             <>
-              <span className="muted small" role="status">Đang giải {progress.done} / {progress.total}…</span>
-              <button type="button" onClick={() => abort?.abort()}>Dừng</button>
+              <progress className="hh-progress" max={total} value={results.length} aria-label="Tiến độ phân tích" />
+              <span className="muted small" role="status">Đang giải {results.length} / {total}…</span>
+              <button type="button" className="hh-stop" onClick={() => abort?.abort()}>Dừng</button>
             </>
+          ) : results.length > 0 && results.length < total ? (
+            <>
+              <button type="button" className="primary" onClick={() => start(false)}>Tiếp tục ({results.length} / {total})</button>
+              <button type="button" onClick={() => start(true)}>Phân tích lại từ đầu</button>
+            </>
+          ) : (
+            <button type="button" className="primary" disabled={!decisions} onClick={() => start(true)}>
+              {decisions ? `Phân tích ${decisions} quyết định` : 'Phân tích'}
+            </button>
           )}
+          {!decisions && !running && <span className="muted small">Tải file hoặc dán hand để bắt đầu</span>}
         </div>
       </div>
 
       {results.length > 0 && (
         <div className="panel">
-          <Summary results={results} />
-          <div className="row small">
-            <label><input type="checkbox" checked={onlyErrors} onChange={(e) => store.set({ onlyErrors: e.target.checked })} /> Chỉ hiện lỗi (Inaccuracy trở lên)</label>
+          <Summary results={results} total={total} running={running} />
+          <div className="row small hh-filters">
+            <label><input type="checkbox" checked={onlyErrors} onChange={(e) => store.set({ onlyErrors: e.target.checked })} /> Chỉ hiện sai sót (Inaccuracy trở lên)</label>
             <label><input type="checkbox" checked={hideUncovered} onChange={(e) => store.set({ hideUncovered: e.target.checked })} /> Ẩn quyết định chưa chấm</label>
             <label>Sắp xếp <select value={sort} onChange={(e) => store.set({ sort: e.target.value as Sort })}>
               <option value="hand">theo thứ tự hand</option>
@@ -177,15 +220,16 @@ export function HandsTab() {
           <div className="hh-table-wrap">
             <table className="hh-table">
               <thead>
-                <tr><th>Hand</th><th>Vị trí</th><th>Bài</th><th>Stack</th><th>Tình huống</th><th>Bạn chơi</th><th>Nên chơi</th><th>EV mất (bb)</th><th>Đánh giá</th><th>Mô hình</th></tr>
+                <tr><th>Hand</th><th>Vị trí</th><th>Bài</th><th>Tình huống</th><th>Bạn chơi</th><th>Nên chơi</th><th>EV mất</th><th>Đánh giá</th><th>Mô hình</th></tr>
               </thead>
               <tbody>{shown.map((r) => <Row key={`${r.hand.site}:${r.hand.handId}:${r.spot.raisesBefore}:${r.spot.limpsBefore}`} r={r} />)}</tbody>
             </table>
+            {!shown.length && <p className="muted small">Không có quyết định nào khớp bộ lọc.</p>}
           </div>
           <p className="muted small">
-            Gần đúng, không phải GTO chính xác: chipEV (lịch sử hand không có bảng trả thưởng nên chưa tính ICM / bounty). Push/fold dùng stack thật của bàn;
-            preflop 15–60bb dùng lời giải tính sẵn với mọi stack bằng nhau, cỡ open và ante gần nhất (ghi rõ ở cột Mô hình). Pot có limp, có người call open,
-            3-bet trở lên và stack sâu hơn 70bb chưa được chấm.
+            Kết quả gần đúng, không phải GTO chính xác. Chấm theo chipEV vì lịch sử hand không có bảng trả thưởng (chưa tính ICM, bounty). Dưới 13bb dùng push/fold
+            với stack thật của bàn; từ 13bb dùng lời giải preflop tính sẵn (mọi stack bằng nhau, cỡ open và ante gần nhất, xem cột Mô hình). Chưa chấm: pot có limp,
+            có người call open, 3-bet trở lên, stack trên 70bb.
           </p>
         </div>
       )}

@@ -727,7 +727,8 @@ async function tab(page, name) {
   {
     const fs = require('fs');
     const hh = fs.readFileSync(require('path').join(__dirname, '../../tests/fixtures/hh/ps-bbante.txt'), 'utf8')
-      .replace('Hero: raises 1200 to 2400', 'Hero: raises 20400 to 21600 and is all-in').replace('[7s 7c]', '[7s 2c]');
+      .replace('Seat 5: Hero (21600 in chips)', 'Seat 5: Hero (12000 in chips)')
+      .replace('Hero: raises 1200 to 2400', 'Hero: raises 10800 to 12000 and is all-in').replace('[7s 7c]', '[3s 2c]');
     await tab(page, 'Hands');
     await page.getByLabel('Nội dung lịch sử hand').fill(hh);
     const parsedLine = await page.getByText(/Đọc được 1 hand/).innerText().catch(() => '');
@@ -735,7 +736,7 @@ async function tab(page, name) {
     const row = page.locator('.hh-table tbody tr').first();
     await row.locator('.dr-grade').waitFor({ timeout: 60000 }).catch(() => {});
     const rowText = await row.innerText().catch(() => '');
-    rec('hands: paste a hand → its BTN 72o shove is scored (Fold best, Blunder)', /Đọc được 1 hand · 1 quyết định/.test(parsedLine) && /Shove\s+Fold/.test(rowText) && /Blunder/.test(rowText), `${parsedLine} | ${rowText.replace(/\s+/g, ' ')}`);
+    rec('hands: paste a hand → its 10bb BTN 32o shove is scored push/fold (Fold best, an error grade)', /Đọc được 1 hand · 1 quyết định/.test(parsedLine) && /Shove\s+Fold/.test(rowText) && /Inaccuracy|Mistake|Blunder/.test(rowText) && /Push\/fold/.test(rowText), `${parsedLine} | ${rowText.replace(/\s+/g, ' ')}`);
     await tab(page, 'Trainer');
   }
 
