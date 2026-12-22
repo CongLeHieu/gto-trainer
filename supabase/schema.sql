@@ -10,35 +10,17 @@ create table if not exists public.ranges (
 );
 create index if not exists ranges_user_idx on public.ranges(user_id, created_at desc);
 
-create table if not exists public.drill_results (
-  id bigint generated always as identity primary key,
-  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  position text not null check (length(position) <= 8),
-  hand text not null check (length(hand) <= 4),
-  action text not null check (action in ('raise', 'fold')),
-  correct_freq real not null check (correct_freq between 0 and 1),
-  correct boolean not null,
-  created_at timestamptz not null default now()
-);
-create index if not exists drill_results_user_idx on public.drill_results(user_id, created_at desc);
+-- B-84: the cash RFI trainer's drill_results table and drill_stats view (unused since B-67) are gone.
+-- Idempotent: dropping the view first, then the table (its policy, index and constraints go with it).
+drop view if exists public.drill_stats;
+drop table if exists public.drill_results;
 
 alter table public.ranges enable row level security;
-alter table public.drill_results enable row level security;
 
 -- Each user only sees / writes their own rows. (select auth.uid()) is evaluated once per query, not per row.
 drop policy if exists "own ranges" on public.ranges;
 create policy "own ranges" on public.ranges
   for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
-
-drop policy if exists "own drills" on public.drill_results;
-create policy "own drills" on public.drill_results
-  for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
-
--- Per-position accuracy (security_invoker so RLS of the caller applies).
-create or replace view public.drill_stats with (security_invoker = on) as
-  select position, count(*)::int as total, count(*) filter (where correct)::int as correct
-  from public.drill_results
-  group by position;
 
 -- Existing projects: `create table if not exists` does not add CHECK constraints to tables that already
 -- exist. Add any that are missing (NOT VALID: old rows are not re-checked, new writes are). Idempotent.
@@ -48,11 +30,7 @@ declare
 begin
   for c in select * from (values
     ('ranges', 'ranges_name_check', 'check (length(name) between 1 and 100)'),
-    ('ranges', 'ranges_data_check', 'check (case when jsonb_typeof(data) = ''array'' then jsonb_array_length(data) = 169 else false end)'),
-    ('drill_results', 'drill_results_position_check', 'check (length(position) <= 8)'),
-    ('drill_results', 'drill_results_hand_check', 'check (length(hand) <= 4)'),
-    ('drill_results', 'drill_results_action_check', 'check (action in (''raise'', ''fold''))'),
-    ('drill_results', 'drill_results_correct_freq_check', 'check (correct_freq between 0 and 1)')
+    ('ranges', 'ranges_data_check', 'check (case when jsonb_typeof(data) = ''array'' then jsonb_array_length(data) = 169 else false end)')
   ) as t(tbl, name, def)
   loop
     if not exists (
@@ -66,11 +44,9 @@ end $$;
 
 -- Table privileges. Newer Supabase projects do not auto-grant Data API access on new tables,
 -- so grant exactly what the app needs to signed-in users; anonymous users get nothing (RLS still applies).
-revoke all on public.ranges, public.drill_results, public.drill_stats from anon;
-revoke all on public.ranges, public.drill_results, public.drill_stats from authenticated;
+revoke all on public.ranges from anon;
+revoke all on public.ranges from authenticated;
 grant select, insert, update, delete on public.ranges to authenticated;
-grant select, insert on public.drill_results to authenticated;
-grant select on public.drill_stats to authenticated;
 
 -- ---------------------------------------------------------------------------------------------
 -- B-1: tournament settings (one row per user). Idempotent.
