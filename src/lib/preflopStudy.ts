@@ -24,6 +24,9 @@ export interface PreflopChoice { stackBb: number; kind: PreflopNodeKind; heroFro
 
 export interface PreflopNode { kind: PreflopNodeKind; hero: number; opener: number }
 
+/** The node kinds and their labels, as shown by Preflop Study and the Ranges import (one wording, B-81). */
+export const PF_NODE_LABELS: readonly (readonly [PreflopNodeKind, string])[] = [['rfi', 'Open (RFI)'], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp open shove']];
+
 /** Uniform-stack range of the UI (the solver accepts 10–100). */
 export const PF_MIN_STACK = 15;
 export const PF_MAX_STACK = 60;
