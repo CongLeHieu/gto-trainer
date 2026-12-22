@@ -77,7 +77,7 @@ export function tablePlan(settings: TournamentSettings, config: PlanConfig, turn
   if (!hasSeatStacks(s)) return { ...empty, errors: [NO_SEAT_STACKS] };
   const deep = s.stacks!.findIndex((x) => x > MAX_STACK_BB);
   if (deep >= 0) return { ...empty, errors: [`Stack trên ${MAX_STACK_BB}bb (ghế ${deep + 1}): push/fold không mô hình hoá được`] };
-  // EV model: auto = chipEV at the early / mid stage, ICM from near-bubble on.
+  // EV model: auto = chipEV at the early stage, ICM from the mid stage on (B-59: drillStageOf('mid') is 'mid').
   const mode = drillMode({ model: config.model, stage: drillStageOf(s.stage) });
   const sg = gameFromSettings(s, { mode, stackSource: 'settings', uniformBb: s.stacks![0], pko: tablePko(config, s) });
   const g = sg.game;

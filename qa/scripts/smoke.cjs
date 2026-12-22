@@ -89,12 +89,24 @@ async function tab(page, name) {
     await srcSel.selectOption('random');
     rec('drill: back to Bàn ngẫu nhiên enables Bắt đầu drill', !(await page.getByRole('button', { name: 'Bắt đầu drill' }).isDisabled()));
     await page.locator('.dr-config summary').click();
+    // DRILL-1: under a level the stage / stacks / EV model / PKO are the level's (disabled); the table size is the config's.
+    rec('drill: Cấp 1 disables Giai đoạn, the stack controls, Mô hình EV and PKO', await page.getByLabel('Giai đoạn').isDisabled()
+      && await page.getByLabel('Stack nhỏ nhất').isDisabled() && await page.getByLabel('Mô hình EV').isDisabled()
+      && await page.locator('.dr-config input[type=radio]').first().isDisabled()
+      && await page.locator('.dr-config label', { hasText: 'PKO (bounty)' }).locator('input').isDisabled());
+    rec('drill: closed config summary reads "Cấu hình: theo Cấp 1 — Cơ bản"', /^Cấu hình: theo Cấp 1 — Cơ bản/.test((await page.locator('.dr-config summary').textContent()).trim()));
     await page.getByLabel('Số ghế').selectOption('6');
     await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
     await page.waitForSelector('.dr-spot', { timeout: 60000 });
     rec('drill: table view shows 6 seats with stacks', (await page.locator('.dr-seat').count()) === 6 && /\dbb/.test(await page.locator('.dr-seat').first().textContent()));
     const prompt = await page.locator('.dr-prompt').textContent();
     rec('drill: Cấp 1 first prompt is an open shove (Shove hay fold?)', /Shove hay fold\?/.test(prompt), prompt);
+    // DRILL-1 (B-59 AC 1): Cấp 1 = mid stage, ICM (gần chipEV), open from the BTN / SB with 10–15bb.
+    const summary1 = await page.locator('.dr-summary').textContent();
+    rec('drill: Cấp 1 first hand is mid stage with ICM (gần chipEV)', /^\s*Giữa giải \(mid\) · .* · ICM \(gần chipEV\)/.test(summary1), summary1.trim().slice(0, 160));
+    const heroBb = +((prompt.match(/Mọi người fold tới bạn ở (?:BTN|SB) \(([\d.]+)bb/) || [])[1]);
+    rec('drill: Cấp 1 opens from the BTN / SB with 10–15bb', heroBb >= 10 && heroBb <= 15, prompt);
+    rec('drill: the drill view says "xấp xỉ" at most once', ((await page.locator('.drill').innerText()).match(/xấp xỉ/g) || []).length <= 1);
     rec('drill: two hero cards', (await page.locator('.dr-spot .hand .card').count()) === 2);
     const session = async () => (await page.locator('.dr-session').textContent()).match(/Quyết định: (\d+)/)[1];
     await page.locator('body').click({ position: { x: 5, y: 5 } });
@@ -131,9 +143,16 @@ async function tab(page, name) {
     await page.waitForSelector('.dr-history');
     const hist = await page.locator('.dr-history').textContent();
     rec('drill: local history (signed out) lists the session', /trên máy này/.test(hist) && /Phiên gần đây/.test(hist), hist.slice(0, 120));
-    // ICM stage: losses also in % of the prize pool.
+    rec('drill: local history lists "Giữa giải (mid)" under Theo giai đoạn', /Theo giai đoạn.*Giữa giải \(mid\)/s.test(hist));
+    // ICM stage: losses also in % of the prize pool. Tự chọn (B-59): the config's own stage, stacks and model.
     await page.locator('.dr-config summary').click();
-    await page.getByLabel('Giai đoạn').selectOption('finalTable');
+    await page.getByLabel('Độ khó').selectOption('custom');
+    const stageSel = page.getByLabel('Giai đoạn');
+    rec('drill: Tự chọn enables Giai đoạn with "Giữa giải (mid)" and "Stack thực tế" checked', !(await stageSel.isDisabled())
+      && (await stageSel.locator('option', { hasText: 'Giữa giải (mid)' }).count()) === 1
+      && await page.locator('.dr-config label', { hasText: 'Stack thực tế' }).locator('input').isChecked()
+      && !(await page.getByLabel('Mô hình EV').isDisabled()));
+    await stageSel.selectOption('finalTable');
     await page.getByRole('button', { name: 'Áp dụng & chia lại' }).click();
     await page.waitForSelector('.dr-spot .dr-summary', { timeout: 60000 });
     await page.waitForFunction(() => /ICM/.test(document.querySelector('.dr-summary')?.textContent || ''), null, { timeout: 60000 });

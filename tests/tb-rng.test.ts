@@ -139,8 +139,8 @@ describe('levels 3–4', () => {
     expect(MAX_LEVEL).toBe(4);
     expect(LEVEL_NAME[3]).toBe('Cấp 3 — Nâng cao');
     expect(LEVEL_NAME[4]).toBe('Cấp 4 — Chuyên gia');
-    expect(levelDesc(3, ['open', 'call'])).toBe('tay sát ngưỡng, cả open shove và gặp shove, RNG');
-    expect(levelDesc(4, ['open'])).toBe(`tay sát ngưỡng, chỉ open shove, RNG, timebank ${LEVEL4_TIMEBANK_S} s`);
+    expect(levelDesc(3, ['open', 'call'])).toBe('ITM và bubble bàn cuối (ICM), tay sát ngưỡng, cả open shove và gặp shove, RNG');
+    expect(levelDesc(4, ['open'])).toBe(`bàn cuối (ICM), tay sát ngưỡng, chỉ open shove, RNG, timebank ${LEVEL4_TIMEBANK_S} s`);
   });
   it('modes: Cấp 1–2 none, Cấp 3 RNG, Cấp 4 RNG + 10 s (QA T-B P-8); Tự chọn = the independent toggles', () => {
     const c = { rng: true, speed: true, secs: 15 };
@@ -189,10 +189,10 @@ describe('levels 3–4', () => {
     expect(t.state.window[0]).toEqual({ g: 'inaccuracy', l: 0.1, s: 0.1, h: false, t: true });
   });
   it('banners', () => {
-    expect(levelBanner({ dir: 'up', to: 3 }, ['open'])).toBe('Lên Cấp 3 — Nâng cao: bật chế độ RNG (tay hỗn hợp chơi theo tần suất).');
-    expect(levelBanner({ dir: 'up', to: 4 }, ['open'])).toBe('Lên Cấp 4 — Chuyên gia: thêm timebank 10 giây mỗi tay.');
-    expect(levelBanner({ dir: 'down', to: 3 }, ['open'])).toBe('Xuống Cấp 3 — Nâng cao: tắt timebank.');
-    expect(levelBanner({ dir: 'down', to: 2 }, ['open'])).toBe('Xuống Cấp 2 — Trung bình: tắt RNG.');
+    expect(levelBanner({ dir: 'up', to: 3 }, ['open'])).toBe('Lên Cấp 3 — Nâng cao: sang ITM / bubble bàn cuối, bật chế độ RNG (tay hỗn hợp chơi theo tần suất).');
+    expect(levelBanner({ dir: 'up', to: 4 }, ['open'])).toBe('Lên Cấp 4 — Chuyên gia: sang bàn cuối, thêm timebank 10 giây mỗi tay.');
+    expect(levelBanner({ dir: 'down', to: 3 }, ['open'])).toBe('Xuống Cấp 3 — Nâng cao: về ITM / bubble bàn cuối, tắt timebank.');
+    expect(levelBanner({ dir: 'down', to: 2 }, ['open'])).toBe('Xuống Cấp 2 — Trung bình: về bubble, tắt RNG.');
   });
   it('parseLevelState accepts levels 3–4 and window entries with `t`; rejects a non-boolean `t`; clamps level 5 (QA T-B R-2)', () => {
     const ok = { v: 1, level: 4, auto: true, window: [{ g: 'inaccuracy', l: 0.1, s: 0.1, h: false, t: true }] };

@@ -15,19 +15,19 @@ const ROOT = join(__dirname, '..');
 const css = readFileSync(join(ROOT, 'src/styles.css'), 'utf8');
 
 describe('B-56: drillStageNote', () => {
-  const SAME = new Set(['early', 'bubble', 'itm', 'finalTable']);
+  const SAME = new Set(['early', 'mid', 'bubble', 'itm', 'finalTable']);
   for (const s of STAGES) {
     it(`${s}: mapped drill stage ${drillStageOf(s)} → ${SAME.has(s) ? 'null' : 'nearest'}`, () => {
       expect(drillStageNote(s, drillStageOf(s))).toEqual(SAME.has(s) ? null : 'nearest');
     });
     it(`${s}: any other drill stage → override`, () => {
       const others = DRILL_STAGES.filter((d) => d !== drillStageOf(s));
-      expect(others.length).toBe(3);
+      expect(others.length).toBe(4);
       for (const d of others) expect(drillStageNote(s, d)).toEqual('override');
     });
   }
-  it('the nearest mapping: mid → early, nearBubble → bubble, ftBubble → finalTable', () => {
-    expect([drillStageOf('mid'), drillStageOf('nearBubble'), drillStageOf('ftBubble')]).toEqual(['early', 'bubble', 'finalTable']);
+  it('the nearest mapping: nearBubble → bubble, ftBubble → finalTable; mid is its own drill stage (B-59)', () => {
+    expect([drillStageOf('mid'), drillStageOf('nearBubble'), drillStageOf('ftBubble')]).toEqual(['mid', 'bubble', 'finalTable']);
   });
 });
 

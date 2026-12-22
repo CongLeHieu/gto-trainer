@@ -35,7 +35,7 @@ describe('FIX-3: glossary terms', () => {
   });
 
   it('level 2 with both node types names both spots', () => {
-    expect(levelDesc(2, ['open', 'call'])).toBe('tay sát ngưỡng, cả open shove và gặp shove');
+    expect(levelDesc(2, ['open', 'call'])).toBe('bubble (ICM), tay sát ngưỡng, cả open shove và gặp shove');
   });
 });
 

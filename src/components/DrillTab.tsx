@@ -26,7 +26,7 @@ import {
 import { hasSeatStacks } from '../lib/pushfoldMulti';
 import {
   defaultLevelState, DEMOTE_GOOD, DEMOTE_MIN_N, DEMOTE_TIMEOUT_MIN_N, DEMOTE_TIMEOUT_PCT, DrillLevel, DrillModes, levelBanner, LEVELS, LEVEL_WINDOW,
-  LevelChange, levelConfigErrors, levelDesc, levelKey, levelLabel, LevelState, MAX_LEVEL, parseLevelState, PROMOTE_ACC, PROMOTE_FOLLOW, PROMOTE_GOOD,
+  LevelChange, levelConfigErrors, levelDesc, levelEvent, levelKey, levelLabel, LEVEL_NAME, LevelState, MAX_LEVEL, parseLevelState, PROMOTE_ACC, PROMOTE_FOLLOW, PROMOTE_GOOD,
   PROMOTE_HARD_GOOD, PROMOTE_HARD_MIN_N, PROMOTE_MEDIAN_MS, PROMOTE_MIN_N, PROMOTE_MIXED_MIN_N, windowStats,
 } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
@@ -292,7 +292,7 @@ export function DrillTab({ user }: { user: User | null }) {
               <option value="table">Bàn của tôi (Thiết lập giải)</option>
             </select>
           </label>
-          <LevelPicker state={lv} nodes={draft.nodes} locked={table} />
+          <LevelPicker state={lv} nodes={draft.nodes} locked={table} settings={settings} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
         {table && !seatStacks && (
@@ -358,7 +358,7 @@ function Progress() {
  * "Độ khó" select and the Tự động checkbox: not part of the drill config (no re-solve, no "Áp dụng" state). `locked`:
  * "Bàn của tôi" runs as Tự chọn, both disabled.
  */
-function LevelPicker({ state, nodes, locked }: { state: LevelState; nodes: DrillConfig['nodes']; locked: boolean }) {
+function LevelPicker({ state, nodes, locked, settings }: { state: LevelState; nodes: DrillConfig['nodes']; locked: boolean; settings: TournamentSettings }) {
   const { level, auto } = state;
   const title = locked ? LEVEL_LOCK : undefined;
   return (
@@ -369,7 +369,7 @@ function LevelPicker({ state, nodes, locked }: { state: LevelState; nodes: Drill
           // A manual change clears the window (the progress counts answers at the new level).
           onChange={(e) => setLevelState({ ...state, level: e.target.value === 'custom' ? null : (+e.target.value as DrillLevel), window: [] })}
         >
-          {LEVELS.map((l) => <option key={l} value={l} title={levelDesc(l, nodes)}>{levelLabel(l)}</option>)}
+          {LEVELS.map((l) => <option key={l} value={l} title={levelDesc(l, nodes, levelEvent(settings))}>{levelLabel(l)}</option>)}
           <option value="custom">Tự chọn (theo cấu hình)</option>
         </select>
       </label>
@@ -401,27 +401,31 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   const settingsStage = STAGE_LABELS[settings.stage];
   const bountyEvent = hasBounty(settings.eventType);
   const sat = satelliteScenario(settings, draft) && !drillPko(draft); // PKO turns the drill event into a PKO one
+  // B-59: a level decides the stage, the stacks, the EV model and PKO (LEVEL_POLICY): those controls are disabled.
+  const locked = level !== null;
+  const LEVEL_VALUE = 'theo cấp độ';
   return (
     <details className="dr-config">
-      {summary !== null ? (
-        <summary className="small">Cấu hình: {summary}{errors.length ? ' (chưa hợp lệ)' : ''}</summary>
+      {summary !== null || locked ? (
+        <summary className="small">Cấu hình: {summary ?? `theo ${LEVEL_NAME[level!]}`}{errors.length ? ' (chưa hợp lệ)' : ''}</summary>
       ) : (
       <summary className="small">
         {/* The stage note is shown once: here while closed, next to Giai đoạn while open (CSS). */}
         Cấu hình: {DRILL_STAGE_LABELS[draft.stage]}{note && <span className="dr-config-note">{` (${note === 'override' ? 'khác' : 'gần nhất với'} thiết lập giải: ${settingsStage})`}</span>}, {tableLabel(draft.tableSize)},
-        {' '}{draft.minBb}–{draft.maxBb}bb{sat && ' (satellite: theo kịch bản)'}, {mode === 'icm' ? 'ICM' : 'chipEV'}{drillPko(draft) ? ', PKO' : ''}{errors.length ? ' (chưa hợp lệ)' : ''}
+        {' '}{draft.stacks === 'field' ? 'bạn ' : ''}{draft.minBb}–{draft.maxBb}bb{draft.stacks === 'field' && !sat ? ' (stack thực tế)' : ''}{sat && ' (satellite: theo kịch bản)'}, {mode === 'icm' ? 'ICM' : 'chipEV'}{drillPko(draft) ? ', PKO' : ''}{errors.length ? ' (chưa hợp lệ)' : ''}
       </summary>
       )}
       <div className="row">
         {summary === null && <>
         <label>Giai đoạn{' '}
-          <select ref={stageRef} aria-label="Giai đoạn" value={draft.stage} onChange={(e) => set({ stage: e.target.value as DrillConfig['stage'] })}>
+          <select ref={stageRef} aria-label="Giai đoạn" value={locked ? '' : draft.stage} disabled={locked} onChange={(e) => set({ stage: e.target.value as DrillConfig['stage'] })}>
+            {locked && <option value="">{LEVEL_VALUE}</option>}
             {DRILL_STAGES.map((s) => (
               <option key={s} value={s} disabled={seated.has(s)}>{DRILL_STAGE_LABELS[s]}{seated.has(s) && ' (satellite: mọi người đã có ghế)'}</option>
             ))}
           </select>
         </label>
-        {note === 'override' && (
+        {!locked && note === 'override' && (
           <span className="small dr-stage-note">
             (khác thiết lập giải: {settingsStage}){' '}
             <button
@@ -443,31 +447,36 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
         </label>
         </>}
         <label>Mô hình EV{' '}
-          <select aria-label="Mô hình EV" value={draft.model} onChange={(e) => set({ model: e.target.value as DrillConfig['model'] })}>
+          <select aria-label="Mô hình EV" value={locked ? '' : draft.model} disabled={locked} onChange={(e) => set({ model: e.target.value as DrillConfig['model'] })}>
+            {locked && <option value="">{LEVEL_VALUE}</option>}
             <option value="auto">Tự động (early chipEV, sau đó ICM)</option>
             <option value="chipEV">chipEV</option>
             <option value="icm">ICM</option>
           </select>
         </label>
       </div>
-      {summary === null && note === 'nearest' && (
+      {summary === null && !locked && note === 'nearest' && (
         <p className="muted small dr-stage-note">
           Thiết lập giải: {settingsStage} — drill chưa có giai đoạn này, dùng gần nhất: {DRILL_STAGE_LABELS[drillStageOf(settings.stage)]}
         </p>
       )}
       {summary === null && <>
-      {sat && <p className="muted small">Satellite bubble: stack theo kịch bản (an toàn 35% / quanh trung bình 35% / ngắn 30%), không theo khoảng stack.</p>}
+      {sat && !locked && <p className="muted small">Satellite bubble: stack theo kịch bản (an toàn 35% / quanh trung bình 35% / ngắn 30%), không theo khoảng stack.</p>}
       <div className="row">
-        <label>Stack từ{' '}
-          <input className="num-input" type="number" aria-label="Stack nhỏ nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={draft.minBb} onChange={(e) => set({ minBb: +e.target.value })} />
+        <label>{locked || draft.stacks === 'field' ? 'Stack của bạn từ' : 'Stack từ'}{' '}
+          <input className="num-input" type="number" aria-label="Stack nhỏ nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={draft.minBb} disabled={locked} onChange={(e) => set({ minBb: +e.target.value })} />
         </label>
         <label>đến{' '}
-          <input className="num-input" type="number" aria-label="Stack lớn nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={draft.maxBb} onChange={(e) => set({ maxBb: +e.target.value })} /> bb
+          <input className="num-input" type="number" aria-label="Stack lớn nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={draft.maxBb} disabled={locked} onChange={(e) => set({ maxBb: +e.target.value })} /> bb
         </label>
+        {locked && <b className="small">{LEVEL_VALUE}</b>}
       </div>
       <div className="row" role="radiogroup" aria-label="Phân bố stack">
-        <label><input type="radio" name="dr-stacks" checked={draft.stacks === 'random'} onChange={() => set({ stacks: 'random' })} /> Stack ngẫu nhiên từng ghế</label>
-        <label><input type="radio" name="dr-stacks" checked={draft.stacks === 'equal'} onChange={() => set({ stacks: 'equal' })} /> Mọi người cùng stack</label>
+        <label title="Stack của bạn trong khoảng trên, các ghế khác quanh stack trung bình của giai đoạn (có thể sâu hơn 20bb)">
+          <input type="radio" name="dr-stacks" checked={!locked && draft.stacks === 'field'} disabled={locked} onChange={() => set({ stacks: 'field' })} /> Stack thực tế
+        </label>
+        <label><input type="radio" name="dr-stacks" checked={!locked && draft.stacks === 'random'} disabled={locked} onChange={() => set({ stacks: 'random' })} /> Stack ngẫu nhiên từng ghế</label>
+        <label><input type="radio" name="dr-stacks" checked={!locked && draft.stacks === 'equal'} disabled={locked} onChange={() => set({ stacks: 'equal' })} /> Mọi người cùng stack</label>
       </div>
       </>}
       <div className="row">
@@ -481,21 +490,21 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
             <input type="checkbox" checked={draft.pko && bountyEvent} disabled={!bountyEvent} onChange={(e) => set({ pko: e.target.checked })} /> PKO (bounty)
           </label>
         ) : (
-        <label title={draft.stacks === 'equal' ? 'PKO cần stack từng ghế' : ''}>
-          <input type="checkbox" checked={drillPko(draft)} disabled={draft.stacks === 'equal'} onChange={(e) => set({ pko: e.target.checked })} /> PKO (bounty)
+        <label title={locked ? 'Theo cấp độ: bật khi giải có bounty' : draft.stacks === 'equal' ? 'PKO cần stack từng ghế' : ''}>
+          <input type="checkbox" checked={locked ? bountyEvent : drillPko(draft)} disabled={locked || draft.stacks === 'equal'} onChange={(e) => set({ pko: e.target.checked })} /> PKO (bounty){locked && ` (${LEVEL_VALUE})`}
         </label>
         )}
       </div>
       {summary !== null && <LazySlot><TablePanel draft={draft} settings={settings} set={set} /></LazySlot>}
       {summary === null && <>
       {seats < draft.tableSize && <p className="muted small">Giai đoạn này chỉ còn {left} người trong giải: drill chơi bàn {seats} người.</p>}
-      {draft.nodes.includes('open') && draft.maxBb > OPEN_SHOVE_MAX_BB && (
+      {!locked && draft.nodes.includes('open') && draft.maxBb > OPEN_SHOVE_MAX_BB && (
         <p className="muted small">
           Open shove sâu hơn {OPEN_SHOVE_MAX_BB}bb chỉ được drill ở BTN / SB: ở UTG–CO lối chơi chuẩn là min-raise hoặc fold (rồi reshove), ngoài mô hình push/fold.
         </p>
       )}
-      {drillPko(draft) && draft.stage === 'early' && <p className="muted small">{EARLY_PKO_NOTE}</p>}
-      {draft.pko && draft.stacks === 'equal' && <p className="muted small">PKO chỉ dùng với stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên hiệu ứng bounty bị phóng đại.</p>}
+      {!locked && drillPko(draft) && draft.stage === 'early' && <p className="muted small">{EARLY_PKO_NOTE}</p>}
+      {!locked && draft.pko && draft.stacks === 'equal' && <p className="muted small">PKO chỉ dùng với stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên hiệu ứng bounty bị phóng đại.</p>}
       </>}
       <div className="row">
         <label htmlFor="dr-hard">Tay khó (sát ngưỡng EV / biên range): <b>{level === null ? `${Math.round(draft.hardShare * 100)}%` : 'theo cấp độ'}</b></label>
@@ -504,8 +513,8 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       <LazySlot><ModesRow level={level} /></LazySlot>
       {level !== null && (
         <p className="muted small">
-          Do cấp độ quyết định: {levelDesc(level, draft.nodes)}. Giai đoạn, stack, mô hình EV và PKO vẫn theo cấu hình.{' '}
-          Muốn tự chỉnh tỉ lệ tay khó và loại tình huống:{' '}
+          Do cấp độ quyết định: {levelDesc(level, draft.nodes, levelEvent(settings))}. Số ghế và loại tình huống vẫn theo cấu hình.{' '}
+          Muốn tự chỉnh giai đoạn, stack, mô hình EV, PKO và tỉ lệ tay khó:{' '}
           <button className="link small" onClick={() => setLevelState({ ...levelStore.get().state, level: null, window: [] })}>chuyển Độ khó sang Tự chọn</button>
           {' '}(câu trả lời ở Tự chọn không tính vào lên/xuống cấp).
         </p>

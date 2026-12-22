@@ -154,13 +154,13 @@ describe('levels 3–4: gates, adaptStep, parsing', () => {
     expect(change).toEqual({ dir: 'down', to: 3 });
     expect(s.level).toBe(3);
     expect(s.window).toEqual([]);
-    expect(levelBanner(change!, ['open'])).toBe('Xuống Cấp 3 — Nâng cao: tắt timebank.');
+    expect(levelBanner(change!, ['open'])).toBe('Xuống Cấp 3 — Nâng cao: về ITM / bubble bàn cuối, tắt timebank.');
   });
   it('Cấp 3: demotion to Cấp 2 ("tắt RNG"), promotion to Cấp 4 (with the frequency and speed criteria, QA T-B P-4)', () => {
     const bad = Array.from({ length: 19 }, (): WindowEntry => ({ g: 'mistake', l: 0.5, s: 1, h: true }));
     const d = adaptStep(st(3, bad), recAt(3, 'mistake'));
     expect(d.change).toEqual({ dir: 'down', to: 2 });
-    expect(levelBanner(d.change!, ['open'])).toBe('Xuống Cấp 2 — Trung bình: tắt RNG.');
+    expect(levelBanner(d.change!, ['open'])).toBe('Xuống Cấp 2 — Trung bình: về bubble, tắt RNG.');
     const good = Array.from({ length: 19 }, (): WindowEntry => ({ g: 'best', l: 0, s: 1, h: true, f: true, ms: 2000 }));
     const u = adaptStep(st(3, good), recAt(3, 'best'));
     expect(u.change).toEqual({ dir: 'up', to: 4 });

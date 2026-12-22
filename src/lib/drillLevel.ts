@@ -1,12 +1,15 @@
-// Drill difficulty levels (T-2): a level layer in front of the B-6 drill's dealing. A level only changes WHICH HANDS are
-// dealt and WHICH NODE TYPES are drilled; stage, table, stacks, EV model and PKO stay as the user configures them.
+// Drill difficulty levels (T-2; B-59 / B-32: LEVEL_POLICY). A level decides the stage, the stacks (realistic field
+// tables, drillField.ts), the EV model (ICM), PKO (on in a bounty event), the node types, which hands are dealt and the
+// practice modes. The table size and the node checkboxes (Cấp 2–4) stay as the user configures them.
 //
 //   Tự chọn (null)   the config as is (node checkboxes, "Tay khó" slider), no adaptation
-//   Cấp 1 Cơ bản     open shove only; only clear hands (not hard, solver frequency ≤ 2% or ≥ 98%, ≥ 1bb from the
-//                    line), shove-side and fold-side hands 50/50 (QA T-A P-2 / P-3)
-//   Cấp 2 Trung bình the config's node types; 80% of deals from the hard (boundary / near-EV-tie) hands
-//   Cấp 3 Nâng cao   Cấp 2 + RNG mode (drillRng.ts: 25% of deals from the mixed classes) and 90% hard deals
-//   Cấp 4 Chuyên gia Cấp 3 + a 10 s timebank (drillTimebank.ts; 10 s, not 8: each hand is a new table to read, QA T-B P-8)
+//   Cấp 1 Cơ bản     mid stage; open shove from the BTN / SB with 10–15bb; only clear hands (not hard, solver frequency
+//                    ≤ 2% or ≥ 98%, ≥ 1bb from the line), shove-side and fold-side hands 50/50 (QA T-A P-2 / P-3)
+//   Cấp 2 Trung bình bubble; the config's node types; 80% of deals from the hard (boundary / near-EV-tie) hands
+//   Cấp 3 Nâng cao   ITM or the final-table bubble; Cấp 2 + RNG mode (drillRng.ts: 25% of deals from the mixed classes)
+//                    and 90% hard deals
+//   Cấp 4 Chuyên gia final table; Cấp 3 + a 10 s timebank (drillTimebank.ts; 10 s, not 8: each hand is a new table to
+//                    read, QA T-B P-8)
 // Under Tự chọn, RNG and the timebank are the user's own toggles (levelModes).
 //
 // Adaptive promotion / demotion (adaptStep) over the last LEVEL_WINDOW decisions answered at the current level. Cấp 1
@@ -22,11 +25,12 @@
 // instead of resetting the state. Builds before T-B do not know levels 3–4: rolling T-B back resets those users to the
 // default Cấp 1 (Tự động on, empty window) on their next visit, and re-shipping does not restore their level.
 import {
-  DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, GRADES, hardClasses, heroDiffBb, isGood,
+  DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, DrillStage, GRADES, hardClasses, heroDiffBb,
+  isGood, tableConfigErrors,
 } from './drill';
 import { isNum, isObject } from './num';
 import type { StudyReport } from './study';
-import type { TournamentSettings } from './tournament';
+import { hasBounty, TournamentSettings } from './tournament';
 import { dealWeighted } from './trainer';
 
 export type DrillLevel = 1 | 2 | 3 | 4;
@@ -45,22 +49,80 @@ export interface DrillModes { rng: boolean; timebank: number | null }
 /** The user's own mode toggles (used under Tự chọn): RNG, "Chế độ tốc độ" and its timebank (s). */
 export interface CustomModes { rng: boolean; speed: boolean; secs: number }
 
-/** Modes at a level: Cấp 1–2 none, Cấp 3 RNG, Cấp 4 RNG + LEVEL4_TIMEBANK_S; Tự chọn: the user's toggles. */
-export function levelModes(level: DrillLevel | null, custom: CustomModes): DrillModes {
-  if (level === null) return { rng: custom.rng, timebank: custom.speed ? custom.secs : null };
-  return { rng: level >= 3, timebank: level === 4 ? LEVEL4_TIMEBANK_S : null };
-}
+/** A stage a level draws: the drill stage, and the final-table bubble (one player more than the table). */
+export interface PolicyStage { stage: DrillStage; ftBubble?: true }
 
 /**
- * What a level decides, for the config's node types (QA T-A P-6: Cấp 2 keeps the node checkboxes, so it only promises
- * call spots when "Gặp shove (call / fold)" is on).
+ * What a level decides (B-32 policy object, B-59 stages). `stages`: drawn uniformly per spot; `nodes`: 'open' = open
+ * shove only, 'config' = the node checkboxes; `heroSeats`: the hero position of an open; `hero`: the hero stack range
+ * (bb); `deal`: 'clear' (Cấp 1 dealing) or the share of hard deals; `modes`: RNG / timebank; `stageText`: the stage part
+ * of levelDesc; `up` / `down`: the banner of a promotion / demotion to the level.
  */
-export function levelDesc(level: DrillLevel, nodes: readonly DrillNodeType[]): string {
-  if (level === 1) return 'chỉ open shove, tay rõ ràng';
+export interface LevelPolicy {
+  stages: readonly PolicyStage[];
+  nodes: 'open' | 'config';
+  heroSeats?: 'btnSb';
+  hero: readonly [number, number];
+  deal: 'clear' | number;
+  modes: DrillModes;
+  stageText: string;
+  up?: string;
+  down?: string;
+}
+
+/** Cấp 2: share of deals from the hard classes. */
+export const LEVEL2_HARD_SHARE = 0.8;
+/** Cấp 3–4: share of deals from the hard classes (before RNG mode's mixed deals). */
+export const LEVEL3_HARD_SHARE = 0.9;
+
+export const LEVEL_POLICY: Record<DrillLevel, LevelPolicy> = {
+  1: {
+    stages: [{ stage: 'mid' }], nodes: 'open', heroSeats: 'btnSb', hero: [10, 15], deal: 'clear', modes: { rng: false, timebank: null },
+    stageText: 'giữa giải (ICM gần chipEV)', down: 'về giữa giải, luyện lại các tay rõ ràng trước đã',
+  },
+  2: {
+    stages: [{ stage: 'bubble' }], nodes: 'config', hero: [5, 20], deal: LEVEL2_HARD_SHARE, modes: { rng: false, timebank: null },
+    stageText: 'bubble (ICM)', up: 'sang bubble, tay sát ngưỡng hơn', down: 'về bubble, tắt RNG',
+  },
+  3: {
+    stages: [{ stage: 'itm' }, { stage: 'finalTable', ftBubble: true }], nodes: 'config', hero: [5, 20], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: null },
+    stageText: 'ITM và bubble bàn cuối (ICM)', up: 'sang ITM / bubble bàn cuối, bật chế độ RNG (tay hỗn hợp chơi theo tần suất)',
+    down: 'về ITM / bubble bàn cuối, tắt timebank',
+  },
+  4: {
+    stages: [{ stage: 'finalTable' }], nodes: 'config', hero: [3, 20], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: LEVEL4_TIMEBANK_S },
+    stageText: 'bàn cuối (ICM)', up: `sang bàn cuối, thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay`,
+  },
+};
+
+/** Modes at a level (LEVEL_POLICY: Cấp 1–2 none, Cấp 3 RNG, Cấp 4 RNG + LEVEL4_TIMEBANK_S); Tự chọn: the user's toggles. */
+export function levelModes(level: DrillLevel | null, custom: CustomModes): DrillModes {
+  if (level === null) return { rng: custom.rng, timebank: custom.speed ? custom.secs : null };
+  return { ...LEVEL_POLICY[level].modes };
+}
+
+/** The node phrase of levelDesc for the config's node types. */
+const nodesText = (nodes: readonly DrillNodeType[]): string => {
   const open = nodes.includes('open'), call = nodes.includes('call');
-  const base = `tay sát ngưỡng, ${open && call ? 'cả open shove và gặp shove' : call ? 'chỉ gặp shove' : open ? 'chỉ open shove' : 'theo loại tình huống đã chọn'}`;
-  if (level === 2) return base;
-  return `${base}, RNG${level === 4 ? `, timebank ${LEVEL4_TIMEBANK_S} s` : ''}`;
+  return open && call ? 'cả open shove và gặp shove' : call ? 'chỉ gặp shove' : open ? 'chỉ open shove' : 'theo loại tình huống đã chọn';
+};
+
+/** The event a level description is for: a bounty event (PKO) and a satellite (Cấp 2–4 drill its bubble). */
+export interface LevelEvent { pko: boolean; satellite: boolean }
+
+/** The event of the settings (levelDesc). */
+export const levelEvent = (s: Pick<TournamentSettings, 'eventType'>): LevelEvent => ({ pko: hasBounty(s.eventType), satellite: s.eventType === 'satellite' });
+
+/**
+ * What a level decides, for the config's node types (QA T-A P-6: Cấp 2+ keep the node checkboxes, so they only promise
+ * call spots when "Gặp shove (call / fold)" is on) and the event (`ev`).
+ */
+export function levelDesc(level: DrillLevel, nodes: readonly DrillNodeType[], ev: LevelEvent = { pko: false, satellite: false }): string {
+  const p = LEVEL_POLICY[level];
+  if (level === 1) return `${p.stageText}, open shove ở BTN / SB với ${p.hero[0]}–${p.hero[1]}bb, tay rõ ràng`;
+  const stage = ev.satellite ? 'bubble satellite (ICM)' : level === 4 && ev.pko ? 'bàn cuối (ICM + PKO)' : p.stageText;
+  const modes = `${p.modes.rng ? ', RNG' : ''}${p.modes.timebank ? `, timebank ${p.modes.timebank} s` : ''}`;
+  return `${stage}, tay sát ngưỡng, ${nodesText(nodes)}${modes}`;
 }
 
 /**
@@ -72,27 +134,21 @@ export const levelLabel = (level: DrillLevel): string => LEVEL_NAME[level];
 /** Level change after an answer: direction and the new level (QA T-A R-7: the copy comes from the target level). */
 export type LevelChange = { dir: 'up' | 'down'; to: DrillLevel } | null;
 
-/** What a demotion to a level turns off (banner). */
-const DOWN_NOTE: Partial<Record<DrillLevel, string>> = { 1: 'luyện lại các tay rõ ràng trước đã', 2: 'tắt RNG', 3: 'tắt timebank' };
-/** What a promotion to a level adds (banner; `nodes`: the running config's node types, for Cấp 2's call promise). */
-const upNote = (to: DrillLevel, nodes: readonly DrillNodeType[]): string | undefined => ({
-  2: `tay sát ngưỡng hơn${nodes.includes('call') ? ' và có cả tình huống gặp shove' : ''}`,
-  3: 'bật chế độ RNG (tay hỗn hợp chơi theo tần suất)',
-  4: `thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay`,
-} as Partial<Record<DrillLevel, string>>)[to];
-
-/** Banner of a level change: "Lên / Xuống <name>: <what changes>." (`nodes`: the running config's node types). */
+/**
+ * Banner of a level change: "Lên / Xuống <name>: <what changes>." (LEVEL_POLICY `up` / `down`; `nodes`: the running
+ * config's node types, for Cấp 2's call promise).
+ */
 export function levelBanner(change: NonNullable<LevelChange>, nodes: readonly DrillNodeType[]): string {
-  const note = change.dir === 'down' ? DOWN_NOTE[change.to] : upNote(change.to, nodes);
+  const p = LEVEL_POLICY[change.to];
+  const note = change.dir === 'down' ? p.down : p.up && `${p.up}${change.to === 2 && nodes.includes('call') ? ' và có cả tình huống gặp shove' : ''}`;
   return `${change.dir === 'down' ? 'Xuống' : 'Lên'} ${LEVEL_NAME[change.to]}${note ? `: ${note}` : ''}.`;
 }
 
-/** Cấp 2: share of deals from the hard classes. */
-export const LEVEL2_HARD_SHARE = 0.8;
-/** Cấp 3–4: share of deals from the hard classes (before RNG mode's mixed deals). */
-export const LEVEL3_HARD_SHARE = 0.9;
-/** Hard share of a level ≥ 2. */
-const levelHardShare = (level: DrillLevel): number => (level >= 3 ? LEVEL3_HARD_SHARE : LEVEL2_HARD_SHARE);
+/** Hard share of a level ≥ 2 (LEVEL_POLICY `deal`). */
+const levelHardShare = (level: DrillLevel): number => {
+  const d = LEVEL_POLICY[level].deal;
+  return d === 'clear' ? 0 : d;
+};
 /** Cấp 1: a clear class has a solver frequency at most this far from 0 or 1. */
 export const CLEAR_FREQ = 0.02;
 
@@ -132,13 +188,45 @@ export const DEMOTE_TIMEOUT_MIN_N = 20;
 export const DEMOTE_TIMEOUT_PCT = 20;
 
 /**
- * The config the drill runs with at a level: Tự chọn = the config itself; Cấp 1 = open shove only; Cấp 2+ = the hard
- * share of the level (node types from the config).
+ * The node / hard-share part of the config a level runs with: Tự chọn = the config itself; Cấp 1 = open shove only;
+ * Cấp 2+ = the hard share of the level (node types from the config). The whole spot config: levelSpotConfig.
  */
 export function levelConfig(c: DrillConfig, level: DrillLevel | null): DrillConfig {
-  if (level === 1) return { ...c, nodes: ['open'] };
-  if (level !== null) return { ...c, hardShare: levelHardShare(level) };
-  return c;
+  if (level === null) return c;
+  const p = LEVEL_POLICY[level];
+  return { ...c, ...(p.nodes === 'open' ? { nodes: ['open'] } : {}), ...(p.deal === 'clear' ? {} : { hardShare: p.deal }) };
+}
+
+/** The config of one policy stage at a level (levelSpotConfig without the draw). */
+export function stageConfig(c: DrillConfig, level: DrillLevel, settings: TournamentSettings, st: PolicyStage): DrillConfig {
+  const p = LEVEL_POLICY[level];
+  const { ftBubble: _f, heroSeats: _h, ...rest } = levelConfig(c, level);
+  return {
+    ...rest, stage: st.stage, stacks: 'field', model: 'icm', pko: hasBounty(settings.eventType), minBb: p.hero[0], maxBb: p.hero[1],
+    ...(st.ftBubble ? { ftBubble: true as const } : {}), ...(p.heroSeats ? { heroSeats: p.heroSeats } : {}),
+  };
+}
+
+/** Valid stages per settings object and level / table size / node types (the draw validates once, not per spot). */
+const stageMemo = new WeakMap<TournamentSettings, Map<string, PolicyStage[]>>();
+
+/**
+ * The stages a level draws on these settings: the policy's stages whose config has no error (drillConfigErrors: a
+ * satellite stage where everyone has a seat is one); none left in a satellite event → the bubble (the satellite
+ * scenario takes over); else none (levelConfigErrors reports the error).
+ */
+export function levelStages(c: DrillConfig, level: DrillLevel, settings: TournamentSettings): PolicyStage[] {
+  let memo = stageMemo.get(settings);
+  if (!memo) stageMemo.set(settings, memo = new Map());
+  const key = `${level}|${c.tableSize}|${c.nodes.join()}|${c.hardShare}`;
+  let out = memo.get(key);
+  if (!out) {
+    const ok = (st: PolicyStage) => drillConfigErrors(stageConfig(c, level, settings, st), settings).length === 0;
+    out = LEVEL_POLICY[level].stages.filter(ok);
+    if (!out.length && settings.eventType === 'satellite' && ok({ stage: 'bubble' })) out = [{ stage: 'bubble' }];
+    memo.set(key, out);
+  }
+  return out;
 }
 
 type DealReport = Parameters<typeof hardClasses>[0] & Pick<StudyReport, 'freq'>;
@@ -202,12 +290,21 @@ export function dealForLevel(r: DealReport, level: DrillLevel | null, hardShare:
 }
 
 /**
- * Config errors at a level (QA T-A R-1): the errors of the config the level runs with, plus the raw draft's node types
- * (Cấp 1 overrides them with open shove, but a later promotion or level change uses them again).
+ * Config errors at a level (QA T-A R-1). Tự chọn: the draft's errors. A level: the errors of each policy stage's config
+ * (levelStages drops the stages with errors from the draw; an error only when none is left), plus the raw draft's node
+ * types and hard share (Cấp 1 overrides the node types with open shove, but a later promotion or level change uses them
+ * again). The draft's stage, stacks and model are the level's under a level, so their errors do not apply.
  */
 export function levelConfigErrors(draft: DrillConfig, level: DrillLevel | null, settings?: TournamentSettings): string[] {
-  const err = drillConfigErrors(levelConfig(draft, level), settings);
-  for (const e of drillConfigErrors(draft)) if (!err.includes(e)) err.push(e);
+  if (level === null) return drillConfigErrors(draft, settings);
+  const err: string[] = [];
+  if (settings && !levelStages(draft, level, settings).length) {
+    err.push(...drillConfigErrors(stageConfig(draft, level, settings, LEVEL_POLICY[level].stages[0]), settings));
+  } else if (!settings) {
+    const p = LEVEL_POLICY[level];
+    err.push(...drillConfigErrors({ ...levelConfig(draft, level), stage: p.stages[0].stage, stacks: 'field', minBb: p.hero[0], maxBb: p.hero[1] }));
+  }
+  for (const e of tableConfigErrors(draft)) if (!err.includes(e)) err.push(e);
   return err;
 }
 

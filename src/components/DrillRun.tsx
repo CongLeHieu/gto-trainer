@@ -28,12 +28,13 @@ import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
 import { compute } from '../lib/compute';
 import { saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
-  DrillAction, drillBountyBb, DrillConfig, drillRecord, DrillSetupError, DrillSpot, DRILL_STAGE_LABELS, drillStageSettings, generateSpot, handsPerSolve,
-  isGood, playWord, satelliteScenario,
+  DrillAction, drillBountyBb, DrillConfig, drillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
+  isGood, modeLabel, playWord, satelliteScenario, spotStageLabel,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
-import { adaptStep, DrillModes, level1Dealable, levelConfig } from '../lib/drillLevel';
+import { adaptStep, DrillModes, level1Dealable } from '../lib/drillLevel';
+import { levelSpotConfig, policyAllows } from '../lib/drillPolicy';
 import type { ReplayItem } from '../lib/drillReport';
 import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
 import { scoreModes } from '../lib/drillTimebank';
@@ -48,6 +49,8 @@ export { clockPause, ModesRow };
 const Feedback = lazyRetry(() => import('./DrillFeedback').then((m) => ({ default: m.Feedback })));
 
 const satChunk = memoImport(() => import('../lib/drillSatellite'));
+// Realistic field tables (B-59, lib/drillField): the default stacks of the levels and of Tự chọn.
+const fieldChunk = memoImport(() => import('../lib/drillField'));
 // "Bàn của tôi" spots (lib/drillTableSpot + lib/drillTable): loaded only by a table-mode run (perf B-58 F-3).
 const tableSpotChunk = memoImport(() => import('../lib/drillTableSpot'));
 
@@ -105,24 +108,24 @@ const sameNode = (a: StudyNode, b: StudyNode) => a.action === b.action && a.hero
 const solved = (spot: DrillSpot, r: DrillSolution[number], replay?: ReplayItem): Solved => ({ spot, r: withSpotUnits(r, spot), ...(replay ? { replay } : {}) });
 
 /**
- * Generates spots until one has a real decision, solved in the worker. The node types come from the level when the
- * spot is generated; the hands are dealt when shown (show), so a level change applies to the next hand shown, but spots
- * already solved keep their node type: after a demotion to Cấp 1, up to 3 queued / pre-solved call spots can still
- * appear (accepted: re-solving would cost seconds per ICM spot). At Cấp 1 a node with only hard hands is no real
- * decision for the level (QA T-A P-3).
+ * Generates spots until one has a real decision, solved in the worker. The stage, stacks, model and node types come
+ * from the level when the spot is generated (levelSpotConfig; Tự chọn: the config); the hands are dealt when shown
+ * (show), and queued / pre-solved spots that no longer fit the level after a level change are dropped when shown
+ * (policyAllows, B-32). At Cấp 1 a node with only hard hands is no real decision for the level (QA T-A P-3).
  */
 async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solved[]> {
   if (a.config.source === 'table') return prepareTable(a, g, signal);
   for (let i = 0; i < ATTEMPTS; i++) {
     if (g !== gen || signal.aborted) throw abortError();
     const level = levelStore.get().state.level;
-    const cfg = levelConfig(a.config, level);
-    // The satellite scenario's generator is its own chunk, loaded only for a satellite event (B-60).
+    const cfg = level === null ? a.config : levelSpotConfig(a.config, level, a.settings);
+    // The satellite scenario's generator is its own chunk, loaded only for a satellite event (B-60); field tables too.
     const stage = drillStageSettings(a.settings, cfg);
-    const spot = satelliteScenario(stage, cfg) ? (await satChunk()).satelliteSpot(a.settings, cfg, stage) : generateSpot(a.settings, cfg);
+    const spot = satelliteScenario(stage, cfg) ? (await satChunk()).satelliteSpot(a.settings, cfg, stage)
+      : cfg.stacks === 'field' ? (await fieldChunk()).fieldSpot(a.settings, cfg, stage) : generateSpot(a.settings, cfg);
     // Satellite scenario (B-60): its tables are built around a decision, so degenerate nodes are skipped.
     const rs = (await compute<DrillSolution>({
-      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: a.config.stacks === 'equal',
+      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: cfg.stacks === 'equal',
       ...(spot.sat === undefined ? {} : { skipDegenerate: true }),
     }, { signal, onProgress: progressOf(g) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r));
     if (rs.length) return rs;
@@ -227,11 +230,23 @@ const errorOf = (e: Error): NonNullable<State['err']> => {
   return { msg: workerErrorMessage(e.message, 'Thử lại'), retry: true };
 };
 
-/** Shows a prepared spot (or the error) if the drill is still the same generation. */
+/** The solved spots that still fit the current level (B-32: dropped after a level change). */
+const fits = (xs: Solved[]): Solved[] => {
+  const level = levelStore.get().state.level;
+  return xs.filter((x) => policyAllows(level, x));
+};
+
+/**
+ * Shows a prepared spot (or the error) if the drill is still the same generation. When none of its spots fits the
+ * level any more (level change), a new one is produced.
+ */
 function land(g: number, p: Promise<Solved[]>) {
   p.then(
-    ([cur, ...rest]) => {
+    (rs) => {
       if (g !== gen) return;
+      const [cur, ...rest] = fits(rs);
+      const a = store.get().active;
+      if (!cur) { if (a && ctl) land(g, produce(a, g, ctl.signal)); return; }
       queue = rest;
       progressStore.set({ progress: null });
       store.set({ cur: show(cur), answer: null, loading: false, err: null });
@@ -287,6 +302,7 @@ export function startReplay(groups: ReplayItem[][], skipped: number, fallback: A
 export function next() {
   const st = store.get();
   if (!st.active || st.loading) return;
+  queue = fits(queue);
   const more = queue.shift();
   if (more) {
     store.set({ cur: show(more), answer: null, err: null });
@@ -407,8 +423,8 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}
       {p.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, số giải trả, loại giải hoặc bounty) — kết quả có thể khác.</p>}
       <p className="small muted dr-summary">
-        {table ? <>{STAGE_LABELS[table.stage]} · Bàn của tôi</> : DRILL_STAGE_LABELS[spot.stage]} · {tableLabel(n)} · {anteLabel(spot.game.ante)} · còn {s.playersLeft.toLocaleString('vi-VN')}/{s.fieldSize.toLocaleString('vi-VN')} người,
-        {' '}{paidCount(s).toLocaleString('vi-VN')} giải được trả · {r.mode === 'icm' ? 'ICM' : 'chipEV'}
+        {table ? <>{STAGE_LABELS[table.stage]} · Bàn của tôi</> : spotStageLabel(spot)} · {tableLabel(n)} · {anteLabel(spot.game.ante)} · còn {s.playersLeft.toLocaleString('vi-VN')}/{s.fieldSize.toLocaleString('vi-VN')} người,
+        {' '}{paidCount(s).toLocaleString('vi-VN')} giải được trả · {modeLabel(r.mode, table ? table.stage : spot.stage)}
         {bounties && bb1 !== null && <> · PKO: 1× bounty ≈ {fmtBb(bb1)}bb</>}
       </p>
       <div className="dr-table" aria-label="Bàn">

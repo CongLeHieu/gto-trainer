@@ -164,7 +164,7 @@ describe('B-6 edge: history and storage', () => {
   it('readRecord rejects wrong shapes', () => {
     expect(readRecord(base)).not.toBeNull();
     for (const bad of [[], 'x', 1, { ...base, spot: [] }, { ...base, spot: null }, { ...base, node: 'limp' }, { ...base, action: 'raise' },
-      { ...base, ev_loss_icm: -0.1 }, { ...base, stake_bb: '1' }, { ...base, created_at: 5 }, { ...base, stage: 'mid' }]) expect(readRecord(bad)).toBeNull();
+      { ...base, ev_loss_icm: -0.1 }, { ...base, stake_bb: '1' }, { ...base, created_at: 5 }, { ...base, stage: 'late' }]) expect(readRecord(bad)).toBeNull();
   });
   it('parseLocalHistory tolerates null / empty / non-array JSON', () => {
     for (const raw of [null, '', 'null', '5', '"str"', 'true', '{}']) expect(parseLocalHistory(raw)).toEqual([]);
