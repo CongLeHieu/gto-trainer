@@ -38,7 +38,7 @@ describe('B-55: action colour tokens', () => {
   });
   it('the Part 1 feedback / chrome tokens are defined with their DESIGN-TOKENS.md values', () => {
     const want: Record<string, string> = {
-      'on-fill': '#0f1419', good: '#3fb68b', warn: '#e0b040', bad: '#e5484d', 'bad-text': '#ff6b6b', link: '#5aa6e6', 'border-input': '#857262', focus: '#ffffff',
+      'on-fill': '#0f1419', good: '#3fb68b', warn: '#e0b040', bad: '#e5484d', 'bad-text': '#ff6b6b', link: '#e8d9b5', 'border-input': '#857262', focus: '#ffffff',
     };
     for (const [k, v] of Object.entries(want)) expect(token(k)?.toLowerCase(), k).toBe(v);
   });

@@ -3,8 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { shouldLoadAuthAtStartup } from './lib/authBoot';
 import { restoreSession, supabaseConfigured } from './lib/db';
-// Phudu (Dương Trần): a revival of the hand-painted lettering on old Saigon shop signs; brand name and h2 only
-import '@fontsource/phudu/500.css';
+// Phudu (Dương Trần): a revival of the hand-painted lettering on old Saigon shop signs; brand name only
 import '@fontsource/phudu/700.css';
 import './styles.css';
 
