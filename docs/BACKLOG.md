@@ -6,351 +6,34 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 ## Next
 
-_DRILL-2 is in progress (branch `claude/project-thread-oh2mth`, worktree `/home/user/wt-drill2`). DRILL-1 shipped in PR #42; its spec is in git history._
+_B-44 is split in two. **B-44a** (4-bet to size, 5-bet jam, low-SPR stack-off, Study nodes after a raise, grid format 3)
+ships in the B-44a PR on `claude/project-thread-plq5ll`; design and validation are in docs/PREFLOP.md §9.1–9.4.
+**B-44b** is next in the same thread. DRILL-2 shipped in PR #47 and B-75 in PR #46; their specs are in git history._
 
-### Package DRILL-2: worker lifecycle + drill tidy (B-25, rest of B-32, B-24 modulepreload, DRILL-1 QA leftovers)
+### Package B-44b: ICM + PKO preflop, chipEV ↔ ICM comparison
 
-**Why now.** DRILL-1 made the drill fast while the user answers, but every Huỷ, Chia lại, Áp dụng & chia lại or Drill lại
-still terminates the interactive worker (`workerClient.ts` `abort` → `stop()`). That throws away every cache, the
-equity-matrix chunk and the ICM helpers:
-- **B-58 R-5 / tester DRILL-1.** "Bàn của tôi" with Xoay button (8-max ICM) waits 2–8.8 s per position. After any
-  restart, every button position is solved again.
-- **Study.** A Study or Push/Fold solve made before a drill restart is lost too.
-- **B-25.** The worker decides what to cache from a caller flag (`cache: cfg.stacks === 'equal'`, `ReplayItem.cache`).
-  That rule is wrong for field tables and spread across DrillRun, drillReport.ts and worker.ts.
+Plan in docs/PREFLOP.md §9.5. In short:
+- **Terminal payoffs through ICM / PKO.** Every terminal of an opener's sub-game is already linear in the called-pot
+  share σ (or win / tie for all-ins), so each terminal's chip outcome maps to an ICM equity (and, for an all-in bust, the
+  bounty share). Fold values of earlier seats come from a backward solve from the SB.
+- **Answers on demand, not shipped.** The grid stays chipEV; ICM / PKO solves run in the worker when the user picks the
+  model (like push/fold ICM), with a progress state and the same exploitability report.
+- **Study.** Model switch chipEV / ICM / PKO on Preflop Study; a "So sánh chipEV ↔ ICM" view (per-class action delta and
+  frequency delta per node) so a player sees where ICM tightens.
+- **Acceptance.** ICM at a non-bubble payout matches chipEV within tolerance; bubble spots tighten calls / reshoves vs
+  chipEV (poker-critic bands); PKO widens calls vs a covered shover; bench budget for a 9-max 60bb ICM solve.
 
-The rest is the deferred tidy work from B-32 / B-24 and small worker items from the DRILL-1 QA round.
+#### Order after B-44
+1. **B-44b** (this spec), then **B-45** (drills for every preflop node, including the B-44a nodes).
+2. **DRILL-3 realism II** (B-87…B-90, poker-critic first), then **T-7**, then **T-9**.
+3. **UX-2** (B-73 + B-72) by score between these. B-79 / B-80 (toolchain / React majors) can run in parallel.
 
-**Scope decision (PM).** Of the "DRILL-2 additions deferred from the DRILL-1 QA round" (in the DRILL-1 spec, git history; fixer list in qa/reports/DRILL-1/fixer.md):
-- **In this package:** the worker and bench items R-5, R-6, F-2, F-6 and F-8.
-- **Moved to a later package:** the poker-realism items P-4…P-7 (new IDs B-87…B-90), because they need the
-  poker-critic and a different reviewer focus.
-- **Moved to its own item:** F-3 (B-91), because it needs a real 8-core device.
-
-Of the /simplify skips in `qa/reports/DRILL-1/skills.md`, only those this package touches anyway are taken: the shared
-`MessageChannel` yield, a shared idle-timer helper and second-worker idle release. The others stay skipped. They do not
-pay for themselves, or they would change behaviour.
-
-| Part | Items | Priority |
-|---|---|---|
-| **A. Cooperative cancel** | B-25 cancel, B-58 R-5, shared yield helper | **Must-have** |
-| **B. Cache admission + one solve path** | B-25 cache policy + merged branches, R-6 | **Must-have** |
-| C. Helpers | R-5 (`deviceMemory` cap), F-6 (send the ICM base once), second-worker idle release | Should-have (R-5 is a must; F-6 and idle release go if the PR runs over) |
-| D. Tidy | B-32 debounced writes, B-24 modulepreload, B-32 running aggregates, B-32 replay queue | Debounced writes + modulepreload: should-have. Aggregates and replay queue: **cut first** |
-| E. Bench | F-2 (rename / real-thread variant), F-8 (5 contexts), new cancel / rotation cases | **Must-have** (it measures A and B) |
-
-Build A → B → C → D as separate commits; each must pass `npx tsc -p .`, `npm run typecheck:tests`, `npm test` and smoke
-on its own. Over the size cap (≈ 600 changed lines incl. tests), drop in this order: replay queue, running aggregates, F-6,
-second-worker idle release. Record what was dropped in the PR body and leave it in B-32 / Open.
-
-#### User story
-As a player drilling my own final table, I want to press Chia lại, change a setting or cancel without the app forgetting
-every position it already solved. A position I have seen should come back at once. As a Study user, I do not want a drill
-restart to throw away the spot I just solved.
-
----
-
-### Part A: cooperative cancel (B-25, fixes B-58 R-5)
-
-#### Decided behaviour
-1. **Client (`src/lib/workerClient.ts`).**
-   - **Option.** `RequestOptions` gains `coop?: boolean`.
-   - **Abort with `coop`.** The client posts `{ kind: 'cancel', target: id }` to the same worker and **rejects the promise
-     at once** with `signal.reason`, as today. The worker is kept. The pending entry stays, marked `cancelled`, so a late
-     `result` / `error` / `progress` for it is dropped.
-   - **Grace timer.** A `CANCEL_GRACE_MS = 3000` timer starts at the abort. It is cleared by any reply for that id
-     (`{ id, cancelled: true }`, a result or an error).
-   - **Grace expired.** Today's abort path runs: `stop()`, then the other pending requests are sent again to a fresh
-     worker. Export the constant for tests.
-   - **Without `coop`.** Unchanged (terminate). `chartPool.ts` and the ICM helpers do not pass it.
-   - **Crash and `terminate()`.** They still fail every pending request, including the cancelled ones whose promises
-     already rejected (no double reject: they are skipped).
-2. **compute.ts.**
-   - `compute` and `computeSecond` pass `coop: true` for `kind` `study`, `drill` and `pushfoldMulti`.
-   - Every other kind keeps terminate. That includes `preflop` (its on-demand cancel stays P3-1a F-4) and `equity` /
-     `pushfold` / `icm`, which are short or synchronous.
-   - Fix the doc comment of `compute` ("the worker is restarted…").
-3. **Worker (`src/lib/worker.ts`).**
-   - **The cancel message.** `self.onmessage` handles `{ kind: 'cancel', target }` **outside** `solveQueue`, so it is
-     seen while a solve waits on the pool. It adds `target` to `cancelled: Set<number>` only while `target` is live:
-     queued or running (`live: Set<number>`, added on receipt, removed when the reply is posted). So the set cannot leak.
-   - **Cancel points.** A `CancelledError` (`name: 'CancelledError'`) is thrown at each of these points:
-     - (a) when the queued task starts, so a cancelled pre-solve waiting in `solveQueue` never runs;
-     - (b) between ICM list evaluations, in both the pool loop and the new inline async loop (item 4);
-     - (c) after the table is built, before CFR starts;
-     - (d) after the solve, before the node reports.
-
-     The `handle` catch posts `{ id, cancelled: true }` for it and no `error`.
-   - **A solve that finishes after its cancel arrived.** It is still **stored in the cache** (by the Part B policy), and
-     then the reply is `cancelled`. This is the "let the in-flight solve finish, keep it for the cache" option of B-58
-     R-5. It costs nothing extra, because CFR cannot be interrupted.
-4. **Inline ICM tables become cancellable (`src/lib/icmPool.ts`).** Today, with 0 helpers (2-core devices, the second
-   worker) or with no helper able to start, the payoffs are computed synchronously inside `solveMultiPushFold`.
-   - **New rule.** When the game's estimated states are ≥ `POOL_MIN_STATES`, `icmPoolTable` always builds the table in
-     the worker's own loop, with no helpers when there are none. This makes it cancellable on every device.
-   - **Rename.** `icmPoolTable` becomes `icmTable(g, cores, fromSeat, isCancelled)`, which may return null (small or
-     chipEV games). `isCancelled` is checked before every list.
-   - **Yield cadence.** The own loop yields between lists only when ≥ 50 ms have passed since the last yield, so the
-     inline path is not slowed by a `MessageChannel` round trip per list.
-   - **Unchanged.** The values come from `icmPartEquity` with the full game's `icmBudget`, so solves stay bit-identical
-     (extend the existing deep-equal test to the 0-helper path).
-   - **Shared helper.** Move `yieldToEvents` to `src/lib/serial.ts`, exported, as the shared `MessageChannel` yield
-     (/simplify skip).
-5. **What a cancel still costs.**
-   - CFR after the table (from ≈ 10% of an ICM solve up to ≈ 1–3 s for field tables with deep seats) and chipEV solves
-     run to the end.
-   - A new request queued behind them waits at most that long. If that is longer than `CANCEL_GRACE_MS`, the old
-     terminate path takes over.
-   - This is a deliberate trade-off: a fresh worker today costs the matrix chunk reload plus all the caches.
-   - A `SharedArrayBuffer` flag checked inside CFR needs COOP / COEP headers. That is out of scope (see "Needs a user
-     decision").
-6. **DrillRun / DrillTab.**
-   - **No code change in `stopRun` / `newGen`.** `ctl.abort()` now cancels cooperatively through compute.ts.
-   - **Comments.** Update the header comment of DrillRun.tsx (lines 10–12: "an abort restarts the shared worker and loses
-     the Study caches") and the comment at worker.ts:40.
-   - **Leaving the view.** It still aborts nothing.
-
-#### Acceptance criteria (Part A)
-1. **No new Worker on restart.** Huỷ, Chia lại, Áp dụng & chia lại and Drill lại pressed during a running solve or
-   pre-solve construct **no new `Worker`** on the page.
-   - Count `new Worker` calls with a Playwright `addInitScript` wrapper around `window.Worker`.
-   - The count after the first hand equals the count after 3 Chia lại presses plus 1 Huỷ / Tiếp.
-   - Check this on the default Cấp 1 and on Tự chọn, Bubble, ICM, 1,000 runners.
-2. **Grace fallback.** In a unit test with a fake `Worker` that never answers `cancel`, the client terminates the worker
-   and re-posts the other pending requests after `CANCEL_GRACE_MS` (vitest fake timers). With a fake worker that acks, it
-   never terminates.
-3. **Queued requests are skipped.** A cancelled request still waiting in `solveQueue` posts `{ id, cancelled: true }`
-   without calling the solver. Unit test: worker-side handler with a stub solver and a call counter.
-4. **Cancel latency.** Chia lại pressed while a Tự chọn bubble ICM pre-solve is in its table phase shows the next hand
-   **within 10% of origin/main measured interleaved** (same run, same host), **and with 0 new Workers**
-   (`app.worker.constructs.redeal`).
-   - New bench id `app.drill.redeal.cancel`: median of 5 contexts.
-   - Record the origin/main value in the same run (`app.drill.redeal.cancel.base`, `BENCH_COMPARE_DIST`).
-   - Restated after QA DRILL-2 (perf F-6): the former absolute ≤ 3,000 ms is host-bound (the wait is the new random
-     spot's cold solve; origin/main measured 3,127 ms in the same run), so it stays only as the host reference in
-     bench/budgets.json.
-5. **2-core devices.** With `navigator.hardwareConcurrency = 2`:
-   - a Huỷ during the first Cấp 1 solve creates no new Worker;
-   - Tiếp then shows a hand;
-   - no helper worker is created (DRILL-1 AC 9 still holds).
-
----
-
-### Part B: cache admission + one solve path (B-25, R-6)
-
-#### Decided behaviour
-1. **Admission policy, a new pure module `src/lib/solveCache.ts`.**
-   - **API.** `solveCache<V>({ main: 24, probation: 16 })` with `get(key)`, `set(key, v, tier)` and `has(key)`. It is
-     imported statically by worker.ts. Keep it small: the `bundle.worker.js` budget has ≈ 0.2 KB raw left; a re-base
-     needs a written reason.
-   - **Tiers.**
-     - `tier: 'main'`: `study` and `pushfoldMulti` solves.
-     - `tier: 'probation'`: `drill` solves.
-   - **Promotion.** A `get` hit in probation **promotes** the entry to main. Repeated drill games (rotation, equal stacks,
-     a replayed game, a Study spot opened from the drill) promote on their second use. Random field spots never touch
-     main, so they never evict Study / Push/Fold solves.
-   - **Why probation is 16.** It must hold a full 9-max rotation (9 positions) plus the pre-solves in flight. A probation
-     of 8 would evict a 9-max rotation's first position before its second visit.
-2. **Remove the caller `cache` flag.**
-   - Drop it from the `drill` request (`WorkerRequest`), from `SolveNeed`, from `ReplayItem` (drillReport.ts:209–213,
-     :344) and from DrillRun (`prepare`, `prepareTable`, `produce`).
-   - `cachedSolveFrom(need, cached, store)` loses `store`, because every solve is now stored in some tier.
-   - Update tests/ta-simplify.test.ts:103 ("replay cache flag (C)"): it now asserts that `replaySpot` has no `cache`
-     field. Do not keep a dead test.
-3. **Known games are solved in full.** A `drill` solve of a key already held in either tier whose entry does not cover
-   the need (`fromSeat` too high) is solved from `fromSeat 0` and stored, which promotes it.
-   - Then the second time a game is solved, the entry covers every later request. Without this rule, a rotation whose
-     shuffled candidates need a different opener each time keeps re-solving (DRILL-1 reviewer R-2 fixed the eviction,
-     not the repetition).
-   - The first solve of a game keeps the DRILL-1 sub-game sizing, so first hands stay fast.
-   - Exception (QA DRILL-2 F-1, fixer): an `urgent` drill request (the user waits for this hand) is served from a
-     covering sub-game entry (its `fromSeat` ≤ the request's); the next non-urgent request on that game solves it in
-     full. Serving covering entries for every request would break AC 2 (a game served in rotation 2 by its sub-game
-     can need an earlier opener in rotation 3), so pre-solves and table requests keep the full solve. Decided (option c): Drill lại replay requests send `reuse`,
-     which the worker maps to the same cache rule as `urgent` without sizing the solve for one node (perf F-1 worst
-     replay wait 11.6 s came from a forced full solve).
-4. **One solve path (`src/lib/study.ts`, worker.ts).**
-   - The `study` and `drill` branches of `handle` become one branch over a shared `reportsFor(m, game, nodes, pick,
-     solve)` helper in study.ts. `studyReports` and `drillReports` become thin wrappers around it, or are replaced.
-   - The `pushfoldMulti` branch stays separate, because it returns the raw result without the EVs.
-   - Each branch passes its tier to `multiSolve`.
-5. **R-6, sub-game reach.** A report from a solve with `fromSeat > 0` gets `reach: NaN`, and the doc comment on
-   `StudyReport.reach` says so.
-   - The drill does not read `reach`. Study always solves from 0, so nothing visible changes.
-   - `rare` keeps using `nodeReach`.
-
-#### Acceptance criteria (Part B)
-1. **Rotation is served from the cache.** Bàn của tôi, Xoay button, 8-max, ICM, settings stage bubble, 1,000 runners.
-   Answer at a 1 s cadence.
-   - In the **third** rotation and later, every hand is shown ≤ 500 ms after Space.
-   - After two full rotations, **Chia lại** shows its first hand ≤ 500 ms.
-   - Bench ids: `app.drill.table.rotate.p90` (rotation 3) and `app.drill.table.rotate.redeal` (median of 3), both with a
-     500 ms budget. Record rotation 1 and 2 as info.
-   - **Why the third rotation.** The first rotation is cold. In the second, each position is solved at most once more
-     (item 3).
-2. **Solve counts.** Unit test on `multiSolve` with a stub solver: 8 games × 3 rotations with shuffled candidates gives
-   ≤ 16 solves, and 0 in rotation 3.
-3. **Study keeps its solves.**
-   - Unit: 24 `study` entries, then 200 distinct `drill` solves: all 24 still hit.
-   - Browser: solve a Study spot, run the drill and press Chia lại twice, return to Study. The same spot shows
-     `(cache)` in the timing line (StudyTab.tsx:302).
-4. **No caller flag.** No `cache` field remains in `WorkerRequest`, `ReplayItem` or DrillRun (grep in a test, like the
-   schema scan tests).
-5. **Bit-identical output.** Reports of a drill request are deep-equal before and after the merge of the branches (fixed
-   seed, ICM PKO bubble 8-max, `fromSeat` 0 and > 0). The only exception is `reach`, which is NaN for `fromSeat > 0`.
-
----
-
-### Part C: ICM helpers (R-5, F-6, idle release)
-1. **R-5, memory cap.**
-   - compute.ts sends `mem: navigator.deviceMemory` (undefined where unsupported) next to `cores`.
-   - `icmPoolSize(cores, mem)` caps the helpers at 1 when `mem ≤ 4`. Unit test.
-   - The kept DP layers (F-7) stay as they are. Record the decision in the icmPool header.
-2. **F-6, send the ICM base once.** Each helper gets `{ payouts, field, budget }` once per solve, as a `setup` message
-   with a solve id. Then it gets only `lists`. `icmWorker.ts` keeps the last setup.
-   - **Measure:** the bytes cloned per solve for a 100k field drop from ≈ 16–21 MB to ≤ 1 MB. Record it in
-     performance.md.
-   - The values are unchanged (the deep-equal test from Part A).
-3. **Second-worker idle release (/simplify skip).**
-   - `computeSecond`'s worker (satellite `dualSolver`) is terminated after 60 s with no request. The next request starts
-     it again.
-   - Share one `idleTimer(ms, onIdle)` helper between chartPool.ts, icmPool.ts and compute.ts. This is the "shared
-     idle-pool helper" /simplify skip, done only if it removes code.
-
-### Part D: tidy (B-32 rest, B-24 modulepreload)
-1. **Debounced localStorage (should-have).**
-   - **Writes.** `setLevelState` and `appendLocal` (DrillTab.tsx:135–163) update the stores at once. They write
-     `browserStore` at most once per second per key.
-   - **Flush.** Pending writes are flushed on `pagehide`, on `visibilitychange` to hidden, and before `loadLevel` /
-     `loadHistory` switch keys (sign in / out), so a write never lands under the wrong user.
-   - **Where.** Put the helper in a small `src/lib/debouncedStore.ts`, tested with fake timers:
-     - 10 writes in 1 s make 1 `setItem`;
-     - a flush writes at once;
-     - a key switch flushes the old key first.
-2. **modulepreload for the drill chunk (B-24, perf B-6 F-5; should-have).**
-   - A small plugin in vite.config.ts (`transformIndexHtml` with the bundle in `ctx`) injects `<link rel="modulepreload">`
-     for the DrillTab chunk and its static imports. It does not preload DrillRun, which DrillTab already prefetches on
-     mount.
-   - **Pass:**
-     - `dist/index.html` has the links;
-     - `app.firstLoad.tti` and `app.tab.Trainer.tti` do not regress by more than 10% (A/B against origin/main,
-       interleaved);
-     - the bench records whether the DrillTab chunk is requested before the React root mounts (`app.firstLoad.drillPreloaded`,
-       info);
-     - `bundle.index.js` is unchanged.
-   - If it does not help TTI, ship nothing and close the B-24 rest as measured.
-3. **Running aggregates (B-32; cut first).**
-   - Split `drillStats` into `emptyStats()`, `addStats(acc, row)` and the derived fields, so that
-     `drillStats(rows) === statsOf(rows.reduce(addStats, emptyStats()))`.
-   - The store keeps `sessionAcc`, updated in `answerSpot` and reset by `newSession`. `SessionPanel` reads it.
-   - Test: it is deep-equal to `drillStats(rows)` on 1,000 random rows.
-4. **Replay queue (B-32; cut first).**
-   - A FIFO of groups plus the `left` set replaces `ReplayRun.at`. 'resume' re-queues the unfinished groups in order.
-   - The existing T-A replay tests pass unchanged.
-
-### Part E: bench (must-have)
-1. **F-2.**
-   - Rename `drill.payoffs.split3.max` to `drill.payoffs.pull3.model.max`, with the same budget. The old id is listed as
-     renamed in the `_doc`.
-   - Add `drill.payoffs.pull3.threads.max`, which uses real `worker_threads` like qa/scripts/drill1-perf-pool.mts, on the
-     same seeds. Its budget is 1.15× the measured value.
-   - Add `drill.payoffs.subgame.typical`, the payoff table of a typical drill sub-game (BTN-designated, 8-max bubble
-     field), informational.
-2. **F-8.** `app.drill.firstSpot.bubble` and the satellite 1 s case use 5 fresh contexts instead of 3, and report the
-   median and p90 of the samples. No seed hook.
-3. **New ids** (`_doc_drill2` paragraph in bench/budgets.json):
-   - `app.drill.redeal.cancel` (≤ 3,000 ms);
-   - `app.drill.table.rotate.p90` (≤ 500 ms);
-   - `app.drill.table.rotate.redeal` (≤ 500 ms);
-   - `app.worker.constructs.redeal` (= main-thread Worker constructions across 3 Chia lại + 1 Huỷ; budget 0 new).
-4. **No regression.** All DRILL-1 ids keep their budgets:
-   - `app.drill.next.icm.1s.p90` / `.max`, `.next.field.1s.p90`, `.next.mid.1s.p90`, `.satellite.next.1s.p90`,
-     `.firstSpot`, `.firstSpot.bubble`;
-   - the older `app.drill.next`, `.next.icm`, `.satellite.next`, `.table.first` / `.next`, `.timer.*`,
-     `.report.open`;
-   - the `app.study.*` ICM cases.
-
-   Bundle: `bundle.worker.js` stays ≤ 8 / 4 KB, or is re-based with a written reason. `bundle.icmPool.js`,
-   `bundle.icmWorker.js` and `bundle.study.js` stay within 1.15× of the DRILL-1 measurements.
-
-#### Poker / maths notes and assumptions
-- **Solver output does not change.** No solver change. The cancel points sit between ICM list evaluations and around
-  CFR, never inside them. The cache policy changes only *which* solves are reused, and a reused solve already had to
-  cover the request (same target, EVs, `fromSeat` rule). The deep-equal tests guard this.
-- **Full re-solves of known games.** These are exact for every node (a full solve). The DRILL-1 sub-game solves were
-  exact for their nodes only. Grades do not change.
-- **R-6.** `reach` of a sub-game report was too high for every seat ≥ `fromSeat`. NaN makes a future misuse visible
-  instead of silently wrong.
-
-#### Test plan
-1. **New unit tests:**
-   - `tests/drill2-cancel.test.ts`: workerClient with a fake Worker. It covers ack, no ack (grace), a late result after
-     cancel dropped, a crash during grace, and a non-coop abort unchanged. It also covers the worker handler: skip a
-     queued cancelled request; cancel between lists (`icmTable` with `isCancelled` flipping after 2 lists throws
-     `CancelledError`, and the table is not returned); and a 0-helper `icmTable` deep-equal to inline.
-   - `tests/drill2-cache.test.ts`: `solveCache` tiers, promotion and eviction; Part B AC 2–4; R-6 reach NaN; the
-     merged-branch deep-equal.
-   - `tests/drill2-tidy.test.ts`: `icmPoolSize(cores, mem)`; the debounced store; `addStats` (if built); the idle timer.
-2. **Tests to update:** tests/ta-simplify.test.ts:103 (cache flag); any test calling `cachedSolveFrom` with 3 arguments
-   (tests/drill1-fix.test.ts R-2); tests that build `drill` requests with `cache:`; `icmPoolTable` → `icmTable` in
-   tests/drill1-speed.test.ts.
-3. **`qa/scripts/smoke.cjs`:**
-   - Before `page.goto`, add an init script that counts `new Worker` on `window`.
-   - In the drill section, start → Chia lại twice → Huỷ → Tiếp (around today's Huỷ at line 472), then assert:
-     - the count did not grow;
-     - a hand is shown;
-     - the session still counts.
-   - The existing expectations stay.
-4. **`bench/app.bench.mjs` / `bench/core.bench.ts`:** Part E.
-5. **QA round:**
-   - **reviewer:** the cancel protocol (races: a cancel after the reply, a cancel of an id never seen, grace vs crash,
-     `computeLatest` channels with coop), the cache tiers and the debounced flush on key switch.
-   - **tester:** Part A–B AC in the browser, Bàn của tôi Xoay 8- and 9-max for 3 rotations, 2-core mode, sign in / out
-     during a debounced write.
-   - **performance-engineer:** Part E table, the F-6 bytes, the modulepreload A/B.
-   - **poker-critic:** light. Confirm that grades are unchanged on 50 seeded spots before / after (deep-equal script).
-
-#### Out of scope
-- **Needs a user decision (not in DRILL-2):** interrupting CFR mid-solve through a `SharedArrayBuffer` flag. It needs
-  `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp` on Vercel, which can break
-  third-party embeds and the Supabase / analytics loading. Only worth it if `app.drill.redeal.cancel` fails.
-- P3-1a F-4 (cooperative cancel for preflop solves) and F-5 (abort superseded solves < 50% done).
-- Poker realism from the DRILL-1 QA round: B-87…B-90 (P-4…P-7). F-3 pool sizing on 8 cores: B-91.
-- The remaining /simplify skips: the drillSatellite re-export, removing `cores` from requests, the outcome-set memo, the
-  `poolOrder` cost reuse, the pooled table copy, and the `levelHardShare` / `levelConfigErrors` cleanup.
-- An IndexedDB spot pool, a looser solve target, compact `spot` (dropped in DRILL-1), B-26 (level sync), B-41.
-- No schema change. None is expected; if one turns up, it must be idempotent with explicit grants (CLAUDE.md).
-
-#### Estimate
-| Part | Changed lines (incl. tests) | Effort |
-|---|---|---|
-| A Cooperative cancel | ≈ 170 (workerClient ≈ 45, worker ≈ 30, icmPool ≈ 25, compute ≈ 5, tests ≈ 65) | M |
-| B Cache + one path + R-6 | ≈ 150 (solveCache ≈ 35, worker / study ≈ 40, DrillRun / drillReport ≈ −15, tests ≈ 90) | M |
-| C Helpers | ≈ 70 (R-5 ≈ 15, F-6 ≈ 35, idle ≈ 20) | S |
-| D Tidy | ≈ 110 for debounce + modulepreload (+ ≈ 90 aggregates and replay queue) | S/M |
-| E Bench + smoke | ≈ 90 | S |
-| **This PR** | **≈ 590 without the cut-first items** | one developer cycle; the cut-first items only if there is room |
-
-#### Files
-- **A:** src/lib/{workerClient, compute, worker, icmPool, serial}.ts, src/components/DrillRun.tsx (comments).
-- **B:** new src/lib/solveCache.ts; src/lib/{worker, study, pushfoldMulti, drillReport}.ts; src/components/DrillRun.tsx.
-- **C:** src/lib/{icmPool, icmWorker, compute, chartPool}.ts.
-- **D:** new src/lib/debouncedStore.ts; src/components/{DrillTab, DrillRun}.tsx; src/lib/drill.ts; vite.config.ts.
-- **E:** bench/{app.bench.mjs, core.bench.ts, budgets.json}; qa/scripts/smoke.cjs; tests as listed.
-
-#### Order after DRILL-2
-1. **DRILL-2** (this spec), in progress. B-79 (toolchain majors) can run in parallel.
-2. **Phase 3 batch 2: B-44**, in its own thread. B-80 (React 19) can run in parallel.
-3. **Phase 3 batch 3: B-45.**
-4. **DRILL-3 realism II** (B-87…B-90, poker-critic first), then **T-7**, then **T-9**.
-5. **UX-2** (B-73 + B-72) and B-75 by score between these.
-
-_Earlier "Next" specs (DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git history._
+_Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git history._
 
 ## Open
 | ID | Title | Type | Source | Score | Phase |
 |---|---|---|---|---|---|
-| B-44 | P3-2: 4-bet to size + 5-bet jam branches, Study nodes vs 3-bet / vs 4-bet / vs 5-bet jam, ICM + PKO terminal payoffs (pot lottery through ICM, PREFLOP.md §2.4), chipEV ↔ ICM comparison | feature | user plan Phase 3 batch 2 (+ dogfood U-15 "no ICM / bounty at 15–60bb", U-4 "BB vs BTN 25bb 3-bet 0%" = known P3-1a P-5) | high | 3 |
+| B-44 | P3-2: **B-44a in PR** (4-bet to size + 5-bet jam, stack-off at low SPR, Study nodes vs 3-bet / 3-bet shove / 4-bet / 4-bet shove / 5-bet shove, grid format 3). **B-44b next:** ICM + PKO terminal payoffs (pot lottery through ICM, PREFLOP.md §2.4 / §9.5), chipEV ↔ ICM comparison | feature | user plan Phase 3 batch 2 (+ dogfood U-15 "no ICM / bounty at 15–60bb", U-4 "BB vs BTN 25bb 3-bet 0%" = known P3-1a P-5) | high | 3 |
 | B-45 | P3-3: Trainer drills for every preflop node (Fold / Call / Raise / 3-bet / 4-bet / All-in) | feature | user plan Phase 3 batch 3 (+ dogfood U-15: the grinder's #2 request) | high | 3 |
 | B-46 | Preflop: SB limp-or-raise tree (BB vs limp check / iso / jam; SB vs iso fold / call / jam), honours `open.sb` | feature | PM P3-1 (ROADMAP "SB complete") | med | 3 |
 | B-47 | Preflop: multiway (cold call + squeeze, BB overcall) beyond the one-responder model | feature | PM P3-1 (+ dogfood U-4 "SB vs BTN 40bb all-in 16%" = known P3-1a P-2, BB-only flats) | med | 3 |
@@ -360,14 +43,13 @@ _Earlier "Next" specs (DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi", UX-1, B-
 | T-8 | Trainer: leak profile + spaced repetition + daily plan | feature | user + docs/TRAINER.md | high | 6 |
 | T-9 | Trainer: custom saved/shareable drills; spot builder (pick position, stacks, action, then drill) | feature | user + docs/TRAINER.md (+ dogfood U-15) | med | 3 |
 | B-18 | ICM: exact multi-group field model for very large bubbles (e.g. 10k entries, 1,501 left) — currently falls back to one average group (labelled), short stack $EV ~7% low | feature | QA B-2 fixer | med | 2 |
-| B-24 | **In progress: DRILL-2 Part D** (modulepreload for the drill chunk, perf B-6 F-5; ships nothing if TTI does not improve). Retention shipped in DRILL-1 (PR #42); compact `spot` dropped (PM decision, DRILL-1 spec) | perf | QA B-6 perf | low | — |
-| B-25 | **In progress: DRILL-2 Parts A–B.** Worker: shared-cache admission policy (main + probation tiers) instead of the caller `cache` flag; merge the drill / study worker branches; cooperative cancel instead of terminating the worker, which also fixes B-58 reviewer R-5 (rotation cache lost on Chia lại / Huỷ; tester DRILL-1: Xoay waits 2–8.8 s per position) | chore | simplify B-6 + QA B-58 R-5 + QA DRILL-1 tester | 3 (3×2÷2; raised: user-visible) | — |
+| B-24 | Closed as measured in DRILL-2 (PR #47): modulepreload for the drill chunk was measured and not shipped. Retention shipped in DRILL-1 (PR #42); compact `spot` dropped | perf | QA B-6 perf | — | — |
 | B-26 | Trainer: sync the difficulty level + adaptive window to Supabase (v1 keeps it in localStorage per user/device) | feature | PM T-A | low | — |
 | B-27 | Session report: filters (stage/stack/position/grade) and export/share a hand (TRAINER.md §5) | feature | PM T-A | low | 6 |
 | B-29 | Session report: per-node weakness map ("too loose / too tight" per hand class) and a leak summary splitting EV lost into played −EV vs folded +EV hands | feature | QA T-A poker-critic ideas | med | 6 |
 | B-30 | "Drill lại" spaced repetition: re-queue a replayed spot still answered wrong a few hands later, retire it after two correct answers (with T-8) | feature | QA T-A poker-critic ideas | med | 6 |
 | B-31 | Trainer: separate adaptive level per node type (open vs call; ICM bubble calls are much harder than opens) | feature | QA T-A poker-critic ideas | low | 2 |
-| B-32 | **In progress: DRILL-2 Part D** (rest; the level policy object and the stale-spot filter after a level change shipped in DRILL-1, PR #42). Debounced localStorage writes (level state, local history; flush on pagehide / hidden / key switch); running aggregates for the session panel instead of recomputing over every record per answer; a replay queue instead of the replay run's cursor + `left` set (the last two are cut first if the PR runs over) | chore | simplify T-A | low | 2 |
+| B-32 | Rest after DRILL-2 (debounced writes shipped in PR #47; the policy object in PR #42): running aggregates for the session panel instead of recomputing over every record per answer; a replay queue instead of the replay run's cursor + `left` set | chore | simplify T-A | low | 2 |
 | B-33 | Drill RNG: mixed status stability-aware (QA T-B P-1 option c): the solver reports a class's frequency at an intermediate CFR+ checkpoint (e.g. the average over the last half of the iterations) next to the final one, and a class is mixed only when both are in 10–90% and agree within 0.10; needs a snapshot in `solveMultiPushFold`, a new result field through the worker, study reports and caches. Until then RNG grading is EV only and "Đúng tần suất" is informational | feature | QA T-B poker-critic P-1 / fixer | med | 2 |
 | B-34 | Drill: frequency-answer mode ("bao nhiêu % shove?" on borderline hands, scored by the distance to the solver frequency, same convergence caveat), paired with the B-6 range-paint mode | feature | QA T-B poker-critic ideas | low | 6 |
 | B-35 | Study: stability-tagged charts (solver frequency ± the last-half vs full average), so students see which cells are noise (with B-33) | feature | QA T-B poker-critic ideas | low | 2 |
@@ -606,4 +288,5 @@ Updated 2026-12-22 (PM, after PR #42): DRILL-1 shipped (B-59, B-22, B-83, the B-
 | B-83 | Satellite drill at fast answers: the hand buffer starts the next solve at once when a job gives fewer hands than expected (needsPrefetch, DEEP_BUFFER_HANDS, dualSolver) | PR #42 |
 | B-24 (retention) | `drill_decisions` retention: keep the newest 5,000 decisions per user (`drill_decisions_trim` trigger, security invoker, `search_path = ''`, EXECUTE revoked; `DRILL_DB_KEEP`). Compact `spot` dropped (PM decision). modulepreload part stays open (DRILL-2) | PR #42 |
 | B-32 (policy) | Drill level policy object (`LEVEL_POLICY`, `levelSpotConfig`, `policyAllows`): levels choose stage / stacks / model / PKO; stale queued spots dropped after a level change. Aggregates / replay queue / debounced writes stay open (DRILL-2) | PR #42 |
+| B-25 | Worker cooperative cancel instead of terminating the worker (keeps caches on Huỷ / Chia lại), two-tier solve cache (solveCache.ts) instead of the caller `cache` flag, one solve path; debounced drill writes (B-32 part), helper cap by deviceMemory (package DRILL-2) | PR #47 |
 - Note (FIX-2): qa/scripts/b2-verify.cjs fails at `fill("NaN")` on a number input in the ICM tab (Playwright refuses it) on main too — fix the script. → in FIX-2 (QA-1; cause: `.panel.first()` no longer holds the "(N entry" text).
