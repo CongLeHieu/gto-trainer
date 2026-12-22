@@ -1,4 +1,4 @@
-// P3-1a tester probe: superseded solves keep running (the new spot waits); Huỷ while a cached spot is displayed.
+// P3-1a tester probe: superseded solves keep running (the new spot waits, measured); Huỷ while a cached spot is displayed.
 // Usage: node qa/scripts/p3a-tester-probe-stale.cjs [baseUrl]
 const L = require('./p3a-tester-lib.cjs');
 const { rec, info } = L;
@@ -13,7 +13,7 @@ const { rec, info } = L;
   await hero('SB'); await L.idle(page);
   const sbAlone = await L.text(page, '.pf-footer');
   info('SB 60 alone', sbAlone);
-  await page.locator('#pfs-stack').fill('59'); await L.idle(page); // move to a new depth with nothing cached
+  await L.setStack(page, 59); await L.idle(page); // move to a new depth with nothing cached (off the grid: Stack khác, B-85)
   // A: UTG+1 59 (slow) starts at once; after 200ms switch to SB 59 (cached? no: SB 59 was just solved) -> use BTN
   await hero('UTG+1');
   await page.waitForTimeout(200);
@@ -23,7 +23,9 @@ const { rec, info } = L;
   const wait = Date.now() - t0;
   const foot = await L.text(page, '.pf-footer');
   info('BTN 59 after superseding UTG+1 59 at 200ms', `${wait}ms wall | ${foot}`);
-  rec('superseded solve is stopped (new spot not delayed by > 0.5 s beyond its own solve time)', wait < (parseFloat(foot.match(/([\d.]+) s/)[1]) * 1000) + 500, `${wait}ms`);
+  // Measurement only: a superseded solve that has already started finishes into the cache by design (QA P3-1a fixer
+  // T-3 / F-5); only queued requests are dropped, so the wait depends on timing (flaky as a check, P3-1a simplify).
+  info('superseded solve: new spot delay beyond its own solve time', `${wait - parseFloat(foot.match(/([\d.]+) s/)[1]) * 1000}ms`);
   const t1 = Date.now();
   await hero('UTG+1'); await L.idle(page);
   info('back to UTG+1 59', `${Date.now() - t1}ms | ${await L.text(page, '.pf-footer')}`);

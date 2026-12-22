@@ -282,15 +282,18 @@ const setSlider = (page, v) => page.locator('#st-uniform').evaluate((el, v) => {
     await page.getByRole('radio', { name: /Mọi người cùng stack/ }).check();
     await idle(page);
     const noB = await pctOf(page);
-    await pkoBox.check();
-    await idle(page);
-    rec('PKO with bounty: title "chipEV + bounty"', /chipEV \+ bounty$/.test(await title(page)), `${await title(page)} ${noB}% → ${await pctOf(page)}%`);
+    // B-61: PKO needs per-seat stacks (who covers whom); with uniform stacks the bounty checkbox is disabled + explained.
+    rec('PKO + uniform stacks: bounty checkbox disabled, title stays chipEV, "PKO cần stack từng ghế" note',
+      (await pkoBox.isDisabled()) && /— chipEV$/.test(await title(page)) && (await page.locator('.study-spot p.muted', { hasText: /^PKO cần stack từng ghế/ }).count()) === 1, await title(page));
     // B-5 fix R-6: with uniform stacks the bounty comparison is disabled and explained; it needs per-seat stacks.
     const bcBtn = page.getByRole('button', { name: 'So sánh có ↔ không bounty' });
-    rec('bounty compare disabled with uniform stacks + note', (await bcBtn.isDisabled()) && (await page.locator('.study-spot').getByText(/cần stack từng ghế/).count()) === 1);
+    // B-61 replaced the visible compare note by the button's title (the visible note is the PKO one above).
+    rec('bounty compare disabled with uniform stacks + explained (title)', (await bcBtn.isDisabled()) && /cần stack từng ghế/.test((await bcBtn.getAttribute('title')) || ''), await bcBtn.getAttribute('title'));
     await settings(page, async (d) => { await field(d, 'Stack từng ghế').fill('12, 30, 8, 15, 20, 10, 25, 18'); });
     await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
     await idle(page);
+    if (!(await pkoBox.isChecked())) { await pkoBox.check(); await idle(page); }
+    rec('PKO with bounty (per-seat stacks): title "chipEV + bounty"', /chipEV \+ bounty$/.test(await title(page)), `${await title(page)} (uniform ${noB}% → per-seat ${await pctOf(page)}%)`);
     await bcBtn.click();
     await idle(page);
     const bs = await page.locator('h3.st-sub').allTextContents();
