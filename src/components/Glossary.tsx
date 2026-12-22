@@ -2,16 +2,24 @@
 // các giới thiệu", live search, the definitions by group. A native modal <dialog> (focus containment, Esc, inert page).
 import { useEffect, useRef, useState } from 'react';
 import { GLOSSARY_GROUPS, searchGlossary, type GlossaryId } from '../lib/glossary';
-import { closeGlossary, resetIntros, setOn, useBeginner } from './beginner';
+import { glossaryDialog, resetIntros, setOn, useBeginner } from './beginner';
 import './glossary.css';
 
-export { glossaryEntry } from '../lib/glossary';
-export { Popover } from './TermPopover';
+export { PopoverBody } from './TermPopover';
+
+/** Closed (Esc / Đóng): focus goes back to the opener, else the header button. */
+function closeGlossary() {
+  const { from } = glossaryDialog.get();
+  glossaryDialog.set({ open: false, at: null, from: null });
+  (from?.isConnected ? from : document.querySelector<HTMLElement>('.hdr-help'))?.focus();
+}
 
 export default function Glossary({ at }: { at: GlossaryId | null }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const box = useRef<HTMLInputElement>(null);
   const { on, seen } = useBeginner();
   const [q, setQ] = useState('');
+  const [msg, setMsg] = useState('');
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
@@ -35,10 +43,14 @@ export default function Glossary({ at }: { at: GlossaryId | null }) {
         <button type="button" onClick={() => ref.current!.close()}>Đóng</button>
       </div>
       <label className="row">
-        <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
+        <input ref={box} type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
         Chế độ người mới (giới thiệu ngắn ở mỗi tab + giải thích thuật ngữ khi chạm)
       </label>
-      <button type="button" disabled={seen.length === 0} onClick={resetIntros}>Hiện lại các giới thiệu</button>
+      {/* The button disables itself: focus moves to the checkbox and the result is announced (QA B-66 T-4). */}
+      <div className="row">
+        <button type="button" disabled={seen.length === 0} onClick={() => { resetIntros(); box.current!.focus(); setMsg('Đã bật lại các giới thiệu.'); }}>Hiện lại các giới thiệu</button>
+        <span className="muted small" role="status">{msg}</span>
+      </div>
       <label className="field">
         Tìm thuật ngữ
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} />

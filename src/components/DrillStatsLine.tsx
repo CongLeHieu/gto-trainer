@@ -11,14 +11,14 @@ export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
     <>
       <p className="small">
         {/* No decision yet: dashes, not a perfect score (UX-1 B-52). */}
-        Quyết định: <b>{s.n}</b> · <Term id="accuracy">Accuracy</Term>: <b>{s.n ? s.accuracy.toFixed(1) : '—'}</b>{s.n > 0 && '/100'} · EV mất: <b>{s.n ? `${s.lossBb.toFixed(2)}bb` : '—'}</b>
+        Quyết định: <b>{s.n}</b> · <Term id="accuracy">Accuracy</Term>: <b>{s.n ? s.accuracy.toFixed(1) : '—'}</b>{s.n > 0 && '/100'} · <Term id="ev-loss">EV mất</Term>: <b>{s.n ? `${s.lossBb.toFixed(2)}bb` : '—'}</b>
         {s.n > 0 && <> ({s.bbPer100.toFixed(1)}bb/100 quyết định)</>}
         {s.icmN > 0 && <> · ICM: {(s.lossShare * 100).toFixed(4)}<Term id="pool">% pool</Term>{buyIns !== undefined && <> = {buyIns.toFixed(4)} buy-in</>}</>}
       </p>
       {s.n > 0 && (
         <p className="small dr-good">
           <Term id="grades">Best/Correct</Term>: <b>{s.goodPct.toFixed(0)}%</b>
-          {s.hardN > 0 && <> · Tay khó: <b>{s.hardGoodPct.toFixed(0)}%</b> Best/Correct ({s.hardN} tay)</>}
+          {s.hardN > 0 && <> · <Term id="hard-hand">Tay khó</Term>: <b>{s.hardGoodPct.toFixed(0)}%</b> Best/Correct ({s.hardN} tay)</>}
         </p>
       )}
       {modes && <p className="small dr-modes-stats">{modes}</p>}
