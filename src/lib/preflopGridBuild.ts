@@ -42,6 +42,8 @@ export function preflopFingerprint(m: TieEquityMatrix): string {
     [{ n: 2, stackBb: 25, ante: { type: 'bb', amount: 1 }, openBb: 2 }, 0],
     [{ n: 9, stackBb: 40, ante: { type: 'bb', amount: 1 }, openBb: 2 }, 7],
     [{ n: 6, stackBb: 60, ante: { type: 'none', amount: 0 }, openBb: 2.5 }, 1],
+    // A short-stack SRP (SPR ≈ 2.2): the probes above never reached a single-raised pot below SPR 3 (QA B-44a P-1).
+    [{ n: 8, stackBb: 15, ante: { type: 'bb', amount: 1 }, openBb: 2 }, 0],
   ];
   const parts: string[] = [];
   const q = (a: ArrayLike<number>) => Array.from(a, (x) => String(Math.round(x * 1e6))).join(',');
@@ -223,7 +225,8 @@ const f1 = (x: number) => x.toFixed(1);
  * The §5.4 bands that need no solve, on the shipped BB ante 1bb / open 2bb 8-max-equivalent openers at every grid stack
  * (QA P3-1b P-8: 15 → 60bb, each band where §5.4 defines it): AA / KK played ≥ 99% from every position, 72o UTG ≤ 1%,
  * RFI non-decreasing UTG → BTN (1 pt) at every stack; UTG RFI in [10, 25]% and BTN in [35, 65]% at 25–40bb; BB defence
- * vs the BTN in [55, 78]% and above vs UTG at 20–60bb; 72o / 32o / T2o fold ≥ 95% as the BB vs the BTN at 25bb; at 60bb
+ * vs the BTN in [55, 78]% and above vs UTG at 20–60bb, in [55, 80]% vs the BTN, ≥ 35% vs UTG and ≥ 70% HU vs the min-raise
+ * below 20bb (QA B-44a P-1); 72o / 32o / T2o fold ≥ 95% as the BB vs the BTN at 25bb; at 60bb
  * a reshove over the open ≤ 2% for BB vs BTN and BTN vs CO, ≤ 3% for SB vs BTN. Returns the failures (empty = pass).
  */
 export function gridBandFailures(files: Map<string, unknown>, fingerprint: string): string[] {
@@ -242,10 +245,16 @@ export function gridBandFailures(files: Map<string, unknown>, fingerprint: strin
       if (p[0] < 10 || p[0] > 25) fails.push(`${S}bb: UTG RFI ${f1(p[0])}% outside [10, 25]`);
       if (p[5] < 35 || p[5] > 65) fails.push(`${S}bb: BTN RFI ${f1(p[5])}% outside [35, 65]`);
     }
+    const vsBtn = defence(os[5], 7).all, vsUtg = defence(os[0], 7).all, btnHi = S >= 20 ? 78 : 80;
+    if (vsBtn < 55 || vsBtn > btnHi) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn)}% outside [55, ${btnHi}]`);
     if (S >= 20) {
-      const vsBtn = defence(os[5], 7).all, vsUtg = defence(os[0], 7).all;
-      if (vsBtn < 55 || vsBtn > 78) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn)}% outside [55, 78]`);
       if (!(vsBtn > vsUtg)) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn)}% ≤ vs UTG ${f1(vsUtg)}%`);
+    } else {
+      // QA B-44a P-1: short stacks (the stack-off mixture in SRPs collapsed BB defence here): vs BTN in [55, 80]%, vs UTG
+      // ≥ 35%, HU BB vs the min-raise ≥ 70%.
+      if (vsUtg < 35) fails.push(`${S}bb: BB defence vs UTG ${f1(vsUtg)}% < 35%`);
+      const hu = defence(served({ ...g, n: 2 }, 0), 1).all;
+      if (hu < 70) fails.push(`${S}bb: HU BB defence vs the min-raise ${f1(hu)}% < 70%`);
     }
     if (S === 25) for (const l of ['72o', '32o', 'T2o']) if (os[5].vsRaise[7]![0][idx(l)] < 0.95) fails.push(`25bb: BB vs BTN folds ${l} < 95%`);
     if (S === 60) {
@@ -262,11 +271,13 @@ export function gridBandFailures(files: Map<string, unknown>, fingerprint: strin
  * The sanity dashboard (§8.6) as text lines: per ante × open × table at 25 and 40bb the RFI % per position, the BB
  * defence vs every opener (call / 3-bet / jam), SB vs BTN (3-bet + jam); the reshove share over a 2bb open at 20 / 25
  * / 40 / 60bb; and the trend checks (RFI no narrower with antes than without, BB defence vs 2.5bb ≤ vs 2bb + 1 pt, jam
- * share of the RFI non-increasing in stack, 1 pt tolerance). `warnings` lists inverted trends.
+ * share of the RFI non-increasing in stack, 1 pt tolerance). `warnings` lists inverted trends; `blocking` the ones that
+ * fail the build (the SB opener's jam share, QA B-44a P-2).
  */
-export function gridDashboard(files: Map<string, unknown>, fingerprint: string): { lines: string[]; warnings: string[] } {
+export function gridDashboard(files: Map<string, unknown>, fingerprint: string): { lines: string[]; warnings: string[]; blocking: string[] } {
   const lines: string[] = [];
   const warnings: string[] = [];
+  const blocking: string[] = [];
   const game = (n: number, a: (typeof PF_GRID.antes)[number], openBb: number, stackBb: number): PreflopGame => ({ n, stackBb, ante: { type: a.type, amount: a.amount }, openBb });
   const served = servedOpeners(files, fingerprint);
   const openersOf = (g: PreflopGame) => Array.from({ length: g.n - 1 }, (_, k) => served(g, k));
@@ -331,12 +342,17 @@ export function gridDashboard(files: Map<string, unknown>, fingerprint: string):
         for (let i = 1; i < shares.length; i++) {
           shares[i].forEach((j, k) => {
             checks++;
-            if (j > shares[i - 1][k] + 1) warnings.push(`jam share of the RFI rises with the stack: ${a.tag} ${n}max o${o} k=${k} ${PF_GRID.stacks[i - 1]}→${PF_GRID.stacks[i]}bb ${f1(shares[i - 1][k])} → ${f1(j)}`);
+            if (j > shares[i - 1][k] + 1) {
+              const w = `jam share of the RFI rises with the stack: ${a.tag} ${n}max o${o} k=${k} ${PF_GRID.stacks[i - 1]}→${PF_GRID.stacks[i]}bb ${f1(shares[i - 1][k])} → ${f1(j)}`;
+              warnings.push(w);
+              // The SB opener's trend is blocking again (QA B-44a P-2: its inversion came from the SRP stack-off bug).
+              if (k === n - 2) blocking.push(w);
+            }
           });
         }
       }
     }
   }
   lines.push(`=== trend checks: ${checks - warnings.length}/${checks} pass ===`);
-  return { lines, warnings };
+  return { lines, warnings, blocking };
 }

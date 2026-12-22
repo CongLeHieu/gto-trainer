@@ -23,6 +23,8 @@ Plan in docs/PREFLOP.md §9.5. In short:
 - **Acceptance.** ICM at a non-bubble payout matches chipEV within tolerance; bubble spots tighten calls / reshoves vs
   chipEV (poker-critic bands); PKO widens calls vs a covered shover; bench budget for a 9-max 60bb ICM solve.
 
+- **From QA B-44a (qa/reports/B-44a/fixer.md):** F-2 — the 4-bet tree costs 45–70% more per iteration at 9-max deep stacks, so a full-table backward ICM solve is ≈ 9.7 s before any ICM cost: speed up `evaluateResponders` / `sums` and warm-start ICM sub-games from the chipEV grid, and put a full-table ICM budget in this spec. F-3 rest (transferable equities, lazy after-raise kinds). Study UX leftovers U-4 (node fieldsets), U-9 (collapse "Vì sao xấp xỉ?"), U-10, U-11, P-4 ("EV gần bằng nhau" badge), villain default = BB on after-raise nodes (P-3). Not this package: F-6 (Phudu font inlined into first-paint CSS on main since B-75; `bundle.index.css` over budget on main).
+
 #### Order after B-44
 1. **B-44b** (this spec), then **B-45** (drills for every preflop node, including the B-44a nodes).
 2. **DRILL-3 realism II** (B-87…B-90, poker-critic first), then **T-7**, then **T-9**.

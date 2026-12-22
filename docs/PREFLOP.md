@@ -876,7 +876,7 @@ The realized share of §2.1 is a share of the **current** pot: the chips behind 
 ≥ 3, wrong at SPR ≈ 1, where stacks almost always go in. With the 4-bet branch it decided the strategy: a called 4-bet
 pot at 60bb (SPR ≈ 1.4) let the 3-bettor call 9bb for a share of a 32bb pot without ever risking the 45bb behind, so he
 called 57% of his 3-bet range, value hands jammed instead of 4-betting, and the 4-bet to size was never used (0.0%).
-Model: a called pot is a mixture. With weight `φ = clamp(1 − spr / commitSpr, 0, 1)` (`commitSpr = 3`, a new
+Model: a called **3-bet or 4-bet** pot is a mixture (single-raised pots never: QA B-44a P-1, below). With weight `φ = clamp(1 − spr / commitSpr, 0, 1)` (`commitSpr = 3`, a new
 `REALIZATION` constant, part of `preflopKey`) the hand is played all-in (exact all-in equity on the effective stacks,
 the excess returned), with weight `1 − φ` it gets the realized share of the current pot:
 ```
@@ -884,28 +884,54 @@ final_A = live_A − invEff + σ_A · potEff        invEff = (1 − φ)·I + φ�
 σ_A = ((1 − φ)·pot·share_A + φ·(2E + dead)·e) / potEff                       (σ_A + σ_B = 1; chips conserved)
 ```
 φ by SPR: 0 at ≥ 3, 0.33 at 2, 0.54 at 1.4 (4-bet pot 60bb), 0.67 at 1, 1 at 0. Effects (8-max BB ante, open 2bb):
-SRPs at ≥ 20bb unchanged (SPR ≥ 3); 3-bet pots at 25–40bb (SPR ≈ 0.6–2) and 4-bet pots mostly all-in. UTG 60bb vs a
-3-bet: 4-bet to size 22–23%, 4-bet jam 3% (was 22% jam); the 3-bettor folds ≈ 50% to the 4-bet. 25bb: small 3-bets
-rise (UTG+1 vs UTG 2.0 → 7.2%, jam 8.5 → 3.2%: QA P3-1a P-5 / P-3), the opener calls a 3-bet less (24 → 4%) and
-jams / folds more. RFI and BB defence move by < 1.5 points (dashboard). `commitSpr: 0` switches it off (the goldens of
-`tests/p3-fix.test.ts` keep the batch 1 model this way, so they still prove the refactors bit-identical).
+3-bet pots at 25–40bb (SPR ≈ 0.6–2) and 4-bet pots mostly all-in. UTG 60bb vs a BTN 3-bet: 4-bet to size 23.1%,
+4-bet jam 2.8% (was 22% jam); the BTN folds 50.5% to the 4-bet (vs a BB 3-bet, 8 → 17.5bb: 4-bet 3.4%, jam 7.5%, QA
+B-44a P-4). 25bb: small 3-bets rise (UTG+1 vs UTG 2.0 → 7.2%, jam 8.5 → 3.2%: QA P3-1a P-5 / P-3), the opener calls a
+3-bet less (24 → 4%) and jams / folds more. `commitSpr: 0` switches it off (the goldens of `tests/p3-fix.test.ts` keep
+the batch 1 model this way, so they still prove the refactors bit-identical).
+
+**Single-raised pots are excluded** (`calledPot(…, stackOff = false)`, QA B-44a P-1). The first version applied φ to
+SRPs too. At 15–18bb an SRP has SPR ≈ 2.2–2.7 (and the SB's SRP at 20bb ≈ 2.3), so φ > 0 there: the BB's whole stack
+went in at raw preflop equity with weight φ, which double-counts the underdog's reverse implied odds (realization is
+already net of the chips behind) and collapsed BB defence as stacks got shorter — the earlier claims "SRPs at ≥ 20bb
+unchanged" and "RFI and BB defence move by < 1.5 points" were wrong. Measured (shipped grid / live solve, BB defence =
+call + 3-bet + jam):
+
+| Spot | with SRP stack-off | φ_SRP = 0 (shipped) |
+|---|---|---|
+| BB vs UTG, 15bb | 17.7% | 51.9% |
+| BB vs BTN, 15bb | 41.1% | 69.4% |
+| BB vs UTG / BTN, 18bb (live) | — / 49% | 41% / 68% |
+| HU BB vs the min-raise, 12 / 15bb (live) | 65 / 68% | 84 / 80% |
+
+These are §5.4 bands now (below 20bb: BB vs BTN in [55, 80]%, vs UTG ≥ 35%, HU ≥ 70%; `gridBandFailures`, and
+`tests/b44a-fix.test.ts` at 15 / 18bb and HU 12 / 15bb).
 Known bias: all-or-nothing — real stack-offs depend on the board and the hand (draws, overpairs); B-49 calibrates φ
 with the other constants against our postflop solver.
 
 ### 9.3 Study nodes after a raise
 `PreflopNodeKind` gains `vs3bet` ("Gặp 3-bet"), `vs3betJam` ("Gặp 3-bet shove"; result `vsResponderJam`), `vs4bet`
 ("Gặp 4-bet"; result `vs4betRaise`), `vs4betJam` ("Gặp 4-bet shove"; result `vs4bet`), `vs5bet` ("Gặp 5-bet shove").
-- The hero of vs3bet / vs3betJam / vs5bet is the opener (UTG..SB); he picks the responder ("Người 3-bet" / "Người
-  shove"; `PreflopChoice.villainFromBb`, default the BTN for an opener before it, else the BB). The hero of vs4bet /
+- The hero of vs3bet / vs3betJam / vs5bet is the opener (UTG..SB); he picks the responder (the select is named by the villain's role
+  at the node: "Người 3-bet" / "Người 3-bet shove" / "Người 5-bet shove"; "Người 4-bet" / "Người 4-bet shove" for the
+  3-bettor hero, QA B-44a U-7; `PreflopChoice.villainFromBb`, default the BTN for an opener before it, else the BB). The hero of vs4bet /
   vs4betJam is the 3-bettor, who picks the opener as on the facing-open nodes. Same sub-game, same cache key.
-- Summary shares are of the hands the hero brings to the node (his own reach: raise, raise × 4-bet, 3-bet): "Trong
-  19.1% tay đến được đây: Defend 63.8% = Call 38.0% · 4-bet 23.0% · All-in 2.8% · Fold 36.2%". Classes below
-  `PREFLOP_REACH_EPS` own reach are dimmed ("không đến được tình huống này"); their row is the best response.
+- Summary shares are of the hands the hero brings to the node (his own reach: raise, raise × 4-bet, 3-bet), and the
+  text states that base (QA B-44a U-6): "UTG đến đây với 19.1% số tay (open raise). Trong các tay đó: Defend 63.8% =
+  Call 38.0% · 4-bet 23.0% · All-in 2.8% · Fold 36.2%"; parts that round to 0.0% are left out, "Defend X =" only heads
+  two or more non-fold parts, "không có tay hỗn hợp" when no class is mixed. Classes below `PREFLOP_REACH_EPS` own
+  reach are hatched with no action bars (`.pf-away`, legend "Không đến được", QA B-44a U-1 / U-2); their row is the
+  best response, labelled "★ tốt nhất (giả định)" in the detail.
+- After a raise, when the 3-bettor is not the BB (who alone may flat), a notice says that his 3-bet range is wider than
+  real and that the later node inherits the bias (`noFlatLaterText`, QA B-44a P-3).
 - Titles "UTG vs BTN 3-bet 6bb — 60bb — chipEV", "BTN vs UTG 4-bet 15bb — …", "UTG vs BTN 5-bet shove — …"; equity line
   "Equity vs range 3-bet của BTN" (the villain's range at the node, computed in the worker, `villainRanges`).
-- A node the sub-game does not have (no small 3-bet, no 4-bet to size at this stack) shows why and names the shove
-  node to use instead. Rare: the villain's range < 0.1% of hands or the hero's reach < 0.1%. The "range rất hẹp" note
-  stays on the first facing nodes only (deeper ranges are narrow by nature).
+- A node the sub-game does not have (no small 3-bet, no 4-bet to size at this stack) shows why, right under the node
+  choice, with a button to a node that exists for the same hero and villain (QA B-44a T-1 / T-2 / R-4 / P-5 / U-3): the
+  villain's shove node, or the hero's own all-in column ("Gặp open raise" for a 3-bettor without a small 3-bet, "Gặp
+  3-bet" for an opener without a 4-bet to size). Rare: the villain's range < 0.1% of hands or the hero's reach < 0.1%.
+  The "range rất hẹp" note uses 3% on the first facing nodes and `PF_NARROW_LATER` = 1% after a raise (QA B-44a R-3:
+  deeper ranges are narrow by nature).
 - The push/fold link is offered on RFI and vs open shove only. "Vì sao xấp xỉ?" describes the 4-bet / 5-bet tree and
   the stack-off mixture instead of the batch 1 truncation.
 - The Ranges import keeps the three first-decision nodes (B-81 list); the later nodes can be added with B-45.
@@ -913,10 +939,19 @@ with the other constants against our postflop solver.
 ### 9.4 Grid (format 3) and validation
 - `PREFLOP_GRID_FORMAT = 3`: per responder, after `vs4bet`: `vs4betRaise` (rows of the classes j 3-bets) and `vs5bet`
   (rows of the classes k raises and 4-bets), only when the 4-bet to size exists. Same quantization and reach rules.
-- Regenerated: 945 sub-games in 4 min 44 s (4 jobs); largest file 11.8 KB gz (budget 12), every §5.4 band passes,
-  decoded exploitability ≤ 0.001 bb everywhere. Trend checks 3147 / 3159: the SB opener's jam share of its RFI rises
-  20 → 25bb (19 → 28% with a BB ante) because the SRP at 20bb (SPR ≈ 2.3) now stacks off part of the time, which
-  makes the min-raise better there; reported to the poker-critic (QA round), not blocking.
+- Regenerated after the QA B-44a fixes (grid `7c5365a791`): 945 sub-games in 4 min 41 s (4 jobs); largest file
+  11.8 KB gz (budget 12), 964.5 KB gz total, every §5.4 band passes (the new short-stack bands included), decoded
+  exploitability ≤ 0.001 bb everywhere, trend checks 3159 / 3159. The first B-44a grid had 3147 / 3159: the SB
+  opener's jam share of its RFI rose 20 → 25bb (19 → 28% with a BB ante). That was not a realization effect but the
+  SRP stack-off bug (QA B-44a P-2): the BB folded 9–12 points more vs the SB min-raise at 15–22bb, which made the
+  min-raise a better steal than the jam. With φ_SRP = 0 the SB jam share falls steadily (8-max BB ante: 82 / 59 / 46 /
+  35 / 28 / 10% at 15 / 18 / 20 / 22 / 25 / 30bb), and the SB opener's jam-share trend is **blocking** again in
+  `build-preflop` (`gridDashboard().blocking`).
+- The fingerprint probes gained a short-stack SRP (8-max 15bb UTG): none of the earlier probes reached an SRP below
+  SPR 3, so the SRP change had left the fingerprint unchanged.
+- Unstored rows decode as pure fold before the best-response fill, and the opener's vs 3-bet fill values the 4-bet
+  with the best continuation at vs 5-bet (QA B-44a R-1: on the grid path 422 of 111,848 unstored vs 3-bet rows were not
+  the best response).
 - `tests/p3-grid.test.ts` AC 2 now compares EVs only on facing nodes whose opener range is ≥ `PF_NARROW_RANGE` (the
   ones the view presents as stable): the SB's 0.29% open-jam range at 6-max 40bb moved the BB's call EVs by 0.17bb
   between the grid and a fresh solve (frequencies still within 0.005).

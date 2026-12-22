@@ -53,7 +53,7 @@ describe('B-44 Study: reports of the new nodes (8-max 60bb UTG)', () => {
     expect(r.summary.reduce((a, s) => a + s.pct, 0)).toBeCloseTo(100, 6);
     expect(r.summary.reduce((a, s) => a + s.combos, 0)).toBeCloseTo(1326 * r.reachFreq, 6);
     expect(nodeTitle(r)).toBe('UTG vs BTN 3-bet 6bb — 60bb — chipEV');
-    expect(summaryText(r)).toMatch(/^Trong \d+\.\d% tay đến được đây: Defend /);
+    expect(summaryText(r)).toMatch(/^UTG đến đây với \d+\.\d% số tay \(open raise\)\. Trong các tay đó: Defend /);
     expect(r.rare).toBe(false);
     expect(Number.isFinite(r.equityVsOpener![idx('AA')])).toBe(true);
     expect(r.equityVsOpener![idx('AA')]).toBeGreaterThan(0.75);
@@ -78,8 +78,8 @@ describe('B-44 Study: reports of the new nodes (8-max 60bb UTG)', () => {
     const r30 = solvePreflopOpener(m, { ...g60, stackBb: 30 }, 0, { maxIterations: 20, target: 0 });
     expect(nodeSolution(r30, { kind: 'vs4bet', hero: 5, opener: 0 })).toBeNull();
     expect(nodeSolution(r30, { kind: 'vs5bet', hero: 0, opener: 0, responder: 5 })).toBeNull();
-    expect(missingNodeText({ kind: 'vs4bet', stackBb: 30, villain: 'BTN' })).toMatch(/Gặp 4-bet shove/);
-    expect(missingNodeText({ kind: 'vs3bet', stackBb: 15, villain: 'BB' })).toMatch(/^BB không có 3-bet nhỏ ở 15bb/);
+    expect(missingNodeText({ kind: 'vs4bet', stackBb: 30, hero: 'BTN', villain: 'UTG', threeBet: true })).toMatchObject({ target: 'vs4betJam', targetLabel: 'Gặp 4-bet shove' });
+    expect(missingNodeText({ kind: 'vs3bet', stackBb: 15, hero: 'UTG', villain: 'BB', threeBet: false }).text).toMatch(/^BB không có 3-bet nhỏ ở 15bb/);
   });
 
   it('rare text names the hero when he (almost) never gets here, else the villain', () => {

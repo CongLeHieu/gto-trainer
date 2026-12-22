@@ -221,7 +221,9 @@ describe('AC 4: every committed file', () => {
           for (let h = 0; h < 169; h++) {
             let units = 0;
             for (const r of rs) units += Math.round(r[h] * 200);
-            if (units !== (mask?.[h] ? 0 : 200)) bad++;
+            if (units !== 200) bad++;
+            // Unstored rows decode as pure fold (QA B-44a R-1: they were all-zero), then get the best response at load.
+            if (mask?.[h] && Math.round(rs[0][h] * 200) !== 200) bad++;
             checked++;
           }
         };

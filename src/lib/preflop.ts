@@ -50,7 +50,8 @@ import type { AnteType } from './tournament';
  * Equivalently logit(share_A) = γ·logit(e) + ln(r_A / r_B). A proportional factor alone (gamma 1) left trash hands with
  * ≈ 90% of their equity and the BB defending ≈ 100% vs every open (QA P3-1a P-1); the stretch fixes that.
  * Stack-off at low SPR (batch 2, B-44, PREFLOP.md §9.2): the share above is a share of the CURRENT pot, so the chips
- * behind were never at risk; at SPR ≈ 1 they almost always go in. A called pot is therefore a mixture: with weight
+ * behind were never at risk; at SPR ≈ 1 they almost always go in. A called 3-bet / 4-bet pot (never a single-raised pot,
+ * QA B-44a P-1) is therefore a mixture: with weight
  *   φ = clamp(1 − spr / commitSpr, 0, 1)
  * the hand is played all-in (exact all-in equity on the effective stacks, the excess of a bigger stack returned), with
  * weight 1 − φ the realized share of the current pot. commitSpr 0 switches it off (the batch 1 model). Without it a
@@ -240,12 +241,15 @@ export function realizationFactor(r: RealizationModel, h: number, ip: boolean, d
  * effective live stack E (PREFLOP.md §9.2): the stack-off weight φ, the current pot and the all-in pot, and the
  * mixture's effective investment / pot — final = live − invEff + σ·potEff, where σ = ((1 − φ)·pot·share + φ·potAI·e) /
  * potEff is the player's effective share (share: realized share of the current pot, e: all-in equity).
+ * `stackOff` false (single-raised pots, QA B-44a P-1): φ = 0. With wide BB ranges the blind all-in at raw preflop equity
+ * double-counted the underdog's reverse implied odds and collapsed BB defence at 15–18bb; the mixture only applies to
+ * 3-bet and 4-bet pots, where both ranges are strong and stacks nearly always go in.
  */
-export function calledPot(r: RealizationModel, inv: number, E: number, dead: number) {
+export function calledPot(r: RealizationModel, inv: number, E: number, dead: number, stackOff = true) {
   const pot = 2 * inv + dead;
   const potAI = 2 * E + dead;
   const spr = pot > 0 ? (E - inv) / pot : 0;
-  const phi = r.commitSpr > 0 ? clamp(1 - spr / r.commitSpr, 0, 1) : 0;
+  const phi = stackOff && r.commitSpr > 0 ? clamp(1 - spr / r.commitSpr, 0, 1) : 0;
   return { phi, pot, potAI, invEff: (1 - phi) * inv + phi * E, potEff: (1 - phi) * pot + phi * potAI, depth: sprDepth(r, E - inv, pot) };
 }
 
@@ -300,13 +304,13 @@ export function terminalStacks(
   for (let p = 0; p < g.n; p++) dead += ante[p] + (p === k || p === j ? 0 : blind[p]);
   const out = mg.stacks.map((s, p) => s - ante[p] - blind[p]);
   const uncontested = (w: number, l: number, lost: number) => { out[l] = live[l] - lost; out[w] = live[w] + lost + dead; };
-  const called = (inv: number) => {
+  const called = (inv: number, stackOff = true) => {
     const share = typeof outcome === 'number' ? outcome : 0.5;
-    const { invEff, potEff } = calledPot(model(g), inv, Math.min(live[k], live[j]), dead);
+    const { invEff, potEff } = calledPot(model(g), inv, Math.min(live[k], live[j]), dead, stackOff);
     out[k] = live[k] - invEff + share * potEff;
     out[j] = live[j] - invEff + (1 - share) * potEff;
   };
-  if (t === 'srp') called(sz.open);
+  if (t === 'srp') called(sz.open, false);
   else if (t === 'threeBetPot') called(x);
   else if (t === 'threeBetFold') uncontested(j, k, sz.open);
   else if (t === 'fourBetPot') called(y);
@@ -549,7 +553,9 @@ function stretchedEquities(m: TieEquityMatrix, gamma: number): Float64Array {
  * Own reach (probability of the class's own earlier action) below which a later decision's published strategy is the
  * best response (QA dogfood 2026-12-10 P-1). One grid quantization step (1/200), so the shipped grid and a live solve
  * publish the same rows: a row the solver fills is either stored as that best response or rounds to 0 reach and is
- * filled again by the loader.
+ * filled again by the loader. That holds for an own reach that is one rounded frequency; the vs 5-bet rows' own reach is
+ * a product of two (raise × 4-bet), so a few low-reach vs 5-bet rows near ε can be stored as an average by the grid
+ * but refilled as the best response by a live solve, or the reverse (QA B-44a R-2; rows with near-zero reach only).
  */
 export const PREFLOP_REACH_EPS = 0.005;
 
@@ -618,8 +624,8 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
     let dead = 0;
     for (let p = 0; p < n; p++) dead += ctx.pg.ante[p] + (p === k || p === j ? 0 : blind[p]);
     // w × k's effective share σ (calledPot): the realized share of the current pot, mixed with the all-in equity at low SPR.
-    const tables = (inv: number) => {
-      const { phi, pot, potAI, potEff, depth } = calledPot(rm, inv, E, dead);
+    const tables = (inv: number, stackOff = true) => {
+      const { phi, pot, potAI, potEff, depth } = calledPot(rm, inv, E, dead, stackOff);
       const out = new Float64Array(N * N);
       const rK = new Float64Array(N), rJ = new Float64Array(N);
       for (let h = 0; h < N; h++) { rK[h] = realizationFactor(rm, h, !ip, depth); rJ[h] = realizationFactor(rm, h, ip, depth); }
@@ -649,7 +655,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
       kLosesOpen: tf[k], jWinsOpen: tf[j], kWins3bet: ff[k], jLoses3bet: ff[j],
       kLoses4bet: f5[k], jWins4bet: f5[j], fbpK0: q0[k], fbpJ0: q0[j], fbpPot,
       foldJ: steal[j],
-      wS: allowRaise && canFlat(j) ? tables(o) : new Float64Array(0),
+      wS: allowRaise && canFlat(j) ? tables(o, false) : new Float64Array(0),
       w3: tb !== null ? tables(tb) : new Float64Array(0),
       w4: fb !== null ? tables(fb) : new Float64Array(0),
     });
@@ -1103,13 +1109,15 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
    * rows only; the caller evaluates again.
    */
   const publishBestResponses = (extra: PreflopUnreached | null, eps = PREFLOP_REACH_EPS, side: 'both' | 'opener' | 'responders' = 'both') => {
-    const fill = (v: View | null, own: ArrayLike<number>, mask: Uint8Array | null | undefined) => {
+    // `adj` (slot a's extra value per class) lets a row's choice see a later fill: see the vs 3-bet rows below.
+    const fill = (v: View | null, own: ArrayLike<number>, mask: Uint8Array | null | undefined, adj?: { a: number; d: Float64Array }) => {
       if (!v) return;
       const { s, slots } = v;
+      const val = (a: number, h: number) => s.cfv[a][h] + (adj && adj.a === a ? adj.d[h] : 0);
       for (let h = 0; h < N; h++) {
         if (!(own[h] < eps) && !mask?.[h]) continue;
         let b = slots[0];
-        for (const a of slots) if (s.cfv[a][h] > s.cfv[b][h]) b = a;
+        for (const a of slots) if (val(a, h) > val(b, h)) b = a;
         for (const a of slots) s.avg[a][h] = a === b ? 1 : 0;
       }
     };
@@ -1118,12 +1126,21 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
     for (let c = 0; c < nc; c++) {
       const j = k + 1 + c;
       if (side !== 'responders') {
-        // Deepest first: the vs-5-bet rows (own reach: raise × 4-bet), then vs 3-bet.
+        // Deepest first: the vs-5-bet rows (own reach: raise × 4-bet), then vs 3-bet. cf3[T_4BET] was computed with the
+        // vs-5-bet rows before their fill (QA B-44a R-1: on the grid path all-zero rows, i.e. a 5-bet jam read as 0
+        // chips), so the vs 3-bet choice values the 4-bet with the best continuation at vs 5-bet, as exploitability does.
+        let adj: { a: number; d: Float64Array } | undefined;
         if (views.vs5bet[j]) {
+          const t5 = vs5[c].avg, cf5 = vs5[c].cfv;
+          const d = new Float64Array(N);
+          for (let h = 0; h < N; h++) {
+            d[h] = Math.max(cf5[C_FOLD][h], cf5[C_CALL][h]) - t5[C_FOLD][h] * cf5[C_FOLD][h] - t5[C_CALL][h] * cf5[C_CALL][h];
+          }
+          adj = { a: T_4BET, d };
           const own = Float64Array.from(raise, (r, h) => r * vs3[c].avg[T_4BET][h]);
           fill(views.vs5bet[j], own, extra?.vs5bet[j]);
         }
-        fill(views.vs3bet[j], raise, extra?.vs3bet[j]);
+        fill(views.vs3bet[j], raise, extra?.vs3bet[j], adj);
         fill(views.vsResponderJam[j], raise, extra?.vsResponderJam[j]);
       }
       if (side === 'opener') continue;

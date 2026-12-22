@@ -232,6 +232,13 @@ export function decodeOpener(file: unknown, kFile: number, fingerprint: string =
       if (s > PREFLOP_GRID_QUANT) throw new Error('preflop grid: row over 200 units');
       units[nA - 1][h] = PREFLOP_GRID_QUANT - s;
     }
+    // Unstored rows (filled with the best response at load) start as pure fold, a valid strategy, never all-zero
+    // (QA B-44a R-1: an all-zero vs-5-bet row valued the opener's 4-bet as if a 5-bet jam left him 0 chips).
+    if (stored.length < 169) {
+      const isStored = new Uint8Array(169);
+      for (const h of stored) isStored[h] = 1;
+      for (let h = 0; h < 169; h++) if (!isStored[h]) units[0][h] = PREFLOP_GRID_QUANT;
+    }
     const freq = units.map((u) => Float64Array.from(u, (x) => x / PREFLOP_GRID_QUANT));
     if (key === 'open') { profile.open = freq; acts.open = actions; } else {
       profile[key][j] = freq;

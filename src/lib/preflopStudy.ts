@@ -31,6 +31,8 @@ export const PF_KIND_NODE: Record<PreflopFacingKind, PreflopSeatNode> = {
 
 /** Kinds whose hero is the opener (he picks the responder he faces); the others' hero is a responder (he picks the opener). */
 export const isOpenerHero = (kind: PreflopNodeKind): boolean => kind === 'rfi' || kind === 'vs3bet' || kind === 'vs3betJam' || kind === 'vs5bet';
+/** A node after a 3-bet (batch 2): neither the first decision (RFI) nor facing the open. */
+export const isAfterRaise = (kind: PreflopNodeKind): boolean => kind !== 'rfi' && kind !== 'vsRaise' && kind !== 'vsJam';
 
 /**
  * What the user picked. Positions are counted from the BB (0 = BB, 1 = SB, 2 = BTN …) so they survive table changes;
@@ -75,6 +77,11 @@ export const PF_PURE = 0.9;
  * there the EVs move by up to ±0.4bb between two equally valid solves (grid vs fresh), the frequencies do not.
  */
 export const PF_NARROW_RANGE = 0.03;
+/**
+ * The same note on the nodes after a raise (QA B-44a R-3), with a lower threshold: the villain's range there (a 3-bet,
+ * a 4-bet, a 5-bet jam) is narrow by nature, so the 3% of the first nodes would fire almost always.
+ */
+export const PF_NARROW_LATER = 0.01;
 
 /** The solver game of the settings: table size, antes and open size; every seat holds `stackBb`. */
 export function preflopGameFromSettings(s: TournamentSettings, stackBb: number): PreflopGame {
@@ -208,7 +215,10 @@ export interface PreflopReport {
   reachFreq: number;
   /** Facing nodes: the villain's range at the node is below RARE_NODE of hands, or the hero (almost) never gets here. */
   rare: boolean;
-  /** vsRaise / vsJam (not rare): the opener's range is below PF_NARROW_RANGE of hands (EVs unstable, P-5). */
+  /**
+   * Not rare and the villain's range is narrow (EVs unstable, P-5): below PF_NARROW_RANGE of hands on vsRaise / vsJam,
+   * below PF_NARROW_LATER on the nodes after a raise (QA B-44a R-3).
+   */
   narrow: boolean;
   /** Share of hands (0..1) of the villain's range at the node (facing nodes; RFI: the hero's raise + all-in). */
   openerFreq: number;
@@ -250,7 +260,12 @@ export function openerRanges(m: TieEquityMatrix, res: PreflopOpenerResult, kind:
 }
 
 /** All-in equity of each class vs a range (weight per class), card removal included; NaN when the range is empty. */
-const equityVs = (m: TieEquityMatrix, range: ArrayLike<number>): number[] => Array.from({ length: N }, (_, h) => vsRange(m, h, range)[1]);
+/** Equity of every class vs `range`; an empty range gives NaN everywhere without the 169² pass (QA B-44a F-3, same output). */
+const equityVs = (m: TieEquityMatrix, range: ArrayLike<number>): number[] => {
+  let any = false;
+  for (let x = 0; x < N && !any; x++) any = range[x] > 0;
+  return any ? Array.from({ length: N }, (_, h) => vsRange(m, h, range)[1]) : new Array<number>(N).fill(NaN);
+};
 
 /**
  * The villain's range the hero faces at a facing node kind, per responder seat j (null where the node does not exist):
@@ -346,7 +361,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
   return {
     node, labels: res.labels, stackBb: res.stackBb, actions: sol.actions, sizes: sol.sizes, freq, evVsFold, best, summary, mixed,
     equityVsOpener, reach, reachFreq, rare, facingSize,
-    narrow: (node.kind === 'vsRaise' || node.kind === 'vsJam') && !rare && openerFreq < PF_NARROW_RANGE, openerFreq,
+    narrow: node.kind !== 'rfi' && !rare && openerFreq < (isAfterRaise(node.kind) ? PF_NARROW_LATER : PF_NARROW_RANGE), openerFreq,
     openSize: res.open.sizes[res.open.actions.indexOf('raise')] ?? NaN, openerAllIn: res.open.sizes[res.open.actions.indexOf('allin')],
     exploitability: res.exploitability, iterations: res.iterations, converged: res.converged, target: res.target,
   };
@@ -382,30 +397,62 @@ export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' |
 
 const pct1 = (x: number) => `${x.toFixed(1)}%`;
 
+/** What the hero did to reach a node after a raise (summaryText base, rareText). */
+const REACH_WHAT: Partial<Record<PreflopNodeKind, string>> = {
+  vs3bet: 'open raise', vs3betJam: 'open raise', vs5bet: 'open raise rồi 4-bet nhỏ', vs4bet: '3-bet nhỏ', vs4betJam: '3-bet nhỏ',
+};
+
 /**
  * Range summary: RFI "Raise 18.6% (247/1326 combo) · All-in 0.8% · Fold 80.6%"; facing "Defend 42.1% = Call 30.2% ·
- * 3-bet 8.1% · All-in 3.8% · Fold 57.9%"; then "hỗn hợp: N loại tay" (hand classes of 169).
+ * 3-bet 8.1% · All-in 3.8% · Fold 57.9%"; then "hỗn hợp: N loại tay" (hand classes of 169) or "không có tay hỗn hợp".
+ * Parts that round to 0.0% are left out, and "Defend X =" only heads two or more non-fold parts (QA B-44a U-6). After a
+ * raise the shares are of the hands the hero brings to the node, and the text says so: "UTG đến đây với 19.1% số tay
+ * (open raise). Trong các tay đó: …".
  */
-export function summaryText(r: Pick<PreflopReport, 'node' | 'summary' | 'mixed'> & Partial<Pick<PreflopReport, 'reach' | 'reachFreq'>>): string {
+export function summaryText(r: Pick<PreflopReport, 'node' | 'summary' | 'mixed'> & Partial<Pick<PreflopReport, 'reach' | 'reachFreq' | 'labels'>>): string {
   const kind = r.node.kind;
+  const shown = (x: number) => x >= 0.05;
   const fold = r.summary.find((s) => s.action === 'fold')!;
-  const plays = r.summary.filter((s) => s.action !== 'fold');
-  const parts = plays.map((s, i) => `${actionLabel(kind, s.action)} ${pct1(s.pct)}${kind === 'rfi' && i === 0 ? ` (${s.combos.toFixed(0)}/1326 combo)` : ''}`);
-  const head = kind === 'rfi' ? parts.join(' · ') : `Defend ${pct1(100 - fold.pct)} = ${parts.join(' · ')}`;
-  // Batch 2 nodes: the shares are of the hands the hero brings to the node.
-  const of = r.reach ? `Trong ${pct1((r.reachFreq ?? 0) * 100)} tay đến được đây: ` : '';
-  return `${of}${head} · Fold ${pct1(fold.pct)} · hỗn hợp: ${r.mixed} loại tay`;
+  const plays = r.summary.filter((s) => s.action !== 'fold' && shown(s.pct));
+  const parts = plays.map((s) => `${actionLabel(kind, s.action)} ${pct1(s.pct)}${kind === 'rfi' && s.action === 'raise' ? ` (${s.combos.toFixed(0)}/1326 combo)` : ''}`);
+  const head = kind !== 'rfi' && plays.length > 1 ? [`Defend ${pct1(100 - fold.pct)} = ${parts.join(' · ')}`] : parts;
+  const all = [...head, ...(shown(fold.pct) || !plays.length ? [`Fold ${pct1(fold.pct)}`] : []), r.mixed > 0 ? `hỗn hợp: ${r.mixed} loại tay` : 'không có tay hỗn hợp'];
+  const who = r.labels?.[r.node.hero] ?? 'Hero';
+  const of = r.reach ? `${who} đến đây với ${pct1((r.reachFreq ?? 0) * 100)} số tay (${REACH_WHAT[kind] ?? 'hành động trước'}). Trong các tay đó: ` : '';
+  return `${of}${all.join(' · ')}`;
 }
+
+/** A node the sub-game lacks at this stack (missingNodeText): why, and the node to look at instead (a button in the view). */
+export interface MissingNode { text: string; target: PreflopNodeKind; targetLabel: string }
+
+const kindLabel = (k: PreflopNodeKind) => [...PF_NODE_LABELS, ...PF_LATER_NODE_LABELS].find(([x]) => x === k)![1];
 
 /**
  * The message of a facing node the sub-game does not have at this stack (nodeSolution null): no small 3-bet (above a
- * third of the stack: jam only) or no 4-bet to size (above 40% of the stack: the 4-bet is the jam).
+ * third of the stack: jam only) or no 4-bet to size (above 40% of the stack: the 4-bet is the jam). `threeBet`: the
+ * node's responder (the 3-bettor) has a small 3-bet in the sub-game. The target is a node that exists with the same hero
+ * and villain (QA B-44a T-1 / T-2 / R-4 / P-5): the villain's shove node, or the hero's own all-in column.
  */
-export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; villain: string }): string {
-  return r.kind === 'vs4bet' || r.kind === 'vs5bet'
-    ? `Ở ${fmtBb(r.stackBb)}bb không có 4-bet nhỏ trong tình huống này (4-bet > 40% stack hoặc không có 3-bet nhỏ): 4-bet là all-in — xem "Gặp 4-bet shove".`
-    : `${r.villain} không có 3-bet nhỏ ở ${fmtBb(r.stackBb)}bb (3-bet > 1/3 stack): chỉ all-in — xem "Gặp 3-bet shove".`;
+export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; hero: string; villain: string; threeBet: boolean }): MissingNode {
+  const S = `${fmtBb(r.stackBb)}bb`;
+  const to = (text: string, target: PreflopNodeKind): MissingNode => ({ text, target, targetLabel: kindLabel(target) });
+  if (r.kind === 'vs4bet' || r.kind === 'vs4betJam') {
+    // The hero is the 3-bettor.
+    return r.threeBet
+      ? to(`Ở ${S} ${r.villain} không có 4-bet nhỏ (4-bet > 40% stack): 4-bet là all-in.`, 'vs4betJam')
+      : to(`Ở ${S} bạn (${r.hero}) không có 3-bet nhỏ (3-bet > 1/3 stack): 3-bet là all-in — xem cột All-in khi gặp open raise.`, 'vsRaise');
+  }
+  // The hero is the opener (vs3bet / vs5bet).
+  if (!r.threeBet) return to(`${r.villain} không có 3-bet nhỏ ở ${S} (3-bet > 1/3 stack): chỉ all-in.`, 'vs3betJam');
+  return to(`Ở ${S} bạn (${r.hero}) không có 4-bet nhỏ vs ${r.villain} (4-bet > 40% stack): 4-bet của bạn là all-in — xem cột All-in khi gặp 3-bet.`, 'vs3bet');
 }
+
+/**
+ * The note of a node after a raise whose 3-bettor is not the BB (QA B-44a P-3): only the BB may flat in the model, so
+ * the other seats' 3-bet ranges are too wide, and every later node vs (or of) that 3-bettor inherits the bias.
+ */
+export const noFlatLaterText = (threeBettor: string): string =>
+  `Range 3-bet của ${threeBettor} rộng hơn thực tế (mô hình không cho ${threeBettor} call open), nên 4-bet / all-in / call ở đây cũng lệch: bluff 4-bet bằng đôi nhỏ, all-in rộng là hệ quả của mô hình, đừng học thuộc.`;
 
 /**
  * A rare node: the villain (almost) never takes the action — vs an open, with a hint to the other open node — or, after
@@ -416,7 +463,7 @@ export function rareText(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 
   const heroSide = r.reachFreq < RARE_NODE;
   const who = labels[heroSide ? node.hero : villainOf(node)];
   const what = node.kind === 'vsRaise' ? 'open raise' : node.kind === 'vsJam' ? 'open shove' : heroSide
-    ? (isOpenerHero(node.kind) ? (node.kind === 'vs5bet' ? 'open raise rồi 4-bet nhỏ' : 'open raise') : '3-bet nhỏ')
+    ? REACH_WHAT[node.kind]!
     : FACING_WHAT[node.kind as PreflopFacingKind];
   const hint = node.kind === 'vsRaise' ? ' Thử "Gặp open shove" hoặc stack sâu hơn.' : node.kind === 'vsJam' ? ' Thử "Gặp open raise" hoặc stack nông hơn.' : '';
   return `${who} gần như không ${what} ở ${fmtBb(r.stackBb)}bb (${pct(heroSide ? r.reachFreq : r.openerFreq)} tay) — tình huống hiếm.${hint}`;
