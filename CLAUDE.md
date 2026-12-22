@@ -5,7 +5,8 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 
 ## Commands
 - `npm test` — vitest (tests in `tests/`)
-- `npx tsc -p .` — typecheck
+- `npx tsc -p .` — typecheck (app)
+- `npm run typecheck:tests` — typecheck the tests (`tsconfig.tests.json`)
 - `npm run build` — production build to `dist/`
 - `npx vite preview --port 4173` — serve the build (for browser checks with Playwright; `require('playwright')` works, no install needed)
 
@@ -15,7 +16,9 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - `src/lib/hands.ts` 169 hand classes on the 13x13 grid, range parser/serializer
 - `src/lib/equity.ts` Monte Carlo equity (ranges, card removal)
 - `src/lib/pushfold.ts` HU push/fold Nash via 169x169 equity matrix + fictitious play
-- `src/lib/presets.ts` approximate 6-max 100bb RFI ranges (NOT exact solver output)
+- `src/lib/pushfoldMulti.ts` multiway push/fold Nash (2–9 seats, chipEV/ICM); `src/lib/icm.ts` ICM engines
+- `src/lib/preflop.ts` tournament preflop CFR+ solver (chipEV, simplified tree — see `docs/PREFLOP.md`); shipped grid in `public/preflop/<gridId>/` (`preflopGrid.ts`)
+- `src/lib/drill*.ts` tournament drills (push/fold spots scored by EV loss)
 - `src/lib/worker.ts` / `compute.ts` worker + promise bridge
 - `src/lib/db.ts`, `supabase/schema.sql` persistence
 - `src/components/*` UI tabs (UI text is Vietnamese)
@@ -23,7 +26,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 ## Conventions
 - Keep poker math pure and testable in `src/lib`; UI in `src/components`.
 - Any bug fix in `src/lib` gets a regression test in `tests/`.
-- Don't claim preset ranges are exact GTO; label approximations honestly.
+- Don't claim solver output is exact GTO: the models are simplified (push/fold, one caller, chipEV preflop, postflop realization) — label approximations honestly.
 
 ## Agents
 - QA: `tester`, `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`.
@@ -37,7 +40,7 @@ Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 - The orchestrator commits and pushes from the worktree; remove it with `git worktree remove` after the PR merges.
 
 ## Required checks on every change
-Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm test`, `npm run build` must pass. CI (`build` job, required by the ruleset) also runs typecheck, tests, build and the browser smoke test `qa/scripts/smoke.cjs` — keep smoke expectations in sync with intended UI changes. Other workflows: post-deploy smoke (deployment_status — Vercel `createDeployments` is enabled), CodeQL, Dependabot (npm majors ignored; upgrade majors in a dedicated task), nightly encrypted DB backup, @claude. Vercel Web Analytics + Speed Insights are mounted only on Vercel production builds (`PROD && VITE_VERCEL_ENV`), with URL hash/query stripped (auth tokens).
+Before committing a change, run on the diff: `/code-review --fix`, `/simplify`, `/security-review`; then `npx tsc -p .`, `npm run typecheck:tests`, `npm test`, `npm run build` must pass. CI (`build` job, required by the ruleset) also runs typecheck, tests, build and the browser smoke test `qa/scripts/smoke.cjs` — keep smoke expectations in sync with intended UI changes. Other workflows: post-deploy smoke (deployment_status — Vercel `createDeployments` is enabled), CodeQL, Dependabot (npm majors ignored; upgrade majors in a dedicated task), nightly encrypted DB backup, @claude. Vercel Web Analytics + Speed Insights are mounted only on Vercel production builds (`PROD && VITE_VERCEL_ENV`), with URL hash/query stripped (auth tokens).
 
 ## Deployment
 - Production URL: https://gto-trainer-hazel.vercel.app (Vercel team `lehieu2`, project `gto-trainer`, auto-deployed from GitHub `main`; Supabase integration installed on the Vercel team), production = `main`. DB/auth: Supabase project "CongLeHieu's Project" (ref `rohthrfpeualwcmgdkwx`).
