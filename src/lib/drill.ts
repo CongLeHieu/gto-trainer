@@ -181,9 +181,11 @@ export const drillPko = (c: Pick<DrillConfig, 'pko' | 'stacks'>): boolean => c.p
 
 /**
  * EV model label of a spot summary: at the mid stage ICM is close to chipEV (B-59: 1–3 points tighter on calls), so it
- * reads "ICM (gần chipEV)". A description of the result, not an approximation disclosure.
+ * reads "ICM (gần chipEV)"; with bounties ICM reads "ICM + PKO" at every stage (QA DRILL-1 P-1: the bounty moves mid
+ * ranges by up to 40 points, far from chipEV). A description of the result, not an approximation disclosure.
  */
-export const modeLabel = (mode: PfMode, stage: string): string => (mode === 'icm' ? (stage === 'mid' ? 'ICM (gần chipEV)' : 'ICM') : 'chipEV');
+export const modeLabel = (mode: PfMode, stage: string, bounty = false): string =>
+  mode === 'icm' ? (bounty ? 'ICM + PKO' : stage === 'mid' ? 'ICM (gần chipEV)' : 'ICM') : 'chipEV';
 
 /** Stage label of a random-table spot: the final-table bubble (more players left than seats) is "Bubble bàn cuối". */
 export function spotStageLabel(spot: Pick<DrillSpot, 'stage' | 'settings' | 'game'>): string {

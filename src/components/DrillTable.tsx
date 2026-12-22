@@ -61,7 +61,7 @@ export function TablePanel({ draft, settings, set }: { draft: DrillConfig; setti
             <p>Chưa nhập bounty từng ghế: mỗi ghế dùng bounty TB ≈ {fmtBb(defaultBountyUnits(settings))}× (ước lượng theo số người còn lại).</p>
           )}
           {g.mode === 'chipEV' && draft.model === 'auto' && (
-            <p>Mô hình tự động: chipEV ở đầu / giữa giải (ICM giữa giải sẽ xét sau), ICM từ gần bubble.</p>
+            <p>Mô hình tự động: chipEV ở đầu giải, ICM từ giữa giải.</p>
           )}
         </div>
       )}

@@ -406,6 +406,15 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
 export const subgameFrom = (n: number, fromSeat: number | undefined): number =>
   Math.max(0, Math.min(n - 2, Math.floor(isNum(fromSeat) ? fromSeat : 0)));
 
+/**
+ * The first opener of a solve that will be stored in the worker cache over `cached` (the entry under the same game key;
+ * undefined: none): at most the cached entry's, so a drill sub-game solve never evicts a fuller solve (QA DRILL-1 R-2:
+ * the next Push/Fold / Study request would re-solve the whole game). A solve that is not stored (`store` false) solves
+ * only what it needs.
+ */
+export const cachedSolveFrom = (need: number | undefined, cached: number | undefined, store: boolean): number | undefined =>
+  store && cached !== undefined ? Math.min(cached, need ?? 0) : need;
+
 /** The solve a drill request needs (drillSolvePlan): its first opener and the candidates it covers, in drill order. */
 export interface DrillSolvePlan<T> { fromSeat: number; nodes: T[] }
 

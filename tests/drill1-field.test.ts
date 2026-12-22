@@ -26,6 +26,9 @@ describe('mid stage', () => {
     expect(modeLabel('icm', 'mid')).toBe('ICM (gần chipEV)');
     expect(modeLabel('icm', 'bubble')).toBe('ICM');
     expect(modeLabel('chipEV', 'mid')).toBe('chipEV');
+    // QA DRILL-1 P-1: with bounties ICM is far from chipEV, at every stage.
+    expect(modeLabel('icm', 'mid', true)).toBe('ICM + PKO');
+    expect(modeLabel('icm', 'bubble', true)).toBe('ICM + PKO');
   });
   it('defaultDrillConfig: field stacks; PKO and the satellite scenario apply to field stacks', () => {
     expect(defaultDrillConfig(gg).stacks).toBe('field');
@@ -167,9 +170,12 @@ describe('AC 3: levels draw only their stages', () => {
     expect(levelConfigErrors(cfg(), 3, sat)).toEqual([]);
     expect(levelDesc(3, ['open', 'call'], levelEvent(sat))).toBe('bubble satellite (ICM), tay sát ngưỡng, cả open shove và gặp shove, RNG');
   });
-  it('level copy: Cấp 4 names PKO in a bounty event', () => {
+  it('level copy: every level names PKO in a bounty event (QA DRILL-1 P-1)', () => {
     expect(levelDesc(4, ['open', 'call'], levelEvent(pko))).toBe('bàn cuối (ICM + PKO), tay sát ngưỡng, cả open shove và gặp shove, RNG, timebank 10 s');
-    expect(levelDesc(1, ['open'], levelEvent(pko))).toBe('giữa giải (ICM gần chipEV), open shove ở BTN / SB với 10–15bb, tay rõ ràng');
+    expect(levelDesc(1, ['open'], levelEvent(pko))).toBe('giữa giải (ICM + PKO), open shove ở BTN / SB với 10–15bb, tay rõ ràng');
+    expect(levelDesc(2, ['open'], levelEvent(pko))).toBe('bubble (ICM + PKO), tay sát ngưỡng, chỉ open shove');
+    expect(levelDesc(3, ['call'], levelEvent(pko))).toBe('ITM và bubble bàn cuối (ICM + PKO), tay sát ngưỡng, chỉ gặp shove, RNG');
+    expect(levelDesc(1, ['open'], levelEvent(freeze))).toBe('giữa giải (ICM gần chipEV), open shove ở BTN / SB với 10–15bb, tay rõ ràng');
   });
   it('level errors: the draft stack range does not matter under a level; no node type does', () => {
     expect(levelConfigErrors(cfg({ minBb: 30 }), 2, gg)).toEqual([]);
@@ -198,7 +204,8 @@ describe('AC 3: levels draw only their stages', () => {
 });
 
 describe('AC 4: policyAllows', () => {
-  const spot = (stage: DrillStage, extra: object = {}) => ({ stage, ...extra });
+  // 8 seats, 8 left (no final-table bubble) unless `extra.settings` says otherwise.
+  const spot = (stage: DrillStage, extra: object = {}) => ({ stage, settings: { playersLeft: 8 }, ...extra });
   const s = (stage: DrillStage, node: { action: 'open' | 'call'; hero: number; opener: number }, extra: object = {}) => ({
     spot: spot(stage, extra), r: { node, stacks: [10, 10, 10, 10, 10, 10, 10, 10] },
   });
@@ -215,7 +222,11 @@ describe('AC 4: policyAllows', () => {
   it('Cấp 2–4: stage of the level, any node type; satellite bubble spots at Cấp 2–4', () => {
     expect(policyAllows(2, s('bubble', { action: 'call', hero: 6, opener: 2 }))).toBe(true);
     expect(policyAllows(2, s('mid', { action: 'open', hero: 5, opener: 5 }))).toBe(false);
-    expect(policyAllows(3, s('finalTable', { action: 'open', hero: 1, opener: 1 }))).toBe(true);
+    // QA DRILL-1 T-2: Cấp 3 keeps the final-table bubble (9 left at 8 seats), not the final table; Cấp 4 the reverse.
+    expect(policyAllows(3, s('finalTable', { action: 'open', hero: 1, opener: 1 }, { settings: { playersLeft: 9 } }))).toBe(true);
+    expect(policyAllows(3, s('finalTable', { action: 'open', hero: 1, opener: 1 }))).toBe(false);
+    expect(policyAllows(4, s('finalTable', { action: 'open', hero: 1, opener: 1 }))).toBe(true);
+    expect(policyAllows(4, s('finalTable', { action: 'open', hero: 1, opener: 1 }, { settings: { playersLeft: 9 } }))).toBe(false);
     expect(policyAllows(3, s('itm', { action: 'open', hero: 1, opener: 1 }))).toBe(true);
     expect(policyAllows(4, s('itm', { action: 'open', hero: 1, opener: 1 }))).toBe(false);
     expect(policyAllows(4, s('bubble', { action: 'open', hero: 1, opener: 1 }, { sat: 10 }))).toBe(true);

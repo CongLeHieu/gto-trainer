@@ -12,8 +12,8 @@ import { callProb, nodePositions, RARE_NODE, settingsHero, vsRange } from './chi
 import { HAND_CLASSES, HandClass, rangePercent, rangeWeight } from './hands';
 import { bubbleFactorMatrix, icm, matrixStateBudget, poolBuyIns, riskPremiumFromBf } from './icm';
 import {
-  CHART_MAX_ITERATIONS, CHART_TARGET, effectiveChoice, gameFromSettings, matrixTables, MultiGame, MultiPushFoldResult, PfChoice, PfMode,
-  positionLabels, round3, SettingsGame, TieEquityMatrix,
+  CHART_MAX_ITERATIONS, CHART_TARGET, drillSolvePlan, effectiveChoice, gameFromSettings, matrixTables, MultiGame, MultiPushFoldResult, PfChoice,
+  PfMode, positionLabels, round3, SettingsGame, TieEquityMatrix,
 } from './pushfoldMulti';
 import { fmtBb, signed } from './format';
 import { clamp } from './num';
@@ -278,8 +278,43 @@ export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'> & 
   return out;
 }
 
-// The worker's drill path gets the sub-game plan with the study chunk (no extra import in the worker chunk).
-export { drillSolvePlan } from './pushfoldMulti';
+// The sub-game plan, re-exported for the drill tests and tools.
+export { drillSolvePlan };
+
+/** A worker solve (the cached multiSolve) with its time and cache flag. */
+type WorkerSolve = Promise<{ res: MultiPushFoldResult; ms: number; cached: boolean }>;
+
+/**
+ * The worker's `study` request (here, not in worker.ts: perf DRILL-1 F-4): the node's report per game, solved in order
+ * by `solve` (progress over all games: `progress(done, total)`), with each solve's time / cache flag.
+ */
+export async function studyReports(
+  m: TieEquityMatrix, games: MultiGame[], node: StudyNode, solve: (g: MultiGame, onProgress: (done: number) => void) => WorkerSolve,
+  progress: (done: number, total: number) => void,
+): Promise<(StudyReport & { ms: number; cached: boolean })[]> {
+  const n = games[0]?.stacks.length ?? 0;
+  const out: (StudyReport & { ms: number; cached: boolean })[] = [];
+  for (const [i, game] of games.entries()) {
+    const { res, ms, cached } = await solve(game, (done) => progress(i * n + done, games.length * n));
+    out.push({ ...studyReport(m, game, res, node), ms, cached });
+  }
+  return out;
+}
+
+/**
+ * The worker's `drill` request (here, not in worker.ts: perf DRILL-1 F-4, the study chunk is loaded by that request
+ * anyway): solves only the sub-game the drilled nodes need (drillSolvePlan; `urgent`: the first node's only, the user
+ * waits) through `solve(fromSeat)` (the worker's cached multiSolve), then the reports of the first `count` nodes with a
+ * real decision (pickDrillNodes), with the solve's time / cache flag.
+ */
+export async function drillReports(
+  m: TieEquityMatrix, req: { game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean },
+  solve: (fromSeat: number) => WorkerSolve,
+): Promise<(StudyReport & { ms: number; cached: boolean })[]> {
+  const plan = drillSolvePlan(req.nodes, req.urgent ? 1 : req.count);
+  const { res, ms, cached } = await solve(plan.fromSeat);
+  return pickDrillNodes(plan.nodes, (node) => studyReport(m, req.game, res, node), req.count, req.skipDegenerate).map((r) => ({ ...r, ms, cached }));
+}
 
 // Hand vs range helpers: lib/chips.ts (the preflop worker path uses them without this module); re-exported.
 export { callProb, vsRange };

@@ -101,6 +101,7 @@ describe('pool sizing', () => {
 
 // The run engine with a stub worker: reports with clear hands for every requested candidate.
 vi.mock('../src/lib/compute', () => ({
+  pageCores: () => 4,
   compute: vi.fn(async (req: { kind: string; nodes: { action: 'open' | 'call'; hero: number; opener: number }[]; count: number; game: { stacks: number[] } }) => {
     const N = 169;
     return req.nodes.slice(0, req.count).map((node) => {

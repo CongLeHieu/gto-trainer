@@ -56,7 +56,8 @@ export interface PolicyStage { stage: DrillStage; ftBubble?: true }
  * What a level decides (B-32 policy object, B-59 stages). `stages`: drawn uniformly per spot; `nodes`: 'open' = open
  * shove only, 'config' = the node checkboxes; `heroSeats`: the hero position of an open; `hero`: the hero stack range
  * (bb); `deal`: 'clear' (Cấp 1 dealing) or the share of hard deals; `modes`: RNG / timebank; `stageText`: the stage part
- * of levelDesc; `up` / `down`: the banner of a promotion / demotion to the level.
+ * of levelDesc (levelDesc adds the EV model in brackets); `up` / `down`: the banner of a promotion /
+ * demotion to the level.
  */
 export interface LevelPolicy {
   stages: readonly PolicyStage[];
@@ -78,20 +79,20 @@ export const LEVEL3_HARD_SHARE = 0.9;
 export const LEVEL_POLICY: Record<DrillLevel, LevelPolicy> = {
   1: {
     stages: [{ stage: 'mid' }], nodes: 'open', heroSeats: 'btnSb', hero: [10, 15], deal: 'clear', modes: { rng: false, timebank: null },
-    stageText: 'giữa giải (ICM gần chipEV)', down: 'về giữa giải, luyện lại các tay rõ ràng trước đã',
+    stageText: 'giữa giải', down: 'về giữa giải, luyện lại các tay rõ ràng trước đã',
   },
   2: {
     stages: [{ stage: 'bubble' }], nodes: 'config', hero: [5, 20], deal: LEVEL2_HARD_SHARE, modes: { rng: false, timebank: null },
-    stageText: 'bubble (ICM)', up: 'sang bubble, tay sát ngưỡng hơn', down: 'về bubble, tắt RNG',
+    stageText: 'bubble', up: 'sang bubble, tay sát ngưỡng hơn', down: 'về bubble, tắt RNG',
   },
   3: {
     stages: [{ stage: 'itm' }, { stage: 'finalTable', ftBubble: true }], nodes: 'config', hero: [5, 20], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: null },
-    stageText: 'ITM và bubble bàn cuối (ICM)', up: 'sang ITM / bubble bàn cuối, bật chế độ RNG (tay hỗn hợp chơi theo tần suất)',
+    stageText: 'ITM và bubble bàn cuối', up: 'sang ITM / bubble bàn cuối, bật chế độ RNG (tay hỗn hợp chơi theo tần suất)',
     down: 'về ITM / bubble bàn cuối, tắt timebank',
   },
   4: {
     stages: [{ stage: 'finalTable' }], nodes: 'config', hero: [3, 20], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: LEVEL4_TIMEBANK_S },
-    stageText: 'bàn cuối (ICM)', up: `sang bàn cuối, thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay`,
+    stageText: 'bàn cuối', up: `sang bàn cuối, thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay`,
   },
 };
 
@@ -115,12 +116,14 @@ export const levelEvent = (s: Pick<TournamentSettings, 'eventType'>): LevelEvent
 
 /**
  * What a level decides, for the config's node types (QA T-A P-6: Cấp 2+ keep the node checkboxes, so they only promise
- * call spots when "Gặp shove (call / fold)" is on) and the event (`ev`).
+ * call spots when "Gặp shove (call / fold)" is on) and the event (`ev`). The EV model: "ICM + PKO" at every level of a
+ * bounty event (stageConfig turns PKO on; QA DRILL-1 P-1), else "ICM gần chipEV" at Cấp 1 (mid) and "ICM".
  */
 export function levelDesc(level: DrillLevel, nodes: readonly DrillNodeType[], ev: LevelEvent = { pko: false, satellite: false }): string {
   const p = LEVEL_POLICY[level];
-  if (level === 1) return `${p.stageText}, open shove ở BTN / SB với ${p.hero[0]}–${p.hero[1]}bb, tay rõ ràng`;
-  const stage = ev.satellite ? 'bubble satellite (ICM)' : level === 4 && ev.pko ? 'bàn cuối (ICM + PKO)' : p.stageText;
+  const model = ev.pko ? 'ICM + PKO' : level === 1 ? 'ICM gần chipEV' : 'ICM';
+  if (level === 1) return `${p.stageText} (${model}), open shove ở BTN / SB với ${p.hero[0]}–${p.hero[1]}bb, tay rõ ràng`;
+  const stage = ev.satellite ? 'bubble satellite (ICM)' : `${p.stageText} (${model})`;
   const modes = `${p.modes.rng ? ', RNG' : ''}${p.modes.timebank ? `, timebank ${p.modes.timebank} s` : ''}`;
   return `${stage}, tay sát ngưỡng, ${nodesText(nodes)}${modes}`;
 }
@@ -211,9 +214,11 @@ export function stageConfig(c: DrillConfig, level: DrillLevel, settings: Tournam
 const stageMemo = new WeakMap<TournamentSettings, Map<string, PolicyStage[]>>();
 
 /**
- * The stages a level draws on these settings: the policy's stages whose config has no error (drillConfigErrors: a
- * satellite stage where everyone has a seat is one); none left in a satellite event → the bubble (the satellite
- * scenario takes over); else none (levelConfigErrors reports the error).
+ * The stages a level draws on these settings: in a satellite event Cấp 2–4 drill the satellite bubble (spec AC 3; QA
+ * DRILL-1 T-3: in a small satellite the ITM / final-table presets still have more players than seats, so they are
+ * still the bubble, and the level copy says "bubble satellite"); else the policy's stages whose config has no error
+ * (drillConfigErrors: a satellite stage where everyone has a seat is one); none left → none (levelConfigErrors reports
+ * the error).
  */
 export function levelStages(c: DrillConfig, level: DrillLevel, settings: TournamentSettings): PolicyStage[] {
   let memo = stageMemo.get(settings);
@@ -222,8 +227,8 @@ export function levelStages(c: DrillConfig, level: DrillLevel, settings: Tournam
   let out = memo.get(key);
   if (!out) {
     const ok = (st: PolicyStage) => drillConfigErrors(stageConfig(c, level, settings, st), settings).length === 0;
-    out = LEVEL_POLICY[level].stages.filter(ok);
-    if (!out.length && settings.eventType === 'satellite' && ok({ stage: 'bubble' })) out = [{ stage: 'bubble' }];
+    const sat = level >= 2 && settings.eventType === 'satellite' && ok({ stage: 'bubble' });
+    out = sat ? [{ stage: 'bubble' }] : LEVEL_POLICY[level].stages.filter(ok);
     memo.set(key, out);
   }
   return out;

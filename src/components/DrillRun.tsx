@@ -4,9 +4,10 @@
 // without it (no "modes not loaded yet" fallbacks).
 //
 // A run: spots are generated and solved in the worker on the Study path, scored by EV loss. ICM spots deal several hands
-// (different nodes) from one solve; while the user answers, up to 2 jobs keep a buffer of 3 hands queued or in flight
-// (DRILL-1 B-22 / B-83, needsPrefetch). Every request of a run shares one
-// AbortController, so Huỷ and Chia lại / Áp dụng stop the solve and the pre-solve in the worker (QA B-6 R-2 / F-2).
+// (different nodes) from one solve; while the user answers, up to 2 jobs keep a buffer of 3 hands (6 for ICM and
+// satellite runs) queued or in flight (DRILL-1 B-22 / B-83, needsPrefetch, bufferHands); the worker solves them in
+// order, and a satellite run on 4+ cores solves the second job on a second worker (perf DRILL-1 F-1, dualSolver).
+// Every request of a run shares one AbortController, so Huỷ and Chia lại / Áp dụng stop the solve and the pre-solve in the worker (QA B-6 R-2 / F-2).
 // Leaving the view aborts nothing: an abort restarts the shared worker and loses the Study caches, so the running
 // requests finish and their result is in the module store on return.
 // The level picks the node types of the next spot generated and the hand of the next hand shown (dealing happens when a
@@ -26,15 +27,15 @@ import { clockPause, clockShow, clockStop, modesAt, ModesRow, TimerBar } from '.
 import { appendLocal, historyStore, levelStore, progressStore, setLevelState, store } from './DrillTab';
 import { mayTakeFocus } from './keys';
 import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
-import { compute } from '../lib/compute';
+import { compute, ComputeOptions, ComputeRequest, computeSecond, pageCores } from '../lib/compute';
 import { saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
-  DrillAction, drillBountyBb, DrillConfig, drillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
+  DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
   isGood, modeLabel, playWord, satelliteScenario, spotStageLabel,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
-import { adaptStep, DrillModes, level1Dealable } from '../lib/drillLevel';
+import { adaptStep, DrillLevel, DrillModes, level1Dealable } from '../lib/drillLevel';
 import { levelSpotConfig, policyAllows } from '../lib/drillPolicy';
 import type { ReplayItem } from '../lib/drillReport';
 import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
@@ -69,30 +70,72 @@ let gen = 0;
 /** Aborts every request of the current generation: its spot being solved and the pre-solved next one. */
 let ctl: AbortController | null = null;
 /**
- * A produce() in flight (hand buffer, DRILL-1 B-22 / B-83): `hands` = the hands it is expected to give (1 until its mode
- * is known, then handsPerSolve(mode); a replay group: its size).
+ * A produce() in flight (hand buffer, DRILL-1 B-22 / B-83): `hands` = the hands it is expected to give (expectedHands
+ * until its spot is drawn, then handsPerSolve(mode); a replay group: its size); `lane` 1: solved on the second worker
+ * (dualSolver).
  */
-interface Job { hands: number }
+interface Job { hands: number; lane: 0 | 1 }
 /** Jobs in flight, oldest first (at most MAX_JOBS): the next spots, solved while the user answers. */
 let jobs: Job[] = [];
 /** Solved hands ready to show, in order (more hands of a solved spot, ICM perf B-6 F-1, and the finished jobs). */
 let queue: Solved[] = [];
 /** The user is waiting for a hand (start, or Tiếp with an empty queue): the next finished job shows its first hand. */
 let waiting = false;
-/** A background job failed while hands were still queued: reported when the queue runs dry (Tiếp). */
+/**
+ * Hands given by the run's finished spot solves and their number: the buffer counts a job in flight at the run's mean
+ * (perf DRILL-1: field tables keep only the hands in the hero range, QA T-1, so a 3-hand ICM solve often gives 1–2).
+ */
+let yieldSum = 0, yieldN = 0;
+/** The hands a job is expected to give: `max`, or the run's mean hands per solve when lower (at least 1). */
+const expected = (max: number): number => (yieldN ? Math.min(max, Math.max(1, yieldSum / yieldN)) : max);
+/** Background jobs failed since the last one that gave hands (QA DRILL-1 R-4: one transient failure is retried). */
+let bgFails = 0;
+/** A background job failed (twice in a row, or a setup error) while hands were still queued: reported when the queue runs dry (Tiếp). */
 let failed: Error | null = null;
 /** Hands the buffer keeps ready or in flight, and the most jobs in flight at once. */
 export const BUFFER_HANDS = 3;
+/**
+ * The buffer of an ICM run or a satellite event (perf DRILL-1 F-1): satellite solves are CFR-bound (median ~3 s, 1–3
+ * hands each), field tables keep only the hands in the hero range (QA T-1: often 1–2 per solve) and ICM solves vary
+ * from 0.5 to several seconds, so at a 1 s cadence a 3-hand buffer let the worker idle while the user answered and then
+ * fell behind; 6 keeps a second job queued whenever fewer than 3 hands are ready.
+ */
+export const DEEP_BUFFER_HANDS = 6;
 const MAX_JOBS = 2;
 
 /**
+ * Two solving workers for the run (perf DRILL-1 F-1): a satellite event on 4+ cores. Its spots are too small for the ICM
+ * helper pool (those cores are idle) and their CFR solves (median ~3 s, 1–3 hands) on one thread give ~0.6 hands/s,
+ * under the ~0.75 a 1 s answer cadence uses; the second job in flight then runs on the second worker. Exported for tests.
+ */
+export const dualSolver = (s: Pick<TournamentSettings, 'eventType'>, cores: number | undefined): boolean => s.eventType === 'satellite' && (cores ?? 0) >= 4;
+
+/** A job's request on its lane's worker. */
+const solve = <T,>(job: Job, req: ComputeRequest, opts: ComputeOptions): Promise<T> => (job.lane ? computeSecond<T>(req, opts) : compute<T>(req, opts));
+
+/**
+ * The hand buffer of a run: DEEP_BUFFER_HANDS in a satellite event or an ICM run (a level, or Tự chọn with ICM; not "Bàn
+ * của tôi", whose positions repeat from the cache), else BUFFER_HANDS (chipEV: fast 1-hand solves). Pure, exported for
+ * tests.
+ */
+export const bufferHands = (s: Pick<TournamentSettings, 'eventType'>, c: DrillConfig, level: DrillLevel | null): number =>
+  s.eventType === 'satellite' || (c.source !== 'table' && expectedHands(c, level) > 1) ? DEEP_BUFFER_HANDS : BUFFER_HANDS;
+
+/**
  * Whether to start another job: fewer than MAX_JOBS in flight and the queued hands plus the hands expected from the
- * jobs in flight (`inflight`: each job's expected hands) below BUFFER_HANDS. A job that gives fewer than 3 hands (a
+ * jobs in flight (`inflight`: each job's expected hands) below `buffer`. A job that gives fewer than 3 hands (a
  * satellite spot, B-83) therefore starts the next solve at once. Pure, exported for tests.
  */
-export function needsPrefetch(queued: number, inflight: readonly number[]): boolean {
-  return inflight.length < MAX_JOBS && queued + inflight.reduce((a, b) => a + b, 0) < BUFFER_HANDS;
+export function needsPrefetch(queued: number, inflight: readonly number[], buffer = BUFFER_HANDS): boolean {
+  return inflight.length < MAX_JOBS && queued + inflight.reduce((a, b) => a + b, 0) < buffer;
 }
+
+/**
+ * The hands a new job is expected to give before its spot is drawn: handsPerSolve of the mode the run will use (a
+ * level, not "Bàn của tôi": ICM). QA DRILL-1 R-1: counting 1 started a second job at once. Exported for tests.
+ */
+export const expectedHands = (config: DrillConfig, level: DrillLevel | null): number =>
+  handsPerSolve(level !== null && config.source !== 'table' ? 'icm' : drillMode(config));
 /**
  * "Drill lại" run (T-4): the rebuilt spots grouped by game (one solve each, perf T-A F-3), the next group to solve, the
  * items not answered or skipped yet (`left`), the run size, answers and Best / Correct ones, items skipped (no real
@@ -153,13 +196,14 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     const stage = drillStageSettings(a.settings, cfg);
     const spot = satelliteScenario(stage, cfg) ? (await satChunk()).satelliteSpot(a.settings, cfg, stage)
       : cfg.stacks === 'field' ? (await fieldChunk()).fieldSpot(a.settings, cfg, stage) : generateSpot(a.settings, cfg);
-    expectHands(job, handsPerSolve(spot.game.mode));
+    expectHands(job, expected(handsPerSolve(spot.game.mode)));
     // Satellite scenario (B-60): its tables are built around a decision, so degenerate nodes are skipped. While the user
     // waits (`urgent`), the worker solves only the first candidate's sub-game; the other hands are the nodes it covers.
-    const rs = (await compute<DrillSolution>({
+    const rs = (await solve<DrillSolution>(job, {
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: cfg.stacks === 'equal', urgent: waiting,
       ...(spot.sat === undefined ? {} : { skipDegenerate: true }),
     }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r));
+    if (g === gen) { yieldSum += rs.length; yieldN++; }
     if (rs.length) return rs;
   }
   throw new DrillSetupError(NO_SPOT, true);
@@ -180,7 +224,7 @@ async function prepareTable(a: Active, g: number, signal: AbortSignal, job: Job)
     const { spot, turn } = nextTableSpot(settings, config, a.turn ?? 0);
     if (config.rotate) a.turn = turn + 1;
     expectHands(job, handsPerSolve(spot.game.mode));
-    const rs = await compute<DrillSolution>({
+    const rs = await solve<DrillSolution>(job, {
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: true, skipDegenerate: true,
     }, { signal, onProgress: progressOf(g, job) });
     if (rs.length) return rs.map((r) => solved(spot, r));
@@ -220,7 +264,7 @@ async function produce(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     const group = run.groups[run.at++].filter((it) => run.left.has(it));
     if (!group.length) continue;
     expectHands(job, group.length);
-    const rs = await compute<DrillSolution>({
+    const rs = await solve<DrillSolution>(job, {
       kind: 'drill', game: group[0].spot.game, nodes: group.map((it) => it.spot.candidates[0]), count: group.length, cache: group[0].cache,
     }, { signal, onProgress: progressOf(g, job) });
     if (g !== gen) throw abortError();
@@ -243,6 +287,8 @@ function stopRun() {
   queue = [];
   waiting = false;
   failed = null;
+  bgFails = 0;
+  yieldSum = yieldN = 0;
 }
 
 /** Stops the current generation and starts a new one. */
@@ -260,12 +306,15 @@ function spawn() {
   const a = store.get().active;
   if (!a || !ctl) return;
   const g = gen;
-  const job: Job = { hands: 1 };
+  // "Bàn của tôi" stays on one worker: its positions repeat from that worker's cache.
+  const lane = a.config.source !== 'table' && dualSolver(a.settings, pageCores()) && jobs.some((j) => j.lane === 0) ? 1 : 0;
+  const job: Job = { hands: expected(expectedHands(a.config, levelStore.get().state.level)), lane };
   jobs.push(job);
   produce(a, g, ctl.signal, job).then(
     (rs) => {
       if (g !== gen) return;
       jobs = jobs.filter((j) => j !== job);
+      bgFails = 0;
       queue.push(...rs);
       if (waiting && !showNext() && !jobs.length) spawn(); // nothing fits the level any more (level change)
       prefetch();
@@ -274,15 +323,35 @@ function spawn() {
       if (g !== gen) return;
       jobs = jobs.filter((j) => j !== job);
       if (waiting && !jobs.length && !queue.length) fail(e);
+      // QA DRILL-1 R-4: a transient failure (worker / helper error) is retried once; a setup error or a second
+      // failure in a row is reported when the queue runs dry.
+      else if (!bgFails++ && !(e instanceof DrillSetupError) && e.name !== 'AbortError') prefetch();
       else failed ??= e;
     },
   );
 }
 
-/** Fills the hand buffer (needsPrefetch), unless the user waits for a hand (the job then gets the worker to itself). */
+/**
+ * Fills the hand buffer (needsPrefetch, bufferHands), unless the user waits for a hand (the worker solves requests in
+ * order, so the waited-for job is never slowed by a later one). Hands that no longer fit the level are dropped first
+ * (QA DRILL-1 R-3: they would count as buffered, and no hand of the new level would be prepared).
+ */
 function prefetch() {
-  while (!waiting && !failed && ctl && store.get().active && needsPrefetch(queue.length, jobs.map((j) => j.hands))) spawn();
+  const a = store.get().active;
+  if (waiting || failed || !ctl || !a) return;
+  queue = fits(queue);
+  while (ctl && needsPrefetch(queue.length, jobs.map((j) => j.hands), bufferHands(a.settings, a.config, levelStore.get().state.level))) spawn();
 }
+
+// A level change (answer, or the Độ khó select) refills the buffer for the new level at once (QA DRILL-1 R-3).
+let lastLevel: DrillLevel | null | undefined;
+levelStore.subscribe(() => {
+  const level = levelStore.get().state.level;
+  if (level !== lastLevel) {
+    lastLevel = level;
+    prefetch();
+  }
+});
 
 const errorOf = (e: Error): NonNullable<State['err']> => {
   if (e.name === 'AbortError') return { msg: CANCELLED, retry: true };
@@ -476,7 +545,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       {p.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, số giải trả, loại giải hoặc bounty) — kết quả có thể khác.</p>}
       <p className="small muted dr-summary">
         {table ? <>{STAGE_LABELS[table.stage]} · Bàn của tôi</> : spotStageLabel(spot)} · {tableLabel(n)} · {anteLabel(spot.game.ante)} · còn {s.playersLeft.toLocaleString('vi-VN')}/{s.fieldSize.toLocaleString('vi-VN')} người,
-        {' '}{paidCount(s).toLocaleString('vi-VN')} giải được trả · {modeLabel(r.mode, table ? table.stage : spot.stage)}
+        {' '}{paidCount(s).toLocaleString('vi-VN')} giải được trả · {modeLabel(r.mode, table ? table.stage : spot.stage, !!spot.game.bounty)}
         {bounties && bb1 !== null && <> · PKO: 1× bounty ≈ {fmtBb(bb1)}bb</>}
       </p>
       <div className="dr-table" aria-label="Bàn">

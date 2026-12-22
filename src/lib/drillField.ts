@@ -35,8 +35,8 @@ const heroStack = ([lo, hi]: readonly [number, number], rand: () => number): num
 /** Redraws per table before the fallback (hero open at the BTN). */
 const FIELD_TRIES = 50;
 
-/** A realistic table: the stacks in action order and the designated node. */
-export interface FieldDraw { stacks: number[]; node: StudyNode }
+/** A realistic table: the stacks in action order, the designated node and the hero stack range it was drawn with. */
+export interface FieldDraw { stacks: number[]; node: StudyNode; heroRange: readonly [number, number] }
 
 /** BTN and SB positions in action order (heads-up: the SB / button only). */
 const btnSb = (n: number): number[] => (n === 2 ? [0] : [n - 3, n - 2]);
@@ -68,7 +68,7 @@ export function fieldDraw(
       stacks[k] = roundTo(MIN_BB + rand() * (PUSH_FOLD_MAX_BB - MIN_BB), 0.5);
       node = { action: 'call', hero, opener: k };
     }
-    if (last || pushFoldNodeOk(stacks, node)) return { stacks, node };
+    if (last || pushFoldNodeOk(stacks, node)) return { stacks, node, heroRange };
   }
   throw new Error('fieldDraw: unreachable');
 }
@@ -76,14 +76,18 @@ export function fieldDraw(
 const sameNode = (a: StudyNode, b: StudyNode) => a.action === b.action && a.hero === b.hero && a.opener === b.opener;
 
 /**
- * Candidates of a realistic table: the designated node first, then the hero's other nodes, then every other node, all
- * of the designated node's type, passing pushFoldNodeOk, each group shuffled. With `heroSeats` 'btnSb' only BTN / SB
- * nodes are candidates.
+ * Candidates of a realistic table: the designated node first, then the hero's other nodes, then every other node whose
+ * hero stack is in the draw's hero range (QA DRILL-1 T-1 / P-2: the config promises "Stack của bạn từ … đến … bb", so a
+ * deeper field seat is never the drilled hero; fewer hands per solve, the buffer solves more spots), all of the
+ * designated node's type, passing pushFoldNodeOk, each group shuffled. With `heroSeats` 'btnSb' only BTN / SB nodes are
+ * candidates.
  */
 export function fieldCandidates(d: FieldDraw, rand: () => number, heroSeats: 'any' | 'btnSb' = 'any'): StudyNode[] {
   const n = d.stacks.length;
   const seats = btnSb(n);
-  const all = nodesOf(n, d.node.action).filter((x) => !sameNode(x, d.node) && pushFoldNodeOk(d.stacks, x) && (heroSeats === 'any' || seats.includes(x.hero)));
+  const [lo, hi] = d.heroRange;
+  const inRange = (x: StudyNode) => d.stacks[x.hero] >= lo && d.stacks[x.hero] <= hi;
+  const all = nodesOf(n, d.node.action).filter((x) => !sameNode(x, d.node) && inRange(x) && pushFoldNodeOk(d.stacks, x) && (heroSeats === 'any' || seats.includes(x.hero)));
   return [d.node, ...shuffle(all.filter((x) => x.hero === d.node.hero), rand), ...shuffle(all.filter((x) => x.hero !== d.node.hero), rand)];
 }
 

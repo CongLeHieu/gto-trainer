@@ -21,12 +21,12 @@ import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
   appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeats, DrillSpot,
   drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
-  MAX_BB, mergeHistoryRows, MIN_BB, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
+  MAX_BB, mergeHistoryRows, MIN_BB, modeLabel, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
 } from '../lib/drill';
 import { hasSeatStacks } from '../lib/pushfoldMulti';
 import {
   defaultLevelState, DEMOTE_GOOD, DEMOTE_MIN_N, DEMOTE_TIMEOUT_MIN_N, DEMOTE_TIMEOUT_PCT, DrillLevel, DrillModes, levelBanner, LEVELS, LEVEL_WINDOW,
-  LevelChange, levelConfigErrors, levelDesc, levelEvent, levelKey, levelLabel, LEVEL_NAME, LevelState, MAX_LEVEL, parseLevelState, PROMOTE_ACC, PROMOTE_FOLLOW, PROMOTE_GOOD,
+  LevelChange, levelConfigErrors, levelDesc, levelEvent, levelKey, levelLabel, LEVEL_NAME, LEVEL_POLICY, LevelState, MAX_LEVEL, parseLevelState, PROMOTE_ACC, PROMOTE_FOLLOW, PROMOTE_GOOD,
   PROMOTE_HARD_GOOD, PROMOTE_HARD_MIN_N, PROMOTE_MEDIAN_MS, PROMOTE_MIN_N, PROMOTE_MIXED_MIN_N, windowStats,
 } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
@@ -412,7 +412,7 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       <summary className="small">
         {/* The stage note is shown once: here while closed, next to Giai đoạn while open (CSS). */}
         Cấu hình: {DRILL_STAGE_LABELS[draft.stage]}{note && <span className="dr-config-note">{` (${note === 'override' ? 'khác' : 'gần nhất với'} thiết lập giải: ${settingsStage})`}</span>}, {tableLabel(draft.tableSize)},
-        {' '}{draft.stacks === 'field' ? 'bạn ' : ''}{draft.minBb}–{draft.maxBb}bb{draft.stacks === 'field' && !sat ? ' (stack thực tế)' : ''}{sat && ' (satellite: theo kịch bản)'}, {mode === 'icm' ? 'ICM' : 'chipEV'}{drillPko(draft) ? ', PKO' : ''}{errors.length ? ' (chưa hợp lệ)' : ''}
+        {' '}{draft.stacks === 'field' ? 'bạn ' : ''}{draft.minBb}–{draft.maxBb}bb{draft.stacks === 'field' && !sat ? ' (stack thực tế)' : ''}{sat && ' (satellite: theo kịch bản)'}, {modeLabel(mode, draft.stage, drillPko(draft))}{mode !== 'icm' && drillPko(draft) ? ', PKO' : ''}{errors.length ? ' (chưa hợp lệ)' : ''}
       </summary>
       )}
       <div className="row">
@@ -464,10 +464,10 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       {sat && !locked && <p className="muted small">Satellite bubble: stack theo kịch bản (an toàn 35% / quanh trung bình 35% / ngắn 30%), không theo khoảng stack.</p>}
       <div className="row">
         <label>{locked || draft.stacks === 'field' ? 'Stack của bạn từ' : 'Stack từ'}{' '}
-          <input className="num-input" type="number" aria-label="Stack nhỏ nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={draft.minBb} disabled={locked} onChange={(e) => set({ minBb: +e.target.value })} />
+          <input className="num-input" type="number" aria-label="Stack nhỏ nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={locked ? LEVEL_POLICY[level].hero[0] : draft.minBb} disabled={locked} onChange={(e) => set({ minBb: +e.target.value })} />
         </label>
         <label>đến{' '}
-          <input className="num-input" type="number" aria-label="Stack lớn nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={draft.maxBb} disabled={locked} onChange={(e) => set({ maxBb: +e.target.value })} /> bb
+          <input className="num-input" type="number" aria-label="Stack lớn nhất" min={MIN_BB} max={MAX_BB} step={0.5} value={locked ? LEVEL_POLICY[level].hero[1] : draft.maxBb} disabled={locked} onChange={(e) => set({ maxBb: +e.target.value })} /> bb
         </label>
         {locked && <b className="small">{LEVEL_VALUE}</b>}
       </div>
