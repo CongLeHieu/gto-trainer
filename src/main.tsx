@@ -3,7 +3,9 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { shouldLoadAuthAtStartup } from './lib/authBoot';
 import { restoreSession, supabaseConfigured } from './lib/db';
-import '@fontsource/be-vietnam-pro/800.css';
+// Phudu (Dương Trần): a revival of the hand-painted lettering on old Saigon shop signs; brand name and h2 only
+import '@fontsource/phudu/500.css';
+import '@fontsource/phudu/700.css';
 import './styles.css';
 
 // B-66a: supabase-js is a lazy chunk. A returning signed-in user (stored session key) or a sign-in link redirect (auth

@@ -38,7 +38,7 @@ describe('B-55: action colour tokens', () => {
   });
   it('the Part 1 feedback / chrome tokens are defined with their DESIGN-TOKENS.md values', () => {
     const want: Record<string, string> = {
-      'on-fill': '#0f1419', good: '#3fb68b', warn: '#e0b040', bad: '#e5484d', 'bad-text': '#ff6b6b', link: '#5aa6e6', 'border-input': '#607084', focus: '#ffffff',
+      'on-fill': '#0f1419', good: '#3fb68b', warn: '#e0b040', bad: '#e5484d', 'bad-text': '#ff6b6b', link: '#5aa6e6', 'border-input': '#857262', focus: '#ffffff',
     };
     for (const [k, v] of Object.entries(want)) expect(token(k)?.toLowerCase(), k).toBe(v);
   });
@@ -50,12 +50,19 @@ describe('B-55: action colour tokens', () => {
 
 describe('B-75: brand colour', () => {
   const token = (name: string) => css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`))?.[1];
-  it('--brand is the Nước Chuẩn indigo and the accent follows it', () => {
-    expect(token('brand')?.toLowerCase()).toBe('#7c83ff');
+  it('--brand is the eggshell of the lacquer look and the accent follows it', () => {
+    expect(token('brand')?.toLowerCase()).toBe('#ede3cc');
     expect(css).toContain('--accent: var(--brand);');
   });
   it('--brand is none of the four action colours', () => {
     for (const k of ['fold', 'call', 'raise', 'allin'] as const) expect(token('brand')?.toLowerCase(), k).not.toBe(PF_COLORS[k].toLowerCase());
+  });
+  it('the logo and the favicon are the same mark', () => {
+    const fav = readFileSync(join(ROOT, 'public/favicon.svg'), 'utf8');
+    const logo = readFileSync(join(ROOT, 'src/components/BrandLogo.tsx'), 'utf8');
+    const pts = (t: string) => [...t.matchAll(/points="([^"]+)"/g)].map((m) => m[1]);
+    expect(pts(fav).length).toBeGreaterThan(10);
+    expect(pts(logo)).toEqual(pts(fav));
   });
 });
 
