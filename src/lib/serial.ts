@@ -26,40 +26,55 @@ export class CancelledError extends Error {
 }
 
 /** The worker's reply to a request (workerClient.ts WorkerReply); `cancelled`: stopped at a cancel point. */
-type Reply = { id: number; result?: unknown; error?: string; cancelled?: true };
+export type Reply = { id: number; result?: unknown; error?: string; cancelled?: true };
 
 /**
  * The interactive worker's solve queue with cooperative cancel (DRILL-2 Part A): `submit` runs requests one at a time,
  * in order (serialQueue); `cancel(target)` (handled outside the queue, so it is seen while a solve waits on the ICM pool)
- * marks a request still queued or running. `run` gets `check()`, which throws CancelledError once the request is
- * cancelled (its cancel points); a cancelled request still queued never runs. The reply is posted by `post`:
- * `{ id, cancelled: true }` for a cancelled request, never an error. Ids are tracked only while live, so the sets cannot
- * leak (a cancel of an id never seen or already answered is ignored). Pure, tested.
+ * marks a running request, whose `check()` then throws CancelledError (its cancel points). A request still queued is
+ * answered `{ id, cancelled: true }` at once and skipped when its turn comes (QA DRILL-2 R-2: the client's grace timer
+ * must never wait on another request). The replies are posted by `post`: `{ id, cancelled: true }` for a cancelled
+ * request, never an error; a `post` that throws (unclonable result) becomes an error reply. Ids are tracked only while
+ * live, so the sets cannot leak (a cancel of an id never seen or already answered is ignored). Pure, tested.
  */
 export function cancellableQueue<M extends { id: number }>(run: (msg: M, check: () => void) => Promise<unknown>, post: (r: Reply) => void) {
   const queue = serialQueue();
-  const live = new Set<number>();
+  const queued = new Set<number>();
   const cancelled = new Set<number>();
+  let running: number | undefined;
   return {
-    cancel(target: number) { if (live.has(target)) cancelled.add(target); },
+    cancel(target: number) {
+      if (queued.delete(target)) post({ id: target, cancelled: true });
+      else if (target === running) cancelled.add(target);
+    },
     submit(msg: M): Promise<void> {
       const { id } = msg;
-      live.add(id);
+      queued.add(id);
       const check = () => { if (cancelled.has(id)) throw new CancelledError(); };
       return queue(async () => {
+        await yieldToEvents(); // a cancel posted while the previous request ran is handled first
+        if (!queued.delete(id)) return; // cancelled while queued: already answered
+        running = id;
         try {
-          await yieldToEvents(); // a cancel posted while the previous request ran is handled first
-          check();
-          post({ id, result: await run(msg, check) });
+          safePost(post, { id, result: await run(msg, check) });
         } catch (err) {
-          post(err instanceof CancelledError ? { id, cancelled: true } : { id, error: (err as Error).message });
+          safePost(post, err instanceof CancelledError ? { id, cancelled: true } : { id, error: (err as Error).message });
         } finally {
-          live.delete(id);
+          running = undefined;
           cancelled.delete(id);
         }
       });
     },
   };
+}
+
+/** Posts `r`; a post that throws (e.g. DataCloneError) is answered with an error instead (QA DRILL-2 R-3). */
+export function safePost(post: (r: Reply) => void, r: Reply) {
+  try {
+    post(r);
+  } catch (e) {
+    post({ id: r.id, error: (e as Error).message || 'không gửi được kết quả' });
+  }
 }
 
 /**

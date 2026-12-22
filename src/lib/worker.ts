@@ -7,7 +7,7 @@ import type { StudyNode, StudyReport } from './study';
 import type { PreflopGame } from './preflop';
 import { getMatrix, getTieMatrix } from './matrices';
 import { lazy } from './lru';
-import { cancellableQueue } from './serial';
+import { cancellableQueue, Reply, safePost, yieldToEvents } from './serial';
 import { cachedSolve, solveCache, Tier } from './solveCache';
 
 /**
@@ -73,6 +73,8 @@ interface SolveNeed {
   mem?: number;
   /** Sub-game solve from this opener (drill requests, drillSolvePlan); default 0 = full solve. */
   fromSeat?: number;
+  /** The user waits for this drill hand: a covering sub-game in the cache is served (cachedSolve). */
+  urgent?: boolean;
   /** Cancel point: throws CancelledError once the request is cancelled (between ICM lists, before and after CFR). */
   check?: () => void;
 }
@@ -86,10 +88,14 @@ async function multiSolve(m: TieEquityMatrix, game: MultiGame, need: SolveNeed) 
     // Big ICM games: the payoff table is built in this worker's own loop and the ICM helper pool (DRILL-1 B-22; same
     // values, so the same solve), cancellable between lists. Its module is loaded only for ICM games.
     const icm = game.mode === 'icm' ? await (await import('./icmPool')).icmTable(game, need.cores, fromSeat, isCancelled, need.mem) : null;
+    // A cancel message is a task: it is seen only once the event loop ran (QA DRILL-2 T-2), here after the table.
+    await yieldToEvents();
     check();
     return solveMultiPushFold(m, game, { ...need, fromSeat, ...(icm ? { icm } : {}) });
   });
   // Stored even when the request was cancelled meanwhile (CFR cannot be interrupted): the solve is kept for the cache.
+  // The yield lets a cancel that arrived during CFR be seen (T-2), so no node reports are built for it.
+  await yieldToEvents();
   check();
   return out;
 }
@@ -97,13 +103,15 @@ async function multiSolve(m: TieEquityMatrix, game: MultiGame, need: SolveNeed) 
 // Solve requests run one at a time, in order (QA DRILL-1 R-1: icmTable yields to the event loop, so a drill
 // pre-solve would otherwise interleave with the hand the user waits for); the ICM pool parallelises inside each solve.
 // A `cancel` message is handled outside the queue, so it is seen while a solve waits on the pool (DRILL-2 Part A).
-const solves = cancellableQueue<WorkerRequest>(handle, (r) => postMessage(r));
+const post = (r: Reply) => postMessage(r);
+const solves = cancellableQueue<WorkerRequest>(handle, post);
 self.onmessage = (e: MessageEvent<WorkerRequest | CancelMessage>) => {
   const msg = e.data;
   if (msg.kind === 'cancel') solves.cancel(msg.target);
   else if (msg.kind === 'pushfoldMulti' || msg.kind === 'study' || msg.kind === 'drill') void solves.submit(msg);
   else {
-    handle(msg).then((result) => postMessage({ id: msg.id, result }), (err) => postMessage({ id: msg.id, error: (err as Error).message }));
+    // A result that cannot be posted becomes an error reply, never a hanging request (QA DRILL-2 R-3).
+    handle(msg).then((result) => safePost(post, { id: msg.id, result }), (err) => post({ id: msg.id, error: (err as Error).message }));
   }
 };
 
@@ -131,7 +139,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     for (const [i, game] of games.entries()) {
       // Study: progress over all games; a drill passes the solver's own (sub-game) progress.
       const p = study ? (done: number) => onProgress(i * n + done, games.length * n) : onProgress;
-      result.push(...await reportsFor(m, game, study ? [msg.node] : msg.nodes, study ? null : msg, (fromSeat) => multiSolve(m, game, { ...STUDY_SOLVE, onProgress: p, cores: msg.cores, mem: msg.mem, fromSeat, tier, check })));
+      result.push(...await reportsFor(m, game, study ? [msg.node] : msg.nodes, study ? null : msg, (fromSeat) => multiSolve(m, game, { ...STUDY_SOLVE, onProgress: p, cores: msg.cores, mem: msg.mem, fromSeat, tier, check, urgent: !study && msg.urgent })));
     }
     return result satisfies DrillSolution;
   }

@@ -36,22 +36,26 @@ interface Covering { evs?: unknown; fromSeat: number; target: number; exploitabi
 export interface CachedSolve<R> { res: R; ms: number }
 
 /**
- * The game's solve from `cache` when it covers the need — a full solve (fromSeat 0), with action EVs when needed, every
- * opening seat within the request's own target (or the same target: a capped solve would only repeat itself) — else a
- * new solve by `solve(fromSeat)`, stored in `need.tier`. A tighter solve reused for a looser target is reported against
- * that target (the Push/Fold tab shows its target).
+ * The game's solve from `cache` when it covers the need — the openers from `need.fromSeat` (a sub-game solve from a
+ * later opener never serves a fuller request), action EVs when needed, every opening seat within the request's own
+ * target (or the same target: a capped solve would only repeat itself) — else a new solve by `solve(fromSeat)`, stored in
+ * `need.tier`. A tighter solve reused for a looser target is reported against that target (the Push/Fold tab shows its
+ * target).
  *
- * A sub-game solve (drill, fromSeat > 0) serves no request: it only marks the game as seen. The first solve of a game
- * solves what the request needs (DRILL-1 sizing, a fast first hand); a game seen before is solved in full (fromSeat 0),
- * so from its third use on every request is a hit (a table rotation whose shuffled candidates need a different opener
- * each time stops re-solving; DRILL-2 Part B).
+ * The first solve of a game solves what the request needs (DRILL-1 sizing, a fast first hand). A game seen before is
+ * solved in full (fromSeat 0) when its entry is a sub-game, so a game is solved at most twice and from its third use on
+ * every request is a hit (a table rotation whose shuffled candidates need a different opener each time stops
+ * re-solving; DRILL-2 Part B AC 2). Exception, `need.urgent` (the user waits for this hand): a covering sub-game entry is
+ * served as is (QA DRILL-2 F-1: a full solve costs 6–8× the sub-game); the next non-urgent request solves it in full.
  */
 export async function cachedSolve<R extends Covering>(
-  cache: SolveCache<CachedSolve<R>>, key: string, need: { evs: boolean; target: number; fromSeat?: number; tier: Tier },
+  cache: SolveCache<CachedSolve<R>>, key: string,
+  need: { evs: boolean; target: number; fromSeat?: number; tier: Tier; urgent?: boolean },
   solve: (fromSeat: number | undefined) => Promise<R>,
 ): Promise<CachedSolve<R> & { cached: boolean }> {
   const hit = cache.get(key);
-  if (hit && hit.res.fromSeat === 0 && (hit.res.evs || !need.evs)) {
+  const from = hit?.res.fromSeat ?? Infinity;
+  if (hit && (from === 0 || (need.urgent && from <= (need.fromSeat ?? 0))) && (hit.res.evs || !need.evs)) {
     if (hit.res.target === need.target) return { ...hit, cached: true };
     if (hit.res.exploitabilityBySeat.every((x) => x <= need.target)) return { res: { ...hit.res, target: need.target, converged: true } as R, ms: hit.ms, cached: true };
   }

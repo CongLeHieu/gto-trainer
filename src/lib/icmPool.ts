@@ -14,7 +14,8 @@
 // - A helper that cannot be spawned or crashes: its share is computed inline (same results), and it is dropped.
 // - The table holds the same values as the inline evaluation (same code, same budget: icmSortedEquity at icmBudget), so
 //   the solve is bit-identical (tests/drill1-speed.test.ts).
-// - A cancelled request (serial.ts cancellableQueue) stops before its next list (CancelledError); a request aborted
+// - A cancelled request (serial.ts cancellableQueue) stops before its next list (CancelledError), and the table's other
+//   loops stop too: replies still in flight are dropped, no helper is terminated for them (QA DRILL-2 R-1); a request aborted
 //   without cooperative cancel terminates the interactive worker (compute.ts), and with it its nested helpers.
 import { icmPartEquity, IcmPartResponse } from './icm';
 import { icmBudget, icmOutcomes, IcmTable, icmWorkStates, MultiGame, poolOrder, stackKey, subgameFrom } from './pushfoldMulti';
@@ -72,7 +73,10 @@ export async function icmTable(
   if (icmWorkStates(g, lists, budget) < POOL_MIN_STATES) return null;
   idle.start();
   const hs = getHelpers(cores, mem);
-  const stop = () => { if (isCancelled()) throw new CancelledError(); };
+  // Sticky (QA DRILL-2 R-1): the queue clears a request's cancel flag once its reply is posted, while loops of this
+  // table may still await a helper reply; once the table has failed or returned, no loop starts another list.
+  let dead = false;
+  const stop = () => { if (dead || (dead = isCancelled())) throw new CancelledError(); };
   const solve = ++solveId;
   const base = { payouts: g.payouts!, field: g.field, budget };
   try {
@@ -101,11 +105,13 @@ export async function icmTable(
         try {
           r = await h.request({ solve, lists: ls });
         } catch {
+          if (dead) return; // the table is gone: not a helper failure, keep the helper
           // Spawn failure or crash: drop the helper, evaluate its list inline (same values).
           h.terminate();
           helpers = helpers.filter((x) => x !== h);
           r = icmPartEquity({ ...base, lists: ls });
         }
+        if (dead) return;
         put(ls, r);
       }
     };
@@ -126,6 +132,7 @@ export async function icmTable(
     await Promise.all([...hs.flatMap((h) => Array.from({ length: PER_HELPER }, () => helperLoop(h))), ownLoop()]);
     return { table, approx };
   } finally {
+    dead = true;
     idle.end();
   }
 }

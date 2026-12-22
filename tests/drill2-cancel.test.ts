@@ -141,7 +141,8 @@ describe('worker solve queue (cancellableQueue)', () => {
     release();
     await Promise.all([a, b]);
     expect(calls).toBe(1);
-    expect(posts).toEqual([{ id: 1, result: 10 }, { id: 2, cancelled: true }]);
+    // QA DRILL-2 R-2: acknowledged at once (before the request ahead of it ends), then skipped.
+    expect(posts).toEqual([{ id: 2, cancelled: true }, { id: 1, result: 10 }]);
   });
   it('a running request stops at its next check; errors stay errors; unknown / finished ids are ignored', async () => {
     const posts: unknown[] = [];
