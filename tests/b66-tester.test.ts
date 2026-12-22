@@ -8,7 +8,8 @@ const { updateUser } = vi.hoisted(() => ({ updateUser: vi.fn(async (_a: unknown)
 vi.mock('../src/lib/db', () => ({ supabase: { auth: { updateUser } } }));
 
 import { startSync } from '../src/components/beginnerSync';
-import { BeginnerPrefs, INTRO_TABS, MAX_PREFS_BYTES, META_KEY, readPrefs, serializePrefs } from '../src/lib/beginner';
+import { glossaryDialog, isGlossaryOpen, termStore } from '../src/components/beginner';
+import { BeginnerPrefs, defaultOn, INTRO_TABS, MAX_PREFS_BYTES, mergePrefs, META_KEY, readPrefs, serializePrefs } from '../src/lib/beginner';
 import { fold, GLOSSARY, searchGlossary } from '../src/lib/glossary';
 
 const ROOT = join(__dirname, '..');
@@ -20,8 +21,8 @@ describe('B-66 startSync (sign-in merge, fake updateUser)', () => {
   it('no account copy: the device prefs are saved and written to the account once, after the debounce', async () => {
     vi.useFakeTimers();
     const saved: BeginnerPrefs[] = [];
-    startSync(userWith(undefined), { on: true, seen: ['trainer'] }, (p) => saved.push(p));
-    expect(saved).toEqual([{ on: true, seen: ['trainer'] }]);
+    startSync(userWith(undefined), { on: true, seen: ['trainer'], chosen: true }, (p) => saved.push(p));
+    expect(saved).toEqual([{ on: true, seen: ['trainer'], chosen: true }]);
     await vi.advanceTimersByTimeAsync(999);
     expect(updateUser).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
@@ -30,11 +31,32 @@ describe('B-66 startSync (sign-in merge, fake updateUser)', () => {
     expect(updateUser).toHaveBeenLastCalledWith({ data: { [META_KEY]: { on: true, seen: ['trainer'] } } });
   });
 
+  it('a device default `on` (not chosen) is never written to the account as a choice (QA B-66 R-5)', async () => {
+    vi.useFakeTimers();
+    startSync(userWith(undefined), { on: true, seen: ['trainer'] }, () => {});
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(updateUser).toHaveBeenLastCalledWith({ data: { [META_KEY]: { seen: ['trainer'] } } });
+    // The laptop of a returning user (default off) then signs in: its own default is kept, not the phone's.
+    const saved: BeginnerPrefs[] = [];
+    startSync(userWith({ seen: ['trainer'] }), { on: false, seen: [] }, (p) => saved.push(p));
+    expect(saved[0].on).toBe(false);
+  });
+
+  it('sign-in on a new device: the account copy wins and is not written back', async () => {
+    vi.useFakeTimers();
+    const saved: BeginnerPrefs[] = [];
+    const device = mergePrefs(null, null, defaultOn([])); // fresh device: on (default), nothing seen
+    startSync(userWith({ on: false, seen: ['study'] }), device, (p) => saved.push(p));
+    expect(saved).toEqual([{ on: false, seen: ['study'], chosen: true }]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
   it('junk account metadata is ignored (treated as no copy) and overwritten with valid prefs', async () => {
     vi.useFakeTimers();
     const saved: BeginnerPrefs[] = [];
-    startSync(userWith({ on: 'yes', seen: ['<img src=x>'] }), { on: false, seen: [] }, (p) => saved.push(p));
-    expect(saved).toEqual([{ on: false, seen: [] }]);
+    startSync(userWith({ on: 'yes', seen: ['<img src=x>'] }), { on: false, seen: [], chosen: true }, (p) => saved.push(p));
+    expect(saved).toEqual([{ on: false, seen: [], chosen: true }]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(updateUser).toHaveBeenCalledTimes(1);
     expect(updateUser).toHaveBeenLastCalledWith({ data: { [META_KEY]: { on: false, seen: [] } } });
@@ -59,10 +81,10 @@ describe('B-66 startSync (sign-in merge, fake updateUser)', () => {
   it('a later change is written by the returned push; cancel (sign-out) drops a pending write', async () => {
     vi.useFakeTimers();
     const s = startSync(userWith({ on: true, seen: [] }), { on: true, seen: [] }, () => {});
-    s.push({ on: false, seen: [] });
+    s.push({ on: false, seen: [], chosen: true });
     await vi.advanceTimersByTimeAsync(1000);
     expect(updateUser).toHaveBeenCalledTimes(1);
-    s.push({ on: true, seen: [] });
+    s.push({ on: true, seen: [], chosen: true });
     s.cancel();
     await vi.advanceTimersByTimeAsync(3000);
     expect(updateUser).toHaveBeenCalledTimes(1);
@@ -76,6 +98,81 @@ describe('B-66 startSync (sign-in merge, fake updateUser)', () => {
     s.push({ on: true, seen: [] }); // retried by the next push (last copy reset on failure)
     await vi.advanceTimersByTimeAsync(1000);
     expect(updateUser).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('B-66 startSync: unsynced device changes are not undone (QA B-66 R-2, reviewer repro)', () => {
+  afterEach(() => { vi.useRealTimers(); updateUser.mockClear(); });
+  const user = { id: 'u1', user_metadata: { [META_KEY]: { on: true, seen: [] } } } as never;
+  // components/beginner.ts save(): a user change is stored pending, then pushed.
+  const change = (p: BeginnerPrefs): BeginnerPrefs => ({ ...p, pending: true });
+
+  it('toggled off, page closed < 1 s later (sign-out / reload cancel the timer): the next load keeps it off and writes it', async () => {
+    vi.useFakeTimers();
+    let device: BeginnerPrefs = { on: true, seen: [] };
+    const save = (p: BeginnerPrefs) => { device = p; };
+    const s1 = startSync(user, device, save);
+    device = change({ on: false, seen: ['trainer'], chosen: true });
+    s1.push(device);
+    await vi.advanceTimersByTimeAsync(400);
+    s1.cancel();
+    expect(updateUser).not.toHaveBeenCalled();
+    // Load 2: the stored session still carries the old metadata (on: true).
+    startSync(user, device, save);
+    expect(device.on).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(updateUser).toHaveBeenLastCalledWith({ data: { [META_KEY]: { on: false, seen: ['trainer'] } } });
+  });
+
+  it('write failed (offline): the change stays pending and wins at the next load', async () => {
+    vi.useFakeTimers();
+    updateUser.mockResolvedValueOnce({ error: new Error('offline') });
+    let device: BeginnerPrefs = { on: true, seen: [] };
+    const save = (p: BeginnerPrefs) => { device = p; };
+    const synced = vi.fn();
+    const s1 = startSync(user, device, save, synced);
+    synced.mockClear();
+    device = change({ on: false, seen: [], chosen: true });
+    s1.push(device);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(updateUser).toHaveBeenCalledTimes(1);
+    expect(synced).not.toHaveBeenCalled(); // not confirmed: the device keeps `pending`
+    startSync(user, device, save);
+    expect(device.on).toBe(false);
+  });
+
+  it('a written change is confirmed (synced), so the device drops `pending`; flush() writes without the debounce', async () => {
+    vi.useFakeTimers();
+    const synced = vi.fn();
+    const s = startSync(user, { on: true, seen: [] }, () => {}, synced);
+    const p = change({ on: false, seen: [], chosen: true });
+    s.push(p);
+    s.flush(); // pagehide / visibilitychange hidden / sign-out
+    expect(updateUser).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(synced).toHaveBeenLastCalledWith(p);
+  });
+
+  it('a pending device copy equal to the account is confirmed at sign-in without a write', async () => {
+    vi.useFakeTimers();
+    const synced = vi.fn();
+    startSync(user, change({ on: true, seen: [], chosen: true }), () => {}, synced);
+    expect(synced).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('B-66 glossary-open store (drill clock pause, QA B-66 R-1 / T-2)', () => {
+  it('is true while the dialog or a term popover is open', () => {
+    expect(isGlossaryOpen()).toBe(false);
+    glossaryDialog.set({ open: true });
+    expect(isGlossaryOpen()).toBe(true);
+    glossaryDialog.set({ open: false });
+    termStore.set({ open: { key: 'k', id: 'accuracy', trigger: {} as HTMLElement, label: 'Accuracy' } });
+    expect(isGlossaryOpen()).toBe(true);
+    termStore.set({ open: null });
+    expect(isGlossaryOpen()).toBe(false);
   });
 });
 

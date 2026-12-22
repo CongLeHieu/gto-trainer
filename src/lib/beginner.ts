@@ -3,8 +3,11 @@
 
 export const INTRO_TABS = ['trainer', 'study', 'ranges', 'equity', 'pushfold', 'icm'] as const;
 export type IntroTab = (typeof INTRO_TABS)[number];
-/** `seen` = tabs whose intro was dismissed. */
-export interface BeginnerPrefs { on: boolean; seen: IntroTab[] }
+/**
+ * `seen` = tabs whose intro was dismissed. Device copy only: `chosen` = `on` was set by the user (a device default is
+ * never written to the account), `pending` = a user change the account has not confirmed yet (the device wins at sign-in).
+ */
+export interface BeginnerPrefs { on: boolean; seen: IntroTab[]; chosen?: boolean; pending?: boolean }
 
 /** Device copy (one per device, not per owner: the prefs are not private). */
 export const BEGINNER_KEY = 'gto.beginner';
@@ -24,12 +27,14 @@ export function readPrefs(raw: unknown): Partial<BeginnerPrefs> | null {
     try { raw = JSON.parse(raw); } catch { return null; }
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const { on, seen } = raw as Record<string, unknown>;
+  const { on, seen, chosen, pending } = raw as Record<string, unknown>;
   const out: Partial<BeginnerPrefs> = {};
   if (on !== undefined) {
     if (typeof on !== 'boolean') return null;
     out.on = on;
   }
+  if (chosen === true) out.chosen = true;
+  if (pending === true) out.pending = true;
   if (seen !== undefined) {
     if (!Array.isArray(seen) || seen.length > INTRO_TABS.length || new Set(seen).size !== seen.length
       || !seen.every((t) => (INTRO_TABS as readonly unknown[]).includes(t))) return null;
@@ -44,40 +49,21 @@ export const defaultOn = (keys: string[]): boolean => !keys.some((k) => k.starts
 /** Tabs of `lists` in INTRO_TABS order, each once. */
 const union = (...lists: (IntroTab[] | undefined)[]): IntroTab[] => INTRO_TABS.filter((t) => lists.some((l) => l?.includes(t)));
 
-/** `on`: account, else device, else `fresh`; `seen`: the union of both copies. */
+/**
+ * `on`: the device's own choice when it has unsynced changes (`pending`), else the account value, else the device's
+ * choice, else the device value / `fresh` (a default, not chosen); `seen`: the union of both copies. The account copy
+ * only holds chosen values (accountPrefs), so an account `on` counts as chosen.
+ */
 export function mergePrefs(device: Partial<BeginnerPrefs> | null, account: Partial<BeginnerPrefs> | null, fresh: boolean): BeginnerPrefs {
-  return { on: account?.on ?? device?.on ?? fresh, seen: union(device?.seen, account?.seen) };
+  const mine = device?.chosen ? device.on : undefined;
+  const on = device?.pending ? mine ?? account?.on : account?.on ?? mine;
+  const p: BeginnerPrefs = { on: on ?? device?.on ?? fresh, seen: union(device?.seen, account?.seen) };
+  if (on !== undefined) p.chosen = true;
+  if (device?.pending) p.pending = true;
+  return p;
 }
 
 /** Canonical JSON (fixed key and tab order), so equal prefs compare equal as strings. */
-export const serializePrefs = (p: Partial<BeginnerPrefs>): string => JSON.stringify({ on: !!p.on, seen: union(p.seen) });
+export const serializePrefs = (p: Partial<BeginnerPrefs>): string =>
+  JSON.stringify({ on: !!p.on, seen: union(p.seen), ...(p.chosen && { chosen: true }), ...(p.pending && { pending: true }) });
 
-/**
- * Account copy writer: `push(prefs)` writes them (debounced `delayMs`, fire-and-forget) unless they equal the last copy
- * known to be in the account (`known`). A failed write is ignored (the device copy still holds) and retried by the next
- * change.
- */
-export function accountSync(write: (p: BeginnerPrefs) => PromiseLike<{ error?: unknown } | void>, delayMs = 1000) {
-  let last: string | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const cancel = () => { clearTimeout(timer); timer = undefined; };
-  return {
-    /** The account copy as read at sign-in (null: none). */
-    known(p: Partial<BeginnerPrefs> | null) { cancel(); last = p ? serializePrefs(p) : null; },
-    push(p: BeginnerPrefs) {
-      const s = serializePrefs(p);
-      cancel();
-      if (s === last) return;
-      timer = setTimeout(() => {
-        timer = undefined;
-        const prev = last;
-        last = s;
-        const fail = () => { if (last === s) last = prev; };
-        try {
-          Promise.resolve(write(JSON.parse(s))).then((r) => { if (r && r.error) fail(); }, fail);
-        } catch { fail(); }
-      }, delayMs);
-    },
-    cancel,
-  };
-}

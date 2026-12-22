@@ -3,6 +3,7 @@ import type { User } from '@supabase/supabase-js';
 import { flushSync } from 'react-dom';
 import { supabase } from '../lib/db';
 import { useSettingsDialogOpen } from './TournamentSettings';
+import { flushBeginner } from './beginner';
 import { useDismiss } from './useDismiss';
 
 export function useUser() {
@@ -22,6 +23,7 @@ export function AuthBox({ user }: { user: User | null }) {
   const [msg, setMsg] = useState('');
   const signOut = async () => {
     try {
+      flushBeginner(); // an unsynced beginner-mode change is written first (supabase-js runs auth calls in order)
       const { error } = await supabase!.auth.signOut();
       if (error) setMsg(error.message);
     } catch (e) { setMsg((e as Error).message); }

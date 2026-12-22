@@ -3,10 +3,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GLOSSARY, GLOSSARY_GROUPS, glossaryEntry, searchGlossary } from '../src/lib/glossary';
-import {
-  accountSync, BEGINNER_KEY, BeginnerPrefs, defaultOn, INTRO_TABS, MAX_PREFS_BYTES, mergePrefs, readPrefs, serializePrefs,
-} from '../src/lib/beginner';
-import { GRADE_LIMITS } from '../src/lib/drill';
+import { BEGINNER_KEY, BeginnerPrefs, defaultOn, INTRO_TABS, MAX_PREFS_BYTES, mergePrefs, readPrefs, serializePrefs } from '../src/lib/beginner';
+import { accountPrefs, accountSync } from '../src/lib/beginnerAccount';
+import { GRADE_LIMITS, MIXED_FREQ, OPEN_SHOVE_MAX_BB } from '../src/lib/drill';
 
 const ROOT = join(__dirname, '..');
 const sentences = (s: string) => s.split(/[.!?](?:\s|$)/).filter((x) => x.trim()).length;
@@ -40,6 +39,16 @@ describe('B-66 glossary', () => {
     for (const g of ['Best', 'Correct', 'Inaccuracy', 'Mistake', 'Blunder']) expect(d).toContain(g);
   });
 
+  it('grades quotes the mixed-hand rule of gradeOf: MIXED_FREQ and the Inaccuracy limit (QA B-66 P-3)', () => {
+    expect(glossaryEntry('grades').def).toContain(`≥ ${MIXED_FREQ * 100}% số lần và mất dưới ${GRADE_LIMITS.inaccuracy}bb`);
+  });
+
+  it('push-fold quotes the open-shove depth the drill uses, OPEN_SHOVE_MAX_BB (QA B-66 P-1)', () => {
+    const d = glossaryEntry('push-fold').def;
+    expect(d).toContain(`${OPEN_SHOVE_MAX_BB}bb trở xuống`);
+    expect(d).not.toMatch(/Hợp lý khi stack khoảng 20bb/);
+  });
+
   it('risk premium example matches BF / (1 + BF)', () => {
     const d = glossaryEntry('risk-premium').def;
     const [, bf, need, prem] = d.match(/bubble factor ([\d.]+) → cần (\d+)% equity, tức risk premium (\d+)%/)!.map(Number);
@@ -60,6 +69,15 @@ describe('B-66 glossary', () => {
     expect(ids('zzz-no-match')).toEqual([]);
   });
 
+  it('search ignores dashes, slashes and similar punctuation (QA B-66 T-7)', () => {
+    const ids = (q: string) => searchGlossary(q).map((x) => x.id);
+    expect(ids('malmuth harville')).toContain('malmuth-harville');
+    expect(ids('push fold')).toContain('push-fold');
+    expect(ids('risk-premium')).toContain('risk-premium');
+    expect(ids('Malmuth–Harville')).toEqual(ids('malmuth harville'));
+    expect(ids('push/fold')).toEqual(ids('push fold'));
+  });
+
   it('an empty query returns every entry in group order', () => {
     expect(searchGlossary('')).toEqual([...GLOSSARY]);
     expect(searchGlossary('   ')).toEqual([...GLOSSARY]);
@@ -77,14 +95,14 @@ describe('B-66 <Term> usage in the sources', () => {
     expect(used.filter((id) => !ids.has(id as never))).toEqual([]);
   });
 
-  it('no <Term> inside <button>, <option> or <summary>', () => {
-    const bad = src.filter(([, s]) => /<(button|option|summary)\b[^>]*>(?:(?!<\/\1>)[\s\S])*<Term\b/.test(s)).map(([f]) => f);
+  it('no <Term> inside <button>, <option>, <summary> or <label> (QA B-66 R-6)', () => {
+    const bad = src.filter(([, s]) => /<(button|option|summary|label)\b[^>]*>(?:(?!<\/\1>)[\s\S])*<Term\b/.test(s)).map(([f]) => f);
     expect(bad).toEqual([]);
   });
 
   it('every §6 term is marked in its file', () => {
     const want: Record<string, string[]> = {
-      'DrillStatsLine.tsx': ['accuracy', 'grades', 'pool'], 'DrillFeedback.tsx': ['bb-equiv'],
+      'DrillStatsLine.tsx': ['accuracy', 'grades', 'pool', 'ev-loss', 'hard-hand'], 'DrillFeedback.tsx': ['bb-equiv'],
       'StudyTab.tsx': ['malmuth-harville', 'cover', 'exploitability', 'bb-equiv', 'bubble-factor', 'risk-premium'],
       'MultiPushFold.tsx': ['cover', 'exploitability', 'p-fold-to', 'malmuth-harville'],
       'IcmTab.tsx': ['malmuth-harville', 'pool', 'bubble-factor', 'fgs'], 'PreflopStudy.tsx': ['exploitability'], 'SolverTab.tsx': ['effective-stack'],
@@ -119,10 +137,26 @@ describe('B-66 beginner prefs', () => {
   });
 
   it('mergePrefs: account on first, union of seen in tab order', () => {
-    expect(mergePrefs({ on: true, seen: ['icm'] }, { on: false, seen: ['trainer', 'icm'] }, true)).toEqual({ on: false, seen: ['trainer', 'icm'] });
+    expect(mergePrefs({ on: true, seen: ['icm'] }, { on: false, seen: ['trainer', 'icm'] }, true)).toEqual({ on: false, seen: ['trainer', 'icm'], chosen: true });
     expect(mergePrefs({ on: false, seen: [] }, { seen: ['study'] }, true)).toEqual({ on: false, seen: ['study'] });
+    expect(mergePrefs({ on: false, seen: [], chosen: true }, { seen: ['study'] }, true)).toEqual({ on: false, seen: ['study'], chosen: true });
     expect(mergePrefs(null, null, true)).toEqual({ on: true, seen: [] });
     expect(mergePrefs(null, null, false)).toEqual({ on: false, seen: [] });
+  });
+
+  it('mergePrefs: a device change not yet in the account (pending) wins over the account `on` (QA B-66 R-2)', () => {
+    expect(mergePrefs({ on: false, seen: [], chosen: true, pending: true }, { on: true, seen: ['icm'] }, true))
+      .toEqual({ on: false, seen: ['icm'], chosen: true, pending: true });
+    // Pending without an own choice of `on` (a dismissed intro): the account `on` still applies.
+    expect(mergePrefs({ on: true, seen: ['study'], pending: true }, { on: false }, true)).toEqual({ on: false, seen: ['study'], chosen: true, pending: true });
+  });
+
+  it('chosen / pending survive the device copy; the account copy holds `on` only when chosen (QA B-66 R-5)', () => {
+    const p: BeginnerPrefs = { on: false, seen: ['icm'], chosen: true, pending: true };
+    expect(readPrefs(serializePrefs(p))).toEqual(p);
+    expect(readPrefs(serializePrefs({ on: true, seen: [] }))).toEqual({ on: true, seen: [] });
+    expect(accountPrefs({ on: true, seen: ['icm', 'trainer'] })).toEqual({ seen: ['trainer', 'icm'] });
+    expect(accountPrefs(p)).toEqual({ on: false, seen: ['icm'] });
   });
 
   it('serialized prefs fit the metadata budget', () => {
@@ -138,20 +172,20 @@ describe('B-66 account sync (AC 4, fake updateUser)', () => {
 
   it('writes a change once, debounced, and skips the copy already in the account', async () => {
     vi.useFakeTimers();
-    const write = vi.fn(async (_p: BeginnerPrefs) => ({ error: null }));
-    const s = accountSync(write, 1000);
+    const write = vi.fn(async (_p: Partial<BeginnerPrefs>) => ({ error: null }));
+    const s = accountSync(write, undefined, 1000);
     s.known({ on: true, seen: ['trainer'] });
-    s.push({ on: true, seen: ['trainer'] }); // same as the account: nothing to write
+    s.push({ on: true, seen: ['trainer'], chosen: true }); // same as the account: nothing to write
     await vi.advanceTimersByTimeAsync(1500);
     expect(write).not.toHaveBeenCalled();
-    s.push({ on: false, seen: ['trainer'] });
-    s.push({ on: false, seen: ['trainer', 'icm'] });
+    s.push({ on: false, seen: ['trainer'], chosen: true });
+    s.push({ on: false, seen: ['trainer', 'icm'], chosen: true });
     await vi.advanceTimersByTimeAsync(999);
     expect(write).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(write).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenLastCalledWith({ on: false, seen: ['trainer', 'icm'] });
-    s.push({ on: false, seen: ['icm', 'trainer'] }); // equal to what was written
+    s.push({ on: false, seen: ['icm', 'trainer'], chosen: true }); // equal to what was written
     await vi.advanceTimersByTimeAsync(1500);
     expect(write).toHaveBeenCalledTimes(1);
   });
@@ -159,7 +193,7 @@ describe('B-66 account sync (AC 4, fake updateUser)', () => {
   it('a failed write (rejected or {error}) is ignored and retried by the next push', async () => {
     vi.useFakeTimers();
     const write = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ error: new Error('401') }).mockResolvedValue({ error: null });
-    const s = accountSync(write, 1000);
+    const s = accountSync(write, undefined, 1000);
     s.known(null);
     const p: BeginnerPrefs = { on: true, seen: [] };
     s.push(p);
@@ -173,17 +207,23 @@ describe('B-66 account sync (AC 4, fake updateUser)', () => {
     expect(write).toHaveBeenCalledTimes(3);
   });
 
-  it('sign-in on a new device: the account copy wins and is not written back', async () => {
+  it('ok() runs once the account holds the copy (written, or already there); flush() writes now', async () => {
     vi.useFakeTimers();
     const write = vi.fn(async () => ({}));
-    const s = accountSync(write, 1000);
-    const account = readPrefs({ on: false, seen: ['study'] });
-    const device = mergePrefs(null, null, defaultOn([])); // fresh device: on, nothing seen
-    s.known(account);
-    const merged = mergePrefs(device, account, device.on);
-    expect(merged).toEqual({ on: false, seen: ['study'] });
-    s.push(merged);
-    await vi.advanceTimersByTimeAsync(2000);
+    const ok = vi.fn();
+    const s = accountSync(write, ok, 1000);
+    s.known({ seen: ['icm'] });
+    const same: BeginnerPrefs = { on: true, seen: ['icm'], pending: true }; // `on` not chosen: the account copy is {seen}
+    s.push(same);
     expect(write).not.toHaveBeenCalled();
+    expect(ok).toHaveBeenLastCalledWith(same);
+    const off: BeginnerPrefs = { on: false, seen: ['icm'], chosen: true, pending: true };
+    s.push(off);
+    s.flush(); // page hidden / sign-out: no wait for the debounce
+    expect(write).toHaveBeenCalledWith({ on: false, seen: ['icm'] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ok).toHaveBeenLastCalledWith(off);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(write).toHaveBeenCalledTimes(1);
   });
 });
