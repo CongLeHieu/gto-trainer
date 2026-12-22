@@ -10,6 +10,7 @@ import { useBeginnerSync } from './components/beginner';
 import { GlossaryButton, TabIntro } from './components/TabIntro';
 import { TermPopover } from './components/Term';
 import type { IntroTab } from './lib/beginner';
+import { BrandLogo } from './components/BrandLogo';
 
 // Tabs that are not needed on first load are separate chunks (a failed load is retried by "Thử lại").
 const IcmTab = lazyRetry(() => import('./components/IcmTab').then((m) => ({ default: m.IcmTab })));
@@ -49,7 +50,7 @@ export default function App() {
           {/* Skip link (UX-1 B-54): first focusable element; focuses <main id="main" tabIndex={-1}> without touching the URL hash (auth tokens). */}
           <a className="skip-link sr-only" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Bỏ qua tới nội dung</a>
           <header>
-            <h1>♠ GTO Trainer</h1>
+            <h1 className="brand"><BrandLogo />Nước Chuẩn</h1>
             <nav aria-label="Mục chính" ref={navRef}>
               {TABS.map((t) => (
                 <button key={t} className={t === tab ? 'active' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => setTab(t)}>{t}</button>

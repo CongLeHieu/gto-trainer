@@ -93,7 +93,7 @@ async function desktop(browser) {
   rec('B-70: tab names, order, aria-current, nav[aria-label="Mục chính"] unchanged',
     (await page.locator('nav[aria-label="Mục chính"] button').allTextContents()).join('|') === TABS.join('|')
       && (await page.locator('nav[aria-label="Mục chính"] [aria-current="page"]').textContent()) === 'Trainer');
-  rec('B-70: brand "♠ GTO Trainer" kept as text', (await page.locator('header h1').textContent()) === '♠ GTO Trainer');
+  rec('B-70: brand "Nước Chuẩn" kept as text', (await page.locator('header h1').textContent()) === 'Nước Chuẩn');
   // Settings chip (AC 22): full summarize() text as textContent, title = full text.
   const chip = page.locator('button.settings-btn');
   const chipText = (await chip.textContent()).replace(/^⚙\s*/, '');

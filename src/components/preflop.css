@@ -2,7 +2,7 @@
 .pfs-results .pf-title { margin: 4px 0 8px; }
 /* B-43: grid vs on-demand badge — neutral (not "better", only faster); a fixed width so the title does not shift when
    its text changes (QA P3-1b T-7). */
-.pf-source { display: inline-block; box-sizing: border-box; width: 10.5em; white-space: nowrap; text-align: center; margin-left: 4px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 2px; background: #26303b; color: #c4cfda; border: 1px solid #6d7c8c; cursor: help; }
+.pf-source { display: inline-block; box-sizing: border-box; width: 10.5em; white-space: nowrap; text-align: center; margin-left: 4px; padding: 1px 7px; border-radius: 9px; font-size: 12px; font-weight: 600; vertical-align: 2px; background: var(--cell); color: var(--muted); border: 1px solid var(--border-input); cursor: help; }
 .pf-gridnote { color: #e0b040; margin: 4px 0; }
 .pf-other { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pf-other input { width: 4.5em; }
