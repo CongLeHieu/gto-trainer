@@ -405,6 +405,13 @@ export interface HeroPreflopSpot {
   /** For a raise: hero's total preflop commitment after it, in bb. */
   toBb: number | null;
   allIn: boolean;
+  /** Start-of-hand stacks (bb) of every player dealt in, in action order (handPositions), and hero's index there. */
+  stacksBb: number[];
+  heroIndex: number;
+  /** The first raiser before this decision (index in stacksBb), his raise-to (bb) and whether it was all-in; null when unopened. */
+  opener: { index: number; toBb: number; allIn: boolean } | null;
+  /** Calls of a raise (cold calls) before this decision. */
+  callsBefore: number;
 }
 
 /** Hero's voluntary preflop decisions (blinds and antes are not decisions). Empty when the hero is unknown. */
@@ -422,6 +429,11 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
   let level = 0; // largest preflop commitment so far
   let raises = 0;
   let limps = 0;
+  let calls = 0;
+  let opener: HeroPreflopSpot['opener'] = null;
+  const order = [...pos.keys()];
+  const stacksBb = order.map((p) => (startStack.get(p) ?? 0) / bb);
+  const heroIndex = order.indexOf(hero);
   const out: HeroPreflopSpot[] = [];
   for (const a of hand.actions) {
     if (a.street !== 'preflop') break;
@@ -438,6 +450,7 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
         toCallBb: Math.min(heroLeft, Math.max(0, Math.max(level, bb) - prev)) / bb, potBb: live / bb,
         action: a.type === 'bet' ? 'raise' : (a.type as HeroPreflopSpot['action']),
         toBb: a.type === 'raise' || a.type === 'bet' ? (prev + a.amount) / bb : null, allIn: a.allIn,
+        stacksBb, heroIndex, opener, callsBefore: calls,
       });
     }
     if (a.player === hero) heroLeft -= a.amount;
@@ -448,8 +461,13 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
     }
     const now = prev + a.amount;
     committed.set(a.player, now);
-    if (a.type === 'raise' || a.type === 'bet') raises++;
-    else if (a.type === 'call' && raises === 0) limps++;
+    if (a.type === 'raise' || a.type === 'bet') {
+      if (!raises) opener = { index: order.indexOf(a.player), toBb: now / bb, allIn: a.allIn };
+      raises++;
+    } else if (a.type === 'call') {
+      if (raises === 0) limps++;
+      else calls++;
+    }
     level = Math.max(level, now);
   }
   return out;

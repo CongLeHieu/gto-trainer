@@ -57,6 +57,7 @@ Evaluator, equity, range editor, trainer, HU push/fold Nash, Supabase auth + per
 - Drills for every node.
 
 ### Phase 4 — Postflop solver (Rust/WASM) + postflop study
+Status: P4-0 prototype (heads-up river DCFR in Rust/WASM, lab page `/?lab=postflop`), see `docs/POSTFLOP.md`.
 - CFR+ with suit isomorphism, exploitability metric, ICM terminal payoffs.
 - Validated on Kuhn/Leduc and known river spots.
 - Study: pick preflop node + board → strategy per action, EV, equity, hand-category filters, board texture reports.
