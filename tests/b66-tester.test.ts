@@ -224,7 +224,7 @@ describe('B-66 glossary completeness and search', () => {
 
 describe('B-66 tab intro copy (TabIntro.tsx)', () => {
   const src = readFileSync(join(ROOT, 'src/components/TabIntro.tsx'), 'utf8');
-  const intros = Object.fromEntries([...src.matchAll(/^ {2}([a-z]+): <>(.*)<\/>,$/gm)].map((m) => [m[1], m[2].replace(/<[^>]*>/g, '').replace(/[<>]/g, '')]));
+  const intros = Object.fromEntries([...src.matchAll(/^ {2}([a-z]+): <>(.*)<\/>,$/gm)].map((m) => [m[1], m[2].split(/<[^>]*>/).join('')]));
 
   it('one intro per tab', () => {
     expect(Object.keys(intros).sort()).toEqual([...INTRO_TABS].sort());
