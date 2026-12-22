@@ -7,7 +7,7 @@ import { fieldSpot } from '../src/lib/drillField';
 import { icm, icmPartEquity, icmSortedEquity } from '../src/lib/icm';
 import { icmPoolSize, POOL_MIN_STATES } from '../src/lib/icmPool';
 import {
-  icmBudget, icmEvalSorted, icmOutcomes, icmWorkStates, listScheduleMakespan, payoffs, poolOrder, solveMultiPushFold, stackKey,
+  icmBudget, icmOutcomes, icmWorkStates, listScheduleMakespan, payoffs, poolOrder, solveMultiPushFold, stackKey,
 } from '../src/lib/pushfoldMulti';
 import { STUDY_SOLVE } from '../src/lib/study';
 import { sitePreset, withFieldSize } from '../src/lib/tournament';
@@ -32,7 +32,7 @@ describe('ICM payoff table in 3 parts = inline solve', () => {
     let approx = false;
     for (const part of parts) {
       for (const f of part) {
-        const r = icmEvalSorted(g, f, budget);
+        const r = icmSortedEquity(f, g.payouts!, g.field, budget);
         approx ||= r.approx;
         table.set(stackKey(f), r.eq);
       }

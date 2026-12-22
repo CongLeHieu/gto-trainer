@@ -31,7 +31,7 @@ import { compute, ComputeOptions, ComputeRequest, computeSecond, pageCores } fro
 import { saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
   DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
-  isGood, modeLabel, playWord, satelliteScenario, spotStageLabel,
+  isGood, modeLabel, playWord, sameNode, satelliteScenario, spotStageLabel,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
@@ -41,7 +41,7 @@ import type { ReplayItem } from '../lib/drillReport';
 import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
 import { scoreModes } from '../lib/drillTimebank';
 import { dealWeighted } from '../lib/trainer';
-import { effectiveStack, StudyNode } from '../lib/study';
+import { effectiveStack } from '../lib/study';
 import { anteLabel, paidCount, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
@@ -176,7 +176,6 @@ function settle(run: ReplayRun, item: ReplayItem, good?: boolean) {
 }
 
 
-const sameNode = (a: StudyNode, b: StudyNode) => a.action === b.action && a.hero === b.hero && a.opener === b.opener;
 /** A solved spot: the worker's report with the spot's unit inputs (drillUnits.ts), attached once here. */
 const solved = (spot: DrillSpot, r: DrillSolution[number], replay?: ReplayItem): Solved => ({ spot, r: withSpotUnits(r, spot), ...(replay ? { replay } : {}) });
 

@@ -26,7 +26,7 @@ import {
 import { hasSeatStacks } from '../lib/pushfoldMulti';
 import {
   defaultLevelState, DEMOTE_GOOD, DEMOTE_MIN_N, DEMOTE_TIMEOUT_MIN_N, DEMOTE_TIMEOUT_PCT, DrillLevel, DrillModes, levelBanner, LEVELS, LEVEL_WINDOW,
-  LevelChange, levelConfigErrors, levelDesc, levelEvent, levelKey, levelLabel, LEVEL_NAME, LEVEL_POLICY, LevelState, MAX_LEVEL, parseLevelState, PROMOTE_ACC, PROMOTE_FOLLOW, PROMOTE_GOOD,
+  LevelChange, levelConfigErrors, levelDesc, levelEvent, levelKey, levelLabel, LEVEL_POLICY, LevelState, MAX_LEVEL, parseLevelState, PROMOTE_ACC, PROMOTE_FOLLOW, PROMOTE_GOOD,
   PROMOTE_HARD_GOOD, PROMOTE_HARD_MIN_N, PROMOTE_MEDIAN_MS, PROMOTE_MIN_N, PROMOTE_MIXED_MIN_N, windowStats,
 } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
@@ -381,6 +381,8 @@ function LevelPicker({ state, nodes, locked, settings }: { state: LevelState; no
 }
 
 /** `summary`: table mode's summary text (planInfo), null for a random table. */
+const LEVEL_VALUE = 'theo cấp độ';
+
 function ConfigPanel({ draft, errors, settings, level, summary }: {
   draft: DrillConfig; errors: string[]; settings: TournamentSettings; level: DrillLevel | null; summary: string | null;
 }) {
@@ -403,11 +405,10 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   const sat = satelliteScenario(settings, draft) && !drillPko(draft); // PKO turns the drill event into a PKO one
   // B-59: a level decides the stage, the stacks, the EV model and PKO (LEVEL_POLICY): those controls are disabled.
   const locked = level !== null;
-  const LEVEL_VALUE = 'theo cấp độ';
   return (
     <details className="dr-config">
       {summary !== null || locked ? (
-        <summary className="small">Cấu hình: {summary ?? `theo ${LEVEL_NAME[level!]}`}{errors.length ? ' (chưa hợp lệ)' : ''}</summary>
+        <summary className="small">Cấu hình: {summary ?? `theo ${levelLabel(level!)}`}{errors.length ? ' (chưa hợp lệ)' : ''}</summary>
       ) : (
       <summary className="small">
         {/* The stage note is shown once: here while closed, next to Giai đoạn while open (CSS). */}
@@ -507,7 +508,7 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       {!locked && draft.pko && draft.stacks === 'equal' && <p className="muted small">PKO chỉ dùng với stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên hiệu ứng bounty bị phóng đại.</p>}
       </>}
       <div className="row">
-        <label htmlFor="dr-hard">Tay khó (sát ngưỡng EV / biên range): <b>{level === null ? `${Math.round(draft.hardShare * 100)}%` : 'theo cấp độ'}</b></label>
+        <label htmlFor="dr-hard">Tay khó (sát ngưỡng EV / biên range): <b>{level === null ? `${Math.round(draft.hardShare * 100)}%` : LEVEL_VALUE}</b></label>
         <input id="dr-hard" type="range" min={0} max={1} step={0.1} value={draft.hardShare} disabled={level !== null} onChange={(e) => set({ hardShare: +e.target.value })} />
       </div>
       <LazySlot><ModesRow level={level} /></LazySlot>

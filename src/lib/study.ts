@@ -278,9 +278,6 @@ export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'> & 
   return out;
 }
 
-// The sub-game plan, re-exported for the drill tests and tools.
-export { drillSolvePlan };
-
 /** A worker solve (the cached multiSolve) with its time and cache flag. */
 type WorkerSolve = Promise<{ res: MultiPushFoldResult; ms: number; cached: boolean }>;
 

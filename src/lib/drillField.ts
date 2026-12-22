@@ -8,8 +8,9 @@
 // ≤ 20bb are drilled (pushFoldNodeOk).
 import {
   bountyMean, DrillConfig, DrillNodeType, DrillSpot, drawBounties, drawPlayersLeft, drillPko, drillSeats, MIN_BB, nodesOf, normal, pick,
-  PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, shuffle, spotFromStacks, toSeatOrder,
+  PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, sameNode, shuffle, spotFromStacks, toSeatOrder,
 } from './drill';
+import { clamp } from './num';
 import { MAX_STACK_BB } from './pushfoldMulti';
 import type { StudyNode } from './study';
 import type { TournamentSettings } from './tournament';
@@ -30,7 +31,7 @@ export function drawFieldStacks(n: number, avg: number, rand: () => number, lo =
 export const fieldMax = (A: number): number => Math.min(MAX_STACK_BB, 3 * A);
 
 /** A stack uniform in [lo, hi] on 0.5bb steps (clamped to the range). */
-const heroStack = ([lo, hi]: readonly [number, number], rand: () => number): number => Math.min(hi, Math.max(lo, roundTo(lo + rand() * (hi - lo), 0.5)));
+const heroStack = ([lo, hi]: readonly [number, number], rand: () => number): number => clamp(roundTo(lo + rand() * (hi - lo), 0.5), lo, hi);
 
 /** Redraws per table before the fallback (hero open at the BTN). */
 const FIELD_TRIES = 50;
@@ -72,8 +73,6 @@ export function fieldDraw(
   }
   throw new Error('fieldDraw: unreachable');
 }
-
-const sameNode = (a: StudyNode, b: StudyNode) => a.action === b.action && a.hero === b.hero && a.opener === b.opener;
 
 /**
  * Candidates of a realistic table: the designated node first, then the hero's other nodes, then every other node whose

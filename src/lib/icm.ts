@@ -642,7 +642,7 @@ export function icm(stacks: number[], payouts: number[], others?: Field, opts: I
  * ICM equity of one sorted final-stack multiset of a push/fold solve (busted = 0, ascending; DRILL-1 B-22): busted
  * players share the payouts of the places they take, the others get their icm() equity within the state budget.
  * `approx`: the evaluation merged players (not exact). The push/fold solver's payoff table (pushfoldMulti.ts
- * icmEvalSorted) and the ICM helper workers (icmWorker.ts) both call this, so a split table is bit-identical.
+ * icmUtilities) and the ICM helper workers (icmWorker.ts) both call this, so a split table is bit-identical.
  */
 export function icmSortedEquity(sorted: readonly number[], payouts: readonly number[], field: Field | undefined, budget: number | undefined): { eq: number[]; approx: boolean } {
   const n = sorted.length;

@@ -1,7 +1,7 @@
 // Level policy at run time (B-59 / B-32): the config of each spot a level generates and the filter of solved spots
 // after a level change. Only the drill run uses them, so they stay in the lazy DrillRun chunk (not DrillTab, which has
 // the policy table and the config checks: drillLevel.ts). Pure module.
-import { DrillConfig, DrillSpot, pick } from './drill';
+import { DrillConfig, DrillSpot, isFtBubble, pick } from './drill';
 import { DrillLevel, LEVEL_POLICY, levelStages, stageConfig } from './drillLevel';
 import type { StudyNode } from './study';
 import type { TournamentSettings } from './tournament';
@@ -29,7 +29,7 @@ export function policyAllows(
 ): boolean {
   if (level === null || s.replay || s.spot.table) return true;
   const p = LEVEL_POLICY[level];
-  const ftBubble = s.spot.stage === 'finalTable' && s.spot.settings.playersLeft > s.r.stacks.length;
+  const ftBubble = isFtBubble(s.spot.stage, s.spot.settings.playersLeft, s.r.stacks.length);
   const stageOk = p.stages.some((x) => x.stage === s.spot.stage && !!x.ftBubble === ftBubble)
     || (s.spot.sat !== undefined && level >= 2 && s.spot.stage === 'bubble');
   if (!stageOk) return false;

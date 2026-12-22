@@ -187,9 +187,15 @@ export const drillPko = (c: Pick<DrillConfig, 'pko' | 'stacks'>): boolean => c.p
 export const modeLabel = (mode: PfMode, stage: string, bounty = false): string =>
   mode === 'icm' ? (bounty ? 'ICM + PKO' : stage === 'mid' ? 'ICM (gần chipEV)' : 'ICM') : 'chipEV';
 
+/** Same drill node (action, hero, opener). */
+export const sameNode = (a: StudyNode, b: StudyNode): boolean => a.action === b.action && a.hero === b.hero && a.opener === b.opener;
+
+/** A final-table stage with more players left than seats: the final-table bubble (label and level policy). */
+export const isFtBubble = (stage: DrillStage, playersLeft: number, seats: number): boolean => stage === 'finalTable' && playersLeft > seats;
+
 /** Stage label of a random-table spot: the final-table bubble (more players left than seats) is "Bubble bàn cuối". */
 export function spotStageLabel(spot: Pick<DrillSpot, 'stage' | 'settings' | 'game'>): string {
-  return spot.stage === 'finalTable' && spot.settings.playersLeft > spot.game.stacks.length ? 'Bubble bàn cuối' : DRILL_STAGE_LABELS[spot.stage];
+  return isFtBubble(spot.stage, spot.settings.playersLeft, spot.game.stacks.length) ? 'Bubble bàn cuối' : DRILL_STAGE_LABELS[spot.stage];
 }
 
 // ---------------------------------------------------------------------------------------------

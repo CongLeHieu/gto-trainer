@@ -31,7 +31,7 @@ let second: ReturnType<typeof createWorkerClient<Req>> | null = null;
  */
 export function computeSecond<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
   second ??= createWorkerClient<Req>(spawnWorker);
-  return second.request<T>({ ...req, cores: pageCores() }, opts);
+  return second.request<T>({ ...req, cores: 0 }, opts); // no ICM helper pool next to the first worker's
 }
 
 export type ComputeOutcome<T> = { result: T; error?: undefined } | { result?: undefined; error: string };

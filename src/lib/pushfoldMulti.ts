@@ -66,7 +66,7 @@ export interface MultiGame {
 
 /** A precomputed ICM payoff table (DRILL-1 B-22: computed in parallel by the worker's ICM pool, icmPool.ts). */
 export interface IcmTable {
-  /** Equity per sorted final-stack multiset (stackKey of icmOutcomes' lists → icmEvalSorted's eq). */
+  /** Equity per sorted final-stack multiset (stackKey of icmOutcomes' lists → icmSortedEquity's eq). */
   table: Map<string, number[]>;
   /** Some evaluation was approximate (merged). */
   approx: boolean;
@@ -84,7 +84,7 @@ export interface MultiSolveOptions {
   /** Also return the EV of every action against the final strategies (`evs`; Study view, B-5). */
   evs?: boolean;
   /**
-   * ICM: the payoff table of every outcome (icmOutcomes keys), computed elsewhere with icmEvalSorted at icmBudget (same
+   * ICM: the payoff table of every outcome (icmOutcomes keys), computed elsewhere with icmSortedEquity at icmBudget (same
    * values, so the solve is identical); the solve then makes no ICM evaluation of its own.
    */
   icm?: IcmTable;
@@ -219,18 +219,11 @@ export type { MatrixTables, TieEquityMatrix, TieMatrixData };
 interface IcmCtx { cache: Map<string, number[]>; approx: boolean; budget?: number }
 
 const newIcmCtx = (g: MultiGame, pre?: IcmTable): IcmCtx => ({
-  cache: pre ? new Map(pre.table) : new Map(), approx: pre?.approx ?? false, budget: g.mode === 'icm' ? icmStateCap(g) : undefined,
+  cache: pre ? new Map(pre.table) : new Map(), approx: pre?.approx ?? false, budget: g.mode === 'icm' ? icmBudget(g) : undefined,
 });
 
 /** Cache key of a sorted stack multiset (busted = 0). */
 export const stackKey = (sorted: readonly number[]) => sorted.map((x) => x.toFixed(9)).join(',');
-
-/**
- * ICM equity of a sorted final-stack multiset (busted = 0; the cache-miss body of icmUtilities): busted players get the
- * average payout of the places they take. `budget`: icmBudget(g).
- */
-export const icmEvalSorted = (g: Pick<MultiGame, 'payouts' | 'field'>, sorted: readonly number[], budget: number | undefined): { eq: number[]; approx: boolean } =>
-  icmSortedEquity(sorted, g.payouts!, g.field, budget);
 
 /** ICM equity per table player (busted players: average payout of the places they take), cached by stack multiset. */
 function icmUtilities(g: MultiGame, final: number[], ctx: IcmCtx): number[] {
@@ -240,7 +233,7 @@ function icmUtilities(g: MultiGame, final: number[], ctx: IcmCtx): number[] {
   const key = stackKey(sorted);
   let eqSorted = ctx.cache.get(key);
   if (!eqSorted) {
-    const r = icmEvalSorted(g, sorted, ctx.budget);
+    const r = icmSortedEquity(sorted, g.payouts!, g.field, ctx.budget);
     if (r.approx) ctx.approx = true;
     eqSorted = r.eq;
     ctx.cache.set(key, eqSorted);
@@ -720,9 +713,7 @@ function icmEvaluations(g: MultiGame): number {
 }
 
 /** ICM DP states allowed per payoff evaluation of this game: the work budget shared by its distinct evaluations. */
-const icmStateCap = (g: MultiGame): number => Math.min(SOLVER_STATE_BUDGET, SOLVER_WORK_BUDGET / Math.max(1, icmEvaluations(g)));
-/** The ICM state budget of one payoff evaluation of this game (icmEvalSorted's `budget`; DRILL-1 B-22). */
-export const icmBudget = icmStateCap;
+export const icmBudget = (g: MultiGame): number => Math.min(SOLVER_STATE_BUDGET, SOLVER_WORK_BUDGET / Math.max(1, icmEvaluations(g)));
 
 /** Alive players (stack > 0) of a sorted outcome. */
 const aliveOf = (sorted: readonly number[]): number => sorted.reduce((a, x) => a + (x > 0 ? 1 : 0), 0);
@@ -870,7 +861,7 @@ export function gameFromSettings(s: TournamentSettings, choice: PfChoice): Setti
     else {
       others = s.playersLeft - n;
       const raw = others > 0 ? realisticField(others, s.avgStackBb) : [];
-      const field = raw.length ? solverField(raw, n, game.payouts.length, icmStateCap(game)) : [];
+      const field = raw.length ? solverField(raw, n, game.payouts.length, icmBudget(game)) : [];
       game.field = field;
       groups = field.length;
       realistic = raw.length;
