@@ -11,6 +11,7 @@ import { effectiveChoice, gameFromSettings, gameKey, hasSeatStacks, PfChoice, Se
 import { anteLabel, hasBounty, seatedNote } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { MultiPushFoldSolution } from '../lib/worker';
+import { Term } from './Term';
 
 const MAX_UNIFORM = 20;
 const WARN_STACK = 20;
@@ -127,7 +128,7 @@ export function MultiPushFold() {
         {seated && <p className="warn small">{seated}</p>}
         {bountyEvent && uniform && <p className="muted small">{PKO_SEATS_NOTE}</p>}
         {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack TB ở bàn')}</p>}
-        {shortWarn && <p className="warn small">Bounty TB lớn hơn stack ngắn nhất ({fmtBb(minStack)}bb): mọi ghế cover được ghế đó sẽ shove / call rất rộng khi đụng nó — thực tế trong PKO, nhưng đừng áp range đó cho cả bàn.</p>}
+        {shortWarn && <p className="warn small">Bounty TB lớn hơn stack ngắn nhất ({fmtBb(minStack)}bb): mọi ghế <Term id="cover">cover</Term> được ghế đó sẽ shove / call rất rộng khi đụng nó — thực tế trong PKO, nhưng đừng áp range đó cho cả bàn.</p>}
         {maxStack > WARN_STACK && <p className="warn small">Cảnh báo: có stack trên {WARN_STACK}bb — push/fold thuần bỏ lỡ nhiều EV so với min-raise / limp.</p>}
         {sg.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
@@ -166,7 +167,7 @@ const Results = memo(function Results({ solved, stale, opener, caller }: Results
       <p className="small pf-summary">
         {res.mode === 'icm' ? 'ICM' : 'chipEV'}{sg.game.bounty ? ' + bounty' : ''}, {n} người, 1 người call (đơn giản hoá)
         {choice.stackSource === 'uniform' ? `, mỗi người ${fmtBb(choice.uniformBb)}bb` : ', stack theo thiết lập giải'}.
-        {' '}Exploitability: <b>{worst.toFixed(4)} {bb}/ván</b> (mục tiêu ≤ {res.target} {bb} ở mỗi vị trí mở, mỗi lần được fold tới; tệ nhất: {res.labels[worstAt]};{' '}
+        {' '}<Term id="exploitability">Exploitability</Term>: <b>{worst.toFixed(4)} {bb}/ván</b> (mục tiêu ≤ {res.target} {bb} ở mỗi vị trí mở, mỗi lần được fold tới; tệ nhất: {res.labels[worstAt]};{' '}
         {res.converged ? 'đã đạt' : 'CHƯA đạt — dừng ở giới hạn vòng lặp'}). Tổng cộng mọi vị trí (theo xác suất được fold tới): {res.exploitability.toFixed(4)} {bb}/ván.
         {' '}{res.iterations.reduce((a, b) => a + b, 0).toLocaleString('vi-VN')} vòng CFR+, {Math.round(res.ms)} ms{res.cached ? ' (cache)' : ''}.
         {res.icmApprox && ' Field đã đơn giản hoá: khi tính ICM, một số người ở bàn được gộp vào nhóm stack gần nhất của field để giải kịp — xấp xỉ.'}
@@ -176,7 +177,7 @@ const Results = memo(function Results({ solved, stale, opener, caller }: Results
           <thead>
             <tr>
               <th>Vị trí</th><th>Ghế</th><th className="numc">Stack</th><th className="numc">Shove %</th>
-              <th className="numc">P(được fold tới)</th><th className="numc">BB call % vs vị trí này</th>
+              <th className="numc"><Term id="p-fold-to">P(được fold tới)</Term></th><th className="numc">BB call % vs vị trí này</th>
             </tr>
           </thead>
           <tbody>
@@ -229,7 +230,7 @@ function Assumptions() {
         <li>Chỉ có shove hoặc fold (không min-raise, không limp). Tối đa MỘT người call: người call đầu tiên kết thúc hành động, những người sau fold. Thực tế có overcall / isolate, nên range call ở đây hơi rộng và shove vào nhiều người hơi rộng.</li>
         <li>Equity all-in lấy từ ma trận 169×169 tính trước (Monte Carlo), có card removal giữa người shove và người call (cả khi tính EV call lẫn EV fold); bỏ qua card removal của những người đã fold. Hoà (chia pot) là một kết quả riêng: không ai bị loại, không ai nhận bounty.</li>
         <li>SB 0.5bb, BB 1bb; ante (BB ante do BB trả, hoặc ante cổ điển mỗi người) là tiền chết trong pot. Stack khác nhau: chỉ tranh phần stack hiệu dụng, phần dư (kể cả phần blind lớn hơn stack hiệu dụng) trả lại. Người đã all-in bằng blind (hoặc blind đã đủ cho stack người shove) không có lựa chọn: bắt buộc call.</li>
-        <li>chipEV: tối đa hoá số chip. ICM: Malmuth–Harville trên stack sau ván (gồm cả người ngoài bàn theo phân bố stack “thực tế” quanh stack TB của thiết lập giải), không FGS — kết quả ICM tính bằng % prize pool, exploitability quy đổi ra bb theo giá trị chip trung bình ở bàn. Bubble: ICM làm range call chặt hơn nhiều; range shove ở vị trí cuối có thể rộng hơn vì người call chặt lại.</li>
+        <li>chipEV: tối đa hoá số chip. ICM: <Term id="malmuth-harville">Malmuth–Harville</Term> trên stack sau ván (gồm cả người ngoài bàn theo phân bố stack “thực tế” quanh stack TB của thiết lập giải), không FGS — kết quả ICM tính bằng % prize pool, exploitability quy đổi ra bb theo giá trị chip trung bình ở bàn. Bubble: ICM làm range call chặt hơn nhiều; range shove ở vị trí cuối có thể rộng hơn vì người call chặt lại.</li>
         <li>PKO/KO: khi người thắng cover và loại người thua, cộng phần bounty nhận ngay bằng tiền + 50% phần cộng vào bounty trên đầu mình (phần này chỉ nhận về sau, khi có người loại mình hoặc mình thắng giải). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ (ước lượng; nhập bounty từng ghế trong Thiết lập giải). Chỉ tính bounty khi có stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên bounty bị phóng đại. chipEV quy đổi 1 buy-in = tổng chip đang chơi / prize pool.</li>
         <li>Giải bằng CFR+ (regret matching) theo từng vị trí mở, từ SB ngược về UTG; dừng khi exploitability dưới mục tiêu hoặc tới giới hạn vòng lặp (con số exploitability được hiển thị).</li>
       </ul>

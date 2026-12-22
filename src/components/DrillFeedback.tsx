@@ -4,6 +4,7 @@
 import { memo, useMemo } from 'react';
 import { actionColor, RangeGrid } from './RangeGrid';
 import { pct } from './display';
+import { Term } from './Term';
 import { actName, drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord, SAT_SAFE_AVG } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
@@ -55,7 +56,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
         <tbody>
           <tr><td>EV {word}</td><td className="numc">{formatEv(r, score.evPlay, spot.pool)}</td></tr>
           <tr><td>EV fold</td><td className="numc">{formatEv(r, score.evFold, spot.pool)}</td></tr>
-          <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{r.mode === 'icm' ? ' (bb tương đương, chip của bạn)' : ''}</td></tr>
+          <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{r.mode === 'icm' && <> (<Term id="bb-equiv">bb tương đương</Term>, chip của bạn)</>}</td></tr>
           <tr><td>Solver</td><td className="numc">{word} {pct(freq, 0)} / fold {pct(1 - freq, 0)}</td></tr>
         </tbody>
       </table>
