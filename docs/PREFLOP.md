@@ -1,6 +1,6 @@
 # Tournament preflop solver (Phase 3) — design note
 
-Owner: product-manager (spec), developer (implementation). Status: batch 1a specified (BACKLOG "## Next", B-42).
+Owner: product-manager (spec), developer (implementation). Status: batch 1 shipped (B-42 / B-43); batch 2a built (B-44, §9), 2b (ICM / PKO) next.
 User-approved plan: Phase 3 in three batches, each QA'd and deployed on its own:
 1. **Batch 1** (this note): preflop solver + Study for the open (RFI) and facing-open nodes at 15–60bb. No drills.
 2. **Batch 2** (B-44): 3-bet / 4-bet / 5-bet-jam branches exposed in Study, chipEV vs ICM comparison (ICM + bounty terminal payoffs).
@@ -842,3 +842,94 @@ These are given per ante × open × table at 25 and 40bb, plus a trend check:
   (e.g. an ICM / PKO or extra-stack extension): then build in GitHub Actions and publish per content id to object
   storage (Vercel Blob, R2 or Supabase Storage) with the id committed, or use an orphan `data` branch. CI and most
   clones are shallow, so only full clones grow meanwhile.
+
+## 9. Batch 2 (B-44): 4-bet / 5-bet branches, Study after a raise, ICM / PKO
+
+Status: 2a built (2026-12-22, this section); 2b (ICM / PKO, §9.5) specified, next. Batch 2 is split like batch 1:
+- **2a**: the tree after a 3-bet (4-bet to size, 5-bet jam), the stack-off mixture of called pots (§9.2), the Study
+  nodes vs 3-bet / 3-bet shove / 4-bet / 4-bet shove / 5-bet shove, the regenerated grid (format 3). chipEV.
+- **2b**: ICM and PKO terminal payoffs (§2.4), opener sub-games solved backward, the chipEV ↔ ICM comparison in Study.
+
+### 9.1 Tree after a 3-bet
+```
+3-bet x_kj → k: fold | call (3-bet pot) | 4-bet y_kj (when available) | all-in (4-bet jam)
+   4-bet y → j: fold | call (4-bet pot) | all-in (5-bet jam) → k: call (exact showdown) | fold
+   all-in  → j: call (exact showdown) | fold                     (unchanged)
+```
+- Size `y = round05(2.2 × x)` when the opener is in position postflop (j = SB / BB), `2.5 × x` when he is out of
+  position (j acts after him postflop). Available only when `y ≤ 0.4 × E` (E = effective live stack): with less behind,
+  a 4-bet commits the stack and the jam is the 4-bet. 8-max BB ante, open 2bb: UTG vs an IP 3-bet (6bb) 4-bets 15bb
+  from 38bb (and at 40bb vs the IP responders only); vs a blind's 3-bet (8bb) 17.5bb from ≈ 44bb. At ≤ 30bb the tree is
+  the batch 1 tree.
+- New infosets per responder j: `vs4betRaise[j]` (j vs the 4-bet to size: fold / call / allin; own reach = his 3-bet)
+  and `vs5bet[j]` (k vs the 5-bet jam: fold / call; own reach = raise × 4-bet). `vs3bet[j]` gains `raise` (the 4-bet
+  to size) between call and allin. Terminals `fourBetFold` (= `fourBetJamFold`: k wins the 3-bet), `fourBetPot`,
+  `fiveBetFold` (j wins the 4-bet), `fiveBetShowdown` (= the other showdowns).
+- `PreflopGame.fourBet: false` keeps the batch 1 tree (validation / golden tests only; part of `preflopKey`).
+- Card removal, averaging (own reach), best-response publishing of rows below `PREFLOP_REACH_EPS`, sliver purification
+  and the exploitability (the opener's best response through his vs-5-bet decision, the 3-bettor's through vs 4-bet
+  and vs 4-bet jam) follow §3.1. `tests/b44-tree.test.ts` checks the conditional EVs of vs 3-bet / vs 4-bet / vs 5-bet
+  against a brute-force evaluation of the published profile (HU and 6-max CO 60bb, 1e-6 bb).
+
+### 9.2 Stack-off at low SPR (realization model revision)
+The realized share of §2.1 is a share of the **current** pot: the chips behind are never at risk. That is right at SPR
+≥ 3, wrong at SPR ≈ 1, where stacks almost always go in. With the 4-bet branch it decided the strategy: a called 4-bet
+pot at 60bb (SPR ≈ 1.4) let the 3-bettor call 9bb for a share of a 32bb pot without ever risking the 45bb behind, so he
+called 57% of his 3-bet range, value hands jammed instead of 4-betting, and the 4-bet to size was never used (0.0%).
+Model: a called pot is a mixture. With weight `φ = clamp(1 − spr / commitSpr, 0, 1)` (`commitSpr = 3`, a new
+`REALIZATION` constant, part of `preflopKey`) the hand is played all-in (exact all-in equity on the effective stacks,
+the excess returned), with weight `1 − φ` it gets the realized share of the current pot:
+```
+final_A = live_A − invEff + σ_A · potEff        invEff = (1 − φ)·I + φ·E,  potEff = (1 − φ)·pot + φ·(2E + dead)
+σ_A = ((1 − φ)·pot·share_A + φ·(2E + dead)·e) / potEff                       (σ_A + σ_B = 1; chips conserved)
+```
+φ by SPR: 0 at ≥ 3, 0.33 at 2, 0.54 at 1.4 (4-bet pot 60bb), 0.67 at 1, 1 at 0. Effects (8-max BB ante, open 2bb):
+SRPs at ≥ 20bb unchanged (SPR ≥ 3); 3-bet pots at 25–40bb (SPR ≈ 0.6–2) and 4-bet pots mostly all-in. UTG 60bb vs a
+3-bet: 4-bet to size 22–23%, 4-bet jam 3% (was 22% jam); the 3-bettor folds ≈ 50% to the 4-bet. 25bb: small 3-bets
+rise (UTG+1 vs UTG 2.0 → 7.2%, jam 8.5 → 3.2%: QA P3-1a P-5 / P-3), the opener calls a 3-bet less (24 → 4%) and
+jams / folds more. RFI and BB defence move by < 1.5 points (dashboard). `commitSpr: 0` switches it off (the goldens of
+`tests/p3-fix.test.ts` keep the batch 1 model this way, so they still prove the refactors bit-identical).
+Known bias: all-or-nothing — real stack-offs depend on the board and the hand (draws, overpairs); B-49 calibrates φ
+with the other constants against our postflop solver.
+
+### 9.3 Study nodes after a raise
+`PreflopNodeKind` gains `vs3bet` ("Gặp 3-bet"), `vs3betJam` ("Gặp 3-bet shove"; result `vsResponderJam`), `vs4bet`
+("Gặp 4-bet"; result `vs4betRaise`), `vs4betJam` ("Gặp 4-bet shove"; result `vs4bet`), `vs5bet` ("Gặp 5-bet shove").
+- The hero of vs3bet / vs3betJam / vs5bet is the opener (UTG..SB); he picks the responder ("Người 3-bet" / "Người
+  shove"; `PreflopChoice.villainFromBb`, default the BTN for an opener before it, else the BB). The hero of vs4bet /
+  vs4betJam is the 3-bettor, who picks the opener as on the facing-open nodes. Same sub-game, same cache key.
+- Summary shares are of the hands the hero brings to the node (his own reach: raise, raise × 4-bet, 3-bet): "Trong
+  19.1% tay đến được đây: Defend 63.8% = Call 38.0% · 4-bet 23.0% · All-in 2.8% · Fold 36.2%". Classes below
+  `PREFLOP_REACH_EPS` own reach are dimmed ("không đến được tình huống này"); their row is the best response.
+- Titles "UTG vs BTN 3-bet 6bb — 60bb — chipEV", "BTN vs UTG 4-bet 15bb — …", "UTG vs BTN 5-bet shove — …"; equity line
+  "Equity vs range 3-bet của BTN" (the villain's range at the node, computed in the worker, `villainRanges`).
+- A node the sub-game does not have (no small 3-bet, no 4-bet to size at this stack) shows why and names the shove
+  node to use instead. Rare: the villain's range < 0.1% of hands or the hero's reach < 0.1%. The "range rất hẹp" note
+  stays on the first facing nodes only (deeper ranges are narrow by nature).
+- The push/fold link is offered on RFI and vs open shove only. "Vì sao xấp xỉ?" describes the 4-bet / 5-bet tree and
+  the stack-off mixture instead of the batch 1 truncation.
+- The Ranges import keeps the three first-decision nodes (B-81 list); the later nodes can be added with B-45.
+
+### 9.4 Grid (format 3) and validation
+- `PREFLOP_GRID_FORMAT = 3`: per responder, after `vs4bet`: `vs4betRaise` (rows of the classes j 3-bets) and `vs5bet`
+  (rows of the classes k raises and 4-bets), only when the 4-bet to size exists. Same quantization and reach rules.
+- Regenerated: 945 sub-games in 4 min 44 s (4 jobs); largest file 11.8 KB gz (budget 12), every §5.4 band passes,
+  decoded exploitability ≤ 0.001 bb everywhere. Trend checks 3147 / 3159: the SB opener's jam share of its RFI rises
+  20 → 25bb (19 → 28% with a BB ante) because the SRP at 20bb (SPR ≈ 2.3) now stacks off part of the time, which
+  makes the min-raise better there; reported to the poker-critic (QA round), not blocking.
+- `tests/p3-grid.test.ts` AC 2 now compares EVs only on facing nodes whose opener range is ≥ `PF_NARROW_RANGE` (the
+  ones the view presents as stable): the SB's 0.29% open-jam range at 6-max 40bb moved the BB's call EVs by 0.17bb
+  between the grid and a fresh solve (frequencies still within 0.005).
+
+### 9.5 Batch 2b: ICM and PKO (next)
+- Terminal payoffs through ICM (`icmUtilities`) as decided in §2.4: an all-in showdown has three outcomes (k wins, j
+  wins, tie), a called pot is the two-outcome lottery of σ (§9.2: the all-in part and the share part are both a win /
+  lose split of `potEff`), uncontested pots are one outcome. Payoffs stay linear in σ and in the win / tie
+  probabilities, so the share tables and the evaluation loops are unchanged: only the per-branch constants (sdK, srpK0,
+  srpPot, …) become utilities.
+- PKO: the bounty is paid on all-in showdowns that bust a player (as push/fold), never in a called pot.
+- Fold values break the sub-game independence (§1.5): the opener's fold value is his expected utility of the
+  continuation (the sub-game of opener k + 1), so openers are solved backward from the SB, like `pushfoldMulti`; a
+  responder's fold value is his utility at the terminal reached (all seats' stacks are known there).
+- Grid: ICM / PKO answers are on demand (stage × payouts × field are too many families to ship); the chipEV ↔ ICM
+  comparison shows both charts of the same node with the frequency difference per class.

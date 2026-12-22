@@ -1,6 +1,7 @@
 // Preflop Study 15–60bb (B-42, docs/PREFLOP.md §4): one opener sub-game of the tournament settings at a uniform stack,
 // solved on demand in the worker (cached there per opener), studied hand by hand — action mix per class, EV of every
-// action vs fold, equity vs the opener's range, range summary. chipEV only; postflop is approximated ("xấp xỉ").
+// action vs fold, equity vs the villain's range, range summary; first decisions and (B-44) the nodes after a 3-bet /
+// 4-bet. chipEV only; postflop is approximated ("xấp xỉ").
 // The node logic and texts are in lib/preflopStudy.ts; this file is its own lazy chunk.
 import { memo, useEffect, useMemo, useState } from 'react';
 import './preflop.css';
@@ -10,12 +11,13 @@ import { initialSolveState, latestSolver } from './latestSolve';
 import { handFocus, moduleStore } from './moduleStore';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
-import { PfAction, preflopGameErrors, preflopKey } from '../lib/preflop';
+import { PfAction, preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import {
-  actionLabel, fmtEvBb, gridFooterText, gridNoteText, heroNote, keepOpener, narrowRangeText, nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint,
-  PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS, PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SB_LIMP_NOTICE, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
-  preflopNode, preflopReport, PreflopReport, requestedHero, settingsHeroPosition, shownEv, summaryText,
+  actionLabel, FACING_WHAT, fmtEvBb, gridFooterText, gridNoteText, heroNote, isOpenerHero, keepOpener, keepVillain, missingNodeText, narrowRangeText,
+  nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_LATER_NODE_LABELS, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS,
+  PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SB_LIMP_NOTICE, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
+  preflopNode, preflopReport, PreflopReport, rareText, requestedHero, responderOf, settingsHeroPosition, shownEv, summaryText, villainOf,
 } from '../lib/preflopStudy';
 import { positionLabels } from '../lib/chips';
 import { HAND_FILTERS, HandFilter, matchesFilter } from '../lib/study';
@@ -30,7 +32,7 @@ interface Solved { key: string; node: PreflopNode; res: PreflopSolution }
 
 // Module-level: kept while the view is unmounted; a running solve still lands here.
 const store = moduleStore({
-  choice: { stackBb: 25, kind: 'rfi', heroFromBb: null, openerFromBb: null } as PreflopChoice,
+  choice: { stackBb: 25, kind: 'rfi', heroFromBb: null, openerFromBb: null, villainFromBb: null } as PreflopChoice,
   filter: 'all' as HandFilter,
   ...initialSolveState<Solved>(),
   /** "Vì sao xấp xỉ?" panel: open the first time, then as the user left it. */
@@ -101,6 +103,8 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const shownNode = fresh ? node : solved?.node;
   const report = useMemo(() => (solved && shownNode && nodeSolution(solved.res, shownNode) ? preflopReport(solved.res, shownNode, solved.res.equities) : null),
     [solved, shownNode]);
+  // A batch 2 node the solved sub-game does not have at this stack (no small 3-bet / no 4-bet to size).
+  const missing = fresh && solved && !report ? missingNodeText({ kind: node.kind, stackBb: choice.stackBb, villain: positionLabels(n)[responderOf(node)] }) : null;
 
   return (
     <div>
@@ -117,7 +121,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <p className="small pf-pushfold-note">
             Ở {fmtBb(choice.stackBb)}bb 3-bet nhỏ chỉ có khi ≤ 1/3 stack; phần all-in / fold được giải chính xác.
             {/* Facing a min-raise has no push/fold counterpart (push/fold Study covers open shove and call vs shove; QA P3-1a R-7 / T-5). */}
-            {node.kind !== 'vsRaise' && <>{' '}Study push/fold (chỉ shove / fold, có ICM + bounty) cho cùng spot:{' '}
+            {(node.kind === 'rfi' || node.kind === 'vsJam') && <>{' '}Study push/fold (chỉ shove / fold, có ICM + bounty) cho cùng spot:{' '}
               <button onClick={() => onOpenPushFold({
                 stackBb: choice.stackBb, action: node.kind === 'rfi' ? 'open' : 'call', heroFromBb: n - 1 - node.hero, openerFromBb: n - 1 - node.opener,
               })}>Mở Study push/fold {fmtBb(choice.stackBb)}bb</button></>}
@@ -153,10 +157,12 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>Các nhánh all-in tính chính xác (equity all-in 169×169, hoà chia pot, card removal giữa người open và người theo).</li>
           <li>Mô hình một người theo: người đầu tiên vào pot (3-bet / all-in, hoặc BB call) kết thúc lượt, người sau fold. Chỉ BB được call (flat) open raise. Các vị trí khác chỉ fold / 3-bet / all-in, nên những tay lẽ ra flat (đôi nhỏ, đồng chất nối, broadway đồng chất) bị dồn sang all-in hoặc 3-bet: range all-in / 3-bet của các vị trí trước BB rộng hơn thực tế, nhất là ở 25–60bb. Không có squeeze, overcall hay pot nhiều người.</li>
           <li>Ở 20–25bb người open gặp reshove quá thường xuyên vì chỉ một người được theo (BTN 25bb: ≈ 42% số lần open, so với ≈ 25–32% trong các bảng tham khảo). Ngoài ra mô hình hiện thực hoá equity chưa tính khả năng chơi sau flop của tay đồng chất nối, nên ở mọi stack (kể cả 40–60bb) 87s–54s bị fold trong khi Kx / Qx khác chất yếu được open — ngược với các bảng tham khảo. Sẽ sửa ở B-49 (và B-44 / B-47).</li>
-          <li>Sau 3-bet, người open chỉ có fold / call / all-in, nên ở 35–60bb tỉ lệ all-in (3-bet jam và 4-bet jam) cao hơn thực tế.</li>
+          <li>Sau 3-bet, người open có fold / call / 4-bet nhỏ (2.2× 3-bet khi có vị trí, 2.5× khi không; chỉ khi ≤ 40% stack, thường từ ≈ 40–50bb) / all-in; sau 4-bet nhỏ, người 3-bet có fold / call / all-in (5-bet). Ở stack nông hơn 4-bet luôn là all-in.</li>
+          <li>Pot được call khi SPR thấp thường đi hết stack sau flop: một phần pot được tính như all-in (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0%), phần còn lại theo hiện thực hoá ở trên. Đây cũng là giả định của chúng tôi.</li>
           <li>Chỉ chipEV (chưa ICM / bounty). Solver postflop thật: Giai đoạn 4.</li>
         </ul>
       </details>
+      {missing && <div className="panel pfs-results"><p className="small st-rare pf-missing" role="note">{missing}</p></div>}
       {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} />}
     </div>
   );
@@ -207,7 +213,9 @@ function Controls({ n, node, choice, onGrid, note }: { n: number; node: PreflopN
   const hint = otherStackHint(other);
   const offGridStack = onGrid && !PF_QUICK_STACKS.includes(choice.stackBb);
   const snap = nearestGridStack(choice.stackBb);
-  const heroes = node.kind === 'rfi' ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
+  const openerHero = isOpenerHero(node.kind);
+  const villainLabel = node.kind === 'vs3betJam' ? 'Người shove' : 'Người 3-bet';
+  const heroes = openerHero ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
   return (
     <>
       <div className="row">
@@ -234,19 +242,27 @@ function Controls({ n, node, choice, onGrid, note }: { n: number; node: PreflopN
           </span>
         )}
       </div>
-      <div className="row" role="radiogroup" aria-label="Tình huống">
-        {PF_NODE_LABELS.map(([k, l]) => (
+      <div className="row pf-nodes" role="radiogroup" aria-label="Tình huống">
+        {[...PF_NODE_LABELS, ...PF_LATER_NODE_LABELS].map(([k, l]) => (
           <label key={k}><input type="radio" name="pfs-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>
         ))}
       </div>
       <div className="row">
         <label>Vị trí hero{' '}
-          <select aria-label="Vị trí hero" value={n - 1 - node.hero} onChange={(e) => update({ heroFromBb: +e.target.value, openerFromBb: keepOpener(n, choice, +e.target.value) })}>
+          <select aria-label="Vị trí hero" value={n - 1 - node.hero}
+            onChange={(e) => update({ heroFromBb: +e.target.value, openerFromBb: keepOpener(n, choice, +e.target.value), villainFromBb: keepVillain(choice, +e.target.value) })}>
             {heroes.map(([l, p]) => <option key={l} value={n - 1 - p}>{l}</option>)}
           </select>
         </label>
         {note && <span className="muted small pf-hero-note">{note}</span>}
-        {node.kind !== 'rfi' && (
+        {openerHero && node.kind !== 'rfi' && (
+          <label>{villainLabel}{' '}
+            <select aria-label={villainLabel} value={n - 1 - responderOf(node)} onChange={(e) => update({ villainFromBb: +e.target.value })}>
+              {labels.map((l, p) => [l, p] as const).slice(node.hero + 1).map(([l, p]) => <option key={l} value={n - 1 - p}>{l}</option>)}
+            </select>
+          </label>
+        )}
+        {!openerHero && (
           <label>Người open{' '}
             <select aria-label="Người open" value={n - 1 - node.opener} onChange={(e) => update({ openerFromBb: +e.target.value })}>
               {labels.slice(0, node.hero).map((l, p) => <option key={l} value={n - 1 - p}>{l}</option>)}
@@ -268,12 +284,7 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
       {res.gridNote && <p className="small pf-gridnote">{gridNoteText(res.gridNote)}</p>}
       <h3 className="pf-title">{nodeTitle(r)} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
-      {r.rare ? (
-        <p className="small st-rare" role="note">
-          {opener} gần như không open {r.node.kind === 'vsRaise' ? 'raise' : 'shove'} ở {fmtBb(r.stackBb)}bb ({(r.openerFreq * 100).toFixed(2)}% tay) — tình huống hiếm.
-          {r.node.kind === 'vsRaise' ? ' Thử "Gặp open shove" hoặc stack sâu hơn.' : ' Thử "Gặp open raise" hoặc stack nông hơn.'}
-        </p>
-      ) : <>
+      {r.rare ? <p className="small st-rare" role="note">{rareText(r)}</p> : <>
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(opener, r.openerFreq)}</p>}
         <p className="small pf-summary">{summaryText(r)}</p>
         <div className="row" role="group" aria-label="Lọc tay bài">
@@ -306,7 +317,10 @@ function Legend({ r }: { r: PreflopReport }) {
   );
 }
 
-interface CellData { label: string; bars: { a: PfAction; f: number; p: number }[]; aria: string }
+interface CellData { label: string; bars: { a: PfAction; f: number; p: number }[]; away: boolean; aria: string }
+
+/** The hero (almost) never brings this class to the node (batch 2 nodes): its row is a best response, shown dimmed. */
+const unreached = (r: PreflopReport, h: number) => r.reach !== null && r.reach[h] < PREFLOP_REACH_EPS;
 
 function Grid({ r, inFilter }: { r: PreflopReport; inFilter: boolean[] }) {
   const shown = useFocused();
@@ -314,11 +328,12 @@ function Grid({ r, inFilter }: { r: PreflopReport; inFilter: boolean[] }) {
     // Whole percentages summing to 100 per row (QA P3-1b P-7); "<1%" for an action taken less than that.
     const pcts = pctRow(r.actions.map((_, i) => r.freq[i][h]));
     const bars = r.actions.map((a, i) => ({ a, f: r.freq[i][h], p: pcts[i] })).filter((b) => b.f > 0);
-    return { label, bars, aria: `${label}: ${bars.map((b) => `${actionLabel(r.node.kind, b.a)} ${b.p > 0 ? b.p : '<1'}%`).join(', ')}` };
+    const away = unreached(r, h);
+    return { label, bars, away, aria: `${label}: ${bars.map((b) => `${actionLabel(r.node.kind, b.a)} ${b.p > 0 ? b.p : '<1'}%`).join(', ')}${away ? ' (không đến được tình huống này)' : ''}` };
   }), [r]);
   return (
     <div className="grid pf-grid" onMouseLeave={() => setHover(-1)}>
-      {cells.map((c, h) => <Cell key={h} h={h} c={c} dim={!inFilter[h]} hl={shown === h} />)}
+      {cells.map((c, h) => <Cell key={h} h={h} c={c} dim={!inFilter[h] || c.away} hl={shown === h} />)}
     </div>
   );
 }
@@ -361,9 +376,10 @@ function Detail({ r }: { r: PreflopReport }) {
           </tbody>
         </table>
       </div>
+      {unreached(r, h) && <p className="small muted pf-away">{hand.label} không đến được tình huống này (gần như không chọn hành động trước đó): dòng trên là phản ứng tốt nhất nếu có.</p>}
       {r.node.kind !== 'rfi' && (
         <p className="small">
-          Equity vs range {r.node.kind === 'vsRaise' ? 'open' : 'shove'} của {r.labels[r.node.opener]}: <b>{eq !== undefined && Number.isFinite(eq) ? pct(eq, 1) : '—'}</b>
+          Equity vs range {FACING_WHAT[r.node.kind]} của {r.labels[villainOf(r.node)]}: <b>{eq !== undefined && Number.isFinite(eq) ? pct(eq, 1) : '—'}</b>
           <span className="muted"> (equity all-in, chưa tính hiện thực hoá; card removal)</span>
         </p>
       )}

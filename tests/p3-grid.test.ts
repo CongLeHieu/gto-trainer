@@ -3,21 +3,20 @@
 // Reads the committed files in public/preflop/<contentId>/ (no solving except where an AC asks for a fresh solve).
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { RARE_NODE } from '../src/lib/chips';
 import { HAND_BY_LABEL, rangeWeight } from '../src/lib/hands';
 import {
   evaluatePreflopProfile, PREFLOP_SEAT_NODES, PREFLOP_TARGET, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopProfile,
   PreflopSeatNode, preflopKey, REALIZATION, solvePreflopOpener,
 } from '../src/lib/preflop';
 import {
-  canonicalPreflop, decodeOpener, fnv1a64, onPreflopGridFamily, PF_GRID, preflopGridRef, PreflopGridFile, remapOpenerResult, walkGridOpener,
+  canonicalPreflop, decodeOpener, fnv1a64, onPreflopGridFamily, PF_GRID, PREFLOP_GRID_FORMAT, preflopGridRef, PreflopGridFile, remapOpenerResult, walkGridOpener,
 } from '../src/lib/preflopGrid';
 import {
   buildGridFile, gridBandFailures, gridContentId, gridFileSpecs, gridIdOf, PREFLOP_BUILD_CAP, PREFLOP_BUILD_TARGET, preflopFingerprint, servedOpeners, pctOfRows,
 } from '../src/lib/preflopGridBuild';
 import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { fetchGridJson, preflopGridUrl, PreflopGridFileError, preflopService } from '../src/lib/preflopService';
-import { gridFooterText, gridNoteText, nearestGridStack, otherStack, PF_QUICK_STACKS } from '../src/lib/preflopStudy';
+import { gridFooterText, gridNoteText, nearestGridStack, otherStack, PF_NARROW_RANGE, PF_QUICK_STACKS } from '../src/lib/preflopStudy';
 import { m } from './helpers';
 
 const ROOT = new URL('../public/preflop/', import.meta.url);
@@ -77,11 +76,13 @@ function compare(served: PreflopOpenerResult, fresh: PreflopOpenerResult, stored
     if (!a || !b) return;
     expect(a.actions).toEqual(b.actions);
     const study = key === 'open' || key === 'vsRaise' || key === 'vsJam';
-    // Facing nodes the Study view shows (the opener raises / jams ≥ RARE_NODE of hands; else "tình huống hiếm" and no
-    // grid): below that the conditional EVs rest on a range of a few 0.5% steps, or on no range at all.
+    // Facing nodes whose EVs the Study view presents as stable: the opener raises / jams ≥ PF_NARROW_RANGE of hands.
+    // Below RARE_NODE the view shows "tình huống hiếm" and no grid; between the two it carries the "range rất hẹp" note
+    // (EVs ± 0.4bb, QA P3-1b P-5), because the conditional EVs rest on a range of a few 0.5% steps (B-44: the SB's
+    // 0.29% open-jam range at 6-max 40bb moved the BB's call EVs by 0.17bb between the grid and a fresh solve).
     const act = served.open.actions.indexOf(key === 'vsJam' ? 'allin' : 'raise');
     const openerFreq = key === 'open' ? 1 : Math.min(rangeWeight(served.open.freq[act]), rangeWeight(fresh.open.freq[act]));
-    const shown = openerFreq >= RARE_NODE;
+    const shown = openerFreq >= PF_NARROW_RANGE;
     for (let x = 0; x < a.actions.length; x++) {
       for (let h = 0; h < 169; h++) {
         if (stored(key, j, h)) freq = Math.max(freq, Math.abs(a.freq[x][h] - b.freq[x][h]));
@@ -203,7 +204,7 @@ describe('AC 4: every committed file', () => {
       const f = file(s.name);
       expect(JSON.stringify(f) + '\n').toBe(raw); // compact, fixed key order
       expect(Object.keys(f)).toEqual(['format', 'gridId', 'solver', 'game', 'openers']);
-      expect(f.format).toBe(2);
+      expect(f.format).toBe(PREFLOP_GRID_FORMAT);
       expect(f.gridId).toBe(PREFLOP_GRID_FINGERPRINT);
       expect(f.solver).toEqual({ fingerprint: f.solver.fingerprint, realization: REALIZATION, flats: 'bb', buildTarget: 0.001, quant: 200 });
       expect(f.solver.fingerprint).toMatch(/^[0-9a-f]{16}$/);
