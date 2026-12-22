@@ -1,6 +1,6 @@
 // Hand-history analysis tab (ROADMAP phase 7): load PokerStars / GGPoker tournament histories, then score every hero
 // preflop decision the models cover by EV loss (lib/hhAnalysis.ts). Lazy chunk; state outlives the tab (moduleStore).
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { compute } from '../lib/compute';
 import { GRADES, GRADE_LABELS } from '../lib/drill';
 import { heroPreflopSpots, parseHandHistories, type HeroPreflopSpot, type ParsedHand, type ParseResult } from '../lib/handHistory';
@@ -13,6 +13,10 @@ import { moduleStore } from './moduleStore';
 /** Total size of the files read at once (a month of hands is a few MB). */
 export const HH_MAX_BYTES = 20 * 1024 * 1024;
 const SHOWN_ERRORS = 5;
+/** Rows drawn at once (a month of hands is thousands of decisions): sort / filter to see the rest. */
+const MAX_ROWS = 300;
+/** Results are published to the store (and the table re-rendered) at most this often while a run goes on. */
+const PUBLISH_MS = 200;
 /** Parse errors that only mean "not a hand this tab analyses" (cash, other games): counted as skipped, not as failures. */
 const SKIPPED = /^(Không phải hand giải đấu|Chỉ hỗ trợ Hold'em No Limit)/;
 const EXPORT_HINT = 'Lấy file: PokerStars lưu sẵn trong thư mục HandHistory của máy (Cài đặt → Lịch sử hand); GGPoker tải trong PokerCraft. Dùng bản tiếng Anh.';
@@ -66,15 +70,24 @@ async function analyze(hands: ParsedHand[], fresh: boolean) {
   const results = fresh ? [] : store.get().results.slice(0, work.length);
   store.set({ results: [...results], total: work.length, running: true, editing: false, err: '' });
   const solvers = solversFor(ctl.signal);
+  // Throttled: one table render per result is quadratic for a big upload. Yielding a task between batches also keeps
+  // the page (and Dừng) responsive through runs of not-covered decisions, which resolve without a worker round trip.
+  let published = Date.now();
+  const publish = () => { published = Date.now(); store.set({ results: [...results] }); };
   try {
     for (const { hand, spot } of work.slice(results.length)) {
       const r = await analyzeSpot(hand, spot, solvers);
       if (ctl.signal.aborted) return;
       results.push(r);
-      store.set({ results: [...results] });
+      if (Date.now() - published >= PUBLISH_MS) {
+        publish();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (ctl.signal.aborted) return;
+      }
     }
+    publish();
   } catch (e) {
-    if (!ctl.signal.aborted) store.set({ err: (e as Error).message });
+    if (!ctl.signal.aborted) store.set({ results: [...results], err: (e as Error).message });
   } finally {
     if (abort === ctl) {
       abort = null;
@@ -100,7 +113,7 @@ function Summary({ results, total, running }: { results: HhResult[]; total: numb
   );
 }
 
-function Row({ r }: { r: HhResult }) {
+const Row = memo(function Row({ r }: { r: HhResult }) {
   const { hand, spot, plan, result } = r;
   const scored = !('model' in result);
   return (
@@ -122,7 +135,7 @@ function Row({ r }: { r: HhResult }) {
       )}
     </tr>
   );
-}
+});
 
 export function HandsTab() {
   const { text, files, parsed, results, total, running, editing, err, onlyErrors, hideUncovered, sort } = store.use();
@@ -222,9 +235,10 @@ export function HandsTab() {
               <thead>
                 <tr><th>Hand</th><th>Vị trí</th><th>Bài</th><th>Tình huống</th><th>Bạn chơi</th><th>Nên chơi</th><th>EV mất</th><th>Đánh giá</th><th>Mô hình</th></tr>
               </thead>
-              <tbody>{shown.map((r) => <Row key={`${r.hand.site}:${r.hand.handId}:${r.spot.raisesBefore}:${r.spot.limpsBefore}`} r={r} />)}</tbody>
+              <tbody>{shown.slice(0, MAX_ROWS).map((r) => <Row key={`${r.hand.site}:${r.hand.handId}:${r.spot.raisesBefore}:${r.spot.limpsBefore}`} r={r} />)}</tbody>
             </table>
             {!shown.length && <p className="muted small">Không có quyết định nào khớp bộ lọc.</p>}
+            {shown.length > MAX_ROWS && <p className="muted small">Đang hiện {MAX_ROWS} / {shown.length} dòng: dùng bộ lọc hoặc sắp xếp theo EV mất để xem các lỗi lớn nhất.</p>}
           </div>
           <p className="muted small">
             Kết quả gần đúng, không phải GTO chính xác. Chấm theo chipEV vì lịch sử hand không có bảng trả thưởng (chưa tính ICM, bounty). Dưới 13bb dùng push/fold
