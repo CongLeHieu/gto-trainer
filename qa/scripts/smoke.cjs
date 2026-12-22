@@ -178,9 +178,10 @@ async function tab(page, name) {
     await page.getByRole('button', { name: 'Chia lại', exact: true }).click();
     await page.getByRole('button', { name: 'Chia lại', exact: true }).click();
     const huy = page.getByRole('button', { name: 'Huỷ', exact: true });
-    if (await huy.count()) await huy.click();
+    // The solve can finish between count() and click() (the button then detaches): both clicks are optional.
+    if (await huy.count()) await huy.click({ timeout: 3000 }).catch(() => {});
     const retry = page.getByRole('button', { name: 'Thử lại' });
-    if (await retry.count()) await retry.click();
+    if (await retry.count()) await retry.click({ timeout: 3000 }).catch(() => {});
     else if (await page.locator('.dr-feedback').count()) await page.keyboard.press('Space');
     await page.waitForFunction(() => document.querySelector('.dr-spot .hand .card') && !document.querySelector('.dr-feedback'), null, { timeout: 60000 });
     const workers1 = await page.evaluate(() => window.__workers);
