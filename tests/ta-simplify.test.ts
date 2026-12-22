@@ -47,7 +47,7 @@ describe('groupBy / keyedStats', () => {
 describe('level names and descriptions compose the labels', () => {
   it('levelLabel = the name (QA T-B T-3: short in the select); MAX_LEVEL is the last of LEVELS', () => {
     for (const l of LEVELS) expect(levelLabel(l)).toBe(LEVEL_NAME[l]);
-    expect(levelDesc(2, [])).toBe('tay sát ngưỡng, theo loại tình huống đã chọn');
+    expect(levelDesc(2, [])).toBe('bubble (ICM), tay sát ngưỡng, theo loại tình huống đã chọn');
     expect(MAX_LEVEL).toBe(LEVELS[LEVELS.length - 1]);
   });
   it('report level groups come from LEVELS (a level never falls into "Không rõ")', () => {

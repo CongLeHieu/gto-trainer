@@ -12,8 +12,8 @@ import { callProb, nodePositions, RARE_NODE, settingsHero, vsRange } from './chi
 import { HAND_CLASSES, HandClass, rangePercent, rangeWeight } from './hands';
 import { bubbleFactorMatrix, icm, matrixStateBudget, poolBuyIns, riskPremiumFromBf } from './icm';
 import {
-  CHART_MAX_ITERATIONS, CHART_TARGET, effectiveChoice, gameFromSettings, matrixTables, MultiGame, MultiPushFoldResult, PfChoice, PfMode,
-  positionLabels, round3, SettingsGame, TieEquityMatrix,
+  CHART_MAX_ITERATIONS, CHART_TARGET, drillSolvePlan, effectiveChoice, gameFromSettings, matrixTables, MultiGame, MultiPushFoldResult, PfChoice,
+  PfMode, positionLabels, round3, SettingsGame, TieEquityMatrix,
 } from './pushfoldMulti';
 import { fmtBb, signed } from './format';
 import { clamp } from './num';
@@ -219,7 +219,10 @@ export interface StudyReport {
   breakEven: number;
   /** ICM: marginal $ value of one of the hero's own chips (payoff units per bb, ∂$EV_hero / ∂stack); 1 in chipEV. */
   heroChipValue: number;
-  /** Exploitability of the opener's sub-game (bb or bb-equivalent) and whether the solve reached its target. */
+  /**
+   * Exploitability of the opener's sub-game (bb or bb-equivalent) and whether THAT sub-game reached the solve's target
+   * (per opener since DRILL-1: a drill sub-game solve does not solve the earlier openers).
+   */
   exploitability: number;
   converged: boolean;
   iterations: number;
@@ -273,6 +276,41 @@ export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'> & 
     if (!r.rare && !r.forced && !(skipDegenerate && isDegenerate(r))) out.push(r);
   }
   return out;
+}
+
+/** A worker solve (the cached multiSolve) with its time and cache flag. */
+type WorkerSolve = Promise<{ res: MultiPushFoldResult; ms: number; cached: boolean }>;
+
+/**
+ * The worker's `study` request (here, not in worker.ts: perf DRILL-1 F-4): the node's report per game, solved in order
+ * by `solve` (progress over all games: `progress(done, total)`), with each solve's time / cache flag.
+ */
+export async function studyReports(
+  m: TieEquityMatrix, games: MultiGame[], node: StudyNode, solve: (g: MultiGame, onProgress: (done: number) => void) => WorkerSolve,
+  progress: (done: number, total: number) => void,
+): Promise<(StudyReport & { ms: number; cached: boolean })[]> {
+  const n = games[0]?.stacks.length ?? 0;
+  const out: (StudyReport & { ms: number; cached: boolean })[] = [];
+  for (const [i, game] of games.entries()) {
+    const { res, ms, cached } = await solve(game, (done) => progress(i * n + done, games.length * n));
+    out.push({ ...studyReport(m, game, res, node), ms, cached });
+  }
+  return out;
+}
+
+/**
+ * The worker's `drill` request (here, not in worker.ts: perf DRILL-1 F-4, the study chunk is loaded by that request
+ * anyway): solves only the sub-game the drilled nodes need (drillSolvePlan; `urgent`: the first node's only, the user
+ * waits) through `solve(fromSeat)` (the worker's cached multiSolve), then the reports of the first `count` nodes with a
+ * real decision (pickDrillNodes), with the solve's time / cache flag.
+ */
+export async function drillReports(
+  m: TieEquityMatrix, req: { game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean },
+  solve: (fromSeat: number) => WorkerSolve,
+): Promise<(StudyReport & { ms: number; cached: boolean })[]> {
+  const plan = drillSolvePlan(req.nodes, req.urgent ? 1 : req.count);
+  const { res, ms, cached } = await solve(plan.fromSeat);
+  return pickDrillNodes(plan.nodes, (node) => studyReport(m, req.game, res, node), req.count, req.skipDegenerate).map((r) => ({ ...r, ms, cached }));
 }
 
 // Hand vs range helpers: lib/chips.ts (the preflop worker path uses them without this module); re-exported.
@@ -353,8 +391,9 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
   const n = res.n;
   const errs = studyNodeErrors(n, node);
   if (errs.length) throw new Error(errs[0]);
-  if (!res.evs) throw new Error('Thiếu EV của lời giải');
   const { hero, opener: k } = node;
+  // A sub-game solve (fromSeat) has no strategy / EVs for an earlier opener.
+  if (!res.evs || k < res.fromSeat) throw new Error('Thiếu EV của lời giải');
   const ev = res.evs;
   const extras = extrasOf(g, res);
   const chipValue = ev.chipValue;
@@ -411,6 +450,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     const [uWin, uLose] = ev.outcome[k][hero];
     if (!forced && foldW > 0 && uWin > uLose) breakEven = clamp((foldSum / foldW - uLose) / (uWin - uLose), 0, 1);
   }
+  const expl = res.exploitabilityBySeat[k];
   const diffBb = evAction.map((a, h) => (forced ? NaN : (a - evFold[h]) / chipValue));
   const band = freq.map((f, h) => evBand(f, diffBb[h]));
   let heroChip = 1;
@@ -422,7 +462,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     node, mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
     band, shown: freq.map((f, h) => bandFreq(band[h], f)), equity, pCalled, villain: villainRange ? k : null, villainRange, responders,
     chipValue, reach: res.reach[k] * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
-    exploitability: res.exploitabilityBySeat[k], converged: res.converged, iterations: res.iterations[k], icmApprox: res.icmApprox,
+    exploitability: expl, converged: expl <= res.target, iterations: res.iterations[k], icmApprox: res.icmApprox,
     bf: confrontationBfs(g, node, extras.bf),
   };
 }

@@ -11,6 +11,7 @@ export function moduleStore<T extends object>(initial: T) {
   const get = () => state;
   return {
     get,
+    subscribe,
     set(patch: Partial<T>) {
       state = { ...state, ...patch };
       listeners.forEach((l) => l());

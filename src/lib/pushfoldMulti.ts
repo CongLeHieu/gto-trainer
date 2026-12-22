@@ -44,7 +44,7 @@ import {
   forcedCaller, matrixTables, MatrixTables, positionLabels, posts, seatOrder, showdownStacks, stealStacks, tieStacks, TieEquityMatrix, TieMatrixData, withTies,
 } from './chips';
 import { HAND_CLASSES } from './hands';
-import { bountyValue, fieldCount, FieldGroup, fieldGroups, groupLevels, icm, poolBuyIns, realisticField, tupleCount } from './icm';
+import { bountyValue, fieldCount, FieldGroup, fieldGroups, groupLevels, icmSortedEquity, poolBuyIns, realisticField, tupleCount } from './icm';
 import { isNum } from './num';
 import { EquityMatrix, N_CLASSES } from './pushfold';
 import { allSeated, AnteType, defaultBountyUnits, hasBounty, TournamentSettings } from './tournament';
@@ -64,7 +64,15 @@ export interface MultiGame {
   bounty?: { units: number[]; share: number; progressive: number; buyIn: number };
 }
 
-interface MultiSolveOptions {
+/** A precomputed ICM payoff table (DRILL-1 B-22: computed in parallel by the worker's ICM pool, icmPool.ts). */
+export interface IcmTable {
+  /** Equity per sorted final-stack multiset (stackKey of icmOutcomes' lists → icmSortedEquity's eq). */
+  table: Map<string, number[]>;
+  /** Some evaluation was approximate (merged). */
+  approx: boolean;
+}
+
+export interface MultiSolveOptions {
   /** Exploitability target per opening seat, in bb (ICM: bb-equivalent: prize-pool share per bb at this table). */
   target?: number;
   /** Iteration cap per opening seat. */
@@ -75,6 +83,18 @@ interface MultiSolveOptions {
   margins?: boolean;
   /** Also return the EV of every action against the final strategies (`evs`; Study view, B-5). */
   evs?: boolean;
+  /**
+   * ICM: the payoff table of every outcome (icmOutcomes keys), computed elsewhere with icmSortedEquity at icmBudget (same
+   * values, so the solve is identical); the solve then makes no ICM evaluation of its own.
+   */
+  icm?: IcmTable;
+  /**
+   * Sub-game solve (DRILL-1): only the openers fromSeat..n−2 are solved; every earlier seat is FIXED TO FOLD (push[k]
+   * all 0, no payoffs computed). Exact for the solved seats: the backward induction solves opener k from the payoffs
+   * of k's own confrontations and the value of the later sub-games only, never from an earlier seat (folded hands
+   * leave no card removal in this model), so their strategies / EVs are identical to a full solve's. Default 0 (full).
+   */
+  fromSeat?: number;
 }
 
 /**
@@ -132,6 +152,12 @@ export interface MultiPushFoldResult {
   target: number;
   /** ICM: some payoff evaluation was approximate (table players merged into the field, see icm.ts). */
   icmApprox: boolean;
+  /**
+   * First opening seat solved (MultiSolveOptions.fromSeat; 0 = full solve). The seats before it are fixed to fold:
+   * push 0, call 0, exploitability 0, 0 iterations, no EVs / margins (empty arrays); `reach` is then the reach under
+   * that profile (1 through fromSeat), not the equilibrium reach.
+   */
+  fromSeat: number;
   /** Only with the `margins` option. */
   margins?: MultiMargins;
   /** Only with the `evs` option. */
@@ -192,34 +218,24 @@ export type { MatrixTables, TieEquityMatrix, TieMatrixData };
 /** ICM evaluation cache (by sorted stacks) and whether any evaluation had to merge players (icm.ts 'merged'). */
 interface IcmCtx { cache: Map<string, number[]>; approx: boolean; budget?: number }
 
-const newIcmCtx = (g: MultiGame): IcmCtx => ({ cache: new Map(), approx: false, budget: g.mode === 'icm' ? icmStateCap(g) : undefined });
+const newIcmCtx = (g: MultiGame, pre?: IcmTable): IcmCtx => ({
+  cache: pre ? new Map(pre.table) : new Map(), approx: pre?.approx ?? false, budget: g.mode === 'icm' ? icmBudget(g) : undefined,
+});
 
 /** Cache key of a sorted stack multiset (busted = 0). */
-const stackKey = (sorted: number[]) => sorted.map((x) => x.toFixed(9)).join(',');
+export const stackKey = (sorted: readonly number[]) => sorted.map((x) => x.toFixed(9)).join(',');
 
 /** ICM equity per table player (busted players: average payout of the places they take), cached by stack multiset. */
 function icmUtilities(g: MultiGame, final: number[], ctx: IcmCtx): number[] {
   const n = final.length;
-  const payouts = g.payouts!;
-  const others = fieldCount(g.field);
   const order = final.map((_, p) => p).sort((a, b) => final[a] - final[b]);
   const sorted = order.map((p) => (final[p] > EPS ? final[p] : 0));
   const key = stackKey(sorted);
   let eqSorted = ctx.cache.get(key);
   if (!eqSorted) {
-    eqSorted = new Array<number>(n).fill(0);
-    const busted = sorted.filter((x) => x === 0).length;
-    const total = n + others;
-    let pay = 0;
-    for (let place = total - busted; place < total; place++) pay += payouts[place] ?? 0;
-    for (let i = 0; i < busted; i++) eqSorted[i] = pay / busted;
-    const alive = sorted.slice(busted);
-    if (alive.length + others >= 2) {
-      const r = icm(alive, payouts, g.field, { stateBudget: ctx.budget });
-      if (r.method !== 'exact') ctx.approx = true;
-      r.equity.forEach((e, i) => (eqSorted![busted + i] = e));
-    }
-    else if (alive.length === 1) eqSorted[n - 1] = payouts[0] ?? 0;
+    const r = icmSortedEquity(sorted, g.payouts!, g.field, ctx.budget);
+    if (r.approx) ctx.approx = true;
+    eqSorted = r.eq;
     ctx.cache.set(key, eqSorted);
   }
   const u = new Array<number>(n);
@@ -261,21 +277,24 @@ interface Payoffs {
   icmApprox: boolean;
 }
 
-/** Utilities of every outcome (fold-around steals, the BB walk, both results of every shover/caller all-in). */
-export function payoffs(g: MultiGame, ctx = newIcmCtx(g)): Payoffs {
+/**
+ * Utilities of every outcome (fold-around steals, the BB walk, both results of every shover/caller all-in). With
+ * `fromSeat` only the outcomes of openers ≥ fromSeat (and the BB walk) are computed; the others are empty arrays.
+ */
+export function payoffs(g: MultiGame, ctx = newIcmCtx(g), fromSeat = 0): Payoffs {
   const n = g.stacks.length;
   const pg = posts(g);
-  const steal = Array.from({ length: n }, (_, k) => utilities(g, stealStacks(g, k, pg), ctx));
+  const none = new Float64Array(0);
+  const steal = Array.from({ length: n }, (_, k) => (k >= fromSeat || k === n - 1 ? utilities(g, stealStacks(g, k, pg), ctx) : none));
   const kw: Float64Array[][] = [];
   const jw: Float64Array[][] = [];
   const tw: Float64Array[][] = [];
   const forced: boolean[][] = [];
-  const none = new Float64Array(0);
   for (let k = 0; k < n - 1; k++) {
     kw.push([]); jw.push([]); tw.push([]); forced.push([]);
     for (let j = 0; j < n; j++) {
       forced[k].push(j > k && forcedCaller(g, k, j, pg));
-      if (j <= k) { kw[k].push(none); jw[k].push(none); tw[k].push(none); continue; }
+      if (j <= k || k < fromSeat) { kw[k].push(none); jw[k].push(none); tw[k].push(none); continue; }
       kw[k].push(utilities(g, showdownStacks(g, k, j, k, pg), ctx, k, j));
       jw[k].push(utilities(g, showdownStacks(g, k, j, j, pg), ctx, j, k));
       tw[k].push(utilities(g, tieStacks(g, k, j, pg), ctx));
@@ -294,9 +313,11 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   const target = opts.target ?? DEFAULT_TARGET;
   const maxIt = opts.maxIterations ?? DEFAULT_MAX_ITERATIONS;
   const n = g.stacks.length;
-  const ctx = newIcmCtx(g);
-  const P = payoffs(g, ctx);
-  opts.onProgress?.(1, n);
+  const from = subgameFrom(n, opts.fromSeat);
+  const total = n - from;
+  const ctx = newIcmCtx(g, opts.icm);
+  const P = payoffs(g, ctx, from);
+  opts.onProgress?.(1, total);
   // ICM: prize-pool share per bb (average $ value of a chip at this table) expresses ICM values in bb; 1 in chipEV.
   let chipValue = 1;
   if (g.mode === 'icm') {
@@ -317,8 +338,18 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
     pushRaw: new Array(n - 1), callRaw: new Array(n - 1), outcome: new Array(n - 1),
   };
   let converged = true;
+  // Seats before `from`: fixed to fold (no EVs / margins).
+  for (let k = 0; k < from; k++) {
+    push[k] = new Array<number>(N).fill(0);
+    call[k] = Array.from({ length: n }, (_, j) => (j > k ? new Array<number>(N).fill(0) : []));
+    explBy[k] = 0;
+    iterations[k] = 0;
+    mPush[k] = EMPTY;
+    mCall[k] = Array.from({ length: n }, () => EMPTY);
+    evs.push[k] = EMPTY; evs.pushFold[k] = NaN; evs.call[k] = []; evs.callFold[k] = []; evs.pushRaw[k] = EMPTY; evs.callRaw[k] = []; evs.outcome[k] = [];
+  }
   let V = P.steal[n - 1]; // value of "folded to seat k + 1" for every player; starts at the BB walk
-  for (let k = n - 2; k >= 0; k--) {
+  for (let k = n - 2; k >= from; k--) {
     const r = solveSubgame(k, n, P, V, mt, target * chipValue, maxIt, !!opts.margins, !!opts.evs);
     push[k] = Array.from(r.push, round3);
     call[k] = Array.from({ length: n }, (_, j) => (j > k ? Array.from(r.call[j - k - 1], round3) : []));
@@ -343,7 +374,7 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
       evs.outcome[k] = Array.from({ length: n }, (_, j) => (j > k ? [P.jw[k][j][j], P.kw[k][j][j], P.tw[k][j][j]] : []));
     }
     V = r.value;
-    opts.onProgress?.(n - k, n);
+    opts.onProgress?.(n - k, total);
   }
   const reach: number[] = [];
   let rch = 1;
@@ -358,10 +389,43 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   reach.push(rch);
   return {
     n, labels: positionLabels(n), mode: g.mode, forced: P.forced, push, call, reach, exploitabilityBySeat: explBy,
-    exploitability: expl, iterations, converged, target, icmApprox: P.icmApprox,
+    exploitability: expl, iterations, converged, target, icmApprox: P.icmApprox, fromSeat: from,
     ...(opts.margins ? { margins: { push: mPush, call: mCall } } : {}),
     ...(opts.evs ? { evs } : {}),
   };
+}
+
+/** The first opener a solve with `fromSeat` solves: clamped to 0..n − 2 (integer). */
+export const subgameFrom = (n: number, fromSeat: number | undefined): number =>
+  Math.max(0, Math.min(n - 2, Math.floor(isNum(fromSeat) ? fromSeat : 0)));
+
+/**
+ * The first opener of a solve that will be stored in the worker cache over `cached` (the entry under the same game key;
+ * undefined: none): at most the cached entry's, so a drill sub-game solve never evicts a fuller solve (QA DRILL-1 R-2:
+ * the next Push/Fold / Study request would re-solve the whole game). A solve that is not stored (`store` false) solves
+ * only what it needs.
+ */
+export const cachedSolveFrom = (need: number | undefined, cached: number | undefined, store: boolean): number | undefined =>
+  store && cached !== undefined ? Math.min(cached, need ?? 0) : need;
+
+/** The solve a drill request needs (drillSolvePlan): its first opener and the candidates it covers, in drill order. */
+export interface DrillSolvePlan<T> { fromSeat: number; nodes: T[] }
+
+/**
+ * Which sub-game a drill request solves (DRILL-1): the first candidate (the designated node) stays first; the others
+ * are ordered by the extra solving they need — those inside its sub-game (opener ≥ its opener) first, in their given
+ * order, then the nearest earlier openers first (stable). The solve starts at the lowest opener among the first `count`
+ * of that order (`count` hands are wanted) and drills every candidate it covers: a node needs its opener's sub-game
+ * only (an open: the hero; a call: the shover), so later-position nodes no longer pay for the early deep seats' CFR and
+ * ICM payoffs. Pure (worker-side).
+ */
+export function drillSolvePlan<T extends { opener: number }>(candidates: readonly T[], count: number): DrillSolvePlan<T> {
+  if (!candidates.length) return { fromSeat: 0, nodes: [] };
+  const d = candidates[0].opener;
+  const extra = (x: T) => Math.max(0, d - x.opener);
+  const ordered = [candidates[0], ...candidates.slice(1).map((x, i) => ({ x, i })).sort((a, b) => extra(a.x) - extra(b.x) || a.i - b.i).map((e) => e.x)];
+  const fromSeat = Math.min(...ordered.slice(0, Math.max(1, count)).map((x) => x.opener));
+  return { fromSeat, nodes: ordered.filter((x) => x.opener >= fromSeat) };
 }
 
 /** Published precision of the strategies (3 decimals). */
@@ -619,13 +683,16 @@ export function icmStates(t: number, groups: FieldGroup[], paid: number, cap = I
   return 2 ** t * tupleCount(fieldGroups(groups).map((g) => g.count), k - 1, cap / 2 ** t);
 }
 
-/** Distinct sorted final stacks (busted = 0) of every outcome the solver evaluates, plus the starting stacks. */
-function outcomeStacks(g: MultiGame): number[][] {
+/**
+ * Distinct sorted final stacks (busted = 0) of every outcome the solver evaluates, plus the starting stacks. With
+ * `fromSeat`: only the outcomes a sub-game solve from that opener evaluates (payoffs' `fromSeat`).
+ */
+export function icmOutcomes(g: MultiGame, fromSeat = 0): number[][] {
   const n = g.stacks.length;
   const pg = posts(g);
   const out = [g.stacks];
-  for (let k = 0; k < n; k++) out.push(stealStacks(g, k, pg));
-  for (let k = 0; k < n - 1; k++) {
+  for (let k = fromSeat; k < n; k++) out.push(stealStacks(g, k, pg));
+  for (let k = fromSeat; k < n - 1; k++) {
     for (let j = k + 1; j < n; j++) out.push(showdownStacks(g, k, j, k, pg), showdownStacks(g, k, j, j, pg), tieStacks(g, k, j, pg));
   }
   const seen = new Map<string, number[]>();
@@ -642,11 +709,48 @@ function outcomeStacks(g: MultiGame): number[][] {
  */
 function icmEvaluations(g: MultiGame): number {
   const n = g.stacks.length;
-  return outcomeStacks(g).reduce((a, f) => a + 2 ** (f.filter((x) => x > 0).length - n), 0);
+  return icmOutcomes(g).reduce((a, f) => a + 2 ** (f.filter((x) => x > 0).length - n), 0);
 }
 
 /** ICM DP states allowed per payoff evaluation of this game: the work budget shared by its distinct evaluations. */
-const icmStateCap = (g: MultiGame): number => Math.min(SOLVER_STATE_BUDGET, SOLVER_WORK_BUDGET / Math.max(1, icmEvaluations(g)));
+export const icmBudget = (g: MultiGame): number => Math.min(SOLVER_STATE_BUDGET, SOLVER_WORK_BUDGET / Math.max(1, icmEvaluations(g)));
+
+/** Alive players (stack > 0) of a sorted outcome. */
+const aliveOf = (sorted: readonly number[]): number => sorted.reduce((a, x) => a + (x > 0 ? 1 : 0), 0);
+
+/**
+ * Estimated DP states of the solve's ICM payoffs (B-22: below POOL_MIN_STATES the worker evaluates inline, spawning
+ * helpers costs more than it saves): Σ over the outcomes of min(budget, icmStates(alive, field, paid)).
+ */
+export function icmWorkStates(g: MultiGame, lists: readonly number[][] = icmOutcomes(g), budget = icmBudget(g)): number {
+  const paid = g.payouts?.length ?? 0;
+  return lists.reduce((a, f) => a + Math.min(budget, icmStates(aliveOf(f), g.field ?? [], paid, budget)), 0);
+}
+
+/**
+ * The outcome lists in the order the ICM pool hands them out (DRILL-1 B-22): estimated cost first (DP states
+ * min(budget, icmStates(alive)), then 2^alive), so the long evaluations start early and the short ones fill the tail.
+ * Pure; a sorted copy.
+ */
+export function poolOrder(g: MultiGame, lists: readonly number[][], budget = icmBudget(g)): number[][] {
+  const paid = g.payouts?.length ?? 0;
+  const cost = new Map(lists.map((f) => [f, Math.min(budget, icmStates(aliveOf(f), g.field ?? [], paid, budget)) + 2 ** aliveOf(f)]));
+  return [...lists].sort((a, b) => cost.get(b)! - cost.get(a)!);
+}
+
+/**
+ * Makespan of list scheduling (each job, in order, to the worker free first), the pool's pull schedule: the ICM
+ * payoff phase with `workers` threads when job i takes times[i] (bench drill.payoffs.split3.max). Pure.
+ */
+export function listScheduleMakespan(times: readonly number[], workers: number): number {
+  const free = new Array<number>(Math.max(1, Math.floor(workers))).fill(0);
+  for (const t of times) {
+    let j = 0;
+    for (let i = 1; i < free.length; i++) if (free[i] < free[j]) j = i;
+    free[j] += t;
+  }
+  return Math.max(...free);
+}
 
 /**
  * The field model used by the solver's ICM payoffs (QA B-3 P-1). An evaluation may use `cap` DP states. If the exact
@@ -757,7 +861,7 @@ export function gameFromSettings(s: TournamentSettings, choice: PfChoice): Setti
     else {
       others = s.playersLeft - n;
       const raw = others > 0 ? realisticField(others, s.avgStackBb) : [];
-      const field = raw.length ? solverField(raw, n, game.payouts.length, icmStateCap(game)) : [];
+      const field = raw.length ? solverField(raw, n, game.payouts.length, icmBudget(game)) : [];
       game.field = field;
       groups = field.length;
       realistic = raw.length;

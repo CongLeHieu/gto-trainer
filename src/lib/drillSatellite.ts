@@ -2,9 +2,10 @@
 // Its own lazy chunk: the drill run loads it only for a satellite event (not in DrillTab, whose lib/drill.ts is shared
 // with the panels, nor in DrillRun). Pure module.
 import {
-  DrillConfig, DrillNodeType, DrillSpot, drillSeats, drillStageSettings, generateSpot, MIN_BB, nodesOf, normal, OPEN_SHOVE_MAX_BB, pick,
+  DrillConfig, DrillNodeType, DrillSpot, drillSeats, drillStageSettings, generateSpot, MIN_BB, nodesOf, OPEN_SHOVE_MAX_BB, pick,
   PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, SAT_SAFE_AVG, satelliteScenario, shuffle, spotFromStacks, toSeatOrder,
 } from './drill';
+import { drawFieldStacks, SAT_MAX_BB } from './drillField';
 import { StudyNode } from './study';
 import { paidCount, TournamentSettings } from './tournament';
 
@@ -28,17 +29,8 @@ export function satPlayersLeft(s: TournamentSettings, rand: () => number): numbe
   return Math.min(hi, S + 2 + Math.floor(rand() * (hi - S - 1)));
 }
 
-/** Deepest seat of a satellite table (bb). */
-export const SAT_MAX_BB = 80;
-
-/**
- * Field stacks around `avg`: log-normal (σ 0.6, mean-preserving), clamped to [lo, hi], rounded to 0.5bb (satellite
- * tables; B-59 reuses it).
- */
-export function drawFieldStacks(n: number, avg: number, rand: () => number, lo = MIN_BB, hi = SAT_MAX_BB): number[] {
-  const sigma = 0.6;
-  return Array.from({ length: n }, () => Math.min(hi, Math.max(lo, roundTo(avg * Math.exp(sigma * normal(rand) - (sigma * sigma) / 2), 0.5))));
-}
+// drawFieldStacks and SAT_MAX_BB moved to drillField.ts (B-59 reuses them); re-exported.
+export { drawFieldStacks, SAT_MAX_BB };
 
 export type SatBucket = 'safe' | 'avg' | 'short';
 /** Hero buckets: weight and stack range (× the stage average A; safe capped at SAT_MAX_BB, short at least MIN_BB). */
