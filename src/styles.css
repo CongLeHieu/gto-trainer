@@ -207,11 +207,9 @@ button.dr-play-call { background: var(--act-call); border-color: var(--act-call)
   .dr-worst td + td::before { content: ' · '; color: var(--muted); }
   .dr-worst td:nth-child(7)::before { content: '\A'; white-space: pre; }
 }
-/* B-66 beginner mode: term buttons (text look, ≥ 24px hit area without layout shift), definition popover, tab intro */
+/* B-66 beginner mode: term buttons (text look, ≥ 24px hit area without layout shift), definition popover frame (its look: glossary.css), tab intro */
 button.term { display: inline-block; background: none; border: none; border-radius: 3px; color: inherit; font: inherit; padding: 4px; margin: -4px; text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; text-align: inherit; }
-.term-pop.panel { padding: 12px; }
-.term-pop { position: fixed; z-index: 60; width: min(20rem, calc(100vw - 24px)); margin: 0; font-size: 14px; box-shadow: 0 4px 16px #000a; }
-.term-pop p { margin: 6px 0; } .term-pop .row { justify-content: space-between; margin: 4px 0 0; }
+.term-pop { position: fixed; z-index: 60; width: min(20rem, calc(100vw - 24px)); margin: 0; }
 .intro { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 6px 10px; margin: -8px 0 12px; }
 .intro p { margin: 0; } .intro .row { margin: 4px 0 0; }
 .hdr-help { flex: none; min-width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-weight: 700; }

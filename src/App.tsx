@@ -18,7 +18,6 @@ const SolverTab = lazyRetry(() => import('./components/SolverTab').then((m) => (
 
 const TABS = ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM'] as const;
 type Tab = (typeof TABS)[number];
-const INTRO: Record<Tab, IntroTab> = { Trainer: 'trainer', Study: 'study', Ranges: 'ranges', Equity: 'equity', 'Push/Fold': 'pushfold', ICM: 'icm' };
 
 /**
  * The tab strip (B-70; one scrollable line on narrow screens): keeps the active tab inside it, clear of the right-edge
@@ -63,7 +62,7 @@ export default function App() {
             </div>
           </header>
           <main id="main" tabIndex={-1}>
-            <TabIntro tab={INTRO[tab]} />
+            <TabIntro tab={tab.toLowerCase().replace('/', '') as IntroTab} />
             <ErrorBoundary key={tab}>
               {tab === 'Trainer' && <TrainerTab user={user} />}
               {tab === 'Study' && <Suspense fallback={<p className="muted">Đang tải…</p>}><StudyTab /></Suspense>}

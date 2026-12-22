@@ -18,15 +18,15 @@ const e = (id: GlossaryId, term: string, group: GlossaryGroup, aliases: string[]
 /** In group order (GLOSSARY_GROUPS), then reading order within a group. */
 export const GLOSSARY: readonly GlossaryEntry[] = [
   e('accuracy', 'Accuracy', DRILL, ['độ chính xác', 'điểm'],
-    'Điểm 0–100 của một nhóm quyết định trong drill: 100 × (1 − EV mất ÷ EV đặt cược). Sai ở tay rõ ràng bị trừ nhiều, sai ở tay sát ngưỡng gần như không bị trừ.'),
+    'Điểm 0–100 của một nhóm quyết định trong drill: 100 × (1 − tổng EV mất ÷ tổng EV có thể mất), với EV có thể mất của một tay là chênh EV giữa hai lựa chọn. Sai ở tay rõ ràng bị trừ nhiều, tay sát ngưỡng gần như không tính.'),
   e('grades', 'Best / Correct (bậc chấm)', DRILL, ['Best', 'Correct', 'Inaccuracy', 'Mistake', 'Blunder', 'chấm điểm'],
-    'Mỗi quyết định được chấm theo EV mất: Best = đúng hành động EV cao nhất; Correct = mất dưới 0.05bb hoặc tay hỗn hợp; Inaccuracy dưới 0.3bb; Mistake dưới 1bb; còn lại Blunder. % Best/Correct là tỉ lệ quyết định đạt Best hoặc Correct.'),
+    'Chấm theo EV mất: Best = hành động EV cao nhất; Correct = mất dưới 0.05bb, hoặc lời giải chọn hành động đó ≥ 25% số lần và mất dưới 0.3bb; Inaccuracy dưới 0.3bb; Mistake dưới 1bb; còn lại Blunder. % Best/Correct = tỉ lệ quyết định đạt Best hoặc Correct.'),
   e('ev-loss', 'EV mất', DRILL, ['EV loss', 'mất EV'],
-    'Số bb bạn bỏ lỡ so với hành động tốt nhất của lời giải trong chính tình huống đó (ICM: phần quỹ thưởng, quy ra bb). 0 nghĩa là bạn đã chọn hành động tốt nhất.'),
+    'Số bb bạn bỏ lỡ so với hành động tốt nhất của lời giải trong chính tình huống đó (ICM: tiền thưởng mất, quy ra bb theo giá trị chip của bạn). 0 nghĩa là bạn đã chọn hành động tốt nhất.'),
   e('hard-hand', 'Tay khó (biên range)', DRILL, ['tay sát ngưỡng', 'borderline'],
     'Tay nằm sát ranh giới giữa chơi và fold, nơi EV hai lựa chọn gần bằng nhau. Sai ở đây mất ít EV nhưng là chỗ dễ sai nhất.'),
   e('mixed', 'Tay hỗn hợp, RNG', DRILL, ['mixed', 'tần suất', 'random'],
-    'Tay mà lời giải chơi theo tần suất (ví dụ shove 60%, fold 40%) vì EV hai lựa chọn gần bằng nhau. Chế độ RNG cho bạn một số ngẫu nhiên để làm đúng theo tần suất đó.'),
+    'Tay mà lời giải chơi theo tần suất (ví dụ shove 60%, fold 40%) vì EV hai lựa chọn gần bằng nhau; trong push/fold loại tay này hiếm và chênh EV rất nhỏ. Chế độ RNG cho bạn một số ngẫu nhiên 0–99 để làm theo tần suất đó, điểm vẫn chấm theo EV mất.'),
 
   e('ev', 'EV', EV, ['giá trị kỳ vọng', 'expected value'],
     'Giá trị kỳ vọng: lời hoặc lỗ trung bình nếu bạn lặp lại cùng một quyết định rất nhiều lần.'),
@@ -35,36 +35,36 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   e('icm', 'ICM', EV, ['Independent Chip Model', '$EV', 'tiền thưởng'],
     'Mô hình quy stack chip ra phần tiền thưởng kỳ vọng theo bảng trả thưởng. Trong giải, chip thua mất đáng giá hơn chip thắng thêm, nhất là gần bubble.'),
   e('malmuth-harville', 'Malmuth–Harville', EV, ['Malmuth-Harville', 'Harville'],
-    'Cách tính ICM phổ biến nhất: xác suất về nhất bằng stack chia tổng chip, các hạng sau tính lần lượt theo cùng quy tắc. Mô hình này không tính kỹ năng, vị trí hay blind tăng.'),
+    'Cách tính ICM phổ biến nhất: xác suất về nhất bằng stack chia tổng chip, các hạng sau tính lần lượt theo cùng quy tắc. Không tính kỹ năng, vị trí hay blind tăng, nên hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.'),
   e('fgs', 'FGS', EV, ['Future Game Simulation'],
     'Future Game Simulation: mô phỏng thêm vài ván tới (blind, vị trí) rồi mới tính ICM, nên sát thực tế hơn Malmuth–Harville. App này chưa dùng FGS.'),
   e('bubble', 'Bubble', EV, ['vào tiền', 'ITM'],
-    'Giai đoạn ngay trước khi vào tiền: người bị loại tiếp theo không nhận gì, nên áp lực ICM lớn nhất.'),
+    'Giai đoạn ngay trước khi vào tiền: người bị loại tiếp theo không nhận gì, nên áp lực ICM rất lớn, nhất là với stack trung bình. Bubble bàn cuối và bàn cuối cũng có áp lực ICM lớn vì tiền thưởng giữa các hạng chênh nhiều.'),
   e('bubble-factor', 'Bubble factor', EV, ['BF'],
-    'Tỉ lệ giữa tiền thưởng kỳ vọng mất khi thua một all-in và phần được khi thắng nó. Bubble factor 1.5 nghĩa là thua đau gấp 1,5 lần thắng, nên cần equity cao hơn để call.'),
+    'Tiền thưởng kỳ vọng mất khi thua một all-in chia cho phần được khi thắng nó (all-in cho stack nhỏ hơn giữa hai người). Bubble factor 1.5 nghĩa là thua đau gấp 1.5 lần thắng, nên cần equity cao hơn để call.'),
   e('risk-premium', 'Risk premium', EV, ['phần bù rủi ro'],
-    'Phần equity cần thêm trên 50% để call có lời theo ICM (all-in 2 người, không tính dead money). Ví dụ bubble factor 1.5 → cần 60% equity, tức risk premium 10%.'),
+    'Phần equity cần thêm trên 50% để call hoà vốn theo ICM (all-in 2 người, không tính dead money). Ví dụ bubble factor 1.5 → cần 60% equity, tức risk premium 10%.'),
   e('bb-equiv', 'bb tương đương', EV, ['≈ bb', 'bb equivalent'],
-    'Kết quả ICM (tiền thưởng) quy ngược ra bb để so được với chipEV. Drill quy theo giá trị một chip của chính bạn, Study và Push/Fold theo giá trị chip trung bình của bàn.'),
+    'Kết quả ICM (tiền thưởng) quy ngược ra bb để so được với chipEV. Drill quy theo giá trị một chip của chính bạn; Study ghi cả hai (chip TB bàn, chip hero); Push/Fold và exploitability theo chip trung bình của bàn.'),
   e('pool', '% pool', EV, ['prize pool', 'quỹ thưởng', 'buy-in'],
     'Phần trăm của tổng quỹ thưởng (prize pool = số entry × buy-in, bỏ qua phí). Giải PKO / KO không tính phần bounty.'),
   e('pko', 'PKO, bounty', EV, ['progressive knockout', 'KO', 'knockout'],
-    'Progressive knockout: mỗi người mang một bounty. Loại một người, bạn nhận ngay một phần bounty của họ bằng tiền (thường một nửa), phần còn lại cộng vào bounty trên đầu bạn.'),
+    'Progressive knockout: mỗi người mang một bounty. Loại một người, bạn nhận ngay một phần bounty của họ bằng tiền (thường một nửa), phần còn lại cộng vào bounty trên đầu bạn; app tính phần này bằng 50% giá trị vì chỉ nhận về sau.'),
   e('cover', 'Cover', EV, [],
     'Bạn cover một người khi stack của bạn lớn hơn hoặc bằng stack của họ: thắng all-in là loại được họ, và nhận bounty trong giải KO / PKO.'),
 
   e('nash', 'Nash, lời giải', MODEL, ['cân bằng', 'equilibrium', 'solver', 'GTO'],
     'Chiến lược mà không ai lời thêm được bằng cách tự đổi cách chơi của mình. Trong app đây là cân bằng của mô hình đơn giản hoá (ví dụ push/fold, tối đa một người call), không phải của poker đầy đủ.'),
   e('exploitability', 'Exploitability', MODEL, ['khai thác'],
-    'Số bb mà một đối thủ biết hết chiến lược có thể lời thêm khi khai thác nó. Càng gần 0, lời giải càng gần cân bằng của mô hình đang dùng.'),
+    'Tổng số bb mà mọi người chơi có thể lời thêm nếu mỗi người đổi sang cách chơi tốt nhất chống lại lời giải (app tính mỗi lần được fold tới người mở). Càng gần 0, lời giải càng gần cân bằng của mô hình đang dùng.'),
   e('converge', 'Hội tụ', MODEL, ['converge', 'vòng lặp', 'CFR'],
     'Solver lặp nhiều vòng và hội tụ khi exploitability xuống dưới mục tiêu. Chưa hội tụ thì lời giải kém chính xác hơn.'),
   e('node', 'Node', MODEL, ['điểm quyết định', 'cây trò chơi'],
     'Một điểm quyết định trong cây trò chơi: ai hành động, sau chuỗi hành động nào (ví dụ BB gặp shove của BTN).'),
   e('push-fold', 'Push/fold', MODEL, ['shove', 'all-in', 'jam'],
-    'Cách chơi stack ngắn chỉ có shove hoặc fold, không min-raise hay limp. Hợp lý khi stack khoảng 20bb trở xuống.'),
+    'Cách chơi stack ngắn chỉ có shove hoặc fold, không min-raise hay limp. Gần chuẩn ở khoảng 10–12bb trở xuống; 12–20bb người chơi giỏi thường min-raise ở vị trí đầu, app vẫn dùng push/fold tới 20bb như mô hình đơn giản hoá.'),
   e('p-fold-to', 'P(được fold tới)', MODEL, ['fold tới', 'open shove'],
-    'Xác suất mọi người hành động trước bạn đều fold, theo lời giải, tức là tình huống open shove của bạn xảy ra thường đến mức nào.'),
+    'Xác suất mọi người hành động trước bạn đều fold, theo lời giải: tình huống open shove của bạn xảy ra thường đến mức nào (dòng BB: xác suất cả bàn fold, BB thắng blind).'),
 
   e('range', 'Range', TABLE, ['lưới 13×13', 'dải bài'],
     'Tập hợp các tay bạn (hoặc đối thủ) chơi theo một cách trong một tình huống, vẽ trên lưới 13×13 (169 loại tay).'),
@@ -85,10 +85,13 @@ export function glossaryEntry(id: GlossaryId): GlossaryEntry {
 /** Lower case, without Vietnamese diacritics (NFD + combining marks stripped, đ → d). */
 export const fold = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
 
-const HAY = new Map(GLOSSARY.map((x) => [x.id, fold([x.term, ...x.aliases, x.def].join(' | ')).replace(/\s+/g, ' ')]));
+/** Search form: folded, with dashes, slashes and similar punctuation read as spaces ("push fold" finds "push/fold"). */
+const norm = (s: string) => fold(s).replace(/[-‐–—/_,;:()]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-/** Entries whose term, aliases or definition contain `q` (diacritics-, case- and spacing-insensitive); all for ''. */
+const HAY = new Map(GLOSSARY.map((x) => [x.id, norm([x.term, ...x.aliases, x.def].join(' | '))]));
+
+/** Entries whose term, aliases or definition contain `q` (diacritics-, case-, spacing- and punctuation-insensitive); all for ''. */
 export function searchGlossary(q: string): GlossaryEntry[] {
-  const k = fold(q).trim().replace(/\s+/g, ' ');
+  const k = norm(q);
   return GLOSSARY.filter((x) => HAY.get(x.id)!.includes(k));
 }
