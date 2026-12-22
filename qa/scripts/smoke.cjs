@@ -720,12 +720,29 @@ async function tab(page, name) {
   rec('icm: reset to settings restores the table', (await icmRows.count()) === 8 && (await page.locator('.bf-matrix').count()) === 1);
 
   // Tab switching back and forth keeps app alive
-  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Trainer']) await tab(page, t);
+  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Hands', 'Trainer']) await tab(page, t);
   rec('tabs: switching all tabs no crash', (await page.locator('h2').count()) === 1);
+
+  // Phase 7: Hands tab reads a pasted PokerStars hand and scores the hero's preflop decision.
+  {
+    const fs = require('fs');
+    const hh = fs.readFileSync(require('path').join(__dirname, '../../tests/fixtures/hh/ps-bbante.txt'), 'utf8')
+      .replace('Seat 5: Hero (21600 in chips)', 'Seat 5: Hero (12000 in chips)')
+      .replace('Hero: raises 1200 to 2400', 'Hero: raises 10800 to 12000 and is all-in').replace('[7s 7c]', '[3s 2c]');
+    await tab(page, 'Hands');
+    await page.getByLabel('Nội dung lịch sử hand').fill(hh);
+    const parsedLine = await page.getByText(/Đọc được 1 hand/).innerText().catch(() => '');
+    await page.getByRole('button', { name: /Phân tích 1 quyết định/ }).click();
+    const row = page.locator('.hh-table tbody tr').first();
+    await row.locator('.dr-grade').waitFor({ timeout: 60000 }).catch(() => {});
+    const rowText = await row.innerText().catch(() => '');
+    rec('hands: paste a hand → its 10bb BTN 32o shove is scored push/fold (Fold best, an error grade)', /Đọc được 1 hand · 1 quyết định/.test(parsedLine) && /Shove\s+Fold/.test(rowText) && /Inaccuracy|Mistake|Blunder/.test(rowText) && /Push\/fold/.test(rowText), `${parsedLine} | ${rowText.replace(/\s+/g, ' ')}`);
+    await tab(page, 'Trainer');
+  }
 
   // B-67: no cash copy left on any tab (default settings, drawer closed).
   const cashHits = [];
-  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM']) {
+  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Hands']) {
     await tab(page, t);
     await page.waitForTimeout(300);
     const txt = await page.evaluate(() => document.body.innerText);
