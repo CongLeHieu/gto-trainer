@@ -40,7 +40,8 @@ header nav button { scroll-snap-align: start; }
   /* The end padding lets the last tab scroll clear of the fade (App.tsx reads --nav-fade) */
   header nav { --nav-fade: 24px; order: 3; flex: 1 0 100%; padding-right: var(--nav-fade); mask-image: linear-gradient(to left, transparent, #000 var(--nav-fade)); }
 }
-@media (max-width: 560px) { header h1 { font-size: 16px; } .hdr-user { max-width: 11em; } }
+/* QA B-66a R-3: the failed session restore (Lỗi tải phiên. Thử lại · Tải lại trang) wraps on a phone */
+@media (max-width: 560px) { header h1 { font-size: 16px; } .hdr-user { max-width: 11em; } .hdr-load-error { flex: none; max-width: 10.5em; white-space: normal; } }
 h2 { font-size: 18px; font-weight: 500; } h3 { font-size: 15px; margin: 16px 0 8px; }
 button { background: var(--cell); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
 button:hover:not(:disabled) { border-color: var(--muted); }

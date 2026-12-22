@@ -3,7 +3,7 @@
 // the B-1 settings drawer under a 100k-entry field. Builds into bench/results/dist (never touches the shared dist/ that other QA agents may be serving).
 // Run via `npm run bench` (builds first), or: npx vite build --outDir bench/results/dist && node bench/app.bench.mjs
 // Output: bench/results/app.json (consumed by bench/check.mjs).
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -42,6 +42,27 @@ for (const [f, name] of chunkFiles) {
   record({ id: `bundle.${name}.gzip`, value: gzipSync(buf).length / 1024, unit: 'KB', better: 'lower' });
 }
 const workerAsset = readdirSync(assets).find((f) => /^worker-.*\.js$/.test(f));
+
+// --- B-66b (QA B-66 perf F-1): what production ships. Vercel builds with VITE_SUPABASE_* set, which changes the
+// index chunk (the account UI code is no longer tree-shaken) and emits the lazy supabase-js chunk (B-66a). Build once
+// with dummy env into its own dir and record the index + supabaseClient chunks as `bundle.<name>.prod.*`.
+{
+  const PROD_DIR = 'bench/results/dist-prod';
+  const r = spawnSync(join(ROOT, 'node_modules/.bin/vite'), ['build', '--outDir', PROD_DIR, '--emptyOutDir', '--logLevel', 'warn'], {
+    cwd: ROOT, stdio: 'inherit',
+    env: { ...process.env, VITE_SUPABASE_URL: 'https://example.supabase.co', VITE_SUPABASE_ANON_KEY: 'dummy' },
+  });
+  if (r.status !== 0) throw new Error('dummy-env (production-like) build failed');
+  const prodAssets = join(ROOT, PROD_DIR, 'assets');
+  for (const name of ['index.js', 'supabaseClient.js']) {
+    const fs = readdirSync(prodAssets).filter((f) => f.replace(/-[A-Za-z0-9_-]{8}(\.\w+)$/, '$1') === name);
+    if (fs.length !== 1) throw new Error(`dist-prod: expected one ${name} chunk, found ${fs.length}`);
+    const buf = readFileSync(join(prodAssets, fs[0]));
+    const note = 'build with dummy VITE_SUPABASE_* (what Vercel ships)';
+    record({ id: `bundle.${name}.prod.raw`, value: buf.length / 1024, unit: 'KB', better: 'lower', note });
+    record({ id: `bundle.${name}.prod.gzip`, value: gzipSync(buf).length / 1024, unit: 'KB', better: 'lower', note });
+  }
+}
 
 // --- B-43 shipped preflop grid (docs/PREFLOP.md §8.7): the 189 static files the CDN serves (gzip -9 as the budget says;
 // Vercel's brotli is smaller). Not chunks: they are fetched by the worker per family, one file + ≤ 6 prefetched.

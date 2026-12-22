@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const { updateUser } = vi.hoisted(() => ({ updateUser: vi.fn(async (_a: unknown) => ({ error: null as unknown })) }));
-vi.mock('../src/lib/db', () => ({ supabase: { auth: { updateUser } } }));
+vi.mock('../src/lib/db', () => ({ supabaseConfigured: true, loadedSupabase: () => ({ auth: { updateUser } }) }));
 
 import { startSync } from '../src/components/beginnerSync';
 import { glossaryDialog, isGlossaryOpen, termStore } from '../src/components/beginner';

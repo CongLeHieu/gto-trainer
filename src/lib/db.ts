@@ -1,11 +1,81 @@
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DrillRecord } from './drill';
+import { lazyClient } from './lazyClient';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
-/** null when Supabase env vars are not configured: the app then runs local-only. */
-export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null;
+/** False when Supabase env vars are not configured: the app then runs local-only (no accounts). Sync and cheap. */
+export const supabaseConfigured = !!(url && key);
+
+/** The account module (supabase-js chunk) could not be loaded (offline, or a redeploy replaced the chunk). */
+export const SUPABASE_LOAD_MSG = 'Không tải được module tài khoản (kiểm tra kết nối mạng hoặc tải lại trang)';
+export class SupabaseLoadError extends Error {
+  constructor() {
+    super(SUPABASE_LOAD_MSG);
+    this.name = 'SupabaseLoadError';
+  }
+}
+
+// B-66a (docs/specs/B-66a.md): supabase-js is a lazy chunk, loaded at startup only for a stored session / auth callback
+// URL (main.tsx), otherwise on demand (sign-in UI, any data call), so anonymous first paint does not download it.
+// Data functions test the constant `supabaseConfigured` first, so a build without env drops their query code.
+const client = lazyClient<SupabaseClient>(() =>
+  import('./supabaseClient').then(
+    (m) => {
+      if (loadState.failures) setLoadState({ failures: 0 });
+      return m.createClient(url!, key!);
+    },
+    () => {
+      setLoadState({ failures: loadState.failures + 1, startup: loadState.startup === 'restoring' ? 'failed' : loadState.startup });
+      throw new SupabaseLoadError();
+    },
+  ));
+
+/**
+ * Loading state of the account module (QA B-66a R-3 / R-4 / T-2), for the header:
+ * - `startup`: 'restoring' from the startup load of a stored session / auth callback (restoreSession) until the first
+ *   auth event (authStartupDone), 'failed' when that load failed, else 'idle';
+ * - `failures`: consecutive failed loads (from any caller); after 2 the UI offers a page reload (a redeploy may have
+ *   replaced the chunk, which a retry cannot fix).
+ */
+export interface AuthLoadState { startup: 'idle' | 'restoring' | 'failed'; failures: number }
+let loadState: AuthLoadState = { startup: 'idle', failures: 0 };
+const loadListeners = new Set<() => void>();
+function setLoadState(p: Partial<AuthLoadState>) {
+  loadState = { ...loadState, ...p };
+  loadListeners.forEach((l) => l());
+}
+export const authLoadState = {
+  get: (): AuthLoadState => loadState,
+  subscribe(l: () => void): () => void { loadListeners.add(l); return () => { loadListeners.delete(l); }; },
+};
+
+/**
+ * Loads the client to restore a session (startup with a stored session / auth callback URL, and the header "Thử lại"):
+ * `startup` is 'restoring' until authStartupDone() or a failed load ('failed'). Never rejects; no-op once loaded.
+ */
+export function restoreSession(): void {
+  if (!supabaseConfigured || client.current()) return;
+  setLoadState({ startup: 'restoring' });
+  client.get().catch(() => { /* state 'failed': the header offers a retry */ });
+}
+
+/** The first auth event (INITIAL_SESSION) arrived: the startup restore is over (signed in or not). */
+export function authStartupDone(): void {
+  if (loadState.startup !== 'idle') setLoadState({ startup: 'idle' });
+}
+
+/** The Supabase client, loaded once (memoised); null when not configured. Rejects with SupabaseLoadError (retry: call again). */
+export function getSupabase(): Promise<SupabaseClient | null> {
+  return supabaseConfigured ? client.get() : Promise.resolve(null);
+}
+
+/** The client if it is already loaded, else null (sync: for writes that must start now, e.g. on pagehide). */
+export const loadedSupabase = (): SupabaseClient | null => client.current() ?? null;
+
+/** Runs `cb` once the client is loaded (at once when it is); never loads it. Returns an unsubscribe function. */
+export const onSupabaseReady = (cb: (c: SupabaseClient) => void): (() => void) => (supabaseConfigured ? client.onReady(cb) : () => {});
 
 export interface SavedRange {
   id: string;
@@ -15,27 +85,31 @@ export interface SavedRange {
 }
 
 export async function listRanges(): Promise<SavedRange[]> {
-  if (!supabase) return [];
+  if (!supabaseConfigured) return [];
+  const supabase = await client.get();
   const { data, error } = await supabase.from('ranges').select('id,name,data,created_at').order('created_at', { ascending: false });
   if (error) throw error;
   return data as SavedRange[];
 }
 
 export async function saveRange(name: string, data: number[]) {
-  if (!supabase) throw new Error('Supabase is not configured');
+  if (!supabaseConfigured) throw new Error('Supabase is not configured');
+  const supabase = await client.get();
   const { error } = await supabase.from('ranges').insert({ name, data });
   if (error) throw error;
 }
 
 export async function deleteRange(id: string) {
-  if (!supabase) return;
+  if (!supabaseConfigured) return;
+  const supabase = await client.get();
   const { error } = await supabase.from('ranges').delete().eq('id', id);
   if (error) throw error;
 }
 
 /** Tournament settings row of user `userId` (raw jsonb; read it with readStoredSettings). null = none saved / no Supabase. */
 export async function loadTournamentSettings(userId: string): Promise<unknown | null> {
-  if (!supabase) return null;
+  if (!supabaseConfigured) return null;
+  const supabase = await client.get();
   const { data, error } = await supabase.from('tournament_settings').select('settings').eq('user_id', userId).maybeSingle();
   if (error) throw error;
   return data?.settings ?? null;
@@ -43,7 +117,8 @@ export async function loadTournamentSettings(userId: string): Promise<unknown | 
 
 /** Upserts the tournament settings of user `userId` (the signed-in user; RLS rejects others). Returns false without Supabase. */
 export async function saveTournamentSettings(userId: string, settings: unknown): Promise<boolean> {
-  if (!supabase) return false;
+  if (!supabaseConfigured) return false;
+  const supabase = await client.get();
   const { error } = await supabase
     .from('tournament_settings')
     .upsert({ user_id: userId, settings, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
@@ -57,7 +132,8 @@ export async function saveTournamentSettings(userId: string, settings: unknown):
  * must not depend on the device clock). An expired session throws a SessionExpiredError (QA B-6 R-4).
  */
 export async function saveDrillDecision(userId: string, r: DrillRecord): Promise<{ id: number; created_at: string } | null> {
-  if (!supabase) return null;
+  if (!supabaseConfigured) return null;
+  const supabase = await client.get();
   const { created_at: _clientTime, ...row } = r;
   const { data, error } = await supabase.from('drill_decisions').insert({ ...row, user_id: userId }).select('id,created_at').single();
   if (error) throw SESSION_ERRORS.has(error.code) ? new SessionExpiredError() : error;
@@ -83,7 +159,8 @@ export type DrillHistoryRow = Pick<DrillRecord, 'session_id' | 'stage' | 'node' 
 
 /** The signed-in user's latest drill decisions (newest first, at most `limit`; RLS: own rows only). */
 export async function loadDrillDecisions(limit = 1000): Promise<DrillHistoryRow[]> {
-  if (!supabase) return [];
+  if (!supabaseConfigured) return [];
+  const supabase = await client.get();
   const { data, error } = await supabase
     .from('drill_decisions')
     .select('id,session_id,stage,node,grade,ev_loss_bb,stake_bb,ev_loss_icm,created_at')
@@ -102,7 +179,8 @@ export const DRILL_SESSION_MAX = 1000;
  * dropped; passed in so that drill.ts stays out of the main chunk).
  */
 export async function loadDrillSession(sessionId: string, read: (x: unknown) => DrillRecord | null): Promise<DrillRecord[]> {
-  if (!supabase) return [];
+  if (!supabaseConfigured) return [];
+  const supabase = await client.get();
   const { data, error } = await supabase
     .from('drill_decisions')
     .select('id,session_id,stage,node,hand,action,grade,ev_loss_bb,stake_bb,ev_loss_icm,spot,created_at')

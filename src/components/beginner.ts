@@ -2,7 +2,7 @@
 // Supabase user metadata), the "Thuật ngữ" dialog and term popover state, and the lazy glossary chunk loader.
 import { useEffect } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { supabase } from '../lib/db';
+import { supabaseConfigured } from '../lib/db';
 import { BEGINNER_KEY, BeginnerPrefs, defaultOn, IntroTab, mergePrefs, readPrefs, serializePrefs } from '../lib/beginner';
 import type { GlossaryId } from '../lib/glossary';
 import { memoImport } from './lazyRetry';
@@ -26,7 +26,7 @@ function persist(p: BeginnerPrefs) {
 persist(store.get());
 
 /** Account copy writer while signed in (beginnerSync chunk, loaded at sign-in only). */
-let sync: { push(p: BeginnerPrefs): void; flush(): void } | null = null;
+let sync: { push(p: BeginnerPrefs): void; flush(): Promise<void> } | null = null;
 
 /** A user change: kept `pending` on the device until the account holds it (it wins at the next sign-in). */
 function save(p: BeginnerPrefs) {
@@ -45,8 +45,11 @@ export const useBeginner = store.use;
 export const setOn = (on: boolean) => save({ ...store.get(), on, chosen: true });
 export const dismiss = (tab: IntroTab) => { const p = store.get(); if (!p.seen.includes(tab)) save({ ...p, seen: [...p.seen, tab] }); };
 export const resetIntros = () => save({ ...store.get(), seen: [] });
-/** Writes an unsynced change now (before sign-out; the write is queued ahead of it by supabase-js). */
-export const flushBeginner = () => sync?.flush();
+/**
+ * Writes an unsynced change now (before sign-out). Settles (never rejects) once it and any write still in flight have
+ * settled: auth-js does not queue `updateUser` ahead of `signOut`, so the sign-out must wait for it (QA B-66a R-1).
+ */
+export const flushBeginner = (): Promise<void> => sync?.flush() ?? Promise.resolve();
 
 /**
  * Account sync (App): at sign-in (a new user id) the account copy is merged into the device one and written back when
@@ -56,10 +59,10 @@ export const flushBeginner = () => sync?.flush();
 export function useBeginnerSync(user: User | null) {
   const uid = user?.id;
   useEffect(() => {
-    if (!uid || !user || !supabase) return;
+    if (!uid || !user || !supabaseConfigured) return;
     let stop: (() => void) | undefined;
     let live = true;
-    const onHide = () => { if (document.visibilityState === 'hidden') sync?.flush(); };
+    const onHide = () => { if (document.visibilityState === 'hidden') void sync?.flush(); };
     // `user` is read at sign-in only: a later user object (token refresh) must not undo an unsaved local change.
     import('./beginnerSync').then((m) => {
       if (!live) return;
