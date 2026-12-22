@@ -111,10 +111,12 @@ export function settleEmptyPending(): boolean {
 /** "Giữ range hiện tại" (also Escape). */
 export const keepCurrentRange = () => importWork.set({ pending: null });
 
-/** The last import while the grid still holds the array it set (any paint, Xoá lưới or Text → lưới hides it). */
+/** The last import while the grid `work` still holds the array it set (any paint, Xoá lưới or Text → lưới hides it). */
+const shownLoaded = (w: Pick<ImportState, 'loaded'>, work: Pick<WorkState, 'range'>) => (w.loaded && w.loaded.range === work.range ? w.loaded : null);
+
+/** The last import while the grid still holds the array it set. */
 export function loadedImport(): ImportResult | null {
-  const l = importWork.get().loaded;
-  return l && l.range === rangesWork.get().range ? l : null;
+  return shownLoaded(importWork.get(), rangesWork.get());
 }
 
 const SOURCE_NAMES: Record<ImportSource, string> = { preflop: 'Preflop 15–60bb', nash: 'Nash chart' };
@@ -134,7 +136,7 @@ export function importStatus(w: ImportState, work: Pick<WorkState, 'range' | 'ow
   }
   if (w.pending && !foreign(w.pending.owner, work)) return 'Có range mới chờ xác nhận: Thay range hoặc Giữ range hiện tại.';
   if (w.status) return w.status;
-  const l = w.loaded && w.loaded.range === work.range ? w.loaded : null;
+  const l = shownLoaded(w, work);
   return l ? `Đã nạp ${l.name} (${pctOf(l.range)}% combos)` : '';
 }
 
@@ -176,12 +178,18 @@ export function dropIfSettingsChanged(settingsKey: string) {
   importWork.set({ pending: null, status: 'Thiết lập giải đã đổi: đã bỏ range đang nạp — bấm "Nạp vào lưới" để nạp lại.' });
 }
 
-function importPreflop(settings: TournamentSettings, c: PreflopImportChoice) {
+/** The game, node and action options of a preflop choice under the settings, and the option picked. */
+function preflopSpot(settings: TournamentSettings, c: PreflopImportChoice) {
   const n = settings.tableSize;
+  const heroDefault = settingsHeroPosition(settings, n);
   const game = preflopGameFromSettings(settings, c.stackBb);
-  const node = preflopNode(n, c, settingsHeroPosition(settings, n));
+  const node = preflopNode(n, c, heroDefault);
   const options = preflopImportActions(game, node);
-  const option = options[optionIndex(options, c.action)];
+  return { n, heroDefault, game, node, options, option: options[optionIndex(options, c.action)] };
+}
+
+function importPreflop(settings: TournamentSettings, c: PreflopImportChoice) {
+  const { n, game, node, option } = preflopSpot(settings, c);
   const t = beginImport('preflop', onPreflopGridFamily(game), importSettingsKey(settings));
   // Own channel: the Study's latest-only 'preflop' channel is not superseded; the worker's LRU is shared.
   cancelLatest = computeLatest<PreflopSolution>('rangeImport', { kind: 'preflop', game, opener: node.opener }, ({ result, error }) => {
@@ -243,7 +251,7 @@ export function RangeImport({ source }: { source: ImportSource }) {
   const replace = useRef<HTMLButtonElement>(null);
   const settingsKey = importSettingsKey(settings);
 
-  const pending = w.pending && (w.pending.owner === null || w.pending.owner === work.owner) ? w.pending : null;
+  const pending = w.pending && !foreign(w.pending.owner, work) ? w.pending : null;
   useEffect(() => { if (w.pending && !pending) currentPending(); }, [w.pending, pending]);
   // A result for other settings is not offered against the new ones (QA B-81 T-2).
   useEffect(() => dropIfSettingsChanged(settingsKey), [settingsKey]);
@@ -266,7 +274,7 @@ export function RangeImport({ source }: { source: ImportSource }) {
     if (wasRunning.current && !w.running && !pending && (!document.activeElement || document.activeElement === document.body)) button.current?.focus();
     wasRunning.current = w.running !== null;
   }, [w.running, pending]);
-  const loaded = w.loaded && w.loaded.range === work.range ? w.loaded : null;
+  const loaded = shownLoaded(w, work);
 
   const n = settings.tableSize;
   const stack = effectiveStackBb(settings);
@@ -365,13 +373,8 @@ function SettingsLink() {
 
 /** The preflop controls, and why the import is blocked (invalid settings), if it is. */
 function preflopPart(settings: TournamentSettings, c: PreflopImportChoice, set: (c: PreflopImportChoice) => void): { body: JSX.Element; blocked: string | null } {
-  const n = settings.tableSize;
+  const { n, heroDefault, game, node, options, option } = preflopSpot(settings, c);
   const labels = positionLabels(n);
-  const heroDefault = settingsHeroPosition(settings, n);
-  const game = preflopGameFromSettings(settings, c.stackBb);
-  const node = preflopNode(n, c, heroDefault);
-  const options = preflopImportActions(game, node);
-  const action = optionIndex(options, c.action);
   const noFlat = noFlatNote(n, node, options[0]);
   const errors = preflopGameErrors(game);
   const note = heroNote(n, c.kind, requestedHero(n, c, heroDefault), node.hero);
@@ -408,7 +411,7 @@ function preflopPart(settings: TournamentSettings, c: PreflopImportChoice, set: 
         </label>
         {options.length === 1 ? <span className="small ri-action">Hành động: {options[0].label}</span> : (
           <label>Hành động{' '}
-            <select aria-label="Hành động" value={options[action].key} onChange={(e) => update({ action: e.target.value })}>
+            <select aria-label="Hành động" value={option.key} onChange={(e) => update({ action: e.target.value })}>
               {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
           </label>
