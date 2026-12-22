@@ -154,9 +154,10 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     const spot = satelliteScenario(stage, cfg) ? (await satChunk()).satelliteSpot(a.settings, cfg, stage)
       : cfg.stacks === 'field' ? (await fieldChunk()).fieldSpot(a.settings, cfg, stage) : generateSpot(a.settings, cfg);
     expectHands(job, handsPerSolve(spot.game.mode));
-    // Satellite scenario (B-60): its tables are built around a decision, so degenerate nodes are skipped.
+    // Satellite scenario (B-60): its tables are built around a decision, so degenerate nodes are skipped. While the user
+    // waits (`urgent`), the worker solves only the first candidate's sub-game; the other hands are the nodes it covers.
     const rs = (await compute<DrillSolution>({
-      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: cfg.stacks === 'equal',
+      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: cfg.stacks === 'equal', urgent: waiting,
       ...(spot.sat === undefined ? {} : { skipDegenerate: true }),
     }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r));
     if (rs.length) return rs;

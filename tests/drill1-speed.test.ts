@@ -1,5 +1,5 @@
-// DRILL-1 Part 2 (B-22 / B-83): the ICM payoff table split over the pool gives the identical solve, splitByCost
-// balance, the hand-buffer rule, and (Part 1 AC 4) the DrillRun queue after a demotion.
+// DRILL-1 Part 2 (B-22 / B-83): the ICM payoff table split over the pool gives the identical solve, the pool's order /
+// schedule, the hand-buffer rule, and (Part 1 AC 4) the DrillRun queue after a demotion.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, DrillConfig, drillStageSettings } from '../src/lib/drill';
@@ -7,7 +7,7 @@ import { fieldSpot } from '../src/lib/drillField';
 import { icm, icmPartEquity, icmSortedEquity } from '../src/lib/icm';
 import { icmPoolSize, POOL_MIN_STATES } from '../src/lib/icmPool';
 import {
-  icmBudget, icmEvalSorted, icmOutcomes, icmWorkStates, payoffs, solveMultiPushFold, splitByCost, stackKey,
+  icmBudget, icmEvalSorted, icmOutcomes, icmWorkStates, listScheduleMakespan, payoffs, poolOrder, solveMultiPushFold, stackKey,
 } from '../src/lib/pushfoldMulti';
 import { STUDY_SOLVE } from '../src/lib/study';
 import { sitePreset, withFieldSize } from '../src/lib/tournament';
@@ -24,8 +24,10 @@ describe('ICM payoff table in 3 parts = inline solve', () => {
     expect(g.bounty).toBeDefined();
     const lists = icmOutcomes(g);
     const budget = icmBudget(g);
-    const parts = splitByCost(lists, 3);
-    expect(parts.flat().length).toBe(lists.length);
+    // Any order / any split of the lists (the pool pulls them from one queue in poolOrder): three interleaved parts.
+    const ordered = poolOrder(g, lists, budget);
+    expect([...ordered].sort()).toEqual([...lists].sort());
+    const parts = [0, 1, 2].map((p) => ordered.filter((_, i) => i % 3 === p));
     const table = new Map<string, number[]>();
     let approx = false;
     for (const part of parts) {
@@ -62,24 +64,23 @@ describe('icm DP layers reused between evaluations (B-22)', () => {
   });
 });
 
-describe('splitByCost', () => {
-  it('100 lists in 3 parts: every list once, the largest part ≤ 1.2 × the ideal', () => {
-    const rand = rng(5);
-    const lists = Array.from({ length: 100 }, () => {
-      const alive = 2 + Math.floor(rand() * 8);
-      return [...new Array<number>(9 - alive).fill(0), ...Array.from({ length: alive }, () => 1 + Math.floor(rand() * 20))].sort((a, b) => a - b);
-    });
-    const parts = splitByCost(lists, 3);
-    expect(parts.length).toBe(3);
-    expect(parts.flat().sort()).toEqual([...lists].sort());
-    const cost = (f: number[]) => 2 ** f.filter((x) => x > 0).length;
-    const loads = parts.map((p) => p.reduce((a, f) => a + cost(f), 0));
-    const ideal = loads.reduce((a, b) => a + b, 0) / 3;
-    expect(Math.max(...loads)).toBeLessThanOrEqual(1.2 * ideal);
+describe('poolOrder / listScheduleMakespan', () => {
+  it('poolOrder: every list once, estimated cost descending (more players alive first at a 9-max bubble)', () => {
+    const big = sitePreset('gg');
+    const c: DrillConfig = { ...defaultDrillConfig(big), stage: 'bubble', model: 'icm', minBb: 5, maxBb: 20 };
+    const g = fieldSpot(big, c, drillStageSettings(big, c), rng(2)).game;
+    const lists = icmOutcomes(g);
+    const ordered = poolOrder(g, lists);
+    expect(ordered.length).toBe(lists.length);
+    expect(new Set(ordered.map(stackKey))).toEqual(new Set(lists.map(stackKey)));
+    const alive = ordered.map((f) => f.filter((x) => x > 0).length);
+    for (let i = 1; i < alive.length; i++) expect(alive[i]).toBeLessThanOrEqual(alive[i - 1]);
   });
-  it('one part, or more parts than lists', () => {
-    expect(splitByCost([[1, 2]], 1)).toEqual([[[1, 2]]]);
-    expect(splitByCost([[1, 2]], 3).flat()).toEqual([[1, 2]]);
+  it('listScheduleMakespan: each job to the worker free first', () => {
+    expect(listScheduleMakespan([5, 4, 3, 3, 3], 3)).toBe(7); // 5 | 4+3 | 3+3
+    expect(listScheduleMakespan([1, 2, 3], 1)).toBe(6);
+    expect(listScheduleMakespan([], 3)).toBe(0);
+    expect(listScheduleMakespan([2, 2], 0)).toBe(4); // at least one worker
   });
 });
 

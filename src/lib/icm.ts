@@ -381,10 +381,13 @@ function dp(stacks: number[], groups: Grp[], P: Problem): { eq: Float64Array; gT
         const inv = 1 / total;
         const pd = pay[d];
         const tiny = inv === Infinity; // denormal total: divide instead (stack / total ≤ 1 never overflows)
-        for (let i = 0; i < t; i++) {
-          const bit = 1 << i;
-          if (mask & bit || stacks[i] === 0) continue;
-          const q = (tiny ? stacks[i] / total : stacks[i] * inv) * p;
+        // The players not placed yet, lowest seat first (same order and arithmetic as a loop over every seat).
+        for (let free = full ^ mask; free !== 0; free &= free - 1) {
+          const bit = free & -free;
+          const i = 31 - Math.clz32(bit);
+          const x = stacks[i];
+          if (x === 0) continue;
+          const q = (tiny ? x / total : x * inv) * p;
           eq[i] += q * pd;
           cur[base + (mask | bit)] += q;
         }

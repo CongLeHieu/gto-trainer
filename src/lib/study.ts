@@ -219,7 +219,10 @@ export interface StudyReport {
   breakEven: number;
   /** ICM: marginal $ value of one of the hero's own chips (payoff units per bb, ∂$EV_hero / ∂stack); 1 in chipEV. */
   heroChipValue: number;
-  /** Exploitability of the opener's sub-game (bb or bb-equivalent) and whether the solve reached its target. */
+  /**
+   * Exploitability of the opener's sub-game (bb or bb-equivalent) and whether THAT sub-game reached the solve's target
+   * (per opener since DRILL-1: a drill sub-game solve does not solve the earlier openers).
+   */
   exploitability: number;
   converged: boolean;
   iterations: number;
@@ -274,6 +277,9 @@ export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'> & 
   }
   return out;
 }
+
+// The worker's drill path gets the sub-game plan with the study chunk (no extra import in the worker chunk).
+export { drillSolvePlan } from './pushfoldMulti';
 
 // Hand vs range helpers: lib/chips.ts (the preflop worker path uses them without this module); re-exported.
 export { callProb, vsRange };
@@ -353,8 +359,9 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
   const n = res.n;
   const errs = studyNodeErrors(n, node);
   if (errs.length) throw new Error(errs[0]);
-  if (!res.evs) throw new Error('Thiếu EV của lời giải');
   const { hero, opener: k } = node;
+  // A sub-game solve (fromSeat) has no strategy / EVs for an earlier opener.
+  if (!res.evs || k < res.fromSeat) throw new Error('Thiếu EV của lời giải');
   const ev = res.evs;
   const extras = extrasOf(g, res);
   const chipValue = ev.chipValue;
@@ -411,6 +418,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     const [uWin, uLose] = ev.outcome[k][hero];
     if (!forced && foldW > 0 && uWin > uLose) breakEven = clamp((foldSum / foldW - uLose) / (uWin - uLose), 0, 1);
   }
+  const expl = res.exploitabilityBySeat[k];
   const diffBb = evAction.map((a, h) => (forced ? NaN : (a - evFold[h]) / chipValue));
   const band = freq.map((f, h) => evBand(f, diffBb[h]));
   let heroChip = 1;
@@ -422,7 +430,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     node, mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
     band, shown: freq.map((f, h) => bandFreq(band[h], f)), equity, pCalled, villain: villainRange ? k : null, villainRange, responders,
     chipValue, reach: res.reach[k] * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
-    exploitability: res.exploitabilityBySeat[k], converged: res.converged, iterations: res.iterations[k], icmApprox: res.icmApprox,
+    exploitability: expl, converged: expl <= res.target, iterations: res.iterations[k], icmApprox: res.icmApprox,
     bf: confrontationBfs(g, node, extras.bf),
   };
 }
