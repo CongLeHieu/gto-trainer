@@ -19,7 +19,7 @@ describe('PokerStars PKO hand', () => {
     expect(h).toMatchObject({
       site: 'pokerstars', handId: '250000000001', tournamentId: '3500000001', tournamentName: null,
       buyIn: { currency: 'USD', total: 10, prize: 4.4, bounty: 5, fee: 0.6 },
-      level: 'V', sb: 100, bb: 200, ante: 25, bbAnte: false, date: '2024/03/10 21:15:42 CET',
+      level: 'V', sb: 100, bb: 200, ante: 25, bbAnte: false, date: '2024/03/10 15:15:42 ET',
       table: '3500000001 7', maxSeats: 6, buttonSeat: 2, hero: 'Hero',
     });
     expect(h.seats).toHaveLength(6);
@@ -56,7 +56,7 @@ describe('PokerStars PKO hand', () => {
     const s = heroPreflopSpots(h);
     expect(s).toHaveLength(2);
     expect(s[0]).toMatchObject({
-      position: 'BTN', players: 6, stackBb: 60, minOtherBb: 15, anteBb: 0.125, limpsBefore: 1, raisesBefore: 0,
+      position: 'BTN', players: 6, stackBb: 60, effStackBb: 40, anteBb: 0.125, limpsBefore: 1, raisesBefore: 0,
       toCallBb: 1, potBb: 3.25, action: 'raise', toBb: 5, allIn: false,
     });
     expect(s[1]).toMatchObject({ raisesBefore: 2, limpsBefore: 1, toCallBb: 9.875, potBb: 22.625, action: 'call', toBb: null });
@@ -169,6 +169,48 @@ describe('files', () => {
     expect(checkChips(h)).toEqual([]);
     expect(h.warnings).toEqual([]);
     expect([...handPositions(h)]).toEqual([['p1', 'HJ'], ['p3', 'CO'], ['Hero', 'BTN'], ['p9', 'BB']]);
+  });
+  it('poker-critic hh-1: a short all-in call is priced at what hero has left and against the live pot', () => {
+    const h = parseHand(BBA.replace('Seat 9: p9 (40000 in chips)', 'Seat 9: p9 (6000 in chips)')
+      .replace('Seat 5: Hero (21600 in chips)', 'Seat 5: Hero (60000 in chips)')
+      .replace('Seat 1: p1 (30000 in chips)', 'Seat 1: p1 (30000 in chips)')
+      .replace(/p1: folds[\s\S]*?\*\*\* SUMMARY \*\*\*/, [
+        'p1: raises 28800 to 30000 and is all-in', 'p3: folds', 'Hero: folds', 'p7: folds', 'p9: calls 3600 and is all-in',
+        'Uncalled bet (25200) returned to p1', 'p1 collected 11400 from pot', '*** SUMMARY ***',
+      ].join('\n')).replace('Total pot 4200', 'Total pot 11400').replace('Dealt to Hero [7s 7c]', 'Dealt to p9 [7s 7c]'));
+    expect(h.warnings).toEqual([]);
+    const [s] = heroPreflopSpots(h);
+    // p9 (BB) has 6000 − 1200 ante − 1200 blind = 3600 left: call 3bb into antes 1 + p7 0.5 + p1 capped 4 + own 1 = 6.5bb.
+    expect(s).toMatchObject({ position: 'BB', toCallBb: 3, potBb: 6.5, effStackBb: 5, action: 'call', allIn: true });
+  });
+  it('poker-critic hh-1: the effective stack ignores players who folded, a short BB does not lower the price', () => {
+    const h = parseHand(BBA.replace('Seat 1: p1 (30000 in chips)', 'Seat 1: p1 (1300 in chips)')
+      .replace('Seat 9: p9 (40000 in chips)', 'Seat 9: p9 (1500 in chips)')
+      .replace('p9: posts big blind 1200', 'p9: posts big blind 300 and is all-in')
+      .replace('Hero collected 4200', 'Hero collected 2700').replace('Total pot 4200', 'Total pot 2700')
+      .replace('Uncalled bet (1200) returned to Hero', 'Uncalled bet (1800) returned to Hero'));
+    expect(h.warnings).toEqual([]);
+    const [s] = heroPreflopSpots(h);
+    expect(s.effStackBb).toBeCloseTo(14000 / 1200, 9); // p7 is the biggest player left; p1 (1300) folded
+    expect(s.toCallBb).toBe(1);
+  });
+  it('poker-critic hh-1: BB ante heads-up and a BB all-in for the ante alone keep bbAnte', () => {
+    const hu = parseHand([
+      "PokerStars Hand #9: Tournament #9, $10+$1 USD Hold'em No Limit - Level XII (600/1200) - 2024/03/11 22:00:01 ET",
+      "Table '9 1' 9-max Seat #5 is the button", 'Seat 5: Hero (20000 in chips)', 'Seat 9: p9 (40000 in chips)',
+      'p9: posts the ante 1200', 'Hero: posts small blind 600', 'p9: posts big blind 1200', '*** HOLE CARDS ***',
+      'Dealt to Hero [7s 7c]', 'Hero: folds', 'Uncalled bet (600) returned to p9', 'p9 collected 2400 from pot', '*** SUMMARY ***', 'Total pot 2400 | Rake 0',
+    ].join('\n'));
+    expect(hu).toMatchObject({ bbAnte: true, warnings: [] });
+    const short = parseHand(BBA.replace('Seat 9: p9 (40000 in chips)', 'Seat 9: p9 (1200 in chips)')
+      .replace('p9: posts the ante 1200', 'p9: posts the ante 1200 and is all-in').replace('p9: posts big blind 1200\n', '')
+      .replace('p9: folds\n', '').replace('Uncalled bet (1200) returned to Hero', 'Uncalled bet (1800) returned to Hero')
+      .replace(/Hero collected 4200/, 'Hero collected 2400').replace('Total pot 4200', 'Total pot 2400'));
+    expect(short).toMatchObject({ bbAnte: true, ante: 1200, warnings: [] });
+  });
+  it('poker-critic hh-1: a KO of a player whose name contains " and ", dates prefer ET', () => {
+    const h = parseHand(PKO.replace(/VillainB/g, 'Tom and Jerry'));
+    expect(h.bounties[0].eliminated).toBe('Tom and Jerry');
   });
   it('a hand without a dealt hero has no hero spots', () => {
     expect(heroPreflopSpots(parseHand(BBA.replace('Dealt to Hero [7s 7c]\n', '')))).toEqual([]);

@@ -188,7 +188,9 @@ export function parseHand(text: string): ParsedHand {
   const { buyIn, name } = parseBuyIn(tour[2]);
   const lvl = /Level\s*([^\s(]+)\s*\(([\d,.]+)\/([\d,.]+)(?:\(([\d,.]+)\))?\)/.exec(rest);
   if (!lvl) throw new Error('Không đọc được mức blind (Level) ở dòng đầu');
-  const date = /(\d{4}\/\d{1,2}\/\d{1,2} \d{1,2}:\d{2}:\d{2}(?: [A-Z]{2,4})?)/.exec(rest)?.[1] ?? null;
+  // PokerStars may write the client's zone then "[... ET]": prefer ET so dates from one account share a zone.
+  const dates = [...rest.matchAll(/(\d{4}\/\d{1,2}\/\d{1,2} \d{1,2}:\d{2}:\d{2}(?: [A-Z]{2,4})?)/g)].map((m) => m[1]);
+  const date = dates.find((d) => d.endsWith(' ET')) ?? dates[0] ?? null;
 
   const tableLine = /^Table '([^']*)'\s+(?:(\d+)-max\s+)?.*?Seat #(\d+) is the button/.exec(lines[1] ?? '');
   if (!tableLine) throw new Error('Không đọc được dòng Table / nút Button');
@@ -295,7 +297,10 @@ export function parseHand(text: string): ParsedHand {
     }
     const ko = KO.exec(line);
     if (ko) {
-      hand.bounties.push({ player: ko[1], amount: num(ko[2]), eliminated: ko[3] });
+      // " and their own bounty increases…" ends the name, but a seat name may itself contain " and ".
+      const tail = /(?:eliminating|elimination of) (.*)$/.exec(line)![1];
+      const seat = [...names].filter((n) => tail === n || tail.startsWith(`${n} `)).sort((x, y) => y.length - x.length)[0];
+      hand.bounties.push({ player: ko[1], amount: num(ko[2]), eliminated: seat ?? ko[3] });
       continue;
     }
     const fin = FINISH.exec(line);
@@ -316,8 +321,8 @@ export function parseHand(text: string): ParsedHand {
   const antes = hand.actions.filter((a) => a.type === 'ante');
   if (antes.length) {
     hand.ante = Math.max(...antes.map((a) => a.amount));
-    const bbPoster = hand.actions.find((a) => a.type === 'bb')?.player;
-    hand.bbAnte = antes.length === 1 && antes[0].player === bbPoster && hand.seats.length > 2;
+    // The BB by position too: a BB all-in for the ante alone posts no big blind line.
+    hand.bbAnte = antes.length === 1 && handPositions(hand).get(antes[0].player) === 'BB';
   }
   for (const m of checkChips(hand)) warn(m);
   return hand;
@@ -380,17 +385,21 @@ export interface HeroPreflopSpot {
   position: string;
   players: number;
   heroCards: number[];
-  /** Hero's stack at the start of the hand, in bb. */
+  /** Hero's stack at the start of the hand (before antes and blinds), in bb. */
   stackBb: number;
-  /** Shortest other stack dealt in, in bb (the effective stack against the table). */
-  minOtherBb: number;
+  /** min(hero, largest opponent still in the hand at this decision), start-of-hand stacks, in bb. */
+  effStackBb: number;
   anteBb: number;
   bbAnte: boolean;
   /** Raises (all-ins included) and limps before this decision. */
   raisesBefore: number;
   limpsBefore: number;
-  /** Chips hero must add to call, in bb (0 = may check or open). */
+  /**
+   * Chips hero must add to call, in bb (0 = may check or open): at least the full big blind even when the BB posted
+   * short all-in, at most what hero has left (a short all-in call).
+   */
   toCallBb: number;
+  /** The pot hero can win before acting, in bb: antes plus every bet capped at hero's own all-in amount. */
   potBb: number;
   action: 'fold' | 'check' | 'call' | 'raise';
   /** For a raise: hero's total preflop commitment after it, in bb. */
@@ -405,9 +414,11 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
   const pos = handPositions(hand);
   const heroSeat = hand.seats.find((s) => s.name === hero);
   if (!heroSeat || !pos.has(hero)) return [];
-  const others = hand.seats.filter((s) => s.name !== hero && s.stack > 0 && !s.outOfHand).map((s) => s.stack);
+  const startStack = new Map(hand.seats.map((s) => [s.name, s.stack]));
+  const folded = new Set<string>();
   const committed = new Map<string, number>();
-  let pot = 0;
+  let antes = 0;
+  let heroLeft = heroSeat.stack;
   let level = 0; // largest preflop commitment so far
   let raises = 0;
   let limps = 0;
@@ -416,17 +427,25 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
     if (a.street !== 'preflop') break;
     const prev = committed.get(a.player) ?? 0;
     if (a.player === hero && a.type !== 'ante' && a.type !== 'sb' && a.type !== 'bb') {
+      const cap = prev + heroLeft;
+      let live = antes;
+      for (const c of committed.values()) live += Math.min(c, cap);
+      const opp = [...pos.keys()].filter((p) => p !== hero && !folded.has(p)).map((p) => startStack.get(p) ?? 0);
       out.push({
         handId: hand.handId, position: pos.get(hero)!, players: pos.size, heroCards,
-        stackBb: heroSeat.stack / bb, minOtherBb: others.length ? Math.min(...others) / bb : 0,
+        stackBb: heroSeat.stack / bb, effStackBb: Math.min(heroSeat.stack, opp.length ? Math.max(...opp) : 0) / bb,
         anteBb: hand.ante / bb, bbAnte: hand.bbAnte, raisesBefore: raises, limpsBefore: limps,
-        toCallBb: Math.max(0, level - prev) / bb, potBb: pot / bb,
+        toCallBb: Math.min(heroLeft, Math.max(0, Math.max(level, bb) - prev)) / bb, potBb: live / bb,
         action: a.type === 'bet' ? 'raise' : (a.type as HeroPreflopSpot['action']),
         toBb: a.type === 'raise' || a.type === 'bet' ? (prev + a.amount) / bb : null, allIn: a.allIn,
       });
     }
-    pot += a.amount;
-    if (a.type === 'ante') continue;
+    if (a.player === hero) heroLeft -= a.amount;
+    if (a.type === 'fold') folded.add(a.player);
+    if (a.type === 'ante') {
+      antes += a.amount;
+      continue;
+    }
     const now = prev + a.amount;
     committed.set(a.player, now);
     if (a.type === 'raise' || a.type === 'bet') raises++;
