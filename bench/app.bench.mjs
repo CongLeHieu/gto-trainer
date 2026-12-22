@@ -103,10 +103,57 @@ async function main() {
   const drFirst = [], drTbt = [], drNext = [], drNextIcm = [], drReport = [], drTimerTbt = [], drTimerOutside = [], drTableFirst = [], drTableNext = [];
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   const satFirst = [], satNext = [], load1 = [];
+  const riOpen = [], riPreflop = [], riPreflopTbt = [], riNash = [], riNashTbt = [];
   let bigStorageKB = 0;
 
   for (let run = 0; run < RUNS; run++) {
     load1.push(loadavg()[0]);
+    // B-81 Ranges → "Nạp range giải đấu", fresh context (first in the run so a broken form fails fast; nothing warm).
+    // Default settings (8-max BB ante 1bb, avg 40bb, hero BTN): "Nạp từ Preflop 15–60bb" → form (RangeImport + shared
+    // preflopStudy / shippedCharts chunks cold); "Nạp vào lưới" → caption: BTN RFI 40bb from the shipped grid file
+    // (no solve: asserted by the caption source and no "vòng lặp" progress), cold worker + preflop chunk + matrix.
+    // Then "Xoá lưới" and the Nash form: "Nạp vào lưới" → caption (nash-8-bb-1 chunk cold, no worker request).
+    {
+      const rctx = await browser.newContext();
+      await rctx.addInitScript(INIT);
+      const rp = await rctx.newPage();
+      const rerr = [];
+      rp.on('pageerror', (e) => rerr.push(e.message));
+      await rp.goto(BASE);
+      await rp.locator('nav button', { hasText: 'Ranges' }).click();
+      await rp.getByRole('button', { name: 'Nạp từ Preflop 15–60bb', exact: true }).waitFor();
+      await rp.evaluate(() => {
+        window.__iter = false;
+        new MutationObserver(() => { if (/vòng lặp/.test(document.querySelector('.ri-status')?.textContent ?? '')) window.__iter = true; })
+          .observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+      const btn = (name) => rp.getByRole('button', { name, exact: true });
+      const caption = () => rp.evaluate(() => document.querySelector('.ri-caption')?.textContent.trim() ?? '');
+      const to = await rp.evaluate(() => performance.now());
+      await btn('Nạp từ Preflop 15–60bb').click();
+      await rp.waitForSelector('.ri-form button.primary:not([disabled])', { timeout: 30000 });
+      riOpen.push((await rp.evaluate(() => performance.now())) - to);
+      const tp = await rp.evaluate(() => performance.now());
+      await btn('Nạp vào lưới').click();
+      await rp.waitForSelector('.ri-loaded', { timeout: 60000 });
+      riPreflop.push((await rp.evaluate(() => performance.now())) - tp);
+      await rp.waitForTimeout(200);
+      riPreflopTbt.push(await tbtSince(rp, tp));
+      const pcap = await caption();
+      if (!/^Đã nạp: BTN open \(RFI\) — 40bb .*· Dữ liệu tính sẵn$/.test(pcap) || (await rp.evaluate(() => window.__iter))) throw new Error(`ranges import: not a grid hit: ${pcap}`);
+      await btn('Xoá lưới').click();
+      await btn('Nạp từ Nash chart').click();
+      await rp.waitForSelector('.ri-form button.primary:not([disabled])');
+      const tn = await rp.evaluate(() => performance.now());
+      await btn('Nạp vào lưới').click();
+      await rp.waitForFunction(() => /^Đã nạp: Nash chart/.test(document.querySelector('.ri-caption')?.textContent ?? ''), null, { timeout: 30000 });
+      riNash.push((await rp.evaluate(() => performance.now())) - tn);
+      await rp.waitForTimeout(200);
+      riNashTbt.push(await tbtSince(rp, tn));
+      if (rerr.length) console.warn('page errors (ranges import):', rerr);
+      await rctx.close();
+    }
+
     const ctx = await browser.newContext();
     await ctx.addInitScript(INIT);
     const page = await ctx.newPage();
@@ -511,6 +558,11 @@ async function main() {
   record({ id: 'app.drill.satellite.first', value: median(satFirst), unit: 'ms', better: 'lower', note: 'satellite 100 players, bubble, custom ICM, Bàn ngẫu nhiên: Bắt đầu drill → first spot (cold solve); informational' });
   record({ id: 'app.drill.satellite.next', value: median(satNext), unit: 'ms', better: 'lower', note: 'same: worst Space → next of 6 hands, 3 s on each feedback (B-58 perf F-7)' });
   record({ id: 'host.loadavg.app', value: median(load1), unit: 'load', better: 'lower', note: `1-min load average at each run start, median of ${RUNS} (min ${Math.min(...load1).toFixed(2)}, max ${Math.max(...load1).toFixed(2)}); informational` });
+  record({ id: 'app.ranges.import.open', value: median(riOpen), unit: 'ms', better: 'lower', note: 'Ranges: "Nạp từ Preflop 15–60bb" → form ready (RangeImport + preflopStudy + shippedCharts chunks cold)' });
+  record({ id: 'app.ranges.import.preflop', value: median(riPreflop), unit: 'ms', better: 'lower', note: '"Nạp vào lưới" → caption: BTN RFI 40bb 8-max from the shipped grid file (no solve), cold worker + preflop chunk + matrix' });
+  record({ id: 'app.ranges.import.preflop.tbt', value: median(riPreflopTbt), unit: 'ms', better: 'lower' });
+  record({ id: 'app.ranges.import.nash', value: median(riNash), unit: 'ms', better: 'lower', note: '"Nạp vào lưới" (Nash form, empty grid) → caption: BTN shove 20bb, nash-8-bb-1 chunk cold, no worker request' });
+  record({ id: 'app.ranges.import.nash.tbt', value: median(riNashTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
   record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });
