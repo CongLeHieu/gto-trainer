@@ -1,17 +1,21 @@
 ---
-description: Run one QA round - tester, poker-critic and reviewer in parallel, then fixer, then tester again to verify.
+description: Run one QA round - tester, poker-critic, reviewer, performance-engineer (and ux-critic for UI changes) in parallel, then fixer, then tester again to verify.
 argument-hint: "[round-name] [focus area]"
 ---
 
 Run one QA round on this repo. Round name: first word of "$ARGUMENTS" or today's date (YYYY-MM-DD). Extra focus: rest of "$ARGUMENTS" (may be empty).
 
 1. Create (or reuse) the branch worktree per CLAUDE.md "Working directories" and `qa/reports/<round>/` inside it. Pass the worktree path to every agent.
-2. In parallel, launch the `tester`, `poker-critic`, `reviewer` and `performance-engineer` subagents. Tell each the report directory `qa/reports/<round>/` and the focus area.
-3. When all three return, launch `fixer` pointing at `qa/reports/<round>/`.
+2. Pick the agents from the diff against `origin/main` (`git diff --name-only origin/main...HEAD`), then launch them in parallel. Tell each the report directory `qa/reports/<round>/` and the focus area.
+   - Always: `tester`, `reviewer`, `performance-engineer`.
+   - `poker-critic` is REQUIRED when the diff touches poker logic or content: `src/lib/drill*`, `pushfold*`, `preflop*`, `icm*`, `equity*`, `evaluator*`, `hands*`, `study*`, `solveCache*`, the worker that runs solves, `public/preflop/`, or poker copy (ranges, terms, feedback). Otherwise run it anyway unless the diff has no poker effect at all.
+   - `ux-critic` is REQUIRED when the diff touches `src/components/`, `src/styles*`/CSS, `index.html` or anything users see (copy, layout, brand). Give it the preview port 4175.
+   - An agent may be skipped only with a written reason: add a "Skipped agents" line to `qa/reports/<round>/skills.md` naming the agent and why (e.g. "poker-critic: lazy-loads a library, no poker logic"). A skipped required agent with no reason means the round is not finished.
+3. When all of them return, launch `fixer` pointing at `qa/reports/<round>/`.
 4. On the fixer's diff (working tree vs HEAD), run these skills in order:
    - `/code-review --fix` — find and fix correctness bugs in the diff
    - `/simplify` — clean up the changed code
    - `/security-review` — security pass; fix anything critical/major
    Save a short summary of each to `qa/reports/<round>/skills.md`.
 5. Launch `tester` again with report directory `qa/reports/<round>/verify/` to confirm the fixes and check for regressions.
-6. Summarize for the user: findings per agent, what was fixed / rejected / deferred, final test status, and remaining open items. Do not commit unless the user asks.
+6. Summarize for the user: which agents ran (and which were skipped, with the reason), findings per agent, what was fixed / rejected / deferred, final test status, and remaining open items. Do not commit unless the user asks.
