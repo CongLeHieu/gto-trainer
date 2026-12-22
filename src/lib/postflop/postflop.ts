@@ -104,6 +104,8 @@ interface Exports {
   pf_alloc(len: number): number;
   pf_free(ptr: number, len: number): void;
   pf_new(ptr: number, len: number): number;
+  /** Why the last pf_new returned 0: 1 = invalid input, 2 = betting tree over the solver's memory limit (256 MiB). */
+  pf_last_error(): number;
   pf_destroy(h: number): void;
   pf_run(h: number, iterations: number): void;
   pf_exploitability(h: number): number;
@@ -112,9 +114,6 @@ interface Exports {
   pf_export_len(h: number): number;
   pf_eval7(c0: number, c1: number, c2: number, c3: number, c4: number, c5: number, c6: number): number;
 }
-
-/** Per-hand-state memory (f64 regrets + strategy sums), bytes: a guard against trees too large for the browser. */
-export const MAX_BUFFER_BYTES = 256 * 1024 * 1024;
 
 /** One loaded WASM instance. Each solve owns a native handle: always `dispose()` it. */
 export class PostflopEngine {
@@ -134,10 +133,9 @@ export class PostflopEngine {
     new Float64Array(this.x.memory.buffer, ptr, input.length).set(input);
     const h = this.x.pf_new(ptr, input.length);
     this.x.pf_free(ptr, input.length);
-    if (!h) throw new Error('Cấu hình river không hợp lệ (board, range hoặc size cược)');
-    if (this.x.pf_buffer_len(h) * 16 > MAX_BUFFER_BYTES) {
-      this.x.pf_destroy(h);
-      throw new Error('Cây quá lớn: bớt size cược hoặc số lần raise');
+    if (!h) {
+      // the size limit is enforced in Rust while the tree is built, before any solver memory is allocated
+      throw new Error(this.x.pf_last_error() === 2 ? 'Cây quá lớn: bớt size cược hoặc số lần raise' : 'Cấu hình river không hợp lệ (board, range hoặc size cược)');
     }
     return new RiverSolve(this.x, h);
   }

@@ -3,7 +3,8 @@
 //!
 //! JS protocol (see `src/lib/postflop/postflop.ts`):
 //! 1. `pf_alloc(n)` -> ptr to room for n f64 (8-byte aligned); write the input (`encode_input`
-//!    layout below); `pf_new(ptr, n)` -> handle (0 on invalid input); `pf_free(ptr, n)`.
+//!    layout below); `pf_new(ptr, n)` -> handle (0 on error: `pf_last_error()` is then 1 for an
+//!    invalid input, 2 for a tree over `MAX_BUFFER_LEN`); `pf_free(ptr, n)`.
 //! 2. `pf_run(handle, iterations)`, `pf_exploitability(handle)` as often as wanted.
 //! 3. `pf_export(handle)` -> ptr to an f64 buffer of `pf_export_len(handle)` values (valid until
 //!    the next call on this handle); `pf_destroy(handle)`.
@@ -21,8 +22,9 @@ pub mod eval;
 pub mod game;
 pub mod solver;
 
-use game::{Config, Game, Node, NUM_COMBOS};
+use game::{Config, Game, Node, ERR_TREE_TOO_LARGE, NUM_COMBOS};
 use solver::Solver;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const FORMAT_VERSION: f64 = 1.0;
 
@@ -151,10 +153,21 @@ pub unsafe extern "C" fn pf_free(ptr: *mut f64, len: usize) {
 #[no_mangle]
 pub unsafe extern "C" fn pf_new(ptr: *const f64, len: usize) -> *mut Handle {
     let input = std::slice::from_raw_parts(ptr, len);
-    match parse_input(input).and_then(Game::new) {
-        Ok(game) => Box::into_raw(Box::new(Handle { solver: Solver::new(game), out: Vec::new() })),
-        Err(_) => std::ptr::null_mut(),
-    }
+    let (handle, err) = match parse_input(input).and_then(Game::new) {
+        Ok(game) => (Box::into_raw(Box::new(Handle { solver: Solver::new(game), out: Vec::new() })), 0),
+        Err(e) if e == ERR_TREE_TOO_LARGE => (std::ptr::null_mut(), 2),
+        Err(_) => (std::ptr::null_mut(), 1),
+    };
+    LAST_ERROR.store(err, Ordering::Relaxed);
+    handle
+}
+
+static LAST_ERROR: AtomicU32 = AtomicU32::new(0);
+
+/// Why the last `pf_new` failed: 0 = it did not, 1 = invalid input, 2 = betting tree too large.
+#[no_mangle]
+pub extern "C" fn pf_last_error() -> u32 {
+    LAST_ERROR.load(Ordering::Relaxed)
 }
 
 /// # Safety

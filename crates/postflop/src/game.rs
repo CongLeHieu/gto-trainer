@@ -96,6 +96,11 @@ pub struct Game {
 
 const EPS: f64 = 1e-9;
 
+/// Largest regret / strategy buffer (entries) a game may need: 2 x f64 each, so 256 MiB. Checked while the tree is
+/// built, before the solver allocates anything, so an oversized tree is rejected instead of exhausting wasm memory.
+pub const MAX_BUFFER_LEN: usize = 16 * 1024 * 1024;
+pub const ERR_TREE_TOO_LARGE: &str = "betting tree too large";
+
 impl Config {
     pub fn validate(&self) -> Result<(), &'static str> {
         if !(self.pot > 0.0 && self.pot.is_finite()) {
@@ -143,6 +148,9 @@ impl Game {
         let same = [same_index(&hands[0], &hands[1]), same_index(&hands[1], &hands[0])];
         let mut g = Game { cfg, nodes: Vec::new(), hands, same, buffer_len: 0 };
         g.build(0, [0.0, 0.0], 0, false);
+        if g.buffer_len > MAX_BUFFER_LEN {
+            return Err(ERR_TREE_TOO_LARGE);
+        }
         if g.compatible_pairs() <= 0.0 {
             return Err("the two ranges have no compatible combos");
         }
@@ -176,6 +184,10 @@ impl Game {
     /// Builds the subtree where `player` acts with contributions `x`. `raises` counts bets and
     /// raises so far; `checked` is true after OOP checked.
     fn build(&mut self, player: usize, x: [f64; 2], raises: u32, checked: bool) -> usize {
+        if self.buffer_len > MAX_BUFFER_LEN {
+            // already over the limit: stop expanding (Game::new rejects the game)
+            return self.push(Node::Showdown { x });
+        }
         let cfg = &self.cfg;
         let opp = 1 - player;
         let pot = cfg.pot + x[0] + x[1];

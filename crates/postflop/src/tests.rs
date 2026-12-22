@@ -120,6 +120,20 @@ fn tree_shape_and_allin_merge() {
 }
 
 #[test]
+fn oversized_tree_is_rejected_before_allocation() {
+    // 8 tiny sizes and 8 raises never reach all-in: the tree explodes and must be refused while it is built.
+    let mut c = cfg("Ah 8d 5c 2s Kc", &["AA", "KQ", "JT", "98"], &["KK", "QJ", "T9", "87"], vec![0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08]);
+    c.raise_sizes = [c.bet_sizes[0].clone(), c.bet_sizes[0].clone()];
+    c.max_raises = 8;
+    c.stack = 1e6;
+    assert_eq!(Game::new(c.clone()).err(), Some(ERR_TREE_TOO_LARGE));
+    let v = encode_input(&c);
+    let h = unsafe { pf_new(v.as_ptr(), v.len()) };
+    assert!(h.is_null());
+    assert_eq!(pf_last_error(), 2);
+}
+
+#[test]
 fn card_removal_in_showdown_sums() {
     // OOP: AhKh only; IP: all AK. IP combos holding Ah or Kh are impossible.
     let mut w0 = vec![0.0; NUM_COMBOS];

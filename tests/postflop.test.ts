@@ -93,6 +93,9 @@ describe('postflop wasm', () => {
     const bad = base('2c 7d 9h Ks 3c', ['QQ'], ['KK']);
     expect(() => engine.createRiver({ ...bad, board: [0, 0, 1, 2, 3] })).toThrow();
     expect(() => engine.createRiver({ ...bad, ranges: [new Float64Array(NUM_COMBOS), bad.ranges[1]] })).toThrow();
+    // an exploding tree (8 tiny sizes, 8 raises, deep stacks) is refused by the size limit before the solver allocates
+    const tiny = [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08];
+    expect(() => engine.createRiver({ ...bad, stack: 1e6, betSizes: [tiny, tiny], raiseSizes: [tiny, tiny], maxRaises: 8 })).toThrow(/Cây quá lớn/);
     for (let k = 0; k < 50; k++) solveRiver(engine, bad, { maxIterations: 20 });
     const s = engine.createRiver(bad);
     s.dispose();
