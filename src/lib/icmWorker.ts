@@ -5,8 +5,8 @@ import { IcmPartRequest, IcmPartResponse, icmPartEquity } from './icm';
 import type { WorkerReply } from './workerClient';
 
 /**
- * A pool request (DRILL-2 F-6): the solve's ICM base (payouts, field, budget) comes once per solve with its first list
- * (`base`); later requests of the same `solve` carry only their lists. A request without lists is the start-up ping.
+ * A pool request (DRILL-2 F-6): the solve's ICM base (payouts, field, budget) comes once per solve (`base`, without
+ * lists); the requests of the same `solve` then carry only their lists.
  */
 export interface IcmHelperRequest { solve: number; base?: Omit<IcmPartRequest, 'lists'>; lists: number[][] }
 

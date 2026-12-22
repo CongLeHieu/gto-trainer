@@ -39,11 +39,10 @@ const POOL_IDLE_MS = 30_000;
 export const icmPoolSize = (cores: number | undefined, mem?: number): number =>
   Math.max(0, Math.min(mem !== undefined && mem <= 4 ? 1 : 3, (cores || 2) - 2));
 
-/** A helper and its start-up ping (resolved once its module runs; rejected when it cannot start). */
-type Helper = { c: WorkerClient<IcmHelperRequest, IcmPartResponse>; ready: Promise<unknown> };
+type Helper = WorkerClient<IcmHelperRequest, IcmPartResponse>;
 let helpers: Helper[] = [];
 const idle = idleTimer(POOL_IDLE_MS, () => {
-  helpers.forEach((h) => h.c.terminate());
+  helpers.forEach((h) => h.terminate());
   helpers = [];
 });
 /** Id of the last table built (the helpers' `solve`). */
@@ -52,8 +51,7 @@ let solveId = 0;
 function getHelpers(cores: number | undefined, mem: number | undefined): Helper[] {
   const want = typeof Worker === 'undefined' ? 0 : icmPoolSize(cores, mem);
   while (helpers.length < want) {
-    const c = createWorkerClient<IcmHelperRequest, IcmPartResponse>(() => new Worker(new URL('./icmWorker.ts', import.meta.url), { type: 'module' }));
-    helpers.push({ c, ready: c.request({ solve: 0, lists: [] }).catch(() => {}) });
+    helpers.push(createWorkerClient<IcmHelperRequest, IcmPartResponse>(() => new Worker(new URL('./icmWorker.ts', import.meta.url), { type: 'module' })));
   }
   return helpers.slice(0, want);
 }
@@ -76,17 +74,18 @@ export async function icmTable(
   const hs = getHelpers(cores, mem);
   const stop = () => { if (isCancelled()) throw new CancelledError(); };
   const solve = ++solveId;
-  const setupSent = new Set<Helper>();
+  const base = { payouts: g.payouts!, field: g.field, budget };
   try {
-    // A nested worker starts (and gets its messages) only while this worker's event loop is free: wait for the helpers
-    // to run before the work starts (measured: without it the helpers started only after this worker's own share).
-    await Promise.all(hs.map((h) => h.ready));
+    // Each helper gets the solve's ICM base once (F-6), answered once its module runs. A nested worker starts (and
+    // gets its messages) only while this worker's event loop is free: wait for those replies before the work starts
+    // (measured: without it the helpers started only after this worker's own share). A failed setup shows up as a
+    // failed list below (inline fallback).
+    await Promise.all(hs.map((h) => h.request({ solve, base, lists: [] }).catch(() => {})));
     // Pull schedule (list scheduling, DRILL-1): one shared queue in poolOrder; each helper keeps PER_HELPER lists in
     // flight (the next one is already queued in its inbox when it finishes one) and this worker evaluates one list at a
     // time, yielding in between so that helper replies refill them. Balances whatever the real cost of each list is
     // (the state estimate is off by up to 3× for merged evaluations).
     const queue = poolOrder(g, lists, budget);
-    const base = { payouts: g.payouts!, field: g.field, budget };
     const table = new Map<string, number[]>();
     let approx = false;
     let next = 0;
@@ -100,12 +99,10 @@ export async function icmTable(
         const ls = [queue[next++]];
         let r: IcmPartResponse;
         try {
-          const first = !setupSent.has(h);
-          setupSent.add(h);
-          r = await h.c.request({ solve, lists: ls, ...(first ? { base } : {}) });
+          r = await h.request({ solve, lists: ls });
         } catch {
           // Spawn failure or crash: drop the helper, evaluate its list inline (same values).
-          h.c.terminate();
+          h.terminate();
           helpers = helpers.filter((x) => x !== h);
           r = icmPartEquity({ ...base, lists: ls });
         }

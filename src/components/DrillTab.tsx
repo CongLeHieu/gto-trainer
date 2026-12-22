@@ -135,7 +135,7 @@ let local: DrillRecord[] = [];
 const writes = debouncedStore(browserStore);
 if (typeof window !== 'undefined') {
   addEventListener('pagehide', writes.flush);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') writes.flush(); });
+  document.addEventListener('visibilitychange', () => document.hidden && writes.flush());
 }
 
 /** Appends a signed-out answer to the local history (localStorage, and the history panel when it shows it). */

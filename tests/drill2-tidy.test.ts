@@ -38,7 +38,7 @@ describe('idleTimer', () => {
 });
 
 describe('F-6: the ICM helper keeps the solve\'s base', () => {
-  it('base once, then lists only; a list of another solve without its base is an error', async () => {
+  it('base once (setup), then lists only; a list of another solve without its base is an error', async () => {
     const posted: { id: number; result?: { eqs: number[][] }; error?: string }[] = [];
     const g = globalThis as unknown as Record<string, unknown>;
     g.self = globalThis;
@@ -47,8 +47,8 @@ describe('F-6: the ICM helper keeps the solve\'s base', () => {
     const send = (data: unknown) => (g.onmessage as (e: { data: unknown }) => void)({ data });
     const base = { payouts: [0.5, 0.3, 0.2], field: { count: 3, stack: 10 }, budget: undefined };
     const lists = [[0, 5, 10], [2, 4, 30]];
-    send({ id: 1, solve: 0, lists: [] }); // start-up ping
-    send({ id: 2, solve: 7, base, lists: [lists[0]] });
+    send({ id: 1, solve: 7, base, lists: [] }); // the solve's setup
+    send({ id: 2, solve: 7, lists: [lists[0]] });
     send({ id: 3, solve: 7, lists: [lists[1]] });
     send({ id: 4, solve: 8, lists: [lists[1]] });
     expect(posted[0]).toEqual({ id: 1, result: { eqs: [], approx: false } });
