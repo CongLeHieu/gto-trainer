@@ -11,7 +11,7 @@ import {
   parsePayoutTable, withEventType, withStage, withTableSize,
 } from '../src/lib/tournament';
 import { icm, icmEquity, icmPartEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
-import { gameFromSettings, icmBudget, icmOutcomes, solveMultiPushFold, splitByCost } from '../src/lib/pushfoldMulti';
+import { gameFromSettings, icmBudget, icmOutcomes, listScheduleMakespan, poolOrder, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
@@ -300,23 +300,22 @@ const tieMatrix = shippedTieMatrix();
   }
   ts.sort((a, b) => a - b);
   record({ id: 'drill.spot.9max.icm.pko.bubble.p90', value: ts[Math.floor(0.9 * ts.length)], unit: 'ms', better: 'lower', note: `slowest of 8 seeds ≈ p90 (min ${ts[0].toFixed(0)}, median ${ts[4].toFixed(0)} ms)` });
-  // DRILL-1 B-22: the ICM payoff table of the same 8 seeds split into 3 parts (splitByCost, as the worker's pool with 2
-  // helpers); the largest part timed serially = the payoff phase with the pool, worst seed.
+  // DRILL-1 B-22: the ICM payoff table of the same 8 seeds (full solves: every opener) as the worker's pool computes it
+  // with 2 helpers: 3 threads pulling the lists in poolOrder from one queue. Each list is timed serially; the makespan
+  // of that list schedule over 3 workers is the payoff phase with the pool (messaging not included), worst seed.
   let worstPart = 0, worstWhole = 0;
   for (let s = 100; s < 108; s++) {
     const g = generateSpot(base, bubble9, rng(s)).game;
-    const lists = icmOutcomes(g);
     const req = { payouts: g.payouts!, field: g.field, budget: icmBudget(g) };
-    let t0 = performance.now();
-    icmPartEquity({ ...req, lists });
-    worstWhole = Math.max(worstWhole, performance.now() - t0);
-    for (const part of splitByCost(lists, 3)) {
-      t0 = performance.now();
-      icmPartEquity({ ...req, lists: part });
-      worstPart = Math.max(worstPart, performance.now() - t0);
-    }
+    const times = poolOrder(g, icmOutcomes(g)).map((f) => {
+      const t0 = performance.now();
+      icmPartEquity({ ...req, lists: [f] });
+      return performance.now() - t0;
+    });
+    worstWhole = Math.max(worstWhole, times.reduce((a, b) => a + b, 0));
+    worstPart = Math.max(worstPart, listScheduleMakespan(times, 3));
   }
-  record({ id: 'drill.payoffs.split3.max', value: worstPart, unit: 'ms', better: 'lower', note: `largest of 3 parts, worst of the 8 p90 seeds (unsplit worst ${worstWhole.toFixed(0)} ms)` });
+  record({ id: 'drill.payoffs.split3.max', value: worstPart, unit: 'ms', better: 'lower', note: `pool schedule over 3 threads (makespan), worst of the 8 p90 seeds (serial worst ${worstWhole.toFixed(0)} ms)` });
   // DRILL-1 B-59: a Cấp 1 realistic-table spot (mid, BTN / SB 10–15bb, field stacks): levelSpotConfig + fieldSpot.
   let fieldSeed = 1;
   const gg = sitePreset('gg');
