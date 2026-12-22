@@ -20,7 +20,12 @@ class FakeWorker {
   onmessage: ((e: MessageEvent) => void) | null = null;
   onerror: ((e: ErrorEvent) => void) | null = null;
   onmessageerror: (() => void) | null = null;
-  postMessage(msg: Record<string, unknown>) { this.posted.push(msg); }
+  postMessage(msg: Record<string, unknown>) {
+    this.posted.push(msg);
+    // A real worker reports a queue request when it starts (cancellableQueue); here every request starts at once.
+    if (this.autoStart && typeof msg.id === 'number' && msg.kind !== 'cancel') this.reply({ id: msg.id, started: true });
+  }
+  autoStart = true;
   terminate() { this.terminated = true; }
   reply(data: unknown) { this.onmessage?.({ data } as MessageEvent); }
 }
@@ -134,7 +139,7 @@ describe('worker solve queue (cancellableQueue)', () => {
     let calls = 0;
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
-    const q = cancellableQueue<{ id: number }>(async (msg) => { calls++; if (msg.id === 1) await gate; return msg.id * 10; }, (r) => posts.push(r));
+    const q = cancellableQueue<{ id: number }>(async (msg) => { calls++; if (msg.id === 1) await gate; return msg.id * 10; }, (r) => { if (!('started' in r)) posts.push(r); });
     const a = q.submit({ id: 1 });
     const b = q.submit({ id: 2 });
     q.cancel(2);
@@ -153,7 +158,7 @@ describe('worker solve queue (cancellableQueue)', () => {
       await gate;
       check();
       return 'done';
-    }, (r) => posts.push(r));
+    }, (r) => { if (!('started' in r)) posts.push(r); });
     q.cancel(1); // never seen: ignored (not remembered)
     const a = q.submit({ id: 1 });
     await new Promise((r) => setTimeout(r, 5));

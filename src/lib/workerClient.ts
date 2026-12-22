@@ -19,8 +19,11 @@ export interface RequestOptions {
 /** How long a cooperatively cancelled request may take to answer before its worker is terminated. */
 export const CANCEL_GRACE_MS = 3000;
 
-/** `cancelled`: the request stopped at a cancel point after a `cancel` message (serial.ts cancellableQueue). */
-export interface WorkerReply<Res> { id: number; result?: Res; error?: string; progress?: [number, number]; cancelled?: true }
+/**
+ * `cancelled`: the request stopped at a cancel point after a `cancel` message; `started`: a queued request starts running
+ * (serial.ts cancellableQueue).
+ */
+export interface WorkerReply<Res> { id: number; result?: Res; error?: string; progress?: [number, number]; cancelled?: true; started?: true }
 
 export const toError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
 
@@ -41,8 +44,16 @@ export interface WorkerClient<Req, Res> {
  * bundles the worker. The worker is started right away (and again on the next request after a terminate / abort).
  */
 export function createWorkerClient<Req extends object, Res = unknown>(spawn: () => Worker): WorkerClient<Req, Res> {
-  /** `grace`: cancelled cooperatively (its promise already rejected); its late replies are dropped. */
-  interface Pending { req: Req; resolve: (v: Res) => void; reject: (e: Error) => void; onProgress?: OnProgress; grace?: ReturnType<typeof setTimeout> }
+  /**
+   * `cancelled`: cancelled cooperatively (its promise already rejected); its late replies are dropped. `started`: the
+   * worker reported that it runs (queue kinds). `grace`: the timer that terminates a worker not answering a cancel; armed
+   * only once the request has started (a request still queued behind another one's synchronous CFR cannot be answered,
+   * and that other request must not be killed for it; QA DRILL-2 code review).
+   */
+  interface Pending {
+    req: Req; resolve: (v: Res) => void; reject: (e: Error) => void; onProgress?: OnProgress;
+    cancelled?: true; started?: true; grace?: ReturnType<typeof setTimeout>;
+  }
   const pending = new Map<number, Pending>();
   let nextId = 1;
 
@@ -50,7 +61,7 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
   const take = (id: number): Pending | undefined => {
     const p = pending.get(id);
     pending.delete(id);
-    if (p?.grace !== undefined) { clearTimeout(p.grace); return undefined; }
+    if (p?.cancelled) { clearTimeout(p.grace); return undefined; }
     return p;
   };
   /** Fails every pending request instead of leaving the UI waiting forever (load error, crash, OOM…). */
@@ -69,8 +80,9 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
     const w = spawn();
     w.onmessage = (e: MessageEvent<WorkerReply<Res>>) => {
       if (w !== worker) return;
-      const { id, result, error, progress, cancelled } = e.data;
-      if (progress) { const p = pending.get(id); if (p?.grace === undefined) p?.onProgress?.(progress[0], progress[1]); return; }
+      const { id, result, error, progress, cancelled, started } = e.data;
+      if (started) { const p = pending.get(id); if (p) { p.started = true; if (p.cancelled) armGrace(id, p); } return; }
+      if (progress) { const p = pending.get(id); if (!p?.cancelled) p?.onProgress?.(progress[0], progress[1]); return; }
       const p = take(id);
       if (!p) return;
       if (error !== undefined || cancelled) p.reject(new Error(error || 'không rõ nguyên nhân'));
@@ -92,7 +104,7 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
   /** Terminates the worker and sends the other pending requests again to a fresh one (cancelled ones are dropped). */
   const restart = () => {
     stop();
-    for (const [pid, q] of pending) if (q.grace !== undefined) take(pid);
+    for (const [pid, q] of pending) if (q.cancelled) take(pid);
     // A fresh worker that cannot be started fails the others instead of leaving them pending forever.
     try {
       for (const [pid, q] of pending) post(pid, q.req);
@@ -101,12 +113,18 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
     }
   };
 
+  /** Terminates the worker if the started, cancelled request `p` has not answered within CANCEL_GRACE_MS. */
+  const armGrace = (id: number, p: Pending) => {
+    p.grace ??= setTimeout(() => { if (pending.get(id) === p) restart(); }, CANCEL_GRACE_MS);
+  };
+
   const abort = (id: number, reason: unknown, coop: boolean) => {
     const p = pending.get(id);
-    if (!p || p.grace !== undefined) return;
+    if (!p || p.cancelled) return;
     if (coop && worker) {
-      // Kept pending (marked) until the worker answers; terminated if it does not answer in time.
-      p.grace = setTimeout(() => { if (pending.get(id) === p) restart(); }, CANCEL_GRACE_MS);
+      // Kept pending (marked) until the worker answers; terminated if a started request does not answer in time.
+      p.cancelled = true;
+      if (p.started) armGrace(id, p);
       worker.postMessage({ kind: 'cancel', target: id });
     } else {
       pending.delete(id);

@@ -26,7 +26,7 @@ export class CancelledError extends Error {
 }
 
 /** The worker's reply to a request (workerClient.ts WorkerReply); `cancelled`: stopped at a cancel point. */
-export type Reply = { id: number; result?: unknown; error?: string; cancelled?: true };
+export type Reply = { id: number; result?: unknown; error?: string; cancelled?: true; started?: true };
 
 /**
  * The interactive worker's solve queue with cooperative cancel (DRILL-2 Part A): `submit` runs requests one at a time,
@@ -34,7 +34,8 @@ export type Reply = { id: number; result?: unknown; error?: string; cancelled?: 
  * marks a running request, whose `check()` then throws CancelledError (its cancel points). A request still queued is
  * answered `{ id, cancelled: true }` at once and skipped when its turn comes (QA DRILL-2 R-2: the client's grace timer
  * must never wait on another request). The replies are posted by `post`: `{ id, cancelled: true }` for a cancelled
- * request, never an error; a `post` that throws (unclonable result) becomes an error reply. Ids are tracked only while
+ * request, never an error; `{ id, started: true }` when a request starts running (the client arms its cancel grace
+ * timer only then: a worker in another request's synchronous CFR cannot read the cancel); a `post` that throws (unclonable result) becomes an error reply. Ids are tracked only while
  * live, so the sets cannot leak (a cancel of an id never seen or already answered is ignored). Pure, tested.
  */
 export function cancellableQueue<M extends { id: number }>(run: (msg: M, check: () => void) => Promise<unknown>, post: (r: Reply) => void) {
@@ -55,6 +56,7 @@ export function cancellableQueue<M extends { id: number }>(run: (msg: M, check: 
         await yieldToEvents(); // a cancel posted while the previous request ran is handled first
         if (!queued.delete(id)) return; // cancelled while queued: already answered
         running = id;
+        post({ id, started: true }); // the client's cancel grace timer runs only for a started request
         try {
           safePost(post, { id, result: await run(msg, check) });
         } catch (err) {

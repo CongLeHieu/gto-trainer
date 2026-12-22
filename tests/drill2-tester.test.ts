@@ -13,7 +13,12 @@ class FakeWorker {
   onmessage: ((e: MessageEvent) => void) | null = null;
   onerror: ((e: ErrorEvent) => void) | null = null;
   onmessageerror: (() => void) | null = null;
-  postMessage(msg: Record<string, unknown>) { this.posted.push(msg); }
+  postMessage(msg: Record<string, unknown>) {
+    this.posted.push(msg);
+    // A real worker reports a queue request when it starts (cancellableQueue); here every request starts at once.
+    if (this.autoStart && typeof msg.id === 'number' && msg.kind !== 'cancel') this.reply({ id: msg.id, started: true });
+  }
+  autoStart = true;
   terminate() { this.terminated = true; }
   reply(data: unknown) { this.onmessage?.({ data } as MessageEvent); }
 }
@@ -118,7 +123,7 @@ describe('cancellableQueue: a cancel targets only its own request', () => {
       runs.push(id);
       if (id === 1) { await gate; check(); }
       return id * 10;
-    }, (r) => posts.push(r));
+    }, (r) => { if (!('started' in r)) posts.push(r); });
     const a = q.submit({ id: 1 });
     const b = q.submit({ id: 2 });
     const c = q.submit({ id: 3 });
@@ -240,7 +245,7 @@ describe('worker.ts: a cancel that arrives during the synchronous solve', () => 
       await import('../src/lib/worker');
       const game = { stacks: [10, 10, 10, 10, 10, 10], ante: { type: 'bb', amount: 1 }, mode: 'chipEV' };
       const done = (id: number) => new Promise<Record<string, unknown>>((resolve) => {
-        const t = setInterval(() => { const r = posted.find((x) => x.id === id && !x.progress); if (r) { clearInterval(t); resolve(r); } }, 5);
+        const t = setInterval(() => { const r = posted.find((x) => x.id === id && !x.progress && !x.started); if (r) { clearInterval(t); resolve(r); } }, 5);
       });
       g.self.onmessage!({ data: { id: 1, kind: 'pushfoldMulti', game } });
       const r1 = await done(1);

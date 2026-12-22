@@ -100,7 +100,7 @@ describe('R-2: cancel of a queued request behind a long, non-cancelled one', () 
 describe('R-3: a reply that cannot be posted becomes an error reply', () => {
   const failing = (posts: Reply[]) => (r: Reply) => {
     if (r.result !== undefined) throw new Error('DataCloneError');
-    posts.push(r);
+    if (!r.started) posts.push(r);
   };
   it('safePost', () => {
     const posts: Reply[] = [];
@@ -127,14 +127,17 @@ describe('F-1: a covering sub-game entry serves an urgent request', () => {
     return { calls, run };
   };
 
-  it('urgent, same or later opener: no solve; earlier opener: a full solve', async () => {
+  it('urgent, same or later opener: no solve; earlier opener: solved from that opener only, then in full when not urgent', async () => {
     const { calls, run } = setup();
     await run(3);
     expect((await run(3, true)).cached).toBe(true);
     expect((await run(5, true)).cached).toBe(true);
     expect(calls).toEqual([3]);
     expect((await run(1, true)).cached).toBe(false);
-    expect(calls).toEqual([3, 0]);
+    expect(calls).toEqual([3, 1]); // code review: the user waits for a sub-game from seat 1, not for the full game
+    expect((await run(2)).cached).toBe(false);
+    expect(calls).toEqual([3, 1, 0]);
+    expect((await run(0)).cached).toBe(true);
   });
 
   it('non-urgent (pre-solve, rotation) on a seen sub-game: solved in full, then every request hits', async () => {
@@ -160,5 +163,40 @@ describe('F-1: Drill lại replays reuse a covering cached sub-game', () => {
     expect(run).toMatch(/nodes: group\.map\(\(it\) => it\.spot\.candidates\[0\]\), count: group\.length, reuse: true/);
     const worker = readFileSync('src/lib/worker.ts', 'utf8');
     expect(worker).toContain('urgent: !study && (msg.urgent || msg.reuse)');
+  });
+});
+
+describe('code review: the cancel grace timer runs only for a started request', () => {
+  it('a cancelled request still queued (never started) does not terminate the worker, however long the other runs', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const workers: { posted: Record<string, unknown>[]; terminated: boolean; onmessage: ((e: MessageEvent) => void) | null }[] = [];
+    const client = createWorkerClient<{ kind: string }, number>(() => {
+      const w = { posted: [] as Record<string, unknown>[], terminated: false, onmessage: null as ((e: MessageEvent) => void) | null,
+        onerror: null, onmessageerror: null, postMessage(m: Record<string, unknown>) { w.posted.push(m); }, terminate() { w.terminated = true; } };
+      workers.push(w);
+      return w as unknown as Worker;
+    });
+    const reply = (data: unknown) => workers[0].onmessage?.({ data } as MessageEvent);
+    const slow = client.request({ kind: 'slow' }, { coop: true });
+    reply({ id: 1, started: true }); // request 1 runs (synchronous CFR: the worker reads nothing meanwhile)
+    const ctl = new AbortController();
+    const queued = client.request({ kind: 'fast' }, { coop: true, signal: ctl.signal });
+    queued.catch(() => undefined);
+    ctl.abort(new Error('huỷ'));
+    vi.advanceTimersByTime(CANCEL_GRACE_MS * 3);
+    expect(workers.length).toBe(1);
+    expect(workers[0].terminated).toBe(false);
+    // Once request 2 starts without answering its cancel, the grace runs and the worker is replaced.
+    reply({ id: 1, result: 10 });
+    reply({ id: 2, started: true });
+    vi.advanceTimersByTime(CANCEL_GRACE_MS + 1);
+    expect(workers[0].terminated).toBe(true);
+    return expect(slow).resolves.toBe(10);
+  });
+
+  it('the queue posts { id, started: true } when a request starts running', async () => {
+    const posts: Reply[] = [];
+    await cancellableQueue<{ id: number }>(async () => 5, (r) => posts.push(r)).submit({ id: 9 });
+    expect(posts).toEqual([{ id: 9, started: true }, { id: 9, result: 5 }]);
   });
 });
