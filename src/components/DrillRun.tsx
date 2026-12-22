@@ -4,7 +4,8 @@
 // without it (no "modes not loaded yet" fallbacks).
 //
 // A run: spots are generated and solved in the worker on the Study path, scored by EV loss. ICM spots deal several hands
-// (different nodes) from one solve; the next spot is solved while the user answers. Every request of a run shares one
+// (different nodes) from one solve; while the user answers, up to 2 jobs keep a buffer of 3 hands queued or in flight
+// (DRILL-1 B-22 / B-83, needsPrefetch). Every request of a run shares one
 // AbortController, so Huỷ and Chia lại / Áp dụng stop the solve and the pre-solve in the worker (QA B-6 R-2 / F-2).
 // Leaving the view aborts nothing: an abort restarts the shared worker and loses the Study caches, so the running
 // requests finish and their result is in the module store on return.
@@ -67,10 +68,31 @@ const TABLE_ATTEMPTS = 3;
 let gen = 0;
 /** Aborts every request of the current generation: its spot being solved and the pre-solved next one. */
 let ctl: AbortController | null = null;
-/** The next spot, solved while the user answers the current one(s). */
-let nextJob: { gen: number; promise: Promise<Solved[]> } | null = null;
-/** More hands of the current solved spot, dealt before the next spot (ICM, perf B-6 F-1). */
+/**
+ * A produce() in flight (hand buffer, DRILL-1 B-22 / B-83): `hands` = the hands it is expected to give (1 until its mode
+ * is known, then handsPerSolve(mode); a replay group: its size).
+ */
+interface Job { hands: number }
+/** Jobs in flight, oldest first (at most MAX_JOBS): the next spots, solved while the user answers. */
+let jobs: Job[] = [];
+/** Solved hands ready to show, in order (more hands of a solved spot, ICM perf B-6 F-1, and the finished jobs). */
 let queue: Solved[] = [];
+/** The user is waiting for a hand (start, or Tiếp with an empty queue): the next finished job shows its first hand. */
+let waiting = false;
+/** A background job failed while hands were still queued: reported when the queue runs dry (Tiếp). */
+let failed: Error | null = null;
+/** Hands the buffer keeps ready or in flight, and the most jobs in flight at once. */
+export const BUFFER_HANDS = 3;
+const MAX_JOBS = 2;
+
+/**
+ * Whether to start another job: fewer than MAX_JOBS in flight and the queued hands plus the hands expected from the
+ * jobs in flight (`inflight`: each job's expected hands) below BUFFER_HANDS. A job that gives fewer than 3 hands (a
+ * satellite spot, B-83) therefore starts the next solve at once. Pure, exported for tests.
+ */
+export function needsPrefetch(queued: number, inflight: readonly number[]): boolean {
+  return inflight.length < MAX_JOBS && queued + inflight.reduce((a, b) => a + b, 0) < BUFFER_HANDS;
+}
 /**
  * "Drill lại" run (T-4): the rebuilt spots grouped by game (one solve each, perf T-A F-3), the next group to solve, the
  * items not answered or skipped yet (`left`), the run size, answers and Best / Correct ones, items skipped (no real
@@ -82,7 +104,15 @@ interface ReplayRun { groups: ReplayItem[][]; at: number; left: Set<ReplayItem>;
 let rp: ReplayRun | null = null;
 
 const abortError = () => new DOMException(CANCELLED, 'AbortError');
-const progressOf = (g: number) => (d: number, t: number) => { if (g === gen && store.get().loading) progressStore.set({ progress: [d, t] }); };
+/** Solve progress of `job`, shown while the user waits and it is the oldest job in flight. */
+const progressOf = (g: number, job: Job) => (d: number, t: number) => {
+  if (g === gen && jobs[0] === job && store.get().loading) progressStore.set({ progress: [d, t] });
+};
+/** `job` will give about `hands` hands (its mode is known): the buffer may start another job. */
+const expectHands = (job: Job, hands: number) => {
+  job.hands = hands;
+  prefetch();
+};
 
 /** Ends the replay run `run` if it is the current one: its result in the session panel (stopped: only after progress). */
 function endReplay(run: ReplayRun, stopped: boolean) {
@@ -113,8 +143,8 @@ const solved = (spot: DrillSpot, r: DrillSolution[number], replay?: ReplayItem):
  * (show), and queued / pre-solved spots that no longer fit the level after a level change are dropped when shown
  * (policyAllows, B-32). At Cấp 1 a node with only hard hands is no real decision for the level (QA T-A P-3).
  */
-async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solved[]> {
-  if (a.config.source === 'table') return prepareTable(a, g, signal);
+async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Promise<Solved[]> {
+  if (a.config.source === 'table') return prepareTable(a, g, signal, job);
   for (let i = 0; i < ATTEMPTS; i++) {
     if (g !== gen || signal.aborted) throw abortError();
     const level = levelStore.get().state.level;
@@ -123,11 +153,12 @@ async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solve
     const stage = drillStageSettings(a.settings, cfg);
     const spot = satelliteScenario(stage, cfg) ? (await satChunk()).satelliteSpot(a.settings, cfg, stage)
       : cfg.stacks === 'field' ? (await fieldChunk()).fieldSpot(a.settings, cfg, stage) : generateSpot(a.settings, cfg);
+    expectHands(job, handsPerSolve(spot.game.mode));
     // Satellite scenario (B-60): its tables are built around a decision, so degenerate nodes are skipped.
     const rs = (await compute<DrillSolution>({
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: cfg.stacks === 'equal',
       ...(spot.sat === undefined ? {} : { skipDegenerate: true }),
-    }, { signal, onProgress: progressOf(g) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r));
+    }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r));
     if (rs.length) return rs;
   }
   throw new DrillSetupError(NO_SPOT, true);
@@ -139,7 +170,7 @@ async function prepare(a: Active, g: number, signal: AbortSignal): Promise<Solve
  * game); with rotation, turns without a node are skipped (nextTableSpot, QA B-58 R-1) and at most TABLE_ATTEMPTS turns
  * are solved (cold solves, perf B-58 F-6).
  */
-async function prepareTable(a: Active, g: number, signal: AbortSignal): Promise<Solved[]> {
+async function prepareTable(a: Active, g: number, signal: AbortSignal, job: Job): Promise<Solved[]> {
   const { config, settings } = a;
   const attempts = config.rotate ? Math.min(TABLE_ATTEMPTS, settings.stacks?.length ?? 1) : 1;
   const { nextTableSpot } = await tableSpotChunk();
@@ -147,9 +178,10 @@ async function prepareTable(a: Active, g: number, signal: AbortSignal): Promise<
     if (g !== gen || signal.aborted) throw abortError();
     const { spot, turn } = nextTableSpot(settings, config, a.turn ?? 0);
     if (config.rotate) a.turn = turn + 1;
+    expectHands(job, handsPerSolve(spot.game.mode));
     const rs = await compute<DrillSolution>({
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: true, skipDegenerate: true,
-    }, { signal, onProgress: progressOf(g) });
+    }, { signal, onProgress: progressOf(g, job) });
     if (rs.length) return rs.map((r) => solved(spot, r));
   }
   // Rotation: Thử lại goes on with the next button positions ('resume' keeps the turn).
@@ -180,15 +212,16 @@ export function show(s: Solved): Prepared {
  * The next solved spot(s): the next game of the replay run while it has items (one uncached `drill` request for all of
  * the game's items; items without a real decision are skipped), else a new spot (prepare).
  */
-async function produce(a: Active, g: number, signal: AbortSignal): Promise<Solved[]> {
+async function produce(a: Active, g: number, signal: AbortSignal, job: Job): Promise<Solved[]> {
   const run = rp;
   while (run && rp === run && run.at < run.groups.length) {
     if (g !== gen || signal.aborted) throw abortError();
     const group = run.groups[run.at++].filter((it) => run.left.has(it));
     if (!group.length) continue;
+    expectHands(job, group.length);
     const rs = await compute<DrillSolution>({
       kind: 'drill', game: group[0].spot.game, nodes: group.map((it) => it.spot.candidates[0]), count: group.length, cache: group[0].cache,
-    }, { signal, onProgress: progressOf(g) });
+    }, { signal, onProgress: progressOf(g, job) });
     if (g !== gen) throw abortError();
     const out: Solved[] = [];
     for (const it of group) {
@@ -198,15 +231,17 @@ async function produce(a: Active, g: number, signal: AbortSignal): Promise<Solve
     }
     if (out.length) return out;
   }
-  return prepare(a, g, signal);
+  return prepare(a, g, signal, job);
 }
 
-/** Stops the run's requests in the worker (the spot being solved and the pre-solve) and drops its queued hands. */
+/** Stops the run's requests in the worker (the spot being solved and the pre-solves) and drops its queued hands. */
 function stopRun() {
   ctl?.abort();
   ctl = null;
-  nextJob = null;
+  jobs = [];
   queue = [];
+  waiting = false;
+  failed = null;
 }
 
 /** Stops the current generation and starts a new one. */
@@ -216,12 +251,36 @@ function newGen(): number {
   return ++gen;
 }
 
-function prefetch() {
+/**
+ * Starts a job of the current generation. Its hands go to the queue; when the user is waiting, the first one is shown.
+ * A failure is shown at once when the user is waiting, else when the queue runs dry (next).
+ */
+function spawn() {
   const a = store.get().active;
-  if (!a || !ctl || (nextJob && nextJob.gen === gen)) return;
-  const promise = produce(a, gen, ctl.signal);
-  promise.catch(() => {}); // errors are reported when the user asks for the next spot
-  nextJob = { gen, promise };
+  if (!a || !ctl) return;
+  const g = gen;
+  const job: Job = { hands: 1 };
+  jobs.push(job);
+  produce(a, g, ctl.signal, job).then(
+    (rs) => {
+      if (g !== gen) return;
+      jobs = jobs.filter((j) => j !== job);
+      queue.push(...rs);
+      if (waiting && !showNext() && !jobs.length) spawn(); // nothing fits the level any more (level change)
+      prefetch();
+    },
+    (e: Error) => {
+      if (g !== gen) return;
+      jobs = jobs.filter((j) => j !== job);
+      if (waiting && !jobs.length && !queue.length) fail(e);
+      else failed ??= e;
+    },
+  );
+}
+
+/** Fills the hand buffer (needsPrefetch), unless the user waits for a hand (the job then gets the worker to itself). */
+function prefetch() {
+  while (!waiting && !failed && ctl && store.get().active && needsPrefetch(queue.length, jobs.map((j) => j.hands))) spawn();
 }
 
 const errorOf = (e: Error): NonNullable<State['err']> => {
@@ -236,32 +295,36 @@ const fits = (xs: Solved[]): Solved[] => {
   return xs.filter((x) => policyAllows(level, x));
 };
 
-/**
- * Shows a prepared spot (or the error) if the drill is still the same generation. When none of its spots fits the
- * level any more (level change), a new one is produced.
- */
-function land(g: number, p: Promise<Solved[]>) {
-  p.then(
-    (rs) => {
-      if (g !== gen) return;
-      const [cur, ...rest] = fits(rs);
-      const a = store.get().active;
-      if (!cur) { if (a && ctl) land(g, produce(a, g, ctl.signal)); return; }
-      queue = rest;
-      progressStore.set({ progress: null });
-      store.set({ cur: show(cur), answer: null, loading: false, err: null });
-      void Feedback.preload(); // the feedback chunk, cached before the first answer
-      prefetch();
-    },
-    (e: Error) => {
-      if (g !== gen) return;
-      progressStore.set({ progress: null });
-      const err = errorOf(e);
-      // No "Thử lại" (config error): the replay cannot resume, show its result.
-      if (rp && !err.retry) endReplay(rp, true);
-      store.set({ loading: false, err });
-    },
-  );
+/** Shows the next queued hand that still fits the level (false: none queued); refills the buffer. */
+function showNext(): boolean {
+  queue = fits(queue);
+  const cur = queue.shift();
+  if (!cur) return false;
+  waiting = false;
+  progressStore.set({ progress: null });
+  store.set({ cur: show(cur), answer: null, loading: false, err: null });
+  void Feedback.preload(); // the feedback chunk, cached before the first answer
+  prefetch();
+  return true;
+}
+
+/** Shows a failure of the current generation (the user was waiting for a hand). */
+function fail(e: Error) {
+  waiting = false;
+  failed = null;
+  progressStore.set({ progress: null });
+  const err = errorOf(e);
+  // No "Thử lại" (config error): the replay cannot resume, show its result.
+  if (rp && !err.retry) endReplay(rp, true);
+  store.set({ loading: false, err });
+}
+
+/** Waits for the jobs in flight (or starts one) to show the next hand. */
+function waitForHand() {
+  waiting = true;
+  progressStore.set({ progress: null });
+  store.set({ loading: true, err: null });
+  if (!jobs.length) spawn();
 }
 
 /**
@@ -272,7 +335,7 @@ function land(g: number, p: Promise<Solved[]>) {
 export type StartMode = 'new' | 'resume' | { groups: ReplayItem[][]; skipped: number };
 
 export function start(config: DrillConfig, settings: TournamentSettings, mode: StartMode = 'new') {
-  const g = newGen();
+  newGen();
   // 'resume' (Thử lại) continues the table rotation (QA B-58 R-1); any other start begins at the settings' button.
   const active: Active = { config, settings, turn: mode === 'resume' ? store.get().active?.turn : 0 };
   if (typeof mode === 'object') {
@@ -282,9 +345,8 @@ export function start(config: DrillConfig, settings: TournamentSettings, mode: S
     if (!rp.left.size) endReplay(rp, false); // nothing rebuilt: only the skipped note
   } else if (mode === 'resume' && rp) rp.at = 0;
   else if (rp) endReplay(rp, true);
-  progressStore.set({ progress: null });
-  store.set({ active, cur: null, answer: null, loading: true, err: null });
-  land(g, produce(active, g, ctl!.signal));
+  store.set({ active, cur: null, answer: null });
+  waitForHand();
 }
 
 /**
@@ -301,20 +363,9 @@ export function startReplay(groups: ReplayItem[][], skipped: number, fallback: A
 
 export function next() {
   const st = store.get();
-  if (!st.active || st.loading) return;
-  queue = fits(queue);
-  const more = queue.shift();
-  if (more) {
-    store.set({ cur: show(more), answer: null, err: null });
-    prefetch();
-    return;
-  }
-  const job = nextJob && nextJob.gen === gen ? nextJob : null;
-  nextJob = null;
-  if (!job) { start(st.active.config, st.active.settings, 'resume'); return; }
-  progressStore.set({ progress: null });
-  store.set({ loading: true, err: null });
-  land(gen, job.promise);
+  if (!st.active || st.loading || showNext()) return;
+  if (!jobs.length && failed) { fail(failed); return; }
+  waitForHand();
 }
 
 /** Stops every request of the run (Huỷ); a replay run keeps its unfinished items for "Thử lại". */
