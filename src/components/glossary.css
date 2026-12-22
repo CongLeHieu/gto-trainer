@@ -1,0 +1,11 @@
+/* B-66 "Thuật ngữ" dialog (lazy chunk): the settings drawer look, full width on a phone */
+dialog.gl { margin: 0 0 0 auto; max-height: 100%; max-width: 100%; border: none; border-left: 1px solid var(--border); color: var(--text); }
+dialog.gl::backdrop { background: #0009; }
+.gl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gl-head h2 { margin: 0; }
+.gl .row { flex-wrap: nowrap; align-items: flex-start; }
+.gl .row input { margin-top: 3px; }
+.gl section h3 { color: var(--muted); font-weight: 600; }
+.gl dl { margin: 0; }
+.gl dt { font-weight: 600; margin-top: 10px; scroll-margin: 16px; }
+.gl dd { margin: 2px 0 0; color: var(--text); font-size: 14px; }
