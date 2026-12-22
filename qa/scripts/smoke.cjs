@@ -676,12 +676,12 @@ async function tab(page, name) {
     bp.on('console', (m) => { if (m.type() === 'error') errors.push('console (beginner): ' + m.text()); });
     await bp.goto(BASE);
     await bp.waitForSelector('nav button');
-    const intro = bp.locator('aside.intro');
+    const intro = bp.locator('div.intro');
     const shown = (await intro.count()) === 1 && /Mỗi ván là một tình huống giải đấu/.test(await intro.textContent());
     await bp.getByRole('button', { name: 'Đã hiểu', exact: true }).click();
     await bp.reload();
     await bp.waitForSelector('nav button');
-    rec('intro: Trainer intro shown on a fresh load, "Đã hiểu" hides it after reload', shown && (await bp.locator('aside.intro').count()) === 0);
+    rec('intro: Trainer intro shown on a fresh load, "Đã hiểu" hides it after reload', shown && (await bp.locator('div.intro').count()) === 0);
     await bp.getByRole('button', { name: 'Thuật ngữ và chế độ người mới' }).click();
     const dlg = bp.locator('dialog.gl');
     await dlg.waitFor({ timeout: 10000 });

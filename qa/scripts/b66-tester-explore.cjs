@@ -245,7 +245,7 @@ async function checkTerms(page, where, how = 'click') {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     // Intro landmark.
-    const intro = await page.evaluate(() => { const a = document.querySelector('aside.intro'); return { role: a?.tagName, insideMain: !!a?.closest('main'), label: a?.getAttribute('aria-label') }; });
+    const intro = await page.evaluate(() => { const a = document.querySelector('div.intro'); return { role: a?.tagName, insideMain: !!a?.closest('main'), label: a?.getAttribute('aria-label') }; });
     info('SR: intro is an <aside> (complementary landmark) nested inside <main>', JSON.stringify(intro));
     await ctx.close();
   }
@@ -326,7 +326,7 @@ async function checkTerms(page, where, how = 'click') {
     }
     await page.reload(); await page.waitForSelector('nav button');
     let shown = 0;
-    for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM']) { await tab(page, t); await page.waitForTimeout(150); shown += await page.locator('aside.intro').count(); }
+    for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM']) { await tab(page, t); await page.waitForTimeout(150); shown += await page.locator('div.intro').count(); }
     const ls = JSON.parse(await page.evaluate(() => localStorage.getItem('gto.beginner')));
     rec('all six intros dismissed stay hidden after reload; seen has 6 tabs', shown === 0 && ls.seen.length === 6, JSON.stringify(ls));
     await page.locator('.hdr-help').click();
@@ -342,7 +342,7 @@ async function checkTerms(page, where, how = 'click') {
     await dlg.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
     const dlgClosed = (await dlg.count()) === 0;
     shown = 0;
-    for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM']) { await tab(page, t); await page.waitForTimeout(150); shown += await page.locator('aside.intro').count(); }
+    for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM']) { await tab(page, t); await page.waitForTimeout(150); shown += await page.locator('div.intro').count(); }
     rec('"Hiện lại các giới thiệu": enabled with seen, disabled after, all 6 intros back', en && dis && shown === 6, `en ${en} dis ${dis} shown ${shown}`);
     rec('Esc still closes the dialog after the focused reset button became disabled', dlgClosed);
     // Off via the intro link, then reset while off: nothing shows (mode is off) — record the behaviour.
@@ -449,7 +449,7 @@ async function checkTerms(page, where, how = 'click') {
     ['saved off, then a new gto key appears', () => { if (!sessionStorage.getItem('x')) { localStorage.setItem('gto.beginner', '{"on":true,"seen":["icm"]}'); localStorage.setItem('gto.nashCharts.v2', '{}'); sessionStorage.setItem('x', '1'); } }, true],
   ]) {
     const { ctx, page } = await newCtx(browser, { init });
-    const on = (await page.locator('aside.intro').count()) === 1;
+    const on = (await page.locator('div.intro').count()) === 1;
     const ls = await page.evaluate(() => localStorage.getItem('gto.beginner'));
     rec(`device default: ${label} → ${want ? 'ON' : 'OFF'}`, on === want, ls);
     await ctx.close();
