@@ -17,6 +17,7 @@ import {
 } from './pushfoldMulti';
 import { fmtBb, signed } from './format';
 import { clamp } from './num';
+import type { CachedSolve } from './solveCache';
 import { allSeated, hasBounty, TournamentSettings } from './tournament';
 
 const N = 169;
@@ -283,7 +284,7 @@ export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'> & 
 }
 
 /** A worker solve (the cached multiSolve) with its time and cache flag. */
-type WorkerSolve = Promise<{ res: MultiPushFoldResult; ms: number; cached: boolean }>;
+type WorkerSolve = Promise<CachedSolve<MultiPushFoldResult> & { cached: boolean }>;
 
 /**
  * The reports of one game for the worker's `study` and `drill` requests (one path, DRILL-2; here, not in worker.ts:

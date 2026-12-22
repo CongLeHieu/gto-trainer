@@ -19,8 +19,7 @@
 //   without cooperative cancel terminates the interactive worker (compute.ts), and with it its nested helpers.
 import { icmPartEquity, IcmPartResponse } from './icm';
 import { icmBudget, icmOutcomes, IcmTable, icmWorkStates, MultiGame, poolOrder, stackKey, subgameFrom } from './pushfoldMulti';
-import { CancelledError, yieldToEvents } from './serial';
-import { idleTimer } from './serial';
+import { CancelledError, idleTimer, yieldToEvents } from './serial';
 import type { IcmHelperRequest } from './icmWorker';
 import { createWorkerClient, WorkerClient } from './workerClient';
 
@@ -71,8 +70,9 @@ export async function icmTable(
   const lists = icmOutcomes(g, subgameFrom(g.stacks.length, fromSeat));
   const budget = icmBudget(g);
   if (icmWorkStates(g, lists, budget) < POOL_MIN_STATES) return null;
-  idle.start();
   const hs = getHelpers(cores, mem);
+  const pooled = hs.length > 0; // no idle release to arm without helpers (2 cores, capped memory, second worker)
+  if (pooled) idle.start();
   // Sticky (QA DRILL-2 R-1): the queue clears a request's cancel flag once its reply is posted, while loops of this
   // table may still await a helper reply; once the table has failed or returned, no loop starts another list.
   let dead = false;
@@ -133,6 +133,6 @@ export async function icmTable(
     return { table, approx };
   } finally {
     dead = true;
-    idle.end();
+    if (pooled) idle.end();
   }
 }

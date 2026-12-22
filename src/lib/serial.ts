@@ -1,3 +1,5 @@
+import type { WorkerReply } from './workerClient';
+
 /**
  * A FIFO of async tasks: each task starts once the previous one has settled (a rejection stays the caller's). The
  * interactive worker runs its solve requests through one (QA DRILL-1 R-1): the ICM payoff pool yields to the event loop,
@@ -26,7 +28,7 @@ export class CancelledError extends Error {
 }
 
 /** The worker's reply to a request (workerClient.ts WorkerReply); `cancelled`: stopped at a cancel point. */
-export type Reply = { id: number; result?: unknown; error?: string; cancelled?: true; started?: true };
+export type Reply = Omit<WorkerReply<unknown>, 'progress'>;
 
 /**
  * The interactive worker's solve queue with cooperative cancel (DRILL-2 Part A): `submit` runs requests one at a time,

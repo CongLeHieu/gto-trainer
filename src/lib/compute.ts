@@ -48,9 +48,9 @@ const secondIdle = idleTimer(SECOND_IDLE_MS, () => { second?.terminate(); second
 export function computeSecond<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
   second ??= createWorkerClient<Req>(spawnWorker);
   secondIdle.start();
-  const p = second.request<T>({ ...req, cores: 0 }, withCoop(req, opts));
-  p.catch(() => {}).finally(secondIdle.end);
-  return p; // no ICM helper pool next to the first worker's
+  const p = second.request<T>({ ...req, cores: 0 }, withCoop(req, opts)); // no ICM helper pool next to the first worker's
+  p.then(secondIdle.end, secondIdle.end);
+  return p;
 }
 
 export type ComputeOutcome<T> = { result: T; error?: undefined } | { result?: undefined; error: string };

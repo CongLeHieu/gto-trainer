@@ -8,7 +8,7 @@ import type { PreflopGame } from './preflop';
 import { getMatrix, getTieMatrix } from './matrices';
 import { lazy } from './lru';
 import { cancellableQueue, Reply, safePost, yieldToEvents } from './serial';
-import { cachedSolve, solveCache, Tier } from './solveCache';
+import { CachedSolve, cachedSolve, solveCache, Tier } from './solveCache';
 
 /**
  * `cores`: the page's navigator.hardwareConcurrency (compute.ts), the size of the ICM payoff pool (icmPool.ts; the page
@@ -54,7 +54,7 @@ const solved = new Map<string, PushFoldSolution>(); // key: `${stack}|${iteratio
  * One entry serves both tabs when it covers the request (QA B-5 F-5). Study node reports read a per-solve cache of
  * bubble factors / chip values (study.ts).
  */
-const multiSolved = solveCache<{ res: MultiPushFoldResult; ms: number }>({ main: 24, probation: 16 });
+const multiSolved = solveCache<CachedSolve<MultiPushFoldResult>>({ main: 24, probation: 16 });
 /**
  * Preflop Study requests (own chunk, preflopService.ts): the LRU of sub-games (canonical key, ≈ 0.3 MB each), the
  * shipped grid files (fetched from /preflop/<contentId>/ and prefetched per family unless Save-Data) and on-demand solves.
