@@ -37,7 +37,7 @@ export function nashSeats(n: number, kind: NashKind, hero: number): Pick<NashCho
 }
 
 /** The preflop node of a choice with every position explicit (opener null on RFI). */
-export function explicitChoice(n: number, kind: PreflopNodeKind, heroDefault: number, stackBb: number): PreflopImportChoice {
+function explicitChoice(n: number, kind: PreflopNodeKind, heroDefault: number, stackBb: number): PreflopImportChoice {
   const node = preflopNode(n, { kind, heroFromBb: null, openerFromBb: null }, heroDefault);
   return { stackBb, kind, heroFromBb: n - 1 - node.hero, openerFromBb: kind === 'rfi' ? null : n - 1 - node.opener, action: 0 };
 }
