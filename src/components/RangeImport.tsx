@@ -248,10 +248,11 @@ export function RangeImport({ source }: { source: ImportSource }) {
   // A result for other settings is not offered against the new ones (QA B-81 T-2).
   useEffect(() => dropIfSettingsChanged(settingsKey), [settingsKey]);
   // Focus moves to "Thay range" only when the user is not working elsewhere (typing in Text / Tên range: the next Space
-  // or Enter would replace his range, QA B-81 R-1); otherwise the status line announces the confirmation.
+  // or Enter would replace his range, QA B-81 R-1): focus on nothing (body, or <main> after a click on the grid) or in
+  // this form. Otherwise the status line announces the confirmation.
   useEffect(() => {
     const a = document.activeElement;
-    if (pending && (!a || a === document.body || root.current?.contains(a))) replace.current?.focus();
+    if (pending && (!a || a === document.body || a.tagName === 'MAIN' || root.current?.contains(a))) replace.current?.focus();
   }, [pending]);
   // The grid was emptied while the confirmation is open: applied, there is nothing left to overwrite (QA B-81 T-3).
   useEffect(() => {

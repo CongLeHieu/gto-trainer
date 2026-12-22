@@ -202,7 +202,8 @@ async function partExhaustive(browser, errors, name, stacks) {
       await p.clear();
       await p.importNow(); count++;
       const pct = await p.pct(), cap = await p.caption(), err = await p.errText();
-      if (err.length || !cap.endsWith(`— ${ca} call vs ${sh} shove — 10bb — chipEV`) || pct <= 0 || (await p.weight('AA')) !== 100) bad.push(`call ${ca} vs ${sh}: ${pct}% ${cap} ${err}`);
+      const L = await p.opts('Người shove'), between = L.indexOf(ca) > L.indexOf(sh) + 1 || (ca === 'BB' && sh !== L[L.length - 1]); // P-5 suffix
+      if (err.length || !cap.endsWith(`— ${ca} call vs ${sh} shove${between ? ' (người giữa đã fold)' : ''} — 10bb — chipEV`) || pct <= 0 || (await p.weight('AA')) !== 100) bad.push(`call ${ca} vs ${sh}: ${pct}% ${cap} ${err}`);
     }
   }
   rec(`exhaustive[${name}] nash ${count} imports (binary, AA in, exact captions)`, bad.length === 0, bad.slice(0, 10).join(' || '));

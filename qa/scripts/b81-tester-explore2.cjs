@@ -79,7 +79,9 @@ const r = (n, p, d) => { if (!p) failedLocal++; rec(n, p, d); };
   await p.tab('Trainer');
   await p.tab('Ranges');
   r('pending survives a second tab switch', (await page.locator('.ri-confirm').count()) === 1);
-  r('focus is on "Thay range" after returning to the tab', (await focusText()) === 'Thay range', await focusText());
+  // QA B-81 R-1: focus is on the tab button (not on nothing / in the form), so it is not moved; the status announces it.
+  r('fix R-1: returning to the tab does not steal focus; the status announces the confirmation', (await focusText()) === 'Ranges'
+    && /^Có range mới chờ xác nhận/.test(await status()), `${await focusText()} | ${await status()}`);
   await p.btn('Thay range').click();
   r('Thay range after return applies the 25bb import', /— 25bb —/.test(await p.caption()) && (await p.weight('72o')) === 0, await p.caption());
 
@@ -92,6 +94,8 @@ const r = (n, p, d) => { if (!p) failedLocal++; rec(n, p, d); };
   await page.waitForSelector('.ri-form');
   const nashWhileRunning = { status: await status(), disabled: await p.btn('Nạp vào lưới').isDisabled(), huy: await p.btn('Huỷ').count() };
   info('Nash form opened while a preflop import runs:', JSON.stringify(nashWhileRunning));
+  r('fix T-4: the Nash form names the running preflop import (not its progress)', nashWhileRunning.status === 'Đang nạp range từ Preflop 15–60bb…'
+    && nashWhileRunning.disabled && nashWhileRunning.huy === 1, JSON.stringify(nashWhileRunning));
   await p.btn(NASH).click(); // close
   await page.waitForTimeout(6000);
   const pctClosed = await p.pct();
@@ -107,6 +111,8 @@ const r = (n, p, d) => { if (!p) failedLocal++; rec(n, p, d); };
   await p.settings(async (d) => { await d.getByLabel('Số ghế mỗi bàn').selectOption('6'); });
   const pendAfter = (await page.locator('.ri-confirm').count()) ? await page.locator('.ri-confirm p').textContent() : null;
   info('pending confirm after changing settings to 6-max:', JSON.stringify({ before: pendName, after: pendAfter, settingsLine: (await p.text('.ri-settings'))?.trim(), hero: await p.selText('Vị trí hero') }));
+  r('fix T-2: a settings change drops the pending import, with a note', pendAfter === null && /^Thiết lập giải đã đổi/.test(await status()) && (await p.weight('72o')) === 100,
+    await status());
   if (pendAfter) await p.btn('Giữ range hiện tại').click();
 
   // --- 6. Caption hides: paint, Xoá lưới, Text → lưới; text round trip ---

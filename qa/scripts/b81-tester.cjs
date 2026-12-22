@@ -82,15 +82,18 @@ function on(page) {
   rec('1: PKO chipEV note', /PKO/.test(icm) && /range nạp vào là chipEV, chưa tính ICM \/ bounty\./.test(icm), icm);
   rec('1: preflop defaults = importDefaults (RFI, BTN, 40bb, Open (Raise + All-in)), aria-pressed / aria-controls',
     (await page.getByRole('radio', { name: 'Open (RFI)' }).isChecked()) && (await page.getByLabel('Vị trí hero').inputValue()) === '2'
-    && (await page.getByLabel('Stack', { exact: true }).inputValue()) === '40' && (await page.getByLabel('Hành động').inputValue()) === '0'
+    && (await page.getByLabel('Stack', { exact: true }).inputValue()) === '40' && (await page.getByLabel('Hành động').inputValue()) === 'open'
     && (await page.locator('select[aria-label="Hành động"] option').first().textContent()) === 'Open (Raise + All-in)'
     && (await p.btn(PF).getAttribute('aria-pressed')) === 'true' && (await p.btn(PF).getAttribute('aria-controls')) === 'ri-form'
     && (await p.btn(PF).getAttribute('class')).includes('active'));
+  // QA B-81 P-2 / P-7: the GG preset lets the SB limp (Study's notice is reused); the disclosure names the simplifications.
+  rec('fix P-2/P-7: SB-limp notice and the preflop model simplifications', (await page.locator('.ri-limp').textContent()) === 'SB chỉ raise trong đợt này (limp sẽ có sau).'
+    && /mọi người cùng stack, chỉ BB được call \(flat\), SB không limp/.test(await page.locator('.ri-approx').textContent()));
   await p.openForm(NASH);
   rec('1: Nash defaults (Open shove, BTN, 20bb) and the > 20bb note at 40bb settings',
     (await page.getByRole('radio', { name: 'Open shove (được fold tới)' }).isChecked()) && (await page.getByLabel('Vị trí', { exact: true }).inputValue()) === '5'
     && (await page.getByLabel('Stack', { exact: true }).inputValue()) === '20'
-    && /Stack trong thiết lập giải là 40bb: Nash chart chỉ tới 20bb/.test(await page.locator('.ri-stack-note').textContent())
+    && /Stack hiệu dụng trong thiết lập giải là 40bb: Nash chart chỉ tới 20bb/.test(await page.locator('.ri-stack-note').textContent())
     && !(await page.locator('.ri-settings').textContent()).includes('open '));
   await p.btn(NASH).click();
   rec('1: clicking the open button again closes the form', (await page.locator('.ri-form').count()) === 0 && (await p.btn(NASH).getAttribute('aria-pressed')) === 'false');
@@ -103,7 +106,7 @@ function on(page) {
   rec('2: RFI grid import: caption "… · Dữ liệu tính sẵn", < 1 s, no "vòng lặp"',
     cap === 'Đã nạp: BTN open (RFI) — 40bb — chipEV · Open (Raise + All-in) · Dữ liệu tính sẵn' && ms < 1000 && !(await page.evaluate(() => window.__iterSeen)),
     `${cap} | ${ms} ms`);
-  rec('2: status names the import, focus stays on "Nạp vào lưới"', /^Đã nạp BTN open 40bb \([\d.]+% combos\)$/.test((await page.locator('.ri-status').textContent()).trim())
+  rec('2: status names the import, focus stays on "Nạp vào lưới"', /^Đã nạp 8-max BTN open 40bb \([\d.]+% combos\)$/.test((await page.locator('.ri-status').textContent()).trim())
     && (await page.evaluate(() => document.activeElement?.textContent)) === 'Nạp vào lưới', await page.locator('.ri-status').textContent());
   await p.tab('Study');
   await p.btn('Preflop 15–60bb').click();
@@ -128,6 +131,8 @@ function on(page) {
   await page.getByLabel('Vị trí hero').selectOption({ label: 'CO' });
   const coOpts = await page.locator('select[aria-label="Hành động"] option').allTextContents();
   rec('3: no "Call" for a non-BB vsRaise hero', coOpts.length > 0 && !coOpts.some((o) => /Call/.test(o)), coOpts.join(' / '));
+  const noFlat = (await page.locator('.ri-noflat').count()) ? await page.locator('.ri-noflat').textContent() : '';
+  rec('fix P-1: non-BB facing a raise: "only the BB flats" note', /^Mô hình chỉ cho BB call \(flat\): với CO, Defend = /.test(noFlat), noFlat);
   await page.getByRole('radio', { name: 'Gặp open shove' }).check();
   await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
   await p.clear();
@@ -164,13 +169,23 @@ function on(page) {
   await p.importNow({ confirm: false });
   const confirmText = (await page.locator('.ri-confirm').textContent()) ?? '';
   rec('5: confirmation shown, focus on "Thay range"', (await page.getByRole('group', { name: 'Xác nhận thay range' }).count()) === 1
-    && /Lưới đang có range \([\d.]+% combos\)\. Thay bằng UTG shove 10bb \(Nash\) \([\d.]+% combos\)\?/.test(confirmText)
+    && /Lưới đang có range \([\d.]+% combos\)\. Thay bằng 9-max UTG open shove 10bb \(Nash\) \([\d.]+% combos\)\?/.test(confirmText)
     && (await page.evaluate(() => document.activeElement?.textContent)) === 'Thay range', confirmText);
   await page.keyboard.press('Escape');
   rec('5: Escape keeps the range (72o still 100%)', (await page.locator('.ri-confirm').count()) === 0 && (await p.weight('72o')) === 100);
   await p.importNow({ confirm: false });
   await p.btn('Thay range').click();
   rec('5: "Thay range" replaces it', (await p.weight('72o')) === 0 && (await p.weight('AA')) === 100 && (await page.locator('.ri-loaded').count()) === 1);
+  // QA B-81 T-1 / R-2: the "Đã nạp" status goes with the caption.
+  await p.clear();
+  const stCleared = (await page.locator('.ri-status').textContent()).trim();
+  rec('fix T-1: Xoá lưới clears the "Đã nạp" status too', stCleared === '' && (await page.locator('.ri-loaded').count()) === 0, JSON.stringify(stCleared));
+  // QA B-81 T-3: Xoá lưới while the confirmation is open applies the import (nothing left to overwrite).
+  await page.locator('.cell', { hasText: /^72o$/ }).click();
+  await p.importNow({ confirm: false });
+  await p.clear();
+  rec('fix T-3: Xoá lưới with a pending confirm applies the import', (await page.locator('.ri-confirm').count()) === 0 && (await page.locator('.ri-loaded').count()) === 1
+    && (await p.weight('AA')) === 100 && (await p.weight('72o')) === 0, (await page.locator('.ri-status').textContent()).trim());
 
   // 6. Persistence across a tab switch during a live solve (off-grid open 2.3bb)
   await p.settings(async (d) => { await d.getByLabel('Open size (bb)').fill('2.3'); });
@@ -189,6 +204,27 @@ function on(page) {
   const liveCap = await p.caption();
   rec('6: live solve finished while away is applied on return, caption shown', offGrid === 1 && ready && /open 2\.3bb|Giải trực tiếp/.test(liveCap) && (await p.pct()) > 0,
     `${liveCap} | ready on return: ${readyOnReturn}`);
+
+  // QA B-81 R-1 / T-4: a live solve (off grid) lands while the user types in the Text box: focus stays there, the status
+  // announces the confirmation. Meanwhile the Nash form names the preflop import instead of showing its progress.
+  if (await page.locator('.ri-confirm').count()) await p.btn('Thay range').click();
+  await page.getByLabel('Stack', { exact: true }).selectOption('50');
+  await page.locator('.cell', { hasText: /^72o$/ }).click();
+  await p.btn('Nạp vào lưới').click();
+  await p.openForm(NASH);
+  const otherStatus = (await page.locator('.ri-status').textContent()).trim();
+  rec('fix T-4: the Nash form names the running preflop import', otherStatus === 'Đang nạp range từ Preflop 15–60bb…' && (await p.btn('Nạp vào lưới').isDisabled()), otherStatus);
+  await page.locator('textarea').click();
+  await page.keyboard.type('AA KK');
+  await page.waitForSelector('.ri-confirm', { timeout: 60000 });
+  const typingFocus = await page.evaluate(() => document.activeElement?.tagName);
+  await page.keyboard.type(' QQ');
+  const announced = (await page.locator('.ri-status').textContent()).trim();
+  rec('fix R-1: a result arriving while typing does not steal focus; the status announces it', typingFocus === 'TEXTAREA' && (await page.locator('.ri-confirm').count()) === 1
+    && (await p.weight('72o')) === 100 && /^Có range mới chờ xác nhận/.test(announced), `${typingFocus} | ${announced}`);
+  await p.btn('Giữ range hiện tại').click();
+  await page.locator('textarea').fill('');
+  await p.openForm(PF);
 
   // 8. Keyboard only: import → confirm → keep (grid holds a range now)
   await page.locator('main').focus();
