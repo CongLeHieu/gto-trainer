@@ -124,6 +124,23 @@ describe('R-1 sign-out while a beginner-prefs write is in flight (real supabase-
     expect(events.at(-1)).toBe('SIGNED_OUT:null');
   });
 
+  it('review C-1: the late backstop keeps a new sign-in of the same user (the outliving write failed, saved nothing)', async () => {
+    const { c, mem, sync } = setup({ 'PUT /auth/v1/user': 150, 'POST /auth/v1/logout': 30 }, { 'PUT /auth/v1/user': 401 });
+    await sleep(20);
+    sync.push(prefs(['trainer']));
+    const writes = sync.flush();
+    expect(await signOutAfter(c.auth, writes, 0)).toBeNull();
+    expect(mem.has(KEY)).toBe(false);
+    // the same user signs in again (another tab / magic link) before the PUT answers: a session issued later
+    const now = Math.floor(Date.now() / 1000);
+    const jwt = 'h.' + Buffer.from(JSON.stringify({ sub: 'u1', exp: now + 3700 })).toString('base64url') + '.s';
+    const fresh = JSON.stringify({ access_token: jwt, refresh_token: 'r2', token_type: 'bearer', expires_in: 3700, expires_at: now + 3700, user: USER });
+    mem.set(KEY, fresh);
+    await writes; // the PUT fails (revoked token): nothing saved; the backstop runs
+    await sleep(50);
+    expect(mem.get(KEY)).toBe(fresh);
+  });
+
   it('no write pending: signs out at once', async () => {
     const { c, mem, api, sync } = setup({});
     await sleep(20);

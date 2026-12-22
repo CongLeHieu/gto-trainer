@@ -10,19 +10,21 @@ export const SIGN_OUT_WAIT_MS = 3000;
 
 /**
  * Signs out once `writes` (the pending / in-flight account writes, never rejecting) have settled, waiting at most
- * `waitMs`. Backstop: if a session of the same user is back after the sign-out (now, or once `writes` settle), it is
- * removed from this device (`scope: 'local'`). Resolves with the sign-out error message, or null when signed out.
+ * `waitMs`. Backstop: if the signed-out session is back after the sign-out (now, or once `writes` settle: same user, not
+ * issued later), it is removed from this device (`scope: 'local'`); a new sign-in meanwhile is kept (review B-66a C-1).
+ * Resolves with the sign-out error message, or null when signed out.
  */
 export async function signOutAfter(auth: Auth, writes: Promise<void>, waitMs = SIGN_OUT_WAIT_MS): Promise<string | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([writes, new Promise<void>((r) => { timer = setTimeout(r, waitMs); })]);
   clearTimeout(timer);
-  const uid = (await auth.getSession()).data.session?.user.id;
+  const old = (await auth.getSession()).data.session;
   const { error } = await auth.signOut();
   if (error) return error.message; // still signed in (e.g. offline): the session is kept, as before
   const backstop = async () => {
     const s = (await auth.getSession()).data.session;
-    if (s && s.user.id === uid) await auth.signOut({ scope: 'local' });
+    // An updateUser answered late saves the session it started with (expiring no later than `old`); a fresh sign-in expires later.
+    if (s && old && s.user.id === old.user.id && (s.expires_at ?? 0) <= (old.expires_at ?? 0)) await auth.signOut({ scope: 'local' });
   };
   await backstop();
   writes.then(backstop).catch(() => {}); // a write that outlived the wait
