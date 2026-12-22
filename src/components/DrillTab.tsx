@@ -32,6 +32,7 @@ import {
 } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
 import type { WithUnits } from '../lib/drillUnits';
+import { debouncedStore } from '../lib/debouncedStore';
 import { browserStore } from '../lib/settingsStorage';
 import { hasBounty, STAGE_LABELS, TABLE_SIZES, tableLabel, TableSize, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
@@ -130,11 +131,17 @@ export const progressStore = moduleStore({ progress: null as [number, number] | 
  */
 export const historyStore = moduleStore({ key: null as string | null, rows: [] as DrillHistoryRow[], err: '', loading: false });
 let local: DrillRecord[] = [];
+/** localStorage writes of the level state and local history: at most once per second per key (B-32), flushed on hide. */
+const writes = debouncedStore(browserStore);
+if (typeof window !== 'undefined') {
+  addEventListener('pagehide', writes.flush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') writes.flush(); });
+}
 
 /** Appends a signed-out answer to the local history (localStorage, and the history panel when it shows it). */
 export function appendLocal(record: DrillRecord) {
-  local = appendLocalHistory(local, record);
-  browserStore.setItem(LOCAL_KEY, JSON.stringify(local));
+  const rows = local = appendLocalHistory(local, record);
+  writes.set(LOCAL_KEY, () => JSON.stringify(rows));
   if (historyStore.get().key === '') historyStore.set({ rows: local });
 }
 /**
@@ -147,25 +154,28 @@ const ended = new Map<string, DrillRecord[]>();
 
 /**
  * Difficulty level state of `key` (levelKey: per signed-in user / anon), read once per key from localStorage and
- * written on every change. `banner`: the last answer changed the level (shown until the next answer).
+ * written (debounced) on every change. `banner`: the last answer changed the level (shown until the next answer).
  */
 export const levelStore = moduleStore({ key: null as string | null, state: defaultLevelState(), banner: null as LevelChange });
 
 function loadLevel(uid: string | undefined) {
   const key = levelKey(uid);
-  if (levelStore.get().key !== key) levelStore.set({ key, state: parseLevelState(browserStore.getItem(key)), banner: null });
+  if (levelStore.get().key === key) return;
+  writes.flush(); // the old key's pending write first
+  levelStore.set({ key, state: parseLevelState(browserStore.getItem(key)), banner: null });
 }
 
 export function setLevelState(state: LevelState, banner: LevelChange = null) {
   levelStore.set({ state, banner });
   const { key } = levelStore.get();
-  if (key) browserStore.setItem(key, JSON.stringify(state));
+  if (key) writes.set(key, () => JSON.stringify(state));
 }
 
 /** Loads the history of user `uid` (localStorage when signed out), unless it is the one already loaded. */
 function loadHistory(uid: string | undefined) {
   const key = uid ?? '';
   if (historyStore.get().key === key) return;
+  writes.flush(); // the old key's pending write first
   if (!uid) {
     local = parseLocalHistory(browserStore.getItem(LOCAL_KEY));
     historyStore.set({ key, rows: local, err: '', loading: false });

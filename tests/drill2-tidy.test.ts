@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { icmPartEquity } from '../src/lib/icm';
 import { icmPoolSize } from '../src/lib/icmPool';
+import { debouncedStore } from '../src/lib/debouncedStore';
 import { idleTimer } from '../src/lib/serial';
 
 describe('R-5: icmPoolSize(cores, mem)', () => {
@@ -86,5 +87,44 @@ describe('second worker idle release (computeSecond)', () => {
     expect(w.terminated).toBe(true);
     void computeSecond({ kind: 'pushfold', stack: 10, iterations: 1 }).catch(() => {});
     expect(made.length).toBe(n0 + 2);
+  });
+});
+
+describe('B-32: debouncedStore', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const fake = () => {
+    const calls: [string, string][] = [];
+    return { calls, store: { getItem: () => null, removeItem: () => {}, setItem: (k: string, v: string) => { calls.push([k, v]); } } };
+  };
+  it('10 writes in 1 s make 1 setItem (the last value, serialised once)', () => {
+    vi.useFakeTimers();
+    const { calls, store } = fake();
+    const w = debouncedStore(store);
+    const ser = vi.fn((i: number) => String(i));
+    for (let i = 0; i < 10; i++) { w.set('k', () => ser(i)); vi.advanceTimersByTime(90); }
+    expect(calls).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(calls).toEqual([['k', '9']]);
+    expect(ser).toHaveBeenCalledTimes(1);
+  });
+  it('a flush writes at once, and nothing later', () => {
+    vi.useFakeTimers();
+    const { calls, store } = fake();
+    const w = debouncedStore(store);
+    w.set('a', () => '1');
+    w.flush();
+    expect(calls).toEqual([['a', '1']]);
+    vi.advanceTimersByTime(5000);
+    expect(calls.length).toBe(1);
+  });
+  it('a key switch (flush, then writes under the new key) lands the old key first', () => {
+    vi.useFakeTimers();
+    const { calls, store } = fake();
+    const w = debouncedStore(store);
+    w.set('lvl:anon', () => 'old');
+    w.flush(); // loadLevel / loadHistory flush before switching keys
+    w.set('lvl:user', () => 'new');
+    vi.advanceTimersByTime(1000);
+    expect(calls).toEqual([['lvl:anon', 'old'], ['lvl:user', 'new']]);
   });
 });
