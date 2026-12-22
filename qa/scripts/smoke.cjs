@@ -19,6 +19,12 @@ async function tab(page, name) {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  // DRILL-2 (B-25): count the Workers the page constructs (a cooperative cancel must not start a new one).
+  await page.addInitScript(() => {
+    const W = window.Worker;
+    window.__workers = 0;
+    window.Worker = class extends W { constructor(...a) { super(...a); window.__workers++; } };
+  });
   await page.goto(BASE);
   await page.waitForSelector('nav button');
   const headerText = await page.textContent('header');
@@ -166,6 +172,22 @@ async function tab(page, name) {
     await page.waitForSelector('.dr-feedback');
     fbText = await page.locator('.dr-feedback').textContent();
     rec('drill: ICM EVs shown as % pool and buy-ins', /% pool = [\d.]+ buy-in/.test(fbText), fbText.slice(0, 160));
+    // DRILL-2 Part A AC 1: Chia lại twice, Huỷ, then Thử lại / Tiếp: the solves are cancelled cooperatively, no new Worker.
+    const workers0 = await page.evaluate(() => window.__workers);
+    const decisions0 = +(await session());
+    await page.getByRole('button', { name: 'Chia lại', exact: true }).click();
+    await page.getByRole('button', { name: 'Chia lại', exact: true }).click();
+    const huy = page.getByRole('button', { name: 'Huỷ', exact: true });
+    // The solve can finish between count() and click() (the button then detaches): both clicks are optional.
+    if (await huy.count()) await huy.click({ timeout: 3000 }).catch(() => {});
+    const retry = page.getByRole('button', { name: 'Thử lại' });
+    if (await retry.count()) await retry.click({ timeout: 3000 }).catch(() => {});
+    else if (await page.locator('.dr-feedback').count()) await page.keyboard.press('Space');
+    await page.waitForFunction(() => document.querySelector('.dr-spot .hand .card') && !document.querySelector('.dr-feedback'), null, { timeout: 60000 });
+    const workers1 = await page.evaluate(() => window.__workers);
+    rec('drill: Chia lại ×2 + Huỷ + Thử lại construct no new Worker (cooperative cancel)', workers0 > 0 && workers1 === workers0, `${workers0} → ${workers1}`);
+    rec('drill: a hand is shown after the cancel', (await page.locator('.dr-spot .hand .card').count()) === 2);
+    rec('drill: the session still counts after the cancel', +(await session()) >= decisions0, `${decisions0} → ${await session()}`);
   }
 
   // ---------------- Ranges ----------------
@@ -498,6 +520,26 @@ async function tab(page, name) {
   rec('study: default spot solves (hero from settings, open shove 10bb chipEV, 169 cells)',
     /shove khi được fold tới — 10bb — chipEV/.test(await stTitle()) && (await page.locator('.st-grid').first().locator('.st-cell').count()) === 169, await stTitle());
   rec('study: range summary (% hands, combos, mixed)', /\d+\.\d% tay shove \([\d.]+\/1326 combo\).*hỗn hợp/.test(await page.locator('.st-summary').first().textContent()), await page.locator('.st-summary').first().textContent());
+  // DRILL-2 Part B AC 3: two drill restarts (Chia lại) keep the Study solve in the worker cache: back on the default
+  // spot (after another one), it is answered from the cache.
+  const heroDefault = await page.getByLabel('Vị trí hero').inputValue();
+  const stWorkers0 = await page.evaluate(() => window.__workers);
+  await tab(page, 'Trainer');
+  await page.locator('.dr-start').click();
+  await page.waitForSelector('.drill [role=status]', { timeout: 5000 }).catch(() => {});
+  await page.locator('.dr-start').click(); // aborts the first restart's solve while it runs
+  await page.waitForFunction(() => document.querySelector('.dr-spot .hand .card') && !document.querySelector('[role=status]'), null, { timeout: 60000 });
+  await tab(page, 'Study');
+  await page.waitForSelector('.st-grid', { timeout: 60000 });
+  await page.getByLabel('Vị trí hero').selectOption({ label: heroDefault === 'CO' ? 'HJ' : 'CO' });
+  await stIdle();
+  await page.getByLabel('Vị trí hero').selectOption(heroDefault);
+  await stIdle();
+  {
+    const timing = await page.locator('.study-results p', { hasText: 'exploitability' }).first().textContent();
+    const stWorkers1 = await page.evaluate(() => window.__workers);
+    rec('study: after 2 drill Chia lại (no new Worker) the same game comes from the worker cache ("(cache)")', /\(cache\)/.test(timing) && stWorkers1 === stWorkers0, `${timing.trim().slice(-40)}; Workers ${stWorkers0} → ${stWorkers1}`);
+  }
   await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
   await stIdle();
   await stCell('AA').hover();

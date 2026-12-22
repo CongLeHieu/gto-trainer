@@ -30,15 +30,18 @@ import { decodeOpener, remapOpenerResult } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { preflopEquities, preflopReport } from '../src/lib/preflopStudy';
 import { flush, record, retainedMB, timeMs } from './harness';
+import { median } from './common.mjs';
 import { shippedTieMatrix } from '../tests/helpers';
 
 const OUT = new URL('./results/core.json', import.meta.url).pathname;
 /** Equity + tie matrix as the app's workers use it, built once (the solver's per-matrix tables are then shared). */
 const tieMatrix = shippedTieMatrix();
+/** BENCH_ONLY=drill2: only the drill payoff cases (DRILL-2 Part E), for a quick measurement. */
+const ONLY = process.env.BENCH_ONLY;
 
 // --- Host speed control (perf T-B F-1): a fixed integer loop that uses no project code, no budget. A drop of the CPU
 // throughput floors together with a slower control is the host (shared vCPU), not the code. ~150 ms on the QA container.
-{
+if (!ONLY) {
   let sink = 0;
   const control = () => {
     let x = 1;
@@ -54,7 +57,7 @@ const tieMatrix = shippedTieMatrix();
 // read normal under multi-agent contention that slowed unchanged code by up to 2×. So record the 1-minute load average
 // (vs the core count) and a second, allocation-heavy control: build a ~1 MB object graph, JSON round-trip it, and
 // stream a 64 MB Float64Array (allocation + GC + memory bandwidth). No project code, no budget.
-{
+if (!ONLY) {
   const [l1] = loadavg();
   record({ id: 'host.loadavg.core', value: l1, unit: 'load', better: 'lower', note: `1-min load average at core-bench start, ${cpus().length} CPUs; informational` });
   let sink = 0;
@@ -73,7 +76,7 @@ const tieMatrix = shippedTieMatrix();
 }
 
 // --- Evaluator: 7-card hands/s on 200k pre-dealt random hands (seed 1) -----------------------
-{
+if (!ONLY) {
   const rand = rng(1);
   const N = 200_000;
   const hands = new Int32Array(N * 7);
@@ -95,7 +98,7 @@ const tieMatrix = shippedTieMatrix();
 }
 
 // --- Equity Monte Carlo (samples/s, seed 7) ---------------------------------------------------
-{
+if (!ONLY) {
   const S = 50_000;
   const twoWay: Player[] = [{ cards: [48, 45] }, { range: parseRange('22+, A2s+, K9s+, ATo+, KJo+') }];
   let ms = timeMs(() => calcEquity(twoWay, [], [], S, 7), 9, 2);
@@ -110,7 +113,7 @@ const tieMatrix = shippedTieMatrix();
 }
 
 // --- Push/fold: matrix load + solve per stack -------------------------------------------------
-{
+if (!ONLY) {
   const data = matrixData as EquityMatrixData;
   record({ id: 'pushfold.matrix.load', value: timeMs(() => loadEquityMatrix(data), 5, 1), unit: 'ms', better: 'lower', note: '169x169 + blocking weights' });
   record({ id: 'pushfold.matrix.retained', value: retainedMB(() => loadEquityMatrix(data)), unit: 'MB', better: 'lower', note: 'needs --expose-gc' });
@@ -121,7 +124,7 @@ const tieMatrix = shippedTieMatrix();
 }
 
 // --- B-1 tournament settings: payout generation, validate, (de)serialize, paste parse --------
-{
+if (!ONLY) {
   for (const n of [10, 100, 1000, 10_000, 100_000]) {
     const places = generatePayouts(n, PAYOUT_CURVES.top20).length;
     record({ id: `payouts.generate.top20.N${n}`, value: timeMs(() => generatePayouts(n, PAYOUT_CURVES.top20), 9, 2), unit: 'ms', better: 'lower', note: `${places} places` });
@@ -142,7 +145,7 @@ const tieMatrix = shippedTieMatrix();
 }
 
 // --- B-2 ICM: exact DP, table + field, Monte Carlo, bubble-factor matrix ----------------------
-{
+if (!ONLY) {
   const ft = generatePayouts(1000, PAYOUT_CURVES.top15); // 150 paid
   const stacks = [40, 35, 30, 25, 20, 18, 15, 12, 5];
   for (const n of [3, 6, 9]) {
@@ -179,7 +182,7 @@ const tieMatrix = shippedTieMatrix();
 }
 
 // --- B-3 multiway push/fold (9-handed, BB ante, uniform 10bb): chipEV and ICM (bubble) solves -----------------
-{
+if (!ONLY) {
   const m = tieMatrix;
   const spot = (fieldSize: number, mode: 'chipEV' | 'icm', pko: boolean, stage: 'bubble' | 'itm' = 'bubble', stacks?: number[]) => {
     const s = withTableSize(withStage(withFieldSize(sitePreset(pko ? 'gg' : 'stars'), fieldSize), stage), 9);
@@ -210,7 +213,7 @@ const tieMatrix = shippedTieMatrix();
 // --- B-4 Nash chart: generation (39 chipEV solves, 1..20bb, at CHART_TARGET), sequential in one thread. Every standard
 // setup is shipped since the B-4 fix; on demand (other ante amounts, same cost per table size) the browser splits the
 // stacks over chartPoolSize() workers (3 on 4 cores), see app.nashChart.onDemand.*.
-{
+if (!ONLY) {
   const m = tieMatrix;
   const cases: [string, Parameters<typeof buildNashChart>[1]][] = [
     ['nashChart.build.6max.none', { n: 6, ante: { type: 'none', amount: 0 } }],
@@ -225,7 +228,7 @@ const tieMatrix = shippedTieMatrix();
 
 // --- B-5 Study view: the worker's 'study' request without its cache — solve every game of the spot with action EVs, then
 // the node report (equity vs ranges, bubble factors). chipEV ↔ ICM comparison = two solves. 9-max bubble, 1000 entries.
-{
+if (!ONLY) {
   const m = tieMatrix;
   // B-61: PKO needs per-seat stacks (uniform turns it off), so the same 9 × 10bb table is given as per-seat stacks.
   // Explicit 1× bounties (perf B-58 F-1): missing bounties now default to the stage mean, not the game measured before.
@@ -315,7 +318,8 @@ const tieMatrix = shippedTieMatrix();
     worstWhole = Math.max(worstWhole, times.reduce((a, b) => a + b, 0));
     worstPart = Math.max(worstPart, listScheduleMakespan(times, 3));
   }
-  record({ id: 'drill.payoffs.split3.max', value: worstPart, unit: 'ms', better: 'lower', note: `pool schedule over 3 threads (makespan), worst of the 8 p90 seeds (serial worst ${worstWhole.toFixed(0)} ms)` });
+  // DRILL-2 F-2: renamed from drill.payoffs.split3.max (a model of the pull schedule, not a measurement of threads).
+  record({ id: 'drill.payoffs.pull3.model.max', value: worstPart, unit: 'ms', better: 'lower', note: `pool schedule over 3 threads (makespan model of serial list times), worst of the 8 p90 seeds (serial worst ${worstWhole.toFixed(0)} ms)` });
   // DRILL-1 B-59: a Cấp 1 realistic-table spot (mid, BTN / SB 10–15bb, field stacks): levelSpotConfig + fieldSpot.
   let fieldSeed = 1;
   const gg = sitePreset('gg');
@@ -331,7 +335,7 @@ const tieMatrix = shippedTieMatrix();
 
 // --- T-4 session report: sessionReport over 1,000 decisions (a long session / the DB load cap): totals, 5 breakdowns,
 // worst 10 (sort + dedupe). Records from 40 generated spots (mixed stages, open / call, PKO), grades cycling. Fixed seeds.
-{
+if (!ONLY) {
   const base = withFieldSize(sitePreset('gg'), 1000);
   const stages = ['early', 'bubble', 'itm', 'finalTable'] as const;
   const spots = Array.from({ length: 40 }, (_, i) => generateSpot(base, { ...defaultDrillConfig(base), stage: stages[i % 4], pko: i % 2 === 0 }, rng(i + 1)));
@@ -357,7 +361,7 @@ const tieMatrix = shippedTieMatrix();
 // --- B-42 preflop solver (docs/PREFLOP.md §3.3): one opener sub-game as the worker solves it on demand (CFR+, target
 // 0.002 bb, cap 2,000), BB ante 1bb, open 2bb, chipEV; the Study node report on the main thread (with the equities the
 // worker sends); the peak heap + typed-array growth during the biggest solve (9-max 60bb UTG).
-{
+if (!ONLY) {
   const m = tieMatrix;
   const g = (n: number, stackBb: number, ante: PreflopGame['ante'] = { type: 'bb', amount: 1 }): PreflopGame => ({ n, stackBb, ante, openBb: 2 });
   const cases: [string, PreflopGame, number][] = [
@@ -402,7 +406,7 @@ const tieMatrix = shippedTieMatrix();
 // --- B-43 shipped grid (docs/PREFLOP.md §8.4 / §8.7): one opener served from a committed file as the worker does it
 // after the fetch — decodeOpener + evaluatePreflopProfile (EVs, best-response fill of unstored rows, second pass,
 // exploitability) + remap + preflopEquities. Worst case: ring b = 8 (9-max UTG, 8 responders) at 40bb.
-{
+if (!ONLY) {
   const m = tieMatrix;
   const f = JSON.parse(readFileSync(new URL(`../public/preflop/${PREFLOP_GRID_ID}/pf-bb1-ring-o2-s40.json`, import.meta.url), 'utf8'));
   const load = () => {
@@ -411,6 +415,78 @@ const tieMatrix = shippedTieMatrix();
     return preflopEquities(m, res);
   };
   record({ id: 'preflop.grid.decode.ring.b8', value: timeMs(load, 9, 2), unit: 'ms', better: 'lower', note: 'worker: decode + evaluate (2 passes, BR fill) + remap + equities of 9-max UTG 40bb from its shipped file' });
+}
+
+// DRILL-2 F-2: the pull schedule on REAL threads (node worker_threads, like qa/scripts/drill1-perf-pool.mts): the same 8
+// seeds, the payoff table built by this thread's own loop plus 2 helper threads (a 4-core device: icmPoolSize 2), each
+// helper with 2 lists in flight, the ICM base sent once per helper (F-6). Wall time incl. messaging, worst seed. Plus the
+// payoff table of a typical drill sub-game (informational): 8-max bubble, 1,000 runners, field stacks, BTN-designated
+// (sub-game from the BTN, fromSeat n − 3), serial.
+{
+  const { buildSync } = await import('esbuild');
+  const { Worker } = await import('node:worker_threads');
+  const out = new URL('./results/icm-thread.mjs', import.meta.url).pathname;
+  buildSync({
+    stdin: {
+      contents: `import { parentPort } from 'node:worker_threads'; import { icmPartEquity } from './src/lib/icm.ts';
+let base; parentPort.on('message', (m) => { if (m.base) base = m.base; parentPort.postMessage({ id: m.id, r: icmPartEquity({ ...base, lists: m.lists }) }); });`,
+      resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts',
+    },
+    bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error',
+  });
+  const helper = () => {
+    const w = new Worker(out);
+    let id = 0;
+    const pend = new Map<number, (v: unknown) => void>();
+    w.on('message', (msg: { id: number; r: unknown }) => { pend.get(msg.id)!(msg.r); pend.delete(msg.id); });
+    return { w, call: (m: object) => new Promise((res) => { pend.set(id, res); w.postMessage({ ...m, id: id++ }); }) };
+  };
+  const hs = [helper(), helper()];
+  const base1k = withFieldSize(sitePreset('gg'), 1000);
+  const bubble9 = { ...defaultDrillConfig(base1k), stage: 'bubble' as const, model: 'icm' as const, tableSize: 9, pko: true, stacks: 'random' as const, minBb: 5, maxBb: 15, nodes: ['open', 'call'] as ('open' | 'call')[] };
+  let worst = 0;
+  const all: number[] = [];
+  for (let s = 100; s < 108; s++) {
+    const g = generateSpot(base1k, bubble9, rng(s)).game;
+    const lists = poolOrder(g, icmOutcomes(g));
+    const base = { payouts: g.payouts!, field: g.field, budget: icmBudget(g) };
+    const t0 = performance.now();
+    let next = 0;
+    const sent = new Set<number>();
+    const helperLoop = async (h: (typeof hs)[number], k: number) => {
+      while (next < lists.length) {
+        const first = !sent.has(k);
+        sent.add(k);
+        await h.call({ lists: [lists[next++]], ...(first ? { base } : {}) });
+      }
+    };
+    const own = async () => {
+      while (next < lists.length) {
+        await new Promise((r) => setImmediate(r));
+        if (next >= lists.length) break;
+        icmPartEquity({ ...base, lists: [lists[next++]] });
+      }
+    };
+    await Promise.all([...hs.flatMap((h, k) => [helperLoop(h, k), helperLoop(h, k)]), own()]);
+    const dt = performance.now() - t0;
+    all.push(dt);
+    worst = Math.max(worst, dt);
+  }
+  hs.forEach((h) => h.w.terminate());
+  record({ id: 'drill.payoffs.pull3.threads.max', value: worst, unit: 'ms', better: 'lower', note: `real pull schedule, own loop + 2 worker_threads, worst of the 8 p90 seeds (all: ${all.map((x) => x.toFixed(0)).join(' / ')} ms)` });
+
+  const gg8 = sitePreset('gg');
+  const c8: DrillConfig = { ...defaultDrillConfig(gg8), stage: 'bubble', model: 'icm', minBb: 5, maxBb: 20 };
+  const sub: number[] = [];
+  for (let s = 1; s <= 5; s++) {
+    const g = fieldSpot(gg8, c8, drillStageSettings(gg8, c8), rng(s)).game;
+    const lists = icmOutcomes(g, g.stacks.length - 3);
+    const base = { payouts: g.payouts!, field: g.field, budget: icmBudget(g) };
+    const t0 = performance.now();
+    icmPartEquity({ ...base, lists });
+    sub.push(performance.now() - t0);
+  }
+  record({ id: 'drill.payoffs.subgame.typical', value: median(sub), unit: 'ms', better: 'lower', note: `payoff table of a BTN sub-game (fromSeat n − 3), 8-max bubble, 1,000 runners, field stacks, serial; median of 5 seeds (${sub.map((x) => x.toFixed(0)).join(' / ')} ms); informational` });
 }
 
 flush(OUT);

@@ -100,11 +100,9 @@ describe('replayCounts (cheap pass) agrees with replaySpot', () => {
   });
 });
 
-describe('replay cache flag (C): from the record\'s stacks', () => {
-  it('equal stacks → cached solve; random stacks → not cached', () => {
+describe('replay cache flag (C): gone since DRILL-2 (the worker admits solves by request kind, solveCache.ts)', () => {
+  it('replaySpot has no cache field', () => {
     const eq = generateSpot(gg, cfg({ tableSize: 8, stage: 'early', nodes: ['open'], stacks: 'equal' }), rng(7));
-    const rnd = generateSpot(gg, cfg({ tableSize: 8, stage: 'early', nodes: ['open'], stacks: 'random' }), rng(8));
-    expect(replaySpot(gg, rec(eq, 'AA'))!.cache).toBe(true);
-    expect(replaySpot(gg, rec(rnd, 'AA'))!.cache).toBe(false);
+    expect('cache' in replaySpot(gg, rec(eq, 'AA'))!).toBe(false);
   });
 });
