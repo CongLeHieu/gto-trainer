@@ -173,7 +173,6 @@ describe('files', () => {
   it('poker-critic hh-1: a short all-in call is priced at what hero has left and against the live pot', () => {
     const h = parseHand(BBA.replace('Seat 9: p9 (40000 in chips)', 'Seat 9: p9 (6000 in chips)')
       .replace('Seat 5: Hero (21600 in chips)', 'Seat 5: Hero (60000 in chips)')
-      .replace('Seat 1: p1 (30000 in chips)', 'Seat 1: p1 (30000 in chips)')
       .replace(/p1: folds[\s\S]*?\*\*\* SUMMARY \*\*\*/, [
         'p1: raises 28800 to 30000 and is all-in', 'p3: folds', 'Hero: folds', 'p7: folds', 'p9: calls 3600 and is all-in',
         'Uncalled bet (25200) returned to p1', 'p1 collected 11400 from pot', '*** SUMMARY ***',
