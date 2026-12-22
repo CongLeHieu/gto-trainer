@@ -20,6 +20,7 @@ import {
 } from '../lib/study';
 import { anteLabel, EVENT_LABELS, seatedNote, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import type { StudySolution } from '../lib/worker';
+import { Term } from './Term';
 
 const MAX_UNIFORM = 20;
 const BOUNTY_CMP_NOTE = 'So sánh có ↔ không bounty cần stack từng ghế (Thiết lập giải): khi mọi người cùng stack, ai cũng cover nhau nên hiệu ứng bounty bị phóng đại.';
@@ -127,9 +128,9 @@ function PushFoldStudy() {
         <h3>Giả định (xấp xỉ, không phải solver đầy đủ)</h3>
         <ul className="muted small">
           <li>Mô hình push/fold: chỉ shove hoặc fold, tối đa một người call (như tab Push/Fold). Hợp lý khi stack ≤ 20bb; sâu hơn thì min-raise / limp tốt hơn.</li>
-          <li>EV: chipEV = stack sau ván (hiển thị lời / lỗ so với stack trước ván, bb). ICM = $EV Malmuth–Harville, % prize pool và số buy-in (giải PKO: phần prize pool không gồm bounty); chênh lệch EV còn quy ra “≈ bb”: theo giá trị chip trung bình ở bàn (chip TB bàn) và theo giá trị biên của chip hero (chip hero — với stack lớn, mỗi chip của hero thường đáng ít hơn chip trung bình).</li>
+          <li>EV: chipEV = stack sau ván (hiển thị lời / lỗ so với stack trước ván, bb). ICM = $EV <Term id="malmuth-harville">Malmuth–Harville</Term>, % prize pool và số buy-in (giải PKO: phần prize pool không gồm bounty); chênh lệch EV còn quy ra “≈ bb”: theo giá trị chip trung bình ở bàn (chip TB bàn) và theo giá trị biên của chip hero (chip hero — với stack lớn, mỗi chip của hero thường đáng ít hơn chip trung bình).</li>
           <li>Lời giải đạt exploitability ≤ {STUDY_SOLVE.target}bb mỗi vị trí mở (chặt như bảng Nash). Ô có |EV − EV fold| &lt; {EV_TIE_BB}bb được tô sọc “≈ hoà EV”: hai hành động gần như bằng EV, tần suất hỗn hợp ở đó không có ý nghĩa thực tế; các ô khác hiển thị hành động thuần theo dấu của chênh lệch EV.</li>
-          {sp.bountyEvent && <li>Bounty: chỉ tính khi có stack từng ghế (ai cover ai). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ — ước lượng; nhập bounty từng ghế trong Thiết lập giải để chính xác hơn.</li>}
+          {sp.bountyEvent && <li>Bounty: chỉ tính khi có stack từng ghế (ai <Term id="cover">cover</Term> ai). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ — ước lượng; nhập bounty từng ghế trong Thiết lập giải để chính xác hơn.</li>}
           <li>Equity: all-in equity từ ma trận 169×169 (có card removal giữa hai người, hoà tính một nửa). Khi open shove: equity khi bị call, theo xác suất từng người phía sau call.</li>
           <li>Range summary tính theo số combo; “EV so với fold” là trung bình trên mọi tay được chia (không tính card removal với người khác).</li>
         </ul>
@@ -297,7 +298,7 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
       </div>
       {reports.length === 1 && <Villain r={main} />}
       <p className="small muted">
-        {main.converged ? 'Đã hội tụ' : 'CHƯA hội tụ (dừng ở giới hạn vòng lặp)'}: exploitability {main.exploitability.toFixed(4)} {main.mode === 'icm' ? 'bb tương đương' : 'bb'}
+        {main.converged ? 'Đã hội tụ' : 'CHƯA hội tụ (dừng ở giới hạn vòng lặp)'}: <Term id="exploitability">exploitability</Term> {main.exploitability.toFixed(4)} {main.mode === 'icm' ? <Term id="bb-equiv">bb tương đương</Term> : 'bb'}
         {' '}ở vị trí mở {main.labels[main.node.opener]}; {reports.map((r) => `${Math.round(r.ms)} ms${r.cached ? ' (cache)' : ''}`).join(' + ')}.
         {reports.some((r) => r.icmApprox) && ' ICM: field đã đơn giản hoá (xấp xỉ).'}
       </p>
@@ -503,7 +504,7 @@ function IcmExplain({ a, b }: { a: Report; b: Report }) {
       )}
       {r.bf.length > 0 && (
         <table className="icm-table st-table">
-          <thead><tr><th>All-in</th><th className="numc">Bubble factor</th><th className="numc">Risk premium</th></tr></thead>
+          <thead><tr><th>All-in</th><th className="numc"><Term id="bubble-factor">Bubble factor</Term></th><th className="numc"><Term id="risk-premium">Risk premium</Term></th></tr></thead>
           <tbody>
             {r.bf.map((x) => (
               <tr key={x.vs}>

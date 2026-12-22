@@ -8,6 +8,7 @@ import { isInt } from '../lib/num';
 import { defaultBountyUnits, hasBounty, seatedNote, TournamentSettings } from '../lib/tournament';
 import { useTournamentSettings } from './TournamentSettings';
 import { BF_LOCKED, diverging, fmtBf, pct } from './display';
+import { Term } from './Term';
 
 const MIN_SEATS = 2;
 const MAX_SEATS = 10;
@@ -274,7 +275,7 @@ export function IcmTab() {
     <div>
       <div className="panel">
         <p className="muted small">
-          Máy tính ICM (Malmuth–Harville): $EV của mỗi người theo stack và bảng trả thưởng trong thiết lập giải
+          Máy tính ICM (<Term id="malmuth-harville">Malmuth–Harville</Term>): $EV của mỗi người theo stack và bảng trả thưởng trong thiết lập giải
           ({settings.fieldSize.toLocaleString('vi-VN')} entry, trả {paid.toLocaleString('vi-VN')} hạng
           {withBounty ? `; payout là phần prize pool không tính bounty (${pct(1 - bountyShare, 0)} buy-in)` : ''}).
           Đổi bảng trả thưởng trong nút thiết lập giải ở đầu trang.
@@ -336,7 +337,7 @@ export function IcmTab() {
             <thead>
               <tr>
                 <th>Ghế (bạn)</th><th>Stack ({unitLabel})</th>{withBounty && <th>Bounty (× khởi điểm)</th>}
-                <th>% chip</th><th>$EV (% pool)</th><th>$EV (buy-in)</th>
+                <th>% chip</th><th>$EV (<Term id="pool">% pool</Term>)</th><th>$EV (buy-in)</th>
                 {withBounty && <th title="Tiền mặt bạn nhận ngay khi loại người này">Loại được: tiền ngay (buy-in)</th>}
                 {withBounty && progressive > 0 && <th title="Phần bounty cộng vào đầu bạn, chỉ nhận về sau">Cộng vào đầu bạn (buy-in)</th>}
                 <th />
@@ -402,7 +403,7 @@ export function IcmTab() {
 
       {shown && (
         <div className="panel bf-panel">
-          <h3>Bubble factor giữa các ghế{shown.matrix.method === 'merged' ? ` (${approxText(shown.matrix.approx, form.rows.length, parsed.others.length)})` : ''}</h3>
+          <h3><Term id="bubble-factor">Bubble factor</Term> giữa các ghế{shown.matrix.method === 'merged' ? ` (${approxText(shown.matrix.approx, form.rows.length, parsed.others.length)})` : ''}</h3>
           <p className="muted small">
             Ô hàng A, cột B: A all-in với B (stack hiệu dụng = stack nhỏ hơn) — $EV A mất khi thua chia cho $EV A được khi thắng.
             1.00 = như chipEV; càng lớn càng phải chặt. Equity cần để call = BF / (1 + BF) cho all-in 2 người KHÔNG có dead
@@ -430,7 +431,7 @@ export function IcmTab() {
       <div className="panel">
         <h3>Giả định của mô hình</h3>
         <ul className="muted small">
-          <li>Malmuth–Harville: xác suất về nhất = stack / tổng chip; các hạng sau tính lần lượt theo cùng quy tắc. Không mô phỏng các ván sau (không FGS), không tính kỹ năng, vị trí hay blind. So với kết quả thực tế / FGS, mô hình này hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.</li>
+          <li>Malmuth–Harville: xác suất về nhất = stack / tổng chip; các hạng sau tính lần lượt theo cùng quy tắc. Không mô phỏng các ván sau (không <Term id="fgs">FGS</Term>), không tính kỹ năng, vị trí hay blind. So với kết quả thực tế / FGS, mô hình này hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.</li>
           <li>Người chơi ngoài bàn được mô tả bằng tối đa {MAX_FIELD_GROUPS} nhóm (số người × stack). “Phân bố thực tế” chia sân theo phân bố log-normal (hệ số biến thiên 0,8) thành {SHAPE_TEXT}, tổng chip bằng số người × stack TB. “Đều nhau” cho mọi người stack TB: stack ngắn bị đánh giá thấp.</li>
           <li>Khi số trạng thái quá lớn (sân hàng trăm / nghìn người, nhiều hạng trả thưởng), mỗi phép tính giữ riêng các ghế xa stack sân nhất (stack ngắn được giữ trước), gộp các ghế gần stack sân vào nhóm gần nhất, và nếu vẫn quá lớn thì gộp các nhóm stack lớn của sân trước — kết quả ghi “xấp xỉ” kèm phần đã gộp.</li>
           <li>Prize pool = số entry × buy-in (bỏ qua phí; giải re-entry tính mỗi lần mua vào){withBounty ? '; với PKO/KO chỉ tính phần không phải bounty' : ''}.

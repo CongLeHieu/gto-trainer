@@ -144,7 +144,7 @@ const field = (d, label) => d.locator('label.field', { hasText: label }).locator
   await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
   await tab(page, 'Trainer');
   await tab(page, TAB);
-  rec('HU view kept across tab switch', (await page.getByRole('button', { name: 'Heads-up (HU)' }).getAttribute('aria-pressed')) === 'true' && (await page.locator('label', { hasText: 'Effective stack' }).count()) === 1);
+  rec('HU view kept across tab switch', (await page.getByRole('button', { name: 'Heads-up (HU)' }).getAttribute('aria-pressed')) === 'true' && (await page.locator('label', { hasText: 'Stack hiệu dụng' }).count()) === 1);
   await page.getByRole('button', { name: 'Nhiều người (theo thiết lập giải)' }).click();
   rec('multi results kept across tab switch / view toggle', (await page.locator('.pf-results').count()) === 1 && /BTN shove/.test(await page.locator('h3.pf-shove').textContent()));
 

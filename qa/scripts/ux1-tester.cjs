@@ -69,7 +69,7 @@ async function desktop(browser) {
     && /Push\/fold Nash gần như thuần/.test(await page.locator('.dr-config').textContent()));
   const sess = await page.locator('.dr-session').textContent();
   rec('B-52: 0 decisions → "Accuracy: —", "EV mất: —", Quyết định: 0', /Quyết định: 0 · Accuracy: — · EV mất: —/.test(sess) && !/100\.0\/100/.test(sess) && !/bb\/100 quyết định/.test(sess), sess.slice(0, 120));
-  const titles = await page.locator('.dr-session button').evaluateAll((bs) => bs.map((b) => [b.textContent, b.disabled, b.title]));
+  const titles = await page.locator('.dr-session button:not(.term)').evaluateAll((bs) => bs.map((b) => [b.textContent, b.disabled, b.title]));
   rec('B-52: disabled Báo cáo phiên / Phiên mới explain why', titles.length === 2 && titles.every(([, d, t]) => d && t === 'Cần ít nhất 1 quyết định'), JSON.stringify(titles));
   await page.setViewportSize({ width: 1440, height: 900 });
   rec('B-52: 1440×900 "Bắt đầu drill" fully above the fold', inView(await start.boundingBox(), 1440, 900));

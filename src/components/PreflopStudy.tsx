@@ -21,6 +21,7 @@ import { positionLabels } from '../lib/chips';
 import { HAND_FILTERS, HandFilter, matchesFilter } from '../lib/study';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import type { PreflopSolution } from '../lib/worker';
+import { Term } from './Term';
 
 /** The push/fold Study spot matching a preflop node (§4.5). */
 export interface PushFoldLink { stackBb: number; action: 'open' | 'call'; heroFromBb: number; openerFromBb: number }
@@ -286,7 +287,7 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
       </>}
       <p className="small muted pf-footer">
         {res.source === 'grid' ? gridFooterText(res.exploitability, opener, res.iterations, res.converged) : <>
-          Exploitability {res.exploitability.toFixed(4)} bb / khi fold tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
+          <Term id="exploitability">Exploitability</Term> {res.exploitability.toFixed(4)} bb / khi fold tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
           {!res.converged && ` — chưa đạt mục tiêu ${res.target} bb`}
         </>}
       </p>

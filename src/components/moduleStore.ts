@@ -16,7 +16,7 @@ export function moduleStore<T extends object>(initial: T) {
       state = { ...state, ...patch };
       listeners.forEach((l) => l());
     },
-    use: () => useSyncExternalStore(subscribe, get),
+    use: () => useSyncExternalStore(subscribe, get, get),
   };
 }
 
