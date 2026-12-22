@@ -116,7 +116,8 @@ describe('Study preflop texts (QA P3-1a T-4 / P-8)', () => {
 });
 
 describe('QA dogfood 2026-12-10 P-1: EVs of actions a class (almost) never takes use best-response continuations', () => {
-  const g = { n: 8, stackBb: 25, ante: { type: 'bb' as const, amount: 1 }, openBb: 2 };
+  // The references were measured on the batch 1 model (no stack-off, no 4-bet to size; B-44 §9.2).
+  const g = { n: 8, stackBb: 25, ante: { type: 'bb' as const, amount: 1 }, openBb: 2, fourBet: false, realization: { commitSpr: 0 } };
   const r = solvePreflopOpener(m, g, 5); // BTN 25bb
   const ix = (l: string) => HAND_CLASSES.find((h) => h.label === l)!.index;
   const raiseVsFold = (l: string) => r.open.ev[1][ix(l)] - r.open.ev[0][ix(l)];

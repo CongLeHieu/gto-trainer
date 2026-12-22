@@ -10,7 +10,7 @@ import { lazy, lru } from './lru';
 import { preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, solvePreflopOpener } from './preflop';
 import { canonicalPreflop, decodeOpener, evaluateDecoded, PF_GRID, preflopGridFileName, preflopGridRef, remapOpenerResult } from './preflopGrid';
 import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from './preflopGridId';
-import { preflopEquities, PreflopEquities } from './preflopStudy';
+import { PF_FACING_KINDS, preflopEquities, PreflopEquities } from './preflopStudy';
 
 /** Why a grid setting was solved on demand: the file did not load (network / timeout), or it is not usable. */
 export type PreflopGridNote = 'fetch' | 'stale';
@@ -32,7 +32,8 @@ interface Entry { res: PreflopOpenerResult; ms: number; equities: PreflopEquitie
 function remapEntry(e: Entry, n: number): Entry {
   const shift = e.res.n - n;
   if (!shift) return e;
-  return { ...e, res: remapOpenerResult(e.res, n), equities: { vsRaise: e.equities.vsRaise.slice(shift), vsJam: e.equities.vsJam.slice(shift) } };
+  const equities = Object.fromEntries(PF_FACING_KINDS.map((kind) => [kind, e.equities[kind].slice(shift)])) as PreflopEquities;
+  return { ...e, res: remapOpenerResult(e.res, n), equities };
 }
 
 export interface PreflopServiceOptions {

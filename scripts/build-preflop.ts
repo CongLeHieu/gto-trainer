@@ -81,11 +81,11 @@ function report(texts: [string, string][], contentId: string, fingerprint: strin
   }
   console.log(`worst decoded exploitability ${worst.v} bb (${worst.at}) · most iterations ${maxIt.v} (${maxIt.at})`);
   const t0 = performance.now();
-  const { lines, warnings } = gridDashboard(files, fingerprint);
+  const { lines, warnings, blocking } = gridDashboard(files, fingerprint);
   console.log('\n=== sanity dashboard (RFI %; BB defence % = all (call / 3-bet / jam)) ===');
   for (const l of lines) console.log(l);
   for (const w of warnings) console.log(`TREND WARNING ${w}`);
-  const fails = gridBandFailures(files, fingerprint);
+  const fails = [...gridBandFailures(files, fingerprint), ...blocking.map((w) => `blocking trend: ${w}`)];
   console.log(`\n=== §5.4 bands (BB ante 1bb, open 2bb, 8-max, 15–60bb): ${fails.length ? `${fails.length} FAILURE(S)` : 'all pass'} ===`);
   for (const f of fails) console.log(`BAND FAIL ${f}`);
   console.log(`(dashboard ${((performance.now() - t0) / 1000).toFixed(1)} s)`);

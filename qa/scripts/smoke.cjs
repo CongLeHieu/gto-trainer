@@ -671,6 +671,38 @@ async function tab(page, name) {
     await pfIdle();
     rec('preflop: "Stack khác" 27 + "Giải 27bb" → 27bb solved on demand, badge "Giải trực tiếp"', /— 27bb — chipEV/.test(await pfTitle()) && (await pfSource()) === 'Giải trực tiếp'
       && /27 bb \(giải trực tiếp\)/.test(await page.locator('label[for=pfs-stack]').textContent()), `${await pfTitle()} | ${await pfSource()}`);
+    // B-44: nodes after a raise (grid, 60bb): the opener vs a 3-bet (4-bet to size), the 3-bettor vs a 4-bet.
+    await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '60', exact: true }).click();
+    await page.getByRole('radio', { name: 'Gặp 3-bet', exact: true }).check();
+    await page.getByLabel('Vị trí hero').selectOption({ label: 'UTG' });
+    await page.getByLabel('Người 3-bet').selectOption({ label: 'BTN' });
+    await page.waitForFunction(() => /^UTG vs BTN 3-bet/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
+    await pfIdle();
+    const lg3 = await legend();
+    rec('preflop B-44: UTG vs BTN 3-bet 6bb at 60bb from the grid, legend 4-bet 15bb, shares of the hands that get here',
+      /^UTG vs BTN 3-bet 6bb — 60bb — chipEV/.test(await pfTitle()) && /4-bet 15bb/.test(lg3) && (await page.locator('.pf-grid .pf-cell').count()) === 169
+      && /^UTG đến đây với [\d.]+% số tay \(open raise\)\. Trong các tay đó: Defend/.test((await page.locator('.pf-summary').textContent()).trim()) && (await pfSource()) === 'Dữ liệu tính sẵn',
+      `${await pfTitle()} | ${lg3}`);
+    // QA B-44a U-1 / U-2 / P-3: unreached classes are hatched without bars, with a legend entry; BTN is not the BB → no-flat notice.
+    rec('preflop B-44a: unreached cells .pf-away (no bars), legend "Không đến được", no-flat notice for a BTN 3-bettor',
+      (await page.locator('.pf-grid .pf-cell.pf-away').count()) > 0 && (await page.locator('.pf-grid .pf-cell.pf-away .pf-bars > span').count()) === 0
+      && /Không đến được/.test(lg3) && (await page.locator('.pf-noflat-later').count()) === 1, `${await page.locator('.pf-grid .pf-cell.pf-away').count()} away`);
+    await page.getByRole('radio', { name: 'Gặp 4-bet', exact: true }).check();
+    await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
+    await page.getByLabel('Người 4-bet').selectOption({ label: 'UTG' });
+    await page.waitForFunction(() => /^BTN vs UTG 4-bet/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
+    await pfIdle();
+    rec('preflop B-44: BTN vs UTG 4-bet 15bb, legend Fold / Call / All-in', /^BTN vs UTG 4-bet 15bb — 60bb/.test(await pfTitle()) && /Call/.test(await legend()) && /All-in 60bb/.test(await legend()),
+      `${await pfTitle()} | ${await legend()}`);
+    await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '25', exact: true }).click();
+    await page.waitForSelector('.pf-missing', { timeout: 60000 });
+    rec('preflop B-44: 25bb has no 4-bet to size → message pointing to "Gặp 4-bet shove"', /Gặp 4-bet shove/.test(await page.locator('.pf-missing').textContent()));
+    // QA B-44a U-3: the notice sits in the spot panel and its button switches to the node it names.
+    await page.locator('.pfs-spot .pf-missing').getByRole('button', { name: 'Xem “Gặp 4-bet shove”' }).click();
+    await page.waitForFunction(() => /^BTN vs UTG 4-bet shove/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
+    rec('preflop B-44a: "Xem “Gặp 4-bet shove”" switches node (BTN vs UTG 4-bet shove, villain select "Người 4-bet shove")',
+      (await page.getByRole('radio', { name: 'Gặp 4-bet shove', exact: true }).isChecked()) && (await page.getByLabel('Người 4-bet shove').count()) === 1, await pfTitle());
+    await page.getByRole('radio', { name: 'Open (RFI)' }).check();
   }
   // B-43 / AC 17: on a deployment (not the local preview), a grid file is served compressed with the immutable cache header.
   if (!/localhost|127\.0\.0\.1/.test(BASE)) {
