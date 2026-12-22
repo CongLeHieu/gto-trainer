@@ -1,6 +1,7 @@
 // QA DRILL-2 fixer: regression tests for R-1 (sticky cancel in icmTable), R-2 (a queued request's cancel is answered at
 // once, so the grace timer never kills a worker busy with another request), R-3 (an unpostable result becomes an error
 // reply) and F-1 (an urgent request is served from a covering sub-game entry). T-1 / T-2: tests/drill2-tester.test.ts.
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, drillStageSettings } from '../src/lib/drill';
@@ -150,5 +151,14 @@ describe('F-1: a covering sub-game entry serves an urgent request', () => {
     await run(2);
     expect((await run(0, false, 'main')).cached).toBe(false);
     expect(calls).toEqual([2, 0]);
+  });
+});
+
+describe('F-1: Drill lại replays reuse a covering cached sub-game', () => {
+  it('the replay request sets reuse, and the worker passes it to cachedSolve as urgent', () => {
+    const run = readFileSync('src/components/DrillRun.tsx', 'utf8');
+    expect(run).toMatch(/nodes: group\.map\(\(it\) => it\.spot\.candidates\[0\]\), count: group\.length, reuse: true/);
+    const worker = readFileSync('src/lib/worker.ts', 'utf8');
+    expect(worker).toContain('urgent: !study && (msg.urgent || msg.reuse)');
   });
 });

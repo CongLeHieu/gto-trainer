@@ -46,7 +46,7 @@ export interface CachedSolve<R> { res: R; ms: number }
  * solved in full (fromSeat 0) when its entry is a sub-game, so a game is solved at most twice and from its third use on
  * every request is a hit (a table rotation whose shuffled candidates need a different opener each time stops
  * re-solving; DRILL-2 Part B AC 2). Exception, `need.urgent` (the user waits for this hand): a covering sub-game entry is
- * served as is (QA DRILL-2 F-1: a full solve costs 6–8× the sub-game); the next non-urgent request solves it in full.
+ * served as is (QA DRILL-2 F-1: a full solve costs 6–8× the sub-game; Drill lại replays send `reuse`, mapped to urgent here); the next non-urgent request solves it in full.
  */
 export async function cachedSolve<R extends Covering>(
   cache: SolveCache<CachedSolve<R>>, key: string,

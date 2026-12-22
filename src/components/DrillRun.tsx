@@ -264,7 +264,7 @@ async function produce(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     if (!group.length) continue;
     expectHands(job, group.length);
     const rs = await solve<DrillSolution>(job, {
-      kind: 'drill', game: group[0].spot.game, nodes: group.map((it) => it.spot.candidates[0]), count: group.length,
+      kind: 'drill', game: group[0].spot.game, nodes: group.map((it) => it.spot.candidates[0]), count: group.length, reuse: true,
     }, { signal, onProgress: progressOf(g, job) });
     if (g !== gen) throw abortError();
     const out: Solved[] = [];

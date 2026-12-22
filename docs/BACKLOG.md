@@ -166,7 +166,9 @@ restart to throw away the spot I just solved.
    - Exception (QA DRILL-2 F-1, fixer): an `urgent` drill request (the user waits for this hand) is served from a
      covering sub-game entry (its `fromSeat` ≤ the request's); the next non-urgent request on that game solves it in
      full. Serving covering entries for every request would break AC 2 (a game served in rotation 2 by its sub-game
-     can need an earlier opener in rotation 3), so pre-solves, table and replay requests keep the full solve.
+     can need an earlier opener in rotation 3), so pre-solves and table requests keep the full solve. Decided (option c): Drill lại replay requests send `reuse`,
+     which the worker maps to the same cache rule as `urgent` without sizing the solve for one node (perf F-1 worst
+     replay wait 11.6 s came from a forced full solve).
 4. **One solve path (`src/lib/study.ts`, worker.ts).**
    - The `study` and `drill` branches of `handle` become one branch over a shared `reportsFor(m, game, nodes, pick,
      solve)` helper in study.ts. `studyReports` and `drillReports` become thin wrappers around it, or are replaced.

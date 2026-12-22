@@ -20,8 +20,11 @@ export type WorkerRequest = { cores?: number; mem?: number } & (
   | ({ id: number; kind: 'icm' } & IcmRequest)
   | { id: number; kind: 'pushfoldMulti'; game: MultiGame }
   | { id: number; kind: 'study'; games: MultiGame[]; node: StudyNode }
-  /** `urgent`: the user waits for this hand: the sub-game is sized for the first node only (drillSolvePlan). */
-  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean }
+  /**
+   * `urgent`: the user waits for this hand: the sub-game is sized for the first node only (drillSolvePlan). `reuse`
+   * (Drill lại): a covering cached sub-game is served like an urgent request, without sizing the solve for one node.
+   */
+  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean; reuse?: boolean }
   | { id: number; kind: 'preflop'; game: PreflopGame; opener: number });
 /** Cooperative cancel of a queued or running solve request (workerClient.ts RequestOptions.coop). */
 type CancelMessage = { kind: 'cancel'; target: number };
@@ -73,7 +76,7 @@ interface SolveNeed {
   mem?: number;
   /** Sub-game solve from this opener (drill requests, drillSolvePlan); default 0 = full solve. */
   fromSeat?: number;
-  /** The user waits for this drill hand: a covering sub-game in the cache is served (cachedSolve). */
+  /** The user waits for this drill hand, or a Drill lại replay: a covering sub-game in the cache is served (cachedSolve). */
   urgent?: boolean;
   /** Cancel point: throws CancelledError once the request is cancelled (between ICM lists, before and after CFR). */
   check?: () => void;
@@ -139,7 +142,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     for (const [i, game] of games.entries()) {
       // Study: progress over all games; a drill passes the solver's own (sub-game) progress.
       const p = study ? (done: number) => onProgress(i * n + done, games.length * n) : onProgress;
-      result.push(...await reportsFor(m, game, study ? [msg.node] : msg.nodes, study ? null : msg, (fromSeat) => multiSolve(m, game, { ...STUDY_SOLVE, onProgress: p, cores: msg.cores, mem: msg.mem, fromSeat, tier, check, urgent: !study && msg.urgent })));
+      result.push(...await reportsFor(m, game, study ? [msg.node] : msg.nodes, study ? null : msg, (fromSeat) => multiSolve(m, game, { ...STUDY_SOLVE, onProgress: p, cores: msg.cores, mem: msg.mem, fromSeat, tier, check, urgent: !study && (msg.urgent || msg.reuse) })));
     }
     return result satisfies DrillSolution;
   }
