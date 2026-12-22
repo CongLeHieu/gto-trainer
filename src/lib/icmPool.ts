@@ -3,7 +3,10 @@
 // payoff evaluations are independent ICM calls and hold ≈ 90% of an ICM solve's time; CFR stays in the solving worker.
 //
 // - Size: max(0, min(3, cores − 2)) helpers (2 on a 4-core device), `cores` = the page's navigator.hardwareConcurrency
-//   (sent with each request by compute.ts). Terminated after POOL_IDLE_MS idle, like chartPool.ts.
+//   (sent with each request by compute.ts); at most 1 when the page reports navigator.deviceMemory ≤ 4 GB (QA DRILL-1
+//   R-5: each helper keeps its own ICM DP layers, F-7; those stay as they are, the cap bounds their sum). Terminated
+//   after POOL_IDLE_MS idle, like chartPool.ts.
+// - Each helper gets the solve's ICM base (payouts, field, budget) once per solve, then only lists (DRILL-2 F-6).
 // - Small games (estimated states < POOL_MIN_STATES, ≈ 0.6 s) stay inline: spawning costs more than it saves.
 // - Big games are always built in the worker's own async loop, with no helpers where there are none (2-core devices,
 //   the second worker): the loop checks `isCancelled` before every list, so the table phase can be cancelled on every
@@ -13,9 +16,11 @@
 //   the solve is bit-identical (tests/drill1-speed.test.ts).
 // - A cancelled request (serial.ts cancellableQueue) stops before its next list (CancelledError); a request aborted
 //   without cooperative cancel terminates the interactive worker (compute.ts), and with it its nested helpers.
-import { icmPartEquity, IcmPartRequest, IcmPartResponse } from './icm';
+import { icmPartEquity, IcmPartResponse } from './icm';
 import { icmBudget, icmOutcomes, IcmTable, icmWorkStates, MultiGame, poolOrder, stackKey, subgameFrom } from './pushfoldMulti';
 import { CancelledError, yieldToEvents } from './serial';
+import { idleTimer } from './serial';
+import type { IcmHelperRequest } from './icmWorker';
 import { createWorkerClient, WorkerClient } from './workerClient';
 
 /** Below this estimated ICM work (DP states) the payoffs are computed inline. */
@@ -27,27 +32,28 @@ const INLINE_YIELD_MS = 50;
 /** An idle pool is terminated after this long. */
 const POOL_IDLE_MS = 30_000;
 
-/** Helper workers for a device with `cores` logical cores: 0..3, two cores left for the page and the solving worker. */
-export const icmPoolSize = (cores: number | undefined): number => Math.max(0, Math.min(3, (cores || 2) - 2));
+/**
+ * Helper workers for a device with `cores` logical cores: 0..3, two cores left for the page and the solving worker; at
+ * most 1 with `mem` (navigator.deviceMemory, GB; undefined where unsupported) ≤ 4.
+ */
+export const icmPoolSize = (cores: number | undefined, mem?: number): number =>
+  Math.max(0, Math.min(mem !== undefined && mem <= 4 ? 1 : 3, (cores || 2) - 2));
 
 /** A helper and its start-up ping (resolved once its module runs; rejected when it cannot start). */
-type Helper = { c: WorkerClient<IcmPartRequest, IcmPartResponse>; ready: Promise<unknown> };
+type Helper = { c: WorkerClient<IcmHelperRequest, IcmPartResponse>; ready: Promise<unknown> };
 let helpers: Helper[] = [];
-let idleTimer: ReturnType<typeof setTimeout> | undefined;
-let active = 0;
-
-function stopPool() {
-  clearTimeout(idleTimer);
+const idle = idleTimer(POOL_IDLE_MS, () => {
   helpers.forEach((h) => h.c.terminate());
   helpers = [];
-}
+});
+/** Id of the last table built (the helpers' `solve`). */
+let solveId = 0;
 
-function getHelpers(cores: number | undefined): Helper[] {
-  clearTimeout(idleTimer);
-  const want = typeof Worker === 'undefined' ? 0 : icmPoolSize(cores);
+function getHelpers(cores: number | undefined, mem: number | undefined): Helper[] {
+  const want = typeof Worker === 'undefined' ? 0 : icmPoolSize(cores, mem);
   while (helpers.length < want) {
-    const c = createWorkerClient<IcmPartRequest, IcmPartResponse>(() => new Worker(new URL('./icmWorker.ts', import.meta.url), { type: 'module' }));
-    helpers.push({ c, ready: c.request({ payouts: [1], lists: [] }).catch(() => {}) });
+    const c = createWorkerClient<IcmHelperRequest, IcmPartResponse>(() => new Worker(new URL('./icmWorker.ts', import.meta.url), { type: 'module' }));
+    helpers.push({ c, ready: c.request({ solve: 0, lists: [] }).catch(() => {}) });
   }
   return helpers.slice(0, want);
 }
@@ -58,15 +64,19 @@ function getHelpers(cores: number | undefined): Helper[] {
  * inline. Throws CancelledError once `isCancelled()` (checked before every list). Pass the result as
  * solveMultiPushFold's `icm` option.
  */
-export async function icmTable(g: MultiGame, cores: number | undefined, fromSeat?: number, isCancelled: () => boolean = () => false): Promise<IcmTable | null> {
+export async function icmTable(
+  g: MultiGame, cores: number | undefined, fromSeat?: number, isCancelled: () => boolean = () => false, mem?: number,
+): Promise<IcmTable | null> {
   if (g.mode !== 'icm') return null;
   // A sub-game solve (fromSeat) needs only its own outcomes; the budget stays the full game's (same values).
   const lists = icmOutcomes(g, subgameFrom(g.stacks.length, fromSeat));
   const budget = icmBudget(g);
   if (icmWorkStates(g, lists, budget) < POOL_MIN_STATES) return null;
-  const hs = getHelpers(cores);
+  idle.start();
+  const hs = getHelpers(cores, mem);
   const stop = () => { if (isCancelled()) throw new CancelledError(); };
-  active++;
+  const solve = ++solveId;
+  const setupSent = new Set<Helper>();
   try {
     // A nested worker starts (and gets its messages) only while this worker's event loop is free: wait for the helpers
     // to run before the work starts (measured: without it the helpers started only after this worker's own share).
@@ -90,7 +100,9 @@ export async function icmTable(g: MultiGame, cores: number | undefined, fromSeat
         const ls = [queue[next++]];
         let r: IcmPartResponse;
         try {
-          r = await h.c.request({ ...base, lists: ls });
+          const first = !setupSent.has(h);
+          setupSent.add(h);
+          r = await h.c.request({ solve, lists: ls, ...(first ? { base } : {}) });
         } catch {
           // Spawn failure or crash: drop the helper, evaluate its list inline (same values).
           h.c.terminate();
@@ -117,6 +129,6 @@ export async function icmTable(g: MultiGame, cores: number | undefined, fromSeat
     await Promise.all([...hs.flatMap((h) => Array.from({ length: PER_HELPER }, () => helperLoop(h))), ownLoop()]);
     return { table, approx };
   } finally {
-    if (--active === 0 && helpers.length) idleTimer = setTimeout(stopPool, POOL_IDLE_MS);
+    idle.end();
   }
 }

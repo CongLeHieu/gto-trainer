@@ -1,4 +1,5 @@
 import type { WorkerRequest } from './worker';
+import { idleTimer } from './serial';
 import { createWorkerClient, RequestOptions } from './workerClient';
 
 type Distributive<T> = T extends unknown ? Omit<T, 'id'> : never;
@@ -14,6 +15,8 @@ const spawnWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { 
 const client = createWorkerClient<Req>(spawnWorker);
 /** The page's logical cores (sizes the worker's ICM payoff pool, icmPool.ts; DrillRun's second solver). */
 export const pageCores = (): number | undefined => (typeof navigator === 'undefined' ? undefined : navigator.hardwareConcurrency);
+/** The page's navigator.deviceMemory (GB; undefined where unsupported): caps the ICM helper pool (icmPool.ts, QA DRILL-1 R-5). */
+const pageMemory = (): number | undefined => (typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
 
 /**
  * Kinds cancelled cooperatively (DRILL-2 B-25): the worker stops them at a cancel point and keeps its caches. The others
@@ -29,18 +32,25 @@ const withCoop = (req: Req, opts: ComputeOptions): ComputeOptions => (COOP.has(r
  * requests are sent again).
  */
 export function compute<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
-  return client.request<T>({ ...req, cores: pageCores() }, withCoop(req, opts));
+  return client.request<T>({ ...req, cores: pageCores(), mem: pageMemory() }, withCoop(req, opts));
 }
 
 let second: ReturnType<typeof createWorkerClient<Req>> | null = null;
+/** The second worker is terminated after this long without a request (the next request starts it again). */
+export const SECOND_IDLE_MS = 60_000;
+const secondIdle = idleTimer(SECOND_IDLE_MS, () => { second?.terminate(); second = null; });
 /**
  * compute() on a second interactive worker, started on first use (perf DRILL-1 F-1): a satellite drill solves its next
  * spot there while the first worker solves the current one (its solves are CFR-bound and too small for the ICM pool,
- * so one solving thread could not keep up with a 1 s answer cadence). Nothing else uses it; its caches are its own.
+ * so one solving thread could not keep up with a 1 s answer cadence). Nothing else uses it; its caches are its own. It
+ * is released after SECOND_IDLE_MS without a request (DRILL-2).
  */
 export function computeSecond<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
   second ??= createWorkerClient<Req>(spawnWorker);
-  return second.request<T>({ ...req, cores: 0 }, withCoop(req, opts)); // no ICM helper pool next to the first worker's
+  secondIdle.start();
+  const p = second.request<T>({ ...req, cores: 0 }, withCoop(req, opts));
+  p.catch(() => {}).finally(secondIdle.end);
+  return p; // no ICM helper pool next to the first worker's
 }
 
 export type ComputeOutcome<T> = { result: T; error?: undefined } | { result?: undefined; error: string };

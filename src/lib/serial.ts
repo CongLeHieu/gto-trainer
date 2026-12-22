@@ -61,3 +61,16 @@ export function cancellableQueue<M extends { id: number }>(run: (msg: M, check: 
     },
   };
 }
+
+/**
+ * Idle release of a pool (chart workers, ICM helpers, the second interactive worker): `start` / `end` bracket each use;
+ * once no use is running for `ms`, `onIdle` runs (a new `start` first cancels a pending release). Pure, tested.
+ */
+export function idleTimer(ms: number, onIdle: () => void) {
+  let active = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    start() { active++; clearTimeout(timer); },
+    end() { if (--active === 0) timer = setTimeout(onIdle, ms); },
+  };
+}

@@ -12,9 +12,9 @@ import { cachedSolve, solveCache, Tier } from './solveCache';
 
 /**
  * `cores`: the page's navigator.hardwareConcurrency (compute.ts), the size of the ICM payoff pool (icmPool.ts; the page
- * value, so a test can force it).
+ * value, so a test can force it); `mem`: the page's navigator.deviceMemory (caps the pool on ≤ 4 GB devices).
  */
-export type WorkerRequest = { cores?: number } & (
+export type WorkerRequest = { cores?: number; mem?: number } & (
   | { id: number; kind: 'equity'; players: Player[]; board: number[]; dead: number[]; samples: number }
   | { id: number; kind: 'pushfold'; stack: number; iterations: number }
   | ({ id: number; kind: 'icm' } & IcmRequest)
@@ -68,8 +68,9 @@ interface SolveNeed {
   evs: boolean; target: number; maxIterations?: number; onProgress: (done: number, total: number) => void;
   /** Cache tier of the solve (solveCache.ts): main for Study / Push/Fold, probation for the drill. */
   tier: Tier;
-  /** The page's logical cores (ICM payoff pool size). */
+  /** The page's logical cores and device memory (ICM payoff pool size). */
   cores?: number;
+  mem?: number;
   /** Sub-game solve from this opener (drill requests, drillSolvePlan); default 0 = full solve. */
   fromSeat?: number;
   /** Cancel point: throws CancelledError once the request is cancelled (between ICM lists, before and after CFR). */
@@ -84,7 +85,7 @@ async function multiSolve(m: TieEquityMatrix, game: MultiGame, need: SolveNeed) 
   const out = await cachedSolve(multiSolved, gameKey(game), need, async (fromSeat) => {
     // Big ICM games: the payoff table is built in this worker's own loop and the ICM helper pool (DRILL-1 B-22; same
     // values, so the same solve), cancellable between lists. Its module is loaded only for ICM games.
-    const icm = game.mode === 'icm' ? await (await import('./icmPool')).icmTable(game, need.cores, fromSeat, isCancelled) : null;
+    const icm = game.mode === 'icm' ? await (await import('./icmPool')).icmTable(game, need.cores, fromSeat, isCancelled, need.mem) : null;
     check();
     return solveMultiPushFold(m, game, { ...need, fromSeat, ...(icm ? { icm } : {}) });
   });
@@ -113,7 +114,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
   if (msg.kind === 'icm') return (await import('./icm')).icmReport(msg); // own chunk: only loaded by the ICM tab
   if (msg.kind === 'pushfoldMulti') {
     const [{ DEFAULT_TARGET }, { m, samplesPerPair }] = await Promise.all([import('./pushfoldMulti'), getTieMatrix()]);
-    const { res, ms, cached } = await multiSolve(m, msg.game, { evs: false, target: DEFAULT_TARGET, onProgress, cores: msg.cores, tier: 'main', check });
+    const { res, ms, cached } = await multiSolve(m, msg.game, { evs: false, target: DEFAULT_TARGET, onProgress, cores: msg.cores, mem: msg.mem, tier: 'main', check });
     const { evs: _evs, ...result } = res; // a Study solve's EVs stay in the worker
     return { ...result, samplesPerPair, ms, cached } satisfies MultiPushFoldSolution;
   }
@@ -130,7 +131,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     for (const [i, game] of games.entries()) {
       // Study: progress over all games; a drill passes the solver's own (sub-game) progress.
       const p = study ? (done: number) => onProgress(i * n + done, games.length * n) : onProgress;
-      result.push(...await reportsFor(m, game, study ? [msg.node] : msg.nodes, study ? null : msg, (fromSeat) => multiSolve(m, game, { ...STUDY_SOLVE, onProgress: p, cores: msg.cores, fromSeat, tier, check })));
+      result.push(...await reportsFor(m, game, study ? [msg.node] : msg.nodes, study ? null : msg, (fromSeat) => multiSolve(m, game, { ...STUDY_SOLVE, onProgress: p, cores: msg.cores, mem: msg.mem, fromSeat, tier, check })));
     }
     return result satisfies DrillSolution;
   }
