@@ -90,7 +90,12 @@ const workerAsset = readdirSync(assets).find((f) => /^worker-.*\.js$/.test(f));
 
 // --- Browser metrics ----------------------------------------------------------------------------
 const server = spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT), '--strictPort', '--outDir', OUT_DIR], { cwd: ROOT, stdio: 'pipe' });
-const stop = () => server.kill('SIGTERM');
+// DRILL-2: BENCH_COMPARE_DIST=<dir> (e.g. an origin/main build) serves a second build on PORT + 1; the redeal-cancel case
+// also runs against it, interleaved, recorded as app.drill.redeal.cancel.base (informational).
+const CMP_DIST = process.env.BENCH_COMPARE_DIST;
+const CMP_BASE = `http://localhost:${PORT + 1}/`;
+const server2 = CMP_DIST ? spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT + 1), '--strictPort', '--outDir', CMP_DIST], { cwd: ROOT, stdio: 'pipe' }) : null;
+const stop = () => { server.kill('SIGTERM'); server2?.kill('SIGTERM'); };
 process.on('exit', stop);
 
 async function waitForServer() {
@@ -106,6 +111,12 @@ const INIT = () => {
   window.__lt = [];
   new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push({ start: e.startTime, dur: e.duration }); })
     .observe({ type: 'longtask', buffered: true });
+};
+// DRILL-2: counts the Workers the page constructs (a cooperative cancel must not start a new one).
+const COUNT_WORKERS = () => {
+  const W = window.Worker;
+  window.__workers = 0;
+  window.Worker = class extends W { constructor(...a) { super(...a); window.__workers++; } };
 };
 const tbtSince = (page, t0) => page.evaluate((t) => window.__lt.filter((e) => e.start >= t).reduce((a, e) => a + Math.max(0, e.dur - 50), 0), t0);
 
@@ -128,7 +139,7 @@ async function main() {
   const gTermCold = [], gTermColdTbt = [], gTermWarm = [], gDialog = [], gDialogTbt = [];
   let bigStorageKB = 0;
 
-  // BENCH_ONLY=drill1: only the DRILL-1 1 s cadence cases (below), for a quick measurement.
+  // BENCH_ONLY=drill1 (or drill2): only the DRILL-1 / DRILL-2 drill cases (below), for a quick measurement.
   const only = process.env.BENCH_ONLY;
   for (let run = 0; run < (only ? 0 : RUNS); run++) {
     load1.push(loadavg()[0]);
@@ -586,7 +597,12 @@ async function main() {
       if (!(await sp.locator('.dr-config').evaluate((el) => el.open))) await sp.locator('.dr-config summary').click();
       await sp.getByLabel('Mô hình EV').selectOption('icm');
       if (!/satellite/.test(await sp.locator('.dr-config summary').textContent())) throw new Error('satellite drill not configured');
-      const ready = () => sp.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback') && !document.querySelector('[role=status]'), null, { timeout: 120000 });
+      // DRILL-2 perf F-4: on a timeout, report what the page shows (status text, worker count) instead of a bare TimeoutError.
+      const ready = () => sp.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback') && !document.querySelector('[role=status]'), null, { timeout: 120000 })
+        .catch(async (e) => {
+          const st = await sp.evaluate(() => [...document.querySelectorAll('[role=status], .dr-error, .error')].map((x) => x.textContent.trim()).join(' | ')).catch(() => '?');
+          throw new Error(`satellite drill: no hand after 120 s (run ${run}); page shows: ${st}; ${e.message.split('\n')[0]}`);
+        });
       const ts = await sp.evaluate(() => performance.now());
       await sp.locator('.dr-start').click();
       await ready();
@@ -612,12 +628,13 @@ async function main() {
   // after it is visible and Space is pressed as soon as the feedback shows; wait = Space → the next .dr-spot without
   // .dr-feedback and without the loading status. 24 hands per case; p90 = 22nd of the 24 sorted waits.
   const DRILL1_HANDS = 24;
-  const drill1Ctx = async () => {
+  const drill1Ctx = async (base = BASE) => {
     const c = await browser.newContext();
     await c.addInitScript(INIT);
+    await c.addInitScript(COUNT_WORKERS);
     const p = await c.newPage();
     p.on('pageerror', (e) => console.warn('page error (DRILL-1):', e.message));
-    await p.goto(BASE);
+    await p.goto(base);
     await p.locator('nav button', { hasText: 'Trainer' }).first().waitFor();
     return { c, p };
   };
@@ -658,16 +675,20 @@ async function main() {
     return { first, waits, p90: waits[Math.ceil(0.9 * waits.length) - 1], max: waits[waits.length - 1] };
   };
   const show = (id, r) => console.log(`${id}: p90 ${r.p90.toFixed(0)} ms, max ${r.max.toFixed(0)} ms, waits > 500 ms: ${r.waits.filter((w) => w > 500).length}/${r.waits.length}`);
+  // BENCH_ONLY=table: only the DRILL-2 table rotation case.
+  const TABLE_ONLY = only === 'table';
   const drill1 = {};
-  for (const [id, stacks] of [['icm', 'Stack ngẫu nhiên từng ghế'], ['field', 'Stack thực tế'], ['mid', null]]) {
+  for (const [id, stacks] of TABLE_ONLY ? [] : [['icm', 'Stack ngẫu nhiên từng ghế'], ['field', 'Stack thực tế'], ['mid', null]]) {
     const { c, p } = await drill1Ctx();
     if (stacks) await bubbleConfig(p, stacks);
     drill1[id] = await cadence(p);
     show(`app.drill.next.${id}.1s`, drill1[id]);
     await c.close();
   }
-  {
-    // B-83: the satellite case (100 players, bubble, custom ICM) at the 1 s cadence.
+  // B-83: the satellite case (100 players, bubble, custom ICM) at the 1 s cadence. DRILL-2 F-8: 5 fresh contexts; the
+  // p90 / max are over all their waits, the median of the 5 per-context p90s is printed.
+  const satWaits = [], satP90s = [];
+  for (let k = 0; k < (TABLE_ONLY ? 0 : 5); k++) {
     const { c, p } = await drill1Ctx();
     await p.locator('button.settings-btn').click();
     const d = p.getByRole('dialog', { name: 'Thiết lập giải đấu' });
@@ -680,22 +701,137 @@ async function main() {
     await p.getByLabel('Độ khó').selectOption('custom');
     if (!(await p.locator('.dr-config').evaluate((el) => el.open))) await p.locator('.dr-config summary').click();
     await p.getByLabel('Mô hình EV').selectOption('icm');
-    drill1.sat = await cadence(p);
-    show('app.drill.satellite.next.1s', drill1.sat);
+    const r = await cadence(p);
+    satWaits.push(...r.waits);
+    satP90s.push(r.p90);
     await c.close();
   }
-  // Bắt đầu drill → first hand with the U-9 config, median of 3 fresh contexts.
-  const firstBubble = [];
-  for (let i = 0; i < 3; i++) {
-    const { c, p } = await drill1Ctx();
+  satWaits.sort((a, b) => a - b);
+  drill1.sat = { waits: satWaits, p90: satWaits[Math.ceil(0.9 * satWaits.length) - 1], max: satWaits[satWaits.length - 1] };
+  if (!TABLE_ONLY) show('app.drill.satellite.next.1s', drill1.sat);
+  if (!TABLE_ONLY) console.log(`app.drill.satellite.next.1s per-context p90: ${satP90s.map((x) => x.toFixed(0)).join(', ')} ms (median ${median(satP90s).toFixed(0)})`);
+  // Bắt đầu drill → first hand with the U-9 config: DRILL-2 F-8: 5 fresh contexts (was 3), median and p90.
+  // With BENCH_COMPARE_DIST also on that build, interleaved (app.drill.firstSpot.bubble.base, informational).
+  const firstBubble = [], firstBubbleBase = [];
+  const firstOnce = async (base) => {
+    const { c, p } = await drill1Ctx(base);
     await bubbleConfig(p, 'Stack ngẫu nhiên từng ghế');
     const t0 = await p.evaluate(() => performance.now());
     await p.locator('.dr-start').click();
     await spotShown(p);
-    firstBubble.push((await p.evaluate(() => performance.now())) - t0);
+    const dt = (await p.evaluate(() => performance.now())) - t0;
+    await c.close();
+    return dt;
+  };
+  for (let i = 0; i < (TABLE_ONLY ? 0 : 5); i++) {
+    firstBubble.push(await firstOnce(BASE));
+    if (CMP_DIST) firstBubbleBase.push(await firstOnce(CMP_BASE));
+  }
+  console.log(`app.drill.firstSpot.bubble: ${firstBubble.map((x) => x.toFixed(0)).join(', ')} ms${CMP_DIST ? `; base ${firstBubbleBase.map((x) => x.toFixed(0)).join(', ')} ms` : ''}`);
+
+  // ---- DRILL-2 Part E (cooperative cancel + cache admission) ----
+  const now = (p) => p.evaluate(() => performance.now());
+  const workers = (p) => p.evaluate(() => window.__workers);
+  // app.drill.redeal.cancel: U-9 bubble config, first hand shown, 500 ms later (the pre-solve is in its ICM table phase)
+  // Chia lại → the next hand. Median of 5 fresh contexts (interleaved with the BENCH_COMPARE_DIST build when set).
+  const redealOnce = async (base) => {
+    const { c, p } = await drill1Ctx(base);
+    await bubbleConfig(p, 'Stack ngẫu nhiên từng ghế');
+    await p.locator('.dr-start').click();
+    await spotShown(p);
+    await p.waitForTimeout(500);
+    const w0 = await workers(p);
+    const t0 = await now(p);
+    await p.locator('.dr-start').click();
+    await spotShown(p);
+    const dt = (await now(p)) - t0;
+    const nw = (await workers(p)) - w0;
+    await c.close();
+    return { dt, nw };
+  };
+  const redeal = [], redealBase = [];
+  let redealNewWorkers = 0;
+  for (let i = 0; i < (TABLE_ONLY ? 0 : 5); i++) {
+    const r = await redealOnce(BASE);
+    redeal.push(r.dt);
+    redealNewWorkers = Math.max(redealNewWorkers, r.nw);
+    if (CMP_DIST) redealBase.push((await redealOnce(CMP_BASE)).dt);
+  }
+  console.log(`app.drill.redeal.cancel: ${redeal.map((x) => x.toFixed(0)).join(', ')} ms (new Workers ≤ ${redealNewWorkers})${CMP_DIST ? `; base ${redealBase.map((x) => x.toFixed(0)).join(', ')} ms` : ''}`);
+  // app.worker.constructs.redeal: main-thread Worker constructions across 3 Chia lại + 1 Huỷ (then Thử lại → a hand),
+  // on the default Cấp 1 and on the U-9 bubble config; the worst of both.
+  let constructs = 0;
+  for (const bubble of TABLE_ONLY ? [] : [false, true]) {
+    const { c, p } = await drill1Ctx();
+    if (bubble) await bubbleConfig(p, 'Stack ngẫu nhiên từng ghế');
+    await p.locator('.dr-start').click();
+    await spotShown(p);
+    const w0 = await workers(p);
+    for (let i = 0; i < 3; i++) {
+      await p.locator('.dr-start').click();
+      await p.waitForTimeout(300);
+    }
+    const huy = p.getByRole('button', { name: 'Huỷ', exact: true });
+    if (await huy.count()) await huy.click();
+    const retry = p.getByRole('button', { name: 'Thử lại' });
+    if (await retry.count()) await retry.click();
+    await spotShown(p);
+    const n = (await workers(p)) - w0;
+    console.log(`app.worker.constructs.redeal (${bubble ? 'bubble' : 'Cấp 1'}): ${n}`);
+    constructs = Math.max(constructs, n);
     await c.close();
   }
-  console.log(`app.drill.firstSpot.bubble: ${firstBubble.map((x) => x.toFixed(0)).join(', ')} ms`);
+  // Bàn của tôi, Xoay button, 8-max, freezeout ICM bubble, 1,000 runners, hero seat 4, button seat 2: answer at the 1 s
+  // cadence for 3 rotations (a rotation ends when the hero's position label comes back to the first one seen); then
+  // Chia lại × 3 → first hand (median).
+  const rot = { waits: [[], [], []], redeal: [] };
+  {
+    const { c, p } = await drill1Ctx();
+    await p.locator('button.settings-btn').click();
+    const d = p.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    const fld = (l) => d.locator('label.field', { hasText: l }).locator('input, select, textarea').first();
+    await fld('Loại giải').selectOption('freezeout');
+    await fld('Giai đoạn').selectOption('bubble');
+    await fld('Stack từng ghế').fill('12, 8, 15, 6, 18, 10, 14, 9');
+    await fld('Ghế của bạn').fill('4');
+    await fld('Ghế button').fill('2');
+    await d.getByRole('button', { name: 'Lưu', exact: true }).click();
+    await d.waitFor({ state: 'detached' });
+    await p.getByRole('combobox', { name: 'Bàn', exact: true }).selectOption('table');
+    if (!(await p.locator('.dr-config').evaluate((el) => el.open))) await p.locator('.dr-config summary').click();
+    const rotateBox = p.locator('label', { hasText: 'Xoay button' }).locator('input');
+    if (!(await rotateBox.isChecked())) await rotateBox.check();
+    await p.waitForFunction(() => !document.querySelector('.dr-start').disabled, null, { timeout: 30000 });
+    await p.locator('.dr-start').click();
+    await spotShown(p);
+    const heroLabel = () => p.locator('.dr-seat.dr-hero b').textContent();
+    const first = await heroLabel();
+    let r = 0, prev = first;
+    for (let h = 0; h < 150 && r < 3; h++) {
+      await p.waitForTimeout(1000);
+      await p.locator('body').click({ position: { x: 5, y: 5 } });
+      await p.keyboard.press('KeyF');
+      await p.waitForSelector('.dr-feedback');
+      const ti = await now(p);
+      await p.keyboard.press('Space');
+      await spotShown(p);
+      const wait = (await now(p)) - ti;
+      const label = await heroLabel();
+      if (label === first && prev !== first) r++;
+      prev = label;
+      if (r < 3) rot.waits[r].push(wait);
+    }
+    for (let i = 0; i < 3; i++) {
+      const t0 = await now(p);
+      await p.locator('.dr-start').click();
+      await spotShown(p);
+      rot.redeal.push((await now(p)) - t0);
+      await p.waitForTimeout(1000);
+    }
+    await c.close();
+  }
+  const p90 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.ceil(0.9 * s.length) - 1] : NaN; };
+  console.log(`app.drill.table.rotate: hands per rotation ${rot.waits.map((w) => w.length).join(' / ')}, p90 ${rot.waits.map((w) => p90(w).toFixed(0)).join(' / ')} ms; redeal ${rot.redeal.map((x) => x.toFixed(0)).join(', ')} ms`);
   await browser.close();
 
   // BENCH_ONLY: the main-loop cases did not run (no records for them).
@@ -759,12 +895,24 @@ async function main() {
   rec({ id: 'app.glossary.open', value: median(gDialog), unit: 'ms', better: 'lower', note: 'B-66: header "?" → Thuật ngữ dialog h2, Glossary chunk cold (fresh context, idle prefetch disabled)' });
   rec({ id: 'app.glossary.open.tbt', value: median(gDialogTbt), unit: 'ms', better: 'lower' });
 
-  record({ id: 'app.drill.next.icm.1s.p90', value: drill1.icm.p90, unit: 'ms', better: 'lower', note: 'U-9: Tự chọn, bubble, ICM, open + call, 8-max, 1,000 runners, random stacks 5–20bb; answer 1 s after the hand shows, Space at once; p90 of 24 waits' });
-  record({ id: 'app.drill.next.icm.1s.max', value: drill1.icm.max, unit: 'ms', better: 'lower', note: 'same: worst of the 24 waits' });
-  record({ id: 'app.drill.next.field.1s.p90', value: drill1.field.p90, unit: 'ms', better: 'lower', note: 'same config with Stack thực tế (field stacks)' });
-  record({ id: 'app.drill.next.mid.1s.p90', value: drill1.mid.p90, unit: 'ms', better: 'lower', note: 'default Cấp 1 (mid, BTN / SB opens, 2 nodes per solve), 1 s cadence' });
-  record({ id: 'app.drill.satellite.next.1s.p90', value: drill1.sat.p90, unit: 'ms', better: 'lower', note: 'satellite 100 players bubble, custom ICM, 1 s cadence (B-83)' });
-  record({ id: 'app.drill.firstSpot.bubble', value: median(firstBubble), unit: 'ms', better: 'lower', note: 'Bắt đầu drill → first hand, U-9 config, median of 3 fresh contexts' });
+  if (!TABLE_ONLY) {
+    record({ id: 'app.drill.next.icm.1s.p90', value: drill1.icm.p90, unit: 'ms', better: 'lower', note: 'U-9: Tự chọn, bubble, ICM, open + call, 8-max, 1,000 runners, random stacks 5–20bb; answer 1 s after the hand shows, Space at once; p90 of 24 waits' });
+    record({ id: 'app.drill.next.icm.1s.max', value: drill1.icm.max, unit: 'ms', better: 'lower', note: 'same: worst of the 24 waits' });
+    record({ id: 'app.drill.next.field.1s.p90', value: drill1.field.p90, unit: 'ms', better: 'lower', note: 'same config with Stack thực tế (field stacks)' });
+    record({ id: 'app.drill.next.mid.1s.p90', value: drill1.mid.p90, unit: 'ms', better: 'lower', note: 'default Cấp 1 (mid, BTN / SB opens, 2 nodes per solve), 1 s cadence' });
+    record({ id: 'app.drill.satellite.next.1s.p90', value: drill1.sat.p90, unit: 'ms', better: 'lower', note: 'satellite 100 players bubble, custom ICM, 1 s cadence (B-83)' });
+    record({ id: 'app.drill.satellite.next.1s.max', value: drill1.sat.max, unit: 'ms', better: 'lower', note: 'same: worst of the 5 × 24 waits; informational' });
+    record({ id: 'app.drill.firstSpot.bubble', value: median(firstBubble), unit: 'ms', better: 'lower', note: 'Bắt đầu drill → first hand, U-9 config, median of 5 fresh contexts (DRILL-2 F-8)' });
+    if (CMP_DIST) record({ id: 'app.drill.firstSpot.bubble.base', value: median(firstBubbleBase), unit: 'ms', better: 'lower', note: `same case on BENCH_COMPARE_DIST (${CMP_DIST}), interleaved; informational` });
+    record({ id: 'app.drill.firstSpot.bubble.p90', value: p90(firstBubble), unit: 'ms', better: 'lower', note: 'same: p90 of the 5 samples (= the worst); informational' });
+    record({ id: 'app.drill.redeal.cancel', value: median(redeal), unit: 'ms', better: 'lower', note: 'U-9 bubble: first hand shown, 500 ms later Chia lại (pre-solve in its ICM table phase) → next hand; median of 5 fresh contexts' });
+    if (CMP_DIST) record({ id: 'app.drill.redeal.cancel.base', value: median(redealBase), unit: 'ms', better: 'lower', note: `same case on BENCH_COMPARE_DIST (${CMP_DIST}), interleaved; informational` });
+    record({ id: 'app.worker.constructs.redeal', value: constructs, unit: 'count', better: 'lower', note: 'new Worker() on the page across 3 Chia lại + 1 Huỷ + Thử lại, worst of Cấp 1 / U-9 bubble' });
+  }
+  record({ id: 'app.drill.table.rotate.r1.p90', value: p90(rot.waits[0]), unit: 'ms', better: 'lower', note: 'Bàn của tôi Xoay, 8-max ICM bubble 1,000 runners, 1 s cadence: rotation 1 (cold); informational' });
+  record({ id: 'app.drill.table.rotate.r2.p90', value: p90(rot.waits[1]), unit: 'ms', better: 'lower', note: 'same: rotation 2 (each game solved in full once more); informational' });
+  record({ id: 'app.drill.table.rotate.p90', value: p90(rot.waits[2]), unit: 'ms', better: 'lower', note: 'same: rotation 3 (every position from the cache)' });
+  record({ id: 'app.drill.table.rotate.redeal', value: median(rot.redeal), unit: 'ms', better: 'lower', note: 'same table after 3 rotations: Chia lại → first hand, median of 3' });
   mkdirSync(join(ROOT, 'bench/results'), { recursive: true });
   writeFileSync(join(ROOT, 'bench/results/app.json'), JSON.stringify(results, null, 2));
 }

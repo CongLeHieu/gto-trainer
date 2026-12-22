@@ -206,11 +206,10 @@ export const betterAction = (r: Pick<DrillRecord, 'action' | 'node'>): string =>
 /**
  * A rebuilt spot to drill again: the spot with its one candidate node, the recorded hand class and hard flag; `changed`:
  * the tournament structure (payouts, paid places, event type, bounty structure) differs from when it was played
- * (absent: unknown, record older than the fingerprint); `cache`: the worker may cache the solve (equal stacks, like
- * the drill's own equal-stack spots: such a game can come back, random stacks never do); `rng`: the record was played
+ * (absent: unknown, record older than the fingerprint); `rng`: the record was played
  * in RNG mode, so the replay is too (with a new roll). Replays never run the timebank.
  */
-export interface ReplayItem { spot: DrillSpot; cls: number; hard?: boolean; changed?: boolean; cache: boolean; rng?: true }
+export interface ReplayItem { spot: DrillSpot; cls: number; hard?: boolean; changed?: boolean; rng?: true }
 
 const okAnte = (a: unknown): a is DrillSpot['game']['ante'] => isObject(a) && (a.type === 'bb' || a.type === 'classic' || a.type === 'none')
   && isNum(a.amount) && a.amount >= 0;
@@ -340,8 +339,6 @@ export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem
   return {
     spot, cls: input.cls, ...(typeof s.hard === 'boolean' ? { hard: s.hard } : {}),
     ...(typeof s.tourney === 'string' ? { changed: s.tourney !== tourneyPrint(settings) } : {}),
-    // A table's game comes back (same seats), like the drill's equal-stack spots.
-    cache: !!table || stacks.every((v) => v === stacks[0]),
     ...(isObject(s.rng) ? { rng: true as const } : {}),
   };
 }
