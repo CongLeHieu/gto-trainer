@@ -6,6 +6,10 @@ import { TrainerTab } from './components/TrainerTab';
 import { TournamentSettingsButton, TournamentSettingsProvider } from './components/TournamentSettings';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { lazyRetry } from './components/lazyRetry';
+import { useBeginnerSync } from './components/beginner';
+import { GlossaryButton, TabIntro } from './components/TabIntro';
+import { TermPopover } from './components/Term';
+import type { IntroTab } from './lib/beginner';
 
 // Tabs that are not needed on first load are separate chunks (a failed load is retried by "Thử lại").
 const IcmTab = lazyRetry(() => import('./components/IcmTab').then((m) => ({ default: m.IcmTab })));
@@ -37,6 +41,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('Trainer');
   const user = useUser();
   const navRef = useTabStrip(tab);
+  useBeginnerSync(user);
   return (
     <ErrorBoundary>
       <TournamentSettingsProvider user={user}>
@@ -51,11 +56,13 @@ export default function App() {
               ))}
             </nav>
             <div className="hdr-tools">
+              <GlossaryButton />
               <TournamentSettingsButton />
               <AuthBox user={user} />
             </div>
           </header>
           <main id="main" tabIndex={-1}>
+            <TabIntro tab={tab.toLowerCase().replace('/', '') as IntroTab} />
             <ErrorBoundary key={tab}>
               {tab === 'Trainer' && <TrainerTab user={user} />}
               {tab === 'Study' && <Suspense fallback={<p className="muted">Đang tải…</p>}><StudyTab /></Suspense>}
@@ -65,6 +72,7 @@ export default function App() {
               {tab === 'ICM' && <Suspense fallback={<p className="muted">Đang tải…</p>}><IcmTab /></Suspense>}
             </ErrorBoundary>
           </main>
+          <TermPopover />
         </div>
       </TournamentSettingsProvider>
     </ErrorBoundary>

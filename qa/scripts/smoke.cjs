@@ -378,7 +378,7 @@ async function tab(page, name) {
   };
   const solveAt = async (v) => {
     await setStack(v);
-    const label = await page.locator('label', { hasText: 'Effective stack' }).textContent();
+    const label = await page.locator('label', { hasText: 'Stack hiệu dụng' }).textContent();
     const t = Date.now();
     await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await page.waitForFunction(() => { const b = [...document.querySelectorAll('button.primary')].find((x) => /Giải|Đang/.test(x.textContent)); return b && b.textContent === 'Giải'; }, null, { timeout: 300000 });
@@ -667,6 +667,30 @@ async function tab(page, name) {
     for (const re of [/(?<!min-)cash/i, /100bb/, /6-max 100/, /không có ante/]) if (re.test(txt)) cashHits.push(`${t}: ${re}`);
   }
   rec('no cash copy on any tab', cashHits.length === 0, cashHits.join(' | '));
+
+  // B-66 beginner mode (fresh context = no app data, so it is on): the Trainer intro shows; "Đã hiểu" hides it for good.
+  {
+    const ctx = await browser.newContext();
+    const bp = await ctx.newPage();
+    bp.on('pageerror', (e) => errors.push('pageerror (beginner): ' + e.message));
+    bp.on('console', (m) => { if (m.type() === 'error') errors.push('console (beginner): ' + m.text()); });
+    await bp.goto(BASE);
+    await bp.waitForSelector('nav button');
+    const intro = bp.locator('div.intro');
+    const shown = (await intro.count()) === 1 && /Mỗi ván là một tình huống giải đấu/.test(await intro.textContent());
+    await bp.getByRole('button', { name: 'Đã hiểu', exact: true }).click();
+    await bp.reload();
+    await bp.waitForSelector('nav button');
+    rec('intro: Trainer intro shown on a fresh load, "Đã hiểu" hides it after reload', shown && (await bp.locator('div.intro').count()) === 0);
+    await bp.getByRole('button', { name: 'Thuật ngữ và chế độ người mới' }).click();
+    const dlg = bp.locator('dialog.gl');
+    await dlg.waitFor({ timeout: 10000 });
+    const h2 = await dlg.locator('h2').textContent();
+    await bp.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+    rec('header: "Thuật ngữ" button opens the dialog (h2 Thuật ngữ), Esc closes', h2 === 'Thuật ngữ' && (await dlg.count()) === 0, h2);
+    await ctx.close();
+  }
 
   rec('no pageerror / console errors', errors.length === 0, errors.join(' | '));
   await browser.close();

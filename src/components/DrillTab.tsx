@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
+import { useGlossaryOpen } from './beginner';
 import { isNative, TEXT_ENTRY } from './keys';
 import { dateText, fmtSecs } from './display';
 import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
@@ -242,6 +243,9 @@ export function DrillTab({ user }: { user: User | null }) {
   // The clock pauses while the settings dialog is open or the page is hidden (synchronously once the engine is loaded;
   // its module pause set is the single source of truth, QA T-B R-5). The first call prefetches the engine chunk.
   useEffect(() => { withRun((m) => m.clockPause('dialog', blocked)); }, [blocked]);
+  // B-66: also while "Thuật ngữ" or a term popover is open (reading a definition must not cost the hand).
+  const reading = useGlossaryOpen();
+  useEffect(() => { withRun((m) => m.clockPause('glossary', reading)); }, [reading]);
   useEffect(() => {
     const onVis = () => withRun((m) => m.clockPause('hidden', document.hidden));
     onVis();

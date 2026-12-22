@@ -1,0 +1,512 @@
+{
+ "a.on.firstLoad.tti": {
+  "median": 189.5,
+  "min": 130.3,
+  "max": 224.3,
+  "n": 10
+ },
+ "a.on.firstLoad.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 23,
+  "n": 10
+ },
+ "a.on.tab.Study": {
+  "median": 106.1,
+  "min": 68.7,
+  "max": 118.4,
+  "n": 10
+ },
+ "a.on.tab.Study.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.on.tab.Ranges": {
+  "median": 107.7,
+  "min": 65.8,
+  "max": 143.5,
+  "n": 10
+ },
+ "a.on.tab.Ranges.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 9,
+  "n": 10
+ },
+ "a.on.tab.Equity": {
+  "median": 58.3,
+  "min": 35.2,
+  "max": 78.3,
+  "n": 10
+ },
+ "a.on.tab.Equity.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.on.tab.Push/Fold": {
+  "median": 77.2,
+  "min": 64.5,
+  "max": 236.3,
+  "n": 10
+ },
+ "a.on.tab.Push/Fold.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.on.tab.ICM": {
+  "median": 72.5,
+  "min": 53.5,
+  "max": 126.9,
+  "n": 10
+ },
+ "a.on.tab.ICM.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.on.tab.Trainer": {
+  "median": 58.6,
+  "min": 45.5,
+  "max": 126.7,
+  "n": 10
+ },
+ "a.on.tab.Trainer.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.on.listeners.window": [
+  "__playwright_global_listeners_check__,auxclick,click,contextmenu,dblclick,keydown,mousedown,mousemove,mouseup,pointerdown,pointerup,touchcancel,touchend,touchstart"
+ ],
+ "a.on.listeners.document": [
+  "selectionchange,visibilitychange"
+ ],
+ "a.on.glossaryRequests": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.on.errors": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.on.drill.answer.commit": {
+  "median": 18.6,
+  "min": 11.6,
+  "max": 37.7,
+  "n": 40
+ },
+ "a.on.drill.answer.paint": {
+  "median": 31.8,
+  "min": 18,
+  "max": 77.6,
+  "n": 40
+ },
+ "a.off.firstLoad.tti": {
+  "median": 165,
+  "min": 118.6,
+  "max": 209.4,
+  "n": 10
+ },
+ "a.off.firstLoad.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.off.tab.Study": {
+  "median": 98.4,
+  "min": 70.8,
+  "max": 126.7,
+  "n": 10
+ },
+ "a.off.tab.Study.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.off.tab.Ranges": {
+  "median": 91,
+  "min": 76.5,
+  "max": 139.7,
+  "n": 10
+ },
+ "a.off.tab.Ranges.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.off.tab.Equity": {
+  "median": 50.1,
+  "min": 36.6,
+  "max": 60.1,
+  "n": 10
+ },
+ "a.off.tab.Equity.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.off.tab.Push/Fold": {
+  "median": 69.8,
+  "min": 58.5,
+  "max": 127.7,
+  "n": 10
+ },
+ "a.off.tab.Push/Fold.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.off.tab.ICM": {
+  "median": 80.1,
+  "min": 65.4,
+  "max": 142,
+  "n": 10
+ },
+ "a.off.tab.ICM.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.off.tab.Trainer": {
+  "median": 53.1,
+  "min": 41.8,
+  "max": 69.1,
+  "n": 10
+ },
+ "a.off.tab.Trainer.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.off.listeners.window": [
+  "__playwright_global_listeners_check__,auxclick,click,contextmenu,dblclick,keydown,mousedown,mousemove,mouseup,pointerdown,pointerup,touchcancel,touchend,touchstart"
+ ],
+ "a.off.listeners.document": [
+  "selectionchange,visibilitychange"
+ ],
+ "a.off.glossaryRequests": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.off.errors": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "a.off.drill.answer.commit": {
+  "median": 18.5,
+  "min": 12.2,
+  "max": 35.9,
+  "n": 40
+ },
+ "a.off.drill.answer.paint": {
+  "median": 30.9,
+  "min": 18.5,
+  "max": 59,
+  "n": 40
+ },
+ "b.on.firstLoad.tti": {
+  "median": 186.9,
+  "min": 155.9,
+  "max": 251.5,
+  "n": 10
+ },
+ "b.on.firstLoad.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.on.tab.Study": {
+  "median": 123,
+  "min": 81.4,
+  "max": 171,
+  "n": 10
+ },
+ "b.on.tab.Study.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.on.tab.Ranges": {
+  "median": 105.1,
+  "min": 78.8,
+  "max": 189.1,
+  "n": 10
+ },
+ "b.on.tab.Ranges.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 44,
+  "n": 10
+ },
+ "b.on.tab.Equity": {
+  "median": 56,
+  "min": 39.8,
+  "max": 95.8,
+  "n": 10
+ },
+ "b.on.tab.Equity.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.on.tab.Push/Fold": {
+  "median": 73.7,
+  "min": 39.6,
+  "max": 93.1,
+  "n": 10
+ },
+ "b.on.tab.Push/Fold.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.on.tab.ICM": {
+  "median": 76.6,
+  "min": 30,
+  "max": 99,
+  "n": 10
+ },
+ "b.on.tab.ICM.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.on.tab.Trainer": {
+  "median": 55.6,
+  "min": 46.6,
+  "max": 78.6,
+  "n": 10
+ },
+ "b.on.tab.Trainer.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.on.listeners.window": [
+  "__playwright_global_listeners_check__,auxclick,click,contextmenu,dblclick,keydown,mousedown,mousemove,mouseup,pointerdown,pointerup,touchcancel,touchend,touchstart"
+ ],
+ "b.on.listeners.document": [
+  "selectionchange,visibilitychange"
+ ],
+ "b.on.glossaryRequests": {
+  "median": 2,
+  "min": 2,
+  "max": 2,
+  "n": 10
+ },
+ "b.on.errors": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.on.drill.answer.commit": {
+  "median": 18.6,
+  "min": 14.6,
+  "max": 28.5,
+  "n": 40
+ },
+ "b.on.drill.answer.paint": {
+  "median": 31.4,
+  "min": 22.5,
+  "max": 57.7,
+  "n": 40
+ },
+ "b.off.firstLoad.tti": {
+  "median": 170.1,
+  "min": 135.1,
+  "max": 217.7,
+  "n": 10
+ },
+ "b.off.firstLoad.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.off.tab.Study": {
+  "median": 103.1,
+  "min": 83.2,
+  "max": 131.3,
+  "n": 10
+ },
+ "b.off.tab.Study.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.off.tab.Ranges": {
+  "median": 114.6,
+  "min": 77.4,
+  "max": 175.4,
+  "n": 10
+ },
+ "b.off.tab.Ranges.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 29,
+  "n": 10
+ },
+ "b.off.tab.Equity": {
+  "median": 54.4,
+  "min": 31.4,
+  "max": 64,
+  "n": 10
+ },
+ "b.off.tab.Equity.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.off.tab.Push/Fold": {
+  "median": 74.3,
+  "min": 62.2,
+  "max": 107.1,
+  "n": 10
+ },
+ "b.off.tab.Push/Fold.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.off.tab.ICM": {
+  "median": 74.1,
+  "min": 55.8,
+  "max": 98,
+  "n": 10
+ },
+ "b.off.tab.ICM.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.off.tab.Trainer": {
+  "median": 52.6,
+  "min": 33.5,
+  "max": 74.9,
+  "n": 10
+ },
+ "b.off.tab.Trainer.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.off.listeners.window": [
+  "__playwright_global_listeners_check__,auxclick,click,contextmenu,dblclick,keydown,mousedown,mousemove,mouseup,pointerdown,pointerup,touchcancel,touchend,touchstart"
+ ],
+ "b.off.listeners.document": [
+  "selectionchange,visibilitychange"
+ ],
+ "b.off.glossaryRequests": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.off.errors": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.off.drill.answer.commit": {
+  "median": 18.8,
+  "min": 12.4,
+  "max": 37.1,
+  "n": 40
+ },
+ "b.off.drill.answer.paint": {
+  "median": 29.9,
+  "min": 19.5,
+  "max": 76.8,
+  "n": 40
+ },
+ "b.term.firstOpen.cold": {
+  "median": 92.1,
+  "min": 75.2,
+  "max": 111.2,
+  "n": 10
+ },
+ "b.term.firstOpen.cold.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.term.open.cached": {
+  "median": 43.4,
+  "min": 36.7,
+  "max": 82.4,
+  "n": 10
+ },
+ "b.glossary.open.cached": {
+  "median": 61.3,
+  "min": 46.7,
+  "max": 67.9,
+  "n": 10
+ },
+ "b.glossary.search.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "b.glossary.open.cold": {
+  "median": 71.5,
+  "min": 60.3,
+  "max": 179.9,
+  "n": 10
+ },
+ "b.glossary.open.cold.tbt": {
+  "median": 0,
+  "min": 0,
+  "max": 0,
+  "n": 10
+ },
+ "loadavg": [
+  0.72,
+  0.94,
+  1.05,
+  1.7,
+  1.68,
+  1.19,
+  1.83,
+  1.39,
+  1.74,
+  1.65
+ ]
+}

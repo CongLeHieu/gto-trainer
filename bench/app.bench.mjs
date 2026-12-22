@@ -104,6 +104,7 @@ async function main() {
   const ncOpen = [], ncOpenTbt = [], ncSwitch = [], ncSwitchTbt = [], ncHoverMax = [], ncHoverTbt = [], ncDemand = [], ncDemandTbt = [];
   const satFirst = [], satNext = [], load1 = [];
   const riOpen = [], riPreflop = [], riPreflopTbt = [], riNash = [], riNashTbt = [];
+  const gTermCold = [], gTermColdTbt = [], gTermWarm = [], gDialog = [], gDialogTbt = [];
   let bigStorageKB = 0;
 
   for (let run = 0; run < RUNS; run++) {
@@ -152,6 +153,64 @@ async function main() {
       riNashTbt.push(await tbtSince(rp, tn));
       if (rerr.length) console.warn('page errors (ranges import):', rerr);
       await rctx.close();
+    }
+
+    // B-66 beginner mode (fresh device = mode on), idle prefetch disabled so the Glossary chunk (JS + CSS) is cold:
+    // first <Term> click (the Trainer intro's "EV mất") → the real definition popover (from the chunk, not the
+    // "Đang tải…" shell); Esc; the same term again (chunk cached, spec ≤ 50 ms event → visible). Then a second fresh
+    // context: header "?" → "Thuật ngữ" dialog h2 with the chunk cold.
+    {
+      const noIdle = () => { window.requestIdleCallback = () => 0; window.cancelIdleCallback = () => {}; };
+      const gctx = await browser.newContext();
+      await gctx.addInitScript(INIT);
+      await gctx.addInitScript(noIdle);
+      const gp = await gctx.newPage();
+      const gerr = [];
+      gp.on('pageerror', (e) => gerr.push(e.message));
+      await gp.goto(BASE);
+      const term = gp.locator('main .intro button.term').first();
+      await term.waitFor();
+      await gp.waitForTimeout(300);
+      if (await gp.evaluate(() => performance.getEntriesByType('resource').some((r) => /Glossary/.test(r.name)))) throw new Error('B-66: Glossary chunk loaded before the first term click');
+      const tg = await gp.evaluate(() => performance.now());
+      await term.click();
+      await gp.waitForSelector('#term-pop[aria-labelledby]');
+      gTermCold.push((await gp.evaluate(() => performance.now())) - tg);
+      await gp.waitForTimeout(200);
+      gTermColdTbt.push(await tbtSince(gp, tg));
+      await gp.keyboard.press('Escape');
+      await gp.waitForSelector('#term-pop', { state: 'detached' });
+      // Measured in the page (click event timeStamp → popover in the DOM → next frame): the Playwright click round trip
+      // alone is ~30 ms on this host, which would hide the 50 ms spec line.
+      await gp.evaluate(() => { window.__termOpen = new Promise((res) => {
+        document.addEventListener('click', (e) => {
+          const t0 = e.timeStamp;
+          const mo = new MutationObserver(() => {
+            if (!document.querySelector('#term-pop[aria-labelledby]')) return;
+            mo.disconnect();
+            requestAnimationFrame(() => setTimeout(() => res(performance.now() - t0), 0));
+          });
+          mo.observe(document.body, { childList: true, subtree: true });
+        }, { capture: true, once: true });
+      }); });
+      await term.click();
+      gTermWarm.push(await gp.evaluate(() => window.__termOpen));
+      if (gerr.length) console.warn('page errors (B-66 term):', gerr);
+      await gctx.close();
+      const dctx = await browser.newContext();
+      await dctx.addInitScript(INIT);
+      await dctx.addInitScript(noIdle);
+      const dp = await dctx.newPage();
+      await dp.goto(BASE);
+      await dp.locator('button.hdr-help').waitFor();
+      await dp.waitForTimeout(300);
+      const td = await dp.evaluate(() => performance.now());
+      await dp.locator('button.hdr-help').click();
+      await dp.locator('dialog.gl h2').waitFor();
+      gDialog.push((await dp.evaluate(() => performance.now())) - td);
+      await dp.waitForTimeout(200);
+      gDialogTbt.push(await tbtSince(dp, td));
+      await dctx.close();
     }
 
     const ctx = await browser.newContext();
@@ -563,6 +622,11 @@ async function main() {
   record({ id: 'app.ranges.import.preflop.tbt', value: median(riPreflopTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.ranges.import.nash', value: median(riNash), unit: 'ms', better: 'lower', note: '"Nạp vào lưới" (Nash form, empty grid) → caption: BTN shove 20bb, nash-8-bb-1 chunk cold, no worker request' });
   record({ id: 'app.ranges.import.nash.tbt', value: median(riNashTbt), unit: 'ms', better: 'lower' });
+  record({ id: 'app.term.firstOpen', value: median(gTermCold), unit: 'ms', better: 'lower', note: 'B-66: first <Term> click → definition popover, Glossary chunk (JS + CSS) cold (idle prefetch disabled)' });
+  record({ id: 'app.term.firstOpen.tbt', value: median(gTermColdTbt), unit: 'ms', better: 'lower' });
+  record({ id: 'app.term.open.cached', value: median(gTermWarm), unit: 'ms', better: 'lower', note: 'B-66: same term again, chunk cached: click event → popover committed → next frame, measured in the page (spec ≤ 50 ms event → visible)' });
+  record({ id: 'app.glossary.open', value: median(gDialog), unit: 'ms', better: 'lower', note: 'B-66: header "?" → Thuật ngữ dialog h2, Glossary chunk cold (fresh context, idle prefetch disabled)' });
+  record({ id: 'app.glossary.open.tbt', value: median(gDialogTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
   record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
   record({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });
