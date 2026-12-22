@@ -9,10 +9,10 @@
 //! 3. `pf_export(handle)` -> ptr to an f64 buffer of `pf_export_len(handle)` values (valid until
 //!    the next call on this handle); `pf_destroy(handle)`.
 //!
-//! Input layout (f64): [version = 1, pot, stack, allin_threshold, max_raises, board x5,
+//! Input layout (f64): [version = 2, pot, stack, allin_threshold, max_raises, add_allin (0/1), board x5,
 //!   then per player (OOP, IP): n_bets, bet sizes..., n_raises, raise sizes...,
 //!   then 1326 OOP weights, 1326 IP weights].
-//! Export layout (f64): [version = 1, iterations, exploitability %, ev OOP, ev IP, n_nodes,
+//! Export layout (f64): [version = 2, iterations, exploitability %, ev OOP, ev IP, n_nodes,
 //!   n_hands OOP, n_hands IP], per player its hands as (card1, card2, weight, ev, equity),
 //!   then per node: [type (0 decision, 1 fold, 2 showdown), player or folder (-1 showdown), x OOP,
 //!   x IP, n_actions, per action (kind, to, child)], and for a decision node its average
@@ -26,7 +26,7 @@ use game::{Config, Game, GameError, Node, NUM_COMBOS};
 use solver::Solver;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-pub const FORMAT_VERSION: f64 = 1.0;
+pub const FORMAT_VERSION: f64 = 2.0;
 
 /// Decodes the input buffer; value rules (board, sizes, limits) are `Config::validate`'s job.
 pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
@@ -43,6 +43,11 @@ pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
     let stack = next()?;
     let allin_threshold = next()?;
     let max_raises = next()?;
+    let add_allin = match next()? {
+        0.0 => false,
+        1.0 => true,
+        _ => return Err(GameError::Input),
+    };
     let mut board = Vec::with_capacity(5);
     for _ in 0..5 {
         board.push(count(next()?)?.min(255) as u8);
@@ -69,6 +74,7 @@ pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
         raise_sizes: [r0, r1],
         allin_threshold,
         max_raises: count(max_raises)?.min(u32::MAX as usize) as u32,
+        add_allin,
         ranges: [w0, w1],
     })
 }
@@ -83,7 +89,7 @@ fn count(x: f64) -> Result<usize, GameError> {
 }
 
 pub fn encode_input(cfg: &Config) -> Vec<f64> {
-    let mut v = vec![FORMAT_VERSION, cfg.pot, cfg.stack, cfg.allin_threshold, cfg.max_raises as f64];
+    let mut v = vec![FORMAT_VERSION, cfg.pot, cfg.stack, cfg.allin_threshold, cfg.max_raises as f64, cfg.add_allin as u8 as f64];
     v.extend(cfg.board.iter().map(|&c| c as f64));
     for p in 0..2 {
         v.push(cfg.bet_sizes[p].len() as f64);

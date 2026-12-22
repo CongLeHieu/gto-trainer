@@ -41,6 +41,8 @@ pub struct Config {
     pub allin_threshold: f64,
     /// Maximum number of raises after the first bet (0 = bet/call/fold only).
     pub max_raises: u32,
+    /// Add an all-in to every bet / raise decision (sizes that reach the stack are all-in anyway).
+    pub add_allin: bool,
     /// Range weights in [0, 1] over the 1326 combos, per player.
     pub ranges: [Vec<f64>; 2],
 }
@@ -98,9 +100,10 @@ pub struct Game {
 
 const EPS: f64 = 1e-9;
 
-/// Largest regret / strategy buffer (entries) a game may need: 2 x f64 each, so 256 MiB. Checked while the tree is
-/// built, before the solver allocates anything, so an oversized tree is rejected instead of exhausting wasm memory.
-pub const MAX_BUFFER_LEN: usize = 16 * 1024 * 1024;
+/// Largest regret / strategy buffer (entries) a game may need. The solver keeps 2 x f64 per entry (64 MiB) and the
+/// export about as much again, and wasm memory never shrinks, so this keeps a browser worker under ~200 MiB. Checked
+/// while the tree is built, before the solver allocates anything.
+pub const MAX_BUFFER_LEN: usize = 4 * 1024 * 1024;
 
 /// Why a game cannot be built. The discriminant is the code `pf_last_error` reports to JS
 /// (`src/lib/postflop/postflop.ts` maps it to a Vietnamese message).
@@ -197,7 +200,9 @@ impl Game {
                 return actions;
             }
             let call_pot = cfg.pot + 2.0 * x[opp];
-            (cfg.raise_sizes[player].iter().map(|s| x[opp] + s * call_pot).collect(), ActionKind::Raise)
+            // a raise must at least match the size of the bet or raise it answers (no-limit min-raise)
+            let min_to = x[opp] + (x[opp] - x[player]);
+            (cfg.raise_sizes[player].iter().map(|s| (x[opp] + s * call_pot).max(min_to)).collect(), ActionKind::Raise)
         } else {
             actions.push(Action { kind: ActionKind::Check, to: x[player] });
             if max_to <= x[player] + EPS {
@@ -209,7 +214,7 @@ impl Game {
         let mut tos: Vec<f64> = amounts
             .into_iter()
             .map(|to| if max_to - to < cfg.allin_threshold * (cfg.pot + 2.0 * to) + EPS { max_to } else { to })
-            .chain(std::iter::once(max_to))
+            .chain(cfg.add_allin.then_some(max_to))
             .collect();
         tos.sort_by(f64::total_cmp);
         tos.dedup_by(|a, b| (*a - *b).abs() < 1e-6);

@@ -20,7 +20,7 @@ const { chromium } = require('playwright');
     if (!(expl >= 0 && expl <= 0.1)) fail(`exploitability ${expl} (${text})`);
     if ((await page.locator('.pfl-grid .cell').count()) !== 169) fail('grid is not 13x13');
     await page.locator('button.pfl-act').first().click(); // OOP check -> IP node
-    if (!/IP hành động/.test(await page.locator('h3').innerText())) fail('IP node after OOP check');
+    if (!/Lượt IP/.test(await page.locator('h3').innerText())) fail('IP node after OOP check');
     if (errors.length) fail(`console errors: ${errors.join(' | ')}`);
     if (!process.exitCode) console.log('postflop smoke OK:', text);
   } catch (e) {

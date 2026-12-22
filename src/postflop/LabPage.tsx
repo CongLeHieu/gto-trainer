@@ -4,11 +4,9 @@ import { PostflopLab } from '../components/PostflopLab';
 
 export default function LabPage() {
   return (
-    <>
-      <main id="main">
-        <PostflopLab />
-      </main>
-      <p className="muted small pfl-back"><a href="./">← Về GTO Trainer</a></p>
-    </>
+    <main id="main" className="pfl-page">
+      <p className="small pfl-back"><a href="./">← Về Nước Chuẩn</a></p>
+      <PostflopLab />
+    </main>
   );
 }

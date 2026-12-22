@@ -4,7 +4,7 @@
 import { classOf, HAND_CLASSES } from '../hands';
 
 export const NUM_COMBOS = 1326;
-const FORMAT_VERSION = 1;
+const FORMAT_VERSION = 2;
 
 /** Index of the two-card combo {a, b} in the canonical 1326 order (a < b, row by row), same as the Rust side. */
 export function comboIndex(a: number, b: number): number {
@@ -37,12 +37,17 @@ export interface RiverConfig {
   allinThreshold: number;
   /** Raises allowed after the first bet (0 = bet / call / fold only). */
   maxRaises: number;
+  /** Add an all-in to every bet / raise decision (a size that reaches the stack is all-in anyway). */
+  addAllin: boolean;
   /** 1326 combo weights per player, [OOP, IP]. */
   ranges: [ArrayLike<number>, ArrayLike<number>];
 }
 
 export function encodeInput(c: RiverConfig): Float64Array {
-  const v: number[] = [FORMAT_VERSION, c.pot, c.stack, c.allinThreshold, c.maxRaises, ...c.board];
+  // shape checks the flat layout cannot express (QA P4-0 T-1 / T-2): a wrong length would shift every later field
+  if (c.board.length !== 5) throw new Error('Board phải có 5 lá khác nhau');
+  if (c.ranges.some((r) => r.length !== NUM_COMBOS)) throw new Error(`Range phải có đúng ${NUM_COMBOS} trọng số combo`);
+  const v: number[] = [FORMAT_VERSION, c.pot, c.stack, c.allinThreshold, c.maxRaises, c.addAllin ? 1 : 0, ...c.board];
   for (const p of [0, 1] as const) v.push(c.betSizes[p].length, ...c.betSizes[p], c.raiseSizes[p].length, ...c.raiseSizes[p]);
   const out = new Float64Array(v.length + 2 * NUM_COMBOS);
   out.set(v);
@@ -139,8 +144,12 @@ export class PostflopEngine {
     const input = encodeInput(config);
     const ptr = this.x.pf_alloc(input.length);
     new Float64Array(this.x.memory.buffer, ptr, input.length).set(input);
-    const h = this.x.pf_new(ptr, input.length);
-    this.x.pf_free(ptr, input.length);
+    let h: number;
+    try {
+      h = this.x.pf_new(ptr, input.length);
+    } finally {
+      this.x.pf_free(ptr, input.length);
+    }
     // the size limit is enforced in Rust while the tree is built, before any solver memory is allocated
     if (!h) throw new Error(NEW_ERRORS[this.x.pf_last_error()] ?? 'Cấu hình river không hợp lệ');
     return new RiverSolve(this.x, h);
@@ -157,7 +166,8 @@ export class RiverSolve {
     return this.h;
   }
   run(iterations: number): void {
-    this.x.pf_run(this.live(), iterations);
+    // u32 on the wasm side: -1 would mean 4 billion iterations (QA P4-0 T-3)
+    this.x.pf_run(this.live(), Math.max(0, Math.floor(iterations)));
   }
   exploitability(): number {
     return this.x.pf_exploitability(this.live());
@@ -174,13 +184,21 @@ export class RiverSolve {
   }
 }
 
-/** Runs until `targetExploitability` (% pot) or `maxIterations`, checking every `step` iterations. */
+/**
+ * Runs until `targetExploitability` (% pot), `maxIterations` or `maxMs` of solving, checking every `step` iterations,
+ * and returns the average strategies reached (check `exploitability` against the target).
+ */
 export function solveRiver(
   engine: PostflopEngine,
   config: RiverConfig,
-  opts: { maxIterations?: number; targetExploitability?: number; step?: number; onProgress?: (iterations: number, exploitability: number) => boolean | void } = {},
+  opts: {
+    maxIterations?: number; targetExploitability?: number; step?: number; maxMs?: number;
+    onProgress?: (iterations: number, exploitability: number) => boolean | void;
+  } = {},
 ): RiverSolution {
-  const { maxIterations = 1000, targetExploitability = 0.3, step = 50 } = opts;
+  const { maxIterations = 1000, targetExploitability = 0.3, maxMs = Infinity } = opts;
+  const step = Math.max(1, Math.floor(opts.step ?? 50));
+  const t0 = Date.now();
   const s = engine.createRiver(config);
   try {
     for (let done = 0; done < maxIterations; ) {
@@ -188,7 +206,7 @@ export function solveRiver(
       s.run(n);
       done += n;
       const e = s.exploitability();
-      if (opts.onProgress?.(done, e) === false || e <= targetExploitability) break;
+      if (opts.onProgress?.(done, e) === false || e <= targetExploitability || Date.now() - t0 >= maxMs) break;
     }
     return s.result();
   } finally {

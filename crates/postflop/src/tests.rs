@@ -39,6 +39,7 @@ fn cfg(board_s: &str, oop: &[&str], ip: &[&str], bets: Vec<f64>) -> Config {
         raise_sizes: [vec![], vec![]],
         allin_threshold: 0.0,
         max_raises: 0,
+        add_allin: true,
         ranges: [range(oop), range(ip)],
     }
 }
@@ -151,9 +152,9 @@ fn input_roundtrip_and_rejects() {
     assert_eq!(parse_input(&v).unwrap(), c);
     assert!(parse_input(&v[..20]).is_err());
     let mut bad = v.clone();
-    bad[5] = 60.0;
+    bad[6] = 60.0; // first board card
     assert_eq!(parse_input(&bad).and_then(Game::new).err(), Some(GameError::Board));
-    bad[5] = 1.5;
+    bad[6] = 1.5;
     assert_eq!(parse_input(&bad).err(), Some(GameError::Input));
     let mut dup = c.clone();
     dup.board[1] = dup.board[0];
@@ -230,5 +231,43 @@ fn bench_wide_ranges() {
     for k in 0..5 {
         s.run(100);
         println!("iter {} expl {:.3}% pot  t={:?}", (k + 1) * 100, s.exploitability(), t0.elapsed());
+    }
+}
+
+fn root_actions(g: &Game) -> Vec<(ActionKind, f64)> {
+    match &g.nodes[0] {
+        Node::Decision { actions, .. } => actions.iter().map(|a| (a.kind, a.to)).collect(),
+        _ => unreachable!(),
+    }
+}
+
+/// QA P4-0 P-1 / R-1: without `add_allin` the tree has only the chosen sizes.
+#[test]
+fn allin_is_opt_in() {
+    let mut c = cfg("Ah 8d 5c 2s Kc", &["AA"], &["KK"], vec![0.5]);
+    c.add_allin = false;
+    let g = Game::new(c.clone()).unwrap();
+    assert_eq!(root_actions(&g), vec![(ActionKind::Check, 0.0), (ActionKind::Bet, 5.0)]);
+    c.add_allin = true;
+    let g = Game::new(c).unwrap();
+    assert_eq!(root_actions(&g), vec![(ActionKind::Check, 0.0), (ActionKind::Bet, 5.0), (ActionKind::AllIn, 100.0)]);
+}
+
+/// QA P4-0 P-3: a raise is at least the size of the bet it answers.
+#[test]
+fn raise_respects_min_raise() {
+    let mut c = cfg("Ah 8d 5c 2s Kc", &["AA"], &["KK"], vec![1.0]);
+    c.raise_sizes = [vec![0.1], vec![0.1]];
+    c.max_raises = 1;
+    c.add_allin = false;
+    let g = Game::new(c).unwrap();
+    // OOP bets 10 into 10; IP's 10% raise (to 13) is lifted to the min-raise, 20
+    let bet = match &g.nodes[0] { Node::Decision { children, .. } => children[1], _ => unreachable!() };
+    match &g.nodes[bet] {
+        Node::Decision { actions, .. } => {
+            assert_eq!(actions[2].kind, ActionKind::Raise);
+            assert!((actions[2].to - 20.0).abs() < 1e-9, "{:?}", actions);
+        }
+        _ => unreachable!(),
     }
 }

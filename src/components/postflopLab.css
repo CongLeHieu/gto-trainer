@@ -1,5 +1,6 @@
-/* Postflop solver prototype page (postflop.html) */
-.pfl-lab { max-width: 760px; margin: 0 auto; padding: 16px; }
+/* Postflop solver prototype page (/?lab=postflop, src/postflop/LabPage.tsx) */
+.pfl-page { max-width: 760px; margin: 0 auto; padding: 16px; }
+.pfl-head { margin-bottom: 12px; }
 .pfl-head h1 { font-size: 22px; margin: 0 0 4px; }
 .pfl-badge { font-size: 12px; font-weight: 600; vertical-align: middle; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--warn); color: var(--warn); }
 .pfl-lab textarea { width: 100%; box-sizing: border-box; resize: vertical; }
@@ -8,6 +9,13 @@
 .pfl-act { display: inline-flex; align-items: center; gap: 6px; }
 .pfl-act i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
 .pfl-grid .pfl-mix { position: absolute; inset: 0; display: flex; opacity: .9; }
-.pfl-grid .cell.pfl-out { opacity: .35; }
-@media (max-width: 560px) { .pfl-lab .field-row { flex-wrap: wrap; } }
-.pfl-back { text-align: center; }
+.pfl-grid .cell { border: none; padding: 0; color: var(--text); font-family: inherit; cursor: pointer; }
+.pfl-grid .cell.pfl-out { color: var(--muted); background: color-mix(in srgb, var(--cell) 60%, transparent); }
+@media (max-width: 560px) { .pfl-lab .field-row { flex-wrap: wrap; } .pfl-lab .field-row .field { flex: 1 1 40%; } .pfl-lab .num-input { width: 100%; box-sizing: border-box; } }
+.pfl-act.pfl-end { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.pfl-act.pfl-zero { opacity: .55; }
+.pfl-check { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.pfl-detail { min-height: 2.6em; margin: 8px 0; }
+.pfl-path button.link { padding: 6px 4px; }
+.pfl-back { margin: 0 0 8px; }
+.pfl-back a { display: inline-block; padding: 6px 0; }

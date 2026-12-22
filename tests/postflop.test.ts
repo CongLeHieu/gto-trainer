@@ -17,7 +17,7 @@ function classes(labels: string[]): number[] {
 }
 
 const base = (board: string, oop: string[], ip: string[]): RiverConfig => ({
-  pot: 10, stack: 10, board: parseCards(board), betSizes: [[1], [1]], raiseSizes: [[], []], allinThreshold: 0, maxRaises: 0,
+  pot: 10, stack: 10, board: parseCards(board), betSizes: [[1], [1]], raiseSizes: [[], []], allinThreshold: 0, maxRaises: 0, addAllin: true,
   ranges: [classesToCombos(classes(oop)), classesToCombos(classes(ip))],
 });
 
@@ -104,9 +104,9 @@ describe('postflop wasm', () => {
 
   it('decoder rejects a truncated buffer and encodeInput lays out the header', () => {
     const v = encodeInput(base('2c 7d 9h Ks 3c', ['QQ'], ['KK']));
-    expect(Array.from(v.slice(0, 10))).toEqual([1, 10, 10, 0, 0, ...parseCards('2c 7d 9h Ks 3c')]);
-    expect(v.length).toBe(10 + 4 + 2 + 2 * NUM_COMBOS);
-    expect(() => decodeExport(new Float64Array([1, 0, 0, 0, 0, 1, 0, 0]))).toThrow();
+    expect(Array.from(v.slice(0, 11))).toEqual([2, 10, 10, 0, 0, 1, ...parseCards('2c 7d 9h Ks 3c')]);
+    expect(v.length).toBe(11 + 4 + 2 + 2 * NUM_COMBOS);
+    expect(() => decodeExport(new Float64Array([2, 0, 0, 0, 0, 1, 0, 0]))).toThrow();
   });
 });
 

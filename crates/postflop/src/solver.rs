@@ -33,7 +33,8 @@ impl Solver {
 
     pub fn run(&mut self, iterations: u32) {
         for _ in 0..iterations {
-            let t = self.iterations as f64 + 1.0;
+            // DCFR discounts what iterations 1..t-1 accumulated by (t-1)^a / ((t-1)^a + 1) and ((t-1)/t)^g
+            let t = self.iterations as f64;
             // discounts applied to what was accumulated before this iteration
             let pos = t.powf(ALPHA) / (t.powf(ALPHA) + 1.0);
             let neg = 0.5; // beta = 0
