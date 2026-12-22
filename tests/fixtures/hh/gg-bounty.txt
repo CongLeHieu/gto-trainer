@@ -1,0 +1,36 @@
+Poker Hand #TM1753468901: Tournament #72304461, Bounty Hunters Special $32.10 Hold'em No Limit - Level28(10,000/20,000) - 2023/01/02 17:14:53
+Table '38' 8-max Seat #7 is the button
+Seat 1: Hero (202,758 in chips)
+Seat 2: 188433eb (822,893 in chips)
+Seat 4: e5f0ee72 (410,000 in chips)
+Seat 7: 73e05dcd (1,185,185 in chips)
+Hero: posts the ante 3,000
+188433eb: posts the ante 3,000
+e5f0ee72: posts the ante 3,000
+73e05dcd: posts the ante 3,000
+Hero: posts small blind 10,000
+188433eb: posts big blind 20,000
+*** HOLE CARDS ***
+Dealt to Hero [Jc Jd]
+Dealt to 188433eb 
+Dealt to e5f0ee72 
+Dealt to 73e05dcd 
+e5f0ee72: folds
+73e05dcd: raises 24,000 to 44,000
+Hero: raises 155,758 to 199,758 and is all-in
+188433eb: folds
+73e05dcd: calls 155,758
+*** FLOP *** [2h 5c 8d]
+*** TURN *** [2h 5c 8d] [Ts]
+*** RIVER *** [2h 5c 8d Ts] [4s]
+*** SHOWDOWN ***
+Hero: shows [Jc Jd] (a pair of Jacks)
+73e05dcd: shows [Ah Qc] (Ace high)
+Hero collected 431,516 from pot
+*** SUMMARY ***
+Total pot 431,516 | Rake 0 | Jackpot 0 | Bingo 0 | Fortune 0 | Tax 0
+Board [2h 5c 8d Ts 4s]
+Seat 1: Hero (small blind) showed [Jc Jd] and won (431,516) with a pair of Jacks
+Seat 2: 188433eb (big blind) folded before Flop
+Seat 4: e5f0ee72 folded before Flop
+Seat 7: 73e05dcd (button) showed [Ah Qc] and lost with Ace high
