@@ -133,13 +133,22 @@ drop policy if exists "own drill decisions" on public.drill_decisions;
 create policy "own drill decisions" on public.drill_decisions
   for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
+-- B-59 (DRILL-1): the 'mid' drill stage. A stage check from before it (without 'mid') is dropped here and re-added
+-- with 'mid' by the loop below; on every later run nothing happens.
+do $$ begin
+  if exists (select 1 from pg_constraint where conrelid = 'public.drill_decisions'::regclass
+             and conname = 'drill_decisions_stage_check' and pg_get_constraintdef(oid) not like '%''mid''%') then
+    alter table public.drill_decisions drop constraint drill_decisions_stage_check;
+  end if;
+end $$;
+
 -- The 1000bb limit of drill_decisions_ev_check is mirrored in src/lib/drill.ts (RECORD_MAX_BB): change both together.
 do $$
 declare
   c record;
 begin
   for c in select * from (values
-    ('drill_decisions_stage_check', 'check (stage in (''early'', ''bubble'', ''itm'', ''finalTable''))'),
+    ('drill_decisions_stage_check', 'check (stage in (''early'', ''mid'', ''bubble'', ''itm'', ''finalTable''))'),
     ('drill_decisions_node_check', 'check (node in (''open'', ''call''))'),
     ('drill_decisions_hand_check', 'check (length(hand) between 2 and 3)'),
     ('drill_decisions_action_check', 'check (action in (''shove'', ''call'', ''fold''))'),
@@ -161,3 +170,22 @@ end $$;
 revoke all on public.drill_decisions from anon;
 revoke all on public.drill_decisions from authenticated;
 grant select, insert, delete on public.drill_decisions to authenticated;
+
+-- B-24 (DRILL-1): retention, keep the newest 5,000 decisions per user. The 5,000 ("offset 4999") is mirrored in
+-- src/lib/drill.ts (DRILL_DB_KEEP): change both together. Runs as the inserting user (security invoker), under the
+-- "own drill decisions" policy and the delete grant above; the subquery uses drill_decisions_user_idx.
+create or replace function public.drill_decisions_trim() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.id % 50 = 0 then  -- about 1 insert in 50: a user ends at most ~a few hundred rows above the limit
+    delete from public.drill_decisions d
+    where d.user_id = new.user_id
+      and d.created_at < (select x.created_at from public.drill_decisions x where x.user_id = new.user_id
+                          order by x.created_at desc offset 4999 limit 1);
+  end if;
+  return null;
+end $$;
+revoke all on function public.drill_decisions_trim() from public, anon, authenticated;
+drop trigger if exists drill_decisions_trim on public.drill_decisions;
+create trigger drill_decisions_trim after insert on public.drill_decisions
+  for each row execute function public.drill_decisions_trim();

@@ -39,17 +39,20 @@ const N = 169;
 // ---------------------------------------------------------------------------------------------
 
 /** Drill stages: each maps to the settings' stage preset (players left, average stack). */
-export type DrillStage = 'early' | 'bubble' | 'itm' | 'finalTable';
-export const DRILL_STAGES: DrillStage[] = ['early', 'bubble', 'itm', 'finalTable'];
+export type DrillStage = 'early' | 'mid' | 'bubble' | 'itm' | 'finalTable';
+export const DRILL_STAGES: DrillStage[] = ['early', 'mid', 'bubble', 'itm', 'finalTable'];
 export const DRILL_STAGE_LABELS: Record<DrillStage, string> = {
-  early: 'Đầu giải (early)', bubble: 'Bubble', itm: 'ITM (vừa vào tiền)', finalTable: 'Bàn cuối (final table)',
+  early: 'Đầu giải (early)', mid: 'Giữa giải (mid)', bubble: 'Bubble', itm: 'ITM (vừa vào tiền)', finalTable: 'Bàn cuối (final table)',
 };
 export type DrillNodeType = 'open' | 'call';
 export const NODE_LABELS: Record<DrillNodeType, string> = { open: 'Open shove (được fold tới)', call: 'Gặp shove (call / fold)' };
 /** EV model: auto = chipEV early, ICM from the bubble on. */
 export type DrillModel = 'auto' | 'chipEV' | 'icm';
-/** Stacks: everyone the same random depth, or a random depth per seat. */
-export type StackDist = 'equal' | 'random';
+/**
+ * Stacks: everyone the same random depth, a random depth per seat in the range, or 'field' (B-59, "Stack thực tế"): the
+ * hero's stack in the range and the other seats drawn around the stage's average stack (drillField.ts, no 20bb cap).
+ */
+export type StackDist = 'equal' | 'random' | 'field';
 
 export interface DrillConfig {
   stage: DrillStage;
@@ -71,6 +74,10 @@ export interface DrillConfig {
   source: 'random' | 'table';
   /** Table mode: the button moves one seat per generated spot (stacks unchanged). */
   rotate: boolean;
+  /** Final table with one player more than the table (the final-table bubble; B-59 Cấp 3). Only set by levelSpotConfig. */
+  ftBubble?: true;
+  /** Field stacks: the hero opens from the BTN or the SB only (B-59 Cấp 1). Only set by levelSpotConfig. */
+  heroSeats?: 'btnSb';
 }
 
 export const MIN_BB = 2;
@@ -78,13 +85,14 @@ export const MAX_BB = 20;
 export const DEFAULT_HARD_SHARE = 0.6;
 
 /**
- * Drill stage of a settings stage (mid → early, near bubble → bubble, FT bubble → final table: one table left, not the
- * money bubble; QA B-6 P-7).
+ * Drill stage of a settings stage (near bubble → bubble, FT bubble → final table: one table left, not the money bubble;
+ * QA B-6 P-7). Mid has its own drill stage since B-59.
  */
 export function drillStageOf(s: Stage): DrillStage {
   if (s === 'nearBubble' || s === 'bubble') return 'bubble';
   if (s === 'itm') return 'itm';
   if (s === 'finalTable' || s === 'ftBubble') return 'finalTable';
+  if (s === 'mid') return 'mid';
   return 'early';
 }
 
@@ -109,7 +117,7 @@ export function defaultDrillConfig(s: TournamentSettings): DrillConfig {
   const source = hasSeatStacks(s) ? 'table' : 'random';
   return {
     stage, tableSize: TABLE_SIZES.includes(s.tableSize) ? s.tableSize : 8, minBb: 5, maxBb: 15,
-    stacks: 'random', nodes: ['open', 'call'], pko: defaultPko(s, source), model: 'auto', hardShare: DEFAULT_HARD_SHARE,
+    stacks: 'field', nodes: ['open', 'call'], pko: defaultPko(s, source), model: 'auto', hardShare: DEFAULT_HARD_SHARE,
     source, rotate: false,
   };
 }
@@ -168,8 +176,19 @@ export function tableConfigErrors(c: Pick<DrillConfig, 'nodes' | 'hardShare'>): 
 
 /** EV model actually used. */
 export const drillMode = (c: Pick<DrillConfig, 'model' | 'stage'>): PfMode => (c.model === 'auto' ? (c.stage === 'early' ? 'chipEV' : 'icm') : c.model);
-/** PKO actually used: needs per-seat stacks. */
-export const drillPko = (c: Pick<DrillConfig, 'pko' | 'stacks'>): boolean => c.pko && c.stacks === 'random';
+/** PKO actually used: needs per-seat stacks (random or field). */
+export const drillPko = (c: Pick<DrillConfig, 'pko' | 'stacks'>): boolean => c.pko && c.stacks !== 'equal';
+
+/**
+ * EV model label of a spot summary: at the mid stage ICM is close to chipEV (B-59: 1–3 points tighter on calls), so it
+ * reads "ICM (gần chipEV)". A description of the result, not an approximation disclosure.
+ */
+export const modeLabel = (mode: PfMode, stage: string): string => (mode === 'icm' ? (stage === 'mid' ? 'ICM (gần chipEV)' : 'ICM') : 'chipEV');
+
+/** Stage label of a random-table spot: the final-table bubble (more players left than seats) is "Bubble bàn cuối". */
+export function spotStageLabel(spot: Pick<DrillSpot, 'stage' | 'settings' | 'game'>): string {
+  return spot.stage === 'finalTable' && spot.settings.playersLeft > spot.game.stacks.length ? 'Bubble bàn cuối' : DRILL_STAGE_LABELS[spot.stage];
+}
 
 // ---------------------------------------------------------------------------------------------
 // Spot generation
@@ -293,9 +312,12 @@ export function drawPlayersLeft(s: TournamentSettings, stage: DrillStage, rand: 
  */
 export const SAT_SAFE_AVG = 1.3;
 
-/** The satellite scenario applies (B-60; generation in drillSatellite.ts): satellite event, bubble drill stage, random per-seat stacks. */
+/**
+ * The satellite scenario applies (B-60; generation in drillSatellite.ts): satellite event, bubble drill stage, per-seat
+ * stacks (random or field: the scenario keeps its own generator).
+ */
 export const satelliteScenario = (s: Pick<TournamentSettings, 'eventType'>, c: Pick<DrillConfig, 'stage' | 'stacks'>): boolean =>
-  s.eventType === 'satellite' && c.stage === 'bubble' && c.stacks === 'random';
+  s.eventType === 'satellite' && c.stage === 'bubble' && c.stacks !== 'equal';
 
 /**
  * Settings of a drill spot: stage settings (drillStageSettings), players left (default: the stage preset), then the
@@ -835,6 +857,12 @@ export function mergeHistoryRows<T extends { id?: number; created_at: string }>(
   const ids = new Set(loaded.map((r) => r.id).filter((id) => id !== undefined));
   return [...added.filter((r) => r.id === undefined || !ids.has(r.id)), ...loaded].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
 }
+
+/**
+ * Decisions kept per user in the DB (B-24 retention, the newest ones). Mirrored in supabase/schema.sql
+ * (drill_decisions_trim, "offset 4999"): change both together.
+ */
+export const DRILL_DB_KEEP = 5000;
 
 /**
  * Largest EV loss / stake (bb) a record may hold (tampered local storage showed "1e+308"). Mirrored in supabase/schema.sql
