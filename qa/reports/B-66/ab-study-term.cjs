@@ -8,7 +8,10 @@ const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html
 const srv = http.createServer((req, res) => {
   const arm = (req.headers.host || '').startsWith('b.') ? 'b' : 'a';
   let p = decodeURIComponent(req.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html';
-  let f = path.join(ROOTS[arm], p); if (!fs.existsSync(f)) f = path.join(ROOTS[arm], 'index.html');
+  const root = path.resolve(ROOTS[arm]);
+  let f = path.resolve(root, '.' + path.posix.normalize('/' + p));
+  if (f !== root && !f.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
+  if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(root, 'index.html');
   res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' });
   fs.createReadStream(f).pipe(res);
 }).listen(4176);
