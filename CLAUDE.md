@@ -29,8 +29,8 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - Don't claim solver output is exact GTO: the models are simplified (push/fold, one caller, chipEV preflop, postflop realization) — label approximations honestly.
 
 ## Agents
-- QA: `tester`, `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`.
-- Improvement loop: `player` (simulated users practicing on the real site), `ux-critic`, `product-manager` (owns `docs/BACKLOG.md`), `developer` — run a full cycle with `/improve-loop` (dogfood → plan → build → QA → ship).
+- QA: `tester`, `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`. `ux-critic` joins the round whenever the diff touches the UI; `poker-critic` is required whenever it touches poker logic or content; a skipped agent needs a written reason in the round's `skills.md`.
+- Improvement loop: `player` (simulated users practicing on the real site), `ux-critic`, `product-manager` (owns `docs/BACKLOG.md`), `developer` — run a full cycle with `/improve-loop` (dogfood → plan → build → QA → ship). The dogfood step (`player` + `ux-critic` on production) runs in every cycle, including the weekly scheduled run, even when the cycle builds only one small item.
 - Progress: `progress-reporter` (read-only status report) — run with `/status`.
 Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 
