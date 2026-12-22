@@ -14,8 +14,8 @@ import { PfAction, preflopGameErrors, preflopKey } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import {
   actionLabel, fmtEvBb, gridFooterText, gridNoteText, heroNote, keepOpener, narrowRangeText, nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint,
-  PF_MAX_STACK, PF_MIN_STACK, PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
-  PreflopNodeKind, preflopNode, preflopReport, PreflopReport, requestedHero, settingsHeroPosition, shownEv, summaryText,
+  PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS, PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SB_LIMP_NOTICE, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
+  preflopNode, preflopReport, PreflopReport, requestedHero, settingsHeroPosition, shownEv, summaryText,
 } from '../lib/preflopStudy';
 import { positionLabels } from '../lib/chips';
 import { HAND_FILTERS, HandFilter, matchesFilter } from '../lib/study';
@@ -24,8 +24,6 @@ import type { PreflopSolution } from '../lib/worker';
 
 /** The push/fold Study spot matching a preflop node (§4.5). */
 export interface PushFoldLink { stackBb: number; action: 'open' | 'call'; heroFromBb: number; openerFromBb: number }
-
-const NODES: [PreflopNodeKind, string][] = [['rfi', 'Open (RFI)'], ['vsRaise', 'Gặp open raise'], ['vsJam', 'Gặp open shove']];
 
 interface Solved { key: string; node: PreflopNode; res: PreflopSolution }
 
@@ -185,7 +183,7 @@ function Notices({ settings }: { settings: TournamentSettings }) {
           Thiết lập giải: {[icm ? STAGE_LABELS[settings.stage] : '', bounty ? EVENT_LABELS[settings.eventType] : ''].filter(Boolean).join(', ')} — kết quả ở đây là chipEV, chưa tính ICM / bounty (đợt sau). Với ≤ 20bb dùng Study push/fold.
         </p>
       )}
-      {settings.open.sb === 'limpRaise' && settings.tableSize >= 3 && <p className="muted small pf-notice">SB chỉ raise trong đợt này (limp sẽ có sau).</p>}
+      {settings.open.sb === 'limpRaise' && settings.tableSize >= 3 && <p className="muted small pf-notice">{PF_SB_LIMP_NOTICE}</p>}
     </>
   );
 }
@@ -236,7 +234,7 @@ function Controls({ n, node, choice, onGrid, note }: { n: number; node: PreflopN
         )}
       </div>
       <div className="row" role="radiogroup" aria-label="Tình huống">
-        {NODES.map(([k, l]) => (
+        {PF_NODE_LABELS.map(([k, l]) => (
           <label key={k}><input type="radio" name="pfs-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>
         ))}
       </div>
