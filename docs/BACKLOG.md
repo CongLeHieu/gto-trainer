@@ -122,9 +122,13 @@ restart to throw away the spot I just solved.
 3. **Queued requests are skipped.** A cancelled request still waiting in `solveQueue` posts `{ id, cancelled: true }`
    without calling the solver. Unit test: worker-side handler with a stub solver and a call counter.
 4. **Cancel latency.** Chia lại pressed while a Tự chọn bubble ICM pre-solve is in its table phase shows the next hand
-   within `app.drill.firstSpot.bubble`'s budget (≤ 3,000 ms).
+   **within 10% of origin/main measured interleaved** (same run, same host), **and with 0 new Workers**
+   (`app.worker.constructs.redeal`).
    - New bench id `app.drill.redeal.cancel`: median of 5 contexts.
-   - Record the origin/main value in the same run for comparison.
+   - Record the origin/main value in the same run (`app.drill.redeal.cancel.base`, `BENCH_COMPARE_DIST`).
+   - Restated after QA DRILL-2 (perf F-6): the former absolute ≤ 3,000 ms is host-bound (the wait is the new random
+     spot's cold solve; origin/main measured 3,127 ms in the same run), so it stays only as the host reference in
+     bench/budgets.json.
 5. **2-core devices.** With `navigator.hardwareConcurrency = 2`:
    - a Huỷ during the first Cấp 1 solve creates no new Worker;
    - Tiếp then shows a hand;
@@ -159,6 +163,10 @@ restart to throw away the spot I just solved.
      shuffled candidates need a different opener each time keeps re-solving (DRILL-1 reviewer R-2 fixed the eviction,
      not the repetition).
    - The first solve of a game keeps the DRILL-1 sub-game sizing, so first hands stay fast.
+   - Exception (QA DRILL-2 F-1, fixer): an `urgent` drill request (the user waits for this hand) is served from a
+     covering sub-game entry (its `fromSeat` ≤ the request's); the next non-urgent request on that game solves it in
+     full. Serving covering entries for every request would break AC 2 (a game served in rotation 2 by its sub-game
+     can need an earlier opener in rotation 3), so pre-solves, table and replay requests keep the full solve.
 4. **One solve path (`src/lib/study.ts`, worker.ts).**
    - The `study` and `drill` branches of `handle` become one branch over a shared `reportsFor(m, game, nodes, pick,
      solve)` helper in study.ts. `studyReports` and `drillReports` become thin wrappers around it, or are replaced.

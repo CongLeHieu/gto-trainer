@@ -576,7 +576,12 @@ async function main() {
       if (!(await sp.locator('.dr-config').evaluate((el) => el.open))) await sp.locator('.dr-config summary').click();
       await sp.getByLabel('Mô hình EV').selectOption('icm');
       if (!/satellite/.test(await sp.locator('.dr-config summary').textContent())) throw new Error('satellite drill not configured');
-      const ready = () => sp.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback') && !document.querySelector('[role=status]'), null, { timeout: 120000 });
+      // DRILL-2 perf F-4: on a timeout, report what the page shows (status text, worker count) instead of a bare TimeoutError.
+      const ready = () => sp.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback') && !document.querySelector('[role=status]'), null, { timeout: 120000 })
+        .catch(async (e) => {
+          const st = await sp.evaluate(() => [...document.querySelectorAll('[role=status], .dr-error, .error')].map((x) => x.textContent.trim()).join(' | ')).catch(() => '?');
+          throw new Error(`satellite drill: no hand after 120 s (run ${run}); page shows: ${st}; ${e.message.split('\n')[0]}`);
+        });
       const ts = await sp.evaluate(() => performance.now());
       await sp.locator('.dr-start').click();
       await ready();
