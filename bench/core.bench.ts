@@ -10,12 +10,14 @@ import {
   generatePayouts, PAYOUT_CURVES, validateSettings, serializeSettings, deserializeSettings, withFieldSize, sitePreset,
   parsePayoutTable, withEventType, withStage, withTableSize,
 } from '../src/lib/tournament';
-import { icm, icmEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
-import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
+import { icm, icmEquity, icmPartEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
+import { gameFromSettings, icmBudget, icmOutcomes, solveMultiPushFold, splitByCost } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
-import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, generateSpot, GRADES, pickDrillNodes, scoreDecision } from '../src/lib/drill';
+import { dealHand, defaultDrillConfig, DrillConfig, DrillGrade, drillRecord, drillStageSettings, generateSpot, GRADES, pickDrillNodes, scoreDecision } from '../src/lib/drill';
+import { fieldSpot } from '../src/lib/drillField';
+import { levelSpotConfig } from '../src/lib/drillPolicy';
 import { replaySpot, sessionReport } from '../src/lib/drillReport';
 import { tablePlan } from '../src/lib/drillTable';
 import { generateDrillSpot } from '../src/lib/drillSatellite';
@@ -298,6 +300,34 @@ const tieMatrix = shippedTieMatrix();
   }
   ts.sort((a, b) => a - b);
   record({ id: 'drill.spot.9max.icm.pko.bubble.p90', value: ts[Math.floor(0.9 * ts.length)], unit: 'ms', better: 'lower', note: `slowest of 8 seeds ≈ p90 (min ${ts[0].toFixed(0)}, median ${ts[4].toFixed(0)} ms)` });
+  // DRILL-1 B-22: the ICM payoff table of the same 8 seeds split into 3 parts (splitByCost, as the worker's pool with 2
+  // helpers); the largest part timed serially = the payoff phase with the pool, worst seed.
+  let worstPart = 0, worstWhole = 0;
+  for (let s = 100; s < 108; s++) {
+    const g = generateSpot(base, bubble9, rng(s)).game;
+    const lists = icmOutcomes(g);
+    const req = { payouts: g.payouts!, field: g.field, budget: icmBudget(g) };
+    let t0 = performance.now();
+    icmPartEquity({ ...req, lists });
+    worstWhole = Math.max(worstWhole, performance.now() - t0);
+    for (const part of splitByCost(lists, 3)) {
+      t0 = performance.now();
+      icmPartEquity({ ...req, lists: part });
+      worstPart = Math.max(worstPart, performance.now() - t0);
+    }
+  }
+  record({ id: 'drill.payoffs.split3.max', value: worstPart, unit: 'ms', better: 'lower', note: `largest of 3 parts, worst of the 8 p90 seeds (unsplit worst ${worstWhole.toFixed(0)} ms)` });
+  // DRILL-1 B-59: a Cấp 1 realistic-table spot (mid, BTN / SB 10–15bb, field stacks): levelSpotConfig + fieldSpot.
+  let fieldSeed = 1;
+  const gg = sitePreset('gg');
+  record({
+    id: 'drill.generate.field.mid', unit: 'ms', better: 'lower', note: 'levelSpotConfig (Cấp 1) + fieldSpot: field draw, game + ICM field model, candidates',
+    value: timeMs(() => {
+      const rand = rng(fieldSeed++);
+      const c = levelSpotConfig(defaultDrillConfig(gg), 1, gg, rand);
+      return fieldSpot(gg, c, drillStageSettings(gg, c), rand);
+    }, 9, 2),
+  });
 }
 
 // --- T-4 session report: sessionReport over 1,000 decisions (a long session / the DB load cap): totals, 5 breakdowns,

@@ -105,7 +105,9 @@ async function main() {
   const satFirst = [], satNext = [], load1 = [];
   let bigStorageKB = 0;
 
-  for (let run = 0; run < RUNS; run++) {
+  // BENCH_ONLY=drill1: only the DRILL-1 1 s cadence cases (below), for a quick measurement.
+  const only = process.env.BENCH_ONLY;
+  for (let run = 0; run < (only ? 0 : RUNS); run++) {
     load1.push(loadavg()[0]);
     const ctx = await browser.newContext();
     await ctx.addInitScript(INIT);
@@ -265,12 +267,15 @@ async function main() {
       drTimerTbt.push(await tbtSince(page, tt));
       await page.keyboard.press('KeyF');
       await page.waitForSelector('.dr-feedback');
-      await page.getByLabel('Độ khó').selectOption('1');
+      // DRILL-1: under a level the stage / stacks / model are the level's, so the config cases run under Tự chọn.
+      await page.getByLabel('Độ khó').selectOption('custom');
       // B-6 fix (perf F-1): heavy ICM config (9-max PKO bubble, random 5–15bb): first spot, then 4 answers with 3 s on
       // the feedback each; worst Space → next spot (hands 2–3 come from the same solve, hand 4 from the pre-solve).
       await page.locator('.dr-config summary').click();
       await page.getByLabel('Giai đoạn').selectOption('bubble');
       await page.getByLabel('Số ghế').selectOption('9');
+      await page.locator('.dr-config label', { hasText: 'Stack ngẫu nhiên từng ghế' }).locator('input').check();
+      await page.getByLabel('Stack lớn nhất').fill('15');
       const pko = page.locator('.dr-config input[type=checkbox]').nth(2);
       if (!(await pko.isChecked())) await pko.check();
       await page.getByRole('button', { name: 'Áp dụng & chia lại' }).click();
@@ -475,57 +480,154 @@ async function main() {
       await sctx.close();
     }
   }
+
+  // DRILL-1 (B-22 / B-83): the drill at a 1 s answer cadence, fresh context per case. Each hand is answered (F) 1,000 ms
+  // after it is visible and Space is pressed as soon as the feedback shows; wait = Space → the next .dr-spot without
+  // .dr-feedback and without the loading status. 24 hands per case; p90 = 22nd of the 24 sorted waits.
+  const DRILL1_HANDS = 24;
+  const drill1Ctx = async () => {
+    const c = await browser.newContext();
+    await c.addInitScript(INIT);
+    const p = await c.newPage();
+    p.on('pageerror', (e) => console.warn('page error (DRILL-1):', e.message));
+    await p.goto(BASE);
+    await p.locator('nav button', { hasText: 'Trainer' }).first().waitFor();
+    return { c, p };
+  };
+  const spotShown = (p) => p.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback') && !document.querySelector('[role=status]'), null, { timeout: 120000 });
+  /** Tự chọn, Bubble, ICM, 8-max (the default 1,000 runners), open + call, the given stack radio, 5–20bb (dogfood U-9). */
+  const bubbleConfig = async (p, stacks) => {
+    await p.getByLabel('Độ khó').selectOption('custom');
+    if (!(await p.locator('.dr-config').evaluate((el) => el.open))) await p.locator('.dr-config summary').click();
+    await p.getByLabel('Giai đoạn').selectOption('bubble');
+    await p.getByLabel('Mô hình EV').selectOption('icm');
+    await p.getByLabel('Số ghế').selectOption('8');
+    await p.locator('.dr-config label', { hasText: stacks }).locator('input').check();
+    await p.getByLabel('Stack nhỏ nhất').fill('5');
+    await p.getByLabel('Stack lớn nhất').fill('20');
+    for (const n of ['Open shove', 'Gặp shove']) {
+      const box = p.locator('.dr-config label', { hasText: n }).locator('input');
+      if (!(await box.isChecked())) await box.check();
+    }
+  };
+  /** Starts the drill and plays DRILL1_HANDS hands at the 1 s cadence: the waits (ms) and the first-spot time. */
+  const cadence = async (p) => {
+    const t0 = await p.evaluate(() => performance.now());
+    await p.locator('.dr-start').click();
+    await spotShown(p);
+    const first = (await p.evaluate(() => performance.now())) - t0;
+    const waits = [];
+    for (let i = 0; i < DRILL1_HANDS; i++) {
+      await p.waitForTimeout(1000);
+      await p.locator('body').click({ position: { x: 5, y: 5 } });
+      await p.keyboard.press('KeyF');
+      await p.waitForSelector('.dr-feedback');
+      const ti = await p.evaluate(() => performance.now());
+      await p.keyboard.press('Space');
+      await spotShown(p);
+      waits.push((await p.evaluate(() => performance.now())) - ti);
+    }
+    waits.sort((a, b) => a - b);
+    return { first, waits, p90: waits[Math.ceil(0.9 * waits.length) - 1], max: waits[waits.length - 1] };
+  };
+  const show = (id, r) => console.log(`${id}: p90 ${r.p90.toFixed(0)} ms, max ${r.max.toFixed(0)} ms, waits > 500 ms: ${r.waits.filter((w) => w > 500).length}/${r.waits.length}`);
+  const drill1 = {};
+  for (const [id, stacks] of [['icm', 'Stack ngẫu nhiên từng ghế'], ['field', 'Stack thực tế'], ['mid', null]]) {
+    const { c, p } = await drill1Ctx();
+    if (stacks) await bubbleConfig(p, stacks);
+    drill1[id] = await cadence(p);
+    show(`app.drill.next.${id}.1s`, drill1[id]);
+    await c.close();
+  }
+  {
+    // B-83: the satellite case (100 players, bubble, custom ICM) at the 1 s cadence.
+    const { c, p } = await drill1Ctx();
+    await p.locator('button.settings-btn').click();
+    const d = p.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    const fld = (l) => d.locator('label.field', { hasText: l }).locator('input, select, textarea').first();
+    await fld('Loại giải').selectOption('satellite');
+    await fld('Số người chơi').selectOption('100');
+    await fld('Giai đoạn').selectOption('bubble');
+    await d.getByRole('button', { name: 'Lưu', exact: true }).click();
+    await d.waitFor({ state: 'detached' });
+    await p.getByLabel('Độ khó').selectOption('custom');
+    if (!(await p.locator('.dr-config').evaluate((el) => el.open))) await p.locator('.dr-config summary').click();
+    await p.getByLabel('Mô hình EV').selectOption('icm');
+    drill1.sat = await cadence(p);
+    show('app.drill.satellite.next.1s', drill1.sat);
+    await c.close();
+  }
+  // Bắt đầu drill → first hand with the U-9 config, median of 3 fresh contexts.
+  const firstBubble = [];
+  for (let i = 0; i < 3; i++) {
+    const { c, p } = await drill1Ctx();
+    await bubbleConfig(p, 'Stack ngẫu nhiên từng ghế');
+    const t0 = await p.evaluate(() => performance.now());
+    await p.locator('.dr-start').click();
+    await spotShown(p);
+    firstBubble.push((await p.evaluate(() => performance.now())) - t0);
+    await c.close();
+  }
+  console.log(`app.drill.firstSpot.bubble: ${firstBubble.map((x) => x.toFixed(0)).join(', ')} ms`);
   await browser.close();
 
-  record({ id: 'app.firstLoad.tti', value: median(coldLoad), unit: 'ms', better: 'lower', note: 'nav start → header rendered' });
-  record({ id: 'app.firstLoad.tbt', value: median(coldTbt), unit: 'ms', better: 'lower' });
+  // BENCH_ONLY: the main-loop cases did not run (no records for them).
+  const rec = only ? () => {} : record;
+  rec({ id: 'app.firstLoad.tti', value: median(coldLoad), unit: 'ms', better: 'lower', note: 'nav start → header rendered' });
+  rec({ id: 'app.firstLoad.tbt', value: median(coldTbt), unit: 'ms', better: 'lower' });
   for (const t of TABS) {
     const id = tabId(t);
-    record({ id: `app.tab.${id}.tti`, value: median(tabTti[t]), unit: 'ms', better: 'lower', note: 'click → content' });
-    record({ id: `app.tab.${id}.tbt`, value: median(tabTbt[t]), unit: 'ms', better: 'lower' });
+    rec({ id: `app.tab.${id}.tti`, value: median(tabTti[t]), unit: 'ms', better: 'lower', note: 'click → content' });
+    rec({ id: `app.tab.${id}.tbt`, value: median(tabTbt[t]), unit: 'ms', better: 'lower' });
   }
-  record({ id: 'app.worker.startup', value: median(workerStart), unit: 'ms', better: 'lower', note: 'new Worker → first reply' });
-  record({ id: 'app.pushfold.coldSolve', value: median(solveCold), unit: 'ms', better: 'lower', note: 'HU 10bb, incl. matrix chunk' });
-  record({ id: 'app.pushfoldMulti.coldSolve', value: median(multiCold), unit: 'ms', better: 'lower', note: '8-max PKO 10bb, incl. pushfoldMulti chunk' });
-  record({ id: 'app.pushfoldMulti.icm100k.sliderTbt', value: median(sliderTbt), unit: 'ms', better: 'lower', note: 'ICM mode, 100k field: 10 slider ticks' });
-  record({ id: 'app.pushfoldMulti.icm100k.solve', value: median(icmSolveBig), unit: 'ms', better: 'lower', note: 'ICM, 100k field top20, uniform stacks, warm matrix' });
-  record({ id: 'app.tab.Study.tti', value: median(stTti), unit: 'ms', better: 'lower', note: 'StudyTab chunk cold → tab content' });
-  record({ id: 'app.study.firstSolve', value: median(stSolve), unit: 'ms', better: 'lower', note: 'tab click → first grid: default spot (8-max PKO, chipEV 10bb, BTN open), study chunk cold in the worker' });
-  record({ id: 'app.study.firstSolve.tbt', value: median(stTbt), unit: 'ms', better: 'lower' });
-  record({ id: 'app.study.compareIcm', value: median(stCompare), unit: 'ms', better: 'lower', note: 'chipEV ↔ ICM: chipEV cached + one ICM solve (mid stage) → diff grid' });
-  record({ id: 'app.study.compareIcm.tbt', value: median(stCompareTbt), unit: 'ms', better: 'lower' });
-  record({ id: 'app.study.preflop.first', value: median(pfFirst), unit: 'ms', better: 'lower', note: 'Preflop switch → 169-cell grid: BTN RFI 25bb from the shipped grid (file not cached), PreflopStudy + worker preflop chunks cold, matrix warm' });
-  record({ id: 'app.study.preflop.first.tbt', value: median(pfFirstTbt), unit: 'ms', better: 'lower' });
-  record({ id: 'app.study.preflop.switchHero', value: median(pfSwitch), unit: 'ms', better: 'lower', note: 'BB → SB vs the same BTN open (cached sub-game, no solve) → title rendered' });
-  record({ id: 'app.study.preflop.switchStack', value: median(pfStack), unit: 'ms', better: 'lower', note: 'BTN RFI 25 → 40bb after 1 s idle (file prefetched): decode + evaluate in the worker → title rendered' });
-  record({ id: 'app.study.preflop.offGrid', value: median(pfOffGrid), unit: 'ms', better: 'lower', note: '"Giải 27bb", BTN RFI 8-max BB ante: on-demand solve (1a path) → title rendered' });
-  record({ id: 'app.drill.firstSpot', value: median(drFirst), unit: 'ms', better: 'lower', note: 'Bắt đầu drill → first spot: 8-max early chipEV random 5–15bb (generate + solve + report in the worker)' });
-  record({ id: 'app.drill.firstSpot.tbt', value: median(drTbt), unit: 'ms', better: 'lower' });
-  record({ id: 'app.drill.next', value: median(drNext), unit: 'ms', better: 'lower', note: 'Space → next spot after 3 s on the feedback (pre-solved while answering)' });
-  record({ id: 'app.drill.report.open', value: median(drReport), unit: 'ms', better: 'lower', note: 'Báo cáo phiên click → report rendered (SessionReport chunk cold), 1 decision' });
-  record({ id: 'app.drill.timer.tbt', value: median(drTimerTbt), unit: 'ms', better: 'lower', note: 'Cấp 4: total blocking time over 3 s of a 10 s timebank countdown' });
-  record({ id: 'app.drill.timer.outsideMutations', value: Math.max(...drTimerOutside), unit: 'count', better: 'lower', note: 'DOM mutations outside the timer bar during 3 s of countdown (ticks re-render only the bar)' });
-  record({ id: 'app.drill.next.icm', value: median(drNextIcm), unit: 'ms', better: 'lower', note: '9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)' });
-  record({ id: 'app.drill.table.first', value: median(drTableFirst), unit: 'ms', better: 'lower', note: 'Bàn của tôi U-1 (FT 8-max ICM PKO, hero BB): Bắt đầu / Áp dụng → first hand' });
-  record({ id: 'app.drill.table.next', value: median(drTableNext), unit: 'ms', better: 'lower', note: 'Bàn của tôi U-1: worst Space → next of 3 hands after 3 s on the feedback (cached game)' });
-  record({ id: 'app.drill.satellite.first', value: median(satFirst), unit: 'ms', better: 'lower', note: 'satellite 100 players, bubble, custom ICM, Bàn ngẫu nhiên: Bắt đầu drill → first spot (cold solve); informational' });
-  record({ id: 'app.drill.satellite.next', value: median(satNext), unit: 'ms', better: 'lower', note: 'same: worst Space → next of 6 hands, 3 s on each feedback (B-58 perf F-7)' });
-  record({ id: 'host.loadavg.app', value: median(load1), unit: 'load', better: 'lower', note: `1-min load average at each run start, median of ${RUNS} (min ${Math.min(...load1).toFixed(2)}, max ${Math.max(...load1).toFixed(2)}); informational` });
-  record({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
-  record({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
-  record({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });
-  record({ id: 'app.nashChart.switch.tbt', value: median(ncSwitchTbt), unit: 'ms', better: 'lower', note: '7 opener switches' });
-  record({ id: 'app.nashChart.hover.max', value: median(ncHoverMax), unit: 'ms', better: 'lower', note: 'worst of 169 hovers, event → re-render committed' });
-  record({ id: 'app.nashChart.hover.tbt', value: median(ncHoverTbt), unit: 'ms', better: 'lower', note: 'hover sweep over 169 cells' });
-  record({ id: 'app.nashChart.onDemand.6max', value: median(ncDemand), unit: 'ms', better: 'lower', note: '6-max BB ante 0.5bb (not shipped), 39 solves in the chart worker pool (cold workers)' });
-  record({ id: 'app.nashChart.onDemand.6max.tbt', value: median(ncDemandTbt), unit: 'ms', better: 'lower' });
-  record({ id: 'app.settings.drawerOpen', value: median(drawerOpen), unit: 'ms', better: 'lower' });
-  record({ id: 'app.settings.type100k.tbt', value: median(keyTbt), unit: 'ms', better: 'lower', note: '6 keystrokes, top20' });
-  record({ id: 'app.settings.storage100k', value: bigStorageKB, unit: 'KB', better: 'lower', note: 'localStorage value' });
-  record({ id: 'app.firstLoad.tti.saved100k', value: median(bigLoad), unit: 'ms', better: 'lower', note: 'reload with 100k-field settings saved' });
-  record({ id: 'app.icm.result.field100k', value: median(icmBig), unit: 'ms', better: 'lower', note: 'ICM tab click → bubble-factor heatmap, 100k field top20 (cold worker)' });
-  record({ id: 'app.icm.result.field100k.tbt', value: median(icmBigTbt), unit: 'ms', better: 'lower' });
+  rec({ id: 'app.worker.startup', value: median(workerStart), unit: 'ms', better: 'lower', note: 'new Worker → first reply' });
+  rec({ id: 'app.pushfold.coldSolve', value: median(solveCold), unit: 'ms', better: 'lower', note: 'HU 10bb, incl. matrix chunk' });
+  rec({ id: 'app.pushfoldMulti.coldSolve', value: median(multiCold), unit: 'ms', better: 'lower', note: '8-max PKO 10bb, incl. pushfoldMulti chunk' });
+  rec({ id: 'app.pushfoldMulti.icm100k.sliderTbt', value: median(sliderTbt), unit: 'ms', better: 'lower', note: 'ICM mode, 100k field: 10 slider ticks' });
+  rec({ id: 'app.pushfoldMulti.icm100k.solve', value: median(icmSolveBig), unit: 'ms', better: 'lower', note: 'ICM, 100k field top20, uniform stacks, warm matrix' });
+  rec({ id: 'app.tab.Study.tti', value: median(stTti), unit: 'ms', better: 'lower', note: 'StudyTab chunk cold → tab content' });
+  rec({ id: 'app.study.firstSolve', value: median(stSolve), unit: 'ms', better: 'lower', note: 'tab click → first grid: default spot (8-max PKO, chipEV 10bb, BTN open), study chunk cold in the worker' });
+  rec({ id: 'app.study.firstSolve.tbt', value: median(stTbt), unit: 'ms', better: 'lower' });
+  rec({ id: 'app.study.compareIcm', value: median(stCompare), unit: 'ms', better: 'lower', note: 'chipEV ↔ ICM: chipEV cached + one ICM solve (mid stage) → diff grid' });
+  rec({ id: 'app.study.compareIcm.tbt', value: median(stCompareTbt), unit: 'ms', better: 'lower' });
+  rec({ id: 'app.study.preflop.first', value: median(pfFirst), unit: 'ms', better: 'lower', note: 'Preflop switch → 169-cell grid: BTN RFI 25bb from the shipped grid (file not cached), PreflopStudy + worker preflop chunks cold, matrix warm' });
+  rec({ id: 'app.study.preflop.first.tbt', value: median(pfFirstTbt), unit: 'ms', better: 'lower' });
+  rec({ id: 'app.study.preflop.switchHero', value: median(pfSwitch), unit: 'ms', better: 'lower', note: 'BB → SB vs the same BTN open (cached sub-game, no solve) → title rendered' });
+  rec({ id: 'app.study.preflop.switchStack', value: median(pfStack), unit: 'ms', better: 'lower', note: 'BTN RFI 25 → 40bb after 1 s idle (file prefetched): decode + evaluate in the worker → title rendered' });
+  rec({ id: 'app.study.preflop.offGrid', value: median(pfOffGrid), unit: 'ms', better: 'lower', note: '"Giải 27bb", BTN RFI 8-max BB ante: on-demand solve (1a path) → title rendered' });
+  rec({ id: 'app.drill.firstSpot', value: median(drFirst), unit: 'ms', better: 'lower', note: 'Bắt đầu drill → first spot: default Cấp 1 since DRILL-1 = mid stage ICM, BTN / SB opens, field stacks (generate + solve + report in the worker, ICM payoff pool)' });
+  rec({ id: 'app.drill.firstSpot.tbt', value: median(drTbt), unit: 'ms', better: 'lower' });
+  rec({ id: 'app.drill.next', value: median(drNext), unit: 'ms', better: 'lower', note: 'Space → next spot after 3 s on the feedback (pre-solved while answering)' });
+  rec({ id: 'app.drill.report.open', value: median(drReport), unit: 'ms', better: 'lower', note: 'Báo cáo phiên click → report rendered (SessionReport chunk cold), 1 decision' });
+  rec({ id: 'app.drill.timer.tbt', value: median(drTimerTbt), unit: 'ms', better: 'lower', note: 'Cấp 4: total blocking time over 3 s of a 10 s timebank countdown' });
+  rec({ id: 'app.drill.timer.outsideMutations', value: Math.max(...drTimerOutside), unit: 'count', better: 'lower', note: 'DOM mutations outside the timer bar during 3 s of countdown (ticks re-render only the bar)' });
+  rec({ id: 'app.drill.next.icm', value: median(drNextIcm), unit: 'ms', better: 'lower', note: '9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)' });
+  rec({ id: 'app.drill.table.first', value: median(drTableFirst), unit: 'ms', better: 'lower', note: 'Bàn của tôi U-1 (FT 8-max ICM PKO, hero BB): Bắt đầu / Áp dụng → first hand' });
+  rec({ id: 'app.drill.table.next', value: median(drTableNext), unit: 'ms', better: 'lower', note: 'Bàn của tôi U-1: worst Space → next of 3 hands after 3 s on the feedback (cached game)' });
+  rec({ id: 'app.drill.satellite.first', value: median(satFirst), unit: 'ms', better: 'lower', note: 'satellite 100 players, bubble, custom ICM, Bàn ngẫu nhiên: Bắt đầu drill → first spot (cold solve); informational' });
+  rec({ id: 'app.drill.satellite.next', value: median(satNext), unit: 'ms', better: 'lower', note: 'same: worst Space → next of 6 hands, 3 s on each feedback (B-58 perf F-7)' });
+  rec({ id: 'host.loadavg.app', value: median(load1), unit: 'load', better: 'lower', note: `1-min load average at each run start, median of ${RUNS} (min ${Math.min(...load1).toFixed(2)}, max ${Math.max(...load1).toFixed(2)}); informational` });
+  rec({ id: 'app.nashChart.open', value: median(ncOpen), unit: 'ms', better: 'lower', note: '8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells' });
+  rec({ id: 'app.nashChart.open.tbt', value: median(ncOpenTbt), unit: 'ms', better: 'lower' });
+  rec({ id: 'app.nashChart.switch', value: median(ncSwitch), unit: 'ms', better: 'lower', note: 'opener button click → grid re-rendered (median of 7)' });
+  rec({ id: 'app.nashChart.switch.tbt', value: median(ncSwitchTbt), unit: 'ms', better: 'lower', note: '7 opener switches' });
+  rec({ id: 'app.nashChart.hover.max', value: median(ncHoverMax), unit: 'ms', better: 'lower', note: 'worst of 169 hovers, event → re-render committed' });
+  rec({ id: 'app.nashChart.hover.tbt', value: median(ncHoverTbt), unit: 'ms', better: 'lower', note: 'hover sweep over 169 cells' });
+  rec({ id: 'app.nashChart.onDemand.6max', value: median(ncDemand), unit: 'ms', better: 'lower', note: '6-max BB ante 0.5bb (not shipped), 39 solves in the chart worker pool (cold workers)' });
+  rec({ id: 'app.nashChart.onDemand.6max.tbt', value: median(ncDemandTbt), unit: 'ms', better: 'lower' });
+  rec({ id: 'app.settings.drawerOpen', value: median(drawerOpen), unit: 'ms', better: 'lower' });
+  rec({ id: 'app.settings.type100k.tbt', value: median(keyTbt), unit: 'ms', better: 'lower', note: '6 keystrokes, top20' });
+  rec({ id: 'app.settings.storage100k', value: bigStorageKB, unit: 'KB', better: 'lower', note: 'localStorage value' });
+  rec({ id: 'app.firstLoad.tti.saved100k', value: median(bigLoad), unit: 'ms', better: 'lower', note: 'reload with 100k-field settings saved' });
+  rec({ id: 'app.icm.result.field100k', value: median(icmBig), unit: 'ms', better: 'lower', note: 'ICM tab click → bubble-factor heatmap, 100k field top20 (cold worker)' });
+  rec({ id: 'app.icm.result.field100k.tbt', value: median(icmBigTbt), unit: 'ms', better: 'lower' });
 
+  record({ id: 'app.drill.next.icm.1s.p90', value: drill1.icm.p90, unit: 'ms', better: 'lower', note: 'U-9: Tự chọn, bubble, ICM, open + call, 8-max, 1,000 runners, random stacks 5–20bb; answer 1 s after the hand shows, Space at once; p90 of 24 waits' });
+  record({ id: 'app.drill.next.icm.1s.max', value: drill1.icm.max, unit: 'ms', better: 'lower', note: 'same: worst of the 24 waits' });
+  record({ id: 'app.drill.next.field.1s.p90', value: drill1.field.p90, unit: 'ms', better: 'lower', note: 'same config with Stack thực tế (field stacks)' });
+  record({ id: 'app.drill.next.mid.1s.p90', value: drill1.mid.p90, unit: 'ms', better: 'lower', note: 'default Cấp 1 (mid, BTN / SB opens, 2 nodes per solve), 1 s cadence' });
+  record({ id: 'app.drill.satellite.next.1s.p90', value: drill1.sat.p90, unit: 'ms', better: 'lower', note: 'satellite 100 players bubble, custom ICM, 1 s cadence (B-83)' });
+  record({ id: 'app.drill.firstSpot.bubble', value: median(firstBubble), unit: 'ms', better: 'lower', note: 'Bắt đầu drill → first hand, U-9 config, median of 3 fresh contexts' });
   mkdirSync(join(ROOT, 'bench/results'), { recursive: true });
   writeFileSync(join(ROOT, 'bench/results/app.json'), JSON.stringify(results, null, 2));
 }
