@@ -183,7 +183,6 @@ describe('AC 9–12: records and replays', () => {
     expect(it0).not.toBeNull();
     expect(it0.spot.game).toEqual(spot.game);
     expect(it0.changed).toBe(false);
-    expect(it0.cache).toBe(true);
     expect(it0.spot.table).toEqual(spot.table);
     expect(it0.spot.settings.heroSeat).toBe(4);
     expect(it0.spot.settings.buttonSeat).toBe(2);

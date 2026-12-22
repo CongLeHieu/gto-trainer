@@ -6,8 +6,9 @@ import type { MultiGame, MultiPushFoldResult, TieEquityMatrix } from './pushfold
 import type { StudyNode, StudyReport } from './study';
 import type { PreflopGame } from './preflop';
 import { getMatrix, getTieMatrix } from './matrices';
-import { lazy, lru } from './lru';
+import { lazy } from './lru';
 import { cancellableQueue } from './serial';
+import { cachedSolve, solveCache, Tier } from './solveCache';
 
 /**
  * `cores`: the page's navigator.hardwareConcurrency (compute.ts), the size of the ICM payoff pool (icmPool.ts; the page
@@ -20,7 +21,7 @@ export type WorkerRequest = { cores?: number } & (
   | { id: number; kind: 'pushfoldMulti'; game: MultiGame }
   | { id: number; kind: 'study'; games: MultiGame[]; node: StudyNode }
   /** `urgent`: the user waits for this hand: the sub-game is sized for the first node only (drillSolvePlan). */
-  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; cache: boolean; skipDegenerate?: boolean; urgent?: boolean }
+  | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean }
   | { id: number; kind: 'preflop'; game: PreflopGame; opener: number });
 /** Cooperative cancel of a queued or running solve request (workerClient.ts RequestOptions.coop). */
 type CancelMessage = { kind: 'cancel'; target: number };
@@ -45,11 +46,12 @@ export type { PreflopSolution } from './preflopService';
 // same, the next solve is slower). Nash charts are computed by their own worker pool (chartPool.ts), never here (QA B-4 F-1).
 const solved = new Map<string, PushFoldSolution>(); // key: `${stack}|${iterations}`
 /**
- * Multiway solutions by game (gameKey: payouts hashed), least recently used first: Push/Fold tab solves and Study solves
- * (with action EVs, tighter target). One entry serves both tabs when it covers the request (QA B-5 F-5). Study node
- * reports read a per-solve cache of bubble factors / chip values (study.ts).
+ * Multiway solutions by game (gameKey: payouts hashed), two LRU tiers (solveCache.ts, DRILL-2 B-25): Push/Fold tab and
+ * Study solves (with action EVs, tighter target) in main; drill solves in probation until their game is used again.
+ * One entry serves both tabs when it covers the request (QA B-5 F-5). Study node reports read a per-solve cache of
+ * bubble factors / chip values (study.ts).
  */
-const multiSolved = lru<string, { res: MultiPushFoldResult; ms: number }>(24);
+const multiSolved = solveCache<{ res: MultiPushFoldResult; ms: number }>({ main: 24, probation: 16 });
 /**
  * Preflop Study requests (own chunk, preflopService.ts): the LRU of sub-games (canonical key, ≈ 0.3 MB each), the
  * shipped grid files (fetched from /preflop/<contentId>/ and prefetched per family unless Save-Data) and on-demand solves.
@@ -64,8 +66,8 @@ const getPreflop = lazy(() => Promise.all([import('./preflopService'), getTieMat
 
 interface SolveNeed {
   evs: boolean; target: number; maxIterations?: number; onProgress: (done: number, total: number) => void;
-  /** false: do not store the solve (drill spots with random stacks never repeat; QA B-6 F-3). Default true. */
-  cache?: boolean;
+  /** Cache tier of the solve (solveCache.ts): main for Study / Push/Fold, probation for the drill. */
+  tier: Tier;
   /** The page's logical cores (ICM payoff pool size). */
   cores?: number;
   /** Sub-game solve from this opener (drill requests, drillSolvePlan); default 0 = full solve. */
@@ -74,34 +76,21 @@ interface SolveNeed {
   check?: () => void;
 }
 
-/**
- * The game's solve from the cache when it covers the need — action EVs when needed, the openers from need.fromSeat
- * (a cached sub-game solve never serves a fuller request), and every opening seat within the
- * request's own target (or the same target: a capped solve would only repeat itself) — else a new solve, cached.
- * A tighter solve reused for a looser target is reported against that target (the Push/Fold tab shows its target).
- */
+/** The game's solve, from the cache when it covers the need (solveCache.ts cachedSolve), else a new solve, cached. */
 async function multiSolve(m: TieEquityMatrix, game: MultiGame, need: SolveNeed) {
-  const { solveMultiPushFold, gameKey, cachedSolveFrom } = await import('./pushfoldMulti');
-  const key = gameKey(game);
-  const hit = multiSolved.get(key);
-  if (hit && (hit.res.evs || !need.evs) && hit.res.fromSeat <= (need.fromSeat ?? 0)) {
-    if (hit.res.target === need.target) return { ...hit, cached: true };
-    if (hit.res.exploitabilityBySeat.every((x) => x <= need.target)) return { res: { ...hit.res, target: need.target, converged: true }, ms: hit.ms, cached: true };
-  }
-  const t0 = performance.now();
-  const fromSeat = cachedSolveFrom(need.fromSeat, hit?.res.fromSeat, need.cache !== false);
-  // Big ICM games: the payoff table is computed in parallel by the ICM helper pool (DRILL-1 B-22; same values, so the
-  // same solve). Its module is loaded only for ICM games.
+  const { solveMultiPushFold, gameKey } = await import('./pushfoldMulti');
   const check = need.check ?? (() => {});
   const isCancelled = () => { try { check(); return false; } catch { return true; } };
-  const icm = game.mode === 'icm' ? await (await import('./icmPool')).icmTable(game, need.cores, fromSeat, isCancelled) : null;
-  check();
-  const res = solveMultiPushFold(m, game, { ...need, fromSeat, ...(icm ? { icm } : {}) });
-  const entry = { res, ms: performance.now() - t0 };
+  const out = await cachedSolve(multiSolved, gameKey(game), need, async (fromSeat) => {
+    // Big ICM games: the payoff table is built in this worker's own loop and the ICM helper pool (DRILL-1 B-22; same
+    // values, so the same solve), cancellable between lists. Its module is loaded only for ICM games.
+    const icm = game.mode === 'icm' ? await (await import('./icmPool')).icmTable(game, need.cores, fromSeat, isCancelled) : null;
+    check();
+    return solveMultiPushFold(m, game, { ...need, fromSeat, ...(icm ? { icm } : {}) });
+  });
   // Stored even when the request was cancelled meanwhile (CFR cannot be interrupted): the solve is kept for the cache.
-  if (need.cache !== false) multiSolved.set(key, entry);
   check();
-  return { ...entry, cached: false };
+  return out;
 }
 
 // Solve requests run one at a time, in order (QA DRILL-1 R-1: icmTable yields to the event loop, so a drill
@@ -124,20 +113,26 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
   if (msg.kind === 'icm') return (await import('./icm')).icmReport(msg); // own chunk: only loaded by the ICM tab
   if (msg.kind === 'pushfoldMulti') {
     const [{ DEFAULT_TARGET }, { m, samplesPerPair }] = await Promise.all([import('./pushfoldMulti'), getTieMatrix()]);
-    const { res, ms, cached } = await multiSolve(m, msg.game, { evs: false, target: DEFAULT_TARGET, onProgress, cores: msg.cores, check });
+    const { res, ms, cached } = await multiSolve(m, msg.game, { evs: false, target: DEFAULT_TARGET, onProgress, cores: msg.cores, tier: 'main', check });
     const { evs: _evs, ...result } = res; // a Study solve's EVs stay in the worker
     return { ...result, samplesPerPair, ms, cached } satisfies MultiPushFoldSolution;
   }
-  if (msg.kind === 'study') {
-    const [{ studyReports, STUDY_SOLVE }, { m }] = await Promise.all([import('./study'), getTieMatrix()]);
-    return await studyReports(m, msg.games, msg.node, (game, p) => multiSolve(m, game, { ...STUDY_SOLVE, onProgress: p, cores: msg.cores, check }), onProgress) satisfies StudySolution;
-  }
-  if (msg.kind === 'drill') {
-    // Same solve (cache, options) as the Study view: a drill spot studied later is a cache hit, and vice versa.
-    // Random-stack spots skip the cache (msg.cache false): they never repeat and would evict Study / Push/Fold solves.
-    // Only the sub-game the drilled nodes need is solved (drillSolvePlan, DRILL-1: exact for those nodes).
-    const [{ drillReports, STUDY_SOLVE }, { m }] = await Promise.all([import('./study'), getTieMatrix()]);
-    return await drillReports(m, msg, (fromSeat) => multiSolve(m, msg.game, { ...STUDY_SOLVE, onProgress, cache: msg.cache, cores: msg.cores, fromSeat, check })) satisfies DrillSolution;
+  if (msg.kind === 'study' || msg.kind === 'drill') {
+    // One path (DRILL-2): same solve options and cache, so a drill spot studied later is a cache hit, and vice versa.
+    // A drill solves only the sub-game its nodes need the first time its game is seen (drillSolvePlan, DRILL-1: exact
+    // for those nodes); its solves go to the probation tier.
+    const [{ reportsFor, STUDY_SOLVE }, { m }] = await Promise.all([import('./study'), getTieMatrix()]);
+    const study = msg.kind === 'study';
+    const games = study ? msg.games : [msg.game];
+    const tier: Tier = study ? 'main' : 'probation';
+    const n = games[0]?.stacks.length ?? 0;
+    const result: StudySolution = [];
+    for (const [i, game] of games.entries()) {
+      // Study: progress over all games; a drill passes the solver's own (sub-game) progress.
+      const p = study ? (done: number) => onProgress(i * n + done, games.length * n) : onProgress;
+      result.push(...await reportsFor(m, game, study ? [msg.node] : msg.nodes, study ? null : msg, (fromSeat) => multiSolve(m, game, { ...STUDY_SOLVE, onProgress: p, cores: msg.cores, fromSeat, tier, check })));
+    }
+    return result satisfies DrillSolution;
   }
   // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).
   if (msg.kind === 'preflop') return (await getPreflop()).get(msg.game, msg.opener, onProgress);

@@ -199,7 +199,7 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     // Satellite scenario (B-60): its tables are built around a decision, so degenerate nodes are skipped. While the user
     // waits (`urgent`), the worker solves only the first candidate's sub-game; the other hands are the nodes it covers.
     const rs = (await solve<DrillSolution>(job, {
-      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: cfg.stacks === 'equal', urgent: waiting,
+      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), urgent: waiting,
       ...(spot.sat === undefined ? {} : { skipDegenerate: true }),
     }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r));
     if (g === gen) { yieldSum += rs.length; yieldN++; }
@@ -224,7 +224,7 @@ async function prepareTable(a: Active, g: number, signal: AbortSignal, job: Job)
     if (config.rotate) a.turn = turn + 1;
     expectHands(job, handsPerSolve(spot.game.mode));
     const rs = await solve<DrillSolution>(job, {
-      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), cache: true, skipDegenerate: true,
+      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), skipDegenerate: true,
     }, { signal, onProgress: progressOf(g, job) });
     if (rs.length) return rs.map((r) => solved(spot, r));
   }
@@ -253,7 +253,7 @@ export function show(s: Solved): Prepared {
 }
 
 /**
- * The next solved spot(s): the next game of the replay run while it has items (one uncached `drill` request for all of
+ * The next solved spot(s): the next game of the replay run while it has items (one `drill` request for all of
  * the game's items; items without a real decision are skipped), else a new spot (prepare).
  */
 async function produce(a: Active, g: number, signal: AbortSignal, job: Job): Promise<Solved[]> {
@@ -264,7 +264,7 @@ async function produce(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     if (!group.length) continue;
     expectHands(job, group.length);
     const rs = await solve<DrillSolution>(job, {
-      kind: 'drill', game: group[0].spot.game, nodes: group.map((it) => it.spot.candidates[0]), count: group.length, cache: group[0].cache,
+      kind: 'drill', game: group[0].spot.game, nodes: group.map((it) => it.spot.candidates[0]), count: group.length,
     }, { signal, onProgress: progressOf(g, job) });
     if (g !== gen) throw abortError();
     const out: Solved[] = [];

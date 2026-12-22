@@ -202,7 +202,11 @@ export interface StudyReport {
   responders: { pos: number; range: number[] }[];
   /** Payoff units per bb at this table (1 in chipEV). */
   chipValue: number;
-  /** Probability that the action reaches this node (before the hero's cards are known). */
+  /**
+   * Probability that the action reaches this node (before the hero's cards are known). NaN in a report of a sub-game
+   * solve (fromSeat > 0, the drill): its earlier seats are fixed to fold, so their reach is not the equilibrium's
+   * (QA DRILL-1 R-6). `rare` uses `nodeReach`, which is exact.
+   */
   reach: number;
   /**
    * Call node: probability that the opener shoves and everyone in between folds, given that the action folded to the
@@ -282,35 +286,20 @@ export function pickDrillNodes<R extends Pick<StudyReport, 'rare' | 'forced'> & 
 type WorkerSolve = Promise<{ res: MultiPushFoldResult; ms: number; cached: boolean }>;
 
 /**
- * The worker's `study` request (here, not in worker.ts: perf DRILL-1 F-4): the node's report per game, solved in order
- * by `solve` (progress over all games: `progress(done, total)`), with each solve's time / cache flag.
+ * The reports of one game for the worker's `study` and `drill` requests (one path, DRILL-2; here, not in worker.ts:
+ * perf DRILL-1 F-4), with the solve's time / cache flag, solved through `solve(fromSeat)` (the worker's cached
+ * multiSolve). `pick` null (Study): every node, full solve. A drill (`pick`): only the sub-game the drilled nodes need
+ * (drillSolvePlan; `urgent`: the first node's only, the user waits), then the first `count` nodes with a real decision
+ * (pickDrillNodes).
  */
-export async function studyReports(
-  m: TieEquityMatrix, games: MultiGame[], node: StudyNode, solve: (g: MultiGame, onProgress: (done: number) => void) => WorkerSolve,
-  progress: (done: number, total: number) => void,
+export async function reportsFor(
+  m: TieEquityMatrix, game: MultiGame, nodes: StudyNode[],
+  pick: { count: number; skipDegenerate?: boolean; urgent?: boolean } | null, solve: (fromSeat: number) => WorkerSolve,
 ): Promise<(StudyReport & { ms: number; cached: boolean })[]> {
-  const n = games[0]?.stacks.length ?? 0;
-  const out: (StudyReport & { ms: number; cached: boolean })[] = [];
-  for (const [i, game] of games.entries()) {
-    const { res, ms, cached } = await solve(game, (done) => progress(i * n + done, games.length * n));
-    out.push({ ...studyReport(m, game, res, node), ms, cached });
-  }
-  return out;
-}
-
-/**
- * The worker's `drill` request (here, not in worker.ts: perf DRILL-1 F-4, the study chunk is loaded by that request
- * anyway): solves only the sub-game the drilled nodes need (drillSolvePlan; `urgent`: the first node's only, the user
- * waits) through `solve(fromSeat)` (the worker's cached multiSolve), then the reports of the first `count` nodes with a
- * real decision (pickDrillNodes), with the solve's time / cache flag.
- */
-export async function drillReports(
-  m: TieEquityMatrix, req: { game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean },
-  solve: (fromSeat: number) => WorkerSolve,
-): Promise<(StudyReport & { ms: number; cached: boolean })[]> {
-  const plan = drillSolvePlan(req.nodes, req.urgent ? 1 : req.count);
+  const plan = pick ? drillSolvePlan(nodes, pick.urgent ? 1 : pick.count) : { fromSeat: 0, nodes };
   const { res, ms, cached } = await solve(plan.fromSeat);
-  return pickDrillNodes(plan.nodes, (node) => studyReport(m, req.game, res, node), req.count, req.skipDegenerate).map((r) => ({ ...r, ms, cached }));
+  const report = (node: StudyNode) => studyReport(m, game, res, node);
+  return (pick ? pickDrillNodes(plan.nodes, report, pick.count, pick.skipDegenerate) : plan.nodes.map(report)).map((r) => ({ ...r, ms, cached }));
 }
 
 // Hand vs range helpers: lib/chips.ts (the preflop worker path uses them without this module); re-exported.
@@ -461,7 +450,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
   return {
     node, mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
     band, shown: freq.map((f, h) => bandFreq(band[h], f)), equity, pCalled, villain: villainRange ? k : null, villainRange, responders,
-    chipValue, reach: res.reach[k] * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
+    chipValue, reach: res.fromSeat > 0 ? NaN : res.reach[k] * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
     exploitability: expl, converged: expl <= res.target, iterations: res.iterations[k], icmApprox: res.icmApprox,
     bf: confrontationBfs(g, node, extras.bf),
   };
