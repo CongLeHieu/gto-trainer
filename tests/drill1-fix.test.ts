@@ -6,8 +6,8 @@ import { defaultDrillConfig, DrillConfig, drillStageSettings, modeLabel } from '
 import { fieldSpot } from '../src/lib/drillField';
 import { LEVEL_POLICY } from '../src/lib/drillLevel';
 import { levelSpotConfig } from '../src/lib/drillPolicy';
-import { cachedSolveFrom } from '../src/lib/pushfoldMulti';
 import { serialQueue } from '../src/lib/serial';
+import { cachedSolve, solveCache } from '../src/lib/solveCache';
 import { sitePreset, withEventType } from '../src/lib/tournament';
 
 const gg = sitePreset('gg');
@@ -37,13 +37,18 @@ describe('QA DRILL-1 R-1: the worker runs solve requests one at a time (serialQu
 });
 
 describe('QA DRILL-1 R-2: a cached sub-game solve never evicts a fuller solve', () => {
-  it('cachedSolveFrom', () => {
-    expect(cachedSolveFrom(4, 0, true)).toBe(0); // the cached full solve stays covered
-    expect(cachedSolveFrom(4, 2, true)).toBe(2);
-    expect(cachedSolveFrom(1, 3, true)).toBe(1); // a lower opener: solves from there (a superset of the entry)
-    expect(cachedSolveFrom(4, undefined, true)).toBe(4); // nothing cached
-    expect(cachedSolveFrom(4, 0, false)).toBe(4); // not stored: only what the request needs
-    expect(cachedSolveFrom(undefined, 2, true)).toBe(0);
+  // DRILL-2: cachedSolveFrom is gone; a game already cached is solved in full (solveCache.ts cachedSolve).
+  const entry = (fromSeat: number) => ({ res: { evs: true, fromSeat, target: 1, exploitabilityBySeat: [0] }, ms: 1 });
+  it('cachedSolve: a full entry serves a sub-game request; a request over a cached game solves from 0', async () => {
+    const c = solveCache<ReturnType<typeof entry>>({ main: 4, probation: 4 });
+    const from: (number | undefined)[] = [];
+    const solve = async (f: number | undefined) => { from.push(f); return entry(f ?? 0).res; };
+    c.set('full', entry(0), 'main');
+    expect((await cachedSolve(c, 'full', { evs: true, target: 1, fromSeat: 4, tier: 'probation' }, solve)).cached).toBe(true);
+    await cachedSolve(c, 'new', { evs: true, target: 1, fromSeat: 4, tier: 'probation' }, solve); // nothing cached: 4
+    await cachedSolve(c, 'new', { evs: true, target: 1, fromSeat: 5, tier: 'probation' }, solve); // known game: 0
+    expect(from).toEqual([4, 0]);
+    expect((await cachedSolve(c, 'new', { evs: true, target: 1, fromSeat: 1, tier: 'probation' }, solve)).cached).toBe(true);
   });
 });
 

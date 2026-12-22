@@ -5,6 +5,7 @@
 // then it is terminated. The chart is the same as a sequential build (same solves).
 import { CHART_GRID, chartFromSolves, ChartSetup, NashChart } from './nashChart';
 import type { ChartStackRequest, ChartStackResponse } from './chartWorker';
+import { idleTimer } from './serial';
 import { createWorkerClient, RequestOptions, toError, WorkerClient } from './workerClient';
 
 /** Chart workers: 2..4, one core left for the page and the interactive worker. */
@@ -16,21 +17,16 @@ const POOL_IDLE_MS = 30_000;
 
 type ChartClient = WorkerClient<ChartStackRequest, ChartStackResponse>;
 let pool: ChartClient[] | null = null;
-let idleTimer: ReturnType<typeof setTimeout> | undefined;
-/** Charts being computed (the idle timer only runs when none is). */
-let active = 0;
-
 const stopPool = (reason?: unknown) => {
-  clearTimeout(idleTimer);
   pool?.forEach((c) => c.terminate(reason));
   pool = null;
 };
+/** Stops the pool POOL_IDLE_MS after the last chart (the timer only runs while no chart is computed). */
+const idle = idleTimer(POOL_IDLE_MS, () => stopPool());
 
-const getPool = (): ChartClient[] => {
-  clearTimeout(idleTimer);
-  return (pool ??= Array.from({ length: chartPoolSize() }, () =>
+const getPool = (): ChartClient[] =>
+  (pool ??= Array.from({ length: chartPoolSize() }, () =>
     createWorkerClient<ChartStackRequest, ChartStackResponse>(() => new Worker(new URL('./chartWorker.ts', import.meta.url), { type: 'module' }))));
-};
 
 /**
  * Computes a setup's chart over CHART_GRID in the chart worker pool. `onProgress` after each solved stack; aborting
@@ -49,7 +45,7 @@ export async function computeChart(setup: ChartSetup, { onProgress, signal }: Re
       onProgress?.(++done, grid.length);
     }
   };
-  active++;
+  idle.start();
   try {
     await Promise.all(getPool().map(feed));
   } catch (e) {
@@ -58,7 +54,7 @@ export async function computeChart(setup: ChartSetup, { onProgress, signal }: Re
     stopPool(err);
     throw err;
   } finally {
-    if (--active === 0 && pool) idleTimer = setTimeout(stopPool, POOL_IDLE_MS);
+    idle.end();
   }
   return chartFromSolves(setup, grid, solves);
 }
