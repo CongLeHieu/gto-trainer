@@ -9,7 +9,7 @@ import { drillStageNote, drillStageOf, DRILL_STAGES } from '../src/lib/drill';
 import { STAGES } from '../src/lib/tournament';
 import { PF_COLORS } from '../src/components/display';
 
-vi.mock('../src/lib/db', () => ({ supabase: {} }));
+vi.mock('../src/lib/db', () => ({ supabaseConfigured: true, getSupabase: async () => ({}), authLoadState: { get: () => ({ startup: 'idle', failures: 0 }), subscribe: () => () => {} } }));
 
 const ROOT = join(__dirname, '..');
 const css = readFileSync(join(ROOT, 'src/styles.css'), 'utf8');

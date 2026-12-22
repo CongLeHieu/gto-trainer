@@ -1,7 +1,20 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { shouldLoadAuthAtStartup } from './lib/authBoot';
+import { restoreSession, supabaseConfigured } from './lib/db';
 import './styles.css';
+
+// B-66a: supabase-js is a lazy chunk. A returning signed-in user (stored session key) or a sign-in link redirect (auth
+// params in the URL, read by supabase-js before anything else touches the URL) loads it now, before the first render;
+// everyone else loads it on demand (sign-in UI, data calls), so anonymous first paint never downloads it. Meanwhile the
+// header shows "Đang khôi phục phiên…" (or the load error with "Thử lại"). index.html preloads the chunk in this case
+// (vite.config.ts authPreload, QA B-66a perf F-1).
+if (supabaseConfigured && shouldLoadAuthAtStartup(storageKeys(), location.href)) restoreSession();
+
+function storageKeys(): string[] {
+  try { return Object.keys(localStorage); } catch { return []; }
+}
 
 // Vercel exposes VITE_VERCEL_ENV at build time on Vercel only; elsewhere the insights chunk is never loaded.
 const VercelInsights = import.meta.env.PROD && import.meta.env.VITE_VERCEL_ENV ? React.lazy(() => import('./components/VercelInsights')) : null;
