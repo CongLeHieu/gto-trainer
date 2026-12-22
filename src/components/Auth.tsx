@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { flushSync } from 'react-dom';
-import { supabase } from '../lib/db';
+import { getSupabase, onSupabaseReady, SUPABASE_LOAD_MSG, SupabaseLoadError, supabaseConfigured } from '../lib/db';
 import { useSettingsDialogOpen } from './TournamentSettings';
 import { flushBeginner } from './beginner';
 import { useDismiss } from './useDismiss';
@@ -9,11 +9,16 @@ import { useDismiss } from './useDismiss';
 export function useUser() {
   const [user, setUser] = useState<User | null>(null);
   useEffect(() => {
-    if (!supabase) return;
-    // supabase-js v2 emits INITIAL_SESSION first, so this single listener is the only source of truth
-    // (a separate getUser() call could resolve late and overwrite a newer SIGNED_OUT state).
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
-    return () => data.subscription.unsubscribe();
+    // The client is a lazy chunk (B-66a): the listener attaches whenever it loads (at startup for a stored session or an
+    // auth callback URL, see main.tsx; else when the sign-in UI is used). supabase-js v2 emits INITIAL_SESSION first, so
+    // this single listener is the only source of truth (a separate getUser() call could resolve late and overwrite a
+    // newer SIGNED_OUT state).
+    let unsubscribe: (() => void) | undefined;
+    const stop = onSupabaseReady((c) => {
+      const { data } = c.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
+      unsubscribe = () => data.subscription.unsubscribe();
+    });
+    return () => { stop(); unsubscribe?.(); };
   }, []);
   return user;
 }
@@ -24,11 +29,11 @@ export function AuthBox({ user }: { user: User | null }) {
   const signOut = async () => {
     try {
       flushBeginner(); // an unsynced beginner-mode change is written first (supabase-js runs auth calls in order)
-      const { error } = await supabase!.auth.signOut();
+      const { error } = await (await getSupabase())!.auth.signOut();
       if (error) setMsg(error.message);
     } catch (e) { setMsg((e as Error).message); }
   };
-  if (!supabase) return <span className="muted small hdr-chip" title="chưa cấu hình Supabase">Local mode</span>;
+  if (!supabaseConfigured) return <span className="muted small hdr-chip" title="chưa cấu hình Supabase">Local mode</span>;
   if (user)
     return (
       <span className="small hdr-user">
@@ -40,6 +45,9 @@ export function AuthBox({ user }: { user: User | null }) {
   return <SignIn />;
 }
 
+/** Starts loading the client ahead of a sign-in (hover / focus of "Đăng nhập"); never rejects. */
+const prefetchSupabase = () => { getSupabase().catch(() => {}); };
+
 /**
  * The sign-in popover: the form stays in the DOM (hidden when closed). Esc / outside click / Tab out of it / opening the
  * settings dialog close it; focus returns to the button only if it was inside. A sign-in result that arrives after it
@@ -49,6 +57,7 @@ function SignIn() {
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState('');
   const [open, setOpen] = useState(false);
+  const [loadErr, setLoadErr] = useState(false); // the supabase-js chunk failed to load (offline): error + "Thử lại"
   const settingsOpen = useSettingsDialogOpen();
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -64,24 +73,31 @@ function SignIn() {
     else btn.current?.focus();
   };
   useDismiss(box, close, { active: open });
+  /** Loads the client (memoised; a failed load is tried again): on open and "Thử lại". */
+  const load = () => getSupabase().then(() => setLoadErr(false), () => setLoadErr(true));
   const toggle = () => {
     if (open) return close();
+    load();
     flushSync(() => setOpen(true)); // shown now, so the email field can take focus
     input.current?.focus();
   };
   const result = (m: string) => { setMsg(m); setOpen(true); };
   return (
     <div className="hdr-auth" ref={box}>
-      <button ref={btn} aria-expanded={open} aria-controls="auth-popover" onClick={toggle}>Đăng nhập</button>
+      <button ref={btn} aria-expanded={open} aria-controls="auth-popover" onClick={toggle} onPointerEnter={prefetchSupabase} onFocus={prefetchSupabase}>Đăng nhập</button>
       <div id="auth-popover" className="hdr-popover panel" hidden={!open}>
         <form
           className="row small"
           onSubmit={async (e) => {
             e.preventDefault();
             try {
-              const { error } = await supabase!.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
+              const { error } = await (await getSupabase())!.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
+              setLoadErr(false);
               result(error ? error.message : 'Đã gửi link đăng nhập tới email');
-            } catch (err) { result(`Lỗi đăng nhập: ${(err as Error).message}`); }
+            } catch (err) {
+              if (err instanceof SupabaseLoadError) { setMsg(''); setLoadErr(true); setOpen(true); }
+              else result(`Lỗi đăng nhập: ${(err as Error).message}`);
+            }
           }}
         >
           <label className="sr-only" htmlFor="auth-email">Email</label>
@@ -89,6 +105,11 @@ function SignIn() {
           <button>Đăng nhập</button>
           {msg && <span className="muted" role="status">{msg}</span>}
         </form>
+        {loadErr && (
+          <p className="error small" role="alert">
+            {SUPABASE_LOAD_MSG}. <button type="button" className="link" onClick={load}>Thử lại</button>
+          </p>
+        )}
       </div>
     </div>
   );

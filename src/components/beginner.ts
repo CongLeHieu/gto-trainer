@@ -2,7 +2,7 @@
 // Supabase user metadata), the "Thuật ngữ" dialog and term popover state, and the lazy glossary chunk loader.
 import { useEffect } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { supabase } from '../lib/db';
+import { supabaseConfigured } from '../lib/db';
 import { BEGINNER_KEY, BeginnerPrefs, defaultOn, IntroTab, mergePrefs, readPrefs, serializePrefs } from '../lib/beginner';
 import type { GlossaryId } from '../lib/glossary';
 import { memoImport } from './lazyRetry';
@@ -56,7 +56,7 @@ export const flushBeginner = () => sync?.flush();
 export function useBeginnerSync(user: User | null) {
   const uid = user?.id;
   useEffect(() => {
-    if (!uid || !user || !supabase) return;
+    if (!uid || !user || !supabaseConfigured) return;
     let stop: (() => void) | undefined;
     let live = true;
     const onHide = () => { if (document.visibilityState === 'hidden') sync?.flush(); };

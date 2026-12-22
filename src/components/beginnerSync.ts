@@ -1,7 +1,7 @@
 // B-66 account copy of the beginner prefs (lazy, loaded at sign-in only): Supabase auth user_metadata.gto_beginner,
 // written with auth.updateUser (GoTrue merges top-level metadata keys). The metadata is user-writable: read via readPrefs.
 import type { User } from '@supabase/supabase-js';
-import { supabase } from '../lib/db';
+import { loadedSupabase } from '../lib/db';
 import { BeginnerPrefs, mergePrefs, META_KEY, readPrefs } from '../lib/beginner';
 import { accountSync } from '../lib/beginnerAccount';
 
@@ -12,7 +12,8 @@ import { accountSync } from '../lib/beginnerAccount';
  */
 export function startSync(user: User, device: BeginnerPrefs, save: (p: BeginnerPrefs) => void, synced: (p: BeginnerPrefs) => void = () => {}) {
   const account = readPrefs(user.user_metadata?.[META_KEY]);
-  const sync = accountSync((p) => supabase!.auth.updateUser({ data: { [META_KEY]: p } }), synced);
+  // Signed in, so the client is loaded: the write starts synchronously (pagehide flush; queued ahead of a sign-out).
+  const sync = accountSync((p) => loadedSupabase()!.auth.updateUser({ data: { [META_KEY]: p } }), synced);
   sync.known(account);
   const merged = mergePrefs(device, account, device.on);
   save(merged);
