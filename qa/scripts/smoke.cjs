@@ -19,6 +19,12 @@ async function tab(page, name) {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  // DRILL-2 (B-25): count the Workers the page constructs (a cooperative cancel must not start a new one).
+  await page.addInitScript(() => {
+    const W = window.Worker;
+    window.__workers = 0;
+    window.Worker = class extends W { constructor(...a) { super(...a); window.__workers++; } };
+  });
   await page.goto(BASE);
   await page.waitForSelector('nav button');
   const headerText = await page.textContent('header');
@@ -166,6 +172,21 @@ async function tab(page, name) {
     await page.waitForSelector('.dr-feedback');
     fbText = await page.locator('.dr-feedback').textContent();
     rec('drill: ICM EVs shown as % pool and buy-ins', /% pool = [\d.]+ buy-in/.test(fbText), fbText.slice(0, 160));
+    // DRILL-2 Part A AC 1: Chia lại twice, Huỷ, then Thử lại / Tiếp: the solves are cancelled cooperatively, no new Worker.
+    const workers0 = await page.evaluate(() => window.__workers);
+    const decisions0 = +(await session());
+    await page.getByRole('button', { name: 'Chia lại', exact: true }).click();
+    await page.getByRole('button', { name: 'Chia lại', exact: true }).click();
+    const huy = page.getByRole('button', { name: 'Huỷ', exact: true });
+    if (await huy.count()) await huy.click();
+    const retry = page.getByRole('button', { name: 'Thử lại' });
+    if (await retry.count()) await retry.click();
+    else if (await page.locator('.dr-feedback').count()) await page.keyboard.press('Space');
+    await page.waitForFunction(() => document.querySelector('.dr-spot .hand .card') && !document.querySelector('.dr-feedback'), null, { timeout: 60000 });
+    const workers1 = await page.evaluate(() => window.__workers);
+    rec('drill: Chia lại ×2 + Huỷ + Thử lại construct no new Worker (cooperative cancel)', workers0 > 0 && workers1 === workers0, `${workers0} → ${workers1}`);
+    rec('drill: a hand is shown after the cancel', (await page.locator('.dr-spot .hand .card').count()) === 2);
+    rec('drill: the session still counts after the cancel', +(await session()) >= decisions0, `${decisions0} → ${await session()}`);
   }
 
   // ---------------- Ranges ----------------

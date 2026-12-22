@@ -8,8 +8,8 @@
 // satellite runs) queued or in flight (DRILL-1 B-22 / B-83, needsPrefetch, bufferHands); the worker solves them in
 // order, and a satellite run on 4+ cores solves the second job on a second worker (perf DRILL-1 F-1, dualSolver).
 // Every request of a run shares one AbortController, so Huỷ and Chia lại / Áp dụng stop the solve and the pre-solve in the worker (QA B-6 R-2 / F-2).
-// Leaving the view aborts nothing: an abort restarts the shared worker and loses the Study caches, so the running
-// requests finish and their result is in the module store on return.
+// The abort is a cooperative cancel (DRILL-2 B-25): the worker and its caches (solved positions, Study solves) are kept.
+// Leaving the view aborts nothing: the running requests finish and their result is in the module store on return.
 // The level picks the node types of the next spot generated and the hand of the next hand shown (dealing happens when a
 // hand is shown, not when its spot is solved). A "Drill lại" run (T-4) solves the rebuilt spots one game at a time (items
 // of one game in one request, perf T-A F-3; one game ahead while answering), then the normal drill continues. Huỷ or a

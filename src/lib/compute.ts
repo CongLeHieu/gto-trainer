@@ -16,11 +16,20 @@ const client = createWorkerClient<Req>(spawnWorker);
 export const pageCores = (): number | undefined => (typeof navigator === 'undefined' ? undefined : navigator.hardwareConcurrency);
 
 /**
- * Run heavy poker math off the main thread. Aborting `signal` stops the request in the worker (the worker is restarted
- * and the other pending requests are sent again); the promise rejects with the signal's reason.
+ * Kinds cancelled cooperatively (DRILL-2 B-25): the worker stops them at a cancel point and keeps its caches. The others
+ * (short or synchronous; preflop: P3-1a F-4) terminate the worker on abort.
+ */
+const COOP = new Set<Req['kind']>(['study', 'drill', 'pushfoldMulti']);
+const withCoop = (req: Req, opts: ComputeOptions): ComputeOptions => (COOP.has(req.kind) ? { ...opts, coop: true } : opts);
+
+/**
+ * Run heavy poker math off the main thread. Aborting `signal` rejects the promise with the signal's reason at once and
+ * stops the request in the worker: `study` / `drill` / `pushfoldMulti` cooperatively (the worker and its caches are kept,
+ * unless it does not answer within CANCEL_GRACE_MS), the other kinds by restarting the worker (the other pending
+ * requests are sent again).
  */
 export function compute<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
-  return client.request<T>({ ...req, cores: pageCores() }, opts);
+  return client.request<T>({ ...req, cores: pageCores() }, withCoop(req, opts));
 }
 
 let second: ReturnType<typeof createWorkerClient<Req>> | null = null;
@@ -31,7 +40,7 @@ let second: ReturnType<typeof createWorkerClient<Req>> | null = null;
  */
 export function computeSecond<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
   second ??= createWorkerClient<Req>(spawnWorker);
-  return second.request<T>({ ...req, cores: 0 }, opts); // no ICM helper pool next to the first worker's
+  return second.request<T>({ ...req, cores: 0 }, withCoop(req, opts)); // no ICM helper pool next to the first worker's
 }
 
 export type ComputeOutcome<T> = { result: T; error?: undefined } | { result?: undefined; error: string };

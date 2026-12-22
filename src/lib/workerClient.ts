@@ -9,9 +9,18 @@ export interface RequestOptions {
   onProgress?: OnProgress;
   /** Aborting stops the request in the worker (see `WorkerClient.request`); the promise rejects with the signal's reason. */
   signal?: AbortSignal;
+  /**
+   * Cooperative cancel (DRILL-2 B-25): an abort posts `{ kind: 'cancel', target: id }` and keeps the worker (and its
+   * caches); only when the worker does not answer within CANCEL_GRACE_MS is it terminated as without `coop`.
+   */
+  coop?: boolean;
 }
 
-export interface WorkerReply<Res> { id: number; result?: Res; error?: string; progress?: [number, number] }
+/** How long a cooperatively cancelled request may take to answer before its worker is terminated. */
+export const CANCEL_GRACE_MS = 3000;
+
+/** `cancelled`: the request stopped at a cancel point after a `cancel` message (serial.ts cancellableQueue). */
+export interface WorkerReply<Res> { id: number; result?: Res; error?: string; progress?: [number, number]; cancelled?: true }
 
 export const toError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
 
@@ -19,7 +28,8 @@ export interface WorkerClient<Req, Res> {
   /**
    * Sends a request. Aborting `signal` really stops it (QA B-3 F-2): the worker computes synchronously, so it is
    * terminated (its lazy chunks and caches are lost) and the client's other pending requests are sent again to a fresh
-   * worker (same results).
+   * worker (same results). With `coop` the worker is asked to stop instead and kept (RequestOptions.coop); the promise
+   * rejects at once either way.
    */
   request<T extends Res = Res>(req: Req, opts?: RequestOptions): Promise<T>;
   /** Stops the worker; pending requests reject with `reason`. The next request starts a fresh worker. */
@@ -31,16 +41,22 @@ export interface WorkerClient<Req, Res> {
  * bundles the worker. The worker is started right away (and again on the next request after a terminate / abort).
  */
 export function createWorkerClient<Req extends object, Res = unknown>(spawn: () => Worker): WorkerClient<Req, Res> {
-  interface Pending { req: Req; resolve: (v: Res) => void; reject: (e: Error) => void; onProgress?: OnProgress }
+  /** `grace`: cancelled cooperatively (its promise already rejected); its late replies are dropped. */
+  interface Pending { req: Req; resolve: (v: Res) => void; reject: (e: Error) => void; onProgress?: OnProgress; grace?: ReturnType<typeof setTimeout> }
   const pending = new Map<number, Pending>();
   let nextId = 1;
 
+  /** Removes a request; false if it was cancelled already (no second settle). */
+  const take = (id: number): Pending | undefined => {
+    const p = pending.get(id);
+    pending.delete(id);
+    if (p?.grace !== undefined) { clearTimeout(p.grace); return undefined; }
+    return p;
+  };
   /** Fails every pending request instead of leaving the UI waiting forever (load error, crash, OOM…). */
   const failAll = (reason: unknown) => {
     const err = toError(reason);
-    const ps = [...pending.values()];
-    pending.clear();
-    for (const p of ps) p.reject(err);
+    for (const id of [...pending.keys()]) take(id)?.reject(err);
   };
 
   let worker: Worker | null = null;
@@ -53,12 +69,11 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
     const w = spawn();
     w.onmessage = (e: MessageEvent<WorkerReply<Res>>) => {
       if (w !== worker) return;
-      const { id, result, error, progress } = e.data;
-      const p = pending.get(id);
+      const { id, result, error, progress, cancelled } = e.data;
+      if (progress) { const p = pending.get(id); if (p?.grace === undefined) p?.onProgress?.(progress[0], progress[1]); return; }
+      const p = take(id);
       if (!p) return;
-      if (progress) { p.onProgress?.(progress[0], progress[1]); return; }
-      pending.delete(id);
-      if (error !== undefined) p.reject(new Error(error || 'không rõ nguyên nhân'));
+      if (error !== undefined || cancelled) p.reject(new Error(error || 'không rõ nguyên nhân'));
       else p.resolve(result as Res);
     };
     w.onerror = (e) => {
@@ -74,12 +89,10 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
   } catch { /* reported by the first request (post starts it again) */ }
   const post = (id: number, req: Req) => (worker ??= start()).postMessage({ ...req, id });
 
-  const abort = (id: number, reason: unknown) => {
-    const p = pending.get(id);
-    if (!p) return;
-    pending.delete(id);
+  /** Terminates the worker and sends the other pending requests again to a fresh one (cancelled ones are dropped). */
+  const restart = () => {
     stop();
-    p.reject(toError(reason));
+    for (const [pid, q] of pending) if (q.grace !== undefined) take(pid);
     // A fresh worker that cannot be started fails the others instead of leaving them pending forever.
     try {
       for (const [pid, q] of pending) post(pid, q.req);
@@ -88,11 +101,25 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
     }
   };
 
+  const abort = (id: number, reason: unknown, coop: boolean) => {
+    const p = pending.get(id);
+    if (!p || p.grace !== undefined) return;
+    if (coop && worker) {
+      // Kept pending (marked) until the worker answers; terminated if it does not answer in time.
+      p.grace = setTimeout(() => { if (pending.get(id) === p) restart(); }, CANCEL_GRACE_MS);
+      worker.postMessage({ kind: 'cancel', target: id });
+    } else {
+      pending.delete(id);
+      restart();
+    }
+    p.reject(toError(reason));
+  };
+
   return {
-    request<T extends Res = Res>(req: Req, { onProgress, signal }: RequestOptions = {}): Promise<T> {
+    request<T extends Res = Res>(req: Req, { onProgress, signal, coop = false }: RequestOptions = {}): Promise<T> {
       if (signal?.aborted) return Promise.reject(signal.reason);
       const id = nextId++;
-      const onAbort = () => abort(id, signal!.reason);
+      const onAbort = () => abort(id, signal!.reason, coop);
       signal?.addEventListener('abort', onAbort, { once: true });
       return new Promise<T>((resolve, reject) => {
         pending.set(id, { req, resolve: resolve as (v: Res) => void, reject, onProgress });

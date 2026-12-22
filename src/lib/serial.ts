@@ -11,3 +11,53 @@ export function serialQueue(): <T>(task: () => Promise<T>) => Promise<T> {
     return run;
   };
 }
+
+/** Lets queued events run (worker messages): a MessageChannel round trip (setTimeout(0) is clamped to 4 ms when nested). */
+export const yieldToEvents = () => new Promise<void>((resolve) => {
+  const ch = new MessageChannel();
+  ch.port1.onmessage = () => { ch.port1.close(); resolve(); };
+  ch.port2.postMessage(null);
+});
+
+/** Thrown at a cancel point of a cooperatively cancelled request (DRILL-2, B-25). */
+export class CancelledError extends Error {
+  name = 'CancelledError';
+  constructor() { super('cancelled'); }
+}
+
+/** The worker's reply to a request (workerClient.ts WorkerReply); `cancelled`: stopped at a cancel point. */
+type Reply = { id: number; result?: unknown; error?: string; cancelled?: true };
+
+/**
+ * The interactive worker's solve queue with cooperative cancel (DRILL-2 Part A): `submit` runs requests one at a time,
+ * in order (serialQueue); `cancel(target)` (handled outside the queue, so it is seen while a solve waits on the ICM pool)
+ * marks a request still queued or running. `run` gets `check()`, which throws CancelledError once the request is
+ * cancelled (its cancel points); a cancelled request still queued never runs. The reply is posted by `post`:
+ * `{ id, cancelled: true }` for a cancelled request, never an error. Ids are tracked only while live, so the sets cannot
+ * leak (a cancel of an id never seen or already answered is ignored). Pure, tested.
+ */
+export function cancellableQueue<M extends { id: number }>(run: (msg: M, check: () => void) => Promise<unknown>, post: (r: Reply) => void) {
+  const queue = serialQueue();
+  const live = new Set<number>();
+  const cancelled = new Set<number>();
+  return {
+    cancel(target: number) { if (live.has(target)) cancelled.add(target); },
+    submit(msg: M): Promise<void> {
+      const { id } = msg;
+      live.add(id);
+      const check = () => { if (cancelled.has(id)) throw new CancelledError(); };
+      return queue(async () => {
+        try {
+          await yieldToEvents(); // a cancel posted while the previous request ran is handled first
+          check();
+          post({ id, result: await run(msg, check) });
+        } catch (err) {
+          post(err instanceof CancelledError ? { id, cancelled: true } : { id, error: (err as Error).message });
+        } finally {
+          live.delete(id);
+          cancelled.delete(id);
+        }
+      });
+    },
+  };
+}
