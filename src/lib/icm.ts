@@ -292,6 +292,14 @@ function prepare(
  * per-group placed counts. Masks are visited in increasing order so mask | bit (> mask) is processed after mask.
  * Returns equity per table player and the total equity of each group.
  */
+/**
+ * The DP's two probability layers, kept between evaluations of this thread (DRILL-1 B-22): a solve makes ~100
+ * evaluations of up to millions of states each, and allocating (zeroing, page-faulting) fresh layers every time made
+ * parallel ICM workers in one browser process several times slower. Only the region an evaluation uses is zeroed.
+ */
+const layers: [Float64Array, Float64Array] = [new Float64Array(0), new Float64Array(0)];
+const LAYER_KEEP = 1 << 21;
+
 function dp(stacks: number[], groups: Grp[], P: Problem): { eq: Float64Array; gTot: Float64Array } {
   const t = stacks.length;
   if (t > EXACT_HARD_LIMIT) throw new Error(`Tính chính xác tối đa ${EXACT_HARD_LIMIT} người`);
@@ -314,8 +322,9 @@ function dp(stacks: number[], groups: Grp[], P: Problem): { eq: Float64Array; gT
   const radix = k + 1; // every j_g ≤ L < k
   let tuples = new Int32Array(Math.max(1, G)); // level 0: nobody of the field placed
   let nT = 1;
-  let cur = new Float64Array(size);
-  let next = new Float64Array(size);
+  let cur = layers[0].length >= size ? layers[0] : new Float64Array(size);
+  let next = layers[1];
+  cur.fill(0, 0, size);
   cur[0] = 1;
   const rem = new Float64Array(G);
   // Reused buffers: successor index per (tuple, group) and the tuples of the next level.
@@ -392,6 +401,9 @@ function dp(stacks: number[], groups: Grp[], P: Problem): { eq: Float64Array; gT
     [tuples, nextTuples] = [nextTuples, tuples];
     nT = nNext;
   }
+  // Kept for the next evaluation up to LAYER_KEEP elements each (16 MB): one level's states, a fraction of the budget.
+  layers[0] = cur.length <= LAYER_KEEP ? cur : new Float64Array(0);
+  layers[1] = next.length <= LAYER_KEEP ? next : new Float64Array(0);
   return { eq, gTot };
 }
 
@@ -621,6 +633,48 @@ function monteCarlo(stacks: number[], P: Problem, samples?: number, seed = 1): I
 export function icm(stacks: number[], payouts: number[], others?: Field, opts: IcmOptions = {}): IcmResult {
   const [s, P] = prepare(stacks, payouts, others, opts, false);
   return evaluate(s, P, opts);
+}
+
+/**
+ * ICM equity of one sorted final-stack multiset of a push/fold solve (busted = 0, ascending; DRILL-1 B-22): busted
+ * players share the payouts of the places they take, the others get their icm() equity within the state budget.
+ * `approx`: the evaluation merged players (not exact). The push/fold solver's payoff table (pushfoldMulti.ts
+ * icmEvalSorted) and the ICM helper workers (icmWorker.ts) both call this, so a split table is bit-identical.
+ */
+export function icmSortedEquity(sorted: readonly number[], payouts: readonly number[], field: Field | undefined, budget: number | undefined): { eq: number[]; approx: boolean } {
+  const n = sorted.length;
+  const eq = new Array<number>(n).fill(0);
+  const others = fieldCount(field);
+  let busted = 0;
+  while (busted < n && sorted[busted] === 0) busted++;
+  const total = n + others;
+  let pay = 0;
+  for (let place = total - busted; place < total; place++) pay += payouts[place] ?? 0;
+  for (let i = 0; i < busted; i++) eq[i] = pay / busted;
+  const alive = sorted.slice(busted);
+  let approx = false;
+  if (alive.length + others >= 2) {
+    const r = icm(alive, payouts as number[], field, { stateBudget: budget });
+    approx = r.method !== 'exact';
+    r.equity.forEach((e, i) => (eq[busted + i] = e));
+  } else if (alive.length === 1) eq[n - 1] = payouts[0] ?? 0;
+  return { eq, approx };
+}
+
+/** A share of a solve's ICM payoff table (icmPool.ts → icmWorker.ts): sorted outcome lists and the game's ICM inputs. */
+export interface IcmPartRequest { payouts: number[]; field?: Field; budget?: number; lists: number[][] }
+/** icmSortedEquity of each list, in order; `approx`: some evaluation was not exact. */
+export interface IcmPartResponse { eqs: number[][]; approx: boolean }
+
+/** Evaluates every list of a part (a helper worker's request; also the pool's own share and its inline fallback). */
+export function icmPartEquity({ payouts, field, budget, lists }: IcmPartRequest): IcmPartResponse {
+  let approx = false;
+  const eqs = lists.map((sorted) => {
+    const r = icmSortedEquity(sorted, payouts, field, budget);
+    approx ||= r.approx;
+    return r.eq;
+  });
+  return { eqs, approx };
 }
 
 /** ICM equity per player as a fraction of the prize pool (exact for n ≤ EXACT_MAX_PLAYERS). */

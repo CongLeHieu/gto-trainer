@@ -17,7 +17,8 @@ const client = createWorkerClient<Req>(() => new Worker(new URL('./worker.ts', i
  * and the other pending requests are sent again); the promise rejects with the signal's reason.
  */
 export function compute<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
-  return client.request<T>(req, opts);
+  // The page's core count sizes the worker's ICM payoff pool (icmPool.ts).
+  return client.request<T>({ ...req, cores: typeof navigator === 'undefined' ? undefined : navigator.hardwareConcurrency }, opts);
 }
 
 export type ComputeOutcome<T> = { result: T; error?: undefined } | { result?: undefined; error: string };

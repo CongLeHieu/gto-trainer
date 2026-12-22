@@ -8,14 +8,18 @@ import type { PreflopGame } from './preflop';
 import { getMatrix, getTieMatrix } from './matrices';
 import { lazy, lru } from './lru';
 
-export type WorkerRequest =
+/**
+ * `cores`: the page's navigator.hardwareConcurrency (compute.ts), the size of the ICM payoff pool (icmPool.ts; the page
+ * value, so a test can force it).
+ */
+export type WorkerRequest = { cores?: number } & (
   | { id: number; kind: 'equity'; players: Player[]; board: number[]; dead: number[]; samples: number }
   | { id: number; kind: 'pushfold'; stack: number; iterations: number }
   | ({ id: number; kind: 'icm' } & IcmRequest)
   | { id: number; kind: 'pushfoldMulti'; game: MultiGame }
   | { id: number; kind: 'study'; games: MultiGame[]; node: StudyNode }
   | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; cache: boolean; skipDegenerate?: boolean }
-  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number };
+  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number });
 
 /** Push/fold result plus the Monte Carlo sample count of the equity matrix it was solved on. */
 export type PushFoldSolution = PushFoldResult & { samplesPerPair: number };
@@ -57,6 +61,8 @@ interface SolveNeed {
   evs: boolean; target: number; maxIterations?: number; onProgress: (done: number, total: number) => void;
   /** false: do not store the solve (drill spots with random stacks never repeat; QA B-6 F-3). Default true. */
   cache?: boolean;
+  /** The page's logical cores (ICM payoff pool size). */
+  cores?: number;
 }
 
 /**
@@ -73,7 +79,10 @@ async function multiSolve(m: TieEquityMatrix, game: MultiGame, need: SolveNeed) 
     if (hit.res.exploitabilityBySeat.every((x) => x <= need.target)) return { res: { ...hit.res, target: need.target, converged: true }, ms: hit.ms, cached: true };
   }
   const t0 = performance.now();
-  const res = solveMultiPushFold(m, game, need);
+  // Big ICM games: the payoff table is computed in parallel by the ICM helper pool (DRILL-1 B-22; same values, so the
+  // same solve). Its module is loaded only for ICM games.
+  const icm = game.mode === 'icm' ? await (await import('./icmPool')).icmPoolTable(game, need.cores) : null;
+  const res = solveMultiPushFold(m, game, { ...need, ...(icm ? { icm } : {}) });
   const entry = { res, ms: performance.now() - t0 };
   if (need.cache !== false) multiSolved.set(key, entry);
   return { ...entry, cached: false };
@@ -90,7 +99,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
     } else if (msg.kind === 'pushfoldMulti') {
       const [{ DEFAULT_TARGET }, { m, samplesPerPair }] = await Promise.all([import('./pushfoldMulti'), getTieMatrix()]);
       const onProgress = (done: number, total: number) => postMessage({ id: msg.id, progress: [done, total] });
-      const { res, ms, cached } = await multiSolve(m, msg.game, { evs: false, target: DEFAULT_TARGET, onProgress });
+      const { res, ms, cached } = await multiSolve(m, msg.game, { evs: false, target: DEFAULT_TARGET, onProgress, cores: msg.cores });
       const { evs: _evs, ...result } = res; // a Study solve's EVs stay in the worker
       postMessage({ id: msg.id, result: { ...result, samplesPerPair, ms, cached } satisfies MultiPushFoldSolution });
     } else if (msg.kind === 'study') {
@@ -100,7 +109,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       const out: StudySolution = [];
       for (const [i, game] of msg.games.entries()) {
         const onProgress = (done: number) => postMessage({ id: msg.id, progress: [i * n + done, total] });
-        const { res, ms, cached } = await multiSolve(m, game, { ...STUDY_SOLVE, onProgress });
+        const { res, ms, cached } = await multiSolve(m, game, { ...STUDY_SOLVE, onProgress, cores: msg.cores });
         out.push({ ...studyReport(m, game, res, msg.node), ms, cached });
       }
       postMessage({ id: msg.id, result: out });
@@ -109,7 +118,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       // Random-stack spots skip the cache (msg.cache false): they never repeat and would evict Study / Push/Fold solves.
       const [{ studyReport, STUDY_SOLVE, pickDrillNodes }, { m }] = await Promise.all([import('./study'), getTieMatrix()]);
       const onProgress = (done: number, total: number) => postMessage({ id: msg.id, progress: [done, total] });
-      const { res, ms, cached } = await multiSolve(m, msg.game, { ...STUDY_SOLVE, onProgress, cache: msg.cache });
+      const { res, ms, cached } = await multiSolve(m, msg.game, { ...STUDY_SOLVE, onProgress, cache: msg.cache, cores: msg.cores });
       const rs = pickDrillNodes(msg.nodes, (node) => studyReport(m, msg.game, res, node), msg.count, msg.skipDegenerate);
       postMessage({ id: msg.id, result: rs.map((r) => ({ ...r, ms, cached })) satisfies DrillSolution });
     } else if (msg.kind === 'preflop') {
