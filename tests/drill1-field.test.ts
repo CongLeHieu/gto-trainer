@@ -257,3 +257,19 @@ describe('persistence: mid records', () => {
     expect(it0.spot.game.stacks).toEqual(sp.game.stacks);
   });
 });
+
+describe('level stages: the final-table bubble needs a field larger than the table (review fix)', () => {
+  it('a field no larger than the table drops the FT-bubble stage, so every Cấp 3 spot fits the level', () => {
+    const small = withFieldSize(gg, 8);
+    const c = cfg({ tableSize: 8 });
+    expect(levelStages(c, 3, small).some((x) => x.ftBubble)).toBe(false);
+    const rand = rng(7);
+    for (let i = 0; i < 30; i++) {
+      const sc = levelSpotConfig(c, 3, small, rand);
+      const spot = fieldSpot(small, sc, drillStageSettings(small, sc), rand);
+      expect(policyAllows(3, { spot, r: { node: spot.candidates[0], stacks: spot.game.stacks } })).toBe(true);
+    }
+    // A larger field keeps both stages.
+    expect(levelStages(c, 3, gg).map((x) => x.stage)).toEqual(['itm', 'finalTable']);
+  });
+});

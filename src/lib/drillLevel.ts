@@ -25,8 +25,8 @@
 // instead of resetting the state. Builds before T-B do not know levels 3–4: rolling T-B back resets those users to the
 // default Cấp 1 (Tự động on, empty window) on their next visit, and re-shipping does not restore their level.
 import {
-  DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, DrillStage, GRADES, hardClasses, heroDiffBb,
-  isGood, tableConfigErrors,
+  DealtHand, dealHand, DrillConfig, drillConfigErrors, DrillGrade, DrillNodeType, DrillRecord, DrillStage, drillStageSettings, GRADES, hardClasses,
+  heroDiffBb, isGood, tableConfigErrors,
 } from './drill';
 import { isNum, isObject } from './num';
 import type { StudyReport } from './study';
@@ -226,7 +226,12 @@ export function levelStages(c: DrillConfig, level: DrillLevel, settings: Tournam
   const key = `${level}|${c.tableSize}|${c.nodes.join()}|${c.hardShare}`;
   let out = memo.get(key);
   if (!out) {
-    const ok = (st: PolicyStage) => drillConfigErrors(stageConfig(c, level, settings, st), settings).length === 0;
+    // The final-table bubble needs more players in the field than seats (else fieldSpot deals a plain final table, which
+    // policyAllows would drop: every spot of that stage would be solved for nothing).
+    const ok = (st: PolicyStage) => {
+      const cfg = stageConfig(c, level, settings, st);
+      return drillConfigErrors(cfg, settings).length === 0 && (!st.ftBubble || drillStageSettings(settings, cfg).fieldSize > cfg.tableSize);
+    };
     const sat = level >= 2 && settings.eventType === 'satellite' && ok({ stage: 'bubble' });
     out = sat ? [{ stage: 'bubble' }] : LEVEL_POLICY[level].stages.filter(ok);
     memo.set(key, out);

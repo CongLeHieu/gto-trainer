@@ -314,7 +314,9 @@ function spawn() {
     (rs) => {
       if (g !== gen) return;
       jobs = jobs.filter((j) => j !== job);
+      // A job that gives hands ends the failure streak: a failure recorded meanwhile no longer stops the buffer.
       bgFails = 0;
+      failed = null;
       queue.push(...rs);
       if (waiting && !showNext() && !jobs.length) spawn(); // nothing fits the level any more (level change)
       prefetch();
@@ -434,6 +436,9 @@ export function startReplay(groups: ReplayItem[][], skipped: number, fallback: A
 export function next() {
   const st = store.get();
   if (!st.active || st.loading || showNext()) return;
+  // Huỷ stopped the run (no AbortController): Tiếp starts a new generation, as Thử lại does (else spawn() does nothing
+  // and the drill stays loading).
+  if (!ctl) { start(st.active.config, st.active.settings, 'resume'); return; }
   if (!jobs.length && failed) { fail(failed); return; }
   waitForHand();
 }
