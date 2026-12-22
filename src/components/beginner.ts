@@ -78,16 +78,18 @@ export function useBeginnerSync(user: User | null) {
   }, [uid]);
 }
 
-/** Prefetch of the glossary chunk on idle after first paint while beginner mode is on (never rejects). */
+/** Starts loading the glossary chunk (hover / focus of the header button, idle prefetch); never rejects. */
+export const prefetchGlossary = () => { loadGlossary().catch(() => {}); };
+
+/** Prefetch of the glossary chunk on idle after first paint while beginner mode is on. */
 export function useGlossaryPrefetch(on: boolean) {
   useEffect(() => {
     if (!on) return;
-    const go = () => { loadGlossary().catch(() => {}); };
     if (typeof requestIdleCallback === 'function') {
-      const h = requestIdleCallback(go, { timeout: 5000 });
+      const h = requestIdleCallback(prefetchGlossary, { timeout: 5000 });
       return () => cancelIdleCallback(h);
     }
-    const t = setTimeout(go, 2000);
+    const t = setTimeout(prefetchGlossary, 2000);
     return () => clearTimeout(t);
   }, [on]);
 }
@@ -99,7 +101,6 @@ export const termStore = moduleStore<{ open: OpenTerm | null }>({ open: null });
 /** The dialog; focus goes back to `from` (else the header button) when it closes (Glossary). */
 export const glossaryDialog = moduleStore<{ open: boolean; at: GlossaryId | null; from: HTMLElement | null }>({ open: false, at: null, from: null });
 
-export const useGlossaryDialog = glossaryDialog.use;
 /** True while "Thuật ngữ" or a term popover is open (the drill clock pauses: reading must not cost a hand). */
 export const isGlossaryOpen = () => glossaryDialog.get().open || !!termStore.get().open;
 export function useGlossaryOpen(): boolean {
