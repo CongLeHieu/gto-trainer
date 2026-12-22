@@ -69,19 +69,19 @@ describe('B-81 edge: importName for every action option', () => {
   const name = (kind: 'rfi' | 'vsRaise' | 'vsJam', hero: number, opener: number, action: number) => {
     const node = { kind, hero, opener };
     const opts = preflopImportActions(g, node);
-    return importName({ source: 'preflop', n: 8, node, stackBb: 40, action, picks: opts[action].picks });
+    return importName({ source: 'preflop', n: 8, node, stackBb: 40, picks: opts[action].picks });
   };
-  it('RFI Raise / All-in, vsRaise Call / 3-bet / All-in', () => {
-    expect(name('rfi', 5, 5, 1)).toBe('BTN raise 40bb');
-    expect(name('rfi', 5, 5, 2)).toBe('BTN all-in 40bb');
-    expect(name('vsRaise', 7, 5, 1)).toBe('BB call vs BTN 40bb');
-    expect(name('vsRaise', 7, 5, 2)).toBe('BB 3-bet vs BTN 40bb');
-    expect(name('vsRaise', 7, 5, 3)).toBe('BB all-in vs BTN 40bb');
-    expect(name('vsJam', 7, 6, 0)).toBe('BB call vs SB shove 40bb');
+  it('RFI Raise / All-in, vsRaise Call / 3-bet / All-in (names after the fix round: table size, "open shove", "vs … open")', () => {
+    expect(name('rfi', 5, 5, 1)).toBe('8-max BTN raise 40bb');
+    expect(name('rfi', 5, 5, 2)).toBe('8-max BTN open shove 40bb');
+    expect(name('vsRaise', 7, 5, 1)).toBe('8-max BB call vs BTN open 40bb');
+    expect(name('vsRaise', 7, 5, 2)).toBe('8-max BB 3-bet vs BTN open 40bb');
+    expect(name('vsRaise', 7, 5, 3)).toBe('8-max BB shove vs BTN open 40bb');
+    expect(name('vsJam', 7, 6, 0)).toBe('8-max BB call vs SB shove 40bb');
   });
   it('Nash names with a half-bb stack', () => {
-    expect(importName({ source: 'nash', n: 8, choice: { kind: 'push', opener: 5, caller: 7, stack: 12.5 } })).toBe('BTN shove 12.5bb (Nash)');
-    expect(importName({ source: 'nash', n: 2, choice: { kind: 'call', opener: 0, caller: 1, stack: 1.5 } })).toBe('BB call vs SB shove 1.5bb (Nash)');
+    expect(importName({ source: 'nash', n: 8, choice: { kind: 'push', opener: 5, caller: 7, stack: 12.5 } })).toBe('8-max BTN open shove 12.5bb (Nash)');
+    expect(importName({ source: 'nash', n: 2, choice: { kind: 'call', opener: 0, caller: 1, stack: 1.5 } })).toBe('HU BB call vs SB shove 1.5bb (Nash)');
   });
 });
 

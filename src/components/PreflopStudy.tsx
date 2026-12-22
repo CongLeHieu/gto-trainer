@@ -14,7 +14,7 @@ import { PfAction, preflopGameErrors, preflopKey } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import {
   actionLabel, fmtEvBb, gridFooterText, gridNoteText, heroNote, keepOpener, narrowRangeText, nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint,
-  PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS, PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
+  PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS, PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SB_LIMP_NOTICE, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
   preflopNode, preflopReport, PreflopReport, requestedHero, settingsHeroPosition, shownEv, summaryText,
 } from '../lib/preflopStudy';
 import { positionLabels } from '../lib/chips';
@@ -183,7 +183,7 @@ function Notices({ settings }: { settings: TournamentSettings }) {
           Thiết lập giải: {[icm ? STAGE_LABELS[settings.stage] : '', bounty ? EVENT_LABELS[settings.eventType] : ''].filter(Boolean).join(', ')} — kết quả ở đây là chipEV, chưa tính ICM / bounty (đợt sau). Với ≤ 20bb dùng Study push/fold.
         </p>
       )}
-      {settings.open.sb === 'limpRaise' && settings.tableSize >= 3 && <p className="muted small pf-notice">SB chỉ raise trong đợt này (limp sẽ có sau).</p>}
+      {settings.open.sb === 'limpRaise' && settings.tableSize >= 3 && <p className="muted small pf-notice">{PF_SB_LIMP_NOTICE}</p>}
     </>
   );
 }

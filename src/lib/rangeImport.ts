@@ -4,7 +4,8 @@
 import { positionLabels } from './chips';
 import { fmtBb } from './format';
 import { clamp } from './num';
-import { CHART_GRID, CHART_MAX, CHART_MIN } from './nashChart';
+import { HAND_CLASSES } from './hands';
+import { CHART_GRID, CHART_MAX, CHART_MIN, ChartRow } from './nashChart';
 import { PfAction, PreflopGame, preflopSizes } from './preflop';
 import type { PreflopGridNote, PreflopSource } from './preflopService';
 import {
@@ -21,13 +22,27 @@ export function heroStackBb(s: Pick<TournamentSettings, 'stacks' | 'heroSeat' | 
   return typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : s.avgStackBb;
 }
 
+/**
+ * The effective stack (bb) the form defaults to (QA B-81 P-3): the hero's stack capped by the largest other stack, the
+ * deepest stack he can actually play against (the models use one stack for everybody). Without valid per-seat stacks:
+ * the hero's stack (heroStackBb).
+ */
+export function effectiveStackBb(s: Pick<TournamentSettings, 'stacks' | 'heroSeat' | 'avgStackBb'>): number {
+  const hero = heroStackBb(s);
+  const others = (s.stacks ?? []).filter((x, i) => i !== s.heroSeat - 1 && typeof x === 'number' && Number.isFinite(x) && x > 0);
+  return others.length ? Math.min(hero, Math.max(...others)) : hero;
+}
+
 export type NashKind = 'push' | 'call';
 
 /** Nash chart choice: `opener` = the pusher (push) or the shover (call); `caller` is used by call charts only. */
 export interface NashChoice { kind: NashKind; opener: number; caller: number; stack: number }
 
-/** Preflop choice of the import form: a node (positions counted from the BB, as Preflop Study) and an action option. */
-export type PreflopImportChoice = PreflopChoice & { action: number };
+/**
+ * Preflop choice of the import form: a node (positions counted from the BB, as Preflop Study) and the key of an action
+ * option ('' = the first one). A key, not an index: the options change with the settings (QA B-81 R-7).
+ */
+export type PreflopImportChoice = PreflopChoice & { action: string };
 
 /** Seats of a Nash chart kind for the settings hero (position): push = the hero (BB → SB); call = the hero (UTG → BB) vs his default shover. */
 export function nashSeats(n: number, kind: NashKind, hero: number): Pick<NashChoice, 'opener' | 'caller'> {
@@ -39,14 +54,14 @@ export function nashSeats(n: number, kind: NashKind, hero: number): Pick<NashCho
 /** The preflop node of a choice with every position explicit (opener null on RFI). */
 function explicitChoice(n: number, kind: PreflopNodeKind, heroDefault: number, stackBb: number): PreflopImportChoice {
   const node = preflopNode(n, { kind, heroFromBb: null, openerFromBb: null }, heroDefault);
-  return { stackBb, kind, heroFromBb: n - 1 - node.hero, openerFromBb: kind === 'rfi' ? null : n - 1 - node.opener, action: 0 };
+  return { stackBb, kind, heroFromBb: n - 1 - node.hero, openerFromBb: kind === 'rfi' ? null : n - 1 - node.opener, action: '' };
 }
 
-/** The form's defaults for the tournament settings, and the notes about the settings stack (short: < 15bb, deep: > 20bb). */
+/** The form's defaults for the tournament settings, and the notes about the effective stack (short: < 15bb, deep: > 20bb). */
 export function importDefaults(s: TournamentSettings): { preflop: PreflopImportChoice; nash: NashChoice; notes: { short: boolean; deep: boolean } } {
   const n = s.tableSize;
   const hero = settingsHeroPosition(s, n);
-  const stack = heroStackBb(s);
+  const stack = effectiveStackBb(s);
   const bb = hero === n - 1;
   const preflop = explicitChoice(n, bb ? 'vsRaise' : 'rfi', hero, PF_QUICK_STACKS[nearestGridStack(clamp(stack, PF_MIN_STACK, PF_MAX_STACK))]);
   const kind: NashKind = bb ? 'call' : 'push';
@@ -54,8 +69,13 @@ export function importDefaults(s: TournamentSettings): { preflop: PreflopImportC
   return { preflop, nash, notes: { short: stack < PF_MIN_STACK, deep: stack > PF_PUSHFOLD_MAX } };
 }
 
-/** One "Hành động" option: its label and the node actions it adds up. */
-export interface ImportOption { label: string; picks: PfAction[] }
+/** One "Hành động" option: a stable key ('open' / 'defend' / the action), its label and the node actions it adds up. */
+export interface ImportOption { key: string; label: string; picks: PfAction[] }
+
+/** The index of the option with key `key`, else 0 (the key is gone or '': the first option). */
+export function optionIndex(options: readonly ImportOption[], key: string): number {
+  return Math.max(0, options.findIndex((o) => o.key === key));
+}
 
 /**
  * The action options of a node. RFI: Open (raise + all-in), Raise, All-in. Facing a raise: Defend (every non-fold
@@ -63,16 +83,31 @@ export interface ImportOption { label: string; picks: PfAction[] }
  * an all-in: Call.
  */
 export function preflopImportActions(game: PreflopGame, node: PreflopNode): ImportOption[] {
-  if (node.kind === 'rfi') return [{ label: 'Open (Raise + All-in)', picks: ['raise', 'allin'] }, { label: 'Raise', picks: ['raise'] }, { label: 'All-in', picks: ['allin'] }];
-  if (node.kind === 'vsJam') return [{ label: 'Call', picks: ['call'] }];
+  if (node.kind === 'rfi') {
+    return [{ key: 'open', label: 'Open (Raise + All-in)', picks: ['raise', 'allin'] }, { key: 'raise', label: 'Raise', picks: ['raise'] }, { key: 'allin', label: 'All-in', picks: ['allin'] }];
+  }
+  if (node.kind === 'vsJam') return [{ key: 'call', label: 'Call', picks: ['call'] }];
   const acts: PfAction[] = [];
   if (node.hero === game.n - 1) acts.push('call');
   if (preflopSizes(game, node.opener).threeBet[node.hero] !== null) acts.push('raise');
   acts.push('allin');
   const label = (a: PfAction) => actionLabel('vsRaise', a);
-  const all = { label: `Defend (${acts.map(label).join(' + ')})`, picks: acts };
-  return acts.length === 1 ? [all] : [all, ...acts.map((a) => ({ label: label(a), picks: [a] }))];
+  const all = { key: 'defend', label: `Defend (${acts.map(label).join(' + ')})`, picks: acts };
+  return acts.length === 1 ? [all] : [all, ...acts.map((a) => ({ key: a, label: label(a), picks: [a] }))];
 }
+
+/**
+ * A non-BB hero facing a raise (QA B-81 P-1): only the BB flats in the model, so his "Defend" is a 3-bet / shove range.
+ * Null for the BB and for other nodes.
+ */
+export function noFlatNote(n: number, node: PreflopNode, defend: ImportOption): string | null {
+  if (node.kind !== 'vsRaise' || node.hero === n - 1) return null;
+  const parts = defend.picks.map((a) => actionLabel('vsRaise', a)).join(' + ');
+  return `Mô hình chỉ cho BB call (flat): với ${positionLabels(n)[node.hero]}, Defend = ${parts}.`;
+}
+
+/** Extra line of an import that is empty (QA B-81): the model never takes that action there, so the grid gets 0%. */
+export const EMPTY_IMPORT_NOTE = 'Hành động này 0% trong mô hình ở spot này — nạp vào sẽ là lưới trống.';
 
 /**
  * Grid weights of an import: per class the summed frequency of the picked actions, rounded to 0.01 (so Lưới → text →
@@ -83,11 +118,17 @@ export function preflopImportWeights(r: Pick<PreflopReport, 'actions' | 'freq'>,
   return Array.from({ length: N }, (_, h) => clamp(Math.round(rows.reduce((s, f) => s + f[h], 0) * 100 + 1e-9) / 100, 0, 1));
 }
 
-/** "BTN open (RFI) — 25bb — chipEV · Open (Raise + All-in) · Dữ liệu tính sẵn" (+ " · {grid note}" when solved instead). */
+/**
+ * "BTN open (RFI) — 25bb — chipEV · Open (Raise + All-in) · Dữ liệu tính sẵn" (+ " · {grid note}" when solved instead).
+ * The SB's RFI states its open size ("SB open 3bb (RFI) — …"): it differs from the settings' open size (QA B-81 P-2).
+ */
 export function preflopCaption(
   r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'>, option: string, source: PreflopSource, gridNote?: PreflopGridNote,
 ): string {
-  return `${nodeTitle(r)} · ${option} · ${PF_SOURCE[source].label}${gridNote ? ` · ${gridNoteText(gridNote)}` : ''}`;
+  const n = r.labels.length;
+  let title = nodeTitle(r);
+  if (r.node.kind === 'rfi' && n >= 3 && r.node.hero === n - 2 && Number.isFinite(r.openSize)) title = title.replace(' open (RFI)', ` open ${fmtBb(r.openSize)}bb (RFI)`);
+  return `${title} · ${option} · ${PF_SOURCE[source].label}${gridNote ? ` · ${gridNoteText(gridNote)}` : ''}`;
 }
 
 /** Extra line of a facing node whose opener range is (almost) empty or very narrow; else null. */
@@ -98,33 +139,64 @@ export function preflopImportNote(r: Pick<PreflopReport, 'node' | 'labels' | 'st
   return null;
 }
 
-/** "Nash chart 9-max · BB ante 1bb — UTG shove khi được fold tới — 10bb — chipEV" / "… — BB call vs SB shove — 10bb — chipEV". */
+/**
+ * "Nash chart 9-max · BB ante 1bb — UTG shove khi được fold tới — 10bb — chipEV" / "… — BB call vs SB shove — 10bb — chipEV"
+ * (+ " (người giữa đã fold)" when players sit between the shover and the caller, as the chart title, QA B-81 P-5).
+ */
 export function nashCaption(setup: { n: number; ante: Ante }, c: NashChoice): string {
   const labels = positionLabels(setup.n);
-  const spot = c.kind === 'push' ? `${labels[c.opener]} shove khi được fold tới` : `${labels[c.caller]} call vs ${labels[c.opener]} shove`;
+  const spot = c.kind === 'push' ? `${labels[c.opener]} shove khi được fold tới`
+    : `${labels[c.caller]} call vs ${labels[c.opener]} shove${c.caller > c.opener + 1 ? ' (người giữa đã fold)' : ''}`;
   return `Nash chart ${tableLabel(setup.n)} · ${anteLabel(setup.ante)} — ${spot} — ${fmtBb(c.stack)}bb — chipEV`;
+}
+
+/**
+ * Hands of a Nash chart row that are in at `stack` only at the edge (QA B-81 P-6): in only through an island (not
+ * monotone in the stack), or ≈ indifferent at exactly this stack. Their EV is close to 0, but the import paints them
+ * 100%. Null when there are none; at most `max` hands are named.
+ */
+export function nashEdgeNote(row: ChartRow, stack: number, max = 8): string | null {
+  const edge = HAND_CLASSES.filter(({ index: h }) => (row.values[h] < stack && (row.islands[h] ?? []).some(([a, b]) => stack >= a && stack <= Math.min(b, CHART_MAX)))
+    || (row.values[h] === stack && row.mixed.includes(h))).map((h) => h.label);
+  if (!edge.length) return null;
+  const shown = edge.slice(0, max).join(', ') + (edge.length > max ? `… (+${edge.length - max})` : '');
+  return `Gần ngưỡng / không đơn điệu ở ${fmtBb(stack)}bb: ${shown} — chơi hay fold chênh rất ít.`;
 }
 
 /** What an import is named after (the "Tên range" suggestion and the confirmation). */
 export type ImportSpot =
-  | { source: 'preflop'; n: number; node: PreflopNode; stackBb: number; action: number; picks: readonly PfAction[] }
+  | { source: 'preflop'; n: number; node: PreflopNode; stackBb: number; picks: readonly PfAction[] }
   | { source: 'nash'; n: number; choice: NashChoice };
 
-const VERB: Record<PfAction, string> = { fold: 'fold', call: 'call', raise: 'raise', allin: 'all-in' };
+/** The verb of a facing-a-raise pick set: what the range contains (only the BB flats, QA B-81 P-1). */
+function vsRaiseVerb(picks: readonly PfAction[]): string {
+  if (picks.includes('call')) return picks.length > 1 ? 'defend' : 'call';
+  if (picks.length > 1) return '3-bet/shove';
+  return picks[0] === 'raise' ? '3-bet' : 'shove';
+}
 
-/** Short name, ≤ 100 characters: "BTN open 25bb", "BB defend vs BTN 25bb", "BB call vs SB shove 25bb", "BTN shove 12bb (Nash)", "BB call vs SB shove 10bb (Nash)". */
+/**
+ * Short name with the table size, ≤ 100 characters (QA B-81 P-1 / P-4): "8-max BTN open 25bb", "8-max BTN open shove
+ * 25bb", "8-max BB defend vs BTN open 25bb", "8-max BTN 3-bet/shove vs CO open 25bb", "8-max SB shove vs BTN open 15bb",
+ * "8-max BB call vs SB shove 25bb", "8-max BTN open shove 12bb (Nash)", "8-max BB call vs SB shove 10bb (Nash)".
+ */
 export function importName(spot: ImportSpot): string {
   const labels = positionLabels(spot.n);
   let name: string;
   if (spot.source === 'nash') {
     const c = spot.choice;
-    name = `${c.kind === 'push' ? `${labels[c.opener]} shove` : `${labels[c.caller]} call vs ${labels[c.opener]} shove`} ${fmtBb(c.stack)}bb (Nash)`;
+    name = `${c.kind === 'push' ? `${labels[c.opener]} open shove` : `${labels[c.caller]} call vs ${labels[c.opener]} shove`} ${fmtBb(c.stack)}bb (Nash)`;
   } else {
-    const { node, action, picks } = spot;
+    const { node, picks } = spot;
     const hero = labels[node.hero], opener = labels[node.opener], s = `${fmtBb(spot.stackBb)}bb`;
     if (node.kind === 'vsJam') name = `${hero} call vs ${opener} shove ${s}`;
-    else if (node.kind === 'rfi') name = `${hero} ${action === 0 ? 'open' : VERB[picks[0]]} ${s}`;
-    else name = `${hero} ${action === 0 ? 'defend' : picks[0] === 'raise' ? '3-bet' : VERB[picks[0]]} vs ${opener} ${s}`;
+    else if (node.kind === 'rfi') name = `${hero} ${picks.length > 1 ? 'open' : picks[0] === 'raise' ? 'raise' : 'open shove'} ${s}`;
+    else name = `${hero} ${vsRaiseVerb(picks)} vs ${opener} open ${s}`;
   }
-  return name.slice(0, 100);
+  return `${tableLabel(spot.n, 'HU')} ${name}`.slice(0, 100);
+}
+
+/** The settings an import's result depends on (QA B-81 T-2): when they change, a pending or running import is dropped. */
+export function importSettingsKey(s: Pick<TournamentSettings, 'tableSize' | 'heroSeat' | 'buttonSeat' | 'stacks' | 'avgStackBb' | 'ante' | 'open'>): string {
+  return JSON.stringify([s.tableSize, s.heroSeat, s.buttonSeat, effectiveStackBb(s), s.ante, s.open]);
 }

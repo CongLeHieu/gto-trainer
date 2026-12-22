@@ -2,12 +2,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { shippedChart } from './helpers';
 import {
-  beginImport, cancelImport, confirmImport, currentPending, deliverImport, finishImport, importWork, keepCurrentRange, loadedImport,
+  beginImport, cancelImport, confirmImport, currentPending, deliverImport, finishImport, importStatus, importWork, keepCurrentRange, loadedImport,
 } from '../src/components/RangeImport';
 import { claimRangesWork, emptyWork, rangesWork } from '../src/components/RangesTab';
 import { emptyRange, HAND_BY_LABEL, parseRange, rangeToString } from '../src/lib/hands';
 import { CHART_PLUS, chartRangeAt, formatRanges } from '../src/lib/nashChart';
-import { PreflopGame } from '../src/lib/preflop';
+import { PfAction, PreflopGame } from '../src/lib/preflop';
 import { PF_NODE_LABELS, preflopNode, settingsHeroPosition } from '../src/lib/preflopStudy';
 import {
   heroStackBb, importDefaults, importName, nashCaption, nashSeats, preflopCaption, preflopImportActions, preflopImportNote, preflopImportWeights,
@@ -107,7 +107,7 @@ describe('B-81 importDefaults', () => {
 
   it('early stage, avg 80bb: preflop 60, nash 20, deep note', () => {
     const d = importDefaults({ ...base, stage: 'early', avgStackBb: 80 });
-    expect(d.preflop).toMatchObject({ stackBb: 60, kind: 'rfi', action: 0 });
+    expect(d.preflop).toMatchObject({ stackBb: 60, kind: 'rfi', action: '' });
     expect(d.nash).toMatchObject({ kind: 'push', opener: 5, stack: 20 });
     expect(d.notes).toEqual({ short: false, deep: true });
   });
@@ -155,14 +155,23 @@ describe('B-81 captions and names', () => {
     const setup = { n: 9, ante: { type: 'bb' as const, amount: 1 } };
     expect(nashCaption(setup, { kind: 'push', opener: 0, caller: 8, stack: 10 })).toBe('Nash chart 9-max · BB ante 1bb — UTG shove khi được fold tới — 10bb — chipEV');
     expect(nashCaption(setup, { kind: 'call', opener: 7, caller: 8, stack: 12.5 })).toBe('Nash chart 9-max · BB ante 1bb — BB call vs SB shove — 12.5bb — chipEV');
+    // QA B-81 P-5: players between the shover and the caller folded, as the chart title says.
+    expect(nashCaption(setup, { kind: 'call', opener: 0, caller: 8, stack: 10 })).toBe('Nash chart 9-max · BB ante 1bb — BB call vs UTG shove (người giữa đã fold) — 10bb — chipEV');
   });
-  it('save names', () => {
-    expect(importName({ source: 'preflop', n: 8, node: { kind: 'rfi', hero: 5, opener: 5 }, stackBb: 25, action: 0, picks: ['raise', 'allin'] })).toBe('BTN open 25bb');
-    expect(importName({ source: 'preflop', n: 8, node: { kind: 'vsRaise', hero: 7, opener: 5 }, stackBb: 25, action: 0, picks: ['call', 'raise', 'allin'] })).toBe('BB defend vs BTN 25bb');
-    expect(importName({ source: 'preflop', n: 8, node: { kind: 'vsRaise', hero: 7, opener: 5 }, stackBb: 25, action: 2, picks: ['raise'] })).toBe('BB 3-bet vs BTN 25bb');
-    expect(importName({ source: 'preflop', n: 8, node: { kind: 'vsJam', hero: 7, opener: 6 }, stackBb: 25, action: 0, picks: ['call'] })).toBe('BB call vs SB shove 25bb');
-    expect(importName({ source: 'nash', n: 8, choice: { kind: 'push', opener: 5, caller: 7, stack: 12 } })).toBe('BTN shove 12bb (Nash)');
-    expect(importName({ source: 'nash', n: 8, choice: { kind: 'call', opener: 6, caller: 7, stack: 10 } })).toBe('BB call vs SB shove 10bb (Nash)');
+  it('save names (with the table size; QA B-81 P-1 / P-4)', () => {
+    const pf = (kind: 'rfi' | 'vsRaise' | 'vsJam', hero: number, opener: number, picks: PfAction[], stackBb = 25) =>
+      importName({ source: 'preflop', n: 8, node: { kind, hero, opener }, stackBb, picks });
+    expect(pf('rfi', 5, 5, ['raise', 'allin'])).toBe('8-max BTN open 25bb');
+    expect(pf('rfi', 5, 5, ['allin'])).toBe('8-max BTN open shove 25bb');
+    expect(pf('vsRaise', 7, 5, ['call', 'raise', 'allin'])).toBe('8-max BB defend vs BTN open 25bb');
+    expect(pf('vsRaise', 7, 5, ['call'])).toBe('8-max BB call vs BTN open 25bb');
+    expect(pf('vsRaise', 7, 5, ['raise'])).toBe('8-max BB 3-bet vs BTN open 25bb');
+    expect(pf('vsRaise', 5, 4, ['raise', 'allin'])).toBe('8-max BTN 3-bet/shove vs CO open 25bb'); // non-BB "Defend" (no flat in the model)
+    expect(pf('vsRaise', 6, 5, ['allin'], 15)).toBe('8-max SB shove vs BTN open 15bb');
+    expect(pf('vsJam', 7, 6, ['call'])).toBe('8-max BB call vs SB shove 25bb');
+    expect(importName({ source: 'nash', n: 8, choice: { kind: 'push', opener: 5, caller: 7, stack: 12 } })).toBe('8-max BTN open shove 12bb (Nash)');
+    expect(importName({ source: 'nash', n: 8, choice: { kind: 'call', opener: 6, caller: 7, stack: 10 } })).toBe('8-max BB call vs SB shove 10bb (Nash)');
+    expect(importName({ source: 'nash', n: 2, choice: { kind: 'call', opener: 0, caller: 1, stack: 10 } })).toBe('HU BB call vs SB shove 10bb (Nash)');
   });
 });
 
@@ -179,7 +188,7 @@ describe('B-81 import store flow', () => {
     deliverImport(r);
     expect(rangesWork.get().range).toBe(r.range);
     expect(loadedImport()?.caption).toBe('cap');
-    expect(importWork.get().status).toMatch(/^Đã nạp BTN open 25bb \([\d.]+% combos\)$/);
+    expect(importStatus(importWork.get(), rangesWork.get(), 'preflop')).toMatch(/^Đã nạp BTN open 25bb \([\d.]+% combos\)$/);
     expect(rangesWork.get().name).toBe(''); // signed out: no name suggestion
   });
 
