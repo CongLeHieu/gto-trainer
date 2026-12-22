@@ -224,6 +224,7 @@ const scenarios = {
       await s.page.locator('#auth-popover [role=alert] button', { hasText: 'Thử lại' }).click();
       await wait(s.page, 800);
       rec('abort/anon: Thử lại while offline retries the chunk and keeps the error', s.chunk.length > n && (await s.page.locator('#auth-popover [role=alert]').count()) === 1, `${n} -> ${s.chunk.length}`);
+      rec('abort/anon: after repeated failures "Tải lại trang" is offered (fixer R-4)', (await s.page.locator('#auth-popover [role=alert] button', { hasText: 'Tải lại trang' }).count()) === 1);
       // Back online: submit the form directly (no Thử lại): it should send the OTP and clear the error.
       await s.ctx.unroute((u) => isChunk(u.href)).catch(() => {});
       await s.ctx.unrouteAll({ behavior: 'ignoreErrors' });
@@ -241,7 +242,8 @@ const scenarios = {
       const s = await open(browser, { abortChunk: true, storage: { [KEY]: session() } });
       await wait(s.page, 1500);
       const h = (await header(s.page)).replace(/\s+/g, ' ');
-      rec('abort/stored session: header falls back to "Đăng nhập" (no crash)', /Đăng nhập/.test(h), h.slice(0, 90));
+      // fixer R-3 / T-4: the failed restore is shown in the header (error chip + Thử lại), not a plain "Đăng nhập"
+      rec('abort/stored session: header shows the failed restore with "Thử lại" (no crash)', /Lỗi tải phiên/.test(h) && /Thử lại/.test(h) && (await s.page.locator('header [role=alert]').count()) === 1, h.slice(0, 120));
       await tab(s.page, 'Ranges');
       rec('abort/stored: Ranges shows the signed-out hint (no save form that could hang)', /Đăng nhập để lưu range/.test(await s.page.textContent('main')));
       const answered = await answerOne(s.page);
@@ -251,11 +253,10 @@ const scenarios = {
       await beginnerToggle(s.page);
       let e = s.errors.filter((x) => !/Failed to load resource|Failed to fetch dynamically imported module|supabaseClient/.test(x)).concat(await rej(s.page));
       rec('abort/stored: tabs + drill + settings + beginner: no errors / unhandled rejections', e.length === 0, e.join(' | '));
-      const silent = !(await s.page.locator('[role=alert]', { hasText: 'Không tải được' }).count());
-      info('abort/stored: is the failed session restore signalled anywhere before opening the popover?', silent ? 'no (silent until the user opens "Đăng nhập")' : 'yes');
-      await s.page.locator('.hdr-auth > button').click();
+      const chip = s.page.locator('header .hdr-load-error');
+      await chip.locator('button', { hasText: 'Thử lại' }).click(); // still offline
       await wait(s.page, 800);
-      rec('abort/stored: opening "Đăng nhập" shows load error + Thử lại', /Không tải được module tài khoản/.test(await s.page.textContent('#auth-popover')));
+      rec('abort/stored: header Thử lại while offline keeps the error and then offers "Tải lại trang" (fixer R-4)', (await chip.count()) === 1 && (await chip.locator('button', { hasText: 'Tải lại trang' }).count()) === 1, (await header(s.page)).replace(/\s+/g, ' ').slice(0, 120));
       await s.ctx.unrouteAll({ behavior: 'ignoreErrors' });
       // re-install the API fakes (session restore needs nothing but storage; data calls need fakes)
       await s.ctx.route(`${SB}/**`, (r) => {
@@ -265,7 +266,7 @@ const scenarios = {
         s.api.push(`${req.method()} ${new URL(req.url()).pathname}`);
         return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: req.method() === 'GET' ? '[]' : '{}' });
       });
-      await s.page.locator('#auth-popover [role=alert] button', { hasText: 'Thử lại' }).click();
+      await chip.locator('button', { hasText: 'Thử lại' }).click();
       const ok = await signedIn(s.page, 5000);
       rec('abort/stored: Thử lại loads the chunk and restores the stored session (header shows account)', ok, (await header(s.page)).replace(/\s+/g, ' ').slice(0, 90));
       await wait(s.page, 1000);
@@ -284,15 +285,19 @@ const scenarios = {
       await btn.click();
       const t = Date.now();
       await s.page.fill('#auth-email', 'x@example.com');
-      await s.page.locator('#auth-popover button', { hasText: 'Đăng nhập' }).click();
-      await s.page.locator('#auth-popover button', { hasText: 'Đăng nhập' }).click();
+      const submit = s.page.locator('#auth-popover form button');
+      await submit.click();
+      await submit.click({ timeout: 500 }).catch(() => {}); // disabled while sending (fixer T-3)
+      await s.page.focus('#auth-email'); await s.page.keyboard.press('Enter'); // Enter in the email field: no second request either
       const pending = (await s.page.textContent('#auth-popover')).replace(/\s+/g, ' ');
-      info('slow/anon: popover while the chunk loads (any busy indicator?)', pending);
-      await s.page.waitForSelector('#auth-popover [role=status]', { timeout: 8000 }).catch(() => {});
+      rec('slow/anon: busy while the chunk loads (status "Đang gửi link…", submit disabled + aria-busy)', /Đang gửi link/.test(pending) && (await submit.isDisabled()) && (await submit.getAttribute('aria-busy')) === 'true', pending);
+      await s.page.waitForSelector('#auth-popover [role=status]:has-text("Đã gửi link")', { timeout: 8000 }).catch(() => {});
       const otp = s.api.filter((x) => x === 'POST /auth/v1/otp').length;
       info('slow/anon: submit -> status shown after', `${Date.now() - t} ms; OTP requests=${otp}; chunk requests=${s.chunk.length}`);
+      rec('slow/anon: one link request for the double submit (fixer T-3)', otp === 1, `${otp}`);
+      rec('slow/anon: submit enabled again after the answer', !(await submit.isDisabled()));
       rec('slow/anon: submit during the load completes ("Đã gửi link")', /Đã gửi link/.test(await s.page.textContent('#auth-popover')));
-      rec('slow/anon: chunk requested once despite click+2 submits', s.chunk.length === 1, `${s.chunk.length}`);
+      rec('slow/anon: chunk requested once despite click + repeated submits', s.chunk.length === 1, `${s.chunk.length}`);
       const e = s.errors.concat(await rej(s.page));
       rec('slow/anon: no errors', e.length === 0, e.join(' | '));
       await s.ctx.close();
@@ -301,15 +306,14 @@ const scenarios = {
     {
       const s = await open(browser, { slowChunk: 3000, storage: { [KEY]: session() } });
       const h0 = (await header(s.page)).replace(/\s+/g, ' ');
-      info('slow/stored: header during the wait', h0.slice(0, 80));
-      await s.page.locator('.hdr-auth > button').click().catch(() => {});
+      rec('slow/stored: header during the wait says "Đang khôi phục phiên…" (fixer T-2), no sign-in button', /Đang khôi phục phiên/.test(h0) && (await s.page.locator('.hdr-auth > button').count()) === 0, h0.slice(0, 100));
       await tab(s.page, 'Ranges');
       const r0 = /Đăng nhập để lưu range/.test(await s.page.textContent('main'));
       const ok = await signedIn(s.page, 10000);
       info('slow/stored: time to signed-in header', `${Date.now() - s.t0} ms (Ranges showed signed-out hint meanwhile: ${r0})`);
       await s.page.waitForSelector('text=QA saved range', { timeout: 5000 }).catch(() => {});
       rec('slow/stored: after the wait, signed in and Ranges list appears without a reload', ok && (await s.page.locator('text=QA saved range').count()) === 1);
-      rec('slow/stored: popover opened during the wait does not linger after sign-in', (await s.page.locator('#auth-popover:not([hidden])').count()) === 0);
+      rec('slow/stored: no popover after sign-in', (await s.page.locator('#auth-popover:not([hidden])').count()) === 0);
       const e = s.errors.concat(await rej(s.page));
       rec('slow/stored: no errors', e.length === 0, e.join(' | '));
       await s.ctx.close();
@@ -340,7 +344,7 @@ const scenarios = {
         if (await s.page.evaluate((k) => localStorage.getItem(k), KEY)) stuck++;
         await s.ctx.close();
       }
-      info(`signout sweep gap=${gap} ms`, `still signed in ${stuck}/4`);
+      rec(`signout sweep gap=${gap} ms: still signed in ${stuck}/4 (fixer R-1: 0)`, stuck === 0);
     }
   },
 

@@ -12,7 +12,8 @@ import { accountSync } from '../lib/beginnerAccount';
  */
 export function startSync(user: User, device: BeginnerPrefs, save: (p: BeginnerPrefs) => void, synced: (p: BeginnerPrefs) => void = () => {}) {
   const account = readPrefs(user.user_metadata?.[META_KEY]);
-  // Signed in, so the client is loaded: the write starts synchronously (pagehide flush; queued ahead of a sign-out).
+  // Signed in, so the client is loaded: the write starts synchronously (pagehide flush). auth-js does not order it before
+  // a later signOut(), so AuthBox awaits the flush before signing out (QA B-66a R-1).
   const sync = accountSync((p) => loadedSupabase()!.auth.updateUser({ data: { [META_KEY]: p } }), synced);
   sync.known(account);
   const merged = mergePrefs(device, account, device.on);

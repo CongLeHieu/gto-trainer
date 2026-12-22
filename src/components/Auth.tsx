@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { flushSync } from 'react-dom';
-import { getSupabase, onSupabaseReady, SUPABASE_LOAD_MSG, SupabaseLoadError, supabaseConfigured } from '../lib/db';
+import { authLoadState, authStartupDone, getSupabase, onSupabaseReady, restoreSession, SUPABASE_LOAD_MSG, SupabaseLoadError, supabaseConfigured } from '../lib/db';
+import { signOutAfter } from '../lib/signOut';
 import { useSettingsDialogOpen } from './TournamentSettings';
 import { flushBeginner } from './beginner';
 import { useDismiss } from './useDismiss';
@@ -12,10 +13,10 @@ export function useUser() {
     // The client is a lazy chunk (B-66a): the listener attaches whenever it loads (at startup for a stored session or an
     // auth callback URL, see main.tsx; else when the sign-in UI is used). supabase-js v2 emits INITIAL_SESSION first, so
     // this single listener is the only source of truth (a separate getUser() call could resolve late and overwrite a
-    // newer SIGNED_OUT state).
+    // newer SIGNED_OUT state). The first event also ends the header's "restoring session" state.
     let unsubscribe: (() => void) | undefined;
     const stop = onSupabaseReady((c) => {
-      const { data } = c.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
+      const { data } = c.auth.onAuthStateChange((_e, s) => { setUser(s?.user ?? null); authStartupDone(); });
       unsubscribe = () => data.subscription.unsubscribe();
     });
     return () => { stop(); unsubscribe?.(); };
@@ -23,23 +24,55 @@ export function useUser() {
   return user;
 }
 
-/** Header auth (B-70): "Local mode" chip, or the truncated email + Đăng xuất, or a "Đăng nhập" button with a popover form. */
+/** Loading state of the account module (startup restore, consecutive load failures). */
+const useAuthLoad = () => useSyncExternalStore(authLoadState.subscribe, authLoadState.get, authLoadState.get);
+
+/** "Thử lại" (and, after a second consecutive failure, "Tải lại trang": a redeploy may have replaced the chunk). */
+function LoadRetry({ retry }: { retry: () => void }) {
+  const { failures } = useAuthLoad();
+  return (
+    <>
+      <button type="button" className="link" onClick={retry}>Thử lại</button>
+      {failures >= 2 && <> · <button type="button" className="link" onClick={() => location.reload()}>Tải lại trang</button></>}
+    </>
+  );
+}
+
+/**
+ * Header auth (B-70): "Local mode" chip, or the truncated email + Đăng xuất, or a "Đăng nhập" button with a popover form.
+ * While a stored session is being restored at startup: "Đang khôi phục phiên…"; if that load failed: an error chip with
+ * "Thử lại" (QA B-66a R-3 / T-2 / T-4).
+ */
 export function AuthBox({ user }: { user: User | null }) {
   const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { startup } = useAuthLoad();
   const signOut = async () => {
+    setBusy(true);
+    setMsg('');
     try {
-      flushBeginner(); // an unsynced beginner-mode change is written first (supabase-js runs auth calls in order)
-      const { error } = await (await getSupabase())!.auth.signOut();
-      if (error) setMsg(error.message);
+      // An unsynced beginner-mode change is written first, and the sign-out waits for it (bounded): auth-js does not
+      // order an in-flight updateUser before signOut, and its late answer would restore the session (QA B-66a R-1).
+      const writes = flushBeginner();
+      const err = await signOutAfter((await getSupabase())!.auth, writes);
+      if (err) setMsg(err);
     } catch (e) { setMsg((e as Error).message); }
+    finally { setBusy(false); }
   };
   if (!supabaseConfigured) return <span className="muted small hdr-chip" title="chưa cấu hình Supabase">Local mode</span>;
   if (user)
     return (
       <span className="small hdr-user">
         <span className="hdr-email" title={user.email}>{user.email}</span>
-        <button className="link" onClick={signOut}>Đăng xuất</button>
+        <button className="link" onClick={signOut} disabled={busy} aria-busy={busy}>{busy ? 'Đang đăng xuất…' : 'Đăng xuất'}</button>
         {msg && <span className="error"> {msg}</span>}
+      </span>
+    );
+  if (startup === 'restoring') return <span className="muted small hdr-chip" role="status">Đang khôi phục phiên…</span>;
+  if (startup === 'failed')
+    return (
+      <span className="error small hdr-chip hdr-load-error" role="alert" title={SUPABASE_LOAD_MSG}>
+        Lỗi tải phiên<span className="sr-only">: {SUPABASE_LOAD_MSG}</span>. <LoadRetry retry={restoreSession} />
       </span>
     );
   return <SignIn />;
@@ -58,10 +91,12 @@ function SignIn() {
   const [msg, setMsg] = useState('');
   const [open, setOpen] = useState(false);
   const [loadErr, setLoadErr] = useState(false); // the supabase-js chunk failed to load (offline): error + "Thử lại"
+  const [sending, setSending] = useState(false); // chunk load + request in flight: one link per submit (QA B-66a T-3)
   const settingsOpen = useSettingsDialogOpen();
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const submit = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (settingsOpen) setOpen(false); }, [settingsOpen]);
   const close = (e?: Event) => {
     // During a focusout the active element is already the body: Tab out never pulls focus back.
@@ -90,6 +125,9 @@ function SignIn() {
           className="row small"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (sending) return;
+            setSending(true);
+            setMsg('');
             try {
               const { error } = await (await getSupabase())!.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
               setLoadErr(false);
@@ -97,17 +135,22 @@ function SignIn() {
             } catch (err) {
               if (err instanceof SupabaseLoadError) { setMsg(''); setLoadErr(true); setOpen(true); }
               else result(`Lỗi đăng nhập: ${(err as Error).message}`);
+            } finally {
+              // A click on the submit left focus on it, and disabling it dropped focus to the body: give it back.
+              const lost = document.activeElement === document.body || document.activeElement === submit.current;
+              flushSync(() => setSending(false));
+              if (lost && box.current && !box.current.querySelector('#auth-popover')?.hasAttribute('hidden')) submit.current?.focus();
             }
           }}
         >
           <label className="sr-only" htmlFor="auth-email">Email</label>
           <input ref={input} id="auth-email" type="email" required placeholder="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <button>Đăng nhập</button>
-          {msg && <span className="muted" role="status">{msg}</span>}
+          <button ref={submit} disabled={sending} aria-busy={sending}>Đăng nhập</button>
+          {(sending || msg) && <span className="muted" role="status">{sending ? 'Đang gửi link…' : msg}</span>}
         </form>
         {loadErr && (
           <p className="error small" role="alert">
-            {SUPABASE_LOAD_MSG}. <button type="button" className="link" onClick={load}>Thử lại</button>
+            {SUPABASE_LOAD_MSG}. <LoadRetry retry={load} />
           </p>
         )}
       </div>

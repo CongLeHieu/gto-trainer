@@ -55,6 +55,7 @@ const header = (page) => page.textContent('header');
       await settle(s.page);
       rec('anonymous first load: supabaseClient chunk not requested', s.chunk.length === 0, s.chunk.join(', '));
       rec('anonymous first load: no Supabase API call', s.api.length === 0, s.api.join(', '));
+      rec('anonymous first load: no modulepreload of the chunk (fixer perf F-1)', (await s.page.locator('link[rel=modulepreload][href*="supabaseClient-"]').count()) === 0);
       // The chunk is not just "not requested": supabase-js is not inside the entry chunk either (it was before B-66a).
       const entry = await s.page.evaluate(async () => {
         const src = document.querySelector('script[type="module"][src]').src;
@@ -75,7 +76,7 @@ const header = (page) => page.textContent('header');
       rec('click "Đăng nhập": supabaseClient chunk requested once', s.chunk.length === 1, `${s.chunk.length} request(s)`);
       await s.page.fill('#auth-email', 'b66a@example.com');
       await s.page.locator('#auth-popover button', { hasText: 'Đăng nhập' }).click();
-      await s.page.waitForSelector('#auth-popover [role="status"]', { timeout: 5000 }).catch(() => {});
+      await s.page.waitForSelector('#auth-popover [role="status"]:has-text("Đã gửi link")', { timeout: 5000 }).catch(() => {});
       const st = await s.page.textContent('#auth-popover').catch(() => '');
       rec('sign-in form sends the magic link through the lazy client', /Đã gửi link đăng nhập/.test(st) && s.api.includes('POST /auth/v1/otp'), `${st.trim().slice(0, 80)} | ${s.api.join(', ')}`);
       rec('anonymous + sign-in: no console errors', s.errors.length === 0, s.errors.join(' | '));
@@ -104,12 +105,20 @@ const header = (page) => page.textContent('header');
       const s = await open(browser, { storage: { [STORAGE_KEY]: JSON.stringify(session) } });
       await s.page.waitForSelector('.hdr-user', { timeout: 8000 }).catch(() => {});
       rec('stored session: restored at startup (email in the header)', (await header(s.page)).includes(USER.email) && s.chunk.length === 1, `${(await header(s.page)).slice(0, 80)} | chunk ${s.chunk.length}`);
-      // Wait for the sign-in beginner-prefs write (debounced 1 s, PUT /auth/v1/user) first: a sign-out while it is still
-      // pending leaves the user signed in, on origin/main too (pre-existing B-66 race, reported separately; not B-66a).
-      for (let i = 0; i < 50 && !s.api.includes('PUT /auth/v1/user'); i++) await s.page.waitForTimeout(100);
-      await settle(s.page, 500);
+      // fixer perf F-1: index.html's inline script preloads the chunk (fetched by the <link>, in parallel with index.js)
+      // and the request starts before index.js has even arrived (without it: only after index.js ran).
+      const pre = await s.page.evaluate(() => {
+        const res = performance.getEntriesByType('resource');
+        const chunk = res.filter((e) => /supabaseClient-/.test(e.name));
+        const entry = res.find((e) => /\/assets\/index-[^/]+\.js$/.test(e.name));
+        return { links: document.querySelectorAll('link[rel=modulepreload][href*="supabaseClient-"]').length, fetches: chunk.length, chunkStart: chunk[0] && Math.round(chunk[0].startTime), indexEnd: entry && Math.round(entry.responseEnd) };
+      });
+      rec('stored session: chunk preloaded by index.html (one <link rel=modulepreload>, one fetch, started before index.js arrived)', pre.links === 1 && pre.fetches === 1 && pre.chunkStart <= pre.indexEnd, JSON.stringify(pre));
+      // Sign out at once, while the sign-in beginner-prefs write (debounced 1 s, PUT /auth/v1/user) is pending: the
+      // sign-out waits for it (QA B-66a R-1; before the fix the user stayed signed in).
       await s.page.locator('.hdr-user button', { hasText: 'Đăng xuất' }).click();
       await s.page.waitForSelector('.hdr-auth > button', { timeout: 5000 }).catch(() => {});
+      await settle(s.page, 1500); // a late PUT answer would restore the session here
       const gone = await s.page.evaluate((k) => localStorage.getItem(k), STORAGE_KEY);
       rec('sign-out: header back to "Đăng nhập", stored session removed', /Đăng nhập/.test(await header(s.page)) && gone === null, `stored=${gone && gone.slice(0, 20)}`);
       rec('stored session: no console errors', s.errors.length === 0, s.errors.join(' | '));

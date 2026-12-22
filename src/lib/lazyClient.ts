@@ -9,6 +9,12 @@ export interface LazyClient<T> {
   onReady(cb: (v: T) => void): () => void;
 }
 
+/** Reports an error without throwing here (the browser's reportError: console + window 'error' event). */
+function report(e: unknown) {
+  if (typeof reportError === 'function') reportError(e);
+  else setTimeout(() => { throw e; });
+}
+
 export function lazyClient<T>(load: () => Promise<T>): LazyClient<T> {
   let loading: Promise<T> | null = null;
   let value: { v: T } | null = null;
@@ -19,14 +25,17 @@ export function lazyClient<T>(load: () => Promise<T>): LazyClient<T> {
         value = { v };
         const ws = [...waiters];
         waiters.clear();
-        for (const w of ws) w(v);
+        for (const w of ws) {
+          // A throwing callback must not reject the shared promise (every later get() would fail, QA B-66a R-2).
+          try { w(v); } catch (e) { report(e); }
+        }
         return v;
       },
       (e) => { loading = null; throw e; },
     )),
     current: () => value?.v,
     onReady(cb) {
-      if (value) { cb(value.v); return () => {}; }
+      if (value) { cb(value.v); return () => {}; } // a throw here reaches the caller
       waiters.add(cb);
       return () => { waiters.delete(cb); };
     },

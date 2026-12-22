@@ -9,7 +9,7 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 export const supabaseConfigured = !!(url && key);
 
 /** The account module (supabase-js chunk) could not be loaded (offline, or a redeploy replaced the chunk). */
-export const SUPABASE_LOAD_MSG = 'Không tải được module tài khoản (kiểm tra kết nối mạng)';
+export const SUPABASE_LOAD_MSG = 'Không tải được module tài khoản (kiểm tra kết nối mạng hoặc tải lại trang)';
 export class SupabaseLoadError extends Error {
   constructor() {
     super(SUPABASE_LOAD_MSG);
@@ -21,7 +21,50 @@ export class SupabaseLoadError extends Error {
 // URL (main.tsx), otherwise on demand (sign-in UI, any data call), so anonymous first paint does not download it.
 // Data functions test the constant `supabaseConfigured` first, so a build without env drops their query code.
 const client = lazyClient<SupabaseClient>(() =>
-  import('./supabaseClient').then((m) => m.createClient(url!, key!), () => { throw new SupabaseLoadError(); }));
+  import('./supabaseClient').then(
+    (m) => {
+      if (loadState.failures) setLoadState({ failures: 0 });
+      return m.createClient(url!, key!);
+    },
+    () => {
+      setLoadState({ failures: loadState.failures + 1, startup: loadState.startup === 'restoring' ? 'failed' : loadState.startup });
+      throw new SupabaseLoadError();
+    },
+  ));
+
+/**
+ * Loading state of the account module (QA B-66a R-3 / R-4 / T-2), for the header:
+ * - `startup`: 'restoring' from the startup load of a stored session / auth callback (restoreSession) until the first
+ *   auth event (authStartupDone), 'failed' when that load failed, else 'idle';
+ * - `failures`: consecutive failed loads (from any caller); after 2 the UI offers a page reload (a redeploy may have
+ *   replaced the chunk, which a retry cannot fix).
+ */
+export interface AuthLoadState { startup: 'idle' | 'restoring' | 'failed'; failures: number }
+let loadState: AuthLoadState = { startup: 'idle', failures: 0 };
+const loadListeners = new Set<() => void>();
+function setLoadState(p: Partial<AuthLoadState>) {
+  loadState = { ...loadState, ...p };
+  loadListeners.forEach((l) => l());
+}
+export const authLoadState = {
+  get: (): AuthLoadState => loadState,
+  subscribe(l: () => void): () => void { loadListeners.add(l); return () => { loadListeners.delete(l); }; },
+};
+
+/**
+ * Loads the client to restore a session (startup with a stored session / auth callback URL, and the header "Thử lại"):
+ * `startup` is 'restoring' until authStartupDone() or a failed load ('failed'). Never rejects; no-op once loaded.
+ */
+export function restoreSession(): void {
+  if (!supabaseConfigured || client.current()) return;
+  setLoadState({ startup: 'restoring' });
+  client.get().catch(() => { /* state 'failed': the header offers a retry */ });
+}
+
+/** The first auth event (INITIAL_SESSION) arrived: the startup restore is over (signed in or not). */
+export function authStartupDone(): void {
+  if (loadState.startup !== 'idle') setLoadState({ startup: 'idle' });
+}
 
 /** The Supabase client, loaded once (memoised); null when not configured. Rejects with SupabaseLoadError (retry: call again). */
 export function getSupabase(): Promise<SupabaseClient | null> {

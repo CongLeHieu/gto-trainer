@@ -1,0 +1,554 @@
+{
+ "when": "2026-12-22T14:42:41.429Z",
+ "N": 5,
+ "raw": {
+  "a.session.fast3g.render": [
+   1878.7000000001863,
+   1881.5,
+   1877.5,
+   1875.2999999998137,
+   1873.8999999994412
+  ],
+  "a.session.fast3g.signedInHeader": [
+   1910.7000000001863,
+   1907.4000000003725,
+   1906.4000000003725,
+   1898.1000000005588,
+   1894.2999999998137
+  ],
+  "a.session.fast3g.chunkRequests": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "a.session.fast3g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "a.anon.fast3g.render": [
+   1875.7000000001863,
+   1873.7999999998137,
+   1877.0999999996275,
+   1874.5999999996275,
+   1888.2999999998137
+  ],
+  "a.anon.fast3g.chunkRequests": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "a.anon.fast3g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "a.session.fast4g.render": [
+   506.8999999994412,
+   499.5,
+   500.79999999981374,
+   499,
+   511.5
+  ],
+  "a.session.fast4g.signedInHeader": [
+   529.8999999994412,
+   520.5,
+   518.5,
+   517.7000000001863,
+   537.4000000003725
+  ],
+  "a.session.fast4g.chunkRequests": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "a.session.fast4g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "a.anon.fast4g.render": [
+   506.59999999962747,
+   496.8999999994412,
+   502.80000000074506,
+   502,
+   509.09999999962747
+  ],
+  "a.anon.fast4g.chunkRequests": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "a.anon.fast4g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "b.session.fast3g.render": [
+   1551.5999999996275,
+   1550.5,
+   1550.2000000001863,
+   1554.7000000001863,
+   1555.7999999998137
+  ],
+  "b.session.fast3g.signedInHeader": [
+   2591.5,
+   2594,
+   2583.5,
+   2595.100000000559,
+   2593.100000000559
+  ],
+  "b.session.fast3g.chunkRequests": [
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "b.session.fast3g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "b.anon.fast3g.render": [
+   1551.5,
+   1544.1000000005588,
+   1556.2000000001863,
+   1552.5,
+   1555.699999999255
+  ],
+  "b.anon.fast3g.chunkRequests": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "b.anon.fast3g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "b.session.fast4g.render": [
+   459,
+   440.1000000005588,
+   457.20000000018626,
+   439.29999999981374,
+   440.90000000037253
+  ],
+  "b.session.fast4g.signedInHeader": [
+   711.2000000001863,
+   689,
+   706.2000000001863,
+   691.7999999998137,
+   695.5
+  ],
+  "b.session.fast4g.chunkRequests": [
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "b.session.fast4g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "b.anon.fast4g.render": [
+   449.79999999981374,
+   443.20000000018626,
+   456.5,
+   462.1000000005588,
+   438.90000000037253
+  ],
+  "b.anon.fast4g.chunkRequests": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "b.anon.fast4g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "c.session.fast3g.render": [
+   1876.3999999994412,
+   1879.5999999996275,
+   1887.2000000001863,
+   1880.0999999996275,
+   1879.5999999996275
+  ],
+  "c.session.fast3g.signedInHeader": [
+   1903.3999999994412,
+   1910.0999999996275,
+   1927.2999999998137,
+   1911,
+   1906.0999999996275
+  ],
+  "c.session.fast3g.chunkRequests": [
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "c.session.fast3g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "c.anon.fast3g.render": [
+   1553.2999999998137,
+   1560.2999999998137,
+   1573.6000000005588,
+   1551.1000000005588,
+   1558.300000000745
+  ],
+  "c.anon.fast3g.chunkRequests": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "c.anon.fast3g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "c.session.fast4g.render": [
+   498.79999999981374,
+   498.29999999981374,
+   498.70000000018626,
+   494.5,
+   503
+  ],
+  "c.session.fast4g.signedInHeader": [
+   524.2999999998137,
+   527.7000000001863,
+   525.5999999996275,
+   517.7999999998137,
+   527.5
+  ],
+  "c.session.fast4g.chunkRequests": [
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "c.session.fast4g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "c.anon.fast4g.render": [
+   447.19999999925494,
+   452,
+   442.40000000037253,
+   443.5,
+   457.40000000037253
+  ],
+  "c.anon.fast4g.chunkRequests": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "c.anon.fast4g.errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "stats": {
+  "a.session.fast3g.render": {
+   "n": 5,
+   "median": 1877.5,
+   "min": 1873.9,
+   "max": 1881.5
+  },
+  "a.session.fast3g.signedInHeader": {
+   "n": 5,
+   "median": 1906.4,
+   "min": 1894.3,
+   "max": 1910.7
+  },
+  "a.session.fast3g.chunkRequests": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "a.session.fast3g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "a.anon.fast3g.render": {
+   "n": 5,
+   "median": 1875.7,
+   "min": 1873.8,
+   "max": 1888.3
+  },
+  "a.anon.fast3g.chunkRequests": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "a.anon.fast3g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "a.session.fast4g.render": {
+   "n": 5,
+   "median": 500.8,
+   "min": 499,
+   "max": 511.5
+  },
+  "a.session.fast4g.signedInHeader": {
+   "n": 5,
+   "median": 520.5,
+   "min": 517.7,
+   "max": 537.4
+  },
+  "a.session.fast4g.chunkRequests": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "a.session.fast4g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "a.anon.fast4g.render": {
+   "n": 5,
+   "median": 502.8,
+   "min": 496.9,
+   "max": 509.1
+  },
+  "a.anon.fast4g.chunkRequests": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "a.anon.fast4g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "b.session.fast3g.render": {
+   "n": 5,
+   "median": 1551.6,
+   "min": 1550.2,
+   "max": 1555.8
+  },
+  "b.session.fast3g.signedInHeader": {
+   "n": 5,
+   "median": 2593.1,
+   "min": 2583.5,
+   "max": 2595.1
+  },
+  "b.session.fast3g.chunkRequests": {
+   "n": 5,
+   "median": 1,
+   "min": 1,
+   "max": 1
+  },
+  "b.session.fast3g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "b.anon.fast3g.render": {
+   "n": 5,
+   "median": 1552.5,
+   "min": 1544.1,
+   "max": 1556.2
+  },
+  "b.anon.fast3g.chunkRequests": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "b.anon.fast3g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "b.session.fast4g.render": {
+   "n": 5,
+   "median": 440.9,
+   "min": 439.3,
+   "max": 459
+  },
+  "b.session.fast4g.signedInHeader": {
+   "n": 5,
+   "median": 695.5,
+   "min": 689,
+   "max": 711.2
+  },
+  "b.session.fast4g.chunkRequests": {
+   "n": 5,
+   "median": 1,
+   "min": 1,
+   "max": 1
+  },
+  "b.session.fast4g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "b.anon.fast4g.render": {
+   "n": 5,
+   "median": 449.8,
+   "min": 438.9,
+   "max": 462.1
+  },
+  "b.anon.fast4g.chunkRequests": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "b.anon.fast4g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "c.session.fast3g.render": {
+   "n": 5,
+   "median": 1879.6,
+   "min": 1876.4,
+   "max": 1887.2
+  },
+  "c.session.fast3g.signedInHeader": {
+   "n": 5,
+   "median": 1910.1,
+   "min": 1903.4,
+   "max": 1927.3
+  },
+  "c.session.fast3g.chunkRequests": {
+   "n": 5,
+   "median": 1,
+   "min": 1,
+   "max": 1
+  },
+  "c.session.fast3g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "c.anon.fast3g.render": {
+   "n": 5,
+   "median": 1558.3,
+   "min": 1551.1,
+   "max": 1573.6
+  },
+  "c.anon.fast3g.chunkRequests": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "c.anon.fast3g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "c.session.fast4g.render": {
+   "n": 5,
+   "median": 498.7,
+   "min": 494.5,
+   "max": 503
+  },
+  "c.session.fast4g.signedInHeader": {
+   "n": 5,
+   "median": 525.6,
+   "min": 517.8,
+   "max": 527.7
+  },
+  "c.session.fast4g.chunkRequests": {
+   "n": 5,
+   "median": 1,
+   "min": 1,
+   "max": 1
+  },
+  "c.session.fast4g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "c.anon.fast4g.render": {
+   "n": 5,
+   "median": 447.2,
+   "min": 442.4,
+   "max": 457.4
+  },
+  "c.anon.fast4g.chunkRequests": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  },
+  "c.anon.fast4g.errors": {
+   "n": 5,
+   "median": 0,
+   "min": 0,
+   "max": 0
+  }
+ }
+}
