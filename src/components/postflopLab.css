@@ -1,0 +1,13 @@
+/* Postflop solver prototype page (postflop.html) */
+.pf-lab { max-width: 760px; margin: 0 auto; padding: 16px; }
+.pf-head h1 { font-size: 22px; margin: 0 0 4px; }
+.pf-badge { font-size: 12px; font-weight: 600; vertical-align: middle; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--warn); color: var(--warn); }
+.pf-lab textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.pf-board .card { width: 44px; height: 60px; font-size: 20px; }
+.pf-path { margin: 8px 0; }
+.pf-act { display: inline-flex; align-items: center; gap: 6px; }
+.pf-act i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.pf-grid .pf-mix { position: absolute; inset: 0; display: flex; opacity: .9; }
+.pf-grid .cell.pf-out { opacity: .35; }
+@media (max-width: 560px) { .pf-lab .field-row { flex-wrap: wrap; } }
+.pf-back { text-align: center; }

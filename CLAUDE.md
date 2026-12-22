@@ -18,6 +18,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - `src/lib/pushfold.ts` HU push/fold Nash via 169x169 equity matrix + fictitious play
 - `src/lib/pushfoldMulti.ts` multiway push/fold Nash (2–9 seats, chipEV/ICM); `src/lib/icm.ts` ICM engines
 - `src/lib/preflop.ts` tournament preflop CFR+ solver (chipEV, simplified tree — see `docs/PREFLOP.md`); shipped grid in `public/preflop/<gridId>/` (`preflopGrid.ts`)
+- `crates/postflop/` Rust postflop solver (river DCFR prototype) → `src/lib/postflop/solver.wasm` (`npm run build:wasm`, committed); wrapper/worker in `src/lib/postflop/`, lab page `/?lab=postflop` — see `docs/POSTFLOP.md`
 - `src/lib/drill*.ts` tournament drills (push/fold spots scored by EV loss)
 - `src/lib/worker.ts` / `compute.ts` worker + promise bridge
 - `src/lib/db.ts`, `supabase/schema.sql` persistence

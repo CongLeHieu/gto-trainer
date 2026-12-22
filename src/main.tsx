@@ -19,9 +19,18 @@ function storageKeys(): string[] {
 // Vercel exposes VITE_VERCEL_ENV at build time on Vercel only; elsewhere the insights chunk is never loaded.
 const VercelInsights = import.meta.env.PROD && import.meta.env.VITE_VERCEL_ENV ? React.lazy(() => import('./components/VercelInsights')) : null;
 
+// Phase 4 prototype: /?lab=postflop opens the postflop solver page (a lazy chunk) instead of the app.
+const PostflopLab = new URLSearchParams(location.search).get('lab') === 'postflop' ? React.lazy(() => import('./postflop/LabPage')) : null;
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {PostflopLab ? (
+      <React.Suspense fallback={<p className="muted">Đang tải…</p>}>
+        <PostflopLab />
+      </React.Suspense>
+    ) : (
+      <App />
+    )}
     {VercelInsights && (
       <React.Suspense fallback={null}>
         <VercelInsights />
