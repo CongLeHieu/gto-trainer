@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
 import { compute } from '../lib/compute';
 import { assertNoCardConflict, parseCards } from '../lib/cards';
 import { parseRange } from '../lib/hands';
 import type { EquityResult, Player } from '../lib/equity';
 import { pct } from './display';
+import { moduleStore } from './moduleStore';
 
 /** Input is either exact cards ("AsKd") or a range ("QQ+, AKs"). */
 function toPlayer(s: string): Player {
@@ -12,18 +12,25 @@ function toPlayer(s: string): Player {
   return { range: parseRange(t) };
 }
 
+/**
+ * Inputs and result outlive the component: switching tabs unmounts EquityTab, and a run still in flight lands here
+ * (B-86, same root cause as B-82). `rows[k]` = input row index of result entry k (empty rows are skipped when computing).
+ */
+const equityWork = moduleStore({
+  inputs: ['AsKs', 'QQ+, AKo, AQs'],
+  board: '',
+  res: null as { r: EquityResult; rows: number[] } | null,
+  err: '',
+  busy: false,
+});
+let version = 0; // bumped on every edit; results computed for older inputs are dropped
+
 export function EquityTab() {
-  const [inputs, setInputs] = useState(['AsKs', 'QQ+, AKo, AQs']);
-  const [board, setBoard] = useState('');
-  // rows[k] = input row index of result entry k (empty rows are skipped when computing).
-  const [res, setRes] = useState<{ r: EquityResult; rows: number[] } | null>(null);
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const version = useRef(0); // bumped on every edit; results computed for older inputs are dropped
+  const { inputs, board, res, err, busy } = equityWork.use();
 
   const run = async () => {
-    setErr(''); setBusy(true);
-    const v = version.current;
+    equityWork.set({ err: '', busy: true });
+    const v = version;
     try {
       const rows = inputs.flatMap((s, i) => (s.trim() ? [i] : []));
       if (rows.length < 2) throw new Error('Cần ít nhất 2 người chơi');
@@ -33,13 +40,13 @@ export function EquityTab() {
       // The same exact card in two places: name both and the card (QA UX-1 R-7).
       assertNoCardConflict([['Board', b], ...rows.map((row, k): [string, number[]] => [`P${row + 1}`, players[k].cards ?? []])]);
       const r = await compute<EquityResult>({ kind: 'equity', players, board: b, dead: [], samples: 100000 });
-      if (v === version.current) setRes({ r, rows });
-    } catch (e) { if (v === version.current) setErr((e as Error).message); setRes(null); }
-    setBusy(false);
+      if (v === version) equityWork.set({ res: { r, rows } });
+    } catch (e) { if (v === version) equityWork.set({ err: (e as Error).message, res: null }); }
+    equityWork.set({ busy: false });
   };
   // Any edit invalidates the shown result.
-  const invalidate = () => { version.current++; setRes(null); };
-  const editInputs = (next: string[]) => { setInputs(next); invalidate(); };
+  const invalidate = (patch: Partial<{ inputs: string[]; board: string }>) => { version++; equityWork.set({ ...patch, res: null }); };
+  const editInputs = (next: string[]) => invalidate({ inputs: next });
   /** Equity (0..1) of an input row; null for a row left out of the shown result (empty input). */
   const eqOf = (row: number): number | null => {
     const k = res ? res.rows.indexOf(row) : -1;
@@ -64,7 +71,7 @@ export function EquityTab() {
       })}
       <div className="row">
         <label className="lbl">Board</label>
-        <input className="grow" placeholder="Ah7d2c" value={board} onChange={(e) => { setBoard(e.target.value); invalidate(); }} />
+        <input className="grow" placeholder="Ah7d2c" value={board} onChange={(e) => invalidate({ board: e.target.value })} />
       </div>
       <div className="row">
         {inputs.length < 6 && <button onClick={() => editInputs([...inputs, ''])}>+ Người chơi</button>}
