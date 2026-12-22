@@ -52,7 +52,8 @@ const hits = async (page, re) => page.evaluate((src) => {
     const { ctx, page } = await newPage(browser);
     const found = { cash: [], rfi: [], bb100: [] };
     const scan = async (where) => {
-      for (const [k, re] of [['cash', /cash/i], ['rfi', /RFI/], ['bb100', /100\s?bb/i]]) for (const l of await hits(page, re)) found[k].push(`${where}: ${l}`);
+      // "min-cash" (the smallest tournament payout, drawer payout preview) is a tournament term, not cash-game content.
+      for (const [k, re] of [['cash', /(?<!min-)cash/i], ['rfi', /RFI/], ['bb100', /100\s?bb/i]]) for (const l of await hits(page, re)) found[k].push(`${where}: ${l}`);
     };
     for (const t of TABS) {
       await tab(page, t);
@@ -221,8 +222,10 @@ const hits = async (page, re) => page.evaluate((src) => {
     const e3 = await errs();
     rec('D: clearing after an invalid paste → single "Dán bảng…" error (no duplicate / stale parse error)',
       e3.filter((x) => x === 'Dán bảng trả thưởng hoặc chọn preset').length === 1 && e3.length === 1, e3.join('; '));
+    // The pasted table is normalized to 100%: 2nd = 40% − 3rd keeps the total at 100% so 3rd is shown as pasted
+    // (with 1. 60% / 2. 30%, 0.0049% became 0.0049 / 90.0049 = 0.0054% → "0.01%").
     for (const [p3, want] of [['0.004%', '<0.01%'], ['0.0049%', '<0.01%'], ['0.005%', '0.01%'], ['0.01%', '0.01%']]) {
-      await paste.fill(`1. 60%\n2. 30%\n3. ${p3}`);
+      await paste.fill(`1. 60%\n2. ${+(40 - parseFloat(p3)).toFixed(6)}%\n3. ${p3}`);
       const pv = await preview();
       const m = pv.match(/3rd ([<\d.]+%)/);
       rec(`D: 3rd = ${p3} → "${want}"`, m && m[1] === want, pv.slice(0, 120));

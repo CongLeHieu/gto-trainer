@@ -109,7 +109,7 @@ const { rec, info } = L;
     await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
     await page.locator('.pfs-spot').waitFor();
     await kind(k); await hero(h); if (o) await opener(o);
-    await page.locator('#pfs-stack').fill(String(s));
+    await L.setStack(page, s);
     await L.idle(page);
     const btn = page.getByRole('button', { name: `Mở Study push/fold ${s}bb` });
     if (!exp) { // fixer P3-1a R-7 / T-5: facing a min-raise has no push/fold counterpart
@@ -124,7 +124,7 @@ const { rec, info } = L;
   }
   await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
   await page.locator('.pfs-spot').waitFor();
-  await page.locator('#pfs-stack').fill('21'); await L.idle(page);
+  await L.setStack(page, 21); await L.idle(page);
   rec('21bb: no push/fold link / note', (await page.locator('.pf-pushfold-note').count()) === 0);
   info('state after returning to preflop', await L.title(page));
   // HU link
@@ -141,20 +141,20 @@ const { rec, info } = L;
   await page.locator('.pfs-spot').waitFor();
   await kind('Open (RFI)');
   await hero('UTG');
-  for (const s of [60, 50, 40, 30, 15, 57]) await L.quick(page, s).catch(() => page.locator('#pfs-stack').fill(String(s)));
+  for (const s of [60, 50, 40, 30, 15, 57]) await L.setStack(page, s);
   for (const h of ['UTG+1', 'LJ', 'HJ']) await hero(h);
   const t0 = Date.now();
   await L.idle(page, 180000);
   info('rapid switching settle time', `${Date.now() - t0}ms`);
-  // final choice: HJ at 57? (57 is not a quick stack → slider fill)
+  // final choice: HJ at 57? (57 is not a quick stack → Stack khác on the grid)
   const finalTitle = await L.title(page);
-  const sliderVal = await page.locator('#pfs-stack').inputValue();
+  const sliderVal = await L.stackShown(page); // the grid slider holds an index, not the stack
   const heroSel = await page.getByLabel('Vị trí hero').evaluate((s) => s.options[s.selectedIndex].text);
   rec('after rapid switching: shown title matches the controls', finalTitle === `${heroSel} open (RFI) — ${sliderVal}bb — chipEV`, `${finalTitle} | controls ${heroSel} ${sliderVal}`);
   rec('after rapid switching: no stale warning, no status', (await page.locator('.pfs-results > .warn').count()) === 0 && (await page.locator('.pfs-spot [role=status]').count()) === 0);
 
   // Stale banner while solving: switch to an unsolved key and look at the banner + title immediately
-  await page.locator('#pfs-stack').fill('53');
+  await L.setStack(page, 53);
   await page.waitForTimeout(400);
   const stale = await L.text(page, '.pfs-results > .warn');
   info('while solving 53bb', `${stale} | title ${await L.title(page)} | status ${await L.text(page, '.pfs-spot [role=status]')}`);
@@ -163,9 +163,9 @@ const { rec, info } = L;
 
   // Back to a cached key while another solve runs: is the status left on?
   await hero('UTG');
-  await page.locator('#pfs-stack').fill('58'); // new key UTG 58 starts solving
+  await L.setStack(page, 58); // new key UTG 58 starts solving
   await page.waitForTimeout(350);
-  await page.locator('#pfs-stack').fill('53'); // HJ? no: UTG 53 not solved; go to a cached key instead
+  await L.setStack(page, 53); // HJ? no: UTG 53 not solved; go to a cached key instead
   await hero('HJ'); // HJ 53 solved above
   await page.waitForTimeout(200);
   const st1 = await L.text(page, '.pfs-spot [role=status]');
@@ -174,7 +174,7 @@ const { rec, info } = L;
   await L.idle(page);
 
   // Huỷ while a solve is queued behind a superseded one
-  await hero('UTG'); await page.locator('#pfs-stack').fill('46');
+  await hero('UTG'); await L.setStack(page, 46);
   await page.waitForTimeout(300);
   await hero('UTG+1'); // UTG 46 is still running in the worker; UTG+1 46 queued
   await page.waitForTimeout(100);
@@ -189,7 +189,7 @@ const { rec, info } = L;
 
   // superseded request is not aborted: measure. UTG 60 at 9-max takes ~1.5s; switch away after 100ms to an IP spot
   await L.setSettings(page, { table: 9 });
-  await hero('UTG'); await page.locator('#pfs-stack').fill('59');
+  await hero('UTG'); await L.setStack(page, 59);
   await page.waitForTimeout(150);
   const tb = Date.now();
   await hero('SB');

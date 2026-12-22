@@ -159,6 +159,16 @@ export function formatRanges(value: number, ranges: ChartRanges = []): string {
   return parts.length ? parts.join(', ') : '—';
 }
 
+/**
+ * The range of a chart row at one grid stack (B-81): 169 weights in {0, 1}. A class is played when its unbroken value
+ * reaches the stack, or the stack lies in one of its islands (to = CHART_PLUS: through CHART_MAX). ≈ indifferent classes
+ * count as played (the chart's convention); charts store in / out, not frequencies. Throws for a non-grid stack.
+ */
+export function chartRangeAt(row: ChartRow, stack: number): number[] {
+  if (!CHART_GRID.includes(stack)) throw new Error(`not a chart stack: ${stack}`);
+  return row.values.map((v, h) => (v >= stack || (row.islands[h] ?? []).some(([a, b]) => stack >= a && stack <= Math.min(b, CHART_MAX)) ? 1 : 0));
+}
+
 // ---- Compact JSON (shipped / stored charts): one character per class, value = alphabet[v / CHART_STEP]. ------------
 
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';

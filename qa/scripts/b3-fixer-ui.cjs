@@ -68,8 +68,10 @@ const summary = (page) => page.locator('.pf-summary').textContent();
     await page.getByRole('radio', { name: /Stack từng ghế/ }).check();
     rec('P-2: PKO on with the settings stacks', await box.isChecked());
     const b = await page.locator('.pf-bounty').textContent();
-    rec('P-2: "Bounty ≈ X bb (= Y% stack ngắn nhất)" shown (per-seat stacks)', /^Bounty ≈ [\d.]+ bb \(= \d+% stack ngắn nhất\)$/.test(b), b);
-    rec('P-2: warning when the bounty is ≥ 50% of the effective stack', (await page.locator('.panel p.warn', { hasText: 'một bounty đáng' }).count()) === 1);
+    // Copy changed in B-61 / QA B-58 P-5: mean bounty vs mean stack + shortest stack; warning when the ratio is > 1×.
+    rec('P-2: "Bounty TB ≈ X bb (…) ≈ Y× stack TB ở bàn, ≈ Z× stack ngắn nhất" shown (per-seat stacks)',
+      /^Bounty TB ≈ [\d.]+ bb \([\d.]+× bounty khởi điểm\) ≈ [\d.]+× stack TB ở bàn, ≈ [\d.]+× stack ngắn nhất \([\d.]+bb\)$/.test(b), b);
+    rec('P-2: warning when the mean bounty is > the mean stack', (await page.locator('.panel p.warn', { hasText: 'Bounty lớn hơn stack TB ở bàn' }).count()) === 1);
     await page.getByRole('button', { name: 'Giải', exact: true }).click();
     await solveDone(page);
     const rows = await page.locator('.pf-table tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent)));

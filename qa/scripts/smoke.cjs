@@ -226,6 +226,29 @@ async function tab(page, name) {
   await page.locator('textarea').fill('QQ+, AKs');
   await page.getByRole('button', { name: 'Text → lưới', exact: true }).click();
   rec('ranges: valid import clears error & sets range', (await page.locator('p.error').count()) === 0 && Math.abs(+(await pctText()) - (22 / 1326) * 100) < 0.05, await pctText());
+  // B-81: one-click import of a tournament range (the grid holds 22 combos, so each import asks for confirmation)
+  {
+    const pfBtn = page.getByRole('button', { name: 'Nạp từ Preflop 15–60bb', exact: true });
+    const nashBtn = page.getByRole('button', { name: 'Nạp từ Nash chart', exact: true });
+    rec('ranges: import buttons present', (await pfBtn.count()) === 1 && (await nashBtn.count()) === 1);
+    const importBtn = page.getByRole('button', { name: 'Nạp vào lưới', exact: true });
+    const replace = page.getByRole('button', { name: 'Thay range', exact: true });
+    await nashBtn.click();
+    await importBtn.click();
+    await replace.click({ timeout: 15000 });
+    await page.waitForSelector('.ri-loaded', { timeout: 15000 });
+    const nashCap = (await page.locator('.ri-loaded').textContent()).trim();
+    rec('ranges: Nash import replaces after confirm', +(await pctText()) > 0 && nashCap.startsWith('Đã nạp: Nash chart'), `${nashCap} | ${await pctText()}%`);
+    await pfBtn.click();
+    await importBtn.click();
+    await replace.click({ timeout: 15000 });
+    const pfCap = await page.waitForFunction(() => {
+      const t = document.querySelector('.ri-caption')?.textContent ?? '';
+      return !t.includes('Nash chart') && t;
+    }, null, { timeout: 15000 }).then((h) => h.jsonValue(), () => '');
+    rec('ranges: preflop grid import', /^Đã nạp: .*Dữ liệu tính sẵn$/.test(pfCap) && +(await pctText()) > 0, pfCap);
+    await page.getByRole('button', { name: 'Xoá lưới', exact: true }).click();
+  }
 
   // ---------------- Equity ----------------
   await tab(page, 'Equity');

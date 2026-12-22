@@ -56,9 +56,28 @@ async function idle(page, timeout = 120000) {
   await page.waitForFunction(() => !document.querySelector('.pfs-spot [role=status]')
     && ((document.querySelector('.pfs-results') && !document.querySelector('.pfs-results > .warn')) || document.querySelector('.pfs-spot .error')), null, { timeout });
 }
-const title = async (page) => ((await page.locator('h3.pf-title').textContent().catch(() => '')) || '').replace(/\s*xấp xỉ\s*$/, '').trim();
+// The node title without the P3-1b source badge (.pf-source "Dữ liệu tính sẵn" / "Giải trực tiếp", B-85).
+const title = async (page) => ((await page.locator('h3.pf-title').evaluate((h) => {
+  const c = h.cloneNode(true);
+  c.querySelectorAll('.pf-source').forEach((b) => b.remove());
+  return c.textContent;
+}).catch(() => '')) || '').replace(/\s*xấp xỉ\s*$/, '').trim();
 const text = async (page, sel) => ((await page.locator(sel).first().textContent({ timeout: 2000 }).catch(() => '')) || '').trim();
 const quick = (page, s) => page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: String(s), exact: true }).click();
+/**
+ * Sets the stack of the spot (B-85: the P3-1b controls). A quick stack → its button; otherwise on the shipped grid
+ * "Stack khác" + Enter (the snapping slider only holds the grid stacks), off the grid the 15..60 slider.
+ */
+async function setStack(page, s) {
+  // = PF_QUICK_STACKS (src/lib/preflopStudy.ts)
+  if ([15, 20, 25, 30, 40, 50, 60].includes(+s))
+    return quick(page, s);
+  const other = page.getByLabel('Stack khác (bb)');
+  if (await other.count()) { await other.fill(String(s)); return other.press('Enter'); }
+  return page.locator('#pfs-stack').fill(String(s));
+}
+/** The stack shown by the controls ("Stack mỗi người: X bb"), e.g. "57". */
+const stackShown = async (page) => ((await page.locator('label[for=pfs-stack] b').textContent()) || '').replace(/\s*bb$/, '').trim();
 const options = (page, label) => page.getByLabel(label).locator('option').allTextContents();
 
 function finish(browser, outFile) {
@@ -69,4 +88,4 @@ function finish(browser, outFile) {
   return browser.close().then(() => { process.exitCode = failed.length ? 1 : 0; });
 }
 
-module.exports = { BASE, results, errors, rec, info, open, setSettings, gotoPreflop, idle, title, text, quick, options, finish };
+module.exports = { BASE, results, errors, rec, info, open, setSettings, gotoPreflop, idle, title, text, quick, setStack, stackShown, options, finish };

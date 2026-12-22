@@ -4,6 +4,16 @@ import { RangeGrid } from './RangeGrid';
 import { emptyRange, parseRange, rangePercent, rangeToString } from '../lib/hands';
 import { deleteRange, listRanges, saveRange, SavedRange } from '../lib/db';
 import { moduleStore } from './moduleStore';
+import { LazySlot } from './ErrorBoundary';
+import { lazyRetry } from './lazyRetry';
+
+/** The form of "Nạp range giải đấu" (B-81): its own chunk (it loads the preflop / Nash chart code). */
+const RangeImport = lazyRetry(() => import('./RangeImport').then((m) => ({ default: m.RangeImport })));
+
+export type ImportSource = 'preflop' | 'nash';
+const IMPORT_SOURCES: [ImportSource, string][] = [['preflop', 'Nạp từ Preflop 15–60bb'], ['nash', 'Nạp từ Nash chart']];
+/** Which import form is open (null = none); kept across tab switches. */
+export const importSource = moduleStore({ source: null as ImportSource | null });
 
 export const emptyWork = () => ({ range: emptyRange(), brush: 1, text: '', name: '' });
 
@@ -26,6 +36,7 @@ export function RangesTab({ user }: { user: User | null }) {
   // Another account's work is never shown, not even for the frame before the effect below clears it.
   const { range, brush, text, name } = stored.owner === null || stored.owner === uid ? stored : emptyWork();
   const setRange = (range: number[]) => rangesWork.set({ range });
+  const { source } = importSource.use();
   const [err, setErr] = useState('');
   const [saved, setSaved] = useState<SavedRange[] | null>(null); // null until the list has loaded
 
@@ -45,6 +56,16 @@ export function RangesTab({ user }: { user: User | null }) {
         <p className="muted small">Range giải đấu có sẵn: Study → Preflop 15–60bb và Push/Fold → Nash chart.</p>
       </div>
       <div className="panel">
+        <h3>Nạp range giải đấu</h3>
+        <div className="row" role="group" aria-label="Nạp range giải đấu">
+          {IMPORT_SOURCES.map(([s, l]) => (
+            <button key={s} className={source === s ? 'active' : ''} aria-pressed={source === s} aria-controls="ri-form"
+              onMouseEnter={RangeImport.preload} onFocus={RangeImport.preload} onClick={() => importSource.set({ source: source === s ? null : s })}>{l}</button>
+          ))}
+        </div>
+        <div id="ri-form">
+          {source && <LazySlot fallback={<p className="muted small" role="status">Đang tải…</p>}><RangeImport source={source} /></LazySlot>}
+        </div>
         <h3>Cọ tô</h3>
         <div className="row">
           {[1, 0.75, 0.5, 0.25, 0].map((b) => (

@@ -357,8 +357,9 @@ async function colours(browser) {
   rec('COL: Push/Fold multi shove = --act-allin, call = --act-call', ms.length === 1 && ms[0] === ALLIN && mc.length === 1 && mc[0] === CALL, `${ms} / ${mc}`);
   await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
   await page.getByRole('button', { name: 'Giải', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.grid').length >= 2, null, { timeout: T });
-  const hu = await page.locator('.grid').evaluateAll((gs) => gs.map((g) => [...new Set(Array.from(g.querySelectorAll('.fill')).map((f) => getComputedStyle(f).backgroundColor))].join()));
+  // B-74b: the empty-state placeholders are .grid too (.nc-placeholder, no fills); wait for the solved grids.
+  await page.waitForFunction(() => document.querySelectorAll('.grid:not(.nc-placeholder)').length >= 2, null, { timeout: T });
+  const hu = await page.locator('.grid:not(.nc-placeholder)').evaluateAll((gs) => gs.map((g) => [...new Set(Array.from(g.querySelectorAll('.fill')).map((f) => getComputedStyle(f).backgroundColor))].join()));
   rec('COL: HU push = --act-allin, call = --act-call', hu[0] === ALLIN && hu[1] === CALL, hu.join(' / '));
   // Legend presence (D-10, not in UX-1 scope): info only.
   rec('COL: legends next to the Push/Fold grids (D-10, out of UX-1 scope)', 'info', `legend elements: ${await page.locator('.st-legend, .nc-legend, .legend').count()}`);

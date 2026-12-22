@@ -177,7 +177,13 @@ async function ranges(browser) {
   rec('B-7 UI: export strings', out1 === 'AA:0.004, KK:0.0001, QQ:0.0049, JJ:0.01, TT:0.25, 99:1.00, 88:0.0001, 77:0.0001', out1);
   await imp.click();
   await exp.click();
-  rec('B-7 UI: second round trip is stable', (await ta.inputValue()) === out1, await ta.inputValue());
+  // [0.995, 0.999) exports as "X:1.00" and re-imports as 1 (pure label): accepted by the B-7 spec (FIX-1 T-5, pinned in
+  // tests/fix1.test.ts), so only 99 may change on the second trip; every small frequency must survive it.
+  const out2 = await ta.inputValue();
+  rec('B-7 UI: second round trip is stable (99:1.00 → 99 by spec)', out2 === out1.replace('99:1.00', '99'), out2);
+  await imp.click();
+  await exp.click();
+  rec('B-7 UI: third round trip is identical', (await ta.inputValue()) === out2, await ta.inputValue());
   info('B-7 UI: range % with tiny freqs', await pct());
   const bad = ['AA:0x1', 'AA:0b1', 'AA:0o1', 'AA:1e0', 'AA:1e-1', 'AA:Infinity', 'AA:+0.5', 'AA:-0', 'AA:0.5.5', 'AA:%', 'AA:50%%', 'AA:1.5', 'AA:101%', 'AA:', 'AA::0.5', 'AA:٠.5', 'AA:０.5', 'AA:0,5'];
   const notRejected = [];

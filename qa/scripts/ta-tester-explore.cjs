@@ -282,8 +282,13 @@ const openPastReport = async (page) => {
   await page.locator('.dr-history').getByRole('button', { name: 'Báo cáo' }).last().click();
   await page.waitForSelector('.dr-report h3');
   rec('S9 mobile: past report with worst table, no overflow', (await ov()) <= 0 && (await page.locator('.dr-worst').count()) === 1, `overflow=${await ov()}`);
-  const wide = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1 && !e.closest('.scroll-x')).map((e) => e.tagName + '.' + e.className).slice(0, 5));
-  rec('S9 mobile: no element outside .scroll-x sticks out', wide.length === 0, wide.join(','));
+  // Inside a horizontal scroll container (.scroll-x, or the B-70 scrollable tab strip `header nav`, overflow-x: auto)
+  // overflow is by design; anything else past the right edge sticks out.
+  const wide = await page.evaluate(() => {
+    const scrolled = (e) => !!e.parentElement?.closest('.scroll-x, header nav');
+    return [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1 && !scrolled(e)).map((e) => e.tagName + '.' + e.className).slice(0, 5);
+  });
+  rec('S9 mobile: no element outside a horizontal scroll container sticks out', wide.length === 0, wide.join(','));
   await ctx.close();
 
   // ---------- S10: other tabs unaffected after drilling ----------
