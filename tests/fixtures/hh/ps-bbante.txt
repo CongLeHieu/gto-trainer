@@ -1,0 +1,27 @@
+PokerStars Hand #250000000002: Tournament #3500000002, $10+$1 USD Hold'em No Limit - Level XII (600/1200) - 2024/03/11 22:00:01 ET
+Table '3500000002 1' 9-max Seat #5 is the button
+Seat 1: p1 (30000 in chips)
+Seat 3: p3 (25000 in chips)
+Seat 5: Hero (21600 in chips)
+Seat 7: p7 (14000 in chips)
+Seat 9: p9 (40000 in chips)
+p9: posts the ante 1200
+p7: posts small blind 600
+p9: posts big blind 1200
+*** HOLE CARDS ***
+Dealt to Hero [7s 7c]
+p1: folds
+p3: folds
+Hero: raises 1200 to 2400
+p7: folds
+p9: folds
+Uncalled bet (1200) returned to Hero
+Hero collected 4200 from pot
+Hero: doesn't show hand
+*** SUMMARY ***
+Total pot 4200 | Rake 0
+Seat 1: p1 folded before Flop (didn't bet)
+Seat 3: p3 folded before Flop (didn't bet)
+Seat 5: Hero (button) collected (4200)
+Seat 7: p7 (small blind) folded before Flop
+Seat 9: p9 (big blind) folded before Flop

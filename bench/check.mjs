@@ -11,7 +11,7 @@ import { fmt } from './common.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const round = process.argv[2];
 const read = (f) => JSON.parse(readFileSync(f, 'utf8'));
-const results = ['core', 'app'].flatMap((n) => {
+const results = ['core', 'app', 'postflop'].flatMap((n) => {
   const f = join(ROOT, `bench/results/${n}.json`);
   return existsSync(f) ? read(f) : [];
 });

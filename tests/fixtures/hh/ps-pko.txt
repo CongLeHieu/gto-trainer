@@ -1,0 +1,46 @@
+PokerStars Hand #250000000001: Tournament #3500000001, $4.40+$5+$0.60 USD Hold'em No Limit - Level V (100/200) - 2024/03/10 21:15:42 CET [2024/03/10 15:15:42 ET]
+Table '3500000001 7' 6-max Seat #2 is the button
+Seat 1: VillainA (5400 in chips, $7.50 bounty)
+Seat 2: Hero (12000 in chips, $5 bounty)
+Seat 3: VillainB (3000 in chips, $5 bounty)
+Seat 4: VillainC (8000 in chips, $5 bounty) is sitting out
+Seat 5: VillainD (9100 in chips, $10 bounty)
+Seat 6: Villain E (4600 in chips, $5 bounty)
+VillainA: posts the ante 25
+Hero: posts the ante 25
+VillainB: posts the ante 25
+VillainC: posts the ante 25
+VillainD: posts the ante 25
+Villain E: posts the ante 25
+VillainB: posts small blind 100
+VillainC: posts big blind 200
+*** HOLE CARDS ***
+Dealt to Hero [Ah Kd]
+VillainD: folds
+Villain E: calls 200
+VillainA: folds
+Villain E said, "gl"
+Hero: raises 800 to 1000
+VillainB: raises 1975 to 2975 and is all-in
+VillainC: folds
+VillainC is disconnected
+Villain E: folds
+Hero: calls 1975
+*** FLOP *** [Kc 7d 2s]
+*** TURN *** [Kc 7d 2s] [9h]
+*** RIVER *** [Kc 7d 2s 9h] [3c]
+*** SHOW DOWN ***
+VillainB: shows [Qs Qh] (a pair of Queens)
+Hero: shows [Ah Kd] (a pair of Kings)
+Hero collected 6500 from pot
+Hero wins $2.50 for eliminating VillainB and their own bounty increases by $2.50 to $7.50
+VillainB finished the tournament in 120th place
+*** SUMMARY ***
+Total pot 6500 | Rake 0
+Board [Kc 7d 2s 9h 3c]
+Seat 1: VillainA folded before Flop (didn't bet)
+Seat 2: Hero (button) showed [Ah Kd] and won (6500) with a pair of Kings
+Seat 3: VillainB (small blind) showed [Qs Qh] and lost with a pair of Queens
+Seat 4: VillainC (big blind) folded before Flop
+Seat 5: VillainD folded before Flop (didn't bet)
+Seat 6: Villain E folded before Flop

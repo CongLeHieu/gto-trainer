@@ -91,7 +91,9 @@ describe('chip conservation at the extreme stacks / antes', () => {
       for (let k = 0; k <= g.n - 2; k++) {
         for (let j = k + 1; j < g.n; j++) {
           for (const t of PF_TERMINALS) {
-            if ((t === 'threeBetFold' || t === 'threeBetPot' || t.startsWith('fourBet')) && preflopSizes(g, k).threeBet[j] === null) continue;
+            const sz = preflopSizes(g, k);
+            if ((t === 'threeBetFold' || t === 'threeBetPot' || t.startsWith('fourBet') || t.startsWith('fiveBet')) && sz.threeBet[j] === null) continue;
+            if ((t === 'fourBetFold' || t === 'fourBetPot' || t.startsWith('fiveBet')) && sz.fourBet[j] === null) continue;
             for (const out of ['k', 'j', 'tie'] as const) {
               const st = terminalStacks(g, k, j, t, out);
               expect(sum(st)).toBeCloseTo(g.n * g.stackBb, 9);

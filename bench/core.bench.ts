@@ -24,6 +24,7 @@ import { generateDrillSpot } from '../src/lib/drillSatellite';
 import { dealRng, drawRoll } from '../src/lib/drillRng';
 import { scoreModes } from '../src/lib/drillTimebank';
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { cpus, loadavg } from 'node:os';
 import { evaluatePreflopProfile, PreflopGame, solvePreflopOpener } from '../src/lib/preflop';
 import { decodeOpener, remapOpenerResult } from '../src/lib/preflopGrid';
@@ -36,7 +37,7 @@ import { shippedTieMatrix } from '../tests/helpers';
 const OUT = new URL('./results/core.json', import.meta.url).pathname;
 /** Equity + tie matrix as the app's workers use it, built once (the solver's per-matrix tables are then shared). */
 const tieMatrix = shippedTieMatrix();
-/** BENCH_ONLY=drill2: only the drill payoff cases (DRILL-2 Part E), for a quick measurement. */
+/** BENCH_ONLY=drill2: only the drill payoff cases (DRILL-2 Part E); BENCH_ONLY=preflop: only the preflop solver / grid cases. */
 const ONLY = process.env.BENCH_ONLY;
 
 // --- Host speed control (perf T-B F-1): a fixed integer loop that uses no project code, no budget. A drop of the CPU
@@ -361,7 +362,7 @@ if (!ONLY) {
 // --- B-42 preflop solver (docs/PREFLOP.md §3.3): one opener sub-game as the worker solves it on demand (CFR+, target
 // 0.002 bb, cap 2,000), BB ante 1bb, open 2bb, chipEV; the Study node report on the main thread (with the equities the
 // worker sends); the peak heap + typed-array growth during the biggest solve (9-max 60bb UTG).
-if (!ONLY) {
+if (!ONLY || ONLY === 'preflop') {
   const m = tieMatrix;
   const g = (n: number, stackBb: number, ante: PreflopGame['ante'] = { type: 'bb', amount: 1 }): PreflopGame => ({ n, stackBb, ante, openBb: 2 });
   const cases: [string, PreflopGame, number][] = [
@@ -393,20 +394,18 @@ if (!ONLY) {
   peak = Math.max(peak, mem());
   record({ id: 'preflop.solve.peakMemory', value: (peak - base) / 2 ** 20, unit: 'MB', better: 'lower', note: 'heap + array buffers growth during the 9-max 60bb UTG solve (sampled every 10 iterations)' });
   // Perf P3-1a F-3: the growth above includes short-lived garbage (GC timing: 8–19.5 MB run to run); the live set after a
-  // full GC every 50 iterations is what PREFLOP.md §3.3 "≤ 16 MB (typed arrays)" means.
-  if (gc) {
-    gc();
-    const base2 = mem();
-    let live = 0;
-    solvePreflopOpener(m, g(9, 60), 0, { onProgress: (it) => { if (it % 50 === 0) { gc(); live = Math.max(live, mem() - base2); } } });
-    record({ id: 'preflop.solve.liveMemory', value: live / 2 ** 20, unit: 'MB', better: 'lower', note: 'live heap + array buffers after a full GC every 50 iterations, 9-max 60bb UTG' });
-  }
+  // full GC every 50 iterations is what PREFLOP.md §3.3 "≤ 16 MB (typed arrays)" means. Perf B-44a F-5: measured in a
+  // fresh child process (bench/preflop-live.ts): in this process it read 0.000 MB in every run.
+  const child = spawnSync(process.execPath, ['--expose-gc', new URL('../node_modules/vite-node/vite-node.mjs', import.meta.url).pathname, new URL('./preflop-live.ts', import.meta.url).pathname], { encoding: 'utf8' });
+  const live = /LIVE_MB ([\d.]+)/.exec(child.stdout ?? '');
+  if (live) record({ id: 'preflop.solve.liveMemory', value: Number(live[1]), unit: 'MB', better: 'lower', note: 'live heap + array buffers after a full GC every 50 iterations, 9-max 60bb UTG (fresh process: bench/preflop-live.ts)' });
+  else console.error(`preflop.solve.liveMemory: child failed: ${child.stderr}`);
 }
 
 // --- B-43 shipped grid (docs/PREFLOP.md §8.4 / §8.7): one opener served from a committed file as the worker does it
 // after the fetch — decodeOpener + evaluatePreflopProfile (EVs, best-response fill of unstored rows, second pass,
 // exploitability) + remap + preflopEquities. Worst case: ring b = 8 (9-max UTG, 8 responders) at 40bb.
-if (!ONLY) {
+if (!ONLY || ONLY === 'preflop') {
   const m = tieMatrix;
   const f = JSON.parse(readFileSync(new URL(`../public/preflop/${PREFLOP_GRID_ID}/pf-bb1-ring-o2-s40.json`, import.meta.url), 'utf8'));
   const load = () => {
@@ -415,6 +414,15 @@ if (!ONLY) {
     return preflopEquities(m, res);
   };
   record({ id: 'preflop.grid.decode.ring.b8', value: timeMs(load, 9, 2), unit: 'ms', better: 'lower', note: 'worker: decode + evaluate (2 passes, BR fill) + remap + equities of 9-max UTG 40bb from its shipped file' });
+  // Perf B-44a F-2: with the 4-bet to size (B-44a), 60bb is the worst stack (at 40bb most 4-bets exceed 40% of the
+  // stack, so those branches do not exist); same work as above on the 9-max UTG 60bb file.
+  const f60 = JSON.parse(readFileSync(new URL(`../public/preflop/${PREFLOP_GRID_ID}/pf-bb1-ring-o2-s60.json`, import.meta.url), 'utf8'));
+  const load60 = () => {
+    const d = decodeOpener(f60, 0);
+    const res = remapOpenerResult(evaluatePreflopProfile(m, d.game, d.k, d.profile, d.unreached, { iterations: d.iterations, target: d.target }), 9);
+    return preflopEquities(m, res);
+  };
+  record({ id: 'preflop.grid.decode.ring.b8.s60', value: timeMs(load60, 9, 2), unit: 'ms', better: 'lower', note: 'worker: decode + evaluate (2 passes, BR fill) + remap + equities of 9-max UTG 60bb from its shipped file' });
 }
 
 // DRILL-2 F-2: the pull schedule on REAL threads (node worker_threads, like qa/scripts/drill1-perf-pool.mts): the same 8

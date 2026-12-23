@@ -66,10 +66,11 @@ describe('preflop: sizes (§1.2)', () => {
   });
   it('heads-up: the SB/BTN opens the setting, the BB 3-bets 4× (out of position)', () => {
     expect(inPosition(2, 0, 1)).toBe(false);
-    expect(preflopSizes(game(2, 15), 0)).toEqual({ open: 2, threeBet: [null, null], allIn: [15, 14] });
+    expect(preflopSizes(game(2, 15), 0)).toEqual({ open: 2, threeBet: [null, null], fourBet: [null, null], allIn: [15, 14] });
     expect(preflopSizes(game(2, 20), 0).threeBet).toEqual([null, null]);
     expect(preflopSizes(game(2, 25), 0).threeBet).toEqual([null, 8]);
-    expect(preflopSizes(game(2, 60, { openBb: 2.5 }), 0)).toEqual({ open: 2.5, threeBet: [null, 10], allIn: [60, 59] });
+    // B-44 §9.1: the SB/BTN is in position → 4-bet 2.2 × 10 = 22 ≤ 0.4 × 59.
+    expect(preflopSizes(game(2, 60, { openBb: 2.5 }), 0)).toEqual({ open: 2.5, threeBet: [null, 10], fourBet: [null, 22], allIn: [60, 59] });
   });
   it('all-in = the live stack (classic ante: every seat posts it)', () => {
     expect(preflopSizes(game(8, 25), 0).allIn).toEqual([25, 25, 25, 25, 25, 25, 25, 24]);

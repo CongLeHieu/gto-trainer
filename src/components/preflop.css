@@ -10,7 +10,14 @@
 .pfs-results .pf-grid { max-width: 560px; }
 .pf-cell { flex-direction: column; justify-content: flex-end; padding: 0; border: none; color: var(--text); cursor: pointer; font-size: clamp(7px, 1.4vw, 11px); background: var(--cell); }
 .pf-cell:focus-visible { outline: 2px solid #fff; z-index: 1; }
-.pf-cell.st-dim { opacity: .22; }
+/* Hand filter only. The selected cell keeps full strength (QA B-44a U-1). */
+.pf-cell.st-dim { opacity: .35; }
+.pf-cell.st-dim.hl { opacity: 1; }
+/* QA B-44a U-1 / U-2: a class the hero never brings to the node: hatched, no action bars, readable muted label. */
+.pf-cell.pf-away, .pf-away-swatch { background: repeating-linear-gradient(135deg, var(--cell) 0 4px, #241b16 4px 8px); }
+.pf-cell.pf-away .pf-hand { color: var(--muted); text-shadow: none; font-weight: 400; }
+.pf-away-swatch { border: 1px solid var(--border-input); box-sizing: border-box; }
+.pf-detail .pf-away-note { margin: 0 0 6px; }
 .pf-cell .pf-bars { position: absolute; inset: 0; display: flex; }
 .pf-cell .pf-bars > span { position: static; height: 100%; }
 .pf-cell .pf-hand { position: relative; margin: auto; font-weight: 600; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
@@ -31,3 +38,7 @@
   .pf-detail th { white-space: normal; }
   .pf-detail :is(th, td) { padding: 4px 5px; }
 }
+/* QA B-44a U-12 / U-5: the chosen node reads as chosen; 40px touch targets on touch screens. */
+.pf-nodes label:has(input:checked) { color: var(--brand); font-weight: 600; }
+@media (pointer: coarse) { .pf-nodes label { min-height: 40px; display: inline-flex; align-items: center; gap: 4px; } }
+.pfs-spot .pf-missing { margin: 4px 0; }
