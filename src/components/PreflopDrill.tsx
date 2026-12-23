@@ -14,14 +14,14 @@ import { compute } from '../lib/compute';
 import { drillStats, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
 import {
   ACTION_KEYS, actionLabels, candidateNodes, dealPreflop, defaultPfdConfig, drawNode, parsePfdConfig, PfdConfig, pfdConfigErrors, pfdNotes, pfdPrompt,
-  PfdRecord, PfdScore, pfdSizes, PFD_KINDS, PFD_STACKS, scorePreflop, seatStates, usableReport,
+  drawStack, PfdRecord, PfdScore, pfdSizes, PFD_KINDS, PFD_STACKS, scorePreflop, SeatState, seatStates, usableReport,
 } from '../lib/drillPreflop';
-import { fmtBb, signed } from '../lib/format';
+import { fmtBb, pct } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
 import { preflopGameErrors } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmGame } from '../lib/preflopIcm';
-import { icmOffText, icmSituationText, nodeTitle, preflopGameFromSettings, PreflopReport, summaryText, villainOf } from '../lib/preflopStudy';
+import { fmtEvBb, icmOffText, icmSituationText, narrowRangeText, nodeTitle, pctRow, preflopGameFromSettings, PreflopReport, summaryText, villainOf } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import type { Dealt } from '../lib/trainer';
@@ -35,7 +35,7 @@ interface Shown {
   labels: string[];
   stackBb: number;
   prompt: string;
-  seats: string[];
+  seats: SeatState[];
   notes: string[];
   /** 'ICM' when the answer is ICM; `situation` names its stage / players / stacks; `icmOff`: ICM was asked but is off here. */
   model: 'chipEV' | 'ICM';
@@ -63,10 +63,12 @@ const store = moduleStore({
 const ATTEMPTS = 8;
 
 /** One hand: a node, its opener sub-game (worker), the first usable candidate node, the dealt cards. */
-async function prepare(config: PfdConfig, settings: TournamentSettings, rand: () => number = Math.random): Promise<Shown> {
+async function prepare(config: PfdConfig, settings: TournamentSettings, g: number, rand: () => number = Math.random): Promise<Shown> {
   const n = settings.tableSize;
   for (let i = 0; i < ATTEMPTS; i++) {
-    const stackBb = config.stacks[Math.min(config.stacks.length - 1, Math.floor(rand() * config.stacks.length))];
+    // A restarted drill: no more requests for this one (they cannot be aborted, and would delay the new hand).
+    if (g !== gen) throw new Error('stale');
+    const stackBb = drawStack(config, rand);
     const game = preflopGameFromSettings(settings, stackBb);
     const errs = preflopGameErrors(game);
     if (errs.length) throw new Error(errs[0]);
@@ -80,11 +82,12 @@ async function prepare(config: PfdConfig, settings: TournamentSettings, rand: ()
     const first = drawNode(n, config, rand);
     const res = await compute<PreflopSolution>({ kind: 'preflop', game, opener: first.opener, ...(icm ? { icm } : {}) });
     for (const node of candidateNodes(n, config, first, rand)) {
-      const r = usableReport(res, node, res.equities);
-      if (!r) continue;
+      const u = usableReport(res, node, res.equities);
+      if (!u) continue;
+      const { r, hard } = u;
       const z = pfdSizes(res, node);
       return {
-        r, deal: dealPreflop(r, config.hardShare, rand), labels: res.labels, stackBb, prompt: pfdPrompt(n, node, z, stackBb), seats: seatStates(n, node, z),
+        r, deal: dealPreflop(r, config.hardShare, rand, hard), labels: res.labels, stackBb, prompt: pfdPrompt(n, node, z, stackBb), seats: seatStates(n, node, z),
         notes: pfdNotes(n, node, r.actions), model: icm ? 'ICM' : 'chipEV', situation: icm ? icmSituationText(settings, stackBb) : null, icmOff, source: res.source,
       };
     }
@@ -97,7 +100,7 @@ let gen = 0;
 let pending: Promise<Shown> | null = null;
 
 function queue(a: { config: PfdConfig; settings: TournamentSettings }) {
-  pending = prepare(a.config, a.settings);
+  pending = prepare(a.config, a.settings, gen);
   pending.catch(() => {}); // shown (or dropped) by showNext
 }
 
@@ -152,7 +155,8 @@ export function PreflopDrill() {
   const { draft, cur, answer: ans } = st;
   const openSettings = useOpenSettings();
   const game = useMemo(() => preflopGameFromSettings(settings, PFD_STACKS[0]), [settings]);
-  const errors = useMemo(() => [...preflopGameErrors(game), ...pfdConfigErrors(draft)], [game, draft]);
+  const gameErrors = useMemo(() => preflopGameErrors(game), [game]);
+  const errors = useMemo(() => [...gameErrors, ...pfdConfigErrors(draft)], [gameErrors, draft]);
   const onGrid = onPreflopGridFamily(game);
   const changed = !!st.active && (st.active.settings !== settings || st.active.config !== draft);
   const stats = useMemo(() => drillStats(st.session), [st.session]);
@@ -196,7 +200,7 @@ export function PreflopDrill() {
         {draft.model === 'chipEV' && settings.stage !== 'early' && settings.stage !== 'mid' && (
           <p className="muted small pf-notice">{STAGE_LABELS[settings.stage]}: đang chấm theo chipEV — chọn ICM trong Cấu hình để tính áp lực giải thưởng.</p>
         )}
-        {!onGrid && !preflopGameErrors(game).length && <p className="muted small">Thiết lập này không có dữ liệu tính sẵn: mỗi tình huống được giải khi chia (vài giây).</p>}
+        {!onGrid && !gameErrors.length && <p className="muted small">Thiết lập này không có dữ liệu tính sẵn: mỗi tình huống được giải khi chia (vài giây).</p>}
         <div className="row">
           <button className="primary dr-start" disabled={errors.length > 0} onClick={() => start(draft, settings)}>
             {st.active ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}
@@ -277,8 +281,6 @@ function Config({ draft }: { draft: PfdConfig }) {
   );
 }
 
-const fmtEv = (x: number) => `${signed(x, 2, { forceSign: true })}bb`;
-const pct0 = (x: number) => `${Math.round(x * 100)}%`;
 
 function Spot({ s, ans }: { s: Shown; ans: PfdScore | null }) {
   const { r, deal } = s;
@@ -297,18 +299,15 @@ function Spot({ s, ans }: { s: Shown; ans: PfdScore | null }) {
       </p>
       {s.icmOff && <p className="muted small">{s.icmOff} Tay này chấm theo chipEV.</p>}
       <div className="dr-table" aria-label="Bàn">
-        {s.labels.map((l, p) => {
-          const st = s.seats[p];
-          const cls = st === 'bạn' ? 'hero' : st === 'fold' ? 'fold' : st === 'chờ' ? 'wait' : st === 'shove' ? 'shove' : 'raise';
-          return (
-            <div key={l} className={`dr-seat dr-${cls}`}>
-              <b>{l}</b><span>{fmtBb(s.stackBb)}bb</span><span className="dr-act">{st}</span>
-            </div>
-          );
-        })}
+        {s.labels.map((l, p) => (
+          <div key={l} className={`dr-seat dr-${s.seats[p].cls}`}>
+            <b>{l}</b><span>{fmtBb(s.stackBb)}bb</span><span className="dr-act">{s.seats[p].text}</span>
+          </div>
+        ))}
       </div>
       <p className="dr-prompt">{s.prompt}</p>
       {s.notes.map((x) => <p key={x} className="muted small">{x}</p>)}
+      {r.narrow && villain && <p className="warn small" role="note">{narrowRangeText(villain, r.openerFreq)}</p>}
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
       <div className="row dr-actions">
         {r.actions.map((a, i) => (
@@ -332,13 +331,13 @@ function Spot({ s, ans }: { s: Shown; ans: PfdScore | null }) {
           <table className="icm-table small">
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với fold</th></tr></thead>
             <tbody>
-              {labels.map((l, i) => (
-                <tr key={l} className={i === ans.best ? 'dr-best' : undefined}><td>{l}</td><td className="numc">{pct0(ans.freq[i])}</td><td className="numc">{fmtEv(ans.ev[i])}</td></tr>
+              {pctRow(ans.freq).map((f, i) => (
+                <tr key={labels[i]} className={i === ans.best ? 'dr-best' : undefined}><td>{labels[i]}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td></tr>
               ))}
             </tbody>
           </table>
           {r.equityVsOpener && Number.isFinite(r.equityVsOpener[deal.cls]) && villain && (
-            <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct0(r.equityVsOpener[deal.cls])}.</p>
+            <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}.</p>
           )}
           <p className="small muted">Cả range ở nút này: {summaryText(r)}.</p>
         </div>

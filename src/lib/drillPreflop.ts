@@ -11,7 +11,7 @@
 // responder, only the BB flats, SB never limps, postflop by realization factors): the UI says so, never "exact GTO".
 // Pure module (no UI imports).
 import { positionLabels } from './chips';
-import { gradeOf, DrillGrade } from './drill';
+import { DrillGrade, DrillStatRow, gradeOf, HARD_BB, pick, shuffle } from './drill';
 import { HAND_CLASSES } from './hands';
 import { PfAction, PreflopOpenerResult, PREFLOP_REACH_EPS } from './preflop';
 import { PF_GRID } from './preflopGrid';
@@ -66,8 +66,6 @@ export function parsePfdConfig(x: unknown): PfdConfig | null {
   return pfdConfigErrors(c).length ? null : c;
 }
 
-const pickOf = <T>(a: readonly T[], rand: () => number): T => a[Math.min(a.length - 1, Math.floor(rand() * a.length))];
-
 /**
  * Every node of a kind at a table of n (action order): RFI hero UTG..SB; facing an open, every (opener, responder) pair;
  * after a raise, the same pairs with the hero being the opener (vs 3-bet / 3-bet shove / 5-bet shove) or the responder
@@ -84,32 +82,35 @@ export function nodesOfKind(n: number, kind: PreflopNodeKind): PreflopNode[] {
 
 /** A first node: kind uniform among the enabled ones, then a node of that kind uniform; its opener names the sub-game. */
 export function drawNode(n: number, c: Pick<PfdConfig, 'kinds'>, rand: () => number): PreflopNode {
-  return pickOf(nodesOfKind(n, pickOf(c.kinds, rand)), rand);
+  return pick(nodesOfKind(n, pick(c.kinds, rand)), rand);
 }
+
+/** A stack uniform among the enabled ones. */
+export const drawStack = (c: Pick<PfdConfig, 'stacks'>, rand: () => number): number => pick(c.stacks, rand);
 
 /** The draw's node first, then the other enabled nodes of the same opener sub-game in random order (no new solve). */
 export function candidateNodes(n: number, c: Pick<PfdConfig, 'kinds'>, first: PreflopNode, rand: () => number): PreflopNode[] {
   const rest = c.kinds.flatMap((k) => nodesOfKind(n, k)).filter((x) => x.opener === first.opener && !sameNode(x, first));
-  for (let i = rest.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
-  }
-  return [first, ...rest];
+  return [first, ...shuffle(rest, rand)];
 }
 
 export const sameNode = (a: PreflopNode, b: PreflopNode): boolean =>
   a.kind === b.kind && a.hero === b.hero && a.opener === b.opener && responderOf(a) === responderOf(b);
 
 /** |EV(best) − EV(second best)| up to this (bb) = a close decision (the push/fold drill's HARD_BB). */
-export const PFD_HARD_BB = 0.5;
+export const PFD_HARD_BB = HARD_BB;
 
 /** The hero brings class h to the node (own reach ≥ PREFLOP_REACH_EPS; first decisions: every class). */
 export const reached = (r: Pick<PreflopReport, 'reach'>, h: number): boolean => r.reach === null || r.reach[h] >= PREFLOP_REACH_EPS;
 
-/** EV of each action minus the best action's EV (≤ 0), sorted descending: [0] = 0, [1] = −(gap to the second best). */
+/** EV(best) − EV(second best) of class h (linear top-2 scan; Infinity with one action). */
 const gapToSecond = (r: Pick<PreflopReport, 'evVsFold'>, h: number): number => {
-  const evs = r.evVsFold.map((e) => e[h]).sort((a, b) => b - a);
-  return evs.length > 1 ? evs[0] - evs[1] : Infinity;
+  let a = -Infinity, b = -Infinity;
+  for (const e of r.evVsFold) {
+    const v = e[h];
+    if (v > a) { b = a; a = v; } else if (v > b) b = v;
+  }
+  return a - b;
 };
 
 /** Reached classes with a close decision: mixed (no action ≥ PF_PURE) or two actions within PFD_HARD_BB. */
@@ -126,14 +127,16 @@ export function hardClassesPf(r: Pick<PreflopReport, 'reach' | 'freq' | 'evVsFol
 const naturalWeight = (r: Pick<PreflopReport, 'reach'>, h: number): number => (reached(r, h) ? COMBOS[h] * (r.reach ? r.reach[h] : 1) : 0);
 
 /**
- * The node report when the node is worth drilling: the sub-game has it, the villain's range is not rare, and some
- * class the hero brings has a close decision. Else null (try the next candidate).
+ * The node report and its close-decision classes when the node is worth drilling: the sub-game has it with a choice,
+ * the villain's range is not rare, and some class the hero brings has a close decision. Else null (next candidate).
  */
-export function usableReport(res: PreflopOpenerResult, node: PreflopNode, eqs?: PreflopEquities): PreflopReport | null {
-  if (!nodeSolution(res, node)) return null;
+export function usableReport(res: PreflopOpenerResult, node: PreflopNode, eqs?: PreflopEquities): { r: PreflopReport; hard: number[] } | null {
+  const sol = nodeSolution(res, node);
+  if (!sol || sol.actions.length < 2) return null;
   const r = preflopReport(res, node, eqs);
-  if (r.rare || r.actions.length < 2) return null;
-  return hardClassesPf(r).length ? r : null;
+  if (r.rare) return null;
+  const hard = hardClassesPf(r);
+  return hard.length ? { r, hard } : null;
 }
 
 /** Draws a class by weight (weights ≥ 0, not all 0). */
@@ -154,8 +157,9 @@ const ALL = Array.from({ length: N }, (_, h) => h);
  * Hero cards: with probability `share` a close-decision class (by its natural weight), else a class by its natural
  * weight (the hands the hero really holds at the node); then one of its combos in random order.
  */
-export function dealPreflop(r: Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'>, share: number, rand: () => number = Math.random): Dealt {
-  const hard = hardClassesPf(r);
+export function dealPreflop(
+  r: Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'>, share: number, rand: () => number = Math.random, hard: readonly number[] = hardClassesPf(r),
+): Dealt {
   const useHard = hard.length > 0 && rand() < share;
   const cls = drawClass(useHard ? hard : ALL, (h) => naturalWeight(r, h), rand);
   const combos = HAND_CLASSES[cls].combos;
@@ -209,8 +213,19 @@ export function pfdSizes(res: PreflopOpenerResult, node: PreflopNode): PfdSizes 
 
 const bb = (x: number) => `${fmtBb(x)}bb`;
 
-/** What each seat did before the hero acts (action order): 'bạn', 'open 2bb', '3-bet 6bb', 'shove', 'fold', 'chờ'. */
-export function seatStates(n: number, node: PreflopNode, z: PfdSizes): string[] {
+/** A seat's state before the hero acts: its style and its text ('bạn', 'open 2bb', '3-bet 6bb', 'shove', 'fold', 'chờ'). */
+export type SeatCls = 'hero' | 'fold' | 'wait' | 'shove' | 'raise';
+export interface SeatState { cls: SeatCls; text: string }
+const seatState = (text: string): SeatState => ({
+  text, cls: text === 'bạn' ? 'hero' : text === 'fold' ? 'fold' : text === 'chờ' ? 'wait' : text === 'shove' ? 'shove' : 'raise',
+});
+
+/** What each seat did before the hero acts (action order). */
+export function seatStates(n: number, node: PreflopNode, z: PfdSizes): SeatState[] {
+  return seatTexts(n, node, z).map(seatState);
+}
+
+function seatTexts(n: number, node: PreflopNode, z: PfdSizes): string[] {
   const k = node.opener, j = responderOf(node), kind = node.kind;
   const opened = kind === 'vsJam' ? 'shove' : `open ${bb(z.open)}`;
   return Array.from({ length: n }, (_, p) => {
@@ -277,15 +292,12 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
 }
 
 /** One answered hand of the session (the fields drillStats reads, plus what the session list shows). */
-export interface PfdRecord {
+export interface PfdRecord extends DrillStatRow {
   kind: PreflopNodeKind;
   title: string;
   hand: string;
   action: string;
   best: string;
   grade: DrillGrade;
-  ev_loss_bb: number;
-  stake_bb: number;
-  ev_loss_icm: null;
   spot: { hard: boolean };
 }
