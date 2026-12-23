@@ -7,9 +7,9 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 ## Next
 
 _B-44 is split in two. **B-44a** shipped in PR #51 (docs/PREFLOP.md §9.1–9.4). **B-44b** (ICM preflop + chipEV ↔ ICM
-comparison) is in its PR on `claude/project-thread-plq5ll`; design, checks and cost are in docs/PREFLOP.md §9.5._
+comparison) is in PR #53; design, checks and cost are in docs/PREFLOP.md §9.5._
 
-### Package B-44b: ICM preflop, chipEV ↔ ICM comparison (in PR)
+### Package B-44b: ICM preflop, chipEV ↔ ICM comparison (PR #53)
 
 - **Built.** Generalized payoffs (called pots as per-seat lotteries; chipEV speed unchanged), ICM payoffs from the
   push/fold engine in bb-equivalents, the opener's fold value from the later openers' chipEV strategies evaluated under
