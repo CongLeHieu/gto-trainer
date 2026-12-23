@@ -386,9 +386,9 @@ export const FACING_WHAT: Record<PreflopFacingKind, string> = {
  * "BTN open (RFI) — 25bb — chipEV" / "BB vs BTN open 2bb — 25bb — chipEV" / "BB vs BTN shove — 25bb — chipEV";
  * batch 2: "UTG vs BTN 3-bet 6bb — 60bb — chipEV", "BTN vs UTG 4-bet 15bb — …", "UTG vs BTN 5-bet shove — …".
  */
-export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'> & Partial<Pick<PreflopReport, 'facingSize'>>): string {
+export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'> & Partial<Pick<PreflopReport, 'facingSize'>>, model: 'chipEV' | 'ICM' = 'chipEV'): string {
   const { node, labels } = r;
-  const tail = `— ${fmtBb(r.stackBb)}bb — chipEV`;
+  const tail = `— ${fmtBb(r.stackBb)}bb — ${model}`;
   if (node.kind === 'rfi') return `${labels[node.hero]} open (RFI) ${tail}`;
   const size = node.kind === 'vsRaise' ? r.openSize : node.kind === 'vs3bet' || node.kind === 'vs4bet' ? (r.facingSize ?? NaN) : NaN;
   const what = Number.isFinite(size) ? `${FACING_WHAT[node.kind]} ${fmtBb(size)}bb` : FACING_WHAT[node.kind];
@@ -549,4 +549,37 @@ export function nearestGridStack(stackBb: number): number {
   let b = 0;
   PF_QUICK_STACKS.forEach((s, i) => { if (Math.abs(s - stackBb) < Math.abs(PF_QUICK_STACKS[b] - stackBb)) b = i; });
   return b;
+}
+
+/** A class whose action mix moves at least this much between chipEV and ICM (total variation) is marked on the grid. */
+export const PF_ICM_MOVED = 0.2;
+
+/**
+ * ICM answer vs the chipEV answer at the same node (B-44b): per action the % of the hands reaching the node in each, and
+ * the classes (reached in both) whose mix moved ≥ PF_ICM_MOVED.
+ */
+export interface IcmComparison { rows: { action: PfAction; icm: number; chip: number }[]; moved: boolean[]; movedCount: number; chipFreq: (number | null)[][] }
+
+export function icmComparison(icm: PreflopReport, chip: PreflopReport): IcmComparison {
+  const at = icm.actions.map((a) => chip.actions.indexOf(a));
+  const rows = icm.summary.map((s, i) => ({ action: s.action, icm: s.pct, chip: at[i] >= 0 ? chip.summary[at[i]].pct : 0 }));
+  const reached = (r: PreflopReport, h: number) => r.reach === null || r.reach[h] >= PREFLOP_REACH_EPS;
+  const moved = HAND_CLASSES.map((_, h) => {
+    if (!reached(icm, h) || !reached(chip, h)) return false;
+    let tv = 0;
+    icm.actions.forEach((_, i) => (tv += Math.abs(icm.freq[i][h] - (at[i] >= 0 ? chip.freq[at[i]][h] : 0))));
+    return tv / 2 >= PF_ICM_MOVED;
+  });
+  const chipFreq = icm.actions.map((_, i) => HAND_CLASSES.map((_, h) => (at[i] >= 0 && reached(chip, h) ? chip.freq[at[i]][h] : null)));
+  return { rows, moved, movedCount: moved.filter(Boolean).length, chipFreq };
+}
+
+/** One line: every action shown (≥ 0.05% in either model) with its chipEV %, then how many classes moved. */
+export function icmComparisonText(c: IcmComparison, kind: PreflopNodeKind): string {
+  const parts = c.rows.filter((r) => r.icm >= 0.05 || r.chip >= 0.05).map((r) => {
+    const d = r.icm - r.chip;
+    return `${actionLabel(kind, r.action)} ${pct1(r.icm)} (chipEV ${pct1(r.chip)}${Math.abs(d) >= 0.05 ? `, ${signed(d, 1)}` : ''})`;
+  });
+  const moved = c.movedCount ? `${c.movedCount} loại tay đổi ≥ ${PF_ICM_MOVED * 100}% tần suất (viền trên bảng)` : `không loại tay nào đổi ≥ ${PF_ICM_MOVED * 100}% tần suất`;
+  return `So với chipEV: ${parts.join(' · ')} · ${moved}`;
 }

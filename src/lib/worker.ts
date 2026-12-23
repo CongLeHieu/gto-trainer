@@ -25,7 +25,7 @@ export type WorkerRequest = { cores?: number; mem?: number } & (
    * (Drill lại): a covering cached sub-game is served like an urgent request, without sizing the solve for one node.
    */
   | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean; reuse?: boolean }
-  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number });
+  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number; icm?: MultiGame });
 /** Cooperative cancel of a queued or running solve request (workerClient.ts RequestOptions.coop). */
 type CancelMessage = { kind: 'cancel'; target: number };
 
@@ -147,7 +147,10 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     return result satisfies DrillSolution;
   }
   // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).
-  if (msg.kind === 'preflop') return (await getPreflop()).get(msg.game, msg.opener, onProgress);
+  if (msg.kind === 'preflop') {
+    const svc = await getPreflop();
+    return msg.icm ? svc.getIcm(msg.game, msg.opener, msg.icm, onProgress) : svc.get(msg.game, msg.opener, onProgress);
+  }
   const key = `${msg.stack}|${msg.iterations}`;
   let result = solved.get(key);
   if (!result) {

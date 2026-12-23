@@ -264,6 +264,33 @@ function utilities(g: MultiGame, final: number[], ctx: IcmCtx, winner = -1, lose
   return u;
 }
 
+/** Payoff units per bb at this table: the prize-pool share of an average chip in ICM, 1 in chipEV. */
+function tableChipValue(g: MultiGame, ctx: IcmCtx): number {
+  if (g.mode !== 'icm') return 1;
+  const base = utilities(g, g.stacks, ctx);
+  const v = base.reduce((a, b) => a + b, 0) / g.stacks.reduce((a, b) => a + b, 0);
+  return v > 0 ? v : 1;
+}
+
+/**
+ * The game's utility of final stacks for callers outside the push/fold solver (the preflop ICM sub-games, PREFLOP.md
+ * §9.5), in bb-equivalents: payoff units divided by `chipValue` (the prize-pool share of a bb at this table, as the
+ * solver uses for its margins; 1 in chipEV). ICM evaluations are cached by stack multiset; `approx()`: some evaluation
+ * merged table players into the field.
+ */
+export function gameUtility(g: MultiGame): {
+  util: (final: readonly number[], winner?: number, loser?: number) => Float64Array; chipValue: number; approx: () => boolean;
+} {
+  const ctx = newIcmCtx(g);
+  const chipValue = tableChipValue(g, ctx);
+  const util = (final: readonly number[], winner = -1, loser = -1) => {
+    const u = utilities(g, final as number[], ctx, winner, loser);
+    if (chipValue !== 1) for (let p = 0; p < u.length; p++) u[p] /= chipValue;
+    return u;
+  };
+  return { util, chipValue, approx: () => ctx.approx };
+}
+
 interface Payoffs {
   /** steal[k][p]: utility of p when everyone folds to k's shove (k = n − 1: BB walk). */
   steal: Float64Array[];
@@ -319,12 +346,7 @@ export function solveMultiPushFold(m: TieEquityMatrix, g: MultiGame, opts: Multi
   const P = payoffs(g, ctx, from);
   opts.onProgress?.(1, total);
   // ICM: prize-pool share per bb (average $ value of a chip at this table) expresses ICM values in bb; 1 in chipEV.
-  let chipValue = 1;
-  if (g.mode === 'icm') {
-    const base = utilities(g, g.stacks, ctx);
-    chipValue = base.reduce((a, b) => a + b, 0) / g.stacks.reduce((a, b) => a + b, 0);
-    if (!(chipValue > 0)) chipValue = 1;
-  }
+  const chipValue = tableChipValue(g, ctx);
   const mt = matrixTables(m);
 
   const push: number[][] = new Array(n - 1);

@@ -1,7 +1,7 @@
 // Preflop Study 15–60bb (B-42, docs/PREFLOP.md §4): one opener sub-game of the tournament settings at a uniform stack,
 // solved on demand in the worker (cached there per opener), studied hand by hand — action mix per class, EV of every
 // action vs fold, equity vs the villain's range, range summary; first decisions and (B-44) the nodes after a 3-bet /
-// 4-bet. chipEV only; postflop is approximated ("xấp xỉ").
+// 4-bet. chipEV, or (B-44b) ICM on demand compared with chipEV; postflop is approximated ("xấp xỉ").
 // The node logic and texts are in lib/preflopStudy.ts; this file is its own lazy chunk.
 import { memo, useEffect, useMemo, useState } from 'react';
 import './preflop.css';
@@ -12,9 +12,10 @@ import { handFocus, moduleStore } from './moduleStore';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
 import { PfAction, preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
-import { onPreflopGridFamily } from '../lib/preflopGrid';
+import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
+import { preflopIcmGame } from '../lib/preflopIcm';
 import {
-  actionLabel, FACING_WHAT, fmtEvBb, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText,
+  actionLabel, FACING_WHAT, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText,
   noFlatLaterText,
   nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_LATER_NODE_LABELS, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SB_LIMP_NOTICE, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
@@ -31,10 +32,18 @@ export interface PushFoldLink { stackBb: number; action: 'open' | 'call'; heroFr
 
 interface Solved { key: string; node: PreflopNode; res: PreflopSolution }
 
+type PreflopModel = 'chipEV' | 'icm';
+
+/** Why the ICM model is off for this spot (null: available): the settings (no payouts, satellite all seated…) or the stack. */
+const icmOffReason = (icm: ReturnType<typeof preflopIcmGame>, gridStack: boolean): string | null =>
+  'reason' in icm ? `ICM không áp dụng: ${icm.reason}` : gridStack ? null : 'ICM chỉ có ở các thiết lập và mức stack có dữ liệu tính sẵn (các nút stack nhanh).';
+
 // Module-level: kept while the view is unmounted; a running solve still lands here.
 const store = moduleStore({
   choice: { stackBb: 25, kind: 'rfi', heroFromBb: null, openerFromBb: null, villainFromBb: null } as PreflopChoice,
   filter: 'all' as HandFilter,
+  /** Payoff model (B-44b): ICM only where the settings allow it, on the shipped grid stacks. */
+  model: 'chipEV' as PreflopModel,
   ...initialSolveState<Solved>(),
   /** "Vì sao xấp xỉ?" panel: open the first time, then as the user left it. */
   whyOpen: true,
@@ -73,21 +82,24 @@ function useAfter(key: string | null, ms: number): boolean {
 
 export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFoldLink) => void }) {
   const settings = useTournamentSettings();
-  const { choice, filter, solved, progress, err, running, cancelledKey, whyOpen } = store.use();
+  const { choice, filter, model, solved, progress, err, running, cancelledKey, whyOpen } = store.use();
   const n = settings.tableSize;
   const game = useMemo(() => preflopGameFromSettings(settings, choice.stackBb), [settings, choice.stackBb]);
   const heroDefault = settingsHeroPosition(settings, n);
   const node = useMemo(() => preflopNode(n, choice, heroDefault), [n, choice, heroDefault]);
   const errors = useMemo(() => preflopGameErrors(game), [game]);
-  const key = useMemo(() => preflopKey(game, node.opener), [game, node.opener]);
   // Settings of the shipped grid (B-43): the slider snaps to the grid stacks (instant loads, no debounce); other stacks
   // are solved on demand via "Stack khác". Off the grid: the 1a slider with a debounced auto-solve.
   const onGrid = useMemo(() => onPreflopGridFamily(game), [game]);
   const gridStack = onGrid && PF_QUICK_STACKS.includes(choice.stackBb);
+  const icmGame = useMemo(() => preflopIcmGame(settings, choice.stackBb), [settings, choice.stackBb]);
+  const icmOff = icmOffReason(icmGame, gridStack);
+  const icm = model === 'icm' && !icmOff && 'game' in icmGame ? icmGame.game : null;
+  const key = useMemo(() => preflopKey(game, node.opener) + (icm ? `|icm:${fnv1a64(JSON.stringify(icm))}` : ''), [game, node.opener, icm]);
 
   const solve = () => {
     if (errors.length) return;
-    solver.solve(key, { kind: 'preflop', game, opener: node.opener }, (res) => ({ key, node, res }));
+    solver.solve(key, { kind: 'preflop', game, opener: node.opener, ...(icm ? { icm } : {}) }, (res) => ({ key, node, res }));
   };
   // Solved as soon as the opener sub-game changes (debounced for the stack slider); switching hero among the responders
   // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve. Exception: a BB hero with the default
@@ -99,11 +111,16 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const busy = running?.key === key;
   // Waiting behind another spot's solve (QA P3-1b R-3): not a grid load, and Huỷ stops that solve.
   const waiting = busy && !running?.started;
-  const gridLoad = busy && !waiting && gridStack && !progress;
+  const gridLoad = busy && !waiting && gridStack && !progress && !icm;
   const slowLoad = useAfter(gridLoad ? key : null, GRID_LOAD_CANCEL_MS);
   const shownNode = fresh ? node : solved?.node;
   const report = useMemo(() => (solved && shownNode && nodeSolution(solved.res, shownNode) ? preflopReport(solved.res, shownNode, solved.res.equities) : null),
     [solved, shownNode]);
+  // ICM answer: the chipEV answer of the same node beside it (B-44b).
+  const cmp = useMemo(() => {
+    const chip = solved?.res.icm?.chipEv;
+    return report && chip && nodeSolution(chip, report.node) ? icmComparison(report, preflopReport(chip, report.node, chip.equities)) : null;
+  }, [report, solved]);
   // A batch 2 node the solved sub-game does not have at this stack (no small 3-bet / no 4-bet to size).
   const missing = fresh && solved && !report ? missingNodeText({
     kind: node.kind, stackBb: choice.stackBb, hero: positionLabels(n)[node.hero], villain: positionLabels(n)[villainOf(node)],
@@ -117,8 +134,9 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
       <div className="panel pfs-spot">
         <h2>Study — Preflop 15–60bb</h2>
         <SettingsLine settings={settings} />
-        <Notices settings={settings} />
+        <Notices settings={settings} icm={!!icm} />
         <Controls n={n} node={node} choice={choice} onGrid={onGrid} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
+        <ModelChoice model={model} off={icmOff} />
         {!onGrid && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
         {node.kind === 'vsRaise' && node.hero !== n - 1 && (
           <p className="muted small pf-notice pf-noflat">{positionLabels(n)[node.hero]} không có lựa chọn call trong mô hình này — tay lẽ ra flat nằm trong 3-bet / all-in hoặc fold.</p>
@@ -148,7 +166,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
             </>
           ) : busy ? (
             <>
-              <span className="muted small pf-status" role="status">Đang giải… {progress ? `${progress[0]}/${progress[1]} vòng lặp` : ''}</span>
+              <span className="muted small pf-status" role="status">{icm ? 'Đang giải ICM' : 'Đang giải'}… {progress ? `${progress[0]}/${progress[1]} vòng lặp` : icm ? '(tính giá trị fold theo ICM)' : ''}</span>
               <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (!fresh || cancelledKey === key) && !errors.length && <button className="primary" onClick={solve}>Giải</button>}
@@ -166,10 +184,10 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>Ở 20–25bb người open gặp reshove quá thường xuyên vì chỉ một người được theo (BTN 25bb: ≈ 42% số lần open, so với ≈ 25–32% trong các bảng tham khảo). Ngoài ra mô hình hiện thực hoá equity chưa tính khả năng chơi sau flop của tay đồng chất nối, nên ở mọi stack (kể cả 40–60bb) 87s–54s bị fold trong khi Kx / Qx khác chất yếu được open — ngược với các bảng tham khảo. Sẽ sửa ở B-49 (và B-44 / B-47).</li>
           <li>Sau 3-bet, người open có fold / call / 4-bet nhỏ (2.2× 3-bet khi có vị trí, 2.5× khi không; chỉ khi ≤ 40% stack, thường từ ≈ 40–50bb) / all-in; sau 4-bet nhỏ, người 3-bet có fold / call / all-in (5-bet). Ở stack nông hơn 4-bet luôn là all-in.</li>
           <li>Pot 3-bet / 4-bet được call khi SPR thấp thường đi hết stack sau flop: một phần pot được tính như all-in (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0%), phần còn lại theo hiện thực hoá ở trên. Pot chỉ có một raise (open rồi call) không áp dụng phần này. Đây cũng là giả định của chúng tôi.</li>
-          <li>Chỉ chipEV (chưa ICM / bounty). Solver postflop thật: Giai đoạn 4.</li>
+          <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như Study push/fold), stack mọi người bằng nhau. Người open đang xem và những người phản ứng với họ tính theo ICM; các vị trí open sau (khi người open fold) giữ chiến lược chipEV — giá trị fold của người open là xấp xỉ. Chưa tính bounty. Solver postflop thật: Giai đoạn 4.</li>
         </ul>
       </details>
-      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} />}
+      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} cmp={cmp} />}
     </div>
   );
 }
@@ -186,18 +204,32 @@ function SettingsLine({ settings }: { settings: TournamentSettings }) {
   );
 }
 
-function Notices({ settings }: { settings: TournamentSettings }) {
-  const icm = settings.stage !== 'early' && settings.stage !== 'mid';
+function Notices({ settings, icm }: { settings: TournamentSettings; icm: boolean }) {
+  const late = settings.stage !== 'early' && settings.stage !== 'mid';
   const bounty = hasBounty(settings.eventType);
+  const parts = [
+    late && !icm ? `${STAGE_LABELS[settings.stage]}: đang xem chipEV — chọn Mô hình ICM bên dưới để tính ICM.` : '',
+    bounty ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty (stack mọi người bằng nhau). Với ≤ 20bb, Study push/fold có bounty.` : '',
+  ].filter(Boolean);
   return (
     <>
-      {(icm || bounty) && (
-        <p className="warn small pf-notice">
-          Thiết lập giải: {[icm ? STAGE_LABELS[settings.stage] : '', bounty ? EVENT_LABELS[settings.eventType] : ''].filter(Boolean).join(', ')} — kết quả ở đây là chipEV, chưa tính ICM / bounty (đợt sau). Với ≤ 20bb dùng Study push/fold.
-        </p>
-      )}
+      {parts.length > 0 && <p className="warn small pf-notice">Thiết lập giải — {parts.join(' ')}</p>}
       {settings.open.sb === 'limpRaise' && settings.tableSize >= 3 && <p className="muted small pf-notice">{PF_SB_LIMP_NOTICE}</p>}
     </>
+  );
+}
+
+/** chipEV / ICM switch (B-44b); ICM disabled with the reason when it does not apply. */
+function ModelChoice({ model, off }: { model: PreflopModel; off: string | null }) {
+  const icmShown = model === 'icm' && !off;
+  return (
+    <div className="row pf-model" role="radiogroup" aria-label="Mô hình">
+      <span>Mô hình:</span>
+      <label><input type="radio" name="pfs-model" checked={!icmShown} onChange={() => store.set({ model: 'chipEV' })} /> chipEV</label>
+      <label title={off ?? undefined}><input type="radio" name="pfs-model" checked={icmShown} disabled={off !== null} onChange={() => store.set({ model: 'icm' })} /> ICM (so sánh với chipEV)</label>
+      {off && <span className="muted small pf-model-off">{off}</span>}
+      {icmShown && <span className="muted small pf-model-note">Giải trực tiếp trên máy bạn, vài giây; vị trí open sau giữ chipEV (xem “Vì sao xấp xỉ?”).</span>}
+    </div>
   );
 }
 
@@ -292,31 +324,32 @@ function Controls({ n, node, choice, onGrid, note, missing }: {
   );
 }
 
-interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean; filter: HandFilter }
+interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean; filter: HandFilter; cmp: IcmComparison | null }
 
-const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
+const Results = memo(function Results({ r, res, stale, filter, cmp }: ResultsProps) {
   const inFilter = useMemo(() => HAND_CLASSES.map((h) => matchesFilter(h, filter)), [filter]);
   const opener = r.labels[r.node.opener];
   return (
     <div className="panel pfs-results">
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
       {res.gridNote && <p className="small pf-gridnote">{gridNoteText(res.gridNote)}</p>}
-      <h3 className="pf-title">{nodeTitle(r)} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
+      <h3 className="pf-title">{nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
       {r.rare ? <p className="small st-rare" role="note">{rareText(r)}</p> : <>
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(r.labels[villainOf(r.node)], r.openerFreq)}</p>}
         <p className="small pf-summary">{summaryText(r)}</p>
+        {cmp && <p className="small pf-compare">{icmComparisonText(cmp, r.node.kind)}</p>}
         <div className="row" role="group" aria-label="Lọc tay bài">
           {HAND_FILTERS.map(([f, l]) => (
             <button key={f} className={filter === f ? 'active' : ''} aria-pressed={filter === f} onClick={() => store.set({ filter: f })}>{l}</button>
           ))}
         </div>
-        <Grid r={r} inFilter={inFilter} />
-        <Legend r={r} />
-        <Detail r={r} />
+        <Grid r={r} inFilter={inFilter} moved={cmp?.moved ?? null} />
+        <Legend r={r} moved={!!cmp?.movedCount} />
+        <Detail r={r} chipFreq={cmp?.chipFreq ?? null} />
       </>}
       <p className="small muted pf-footer">
         {res.source === 'grid' ? gridFooterText(res.exploitability, opener, res.iterations, res.converged) : <>
-          <Term id="exploitability">Exploitability</Term> {res.exploitability.toFixed(4)} bb / khi fold tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
+          <Term id="exploitability">Exploitability</Term> {res.exploitability.toFixed(4)} bb{res.icm ? ' tương đương (ICM)' : ''} / khi fold tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
           {!res.converged && ` — chưa đạt mục tiêu ${res.target} bb`}
         </>}
       </p>
@@ -324,7 +357,7 @@ const Results = memo(function Results({ r, res, stale, filter }: ResultsProps) {
   );
 });
 
-function Legend({ r }: { r: PreflopReport }) {
+function Legend({ r, moved }: { r: PreflopReport; moved: boolean }) {
   return (
     <p className="small pf-legend">
       {r.actions.map((a, i) => (
@@ -335,25 +368,30 @@ function Legend({ r }: { r: PreflopReport }) {
           <span className="nc-swatch pf-away-swatch" /> Không đến được
         </span>
       )}
+      {moved && <span className="pf-legend-item"><span className="nc-swatch pf-moved-swatch" /> Đổi ≥ 20% so với chipEV</span>}
       <span className="muted"> · rê chuột / chạm để xem chi tiết</span>
     </p>
   );
 }
 
-interface CellData { label: string; bars: { a: PfAction; f: number; p: number }[]; away: boolean; aria: string }
+interface CellData { label: string; bars: { a: PfAction; f: number; p: number }[]; away: boolean; moved: boolean; aria: string }
 
 /** The hero (almost) never brings this class to the node (batch 2 nodes): its row is a best response, shown dimmed. */
 const unreached = (r: PreflopReport, h: number) => r.reach !== null && r.reach[h] < PREFLOP_REACH_EPS;
 
-function Grid({ r, inFilter }: { r: PreflopReport; inFilter: boolean[] }) {
+function Grid({ r, inFilter, moved }: { r: PreflopReport; inFilter: boolean[]; moved: boolean[] | null }) {
   const shown = useFocused();
   const cells = useMemo(() => HAND_CLASSES.map(({ index: h, label }): CellData => {
     // Whole percentages summing to 100 per row (QA P3-1b P-7); "<1%" for an action taken less than that.
     const pcts = pctRow(r.actions.map((_, i) => r.freq[i][h]));
     const bars = r.actions.map((a, i) => ({ a, f: r.freq[i][h], p: pcts[i] })).filter((b) => b.f > 0);
     const away = unreached(r, h);
-    return { label, bars: away ? [] : bars, away, aria: `${label}: ${bars.map((b) => `${actionLabel(r.node.kind, b.a)} ${b.p > 0 ? b.p : '<1'}%`).join(', ')}${away ? ' (không đến được tình huống này)' : ''}` };
-  }), [r]);
+    const mv = !away && !!moved?.[h];
+    return {
+      label, bars: away ? [] : bars, away, moved: mv,
+      aria: `${label}: ${bars.map((b) => `${actionLabel(r.node.kind, b.a)} ${b.p > 0 ? b.p : '<1'}%`).join(', ')}${away ? ' (không đến được tình huống này)' : ''}${mv ? ' (đổi so với chipEV)' : ''}`,
+    };
+  }), [r, moved]);
   return (
     <div className="grid pf-grid" onMouseLeave={() => setHover(-1)}>
       {cells.map((c, h) => <Cell key={h} h={h} c={c} dim={!inFilter[h]} hl={shown === h} />)}
@@ -364,7 +402,7 @@ function Grid({ r, inFilter }: { r: PreflopReport; inFilter: boolean[] }) {
 const Cell = memo(function Cell({ h, c, dim, hl }: { h: number; c: CellData; dim: boolean; hl: boolean }) {
   return (
     <button
-      type="button" className={'cell pf-cell' + (c.away ? ' pf-away' : '') + (dim ? ' st-dim' : '') + (hl ? ' hl' : '')} aria-label={c.aria} title={c.aria}
+      type="button" className={'cell pf-cell' + (c.away ? ' pf-away' : '') + (c.moved ? ' pf-moved' : '') + (dim ? ' st-dim' : '') + (hl ? ' hl' : '')} aria-label={c.aria} title={c.aria}
       onMouseEnter={() => setHover(h)} onFocus={() => setHover(h)} onBlur={() => setHover(-1)} onClick={() => select(h)}
     >
       <span className="pf-bars" aria-hidden="true">
@@ -375,7 +413,7 @@ const Cell = memo(function Cell({ h, c, dim, hl }: { h: number; c: CellData; dim
   );
 });
 
-function Detail({ r }: { r: PreflopReport }) {
+function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[][] | null }) {
   const h = useFocused();
   if (h < 0) return <p className="small muted pf-detail">Rê chuột hoặc chạm vào một ô để xem tần suất và EV của từng hành động.</p>;
   const hand = HAND_CLASSES[h];
@@ -393,13 +431,14 @@ function Detail({ r }: { r: PreflopReport }) {
       <div className="scroll-x">
         <table className="icm-table st-table">
           <thead>
-            <tr><th>{hand.label} ({hand.combos.length} combo)</th><th className="numc">Tần suất</th><th className="numc">EV (so với fold)</th><th /></tr>
+            <tr><th>{hand.label} ({hand.combos.length} combo)</th><th className="numc">Tần suất</th>{chipFreq && <th className="numc">chipEV</th>}<th className="numc">{chipFreq ? 'EV ICM (so với fold)' : 'EV (so với fold)'}</th><th /></tr>
           </thead>
           <tbody>
             {r.actions.map((a, i) => (
               <tr key={a}>
                 <td><span className="nc-swatch" style={{ background: PF_COLORS[a] }} /> {actionLabel(r.node.kind, a, r.sizes[i])}</td>
                 <td className="numc">{pct(r.freq[i][h], 1)}</td>
+                {chipFreq && <td className="numc muted">{chipFreq[i][h] === null ? '—' : pct(chipFreq[i][h]!, 1)}</td>}
                 <td className={'numc' + (shownEv(r.evVsFold[i][h]) > 0 ? ' ok' : shownEv(r.evVsFold[i][h]) < 0 ? ' error' : '')}>{fmtEvBb(r.evVsFold[i][h])}</td>
                 <td className="pf-best">{r.best[h] === i ? (away ? '★ tốt nhất (giả định)' : '★ tốt nhất') : ''}</td>
               </tr>

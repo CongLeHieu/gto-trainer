@@ -845,7 +845,7 @@ These are given per ante × open × table at 25 and 40bb, plus a trend check:
 
 ## 9. Batch 2 (B-44): 4-bet / 5-bet branches, Study after a raise, ICM / PKO
 
-Status: 2a built (2026-12-22, this section); 2b (ICM / PKO, §9.5) specified, next. Batch 2 is split like batch 1:
+Status: 2a built (2026-12-22, this section); 2b ICM built (2026-12-23, §9.5); PKO deferred to per-seat stacks (B-48). Batch 2 is split like batch 1:
 - **2a**: the tree after a 3-bet (4-bet to size, 5-bet jam), the stack-off mixture of called pots (§9.2), the Study
   nodes vs 3-bet / 3-bet shove / 4-bet / 4-bet shove / 5-bet shove, the regenerated grid (format 3). chipEV.
 - **2b**: ICM and PKO terminal payoffs (§2.4), opener sub-games solved backward, the chipEV ↔ ICM comparison in Study.
@@ -956,15 +956,43 @@ with the other constants against our postflop solver.
   ones the view presents as stable): the SB's 0.29% open-jam range at 6-max 40bb moved the BB's call EVs by 0.17bb
   between the grid and a fresh solve (frequencies still within 0.005).
 
-### 9.5 Batch 2b: ICM and PKO (next)
-- Terminal payoffs through ICM (`icmUtilities`) as decided in §2.4: an all-in showdown has three outcomes (k wins, j
-  wins, tie), a called pot is the two-outcome lottery of σ (§9.2: the all-in part and the share part are both a win /
-  lose split of `potEff`), uncontested pots are one outcome. Payoffs stay linear in σ and in the win / tie
-  probabilities, so the share tables and the evaluation loops are unchanged: only the per-branch constants (sdK, srpK0,
-  srpPot, …) become utilities.
-- PKO: the bounty is paid on all-in showdowns that bust a player (as push/fold), never in a called pot.
-- Fold values break the sub-game independence (§1.5): the opener's fold value is his expected utility of the
-  continuation (the sub-game of opener k + 1), so openers are solved backward from the SB, like `pushfoldMulti`; a
-  responder's fold value is his utility at the terminal reached (all seats' stacks are known there).
-- Grid: ICM / PKO answers are on demand (stage × payouts × field are too many families to ship); the chipEV ↔ ICM
-  comparison shows both charts of the same node with the frequency difference per class.
+### 9.5 Batch 2b: ICM (built 2026-12-23) and PKO (deferred)
+- **Payoffs.** `preflopSubgame(m, g, k, { payoff, foldValue })` takes a `PreflopPayoff` (`util(stacks, winner?, loser?)`
+  → utility per seat, `linear`). chipEV is `CHIP_EV_PAYOFF` (the stacks); ICM is `preflopIcmPayoff(icmGame)`
+  (lib/preflopIcm.ts) = push/fold's `gameUtility` (ICM equity of the final stacks, cached by stack multiset) divided by
+  the table's `chipValue` (prize-pool share of an average bb), so every EV, margin and exploitability stays in bb
+  (bb-equivalents under ICM).
+- **Called pots as lotteries.** Each terminal is linear in the called-pot share σ and the all-in win / tie
+  probabilities, per seat p: `u_p = c0 + cS·share + cW·win + cT·tie` with `c0 = (1−φ)·uB + φ·sd_lose`,
+  `cS = (1−φ)(uA − uB)`, `cW = φ(sd_win − sd_lose)`, `cT = φ(sd_tie − sd_lose)` (φ: the stack-off part, §9.2; uA / uB:
+  the opener wins / loses the realized pot). With linear payoffs the all-in part folds into the σ table as before
+  (no win / tie sums, chipEV speed unchanged: ≈ parity per iteration with B-44a). The loops are shared; only the
+  per-branch constants are utilities.
+- **Fold values.** A responder who folds gets the utility of the terminal the hand then reaches (later responders'
+  continuations, computed backward over the responders inside the sub-game; chipEV: his folded stack as before). The
+  opener's fold value is the value of the sub-game "folded to k + 1": `preflopFoldValue` walks back from the BB walk
+  through openers n − 2 … k + 1 with `preflopSeatValues` (each seat's value of a sub-game under a profile). **Those later
+  openers play their chipEV strategies** (the shipped grid), evaluated under ICM payoffs: one request = one ICM solve
+  instead of a full backward ICM chain (≈ 8 solves at 9-max). The opener and his responders are ICM-optimal; the
+  fold value is the approximation (labelled in Study, "Vì sao xấp xỉ?").
+- **Exactness checks (tests/b44b-icm.test.ts).** Winner-take-all ICM (one prize, no field) reproduces chipEV
+  strategies; the chipEV chain conserves chips and reproduces the default solve exactly; on a 6-max bubble at 20bb the
+  BB calls an open jam ≈ 6% vs ≈ 27% in chipEV and the BTN jams ≈ 24% vs ≈ 2.5% (equal stacks: the caller's risk
+  premium is the larger one, as in push/fold ICM).
+- **Request.** Worker `{ kind: 'preflop', game, opener, icm }` → `preflopService.getIcm`: solved at the table size
+  (folded seats keep their chips under ICM, so no canonical ring game), later openers from `get` (grid on grid
+  settings), payoffs cached per ICM game (stacks, antes, payouts, field) so the openers of one table share ICM
+  evaluations; the answer carries `icm.chipEv` (the chipEV answer of the spot) for the comparison. Study offers ICM on
+  grid settings and stacks only (off-grid every later opener would be a chipEV solve first).
+- **Cost (QA container, 9-max bubble, 30bb).** BTN ≈ 2.7 s (chain 1.2 s + solve 1.5 s), UTG ≈ 4.6 s (chain 3.4 s +
+  solve 1.2 s): the ICM evaluations dominate (≈ 23 ms each with 150 places and the merged field; ≈ 60 distinct stack
+  multisets per opener), the CFR iterations stay near chipEV.
+- **Study.** "Mô hình: chipEV / ICM (so sánh với chipEV)"; ICM is disabled with the reason (no payouts, satellite with
+  everyone seated, off-grid stack). The ICM answer shows a line "So với chipEV: <action> x% (chipEV y%, ±d) … · N loại
+  tay đổi ≥ 20%", rings the classes whose mix moved ≥ `PF_ICM_MOVED` (total variation), and adds a chipEV column to
+  the hand detail.
+- **PKO: deferred.** With uniform stacks every all-in busts someone, which the product rule already turns off for
+  push/fold (`stackChoice`: uniform stacks + PKO = off, QA B-3 P-2 / B-61). `PreflopPayoff.util` already takes
+  winner / loser (bounty on a bust) — PKO preflop comes with per-seat stacks (B-48).
+- **Not done.** Full backward ICM chain (later openers adapting to ICM) as an option; ICM answers in the drills (B-45);
+  a bench budget for the ICM request (QA perf to set).

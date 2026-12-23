@@ -703,6 +703,19 @@ async function tab(page, name) {
     rec('preflop B-44a: "Xem “Gặp 4-bet shove”" switches node (BTN vs UTG 4-bet shove, villain select "Người 4-bet shove")',
       (await page.getByRole('radio', { name: 'Gặp 4-bet shove', exact: true }).isChecked()) && (await page.getByLabel('Người 4-bet shove').count()) === 1, await pfTitle());
     await page.getByRole('radio', { name: 'Open (RFI)' }).check();
+    // B-44b: ICM on demand (default settings: mid stage, payouts) — title "— ICM", comparison line, chipEV column.
+    await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
+    await pfIdle();
+    await page.getByRole('radio', { name: /^ICM/ }).check();
+    await page.waitForFunction(() => /— ICM/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 120000 });
+    await pfIdle();
+    await page.locator('.pf-grid .pf-cell', { has: page.locator('.pf-hand', { hasText: /^A5s$/ }) }).hover();
+    const cmpText = (await page.locator('.pf-compare').textContent()).trim();
+    rec('preflop B-44b: ICM answer (BTN RFI 25bb) with "So với chipEV" line and a chipEV column', /^BTN open \(RFI\) — 25bb — ICM/.test(await pfTitle())
+      && /^So với chipEV: .*Raise [\d.]+% \(chipEV [\d.]+%/.test(cmpText) && (await page.locator('.pf-detail thead th').allTextContents()).includes('chipEV')
+      && (await pfSource()) === 'Giải trực tiếp' && /bb tương đương \(ICM\)/.test(await page.locator('.pf-footer').textContent()), `${await pfTitle()} | ${cmpText}`);
+    await page.getByRole('radio', { name: 'chipEV', exact: true }).check();
+    await page.waitForFunction(() => /— chipEV/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
   }
   // B-43 / AC 17: on a deployment (not the local preview), a grid file is served compressed with the immutable cache header.
   if (!/localhost|127\.0\.0\.1/.test(BASE)) {

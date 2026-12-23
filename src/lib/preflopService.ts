@@ -7,10 +7,12 @@
 // Pure apart from the injected fetch, so tests run it in Node with a mocked fetch reading public/preflop/.
 import type { TieEquityMatrix } from './chips';
 import { lazy, lru } from './lru';
-import { preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, solvePreflopOpener } from './preflop';
-import { canonicalPreflop, decodeOpener, evaluateDecoded, PF_GRID, preflopGridFileName, preflopGridRef, remapOpenerResult } from './preflopGrid';
+import { preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, resultProfile, solvePreflopOpener } from './preflop';
+import { canonicalPreflop, decodeOpener, evaluateDecoded, fnv1a64, PF_GRID, preflopGridFileName, preflopGridRef, remapOpenerResult } from './preflopGrid';
 import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from './preflopGridId';
 import { PF_FACING_KINDS, preflopEquities, PreflopEquities } from './preflopStudy';
+import type { MultiGame } from './pushfoldMulti';
+import type { PreflopIcmPayoff } from './preflopIcm';
 
 /** Why a grid setting was solved on demand: the file did not load (network / timeout), or it is not usable. */
 export type PreflopGridNote = 'fetch' | 'stale';
@@ -24,9 +26,14 @@ export type PreflopSource = 'grid' | 'solve';
  */
 export type PreflopSolution = PreflopOpenerResult & {
   ms: number; cached: boolean; equities: PreflopEquities; source: PreflopSource; gridNote?: PreflopGridNote;
+  /** ICM answer (B-44b, getIcm): the chipEV answer of the same spot, for the comparison, and ICM details. */
+  icm?: PreflopIcmInfo;
 };
 
-interface Entry { res: PreflopOpenerResult; ms: number; equities: PreflopEquities; source: PreflopSource; gridNote?: PreflopGridNote }
+/** ICM details of an answer: the chipEV answer it is compared with, the prize pool share of a bb, merged ICM players. */
+export interface PreflopIcmInfo { chipEv: PreflopSolution; chipValue: number; approx: boolean }
+
+interface Entry { res: PreflopOpenerResult; ms: number; equities: PreflopEquities; source: PreflopSource; gridNote?: PreflopGridNote; icm?: Omit<PreflopIcmInfo, 'chipEv'> }
 
 /** An entry of the canonical game served to an n-max table: result and equities drop the first res.n − n seats alike. */
 function remapEntry(e: Entry, n: number): Entry {
@@ -176,6 +183,40 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     return serve(entry, false);
   }
 
+  /** ICM payoffs by ICM game (their evaluations cached by stack multiset are shared by the openers of one table). */
+  const payoffs = lru<string, PreflopIcmPayoff>(4);
+  const icmModule = lazy(() => import('./preflopIcm'));
+
+  /**
+   * Opener k's sub-game of `game` with the ICM payoffs of `icm` (PREFLOP.md §9.5), solved on demand at the table size
+   * (folded seats keep their chips: no canonical ring game). The later openers play their chipEV answers (get: the grid
+   * on grid settings). Progress: [iteration, cap] of the ICM solve.
+   */
+  async function getIcm(game: PreflopGame, k: number, icm: MultiGame, onProgress?: (it: number, cap: number) => void): Promise<PreflopSolution> {
+    const errors = preflopOpenerErrors(game, k);
+    const mod = await icmModule();
+    errors.push(...mod.preflopIcmGameErrors(game, icm));
+    if (errors.length) throw new Error(errors.join('; '));
+    const icmKey = fnv1a64(JSON.stringify([icm.stacks, icm.ante, icm.mode, icm.payouts, icm.field ?? [], icm.bounty ?? null]));
+    const key = `${preflopKey(game, k)}|icm:${icmKey}`;
+    const chipEv = await get(game, k);
+    const serve = (e: Entry, cached: boolean): PreflopSolution => ({ ...e.res, ms: e.ms, cached, equities: e.equities, source: e.source, icm: { ...e.icm!, chipEv } });
+    const hit = solved.get(key);
+    if (hit) return serve(hit, true);
+    const t0 = performance.now();
+    const later: PreflopOpenerResult[] = [];
+    for (let j = k + 1; j <= game.n - 2; j++) later[j] = await get(game, j);
+    let payoff = payoffs.get(icmKey);
+    if (!payoff) payoffs.set(icmKey, (payoff = mod.preflopIcmPayoff(icm)));
+    const foldValue = mod.preflopFoldValue(m, game, k, (j) => resultProfile(later[j]), payoff);
+    const res = solvePreflopOpener(m, game, k, { onProgress, payoff, foldValue });
+    const entry: Entry = {
+      res, ms: performance.now() - t0, equities: preflopEquities(m, res), source: 'solve', icm: { chipValue: payoff.chipValue, approx: payoff.approx() },
+    };
+    solved.set(key, entry);
+    return serve(entry, false);
+  }
+
   /** `prefetched()`: the background prefetch started by the last grid answer (tests). */
-  return { get, prefetched: () => prefetching };
+  return { get, getIcm, prefetched: () => prefetching };
 }
