@@ -1,0 +1,18 @@
+--- a/src/lib/preflop.ts	2026-12-23 03:02:07.652053467 +0000
++++ b/src/lib/preflop.ts	2026-12-23 03:51:53.494814534 +0000
+@@ -720,12 +720,13 @@
+       }
+       return out;
+     };
++    const ZL = (): Lottery => ({ c0: new Float64Array(n), cS: new Float64Array(n), cW: new Float64Array(n), cT: new Float64Array(n), mix: false });
+     const x3 = sz.threeBet[j] ?? threeBetSize(n, k, j, o);
+     const y4 = sz.fourBet[j] ?? fourBetSize(n, k, j, x3);
+     branches.push({
+       j, ip, threeBet: tb, fourBet: fb, sd,
+-      srp: lottery(o, false), tbp: lottery(x3, true), fbp: lottery(y4, true),
+-      kLosesOpen: U(ts(j, 'threeBetFold')), kWins3bet: U(ts(j, 'fourBetJamFold')), kLoses4bet: U(ts(j, 'fiveBetFold')),
++      srp: lottery(o, false), tbp: tb !== null ? lottery(x3, true) : ZL(), fbp: fb !== null ? lottery(y4, true) : ZL(),
++      kLosesOpen: allowRaise ? U(ts(j, 'threeBetFold')) : new Float64Array(n), kWins3bet: tb !== null ? U(ts(j, 'fourBetJamFold')) : new Float64Array(n), kLoses4bet: fb !== null ? U(ts(j, 'fiveBetFold')) : new Float64Array(n),
+       wS: allowRaise && canFlat(j) ? shareTable(o, false) : new Float64Array(0),
+       w3: tb !== null ? shareTable(tb, true) : new Float64Array(0),
+       w4: fb !== null ? shareTable(fb, true) : new Float64Array(0),

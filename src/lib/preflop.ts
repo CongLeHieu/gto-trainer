@@ -50,7 +50,7 @@ import type { AnteType } from './tournament';
  * Equivalently logit(share_A) = γ·logit(e) + ln(r_A / r_B). A proportional factor alone (gamma 1) left trash hands with
  * ≈ 90% of their equity and the BB defending ≈ 100% vs every open (QA P3-1a P-1); the stretch fixes that.
  * Stack-off at low SPR (batch 2, B-44, PREFLOP.md §9.2): the share above is a share of the CURRENT pot, so the chips
- * behind were never at risk; at SPR ≈ 1 they almost always go in. A called 3-bet / 4-bet pot (never a single-raised pot,
+ * behind were never at risk; at SPR ≈ 1 they almost always go in. A called 3-bet / 4-bet pot (in chipEV never a single-raised pot,
  * QA B-44a P-1) is therefore a mixture: with weight
  *   φ = clamp(1 − spr / commitSpr, 0, 1)
  * the hand is played all-in (exact all-in equity on the effective stacks, the excess of a bigger stack returned), with
@@ -410,31 +410,55 @@ const C_FOLD = 0, C_CALL = 1; // two-way call / fold infosets
 const T_FOLD = 0, T_CALL = 1, T_JAM = 2, T_4BET = 3; // opener vs 3-bet (slot 3, the 4-bet to size, added in batch 2)
 const V_JAM = 2; // responder vs 4-bet to size: C_FOLD | C_CALL | V_JAM (5-bet jam)
 
-/** Constants of one responder's branch (final stacks of k and j at each terminal type). */
+/**
+ * A called pot's payoff (PREFLOP.md §9.2 / §9.5) as a lottery, per seat: with k's realized share s of the current pot
+ * and the all-in outcome (win / tie probabilities) of the stack-off part,
+ *   u_p = c0[p] + cS[p]·s + cW[p]·win + cT[p]·tie,
+ * from the endpoint utilities: (1 − φ)·[u(j wins the pot) + s·(u(k wins) − u(j wins))] + φ·[u(j wins all-in) +
+ * win·(u(k wins all-in) − u(j wins all-in)) + tie·(u(tie) − u(j wins all-in))]. chipEV: the final stacks of
+ * terminalStacks (live − invEff + σ·potEff). `mix`: φ > 0 (the win / tie sums are needed).
+ */
+interface Lottery { c0: Float64Array; cS: Float64Array; cW: Float64Array; cT: Float64Array; mix: boolean }
+
+/** Constants of one responder's branch: the utility of every seat at each terminal type (PREFLOP.md §5.2). */
 interface Branch {
   j: number;
   ip: boolean;
   threeBet: number | null;
   /** The opener's 4-bet to size over the 3-bet (null: 4-bet jam only). */
   fourBet: number | null;
-  /** Showdown final stacks: [k wins, j wins, tie] for k and for j. */
-  sdK: [number, number, number];
-  sdJ: [number, number, number];
-  /** Called pots: final stacks of k / j at k's share 0, and the pot (final_k = k0 + share·pot, final_j = j0 − share·pot). */
-  srpK0: number; srpJ0: number; srpPot: number;
-  tbpK0: number; tbpJ0: number; tbpPot: number;
-  /** Uncontested pots. */
-  kLosesOpen: number; jWinsOpen: number; // 3-bet folded to / jam over the raise folded to
-  kWins3bet: number; jLoses3bet: number; // 4-bet (jam or to size) folded to
-  kLoses4bet: number; jWins4bet: number; // 5-bet jam folded to
-  /** Called 4-bet pot (as the other called pots). */
-  fbpK0: number; fbpJ0: number; fbpPot: number;
-  foldJ: number;
-  /** w × k's realized share (SRP / 3-bet pot), indexed [h_k * N + x_j]. */
+  /** All-in showdowns (open jam, 4-bet jam, responder jam, 5-bet jam: same effective stacks): k wins, j wins, tie. */
+  sd: [Float64Array, Float64Array, Float64Array];
+  /** Called pots: single-raised (no stack-off), 3-bet, 4-bet. */
+  srp: Lottery; tbp: Lottery; fbp: Lottery;
+  /** Uncontested pots: k loses his open (3-bet / jam over the raise folded to), k wins the 3-bet (4-bet folded to), k loses his 4-bet (5-bet jam folded to). */
+  kLosesOpen: Float64Array; kWins3bet: Float64Array; kLoses4bet: Float64Array;
+  /** w × k's realized share of the current pot (SRP / 3-bet pot / 4-bet pot), indexed [h_k * N + x_j]; empty when absent. */
   wS: Float64Array;
   w3: Float64Array;
-  /** Same for the 4-bet pot (empty without a 4-bet to size). */
   w4: Float64Array;
+}
+
+/**
+ * Payoffs of a sub-game (PREFLOP.md §9.5): the utility of every seat for final stacks (bb), with the winner / loser of
+ * an all-in (bounties). chipEV (default, `linear`): the stacks themselves — a folded seat's utility never changes, so
+ * the responders' fold values are constants and no continuation values are computed. ICM: non-linear, in
+ * bb-equivalents (the caller's scale) so targets and EVs keep their bb meaning.
+ */
+export interface PreflopPayoff {
+  util: (stacks: readonly number[], winner?: number, loser?: number) => Float64Array;
+  linear: boolean;
+}
+export const CHIP_EV_PAYOFF: PreflopPayoff = { util: (s) => Float64Array.from(s), linear: true };
+
+/** Options of an opener sub-game beyond the game: payoffs (default chipEV) and the opener's fold value per seat. */
+export interface PreflopSubgameOptions {
+  payoff?: PreflopPayoff;
+  /**
+   * Utility of every seat when opener k folds (the value of the sub-game of opener k + 1, or the BB walk after the SB;
+   * PREFLOP.md §9.5). Default: each seat's utility of k folding with the stacks unchanged by k — exact in chipEV only.
+   */
+  foldValue?: ArrayLike<number>;
 }
 
 /** Vietnamese validation messages of an opener sub-game (the game and the opener k = 0 … n − 2); empty = valid. */
@@ -462,9 +486,9 @@ export type PreflopUnreached = Record<PreflopSeatNode, (Uint8Array | null)[]>;
  */
 export function solvePreflopOpener(
   m: TieEquityMatrix, g: PreflopGame, k: number,
-  opts: { target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void } = {},
+  opts: { target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void } & PreflopSubgameOptions = {},
 ): PreflopOpenerResult {
-  const sg = preflopSubgame(m, g, k);
+  const sg = preflopSubgame(m, g, k, opts);
   const target = opts.target ?? PREFLOP_TARGET;
   const maxIt = opts.maxIterations ?? PREFLOP_MAX_ITERATIONS;
   const { evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders } = sg;
@@ -515,24 +539,53 @@ export function solvePreflopOpener(
  */
 export function evaluatePreflopProfile(
   m: TieEquityMatrix, g: PreflopGame, k: number, profile: PreflopProfile, unreached: PreflopUnreached | null,
-  meta: { iterations: number; target: number },
+  meta: { iterations: number; target: number }, opts: PreflopSubgameOptions = {},
 ): PreflopOpenerResult {
-  const sg = preflopSubgame(m, g, k);
-  const { views } = sg;
-  // Infosets the profile does not give (e.g. vs 3-bet without a 3-bet) keep the solver's untouched uniform strategy.
+  const sg = profileSubgame(m, g, k, profile, opts);
+  sg.evaluate('avg');
+  sg.publishBestResponses(unreached);
+  sg.evaluate('avg');
+  const expl = sg.exploitability();
+  return sg.publish(expl, meta.iterations, meta.target, expl <= PREFLOP_TARGET);
+}
+
+/** Opener k's sub-game with `profile` as its average strategy (infosets the profile does not give stay uniform). */
+function profileSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, profile: PreflopProfile, opts: PreflopSubgameOptions) {
+  const sg = preflopSubgame(m, g, k, opts);
   for (const s of sg.all) s.cur.forEach((c, a) => s.avg[a].set(c));
   const put = (v: View | null, rows: ArrayLike<number>[] | null | undefined) => {
     if (!v || !rows) return;
     if (rows.length !== v.slots.length) throw new Error('profile: wrong action count');
     v.slots.forEach((a, i) => v.s.avg[a].set(rows[i]));
   };
-  put(views.open, profile.open);
-  for (const key of PREFLOP_SEAT_NODES) views[key].forEach((v, j) => put(v, profile[key][j]));
+  put(sg.views.open, profile.open);
+  for (const key of PREFLOP_SEAT_NODES) sg.views[key].forEach((v, j) => put(v, profile[key][j]));
+  return sg;
+}
+
+/** A result's strategies as a profile (the result's layout is the profile's). */
+export function resultProfile(res: PreflopOpenerResult): PreflopProfile {
+  const rows = (s: PreflopNodeSolution | null) => (s ? s.freq : null);
+  const out = { open: res.open.freq } as unknown as PreflopProfile;
+  for (const key of PREFLOP_SEAT_NODES) out[key] = res[key].map(rows);
+  return out;
+}
+
+/**
+ * Every seat's value of reaching opener k's sub-game (folded to k) when it is played with `profile` (PREFLOP.md §9.5):
+ * the fold value of opener k − 1 in a backward ICM solve. `opts.foldValue`: the value of k folding (the sub-game of
+ * k + 1, or preflopWalkValue after the SB).
+ */
+export function preflopSeatValues(m: TieEquityMatrix, g: PreflopGame, k: number, profile: PreflopProfile, opts: PreflopSubgameOptions & { foldValue: ArrayLike<number> }): Float64Array {
+  const sg = profileSubgame(m, g, k, profile, opts);
   sg.evaluate('avg');
-  sg.publishBestResponses(unreached);
-  sg.evaluate('avg');
-  const expl = sg.exploitability();
-  return sg.publish(expl, meta.iterations, meta.target, expl <= PREFLOP_TARGET);
+  return sg.seatValues(opts.foldValue);
+}
+
+/** Every seat's utility when everyone folds to the BB (the SB's fold value). */
+export function preflopWalkValue(g: PreflopGame, payoff: PreflopPayoff = CHIP_EV_PAYOFF): Float64Array {
+  const mg = multiGame(g);
+  return payoff.util(stealStacks(mg, g.n - 1, posts(mg)));
 }
 
 /**
@@ -588,7 +641,7 @@ type NodeEvs = { open: Float64Array[] } & Record<PreflopSeatNode, (Float64Array[
  * Opener k's sub-game (PREFLOP.md §1.3): the branch constants, share tables, infosets and the evaluation of a profile,
  * shared by the solver (solvePreflopOpener) and the evaluation of a given profile (evaluatePreflopProfile).
  */
-function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
+function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSubgameOptions = {}) {
   const errors = preflopOpenerErrors(g, k);
   if (errors.length) throw new Error(errors.join('; '));
   const n = g.n;
@@ -600,12 +653,14 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
   const { live, blind } = ctx.pg;
   const o = sz.open;
   const nc = n - 1 - k;
-  const foldK = live[k] - blind[k]; // a folded opener keeps stack − ante − blind
   const ts = (j: number, t: PfTerminal, outcome?: 'k' | 'j' | 'tie' | number) => terminalStacks(g, k, j, t, outcome, ctx);
-  const steal = ts(k, 'openJamSteal');
-  const stealK = steal[k];
 
   // --- Per responder constants and share tables (the SRP table only for a responder who may flat)
+  const pay = opts.payoff ?? CHIP_EV_PAYOFF;
+  const U = (stacks: readonly number[], winner?: number, loser?: number) => pay.util(stacks, winner, loser);
+  const base = ctx.mg.stacks.map((s, p) => s - ctx.pg.ante[p] - blind[p]); // every seat folded (posts lost)
+  const uSteal = U(ts(k, 'openJamSteal'));
+  const foldK = opts.foldValue ? opts.foldValue[k] : U(base)[k];
   const canFlat = (j: number) => g.flats === 'all' || j === n - 1;
   const branches: Branch[] = [];
   for (let c = 0; c < nc; c++) {
@@ -613,25 +668,60 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
     const ip = inPosition(n, k, j);
     const tb = allowRaise ? sz.threeBet[j] : null;
     const fb = allowRaise ? sz.fourBet[j] : null;
-    const sk = ts(j, 'openJamShowdown', 'k'), sj = ts(j, 'openJamShowdown', 'j'), st = ts(j, 'openJamShowdown', 'tie');
-    const s0 = ts(j, 'srp', 0), s1 = ts(j, 'srp', 1);
-    const t0 = ts(j, 'threeBetPot', 0), t1 = ts(j, 'threeBetPot', 1);
-    const tf = ts(j, 'threeBetFold');
-    const ff = ts(j, 'fourBetJamFold');
-    const f5 = ts(j, 'fiveBetFold');
-    const q0 = ts(j, 'fourBetPot', 0), q1 = ts(j, 'fourBetPot', 1);
+    // An all-in on the effective stacks busts the shorter stack (equal stacks: the loser) — the bounty case.
+    const bust = (winner: number, loser: number, st: number[]) => (st[loser] <= 1e-9 ? U(st, winner, loser) : U(st));
+    const sk = ts(j, 'openJamShowdown', 'k'), sj = ts(j, 'openJamShowdown', 'j');
+    const sd: Branch['sd'] = [bust(k, j, sk), bust(j, k, sj), U(ts(j, 'openJamShowdown', 'tie'))];
     const E = Math.min(live[k], live[j]);
     let dead = 0;
     for (let p = 0; p < n; p++) dead += ctx.pg.ante[p] + (p === k || p === j ? 0 : blind[p]);
-    // w × k's effective share σ (calledPot): the realized share of the current pot, mixed with the all-in equity at low SPR.
-    const tables = (inv: number, stackOff = true) => {
+    // A called pot where each put in `inv`: the lottery coefficients of every seat and (when the pot exists) the share table.
+    // chipEV (linear payoffs): the all-in part folds into the share table (σ, calledPot), as one lottery over potEff —
+    // no win / tie sums needed. Non-linear: the two parts keep their own endpoint utilities (a stack-off can bust).
+    const folded = (phi: number) => pay.linear && phi > 0;
+    const lottery = (inv: number, stackOff: boolean): Lottery => {
+      const { phi, pot, potEff } = calledPot(rm, inv, E, dead, stackOff);
+      const end = (kWins: boolean) => {
+        const st = base.slice();
+        st[k] = live[k] - inv + (kWins ? pot : 0);
+        st[j] = live[j] - inv + (kWins ? 0 : pot);
+        return U(st);
+      };
+      const uA = end(true), uB = end(false);
+      const L: Lottery = { c0: new Float64Array(n), cS: new Float64Array(n), cW: new Float64Array(n), cT: new Float64Array(n), mix: phi > 0 && !folded(phi) };
+      const icmSrp = !stackOff && !pay.linear ? calledPot(rm, inv, E, dead, true) : null;
+      if (icmSrp && icmSrp.phi > 0) {
+        // ICM single-raised pot (QA B-44b P-1; PREFLOP.md §9.5): chipEV keeps φ = 0 for SRPs (QA B-44a P-1), which left
+        // a called SRP with no bust risk under ICM. Non-linear payoffs only: with the 3-bet pots' weight φ (commitSpr) the
+        // chips behind go in, k winning the all-in pot with p' = (s·pot + E − inv) / potAI — the same mean chips as the
+        // realized share s (chipEV unchanged by construction), only the variance (bust risk) is added. Linear in s.
+        const { phi: ps, potAI } = icmSrp;
+        const a0 = (E - inv) / potAI, aS = pot / potAI;
+        for (let p = 0; p < n; p++) {
+          const d = sd[0][p] - sd[1][p];
+          L.c0[p] = (1 - ps) * uB[p] + ps * (sd[1][p] + a0 * d);
+          L.cS[p] = (1 - ps) * (uA[p] - uB[p]) + ps * aS * d;
+        }
+        return L;
+      }
+      for (let p = 0; p < n; p++) {
+        L.c0[p] = (1 - phi) * uB[p] + phi * sd[1][p];
+        if (folded(phi)) { L.cS[p] = ((uA[p] - uB[p]) / pot) * potEff; continue; }
+        L.cS[p] = (1 - phi) * (uA[p] - uB[p]);
+        L.cW[p] = phi * (sd[0][p] - sd[1][p]);
+        L.cT[p] = phi * (sd[2][p] - sd[1][p]);
+      }
+      return L;
+    };
+    // w × k's realized share of the current pot (chipEV with stack-off: × the effective share σ, see `folded`).
+    const shareTable = (inv: number, stackOff: boolean) => {
       const { phi, pot, potAI, potEff, depth } = calledPot(rm, inv, E, dead, stackOff);
       const out = new Float64Array(N * N);
       const rK = new Float64Array(N), rJ = new Float64Array(N);
       for (let h = 0; h < N; h++) { rK[h] = realizationFactor(rm, h, !ip, depth); rJ[h] = realizationFactor(rm, h, ip, depth); }
       const eh = stretchedEquities(m, 1 + depth * (rm.gamma - 1));
       const eq = m.eq;
-      if (phi > 0) {
+      if (folded(phi)) {
         const a = ((1 - phi) * pot) / potEff, bb = (phi * potAI) / potEff;
         for (let h = 0; h < N; h++) {
           const row = h * N;
@@ -645,21 +735,25 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
       }
       return out;
     };
-    const srpPot = s1[k] - s0[k];
-    const tbpPot = t1[k] - t0[k];
-    const fbpPot = q1[k] - q0[k];
+    // Terminals that cannot happen (no raise / flat / 3-bet / 4-bet to size) get zero constants, not utilities (QA B-44b F-3:
+    // under ICM each is a new stack multiset, 60–90 ms on a bubble, and could set the merged-field flag). Never read.
+    const Z = () => new Float64Array(n);
+    const ZL = (): Lottery => ({ c0: Z(), cS: Z(), cW: Z(), cT: Z(), mix: false });
+    const x3 = sz.threeBet[j] ?? threeBetSize(n, k, j, o);
+    const y4 = sz.fourBet[j] ?? fourBetSize(n, k, j, x3);
+    const flat = allowRaise && canFlat(j);
     branches.push({
-      j, ip, threeBet: tb, fourBet: fb,
-      sdK: [sk[k], sj[k], st[k]], sdJ: [sk[j], sj[j], st[j]],
-      srpK0: s0[k], srpJ0: s0[j], srpPot, tbpK0: t0[k], tbpJ0: t0[j], tbpPot,
-      kLosesOpen: tf[k], jWinsOpen: tf[j], kWins3bet: ff[k], jLoses3bet: ff[j],
-      kLoses4bet: f5[k], jWins4bet: f5[j], fbpK0: q0[k], fbpJ0: q0[j], fbpPot,
-      foldJ: steal[j],
-      wS: allowRaise && canFlat(j) ? tables(o, false) : new Float64Array(0),
-      w3: tb !== null ? tables(tb) : new Float64Array(0),
-      w4: fb !== null ? tables(fb) : new Float64Array(0),
+      j, ip, threeBet: tb, fourBet: fb, sd,
+      srp: flat ? lottery(o, false) : ZL(), tbp: tb !== null ? lottery(x3, true) : ZL(), fbp: fb !== null ? lottery(y4, true) : ZL(),
+      kLosesOpen: allowRaise ? U(ts(j, 'threeBetFold')) : Z(),
+      kWins3bet: tb !== null ? U(ts(j, 'fourBetJamFold')) : Z(),
+      kLoses4bet: fb !== null ? U(ts(j, 'fiveBetFold')) : Z(),
+      wS: flat ? shareTable(o, false) : new Float64Array(0),
+      w3: tb !== null ? shareTable(tb, true) : new Float64Array(0),
+      w4: fb !== null ? shareTable(fb, true) : new Float64Array(0),
     });
   }
+  const stealK = uSteal[k];
 
   // --- Infosets
   const root = infoset([true, allowRaise, true]);
@@ -676,47 +770,166 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
   const nzx = new Int32Array(N);
   const RJ = new Float64Array((nc + 1) * N); // P(action reaches responder c | k holds h), open-jam branch
   const RR = new Float64Array((nc + 1) * N); // same, raise branch
-  const aJ = Array.from({ length: nc }, () => new Float64Array(N * 3)); // [a, b, t] per h, vs open jam calls
-  // Opener's raise value per responder c (unscaled): the SRP part and the part of his later infosets (vs 3-bet, vs jam).
-  const srpPart = Array.from({ length: nc }, () => new Float64Array(N));
-  const laterPart = Array.from({ length: nc }, () => new Float64Array(N));
+  /**
+   * Per responder c and opener class h, the masses of the responder's actions (Σ_x w(h, x)·σ(x)·…), from which every
+   * seat's value of the branch follows (branchValue): vs the open jam a / k wins / tie; vs the raise the call (a, Σ
+   * share), the jam (a, win, tie), the 3-bet (a, Σ share, win, tie), then his call of k's 4-bet jam (a, win, tie), of k's
+   * 4-bet to size (a, Σ share, win, tie) and his 5-bet jam (a, win, tie).
+   */
+  const MASS = ['ja', 'jb', 'jt', 'ca', 'cs', 'ra', 'rb', 'rt', 'ta', 'ts', 'tw', 'tt', 'qa', 'qb', 'qt', 'fa', 'fs', 'fw', 'ft', 'va', 'vb', 'vt'] as const;
+  type Mass = Record<(typeof MASS)[number], Float64Array>;
+  const mass: Mass[] = branches.map(() => Object.fromEntries(MASS.map((key) => [key, new Float64Array(N)])) as Mass);
   const nonfoldR = Array.from({ length: nc }, () => new Float64Array(N));
   const evJam = new Float64Array(N), evRaise = new Float64Array(N), brRaise = new Float64Array(N);
-  const n3 = Array.from({ length: nc }, () => new Float64Array(N));
-  const n5 = Array.from({ length: nc }, () => new Float64Array(N)); // Σ_x w·3-bet·5-bet jam (the opener's vs-5-bet weight)
-  const nRJ = Array.from({ length: nc }, () => new Float64Array(N));
-  const acc = Array.from({ length: 15 }, () => new Float64Array(N));
-  const accJ = Array.from({ length: 3 }, () => new Float64Array(N));
+  const acc = Array.from({ length: 19 }, () => new Float64Array(N));
+  const accJ = Array.from({ length: 4 }, () => new Float64Array(N));
+  // Non-linear payoffs: the value to responder c of folding when k holds h (later responders, else k wins the blinds).
+  const contJ = Array.from({ length: nc }, () => new Float64Array(N));
+  const contR = Array.from({ length: nc }, () => new Float64Array(N));
+  const tailJ = new Float64Array(N), tailR = new Float64Array(N);
 
-  /**
-   * Sparse sums over x of tab(h, x)·v(x) for every h, for two tables (`c` null) or three, in ONE pass over the non-zero
-   * x (QA P3-1a F-6; same summation order per table as separate passes, so bit-identical). An empty table (a
-   * responder who may not flat has no SRP share table) contributes 0 (QA P3-1a R-5: never read out of bounds → NaN).
-   */
-  const sums = (v: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, c: ArrayLike<number> | null, out: Float64Array[]) => {
+  const v4 = new Float64Array(N), vC4 = new Float64Array(N), vJ5 = new Float64Array(N);
+
+  /** Σ_x tab(h, x)·v(x) for a, b, c over the non-zero x of v (one pass; an empty table gives 0, QA P3-1a R-5). */
+  const sums3 = (v: Float64Array, a: Float64Array, b: Float64Array, c: Float64Array, o0: Float64Array, o1: Float64Array, o2: Float64Array) => {
     let cnt = 0;
     for (let x = 0; x < N; x++) if (v[x] > 0) nzx[cnt++] = x;
-    const o0 = out[0], o1 = out[1], o2 = out[2];
-    if (!cnt || a.length < N * N || b.length < N * N || (c && c.length < N * N)) {
-      o0.fill(0); o1.fill(0); o2.fill(0);
-      return;
-    }
+    if (!cnt) { o0.fill(0); o1.fill(0); o2.fill(0); return; }
     for (let h = 0; h < N; h++) {
       const row = h * N;
       let s0 = 0, s1 = 0, s2 = 0;
-      if (c) {
-        for (let i = 0; i < cnt; i++) { const x = nzx[i], vx = v[x], ix = row + x; s0 += a[ix] * vx; s1 += b[ix] * vx; s2 += c[ix] * vx; }
-      } else {
-        for (let i = 0; i < cnt; i++) { const x = nzx[i], vx = v[x], ix = row + x; s0 += a[ix] * vx; s1 += b[ix] * vx; }
-      }
+      for (let i = 0; i < cnt; i++) { const x = nzx[i], vx = v[x], ix = row + x; s0 += a[ix] * vx; s1 += b[ix] * vx; s2 += c[ix] * vx; }
       o0[h] = s0; o1[h] = s1; o2[h] = s2;
     }
   };
-  const tmp = Array.from({ length: 3 }, () => new Float64Array(N));
-  const tmp2 = Array.from({ length: 3 }, () => new Float64Array(N));
-  const tmp3 = Array.from({ length: 3 }, () => new Float64Array(N));
-  const tmp4 = Array.from({ length: 3 }, () => new Float64Array(N));
-  const v4 = new Float64Array(N), vC4 = new Float64Array(N), vJ5 = new Float64Array(N);
+
+  /**
+   * The raise branch's masses of responder c, in two passes (F-2): the call and jam over the x that call or jam, then
+   * everything after the 3-bet (the 3-bet itself, his call of k's 4-bet jam, of k's 4-bet to size, his 5-bet jam) over
+   * the x that 3-bet, each loading w / wWin / wTie once (these used to be up to five passes over the same rows).
+   */
+  const raiseMasses = (c: number, vr: Float64Array[], call4: Float64Array, s4r: Float64Array[] | null) => {
+    const b = branches[c], M = mass[c];
+    const cl = vr[R_CALL], jm = vr[R_JAM], r3 = vr[R_3BET];
+    const has3 = b.threeBet !== null, has4 = s4r !== null;
+    const flat = b.wS.length > 0; // a responder who may not flat has no SRP table (his call is never played)
+    const wS = flat ? b.wS : w;
+    let cnt = 0;
+    for (let x = 0; x < N; x++) if ((flat && cl[x] > 0) || jm[x] > 0) nzx[cnt++] = x;
+    for (let h = 0; h < N; h++) {
+      const row = h * N;
+      let ca = 0, cs = 0, ra = 0, rb = 0, rt = 0;
+      if (flat) {
+        for (let i = 0; i < cnt; i++) {
+          const x = nzx[i], ix = row + x, wv = w[ix], vc = cl[x], vj = jm[x];
+          ca += wv * vc; cs += wS[ix] * vc;
+          ra += wv * vj; rb += wWin[ix] * vj; rt += wTie[ix] * vj;
+        }
+      } else {
+        for (let i = 0; i < cnt; i++) { const x = nzx[i], ix = row + x, vj = jm[x]; ra += w[ix] * vj; rb += wWin[ix] * vj; rt += wTie[ix] * vj; }
+      }
+      M.ca[h] = ca; M.cs[h] = cs; M.ra[h] = ra; M.rb[h] = rb; M.rt[h] = rt;
+    }
+    if (!has3) {
+      for (const key of ['ta', 'ts', 'tw', 'tt', 'qa', 'qb', 'qt', 'fa', 'fs', 'fw', 'ft', 'va', 'vb', 'vt'] as const) M[key].fill(0);
+      return;
+    }
+    const w3 = b.w3, w4 = has4 ? b.w4 : w, mix = b.tbp.mix || (has4 && b.fbp.mix);
+    cnt = 0;
+    for (let x = 0; x < N; x++) {
+      const t3 = r3[x];
+      v4[x] = t3 * call4[x];
+      vC4[x] = has4 ? t3 * s4r![C_CALL][x] : 0;
+      vJ5[x] = has4 ? t3 * s4r![V_JAM][x] : 0;
+      if (t3 > 0) nzx[cnt++] = x;
+    }
+    for (let h = 0; h < N; h++) {
+      const row = h * N;
+      let ta = 0, tS = 0, tw = 0, tt = 0, qa = 0, qb = 0, qt = 0, fa = 0, fs = 0, fw = 0, ft = 0, va = 0, vb = 0, vt = 0;
+      if (has4 && !mix) {
+        for (let i = 0; i < cnt; i++) {
+          const x = nzx[i], ix = row + x, wv = w[ix], ww = wWin[ix], wt = wTie[ix];
+          const v3 = r3[x], vq = v4[x], vf = vC4[x], vv = vJ5[x];
+          ta += wv * v3; tS += w3[ix] * v3;
+          qa += wv * vq; qb += ww * vq; qt += wt * vq;
+          fa += wv * vf; fs += w4[ix] * vf;
+          va += wv * vv; vb += ww * vv; vt += wt * vv;
+        }
+      } else if (!has4 && !mix) {
+        for (let i = 0; i < cnt; i++) {
+          const x = nzx[i], ix = row + x, wv = w[ix], v3 = r3[x], vq = v4[x];
+          ta += wv * v3; tS += w3[ix] * v3;
+          qa += wv * vq; qb += wWin[ix] * vq; qt += wTie[ix] * vq;
+        }
+      } else if (has4) {
+        for (let i = 0; i < cnt; i++) {
+          const x = nzx[i], ix = row + x, wv = w[ix], ww = wWin[ix], wt = wTie[ix];
+          const v3 = r3[x], vq = v4[x], vf = vC4[x], vv = vJ5[x];
+          ta += wv * v3; tS += w3[ix] * v3; tw += ww * v3; tt += wt * v3;
+          qa += wv * vq; qb += ww * vq; qt += wt * vq;
+          fa += wv * vf; fs += w4[ix] * vf; fw += ww * vf; ft += wt * vf;
+          va += wv * vv; vb += ww * vv; vt += wt * vv;
+        }
+      } else {
+        for (let i = 0; i < cnt; i++) {
+          const x = nzx[i], ix = row + x, wv = w[ix], ww = wWin[ix], wt = wTie[ix];
+          const v3 = r3[x], vq = v4[x];
+          ta += wv * v3; tS += w3[ix] * v3; tw += ww * v3; tt += wt * v3;
+          qa += wv * vq; qb += ww * vq; qt += wt * vq;
+        }
+      }
+      M.ta[h] = ta; M.ts[h] = tS; M.tw[h] = tw; M.tt[h] = tt; M.qa[h] = qa; M.qb[h] = qb; M.qt[h] = qt;
+      M.fa[h] = fa; M.fs[h] = fs; M.fw[h] = fw; M.ft[h] = ft; M.va[h] = va; M.vb[h] = vb; M.vt[h] = vt;
+    }
+  };
+
+  const lot = (L: Lottery, p: number, a: number, s: number, wn: number, t: number) => a * L.c0[p] + L.cS[p] * s + L.cW[p] * wn + L.cT[p] * t;
+  const showdown = (b: Branch, p: number, a: number, wn: number, t: number) => wn * b.sd[0][p] + t * b.sd[2][p] + (a - wn - t) * b.sd[1][p];
+
+  /**
+   * Seat p's value of responder c's raise branch when k holds h (unnormalized: × W(h) and the reach of c), given the
+   * opener's own later strategy `sg` — for k it is srpPart + laterPart; for the others their utility at each terminal.
+   */
+  const branchValue = (sg: (s: Infoset) => Float64Array[], c: number, h: number, p: number): number => {
+    const b = branches[c], M = mass[c];
+    let v = lot(b.srp, p, M.ca[h], M.cs[h], 0, 0);
+    const rj = sg(vsRJ[c]);
+    v += rj[C_FOLD][h] * M.ra[h] * b.kLosesOpen[p] + rj[C_CALL][h] * showdown(b, p, M.ra[h], M.rb[h], M.rt[h]);
+    if (b.threeBet !== null) {
+      const t3 = sg(vs3[c]), a = M.ta[h];
+      v += t3[T_FOLD][h] * a * b.kLosesOpen[p] + t3[T_CALL][h] * lot(b.tbp, p, a, M.ts[h], M.tw[h], M.tt[h])
+        + t3[T_JAM][h] * (showdown(b, p, M.qa[h], M.qb[h], M.qt[h]) + (a - M.qa[h]) * b.kWins3bet[p]);
+      if (b.fourBet !== null) {
+        const t5 = sg(vs5[c]);
+        v += t3[T_4BET][h] * ((a - M.fa[h] - M.va[h]) * b.kWins3bet[p] + lot(b.fbp, p, M.fa[h], M.fs[h], M.fw[h], M.ft[h])
+          + t5[C_FOLD][h] * M.va[h] * b.kLoses4bet[p] + t5[C_CALL][h] * showdown(b, p, M.va[h], M.vb[h], M.vt[h]));
+      }
+    }
+    return v;
+  };
+
+  /**
+   * Non-linear payoffs: each responder's value of folding when k holds h, from the later responders' masses (backward,
+   * per responder: tail = inv·branch value + P(the responder folds)·tail of the next one; after the last, k wins the
+   * blinds). For the open jam and the raise.
+   */
+  const continuations = (sg: (s: Infoset) => Float64Array[]) => {
+    for (let c = 0; c < nc; c++) {
+      const p = branches[c].j;
+      tailJ.fill(uSteal[p]);
+      tailR.fill(uSteal[p]);
+      for (let d = nc - 1; d > c; d--) {
+        const bd = branches[d], M = mass[d];
+        for (let h = 0; h < N; h++) {
+          const inv = invRowW[h];
+          tailJ[h] = inv * showdown(bd, p, M.ja[h], M.jb[h], M.jt[h]) + (1 - M.ja[h] * inv) * tailJ[h];
+          if (allowRaise) tailR[h] = inv * branchValue(sg, d, h, p) + (1 - nonfoldR[d][h] * inv) * tailR[h];
+        }
+      }
+      contJ[c].set(tailJ);
+      contR[c].set(tailR);
+    }
+  };
 
   /**
    * Fills every infoset's counterfactual values for the profile `P` (cur or avg), plus the opener's root EVs
@@ -726,95 +939,76 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
   const evaluate = (P: 'cur' | 'avg', side: 'both' | 'opener' | 'responders' = 'both') => {
     const sg = (s: Infoset) => s[P];
     if (side !== 'responders') evaluateOpener(sg, P === 'avg');
-    if (side !== 'opener') evaluateResponders(sg, sg(root));
+    if (side !== 'opener') {
+      if (!pay.linear) continuations(sg);
+      evaluateResponders(sg, sg(root));
+    }
+  };
+
+  /** Every responder's masses (and nonfoldR) against the profile — evaluateOpener's first half. */
+  const openerMasses = (sg: (s: Infoset) => Float64Array[]) => {
+    for (let c = 0; c < nc; c++) {
+      const M = mass[c];
+      sums3(sg(vsJam[c])[C_CALL], w, wWin, wTie, M.ja, M.jb, M.jt);
+      if (!allowRaise) continue;
+      const vr = sg(vsRaise[c]);
+      raiseMasses(c, vr, sg(vs4[c])[C_CALL], branches[c].fourBet !== null ? sg(vs4R[c]) : null);
+      const nf = nonfoldR[c];
+      for (let h = 0; h < N; h++) nf[h] = M.ca[h] + M.ra[h] + M.ta[h];
+    }
   };
 
   /** The opener's counterfactual values (root, vs 3-bet, vs responder jam), the responders' reach RJ / RR and (withBr) brRaise. */
   const evaluateOpener = (sg: (s: Infoset) => Float64Array[], withBr: boolean) => {
-    // Opener side.
-    for (let c = 0; c < nc; c++) {
-      const b = branches[c];
-      // vs open jam: responder's call.
-      const callJ = sg(vsJam[c])[C_CALL];
-      sums(callJ, w, wWin, wTie, tmp);
-      const aj = aJ[c];
-      for (let h = 0; h < N; h++) { aj[h * 3] = tmp[0][h]; aj[h * 3 + 1] = tmp[1][h]; aj[h * 3 + 2] = tmp[2][h]; }
-      if (!allowRaise) continue;
-      const vr = sg(vsRaise[c]), t3 = sg(vs3[c]), rj = sg(vsRJ[c]);
+    openerMasses(sg);
+    if (allowRaise) for (let c = 0; c < nc; c++) {
+      const b = branches[c], M = mass[c];
       const cf3 = vs3[c].cfv, cfRJ = vsRJ[c].cfv;
-      // Call: n and Σ w·share.
-      sums(vr[R_CALL], w, b.wS, null, tmp);
-      const sp = srpPart[c], nf = nonfoldR[c];
-      for (let h = 0; h < N; h++) { sp[h] = tmp[0][h] * b.srpK0 + b.srpPot * tmp[1][h]; nf[h] = tmp[0][h]; }
-      // Responder's jam over the raise: k calls (showdown) or folds.
-      sums(vr[R_JAM], w, wWin, wTie, tmp);
       for (let h = 0; h < N; h++) {
-        const a = tmp[0][h], bw = tmp[1][h], tt = tmp[2][h];
-        nRJ[c][h] = a;
-        nf[h] += a;
-        cfRJ[C_FOLD][h] = a * b.kLosesOpen;
-        cfRJ[C_CALL][h] = bw * b.sdK[0] + tt * b.sdK[2] + (a - bw - tt) * b.sdK[1];
+        cfRJ[C_FOLD][h] = M.ra[h] * b.kLosesOpen[k];
+        cfRJ[C_CALL][h] = showdown(b, k, M.ra[h], M.rb[h], M.rt[h]);
       }
-      // 3-bet: k folds / calls (3-bet pot) / jams (j calls: showdown, folds: k wins x).
-      if (b.threeBet !== null) {
-        const r3 = vr[R_3BET];
-        sums(r3, w, b.w3, null, tmp);
-        for (let x = 0; x < N; x++) v4[x] = r3[x] * sg(vs4[c])[C_CALL][x];
-        sums(v4, w, wWin, wTie, tmp2);
-        for (let h = 0; h < N; h++) {
-          const a = tmp[0][h], s3 = tmp[1][h];
-          const a4 = tmp2[0][h], b4 = tmp2[1][h], tt4 = tmp2[2][h];
-          n3[c][h] = a;
-          nf[h] += a;
-          cf3[T_FOLD][h] = a * b.kLosesOpen;
-          cf3[T_CALL][h] = a * b.tbpK0 + b.tbpPot * s3;
-          cf3[T_JAM][h] = b4 * b.sdK[0] + tt4 * b.sdK[2] + (a4 - b4 - tt4) * b.sdK[1] + (a - a4) * b.kWins3bet;
-        }
-        if (b.fourBet !== null) {
-          // 4-bet to size: j folds (k wins the 3-bet), calls (4-bet pot) or 5-bet jams (k's vs-5-bet decision).
-          const s4r = sg(vs4R[c]), t5 = sg(vs5[c]), cf5 = vs5[c].cfv;
-          for (let x = 0; x < N; x++) { vC4[x] = r3[x] * s4r[C_CALL][x]; vJ5[x] = r3[x] * s4r[V_JAM][x]; }
-          sums(vC4, w, b.w4, null, tmp3);
-          sums(vJ5, w, wWin, wTie, tmp4);
-          for (let h = 0; h < N; h++) {
-            const a = tmp[0][h], aC = tmp3[0][h], s4 = tmp3[1][h];
-            const a5 = tmp4[0][h], b5 = tmp4[1][h], tt5 = tmp4[2][h];
-            n5[c][h] = a5;
-            cf5[C_FOLD][h] = a5 * b.kLoses4bet;
-            cf5[C_CALL][h] = b5 * b.sdK[0] + tt5 * b.sdK[2] + (a5 - b5 - tt5) * b.sdK[1];
-            cf3[T_4BET][h] = (a - aC - a5) * b.kWins3bet + aC * b.fbpK0 + b.fbpPot * s4
-              + t5[C_FOLD][h] * cf5[C_FOLD][h] + t5[C_CALL][h] * cf5[C_CALL][h];
-          }
-        }
-      } else {
-        n3[c].fill(0);
-        for (const a of cf3) a.fill(0);
-      }
-      const lp = laterPart[c];
+      if (b.threeBet === null) { for (const a of cf3) a.fill(0); continue; }
       for (let h = 0; h < N; h++) {
-        lp[h] = t3[T_FOLD][h] * cf3[T_FOLD][h] + t3[T_CALL][h] * cf3[T_CALL][h] + t3[T_JAM][h] * cf3[T_JAM][h]
-          + rj[C_FOLD][h] * cfRJ[C_FOLD][h] + rj[C_CALL][h] * cfRJ[C_CALL][h];
+        const a = M.ta[h];
+        cf3[T_FOLD][h] = a * b.kLosesOpen[k];
+        cf3[T_CALL][h] = lot(b.tbp, k, a, M.ts[h], M.tw[h], M.tt[h]);
+        cf3[T_JAM][h] = showdown(b, k, M.qa[h], M.qb[h], M.qt[h]) + (a - M.qa[h]) * b.kWins3bet[k];
       }
-      if (b.fourBet !== null) for (let h = 0; h < N; h++) lp[h] += t3[T_4BET][h] * cf3[T_4BET][h];
+      if (b.fourBet === null) continue;
+      // 4-bet to size: j folds (k wins the 3-bet), calls (4-bet pot) or 5-bet jams (k's vs-5-bet decision).
+      const t5 = sg(vs5[c]), cf5 = vs5[c].cfv;
+      for (let h = 0; h < N; h++) {
+        const a = M.ta[h], aC = M.fa[h], a5 = M.va[h];
+        cf5[C_FOLD][h] = a5 * b.kLoses4bet[k];
+        cf5[C_CALL][h] = showdown(b, k, a5, M.vb[h], M.vt[h]);
+        cf3[T_4BET][h] = (a - aC - a5) * b.kWins3bet[k] + lot(b.fbp, k, aC, M.fs[h], M.fw[h], M.ft[h])
+          + t5[C_FOLD][h] * cf5[C_FOLD][h] + t5[C_CALL][h] * cf5[C_CALL][h];
+      }
     }
     // Reach of each responder given h, and the opener's root values.
     for (let h = 0; h < N; h++) {
       const inv = invRowW[h];
       let pj = 1, pr = 1, ej = 0, er = 0, br = 0;
       for (let c = 0; c < nc; c++) {
-        const b = branches[c];
+        const b = branches[c], M = mass[c];
         const i = c * N + h;
         RJ[i] = pj; RR[i] = pr;
-        const aj = aJ[c];
-        const a = aj[h * 3], bw = aj[h * 3 + 1], tt = aj[h * 3 + 2];
-        ej += pj * inv * (bw * b.sdK[0] + tt * b.sdK[2] + (a - bw - tt) * b.sdK[1]);
+        const a = M.ja[h];
+        ej += pj * inv * showdown(b, k, a, M.jb[h], M.jt[h]);
         pj *= 1 - a * inv;
         if (allowRaise) {
           const scale = pr * inv;
-          er += scale * (srpPart[c][h] + laterPart[c][h]);
-          const cf3 = vs3[c].cfv, cfRJ = vsRJ[c].cfv;
-          // Best response: the SRP part + the best action at each of the opener's later infosets.
+          const cf3 = vs3[c].cfv, cfRJ = vsRJ[c].cfv, t3 = sg(vs3[c]), rj = sg(vsRJ[c]);
+          const srp = lot(b.srp, k, M.ca[h], M.cs[h], 0, 0);
+          let later = rj[C_FOLD][h] * cfRJ[C_FOLD][h] + rj[C_CALL][h] * cfRJ[C_CALL][h];
           const has4 = b.fourBet !== null;
+          if (b.threeBet !== null) {
+            later += t3[T_FOLD][h] * cf3[T_FOLD][h] + t3[T_CALL][h] * cf3[T_CALL][h] + t3[T_JAM][h] * cf3[T_JAM][h];
+            if (has4) later += t3[T_4BET][h] * cf3[T_4BET][h];
+          }
+          er += scale * (srp + later);
+          // Best response: the SRP part + the best action at each of the opener's later infosets.
           if (withBr) {
             let br3 = 0;
             if (b.threeBet !== null) {
@@ -826,7 +1020,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
                 br3 = Math.max(br3, cf3[T_4BET][h] - v5 + Math.max(cf5[C_FOLD][h], cf5[C_CALL][h]));
               }
             }
-            br += scale * (srpPart[c][h] + (br3 + Math.max(cfRJ[C_FOLD][h], cfRJ[C_CALL][h])));
+            br += scale * (srp + (br3 + Math.max(cfRJ[C_FOLD][h], cfRJ[C_CALL][h])));
           }
           // Scale the opener's later counterfactual values by the opponents' reach (pr / W(h)).
           for (const a3 of cf3) a3[h] *= scale;
@@ -847,32 +1041,39 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
 
   /** The responders' counterfactual values (vs open jam, vs raise, vs 4-bet jam) against the opener's profile. */
   const evaluateResponders = (sg: (s: Infoset) => Float64Array[], r0: Float64Array[]) => {
+    const lin = pay.linear;
     // Responder side: sums over h of w(h, x)·ρ(h)·(…), ρ = the opener's action × P(reach c | h).
     for (let c = 0; c < nc; c++) {
-      const b = branches[c];
-      // vs open jam.
+      const b = branches[c], j = b.j;
+      // vs open jam (FJ: Σ w·ρ·the fold continuation, non-linear payoffs only).
       for (const a of accJ) a.fill(0);
+      const cj0 = contJ[c];
       for (let h = 0; h < N; h++) {
         const r = r0[O_JAM][h] * RJ[c * N + h];
         if (!(r > 0)) continue;
         const row = h * N;
         const A0 = accJ[0], A1 = accJ[1], A2 = accJ[2];
         for (let x = 0; x < N; x++) { A0[x] += w[row + x] * r; A1[x] += wWin[row + x] * r; A2[x] += wTie[row + x] * r; }
+        if (!lin) { const rf = r * cj0[h], A3 = accJ[3]; for (let x = 0; x < N; x++) A3[x] += w[row + x] * rf; }
       }
       const cj = vsJam[c].cfv;
       for (let x = 0; x < N; x++) {
-        const a = accJ[0][x], bw = accJ[1][x], tt = accJ[2][x];
-        cj[C_FOLD][x] = a * b.foldJ;
-        cj[C_CALL][x] = bw * b.sdJ[0] + tt * b.sdJ[2] + (a - bw - tt) * b.sdJ[1];
+        const a = accJ[0][x];
+        cj[C_FOLD][x] = lin ? a * uSteal[j] : accJ[3][x];
+        cj[C_CALL][x] = showdown(b, j, a, accJ[1][x], accJ[2][x]);
       }
       if (!allowRaise) continue;
-      // vs raise (+ vs 4-bet jam).
+      // vs raise (+ vs 4-bet jam, vs 4-bet to size).
       // One pass over x per opener class (QA P3-1a F-6). The complements are derived, not summed: the opener's vs-jam
-      // fold = AR − call (his row sums to 1), his vs-3-bet fold = AR − call − jam.
+      // fold = AR − call (his row sums to 1), his vs-3-bet fold = AR − call − jam − 4-bet.
       for (const a of acc) a.fill(0);
       const t3 = sg(vs3[c]), rj = sg(vsRJ[c]);
-      const [AR, SR, C3, S3, J3, B3, T3, RJc, BRJ, TRJ, K4, S4, K5, B5, T5] = acc;
+      const [AR, SR, C3, S3, J3, B3, T3, RJc, BRJ, TRJ, K4, S4, K5, B5, T5, W3c, T3c, W4, T4] = acc;
+      const FR = accJ[3];
+      if (!lin) FR.fill(0);
+      const cr0 = contR[c];
       const has3 = b.threeBet !== null, has4 = b.fourBet !== null;
+      const mix3 = has3 && b.tbp.mix, mix4 = has4 && b.fbp.mix;
       const w4 = b.w4, t3R = t3[T_4BET], t5C = sg(vs5[c])[C_CALL];
       const wS = b.wS, w3 = b.w3, hasS = wS.length > 0; // only a responder who may flat has an SRP table
       const rr0 = r0[O_RAISE], rjC = rj[C_CALL], t3C = t3[T_CALL], t3J = t3[T_JAM];
@@ -890,8 +1091,9 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
             C3[x] += wv * c3; S3[x] += w3[i] * c3;
             J3[x] += wv * j3; B3[x] += ww * j3; T3[x] += wt * j3;
           }
-          // The opener's 4-bet to size (K4: reach; S4: Σ w4; K5 / B5 / T5: he calls the 5-bet jam), only for the
-          // hands that 4-bet at all.
+          if (mix3 && c3 > 0) for (let x = 0; x < N; x++) { W3c[x] += wWin[row + x] * c3; T3c[x] += wTie[row + x] * c3; }
+          // The opener's 4-bet to size (K4: reach; S4: Σ w4; W4 / T4: all-in part of the called 4-bet pot; K5 / B5 /
+          // T5: he calls the 5-bet jam), only for the hands that 4-bet at all.
           const r4 = has4 ? r * t3R[h] : 0;
           if (r4 > 0) {
             const r5 = r4 * t5C[h];
@@ -904,6 +1106,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
             } else {
               for (let x = 0; x < N; x++) { const i = row + x; K4[x] += w[i] * r4; S4[x] += w4[i] * r4; }
             }
+            if (mix4) for (let x = 0; x < N; x++) { W4[x] += wWin[row + x] * r4; T4[x] += wTie[row + x] * r4; }
           }
         } else {
           for (let x = 0; x < N; x++) {
@@ -913,22 +1116,24 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
           }
         }
         if (hasS) for (let x = 0; x < N; x++) SR[x] += wS[row + x] * r;
+        if (!lin) { const rf = r * cr0[h]; for (let x = 0; x < N; x++) FR[x] += w[row + x] * rf; }
       }
       const cr = vsRaise[c].cfv, c4 = vs4[c].cfv, s4 = sg(vs4[c]);
       const c4R = vs4R[c].cfv, s4R = sg(vs4R[c]);
       for (let x = 0; x < N; x++) {
         const RJf = AR[x] - RJc[x], F3 = AR[x] - C3[x] - J3[x] - K4[x];
-        cr[R_FOLD][x] = AR[x] * b.foldJ;
-        cr[R_CALL][x] = AR[x] * b.srpJ0 - b.srpPot * SR[x];
-        cr[R_JAM][x] = RJf * b.jWinsOpen + BRJ[x] * b.sdJ[0] + TRJ[x] * b.sdJ[2] + (RJc[x] - BRJ[x] - TRJ[x]) * b.sdJ[1];
+        cr[R_FOLD][x] = lin ? AR[x] * uSteal[j] : FR[x];
+        cr[R_CALL][x] = lot(b.srp, j, AR[x], SR[x], 0, 0);
+        cr[R_JAM][x] = RJf * b.kLosesOpen[j] + showdown(b, j, RJc[x], BRJ[x], TRJ[x]);
         if (has3) {
-          c4[C_CALL][x] = B3[x] * b.sdJ[0] + T3[x] * b.sdJ[2] + (J3[x] - B3[x] - T3[x]) * b.sdJ[1];
-          c4[C_FOLD][x] = J3[x] * b.jLoses3bet;
-          cr[R_3BET][x] = F3 * b.jWinsOpen + C3[x] * b.tbpJ0 - b.tbpPot * S3[x] + s4[C_CALL][x] * c4[C_CALL][x] + s4[C_FOLD][x] * c4[C_FOLD][x];
+          c4[C_CALL][x] = showdown(b, j, J3[x], B3[x], T3[x]);
+          c4[C_FOLD][x] = J3[x] * b.kWins3bet[j];
+          cr[R_3BET][x] = F3 * b.kLosesOpen[j] + lot(b.tbp, j, C3[x], S3[x], W3c[x], T3c[x])
+            + s4[C_CALL][x] * c4[C_CALL][x] + s4[C_FOLD][x] * c4[C_FOLD][x];
           if (has4) {
-            c4R[C_FOLD][x] = K4[x] * b.jLoses3bet;
-            c4R[C_CALL][x] = K4[x] * b.fbpJ0 - b.fbpPot * S4[x];
-            c4R[V_JAM][x] = (K4[x] - K5[x]) * b.jWins4bet + B5[x] * b.sdJ[0] + T5[x] * b.sdJ[2] + (K5[x] - B5[x] - T5[x]) * b.sdJ[1];
+            c4R[C_FOLD][x] = K4[x] * b.kWins3bet[j];
+            c4R[C_CALL][x] = lot(b.fbp, j, K4[x], S4[x], W4[x], T4[x]);
+            c4R[V_JAM][x] = (K4[x] - K5[x]) * b.kLoses4bet[j] + showdown(b, j, K5[x], B5[x], T5[x]);
             cr[R_3BET][x] += s4R[C_FOLD][x] * c4R[C_FOLD][x] + s4R[C_CALL][x] * c4R[C_CALL][x] + s4R[V_JAM][x] * c4R[V_JAM][x];
           }
         } else {
@@ -936,6 +1141,38 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
         }
       }
     }
+  };
+
+  /**
+   * The value of reaching this sub-game (folded to k) for every seat under the average profile (evaluate('avg') must have
+   * run last): Σ_h P(h)·[fold → foldValue, jam / raise → each seat's utility over the branches] — the next sub-game's
+   * fold value in a backward solve (PREFLOP.md §9.5).
+   */
+  const seatValues = (foldValue: ArrayLike<number>): Float64Array => {
+    const sg = (s: Infoset) => s.avg;
+    const out = new Float64Array(n);
+    const r0 = root.avg;
+    for (let p = 0; p < n; p++) {
+      let v = 0;
+      for (let h = 0; h < N; h++) {
+        const inv = invRowW[h];
+        let pj = 1, pr = 1, vj = 0, vr = 0;
+        for (let c = 0; c < nc; c++) {
+          const b = branches[c], M = mass[c];
+          vj += pj * inv * showdown(b, p, M.ja[h], M.jb[h], M.jt[h]);
+          pj *= 1 - M.ja[h] * inv;
+          if (allowRaise) {
+            vr += pr * inv * branchValue(sg, c, h, p);
+            pr *= 1 - nonfoldR[c][h] * inv;
+          }
+        }
+        vj += pj * uSteal[p];
+        vr += pr * uSteal[p];
+        v += (COMBOS[h] / HANDS) * (r0[O_FOLD][h] * foldValue[p] + r0[O_JAM][h] * vj + (allowRaise ? r0[O_RAISE][h] * vr : 0));
+      }
+      out[p] = v;
+    }
+    return out;
   };
 
   const dot = (s: Infoset, P: 'cur' | 'avg', h: number) => {
@@ -1053,13 +1290,13 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
       bySeat((c) => { const v = views[key][k + 1 + c]; return v && evs(v, ev(c)); });
     const build: { [P in NodeKey]: () => NodeEvs[P] } = {
       open: () => evs(views.open, (a, h) => root.cfv[a][h]),
-      vsJam: () => seat('vsJam', (c) => cond(vsJam[c], (x) => rw(c).AJ[x], branches[c].foldJ)),
-      vsRaise: () => seat('vsRaise', (c) => cond(vsRaise[c], (x) => rw(c).AR[x], branches[c].foldJ)),
-      vs3bet: () => seat('vs3bet', (c) => cond(vs3[c], (h) => scaleOf(c, h) * n3[c][h], branches[c].kLosesOpen)),
-      vs4bet: () => seat('vs4bet', (c) => cond(vs4[c], (x) => rw(c).J3[x], branches[c].jLoses3bet)),
-      vsResponderJam: () => seat('vsResponderJam', (c) => cond(vsRJ[c], (h) => scaleOf(c, h) * nRJ[c][h], branches[c].kLosesOpen)),
-      vs4betRaise: () => seat('vs4betRaise', (c) => cond(vs4R[c], (x) => rw(c).K4[x], branches[c].jLoses3bet)),
-      vs5bet: () => seat('vs5bet', (c) => cond(vs5[c], (h) => scaleOf(c, h) * n5[c][h], branches[c].kLoses4bet)),
+      vsJam: () => seat('vsJam', (c) => cond(vsJam[c], (x) => rw(c).AJ[x], uSteal[branches[c].j])),
+      vsRaise: () => seat('vsRaise', (c) => cond(vsRaise[c], (x) => rw(c).AR[x], uSteal[branches[c].j])),
+      vs3bet: () => seat('vs3bet', (c) => cond(vs3[c], (h) => scaleOf(c, h) * mass[c].ta[h], branches[c].kLosesOpen[k])),
+      vs4bet: () => seat('vs4bet', (c) => cond(vs4[c], (x) => rw(c).J3[x], branches[c].kWins3bet[branches[c].j])),
+      vsResponderJam: () => seat('vsResponderJam', (c) => cond(vsRJ[c], (h) => scaleOf(c, h) * mass[c].ra[h], branches[c].kLosesOpen[k])),
+      vs4betRaise: () => seat('vs4betRaise', (c) => cond(vs4R[c], (x) => rw(c).K4[x], branches[c].kWins3bet[branches[c].j])),
+      vs5bet: () => seat('vs5bet', (c) => cond(vs5[c], (h) => scaleOf(c, h) * mass[c].va[h], branches[c].kLoses4bet[k])),
     };
     const out = {} as Pick<NodeEvs, K>;
     for (const key of keys) out[key] = build[key]() as Pick<NodeEvs, K>[K];
@@ -1232,6 +1469,6 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number) {
 
   return {
     all, views, evaluate, exploitability, average, openerSets, responderSets, accumulateOpener, accumulateResponders, publishBestResponses,
-    purifySlivers, publish,
+    purifySlivers, publish, seatValues, foldK,
   };
 }

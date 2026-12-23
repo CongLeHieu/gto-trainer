@@ -39,6 +39,21 @@
   .pf-detail :is(th, td) { padding: 4px 5px; }
 }
 /* QA B-44a U-12 / U-5: the chosen node reads as chosen; 40px touch targets on touch screens. */
-.pf-nodes label:has(input:checked) { color: var(--brand); font-weight: 600; }
-@media (pointer: coarse) { .pf-nodes label { min-height: 40px; display: inline-flex; align-items: center; gap: 4px; } }
+.pf-nodes label:has(input:checked), .pf-model label:has(input:checked) { color: var(--brand); font-weight: 600; }
+@media (pointer: coarse) { .pf-nodes label, .pf-model label { min-height: 40px; display: inline-flex; align-items: center; gap: 4px; } }
 .pfs-spot .pf-missing { margin: 4px 0; }
+/* ICM vs chipEV (B-44b): a class whose mix moved ≥ 20% gets a corner flag drawn above the action bars (QA B-44b U-1:
+   an inset ring was painted under .pf-bars and never showed), in the brand colour with a dark edge so it reads on all
+   four action colours; a shape, not only a colour. */
+.pf-cell.pf-moved::after { content: ''; position: absolute; top: 0; right: 0; z-index: 1; pointer-events: none; border-style: solid; border-width: 0 10px 10px 0; border-color: transparent var(--brand) transparent transparent; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.pf-moved-swatch { position: relative; background: var(--cell); overflow: hidden; }
+.pf-moved-swatch::after { content: ''; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 8px 8px 0; border-color: transparent var(--brand) transparent transparent; }
+/* QA B-44b U-13 / U-5 / U-9: the model row is a fieldset whose legend sits inline; the disabled option reads disabled. */
+fieldset.pf-model { border: 0; padding: 0; margin: 0; min-width: 0; align-items: baseline; }
+.pf-model legend { float: left; padding: 0; margin-right: 4px; }
+.pf-model label:has(input:disabled) { color: var(--muted); font-weight: 400; cursor: not-allowed; }
+.pf-model-off, .pf-model-note { flex-basis: 100%; }
+@media (max-width: 400px) { .pf-model label { flex-basis: 100%; } }
+.pfs-results .pf-icm-situation { margin: -4px 0 6px; }
+/* QA B-44b U-4: at 375px the detail table (with the chipEV column) keeps the star and hides its words. */
+@media (max-width: 480px) { .pf-best-text { position: absolute; width: 1px; height: 1px; overflow: hidden; padding: 0; margin: -1px; clip: rect(0 0 0 0); white-space: nowrap; border: 0; } }

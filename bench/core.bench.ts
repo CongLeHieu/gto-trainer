@@ -425,6 +425,56 @@ if (!ONLY || ONLY === 'preflop') {
   record({ id: 'preflop.grid.decode.ring.b8.s60', value: timeMs(load60, 9, 2), unit: 'ms', better: 'lower', note: 'worker: decode + evaluate (2 passes, BR fill) + remap + equities of 9-max UTG 60bb from its shipped file' });
 }
 
+// --- B-44b preflop ICM request (docs/PREFLOP.md §9.5; perf B-44b): preflopService.getIcm end to end as the worker
+// answers it on a cold service (grid files read from public/, decoded; later openers' chipEV profiles; ICM payoff
+// table; fold-value chain; ICM CFR+ solve). The cost is the distinct ICM evaluations (~30 per table at 9-max, 25-100 ms
+// each with 150 paid places and the merged field) plus the solve. Freezeout settings (PKO is off for uniform stacks).
+// preflop.icm.*.nextOpener = the next opener at the same table on the same service (ICM table cached: solve only).
+// BENCH_ONLY=preflopIcm runs only these.
+if (!ONLY || ONLY === 'preflop' || ONLY === 'preflopIcm') {
+  const { preflopService } = await import('../src/lib/preflopService');
+  const { preflopIcmGame } = await import('../src/lib/preflopIcm');
+  const { defaultSettings, defaultPlayersLeft } = await import('../src/lib/tournament');
+  const dir = new URL(`../public/preflop/${PREFLOP_GRID_ID}/`, import.meta.url);
+  const svcOf = () => preflopService({ m: tieMatrix, fetchFile: async (name) => JSON.parse(readFileSync(new URL(`${name}.json`, dir), 'utf8')), saveData: () => true, warn: () => undefined });
+  const gcNow = (globalThis as { gc?: () => void }).gc ?? (() => undefined);
+  const memNow = () => { const u = process.memoryUsage(); return (u.heapUsed + u.arrayBuffers) / 2 ** 20; };
+  const cases: [string, number, string, number, number, boolean][] = [
+    // [id, table, stage, stack, opener, also time the next opener]
+    ['preflop.icm.9max.nearBubble.60bb.utg', 9, 'nearBubble', 60, 0, true], // worst found (perf B-44b sweep)
+    ['preflop.icm.9max.bubble.30bb.utg', 9, 'bubble', 30, 0, false],
+    ['preflop.icm.9max.bubble.30bb.btn', 9, 'bubble', 30, 6, false],
+    ['preflop.icm.9max.finalTable.30bb.utg', 9, 'finalTable', 30, 0, false],
+  ];
+  for (const [id, n, stage, stack, k, next] of cases) {
+    const s0 = { ...defaultSettings(), tableSize: n, stage, eventType: 'freezeout', bounty: undefined } as ReturnType<typeof defaultSettings>;
+    const s = { ...s0, playersLeft: defaultPlayersLeft(s0) };
+    const r = preflopIcmGame(s, stack);
+    if (!('game' in r)) throw new Error(`${id}: ${r.reason}`);
+    const g: PreflopGame = { n, stackBb: stack, ante: s.ante, openBb: s.open.openBb };
+    // One cold run per case (each is seconds); best of 2 for the headline worst case.
+    const runs = next ? 2 : 1;
+    let best = Infinity, peak = 0, res: Awaited<ReturnType<ReturnType<typeof svcOf>['getIcm']>> | null = null, svc = svcOf();
+    for (let i = 0; i < runs; i++) {
+      svc = svcOf();
+      gcNow();
+      const m0 = memNow();
+      let p = m0;
+      const t0 = performance.now();
+      res = await svc.getIcm(g, k, r.game, () => { p = Math.max(p, memNow()); });
+      best = Math.min(best, performance.now() - t0);
+      peak = Math.max(peak, p - m0);
+    }
+    record({ id, value: best, unit: 'ms', better: 'lower', note: `getIcm cold: ${s.playersLeft} left, ${r.game.payouts!.length} paid, ${res!.iterations} ICM iterations${res!.icm!.approx ? ', merged' : ''}` });
+    if (next) {
+      const t1 = performance.now();
+      await svc.getIcm(g, k + 1, r.game);
+      record({ id: `${id}.nextOpener`, value: performance.now() - t1, unit: 'ms', better: 'lower', note: 'opener k + 1 on the same service: ICM evaluations cached, solve only' });
+      record({ id: `${id}.peakMemory`, value: peak, unit: 'MB', better: 'lower', note: 'heap + array buffers growth during the cold request (sampled every 10 iterations; GC-dependent, informational)' });
+    }
+  }
+}
+
 // DRILL-2 F-2: the pull schedule on REAL threads (node worker_threads, like qa/scripts/drill1-perf-pool.mts): the same 8
 // seeds, the payoff table built by this thread's own loop plus 2 helper threads (a 4-core device: icmPoolSize 2), each
 // helper with 2 lists in flight, the ICM base sent once per helper (F-6). Wall time incl. messaging, worst seed. Plus the

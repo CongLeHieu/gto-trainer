@@ -3,13 +3,13 @@
 // shove / 4-bet / 4-bet shove / 5-bet shove) and the node report shown by the UI (PreflopStudy.tsx). Pure; runs on the
 // main thread on a solved opener sub-game (preflop.ts, solved in the worker).
 import { callProb, nodePositions, positionLabels, RARE_NODE, seatOrder, settingsHero, TieEquityMatrix, vsRange } from './chips';
-import { fmtBb, pct, signed } from './format';
+import { fmtBb, pct, pctShare, signed } from './format';
 import { HAND_CLASSES, rangeWeight } from './hands';
 import { clamp, largestRemainder } from './num';
 import { PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_REACH_EPS, PreflopSeatNode, PREFLOP_TARGET } from './preflop';
 import { PF_GRID } from './preflopGrid';
 import type { PreflopGridNote, PreflopSource } from './preflopService';
-import type { TournamentSettings } from './tournament';
+import { STAGE_LABELS, type TournamentSettings } from './tournament';
 
 const N = 169;
 const COMBOS = HAND_CLASSES.map((h) => h.combos.length);
@@ -386,9 +386,9 @@ export const FACING_WHAT: Record<PreflopFacingKind, string> = {
  * "BTN open (RFI) — 25bb — chipEV" / "BB vs BTN open 2bb — 25bb — chipEV" / "BB vs BTN shove — 25bb — chipEV";
  * batch 2: "UTG vs BTN 3-bet 6bb — 60bb — chipEV", "BTN vs UTG 4-bet 15bb — …", "UTG vs BTN 5-bet shove — …".
  */
-export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'> & Partial<Pick<PreflopReport, 'facingSize'>>): string {
+export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'> & Partial<Pick<PreflopReport, 'facingSize'>>, model: 'chipEV' | 'ICM' = 'chipEV'): string {
   const { node, labels } = r;
-  const tail = `— ${fmtBb(r.stackBb)}bb — chipEV`;
+  const tail = `— ${fmtBb(r.stackBb)}bb — ${model}`;
   if (node.kind === 'rfi') return `${labels[node.hero]} open (RFI) ${tail}`;
   const size = node.kind === 'vsRaise' ? r.openSize : node.kind === 'vs3bet' || node.kind === 'vs4bet' ? (r.facingSize ?? NaN) : NaN;
   const what = Number.isFinite(size) ? `${FACING_WHAT[node.kind]} ${fmtBb(size)}bb` : FACING_WHAT[node.kind];
@@ -549,4 +549,82 @@ export function nearestGridStack(stackBb: number): number {
   let b = 0;
   PF_QUICK_STACKS.forEach((s, i) => { if (Math.abs(s - stackBb) < Math.abs(PF_QUICK_STACKS[b] - stackBb)) b = i; });
   return b;
+}
+
+/** A class whose action mix moves at least this much between chipEV and ICM (total variation) is marked on the grid. */
+export const PF_ICM_MOVED = 0.2;
+
+/**
+ * ICM answer vs the chipEV answer at the same node (B-44b): per action the % of the hands reaching the node in each, and
+ * the classes (reached in both) whose mix moved ≥ PF_ICM_MOVED. `chipReach` (QA B-44b T-2): 'none' — chipEV never
+ * reaches the node (its percentages are not shares of anything), 'rare' — it reaches it with a handful of hands
+ * (chipPct of hands), else 'ok'. `ownRanges` (P-6): a node after the hero's own first action, where each model's
+ * percentages are of its own (different) reaching range.
+ */
+export interface IcmComparison {
+  rows: { action: PfAction; icm: number; chip: number }[]; moved: boolean[]; movedCount: number; chipFreq: (number | null)[][];
+  chipReach: 'ok' | 'rare' | 'none'; chipPct: number; ownRanges: boolean;
+}
+
+export function icmComparison(icm: PreflopReport, chip: PreflopReport): IcmComparison {
+  const at = icm.actions.map((a) => chip.actions.indexOf(a));
+  const rows = icm.summary.map((s, i) => ({ action: s.action, icm: s.pct, chip: at[i] >= 0 ? chip.summary[at[i]].pct : 0 }));
+  const reached = (r: PreflopReport, h: number) => r.reach === null || r.reach[h] >= PREFLOP_REACH_EPS;
+  const moved = HAND_CLASSES.map((_, h) => {
+    if (!reached(icm, h) || !reached(chip, h)) return false;
+    let tv = 0;
+    icm.actions.forEach((_, i) => (tv += Math.abs(icm.freq[i][h] - (at[i] >= 0 ? chip.freq[at[i]][h] : 0))));
+    return tv / 2 >= PF_ICM_MOVED;
+  });
+  const chipFreq = icm.actions.map((_, i) => HAND_CLASSES.map((_, h) => (at[i] >= 0 && reached(chip, h) ? chip.freq[at[i]][h] : null)));
+  // The node's chipEV likelihood: the hero's reach after a raise, else the villain's range at the node.
+  const chipPct = icm.node.kind === 'rfi' ? 1 : Math.min(chip.reachFreq, chip.openerFreq);
+  // 'none' below RARE_NODE (chip.rare: practically never reached), 'rare' below one grid step (PREFLOP_REACH_EPS).
+  const chipReach = chip.rare ? 'none' : chipPct < PREFLOP_REACH_EPS ? 'rare' : 'ok';
+  return { rows, moved, movedCount: moved.filter(Boolean).length, chipFreq, chipReach, chipPct, ownRanges: icm.reach !== null };
+}
+
+/** A change of an action's share between chipEV and ICM shown with its size (percentage points) from this many points. */
+const PF_ICM_DELTA_SHOWN = 5;
+
+/**
+ * One line, in the summary's order (plays first, fold last; QA B-44b U-6): "chipEV → ICM: Call 47.3% → 61.2% (+13.9
+ * điểm %) · 3-bet 0.3% → 6.7% · Fold 34.2% → 32.1% · 59 loại tay đổi ≥ 20% (◥ ở góc ô)" — every action ≥ 0.05% in either
+ * model, the change in points when ≥ PF_ICM_DELTA_SHOWN. A chipEV node that is never or rarely reached says so instead
+ * of percentages (T-2).
+ */
+export function icmComparisonText(c: IcmComparison, kind: PreflopNodeKind): string {
+  if (c.chipReach === 'none') return 'chipEV → ICM: chipEV không đến được tình huống này (chỉ xảy ra khi tính ICM) — không có tần suất chipEV để so sánh.';
+  if (c.chipReach === 'rare') return `chipEV → ICM: chipEV hiếm khi đến tình huống này (${pctShare(c.chipPct, 1)} tay) — so sánh tần suất không có ý nghĩa.`;
+  const order = [...c.rows.filter((r) => r.action !== 'fold'), ...c.rows.filter((r) => r.action === 'fold')];
+  const parts = order.filter((r) => r.icm >= 0.05 || r.chip >= 0.05).map((r) => {
+    const d = r.icm - r.chip;
+    return `${actionLabel(kind, r.action)} ${pct1(r.chip)} → ${pct1(r.icm)}${Math.abs(d) >= PF_ICM_DELTA_SHOWN ? ` (${signed(d, 1)} điểm %)` : ''}`;
+  });
+  const moved = c.movedCount ? `${c.movedCount} loại tay đổi ≥ ${PF_ICM_MOVED * 100}% (◥ ở góc ô)` : `không loại tay nào đổi ≥ ${PF_ICM_MOVED * 100}%`;
+  const base = c.ownRanges ? ' — % của range đến được tình huống trong từng mô hình (hai range khác nhau)' : '';
+  return `chipEV → ICM: ${parts.join(' · ')} · ${moved}${base}`;
+}
+
+const ICM_OFF_PREFIX = 'ICM không áp dụng: ';
+
+/**
+ * Why the ICM model is off for a spot (null: available; QA B-44b T-1 / U-5): the settings' reason (no payouts, a
+ * satellite with everyone seated…) with one "ICM không áp dụng:" prefix, or — on settings where ICM applies — the stack,
+ * naming the grid stacks to pick.
+ */
+export function icmOffText(reason: string | null, gridStack: boolean): string | null {
+  if (reason !== null) return reason.startsWith(ICM_OFF_PREFIX) ? reason : ICM_OFF_PREFIX + reason;
+  if (gridStack) return null;
+  return `ICM chỉ có ở các mức stack tính sẵn — chọn ${PF_QUICK_STACKS.slice(0, -1).join(', ')} hoặc ${PF_QUICK_STACKS[PF_QUICK_STACKS.length - 1]}bb.`;
+}
+
+/**
+ * The ICM situation an answer uses (QA B-44b U-7 / P-3): stage, players left, and the stacks — the table uniform at the
+ * stack on screen, the other tables (the field) at the settings' average stack. "Bubble · còn 165/1000 người · bàn này
+ * stack đều 25bb, các bàn khác theo stack trung bình 40bb".
+ */
+export function icmSituationText(s: Pick<TournamentSettings, 'stage' | 'playersLeft' | 'fieldSize' | 'avgStackBb' | 'tableSize'>, stackBb: number): string {
+  const field = s.playersLeft > s.tableSize ? `, các bàn khác theo stack trung bình ${fmtBb(s.avgStackBb)}bb` : '';
+  return `${STAGE_LABELS[s.stage]} · còn ${s.playersLeft.toLocaleString('vi-VN')}/${s.fieldSize.toLocaleString('vi-VN')} người · bàn này stack đều ${fmtBb(stackBb)}bb${field}`;
 }

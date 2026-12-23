@@ -6,24 +6,34 @@ Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go a
 
 ## Next
 
-_B-44 is split in two. **B-44a** (4-bet to size, 5-bet jam, low-SPR stack-off, Study nodes after a raise, grid format 3)
-ships in the B-44a PR on `claude/project-thread-plq5ll`; design and validation are in docs/PREFLOP.md §9.1–9.4.
-**B-44b** is next in the same thread. DRILL-2 shipped in PR #47 and B-75 in PR #46; their specs are in git history._
+_B-44 is split in two. **B-44a** shipped in PR #51 (docs/PREFLOP.md §9.1–9.4). **B-44b** (ICM preflop + chipEV ↔ ICM
+comparison) is in PR #53; design, checks and cost are in docs/PREFLOP.md §9.5._
 
-### Package B-44b: ICM + PKO preflop, chipEV ↔ ICM comparison
+### Package B-44b: ICM preflop, chipEV ↔ ICM comparison (PR #53)
 
-Plan in docs/PREFLOP.md §9.5. In short:
-- **Terminal payoffs through ICM / PKO.** Every terminal of an opener's sub-game is already linear in the called-pot
-  share σ (or win / tie for all-ins), so each terminal's chip outcome maps to an ICM equity (and, for an all-in bust, the
-  bounty share). Fold values of earlier seats come from a backward solve from the SB.
-- **Answers on demand, not shipped.** The grid stays chipEV; ICM / PKO solves run in the worker when the user picks the
-  model (like push/fold ICM), with a progress state and the same exploitability report.
-- **Study.** Model switch chipEV / ICM / PKO on Preflop Study; a "So sánh chipEV ↔ ICM" view (per-class action delta and
-  frequency delta per node) so a player sees where ICM tightens.
-- **Acceptance.** ICM at a non-bubble payout matches chipEV within tolerance; bubble spots tighten calls / reshoves vs
-  chipEV (poker-critic bands); PKO widens calls vs a covered shover; bench budget for a 9-max 60bb ICM solve.
-
-- **From QA B-44a (qa/reports/B-44a/fixer.md):** F-2 — the 4-bet tree costs 45–70% more per iteration at 9-max deep stacks, so a full-table backward ICM solve is ≈ 9.7 s before any ICM cost: speed up `evaluateResponders` / `sums` and warm-start ICM sub-games from the chipEV grid, and put a full-table ICM budget in this spec. F-3 rest (transferable equities, lazy after-raise kinds). Study UX leftovers U-4 (node fieldsets), U-9 (collapse "Vì sao xấp xỉ?"), U-10, U-11, P-4 ("EV gần bằng nhau" badge), villain default = BB on after-raise nodes (P-3). Not this package: F-6 (Phudu font inlined into first-paint CSS on main since B-75; `bundle.index.css` over budget on main).
+- **Built.** Generalized payoffs (called pots as per-seat lotteries; chipEV speed unchanged), ICM payoffs from the
+  push/fold engine in bb-equivalents, the opener's fold value from the later openers' chipEV strategies evaluated under
+  ICM (approximation, labelled), on-demand ICM request in the worker (grid settings and stacks), Study model switch with
+  the comparison line, marks on moved classes and a chipEV column.
+- **QA B-44b fixes (qa/reports/B-44b/fixer.md).** ICM single-raised pots carry stack risk (P-1), full backward ICM
+  chain for the last two openers (P-2), per-table fold-value cache (R-3), lazy unused terminals (F-3), comparison
+  copy and reach states (T-2, P-6, U-6), Study model fieldset / corner flag / situation line (U-1…U-13, R-1, R-2).
+- **Deferred.** PKO preflop → with per-seat stacks (B-48; uniform stacks + PKO is off by product rule). ICM in the
+  preflop drills (B-45).
+- **B-44b deferred (QA round B-44b, qa/reports/B-44b/fixer.md):**
+  - perf F-2: run the table's ICM evaluations on the icmPool helpers (or prefetch the table's ≈ 30 multisets when the
+    model switches to ICM); then the full backward chain could become the default for every opener (P-2 rest).
+  - perf F-6: cooperative cancel for ICM preflop requests (`check()` between chain openers) + chain progress.
+  - perf F-7: warm start of the ICM CFR+ from the chipEV answer (needs a tolerance test).
+  - ux U-10: Bubble notice as a one-tap "Xem theo ICM" action, stage and PKO notices split (PM: ICM default from
+    nearBubble?). ux U-12: one comparison language for push/fold and preflop Study (radio name, diff toggle).
+  - poker-critic ideas: break-even equity chipEV → ICM per calling spot; full-chain toggle for early openers; ICM cost
+    of playing the chipEV strategy (feeds B-45); uneven stacks (B-48); stage presets strip with one-click swap.
+  - P-1 rest: a calibrated SRP stack-off under ICM for ≥ 20bb (SPR ≥ 3 still carries no stack risk).
+- **From QA B-44a (qa/reports/B-44a/fixer.md), still open:** F-3 rest (transferable equities, lazy after-raise kinds).
+  Study UX leftovers U-4 (node fieldsets), U-9 (collapse "Vì sao xấp xỉ?"), U-10, U-11, P-4 ("EV gần bằng nhau"
+  badge), villain default = BB on after-raise nodes (P-3). F-2 is moot for ICM (one solve per request, not a full
+  backward chain). Not this package: F-6 (Phudu font inlined into first-paint CSS).
 
 #### Order after B-44
 1. **B-44b** (this spec), then **B-45** (drills for every preflop node, including the B-44a nodes).
@@ -35,11 +45,11 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 ## Open
 | ID | Title | Type | Source | Score | Phase |
 |---|---|---|---|---|---|
-| B-44 | P3-2: **B-44a in PR** (4-bet to size + 5-bet jam, stack-off at low SPR, Study nodes vs 3-bet / 3-bet shove / 4-bet / 4-bet shove / 5-bet shove, grid format 3). **B-44b next:** ICM + PKO terminal payoffs (pot lottery through ICM, PREFLOP.md §2.4 / §9.5), chipEV ↔ ICM comparison | feature | user plan Phase 3 batch 2 (+ dogfood U-15 "no ICM / bounty at 15–60bb", U-4 "BB vs BTN 25bb 3-bet 0%" = known P3-1a P-5) | high | 3 |
+| B-44 | P3-2: **B-44a shipped** (PR #51: 4-bet to size + 5-bet jam, stack-off at low SPR, Study nodes after a raise, grid format 3). **B-44b in PR:** ICM preflop on demand + chipEV ↔ ICM comparison (PREFLOP.md §9.5); PKO preflop deferred to B-48 | feature | user plan Phase 3 batch 2 (+ dogfood U-15 "no ICM / bounty at 15–60bb", U-4 "BB vs BTN 25bb 3-bet 0%" = known P3-1a P-5) | high | 3 |
 | B-45 | P3-3: Trainer drills for every preflop node (Fold / Call / Raise / 3-bet / 4-bet / All-in) | feature | user plan Phase 3 batch 3 (+ dogfood U-15: the grinder's #2 request) | high | 3 |
 | B-46 | Preflop: SB limp-or-raise tree (BB vs limp check / iso / jam; SB vs iso fold / call / jam), honours `open.sb` | feature | PM P3-1 (ROADMAP "SB complete") | med | 3 |
 | B-47 | Preflop: multiway (cold call + squeeze, BB overcall) beyond the one-responder model | feature | PM P3-1 (+ dogfood U-4 "SB vs BTN 40bb all-in 16%" = known P3-1a P-2, BB-only flats) | med | 3 |
-| B-48 | Preflop: per-seat stacks (final table) in the preflop solver | feature | PM P3-1 | med | 3 |
+| B-48 | Preflop: per-seat stacks (final table) in the preflop solver, then PKO preflop (bounty on a bust; `PreflopPayoff` already takes winner / loser) | feature | PM P3-1 | med | 3 |
 | B-49 | Preflop: calibrate the equity-realization factors against our own postflop solver, then replace them by postflop sub-solves | feature | PM P3-1 | med | 4 |
 | T-7 | Trainer: tournament run mode (rising blinds, changing stacks, $EV) | feature | user + docs/TRAINER.md | med | 3 |
 | T-8 | Trainer: leak profile + spaced repetition + daily plan | feature | user + docs/TRAINER.md | high | 6 |
