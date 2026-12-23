@@ -25,6 +25,9 @@ const { chromium } = require('playwright');
     await page.goto(new URL('?lab=postflop', base).href);
     const [expl, text] = await solve();
     if (!(expl >= 0 && expl <= 0.3)) fail(`turn exploitability ${expl} (${text})`);
+    // the turn sample's OOP root mixes (QA P4-1 P-2): more than one action above 0%
+    const rootPcts = await page.locator('.pfl-act b').allInnerTexts();
+    if (rootPcts.filter((p) => p !== '0%').length < 2) fail(`OOP root is not mixed: ${rootPcts.join(' ')}`);
     if ((await page.locator('.pfl-grid .cell').count()) !== 169) fail('grid is not 13x13');
     if ((await page.locator('.pfl-board .card').count()) !== 4) fail('turn board shows 4 cards');
     await page.locator('button.pfl-act').first().click(); // OOP check -> IP node
@@ -37,6 +40,12 @@ const { chromium } = require('playwright');
     await page.locator('h3', { hasText: 'Lượt OOP' }).waitFor({ timeout: 10000 });
     if ((await page.locator('.pfl-board .card').count()) !== 5) fail('river board shows 5 cards');
     if ((await page.locator('.pfl-grid .cell:not(.pfl-out)').count()) === 0) fail('no hand reaches the river node');
+    // QA P4-1: the current crumb is plain text, "Đổi lá river" goes back to the (rank x suit) picker, focus follows
+    if ((await page.locator('.pfl-path [aria-current=step]').count()) !== 1) fail('current crumb marked aria-current');
+    await page.getByRole('button', { name: 'Đổi lá river' }).click();
+    if (!/Chọn lá river/.test(await page.locator('h3').innerText())) fail('Đổi lá river reopens the picker');
+    if ((await page.locator('.pfl-rivers .pfl-river').count()) !== 52) fail('picker keeps 52 slots (board cards blank)');
+    if (!(await page.evaluate(() => document.activeElement?.tagName === 'H3'))) fail('focus on the node heading after navigation');
     // river sample spot
     await page.getByRole('button', { name: 'Mẫu river' }).click();
     const [rexpl, rtext] = await solve();

@@ -326,7 +326,8 @@ fn turn_check_down_and_allin_equal_equity() {
         assert!((s.root_ev(0) - 10.0 * eq).abs() < 1e-9, "stack {stack}: {} vs {}", s.root_ev(0), 10.0 * eq);
         assert!(s.exploitability().abs() < 1e-9);
         // the per-hand equity export, weighted by the compatible pairs, gives the same range equity
-        let (ev, hand_eq) = s.hand_ev_equity(0);
+        let (ev, hand_eq, root) = s.hand_ev_equity(0);
+        assert!((root - s.root_ev(0)).abs() < 1e-9);
         let g = &s.game;
         let compat = g.compat_totals(0, &g.hands[1].weight);
         let mean: f64 = (0..ev.len()).map(|h| g.hands[0].weight[h] * compat[h] * hand_eq[h]).sum::<f64>() / g.compatible_pairs;
@@ -430,4 +431,44 @@ fn bench_turn() {
             println!("  iter {} expl {:.3}% pot  t={:?}", (k + 1) * 25, s.exploitability(), t0.elapsed());
         }
     }
+}
+
+/// QA P4-1 R-2: narrow ranges with deep stacks passed the buffer cap with over a million nodes (a 70 MiB export); the
+/// node cap refuses them while the tree is built, and the spots the lab is meant for stay well under it.
+#[test]
+fn node_cap_refuses_huge_narrow_trees() {
+    let mut c = cfg("Ks 8h 5d 2c", &["AA"], &["QQ"], vec![0.25, 0.5, 0.75, 1.0]);
+    c.stack = 1000.0;
+    c.raise_sizes = [vec![0.6, 1.0], vec![0.6, 1.0]];
+    c.max_raises = 3;
+    c.allin_threshold = 0.1;
+    assert_eq!(Game::new(c).err(), Some(GameError::TreeTooLarge));
+
+    let wide = ["AA", "KK", "QQ", "JJ", "TT", "99", "88", "77", "66", "55", "AK", "AQ", "AJ", "AT", "A9", "A5", "KQ", "KJ", "KT", "K9", "QJ", "QT", "JT", "T9", "98", "87", "76", "65"];
+    // 2 sizes, 1 raise, SPR 5 (the largest turn spot of the perf grid) and 3 sizes, 2 raises, SPR 5
+    for (sizes, raises) in [(vec![0.33, 0.75], 1), (vec![0.33, 0.75, 1.5], 2)] {
+        let mut c = cfg("Ks 8h 5d 2c", &wide, &wide, sizes);
+        c.pot = 12.0;
+        c.stack = 60.0;
+        c.raise_sizes = [vec![1.0], vec![1.0]];
+        c.max_raises = raises;
+        c.allin_threshold = 0.1;
+        let g = Game::new(c).unwrap();
+        assert!(g.nodes.len() < MAX_NODES / 4, "{} nodes", g.nodes.len());
+        let s = Solver::new(g);
+        let v = export(&s);
+        assert_eq!(v.capacity(), v.len(), "export allocates its exact length");
+    }
+}
+
+/// Buffers are allocated lazily (QA P4-1 code review: the worker frees the old solve between create and run).
+#[test]
+fn solver_buffers_are_allocated_by_the_first_run() {
+    let mut s = Solver::new(Game::new(cfg("Ah 8d 5c 2s Kc", &["AA", "QQ"], &["KK", "JJ"], vec![0.5])).unwrap());
+    let e0 = s.exploitability(); // uniform strategies, no buffers yet
+    assert!(e0.is_finite() && e0 > 0.0);
+    assert_eq!(export_street(&s, 0).unwrap()[1] as usize, s.game.nodes.iter().filter(|n| matches!(n, Node::Decision { .. })).count());
+    s.run(0);
+    s.run(200);
+    assert!(s.exploitability() < e0);
 }

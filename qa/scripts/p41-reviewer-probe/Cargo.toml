@@ -1,0 +1,13 @@
+[package]
+name = "p41-reviewer-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+postflop = { path = "../../../crates/postflop" }
+
+[profile.release]
+opt-level = 3
+
+[workspace]

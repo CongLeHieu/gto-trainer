@@ -9,8 +9,12 @@ function getClient(): WorkerClient<PostflopRequest, PostflopResponse> {
   return (client ??= createWorkerClient<PostflopRequest, PostflopResponse>(() => new Worker(new URL('./postflopWorker.ts', import.meta.url), { type: 'module' })));
 }
 
-export function solvePostflopInWorker(req: Omit<Extract<PostflopRequest, { kind: 'solve' }>, 'kind'>, opts?: RequestOptions): Promise<SolveResponse> {
-  return getClient().request<SolveResponse>({ kind: 'solve', ...req }, opts);
+/** Solve tokens: counted here, not in the worker, so they stay unique across worker restarts (QA P4-1 R-1). */
+let nextToken = 1;
+
+/** Solves in the worker; `onProgress(done, max, entries)` (entries only on the first call, before solving starts). */
+export function solvePostflopInWorker(req: Omit<Extract<PostflopRequest, { kind: 'solve' }>, 'kind' | 'token'>, opts?: RequestOptions): Promise<SolveResponse> {
+  return getClient().request<SolveResponse>({ kind: 'solve', token: nextToken++, ...req }, opts);
 }
 
 /** Strategies of one street of the worker's last solve (`token` from its SolveResponse). */

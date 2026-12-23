@@ -150,6 +150,7 @@ interface Exports {
   pf_destroy(h: number): void;
   pf_run(h: number, iterations: number): void;
   pf_exploitability(h: number): number;
+  pf_buffer_len(h: number): number;
   pf_export(h: number): number;
   pf_export_street(h: number, root: number): number;
   pf_export_len(h: number): number;
@@ -209,6 +210,10 @@ export class PostflopSolve {
   exploitability(): number {
     return this.x.pf_exploitability(this.live());
   }
+  /** Regret / strategy entries of the tree: solving time grows with it (about 30 ns per entry and iteration). */
+  entries(): number {
+    return this.x.pf_buffer_len(this.live());
+  }
   private exported(ptr: number): Float64Array {
     return new Float64Array(this.x.memory.buffer, ptr, this.x.pf_export_len(this.h)).slice();
   }
@@ -233,23 +238,41 @@ export class PostflopSolve {
 
 export interface SolveOptions {
   maxIterations?: number; targetExploitability?: number; step?: number; maxMs?: number;
+  /** Called after each exploitability check (every `step` iterations); `false` stops the solve. */
   onProgress?: (iterations: number, exploitability: number) => boolean | void;
+  /**
+   * Called after every slice of at most about `sliceMs` of solving (QA P4-1 perf F-4: a step of a big turn tree took
+   * 5-13 s, so progress froze and the deadline was overshot by a whole step).
+   */
+  onSlice?: (iterations: number) => void;
+  sliceMs?: number;
 }
 
 /**
  * Runs `s` until `targetExploitability` (% pot), `maxIterations` or `maxMs` of solving, checking every `step` iterations
- * (check the result's `exploitability` against the target).
+ * (check the result's `exploitability` against the target). The iterations run in time slices of about `sliceMs`, each
+ * clamped to the time left before `maxMs`; splitting a run does not change the result.
  */
 export function runSolve(s: PostflopSolve, opts: SolveOptions = {}): void {
-  const { maxIterations = 1000, targetExploitability = 0.3, maxMs = Infinity } = opts;
+  const { maxIterations = 1000, targetExploitability = 0.3, maxMs = Infinity, sliceMs = 500 } = opts;
   const step = Math.max(1, Math.floor(opts.step ?? 50));
   const t0 = Date.now();
+  // ms per iteration, measured on the first iteration and then on every slice (0 = not measured yet)
+  let perIt = 0;
   for (let done = 0; done < maxIterations; ) {
-    const n = Math.min(step, maxIterations - done);
+    const check = Math.min(maxIterations, (Math.floor(done / step) + 1) * step);
+    const budget = Math.min(sliceMs, maxMs - (Date.now() - t0));
+    const n = perIt ? Math.max(1, Math.min(check - done, Math.floor(budget / perIt))) : 1;
+    const t = Date.now();
     s.run(n);
+    perIt = Math.max((Date.now() - t) / n, 1e-3);
     done += n;
-    const e = s.exploitability();
-    if (opts.onProgress?.(done, e) === false || e <= targetExploitability || Date.now() - t0 >= maxMs) break;
+    opts.onSlice?.(done);
+    if (done === check) {
+      const e = s.exploitability();
+      if (opts.onProgress?.(done, e) === false || e <= targetExploitability) break;
+    }
+    if (Date.now() - t0 >= maxMs) break;
   }
 }
 
@@ -292,6 +315,18 @@ export function reachAlong(sol: PostflopSolution, path: number[]): [Float64Array
     for (let h = 0; h < nh; h++) r[h] *= strategy[a * nh + h];
   }
   return reach;
+}
+
+/**
+ * Contributions [OOP, IP] at the start of the street of the last node of `path`: `x` of the last chance node on the
+ * path, [0, 0] on the first street. Bet / raise / all-in amounts are shown from there (QA P4-1 P-1).
+ */
+export function streetStart(sol: PostflopSolution, path: number[]): [number, number] {
+  for (let k = path.length - 2; k >= 0; k--) {
+    const n = sol.nodes[path[k]];
+    if (n.type === 'chance') return n.x;
+  }
+  return [0, 0];
 }
 
 /** River cards dealt along `path` (at most one: the solver plays turn + river). */

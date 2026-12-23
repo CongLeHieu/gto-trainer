@@ -9,10 +9,14 @@ import { parseRange } from '../src/lib/hands';
 import { parseCards } from '../src/lib/cards';
 import { record, flush } from './harness';
 
-const mod = new WebAssembly.Module(readFileSync(new URL('../src/lib/postflop/solver.wasm', import.meta.url)));
+// PF_WASM=<path> benchmarks another build (e.g. a prototype); PF_ONLY=<substring> runs only matching ids (e.g. 'river.',
+// 'turn.'); results then go to bench/results/postflop.partial.json so the full file check.mjs reads is not replaced
+const wasmPath = process.env.PF_WASM ?? new URL('../src/lib/postflop/solver.wasm', import.meta.url).pathname;
+const only = process.env.PF_ONLY;
+const mod = new WebAssembly.Module(readFileSync(wasmPath));
 const BOARD = parseCards('Ks 8h 5d 2c 7s');
 const TURN = BOARD.slice(0, 4);
-// narrow = the lab defaults (PostflopLab.tsx DEFAULTS); wide = typical BTN-vs-BB single-raised-pot river ranges
+// narrow = the lab sample ranges before QA P4-1 P-2 (kept so the grid stays comparable across rounds); wide = typical BTN-vs-BB single-raised-pot river ranges
 const NARROW: [string, string] = [
   'K9s-K5s, KTo-K9o, 88-77, 55, A8s, A5s, Q8s, J8s, T8s, 98s, 87s, 76s, 65s, 64s, 43s, QJs, JTs, T9s, 99, 66',
   'AA, KK, AKs, AKo, KQs, KQo, KJs, KJo, KTs, K8s, 88, 77, 55, A8s, A5s, 98s, 64s, 43s, QJs, JTs, T9s, Q9s, J9s, 96s, 86s',
@@ -21,12 +25,18 @@ const WIDE: [string, string] = [
   '22-QQ, A2s-AQs, K2s-KQs, Q2s+, J4s+, T6s+, 95s+, 85s+, 74s+, 63s+, 53s+, 43s, A2o-AQo, K5o-KQo, Q8o+, J8o+, T8o+, 97o+, 86o+, 76o, 65o',
   '22-AA, A2s-AKs, K2s-KQs, Q5s+, J7s+, T7s+, 96s+, 86s+, 75s+, 64s+, 54s, A2o-AKo, K8o-KQo, Q9o+, J9o+, T9o, 98o, 87o',
 ];
+// the lab's turn sample since QA P4-1 P-2 (PostflopLab.tsx PRESETS.turn): BB check-call vs BTN c-bet ranges, turn 7c
+const LAB: [string, string] = [
+  'KQs, KJs, KTs, K9s, KQo, KJo, K7s-K3s, A8s, Q8s, J8s, T8s, 98s, 87s, 86s, A5s, 65s, TT, 99, 77, 66, 55, 22, 76s, 64s, 43s, A4s',
+  'AA, KK, QQ, JJ, AKs, AKo, KQs, KJs, KTs, K9s, KQo, 88, 55, A8s, 76s, 64s, 43s, 97s, QJs, QTs, JTs, J9s, T9s, A4s-A2s, AQo',
+];
+const LAB_TURN = parseCards('Ks 8h 5d 7c');
 const SIZES: Record<number, number[]> = { 1: [0.75], 2: [0.33, 0.75], 3: [0.33, 0.75, 1.5] };
 
-function config(r: [string, string], nSizes: number, maxRaises: number, stack: number, board = BOARD): PostflopConfig {
+function config(r: [string, string], nSizes: number, maxRaises: number, stack: number, board = BOARD, lab = false): PostflopConfig {
   return {
     pot: 12, stack, board,
-    betSizes: [SIZES[nSizes], SIZES[nSizes]], raiseSizes: [[1], [1]],
+    betSizes: lab ? [[0.33], [0.5, 1]] : [SIZES[nSizes], SIZES[nSizes]], raiseSizes: [[1], [1]],
     allinThreshold: 0.1, maxRaises, addAllin: true,
     ranges: [classesToCombos(parseRange(r[0])), classesToCombos(parseRange(r[1]))],
   };
@@ -34,7 +44,7 @@ function config(r: [string, string], nSizes: number, maxRaises: number, stack: n
 
 // grid at SPR 5 (pot 12, stack 60: a 40-60bb MTT single-raised pot on the river; at the lab default SPR 1.5 most sizes
 // and every raise collapse to all-in, so the trees stay tiny); plus the lab default spot and an SPR 10 stress case
-const spots: { id: string; r: [string, string]; s: number; m: number; stack: number; turn?: boolean }[] = [
+const spots: { id: string; r: [string, string]; s: number; m: number; stack: number; turn?: boolean; lab?: boolean }[] = [
   { id: 'labDefault', r: NARROW, s: 2, m: 2, stack: 18 },
 ];
 for (const [name, r] of [['narrow', NARROW], ['wide', WIDE]] as const)
@@ -44,12 +54,16 @@ spots.push({ id: 'wide.s3.r3.spr10', r: WIDE, s: 3, m: 3, stack: 120 });
 // turn sample (SPR 2.5), stack 60 = SPR 5
 for (const [name, r] of [['narrow', NARROW], ['wide', WIDE]] as const)
   for (const s of [1, 2]) for (const stack of [30, 60]) spots.push({ id: `${name}.s${s}.r1.st${stack}`, r, s, m: 1, stack, turn: true });
+// P4-1 perf: the lab's turn sample exactly (PostflopLab.tsx PRESETS.turn: board Ks8h5d7c, OOP bets 33, IP 50 / 100,
+// raise 100, 1 raise, stack 30, LAB ranges)
+spots.push({ id: 'labDefault', r: LAB, s: 0, m: 1, stack: 30, turn: true, lab: true });
 
 const rows: string[] = [];
 for (const sp of spots) {
+  if (only && !`${sp.turn ? 'turn' : 'river'}.${sp.id}`.includes(only)) continue;
   const eng = new PostflopEngine(mod);
   const mem0 = (eng as unknown as { x: { memory: WebAssembly.Memory } }).x.memory.buffer.byteLength;
-  const cfg = config(sp.r, sp.s, sp.m, sp.stack, sp.turn ? TURN : BOARD);
+  const cfg = config(sp.r, sp.s, sp.m, sp.stack, sp.lab && sp.turn ? LAB_TURN : sp.turn ? TURN : BOARD, sp.lab);
   const street = sp.turn ? 'turn' : 'river';
   let ms = 0, sol;
   try {
@@ -76,4 +90,4 @@ for (const sp of spots) {
   record({ id: `postflop.${street}.${sp.id}`, value: ms, unit: 'ms', better: 'lower', note: `${sol.iterations} it to ${sol.exploitability.toFixed(3)}% pot; ${sol.nodes.length} nodes, ${entries} entries; cfr ${cfrMs.toFixed(2)} ms/it` });
   record({ id: `postflop.${street}.${sp.id}.wasmMemory`, value: mem, unit: 'MB', better: 'lower', note: 'WASM linear memory after solve + export (fresh instance)' });
 }
-flush(new URL('./results/postflop.json', import.meta.url).pathname);
+flush(new URL(only || process.env.PF_WASM ? './results/postflop.partial.json' : './results/postflop.json', import.meta.url).pathname);

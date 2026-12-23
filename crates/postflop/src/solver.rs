@@ -38,12 +38,17 @@ struct Discount {
 }
 
 impl Solver {
+    /// The regret / strategy buffers are allocated by the first `run`, so a caller can build (and validate) a game
+    /// first and free an older solve before this one takes its memory (wasm memory never shrinks).
     pub fn new(game: Game) -> Solver {
-        let n = game.buffer_len;
-        Solver { game, regrets: vec![0.0; n], strategy_sum: vec![0.0; n], iterations: 0 }
+        Solver { game, regrets: Vec::new(), strategy_sum: Vec::new(), iterations: 0 }
     }
 
     pub fn run(&mut self, iterations: u32) {
+        if self.regrets.is_empty() && iterations > 0 {
+            self.regrets = vec![0.0; self.game.buffer_len];
+            self.strategy_sum = vec![0.0; self.game.buffer_len];
+        }
         for _ in 0..iterations {
             // DCFR discounts what iterations 1..t-1 accumulated by (t-1)^a / ((t-1)^a + 1) and ((t-1)/t)^g
             let t = self.iterations as f64;
@@ -67,6 +72,9 @@ impl Solver {
         match &self.game.nodes[node] {
             Node::Decision { player, actions, offset, .. } => {
                 let (na, nh) = (actions.len(), self.game.hands[*player].cards.len());
+                if self.strategy_sum.is_empty() {
+                    return vec![1.0 / na as f64; na * nh]; // not run yet: uniform
+                }
                 normalize(&self.strategy_sum[*offset..offset + na * nh], na, nh, |x| x)
             }
             _ => Vec::new(),
@@ -82,19 +90,14 @@ impl Solver {
         r
     }
 
-    /// Sums `child(card)` over the river cards of a chance node, weighted by the chance probability; the traverser's
-    /// hands holding a card get nothing from its branch (they cannot be there).
-    fn chance_sum(&self, cards: &[u8], children: &[usize], t: usize, mut child: impl FnMut(usize, u8) -> Vec<f64>) -> Vec<f64> {
-        let k = self.game.river_prob();
-        let mut value = vec![0.0; self.game.hands[t].cards.len()];
-        for (&c, &node) in cards.iter().zip(children) {
-            let mut v = child(node, c);
-            for &h in &self.game.hands[t].with_card[c as usize] {
-                v[h] = 0.0;
-            }
-            value.iter_mut().zip(v).for_each(|(x, y)| *x += k * y);
+    /// Adds river card `c`'s branch value `v` to a chance node's `value`, weighted by the chance probability; the
+    /// traverser's hands holding `c` get nothing from it (they cannot be there).
+    fn add_branch(&self, t: usize, c: u8, value: &mut [f64], mut v: Vec<f64>) {
+        for &h in &self.game.hands[t].with_card[c as usize] {
+            v[h] = 0.0;
         }
-        value
+        let k = self.game.river_prob();
+        value.iter_mut().zip(v).for_each(|(x, y)| *x += k * y);
     }
 
     fn cfr(&mut self, node: usize, t: usize, own: &[f64], opp: &[f64], d: Discount) -> Vec<f64> {
@@ -102,15 +105,11 @@ impl Solver {
             Node::Decision { player, children, offset, .. } => (*player, children.clone(), *offset),
             Node::Chance { cards, children, .. } => {
                 let (cards, children) = (cards.clone(), children.clone());
-                let k = self.game.river_prob();
                 let mut value = vec![0.0; self.game.hands[t].cards.len()];
                 for (&c, &ch) in cards.iter().zip(&children) {
                     let (own_c, opp_c) = (self.deal(t, own, c), self.deal(1 - t, opp, c));
-                    let mut v = self.cfr(ch, t, &own_c, &opp_c, d);
-                    for &h in &self.game.hands[t].with_card[c as usize] {
-                        v[h] = 0.0;
-                    }
-                    value.iter_mut().zip(v).for_each(|(x, y)| *x += k * y);
+                    let v = self.cfr(ch, t, &own_c, &opp_c, d);
+                    self.add_branch(t, c, &mut value, v);
                 }
                 return value;
             }
@@ -155,6 +154,11 @@ impl Solver {
 
     /// Counterfactual values at a terminal node for player `t` against opponent reach `opp`.
     fn terminal(&self, node: usize, t: usize, opp: &[f64]) -> Vec<f64> {
+        // no opponent hand left here: every value below is a sum of zeros, so skip the sweeps (exact up to the sign of
+        // zero; QA P4-1 perf F-1 option 3)
+        if opp.iter().all(|&r| r == 0.0) {
+            return vec![0.0; self.game.hands[t].cards.len()];
+        }
         let pot = self.game.cfg.pot;
         match &self.game.nodes[node] {
             Node::Fold { folder, x } => {
@@ -209,7 +213,11 @@ impl Solver {
         let (player, children) = match &self.game.nodes[node] {
             Node::Decision { player, children, .. } => (*player, children),
             Node::Chance { cards, children, .. } => {
-                return self.chance_sum(cards, children, t, |ch, c| self.evaluate(ch, t, &self.deal(1 - t, opp, c), mode));
+                let mut value = vec![0.0; self.game.hands[t].cards.len()];
+                for (&c, &ch) in cards.iter().zip(children) {
+                    self.add_branch(t, c, &mut value, self.evaluate(ch, t, &self.deal(1 - t, opp, c), mode));
+                }
+                return value;
             }
             _ => return self.terminal(node, t, opp),
         };
@@ -258,35 +266,33 @@ impl Solver {
         self.root_value(t, Mode::Average)
     }
 
-    /// Per-hand EV of player `t` at the root under the average strategies (chips), and per-hand
+    /// Per-hand EV of player `t` at the root under the average strategies (chips), per-hand
     /// equity against the opponent's full range (all-in to the river: averaged over the river cards
-    /// on a turn board). Hands with no compatible opponent combo get 0.
-    pub fn hand_ev_equity(&self, t: usize) -> (Vec<f64>, Vec<f64>) {
+    /// on a turn board), and the player's root EV (`root_ev`, from the same tree walk). Hands with no
+    /// compatible opponent combo get 0.
+    pub fn hand_ev_equity(&self, t: usize) -> (Vec<f64>, Vec<f64>, f64) {
         let opp = &self.game.hands[1 - t].weight;
         let v = self.evaluate(0, t, opp, Mode::Average);
         let n = v.len();
         let (mut win, mut total) = (vec![0.0; n], vec![0.0; n]);
-        let mut add = |slot: usize, opp: &[f64], skip: &[usize]| {
-            let (w, l, tot) = self.showdown_sums(t, opp, slot);
-            for h in 0..n {
-                if !skip.contains(&h) {
-                    win[h] += w[h] + (tot[h] - w[h] - l[h]) / 2.0;
-                    total[h] += tot[h];
-                }
+        for &slot in &self.game.slots {
+            let (opp_c, blocked): (Vec<f64>, &[usize]) =
+                if slot == FULL_BOARD { (opp.clone(), &[]) } else { (self.deal(1 - t, opp, slot as u8), &self.game.hands[t].with_card[slot]) };
+            let (w, l, mut tot) = self.showdown_sums(t, &opp_c, slot);
+            for &h in blocked {
+                tot[h] = 0.0; // w = l = 0 already
             }
-        };
-        if self.game.cfg.board.len() == 5 {
-            add(FULL_BOARD, opp, &[]);
-        } else {
-            for c in (0..52u8).filter(|c| !self.game.cfg.board.contains(c)) {
-                add(c as usize, &self.deal(1 - t, opp, c), &self.game.hands[t].with_card[c as usize]);
+            for h in 0..n {
+                win[h] += w[h] + (tot[h] - w[h] - l[h]) / 2.0;
+                total[h] += tot[h];
             }
         }
         // EV normaliser: compatible opponent weight (the sum over river cards of `total` is that times 1 / river_prob)
         let compat = self.game.compat_totals(t, opp);
         let ev = (0..n).map(|h| if compat[h] > 0.0 { v[h] / compat[h] } else { 0.0 }).collect();
         let eq = (0..n).map(|h| if total[h] > 0.0 { win[h] / total[h] } else { 0.0 }).collect();
-        (ev, eq)
+        let root = v.iter().zip(&self.game.hands[t].weight).map(|(v, w)| v * w).sum::<f64>() / self.game.compatible_pairs;
+        (ev, eq, root)
     }
 }
 
