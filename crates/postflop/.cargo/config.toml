@@ -1,0 +1,5 @@
+# WASM SIMD (QA P4-1 perf F-1 option 2): LLVM auto-vectorises the per-hand loops, about 7-9 % faster CFR with bitwise
+# identical output. Needs Chrome 91+, Firefox 89+, Safari 16.4+. Kept here (not in RUSTFLAGS) so `scripts/build-wasm.sh`,
+# CI's freshness check and a local `cargo build` all produce the same committed bytes.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

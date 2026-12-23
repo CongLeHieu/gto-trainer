@@ -3,22 +3,22 @@ import { readFileSync } from 'node:fs';
 import { it } from 'vitest';
 import { parseCards } from '../../src/lib/cards';
 import { HAND_BY_LABEL, parseRange } from '../../src/lib/hands';
-import { actionFrequencies, classesToCombos, classMix, PostflopEngine, reachAlong, RiverConfig, solveRiver } from '../../src/lib/postflop/postflop';
+import { actionFrequencies, classesToCombos, classMix, PostflopEngine, reachAlong, PostflopConfig, solvePostflop } from '../../src/lib/postflop/postflop';
 
 const engine = new PostflopEngine(new WebAssembly.Module(readFileSync(new URL('../../src/lib/postflop/solver.wasm', import.meta.url))));
 const cls = (l: string[]) => { const r = new Array(169).fill(0); for (const x of l) r[HAND_BY_LABEL.get(x)!.index] = 1; return r; };
 const log = (...a: unknown[]) => console.log('[probe]', ...a);
-const acts = (sol: ReturnType<typeof solveRiver>, n: number) => { const nd = sol.nodes[n]; return nd.type === 'decision' ? nd.actions.map((a) => `${a.kind}:${+a.to.toFixed(3)}`) : nd.type; };
+const acts = (sol: ReturnType<typeof solvePostflop>, n: number) => { const nd = sol.nodes[n]; return nd.type === 'decision' ? nd.actions.map((a) => `${a.kind}:${+a.to.toFixed(3)}`) : nd.type; };
 
 it('default lab spot', () => {
-  const cfg: RiverConfig = {
+  const cfg: PostflopConfig = {
     pot: 12, stack: 18, board: parseCards('Ks 8h 5d 2c 7s'),
     betSizes: [[0.33, 0.75], [0.33, 0.75, 1.5]], raiseSizes: [[1], [1]], allinThreshold: 0.1, maxRaises: 2,
     ranges: [classesToCombos(parseRange('K9s-K5s, KTo-K9o, 88-77, 55, A8s, A5s, Q8s, J8s, T8s, 98s, 87s, 76s, 65s, 64s, 43s, QJs, JTs, T9s, 99, 66')),
       classesToCombos(parseRange('AA, KK, AKs, AKo, KQs, KQo, KJs, KJo, KTs, K8s, 88, 77, 55, A8s, A5s, 98s, 64s, 43s, QJs, JTs, T9s, Q9s, J9s, 96s, 86s'))],
   };
   const t0 = Date.now();
-  const sol = solveRiver(engine, cfg, { maxIterations: 2000, targetExploitability: 0.1, step: 25 });
+  const sol = solvePostflop(engine, cfg, { maxIterations: 2000, targetExploitability: 0.1, step: 25 });
   log('default: iters', sol.iterations, 'expl', sol.exploitability.toFixed(3), 'ev', sol.ev.map((x) => x.toFixed(3)), 'ms', Date.now() - t0, 'nodes', sol.nodes.length, 'hands', sol.hands[0].length, sol.hands[1].length);
   log('root actions', acts(sol, 0));
   const r = reachAlong(sol, [0]);
@@ -39,9 +39,9 @@ it('default lab spot', () => {
 });
 
 it('half-pot polarised game: bluff 1/3 of value, call 2/3', () => {
-  const cfg: RiverConfig = { pot: 10, stack: 5, board: parseCards('2c 7d 9h Ks 3c'), betSizes: [[0.5], [0.5]], raiseSizes: [[], []], allinThreshold: 0, maxRaises: 0, addAllin: true,
+  const cfg: PostflopConfig = { pot: 10, stack: 5, board: parseCards('2c 7d 9h Ks 3c'), betSizes: [[0.5], [0.5]], raiseSizes: [[], []], allinThreshold: 0, maxRaises: 0, addAllin: true,
     ranges: [classesToCombos(cls(['QQ'])), classesToCombos(cls(['KK', 'JTo', 'JTs']))] };
-  const sol = solveRiver(engine, cfg, { maxIterations: 5000, targetExploitability: 0.01 });
+  const sol = solvePostflop(engine, cfg, { maxIterations: 5000, targetExploitability: 0.01 });
   const ip = (sol.nodes[0] as any).actions[0].child; const n = sol.nodes[ip] as any; const nh = sol.hands[1].length;
   let kk = 0, jt = 0; sol.hands[1].forEach((h, i) => { const b = n.strategy[nh + i]; if (h.cards[0] >> 2 === 11) kk += b; else jt += b; });
   const face = n.actions[1].child; const r = reachAlong(sol, [0, ip, face]);
@@ -50,16 +50,16 @@ it('half-pot polarised game: bluff 1/3 of value, call 2/3', () => {
 });
 
 it('board plays: every hand ties', () => {
-  const cfg: RiverConfig = { pot: 10, stack: 50, board: parseCards('Ah Kh Qh Jh Th'), betSizes: [[0.5], [0.5]], raiseSizes: [[1], [1]], allinThreshold: 0.1, maxRaises: 2,
+  const cfg: PostflopConfig = { pot: 10, stack: 50, board: parseCards('Ah Kh Qh Jh Th'), betSizes: [[0.5], [0.5]], raiseSizes: [[1], [1]], allinThreshold: 0.1, maxRaises: 2,
     ranges: [classesToCombos(cls(['22', '33', 'AKo'])), classesToCombos(cls(['44', '72o']))] };
-  const sol = solveRiver(engine, cfg, { maxIterations: 200, targetExploitability: 0.001 });
+  const sol = solvePostflop(engine, cfg, { maxIterations: 200, targetExploitability: 0.001 });
   log('tie board: ev', sol.ev, 'expl', sol.exploitability, 'equity sample', sol.hands[0][0].equity, 'hand ev', sol.hands[0][0].ev);
 });
 
 it('tree: all-in always added, min-raise legality, raise cap', () => {
-  const base: RiverConfig = { pot: 10, stack: 100, board: parseCards('2c 7d 9h Ks 3c'), betSizes: [[0.33], [1]], raiseSizes: [[0.1], [0.1]], allinThreshold: 0.1, maxRaises: 1,
+  const base: PostflopConfig = { pot: 10, stack: 100, board: parseCards('2c 7d 9h Ks 3c'), betSizes: [[0.33], [1]], raiseSizes: [[0.1], [0.1]], allinThreshold: 0.1, maxRaises: 1,
     ranges: [classesToCombos(cls(['QQ', 'AA'])), classesToCombos(cls(['KK', 'JTo']))] };
-  const sol = solveRiver(engine, base, { maxIterations: 1 });
+  const sol = solvePostflop(engine, base, { maxIterations: 1 });
   log('root (OOP bet 33% only)', acts(sol, 0));
   const ip = (sol.nodes[0] as any).actions[0].child; log('IP after check (bet 100%)', acts(sol, ip));
   const face = (sol.nodes[ip] as any).actions[1].child; log('OOP facing 10 bet, raise 10% of pot-after-call', acts(sol, face));

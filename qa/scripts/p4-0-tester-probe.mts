@@ -2,13 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { parseCards } from '../../src/lib/cards';
 import { HAND_BY_LABEL } from '../../src/lib/hands';
-import { classesToCombos, NUM_COMBOS, PostflopEngine, RiverConfig, solveRiver, comboIndex } from '../../src/lib/postflop/postflop';
+import { classesToCombos, NUM_COMBOS, PostflopEngine, PostflopConfig, solvePostflop, comboIndex } from '../../src/lib/postflop/postflop';
 const engine = new PostflopEngine(new WebAssembly.Module(readFileSync(new URL('../../src/lib/postflop/solver.wasm', import.meta.url))));
 const cls = (l: string[]) => { const r = new Array(169).fill(0); for (const x of l) r[HAND_BY_LABEL.get(x)!.index] = 1; return r; };
-const base: RiverConfig = { pot: 10, stack: 10, board: parseCards('2c 7d 9h Ks 3c'), betSizes: [[1], [1]], raiseSizes: [[], []], allinThreshold: 0, maxRaises: 0, addAllin: true,
+const base: PostflopConfig = { pot: 10, stack: 10, board: parseCards('2c 7d 9h Ks 3c'), betSizes: [[1], [1]], raiseSizes: [[], []], allinThreshold: 0, maxRaises: 0, addAllin: true,
   ranges: [classesToCombos(cls(['QQ', 'AA'])), classesToCombos(cls(['KK', 'JTs']))] };
-const show = (name: string, c: Partial<RiverConfig>) => {
-  try { const s = solveRiver(engine, { ...base, ...c }, { maxIterations: 200 });
+const show = (name: string, c: Partial<PostflopConfig>) => {
+  try { const s = solvePostflop(engine, { ...base, ...c }, { maxIterations: 200 });
     console.log(name, 'nodes', s.nodes.length, s.nodes.map((n) => n.type === 'decision' ? `D${n.player}[${n.actions.map((a) => a.kind + a.to).join(',')}]` : n.type).join(' '), 'ev', s.ev.map((x) => x.toFixed(3)), 'expl', s.exploitability.toFixed(4));
   } catch (e) { console.log(name, 'ERR', (e as Error).message, (e as Error).constructor.name); }
 };
@@ -42,6 +42,6 @@ const one = new Float64Array(NUM_COMBOS); one[comboIndex(48, 44)] = 1;
 show('sameCombo', { ranges: [one, one] });
 show('half', { ranges: [Float64Array.from(base.ranges[0], (x) => x * 0.5), base.ranges[1]] });
 show('over1', { ranges: [Float64Array.from(base.ranges[0], (x) => x * 3), base.ranges[1]] });
-const s = engine.createRiver(base); try { s.run(0); console.log('run0 expl', s.exploitability(), s.result().iterations); } finally { s.dispose(); }
-let calls = 0; const r = solveRiver(engine, base, { maxIterations: 100, step: 0, targetExploitability: -1, onProgress: () => (++calls < 20 ? undefined : false) });
+const s = engine.create(base); try { s.run(0); console.log('run0 expl', s.exploitability(), s.result().iterations); } finally { s.dispose(); }
+let calls = 0; const r = solvePostflop(engine, base, { maxIterations: 100, step: 0, targetExploitability: -1, onProgress: () => (++calls < 20 ? undefined : false) });
 console.log('step0 calls', calls, 'iterations', r.iterations);

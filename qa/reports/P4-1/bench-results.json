@@ -1,0 +1,1945 @@
+[
+  {
+    "id": "bundle.Card.js.raw",
+    "value": 0.1748046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.Card.js.gzip",
+    "value": 0.1640625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.DrillFeedback.js.raw",
+    "value": 5.2666015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.DrillFeedback.js.gzip",
+    "value": 2.5009765625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.DrillRun.js.raw",
+    "value": 16.2568359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.DrillRun.js.gzip",
+    "value": 7.041015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.DrillTab.js.raw",
+    "value": 30.1318359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.DrillTab.js.gzip",
+    "value": 11.1943359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.DrillTable.js.raw",
+    "value": 3.435546875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.DrillTable.js.gzip",
+    "value": 1.7294921875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.Glossary.css.raw",
+    "value": 0.662109375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.Glossary.css.gzip",
+    "value": 0.3564453125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.Glossary.js.raw",
+    "value": 10.2353515625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.Glossary.js.gzip",
+    "value": 4.486328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.HandsTab.js.raw",
+    "value": 24.890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.HandsTab.js.gzip",
+    "value": 9.8056640625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.IcmTab.js.raw",
+    "value": 15.8984375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.IcmTab.js.gzip",
+    "value": 6.01953125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.LabPage.js.raw",
+    "value": 13.6787109375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.LabPage.js.gzip",
+    "value": 5.4384765625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.LabPage.css.raw",
+    "value": 1.4951171875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.LabPage.css.gzip",
+    "value": 0.673828125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.NashChart.js.raw",
+    "value": 10.2294921875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.NashChart.js.gzip",
+    "value": 4.490234375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.NashChart.css.raw",
+    "value": 0.6201171875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.NashChart.css.gzip",
+    "value": 0.3896484375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.PreflopStudy.js.raw",
+    "value": 20.7373046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.PreflopStudy.js.gzip",
+    "value": 7.7900390625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.PreflopStudy.css.raw",
+    "value": 3.291015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.PreflopStudy.css.gzip",
+    "value": 1.19140625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.RangeImport.js.raw",
+    "value": 16.0361328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.RangeImport.js.gzip",
+    "value": 6.21484375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.SessionReport.js.raw",
+    "value": 10.966796875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.SessionReport.js.gzip",
+    "value": 4.7197265625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.SolverTab.js.raw",
+    "value": 15.4462890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.SolverTab.js.gzip",
+    "value": 5.873046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.SolverTab.css.raw",
+    "value": 0.1845703125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.SolverTab.css.gzip",
+    "value": 0.158203125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.StudyTab.js.raw",
+    "value": 25.1865234375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.StudyTab.js.gzip",
+    "value": 8.8662109375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.TournamentSettingsDrawer.js.raw",
+    "value": 11.35546875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.TournamentSettingsDrawer.js.gzip",
+    "value": 3.900390625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.chartWorker.js.raw",
+    "value": 22.5927734375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.chartWorker.js.gzip",
+    "value": 9.7861328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.chips.js.raw",
+    "value": 2.837890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.chips.js.gzip",
+    "value": 1.36328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.display.js.raw",
+    "value": 0.28125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.display.js.gzip",
+    "value": 0.24609375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drill.js.raw",
+    "value": 11.806640625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drill.js.gzip",
+    "value": 5.5,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillField.js.raw",
+    "value": 1.8212890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillField.js.gzip",
+    "value": 1.029296875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillSatellite.js.raw",
+    "value": 2.5263671875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillSatellite.js.gzip",
+    "value": 1.34765625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillTable.css.raw",
+    "value": 0.158203125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillTable.css.gzip",
+    "value": 0.1337890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillTable.js.raw",
+    "value": 1.8955078125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillTable.js.gzip",
+    "value": 1.0517578125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillTableSpot.js.raw",
+    "value": 0.740234375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillTableSpot.js.gzip",
+    "value": 0.453125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillTimebank.js.raw",
+    "value": 2.380859375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.drillTimebank.js.gzip",
+    "value": 1.3427734375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-matrix.js.raw",
+    "value": 83.2890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-matrix.js.gzip",
+    "value": 37.1728515625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-ties.js.raw",
+    "value": 50.830078125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.equity-ties.js.gzip",
+    "value": 19.9501953125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.js.raw",
+    "value": 12.18359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.js.gzip",
+    "value": 5.541015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.2.js.raw",
+    "value": 3.35546875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icm.2.js.gzip",
+    "value": 1.6669921875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icmPool.js.raw",
+    "value": 3.365234375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icmPool.js.gzip",
+    "value": 1.80859375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icmWorker.js.raw",
+    "value": 9.552734375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.icmWorker.js.gzip",
+    "value": 4.42578125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.js.raw",
+    "value": 193.232421875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.js.gzip",
+    "value": 64.798828125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.css.raw",
+    "value": 42.1083984375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.css.gzip",
+    "value": 13.5107421875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-bb-1.js.raw",
+    "value": 0.8837890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-bb-1.js.gzip",
+    "value": 0.5361328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-classic-0.1.js.raw",
+    "value": 0.9736328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-classic-0.1.js.gzip",
+    "value": 0.6083984375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-classic-0.125.js.raw",
+    "value": 0.9677734375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-classic-0.125.js.gzip",
+    "value": 0.6015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-none-0.js.raw",
+    "value": 0.9365234375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-2-none-0.js.gzip",
+    "value": 0.6005859375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-bb-1.js.raw",
+    "value": 5.85546875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-bb-1.js.gzip",
+    "value": 2.541015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-classic-0.125.js.raw",
+    "value": 6.03515625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-classic-0.125.js.gzip",
+    "value": 2.658203125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-none-0.js.raw",
+    "value": 6.359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-6-none-0.js.gzip",
+    "value": 2.6318359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-bb-1.js.raw",
+    "value": 7.7529296875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-bb-1.js.gzip",
+    "value": 3.1171875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-classic-0.125.js.raw",
+    "value": 7.875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-classic-0.125.js.gzip",
+    "value": 3.1689453125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-none-0.js.raw",
+    "value": 8.4248046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-7-none-0.js.gzip",
+    "value": 3.212890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-bb-1.js.raw",
+    "value": 9.9326171875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-bb-1.js.gzip",
+    "value": 3.720703125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-classic-0.125.js.raw",
+    "value": 9.896484375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-classic-0.125.js.gzip",
+    "value": 3.755859375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-none-0.js.raw",
+    "value": 10.68359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-8-none-0.js.gzip",
+    "value": 3.748046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-bb-1.js.raw",
+    "value": 12.2666015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-bb-1.js.gzip",
+    "value": 4.318359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-classic-0.125.js.raw",
+    "value": 12.3076171875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-classic-0.125.js.gzip",
+    "value": 4.41796875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-none-0.js.raw",
+    "value": 13.1884765625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.nash-9-none-0.js.gzip",
+    "value": 4.2919921875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.num.js.raw",
+    "value": 0.1982421875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.num.js.gzip",
+    "value": 0.1591796875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-latin-700-normal.woff2.raw",
+    "value": 11.421875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-latin-700-normal.woff2.gzip",
+    "value": 11.4228515625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-latin-700-normal.woff.raw",
+    "value": 14.55078125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-latin-700-normal.woff.gzip",
+    "value": 14.490234375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-latin-ext-700-normal.woff.raw",
+    "value": 9.25,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-latin-ext-700-normal.woff.gzip",
+    "value": 9.2392578125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-latin-ext-700-normal.woff2.raw",
+    "value": 7.14453125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-latin-ext-700-normal.woff2.gzip",
+    "value": 7.1669921875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-vietnamese-700-normal.woff.raw",
+    "value": 4.375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.phudu-vietnamese-700-normal.woff.gzip",
+    "value": 4.3427734375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.pkoRatio.js.raw",
+    "value": 0.7666015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.pkoRatio.js.gzip",
+    "value": 0.5439453125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.postflopWorker.js.raw",
+    "value": 5.0498046875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.postflopWorker.js.gzip",
+    "value": 2.349609375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.preflopIcm.js.raw",
+    "value": 1.30078125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.preflopIcm.js.gzip",
+    "value": 0.78125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.preflopService.js.raw",
+    "value": 33.1416015625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.preflopService.js.gzip",
+    "value": 13.6875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.preflopStudy.js.raw",
+    "value": 13.859375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.preflopStudy.js.gzip",
+    "value": 6.1259765625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.pushfoldMulti.js.raw",
+    "value": 13.265625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.pushfoldMulti.js.gzip",
+    "value": 5.9580078125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.pushfoldMulti.2.js.raw",
+    "value": 5.361328125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.pushfoldMulti.2.js.gzip",
+    "value": 2.5341796875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.shippedCharts.js.raw",
+    "value": 6.83203125,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.shippedCharts.js.gzip",
+    "value": 2.712890625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.solver.wasm.raw",
+    "value": 76.0419921875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.solver.wasm.gzip",
+    "value": 30.296875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.study.js.raw",
+    "value": 8.2900390625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.study.js.gzip",
+    "value": 4.0263671875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.study.2.js.raw",
+    "value": 4.18359375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.study.2.js.gzip",
+    "value": 2.037109375,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.worker.js.raw",
+    "value": 9.28515625,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.worker.js.gzip",
+    "value": 4.3388671875,
+    "unit": "KB",
+    "better": "lower"
+  },
+  {
+    "id": "bundle.index.js.prod.raw",
+    "value": 200.3291015625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "build with dummy VITE_SUPABASE_* (what Vercel ships)"
+  },
+  {
+    "id": "bundle.index.js.prod.gzip",
+    "value": 67.01171875,
+    "unit": "KB",
+    "better": "lower",
+    "note": "build with dummy VITE_SUPABASE_* (what Vercel ships)"
+  },
+  {
+    "id": "bundle.supabaseClient.js.prod.raw",
+    "value": 227.2705078125,
+    "unit": "KB",
+    "better": "lower",
+    "note": "build with dummy VITE_SUPABASE_* (what Vercel ships)"
+  },
+  {
+    "id": "bundle.supabaseClient.js.prod.gzip",
+    "value": 59.41015625,
+    "unit": "KB",
+    "better": "lower",
+    "note": "build with dummy VITE_SUPABASE_* (what Vercel ships)"
+  },
+  {
+    "id": "preflop.grid.prefetch.max.gzip",
+    "value": 61.7685546875,
+    "unit": "KB",
+    "better": "lower",
+    "note": "worst family prefetch (6 stacks), gzip -9; 27 families"
+  },
+  {
+    "id": "preflop.grid.file.max.gzip",
+    "value": 11.7861328125,
+    "unit": "KB",
+    "better": "lower",
+    "note": "largest shipped grid file, gzip -9"
+  },
+  {
+    "id": "preflop.grid.total.gzip",
+    "value": 964.5419921875,
+    "unit": "KB",
+    "better": "lower",
+    "note": "all 189 files, gzip -9 (CDN storage)"
+  },
+  {
+    "id": "preflop.grid.total.raw",
+    "value": 3892.9287109375,
+    "unit": "KB",
+    "better": "lower",
+    "note": "all 189 files raw (repo footprint per generation)"
+  },
+  {
+    "id": "app.firstLoad.tti",
+    "value": 112.10000000009313,
+    "unit": "ms",
+    "better": "lower",
+    "note": "nav start → header rendered"
+  },
+  {
+    "id": "app.firstLoad.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Trainer.tti",
+    "value": 43.10000000009313,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Trainer.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Ranges.tti",
+    "value": 46.5,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Ranges.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.Equity.tti",
+    "value": 30.800000000046566,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.Equity.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.PushFoldSolver.tti",
+    "value": 25.399999999906868,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.PushFoldSolver.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.tab.ICM.tti",
+    "value": 30.800000000046566,
+    "unit": "ms",
+    "better": "lower",
+    "note": "click → content"
+  },
+  {
+    "id": "app.tab.ICM.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.worker.startup",
+    "value": 9.600000000093132,
+    "unit": "ms",
+    "better": "lower",
+    "note": "new Worker → first reply"
+  },
+  {
+    "id": "app.pushfold.coldSolve",
+    "value": 839.0999999998603,
+    "unit": "ms",
+    "better": "lower",
+    "note": "HU 10bb, incl. matrix chunk"
+  },
+  {
+    "id": "app.pushfoldMulti.coldSolve",
+    "value": 828.3000000000466,
+    "unit": "ms",
+    "better": "lower",
+    "note": "8-max PKO 10bb, incl. pushfoldMulti chunk"
+  },
+  {
+    "id": "app.pushfoldMulti.icm100k.sliderTbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "ICM mode, 100k field: 10 slider ticks"
+  },
+  {
+    "id": "app.pushfoldMulti.icm100k.solve",
+    "value": 318,
+    "unit": "ms",
+    "better": "lower",
+    "note": "ICM, 100k field top20, uniform stacks, warm matrix"
+  },
+  {
+    "id": "app.tab.Study.tti",
+    "value": 36,
+    "unit": "ms",
+    "better": "lower",
+    "note": "StudyTab chunk cold → tab content"
+  },
+  {
+    "id": "app.study.firstSolve",
+    "value": 835.3999999999069,
+    "unit": "ms",
+    "better": "lower",
+    "note": "tab click → first grid: default spot (8-max PKO, chipEV 10bb, BTN open), study chunk cold in the worker"
+  },
+  {
+    "id": "app.study.firstSolve.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.study.compareIcm",
+    "value": 1852,
+    "unit": "ms",
+    "better": "lower",
+    "note": "chipEV ↔ ICM: chipEV cached + one ICM solve (mid stage) → diff grid"
+  },
+  {
+    "id": "app.study.compareIcm.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.study.preflop.first",
+    "value": 262.19999999995343,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Preflop switch → 169-cell grid: BTN RFI 25bb from the shipped grid (file not cached), PreflopStudy + worker preflop chunks cold, matrix warm"
+  },
+  {
+    "id": "app.study.preflop.first.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.study.preflop.switchHero",
+    "value": 33.10000000009313,
+    "unit": "ms",
+    "better": "lower",
+    "note": "BB → SB vs the same BTN open (cached sub-game, no solve) → title rendered"
+  },
+  {
+    "id": "app.study.preflop.switchStack",
+    "value": 81.80000000004657,
+    "unit": "ms",
+    "better": "lower",
+    "note": "BTN RFI 25 → 40bb after 1 s idle (file prefetched): decode + evaluate in the worker → title rendered"
+  },
+  {
+    "id": "app.study.preflop.offGrid",
+    "value": 414.39999999990687,
+    "unit": "ms",
+    "better": "lower",
+    "note": "\"Giải 27bb\", BTN RFI 8-max BB ante: on-demand solve (1a path) → title rendered"
+  },
+  {
+    "id": "app.drill.firstSpot",
+    "value": 848,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Bắt đầu drill → first spot: default Cấp 1 since DRILL-1 = mid stage ICM, BTN / SB opens, field stacks (generate + solve + report in the worker, ICM payoff pool)"
+  },
+  {
+    "id": "app.drill.firstSpot.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.drill.next",
+    "value": 15.199999999953434,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Space → next spot after 3 s on the feedback (pre-solved while answering)"
+  },
+  {
+    "id": "app.drill.report.open",
+    "value": 85.80000000004657,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Báo cáo phiên click → report rendered (SessionReport chunk cold), 1 decision"
+  },
+  {
+    "id": "app.drill.timer.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Cấp 4: total blocking time over 3 s of a 10 s timebank countdown"
+  },
+  {
+    "id": "app.drill.timer.outsideMutations",
+    "value": 0,
+    "unit": "count",
+    "better": "lower",
+    "note": "DOM mutations outside the timer bar during 3 s of countdown (ticks re-render only the bar)"
+  },
+  {
+    "id": "app.drill.next.icm",
+    "value": 22.9000000001397,
+    "unit": "ms",
+    "better": "lower",
+    "note": "9-max ICM PKO bubble: worst Space → next of 4 hands, 3 s on each feedback (3 hands per solve + pre-solve)"
+  },
+  {
+    "id": "app.drill.table.first",
+    "value": 313.5,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Bàn của tôi U-1 (FT 8-max ICM PKO, hero BB): Bắt đầu / Áp dụng → first hand"
+  },
+  {
+    "id": "app.drill.table.next",
+    "value": 15.599999999860302,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Bàn của tôi U-1: worst Space → next of 3 hands after 3 s on the feedback (cached game)"
+  },
+  {
+    "id": "app.drill.satellite.first",
+    "value": 770.9000000001397,
+    "unit": "ms",
+    "better": "lower",
+    "note": "satellite 100 players, bubble, custom ICM, Bàn ngẫu nhiên: Bắt đầu drill → first spot (cold solve); informational"
+  },
+  {
+    "id": "app.drill.satellite.next",
+    "value": 21.300000000046566,
+    "unit": "ms",
+    "better": "lower",
+    "note": "same: worst Space → next of 6 hands, 3 s on each feedback (B-58 perf F-7)"
+  },
+  {
+    "id": "host.loadavg.app",
+    "value": 1.75,
+    "unit": "load",
+    "better": "lower",
+    "note": "1-min load average at each run start, median of 5 (min 1.06, max 3.06); informational"
+  },
+  {
+    "id": "app.ranges.import.open",
+    "value": 72.5,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Ranges: \"Nạp từ Preflop 15–60bb\" → form ready (RangeImport + preflopStudy + shippedCharts chunks cold)"
+  },
+  {
+    "id": "app.ranges.import.preflop",
+    "value": 225,
+    "unit": "ms",
+    "better": "lower",
+    "note": "\"Nạp vào lưới\" → caption: BTN RFI 40bb 8-max from the shipped grid file (no solve), cold worker + preflop chunk + matrix"
+  },
+  {
+    "id": "app.ranges.import.preflop.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.ranges.import.nash",
+    "value": 63.89999999990687,
+    "unit": "ms",
+    "better": "lower",
+    "note": "\"Nạp vào lưới\" (Nash form, empty grid) → caption: BTN shove 20bb, nash-8-bb-1 chunk cold, no worker request"
+  },
+  {
+    "id": "app.ranges.import.nash.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.nashChart.open",
+    "value": 69,
+    "unit": "ms",
+    "better": "lower",
+    "note": "8-max BB ante shipped chart, NashChart + nash-8-bb-1 chunks cold → 169 cells"
+  },
+  {
+    "id": "app.nashChart.open.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.nashChart.switch",
+    "value": 47.89999999990687,
+    "unit": "ms",
+    "better": "lower",
+    "note": "opener button click → grid re-rendered (median of 7)"
+  },
+  {
+    "id": "app.nashChart.switch.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "7 opener switches"
+  },
+  {
+    "id": "app.nashChart.hover.max",
+    "value": 7.5,
+    "unit": "ms",
+    "better": "lower",
+    "note": "worst of 169 hovers, event → re-render committed"
+  },
+  {
+    "id": "app.nashChart.hover.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "hover sweep over 169 cells"
+  },
+  {
+    "id": "app.nashChart.onDemand.6max",
+    "value": 5370.300000000047,
+    "unit": "ms",
+    "better": "lower",
+    "note": "6-max BB ante 0.5bb (not shipped), 39 solves in the chart worker pool (cold workers)"
+  },
+  {
+    "id": "app.nashChart.onDemand.6max.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.settings.drawerOpen",
+    "value": 39.4000000001397,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.settings.type100k.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower",
+    "note": "6 keystrokes, top20"
+  },
+  {
+    "id": "app.settings.storage100k",
+    "value": 0.41796875,
+    "unit": "KB",
+    "better": "lower",
+    "note": "localStorage value"
+  },
+  {
+    "id": "app.firstLoad.tti.saved100k",
+    "value": 73.89999999990687,
+    "unit": "ms",
+    "better": "lower",
+    "note": "reload with 100k-field settings saved"
+  },
+  {
+    "id": "app.icm.result.field100k",
+    "value": 128,
+    "unit": "ms",
+    "better": "lower",
+    "note": "ICM tab click → bubble-factor heatmap, 100k field top20 (cold worker)"
+  },
+  {
+    "id": "app.icm.result.field100k.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.term.firstOpen",
+    "value": 71.4000000001397,
+    "unit": "ms",
+    "better": "lower",
+    "note": "B-66: first <Term> click → definition popover, Glossary chunk (JS + CSS) cold (idle prefetch disabled)"
+  },
+  {
+    "id": "app.term.firstOpen.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.term.open.cached",
+    "value": 14.600000000093132,
+    "unit": "ms",
+    "better": "lower",
+    "note": "B-66: same term again, chunk cached: click event → popover committed → next frame, measured in the page (spec ≤ 50 ms event → visible)"
+  },
+  {
+    "id": "app.glossary.open",
+    "value": 60.699999999953434,
+    "unit": "ms",
+    "better": "lower",
+    "note": "B-66: header \"?\" → Thuật ngữ dialog h2, Glossary chunk cold (fresh context, idle prefetch disabled)"
+  },
+  {
+    "id": "app.glossary.open.tbt",
+    "value": 0,
+    "unit": "ms",
+    "better": "lower"
+  },
+  {
+    "id": "app.drill.next.icm.1s.p90",
+    "value": 48.300000000046566,
+    "unit": "ms",
+    "better": "lower",
+    "note": "U-9: Tự chọn, bubble, ICM, open + call, 8-max, 1,000 runners, random stacks 5–20bb; answer 1 s after the hand shows, Space at once; p90 of 24 waits"
+  },
+  {
+    "id": "app.drill.next.icm.1s.max",
+    "value": 66.70000000018626,
+    "unit": "ms",
+    "better": "lower",
+    "note": "same: worst of the 24 waits"
+  },
+  {
+    "id": "app.drill.next.field.1s.p90",
+    "value": 20.800000000046566,
+    "unit": "ms",
+    "better": "lower",
+    "note": "same config with Stack thực tế (field stacks)"
+  },
+  {
+    "id": "app.drill.next.mid.1s.p90",
+    "value": 31.800000000046566,
+    "unit": "ms",
+    "better": "lower",
+    "note": "default Cấp 1 (mid, BTN / SB opens, 2 nodes per solve), 1 s cadence"
+  },
+  {
+    "id": "app.drill.satellite.next.1s.p90",
+    "value": 18.299999999813735,
+    "unit": "ms",
+    "better": "lower",
+    "note": "satellite 100 players bubble, custom ICM, 1 s cadence (B-83)"
+  },
+  {
+    "id": "app.drill.satellite.next.1s.max",
+    "value": 31.300000000046566,
+    "unit": "ms",
+    "better": "lower",
+    "note": "same: worst of the 5 × 24 waits; informational"
+  },
+  {
+    "id": "app.drill.firstSpot.bubble",
+    "value": 1689.7999999998137,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Bắt đầu drill → first hand, U-9 config, median of 5 fresh contexts (DRILL-2 F-8)"
+  },
+  {
+    "id": "app.drill.firstSpot.bubble.p90",
+    "value": 1734.3999999999069,
+    "unit": "ms",
+    "better": "lower",
+    "note": "same: p90 of the 5 samples (= the worst); informational"
+  },
+  {
+    "id": "app.drill.redeal.cancel",
+    "value": 789.5,
+    "unit": "ms",
+    "better": "lower",
+    "note": "U-9 bubble: first hand shown, 500 ms later Chia lại (pre-solve in its ICM table phase) → next hand; median of 5 fresh contexts"
+  },
+  {
+    "id": "app.worker.constructs.redeal",
+    "value": 0,
+    "unit": "count",
+    "better": "lower",
+    "note": "new Worker() on the page across 3 Chia lại + 1 Huỷ + Thử lại, worst of Cấp 1 / U-9 bubble"
+  },
+  {
+    "id": "app.drill.table.rotate.r1.p90",
+    "value": 21.399999999906868,
+    "unit": "ms",
+    "better": "lower",
+    "note": "Bàn của tôi Xoay, 8-max ICM bubble 1,000 runners, 1 s cadence: rotation 1 (cold); informational"
+  },
+  {
+    "id": "app.drill.table.rotate.r2.p90",
+    "value": 27.199999999953434,
+    "unit": "ms",
+    "better": "lower",
+    "note": "same: rotation 2 (each game solved in full once more); informational"
+  },
+  {
+    "id": "app.drill.table.rotate.p90",
+    "value": 17.699999999953434,
+    "unit": "ms",
+    "better": "lower",
+    "note": "same: rotation 3 (every position from the cache)"
+  },
+  {
+    "id": "app.drill.table.rotate.redeal",
+    "value": 47.5999999998603,
+    "unit": "ms",
+    "better": "lower",
+    "note": "same table after 3 rotations: Chia lại → first hand, median of 3"
+  },
+  {
+    "id": "postflop.river.labDefault",
+    "value": 22.715835000000027,
+    "unit": "ms",
+    "better": "lower",
+    "note": "150 it to 0.074% pot; 33 nodes, 3216 entries; cfr 0.10 ms/it"
+  },
+  {
+    "id": "postflop.river.labDefault.wasmMemory",
+    "value": 1.25,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s1.r0",
+    "value": 8.634308999999973,
+    "unit": "ms",
+    "better": "lower",
+    "note": "150 it to 0.066% pot; 15 nodes, 1407 entries; cfr 0.05 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s1.r0.wasmMemory",
+    "value": 1.1875,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s1.r1",
+    "value": 17.62149899999997,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 it to 0.079% pot; 27 nodes, 2613 entries; cfr 0.09 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s1.r1.wasmMemory",
+    "value": 1.25,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s1.r2",
+    "value": 21.102066000000036,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 it to 0.088% pot; 33 nodes, 3216 entries; cfr 0.10 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s1.r2.wasmMemory",
+    "value": 1.25,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s1.r3",
+    "value": 21.793318,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 it to 0.088% pot; 33 nodes, 3216 entries; cfr 0.10 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s1.r3.wasmMemory",
+    "value": 1.25,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s2.r0",
+    "value": 11.075928000000033,
+    "unit": "ms",
+    "better": "lower",
+    "note": "150 it to 0.096% pot; 21 nodes, 2010 entries; cfr 0.06 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s2.r0.wasmMemory",
+    "value": 1.1875,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s2.r1",
+    "value": 30.00378599999999,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 it to 0.099% pot; 45 nodes, 4422 entries; cfr 0.15 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s2.r1.wasmMemory",
+    "value": 1.25,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s2.r2",
+    "value": 52.248756000000014,
+    "unit": "ms",
+    "better": "lower",
+    "note": "225 it to 0.086% pot; 57 nodes, 5628 entries; cfr 0.18 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s2.r2.wasmMemory",
+    "value": 1.25,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s2.r3",
+    "value": 46.40157999999997,
+    "unit": "ms",
+    "better": "lower",
+    "note": "225 it to 0.086% pot; 57 nodes, 5628 entries; cfr 0.18 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s2.r3.wasmMemory",
+    "value": 1.25,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s3.r0",
+    "value": 16.487454999999954,
+    "unit": "ms",
+    "better": "lower",
+    "note": "175 it to 0.088% pot; 27 nodes, 2613 entries; cfr 0.09 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s3.r0.wasmMemory",
+    "value": 1.1875,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s3.r1",
+    "value": 44.78969799999993,
+    "unit": "ms",
+    "better": "lower",
+    "note": "225 it to 0.084% pot; 57 nodes, 5628 entries; cfr 0.18 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s3.r1.wasmMemory",
+    "value": 1.3125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s3.r2",
+    "value": 56.587212999999906,
+    "unit": "ms",
+    "better": "lower",
+    "note": "250 it to 0.096% pot; 69 nodes, 6834 entries; cfr 0.23 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s3.r2.wasmMemory",
+    "value": 1.3125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.narrow.s3.r3",
+    "value": 64.846182,
+    "unit": "ms",
+    "better": "lower",
+    "note": "250 it to 0.096% pot; 69 nodes, 6834 entries; cfr 0.22 ms/it"
+  },
+  {
+    "id": "postflop.river.narrow.s3.r3.wasmMemory",
+    "value": 1.3125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s1.r0",
+    "value": 29.000372999999968,
+    "unit": "ms",
+    "better": "lower",
+    "note": "125 it to 0.084% pot; 15 nodes, 7413 entries; cfr 0.22 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s1.r0.wasmMemory",
+    "value": 1.5,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s1.r1",
+    "value": 63.65788900000007,
+    "unit": "ms",
+    "better": "lower",
+    "note": "150 it to 0.094% pot; 27 nodes, 13767 entries; cfr 0.42 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s1.r1.wasmMemory",
+    "value": 1.5625,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s1.r2",
+    "value": 74.01236700000004,
+    "unit": "ms",
+    "better": "lower",
+    "note": "175 it to 0.081% pot; 33 nodes, 16944 entries; cfr 0.38 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s1.r2.wasmMemory",
+    "value": 1.8125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s1.r3",
+    "value": 70.48442599999998,
+    "unit": "ms",
+    "better": "lower",
+    "note": "175 it to 0.081% pot; 33 nodes, 16944 entries; cfr 0.38 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s1.r3.wasmMemory",
+    "value": 1.8125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s2.r0",
+    "value": 31.89546099999984,
+    "unit": "ms",
+    "better": "lower",
+    "note": "125 it to 0.097% pot; 21 nodes, 10590 entries; cfr 0.24 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s2.r0.wasmMemory",
+    "value": 1.5,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s2.r1",
+    "value": 97.45661300000006,
+    "unit": "ms",
+    "better": "lower",
+    "note": "175 it to 0.098% pot; 45 nodes, 23298 entries; cfr 0.53 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s2.r1.wasmMemory",
+    "value": 2,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s2.r2",
+    "value": 158.38804400000004,
+    "unit": "ms",
+    "better": "lower",
+    "note": "225 it to 0.094% pot; 57 nodes, 29652 entries; cfr 0.82 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s2.r2.wasmMemory",
+    "value": 2.0625,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s2.r3",
+    "value": 297.00549,
+    "unit": "ms",
+    "better": "lower",
+    "note": "225 it to 0.094% pot; 57 nodes, 29652 entries; cfr 0.93 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s2.r3.wasmMemory",
+    "value": 2.0625,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s3.r0",
+    "value": 66.98072100000013,
+    "unit": "ms",
+    "better": "lower",
+    "note": "125 it to 0.098% pot; 27 nodes, 13767 entries; cfr 0.65 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s3.r0.wasmMemory",
+    "value": 1.75,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s3.r1",
+    "value": 264.22433599999977,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 it to 0.093% pot; 57 nodes, 29652 entries; cfr 0.82 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s3.r1.wasmMemory",
+    "value": 2.25,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s3.r2",
+    "value": 205.31247200000007,
+    "unit": "ms",
+    "better": "lower",
+    "note": "225 it to 0.088% pot; 69 nodes, 36006 entries; cfr 0.81 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s3.r2.wasmMemory",
+    "value": 2.3125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s3.r3",
+    "value": 203.4573730000002,
+    "unit": "ms",
+    "better": "lower",
+    "note": "225 it to 0.088% pot; 69 nodes, 36006 entries; cfr 0.84 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s3.r3.wasmMemory",
+    "value": 2.3125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.river.wide.s3.r3.spr10",
+    "value": 488.2570109999997,
+    "unit": "ms",
+    "better": "lower",
+    "note": "300 it to 0.095% pot; 93 nodes, 48714 entries; cfr 1.30 ms/it"
+  },
+  {
+    "id": "postflop.river.wide.s3.r3.spr10.wasmMemory",
+    "value": 3.0625,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.turn.narrow.s1.r1.st30",
+    "value": 567.8993019999998,
+    "unit": "ms",
+    "better": "lower",
+    "note": "75 it to 0.224% pot; 2085 nodes, 182666 entries; cfr 7.29 ms/it"
+  },
+  {
+    "id": "postflop.turn.narrow.s1.r1.st30.wasmMemory",
+    "value": 3.5,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.turn.narrow.s1.r1.st60",
+    "value": 2136.88166,
+    "unit": "ms",
+    "better": "lower",
+    "note": "125 it to 0.259% pot; 4395 nodes, 414029 entries; cfr 12.99 ms/it"
+  },
+  {
+    "id": "postflop.turn.narrow.s1.r1.st60.wasmMemory",
+    "value": 6,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.turn.narrow.s2.r1.st30",
+    "value": 3172.2247500000003,
+    "unit": "ms",
+    "better": "lower",
+    "note": "100 it to 0.266% pot; 8247 nodes, 796499 entries; cfr 25.04 ms/it"
+  },
+  {
+    "id": "postflop.turn.narrow.s2.r1.st30.wasmMemory",
+    "value": 10.3125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.turn.narrow.s2.r1.st60",
+    "value": 7883.911903,
+    "unit": "ms",
+    "better": "lower",
+    "note": "175 it to 0.239% pot; 12285 nodes, 1208438 entries; cfr 41.67 ms/it"
+  },
+  {
+    "id": "postflop.turn.narrow.s2.r1.st60.wasmMemory",
+    "value": 13.4375,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.turn.wide.s1.r1.st30",
+    "value": 2744.6748890000017,
+    "unit": "ms",
+    "better": "lower",
+    "note": "75 it to 0.274% pot; 2085 nodes, 962274 entries; cfr 36.10 ms/it"
+  },
+  {
+    "id": "postflop.turn.wide.s1.r1.st30.wasmMemory",
+    "value": 9.8125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.turn.wide.s1.r1.st60",
+    "value": 10586.109168999996,
+    "unit": "ms",
+    "better": "lower",
+    "note": "150 it to 0.229% pot; 4395 nodes, 2181081 entries; cfr 66.87 ms/it"
+  },
+  {
+    "id": "postflop.turn.wide.s1.r1.st60.wasmMemory",
+    "value": 19.9375,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.turn.wide.s2.r1.st30",
+    "value": 17703.241724,
+    "unit": "ms",
+    "better": "lower",
+    "note": "125 it to 0.270% pot; 8247 nodes, 4195911 entries; cfr 133.80 ms/it"
+  },
+  {
+    "id": "postflop.turn.wide.s2.r1.st30.wasmMemory",
+    "value": 36.75,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.turn.wide.s2.r1.st60",
+    "value": 38788.887999000006,
+    "unit": "ms",
+    "better": "lower",
+    "note": "200 it to 0.263% pot; 12285 nodes, 6365982 entries; cfr 176.08 ms/it"
+  },
+  {
+    "id": "postflop.turn.wide.s2.r1.st60.wasmMemory",
+    "value": 53.25,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  },
+  {
+    "id": "postflop.turn.labDefault",
+    "value": 2028.1779150000075,
+    "unit": "ms",
+    "better": "lower",
+    "note": "100 it to 0.221% pot; 4011 nodes, 373901 entries; cfr 13.83 ms/it"
+  },
+  {
+    "id": "postflop.turn.labDefault.wasmMemory",
+    "value": 5.3125,
+    "unit": "MB",
+    "better": "lower",
+    "note": "WASM linear memory after solve + export (fresh instance)"
+  }
+]

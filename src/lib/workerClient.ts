@@ -2,8 +2,8 @@
 // { id, progress: [done, total] } meanwhile). Used by the interactive worker (compute.ts) and each chart worker of the
 // chart pool (chartPool.ts).
 
-/** Progress of a long request: `done` of `total` steps. */
-export type OnProgress = (done: number, total: number) => void;
+/** Progress of a long request: `done` of `total` steps; `info`: an optional extra figure some workers send. */
+export type OnProgress = (done: number, total: number, info?: number) => void;
 
 export interface RequestOptions {
   onProgress?: OnProgress;
@@ -23,7 +23,7 @@ export const CANCEL_GRACE_MS = 3000;
  * `cancelled`: the request stopped at a cancel point after a `cancel` message; `started`: a queued request starts running
  * (serial.ts cancellableQueue).
  */
-export interface WorkerReply<Res> { id: number; result?: Res; error?: string; progress?: [number, number]; cancelled?: true; started?: true }
+export interface WorkerReply<Res> { id: number; result?: Res; error?: string; progress?: [number, number] | [number, number, number]; cancelled?: true; started?: true }
 
 export const toError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
 
@@ -82,7 +82,7 @@ export function createWorkerClient<Req extends object, Res = unknown>(spawn: () 
       if (w !== worker) return;
       const { id, result, error, progress, cancelled, started } = e.data;
       if (started) { const p = pending.get(id); if (p) { p.started = true; if (p.cancelled) armGrace(id, p); } return; }
-      if (progress) { const p = pending.get(id); if (!p?.cancelled) p?.onProgress?.(progress[0], progress[1]); return; }
+      if (progress) { const p = pending.get(id); if (!p?.cancelled) p?.onProgress?.(progress[0], progress[1], progress[2]); return; }
       const p = take(id);
       if (!p) return;
       if (error !== undefined || cancelled) p.reject(new Error(error || 'không rõ nguyên nhân'));
