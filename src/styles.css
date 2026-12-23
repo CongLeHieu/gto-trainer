@@ -214,6 +214,15 @@ button.dr-play-call { background: var(--act-call); border-color: var(--act-call)
 .dr-spot button.dr-chosen.dr-g-inaccuracy { outline-color: var(--warn); }
 .dr-spot button.dr-chosen.dr-g-mistake, .dr-spot button.dr-chosen.dr-g-blunder { outline-color: var(--bad); }
 .dr-best { font-weight: 700; }
+/* Preflop drill (B-45): one button per solver action, in the action colours of the preflop grids. */
+.dr-seat.dr-raise { border-color: var(--act-raise); }
+.dr-seat.dr-raise .dr-act { color: var(--act-raise); font-weight: 600; }
+button.pfd-act { font-weight: 600; }
+button.pfd-call, button.pfd-raise, button.pfd-allin { color: var(--on-fill); }
+button.pfd-call { background: var(--act-call); border-color: var(--act-call); }
+button.pfd-raise { background: var(--act-raise); border-color: var(--act-raise); }
+button.pfd-allin { background: var(--act-allin); border-color: var(--act-allin); }
+tr.dr-best td { font-weight: 700; }
 .dr-spot .dr-actions button:has(.dr-best) { opacity: 1; }
 @media (hover: none) and (pointer: coarse) { .kbd { display: none; } }
 @media (pointer: coarse) { .dr-actions button { min-height: 44px; min-width: 88px; } }

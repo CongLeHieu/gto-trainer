@@ -190,6 +190,30 @@ async function tab(page, name) {
     rec('drill: the session still counts after the cancel', +(await session()) >= decisions0, `${decisions0} → ${await session()}`);
   }
 
+  // ---------------- Trainer: preflop drill 15–60bb (B-45) ----------------
+  {
+    await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
+    await page.waitForSelector('text=Drill preflop 15–60bb');
+    rec('pf drill: view switch shows the preflop drill', (await page.locator('h2').first().textContent()).includes('Drill preflop 15–60bb'));
+    await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
+    const seen = new Set();
+    let ok = true;
+    for (let i = 0; i < 6; i++) {
+      await page.locator('.pfd-act').first().waitFor({ timeout: 60000 });
+      const btns = await page.locator('.pfd-act').count();
+      for (const t of await page.locator('.pfd-act').allTextContents()) seen.add(t.split(' ')[0]);
+      ok = ok && btns >= 2 && (await page.locator('.dr-spot .hand .card').count()) === 2;
+      await page.keyboard.press('f');
+      await page.locator('.dr-feedback').waitFor({ timeout: 5000 });
+      ok = ok && (await page.locator('.dr-feedback tbody tr').count()) === btns;
+      await page.keyboard.press('Space');
+    }
+    rec('pf drill: 6 hands answered by keyboard, ≥ 2 actions each, feedback row per action', ok, [...seen].join(','));
+    rec('pf drill: session counts the answers', /Quyết định: 6/.test(await page.locator('.drill .panel').nth(1).textContent()));
+    await page.getByRole('button', { name: 'Push/fold ≤ 20bb', exact: true }).click();
+    rec('pf drill: back to push/fold drill', (await page.locator('h2').first().textContent()).includes('Drill giải đấu'));
+  }
+
   // ---------------- Ranges ----------------
   await tab(page, 'Ranges');
   const pctText = async () => (await page.locator('p.muted.small', { hasText: '% combos' }).textContent()).match(/([\d.]+)% combos/)[1];

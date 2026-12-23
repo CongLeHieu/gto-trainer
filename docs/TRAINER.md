@@ -37,6 +37,27 @@ Adaptive mode: the system raises or lowers the level based on rolling EV loss (e
 - Filters (stage, stack, position, grade); export/share a hand.
 - "Drill this again" button builds a custom drill from the mistakes.
 
+## 6. Preflop drill 15–60bb (B-45, built 2026-12-23)
+Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill; the choice is kept in localStorage).
+- **Nodes.** Every node kind of the preflop solver (docs/PREFLOP.md §1 / §9): RFI, vs open raise, vs open shove,
+  vs 3-bet, vs 3-bet shove, vs 4-bet, vs 4-bet shove, vs 5-bet shove. A kind is drawn uniformly among the enabled
+  ones, then a node of that kind (any opener / responder pair); its opener names the sub-game (shipped grid on the grid
+  settings, else solved on demand; ICM on demand on the grid stacks, settings' stage / players / field). When the drawn
+  node is missing (no small 3-bet, no 4-bet to size), rare (villain range < RARE_NODE) or has no close decision, the
+  other enabled nodes of the same sub-game are tried before a new draw (no extra request).
+- **Actions.** Every action the solver has at the node, labelled as in Study (Fold / Call / Raise x / 3-bet x /
+  4-bet x / All-in x); keys F / C / R / A or 1–4, Space / Enter = next hand.
+- **Dealing.** Only hands the hero brings to the node (own reach ≥ PREFLOP_REACH_EPS), by combos × reach. A share
+  (0 / 60% / 100%) comes from the close decisions: mixed classes (no action ≥ 90%) or two actions within 0.5bb.
+- **Scoring.** EV loss = EV(best action) − EV(chosen) for the dealt class (chipEV bb; ICM bb-equivalents), graded on
+  the push/fold scale (`gradeOf`: Correct < 0.05bb or < 0.3bb when the solver plays the action ≥ 25%). Stake =
+  EV(best) − EV(worst). Session stats reuse `drillStats` (EV-weighted accuracy, Best/Correct %).
+- **Feedback.** Per action: the solver's frequency for this hand and its EV vs fold; all-in equity vs the villain's
+  range at the node; the node's whole-range summary. Model notes on the hand: non-BB responders cannot flat, the SB
+  never limps, a non-BB 3-bettor's range is wider than real; bounties are not counted (uniform stacks).
+- **Not yet (B-45b).** Saving to the drill history / session report / "Drill lại", difficulty levels, RNG / speed
+  modes, a Study link from the feedback, per-seat stacks (B-48).
+
 ## Build order (mapped to the backlog)
 Do now with existing data → after B-2/B-3 → after the postflop solver:
 - Now: T-1 EV-loss scoring for the push/fold solver data; T-2 difficulty levels 1–2; T-3 speed/timebank; T-4 session report v1; T-5 RNG mixed-strategy mode.
