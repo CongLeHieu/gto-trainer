@@ -1,10 +1,12 @@
 import { memo, useMemo, useRef, useState } from 'react';
-import { parseCards, assertNoCardConflict } from '../lib/cards';
+import { parseCards, assertNoCardConflict, RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
 import { HAND_CLASSES, parseRange } from '../lib/hands';
 import { fmtBb, fmtSecs } from '../lib/format';
-import { actionFrequencies, classesToCombos, classMix, reachAlong, RiverAction, RiverConfig } from '../lib/postflop/postflop';
-import type { RiverResponse } from '../lib/postflop/postflopWorker';
-import { solveRiverInWorker } from '../lib/postflop/postflopClient';
+import {
+  actionFrequencies, classesToCombos, classMix, PostflopAction, PostflopConfig, PostflopSolution, reachAlong, riverCardsAlong, withStreet,
+} from '../lib/postflop/postflop';
+import type { SolveResponse } from '../lib/postflop/postflopWorker';
+import { loadStreetInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
 import { largestRemainder } from '../lib/num';
 import { Card } from './Card';
 import './postflopLab.css';
@@ -16,23 +18,32 @@ const pcts = (freqs: number[]) => largestRemainder(freqs.map((f) => f * 100), 10
 
 const fmtTime = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : fmtSecs(ms));
 
-const DEFAULTS = {
-  board: 'Ks 8h 5d 2c 7s',
-  pot: '12',
-  stack: '18',
-  oop: 'K9s-K5s, KTo-K9o, 88-77, 55, A8s, A5s, Q8s, J8s, T8s, 98s, 87s, 76s, 65s, 64s, 43s, QJs, JTs, T9s, 99, 66',
-  ip: 'AA, KK, AKs, AKo, KQs, KQo, KJs, KJo, KTs, K8s, 88, 77, 55, A8s, A5s, 98s, 64s, 43s, QJs, JTs, T9s, Q9s, J9s, 96s, 86s',
-  oopBets: '33, 75',
-  ipBets: '33, 75, 150',
-  raises: '100',
-  maxRaises: '2',
-  addAllin: true,
-};
+const OOP_RANGE = 'K9s-K5s, KTo-K9o, 88-77, 55, A8s, A5s, Q8s, J8s, T8s, 98s, 87s, 76s, 65s, 64s, 43s, QJs, JTs, T9s, 99, 66';
+const IP_RANGE = 'AA, KK, AKs, AKo, KQs, KQo, KJs, KJo, KTs, K8s, 88, 77, 55, A8s, A5s, 98s, 64s, 43s, QJs, JTs, T9s, Q9s, J9s, 96s, 86s';
 
-/** Solve target and limits of the lab (QA P4-0 R-5: a long solve stops at the deadline and still shows its result). */
-const TARGET = 0.1;
+/** Sample spots (QA P4-0 P-9): BB (OOP) against BTN (IP) in a single-raised pot, on the turn and on the river. */
+const PRESETS = {
+  turn: {
+    board: 'Ks 8h 5d 2c', pot: '12', stack: '30', oop: OOP_RANGE, ip: IP_RANGE,
+    oopBets: '50', ipBets: '50, 100', raises: '100', maxRaises: '1', addAllin: true,
+  },
+  river: {
+    board: 'Ks 8h 5d 2c 7s', pot: '12', stack: '18', oop: OOP_RANGE, ip: IP_RANGE,
+    oopBets: '33, 75', ipBets: '33, 75, 150', raises: '100', maxRaises: '2', addAllin: true,
+  },
+};
+const DEFAULTS = PRESETS.turn;
+
+/**
+ * Solve target and limits per first street (QA P4-0 R-5: a long solve stops at the deadline and still shows its result).
+ * A turn tree holds 48 rivers: its target is looser and its deadline longer.
+ */
+const LIMITS = {
+  turn: { target: 0.3, maxMs: 60_000 },
+  river: { target: 0.1, maxMs: 20_000 },
+};
 const MAX_ITERATIONS = 2000;
-const MAX_MS = 20_000;
+const streetOf = (board: number[]) => (board.length === 4 ? 'turn' : 'river');
 
 /** "33, 75" -> [0.33, 0.75] (percent of pot). */
 function parseSizes(s: string): number[] {
@@ -49,7 +60,7 @@ function positive(s: string, name: string, min = 0): number {
 }
 
 /** Bet / raise sizes get stronger fills as they grow; check and call share the passive colour. */
-function actionColors(actions: RiverAction[]): string[] {
+function actionColors(actions: PostflopAction[]): string[] {
   const aggressive = actions.filter((a) => a.kind === 'bet' || a.kind === 'raise').length;
   let k = 0;
   return actions.map((a) => {
@@ -62,8 +73,8 @@ function actionColors(actions: RiverAction[]): string[] {
   });
 }
 
-/** `x`: river contributions at the node, `player`: who acts. A bet shows its size in % of the pot too (QA P4-0 P-7). */
-function actionLabel(a: RiverAction, x: [number, number], player: 0 | 1, pot: number): string {
+/** `x`: contributions at the node, `player`: who acts. A bet shows its size in % of the pot too (QA P4-0 P-7). */
+function actionLabel(a: PostflopAction, x: [number, number], player: 0 | 1, pot: number): string {
   switch (a.kind) {
     case 'fold': return 'Fold';
     case 'check': return 'Check';
@@ -78,7 +89,7 @@ export function PostflopLab() {
   const [form, setForm] = useState(DEFAULTS);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<number | null>(null);
-  const [sol, setSol] = useState<RiverResponse | null>(null);
+  const [sol, setSol] = useState<SolveResponse | null>(null);
   const [path, setPath] = useState<number[]>([0]);
   const abort = useRef<AbortController | null>(null);
 
@@ -86,10 +97,10 @@ export function PostflopLab() {
 
   async function solve() {
     setError('');
-    let config: RiverConfig;
+    let config: PostflopConfig;
     try {
       const board = parseCards(form.board);
-      if (board.length !== 5) throw new Error('River cần đúng 5 lá board');
+      if (board.length !== 4 && board.length !== 5) throw new Error('Board cần 4 lá (giải turn + river) hoặc 5 lá (chỉ river)');
       assertNoCardConflict([['Board', board]]);
       const raise = parseSizes(form.raises);
       const maxRaises = Math.round(Number(form.maxRaises));
@@ -114,8 +125,9 @@ export function PostflopLab() {
     abort.current = ac;
     setBusy(0);
     try {
-      const res = await solveRiverInWorker(
-        { config, maxIterations: MAX_ITERATIONS, targetExploitability: TARGET, maxMs: MAX_MS },
+      const { target, maxMs } = LIMITS[streetOf(config.board)];
+      const res = await solvePostflopInWorker(
+        { config, maxIterations: MAX_ITERATIONS, targetExploitability: target, maxMs },
         { signal: ac.signal, onProgress: (done) => setBusy(done) },
       );
       setSol(res);
@@ -135,20 +147,25 @@ export function PostflopLab() {
       <div className="pfl-head">
         <h1>Postflop solver <span className="pfl-badge">bản thử</span></h1>
         <p className="muted small">
-          Giải một spot river heads-up bằng CFR (Rust → WebAssembly, chạy ngay trong trình duyệt). Range river nhập tay, tính theo chip (chưa ICM),
-          chỉ có các size cược bạn chọn (cộng all-in nếu bật): đây là mô hình rút gọn, không phải lời giải GTO đầy đủ. Flop/turn, ICM và nối với
+          Giải một spot heads-up từ turn (board 4 lá: cả turn lẫn 48 lá river có thể ra) hoặc chỉ river (board 5 lá) bằng CFR
+          (Rust → WebAssembly, chạy ngay trong trình duyệt). Range nhập tay, tính theo chip (chưa ICM), chỉ có các size cược bạn chọn
+          (dùng chung cho turn và river, cộng all-in nếu bật): đây là mô hình rút gọn, không phải lời giải GTO đầy đủ. Flop, ICM và nối với
           preflop sẽ làm ở các bước sau.
         </p>
-        <p className="muted small">Spot mẫu: BB (OOP) gặp BTN (IP) ở river, pot 12 bb, stack hiệu dụng 18 bb. Range chỉ để minh hoạ: hãy thay bằng range của bạn.</p>
+        <p className="muted small">
+          Spot mẫu: BB (OOP) gặp BTN (IP) trong pot raise một lần. Range chỉ để minh hoạ: hãy thay bằng range của bạn.{' '}
+          <button className="link" onClick={() => setForm(PRESETS.turn)}>Mẫu turn</button> ·{' '}
+          <button className="link" onClick={() => setForm(PRESETS.river)}>Mẫu river</button>
+        </p>
       </div>
 
       <section className="panel">
         <div className="field-row">
-          <label className="field">Board (5 lá)<input value={form.board} onChange={set('board')} spellCheck={false} /></label>
-          <label className="field">Pot đầu river (bb)<input className="num-input" inputMode="decimal" value={form.pot} onChange={set('pot')} /></label>
+          <label className="field">Board (4 lá = turn, 5 lá = river)<input value={form.board} onChange={set('board')} spellCheck={false} /></label>
+          <label className="field">Pot đầu street (bb)<input className="num-input" inputMode="decimal" value={form.pot} onChange={set('pot')} /></label>
           <label className="field">Stack hiệu dụng (bb)<input className="num-input" inputMode="decimal" value={form.stack} onChange={set('stack')} /></label>
         </div>
-        <label className="field">Range OOP (hành động trước)<textarea rows={3} value={form.oop} onChange={set('oop')} spellCheck={false} /></label>
+        <label className="field">Range OOP (hành động trước mỗi street)<textarea rows={3} value={form.oop} onChange={set('oop')} spellCheck={false} /></label>
         <label className="field">Range IP<textarea rows={3} value={form.ip} onChange={set('ip')} spellCheck={false} /></label>
         <div className="field-row">
           <label className="field">Size bet OOP (% pot)<input value={form.oopBets} onChange={set('oopBets')} /></label>
@@ -171,60 +188,132 @@ export function PostflopLab() {
         </div>
       </section>
 
-      {sol && <Result sol={sol} path={path} setPath={setPath} />}
+      {sol && <Result sol={sol} path={path} setPath={setPath} setSol={setSol} />}
     </div>
   );
 }
 
 /** Memoised: the form re-renders on every keystroke and progress tick while an old solution is shown. */
-const Result = memo(function Result({ sol, path, setPath }: { sol: RiverResponse; path: number[]; setPath: (p: number[]) => void }) {
+const Result = memo(function Result({ sol, path, setPath, setSol }: {
+  sol: SolveResponse; path: number[]; setPath: (p: number[]) => void; setSol: (s: SolveResponse) => void;
+}) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const [loading, setLoading] = useState<number | null>(null);
+  const [error, setError] = useState('');
   const nodeId = path[path.length - 1];
   const node = sol.nodes[nodeId];
   const reach = useMemo(() => reachAlong(sol, path), [sol, path]);
-  const [selected, setSelected] = useState<number | null>(null);
-  if (node.type !== 'decision') return null;
-  const actorReach = reach[node.player];
-  const freqs = pcts(actionFrequencies(sol, nodeId, actorReach));
-  const mix = classMix(sol, nodeId, actorReach);
-  const colors = actionColors(node.actions);
   const pot = sol.pot;
-  const label = (a: RiverAction) => actionLabel(a, node.x, node.player, pot);
+  const street = streetOf(sol.board);
+  const { target, maxMs } = LIMITS[street];
+  const board = [...sol.board, ...riverCardsAlong(sol, path)];
   const crumbs = path.slice(0, -1).map((id, k) => {
     const n = sol.nodes[id];
+    if (n.type === 'chance') return `River ${cardLabel(n.cards[n.children.indexOf(path[k + 1])])}`;
     if (n.type !== 'decision') return '';
     const a = n.actions.find((x) => x.child === path[k + 1])!;
     return `${PLAYER[n.player]} ${actionLabel(a, n.x, n.player, pot)}`;
   });
-  const sel = selected === null ? null : mix[selected];
-  const selClass = selected === null ? null : HAND_CLASSES[selected];
+
+  /** Opens a river: its strategies are loaded from the worker the first time. */
+  async function enterRiver(child: number) {
+    setError('');
+    const n = sol.nodes[child];
+    if (n.type === 'decision' && !n.strategy) {
+      setLoading(child);
+      try {
+        setSol(withStreet(sol, await loadStreetInWorker(sol.token, child)));
+      } catch (e) {
+        setError((e as Error).message);
+        return;
+      } finally {
+        setLoading(null);
+      }
+    }
+    setPath([...path, child]);
+  }
 
   return (
     <section className="panel">
-      <p>EV ở đầu river: OOP <b>{fmtBb(sol.ev[0])} bb</b>, IP <b>{fmtBb(sol.ev[1])} bb</b> (tổng = pot {fmtBb(pot)} bb)</p>
+      <p>EV ở đầu {street}: OOP <b>{fmtBb(sol.ev[0])} bb</b>, IP <b>{fmtBb(sol.ev[1])} bb</b> (tổng = pot {fmtBb(pot)} bb)</p>
       <p className="muted small">
         {sol.iterations} vòng · {fmtTime(sol.ms)} · độ lệch khỏi cân bằng (exploitability) {sol.exploitability.toFixed(2)}% pot
       </p>
-      {sol.exploitability > TARGET && (
+      {sol.exploitability > target && (
         <p className="warn small" role="status">
-          Chưa hội tụ tới {TARGET}% pot (dừng ở giới hạn {MAX_ITERATIONS} vòng / {MAX_MS / 1000} giây): chiến lược còn sai lệch, nên bớt size cược hoặc số lần raise.
+          Chưa hội tụ tới {target}% pot (dừng ở giới hạn {MAX_ITERATIONS} vòng / {maxMs / 1000} giây): chiến lược còn sai lệch, nên bớt size cược hoặc số lần raise.
         </p>
       )}
-      <div className="row pfl-board" aria-label="Board">{sol.board.map((c) => <Card key={c} c={c} />)}</div>
+      <div className="row pfl-board" aria-label="Board">{board.map((c) => <Card key={c} c={c} />)}</div>
       <nav className="pfl-path small" aria-label="Đường đi trong cây">
         <button className="link" onClick={() => setPath([0])}>Gốc</button>
         {crumbs.map((c, k) => (
           <span key={k}> › <button className="link" onClick={() => setPath(path.slice(0, k + 2))}>{c}</button></span>
         ))}
       </nav>
+      {error && <p className="error small" role="alert">{error}</p>}
+      {node.type === 'chance' && <RiverPicker sol={sol} nodeId={nodeId} loading={loading} onPick={enterRiver} />}
+      {node.type === 'decision' && (
+        <DecisionView sol={sol} nodeId={nodeId} reach={reach[node.player]} selected={selected} setSelected={setSelected}
+          onChild={(child) => setPath([...path, child])} />
+      )}
+    </section>
+  );
+});
+
+const cardLabel = (c: number) => `${RANKS[rankOf(c)]}${SUIT_SYMBOLS[suitOf(c)]}`;
+
+/** A chance node is worth opening when the river is played (not after an all-in called on the turn). */
+const playable = (sol: PostflopSolution, child: number) => {
+  const n = sol.nodes[child];
+  return n.type === 'decision' || (n.type === 'chance' && sol.nodes[n.children[0]].type === 'decision');
+};
+
+function RiverPicker({ sol, nodeId, loading, onPick }: { sol: SolveResponse; nodeId: number; loading: number | null; onPick: (child: number) => void }) {
+  const n = sol.nodes[nodeId];
+  if (n.type !== 'chance') return null;
+  return (
+    <>
+      <h3>Chọn lá river · pot {fmtBb(sol.pot + n.x[0] + n.x[1])} bb</h3>
+      <div className="pfl-rivers" role="group" aria-label="Lá river">
+        {n.cards.map((c, k) => (
+          <button key={c} type="button" className="pfl-river" onClick={() => onPick(n.children[k])} disabled={loading !== null} aria-label={`River ${cardLabel(c)}`}>
+            <Card c={c} />
+          </button>
+        ))}
+      </div>
+      {loading !== null && <p className="muted small" role="status">Đang tải chiến lược river…</p>}
+    </>
+  );
+}
+
+function DecisionView({ sol, nodeId, reach, selected, setSelected, onChild }: {
+  sol: SolveResponse; nodeId: number; reach: Float64Array; selected: number | null;
+  setSelected: (h: number | null) => void; onChild: (child: number) => void;
+}) {
+  const node = sol.nodes[nodeId];
+  if (node.type !== 'decision') return null;
+  const pot = sol.pot;
+  const freqs = pcts(actionFrequencies(sol, nodeId, reach));
+  const mix = classMix(sol, nodeId, reach);
+  const colors = actionColors(node.actions);
+  const label = (a: PostflopAction) => actionLabel(a, node.x, node.player, pot);
+  const sel = selected === null ? null : mix[selected];
+  const selClass = selected === null ? null : HAND_CLASSES[selected];
+  return (
+    <>
       <h3>Lượt {PLAYER[node.player]} · pot {fmtBb(pot + node.x[0] + node.x[1])} bb</h3>
       <div className="row">
         {node.actions.map((a, i) => {
           const content = <><i style={{ background: colors[i] }} /> {label(a)} <b>{freqs[i]}</b></>;
           const cls = 'pfl-act' + (freqs[i] === '0%' ? ' pfl-zero' : '');
           // an action that ends the hand is shown at full strength, not as a disabled button (QA P4-0 D-2)
-          return sol.nodes[a.child].type === 'decision'
-            ? <button key={i} className={cls} onClick={() => setPath([...path, a.child])} title="Xem nhánh này">{content}</button>
-            : <span key={i} className={cls + ' pfl-end'}>{content} <span className="muted">· kết thúc</span></span>;
+          if (playable(sol, a.child)) {
+            const toRiver = sol.nodes[a.child].type === 'chance';
+            return <button key={i} className={cls} onClick={() => onChild(a.child)} title={toRiver ? 'Sang river' : 'Xem nhánh này'}>{content}{toRiver && <span className="muted"> · sang river</span>}</button>;
+          }
+          const end = sol.nodes[a.child].type === 'chance' ? 'all-in, chia nốt river' : 'kết thúc';
+          return <span key={i} className={cls + ' pfl-end'}>{content} <span className="muted">· {end}</span></span>;
         })}
       </div>
       <div className="grid pfl-grid">
@@ -254,14 +343,14 @@ const Result = memo(function Result({ sol, path, setPath }: { sol: RiverResponse
       <p className="pfl-detail small" aria-live="polite">
         {sel && selClass
           ? sel.weight > 0
-            ? <><b>{selClass.label}</b> ({fmtBb(sel.weight)} combo tới nút này): {pcts(sel.freqs).map((p, i) => `${label(node.actions[i])} ${p}`).join(' · ')} · EV gốc river {fmtBb(sel.ev)} bb</>
+            ? <><b>{selClass.label}</b> ({fmtBb(sel.weight)} combo tới nút này): {pcts(sel.freqs).map((p, i) => `${label(node.actions[i])} ${p}`).join(' · ')} · EV gốc {streetOf(sol.board)} {fmtBb(sel.ev)} bb</>
             : <><b>{selClass.label}</b>: không có trong range của {PLAYER[node.player]} ở nút này.</>
           : <span className="muted">Bấm một ô để xem tỉ lệ hành động và EV của tay đó.</span>}
       </p>
       <p className="muted small">
-        Mỗi ô: tỉ lệ từng hành động của tay đó, tính trên những combo còn tới nút này. Fold là ô kẻ sọc. EV gốc river là EV của tay ở đầu river
-        (tính theo chip), không phải EV của từng hành động ở nút này.
+        Mỗi ô: tỉ lệ từng hành động của tay đó, tính trên những combo còn tới nút này (ở river, combo chứa lá river đã bị loại). Fold là ô kẻ
+        sọc. EV gốc là EV của tay ở đầu street đầu tiên được giải (tính theo chip), không phải EV của từng hành động ở nút này.
       </p>
-    </section>
+    </>
   );
-});
+}

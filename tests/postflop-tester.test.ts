@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCards } from '../src/lib/cards';
 import { HAND_BY_LABEL } from '../src/lib/hands';
 import {
-  classesToCombos, comboIndex, decodeExport, NUM_COMBOS, PostflopEngine, RiverConfig, RiverSolution, solveRiver,
+  classesToCombos, comboIndex, decodeExport, NUM_COMBOS, PostflopEngine, PostflopConfig, PostflopSolution, solvePostflop, withStreet,
 } from '../src/lib/postflop/postflop';
 
 const engine = new PostflopEngine(new WebAssembly.Module(readFileSync(new URL('../src/lib/postflop/solver.wasm', import.meta.url))));
@@ -16,16 +16,16 @@ function classes(labels: string[], w = 1): number[] {
   for (const l of labels) r[HAND_BY_LABEL.get(l)!.index] = w;
   return r;
 }
-const cfg = (over: Partial<RiverConfig> = {}): RiverConfig => ({
+const cfg = (over: Partial<PostflopConfig> = {}): PostflopConfig => ({
   pot: 10, stack: 10, board: parseCards(BOARD), betSizes: [[1], [1]], raiseSizes: [[], []], allinThreshold: 0, maxRaises: 0, addAllin: true,
   ranges: [classesToCombos(classes(['QQ', 'AA'])), classesToCombos(classes(['KK', 'JTs']))], ...over,
 });
-const shape = (s: RiverSolution) => s.nodes.map((n) => (n.type === 'decision' ? `D${n.player}:${n.actions.map((a) => `${a.kind}${a.to}`).join(',')}` : n.type));
-const decisions = (s: RiverSolution) => s.nodes.filter((n) => n.type === 'decision');
+const shape = (s: PostflopSolution) => s.nodes.map((n) => (n.type === 'decision' ? `D${n.player}:${n.actions.map((a) => `${a.kind}${a.to}`).join(',')}` : n.type));
+const decisions = (s: PostflopSolution) => s.nodes.filter((n) => n.type === 'decision');
 
 describe('postflop tree edges', () => {
   it('stack 0: check / check / showdown only, EV = pot x equity', () => {
-    const s = solveRiver(engine, cfg({ stack: 0 }), { maxIterations: 10 });
+    const s = solvePostflop(engine, cfg({ stack: 0 }), { maxIterations: 10 });
     expect(shape(s)).toEqual(['D0:check0', 'D1:check0', 'showdown']);
     expect(s.exploitability).toBeCloseTo(0, 9);
     expect(s.ev[0] + s.ev[1]).toBeCloseTo(10, 9);
@@ -33,28 +33,28 @@ describe('postflop tree edges', () => {
   });
 
   it('no bet sizes still offers all-in (all-in-only tree), and a pot-size bet equal to the stack merges into all-in', () => {
-    const allin = solveRiver(engine, cfg({ betSizes: [[], []] }), { maxIterations: 50 });
-    const pot = solveRiver(engine, cfg(), { maxIterations: 50 });
+    const allin = solvePostflop(engine, cfg({ betSizes: [[], []] }), { maxIterations: 50 });
+    const pot = solvePostflop(engine, cfg(), { maxIterations: 50 });
     expect(shape(allin)).toEqual(shape(pot));
     expect(shape(allin).slice(0, 2)).toEqual(['D0:check0,allin10', 'D1:check0,allin10']);
     // only one side may bet: IP has no sizes but still gets all-in
-    const oneSided = solveRiver(engine, cfg({ stack: 100, betSizes: [[0.5], []] }), { maxIterations: 10 });
+    const oneSided = solvePostflop(engine, cfg({ stack: 100, betSizes: [[0.5], []] }), { maxIterations: 10 });
     expect(shape(oneSided)[0]).toBe('D0:check0,bet5,allin100');
     expect(shape(oneSided)[1]).toBe('D1:check0,allin100');
   });
 
   it('allinThreshold snaps a near-stack bet to all-in', () => {
-    const noSnap = solveRiver(engine, cfg({ stack: 12, betSizes: [[1], [1]] }), { maxIterations: 10 });
+    const noSnap = solvePostflop(engine, cfg({ stack: 12, betSizes: [[1], [1]] }), { maxIterations: 10 });
     expect(shape(noSnap)[0]).toBe('D0:check0,bet10,allin12');
     // 2 left behind < 0.1 x (10 + 2 x 10) = 3 -> merged
-    const snap = solveRiver(engine, cfg({ stack: 12, betSizes: [[1], [1]], allinThreshold: 0.1 }), { maxIterations: 10 });
+    const snap = solvePostflop(engine, cfg({ stack: 12, betSizes: [[1], [1]], allinThreshold: 0.1 }), { maxIterations: 10 });
     expect(shape(snap)[0]).toBe('D0:check0,allin12');
   });
 
   it('maxRaises 0..4 on a deep stack: tree grows strictly, and no node allows more raises than the cap', () => {
     let prev = 0;
     for (let r = 0; r <= 4; r++) {
-      const s = solveRiver(engine, cfg({ stack: 10000, raiseSizes: [[1], [1]], maxRaises: r }), { maxIterations: 5 });
+      const s = solvePostflop(engine, cfg({ stack: 10000, raiseSizes: [[1], [1]], maxRaises: r }), { maxIterations: 5 });
       expect(s.nodes.length).toBeGreaterThan(prev);
       prev = s.nodes.length;
       // longest chain of raise/all-in-over-a-bet actions from the root
@@ -74,9 +74,10 @@ describe('postflop tree edges', () => {
   });
 
   it('every action child id is in range and every decision strategy sums to 1 per hand', () => {
-    const s = solveRiver(engine, cfg({ stack: 50, betSizes: [[0.33, 0.75], [0.5]], raiseSizes: [[0.6], [1]], maxRaises: 2, allinThreshold: 0.05 }), { maxIterations: 100 });
+    const s = solvePostflop(engine, cfg({ stack: 50, betSizes: [[0.33, 0.75], [0.5]], raiseSizes: [[0.6], [1]], maxRaises: 2, allinThreshold: 0.05 }), { maxIterations: 100 });
     for (const n of decisions(s)) {
       if (n.type !== 'decision') continue;
+      if (!n.strategy) throw new Error('river spot: every strategy is loaded');
       const nh = s.hands[n.player].length;
       expect(n.strategy.length).toBe(nh * n.actions.length);
       for (const a of n.actions) expect(a.child).toBeGreaterThan(0), expect(a.child).toBeLessThan(s.nodes.length);
@@ -92,13 +93,13 @@ describe('postflop tree edges', () => {
 describe('postflop weights and ranges', () => {
   it('weights in (0, 1) are exported as given; >1 clamps to 1; uniform scaling leaves the solution unchanged', () => {
     const half = cfg({ ranges: [classesToCombos(classes(['QQ', 'AA'], 0.5)), classesToCombos(classes(['KK', 'JTs']))] });
-    const full = solveRiver(engine, cfg(), { maxIterations: 300, targetExploitability: 0 });
-    const h = solveRiver(engine, half, { maxIterations: 300, targetExploitability: 0 });
+    const full = solvePostflop(engine, cfg(), { maxIterations: 300, targetExploitability: 0 });
+    const h = solvePostflop(engine, half, { maxIterations: 300, targetExploitability: 0 });
     for (const x of h.hands[0]) expect(x.weight).toBe(0.5);
     expect(h.ev[0]).toBeCloseTo(full.ev[0], 9);
     expect(Array.from((h.nodes[0] as { strategy: Float64Array }).strategy)).toEqual(Array.from((full.nodes[0] as { strategy: Float64Array }).strategy));
     const over = new Float64Array(cfg().ranges[0]).map((x) => x * 7);
-    const o = solveRiver(engine, cfg({ ranges: [over, cfg().ranges[1]] }), { maxIterations: 300, targetExploitability: 0 });
+    const o = solvePostflop(engine, cfg({ ranges: [over, cfg().ranges[1]] }), { maxIterations: 300, targetExploitability: 0 });
     for (const x of o.hands[0]) expect(x.weight).toBe(1);
     expect(o.ev[0]).toBeCloseTo(full.ev[0], 9);
   });
@@ -108,8 +109,8 @@ describe('postflop weights and ranges', () => {
     const qq = classesToCombos(classes(['QQ'], 0.25));
     for (let i = 0; i < NUM_COMBOS; i++) r0[i] = Math.max(r0[i], qq[i]);
     const ip = classesToCombos(classes(['AA', 'JTs']));
-    const s = solveRiver(engine, cfg({ ranges: [r0, ip] }), { maxIterations: 400 });
-    const full = solveRiver(engine, cfg({ ranges: [classesToCombos(classes(['KK', 'QQ'])), ip] }), { maxIterations: 400 });
+    const s = solvePostflop(engine, cfg({ ranges: [r0, ip] }), { maxIterations: 400 });
+    const full = solvePostflop(engine, cfg({ ranges: [classesToCombos(classes(['KK', 'QQ'])), ip] }), { maxIterations: 400 });
     expect(s.ev[0]).toBeGreaterThan(full.ev[0] + 0.5); // set of kings weighs more relative to QQ
     expect(s.ev[0] + s.ev[1]).toBeCloseTo(10, 6);
     expect(s.hands[0].filter((x) => x.weight === 0.25).length).toBe(6);
@@ -117,7 +118,7 @@ describe('postflop weights and ranges', () => {
 
   it('board-blocked combos are dropped; a range fully blocked by the board is rejected with the range message', () => {
     // KK with Ks on board: 3 combos survive
-    const s = solveRiver(engine, cfg(), { maxIterations: 10 });
+    const s = solvePostflop(engine, cfg(), { maxIterations: 10 });
     expect(s.hands[1].filter((h) => h.cards.every((c) => c >> 2 === 11)).length).toBe(3);
     const b = parseCards(BOARD);
     for (const h of [...s.hands[0], ...s.hands[1]]) for (const c of h.cards) expect(b).not.toContain(c);
@@ -125,18 +126,18 @@ describe('postflop weights and ranges', () => {
     blocked[comboIndex(b[0], b[1])] = 1;
     blocked[comboIndex(b[2], 51)] = 1;
     blocked[comboIndex(b[4], b[3])] = 1;
-    expect(() => engine.createRiver(cfg({ ranges: [blocked, cfg().ranges[1]] }))).toThrow(/^Range trống/);
-    expect(() => engine.createRiver(cfg({ ranges: [cfg().ranges[0], blocked] }))).toThrow(/^Range trống/);
+    expect(() => engine.create(cfg({ ranges: [blocked, cfg().ranges[1]] }))).toThrow(/^Range trống/);
+    expect(() => engine.create(cfg({ ranges: [cfg().ranges[0], blocked] }))).toThrow(/^Range trống/);
   });
 
   it('two ranges that can never coexist (same single combo) are rejected', () => {
     const one = new Float64Array(NUM_COMBOS);
     one[comboIndex(48, 44)] = 1; // AcKc
-    expect(() => engine.createRiver(cfg({ ranges: [one, one] }))).toThrow(/^Range trống/);
+    expect(() => engine.create(cfg({ ranges: [one, one] }))).toThrow(/^Range trống/);
     // sharing one card only (AcKc vs AcQd) is also impossible
     const two = new Float64Array(NUM_COMBOS);
     two[comboIndex(48, 41)] = 1;
-    expect(() => engine.createRiver(cfg({ ranges: [one, two] }))).toThrow(/^Range trống/);
+    expect(() => engine.create(cfg({ ranges: [one, two] }))).toThrow(/^Range trống/);
   });
 
   it('classesToCombos: clamps >1, ignores negative / NaN / missing entries', () => {
@@ -154,7 +155,7 @@ describe('postflop validation messages', () => {
   const M = {
     input: 'Dữ liệu gửi cho solver bị lỗi',
     settings: 'Pot, stack, size cược hoặc số lần raise không hợp lệ',
-    board: 'Board phải có 5 lá khác nhau',
+    board: 'Board phải có 4 lá (turn) hoặc 5 lá (river) khác nhau',
   };
   it.each([
     ['pot 0', { pot: 0 }, M.settings],
@@ -171,23 +172,23 @@ describe('postflop validation messages', () => {
     ['board card 52', { board: [52, 1, 2, 3, 4] }, M.board],
     ['duplicate board card', { board: [5, 5, 1, 2, 3] }, M.board],
   ])('%s -> exact message', (_, over, msg) => {
-    expect(() => engine.createRiver(cfg(over as Partial<RiverConfig>))).toThrow(new Error(msg));
+    expect(() => engine.create(cfg(over as Partial<PostflopConfig>))).toThrow(new Error(msg));
   });
 
   it('maxRaises 8 (the cap) is accepted', () => {
-    expect(() => engine.createRiver(cfg({ maxRaises: 8 })).dispose()).not.toThrow();
+    expect(() => engine.create(cfg({ maxRaises: 8 })).dispose()).not.toThrow();
   });
 
-  it('a failed createRiver does not poison the engine: the next valid solve works and its error code is cleared', () => {
-    expect(() => engine.createRiver(cfg({ pot: -1 }))).toThrow();
-    const s = solveRiver(engine, cfg(), { maxIterations: 20 });
+  it('a failed create does not poison the engine: the next valid solve works and its error code is cleared', () => {
+    expect(() => engine.create(cfg({ pot: -1 }))).toThrow();
+    const s = solvePostflop(engine, cfg(), { maxIterations: 20 });
     expect(s.ev[0] + s.ev[1]).toBeCloseTo(10, 6);
   });
 });
 
 describe('postflop export decoding', () => {
   it('result() is repeatable, survives further runs and matches iterations', () => {
-    const s = engine.createRiver(cfg());
+    const s = engine.create(cfg());
     try {
       s.run(0);
       const r0 = s.result();
@@ -206,20 +207,21 @@ describe('postflop export decoding', () => {
   });
 
   it('re-encoding a decoded solution in export layout decodes to the same object; tampered buffers are rejected', () => {
-    const sol = solveRiver(engine, cfg({ stack: 30, raiseSizes: [[1], [1]], maxRaises: 1 }), { maxIterations: 50 });
-    const v: number[] = [2, sol.iterations, sol.exploitability, sol.ev[0], sol.ev[1], sol.nodes.length, sol.hands[0].length, sol.hands[1].length];
+    const sol = solvePostflop(engine, cfg({ stack: 30, raiseSizes: [[1], [1]], maxRaises: 1 }), { maxIterations: 50 });
+    const v: number[] = [3, sol.iterations, sol.exploitability, sol.ev[0], sol.ev[1], sol.nodes.length, sol.hands[0].length, sol.hands[1].length];
     for (const p of [0, 1] as const) for (const h of sol.hands[p]) v.push(h.cards[0], h.cards[1], h.weight, h.ev, h.equity);
     const kinds = ['fold', 'check', 'call', 'bet', 'raise', 'allin'];
     for (const n of sol.nodes) {
       if (n.type === 'decision') {
         v.push(0, n.player, n.x[0], n.x[1], n.actions.length);
         for (const a of n.actions) v.push(kinds.indexOf(a.kind), a.to, a.child);
-        v.push(...n.strategy);
       } else if (n.type === 'fold') v.push(1, n.folder, n.x[0], n.x[1], 0);
       else v.push(2, -1, n.x[0], n.x[1], 0);
     }
     const buf = Float64Array.from(v);
-    expect(decodeExport(buf)).toEqual(sol);
+    // the tree export carries no strategies (one street at a time): the root street's are added back
+    const street = new Map(sol.nodes.flatMap((n, id) => (n.type === 'decision' && n.strategy ? [[id, n.strategy] as const] : [])));
+    expect(withStreet(decodeExport(buf), street)).toEqual(sol);
     expect(() => decodeExport(Float64Array.from([...v, 0]))).toThrow('Dữ liệu solver bị lệch');
     expect(() => decodeExport(buf.slice(0, -1))).toThrow('Dữ liệu solver bị lệch');
     const wrongVersion = buf.slice();

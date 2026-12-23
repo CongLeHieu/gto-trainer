@@ -19,3 +19,6 @@
 .pfl-path button.link { padding: 6px 4px; }
 .pfl-back { margin: 0 0 8px; }
 .pfl-back a { display: inline-block; padding: 6px 0; }
+.pfl-rivers { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; margin: 8px 0; }
+.pfl-river { padding: 4px; display: flex; justify-content: center; }
+.pfl-river .card { width: 32px; height: 44px; font-size: 15px; }

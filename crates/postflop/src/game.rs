@@ -1,8 +1,12 @@
-//! Heads-up river game: config, betting tree and the two players' hand lists.
+//! Heads-up turn + river game: config, betting tree and the two players' hand lists.
 //!
-//! Player 0 = OOP (acts first), player 1 = IP. Chip amounts are in bb. `pot` is the pot at the
-//! start of the river and `stack` the effective stack behind; `x[p]` is what player p has put in
-//! on the river so far.
+//! Player 0 = OOP (acts first on every street), player 1 = IP. Chip amounts are in bb. `pot` is the pot at the start
+//! of the first street solved (the turn for a 4-card board, the river for a 5-card board) and `stack` the effective
+//! stack behind at that point; `x[p]` is what player p has put in since then, over both streets.
+//!
+//! A 4-card board ends the turn betting in a chance node that deals each of the 48 unseen river cards, each followed
+//! by its own river betting tree (or a showdown when the players are all-in). Hand lists stay the turn's for the whole
+//! tree; hands holding the river card are simply absent (reach 0) below that card's chance branch.
 
 use crate::eval::evaluate;
 
@@ -32,14 +36,15 @@ pub fn combo_cards(idx: usize) -> (u8, u8) {
 pub struct Config {
     pub pot: f64,
     pub stack: f64,
+    /// 4 cards (turn + river) or 5 cards (river only).
     pub board: Vec<u8>,
-    /// Bet sizes as fractions of the pot, per player (index 0 = OOP, 1 = IP).
+    /// Bet sizes (same on both streets) as fractions of the pot, per player (index 0 = OOP, 1 = IP).
     pub bet_sizes: [Vec<f64>; 2],
     /// Raise sizes as fractions of the pot after calling, per player.
     pub raise_sizes: [Vec<f64>; 2],
     /// A bet or raise that would leave less than this fraction of the pot behind becomes all-in.
     pub allin_threshold: f64,
-    /// Maximum number of raises after the first bet (0 = bet/call/fold only).
+    /// Maximum number of raises after the first bet of a street (0 = bet/call/fold only).
     pub max_raises: u32,
     /// Add an all-in to every bet / raise decision (sizes that reach the stack are all-in anyway).
     pub add_allin: bool,
@@ -60,7 +65,7 @@ pub enum ActionKind {
 #[derive(Clone, Copy, Debug)]
 pub struct Action {
     pub kind: ActionKind,
-    /// Total river contribution of the actor after this action (bb).
+    /// Total contribution of the actor since the start of the solve after this action (bb).
     pub to: f64,
 }
 
@@ -75,15 +80,25 @@ pub enum Node {
         offset: usize,
     },
     Fold { folder: usize, x: [f64; 2] },
-    Showdown { x: [f64; 2] },
+    /// `slot`: which river the hands are compared on (`Hands::strength`).
+    Showdown { x: [f64; 2], slot: usize },
+    /// Deals the river: `children[k]` follows river card `cards[k]` (every card not on the board).
+    Chance { x: [f64; 2], cards: Vec<u8>, children: Vec<usize> },
 }
+
+/// Strength slot of a 5-card board (no river dealt by the solver); a turn game uses the river card (0..52) as slot.
+pub const FULL_BOARD: usize = 52;
 
 pub struct Hands {
     pub cards: Vec<(u8, u8)>,
     pub weight: Vec<f64>,
-    pub strength: Vec<u32>,
-    /// Hand indices sorted by ascending strength.
-    pub order: Vec<usize>,
+    /// `strength[slot][hand]`: 7-card score on the river of `slot` (0 for a hand holding that river card). Empty for
+    /// a slot the game never shows down on.
+    pub strength: Vec<Vec<u32>>,
+    /// `order[slot]`: indices of the hands that exist on that river, by ascending strength.
+    pub order: Vec<Vec<usize>>,
+    /// `with_card[c]`: indices of the hands holding card c.
+    pub with_card: Vec<Vec<usize>>,
 }
 
 pub struct Game {
@@ -100,10 +115,10 @@ pub struct Game {
 
 const EPS: f64 = 1e-9;
 
-/// Largest regret / strategy buffer (entries) a game may need. The solver keeps 2 x f64 per entry (64 MiB) and the
-/// export about as much again, and wasm memory never shrinks, so this keeps a browser worker under ~200 MiB. Checked
-/// while the tree is built, before the solver allocates anything.
-pub const MAX_BUFFER_LEN: usize = 4 * 1024 * 1024;
+/// Largest regret / strategy buffer (entries) a game may need. The solver keeps 2 x f32 per entry (128 MiB at the cap);
+/// the export holds one street's strategies at a time, and wasm memory never shrinks, so this keeps a browser worker
+/// around ~200 MiB. Checked while the tree is built, before the solver allocates anything.
+pub const MAX_BUFFER_LEN: usize = 16 * 1024 * 1024;
 
 /// Why a game cannot be built. The discriminant is the code `pf_last_error` reports to JS
 /// (`src/lib/postflop/postflop.ts` maps it to a Vietnamese message).
@@ -114,7 +129,7 @@ pub enum GameError {
     Input = 1,
     /// Pot, stack, threshold, sizes or raise cap out of range.
     Settings = 2,
-    /// Board not 5 distinct cards.
+    /// Board not 4 or 5 distinct cards.
     Board = 3,
     /// A range is empty once board-blocked combos are removed, or the two ranges never coexist.
     Ranges = 4,
@@ -128,7 +143,7 @@ impl Config {
         if !(self.pot > 0.0 && self.pot.is_finite() && self.stack >= 0.0 && self.stack.is_finite()) {
             return Err(Settings);
         }
-        if self.board.len() != 5 || self.board.iter().enumerate().any(|(i, &c)| c >= 52 || self.board[..i].contains(&c)) {
+        if !(4..=5).contains(&self.board.len()) || self.board.iter().enumerate().any(|(i, &c)| c >= 52 || self.board[..i].contains(&c)) {
             return Err(Board);
         }
         for p in 0..2 {
@@ -156,7 +171,8 @@ impl Game {
         }
         let same = [same_index(&hands[0], &hands[1]), same_index(&hands[1], &hands[0])];
         let mut g = Game { cfg, nodes: Vec::new(), hands, same, buffer_len: 0, compatible_pairs: 0.0 };
-        g.build(0, [0.0, 0.0], 0)?;
+        let slot = (g.cfg.board.len() == 5).then_some(FULL_BOARD);
+        g.build(0, [0.0, 0.0], 0, slot)?;
         let w0 = &g.hands[0].weight;
         g.compatible_pairs = g.compat_totals(0, &g.hands[1].weight).iter().zip(w0).map(|(t, w)| t * w).sum();
         if g.compatible_pairs <= 0.0 {
@@ -185,12 +201,12 @@ impl Game {
         self.nodes.len() - 1
     }
 
-    /// Actions of `player` with river contributions `x`. Bet / raise amounts are snapped to all-in when they would
+    /// Actions of `player` with contributions `x`. Bet / raise amounts are snapped to all-in when they would
     /// leave less than `allin_threshold` x (pot after a call) behind, then de-duplicated; the kind follows the amount.
     fn actions(&self, player: usize, x: [f64; 2], raises: u32) -> Vec<Action> {
         let cfg = &self.cfg;
         let opp = 1 - player;
-        let max_to = cfg.stack; // both players start the river with the effective stack
+        let max_to = cfg.stack; // both players start with the effective stack
         let facing = x[opp] - x[player] > EPS;
         let mut actions = Vec::new();
         let (amounts, aggressive): (Vec<f64>, ActionKind) = if facing {
@@ -222,8 +238,9 @@ impl Game {
         actions
     }
 
-    /// Builds the subtree where `player` acts with contributions `x`; `raises` counts raises after the first bet.
-    fn build(&mut self, player: usize, x: [f64; 2], raises: u32) -> Result<usize, GameError> {
+    /// Builds the subtree where `player` acts with contributions `x`; `raises` counts raises after the street's first
+    /// bet; `slot` is the river being played (None while on the turn).
+    fn build(&mut self, player: usize, x: [f64; 2], raises: u32, slot: Option<usize>) -> Result<usize, GameError> {
         let actions = self.actions(player, x, raises);
         let id = self.push(Node::Decision { player, x, actions: actions.clone(), children: Vec::new(), offset: self.buffer_len });
         self.buffer_len += actions.len() * self.hands[player].cards.len();
@@ -236,14 +253,14 @@ impl Game {
             nx[player] = a.to;
             children.push(match a.kind {
                 ActionKind::Fold => self.push(Node::Fold { folder: player, x }),
-                ActionKind::Call => self.push(Node::Showdown { x: nx }),
-                // only OOP's first action can be a check that passes the turn to IP
-                ActionKind::Check if player == 0 => self.build(1, x, raises)?,
-                ActionKind::Check => self.push(Node::Showdown { x }),
-                ActionKind::Bet => self.build(1 - player, nx, raises)?,
+                ActionKind::Call => self.end_street(nx, slot)?,
+                // only OOP's first action of a street can be a check that passes the action to IP
+                ActionKind::Check if player == 0 => self.build(1, x, raises, slot)?,
+                ActionKind::Check => self.end_street(x, slot)?,
+                ActionKind::Bet => self.build(1 - player, nx, raises, slot)?,
                 ActionKind::Raise | ActionKind::AllIn => {
                     let facing = x[1 - player] > x[player] + EPS;
-                    self.build(1 - player, nx, raises + facing as u32)?
+                    self.build(1 - player, nx, raises + facing as u32, slot)?
                 }
             });
         }
@@ -251,6 +268,30 @@ impl Game {
             *c = children;
         }
         Ok(id)
+    }
+
+    /// The betting of a street closed with equal contributions `x`: showdown on the river, else deal the river.
+    fn end_street(&mut self, x: [f64; 2], slot: Option<usize>) -> Result<usize, GameError> {
+        if let Some(slot) = slot {
+            return Ok(self.push(Node::Showdown { x, slot }));
+        }
+        let cards: Vec<u8> = (0..52u8).filter(|c| !self.cfg.board.contains(c)).collect();
+        let id = self.push(Node::Chance { x, cards: cards.clone(), children: Vec::new() });
+        let all_in = x[0] >= self.cfg.stack - EPS;
+        let mut children = Vec::with_capacity(cards.len());
+        for &c in &cards {
+            let slot = c as usize;
+            children.push(if all_in { self.push(Node::Showdown { x, slot }) } else { self.build(0, x, 0, Some(slot))? });
+        }
+        if let Node::Chance { children: ch, .. } = &mut self.nodes[id] {
+            *ch = children;
+        }
+        Ok(id)
+    }
+
+    /// Chance probability of each river card given both players' hands: 1 / (52 - 4 board - 4 hole cards).
+    pub fn river_prob(&self) -> f64 {
+        1.0 / (52 - self.cfg.board.len() - 4) as f64
     }
 }
 
@@ -281,9 +322,6 @@ impl CardSums {
 fn build_hands(cfg: &Config, p: usize) -> Hands {
     let mut cards = Vec::new();
     let mut weight = Vec::new();
-    let mut strength = Vec::new();
-    let mut seven = [0u8; 7];
-    seven[..5].copy_from_slice(&cfg.board);
     for idx in 0..NUM_COMBOS {
         let w = cfg.ranges[p][idx].min(1.0);
         if w <= 0.0 {
@@ -293,15 +331,40 @@ fn build_hands(cfg: &Config, p: usize) -> Hands {
         if cfg.board.contains(&a) || cfg.board.contains(&b) {
             continue;
         }
-        seven[5] = a;
-        seven[6] = b;
         cards.push((a, b));
         weight.push(w);
-        strength.push(evaluate(&seven));
     }
-    let mut order: Vec<usize> = (0..cards.len()).collect();
-    order.sort_by_key(|&h| strength[h]);
-    Hands { cards, weight, strength, order }
+    let mut with_card = vec![Vec::new(); 52];
+    for (h, &(a, b)) in cards.iter().enumerate() {
+        with_card[a as usize].push(h);
+        with_card[b as usize].push(h);
+    }
+    let mut strength = vec![Vec::new(); FULL_BOARD + 1];
+    let mut order = vec![Vec::new(); FULL_BOARD + 1];
+    let slots: Vec<usize> = if cfg.board.len() == 5 { vec![FULL_BOARD] } else { (0..52).filter(|&c| !cfg.board.contains(&(c as u8))).collect() };
+    let mut seven = [0u8; 7];
+    seven[..cfg.board.len()].copy_from_slice(&cfg.board);
+    for slot in slots {
+        if slot != FULL_BOARD {
+            seven[4] = slot as u8;
+        }
+        let s: Vec<u32> = cards
+            .iter()
+            .map(|&(a, b)| {
+                if a as usize == slot || b as usize == slot {
+                    return 0;
+                }
+                seven[5] = a;
+                seven[6] = b;
+                evaluate(&seven)
+            })
+            .collect();
+        let mut o: Vec<usize> = (0..cards.len()).filter(|&h| slot == FULL_BOARD || (cards[h].0 as usize != slot && cards[h].1 as usize != slot)).collect();
+        o.sort_by_key(|&h| s[h]);
+        strength[slot] = s;
+        order[slot] = o;
+    }
+    Hands { cards, weight, strength, order, with_card }
 }
 
 fn same_index(mine: &Hands, opp: &Hands) -> Vec<Option<usize>> {
