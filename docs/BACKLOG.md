@@ -14,9 +14,22 @@ comparison) is in its PR on `claude/project-thread-plq5ll`; design, checks and c
 - **Built.** Generalized payoffs (called pots as per-seat lotteries; chipEV speed unchanged), ICM payoffs from the
   push/fold engine in bb-equivalents, the opener's fold value from the later openers' chipEV strategies evaluated under
   ICM (approximation, labelled), on-demand ICM request in the worker (grid settings and stacks), Study model switch with
-  the comparison line, rings on moved classes and a chipEV column.
-- **Deferred.** PKO preflop → with per-seat stacks (B-48; uniform stacks + PKO is off by product rule). Full backward ICM
-  chain as an option. ICM in the preflop drills (B-45).
+  the comparison line, marks on moved classes and a chipEV column.
+- **QA B-44b fixes (qa/reports/B-44b/fixer.md).** ICM single-raised pots carry stack risk (P-1), full backward ICM
+  chain for the last two openers (P-2), per-table fold-value cache (R-3), lazy unused terminals (F-3), comparison
+  copy and reach states (T-2, P-6, U-6), Study model fieldset / corner flag / situation line (U-1…U-13, R-1, R-2).
+- **Deferred.** PKO preflop → with per-seat stacks (B-48; uniform stacks + PKO is off by product rule). ICM in the
+  preflop drills (B-45).
+- **B-44b deferred (QA round B-44b, qa/reports/B-44b/fixer.md):**
+  - perf F-2: run the table's ICM evaluations on the icmPool helpers (or prefetch the table's ≈ 30 multisets when the
+    model switches to ICM); then the full backward chain could become the default for every opener (P-2 rest).
+  - perf F-6: cooperative cancel for ICM preflop requests (`check()` between chain openers) + chain progress.
+  - perf F-7: warm start of the ICM CFR+ from the chipEV answer (needs a tolerance test).
+  - ux U-10: Bubble notice as a one-tap "Xem theo ICM" action, stage and PKO notices split (PM: ICM default from
+    nearBubble?). ux U-12: one comparison language for push/fold and preflop Study (radio name, diff toggle).
+  - poker-critic ideas: break-even equity chipEV → ICM per calling spot; full-chain toggle for early openers; ICM cost
+    of playing the chipEV strategy (feeds B-45); uneven stacks (B-48); stage presets strip with one-click swap.
+  - P-1 rest: a calibrated SRP stack-off under ICM for ≥ 20bb (SPR ≥ 3 still carries no stack risk).
 - **From QA B-44a (qa/reports/B-44a/fixer.md), still open:** F-3 rest (transferable equities, lazy after-raise kinds).
   Study UX leftovers U-4 (node fieldsets), U-9 (collapse "Vì sao xấp xỉ?"), U-10, U-11, P-4 ("EV gần bằng nhau"
   badge), villain default = BB on after-raise nodes (P-3). F-2 is moot for ICM (one solve per request, not a full

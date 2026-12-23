@@ -13,9 +13,9 @@ import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
 import { PfAction, preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
 import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
-import { preflopIcmGame } from '../lib/preflopIcm';
+import { preflopIcmFullChain, preflopIcmGame } from '../lib/preflopIcm';
 import {
-  actionLabel, FACING_WHAT, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText,
+  actionLabel, FACING_WHAT, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText,
   noFlatLaterText,
   nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_LATER_NODE_LABELS, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SB_LIMP_NOTICE, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
@@ -30,19 +30,20 @@ import { Term } from './Term';
 /** The push/fold Study spot matching a preflop node (§4.5). */
 export interface PushFoldLink { stackBb: number; action: 'open' | 'call'; heroFromBb: number; openerFromBb: number }
 
-interface Solved { key: string; node: PreflopNode; res: PreflopSolution }
+/** `situation`: the ICM situation of an ICM answer (icmSituationText at request time, so a stale answer keeps its own). */
+interface Solved { key: string; node: PreflopNode; res: PreflopSolution; situation?: string }
 
 type PreflopModel = 'chipEV' | 'icm';
 
-/** Why the ICM model is off for this spot (null: available): the settings (no payouts, satellite all seated…) or the stack. */
-const icmOffReason = (icm: ReturnType<typeof preflopIcmGame>, gridStack: boolean): string | null =>
-  'reason' in icm ? `ICM không áp dụng: ${icm.reason}` : gridStack ? null : 'ICM chỉ có ở các thiết lập và mức stack có dữ liệu tính sẵn (các nút stack nhanh).';
 
 // Module-level: kept while the view is unmounted; a running solve still lands here.
 const store = moduleStore({
   choice: { stackBb: 25, kind: 'rfi', heroFromBb: null, openerFromBb: null, villainFromBb: null } as PreflopChoice,
   filter: 'all' as HandFilter,
-  /** Payoff model (B-44b): ICM only where the settings allow it, on the shipped grid stacks. */
+  /**
+   * Payoff model (B-44b): ICM only where the settings allow it, on the shipped grid stacks. A chosen ICM is kept where
+   * it does not apply (chipEV shown, with a note; QA B-44b R-2 / T-3) and comes back when it does.
+   */
   model: 'chipEV' as PreflopModel,
   ...initialSolveState<Solved>(),
   /** "Vì sao xấp xỉ?" panel: open the first time, then as the user left it. */
@@ -93,13 +94,14 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const onGrid = useMemo(() => onPreflopGridFamily(game), [game]);
   const gridStack = onGrid && PF_QUICK_STACKS.includes(choice.stackBb);
   const icmGame = useMemo(() => preflopIcmGame(settings, choice.stackBb), [settings, choice.stackBb]);
-  const icmOff = icmOffReason(icmGame, gridStack);
+  const icmOff = icmOffText('reason' in icmGame ? icmGame.reason : null, gridStack);
   const icm = model === 'icm' && !icmOff && 'game' in icmGame ? icmGame.game : null;
   const key = useMemo(() => preflopKey(game, node.opener) + (icm ? `|icm:${fnv1a64(JSON.stringify(icm))}` : ''), [game, node.opener, icm]);
 
   const solve = () => {
     if (errors.length) return;
-    solver.solve(key, { kind: 'preflop', game, opener: node.opener, ...(icm ? { icm } : {}) }, (res) => ({ key, node, res }));
+    const situation = icm ? icmSituationText(settings, choice.stackBb) : undefined;
+    solver.solve(key, { kind: 'preflop', game, opener: node.opener, ...(icm ? { icm } : {}) }, (res) => ({ key, node, res, situation }));
   };
   // Solved as soon as the opener sub-game changes (debounced for the stack slider); switching hero among the responders
   // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve. Exception: a BB hero with the default
@@ -134,9 +136,9 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
       <div className="panel pfs-spot">
         <h2>Study — Preflop 15–60bb</h2>
         <SettingsLine settings={settings} />
-        <Notices settings={settings} icm={!!icm} />
+        <Notices settings={settings} icm={!!icm} icmOff={icmOff !== null} />
         <Controls n={n} node={node} choice={choice} onGrid={onGrid} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
-        <ModelChoice model={model} off={icmOff} />
+        <ModelChoice model={model} off={icmOff} fullChain={preflopIcmFullChain(n, node.opener)} />
         {!onGrid && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
         {node.kind === 'vsRaise' && node.hero !== n - 1 && (
           <p className="muted small pf-notice pf-noflat">{positionLabels(n)[node.hero]} không có lựa chọn call trong mô hình này — tay lẽ ra flat nằm trong 3-bet / all-in hoặc fold.</p>
@@ -166,7 +168,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
             </>
           ) : busy ? (
             <>
-              <span className="muted small pf-status" role="status">{icm ? 'Đang giải ICM' : 'Đang giải'}… {progress ? `${progress[0]}/${progress[1]} vòng lặp` : icm ? '(tính giá trị fold theo ICM)' : ''}</span>
+              <span className="muted small pf-status" role="status">{icm ? 'Đang giải ICM' : 'Đang giải'}… {progress ? `${icm ? 'bước 2: ' : ''}${progress[0]}/${progress[1]} vòng lặp` : icm ? 'bước 1: giá trị fold theo ICM…' : ''}</span>
               <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (!fresh || cancelledKey === key) && !errors.length && <button className="primary" onClick={solve}>Giải</button>}
@@ -175,7 +177,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         {err && <p className="error">{err}</p>}
       </div>
       {/* Above the results so the approximation disclosure is on the first screen (QA FIX-3 P-1). */}
-      <details className="panel pfs-why" open={whyOpen} onToggle={(e) => store.set({ whyOpen: e.currentTarget.open })}>
+      <details id="pfs-why" className="panel pfs-why" open={whyOpen} onToggle={(e) => store.set({ whyOpen: e.currentTarget.open })}>
         <summary>Vì sao xấp xỉ?</summary>
         <ul className="muted small">
           <li>Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” (tay đang dẫn nhận nhiều hơn equity, tay yếu nhận ít hơn — tay rác thường chỉ hiện thực hoá ~40–60% equity), cộng lợi thế vị trí (IP ×1.05, OOP ×0.88, ±2–4% theo đôi / đồng chất / khác chất). Hiệu ứng đầy đủ khi SPR ≥ 3, giảm dần về equity all-in khi SPR → 0. Đây là giả định của chúng tôi, chưa phải solver postflop.</li>
@@ -183,11 +185,12 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>Mô hình một người theo: người đầu tiên vào pot (3-bet / all-in, hoặc BB call) kết thúc lượt, người sau fold. Chỉ BB được call (flat) open raise. Các vị trí khác chỉ fold / 3-bet / all-in, nên những tay lẽ ra flat (đôi nhỏ, đồng chất nối, broadway đồng chất) bị dồn sang all-in hoặc 3-bet: range all-in / 3-bet của các vị trí trước BB rộng hơn thực tế, nhất là ở 25–60bb. Các tình huống sau 3-bet (Gặp 3-bet, Gặp 4-bet, Gặp 5-bet shove…) với người 3-bet không phải BB thừa hưởng sai lệch này: bluff 4-bet bằng đôi nhỏ, all-in quá rộng. Không có squeeze, overcall hay pot nhiều người.</li>
           <li>Ở 20–25bb người open gặp reshove quá thường xuyên vì chỉ một người được theo (BTN 25bb: ≈ 42% số lần open, so với ≈ 25–32% trong các bảng tham khảo). Ngoài ra mô hình hiện thực hoá equity chưa tính khả năng chơi sau flop của tay đồng chất nối, nên ở mọi stack (kể cả 40–60bb) 87s–54s bị fold trong khi Kx / Qx khác chất yếu được open — ngược với các bảng tham khảo. Sẽ sửa ở B-49 (và B-44 / B-47).</li>
           <li>Sau 3-bet, người open có fold / call / 4-bet nhỏ (2.2× 3-bet khi có vị trí, 2.5× khi không; chỉ khi ≤ 40% stack, thường từ ≈ 40–50bb) / all-in; sau 4-bet nhỏ, người 3-bet có fold / call / all-in (5-bet). Ở stack nông hơn 4-bet luôn là all-in.</li>
-          <li>Pot 3-bet / 4-bet được call khi SPR thấp thường đi hết stack sau flop: một phần pot được tính như all-in (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0%), phần còn lại theo hiện thực hoá ở trên. Pot chỉ có một raise (open rồi call) không áp dụng phần này. Đây cũng là giả định của chúng tôi.</li>
-          <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như Study push/fold), stack mọi người bằng nhau. Người open đang xem và những người phản ứng với họ tính theo ICM; các vị trí open sau (khi người open fold) giữ chiến lược chipEV — giá trị fold của người open là xấp xỉ. Chưa tính bounty. Solver postflop thật: Giai đoạn 4.</li>
+          <li>Pot 3-bet / 4-bet được call khi SPR thấp thường đi hết stack sau flop: một phần pot được tính như all-in (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0%), phần còn lại theo hiện thực hoá ở trên. Pot chỉ có một raise (open rồi call) không áp dụng phần này trong chipEV. Đây cũng là giả định của chúng tôi.</li>
+          <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như Study push/fold). Stack mọi người ở bàn bằng nhau (= stack đang xem); các bàn khác theo stack trung bình của Thiết lập giải. Người open đang xem và những người phản ứng với họ tính theo ICM. Khi sau người open còn tối đa 2 vị trí open (CO, BTN, SB), các vị trí đó cũng được giải theo ICM; với các vị trí sớm hơn, các vị trí open sau giữ chiến lược chipEV (quá rộng so với ICM), nên giá trị fold của người open hơi cao và range open ICM hơi chặt hơn thực tế (≤ 1 điểm % ở bubble, tới ~4 điểm % ở bàn cuối ≤ 20bb). Giá trị fold của người phản ứng bỏ qua việc bài của họ chặn range của người phía sau (xấp xỉ như phần reach). Chưa tính bounty. Solver postflop thật: Giai đoạn 4.</li>
+          <li>ICM: pot chỉ có một raise được call cũng có thể đi hết stack sau flop. Khi SPR thấp (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0% — như pot 3-bet), một phần pot được tính như all-in giữ nguyên chip trung bình, chỉ thêm rủi ro bị loại; chipEV không đổi. Ở ≥ 20bb (SPR ≥ 3) phần này bằng 0, nên range call của BB và open nhỏ dưới ICM ở 20–30bb có thể vẫn hơi rộng.</li>
         </ul>
       </details>
-      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} cmp={cmp} />}
+      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} cmp={cmp} situation={solved.situation ?? null} />}
     </div>
   );
 }
@@ -204,12 +207,12 @@ function SettingsLine({ settings }: { settings: TournamentSettings }) {
   );
 }
 
-function Notices({ settings, icm }: { settings: TournamentSettings; icm: boolean }) {
+function Notices({ settings, icm, icmOff }: { settings: TournamentSettings; icm: boolean; icmOff: boolean }) {
   const late = settings.stage !== 'early' && settings.stage !== 'mid';
   const bounty = hasBounty(settings.eventType);
   const parts = [
-    late && !icm ? `${STAGE_LABELS[settings.stage]}: đang xem chipEV — chọn Mô hình ICM bên dưới để tính ICM.` : '',
-    bounty ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty (stack mọi người bằng nhau). Với ≤ 20bb, Study push/fold có bounty.` : '',
+    late && !icm ? `${STAGE_LABELS[settings.stage]}: đang xem chipEV${icmOff ? '.' : ' — chọn Mô hình ICM bên dưới để tính ICM.'}` : '',
+    bounty ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty (bàn này stack đều nhau). Với ≤ 20bb, Study push/fold có bounty.` : '',
   ].filter(Boolean);
   return (
     <>
@@ -219,17 +222,35 @@ function Notices({ settings, icm }: { settings: TournamentSettings; icm: boolean
   );
 }
 
-/** chipEV / ICM switch (B-44b); ICM disabled with the reason when it does not apply. */
-function ModelChoice({ model, off }: { model: PreflopModel; off: string | null }) {
+/** Opens "Vì sao xấp xỉ?" and scrolls to it (QA B-44b U-8). */
+const showWhy = () => {
+  store.set({ whyOpen: true });
+  document.getElementById('pfs-why')?.scrollIntoView({ block: 'nearest' });
+};
+
+/**
+ * chipEV / ICM switch (B-44b): a fieldset (QA B-44b U-13); ICM disabled with the reason tied to it (U-5). The chipEV
+ * radio also stores chipEV on click, so it can be picked while it shows checked because ICM does not apply (R-2).
+ */
+function ModelChoice({ model, off, fullChain }: { model: PreflopModel; off: string | null; fullChain: boolean }) {
   const icmShown = model === 'icm' && !off;
+  const pickChip = () => store.set({ model: 'chipEV' });
   return (
-    <div className="row pf-model" role="radiogroup" aria-label="Mô hình">
-      <span>Mô hình:</span>
-      <label><input type="radio" name="pfs-model" checked={!icmShown} onChange={() => store.set({ model: 'chipEV' })} /> chipEV</label>
-      <label title={off ?? undefined}><input type="radio" name="pfs-model" checked={icmShown} disabled={off !== null} onChange={() => store.set({ model: 'icm' })} /> ICM (so sánh với chipEV)</label>
-      {off && <span className="muted small pf-model-off">{off}</span>}
-      {icmShown && <span className="muted small pf-model-note">Giải trực tiếp trên máy bạn, vài giây; vị trí open sau giữ chipEV (xem “Vì sao xấp xỉ?”).</span>}
-    </div>
+    <fieldset className="row pf-model">
+      <legend>Mô hình:</legend>
+      <label><input type="radio" name="pfs-model" checked={!icmShown} onChange={pickChip} onClick={pickChip} /> chipEV</label>
+      <label><input type="radio" name="pfs-model" checked={icmShown} disabled={off !== null} onChange={() => store.set({ model: 'icm' })}
+        aria-describedby={off ? 'pfs-model-off' : icmShown ? 'pfs-model-note' : undefined} /> ICM (so sánh với chipEV)</label>
+      {off && <span id="pfs-model-off" className="muted small pf-model-off">{off}{model === 'icm' && ' Đang hiển thị chipEV; ICM bật lại khi áp dụng được.'}</span>}
+      {icmShown && (
+        <span id="pfs-model-note" className="muted small pf-model-note">
+          Tính trên máy bạn (vài giây). {fullChain
+            ? 'Các vị trí open sau người open cũng tính theo ICM.'
+            : 'Xấp xỉ: các vị trí open sau người open vẫn theo chipEV, nên range open ICM hơi chặt hơn thực tế.'}{' '}
+          <button type="button" className="link small" onClick={showWhy}>Vì sao xấp xỉ?</button>
+        </span>
+      )}
+    </fieldset>
   );
 }
 
@@ -324,9 +345,9 @@ function Controls({ n, node, choice, onGrid, note, missing }: {
   );
 }
 
-interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean; filter: HandFilter; cmp: IcmComparison | null }
+interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean; filter: HandFilter; cmp: IcmComparison | null; situation: string | null }
 
-const Results = memo(function Results({ r, res, stale, filter, cmp }: ResultsProps) {
+const Results = memo(function Results({ r, res, stale, filter, cmp, situation }: ResultsProps) {
   const inFilter = useMemo(() => HAND_CLASSES.map((h) => matchesFilter(h, filter)), [filter]);
   const opener = r.labels[r.node.opener];
   return (
@@ -334,6 +355,13 @@ const Results = memo(function Results({ r, res, stale, filter, cmp }: ResultsPro
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
       {res.gridNote && <p className="small pf-gridnote">{gridNoteText(res.gridNote)}</p>}
       <h3 className="pf-title">{nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
+      {res.icm && (
+        // QA B-44b U-7 / R-1 / P-5: which ICM situation, and the approximations of this answer.
+        <p className="small muted pf-icm-situation">
+          ICM · {situation}{res.icm.chain === 'chipEV' ? ' · vị trí open sau theo chipEV (xấp xỉ)' : ''}
+          {res.icm.approx && ' · field đã đơn giản hoá: khi tính ICM, một số người được gộp vào nhóm stack gần nhất của field để giải kịp (xấp xỉ)'}
+        </p>
+      )}
       {r.rare ? <p className="small st-rare" role="note">{rareText(r)}</p> : <>
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(r.labels[villainOf(r.node)], r.openerFreq)}</p>}
         <p className="small pf-summary">{summaryText(r)}</p>
@@ -431,7 +459,14 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
       <div className="scroll-x">
         <table className="icm-table st-table">
           <thead>
-            <tr><th>{hand.label} ({hand.combos.length} combo)</th><th className="numc">Tần suất</th>{chipFreq && <th className="numc">chipEV</th>}<th className="numc">{chipFreq ? 'EV ICM (so với fold)' : 'EV (so với fold)'}</th><th /></tr>
+            {/* QA B-44b U-3 / P-4 / U-4: what each column holds; the parenthetical on its own line so the table fits 375px. */}
+            <tr>
+              <th>{hand.label} · {hand.combos.length} combo</th>
+              <th className="numc">{chipFreq ? 'Tần suất ICM' : 'Tần suất'}</th>
+              {chipFreq && <th className="numc">Tần suất chipEV</th>}
+              <th className="numc">{chipFreq ? 'EV ICM' : 'EV'}<br /><span className="muted small">({chipFreq ? 'bb tương đương, ' : ''}so với fold)</span></th>
+              <th />
+            </tr>
           </thead>
           <tbody>
             {r.actions.map((a, i) => (
@@ -440,7 +475,7 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
                 <td className="numc">{pct(r.freq[i][h], 1)}</td>
                 {chipFreq && <td className="numc muted">{chipFreq[i][h] === null ? '—' : pct(chipFreq[i][h]!, 1)}</td>}
                 <td className={'numc' + (shownEv(r.evVsFold[i][h]) > 0 ? ' ok' : shownEv(r.evVsFold[i][h]) < 0 ? ' error' : '')}>{fmtEvBb(r.evVsFold[i][h])}</td>
-                <td className="pf-best">{r.best[h] === i ? (away ? '★ tốt nhất (giả định)' : '★ tốt nhất') : ''}</td>
+                <td className="pf-best">{r.best[h] === i ? <><span aria-hidden="true">★</span><span className="pf-best-text"> tốt nhất{away ? ' (giả định)' : ''}</span></> : ''}</td>
               </tr>
             ))}
           </tbody>

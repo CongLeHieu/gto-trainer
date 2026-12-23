@@ -50,7 +50,7 @@ import type { AnteType } from './tournament';
  * Equivalently logit(share_A) = γ·logit(e) + ln(r_A / r_B). A proportional factor alone (gamma 1) left trash hands with
  * ≈ 90% of their equity and the BB defending ≈ 100% vs every open (QA P3-1a P-1); the stretch fixes that.
  * Stack-off at low SPR (batch 2, B-44, PREFLOP.md §9.2): the share above is a share of the CURRENT pot, so the chips
- * behind were never at risk; at SPR ≈ 1 they almost always go in. A called 3-bet / 4-bet pot (never a single-raised pot,
+ * behind were never at risk; at SPR ≈ 1 they almost always go in. A called 3-bet / 4-bet pot (in chipEV never a single-raised pot,
  * QA B-44a P-1) is therefore a mixture: with weight
  *   φ = clamp(1 − spr / commitSpr, 0, 1)
  * the hand is played all-in (exact all-in equity on the effective stacks, the excess of a bigger stack returned), with
@@ -689,6 +689,21 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       };
       const uA = end(true), uB = end(false);
       const L: Lottery = { c0: new Float64Array(n), cS: new Float64Array(n), cW: new Float64Array(n), cT: new Float64Array(n), mix: phi > 0 && !folded(phi) };
+      const icmSrp = !stackOff && !pay.linear ? calledPot(rm, inv, E, dead, true) : null;
+      if (icmSrp && icmSrp.phi > 0) {
+        // ICM single-raised pot (QA B-44b P-1; PREFLOP.md §9.5): chipEV keeps φ = 0 for SRPs (QA B-44a P-1), which left
+        // a called SRP with no bust risk under ICM. Non-linear payoffs only: with the 3-bet pots' weight φ (commitSpr) the
+        // chips behind go in, k winning the all-in pot with p' = (s·pot + E − inv) / potAI — the same mean chips as the
+        // realized share s (chipEV unchanged by construction), only the variance (bust risk) is added. Linear in s.
+        const { phi: ps, potAI } = icmSrp;
+        const a0 = (E - inv) / potAI, aS = pot / potAI;
+        for (let p = 0; p < n; p++) {
+          const d = sd[0][p] - sd[1][p];
+          L.c0[p] = (1 - ps) * uB[p] + ps * (sd[1][p] + a0 * d);
+          L.cS[p] = (1 - ps) * (uA[p] - uB[p]) + ps * aS * d;
+        }
+        return L;
+      }
       for (let p = 0; p < n; p++) {
         L.c0[p] = (1 - phi) * uB[p] + phi * sd[1][p];
         if (folded(phi)) { L.cS[p] = ((uA[p] - uB[p]) / pot) * potEff; continue; }
@@ -720,13 +735,20 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       }
       return out;
     };
+    // Terminals that cannot happen (no raise / flat / 3-bet / 4-bet to size) get zero constants, not utilities (QA B-44b F-3:
+    // under ICM each is a new stack multiset, 60–90 ms on a bubble, and could set the merged-field flag). Never read.
+    const Z = () => new Float64Array(n);
+    const ZL = (): Lottery => ({ c0: Z(), cS: Z(), cW: Z(), cT: Z(), mix: false });
     const x3 = sz.threeBet[j] ?? threeBetSize(n, k, j, o);
     const y4 = sz.fourBet[j] ?? fourBetSize(n, k, j, x3);
+    const flat = allowRaise && canFlat(j);
     branches.push({
       j, ip, threeBet: tb, fourBet: fb, sd,
-      srp: lottery(o, false), tbp: lottery(x3, true), fbp: lottery(y4, true),
-      kLosesOpen: U(ts(j, 'threeBetFold')), kWins3bet: U(ts(j, 'fourBetJamFold')), kLoses4bet: U(ts(j, 'fiveBetFold')),
-      wS: allowRaise && canFlat(j) ? shareTable(o, false) : new Float64Array(0),
+      srp: flat ? lottery(o, false) : ZL(), tbp: tb !== null ? lottery(x3, true) : ZL(), fbp: fb !== null ? lottery(y4, true) : ZL(),
+      kLosesOpen: allowRaise ? U(ts(j, 'threeBetFold')) : Z(),
+      kWins3bet: tb !== null ? U(ts(j, 'fourBetJamFold')) : Z(),
+      kLoses4bet: fb !== null ? U(ts(j, 'fiveBetFold')) : Z(),
+      wS: flat ? shareTable(o, false) : new Float64Array(0),
       w3: tb !== null ? shareTable(tb, true) : new Float64Array(0),
       w4: fb !== null ? shareTable(fb, true) : new Float64Array(0),
     });

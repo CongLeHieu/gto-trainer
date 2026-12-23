@@ -956,43 +956,91 @@ with the other constants against our postflop solver.
   ones the view presents as stable): the SB's 0.29% open-jam range at 6-max 40bb moved the BB's call EVs by 0.17bb
   between the grid and a fresh solve (frequencies still within 0.005).
 
-### 9.5 Batch 2b: ICM (built 2026-12-23) and PKO (deferred)
+### 9.5 Batch 2b: ICM (built 2026-12-23, QA fixes B-44b) and PKO (deferred)
 - **Payoffs.** `preflopSubgame(m, g, k, { payoff, foldValue })` takes a `PreflopPayoff` (`util(stacks, winner?, loser?)`
   → utility per seat, `linear`). chipEV is `CHIP_EV_PAYOFF` (the stacks); ICM is `preflopIcmPayoff(icmGame)`
   (lib/preflopIcm.ts) = push/fold's `gameUtility` (ICM equity of the final stacks, cached by stack multiset) divided by
   the table's `chipValue` (prize-pool share of an average bb), so every EV, margin and exploitability stays in bb
-  (bb-equivalents under ICM).
+  (bb-equivalents under ICM; the Study labels them "bb tương đương").
+- **ICM situation.** `preflopIcmGame(settings, stack)`: the payouts, players left and field of the tournament settings
+  (as push/fold ICM). Only the table is uniform (every seat = the stack on screen); the other tables (the field) use
+  the stage's average stack (`settings.avgStackBb`), so a 20bb table can be short against the field. The Study names
+  the situation on every ICM answer (stage, players left, table stack, field stack).
 - **Called pots as lotteries.** Each terminal is linear in the called-pot share σ and the all-in win / tie
   probabilities, per seat p: `u_p = c0 + cS·share + cW·win + cT·tie` with `c0 = (1−φ)·uB + φ·sd_lose`,
   `cS = (1−φ)(uA − uB)`, `cW = φ(sd_win − sd_lose)`, `cT = φ(sd_tie − sd_lose)` (φ: the stack-off part, §9.2; uA / uB:
   the opener wins / loses the realized pot). With linear payoffs the all-in part folds into the σ table as before
   (no win / tie sums, chipEV speed unchanged: ≈ parity per iteration with B-44a). The loops are shared; only the
-  per-branch constants are utilities.
+  per-branch constants are utilities. Terminals that cannot happen (no 3-bet, no 4-bet to size, no raise) get zero
+  constants instead of utilities (QA B-44b F-3: −15–18% on 30bb 9-max ICM requests, byte-identical output; it also
+  keeps never-played terminals out of the merged-field flag).
+- **ICM single-raised pots (QA B-44b P-1).** chipEV keeps φ = 0 for a called single-raised pot (QA B-44a P-1: the
+  realized share already nets out the chips behind). Under ICM that left a called SRP with no bust risk, so flats and
+  min-raises looked too cheap: the BB defended *wider* under ICM than in chipEV at final tables (9-max FT 15bb vs BTN
+  70.3 → 74.0%), and the SB min-raised instead of jamming. Non-linear payoffs only, an SRP now has a stack-off part with
+  the 3-bet pots' weight φ = clamp(1 − spr / commitSpr, 0, 1) (commitSpr 3: SPR 1 ≈ 67%, 2 ≈ 33%, ≥ 3: 0) in which k
+  wins the all-in pot with `p' = (s·pot + E − inv) / potAI` — the same mean chips as the realized share s, so chipEV
+  is unchanged by construction (only the variance, i.e. the bust risk, is added). Linear in s, no win / tie sums:
+  `c0 = (1−φ)·uB + φ·(sd_lose + (E−inv)/potAI·(sd_win − sd_lose))`, `cS = (1−φ)(uA − uB) + φ·pot/potAI·(sd_win − sd_lose)`.
+  The chipEV path is untouched (grid fingerprint and files unchanged). A separate, larger threshold for SRPs
+  (commitSpr 4, so 20bb SRPs would be affected) was measured and rejected: with the two-point all-in lottery (the
+  high-variance end) the BB flatted 0–5% at the 15bb final table. Known limit: at ≥ 20bb (SPR ≥ 3) SRPs still carry no
+  stack risk under ICM, so ICM BB calling and small-open ranges at 20–30bb may stay slightly wide (stated in
+  "Vì sao xấp xỉ?"). Regression: tests/b44b-fix.test.ts (BB total defence does not rise under ICM at the FT, 15bb vs
+  BTN and 20bb vs SB); winner-take-all at 15bb exercises the SRP stack-off at < 1e-8 (tests/b44b-icm.test.ts).
 - **Fold values.** A responder who folds gets the utility of the terminal the hand then reaches (later responders'
   continuations, computed backward over the responders inside the sub-game; chipEV: his folded stack as before). The
-  opener's fold value is the value of the sub-game "folded to k + 1": `preflopFoldValue` walks back from the BB walk
-  through openers n − 2 … k + 1 with `preflopSeatValues` (each seat's value of a sub-game under a profile). **Those later
-  openers play their chipEV strategies** (the shipped grid), evaluated under ICM payoffs: one request = one ICM solve
-  instead of a full backward ICM chain (≈ 8 solves at 9-max). The opener and his responders are ICM-optimal; the
-  fold value is the approximation (labelled in Study, "Vì sao xấp xỉ?").
-- **Exactness checks (tests/b44b-icm.test.ts).** Winner-take-all ICM (one prize, no field) reproduces chipEV
-  strategies; the chipEV chain conserves chips and reproduces the default solve exactly; on a 6-max bubble at 20bb the
-  BB calls an open jam ≈ 6% vs ≈ 27% in chipEV and the BTN jams ≈ 24% vs ≈ 2.5% (equal stacks: the caller's risk
-  premium is the larger one, as in push/fold ICM).
+  continuations depend on the opener's class only: a responder's own cards are not removed from the later
+  responders' ranges (the same independence approximation as the reach weights; QA B-44b R-6, size unmeasured, a
+  per-(h, x) version would cost ≈ N times more). A responder hand that cannot reach its node gets the steal utility as
+  every action's EV (EV vs fold 0, shown greyed out): with no reaching opener hand there is no continuation to use (QA
+  B-44b P-7, cosmetic).
+  The opener's fold value is the value of the sub-game "folded to k + 1": `preflopFoldValue` walks back from the BB
+  walk through openers n − 2 … k + 1 with `preflopSeatValues` (each seat's value of a sub-game under a profile).
+  - **Full chain for the last openers (QA B-44b P-2).** When at most `PF_ICM_FULL_CHAIN_MAX` = 2 openers act after k
+    (CO, BTN, SB), those later openers are ICM-solved too: their own `getIcm` answers form the chain (exact within the
+    model; the rule is monotone, so their answers are full-chain as well and are cached on the way).
+  - **Earlier openers: later openers play chipEV** (the shipped grid), evaluated under ICM payoffs: one request = one
+    ICM solve instead of a full backward chain (≈ 8 solves at 9-max: 9-max FT 30bb UTG 4.4 s instead of 0.9 s). Bias,
+    measured against the full chain (poker-critic B-44b): later openers playing chipEV are too loose under ICM, so the
+    folded seats gain from their confrontations, the opener's fold value is too high and **his ICM range comes out
+    slightly too tight**: ≤ 1 point of opening frequency on the bubble, up to ≈ 4 points at final tables ≤ 20bb. The
+    Study says so on those answers. The chain's values for seats other than k are not used (only `foldValue[k]`).
+  - **Cache (QA B-44b R-3).** Fold values are cached per (game, ICM game, chain kind): `chains` LRU(8) in
+    preflopService, n floats per opener; the chain starts at the deepest cached opener, so walking UTG → UTG+1 → … on
+    one table pays the chain once.
+- **Exactness checks (tests/b44b-icm.test.ts).** Winner-take-all ICM (one prize, no field) reproduces the chipEV solve
+  at a fixed 200 iterations to < 1e-8 in strategies and EVs of every node (QA B-44b R-5), at 6-max 20bb, 15bb (SRP
+  stack-off) and 60bb (4-bet to size, stack-off mixtures); the chipEV chain conserves chips and reproduces the default
+  solve exactly; on a 6-max bubble at 20bb the BB calls an open jam ≈ 6% vs ≈ 27% in chipEV and the BTN jams ≈ 24% vs
+  ≈ 2.5%. With equal stacks both players risk the same bust (the same bubble factor), but only the shover has fold
+  equity, so the caller's required equity rises far more — as in push/fold ICM.
 - **Request.** Worker `{ kind: 'preflop', game, opener, icm }` → `preflopService.getIcm`: solved at the table size
   (folded seats keep their chips under ICM, so no canonical ring game), later openers from `get` (grid on grid
-  settings), payoffs cached per ICM game (stacks, antes, payouts, field) so the openers of one table share ICM
-  evaluations; the answer carries `icm.chipEv` (the chipEV answer of the spot) for the comparison. Study offers ICM on
-  grid settings and stacks only (off-grid every later opener would be a chipEV solve first).
-- **Cost (QA container, 9-max bubble, 30bb).** BTN ≈ 2.7 s (chain 1.2 s + solve 1.5 s), UTG ≈ 4.6 s (chain 3.4 s +
-  solve 1.2 s): the ICM evaluations dominate (≈ 23 ms each with 150 places and the merged field; ≈ 60 distinct stack
-  multisets per opener), the CFR iterations stay near chipEV.
-- **Study.** "Mô hình: chipEV / ICM (so sánh với chipEV)"; ICM is disabled with the reason (no payouts, satellite with
-  everyone seated, off-grid stack). The ICM answer shows a line "So với chipEV: <action> x% (chipEV y%, ±d) … · N loại
-  tay đổi ≥ 20%", rings the classes whose mix moved ≥ `PF_ICM_MOVED` (total variation), and adds a chipEV column to
-  the hand detail.
+  settings) or `getIcm` (full chain), payoffs cached per ICM game (stacks, antes, payouts, field) so the openers of one
+  table share ICM evaluations; the answer carries `icm.chipEv` (the chipEV answer of the spot), `icm.chain` and
+  `icm.approx` (some ICM evaluation of this table merged players into the field — per table, since the evaluations
+  are shared; shown as in push/fold Study). Study offers ICM on grid settings and stacks only (off-grid every later
+  opener would be a chipEV solve first). A grid file that cannot be used fails the ICM request at once with a clear
+  message (`ICM_GRID_FAILED`) instead of several silent chipEV solves (QA B-44b R-4).
+- **Cost (perf B-44b, QA container, 1,000 runners, freezeout; budgets `preflop.icm.*` in bench/budgets.json).** A
+  whole 9-max table needs only ≈ 29 distinct ICM evaluations (a UTG request: 23 after F-3 at 30bb; BTN ≈ 19, SB 10);
+  the opener's own sub-game adds none after the chain. Per evaluation: 60–90 ms in the exact bubble region (150–165
+  left, 150 paid), ≈ 40 ms when the field is merged (bigger fields are cheaper), ≈ 0.1 ms at final tables. ICM CFR
+  iterations cost 3–46% more than chipEV's at similar counts. Measured after the fixes: 9-max nearBubble 60bb UTG
+  4.7 s (budget 8 s), next opener 1.35 s (2.2 s), bubble 30bb UTG 3.0 s (5.5 s), BTN 2.2 s with the full chain (3.6 s),
+  final table 30bb UTG 0.9 s (1.4 s); CO (full chain over BTN and SB) 2.8 s at the 30bb bubble, 3.7 s nearBubble 60bb.
+- **Study.** "Mô hình" fieldset: chipEV / ICM (so sánh với chipEV); ICM is disabled with the reason tied to the radio
+  (no payouts, satellite with everyone seated, off-grid stack: "chọn 15, 20, … hoặc 60bb"). A chosen ICM is kept
+  where it does not apply (chipEV shown, with "Đang hiển thị chipEV; ICM bật lại khi áp dụng được.") and the chipEV
+  radio always stores chipEV. The ICM answer names its situation and approximations, shows a line "chipEV → ICM:
+  Call 47.3% → 61.2% (+13.9 điểm %) · … · Fold … · N loại tay đổi ≥ 20% (◥ ở góc ô)" (plays first, the change in points
+  from 5 points; after the hero's own action it notes that each model's % is of its own reaching range; a chipEV node
+  never or rarely reached says so instead of percentages), flags the classes whose mix moved ≥ `PF_ICM_MOVED` (total
+  variation) with a corner mark drawn above the bars, and adds "Tần suất chipEV" to the hand detail.
 - **PKO: deferred.** With uniform stacks every all-in busts someone, which the product rule already turns off for
   push/fold (`stackChoice`: uniform stacks + PKO = off, QA B-3 P-2 / B-61). `PreflopPayoff.util` already takes
   winner / loser (bounty on a bust) — PKO preflop comes with per-seat stacks (B-48).
-- **Not done.** Full backward ICM chain (later openers adapting to ICM) as an option; ICM answers in the drills (B-45);
-  a bench budget for the ICM request (QA perf to set).
+- **Not done.** Full backward ICM chain for the earlier openers (an option, or by default once the ICM evaluations run
+  on the icmPool helpers, perf F-2); cooperative cancel + chain progress (F-6); warm start from the chipEV answer (F-7);
+  ICM answers in the drills (B-45).

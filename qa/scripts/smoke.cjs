@@ -711,9 +711,15 @@ async function tab(page, name) {
     await pfIdle();
     await page.locator('.pf-grid .pf-cell', { has: page.locator('.pf-hand', { hasText: /^A5s$/ }) }).hover();
     const cmpText = (await page.locator('.pf-compare').textContent()).trim();
-    rec('preflop B-44b: ICM answer (BTN RFI 25bb) with "So với chipEV" line and a chipEV column', /^BTN open \(RFI\) — 25bb — ICM/.test(await pfTitle())
-      && /^So với chipEV: .*Raise [\d.]+% \(chipEV [\d.]+%/.test(cmpText) && (await page.locator('.pf-detail thead th').allTextContents()).includes('chipEV')
+    rec('preflop B-44b: ICM answer (BTN RFI 25bb) with "chipEV → ICM" line, ICM situation and a "Tần suất chipEV" column', /^BTN open \(RFI\) — 25bb — ICM/.test(await pfTitle())
+      && /^chipEV → ICM: Raise [\d.]+% → [\d.]+%/.test(cmpText) && (await page.locator('.pf-detail thead th').allTextContents()).includes('Tần suất chipEV')
+      && /^ICM · .*còn [\d.]+\/[\d.]+ người/.test((await page.locator('.pf-icm-situation').textContent()).trim())
       && (await pfSource()) === 'Giải trực tiếp' && /bb tương đương \(ICM\)/.test(await page.locator('.pf-footer').textContent()), `${await pfTitle()} | ${cmpText}`);
+    // QA B-44b U-1: moved classes carry a corner flag drawn above the bars (::after), as many as the line counts.
+    const movedN = +(cmpText.match(/(\d+) loại tay đổi/) || [0, 0])[1];
+    const flags = await page.locator('.pf-grid .pf-cell.pf-moved').evaluateAll((els) => els.map((e) => getComputedStyle(e, '::after').content));
+    rec('preflop B-44b: moved cells show the corner flag (::after) and match the comparison line', movedN > 0 && flags.length === movedN && flags.every((c) => c && c !== 'none'),
+      `line ${movedN}, cells ${flags.length}, content ${flags[0]}`);
     await page.getByRole('radio', { name: 'chipEV', exact: true }).check();
     await page.waitForFunction(() => /— chipEV/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
   }

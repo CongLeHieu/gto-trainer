@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HAND_CLASSES } from '../src/lib/hands';
 import {
-  CHIP_EV_PAYOFF, PreflopGame, PreflopOpenerResult, preflopSeatValues, preflopWalkValue, resultProfile, solvePreflopOpener,
+  CHIP_EV_PAYOFF, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_SEAT_NODES, preflopSeatValues, preflopWalkValue, resultProfile,
+  solvePreflopOpener,
 } from '../src/lib/preflop';
 import { preflopFoldValue, preflopIcmGame, preflopIcmGameErrors, preflopIcmPayoff } from '../src/lib/preflopIcm';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
@@ -68,14 +69,34 @@ describe('ICM payoffs', () => {
   const icm = icmOf(s, 20);
   const later = (k: number) => resultProfile(solvePreflopOpener(m, g6, k));
 
-  it('winner-take-all ICM (one prize, no field) is chipEV: same strategies', () => {
-    const wta = { ...icm, payouts: [1], field: [] };
+  // QA B-44b R-5: winner-take-all ICM is exactly chipEV, so at a fixed iteration count the non-linear path (lotteries,
+  // continuations, fold chain, and the ICM-only SRP stack-off of P-1, which keeps the mean chips) reproduces the chipEV
+  // solve to rounding — strategies and EVs of every node. 15bb exercises the SRP stack-off (SPR < 3), 60bb the 4-bet to
+  // size and the stack-off mixtures of 3-bet / 4-bet pots.
+  const allDiff = (a: PreflopOpenerResult, b: PreflopOpenerResult) => {
+    let d = 0;
+    const cmp = (x: PreflopNodeSolution | null, y: PreflopNodeSolution | null) => {
+      expect(x === null).toBe(y === null);
+      if (!x || !y) return;
+      x.freq.forEach((row, i) => row.forEach((f, h) => (d = Math.max(d, Math.abs(f - y.freq[i][h])))));
+      x.ev.forEach((row, i) => row.forEach((e, h) => (d = Math.max(d, Math.abs(e - y.ev[i][h])))));
+    };
+    cmp(a.open, b.open);
+    for (const key of PREFLOP_SEAT_NODES) a[key].forEach((x, j) => cmp(x, b[key][j]));
+    return d;
+  };
+  it.each([
+    ['6-max 20bb BTN', 20, 3], ['6-max 15bb BTN', 15, 3], ['6-max 60bb UTG+1', 60, 1],
+  ])('winner-take-all ICM (one prize, no field) is chipEV: %s, strategies and EVs < 1e-8', (_, stackBb, k) => {
+    const g = { ...g6, stackBb };
+    const wta = { ...icmOf(s, stackBb), payouts: [1], field: [] };
     const pay = preflopIcmPayoff(wta);
     expect(pay.linear).toBe(false);
-    const v = preflopFoldValue(m, g6, 3, later, pay);
-    const r = solvePreflopOpener(m, g6, 3, { payoff: pay, foldValue: v });
-    expect(maxDiff(r, solvePreflopOpener(m, g6, 3))).toBeLessThan(0.002);
-  });
+    const fixed = { target: 0, maxIterations: 200 };
+    const v = preflopFoldValue(m, g, k, (j) => resultProfile(solvePreflopOpener(m, g, j)), pay);
+    const r = solvePreflopOpener(m, g, k, { ...fixed, payoff: pay, foldValue: v });
+    expect(allDiff(r, solvePreflopOpener(m, g, k, fixed))).toBeLessThan(1e-8);
+  }, 60_000);
 
   it('on the bubble the BB calls an open jam tighter and the opener jams more than in chipEV', () => {
     const pay = preflopIcmPayoff(icm);
@@ -86,7 +107,8 @@ describe('ICM payoffs', () => {
     expect(r.converged).toBe(true);
     const bb = 5;
     expect(pctOf(r.vsJam[bb]!, 1)).toBeLessThan(pctOf(c.vsJam[bb]!, 1) - 2);
-    // Equal stacks on the bubble: the caller's risk premium exceeds the shover's, so the BTN jams far more (as push/fold ICM).
+    // Equal stacks on the bubble: both risk the same bust, but only the shover has fold equity, so the caller's required
+    // equity rises far more — the BB calls tighter and the BTN jams far more (as push/fold ICM).
     expect(pctOf(r.open, 2)).toBeGreaterThan(pctOf(c.open, 2) + 5);
     // Fold values in bb-equivalents stay near the stack (a bb is worth chipValue of the pool).
     for (const x of v) expect(Math.abs(x - 20)).toBeLessThan(2);
@@ -150,8 +172,12 @@ describe('icmComparison', () => {
       if (cmp.moved[h]) expect(tv).toBeGreaterThanOrEqual(PF_ICM_MOVED);
     });
     const text = icmComparisonText(cmp, 'vsJam');
-    expect(text).toMatch(/^So với chipEV: /);
-    expect(text).toMatch(/Call .*chipEV/);
+    // QA B-44b U-6: "chipEV → ICM: Call x% → y% (±d điểm %) · … · Fold …", plays first, fold last.
+    expect(text).toMatch(/^chipEV → ICM: Call [\d.]+% → [\d.]+% \([−+-][\d.]+ điểm %\)/);
+    expect(text.indexOf('Call')).toBeLessThan(text.indexOf('Fold'));
+    expect(cmp.chipReach).toBe('ok');
+    expect(cmp.ownRanges).toBe(false);
+    expect(text).not.toMatch(/từng mô hình/);
     // Same report: nothing moved.
     expect(icmComparison(rc, rc).movedCount).toBe(0);
   }, 30_000);
