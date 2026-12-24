@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DrillRecord } from './drill';
+import type { PfdDecision } from './drillPreflopHistory';
 import { lazyClient } from './lazyClient';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -192,6 +193,30 @@ export async function loadDrillSession(sessionId: string, read: (x: unknown) => 
     .limit(DRILL_SESSION_MAX);
   if (error) throw error;
   return (data ?? []).map(read).filter((r): r is DrillRecord => r !== null);
+}
+
+const PFD_COLUMNS = 'id,session_id,node,stack_bb,model,hand,action,best,grade,ev_loss_bb,stake_bb,spot,created_at';
+
+/** Saves one preflop-drill decision (B-45b) of user `userId`, as saveDrillDecision: the row's id and server timestamp. */
+export async function savePreflopDecision(userId: string, r: PfdDecision): Promise<{ id: number; created_at: string } | null> {
+  if (!supabaseConfigured) return null;
+  const supabase = await client.get();
+  const { created_at: _clientTime, id: _id, ...row } = r;
+  const { data, error } = await supabase.from('preflop_decisions').insert({ ...row, user_id: userId }).select('id,created_at').single();
+  if (error) throw requestError(error);
+  return data as { id: number; created_at: string };
+}
+
+/**
+ * The signed-in user's latest preflop-drill decisions, newest first (RLS: own rows only), with their spots: the session
+ * reports are read from them. Rows are untrusted: `read` = readPfdDecision (malformed rows dropped).
+ */
+export async function loadPreflopDecisions(limit: number, read: (x: unknown) => PfdDecision | null): Promise<PfdDecision[]> {
+  if (!supabaseConfigured) return [];
+  const supabase = await client.get();
+  const { data, error } = await supabase.from('preflop_decisions').select(PFD_COLUMNS).order('created_at', { ascending: false }).limit(limit);
+  if (error) throw requestError(error);
+  return (data ?? []).map(read).filter((r): r is PfdDecision => r !== null);
 }
 
 /** A custom drill row (T-9); `data` is untrusted jsonb (customDrill.ts readSaved). */

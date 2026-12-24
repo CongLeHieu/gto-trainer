@@ -38,7 +38,7 @@ export function TrainerTab({ user }: { user: User | null }) {
       </div>
       {v === 'pushfold' && <TabIntro tab="trainer" />}
       {v === 'pushfold' && <Suspense fallback={<p className="muted">Đang tải…</p>}><DrillTab user={user} /></Suspense>}
-      {v === 'preflop' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopDrill /></LazySlot>}
+      {v === 'preflop' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopDrill uid={user?.id} /></LazySlot>}
       {v === 'run' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><TourneyRun /></LazySlot>}
     </div>
   );

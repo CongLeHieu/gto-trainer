@@ -199,3 +199,76 @@ end $$;
 revoke all on public.custom_drills from anon;
 revoke all on public.custom_drills from authenticated;
 grant select, insert, update, delete on public.custom_drills to authenticated;
+
+-- ---------------------------------------------------------------------------------------------
+-- B-45b: preflop drill 15-60bb decisions (one row per answered hand). Idempotent. Own table: node kinds and actions differ
+-- from drill_decisions (shove / call / fold). ev_loss_bb / stake_bb: bb (ICM: bb-equivalent), capped at 1000.
+-- spot = compact spot summary (src/lib/drillPreflopHistory.ts PfdSpotSummary; validated client-side on every read).
+create table if not exists public.preflop_decisions (
+  id bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  session_id uuid not null,
+  node text not null,
+  stack_bb real not null,
+  model text not null,
+  hand text not null,
+  action text not null,
+  best text not null,
+  grade text not null,
+  ev_loss_bb real not null,
+  stake_bb real not null,
+  spot jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists preflop_decisions_user_idx on public.preflop_decisions(user_id, created_at desc);
+
+alter table public.preflop_decisions enable row level security;
+
+drop policy if exists "own preflop decisions" on public.preflop_decisions;
+create policy "own preflop decisions" on public.preflop_decisions
+  for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+do $$
+declare
+  c record;
+begin
+  for c in select * from (values
+    ('preflop_decisions_node_check', 'check (node in (''rfi'', ''vsRaise'', ''vsJam'', ''vs3bet'', ''vs3betJam'', ''vs4bet'', ''vs4betJam'', ''vs5bet''))'),
+    ('preflop_decisions_stack_check', 'check (stack_bb >= 1 and stack_bb <= 1000)'),
+    ('preflop_decisions_model_check', 'check (model in (''chipEV'', ''icm''))'),
+    ('preflop_decisions_hand_check', 'check (length(hand) between 2 and 3)'),
+    ('preflop_decisions_action_check', 'check (action in (''fold'', ''call'', ''raise'', ''allin'') and best in (''fold'', ''call'', ''raise'', ''allin''))'),
+    ('preflop_decisions_grade_check', 'check (grade in (''best'', ''correct'', ''inaccuracy'', ''mistake'', ''blunder''))'),
+    ('preflop_decisions_ev_check', 'check (ev_loss_bb >= 0 and ev_loss_bb <= 1000 and stake_bb >= 0 and stake_bb <= 1000)'),
+    ('preflop_decisions_spot_check', 'check (jsonb_typeof(spot) = ''object'' and octet_length(spot::text) <= 2000)')
+  ) as t(name, def)
+  loop
+    if not exists (
+      select 1 from pg_constraint
+      where conrelid = 'public.preflop_decisions'::regclass and conname = c.name
+    ) then
+      execute format('alter table public.preflop_decisions add constraint %I %s', c.name, c.def);
+    end if;
+  end loop;
+end $$;
+
+revoke all on public.preflop_decisions from anon;
+revoke all on public.preflop_decisions from authenticated;
+grant select, insert, delete on public.preflop_decisions to authenticated;
+
+-- Retention: the newest 5,000 per user, as drill_decisions_trim ("offset 4999" = src/lib/drillPreflopHistory.ts PFD_DB_KEEP).
+create or replace function public.preflop_decisions_trim() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.id % 50 = 0 then
+    delete from public.preflop_decisions d
+    where d.user_id = new.user_id
+      and d.created_at < (select x.created_at from public.preflop_decisions x where x.user_id = new.user_id
+                          order by x.created_at desc offset 4999 limit 1);
+  end if;
+  return null;
+end $$;
+revoke all on function public.preflop_decisions_trim() from public, anon, authenticated;
+drop trigger if exists preflop_decisions_trim on public.preflop_decisions;
+create trigger preflop_decisions_trim after insert on public.preflop_decisions
+  for each row execute function public.preflop_decisions_trim();

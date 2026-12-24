@@ -1,215 +1,64 @@
-// Preflop drill 15–60bb (B-45): one decision per hand at any node of the tournament preflop solver, every action it
-// has there, scored by EV loss. Own lazy chunk (TrainerTab). Maths in lib/drillPreflop.ts; sub-games come from the
-// worker's 'preflop' request (shipped grid or on-demand solve; ICM on demand), as in Preflop Study.
-// The running drill lives in a module store (it survives tab switches). The next hand is prepared while the user
-// answers. Requests are never aborted (a preflop abort restarts the worker and drops its caches): the drill keeps one
-// request in flight (QA B-45 F-2 / R-3), a queued request of an older drill is never sent, and a stale answer is
-// dropped by its generation number. The session is kept in memory (this page load); history / report come later.
+// Preflop drill 15–60bb (B-45 / B-45b): one decision per hand at any node of the tournament preflop solver, every action
+// it has there, scored by EV loss. Own lazy chunk (TrainerTab). This file is the view; the run (preparing hands, levels,
+// modes, replay, history) is preflopDrillRun.ts and the maths lib/drillPreflop*.ts. The session report is its own chunk.
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
-import { StatsLine } from './DrillStatsLine';
+import { TimerBar } from './decisionClock';
+import { dateText } from './display';
+import { LevelPicker, LevelProgress } from './DrillLevelUi';
+import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
+import { LazySlot } from './ErrorBoundary';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
-import { moduleStore } from './moduleStore';
+import { lazyRetry } from './lazyRetry';
+import { ModeToggles } from './ModeToggles';
+import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore, newSession, setDraft, setLevelState, showNext, Shown, start, startReplay, store } from './preflopDrillRun';
+import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
-import { compute, ComputeRequest } from '../lib/compute';
-import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ } from '../lib/drill';
+import { GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ } from '../lib/drill';
+import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
-  ACTION_KEYS, actionLabels, dealPreflop, defaultPfdConfig, drawUnit, missingKindText, parsePfdConfig, PfdConfig, PfdConfigError, pfdConfigErrors,
-  PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PfdModel, pfdNotes, PFD_NO_SPOT, pfdPrompt, PfdRecord, PfdScore, pfdSizes, pfdUnits, PFD_KINDS,
-  PFD_STACKS, scorePreflop, SeatState, seatStates, spotName, subgameCandidates, usableReport,
+  ACTION_KEYS, actionLabels, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
+import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, pfdStats, sameSolution } from '../lib/drillPreflopHistory';
+import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
 import { fmtBb, pct } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
-import { preflopGameErrors, preflopSizes } from '../lib/preflop';
+import { preflopGameErrors } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmGame } from '../lib/preflopIcm';
-import { fmtEvBb, icmSituationText, nodeTitle, pctRow, preflopGameFromSettings, PreflopReport, summaryText, villainOf } from '../lib/preflopStudy';
-import { browserStore } from '../lib/settingsStorage';
+import { fmtEvBb, isOpenerHero, nodeTitle, pctRow, preflopGameFromSettings, responderOf, summaryText, villainOf } from '../lib/preflopStudy';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
-import type { Dealt } from '../lib/trainer';
-import type { PreflopSolution } from '../lib/worker';
-import { workerErrorMessage } from '../lib/workerError';
 
-/** A dealt hand at a solved node. */
-interface Shown {
-  r: PreflopReport;
-  deal: Dealt;
-  labels: string[];
-  stackBb: number;
-  /** Every seat's stack after the ante (what an all-in puts in; QA B-45 U-11 / P-7). */
-  live: number[];
-  prompt: string;
-  seats: SeatState[];
-  notes: string[];
-  /** 'ICM' when the answer is ICM; `situation` names its stage / players / stacks; `icmOff`: ICM was asked but is off here. */
-  model: 'chipEV' | 'ICM';
-  situation: string | null;
-  icmOff: string | null;
-  source: PreflopSolution['source'];
-}
+const PreflopReport = lazyRetry(() => import('./PreflopReport'));
+const reportPrefetch = { onMouseEnter: PreflopReport.preload, onFocus: PreflopReport.preload };
 
-const CONFIG_KEY = 'gto.pfDrillConfig';
-const loadConfig = (): PfdConfig => {
-  try { return parsePfdConfig(JSON.parse(browserStore.getItem(CONFIG_KEY) ?? 'null')) ?? defaultPfdConfig(); } catch { return defaultPfdConfig(); }
-};
-
-const store = moduleStore({
-  draft: loadConfig(),
-  active: null as { config: PfdConfig; settings: TournamentSettings } | null,
-  cur: null as Shown | null,
-  answer: null as PfdScore | null,
-  loading: false,
-  err: '',
-  /** false for a config problem: the same config fails the same way, so no "Thử lại" (QA B-45 R-1 / R-2). */
-  retry: true,
-  session: [] as PfdRecord[],
-});
-
-/** After this many requests without a usable node of the drawn kind, other kinds of the fetched sub-game are taken too. */
-const OTHER_KINDS_AFTER = 2;
-
-/** Generation of the running drill: answers of an older one are dropped. `pending`: the next hand being prepared. */
-let gen = 0;
-let pending: Promise<Shown> | null = null;
-/** The generation whose showNext waits for `pending` (-1: none): a second click while dealing does nothing. */
-let waiting = -1;
-/** The drill's requests run one at a time: each waits for the previous one; a queued one of an older drill is not sent. */
-let inflight: Promise<unknown> = Promise.resolve();
-/** (stack, node) pairs found not worth drilling, for these settings and model (QA B-45 R-1 / F-3: never asked again). */
-let deadFor: { settings: TournamentSettings; model: PfdModel; set: Set<string> } | null = null;
-const deadSet = (settings: TournamentSettings, model: PfdModel): Set<string> => {
-  if (!deadFor || deadFor.settings !== settings || deadFor.model !== model) deadFor = { settings, model, set: new Set() };
-  return deadFor.set;
-};
-
-function request(g: number, msg: ComputeRequest): Promise<PreflopSolution> {
-  const run = inflight.catch(() => {}).then(() => {
-    if (g !== gen) throw new Error('stale');
-    return compute<PreflopSolution>(msg);
-  });
-  inflight = run;
-  return run;
-}
-
-/**
- * One hand: a (stack, node) pair among the live ones of the config, its opener sub-game (worker), the first usable
- * candidate of that sub-game, the dealt cards. A pair without a usable node is remembered as dead; when none is left
- * the config cannot deal (PfdConfigError, no retry). Ends: every iteration kills at least the drawn pair.
- */
-async function prepare(config: PfdConfig, settings: TournamentSettings, g: number, rand: () => number = Math.random): Promise<Shown> {
-  const n = settings.tableSize;
-  const gameAt = (stackBb: number) => preflopGameFromSettings(settings, stackBb);
-  for (const s of config.stacks) {
-    const errs = preflopGameErrors(gameAt(s));
-    if (errs.length) throw new PfdConfigError(errs[0]);
-  }
-  const units = pfdUnits(n, config, gameAt);
-  const dead = deadSet(settings, config.model);
-  for (let miss = 0; ; miss++) {
-    const u = drawUnit(units, dead, rand);
-    if (!u) throw new PfdConfigError(PFD_NO_SPOT);
-    const { stackBb } = u;
-    const game = gameAt(stackBb);
-    let icmOff: string | null = null;
-    let icm = null;
-    if (config.model === 'icm') {
-      const ig = preflopIcmGame(settings, stackBb);
-      icmOff = pfdIcmOffText('reason' in ig ? ig.reason : null, game);
-      if (!icmOff && 'game' in ig) icm = ig.game;
-    }
-    const res = await request(g, { kind: 'preflop', game, opener: u.node.opener, ...(icm ? { icm } : {}) });
-    for (const c of subgameCandidates(units, dead, u, miss >= OTHER_KINDS_AFTER, rand)) {
-      const x = usableReport(res, c.node, res.equities);
-      if (!x) { dead.add(c.key); continue; }
-      const { r, hard } = x;
-      const z = pfdSizes(res, c.node);
-      return {
-        r, deal: dealPreflop(r, config.hardShare, rand, hard), labels: res.labels, stackBb, live: preflopSizes(game, 0).allIn,
-        prompt: pfdPrompt(n, c.node, z, stackBb), seats: seatStates(n, c.node, z), notes: pfdNotes(n, c.node, r.actions),
-        model: icm ? 'ICM' : 'chipEV', situation: icm ? icmSituationText(settings, stackBb) : null, icmOff, source: res.source,
-      };
-    }
-  }
-}
-
-function queue(a: { config: PfdConfig; settings: TournamentSettings }) {
-  pending = prepare(a.config, a.settings, gen);
-  pending.catch(() => {}); // shown (or dropped) by showNext
-}
-
-/** The next hand. The current one stays on screen, dimmed, until it arrives (QA B-45 U-1: no layout collapse). */
-function showNext() {
-  const a = store.get().active;
-  if (!a || waiting === gen) return;
-  if (!pending) queue(a);
-  const g = gen;
-  waiting = g;
-  store.set({ loading: true, err: '' });
-  pending!.then((s) => {
-    if (g !== gen) return;
-    waiting = -1;
-    store.set({ cur: s, answer: null, loading: false });
-    queue(a); // the next hand, while this one is answered
-  }, (e: Error) => {
-    if (g !== gen) return;
-    waiting = -1;
-    pending = null;
-    const config = e instanceof PfdConfigError;
-    store.set({ cur: null, answer: null, loading: false, retry: !config, err: config ? e.message : workerErrorMessage(e.message, 'Thử lại') });
-  });
-}
-
-/**
- * Starts (or re-deals) the drill. A plain "Chia lại" with the same config and settings keeps the hand being prepared
- * (QA B-45 F-2: it is just as valid, and its request is already running).
- */
-function start(config: PfdConfig, settings: TournamentSettings) {
-  const a = store.get().active;
-  if (!a || a.config !== config || a.settings !== settings) {
-    gen++;
-    pending = null;
-    store.set({ active: { config, settings } });
-  }
-  showNext();
-}
-
-function answer(i: number) {
-  const { cur, answer: done, session, loading } = store.get();
-  if (!cur || done || loading || i < 0 || i >= cur.r.actions.length) return;
-  const score = scorePreflop(cur.r, cur.deal.cls, i);
-  const labels = actionLabels(cur.r);
-  const rec: PfdRecord = {
-    kind: cur.r.node.kind, title: spotName(cur.r), stackBb: cur.stackBb, model: cur.model, hand: HAND_CLASSES[cur.deal.cls].label, action: labels[i], best: labels[score.best],
-    grade: score.grade, ev_loss_bb: score.lossBb, stake_bb: score.stakeBb, ev_loss_icm: null, spot: { hard: cur.deal.hard },
-  };
-  store.set({ answer: score, session: [...session, rec] });
-}
-
-const setDraft = (patch: Partial<PfdConfig>) => {
-  const draft = { ...store.get().draft, ...patch };
-  store.set({ draft });
-  browserStore.setItem(CONFIG_KEY, JSON.stringify(draft));
-};
 const toggle = <T,>(xs: readonly T[], x: T, all: readonly T[]): T[] => (xs.includes(x) ? xs.filter((y) => y !== x) : all.filter((y) => y === x || xs.includes(y)));
 
 const HARD_LABELS = ['Tự nhiên (tay như khi chơi thật)', 'Nhiều tay khó (60%)', 'Chỉ tay khó'];
 
-export function PreflopDrill() {
+export function PreflopDrill({ uid = '' }: { uid?: string }) {
   const settings = useTournamentSettings();
+  // Before paint: the first render must not show another user's level.
+  useLayoutEffect(() => loadUser(uid), [uid]);
   const st = store.use();
+  const { state: lv, banner } = levelStore.use();
+  const history = historyStore.use();
   const { draft, cur, answer: ans } = st;
+  /** What the drill deals: the level's config, or the user's under Tự chọn. */
+  const config = useMemo(() => pfdLevelConfig(draft, lv.level), [draft, lv.level]);
   const openSettings = useOpenSettings();
   const game = useMemo(() => preflopGameFromSettings(settings, PFD_STACKS[0]), [settings]);
   const gameErrors = useMemo(() => preflopGameErrors(game), [game]);
   // Kinds that do not exist in the tree at the chosen stacks (a 4-bet to size only deep; QA B-45 R-1 / P-3).
-  const missing = useMemo(() => (gameErrors.length ? [] : pfdMissingKinds(settings.tableSize, draft, (s) => preflopGameFromSettings(settings, s))), [gameErrors, settings, draft]);
+  const missing = useMemo(() => (gameErrors.length ? [] : pfdMissingKinds(settings.tableSize, config, (s) => preflopGameFromSettings(settings, s))), [gameErrors, settings, config]);
   const errors = useMemo(() => {
-    const e = [...gameErrors, ...pfdConfigErrors(draft)];
-    if (!e.length && missing.length === draft.kinds.length) e.push(PFD_NO_SPOT);
+    const e = [...gameErrors, ...pfdConfigErrors(config)];
+    if (!e.length && missing.length === config.kinds.length) e.push(PFD_NO_SPOT);
     return e;
-  }, [gameErrors, draft, missing]);
+  }, [gameErrors, config, missing]);
   const onGrid = onPreflopGridFamily(game);
   // ICM chosen but off for these settings (no payouts, or settings off the precomputed grid): said before Start (T-1).
   const icmOff = useMemo(() => {
@@ -218,14 +67,25 @@ export function PreflopDrill() {
     return pfdIcmOffText('reason' in ig ? ig.reason : null, game);
   }, [draft.model, gameErrors, settings, game]);
   const changed = !!st.active && (st.active.settings !== settings || st.active.config !== draft);
-  const stats = useMemo(() => drillStats(st.session), [st.session]);
+  const stats = useMemo(() => pfdStats(st.session), [st.session]);
   const mixedModels = useMemo(() => new Set(st.session.map((x) => x.model)).size > 1, [st.session]);
   const slow = ((st.active?.config.model ?? draft.model) === 'icm' && !icmOff) || !onGrid;
+
+  // The clock pauses while the settings dialog or the glossary is open, or the page is hidden.
+  const reading = useGlossaryOpen();
+  useEffect(() => {
+    const onVis = () => clock.pause('hidden', document.hidden);
+    onVis();
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
 
   // Keyboard: F / C / R / A or 1–4 = the actions, Space / Enter = next hand.
   const blocked = useSettingsDialogOpen();
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
+  useEffect(() => clock.pause('dialog', blocked), [blocked]);
+  useEffect(() => clock.pause('glossary', reading), [reading]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as Element | null;
@@ -275,20 +135,40 @@ export function PreflopDrill() {
           <button className="primary dr-start" disabled={errors.length > 0} onClick={() => start(draft, settings)}>
             {st.active ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}
           </button>
+          <LevelPicker state={lv} set={setLevelState} desc={(l) => PFD_LEVELS[l].text} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
         {errors.length > 0 && <ul className="warn small">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
-        {errors.length === 0 && missing.length > 0 && <ul className="warn small">{missing.map((m) => <li key={m.label}>{missingKindText(m)}</li>)}</ul>}
-        <Config draft={draft} />
-        {cur && <Spot s={cur} ans={ans} busy={st.loading} />}
+        {errors.length === 0 && lv.level === null && missing.length > 0 && <ul className="warn small">{missing.map((m) => <li key={m.label}>{missingKindText(m)}</li>)}</ul>}
+        <Config draft={draft} level={lv.level} />
+        {banner && <p role="status" className="dr-level-banner small">{pfdLevelBanner(banner)}</p>}
+        {cur && <Spot s={cur} ans={ans} busy={st.loading} settings={settings} />}
+        {st.saveErr && <p className="error small">{st.saveErr}</p>}
         {st.loading && <p className="muted small" role="status">{slow ? 'Đang giải tình huống (vài giây)…' : 'Đang chia bài…'}</p>}
         {st.err && (
           <p className="warn" role="alert">{st.err}{st.active && st.retry && <> <button className="link" onClick={showNext}>Thử lại</button></>}</p>
         )}
       </div>
       <div>
-        <div className="panel">
+        {st.report?.owner === uid && (
+          <LazySlot key={st.report.id} close={{ label: 'Đóng báo cáo', onClick: () => store.set({ report: null }) }}>
+            <PreflopReport
+              records={st.report.id === st.sessionId ? st.session : history.rows.filter((r) => r.session_id === st.report!.id)}
+              partial={st.report.id !== st.sessionId && isOldest(history.rows, st.report.id)}
+              settings={settings} onReplay={(items) => startReplay(items, settings)} onClose={() => store.set({ report: null })}
+            />
+          </LazySlot>
+        )}
+        <div className="panel dr-session">
           <h3>Phiên này</h3>
+          {lv.level !== null && <LevelProgress state={lv} medianMs={PFD_PROMOTE_MEDIAN_MS} />}
+          {st.replayDone && (
+            <p className="small">
+              {st.replayDone.left ? 'Drill lại dừng' : 'Drill lại xong'}: {st.replayDone.good}/{st.replayDone.n} Best/Correct.
+              {st.replayDone.left > 0 && <> Còn {st.replayDone.left} lỗi chưa drill lại.</>}
+              {st.replayDone.skipped > 0 && <> {SKIPPED_NOTE(st.replayDone.skipped)}</>}
+            </p>
+          )}
           <StatsLine s={stats} />
           {mixedModels && <p className="muted small">Phiên có cả tay chipEV và ICM: độ chính xác gộp bb và bb tương đương (cột Tình huống ghi mô hình của từng tay).</p>}
           {st.session.length > 0 && (
@@ -298,16 +178,19 @@ export function PreflopDrill() {
                 <tbody>
                   {st.session.slice(-15).reverse().map((x, i) => (
                     <tr key={st.session.length - i}>
-                      <td>{x.title}<span className="muted"> · {fmtBb(x.stackBb)}bb · {x.model}</span></td><td>{x.hand}</td><td>{x.action}</td><td>{x.best}</td>
+                      <td>{x.spot.title}<span className="muted"> · {fmtBb(x.stack_bb)}bb · {x.model === 'icm' ? 'ICM' : 'chipEV'}</span></td><td>{x.hand}</td>
+                      <td>{x.spot.timeout ? 'hết giờ: ' : ''}{x.spot.act}</td><td>{x.spot.bestAct}</td>
                       <td><span className={`dr-grade dr-g-${x.grade}`}>{GRADE_LABELS[x.grade]}</span></td><td className="numc">{x.ev_loss_bb.toFixed(2)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <p className="row"><button onClick={() => store.set({ session: [] })}>Phiên mới</button></p>
+              <p className="row">
+                <button onClick={() => store.set({ report: { id: st.sessionId, owner: uid } })} {...reportPrefetch}>Báo cáo phiên</button>
+                <button onClick={newSession}>Phiên mới</button>
+              </p>
             </>
           )}
-          <p className="muted small">Phiên drill preflop chỉ giữ trong lần mở trang này (chưa lưu vào lịch sử).</p>
           <details className="dr-grading">
             <summary className="small">Cách chấm điểm và giới hạn mô hình</summary>
             <p className="muted small">
@@ -326,26 +209,63 @@ export function PreflopDrill() {
             </p>
           </details>
         </div>
+        <History signedIn={!!uid} {...history} onReport={(id) => store.set({ report: { id, owner: uid } })} />
       </div>
     </div>
     </>
   );
 }
 
-function Config({ draft }: { draft: PfdConfig }) {
+/** Whether session `id` holds the oldest row of a full history: its earlier decisions may be missing. */
+const isOldest = (rows: readonly PfdDecision[], id: string): boolean => rows.length >= PFD_HISTORY_MAX
+  && rows.reduce((a, b) => (b.created_at < a.created_at ? b : a)).session_id === id;
+
+function History({ rows, loading, err, signedIn, onReport }: { rows: PfdDecision[]; loading: boolean; err: string; signedIn: boolean; onReport: (id: string) => void }) {
+  const h = useMemo(() => pfdHistory(rows), [rows]);
+  return (
+    <div className="panel dr-history">
+      <h3>Lịch sử drill preflop {signedIn ? '(tài khoản)' : '(trên máy này)'}</h3>
+      <p className="muted small">
+        {signedIn ? `Tính trên ${PFD_HISTORY_MAX} quyết định gần nhất.` : `Chưa đăng nhập: lịch sử lưu trong trình duyệt này (tối đa ${PFD_HISTORY_MAX} quyết định). Đăng nhập để lưu vào tài khoản.`}
+      </p>
+      {err && <p className="error small">{err}</p>}
+      {!rows.length ? (loading ? <p className="muted small" role="status">Đang tải lịch sử…</p> : !err && <p className="muted small">Chưa có quyết định nào.</p>) : (
+        <div className="scroll-x">
+          <table className="icm-table small">
+            <thead><tr><th>Phiên / nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy</th><th className="numc">EV mất (bb)</th><th /></tr></thead>
+            <tbody>
+              <tr><th colSpan={5}>Phiên gần đây</th></tr>
+              {h.sessions.map((x) => (
+                <StatsRow key={x.id} label={dateText(x.start)} s={x.stats}><td><button className="small" onClick={() => onReport(x.id)} {...reportPrefetch}>Báo cáo</button></td></StatsRow>
+              ))}
+              <tr><th colSpan={5}>Theo loại tình huống</th></tr>
+              {h.byKind.map((x) => <StatsRow key={x.key} label={x.label} s={x.stats}><td /></StatsRow>)}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The drill config. A level decides the situations, stacks, hand choice and modes; the EV model is always the user's. */
+function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }) {
+  const own = modeStore.use();
+  const locked = level !== null;
+  const shown = pfdLevelConfig(draft, level);
   return (
     <details className="dr-config">
-      <summary className="small">Cấu hình: {draft.kinds.length}/{PFD_KINDS.length} loại tình huống · stack {draft.stacks.join(', ')}bb · {draft.model === 'icm' ? 'ICM' : 'chipEV'}</summary>
+      <summary className="small">Cấu hình{locked ? ` theo ${levelLabel(level)}` : ''}: {shown.kinds.length}/{PFD_KINDS.length} loại tình huống · stack {shown.stacks.join(', ')}bb · {draft.model === 'icm' ? 'ICM' : 'chipEV'}</summary>
       <fieldset>
         <legend className="small">Loại tình huống</legend>
         {PFD_KINDS.map(([k, l]) => (
-          <label key={k} className="small"><input type="checkbox" checked={draft.kinds.includes(k)} onChange={() => setDraft({ kinds: toggle(draft.kinds, k, PFD_KINDS.map(([x]) => x)) })} /> {l}</label>
+          <label key={k} className="small"><input type="checkbox" checked={shown.kinds.includes(k)} disabled={locked} onChange={() => setDraft({ kinds: toggle(draft.kinds, k, PFD_KINDS.map(([x]) => x)) })} /> {l}</label>
         ))}
       </fieldset>
       <fieldset>
         <legend className="small">Stack (bb, cả bàn)</legend>
         {PFD_STACKS.map((s) => (
-          <label key={s} className="small"><input type="checkbox" checked={draft.stacks.includes(s)} onChange={() => setDraft({ stacks: toggle(draft.stacks, s, PFD_STACKS) })} /> {s}</label>
+          <label key={s} className="small"><input type="checkbox" checked={shown.stacks.includes(s)} disabled={locked} onChange={() => setDraft({ stacks: toggle(draft.stacks, s, PFD_STACKS) })} /> {s}</label>
         ))}
       </fieldset>
       <fieldset>
@@ -354,18 +274,37 @@ function Config({ draft }: { draft: PfdConfig }) {
         <label className="small"><input type="radio" name="pfd-model" checked={draft.model === 'icm'} onChange={() => setDraft({ model: 'icm' })} /> ICM theo giai đoạn trong Thiết lập giải (mỗi tình huống giải vài giây)</label>
       </fieldset>
       <label className="small">Chia bài{' '}
-        <select value={draft.hardShare} onChange={(e) => setDraft({ hardShare: +e.target.value })}>
+        <select value={locked ? 'level' : draft.hardShare} disabled={locked} onChange={(e) => setDraft({ hardShare: +e.target.value })}>
+          {locked && <option value="level">Theo cấp độ</option>}
           {PFD_HARD_SHARES.map((v, i) => <option key={v} value={v}>{HARD_LABELS[i]}</option>)}
         </select>
       </label>
+      <ModeToggles
+        store={modeStore} level={level} modes={locked ? PFD_LEVELS[level].modes : levelModes(null, own)}
+        note={`${PFD_RNG_NOTE} Hết giờ thì tự fold, chấm ít nhất Inaccuracy. Cấp 4 dùng timebank ${PFD_LEVEL4_TIMEBANK_S} giây.`}
+      />
+      {locked && (
+        <p className="muted small">
+          Do cấp độ quyết định: {PFD_LEVELS[level].text}. Bàn, ante, cỡ open và mô hình EV vẫn theo bạn chọn. Muốn tự chỉnh phần còn lại:{' '}
+          <button className="link small" onClick={() => setLevelState({ ...levelStore.get().state, level: null, window: [] })}>chuyển Độ khó sang Tự chọn</button>.
+        </p>
+      )}
     </details>
   );
 }
 
 const handled = new WeakSet<Shown>();
 
-function Spot({ s, ans, busy }: { s: Shown; ans: PfdScore | null; busy: boolean }) {
+const bandText = (b: { lo: number; hi: number } | undefined): string => (b ? `${b.lo}–${b.hi}` : '—');
+
+function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | null; busy: boolean; settings: TournamentSettings }) {
   const { r, deal } = s;
+  const ans = answered?.score ?? null;
+  // The clock starts once the hero cards are committed; leaving the view pauses it.
+  useEffect(() => {
+    clock.show(s, () => store.get().cur === s && !store.get().answer, () => answer('timeout'));
+    return () => clock.pause('view', true);
+  }, [s]);
   const labels = actionLabels(r);
   const n = s.labels.length;
   const ref = useRef<HTMLDivElement>(null);
@@ -383,9 +322,20 @@ function Spot({ s, ans, busy }: { s: Shown; ans: PfdScore | null; busy: boolean 
   useEffect(() => { if (ans && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [ans]);
   const hand = HAND_CLASSES[deal.cls].label;
   const villain = r.node.kind === 'rfi' ? null : s.labels[villainOf(r.node)];
+  const model = s.model === 'ICM' ? 'icm' : 'chipEV';
+  const bands = s.modes.rng && ans ? rngBands(r, deal.cls) : [];
+  const study = () => {
+    const seat = (p: number) => n - 1 - p; // positions counted from the BB
+    openInStudy({
+      model, cls: deal.cls,
+      choice: { stackBb: s.stackBb, kind: r.node.kind, heroFromBb: seat(r.node.hero), openerFromBb: seat(r.node.opener), villainFromBb: isOpenerHero(r.node.kind) ? seat(responderOf(r.node)) : null },
+    });
+  };
   const anted = s.live.some((x) => x !== s.stackBb);
   return (
     <div className={`dr-spot${busy ? ' pfd-busy' : ''}`} ref={ref} tabIndex={-1} role="group" aria-label="Tình huống" aria-busy={busy}>
+      {s.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {s.pos[0]}/{s.pos[1]}</b></p>}
+      {s.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, giai đoạn hoặc số người) — EV ICM có thể khác.</p>}
       <p className="small muted dr-summary">
         {nodeTitle(r, s.model)} · {tableLabel(n)}{s.situation ? ` · ${s.situation}` : ''}{s.source === 'solve' && s.model === 'chipEV' ? ' · giải trực tiếp' : ''}
       </p>
@@ -401,6 +351,8 @@ function Spot({ s, ans, busy }: { s: Shown; ans: PfdScore | null; busy: boolean 
       <p className="dr-prompt">{s.prompt}</p>
       {s.notes.map((x) => <p key={x} className="muted small">{x}</p>)}
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
+      {s.roll !== undefined && <p className="dr-rng">RNG: <b>{s.roll}</b> <span className="muted small">({PFD_RNG_RULE})</span></p>}
+      {s.modes.timebank && !ans && <TimerBar clock={clock} />}
       <div className="row dr-actions">
         {r.actions.map((a, i) => (
           <button
@@ -417,14 +369,16 @@ function Spot({ s, ans, busy }: { s: Shown; ans: PfdScore | null; busy: boolean 
         <div className={`dr-feedback dr-g-${ans.grade}`}>
           <p role="status">
             <span className={`dr-grade dr-g-${ans.grade}`}>{GRADE_LABELS[ans.grade]}</span>
+            {answered!.timeout && <>Hết giờ, tự fold. </>}
             {ans.chosen === ans.best ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}.</>
               : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>}
           </p>
+          {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
           <table className="icm-table small">
-            <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với fold</th></tr></thead>
+            <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với fold</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>
               {pctRow(ans.freq).map((f, i) => (
-                <tr key={labels[i]} className={i === ans.best ? 'dr-best' : undefined}><td>{labels[i]}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td></tr>
+                <tr key={labels[i]} className={i === ans.best ? 'dr-best' : undefined}><td>{labels[i]}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td>{answered!.rng?.mixed && <td className="numc">{bandText(bands.find((b) => b.action === i))}</td>}</tr>
               ))}
             </tbody>
           </table>
@@ -432,6 +386,7 @@ function Spot({ s, ans, busy }: { s: Shown; ans: PfdScore | null; busy: boolean 
             <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}.</p>
           )}
           <p className="small muted">Cả range ở nút này: {summaryText(r)}.</p>
+          {sameSolution(s.settings, settings, model) && <p className="small"><button className="link small" onClick={study}>Xem trong Study</button></p>}
         </div>
       )}
     </div>

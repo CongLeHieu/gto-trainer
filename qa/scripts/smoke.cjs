@@ -212,6 +212,19 @@ async function tab(page, name) {
     }
     rec('pf drill: 6 hands answered by keyboard, ≥ 2 actions each, feedback row per action', ok, [...seen].join(','));
     rec('pf drill: session counts the answers', /Quyết định: 6/.test(await page.locator('.drill .panel').nth(1).textContent()));
+    // B-45b: levels, history, report, Study link (the full flow is qa/scripts/b45b.cjs).
+    rec('pf drill: Cấp 1 progress and local history', /6\/30/.test(await page.locator('.dr-level').textContent()) && (await page.locator('.dr-history tbody tr').count()) >= 4);
+    await page.getByRole('button', { name: 'Báo cáo phiên' }).click();
+    await page.locator('.dr-report h3').waitFor({ timeout: 15000 });
+    rec('pf drill: session report', /6 quyết định/.test(await page.locator('.dr-report h3').textContent()));
+    await page.getByRole('button', { name: 'Đóng báo cáo' }).click();
+    await page.keyboard.press('f');
+    await page.getByRole('button', { name: 'Xem trong Study' }).click();
+    await page.getByRole('group', { name: 'Chế độ Study' }).waitFor({ timeout: 15000 });
+    rec('pf drill: Xem trong Study opens the preflop Study', (await page.getByRole('group', { name: 'Chế độ Study' }).locator('.active').textContent()) === 'Preflop 15–60bb');
+    // Study back on its push/fold view for the checks below.
+    await page.getByRole('group', { name: 'Chế độ Study' }).getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
+    await page.getByRole('button', { name: 'Trainer', exact: true }).click();
   }
 
   // ---------------- Trainer: tournament run (T-7) ----------------

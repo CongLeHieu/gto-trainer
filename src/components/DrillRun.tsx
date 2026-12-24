@@ -23,7 +23,8 @@ import './drillTable.css';
 import { fmtBb } from './display';
 import { LazySlot } from './ErrorBoundary';
 import { lazyRetry, memoImport } from './lazyRetry';
-import { clockPause, clockShow, clockStop, modesAt, ModesRow, TimerBar } from './DrillModes';
+import { TimerBar } from './decisionClock';
+import { clock, clockPause, clockShow, clockStop, modesAt, ModesRow } from './DrillModes';
 import { appendLocal, historyStore, levelStore, progressStore, setLevelState, store } from './DrillTab';
 import { mayTakeFocus } from './keys';
 import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
@@ -506,11 +507,11 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
   const s = store.get();
   if (!s.cur || s.answer || s.loading) return;
   const { spot, r, deal, replay, level, modes, roll } = s.cur;
-  const clock = clockStop(s.cur);
-  const a = clock?.expired ? 'timeout' : action;
+  const timed = clockStop(s.cur);
+  const a = timed?.expired ? 'timeout' : action;
   const drill = s.active?.drill?.id;
   const { score, rng } = scoreModes(r, deal.cls, a, roll);
-  const extra = { rng, timeout: a === 'timeout', ms: clock?.ms, ...(modes.timebank ? { tb: modes.timebank } : {}), drill };
+  const extra = { rng, timeout: a === 'timeout', ms: timed?.ms, ...(modes.timebank ? { tb: modes.timebank } : {}), drill };
   const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true, ...extra } : { hard: deal.hard, prem: deal.prem, level, ...extra });
   store.set({ answer: { score, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
   if (replay && rp) settle(rp, replay, isGood(score.grade));
@@ -617,7 +618,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       </p>
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
       {p.roll !== undefined && <p className="dr-rng">RNG: <b>{p.roll}</b> <span className="muted small">({RNG_RULE(word)})</span></p>}
-      {p.modes.timebank && !answer && <TimerBar />}
+      {p.modes.timebank && !answer && <TimerBar clock={clock} />}
       <div className="row dr-actions">
         {/* Answered: the chosen action is pressed and outlined in its grade colour, the best one says "✓ tốt nhất". */}
         {(['play', 'fold'] as const).map((x) => {

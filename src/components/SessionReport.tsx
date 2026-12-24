@@ -4,12 +4,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRILL_SESSION_MAX, loadDrillSession } from '../lib/db';
 import { DRILL_STAGE_LABELS, DrillRecord, GRADE_LABELS, LOCAL_HISTORY_MAX, readRecord } from '../lib/drill';
 import {
-  betterAction, effectiveOf, isTimeout, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, ReportGroup, satOf, sessionReport, situationText,
+  betterAction, effectiveOf, isTimeout, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, satOf, sessionReport, situationText,
 } from '../lib/drillReport';
 import type { TournamentSettings } from '../lib/tournament';
 import { EV_TIE_BB } from '../lib/study';
 import { dateText, fmtBb } from './display';
-import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
+import { GroupTable, SKIPPED_NOTE, StatsLine } from './DrillStatsLine';
 
 interface Props {
   /**
@@ -170,22 +170,3 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
 
 /** Tooltip of the worst-mistakes EV column (QA T-A P-7): the ranking is by bb, and ICM bb depend on the hero's stack. */
 const EV_TITLE = 'Xếp theo EV mất (bb). ICM: quy ra bb theo giá trị chip của chính bạn, nên cùng một lỗi trông nặng hơn khi stack lớn và nhẹ hơn khi stack ngắn; % quỹ thưởng là phần tiền thưởng mất.';
-
-function GroupTable({ title, rows }: { title: string; rows: ReportGroup[] }) {
-  if (!rows.length) return null;
-  return (
-    <>
-      <h4>{title}</h4>
-      <div className="scroll-x">
-        <table className="icm-table small">
-          <thead>
-            <tr><th>Nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy</th><th className="numc">Best/Correct</th><th className="numc">EV mất (bb)</th></tr>
-          </thead>
-          <tbody>
-            {rows.map((g) => <StatsRow key={g.key} label={g.label} s={g.stats} good />)}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}

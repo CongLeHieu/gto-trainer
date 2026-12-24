@@ -9,6 +9,7 @@ import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { fmtBb, fmtSecs, pct, PF_COLORS } from './display';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { handFocus, moduleStore } from './moduleStore';
+import { onStudySpot } from './studyLink';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
 import { PfAction, preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
@@ -63,6 +64,9 @@ const solver = latestSolver<Solved, PreflopSolution>(store, 'preflop', {
 
 /** Hand under the pointer / focus and the clicked hand (grid and detail only). */
 const { setHover, select, useFocused } = handFocus();
+
+/** A drill hand opened in Study (B-45b): its spot, model and hand. */
+onStudySpot(({ choice, model, cls }) => { store.set({ choice, model }); select(cls); });
 
 const update = (patch: Partial<PreflopChoice>) => store.set({ choice: { ...store.get().choice, ...patch } });
 

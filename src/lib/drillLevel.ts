@@ -402,10 +402,13 @@ export function windowStats(w: readonly WindowEntry[]): WindowStats {
   };
 }
 
-/** Cấp 3 → 4's own criteria (QA T-B P-4): "Đúng tần suất" on the mixed hands and the median decision time. */
-export function level3Ready(s: WindowStats): boolean {
+/**
+ * Cấp 3 → 4's own criteria (QA T-B P-4): "Đúng tần suất" on the mixed hands and the median decision time (`medianMs`: the
+ * drill's limit, 60% of its Cấp 4 timebank).
+ */
+export function level3Ready(s: WindowStats, medianMs = PROMOTE_MEDIAN_MS): boolean {
   return s.mixedN >= PROMOTE_MIXED_MIN_N && 100 * s.mixedFollowed >= PROMOTE_FOLLOW * s.mixedN
-    && s.msN >= PROMOTE_MS_MIN_N && s.medianMs <= PROMOTE_MEDIAN_MS;
+    && s.msN >= PROMOTE_MS_MIN_N && s.medianMs <= medianMs;
 }
 
 /**
@@ -414,12 +417,12 @@ export function level3Ready(s: WindowStats): boolean {
  * Best/Correct % (same thresholds at Cấp 2, 3 and 4); Cấp 3 → 4 also needs level3Ready; Cấp 4 also demotes on the
  * timeout share. Heuristics, see above.
  */
-export function levelGate(level: DrillLevel, window: readonly WindowEntry[]): 'up' | 'down' | null {
+export function levelGate(level: DrillLevel, window: readonly WindowEntry[], medianMs = PROMOTE_MEDIAN_MS): 'up' | 'down' | null {
   const s = windowStats(window);
   if (level === 1) return s.n >= PROMOTE_MIN_N && s.goodPct >= PROMOTE_GOOD && s.accuracy >= PROMOTE_ACC ? 'up' : null;
   if (s.hardN >= DEMOTE_MIN_N && s.hardGoodPct < DEMOTE_GOOD) return 'down';
   if (level === 4 && s.n >= DEMOTE_TIMEOUT_MIN_N && 100 * s.timeouts >= DEMOTE_TIMEOUT_PCT * s.n) return 'down';
-  if (s.hardN >= PROMOTE_HARD_MIN_N && s.hardGoodPct >= PROMOTE_HARD_GOOD && (level !== 3 || level3Ready(s))) return 'up';
+  if (s.hardN >= PROMOTE_HARD_MIN_N && s.hardGoodPct >= PROMOTE_HARD_GOOD && (level !== 3 || level3Ready(s, medianMs))) return 'up';
   return null;
 }
 
@@ -433,6 +436,7 @@ export function adaptStep(
   rec: Pick<DrillRecord, 'grade' | 'ev_loss_bb' | 'stake_bb'> & {
     spot: { level?: unknown; replay?: unknown; hard?: unknown; timeout?: unknown; rng?: unknown; ms?: unknown };
   },
+  medianMs = PROMOTE_MEDIAN_MS,
 ): { state: LevelState; change: LevelChange } {
   const level = state.level;
   const sp = rec.spot;
@@ -444,7 +448,7 @@ export function adaptStep(
   };
   const window = [...state.window, entry].slice(-LEVEL_WINDOW);
   if (!state.auto) return { state: { ...state, window }, change: null };
-  const gate = levelGate(level, window);
+  const gate = levelGate(level, window, medianMs);
   const to = gate === 'down' ? level - 1 : gate === 'up' ? level + 1 : level;
   if (to !== level && to >= 1 && to <= MAX_LEVEL) {
     return { state: { ...state, level: to as DrillLevel, window: [] }, change: { dir: gate!, to: to as DrillLevel } };

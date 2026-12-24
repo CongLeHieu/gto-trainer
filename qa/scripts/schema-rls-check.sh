@@ -193,4 +193,43 @@ exception when insufficient_privilege then raise notice 'anon has no custom dril
 end $$;
 rollback;
 SQL
+# B-45b: preflop_decisions — own rows only, checks, retention, no anon access, no update.
+psql -v ON_ERROR_STOP=1 -d $DB -At <<'SQL'
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.preflop_decisions (session_id, node, stack_bb, model, hand, action, best, grade, ev_loss_bb, stake_bb, spot, created_at)
+  select '00000000-0000-0000-0000-000000000001', 'vsRaise', 30, 'chipEV', 'AJo', 'raise', 'call', 'mistake', 0.4, 0.4, '{"n":8}', now() - i * interval '1 second'
+  from generate_series(1, 5100) i;
+select 'A rows after the trim (5000..5050): ' || count(*) from public.preflop_decisions;
+do $$ begin
+  begin
+    update public.preflop_decisions set grade = 'best';
+    raise exception 'FAIL: update allowed';
+  exception when insufficient_privilege then raise notice 'no update: OK';
+  end;
+  begin
+    insert into public.preflop_decisions (user_id, session_id, node, stack_bb, model, hand, action, best, grade, ev_loss_bb, stake_bb, spot)
+      values ('00000000-0000-0000-0000-00000000000b', gen_random_uuid(), 'rfi', 30, 'icm', 'AA', 'fold', 'raise', 'blunder', 1, 1, '{}');
+    raise exception 'FAIL: A wrote B row';
+  exception when insufficient_privilege then raise notice 'A cannot write B preflop row: OK';
+  end;
+  begin
+    insert into public.preflop_decisions (session_id, node, stack_bb, model, hand, action, best, grade, ev_loss_bb, stake_bb, spot)
+      values (gen_random_uuid(), 'open', 30, 'icm', 'AA', 'fold', 'raise', 'blunder', 1, 1, '{}');
+    raise exception 'FAIL: bad node accepted';
+  exception when check_violation then raise notice 'bad preflop node rejected: OK';
+  end;
+end $$;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select 'B sees A preflop rows (0): ' || count(*) from public.preflop_decisions;
+reset role;
+set local role anon;
+do $$ begin
+  perform 1 from public.preflop_decisions;
+  raise exception 'FAIL: anon can read preflop decisions';
+exception when insufficient_privilege then raise notice 'anon has no preflop access: OK';
+end $$;
+rollback;
+SQL
 psql -q -d postgres -c "drop database $DB"

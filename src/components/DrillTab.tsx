@@ -14,6 +14,7 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { useGlossaryOpen } from './beginner';
 import { isNative, TEXT_ENTRY } from './keys';
 import { dateText, fmtSecs } from './display';
+import { LevelPicker, LevelProgress } from './DrillLevelUi';
 import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
 import { LazySlot } from './ErrorBoundary';
 import { lazyRetry, memoImport } from './lazyRetry';
@@ -27,15 +28,15 @@ import {
 } from '../lib/drill';
 import { hasSeatStacks } from '../lib/pushfoldMulti';
 import {
-  defaultLevelState, DEMOTE_GOOD, DEMOTE_MIN_N, DEMOTE_TIMEOUT_MIN_N, DEMOTE_TIMEOUT_PCT, DrillLevel, DrillModes, levelBanner, LEVELS, LEVEL_WINDOW,
-  LevelChange, levelConfigErrors, levelDesc, levelEvent, levelKey, levelLabel, LEVEL_POLICY, LevelState, MAX_LEVEL, parseLevelState, PROMOTE_ACC, PROMOTE_FOLLOW, PROMOTE_GOOD,
-  PROMOTE_HARD_GOOD, PROMOTE_HARD_MIN_N, PROMOTE_MEDIAN_MS, PROMOTE_MIN_N, PROMOTE_MIXED_MIN_N, windowStats,
+  defaultLevelState, DrillLevel, DrillModes, levelBanner, LevelChange, levelConfigErrors, levelDesc, levelEvent, levelKey, levelLabel, LEVEL_POLICY,
+  LevelState, parseLevelState,
 } from '../lib/drillLevel';
 import type { ReplayItem } from '../lib/drillReport';
 import type { WithUnits } from '../lib/drillUnits';
 import { debouncedStore } from '../lib/debouncedStore';
 import { browserStore } from '../lib/settingsStorage';
 import { hasBounty, STAGE_LABELS, TABLE_SIZES, tableLabel, TableSize, TournamentSettings } from '../lib/tournament';
+import { newId } from '../lib/uuid';
 import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
 
@@ -116,16 +117,6 @@ export function startCustom(d: { id: string; name: string; config: DrillConfig; 
 const reportPrefetch = { onMouseEnter: SessionReport.preload, onFocus: SessionReport.preload };
 
 const LOCAL_KEY = 'gto.drillHistory:anon';
-
-/** A random uuid (session and custom drill ids). */
-export const newId = (): string => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-};
 
 // Module-level: a running drill survives tab switches (its requests keep running and land here).
 export const store = moduleStore({
@@ -336,7 +327,7 @@ export function DrillTab({ user }: { user: User | null }) {
               <option value="table">Bàn của tôi (Thiết lập giải)</option>
             </select>
           </label>
-          <LevelPicker state={lv} nodes={draft.nodes} locked={table} settings={settings} />
+          <LevelPicker state={lv} set={setLevelState} desc={(l) => levelDesc(l, draft.nodes, levelEvent(settings))} locked={table ? LEVEL_LOCK : undefined} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
         <div className="row">
@@ -407,32 +398,6 @@ export function DrillTab({ user }: { user: User | null }) {
 function Progress() {
   const { progress } = progressStore.use();
   return <span className="muted small">Đang giải tình huống… {progress ? `bước ${progress[0]}/${progress[1]}` : ''}</span>;
-}
-
-/**
- * "Độ khó" select and the Tự động checkbox: not part of the drill config (no re-solve, no "Áp dụng" state). `locked`:
- * "Bàn của tôi" runs as Tự chọn, both disabled.
- */
-function LevelPicker({ state, nodes, locked, settings }: { state: LevelState; nodes: DrillConfig['nodes']; locked: boolean; settings: TournamentSettings }) {
-  const { level, auto } = state;
-  const title = locked ? LEVEL_LOCK : undefined;
-  return (
-    <>
-      <label className="dr-level-pick" title={title}>Độ khó{' '}
-        <select
-          aria-label="Độ khó" value={level ?? 'custom'} disabled={locked}
-          // A manual change clears the window (the progress counts answers at the new level).
-          onChange={(e) => setLevelState({ ...state, level: e.target.value === 'custom' ? null : (+e.target.value as DrillLevel), window: [] })}
-        >
-          {LEVELS.map((l) => <option key={l} value={l} title={levelDesc(l, nodes, levelEvent(settings))}>{levelLabel(l)}</option>)}
-          <option value="custom">Tự chọn (theo cấu hình)</option>
-        </select>
-      </label>
-      <label title={title}>
-        <input type="checkbox" checked={auto} disabled={locked || level === null} onChange={(e) => setLevelState({ ...state, auto: e.target.checked })} /> Tự động lên/xuống cấp
-      </label>
-    </>
-  );
 }
 
 /** `summary`: table mode's summary text (planInfo), null for a random table. */
@@ -612,47 +577,6 @@ function SessionPanel({ custom, session, buyIns, level, replayDone, uid }: {
         <button onClick={newSession} disabled={!session.length} title={needOne}>Phiên mới</button>
       </div>
     </div>
-  );
-}
-
-/**
- * Adaptive level progress (session panel): window size and stats, and the promotion / demotion rule (Cấp 1: every
- * decision; Cấp 2+: Best/Correct on the hard-dealt decisions, QA T-A P-1, and timeouts; Cấp 3 → 4 also "Đúng tần suất"
- * and the median decision time, Cấp 4 → 3 also the timeout share, QA T-B P-4 / P-5). The thresholds are heuristics.
- */
-function LevelProgress({ state }: { state: LevelState }) {
-  const l = state.level!;
-  const w = useMemo(() => windowStats(state.window), [state.window]);
-  // Sentences, each "part · part · …", ended by a period: the window stats, then the promotion and demotion rules.
-  const stats = [`Cấp ${l} · ${w.n}/${LEVEL_WINDOW} quyết định`];
-  const rules: string[] = [];
-  if (l === 1) {
-    stats.push(`Best/Correct ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'}`, `Accuracy ${w.n ? w.accuracy.toFixed(0) : '—'}`);
-    rules.push(`Lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC} sau ${PROMOTE_MIN_N} quyết định`);
-  } else {
-    stats.push(`tay khó${l === 4 ? ' / hết giờ' : ''} ${w.hardN}: Best/Correct ${w.hardN ? `${w.hardGoodPct.toFixed(0)}%` : '—'}`);
-    const up = [`≥ ${PROMOTE_HARD_GOOD}% sau ${PROMOTE_HARD_MIN_N} tay khó`];
-    const down = [`Best/Correct trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó`];
-    if (l === 3) {
-      stats.push(`Đúng tần suất ${w.mixedFollowed}/${w.mixedN} tay hỗn hợp`, `thời gian trung vị ${w.msN ? fmtSecs(w.medianMs) : '—'}`);
-      up.push(`Đúng tần suất ≥ ${PROMOTE_FOLLOW}% trên ≥ ${PROMOTE_MIXED_MIN_N} tay hỗn hợp và thời gian trung vị ≤ ${fmtSecs(PROMOTE_MEDIAN_MS)}`);
-    }
-    if (l === 4) {
-      stats.push(`hết giờ ${w.timeouts}/${w.n}`);
-      down.push(`hết giờ ≥ ${DEMOTE_TIMEOUT_PCT}% sau ${DEMOTE_TIMEOUT_MIN_N} quyết định`);
-    }
-    if (l < MAX_LEVEL) rules.push(`Lên cấp nếu ${up.join(', ')}`);
-    rules.push(`Xuống cấp nếu ${down.join(' hoặc ')}`);
-  }
-  const text = [stats.join(' · '), ...rules].map((x) => `${x}.`).join(' ');
-  return (
-    <>
-      <p className="small dr-level">
-        {text} (Ngưỡng tạm tính, sẽ chỉnh theo dữ liệu.)
-        {!state.auto && ' (Tự động đang tắt: cấp không đổi.)'}
-      </p>
-      {l === MAX_LEVEL && <p className="muted small">Cấp {l} là cấp cao nhất.</p>}
-    </>
   );
 }
 
