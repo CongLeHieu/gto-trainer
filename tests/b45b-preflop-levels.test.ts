@@ -177,6 +177,14 @@ describe('replay', () => {
     expect(x.spot.icm).toBe(icmPrint(settings));
     expect(pfdReplay(settings, x).changed).toBe(false);
     expect(pfdReplay({ ...settings, playersLeft: settings.playersLeft - 1 }, x).changed).toBe(true);
+    // The other tables' average stack is part of the ICM game, but not of a final table's.
+    const deeper = { ...settings, avgStackBb: settings.avgStackBb + 10 };
+    expect(settings.playersLeft).toBeGreaterThan(settings.tableSize);
+    expect(pfdReplay(deeper, x).changed).toBe(true);
+    expect(sameSolution(settings, deeper, 'icm')).toBe(false);
+    expect(sameSolution(settings, deeper, 'chipEV')).toBe(true);
+    const ft = { ...settings, playersLeft: settings.tableSize };
+    expect(icmPrint({ ...ft, avgStackBb: ft.avgStackBb + 10 })).toBe(icmPrint(ft));
   });
 });
 

@@ -65,8 +65,12 @@ const KINDS: readonly PreflopNodeKind[] = PFD_KINDS.map(([k]) => k);
 const ANTE_TYPES = Object.keys(ANTE_MAX) as AnteType[];
 const MODELS: readonly PfdModel[] = ['chipEV', 'icm'];
 
-/** What an ICM grade depends on besides the node: payouts / event (tourneyPrint), stage, field and players left. */
-export const icmPrint = (s: TournamentSettings): string => `${tourneyPrint(s)}|${s.stage}|${s.playersLeft}/${s.fieldSize}`;
+/**
+ * What an ICM grade depends on besides the node: payouts / event (tourneyPrint), stage, field, players left and, with
+ * other tables in play, their average stack (gameFromSettings builds the field from it).
+ */
+export const icmPrint = (s: TournamentSettings): string =>
+  `${tourneyPrint(s)}|${s.stage}|${s.playersLeft}/${s.fieldSize}${s.playersLeft > s.tableSize ? `|${s.avgStackBb}` : ''}`;
 
 const round6 = (x: number) => Math.round(Math.min(RECORD_MAX_BB, x) * 1e6) / 1e6;
 

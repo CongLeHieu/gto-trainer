@@ -61,6 +61,11 @@ const CONFIG_KEY = 'gto.pfDrillConfig';
 const storedConfig = (): PfdConfig | null => {
   try { return parsePfdConfig(JSON.parse(browserStore.getItem(CONFIG_KEY) ?? 'null')); } catch { return null; }
 };
+/** Version stored with the config since the levels exist; without it the config is from before them (read at load: setDraft adds it). */
+const CONFIG_V = 2;
+const preLevelConfig = ((): boolean => {
+  try { return storedConfig() !== null && JSON.parse(browserStore.getItem(CONFIG_KEY)!).v !== CONFIG_V; } catch { return false; }
+})();
 
 export const store = moduleStore({
   draft: storedConfig() ?? defaultPfdConfig(),
@@ -107,8 +112,10 @@ export function loadUser(uid: string) {
     writes.flush(); // the old user's pending writes first
     levelUser = uid;
     const raw = browserStore.getItem(levelKeyOf(uid));
-    // A player from before the levels (a stored config, no level yet) keeps that config: Tự chọn.
-    levelStore.set({ state: raw === null && storedConfig() ? { ...defaultLevelState(), level: null } : parseLevelState(raw), banner: null });
+    // A player from before the levels (an old stored config, no level yet) keeps that config: Tự chọn, stored now, because
+    // the config loses its old form on the next change.
+    if (raw === null && preLevelConfig) setLevelState({ ...defaultLevelState(), level: null });
+    else levelStore.set({ state: parseLevelState(raw), banner: null });
   }
   if (user === uid) return;
   user = uid;
@@ -139,7 +146,8 @@ function save(record: PfdDecision, uid: string) {
   savePreflopDecision(uid, record).then(
     (saved) => {
       store.set({ saveErr: '' });
-      if (saved && levelUser === uid) historyStore.set({ rows: [...historyStore.get().rows, { ...record, ...saved }] });
+      // Merged by id: a history load that was in flight may already hold this row.
+      if (saved && levelUser === uid) historyStore.set({ rows: mergeHistoryRows(historyStore.get().rows, [{ ...record, ...saved }]) });
     },
     (e: Error) => store.set({
       saveErr: e instanceof SessionExpiredError
@@ -152,7 +160,7 @@ function save(record: PfdDecision, uid: string) {
 export const setDraft = (patch: Partial<PfdConfig>) => {
   const draft = { ...store.get().draft, ...patch };
   store.set({ draft });
-  browserStore.setItem(CONFIG_KEY, JSON.stringify(draft));
+  browserStore.setItem(CONFIG_KEY, JSON.stringify({ ...draft, v: CONFIG_V }));
 };
 
 /** "Phiên mới": the next answers are a new session (the old one stays in the history). */
