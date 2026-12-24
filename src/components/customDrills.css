@@ -1,0 +1,19 @@
+/* Custom drills (T-9): lazy, with the CustomDrills chunk */
+.cd { border-left: 3px solid var(--lacquer); padding: 4px 0 4px 12px; margin: 10px 0; }
+.cd h3 { margin-top: 8px; }
+.cd h3:focus { outline: none; }
+.cd-list { list-style: none; padding: 0; margin: 0; }
+.cd-list > li { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.cd-list .row { margin: 4px 0 0; }
+.cd-list p, .cd-shared p { margin: 2px 0; }
+.cd-shared { border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; margin: 8px 0; overflow-wrap: anywhere; }
+.cd-form fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 10px 0; padding: 6px 12px 10px; min-width: 0; }
+.cd-form legend { color: var(--muted); padding: 0 4px; }
+.cd-form .cd-wide { flex: 1 1 240px; min-width: 0; }
+.cd-seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 8px 0; }
+.cd-seat { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--cell); font-size: 13px; }
+.cd-seat.cd-hero { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cd-seat.cd-shove { border-color: var(--act-allin); }
+.cd-seat input[type=number] { width: 100%; min-width: 0; }
+.cd-seat label { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+@media (pointer: coarse) { .cd-seat label, .cd-form .cd-pos label { min-height: 40px; } }

@@ -190,3 +190,30 @@ export async function loadDrillSession(sessionId: string, read: (x: unknown) => 
   if (error) throw error;
   return (data ?? []).map(read).filter((r): r is DrillRecord => r !== null);
 }
+
+/** A custom drill row (T-9); `data` is untrusted jsonb (customDrill.ts readSaved). */
+export interface CustomDrillRow { id: string; data: unknown; updated_at: string }
+
+/** The signed-in user's custom drills, newest first (RLS: own rows only). */
+export async function listCustomDrills(limit: number): Promise<CustomDrillRow[]> {
+  if (!supabaseConfigured) return [];
+  const supabase = await client.get();
+  const { data, error } = await supabase.from('custom_drills').select('id,data,updated_at').order('updated_at', { ascending: false }).limit(limit);
+  if (error) throw error;
+  return (data ?? []) as CustomDrillRow[];
+}
+
+/** Inserts or replaces custom drills of user `userId` (the signed-in user; RLS rejects others). */
+export async function saveCustomDrills(userId: string, rows: readonly CustomDrillRow[]): Promise<void> {
+  if (!supabaseConfigured) throw new Error('Supabase is not configured');
+  const supabase = await client.get();
+  const { error } = await supabase.from('custom_drills').upsert(rows.map((r) => ({ ...r, user_id: userId })), { onConflict: 'id' });
+  if (error) throw SESSION_ERRORS.has(error.code) ? new SessionExpiredError() : error;
+}
+
+export async function deleteCustomDrill(id: string): Promise<void> {
+  if (!supabaseConfigured) return;
+  const supabase = await client.get();
+  const { error } = await supabase.from('custom_drills').delete().eq('id', id);
+  if (error) throw error;
+}

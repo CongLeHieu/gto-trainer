@@ -32,7 +32,7 @@ export interface TablePlan {
   errors: string[];
 }
 
-export type PlanConfig = Pick<DrillConfig, 'model' | 'pko' | 'nodes' | 'rotate'>;
+export type PlanConfig = Pick<DrillConfig, 'model' | 'pko' | 'nodes' | 'rotate' | 'villain'>;
 
 export const NO_SEAT_STACKS = 'Bàn của tôi cần stack từng ghế trong Thiết lập giải';
 export const NO_NODE = 'Bàn này không có tình huống push/fold (người shove ≤ 20bb) cho ghế của bạn';
@@ -86,6 +86,7 @@ export function tablePlan(settings: TournamentSettings, config: PlanConfig, turn
   if (sg.errors.length) return { ...plan, errors: sg.errors };
   if (hero < 0) return { ...plan, errors: [`Ghế của bạn (ghế ${s.heroSeat}) không có ở bàn`] };
   for (const node of nodesAt(g.stacks.length, hero, config.nodes)) {
+    if (config.villain !== undefined && node.action === 'call' && node.opener !== config.villain) continue;
     const why = pushFoldSkip(g.stacks, node);
     if (why) plan.skipped.push({ seat: sg.seats[node.opener], pos: node.opener, stack: g.stacks[node.opener], reason: why });
     else plan.nodes.push(node);

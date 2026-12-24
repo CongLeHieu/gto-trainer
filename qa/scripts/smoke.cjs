@@ -252,6 +252,55 @@ async function tab(page, name) {
     rec('pf drill: back to push/fold drill', (await page.locator('h2').first().textContent()).includes('Drill giải đấu'));
   }
 
+  // ---------------- Trainer: custom drills (T-9) ----------------
+  {
+    const drillBtn = page.getByRole('button', { name: 'Bài drill của tôi' });
+    await drillBtn.click();
+    await page.getByRole('button', { name: 'Tạo tình huống' }).click();
+    const cd = page.locator('.cd');
+    await cd.getByLabel('Tên bài').fill('Smoke BB vs SB');
+    await cd.getByLabel('Số người').selectOption('6');
+    await cd.getByRole('radio', { name: 'Bạn ngồi BB' }).check();
+    await cd.getByLabel('Trước bạn').selectOption({ index: 5 });
+    await cd.getByLabel('Stack SB (bb)').fill('9');
+    await cd.getByLabel('Cách tính EV').selectOption('chipEV');
+    await cd.getByLabel('Chỉ chia các tay').fill('AA, 72o');
+    await cd.getByRole('button', { name: 'Lưu và chơi' }).click();
+    await page.waitForFunction(() => /SB shove 9bb/.test(document.querySelector('.dr-prompt')?.textContent ?? ''), null, { timeout: 60000 });
+    rec('custom drill: the built spot is dealt (SB shove 9bb, hero BB), 6 seats', /Bạn ở BB/.test(await page.locator('.dr-prompt').textContent()) && (await page.locator('.dr-seat').count()) === 6);
+    rec('custom drill: running drill named, not counted for the level', /Đang chơi bài Smoke BB vs SB/.test(await page.locator('.dr-custom').textContent()));
+    const ranks = (await page.locator('.dr-spot .hand .card').allTextContents()).map((x) => x[0]).sort().join('');
+    rec('custom drill: only the filtered hands are dealt', ranks === 'AA' || ranks === '27', ranks);
+    await page.keyboard.press('f');
+    await page.waitForSelector('.dr-feedback', { timeout: 20000 });
+    rec('custom drill: answered in a session of its own', /Quyết định: 1\b/.test(await page.locator('.dr-session').textContent()));
+    await drillBtn.click(); // playing closed the panel
+    await cd.getByRole('button', { name: 'Chia sẻ bài Smoke BB vs SB' }).click();
+    const url = await cd.getByLabel('Link chia sẻ').inputValue();
+    await page.getByRole('button', { name: 'Thoát bài' }).click();
+    rec('custom drill: Thoát bài ends the run', (await page.locator('.dr-spot').count()) === 0);
+    await cd.getByRole('button', { name: 'Xoá bài Smoke BB vs SB' }).click();
+    await cd.getByRole('button', { name: 'Xoá hẳn' }).click();
+    rec('custom drill: deleted', (await cd.locator('.cd-list > li').count()) === 0);
+    await drillBtn.click();
+    // The link in a fresh browser (signed out, no data), on a phone.
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const sp = await ctx.newPage();
+    sp.on('pageerror', (e) => errors.push('pageerror (link): ' + e.message));
+    await sp.goto(url);
+    const shared = sp.locator('.cd-shared');
+    await shared.waitFor({ timeout: 20000 });
+    rec('custom drill link: opens the drill, leaves the address bar', /Smoke BB vs SB/.test(await shared.textContent()) && !sp.url().includes('#'), sp.url());
+    rec('custom drill link (phone 390): no page overflow', (await sp.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    await shared.getByRole('button', { name: 'Lưu vào bài của tôi' }).click();
+    await sp.reload();
+    await sp.getByRole('button', { name: 'Bài drill của tôi' }).click();
+    await sp.getByRole('button', { name: 'Chơi bài Smoke BB vs SB' }).click();
+    await sp.waitForFunction(() => /SB shove 9bb/.test(document.querySelector('.dr-prompt')?.textContent ?? ''), null, { timeout: 60000 });
+    rec('custom drill link: saved, survives a reload and plays the same spot', true);
+    await ctx.close();
+  }
+
   // ---------------- Ranges ----------------
   await tab(page, 'Ranges');
   const pctText = async () => (await page.locator('p.muted.small', { hasText: '% combos' }).textContent()).match(/([\d.]+)% combos/)[1];

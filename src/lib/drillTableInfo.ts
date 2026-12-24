@@ -11,7 +11,7 @@ import { STAGE_LABELS, TournamentSettings } from './tournament';
  */
 const plans = new WeakMap<TournamentSettings, Map<string, TablePlan>>();
 export function planOf(s: TournamentSettings, c: PlanConfig): TablePlan {
-  const key = `${c.model}|${c.pko}|${c.nodes.join()}|${c.rotate}`;
+  const key = `${c.model}|${c.pko}|${c.nodes.join()}|${c.rotate}|${c.villain ?? ''}`;
   let byCfg = plans.get(s);
   if (!byCfg) plans.set(s, byCfg = new Map());
   let p = byCfg.get(key);
