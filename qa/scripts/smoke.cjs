@@ -235,12 +235,14 @@ async function tab(page, name) {
       if (await page.locator('.tr-finish').count()) break;
       await page.getByRole('button', { name: /Ván tiếp/ }).click();
     }
-    const head = await page.locator('.tr-run-head').textContent();
-    rec('run: hands are played and answered by keyboard; header shows hand, level, players left', ok && /Ván \d+ · Mức \d+/.test(head) && /còn \d+/i.test(head), `${asked} asked · ${head}`);
+    // The run may end inside the loop (the hero busts): then the finish card replaces the header.
+    const head = await page.locator('.tr-run-head, .tr-finish').first().textContent();
+    const finished = (await page.locator('.tr-finish').count()) > 0;
+    rec('run: hands are played and answered by keyboard; header shows hand, level, players left (or the finish card)', ok && (finished ? /hạng|Vô địch|Có vé/.test(head) : /Ván \d+ · Mức \d+/.test(head) && /còn \d+/i.test(head)), `${asked} asked · ${head}`);
     rec('run: the side panel counts the answers and logs the hands', (await page.locator('.tr-log li').count()) > 0 && /Quyết định: \d/.test(await page.locator('.drill .panel').nth(1).textContent()));
     await page.reload();
-    await page.locator('.tr-run-head').waitFor({ timeout: 30000 });
-    rec('run: the run survives a reload', /Ván \d+/.test(await page.locator('.tr-run-head').textContent()));
+    await page.locator('.tr-run-head, .tr-finish').first().waitFor({ timeout: 30000 });
+    rec('run: the run survives a reload', /Ván \d+|sau \d+ ván/.test(await page.locator('.tr-run-head, .tr-finish').first().textContent()));
     page.once('dialog', (d) => d.accept());
     const quit = page.getByRole('button', { name: /Bỏ giải này|Đổi thiết lập/ }).first();
     await quit.click();
