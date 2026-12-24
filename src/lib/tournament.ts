@@ -245,7 +245,8 @@ type ParsedPayouts = { payouts: number[]; note: string; warning?: string } | { e
 const PLACE_PREFIX = /^(\d+)(?:st|nd|rd|th)?(?:\s*-\s*(\d+)(?:st|nd|rd|th)?)?(?:\s*[:)\]]\s*|\.\s+|\s+)/i;
 // A single line that starts like a place ("1. …", "1: …", "1st …", "4-5 …") is one table row, not a list of values.
 const LOOKS_LIKE_PLACE = /^\d+\s*(?:st|nd|rd|th|-|:|\)|\]|\.\s)/i;
-const DASHES = /[\u2010-\u2015\u2212]/g;
+/** Pasted or phone-typed long dashes ("77–99") as "-". */
+export const plainDashes = (text: string): string => text.replace(/[\u2010-\u2015\u2212]/g, '-');
 
 const isDigit = (c: number) => c >= 48 && c <= 57;
 const isNumChar = (c: number) => isDigit(c) || c === 44 || c === 46; // digit , .
@@ -294,7 +295,7 @@ function parseNumberToken(t: string, dotThousands: boolean): number {
  */
 export function parsePayoutTable(text: string): ParsedPayouts {
   if (text.length > MAX_PASTE_CHARS) return { error: `Bảng dán quá dài (tối đa ${MAX_PASTE_CHARS.toLocaleString('vi-VN')} ký tự)` };
-  const norm = text.replace(DASHES, '-');
+  const norm = plainDashes(text);
   const dotThousands = /\d{1,3}(?:\.\d{3}){2,}(?![\d.,])/.test(norm) || /[đ₫]|\bvnd\b/i.test(norm);
   const lines = norm.split(/\r?\n|;/).map((l) => l.trim()).filter(Boolean);
   const single = lines.length === 1 && !LOOKS_LIKE_PLACE.test(lines[0]);
@@ -722,8 +723,10 @@ export function syncAction(local: StoredSettings, remote: StoredSettings): SyncA
   return remote.updatedAt < local.updatedAt ? 'push' : 'none';
 }
 
+export const eventShort = (e: EventType): string => (e === 'pko' ? 'PKO' : e === 'ko' ? 'KO' : EVENT_LABELS[e].split(' ')[0]);
+export const fieldLabel = (s: Pick<TournamentSettings, 'fieldSize'>): string => `${s.fieldSize.toLocaleString('en-US')} người`;
+
 /** Short one-line summary for the header button, e.g. "GGPoker · 8-max · PKO · 1,000 người". */
 export function summarize(s: TournamentSettings): string {
-  const ev = s.eventType === 'pko' ? 'PKO' : s.eventType === 'ko' ? 'KO' : EVENT_LABELS[s.eventType].split(' ')[0];
-  return `${SITE_LABELS[s.site].split(' ')[0]} · ${tableLabel(s.tableSize, 'HU')} · ${ev} · ${s.fieldSize.toLocaleString('en-US')} người`;
+  return `${SITE_LABELS[s.site].split(' ')[0]} · ${tableLabel(s.tableSize, 'HU')} · ${eventShort(s.eventType)} · ${fieldLabel(s)}`;
 }

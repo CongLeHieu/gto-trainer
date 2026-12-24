@@ -7,6 +7,13 @@ import { moduleStore } from './moduleStore';
 export const SHARED_PREFIX = '#bai=';
 export const sharedDrill = moduleStore({ hash: null as string | null });
 
+/** Runs `f` when a drill link is open: now, and each time one is opened. Returns the unsubscribe. */
+export function onSharedDrill(f: () => void) {
+  const run = () => { if (sharedDrill.get().hash) f(); };
+  run();
+  return sharedDrill.subscribe(run);
+}
+
 function take() {
   if (!location.hash.startsWith(SHARED_PREFIX)) return;
   sharedDrill.set({ hash: location.hash });

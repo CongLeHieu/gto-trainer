@@ -3,7 +3,7 @@ import type { User } from '@supabase/supabase-js';
 import { LazySlot } from './ErrorBoundary';
 import { lazyRetry } from './lazyRetry';
 import { moduleStore } from './moduleStore';
-import { sharedDrill } from './sharedDrill';
+import { onSharedDrill } from './sharedDrill';
 import { browserStore } from '../lib/settingsStorage';
 import { TabIntro } from './TabIntro';
 
@@ -22,9 +22,7 @@ const stored = browserStore.getItem(VIEW_KEY);
 const view = moduleStore({ v: (VIEWS.some(([x]) => x === stored) ? stored : 'pushfold') as View });
 const setView = (v: View) => { view.set({ v }); browserStore.setItem(VIEW_KEY, v); };
 /** An opened drill link (T-9) is a push/fold drill: its view shows it (the stored choice is kept). */
-const onShared = () => { if (sharedDrill.get().hash) view.set({ v: 'pushfold' }); };
-onShared();
-sharedDrill.subscribe(onShared);
+onSharedDrill(() => view.set({ v: 'pushfold' }));
 
 /** Trainer tab: the push/fold tournament drill, the preflop drill 15–60bb (B-45) or the tournament run (T-7), switched at the top. */
 export function TrainerTab({ user }: { user: User | null }) {

@@ -282,7 +282,7 @@ async function tab(page, name) {
     rec('custom drill: Thoát bài ends the run', (await page.locator('.dr-spot').count()) === 0);
     await cd.getByRole('button', { name: 'Xoá bài Smoke BB vs SB' }).click();
     await cd.getByRole('button', { name: 'Xoá hẳn' }).click();
-    rec('custom drill: deleted', (await cd.locator('.cd-list > li').count()) === 0);
+    rec('custom drill: deleted', (await cd.locator('.cd-list').textContent()) === 'Chưa có bài nào.');
     await drillBtn.click();
     // The link in a fresh browser (signed out, no data), on a phone.
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

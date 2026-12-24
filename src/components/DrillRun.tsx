@@ -589,12 +589,13 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     if (node.action === 'call' && pos === node.opener) return 'shove';
     return pos < node.hero ? 'fold' : 'chờ';
   };
+  const custom = !!store.get().active?.drill;
   return (
     <div className="dr-spot" ref={spotRef} tabIndex={-1} role="group" aria-label="Tình huống">
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}
       {p.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, số giải trả, loại giải hoặc bounty) — kết quả có thể khác.</p>}
       <p className="small muted dr-summary">
-        {table ? <>{STAGE_LABELS[table.stage]}{!store.get().active?.drill && ' · Bàn của tôi'}</> : spotStageLabel(spot)} · {tableLabel(n)} · {anteLabel(spot.game.ante)} · còn {s.playersLeft.toLocaleString('vi-VN')}/{s.fieldSize.toLocaleString('vi-VN')} người,
+        {table ? <>{STAGE_LABELS[table.stage]}{!custom && ' · Bàn của tôi'}</> : spotStageLabel(spot)} · {tableLabel(n)} · {anteLabel(spot.game.ante)} · còn {s.playersLeft.toLocaleString('vi-VN')}/{s.fieldSize.toLocaleString('vi-VN')} người,
         {' '}{paidCount(s).toLocaleString('vi-VN')} giải được trả · {modeLabel(r.mode, table ? table.stage : spot.stage, !!spot.game.bounty)}
         {bounties && bb1 !== null && <> · PKO: 1× bounty ≈ {fmtBb(bb1)}bb</>}
       </p>
@@ -602,7 +603,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
         {labels.map((l, pos) => (
           <div key={l} className={`dr-seat dr-${status(pos) === 'bạn' ? 'hero' : status(pos)}`}>
             <b>{l}</b>
-            {table && !store.get().active?.drill && <span className="dr-seatno">ghế {table.seats[pos]}</span>}
+            {table && !custom && <span className="dr-seatno">ghế {table.seats[pos]}</span>}
             <span>{fmtBb(stacks[pos])}bb</span>
             {bounties && <span className="dr-bounty">bounty {fmtBb(bounties[pos])}×</span>}
             <span className="dr-act">{status(pos)}</span>
@@ -633,7 +634,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
         })}
         {answer && <button className="primary" ref={nextRef} onClick={next}>Tiếp <span className="kbd">(Space)</span></button>}
       </div>
-      {answer && store.get().active?.drill && isDegenerate(r) && (
+      {answer && custom && isDegenerate(r) && (
         <p className="small">Ở tình huống này solver {r.freq[0] > 0.5 ? word : 'fold'} mọi bài: lời giải không phụ thuộc bài của bạn.</p>
       )}
       {answer && <LazySlot fallback={<p className="muted small">Đang tải phần giải thích…</p>}><Feedback p={p} a={answer} /></LazySlot>}

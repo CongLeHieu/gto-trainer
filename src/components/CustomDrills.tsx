@@ -8,14 +8,14 @@ import { planInfo } from './DrillTable';
 import { moduleStore } from './moduleStore';
 import { sharedDrill } from './sharedDrill';
 import {
-  CustomDrill, customDrillErrors, defaultVillain, decodeLink, DrillContent, DrillKind, drillSummary, DRILLS_MAX, encodeLink, HANDS_MAX, kindOf, meanBounty, NAME_MAX, newSpot, newSpotConfig,
-  NOTE_MAX, parseLocalDrills, plainDashes, readSaved, resizeSpot, restageSpot, stageMismatch, spotConfig, SpotForm, spotOf, spotSettings, stringifyDrills, toPayload, withoutSeats,
+  CustomDrill, customDrillErrors, decodeLink, DrillContent, DrillKind, drillSummary, DRILLS_MAX, encodeLink, HANDS_MAX, kindOf, meanBounty, NAME_MAX, newSpot, newSpotConfig,
+  NOTE_MAX, parseLocalDrills, readSaved, resizeSpot, restageSpot, shoverFor, stageMismatch, spotConfig, SpotForm, spotOf, spotSettings, stringifyDrills, toPayload, withoutSeats,
 } from '../lib/customDrill';
 import { deleteCustomDrill, listCustomDrills, saveCustomDrills } from '../lib/db';
 import { DrillConfig, EARLY_PKO_NOTE, MIN_BB } from '../lib/drill';
 import { MAX_STACK_BB, positionLabels } from '../lib/pushfoldMulti';
 import { browserStore } from '../lib/settingsStorage';
-import { defaultBountyUnits, hasBounty, Stage, STAGE_LABELS, STAGES, summarize, TournamentSettings } from '../lib/tournament';
+import { defaultBountyUnits, hasBounty, plainDashes, Stage, STAGE_LABELS, STAGES, summarize, TournamentSettings } from '../lib/tournament';
 import { fmtBb } from './display';
 
 const LOCAL_KEY = 'gto.customDrills:anon';
@@ -35,8 +35,13 @@ const cd = moduleStore({
 /** Focus after an action whose button is gone (QA D-2): the list's heading, or the control `sel`. After the next render. */
 const focusLater = (sel = '.cd > h3') => setTimeout(() => document.querySelector<HTMLElement>(sel)?.focus());
 
-/** The device's list as stored now: another tab (a link opens in a new one) may have changed it. */
-const readLocal = (): CustomDrill[] => parseLocalDrills(browserStore.getItem(LOCAL_KEY));
+/** The device's list as stored now: another tab (a link opens in a new one) may have changed it. Parsed once per text. */
+let parsed: { raw: string | null; list: CustomDrill[] } | null = null;
+function readLocal(): CustomDrill[] {
+  const raw = browserStore.getItem(LOCAL_KEY);
+  if (parsed?.raw !== raw) parsed = { raw, list: parseLocalDrills(raw) };
+  return parsed!.list;
+}
 
 /** Writes the device's list; false when the browser did not keep it (storage full or blocked). */
 function writeLocal(list: CustomDrill[]): boolean {
@@ -372,8 +377,7 @@ function SpotFields({ spot, set, config, setConfig, settings }: {
   const labels = positionLabels(n);
   const put = (xs: readonly number[], i: number, v: number) => xs.map((x, k) => (k === i ? v : x));
   const pko = hasBounty(settings.eventType) && config.pko;
-  // The BB cannot open: facing the closest push/fold shove is the default decision. A shover must act before the hero.
-  const setHero = (hero: number) => set({ ...spot, hero, villain: hero === n - 1 ? spot.villain ?? defaultVillain(spot.stacks) : spot.villain !== null && spot.villain < hero ? spot.villain : null });
+  const setHero = (hero: number) => set({ ...spot, hero, villain: shoverFor(spot.stacks, hero, spot.villain) });
   const whole = spot.playersLeft === n;
   const odd = stageMismatch(settings, spot);
   return (

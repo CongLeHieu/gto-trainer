@@ -18,7 +18,7 @@ import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
 import { LazySlot } from './ErrorBoundary';
 import { lazyRetry, memoImport } from './lazyRetry';
 import { moduleStore } from './moduleStore';
-import { sharedDrill } from './sharedDrill';
+import { onSharedDrill } from './sharedDrill';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
   appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeatRange, drillSeats, satSeats, DrillSpot,
@@ -80,9 +80,7 @@ const TablePanel = lazyRetry(() => import('./DrillTable').then((m) => { tableChu
 const CustomDrills = lazyRetry(() => import('./CustomDrills').then((m) => ({ default: m.CustomDrills })));
 const customPanel = moduleStore({ open: false });
 /** An opened drill link shows in the panel; the link stays there (a hand on screen closes the panel) until it is dismissed. */
-const onShared = () => { if (sharedDrill.get().hash) customPanel.set({ open: true }); };
-onShared();
-sharedDrill.subscribe(onShared);
+onSharedDrill(() => customPanel.set({ open: true }));
 const LEVEL_LOCK = 'Bàn của tôi luôn chạy như Tự chọn (không tính lên/xuống cấp)';
 
 /**
@@ -97,8 +95,7 @@ function withRun(f: (m: Run) => void, a?: Active) {
   });
 }
 /** Starts / restarts a run (Bắt đầu, Chia lại, Áp dụng, Thử lại) once the engine is there. */
-const startRun = (config: DrillConfig, settings: TournamentSettings, mode?: Parameters<Run['start']>[2], drill?: Active['drill']) =>
-  withRun((m) => m.start(config, settings, mode, drill), { config, settings, drill });
+const startRun = (a: Active, mode?: Parameters<Run['start']>[2]) => withRun((m) => m.start(a.config, a.settings, mode, a.drill), a);
 /**
  * The custom drill the current session belongs to: starting another drill opens a new session, so a report is about one.
  * Kept after "Thoát bài": the session's mistakes are rebuilt and replayed on the drill's own settings.
@@ -110,10 +107,10 @@ function claimSession(of?: Active) {
 }
 /** Starts a custom drill (T-9) on its own config and settings; the drill config and level of the tab are untouched. */
 export function startCustom(d: { id: string; name: string; config: DrillConfig; settings: TournamentSettings }) {
-  const drill = { id: d.id, name: d.name };
-  claimSession({ config: d.config, settings: d.settings, drill });
+  const a: Active = { config: d.config, settings: d.settings, drill: { id: d.id, name: d.name } };
+  claimSession(a);
   customPanel.set({ open: false }); // the hand is below the panel
-  startRun(d.config, d.settings, 'new', drill);
+  startRun(a, 'new');
 }
 /** Hover / focus of a "Báo cáo" button: the report chunk starts loading before the click. */
 const reportPrefetch = { onMouseEnter: SessionReport.preload, onFocus: SessionReport.preload };
@@ -320,7 +317,7 @@ export function DrillTab({ user }: { user: User | null }) {
     store.set({ draft });
     closeConfig();
     claimSession();
-    startRun(draft, settings);
+    startRun({ config: draft, settings });
   };
 
   return (
@@ -385,7 +382,7 @@ export function DrillTab({ user }: { user: User | null }) {
         {st.err && (
           <div className="row">
             <span className="error small">{st.err.msg}</span>
-            {st.active && st.err.retry && <button onClick={() => startRun(st.active!.config, st.active!.settings, 'resume', st.active!.drill)}>Thử lại</button>}
+            {st.active && st.err.retry && <button onClick={() => startRun(st.active!, 'resume')}>Thử lại</button>}
           </div>
         )}
         {cur && R && <R.SpotView p={cur} answer={answer} act={act} uid={uid} />}

@@ -117,7 +117,9 @@ Trainer → Push/fold → "Bài drill của tôi" (lib/customDrill.ts, lib/drill
   never changes the tab's settings, draft config or level; answers count as Tự chọn and open a session of their own.
 - **Fixed spot** ("Tạo tình huống"): 2–9 seats with a stack (and bounty) each, the hero's position, folded to him or one
   shover, stage / players left / average stack, EV model. It is a table-mode config with one node (`villain`). Rules of the
-  push/fold drill apply (shover ≤ 20bb; UTG–CO opens ≤ 12bb effective) and are explained in the form.
+  push/fold drill apply (UTG–CO opens ≤ 12bb effective; a shover ≤ 20bb, where BTN / SB count by effective stack) and are
+  explained in the form. A spot where one action is right with any two cards is still dealt, with a note after the answer.
+  A stage with fewer players left than seats (Sit & Go bubble) removes seats; players left that do not fit the stage warn.
 - **Current config** ("Lưu cấu hình hiện tại"): random tables, optionally only some hero positions (`heroPos`: tables are
   redrawn until the designated hero sits there), or "Bàn của tôi".
 - **Hand filter** (`hands`, range text, frequencies ignored): only these hands are dealt; "Tay khó" is the share of close

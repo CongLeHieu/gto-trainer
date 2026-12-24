@@ -28,6 +28,8 @@ export interface TablePlan {
   skipped: SkippedSeat[];
   /** Drillable nodes over a full rotation (every button position); 0 when the table is invalid. */
   rotation: number;
+  /** The table is valid, but the hero has no push/fold node at this button position. */
+  noNode: boolean;
   /** Vietnamese; non-empty = no spot can be dealt. */
   errors: string[];
 }
@@ -70,7 +72,7 @@ export function turnNodeCount(settings: TournamentSettings, types: readonly Dril
 /** The drill plan of the settings' table at turn `turn` (pure). */
 export function tablePlan(settings: TournamentSettings, config: PlanConfig, turn = 0): TablePlan {
   const s = turnSettings(settings, config.rotate, turn);
-  const empty: TablePlan = { settings: s, game: null, seats: [], hero: -1, nodes: [], skipped: [], rotation: 0, errors: [] };
+  const empty: TablePlan = { settings: s, game: null, seats: [], hero: -1, nodes: [], skipped: [], rotation: 0, noNode: false, errors: [] };
   // A satellite where everyone left has a seat: every action has the same $EV (B-23).
   const seated = seatedNote(s);
   if (seated) return { ...empty, errors: [seated] };
@@ -98,9 +100,16 @@ export function tablePlan(settings: TournamentSettings, config: PlanConfig, turn
   // Every button position of the user's settings (the game's validity does not depend on the button).
   for (let t = 0; t < settings.stacks!.length; t++) plan.rotation += turnNodeCount(settings, config.nodes, t);
   // The rotate hint only when rotation helps: another button position has a node (QA B-58 T-3).
-  if (!plan.nodes.length) plan.errors.push(!config.rotate && plan.rotation > 0 ? `${NO_NODE} — thử bật Xoay button` : NO_NODE);
+  plan.noNode = !plan.nodes.length;
+  if (plan.noNode) plan.errors.push(!config.rotate && plan.rotation > 0 ? `${NO_NODE} — thử bật Xoay button` : NO_NODE);
   return plan;
 }
+
+/**
+ * The errors that stop a run. With rotation, the current button having no node is not one while another turn has one
+ * (QA B-58 R-2: the run starts at the first turn with a node, nextTableSpot).
+ */
+export const planErrors = (p: TablePlan, rotate: boolean): string[] => (p.noNode && rotate && p.rotation > 0 ? [] : p.errors);
 
 /** Drillable nodes over a full rotation (every button position). */
 export const rotationNodeCount = (settings: TournamentSettings, config: Pick<DrillConfig, 'model' | 'pko' | 'nodes'>): number =>

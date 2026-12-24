@@ -10,15 +10,16 @@
 // (link, localStorage, account row) is untrusted: readDrill rebuilds it from known fields only and rejects the rest.
 // Pure module.
 import {
-  DEFAULT_HARD_SHARE, DrillConfig, drillConfigErrors, DrillKind, drillMode, drillSeatRange, drillStageSettings, kindOf, satelliteScenario, satSeats, drillSeats, drillPko, DrillModel, drillStageOf, DRILL_STAGES, DRILL_STAGE_LABELS, MAX_BB, MIN_BB, modeLabel,
+  DEFAULT_HARD_SHARE, DrillConfig, drillConfigErrors, DrillKind, drillMode, drillSeatRange, drillStageSettings, kindOf, satelliteScenario, satSeats, drillSeats, drillPko, drillStageOf, DRILL_STAGES, DRILL_STAGE_LABELS, MAX_BB, MIN_BB, modeLabel,
   OPEN_SHOVE_MAX_BB, PUSH_FOLD_MAX_BB, tableConfigErrors, toSeatOrder,
 } from './drill';
-import { NO_NODE, tablePko, tablePlan, TablePlan } from './drillTable';
+import { nodesAtPos } from './drillFilter';
+import { planErrors, tablePko, tablePlan, TablePlan } from './drillTable';
 import { parseRange } from './hands';
 import { isInt, isNum, isObject } from './num';
 import { positionLabels, seatOrder, settingsSeatOrder } from './pushfoldMulti';
 import {
-  defaultBountyUnits, hasBounty, paidCount, readStoredSettings, serializeSettings, Stage, STAGE_LABELS, summarize, TABLE_SIZES, tableLabel, TournamentSettings, validateSettings, withStage, withTableSize,
+  defaultBountyUnits, eventShort, fieldLabel, hasBounty, paidCount, plainDashes, readStoredSettings, serializeSettings, Stage, STAGE_LABELS, TABLE_SIZES, tableLabel, TournamentSettings, validateSettings, withStage, withTableSize,
 } from './tournament';
 
 export interface CustomDrill {
@@ -52,10 +53,12 @@ export const DRILL_VERSION = 1;
 /** The stored / linked form of a drill (jsonb of custom_drills.data). */
 export interface DrillPayload { v: number; name: string; note?: string; settings: unknown; config: DrillConfig }
 
-const SETTINGS_KEYS: (keyof TournamentSettings)[] = [
-  'site', 'tableSize', 'ante', 'eventType', 'speed', 'fieldSize', 'payoutPreset', 'payouts', 'seats', 'stage', 'playersLeft', 'startingStackBb', 'avgStackBb',
-  'heroSeat', 'buttonSeat', 'stacks', 'bounties', 'bounty', 'open',
-];
+/** Every settings field; a Record, so a field added to TournamentSettings must be added here too. */
+const SETTINGS_FIELDS: Record<keyof TournamentSettings, true> = {
+  site: true, tableSize: true, ante: true, eventType: true, speed: true, fieldSize: true, payoutPreset: true, payouts: true, seats: true, stage: true,
+  playersLeft: true, startingStackBb: true, avgStackBb: true, heroSeat: true, buttonSeat: true, stacks: true, bounties: true, bounty: true, open: true,
+};
+const SETTINGS_KEYS = Object.keys(SETTINGS_FIELDS) as (keyof TournamentSettings)[];
 const pickKeys = <T extends object>(o: T, keys: readonly (keyof T)[]): T =>
   Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]])) as T;
 
@@ -161,9 +164,6 @@ export function decodeLink(hash: string): ReadDrill {
 // Checks and summary
 // ---------------------------------------------------------------------------------------------
 
-/** Phones type "77–99" with a long dash. */
-export const plainDashes = (text: string): string => text.replace(/[\u2010-\u2015\u2212]/g, '-');
-
 /** Error of a hand filter text, or null (empty = every hand). */
 export function handsError(text: string | undefined): string | null {
   if (!text?.trim()) return null;
@@ -186,8 +186,7 @@ export function customDrillErrors(d: Pick<CustomDrill, 'settings' | 'config'>): 
   const conf = tableConfigErrors(c);
   if (conf.length) return conf;
   const plan = tablePlan(settings, c);
-  if (plan.errors[0]?.startsWith(NO_NODE)) return kindOf(c) === 'spot' ? [spotReason(c, plan)] : c.rotate && plan.rotation > 0 ? [] : plan.errors;
-  return plan.errors;
+  return plan.noNode && kindOf(c) === 'spot' ? [spotReason(c, plan)] : planErrors(plan, c.rotate);
 }
 
 /** Hero positions that no enabled node type can reach: the BB never opens, the first seat never faces a shove. */
@@ -199,10 +198,11 @@ function posErrors(c: DrillConfig, settings: TournamentSettings): string[] {
   const [lo, hi] = drillSeatRange(stage, c, satelliteScenario(stage, c) ? satSeats : drillSeats);
   const dealt = new Set<string>();
   for (let n = lo; n <= hi; n++) positionLabels(n).forEach((l) => dealt.add(l));
-  const at = c.heroPos.filter((l) => dealt.has(l)).map((l) => labels.indexOf(l));
+  const at = c.heroPos.filter((l) => dealt.has(l));
   if (!at.length) return [`Giai đoạn này chỉ chơi bàn ${lo === hi ? lo : `${lo}–${hi}`} người, không có vị trí ${c.heroPos.join(', ')}`];
-  if (!c.nodes.includes('call') && at.every((i) => i === labels.length - 1)) return ['BB không có lượt open shove: chọn thêm vị trí hoặc bật Gặp shove'];
-  if (!c.nodes.includes('open') && at.every((i) => i === 0)) return [`${labels[0]} không bao giờ gặp shove trước mình: chọn thêm vị trí hoặc bật Open shove`];
+  if (c.nodes.length && !nodesAtPos({ ...c, heroPos: at }).length) return [c.nodes[0] === 'open'
+    ? 'BB không có lượt open shove: chọn thêm vị trí hoặc bật Gặp shove'
+    : `${labels[0]} không bao giờ gặp shove trước mình: chọn thêm vị trí hoặc bật Open shove`];
   return [];
 }
 
@@ -245,9 +245,8 @@ export function drillSummary({ settings: s, config: c }: Pick<CustomDrill, 'sett
   }
   // "GGPoker · 8-max · PKO · 1,000 người": the event and the field; the model label already names PKO.
   const model = modeLabel(drillMode({ model: c.model, stage }), stage, pko);
-  const [, , short, field] = summarize(s).split(' · ');
-  const event = s.eventType === 'sng' ? 'Sit & Go' : short;
-  parts.push(model, ...(model.endsWith(` ${event}`) ? [] : [event]), field);
+  const event = s.eventType === 'sng' ? 'Sit & Go' : eventShort(s.eventType);
+  parts.push(model, ...(model.endsWith(` ${event}`) ? [] : [event]), fieldLabel(s));
   if (c.hands) parts.push(`chỉ các tay ${c.hands.length > 40 ? `${c.hands.slice(0, 40)}…` : c.hands}`);
   return parts.join(' · ');
 }
@@ -321,7 +320,7 @@ export function stageDefaults(base: TournamentSettings, stage: Stage, n: number)
  */
 export function restageSpot(base: TournamentSettings, f: SpotForm, stage: Stage): SpotForm {
   const n = f.stacks.length;
-  const preset = withStage(withTableSize(base, base.tableSize), stage).playersLeft;
+  const preset = withStage(base, stage).playersLeft;
   const g = stage === 'finalTable' || preset >= n ? f : resizeSpot(base, f, Math.max(2, preset));
   const next: SpotForm = { ...g, ...stageDefaults(base, stage, g.stacks.length) };
   return f.bounties ? { ...next, bounties: Array<number>(g.stacks.length).fill(meanBounty(base, next)) } : next;
@@ -350,14 +349,19 @@ export function defaultVillain(stacks: readonly number[]): number {
   return bb - 1;
 }
 
+/** The shover of a hero at `hero`: the one picked if he acts before the hero, else none (a BB hero gets the default one). */
+export function shoverFor(stacks: readonly number[], hero: number, villain: number | null): number | null {
+  if (villain !== null && villain >= 0 && villain < hero) return villain;
+  return hero === stacks.length - 1 ? defaultVillain(stacks) : null;
+}
+
 /** The form with n seats: seats are added / removed at the front (early positions), the hero and shover keep theirs. */
 export function resizeSpot(base: TournamentSettings, f: SpotForm, n: number): SpotForm {
   const d = n - f.stacks.length;
   const grow = <T,>(xs: T[], fill: T) => (d > 0 ? [...Array<T>(d).fill(fill), ...xs] : xs.slice(-d));
   const hero = Math.max(0, f.hero + d);
-  const kept = f.villain === null || f.villain + d < 0 ? null : f.villain + d;
   const stacks = grow(f.stacks, 15);
-  const villain = kept ?? (hero === n - 1 ? defaultVillain(stacks) : null);
+  const villain = shoverFor(stacks, hero, f.villain === null ? null : f.villain + d);
   return {
     ...f, stacks, ...(f.bounties ? { bounties: grow(f.bounties, meanBounty(base, f)) } : {}), hero, villain,
     ...(f.stage === 'finalTable' || f.stage === 'ftBubble' || f.playersLeft < n || f.playersLeft <= f.stacks.length ? stageDefaults(base, f.stage, n) : {}),
@@ -379,7 +383,7 @@ export function newSpot(base: TournamentSettings): SpotForm {
 }
 
 /** Base config of a new spot (spotConfig fills the rest). */
-export const newSpotConfig = (base: TournamentSettings, model: DrillModel = 'auto'): DrillConfig => ({
-  stage: drillStageOf(base.stage), tableSize: base.tableSize, minBb: Math.max(MIN_BB, 5), maxBb: Math.min(MAX_BB, 15), stacks: 'field', nodes: ['open'],
-  pko: hasBounty(base.eventType), model, hardShare: DEFAULT_HARD_SHARE, source: 'table', rotate: false,
+export const newSpotConfig = (base: TournamentSettings): DrillConfig => ({
+  stage: drillStageOf(base.stage), tableSize: base.tableSize, minBb: 5, maxBb: 15, stacks: 'field', nodes: ['open'],
+  pko: hasBounty(base.eventType), model: 'auto', hardShare: DEFAULT_HARD_SHARE, source: 'table', rotate: false,
 });
