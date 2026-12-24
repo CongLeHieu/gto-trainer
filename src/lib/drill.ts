@@ -333,6 +333,18 @@ export function playersLeftRange(s: TournamentSettings, stage: DrillStage): read
   return lo <= hi ? [lo, hi] : [preset, preset];
 }
 
+/** Fewest and most seats of the tables a stage deals (drillSeats is not monotone in the players left: 16 → 8, 17 → 6). */
+export function drillSeatRange(s: TournamentSettings, c: Pick<DrillConfig, 'tableSize' | 'stage'>, seatsOf = drillSeats): readonly [number, number] {
+  const [from, to] = playersLeftRange(s, c.stage);
+  let lo = Infinity, hi = 0;
+  for (let left = from; left <= to; left++) {
+    const n = seatsOf(left, c);
+    lo = Math.min(lo, n);
+    hi = Math.max(hi, n);
+  }
+  return [lo, hi];
+}
+
 /** Players left for a spot: uniform in playersLeftRange. */
 export function drawPlayersLeft(s: TournamentSettings, stage: DrillStage, rand: () => number): number {
   const [lo, hi] = playersLeftRange(s, stage);

@@ -35,7 +35,7 @@ import {
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
-import { adaptStep, DrillLevel, DrillModes, level1Dealable } from '../lib/drillLevel';
+import { adaptStep, CLEAR_VARIETY, DrillLevel, DrillModes, level1Dealable } from '../lib/drillLevel';
 import { balancedNodes, levelSpotConfig, NodeCounts, policyAllows } from '../lib/drillPolicy';
 import type { ReplayItem } from '../lib/drillReport';
 import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
@@ -185,7 +185,8 @@ const solved = (spot: DrillSpot, r: DrillSolution[number], replay?: ReplayItem):
  * Generates spots until one has a real decision, solved in the worker. The stage, stacks, model and node types come
  * from the level when the spot is generated (levelSpotConfig; Tự chọn: the config); the hands are dealt when shown
  * (show), and queued / pre-solved spots that no longer fit the level after a level change are dropped when shown
- * (policyAllows, B-32). At Cấp 1 a node with only hard hands is no real decision for the level (QA T-A P-3).
+ * (policyAllows, B-32). At Cấp 1 a node needs clear hands of both answers (level1Dealable), CLEAR_VARIETY
+ * classes of each in the first half of the attempts.
  */
 async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Promise<Solved[]> {
   if (a.config.source === 'table') return prepareTable(a, g, signal, job);
@@ -193,19 +194,20 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     if (g !== gen || signal.aborted) throw abortError();
     const level = levelStore.get().state.level;
     const base = level === null ? a.config : levelSpotConfig(a.config, level, a.settings);
-    const cfg = { ...base, nodes: balancedNodes(base.nodes, given) }; // B-87: open : call hands ≈ 50 : 50
+    const types = balancedNodes(base.nodes, given); // B-87: open : call hands ≈ 50 : 50
+    const cfg = { ...base, nodes: types };
     // The satellite scenario's generator is its own chunk, loaded only for a satellite event (B-60); field tables too.
     const stage = drillStageSettings(a.settings, cfg);
-    const spot = satelliteScenario(stage, cfg) ? (await satChunk()).satelliteSpot(a.settings, cfg, stage)
+    const spot = satelliteScenario(stage, cfg) ? (await satChunk()).satelliteSpot(a.settings, base, stage, Math.random, types)
       : cfg.stacks === 'field' ? (await fieldChunk()).fieldSpot(a.settings, cfg, stage) : generateSpot(a.settings, cfg);
     expectHands(job, expected(handsPerSolve(spot.game.mode)));
-    // Satellite scenario (B-60) and field tables (DRILL-3 D-3: short-handed PKO final tables have any-two calls): built
-    // around a decision, so degenerate nodes are skipped. While the user
-    // waits (`urgent`), the worker solves only the first candidate's sub-game; the other hands are the nodes it covers.
+    // Satellite scenario (B-60) and field tables (DRILL-3 D-3: short-handed PKO final tables have any-two calls):
+    // degenerate nodes are skipped. While the user waits (`urgent`), the worker solves only the first candidate's
+    // sub-game; the other hands are the nodes it covers.
     const rs = (await solve<DrillSolution>(job, {
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), urgent: waiting,
       ...(spot.sat !== undefined || cfg.stacks === 'field' ? { skipDegenerate: true } : {}),
-    }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r));
+    }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r, i < ATTEMPTS / 2 ? CLEAR_VARIETY : 1));
     if (g === gen) {
       yieldSum += rs.length;
       yieldN++;

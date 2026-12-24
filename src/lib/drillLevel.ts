@@ -242,22 +242,22 @@ export function levelStages(c: DrillConfig, level: DrillLevel, settings: Tournam
 
 type DealReport = Parameters<typeof hardClasses>[0] & Pick<StudyReport, 'freq'>;
 
-/**
- * Clear classes (Cấp 1): not hard (hardClasses), the solver (almost) always plays or always folds them, and at least
- * CLEAR_BB from the EV-neutral line (QA T-A P-3: 0.5bb still dealt chart-knowledge hands like J5o / T7o).
- */
-export function clearClasses(r: DealReport): number[] {
+/** Non-hard classes (hardClasses) the solver (almost) always plays or always folds: > HARD_BB from the line. */
+function pureClasses(r: DealReport): number[] {
   const hard = new Set(hardClasses(r));
-  const out: number[] = [];
-  for (let h = 0; h < r.freq.length; h++) {
-    const f = r.freq[h];
-    if (!hard.has(h) && (f <= CLEAR_FREQ || f >= 1 - CLEAR_FREQ) && Math.abs(heroDiffBb(r, h)) >= CLEAR_BB) out.push(h);
-  }
-  return out;
+  return Array.from({ length: r.freq.length }, (_, h) => h).filter((h) => !hard.has(h) && (r.freq[h] <= CLEAR_FREQ || r.freq[h] >= 1 - CLEAR_FREQ));
 }
 
-/** Cấp 1: a side of the line with fewer clear classes than this also deals its easy pure classes (DRILL-3 D-1). */
-export const CLEAR_SIDE_MIN = 5;
+/**
+ * Clear classes (Cấp 1): pureClasses at least CLEAR_BB from the EV-neutral line (QA T-A P-3: 0.5bb still dealt
+ * chart-knowledge hands like J5o / T7o).
+ */
+export const clearClasses = (r: DealReport): number[] => pureClasses(r).filter((h) => Math.abs(heroDiffBb(r, h)) >= CLEAR_BB);
+
+/** Cấp 1: a side of the line with fewer clear classes than this deals all its pure classes (DRILL-3 D-1; 12: QA P-4). */
+export const CLEAR_SIDE_MIN = 12;
+/** Cấp 1: classes wanted on each side of a spot, for variety (QA DRILL-3 P-2: 72o was a third of the folds dealt). */
+export const CLEAR_VARIETY = 3;
 
 /** The classes Cấp 1 deals, by answer. */
 interface ClearSides { play: number[]; fold: number[] }
@@ -268,13 +268,12 @@ interface ClearSides { play: number[]; fold: number[] }
  * shove at 8–15bb loses only 0.55–0.7bb, so no fold is ≥ CLEAR_BB from the line and every hand dealt was a shove.
  */
 export function clearSides(r: DealReport): ClearSides {
-  const hard = new Set(hardClasses(r));
-  const side = (pure: (f: number) => boolean): number[] => {
-    const easy = Array.from({ length: r.freq.length }, (_, h) => h).filter((h) => pure(r.freq[h]) && !hard.has(h));
-    const clear = easy.filter((h) => Math.abs(heroDiffBb(r, h)) >= CLEAR_BB);
-    return clear.length >= CLEAR_SIDE_MIN ? clear : easy;
+  const pure = pureClasses(r), clear = clearClasses(r);
+  const side = (on: (h: number) => boolean): number[] => {
+    const c = clear.filter(on);
+    return c.length >= CLEAR_SIDE_MIN ? c : pure.filter(on);
   };
-  return { play: side((f) => f >= 1 - CLEAR_FREQ), fold: side((f) => f <= CLEAR_FREQ) };
+  return { play: side((h) => r.freq[h] >= 0.5), fold: side((h) => r.freq[h] < 0.5) };
 }
 
 /**
@@ -300,10 +299,10 @@ function dealClear(r: DealReport, rand: () => number): DealtHand {
   return { ...dealWeighted(side, 1, rand), hard: false };
 }
 
-/** The spot has a clear hand of both answers (DRILL-3 D-1): checked when a spot is solved at Cấp 1. */
-export function level1Dealable(r: DealReport): boolean {
+/** The spot has `min` clear classes of both answers (DRILL-3 D-1): checked when a spot is solved at Cấp 1. */
+export function level1Dealable(r: DealReport, min = 1): boolean {
   const { play, fold } = clearSides(r);
-  return play.length > 0 && fold.length > 0;
+  return play.length >= min && fold.length >= min;
 }
 
 /**

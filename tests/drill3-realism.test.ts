@@ -2,11 +2,12 @@
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import {
-  defaultDrillConfig, DrillConfig, drillSeats, drillStageSettings, drawPlayersLeft, MIN_BB, playersLeftRange, pushFoldNodeOk, spotFromStacks, toSeatOrder,
+  defaultDrillConfig, DrillConfig, drillSeatRange, drillSeats, drillStageSettings, drawPlayersLeft, MIN_BB, playersLeftRange, pushFoldNodeOk, spotFromStacks, toSeatOrder,
 } from '../src/lib/drill';
 import { fieldCandidates, fieldDraw, fieldMax, fieldSpot, rescaleStacks } from '../src/lib/drillField';
 import { CLEAR_BB, clearClasses, CLEAR_SIDE_MIN, clearSides, dealForLevel, level1Dealable, levelDesc } from '../src/lib/drillLevel';
 import { balancedNodes, levelSpotConfig, NodeCounts, policyAllows } from '../src/lib/drillPolicy';
+import { satelliteSpot } from '../src/lib/drillSatellite';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { STUDY_SOLVE, studyReport } from '../src/lib/study';
 import { sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
@@ -33,6 +34,22 @@ describe('B-87: balancedNodes', () => {
       for (const x of fieldCandidates(d, rand).slice(0, 3)) g[x.action]++;
     }
     expect(Math.abs(g.call / (g.open + g.call) - 0.5)).toBeLessThan(0.03);
+  });
+});
+
+describe('satellite scenario: the balanced type only picks the designated node (QA DRILL-3 P-1)', () => {
+  it('an open spot keeps the hero\'s call nodes as extras; one node type on stays that type', () => {
+    const sat = withFieldSize(withEventType(gg, 'satellite'), 200);
+    const c = levelSpotConfig(cfg(), 2, sat, rng(1)), stage = drillStageSettings(sat, c), rand = rng(8);
+    let calls = 0;
+    for (let i = 0; i < 100; i++) {
+      const { candidates: [first, ...rest] } = satelliteSpot(sat, c, stage, rand, ['open']);
+      expect(first.action).toBe('open');
+      if (rest.some((x) => x.action === 'call' && x.hero === first.hero)) calls++;
+      const only = satelliteSpot(sat, { ...c, nodes: ['open'] }, stage, rand);
+      expect(only.candidates.every((x) => x.action === 'open')).toBe(true);
+    }
+    expect(calls).toBeGreaterThan(60);
   });
 });
 
@@ -75,6 +92,11 @@ describe('B-88: players left', () => {
   it('D-2: seats of evenly split tables (9 left at 8-max = 5-handed)', () => {
     expect([2, 5, 8, 9, 10, 16, 17, 151].map((left) => drillSeats(left, { tableSize: 8 }))).toEqual([2, 5, 8, 5, 5, 8, 6, 8]);
     expect(drillSeats(3, { tableSize: 2 })).toBe(2);
+    // The config note's seat range looks at every players-left value (100 runners ITM: 10–15 left).
+    const seats = (f: number, stage: 'itm' | 'finalTable' | 'mid') => drillSeatRange(withStage(withFieldSize(gg, f), stage), { tableSize: 8, stage });
+    expect(seats(100, 'itm')).toEqual([5, 8]);
+    expect(seats(1000, 'finalTable')).toEqual([3, 8]);
+    expect(seats(1000, 'mid')).toEqual([8, 8]);
   });
 });
 
@@ -143,6 +165,8 @@ describe('B-90 / D-1: Cấp 1', () => {
     expect(clearSides(report(5)).fold.every((h) => h < 164)).toBe(true);
     expect(clearSides(report(69)).fold.length).toBeGreaterThanOrEqual(CLEAR_SIDE_MIN);
     expect(CLEAR_BB).toBe(1);
+    expect(level1Dealable(report(5), 100)).toBe(false); // too few classes for the variety asked
+    expect(level1Dealable(report(5), 3)).toBe(true);
     const all = { diffBb: new Array(169).fill(3), freq: new Array(169).fill(1), shown: new Array(169).fill(1) } as unknown as Parameters<typeof clearSides>[0];
     expect(level1Dealable(all)).toBe(false);
   });
