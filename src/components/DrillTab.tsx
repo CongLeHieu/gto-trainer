@@ -20,7 +20,7 @@ import { lazyRetry, memoImport } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
-  appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeats, DrillSpot,
+  appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeats, playersLeftRange, satSeats, DrillSpot,
   drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
   MAX_BB, mergeHistoryRows, MIN_BB, modeLabel, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
 } from '../lib/drill';
@@ -404,10 +404,10 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   const toggleNode = (n: 'open' | 'call', on: boolean) => set({ nodes: on ? [...new Set([...draft.nodes, n])] : draft.nodes.filter((x) => x !== n) });
   const mode = drillMode(draft);
   // Fewer players left than seats (e.g. a Sit & Go bubble): the drill plays short-handed (QA B-6 R-1).
-  const left = useMemo(() => drillStageSettings(settings, draft).playersLeft, [settings, draft]); // draft is memoized (DrillTab)
+  // The players left are drawn per spot (B-88): the note names the range at the final table, else the fewest.
+  const [left, leftMax] = useMemo(() => playersLeftRange(drillStageSettings(settings, draft), draft.stage), [settings, draft]); // draft is memoized (DrillTab)
   // B-23: satellite stages where everyone left has a seat cannot be drilled (every action has the same $EV).
   const seated = useMemo(() => seatedStages(settings, draft), [settings, draft]);
-  const seats = drillSeats(left, draft);
   // Cấp 1 drills open shove whatever the checkboxes say; they stay editable while the draft has no node type (QA T-A
   // R-1: that config is rejected, since a promotion would use it).
   const lockNodes = level === 1 && draft.nodes.length > 0;
@@ -417,6 +417,7 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   const settingsStage = STAGE_LABELS[settings.stage];
   const bountyEvent = hasBounty(settings.eventType);
   const sat = satelliteScenario(settings, draft) && !drillPko(draft); // PKO turns the drill event into a PKO one
+  const seats = sat ? satSeats(left, draft) : drillSeats(left, draft);
   // B-59: a level decides the stage, the stacks, the EV model and PKO (LEVEL_POLICY): those controls are disabled.
   const locked = level !== null;
   return (
@@ -512,7 +513,9 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       </div>
       {summary !== null && <LazySlot><TablePanel draft={draft} settings={settings} set={set} /></LazySlot>}
       {summary === null && <>
-      {seats < draft.tableSize && <p className="muted small">Giai đoạn này chỉ còn {left} người trong giải: drill chơi bàn {seats} người.</p>}
+      {!locked && draft.stage === 'finalTable' && left < leftMax ? (
+        <p className="muted small">Bàn cuối còn từ {left} đến {leftMax} người: số ghế thay đổi theo từng tình huống.</p>
+      ) : seats < draft.tableSize && <p className="muted small">Giai đoạn này có thể chỉ còn {left} người trong giải: drill chơi bàn {seats} người.</p>}
       {!locked && draft.nodes.includes('open') && draft.maxBb > OPEN_SHOVE_MAX_BB && (
         <p className="muted small">
           Open shove sâu hơn {OPEN_SHOVE_MAX_BB}bb chỉ được drill ở BTN / SB: ở UTG–CO lối chơi chuẩn là min-raise hoặc fold (rồi reshove), ngoài mô hình push/fold.

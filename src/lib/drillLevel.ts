@@ -3,8 +3,9 @@
 // practice modes. The table size and the node checkboxes (Cấp 2–4) stay as the user configures them.
 //
 //   Tự chọn (null)   the config as is (node checkboxes, "Tay khó" slider), no adaptation
-//   Cấp 1 Cơ bản     mid stage; open shove from the BTN / SB with 10–15bb; only clear hands (not hard, solver frequency
-//                    ≤ 2% or ≥ 98%, ≥ 1bb from the line), shove-side and fold-side hands 50/50 (QA T-A P-2 / P-3)
+//   Cấp 1 Cơ bản     mid stage; open shove from the BTN / SB with 8–13bb (B-90: where push/fold is close to the real
+//                    strategy); only clear hands (not hard, solver frequency ≤ 2% or ≥ 98%, ≥ 1bb from the line; 0.5bb on
+//                    a side with few of them), shove-side and fold-side hands 50/50 (QA T-A P-2 / P-3)
 //   Cấp 2 Trung bình bubble; the config's node types; 80% of deals from the hard (boundary / near-EV-tie) hands
 //   Cấp 3 Nâng cao   ITM or the final-table bubble; Cấp 2 + RNG mode (drillRng.ts: 25% of deals from the mixed classes)
 //                    and 90% hard deals
@@ -78,7 +79,7 @@ export const LEVEL3_HARD_SHARE = 0.9;
 
 export const LEVEL_POLICY: Record<DrillLevel, LevelPolicy> = {
   1: {
-    stages: [{ stage: 'mid' }], nodes: 'open', heroSeats: 'btnSb', hero: [10, 15], deal: 'clear', modes: { rng: false, timebank: null },
+    stages: [{ stage: 'mid' }], nodes: 'open', heroSeats: 'btnSb', hero: [8, 13], deal: 'clear', modes: { rng: false, timebank: null },
     stageText: 'giữa giải', down: 'về giữa giải, luyện lại các tay rõ ràng trước đã',
   },
   2: {
@@ -122,7 +123,7 @@ export const levelEvent = (s: Pick<TournamentSettings, 'eventType'>): LevelEvent
 export function levelDesc(level: DrillLevel, nodes: readonly DrillNodeType[], ev: LevelEvent = { pko: false, satellite: false }): string {
   const p = LEVEL_POLICY[level];
   const model = ev.pko ? 'ICM + PKO' : level === 1 ? 'ICM gần chipEV' : 'ICM';
-  if (level === 1) return `${p.stageText} (${model}), open shove ở BTN / SB với ${p.hero[0]}–${p.hero[1]}bb, tay rõ ràng`;
+  if (level === 1) return `${p.stageText} (${model}), open shove ở BTN / SB với ${p.hero[0]}–${p.hero[1]}bb, tay rõ ràng (mô hình push/fold)`;
   const stage = ev.satellite ? 'bubble satellite (ICM)' : `${p.stageText} (${model})`;
   const modes = `${p.modes.rng ? ', RNG' : ''}${p.modes.timebank ? `, timebank ${p.modes.timebank} s` : ''}`;
   return `${stage}, tay sát ngưỡng, ${nodesText(nodes)}${modes}`;
@@ -255,39 +256,55 @@ export function clearClasses(r: DealReport): number[] {
   return out;
 }
 
-/** `classes` split by answer: [play side, fold side] (`play(h)`: the right answer of h is to play). */
-function sides(classes: readonly number[], play: (h: number) => boolean): [number[], number[]] {
-  const yes: number[] = [], no: number[] = [];
-  for (const h of classes) (play(h) ? yes : no).push(h);
-  return [yes, no];
+/** Cấp 1: a side of the line with fewer clear classes than this also deals its easy pure classes (DRILL-3 D-1). */
+export const CLEAR_SIDE_MIN = 5;
+
+/** The classes Cấp 1 deals, by answer. */
+interface ClearSides { play: number[]; fold: number[] }
+
+/**
+ * Clear classes by answer (DRILL-3 D-1). Per side: the clear classes, or with fewer than CLEAR_SIDE_MIN of them every
+ * non-hard class (> HARD_BB from the line) the solver (almost) always answers that way: without bounties the worst SB
+ * shove at 8–15bb loses only 0.55–0.7bb, so no fold is ≥ CLEAR_BB from the line and every hand dealt was a shove.
+ */
+export function clearSides(r: DealReport): ClearSides {
+  const hard = new Set(hardClasses(r));
+  const side = (pure: (f: number) => boolean): number[] => {
+    const easy = Array.from({ length: r.freq.length }, (_, h) => h).filter((h) => pure(r.freq[h]) && !hard.has(h));
+    const clear = easy.filter((h) => Math.abs(heroDiffBb(r, h)) >= CLEAR_BB);
+    return clear.length >= CLEAR_SIDE_MIN ? clear : easy;
+  };
+  return { play: side((f) => f >= 1 - CLEAR_FREQ), fold: side((f) => f <= CLEAR_FREQ) };
 }
 
 /**
  * Cấp 1 dealing: the answer first (play / fold 50/50; the other side when one has no class), then a class of that side
  * (combo-weighted), so every node tests both sides of the line (QA T-A P-2: at SB 7bb 98.5% of the clear combos were
- * shoves). Classes: the clear ones; none → every non-hard class (split by the sign of the EV difference); every class
- * hard (practically never: prepare() also skips such spots at Cấp 1) → uniform random cards, flagged hard as they are.
+ * shoves). Classes: clearSides; none → every non-hard class (split by the sign of the EV difference); every class
+ * hard → uniform random cards, flagged hard as they are. (prepare() skips the spots without both answers at Cấp 1,
+ * level1Dealable; a one-sided spot is only dealt when it was queued at another level.)
  */
 function dealClear(r: DealReport, rand: () => number): DealtHand {
-  const clear = clearClasses(r);
-  let split: [number[], number[]];
-  if (clear.length) split = sides(clear, (h) => r.freq[h] >= 0.5);
-  else {
+  let { play, fold } = clearSides(r);
+  if (!play.length && !fold.length) {
     const hard = new Set(hardClasses(r));
     const easy = Array.from({ length: r.freq.length }, (_, h) => h).filter((h) => !hard.has(h));
     if (!easy.length) {
       const d = dealWeighted([], 0, rand);
       return { ...d, hard: hard.has(d.cls) };
     }
-    split = sides(easy, (h) => heroDiffBb(r, h) > 0);
+    play = easy.filter((h) => heroDiffBb(r, h) > 0);
+    fold = easy.filter((h) => !(heroDiffBb(r, h) > 0));
   }
-  const [yes, no] = split;
-  const side = !no.length || (yes.length && rand() < 0.5) ? yes : no;
+  const side = !fold.length || (play.length && rand() < 0.5) ? play : fold;
   return { ...dealWeighted(side, 1, rand), hard: false };
 }
 
-/** The spot has a hand Cấp 1 can deal (a non-hard class): checked when a spot is solved at Cấp 1. */
-export const level1Dealable = (r: DealReport): boolean => hardClasses(r).length < r.freq.length;
+/** The spot has a clear hand of both answers (DRILL-3 D-1): checked when a spot is solved at Cấp 1. */
+export function level1Dealable(r: DealReport): boolean {
+  const { play, fold } = clearSides(r);
+  return play.length > 0 && fold.length > 0;
+}
 
 /**
  * Hero cards for a level. Cấp 1: dealClear (clear hands, both answers 50/50, never hard). Cấp 2+: dealHand at the

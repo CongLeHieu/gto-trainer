@@ -95,17 +95,16 @@ describe('AC 2: fieldDraw over 2,000 seeded draws per stage (8-max)', () => {
     const d = fieldDraw(8, 60, ['open'], [20, 20], () => 0);
     expect(d.node).toEqual({ action: 'open', hero: 5, opener: 5 });
   });
-  it('heroSeats btnSb: the hero and both blinds-before seats BTN / SB in the hero range, candidates BTN / SB only', () => {
+  it('heroSeats btnSb: the hero at the BTN / SB in range, the other one a field seat (B-90), candidates BTN / SB only', () => {
     const rand = rng(9);
     for (let i = 0; i < 500; i++) {
       const d = fieldDraw(8, 40, ['open'], [10, 15], rand, 'btnSb');
       expect([5, 6]).toContain(d.node.hero);
-      for (const p of [5, 6]) {
-        expect(d.stacks[p]).toBeGreaterThanOrEqual(10);
-        expect(d.stacks[p]).toBeLessThanOrEqual(15);
-      }
+      expect(d.stacks[d.node.hero]).toBeGreaterThanOrEqual(10);
+      expect(d.stacks[d.node.hero]).toBeLessThanOrEqual(15);
+      const other = d.stacks[11 - d.node.hero];
       const c = fieldCandidates(d, rand, 'btnSb');
-      expect(c.length).toBe(2);
+      expect(c.length).toBe(other >= 10 && other <= 15 ? 2 : 1);
       expect(c.every((x) => x.hero === 5 || x.hero === 6)).toBe(true);
     }
   });
@@ -120,7 +119,7 @@ describe('fieldSpot', () => {
     expect(spotStageLabel(sp)).toBe('Bubble bàn cuối');
     const c2 = cfg({ stage: 'finalTable', model: 'icm' });
     const sp2 = fieldSpot(gg, c2, drillStageSettings(gg, c2), rng(1));
-    expect(sp2.settings.playersLeft).toBe(8);
+    expect(sp2.settings.playersLeft).toBe(sp2.game.stacks.length); // 3–8 left (B-88)
     expect(spotStageLabel(sp2)).toBe('Bàn cuối (final table)');
   });
   it('bounties drawn when PKO is on', () => {
@@ -138,9 +137,9 @@ describe('AC 3: levels draw only their stages', () => {
     const rand = rng(lv * 31);
     return Array.from({ length: n }, () => levelSpotConfig(cfg(), lv, s, rand));
   };
-  it('Cấp 1 always mid, open only, BTN / SB, 10–15bb, ICM, field stacks', () => {
+  it('Cấp 1 always mid, open only, BTN / SB, 8–13bb, ICM, field stacks', () => {
     for (const c of draws(1, pko)) {
-      expect([c.stage, c.nodes, c.heroSeats, c.minBb, c.maxBb, c.model, c.stacks]).toEqual(['mid', ['open'], 'btnSb', 10, 15, 'icm', 'field']);
+      expect([c.stage, c.nodes, c.heroSeats, c.minBb, c.maxBb, c.model, c.stacks]).toEqual(['mid', ['open'], 'btnSb', 8, 13, 'icm', 'field']);
     }
   });
   it('Cấp 2 always bubble; Cấp 4 always the final table (no FT bubble)', () => {
@@ -172,17 +171,17 @@ describe('AC 3: levels draw only their stages', () => {
   });
   it('level copy: every level names PKO in a bounty event (QA DRILL-1 P-1)', () => {
     expect(levelDesc(4, ['open', 'call'], levelEvent(pko))).toBe('bàn cuối (ICM + PKO), tay sát ngưỡng, cả open shove và gặp shove, RNG, timebank 10 s');
-    expect(levelDesc(1, ['open'], levelEvent(pko))).toBe('giữa giải (ICM + PKO), open shove ở BTN / SB với 10–15bb, tay rõ ràng');
+    expect(levelDesc(1, ['open'], levelEvent(pko))).toBe('giữa giải (ICM + PKO), open shove ở BTN / SB với 8–13bb, tay rõ ràng (mô hình push/fold)');
     expect(levelDesc(2, ['open'], levelEvent(pko))).toBe('bubble (ICM + PKO), tay sát ngưỡng, chỉ open shove');
     expect(levelDesc(3, ['call'], levelEvent(pko))).toBe('ITM và bubble bàn cuối (ICM + PKO), tay sát ngưỡng, chỉ gặp shove, RNG');
-    expect(levelDesc(1, ['open'], levelEvent(freeze))).toBe('giữa giải (ICM gần chipEV), open shove ở BTN / SB với 10–15bb, tay rõ ràng');
+    expect(levelDesc(1, ['open'], levelEvent(freeze))).toBe('giữa giải (ICM gần chipEV), open shove ở BTN / SB với 8–13bb, tay rõ ràng (mô hình push/fold)');
   });
   it('level errors: the draft stack range does not matter under a level; no node type does', () => {
     expect(levelConfigErrors(cfg({ minBb: 30 }), 2, gg)).toEqual([]);
     expect(levelConfigErrors(cfg({ nodes: [] }), 2, gg)).toEqual(['Chọn ít nhất một loại tình huống']);
     expect(levelConfigErrors(cfg({ minBb: 30 }), null, gg).length).toBeGreaterThan(0);
   });
-  it('AC 1 (lib part): 20 Cấp 1 spots — open from BTN / SB at 10–15bb, another seat > 20bb in ≥ 50% of them', () => {
+  it('AC 1 (lib part): 20 Cấp 1 spots — open from BTN / SB at 8–13bb, another seat > 20bb in ≥ 50% of them', () => {
     const rand = rng(77);
     let deep = 0;
     for (let i = 0; i < 20; i++) {
@@ -194,8 +193,8 @@ describe('AC 3: levels draw only their stages', () => {
       for (const node of sp.candidates) {
         expect(node.action).toBe('open');
         expect([st.length - 3, st.length - 2]).toContain(node.hero);
-        expect(st[node.hero]).toBeGreaterThanOrEqual(10);
-        expect(st[node.hero]).toBeLessThanOrEqual(15);
+        expect(st[node.hero]).toBeGreaterThanOrEqual(8);
+        expect(st[node.hero]).toBeLessThanOrEqual(13);
       }
       if (st.some((v, p) => p !== sp.candidates[0].hero && v > 20)) deep++;
     }

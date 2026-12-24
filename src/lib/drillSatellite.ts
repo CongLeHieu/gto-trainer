@@ -2,8 +2,8 @@
 // Its own lazy chunk: the drill run loads it only for a satellite event (not in DrillTab, whose lib/drill.ts is shared
 // with the panels, nor in DrillRun). Pure module.
 import {
-  DrillConfig, DrillNodeType, DrillSpot, drillSeats, drillStageSettings, generateSpot, MIN_BB, nodesOf, OPEN_SHOVE_MAX_BB, pick,
-  PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, SAT_SAFE_AVG, satelliteScenario, shuffle, spotFromStacks, toSeatOrder,
+  DrillConfig, DrillNodeType, DrillSpot, drillStageSettings, generateSpot, MIN_BB, nodesOf, OPEN_SHOVE_MAX_BB, pick,
+  PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, SAT_SAFE_AVG, satelliteScenario, satSeats, shuffle, spotFromStacks, toSeatOrder,
 } from './drill';
 import { drawFieldStacks, SAT_MAX_BB } from './drillField';
 import { StudyNode } from './study';
@@ -128,10 +128,10 @@ export function satelliteDraw(n: number, A: number, types: readonly DrillNodeTyp
  */
 export function satelliteTable(stage: TournamentSettings, c: DrillConfig, rand: () => number): { left: number; draw: SatDraw } {
   const left = satPlayersLeft(stage, rand);
-  const n = drillSeats(left, c);
+  const n = satSeats(left, c);
   const draw = satelliteDraw(n, stage.avgStackBb, c.nodes, rand);
   const stone = Math.min(stage.fieldSize, paidCount(stage) + 1);
-  return { left: draw.medium && drillSeats(stone, c) === n ? stone : left, draw };
+  return { left: draw.medium && satSeats(stone, c) === n ? stone : left, draw };
 }
 
 /** The satellite scenario's spot (generateSpot): satelliteTable on the drill table, designated node first. */

@@ -21,7 +21,8 @@ const strip = (r: Record<string, unknown>) => { const { reach: _r, ms: _m, cache
 
 const spots: [string, () => MultiGame][] = [
   ['ICM PKO bubble 8-max field', () => { const c = cfg({ stage: 'bubble', model: 'icm', pko: true, stacks: 'field', minBb: 5, maxBb: 20 }); return fieldSpot(gg, c, drillStageSettings(gg, c), rng(21)).game; }],
-  ['ICM final table 6 seats random', () => generateSpot(gg, cfg({ stage: 'finalTable', model: 'icm', stacks: 'random', minBb: 3, maxBb: 20, tableSize: 6 }), rng(8)).game],
+  // Players left are drawn since B-88: the first seed with a full 6-seat table.
+  ['ICM final table 6 seats random', () => { for (let k = 8; ; k++) { const g = generateSpot(gg, cfg({ stage: 'finalTable', model: 'icm', stacks: 'random', minBb: 3, maxBb: 20, tableSize: 6 }), rng(k)).game; if (g.stacks.length === 6) return g; } }],
   ['chipEV 9-max random 5-20bb', () => generateSpot(gg, cfg({ stage: 'early', model: 'chipEV', stacks: 'random', minBb: 5, maxBb: 20, tableSize: 9 }), rng(13)).game],
 ];
 const open = (k: number): StudyNode => ({ action: 'open', hero: k, opener: k });

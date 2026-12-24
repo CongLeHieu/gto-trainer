@@ -1,7 +1,7 @@
 // Level policy at run time (B-59 / B-32): the config of each spot a level generates and the filter of solved spots
 // after a level change. Only the drill run uses them, so they stay in the lazy DrillRun chunk (not DrillTab, which has
 // the policy table and the config checks: drillLevel.ts). Pure module.
-import { DrillConfig, DrillSpot, isFtBubble, pick } from './drill';
+import { DrillConfig, DrillNodeType, DrillSpot, isFtBubble, pick } from './drill';
 import { DrillLevel, LEVEL_POLICY, levelStages, stageConfig } from './drillLevel';
 import type { StudyNode } from './study';
 import type { TournamentSettings } from './tournament';
@@ -14,6 +14,23 @@ import type { TournamentSettings } from './tournament';
 export function levelSpotConfig(c: DrillConfig, level: DrillLevel, settings: TournamentSettings, rand: () => number = Math.random): DrillConfig {
   const stages = levelStages(c, level, settings);
   return stageConfig(c, level, settings, stages.length ? pick(stages, rand) : LEVEL_POLICY[level].stages[0]);
+}
+
+/** Hands of each node type a run's solves gave (B-87). */
+export type NodeCounts = Record<DrillNodeType, number>;
+/** Share of the spots drawn from the node type with fewer hands so far. */
+export const LAGGING_SHARE = 0.75;
+
+/**
+ * The node type of the next spot (B-87). A call spot gives more hands per solve than an open spot (more extra
+ * candidates), so 50/50 spots dealt about 60% calls. With both types on: the type behind in `given` with probability
+ * LAGGING_SHARE, 50/50 when level, so the hands tend to 50/50 while one type yields less than 3× the other (not 1: a
+ * type that gives no hands would stall the run). One type on: that type.
+ */
+export function balancedNodes(nodes: readonly DrillNodeType[], given: Readonly<NodeCounts>, rand: () => number = Math.random): DrillNodeType[] {
+  if (nodes.length < 2) return [...nodes];
+  const d = given.call - given.open;
+  return [rand() < (d > 0 ? LAGGING_SHARE : d < 0 ? 1 - LAGGING_SHARE : 0.5) ? 'open' : 'call'];
 }
 
 /**

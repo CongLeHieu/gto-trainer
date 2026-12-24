@@ -321,7 +321,7 @@ if (!ONLY) {
   }
   // DRILL-2 F-2: renamed from drill.payoffs.split3.max (a model of the pull schedule, not a measurement of threads).
   record({ id: 'drill.payoffs.pull3.model.max', value: worstPart, unit: 'ms', better: 'lower', note: `pool schedule over 3 threads (makespan model of serial list times), worst of the 8 p90 seeds (serial worst ${worstWhole.toFixed(0)} ms)` });
-  // DRILL-1 B-59: a Cấp 1 realistic-table spot (mid, BTN / SB 10–15bb, field stacks): levelSpotConfig + fieldSpot.
+  // DRILL-1 B-59: a Cấp 1 realistic-table spot (mid, BTN / SB 8–13bb, field stacks): levelSpotConfig + fieldSpot.
   let fieldSeed = 1;
   const gg = sitePreset('gg');
   record({

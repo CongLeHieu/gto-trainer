@@ -94,6 +94,21 @@ Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/Tourn
 - **Not yet (T-7b).** Bounties (PKO heads, bounty cash), deeper stacks through the preflop solver nodes (B-45), saving
   runs to the history / account and a run report, tuning the bust-rate and blind models on real tournament data.
 
+## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)
+Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" and replays keep their own tables).
+- **Node type (B-87).** With open and call both on, the next spot takes the type with fewer hands so far in the run with
+  probability 0.75 (50/50 when level), so the hands dealt tend to 50/50; a call spot gives more hands per solve.
+- **Players left (B-88), uniform per spot.** Mid 2 × paid … 0.6 × field; bubble paid + 1 … 1.1 × paid; ITM 0.6 × paid …
+  paid; final table 3 … table size (no heads-up: no ICM there); final-table bubble table + 1. Small fields with an empty
+  range use the stage preset. The average stack stays the stage preset (30bb at the final table).
+- **Seats.** Tables are split evenly: 9 left on 8-max is 5-handed. The satellite bubble scenario keeps full tables.
+- **Stacks (B-89).** Log-normal, σ 0.7 (the spread of our own ICM field model, not calibrated on real tables; satellites
+  0.6). A table that holds more than half of the players left is rescaled to sum to seats × average.
+- **Cấp 1 (B-90).** Hero BTN / SB with 8–13bb, every other seat from the field. Answers 50/50: a side with fewer than 5
+  classes ≥ 1bb from the line also uses its pure classes > 0.5bb from it; a spot without a clear hand of both answers is
+  skipped.
+- Any-two (degenerate) nodes of realistic tables are skipped.
+
 ## Build order (mapped to the backlog)
 Do now with existing data → after B-2/B-3 → after the postflop solver:
 - Now: T-1 EV-loss scoring for the push/fold solver data; T-2 difficulty levels 1–2; T-3 speed/timebank; T-4 session report v1; T-5 RNG mixed-strategy mode.

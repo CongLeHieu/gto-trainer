@@ -100,9 +100,9 @@ async function tab(page, name) {
       && await page.getByLabel('Stack nhỏ nhất').isDisabled() && await page.getByLabel('Mô hình EV').isDisabled()
       && await page.locator('.dr-config input[type=radio]').first().isDisabled()
       && await page.locator('.dr-config label', { hasText: 'PKO (bounty)' }).locator('input').isDisabled());
-    // QA DRILL-1 T-4: the disabled stack inputs show the level's hero range (Cấp 1: 10–15bb).
-    rec('drill: Cấp 1 stack inputs show the level range 10–15', (await page.getByLabel('Stack nhỏ nhất').inputValue()) === '10'
-      && (await page.getByLabel('Stack lớn nhất').inputValue()) === '15');
+    // QA DRILL-1 T-4: the disabled stack inputs show the level's hero range (Cấp 1: 8–13bb).
+    rec('drill: Cấp 1 stack inputs show the level range 8–13', (await page.getByLabel('Stack nhỏ nhất').inputValue()) === '8'
+      && (await page.getByLabel('Stack lớn nhất').inputValue()) === '13');
     rec('drill: closed config summary reads "Cấu hình: theo Cấp 1 — Cơ bản"', /^Cấu hình: theo Cấp 1 — Cơ bản/.test((await page.locator('.dr-config summary').textContent()).trim()));
     await page.getByLabel('Số ghế').selectOption('6');
     await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
@@ -110,12 +110,12 @@ async function tab(page, name) {
     rec('drill: table view shows 6 seats with stacks', (await page.locator('.dr-seat').count()) === 6 && /\dbb/.test(await page.locator('.dr-seat').first().textContent()));
     const prompt = await page.locator('.dr-prompt').textContent();
     rec('drill: Cấp 1 first prompt is an open shove (Shove hay fold?)', /Shove hay fold\?/.test(prompt), prompt);
-    // DRILL-1 (B-59 AC 1): Cấp 1 = mid stage, open from the BTN / SB with 10–15bb. The default event (GG) is a PKO, so
+    // DRILL-1 (B-59 AC 1): Cấp 1 = mid stage, open from the BTN / SB with 8–13bb (B-90). The default event (GG) is a PKO, so
     // the model reads "ICM + PKO", never "gần chipEV" (QA DRILL-1 P-1).
     const summary1 = await page.locator('.dr-summary').textContent();
     rec('drill: Cấp 1 first hand is mid stage with ICM + PKO (PKO event)', /^\s*Giữa giải \(mid\) · .* · ICM \+ PKO/.test(summary1) && !/gần chipEV/.test(summary1), summary1.trim().slice(0, 160));
     const heroBb = +((prompt.match(/Mọi người fold tới bạn ở (?:BTN|SB) \(([\d.]+)bb/) || [])[1]);
-    rec('drill: Cấp 1 opens from the BTN / SB with 10–15bb', heroBb >= 10 && heroBb <= 15, prompt);
+    rec('drill: Cấp 1 opens from the BTN / SB with 8–13bb', heroBb >= 8 && heroBb <= 13, prompt);
     rec('drill: the drill view says "xấp xỉ" at most once', ((await page.locator('.drill').innerText()).match(/xấp xỉ/g) || []).length <= 1);
     rec('drill: two hero cards', (await page.locator('.dr-spot .hand .card').count()) === 2);
     const session = async () => (await page.locator('.dr-session').textContent()).match(/Quyết định: (\d+)/)[1];

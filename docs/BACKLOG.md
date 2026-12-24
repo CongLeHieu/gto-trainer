@@ -37,7 +37,7 @@ comparison) is in PR #53; design, checks and cost are in docs/PREFLOP.md §9.5._
 
 #### Order after B-44
 1. **B-44b** (this spec), then **B-45** (drills for every preflop node, including the B-44a nodes).
-2. **DRILL-3 realism II** (B-87…B-90, poker-critic first), then **T-7**, then **T-9**.
+2. **T-7** (shipped), **DRILL-3 realism II** (B-87…B-90, built: docs/TRAINER.md §8, qa/reports/DRILL-3/), then **T-9**.
 3. **UX-2** (B-73 + B-72) by score between these. B-79 / B-80 (toolchain / React majors) can run in parallel.
 
 _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git history._
@@ -89,11 +89,8 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | B-81b | Ranges import: make "Study → Preflop 15–60bb" in the approximation note a real link (needs tab routing, e.g. a hash/route per tab) | feature | B-81 poker-critic P-7 | low | — |
 | B-81c | qa/scripts/verify-round1-extra.cjs fails 3 checks on main too (equity: editing hand / board clears result; trainer: F after other tabs): stale script or real regression — check | chore | B-81 tester + fixer | low | — |
 | **DRILL-1 QA round leftovers** (qa/reports/DRILL-1/; worker / bench items R-5, R-6, F-2, F-6, F-8 are in DRILL-2) | | | | | |
-| B-87 | Drill node-type share (PC P-4): with open + call on, ≈ 64% of hands are calls (call tables have more extra candidates). Draw the node type per hand, or cap call extras so the open : call share follows the checkboxes | feature | QA DRILL-1 poker-critic P-4 | 6 (3×2÷1) | 2 |
-| B-88 | Drill players left per stage (PC P-5): final table in [3, tableSize] (Cấp 4 never drills 3–6-handed FTs today), mid in [≈ 2× paid, 0.6× field], ITM from paid down to ≈ 0.6× paid | feature | QA DRILL-1 poker-critic P-5 | 3 (3×2÷2) | 2 |
-| B-89 | Drill field dispersion (PC P-6): biggest stack averages only 1.8×A (σ 0.6); at the final table rescale the drawn stacks to sum to left × A; σ ≈ 0.8 for mid / ITM once calibrated data exists | feature | QA DRILL-1 poker-critic P-6 | 1 (2×1÷2) | 2 |
-| B-90 | Cấp 1 realism (PC P-7): both blinds are always 10–15bb; draw the non-hero blind from the field or limit Cấp 1 to 8–13bb; level copy may say "≤ 15bb: mô hình push/fold" | feature | QA DRILL-1 poker-critic P-7 | 4 (2×2÷1) | 2 |
 | B-91 | ICM helper pool sizing (perf F-3): measure on a real 8-core device; if scaling holds, allow `min(5, cores − 2)` helpers | perf | QA DRILL-1 perf F-3 | 2 (2×1÷1) | — |
+| B-92 | Satellite bubble scenario on evenly split tables (11 left on 8-max = 6 + 5; today a full table, `satSeats`): its hero buckets and the "safe vs medium" lesson need re-checking short-handed | feature | DRILL-3 (D-2 rest) | 1 (2×1÷2) | 2 |
 | B-66c | Drill (owner: drill session): while a stored session is still being restored at startup (header "Đang khôi phục phiên…", `authLoadState.get().startup === 'restoring'` in `src/lib/db.ts`; seconds on a slow link) a drill decision goes to anonymous local history (`gto.drillHistory:anon`), not to the account; hold the save until the restore settles, or re-home it after sign-in | bug | QA B-66a tester T-2 (fixer: header state added, drill code not touched) | low | — |
 | B-66d | Bench: `app.firstLoad.session.prod` (preview of `bench/results/dist-prod`, Supabase faked by `page.route`, CDP Fast 3G, nav start → `.hdr-user`), budget ≈ origin/main + 10% (~2,100 ms), so a startup waterfall that only exists with env (B-66a perf F-1) is caught by `npm run bench` | chore | QA B-66a perf F-3 | low | — |
 | B-66e | Expired / used magic link (`#error=access_denied&error_code=otp_expired&error_description=…`): no message is shown and the hash stays in the URL (same before B-66a); show the error (Vietnamese) near "Đăng nhập" and clear the hash | bug | QA B-66a tester (info) | med | — |
@@ -303,4 +300,5 @@ Updated 2026-12-22 (PM, after PR #42): DRILL-1 shipped (B-59, B-22, B-83, the B-
 | B-24 (retention) | `drill_decisions` retention: keep the newest 5,000 decisions per user (`drill_decisions_trim` trigger, security invoker, `search_path = ''`, EXECUTE revoked; `DRILL_DB_KEEP`). Compact `spot` dropped (PM decision). modulepreload part stays open (DRILL-2) | PR #42 |
 | B-32 (policy) | Drill level policy object (`LEVEL_POLICY`, `levelSpotConfig`, `policyAllows`): levels choose stage / stacks / model / PKO; stale queued spots dropped after a level change. Aggregates / replay queue / debounced writes stay open (DRILL-2) | PR #42 |
 | B-25 | Worker cooperative cancel instead of terminating the worker (keeps caches on Huỷ / Chia lại), two-tier solve cache (solveCache.ts) instead of the caller `cache` flag, one solve path; debounced drill writes (B-32 part), helper cap by deviceMemory (package DRILL-2) | PR #47 |
+| B-87…B-90 | DRILL-3 realism II: open / call hands balanced, players left drawn per stage (3-handed and up final tables), final-table stacks sum to the chips in play, split tables on the final-table bubble, Cấp 1 at 8–13bb with real folds | branch claude/project-thread-88name |
 - Note (FIX-2): qa/scripts/b2-verify.cjs fails at `fill("NaN")` on a number input in the ICM tab (Playwright refuses it) on main too — fix the script. → in FIX-2 (QA-1; cause: `.panel.first()` no longer holds the "(N entry" text).
