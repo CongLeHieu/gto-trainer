@@ -853,13 +853,14 @@ async function tab(page, name) {
     await tab(page, 'Trainer');
   }
 
-  // B-67: no cash copy left on any tab (default settings, drawer closed).
+  // B-67: no cash copy left on any tab (default settings, drawer closed). A seat's stack of 100bb on a
+  // drill table ("SB 100bb", realistic field stacks go up to the 100bb cap) is a tournament stack, not cash copy.
   const cashHits = [];
   for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Hands']) {
     await tab(page, t);
     await page.waitForTimeout(300);
     const txt = await page.evaluate(() => document.body.innerText);
-    for (const re of [/(?<!min-)cash/i, /100bb/, /6-max 100/, /không có ante/]) { const m = re.exec(txt); if (m) cashHits.push(`${t}: ${re} «${txt.slice(Math.max(0, m.index - 60), m.index + 20).replace(/\s+/g, ' ')}»`); }
+    for (const re of [/(?<!min-)cash/i, /(?<!\b(?:UTG(?:\+\d)?|MP|LJ|HJ|CO|BTN|SB|BB) )100bb/, /6-max 100/, /không có ante/]) { const m = re.exec(txt); if (m) cashHits.push(`${t}: ${re} «${txt.slice(Math.max(0, m.index - 60), m.index + 20).replace(/\s+/g, ' ')}»`); }
   }
   rec('no cash copy on any tab', cashHits.length === 0, cashHits.join(' | '));
 
