@@ -1,0 +1,10 @@
+/* Tournament run mode (T-7): lazy with its chunk. */
+.tr-run-config { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 8px 0; }
+.tr-run-config fieldset { flex-basis: 100%; }
+.tr-run-head { line-height: 1.6; }
+.dr-seat .tr-cards { font-size: 12px; font-weight: 600; }
+.tr-result { margin: 8px 0; overflow-wrap: anywhere; }
+.tr-log { margin: 4px 0 8px; padding-left: 2.6em; }
+.tr-log li { overflow-wrap: anywhere; margin: 2px 0; }
+.tr-log-hero { font-weight: 600; }
+.tr-finish { margin: 10px 0; }

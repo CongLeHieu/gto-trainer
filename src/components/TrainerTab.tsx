@@ -10,14 +10,18 @@ import { TabIntro } from './TabIntro';
 const DrillTab = lazyRetry(() => import('./DrillTab').then((m) => ({ default: m.DrillTab })));
 // Preflop drill 15–60bb (B-45): own chunk, loaded when its view is picked (prefetched on hover / focus).
 const PreflopDrill = lazyRetry(() => import('./PreflopDrill').then((m) => ({ default: m.PreflopDrill })));
+// Tournament run mode (T-7): own chunk, loaded when its view is picked (prefetched on hover / focus).
+const TourneyRun = lazyRetry(() => import('./TourneyRun').then((m) => ({ default: m.TourneyRun })));
+const PRELOAD = { preflop: PreflopDrill.preload, run: TourneyRun.preload } as const;
 
-const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb']] as const;
+const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb'], ['run', 'Chơi cả giải']] as const;
 type View = (typeof VIEWS)[number][0];
 const VIEW_KEY = 'gto.trainerView';
-const view = moduleStore({ v: (browserStore.getItem(VIEW_KEY) === 'preflop' ? 'preflop' : 'pushfold') as View });
+const stored = browserStore.getItem(VIEW_KEY);
+const view = moduleStore({ v: (VIEWS.some(([x]) => x === stored) ? stored : 'pushfold') as View });
 const setView = (v: View) => { view.set({ v }); browserStore.setItem(VIEW_KEY, v); };
 
-/** Trainer tab: the push/fold tournament drill or the preflop drill 15–60bb (B-45), switched at the top. */
+/** Trainer tab: the push/fold tournament drill, the preflop drill 15–60bb (B-45) or the tournament run (T-7), switched at the top. */
 export function TrainerTab({ user }: { user: User | null }) {
   const { v } = view.use();
   return (
@@ -25,14 +29,14 @@ export function TrainerTab({ user }: { user: User | null }) {
       <div className="row" role="group" aria-label="Chế độ drill">
         {VIEWS.map(([x, l]) => (
           <button key={x} className={v === x ? 'active' : ''} aria-pressed={v === x}
-            onMouseEnter={x === 'preflop' ? PreflopDrill.preload : undefined} onFocus={x === 'preflop' ? PreflopDrill.preload : undefined}
+            onMouseEnter={x === 'pushfold' ? undefined : PRELOAD[x]} onFocus={x === 'pushfold' ? undefined : PRELOAD[x]}
             onClick={() => setView(x)}>{l}</button>
         ))}
       </div>
       {v === 'pushfold' && <TabIntro tab="trainer" />}
-      {v === 'pushfold'
-        ? <Suspense fallback={<p className="muted">Đang tải…</p>}><DrillTab user={user} /></Suspense>
-        : <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopDrill /></LazySlot>}
+      {v === 'pushfold' && <Suspense fallback={<p className="muted">Đang tải…</p>}><DrillTab user={user} /></Suspense>}
+      {v === 'preflop' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopDrill /></LazySlot>}
+      {v === 'run' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><TourneyRun /></LazySlot>}
     </div>
   );
 }

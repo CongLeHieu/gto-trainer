@@ -22,7 +22,7 @@ const pageMemory = (): number | undefined => (typeof navigator === 'undefined' ?
  * Kinds cancelled cooperatively (DRILL-2 B-25): the worker stops them at a cancel point and keeps its caches. The others
  * (short or synchronous; preflop: P3-1a F-4) terminate the worker on abort.
  */
-const COOP = new Set<Req['kind']>(['study', 'drill', 'pushfoldMulti']);
+const COOP = new Set<Req['kind']>(['study', 'drill', 'pushfoldMulti', 'run']);
 const withCoop = (req: Req, opts: ComputeOptions): ComputeOptions => (COOP.has(req.kind) ? { ...opts, coop: true } : opts);
 
 /**
