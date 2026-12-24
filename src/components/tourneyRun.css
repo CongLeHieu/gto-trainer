@@ -2,20 +2,20 @@
 .tr-run-config { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 8px 0; }
 .tr-run-config fieldset { flex-basis: 100%; }
 .tr-run-head { line-height: 1.6; }
-.dr-seat .tr-cards { font-size: 12px; font-weight: 600; }
+.dr-seat .tr-cards { font-size: var(--fs-xs); font-weight: 600; }
 .tr-result { margin: 8px 0; overflow-wrap: anywhere; }
 .tr-log { margin: 4px 0 8px; }
 .tr-log li { overflow-wrap: anywhere; margin: 2px 0; }
 .tr-log-hero { font-weight: 600; }
 .tr-finish { margin: 10px 0; }
-.tr-run-config label { font-size: 14px; }
+.tr-run-config label { font-size: var(--fs-sm); }
 .tr-run-config fieldset label { display: block; margin: 4px 0; }
-.tr-run-config select, .tr-run-config input { font-size: 14px; }
+.tr-run-config select, .tr-run-config input { font-size: var(--fs-sm); }
 .tr-link { min-height: 32px; }
-.tr-mini .card, .tr-board .card { width: 26px; height: 34px; font-size: 14px; border-radius: 4px; box-shadow: none; margin: 0 1px; }
+.tr-mini .card, .tr-board .card { width: 26px; height: 34px; font-size: var(--fs-sm); border-radius: var(--r-cell); box-shadow: none; margin: 0 1px; }
 .tr-board { display: flex; gap: 2px; margin: 8px 0 0; }
 .tr-finish { outline: none; }
-.tr-finish-title { font-size: 17px; }
+.tr-finish-title { font-size: var(--fs-lg); }
 .tr-decisions td { vertical-align: top; }
 .tr-log { list-style: none; padding-left: 0; }
 .tr-quit { margin-top: 8px; }

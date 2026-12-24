@@ -123,8 +123,8 @@ async function tab(page, name) {
     await page.keyboard.press('KeyF');
     await page.waitForSelector('.dr-feedback');
     let fbText = await page.locator('.dr-feedback').textContent();
-    rec('drill: F answers fold with a grade, EVs of both actions and the solver mix', /^(Best|Correct|Inaccuracy|Mistake|Blunder)/.test(fbText.trim()) && /EV fold/.test(fbText) && /Solver/.test(fbText), fbText.slice(0, 120));
-    rec('drill: grade Best iff no EV lost', fbText.trim().startsWith('Best') === !/ — mất /.test(fbText), fbText.slice(0, 120));
+    rec('drill: F answers fold with a grade, EVs of both actions and the solver mix', /^(Chuẩn|Ổn|Hơi lệch|Sai)/.test(fbText.trim()) && /EV fold/.test(fbText) && /Solver/.test(fbText), fbText.slice(0, 120));
+    rec('drill: grade Chuẩn iff no EV lost', fbText.trim().startsWith('Chuẩn') === !/ — mất /.test(fbText), fbText.slice(0, 120));
     // The mini grid is in a lazy chunk (LazySlot): wait for it instead of reading it the moment the feedback appears.
     await page.waitForSelector('.dr-grid .cell.hl', { timeout: 10000 }).catch(() => {});
     rec('drill: mini grid with the hand highlighted', (await page.locator('.dr-grid .cell.hl').count()) === 1);
@@ -345,6 +345,18 @@ async function tab(page, name) {
   rec('ranges: Export/Import round trip', before === after && exported.includes('72o'), `${before} vs ${after}; text="${exported.slice(0, 60)}..."`);
   await page.getByRole('button', { name: 'Lưới → text', exact: true }).click();
   rec('ranges: re-export identical', (await page.locator('textarea').inputValue()) === exported);
+  // B-72: one tab stop, arrows move, Space paints, Shift + arrows paint along
+  await page.locator('.cell', { hasText: /^92o$/ }).focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Shift+ArrowRight');
+  const kb = await page.evaluate(() => {
+    const w = (h) => [...document.querySelectorAll('.cell')].find((c) => c.textContent === h).querySelector('.fill').style.width;
+    return { w: [w('92o'), w('82o'), w('62o')], focus: document.activeElement.textContent, stops: document.querySelectorAll('.grid .cell[tabindex="0"]').length };
+  });
+  rec('ranges: keyboard paints (Space, Shift + arrow) with one tab stop', kb.w.join() === '50%,50%,0%' && kb.focus === '82o' && kb.stops === 1, JSON.stringify(kb));
+  await page.getByRole('button', { name: '0%', exact: true }).click();
+  for (const h of ['92o', '82o']) await page.locator('.cell', { hasText: new RegExp(`^${h}$`) }).click();
+  await page.getByRole('button', { name: '50%', exact: true }).click();
   // B-82: a tab switch keeps the work in progress (grid + text box)
   await tab(page, 'Equity');
   await tab(page, 'Ranges');
@@ -758,7 +770,7 @@ async function tab(page, name) {
     rec('preflop: stack slider snaps to the 7 grid stacks', (await page.locator('#pfs-stack').getAttribute('max')) === '6'
       && (await page.locator('#pfs-stack').getAttribute('aria-valuetext')) === '25 bb');
     const pfTitle = async () => (await page.locator('h3.pf-title').textContent()).trim();
-    const legend = async () => page.locator('.pf-legend').textContent();
+    const legend = async () => page.locator('.pfs-results .grid-legend').textContent();
     rec('preflop: default RFI spot 25bb chipEV, 169 cells, "Vì sao xấp xỉ?" disclosure, no badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
       && (await page.locator('.pf-grid .pf-cell').count()) === 169 && (await page.locator('details.pfs-why summary').textContent()).trim() === 'Vì sao xấp xỉ?' && (await page.locator('.pf-approx').count()) === 0, await pfTitle());
     const sum = await page.locator('.pf-summary').textContent();
@@ -912,7 +924,7 @@ async function tab(page, name) {
     const row = page.locator('.hh-table tbody tr').first();
     await row.locator('.dr-grade').waitFor({ timeout: 60000 }).catch(() => {});
     const rowText = await row.innerText().catch(() => '');
-    rec('hands: paste a hand → its 10bb BTN 32o shove is scored push/fold (Fold best, an error grade)', /Đọc được 1 hand · 1 quyết định/.test(parsedLine) && /Shove\s+Fold/.test(rowText) && /Inaccuracy|Mistake|Blunder/.test(rowText) && /Push\/fold/.test(rowText), `${parsedLine} | ${rowText.replace(/\s+/g, ' ')}`);
+    rec('hands: paste a hand → its 10bb BTN 32o shove is scored push/fold (Fold best, an error grade)', /Đọc được 1 hand · 1 quyết định/.test(parsedLine) && /Shove\s+Fold/.test(rowText) && /Hơi lệch|Sai/.test(rowText) && /Push\/fold/.test(rowText), `${parsedLine} | ${rowText.replace(/\s+/g, ' ')}`);
     await tab(page, 'Trainer');
   }
 

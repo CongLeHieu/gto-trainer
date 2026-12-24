@@ -22,7 +22,7 @@ import { moduleStore } from './moduleStore';
 import { onSharedDrill } from './sharedDrill';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
-  appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeatRange, drillSeats, satSeats, DrillSpot,
+  GOOD_LABEL, GRADE_LABELS, appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeatRange, drillSeats, satSeats, DrillSpot,
   drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
   MAX_BB, mergeHistoryRows, MIN_BB, modeLabel, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
 } from '../lib/drill';
@@ -353,11 +353,11 @@ export function DrillTab({ user }: { user: User | null }) {
           <summary className="small">Cách chấm điểm</summary>
           <p className="muted small">
             Bậc chấm (EV mất, bb; ICM quy ra bb theo giá trị một chip của chính bạn, nên áp lực bubble đã nằm trong EV; satellite và stack gần như
-            chắc tiền: bb (theo giá trị chip trung bình của bạn), không quá stack của bạn): Correct &lt; {GRADE_LIMITS.correct}bb
-            hoặc tay hỗn hợp, Inaccuracy &lt; {GRADE_LIMITS.inaccuracy}bb, Mistake &lt; {GRADE_LIMITS.mistake}bb, còn lại Blunder — như nhau ở mọi giai đoạn.
+            chắc tiền: bb (theo giá trị chip trung bình của bạn), không quá stack của bạn): {GRADE_LABELS.correct} &lt; {GRADE_LIMITS.correct}bb
+            hoặc tay hỗn hợp, {GRADE_LABELS.inaccuracy} &lt; {GRADE_LIMITS.inaccuracy}bb, {GRADE_LABELS.mistake} &lt; {GRADE_LIMITS.mistake}bb, còn lại {GRADE_LABELS.blunder} — như nhau ở mọi giai đoạn.
           </p>
           <p className="muted small">
-            Accuracy tính theo EV: 100 × (1 − EV mất / EV đặt cược) — tay sát ngưỡng ít ảnh hưởng, tay rõ ràng ảnh hưởng nhiều; nên xem thêm % Best/Correct
+            Accuracy tính theo EV: 100 × (1 − EV mất / EV đặt cược) — tay sát ngưỡng ít ảnh hưởng, tay rõ ràng ảnh hưởng nhiều; nên xem thêm % {GOOD_LABEL}
             trên tay khó. ICM: % pool là phần quỹ thưởng (PKO: không tính bounty).
           </p>
         </details>
@@ -566,7 +566,7 @@ function SessionPanel({ custom, session, buyIns, level, replayDone, uid }: {
       {level.level !== null && !custom && <LevelProgress state={level} />}
       {replayDone && (
         <p className="small">
-          {replayDone.left ? 'Drill lại dừng' : 'Drill lại xong'}: {replayDone.good}/{replayDone.n} Best/Correct.
+          {replayDone.left ? 'Drill lại dừng' : 'Drill lại xong'}: {replayDone.good}/{replayDone.n} {GOOD_LABEL}.
           {replayDone.left > 0 && <> Còn {replayDone.left} lỗi chưa drill lại.</>}
           {replayDone.skipped > 0 && <> {SKIPPED_NOTE(replayDone.skipped)}</>}
         </p>

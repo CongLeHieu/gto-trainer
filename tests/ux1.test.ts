@@ -42,9 +42,9 @@ describe('B-55: action colour tokens', () => {
     };
     for (const [k, v] of Object.entries(want)) expect(token(k)?.toLowerCase(), k).toBe(v);
   });
-  it('the deprecated aliases stay defined (until B-73)', () => {
-    expect(token('raise')).toBe('#e5484d');
-    expect(token('call')).toBe('#3e8ed0');
+  it('the deprecated aliases are gone (B-73)', () => {
+    expect(token('raise')).toBeUndefined();
+    expect(token('call')).toBeUndefined();
   });
 });
 

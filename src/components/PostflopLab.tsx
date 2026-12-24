@@ -10,6 +10,7 @@ import type { SolveResponse } from '../lib/postflop/postflopWorker';
 import { loadStreetInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
 import { largestRemainder } from '../lib/num';
 import { Card } from './Card';
+import { HandCell, HandGrid } from './HandGrid';
 import './postflopLab.css';
 
 const PLAYER = ['OOP', 'IP'] as const;
@@ -375,8 +376,25 @@ function DecisionView({ sol, path, reach, selected, setSelected, onChild, headin
   const base = useMemo(() => streetStart(sol, path), [sol, path]);
   // not recomputed when only the selected cell changes
   const [freqs, mix] = useMemo(() => [pcts(actionFrequencies(sol, nodeId, reach)), classMix(sol, nodeId, reach)], [sol, nodeId, reach]);
-  if (node.type !== 'decision') return null;
   const pot = sol.pot;
+  const cells = useMemo((): HandCell[] => {
+    if (node.type !== 'decision') return [];
+    const colors = actionColors(node.actions);
+    return HAND_CLASSES.map((h) => {
+      const m = mix[h.index];
+      if (!(m.weight > 0)) return { className: 'pfl-out', aria: `${h.label}: không có ở nút này`, content: <span>{h.label}</span> };
+      return {
+        aria: `${h.label}: ${pcts(m.freqs).map((p, i) => `${actionLabel(node.actions[i], node.x, node.player, pot, base)} ${p}`).join(', ')}`,
+        content: <>
+          <span className="pfl-mix" aria-hidden="true">
+            {m.freqs.map((f, i) => (f > 0.005 ? <span key={i} style={{ flexGrow: f, background: colors[i] }} /> : null))}
+          </span>
+          <span className="on-fill-label">{h.label}</span>
+        </>,
+      };
+    });
+  }, [node, mix, pot, base]);
+  if (node.type !== 'decision') return null;
   const colors = actionColors(node.actions);
   const label = (a: PostflopAction) => actionLabel(a, node.x, node.player, pot, base);
   const sel = selected === null ? null : mix[selected];
@@ -397,36 +415,13 @@ function DecisionView({ sol, path, reach, selected, setSelected, onChild, headin
           return <span key={i} className={cls + ' pfl-end'}>{content} <span className="muted">· {end}</span></span>;
         })}
       </div>
-      <div className="grid pfl-grid">
-        {HAND_CLASSES.map((h) => {
-          const m = mix[h.index];
-          const inRange = m.weight > 0;
-          // focusable / tappable cells open the detail line below (QA P4-0 D-3: the tooltip was mouse-only)
-          return (
-            <button
-              key={h.index}
-              type="button"
-              className={'cell' + (inRange ? '' : ' pfl-out') + (selected === h.index ? ' hl' : '')}
-              aria-label={inRange ? `${h.label}: ${pcts(m.freqs).map((p, i) => `${label(node.actions[i])} ${p}`).join(', ')}` : `${h.label}: không có ở nút này`}
-              aria-pressed={selected === h.index}
-              onClick={() => setSelected(selected === h.index ? null : h.index)}
-            >
-              {inRange && (
-                <span className="pfl-mix" aria-hidden="true">
-                  {m.freqs.map((f, i) => (f > 0.005 ? <span key={i} style={{ flexGrow: f, background: colors[i] }} /> : null))}
-                </span>
-              )}
-              <span>{h.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <HandGrid label={`Chiến lược của ${PLAYER[node.player]}`} cells={cells} className="pfl-grid" hl={selected ?? -1} onSelect={(h) => setSelected(selected === h ? null : h)} />
       <p className="pfl-detail small" aria-live="polite">
         {sel && selClass
           ? sel.weight > 0
             ? <><b>{selClass.label}</b> ({fmtBb(sel.weight)} combo tới nút này): {pcts(sel.freqs).map((p, i) => `${label(node.actions[i])} ${p}`).join(' · ')} · EV gốc {streetOf(sol.board)} {fmtBb(sel.ev)} bb</>
             : <><b>{selClass.label}</b>: không có trong range của {PLAYER[node.player]} ở nút này.</>
-          : <span className="muted">Bấm một ô để xem tỉ lệ hành động và EV của tay đó.</span>}
+          : <span className="muted">Bấm một ô (bàn phím: mũi tên rồi Enter) để xem tỉ lệ hành động và EV của tay đó.</span>}
       </p>
       <p className="muted small">
         Mỗi ô: tỉ lệ từng hành động của tay đó, tính trên những combo còn tới nút này (ở river, combo chứa lá river đã bị loại). Fold là ô kẻ

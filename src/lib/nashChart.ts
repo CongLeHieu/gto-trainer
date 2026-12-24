@@ -301,17 +301,22 @@ export const SHIPPED_KEYS: ReadonlySet<string> = new Set(SHIPPED_SETUPS.map(char
 
 export const isShipped = (s: ChartSetup): boolean => SHIPPED_KEYS.has(chartKey(s));
 
-/** Discrete colour scale of the chart view (cool = short stacks only, hot = played deep); upper bounds in bb. */
-export const CHART_BINS: { max: number; color: string; label: string }[] = [
-  { max: 3, color: '#34506e', label: '1–3' },
-  { max: 5, color: '#2f7391', label: '3.5–5' },
-  { max: 8, color: '#2c8c7a', label: '5.5–8' },
-  { max: 12, color: '#4f9a3c', label: '8.5–12' },
-  { max: 16, color: '#a8932a', label: '12.5–16' },
-  { max: CHART_MAX, color: '#c4672b', label: `16.5–${CHART_MAX}` },
-  { max: CHART_PLUS, color: '#c93c3c', label: `${CHART_MAX}+` },
+/**
+ * Discrete colour scale of the chart view: one lacquer-to-eggshell ramp, darkest = short stacks only, lightest = played
+ * deep; lightness rises at every step, so it reads without colour vision (B-73). Upper bounds in bb; `ink`: dark text.
+ */
+export const CHART_BINS: { max: number; color: string; label: string; ink: boolean }[] = [
+  { max: 3, color: '#4A2A20', label: '1–3', ink: false },
+  { max: 5, color: '#683A2B', label: '3.5–5', ink: false },
+  { max: 8, color: '#875039', label: '5.5–8', ink: false },
+  { max: 12, color: '#A96F50', label: '8.5–12', ink: true },
+  { max: 16, color: '#C49373', label: '12.5–16', ink: true },
+  { max: CHART_MAX, color: '#DBBA9C', label: `16.5–${CHART_MAX}`, ink: true },
+  { max: CHART_PLUS, color: '#F1E4CF', label: `${CHART_MAX}+`, ink: true },
 ];
 
 /** Cell colour of a value: values above CHART_PLUS get the last bin, 0 / negative / NaN the empty cell (QA B-4 R-5). */
-export const chartColor = (v: number): string =>
-  (v > 0 ? (CHART_BINS.find((b) => v <= b.max) ?? CHART_BINS[CHART_BINS.length - 1]).color : 'var(--cell)');
+export const chartColor = (v: number): string => chartBin(v)?.color ?? 'var(--cell)';
+/** The cell of a value takes dark text. */
+export const chartInk = (v: number): boolean => chartBin(v)?.ink ?? false;
+const chartBin = (v: number) => (v > 0 ? CHART_BINS.find((b) => v <= b.max) ?? CHART_BINS[CHART_BINS.length - 1] : undefined);

@@ -2,12 +2,13 @@
 // spots. Lazy chunk (with lib/drillReport.ts), loaded when a report is opened.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRILL_SESSION_MAX, loadDrillSession } from '../lib/db';
-import { DRILL_STAGE_LABELS, DrillRecord, GRADE_LABELS, LOCAL_HISTORY_MAX, readRecord } from '../lib/drill';
+import { DRILL_STAGE_LABELS, DrillRecord, LOCAL_HISTORY_MAX, readRecord, GOOD_LABEL } from '../lib/drill';
 import {
   betterAction, effectiveOf, isTimeout, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, satOf, sessionReport, situationText,
 } from '../lib/drillReport';
 import type { TournamentSettings } from '../lib/tournament';
 import { EV_TIE_BB } from '../lib/study';
+import { GradeBadge } from './GradeBadge';
 import { dateText, fmtBb } from './display';
 import { GroupTable, SKIPPED_NOTE, StatsLine } from './DrillStatsLine';
 
@@ -100,7 +101,7 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
       <StatsLine s={rep.stats} buyIns={rs ? undefined : buyIns} />
       {rs && (
         <p className="small">
-          Drill lại (không tính vào các số trên): {rs.n} quyết định · Best/Correct {rs.goodPct.toFixed(0)}% · EV mất {rs.lossBb.toFixed(2)}bb
+          Drill lại (không tính vào các số trên): {rs.n} quyết định · {GOOD_LABEL} {rs.goodPct.toFixed(0)}% · EV mất {rs.lossBb.toFixed(2)}bb
         </p>
       )}
       <GroupTable title="Theo giai đoạn" rows={rep.byStage} />
@@ -129,7 +130,7 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
                       <td>{i + 1}</td><td><b>{r.hand}</b></td><td>{positionOf(r)}</td><td>{situationText(r)}</td>
                       <td className="numc">{Number.isFinite(eff) ? `${fmtBb(eff)}bb` : '—'}</td><td>{DRILL_STAGE_LABELS[r.stage]}</td>
                       <td>{isTimeout(r) ? 'hết giờ: ' : ''}{r.action} → {betterAction(r)}</td>
-                      <td><span className={`dr-grade dr-g-${r.grade}`}>{GRADE_LABELS[r.grade]}</span></td>
+                      <td><GradeBadge grade={r.grade} /></td>
                       <td className="numc">
                         {r.ev_loss_bb.toFixed(2)}bb
                         {r.ev_loss_icm !== null && (sat !== undefined

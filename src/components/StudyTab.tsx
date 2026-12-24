@@ -6,7 +6,8 @@ import { LazySlot } from './ErrorBoundary';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
 import type { PushFoldLink } from './PreflopStudy';
-import { actionColor, RangeGrid } from './RangeGrid';
+import { ActionLegend, HandCell, HandGrid } from './HandGrid';
+import { actionColor, GRID_HINT, RangeGrid } from './RangeGrid';
 import { onStudySpot } from './studyLink';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
@@ -260,13 +261,14 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
           ))}
         </div>
       )}
+      <div className={reports.length === 1 && anyLive ? 'grid-split' : undefined}>
       <div className={reports.length > 1 ? 'st-grids st-grids-3' : 'st-grids'}>
         {reports.map((r, i) => (
           <div key={i}>
             {reports.length > 1 && <h3 className="st-sub">{names[i]}</h3>}
             {r.rare ? <RareNode r={r} /> : <>
               <Summary r={r} />
-              <StudyGrid r={r} inFilter={inFilter} />
+              <StudyGrid r={r} inFilter={inFilter} name={names[i]} />
             </>}
           </div>
         ))}
@@ -277,28 +279,34 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
               {names[0]} {diff.pctA.toFixed(1)}% → {names[1]} {diff.pctB.toFixed(1)}%. Đổi hành động: <b>{diff.onlyA.length + diff.onlyB.length}</b> tay
               {' '}({diff.onlyA.length} chỉ {actionWord(main)} ở {names[0]}, {diff.onlyB.length} chỉ ở {names[1]}).
             </p>
-            <DiffGrid diff={diff} a={reports[0].shown} b={reports[1].shown} inFilter={inFilter} />
-            <p className="small muted st-legend">
-              <span className="nc-swatch" style={{ backgroundColor: diverging(true, '.9') }} /> {names[1]} {actionWord(main)} nhiều hơn{' '}
-              <span className="nc-swatch" style={{ backgroundColor: diverging(false, '.9') }} /> {names[1]} {actionWord(main)} ít hơn · viền: đổi hành động chính
-            </p>
+            <DiffGrid diff={diff} a={reports[0].shown} b={reports[1].shown} inFilter={inFilter} label={`Khác biệt: ${names[1]} so với ${names[0]}`} />
+            <ActionLegend items={[
+              { label: `${names[1]} ${actionWord(main)} nhiều hơn`, color: diverging(true, '.9') },
+              { label: `${names[1]} ${actionWord(main)} ít hơn`, color: diverging(false, '.9') },
+              { label: 'đổi hành động chính', className: 'st-changed-swatch' },
+            ]} />
           </div>
         )}
       </div>
-      {anyLive && <>
-        <p className="small muted st-legend">
-          <span className="nc-swatch" style={{ background: actionColor(main) }} /> {actionWord(main)}{' '}
-          <span className="nc-swatch" style={{ background: FOLD_COLOR }} /> fold{' '}
-          <span className="nc-swatch st-tie" style={{ backgroundColor: actionColor(main) }} /> ≈ hoà EV (|EV {actionWord(main)} − EV fold| &lt; {EV_TIE_BB}bb, số = % {actionWord(main)} của solver)
-          {' '}· rê chuột / chạm để xem chi tiết
-        </p>
-        <HandDetail reports={reports.filter((r) => !r.rare)} names={names.filter((_, i) => live[i])} pool={pool} />
-      </>}
+      {anyLive && (
+        <div className="grid-side">
+          <ActionLegend items={[
+            { label: actionWord(main), color: actionColor(main) },
+            { label: 'fold', color: FOLD_COLOR },
+            { label: `≈ hoà EV (|EV ${actionWord(main)} − EV fold| < ${EV_TIE_BB}bb, số = % ${actionWord(main)} của solver)`, color: actionColor(main), className: 'st-tie' },
+          ]}><span className="muted">{GRID_HINT}</span></ActionLegend>
+          <HandDetail reports={reports.filter((r) => !r.rare)} names={names.filter((_, i) => live[i])} pool={pool} />
+          {reports.length === 1 && <Borderline r={main} name="" filter={filter} pool={pool} />}
+        </div>
+      )}
+      </div>
       {compare === 'icm' && <IcmExplain a={reports[0]} b={reports[1]} />}
       {compare === 'bounty' && <BountyExplain r={reports[0]} bountyBb={solved.bountyBb} />}
-      <div className={reports.length > 1 ? 'two-col' : ''}>
-        {reports.map((r, i) => !r.rare && <Borderline key={i} r={r} name={reports.length > 1 ? names[i] : ''} filter={filter} pool={pool} />)}
-      </div>
+      {reports.length > 1 && (
+        <div className="two-col">
+          {reports.map((r, i) => !r.rare && <Borderline key={i} r={r} name={names[i]} filter={filter} pool={pool} />)}
+        </div>
+      )}
       {reports.length === 1 && <Villain r={main} />}
       <p className="small muted">
         {main.converged ? 'Đã hội tụ' : 'CHƯA hội tụ (dừng ở giới hạn vòng lặp)'}: <Term id="exploitability">exploitability</Term> {main.exploitability.toFixed(4)} {main.mode === 'icm' ? <Term id="bb-equiv">bb tương đương</Term> : 'bb'}
@@ -337,67 +345,48 @@ function Summary({ r }: { r: Report }) {
   );
 }
 
-/** One cell of a grid, without its highlight (memoised per report / filter, so hovering only touches two cells). */
-interface CellData { label: string; sub: string; bg: string; tie?: boolean; changed?: boolean; aria: string }
-
-/** A 13×13 grid of cells; the focused hand (hover / click) is outlined. */
-function Grid({ cells, inFilter, className }: { cells: CellData[]; inFilter: boolean[]; className: string }) {
-  const shown = useFocused();
-  return (
-    <div className={className} onMouseLeave={() => setHover(-1)}>
-      {cells.map((c, h) => <Cell key={h} h={h} c={c} dim={!inFilter[h]} hl={shown === h} />)}
-    </div>
-  );
+/** A 13×13 Study grid; the focused hand (hover / keyboard / click) is outlined. */
+function Grid({ cells, inFilter, className, label }: { cells: HandCell[]; inFilter: boolean[]; className: string; label: string }) {
+  return <HandGrid label={label} cells={cells} inFilter={inFilter} className={className} hl={useFocused()} onHover={setHover} onSelect={select} />;
 }
 
-function StudyGrid({ r, inFilter }: { r: Report; inFilter: boolean[] }) {
+/** Hand label and the small second line of a Study cell. */
+const cellText = (label: string, sub: string) => <>
+  <span className="st-hand on-fill-label">{label}</span>
+  {sub && <span className="st-freq on-fill-label">{sub}</span>}
+</>;
+
+function StudyGrid({ r, inFilter, name }: { r: Report; inFilter: boolean[]; name: string }) {
   const cells = useMemo(() => {
     const color = actionColor(r);
-    return HAND_CLASSES.map(({ index: h, label }): CellData => {
+    return HAND_CLASSES.map(({ index: h, label }): HandCell => {
       const tie = r.band[h] === 'tie';
       return {
-        label, tie, sub: tie ? String(Math.round(r.freq[h] * 100)) : '', bg: r.band[h] === 'fold' ? FOLD_COLOR : color,
+        className: 'st-cell' + (tie ? ' st-tie' : ''), style: { backgroundColor: r.band[h] === 'fold' ? FOLD_COLOR : color },
+        content: cellText(label, tie ? String(Math.round(r.freq[h] * 100)) : ''),
         aria: `${label}: ${actionWord(r)} ${freqText(r.shown[h])}${tie ? ', ≈ hoà EV' : ''}`,
       };
     });
   }, [r]);
-  return <Grid cells={cells} inFilter={inFilter} className="grid st-grid" />;
+  return <Grid cells={cells} inFilter={inFilter} className="st-grid" label={`${nodeTitle(r.labels, r.node)} (${name})`} />;
 }
 
-function DiffGrid({ diff, a, b, inFilter }: { diff: StrategyDiff; a: number[]; b: number[]; inFilter: boolean[] }) {
-  const cells = useMemo(() => HAND_CLASSES.map(({ index: h, label }): CellData => {
+function DiffGrid({ diff, a, b, inFilter, label }: { diff: StrategyDiff; a: number[]; b: number[]; inFilter: boolean[]; label: string }) {
+  const cells = useMemo(() => HAND_CLASSES.map(({ index: h, label: hand }): HandCell => {
     const d = diff.delta[h];
     const changed = plays(a[h]) !== plays(b[h]);
     return {
-      label, changed, sub: Math.abs(d) >= 0.005 ? signed(d * 100, 0) : '', bg: Math.abs(d) < 0.005 ? FOLD_COLOR : diverging(d > 0, 0.25 + 0.75 * Math.abs(d)),
-      aria: `${label}: ${d >= 0 ? '+' : '−'}${Math.round(Math.abs(d) * 100)}%${changed ? ', đổi hành động' : ''}`,
+      className: 'st-cell' + (changed ? ' st-changed' : ''), style: { backgroundColor: Math.abs(d) < 0.005 ? FOLD_COLOR : diverging(d > 0, 0.25 + 0.75 * Math.abs(d)) },
+      content: cellText(hand, Math.abs(d) >= 0.005 ? signed(d * 100, 0) : ''),
+      aria: `${hand}: ${d >= 0 ? '+' : '−'}${Math.round(Math.abs(d) * 100)}%${changed ? ', đổi hành động' : ''}`,
     };
   }), [diff, a, b]);
-  return <Grid cells={cells} inFilter={inFilter} className="grid st-grid st-diff" />;
+  return <Grid cells={cells} inFilter={inFilter} className="st-grid st-diff" label={label} />;
 }
-
-const Cell = memo(function Cell({ h, c, dim, hl }: { h: number; c: CellData; dim: boolean; hl: boolean }) {
-  return (
-    <button
-      type="button"
-      className={'cell st-cell' + (c.tie ? ' st-tie' : '') + (dim ? ' st-dim' : '') + (hl ? ' hl' : '') + (c.changed ? ' st-changed' : '')}
-      style={{ backgroundColor: c.bg }}
-      aria-label={c.aria}
-      title={c.aria}
-      onMouseEnter={() => setHover(h)}
-      onFocus={() => setHover(h)}
-      onBlur={() => setHover(-1)}
-      onClick={() => select(h)}
-    >
-      <span className="st-hand on-fill-label">{c.label}</span>
-      {c.sub && <span className="st-freq on-fill-label">{c.sub}</span>}
-    </button>
-  );
-});
 
 function HandDetail({ reports, names, pool }: { reports: StudySolution; names: string[]; pool: number }) {
   const h = useFocused();
-  if (h < 0) return <p className="small muted st-detail">Rê chuột hoặc chạm vào một ô để xem tần suất, EV và equity của tay bài.</p>;
+  if (h < 0) return <p className="small muted st-detail">Rê chuột, chạm vào một ô hoặc dùng phím mũi tên trong lưới để xem tần suất, EV và equity của tay bài.</p>;
   const hand = HAND_CLASSES[h];
   const r0 = reports[0];
   const act = actionWord(r0);
@@ -482,7 +471,7 @@ const Villain = memo(function Villain({ r }: { r: Report }) {
         </label>
       )}
       {!isOpen && between && <p className="muted small">Trọng số mỗi tay = xác suất {who} shove tay đó và mọi người giữa fold.</p>}
-      {open && <RangeGrid range={range} color={isOpen ? 'var(--act-call)' : 'var(--act-allin)'} />}
+      {open && <RangeGrid range={range} label={`Range đối thủ: ${what}`} action={isOpen ? 'call' : 'shove'} />}
     </details>
   );
 });

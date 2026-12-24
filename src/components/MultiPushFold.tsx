@@ -202,7 +202,7 @@ const Results = memo(function Results({ solved, stale, opener, caller }: Results
       <div className="two-col">
         <div>
           <h3 className="pf-shove">{res.labels[k]} shove — {rows[k].push}% ({fmtBb(stacks[k])}bb)</h3>
-          <RangeGrid range={res.push[k]} color="var(--act-allin)" />
+          <RangeGrid range={res.push[k]} label={`Range shove của ${res.labels[k]}`} action="shove" />
         </div>
         <div>
           <h3 className="pf-call">
@@ -211,7 +211,7 @@ const Results = memo(function Results({ solved, stale, opener, caller }: Results
             </select>
             {' '}call vs {res.labels[k]} shove — {pct(res.call[k][j])}% ({fmtBb(stacks[j])}bb){forced(k, j) && ' — bắt buộc call'}
           </h3>
-          <RangeGrid range={res.call[k][j]} color="var(--act-call)" />
+          <RangeGrid range={res.call[k][j]} label={`Range call của ${res.labels[j]} vs ${res.labels[k]} shove`} action="call" />
           <p className="muted small">
             Khi {res.labels[k]} shove và những người giữa {res.labels[k]} và {res.labels[j]} đã fold.
             {forced(k, j) && ` ${res.labels[j]} không có lựa chọn: blind đã đặt đủ cho stack hiệu dụng (all-in bằng blind), nên luôn call.`}

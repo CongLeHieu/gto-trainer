@@ -1,0 +1,24 @@
+<!-- Confirm signup. Tiêu đề: Xác nhận email để vào Nước Chuẩn -->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#17110E;padding:32px 12px;">
+  <tr>
+    <td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#211915;border:1px solid #3A2C24;border-radius:10px;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#EFE7D6;">
+        <tr>
+          <td style="padding:24px 28px 0;">
+            <img src="https://gto-trainer-hazel.vercel.app/icon-192.png" width="48" height="48" alt="" style="display:block;border:0;border-radius:8px;">
+            <p style="margin:14px 0 0;font-size:22px;font-weight:700;letter-spacing:.02em;color:#EDE3CC;">NƯỚC CHUẨN</p>
+          </td>
+        </tr>
+        <tr><td style="padding:12px 28px 0;"><div style="height:4px;line-height:4px;font-size:0;background:#6E2A1C;">&nbsp;</div></td></tr>
+        <tr>
+          <td style="padding:20px 28px 28px;font-size:16px;line-height:1.5;">
+            <p style="margin:0 0 20px;">Chào bạn. Bấm nút dưới đây để xác nhận email và đăng nhập vào Nước Chuẩn. Lịch sử drill và range của bạn sẽ được lưu vào tài khoản này.</p>
+            <a href="{{ .ConfirmationURL }}" style="display:inline-block;background:#EDE3CC;color:#17110E;font-weight:700;text-decoration:none;padding:12px 24px;border-radius:6px;">Xác nhận và đăng nhập</a>
+            <p style="margin:20px 0 0;font-size:14px;color:#A89A88;">Link chỉ dùng được một lần và sẽ hết hạn. Nếu bạn không yêu cầu email này, cứ bỏ qua: không ai vào được tài khoản của bạn nếu không có link.</p>
+            <p style="margin:12px 0 0;font-size:14px;color:#A89A88;">Nút không bấm được? Chép link này vào trình duyệt:<br><a href="{{ .ConfirmationURL }}" style="color:#E8D9B5;word-break:break-all;">{{ .ConfirmationURL }}</a></p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>

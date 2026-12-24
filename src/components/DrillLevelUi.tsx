@@ -1,6 +1,7 @@
 // Difficulty level controls shared by the push/fold drill (T-2) and the preflop drill (B-45b): the "Độ khó" select with
 // the Tự động checkbox, and the adaptive progress line of the session panel.
 import { useMemo } from 'react';
+import { GOOD_LABEL } from '../lib/drill';
 import { fmtSecs } from './display';
 import {
   DEMOTE_GOOD, DEMOTE_MIN_N, DEMOTE_TIMEOUT_MIN_N, DEMOTE_TIMEOUT_PCT, DrillLevel, LEVELS, levelLabel, LevelState, LEVEL_WINDOW, MAX_LEVEL, PROMOTE_ACC,
@@ -34,7 +35,7 @@ export function LevelPicker({ state, set, desc, locked }: { state: LevelState; s
 
 /**
  * Adaptive level progress (session panel): window size and stats, and the promotion / demotion rule (Cấp 1: every
- * decision; Cấp 2+: Best/Correct on the hard-dealt decisions, QA T-A P-1, and timeouts; Cấp 3 → 4 also "Đúng tần suất"
+ * decision; Cấp 2+: ${GOOD_LABEL} on the hard-dealt decisions, QA T-A P-1, and timeouts; Cấp 3 → 4 also "Đúng tần suất"
  * and the median decision time, Cấp 4 → 3 also the timeout share, QA T-B P-4 / P-5). The thresholds are heuristics.
  */
 export function LevelProgress({ state, medianMs = PROMOTE_MEDIAN_MS }: { state: LevelState; medianMs?: number }) {
@@ -44,12 +45,12 @@ export function LevelProgress({ state, medianMs = PROMOTE_MEDIAN_MS }: { state: 
   const stats = [`Cấp ${l} · ${w.n}/${LEVEL_WINDOW} quyết định`];
   const rules: string[] = [];
   if (l === 1) {
-    stats.push(`Best/Correct ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'}`, `Accuracy ${w.n ? w.accuracy.toFixed(0) : '—'}`);
+    stats.push(`${GOOD_LABEL} ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'}`, `Accuracy ${w.n ? w.accuracy.toFixed(0) : '—'}`);
     rules.push(`Lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC} sau ${PROMOTE_MIN_N} quyết định`);
   } else {
-    stats.push(`tay khó${l === 4 ? ' / hết giờ' : ''} ${w.hardN}: Best/Correct ${w.hardN ? `${w.hardGoodPct.toFixed(0)}%` : '—'}`);
+    stats.push(`tay khó${l === 4 ? ' / hết giờ' : ''} ${w.hardN}: ${GOOD_LABEL} ${w.hardN ? `${w.hardGoodPct.toFixed(0)}%` : '—'}`);
     const up = [`≥ ${PROMOTE_HARD_GOOD}% sau ${PROMOTE_HARD_MIN_N} tay khó`];
-    const down = [`Best/Correct trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó`];
+    const down = [`${GOOD_LABEL} trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó`];
     if (l === 3) {
       stats.push(`Đúng tần suất ${w.mixedFollowed}/${w.mixedN} tay hỗn hợp`, `thời gian trung vị ${w.msN ? fmtSecs(w.medianMs) : '—'}`);
       up.push(`Đúng tần suất ≥ ${PROMOTE_FOLLOW}% trên ≥ ${PROMOTE_MIXED_MIN_N} tay hỗn hợp và thời gian trung vị ≤ ${fmtSecs(medianMs)}`);
