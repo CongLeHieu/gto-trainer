@@ -2,8 +2,8 @@
 // Its own lazy chunk: the drill run loads it only for a satellite event (not in DrillTab, whose lib/drill.ts is shared
 // with the panels, nor in DrillRun). Pure module.
 import {
-  DrillConfig, DrillNodeType, DrillSpot, drillSeats, drillStageSettings, generateSpot, MIN_BB, nodesOf, OPEN_SHOVE_MAX_BB, pick,
-  PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, SAT_SAFE_AVG, satelliteScenario, shuffle, spotFromStacks, toSeatOrder,
+  DrillConfig, DrillNodeType, DrillSpot, drillStageSettings, generateSpot, MIN_BB, nodesOf, OPEN_SHOVE_MAX_BB, pick,
+  PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, SAT_SAFE_AVG, satelliteScenario, satSeats, shuffle, spotFromStacks, toSeatOrder,
 } from './drill';
 import { drawFieldStacks, SAT_MAX_BB } from './drillField';
 import { StudyNode } from './study';
@@ -126,17 +126,23 @@ export function satelliteDraw(n: number, A: number, types: readonly DrillNodeTyp
  * on the stone bubble (S + 1 left), where folding AA is right; one or two places above it the solver calls AA there
  * (measured: AA folds 19/19 at S + 1, 2/21 at S + 2..3).
  */
-export function satelliteTable(stage: TournamentSettings, c: DrillConfig, rand: () => number): { left: number; draw: SatDraw } {
+export function satelliteTable(stage: TournamentSettings, c: DrillConfig, rand: () => number, types: readonly DrillNodeType[] = c.nodes): { left: number; draw: SatDraw } {
   const left = satPlayersLeft(stage, rand);
-  const n = drillSeats(left, c);
-  const draw = satelliteDraw(n, stage.avgStackBb, c.nodes, rand);
+  const n = satSeats(left, c);
+  const draw = satelliteDraw(n, stage.avgStackBb, types, rand);
   const stone = Math.min(stage.fieldSize, paidCount(stage) + 1);
-  return { left: draw.medium && drillSeats(stone, c) === n ? stone : left, draw };
+  return { left: draw.medium && satSeats(stone, c) === n ? stone : left, draw };
 }
 
-/** The satellite scenario's spot (generateSpot): satelliteTable on the drill table, designated node first. */
-export function satelliteSpot(base: TournamentSettings, c: DrillConfig, stage: TournamentSettings, rand: () => number = Math.random): DrillSpot {
-  const { left, draw: { stacks, node } } = satelliteTable(stage, c, rand);
+/**
+ * The satellite scenario's spot (generateSpot): satelliteTable on the drill table, designated node first (its type among
+ * `types`), then the hero's other nodes of every type of the config: about 6 in 10 designated opens are any-two shoves
+ * without a decision, and the hero's calls keep such a solve useful (QA DRILL-3 P-1 / R-1 / F-1).
+ */
+export function satelliteSpot(
+  base: TournamentSettings, c: DrillConfig, stage: TournamentSettings, rand: () => number = Math.random, types: readonly DrillNodeType[] = c.nodes,
+): DrillSpot {
+  const { left, draw: { stacks, node } } = satelliteTable(stage, c, rand, types);
   const same = (x: StudyNode) => x.action === node.action && x.opener === node.opener;
   const spot = spotFromStacks(base, c, toSeatOrder(stacks), left, undefined, () => {
     const rest = c.nodes.flatMap((t) => nodesOf(stacks.length, t)).filter((x) => x.hero === node.hero && !same(x) && pushFoldNodeOk(stacks, x));

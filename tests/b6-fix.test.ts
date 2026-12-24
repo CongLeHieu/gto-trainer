@@ -164,7 +164,7 @@ describe('P-4: hard hands are close decisions', () => {
 });
 
 describe('P-5: players left near the bubble', () => {
-  it('bubble: paid + 1 up to ≈ 1.1 × paid, varied; other stages: the preset', () => {
+  it('bubble: paid + 1 up to ≈ 1.1 × paid, varied; ITM: 0.6 × paid … paid (B-88)', () => {
     const big = withFieldSize(gg, 1000);
     const s = drillStageSettings(big, cfg({ stage: 'bubble' }));
     const paid = s.payouts.length;
@@ -178,7 +178,11 @@ describe('P-5: players left near the bubble', () => {
     }
     expect(seen.size).toBeGreaterThan(5);
     const itm = drillStageSettings(big, cfg({ stage: 'itm' }));
-    expect(drawPlayersLeft(itm, 'itm', r)).toBe(itm.playersLeft);
+    for (let i = 0; i < 200; i++) {
+      const left = drawPlayersLeft(itm, 'itm', r);
+      expect(left).toBeGreaterThanOrEqual(Math.round(0.6 * paid));
+      expect(left).toBeLessThanOrEqual(paid);
+    }
   });
   it('ICM feedback note about the static model (no blind pressure / FGS)', () => {
     expect(ICM_STATIC_NOTE).toMatch(/không FGS/);

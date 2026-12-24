@@ -1,6 +1,7 @@
 import { explainDecision } from '../src/lib/drillExplain';
 import { describe, it, expect } from 'vitest';
 import { rng } from '../src/lib/cards';
+import { withSpotUnits } from '../src/lib/drillUnits';
 import { HAND_CLASSES } from '../src/lib/hands';
 import {
   appendLocalHistory, BOUNTY_CAP, bountyMean, dealHand, defaultDrillConfig, DrillConfig, drillConfigErrors, drillMode, drillRecord, DrillRecord,
@@ -103,7 +104,7 @@ describe('drill: spot generation', () => {
     expect(generateSpot(stars, cfg({ pko: false }), rng(1)).game.bounty).toBeUndefined();
     // Final table: the table is all that is left.
     const ft = generateSpot(stars, cfg({ stage: 'finalTable', tableSize: 9, pko: false }), rng(2));
-    expect(ft.settings.playersLeft).toBe(9);
+    expect(ft.settings.playersLeft).toBe(ft.game.stacks.length); // 3–9 left (B-88)
     expect(ft.game.field ?? []).toEqual([]);
     expect(generateSpot(gg, cfg({ stage: 'early' }), rng(2)).game.mode).toBe('chipEV');
   });
@@ -290,7 +291,8 @@ describe('drill: solved spots (study path)', () => {
   });
 
   it('ICM final table: losses in % pool / buy-ins consistent with the bb of the hero\'s stack; why mentions ICM and bounty', () => {
-    const { sp, r } = solveSpot(gg, cfg({ stage: 'finalTable', tableSize: 6, nodes: ['call'], minBb: 5, maxBb: 15 }), 7);
+    const { sp, r: raw } = solveSpot(gg, cfg({ stage: 'finalTable', tableSize: 6, nodes: ['call'], minBb: 5, maxBb: 15 }), 7);
+    const r = withSpotUnits(raw, sp); // the banked payout, as the drill run attaches it (3–6 left, B-88)
     expect(r.mode).toBe('icm');
     expect(r.node.action).toBe('call');
     let checked = 0;

@@ -70,8 +70,8 @@ describe('QA DRILL-1 P-1: a PKO event never reads "gần chipEV"', () => {
 });
 
 describe('QA DRILL-1 T-4: the level hero ranges the locked stack inputs show', () => {
-  it('Cấp 1 10–15, Cấp 2–3 5–20, Cấp 4 3–20', () => {
-    expect([1, 2, 3, 4].map((l) => LEVEL_POLICY[l as 1].hero)).toEqual([[10, 15], [5, 20], [5, 20], [3, 20]]);
+  it('Cấp 1 8–13, Cấp 2–3 5–20, Cấp 4 3–20', () => {
+    expect([1, 2, 3, 4].map((l) => LEVEL_POLICY[l as 1].hero)).toEqual([[8, 13], [5, 20], [5, 20], [3, 20]]);
   });
 });
 

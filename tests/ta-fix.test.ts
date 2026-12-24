@@ -111,8 +111,9 @@ describe('P-3: Cấp 1 clear hands are ≥ 1bb from the line; the fallback never
     }
     expect(Math.abs(plays / 1000 - 0.5)).toBeLessThan(0.06);
   });
-  it('level1Dealable: false only when every class is hard (prepare skips such spots at Cấp 1)', () => {
-    expect(level1Dealable(report(() => 3))).toBe(true);
+  it('level1Dealable: a clear hand of both answers (DRILL-3 D-1; prepare skips such spots at Cấp 1)', () => {
+    expect(level1Dealable(report((h) => (h % 2 ? 3 : -3)))).toBe(true);
+    expect(level1Dealable(report(() => 3))).toBe(false);
     expect(level1Dealable(report(() => 0.1))).toBe(false);
   });
 });
@@ -124,8 +125,8 @@ describe('P-6 / R-7: level copy from the node types and the target level', () =>
     expect(levelDesc(2, ['open', 'call'])).toBe('bubble (ICM), tay sát ngưỡng, cả open shove và gặp shove');
     expect(levelDesc(2, ['open'])).toBe('bubble (ICM), tay sát ngưỡng, chỉ open shove');
     expect(levelDesc(2, ['call'])).toBe('bubble (ICM), tay sát ngưỡng, chỉ gặp shove');
-    expect(levelDesc(1, [])).toBe('giữa giải (ICM gần chipEV), open shove ở BTN / SB với 10–15bb, tay rõ ràng');
-    expect(levelDesc(1, ['open', 'call'])).toBe('giữa giải (ICM gần chipEV), open shove ở BTN / SB với 10–15bb, tay rõ ràng');
+    expect(levelDesc(1, [])).toBe('giữa giải (ICM gần chipEV), open shove ở BTN / SB với 8–13bb, tay rõ ràng (mô hình push/fold)');
+    expect(levelDesc(1, ['open', 'call'])).toBe('giữa giải (ICM gần chipEV), open shove ở BTN / SB với 8–13bb, tay rõ ràng (mô hình push/fold)');
     expect(levelBanner({ dir: 'up', to: 2 }, ['open', 'call'])).toBe('Lên Cấp 2 — Trung bình: sang bubble, tay sát ngưỡng hơn và có cả tình huống gặp shove.');
     expect(levelBanner({ dir: 'up', to: 2 }, ['open'])).toBe('Lên Cấp 2 — Trung bình: sang bubble, tay sát ngưỡng hơn.');
     expect(levelBanner({ dir: 'down', to: 1 }, ['open'])).toBe('Xuống Cấp 1 — Cơ bản: về giữa giải, luyện lại các tay rõ ràng trước đã.');

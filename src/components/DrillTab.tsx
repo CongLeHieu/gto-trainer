@@ -20,7 +20,7 @@ import { lazyRetry, memoImport } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
-  appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeats, DrillSpot,
+  appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeatRange, drillSeats, satSeats, DrillSpot,
   drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
   MAX_BB, mergeHistoryRows, MIN_BB, modeLabel, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
 } from '../lib/drill';
@@ -403,11 +403,8 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   const set = (patch: Partial<DrillConfig>) => store.set({ draft: { ...draft, ...patch } });
   const toggleNode = (n: 'open' | 'call', on: boolean) => set({ nodes: on ? [...new Set([...draft.nodes, n])] : draft.nodes.filter((x) => x !== n) });
   const mode = drillMode(draft);
-  // Fewer players left than seats (e.g. a Sit & Go bubble): the drill plays short-handed (QA B-6 R-1).
-  const left = useMemo(() => drillStageSettings(settings, draft).playersLeft, [settings, draft]); // draft is memoized (DrillTab)
   // B-23: satellite stages where everyone left has a seat cannot be drilled (every action has the same $EV).
   const seated = useMemo(() => seatedStages(settings, draft), [settings, draft]);
-  const seats = drillSeats(left, draft);
   // Cấp 1 drills open shove whatever the checkboxes say; they stay editable while the draft has no node type (QA T-A
   // R-1: that config is rejected, since a promotion would use it).
   const lockNodes = level === 1 && draft.nodes.length > 0;
@@ -417,6 +414,9 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   const settingsStage = STAGE_LABELS[settings.stage];
   const bountyEvent = hasBounty(settings.eventType);
   const sat = satelliteScenario(settings, draft) && !drillPko(draft); // PKO turns the drill event into a PKO one
+  // Short-handed tables (QA B-6 R-1; B-88: the players left, so the seats, are drawn per spot). Under a level the stage is
+  // the level's, not the draft's. draft is memoized (DrillTab).
+  const seats = useMemo(() => drillSeatRange(drillStageSettings(settings, draft), draft, sat ? satSeats : drillSeats), [settings, draft, sat]);
   // B-59: a level decides the stage, the stacks, the EV model and PKO (LEVEL_POLICY): those controls are disabled.
   const locked = level !== null;
   return (
@@ -512,7 +512,9 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       </div>
       {summary !== null && <LazySlot><TablePanel draft={draft} settings={settings} set={set} /></LazySlot>}
       {summary === null && <>
-      {seats < draft.tableSize && <p className="muted small">Giai đoạn này chỉ còn {left} người trong giải: drill chơi bàn {seats} người.</p>}
+      {!locked && seats[0] < draft.tableSize && (
+        <p className="muted small">Giai đoạn này có lúc không đủ người ngồi kín bàn: drill chơi bàn {seats[0] < seats[1] ? `${seats[0]}–${seats[1]}` : seats[0]} người.</p>
+      )}
       {!locked && draft.nodes.includes('open') && draft.maxBb > OPEN_SHOVE_MAX_BB && (
         <p className="muted small">
           Open shove sâu hơn {OPEN_SHOVE_MAX_BB}bb chỉ được drill ở BTN / SB: ở UTG–CO lối chơi chuẩn là min-raise hoặc fold (rồi reshove), ngoài mô hình push/fold.
@@ -528,7 +530,7 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       <LazySlot><ModesRow level={level} /></LazySlot>
       {level !== null && (
         <p className="muted small">
-          Do cấp độ quyết định: {levelDesc(level, draft.nodes, levelEvent(settings))}. Số ghế và loại tình huống vẫn theo cấu hình.{' '}
+          Do cấp độ quyết định: {levelDesc(level, draft.nodes, levelEvent(settings))}. Loại tình huống và số ghế tối đa vẫn theo cấu hình (bàn cuối có thể ít người hơn).{' '}
           Muốn tự chỉnh giai đoạn, stack, mô hình EV, PKO và tỉ lệ tay khó:{' '}
           <button className="link small" onClick={() => setLevelState({ ...levelStore.get().state, level: null, window: [] })}>chuyển Độ khó sang Tự chọn</button>
           {' '}(câu trả lời ở Tự chọn không tính vào lên/xuống cấp).

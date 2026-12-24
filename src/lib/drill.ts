@@ -26,7 +26,7 @@ import { isNum, isObject } from './num';
 import { bountyPayoff, gameFromSettings, hasSeatStacks, MultiGame, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
-  allSeated, bountyMean, hasBounty, paidCount, seatedNote, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
+  allSeated, bountyMean, equalSeats, hasBounty, paidCount, seatedNote, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
 import { Dealt, dealWeighted, isNearBoundary } from './trainer';
 import type { DrillLevel } from './drillLevel';
@@ -298,20 +298,57 @@ export const seatedStages = (base: TournamentSettings, draft: Pick<DrillConfig, 
   new Set(DRILL_STAGES.filter((stage) => allSeated(drillStageSettings(base, { ...draft, stage }))));
 
 /**
- * Seats at the drill table: the table size, or fewer when fewer players are left (QA B-6 R-1: a Sit & Go bubble with
- * 4 left plays 4-handed; before, the game was rejected and every attempt failed).
+ * Seats at the drill table: the fullest of the evenly split tables (DRILL-3 D-2: 9 left at 8-max = two tables of 5 and 4,
+ * so 5; before, the final-table bubble was dealt at a full table). One table left: the players left (QA B-6 R-1: a
+ * Sit & Go bubble with 4 left plays 4-handed).
  */
-export const drillSeats = (playersLeft: number, c: Pick<DrillConfig, 'tableSize'>): number => Math.max(2, Math.min(c.tableSize, playersLeft));
+export const drillSeats = (playersLeft: number, c: Pick<DrillConfig, 'tableSize'>): number =>
+  Math.max(2, Math.ceil(playersLeft / Math.ceil(playersLeft / c.tableSize)));
 
 /**
- * Players left for a spot. Bubble: from the stone bubble (paid + 1, the stage preset) up to ≈ 10% above the money, so
- * the drill also shows near-bubble pressure (QA B-6 P-5). Other stages: the preset. (Satellite scenario: drillSatellite.ts.)
+ * Seats of the satellite scenario: a full table whatever the players left (not the split tables of drillSeats), since its
+ * lessons (short stacks to outlast, "safe vs medium" on the stone bubble) were designed and checked on full tables.
  */
+export const satSeats = (playersLeft: number, c: Pick<DrillConfig, 'tableSize'>): number => Math.max(2, Math.min(c.tableSize, playersLeft));
+
+/** Fewest players left at a drilled final table: heads-up has no ICM (B-88). */
+export const FT_MIN_LEFT = 3;
+
+/**
+ * The players-left range of a stage (B-88), both ends included. Bubble: from the stone bubble (paid + 1, the stage
+ * preset) up to ≈ 10% above the money, so the drill also shows near-bubble pressure (QA B-6 P-5). Mid: 2 × paid … 0.6 ×
+ * field; ITM: 0.6 × paid … paid; both with more players than one table. Final table: FT_MIN_LEFT … the table. A
+ * satellite always has more players than seats (equalSeats). Early, and any stage whose range is empty (small fields):
+ * the preset. (Satellite bubble scenario: drillSatellite.ts.)
+ */
+export function playersLeftRange(s: TournamentSettings, stage: DrillStage): readonly [number, number] {
+  const preset = s.playersLeft, paid = paidCount(s), t = s.tableSize;
+  let lo = preset, hi = preset;
+  if (stage === 'bubble') hi = Math.max(lo, Math.round(1.1 * (lo - 1)));
+  else if (stage === 'mid') [lo, hi] = [Math.max(2 * paid, t + 1), Math.round(0.6 * s.fieldSize)];
+  else if (stage === 'itm') [lo, hi] = [Math.max(Math.round(0.6 * paid), t + 2), paid];
+  else if (stage === 'finalTable') [lo, hi] = [FT_MIN_LEFT, Math.min(t, preset)];
+  lo = Math.max(lo, equalSeats(s) + 1);
+  hi = Math.min(hi, s.fieldSize);
+  return lo <= hi ? [lo, hi] : [preset, preset];
+}
+
+/** Fewest and most seats of the tables a stage deals (drillSeats is not monotone in the players left: 16 → 8, 17 → 6). */
+export function drillSeatRange(s: TournamentSettings, c: Pick<DrillConfig, 'tableSize' | 'stage'>, seatsOf = drillSeats): readonly [number, number] {
+  const [from, to] = playersLeftRange(s, c.stage);
+  let lo = Infinity, hi = 0;
+  for (let left = from; left <= to; left++) {
+    const n = seatsOf(left, c);
+    lo = Math.min(lo, n);
+    hi = Math.max(hi, n);
+  }
+  return [lo, hi];
+}
+
+/** Players left for a spot: uniform in playersLeftRange. */
 export function drawPlayersLeft(s: TournamentSettings, stage: DrillStage, rand: () => number): number {
-  const lo = s.playersLeft;
-  if (stage !== 'bubble') return lo;
-  const hi = Math.min(s.fieldSize, Math.max(lo, Math.round(1.1 * (lo - 1))));
-  return lo + Math.floor(rand() * (hi - lo + 1));
+  const [lo, hi] = playersLeftRange(s, stage);
+  return lo === hi ? lo : lo + Math.floor(rand() * (hi - lo + 1));
 }
 
 /**

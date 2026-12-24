@@ -49,16 +49,14 @@ describe('fieldDraw edge cases', () => {
       }
     }
   });
-  it('btnSb: the BTN and the SB are both in the hero range, at every table size', () => {
+  it('btnSb: the hero is the BTN or the SB, in the hero range, at every table size', () => {
     const rand = rng(12);
     for (const n of [3, 6, 7, 8, 9]) {
       for (let i = 0; i < 200; i++) {
         const d = fieldDraw(n, 40, ['open'], [10, 15], rand, 'btnSb');
         expect([n - 3, n - 2]).toContain(d.node.hero);
-        for (const p of [n - 3, n - 2]) {
-          expect(d.stacks[p]).toBeGreaterThanOrEqual(10);
-          expect(d.stacks[p]).toBeLessThanOrEqual(15);
-        }
+        expect(d.stacks[d.node.hero]).toBeGreaterThanOrEqual(10);
+        expect(d.stacks[d.node.hero]).toBeLessThanOrEqual(15);
         for (const x of fieldCandidates(d, rand, 'btnSb')) expect([n - 3, n - 2]).toContain(x.hero);
       }
     }
