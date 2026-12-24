@@ -35,7 +35,7 @@ import {
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
-import { dealFiltered, drawAtPos } from '../lib/drillFilter';
+import { dealFiltered, drawAtPos, nodesAtPos } from '../lib/drillFilter';
 import { adaptStep, CLEAR_VARIETY, DrillLevel, DrillModes, level1Dealable } from '../lib/drillLevel';
 import { balancedNodes, levelSpotConfig, NodeCounts, policyAllows } from '../lib/drillPolicy';
 import type { ReplayItem } from '../lib/drillReport';
@@ -202,19 +202,20 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     if (g !== gen || signal.aborted) throw abortError();
     const level = runLevel(a);
     const base = level === null ? a.config : levelSpotConfig(a.config, level, a.settings);
-    const types = balancedNodes(base.nodes, given); // B-87: open : call hands ≈ 50 : 50
+    const all = nodesAtPos(base);
+    const types = balancedNodes(all, given); // B-87: open : call hands ≈ 50 : 50
     const cfg = { ...base, nodes: types };
     // The satellite scenario's generator is its own chunk, loaded only for a satellite event (B-60); field tables too.
     const stage = drillStageSettings(a.settings, cfg);
-    let draw = () => generateSpot(a.settings, cfg);
+    let draw = (nodes: typeof types) => generateSpot(a.settings, { ...cfg, nodes });
     if (satelliteScenario(stage, cfg)) {
       const { satelliteSpot } = await satChunk();
-      draw = () => satelliteSpot(a.settings, base, stage, Math.random, types);
+      draw = (nodes) => satelliteSpot(a.settings, base, stage, Math.random, nodes);
     } else if (cfg.stacks === 'field') {
       const { fieldSpot } = await fieldChunk();
-      draw = () => fieldSpot(a.settings, cfg, stage);
+      draw = (nodes) => fieldSpot(a.settings, { ...cfg, nodes }, stage);
     }
-    const spot = drawAtPos(cfg.heroPos, draw);
+    const spot = drawAtPos(cfg.heroPos, (anyNode) => draw(anyNode ? all : types));
     expectHands(job, expected(handsPerSolve(spot.game.mode)));
     // Satellite scenario (B-60) and field tables (DRILL-3 D-3: short-handed PKO final tables have any-two calls):
     // degenerate nodes are skipped. While the user waits (`urgent`), the worker solves only the first candidate's
@@ -226,7 +227,7 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     if (g === gen) {
       yieldSum += rs.length;
       yieldN++;
-      if (base.nodes.length > 1) for (const s of rs) given[s.r.node.action]++;
+      if (all.length > 1) for (const s of rs) given[s.r.node.action]++;
     }
     if (rs.length) return rs;
   }
@@ -455,14 +456,14 @@ export function start(config: DrillConfig, settings: TournamentSettings, mode: S
 
 /**
  * "Drill lại" (aborts the current run's requests like Chia lại; the first game is solved right away), then the running
- * drill continues; without one, the draft config and the settings (`fallback`, valid: SessionReport disables the
+ * drill continues; without one, the session's custom drill or the draft config and the settings (`fallback`, valid: SessionReport disables the
  * button otherwise, QA T-A R-6).
  */
 export function startReplay(groups: ReplayItem[][], skipped: number, fallback: Active) {
   const st = store.get();
   const a = st.active ?? fallback;
   if (!st.draft && !a.drill) store.set({ draft: a.config });
-  start(a.config, a.settings, { groups, skipped });
+  start(a.config, a.settings, { groups, skipped }, a.drill);
 }
 
 /** Leaves the running drill (T-9, "Thoát bài"): no run is active, the session keeps its answers. */

@@ -28,9 +28,12 @@ interface Edit { id: string | null; name: string; note: string; settings: Tourna
  * account. The open form outlives a tab switch.
  */
 const cd = moduleStore({
-  key: null as string | null, list: [] as CustomDrill[], local: [] as CustomDrill[], loading: false, busy: false, err: '', msg: '',
+  key: null as string | null, list: [] as CustomDrill[], local: [] as CustomDrill[], loading: false, failed: false, busy: false, err: '', msg: '',
   edit: null as Edit | null, link: null as { id: string; url: string } | null, confirm: null as string | null,
 });
+
+/** The device's list as stored now: another tab (a link opens in a new one) may have changed it. */
+const readLocal = (): CustomDrill[] => parseLocalDrills(browserStore.getItem(LOCAL_KEY));
 
 /** Writes the device's list; false when the browser did not keep it (storage full or blocked). */
 function writeLocal(list: CustomDrill[]): boolean {
@@ -43,14 +46,14 @@ function load(uid: string | undefined, again = false) {
   const key = uid ?? '';
   const was = cd.get().key;
   if (was === key && !again) return;
-  const local = parseLocalDrills(browserStore.getItem(LOCAL_KEY));
+  const local = readLocal();
   // Another account never sees the form an account had open; work started signed out is kept when signing in.
-  if (was) cd.set({ edit: null });
-  cd.set({ key, local, list: uid ? [] : local, loading: !!uid, err: '', msg: '', link: null, confirm: null });
+  if (was && was !== key) cd.set({ edit: null });
+  cd.set({ key, local, list: uid ? [] : local, loading: !!uid, failed: false, err: '', msg: '', link: null, confirm: null });
   if (!uid) return;
   listCustomDrills(DRILLS_MAX).then(
     (rows) => { if (cd.get().key === key) cd.set({ loading: false, list: rows.flatMap((r) => readSaved(r.id, r.data, r.updated_at) ?? []) }); },
-    (e: Error) => { if (cd.get().key === key) cd.set({ loading: false, err: `Không tải được bài drill: ${e.message}` }); },
+    (e: Error) => { if (cd.get().key === key) cd.set({ loading: false, failed: true, err: `Không tải được bài drill: ${e.message}` }); },
   );
 }
 
@@ -74,15 +77,18 @@ async function account(uid: string, what: string, req: () => Promise<void>, done
 
 /** Saves a drill (new or edited), newest first; false when it was not saved (the reason is shown). */
 async function save(d: CustomDrill, uid: string | undefined): Promise<boolean> {
-  const { list } = cd.get();
-  const rest = list.filter((x) => x.id !== d.id);
+  const others = (list: CustomDrill[]) => list.filter((x) => x.id !== d.id);
+  const rest = others(uid ? cd.get().list : readLocal());
   if (rest.length >= DRILLS_MAX) {
     cd.set({ err: `Đã đủ ${DRILLS_MAX} bài drill: xoá bớt một bài để lưu bài mới.` });
     return false;
   }
-  const next = [d, ...rest];
   const link = null; // an open link would still carry the old version
-  if (uid) return account(uid, 'Không lưu được bài drill', () => saveCustomDrills(uid, [row(d)]), () => cd.set({ list: next, link }));
+  if (uid) return account(uid, 'Không lưu được bài drill', () => saveCustomDrills(uid, [row(d)]), () => {
+    cd.set({ list: [d, ...others(cd.get().list)], link });
+    if (cd.get().failed) load(uid, true); // the list never loaded: it would show this drill only
+  });
+  const next = [d, ...rest];
   if (!writeLocal(next)) {
     cd.set({ err: 'Trình duyệt không lưu được bài drill (bộ nhớ đầy hoặc bị chặn).' });
     return false;
@@ -92,23 +98,25 @@ async function save(d: CustomDrill, uid: string | undefined): Promise<boolean> {
 }
 
 function remove(id: string, uid: string | undefined) {
-  const list = cd.get().list.filter((x) => x.id !== id);
-  const done = { list, confirm: null, link: null };
-  if (uid) return void account(uid, 'Không xoá được bài drill', () => deleteCustomDrill(id), () => cd.set(done));
+  const without = (list: CustomDrill[]) => list.filter((x) => x.id !== id);
+  const done = { confirm: null, link: null };
+  if (uid) return void account(uid, 'Không xoá được bài drill', () => deleteCustomDrill(id), () => cd.set({ ...done, list: without(cd.get().list) }));
+  const list = without(readLocal());
   writeLocal(list);
-  cd.set({ ...done, local: list });
+  cd.set({ ...done, list, local: list });
 }
 
 /** Moves the device's drills into the account (as many as fit); the device keeps the ones that did not. */
 function moveLocal(uid: string) {
-  const { local, list } = cd.get();
-  const fresh = local.filter((d) => !list.some((x) => x.id === d.id));
+  const { list } = cd.get();
+  const fresh = readLocal().filter((d) => !list.some((x) => x.id === d.id));
   const moved = fresh.slice(0, DRILLS_MAX - list.length);
   if (fresh.length && !moved.length) return cd.set({ err: `Tài khoản đã đủ ${DRILLS_MAX} bài drill: xoá bớt để chuyển.` });
-  const left = fresh.slice(moved.length);
   void account(uid, 'Không chuyển được bài drill', async () => { if (moved.length) await saveCustomDrills(uid, moved.map(row)); }, () => {
+    const { list: now } = cd.get();
+    const left = readLocal().filter((d) => ![...moved, ...now].some((x) => x.id === d.id));
     writeLocal(left);
-    cd.set({ list: [...moved, ...list].sort((a, b) => b.updatedAt - a.updatedAt), local: left, msg: `Đã chuyển ${moved.length} bài vào tài khoản.` });
+    cd.set({ list: [...moved, ...now].sort((a, b) => b.updatedAt - a.updatedAt), local: left, msg: `Đã chuyển ${moved.length} bài vào tài khoản.` });
   });
 }
 
@@ -166,7 +174,7 @@ export function CustomDrills({ uid, draft, settings }: { uid: string | undefined
         {!st.list.length && uid && !edit && <button className="link small" onClick={() => load(uid, true)}>Tải lại</button>}
       </p>}
       {st.msg && <p className="small ok" role="status">{st.msg}</p>}
-      {edit ? <Builder key={edit.id ?? 'new'} edit={edit} uid={uid} current={settings} busy={st.busy} /> : st.loading ? <p className="muted small" role="status">Đang tải bài drill…</p> : (
+      {edit ? <Builder key={edit.id ?? 'new'} edit={edit} uid={uid} current={settings} busy={st.busy || st.loading} /> : st.loading ? <p className="muted small" role="status">Đang tải bài drill…</p> : (
         <ul className="cd-list">
           {list.map((d) => (
             <li key={d.id}>
@@ -198,12 +206,18 @@ export function CustomDrills({ uid, draft, settings }: { uid: string | undefined
   );
 }
 
+/** The id of the opened link's drill, the same when played and when saved, so its answers belong to the saved drill. Kept here: playing closes the panel. */
+let shared: { hash: string; id: string } | null = null;
+const sharedId = (hash: string): string => (shared?.hash === hash ? shared : (shared = { hash, id: newId() })).id;
+
 /** The drill of an opened link: play it at once or save it. */
 function Shared({ hash, uid }: { hash: string; uid: string | undefined }) {
-  // The same id when played and when saved, so its answers belong to the saved drill.
-  const { read, id } = useMemo(() => ({ read: decodeLink(hash), id: newId() }), [hash]);
-  const { busy } = cd.use();
-  const close = () => sharedDrill.set({ hash: null });
+  const { read, id } = useMemo(() => ({ read: decodeLink(hash), id: sharedId(hash) }), [hash]);
+  const { busy, loading } = cd.use();
+  const close = () => {
+    shared = null; // the same link opened again is a new drill
+    sharedDrill.set({ hash: null });
+  };
   if (read.kind !== 'ok') {
     return (
       <div className="cd-shared" role="alert">
@@ -223,7 +237,7 @@ function Shared({ hash, uid }: { hash: string; uid: string | undefined }) {
       {d.note && <p className="small">{d.note}</p>}
       <div className="row">
         <button className="primary" onClick={() => startCustom(d)}>Chơi ngay</button>
-        <button disabled={busy} onClick={() => void save(d, uid).then((ok) => { if (ok) { close(); cd.set({ msg: `Đã lưu bài “${d.name}”.` }); } })}>Lưu vào bài của tôi</button>
+        <button disabled={busy || loading} onClick={() => void save(d, uid).then((ok) => { if (ok) { close(); cd.set({ msg: `Đã lưu bài “${d.name}”.` }); } })}>Lưu vào bài của tôi</button>
         <button className="link" onClick={close}>Bỏ qua</button>
       </div>
     </div>

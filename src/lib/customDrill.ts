@@ -270,12 +270,16 @@ export function spotOf(s: TournamentSettings, c: Pick<DrillConfig, 'villain'>): 
   };
 }
 
-/** The tournament of `base` with the form's table: button at seat 1, the smallest table size that seats everyone. */
+/**
+ * The tournament of `base` with the form's table: button at seat 1, the smallest table size that seats everyone (a Sit & Go
+ * keeps its own size when larger: its field is limited to 2 tables of that size, so a short-handed spot would be invalid).
+ */
 export function spotSettings(base: TournamentSettings, f: SpotForm): TournamentSettings {
   const n = f.stacks.length;
   const { stacks: _s, bounties: _b, ...rest } = base;
+  const size = base.eventType === 'sng' && base.tableSize >= n ? base.tableSize : spotTableSize(n);
   const s: TournamentSettings = {
-    ...withStage(withTableSize(rest, spotTableSize(n)), f.stage), playersLeft: f.playersLeft, avgStackBb: f.avgStackBb,
+    ...withStage(withTableSize(rest, size), f.stage), playersLeft: f.playersLeft, avgStackBb: f.avgStackBb,
     stacks: toSeatOrder(f.stacks), buttonSeat: 1, heroSeat: seatOrder(n, 0)[f.hero] + 1,
   };
   // The whole field at one table: the average is the table's own (as drill.ts drillSettings).

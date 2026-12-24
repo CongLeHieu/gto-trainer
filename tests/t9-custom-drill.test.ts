@@ -6,7 +6,7 @@ import {
 } from '../src/lib/customDrill';
 import { DealtHand, defaultDrillConfig, DrillConfig, drillRecord, DrillSetupError, drillStageSettings, generateSpot, hardClasses, scoreDecision } from '../src/lib/drill';
 import { fieldSpot } from '../src/lib/drillField';
-import { dealFiltered, drawAtPos, handClasses } from '../src/lib/drillFilter';
+import { dealFiltered, drawAtPos, handClasses, nodesAtPos } from '../src/lib/drillFilter';
 import { tablePlan } from '../src/lib/drillTable';
 import { generateTableSpot } from '../src/lib/drillTableSpot';
 import { rng } from '../src/lib/cards';
@@ -63,6 +63,16 @@ describe('T-9 spot builder', () => {
     expect([positionLabels(9)[up.hero], positionLabels(9)[up.villain!], up.stacks.slice(3), up.playersLeft]).toEqual(['BB', 'BTN', form.stacks, 9]);
     const down = resizeSpot(base, f, 2);
     expect([down.stacks, down.hero, down.villain]).toEqual([[14, 12], 1, null]);
+  });
+
+  it('a Sit & Go can have a short-handed or heads-up spot', () => {
+    const sng = withFieldSize(withEventType({ ...base, tableSize: 9 }, 'sng'), 18);
+    for (const n of [2, 3, 6, 9]) {
+      const f: SpotForm = { ...stageDefaults(sng, 'finalTable', n), stacks: Array<number>(n).fill(10), hero: n - 2, villain: null };
+      const d = spotDrill(f, {}, sng);
+      expect(customDrillErrors(d)).toEqual([]);
+      expect(decodeLink(encodeLink(d)!)).toEqual({ kind: 'ok', drill: d });
+    }
   });
 
   it('a new spot is valid for the default settings', () => {
@@ -148,6 +158,18 @@ describe('T-9 filters', () => {
     expect(customDrillErrors(randomDrill({ heroPos: ['BB'] }))).toEqual([]);
     const c = { ...defaultDrillConfig(base), nodes: ['open' as const] };
     expect(() => drawAtPos(['BB'], () => generateSpot(base, { ...c, stacks: 'random' }))).toThrow(DrillSetupError);
+  });
+
+  it('both node types on: a position never waits for a type it cannot have', () => {
+    const c = defaultDrillConfig(base);
+    expect(nodesAtPos({ ...c, heroPos: ['BB'] })).toEqual(['call']);
+    expect(nodesAtPos({ ...c, heroPos: ['UTG'] })).toEqual(['open']);
+    expect(nodesAtPos({ ...c, heroPos: ['UTG', 'BB'] })).toEqual(['open', 'call']);
+    expect(nodesAtPos(c)).toEqual(['open', 'call']);
+    // CO opens stop at 12bb: at 14–15bb the draw falls back to the other type.
+    const deep = { ...c, stacks: 'equal' as const, minBb: 14, maxBb: 15, heroPos: ['CO'] };
+    const s = drawAtPos(deep.heroPos, (anyNode) => generateSpot(base, { ...deep, nodes: anyNode ? nodesAtPos(deep) : ['open'] }));
+    expect(s.candidates[0].action).toBe('call');
   });
 
   it('hand filter: only its hands are dealt, hard ones by the share', () => {

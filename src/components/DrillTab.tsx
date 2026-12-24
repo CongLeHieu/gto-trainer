@@ -99,17 +99,21 @@ function withRun(f: (m: Run) => void, a?: Active) {
 /** Starts / restarts a run (Bắt đầu, Chia lại, Áp dụng, Thử lại) once the engine is there. */
 const startRun = (config: DrillConfig, settings: TournamentSettings, mode?: Parameters<Run['start']>[2], drill?: Active['drill']) =>
   withRun((m) => m.start(config, settings, mode, drill), { config, settings, drill });
-/** The custom drill (id) the current session belongs to: starting another drill opens a new session, so a report is about one. */
-let sessionDrill: string | undefined;
-function claimSession(drill?: string) {
-  if (drill !== sessionDrill && store.get().session.length) newSession();
-  sessionDrill = drill;
+/**
+ * The custom drill the current session belongs to: starting another drill opens a new session, so a report is about one.
+ * Kept after "Thoát bài": the session's mistakes are rebuilt and replayed on the drill's own settings.
+ */
+let sessionDrill: Active | undefined;
+function claimSession(of?: Active) {
+  if (of?.drill?.id !== sessionDrill?.drill?.id && store.get().session.length) newSession();
+  sessionDrill = of;
 }
 /** Starts a custom drill (T-9) on its own config and settings; the drill config and level of the tab are untouched. */
 export function startCustom(d: { id: string; name: string; config: DrillConfig; settings: TournamentSettings }) {
-  claimSession(d.id);
+  const drill = { id: d.id, name: d.name };
+  claimSession({ config: d.config, settings: d.settings, drill });
   customPanel.set({ open: false }); // the hand is below the panel
-  startRun(d.config, d.settings, 'new', { id: d.id, name: d.name });
+  startRun(d.config, d.settings, 'new', drill);
 }
 /** Hover / focus of a "Báo cáo" button: the report chunk starts loading before the click. */
 const reportPrefetch = { onMouseEnter: SessionReport.preload, onFocus: SessionReport.preload };
@@ -268,6 +272,7 @@ export function DrillTab({ user }: { user: User | null }) {
   useEffect(() => { if (store.get().report && store.get().report?.owner !== owner) store.set({ report: null }); }, [owner]);
   // The drill no longer matches what the user set up: offer to apply.
   const custom = st.active?.drill;
+  const ofReport = report?.current ? sessionDrill : undefined;
   const changed = !!st.active && !custom && (st.active.settings !== settings || st.active.config !== st.draft);
   // A hand is only shown by the engine, so R is loaded whenever there is one to answer.
   const act = useCallback((action: DrillAction) => R?.answerSpot(action, uid), [uid]);
@@ -389,8 +394,8 @@ export function DrillTab({ user }: { user: User | null }) {
         {cur && answer && <LazySlot><MiniGrid p={cur} /></LazySlot>}
         {report && (
           <ReportPanel
-            view={report} session={st.session} buyIns={st.sessionBuyIns} settings={custom ? st.active!.settings : settings} fallback={{ config: draft, settings }}
-            blocked={!st.active && errors.length ? errors[0] : ''}
+            view={report} session={st.session} buyIns={st.sessionBuyIns} settings={ofReport?.settings ?? settings} fallback={ofReport ?? { config: draft, settings }}
+            blocked={!st.active && !ofReport && errors.length ? errors[0] : ''}
           />
         )}
         <SessionPanel custom={!!custom} session={st.session} buyIns={st.sessionBuyIns} level={lv} replayDone={st.replayDone} uid={uid} />
