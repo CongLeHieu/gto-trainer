@@ -44,6 +44,10 @@ header nav button { scroll-snap-align: start; }
 .hdr-tools > :first-child { margin-left: auto; }
 .hdr-tools .settings-btn, .hdr-email { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .hdr-user { min-width: 0; display: inline-flex; align-items: center; white-space: nowrap; max-width: 16em; }
+/* Signed in, the tools keep room for the settings chip and the logout link: on a narrow desktop header (or wider system fonts) the nav scrolls instead of the logout link spilling past the page edge. */
+.hdr-tools:has(.hdr-user) { min-width: 12.5rem; }
+.hdr-tools .settings-btn { min-width: 40px; }
+.hdr-user .link { flex: none; }
 /* Below the settings drawer backdrop (50), above its sticky footer (1) */
 .hdr-toast, .hdr-popover { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; width: max-content; max-width: min(100%, 24em); }
 .hdr-toast.panel { padding: 6px 10px; }
