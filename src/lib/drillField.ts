@@ -77,7 +77,8 @@ const btnSb = (n: number): number[] => (n === 2 ? [0] : [n - 3, n - 2]);
  * in `heroRange` (0.5bb steps). Open: the hero at UTG..SB, or the BTN / SB with `heroSeats` 'btnSb' (B-90: the other
  * one is a field seat too). Call: the hero after the first seat, facing a designated earlier shover redrawn in [MIN_BB,
  * PUSH_FOLD_MAX_BB]. The other seats: drawFieldStacks (FIELD_SIGMA) in [MIN_BB, min(100, 3A)], no 20bb cap; `whole`
- * (the table is most of the field, B-89): rescaled so that the table sums to n × A. A draw pushFoldNodeOk rejects is redrawn up to FIELD_TRIES times, then the hero opens from the BTN (always
+ * (the table is most of the field, B-89): rescaled so that the table sums to n × A. A draw
+ * pushFoldNodeOk rejects is redrawn up to FIELD_TRIES times, then the hero opens from the BTN (always
  * passes: the hero is ≤ 20bb and the BTN is never an early seat).
  */
 export function fieldDraw(
@@ -124,7 +125,8 @@ export function fieldCandidates(d: FieldDraw, rand: () => number, heroSeats: 'an
 /**
  * A realistic-table spot (satelliteSpot's pattern, through spotFromStacks). `stage`: the drill stage settings
  * (drillStageSettings). Players left: drawPlayersLeft, or at the final table with `c.ftBubble` min(field, table + 1);
- * average: the stage's, also the table's when it holds more than half of the players left (B-89); bounties around bountyMean when PKO is on.
+ * average: the stage's, also the table's when it holds more than half of the players left (B-89);
+ * bounties around bountyMean when PKO is on.
  */
 export function fieldSpot(base: TournamentSettings, c: DrillConfig, stage: TournamentSettings, rand: () => number = Math.random): DrillSpot {
   const left = c.stage === 'finalTable' && c.ftBubble ? Math.min(stage.fieldSize, c.tableSize + 1) : drawPlayersLeft(stage, c.stage, rand);
