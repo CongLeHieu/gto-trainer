@@ -334,11 +334,12 @@ export function confrontationBfs(g: MultiGame, node: StudyNode, matrix: number[]
  * Per solve (the worker caches solves, so per game): the bubble-factor matrix and the hero chip values, computed once
  * and read by every node report (QA B-5 F-1: one bubbleFactor call per opponent per node cost 35-80 ms per report).
  */
-interface IcmExtras { bf: number[][] | null; chip: Map<number, number> }
+/** Per solve: the bubble-factor matrix (computed on first use; undefined = not yet) and the hero chip values. */
+interface IcmExtras { bf?: number[][] | null; chip: Map<number, number> }
 const icmExtras = new WeakMap<MultiPushFoldResult, IcmExtras>();
-function extrasOf(g: MultiGame, res: MultiPushFoldResult): IcmExtras {
+function extrasOf(res: MultiPushFoldResult): IcmExtras {
   let x = icmExtras.get(res);
-  if (!x) icmExtras.set(res, (x = { bf: bfMatrix(g), chip: new Map() }));
+  if (!x) icmExtras.set(res, (x = { chip: new Map() }));
   return x;
 }
 
@@ -375,9 +376,9 @@ export function heroChipValue(g: MultiGame, hero: number): number {
 
 /**
  * The node's report from a solve with `evs` (solveMultiPushFold(..., { evs: true })) of game `g`. Throws on a solve
- * without EVs or an invalid node.
+ * without EVs or an invalid node. `opts.bf` false: no bubble factors (`bf` = []).
  */
-export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFoldResult, node: StudyNode): StudyReport {
+export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFoldResult, node: StudyNode, opts: { bf?: boolean } = {}): StudyReport {
   const n = res.n;
   const errs = studyNodeErrors(n, node);
   if (errs.length) throw new Error(errs[0]);
@@ -385,7 +386,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
   // A sub-game solve (fromSeat) has no strategy / EVs for an earlier opener.
   if (!res.evs || k < res.fromSeat) throw new Error('Thiếu EV của lời giải');
   const ev = res.evs;
-  const extras = extrasOf(g, res);
+  const extras = extrasOf(res);
   const chipValue = ev.chipValue;
   const freq = new Array<number>(N);
   const evAction = new Array<number>(N);
@@ -453,7 +454,9 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     band, shown: freq.map((f, h) => bandFreq(band[h], f)), equity, pCalled, villain: villainRange ? k : null, villainRange, responders,
     chipValue, reach: res.fromSeat > 0 ? NaN : res.reach[k] * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
     exploitability: expl, converged: expl <= res.target, iterations: res.iterations[k], icmApprox: res.icmApprox,
-    bf: confrontationBfs(g, node, extras.bf),
+    // `bf: false` (tournament run, T-7 perf F-2): no bubble factors (the run never shows them; the matrix is most of the
+    // report's cost on a big ICM table).
+    bf: opts.bf === false ? [] : confrontationBfs(g, node, extras.bf === undefined ? (extras.bf = bfMatrix(g)) : extras.bf),
   };
 }
 

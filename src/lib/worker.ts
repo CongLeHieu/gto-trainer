@@ -25,7 +25,8 @@ export type WorkerRequest = { cores?: number; mem?: number } & (
    * (Drill lại): a covering cached sub-game is served like an urgent request, without sizing the solve for one node.
    */
   | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean; reuse?: boolean }
-  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number; icm?: MultiGame });
+  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number; icm?: MultiGame }
+  | { id: number; kind: 'run'; game: MultiGame; hero: number });
 /** Cooperative cancel of a queued or running solve request (workerClient.ts RequestOptions.coop). */
 type CancelMessage = { kind: 'cancel'; target: number };
 
@@ -40,6 +41,12 @@ export type StudySolution = (StudyReport & { ms: number; cached: boolean })[];
  * candidate order; empty if none.
  */
 export type DrillSolution = StudySolution;
+/**
+ * Tournament run hand (T-7): the whole table's push/fold strategies (every opener and caller, to play the villains) and
+ * the reports of the hero's possible nodes (open shove when not the BB, call vs every earlier opener), from one full
+ * solve with action EVs at the solver's default target.
+ */
+export type RunSolution = Pick<MultiPushFoldResult, 'push' | 'call' | 'forced'> & { reports: StudyReport[]; ms: number; cached: boolean };
 /** Preflop Study (B-42 / B-43): one opener sub-game, from the shipped grid or solved (preflopService.ts). */
 export type { PreflopSolution } from './preflopService';
 
@@ -111,7 +118,7 @@ const solves = cancellableQueue<WorkerRequest>(handle, post);
 self.onmessage = (e: MessageEvent<WorkerRequest | CancelMessage>) => {
   const msg = e.data;
   if (msg.kind === 'cancel') solves.cancel(msg.target);
-  else if (msg.kind === 'pushfoldMulti' || msg.kind === 'study' || msg.kind === 'drill') void solves.submit(msg);
+  else if (msg.kind === 'pushfoldMulti' || msg.kind === 'study' || msg.kind === 'drill' || msg.kind === 'run') void solves.submit(msg);
   else {
     // A result that cannot be posted becomes an error reply, never a hanging request (QA DRILL-2 R-3).
     handle(msg).then((result) => safePost(post, { id: msg.id, result }), (err) => post({ id: msg.id, error: (err as Error).message }));
@@ -145,6 +152,14 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
       result.push(...await reportsFor(m, game, study ? [msg.node] : msg.nodes, study ? null : msg, (fromSeat) => multiSolve(m, game, { ...STUDY_SOLVE, onProgress: p, cores: msg.cores, mem: msg.mem, fromSeat, tier, check, urgent: !study && (msg.urgent || msg.reuse) })));
     }
     return result satisfies DrillSolution;
+  }
+  if (msg.kind === 'run') {
+    const [{ studyReport }, { DEFAULT_TARGET }, { m }] = await Promise.all([import('./study'), import('./pushfoldMulti'), getTieMatrix()]);
+    const { res, ms, cached } = await multiSolve(m, msg.game, { evs: true, target: DEFAULT_TARGET, onProgress, cores: msg.cores, mem: msg.mem, tier: 'probation', check });
+    const n = msg.game.stacks.length;
+    const nodes: StudyNode[] = Array.from({ length: msg.hero }, (_, k) => ({ action: 'call' as const, hero: msg.hero, opener: k }));
+    if (msg.hero < n - 1) nodes.unshift({ action: 'open', hero: msg.hero, opener: msg.hero });
+    return { push: res.push, call: res.call, forced: res.forced, reports: nodes.map((x) => studyReport(m, msg.game, res, x, { bf: false })), ms, cached } satisfies RunSolution;
   }
   // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).
   if (msg.kind === 'preflop') {

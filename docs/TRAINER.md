@@ -58,6 +58,42 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 - **Not yet (B-45b).** Saving to the drill history / session report / "Drill lại", difficulty levels, RNG / speed
   modes, a Study link from the feedback, per-seat stacks (B-48).
 
+## 7. Tournament run mode (T-7, built 2026-12-24)
+Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/TourneyRun.tsx, worker request `run`).
+- **What the user does.** Picks a start (mid / near bubble / bubble / FT bubble / final table: the settings' stage
+  presets for players left), the average stack at the start (10 / 15 / 20bb; the hero starts at the average), the blind
+  speed (regular / turbo / hyper = 20 / 12 / 6 hands per level, blinds ×1.25 per level), the EV model and auto-fold;
+  then plays hand after hand until busted or the winner. Shove / call = S / C, fold = F, next hand = Space.
+- **Table and field.** The hero's table has the settings' table size; the other players left are the field (a count
+  and their chips). Before each hand the table is balanced to the seat count of evenly split tables (12 left on 9-max =
+  6-handed); extra villains move to the field, missing seats come from it with a stack drawn log-normally around the
+  field's average (the last field player takes the field's exact chips: chips are conserved). Players busted at the
+  table take the lowest places left (smaller starting stack lower). The field loses players at 1.2 / A busts per other
+  table and hand (A = average stack in bb, clamped 0.03–0.25), a Poisson draw. Satellites end when everyone left has a
+  seat.
+- **One hand.** A game of the multiway push/fold solver (stacks over 100bb capped for the solver only; ICM with the
+  settings' payouts and the realistic field shape at the field's average), solved by the worker at the solver's default
+  target with action EVs (cached; the next hand is solved while the result is read). Every card is dealt; villains act
+  by their solver frequency (one uniform draw per seat, so a resolved hand is reproducible), the hero decides at his node
+  (open shove, or call vs a shove), the board is dealt and evaluated, chips move by the solver's own accounting.
+- **Not asked (played by the model, not scored).** Nodes outside push/fold (`pushFoldSkip`: > 20bb, deep UTG–CO opens),
+  nodes not reached at equilibrium (rare), forced calls, and with auto-fold the clear folds (solver < 0.5%, folding
+  ≥ 1bb better). Hands without the hero go to the log.
+- **Scoring.** As the push/fold drill (`scoreDecision` with the hand's ICM floor): grade, EV lost in bb and, for ICM
+  hands, the $EV lost in buy-ins (share of the pool × pool). The side panel shows the drill stats, a decision table, the
+  hand log, the hero's stack at every level; the end shows place, prize (buy-ins) and the EV lost, with the note that
+  the result is mostly luck and the EV lost measures the play.
+- **Model ('auto').** chipEV while more than 1.5 × the paid places are left, ICM from there on; or always ICM / chipEV.
+  ICM hands with a big field take a few seconds each (perf: ~3–4 s in Node for 9-max with 150 paid; final table
+  ~0.2 s).
+- **Persistence.** The run is in localStorage (`gto.tourneyRun`) after every hand, with the seeded rng, so a reload
+  continues with the same cards; not saved to the account or the drill history.
+- **Approximations (shown in "Cách chấm điểm và giới hạn mô hình").** Push/fold only, also for deep stacks; villains
+  play the equilibrium; one caller at most; no bounties (PKO / KO played as freezeouts of the non-bounty pool); the field
+  is a count and chips; busts elsewhere follow a rate model, not simulated tables.
+- **Not yet (T-7b).** Bounties (PKO heads, bounty cash), deeper stacks through the preflop solver nodes (B-45), saving
+  runs to the history / account and a run report, tuning the bust-rate and blind models on real tournament data.
+
 ## Build order (mapped to the backlog)
 Do now with existing data → after B-2/B-3 → after the postflop solver:
 - Now: T-1 EV-loss scoring for the push/fold solver data; T-2 difficulty levels 1–2; T-3 speed/timebank; T-4 session report v1; T-5 RNG mixed-strategy mode.
