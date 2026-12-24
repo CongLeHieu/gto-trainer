@@ -33,7 +33,8 @@ import { gameFromSettings, MAX_STACK_BB, MultiGame, PfMode, positionLabels } fro
 import { poolInBuyIns, StudyNode } from './study';
 import { allSeated, paidCount, Speed, Stage, TABLE_SIZES, TableSize, TournamentSettings, withStage, withTableSize } from './tournament';
 import { fmtBb } from './format';
-import { actName, DrillScore, heroDiffBb, playWord, pushFoldSkip, scoreDecision } from './drill';
+import { actName, DrillScore, heroDiffBb, normal, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, scoreDecision } from './drill';
+import { RANKS, SUIT_SYMBOLS } from './cards';
 import { icmFloor } from './drillUnits';
 import type { StudyReport } from './study';
 
@@ -43,7 +44,7 @@ import type { StudyReport } from './study';
 
 export type RunStart = 'mid' | 'nearBubble' | 'bubble' | 'ftBubble' | 'finalTable';
 export const RUN_STARTS: [RunStart, string][] = [
-  ['mid', 'Giữa giải (còn ~½ field)'], ['nearBubble', 'Gần bubble'], ['bubble', 'Bubble'], ['ftBubble', 'Bubble bàn cuối'], ['finalTable', 'Bàn cuối'],
+  ['mid', 'Giữa giải (còn ~½ field, stack ngắn)'], ['nearBubble', 'Gần bubble'], ['bubble', 'Bubble'], ['ftBubble', 'Bubble bàn cuối'], ['finalTable', 'Bàn cuối'],
 ];
 export type RunModel = 'auto' | 'chipEV' | 'icm';
 export const RUN_MODELS: [RunModel, string][] = [
@@ -83,12 +84,23 @@ export function runConfigErrors(c: RunConfig, s?: TournamentSettings): string[] 
 export const HANDS_PER_LEVEL: Record<Speed, number> = { regular: 20, turbo: 12, hyper: 6 };
 export const SPEED_TEXT: Record<Speed, string> = { regular: 'Regular (20 ván/mức)', turbo: 'Turbo (12 ván/mức)', hyper: 'Hyper (6 ván/mức)' };
 export const BLIND_STEP = 1.25;
+/**
+ * At a level change the big blind also rises enough that the average stack is at most the run's start average (QA T-7
+ * P-2: busts concentrate chips, and without this the average drifted from 15 to 36–40bb, outside push/fold).
+ */
+export const nextBigBlind = (bb: number, avgChips: number, targetBb: number): number => Math.max(bb * BLIND_STEP, avgChips / targetBb);
+/** The run log keeps the last LOG_MAX lines (QA T-7 perf F-4: the state is stored after every hand). */
+export const LOG_MAX = 200;
 /** Auto model: ICM once at most this × the paid places are left. */
 export const ICM_FROM = 1.5;
-/** Busts per other table and hand at an average stack of A bb: BUST_K / A, clamped to [BUST_MIN, BUST_MAX]. */
-export const BUST_K = 1.2;
-export const BUST_MIN = 0.03;
-export const BUST_MAX = 0.25;
+/**
+ * Bust chance per other table and hand at an average stack of A bb: BUST_K / A, clamped to [BUST_MIN, BUST_MAX]. Calibrated
+ * on the hero's own table playing the same solver game (QA T-7 P-1: ≈ 0.40 busts per hand at 10bb, 0.28 at 15bb,
+ * 0.12–0.28 at 20bb over 11 simulated runs); at most one bust per table and hand, as the one-caller model allows.
+ */
+export const BUST_K = 4.2;
+export const BUST_MIN = 0.05;
+export const BUST_MAX = 0.45;
 /** Auto-fold: the solver folds the hand (frequency below 0.5%) and EV(fold) − EV(play) ≥ this (bb of the hero's stack). */
 export const AUTO_FOLD_BB = 1;
 /** Hands per run at most (a safety stop; a run normally ends far earlier). */
@@ -162,9 +174,6 @@ export function nextRand(st: { rng: number }): number {
 }
 const randOf = (st: { rng: number }) => () => nextRand(st);
 
-function normal(rand: () => number): number {
-  return Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
-}
 /** Log-normal draw around `avg` (σ 0.6, mean-preserving), clamped to [0.2, 3] × avg. */
 const drawStack = (avg: number, rand: () => number): number => avg * clamp(Math.exp(0.6 * normal(rand) - 0.18), 0.2, 3);
 
@@ -221,9 +230,16 @@ export function startRun(s: TournamentSettings, c: RunConfig, seed = (Math.rando
     const have = villains.reduce((a, x) => a + x.chips, 0);
     for (const v of villains) v.chips *= want / have;
   } else {
+    // The field holds the rest; when the drawn villains leave it less than half its average share, they are scaled down
+    // to the average so the total stays left × avg (QA T-7 T-2: the start average was up to 30% above the chosen one).
     st.fieldCount = left - n;
-    st.fieldChips = Math.max(st.total - tableChips, st.fieldCount * 0.5 * c.avgBb);
-    st.total = tableChips + st.fieldChips;
+    st.fieldChips = st.total - tableChips;
+    if (st.fieldChips < st.fieldCount * 0.5 * c.avgBb) {
+      const villains = st.seats.filter((x): x is Seat => !!x && x.id !== 0);
+      const have = villains.reduce((a, x) => a + x.chips, 0);
+      for (const v of villains) v.chips *= ((n - 1) * c.avgBb) / have;
+      st.fieldChips = st.fieldCount * c.avgBb;
+    }
   }
   st.button = Math.floor(rand() * n);
   return st;
@@ -353,7 +369,7 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct):
 
 /** A stack in bb with one decimal ("8.3"). */
 export const fmtStack = (x: number): string => fmtBb(Math.round(x * 10) / 10);
-const cardsText = (c: readonly number[]) => c.map((x) => '23456789TJQKA'[x >> 2] + '♣♦♥♠'[x & 3]).join('');
+const cardsText = (c: readonly number[]) => c.map((x) => RANKS[x >> 2] + SUIT_SYMBOLS[x & 3]).join(' ');
 
 /** What happened in the hand, in Vietnamese (the run log). */
 export function handText(plan: HandPlan, res: Extract<Resolution, { shover: number | null }>, busted: { pos: number; place: number }[]): string {
@@ -382,18 +398,6 @@ export function bustPlaces(start: readonly number[], final: readonly number[], l
   return out.map((pos, i) => ({ pos, place: left - i }));
 }
 
-/** Poisson draw (Knuth; small means only). */
-function poisson(mean: number, rand: () => number): number {
-  if (!(mean > 0)) return 0;
-  const l = Math.exp(-mean);
-  let k = 0, p = 1;
-  for (;;) {
-    p *= rand();
-    if (p <= l || k > 200) return k;
-    k++;
-  }
-}
-
 /** Busts per other table and hand at an average stack of `avgBb`. */
 export const bustRate = (avgBb: number): number => clamp(BUST_K / Math.max(1e-9, avgBb), BUST_MIN, BUST_MAX);
 
@@ -418,11 +422,16 @@ export function finishHand(prev: RunState, plan: HandPlan, res: Extract<Resoluti
     return st;
   }
   let left = playersLeft(st);
-  // Busts elsewhere: other tables ≈ field / seats per table (a table of size at most), each at bustRate.
-  if (st.fieldCount > 0) {
+  // Busts elsewhere: other tables ≈ field / seats per table, each with one bust at most (bustRate). Never the whole
+  // field: its last player has nobody left to lose to (QA T-7 T-1 / R-3 / P-5: his chips vanished).
+  if (st.fieldCount > 1) {
     const seatsNow = balancedSeats(left, st.settings.tableSize);
     const avgBb = st.total / left / st.bb;
-    const k = Math.min(st.fieldCount, poisson(bustRate(avgBb) * (st.fieldCount / seatsNow), rand));
+    const tables = Math.max(1, Math.round(st.fieldCount / seatsNow));
+    const p = bustRate(avgBb);
+    let draws = 0;
+    for (let t = 0; t < tables; t++) if (rand() < p) draws++;
+    const k = Math.min(st.fieldCount - 1, draws);
     if (k > 0) {
       st.fieldCount -= k;
       left -= k;
@@ -440,16 +449,23 @@ export function finishHand(prev: RunState, plan: HandPlan, res: Extract<Resoluti
   }
   if (st.no % handsPerLevel(st) === 0) {
     st.level++;
-    st.bb *= BLIND_STEP;
+    st.bb = nextBigBlind(st.bb, st.total / left, st.config.avgBb);
     st.trail.push(st.seats[heroSeat(st)]!.chips / st.bb);
   }
   balance(st, rand);
-  // Button: the next occupied seat after the current one.
+  // Blinds: the big blind moves to the next occupied seat after this hand's BB (busts included: nobody skips the BB),
+  // and the button follows from it (QA T-7 P-4; no dead button, a simplification).
   const size = st.seats.length;
+  const prevBb = plan.seat[plan.seat.length - 1];
+  let nextBb = prevBb;
   for (let d = 1; d <= size; d++) {
-    const i = (st.button + d) % size;
-    if (st.seats[i]) { st.button = i; break; }
+    const i = (prevBb + d) % size;
+    if (st.seats[i]) { nextBb = i; break; }
   }
+  const occ = st.seats.map((x, i) => (x ? i : -1)).filter((i) => i >= 0);
+  const k = occ.length;
+  st.button = occ[(((occ.indexOf(nextBb) - (k === 2 ? 1 : 2)) % k) + k) % k];
+  if (st.log.length > LOG_MAX) st.log = st.log.slice(-LOG_MAX);
   if (st.no >= MAX_HANDS) st.finish = { place: left, prize: prizeOf(st, left), won: false };
   return st;
 }
@@ -501,11 +517,23 @@ export function heroTurn(plan: HandPlan, node: StudyNode, report: StudyReport | 
   const cls = plan.cls[plan.heroPos];
   const bySolver = (why: string): HeroTurn => ({ ask: false, act: report && plan.u[plan.heroPos] < report.freq[cls] ? 'play' : 'fold', why });
   if (!report) return bySolver('không có lời giải cho tình huống này');
-  const skip = pushFoldSkip(plan.game.stacks, node);
-  if (skip) return bySolver(skip === 'openDepth' ? 'open shove từ UTG–CO với stack hiệu dụng > 12bb (thực tế min-raise / fold)' : 'stack > 20bb, ngoài vùng push/fold');
+  const why = runSkip(plan.stacks, node);
+  if (why) return bySolver(why);
   if (report.rare) return bySolver('tình huống hiếm (solver gần như không đến đây)');
   if (autoFold && report.freq[cls] < 0.005 && heroDiffBb({ ...report, floor: icmFloor(plan.game) }, cls) <= -AUTO_FOLD_BB) return { ask: false, act: 'fold', why: 'fold rõ ràng' };
   return { ask: true, report };
+}
+
+/**
+ * Why the hero's node is outside the push/fold model (null: inside). Open: drill.ts pushFoldSkip. Call: only when the
+ * effective stack (shover vs hero) is above PUSH_FOLD_MAX_BB — a short hero facing a big stack's shove is the most common
+ * call a short stack faces and stays a push/fold decision (QA T-7 P-3; the drill's rule looks at the shover only).
+ */
+export function runSkip(stacks: readonly number[], node: StudyNode): string | null {
+  if (node.action === 'call') return Math.min(stacks[node.opener], stacks[node.hero]) > PUSH_FOLD_MAX_BB ? 'stack hiệu dụng > 20bb, ngoài vùng push/fold' : null;
+  const skip = pushFoldSkip(stacks, node);
+  if (!skip) return null;
+  return skip === 'openDepth' ? 'open từ UTG–CO với stack hiệu dụng > 12bb: thực tế thường min-raise, mô hình chỉ có shove / fold' : 'stack > 20bb, ngoài vùng push/fold';
 }
 
 /** Scores the hero's answer (drill.ts scoreDecision with the hand's ICM floor) and its record. */
@@ -535,7 +563,20 @@ export function parseRun(raw: unknown): RunState | null {
   const okSeats = Array.isArray(s.seats) && s.seats.length >= 2 && s.seats.every((x) => x === null || (typeof x === 'object' && Number.isFinite(x.chips) && x.chips >= 0 && Number.isInteger(x.id)));
   if (s.v !== 1 || !okSeats || !s.config || !s.settings || !Array.isArray(s.settings.payouts) || !Array.isArray(s.decisions) || !Array.isArray(s.log)) return null;
   if (![s.rng, s.no, s.level, s.bb, s.button, s.fieldCount, s.fieldChips, s.total, s.pool, s.auto].every(Number.isFinite)) return null;
-  if (runConfigErrors(s.config).length || heroSeat(s) < 0 && !s.finish) return null;
+  // Full shape (QA T-7 R-2 / T-3: a bad stored run crashed the view on every load).
+  if (!(s.bb > 0) || !Number.isInteger(s.fieldCount) || s.fieldCount < 0 || s.fieldChips < 0 || !Number.isInteger(s.no) || s.no < 0) return null;
+  const st = s.settings;
+  if (!Number.isInteger(st.fieldSize) || st.fieldSize < 2 || !TABLE_SIZES.includes(st.tableSize) || s.seats.length !== st.tableSize
+    || !st.payouts.every(Number.isFinite) || !st.ante || typeof st.eventType !== 'string') return null;
+  if (!Array.isArray(s.trail) || !s.trail.every(Number.isFinite)) return null;
+  if (!s.log.every((x) => x && Number.isInteger(x.no) && typeof x.text === 'string')) return null;
+  const okDecision = (d: RunDecision) => d && Number.isInteger(d.no) && ['pos', 'title', 'hand', 'action', 'best', 'grade'].every((k) => typeof d[k as keyof RunDecision] === 'string')
+    && Number.isFinite(d.ev_loss_bb) && Number.isFinite(d.stake_bb) && Number.isFinite(d.stackBb) && (d.lossBuyIns === null || Number.isFinite(d.lossBuyIns));
+  if (!s.decisions.every(okDecision)) return null;
+  const f = s.finish;
+  if (f !== null && !(f && typeof f === 'object' && Number.isInteger(f.place) && f.place >= 1 && Number.isFinite(f.prize) && typeof f.won === 'boolean')) return null;
+  const heroes = s.seats.filter((x) => x?.id === 0).length;
+  if (runConfigErrors(s.config).length || (!f && (heroes !== 1 || playersLeft(s) < 2 || !s.seats[s.button]))) return null;
   return s;
 }
 

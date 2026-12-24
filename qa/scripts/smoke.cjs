@@ -224,7 +224,7 @@ async function tab(page, name) {
     await page.getByRole('button', { name: 'Bắt đầu giải' }).click();
     let asked = 0, ok = true;
     for (let i = 0; i < 25 && asked < 3; i++) {
-      await page.waitForFunction(() => document.querySelector('.tr-finish') || document.querySelector('.dr-actions button:not([disabled])') || [...document.querySelectorAll('button')].some((b) => b.textContent.startsWith('Ván tiếp')), null, { timeout: 60000 });
+      await page.waitForFunction(() => document.querySelector('.tr-finish') || document.querySelector('.dr-actions button:not([disabled])') || [...document.querySelectorAll('button')].some((b) => b.textContent.startsWith('Ván tiếp') && !b.disabled), null, { timeout: 60000 });
       if (await page.locator('.tr-finish').count()) break;
       if (await page.locator('.dr-actions button:not([disabled])').count()) {
         ok = ok && (await page.locator('.dr-spot .hand .card').count()) === 2;
@@ -236,13 +236,13 @@ async function tab(page, name) {
       await page.getByRole('button', { name: /Ván tiếp/ }).click();
     }
     const head = await page.locator('.tr-run-head').textContent();
-    rec('run: hands are played and answered by keyboard; header shows hand, level, players left', ok && /Ván \d+ · Mức \d+/.test(head) && /Còn \d+/.test(head), `${asked} asked · ${head}`);
+    rec('run: hands are played and answered by keyboard; header shows hand, level, players left', ok && /Ván \d+ · Mức \d+/.test(head) && /còn \d+/i.test(head), `${asked} asked · ${head}`);
     rec('run: the side panel counts the answers and logs the hands', (await page.locator('.tr-log li').count()) > 0 && /Quyết định: \d/.test(await page.locator('.drill .panel').nth(1).textContent()));
     await page.reload();
     await page.locator('.tr-run-head').waitFor({ timeout: 30000 });
     rec('run: the run survives a reload', /Ván \d+/.test(await page.locator('.tr-run-head').textContent()));
     page.once('dialog', (d) => d.accept());
-    const quit = page.getByRole('button', { name: /Bỏ giải này|Giải mới/ });
+    const quit = page.getByRole('button', { name: /Bỏ giải này|Đổi thiết lập/ }).first();
     await quit.click();
     await page.getByRole('button', { name: 'Bắt đầu giải' }).waitFor({ timeout: 10000 });
     rec('run: Bỏ giải returns to the setup', true);
@@ -857,7 +857,7 @@ async function tab(page, name) {
     await tab(page, t);
     await page.waitForTimeout(300);
     const txt = await page.evaluate(() => document.body.innerText);
-    for (const re of [/(?<!min-)cash/i, /100bb/, /6-max 100/, /không có ante/]) if (re.test(txt)) cashHits.push(`${t}: ${re}`);
+    for (const re of [/(?<!min-)cash/i, /100bb/, /6-max 100/, /không có ante/]) { const m = re.exec(txt); if (m) cashHits.push(`${t}: ${re} «${txt.slice(Math.max(0, m.index - 60), m.index + 20).replace(/\s+/g, ' ')}»`); }
   }
   rec('no cash copy on any tab', cashHits.length === 0, cashHits.join(' | '));
 

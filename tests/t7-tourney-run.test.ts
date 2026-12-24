@@ -7,7 +7,7 @@ import {
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { studyReport } from '../src/lib/study';
-import { heroTurn, scoreRunDecision } from '../src/lib/tourneyRun';
+import { heroTurn, LOG_MAX, nextBigBlind, runSkip, scoreRunDecision } from '../src/lib/tourneyRun';
 import { shippedTieMatrix } from './helpers';
 
 const base = withEventType(withFieldSize(sitePreset('gg'), 100), 'freezeout');
@@ -200,5 +200,58 @@ describe('T-7 tournament run engine', () => {
       } else st = finishHand(st, plan, done, { auto: true });
     }
     expect(scored + st.auto).toBeGreaterThan(0);
+  });
+
+  it('QA P-3: a short hero facing a deep shove is asked; only an effective stack > 20bb is skipped', () => {
+    const stacks = [30, 12, 15, 8];
+    expect(runSkip(stacks, { action: 'call', hero: 3, opener: 0 })).toBeNull();
+    expect(runSkip([30, 12, 15, 25], { action: 'call', hero: 3, opener: 0 })).toMatch(/hiệu dụng/);
+    expect(runSkip([30, 12, 15, 8], { action: 'open', hero: 0, opener: 0 })).not.toBeNull(); // UTG deep open
+  });
+
+  it('QA P-2: at a level change the big blind keeps the average at most the start average', () => {
+    expect(nextBigBlind(1, 15, 15)).toBeCloseTo(1.25, 9); // average = target: the plain step
+    expect(nextBigBlind(1, 40, 15)).toBeCloseTo(40 / 15, 9); // chips concentrated: blinds catch up
+  });
+
+  it('QA P-4: the big blind moves one occupied seat per hand, also after a bust', () => {
+    let st = startRun(base, cfg({ start: 'finalTable' }), 77);
+    let checked = 0;
+    for (let i = 0; i < 200 && !st.finish && checked < 30; i++) {
+      const plan = dealPlan(st);
+      const strat = fakeStrategy(plan.stacks.length, 0.25, 0.25);
+      let res = resolveHand(plan, strat);
+      if (res.stop) res = resolveHand(plan, strat, 'fold');
+      if (res.stop) throw new Error('stopped twice');
+      const next = finishHand(st, plan, res);
+      if (next.finish) break;
+      const bbSeat = plan.seat[plan.seat.length - 1];
+      const nextPlan = dealPlan(structuredClone(next));
+      const size = next.seats.length;
+      let want = -1;
+      for (let d = 1; d <= size; d++) if (next.seats[(bbSeat + d) % size]) { want = (bbSeat + d) % size; break; }
+      expect(nextPlan.seat[nextPlan.seat.length - 1]).toBe(want);
+      st = next;
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+
+  it('QA T-1: busts elsewhere never remove the whole field; the log is capped', () => {
+    for (const seed of [3, 31, 43, 60, 64]) {
+      const s2 = { ...withFieldSize(base, 20), tableSize: 2 as const };
+      let st = startRun(s2, cfg({ start: 'ftBubble', speed: 'hyper' }), seed);
+      for (let i = 0; i < 400 && !st.finish; i++) {
+        const plan = dealPlan(st);
+        const strat = fakeStrategy(plan.stacks.length, 0.4, 0.2);
+        let res = resolveHand(plan, strat);
+        if (res.stop) res = resolveHand(plan, strat, 'fold');
+        if (res.stop) throw new Error('stopped twice');
+        const before = st.seats.reduce((a, x) => a + (x?.chips ?? 0), 0) + st.fieldChips;
+        st = finishHand(st, plan, res);
+        if (!st.finish) expect(st.seats.reduce((a, x) => a + (x?.chips ?? 0), 0) + st.fieldChips).toBeCloseTo(before, 6);
+        expect(st.log.length).toBeLessThanOrEqual(LOG_MAX);
+      }
+    }
   });
 });

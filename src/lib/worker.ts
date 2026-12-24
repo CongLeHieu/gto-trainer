@@ -159,7 +159,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     const n = msg.game.stacks.length;
     const nodes: StudyNode[] = Array.from({ length: msg.hero }, (_, k) => ({ action: 'call' as const, hero: msg.hero, opener: k }));
     if (msg.hero < n - 1) nodes.unshift({ action: 'open', hero: msg.hero, opener: msg.hero });
-    return { push: res.push, call: res.call, forced: res.forced, reports: nodes.map((x) => studyReport(m, msg.game, res, x)), ms, cached } satisfies RunSolution;
+    return { push: res.push, call: res.call, forced: res.forced, reports: nodes.map((x) => studyReport(m, msg.game, res, x, { bf: false })), ms, cached } satisfies RunSolution;
   }
   // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).
   if (msg.kind === 'preflop') {
