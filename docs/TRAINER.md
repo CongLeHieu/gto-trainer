@@ -48,7 +48,7 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 - **Actions.** Every action the solver has at the node, labelled as in Study (Fold / Call / Raise x / 3-bet x /
   4-bet x / All-in x); keys F / C / R / A or 1–4, Space / Enter = next hand.
 - **Dealing.** Only hands the hero brings to the node (own reach ≥ PREFLOP_REACH_EPS), by combos × reach. A share
-  (0 / 60% / 100%) comes from the close decisions: mixed classes (no action ≥ 90%) or two actions within 0.5bb.
+  (0 / 60% / 100%) comes from the close decisions: mixed classes (no action ≥ 90%) or two actions within 0.15bb. Nodes with a narrow villain range and classes with unstable EVs (an action played ≥ 25% losing ≥ 0.3bb) are not dealt (QA B-45 P-1).
 - **Scoring.** EV loss = EV(best action) − EV(chosen) for the dealt class (chipEV bb; ICM bb-equivalents), graded on
   the push/fold scale (`gradeOf`: Correct < 0.05bb or < 0.3bb when the solver plays the action ≥ 25%). Stake =
   EV(best) − EV(worst). Session stats reuse `drillStats` (EV-weighted accuracy, Best/Correct %).

@@ -4,6 +4,7 @@ import { LazySlot } from './ErrorBoundary';
 import { lazyRetry } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 import { browserStore } from '../lib/settingsStorage';
+import { TabIntro } from './TabIntro';
 
 // Tournament drill (B-6): own chunk (drill engine, table view, history).
 const DrillTab = lazyRetry(() => import('./DrillTab').then((m) => ({ default: m.DrillTab })));
@@ -28,6 +29,7 @@ export function TrainerTab({ user }: { user: User | null }) {
             onClick={() => setView(x)}>{l}</button>
         ))}
       </div>
+      {v === 'pushfold' && <TabIntro tab="trainer" />}
       {v === 'pushfold'
         ? <Suspense fallback={<p className="muted">Đang tải…</p>}><DrillTab user={user} /></Suspense>
         : <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopDrill /></LazySlot>}

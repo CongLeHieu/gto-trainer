@@ -64,7 +64,7 @@ export default function App() {
             </div>
           </header>
           <main id="main" tabIndex={-1}>
-            {tab !== 'Hands' && <TabIntro tab={tab.toLowerCase().replace('/', '') as IntroTab} />}
+            {tab !== 'Hands' && tab !== 'Trainer' && <TabIntro tab={tab.toLowerCase().replace('/', '') as IntroTab} />}
             <ErrorBoundary key={tab}>
               {tab === 'Trainer' && <TrainerTab user={user} />}
               {tab === 'Study' && <Suspense fallback={<p className="muted">Đang tải…</p>}><StudyTab /></Suspense>}

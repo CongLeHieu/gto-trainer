@@ -15,14 +15,14 @@ const INTROS: Record<IntroTab, ReactNode> = {
 
 const toMain = () => document.getElementById('main')?.focus();
 
-/** The intro of `tab` while beginner mode is on and it was not dismissed. */
-export function TabIntro({ tab }: { tab: IntroTab }) {
+/** The intro of `tab` while beginner mode is on and it was not dismissed; `children` replace its text (a view's own copy). */
+export function TabIntro({ tab, children }: { tab: IntroTab; children?: ReactNode }) {
   const { on, seen } = useBeginner();
   if (!on || seen.includes(tab)) return null;
   return (
     // A note, not a landmark: it sits inside <main>.
     <div className="intro small" role="note" aria-label="Giới thiệu nhanh">
-      <p>{INTROS[tab]}</p>
+      <p>{children ?? INTROS[tab]}</p>
       <div className="row">
         <button type="button" onClick={() => { dismiss(tab); toMain(); }}>Đã hiểu</button>
         <button type="button" className="link" onClick={() => { setOn(false); toMain(); }}>Tắt chế độ người mới</button>

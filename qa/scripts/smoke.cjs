@@ -207,6 +207,8 @@ async function tab(page, name) {
       await page.locator('.dr-feedback').waitFor({ timeout: 5000 });
       ok = ok && (await page.locator('.dr-feedback tbody tr').count()) === btns;
       await page.keyboard.press('Space');
+      // The answered hand stays (dimmed) until the next one is dealt (QA B-45 U-1).
+      await page.waitForFunction(() => !document.querySelector('.drill .dr-feedback') && !document.querySelector('.drill .pfd-busy'), null, { timeout: 60000 });
     }
     rec('pf drill: 6 hands answered by keyboard, ≥ 2 actions each, feedback row per action', ok, [...seen].join(','));
     rec('pf drill: session counts the answers', /Quyết định: 6/.test(await page.locator('.drill .panel').nth(1).textContent()));

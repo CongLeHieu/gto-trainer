@@ -218,6 +218,14 @@ button.dr-play-call { background: var(--act-call); border-color: var(--act-call)
 .dr-seat.dr-raise { border-color: var(--act-raise); }
 .dr-seat.dr-raise .dr-act { color: var(--act-raise); font-weight: 600; }
 button.pfd-act { font-weight: 600; }
+/* QA B-45 U-7: branded fieldsets, one nowrap item per label; U-6 session table; U-1 the previous hand dims while the next loads. */
+.dr-config fieldset { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid var(--border); border-radius: 8px; margin: 8px 0; padding: 6px 10px 8px; }
+.dr-config legend { color: var(--muted); padding: 0 4px; }
+.dr-config fieldset label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+.dr-config fieldset label:has(input[type=checkbox]) { white-space: nowrap; }
+@media (pointer: coarse) { .dr-config fieldset label { min-height: 40px; } .dr-config fieldset input { width: 20px; height: 20px; } }
+.pfd-session th { white-space: nowrap; }
+.pfd-busy { opacity: .5; }
 button.pfd-call, button.pfd-raise, button.pfd-allin { color: var(--on-fill); }
 button.pfd-call { background: var(--act-call); border-color: var(--act-call); }
 button.pfd-raise { background: var(--act-raise); border-color: var(--act-raise); }
