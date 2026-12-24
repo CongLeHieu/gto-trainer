@@ -158,4 +158,39 @@ select 'trim executable by authenticated/anon/public: ' || has_function_privileg
   || '/' || has_function_privilege('anon', 'public.drill_decisions_trim()', 'execute');
 rollback;
 SQL
+# T-9: custom_drills — own rows only (also through an upsert on another user's id), data check, no anon access.
+psql -v ON_ERROR_STOP=1 -d $DB -At <<'SQL'
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.custom_drills (id, data) values ('00000000-0000-0000-0000-000000000001', '{"v":1}');
+insert into public.custom_drills (id, user_id, data) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', '{"v":1,"name":"x"}')
+  on conflict (id) do update set data = excluded.data, user_id = excluded.user_id;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+do $$ begin
+  if exists (select 1 from public.custom_drills) then raise exception 'FAIL: B sees A custom drills'; end if;
+  begin
+    insert into public.custom_drills (id, data) values ('00000000-0000-0000-0000-000000000001', '{"v":1,"name":"b"}')
+      on conflict (id) do update set data = excluded.data, user_id = excluded.user_id;
+    raise exception 'FAIL: B took over A custom drill';
+  exception when insufficient_privilege then raise notice 'B cannot take over A custom drill: OK';
+  end;
+  begin
+    insert into public.custom_drills (id, data) values (gen_random_uuid(), '[]');
+    raise exception 'FAIL: non-object custom drill accepted';
+  exception when check_violation then raise notice 'bad custom drill rejected: OK';
+  end;
+end $$;
+delete from public.custom_drills;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select 'A custom drill after B: ' || (data->>'name') from public.custom_drills;
+reset role;
+set local role anon;
+do $$ begin
+  perform 1 from public.custom_drills;
+  raise exception 'FAIL: anon can read custom drills';
+exception when insufficient_privilege then raise notice 'anon has no custom drill access: OK';
+end $$;
+rollback;
+SQL
 psql -q -d postgres -c "drop database $DB"

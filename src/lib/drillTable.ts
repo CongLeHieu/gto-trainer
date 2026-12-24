@@ -28,11 +28,13 @@ export interface TablePlan {
   skipped: SkippedSeat[];
   /** Drillable nodes over a full rotation (every button position); 0 when the table is invalid. */
   rotation: number;
+  /** The table is valid, but the hero has no push/fold node at this button position. */
+  noNode: boolean;
   /** Vietnamese; non-empty = no spot can be dealt. */
   errors: string[];
 }
 
-export type PlanConfig = Pick<DrillConfig, 'model' | 'pko' | 'nodes' | 'rotate'>;
+export type PlanConfig = Pick<DrillConfig, 'model' | 'pko' | 'nodes' | 'rotate' | 'villain'>;
 
 export const NO_SEAT_STACKS = 'Bàn của tôi cần stack từng ghế trong Thiết lập giải';
 export const NO_NODE = 'Bàn này không có tình huống push/fold (người shove ≤ 20bb) cho ghế của bạn';
@@ -70,7 +72,7 @@ export function turnNodeCount(settings: TournamentSettings, types: readonly Dril
 /** The drill plan of the settings' table at turn `turn` (pure). */
 export function tablePlan(settings: TournamentSettings, config: PlanConfig, turn = 0): TablePlan {
   const s = turnSettings(settings, config.rotate, turn);
-  const empty: TablePlan = { settings: s, game: null, seats: [], hero: -1, nodes: [], skipped: [], rotation: 0, errors: [] };
+  const empty: TablePlan = { settings: s, game: null, seats: [], hero: -1, nodes: [], skipped: [], rotation: 0, noNode: false, errors: [] };
   // A satellite where everyone left has a seat: every action has the same $EV (B-23).
   const seated = seatedNote(s);
   if (seated) return { ...empty, errors: [seated] };
@@ -86,16 +88,28 @@ export function tablePlan(settings: TournamentSettings, config: PlanConfig, turn
   if (sg.errors.length) return { ...plan, errors: sg.errors };
   if (hero < 0) return { ...plan, errors: [`Ghế của bạn (ghế ${s.heroSeat}) không có ở bàn`] };
   for (const node of nodesAt(g.stacks.length, hero, config.nodes)) {
-    const why = pushFoldSkip(g.stacks, node);
+    if (config.villain !== undefined && node.action === 'call' && node.opener !== config.villain) continue;
+    let why = pushFoldSkip(g.stacks, node);
+    // A shover picked in the spot builder (T-9, QA P-2): a deep BTN / SB is fine when the seats behind are short, since only
+    // the effective stack is at risk (SB 40bb into a 10bb BB solves like SB 10bb).
+    if (why === 'deep' && config.villain !== undefined && node.opener >= g.stacks.length - 3
+      && !pushFoldSkip(g.stacks, { action: 'open', hero: node.opener, opener: node.opener })) why = null;
     if (why) plan.skipped.push({ seat: sg.seats[node.opener], pos: node.opener, stack: g.stacks[node.opener], reason: why });
     else plan.nodes.push(node);
   }
   // Every button position of the user's settings (the game's validity does not depend on the button).
   for (let t = 0; t < settings.stacks!.length; t++) plan.rotation += turnNodeCount(settings, config.nodes, t);
   // The rotate hint only when rotation helps: another button position has a node (QA B-58 T-3).
-  if (!plan.nodes.length) plan.errors.push(!config.rotate && plan.rotation > 0 ? `${NO_NODE} — thử bật Xoay button` : NO_NODE);
+  plan.noNode = !plan.nodes.length;
+  if (plan.noNode) plan.errors.push(!config.rotate && plan.rotation > 0 ? `${NO_NODE} — thử bật Xoay button` : NO_NODE);
   return plan;
 }
+
+/**
+ * The errors that stop a run. With rotation, the current button having no node is not one while another turn has one
+ * (QA B-58 R-2: the run starts at the first turn with a node, nextTableSpot).
+ */
+export const planErrors = (p: TablePlan, rotate: boolean): string[] => (p.noNode && rotate && p.rotation > 0 ? [] : p.errors);
 
 /** Drillable nodes over a full rotation (every button position). */
 export const rotationNodeCount = (settings: TournamentSettings, config: Pick<DrillConfig, 'model' | 'pko' | 'nodes'>): number =>

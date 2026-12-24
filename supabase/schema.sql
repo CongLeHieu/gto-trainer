@@ -165,3 +165,37 @@ revoke all on function public.drill_decisions_trim() from public, anon, authenti
 drop trigger if exists drill_decisions_trim on public.drill_decisions;
 create trigger drill_decisions_trim after insert on public.drill_decisions
   for each row execute function public.drill_decisions_trim();
+
+-- ---------------------------------------------------------------------------------------------
+-- T-9: custom drills (one row per saved drill). Idempotent. Private to their owner: sharing is a self-contained link
+-- (src/lib/customDrill.ts), never a row other users can read.
+-- data = { v, name, note?, settings: <tournament settings envelope>, config } (validated client-side on every read).
+create table if not exists public.custom_drills (
+  id uuid primary key,             -- made by the client, so a drill saved on a device keeps its id in the account
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+create index if not exists custom_drills_user_idx on public.custom_drills(user_id, updated_at desc);
+
+alter table public.custom_drills enable row level security;
+
+drop policy if exists "own custom drills" on public.custom_drills;
+create policy "own custom drills" on public.custom_drills
+  for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- 500 KB: a pasted payout table of 10,000 places is about 150 KB.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.custom_drills'::regclass and conname = 'custom_drills_data_check'
+  ) then
+    alter table public.custom_drills add constraint custom_drills_data_check
+      check (jsonb_typeof(data) = 'object' and octet_length(data::text) <= 500000);
+  end if;
+end $$;
+
+revoke all on public.custom_drills from anon;
+revoke all on public.custom_drills from authenticated;
+grant select, insert, update, delete on public.custom_drills to authenticated;

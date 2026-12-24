@@ -111,6 +111,24 @@ Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" 
   a side is redrawn (after two redraws, one class is enough).
 - Any-two (degenerate) nodes of realistic tables are skipped.
 
+## 9. Custom drills (T-9, built 2026-12-25)
+Trainer → Push/fold → "Bài drill của tôi" (lib/customDrill.ts, lib/drillFilter.ts, components/CustomDrills.tsx).
+- **What a drill is.** Name, note, its own tournament settings and a drill config. It plays the same for everyone and
+  never changes the tab's settings, draft config or level; answers count as Tự chọn and open a session of their own.
+- **Fixed spot** ("Tạo tình huống"): 2–9 seats with a stack (and bounty) each, the hero's position, folded to him or one
+  shover, stage / players left / average stack, EV model. It is a table-mode config with one node (`villain`). Rules of the
+  push/fold drill apply (UTG–CO opens ≤ 12bb effective; a shover ≤ 20bb, where BTN / SB count by effective stack) and are
+  explained in the form. A spot where one action is right with any two cards is still dealt, with a note after the answer.
+  A stage with fewer players left than seats (Sit & Go bubble) removes seats; players left that do not fit the stage warn.
+- **Current config** ("Lưu cấu hình hiện tại"): random tables, optionally only some hero positions (`heroPos`: tables are
+  redrawn until the designated hero sits there), or "Bàn của tôi".
+- **Hand filter** (`hands`, range text, frequencies ignored): only these hands are dealt; "Tay khó" is the share of close
+  ones among them. It replaces the premium and RNG-mode dealing. The solution and grading do not change.
+- **Storage.** Account (`custom_drills`, RLS own rows) or localStorage when signed out, moved on request; 100 drills.
+- **Links.** `#bai=<base64url JSON>`: the drill is in the URL hash, so nothing is published on a server and links cannot be
+  revoked. Validated on read (known fields only). Very long pasted payout tables (> 16,000 characters) cannot be shared.
+- **Not yet.** Statistics per drill (answers store the drill id in `spot.drill`), preflop 15–60bb nodes, drill packs (B-78).
+
 ## Build order (mapped to the backlog)
 Do now with existing data → after B-2/B-3 → after the postflop solver:
 - Now: T-1 EV-loss scoring for the push/fold solver data; T-2 difficulty levels 1–2; T-3 speed/timebank; T-4 session report v1; T-5 RNG mixed-strategy mode.

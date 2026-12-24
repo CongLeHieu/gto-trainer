@@ -18,6 +18,7 @@ import { SKIPPED_NOTE, StatsLine, StatsRow } from './DrillStatsLine';
 import { LazySlot } from './ErrorBoundary';
 import { lazyRetry, memoImport } from './lazyRetry';
 import { moduleStore } from './moduleStore';
+import { onSharedDrill } from './sharedDrill';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
   appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeatRange, drillSeats, satSeats, DrillSpot,
@@ -46,8 +47,11 @@ export interface Solved { spot: DrillSpot; r: WithUnits<DrillSolution[number]>; 
  */
 export interface Prepared extends Solved { deal: DealtHand; level: DrillLevel | null; pos?: [number, number]; modes: DrillModes; roll?: number }
 export interface Answer { score: DrillScore; record: DrillRecord }
-/** `turn`: "Bàn của tôi" with rotation, the turn of the next spot (DrillRun; kept by a 'resume' start, QA B-58 R-1). */
-export type Active = { config: DrillConfig; settings: TournamentSettings; turn?: number };
+/**
+ * `turn`: "Bàn của tôi" with rotation, the turn of the next spot (DrillRun; kept by a 'resume' start, QA B-58 R-1). `drill`:
+ * a custom drill (T-9), run on its own config and settings as Tự chọn whatever the level.
+ */
+export type Active = { config: DrillConfig; settings: TournamentSettings; turn?: number; drill?: { id: string; name: string } };
 /**
  * Open session report: the current session (in-memory records), an ended one of this page load (in-memory `records`),
  * or a past one (local records signed out, or `id` loaded from the DB signed in). `owner`: the user it was opened for
@@ -72,6 +76,11 @@ const ModesRow = lazyRetry(() => runReady().then((m) => ({ default: m.ModesRow }
  */
 const tableChunk = moduleStore({ planInfo: null as typeof import('./DrillTable').planInfo | null });
 const TablePanel = lazyRetry(() => import('./DrillTable').then((m) => { tableChunk.set({ planInfo: m.planInfo }); return { default: m.TablePanel }; }));
+/** "Bài drill của tôi" (T-9): list, builder and opened links, loaded when the panel opens. */
+const CustomDrills = lazyRetry(() => import('./CustomDrills').then((m) => ({ default: m.CustomDrills })));
+const customPanel = moduleStore({ open: false });
+/** An opened drill link shows in the panel; the link stays there (a hand on screen closes the panel) until it is dismissed. */
+onSharedDrill(() => customPanel.set({ open: true }));
 const LEVEL_LOCK = 'Bàn của tôi luôn chạy như Tự chọn (không tính lên/xuống cấp)';
 
 /**
@@ -86,14 +95,30 @@ function withRun(f: (m: Run) => void, a?: Active) {
   });
 }
 /** Starts / restarts a run (Bắt đầu, Chia lại, Áp dụng, Thử lại) once the engine is there. */
-const startRun = (config: DrillConfig, settings: TournamentSettings, mode?: Parameters<Run['start']>[2]) =>
-  withRun((m) => m.start(config, settings, mode), { config, settings });
+const startRun = (a: Active, mode?: Parameters<Run['start']>[2]) => withRun((m) => m.start(a.config, a.settings, mode, a.drill), a);
+/**
+ * The custom drill the current session belongs to: starting another drill opens a new session, so a report is about one.
+ * Kept after "Thoát bài": the session's mistakes are rebuilt and replayed on the drill's own settings.
+ */
+let sessionDrill: Active | undefined;
+function claimSession(of?: Active) {
+  if (of?.drill?.id !== sessionDrill?.drill?.id && store.get().session.length) newSession();
+  sessionDrill = of;
+}
+/** Starts a custom drill (T-9) on its own config and settings; the drill config and level of the tab are untouched. */
+export function startCustom(d: { id: string; name: string; config: DrillConfig; settings: TournamentSettings }) {
+  const a: Active = { config: d.config, settings: d.settings, drill: { id: d.id, name: d.name } };
+  claimSession(a);
+  customPanel.set({ open: false }); // the hand is below the panel
+  startRun(a, 'new');
+}
 /** Hover / focus of a "Báo cáo" button: the report chunk starts loading before the click. */
 const reportPrefetch = { onMouseEnter: SessionReport.preload, onFocus: SessionReport.preload };
 
 const LOCAL_KEY = 'gto.drillHistory:anon';
 
-const newSessionId = (): string => {
+/** A random uuid (session and custom drill ids). */
+export const newId = (): string => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   const b = crypto.getRandomValues(new Uint8Array(16));
   b[6] = (b[6] & 0x0f) | 0x40;
@@ -113,7 +138,7 @@ export const store = moduleStore({
   /** `retry`: another attempt can succeed ("Thử lại" shown); config errors cannot. */
   err: null as { msg: string; retry: boolean } | null,
   saveErr: '',
-  sessionId: newSessionId(),
+  sessionId: newId(),
   session: [] as DrillRecord[],
   /** ICM EV lost this session in buy-ins (the records keep the share of the pool; pools differ per spot). */
   sessionBuyIns: 0,
@@ -196,7 +221,7 @@ function newSession() {
   const st = store.get();
   ended.set(st.sessionId, st.session);
   if (ended.size > ENDED_MAX) ended.delete(ended.keys().next().value!);
-  store.set({ session: [], sessionBuyIns: 0, sessionId: newSessionId(), report: st.report?.current ? null : st.report });
+  store.set({ session: [], sessionBuyIns: 0, sessionId: newId(), report: st.report?.current ? null : st.report });
 }
 
 /**
@@ -236,13 +261,17 @@ export function DrillTab({ user }: { user: User | null }) {
   // Table mode waits for its plan (or the per-seat stacks) before it can start.
   const blockedStart = errors.length > 0 || (table && !plan);
   const openSettings = useOpenSettings();
+  const { open: showCustom } = customPanel.use();
+  const customBtn = useRef<HTMLButtonElement>(null);
   const { cur, answer } = st;
   // A report opened for another user (sign-out / account switch) is closed (QA T-A R-4).
   const owner = uid ?? '';
   const report = st.report?.owner === owner ? st.report : null;
   useEffect(() => { if (store.get().report && store.get().report?.owner !== owner) store.set({ report: null }); }, [owner]);
   // The drill no longer matches what the user set up: offer to apply.
-  const changed = !!st.active && (st.active.settings !== settings || st.active.config !== st.draft);
+  const custom = st.active?.drill;
+  const ofReport = report?.current ? sessionDrill : undefined;
+  const changed = !!st.active && !custom && (st.active.settings !== settings || st.active.config !== st.draft);
   // A hand is only shown by the engine, so R is loaded whenever there is one to answer.
   const act = useCallback((action: DrillAction) => R?.answerSpot(action, uid), [uid]);
 
@@ -287,7 +316,8 @@ export function DrillTab({ user }: { user: User | null }) {
   const startNow = () => {
     store.set({ draft });
     closeConfig();
-    startRun(draft, settings);
+    claimSession();
+    startRun({ config: draft, settings });
   };
 
   return (
@@ -296,7 +326,7 @@ export function DrillTab({ user }: { user: User | null }) {
         <h2>Drill giải đấu — push/fold ≤ 20bb</h2>
         <p className="muted small">Mỗi ván một quyết định shove / fold hoặc call / fold, chấm theo EV mất so với lời giải Nash push/fold của chính tình huống đó.</p>
         <div className="row">
-          <button className="primary dr-start" disabled={blockedStart} onClick={startNow}>{st.active ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}</button>
+          <button className="primary dr-start" disabled={blockedStart} onClick={startNow}>{st.active && !custom ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}</button>
           <label>Bàn{' '}
             <select
               aria-label="Bàn" value={draft.source}
@@ -309,6 +339,17 @@ export function DrillTab({ user }: { user: User | null }) {
           <LevelPicker state={lv} nodes={draft.nodes} locked={table} settings={settings} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
+        <div className="row">
+          <button ref={customBtn} className={showCustom ? 'active' : ''} aria-expanded={showCustom} onMouseEnter={CustomDrills.preload} onFocus={CustomDrills.preload}
+            onClick={() => customPanel.set({ open: !showCustom })}>Bài drill của tôi</button>
+          {custom && (
+            <span className="small dr-custom">
+              Đang chơi bài <b>{custom.name}</b> (không tính lên/xuống cấp).{' '}
+              <button className="link small" onClick={() => { withRun((m) => m.quit()); customPanel.set({ open: true }); customBtn.current?.focus(); }}>Thoát bài</button>
+            </span>
+          )}
+        </div>
+        {showCustom && <LazySlot fallback={<p className="muted small" role="status">Đang tải bài drill…</p>}><CustomDrills uid={uid} draft={draft} settings={settings} /></LazySlot>}
         {table && !seatStacks && (
           <p className="small dr-table-need">
             Bàn của tôi cần stack từng ghế trong Thiết lập giải.{' '}
@@ -341,7 +382,7 @@ export function DrillTab({ user }: { user: User | null }) {
         {st.err && (
           <div className="row">
             <span className="error small">{st.err.msg}</span>
-            {st.active && st.err.retry && <button onClick={() => startRun(st.active!.config, st.active!.settings, 'resume')}>Thử lại</button>}
+            {st.active && st.err.retry && <button onClick={() => startRun(st.active!, 'resume')}>Thử lại</button>}
           </div>
         )}
         {cur && R && <R.SpotView p={cur} answer={answer} act={act} uid={uid} />}
@@ -351,11 +392,11 @@ export function DrillTab({ user }: { user: User | null }) {
         {cur && answer && <LazySlot><MiniGrid p={cur} /></LazySlot>}
         {report && (
           <ReportPanel
-            view={report} session={st.session} buyIns={st.sessionBuyIns} settings={settings} fallback={{ config: draft, settings }}
-            blocked={!st.active && errors.length ? errors[0] : ''}
+            view={report} session={st.session} buyIns={st.sessionBuyIns} settings={ofReport?.settings ?? settings} fallback={ofReport ?? { config: draft, settings }}
+            blocked={!st.active && !ofReport && errors.length ? errors[0] : ''}
           />
         )}
-        <SessionPanel session={st.session} buyIns={st.sessionBuyIns} level={lv} replayDone={st.replayDone} uid={uid} />
+        <SessionPanel custom={!!custom} session={st.session} buyIns={st.sessionBuyIns} level={lv} replayDone={st.replayDone} uid={uid} />
         <HistoryPanel rows={history.rows} signedIn={!!uid} err={history.err} loading={history.loading} uid={uid} />
       </div>
     </div>
@@ -397,10 +438,15 @@ function LevelPicker({ state, nodes, locked, settings }: { state: LevelState; no
 /** `summary`: table mode's summary text (planInfo), null for a random table. */
 const LEVEL_VALUE = 'theo cấp độ';
 
-function ConfigPanel({ draft, errors, settings, level, summary }: {
-  draft: DrillConfig; errors: string[]; settings: TournamentSettings; level: DrillLevel | null; summary: string | null;
+/**
+ * The drill config controls. `onChange`: edits another config than the tab's draft (the custom drill builder, T-9): no
+ * practice modes (they stay the player's own) and no note about the settings' stage.
+ */
+export function ConfigPanel({ draft, errors, settings, level, summary, onChange }: {
+  draft: DrillConfig; errors: string[]; settings: TournamentSettings; level: DrillLevel | null; summary: string | null; onChange?: (patch: Partial<DrillConfig>) => void;
 }) {
-  const set = (patch: Partial<DrillConfig>) => store.set({ draft: { ...draft, ...patch } });
+  const set = onChange ?? ((patch: Partial<DrillConfig>) => store.set({ draft: { ...draft, ...patch } }));
+  const ids = onChange ? 'cd' : 'dr';
   const toggleNode = (n: 'open' | 'call', on: boolean) => set({ nodes: on ? [...new Set([...draft.nodes, n])] : draft.nodes.filter((x) => x !== n) });
   const mode = drillMode(draft);
   // B-23: satellite stages where everyone left has a seat cannot be drilled (every action has the same $EV).
@@ -409,7 +455,7 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   // R-1: that config is rejected, since a promotion would use it).
   const lockNodes = level === 1 && draft.nodes.length > 0;
   // The drill stage vs the settings stage (B-56): another stage picked, or the nearest drill stage of the settings one.
-  const note = drillStageNote(settings.stage, draft.stage);
+  const note = onChange ? null : drillStageNote(settings.stage, draft.stage);
   const stageRef = useRef<HTMLSelectElement>(null);
   const settingsStage = STAGE_LABELS[settings.stage];
   const bountyEvent = hasBounty(settings.eventType);
@@ -420,7 +466,7 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
   // B-59: a level decides the stage, the stacks, the EV model and PKO (LEVEL_POLICY): those controls are disabled.
   const locked = level !== null;
   return (
-    <details className="dr-config">
+    <details className="dr-config" open={onChange ? true : undefined}>
       {summary !== null || locked ? (
         <summary className="small">Cấu hình: {summary ?? `theo ${levelLabel(level!)}`}{errors.length ? ' (chưa hợp lệ)' : ''}</summary>
       ) : (
@@ -488,10 +534,10 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       </div>
       <div className="row" role="radiogroup" aria-label="Phân bố stack">
         <label title="Stack của bạn trong khoảng trên, các ghế khác quanh stack trung bình của giai đoạn (có thể sâu hơn 20bb)">
-          <input type="radio" name="dr-stacks" checked={!locked && draft.stacks === 'field'} disabled={locked} onChange={() => set({ stacks: 'field' })} /> Stack thực tế
+          <input type="radio" name={`${ids}-stacks`} checked={!locked && draft.stacks === 'field'} disabled={locked} onChange={() => set({ stacks: 'field' })} /> Stack thực tế
         </label>
-        <label><input type="radio" name="dr-stacks" checked={!locked && draft.stacks === 'random'} disabled={locked} onChange={() => set({ stacks: 'random' })} /> Stack ngẫu nhiên từng ghế</label>
-        <label><input type="radio" name="dr-stacks" checked={!locked && draft.stacks === 'equal'} disabled={locked} onChange={() => set({ stacks: 'equal' })} /> Mọi người cùng stack</label>
+        <label><input type="radio" name={`${ids}-stacks`} checked={!locked && draft.stacks === 'random'} disabled={locked} onChange={() => set({ stacks: 'random' })} /> Stack ngẫu nhiên từng ghế</label>
+        <label><input type="radio" name={`${ids}-stacks`} checked={!locked && draft.stacks === 'equal'} disabled={locked} onChange={() => set({ stacks: 'equal' })} /> Mọi người cùng stack</label>
       </div>
       </>}
       <div className="row">
@@ -524,10 +570,10 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
       {!locked && draft.pko && draft.stacks === 'equal' && <p className="muted small">PKO chỉ dùng với stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên hiệu ứng bounty bị phóng đại.</p>}
       </>}
       <div className="row">
-        <label htmlFor="dr-hard">Tay khó (sát ngưỡng EV / biên range): <b>{level === null ? `${Math.round(draft.hardShare * 100)}%` : LEVEL_VALUE}</b></label>
-        <input id="dr-hard" type="range" min={0} max={1} step={0.1} value={draft.hardShare} disabled={level !== null} onChange={(e) => set({ hardShare: +e.target.value })} />
+        <label htmlFor={`${ids}-hard`}>Tay khó (sát ngưỡng EV / biên range): <b>{level === null ? `${Math.round(draft.hardShare * 100)}%` : LEVEL_VALUE}</b></label>
+        <input id={`${ids}-hard`} type="range" min={0} max={1} step={0.1} value={draft.hardShare} disabled={level !== null} onChange={(e) => set({ hardShare: +e.target.value })} />
       </div>
-      <LazySlot><ModesRow level={level} /></LazySlot>
+      {!onChange && <LazySlot><ModesRow level={level} /></LazySlot>}
       {level !== null && (
         <p className="muted small">
           Do cấp độ quyết định: {levelDesc(level, draft.nodes, levelEvent(settings))}. Loại tình huống và số ghế tối đa vẫn theo cấu hình (bàn cuối có thể ít người hơn).{' '}
@@ -543,15 +589,16 @@ function ConfigPanel({ draft, errors, settings, level, summary }: {
 
 const NEED_ONE = 'Cần ít nhất 1 quyết định';
 
-function SessionPanel({ session, buyIns, level, replayDone, uid }: {
-  session: DrillRecord[]; buyIns: number; level: LevelState; replayDone: State['replayDone']; uid: string | undefined;
+function SessionPanel({ custom, session, buyIns, level, replayDone, uid }: {
+  /** A custom drill is running (T-9): no level progress. */
+  custom: boolean; session: DrillRecord[]; buyIns: number; level: LevelState; replayDone: State['replayDone']; uid: string | undefined;
 }) {
   const s = useMemo(() => drillStats(session), [session]);
   const needOne = session.length ? undefined : NEED_ONE;
   return (
     <div className="panel dr-session">
       <h3>Phiên luyện tập</h3>
-      {level.level !== null && <LevelProgress state={level} />}
+      {level.level !== null && !custom && <LevelProgress state={level} />}
       {replayDone && (
         <p className="small">
           {replayDone.left ? 'Drill lại dừng' : 'Drill lại xong'}: {replayDone.good}/{replayDone.n} Best/Correct.

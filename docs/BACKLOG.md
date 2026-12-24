@@ -37,7 +37,7 @@ comparison) is in PR #53; design, checks and cost are in docs/PREFLOP.md §9.5._
 
 #### Order after B-44
 1. **B-44b** (this spec), then **B-45** (drills for every preflop node, including the B-44a nodes).
-2. **T-7** (shipped), **DRILL-3 realism II** (B-87…B-90, built: docs/TRAINER.md §8, qa/reports/DRILL-3/), then **T-9**.
+2. **T-7** (shipped), **DRILL-3 realism II** (B-87…B-90, built: docs/TRAINER.md §8, qa/reports/DRILL-3/), then **T-9** (built: docs/TRAINER.md §9).
 3. **UX-2** (B-73 + B-72) by score between these. B-79 / B-80 (toolchain / React majors) can run in parallel.
 
 _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git history._
@@ -55,7 +55,8 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | T-7 | Trainer: tournament run mode (rising blinds, changing stacks, $EV). **Built** (docs/TRAINER.md §7): Trainer → "Chơi cả giải", push/fold from a stage preset to the end, table balancing, field busts, place + prize, EV lost in bb and buy-ins, run kept in localStorage | feature | user + docs/TRAINER.md | med | 3 |
 | T-7b | Tournament run rest: bounties (PKO heads / cash), deeper stacks via preflop nodes, save runs to history / account + run report, calibrate the bust-rate and blind models | feature | T-7 scope cut | med | 3 |
 | T-8 | Trainer: leak profile + spaced repetition + daily plan | feature | user + docs/TRAINER.md | high | 6 |
-| T-9 | Trainer: custom saved/shareable drills; spot builder (pick position, stacks, action, then drill) | feature | user + docs/TRAINER.md (+ dogfood U-15) | med | 3 |
+| T-9b | Custom drills rest: statistics per drill (`spot.drill`), preflop 15–60bb nodes in the builder, "Kiểm tra tình huống" (solve before saving), `A2+` / `Ax` hand syntax, range preview, a "Chép link" button, drill count on the entry button, same drill id in two accounts on one device | feature | T-9 scope cut + qa/reports/T-9 | low | 3 |
+| T-9 | Trainer: custom saved/shareable drills; spot builder (pick position, stacks, action, then drill). **Built** (docs/TRAINER.md §9) | feature | user + docs/TRAINER.md (+ dogfood U-15) | med | 3 |
 | B-18 | ICM: exact multi-group field model for very large bubbles (e.g. 10k entries, 1,501 left) — currently falls back to one average group (labelled), short stack $EV ~7% low | feature | QA B-2 fixer | med | 2 |
 | B-24 | Closed as measured in DRILL-2 (PR #47): modulepreload for the drill chunk was measured and not shipped. Retention shipped in DRILL-1 (PR #42); compact `spot` dropped | perf | QA B-6 perf | — | — |
 | B-26 | Trainer: sync the difficulty level + adaptive window to Supabase (v1 keeps it in localStorage per user/device) | feature | PM T-A | low | — |

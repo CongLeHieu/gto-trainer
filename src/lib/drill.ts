@@ -78,7 +78,18 @@ export interface DrillConfig {
   ftBubble?: true;
   /** Field stacks: the hero opens from the BTN or the SB only (B-59 Cấp 1). Only set by levelSpotConfig. */
   heroSeats?: 'btnSb';
+  /** Custom drills (T-9, customDrill.ts) only. Random tables: the hero positions to drill (labels; drillFilter.ts). */
+  heroPos?: string[];
+  /** Table mode: only the call node against this shover (position in action order), not every earlier seat. */
+  villain?: number;
+  /** Only these hands are dealt (range text, hands.ts parseRange; drillFilter.ts). */
+  hands?: string;
 }
+
+/** Kinds of a custom drill (T-9, customDrill.ts): one fixed decision, the settings' table, random tables. */
+export type DrillKind = 'spot' | 'table' | 'random';
+export const kindOf = (c: DrillConfig): DrillKind =>
+  c.source === 'random' ? 'random' : !c.rotate && c.nodes.length === 1 && (c.nodes[0] === 'open' || c.villain !== undefined) ? 'spot' : 'table';
 
 export const MIN_BB = 2;
 export const MAX_BB = 20;
@@ -669,6 +680,8 @@ export interface DrillSpotSummary {
   prem?: true;
   /** Satellite scenario (B-60): the number of seats ("% ghế"). */
   sat?: number;
+  /** The custom drill it was played in (T-9): its id. */
+  drill?: string;
 }
 
 /** Options of drillRecord: `hard` = dealt from the non-trivial classes; the others as in DrillSpotSummary. */
@@ -681,6 +694,7 @@ export interface DrillRecordOptions {
   timeout?: boolean;
   tb?: number;
   ms?: number;
+  drill?: string;
 }
 
 /** One saved decision (the drill_decisions row without id / user). ev_loss_icm: share of the prize pool (0..1). */
@@ -708,7 +722,7 @@ const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 /** The record of a scored decision (options: DrillRecordOptions; absent keys are not stored). */
 export function drillRecord(
   spot: Pick<DrillSpot, 'settings' | 'game' | 'stage' | 'table' | 'sat'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(),
-  { hard, prem, level, replay, rng, timeout, tb, ms }: DrillRecordOptions = {},
+  { hard, prem, level, replay, rng, timeout, tb, ms, drill }: DrillRecordOptions = {},
 ): DrillRecord {
   const g = spot.game;
   return {
@@ -732,6 +746,7 @@ export function drillRecord(
       ...(spot.table ? { table: { stage: spot.table.stage, avg: spot.table.avg, seats: spot.table.seats.slice() } } : {}),
       ...(prem ? { prem: true as const } : {}),
       ...(spot.sat === undefined ? {} : { sat: spot.sat }),
+      ...(drill ? { drill } : {}),
     },
     created_at: at.toISOString(),
   };
