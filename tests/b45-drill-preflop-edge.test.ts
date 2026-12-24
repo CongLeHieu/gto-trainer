@@ -121,7 +121,7 @@ describe('B-45 edge: seat states and prompts for every node (HU..9-max)', () => 
         for (const node of nodesOfKind(n, kind)) {
           const notes = pfdNotes(n, node, ['fold', 'call', 'raise', 'allin']);
           const sb = notes.some((x) => /không limp/.test(x));
-          expect(sb).toBe(kind === 'rfi' && node.hero === n - 2);
+          expect(sb).toBe((kind === 'rfi' && node.hero === n - 2) || (n > 2 && (kind === 'vsRaise' || kind === 'vsJam') && node.opener === n - 2));
           const noFlat = notes.some((x) => /flat call open/.test(x));
           expect(noFlat).toBe(kind !== 'rfi' && kind !== 'vsRaise' && kind !== 'vsJam' && responderOf(node) !== n - 1);
         }

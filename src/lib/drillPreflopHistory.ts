@@ -155,6 +155,13 @@ export function parsePfdHistory(raw: string | null): PfdDecision[] {
   }
 }
 
+/** `rows` plus the `own` ones it lacks, oldest first, the newest PFD_HISTORY_MAX (two tabs sharing the local history). */
+export function joinPfdHistory(rows: readonly PfdDecision[], own: readonly PfdDecision[]): PfdDecision[] {
+  const key = (r: PfdDecision) => `${r.session_id}|${r.created_at}`;
+  const have = new Set(rows.map(key));
+  return [...rows, ...own.filter((r) => !have.has(key(r)))].sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-PFD_HISTORY_MAX);
+}
+
 // ---------------------------------------------------------------------------------------------
 // History and session report
 // ---------------------------------------------------------------------------------------------

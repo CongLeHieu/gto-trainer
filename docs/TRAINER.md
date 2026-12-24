@@ -60,14 +60,15 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 ### 6.1 Levels, RNG, timebank, history (B-45b, built 2026-12-25)
 - **Levels** (`lib/drillPreflopLevel.ts`; the adaptive window and thresholds are §3's). A level sets the node kinds, stacks, hard
   share and modes; table, antes, open size and the EV model stay the user's. Cấp 1: RFI and BB vs open at 25–40bb, clear
-  hands only (solver ≥ 98%, any other action loses ≥ 0.3bb), the answer drawn first among the actions with ≥ 4 clear
-  hands; only the BB defends, since the model lets no other seat flat. The BB's 3-bets are never "clear" (3-bet, call and
-  all-in are close with its best hands), so Cấp 1 teaches call / fold there. Cấp 2: + open shove, 3-bet shove, 60% hard. Cấp 3:
+  hands only (solver ≥ 98%, any other side loses ≥ 0.3bb; raise and all-in are one side when both are graded Correct, e.g.
+  AA in the BB at 30bb), the side drawn first among fold / call / raise with ≥ 4 clear hands. Left out as model artefacts:
+  other seats facing an open (only the BB can flat) and pots opened by the SB (no limp), except heads-up. Every level
+  draws the kinds by weight (RFI and vs open 4, 3-bet kinds 2, the rest 1), half of the vs-open hands in the BB. Cấp 2: + open shove, 3-bet shove, 60% hard. Cấp 3:
   + 3-bet, 4-bet shove, 80% hard, RNG. Cấp 4: every kind, 90% hard, RNG, 15 s. Cấp 3 → 4 needs a median ≤ 9 s. A player
   with a config stored before the levels starts on Tự chọn.
 - **RNG.** Mixed = ≥ 2 actions played ≥ 10%, all within 0.3bb of the best. Roll 0–99 → all-in, raise, call, fold in that order by
   frequency (actions < 10% left out, the rest scaled to 100). Grades stay EV-based; 25% of the deals are mixed hands.
-- **Timebank.** On timeout the hand is folded (as at a real table): its EV loss counts, grade at least Inaccuracy. Each drill has
+- **Timebank.** On timeout the hand is folded (as at a real table): its EV loss counts, grade at least Inaccuracy (push/fold instead records the worse of its two actions). Each drill has
   its own clock (`components/decisionClock.tsx`); the user's toggles are kept per device (B-41, both drills).
 - **History.** Own table `preflop_decisions` (signed in; newest 5,000 kept) or localStorage (500); the panel and the reports read
   the newest 500. Report by kind / position / stack / level and the 10 worst mistakes.

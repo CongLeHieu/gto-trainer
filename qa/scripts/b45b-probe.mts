@@ -1,8 +1,8 @@
 // B-45b probe: what the preflop drill's levels deal on the shipped grid (GG defaults): usable units, clear hands per
-// action (Cấp 1), mixed hands per node (RNG). Run: node node_modules/vite-node/vite-node.mjs qa/scripts/b45b-probe.mts [tableSize]
+// side (Cấp 1), mixed hands per node (RNG). Run: node node_modules/vite-node/vite-node.mjs qa/scripts/b45b-probe.mts [tableSize]
 import { readFileSync } from 'node:fs';
 import { pfdUnits, defaultPfdConfig, usableReport, nodesOfKind } from '../../src/lib/drillPreflop';
-import { clearByAction, clearDealable, mixedClassesPf, pfdLevelConfig, dealClearPf } from '../../src/lib/drillPreflopLevel';
+import { clearSides, clearDealable, mixedClassesPf, pfdLevelConfig, dealClearPf } from '../../src/lib/drillPreflopLevel';
 import { HAND_CLASSES } from '../../src/lib/hands';
 import { positionLabels } from '../../src/lib/chips';
 import { preflopService } from '../../src/lib/preflopService';
@@ -27,11 +27,11 @@ for (const level of [1, 3] as const) {
     k.n++;
     if (!x) continue;
     if (level === 1) {
-      const c = clearByAction(x.r);
+      const c = clearSides(x.r);
       if (clearDealable(x.r)) k.ok++;
       if (u.stackBb === 30) {
         const r = rng(1); const d = Array.from({ length: 12 }, () => HAND_CLASSES[dealClearPf(x.r, r).cls].label).join(' ');
-        console.log(L[u.node.hero], 'vs', L[u.node.opener], x.r.actions.map((a, i) => `${a}:${c[i].length}`).join(' '), '|', d);
+        console.log(L[u.node.hero], 'vs', L[u.node.opener], Object.entries(c).map(([a, x]) => `${a}:${x.length}`).join(' '), '|', d);
       }
     } else { k.ok++; k.mixed.push(mixedClassesPf(x.r).length); }
   }

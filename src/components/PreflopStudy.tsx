@@ -3,7 +3,7 @@
 // action vs fold, equity vs the villain's range, range summary; first decisions and (B-44) the nodes after a 3-bet /
 // 4-bet. chipEV, or (B-44b) ICM on demand compared with chipEV; postflop is approximated ("xấp xỉ").
 // The node logic and texts are in lib/preflopStudy.ts; this file is its own lazy chunk.
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { fmtBb, fmtSecs, pct, PF_COLORS } from './display';
@@ -65,8 +65,9 @@ const solver = latestSolver<Solved, PreflopSolution>(store, 'preflop', {
 /** Hand under the pointer / focus and the clicked hand (grid and detail only). */
 const { setHover, select, useFocused } = handFocus();
 
-/** A drill hand opened in Study (B-45b): its spot, model and hand. */
-onStudySpot(({ choice, model, cls }) => { store.set({ choice, model }); select(cls); });
+/** A drill hand opened in Study (B-45b): its spot, model and hand; `toResult`: its result takes the focus once it is there. */
+let toResult = false;
+onStudySpot(({ choice, model, cls }) => { store.set({ choice, model }); select(cls); toResult = true; });
 
 const update = (patch: Partial<PreflopChoice>) => store.set({ choice: { ...store.get().choice, ...patch } });
 
@@ -354,11 +355,19 @@ interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean;
 const Results = memo(function Results({ r, res, stale, filter, cmp, situation }: ResultsProps) {
   const inFilter = useMemo(() => HAND_CLASSES.map((h) => matchesFilter(h, filter)), [filter]);
   const opener = r.labels[r.node.opener];
+  const title = useRef<HTMLHeadingElement>(null);
+  // Opened from a drill: show and focus its result, not the top of the form (QA B-45b D-5/D-6).
+  useEffect(() => {
+    if (!toResult || stale) return;
+    toResult = false;
+    title.current?.focus({ preventScroll: true });
+    title.current?.scrollIntoView({ block: 'start' });
+  }, [r, stale]);
   return (
     <div className="panel pfs-results">
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
       {res.gridNote && <p className="small pf-gridnote">{gridNoteText(res.gridNote)}</p>}
-      <h3 className="pf-title">{nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
+      <h3 className="pf-title" ref={title} tabIndex={-1}>{nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
       {res.icm && (
         // QA B-44b U-7 / R-1 / P-5: which ICM situation, and the approximations of this answer.
         <p className="small muted pf-icm-situation">

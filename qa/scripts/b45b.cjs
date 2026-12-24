@@ -51,7 +51,7 @@ const rec = (name, ok, info = '') => { if (!ok) failed++; console.log(`${ok ? 'P
   rec('Cấp 4 shows the roll and a 15 s timebank', (await page.locator('.dr-rng').count()) === 1 && (await page.locator('.dr-timer').getAttribute('aria-label')).includes('15 giây'));
   await shot('cap4');
   await page.locator('.dr-feedback').waitFor({ timeout: 20000 });
-  rec('the timebank folds the hand', (await page.locator('.dr-feedback').textContent()).includes('Hết giờ, tự fold.'));
+  rec('the timebank folds the hand', (await page.locator('.dr-feedback').textContent()).includes('Hết giờ, tự fold'));
 
   const title = (await page.locator('.dr-summary').textContent()).split(' — ')[0];
   const hand = (await page.locator('.dr-feedback thead th').nth(1).textContent()).replace('Solver chơi ', '');

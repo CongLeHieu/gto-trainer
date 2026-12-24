@@ -4,15 +4,15 @@
 //
 //   Tự chọn (null)   the config as is
 //   Cấp 1 Cơ bản     open (RFI) and BB vs an open raise at 25–40bb; clear hands only, the answer drawn first so that every
-//                    action comes up. Only the BB defends: the model lets no other seat flat an open, so "3-bet or fold" of
-//                    those seats is a model artefact, not a basic lesson.
+//                    side comes up. No other seat facing an open (the model lets only the BB flat) and no pot opened by the SB
+//                    (the model has no limp): their answers are model artefacts, not basic lessons.
 //   Cấp 2 Trung bình + facing an open shove / a 3-bet shove, every stack; 60% close hands
 //   Cấp 3 Nâng cao   + facing a 3-bet / a 4-bet shove; 80% close hands, RNG mode
 //   Cấp 4 Chuyên gia every node kind; 90% close hands, RNG, a 15 s timebank (longer than push/fold's 10 s: up to four
 //                    actions and a betting line to read)
 //
 // Tables, antes, open size and the EV model (chipEV / ICM) stay the user's at every level. Pure module (no UI imports).
-import { DrillGrade, GRADE_LIMITS, isGood, pick } from './drill';
+import { GRADE_LIMITS, gradeOf, isGood, pick } from './drill';
 import type { RngInfo } from './drillRng';
 import { drawRoll, MIXED_MIN, RNG_MIXED_SHARE } from './drillRng';
 import { DrillLevel, DrillModes, LevelChange, LEVEL_NAME } from './drillLevel';
@@ -35,8 +35,8 @@ interface PfdLevelPolicy {
   stacks: readonly number[];
   /** 'clear': Cấp 1 dealing (dealClearPf); else the share of close-decision deals. */
   deal: 'clear' | number;
-  /** Facing an open raise: the BB only. */
-  bbDefends?: true;
+  /** Only the nodes that do not depend on the model's limits (drillPreflop.ts basicNode). */
+  basic?: true;
   modes: DrillModes;
   /** What the level drills, in words. */
   text: string;
@@ -44,12 +44,12 @@ interface PfdLevelPolicy {
 
 export const PFD_LEVELS: Record<DrillLevel, PfdLevelPolicy> = {
   1: {
-    kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], deal: 'clear', bbDefends: true, modes: { rng: false, timebank: null },
+    kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], deal: 'clear', basic: true, modes: { rng: false, timebank: null },
     text: 'open và BB gặp open ở 25–40bb, tay rõ ràng',
   },
   2: {
     kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3betJam'], stacks: PFD_STACKS, deal: 0.6, modes: { rng: false, timebank: null },
-    text: 'thêm gặp open shove và 3-bet shove, mọi mức stack, 60% tay khó',
+    text: 'mọi mức stack, thêm gặp 3-bet shove và open shove (chủ yếu ở 15bb), 60% tay khó',
   },
   3: {
     kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3bet', 'vs3betJam', 'vs4betJam'], stacks: PFD_STACKS, deal: 0.8, modes: { rng: true, timebank: null },
@@ -70,39 +70,57 @@ export function pfdLevelConfig(c: PfdConfig, level: DrillLevel | null): PfdConfi
   const p = PFD_LEVELS[level];
   return {
     kinds: p.kinds.slice(), stacks: p.stacks.slice(), model: c.model, hardShare: p.deal === 'clear' ? 0 : p.deal,
-    ...(p.bbDefends ? { bbDefends: true as const } : {}),
+    natural: true, ...(p.basic ? { basic: true as const } : {}),
   };
 }
 
-type Report = Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold' | 'best'>;
+type Report = Pick<PreflopReport, 'actions' | 'reach' | 'freq' | 'evVsFold' | 'best'>;
 
 // ---------------------------------------------------------------------------------------------
 // Cấp 1: clear hands
 // ---------------------------------------------------------------------------------------------
 
-/** A clear hand: the solver (almost) always plays its best action, and any other loses at least CLEAR_GAP_BB. */
+/** A clear hand: the solver (almost) always plays one side, and any other side loses at least PFD_CLEAR_GAP_BB. */
 export const PFD_CLEAR_FREQ = 0.98;
 export const PFD_CLEAR_GAP_BB: number = GRADE_LIMITS.inaccuracy;
-/** Clear classes an action needs to be dealt at Cấp 1 (variety: not the same hand again and again). */
+/** Clear classes a side needs to be dealt at Cấp 1 (variety: not the same hand again and again). */
 export const PFD_CLEAR_MIN = 4;
 
-/** The clear classes of each action (report order), empty for an action with fewer than PFD_CLEAR_MIN. */
-export function clearByAction(r: Report): number[][] {
-  const out: number[][] = r.freq.map(() => []);
+/** The answer sides of Cấp 1: raise and all-in are one ("aggressive"). */
+export interface ClearSides { fold: number[]; call: number[]; aggressive: number[] }
+
+const isAggressive = (a: PfAction): boolean => a === 'raise' || a === 'allin';
+
+/**
+ * The clear classes by side, empty for a side with fewer than PFD_CLEAR_MIN. A raise and an all-in that are close to each
+ * other still make a clear hand when either answer is graded Best / Correct: AA in the BB at 30bb is 3-bet 67% / all-in 33%
+ * with the same EV (QA B-45b P-1: such hands were left out, so the BB never had a 3-bet).
+ */
+export function clearSides(r: Report): ClearSides {
+  const out: ClearSides = { fold: [], call: [], aggressive: [] };
   for (let h = 0; h < HAND_CLASSES.length; h++) {
+    if (!dealable(r, h)) continue;
     const b = r.best[h];
-    if (!dealable(r, h) || r.freq[b][h] < PFD_CLEAR_FREQ) continue;
-    if (r.evVsFold.every((e, i) => i === b || r.evVsFold[b][h] - e[h] >= PFD_CLEAR_GAP_BB)) out[b].push(h);
+    let freq = 0;
+    const clear = r.actions.every((a, i) => {
+      const loss = r.evVsFold[b][h] - r.evVsFold[i][h];
+      if (i === b || (isAggressive(a) && isAggressive(r.actions[b]) && isGood(gradeOf(loss, r.freq[i][h])))) { freq += r.freq[i][h]; return true; }
+      return loss >= PFD_CLEAR_GAP_BB;
+    });
+    if (clear && freq >= PFD_CLEAR_FREQ) out[isAggressive(r.actions[b]) ? 'aggressive' : r.actions[b] as 'fold' | 'call'].push(h);
   }
-  return out.map((x) => (x.length >= PFD_CLEAR_MIN ? x : []));
+  for (const k of ['fold', 'call', 'aggressive'] as const) if (out[k].length < PFD_CLEAR_MIN) out[k] = [];
+  return out;
 }
 
-/** The node can be drilled at Cấp 1: clear hands of at least two actions. */
-export const clearDealable = (r: Report): boolean => clearByAction(r).filter((x) => x.length).length >= 2;
+const filled = (s: ClearSides): number[][] => Object.values(s).filter((x: number[]) => x.length > 0);
 
-/** Cấp 1 dealing: the answer uniform among the actions with clear hands, then one of its classes by natural weight. */
+/** The node can be drilled at Cấp 1: clear hands on at least two sides. */
+export const clearDealable = (r: Report): boolean => filled(clearSides(r)).length >= 2;
+
+/** Cấp 1 dealing: the side uniform among the ones with clear hands, then one of its classes by natural weight. */
 export function dealClearPf(r: Report, rand: () => number = Math.random): Dealt {
-  const sides = clearByAction(r).filter((x) => x.length);
+  const sides = filled(clearSides(r));
   if (!sides.length) return dealPreflop(r, 0, rand);
   return dealClass(r, pick(sides, rand), false, rand);
 }
@@ -146,7 +164,7 @@ export function isMixedPf(r: Pick<PreflopReport, 'actions' | 'freq' | 'evVsFold'
 }
 
 /** The dealable mixed classes of the node. */
-export const mixedClassesPf = (r: Report & Pick<PreflopReport, 'actions'>): number[] =>
+export const mixedClassesPf = (r: Report): number[] =>
   HAND_CLASSES.map((_, h) => h).filter((h) => dealable(r, h) && isMixedPf(r, h));
 
 /** The action (index) the roll indicates for class h. */
@@ -159,15 +177,16 @@ export const rngActionPf = (r: Pick<PreflopReport, 'actions' | 'freq'>, h: numbe
 export type PfdRng = Pick<RngInfo, 'roll' | 'mixed' | 'followed'>;
 
 /** Stated before the answer on every hand, so it must not tell whether this one is mixed. */
-export const PFD_RNG_RULE = 'nếu tay hỗn hợp: số thấp chọn hành động mạnh nhất trước (all-in, raise, call, rồi fold) theo tần suất solver; tay thuần: bỏ qua RNG';
-export const PFD_RNG_NOTE = 'RNG luyện kỷ luật tần suất: ở tay hỗn hợp các hành động gần bằng EV nhau (chênh < 0.3bb) và tần suất solver chỉ xấp xỉ, '
+export const PFD_RNG_RULE = 'nếu tay hỗn hợp: số thấp = hành động mạnh hơn';
+export const PFD_RNG_NOTE = 'Tay hỗn hợp: số thấp chọn hành động mạnh trước (all-in, raise, call, rồi fold) theo tần suất solver; tay thuần: bỏ qua RNG. RNG luyện kỷ luật tần suất: ở tay hỗn hợp các hành động gần bằng EV nhau (chênh < 0.3bb) và tần suất solver chỉ xấp xỉ, '
   + 'nên mọi tay vẫn chấm theo EV; Đúng / Sai tần suất chỉ để tham khảo.';
 
 /** "Đúng tần suất: RNG 37 → 3-bet 6bb" / "Sai tần suất: RNG 37 → nên call" / the pure line. */
 export function pfdRngLine(r: Pick<PreflopReport, 'actions' | 'freq'>, h: number, x: PfdRng, labels: readonly string[], timeout = false): string {
-  if (!x.mixed) return 'Tay thuần (RNG không áp dụng)';
+  // Split by the solver but with a real EV gap (QA B-45b P-5): not a mix, and not pure either.
+  if (!x.mixed) return rngBands(r, h).length > 1 ? 'RNG không áp dụng: các hành động chênh EV từ 0.3bb, tần suất solver chưa hội tụ' : 'Tay thuần (RNG không áp dụng)';
   const act = labels[rngActionPf(r, h, x.roll)];
-  if (timeout) return `RNG ${x.roll} → lẽ ra ${act}`;
+  if (timeout) return `RNG ${x.roll} → ${act}`;
   return x.followed ? `Đúng tần suất: RNG ${x.roll} → ${act}` : `Sai tần suất: RNG ${x.roll} → nên ${act}`;
 }
 
@@ -176,7 +195,7 @@ export function pfdRngLine(r: Pick<PreflopReport, 'actions' | 'freq'>, h: number
 // ---------------------------------------------------------------------------------------------
 
 /** Hero cards at a level and its modes: RNG mode deals RNG_MIXED_SHARE of the hands from the node's mixed classes. */
-export function dealPfd(r: Report & Pick<PreflopReport, 'actions'>, level: DrillLevel | null, hardShare: number, rng: boolean, hard: readonly number[], rand: () => number = Math.random): Dealt {
+export function dealPfd(r: Report, level: DrillLevel | null, hardShare: number, rng: boolean, hard: readonly number[], rand: () => number = Math.random): Dealt {
   if (level === 1) return dealClearPf(r, rand);
   if (rng) {
     const mixed = mixedClassesPf(r);
@@ -194,11 +213,8 @@ export function scorePfd(
 ): { score: PfdScore; rng?: PfdRng } {
   const timeout = chosen === 'timeout';
   const s = scorePreflop(r, cls, timeout ? r.actions.indexOf('fold') : chosen);
-  const score: PfdScore = timeout ? { ...s, grade: atLeast(s.grade as DrillGrade, 'inaccuracy') } : s;
+  const score: PfdScore = timeout ? { ...s, grade: atLeast(s.grade, 'inaccuracy') } : s;
   if (roll === undefined) return { score };
   const mixed = isMixedPf(r, cls);
   return { score, rng: { roll, mixed, followed: !timeout && score.chosen === (mixed ? rngActionPf(r, cls, roll) : score.best) } };
 }
-
-/** The answer counts as good for a replay's result line. */
-export const goodPfd = (s: PfdScore): boolean => isGood(s.grade);

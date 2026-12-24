@@ -68,6 +68,10 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
   }, [draft.model, gameErrors, settings, game]);
   const changed = !!st.active && (st.active.settings !== settings || st.active.config !== draft);
   const stats = useMemo(() => pfdStats(st.session), [st.session]);
+  const reportId = st.report?.owner === uid ? st.report.id : null;
+  const reported = useMemo(() => (reportId === st.sessionId ? st.session : history.rows.filter((r) => r.session_id === reportId)), [reportId, st.sessionId, st.session, history.rows]);
+  const reportBtn = useRef<HTMLButtonElement>(null);
+  const closeReport = () => { store.set({ report: null }); (reportBtn.current ?? document.querySelector<HTMLElement>('.dr-start'))?.focus(); };
   const mixedModels = useMemo(() => new Set(st.session.map((x) => x.model)).size > 1, [st.session]);
   const slow = ((st.active?.config.model ?? draft.model) === 'icm' && !icmOff) || !onGrid;
 
@@ -150,12 +154,11 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         )}
       </div>
       <div>
-        {st.report?.owner === uid && (
-          <LazySlot key={st.report.id} close={{ label: 'Đóng báo cáo', onClick: () => store.set({ report: null }) }}>
+        {reportId !== null && (
+          <LazySlot key={reportId} close={{ label: 'Đóng báo cáo', onClick: closeReport }}>
             <PreflopReport
-              records={st.report.id === st.sessionId ? st.session : history.rows.filter((r) => r.session_id === st.report!.id)}
-              partial={st.report.id !== st.sessionId && isOldest(history.rows, st.report.id)}
-              settings={settings} onReplay={(items) => startReplay(items, settings)} onClose={() => store.set({ report: null })}
+              records={reported} partial={reportId !== st.sessionId && isOldest(history.rows, reportId)}
+              settings={settings} onReplay={(items) => startReplay(items, settings)} onClose={closeReport}
             />
           </LazySlot>
         )}
@@ -186,7 +189,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
                 </tbody>
               </table>
               <p className="row">
-                <button onClick={() => store.set({ report: { id: st.sessionId, owner: uid } })} {...reportPrefetch}>Báo cáo phiên</button>
+                <button ref={reportBtn} onClick={() => store.set({ report: { id: st.sessionId, owner: uid } })} {...reportPrefetch}>Báo cáo phiên</button>
                 <button onClick={newSession}>Phiên mới</button>
               </p>
             </>
@@ -256,6 +259,12 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
   return (
     <details className="dr-config">
       <summary className="small">Cấu hình{locked ? ` theo ${levelLabel(level)}` : ''}: {shown.kinds.length}/{PFD_KINDS.length} loại tình huống · stack {shown.stacks.join(', ')}bb · {draft.model === 'icm' ? 'ICM' : 'chipEV'}</summary>
+      {locked && (
+        <p className="muted small">
+          Do cấp độ quyết định: {PFD_LEVELS[level].text}. Bàn, ante, cỡ open và mô hình EV vẫn theo bạn chọn. Muốn tự chỉnh phần còn lại:{' '}
+          <button className="link small" onClick={() => setLevelState({ ...levelStore.get().state, level: null, window: [] })}>chuyển Độ khó sang Tự chọn</button>.
+        </p>
+      )}
       <fieldset>
         <legend className="small">Loại tình huống</legend>
         {PFD_KINDS.map(([k, l]) => (
@@ -280,15 +289,9 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
         </select>
       </label>
       <ModeToggles
-        store={modeStore} level={level} modes={locked ? PFD_LEVELS[level].modes : levelModes(null, own)}
+        store={modeStore} level={level} quiet modes={locked ? PFD_LEVELS[level].modes : levelModes(null, own)}
         note={`${PFD_RNG_NOTE} Hết giờ thì tự fold, chấm ít nhất Inaccuracy. Cấp 4 dùng timebank ${PFD_LEVEL4_TIMEBANK_S} giây.`}
       />
-      {locked && (
-        <p className="muted small">
-          Do cấp độ quyết định: {PFD_LEVELS[level].text}. Bàn, ante, cỡ open và mô hình EV vẫn theo bạn chọn. Muốn tự chỉnh phần còn lại:{' '}
-          <button className="link small" onClick={() => setLevelState({ ...levelStore.get().state, level: null, window: [] })}>chuyển Độ khó sang Tự chọn</button>.
-        </p>
-      )}
     </details>
   );
 }
@@ -310,16 +313,20 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
   const ref = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   // A new hand: focus moves to it, and it scrolls into view when it starts above the viewport ("Tiếp" under the
-  // feedback) or, in the one-column layout, ends below it (QA B-45 U-1; as DrillRun.tsx).
+  // feedback) or, in the one-column layout or on a timebank (the clock and the
+  // buttons must be on screen, QA B-45b D-1), ends below it (QA B-45 U-1; as DrillRun.tsx).
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || handled.has(s)) return; // once per hand: not again when the view mounts with the same hand (tab switch)
     handled.add(s);
     if (mayTakeFocus(document.activeElement)) el.focus({ preventScroll: true });
     const { top, bottom } = el.getBoundingClientRect();
-    if (top < 0 || (bottom > window.innerHeight && window.matchMedia('(max-width: 860px)').matches)) el.scrollIntoView({ block: 'nearest' });
+    if (top < 0 || (bottom > window.innerHeight && (s.modes.timebank || window.matchMedia('(max-width: 860px)').matches))) el.scrollIntoView({ block: 'nearest' });
   }, [s]);
   useEffect(() => { if (ans && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [ans]);
+  // The verdict on screen (QA B-45b D-2): on a phone it starts below the fold.
+  const verdict = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (ans) verdict.current?.scrollIntoView({ block: 'nearest' }); }, [ans]);
   const hand = HAND_CLASSES[deal.cls].label;
   const villain = r.node.kind === 'rfi' ? null : s.labels[villainOf(r.node)];
   const model = s.model === 'ICM' ? 'icm' : 'chipEV';
@@ -367,14 +374,15 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
       </div>
       {ans && (
         <div className={`dr-feedback dr-g-${ans.grade}`}>
-          <p role="status">
+          <p role="status" ref={verdict}>
             <span className={`dr-grade dr-g-${ans.grade}`}>{GRADE_LABELS[ans.grade]}</span>
-            {answered!.timeout && <>Hết giờ, tự fold. </>}
-            {ans.chosen === ans.best ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}.</>
+            {answered!.timeout ? (ans.chosen === ans.best ? <>Hết giờ, tự fold. Fold đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất Inaccuracy.</>
+              : <>Hết giờ, tự fold; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>)
+              : ans.chosen === ans.best ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}.</>
               : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>}
           </p>
           {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
-          <table className="icm-table small">
+          <table className="icm-table small pfd-actions">
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với fold</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>
               {pctRow(ans.freq).map((f, i) => (

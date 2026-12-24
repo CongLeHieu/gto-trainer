@@ -21,7 +21,8 @@ export function modeToggles(key: string) {
   return store;
 }
 
-export function ModeToggles({ store, level, modes: m, note }: { store: ReturnType<typeof modeToggles>; level: DrillLevel | null; modes: DrillModes; note: string }) {
+/** `quiet`: the drill already says that the level locks them (no visible line; the tooltips stay). */
+export function ModeToggles({ store, level, modes: m, note, quiet }: { store: ReturnType<typeof modeToggles>; level: DrillLevel | null; modes: DrillModes; note: string; quiet?: boolean }) {
   const custom = store.use();
   const locked = level !== null;
   // B-74b: why the controls are locked (the visible line below; one title per control for hover).
@@ -40,7 +41,7 @@ export function ModeToggles({ store, level, modes: m, note }: { store: ReturnTyp
           </select>
         </label>
       </div>
-      {title && <p className="muted small dr-modes-lock">{title}</p>}
+      {title && !quiet && <p className="muted small dr-modes-lock">{title}</p>}
       <p className="muted small">{note} Đổi chế độ có hiệu lực từ tay kế tiếp.</p>
     </>
   );

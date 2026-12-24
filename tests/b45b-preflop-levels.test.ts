@@ -4,12 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { parseModes } from '../src/components/ModeToggles';
 import { rng } from '../src/lib/cards';
 import { adaptStep, defaultLevelState, LevelState } from '../src/lib/drillLevel';
-import { defaultPfdConfig, pfdUnits, usableReport } from '../src/lib/drillPreflop';
+import { defaultPfdConfig, drawUnit, pfdUnits, usableReport } from '../src/lib/drillPreflop';
 import {
-  icmPrint, parsePfdHistory, pfdDecision, PfdDecision, PFD_DB_KEEP, pfdHistory, pfdReplay, pfdReport, readPfdDecision, sameSolution,
+  icmPrint, joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PFD_DB_KEEP, pfdHistory, pfdReplay, pfdReport, readPfdDecision, sameSolution,
 } from '../src/lib/drillPreflopHistory';
 import {
-  clearByAction, clearDealable, dealClearPf, dealPfd, isMixedPf, mixedClassesPf, pfdLevelConfig, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, rngActionPf, rngBands, scorePfd,
+  clearDealable, clearSides, dealClearPf, dealPfd, isMixedPf, mixedClassesPf, pfdLevelConfig, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, rngActionPf, rngBands, scorePfd,
 } from '../src/lib/drillPreflopLevel';
 import { HAND_BY_LABEL } from '../src/lib/hands';
 import type { PfAction } from '../src/lib/preflop';
@@ -39,36 +39,61 @@ describe('levels', () => {
   it('a level sets the situations, stacks and hard share but keeps the EV model; Tự chọn is the config itself', () => {
     const c = { ...defaultPfdConfig(), model: 'icm' as const, stacks: [15] };
     expect(pfdLevelConfig(c, null)).toBe(c);
-    expect(pfdLevelConfig(c, 1)).toEqual({ kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], model: 'icm', hardShare: 0, bbDefends: true });
+    expect(pfdLevelConfig(c, 1)).toEqual({ kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], model: 'icm', hardShare: 0, natural: true, basic: true });
     expect(pfdLevelConfig(c, 4).kinds).toHaveLength(8);
     for (const l of [2, 3, 4] as const) expect(pfdLevelConfig(c, l).kinds.length).toBeGreaterThanOrEqual(pfdLevelConfig(c, (l - 1) as 1).kinds.length);
   });
 
-  it('Cấp 1 only defends the BB (the model lets no other seat flat)', () => {
+  it('Cấp 1 only defends the BB and has no pot opened by the SB, except heads-up (model limits)', () => {
     const units = pfdUnits(8, pfdLevelConfig(defaultPfdConfig(), 1), gameAt);
     const facing = units.filter((u) => u.node.kind === 'vsRaise');
-    expect(facing.length).toBe(3 * 7);
+    expect(facing.length).toBe(3 * 6);
     expect(facing.every((u) => u.node.hero === 7)).toBe(true);
+    expect(units.some((u) => u.node.opener === 6)).toBe(false);
+    const hu = (bb: number) => preflopGameFromSettings(withTableSize(settings, 2), bb);
+    expect(pfdUnits(2, pfdLevelConfig(defaultPfdConfig(), 1), hu)).toHaveLength(3 * 2);
   });
 
-  it('Cấp 1 deals clear hands of every action that has some, never a hard one', async () => {
+  it('Cấp 1 deals clear hands of every side that has some, never a hard one', async () => {
     const { r } = await at(BB_VS_BTN);
     expect(clearDealable(r)).toBe(true);
-    const sides = clearByAction(r);
+    const sides = clearSides(r);
     const rand = rng(3);
-    const seen = new Map<number, number>();
+    const seen = new Map<string, number>();
     for (let i = 0; i < 400; i++) {
       const d = dealClearPf(r, rand);
       expect(d.hard).toBe(false);
-      const a = r.best[d.cls];
-      expect(sides[a]).toContain(d.cls);
-      expect(scorePfd(r, d.cls, a).score.grade).toBe('best');
-      // Any other answer is a real mistake.
-      r.actions.forEach((_, x) => { if (x !== a) expect(scorePfd(r, d.cls, x).score.lossBb).toBeGreaterThanOrEqual(0.3 - 1e-9); });
-      seen.set(a, (seen.get(a) ?? 0) + 1);
+      const best = r.actions[r.best[d.cls]];
+      const side = best === 'raise' || best === 'allin' ? 'aggressive' : best as 'fold' | 'call';
+      expect(sides[side]).toContain(d.cls);
+      expect(scorePfd(r, d.cls, r.best[d.cls]).score.grade).toBe('best');
+      // Any other answer is a real mistake, but for the other aggressive one when it is as good.
+      r.actions.forEach((x, k) => {
+        const { lossBb, grade } = scorePfd(r, d.cls, k).score;
+        if (lossBb < 0.3 - 1e-9) { expect(side === 'aggressive' ? ['raise', 'allin'] : [best]).toContain(x); expect(['best', 'correct']).toContain(grade); }
+      });
+      seen.set(side, (seen.get(side) ?? 0) + 1);
     }
-    expect(seen.size).toBe(sides.filter((x) => x.length).length);
+    expect(seen.size).toBe(Object.values(sides).filter((x) => x.length).length);
     for (const k of seen.values()) expect(k).toBeGreaterThan(400 / seen.size / 1.4);
+  });
+
+  it('Cấp 1 deals the BB its premium 3-bets, split between raise and all-in at the same EV (QA P-1)', async () => {
+    const { r } = await at({ kind: 'vsRaise', hero: 7, opener: 0 });
+    const { aggressive } = clearSides(r);
+    for (const h of ['AA', 'AKs']) expect(aggressive).toContain(HAND_BY_LABEL.get(h)!.index);
+  });
+
+  it('a level draws the kinds by weight and half of the vs-open hands in the BB (QA P-4)', () => {
+    const c = pfdLevelConfig(defaultPfdConfig(), 4);
+    const units = pfdUnits(8, c, gameAt);
+    const rand = rng(7), N = 4000;
+    const drawn = Array.from({ length: N }, () => drawUnit(units, new Set(), rand, c.natural)!);
+    const share = (k: string) => drawn.filter((u) => u.node.kind === k).length / N;
+    expect(share('rfi')).toBeCloseTo(4 / 16, 1);
+    expect(share('vs5bet')).toBeCloseTo(1 / 16, 1);
+    const facing = drawn.filter((u) => u.node.kind === 'vsRaise');
+    expect(facing.filter((u) => u.node.hero === 7).length / facing.length).toBeGreaterThan(0.45);
   });
 
   it('Cấp 3 → 4 uses the drill\'s own median time (60% of 15 s)', () => {
@@ -91,6 +116,11 @@ describe('RNG with several actions', () => {
   it('a frequency with a real EV gap is not a mix, nor is a pure hand', () => {
     expect(isMixedPf(mini(['fold', 'call'], [0.15, 0.85], [0, 0.4]), 0)).toBe(false);
     expect(isMixedPf(mini(['fold', 'call'], [0.04, 0.96], [0, 0.1]), 0)).toBe(false);
+  });
+  it('a split with a real EV gap is not called a pure hand (QA P-5)', () => {
+    const line = (f: number[]) => { const r = mini(['fold', 'call'], f, [0, 0.4]); return pfdRngLine(r, 0, scorePfd(r, 0, 1, 50).rng!, ['Fold', 'Call']); };
+    expect(line([0.15, 0.85])).toContain('chênh EV');
+    expect(line([0, 1])).toContain('Tay thuần');
   });
   it('the tag never changes the grade; a pure hand follows with the best action', () => {
     const r = mini(['fold', 'call'], [0.5, 0.5], [0, 0.02]);
@@ -147,6 +177,11 @@ describe('history', () => {
     expect(parsePfdHistory(JSON.stringify([x, ...bad]))).toEqual([x]);
     expect(parsePfdHistory('{oops')).toEqual([]);
     expect(parsePfdHistory('{}')).toEqual([]);
+  });
+  it('joins the rows of two tabs without doubles, oldest first (QA T-1)', async () => {
+    const a = await record(), b = await record({ sessionId: 's2' }, '2026-12-24T12:00:00.000Z');
+    expect(joinPfdHistory([b], [a, b])).toEqual([a, b]);
+    expect(joinPfdHistory([], [])).toEqual([]);
   });
   it('summary and report: newest sessions first, replays apart, worst mistakes once per spot', async () => {
     const a = await record(), b = await record({ sessionId: 's2' }, '2026-12-24T12:00:00.000Z');

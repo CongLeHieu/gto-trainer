@@ -17,7 +17,7 @@ import {
   actionLabels, defaultPfdConfig, drawUnit, parsePfdConfig, PfdConfig, PfdConfigError, pfdIcmOffText, PfdModel, pfdNotes, PFD_NO_SPOT, pfdPrompt, PfdScore,
   pfdSizes, pfdUnits, SeatState, seatStates, spotName, subgameCandidates, usableReport,
 } from '../lib/drillPreflop';
-import { parsePfdHistory, pfdDecision, PfdDecision, PfdReplay, PFD_HISTORY_MAX, readPfdDecision } from '../lib/drillPreflopHistory';
+import { joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PfdReplay, PFD_HISTORY_MAX, readPfdDecision } from '../lib/drillPreflopHistory';
 import { clearDealable, dealPfd, drawRoll, pfdLevelConfig, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, PfdRng, scorePfd } from '../lib/drillPreflopLevel';
 import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
@@ -110,6 +110,7 @@ let levelUser: string | null = null;
 export function loadUser(uid: string) {
   if (levelUser !== uid) {
     writes.flush(); // the old user's pending writes first
+    if (levelUser !== null) { newSession(); store.set({ report: null, saveErr: '' }); } // the session is the old user's (QA R-1)
     levelUser = uid;
     const raw = browserStore.getItem(levelKeyOf(uid));
     // A player from before the levels (an old stored config, no level yet) keeps that config: Tự chọn, stored now, because
@@ -131,6 +132,13 @@ export function loadUser(uid: string) {
   );
 }
 
+// Another tab wrote the signed-out history (QA T-1): its rows, plus this tab's own that it does not have yet.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === LOCAL_KEY && user === '') historyStore.set({ rows: joinPfdHistory(parsePfdHistory(e.newValue), e.newValue === null ? [] : store.get().session) });
+  });
+}
+
 export function setLevelState(state: LevelState, banner: LevelChange = null) {
   levelStore.set({ state, banner });
   if (levelUser !== null) writes.set(levelKeyOf(levelUser), () => JSON.stringify(state));
@@ -140,14 +148,14 @@ function save(record: PfdDecision, uid: string) {
   if (!uid) {
     const rows = [...historyStore.get().rows, record].slice(-PFD_HISTORY_MAX);
     historyStore.set({ rows });
-    writes.set(LOCAL_KEY, () => JSON.stringify(rows));
+    writes.set(LOCAL_KEY, () => JSON.stringify(historyStore.get().rows));
     return;
   }
   savePreflopDecision(uid, record).then(
     (saved) => {
       store.set({ saveErr: '' });
       // Merged by id: a history load that was in flight may already hold this row.
-      if (saved && levelUser === uid) historyStore.set({ rows: mergeHistoryRows(historyStore.get().rows, [{ ...record, ...saved }]) });
+      if (saved && levelUser === uid) historyStore.set({ rows: mergeHistoryRows(historyStore.get().rows, [{ ...record, ...saved }]).slice(0, PFD_HISTORY_MAX) });
     },
     (e: Error) => store.set({
       saveErr: e instanceof SessionExpiredError
@@ -179,6 +187,8 @@ const OTHER_KINDS_AFTER = 2;
 /** Generation of the running drill: answers of an older one are dropped. `pending`: the next hand being prepared. */
 let gen = 0;
 let pending: Promise<Solved> | null = null;
+/** The latest prepare: an older one of the same generation (a level change re-queues) sends no further request (QA R-2). */
+let turn = 0;
 /** The generation whose showNext waits for `pending` (-1: none): a second click while dealing does nothing. */
 let waiting = -1;
 /** The drill's requests run one at a time: each waits for the previous one; a queued one of an older drill is not sent. */
@@ -209,9 +219,9 @@ function settle(run: ReplayRun, good?: boolean) {
   if (!run.left) endReplay();
 }
 
-function request(g: number, msg: ComputeRequest): Promise<PreflopSolution> {
+function request(t: number, msg: ComputeRequest): Promise<PreflopSolution> {
   const run = inflight.catch(() => {}).then(() => {
-    if (g !== gen) throw new Error('stale');
+    if (t !== turn) throw new Error('stale');
     return compute<PreflopSolution>(msg);
   });
   inflight = run;
@@ -219,7 +229,7 @@ function request(g: number, msg: ComputeRequest): Promise<PreflopSolution> {
 }
 
 /** The opener's sub-game at a stack, chipEV or ICM (`icmOff`: why ICM is off). */
-async function subgame(g: number, settings: TournamentSettings, stackBb: number, opener: number, model: PfdModel) {
+async function subgame(t: number, settings: TournamentSettings, stackBb: number, opener: number, model: PfdModel) {
   const game = preflopGameFromSettings(settings, stackBb);
   let icmOff: string | null = null;
   let icm = null;
@@ -228,7 +238,7 @@ async function subgame(g: number, settings: TournamentSettings, stackBb: number,
     icmOff = pfdIcmOffText('reason' in ig ? ig.reason : null, game);
     if (!icmOff && 'game' in ig) icm = ig.game;
   }
-  const res = await request(g, { kind: 'preflop', game, opener, ...(icm ? { icm } : {}) });
+  const res = await request(t, { kind: 'preflop', game, opener, ...(icm ? { icm } : {}) });
   /** The hand's story at `node` of this sub-game. */
   const at = (node: PreflopNode, r: PreflopReport, hard: readonly number[], level: DrillLevel | null): Solved => {
     const z = pfdSizes(res, node), n = settings.tableSize;
@@ -242,12 +252,12 @@ async function subgame(g: number, settings: TournamentSettings, stackBb: number,
 }
 
 /** The next mistake of the replay run that is still a decision, or null when none is left. */
-async function prepareReplay(run: ReplayRun, g: number): Promise<Solved | null> {
+async function prepareReplay(run: ReplayRun, t: number): Promise<Solved | null> {
   while (rp === run && run.queue.length) {
     const it = run.queue[0]; // taken off once its sub-game is there, so a failed request is retried
     const ok = !preflopGameErrors(preflopGameFromSettings(it.settings, it.stackBb)).length;
-    const sub = ok ? await subgame(g, it.settings, it.stackBb, it.node.opener, it.model) : null;
-    if (g !== gen) throw new Error('stale');
+    const sub = ok ? await subgame(t, it.settings, it.stackBb, it.node.opener, it.model) : null;
+    if (t !== turn) throw new Error('stale');
     run.queue.shift();
     const sol = sub && nodeSolution(sub.res, it.node);
     if (sub && sol && sol.actions.length > 1) {
@@ -265,8 +275,8 @@ async function prepareReplay(run: ReplayRun, g: number): Promise<Solved | null> 
  * node is remembered as dead; when none is left the config cannot deal (PfdConfigError, no retry). Ends: every iteration
  * kills at least the drawn pair.
  */
-async function prepare({ config: base, settings }: Active, g: number, rand: () => number = Math.random): Promise<Solved> {
-  const replayed = rp && await prepareReplay(rp, g);
+async function prepare({ config: base, settings }: Active, t: number, rand: () => number = Math.random): Promise<Solved> {
+  const replayed = rp && await prepareReplay(rp, t);
   if (replayed) return replayed;
   const { level } = levelStore.get().state;
   const config = pfdLevelConfig(base, level);
@@ -280,9 +290,9 @@ async function prepare({ config: base, settings }: Active, g: number, rand: () =
   const { all, clear } = deadSets(settings, config.model);
   for (let miss = 0; ; miss++) {
     const dead = level === 1 ? new Set([...all, ...clear]) : all;
-    const u = drawUnit(units, dead, rand);
+    const u = drawUnit(units, dead, rand, config.natural);
     if (!u) throw new PfdConfigError(PFD_NO_SPOT);
-    const { res, at } = await subgame(g, settings, u.stackBb, u.node.opener, config.model);
+    const { res, at } = await subgame(t, settings, u.stackBb, u.node.opener, config.model);
     for (const c of subgameCandidates(units, dead, u, miss >= OTHER_KINDS_AFTER, rand)) {
       const x = usableReport(res, c.node, res.equities);
       if (!x) all.add(c.key);
@@ -305,7 +315,7 @@ function deal(s: Solved): Shown {
 }
 
 function queue(a: Active) {
-  pending = prepare(a, gen);
+  pending = prepare(a, ++turn);
   pending.catch(() => {}); // shown (or dropped) by showNext
 }
 
