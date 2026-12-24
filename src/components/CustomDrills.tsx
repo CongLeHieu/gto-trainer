@@ -3,7 +3,8 @@
 // of DrillTab, with lib/customDrill.ts. A drill starts through DrillTab startCustom and runs on its own settings.
 import { InputHTMLAttributes, useEffect, useMemo, useRef, useState } from 'react';
 import './customDrills.css';
-import { ConfigPanel, levelStore, newId, startCustom } from './DrillTab';
+import { ConfigPanel, levelStore, startCustom } from './DrillTab';
+import { newId } from '../lib/uuid';
 import { planInfo } from './DrillTable';
 import { moduleStore } from './moduleStore';
 import { sharedDrill } from './sharedDrill';

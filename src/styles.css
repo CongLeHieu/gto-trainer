@@ -201,12 +201,12 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .dr-spot { scroll-margin-top: 8px; }
 .dr-rng { margin: 4px 0; font-variant-numeric: tabular-nums; }
 .dr-timer { position: relative; height: 18px; margin: 6px 0; background: var(--cell); border-radius: 4px; overflow: hidden; max-width: 320px; }
-.dr-timer-fill { height: 100%; background: var(--accent); transform-origin: left; will-change: transform; transition: transform .1s linear; }
+.dr-timer-fill { height: 100%; opacity: .3; background: var(--accent); transform-origin: left; will-change: transform; transition: transform .1s linear; }
 .dr-timer-fill.low { background: var(--bad); }
 .dr-timer span { position: absolute; inset: 0; text-align: center; line-height: 18px; font-variant-numeric: tabular-nums; }
 .dr-timeout { color: var(--bad-text); margin: 4px 0; }
 .dr-report h4 { margin: 12px 0 4px; }
-@media (max-width: 560px) { .dr-level-pick select { max-width: 15em; } .dr-table { grid-template-columns: repeat(3, minmax(0, 1fr)); } .card { width: 54px; height: 76px; font-size: 24px; } }
+@media (max-width: 560px) { .dr-level-pick select { max-width: 15em; min-height: 40px; } .dr-modes label, .dr-level-pick + label { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; } .dr-table { grid-template-columns: repeat(3, minmax(0, 1fr)); } .card { width: 54px; height: 76px; font-size: 24px; } }
 /* UX-1: drill landing, answer marking, touch, mobile tables, drawer footer */
 .dr-start { min-height: 48px; padding: 8px 20px; font-size: 16px; }
 .dr-grading summary { cursor: pointer; margin: 4px 0; }
@@ -230,6 +230,8 @@ button.pfd-act { font-weight: 600; }
 @media (pointer: coarse) { .dr-config fieldset label { min-height: 40px; } .dr-config fieldset input { width: 20px; height: 20px; } }
 .pfd-session th { white-space: nowrap; }
 .pfd-busy { opacity: .5; }
+.pfd-actions td.numc { white-space: nowrap; }
+.pf-title:focus { outline: none; }
 button.pfd-call, button.pfd-raise, button.pfd-allin { color: var(--on-fill); }
 button.pfd-call { background: var(--act-call); border-color: var(--act-call); }
 button.pfd-raise { background: var(--act-raise); border-color: var(--act-raise); }

@@ -55,5 +55,25 @@ export function StatsRow({ label, s, good, children }: { label: string; s: Drill
   );
 }
 
+/** A breakdown table of a session report (nothing without rows). */
+export function GroupTable({ title, rows }: { title: string; rows: readonly { key: string; label: string; stats: DrillStats }[] }) {
+  if (!rows.length) return null;
+  return (
+    <>
+      <h4>{title}</h4>
+      <div className="scroll-x">
+        <table className="icm-table small">
+          <thead>
+            <tr><th>Nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy</th><th className="numc">Best/Correct</th><th className="numc">EV mất (bb)</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((g) => <StatsRow key={g.key} label={g.label} s={g.stats} good />)}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 /** Replay items skipped (record does not rebuild, or no longer a real decision under the current settings). */
 export const SKIPPED_NOTE = (s: number) => `Bỏ qua ${s} tình huống: với thiết lập hiện tại không còn là quyết định thật.`;

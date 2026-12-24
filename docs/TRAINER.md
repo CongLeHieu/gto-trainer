@@ -55,8 +55,26 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 - **Feedback.** Per action: the solver's frequency for this hand and its EV vs fold; all-in equity vs the villain's
   range at the node; the node's whole-range summary. Model notes on the hand: non-BB responders cannot flat, the SB
   never limps, a non-BB 3-bettor's range is wider than real; bounties are not counted (uniform stacks).
-- **Not yet (B-45b).** Saving to the drill history / session report / "Drill lại", difficulty levels, RNG / speed
-  modes, a Study link from the feedback, per-seat stacks (B-48).
+- **Not yet.** Per-seat stacks (B-48); several hands per ICM sub-game and the other leftovers of B-45c (docs/BACKLOG.md).
+
+### 6.1 Levels, RNG, timebank, history (B-45b, built 2026-12-25)
+- **Levels** (`lib/drillPreflopLevel.ts`; the adaptive window and thresholds are §3's). A level sets the node kinds, stacks, hard
+  share and modes; table, antes, open size and the EV model stay the user's. Cấp 1: RFI and BB vs open at 25–40bb, clear
+  hands only (solver ≥ 98%, any other side loses ≥ 0.3bb; raise and all-in are one side when both are graded Correct, e.g.
+  AA in the BB at 30bb), the side drawn first among fold / call / raise with ≥ 4 clear hands. Left out as model artefacts:
+  other seats facing an open (only the BB can flat) and pots opened by the SB (no limp), except heads-up. Every level
+  draws the kinds by weight (RFI and vs open 4, 3-bet kinds 2, the rest 1), half of the vs-open hands in the BB. Cấp 2: + open shove, 3-bet shove, 60% hard. Cấp 3:
+  + 3-bet, 4-bet shove, 80% hard, RNG. Cấp 4: every kind, 90% hard, RNG, 15 s. Cấp 3 → 4 needs a median ≤ 9 s. A player
+  with a config stored before the levels starts on Tự chọn.
+- **RNG.** Mixed = ≥ 2 actions played ≥ 10%, all within 0.3bb of the best. Roll 0–99 → all-in, raise, call, fold in that order by
+  frequency (actions < 10% left out, the rest scaled to 100). Grades stay EV-based; 25% of the deals are mixed hands.
+- **Timebank.** On timeout the hand is folded (as at a real table): its EV loss counts, grade at least Inaccuracy (push/fold instead records the worse of its two actions). Each drill has
+  its own clock (`components/decisionClock.tsx`); the user's toggles are kept per device (B-41, both drills).
+- **History.** Own table `preflop_decisions` (signed in; newest 5,000 kept) or localStorage (500); the panel and the reports read
+  the newest 500. Report by kind / position / stack / level and the 10 worst mistakes.
+- **"Drill lại".** Rebuilt on the recorded table, ante, open size, stack and node, so a chipEV replay has the same solution; ICM
+  hands take the payouts and stage of the current settings (a warning says when they differ).
+- **"Xem trong Study"** opens the hand's node, stack, model and hand when the settings still give the same solution.
 
 ## 7. Tournament run mode (T-7, built 2026-12-24)
 Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/TourneyRun.tsx, worker request `run`).

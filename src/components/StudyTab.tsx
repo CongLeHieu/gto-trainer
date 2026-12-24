@@ -7,6 +7,7 @@ import { initialSolveState, latestSolver } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
 import type { PushFoldLink } from './PreflopStudy';
 import { actionColor, RangeGrid } from './RangeGrid';
+import { onStudySpot } from './studyLink';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
 import { handFocus, moduleStore } from './moduleStore';
@@ -58,6 +59,8 @@ export function nodeTitle(labels: string[], node: StudyNode): string {
 const PreflopStudy = lazyRetry(() => import('./PreflopStudy').then((m) => ({ default: m.PreflopStudy })));
 const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb']] as const;
 const showPreflop = () => store.set({ view: 'preflop' });
+/** A drill hand opened in Study (B-45b) is a preflop spot; PreflopStudy reads the spot itself. */
+onStudySpot(showPreflop);
 
 /** Study tab: the push/fold view (B-5) or the preflop view (B-42), switched at the top. */
 export function StudyTab() {

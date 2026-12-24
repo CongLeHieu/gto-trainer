@@ -11,6 +11,7 @@ import { GlossaryButton, TabIntro } from './components/TabIntro';
 import { TermPopover } from './components/Term';
 import type { IntroTab } from './lib/beginner';
 import { onSharedDrill } from './components/sharedDrill';
+import { onStudySpot } from './components/studyLink';
 import { BrandLogo } from './components/BrandLogo';
 
 // Tabs that are not needed on first load are separate chunks (a failed load is retried by "Thử lại").
@@ -47,6 +48,8 @@ export default function App() {
   useBeginnerSync(user);
   // A drill link opened in this tab (T-9) shows in the Trainer.
   useEffect(() => onSharedDrill(() => setTab('Trainer')), []);
+  // "Xem trong Study" of a drill hand (B-45b).
+  useEffect(() => onStudySpot(() => setTab('Study')), []);
   return (
     <ErrorBoundary>
       <TournamentSettingsProvider user={user}>

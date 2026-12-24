@@ -785,7 +785,9 @@ function computePrint(s: TournamentSettings): string {
  * The fields the aggregates read (`spot.hard` / `rng` / `timeout` / `tb` / `ms` when known: session, local history and
  * the report, not the DB history list).
  */
-export type DrillStatRow = Pick<DrillRecord, 'grade' | 'ev_loss_bb' | 'stake_bb' | 'ev_loss_icm'> & {
+export type DrillStatRow = Pick<DrillRecord, 'grade' | 'ev_loss_bb' | 'stake_bb'> & {
+  /** Absent: a drill without it (preflop). */
+  ev_loss_icm?: number | null;
   spot?: { hard?: unknown; rng?: unknown; timeout?: unknown; tb?: unknown; ms?: unknown };
 };
 
@@ -848,7 +850,7 @@ export function drillStats(rows: readonly DrillStatRow[]): DrillStats {
     }
     lossBb += r.ev_loss_bb;
     stakeBb += r.stake_bb;
-    if (r.ev_loss_icm !== null && Number.isFinite(r.ev_loss_icm)) { icmN++; lossShare += r.ev_loss_icm; }
+    if (r.ev_loss_icm != null && Number.isFinite(r.ev_loss_icm)) { icmN++; lossShare += r.ev_loss_icm; }
   }
   const n = rows.length;
   const accuracy = stakeBb > 0 ? Math.max(0, Math.min(100, 100 * (1 - lossBb / stakeBb))) : 100;
@@ -888,10 +890,10 @@ export interface DrillHistory {
 
 type HistoryRow = DrillStatRow & Pick<DrillRecord, 'session_id' | 'stage' | 'node' | 'created_at'>;
 
-/** History summary: the last `maxSessions` sessions (newest first), accuracy by stage and by node type. */
-export function historySummary(rows: readonly HistoryRow[], maxSessions = 5): DrillHistory {
+/** The last `max` sessions of `rows` (any order), newest first. */
+export function recentSessions(rows: readonly (DrillStatRow & { session_id: string; created_at: string })[], max: number): SessionGroup[] {
   // created_at: ISO timestamps, so the string order is the time order.
-  const sessions = [...groupBy(rows, (r) => r.session_id)]
+  return [...groupBy(rows, (r) => r.session_id)]
     .map(([id, g]) => {
       let start = g[0].created_at, last = start;
       for (const r of g) {
@@ -901,11 +903,32 @@ export function historySummary(rows: readonly HistoryRow[], maxSessions = 5): Dr
       return { id, start, last, rows: g };
     })
     .sort((a, b) => b.last.localeCompare(a.last))
-    .slice(0, maxSessions)
+    .slice(0, max)
     .map((g) => ({ id: g.id, start: g.start, stats: drillStats(g.rows) }));
+}
+
+/**
+ * The worst mistakes, EV lost first, one per spot (`spotKey`). A loss below the EV tie band is no mistake worth listing,
+ * e.g. a timeout graded Inaccuracy by the floor (B-65c); from EV_TIE_BB on it is listed, as gradeOf grades it Inaccuracy
+ * (QA FIX-2 R-3).
+ */
+export function worstMistakes<R extends { grade: DrillGrade; ev_loss_bb: number; created_at: string }>(rows: readonly R[], spotKey: (r: R) => string, max: number): R[] {
+  const worst = new Map<string, R>();
+  const sorted = rows.filter((r) => !isGood(r.grade) && r.ev_loss_bb >= EV_TIE_BB)
+    .sort((a, b) => b.ev_loss_bb - a.ev_loss_bb || a.created_at.localeCompare(b.created_at));
+  for (const r of sorted) {
+    if (worst.size >= max) break;
+    const k = spotKey(r);
+    if (!worst.has(k)) worst.set(k, r);
+  }
+  return [...worst.values()];
+}
+
+/** History summary: the last `maxSessions` sessions (newest first), accuracy by stage and by node type. */
+export function historySummary(rows: readonly HistoryRow[], maxSessions = 5): DrillHistory {
   const keys = <K extends string>(ks: readonly K[]) => ks.map((key) => ({ key }));
   return {
-    sessions, byStage: keyedStats(rows, keys(DRILL_STAGES), (r) => r.stage), byNode: keyedStats(rows, keys(['open', 'call'] as const), (r) => r.node),
+    sessions: recentSessions(rows, maxSessions), byStage: keyedStats(rows, keys(DRILL_STAGES), (r) => r.stage), byNode: keyedStats(rows, keys(['open', 'call'] as const), (r) => r.node),
   };
 }
 

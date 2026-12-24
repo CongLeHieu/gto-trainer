@@ -11,7 +11,7 @@
 // responder, only the BB flats, SB never limps, postflop by realization factors): the UI says so, never "exact GTO".
 // Pure module (no UI imports).
 import { positionLabels } from './chips';
-import { DrillGrade, DrillStatRow, gradeOf, GRADE_LIMITS, MIXED_FREQ, pick, shuffle } from './drill';
+import { DrillGrade, gradeOf, GRADE_LIMITS, MIXED_FREQ, pick, shuffle } from './drill';
 import { HAND_CLASSES } from './hands';
 import { PfAction, PreflopGame, PreflopOpenerResult, PREFLOP_REACH_EPS, preflopSizes } from './preflop';
 import { onPreflopGridFamily, PF_GRID } from './preflopGrid';
@@ -39,6 +39,13 @@ export interface PfdConfig {
   model: PfdModel;
   /** Share of deals drawn from the close decisions (hardClassesPf); the rest follow the hands' natural frequency. */
   hardShare: number;
+  /**
+   * Set by a level (drillPreflopLevel.ts), never stored. `basic` (Cấp 1): without the nodes whose answers come from the
+   * model's limits (no flat outside the BB, no SB limp). `natural`: kinds drawn by KIND_WEIGHT, half of the vs-open
+   * hands in the BB.
+   */
+  basic?: true;
+  natural?: true;
 }
 
 export const defaultPfdConfig = (): PfdConfig => ({ kinds: PFD_KINDS.map(([k]) => k), stacks: PFD_STACKS.slice(), model: 'chipEV', hardShare: 0.6 });
@@ -117,14 +124,21 @@ export function nodeInTree(game: PreflopGame, node: PreflopNode, sizes = preflop
 /** A drawable (stack, node) pair; `key` names it in the set of pairs found not worth drilling. */
 export interface PfdUnit { stackBb: number; node: PreflopNode; key: string }
 
+/**
+ * A node a beginner can take at face value: facing an open only the BB (no other seat can flat in the model), and no pot
+ * opened by the SB (he would mostly limp; heads-up every pot is one, so they stay; QA B-45b P-2).
+ */
+const basicNode = (n: number, node: PreflopNode): boolean => (node.kind !== 'vsRaise' || node.hero === n - 1) && (n === 2 || node.opener !== n - 2);
+
 /** Every (enabled stack, enabled node) pair in the tree of the settings' game at that stack (QA B-45 R-1 / P-3). */
-export function pfdUnits(n: number, c: Pick<PfdConfig, 'kinds' | 'stacks'>, gameAt: (stackBb: number) => PreflopGame): PfdUnit[] {
+export function pfdUnits(n: number, c: Pick<PfdConfig, 'kinds' | 'stacks' | 'basic'>, gameAt: (stackBb: number) => PreflopGame): PfdUnit[] {
   const out: PfdUnit[] = [];
   for (const stackBb of c.stacks) {
     const game = gameAt(stackBb);
     const sizes = Array.from({ length: n - 1 }, (_, k) => preflopSizes(game, k));
     for (const kind of c.kinds) {
       for (const node of nodesOfKind(n, kind)) {
+        if (c.basic && !basicNode(n, node)) continue;
         if (nodeInTree(game, node, sizes[node.opener])) out.push({ stackBb, node, key: `${stackBb}:${kind}:${node.opener}:${responderOf(node)}` });
       }
     }
@@ -148,15 +162,25 @@ export function pfdMissingKinds(n: number, c: Pick<PfdConfig, 'kinds' | 'stacks'
 export const missingKindText = (m: { label: string; from: number | null }): string =>
   `${m.label}: không có ở các mức stack đã chọn với thiết lập này${m.from !== null ? ` (có từ ${m.from}bb)` : ''}.`;
 
+/** How often a level deals each kind, relative to the others (QA B-45b P-4: a rough order of how often they come up). */
+const KIND_WEIGHT: Record<PreflopNodeKind, number> = { rfi: 4, vsRaise: 4, vsJam: 1, vs3bet: 2, vs3betJam: 2, vs4bet: 1, vs4betJam: 1, vs5bet: 1 };
+
 /**
- * A draw among the pairs not known to be dead: the kind uniform among the kinds that still have one, then a pair of
- * that kind uniform. null when every pair is dead (the config cannot deal: PFD_NO_SPOT, no retry).
+ * A draw among the pairs not known to be dead: the kind uniform (`natural`: by KIND_WEIGHT) among the kinds that still
+ * have one, then a pair of that kind uniform (`natural`: facing an open, half of the time one with a BB hero). null when every pair is dead (the config cannot deal: PFD_NO_SPOT, no retry).
  */
-export function drawUnit(units: readonly PfdUnit[], dead: ReadonlySet<string>, rand: () => number): PfdUnit | null {
+export function drawUnit(units: readonly PfdUnit[], dead: ReadonlySet<string>, rand: () => number, natural = false): PfdUnit | null {
   const alive = units.filter((u) => !dead.has(u.key));
   if (!alive.length) return null;
-  const kind = pick([...new Set(alive.map((u) => u.node.kind))], rand);
-  return pick(alive.filter((u) => u.node.kind === kind), rand);
+  const kinds = [...new Set(alive.map((u) => u.node.kind))];
+  const kind = pick(natural ? kinds.flatMap((k) => Array<PreflopNodeKind>(KIND_WEIGHT[k]).fill(k)) : kinds, rand);
+  const of = alive.filter((u) => u.node.kind === kind);
+  if (natural && kind === 'vsRaise') {
+    const last = Math.max(...units.map((u) => responderOf(u.node))); // the BB
+    const bb = of.filter((u) => u.node.hero === last);
+    if (bb.length && rand() < 0.5) return pick(bb, rand);
+  }
+  return pick(of, rand);
 }
 
 /**
@@ -271,10 +295,15 @@ export function dealPreflop(
   r: Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'>, share: number, rand: () => number = Math.random, hard: readonly number[] = hardClassesPf(r),
 ): Dealt {
   const useHard = hard.length > 0 && rand() < share;
-  const cls = drawClass(useHard ? hard : ALL, (h) => naturalWeight(r, h), rand);
+  return dealClass(r, useHard ? hard : ALL, useHard, rand);
+}
+
+/** A hand of one of `classes` (by natural weight), a random combo in random order; `hard`: how it is recorded. */
+export function dealClass(r: Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'>, classes: readonly number[], hard: boolean, rand: () => number = Math.random): Dealt {
+  const cls = drawClass(classes, (h) => naturalWeight(r, h), rand);
   const combos = HAND_CLASSES[cls].combos;
   const [a, b] = combos[(rand() * combos.length) | 0];
-  return { cards: rand() < 0.5 ? [a, b] : [b, a], cls, hard: useHard };
+  return { cards: rand() < 0.5 ? [a, b] : [b, a], cls, hard };
 }
 
 export interface PfdScore {
@@ -412,6 +441,7 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
   if (node.kind === 'vsRaise' && !actions.includes('call')) out.push(`Mô hình: chỉ BB được call open; ${L[node.hero]} chỉ ${actionWords(node.kind, actions)}.`);
   if (node.kind === 'vsRaise' && node.hero < n - 1) out.push('Người sau bạn được giả định fold (không cold 4-bet / squeeze).');
   if (node.kind === 'rfi' && node.hero === n - 2) out.push(`${L[node.hero]} không limp trong mô hình này: chỉ ${actionWords(node.kind, actions)}.`);
+  if ((node.kind === 'vsRaise' || node.kind === 'vsJam') && node.opener === n - 2 && n > 2) out.push('SB không limp trong mô hình này, nên range open của SB khác thực tế.');
   const j = responderOf(node);
   if (isAfterRaise(node.kind) && j !== n - 1) {
     out.push(node.hero === j
@@ -419,18 +449,4 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
       : `Mô hình không cho ${L[j]} flat call open, nên range 3-bet của ${L[j]} rộng hơn thực tế.`);
   }
   return out;
-}
-
-/** One answered hand of the session (the fields drillStats reads, plus what the session list shows). */
-export interface PfdRecord extends DrillStatRow {
-  kind: PreflopNodeKind;
-  /** The spot without stack / model ("BB vs UTG 4-bet 17.5bb"); the stack and the model of the hand beside it (R-5 / P-8). */
-  title: string;
-  stackBb: number;
-  model: 'chipEV' | 'ICM';
-  hand: string;
-  action: string;
-  best: string;
-  grade: DrillGrade;
-  spot: { hard: boolean };
 }
