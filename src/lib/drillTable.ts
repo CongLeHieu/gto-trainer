@@ -87,7 +87,11 @@ export function tablePlan(settings: TournamentSettings, config: PlanConfig, turn
   if (hero < 0) return { ...plan, errors: [`Ghế của bạn (ghế ${s.heroSeat}) không có ở bàn`] };
   for (const node of nodesAt(g.stacks.length, hero, config.nodes)) {
     if (config.villain !== undefined && node.action === 'call' && node.opener !== config.villain) continue;
-    const why = pushFoldSkip(g.stacks, node);
+    let why = pushFoldSkip(g.stacks, node);
+    // A shover picked in the spot builder (T-9, QA P-2): a deep BTN / SB is fine when the seats behind are short, since only
+    // the effective stack is at risk (SB 40bb into a 10bb BB solves like SB 10bb).
+    if (why === 'deep' && config.villain !== undefined && node.opener >= g.stacks.length - 3
+      && !pushFoldSkip(g.stacks, { action: 'open', hero: node.opener, opener: node.opener })) why = null;
     if (why) plan.skipped.push({ seat: sg.seats[node.opener], pos: node.opener, stack: g.stacks[node.opener], reason: why });
     else plan.nodes.push(node);
   }

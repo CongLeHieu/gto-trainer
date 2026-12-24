@@ -263,7 +263,7 @@ async function tab(page, name) {
     await cd.getByRole('radio', { name: 'Bạn ngồi BB' }).check();
     await cd.getByLabel('Trước bạn').selectOption({ index: 5 });
     await cd.getByLabel('Stack SB (bb)').fill('9');
-    await cd.getByLabel('Cách tính EV').selectOption('chipEV');
+    await cd.getByLabel('Mô hình EV').selectOption('chipEV');
     await cd.getByRole('checkbox', { name: 'PKO (bounty)' }).uncheck(); // with the bounty the BB calls any two: no decision
     await cd.getByLabel('Chỉ chia các tay').fill('AA, 72o');
     await cd.getByRole('button', { name: 'Lưu và chơi' }).click();

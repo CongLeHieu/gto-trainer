@@ -199,7 +199,7 @@ export async function listCustomDrills(limit: number): Promise<CustomDrillRow[]>
   if (!supabaseConfigured) return [];
   const supabase = await client.get();
   const { data, error } = await supabase.from('custom_drills').select('id,data,updated_at').order('updated_at', { ascending: false }).limit(limit);
-  if (error) throw error;
+  if (error) throw SESSION_ERRORS.has(error.code) ? new SessionExpiredError() : error;
   return (data ?? []) as CustomDrillRow[];
 }
 
@@ -215,5 +215,5 @@ export async function deleteCustomDrill(id: string): Promise<void> {
   if (!supabaseConfigured) return;
   const supabase = await client.get();
   const { error } = await supabase.from('custom_drills').delete().eq('id', id);
-  if (error) throw error;
+  if (error) throw SESSION_ERRORS.has(error.code) ? new SessionExpiredError() : error;
 }

@@ -31,7 +31,7 @@ import { compute, ComputeOptions, ComputeRequest, computeSecond, pageCores } fro
 import { saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
   DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
-  isGood, modeLabel, playWord, sameNode, satelliteScenario, spotStageLabel,
+  isGood, modeLabel, playWord, sameNode, satelliteScenario, spotStageLabel, kindOf,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
@@ -42,7 +42,7 @@ import type { ReplayItem } from '../lib/drillReport';
 import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
 import { scoreModes } from '../lib/drillTimebank';
 import { dealWeighted } from '../lib/trainer';
-import { effectiveStack } from '../lib/study';
+import { effectiveStack, isDegenerate } from '../lib/study';
 import { anteLabel, paidCount, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
@@ -68,7 +68,7 @@ const ATTEMPTS = 4;
 const CANCELLED = 'Đã huỷ. Bấm Thử lại để giải tình huống khác.';
 const NO_SPOT = 'Không tìm được tình huống có quyết định thật (mọi node đều hiếm hoặc bắt buộc call). Thử đổi stack hoặc loại tình huống.';
 const NO_TABLE_SPOT = 'Mọi tình huống của bàn này đều là hiếm / bắt buộc call / không có quyết định (ví dụ shove mọi bài). Thử bật Xoay button hoặc đổi loại tình huống.';
-const NO_CUSTOM_SPOT = 'Tình huống này không có quyết định thật (hiếm khi xảy ra, bắt buộc call, hoặc shove mọi bài). Bấm Sửa ở bài drill để đổi stack hoặc vị trí.';
+const NO_CUSTOM_SPOT = 'Bài này không có quyết định để luyện: theo lời giải, tình huống gần như không xảy ra (người shove hoặc một người trước bạn luôn vào tiền trước đó), hoặc tiền đã vào pot bắt buộc bạn call mọi bài. Sửa stack hoặc vị trí của bài.';
 const NO_ROTATE_SPOT = 'Mấy vị trí button vừa rồi không có tình huống có quyết định thật (hiếm / bắt buộc call / shove mọi bài). Bấm Thử lại để xoay tiếp, hoặc đổi loại tình huống.';
 /** Rotating table: button positions solved before giving up when no node has a real decision (perf B-58 F-6). */
 const TABLE_ATTEMPTS = 3;
@@ -250,7 +250,9 @@ async function prepareTable(a: Active, g: number, signal: AbortSignal, job: Job)
     if (config.rotate) a.turn = turn + 1;
     expectHands(job, handsPerSolve(spot.game.mode));
     const rs = await solve<DrillSolution>(job, {
-      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), skipDegenerate: true,
+      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode),
+      // A fixed spot the user built (T-9) is dealt even when the solver plays any two (said after the answer, QA P-1).
+      ...(a.drill && kindOf(config) === 'spot' ? {} : { skipDegenerate: true }),
     }, { signal, onProgress: progressOf(g, job) });
     if (rs.length) return rs.map((r) => solved(spot, r));
   }
@@ -631,6 +633,9 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
         })}
         {answer && <button className="primary" ref={nextRef} onClick={next}>Tiếp <span className="kbd">(Space)</span></button>}
       </div>
+      {answer && store.get().active?.drill && isDegenerate(r) && (
+        <p className="small">Ở tình huống này solver {r.freq[0] > 0.5 ? word : 'fold'} mọi bài: lời giải không phụ thuộc bài của bạn.</p>
+      )}
       {answer && <LazySlot fallback={<p className="muted small">Đang tải phần giải thích…</p>}><Feedback p={p} a={answer} /></LazySlot>}
     </div>
   );

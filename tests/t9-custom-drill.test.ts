@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   CustomDrill, customDrillErrors, decodeLink, DrillContent, drillSummary, encodeLink, HANDS_MAX, handsError, kindOf, LINK_MAX, LINK_PREFIX, newSpot, newSpotConfig,
-  parseLocalDrills, readConfig, readDrill, resizeSpot, spotConfig, SpotForm, spotOf, spotSettings, stageDefaults, stringifyDrills, toPayload,
+  defaultVillain, parseLocalDrills, readConfig, readDrill, resizeSpot, spotConfig, SpotForm, spotOf, spotSettings, restageSpot, stageDefaults, stageMismatch, stringifyDrills, toPayload,
 } from '../src/lib/customDrill';
 import { DealtHand, defaultDrillConfig, DrillConfig, drillRecord, DrillSetupError, drillStageSettings, generateSpot, hardClasses, scoreDecision } from '../src/lib/drill';
 import { fieldSpot } from '../src/lib/drillField';
@@ -11,7 +11,7 @@ import { tablePlan } from '../src/lib/drillTable';
 import { generateTableSpot } from '../src/lib/drillTableSpot';
 import { rng } from '../src/lib/cards';
 import { positionLabels, solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { defaultSettings, TournamentSettings, withCustomPayouts, withEventType, withFieldSize } from '../src/lib/tournament';
+import { defaultSettings, STAGES, TournamentSettings, withCustomPayouts, withEventType, withFieldSize } from '../src/lib/tournament';
 import { idx, shippedTieMatrix } from './helpers';
 
 const base = defaultSettings();
@@ -62,7 +62,38 @@ describe('T-9 spot builder', () => {
     const up = resizeSpot(base, f, 9);
     expect([positionLabels(9)[up.hero], positionLabels(9)[up.villain!], up.stacks.slice(3), up.playersLeft]).toEqual(['BB', 'BTN', form.stacks, 9]);
     const down = resizeSpot(base, f, 2);
-    expect([down.stacks, down.hero, down.villain]).toEqual([[14, 12], 1, null]);
+    expect([down.stacks, down.hero, down.villain]).toEqual([[14, 12], 1, 0]);
+  });
+
+  it('a BB hero starts facing the closest push/fold shove, not a 28bb SB', () => {
+    expect([defaultVillain([32, 24, 12.5, 28, 44]), defaultVillain([32, 24, 12.5, 28, 14]), defaultVillain([30, 30, 28, 44])]).toEqual([2, 3, 2]);
+  });
+
+  it('QA P-2: a deep SB shoving into a short BB is a spot, a deep UTG is not', () => {
+    expect(customDrillErrors(spotDrill({ ...form, stacks: [30, 25, 22, 8, 40, 10], villain: 4 }))).toEqual([]);
+    expect(customDrillErrors(spotDrill({ ...form, stacks: [30, 25, 22, 8, 40, 30], villain: 4 }))[0]).toMatch(/quá sâu/);
+    // "Bàn của tôi" keeps its rule (no villain asked).
+    const d = spotDrill({ ...form, stacks: [30, 25, 22, 8, 40, 10], villain: 4 });
+    expect(tablePlan(d.settings, { ...d.config, villain: undefined }).nodes.map((x) => x.opener)).toEqual([3]);
+  });
+
+  it('QA P-3 / P-5: a Sit & Go bubble is 4-handed, bounties follow the stage', () => {
+    const sng = withFieldSize(withEventType({ ...base, tableSize: 9 }, 'sng'), 9);
+    const f = restageSpot(sng, { ...stageDefaults(sng, 'early', 9), stacks: Array<number>(9).fill(12), hero: 8, villain: 7 }, 'bubble');
+    expect([f.stacks.length, f.playersLeft, f.hero, f.villain]).toEqual([4, 4, 3, 2]);
+    expect(stageMismatch(sng, f)).toBeNull();
+    const ft = restageSpot(base, { ...form, bounties: [1, 1, 1, 1, 1, 1] }, 'finalTable');
+    expect(ft.bounties![0]).toBeGreaterThan(10);
+  });
+
+  it('QA P-4: warns when the players left contradict the stage', () => {
+    const at = (stage: SpotForm['stage'], playersLeft: number) => stageMismatch(base, { ...form, stage, playersLeft });
+    expect(at('bubble', 151)).toBeNull();
+    expect(at('bubble', 600)).toMatch(/chưa tới bubble/);
+    expect(at('early', 151)).toMatch(/gần bubble/);
+    expect(at('mid', 100)).toMatch(/đã vào tiền/);
+    expect(at('itm', 200)).toMatch(/chưa vào tiền/);
+    for (const s of STAGES) expect(stageMismatch(base, restageSpot(base, form, s))).toBeNull();
   });
 
   it('a Sit & Go can have a short-handed or heads-up spot', () => {
@@ -156,6 +187,8 @@ describe('T-9 filters', () => {
     expect(customDrillErrors(randomDrill({ heroPos: ['BB'], nodes: ['open'] }))[0]).toMatch(/BB không có lượt open shove/);
     expect(customDrillErrors(randomDrill({ heroPos: ['UTG'], nodes: ['call'] }))[0]).toMatch(/không bao giờ gặp shove/);
     expect(customDrillErrors(randomDrill({ heroPos: ['BB'] }))).toEqual([]);
+    const sng = withFieldSize(withEventType(base, 'sng'), 8); // QA T-3: its bubble is 4-handed
+    expect(customDrillErrors({ settings: sng, config: { ...defaultDrillConfig(sng), stage: 'bubble', heroPos: ['UTG'] } })[0]).toMatch(/không có vị trí UTG/);
     const c = { ...defaultDrillConfig(base), nodes: ['open' as const] };
     expect(() => drawAtPos(['BB'], () => generateSpot(base, { ...c, stacks: 'random' }))).toThrow(DrillSetupError);
   });
@@ -174,6 +207,7 @@ describe('T-9 filters', () => {
 
   it('hand filter: only its hands are dealt, hard ones by the share', () => {
     expect(handsError('22+, AKo')).toBeNull();
+    expect(handsError('77–99')).toBeNull();
     expect(handsError('')).toBeNull();
     expect(handsError('XX')).toMatch(/Chỉ chia các tay/);
     expect(handsError('AA:0')).toMatch(/trống/);
@@ -199,7 +233,7 @@ describe('T-9 filters', () => {
 
 describe('T-9 play', () => {
   it('summaries name the decision', () => {
-    expect(drillSummary(spotDrill())).toMatch(/^BB 12bb gặp BTN shove 8bb · bàn 6 người · Bubble · ICM \+ PKO · 1,000 người$/);
+    expect(drillSummary(spotDrill())).toMatch(/^BB 12bb gặp BTN shove 8bb · bàn 6 người · Bubble · còn 151 · ICM \+ PKO · 1,000 người$/);
     expect(drillSummary(spotDrill({ ...form, hero: 3, villain: null }, { hands: 'AA' }))).toMatch(/^BTN 8bb: shove hay fold .* chỉ các tay AA$/);
     expect(drillSummary(randomDrill({ heroPos: ['BTN'] }))).toMatch(/vị trí BTN/);
   });

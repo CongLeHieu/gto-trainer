@@ -8,7 +8,7 @@ import { dealWeighted } from './trainer';
 
 /** Tables drawn before giving up on the asked hero positions. */
 export const POS_TRIES = 200;
-export const NO_POS_SPOT = 'Không tạo được tình huống push/fold cho vị trí đã chọn với khoảng stack này. Thử thêm vị trí hoặc đổi stack.';
+export const NO_POS_SPOT = 'Không tạo được tình huống push/fold cho vị trí đã chọn với khoảng stack này. UTG–CO chỉ open shove khi stack hiệu dụng ≤ 12bb. Thử thêm vị trí hoặc giảm stack.';
 
 /**
  * The node types of `c` that its hero positions can have: the BB never opens, the first seat never faces a shove. Drawing

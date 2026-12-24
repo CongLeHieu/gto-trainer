@@ -1,7 +1,10 @@
 /* Custom drills (T-9): lazy, with the CustomDrills chunk */
 .cd { border-left: 3px solid var(--lacquer); padding: 4px 0 4px 12px; margin: 10px 0; }
 .cd h3 { margin-top: 8px; }
-.cd h3:focus { outline: none; }
+.cd h3:focus:not(:focus-visible), .cd-shared:focus:not(:focus-visible) { outline: none; }
+.cd p, .dr-custom { overflow-wrap: anywhere; }
+.cd-form select, .cd-form input { max-width: 100%; }
+.cd-form fieldset label { max-width: 100%; min-width: 0; }
 .cd-list { list-style: none; padding: 0; margin: 0; }
 .cd-list > li { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .cd-list .row { margin: 4px 0 0; }
@@ -17,3 +20,8 @@
 .cd-seat input[type=number] { width: 100%; min-width: 0; }
 .cd-seat label { display: flex; align-items: center; gap: 6px; min-height: 24px; }
 @media (pointer: coarse) { .cd-seat label, .cd-form .cd-pos label { min-height: 40px; } }
+@media (pointer: coarse) {
+  .cd button, .dr-custom button { min-height: 40px; min-width: 40px; }
+  .cd-form input:not([type=checkbox], [type=radio], [type=range]), .cd-form select { min-height: 40px; }
+  .cd-form input[type=checkbox], .cd-form input[type=radio] { width: 20px; height: 20px; }
+}

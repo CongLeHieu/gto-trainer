@@ -265,6 +265,7 @@ export function DrillTab({ user }: { user: User | null }) {
   const blockedStart = errors.length > 0 || (table && !plan);
   const openSettings = useOpenSettings();
   const { open: showCustom } = customPanel.use();
+  const customBtn = useRef<HTMLButtonElement>(null);
   const { cur, answer } = st;
   // A report opened for another user (sign-out / account switch) is closed (QA T-A R-4).
   const owner = uid ?? '';
@@ -342,12 +343,12 @@ export function DrillTab({ user }: { user: User | null }) {
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
         <div className="row">
-          <button aria-expanded={showCustom} onMouseEnter={CustomDrills.preload} onFocus={CustomDrills.preload}
+          <button ref={customBtn} className={showCustom ? 'active' : ''} aria-expanded={showCustom} onMouseEnter={CustomDrills.preload} onFocus={CustomDrills.preload}
             onClick={() => customPanel.set({ open: !showCustom })}>Bài drill của tôi</button>
           {custom && (
             <span className="small dr-custom">
               Đang chơi bài <b>{custom.name}</b> (không tính lên/xuống cấp).{' '}
-              <button className="link small" onClick={() => withRun((m) => m.quit())}>Thoát bài</button>
+              <button className="link small" onClick={() => { withRun((m) => m.quit()); customPanel.set({ open: true }); customBtn.current?.focus(); }}>Thoát bài</button>
             </span>
           )}
         </div>

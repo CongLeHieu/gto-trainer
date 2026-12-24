@@ -86,6 +86,11 @@ export interface DrillConfig {
   hands?: string;
 }
 
+/** Kinds of a custom drill (T-9, customDrill.ts): one fixed decision, the settings' table, random tables. */
+export type DrillKind = 'spot' | 'table' | 'random';
+export const kindOf = (c: DrillConfig): DrillKind =>
+  c.source === 'random' ? 'random' : !c.rotate && c.nodes.length === 1 && (c.nodes[0] === 'open' || c.villain !== undefined) ? 'spot' : 'table';
+
 export const MIN_BB = 2;
 export const MAX_BB = 20;
 export const DEFAULT_HARD_SHARE = 0.6;

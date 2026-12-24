@@ -10,15 +10,15 @@
 // (link, localStorage, account row) is untrusted: readDrill rebuilds it from known fields only and rejects the rest.
 // Pure module.
 import {
-  DEFAULT_HARD_SHARE, DrillConfig, drillConfigErrors, drillMode, drillPko, DrillModel, drillStageOf, DRILL_STAGES, DRILL_STAGE_LABELS, MAX_BB, MIN_BB, modeLabel,
+  DEFAULT_HARD_SHARE, DrillConfig, drillConfigErrors, DrillKind, drillMode, drillSeatRange, drillStageSettings, kindOf, satelliteScenario, satSeats, drillSeats, drillPko, DrillModel, drillStageOf, DRILL_STAGES, DRILL_STAGE_LABELS, MAX_BB, MIN_BB, modeLabel,
   OPEN_SHOVE_MAX_BB, PUSH_FOLD_MAX_BB, tableConfigErrors, toSeatOrder,
 } from './drill';
-import { NO_NODE, tablePko, tablePlan } from './drillTable';
+import { NO_NODE, tablePko, tablePlan, TablePlan } from './drillTable';
 import { parseRange } from './hands';
 import { isInt, isNum, isObject } from './num';
 import { positionLabels, seatOrder, settingsSeatOrder } from './pushfoldMulti';
 import {
-  hasBounty, readStoredSettings, serializeSettings, Stage, STAGE_LABELS, summarize, TABLE_SIZES, tableLabel, TournamentSettings, validateSettings, withStage, withTableSize,
+  defaultBountyUnits, hasBounty, paidCount, readStoredSettings, serializeSettings, Stage, STAGE_LABELS, summarize, TABLE_SIZES, tableLabel, TournamentSettings, validateSettings, withStage, withTableSize,
 } from './tournament';
 
 export interface CustomDrill {
@@ -33,7 +33,8 @@ export interface CustomDrill {
 }
 /** What a drill is without its identity: the content of a link. */
 export type DrillContent = Omit<CustomDrill, 'id' | 'updatedAt'>;
-export type DrillKind = 'spot' | 'table' | 'random';
+export type { DrillKind };
+export { kindOf };
 
 export const NAME_MAX = 60;
 export const NOTE_MAX = 300;
@@ -43,9 +44,6 @@ export const DRILLS_MAX = 100;
 /** Longest link payload (characters): browsers and chat apps cut longer URLs. Only long pasted payout tables pass it. */
 export const LINK_MAX = 16000;
 export const DRILL_VERSION = 1;
-
-export const kindOf = (c: DrillConfig): DrillKind =>
-  c.source === 'random' ? 'random' : !c.rotate && c.nodes.length === 1 && (c.nodes[0] === 'open' || c.villain !== undefined) ? 'spot' : 'table';
 
 // ---------------------------------------------------------------------------------------------
 // Reading and writing
@@ -86,7 +84,7 @@ export function readConfig(x: unknown): DrillConfig | null {
     stage, tableSize, minBb, maxBb, stacks, nodes: types, pko: pko === true, model, hardShare, source, rotate: rotate === true,
     ...(villain !== undefined && source === 'table' ? { villain } : {}),
     ...(pos.length && source === 'random' ? { heroPos: pos } : {}),
-    ...(hands?.trim() ? { hands: hands.trim() } : {}),
+    ...(hands?.trim() ? { hands: plainDashes(hands.trim()) } : {}),
   };
 }
 
@@ -163,12 +161,15 @@ export function decodeLink(hash: string): ReadDrill {
 // Checks and summary
 // ---------------------------------------------------------------------------------------------
 
+/** Phones type "77–99" with a long dash. */
+export const plainDashes = (text: string): string => text.replace(/[\u2010-\u2015\u2212]/g, '-');
+
 /** Error of a hand filter text, or null (empty = every hand). */
 export function handsError(text: string | undefined): string | null {
   if (!text?.trim()) return null;
   if (text.length > HANDS_MAX) return `Danh sách tay quá dài (tối đa ${HANDS_MAX} ký tự)`;
   try {
-    return parseRange(text).some((f) => f > 0) ? null : 'Danh sách tay trống';
+    return parseRange(plainDashes(text)).some((f) => f > 0) ? null : 'Danh sách tay trống';
   } catch (e) {
     return `Chỉ chia các tay: ${(e as Error).message}`;
   }
@@ -181,34 +182,42 @@ export function customDrillErrors(d: Pick<CustomDrill, 'settings' | 'config'>): 
   if (errs.length) return errs;
   const hands = handsError(c.hands);
   if (hands) return [hands];
-  if (c.source === 'random') return [...drillConfigErrors(c, settings), ...posErrors(c)];
+  if (c.source === 'random') return [...drillConfigErrors(c, settings), ...posErrors(c, settings)];
   const conf = tableConfigErrors(c);
   if (conf.length) return conf;
   const plan = tablePlan(settings, c);
-  if (plan.errors[0]?.startsWith(NO_NODE)) return kindOf(c) === 'spot' ? [spotReason(d, plan.game!.stacks, plan.hero)] : c.rotate && plan.rotation > 0 ? [] : plan.errors;
+  if (plan.errors[0]?.startsWith(NO_NODE)) return kindOf(c) === 'spot' ? [spotReason(c, plan)] : c.rotate && plan.rotation > 0 ? [] : plan.errors;
   return plan.errors;
 }
 
 /** Hero positions that no enabled node type can reach: the BB never opens, the first seat never faces a shove. */
-function posErrors(c: DrillConfig): string[] {
+function posErrors(c: DrillConfig, settings: TournamentSettings): string[] {
   if (!c.heroPos) return [];
   const labels = positionLabels(c.tableSize);
-  const at = c.heroPos.map((l) => labels.indexOf(l)).filter((i) => i >= 0);
-  if (!at.length) return ['Vị trí đã chọn không có ở bàn này'];
+  const stage = drillStageSettings(settings, c);
+  // Fewer players left than seats deals short-handed tables, where the early positions do not exist.
+  const [lo, hi] = drillSeatRange(stage, c, satelliteScenario(stage, c) ? satSeats : drillSeats);
+  const dealt = new Set<string>();
+  for (let n = lo; n <= hi; n++) positionLabels(n).forEach((l) => dealt.add(l));
+  const at = c.heroPos.filter((l) => dealt.has(l)).map((l) => labels.indexOf(l));
+  if (!at.length) return [`Giai đoạn này chỉ chơi bàn ${lo === hi ? lo : `${lo}–${hi}`} người, không có vị trí ${c.heroPos.join(', ')}`];
   if (!c.nodes.includes('call') && at.every((i) => i === labels.length - 1)) return ['BB không có lượt open shove: chọn thêm vị trí hoặc bật Gặp shove'];
   if (!c.nodes.includes('open') && at.every((i) => i === 0)) return [`${labels[0]} không bao giờ gặp shove trước mình: chọn thêm vị trí hoặc bật Open shove`];
   return [];
 }
 
 /** Why the builder's spot has no push/fold decision (pushFoldSkip, in the words of the form). */
-function spotReason({ config: c }: Pick<CustomDrill, 'config'>, stacks: readonly number[], hero: number): string {
+function spotReason(c: DrillConfig, { game, hero, skipped }: TablePlan): string {
+  const { stacks } = game!;
   const labels = positionLabels(stacks.length);
   if (c.nodes[0] === 'call') {
     if (!(c.villain! < hero)) return 'Người shove phải ngồi trước bạn';
-    return `${labels[c.villain!]} shove ${stacks[c.villain!]}bb là quá sâu cho push/fold (tối đa ${PUSH_FOLD_MAX_BB}bb)`;
+    return `${labels[c.villain!]} shove ${stacks[c.villain!]}bb là quá sâu cho push/fold (tối đa ${PUSH_FOLD_MAX_BB}bb; BTN / SB tính theo stack hiệu dụng)`;
   }
   if (hero === stacks.length - 1) return 'BB không có lượt open shove: chọn người shove trước bạn';
-  return `Open shove ở ${labels[hero]} quá sâu: UTG–CO chỉ luyện khi stack hiệu dụng ≤ ${OPEN_SHOVE_MAX_BB}bb, BTN / SB ≤ ${PUSH_FOLD_MAX_BB}bb`;
+  return skipped[0]?.reason === 'openDepth'
+    ? `Open shove ở ${labels[hero]} quá sâu: UTG–CO chỉ luyện khi stack hiệu dụng ≤ ${OPEN_SHOVE_MAX_BB}bb, sâu hơn thường min-raise hoặc fold (xem Preflop 15–60bb)`
+    : `Stack ở ${labels[hero]} quá sâu cho push/fold (tối đa ${PUSH_FOLD_MAX_BB}bb${hero >= stacks.length - 3 ? ' hiệu dụng' : ''})`;
 }
 
 const bbText = (x: number) => `${+x.toFixed(1)}bb`;
@@ -232,12 +241,13 @@ export function drillSummary({ settings: s, config: c }: Pick<CustomDrill, 'sett
       const hero = `${labels[f.hero]} ${bbText(f.stacks[f.hero])}`;
       parts.push(f.villain === null ? `${hero}: shove hay fold` : `${hero} gặp ${labels[f.villain]} shove ${bbText(f.stacks[f.villain])}`);
     } else parts.push('Bàn theo từng ghế', nodesText(c));
-    parts.push(`bàn ${f.stacks.length} người`, STAGE_LABELS[s.stage]);
+    parts.push(`bàn ${f.stacks.length} người`, STAGE_LABELS[s.stage], `còn ${s.playersLeft.toLocaleString('en-US')}`);
   }
   // "GGPoker · 8-max · PKO · 1,000 người": the event and the field; the model label already names PKO.
   const model = modeLabel(drillMode({ model: c.model, stage }), stage, pko);
-  const [, , event, field] = summarize(s).split(' · ');
-  parts.push(model, ...(model.endsWith(event) ? [] : [event]), field);
+  const [, , short, field] = summarize(s).split(' · ');
+  const event = s.eventType === 'sng' ? 'Sit & Go' : short;
+  parts.push(model, ...(model.endsWith(` ${event}`) ? [] : [event]), field);
   if (c.hands) parts.push(`chỉ các tay ${c.hands.length > 40 ? `${c.hands.slice(0, 40)}…` : c.hands}`);
   return parts.join(' · ');
 }
@@ -301,8 +311,43 @@ export function spotConfig(c: DrillConfig, f: SpotForm): DrillConfig {
 /** Players left and average stack of `stage` for a table of n (the stage preset; one table left = the seats dealt). */
 export function stageDefaults(base: TournamentSettings, stage: Stage, n: number): Pick<SpotForm, 'stage' | 'playersLeft' | 'avgStackBb'> {
   const s = withStage(withTableSize(base, spotTableSize(n)), stage);
-  const left = stage === 'finalTable' ? n : stage === 'ftBubble' ? n + 1 : s.playersLeft;
+  const left = stage === 'finalTable' ? n : stage === 'ftBubble' ? Math.max(n, base.tableSize) + 1 : s.playersLeft;
   return { stage, playersLeft: Math.min(base.fieldSize, Math.max(n, left)), avgStackBb: s.avgStackBb };
+}
+
+/**
+ * The form at another stage (QA P-3 / P-5): the stage preset; a stage with fewer players left than seats (a Sit & Go
+ * bubble: 4) removes seats, so the label is true; bounties entered by hand restart at the stage's mean.
+ */
+export function restageSpot(base: TournamentSettings, f: SpotForm, stage: Stage): SpotForm {
+  const n = f.stacks.length;
+  const preset = withStage(withTableSize(base, base.tableSize), stage).playersLeft;
+  const g = stage === 'finalTable' || preset >= n ? f : resizeSpot(base, f, Math.max(2, preset));
+  const next: SpotForm = { ...g, ...stageDefaults(base, stage, g.stacks.length) };
+  return f.bounties ? { ...next, bounties: Array<number>(g.stacks.length).fill(meanBounty(base, next)) } : next;
+}
+/** The mean bounty of the form's stage, in the form's 0.25 steps. */
+export const meanBounty = (base: TournamentSettings, f: SpotForm): number => Math.round(4 * defaultBountyUnits(spotSettings(base, f))) / 4;
+
+/**
+ * What is odd about the form's players left for its stage (QA P-3 / P-4), or null: "Tự động" picks the EV model and the
+ * player reads the ranges by the stage label, ICM itself counts the players left.
+ */
+export function stageMismatch(base: TournamentSettings, f: SpotForm): string | null {
+  const paid = paidCount(base), left = f.playersLeft;
+  if (f.stage === 'finalTable') return left > f.stacks.length && left > base.tableSize ? `Bàn cuối nhưng còn ${left} người` : null;
+  if (f.stage === 'ftBubble') return null;
+  if (f.stage === 'itm') return left > paid ? `Còn ${left} người, ${paid} giải: chưa vào tiền` : null;
+  if (left <= paid) return `Còn ${left} người, ${paid} giải: đã vào tiền`;
+  if (f.stage === 'bubble' && left > Math.max(paid + 1, Math.round(1.1 * paid))) return `Còn ${left} người, ${paid} giải: chưa tới bubble (bubble là còn ${paid + 1})`;
+  return f.stage === 'early' && left <= 1.5 * paid ? `Còn ${left} người, ${paid} giải: đã gần bubble, nên chọn giai đoạn khác để tính ICM` : null;
+}
+
+/** The shover a BB hero starts with: the closest seat before with a push/fold stack, else the SB. The BB never opens. */
+export function defaultVillain(stacks: readonly number[]): number {
+  const bb = stacks.length - 1;
+  for (let i = bb - 1; i >= 0; i--) if (stacks[i] > 0 && (i === bb - 1 ? Math.min(stacks[i], stacks[bb]) : stacks[i]) <= MAX_BB) return i;
+  return bb - 1;
 }
 
 /** The form with n seats: seats are added / removed at the front (early positions), the hero and shover keep theirs. */
@@ -310,21 +355,27 @@ export function resizeSpot(base: TournamentSettings, f: SpotForm, n: number): Sp
   const d = n - f.stacks.length;
   const grow = <T,>(xs: T[], fill: T) => (d > 0 ? [...Array<T>(d).fill(fill), ...xs] : xs.slice(-d));
   const hero = Math.max(0, f.hero + d);
-  const villain = f.villain === null || f.villain + d < 0 ? null : f.villain + d;
+  const kept = f.villain === null || f.villain + d < 0 ? null : f.villain + d;
+  const stacks = grow(f.stacks, 15);
+  const villain = kept ?? (hero === n - 1 ? defaultVillain(stacks) : null);
   return {
-    ...f, stacks: grow(f.stacks, 15), ...(f.bounties ? { bounties: grow(f.bounties, 1) } : {}), hero, villain,
-    ...(f.stage === 'finalTable' || f.stage === 'ftBubble' || f.playersLeft < n ? stageDefaults(base, f.stage, n) : {}),
+    ...f, stacks, ...(f.bounties ? { bounties: grow(f.bounties, meanBounty(base, f)) } : {}), hero, villain,
+    ...(f.stage === 'finalTable' || f.stage === 'ftBubble' || f.playersLeft < n || f.playersLeft <= f.stacks.length ? stageDefaults(base, f.stage, n) : {}),
   };
 }
 
-/** A new spot: the settings' own table when it has stacks, else 15bb each with the hero on the button at 10bb. */
+/** Stacks of a new spot as multiples of the stage average (a mixed table, QA P-9). */
+const NEW_STACKS = [0.8, 1.3, 0.5, 1, 0.6, 1.5, 0.7, 1.1, 0.9];
+
+/** A new spot: the settings' own table when it has stacks, else a mixed table with the hero on the button at 10bb. */
 export function newSpot(base: TournamentSettings): SpotForm {
   if (base.stacks && base.stacks.length >= 2) return spotOf(base, {});
   const n = base.tableSize;
   const hero = Math.max(0, n - 3);
-  const stacks = Array<number>(n).fill(15);
+  const avg = Math.min(60, stageDefaults(base, base.stage, n).avgStackBb);
+  const stacks = NEW_STACKS.slice(0, n).map((x) => Math.max(MIN_BB, Math.round(x * avg)));
   stacks[hero] = 10;
-  return { ...stageDefaults(base, base.stage, n), stacks, hero, villain: null };
+  return restageSpot(base, { ...stageDefaults(base, base.stage, n), stacks, hero, villain: null }, base.stage);
 }
 
 /** Base config of a new spot (spotConfig fills the rest). */
