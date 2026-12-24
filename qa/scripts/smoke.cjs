@@ -235,12 +235,14 @@ async function tab(page, name) {
       if (await page.locator('.tr-finish').count()) break;
       await page.getByRole('button', { name: /Ván tiếp/ }).click();
     }
-    const head = await page.locator('.tr-run-head').textContent();
-    rec('run: hands are played and answered by keyboard; header shows hand, level, players left', ok && /Ván \d+ · Mức \d+/.test(head) && /còn \d+/i.test(head), `${asked} asked · ${head}`);
+    // The run may end inside the loop (the hero busts): then the finish card replaces the header.
+    const head = await page.locator('.tr-run-head, .tr-finish').first().textContent();
+    const finished = (await page.locator('.tr-finish').count()) > 0;
+    rec('run: hands are played and answered by keyboard; header shows hand, level, players left (or the finish card)', ok && (finished ? /hạng|Vô địch|Có vé/.test(head) : /Ván \d+ · Mức \d+/.test(head) && /còn \d+/i.test(head)), `${asked} asked · ${head}`);
     rec('run: the side panel counts the answers and logs the hands', (await page.locator('.tr-log li').count()) > 0 && /Quyết định: \d/.test(await page.locator('.drill .panel').nth(1).textContent()));
     await page.reload();
-    await page.locator('.tr-run-head').waitFor({ timeout: 30000 });
-    rec('run: the run survives a reload', /Ván \d+/.test(await page.locator('.tr-run-head').textContent()));
+    await page.locator('.tr-run-head, .tr-finish').first().waitFor({ timeout: 30000 });
+    rec('run: the run survives a reload', /Ván \d+|sau \d+ ván/.test(await page.locator('.tr-run-head, .tr-finish').first().textContent()));
     page.once('dialog', (d) => d.accept());
     const quit = page.getByRole('button', { name: /Bỏ giải này|Đổi thiết lập/ }).first();
     await quit.click();
@@ -851,13 +853,14 @@ async function tab(page, name) {
     await tab(page, 'Trainer');
   }
 
-  // B-67: no cash copy left on any tab (default settings, drawer closed).
+  // B-67: no cash copy left on any tab (default settings, drawer closed). A seat's stack of 100bb on a
+  // drill table ("SB 100bb"; drawFieldStacks clamps at the 100bb cap, so it is common) is a tournament stack, not cash copy.
   const cashHits = [];
   for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Hands']) {
     await tab(page, t);
     await page.waitForTimeout(300);
     const txt = await page.evaluate(() => document.body.innerText);
-    for (const re of [/(?<!min-)cash/i, /100bb/, /6-max 100/, /không có ante/]) { const m = re.exec(txt); if (m) cashHits.push(`${t}: ${re} «${txt.slice(Math.max(0, m.index - 60), m.index + 20).replace(/\s+/g, ' ')}»`); }
+    for (const re of [/(?<!min-)cash/i, /(?<!\b(?:UTG(?:\+\d)?|MP|LJ|HJ|CO|BTN|SB|BB)\s+)100bb/, /6-max 100/, /không có ante/]) { const m = re.exec(txt); if (m) cashHits.push(`${t}: ${re} «${txt.slice(Math.max(0, m.index - 60), m.index + 20).replace(/\s+/g, ' ')}»`); }
   }
   rec('no cash copy on any tab', cashHits.length === 0, cashHits.join(' | '));
 
