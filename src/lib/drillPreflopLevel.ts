@@ -14,7 +14,7 @@
 // Tables, antes, open size and the EV model (chipEV / ICM) stay the user's at every level. Pure module (no UI imports).
 import { GRADE_LIMITS, gradeOf, isGood, pick } from './drill';
 import type { RngInfo } from './drillRng';
-import { drawRoll, MIXED_MIN, RNG_MIXED_SHARE } from './drillRng';
+import { drawRoll, MIXED_MIN, PURE_LINE, RNG_MIXED_SHARE } from './drillRng';
 import { DrillLevel, DrillModes, LevelChange, LEVEL_NAME } from './drillLevel';
 import { atLeast } from './drillTimebank';
 import { dealable, dealClass, dealPreflop, PfdConfig, PfdScore, PFD_KINDS, PFD_STACKS, scorePreflop } from './drillPreflop';
@@ -184,7 +184,7 @@ export const PFD_RNG_NOTE = 'Tay hỗn hợp: số thấp chọn hành động m
 /** "Đúng tần suất: RNG 37 → 3-bet 6bb" / "Sai tần suất: RNG 37 → nên call" / the pure line. */
 export function pfdRngLine(r: Pick<PreflopReport, 'actions' | 'freq'>, h: number, x: PfdRng, labels: readonly string[], timeout = false): string {
   // Split by the solver but with a real EV gap (QA B-45b P-5): not a mix, and not pure either.
-  if (!x.mixed) return rngBands(r, h).length > 1 ? 'RNG không áp dụng: các hành động chênh EV từ 0.3bb, tần suất solver chưa hội tụ' : 'Tay thuần (RNG không áp dụng)';
+  if (!x.mixed) return rngBands(r, h).length > 1 ? 'RNG không áp dụng: các hành động chênh EV từ 0.3bb, tần suất solver chưa hội tụ' : PURE_LINE;
   const act = labels[rngActionPf(r, h, x.roll)];
   if (timeout) return `RNG ${x.roll} → ${act}`;
   return x.followed ? `Đúng tần suất: RNG ${x.roll} → ${act}` : `Sai tần suất: RNG ${x.roll} → nên ${act}`;

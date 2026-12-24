@@ -17,12 +17,12 @@ import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
-import { GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ } from '../lib/drill';
+import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
   ACTION_KEYS, actionLabels, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
-import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, pfdStats, sameSolution } from '../lib/drillPreflopHistory';
+import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
 import { fmtBb, pct } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
@@ -67,7 +67,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
     return pfdIcmOffText('reason' in ig ? ig.reason : null, game);
   }, [draft.model, gameErrors, settings, game]);
   const changed = !!st.active && (st.active.settings !== settings || st.active.config !== draft);
-  const stats = useMemo(() => pfdStats(st.session), [st.session]);
+  const stats = useMemo(() => drillStats(st.session), [st.session]);
   const reportId = st.report?.owner === uid ? st.report.id : null;
   const reported = useMemo(() => (reportId === st.sessionId ? st.session : history.rows.filter((r) => r.session_id === reportId)), [reportId, st.sessionId, st.session, history.rows]);
   const reportBtn = useRef<HTMLButtonElement>(null);

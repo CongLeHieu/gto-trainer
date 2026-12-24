@@ -12,7 +12,7 @@ import { compute, ComputeRequest } from '../lib/compute';
 import { loadPreflopDecisions, savePreflopDecision, SessionExpiredError } from '../lib/db';
 import { debouncedStore } from '../lib/debouncedStore';
 import { isGood, mergeHistoryRows } from '../lib/drill';
-import { adaptStep, defaultLevelState, DrillLevel, DrillModes, LevelChange, LevelState, parseLevelState } from '../lib/drillLevel';
+import { adaptStep, defaultLevelState, DrillLevel, DrillModes, LevelChange, levelModes, LevelState, parseLevelState } from '../lib/drillLevel';
 import {
   actionLabels, defaultPfdConfig, drawUnit, parsePfdConfig, PfdConfig, PfdConfigError, pfdIcmOffText, PfdModel, pfdNotes, PFD_NO_SPOT, pfdPrompt, PfdScore,
   pfdSizes, pfdUnits, SeatState, seatStates, spotName, subgameCandidates, usableReport,
@@ -308,8 +308,7 @@ function deal(s: Solved): Shown {
     const { cls, hard, rng } = s.replay;
     return { ...s, deal: { ...dealWeighted([cls], 1), hard }, modes: { rng, timebank: null }, ...(rng ? { roll: drawRoll() } : {}), ...(rp ? { pos: [rp.n + 1, rp.n + rp.left] as [number, number] } : {}) };
   }
-  const own = modeStore.get();
-  const modes = s.level === null ? { rng: own.rng, timebank: own.speed ? own.secs : null } : PFD_LEVELS[s.level].modes;
+  const modes = s.level === null ? levelModes(null, modeStore.get()) : PFD_LEVELS[s.level].modes;
   const share = pfdLevelConfig(store.get().active!.config, s.level).hardShare;
   return { ...s, modes, deal: dealPfd(s.r, s.level, share, modes.rng, s.hard), ...(modes.rng ? { roll: drawRoll() } : {}) };
 }

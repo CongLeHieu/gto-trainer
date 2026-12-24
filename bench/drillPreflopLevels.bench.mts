@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { rng } from '../src/lib/cards';
 import { actionLabels, defaultPfdConfig, drawUnit, pfdUnits, spotName, subgameCandidates, usableReport } from '../src/lib/drillPreflop';
-import { parsePfdHistory, pfdDecision, PfdDecision, pfdHistory, pfdReport, pfdStats } from '../src/lib/drillPreflopHistory';
+import { drillStats } from '../src/lib/drill';
+import { parsePfdHistory, pfdDecision, PfdDecision, pfdHistory, pfdReport } from '../src/lib/drillPreflopHistory';
 import { clearDealable, dealPfd, drawRoll, mixedClassesPf, pfdLevelConfig, PFD_LEVELS, scorePfd } from '../src/lib/drillPreflopLevel';
 import type { DrillLevel } from '../src/lib/drillLevel';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
@@ -67,7 +68,7 @@ const rows = Array.from({ length: 500 }, (_, i) => hands[i % hands.length]), one
 const med = (id: string, f: () => unknown) => { const xs = Array.from({ length: 40 }, () => time(f)); rec(id, q(xs, .5), 'ms', `first ${xs[0].toFixed(2)}, max ${q(xs, 1).toFixed(2)}`); };
 med('pfd.history.500', () => pfdHistory(rows));
 med('pfd.report.500', () => pfdReport(one));
-med('pfd.stats.500', () => pfdStats(rows));
+med('pfd.stats.500', () => drillStats(rows));
 const json = JSON.stringify(rows);
 med('pfd.stringify.500', () => JSON.stringify(rows));
 med('pfd.parse.500', () => parsePfdHistory(json));

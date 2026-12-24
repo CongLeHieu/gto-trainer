@@ -127,18 +127,23 @@ export async function saveTournamentSettings(userId: string, settings: unknown):
   return true;
 }
 
+/** Inserts one decision row of either drill (saveDrillDecision has the contract). */
+async function insertDecision(table: string, userId: string, r: { id?: number; created_at: string }): Promise<{ id: number; created_at: string } | null> {
+  if (!supabaseConfigured) return null;
+  const supabase = await client.get();
+  const { created_at: _clientTime, id: _id, ...row } = r;
+  const { data, error } = await supabase.from(table).insert({ ...row, user_id: userId }).select('id,created_at').single();
+  if (error) throw requestError(error);
+  return data as { id: number; created_at: string };
+}
+
 /**
  * Saves one tournament-drill decision (B-6) of user `userId` (the signed-in user; RLS rejects others): the row's id and
  * its server timestamp, or null without Supabase. `created_at` is left to the DB default (QA B-6 R-3: history order
  * must not depend on the device clock). An expired session throws a SessionExpiredError (QA B-6 R-4).
  */
 export async function saveDrillDecision(userId: string, r: DrillRecord): Promise<{ id: number; created_at: string } | null> {
-  if (!supabaseConfigured) return null;
-  const supabase = await client.get();
-  const { created_at: _clientTime, ...row } = r;
-  const { data, error } = await supabase.from('drill_decisions').insert({ ...row, user_id: userId }).select('id,created_at').single();
-  if (error) throw requestError(error);
-  return data as { id: number; created_at: string };
+  return insertDecision('drill_decisions', userId, r);
 }
 
 /**
@@ -199,12 +204,7 @@ const PFD_COLUMNS = 'id,session_id,node,stack_bb,model,hand,action,best,grade,ev
 
 /** Saves one preflop-drill decision (B-45b) of user `userId`, as saveDrillDecision: the row's id and server timestamp. */
 export async function savePreflopDecision(userId: string, r: PfdDecision): Promise<{ id: number; created_at: string } | null> {
-  if (!supabaseConfigured) return null;
-  const supabase = await client.get();
-  const { created_at: _clientTime, id: _id, ...row } = r;
-  const { data, error } = await supabase.from('preflop_decisions').insert({ ...row, user_id: userId }).select('id,created_at').single();
-  if (error) throw requestError(error);
-  return data as { id: number; created_at: string };
+  return insertDecision('preflop_decisions', userId, r);
 }
 
 /**

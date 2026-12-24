@@ -65,9 +65,9 @@ const solver = latestSolver<Solved, PreflopSolution>(store, 'preflop', {
 /** Hand under the pointer / focus and the clicked hand (grid and detail only). */
 const { setHover, select, useFocused } = handFocus();
 
-/** A drill hand opened in Study (B-45b): its spot, model and hand; `toResult`: its result takes the focus once it is there. */
-let toResult = false;
-onStudySpot(({ choice, model, cls }) => { store.set({ choice, model }); select(cls); toResult = true; });
+/** A drill hand opened in Study (B-45b): its spot, model and hand; `opened`: its result takes the focus, unless the spot was edited first. */
+let opened: PreflopChoice | null = null;
+onStudySpot(({ choice, model, cls }) => { store.set({ choice, model }); select(cls); opened = choice; });
 
 const update = (patch: Partial<PreflopChoice>) => store.set({ choice: { ...store.get().choice, ...patch } });
 
@@ -358,8 +358,10 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
   const title = useRef<HTMLHeadingElement>(null);
   // Opened from a drill: show and focus its result, not the top of the form (QA B-45b D-5/D-6).
   useEffect(() => {
-    if (!toResult || stale) return;
-    toResult = false;
+    if (stale || !opened) return;
+    const same = store.get().choice === opened;
+    opened = null;
+    if (!same) return;
     title.current?.focus({ preventScroll: true });
     title.current?.scrollIntoView({ block: 'start' });
   }, [r, stale]);

@@ -15,13 +15,14 @@
 // counts and the replay rebuild all read that parsed form.
 import {
   DRILL_STAGES, DRILL_STAGE_LABELS, drillSettings, drillStageSettings, DrillConfig, DrillRecord, DrillSpot, DrillStage, drillStats,
-  DrillStats, groupBy, isGood, keyedStats, MAX_BB, MIN_BB, NODE_LABELS, playWord, TableInfo, toSeatOrder, tourneyPrint,
+  DrillStats, groupBy, keyedStats, MAX_BB, MIN_BB, NODE_LABELS, playWord, TableInfo, toSeatOrder, tourneyPrint, worstMistakes,
 } from './drill';
+import { POSITION_ORDER } from './chips';
 import { DrillLevel, LEVELS } from './drillLevel';
 import { HAND_BY_LABEL } from './hands';
 import { isInt, isNum, isObject } from './num';
 import { gameFromSettings, gameKey, MAX_STACK_BB, PfMode, positionLabels } from './pushfoldMulti';
-import { effectiveStack, EV_TIE_BB, poolInBuyIns, StudyNode } from './study';
+import { effectiveStack, poolInBuyIns, StudyNode } from './study';
 import { MAX_FIELD_SIZE, Stage, STAGES, TABLE_SIZES, TableSize, TournamentSettings, withFieldSize } from './tournament';
 
 export const UNKNOWN = 'Không rõ';
@@ -54,7 +55,6 @@ export const DEPTH_BUCKETS: { key: string; max: number }[] = [
 ];
 export const depthBucket = (eff: number): string => (Number.isFinite(eff) ? DEPTH_BUCKETS.find((b) => eff <= b.max)!.key : UNKNOWN);
 
-const POSITION_ORDER = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 /** Level groups of the report: one per level in LEVELS, then Tự chọn, the replays and older records. */
 export const LEVEL_GROUPS: { key: string; label: string }[] = [
   ...LEVELS.map((l) => ({ key: String(l), label: `Cấp ${l}` })),
@@ -165,17 +165,6 @@ export function sessionReport(records: readonly DrillRecord[], worstN = 10): Ses
     (isReplay(r) ? replays : played).push(r);
   }
   const ms = start && end ? Date.parse(end) - Date.parse(start) : 0;
-  const worst: DrillRecord[] = [];
-  const seen = new Set<string>();
-  // A loss below the EV tie band is no mistake worth listing, e.g. a timeout graded Inaccuracy by the floor (B-65c);
-  // from EV_TIE_BB on it is listed, as gradeOf grades it Inaccuracy (QA FIX-2 R-3).
-  const sorted = records.filter((r) => !isGood(r.grade) && r.ev_loss_bb >= EV_TIE_BB)
-    .sort((a, b) => b.ev_loss_bb - a.ev_loss_bb || a.created_at.localeCompare(b.created_at));
-  for (const r of sorted) {
-    if (worst.length >= worstN) break;
-    const k = spotKey(r);
-    if (!seen.has(k)) { seen.add(k); worst.push(r); }
-  }
   return {
     n: records.length, start, end, minutes: Number.isFinite(ms) && ms > 0 ? Math.round(ms / 60000) : 0,
     stats: drillStats(played),
@@ -185,7 +174,7 @@ export function sessionReport(records: readonly DrillRecord[], worstN = 10): Ses
     byPosition: keyedStats(played, asKeys([...POSITION_ORDER, UNKNOWN]), positionOf),
     byDepth: keyedStats(played, asKeys([...DEPTH_BUCKETS.map((b) => b.key), UNKNOWN]), (r) => depthBucket(effectiveOf(r))),
     byLevel: keyedStats(records, LEVEL_GROUPS, levelGroupOf),
-    worst,
+    worst: worstMistakes(records, spotKey, worstN),
   };
 }
 

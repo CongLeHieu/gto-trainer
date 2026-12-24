@@ -23,6 +23,9 @@ export function positionLabels(n: number): string[] {
   return ['UTG', ...Array.from({ length: n - 7 }, (_, i) => `UTG+${i + 1}`), 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 }
 
+/** Every position name, in action order. */
+export const POSITION_ORDER: readonly string[] = positionLabels(9);
+
 /** Seat (0-based) of each position in action order for a table of n with the button at seat index b. */
 export function seatOrder(n: number, b: number): number[] {
   return Array.from({ length: n }, (_, p) => (n === 2 ? b + p : b + 3 + p) % n);

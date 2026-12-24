@@ -5,16 +5,15 @@
 //
 // Replay: the table size, ante, open size, stack and node are the recorded ones, so a chipEV replay is graded on the same
 // solution. An ICM one takes the stage, payouts and field from the current settings; `changed` says when they differ.
-import { DrillGrade, drillStats, DrillStatRow, DrillStats, GRADES, groupBy, isGood, keyedStats, RECORD_MAX_BB, tourneyPrint } from './drill';
+import { DrillGrade, drillStats, DrillStats, GRADES, keyedStats, RECORD_MAX_BB, recentSessions, SessionGroup, tourneyPrint, worstMistakes } from './drill';
 import { DrillLevel, LEVELS } from './drillLevel';
 import { PFD_KINDS, PFD_STACKS, PfdModel, PfdScore } from './drillPreflop';
 import type { PfdRng } from './drillPreflopLevel';
-import { positionLabels } from './chips';
+import { POSITION_ORDER, positionLabels } from './chips';
 import { HAND_BY_LABEL, HAND_CLASSES } from './hands';
 import { isInt, isNum, isObject } from './num';
 import type { PfAction } from './preflop';
 import { isOpenerHero, PreflopNode, PreflopNodeKind, responderOf } from './preflopStudy';
-import { EV_TIE_BB } from './study';
 import { Ante, ANTE_MAX, AnteType, TABLE_SIZES, TableSize, TournamentSettings, withTableSize } from './tournament';
 
 /** Compact spot stored with a decision (jsonb). Seats in action order. */
@@ -166,34 +165,19 @@ export function joinPfdHistory(rows: readonly PfdDecision[], own: readonly PfdDe
 // History and session report
 // ---------------------------------------------------------------------------------------------
 
-const statRow = (r: PfdDecision): DrillStatRow & { r: PfdDecision } => ({ grade: r.grade, ev_loss_bb: r.ev_loss_bb, stake_bb: r.stake_bb, ev_loss_icm: null, spot: r.spot, r });
-export const pfdStats = (rows: readonly PfdDecision[]): DrillStats => drillStats(rows.map(statRow));
-
 export interface PfdGroup { key: string; label: string; stats: DrillStats }
-const grouped = (rows: readonly PfdDecision[], groups: readonly { key: string; label: string }[], key: (r: PfdDecision) => string): PfdGroup[] =>
-  keyedStats(rows.map(statRow), groups, (x) => key(x.r));
 
 const KIND_GROUPS = PFD_KINDS.map(([key, label]) => ({ key, label }));
 const STACK_GROUPS = PFD_STACKS.map((s) => ({ key: String(s), label: `${s}bb` }));
-const POSITION_GROUPS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'].map((key) => ({ key, label: key }));
+const POSITION_GROUPS = POSITION_ORDER.map((key) => ({ key, label: key }));
 const LEVEL_GROUPS = [...LEVELS.map((l) => ({ key: String(l), label: `Cấp ${l}` })), { key: 'custom', label: 'Tự chọn' }];
 
 const isReplay = (r: PfdDecision) => r.spot.replay === true;
 export const heroLabel = (r: PfdDecision): string => positionLabels(r.spot.n)[r.spot.hero];
 
-export interface PfdSession { id: string; start: string; stats: DrillStats }
-
 /** The last `max` sessions (newest first) and the accuracy by node kind over all of `rows` (any order). */
-export function pfdHistory(rows: readonly PfdDecision[], max = 5): { sessions: PfdSession[]; byKind: PfdGroup[] } {
-  const sessions = [...groupBy(rows, (r) => r.session_id)].map(([id, g]) => {
-    const at = g.map((r) => r.created_at).sort();
-    return { id, start: at[0], last: at[at.length - 1], rows: g };
-  }).sort((a, b) => b.last.localeCompare(a.last)).slice(0, max);
-  return {
-    sessions: sessions.map((g) => ({ id: g.id, start: g.start, stats: pfdStats(g.rows) })),
-    byKind: grouped(rows, KIND_GROUPS, (r) => r.node),
-  };
-}
+export const pfdHistory = (rows: readonly PfdDecision[], max = 5): { sessions: SessionGroup[]; byKind: PfdGroup[] } => (
+  { sessions: recentSessions(rows, max), byKind: keyedStats(rows, KIND_GROUPS, (r) => r.node) });
 
 export interface PfdReport {
   n: number;
@@ -217,17 +201,12 @@ export function pfdReport(rows: readonly PfdDecision[], worstN = 10): PfdReport 
   const at = rows.map((r) => r.created_at).sort();
   const ms = at.length ? Date.parse(at[at.length - 1]) - Date.parse(at[0]) : 0;
   const played = rows.filter((r) => !isReplay(r)), replays = rows.filter(isReplay);
-  const worst = new Map<string, PfdDecision>();
-  for (const r of rows.filter((x) => !isGood(x.grade) && x.ev_loss_bb >= EV_TIE_BB).sort((a, b) => b.ev_loss_bb - a.ev_loss_bb || a.created_at.localeCompare(b.created_at))) {
-    if (worst.size >= worstN) break;
-    if (!worst.has(spotKey(r))) worst.set(spotKey(r), r);
-  }
   return {
     n: rows.length, start: at[0] ?? null, minutes: ms > 0 ? Math.round(ms / 60000) : 0,
-    stats: pfdStats(played), replay: replays.length ? pfdStats(replays) : null,
-    byKind: grouped(played, KIND_GROUPS, (r) => r.node), byPosition: grouped(played, POSITION_GROUPS, heroLabel),
-    byStack: grouped(played, STACK_GROUPS, (r) => String(r.stack_bb)), byLevel: grouped(played, LEVEL_GROUPS, (r) => String(r.spot.level ?? 'custom')),
-    worst: [...worst.values()],
+    stats: drillStats(played), replay: replays.length ? drillStats(replays) : null,
+    byKind: keyedStats(played, KIND_GROUPS, (r) => r.node), byPosition: keyedStats(played, POSITION_GROUPS, heroLabel),
+    byStack: keyedStats(played, STACK_GROUPS, (r) => String(r.stack_bb)), byLevel: keyedStats(played, LEVEL_GROUPS, (r) => String(r.spot.level ?? 'custom')),
+    worst: worstMistakes(rows, spotKey, worstN),
   };
 }
 
