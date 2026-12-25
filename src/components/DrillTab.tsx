@@ -25,7 +25,7 @@ import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
   GOOD_LABEL, GRADE_LABELS, appendLocalHistory, withoutDecision, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeatRange, drillSeats, satSeats, DrillSpot,
   drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_KEY, LOCAL_HISTORY_MAX,
-  MAX_BB, mergeHistoryRows, MIN_BB, modeLabel, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
+  LATE_SHOVE_MAX_BB, MAX_BB, mergeHistoryRows, MIN_BB, modeLabel, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
 } from '../lib/drill';
 import { hasSeatStacks } from '../lib/pushfoldMulti';
 import {
@@ -565,7 +565,7 @@ export function ConfigPanel({ draft, errors, settings, level, summary, onChange 
       )}
       {!locked && draft.nodes.includes('open') && draft.maxBb > OPEN_SHOVE_MAX_BB && (
         <p className="muted small">
-          Open shove sâu hơn {OPEN_SHOVE_MAX_BB}bb chỉ được drill ở BTN / SB: ở UTG–CO lối chơi chuẩn là min-raise hoặc fold (rồi reshove), ngoài mô hình push/fold.
+          Open shove sâu hơn {OPEN_SHOVE_MAX_BB}bb chỉ được drill ở BTN / SB (tối đa {LATE_SHOVE_MAX_BB}bb hiệu dụng khi có thể): sâu hơn thì ngoài đời thường raise nhỏ, ngoài mô hình push/fold.
         </p>
       )}
       {!locked && drillPko(draft) && draft.stage === 'early' && <p className="muted small">{EARLY_PKO_NOTE}</p>}

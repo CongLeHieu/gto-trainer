@@ -1,8 +1,28 @@
 // Main pot and side pots of an all-in hand, for any number of players in it. Used by the tournament run, where a blind
 // can be all-in on his post, a shove can be called more than once and stacks differ (realism review P-1 / P-3).
+import { fmtBb } from './format';
 import type { AnteType } from './tournament';
 
 const EPS = 1e-9;
+
+/** What a player reads first at the table: the pot he can win and what he must add to call. */
+export interface Price { pot: number; toCall: number }
+
+/**
+ * The price for the hero from the chips in front of every seat (`bet`: blinds and bets; `dead`: antes; `live`: the
+ * hero's stack after his ante, his bet included). Chips above what he can match are not in the pot he plays for.
+ */
+export function priceOf(bet: readonly number[], dead: number, hero: number, live: number): Price {
+  const mine = bet[hero];
+  const toCall = Math.max(0, Math.min(Math.max(...bet), live) - mine);
+  return { pot: dead + bet.reduce((a, x) => a + Math.min(x, mine + toCall), 0), toCall };
+}
+
+/** "Pot 4.7bb, call thêm 1.2bb: cần khoảng 20% equity nếu chỉ tính chip." */
+export function priceText({ pot, toCall }: Price, icm = false): string {
+  if (toCall <= EPS) return `Pot ${fmtBb(pot)}bb.`;
+  return `Pot ${fmtBb(pot)}bb, call thêm ${fmtBb(toCall)}bb: cần khoảng ${Math.round((100 * toCall) / (pot + toCall))}% equity nếu chỉ tính chip${icm ? ' (ICM đòi cao hơn)' : ''}.`;
+}
 
 export interface Pot {
   amount: number;

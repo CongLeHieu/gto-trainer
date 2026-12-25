@@ -175,7 +175,7 @@ export function CustomDrills({ uid, draft, settings }: { uid: string | undefined
       </p>
       {!edit && (
         <div className="row">
-          <button onClick={() => open({ id: null, name: '', note: '', settings, config: newSpotConfig(settings), spot: newSpot(settings) })}>Tạo tình huống</button>
+          <button onClick={() => open({ id: null, name: '', note: '', settings, config: newSpotConfig(settings), spot: newSpot(settings) })}>Tạo tình huống push/fold</button>
           <button onClick={() => open({ id: null, name: '', note: '', settings, config: draft, spot: null })}>Lưu cấu hình hiện tại</button>
         </div>
       )}

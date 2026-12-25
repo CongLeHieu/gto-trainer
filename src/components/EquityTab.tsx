@@ -55,7 +55,7 @@ export function EquityTab() {
 
   return (
     <div className="panel narrow">
-      <p className="muted small">Mỗi người chơi: bài cụ thể (<code>AsKs</code>) hoặc range (<code>TT+, AQs+, AKo</code>). Monte Carlo 100k mẫu.</p>
+      <p className="muted small">Mỗi người chơi: bài cụ thể (<code>AsKs</code>) hoặc range (<code>TT+, AQs+, AKo</code>; <code>20%</code> = 20% tay mạnh nhất, <code>random</code> = hai lá bất kỳ). Monte Carlo 100k mẫu.</p>
       {inputs.map((v, i) => {
         const eq = eqOf(i);
         return (

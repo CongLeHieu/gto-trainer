@@ -124,7 +124,7 @@ describe('B-45 reports, dealing and scoring (6-max UTG 60bb)', () => {
     expect(pfdPrompt(6, { kind: 'vsJam', hero: 5, opener: 4 }, pfdSizes(res, { kind: 'vsJam', hero: 5, opener: 4 }), 60)).toMatch(/^Mọi người trước fold, SB shove/);
     const r = preflopReport(res, vs3bet, eqs);
     expect(actionLabels(r)).toEqual(r.actions.map((a, i) => (a === 'fold' ? 'Fold' : a === 'call' ? 'Call' : a === 'raise' ? `4-bet ${r.sizes[i]}bb` : `All-in ${r.sizes[i]}bb`)));
-    expect(pfdNotes(6, { kind: 'vsRaise', hero: 4, opener: 0 }, ['fold', 'raise', 'allin'])[0]).toMatch(/chỉ BB được call open/);
+    expect(pfdNotes(6, { kind: 'vsRaise', hero: 4, opener: 0 }, ['fold', 'raise', 'allin'])[0]).toMatch(/Mô hình chỉ cho BB call/);
     expect(pfdNotes(6, { kind: 'rfi', hero: 4, opener: 4 }, ['fold', 'raise', 'allin'])[0]).toBe('SB không limp theo thiết lập giải này: chỉ fold, raise hoặc all-in.');
     expect(pfdNotes(6, vs3bet, r.actions)[0]).toMatch(/BTN flat call/);
     expect(pfdNotes(6, { kind: 'vs3bet', hero: 0, opener: 0, responder: 5 }, r.actions)).toEqual([]);

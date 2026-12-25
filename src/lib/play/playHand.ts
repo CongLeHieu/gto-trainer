@@ -6,7 +6,7 @@
 // Pure: the page passes the loaders, the live solver and the function that asks the player (PlayDeps).
 import { rng } from '../cards';
 import { DrillGrade } from '../drill';
-import { actionLabels, scorePreflop } from '../drillPreflop';
+import { actionLabels, pfLosses, scorePreflop } from '../drillPreflop';
 import { evaluate } from '../evaluator';
 import { classOf } from '../hands';
 import { fmtBb } from '../format';
@@ -321,7 +321,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const top = s.ev[s.best];
     // a hand the solver would not bring here, or whose own main action "loses" chips, has no reliable EV
     const noGrade: NoGrade | undefined = !reached ? 'offRange' : freq.some((f, i) => f >= 0.25 && top - s.ev[i] >= 0.3) ? 'unstable' : undefined;
-    const loss = noGrade ? null : s.ev.map((e) => Math.max(0, top - e));
+    const loss = noGrade ? null : pfLosses(r, cls).loss;
     const seen = { who, street: 'preflop' as const, options, chosen, pot: v.pot, freq: reached ? freq : null, loss };
     // `stays` knows the ranges of this opponent: another type with a flaw here also calls with hands that this one never does
     const oddsFor = (b: Bot) => {
@@ -333,8 +333,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
       const own = { loss, grade: noGrade ? null : s.grade, noGrade };
       let exploit: ExploitGrade = own;
       if (opponent.pre) {
-        const x = scorePreflop(versus, cls, chosen), best = x.ev[x.best];
-        exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss: x.ev.map((e) => Math.max(0, best - e)), grade: x.grade };
+        const x = scorePreflop(versus, cls, chosen);
+        exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss: pfLosses(versus, cls).loss, grade: x.grade };
       }
       record({ ...seen, ...own, ...(flawed ? { exploit } : {}) });
     }

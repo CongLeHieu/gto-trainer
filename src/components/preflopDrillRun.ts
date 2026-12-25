@@ -15,13 +15,14 @@ import { debouncedStore } from '../lib/debouncedStore';
 import { isGood, mergeHistoryRows, withoutDecision } from '../lib/drill';
 import { adaptStep, defaultLevelState, DrillLevel, DrillModes, LevelChange, levelModes, LevelState, parseLevelState } from '../lib/drillLevel';
 import {
-  actionLabels, defaultPfdConfig, drawUnit, parsePfdConfig, PfdConfig, PfdConfigError, pfdIcmOffText, PfdModel, pfdNotes, PFD_NO_SPOT, pfdPrompt, PfdScore,
+  actionLabels, defaultPfdConfig, drawUnit, parsePfdConfig, PfdConfig, PfdConfigError, pfdIcmOffText, PfdModel, pfdNotes, pfdPrice, PFD_NO_SPOT, pfdPrompt, PfdScore,
   pfdSizes, pfdUnits, SeatState, seatStates, spotName, subgameCandidates, usableReport,
 } from '../lib/drillPreflop';
 import { joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PfdReplay, PFD_HISTORY_MAX, pfdLevelKey, PFD_LOCAL_KEY, readPfdDecision } from '../lib/drillPreflopHistory';
 import { clearDealable, dealPfd, drawRoll, pfdLevelConfig, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, PfdRng, scorePfd } from '../lib/drillPreflopLevel';
 import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
+import { priceText } from '../lib/pots';
 import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
 import type { TournamentSettings } from '../lib/tournament';
@@ -42,6 +43,8 @@ export interface Solved {
   prompt: string;
   seats: SeatState[];
   notes: string[];
+  /** Pot, amount to call and equity needed (pots.ts priceText). */
+  price: string;
   /** 'ICM' when the answer is ICM; `situation` names its stage / players / stacks; `icmOff`: ICM was asked but is off here. */
   model: 'chipEV' | 'ICM';
   situation: string | null;
@@ -272,7 +275,7 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
     const z = pfdSizes(res, node), n = settings.tableSize;
     return {
       r, hard, settings, labels: res.labels, stackBb, live: preflopSizes(game, 0).allIn, prompt: pfdPrompt(n, node, z, stackBb),
-      seats: seatStates(n, node, z), notes: pfdNotes(n, node, r.actions, game.sbLimp), model: icm ? 'ICM' : 'chipEV',
+      seats: seatStates(n, node, z), notes: pfdNotes(n, node, r.actions, game.sbLimp), price: priceText(pfdPrice(game, node, z), !!icm), model: icm ? 'ICM' : 'chipEV',
       situation: icm ? icmSituationText(settings, stackBb) : null, icmOff, source: res.source, level,
     };
   };

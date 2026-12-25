@@ -34,7 +34,7 @@ import { gameFromSettings, MAX_STACK_BB, MultiGame, PfMode, positionLabels } fro
 import { poolInBuyIns, StudyNode } from './study';
 import { allSeated, paidCount, Speed, Stage, TABLE_SIZES, TableSize, TournamentSettings, withStage, withTableSize } from './tournament';
 import { fmtBb } from './format';
-import { actName, DrillScore, heroDiffBb, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, scoreDecision } from './drill';
+import { actName, DrillScore, heroDiffBb, LATE_SHOVE_MAX_BB, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, realShove, scoreDecision } from './drill';
 import { RANKS, SUIT_SYMBOLS } from './cards';
 import { icmFloor } from './drillUnits';
 import type { StudyReport } from './study';
@@ -666,9 +666,6 @@ function freeReason(plan: HandPlan, { stop, others }: HeroStop, report: StudyRep
   return null;
 }
 
-/** Deepest effective stack at which a shove from BTN / SB is still a normal play to call against (realism review U-8). */
-export const LATE_SHOVE_MAX_BB = 15;
-
 /**
  * Why the hero's node is outside the push/fold model (null: inside). Open: drill.ts pushFoldSkip. Call: by the effective
  * stack (shover vs hero), as a short hero facing a big stack's shove stays a push/fold decision (QA T-7 P-3). Solvers with
@@ -677,10 +674,10 @@ export const LATE_SHOVE_MAX_BB = 15;
 export function runSkip(stacks: readonly number[], node: StudyNode): string | null {
   if (node.action === 'call') {
     const max = node.opener < stacks.length - 3 ? OPEN_SHOVE_MAX_BB : LATE_SHOVE_MAX_BB;
-    return Math.min(stacks[node.opener], stacks[node.hero]) > max ? `stack hiệu dụng > ${max}bb: ở vị trí đó ngoài đời hiếm ai open shove sâu như vậy` : null;
+    return !realShove(stacks, node) ? `stack hiệu dụng > ${max}bb: ở vị trí đó ngoài đời hiếm ai open shove sâu như vậy` : null;
   }
   const skip = pushFoldSkip(stacks, node);
-  if (!skip) return null;
+  if (!skip) return realShove(stacks, node) ? null : `stack hiệu dụng > ${LATE_SHOVE_MAX_BB}bb: ngoài đời thường raise nhỏ hoặc limp`;
   return skip === 'openDepth' ? `open từ UTG–CO với stack hiệu dụng > ${OPEN_SHOVE_MAX_BB}bb: ngoài đời thường min-raise` : `stack > ${PUSH_FOLD_MAX_BB}bb: ngoài đời thường raise nhỏ hoặc limp`;
 }
 

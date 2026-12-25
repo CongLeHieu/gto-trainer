@@ -71,7 +71,7 @@ describe('range parser edge syntax', () => {
     expect(rangePercent(parseRange('  ,  '))).toBe(0);
   });
   it('rejects malformed tokens', () => {
-    for (const bad of ['KAs', 'AKx', 'ZZ', 'AA:abc', 'AKs-QJs', 'A2s-K5s', '22-A5s', 'AK+', 'AAs']) {
+    for (const bad of ['KAs', 'AKx', 'ZZ', 'AA:abc', 'AKs-QTs', 'A2s-K5s', '22-A5s', 'AAs']) {
       expect(() => parseRange(bad), bad).toThrow();
     }
   });

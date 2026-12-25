@@ -5,6 +5,7 @@
 //    with the SB's limp (B-46): the SB first in, the BB behind an SB limp.
 // Everything else (other limped pots, cold callers, 3-bets and later, deep stacks, 10-max) is reported as not covered, with
 // the reason, instead of being guessed. chipEV only: the history carries no payout table, so no ICM.
+import { CALL_LOW_NOTE, pfLosses } from './drillPreflop';
 import { gradeOf, pushFoldSkip, scoreDecision, type DrillGrade } from './drill';
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
 import { positionLabels } from './chips';
@@ -82,7 +83,7 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   const n = s.stacksBb.length;
   const h = s.heroIndex;
   if (n < 2 || n > 9) return no(`Bàn ${n} người: mô hình có từ 2 đến 9 người`);
-  if (s.raisesBefore >= 2) return no('Gặp 3-bet trở lên: chưa có lời giải (đang làm cây 4-bet / 5-bet)');
+  if (s.raisesBefore >= 2) return no('Gặp 3-bet trở lên: phần nhập ván chưa chấm được. Xem trong Lời giải (preflop, mục Gặp 3-bet) hoặc luyện ở drill preflop');
   const vsLimp = behindSbLimp(s);
   if (s.limpsBefore > 0 && !vsLimp) return no('Pot đã có người limp: chỉ chấm BB gặp SB limp');
   if (s.callsBefore > 0) return no('Đã có người call open trước bạn: pot nhiều người, chưa có mô hình');
@@ -192,10 +193,12 @@ export function scorePreflop(plan: PreflopPlan, r: PreflopReport): HhScore | Unc
   }
   const c = plan.cls;
   const b = r.best[c];
-  const lossBb = Math.max(0, r.evVsFold[b][c] - r.evVsFold[a][c]);
+  const { loss, low } = pfLosses(r, c);
+  const lossBb = loss[a];
   const freqChosen = r.freq[a][c];
   const notes = [...plan.notes];
   if (r.rare || r.narrow) notes.push('Đối thủ hầu như không vào pot kiểu này ở đây theo lời giải: EV kém tin cậy');
+  if (low === a) notes.push(CALL_LOW_NOTE);
   return { lossBb, freqChosen, grade: gradeOf(lossBb, freqChosen), chosen: actionLabel(kind, plan.action), best: actionLabel(kind, r.actions[b]), notes };
 }
 

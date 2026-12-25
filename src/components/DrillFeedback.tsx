@@ -6,7 +6,7 @@ import { GradeBadge } from './GradeBadge';
 import { RangeGrid } from './RangeGrid';
 import { pct } from './display';
 import { Term } from './Term';
-import { actName, drillBountyBb, DrillScore, heroDiffBb, ICM_STATIC_NOTE, playWord, SAT_SAFE_AVG } from '../lib/drill';
+import { actName, drillBountyBb, DrillScore, heroDiffBb, ICM_STATIC_NOTE, playWord, SAT_SAFE_AVG, sbFirstIn } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
 import { TIMEOUT_LINE } from '../lib/drillTimebank';
@@ -31,7 +31,8 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const { score } = a;
   const { rng, timeout } = a.record.spot;
   const word = playWord(r.node.action);
-  const chosen = actName(score.action, word);
+  const nameOf = (x: DrillScore['action']) => (x === 'fold' && sbFirstIn(r.stacks, r.node) ? 'không shove' : actName(x, word));
+  const chosen = nameOf(score.action);
   const hand = HAND_CLASSES[deal.cls].label;
   const freq = r.freq[deal.cls];
   const diff = heroDiffBb(r, deal.cls);
@@ -42,7 +43,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
         <GradeBadge grade={score.grade} />{' '}
         {hand}: {timeout ? <>hết giờ, tính <b>{chosen}</b></> : <>bạn chọn <b>{chosen}</b></>};{' '}
         {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
-        {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{actName(score.best, word)}</b>
+        {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{nameOf(score.best)}</b>
         {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty, r.sat)}</b></>}
       </p>
       {r.sat !== undefined && r.mode === 'icm' && (

@@ -83,16 +83,16 @@ export const LEVEL_POLICY: Record<DrillLevel, LevelPolicy> = {
     stageText: 'giữa giải', down: 'về giữa giải, luyện lại các tay rõ ràng trước đã',
   },
   2: {
-    stages: [{ stage: 'bubble' }], nodes: 'config', hero: [5, 20], deal: LEVEL2_HARD_SHARE, modes: { rng: false, timebank: null },
+    stages: [{ stage: 'bubble' }], nodes: 'config', hero: [5, 15], deal: LEVEL2_HARD_SHARE, modes: { rng: false, timebank: null },
     stageText: 'bubble', up: 'sang bubble, tay sát ngưỡng hơn', down: 'về bubble, tắt RNG',
   },
   3: {
-    stages: [{ stage: 'itm' }, { stage: 'finalTable', ftBubble: true }], nodes: 'config', hero: [5, 20], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: null },
+    stages: [{ stage: 'itm' }, { stage: 'finalTable', ftBubble: true }], nodes: 'config', hero: [5, 15], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: null },
     stageText: 'ITM và bubble bàn cuối', up: 'sang ITM / bubble bàn cuối, bật chế độ RNG (tay hỗn hợp chơi theo tần suất)',
     down: 'về ITM / bubble bàn cuối, tắt timebank',
   },
   4: {
-    stages: [{ stage: 'finalTable' }], nodes: 'config', hero: [3, 20], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: LEVEL4_TIMEBANK_S },
+    stages: [{ stage: 'finalTable' }], nodes: 'config', hero: [3, 15], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: LEVEL4_TIMEBANK_S },
     stageText: 'bàn cuối', up: `sang bàn cuối, thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay`,
   },
 };

@@ -143,8 +143,8 @@ describe('AC 3: levels draw only their stages', () => {
     }
   });
   it('Cấp 2 always bubble; Cấp 4 always the final table (no FT bubble)', () => {
-    for (const c of draws(2, pko)) expect([c.stage, c.ftBubble, c.hardShare, c.minBb, c.maxBb]).toEqual(['bubble', undefined, 0.8, 5, 20]);
-    for (const c of draws(4, pko)) expect([c.stage, c.ftBubble, c.hardShare, c.minBb, c.maxBb]).toEqual(['finalTable', undefined, 0.9, 3, 20]);
+    for (const c of draws(2, pko)) expect([c.stage, c.ftBubble, c.hardShare, c.minBb, c.maxBb]).toEqual(['bubble', undefined, 0.8, 5, 15]);
+    for (const c of draws(4, pko)) expect([c.stage, c.ftBubble, c.hardShare, c.minBb, c.maxBb]).toEqual(['finalTable', undefined, 0.9, 3, 15]);
   });
   it('Cấp 3: itm and the FT bubble, each in 35–65% of the calls', () => {
     const cs = draws(3, pko);

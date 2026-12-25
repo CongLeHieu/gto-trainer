@@ -22,7 +22,7 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
-  ACTION_KEYS, actionLabels, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
+  ACTION_KEYS, actionLabels, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
 import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
@@ -212,7 +212,8 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
             <p className="muted small">
               Tay khó: solver trộn hành động, hoặc hai hành động chênh nhau dưới {PFD_HARD_BB}bb. Drill bỏ qua các tình huống mà range đối thủ rất hẹp và
               các tay mà EV của solver chưa ổn định (một hành động solver chơi ≥ {MIXED_FREQ * 100}% lại mất ≥ {GRADE_LIMITS.inaccuracy}bb): ở đó nên xem
-              tần suất trong Study hơn là chấm theo EV.
+              tần suất trong Study hơn là chấm theo EV. Cũng bỏ qua vài tay mà lời giải fold sát nút nhưng người chơi giỏi vẫn chơi
+              (tay đồng chất không có A, K khi open; BB call từ 20bb trở lên).
             </p>
             <p className="muted small">
               Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, mỗi lần chỉ một người theo, chỉ BB được flat call open,
@@ -279,6 +280,9 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
           <label key={k} className="small"><input type="checkbox" checked={shown.kinds.includes(k)} disabled={locked} onChange={() => setDraft({ kinds: toggle(draft.kinds, k, PFD_KINDS.map(([x]) => x)) })} /> {l}</label>
         ))}
       </fieldset>
+      <p className="muted small">
+        Gặp open và gặp 3-bet: chỉ chia khi người gặp open là BB. Các ghế khác ngoài đời còn được call open, lời giải chưa có lựa chọn đó nên drill không chia để khỏi dạy sai.
+      </p>
       <fieldset>
         <legend className="small">Stack (bb, cả bàn)</legend>
         {PFD_STACKS.map((s) => (
@@ -364,6 +368,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
       </div>
       {anted && <p className="muted small">Số ở mỗi ghế: stack còn lại sau ante (đầu ván {fmtBb(s.stackBb)}bb) — đúng bằng mức all-in.</p>}
       <p className="dr-prompt">{s.prompt}</p>
+      <p className="small dr-price">{s.price}</p>
       {s.notes.map((x) => <p key={x} className="muted small">{x}</p>)}
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
       {s.roll !== undefined && <p className="dr-rng">RNG: <b>{s.roll}</b> <span className="muted small">({PFD_RNG_RULE})</span></p>}
@@ -390,6 +395,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
               : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>}
           </p>
           {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
+          {ans.callLow && <p className="small">{CALL_LOW_NOTE}</p>}
           <table className="icm-table small pfd-actions">
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>
