@@ -190,7 +190,9 @@ function decode(file: unknown, suits: SuitMap): SolvedFlop {
     if (actions.length < 2) return { type: 'decision', player, x: n.x, actions, strategy: new Float64Array(nh).fill(1) };
     const freq = fromBase64(n.f!), lost = fromBase64(n.l!);
     if (freq.length !== nh * actions.length || lost.length !== freq.length) throw damaged();
-    loss.set(id, Float64Array.from(lost, (b) => n.lossTop! * (b / 255) ** 2));
+    // the best action always has byte 0, so a hand with 255 everywhere is one that cannot be graded
+    const graded = Array.from({ length: nh }, (_, h) => actions.some((_a, i) => lost[i * nh + h] < 255));
+    loss.set(id, Float64Array.from(lost, (b, i) => (graded[i % nh] ? n.lossTop! * (b / 255) ** 2 : NaN)));
     return { type: 'decision', player, x: n.x, actions, strategy: Float64Array.from(freq, (u) => u / QUANT) };
   });
   return {

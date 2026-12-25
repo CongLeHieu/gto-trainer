@@ -7,10 +7,10 @@ import { DrillGrade } from '../drill';
 import { actionLabels, scorePreflop } from '../drillPreflop';
 import { evaluate } from '../evaluator';
 import { classOf } from '../hands';
-import type { CalledPot, PreflopGame } from '../preflop';
+import { fmtBb } from '../format';
+import { CalledPot, PreflopGame, preflopSizes } from '../preflop';
 import { PreflopNode, PreflopNodeKind, preflopReport } from '../preflopStudy';
 import type { PreflopSolution } from '../preflopService';
-import { preflopSizes } from '../preflop';
 import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopNode, PostflopSolution, Street, STREETS } from '../postflop/postflop';
 import { PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import { decodeFlop, flopCards, lossOf, SUIT_MAPS } from './flopSet';
@@ -133,11 +133,12 @@ export function botChoice(freq: readonly number[], rand: () => number, allowed: 
   return drawIndex(ok.map((f) => (f >= Math.min(MIN_BOT_FREQ, top) ? f : 0)), rand);
 }
 
+const total = (x: Float64Array): number => x.reduce((s, v) => s + v, 0);
+
 /** `reach` after an action played with `freq` per hand. */
 export function nextReach(reach: Float64Array, freq: (h: number) => number): Float64Array {
   const out = reach.map((r, h) => r * freq(h));
-  const sum = (x: Float64Array) => x.reduce((s, v) => s + v, 0);
-  return sum(out) < UNREAD_SHARE * sum(reach) ? reach.slice() : out;
+  return total(out) < UNREAD_SHARE * total(reach) ? reach.slice() : out;
 }
 
 /** The 1,326 combo weights of a range at the start of a live solve: scaled to 1, without dead cards, the real hand kept in. */
@@ -197,7 +198,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   };
   const record = (d: PlayDecision) => { v = { ...v, log: [...v.log, d] }; };
   const askHero = async (options: PlayOption[]): Promise<number> => {
-    show({ status: 'ask', ask: { street: v.street, options, pot: v.pot, toCall: Math.max(0, v.bet.bot - v.bet.hero) } });
+    show({ status: 'ask', ask: { street: v.street, options, pot: v.pot, toCall: Math.min(v.stack.hero, Math.max(0, v.bet.bot - v.bet.hero)) } });
     const i = await deps.choose(v);
     if (!(Number.isInteger(i) && i >= 0 && i < options.length)) throw new Error('Lựa chọn không hợp lệ');
     show({ status: 'think', ask: null });
@@ -239,7 +240,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const labels = actionLabels(r);
     const cap = Math.min(start.hero, start.bot);
     const to = r.actions.map((a, i) => (a === 'fold' ? v.bet[who] : a === 'call' ? Math.min(v.bet[other(who)], start[who]) : a === 'allin' ? start[who] : r.sizes[i]));
-    const options = r.actions.map((a, i): PlayOption => ({ label: a === 'call' ? `Call ${fmt(Math.min(to[i], cap) - v.bet[who])}bb` : labels[i], kind: a, adds: to[i] - v.bet[who] }));
+    const options = r.actions.map((a, i): PlayOption => ({ label: a === 'call' ? `Call ${fmtBb(Math.min(to[i], cap) - v.bet[who])}bb` : labels[i], kind: a, adds: to[i] - v.bet[who] }));
     const freq = r.freq.map((f) => f[cls]);
     // the hand must still be in the range the postflop solution was made for
     const stays = (i: number) => {
@@ -328,7 +329,6 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   /** One betting round. Leaves the ranges that reach its end in `ph.reach`. */
   async function playStreet(ph: Phase, street: Street): Promise<{ type: 'fold'; folder: 0 | 1 } | { type: 'showdown' | 'runout' } | { type: 'chance'; leader: 0 | 1 | null }> {
     const { sol } = ph;
-    const total = (r: Float64Array) => r.reduce((a, b) => a + b, 0);
     const whole = [total(ph.reach[0]), total(ph.reach[1])];
     const hand = [0, 1].map((p) => handIndex(sol, p as 0 | 1, v[seat(p as 0 | 1)].cards));
     let last: 0 | 1 | null = null;
@@ -379,8 +379,6 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     }
   }
 }
-
-const fmt = (x: number) => String(Math.round(x * 100) / 100);
 
 /**
  * The two hands ([opener, BB]) and the rest of the deck. `opens` (the bot is the opener): how often it opens a class; only

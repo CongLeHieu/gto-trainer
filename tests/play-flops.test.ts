@@ -66,6 +66,17 @@ describe('shipped flops', () => {
     expect(b.flop).toEqual(a.flop.map((c) => (c & ~3) | map[c & 3]));
   });
 
+  it('gives no loss to a hand that cannot be graded', () => {
+    const file = flopFile(flopNames()[0]) as FlopFile;
+    const id = file.nodes.findIndex((n) => n.l), node = file.nodes[id], na = node.a!.length;
+    const l = Buffer.from(node.l!, 'base64'), nh = l.length / na;
+    for (let a = 0; a < na; a++) l[a * nh] = 255; // what encodeFlop writes for NaN
+    const nodes = file.nodes.map((n, i) => (i === id ? { ...n, l: l.toString('base64') } : n));
+    const loss = decodeFlop({ ...file, nodes }, SAME_SUITS).loss.get(id)!;
+    for (let a = 0; a < na; a++) expect(loss[a * nh]).toBeNaN();
+    expect(Number.isFinite(loss[1])).toBe(true);
+  });
+
   it('refuses a damaged file', () => {
     expect(() => decodeFlop({ format: 99 }, SAME_SUITS)).toThrow(/bị lỗi/);
     const file = flopFile(flopNames()[0]) as FlopFile;

@@ -30,6 +30,7 @@ describe('playHand', () => {
       for (const w of views) {
         expect(w.stack.hero + w.stack.bot + w.pot).toBeCloseTo(total, 6);
         expect(Math.min(w.stack.hero, w.stack.bot)).toBeGreaterThan(-1e-9);
+        if (w.ask) expect(w.ask.toCall).toBeLessThanOrEqual(w.stack.hero + 1e-9);
       }
       const cards = [...v.hero.cards, ...v.bot.cards, ...v.board];
       expect(new Set(cards).size).toBe(cards.length);
