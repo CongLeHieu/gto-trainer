@@ -1,9 +1,42 @@
 # Postflop solver (Phase 4) — design note
 
-Status: **P4-0 (river) and P4-1 (turn + river) shipped as a lab page** (`/?lab=postflop`), not yet in the app's tabs.
+Status: **P4-0 (river), P4-1 (turn + river) and P4-2 (flop + turn + river) shipped as a lab page** (`/?lab=postflop`), not
+yet in the app's tabs.
 Owner: developer.
 
-## P4-1 — turn + river (this step)
+## P4-2 — flop + turn + river
+- **Game**: a 3-card board solves the whole hand: flop betting, a chance node over 49 turns, turn betting, 48 rivers each.
+  `pot`, `stack` and `x` are counted from the first street solved, as before. All-ins called before the river are one
+  **runout node** (no more chance node followed by showdowns): on the first street solved it uses a hand x hand table of
+  wins minus losses over all runouts (`Game::runout`, exact counts; also the equity shown per hand); below a turn card it
+  sweeps the 48 rivers.
+- **Suit isomorphism**: a suit permutation that maps the board (first street as a set, later cards one by one) and both
+  weighted ranges onto themselves makes the cards it exchanges equivalent. Only the first card of each group is built;
+  the others share its child with the permutation (`Deal::perm`), for turn games too. Exact, not an abstraction: a test
+  breaks the symmetry by 1e-9 of one combo's weight and gets the same solution. Two-tone flops save about 40 % of the
+  tree, monotone flops more, rainbow flops with three ranks nothing. In the lab, an equivalent card opens the card that
+  was solved (dashed border).
+- **Sizes per street** (`Config::streets`): bets, raises and raise cap for the flop, turn and river; the lab has one set for
+  the first street and one for the later ones (empty = the same). **`donk` = false** removes OOP's leads into the previous
+  street's aggressor (IP before the first street); after its own aggression or a checked street OOP can still bet.
+- **Engine**: iterations run in f32 on one preallocated scratch buffer (evaluation stays f64). A showdown is one ascending
+  sweep instead of two plus a total; a subtree the opponent never reaches is skipped; the average strategy is accumulated
+  while the opponent is traversed, with weights t^2 (the paper's gamma = 2 discount up to a constant), so skipped subtrees
+  need no discount. Turn solves are 2-3x faster than P4-1. The path to the equilibrium moved, not the equilibrium
+  (`river_golden_output`: same EV within 1e-3 bb).
+- **Storage**: turn / river keep f32 (cap 16M entries, 128 MiB). The flop keeps i16 with one f32 scale per node (cap 160M
+  entries, 640 MiB; 1.5M nodes): the rounding costs convergence below about 0.05-0.1 % pot, under the 0.5 % target. A
+  failed allocation is reported (`GameError::Memory`).
+- **Export**: `pf_export` is the summary and hands; nodes come with their strategies one street at a time
+  (`pf_export_street`), so `PostflopSolution.nodes` holds only the streets opened.
+- **Speed** (WASM, one thread, to 0.5 % pot): the lab's flop sample (BB flat vs BTN open at 35 bb, 501 / 430 combos, rainbow,
+  one c-bet size and one raise on the flop, one 66 % size later) 50 iterations, about 40 s, 194 MB. A second c-bet size
+  doubles that. Narrow ranges (about 30 combos) take 2 s. The lab stops a flop at 180 s.
+- **Not modelled**: the later streets of the sample have no raises and one size, so check-raises and overbets on the turn and
+  river are missing, and flop frequencies lean on that. For play, re-solve the turn with the ranges that reach it and a
+  richer tree (a turn solve takes 1-15 s).
+
+## P4-1 — turn + river (storage, export and speed superseded by P4-2)
 - **Game**: a 4-card board solves the turn and every river: the turn betting ends (check-check or a call) in a **chance
   node** that deals each of the 48 unseen river cards, each followed by its own river betting tree (OOP acts first,
   raise cap reset), or straight by a showdown when the turn all-in was called. A 5-card board is the P4-0 river game.
@@ -72,23 +105,21 @@ Owner: developer.
   (lazy chunk; the app's first-load bundle and tabs are unchanged). Browser check: `qa/scripts/postflop-smoke.cjs`.
 
 ## Next steps (proposed order)
-1. ~~**P4-1 Turn + river**~~ (done above); still open from it (QA P4-1 deferred, `qa/reports/P4-1/fixer.md`):
-   - river subtrees split across k Web Workers (perf F-1 option 1, est. 2.5–3.5x on 4 cores; no SharedArrayBuffer);
-   - suit isomorphism on the river card (F-1 option 6) and a single-sweep showdown with shared `compat` (option 5, needs a
-     tolerance test, not the bitwise golden one); precomputed all-in runouts (option 4);
-   - per-hand EV at each river root, "EV đầu river" (poker-critic P-3), and per-river info in the picker (ux D-8);
-   - per-street bet sizes and a "no donk" option (poker-critic P-6);
-   - chance-node allocations / one shared chance-sum helper (reviewer R-5); zero terminal values for hands blocked by
-     the river card (reviewer R-6: today harmless, invariant documented at `Hands::strength`);
-   - a fresh wasm instance after a very large solve (wasm memory never shrinks; perf F-5).
+1. ~~**P4-1 Turn + river**~~, ~~**P4-2 Flop**~~ (done above); still open from them:
+   - **turn subtrees split across k Web Workers** (est. 2.5-3.5x on 4 cores; no SharedArrayBuffer: a worker owns some turn
+     cards and exchanges only the reach and value vectors at the flop's chance nodes each iteration);
+   - a native batch solver for common flops (GitHub Actions, static files), so bots and drills need no wait on the flop;
+   - EV of every action at a node, per-hand EV at each street root (poker-critic P-3, P4-0 P-2; needed by docs/BOTS.md);
+   - re-solving a turn from the ranges that reach it, with a richer tree;
+   - a fresh wasm instance after a very large solve (wasm memory never shrinks; perf F-5): matters more with the flop.
 2. **ICM terminal payoffs**: map final stacks through the tournament's ICM (constant-sum no longer holds: use per-player
    utilities; exploitability in $EV).
-3. **Ranges from the preflop solver** (`preflop.ts` nodes) instead of typed ranges; flop solving with depth limits.
+3. **Ranges from the preflop solver** (`preflop.ts` nodes) instead of typed ranges.
 4. **Study integration**: postflop view in the Study tab (after B-44), hand-category filters, board texture reports.
 5. **Performance**: multi-threading (SharedArrayBuffer needs COOP/COEP), caching of solved spots (ROADMAP).
 
-Honesty: the lab page labels results "bản thử" — turn + river only, typed ranges, chipEV, chosen sizes (+ optional
-all-in). Per-hand EV shown in the lab is the EV at the start of the first street solved ("EV gốc turn" / "EV gốc river"),
+Honesty: the lab page labels results "bản thử" — typed ranges, chipEV, chosen sizes (+ optional
+all-in). Per-hand EV shown in the lab is the EV at the start of the first street solved ("EV gốc flop" / "EV gốc turn" / "EV gốc river"),
 also on river nodes, not the EV of each action at a node.
 
 ## QA P4-0 deferred (qa/reports/P4-0/)

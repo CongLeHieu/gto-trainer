@@ -1,7 +1,7 @@
 // Labels of the postflop lab's tree view (src/components/PostflopLab.tsx), kept pure so they can be tested. UI text is
 // Vietnamese; chip amounts are in bb.
 import { fmtBb } from '../format';
-import type { PostflopAction, PostflopSolution } from './postflop';
+import { nodeAt, PostflopAction, PostflopSolution, Street } from './postflop';
 
 /**
  * Button / breadcrumb label of an action. `x`: contributions at the node, `player`: who acts, `pot`: pot at the start of
@@ -21,15 +21,14 @@ export function actionLabel(a: PostflopAction, x: [number, number], player: 0 | 
 }
 
 /**
- * Note after an action that ends the play, or null when the action leads to more decisions. A chance node whose rivers
- * go straight to showdown follows either a called all-in or, with no chips behind (stack 0), a check (QA P4-1 T-2).
+ * Note after an action that ends the play, or null when the action leads to more decisions. A runout follows either a
+ * called all-in or, with no chips behind (stack 0), a check (QA P4-1 T-2). `street`: the street of the action.
  */
-export function endNote(sol: PostflopSolution, a: PostflopAction): string | null {
-  const n = sol.nodes[a.child];
-  if (n.type === 'decision') return null;
-  if (n.type !== 'chance') return 'kết thúc';
-  if (sol.nodes[n.children[0]]?.type === 'decision') return null;
-  return a.kind === 'call' ? 'all-in, chia nốt river' : 'hết chip, chia nốt river';
+export function endNote(sol: PostflopSolution, a: PostflopAction, street: Street): string | null {
+  const n = nodeAt(sol, a.child);
+  if (n.type === 'decision' || n.type === 'chance') return null;
+  if (n.type !== 'runout') return 'kết thúc';
+  return `${a.kind === 'call' ? 'all-in' : 'hết chip'}, chia nốt ${street === 'flop' ? 'turn và river' : 'river'}`;
 }
 
 /**

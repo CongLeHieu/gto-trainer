@@ -51,8 +51,31 @@ const { chromium } = require('playwright');
     const [rexpl, rtext] = await solve();
     if (!(rexpl >= 0 && rexpl <= 0.1)) fail(`river exploitability ${rexpl} (${rtext})`);
     if ((await page.locator('.pfl-board .card').count()) !== 5) fail('river board');
+    // flop spot (P4-2): the sample with narrow ranges, on a two-tone flop, walked down to a river
+    await page.getByRole('button', { name: 'Mẫu flop' }).click();
+    await page.getByRole('textbox', { name: /^Board/ }).fill('Ks 8s 5d');
+    await page.getByRole('textbox', { name: /^Range OOP/ }).fill('88, KTs, QJs, JTs, 98s, 76s, KJo, A5s');
+    await page.getByRole('textbox', { name: /^Range IP/ }).fill('AA, AKs, AQs, KQs, QQ, T9s, 65s');
+    const [fexpl, ftext] = await solve();
+    if (!(fexpl >= 0 && fexpl <= 0.5)) fail(`flop exploitability ${fexpl} (${ftext})`);
+    if ((await page.locator('.pfl-board .card').count()) !== 3) fail('flop board');
+    await page.locator('button.pfl-act').first().click(); // OOP check
+    await page.locator('button.pfl-act').first().click(); // IP check -> turn picker
+    if (!/Chọn lá turn/.test(await page.locator('h3').innerText())) fail('turn picker after check-check on the flop');
+    if ((await page.locator('.pfl-rivers button').count()) !== 49) fail('49 turn cards');
+    // clubs and hearts are symmetric here: 2h shares 2c's strategies and opens it
+    await page.getByRole('button', { name: 'Turn 2♥ (giống 2♣)' }).click();
+    await page.locator('h3', { hasText: 'Lượt OOP' }).waitFor({ timeout: 10000 });
+    await page.locator('button.pfl-act').first().click();
+    await page.locator('button.pfl-act').first().click();
+    if (!/Chọn lá river/.test(await page.locator('h3').innerText())) fail('river picker on the flop tree');
+    await page.locator('.pfl-rivers button').first().click();
+    await page.locator('h3', { hasText: 'Lượt OOP' }).waitFor({ timeout: 10000 });
+    if ((await page.locator('.pfl-board .card').count()) !== 5) fail('flop tree: 5 cards on the river');
+    await page.getByRole('button', { name: 'Đổi lá turn' }).click();
+    if (!/Chọn lá turn/.test(await page.locator('h3').innerText())) fail('Đổi lá turn reopens the turn picker');
     if (errors.length) fail(`console errors: ${errors.join(' | ')}`);
-    if (!process.exitCode) console.log('postflop smoke OK:', text, '|', rtext);
+    if (!process.exitCode) console.log('postflop smoke OK:', text, '|', rtext, '|', ftext);
   } catch (e) {
     fail(String(e));
   } finally {

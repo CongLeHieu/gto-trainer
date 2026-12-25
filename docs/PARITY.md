@@ -10,9 +10,9 @@ Feature list below is from public descriptions/reviews; verify details before bu
 | | Strategy / Ranges / EV / Equity views, 13×13 action-mix grid, per-hand combo breakdown, hand-class filters | B-5, B-42, Phase 3–4 | 🟡 (Preflop 15–60bb view B-42: 13×13 action-mix grid (Fold / Call / Raise-3-bet / All-in colours), per-hand frequency + EV vs fold of every action + best action + equity vs the opener's range, range summary, filters; Study tab B-5, push/fold ≤ 20bb: open shove / facing shove nodes from the tournament settings, action-mix grid, per-hand frequency + EV of each action + EV diff (bb; ICM % pool / buy-ins) + equity vs the opponent's range + P(called), range summary, pairs / suited / offsuit / broadway / Ax filters, borderline-hands list; deeper preflop nodes Phase 3, postflop Phase 4) |
 | | ICM & final-table solutions (custom stacks + payouts), chipEV vs ICM compare, bubble factors | B-2, B-3, B-5, B-44 (preflop 15–60bb) | 🟡 (ICM calculator + bubble factors; ICM push/fold B-3; Study B-5: chipEV ↔ ICM grids side by side + diff grid + bubble factor / risk premium of the hero's all-ins; ≤ 20bb push/fold only) |
 | | PKO / bounty solutions | B-3, B-5 | 🟡 (push/fold ≤ 20bb only; Study B-5 compares with ↔ without bounty) |
-| | Postflop solutions (flop/turn/river), board texture, hand categories, draws, blockers | Phase 4 | ⬜ |
+| | Postflop solutions (flop/turn/river), board texture, hand categories, draws, blockers | Phase 4 | 🟡 (lab page only: own solver from the flop, typed ranges, chipEV; no texture or category views) |
 | | Aggregated flop reports (strategy across all flops by texture) | Phase 4 | ⬜ |
-| | Custom solving in-app (own engine, WASM) incl. ICM terminal payoffs | Phase 4 | ⬜ |
+| | Custom solving in-app (own engine, WASM) incl. ICM terminal payoffs | Phase 4 | 🟡 (lab page, flop to river, chipEV; no ICM postflop yet) |
 | | Pre-solved solution library for standard MTT spots (own solution factory, docs/SOURCES.md) | Solution factory (ROADMAP), B-43 | ⬜ (push/fold Nash charts shipped (B-4); preflop 15–60bb grid planned in B-43) |
 | | Node-locking (force a strategy, re-solve) | Phase 4+ | ⬜ |
 | | Range builder (build a range, compare to solution, scored) | Ranges tab → Phase 3 | 🟡 |

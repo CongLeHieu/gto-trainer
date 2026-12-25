@@ -80,7 +80,6 @@ describe('postflop wasm', () => {
     // every decision node's strategy sums to 1 per hand
     for (const n of sol.nodes) {
       if (n.type !== 'decision') continue;
-      if (!n.strategy) throw new Error('river spot: every strategy is loaded');
       const nh = sol.hands[n.player].length;
       for (let h = 0; h < nh; h++) {
         let s = 0;
@@ -105,9 +104,9 @@ describe('postflop wasm', () => {
 
   it('decoder rejects a truncated buffer and encodeInput lays out the header', () => {
     const v = encodeInput(base('2c 7d 9h Ks 3c', ['QQ'], ['KK']));
-    expect(Array.from(v.slice(0, 12))).toEqual([3, 10, 10, 0, 0, 1, 5, ...parseCards('2c 7d 9h Ks 3c')]);
-    expect(v.length).toBe(12 + 4 + 2 + 2 * NUM_COMBOS);
-    expect(() => decodeExport(new Float64Array([3, 0, 0, 0, 0, 1, 0, 0]))).toThrow();
+    expect(Array.from(v.slice(0, 12))).toEqual([4, 10, 10, 0, 1, 1, 5, ...parseCards('2c 7d 9h Ks 3c')]);
+    expect(v.length).toBe(12 + 3 * (1 + 4 + 2) + 2 * NUM_COMBOS);
+    expect(() => decodeExport(new Float64Array([4, 0, 0, 0, 0, 1, 1, 0]))).toThrow();
   });
 });
 
