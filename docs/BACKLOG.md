@@ -57,6 +57,7 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | T-8 | Trainer: leak profile + spaced repetition + daily plan | feature | user + docs/TRAINER.md | high | 6 |
 | T-9b | Custom drills rest: statistics per drill (`spot.drill`), preflop 15–60bb nodes in the builder, "Kiểm tra tình huống" (solve before saving), `A2+` / `Ax` hand syntax, range preview, a "Chép link" button, drill count on the entry button, same drill id in two accounts on one device | feature | T-9 scope cut + qa/reports/T-9 | low | 3 |
 | T-9 | Trainer: custom saved/shareable drills; spot builder (pick position, stacks, action, then drill). **Built** (docs/TRAINER.md §9) | feature | user + docs/TRAINER.md (+ dogfood U-15) | med | 3 |
+| T-11 | Practice vs bot: GTO bot + exploitable opponents, graded vs GTO and vs the best exploit; solver only, no Claude API. Design and steps T-11a…d: docs/BOTS.md. Blocked by the flop solver (docs/POSTFLOP.md "Next steps") | feature | user 2026-12-25 | high | 5 |
 | B-18 | ICM: exact multi-group field model for very large bubbles (e.g. 10k entries, 1,501 left) — currently falls back to one average group (labelled), short stack $EV ~7% low | feature | QA B-2 fixer | med | 2 |
 | B-24 | Closed as measured in DRILL-2 (PR #47): modulepreload for the drill chunk was measured and not shipped. Retention shipped in DRILL-1 (PR #42); compact `spot` dropped | perf | QA B-6 perf | — | — |
 | B-26 | Trainer: sync the difficulty level + adaptive window to Supabase (v1 keeps it in localStorage per user/device) | feature | PM T-A | low | — |

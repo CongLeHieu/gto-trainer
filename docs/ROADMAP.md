@@ -65,6 +65,9 @@ Status: P4-0 prototype (heads-up river DCFR in Rust/WASM, lab page `/?lab=postfl
 ### Phase 5 — Practice vs bot (tournament simulator)
 - Play from chosen spots (bubble, FT, PKO…) or run a mini-tournament vs bots with increasing blinds.
 - Bot samples solver strategies; each hero decision logs spot, hand, action, frequencies, EV/ICM-EV of every action.
+- Decided 2026-12-25 (design in `docs/BOTS.md`): solver only, no Claude API; starts once the postflop solver covers the flop.
+- A GTO bot plus exploitable opponents made by skewing the solver strategy on purpose: over-bluffer, floater (calls with
+  air), light 3-bet caller, over-folder, calling station. Decisions are graded twice: vs GTO and vs the best exploit.
 
 ### Phase 6 — Post-practice analysis + personalization
 - Session report: EV loss (bb and ICM $), mistakes ranked, accuracy by stage / stack depth / position / spot type.
