@@ -1,5 +1,7 @@
 // What the page says about a finished hand against the bot, and the totals over all hands. Pure.
+import { RANKS } from '../cards';
 import { DrillGrade, GRADES } from '../drill';
+import { categoryOf, evaluate } from '../evaluator';
 import { isNum, isObject } from '../num';
 import type { NoGrade, PlayDecision, PlayView } from './playHand';
 
@@ -14,7 +16,8 @@ const AGGRESSIVE = ['bet', 'raise', 'allin'];
 export function botPlay(log: readonly PlayDecision[], i: number): string | null {
   const d = log[i], kind = d.options[d.chosen].kind;
   if (d.street === 'preflop') {
-    const facing3bet = log.slice(0, i).filter((x) => x.options[x.chosen].kind === 'raise').length === 2;
+    // open, 3-bet (never an all-in), and now the opener: exactly two decisions came before
+    const facing3bet = i === 2 && log[1].options[log[1].chosen].kind === 'raise';
     const fold = d.options.findIndex((o) => o.kind === 'fold');
     return kind === 'call' && facing3bet && d.loss && d.loss[fold] - d.loss[d.chosen] < LIGHT_CALL_BB ? 'call 3-bet nhẹ' : null;
   }
@@ -24,10 +27,28 @@ export function botPlay(log: readonly PlayDecision[], i: number): string | null 
 }
 
 export const NO_GRADE_TEXT: Record<NoGrade, string> = {
-  offRange: 'Không chấm: solver không mang tay này tới đây',
-  thin: 'Không chấm: bot rất hiếm khi đi nhánh này',
-  unstable: 'Không chấm: EV chưa đủ chính xác',
+  offRange: 'Không chấm: preflop solver không chơi tay này như vậy, nên không có số liệu flop cho nó',
+  thin: 'Không chấm: bot hiếm khi đi nhánh này nên EV kém chính xác',
+  unstable: 'Không chấm: lời giải ở đây chưa đủ chính xác',
 };
+
+/** Bit offsets of the two leading ranks in a score: high card, pair, two pair, trips, straight, flush, full house, quads, straight flush. */
+const KICKER_BITS = [[16, 12], [12, 8], [8, 4], [8, 4], [0, 0], [16, 12], [4, 0], [4, 0], [0, 0]];
+
+/** "Pair Q, kicker A", "Two pair Q và 9", "Straight tới T": the best hand of the cards, enough to see who wins and why. */
+export function handText(cards: readonly number[]): string {
+  const score = evaluate(cards), name = categoryOf(score);
+  // where the evaluator keeps the ranks that matter, per category (evaluator.ts)
+  const [first, second] = KICKER_BITS[score >> 20];
+  const [a, b] = [first, second].map((s) => RANKS[(score >> s) & 15]);
+  switch (name) {
+    case 'Two pair': return `${name} ${a} và ${b}`;
+    case 'Full house': return `${name} ${a} trên ${b}`;
+    case 'High card': case 'Pair': case 'Trips': return `${name} ${a}, kicker ${b}`;
+    case 'Quads': return `${name} ${a}`;
+    default: return `${name} tới ${a}`;
+  }
+}
 
 /** Totals over the hands played in this browser. */
 export interface PlayTotals { hands: number; net: number; lost: number; graded: number; grades: Record<DrillGrade, number> }

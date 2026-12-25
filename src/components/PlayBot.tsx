@@ -10,11 +10,10 @@ import { act, dealHand, playStore, resetTotals, Seat, setConfig } from './playBo
 import { useSettingsDialogOpen } from './TournamentSettings';
 import { cardToString } from '../lib/cards';
 import { positionLabels } from '../lib/chips';
-import { GRADE_LABELS, GRADES } from '../lib/drill';
-import { categoryOf, evaluate } from '../lib/evaluator';
+import { GRADE_LABELS, GRADES, isGood } from '../lib/drill';
 import { fmtBb, signed } from '../lib/format';
 import { PlayDecision, PlayStreet, PlayView, POT_LIMITS, THIN_SHARE, Who } from '../lib/play/playHand';
-import { botPlay, NO_GRADE_TEXT } from '../lib/play/review';
+import { botPlay, handText, NO_GRADE_TEXT } from '../lib/play/review';
 import { FLOPS_PER_POT, PLAY_SPOTS } from '../lib/play/spots';
 import { pctRow } from '../lib/preflopStudy';
 
@@ -22,16 +21,15 @@ const LABELS = positionLabels(9);
 const STREET_LABELS: Record<PlayStreet, string> = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const SEATS: readonly (readonly [Seat, string])[] = [['random', 'Ngẫu nhiên'], ['opener', 'Người open'], ['bb', 'BB (bot open)']];
 const NAMES: Record<Who, string> = { hero: 'Bạn', bot: 'Bot' };
-const bb = (x: number) => `${fmtBb(Math.round(x * 100) / 100)}bb`;
+const bb = (x: number) => `${fmtBb(Math.round(x * 10) / 10)}bb`;
 
 /** Keys of the options: F fold, C check / call, the others by their number (which works for all). */
 const KEYS: Partial<Record<PlayDecision['options'][number]['kind'], string>> = { fold: 'F', check: 'C', call: 'C' };
 
 export function PlayBot() {
   const st = playStore.use();
-  const { config, view, error, totals } = st;
+  const { config, view, error, dealing, totals } = st;
   const spot = PLAY_SPOTS.find((s) => s.id === config.spot)!;
-  const playing = !!view && view.status !== 'done';
 
   const blocked = useSettingsDialogOpen(), reading = useGlossaryOpen();
   const off = useRef(false);
@@ -53,32 +51,43 @@ export function PlayBot() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const seatLabel = (v: Seat) => (v === 'opener' ? `${LABELS[spot.opener]} (bạn open)` : SEATS.find(([x]) => x === v)![1]);
+  const setup = (
+    <div className="field-row pb-config">
+      <label className="field">Bàn đấu
+        <select value={config.spot} onChange={(e) => setConfig({ spot: e.target.value })}>
+          {PLAY_SPOTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
+      </label>
+      <label className="field">Bạn ngồi
+        <select value={config.seat} onChange={(e) => setConfig({ seat: e.target.value as Seat })}>
+          {SEATS.map(([v]) => <option key={v} value={v}>{seatLabel(v)}</option>)}
+        </select>
+      </label>
+    </div>
+  );
   return (
     <div className="two-col drill">
       <div className="panel">
         <h2>Đấu bot GTO</h2>
-        {!view && <p className="muted small">
-          Chơi trọn một ván tay đôi, từ preflop tới river. Bot đánh theo tần suất của solver (có cả bluff và call nhẹ), không nhìn bài của bạn.
-          Hết ván bạn xem được bài của bot và điểm từng quyết định.
-        </p>}
-        <div className="field-row pb-config">
-          <label className="field">Bàn đấu
-            <select value={config.spot} onChange={(e) => setConfig({ spot: e.target.value })}>
-              {PLAY_SPOTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-            </select>
-          </label>
-          <label className="field">Bạn ngồi
-            <select value={config.seat} onChange={(e) => setConfig({ seat: e.target.value as Seat })}>
-              {SEATS.map(([v, l]) => <option key={v} value={v}>{v === 'opener' ? `${LABELS[spot.opener]} (bạn open)` : l}</option>)}
-            </select>
-          </label>
-          {!view && !error && <button className="primary dr-start" onClick={() => void dealHand()}>Chia bài</button>}
-        </div>
-        {playing && (view.spot.id !== config.spot || (config.seat !== 'random' && (config.seat === 'opener') !== (view.hero.seat === view.spot.opener))) && (
-          <p className="muted small">Lựa chọn mới dùng từ ván sau.</p>
+        {view ? (
+          <details className="pb-setup">
+            <summary className="small">{spot.label} · {seatLabel(config.seat)} (đổi)</summary>
+            {setup}
+            <p className="muted small">Lựa chọn mới dùng từ ván sau.</p>
+          </details>
+        ) : (
+          <>
+            <p className="muted small">
+              Chơi trọn một ván tay đôi, từ preflop tới river. Bot đánh theo tần suất của solver (có cả bluff và call nhẹ), không nhìn bài của bạn.
+              Hết ván bạn xem được bài của bot và điểm từng quyết định.
+            </p>
+            {setup}
+            {!error && <button className="primary dr-start" disabled={dealing} onClick={() => void dealHand()}>{dealing ? 'Đang chia bài…' : 'Chia bài'}</button>}
+          </>
         )}
         {error && <p className="warn" role="alert">{error}. <button className="link" onClick={() => void dealHand()}>Chia ván mới</button></p>}
-        {view && !error && <Table v={view} />}
+        {view && !error && <Table key={view.seed} v={view} dealing={dealing} />}
       </div>
       <div>
         {view?.status === 'done' && <Review v={view} />}
@@ -100,11 +109,13 @@ export function PlayBot() {
             <p className="muted small">
               Preflop chấm như drill preflop. Sau flop, EV mất tính theo pot lúc quyết định: dưới {POT_LIMITS.noise * 100}% pot là sai số của lời giải nên vẫn tính là đúng;
               {' '}{GRADE_LABELS.inaccuracy} dưới {POT_LIMITS.inaccuracy * 100}%, {GRADE_LABELS.mistake} dưới {POT_LIMITS.mistake * 100}%, còn lại {GRADE_LABELS.blunder}.
-              Không chấm khi solver không mang tay của bạn tới đó, hoặc bot đi nhánh đó dưới {THIN_SHARE * 100}% số lần.
+              Không chấm khi bot đi nhánh đó dưới {THIN_SHARE * 100}% số lần, khi máy bạn giải chưa kịp chính xác, và ở flop khi preflop solver không chơi tay của bạn như vậy.
+              EV preflop kém chắc hơn EV sau flop, vì mô hình preflop chỉ ước lượng phần chơi sau flop: ví dụ nó thích 3-bet hơn call với đôi tầm trung ở BB.
             </p>
             <p className="muted small">
               Bot chơi lời giải xấp xỉ, không phải GTO chính xác: tính theo chip (chưa có ICM), bàn 9 người đã fold hết còn hai người, BB ante 1bb, open 2.2bb (SB 3.2bb), SB không
-              limp, và chỉ có vài cỡ bet cố định. Flop lấy từ {FLOPS_PER_POT} flop đại diện đã giải sẵn cho mỗi loại pot, đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
+              limp. Cỡ bet cố định: flop 50% pot (pot 3-bet: 33%), turn 50% hoặc 100%, river 33%, 75%, 150%, có thêm all-in khi stack ngắn so với pot. Không có donk bet: người không
+              cầm quyền chủ động ở vòng trước tự check. Flop lấy từ {FLOPS_PER_POT} flop đại diện đã giải sẵn cho mỗi loại pot, đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
             </p>
           </details>
         </div>
@@ -115,23 +126,22 @@ export function PlayBot() {
 
 const cardsText = (cards: readonly number[]) => cards.map(cardToString).join(' ');
 
-function Table({ v }: { v: PlayView }) {
+function Table({ v, dealing }: { v: PlayView; dealing: boolean }) {
   const ref = useRef<HTMLDivElement>(null), next = useRef<HTMLButtonElement>(null);
   const done = v.status === 'done';
-  // a new hand takes the focus once; the end of the hand gives it to "Ván tiếp"
-  useEffect(() => { if (mayTakeFocus(document.activeElement)) ref.current?.focus({ preventScroll: true }); }, []);
+  // the focus stays in the hand when the buttons go; its end gives the focus to "Ván tiếp"
+  useEffect(() => { if (mayTakeFocus(document.activeElement)) ref.current?.focus({ preventScroll: true }); }, [v.log.length]);
   useEffect(() => { if (done && mayTakeFocus(document.activeElement)) next.current?.focus({ preventScroll: true }); }, [done]);
   const seat = (w: Who) => {
     const p = v[w], open = w === 'hero' || done;
     const own = v.log.filter((d) => d.who === w), last = own[own.length - 1];
     return (
       <div className={`dr-seat pb-seat${w === 'hero' ? ' dr-hero' : ''}`}>
-        <b>{NAMES[w]} · {LABELS[p.seat]}</b>
-        <span>còn {bb(v.stack[w])}</span>
+        <span className="pb-name"><b>{NAMES[w]} · {LABELS[p.seat]}</b><span>còn {bb(v.stack[w])}</span></span>
         <span className="pb-cards" role="img" aria-label={open ? cardsText(p.cards) : 'bài úp'}>
           {open ? p.cards.map((c) => <Card key={c} c={c} />) : [0, 1].map((i) => <span key={i} className="card pb-back" />)}
         </span>
-        <span className="dr-act">{v.bet[w] > 0 && !done ? `đang đặt ${bb(v.bet[w])}` : last && last.street === v.street ? last.options[last.chosen].label : ' '}</span>
+        <span className="dr-act">{v.bet[w] > 0 && !done ? `đang đặt ${bb(v.bet[w])}` : last && last.street === v.street ? last.options[last.chosen].label : '\u00a0'}</span>
       </div>
     );
   };
@@ -146,10 +156,13 @@ function Table({ v }: { v: PlayView }) {
         <p className="pb-pot">Pot <b>{bb(v.pot)}</b></p>
       </div>
       {seat('hero')}
+      <ul className="small pb-log" aria-label="Diễn biến">
+        {streets.map(([s, ds]) => <li key={s}><b>{STREET_LABELS[s]}</b> {ds.map((d) => `${NAMES[d.who]} ${d.options[d.chosen].label}${d.options.length === 1 ? ' (tự động)' : ''}`).join(', ')}</li>)}
+      </ul>
       <div className="pb-do">
         {v.ask && (
           <>
-            <p className="dr-prompt" role="status">{STREET_LABELS[v.ask.street]}, pot {bb(v.ask.pot)}. {v.ask.toCall > 1e-9 ? `Bạn cần thêm ${bb(v.ask.toCall)} để theo.` : 'Đến lượt bạn.'}</p>
+            <p className="dr-prompt" role="status">{STREET_LABELS[v.ask.street]}, pot {bb(v.ask.pot)}. {v.ask.options.some((o) => o.kind === 'call') ? `Bạn cần thêm ${bb(v.ask.toCall)} để theo.` : 'Đến lượt bạn.'}</p>
             <div className="row dr-actions">
               {v.ask.options.map((o, i) => (
                 <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'fold' : o.kind}`} onClick={() => act(i)}>
@@ -163,25 +176,24 @@ function Table({ v }: { v: PlayView }) {
         {done && (
           <>
             <Outcome v={v} />
-            <div className="row"><button className="primary" ref={next} onClick={() => void dealHand()}>Ván tiếp <span className="kbd">(Space)</span></button></div>
+            <div className="row"><button className="primary" ref={next} disabled={dealing} onClick={() => void dealHand()}>Ván tiếp <span className="kbd">(Space)</span></button></div>
           </>
         )}
       </div>
-      <ul className="small pb-log" aria-label="Diễn biến">
-        {streets.map(([s, ds]) => <li key={s}><b>{STREET_LABELS[s]}</b> {ds.map((d) => `${NAMES[d.who]} ${d.options[d.chosen].label}`).join(', ')}</li>)}
-      </ul>
     </div>
   );
 }
 
 function Outcome({ v }: { v: PlayView }) {
   const r = v.result!;
-  const made = (w: Who) => categoryOf(evaluate([...v[w].cards, ...v.board]));
+  const made = (w: Who) => handText([...v[w].cards, ...v.board]);
+  const worst = v.log.filter((d) => d.grade && !isGood(d.grade)).sort((a, b) => b.loss![b.chosen] - a.loss![a.chosen])[0];
   return (
     <p className="pb-outcome" role="status">
       <b>{r.winner === null ? 'Chia pot' : r.winner === 'hero' ? 'Bạn thắng' : 'Bot thắng'} ({signed(r.net, 1)}bb)</b>
       {r.end === 'showdown' ? <>. Bạn: {made('hero')}. Bot: {made('bot')}.</> : <>. {r.winner === 'hero' ? 'Bot' : 'Bạn'} fold.</>}
       {r.graded > 0 && <> EV mất {r.lost.toFixed(2)}bb trong {r.graded} quyết định được chấm.</>}
+      {worst && <> Tốn nhất: {STREET_LABELS[worst.street].toLowerCase()} {worst.options[worst.chosen].label} (−{worst.loss![worst.chosen].toFixed(2)}bb).</>}
     </p>
   );
 }
@@ -193,24 +205,25 @@ function Review({ v }: { v: PlayView }) {
       <h3>Xem lại ván</h3>
       <ol>
         {v.log.map((d, i) => {
+          if (d.options.length === 1) return null; // automatic checks: in the log beside the table
           const share = d.freq && pctRow(d.freq);
           const tag = d.who === 'bot' ? botPlay(v.log, i) : null;
           return (
-            <li key={i} className={`pb-step pb-${d.who}`}>
+            <li key={i} className={`pb-step pb-${d.who}${d.grade === 'mistake' || d.grade === 'blunder' ? ' pb-bad' : ''}`}>
               <p>
                 <span className="muted small">{STREET_LABELS[d.street]}</span> <b>{NAMES[d.who]}: {d.options[d.chosen].label}</b>{' '}
                 {tag && <span className="pb-tag">{tag}</span>}
                 {d.grade && <GradeBadge grade={d.grade} />}
-                {d.grade && d.loss![d.chosen] >= 0.005 && <span className="small">mất {d.loss![d.chosen].toFixed(2)}bb</span>}
+                {d.grade && d.loss![d.chosen] >= 0.005 && <span className="small">mất {d.loss![d.chosen].toFixed(2)}bb{d.street !== 'preflop' && ` (${Math.max(1, Math.round((100 * d.loss![d.chosen]) / d.pot))}% pot)`}</span>}
               </p>
               {d.noGrade && d.who === 'hero' && <p className="muted small">{NO_GRADE_TEXT[d.noGrade]}.</p>}
-              {d.options.length === 1 ? <p className="small muted">Tự động: mô hình không có bet trước vào người vừa bet hoặc raise sau cùng.</p> : <p className="small muted pb-mix">
+              <p className="small muted pb-mix">
                 {d.options.map((o, k) => (
                   <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>
                     {o.label}{share ? ` ${share[k]}%` : ''}{d.who === 'hero' && d.loss ? ` (${d.loss[k] < 0.005 ? 'tốt nhất' : `−${d.loss[k].toFixed(2)}bb`})` : ''}
                   </span>
                 ))}
-              </p>}
+              </p>
               {d.equity !== undefined && <p className="small muted">Equity đầu {STREET_LABELS[d.street].toLowerCase()} so với cả range {d.who === 'hero' ? 'của bot' : 'của bạn'}: {Math.round(100 * d.equity)}%.</p>}
             </li>
           );

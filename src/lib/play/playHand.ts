@@ -51,6 +51,7 @@ export interface PlayDecision {
 export interface Ask { street: PlayStreet; options: PlayOption[]; pot: number; toCall: number }
 
 export interface PlayView {
+  seed: number;
   spot: PlaySpot;
   hero: { seat: number; cards: [number, number] };
   bot: { seat: number; cards: [number, number] };
@@ -101,6 +102,8 @@ export interface PlayDeps {
 export const POT_LIMITS = { noise: 0.03, inaccuracy: 0.08, mistake: 0.2 } as const;
 /** A decision the opponent's range reaches less often than this (share of its range at the start of the street) is not graded. */
 export const THIN_SHARE = 0.05;
+/** A live solve stopped this far (% pot) from the equilibrium, on a slow device, is too rough to grade with (QA T-11a P-4). */
+export const MAX_ROUGH = 1;
 /** The bot never picks an action its hand plays less often than this: such shares are what is left of the first iterations. */
 export const MIN_BOT_FREQ = 0.02;
 /** An action the solver's whole range takes less often than this tells nothing about the hand: the range is kept as it was. */
@@ -174,7 +177,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const blind = (seat: number) => (seat === PLAY_BB ? 1 : seat === PLAY_BB - 1 ? 0.5 : 0);
 
   let v: PlayView = {
-    spot, hero: { seat: seatOf('hero'), cards: pick2('hero') }, bot: { seat: seatOf('bot'), cards: pick2('bot') },
+    seed, spot, hero: { seat: seatOf('hero'), cards: pick2('hero') }, bot: { seat: seatOf('bot'), cards: pick2('bot') },
     heroOop: seatOf('hero') === srp.seats[0], street: 'preflop', board: [], pot: 0,
     bet: { hero: blind(seatOf('hero')), bot: blind(seatOf('bot')) }, stack: { hero: 0, bot: 0 }, log: [], status: 'think', ask: null, result: null,
   };
@@ -352,15 +355,15 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
         const seen = { who, street, options, pot, equity: h >= 0 ? sol.hands[p][h].equity : undefined };
         if (who === 'bot') {
           const loss = await lossHere();
-          // against a line the player's range hardly ever takes, the frequencies are unfinished: keep to the good actions
-          const guard = thin ? loss : null;
+          // the frequencies are unfinished on a line the player's range hardly ever takes, or in a solve cut short: keep to the good actions
+          const guard = thin || sol.exploitability > MAX_ROUGH ? loss : null;
           const good = (a: number) => !guard || guard[a] <= POT_LIMITS.noise * pot;
           i = freq ? botChoice(freq.map((f, a) => (guard && good(a) ? Math.max(f, MIN_BOT_FREQ) : f)), rand, good) : 0;
           record({ ...seen, chosen: i, freq, loss, grade: null });
         } else {
           i = await askHero(options);
           const loss = await lossHere();
-          const noGrade: NoGrade | undefined = h < 0 ? 'offRange' : !loss ? 'unstable' : thin ? 'thin' : undefined;
+          const noGrade: NoGrade | undefined = h < 0 ? 'offRange' : !loss || sol.exploitability > MAX_ROUGH ? 'unstable' : thin ? 'thin' : undefined;
           record({ ...seen, chosen: i, freq: inRange ? freq : null, loss, noGrade, grade: noGrade ? null : potGrade(loss![i], pot, inRange ? freq![i] : 0) });
         }
         ph.reach[p] = nextReach(ph.reach[p], (x) => n.strategy[i * nh + x]);
@@ -396,12 +399,16 @@ function deal(opens: ((cls: number) => number) | null, rand: () => number): { ca
   }
 }
 
-/** A solved flop that shares no card with the four dealt, with its suits renamed at random. */
-async function drawFlop(deps: PlayDeps, spot: PlaySpot, pot: CalledPot, dealt: number[], rand: () => number) {
+/**
+ * A solved flop that shares no card with the four dealt, with its suits renamed at random. Flop and renaming are drawn
+ * again together: keeping the flop and drawing only new suits would forget that dealt ranks are less likely to come, and
+ * pocket pairs would flop nearly twice as many sets (QA T-11a P-1).
+ */
+export async function drawFlop(deps: Pick<PlayDeps, 'flop'>, spot: PlaySpot, pot: CalledPot, dealt: number[], rand: () => number) {
   for (;;) {
     const file = await deps.flop(spot, pot, Math.floor(rand() * FLOPS_PER_POT));
     const flop = flopCards(file);
-    const fits = SUIT_MAPS.filter((m) => !flop.some((c) => dealt.includes(mapCard(m, c))));
-    if (fits.length) return { file, suits: fits[Math.floor(rand() * fits.length)] };
+    const suits = SUIT_MAPS[Math.floor(rand() * SUIT_MAPS.length)];
+    if (!flop.some((c) => dealt.includes(mapCard(suits, c)))) return { file, suits };
   }
 }

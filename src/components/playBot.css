@@ -11,15 +11,28 @@
 .pb-pot { margin: var(--sp-2) 0 0; font-variant-numeric: tabular-nums; }
 /* the buttons keep their place while the bot thinks */
 .pb-do { min-height: 104px; }
+.pb-seat .dr-act { min-height: 1.45em; }
+.pb-name { display: flex; flex-direction: column; align-items: center; }
+.pb-setup summary { cursor: pointer; min-height: 32px; }
+.pb-do .primary { min-height: var(--tap); }
 .pb-do .dr-actions button { min-height: var(--tap); }
-.pb-log { list-style: none; padding: 0; margin: var(--sp-2) 0 0; }
+.pb-log { list-style: none; padding: 0; margin: var(--sp-2) 0 0; min-height: 6.2em; }
 .pb-log li { margin: 2px 0; overflow-wrap: anywhere; }
 .pb-outcome { margin: var(--sp-2) 0; }
 .pb-review ol { list-style: none; padding: 0; margin: 0; }
 .pb-step { border-left: 3px solid var(--border); padding: 2px 0 2px 10px; margin: var(--sp-3) 0; }
 .pb-step.pb-hero { border-left-color: var(--accent); }
+.pb-step.pb-bad { border-left-color: var(--bad); }
 .pb-step p { margin: 2px 0; }
 .pb-mix { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .pb-chosen { color: var(--text); font-weight: 600; }
 .pb-tag { display: inline-block; padding: 0 8px; border-radius: var(--r-pill); background: var(--lacquer); color: var(--brand); font-size: var(--fs-sm); }
-@media (max-width: 400px) { .pb-table .card { width: 42px; height: 58px; } }
+/* Phone: seats in one line, and the buttons always on screen (QA T-11a D-1) */
+@media (max-width: 560px) {
+  .pb-table .card { width: 40px; height: 54px; font-size: var(--fs-lg); }
+  .pb-seat { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0; max-width: none; padding: var(--sp-1) var(--sp-2); }
+  .pb-name { align-items: flex-start; }
+  .pb-seat .dr-act { text-align: right; }
+  .pb-middle { margin: var(--sp-2) 0; }
+  .pb-do { position: sticky; bottom: 0; min-height: 140px; padding: 2px 0 var(--sp-2); background: var(--panel); }
+}

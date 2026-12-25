@@ -161,6 +161,14 @@ export function flopCards(file: unknown): number[] {
 
 /** Decodes a shipped flop, its suits renamed by `suits`. Throws when the file is damaged. */
 export function decodeFlop(file: unknown, suits: SuitMap): SolvedFlop {
+  try {
+    return decode(file, suits);
+  } catch {
+    throw damaged();
+  }
+}
+
+function decode(file: unknown, suits: SuitMap): SolvedFlop {
   const flop = flopCards(file).map((c) => mapCard(suits, c));
   const f = file as unknown as FlopFile;
   if (!isNum(f.pot) || !isNum(f.stack) || !Array.isArray(f.hands) || !Array.isArray(f.nodes)) throw damaged();

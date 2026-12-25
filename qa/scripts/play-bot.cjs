@@ -27,6 +27,8 @@ const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv
         const backs = await page.locator('.pb-back').count();
         if (backs !== 2) rec(`${name}: bot cards hidden while playing`, false, String(backs));
         if (SHOTS && asked === 1 && h === 0) await page.screenshot({ path: `${SHOTS}/${name}-play.png`, fullPage: true });
+        const box = await option.last().boundingBox();
+        if (box.y + box.height > height) rec(`${name}: buttons on screen`, false, `${Math.round(box.y + box.height)} > ${height}`);
         asked++;
         const labels = await option.allTextContents();
         const calls = labels.findIndex((l) => /^(Check|Call)/.test(l));

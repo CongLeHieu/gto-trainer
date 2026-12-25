@@ -8,7 +8,7 @@ import { playHand, PlayDeps, PlayView } from '../lib/play/playHand';
 import { addHand, noTotals, parseTotals } from '../lib/play/review';
 import { PLAY_SPOTS, PlaySpot } from '../lib/play/spots';
 import { loadActionEvInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
-import { fetchGridJson, PreflopSolution } from '../lib/preflopService';
+import { fetchGridJson, PreflopGridFileError, PreflopSolution } from '../lib/preflopService';
 import { browserStore } from '../lib/settingsStorage';
 import { moduleStore } from './moduleStore';
 
@@ -26,7 +26,7 @@ function storedConfig(): PlayConfig {
   };
 }
 export const playStore = moduleStore({
-  config: storedConfig(), view: null as PlayView | null, error: '', totals: parseTotals(read(TOTALS_KEY)),
+  config: storedConfig(), view: null as PlayView | null, error: '', dealing: false, totals: parseTotals(read(TOTALS_KEY)),
 });
 
 export const setConfig = (over: Partial<PlayConfig>) => {
@@ -53,7 +53,8 @@ const files = new Map<string, Promise<unknown>>();
 function loadFlop(name: string): Promise<unknown> {
   let p = files.get(name);
   if (!p) {
-    p = fetchGridJson(flopUrl(name));
+    // one more try: a hand in play must not end for a single lost request
+    p = fetchGridJson(flopUrl(name)).catch((e) => { if (e instanceof PreflopGridFileError) throw e; return fetchGridJson(flopUrl(name)); });
     files.set(name, p);
     p.catch(() => files.delete(name));
   }
@@ -64,16 +65,17 @@ function deps(signal: AbortSignal): PlayDeps {
   const live = <T>(p: Promise<T>): Promise<T> => p.then((x) => { signal.throwIfAborted(); return x; });
   return {
     preflop: (game, opener) => live(compute<PreflopSolution>({ kind: 'preflop', game, opener })),
-    flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i)).catch(() => { throw new Error('Không tải được flop: kiểm tra mạng rồi chia lại'); })),
+    flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i)).catch((e) => { throw new Error(e instanceof PreflopGridFileError ? 'Trang đã có bản mới: hãy tải lại trang' : 'Không tải được flop: kiểm tra mạng'); })),
     solve: async (config, limits) => {
       const sol = await live(solvePostflopInWorker({ config, ...limits }, { signal }));
-      return { sol, actionEv: (node, reach) => loadActionEvInWorker(sol.token, node, reach) };
+      return { sol, actionEv: (node, reach) => live(loadActionEvInWorker(sol.token, node, reach)) };
     },
     choose: () => new Promise((ok, fail) => {
+      if (signal.aborted) { fail(signal.reason); return; }
       answer = ok;
       signal.addEventListener('abort', () => fail(signal.reason), { once: true });
     }),
-    show: (view) => { if (!signal.aborted) playStore.set({ view }); },
+    show: (view) => { if (!signal.aborted) playStore.set({ view, dealing: false }); },
   };
 }
 
@@ -85,13 +87,17 @@ export async function dealHand(): Promise<void> {
   const { config } = playStore.get();
   const spot: PlaySpot = PLAY_SPOTS.find((s) => s.id === config.spot)!;
   const opens = config.seat === 'random' ? Math.random() < 0.5 : config.seat === 'opener';
-  playStore.set({ view: null, error: '' });
+  playStore.set({ dealing: true, error: '' }); // the last hand stays on screen until the new one is there
   try {
     const v = await playHand(spot, opens, (Math.random() * 2 ** 32) >>> 0, deps(mine.signal));
+    mine.signal.throwIfAborted();
     const totals = addHand(playStore.get().totals, v);
     playStore.set({ totals });
     browserStore.setItem(TOTALS_KEY, JSON.stringify(totals));
   } catch (e) {
-    if (!mine.signal.aborted) playStore.set({ error: (e as Error).message });
+    if (!mine.signal.aborted) {
+      files.clear(); // a damaged file must not come back
+      playStore.set({ error: (e as Error).message, dealing: false });
+    }
   }
 }

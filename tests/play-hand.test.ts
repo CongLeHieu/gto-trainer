@@ -1,10 +1,11 @@
 // The bot game (T-11a, src/lib/play/playHand.ts): whole hands in Node, with rough live solves.
 import { describe, expect, it } from 'vitest';
-import { parseCards, rng } from '../src/lib/cards';
-import { botChoice, drawIndex, liveRange, nextReach, PlayDecision, playHand, PlayView, potGrade } from '../src/lib/play/playHand';
-import { addHand, botPlay, noTotals, parseTotals } from '../src/lib/play/review';
+import { cardToString, parseCards, rankOf, rng } from '../src/lib/cards';
+import { FLOP_FORMAT, flopCards, sampleFlops } from '../src/lib/play/flopSet';
+import { botChoice, drawFlop, drawIndex, liveRange, nextReach, PlayDecision, playHand, PlayView, potGrade } from '../src/lib/play/playHand';
+import { addHand, botPlay, handText, noTotals, parseTotals } from '../src/lib/play/review';
 import { liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
-import { comboIndex, PostflopSolution } from '../src/lib/postflop/postflop';
+import { comboIndex, mapCard, PostflopSolution } from '../src/lib/postflop/postflop';
 import { nodeDeps } from './playHelpers';
 
 /** Calls or checks; raises first in; bets or raises now and then. */
@@ -69,6 +70,21 @@ describe('playHand', () => {
   });
 });
 
+describe('drawFlop', () => {
+  it('keeps the card removal of the dealt hands: a pair flops a set about 12 % of the time (QA T-11a P-1)', async () => {
+    const rand = rng(3), pair = parseCards('7c7d'), other = parseCards('Ks2h');
+    let sets = 0;
+    const N = 6000;
+    const files = Array.from({ length: 300 }, (_, i) => i).map(((all) => (i: number) => ({ format: FLOP_FORMAT, flop: all[i].map(cardToString).join('') }))(sampleFlops(300)));
+    for (let i = 0; i < N; i++) {
+      const { file, suits } = await drawFlop({ flop: async () => files[Math.floor(rand() * files.length)] }, PLAY_SPOTS[0], 'srp', [...pair, ...other], rand);
+      if (flopCards(file).some((c) => rankOf(mapCard(suits, c)) === rankOf(pair[0]))) sets++;
+    }
+    expect(sets / N).toBeGreaterThan(0.09);
+    expect(sets / N).toBeLessThan(0.15);
+  });
+});
+
 describe('pieces', () => {
   it('draws by weight and skips slivers and options not allowed', () => {
     const rand = rng(1), n = [0, 0, 0];
@@ -118,6 +134,26 @@ describe('pieces', () => {
     expect(botPlay(d('flop', 'bet', 0.7), 0)).toBeNull();
     expect(botPlay(d('flop', 'call', 0.2), 0)).toMatch(/float/);
     expect(botPlay(d('river', 'call', 0.2), 0)).toBeNull();
+  });
+  it('a light call of a 3-bet is the opener calling the 3-bet, not the 3-bettor calling an all-in (QA T-11a P-2)', () => {
+    const d = (kind: 'raise' | 'allin' | 'call', loss: number[] | null = null): PlayDecision => ({ who: 'bot', street: 'preflop', options: [{ label: '', kind: 'fold', adds: 0 }, { label: '', kind, adds: 1 }], chosen: 1, pot: 5, freq: null, loss, grade: null });
+    expect(botPlay([d('raise'), d('raise'), d('call', [0.1, 0])], 2)).toMatch(/3-bet/);
+    expect(botPlay([d('raise'), d('raise'), d('call', [2, 0])], 2)).toBeNull();
+    expect(botPlay([d('raise'), d('raise'), d('allin'), d('call', [0.1, 0])], 3)).toBeNull();
+    expect(botPlay([d('raise'), d('allin'), d('call', [0.1, 0])], 2)).toBeNull();
+  });
+  it('does not grade with a live solve that was cut short (QA T-11a P-4)', async () => {
+    const deps = nodeDeps(policy(1), { iterations: 10 }), solve = deps.solve;
+    deps.solve = async (...a) => { const s = await solve(...a); return { ...s, sol: { ...s.sol, exploitability: 5 } }; };
+    for (const seed of [1, 2, 3, 5]) {
+      const v = await playHand(PLAY_SPOTS[3], false, seed, deps);
+      for (const d of v.log) if (d.who === 'hero' && (d.street === 'turn' || d.street === 'river') && d.options.length > 1) expect([d.grade, d.noGrade]).toEqual([null, 'unstable']);
+    }
+  }, 60_000);
+  it('says which hand wins', () => {
+    expect(handText(parseCards('AhQcQd9s3h5c2d'))).toBe('Pair Q, kicker A');
+    expect(handText(parseCards('9hQcQd9s3h5c2d'))).toBe('Two pair Q và 9');
+    expect(handText(parseCards('JhTcQd9s8h5c2d'))).toBe('Straight tới Q');
   });
   it('adds hands up, and drops damaged totals', async () => {
     const { v } = await play(0, true, 7, () => 0);
