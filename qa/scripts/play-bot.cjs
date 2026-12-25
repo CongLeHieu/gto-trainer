@@ -1,17 +1,19 @@
-// Plays hands against the bot in a headless browser: node qa/scripts/play-bot.cjs [baseUrl] [hands] [screenshotDir]
+// Plays hands against the bot in a headless browser: node qa/scripts/play-bot.cjs [baseUrl] [hands] [screenshotDir] ; the spots take turns over the viewports: SPOTS=btn40,co30
 const { chromium } = require('playwright');
 const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv[3] || 4), SHOTS = process.argv[4];
 (async () => {
   const browser = await chromium.launch();
   let failed = 0;
   const rec = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`); };
-  for (const [name, width, height] of [['desktop', 1280, 900], ['phone', 390, 844]]) {
+  const spots = (process.env.SPOTS || 'btn40').split(',');
+  for (const [k, [name, width, height]] of [['desktop', 1280, 900], ['phone', 390, 844]].entries()) {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(BASE);
     await page.getByRole('button', { name: 'Đấu bot', exact: true }).click();
+    await page.getByLabel('Bàn đấu').selectOption(spots[k % spots.length]);
     await page.getByRole('button', { name: 'Chia bài' }).click();
     const ends = [], waits = [];
     let deepest = 0;

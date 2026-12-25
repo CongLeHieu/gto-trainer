@@ -329,7 +329,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   /** One betting round. Leaves the ranges that reach its end in `ph.reach`. */
   async function playStreet(ph: Phase, street: Street): Promise<{ type: 'fold'; folder: 0 | 1 } | { type: 'showdown' | 'runout' } | { type: 'chance'; leader: 0 | 1 | null }> {
     const { sol } = ph;
-    const whole = [total(ph.reach[0]), total(ph.reach[1])];
+    /** How much of each range takes the line so far on this street (counted also where `nextReach` keeps the range as it was). */
+    const share = [1, 1];
     const hand = [0, 1].map((p) => handIndex(sol, p as 0 | 1, v[seat(p as 0 | 1)].cards));
     let last: 0 | 1 | null = null;
     for (let id = 0; ;) {
@@ -344,7 +345,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
         const inRange = h >= 0 && sol.hands[p][h].weight > LIVE_FLOOR;
         const freq = h >= 0 ? n.actions.map((_, a) => n.strategy[a * nh + h]) : null;
         const pot = v.pot, opponent = ph.reach[1 - p];
-        const thin = total(opponent) < THIN_SHARE * whole[1 - p];
+        const thin = share[1 - p] < THIN_SHARE;
         // asked for while the player thinks; a failure only costs the grade
         const pending = h >= 0 ? ph.loss(id, opponent).catch(() => null) : null;
         const lossHere = async () => {
@@ -366,6 +367,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           const noGrade: NoGrade | undefined = h < 0 ? 'offRange' : !loss || sol.exploitability > MAX_ROUGH ? 'unstable' : thin ? 'thin' : undefined;
           record({ ...seen, chosen: i, freq: inRange ? freq : null, loss, noGrade, grade: noGrade ? null : potGrade(loss![i], pot, inRange ? freq![i] : 0) });
         }
+        const before = total(ph.reach[p]);
+        share[p] *= before > 0 ? ph.reach[p].reduce((s, r, x) => s + r * n.strategy[i * nh + x], 0) / before : 0;
         ph.reach[p] = nextReach(ph.reach[p], (x) => n.strategy[i * nh + x]);
       } else {
         // the model has no bet into the last aggressor: a check without a choice

@@ -151,6 +151,22 @@ describe('pieces', () => {
       for (const d of v.log) if (d.who === 'hero' && (d.street === 'turn' || d.street === 'river') && d.options.length > 1) expect([d.grade, d.noGrade]).toEqual([null, 'unstable']);
     }
   }, 60_000);
+  it('the bot answers a bet the solver never makes with its good actions only', async () => {
+    // SB vs BB 25bb: the player calls, bets the flop and jams the turn, which the solver does 0.1 % of the time
+    const choose = (seed: number) => {
+      const r = rng(seed * 77);
+      return (v: PlayView) => {
+        const c = v.ask!.options.findIndex((o) => o.kind === 'call' || o.kind === 'check');
+        return v.street === 'preflop' ? Math.max(c, 1) : r() < 0.7 ? v.ask!.options.length - 1 : c;
+      };
+    };
+    for (const seed of [37, 73]) {
+      const v = await playHand(PLAY_SPOTS[2], false, seed, nodeDeps(choose(seed)));
+      const last = v.log[v.log.length - 1];
+      expect([last.who, last.street]).toEqual(['bot', 'turn']);
+      expect(last.loss![last.chosen]).toBeLessThan(0.03 * last.pot + 1e-9);
+    }
+  }, 60_000);
   it('says which hand wins', () => {
     expect(handText(parseCards('AhQcQd9s3h5c2d'))).toBe('Pair Q, kicker A');
     expect(handText(parseCards('9hQcQd9s3h5c2d'))).toBe('Two pair Q và 9');
