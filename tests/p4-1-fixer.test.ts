@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { parseCards } from '../src/lib/cards';
 import { HAND_BY_LABEL, parseRange } from '../src/lib/hands';
 import {
-  actionFrequencies, classesToCombos, PostflopConfig, PostflopEngine, PostflopSolution, PostflopSolve, runSolve, solvePostflop, streetStart,
+  actionFrequencies, classesToCombos, PostflopConfig, PostflopEngine, PostflopSolution, PostflopSolve, runSolve, solvePostflop, streetStart, withStreet,
 } from '../src/lib/postflop/postflop';
 import { actionLabel, endNote, fmtExploitability, potLabel } from '../src/lib/postflop/labels';
-import { PRESETS } from '../src/components/PostflopLab';
+import { PRESETS } from '../src/lib/postflop/spot';
 
 const engine = new PostflopEngine(new WebAssembly.Module(readFileSync(new URL('../src/lib/postflop/solver.wasm', import.meta.url))));
 const classes = (labels: string[]) => { const r = new Array(169).fill(0); for (const l of labels) r[HAND_BY_LABEL.get(l)!.index] = 1; return r; };
@@ -22,13 +22,17 @@ const decision = (sol: PostflopSolution, id: number) => sol.nodes[id] as Decisio
 const child = (sol: PostflopSolution, id: number, kind: string) => decision(sol, id).actions.find((a) => a.kind === kind)!;
 
 describe('P4-1 P-1: bet / raise / all-in labels count from the start of the street', () => {
-  const sol = solvePostflop(engine, cfg(), { maxIterations: 1 });
+  const solve = engine.create(cfg());
+  solve.run(1);
+  const turn = solve.result();
   // turn: OOP bets 50 % (6 bb), IP calls -> chance -> first river: OOP to act with x = [6, 6]
-  const bet = child(sol, 0, 'bet');
-  const call = child(sol, bet.child, 'call');
-  const chance = sol.nodes[call.child];
+  const bet = child(turn, 0, 'bet');
+  const call = child(turn, bet.child, 'call');
+  const chance = turn.nodes[call.child];
   if (chance.type !== 'chance') throw new Error('expected a chance node after bet-call');
   const riverRoot = chance.children[0];
+  const sol = withStreet(turn, solve.street(riverRoot));
+  solve.dispose();
   const path = [0, bet.child, call.child, riverRoot];
 
   it('streetStart is [0, 0] on the turn and the chance node x on the river', () => {
@@ -62,16 +66,16 @@ describe('P4-1 T-2 / T-4: end notes and exploitability display', () => {
   it('stack 0: the check into the dealt river says no chips are left, not all-in', () => {
     const sol = solvePostflop(engine, cfg({ stack: 0 }), { maxIterations: 1 });
     const ipNode = child(sol, 0, 'check').child;
-    expect(endNote(sol, child(sol, ipNode, 'check'))).toBe('hết chip, chia nốt river');
+    expect(endNote(sol, child(sol, ipNode, 'check'), 'turn')).toBe('hết chip, chia nốt river');
     expect(fmtExploitability(sol.exploitability)).toBe('0.00');
   });
 
   it('a called turn all-in says all-in; a check into a playable river and a fold say so', () => {
     const sol = solvePostflop(engine, cfg(), { maxIterations: 1 });
     const allin = child(sol, 0, 'allin');
-    expect(endNote(sol, child(sol, allin.child, 'call'))).toBe('all-in, chia nốt river');
-    expect(endNote(sol, child(sol, allin.child, 'fold'))).toBe('kết thúc');
-    expect(endNote(sol, child(sol, child(sol, 0, 'check').child, 'check'))).toBeNull();
+    expect(endNote(sol, child(sol, allin.child, 'call'), 'turn')).toBe('all-in, chia nốt river');
+    expect(endNote(sol, child(sol, allin.child, 'fold'), 'turn')).toBe('kết thúc');
+    expect(endNote(sol, child(sol, child(sol, 0, 'check').child, 'check'), 'turn')).toBeNull();
     expect(fmtExploitability(-1e-12)).toBe('0.00');
     expect(fmtExploitability(0.256)).toBe('0.26');
   });

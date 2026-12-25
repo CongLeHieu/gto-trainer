@@ -1,10 +1,10 @@
-// Postflop solver prototype (Phase 4, docs/POSTFLOP.md): typed wrapper around the Rust/WASM turn + river solver in
+// Postflop solver prototype (Phase 4, docs/POSTFLOP.md): typed wrapper around the Rust/WASM flop + turn + river solver in
 // crates/postflop. Pure (no DOM): the worker (postflopWorker.ts) and the tests load the .wasm bytes and pass the module in.
 // Chip amounts are in bb; player 0 = OOP (acts first), 1 = IP.
 import { classOf, HAND_CLASSES } from '../hands';
 
 export const NUM_COMBOS = 1326;
-const FORMAT_VERSION = 3;
+const FORMAT_VERSION = 4;
 
 /** Index of the two-card combo {a, b} in the canonical 1326 order (a < b, row by row), same as the Rust side. */
 export function comboIndex(a: number, b: number): number {
@@ -22,33 +22,57 @@ export function classesToCombos(range: ArrayLike<number>): Float64Array {
   return w;
 }
 
-export interface PostflopConfig {
+export const STREETS = ['flop', 'turn', 'river'] as const;
+export type Street = (typeof STREETS)[number];
+
+/** Betting options of a street. */
+export interface StreetSizes {
+  /** Bet sizes as fractions of the pot, [OOP, IP]. */
+  betSizes: [number[], number[]];
+  /** Raise sizes as fractions of the pot after calling, [OOP, IP]. */
+  raiseSizes: [number[], number[]];
+  /** Raises allowed after the first bet of a street (0 = bet / call / fold only). */
+  maxRaises: number;
+}
+
+/** The sizes given here apply to every street without an entry in `streets`. */
+export interface PostflopConfig extends StreetSizes {
   /** Pot at the start of the first street solved (bb). */
   pot: number;
   /** Effective stack behind at that point (bb). */
   stack: number;
-  /** Four (turn + river) or five (river only) board cards (cards.ts encoding). */
+  /** Three (flop + turn + river), four (turn + river) or five (river only) board cards (cards.ts encoding). */
   board: number[];
-  /** Bet sizes as fractions of the pot, [OOP, IP] (same on both streets). */
-  betSizes: [number[], number[]];
-  /** Raise sizes as fractions of the pot after calling, [OOP, IP]. */
-  raiseSizes: [number[], number[]];
+  /** Other sizes on some streets. */
+  streets?: Partial<Record<Street, StreetSizes>>;
   /** A bet/raise leaving less than this x (pot after a call) behind becomes all-in. */
   allinThreshold: number;
-  /** Raises allowed after the first bet of a street (0 = bet / call / fold only). */
-  maxRaises: number;
   /** Add an all-in to every bet / raise decision (a size that reaches the stack is all-in anyway). */
   addAllin: boolean;
+  /**
+   * Whether OOP may lead into the previous street's aggressor (default true). IP counts as the aggressor before the
+   * first street solved; after its own bet or a street checked through, OOP can always bet.
+   */
+  donk?: boolean;
   /** 1326 combo weights per player, [OOP, IP]. */
   ranges: [ArrayLike<number>, ArrayLike<number>];
 }
 
+/** Street a board starts on. */
+export const streetOf = (board: ArrayLike<number>): Street => STREETS[board.length - 3];
+
+const BOARD_ERROR = 'Board phải có 3 lá (flop), 4 lá (turn) hoặc 5 lá (river) khác nhau';
+
 export function encodeInput(c: PostflopConfig): Float64Array {
   // shape checks the flat layout cannot express (QA P4-0 T-1 / T-2): a wrong length would shift every later field
-  if (c.board.length !== 4 && c.board.length !== 5) throw new Error('Board phải có 4 lá (turn) hoặc 5 lá (river) khác nhau');
+  if (!streetOf(c.board)) throw new Error(BOARD_ERROR);
   if (c.ranges.some((r) => r.length !== NUM_COMBOS)) throw new Error(`Range phải có đúng ${NUM_COMBOS} trọng số combo`);
-  const v: number[] = [FORMAT_VERSION, c.pot, c.stack, c.allinThreshold, c.maxRaises, c.addAllin ? 1 : 0, c.board.length, ...c.board];
-  for (const p of [0, 1] as const) v.push(c.betSizes[p].length, ...c.betSizes[p], c.raiseSizes[p].length, ...c.raiseSizes[p]);
+  const v: number[] = [FORMAT_VERSION, c.pot, c.stack, c.allinThreshold, c.addAllin ? 1 : 0, c.donk === false ? 0 : 1, c.board.length, ...c.board];
+  for (const street of STREETS) {
+    const { betSizes, raiseSizes, maxRaises } = c.streets?.[street] ?? c;
+    v.push(maxRaises);
+    for (const p of [0, 1] as const) v.push(betSizes[p].length, ...betSizes[p], raiseSizes[p].length, ...raiseSizes[p]);
+  }
   const out = new Float64Array(v.length + 2 * NUM_COMBOS);
   out.set(v);
   out.set(c.ranges[0], v.length);
@@ -61,16 +85,21 @@ export type ActionKind = (typeof ACTION_KINDS)[number];
 
 export interface PostflopHand { cards: [number, number]; weight: number; ev: number; equity: number }
 export interface PostflopAction { kind: ActionKind; to: number; child: number }
-/** `x`: each player's chips put in since the start of the solve (both streets). */
+/** `x`: each player's chips put in since the start of the solve (all streets). */
 export type PostflopNode =
   | {
     type: 'decision'; player: 0 | 1; x: [number, number]; actions: PostflopAction[];
-    /** [action][hand]; null until the node's street is loaded (`streetRoot`, `withStreet`). */
-    strategy: Float64Array | null;
+    /** [action][hand]. */
+    strategy: Float64Array;
   }
   | { type: 'fold'; folder: 0 | 1; x: [number, number] }
   | { type: 'showdown'; x: [number, number] }
-  /** Deals the river: `children[k]` follows river card `cards[k]`. */
+  /** All-in called before the river: the remaining cards are dealt without more play. */
+  | { type: 'runout'; x: [number, number] }
+  /**
+   * Deals the next street's card: `children[k]` follows `cards[k]`. Cards that only differ by a suit symmetry of the
+   * spot share a child; the first of them is the card that child's strategies are written for.
+   */
   | { type: 'chance'; x: [number, number]; cards: number[]; children: number[] };
 
 export interface PostflopSolution {
@@ -79,63 +108,56 @@ export interface PostflopSolution {
   exploitability: number;
   /** Expected chips (start-of-solve basis: the pot belongs to nobody, so ev[0] + ev[1] = pot). */
   ev: [number, number];
+  /** Nodes of the whole tree, loaded or not. */
+  nodeCount: number;
   /** Hands with their weight, EV at the root and equity against the opponent's whole range. */
   hands: [PostflopHand[], PostflopHand[]];
+  /** By node id: only the streets loaded so far (`PostflopSolve.street`, `withStreet`), the others are holes. */
   nodes: PostflopNode[];
 }
 
+/** Header and hands of a solve (`pf_export`); no node is loaded yet. */
 export function decodeExport(v: Float64Array): PostflopSolution {
   if (v[0] !== FORMAT_VERSION) throw new Error('Phiên bản dữ liệu solver không khớp');
-  const nNodes = v[5];
   const nHands = [v[6], v[7]];
   let i = 8;
   const hands: [PostflopHand[], PostflopHand[]] = [[], []];
   for (const p of [0, 1] as const) {
     for (let h = 0; h < nHands[p]; h++, i += 5) hands[p].push({ cards: [v[i], v[i + 1]], weight: v[i + 2], ev: v[i + 3], equity: v[i + 4] });
   }
-  const nodes: PostflopNode[] = [];
-  for (let n = 0; n < nNodes; n++) {
-    const type = v[i], who = v[i + 1], x: [number, number] = [v[i + 2], v[i + 3]], nc = v[i + 4];
-    i += 5;
-    if (type === 3) {
-      const cards: number[] = [], children: number[] = [];
-      for (let k = 0; k < nc; k++, i += 3) cards.push(v[i]), children.push(v[i + 1]);
-      nodes.push({ type: 'chance', x, cards, children });
-      continue;
-    }
-    const actions: PostflopAction[] = [];
-    for (let a = 0; a < nc; a++, i += 3) actions.push({ kind: ACTION_KINDS[v[i]], to: v[i + 1], child: v[i + 2] });
-    if (type === 0) nodes.push({ type: 'decision', player: who as 0 | 1, x, actions, strategy: null });
-    else if (type === 1) nodes.push({ type: 'fold', folder: who as 0 | 1, x });
-    else nodes.push({ type: 'showdown', x });
-  }
   if (i !== v.length) throw new Error('Dữ liệu solver bị lệch');
-  return { iterations: v[1], exploitability: v[2], ev: [v[3], v[4]], hands, nodes };
+  return { iterations: v[1], exploitability: v[2], ev: [v[3], v[4]], nodeCount: v[5], hands, nodes: [] };
 }
 
-/** Average strategies of one street, by decision node id (`pf_export_street`). */
-export type StreetStrategies = Map<number, Float64Array>;
+/** The nodes of one street with their average strategies, by node id (`pf_export_street`). */
+export type StreetNodes = Map<number, PostflopNode>;
 
-export function decodeStreet(v: Float64Array): StreetStrategies {
+/** `nHands`: hands of each player, the length of a strategy row. */
+export function decodeStreet(v: Float64Array, nHands: [number, number]): StreetNodes {
   if (v[0] !== FORMAT_VERSION) throw new Error('Phiên bản dữ liệu solver không khớp');
-  const out: StreetStrategies = new Map();
+  const out: StreetNodes = new Map();
   let i = 2;
   for (let k = 0; k < v[1]; k++) {
-    const len = v[i + 1];
-    out.set(v[i], v.slice(i + 2, i + 2 + len));
-    i += 2 + len;
+    const id = v[i], type = v[i + 1], who = v[i + 2] as 0 | 1, x: [number, number] = [v[i + 3], v[i + 4]], nc = v[i + 5];
+    i += 6;
+    const edges = Array.from({ length: nc }, (_, a) => [v[i + 3 * a], v[i + 3 * a + 1], v[i + 3 * a + 2]] as const);
+    i += 3 * nc;
+    if (type === 0) {
+      const len = nc * nHands[who];
+      out.set(id, { type: 'decision', player: who, x, actions: edges.map(([kind, to, child]) => ({ kind: ACTION_KINDS[kind], to, child })), strategy: v.slice(i, i + len) });
+      i += len;
+    } else if (type === 3) out.set(id, { type: 'chance', x, cards: edges.map((e) => e[0]), children: edges.map((e) => e[1]) });
+    else if (type === 1) out.set(id, { type: 'fold', folder: who, x });
+    else out.set(id, { type: type === 4 ? 'runout' : 'showdown', x });
   }
   if (i !== v.length) throw new Error('Dữ liệu solver bị lệch');
   return out;
 }
 
-/** A copy of `sol` whose decision nodes in `street` carry their strategies (the other nodes are shared). */
-export function withStreet<S extends PostflopSolution>(sol: S, street: StreetStrategies): S {
+/** A copy of `sol` with the nodes of `street` loaded (the other nodes are shared). */
+export function withStreet<S extends PostflopSolution>(sol: S, street: StreetNodes): S {
   const nodes = sol.nodes.slice();
-  for (const [id, strategy] of street) {
-    const n = nodes[id];
-    if (n?.type === 'decision') nodes[id] = { ...n, strategy };
-  }
+  for (const [id, n] of street) nodes[id] = n;
   return { ...sol, nodes };
 }
 
@@ -148,7 +170,8 @@ interface Exports {
   /** Why the last pf_new returned 0: a GameError code (crates/postflop/src/game.rs), see NEW_ERRORS. */
   pf_last_error(): number;
   pf_destroy(h: number): void;
-  pf_run(h: number, iterations: number): void;
+  /** 0, or a GameError code. */
+  pf_run(h: number, iterations: number): number;
   pf_exploitability(h: number): number;
   pf_buffer_len(h: number): number;
   pf_export(h: number): number;
@@ -157,13 +180,14 @@ interface Exports {
   pf_eval7(c0: number, c1: number, c2: number, c3: number, c4: number, c5: number, c6: number): number;
 }
 
-/** Messages for the GameError codes of pf_last_error (crates/postflop/src/game.rs). */
+/** Messages for the GameError codes of pf_last_error and pf_run (crates/postflop/src/game.rs). */
 const NEW_ERRORS: Record<number, string> = {
   1: 'Dữ liệu gửi cho solver bị lỗi',
   2: 'Pot, stack, size cược hoặc số lần raise không hợp lệ',
-  3: 'Board phải có 4 lá (turn) hoặc 5 lá (river) khác nhau',
+  3: BOARD_ERROR,
   4: 'Range trống (sau khi bỏ combo trùng board) hoặc hai range không thể cùng tồn tại',
   5: 'Cây quá lớn: bớt size cược hoặc số lần raise',
+  6: 'Không đủ bộ nhớ để giải: bớt size cược, số lần raise hoặc thu hẹp range',
 };
 
 /** One loaded WASM instance. Each solve owns a native handle: always `dispose()` it. */
@@ -173,6 +197,11 @@ export class PostflopEngine {
     this.x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
   }
 
+  /** Linear memory held by this instance; it never shrinks, even after `dispose()`. */
+  memoryBytes(): number {
+    return this.x.memory.buffer.byteLength;
+  }
+
   eval7(cards: number[]): number {
     const [a, b, c, d, e, f, g] = cards;
     return this.x.pf_eval7(a, b, c, d, e, f, g);
@@ -180,11 +209,12 @@ export class PostflopEngine {
 
   create(config: PostflopConfig): PostflopSolve {
     const input = encodeInput(config);
-    const ptr = this.x.pf_alloc(input.length);
-    new Float64Array(this.x.memory.buffer, ptr, input.length).set(input);
+    // wasm pointers are signed on the JS side: >>> 0 keeps addresses above 2 GiB right (QA P4-2 R-3)
+    const ptr = this.x.pf_alloc(input.length) >>> 0;
     let h: number;
     try {
-      h = this.x.pf_new(ptr, input.length);
+      new Float64Array(this.x.memory.buffer, ptr, input.length).set(input);
+      h = this.x.pf_new(ptr, input.length) >>> 0;
     } finally {
       this.x.pf_free(ptr, input.length);
     }
@@ -196,6 +226,7 @@ export class PostflopEngine {
 
 export class PostflopSolve {
   private h: number;
+  private nHands: [number, number] = [0, 0];
   constructor(private readonly x: Exports, h: number) {
     this.h = h;
   }
@@ -205,30 +236,32 @@ export class PostflopSolve {
   }
   run(iterations: number): void {
     // u32 on the wasm side: -1 would mean 4 billion iterations (QA P4-0 T-3)
-    this.x.pf_run(this.live(), Math.max(0, Math.floor(iterations)));
+    const err = this.x.pf_run(this.live(), Math.max(0, Math.floor(iterations)));
+    if (err) throw new Error(NEW_ERRORS[err] ?? 'Solver dừng vì lỗi');
   }
   exploitability(): number {
     return this.x.pf_exploitability(this.live());
   }
-  /** Regret / strategy entries of the tree: solving time grows with it (about 30 ns per entry and iteration). */
+  /** Regret / strategy entries of the tree: solving time grows with it (about 10 ns per entry and iteration). */
   entries(): number {
     return this.x.pf_buffer_len(this.live());
   }
   private exported(ptr: number): Float64Array {
-    return new Float64Array(this.x.memory.buffer, ptr, this.x.pf_export_len(this.h)).slice();
+    return new Float64Array(this.x.memory.buffer, ptr >>> 0, this.x.pf_export_len(this.h)).slice();
   }
-  /** The tree with the first street's strategies (the street of the root). */
+  /** The solution with the first street loaded (the street of the root). */
   result(): PostflopSolution {
     const h = this.live();
     const sol = decodeExport(this.exported(this.x.pf_export(h)));
+    this.nHands = [sol.hands[0].length, sol.hands[1].length];
     return withStreet(sol, this.street(0));
   }
-  /** Strategies of the street that starts at node `root` (0, or a child of a chance node). */
-  street(root: number): StreetStrategies {
+  /** Nodes and strategies of the street that starts at node `root` (0, or a child of a chance node). After `result()`. */
+  street(root: number): StreetNodes {
     const h = this.live();
     const v = this.exported(this.x.pf_export_street(h, Math.max(0, Math.floor(root))));
     if (!v.length) throw new Error('Không có nút này trong cây');
-    return decodeStreet(v);
+    return decodeStreet(v, this.nHands);
   }
   dispose(): void {
     if (this.h) this.x.pf_destroy(this.h);
@@ -287,19 +320,21 @@ export function solvePostflop(engine: PostflopEngine, config: PostflopConfig, op
   }
 }
 
-function loaded(n: PostflopNode & { type: 'decision' }): Float64Array {
-  if (!n.strategy) throw new Error('Chưa tải chiến lược của street này');
-  return n.strategy;
+/** Node `id` of the solution; throws when its street is not loaded. */
+export function nodeAt(sol: PostflopSolution, id: number): PostflopNode {
+  const n = sol.nodes[id];
+  if (!n) throw new Error('Chưa tải chiến lược của street này');
+  return n;
 }
 
 /**
  * Range reaching the last node of `path` (node ids from the root) for each player: root weights times the strategy of
- * every action on the path; below a chance node, hands holding the river card dealt are removed.
+ * every action on the path; below a chance node, hands holding the card dealt are removed.
  */
 export function reachAlong(sol: PostflopSolution, path: number[]): [Float64Array, Float64Array] {
   const reach: [Float64Array, Float64Array] = [Float64Array.from(sol.hands[0], (h) => h.weight), Float64Array.from(sol.hands[1], (h) => h.weight)];
   for (let k = 0; k + 1 < path.length; k++) {
-    const n = sol.nodes[path[k]];
+    const n = nodeAt(sol, path[k]);
     if (n.type === 'chance') {
       const j = n.children.indexOf(path[k + 1]);
       if (j < 0) throw new Error('Đường đi không hợp lệ');
@@ -310,7 +345,7 @@ export function reachAlong(sol: PostflopSolution, path: number[]): [Float64Array
     if (n.type !== 'decision') break;
     const a = n.actions.findIndex((x) => x.child === path[k + 1]);
     if (a < 0) throw new Error('Đường đi không hợp lệ');
-    const strategy = loaded(n);
+    const strategy = n.strategy;
     const r = reach[n.player], nh = r.length;
     for (let h = 0; h < nh; h++) r[h] *= strategy[a * nh + h];
   }
@@ -323,17 +358,17 @@ export function reachAlong(sol: PostflopSolution, path: number[]): [Float64Array
  */
 export function streetStart(sol: PostflopSolution, path: number[]): [number, number] {
   for (let k = path.length - 2; k >= 0; k--) {
-    const n = sol.nodes[path[k]];
+    const n = nodeAt(sol, path[k]);
     if (n.type === 'chance') return n.x;
   }
   return [0, 0];
 }
 
-/** River cards dealt along `path` (at most one: the solver plays turn + river). */
-export function riverCardsAlong(sol: PostflopSolution, path: number[]): number[] {
+/** Cards dealt along `path` (turn, river), in order. */
+export function cardsAlong(sol: PostflopSolution, path: number[]): number[] {
   const out: number[] = [];
   for (let k = 0; k + 1 < path.length; k++) {
-    const n = sol.nodes[path[k]];
+    const n = nodeAt(sol, path[k]);
     if (n.type === 'chance') out.push(n.cards[n.children.indexOf(path[k + 1])]);
   }
   return out;
@@ -341,9 +376,9 @@ export function riverCardsAlong(sol: PostflopSolution, path: number[]): number[]
 
 /** Strategy at a decision node aggregated over the acting player's reach: overall action frequencies. */
 export function actionFrequencies(sol: PostflopSolution, node: number, reach: Float64Array): number[] {
-  const n = sol.nodes[node];
+  const n = nodeAt(sol, node);
   if (n.type !== 'decision') return [];
-  const strategy = loaded(n);
+  const strategy = n.strategy;
   const nh = reach.length;
   const total = reach.reduce((s, x) => s + x, 0);
   return n.actions.map((_, a) => {
@@ -364,9 +399,9 @@ export interface ClassMix {
 
 /** Per 169-class action mix of the acting player at a decision node (hands.ts grid order). */
 export function classMix(sol: PostflopSolution, node: number, reach: Float64Array): ClassMix[] {
-  const n = sol.nodes[node];
+  const n = nodeAt(sol, node);
   if (n.type !== 'decision') return [];
-  const strategy = loaded(n);
+  const strategy = n.strategy;
   const hands = sol.hands[n.player], nh = hands.length, na = n.actions.length;
   const out: ClassMix[] = HAND_CLASSES.map(() => ({ weight: 0, freqs: new Array(na).fill(0), ev: 0 }));
   for (let h = 0; h < nh; h++) {

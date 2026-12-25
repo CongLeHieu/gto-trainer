@@ -18,9 +18,9 @@ const cfg = (over: Partial<PostflopConfig> = {}): PostflopConfig => ({
 });
 
 describe('postflop wrapper fixes (QA P4-0 T-1..T-3)', () => {
-  it('T-1: a board with 3 or 6 cards reports the board message, not the generic input error', () => {
-    for (const board of ['2c 7d 9h', '2c 7d 9h Ks 3c 4c']) {
-      expect(() => engine.create(cfg({ board: parseCards(board) }))).toThrow('Board phải có 4 lá (turn) hoặc 5 lá (river) khác nhau');
+  it('T-1: a board with 2 or 6 cards reports the board message, not the generic input error', () => {
+    for (const board of ['2c 7d', '2c 7d 9h Ks 3c 4c']) {
+      expect(() => engine.create(cfg({ board: parseCards(board) }))).toThrow('Board phải có 3 lá (flop), 4 lá (turn) hoặc 5 lá (river) khác nhau');
     }
   });
 

@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { PostflopEngine, PostflopConfig, classesToCombos, solvePostflop } from '../src/lib/postflop/postflop';
 import { parseRange } from '../src/lib/hands';
 import { parseCards } from '../src/lib/cards';
+import { PRESETS, SOLVE_LIMITS, spotConfig } from '../src/lib/postflop/spot';
 import { record, flush } from './harness';
 
 // PF_WASM=<path> benchmarks another build (e.g. a prototype); PF_ONLY=<substring> runs only matching ids (e.g. 'river.',
@@ -25,13 +26,16 @@ const WIDE: [string, string] = [
   '22-QQ, A2s-AQs, K2s-KQs, Q2s+, J4s+, T6s+, 95s+, 85s+, 74s+, 63s+, 53s+, 43s, A2o-AQo, K5o-KQo, Q8o+, J8o+, T8o+, 97o+, 86o+, 76o, 65o',
   '22-AA, A2s-AKs, K2s-KQs, Q5s+, J7s+, T7s+, 96s+, 86s+, 75s+, 64s+, 54s, A2o-AKo, K8o-KQo, Q9o+, J9o+, T9o, 98o, 87o',
 ];
-// the lab's turn sample since QA P4-1 P-2 (PostflopLab.tsx PRESETS.turn): BB check-call vs BTN c-bet ranges, turn 7c
+// the lab's turn sample since QA P4-1 P-2 (spot.ts PRESETS.turn): BB check-call vs BTN c-bet ranges, turn 7c
 const LAB: [string, string] = [
   'KQs, KJs, KTs, K9s, KQo, KJo, K7s-K3s, A8s, Q8s, J8s, T8s, 98s, 87s, 86s, A5s, 65s, TT, 99, 77, 66, 55, 22, 76s, 64s, 43s, A4s',
   'AA, KK, QQ, JJ, AKs, AKo, KQs, KJs, KTs, K9s, KQo, 88, 55, A8s, 76s, 64s, 43s, 97s, QJs, QTs, JTs, J9s, T9s, A4s-A2s, AQo',
 ];
 const LAB_TURN = parseCards('Ks 8h 5d 7c');
 const SIZES: Record<number, number[]> = { 1: [0.75], 2: [0.33, 0.75], 3: [0.33, 0.75, 1.5] };
+
+// P4-2: the lab's flop sample (spot.ts PRESETS.flop) and the same spot with narrow ranges on a two-tone flop
+const FLOP_NARROW = { ...PRESETS.flop, board: 'Ks 8s 5d', oop: '88, KTs, QJs, JTs, 98s, 76s, KJo, A5s', ip: 'AA, AKs, AQs, KQs, QQ, T9s, 65s' };
 
 function config(r: [string, string], nSizes: number, maxRaises: number, stack: number, board = BOARD, lab = false): PostflopConfig {
   return {
@@ -44,7 +48,7 @@ function config(r: [string, string], nSizes: number, maxRaises: number, stack: n
 
 // grid at SPR 5 (pot 12, stack 60: a 40-60bb MTT single-raised pot on the river; at the lab default SPR 1.5 most sizes
 // and every raise collapse to all-in, so the trees stay tiny); plus the lab default spot and an SPR 10 stress case
-const spots: { id: string; r: [string, string]; s: number; m: number; stack: number; turn?: boolean; lab?: boolean }[] = [
+const spots: { id: string; r: [string, string]; s: number; m: number; stack: number; turn?: boolean; lab?: boolean; flop?: PostflopConfig }[] = [
   { id: 'labDefault', r: NARROW, s: 2, m: 2, stack: 18 },
 ];
 for (const [name, r] of [['narrow', NARROW], ['wide', WIDE]] as const)
@@ -54,40 +58,41 @@ spots.push({ id: 'wide.s3.r3.spr10', r: WIDE, s: 3, m: 3, stack: 120 });
 // turn sample (SPR 2.5), stack 60 = SPR 5
 for (const [name, r] of [['narrow', NARROW], ['wide', WIDE]] as const)
   for (const s of [1, 2]) for (const stack of [30, 60]) spots.push({ id: `${name}.s${s}.r1.st${stack}`, r, s, m: 1, stack, turn: true });
-// P4-1 perf: the lab's turn sample exactly (PostflopLab.tsx PRESETS.turn: board Ks8h5d7c, OOP bets 33, IP 50 / 100,
+// P4-1 perf: the lab's turn sample exactly (spot.ts PRESETS.turn: board Ks8h5d7c, OOP bets 33, IP 50 / 100,
 // raise 100, 1 raise, stack 30, LAB ranges)
 spots.push({ id: 'labDefault', r: LAB, s: 0, m: 1, stack: 30, turn: true, lab: true });
+spots.push({ id: 'narrow', r: NARROW, s: 0, m: 0, stack: 0, flop: spotConfig(FLOP_NARROW) });
+spots.push({ id: 'labDefault', r: NARROW, s: 0, m: 0, stack: 0, flop: spotConfig(PRESETS.flop) });
 
 const rows: string[] = [];
 for (const sp of spots) {
-  if (only && !`${sp.turn ? 'turn' : 'river'}.${sp.id}`.includes(only)) continue;
+  if (only && !`${sp.flop ? 'flop' : sp.turn ? 'turn' : 'river'}.${sp.id}`.includes(only)) continue;
   const eng = new PostflopEngine(mod);
-  const mem0 = (eng as unknown as { x: { memory: WebAssembly.Memory } }).x.memory.buffer.byteLength;
-  const cfg = config(sp.r, sp.s, sp.m, sp.stack, sp.lab && sp.turn ? LAB_TURN : sp.turn ? TURN : BOARD, sp.lab);
-  const street = sp.turn ? 'turn' : 'river';
+  const mem0 = eng.memoryBytes();
+  const cfg = sp.flop ?? config(sp.r, sp.s, sp.m, sp.stack, sp.lab && sp.turn ? LAB_TURN : sp.turn ? TURN : BOARD, sp.lab);
+  const street = sp.flop ? 'flop' : sp.turn ? 'turn' : 'river';
+  const { target, step } = SOLVE_LIMITS[street];
   let ms = 0, sol;
   try {
     const t = performance.now();
-    sol = solvePostflop(eng, cfg, { maxIterations: 2000, targetExploitability: sp.turn ? 0.3 : 0.1, step: 25 });
+    sol = solvePostflop(eng, cfg, { maxIterations: 2000, targetExploitability: target, step });
     ms = performance.now() - t;
   } catch (e) {
     rows.push(`${sp.id}: ${(e as Error).message}`);
     continue;
   }
-  const mem = (eng as unknown as { x: { memory: WebAssembly.Memory } }).x.memory.buffer.byteLength / 2 ** 20;
+  const mem = eng.memoryBytes() / 2 ** 20;
   const nh = [sol.hands[0].length, sol.hands[1].length];
-  const dec = sol.nodes.filter((n) => n.type === 'decision');
-  // every decision node is counted (the river ones too, although their strategies are not exported with the tree)
-  const entries = dec.reduce((s, n) => s + (n.type === 'decision' ? n.actions.length * nh[n.player] : 0), 0);
-  // pure CFR cost (no exploitability checks): 50 iterations on a fresh handle
+  // pure CFR cost (no exploitability checks): on a fresh handle
   const h = eng.create(cfg);
-  const t1 = performance.now(); h.run(50); const cfrMs = (performance.now() - t1) / 50;
+  const entries = h.entries();
+  const t1 = performance.now(); h.run(sp.flop ? 5 : 50); const cfrMs = (performance.now() - t1) / (sp.flop ? 5 : 50);
   const t2 = performance.now(); h.exploitability(); const brMs = performance.now() - t2;
   h.dispose();
-  const line = `${street}.${sp.id}: hands ${nh.join('/')} nodes ${sol.nodes.length} (dec ${dec.length}) entries ${entries} | ${sol.iterations} it, expl ${sol.exploitability.toFixed(3)}% | ${ms.toFixed(0)} ms | cfr ${cfrMs.toFixed(2)} ms/it, BR ${brMs.toFixed(2)} ms | wasm mem ${mem.toFixed(1)} MB (start ${(mem0 / 2 ** 20).toFixed(1)})`;
+  const line = `${street}.${sp.id}: hands ${nh.join('/')} nodes ${sol.nodeCount} entries ${entries} | ${sol.iterations} it, expl ${sol.exploitability.toFixed(3)}% | ${ms.toFixed(0)} ms | cfr ${cfrMs.toFixed(2)} ms/it, BR ${brMs.toFixed(2)} ms | wasm mem ${mem.toFixed(1)} MB (start ${(mem0 / 2 ** 20).toFixed(1)})`;
   rows.push(line);
   console.log(line);
-  record({ id: `postflop.${street}.${sp.id}`, value: ms, unit: 'ms', better: 'lower', note: `${sol.iterations} it to ${sol.exploitability.toFixed(3)}% pot; ${sol.nodes.length} nodes, ${entries} entries; cfr ${cfrMs.toFixed(2)} ms/it` });
+  record({ id: `postflop.${street}.${sp.id}`, value: ms, unit: 'ms', better: 'lower', note: `${sol.iterations} it to ${sol.exploitability.toFixed(3)}% pot; ${sol.nodeCount} nodes, ${entries} entries; cfr ${cfrMs.toFixed(2)} ms/it` });
   record({ id: `postflop.${street}.${sp.id}.wasmMemory`, value: mem, unit: 'MB', better: 'lower', note: 'WASM linear memory after solve + export (fresh instance)' });
 }
 flush(new URL(only || process.env.PF_WASM ? './results/postflop.partial.json' : './results/postflop.json', import.meta.url).pathname);

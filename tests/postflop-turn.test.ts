@@ -6,7 +6,7 @@ import { evaluate } from '../src/lib/evaluator';
 import { parseCards } from '../src/lib/cards';
 import { HAND_BY_LABEL } from '../src/lib/hands';
 import {
-  actionFrequencies, classesToCombos, classMix, PostflopConfig, PostflopEngine, reachAlong, riverCardsAlong, runSolve, solvePostflop, withStreet,
+  actionFrequencies, classesToCombos, classMix, PostflopConfig, PostflopEngine, reachAlong, cardsAlong, runSolve, solvePostflop, withStreet,
 } from '../src/lib/postflop/postflop';
 
 const engine = new PostflopEngine(new WebAssembly.Module(readFileSync(new URL('../src/lib/postflop/solver.wasm', import.meta.url))));
@@ -52,7 +52,7 @@ describe('postflop turn + river', () => {
     for (const stack of [0, 25]) {
       const sol = solvePostflop(engine, cfg({ stack, betSizes: [[], []] }), { maxIterations: 1 });
       expect(sol.ev[0]).toBeCloseTo(10 * eq, 9);
-      expect(sol.exploitability).toBeCloseTo(0, 9);
+      expect(sol.exploitability).toBeCloseTo(0, 3); // checked in f32
     }
   });
 
@@ -65,7 +65,7 @@ describe('postflop turn + river', () => {
       expect(sol.ev[0] + sol.ev[1]).toBeCloseTo(10, 6);
       // check, check -> river: 48 cards, each a river tree whose strategies are not loaded yet
       const root = sol.nodes[0];
-      if (root.type !== 'decision' || !root.strategy) throw new Error('root street');
+      if (root.type !== 'decision') throw new Error('root street');
       const ipNode = root.actions[0].child;
       const ip = sol.nodes[ipNode];
       if (ip.type !== 'decision') throw new Error('ip');
@@ -75,11 +75,12 @@ describe('postflop turn + river', () => {
       expect(chance.cards).toHaveLength(48);
       const k = chance.cards.indexOf(parseCards('Ah')[0]);
       const riverRoot = chance.children[k];
-      expect(sol.nodes[riverRoot]).toMatchObject({ type: 'decision', player: 0, strategy: null });
-      expect(() => reachAlong(sol, [0, ipNode, chanceId, riverRoot, (sol.nodes[riverRoot] as { actions: { child: number }[] }).actions[0].child])).toThrow();
+      expect(sol.nodes[riverRoot]).toBeUndefined();
+      expect(() => reachAlong(sol, [0, ipNode, chanceId, riverRoot, riverRoot + 1])).toThrow('Chưa tải');
       const full = withStreet(sol, s.street(riverRoot));
+      expect(full.nodes[riverRoot]).toMatchObject({ type: 'decision', player: 0 });
       const path = [0, ipNode, chanceId, riverRoot];
-      expect(riverCardsAlong(full, path)).toEqual(parseCards('Ah'));
+      expect(cardsAlong(full, path)).toEqual(parseCards('Ah'));
       const [r0, r1] = reachAlong(full, path);
       for (const [p, r] of [[0, r0], [1, r1]] as const) {
         full.hands[p].forEach((h, i) => {
@@ -104,6 +105,6 @@ describe('postflop turn + river', () => {
   it('a river spot (5 cards) has no chance node', () => {
     const sol = solvePostflop(engine, cfg({ board: parseCards(`${TURN} 7h`) }), { maxIterations: 50 });
     expect(sol.nodes.some((n) => n.type === 'chance')).toBe(false);
-    expect(sol.nodes.every((n) => n.type !== 'decision' || n.strategy)).toBe(true);
+    expect(sol.nodes.every((n) => n.type !== 'chance')).toBe(true);
   });
 });

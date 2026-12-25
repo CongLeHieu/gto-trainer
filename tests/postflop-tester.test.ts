@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCards } from '../src/lib/cards';
 import { HAND_BY_LABEL } from '../src/lib/hands';
 import {
-  classesToCombos, comboIndex, decodeExport, NUM_COMBOS, PostflopEngine, PostflopConfig, PostflopSolution, solvePostflop, withStreet,
+  classesToCombos, comboIndex, ACTION_KINDS, decodeExport, decodeStreet, NUM_COMBOS, PostflopEngine, PostflopConfig, PostflopSolution, solvePostflop, withStreet,
 } from '../src/lib/postflop/postflop';
 
 const engine = new PostflopEngine(new WebAssembly.Module(readFileSync(new URL('../src/lib/postflop/solver.wasm', import.meta.url))));
@@ -77,7 +77,6 @@ describe('postflop tree edges', () => {
     const s = solvePostflop(engine, cfg({ stack: 50, betSizes: [[0.33, 0.75], [0.5]], raiseSizes: [[0.6], [1]], maxRaises: 2, allinThreshold: 0.05 }), { maxIterations: 100 });
     for (const n of decisions(s)) {
       if (n.type !== 'decision') continue;
-      if (!n.strategy) throw new Error('river spot: every strategy is loaded');
       const nh = s.hands[n.player].length;
       expect(n.strategy.length).toBe(nh * n.actions.length);
       for (const a of n.actions) expect(a.child).toBeGreaterThan(0), expect(a.child).toBeLessThan(s.nodes.length);
@@ -155,7 +154,7 @@ describe('postflop validation messages', () => {
   const M = {
     input: 'Dữ liệu gửi cho solver bị lỗi',
     settings: 'Pot, stack, size cược hoặc số lần raise không hợp lệ',
-    board: 'Board phải có 4 lá (turn) hoặc 5 lá (river) khác nhau',
+    board: 'Board phải có 3 lá (flop), 4 lá (turn) hoặc 5 lá (river) khác nhau',
   };
   it.each([
     ['pot 0', { pot: 0 }, M.settings],
@@ -208,20 +207,20 @@ describe('postflop export decoding', () => {
 
   it('re-encoding a decoded solution in export layout decodes to the same object; tampered buffers are rejected', () => {
     const sol = solvePostflop(engine, cfg({ stack: 30, raiseSizes: [[1], [1]], maxRaises: 1 }), { maxIterations: 50 });
-    const v: number[] = [3, sol.iterations, sol.exploitability, sol.ev[0], sol.ev[1], sol.nodes.length, sol.hands[0].length, sol.hands[1].length];
+    const v: number[] = [4, sol.iterations, sol.exploitability, sol.ev[0], sol.ev[1], sol.nodeCount, sol.hands[0].length, sol.hands[1].length];
     for (const p of [0, 1] as const) for (const h of sol.hands[p]) v.push(h.cards[0], h.cards[1], h.weight, h.ev, h.equity);
-    const kinds = ['fold', 'check', 'call', 'bet', 'raise', 'allin'];
-    for (const n of sol.nodes) {
-      if (n.type === 'decision') {
-        v.push(0, n.player, n.x[0], n.x[1], n.actions.length);
-        for (const a of n.actions) v.push(kinds.indexOf(a.kind), a.to, a.child);
-      } else if (n.type === 'fold') v.push(1, n.folder, n.x[0], n.x[1], 0);
-      else v.push(2, -1, n.x[0], n.x[1], 0);
-    }
-    const buf = Float64Array.from(v);
-    // the tree export carries no strategies (one street at a time): the root street's are added back
-    const street = new Map(sol.nodes.flatMap((n, id) => (n.type === 'decision' && n.strategy ? [[id, n.strategy] as const] : [])));
-    expect(withStreet(decodeExport(buf), street)).toEqual(sol);
+    const street = [4, sol.nodes.length];
+    sol.nodes.forEach((n, id) => {
+      street.push(id, ['decision', 'fold', 'showdown'].indexOf(n.type), n.type === 'decision' ? n.player : n.type === 'fold' ? n.folder : -1, n.x[0], n.x[1]);
+      if (n.type !== 'decision') return void street.push(0);
+      street.push(n.actions.length);
+      for (const a of n.actions) street.push(ACTION_KINDS.indexOf(a.kind), a.to, a.child);
+      street.push(...n.strategy);
+    });
+    const buf = Float64Array.from(v), nHands: [number, number] = [sol.hands[0].length, sol.hands[1].length];
+    expect(sol.nodeCount).toBe(sol.nodes.length); // a river game is one street
+    expect(withStreet(decodeExport(buf), decodeStreet(Float64Array.from(street), nHands))).toEqual(sol);
+    expect(() => decodeStreet(Float64Array.from([...street, 0]), nHands)).toThrow('Dữ liệu solver bị lệch');
     expect(() => decodeExport(Float64Array.from([...v, 0]))).toThrow('Dữ liệu solver bị lệch');
     expect(() => decodeExport(buf.slice(0, -1))).toThrow('Dữ liệu solver bị lệch');
     const wrongVersion = buf.slice();

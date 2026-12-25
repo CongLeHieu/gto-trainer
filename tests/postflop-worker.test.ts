@@ -35,7 +35,7 @@ async function spawnWorker() {
   };
 }
 const firstRiverRoot = (sol: any) => {
-  const chance = sol.nodes.findIndex((n: any) => n.type === 'chance' && sol.nodes[n.children[0]].type === 'decision');
+  const chance = sol.nodes.findIndex((n: any) => n?.type === 'chance');
   return sol.nodes[chance].children[0];
 };
 

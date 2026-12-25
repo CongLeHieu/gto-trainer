@@ -1,7 +1,7 @@
 // Promise bridge to the postflop worker (postflopWorker.ts). The worker is created on first use and kept for the page.
 import { createWorkerClient, RequestOptions, WorkerClient } from '../workerClient';
 import type { PostflopRequest, PostflopResponse, SolveResponse } from './postflopWorker';
-import type { StreetStrategies } from './postflop';
+import type { StreetNodes } from './postflop';
 
 let client: WorkerClient<PostflopRequest, PostflopResponse> | null = null;
 
@@ -18,6 +18,6 @@ export function solvePostflopInWorker(req: Omit<Extract<PostflopRequest, { kind:
 }
 
 /** Strategies of one street of the worker's last solve (`token` from its SolveResponse). */
-export function loadStreetInWorker(token: number, root: number): Promise<StreetStrategies> {
-  return getClient().request<StreetStrategies>({ kind: 'street', token, root });
+export function loadStreetInWorker(token: number, root: number): Promise<StreetNodes> {
+  return getClient().request<StreetNodes>({ kind: 'street', token, root });
 }

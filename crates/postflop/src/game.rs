@@ -1,12 +1,16 @@
-//! Heads-up turn + river game: config, betting tree and the two players' hand lists.
+//! Heads-up flop + turn + river game: config, betting tree and the two players' hand lists.
 //!
 //! Player 0 = OOP (acts first on every street), player 1 = IP. Chip amounts are in bb. `pot` is the pot at the start
-//! of the first street solved (the turn for a 4-card board, the river for a 5-card board) and `stack` the effective
-//! stack behind at that point; `x[p]` is what player p has put in since then, over both streets.
+//! of the first street solved (flop, turn or river for a board of 3, 4 or 5 cards) and `stack` the effective stack
+//! behind at that point; `x[p]` is what player p has put in since then, over all streets.
 //!
-//! A 4-card board ends the turn betting in a chance node that deals each of the 48 unseen river cards, each followed
-//! by its own river betting tree (or a showdown when the players are all-in). Hand lists stay the turn's for the whole
-//! tree; hands holding the river card are simply absent (reach 0) below that card's chance branch.
+//! The betting of a street that is not the river ends in a chance node that deals every unseen card, each followed by
+//! its own betting tree. A called all-in ends in a runout node: the remaining cards are dealt without more play. Hand
+//! lists stay the first street's for the whole tree; hands holding a dealt card are simply absent (reach 0) below it.
+//!
+//! Suit isomorphism: when a suit permutation maps the board (first street's cards as a set, later cards one by one) and
+//! both ranges onto themselves, the cards it maps onto each other have the same subtree up to that permutation. Only
+//! the first of them is built; the others point to it and carry the permutation (`Edge::perm`).
 
 use crate::eval::evaluate;
 
@@ -32,22 +36,35 @@ pub fn combo_cards(idx: usize) -> (u8, u8) {
     panic!("combo index out of range");
 }
 
+/// Betting options of one street.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StreetSizes {
+    /// Bet sizes as fractions of the pot, per player (index 0 = OOP, 1 = IP).
+    pub bets: [Vec<f64>; 2],
+    /// Raise sizes as fractions of the pot after calling, per player.
+    pub raises: [Vec<f64>; 2],
+    /// Maximum number of raises after the first bet of the street (0 = bet / call / fold only).
+    pub max_raises: u32,
+}
+
+pub const FLOP: usize = 0;
+pub const RIVER: usize = 2;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub pot: f64,
     pub stack: f64,
-    /// 4 cards (turn + river) or 5 cards (river only).
+    /// 3 cards (flop + turn + river), 4 (turn + river) or 5 (river only).
     pub board: Vec<u8>,
-    /// Bet sizes (same on both streets) as fractions of the pot, per player (index 0 = OOP, 1 = IP).
-    pub bet_sizes: [Vec<f64>; 2],
-    /// Raise sizes as fractions of the pot after calling, per player.
-    pub raise_sizes: [Vec<f64>; 2],
+    /// Flop, turn, river. Streets before the first one solved are ignored.
+    pub streets: [StreetSizes; 3],
     /// A bet or raise that would leave less than this fraction of the pot behind becomes all-in.
     pub allin_threshold: f64,
-    /// Maximum number of raises after the first bet of a street (0 = bet/call/fold only).
-    pub max_raises: u32,
     /// Add an all-in to every bet / raise decision (sizes that reach the stack are all-in anyway).
     pub add_allin: bool,
+    /// Whether OOP may lead into the previous street's aggressor (IP counts as such on the first street solved). When
+    /// false OOP only checks there; it still bets after its own aggression or a street checked through.
+    pub donk: bool,
     /// Range weights in [0, 1] over the 1326 combos, per player.
     pub ranges: [Vec<f64>; 2],
 }
@@ -69,40 +86,73 @@ pub struct Action {
     pub to: f64,
 }
 
-#[derive(Clone, Debug)]
-pub enum Node {
-    Decision {
-        player: usize,
-        x: [f64; 2],
-        actions: Vec<Action>,
-        children: Vec<usize>,
-        /// Offset of this node's [action][hand] block in the regret / strategy buffers.
-        offset: usize,
-    },
-    Fold { folder: usize, x: [f64; 2] },
-    /// `slot`: which river the hands are compared on (`Hands::strength`).
-    Showdown { x: [f64; 2], slot: usize },
-    /// Deals the river: `children[k]` follows river card `cards[k]` (every card not on the board).
-    Chance { x: [f64; 2], cards: Vec<u8>, children: Vec<usize> },
+/// A slice of `Game::edges` (decision nodes) or `Game::deals` (chance nodes).
+#[derive(Clone, Copy, Debug)]
+pub struct Span {
+    start: u32,
+    len: u32,
 }
 
-/// Strength slot of a 5-card board (no river dealt by the solver); a turn game uses the river card (0..52) as slot.
+impl Span {
+    fn range(self) -> std::ops::Range<usize> {
+        self.start as usize..(self.start + self.len) as usize
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Edge {
+    pub action: Action,
+    pub child: u32,
+}
+
+/// One card of a chance node. Cards with the same subtree up to a suit permutation follow each other: the first one
+/// (`perm` 0, the identity) owns `child`, the next ones share it.
+#[derive(Clone, Copy, Debug)]
+pub struct Deal {
+    pub card: u8,
+    /// Index in `Game::perm_from` of the suit permutation that maps the owner's card to this one.
+    pub perm: u8,
+    pub child: u32,
+}
+
+/// Compact (a flop tree has hundreds of thousands of them): the variable-length parts live in `Game::edges` / `deals`.
+#[derive(Clone, Copy, Debug)]
+pub enum Node {
+    Decision {
+        player: u8,
+        x: [f64; 2],
+        edges: Span,
+        /// Offset of this node's [action][hand] block in the regret / strategy buffers.
+        offset: u32,
+    },
+    Fold { folder: u8, x: [f64; 2] },
+    /// Showdown on the river of `slot` (`Hands::strength`).
+    Showdown { x: f64, slot: u32 },
+    /// All-in called before the river: the remaining cards are dealt without more play. `slot`: the turn card dealt, or
+    /// `FULL_BOARD` when the money went in on the first street solved.
+    Runout { x: f64, slot: u32 },
+    /// Deals the next street's card (every card not on the board).
+    Chance { x: f64, deals: Span },
+}
+
+/// Strength slot of a 5-card board (no card dealt by the solver). A turn game uses the river card (0..52) as slot, a
+/// flop game the `combo_index` of the (turn, river) pair.
 pub const FULL_BOARD: usize = 52;
 
+#[derive(Default)]
 pub struct Hands {
     pub cards: Vec<(u8, u8)>,
     pub weight: Vec<f64>,
-    /// `strength[slot][hand]`: 7-card score on the river of `slot` (0 for a hand holding that river card). Empty for
-    /// a slot the game never shows down on.
+    /// `strength[slot][hand]`: rank of the hand among all 7-card scores of both players on that slot's board, from 1
+    /// (0 for a hand holding a card dealt in the slot). Empty for a slot the game never shows down on.
     ///
-    /// Invariant (QA P4-1 R-6): a hand holding river card c cannot exist below c's chance branch. Its reach there is 0,
-    /// but `Solver::terminal` still gives it values (it is missing from `order[c]` yet counted in `compat_totals`), so
-    /// its regrets at river nodes are meaningless. Nothing reads them: chance nodes zero those values before summing,
-    /// its strategy sum stays 0 (exported as uniform), and the UI's reach removes it. A per-hand river view must
-    /// filter such hands out too.
-    pub strength: Vec<Vec<u32>>,
-    /// `order[slot]`: indices of the hands that exist on that river, by ascending strength.
-    pub order: Vec<Vec<usize>>,
+    /// Invariant (QA P4-1 R-6): a hand holding a dealt card cannot exist below that card's branch. Its reach there is
+    /// 0, but it may still get non-zero values, so its regrets are meaningless. Nothing reads them: chance nodes zero
+    /// those values before summing, its strategy sum stays 0 (exported as uniform), and the UI's reach removes it. A
+    /// per-hand view must filter such hands out too.
+    pub strength: Vec<Vec<u16>>,
+    /// `sorted[slot]`: the hands that exist on that board by ascending strength, as (card, card, hand index).
+    pub sorted: Vec<Vec<(u8, u8, u16)>>,
     /// `with_card[c]`: indices of the hands holding card c.
     pub with_card: Vec<Vec<usize>>,
 }
@@ -110,6 +160,14 @@ pub struct Hands {
 pub struct Game {
     pub cfg: Config,
     pub nodes: Vec<Node>,
+    pub edges: Vec<Edge>,
+    pub deals: Vec<Deal>,
+    river_nodes: Vec<bool>,
+    /// `same`, with the opponent's hand count for "not held".
+    pub same_or_end: [Vec<u16>; 2],
+    /// `merge[t][slot]`: the showdown sweep of player t, one step per strength t holds: opponent hands (positions in
+    /// `Hands::sorted`) up to the first number are weaker, up to the second equal; then t's hands up to the third.
+    pub merge: [Vec<Vec<[u16; 3]>>; 2],
     pub hands: [Hands; 2],
     /// For each hand of player p, the index of the same combo in the opponent's list.
     pub same: [Vec<Option<usize>>; 2],
@@ -117,25 +175,32 @@ pub struct Game {
     pub buffer_len: usize,
     /// Sum over compatible (OOP hand, IP hand) pairs of w0 * w1: normaliser for root EVs.
     pub compatible_pairs: f64,
-    /// Showdown slots: `[FULL_BOARD]` on a 5-card board, else the river cards a chance node deals (every card not on
-    /// the board).
-    pub slots: Vec<usize>,
+    /// `perm_from[p][k][h]`: under suit permutation k, the hand of player p whose image is hand h (empty for a
+    /// permutation that is not a symmetry of the spot).
+    pub perm_from: [Vec<Vec<u16>>; 2],
+    /// `runout[p][o * hands(p) + h]`: number of runouts of the board on which hand h of player p beats opponent hand o
+    /// minus those on which it loses (0 for hands sharing a card), out of `runouts`. Empty on a 5-card board.
+    pub runout: [Vec<f32>; 2],
+    /// Runouts two disjoint hands can both see: C(45, 2) from the flop, 44 from the turn.
+    pub runouts: f64,
 }
 
 const EPS: f64 = 1e-9;
 
-/// Largest regret / strategy buffer (entries) a game may need: the solver keeps 2 x f32 per entry (128 MiB at the cap).
-/// Checked while the tree is built, before the solver allocates anything.
+/// Largest regret / strategy buffer (entries) of a turn or river game: the solver keeps 2 x f32 per entry (128 MiB at the
+/// cap). Checked while the tree is built, before the solver allocates anything.
 pub const MAX_BUFFER_LEN: usize = 16 * 1024 * 1024;
+/// The same cap for a flop game (2 x i16 per entry, 640 MiB at the cap), meant for desktop browsers and native runs.
+pub const MAX_FLOP_BUFFER_LEN: usize = 160 * 1024 * 1024;
 
 /// Largest tree (nodes of every kind). The buffer cap alone does not bound the tree: with narrow ranges a decision node
 /// costs few entries, and folds, showdowns and chance nodes cost none, so a deep-stacked spot could build over a million
-/// nodes, whose export (`5 x nodes + 3 x edges` f64, about 70 MiB at 1.1M nodes) is then copied into JS and decoded on
-/// the main thread (QA P4-1 R-2). At this cap the node table is about 25 MiB and the export about 7 MiB. Together the
-/// two caps keep a worker's wasm memory under about 200 MiB (wasm memory never shrinks).
+/// nodes (QA P4-1 R-2).
 pub const MAX_NODES: usize = 200_000;
+/// The same cap for a flop game (about 100 MiB of nodes and edges).
+pub const MAX_FLOP_NODES: usize = 1_500_000;
 
-/// Why a game cannot be built. The discriminant is the code `pf_last_error` reports to JS
+/// Why a game cannot be built or solved. The discriminant is the code `pf_last_error` reports to JS
 /// (`src/lib/postflop/postflop.ts` maps it to a Vietnamese message).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -144,12 +209,14 @@ pub enum GameError {
     Input = 1,
     /// Pot, stack, threshold, sizes or raise cap out of range.
     Settings = 2,
-    /// Board not 4 or 5 distinct cards.
+    /// Board not 3 to 5 distinct cards.
     Board = 3,
     /// A range is empty once board-blocked combos are removed, or the two ranges never coexist.
     Ranges = 4,
-    /// Betting tree over MAX_BUFFER_LEN entries or MAX_NODES nodes.
+    /// Betting tree over the entry or node cap.
     TreeTooLarge = 5,
+    /// The solver's buffers could not be allocated.
+    Memory = 6,
 }
 
 impl Config {
@@ -158,43 +225,105 @@ impl Config {
         if !(self.pot > 0.0 && self.pot.is_finite() && self.stack >= 0.0 && self.stack.is_finite()) {
             return Err(Settings);
         }
-        if !(4..=5).contains(&self.board.len()) || self.board.iter().enumerate().any(|(i, &c)| c >= 52 || self.board[..i].contains(&c)) {
+        if !(3..=5).contains(&self.board.len()) || self.board.iter().enumerate().any(|(i, &c)| c >= 52 || self.board[..i].contains(&c)) {
             return Err(Board);
         }
-        for p in 0..2 {
-            if self.ranges[p].len() != NUM_COMBOS || self.ranges[p].iter().any(|w| !(w.is_finite() && *w >= 0.0)) {
+        for r in &self.ranges {
+            if r.len() != NUM_COMBOS || r.iter().any(|w| !(w.is_finite() && *w >= 0.0)) {
                 return Err(Ranges);
             }
-            let sizes = &self.bet_sizes[p];
-            if sizes.len() > 8 || self.raise_sizes[p].len() > 8 || sizes.iter().chain(&self.raise_sizes[p]).any(|s| !(s.is_finite() && *s > 0.0)) {
+        }
+        for s in &self.streets {
+            let bad = |sizes: &Vec<f64>| sizes.len() > 8 || sizes.iter().any(|s| !(s.is_finite() && *s > 0.0));
+            if s.max_raises > 8 || s.bets.iter().chain(&s.raises).any(bad) {
                 return Err(Settings);
             }
         }
-        if !(self.allin_threshold.is_finite() && self.allin_threshold >= 0.0) || self.max_raises > 8 {
+        if !(self.allin_threshold.is_finite() && self.allin_threshold >= 0.0) {
             return Err(Settings);
         }
         Ok(())
     }
+
+    /// Caps on the nodes and on the strategy entries (a flop game stores its entries in i16, see `solver::Buffers`).
+    fn limits(&self) -> (usize, usize) {
+        if self.first_street() == FLOP { (MAX_FLOP_NODES, MAX_FLOP_BUFFER_LEN) } else { (MAX_NODES, MAX_BUFFER_LEN) }
+    }
+
+    pub fn first_street(&self) -> usize {
+        self.board.len() - 3
+    }
+}
+
+/// The betting position inside a street: who acts, what is in, raises after the street's first bet, the last player to
+/// bet or raise on this street.
+#[derive(Clone, Copy)]
+struct Spot {
+    player: usize,
+    x: [f64; 2],
+    raises: u32,
+    aggressor: Option<usize>,
+    /// OOP may not open this street (`Config::donk`).
+    no_lead: bool,
+}
+
+/// Cards dealt so far below the root, and the suit permutations that keep the board and both ranges unchanged.
+#[derive(Clone)]
+struct Dealt {
+    street: usize,
+    cards: Vec<u8>,
+    symmetries: Vec<usize>,
 }
 
 impl Game {
     pub fn new(cfg: Config) -> Result<Game, GameError> {
         cfg.validate()?;
-        let slots: Vec<usize> = if cfg.board.len() == 5 { vec![FULL_BOARD] } else { (0..52).filter(|&c| !cfg.board.contains(&(c as u8))).collect() };
-        let hands = [build_hands(&cfg, 0, &slots), build_hands(&cfg, 1, &slots)];
+        let hands = [list_hands(&cfg, 0), list_hands(&cfg, 1)];
         if hands[0].cards.is_empty() || hands[1].cards.is_empty() {
             return Err(GameError::Ranges);
         }
         let same = [same_index(&hands[0], &hands[1]), same_index(&hands[1], &hands[0])];
-        let mut g = Game { cfg, nodes: Vec::new(), hands, same, buffer_len: 0, compatible_pairs: 0.0, slots };
-        let slot = (g.cfg.board.len() == 5).then_some(FULL_BOARD);
-        g.build(0, [0.0, 0.0], 0, slot)?;
+        let mut g = Game {
+            cfg,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            deals: Vec::new(),
+            river_nodes: Vec::new(),
+            same_or_end: [Vec::new(), Vec::new()],
+            merge: [Vec::new(), Vec::new()],
+            same,
+            buffer_len: 0,
+            compatible_pairs: 0.0,
+            perm_from: [vec![Vec::new(); 24], vec![Vec::new(); 24]],
+            runout: [Vec::new(), Vec::new()],
+            runouts: 1.0,
+            hands,
+        };
         let w0 = &g.hands[0].weight;
         g.compatible_pairs = g.compat_totals(0, &g.hands[1].weight).iter().zip(w0).map(|(t, w)| t * w).sum();
         if g.compatible_pairs <= 0.0 {
             return Err(GameError::Ranges);
         }
+        let symmetries = g.find_symmetries();
+        // the tree first: it refuses an oversized spot before the strength tables are computed
+        let spot = Spot { player: 0, x: [0.0, 0.0], raises: 0, aggressor: None, no_lead: !g.cfg.donk };
+        g.build(spot, &Dealt { street: g.cfg.first_street(), cards: Vec::new(), symmetries })?;
+        g.rank_hands();
+        g.compare_runouts();
         Ok(g)
+    }
+
+    pub fn actions(&self, edges: Span) -> &[Edge] {
+        &self.edges[edges.range()]
+    }
+
+    /// Whether decision node `node` is on the river.
+    pub fn on_river(&self, node: usize) -> bool {
+        self.river_nodes[node]
+    }
+
+    pub fn deals(&self, deals: Span) -> &[Deal] {
+        &self.deals[deals.range()]
     }
 
     /// For each hand of `t`: total of `opp` (indexed by the opponent's hands) over opponent combos that share no card
@@ -212,39 +341,60 @@ impl Game {
             .collect()
     }
 
-    fn push(&mut self, n: Node) -> Result<usize, GameError> {
-        if self.nodes.len() >= MAX_NODES {
+    /// Strength slots below the turn card `turn` (`FULL_BOARD`: every slot of the game).
+    pub fn slots(&self, turn: usize) -> Vec<usize> {
+        let free = |c: usize| !self.cfg.board.contains(&(c as u8));
+        match self.cfg.board.len() {
+            5 => vec![FULL_BOARD],
+            4 => (0..52).filter(|&c| free(c)).collect(),
+            _ if turn == FULL_BOARD => (0..NUM_COMBOS).filter(|&i| { let (a, b) = combo_cards(i); free(a as usize) && free(b as usize) }).collect(),
+            _ => (0..52).filter(|&c| c != turn && free(c)).map(|c| combo_index(turn as u8, c as u8)).collect(),
+        }
+    }
+
+    /// Cards dealt by the solver on the board of `slot`.
+    pub fn slot_cards(&self, slot: usize) -> Vec<u8> {
+        match self.cfg.board.len() {
+            5 => Vec::new(),
+            4 => vec![slot as u8],
+            _ => { let (a, b) = combo_cards(slot); vec![a, b] }
+        }
+    }
+
+    fn push(&mut self, n: Node) -> Result<u32, GameError> {
+        if self.nodes.len() >= self.cfg.limits().0 {
             return Err(GameError::TreeTooLarge);
         }
         self.nodes.push(n);
-        Ok(self.nodes.len() - 1)
+        Ok(self.nodes.len() as u32 - 1)
     }
 
-    /// Actions of `player` with contributions `x`. Bet / raise amounts are snapped to all-in when they would
-    /// leave less than `allin_threshold` x (pot after a call) behind, then de-duplicated; the kind follows the amount.
-    fn actions(&self, player: usize, x: [f64; 2], raises: u32) -> Vec<Action> {
+    /// Actions at `s`. Bet / raise amounts are snapped to all-in when they would leave less than `allin_threshold` x
+    /// (pot after a call) behind, then de-duplicated; the kind follows the amount.
+    fn options(&self, s: &Spot, street: usize) -> Vec<Action> {
         let cfg = &self.cfg;
-        let opp = 1 - player;
+        let sizes = &cfg.streets[street];
+        let (player, x, opp) = (s.player, s.x, 1 - s.player);
         let max_to = cfg.stack; // both players start with the effective stack
         let facing = x[opp] - x[player] > EPS;
         let mut actions = Vec::new();
         let (amounts, aggressive): (Vec<f64>, ActionKind) = if facing {
             actions.push(Action { kind: ActionKind::Fold, to: x[player] });
             actions.push(Action { kind: ActionKind::Call, to: x[opp] });
-            if x[opp] >= max_to - EPS || raises >= cfg.max_raises {
+            if x[opp] >= max_to - EPS || s.raises >= sizes.max_raises {
                 return actions;
             }
             let call_pot = cfg.pot + 2.0 * x[opp];
             // a raise must at least match the size of the bet or raise it answers (no-limit min-raise)
             let min_to = x[opp] + (x[opp] - x[player]);
-            (cfg.raise_sizes[player].iter().map(|s| (x[opp] + s * call_pot).max(min_to)).collect(), ActionKind::Raise)
+            (sizes.raises[player].iter().map(|s| (x[opp] + s * call_pot).max(min_to)).collect(), ActionKind::Raise)
         } else {
             actions.push(Action { kind: ActionKind::Check, to: x[player] });
-            if max_to <= x[player] + EPS {
+            if max_to <= x[player] + EPS || (player == 0 && s.no_lead) {
                 return actions;
             }
             let pot = cfg.pot + x[0] + x[1];
-            (cfg.bet_sizes[player].iter().map(|s| x[player] + s * pot).collect(), ActionKind::Bet)
+            (sizes.bets[player].iter().map(|s| x[player] + s * pot).collect(), ActionKind::Bet)
         };
         let mut tos: Vec<f64> = amounts
             .into_iter()
@@ -257,61 +407,221 @@ impl Game {
         actions
     }
 
-    /// Builds the subtree where `player` acts with contributions `x`; `raises` counts raises after the street's first
-    /// bet; `slot` is the river being played (None while on the turn).
-    fn build(&mut self, player: usize, x: [f64; 2], raises: u32, slot: Option<usize>) -> Result<usize, GameError> {
-        let actions = self.actions(player, x, raises);
-        let id = self.push(Node::Decision { player, x, actions: actions.clone(), children: Vec::new(), offset: self.buffer_len })?;
+    /// Builds the subtree of `s` on the board of `dealt`.
+    fn build(&mut self, s: Spot, dealt: &Dealt) -> Result<u32, GameError> {
+        let Spot { player, x, raises, .. } = s;
+        let actions = self.options(&s, dealt.street);
+        let edges = Span { start: self.edges.len() as u32, len: actions.len() as u32 };
+        let id = self.push(Node::Decision { player: player as u8, x, edges, offset: self.buffer_len as u32 })?;
+        self.river_nodes.resize(id as usize + 1, false);
+        self.river_nodes[id as usize] = dealt.street == RIVER;
+        self.edges.extend(actions.iter().map(|&action| Edge { action, child: 0 }));
         self.buffer_len += actions.len() * self.hands[player].cards.len();
-        if self.buffer_len > MAX_BUFFER_LEN {
+        if self.buffer_len > self.cfg.limits().1 {
             return Err(GameError::TreeTooLarge);
         }
-        let mut children = Vec::with_capacity(actions.len());
-        for a in &actions {
+        for (i, a) in actions.iter().enumerate() {
             let mut nx = x;
             nx[player] = a.to;
-            children.push(match a.kind {
-                ActionKind::Fold => self.push(Node::Fold { folder: player, x })?,
-                ActionKind::Call => self.end_street(nx, slot)?,
+            let child = match a.kind {
+                ActionKind::Fold => self.push(Node::Fold { folder: player as u8, x })?,
+                ActionKind::Call => self.end_street(a.to, s.aggressor, dealt)?,
                 // only OOP's first action of a street can be a check that passes the action to IP
-                ActionKind::Check if player == 0 => self.build(1, x, raises, slot)?,
-                ActionKind::Check => self.end_street(x, slot)?,
-                ActionKind::Bet => self.build(1 - player, nx, raises, slot)?,
-                ActionKind::Raise | ActionKind::AllIn => {
+                ActionKind::Check if player == 0 => self.build(Spot { player: 1, ..s }, dealt)?,
+                ActionKind::Check => self.end_street(a.to, None, dealt)?,
+                ActionKind::Bet | ActionKind::Raise | ActionKind::AllIn => {
                     let facing = x[1 - player] > x[player] + EPS;
-                    self.build(1 - player, nx, raises + facing as u32, slot)?
+                    self.build(Spot { player: 1 - player, x: nx, raises: raises + facing as u32, aggressor: Some(player), no_lead: false }, dealt)?
                 }
+            };
+            self.edges[edges.start as usize + i].child = child;
+        }
+        Ok(id)
+    }
+
+    /// The betting of a street closed with `x` in from each player: showdown on the river, a runout after a called
+    /// all-in, else deal the next card. `aggressor`: who made the street's last bet or raise.
+    fn end_street(&mut self, x: f64, aggressor: Option<usize>, dealt: &Dealt) -> Result<u32, GameError> {
+        if dealt.street == RIVER {
+            let slot = match dealt.cards[..] {
+                [] => FULL_BOARD,
+                [r] => r as usize,
+                [t, r, ..] => combo_index(t, r),
+            };
+            return self.push(Node::Showdown { x, slot: slot as u32 });
+        }
+        if x >= self.cfg.stack - EPS {
+            let slot = dealt.cards.first().map_or(FULL_BOARD as u32, |&c| c as u32);
+            return self.push(Node::Runout { x, slot });
+        }
+        let start = self.deals.len();
+        for c in (0..52u8).filter(|c| !self.cfg.board.contains(c) && !dealt.cards.contains(c)) {
+            if self.deals[start..].iter().any(|d| d.card == c) {
+                continue;
+            }
+            self.deals.push(Deal { card: c, perm: 0, child: u32::MAX });
+            for &k in &dealt.symmetries {
+                let image = permute(c, k);
+                if self.deals[start..].iter().all(|d| d.card != image) {
+                    self.deals.push(Deal { card: image, perm: k as u8, child: u32::MAX });
+                }
+            }
+        }
+        let deals = Span { start: start as u32, len: (self.deals.len() - start) as u32 };
+        let id = self.push(Node::Chance { x, deals })?;
+        let mut child = u32::MAX;
+        for i in deals.range() {
+            let Deal { card, perm, .. } = self.deals[i];
+            if perm == 0 {
+                let mut cards = dealt.cards.clone();
+                cards.push(card);
+                let symmetries = dealt.symmetries.iter().copied().filter(|&k| permute(card, k) == card).collect();
+                let spot = Spot { player: 0, x: [x, x], raises: 0, aggressor: None, no_lead: !self.cfg.donk && aggressor == Some(1) };
+                child = self.build(spot, &Dealt { street: dealt.street + 1, cards, symmetries })?;
+            }
+            self.deals[i].child = child;
+        }
+        Ok(id)
+    }
+
+    /// Suit permutations that map the board and both players' weighted hands onto themselves; fills `perm_from`.
+    fn find_symmetries(&mut self) -> Vec<usize> {
+        let mut found = Vec::new();
+        for k in 0..24 {
+            if !self.cfg.board.iter().all(|&c| self.cfg.board.contains(&permute(c, k))) {
+                continue;
+            }
+            let maps = [0, 1].map(|p| {
+                let hands = &self.hands[p];
+                let mut at = vec![None; NUM_COMBOS];
+                for (h, &(a, b)) in hands.cards.iter().enumerate() {
+                    at[combo_index(a, b)] = Some(h);
+                }
+                let mut from = vec![0u16; hands.cards.len()];
+                for (h, &(a, b)) in hands.cards.iter().enumerate() {
+                    let image = at[combo_index(permute(a, k), permute(b, k))].filter(|&i| hands.weight[i] == hands.weight[h])?;
+                    from[image] = h as u16;
+                }
+                Some(from)
             });
+            if let [Some(m0), Some(m1)] = maps {
+                self.perm_from[0][k] = m0;
+                self.perm_from[1][k] = m1;
+                found.push(k);
+            }
         }
-        if let Node::Decision { children: c, .. } = &mut self.nodes[id] {
-            *c = children;
-        }
-        Ok(id)
+        found
     }
 
-    /// The betting of a street closed with equal contributions `x`: showdown on the river, else deal the river.
-    fn end_street(&mut self, x: [f64; 2], slot: Option<usize>) -> Result<usize, GameError> {
-        if let Some(slot) = slot {
-            return self.push(Node::Showdown { x, slot });
+    /// Fills `Hands::strength` and `Hands::sorted` for every slot.
+    fn rank_hands(&mut self) {
+        let slots = self.slots(FULL_BOARD);
+        let n_slots = slots.last().map_or(0, |s| s + 1);
+        for p in 0..2 {
+            let end = self.hands[1 - p].cards.len() as u16;
+            self.same_or_end[p] = self.same[p].iter().map(|s| s.map_or(end, |j| j as u16)).collect();
+            self.merge[p] = vec![Vec::new(); n_slots];
         }
-        let cards: Vec<u8> = self.slots.iter().map(|&c| c as u8).collect();
-        let id = self.push(Node::Chance { x, cards: cards.clone(), children: Vec::new() })?;
-        let all_in = x[0] >= self.cfg.stack - EPS;
-        let mut children = Vec::with_capacity(cards.len());
-        for &c in &cards {
-            let slot = c as usize;
-            children.push(if all_in { self.push(Node::Showdown { x, slot })? } else { self.build(0, x, 0, Some(slot))? });
+        for h in &mut self.hands {
+            h.strength = vec![Vec::new(); n_slots];
+            h.sorted = vec![Vec::new(); n_slots];
         }
-        if let Node::Chance { children: ch, .. } = &mut self.nodes[id] {
-            *ch = children;
+        let mut seven = [0u8; 7];
+        let n = self.cfg.board.len();
+        seven[..n].copy_from_slice(&self.cfg.board);
+        // the same combo has the same score for both players
+        let mut combos: Vec<(u8, u8)> = self.hands.iter().flat_map(|h| h.cards.iter().copied()).collect();
+        combos.sort_unstable();
+        combos.dedup();
+        let mut score = vec![0u32; NUM_COMBOS];
+        for slot in slots {
+            let dealt = self.slot_cards(slot);
+            seven[n..5].copy_from_slice(&dealt);
+            let mut all: Vec<u32> = Vec::with_capacity(combos.len());
+            for &(a, b) in &combos {
+                let blocked = dealt.contains(&a) || dealt.contains(&b);
+                (seven[5], seven[6]) = (a, b);
+                let v = if blocked { 0 } else { evaluate(&seven) };
+                score[combo_index(a, b)] = v;
+                if !blocked {
+                    all.push(v);
+                }
+            }
+            all.sort_unstable();
+            all.dedup();
+            for h in &mut self.hands {
+                let s: Vec<u16> = h
+                    .cards
+                    .iter()
+                    .map(|&(a, b)| match score[combo_index(a, b)] {
+                        0 => 0,
+                        v => all.partition_point(|&x| x < v) as u16 + 1,
+                    })
+                    .collect();
+                let mut o: Vec<u16> = (0..s.len() as u16).filter(|&i| s[i as usize] > 0).collect();
+                o.sort_by_key(|&i| s[i as usize]);
+                h.sorted[slot] = o.iter().map(|&i| { let (a, b) = h.cards[i as usize]; (a, b, i) }).collect();
+                h.strength[slot] = s;
+            }
+            for t in 0..2 {
+                let (m, o) = (&self.hands[t], &self.hands[1 - t]);
+                let (ms, os, mo, oo) = (&m.strength[slot], &o.strength[slot], &m.sorted[slot], &o.sorted[slot]);
+                let (mut steps, mut i, mut j) = (Vec::new(), 0, 0);
+                while i < mo.len() {
+                    let s = ms[mo[i].2 as usize];
+                    while j < oo.len() && os[oo[j].2 as usize] < s { j += 1; }
+                    let below = j;
+                    while j < oo.len() && os[oo[j].2 as usize] == s { j += 1; }
+                    while i < mo.len() && ms[mo[i].2 as usize] == s { i += 1; }
+                    steps.push([below as u16, j as u16, i as u16]);
+                }
+                self.merge[t][slot] = steps;
+            }
         }
-        Ok(id)
     }
 
-    /// Chance probability of each river card given both players' hands: 1 / (52 - 4 board - 4 hole cards).
-    pub fn river_prob(&self) -> f64 {
-        1.0 / (52 - self.cfg.board.len() - 4) as f64
+    /// Fills `runout`: counts wins minus losses of every pair of hands over all runouts.
+    fn compare_runouts(&mut self) {
+        if self.cfg.board.len() == 5 {
+            return;
+        }
+        let (n0, n1) = (self.hands[0].cards.len(), self.hands[1].cards.len());
+        let mut diff = vec![0i16; n0 * n1];
+        for slot in self.slots(FULL_BOARD) {
+            let theirs = &self.hands[1].strength[slot];
+            for (&s, row) in self.hands[0].strength[slot].iter().zip(diff.chunks_exact_mut(n1)) {
+                if s > 0 {
+                    for (d, &o) in row.iter_mut().zip(theirs) {
+                        *d += (s > o) as i16 - (s < o) as i16 - (o == 0) as i16;
+                    }
+                }
+            }
+        }
+        self.runouts = if self.cfg.board.len() == 3 { 990.0 } else { 44.0 };
+        self.runout = [vec![0.0; n0 * n1], vec![0.0; n0 * n1]];
+        for (i, &(a, b)) in self.hands[0].cards.iter().enumerate() {
+            for (j, &(c, d)) in self.hands[1].cards.iter().enumerate() {
+                if a != c && a != d && b != c && b != d {
+                    let v = diff[i * n1 + j] as f32;
+                    self.runout[0][j * n0 + i] = v;
+                    self.runout[1][i * n1 + j] = -v;
+                }
+            }
+        }
     }
+}
+
+/// Card `c` with its suit mapped by the k-th permutation of the four suits (k = 0: identity).
+fn permute(c: u8, k: usize) -> u8 {
+    let mut left = [0u8, 1, 2, 3].to_vec();
+    let mut suits = [0u8; 4];
+    let mut k = k;
+    for (i, s) in suits.iter_mut().enumerate() {
+        let f = [6, 2, 1, 1][i];
+        *s = left.remove(k / f);
+        k %= f;
+    }
+    (c & !3) | suits[(c & 3) as usize]
 }
 
 /// Reach summed overall and per card, for card-removal-exact sums over compatible opponent combos.
@@ -338,52 +648,21 @@ impl CardSums {
     }
 }
 
-fn build_hands(cfg: &Config, p: usize, slots: &[usize]) -> Hands {
-    let mut cards = Vec::new();
-    let mut weight = Vec::new();
+/// The hands of player p that the board allows, with their weights; the strength tables are filled by `rank_hands`.
+fn list_hands(cfg: &Config, p: usize) -> Hands {
+    let mut hands = Hands { with_card: vec![Vec::new(); 52], ..Hands::default() };
     for idx in 0..NUM_COMBOS {
         let w = cfg.ranges[p][idx].min(1.0);
-        if w <= 0.0 {
-            continue;
-        }
         let (a, b) = combo_cards(idx);
-        if cfg.board.contains(&a) || cfg.board.contains(&b) {
+        if w <= 0.0 || cfg.board.contains(&a) || cfg.board.contains(&b) {
             continue;
         }
-        cards.push((a, b));
-        weight.push(w);
+        hands.with_card[a as usize].push(hands.cards.len());
+        hands.with_card[b as usize].push(hands.cards.len());
+        hands.cards.push((a, b));
+        hands.weight.push(w);
     }
-    let mut with_card = vec![Vec::new(); 52];
-    for (h, &(a, b)) in cards.iter().enumerate() {
-        with_card[a as usize].push(h);
-        with_card[b as usize].push(h);
-    }
-    let mut strength = vec![Vec::new(); FULL_BOARD + 1];
-    let mut order = vec![Vec::new(); FULL_BOARD + 1];
-    let mut seven = [0u8; 7];
-    seven[..cfg.board.len()].copy_from_slice(&cfg.board);
-    for &slot in slots {
-        if slot != FULL_BOARD {
-            seven[4] = slot as u8;
-        }
-        let s: Vec<u32> = cards
-            .iter()
-            .map(|&(a, b)| {
-                if a as usize == slot || b as usize == slot {
-                    return 0;
-                }
-                seven[5] = a;
-                seven[6] = b;
-                evaluate(&seven)
-            })
-            .collect();
-        // no card is FULL_BOARD, so on a 5-card board every hand is kept
-        let mut o: Vec<usize> = (0..cards.len()).filter(|&h| cards[h].0 as usize != slot && cards[h].1 as usize != slot).collect();
-        o.sort_by_key(|&h| s[h]);
-        strength[slot] = s;
-        order[slot] = o;
-    }
-    Hands { cards, weight, strength, order, with_card }
+    hands
 }
 
 fn same_index(mine: &Hands, opp: &Hands) -> Vec<Option<usize>> {
