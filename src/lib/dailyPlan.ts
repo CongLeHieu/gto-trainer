@@ -1,13 +1,13 @@
 // Daily plan (T-8, docs/TRAINER.md §10): 10–15 minutes made of the hands due for review and the biggest leaks
 // (lib/leaks.ts). It is built from the decisions before today, so practising does not change it, and kept for the day.
 // Progress is read from today's decisions. Pure module (no UI imports).
-import { defaultPko, DrillConfig, drillConfigErrors, DrillStage, DRILL_STAGES, DEFAULT_HARD_SHARE } from './drill';
+import { DrillConfig, drillConfigErrors, DrillStage, drillStageOf, DEFAULT_HARD_SHARE } from './drill';
 import { PfdConfig, PfdModel } from './drillPreflop';
 import { counted, dayOf, dueCards, GROUP_KEYS, groupLabel, leakProfile, parseGroup, PFD_BANDS, ReviewCard, reviewCards, SRC_LABELS, TrainRow, TrainSrc } from './leaks';
 import { isInt, isObject } from './num';
 import { isPlanTag, planTag } from './planTag';
 import type { PreflopNodeKind } from './preflopStudy';
-import type { TournamentSettings } from './tournament';
+import { hasBounty, TournamentSettings } from './tournament';
 
 /**
  * A step: replay these cards; drill one leak group; or, without enough history for a leak, play the drill at the player's
@@ -21,6 +21,7 @@ export interface DailyPlan { day: number; steps: PlanStep[] }
 
 /** Review hands per day (both drills together), hands of a leak drill and of a free one. */
 export const REVIEW_MAX = 12;
+const REVIEW_OLD = 4;
 export const FOCUS_HANDS = 12;
 export const FREE_HANDS = 15;
 const FOCUS_STEPS = 2;
@@ -28,7 +29,8 @@ const FOCUS_STEPS = 2;
 const SECONDS_PER_HAND = 25;
 
 export const stepHands = (s: PlanStep): number => (s.type === 'review' ? s.cards.length : s.hands);
-export const planMinutes = (p: DailyPlan): number => Math.max(1, Math.round((p.steps.reduce((a, s) => a + stepHands(s), 0) * SECONDS_PER_HAND) / 60));
+/** Minutes of `hands` hands. */
+export const planMinutes = (hands: number): number => Math.max(1, Math.round((hands * SECONDS_PER_HAND) / 60));
 export const stepSrc = (s: PlanStep): TrainSrc => (s.type === 'focus' ? parseGroup(s.group).src : s.src);
 
 export function stepTitle(s: PlanStep): string {
@@ -38,24 +40,29 @@ export function stepTitle(s: PlanStep): string {
   return `Luyện điểm yếu — ${groupLabel(src, kind, band)}`;
 }
 
+/** Up to REVIEW_MAX cards: the costliest, with REVIEW_OLD places for the ones waiting longest, so that none waits forever. */
+function pickDue(cards: readonly ReviewCard[], ready: (c: ReviewCard) => boolean): ReviewCard[] {
+  const out = new Set<ReviewCard>();
+  const take = (xs: readonly ReviewCard[], max: number) => { for (const c of xs) { if (out.size >= max) break; if (!out.has(c) && ready(c)) out.add(c); } };
+  take(cards, REVIEW_MAX - REVIEW_OLD);
+  take([...cards].sort((a, b) => a.due - b.due), REVIEW_MAX);
+  return cards.filter((c) => out.has(c));
+}
+
 /**
  * The plan of `day`: `rows` feed the leaks (the newest decisions), `history` the cards (also older mistakes and their
- * replays). `ready`: the card can be rebuilt on the current settings.
+ * replays). `ready`: the card can be rebuilt, and the leak group drilled, on the current settings.
  */
-export function buildPlan(rows: readonly TrainRow[], history: readonly TrainRow[], day: number, ready: (c: ReviewCard) => boolean = () => true): DailyPlan {
+export function buildPlan(rows: readonly TrainRow[], history: readonly TrainRow[], day: number, ready: { card?: (c: ReviewCard) => boolean; group?: (key: string) => boolean } = {}): DailyPlan {
   const before = (xs: readonly TrainRow[]) => xs.filter((r) => dayOf(r.at) < day);
   const steps: PlanStep[] = [];
-  const due: ReviewCard[] = [];
-  for (const c of dueCards(reviewCards(before(history)).cards, day)) {
-    if (due.length === REVIEW_MAX) break;
-    if (ready(c)) due.push(c);
-  }
+  const due = pickDue(dueCards(reviewCards(before(history)).cards, day), ready.card ?? (() => true));
   for (const src of ['pushfold', 'preflop'] as const) {
     const cards = due.filter((c) => c.row.src === src).map((c) => c.key);
     if (cards.length) steps.push({ type: 'review', src, cards });
   }
   const past = before(rows);
-  const leaks = leakProfile(past).slice(0, FOCUS_STEPS);
+  const leaks = leakProfile(past).filter((l) => ready.group?.(l.key) ?? true).slice(0, FOCUS_STEPS);
   for (const l of leaks) steps.push({ type: 'focus', group: l.key, hands: FOCUS_HANDS });
   if (leaks.length < FOCUS_STEPS) {
     // Too little history for a leak: the drill with fewer decisions first.
@@ -95,20 +102,24 @@ export function stepDone(s: PlanStep, rows: readonly TrainRow[], day: number, sk
 // The drill of a leak group
 // ---------------------------------------------------------------------------------------------
 
-/** Hero stacks of a push/fold depth band (bb). */
-const BAND_BB: Record<string, [number, number]> = { '≤ 7bb': [3, 7], '7–10bb': [7, 10], '10–15bb': [10, 15], '15–20bb': [15, 20] };
+/** Hero stacks of a push/fold depth band and the effective stacks that belong to it (depthBucket), in bb. */
+const BAND_BB: Record<string, { hero: [number, number]; eff: [number, number] }> = {
+  '≤ 7bb': { hero: [3, 7], eff: [0, 7] }, '7–10bb': { hero: [7.5, 10], eff: [7, 10] }, '10–15bb': { hero: [10.5, 15], eff: [10, 15] }, '15–20bb': { hero: [15.5, 20], eff: [15, 20] },
+};
 
 /**
  * The push/fold drill of a leak group: its node type and stacks, at the stage where it costs most (`stage`), else the
- * first stage the settings allow; null when they allow none.
+ * settings' stage, else the first one the settings allow; null when they allow none. `basic` (a player at Cấp 1): opens from
+ * the BTN and the SB only, fewer close hands.
  */
-export function focusConfig(settings: TournamentSettings, group: string, stage: string | null): DrillConfig | null {
+export function focusConfig(settings: TournamentSettings, group: string, stage: string | null, basic = false): DrillConfig | null {
   const { kind, band } = parseGroup(group);
-  const [minBb, maxBb] = BAND_BB[band];
-  for (const s of new Set([...(stage ? [stage as DrillStage] : []), ...DRILL_STAGES.slice(1), 'early' as const])) {
+  const { hero: [minBb, maxBb], eff } = BAND_BB[band];
+  for (const s of new Set<DrillStage>([...(stage ? [stage as DrillStage] : []), drillStageOf(settings.stage), 'bubble', 'mid', 'itm', 'finalTable', 'early'])) {
     const c: DrillConfig = {
-      stage: s, tableSize: settings.tableSize, minBb, maxBb, stacks: 'field', nodes: [kind as DrillConfig['nodes'][number]],
-      pko: defaultPko({ ...settings, stage: s }, 'random'), model: 'auto', hardShare: DEFAULT_HARD_SHARE, source: 'random', rotate: false,
+      stage: s, tableSize: settings.tableSize, minBb, maxBb, stacks: 'field', nodes: [kind as DrillConfig['nodes'][number]], effBb: eff,
+      pko: s !== 'early' && hasBounty(settings.eventType), model: 'auto', hardShare: basic ? 0.3 : DEFAULT_HARD_SHARE, source: 'random', rotate: false,
+      ...(basic && kind === 'open' ? { heroSeats: 'btnSb' as const } : {}),
     };
     if (!drillConfigErrors(c, settings).length) return c;
   }
@@ -117,7 +128,7 @@ export function focusConfig(settings: TournamentSettings, group: string, stage: 
 
 /**
  * The preflop drill of a leak group (`model`: the player's). Hands come as often as at the levels; `basic` (a player at
- * Cấp 1): without the nodes whose answers come from the model's limits, as his level.
+ * Cấp 1, or a leak of the BB): without the nodes whose answers come from the model's limits, as that level.
  */
 export function focusPfdConfig(group: string, model: PfdModel, basic: boolean): PfdConfig {
   const { kind, band } = parseGroup(group);

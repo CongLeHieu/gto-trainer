@@ -2,13 +2,14 @@
 // and starts its steps in the drill views. Maths in lib/leaks.ts and lib/dailyPlan.ts.
 import { decisionLog, logSkipped } from './decisionLog';
 import { moduleStore } from './moduleStore';
-import { planBar, setView } from './trainerView';
+import { leaveStep, planBar, setView } from './trainerView';
 import { buildPlan, DailyPlan, focusConfig, focusPfdConfig, PlanStep, readPlan, stepDone, stepHands, stepTitle } from '../lib/dailyPlan';
 import { loadTrainingRows } from '../lib/db';
-import { LOCAL_HISTORY_KEY, LOCAL_HISTORY_MAX, parseLocalHistory, readRecord } from '../lib/drill';
-import { parsePfdHistory, pfdReplay, PfdReplay, PFD_HISTORY_MAX, PFD_LOCAL_KEY, readPfdDecision } from '../lib/drillPreflopHistory';
-import { pfdIcmOffText } from '../lib/drillPreflop';
-import { ReplayItem, replayGroups, replaySpot } from '../lib/drillReport';
+import { DrillConfig, LOCAL_HISTORY_KEY, LOCAL_HISTORY_MAX, parseLocalHistory, readRecord } from '../lib/drill';
+import { parsePfdHistory, pfdReplay, PfdReplay, PFD_HISTORY_MAX, pfdLevelKey, PFD_LOCAL_KEY, readPfdDecision } from '../lib/drillPreflopHistory';
+import { PfdConfig, pfdIcmOffText, pfdUnits } from '../lib/drillPreflop';
+import { levelKey, parseLevelState } from '../lib/drillLevel';
+import { replayCounts, ReplayItem, replayGroups, replaySpot } from '../lib/drillReport';
 import { dayOf, groupLabel, joinRows, leakProfile, parseGroup, preflopRow, pushfoldRow, ReviewCard, reviewCards, TrainRow, TrainSrc, wholeWeeksFrom } from '../lib/leaks';
 import { isInt, isObject } from '../lib/num';
 import { planTag } from '../lib/planTag';
@@ -49,8 +50,7 @@ async function accountRows(): Promise<Loaded> {
 export function load(uid: string) {
   const st = planStore.get();
   if (st.uid !== uid) {
-    planBar.set({ step: null });
-    playing = null;
+    closeBar();
     planStore.set({ uid, loaded: null, err: '', plan: null });
   } else if (uid && (st.loaded || !st.err)) return; // loaded or loading
   if (!uid) { planStore.set({ loaded: localRows() }); return; }
@@ -85,14 +85,21 @@ export function readSkips(uid: string, day: number): Record<string, number> {
 }
 const skippedToday = (uid: string, day: number): Set<string> => new Set(Object.entries(readSkips(uid, day)).filter(([, d]) => d === day).map(([k]) => k));
 
+// A card played with other payouts / bounties / stage (`changed`) waits until the settings are back: on these ones another
+// answer can be right, and the review would grade another question.
 const pushfoldItem = (settings: TournamentSettings, c: ReviewCard): ReplayItem | null => {
-  const it = c.row.src === 'pushfold' ? replaySpot(settings, c.row.rec) : null;
+  if (c.row.src !== 'pushfold') return null;
+  const { n, changed } = replayCounts(settings, [c.row.rec]); // cheap: no game is built
+  const { mode, bounties } = c.row.rec.spot;
+  const fixed = mode === 'chipEV' && !bounties; // no payouts in its EVs
+  const it = n && (!changed || fixed) ? replaySpot(settings, c.row.rec) : null;
   return it && { ...it, card: c.key };
 };
 /** null: its game is invalid, or it was an ICM hand and ICM is off with these settings (it would be graded as another hand). */
 const preflopItem = (settings: TournamentSettings, c: ReviewCard): PfdReplay | null => {
   if (c.row.src !== 'preflop') return null;
   const it = pfdReplay(settings, c.row.rec);
+  if (it.changed) return null;
   const game = preflopGameFromSettings(it.settings, it.stackBb);
   if (preflopGameErrors(game).length) return null;
   if (it.model === 'icm') {
@@ -118,7 +125,9 @@ export function ensurePlan(settings: TournamentSettings, day: number) {
     const { recent, history } = trainRows();
     const skips = readSkips(uid, day);
     const can = ready(settings);
-    next = buildPlan(recent, history, day, (c) => skips[c.key] === undefined && can(c));
+    next = buildPlan(recent, history, day, {
+      card: (c) => skips[c.key] === undefined && can(c), group: (key) => focusOf(settings, uid, key, recent) !== null,
+    });
     browserStore.setItem(planKey(uid), JSON.stringify(next));
   }
   planStore.set({ plan: next });
@@ -126,16 +135,18 @@ export function ensurePlan(settings: TournamentSettings, day: number) {
 
 export const doneOf = (s: PlanStep, rows: readonly TrainRow[], day: number): number => stepDone(s, rows, day, skippedToday(planStore.get().uid ?? '', day));
 
-/** The step being played, for the bar above the drills. */
-let playing: { step: PlanStep; day: number } | null = null;
+/** The step being played, for the bar above the drills; dropped when it is done or the player leaves it (leaveStep). */
+let playing: { step: PlanStep; day: number; uid: string } | null = null;
 function updateBar() {
   if (!playing) return;
-  const { step, day } = playing;
-  planBar.set({ step: { title: stepTitle(step), done: doneOf(step, trainRows().history, day), of: stepHands(step) } });
+  const { step, day, uid } = playing;
+  const of = stepHands(step), done = doneOf(step, trainRows().history, day);
+  planBar.set({ step: { title: stepTitle(step), done, of, uid } });
+  if (done >= of) playing = null;
 }
 export function closeBar() {
   playing = null;
-  if (planBar.get().step) planBar.set({ step: null });
+  leaveStep();
 }
 
 let skipsSeen = 0;
@@ -149,6 +160,7 @@ decisionLog.subscribe(() => {
     browserStore.setItem(skipKey(uid), JSON.stringify(map));
   }
   skipsSeen = skipped.length;
+  if (playing && planBar.get().step?.uid !== uid) playing = null; // left, or another player
   updateBar();
 });
 
@@ -159,69 +171,116 @@ decisionLog.subscribe(() => {
 const pushfoldDrill = () => import('./DrillTab');
 const preflopDrill = () => import('./preflopDrillRun');
 
-/** Drills a leak group (also outside the plan); false when the settings leave no such spot. */
-export async function startFocus(settings: TournamentSettings, group: string): Promise<boolean> {
+/** The drill of a leak group for player `uid`, or null when the settings leave no such spot. */
+function focusOf(settings: TournamentSettings, uid: string, group: string, rows: readonly TrainRow[]): { src: 'pushfold'; config: DrillConfig } | { src: 'preflop'; config: PfdConfig } | null {
+  const { src, kind } = parseGroup(group);
+  const leak = leakProfile(rows).find((l) => l.key === group);
+  if (src === 'pushfold') {
+    const config = focusConfig(settings, group, leak?.stage ?? null, parseLevelState(browserStore.getItem(levelKey(uid))).level === 1);
+    return config && { src, config };
+  }
+  const level = parseLevelState(browserStore.getItem(pfdLevelKey(uid))).level;
+  const config = focusPfdConfig(group, 'chipEV', level === 1 || (kind === 'vsRaise' && leak?.position === 'BB'));
+  const gameAt = (bb: number) => preflopGameFromSettings(settings, bb);
+  if (config.stacks.some((bb) => preflopGameErrors(gameAt(bb)).length) || !pfdUnits(settings.tableSize, config, gameAt).length) return null;
+  return { src, config };
+}
+
+/** The player changed while a chunk was loading: nothing is started for the old one. */
+const gone = (uid: string) => planStore.get().uid !== uid;
+
+/** Starts the drill of a leak group; false when the settings leave no such spot. */
+async function startFocus(settings: TournamentSettings, group: string): Promise<boolean> {
+  const uid = planStore.get().uid ?? '';
+  const f = focusOf(settings, uid, group, trainRows().recent);
+  if (!f) return false;
   const { src, kind, band } = parseGroup(group);
   const drill = { id: planTag(group), name: groupLabel(src, kind, band) };
-  if (src === 'pushfold') {
-    const config = focusConfig(settings, group, leakProfile(trainRows().recent).find((l) => l.key === group)?.stage ?? null);
-    if (!config) return false;
+  if (f.src === 'pushfold') {
     const m = await pushfoldDrill();
+    if (gone(uid)) return true;
     setView('pushfold');
-    m.startCustom({ ...drill, config, settings });
+    m.startCustom({ ...drill, config: f.config, settings });
   } else {
     const m = await preflopDrill();
-    m.loadUser(planStore.get().uid ?? ''); // their level
+    if (gone(uid)) return true;
+    m.loadUser(uid);
     setView('preflop');
-    m.start(focusPfdConfig(group, m.store.get().draft.model, m.levelStore.get().state.level === 1), settings, drill);
+    m.start({ ...f.config, model: m.store.get().draft.model }, settings, drill);
   }
   return true;
 }
 
-/** Replays `keys` of one drill; the cards that no longer rebuild are skipped. False when none is left. */
+/** Replays `keys` of one drill; cards of other settings stay for later. False when none can be played now. */
 async function startReview(settings: TournamentSettings, src: TrainSrc, keys: readonly string[]): Promise<boolean> {
+  const uid = planStore.get().uid ?? '';
   const { cards } = reviewCards(trainRows().history);
-  const todo = keys.map((k) => cards.find((c) => c.key === k)).filter((c): c is ReviewCard => c !== undefined);
-  // The chunk first: a failed load must not count cards as skipped.
-  const run = src === 'pushfold' ? await pushfoldDrill() : await preflopDrill();
-  const build = <T,>(of: (s: TournamentSettings, c: ReviewCard) => T | null): T[] => todo.map((c) => {
-    const it = of(settings, c);
-    if (!it) logSkipped(c.key);
-    return it;
-  }).filter((x): x is Awaited<T> & T => x !== null);
-  for (const k of keys) if (!todo.some((c) => c.key === k)) logSkipped(k); // no longer in the history
-  if ('startReview' in run) {
+  const todo: ReviewCard[] = [];
+  for (const k of keys) {
+    const c = cards.find((x) => x.key === k);
+    if (c) todo.push(c); else logSkipped(k); // no longer in the history
+  }
+  const build = <T,>(of: (s: TournamentSettings, c: ReviewCard) => T | null): T[] => todo.flatMap((c) => of(settings, c) ?? []);
+  if (src === 'pushfold') {
     const items = build(pushfoldItem);
-    if (!items.length) return false;
+    if (!items.length) return !todo.length;
+    const m = await pushfoldDrill();
+    if (gone(uid)) return true;
     setView('pushfold');
-    run.startReview(replayGroups(items), settings);
+    m.startReview(replayGroups(items), settings);
   } else {
     const items = build(preflopItem);
-    if (!items.length) return false;
+    if (!items.length) return !todo.length;
+    const m = await preflopDrill();
+    if (gone(uid)) return true;
+    m.loadUser(uid);
     setView('preflop');
-    run.startReplay(items, settings);
+    m.startReplay(items, settings);
   }
   return true;
 }
 
 /** Starts (or goes on with) a step in its drill view; false when nothing of it can be played on these settings. */
-export async function startStep(settings: TournamentSettings, step: PlanStep, day: number): Promise<boolean> {
-  playing = { step, day };
-  let ok = true;
-  if (step.type === 'focus') ok = await startFocus(settings, step.group);
-  else if (step.type === 'review') {
-    const seen = new Set(trainRows().history.filter((r) => r.replay && dayOf(r.at) === day).map((r) => r.card));
-    const skipped = skippedToday(planStore.get().uid ?? '', day);
-    ok = await startReview(settings, step.src, step.cards.filter((c) => !seen.has(c) && !skipped.has(c)));
-  } else if (step.src === 'pushfold') {
-    (await pushfoldDrill()).leavePlanDrill();
-    setView('pushfold');
-  } else {
-    const m = await preflopDrill();
-    if (m.store.get().active?.focus) m.quit();
-    setView('preflop');
+export async function startStep(settings: TournamentSettings, step: PlanStep): Promise<boolean> {
+  const day = dayOf(new Date()), uid = planStore.get().uid ?? '';
+  playing = { step, day, uid };
+  updateBar();
+  let ok = false;
+  try {
+    if (step.type === 'focus') ok = await startFocus(settings, step.group);
+    else if (step.type === 'review') {
+      const seen = new Set(trainRows().history.filter((r) => r.replay && dayOf(r.at) === day).map((r) => r.card));
+      const skipped = skippedToday(uid, day);
+      ok = await startReview(settings, step.src, step.cards.filter((c) => !seen.has(c) && !skipped.has(c)));
+    } else {
+      ok = true;
+      if (step.src === 'pushfold') {
+        const m = await pushfoldDrill();
+        if (gone(uid)) return true;
+        setView('pushfold');
+        m.startOwn(settings);
+      } else {
+        const m = await preflopDrill();
+        if (gone(uid)) return true;
+        m.loadUser(uid);
+        setView('preflop');
+        const a = m.store.get().active;
+        if (!a || a.focus) m.start(m.store.get().draft, settings);
+      }
+    }
+  } finally {
+    if (!ok) closeBar(); // nothing started, or its chunk did not load
   }
-  if (ok) updateBar(); else closeBar();
   return ok;
 }
 
+/** "Luyện" in the leak list: the plan's own step when it has one to finish, else the drill without a count. */
+export async function startLeak(settings: TournamentSettings, group: string): Promise<boolean> {
+  const { plan, uid } = planStore.get();
+  const day = dayOf(new Date());
+  const step = plan?.steps.find((s) => s.type === 'focus' && s.group === group);
+  if (step && doneOf(step, trainRows().history, day) < stepHands(step)) return startStep(settings, step);
+  const ok = await startFocus(settings, group);
+  if (ok) planBar.set({ step: { title: stepTitle({ type: 'focus', group, hands: 0 }), done: 0, of: 0, uid: uid ?? '' } });
+  return ok;
+}

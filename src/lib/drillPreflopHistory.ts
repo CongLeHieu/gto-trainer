@@ -144,6 +144,8 @@ export function readPfdDecision(x: unknown): PfdDecision | null {
 
 /** Decisions kept in the browser signed out, and loaded from the account signed in (the newest ones). */
 export const PFD_HISTORY_MAX = 500;
+/** localStorage key of a player's level state ('' signed out). */
+export const pfdLevelKey = (uid: string): string => `gto.pfDrillLevel:${uid || 'anon'}`;
 /** localStorage key of the signed-out history. */
 export const PFD_LOCAL_KEY = 'gto.pfDrillHistory:anon';
 /** Decisions kept per user in the DB; mirrored in supabase/schema.sql (preflop_decisions_trim, "offset 4999"). */

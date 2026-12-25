@@ -30,7 +30,7 @@ export function TrainerTab({ user }: { user: User | null }) {
             onClick={() => setView(x)}>{l}</button>
         ))}
       </div>
-      {(v === 'pushfold' || v === 'preflop') && <PlanBar />}
+      {(v === 'pushfold' || v === 'preflop') && <PlanBar uid={user?.id ?? ''} />}
       {v === 'pushfold' && <TabIntro tab="trainer" />}
       {v === 'pushfold' && <Loading fallback={<p className="muted">Đang tải…</p>}><DrillTab user={user} /></Loading>}
       {v === 'preflop' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopDrill uid={user?.id} /></LazySlot>}
@@ -41,14 +41,15 @@ export function TrainerTab({ user }: { user: User | null }) {
 }
 
 /** The plan step being played: its progress and the way back to the plan. */
-function PlanBar() {
+function PlanBar({ uid }: { uid: string }) {
   const { step } = planBar.use();
-  if (!step) return null;
-  const over = step.done >= step.of;
+  if (!step || step.uid !== uid) return null;
+  const over = step.of > 0 && step.done >= step.of;
   return (
-    <div className="row small tp-bar" role="status">
-      <span>{over ? 'Xong bước này' : 'Kế hoạch hôm nay'}: {step.title} · <b>{step.done}/{step.of}</b></span>
-      <button className={over ? 'primary' : ''} onClick={() => setView('plan')}>Về kế hoạch</button>
+    <div className="row small tp-bar">
+      <span>{over && 'Xong: '}{step.title}{step.of > 0 && <> · <b>{step.done}/{step.of}</b></>}</span>
+      <button className={over ? 'primary' : ''} onClick={() => { planBar.set({ back: true }); setView('plan'); }}>Về kế hoạch</button>
+      <span className="sr-only" role="status">{over && 'Xong bước này của kế hoạch'}</span>
     </div>
   );
 }

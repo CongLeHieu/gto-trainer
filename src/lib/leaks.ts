@@ -11,7 +11,9 @@ import { DRILL_STAGE_LABELS, DRILL_STAGES, DrillGrade, DrillRecord, drillStats, 
 import { DEPTH_BUCKETS, depthBucket, effectiveOf, isTimeout, positionOf, spotKey, UNKNOWN } from './drillReport';
 import { PFD_KINDS, PFD_STACKS } from './drillPreflop';
 import { heroLabel, PfdDecision, pfdSpotKey } from './drillPreflopHistory';
+import { isPlanTag } from './planTag';
 import type { PfAction } from './preflop';
+import type { PreflopNodeKind } from './preflopStudy';
 import { EV_TIE_BB } from './study';
 
 export type TrainSrc = 'pushfold' | 'preflop';
@@ -20,7 +22,7 @@ export const SRC_LABELS: Record<TrainSrc, string> = { pushfold: 'Push/fold', pre
 /** How a mistake went wrong: folded too much, played too much, called instead of raising, raised instead of calling, wrong size. */
 export type LeakDir = 'tight' | 'loose' | 'passive' | 'aggressive' | 'size';
 export const DIR_LABELS: Record<LeakDir, string> = {
-  tight: 'fold quá nhiều', loose: 'vào tiền quá rộng', passive: 'call khi nên raise / all-in', aggressive: 'raise / all-in khi nên call', size: 'chọn sai giữa raise và all-in',
+  tight: 'fold quá nhiều', loose: 'chơi quá rộng (nên fold)', passive: 'call khi nên raise / all-in', aggressive: 'raise / all-in khi nên call', size: 'chọn sai giữa raise và all-in',
 };
 
 /** One decision of either drill. `band`: stack band key; `stage`: push/fold only; `card`: the hand's identity across its replays. */
@@ -45,7 +47,12 @@ export const PFD_BANDS: { key: string; stacks: number[] }[] = [
   { key: '40–60bb', stacks: PFD_STACKS.filter((s) => s > 30) },
 ];
 
-const isMistake = (r: { grade: DrillGrade; ev_loss_bb: number }): boolean => !isGood(r.grade) && r.ev_loss_bb >= EV_TIE_BB;
+/** Not graded good, though the player did not just follow the RNG roll of a mixed hand (what RNG mode asks for). */
+const missed = (r: { grade: DrillGrade; spot: { rng?: { mixed: boolean; followed: boolean } } }): boolean =>
+  !isGood(r.grade) && !(r.spot.rng?.mixed === true && r.spot.rng.followed === true);
+const isMistake = (r: Parameters<typeof missed>[0] & { ev_loss_bb: number }): boolean => missed(r) && r.ev_loss_bb >= EV_TIE_BB;
+/** Graded Mistake or Blunder (≥ 0.3bb). */
+const isBad = (g: DrillGrade): boolean => g === 'mistake' || g === 'blunder';
 
 function pfdDir(chosen: PfAction, best: PfAction): LeakDir | null {
   if (chosen === best) return null;
@@ -74,7 +81,7 @@ export function preflopRow(rec: PfdDecision): TrainRow {
   return {
     src: 'preflop', rec, at: rec.created_at, kind: rec.node, band: PFD_BANDS.find((b) => b.stacks.includes(rec.stack_bb))!.key, position: heroLabel(rec), stage: null,
     replay: s.replay === true, timeout: s.timeout === true, dir: isMistake(rec) ? pfdDir(rec.action, rec.best) : null,
-    card: `preflop|${pfdSpotKey(rec)}|${s.ante.type}${s.ante.amount}|${s.openBb}`, ...tag(s.drill),
+    card: `preflop|${pfdSpotKey(rec)}|${s.ante.type}${s.ante.amount}|${s.openBb}|${s.icm ?? ''}`, ...tag(s.drill),
   };
 }
 
@@ -103,6 +110,15 @@ export const FEW_N = 25;
 /** Ranking: the most one hand counts (bb), and the weight (hands) of the drill's own mean. */
 const LOSS_CAP_BB = 3;
 const PRIOR_N = 10;
+/** Deepest effective stack (bb) of the push/fold model: deeper decisions (own tables, satellites) are not a group of the profile. */
+const PUSHFOLD_MAX_EFF = 20;
+/**
+ * Rough times each preflop node comes up per 100 hands dealt (shipped grid, 8-max, qa/reports/T-8/poker-critic.md P-3; facing
+ * an open shove: an estimate). The order multiplies by the square root of it, so a leak in a common spot goes
+ * first while a large one in a rare spot can still show.
+ */
+const KIND_FREQ: Record<PreflopNodeKind, number> = { rfi: 46, vsRaise: 40, vsJam: 3, vs3bet: 4, vs3betJam: 3, vs4bet: 0.5, vs4betJam: 1, vs5bet: 0.1 };
+const kindWeight = (src: TrainSrc, kind: string): number => (src === 'pushfold' ? 1 : Math.sqrt(KIND_FREQ[kind as PreflopNodeKind] / KIND_FREQ.rfi));
 
 export interface LeakGroup {
   /** "pushfold|call|7–10bb" */
@@ -113,7 +129,7 @@ export interface LeakGroup {
   label: string;
   stats: DrillStats;
   mistakes: number;
-  /** EV lost per hand used for the order (bb; capped and shrunk). */
+  /** EV lost per hand (bb; capped and shrunk) × how often the spot comes up: used for the order. */
   score: number;
   /** The mistakes' main direction, when it holds most of their EV. */
   dir: LeakDir | null;
@@ -158,7 +174,8 @@ function top<K extends string>(rows: readonly TrainRow[], of: (r: TrainRow) => K
 /** The groups of `rows` that lose EV, worst first. */
 export function leakProfile(rows: readonly TrainRow[]): LeakGroup[] {
   const out: LeakGroup[] = [];
-  for (const mine of groupBy(counted(rows), (r) => r.src).values()) {
+  const shallow = counted(rows).filter((r) => r.src === 'preflop' || effectiveOf(r.rec) <= PUSHFOLD_MAX_EFF);
+  for (const mine of groupBy(shallow, (r) => r.src).values()) {
     const capped = (xs: readonly TrainRow[]) => xs.reduce((a, r) => a + Math.min(LOSS_CAP_BB, loss(r)), 0);
     const mean = capped(mine) / mine.length;
     for (const [key, all] of groupBy(mine, groupKey)) {
@@ -167,10 +184,13 @@ export function leakProfile(rows: readonly TrainRow[]): LeakGroup[] {
       const stats = drillStats(g.map((r) => r.rec));
       // Under the tie band per hand, the group is played well: nothing to fix there.
       if (g.length < LEAK_MIN_N || bad.length < LEAK_MIN_MISTAKES || capped(g) / g.length < EV_TIE_BB) continue;
+      // Little data: small slips on close hands name no leak, unless they repeat.
+      const few = g.length < FEW_N;
+      if (few && bad.length < 3 && !bad.some((r) => isBad(r.rec.grade))) continue;
       const { src, kind, band } = g[0];
       out.push({
-        key, src, kind, band, label: groupLabel(src, kind, band), stats, mistakes: bad.length, score: (capped(g) + PRIOR_N * mean) / (g.length + PRIOR_N),
-        dir: top(bad, (r) => r.dir, 2 / 3), stage: top(bad, (r) => r.stage, 0), position: top(bad, (r) => r.position, 0.5), few: g.length < FEW_N,
+        key, src, kind, band, label: groupLabel(src, kind, band), stats, mistakes: bad.length, score: kindWeight(src, kind) * (capped(g) + PRIOR_N * mean) / (g.length + PRIOR_N),
+        dir: top(bad, (r) => r.dir, 2 / 3), stage: top(bad, (r) => r.stage, 0.5), position: top(bad, (r) => r.position, 0.5), few,
       });
     }
   }
@@ -220,10 +240,14 @@ export const dayText = (day: number): string => {
 
 export interface TrainWeek { start: number; pushfold: DrillStats | null; preflop: DrillStats | null }
 
-/** Counted decisions by week (Monday first), newest first, at most `max`. A drill's weeks before `from[src]` are left out. */
+/**
+ * Counted decisions by week (Monday first), newest first, at most `max`. The plan's leak drills are left out: they are the
+ * player's worst spots, so practising them would read as playing worse.
+ * A drill's weeks before `from[src]` are left out.
+ */
 export function weekly(rows: readonly TrainRow[], max = 6, from: Partial<Record<TrainSrc, number>> = {}): TrainWeek[] {
   const monday = (r: TrainRow) => { const d = dayOf(r.at); return d - ((d + 3) % 7); }; // day 0 (1/1/1970) is a Thursday
-  const xs = counted(rows).filter((r) => !Number.isNaN(dayOf(r.at)) && monday(r) >= (from[r.src] ?? -Infinity));
+  const xs = counted(rows).filter((r) => !isPlanTag(r.drill) && !Number.isNaN(dayOf(r.at)) && monday(r) >= (from[r.src] ?? -Infinity));
   return [...groupBy(xs, (r) => String(monday(r)))].map(([k, g]) => {
     const of = (src: TrainSrc) => { const y = g.filter((r) => r.src === src).map((r) => r.rec); return y.length ? drillStats(y) : null; };
     return { start: +k, pushfold: of('pushfold'), preflop: of('preflop') };
@@ -233,7 +257,8 @@ export function weekly(rows: readonly TrainRow[], max = 6, from: Partial<Record<
 /** First whole week of a history cut at `limit` rows (its oldest week is incomplete); undefined: nothing was cut. */
 export function wholeWeeksFrom(rows: readonly TrainRow[], limit: number): number | undefined {
   if (rows.length < limit) return undefined;
-  const oldest = Math.min(...rows.map((r) => dayOf(r.at)));
+  const days = rows.map((r) => dayOf(r.at)).filter((d) => !Number.isNaN(d));
+  const oldest = Math.min(...days);
   return oldest - ((oldest + 3) % 7) + 7;
 }
 
@@ -244,7 +269,7 @@ export function wholeWeeksFrom(rows: readonly TrainRow[], limit: number): number
 /** Days until a missed hand comes back: after the miss, then after each correct answer on or after its day. */
 export const REVIEW_DAYS: readonly number[] = [1, 3, 7, 21];
 
-/** A missed hand under review. `row`: its latest wrong answer (rebuilt for the replay). `step`: index in REVIEW_DAYS. */
+/** A missed hand under review. `row`: its costliest wrong answer (rebuilt for the replay). `step`: index in REVIEW_DAYS. */
 export interface ReviewCard { key: string; row: TrainRow; step: number; due: number }
 
 /** The cards still under review and how many were learnt (every step passed), from the whole history (any order). */
@@ -254,11 +279,13 @@ export function reviewCards(rows: readonly TrainRow[]): { cards: ReviewCard[]; l
   for (const row of rows.filter((r) => !r.timeout && !Number.isNaN(dayOf(r.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
     const key = row.card, day = dayOf(row.at), card = cards.get(key);
     const { grade } = row.rec;
-    if (!isGood(grade)) {
-      // A new card needs a Mistake or worse: a close decision missed by < 0.3bb is not worth drilling as one hand.
-      if (!card && grade === 'inaccuracy') continue;
-      cards.set(key, { key, row, step: 0, due: day + REVIEW_DAYS[0] });
+    const worst = card && loss(card.row) >= loss(row) ? card.row : row;
+    if (isBad(grade) && missed(row.rec)) {
+      cards.set(key, { key, row: worst, step: 0, due: day + REVIEW_DAYS[0] });
       learnt.delete(key);
+    } else if (missed(row.rec)) {
+      // A small slip (< 0.3bb) starts no card; on a card it comes back tomorrow at the same step.
+      if (card) cards.set(key, { ...card, row: worst, due: day + REVIEW_DAYS[0] });
     } else if (card && day >= card.due) { // answered right before its day ("Drill lại" of the same session): not a test of memory
       const step = card.step + 1;
       if (step < REVIEW_DAYS.length) cards.set(key, { ...card, step, due: day + REVIEW_DAYS[step] });

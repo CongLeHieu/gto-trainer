@@ -4,6 +4,7 @@
 import { DealtHand, DrillConfig, DrillNodeType, DrillSetupError, DrillSpot, hardClasses } from './drill';
 import { parseRange } from './hands';
 import { positionLabels } from './pushfoldMulti';
+import { effectiveStack } from './study';
 import { dealWeighted } from './trainer';
 
 /** Tables drawn before giving up on the asked hero positions. */
@@ -35,6 +36,21 @@ export function drawAtPos(pos: readonly string[] | undefined, draw: (anyNode: bo
     if (spot.candidates.length && at(spot.candidates[0].hero)) return { ...spot, candidates: spot.candidates.filter((x) => at(x.hero)) };
   }
   throw new DrillSetupError(NO_POS_SPOT, true);
+}
+
+const NO_BAND_SPOT = 'Không tạo được tình huống ở khoảng stack này với thiết lập giải hiện tại.';
+/**
+ * A spot of `draw` whose designated node has its effective stack in `band` (DrillConfig.effBb), keeping only the candidates
+ * in it; redrawn up to POS_TRIES times (a call's shover is often shorter than the hero). No `band`: one draw, unchanged.
+ */
+export function drawInBand(band: DrillConfig['effBb'], draw: () => DrillSpot): DrillSpot {
+  if (!band) return draw();
+  for (let t = 0; t < POS_TRIES; t++) {
+    const spot = draw();
+    const candidates = spot.candidates.filter((x) => { const e = effectiveStack(spot.game.stacks, x); return e > band[0] && e <= band[1]; });
+    if (candidates.length && candidates[0] === spot.candidates[0]) return { ...spot, candidates };
+  }
+  throw new DrillSetupError(NO_BAND_SPOT, true);
 }
 
 const parsed = new Map<string, number[]>();

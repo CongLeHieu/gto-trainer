@@ -37,7 +37,7 @@ import {
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
-import { dealFiltered, drawAtPos, nodesAtPos } from '../lib/drillFilter';
+import { dealFiltered, drawAtPos, drawInBand, nodesAtPos } from '../lib/drillFilter';
 import { adaptStep, CLEAR_VARIETY, DrillLevel, DrillModes, level1Dealable } from '../lib/drillLevel';
 import { balancedNodes, levelSpotConfig, NodeCounts, policyAllows } from '../lib/drillPolicy';
 import type { ReplayItem } from '../lib/drillReport';
@@ -217,7 +217,7 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
       const { fieldSpot } = await fieldChunk();
       draw = (nodes) => fieldSpot(a.settings, { ...cfg, nodes }, stage);
     }
-    const spot = drawAtPos(cfg.heroPos, (anyNode) => draw(anyNode ? all : types));
+    const spot = drawInBand(cfg.effBb, () => drawAtPos(cfg.heroPos, (anyNode) => draw(anyNode ? all : types)));
     expectHands(job, expected(handsPerSolve(spot.game.mode)));
     // Satellite scenario (B-60) and field tables (DRILL-3 D-3: short-handed PKO final tables have any-two calls):
     // degenerate nodes are skipped. While the user waits (`urgent`), the worker solves only the first candidate's

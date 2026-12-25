@@ -7,4 +7,13 @@
 .tp-count { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
 .tp-done .tp-what { color: var(--muted); }
 .tp-done .tp-count { color: var(--good); }
-@media (pointer: coarse) { .tp button { min-height: 40px; } }
+@media (pointer: coarse) { .tp button { min-height: var(--tap); } }
+.tp h2:focus:not(:focus-visible) { outline: none; }
+.tp-over { color: var(--good); }
+@media (pointer: coarse) { .tp summary { min-height: var(--tap); padding-block: 9px; } }
+@media (max-width: 480px) {
+  .tp .tp-steps .tp-what { flex-basis: 100%; }
+  .tp-steps .tp-count { text-align: left; }
+  .tp-steps button { margin-left: auto; }
+  .tp-weeks th, .tp-weeks td { padding: 4px 3px; font-size: var(--fs-xs); }
+}

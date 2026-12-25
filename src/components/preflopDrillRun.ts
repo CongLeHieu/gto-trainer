@@ -18,7 +18,7 @@ import {
   actionLabels, defaultPfdConfig, drawUnit, parsePfdConfig, PfdConfig, PfdConfigError, pfdIcmOffText, PfdModel, pfdNotes, PFD_NO_SPOT, pfdPrompt, PfdScore,
   pfdSizes, pfdUnits, SeatState, seatStates, spotName, subgameCandidates, usableReport,
 } from '../lib/drillPreflop';
-import { joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PfdReplay, PFD_HISTORY_MAX, PFD_LOCAL_KEY, readPfdDecision } from '../lib/drillPreflopHistory';
+import { joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PfdReplay, PFD_HISTORY_MAX, pfdLevelKey, PFD_LOCAL_KEY, readPfdDecision } from '../lib/drillPreflopHistory';
 import { clearDealable, dealPfd, drawRoll, pfdLevelConfig, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, PfdRng, scorePfd } from '../lib/drillPreflopLevel';
 import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
@@ -97,7 +97,6 @@ export const clock = decisionClock();
 // ---------------------------------------------------------------------------------------------
 
 const LOCAL_KEY = PFD_LOCAL_KEY;
-const levelKeyOf = (uid: string) => `gto.pfDrillLevel:${uid || 'anon'}`;
 const writes = debouncedStore(browserStore);
 if (typeof window !== 'undefined') {
   addEventListener('pagehide', writes.flush);
@@ -112,9 +111,10 @@ let levelUser: string | null = null;
 export function loadUser(uid: string) {
   if (levelUser !== uid) {
     writes.flush(); // the old user's pending writes first
+    if (store.get().active?.focus) quit(); // a plan drill is the old user's
     if (levelUser !== null) { newSession(); store.set({ report: null, saveErr: '' }); } // the session is the old user's (QA R-1)
     levelUser = uid;
-    const raw = browserStore.getItem(levelKeyOf(uid));
+    const raw = browserStore.getItem(pfdLevelKey(uid));
     // A player from before the levels (an old stored config, no level yet) keeps that config: Tự chọn, stored now, because
     // the config loses its old form on the next change.
     if (raw === null && preLevelConfig) setLevelState({ ...defaultLevelState(), level: null });
@@ -143,7 +143,7 @@ if (typeof window !== 'undefined') {
 
 export function setLevelState(state: LevelState, banner: LevelChange = null) {
   levelStore.set({ state, banner });
-  if (levelUser !== null) writes.set(levelKeyOf(levelUser), () => JSON.stringify(state));
+  if (levelUser !== null) writes.set(pfdLevelKey(levelUser), () => JSON.stringify(state));
 }
 
 function save(record: PfdDecision, uid: string) {

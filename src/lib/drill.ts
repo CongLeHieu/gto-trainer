@@ -78,6 +78,8 @@ export interface DrillConfig {
   ftBubble?: true;
   /** Field stacks: the hero opens from the BTN or the SB only (B-59 Cấp 1). Only set by levelSpotConfig. */
   heroSeats?: 'btnSb';
+  /** Leak drills (T-8, dailyPlan.ts) only: the effective stack of the decision, above the first and up to the second (bb). */
+  effBb?: readonly [number, number];
   /** Custom drills (T-9, customDrill.ts) only. Random tables: the hero positions to drill (labels; drillFilter.ts). */
   heroPos?: string[];
   /** Table mode: only the call node against this shover (position in action order), not every earlier seat. */

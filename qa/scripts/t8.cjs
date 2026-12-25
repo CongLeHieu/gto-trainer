@@ -34,8 +34,7 @@ const rec = (name, ok, info = '') => { if (!ok) failed++; console.log(`${ok ? 'P
   await shot('empty');
   await page.locator('.tp-steps button').first().click();
   rec('a free step opens its drill with the plan bar', /0\/15/.test(await page.locator('.tp-bar').textContent()));
-  await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
-  await play(8, 'f');
+  await play(8, 'f'); // it starts by itself
   rec('the plan bar counts the answers', /8\/15/.test(await page.locator('.tp-bar').textContent()));
   await tab('Preflop 15–60bb');
   await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
@@ -97,11 +96,26 @@ const rec = (name, ok, info = '') => { if (!ok) failed++; console.log(`${ok ? 'P
   rec('plan and progress survive a reload (the view too)', JSON.stringify(await steps()) === JSON.stringify(before), (await steps()).join(' | '));
   for (const s of await page.locator('.tp details summary').all()) await s.click();
   await shot('plan-open');
+  // Leaving a leak drill drops the bar; coming back from the bar focuses the next step.
+  await focus.first().click();
+  await dealt();
+  await page.getByRole('button', { name: 'Thoát bài' }).click();
+  rec('Thoát bài ends the leak drill and its bar', !(await page.locator('.tp-bar').count()) && !(await page.locator('.dr-spot').count()));
+  await tab('Kế hoạch luyện');
 
   await page.setViewportSize({ width: 390, height: 844 });
   const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   rec('phone: no horizontal overflow', over <= 0, `${over}px`);
   await shot('phone');
+  const w = await page.locator('.tp-weeks').evaluate((t) => t.scrollWidth - t.parentElement.clientWidth);
+  rec('phone: the weekly table fits', w <= 0, `${w}px`);
+  await focus.first().click();
+  await play(1, 'f');
+  const box = await page.locator('.tp-bar').boundingBox();
+  rec('phone: the plan bar stays on screen', !!box && box.y >= 0 && box.y < 844, box && `y ${box.y}`);
+  if (shots) await page.screenshot({ path: `${shots}/phone-bar.png` });
+  await page.locator('.tp-bar button').click();
+  rec('back in the plan the next step has the focus', await page.evaluate(() => !!document.activeElement?.closest('.tp-steps')));
   rec('no console errors', !errors.length, errors.join(' | '));
   await browser.close();
   process.exit(failed ? 1 : 0);

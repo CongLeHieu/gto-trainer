@@ -231,6 +231,8 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .drill .panel + .panel, .drill > div > .panel + .panel { margin-top: 16px; }
 .dr-history th[colspan] { padding-top: 10px; }
 .dr-level-banner, .dr-replay-banner, .tp-bar { border-left: 3px solid var(--accent); padding: 4px 10px; margin: 8px 0; background: var(--cell); }
+/* Plan step (T-8): the count and the way back stay on screen in the one-column layout */
+@media (max-width: 860px) { .tp-bar { position: sticky; top: 0; z-index: 5; flex-wrap: nowrap; justify-content: space-between; } .tp-bar button { flex: none; } }
 .dr-report h3:focus, .dr-spot:focus { outline: none; }
 .dr-spot { scroll-margin-top: 8px; }
 .dr-rng { margin: 4px 0; font-variant-numeric: tabular-nums; }

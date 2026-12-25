@@ -2,10 +2,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { buildPlan, DailyPlan, focusConfig, focusPfdConfig, FOCUS_HANDS, readPlan, REVIEW_MAX, stepDone, stepHands } from '../src/lib/dailyPlan';
-import { defaultDrillConfig, drillConfigErrors, DrillGrade, drillRecord, DrillRecord, generateSpot, readRecord } from '../src/lib/drill';
+import { drawInBand } from '../src/lib/drillFilter';
+import { fieldSpot } from '../src/lib/drillField';
+import { effectiveStack } from '../src/lib/study';
+import { defaultDrillConfig, drillConfigErrors, DrillGrade, drillRecord, DrillRecord, drillStageSettings, generateSpot, readRecord } from '../src/lib/drill';
 import { pfdConfigErrors, PFD_STACKS } from '../src/lib/drillPreflop';
 import { icmPrint, pfdReplay, PfdDecision, readPfdDecision } from '../src/lib/drillPreflopHistory';
-import { replaySpot } from '../src/lib/drillReport';
+import { depthBucket, replaySpot } from '../src/lib/drillReport';
 import {
   breakdown, dayOf, dueCards, GROUP_KEYS, handGroup, joinRows, leakProfile, PFD_BANDS, preflopRow, pushfoldRow, reviewCards, TrainRow, weekly, wholeWeeksFrom,
 } from '../src/lib/leaks';
@@ -73,7 +76,10 @@ describe('spaced repetition', () => {
   it('a right answer before its day does not count, a late one does; a wrong one starts over', () => {
     expect(due([miss, pf(0, { replay: true }, 5)])).toEqual([1]);
     expect(due([miss, again(6)])).toEqual([9]);
+    expect(due([miss, again(1), again(4, 'mistake')])).toEqual([5]);
+    // A small slip keeps the step: right on day 5 goes on to the 7-day step.
     expect(due([miss, again(1), again(4, 'inaccuracy')])).toEqual([5]);
+    expect(due([miss, again(1), again(4, 'inaccuracy'), again(5)])).toEqual([12]);
   });
 
   it('a card needs a Mistake or worse that was really answered; the order of the rows does not matter', () => {
@@ -133,6 +139,25 @@ describe('leak profile', () => {
       ...many(20, (i) => pf(0, { stacks: [12, 12, 12, 12], ...(i < 8 ? { grade: 'mistake' } : {}) })),
     ];
     expect(leakProfile(rows)[0].band).toBe('10–15bb');
+  });
+
+  it('a leak in a common preflop spot goes before a larger one in a rare spot', () => {
+    const at4bet = (r: TrainRow): TrainRow => ({ ...r, kind: 'vs4bet' });
+    const rows = [
+      ...many(40, (i) => at4bet(pre(0, i < 16 ? { grade: 'mistake', action: 'fold', stack: 60 } : { stack: 60 }))),
+      ...many(40, (i) => pre(0, i < 10 ? { grade: 'mistake', action: 'fold', stack: 60 } : { stack: 60 })),
+    ];
+    expect(leakProfile(rows).map((l) => l.kind)).toEqual(['vsRaise', 'vs4bet']);
+  });
+
+  it('two small slips in few hands name no leak; a followed RNG roll is no mistake', () => {
+    const slips = (k: number) => many(8, (i) => pf(0, i < k ? { grade: 'inaccuracy' } : {}));
+    expect(leakProfile(slips(2))).toEqual([]);
+    expect(leakProfile(slips(3))).toHaveLength(1);
+    const r = pf(0);
+    if (r.src !== 'pushfold') throw new Error();
+    const rolled = pushfoldRow({ ...r.rec, grade: 'inaccuracy', ev_loss_bb: 0.1, spot: { ...r.rec.spot, rng: { roll: 5, threshold: 40, mixed: true, followed: true } as never } })!;
+    expect(rolled.dir).toBeNull();
   });
 
   it('leaves replays and timeouts out, needs enough hands and mistakes, forgets old ones', () => {
@@ -199,8 +224,28 @@ describe('daily plan', () => {
     const rows = many(20, (i) => pf(0, { grade: 'mistake', loss: 0.5 + i / 100, stacks: [8, 8, 8, 8 + i / 2] }));
     const step = buildPlan([], rows, D0 + 1).steps[0];
     expect(stepHands(step)).toBe(REVIEW_MAX);
-    const none = buildPlan([], rows, D0 + 1, () => false);
+    const none = buildPlan([], rows, D0 + 1, { card: () => false, group: () => false });
     expect(none.steps.every((s) => s.type === 'free')).toBe(true);
+  });
+
+  it('keeps places for the cards waiting longest', () => {
+    const old = many(4, (i) => pf(0, { grade: 'mistake', loss: 0.3 + i / 100, stacks: [8, 8, 8, 3 + i] }));
+    const rows = [...old, ...many(20, (i) => pf(5, { grade: 'blunder', stacks: [8, 8, 8, 8 + i / 2] }))];
+    const step = buildPlan([], rows, D0 + 6).steps[0];
+    expect(step.type === 'review' && old.every((r) => step.cards.includes(r.card))).toBe(true);
+  });
+
+  it('a push/fold leak drill deals its own effective-stack band', () => {
+    const s = sitePreset('gg'), rand = rng(7);
+    for (const g of [...GROUP_KEYS].filter((k) => k.startsWith('pushfold'))) {
+      const c = focusConfig(s, g, 'bubble')!;
+      for (let i = 0; i < 40; i++) {
+        const stage = drillStageSettings(s, c);
+        const spot = drawInBand(c.effBb, () => fieldSpot(s, c, stage, rand));
+        for (const x of spot.candidates) expect(`pushfold|${x.action}|${depthBucket(effectiveStack(spot.game.stacks, x))}`).toBe(g);
+      }
+    }
+    expect(focusConfig(s, 'pushfold|open|7–10bb', null, true)).toMatchObject({ heroSeats: 'btnSb', hardShare: 0.3 });
   });
 
   it('progress: replayed or skipped cards, tagged hands of a leak, untagged free hands, of today only', () => {

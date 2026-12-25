@@ -17,6 +17,7 @@ import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore,
 import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
+import { leaveStep } from './trainerView';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
@@ -138,15 +139,15 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {icmOff && <p className="warn small pf-notice">{icmOff} Các tay sẽ chấm theo chipEV.</p>}
         {!onGrid && !gameErrors.length && <p className="muted small">Thiết lập này không có dữ liệu tính sẵn: mỗi tình huống được giải khi chia (vài giây).</p>}
         <div className="row">
-          <button className="primary dr-start" disabled={errors.length > 0} onClick={() => start(draft, settings)}>
-            {st.active && !focus ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}
+          <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); start(draft, settings); }}>
+            {st.active && !focus ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : focus ? 'Chơi drill thường' : 'Bắt đầu drill'}
           </button>
           <LevelPicker state={lv} set={setLevelState} desc={(l) => PFD_LEVELS[l].text} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
         {focus && (
           <p className="small dr-custom">
-            Đang luyện <b>{focus.name}</b> (không tính lên/xuống cấp). <button className="link small" onClick={quit}>Thoát bài</button>
+            Đang luyện <b>{focus.name}</b> (không tính lên/xuống cấp{st.active!.settings !== settings ? '; vẫn theo thiết lập giải lúc bắt đầu' : ''}). <button className="link small" onClick={() => { leaveStep(); quit(); document.querySelector<HTMLElement>('.dr-start')?.focus(); }}>Thoát bài</button>
           </p>
         )}
         {errors.length > 0 && <ul className="warn small">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
