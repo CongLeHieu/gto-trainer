@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cardToString, parseCards, rankOf, rng } from '../src/lib/cards';
 import { FLOP_FORMAT, flopCards, sampleFlops } from '../src/lib/play/flopSet';
 import { botChoice, drawFlop, drawIndex, liveRange, nextReach, PlayDecision, playHand, PlayView, potGrade } from '../src/lib/play/playHand';
-import { addHand, botPlay, handText, noTotals, parseTotals } from '../src/lib/play/review';
+import { addHand, botPlay, handText, noTotals, parseTotals, rareChoice } from '../src/lib/play/review';
 import { DONK_BET, flopConfig, liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
 import { comboIndex, mapCard, PostflopSolution } from '../src/lib/postflop/postflop';
 import type { CalledPot } from '../src/lib/preflop';
@@ -189,6 +189,10 @@ describe('pieces', () => {
       expect(last.loss![last.chosen]).toBeLessThan(0.03 * last.pot + 1e-9);
     }
   }, 60_000);
+  it('notes a right choice that the solver hardly ever makes', () => {
+    const d = (freq: number[], grade: PlayDecision['grade'], street: 'flop' | 'preflop' = 'flop'): PlayDecision => ({ who: 'hero', street, options: [{ label: '', kind: 'check', adds: 0 }, { label: '', kind: 'bet', adds: 2 }], chosen: 1, pot: 6, freq, loss: [0, 0.1], grade });
+    expect([rareChoice(d([0.99, 0.01], 'correct')), rareChoice(d([0.9, 0.1], 'correct')), rareChoice(d([0.99, 0.01], 'mistake')), rareChoice(d([0.99, 0.01], 'best', 'preflop'))]).toEqual([true, false, false, false]);
+  });
   it('says which hand wins', () => {
     expect(handText(parseCards('AhQcQd9s3h5c2d'))).toBe('Pair Q, kicker A');
     expect(handText(parseCards('9hQcQd9s3h5c2d'))).toBe('Two pair Q và 9');
