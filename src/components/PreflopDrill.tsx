@@ -17,6 +17,7 @@ import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore,
 import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
+import { visibleBottom } from './places';
 import { leaveStep } from './trainerView';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
@@ -212,11 +213,11 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
             <p className="muted small">
               Tay khó: solver trộn hành động, hoặc hai hành động chênh nhau dưới {PFD_HARD_BB}bb. Drill bỏ qua các tình huống mà range đối thủ rất hẹp và
               các tay mà EV của solver chưa ổn định (một hành động solver chơi ≥ {MIXED_FREQ * 100}% lại mất ≥ {GRADE_LIMITS.inaccuracy}bb): ở đó nên xem
-              tần suất trong Study hơn là chấm theo EV.
+              tần suất trong Lời giải hơn là chấm theo EV.
             </p>
             <p className="muted small">
               Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, mỗi lần chỉ một người theo, chỉ BB được flat call open,
-              postflop tính bằng hệ số hiện thực hoá equity (xem Study → Preflop 15–60bb → “Vì sao xấp xỉ?”).
+              postflop tính bằng hệ số hiện thực hoá equity (xem Tra cứu → Lời giải → Preflop 15–60bb → “Vì sao xấp xỉ?”).
             </p>
           </details>
         </div>
@@ -329,7 +330,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
     handled.add(s);
     if (mayTakeFocus(document.activeElement)) el.focus({ preventScroll: true });
     const { top, bottom } = el.getBoundingClientRect();
-    if (top < 0 || (bottom > window.innerHeight && (s.modes.timebank || window.matchMedia('(max-width: 860px)').matches))) el.scrollIntoView({ block: 'nearest' });
+    if (top < 0 || (bottom > visibleBottom() && (s.modes.timebank || window.matchMedia('(max-width: 860px)').matches))) el.scrollIntoView({ block: 'nearest' });
   }, [s]);
   useEffect(() => { if (ans && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [ans]);
   // The verdict on screen (QA B-45b D-2): on a phone it starts below the fold.
@@ -402,7 +403,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}.</p>
           )}
           <p className="small muted">Cả range ở nút này: {summaryText(r)}.</p>
-          {sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem trong Study</button></p>}
+          {sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem lời giải</button></p>}
         </div>
       )}
     </div>

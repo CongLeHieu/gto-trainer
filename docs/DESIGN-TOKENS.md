@@ -56,6 +56,9 @@ Contrast is WCAG 2.x relative luminance. The UI is dark only.
 
 ## Part 2: design system (B-73, binding since UX-2)
 
+- **Navigation (UX-3):** five sections in the header, a bottom bar up to 900px; the views of a section are tabs under the
+  header. A view has one name everywhere (`SECTIONS` in `places.ts`); text that points to it says "Tra cứu → Lời giải".
+  Model assumptions sit in a closed `<details className="panel">`.
 - **Hand grid:** every 13×13 grid is `HandGrid` (`src/components/HandGrid.tsx`); a view only describes its 169 cells.
   - Keyboard: one tab stop; arrows, Home / End (row ends), Ctrl+Home / Ctrl+End; Enter / Space selects or paints; Shift +
     arrows paints along. Moves are `gridMove` in `src/lib/gridNav.ts`.

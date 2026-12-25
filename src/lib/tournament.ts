@@ -415,12 +415,16 @@ export function defaultPlayersLeft(s: TournamentSettings, stage: Stage = s.stage
     mid: Math.max(paid + 1, Math.round(n / 2)),
     nearBubble: Math.max(paid + 2, Math.round(paid * 1.1)),
     bubble: paid + 1,
-    itm: Math.max(t + 2, Math.round(paid * 0.75)),
+    itm: Math.max(t + 2, Math.round(paid * 0.75)), // small fields: may be before the money, see itmNote
     ftBubble: t + 1,
     finalTable: t,
   }[stage];
   return Math.max(2, Math.min(n, raw));
 }
+
+/** In a small field the ITM preset (one table and two more) can still be before the money: the note that says so, else null. */
+export const itmNote = (s: Pick<TournamentSettings, 'stage' | 'playersLeft' | 'eventType' | 'seats' | 'payouts'>): string | null =>
+  s.stage === 'itm' && s.playersLeft > paidCount(s) ? `Còn ${s.playersLeft} người, ${paidCount(s)} giải: chưa vào tiền` : null;
 
 /** Recomputes playersLeft from the stage (when the field / payouts / table change). Keeps the old value if the field is invalid. */
 function withDefaultPlayersLeft(s: TournamentSettings): TournamentSettings {
@@ -442,8 +446,11 @@ export function sitePreset(id: SitePresetId): TournamentSettings {
   return s;
 }
 
-/** Default: GGPoker, 8-max, BB ante 1bb, PKO. */
-export const defaultSettings = (): TournamentSettings => sitePreset('gg');
+/**
+ * Default (nothing saved yet): GGPoker table, 8-max, BB ante 1bb, as a freezeout. Not the site's PKO: some views do not
+ * count bounties, so a newcomer would start on warnings (UX-3b).
+ */
+export const defaultSettings = (): TournamentSettings => withEventType(sitePreset('gg'), 'freezeout');
 
 export const hasBounty = (e: EventType) => e === 'pko' || e === 'ko';
 

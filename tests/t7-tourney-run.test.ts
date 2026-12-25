@@ -7,7 +7,7 @@ import {
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { studyReport } from '../src/lib/study';
-import { heroTurn, LOG_MAX, nextBigBlind, runSkip, scoreRunDecision } from '../src/lib/tourneyRun';
+import { heroTurn, LOG_MAX, runSkip, scoreRunDecision } from '../src/lib/tourneyRun';
 import { shippedTieMatrix } from './helpers';
 
 const base = withEventType(withFieldSize(sitePreset('gg'), 100), 'freezeout');
@@ -103,7 +103,7 @@ describe('T-7 tournament run engine', () => {
       st = finishHand(st, plan, res as Exclude<typeof res, { stop: unknown }>);
     }
     expect(st.level).toBe(2);
-    expect(st.bb).toBeCloseTo(1.5625, 9);
+    expect(st.bb).toBeCloseTo(1.5, 9); // 1.000/2.000 → 1.250/2.500 → 1.500/3.000
     expect(st.trail.length).toBe(3);
   });
 
@@ -185,11 +185,11 @@ describe('T-7 tournament run engine', () => {
       const first = resolveHand(plan, res0);
       if (!first.stop) { st = finishHand(st, plan, first); continue; }
       const report = studyReport(m, plan.game, res0, first.stop);
-      const turn = heroTurn(plan, first.stop, report, false);
-      const act = turn.ask ? 'fold' : turn.act;
-      const done = resolveHand(plan, res0, act);
+      const turn = heroTurn(plan, first, report, false);
+      expect(turn.fold).toBeUndefined();
+      const done = resolveHand(plan, res0, 'fold');
       if (done.stop) throw new Error('stopped twice');
-      if (turn.ask) {
+      if (!turn.fold && turn.free === null) {
         const { score, decision } = scoreRunDecision(st, plan, report, 'fold');
         expect(score.lossBb).toBeGreaterThanOrEqual(0);
         expect(decision.action).toBe('fold');
@@ -197,21 +197,17 @@ describe('T-7 tournament run engine', () => {
         st = finishHand(st, plan, done, { decision });
         expect(st.decisions.at(-1)).toEqual(decision);
         scored++;
-      } else st = finishHand(st, plan, done, { auto: true });
+      } else st = finishHand(st, plan, done, { free: true });
     }
-    expect(scored + st.auto).toBeGreaterThan(0);
+    expect(scored).toBeGreaterThan(0);
   });
 
-  it('QA P-3: a short hero facing a deep shove is asked; only an effective stack > 20bb is skipped', () => {
-    const stacks = [30, 12, 15, 8];
-    expect(runSkip(stacks, { action: 'call', hero: 3, opener: 0 })).toBeNull();
+  it('QA P-3: a short hero facing a deep shove is scored; a deep effective stack is not (realism U-8: 12bb early, 15bb late)', () => {
+    expect(runSkip([30, 12, 15, 8], { action: 'call', hero: 3, opener: 0 })).toBeNull();
+    expect(runSkip([30, 12, 15, 14], { action: 'call', hero: 3, opener: 2 })).toBeNull(); // SB, 14bb effective
+    expect(runSkip([30, 12, 15, 25], { action: 'call', hero: 3, opener: 1 })).toBeNull(); // 12bb shover
     expect(runSkip([30, 12, 15, 25], { action: 'call', hero: 3, opener: 0 })).toMatch(/hiệu dụng/);
     expect(runSkip([30, 12, 15, 8], { action: 'open', hero: 0, opener: 0 })).not.toBeNull(); // UTG deep open
-  });
-
-  it('QA P-2: at a level change the big blind keeps the average at most the start average', () => {
-    expect(nextBigBlind(1, 15, 15)).toBeCloseTo(1.25, 9); // average = target: the plain step
-    expect(nextBigBlind(1, 40, 15)).toBeCloseTo(40 / 15, 9); // chips concentrated: blinds catch up
   });
 
   it('QA P-4: the big blind moves one occupied seat per hand, also after a bust', () => {

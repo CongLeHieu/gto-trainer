@@ -1,0 +1,10 @@
+const { chromium } = require('playwright');
+(async()=>{const O='/home/user/gto-trainer/qa/reports/realism-1/player/';const b=await chromium.launch();const p=await b.newPage({viewport:{width:390,height:844}});
+await p.goto('http://localhost:4174/');
+const tab=async n=>{await p.getByRole('button',{name:n,exact:true}).click();await p.waitForTimeout(500)};
+const act=p.locator('.pb-do .pfd-act:enabled'),next=p.locator('.pb-do button.primary:enabled');
+const run=async(lab)=>{for(let h=0;h<2;h++){for(;;){await act.first().or(next).waitFor({timeout:60000});if(await next.isVisible())break;const L=await act.allInnerTexts();const bx=await act.last().boundingBox();console.log(lab,'lastBtnBottom',Math.round(bx.y+bx.height),L.join('/'));if(h==0)await p.screenshot({path:O+'phone-'+lab+'.png'});const c=L.findIndex(l=>/^(Check|Call|Raise)/.test(l));await act.nth(Math.max(0,c)).click();await p.waitForTimeout(400)}if(h==0)await next.first().click();await p.waitForTimeout(400)}};
+await tab('Đấu bot');await p.getByLabel('Bàn đấu').selectOption('sb25');await p.getByRole('button',{name:'Chia bài'}).click();await run('bot');
+await tab('Chơi cả giải');await p.getByRole('button',{name:'Bắt đầu giải',exact:true}).click();await p.waitForTimeout(8000);await p.screenshot({path:O+'phone-tour.png'});
+await tab('Preflop 15–60bb');await p.getByRole('button',{name:'Bắt đầu drill'}).click();await p.waitForTimeout(3000);await p.screenshot({path:O+'phone-pre.png'});
+console.log('overflow',await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth));await b.close()})().catch(e=>{console.log(e.message.slice(0,400));process.exit(1)});

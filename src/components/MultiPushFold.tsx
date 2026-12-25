@@ -89,8 +89,8 @@ export function MultiPushFold() {
     <div>
       <div className="panel">
         <p className="muted small">
-          Nash push/fold nhiều người: khi mọi người trước đã fold, mỗi vị trí (UTG…SB) shove hoặc fold; các vị trí sau (tới BB) call hoặc fold — tối đa 1 người call (đơn giản hoá).
-          Theo thiết lập giải: {n} người ở bàn, {anteLabel(settings.ante)}, button ở ghế {sg.seats[n === 2 ? 0 : n - 3]}.
+          Khi mọi người trước đã fold, mỗi vị trí shove hoặc fold; các vị trí sau call hoặc fold, tối đa 1 người call.
+          Theo Thiết lập giải: {n} người ở bàn, {anteLabel(settings.ante)}, button ở ghế {sg.seats[n === 2 ? 0 : n - 3]}.
           Push/fold chỉ hợp lý khi stack ngắn (≤ {WARN_STACK}bb).
         </p>
         <div className="row" role="radiogroup" aria-label="Nguồn stack">
@@ -227,8 +227,8 @@ const Results = memo(function Results({ solved, stale, busy, opener, caller }: R
 
 function Assumptions() {
   return (
-    <div className="panel">
-      <h3>Giả định của mô hình (xấp xỉ, không phải solver đầy đủ)</h3>
+    <details className="panel">
+      <summary>Giả định của mô hình (xấp xỉ, không phải solver đầy đủ)</summary>
       <ul className="muted small">
         <li>Chỉ có shove hoặc fold (không min-raise, không limp). Tối đa MỘT người call: người call đầu tiên kết thúc hành động, những người sau fold. Thực tế có overcall / isolate, nên range call ở đây hơi rộng và shove vào nhiều người hơi rộng.</li>
         <li>Equity all-in lấy từ ma trận 169×169 tính trước (Monte Carlo), có card removal giữa người shove và người call (cả khi tính EV call lẫn EV fold); bỏ qua card removal của những người đã fold. Hoà (chia pot) là một kết quả riêng: không ai bị loại, không ai nhận bounty.</li>
@@ -237,6 +237,6 @@ function Assumptions() {
         <li>PKO/KO: khi người thắng cover và loại người thua, cộng phần bounty nhận ngay bằng tiền + 50% phần cộng vào bounty trên đầu mình (phần này chỉ nhận về sau, khi có người loại mình hoặc mình thắng giải). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ (ước lượng; nhập bounty từng ghế trong Thiết lập giải). Chỉ tính bounty khi có stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên bounty bị phóng đại. chipEV quy đổi 1 buy-in = tổng chip đang chơi / prize pool.</li>
         <li>Giải bằng CFR+ (regret matching) theo từng vị trí mở, từ SB ngược về UTG; dừng khi exploitability dưới mục tiêu hoặc tới giới hạn vòng lặp (con số exploitability được hiển thị).</li>
       </ul>
-    </div>
+    </details>
   );
 }

@@ -9,6 +9,7 @@ const BASE = process.argv[2] || 'http://localhost:4173/', SHOTS = process.argv[3
     const page = await browser.newPage({ viewport: { width, height } }), errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(BASE);
+    await page.locator('.main-nav button', { hasText: 'Chơi' }).click();
     await page.getByRole('button', { name: 'Đấu bot', exact: true }).click();
     await page.getByLabel('Đối thủ').selectOption('gto');
     await page.getByLabel('Bàn đấu').selectOption('btn40');

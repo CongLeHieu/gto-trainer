@@ -2,7 +2,8 @@
 // and starts its steps in the drill views. Maths in lib/leaks.ts and lib/dailyPlan.ts.
 import { decisionLog, logSkipped } from './decisionLog';
 import { moduleStore } from './moduleStore';
-import { leaveStep, planBar, setView } from './trainerView';
+import { go, placeStore } from './places';
+import { leaveStep, planBar } from './trainerView';
 import { buildPlan, DailyPlan, focusConfig, focusPfdConfig, PlanStep, readPlan, stepDone, stepHands, stepTitle } from '../lib/dailyPlan';
 import { loadTrainingRows } from '../lib/db';
 import { DrillConfig, LOCAL_HISTORY_KEY, LOCAL_HISTORY_MAX, parseLocalHistory, readRecord } from '../lib/drill';
@@ -189,6 +190,9 @@ function focusOf(settings: TournamentSettings, uid: string, group: string, rows:
 /** The player changed while a chunk was loading: nothing is started for the old one. */
 const gone = (uid: string) => planStore.get().uid !== uid;
 
+/** The player opened another view while a chunk was loading: the drill does not pull them back. */
+const away = () => placeStore.get().place !== 'plan';
+
 /** Starts the drill of a leak group; false when the settings leave no such spot. */
 async function startFocus(settings: TournamentSettings, group: string): Promise<boolean> {
   const uid = planStore.get().uid ?? '';
@@ -199,14 +203,16 @@ async function startFocus(settings: TournamentSettings, group: string): Promise<
   if (f.src === 'pushfold') {
     const m = await pushfoldDrill();
     if (gone(uid)) return true;
+    if (away()) return false;
     m.loadLevel(uid);
-    setView('pushfold');
+    go('pushfold');
     m.startCustom({ ...drill, config: f.config, settings });
   } else {
     const m = await preflopDrill();
     if (gone(uid)) return true;
+    if (away()) return false;
     m.loadUser(uid);
-    setView('preflop');
+    go('preflop');
     m.start({ ...f.config, model: m.store.get().draft.model }, settings, drill);
   }
   return true;
@@ -227,16 +233,18 @@ async function startReview(settings: TournamentSettings, src: TrainSrc, keys: re
     if (!items.length) return !todo.length;
     const m = await pushfoldDrill();
     if (gone(uid)) return true;
+    if (away()) return false;
     m.loadLevel(uid);
-    setView('pushfold');
+    go('pushfold');
     m.startReview(replayGroups(items), settings);
   } else {
     const items = build(preflopItem);
     if (!items.length) return !todo.length;
     const m = await preflopDrill();
     if (gone(uid)) return true;
+    if (away()) return false;
     m.loadUser(uid);
-    setView('preflop');
+    go('preflop');
     m.startReplay(items, settings);
   }
   return true;
@@ -261,14 +269,16 @@ export async function startStep(settings: TournamentSettings, step: PlanStep): P
       if (step.src === 'pushfold') {
         const m = await pushfoldDrill();
         if (gone(uid)) return true;
+        if (away()) return (ok = false);
         m.loadLevel(uid);
-        setView('pushfold');
+        go('pushfold');
         m.startOwn(settings);
       } else {
         const m = await preflopDrill();
         if (gone(uid)) return true;
+        if (away()) return (ok = false);
         m.loadUser(uid);
-        setView('preflop');
+        go('preflop');
         const a = m.store.get().active;
         if (!a || a.focus) m.start(m.store.get().draft, settings);
       }
