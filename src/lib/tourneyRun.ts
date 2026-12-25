@@ -374,12 +374,15 @@ export type Resolution = HeroStop | HandResult;
 const EPS = 1e-9;
 const BIG_BLIND = 1;
 
+/** Positions whose blind and ante took the whole stack: all-in without a decision. */
+export function onPost(plan: HandPlan): boolean[] {
+  const { blind, live } = posts({ stacks: plan.stacks, ante: plan.game.ante });
+  return live.map((x, p) => x <= blind[p] + EPS);
+}
+
 /** The hero is the SB, everyone folded and the BB is all-in on his post: he calls the rest of it or folds, he does not shove. */
 export function vsShortBb(plan: HandPlan): boolean {
-  const n = plan.stacks.length;
-  if (plan.heroPos !== n - 2) return false;
-  const { blind, live } = posts({ stacks: plan.stacks, ante: plan.game.ante });
-  return live[n - 1] <= blind[n - 1] + EPS;
+  return plan.heroPos === plan.stacks.length - 2 && onPost(plan)[plan.heroPos + 1];
 }
 /** Hands a villain plays behind a shove and a call when the price is not cheap. */
 const PREMIUM = new Set(['AA', 'KK', 'QQ', 'AKs', 'AKo']);
@@ -399,7 +402,7 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct):
   const g: ChipGame = { stacks: plan.stacks, ante: plan.game.ante };
   const { blind, ante, live } = posts(g);
   const bet = [...blind];
-  const allInOnPost = live.map((x, p) => x <= blind[p] + EPS);
+  const allInOnPost = onPost(plan);
   const acts: SeatAct[] = allInOnPost.map((x) => (x ? 'blind' : null));
   const inHand = [...allInOnPost];
   /** What position p can win now: every bet up to his own stack, and the antes. */
@@ -487,8 +490,8 @@ export function handText(plan: HandPlan, res: HandResult, busted: { pos: number;
   const names = (ps: number[]) => ps.map(who).join(', ');
   const parts: string[] = [];
   const showdown = res.inHand.length > 1;
-  const onPost = res.inHand.filter((p) => res.acts[p] === 'blind');
-  if (onPost.length) parts.push(`${names(onPost)} all-in từ blind / ante`);
+  const blinds = res.inHand.filter((p) => res.acts[p] === 'blind');
+  if (blinds.length) parts.push(`${names(blinds)} all-in từ blind / ante`);
   if (res.shover !== null) {
     const bb = plan.stacks.length - 1;
     parts.push(res.shover === bb - 1 && res.acts[bb] === 'blind' ? `${who(res.shover)} call` : `${who(res.shover)} shove ${fmtStack(plan.stacks[res.shover])}bb`);

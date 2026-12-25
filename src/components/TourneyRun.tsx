@@ -26,7 +26,7 @@ import { HAND_CLASSES } from '../lib/hands';
 import { browserStore } from '../lib/settingsStorage';
 import { anteLabel, EVENT_LABELS, hasBounty, paidCount, SPEEDS, tableLabel, TournamentSettings } from '../lib/tournament';
 import {
-  dealPlan, defaultRunConfig, finishHand, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, parseRun, reportFor,
+  dealPlan, defaultRunConfig, finishHand, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, onPost, parseRun, reportFor,
   resolveHand, RUN_AVG_BB,
   RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, runMode, RunState, runSummary, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
 } from '../lib/tourneyRun';
@@ -370,19 +370,19 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
   const asking = !!turn && !res;
   const report = node ? reportFor(s.sol.reports, node) : undefined;
   const shown = (p: number) => p !== hero && !!res && res.inHand.length > 1 && res.inHand.includes(p);
-  const { blind, ante, live } = useMemo(() => posts({ stacks: plan.stacks, ante: plan.game.ante }), [plan]);
+  const { blind, ante, live, broke } = useMemo(() => ({ ...posts({ stacks: plan.stacks, ante: plan.game.ante }), broke: onPost(plan) }), [plan]);
   /** What a seat has done so far (before the hero's answer: the turn's callers; after it: the result). */
   const actOf = (p: number): SeatAct => {
     if (res) return res.acts[p];
     if (!node) return null;
-    if (turn!.others.includes(p)) return live[p] <= blind[p] + 1e-9 ? 'blind' : 'call';
+    if (turn!.others.includes(p)) return broke[p] ? 'blind' : 'call';
     if (node.action === 'call' && p === node.opener) return 'shove';
     return p < hero ? 'fold' : null;
   };
   const seatText = (p: number): { cls: string; text: string } => {
     const a = actOf(p);
     if (p === hero && !res) return { cls: '', text: 'bạn' };
-    if (a === 'shove' && p === n - 2 && live[n - 1] <= blind[n - 1] + 1e-9) return { cls: 'shove', text: 'call' };
+    if (a === 'shove' && p === n - 2 && broke[n - 1]) return { cls: 'shove', text: 'call' };
     if (a === 'shove' || a === 'call') return { cls: 'shove', text: a };
     if (a === 'callFold') return { cls: 'fold', text: 'call rồi fold' };
     if (a === 'over') return { cls: 'shove', text: 'all-in lại' };
@@ -394,7 +394,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
   /** Chips a seat posted, as on the felt in front of it. */
   const posted = (p: number) => blind[p] + ante[p];
   const callers = turn ? turn.others.filter((p) => actOf(p) === 'call') : [];
-  const onPost = turn ? turn.others.filter((p) => actOf(p) === 'blind') : [];
+  const blindsIn = turn ? turn.others.filter((p) => broke[p]) : [];
   const decision: RunDecision | undefined = score ? run.decisions[run.decisions.length - 1] : undefined;
   /** Calling leaves him chips behind and someone else can be in with chips too: at a real table they would play on for a side pot. */
   const checksDown = !!turn && node!.action === 'call' && live[hero] > blind[hero] + turn.toCall + 1e-9 && (callers.length > 0 || hero < n - 1);
@@ -421,11 +421,11 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
         })}
       </div>
       <p className="dr-prompt" id={promptId}>
-        {!turn ? (res && heroIn(plan, res) ? (live[hero] <= blind[hero] + 1e-9 ? 'Blind và ante đã lấy hết stack của bạn: bạn all-in, không còn lượt quyết định.'
+        {!turn ? (res && heroIn(plan, res) ? (broke[hero] ? 'Blind và ante đã lấy hết stack của bạn: bạn all-in, không còn lượt quyết định.'
           : 'Blind của bạn đã đủ để theo all-in, không còn ai để raise: bạn vào showdown mà không có lượt quyết định.') : `Bạn ở ${plan.labels[hero]}.`)
           : !asking ? `Bạn ở ${plan.labels[hero]}.`
             : <>
-              {onPost.length > 0 && `${onPost.map((p) => plan.labels[p]).join(', ')} đã all-in từ blind. `}
+              {blindsIn.length > 0 && `${blindsIn.map((p) => plan.labels[p]).join(', ')} đã all-in từ blind. `}
               {node!.action === 'open' ? (hero === 0 ? `Bạn nói đầu tiên ở ${plan.labels[hero]}.` : `Fold tới bạn ở ${plan.labels[hero]}.`)
                 : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${callers.length ? `, ${callers.map((p) => plan.labels[p]).join(', ')} call` : ''}.`}
               {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (bạn thắng được tối đa ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call</>}.
