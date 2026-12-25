@@ -159,5 +159,5 @@ describe('AC 6–7: bounded unit, % ghế, the sat key', () => {
         expect(rec.spot.sat).toBe(10);
       }
     }
-  }, 30_000); // four full solves: 4-6 s, around the default limit of 5 s
+  });
 });

@@ -1,4 +1,5 @@
-import { defineConfig, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { authPreloadScript } from './src/lib/authBoot.ts';
 
@@ -38,4 +39,6 @@ export default defineConfig({
   // `@media (width<=640px)`, which they ignore.
   build: { target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'] },
   worker: { format: 'es' },
+  // Many tests run full solves: 2-6 s here, up to twice that on a slow CI runner (the default limit is 5 s).
+  test: { testTimeout: 30_000 },
 });

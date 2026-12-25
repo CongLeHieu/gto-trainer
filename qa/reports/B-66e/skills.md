@@ -19,4 +19,4 @@
 
 `/security-review` on the diff: no findings. The two messages are fixed strings rendered by React; no text from the URL is shown or stored.
 
-Full test run: 1824 of 1825 passed; `b60-satellite` (not touched here) hit its 5 s limit, in CI too; the file took 3.6 to 8.7 s in earlier CI runs, so the test now has a 30 s limit like the other solver tests. Smoke 186/186.
+Full test run: 1824 of 1825 passed; `b60-satellite` (not touched here) hit the default 5 s limit, and in CI `nashChart` did too. Both run full solves; `b60-satellite` took 3.6 to 8.7 s in earlier CI runs. The limit is now 30 s for all tests (`vite.config.ts`). Smoke 186/186.
