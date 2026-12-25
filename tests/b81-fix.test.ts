@@ -1,6 +1,6 @@
 // B-81 fix round (qa/reports/B-81): regression tests for the reviewer (R-2..R-7), tester (T-2..T-4) and poker-critic
 // (P-1..P-6) findings. The R-2..R-5 cases were qa/scripts/b81-reviewer-repro.test.ts (which asserted the old behaviour).
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { shippedChart } from './helpers';
 import {
   beginImport, cancelImport, confirmImport, currentPending, deliverImport, dropIfSettingsChanged, finishImport, importStatus, importWork, loadedImport,
@@ -16,11 +16,15 @@ import {
 } from '../src/lib/rangeImport';
 import { defaultSettings, TournamentSettings } from '../src/lib/tournament';
 
+const shown = vi.hoisted(() => ({ settings: null as unknown }));
+vi.mock('../src/components/TournamentSettings', async (original) => ({ ...await original<object>(), currentSettings: () => shown.settings }));
+
 const res = (name: string) => { const r = emptyRange(); r[0] = 1; return { range: r, caption: 'cap', note: null, name }; };
 const painted = () => { const r = emptyRange(); r[5] = 1; return r; };
 const status = (source: 'preflop' | 'nash' = 'preflop') => importStatus(importWork.get(), rangesWork.get(), source);
 
 beforeEach(() => {
+  shown.settings = null;
   cancelImport();
   rangesWork.set({ ...emptyWork(), owner: null });
   importWork.set({ pending: null, loaded: null, running: null, error: '', status: '', suggested: '', owner: null, settingsKey: '' });
@@ -92,6 +96,23 @@ describe('B-81 fix: import store', () => {
     importWork.set({ running: { ...importWork.get().running!, started: true, progress: [40, 2000] } });
     expect(status('preflop')).toBe('Đang giải… 40/2000 vòng lặp');
     expect(status('nash')).toBe('Đang nạp range từ Preflop 15–60bb…');
+  });
+
+  it('B-81a: a result for old settings is dropped even while the Ranges tab is closed (no effect watches them)', () => {
+    const old = defaultSettings();
+    shown.settings = old;
+    const same = beginImport('preflop', false, importSettingsKey(old));
+    finishImport(same, { result: res('same settings') });
+    expect(loadedImport()?.name).toBe('same settings');
+
+    rangesWork.set({ range: emptyRange() });
+    const t = beginImport('preflop', false, importSettingsKey(old));
+    shown.settings = { ...old, tableSize: 6 };
+    finishImport(t, { result: res('old settings') });
+    expect(rangesWork.get().range[0]).toBe(0);
+    expect(currentPending()).toBeNull();
+    expect(importWork.get().running).toBeNull();
+    expect(status()).toMatch(/^Thiết lập giải đã đổi/);
   });
 
   it('R-1: a pending result is announced in the status line', () => {

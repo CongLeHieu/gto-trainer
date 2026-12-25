@@ -9,9 +9,9 @@ import { decisionClock } from './decisionClock';
 import { modeToggles } from './ModeToggles';
 import { moduleStore } from './moduleStore';
 import { compute, ComputeRequest } from '../lib/compute';
-import { loadPreflopDecisions, savePreflopDecision, SessionExpiredError } from '../lib/db';
+import { loadPreflopDecisions, onRestored, savePreflopDecision, SessionExpiredError } from '../lib/db';
 import { debouncedStore } from '../lib/debouncedStore';
-import { isGood, mergeHistoryRows } from '../lib/drill';
+import { isGood, mergeHistoryRows, withoutDecision } from '../lib/drill';
 import { adaptStep, defaultLevelState, DrillLevel, DrillModes, LevelChange, levelModes, LevelState, parseLevelState } from '../lib/drillLevel';
 import {
   actionLabels, defaultPfdConfig, drawUnit, parsePfdConfig, PfdConfig, PfdConfigError, pfdIcmOffText, PfdModel, pfdNotes, PFD_NO_SPOT, pfdPrompt, PfdScore,
@@ -149,20 +149,39 @@ function save(record: PfdDecision, uid: string) {
     const rows = [...historyStore.get().rows, record].slice(-PFD_HISTORY_MAX);
     historyStore.set({ rows });
     writes.set(LOCAL_KEY, () => JSON.stringify(historyStore.get().rows));
+    // The session is still being restored: the decision moves to the account once it is known (B-66c).
+    onRestored(async (id) => { if (id && await saveToAccount(record, id)) removeLocal(record); });
     return;
   }
-  savePreflopDecision(uid, record).then(
-    (saved) => {
-      store.set({ saveErr: '' });
-      // Merged by id: a history load that was in flight may already hold this row.
-      if (saved && levelUser === uid) historyStore.set({ rows: mergeHistoryRows(historyStore.get().rows, [{ ...record, ...saved }]).slice(0, PFD_HISTORY_MAX) });
-    },
-    (e: Error) => store.set({
+  void saveToAccount(record, uid).then((ok) => { if (ok) store.set({ saveErr: '' }); });
+}
+
+/**
+ * Saves a decision to account `uid` and shows it in its history; false (and the reason shown) when it was not saved. Never rejects.
+ * A success leaves an earlier error up: hands moved after the restore are saved in a row, one of them may have failed.
+ */
+async function saveToAccount(record: PfdDecision, uid: string): Promise<boolean> {
+  try {
+    const saved = await savePreflopDecision(uid, record);
+    // Merged by id: a history load that was in flight may already hold this row.
+    if (saved && levelUser === uid) historyStore.set({ rows: mergeHistoryRows(historyStore.get().rows, [{ ...record, ...saved }]).slice(0, PFD_HISTORY_MAX) });
+    return true;
+  } catch (e) {
+    store.set({
       saveErr: e instanceof SessionExpiredError
         ? 'Không lưu được kết quả: phiên đăng nhập đã hết hạn. Đăng nhập lại để lưu vào tài khoản.'
-        : `Không lưu được kết quả: ${e.message}`,
-    }),
-  );
+        : `Không lưu được kết quả: ${(e as Error).message}`,
+    });
+    return false;
+  }
+}
+
+/** Drops a decision that moved to the account from the local history (B-66c): the rows in memory may be the account's by now. */
+function removeLocal(record: PfdDecision) {
+  writes.flush();
+  const rows = withoutDecision(parsePfdHistory(browserStore.getItem(LOCAL_KEY)), record);
+  browserStore.setItem(LOCAL_KEY, JSON.stringify(rows));
+  if (user === '') historyStore.set({ rows });
 }
 
 export const setDraft = (patch: Partial<PfdConfig>) => {

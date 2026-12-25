@@ -6,7 +6,7 @@ import { HAND_CLASSES } from '../src/lib/hands';
 import {
   appendLocalHistory, BOUNTY_CAP, bountyMean, dealHand, defaultDrillConfig, DrillConfig, drillConfigErrors, drillMode, drillRecord, DrillRecord,
   drillStageOf, drillStats, generateSpot, gradeOf, hardClasses, HARD_BB, historySummary, LOCAL_HISTORY_MAX, nodesOf,
-  parseLocalHistory, pickDrillNodes, readRecord, scoreDecision, drawStacks, drillPko,
+  parseLocalHistory, pickDrillNodes, readRecord, scoreDecision, drawStacks, drillPko, withoutDecision,
 } from '../src/lib/drill';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { evBand, shownFreq, studyReport, STUDY_SOLVE, StudyReport } from '../src/lib/study';
@@ -323,5 +323,14 @@ describe('display: signed (B-6 regression)', () => {
     expect(signed(-0.005, 2)).toBe('−0.01');
     expect(signed(1.25, 2)).toBe('+1.25');
     expect(signed(-0.5, 2)).toBe('−0.50');
+  });
+});
+
+describe('withoutDecision (B-66c)', () => {
+  it('removes that decision only, also when the rows were read back from storage', () => {
+    const r = (session_id: string, created_at: string) => ({ session_id, created_at });
+    const rows = [r('a', '1'), r('a', '2'), r('b', '1')];
+    expect(withoutDecision(rows, r('a', '1'))).toEqual([r('a', '2'), r('b', '1')]);
+    expect(withoutDecision(rows, r('c', '1'))).toEqual(rows);
   });
 });
