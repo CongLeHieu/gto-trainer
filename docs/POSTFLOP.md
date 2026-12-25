@@ -1,8 +1,36 @@
 # Postflop solver (Phase 4) — design note
 
-Status: **P4-0 (river), P4-1 (turn + river) and P4-2 (flop + turn + river) shipped as a lab page** (`/?lab=postflop`), not
+Status: **P4-0 (river), P4-1 (turn + river), P4-2 (flop + turn + river) and P4-3 (action EVs, real suits, preflop ranges) shipped as a lab page** (`/?lab=postflop`), not
 yet in the app's tabs.
 Owner: developer.
+
+## P4-3 — what the bots need (docs/BOTS.md "Needs first")
+- **EV of every action** (`PostflopSolve.actionEv`, `pf_action_ev`): at any decision node, for every hand of the player to
+  act, chips counted from the node on (fold = 0). Input: the opponent's reach there (`reachAlong`), any scale. The opponent
+  plays its average strategy, **the player plays a best response after the action**. Its own average strategy would be
+  wrong: after an action a hand almost never takes, that average is mostly the first iterations' play and the action looks
+  too bad. So `best action - chosen action` is the cost of that one decision, and the maximum at the root is the best
+  response the exploitability uses (tested). It costs one f32 best-response walk: about 0.3 s at the root of a wide flop,
+  a few ms on the turn, under 1 ms on the river.
+- **Precision** (loss per hand and action, solve at the lab's target vs one 15x tighter, three samples): median 0.0-0.5 %
+  pot, 90th percentile 0.6-2.7 %, 99th 1.1-8.6 %, on lines the opponent takes often. **On thin lines it is far worse** (QA P4-3 P-1,
+  turn sample: p90 2.2 % pot where at least 5 % of the opponent's range gets there, 20 % below 0.5 %): nobody's regrets push
+  that play to converge. A grade must not call a loss under about 3 % pot a mistake, and must not grade thin nodes; the lab
+  warns below 5 %.
+- Compare actions per combo, not on the average of a hand class: suits of one class play differently (QA P4-3 R-1).
+- **Real suits**: each chance card carries the suit map from the card its subtree was solved for. `dealCard` follows a real
+  card, `suitsAlong` composes the maps down a line, `handIndex` finds a real hand among the solved ones. The lab shows the
+  card tapped, no longer its twin.
+- **Ranges from preflop** (`preflopSpot.ts`): opener, responder and pot (raise-call, 3-bet-call, 4-bet-call) of the shipped
+  grid give positions, both ranges, pot and stack. The opener's raise includes the chance that the seats in between fold
+  (`openerRanges`). Ranges are scaled to a top weight of 1 (only the ratios matter within a range); hands under 2 % of it are
+  dropped. `shares` keeps the real frequency of both ranges: some lines exist in the tree but are almost never played (BTN
+  4-bets small with 0.3 % of hands at 60 bb), their ranges are noise, and the lab warns below 0.5 % (bots must stay off them).
+  Inherits the preflop model's limits: chipEV, only the BB flats, no limps, one responder.
+- **`oopRaised`** (input format 5): with `donk` = false OOP may still open the first street when it raised last before it (SB
+  open, 3-bet out of position); before, only `donk` = true allowed that, on every street, and SB vs BB trees passed the cap.
+- **Sizes** with the lab's flop sizes on a rainbow board: BTN vs BB 30 bb 52M entries (26 s), SB vs BB 60 bb 135M (about 540 MB),
+  3-bet pots 22-37M, 4-bet pots 6M.
 
 ## P4-2 — flop + turn + river
 - **Game**: a 3-card board solves the whole hand: flop betting, a chance node over 49 turns, turn betting, 48 rivers each.
@@ -108,6 +136,7 @@ Owner: developer.
 - `src/lib/postflop/postflop.ts` typed wrapper (encode/decode, `solveRiver`, `reachAlong`, `classMix`);
   `postflopWorker.ts` + `postflopClient.ts` a dedicated worker (never queues behind the interactive worker).
 - Spots: `src/lib/postflop/spot.ts` (samples, form to config, target and limits per first street)
+- Preflop solution to spot: `src/lib/postflop/preflopSpot.ts`, panel `src/components/PostflopFromPreflop.tsx`
 - UI: `src/components/PostflopLab.tsx`, mounted by `src/postflop/LabPage.tsx` when the URL has `?lab=postflop`
   (lazy chunk; the app's first-load bundle and tabs are unchanged). Browser check: `qa/scripts/postflop-smoke.cjs`.
 
@@ -116,22 +145,19 @@ Owner: developer.
    - **turn subtrees split across k Web Workers** (est. 2.5-3.5x on 4 cores; no SharedArrayBuffer: a worker owns some turn
      cards and exchanges only the reach and value vectors at the flop's chance nodes each iteration);
    - a native batch solver for common flops (GitHub Actions, static files), so bots and drills need no wait on the flop;
-   - EV of every action at a node, per-hand EV at each street root (poker-critic P-3, P4-0 P-2; needed by docs/BOTS.md);
-   - the suit permutation carried to the page: a tapped equivalent card opens itself, and a real board (bots) gets its
-     strategy in its own suits; today the page opens the card that was solved;
    - re-solving a turn from the ranges that reach it, with a richer tree;
 2. **ICM terminal payoffs**: map final stacks through the tournament's ICM (constant-sum no longer holds: use per-player
    utilities; exploitability in $EV).
-3. **Ranges from the preflop solver** (`preflop.ts` nodes) instead of typed ranges.
+3. ~~**Ranges from the preflop solver**~~ (P4-3).
 4. **Study integration**: postflop view in the Study tab (after B-44), hand-category filters, board texture reports.
 5. **Performance**: multi-threading (SharedArrayBuffer needs COOP/COEP), caching of solved spots (ROADMAP).
 
-Honesty: the lab page labels results "bản thử" — typed ranges, chipEV, chosen sizes (+ optional
+Honesty: the lab page labels results "bản thử" — typed or preflop-model ranges, chipEV, chosen sizes (+ optional
 all-in). Per-hand EV shown in the lab is the EV at the start of the first street solved ("EV gốc flop" / "EV gốc turn" / "EV gốc river"),
-also on river nodes, not the EV of each action at a node.
+also on river nodes; the table under the grid gives the EV of each action from the node on (P4-3).
 
 ## QA P4-0 deferred (qa/reports/P4-0/)
-- EV per node and per action (poker-critic P-2), equity against the range at the node (P-8), named preset spots (P-9).
+- ~~EV per node and per action (poker-critic P-2)~~ (P4-3), equity against the range at the node (P-8), named preset spots (P-9).
 - Stop keeps the partial result; field-level error messages (reviewer R-5, ux D-11); bigger grid / patterns per bet
   size on phones (ux D-4, D-6).
 - Hot-loop allocations and scratch buffers, SIMD (reviewer R-4, performance F-2..F-5); f32 storage and per-street

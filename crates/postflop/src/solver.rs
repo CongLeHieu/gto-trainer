@@ -19,6 +19,9 @@ use crate::game::{CardSums, Game, GameError, Hands, Node, Span, FLOP, FULL_BOARD
 const ALPHA: f64 = 1.5;
 const GAMMA: f64 = 2.0;
 
+/// `action_ev` gives no value to a hand whose cards leave less than this share of the opponent's range.
+const MIN_COMPATIBLE: f64 = 1e-4;
+
 /// How a regret or strategy sum is stored: a node's block is written as a whole and shares one scale.
 trait Cell: Copy + Default {
     /// In units of the block's scale.
@@ -398,16 +401,59 @@ impl Solver {
 
     /// `root_value(t, Mode::BestResponse)` in f32 (about twice as fast).
     fn best_response(&self, t: usize) -> f64 {
-        let opp: Vec<f32> = self.game.hands[1 - t].weight.iter().map(|&w| w as f32).collect();
-        let w = &self.game.hands[t].weight;
-        let mut out = vec![0.0f32; w.len()];
-        let mut scratch = vec![0.0f32; scratch_len(&self.game, 0)];
+        let v = self.best_values(0, t, &self.game.hands[1 - t].weight);
+        v.iter().zip(&self.game.hands[t].weight).map(|(v, w)| v * w).sum::<f64>() / self.game.compatible_pairs
+    }
+
+    /// Counterfactual values of `t`'s best response from `node` on, against opponent reach `opp` (not all zero).
+    fn best_values(&self, node: usize, t: usize, opp: &[f64]) -> Vec<f64> {
+        let g = &self.game;
+        let opp32: Vec<f32> = opp.iter().map(|&w| w as f32).collect();
+        let mut out = vec![0.0f32; g.hands[t].cards.len()];
+        let mut scratch = vec![0.0f32; scratch_len(g, node)];
         match &self.buffers {
-            Buffers::None => return self.root_value(t, Mode::BestResponse),
-            Buffers::Full(s) => best(&self.game, &s.strategy_sum, 0, t, &opp, &mut out, &mut scratch),
-            Buffers::Packed(s) => best(&self.game, &s.strategy_sum, 0, t, &opp, &mut out, &mut scratch),
+            Buffers::None => return self.evaluate(node, t, opp, Mode::BestResponse),
+            Buffers::Full(s) => best(g, &s.strategy_sum, node, t, &opp32, &mut out, &mut scratch),
+            Buffers::Packed(s) => best(g, &s.strategy_sum, node, t, &opp32, &mut out, &mut scratch),
         }
-        out.iter().zip(w).map(|(&v, w)| v as f64 * w).sum::<f64>() / self.game.compatible_pairs
+        out.into_iter().map(f64::from).collect()
+    }
+
+    /// EV in chips of every action of the player to act at `node`, per hand ([action][hand]), counted from this node on:
+    /// chips already in the pot belong to nobody, so folding is worth 0. `reach`: how often each opponent hand gets to
+    /// the node (any scale), 0 for hands holding a card dealt on the way.
+    ///
+    /// The opponent plays its average strategy; the player plays a best response after the action. The player's own
+    /// average strategy would be wrong here: after an action a hand almost never takes, it is mostly what the first
+    /// iterations did, and the action would look worse than it is.
+    ///
+    /// NaN: the hand has no opponent hand to play against (none reaches the node, or its cards block them all). A hand
+    /// holding a dealt card gets a meaningless number; the caller knows the cards. Below a flop or turn node, `reach` must
+    /// have the suit symmetries of the spot, as any reach under the solver's own strategy does.
+    ///
+    /// None: `node` is not a decision node or `reach` does not fit the opponent's hands.
+    pub fn action_ev(&self, node: usize, reach: &[f64]) -> Option<Vec<f64>> {
+        let g = &self.game;
+        let &Node::Decision { player, x, edges, .. } = g.nodes.get(node)? else { return None };
+        let t = player as usize;
+        if reach.len() != g.hands[1 - t].cards.len() || reach.iter().any(|r| !(r.is_finite() && *r >= 0.0)) {
+            return None;
+        }
+        let edges = g.actions(edges);
+        // scaled to a sum of 1: the reach of a rare line could underflow in f32
+        let total: f64 = reach.iter().sum();
+        if total <= 0.0 {
+            return Some(vec![f64::NAN; edges.len() * g.hands[t].cards.len()]);
+        }
+        let opp: Vec<f64> = reach.iter().map(|r| r / total).collect();
+        let compat = g.compat_totals(t, &opp);
+        let mut out = Vec::with_capacity(edges.len() * compat.len());
+        for e in edges {
+            let v = self.best_values(e.child as usize, t, &opp);
+            // below MIN_COMPATIBLE the f32 values are rounding noise
+            out.extend(v.iter().zip(&compat).map(|(v, &c)| if c > MIN_COMPATIBLE { v / c + x[t] } else { f64::NAN }));
+        }
+        Some(out)
     }
 
     /// Expected value (chips, start-of-solve basis) of each player under the average strategies.

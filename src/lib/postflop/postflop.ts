@@ -4,7 +4,7 @@
 import { classOf, HAND_CLASSES } from '../hands';
 
 export const NUM_COMBOS = 1326;
-const FORMAT_VERSION = 4;
+const FORMAT_VERSION = 5;
 
 /** Index of the two-card combo {a, b} in the canonical 1326 order (a < b, row by row), same as the Rust side. */
 export function comboIndex(a: number, b: number): number {
@@ -50,10 +50,12 @@ export interface PostflopConfig extends StreetSizes {
   /** Add an all-in to every bet / raise decision (a size that reaches the stack is all-in anyway). */
   addAllin: boolean;
   /**
-   * Whether OOP may lead into the previous street's aggressor (default true). IP counts as the aggressor before the
-   * first street solved; after its own bet or a street checked through, OOP can always bet.
+   * Whether OOP may lead into the previous street's aggressor (default true). After its own bet or a street checked
+   * through, OOP can always bet.
    */
   donk?: boolean;
+  /** Whether OOP bet or raised last before the first street solved (default false: IP did). */
+  oopRaised?: boolean;
   /** 1326 combo weights per player, [OOP, IP]. */
   ranges: [ArrayLike<number>, ArrayLike<number>];
 }
@@ -67,7 +69,7 @@ export function encodeInput(c: PostflopConfig): Float64Array {
   // shape checks the flat layout cannot express (QA P4-0 T-1 / T-2): a wrong length would shift every later field
   if (!streetOf(c.board)) throw new Error(BOARD_ERROR);
   if (c.ranges.some((r) => r.length !== NUM_COMBOS)) throw new Error(`Range phải có đúng ${NUM_COMBOS} trọng số combo`);
-  const v: number[] = [FORMAT_VERSION, c.pot, c.stack, c.allinThreshold, c.addAllin ? 1 : 0, c.donk === false ? 0 : 1, c.board.length, ...c.board];
+  const v: number[] = [FORMAT_VERSION, c.pot, c.stack, c.allinThreshold, c.addAllin ? 1 : 0, c.donk === false ? 0 : 1, c.oopRaised ? 1 : 0, c.board.length, ...c.board];
   for (const street of STREETS) {
     const { betSizes, raiseSizes, maxRaises } = c.streets?.[street] ?? c;
     v.push(maxRaises);
@@ -85,6 +87,13 @@ export type ActionKind = (typeof ACTION_KINDS)[number];
 
 export interface PostflopHand { cards: [number, number]; weight: number; ev: number; equity: number }
 export interface PostflopAction { kind: ActionKind; to: number; child: number }
+/** A permutation of the four suits: suit s becomes `map[s]` (cards.ts encoding). */
+export type SuitMap = readonly [number, number, number, number];
+export const SAME_SUITS: SuitMap = [0, 1, 2, 3];
+export const mapCard = (map: SuitMap, c: number): number => (c & ~3) | map[c & 3];
+/** The card that `mapCard` takes to `c`. */
+export const unmapCard = (map: SuitMap, c: number): number => (c & ~3) | map.indexOf(c & 3);
+
 /** `x`: each player's chips put in since the start of the solve (all streets). */
 export type PostflopNode =
   | {
@@ -98,9 +107,10 @@ export type PostflopNode =
   | { type: 'runout'; x: [number, number] }
   /**
    * Deals the next street's card: `children[k]` follows `cards[k]`. Cards that only differ by a suit symmetry of the
-   * spot share a child; the first of them is the card that child's strategies are written for.
+   * spot share a child; the first of them is the card that child's strategies are written for, and `suits[k]` maps it
+   * (and every hand below) to `cards[k]`. `suitsAlong` follows the maps down a line.
    */
-  | { type: 'chance'; x: [number, number]; cards: number[]; children: number[] };
+  | { type: 'chance'; x: [number, number]; cards: number[]; children: number[]; suits: SuitMap[] };
 
 export interface PostflopSolution {
   iterations: number;
@@ -146,7 +156,10 @@ export function decodeStreet(v: Float64Array, nHands: [number, number]): StreetN
       const len = nc * nHands[who];
       out.set(id, { type: 'decision', player: who, x, actions: edges.map(([kind, to, child]) => ({ kind: ACTION_KINDS[kind], to, child })), strategy: v.slice(i, i + len) });
       i += len;
-    } else if (type === 3) out.set(id, { type: 'chance', x, cards: edges.map((e) => e[0]), children: edges.map((e) => e[1]) });
+    } else if (type === 3) {
+      const suits = edges.map(([, , s]): SuitMap => [s & 3, (s >> 2) & 3, (s >> 4) & 3, (s >> 6) & 3]);
+      out.set(id, { type: 'chance', x, cards: edges.map((e) => e[0]), children: edges.map((e) => e[1]), suits });
+    }
     else if (type === 1) out.set(id, { type: 'fold', folder: who, x });
     else out.set(id, { type: type === 4 ? 'runout' : 'showdown', x });
   }
@@ -176,6 +189,7 @@ interface Exports {
   pf_buffer_len(h: number): number;
   pf_export(h: number): number;
   pf_export_street(h: number, root: number): number;
+  pf_action_ev(h: number, node: number, reach: number, len: number): number;
   pf_export_len(h: number): number;
   pf_eval7(c0: number, c1: number, c2: number, c3: number, c4: number, c5: number, c6: number): number;
 }
@@ -262,6 +276,25 @@ export class PostflopSolve {
     const v = this.exported(this.x.pf_export_street(h, Math.max(0, Math.floor(root))));
     if (!v.length) throw new Error('Không có nút này trong cây');
     return decodeStreet(v, this.nHands);
+  }
+  /**
+   * EV (bb) of every action at decision node `node`, [action][hand] of the player to act, counted from the node on:
+   * chips already in the pot belong to nobody, so folding is worth 0. `reach`: the opponent's reach there (`reachAlong`),
+   * any scale. The opponent keeps its average strategy, the player plays its best after the action, so the best action
+   * minus the chosen one is what that single decision costs. NaN: no opponent hand to play against. A hand holding a
+   * card dealt on the way has no meaningful value (nobody can hold it).
+   */
+  actionEv(node: number, reach: Float64Array): Float64Array {
+    const h = this.live(), n = reach.length;
+    const ptr = this.x.pf_alloc(n) >>> 0;
+    try {
+      new Float64Array(this.x.memory.buffer, ptr, n).set(reach);
+      const v = this.exported(this.x.pf_action_ev(h, Math.max(0, Math.floor(node)), ptr, n));
+      if (!v.length) throw new Error('Không tính được EV ở nút này');
+      return v;
+    } finally {
+      this.x.pf_free(ptr, n);
+    }
   }
   dispose(): void {
     if (this.h) this.x.pf_destroy(this.h);
@@ -374,6 +407,36 @@ export function cardsAlong(sol: PostflopSolution, path: number[]): number[] {
   return out;
 }
 
+/** Where card `c` leads at a chance node, `suits` being the map in force there (`suitsAlong`); null when it is not dealt. */
+export function dealCard(n: PostflopNode & { type: 'chance' }, suits: SuitMap, c: number): { child: number; suits: SuitMap } | null {
+  const k = n.cards.indexOf(mapCard(suits, c));
+  if (k < 0) return null;
+  const to = n.suits[k];
+  return { child: n.children[k], suits: [0, 1, 2, 3].map((s) => to.indexOf(suits[s])) as unknown as SuitMap };
+}
+
+/**
+ * Maps the suits of a real board to the suits the last node of `path` was solved in. `dealt`: the real turn and river,
+ * in order, one per chance node passed. A real hand's strategy is the one of `handIndex(sol, p, cards, map)`.
+ */
+export function suitsAlong(sol: PostflopSolution, path: number[], dealt: number[]): SuitMap {
+  let suits = SAME_SUITS, k = 0;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const n = nodeAt(sol, path[i]);
+    if (n.type !== 'chance') continue;
+    const next = k < dealt.length ? dealCard(n, suits, dealt[k++]) : null;
+    if (next?.child !== path[i + 1]) throw new Error('Đường đi không hợp lệ');
+    suits = next.suits;
+  }
+  return suits;
+}
+
+/** Index of a real hand in player `p`'s solved hands (-1: not in the range), under the suit map of the node. */
+export function handIndex(sol: PostflopSolution, p: 0 | 1, [a, b]: readonly [number, number], suits: SuitMap = SAME_SUITS): number {
+  const x = mapCard(suits, a), y = mapCard(suits, b);
+  return sol.hands[p].findIndex(({ cards: [c, d] }) => (c === x && d === y) || (c === y && d === x));
+}
+
 /** Strategy at a decision node aggregated over the acting player's reach: overall action frequencies. */
 export function actionFrequencies(sol: PostflopSolution, node: number, reach: Float64Array): number[] {
   const n = nodeAt(sol, node);
@@ -395,6 +458,20 @@ export interface ClassMix {
   freqs: number[];
   /** Reach-weighted mean root EV (bb) of the class's combos, for the acting player. */
   ev: number;
+}
+
+/** Reach-weighted mean of `actionEv` over the combos of a hand class, per action; null when none of them has a value. */
+export function classActionEv(sol: PostflopSolution, node: number, reach: Float64Array, ev: Float64Array, cls: number): number[] | null {
+  const n = nodeAt(sol, node);
+  if (n.type !== 'decision') return null;
+  const hands = sol.hands[n.player], out = new Array<number>(n.actions.length).fill(0);
+  let total = 0;
+  hands.forEach(({ cards }, h) => {
+    if (!(reach[h] > 0) || Number.isNaN(ev[h]) || classOf(cards[0], cards[1]) !== cls) return;
+    total += reach[h];
+    for (let a = 0; a < out.length; a++) out[a] += reach[h] * ev[a * hands.length + h];
+  });
+  return total > 0 ? out.map((x) => x / total) : null;
 }
 
 /** Per 169-class action mix of the acting player at a decision node (hands.ts grid order). */

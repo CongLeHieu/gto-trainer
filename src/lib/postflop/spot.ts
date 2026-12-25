@@ -25,16 +25,16 @@ const SAME_LATER = { laterOopBets: '', laterIpBets: '', laterMaxRaises: '' };
 export const PRESETS = {
   flop: {
     board: 'Ks 8h 5d', pot: '5.9', stack: '32.8', oop: BB_FLAT, ip: BTN_OPEN,
-    oopBets: '50', ipBets: '50', raises: '50', maxRaises: '1', addAllin: false, donk: false,
+    oopBets: '50', ipBets: '50', raises: '50', maxRaises: '1', addAllin: false, donk: false, oopRaised: false,
     laterOopBets: '66', laterIpBets: '66', laterMaxRaises: '0',
   },
   turn: {
     board: 'Ks 8h 5d 7c', pot: '12', stack: '30', oop: OOP_RANGE, ip: IP_RANGE,
-    oopBets: '33', ipBets: '50, 100', raises: '100', maxRaises: '1', addAllin: true, donk: true, ...SAME_LATER,
+    oopBets: '33', ipBets: '50, 100', raises: '100', maxRaises: '1', addAllin: true, donk: true, oopRaised: false, ...SAME_LATER,
   },
   river: {
     board: 'Ks 8h 5d 7c 2s', pot: '12', stack: '30', oop: OOP_RANGE, ip: IP_RANGE,
-    oopBets: '33, 75', ipBets: '33, 75, 150', raises: '100', maxRaises: '2', addAllin: true, donk: true, ...SAME_LATER,
+    oopBets: '33, 75', ipBets: '33, 75, 150', raises: '100', maxRaises: '2', addAllin: true, donk: true, oopRaised: false, ...SAME_LATER,
   },
 };
 export type SpotForm = typeof PRESETS.flop;
@@ -93,6 +93,7 @@ export function spotConfig(form: SpotForm): PostflopConfig {
     allinThreshold: 0.1,
     addAllin: form.addAllin,
     donk: form.donk,
+    oopRaised: form.oopRaised,
     ranges: [classesToCombos(parseRange(form.oop)), classesToCombos(parseRange(form.ip))],
   };
 }

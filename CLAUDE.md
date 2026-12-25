@@ -18,7 +18,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - `src/lib/pushfold.ts` HU push/fold Nash via 169x169 equity matrix + fictitious play
 - `src/lib/pushfoldMulti.ts` multiway push/fold Nash (2–9 seats, chipEV/ICM, FGS = ICM after 1–3 more hands; `fgsPool.ts` helper workers); `src/lib/icm.ts` ICM, exact for any field size (`icmField.ts` race integral)
 - `src/lib/preflop.ts` tournament preflop CFR+ solver (chipEV, simplified tree — see `docs/PREFLOP.md`); shipped grid in `public/preflop/<gridId>/` (`preflopGrid.ts`)
-- `crates/postflop/` Rust postflop solver (flop + turn + river DCFR prototype) → `src/lib/postflop/solver.wasm` (`npm run build:wasm`, committed); wrapper/worker in `src/lib/postflop/`, lab page `/?lab=postflop` — see `docs/POSTFLOP.md`
+- `crates/postflop/` Rust postflop solver (flop + turn + river DCFR prototype) → `src/lib/postflop/solver.wasm` (`npm run build:wasm`, committed); wrapper/worker in `src/lib/postflop/`, preflop solution → postflop spot in `preflopSpot.ts`, lab page `/?lab=postflop` — see `docs/POSTFLOP.md`
 - `src/lib/handHistory.ts` PokerStars / GGPoker tournament hand-history parser (phase 7): hands, chip check, positions, hero preflop spots
 - `src/lib/drill*.ts` tournament drills (push/fold spots scored by EV loss)
 - `src/lib/worker.ts` / `compute.ts` worker + promise bridge

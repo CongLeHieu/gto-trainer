@@ -21,3 +21,8 @@ export function solvePostflopInWorker(req: Omit<Extract<PostflopRequest, { kind:
 export function loadStreetInWorker(token: number, root: number): Promise<StreetNodes> {
   return getClient().request<StreetNodes>({ kind: 'street', token, root });
 }
+
+/** EV of every action at a node of the worker's last solve, [action][hand] (`PostflopSolve.actionEv`). */
+export function loadActionEvInWorker(token: number, node: number, reach: Float64Array): Promise<Float64Array> {
+  return getClient().request<Float64Array>({ kind: 'actionEv', token, node, reach });
+}

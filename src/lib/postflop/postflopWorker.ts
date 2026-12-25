@@ -18,9 +18,11 @@ export type PostflopRequest =
    */
   | { kind: 'solve'; token: number; config: PostflopConfig; maxIterations: number; targetExploitability: number; maxMs: number }
   /** Strategies of the street starting at `root` of the solve `token` (the last one this worker ran). */
-  | { kind: 'street'; token: number; root: number };
+  | { kind: 'street'; token: number; root: number }
+  /** EV of every action at `node` of the solve `token`, against the opponent's reach there (PostflopSolve.actionEv). */
+  | { kind: 'actionEv'; token: number; node: number; reach: Float64Array };
 export type SolveResponse = PostflopSolution & { ms: number; board: number[]; pot: number; stack: number; token: number };
-export type PostflopResponse = SolveResponse | StreetNodes;
+export type PostflopResponse = SolveResponse | StreetNodes | Float64Array;
 
 const getModule = lazy(() => WebAssembly.compileStreaming(fetch(wasmUrl)));
 /** One instance, replaced after a wasm trap (QA P4-0 R-3): a trapped instance may hold leaked memory. */
@@ -30,9 +32,9 @@ let current: { token: number; solve: PostflopSolve } | null = null;
 
 /** Progress: iterations done of the maximum; the first message (0 done) also carries the tree's strategy entries. */
 function handle(req: PostflopRequest, onProgress: (done: number, total: number, entries?: number) => void): Promise<PostflopResponse> | PostflopResponse {
-  if (req.kind === 'street') {
+  if (req.kind !== 'solve') {
     if (current?.token !== req.token) throw new Error('Lời giải này không còn trong bộ nhớ: hãy bấm Giải lại');
-    return current.solve.street(req.root);
+    return req.kind === 'street' ? current.solve.street(req.root) : current.solve.actionEv(req.node, req.reach);
   }
   return (async () => {
     const module = await getModule();

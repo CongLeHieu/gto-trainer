@@ -4,7 +4,7 @@
 // Writes bench/results/postflop.json (bench/check.mjs reads it). Each spot gets a fresh WASM instance so the linear
 // memory high-water mark (WASM memory never shrinks) is that spot's own peak.
 import { readFileSync } from 'node:fs';
-import { PostflopEngine, PostflopConfig, classesToCombos, solvePostflop } from '../src/lib/postflop/postflop';
+import { PostflopEngine, PostflopConfig, classesToCombos, reachAlong, solvePostflop } from '../src/lib/postflop/postflop';
 import { parseRange } from '../src/lib/hands';
 import { parseCards } from '../src/lib/cards';
 import { PRESETS, SOLVE_LIMITS, spotConfig } from '../src/lib/postflop/spot';
@@ -88,8 +88,9 @@ for (const sp of spots) {
   const entries = h.entries();
   const t1 = performance.now(); h.run(sp.flop ? 5 : 50); const cfrMs = (performance.now() - t1) / (sp.flop ? 5 : 50);
   const t2 = performance.now(); h.exploitability(); const brMs = performance.now() - t2;
+  const t3 = performance.now(); h.actionEv(0, reachAlong(sol, [0])[1]); const evMs = performance.now() - t3;
   h.dispose();
-  const line = `${street}.${sp.id}: hands ${nh.join('/')} nodes ${sol.nodeCount} entries ${entries} | ${sol.iterations} it, expl ${sol.exploitability.toFixed(3)}% | ${ms.toFixed(0)} ms | cfr ${cfrMs.toFixed(2)} ms/it, BR ${brMs.toFixed(2)} ms | wasm mem ${mem.toFixed(1)} MB (start ${(mem0 / 2 ** 20).toFixed(1)})`;
+  const line = `${street}.${sp.id}: hands ${nh.join('/')} nodes ${sol.nodeCount} entries ${entries} | ${sol.iterations} it, expl ${sol.exploitability.toFixed(3)}% | ${ms.toFixed(0)} ms | cfr ${cfrMs.toFixed(2)} ms/it, BR ${brMs.toFixed(2)} ms, action EVs ${evMs.toFixed(2)} ms | wasm mem ${mem.toFixed(1)} MB (start ${(mem0 / 2 ** 20).toFixed(1)})`;
   rows.push(line);
   console.log(line);
   record({ id: `postflop.${street}.${sp.id}`, value: ms, unit: 'ms', better: 'lower', note: `${sol.iterations} it to ${sol.exploitability.toFixed(3)}% pot; ${sol.nodeCount} nodes, ${entries} entries; cfr ${cfrMs.toFixed(2)} ms/it` });

@@ -39,6 +39,7 @@ fn cfg(board_s: &str, oop: &[&str], ip: &[&str], bets: Vec<f64>) -> Config {
         allin_threshold: 0.0,
         add_allin: true,
         donk: true,
+        oop_raised: false,
         ranges: [range(oop), range(ip)],
     }
 }
@@ -556,6 +557,14 @@ fn donk_option_limits_only_leads_into_the_aggressor() {
     assert_eq!(kinds(next(children(&g, vs_bet)[1])), [Check]);
     let vs_raise = children(&g, vs_bet)[2];
     assert_eq!(kinds(next(children(&g, vs_raise)[1])), [Check, Bet]);
+    // OOP raised last before the flop: it may bet the flop, but still not into a c-bet it called
+    let mut c = g.cfg.clone();
+    c.oop_raised = true;
+    let g = Game::new(c).unwrap();
+    let kinds = |n: u32| actions(&g, n).into_iter().map(|a| a.0).collect::<Vec<_>>();
+    assert_eq!(kinds(0), [Check, Bet]);
+    let vs_bet = children(&g, children(&g, 0)[0])[1];
+    assert_eq!(kinds(children(&g, children(&g, vs_bet)[1])[0]), [Check]);
 }
 
 /// Flop timing on a 35bb BTN-vs-BB-like spot: `cargo test --release bench_flop -- --ignored --nocapture`.
@@ -616,4 +625,113 @@ fn deep_flop_keeps_converging() {
         s.exploitability()
     });
     assert!(e[1] < e[0] && e[1] < 0.1, "{e:?}");
+}
+
+// ---- EV of every action at a node ----
+
+/// Weighted mean over the player's hands of `f(hand)`, each hand weighted by the opponent reach it can meet.
+fn mean_at_root(s: &Solver, t: usize, f: impl Fn(usize) -> f64) -> f64 {
+    let g = &s.game;
+    let compat = g.compat_totals(t, &g.hands[1 - t].weight);
+    (0..compat.len()).map(|h| g.hands[t].weight[h] * compat[h] * f(h)).sum::<f64>() / g.compatible_pairs
+}
+
+/// The best action of every hand at the root is its best response; mixing the actions as the solver does loses no more
+/// than the best response gains.
+#[test]
+fn root_action_ev_is_the_best_response() {
+    use crate::solver::Mode;
+    for board in ["Kh 8h 5c", "Kh 8h 5c 2s", "Kh 8h 5c 2s 7d"] {
+        let mut c = flop_cfg(board);
+        c.donk = true;
+        let mut s = Solver::new(Game::new(c).unwrap());
+        s.run(60).unwrap();
+        let ev = s.action_ev(0, &s.game.hands[1].weight).unwrap();
+        let n = s.game.hands[0].cards.len();
+        let na = ev.len() / n;
+        assert_eq!(na, 2);
+        let best = mean_at_root(&s, 0, |h| ev[h].max(ev[n + h]));
+        assert!((best - s.root_value(0, Mode::BestResponse)).abs() < 1e-4, "{board}");
+        let strategy = s.average_strategy(0);
+        let mixed = mean_at_root(&s, 0, |h| (0..na).map(|a| strategy[a * n + h] * ev[a * n + h]).sum());
+        assert!(mixed <= best + 1e-6 && mixed >= s.root_ev(0) - 1e-4, "{board}: {} <= {mixed} <= {best}", s.root_ev(0));
+    }
+}
+
+/// Folding is worth 0 at any node, and calling a river bet is worth equity x pot - call, by brute force.
+#[test]
+fn river_call_ev_matches_the_definition() {
+    let mut s = Solver::new(Game::new(cfg("Ah 8d 5c 2s Kc", &["QQ", "KQ", "88", "A5"], &["AA", "KK", "JT", "KQ"], vec![0.5])).unwrap());
+    s.run(100).unwrap();
+    let g = &s.game;
+    let ip = children(g, 0)[0];
+    let facing = children(g, ip)[1];
+    assert_eq!(actions(g, facing)[..2], [(ActionKind::Fold, 0.0), (ActionKind::Call, 5.0)]);
+    let n1 = g.hands[1].cards.len();
+    let bets = s.average_strategy(ip as usize)[n1..2 * n1].to_vec();
+    let reach: Vec<f64> = bets.iter().zip(&g.hands[1].weight).map(|(b, w)| b * w).collect();
+    let ev = s.action_ev(facing as usize, &reach).unwrap();
+    // the scale of the reach does not matter
+    let tiny: Vec<f64> = reach.iter().map(|r| r * 1e-60).collect();
+    let again = s.action_ev(facing as usize, &tiny).unwrap();
+    let n0 = g.hands[0].cards.len();
+    let score = |(a, b): (u8, u8)| { let mut c = g.cfg.board.clone(); c.extend([a, b]); eval::evaluate(&c) };
+    for (h, &(a, b)) in g.hands[0].cards.iter().enumerate() {
+        let (mut won, mut all) = (0.0, 0.0);
+        for (o, &(x, y)) in g.hands[1].cards.iter().enumerate() {
+            if a != x && a != y && b != x && b != y {
+                let (mine, theirs) = (score((a, b)), score((x, y)));
+                all += reach[o];
+                won += reach[o] * if mine > theirs { 1.0 } else if mine == theirs { 0.5 } else { 0.0 };
+            }
+        }
+        assert!(ev[h].abs() < 1e-6, "fold {}", ev[h]);
+        assert!((ev[n0 + h] - (won / all * 20.0 - 5.0)).abs() < 1e-4, "call {} vs {}", ev[n0 + h], won / all * 20.0 - 5.0);
+        assert!((ev[n0 + h] - again[n0 + h]).abs() < 1e-4);
+    }
+}
+
+#[test]
+fn action_ev_rejects_what_it_cannot_value() {
+    let mut s = Solver::new(Game::new(cfg("Ah 8d 5c 2s Kc", &["QQ", "AK"], &["QQ", "77"], vec![0.5])).unwrap());
+    s.run(10).unwrap();
+    let n1 = s.game.hands[1].cards.len();
+    let fold = s.game.nodes.iter().position(|n| matches!(n, Node::Fold { .. })).unwrap();
+    let ones = vec![1.0; n1];
+    assert!(s.action_ev(fold, &ones).is_none());
+    assert!(s.action_ev(s.game.nodes.len(), &ones).is_none());
+    assert!(s.action_ev(0, &ones[1..]).is_none());
+    assert!(s.action_ev(0, &vec![f64::NAN; n1]).is_none());
+    assert!(s.action_ev(0, &vec![0.0; n1]).unwrap().iter().all(|v| v.is_nan()));
+    // the opponent only holds QcQd: hands with one of those queens have nothing to play against
+    let only: Vec<f64> = s.game.hands[1].cards.iter().map(|&c| (c == (card("Qc"), card("Qd"))) as u8 as f64).collect();
+    let ev = s.action_ev(0, &only).unwrap();
+    for (h, &(a, b)) in s.game.hands[0].cards.iter().enumerate() {
+        let blocked = [a, b].iter().any(|c| [card("Qc"), card("Qd")].contains(c));
+        assert_eq!(ev[h].is_nan(), blocked);
+    }
+}
+
+/// The suits exported with a chance card map the card its subtree was solved for onto it.
+#[test]
+fn exported_suits_map_the_solved_card() {
+    let mut s = Solver::new(Game::new(flop_cfg("Kh 8h 5c")).unwrap());
+    s.run(1).unwrap();
+    let chance = s.game.nodes.iter().position(|n| matches!(n, Node::Chance { .. })).unwrap();
+    let v = export_street(&s, chance).unwrap();
+    let mut solved = 0;
+    let mut moved = 0;
+    for d in v[8..8 + 3 * 49].chunks(3) {
+        let (c, suits) = (d[0] as u32, d[2] as u32);
+        let map = |c: u32| (c & !3) | (suits >> (2 * (c & 3)) & 3);
+        if suits == 228 { solved = c } else { moved += 1 }
+        assert_eq!(map(solved), c);
+        // a symmetry of the spot keeps the board
+        let mut b: Vec<u32> = s.game.cfg.board.iter().map(|&c| map(c as u32)).collect();
+        b.sort_unstable();
+        let mut board: Vec<u32> = s.game.cfg.board.iter().map(|&c| c as u32).collect();
+        board.sort_unstable();
+        assert_eq!(b, board);
+    }
+    assert_eq!(moved, 13);
 }

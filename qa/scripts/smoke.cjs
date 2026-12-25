@@ -19,11 +19,28 @@ async function tab(page, name) {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-  // DRILL-2 (B-25): count the Workers the page constructs (a cooperative cancel must not start a new one).
+  // DRILL-2 (B-25): count the Workers the page constructs (a cooperative cancel must not start a new one). CFR cannot be
+  // interrupted, so on a slow machine a cancelled solve may answer later than CANCEL_GRACE_MS (3 s, workerClient.ts): the
+  // worker is then replaced by design. Such a replacement (terminated ≥ 2.9 s after an unanswered cancel) is not counted.
   await page.addInitScript(() => {
     const W = window.Worker;
     window.__workers = 0;
-    window.Worker = class extends W { constructor(...a) { super(...a); window.__workers++; } };
+    window.Worker = class extends W {
+      constructor(...a) {
+        super(...a);
+        window.__workers++;
+        this.cancels = new Map(); // unanswered cancels: request id → time
+        this.addEventListener('message', ({ data }) => { if (!data.progress && !data.started) this.cancels.delete(data.id); });
+      }
+      postMessage(m, ...rest) {
+        if (m?.kind === 'cancel') this.cancels.set(m.target, performance.now());
+        super.postMessage(m, ...rest);
+      }
+      terminate() {
+        if ([...this.cancels.values()].some((t) => performance.now() - t >= 2900)) window.__workers--;
+        super.terminate();
+      }
+    };
   });
   await page.goto(BASE);
   await page.waitForSelector('nav button');
