@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { fnv1a64 } from '../src/lib/preflopGrid';
 import { decodeFlop, FlopFile, flopClasses, flopFileName, sampleFlops, SUIT_MAPS } from '../src/lib/play/flopSet';
 import { FLOP_SET_ID } from '../src/lib/play/flopSetId';
-import { FLOP_TARGET, FLOPS_PER_POT, flopConfig, PLAY_BB, PLAY_SPOTS, playGame } from '../src/lib/play/spots';
-import { preflopSpot, RARE_SHARE } from '../src/lib/postflop/preflopSpot';
+import { BOTS, BOTS_KEY, flopRanges } from '../src/lib/play/bots';
+import { EXTRA_WEIGHT, FLOP_TARGET, FLOPS_PER_POT, flopConfig, PLAY_SPOTS } from '../src/lib/play/spots';
+import { RARE_SHARE } from '../src/lib/postflop/preflopSpot';
 import { comboIndex, handIndex, SAME_SUITS } from '../src/lib/postflop/postflop';
 import { parseCards, rankOf, suitOf } from '../src/lib/cards';
+import { shippedTieMatrix } from './helpers';
 import { flopFile, flopNames, preflopOf } from './playHelpers';
+import { playGame } from '../src/lib/play/spots';
 
 describe('flop sample', () => {
   const classes = flopClasses();
@@ -33,11 +36,14 @@ describe('shipped flops', () => {
 
   it.each(pots.map((x) => [flopFileName(x.spot, x.pot, 0).slice(0, -3), x] as const))('%s: ranges of the preflop solution, solved to the target', async (_, { spot, pot }) => {
     const game = playGame(spot);
-    const s = preflopSpot(game, await preflopOf(game, spot.opener), PLAY_BB, pot)!;
+    const { spot: s } = flopRanges(shippedTieMatrix(), spot, await preflopOf(game, spot.opener), pot)!;
+    // the hands only a flawed bot brings weigh next to nothing in the solve
+    for (const r of s.ranges) expect(r.filter((x) => x === EXTRA_WEIGHT).length * EXTRA_WEIGHT).toBeLessThan(0.05 * r.reduce((a, x) => a + x, 0));
     expect(Math.min(...s.shares)).toBeGreaterThan(RARE_SHARE); // a line the solution really plays
     for (let i = 0; i < FLOPS_PER_POT; i++) {
       const file = flopFile(flopFileName(spot, pot, i)) as FlopFile;
       const f = decodeFlop(file, SAME_SUITS);
+      expect(file.bots).toBe(BOTS_KEY); // else run npm run build:flops
       expect(f.sol.exploitability).toBeLessThanOrEqual(FLOP_TARGET);
       expect([f.pot, f.stack]).toEqual([expect.closeTo(s.pot, 3), expect.closeTo(s.stack, 3)]);
       const { ranges } = flopConfig(s, pot, parseCards(file.flop));
@@ -54,6 +60,20 @@ describe('shipped flops', () => {
           if (loss && Math.min(...rows.map((r) => loss[r])) > 1e-9) throw new Error(`${file.flop}: no best action at node ${id}, hand ${h}`);
         }
       });
+    }
+  });
+
+  it('hold the best exploit of every flawed bot at every decision of the player', async () => {
+    const [spot, pot] = [PLAY_SPOTS[0], 'threeBetPot'] as const;
+    const { bots } = flopRanges(shippedTieMatrix(), spot, await preflopOf(playGame(spot), spot.opener), pot)!;
+    expect(bots.map((b) => `${b.bot.id} ${b.player}`).sort()).toEqual(
+      ['bluffer 0', 'bluffer 1', 'floater 0', 'floater 1', 'folder 0', 'folder 1', 'light3bet 1', 'station 0', 'station 1']);
+    const file = flopFile(flopFileName(spot, pot, 3));
+    for (const b of BOTS) {
+      const f = decodeFlop(file, SAME_SUITS, b.id);
+      const at = f.sol.nodes.flatMap((n, id) => (n.type === 'decision' && n.actions.length > 1 && bots.some((x) => x.bot === b && x.player !== n.player) ? [id] : []));
+      expect([...f.exploit.keys()]).toEqual(at);
+      expect(at.length > 0).toBe(b.id !== 'gto');
     }
   });
 

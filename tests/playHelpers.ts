@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { FLOP_SET_ID } from '../src/lib/play/flopSetId';
 import { flopFileName } from '../src/lib/play/flopSet';
 import type { PlayDeps, PlayView } from '../src/lib/play/playHand';
+import { exploitPreflop } from '../src/lib/play/bots';
 import { PostflopEngine, runSolve } from '../src/lib/postflop/postflop';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { preflopService } from '../src/lib/preflopService';
@@ -23,6 +24,7 @@ export const preflopOf: PlayDeps['preflop'] = (game, opener) =>
 export function nodeDeps(choose: (v: PlayView) => number, o: { iterations?: number; views?: PlayView[]; onSolve?: (ms: number, board: number, exploitability: number) => void } = {}): PlayDeps {
   return {
     preflop: preflopOf,
+    exploit: async (game, opener, bot, botOpens) => exploitPreflop(shippedTieMatrix(), game, await preflopOf(game, opener), bot, botOpens),
     flop: async (spot, pot, i) => flopFile(flopFileName(spot, pot, i)),
     solve: async (config, limits) => {
       const t0 = Date.now();
@@ -30,7 +32,7 @@ export function nodeDeps(choose: (v: PlayView) => number, o: { iterations?: numb
       runSolve(s, { ...limits, maxIterations: Math.min(limits.maxIterations, o.iterations ?? Infinity), step: 10 });
       const sol = s.result();
       o.onSolve?.(Date.now() - t0, config.board.length, sol.exploitability);
-      return { sol, actionEv: async (node, reach) => s.actionEv(node, reach) };
+      return { sol, actionEv: async (node, reach, skew) => s.actionEv(node, reach, skew) };
     },
     choose: async (v) => choose(v),
     show: (v) => { o.views?.push(v); },

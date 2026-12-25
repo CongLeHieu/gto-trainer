@@ -1,6 +1,6 @@
 # Practice vs bot (Phase 5, T-11)
 
-Status: **T-11a (GTO bot) built** (Trainer → Đấu bot); the exploitable bots are next. Decided with the owner on 2026-12-25.
+Status: **T-11a (GTO bot) and T-11b (five bots with a weakness, two grades) built** (Trainer → Đấu bot); next: the unnamed opponent (T-11c). Decided with the owner on 2026-12-25.
 
 ## Decisions
 - **Solver only.** Bots play from our own solver's strategies. No Claude API or other LLM, neither to play nor to grade.
@@ -16,8 +16,8 @@ Status: **T-11a (GTO bot) built** (Trainer → Đấu bot); the exploitable bots
 | Bot | Deviation from the solver strategy | What the player practises |
 |---|---|---|
 | GTO | none: samples the solver's frequencies, including its bluffs, floats and light 3-bet calls | fundamentals |
-| Over-bluffer | bets and raises too many weak hands | catching bluffs: call wider, bluff-raise less |
-| Floater | calls the flop with air, then tries to take the pot on a later street | keep betting the turn, check-raise |
+| Over-bluffer | bets and raises too many weak hands | catching bluffs: check and call wider; raising also gains, as its extra bluffs fold |
+| Floater | calls the flop with air, then tries to take the pot on a later street | check and let it bluff the later streets, then call or raise; keep betting only strong hands |
 | Light 3-bet caller | continues against 3-bets with too many weak hands | 3-bet more for value, fewer bluffs |
 | Over-folder | folds too much to bets and raises | bluff more often |
 | Calling station | calls too wide, rarely raises | bet thinner for value, bluff less |
@@ -47,8 +47,7 @@ table; the poker-critic checks that the two agree.
 2. ~~EV of every action at a node~~ (P4-3, `actionEv`): enough for the GTO grade. Mind its precision (docs/POSTFLOP.md P4-3): do not
    grade a loss under about 3 % pot as a mistake, nor any decision where under 5 % of the opponent's range gets there. Keep bots
    off preflop lines the solution almost never plays (`PreflopSpot.shares`).
-3. Best response against an arbitrary fixed strategy: `actionEv` already plays a best response, but only against the solver's own
-   average strategy. T-11b must let the caller replace that strategy (the skewed bot).
+3. ~~Best response against an arbitrary fixed strategy~~ (T-11b: `actionEv` with a skew).
 
 ## T-11a as built
 - **Spots** (`src/lib/play/spots.ts`): BTN–BB 40bb, CO–BB 30bb, SB–BB 25bb, BTN–BB 20bb at a 9-handed table, BB ante 1bb, open 2.2bb.
@@ -67,12 +66,43 @@ table; the poker-critic checks that the two agree.
   with a hand outside the solver's range, or where the bot's line is thin.
 - **Not in it yet**: ICM, saving hands to the account and the leak profile, more spots and flops, a bet into the last aggressor.
 
+## T-11b as built
+- **Flaws** (`src/lib/play/bots.ts`, `BOTS`): per street, shares of probability moved between actions (`postflop/skew.ts`): check → bet and
+  fold → raise for weak hands (equity against the player's whole range at the start of the street under about 40 %), fold → call, call → fold
+  below an equity, raise → call. Before the flop: fold → call or call → fold (only calls that gain under 1bb) at the BB's answer to the
+  open and the opener's answers to a 3-bet. All five bots of the table are in; they use the same few numbers.
+
+| Bot | Flaw |
+|---|---|
+| Hay bluff | weak hands: half of the checks become bets, 20–25 % of the folds become raises, every street |
+| Call air (float) | flop: 60 % of all folds become calls; turn and river: 40–50 % of the checks of weak hands become bets |
+| Call 3-bet nhẹ | as the opener: 60 % of the folds to a 3-bet become calls (15 % against a 3-bet shove); solver play after the flop |
+| Fold quá nhiều | 45 % of the calls short of a strong hand become folds; half of the thin calls before the flop too |
+| Call quá rộng | about half of the folds with some equity become calls, 60 % of the raises become calls; solver play before the flop |
+
+- **Two ranges.** The solves and the GTO grade follow the bot's range as the solver plays it; the exploit follows the range as it really
+  plays. Hands only the flawed bot brings are in the solves with next to no weight, so they get a strategy without changing the others'.
+- **Exploit grade.** `Solver::action_ev` with `set_skew` (Rust, `skew.rs`): the opponent plays its average strategy with the flaw on this and
+  every later street, the player the best response. Exact for that fixed opponent, in the tree of the solve. `tests/skew.test.ts` works it out by
+  hand on a turn spot, which also keeps the Rust and TypeScript rules equal.
+- **Flop.** The exploit losses of each bot are in the shipped flop files (`e`), computed with the solve; `BOTS_KEY` in each file names the flaws
+  they were made for. **A change to `BOTS` needs `npm run build:flops`** (a test compares the key).
+- **Preflop.** `exploitPreflop`: the preflop model with the bot's flawed nodes and the player's best response. The flaws after the flop are not
+  priced in, so against the over-bluffer, the floater and the station both preflop grades are the same.
+- **Limits.** The bot does not adapt. The turn is solved again with more sizes than the flop file assumed, so the exploit of a flop
+  decision is priced with a simpler turn and river than the ones then played. In rare lines the bot keeps to good actions first, then its
+  flaw applies.
+- **Advice that surprises** (QA T-11b, checked on btn40): against the over-folder the best play in a 3-bet pot is often to check the flop,
+  because the tree's small flop bet still gets raised and the bot folds far more to the later, bigger bet. The review then says that waiting earns
+  more. Such lines are right against these bots in this tree; the page says they are not general rules against people.
+- **Totals** are kept per opponent; against a flawed bot the grade counts are the exploit ones.
+
 ## Build order
 | ID | Step |
 |---|---|
 | ~~T-11a~~ (done) | GTO bot: one heads-up hand, preflop → river, from a chosen spot; GTO grade; bot's cards shown after the hand |
-| T-11b | Skewed strategies with range tracking, best response, exploit grade; first bots: over-bluffer, floater, light 3-bet caller (the owner's request) |
-| T-11c | Over-folder, calling station; unnamed opponent |
+| ~~T-11b~~ (done) | Skewed strategies with range tracking, best response, exploit grade; all five bots (over-folder and calling station moved here from T-11c: one flop rebuild for all) |
+| T-11c | Unnamed opponent: play without knowing the type, guess it, revealed at the end of the session |
 | T-11d | Mini-tournament vs bots with rising blinds (extends the tournament run, T-7) |
 
 Tests to plan for: the skewed strategy still sums to 1 and stays within its limits; skew 0 equals the GTO bot; the best

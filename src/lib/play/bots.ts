@@ -1,0 +1,146 @@
+// The opponents of the bot game (T-11b, docs/BOTS.md): the GTO bot and bots with one deliberate weakness. A weakness moves
+// probability between the actions of the solver's strategy, by share and by hand strength: before the flop here
+// (`exploitPreflop`), after it in postflop/skew.ts. They are teaching models, not data about real players.
+//
+// The shipped flops hold the best exploit of every bot (flopSet.ts): after a change to `post` or `pre`, run
+// `npm run build:flops` again (tests/play-flops.test.ts compares BOTS_KEY).
+import type { TieEquityMatrix } from '../chips';
+import { CalledPot, evaluatePreflopProfile, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopSeatNode, resultProfile } from '../preflop';
+import { fnv1a64 } from '../preflopGrid';
+import { PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
+import type { StreetSkews } from '../postflop/skew';
+import { EXTRA_WEIGHT, PLAY_BB, playGame, PlaySpot } from './spots';
+
+export type BotId = 'gto' | 'bluffer' | 'floater' | 'light3bet' | 'folder' | 'station';
+
+/** Change of a preflop call / fold decision. */
+export interface PreflopSkew {
+  /** Share of the folds that become a call. */
+  call?: number;
+  /** Share of the calls that become a fold, for hands whose call gains less than `below` over folding (bb). */
+  fold?: number;
+  below?: number;
+}
+
+export interface Bot {
+  id: BotId;
+  name: string;
+  /** What it does wrong, as the player reads it. */
+  weakness: string;
+  post: StreetSkews;
+  pre?: Partial<Record<'vsRaise' | 'vs3bet' | 'vsResponderJam', PreflopSkew>>;
+  /** The weakness only shows when the bot opens and the player 3-bets. */
+  opensOnly?: true;
+}
+
+const FOLDS = { fold: 0.5, below: 1 };
+export const BOTS: readonly Bot[] = [
+  { id: 'gto', name: 'Bot GTO', weakness: 'Đánh theo tần suất của solver, có cả bluff và call nhẹ.', post: {} },
+  {
+    id: 'bluffer', name: 'Hay bluff', weakness: 'Bet và raise quá nhiều tay yếu sau flop.',
+    post: { flop: { weak: 0.42, bluff: 0.5, raise: 0.25 }, turn: { weak: 0.4, bluff: 0.5, raise: 0.2 }, river: { weak: 0.4, bluff: 0.5, raise: 0.2 } },
+  },
+  {
+    id: 'floater', name: 'Call air (float)', weakness: 'Call flop với cả tay rác, rồi bet cướp pot ở turn hoặc river khi bạn check.',
+    post: { flop: { call: 0.6 }, turn: { weak: 0.4, bluff: 0.5 }, river: { weak: 0.4, bluff: 0.4 } },
+  },
+  {
+    id: 'light3bet', name: 'Call 3-bet nhẹ', weakness: 'Open xong bị 3-bet thì call với quá nhiều tay yếu.',
+    post: {}, pre: { vs3bet: { call: 0.6 }, vsResponderJam: { call: 0.15 } }, opensOnly: true,
+  },
+  {
+    id: 'folder', name: 'Fold quá nhiều', weakness: 'Bỏ bài quá dễ khi bị bet, raise hoặc 3-bet.',
+    post: { flop: { fold: 0.45, foldMax: 0.65 }, turn: { fold: 0.45, foldMax: 0.7 }, river: { fold: 0.45, foldMax: 0.8 } },
+    pre: { vsRaise: FOLDS, vs3bet: FOLDS, vsResponderJam: FOLDS },
+  },
+  {
+    id: 'station', name: 'Call quá rộng', weakness: 'Sau flop call quá nhiều, rất ít khi raise.',
+    post: {
+      flop: { call: 0.55, callMin: 0.2, soften: 0.6 }, turn: { call: 0.55, callMin: 0.2, soften: 0.6 }, river: { call: 0.5, callMin: 0.15, soften: 0.6 },
+    },
+  },
+];
+export const GTO_BOT = BOTS[0];
+/** The bot has a weakness: the player is graded against its best exploit too. */
+export const isFlawed = (b: Bot): boolean => b !== GTO_BOT;
+export const botOf = (id: unknown): Bot => BOTS.find((b) => b.id === id) ?? GTO_BOT;
+
+/** What the shipped flops depend on: every bot's changes. */
+export const BOTS_KEY = fnv1a64(JSON.stringify(BOTS.map(({ id, post, pre }) => [id, post, pre ?? null])));
+
+/** Whether the spot can show the bot's weakness. */
+export const botPlays = (b: Bot, s: PlaySpot): boolean => !b.opensOnly || s.pots.includes('threeBetPot');
+
+function skewNode(s: PreflopNodeSolution, k: PreflopSkew): Float64Array[] {
+  const rows = s.freq.map((f) => Float64Array.from(f)), f = s.actions.indexOf('fold'), c = s.actions.indexOf('call');
+  if (f < 0 || c < 0) return rows;
+  for (let h = 0; h < rows[f].length; h++) {
+    const folds = rows[f][h], calls = rows[c][h];
+    const on = (k.call ?? 0) * folds, off = s.ev[c][h] - s.ev[f][h] < (k.below ?? 0) ? (k.fold ?? 0) * calls : 0;
+    rows[f][h] = folds - on + off;
+    rows[c][h] = calls + on - off;
+  }
+  return rows;
+}
+
+/** A solved sub-game with the opener's raising range as it reaches each seat (PreflopSolution). */
+export type Solution = PreflopOpenerResult & { raiseReach: (number[] | null)[] };
+
+const OPENER_NODES: PreflopSeatNode[] = ['vs3bet', 'vsResponderJam', 'vs5bet'];
+const RESPONDER_NODES: PreflopSeatNode[] = ['vsJam', 'vsRaise', 'vs4bet', 'vs4betRaise'];
+
+/**
+ * The preflop sub-game with the bot (the opener, or the BB) playing its skewed strategy and the player (the other of the
+ * two) the best response to it: the frequencies of the bot's nodes are what it plays, the EVs of the player's nodes are what
+ * each action is worth against this bot. Same model as the solution (called pots by equity realization), so the bot's flaws
+ * after the flop are not priced in here.
+ */
+export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: Solution, bot: Bot, botOpens: boolean): Solution {
+  if (!bot.pre) return res;
+  const profile = resultProfile(res);
+  const put = (node: PreflopSeatNode, rows: ArrayLike<number>[]) => { profile[node] = profile[node].map((x, j) => (j === PLAY_BB ? rows : x)); };
+  for (const [node, k] of Object.entries(bot.pre) as ['vsRaise' | 'vs3bet' | 'vsResponderJam', PreflopSkew][]) {
+    const s = res[node][PLAY_BB];
+    if (s && (node !== 'vsRaise') === botOpens) put(node, skewNode(s, k));
+  }
+  const best = (s: PreflopNodeSolution) => {
+    const rows = s.freq.map((f) => new Float64Array(f.length));
+    for (let h = 0; h < rows[0].length; h++) rows[s.ev.reduce((b, e, a) => (e[h] > s.ev[b][h] ? a : b), 0)][h] = 1;
+    return rows;
+  };
+  const evaluate = () => evaluatePreflopProfile(m, game, res.k, profile, null, { iterations: res.iterations, target: res.target });
+  // the player has at most three decisions in a row: the last one is right after the first pass, then the one before it
+  let out = evaluate();
+  for (let pass = 0; pass < 3; pass++) {
+    if (!botOpens) profile.open = best(out.open);
+    for (const node of botOpens ? RESPONDER_NODES : OPENER_NODES) {
+      const s = out[node][PLAY_BB];
+      if (s) put(node, best(s));
+    }
+    out = evaluate();
+  }
+  return { ...out, raiseReach: res.raiseReach };
+}
+
+/** The 169-class weights a bot brings to a called pot, its preflop flaws included; null when it never plays the pot. */
+export function botRange(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot, bot: Bot, botOpens: boolean): { range: number[]; player: 0 | 1 } | null {
+  const game = playGame(spot);
+  const s = preflopSpot(game, exploitPreflop(m, game, res, bot, botOpens), PLAY_BB, pot);
+  if (!s) return null;
+  const player = s.seats[0] === (botOpens ? spot.opener : PLAY_BB) ? 0 : 1;
+  return { range: s.ranges[player], player };
+}
+
+/** What a flop of the pot is solved with: the solver's ranges plus the hands only a flawed bot brings; and those bots. */
+export function flopRanges(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot): { spot: PreflopSpot; bots: { bot: Bot; range: number[]; player: 0 | 1 }[] } | null {
+  const s = preflopSpot(playGame(spot), res, PLAY_BB, pot);
+  if (!s) return null;
+  const bots = BOTS.filter((b) => isFlawed(b) && botPlays(b, spot)).flatMap((bot) => [true, false].flatMap((opens) => {
+    // the light 3-bet caller only differs in the pot where it called one
+    if (bot.opensOnly && (!opens || pot !== 'threeBetPot')) return [];
+    const r = botRange(m, spot, res, pot, bot, opens);
+    return r ? [{ bot, ...r }] : [];
+  }));
+  const ranges = s.ranges.map((range, p) => range.map((w, h) => (w > 0 ? w : bots.some((b) => b.player === p && b.range[h] > 0) ? EXTRA_WEIGHT : 0))) as PreflopSpot['ranges'];
+  return { spot: { ...s, ranges }, bots };
+}

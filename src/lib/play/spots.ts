@@ -34,8 +34,14 @@ export const FLOP_MAX_ITERATIONS = 150;
 
 const same = (bets: number[], raises: number[], maxRaises: number): StreetSizes => ({ betSizes: [bets, bets], raiseSizes: [raises, raises], maxRaises });
 
+/**
+ * Weight in the flop solves of a hand that only a flawed bot brings (T-11b: the light 3-bet caller): enough to give it a
+ * strategy, too little to change the others'. Real range weights are at least MIN_RANGE_WEIGHT (0.02).
+ */
+export const EXTRA_WEIGHT = 0.01;
+
 /** The flop game that is solved ahead: one bet size, one raise, and a single 66 % bet without raises on later streets. */
-export function flopConfig(s: PreflopSpot, pot: CalledPot, flop: number[]): PostflopConfig {
+export function flopConfig(s: Omit<PreflopSpot, 'shares'>, pot: CalledPot, flop: number[]): PostflopConfig {
   return {
     pot: s.pot, stack: s.stack, board: flop, ...same([0.66], [0.5], 0),
     streets: { flop: same([pot === 'srp' ? 0.5 : 0.33], [0.5], 1) },
