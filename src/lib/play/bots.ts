@@ -61,6 +61,8 @@ export const BOTS: readonly Bot[] = [
   },
 ];
 export const GTO_BOT = BOTS[0];
+/** The bot has a weakness: the player is graded against its best exploit too. */
+export const isFlawed = (b: Bot): boolean => b !== GTO_BOT;
 export const botOf = (id: unknown): Bot => BOTS.find((b) => b.id === id) ?? GTO_BOT;
 
 /** What the shipped flops depend on: every bot's changes. */
@@ -81,6 +83,9 @@ function skewNode(s: PreflopNodeSolution, k: PreflopSkew): Float64Array[] {
   return rows;
 }
 
+/** A solved sub-game with the opener's raising range as it reaches each seat (PreflopSolution). */
+export type Solution = PreflopOpenerResult & { raiseReach: (number[] | null)[] };
+
 const OPENER_NODES: PreflopSeatNode[] = ['vs3bet', 'vsResponderJam', 'vs5bet'];
 const RESPONDER_NODES: PreflopSeatNode[] = ['vsJam', 'vsRaise', 'vs4bet', 'vs4betRaise'];
 
@@ -90,7 +95,7 @@ const RESPONDER_NODES: PreflopSeatNode[] = ['vsJam', 'vsRaise', 'vs4bet', 'vs4be
  * each action is worth against this bot. Same model as the solution (called pots by equity realization), so the bot's flaws
  * after the flop are not priced in here.
  */
-export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: PreflopOpenerResult, bot: Bot, botOpens: boolean): PreflopOpenerResult {
+export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: Solution, bot: Bot, botOpens: boolean): Solution {
   if (!bot.pre) return res;
   const profile = resultProfile(res);
   const put = (node: PreflopSeatNode, rows: ArrayLike<number>[]) => { profile[node] = profile[node].map((x, j) => (j === PLAY_BB ? rows : x)); };
@@ -114,15 +119,13 @@ export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: Prefl
     }
     out = evaluate();
   }
-  return out;
+  return { ...out, raiseReach: res.raiseReach };
 }
-
-type Solution = PreflopOpenerResult & { raiseReach: (number[] | null)[] };
 
 /** The 169-class weights a bot brings to a called pot, its preflop flaws included; null when it never plays the pot. */
 export function botRange(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot, bot: Bot, botOpens: boolean): { range: number[]; player: 0 | 1 } | null {
   const game = playGame(spot);
-  const s = preflopSpot(game, { ...exploitPreflop(m, game, res, bot, botOpens), raiseReach: res.raiseReach }, PLAY_BB, pot);
+  const s = preflopSpot(game, exploitPreflop(m, game, res, bot, botOpens), PLAY_BB, pot);
   if (!s) return null;
   const player = s.seats[0] === (botOpens ? spot.opener : PLAY_BB) ? 0 : 1;
   return { range: s.ranges[player], player };
@@ -132,7 +135,7 @@ export function botRange(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot:
 export function flopRanges(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot): { spot: PreflopSpot; bots: { bot: Bot; range: number[]; player: 0 | 1 }[] } | null {
   const s = preflopSpot(playGame(spot), res, PLAY_BB, pot);
   if (!s) return null;
-  const bots = BOTS.filter((b) => b !== GTO_BOT && botPlays(b, spot)).flatMap((bot) => [true, false].flatMap((opens) => {
+  const bots = BOTS.filter((b) => isFlawed(b) && botPlays(b, spot)).flatMap((bot) => [true, false].flatMap((opens) => {
     // the light 3-bet caller only differs in the pot where it called one
     if (bot.opensOnly && (!opens || pot !== 'threeBetPot')) return [];
     const r = botRange(m, spot, res, pot, bot, opens);

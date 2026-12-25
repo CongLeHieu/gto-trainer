@@ -7,15 +7,15 @@ import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
 import { GradeBadge } from './GradeBadge';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
-import { act, dealHand, playStore, resetTotals, Seat, setConfig, spotsOf } from './playBotRun';
+import { act, dealHand, playStore, resetTotals, Seat, seatOf, setConfig, spotsOf } from './playBotRun';
 import { useSettingsDialogOpen } from './TournamentSettings';
 import { cardToString } from '../lib/cards';
 import { positionLabels } from '../lib/chips';
 import { GRADE_LABELS, GRADES, isGood } from '../lib/drill';
 import { fmtBb, signed } from '../lib/format';
-import { BotId, botOf, BOTS, GTO_BOT } from '../lib/play/bots';
+import { BotId, botOf, BOTS, isFlawed } from '../lib/play/bots';
 import { ExploitGrade, PlayDecision, PlayStreet, PlayView, POT_LIMITS, THIN_SHARE, Who } from '../lib/play/playHand';
-import { botPlay, deviation, handText, NO_GRADE_TEXT } from '../lib/play/review';
+import { botPlay, deviation, handText, mainGrade, NO_GRADE_TEXT } from '../lib/play/review';
 import { FLOPS_PER_POT, PLAY_SPOTS } from '../lib/play/spots';
 import { pctRow } from '../lib/preflopStudy';
 
@@ -31,7 +31,7 @@ const KEYS: Partial<Record<PlayDecision['options'][number]['kind'], string>> = {
 export function PlayBot() {
   const st = playStore.use();
   const { config, view, error, dealing, totals } = st;
-  const spot = PLAY_SPOTS.find((s) => s.id === config.spot)!, bot = botOf(config.bot), flawed = bot !== GTO_BOT;
+  const spot = PLAY_SPOTS.find((s) => s.id === config.spot)!, bot = botOf(config.bot), flawed = isFlawed(bot), seat = seatOf(config);
 
   const blocked = useSettingsDialogOpen(), reading = useGlossaryOpen();
   const off = useRef(false);
@@ -68,7 +68,7 @@ export function PlayBot() {
         </select>
       </label>
       <label className="field">Bạn ngồi
-        <select value={bot.opensOnly ? 'bb' : config.seat} disabled={bot.opensOnly} onChange={(e) => setConfig({ seat: e.target.value as Seat })}>
+        <select value={seat} disabled={bot.opensOnly} onChange={(e) => setConfig({ seat: e.target.value as Seat })}>
           {SEATS.map(([v]) => <option key={v} value={v}>{seatLabel(v)}</option>)}
         </select>
       </label>
@@ -82,7 +82,7 @@ export function PlayBot() {
         <h2>Đấu bot</h2>
         {view ? (
           <details className="pb-setup">
-            <summary className="small">{bot.name} · {spot.label} · {seatLabel(bot.opensOnly ? 'bb' : config.seat)} (đổi)</summary>
+            <summary className="small">{bot.name} · {spot.label} · {seatLabel(seat)} (đổi)</summary>
             {setup}
             <p className="muted small">Lựa chọn mới dùng từ ván sau.</p>
           </details>
@@ -205,9 +205,8 @@ function Table({ v, dealing }: { v: PlayView; dealing: boolean }) {
 function Outcome({ v }: { v: PlayView }) {
   const r = v.result!;
   const made = (w: Who) => handText([...v[w].cards, ...v.board]);
-  const flawed = v.opponent !== GTO_BOT;
-  /** The grade that counts: against a flawed bot, the exploit. */
-  const grades = v.log.flatMap((d) => { const x = flawed ? d.exploit : d; return d.who === 'hero' && x?.grade && x.loss ? [{ d, grade: x.grade, lost: x.loss[d.chosen] }] : []; });
+  const flawed = isFlawed(v.opponent);
+  const grades = v.log.flatMap((d) => { const x = mainGrade(v.opponent, d); return x?.grade && x.loss ? [{ d, grade: x.grade, lost: x.loss[d.chosen] }] : []; });
   const worst = grades.filter((x) => !isGood(x.grade)).sort((a, b) => b.lost - a.lost)[0];
   return (
     <p className="pb-outcome" role="status">
@@ -238,7 +237,7 @@ function Lost({ d, g }: { d: PlayDecision; g: Pick<ExploitGrade, 'grade' | 'loss
 
 /** Every decision of the hand: what was played, how often the solver plays each option with that hand, what it loses. */
 function Review({ v }: { v: PlayView }) {
-  const flawed = v.opponent !== GTO_BOT;
+  const flawed = isFlawed(v.opponent);
   return (
     <div className="panel pb-review">
       <h3>Xem lại ván</h3>
@@ -249,7 +248,7 @@ function Review({ v }: { v: PlayView }) {
           const other = deviation(d);
           const tag = d.who === 'bot' ? botPlay(v.log, i) : null;
           return (
-            <li key={i} className={`pb-step pb-${d.who}${['mistake', 'blunder'].includes((flawed ? d.exploit?.grade : d.grade) ?? '') ? ' pb-bad' : ''}`}>
+            <li key={i} className={`pb-step pb-${d.who}${['mistake', 'blunder'].includes(mainGrade(v.opponent, d)?.grade ?? '') ? ' pb-bad' : ''}`}>
               <p>
                 <span className="muted small">{STREET_LABELS[d.street]}</span> <b>{NAMES[d.who]}: {d.options[d.chosen].label}</b>{' '}
                 {tag && <span className="pb-tag">{tag}</span>}

@@ -21,6 +21,8 @@ export interface StreetSkew {
   soften: number;
 }
 export type StreetSkews = Partial<Record<Street, Partial<StreetSkew>>>;
+/** A player of a solve and how it deviates from its solved strategy. */
+export interface PlayerSkew { player: 0 | 1; skew: StreetSkews }
 
 const FIELDS = ['weak', 'bluff', 'raise', 'call', 'callMin', 'fold', 'foldMax', 'soften'] as const satisfies readonly (keyof StreetSkew)[];
 const ORDER = ['flop', 'turn', 'river'] as const satisfies readonly Street[];

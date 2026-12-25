@@ -6,7 +6,7 @@
 // a turn tree holds 48 rivers and a flop tree over 2,000, far too many strategies to post at once.
 import wasmUrl from './solver.wasm?url';
 import { PostflopConfig, PostflopEngine, PostflopSolution, PostflopSolve, runSolve, StreetNodes, streetOf } from './postflop';
-import type { StreetSkews } from './skew';
+import type { PlayerSkew } from './skew';
 import { SOLVE_LIMITS } from './spot';
 import type { WorkerReply } from '../workerClient';
 import { lazy } from '../lru';
@@ -21,7 +21,7 @@ export type PostflopRequest =
   /** Strategies of the street starting at `root` of the solve `token` (the last one this worker ran). */
   | { kind: 'street'; token: number; root: number }
   /** EV of every action at `node` of the solve `token`, against the opponent's reach there (PostflopSolve.actionEv). */
-  | { kind: 'actionEv'; token: number; node: number; reach: Float64Array; skew?: { player: 0 | 1; skew: StreetSkews } };
+  | { kind: 'actionEv'; token: number; node: number; reach: Float64Array; skew?: PlayerSkew };
 export type SolveResponse = PostflopSolution & { ms: number; board: number[]; pot: number; stack: number; token: number };
 export type PostflopResponse = SolveResponse | StreetNodes | Float64Array;
 

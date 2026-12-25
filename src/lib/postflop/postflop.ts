@@ -2,7 +2,7 @@
 // crates/postflop. Pure (no DOM): the worker (postflopWorker.ts) and the tests load the .wasm bytes and pass the module in.
 // Chip amounts are in bb; player 0 = OOP (acts first), 1 = IP.
 import { classOf, HAND_CLASSES } from '../hands';
-import { encodeSkew, StreetSkews } from './skew';
+import { encodeSkew, PlayerSkew } from './skew';
 
 export const NUM_COMBOS = 1326;
 const FORMAT_VERSION = 5;
@@ -290,7 +290,7 @@ export class PostflopSolve {
    * `skew`: the opponent deviates from its average strategy that way here and on every later street, so the best action is
    * the best exploit of it (T-11b). Only for nodes of the first street; `reach` must then be the skewed player's own.
    */
-  actionEv(node: number, reach: Float64Array, skew?: { player: 0 | 1; skew: StreetSkews }): Float64Array {
+  actionEv(node: number, reach: Float64Array, skew?: PlayerSkew): Float64Array {
     const h = this.live(), n = reach.length;
     this.setSkew(h, skew?.player ?? 0, skew ? encodeSkew(skew.skew) : new Float64Array(0));
     const ptr = this.x.pf_alloc(n) >>> 0;

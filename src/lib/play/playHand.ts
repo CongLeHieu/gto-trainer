@@ -10,13 +10,13 @@ import { actionLabels, scorePreflop } from '../drillPreflop';
 import { evaluate } from '../evaluator';
 import { classOf } from '../hands';
 import { fmtBb } from '../format';
-import { CalledPot, PreflopGame, PreflopOpenerResult, preflopSizes } from '../preflop';
+import { CalledPot, PreflopGame, preflopSizes } from '../preflop';
 import { PreflopNode, PreflopNodeKind, preflopReport } from '../preflopStudy';
 import type { PreflopSolution } from '../preflopService';
 import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopNode, PostflopSolution, Street, STREETS } from '../postflop/postflop';
 import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
-import { skewStrategy, StreetSkews } from '../postflop/skew';
-import { Bot, GTO_BOT } from './bots';
+import { PlayerSkew, skewStrategy } from '../postflop/skew';
+import { Bot, GTO_BOT, isFlawed, Solution } from './bots';
 import { decodeFlop, flopCards, lossOf, SUIT_MAPS } from './flopSet';
 import { EXTRA_WEIGHT, FLOPS_PER_POT, LIVE_LIMITS, liveConfig, PLAY_BB, playGame, PlaySpot } from './spots';
 
@@ -98,13 +98,13 @@ export interface PlayResult {
 
 export interface LiveSolve {
   sol: PostflopSolution;
-  actionEv(node: number, reach: Float64Array, skew?: { player: 0 | 1; skew: StreetSkews }): Promise<Float64Array>;
+  actionEv(node: number, reach: Float64Array, skew?: PlayerSkew): Promise<Float64Array>;
 }
 
 export interface PlayDeps {
   preflop(game: PreflopGame, opener: number): Promise<PreflopSolution>;
   /** The sub-game with the bot's preflop flaws and the player's best response to them (bots.ts exploitPreflop). */
-  exploit(game: PreflopGame, opener: number, bot: Bot, botOpens: boolean): Promise<PreflopOpenerResult>;
+  exploit(game: PreflopGame, opener: number, bot: Bot, botOpens: boolean): Promise<Solution>;
   flop(spot: PlaySpot, pot: CalledPot, i: number): Promise<unknown>;
   solve(config: PostflopConfig, limits: { targetExploitability: number; maxIterations: number; maxMs: number }): Promise<LiveSolve>;
   /** Asks the player: the index of an option. */
@@ -154,6 +154,12 @@ export function botChoice(freq: readonly number[], rand: () => number, allowed: 
 }
 
 const total = (x: Float64Array): number => x.reduce((s, v) => s + v, 0);
+
+/** Share of `reach` that takes action `i` of `strategy` ([action][hand]). */
+const shareOf = (reach: Float64Array, strategy: Float64Array, i: number): number => {
+  const all = total(reach);
+  return all > 0 ? reach.reduce((s, r, h) => s + r * strategy[i * reach.length + h], 0) / all : 0;
+};
 
 /** `reach` after an action played with `freq` per hand. */
 export function nextReach(reach: Float64Array, freq: (h: number) => number): Float64Array {
@@ -208,13 +214,13 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const rand = rng(seed);
   const game = playGame(spot), k = spot.opener;
   const res = await deps.preflop(game, k);
-  const flawed = opponent !== GTO_BOT;
+  const flawed = isFlawed(opponent);
   /** The bot's nodes: as it plays; the player's: what each action is worth against it. */
   const real = opponent.pre ? await deps.exploit(game, k, opponent, !heroOpens) : res;
   const seatOf = (w: Who) => ((w === 'hero') === heroOpens ? k : PLAY_BB);
   const live = preflopSizes(game, k).allIn;
   const pots = new Map(spot.pots.map((p) => [p, preflopSpot(game, res, PLAY_BB, p)]));
-  const realPots = opponent.pre ? new Map(spot.pots.map((p) => [p, preflopSpot(game, { ...real, raiseReach: res.raiseReach }, PLAY_BB, p)])) : pots;
+  const realPots = opponent.pre ? new Map(spot.pots.map((p) => [p, preflopSpot(game, real, PLAY_BB, p)])) : pots;
   const srp = pots.get('srp')!;
   /** How often the opener plays class `cls` as a raise the postflop solution knows, or all-in. */
   const opens = (cls: number) => res.open.actions.reduce((s, a, i) => s + (a === 'fold' || (a === 'raise' && !(srp.ranges[srp.seats.indexOf(k)][cls] > 0)) ? 0 : res.open.freq[i][cls]), 0);
@@ -455,12 +461,11 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           record({ ...seen, chosen: i, freq: inRange ? freq : null, loss, noGrade, grade: noGrade ? null : potGrade(loss![i], pot, inRange ? freq![i] : 0), ...(exploit ? { exploit } : {}) });
         }
         if (flawed && p === botSeat) {
-          const s = skewStrategy(flaw, kinds, equity, n.strategy), all = total(ph.played);
-          playedShare *= all > 0 ? ph.played.reduce((x, r, y) => x + r * s[i * nh + y], 0) / all : 0;
+          const s = skewStrategy(flaw, kinds, equity, n.strategy);
+          playedShare *= shareOf(ph.played, s, i);
           ph.played = nextReach(ph.played, (x) => s[i * nh + x]);
         }
-        const before = total(ph.reach[p]);
-        share[p] *= before > 0 ? ph.reach[p].reduce((s, r, x) => s + r * n.strategy[i * nh + x], 0) / before : 0;
+        share[p] *= shareOf(ph.reach[p], n.strategy, i);
         ph.reach[p] = nextReach(ph.reach[p], (x) => n.strategy[i * nh + x]);
       } else {
         // the model has no bet into the last aggressor: a check without a choice

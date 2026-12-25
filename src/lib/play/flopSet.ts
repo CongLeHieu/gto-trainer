@@ -139,19 +139,14 @@ function lossBytes(loss: Float64Array): [string, number] {
 /** The file of a finished flop solve, with the best exploits of `bots`. */
 export function encodeFlop(solve: PostflopSolve, flop: number[], pot: number, stack: number, bots: readonly FlopBot[]): FlopFile {
   const sol = solve.result();
-  /** How often each of a bot's hands takes the line to a node, its flaws included. */
-  const botReach = ({ bot, player, range }: FlopBot, path: number[]): Float64Array => {
-    const hands = sol.hands[player], equity = hands.map((h) => h.equity);
-    const reach = Float64Array.from(hands, (h) => range[comboIndex(...h.cards)]);
-    path.slice(0, -1).forEach((id, i) => {
-      const n = sol.nodes[id];
-      if (n.type !== 'decision' || n.player !== player) return;
-      const played = skewStrategy(bot.post.flop, n.actions.map((a) => a.kind), equity, n.strategy);
-      const a = n.actions.findIndex((x) => x.child === path[i + 1]);
-      for (let h = 0; h < reach.length; h++) reach[h] *= played[a * reach.length + h];
-    });
-    return reach;
-  };
+  /** The solution with the bot playing as it does: its range and its flaws. */
+  const views = bots.map(({ bot, player, range }) => {
+    const hands = sol.hands.slice() as PostflopSolution['hands'], equity = sol.hands[player].map((h) => h.equity);
+    hands[player] = sol.hands[player].map((h) => ({ ...h, weight: range[comboIndex(...h.cards)] }));
+    const nodes = sol.nodes.map((n) => (n?.type === 'decision' && n.player === player
+      ? { ...n, strategy: skewStrategy(bot.post.flop, n.actions.map((a) => a.kind), equity, n.strategy) } : n));
+    return { skew: { player, skew: bot.post }, id: bot.id, player, sol: { ...sol, hands, nodes } };
+  });
   const ids = sol.nodes.flatMap((n, i) => (n ? [i] : []));
   const at = new Map(ids.map((id, i) => [id, i]));
   const paths = new Map<number, number[]>([[0, [0]]]);
@@ -168,8 +163,8 @@ export function encodeFlop(solve: PostflopSolve, flop: number[], pot: number, st
     for (let h = 0; h < nh; h++) toUnits(n.actions.map((_, a) => n.strategy[a * nh + h])).forEach((u, a) => { f[a * nh + h] = u; });
     const loss = lossOf(solve.actionEv(id, reachAlong(sol, path)[1 - n.player]), nh);
     const [l, lossTop] = lossBytes(loss);
-    const e = Object.fromEntries(bots.filter((b) => b.player !== n.player).map((b) =>
-      [b.bot.id, lossBytes(lossOf(solve.actionEv(id, botReach(b, path), { player: b.player, skew: b.bot.post }), nh))]));
+    const e = Object.fromEntries(views.filter((b) => b.player !== n.player).map((b) =>
+      [b.id, lossBytes(lossOf(solve.actionEv(id, reachAlong(b.sol, path)[b.player], b.skew), nh))]));
     return { ...node, f: toBase64(f), l, lossTop, e };
   });
   const hands = sol.hands.map((hs) => toBase64(Uint8Array.from(hs.flatMap((h) => {

@@ -1,9 +1,10 @@
 // What the page says about a finished hand against the bot, and the totals over all hands. Pure.
 import { RANKS } from '../cards';
-import { DrillGrade, GRADES } from '../drill';
+import { DrillGrade, GRADE_LIMITS, GRADES } from '../drill';
 import { categoryOf, evaluate } from '../evaluator';
 import { isNum, isObject } from '../num';
-import { NoGrade, PlayDecision, PlayView, POT_LIMITS } from './playHand';
+import { Bot, isFlawed } from './bots';
+import { ExploitGrade, NoGrade, PlayDecision, PlayView, POT_LIMITS } from './playHand';
 
 /** Equity (against the player's whole range) under which a bet of the bot is called a bluff, and a call a float. */
 export const BLUFF_EQUITY = 0.4, RIVER_BLUFF_EQUITY = 0.5, FLOAT_EQUITY = 0.33;
@@ -26,6 +27,9 @@ export function botPlay(log: readonly PlayDecision[], i: number): string | null 
   return kind === 'call' && d.street !== 'river' && d.equity < FLOAT_EQUITY ? 'float (call nhẹ)' : null;
 }
 
+/** The grade that counts: against a bot with a weakness the one against its best exploit, which the player is there to practise. */
+export const mainGrade = (bot: Bot, d: PlayDecision): ExploitGrade | null => (d.who !== 'hero' ? null : isFlawed(bot) ? d.exploit ?? null : d);
+
 const bestOf = (loss: readonly number[]) => loss.reduce((b, x, i) => (x < loss[b] ? i : b), 0);
 
 /**
@@ -36,7 +40,7 @@ export function deviation(d: PlayDecision): { solver: number; exploit: number } 
   const x = d.exploit?.loss;
   if (!d.loss || !x || !d.exploit!.grade) return null;
   const solver = bestOf(d.loss), exploit = bestOf(x);
-  const noise = d.street === 'preflop' ? 0.05 : POT_LIMITS.noise * d.pot;
+  const noise = d.street === 'preflop' ? GRADE_LIMITS.correct : POT_LIMITS.noise * d.pot;
   return x[solver] - x[exploit] >= noise ? { solver, exploit } : null;
 }
 
@@ -84,11 +88,10 @@ export function parseTotals(x: unknown): PlayTotals {
 
 /** Totals after a finished hand. */
 export function addHand(t: PlayTotals, v: PlayView): PlayTotals {
-  const grades = { ...t.grades }, flawed = v.opponent.id !== 'gto';
-  // against a flawed bot the counts are those of the exploit grade: it is what the player is there to practise
+  const grades = { ...t.grades };
   for (const d of v.log) {
-    const g = flawed ? d.exploit?.grade : d.grade;
-    if (d.who === 'hero' && g) grades[g]++;
+    const g = mainGrade(v.opponent, d)?.grade;
+    if (g) grades[g]++;
   }
   const r = v.result!;
   return { hands: t.hands + 1, net: t.net + r.net, lost: t.lost + r.lost, graded: t.graded + r.graded, exploitLost: t.exploitLost + r.exploitLost, exploitGraded: t.exploitGraded + r.exploitGraded, grades };

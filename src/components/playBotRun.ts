@@ -1,15 +1,14 @@
 // The "Đấu bot" run (T-11a): the hand being played (lib/play/playHand.ts), the session's totals and the loaders. Lives in the
 // module, so a hand survives a switch of view or tab.
-import { compute } from '../lib/compute';
+import { compute, ComputeRequest } from '../lib/compute';
 import { isObject } from '../lib/num';
-import { Bot, BotId, botOf, botPlays, GTO_BOT } from '../lib/play/bots';
+import { Bot, BotId, botOf, botPlays, GTO_BOT, Solution } from '../lib/play/bots';
 import { flopFileName } from '../lib/play/flopSet';
 import { FLOP_SET_ID } from '../lib/play/flopSetId';
 import { playHand, PlayDeps, PlayView } from '../lib/play/playHand';
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
 import { PLAY_SPOTS, PlaySpot } from '../lib/play/spots';
 import { loadActionEvInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
-import type { PreflopOpenerResult } from '../lib/preflop';
 import { fetchGridJson, PreflopGridFileError, PreflopSolution } from '../lib/preflopService';
 import { browserStore } from '../lib/settingsStorage';
 import { moduleStore } from './moduleStore';
@@ -28,6 +27,8 @@ function storedConfig(): PlayConfig {
     bot: botOf(o.bot).id,
   });
 }
+/** The seat in force: some weaknesses only show from the BB. The player's own choice stays stored. */
+export const seatOf = (c: PlayConfig): Seat => (botOf(c.bot).opensOnly ? 'bb' : c.seat);
 export const spotsOf = (bot: Bot): readonly PlaySpot[] => PLAY_SPOTS.filter((s) => botPlays(bot, s));
 /** The nearest settings in which the bot's weakness can show. */
 function fit(c: PlayConfig): PlayConfig {
@@ -37,8 +38,11 @@ function fit(c: PlayConfig): PlayConfig {
 
 /** Each opponent has its own totals: the GTO bot's keep the key they had before the others came. */
 const totalsKey = (bot: BotId) => (bot === GTO_BOT.id ? TOTALS_KEY : `${TOTALS_KEY}.${bot}`);
-const storedTotals = (bot: BotId) => parseTotals(read(totalsKey(bot)));
+/** Totals changed since the page opened: they go on counting when the browser storage is blocked or full. */
+const changed = new Map<BotId, PlayTotals>();
+const storedTotals = (bot: BotId) => changed.get(bot) ?? parseTotals(read(totalsKey(bot)));
 function saveTotals(bot: BotId, totals: PlayTotals): void {
+  changed.set(bot, totals);
   browserStore.setItem(totalsKey(bot), JSON.stringify(totals));
   if (playStore.get().config.bot === bot) playStore.set({ totals });
 }
@@ -79,11 +83,23 @@ function loadFlop(name: string): Promise<unknown> {
   return p;
 }
 
+const exploits = new Map<string, Promise<Solution>>();
+/** The preflop exploit of a bot at a spot, computed once per page (a few spots and bots). */
+function loadExploit(req: ComputeRequest): Promise<Solution> {
+  const key = JSON.stringify(req);
+  let p = exploits.get(key);
+  if (!p) {
+    exploits.set(key, (p = compute<Solution>(req)));
+    p.catch(() => exploits.delete(key));
+  }
+  return p;
+}
+
 function deps(signal: AbortSignal): PlayDeps {
   const live = <T>(p: Promise<T>): Promise<T> => p.then((x) => { signal.throwIfAborted(); return x; });
   return {
     preflop: (game, opener) => live(compute<PreflopSolution>({ kind: 'preflop', game, opener })),
-    exploit: (game, opener, bot, botOpens) => live(compute<PreflopOpenerResult>({ kind: 'preflopExploit', game, opener, bot: bot.id, botOpens })),
+    exploit: (game, opener, bot, botOpens) => live(loadExploit({ kind: 'preflopExploit', game, opener, bot: bot.id, botOpens })),
     flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i)).catch((e) => { throw new Error(e instanceof PreflopGridFileError ? 'Trang đã có bản mới: hãy tải lại trang' : 'Không tải được flop: kiểm tra mạng'); })),
     solve: async (config, limits) => {
       const sol = await live(solvePostflopInWorker({ config, ...limits }, { signal }));
@@ -106,7 +122,7 @@ export async function dealHand(): Promise<void> {
   const { config } = playStore.get();
   const spot: PlaySpot = PLAY_SPOTS.find((s) => s.id === config.spot)!;
   const bot = botOf(config.bot);
-  const opens = bot.opensOnly ? false : config.seat === 'random' ? Math.random() < 0.5 : config.seat === 'opener';
+  const seat = seatOf(config), opens = seat === 'random' ? Math.random() < 0.5 : seat === 'opener';
   playStore.set({ dealing: true, error: '' }); // the last hand stays on screen until the new one is there
   try {
     const v = await playHand(spot, opens, (Math.random() * 2 ** 32) >>> 0, deps(mine.signal), bot);

@@ -171,13 +171,16 @@ pub struct Solver {
     /// Last `exploitability` with the iterations it was computed at (the export reuses the solve loop's last check).
     checked: std::cell::Cell<Option<(u32, f64)>>,
     pub iterations: u32,
-    skewed: Option<Skewed>,
+    skew: Option<Skew>,
+    /// Per player, filled when it is first skewed (they depend on the ranges only).
+    equity: [Option<StreetEquity>; 2],
 }
 
 /// How the opponent of `action_ev` deviates from its average strategy, and the equities that decide which hands do.
-struct Skewed {
-    skew: Skew,
-    equity: StreetEquity,
+#[derive(Clone, Copy)]
+struct Skewed<'a> {
+    skew: &'a Skew,
+    equity: &'a StreetEquity,
 }
 
 /// Equity of a player's hands against the opponent's whole range at the root, by the cards dealt so far.
@@ -204,8 +207,8 @@ impl Place {
     }
 }
 
-impl Skewed {
-    fn equity(&self, g: &Game, at: Place) -> &[f32] {
+impl Skewed<'_> {
+    fn at(&self, g: &Game, at: Place) -> &[f32] {
         match at.street - g.cfg.first_street() {
             0 => &self.equity.root,
             1 if at.street == 1 => &self.equity.turn[at.slot],
@@ -236,7 +239,7 @@ impl Solver {
     /// The regret / strategy buffers are allocated by the first `run`, so a caller can build (and validate) a game
     /// first and free an older solve before this one takes its memory (wasm memory never shrinks).
     pub fn new(game: Game) -> Solver {
-        Solver { game, buffers: Buffers::None, scratch: Vec::new(), river: River::default(), checked: Default::default(), iterations: 0, skewed: None }
+        Solver { game, buffers: Buffers::None, scratch: Vec::new(), river: River::default(), checked: Default::default(), iterations: 0, skew: None, equity: [None, None] }
     }
 
     pub fn run(&mut self, iterations: u32) -> Result<(), GameError> {
@@ -448,7 +451,7 @@ impl Solver {
     }
 
     /// Counterfactual values of `t`'s best response from `node` on, against opponent reach `opp` (not all zero).
-    fn best_values(&self, node: usize, t: usize, opp: &[f64], skewed: Option<&Skewed>) -> Vec<f64> {
+    fn best_values(&self, node: usize, t: usize, opp: &[f64], skewed: Option<Skewed>) -> Vec<f64> {
         let g = &self.game;
         let opp32: Vec<f32> = opp.iter().map(|&w| w as f32).collect();
         let mut out = vec![0.0f32; g.hands[t].cards.len()];
@@ -484,7 +487,7 @@ impl Solver {
         if reach.len() != g.hands[1 - t].cards.len() || reach.iter().any(|r| !(r.is_finite() && *r >= 0.0)) {
             return None;
         }
-        let skewed = self.skewed.as_ref().filter(|s| s.skew.player != t);
+        let skewed = self.skew.as_ref().filter(|s| s.player != t).and_then(|skew| Some(Skewed { skew, equity: self.equity[skew.player].as_ref()? }));
         if skewed.is_some() && !self.on_first_street(node) {
             return None;
         }
@@ -507,15 +510,10 @@ impl Solver {
 
     /// Makes `skew.player` deviate from its average strategy in every later `action_ev` (None: play it as it is).
     pub fn set_skew(&mut self, skew: Option<Skew>) {
-        let old = self.skewed.take();
-        self.skewed = skew.map(|skew| {
-            // the equities depend on the ranges only
-            let equity = match old {
-                Some(o) if o.skew.player == skew.player => o.equity,
-                _ => self.street_equity(skew.player),
-            };
-            Skewed { skew, equity }
-        });
+        if let Some(p) = skew.map(|s| s.player).filter(|&p| self.equity[p].is_none()) {
+            self.equity[p] = Some(self.street_equity(p));
+        }
+        self.skew = skew;
     }
 
     fn on_first_street(&self, node: usize) -> bool {
@@ -1037,7 +1035,7 @@ struct Best<'a, T> {
     g: &'a Game,
     sums: &'a [T],
     t: usize,
-    skewed: Option<&'a Skewed>,
+    skewed: Option<Skewed<'a>>,
 }
 
 /// Values of `t`'s best response to the opponent's average (or skewed) strategy, from a reach that is not all zero.
@@ -1062,7 +1060,7 @@ fn best<T: Cell>(b: &Best<T>, node: usize, at: Place, opp: &[f32], out: &mut [f3
             current_strategy(&sums[block], reach, total);
             if let Some(s) = skewed {
                 let kinds: Vec<ActionKind> = edges.iter().map(|e| e.action.kind).collect();
-                skew::apply(&s.skew.streets[at.street], &kinds, s.equity(g, at), reach);
+                skew::apply(&s.skew.streets[at.street], &kinds, s.at(g, at), reach);
             }
             out.fill(0.0);
             for (e, r) in edges.iter().zip(reach.chunks_exact_mut(nh)) {
