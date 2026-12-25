@@ -57,6 +57,8 @@ export interface PlayDecision {
   played?: number[];
   /** The bot's choices: how likely each type of BOTS is to make this very choice with this hand (hidden.ts reads the type from it). */
   odds?: number[];
+  /** The bot's choices: how often the GTO bot picks each option here with this hand. */
+  asGto?: number[];
   /** Postflop: equity of the hand against the other player's whole range at the start of the street. */
   equity?: number;
 }
@@ -319,7 +321,12 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const noGrade: NoGrade | undefined = !reached ? 'offRange' : freq.some((f, i) => f >= 0.25 && top - s.ev[i] >= 0.3) ? 'unstable' : undefined;
     const loss = noGrade ? null : s.ev.map((e) => Math.max(0, top - e));
     const seen = { who, street: 'preflop' as const, options, chosen, pot: v.pot, freq: reached ? freq : null, loss };
-    if (who === 'bot') record({ ...seen, grade: null, odds: BOTS.map((b) => botOdds(preflopPlay(res, kind, b, cls) ?? freq, stays)[chosen]), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
+    // `stays` knows the ranges of this opponent: another type with a flaw here also calls with hands that this one never does
+    const oddsFor = (b: Bot) => {
+      const own = preflopPlay(res, kind, b, cls);
+      return botOdds(own ?? freq, own && b !== opponent ? (i) => r.actions[i] === 'call' || stays(i) : stays)[chosen];
+    };
+    if (who === 'bot') record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
     else {
       const own = { loss, grade: noGrade ? null : s.grade, noGrade };
       let exploit: ExploitGrade = own;
@@ -452,7 +459,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
             const played = [...skewStrategy(flaw, kinds, [equity[h]], base)];
             i = botChoice(played, rand);
             const odds = BOTS.map((b) => botOdds([...skewStrategy(b.post[street], kinds, [equity[h]], base)])[i]);
-            record({ ...seen, chosen: i, freq, loss, grade: null, odds, ...(flaw ? { played } : {}) });
+            record({ ...seen, chosen: i, freq, loss, grade: null, odds, asGto: botOdds([...base]), ...(flaw ? { played } : {}) });
           } else record({ ...seen, chosen: 0, freq, loss, grade: null });
         } else {
           i = await askHero(options);

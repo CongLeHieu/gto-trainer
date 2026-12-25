@@ -1,7 +1,7 @@
 // The unnamed opponent (T-11c, src/lib/play/hidden.ts): nothing shows the type before the guess, and the bot's choices tell it.
 import { describe, expect, it } from 'vitest';
 import { BotId, botOf, BOTS } from '../src/lib/play/bots';
-import { addHiddenHand, candidates, evidence, HiddenSession, HiddenStep, hideType, newSession, notes, parseRecord, parseSession, storeSession, tells } from '../src/lib/play/hidden';
+import { addHiddenHand, candidates, evidence, HiddenSession, HiddenStep, hideType, missing, newSession, notes, parseRecord, parseSession, storeSession, tells, verdict } from '../src/lib/play/hidden';
 import { botOdds, playHand, PlayView } from '../src/lib/play/playHand';
 import { PLAY_SPOTS } from '../src/lib/play/spots';
 import { nodeDeps } from './playHelpers';
@@ -29,6 +29,20 @@ describe('odds of the bot choices', () => {
     }
     expect(seen).toBeGreaterThan(8);
   }, 60_000);
+
+  it('a fold to a 3-bet speaks against the light caller, also when the bot is another type', async () => {
+    // the player 3-bets, then gives up
+    const threeBet = (v: PlayView) => Math.max(0, v.ask!.options.findIndex((o) => o.kind === (v.log.length === 1 ? 'raise' : 'fold')));
+    let folds = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const d = (await playHand(spot, false, 77 * seed, nodeDeps(threeBet, { iterations: 10 }), botOf('gto'))).log[2];
+      if (d?.options[d.chosen].kind !== 'fold' || d.freq?.[d.chosen] !== 1) continue;
+      expect(d.odds![idx('gto')]).toBe(1);
+      expect(d.odds![idx('light3bet')]).toBeCloseTo(0.4, 6); // it calls 60 % of the solver's folds
+      folds++;
+    }
+    expect(folds).toBeGreaterThan(3);
+  }, 60_000);
 });
 
 describe('hideType', () => {
@@ -38,7 +52,7 @@ describe('hideType', () => {
       const v = hideType(await play(id, 3));
       expect(v.opponent).toBe(gto.opponent);
       expect([v.result!.exploitLost, v.result!.exploitGraded]).toEqual([0, 0]);
-      for (const d of v.log) for (const key of ['exploit', 'played', 'odds']) expect(d).not.toHaveProperty(key);
+      for (const d of v.log) for (const key of ['exploit', 'played', 'odds', 'asGto']) expect(d).not.toHaveProperty(key);
     }
   }, 60_000);
 });
@@ -80,7 +94,7 @@ describe('session', () => {
 
 describe('what the choices say', () => {
   const step = (over: Partial<HiddenStep>, by: Partial<Record<BotId, number>> = {}): HiddenStep => ({
-    hand: 1, street: 'turn', node: 'first', move: 'raise', label: 'Bet 4bb', cards: [0, 21], weak: true, solver: [0.8, 0, 0.2], odds: BOTS.map((b) => by[b.id] ?? 0.2), ...over,
+    hand: 1, street: 'turn', node: 'first', move: 'raise', label: 'Bet 4bb', cards: [0, 21], weak: true, gto: [0.8, 0, 0.2], odds: BOTS.map((b) => by[b.id] ?? 0.2), ...over,
   });
   it('is Bayes with equal chances at first', () => {
     const s = { ...start('bluffer'), steps: [step({}, { bluffer: 0.6, floater: 0.4 })] };
@@ -97,9 +111,31 @@ describe('what the choices say', () => {
     expect(tells({ ...start('gto'), steps: [a, b, c] })).toEqual([]);
   });
   it('notes what the bot did beside what the solver does with the same hands', () => {
-    const s = { ...start('bluffer'), steps: [step({}), step({ move: 'passive', label: 'Check' }), step({ weak: false }), step({ street: 'river', node: 'bet', move: 'passive', solver: [0.5, 0.4, 0.1] }), step({ solver: null })] };
+    const s = { ...start('bluffer'), steps: [step({}), step({ move: 'passive', label: 'Check' }), step({ weak: false }), step({ street: 'river', node: 'bet', move: 'passive', gto: [0.5, 0.4, 0.1] })] };
     const n = notes(s);
     expect(n.map((x) => [x.done, x.of])).toEqual([[1, 1], [0, 1], [1, 2]]);
     expect(n[2].expected).toBeCloseTo(0.4, 9);
+    expect(n.some((x) => x.clear)).toBe(false);
+    // 6 bets where the GTO bot makes 1.2 (deviation 0.98)
+    expect(notes({ ...s, steps: Array.from({ length: 6 }, () => step({})) })[0].clear).toBe(true);
+  });
+  it('judges a wrong guess by the likeliest type, not only against the answer (QA T-11c P-1)', () => {
+    const judge = (guess: BotId, by: Partial<Record<BotId, number>>) => {
+      const x = verdict({ ...start('station'), guess, steps: [step({}, by)] });
+      return [x.verdict, x.top.bot.id];
+    };
+    expect(judge('folder', {})[0]).toBe('even');
+    expect(judge('folder', { folder: 0.6 })).toEqual(['fair', 'folder']);
+    expect(judge('folder', { folder: 0.02, station: 0.01, bluffer: 0.9 })).toEqual(['off', 'bluffer']);
+    expect(judge('folder', { station: 0.9 })).toEqual(['off', 'station']);
+    expect(judge('station', {})[0]).toBe('lucky');
+    expect(judge('station', { station: 1, gto: 0.01, folder: 0.01, bluffer: 0.01, floater: 0.01, light3bet: 0.01 })[0]).toBe('right');
+  });
+  it('asks for what the player has not tried yet (QA T-11c P-2)', () => {
+    const s = start('gto'), hands = { ...s.totals, hands: 25 };
+    expect(missing(s)).toEqual(['hands', '3bet', 'bet', 'check']);
+    expect(missing({ ...s, seat: 'opener', totals: hands })).toEqual(['bet', 'check']);
+    const seen = [...Array.from({ length: 6 }, () => step({})), ...Array.from({ length: 6 }, () => step({ node: 'bet' })), step({ node: '3bet' }), step({ node: '3betJam' })];
+    expect(missing({ ...s, totals: hands, steps: seen })).toEqual([]);
   });
 });

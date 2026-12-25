@@ -5,16 +5,16 @@ import { reveal, setConfig } from './playBotRun';
 import { cardToString } from '../lib/cards';
 import { signed } from '../lib/format';
 import { BotId, botOf } from '../lib/play/bots';
-import { evidence, hasExploit, HiddenRecord, HiddenSession, notes, sessionTypes, tells } from '../lib/play/hidden';
+import { ENOUGH_HANDS, evidence, hasExploit, HiddenRecord, HiddenSession, missing, notes, Probe, sessionTypes, tells, verdict } from '../lib/play/hidden';
 import { BLUFF_EQUITY } from '../lib/play/review';
 
 const STREET_LABELS = { preflop: 'preflop', flop: 'flop', turn: 'turn', river: 'river' } as const;
 const pct = (x: number) => `${Math.round(100 * x)}%`;
-/**
- * Hands worth playing before the guess. Simulated on btn40 (120 hands per type): an observer who knows every type's exact
- * frequencies names the right one about 8 times in 10 after 20 hands, 6 in 10 after 10.
- */
-const ENOUGH_HANDS = 20;
+const PROBES: Record<Exclude<Probe, 'hands'>, string> = {
+  '3bet': '3-bet khi bot open',
+  bet: 'bet hoặc raise sau flop để xem bot fold, call hay raise',
+  check: 'check để xem bot có bet với tay yếu không',
+};
 
 function Notes({ s }: { s: HiddenSession }) {
   const rows = notes(s);
@@ -22,10 +22,13 @@ function Notes({ s }: { s: HiddenSession }) {
   return (
     <>
       <table className="pb-notes small">
-        <thead><tr><th scope="col">Tình huống</th><th scope="col">Bot</th><th scope="col">Solver</th></tr></thead>
-        <tbody>{rows.map((n) => <tr key={n.label}><th scope="row">{n.label}</th><td>{n.done}/{n.of}</td><td>{n.expected.toFixed(1)}</td></tr>)}</tbody>
+        <thead><tr><th scope="col">Tình huống</th><th scope="col">Bot</th><th scope="col">Bot GTO</th></tr></thead>
+        <tbody>{rows.map((n) => <tr key={n.label} className={n.clear ? 'pb-clear' : undefined}><th scope="row">{n.label}</th><td>{n.done}/{n.of}</td><td>{n.expected.toFixed(1)}</td></tr>)}</tbody>
       </table>
-      <p className="muted small">Cột Solver: số lần solver làm vậy, tính trung bình với đúng các tay bot đã cầm. Lệch một hai lần có thể chỉ là ngẫu nhiên. Tay yếu là tay dưới {100 * BLUFF_EQUITY}% equity.</p>
+      <p className="muted small">
+        Cột Bot GTO: số lần trung bình bot GTO làm vậy với đúng các tay đó. Dòng in đậm là lệch nhiều hơn mức may rủi thường gặp; các dòng khác có thể chỉ là ngẫu nhiên.
+        Tay yếu: dưới {100 * BLUFF_EQUITY}% equity so với cả range của bạn ở đầu vòng.
+      </p>
     </>
   );
 }
@@ -33,7 +36,7 @@ function Notes({ s }: { s: HiddenSession }) {
 const Totals = ({ s }: { s: HiddenSession }) => (
   <p className="small">
     <b>{s.totals.hands}</b> ván · thắng/thua <b>{signed(s.totals.net, 1)}bb</b> · EV mất so với GTO <b>{s.totals.lost.toFixed(1)}bb</b>
-    {s.revealed && hasExploit(s) && <> · so với cách khai thác tốt nhất <b>{s.totals.exploitLost.toFixed(1)}bb</b></>}
+    {s.revealed && hasExploit(s) && <> · so với cách khai thác tốt nhất, nếu biết trước kiểu của bot, <b>{s.totals.exploitLost.toFixed(1)}bb</b></>}
   </p>
 );
 
@@ -46,7 +49,7 @@ export function PlayHidden({ session: s, record, busy }: { session: HiddenSessio
 
 function Guess({ s, busy }: { s: HiddenSession; busy: boolean }) {
   const [pick, setPick] = useState<BotId | null>(null);
-  const { hands } = s.totals;
+  const { hands } = s.totals, need = missing(s), tries = need.flatMap((x) => (x === 'hands' ? [] : [PROBES[x]]));
   return (
     <div className="panel pb-hidden">
       <h3>Đối thủ này là kiểu nào?</h3>
@@ -74,11 +77,23 @@ function Guess({ s, busy }: { s: HiddenSession; busy: boolean }) {
       </div>
       <p className="muted small">
         {busy && hands > 0 ? 'Chơi xong ván này rồi hãy đoán. ' : ''}
-        {hands < ENOUGH_HANDS ? `Nên chơi khoảng ${ENOUGH_HANDS} ván: ít hơn thì may rủi còn che mất điểm yếu.` : 'Đã đủ ván để đoán có cơ sở.'}
+        {need.includes('hands') && `Nên chơi ít nhất ${ENOUGH_HANDS} ván: ít hơn thì may rủi còn che mất điểm yếu. `}
+        {tries.length > 0 ? `Muốn thấy rõ hơn, hãy thử thêm: ${tries.join('; ')}.` : !need.length && 'Bạn đã thấy đủ tình huống để đoán có cơ sở.'}
         {' '}Đoán là kết thúc phiên.
       </p>
     </div>
   );
+}
+
+function verdictText(s: Parameters<typeof verdict>[0]): string {
+  const { verdict: v, top } = verdict(s);
+  switch (v) {
+    case 'right': return 'Các ván đã chơi cũng ủng hộ đáp án này.';
+    case 'lucky': return 'Nhưng các ván đã chơi chưa đủ rõ, nên lần này có phần may.';
+    case 'even': return 'Các ván đã chơi chưa phân biệt được kiểu này với đáp án.';
+    case 'fair': return 'Với những ván đã chơi, đoán như vậy là có lý, dù không đúng.';
+    case 'off': return `Các ván đã chơi nghiêng về “${top.bot.name}” hơn (${pct(top.p)}).`;
+  }
 }
 
 function Answer({ s, record, focus }: { s: HiddenSession; record: HiddenRecord; focus: boolean }) {
@@ -86,15 +101,10 @@ function Answer({ s, record, focus }: { s: HiddenSession; record: HiddenRecord; 
   useEffect(() => { if (focus) head.current?.focus(); }, [focus]);
   const bot = botOf(s.bot), flawed = hasExploit(s), right = s.guess === s.bot;
   const odds = evidence(s), moments = tells(s);
-  const of = (id: BotId) => odds.find((x) => x.bot.id === id)!.p;
   return (
     <div className="panel pb-hidden">
       <h3 ref={head} tabIndex={-1}>{s.guess === null ? 'Đáp án' : right ? 'Đúng rồi' : 'Chưa đúng'}: đối thủ là {flawed ? `bot “${bot.name}”` : 'bot GTO'}</h3>
-      {s.guess !== null && !right && (
-        <p className="small">
-          Bạn đoán “{botOf(s.guess).name}”. {of(s.guess) > of(s.bot) ? 'Với những ván đã chơi, đoán như vậy là có lý: bot chưa để lộ kiểu thật.' : 'Những ván đã chơi nghiêng về đáp án hơn là về kiểu bạn đoán.'}
-        </p>
-      )}
+      {s.guess !== null && <p className="small">{!right && `Bạn đoán “${botOf(s.guess).name}”. `}{verdictText({ ...s, guess: s.guess })}</p>}
       <p className="small">{flawed && <b>Điểm yếu: </b>}{bot.weakness}</p>
       <Totals s={s} />
       {flawed && (
@@ -103,7 +113,7 @@ function Answer({ s, record, focus }: { s: HiddenSession; record: HiddenRecord; 
           {moments.length === 0 ? <p className="small muted">Phiên này bot chưa có hành động nào lộ rõ điểm yếu.</p> : (
             <ul className="small pb-tells">
               {moments.map(({ step, bot: b, gto }, i) => (
-                <li key={i}>Ván {step.hand}, {STREET_LABELS[step.street]}: <b>{step.label}</b> với {step.cards.map(cardToString).join(' ')}. Kiểu này làm vậy {pct(b)} số lần, bot GTO {gto < 0.01 ? 'gần như không bao giờ' : pct(gto)}.</li>
+                <li key={i}>Ván {step.hand}, {STREET_LABELS[step.street]}: <b>{step.label}</b> với {step.cards.map(cardToString).join(' ')}. Với đúng tay này ở đây, kiểu này làm vậy {pct(b)} số lần, bot GTO {gto < 0.01 ? 'gần như không bao giờ' : pct(gto)}.</li>
               ))}
             </ul>
           )}

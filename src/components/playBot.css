@@ -36,6 +36,8 @@
   .pb-name { align-items: flex-start; }
   .pb-seat .dr-act { text-align: right; }
   .pb-middle { margin: var(--sp-2) 0; }
+  .pb-config { flex-wrap: wrap; }
+  .pb-config > .field { flex: 1 1 40%; }
   .pb-config > :first-child { flex-basis: 100%; }
   .pb-do { position: sticky; bottom: 0; min-height: 140px; padding: 2px 0 var(--sp-2); background: var(--panel); }
 }
@@ -60,3 +62,4 @@
 .pb-bar { height: 8px; background: var(--border); }
 .pb-bar > span { display: block; height: 100%; background: var(--muted); }
 .pb-true .pb-bar > span { background: var(--accent); }
+.pb-notes .pb-clear :is(th, td) { font-weight: 700; }

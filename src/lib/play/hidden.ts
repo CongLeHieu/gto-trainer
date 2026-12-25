@@ -10,8 +10,8 @@ import { PLAY_SPOTS, PlaySpot, Seat } from './spots';
 const MOVES = ['passive', 'call', 'raise'] as const;
 /** Fold or check; call; bet, raise or all-in. */
 export type Move = (typeof MOVES)[number];
-const NODES = ['open', '3bet', 'bet', 'first', 'other'] as const;
-/** What the bot answers: the player's open, a 3-bet, a bet or raise after the flop, nothing (it may bet), another preflop action. */
+const NODES = ['open', '3bet', '3betJam', 'bet', 'first', 'other'] as const;
+/** What the bot answers: the player's open, a 3-bet (small or all-in), a bet or raise after the flop, nothing (it may bet), another preflop action. */
 export type StepNode = (typeof NODES)[number];
 const STREETS: readonly PlayStreet[] = ['preflop', 'flop', 'turn', 'river'];
 
@@ -26,8 +26,8 @@ export interface HiddenStep {
   cards: [number, number];
   /** Equity after the flop under which a bet is called a bluff. */
   weak: boolean;
-  /** The solver's frequency of each of MOVES with that hand; null: the solver does not bring it there. */
-  solver: [number, number, number] | null;
+  /** How often the GTO bot makes each of MOVES there with that hand. */
+  gto: [number, number, number];
   /** How likely each type of BOTS is to make this choice. */
   odds: number[];
 }
@@ -59,7 +59,7 @@ export function newSession(spot: PlaySpot, seat: Seat, rand: () => number): Hidd
 export function hideType(v: PlayView): PlayView {
   return {
     ...v, opponent: GTO_BOT,
-    log: v.log.map(({ exploit: _e, played: _p, odds: _o, ...d }) => d),
+    log: v.log.map(({ exploit: _e, played: _p, odds: _o, asGto: _g, ...d }) => d),
     result: v.result && { ...v.result, exploitLost: 0, exploitGraded: 0 },
   };
 }
@@ -69,12 +69,13 @@ const moveOf = (kind: PlayDecision['options'][number]['kind']): Move => (kind ==
 function stepsOf(v: PlayView, hand: number): HiddenStep[] {
   return v.log.flatMap((d, i): HiddenStep[] => {
     // the bot's own open tells nothing: only hands it opens are dealt
-    if (d.who !== 'bot' || !d.odds || d.options.length < 2 || i === 0) return [];
-    const before = v.log[i - 1], raised = before.options[before.chosen].kind === 'raise';
-    const node: StepNode = d.street !== 'preflop' ? (d.options.some((o) => o.kind === 'fold') ? 'bet' : 'first') : !raised ? 'other' : i === 1 ? 'open' : i === 2 ? '3bet' : 'other';
-    const solver = d.freq && MOVES.map((m) => d.options.reduce((s, o, a) => s + (moveOf(o.kind) === m ? d.freq![a] : 0), 0)) as [number, number, number];
+    if (d.who !== 'bot' || !d.odds || !d.asGto || d.options.length < 2 || i === 0) return [];
+    const before = v.log[i - 1], faced = before.options[before.chosen].kind, asGto = d.asGto;
+    const node: StepNode = d.street !== 'preflop' ? (d.options.some((o) => o.kind === 'fold') ? 'bet' : 'first') 
+      : i === 1 && faced === 'raise' ? 'open' : i === 2 && faced === 'raise' ? '3bet' : i === 2 && faced === 'allin' ? '3betJam' : 'other';
+    const gto = MOVES.map((m) => d.options.reduce((s, o, a) => s + (moveOf(o.kind) === m ? asGto[a] : 0), 0)) as [number, number, number];
     const o = d.options[d.chosen];
-    return [{ hand, street: d.street, node, move: moveOf(o.kind), label: o.label, cards: v.bot.cards, weak: d.equity !== undefined && d.equity < BLUFF_EQUITY, solver, odds: d.odds }];
+    return [{ hand, street: d.street, node, move: moveOf(o.kind), label: o.label, cards: v.bot.cards, weak: d.equity !== undefined && d.equity < BLUFF_EQUITY, gto, odds: d.odds }];
   });
 }
 
@@ -85,10 +86,19 @@ export function addHiddenHand(s: HiddenSession, v: PlayView): HiddenSession {
   return { ...s, totals, steps: [...s.steps, ...stepsOf(v, totals.hands)] };
 }
 
-export interface Note { label: string; done: number; of: number; expected: number }
+export interface Note {
+  label: string;
+  done: number;
+  of: number;
+  /** How often the GTO bot does it with the same hands, on average. */
+  expected: number;
+  /** Further from that than chance usually goes (two standard deviations). */
+  clear: boolean;
+}
 const NOTES: readonly (readonly [string, Move, (s: HiddenStep) => boolean])[] = [
   ['Fold trước open của bạn', 'passive', (s) => s.node === 'open'],
   ['Open, bị 3-bet thì call', 'call', (s) => s.node === '3bet'],
+  ['Open, bị 3-bet all-in thì call', 'call', (s) => s.node === '3betJam'],
   ['Sau flop, bị bet hoặc raise thì fold', 'passive', (s) => s.node === 'bet'],
   ['Sau flop, bị bet hoặc raise thì raise', 'raise', (s) => s.node === 'bet'],
   ['Flop, bị bet khi cầm tay yếu thì call', 'call', (s) => s.node === 'bet' && s.street === 'flop' && s.weak],
@@ -96,13 +106,36 @@ const NOTES: readonly (readonly [string, Move, (s: HiddenStep) => boolean])[] = 
   ['Turn và river, được bet khi cầm tay yếu thì bet', 'raise', (s) => s.node === 'first' && s.street !== 'flop' && s.weak],
 ];
 
-/** What the bot did in the situations that tell the types apart, beside what the solver does with the same hands. */
+/** What the bot did in the situations that tell the types apart, beside what the GTO bot does with the same hands. */
 export function notes(s: HiddenSession): Note[] {
   return NOTES.flatMap(([label, move, fits]) => {
-    const steps = s.steps.filter((x) => x.solver && fits(x));
+    const steps = s.steps.filter(fits);
     if (!steps.length) return [];
-    return [{ label, done: steps.filter((x) => x.move === move).length, of: steps.length, expected: steps.reduce((sum, x) => sum + x.solver![MOVES.indexOf(move)], 0) }];
+    const done = steps.filter((x) => x.move === move).length, shares = steps.map((x) => x.gto[MOVES.indexOf(move)]);
+    const expected = shares.reduce((sum, f) => sum + f, 0), spread = Math.sqrt(shares.reduce((sum, f) => sum + f * (1 - f), 0));
+    return [{ label, done, of: steps.length, expected, clear: Math.abs(done - expected) > Math.max(1, 2 * spread) }];
   });
+}
+
+/** What the player can do to see more of the bot. */
+export type Probe = 'hands' | '3bet' | 'bet' | 'check';
+/**
+ * Hands worth playing before the guess. Simulated on btn40 (90 hands per type) with a player who bets, raises and 3-bets often: the
+ * likeliest type is the right one about 8 times in 10 after 20 hands. A passive player learns far less (QA T-11c P-2).
+ */
+export const ENOUGH_HANDS = 20;
+/** What such a player sees in ENOUGH_HANDS, a little less: answers to a 3-bet and to bets, and weak hands that may bet. */
+const ENOUGH = { '3bet': 2, bet: 6, check: 5 } as const;
+
+/** What is still missing for a guess with some ground. */
+export function missing(s: HiddenSession): Probe[] {
+  const count = (f: (x: HiddenStep) => boolean) => s.steps.filter(f).length;
+  return [
+    ...(s.totals.hands < ENOUGH_HANDS ? ['hands' as const] : []),
+    ...(sessionTypes(s).some((b) => b.opensOnly) && count((x) => x.node === '3bet' || x.node === '3betJam') < ENOUGH['3bet'] ? ['3bet' as const] : []),
+    ...(count((x) => x.node === 'bet') < ENOUGH.bet ? ['bet' as const] : []),
+    ...(count((x) => x.node === 'first' && x.weak) < ENOUGH.check ? ['check' as const] : []),
+  ];
 }
 
 /** Least chance given to a choice: a rounding in one decision must not rule a type out. */
@@ -114,6 +147,19 @@ export function evidence(s: HiddenSession): { bot: Bot; p: number }[] {
   const logs = sessionTypes(s).map((bot) => ({ bot, log: s.steps.reduce((sum, x) => sum + Math.log(oddsOf(x, bot.id)), 0) }));
   const top = Math.max(...logs.map((x) => x.log)), all = logs.reduce((sum, x) => sum + Math.exp(x.log - top), 0);
   return logs.map(({ bot, log }) => ({ bot, p: Math.exp(log - top) / all })).sort((a, b) => b.p - a.p);
+}
+
+/**
+ * How the guess stands against the hands. right / lucky: the type, with the hands behind it or not; even: they cannot tell the
+ * guess from the type; fair: they spoke for the guess; off: they spoke for `top` (QA T-11c P-1).
+ */
+export type Verdict = 'right' | 'lucky' | 'even' | 'fair' | 'off';
+export function verdict(s: HiddenSession & { guess: BotId }): { verdict: Verdict; top: { bot: Bot; p: number } } {
+  const all = evidence(s), top = all[0], of = (id: BotId) => all.find((x) => x.bot.id === id)!.p;
+  const guess = of(s.guess), real = of(s.bot);
+  if (s.guess === s.bot) return { verdict: guess >= 0.5 ? 'right' : 'lucky', top };
+  const near = Math.max(guess, real) <= 1.25 * Math.min(guess, real);
+  return { verdict: guess < top.p / 2 ? 'off' : near ? 'even' : guess > real ? 'fair' : 'off', top };
 }
 
 export interface Tell { step: HiddenStep; bot: number; gto: number }
@@ -142,7 +188,7 @@ const isCard = (c: unknown) => isCount(c) && c < 52;
 const isShare = (x: unknown) => isNum(x) && x >= 0 && x <= 1 + 1e-6;
 const isStep = (x: unknown): boolean => isObject(x) && isCount(x.hand) && STREETS.includes(x.street as PlayStreet) && NODES.includes(x.node as StepNode)
   && MOVES.includes(x.move as Move) && typeof x.label === 'string' && Array.isArray(x.cards) && x.cards.length === 2 && x.cards.every(isCard) && typeof x.weak === 'boolean'
-  && (x.solver === null || (Array.isArray(x.solver) && x.solver.length === 3 && x.solver.every(isShare)))
+  && Array.isArray(x.gto) && x.gto.length === MOVES.length && x.gto.every(isShare)
   && Array.isArray(x.odds) && x.odds.length === BOTS.length && x.odds.every(isShare);
 
 /** A stored session; null when it is damaged or was played against other versions of the bots. */

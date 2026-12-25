@@ -103,12 +103,14 @@ table; the poker-critic checks that the two agree.
   is open; it has no set length, survives a reload, and ends with the guess (or by asking for the answer).
 - **Nothing gives the type away** (`hideType`): until the guess the hand looks as if played against the GTO bot, with the GTO grade only. The
   solver's frequencies for the bot's hand are shown, as they are what its play is compared with. Hands count for the session, not for a bot's totals.
-- **Notes**: in seven situations that tell the types apart, how often the bot did it, and how often the solver would have with the same hands.
+- **Notes**: in eight situations that tell the types apart, how often the bot did it and how often the GTO bot would have with the same hands; rows more than
+  two standard deviations apart are bold. The page also names what the player has not tried enough (3-bet, bet, check).
 - **Answer**: every bot decision carries `odds`, the chance that each type makes that choice with that hand. Bayes over all of them gives the
-  probability of each type; the choices with the highest ratio to the GTO bot are listed as the moments that gave it away. A wrong guess that the hands
-  supported is called reasonable. The exploit losses are shown then too.
-- **How many hands**: simulated on btn40 (120 hands per type, a player who bets, raises and 3-bets often), the most likely type is the right one about 6 times in 10
+  probability of each type; the choices with the highest ratio to the GTO bot are listed as the moments that gave it away. The guess is judged by those
+  probabilities (`verdict`): a right one can be lucky, a wrong one reasonable, or the hands could not tell the two types apart. The exploit losses are shown then too.
+- **How many hands**: simulated on btn40 (90 hands per type, a player who bets, raises and 3-bets often), the most likely type is the right one about 6 times in 10
   after 10 hands, 8 in 10 after 20 and 9 in 10 after 30, for an observer who knows every frequency. The page suggests 20.
+  A player who never bets or 3-bets gets it right only about 4 times in 10 after 20 hands (QA T-11c).
 
 ## Build order
 | ID | Step |
