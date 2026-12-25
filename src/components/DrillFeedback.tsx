@@ -6,7 +6,7 @@ import { GradeBadge } from './GradeBadge';
 import { RangeGrid } from './RangeGrid';
 import { pct } from './display';
 import { Term } from './Term';
-import { actName, drillBountyBb, DrillScore, heroDiffBb, ICM_STATIC_NOTE, playersBehind, playWord, SAT_SAFE_AVG, sbFirstIn } from '../lib/drill';
+import { actName, gradeOf, drillBountyBb, DrillScore, heroDiffBb, ICM_STATIC_NOTE, playersBehind, playWord, SAT_SAFE_AVG, sbFirstIn } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
 import { TIMEOUT_LINE } from '../lib/drillTimebank';
@@ -33,6 +33,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const word = playWord(r.node.action);
   const nameOf = (x: DrillScore['action']) => (x === 'fold' && sbFirstIn(r.stacks, r.node) ? 'không shove' : actName(x, word));
   const chosen = nameOf(score.action);
+  const softened = !timeout && score.grade !== gradeOf(score.lossBb, score.freqChosen);
   const hand = HAND_CLASSES[deal.cls].label;
   const freq = r.freq[deal.cls];
   const diff = heroDiffBb(r, deal.cls);
@@ -53,8 +54,8 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
         </p>
       )}
       {timeout && <p className="dr-timeout small">{TIMEOUT_LINE}</p>}
-      {score.action === 'fold' && score.best === 'play' && sbFirstIn(r.stacks, r.node) && <p className="small">Phần mất này là so với fold. Nếu ở bàn thật bạn limp thì chưa tính được, nên lỗi nhỏ được chấm nhẹ đi một bậc.</p>}
-      {score.action === 'fold' && score.best === 'play' && playersBehind(r.stacks, r.node) && <p className="small">Lời giải coi như người sau bạn luôn fold. Thật ra họ có thể có bài mạnh, nên fold được chấm nhẹ đi một bậc.</p>}
+      {score.action === 'fold' && score.best === 'play' && sbFirstIn(r.stacks, r.node) && <p className="small">Phần mất này là so với fold. Nếu ở bàn thật bạn limp thì chưa tính được{softened && ', nên chấm nhẹ đi một bậc'}.</p>}
+      {softened && playersBehind(r.stacks, r.node) && <p className="small">Lời giải coi như người sau bạn luôn fold. Thật ra họ có thể có bài mạnh, nên fold được chấm nhẹ đi một bậc.</p>}
       {rng && <p className={`dr-rng-line small${rng.mixed && !rng.followed && !timeout ? ' warn' : ''}`}>{rngLine(rng, word, !!timeout)}</p>}
       <table className="icm-table small">
         <tbody>

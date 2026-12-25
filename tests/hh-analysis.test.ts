@@ -98,6 +98,8 @@ describe('facing a 3-bet after an open (realism-2 D-6)', () => {
   it('an all-in 3-bet is a call or a fold; another size or another seat is not guessed, and the row says what was done', () => {
     expect(second(threeBet('p9', 36000, 'calls 33600 and is all-in')).p).toMatchObject({ situation: 'vs3betJam', action: 'call', node: { kind: 'vs3betJam' } });
     expect(second(threeBet('p9', 15600, 'folds')).p).toMatchObject({ model: null, reason: '3-bet lên 13bb: lời giải chỉ có cỡ 8bb' });
+    const deep = second(threeBet('p9', 72000, 'folds').replace(/(Hero|p9) \((\d+) in chips\)/g, '$1 (72000 in chips)'));
+    expect(deep.p).toMatchObject({ model: null, reason: expect.stringMatching(/Gặp all-in ở/) }); // critic P-2
     const sb = second(threeBet('p7', 9600, 'calls 7200'));
     expect(sb.p).toMatchObject({ model: null, reason: expect.stringMatching(/người 3-bet là BB/) });
     expect(situationLabel(sb.s)).toBe('Gặp 3-bet 8bb của SB');

@@ -147,8 +147,8 @@ export interface RunDecision {
 /** `mark`: a milestone of the tournament (in the money, final table), shown on the next hand too. */
 export interface RunLogLine { no: number; text: string; hero?: boolean; mark?: boolean }
 
-/** A turn he decided that the push/fold solution cannot score. Calls: the price, and his equity against the solver's shove range when known (0..1). */
-export interface FreeDecision { no: number; pos: string; stackBb: number; title: string; hand: string; action: string; need: number | null; equity: number | null }
+/** A turn he decided that the push/fold solution cannot score. Calls: the price on chips alone (0..1). No equity: the solver's shoving range is not real at these depths (critic P-8). */
+export interface FreeDecision { no: number; pos: string; stackBb: number; title: string; hand: string; action: string; need: number | null }
 
 export interface RunFinish { place: number; prize: number; won: boolean; seat?: boolean }
 
@@ -722,14 +722,13 @@ export function scoreRunDecision(st: RunState, plan: HandPlan, report: StudyRepo
 export const callPrice = ({ toCall, pot }: Pick<HeroStop, 'toCall' | 'pot'>): number | null => (toCall > EPS ? toCall / (pot + toCall) : null);
 
 /** The record of a turn the solution cannot score, so that the summary does not leave out the hand that mattered (R-3). */
-export function freeDecision(plan: HandPlan, turn: HeroStop, report: StudyReport | undefined, act: HeroAct): FreeDecision {
+export function freeDecision(plan: HandPlan, turn: HeroStop, act: HeroAct): FreeDecision {
   const hero = plan.heroPos, { stop } = turn, call = stop.action === 'call';
-  const eq = call && !turn.others.length ? report?.equity[plan.cls[hero]] : undefined;
   return {
     no: plan.no, pos: plan.labels[hero], stackBb: plan.stacks[hero], hand: HAND_CLASSES[plan.cls[hero]].label,
     title: call ? `Gặp shove của ${plan.labels[stop.opener]} (${fmtStack(plan.stacks[stop.opener])}bb)${turn.others.length ? ', có người đã vào pot' : ''}` : 'Open shove',
     action: act === 'fold' ? 'fold' : act === 'over' ? 'all-in lại' : call ? (turn.toCall > EPS ? 'call' : 'check') : 'shove',
-    need: callPrice(turn), equity: eq !== undefined && Number.isFinite(eq) ? eq : null,
+    need: callPrice(turn),
   };
 }
 
@@ -755,7 +754,7 @@ export function parseRun(raw: unknown): RunState | null {
     && Number.isFinite(d.ev_loss_bb) && Number.isFinite(d.stake_bb) && Number.isFinite(d.stackBb) && (d.lossBuyIns === null || Number.isFinite(d.lossBuyIns));
   if (!s.decisions.every(okDecision)) return null;
   const okFree = (d: FreeDecision) => d && Number.isInteger(d.no) && ['pos', 'title', 'hand', 'action'].every((k) => typeof d[k as keyof FreeDecision] === 'string')
-    && Number.isFinite(d.stackBb) && [d.need, d.equity].every((x) => x === null || Number.isFinite(x));
+    && Number.isFinite(d.stackBb) && (d.need === null || Number.isFinite(d.need));
   if (s.freeHands !== undefined && !(Array.isArray(s.freeHands) && s.freeHands.every(okFree))) return null;
   if (![s.free, s.levelAt, s.levelLen].every((x) => x === undefined || Number.isFinite(x))) return null;
   const f = s.finish;

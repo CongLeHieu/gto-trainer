@@ -11,7 +11,7 @@ import { FGS_LIMITS, FgsSelect, fgsNote } from './FgsSelect';
 import type { PushFoldLink } from './PreflopStudy';
 import { ActionLegend, GridHint, HandCell, HandGrid } from './HandGrid';
 import { actionColor, RangeGrid } from './RangeGrid';
-import { onStudySpot } from './studyLink';
+import { onStudySpot, openInStudy } from './studyLink';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
 import { handFocus, moduleStore } from './moduleStore';
@@ -207,7 +207,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
         {!hasStacks && <button className="link small" onClick={() => { wantSeatStacks.current = true; openSettings('stacks'); }}>Nhập stack từng ghế</button>}
       </div>
       {!deep && node.action === 'open' && effectiveStack(stacks, node) > PUSH_FOLD_REAL_BB && (
-        <p className="warn small">{PUSH_FOLD_REAL_NOTE}{effectiveStack(stacks, node) >= 14 && <> <button className="link small" onClick={showPreflop}>Xem Preflop 15–60bb</button></>}</p>
+        <p className="warn small">{PUSH_FOLD_REAL_NOTE}{effectiveStack(stacks, node) >= 14 && <> <button className="link small" onClick={() => openInStudy({ model: 'chipEV', cls: 0, choice: { stackBb: Math.max(15, Math.round(effectiveStack(stacks, node))), kind: 'rfi', heroFromBb: n - 1 - node.hero, openerFromBb: n - 1 - node.hero, villainFromBb: null } })}>Xem Preflop 15–60bb</button></>}</p>
       )}
       {deep && (
         <p className="warn small">

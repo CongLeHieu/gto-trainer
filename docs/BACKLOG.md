@@ -2,7 +2,7 @@
 
 Maintained by the `product-manager` agent. IDs are stable.
 Priority rule: high-severity bugs first; the user asked for a harder, richer trainer (docs/TRAINER.md) — interleave T-items with Phase 2 items as soon as their dependencies exist; then the current roadmap phase (Phase 2) in order, then polish/feedback items.
-Decided defaults: GG preset, 8-max, BB ante, PKO. Mystery Bounty and Spin & Go are deferred (not Phase 2).
+Defaults: GG table, 8-max, BB ante, freezeout (PKO until UX-3b). Mystery Bounty and Spin & Go are deferred (not Phase 2).
 
 ## Next
 
@@ -53,8 +53,9 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | B-48 | Preflop: per-seat stacks (final table) in the preflop solver, then PKO preflop (bounty on a bust; `PreflopPayoff` already takes winner / loser) | feature | PM P3-1 | med | 3 |
 | B-49 | Preflop: calibrate the equity-realization factors against our own postflop solver, then replace them by postflop sub-solves | feature | PM P3-1 | med | 4 |
 | T-7 | Trainer: tournament run mode (rising blinds, changing stacks, $EV). **Built** (docs/TRAINER.md §7): Trainer → "Chơi cả giải", push/fold from a stage preset to the end, table balancing, field busts, place + prize, EV lost in bb and buy-ins, run kept in localStorage | feature | user + docs/TRAINER.md | med | 3 |
-| R-1 | **Realism review 1** (qa/reports/realism-1/, owner 2026-12-25: every gap with a real table gets fixed). Round 1 shipped: tournament run asks every turn, side pots, real blind schedule. Round 2: drills (pot + price line, no push/fold spots or grades where real players raise small / limp, near-tie bands, ITM), hand import text, range syntax, glossary. Round 3: Đấu bot (own bet size, all-in facing a raise, board street by street, dealer button, deciding kicker, whole chips, no repeated flops) after the donk-bet rebuild | feature | owner | high | 5 |
-| R-2 | Preflop model: calls of an open from every seat (B-47) and called pots valued by the postflop solver (B-49): AA flat in the BB "costs 6.57bb", BTN folds 87s–65s at 50bb, BB folds too much. Needs a new preflop grid and flop rebuild | feature | realism 1: U-3, U-6, X-1, X-2 | high | 4 |
+| R-1 | **Realism review 1** (qa/reports/realism-1/, owner 2026-12-25: every gap with a real table gets fixed). Round 1 shipped: tournament run asks every turn, side pots, real blind schedule. Round 2 (qa/reports/realism-2/): drills (pot + price line, no push/fold spots or grades where real players raise small / limp, tolerated hands where the model's error is larger than the difference: `modelDoubt`, ITM), hand import (3-bets, no grade off the solution), run (every unscored turn listed with its price), range syntax, glossary. Round 3: Đấu bot (own bet size, all-in facing a raise, board street by street, dealer button, deciding kicker, whole chips, no repeated flops) after the donk-bet rebuild | feature | owner | high | 5 |
+| R-4 | Push/fold drill and run: a re-shove over a shove, and a resteal drill (12–25bb shove over an open), which players do every orbit; the push/fold model has one caller and no re-shove | feature | realism 2 (critic D-14) | high | 4 |
+| R-2 | Preflop model: calls of an open from every seat (B-47) and called pots valued by the postflop solver (B-49): AA flat in the BB "costs 6.57bb", BTN folds 87s–65s at 50bb, BB folds too much. When it ships, re-check or drop the hand lists and bands of `modelDoubt`. Needs a new preflop grid and flop rebuild | feature | realism 1: U-3, U-6, X-1, X-2 | high | 4 |
 | R-3 | Tournament run with small raises and postflop play: use the bot engine heads-up, then for two-player pots; side-pot betting after an all-in is called | feature | realism 1: U-5, verify-run R-3 | high | 5 |
 | T-7b | Tournament run rest: bounties (PKO heads / cash), deeper stacks via preflop nodes, save runs to history / account + run report, calibrate the bust-rate and blind models | feature | T-7 scope cut | med | 3 |
 | T-8 | Trainer: leak profile + spaced repetition + daily plan. **Built** (docs/TRAINER.md §10): Trainer → "Kế hoạch luyện" | feature | user + docs/TRAINER.md | high | 6 |
@@ -88,7 +89,6 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | B-77 | PKO "cover map" in drill / Study feedback: who covers whom, each seat's bounty in bb | feature | dogfood PC idea 2 | 3 (3×2÷2) | 2 |
 | B-78 | Drill "AA fold" challenge pack: ~20 curated satellite / FT-bubble spots where premiums fold, mixed with "call AA vs a tiny stack" counter-examples (needs T-9 saved drills) | feature | dogfood PC idea 4 | 2 (2×2÷2) | 6 |
 | UX-3a | Phone and Back rest after UX-3: Back closes the settings drawer and the glossary (D-3) and restores the scroll position (D-4); the plan bar survives Back / Forward (T-6); drill settings fold away while a hand is shown (P-4); touch targets and wording (D-9, D-10, D-11), a hint that the ICM table scrolls (D-12) | ux | qa/reports/UX-3/ | medium | — |
-| UX-3b | A new visitor starts with PKO settings and meets warnings about bounties that are not counted (D-5): default to a freezeout, or ask once. Product decision of the owner | ux | qa/reports/UX-3/ | medium | — |
 | B-81b | Ranges import: make "Study → Preflop 15–60bb" in the approximation note a real link (needs tab routing, e.g. a hash/route per tab) | feature | B-81 poker-critic P-7 | low | — |
 | **DRILL-1 QA round leftovers** (qa/reports/DRILL-1/; worker / bench items R-5, R-6, F-2, F-6, F-8 are in DRILL-2) | | | | | |
 | B-91 | ICM helper pool sizing (perf F-3): measure on a real 8-core device; if scaling holds, allow `min(5, cores − 2)` helpers | perf | QA DRILL-1 perf F-3 | 2 (2×1÷1) | — |
@@ -274,6 +274,7 @@ Updated 2026-12-22 (PM, after PR #42): DRILL-1 shipped (B-59, B-22, B-83, the B-
 | B-66e | Expired / used sign-in link: message in Vietnamese in the open sign-in popover, error removed from the URL, a stored session is kept. Popover messages wrap ("Đã gửi link…" was off-screen on phones) | QA B-66e (qa/reports/B-66e/) |
 | B-81c | qa/scripts/verify-round1-extra.cjs: the 3 failing checks were stale (B-74 "—" placeholder; the drill now starts with "Bắt đầu drill"), no regression; script updated | QA B-66e |
 | B-79, B-80 | Majors: Vite 8, Vitest 5, plugin-react 6, TypeScript 7, React 19, Vercel analytics / speed-insights 2; `npm audit` 0; same browser targets as before; lazy panels without Suspense (React 19 holds a fallback for 300 ms) | QA B-79 (qa/reports/B-79/) |
+| UX-3b | A new visitor starts on a freezeout instead of a PKO (`defaultSettings`); saved settings and the GGPoker site preset are unchanged | UX-3 ux-critic D-5 |
 | B-72, B-73, B-75 | UX-2: one hand grid with arrow keys, legends, Nash ramp, scales, touch targets; Vietnamese grades and badges, share image, icons, login email templates | UX-2 PR |
 | B-1 | Tournament settings model + settings panel | PR #12 |
 | B-2 | ICM engine + bubble factors + ICM calculator tab | PR #14 |

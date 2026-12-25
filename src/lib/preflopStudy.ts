@@ -218,6 +218,8 @@ export interface PreflopActionSummary { action: PfAction; size: number; pct: num
 export const BEST_TIE_BB = 0.05;
 /** From this stack an all-in is not named the best play while a smaller one ties with it (SB 30bb: AA "all-in ★"). */
 export const DEEP_JAM_BB = 30;
+/** From here the SB first in (within 0.1bb) and the BB's big pairs (within 0.2bb) are not told to jam either (critic P-4, P-5). */
+const SMALL_PLAY_BB = 20;
 
 export interface PreflopReport {
   node: PreflopNode;
@@ -364,11 +366,13 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     for (let a = 1; a < nA; a++) if (sol.ev[a][h] > sol.ev[top][h] + 1e-12) top = a;
     let b = top;
     for (let a = 0; a < nA; a++) if (sol.ev[top][h] - sol.ev[a][h] < BEST_TIE_BB && freq[a][h] > freq[b][h]) b = a;
-    if (sol.actions[b] !== 'allin' || res.stackBb < DEEP_JAM_BB) return b;
+    const sb = node.kind === 'rfi' && node.hero === res.labels.length - 2, pair = node.kind === 'vsRaise' && HAND_CLASSES[h].type === 'pair' && HAND_CLASSES[h].hi >= 10;
+    if (sol.actions[b] !== 'allin' || res.stackBb < (sb || pair ? SMALL_PLAY_BB : DEEP_JAM_BB)) return b;
+    const tie = sb ? 0.1 : pair ? 0.2 : BEST_TIE_BB;
     // Deep, as good as equal, and one of them risks the whole stack: the lesson is the smaller play, not the jam.
     let small = -1;
     for (let a = 0; a < nA; a++) {
-      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && sol.ev[top][h] - sol.ev[a][h] < BEST_TIE_BB && (small < 0 || freq[a][h] > freq[small][h])) small = a;
+      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && !(pair && sol.actions[a] === 'call') && sol.ev[top][h] - sol.ev[a][h] < tie && (small < 0 || freq[a][h] > freq[small][h])) small = a;
     }
     return small < 0 ? b : small;
   });

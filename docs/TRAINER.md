@@ -55,6 +55,10 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 - **Feedback.** Per action: the solver's frequency for this hand and its EV vs fold; all-in equity vs the villain's
   range at the node; the node's whole-range summary. Model notes on the hand: non-BB responders cannot flat, the SB
   may limp only with that setting (PREFLOP.md §10; jams of speculative hands and near ties after a limp are not dealt), a non-BB 3-bettor's range is wider than real; bounties are not counted (uniform stacks).
+- **Against a real table (realism-2, `modelDoubt`).** Hands where the model's error is larger than the difference it would grade are
+  not dealt, and the action real players take costs nothing: suited opens by seat, weak offsuit opens from 25bb, close BB calls from
+  20bb, all-in 4-bets from 30bb outside QQ+ / AK / A2s–A5s, close calls of a 3-bet all-in. All-ins nobody makes that deep
+  (`JAM_DEALT_MAX`) are neither dealt nor graded. The hand import and the Preflop lookup follow the same rules. Remove them with B-49.
 - **Not yet.** Per-seat stacks (B-48); several hands per ICM sub-game and the other leftovers of B-45c (docs/BACKLOG.md).
 
 ### 6.1 Levels, RNG, timebank, history (B-45b, built 2026-12-25)

@@ -160,6 +160,31 @@ describe('round 2, played by hand (qa/reports/realism-2)', () => {
     expect(dealable(open, id('K8o'))).toBe(false);
   });
 
+  it('the tolerated opens are a list by seat, not a margin: 76s UTG yes, J2s never (critic P-1, P-7)', () => {
+    const rfi = (hero: number, raise: number) => near({ kind: 'rfi', hero, opener: hero }, 40, { fold: 0, raise });
+    const free = (hero: number, raise: number, h: string) => scorePreflop(rfi(hero, raise), id(h), 1).lossBb === 0;
+    expect(free(0, -0.4, '76s')).toBe(true);
+    for (const h of ['J2s', 'J4s', 'Q5s']) expect(free(0, -0.05, h), h).toBe(false);
+    expect([free(4, -0.3, 'Q5s'), free(5, -0.3, 'Q5s'), free(3, -0.3, 'Q5s')]).toEqual([true, true, false]);
+    expect(dealable(rfi(0, 0.2), id('A9o'))).toBe(false);
+    expect(dealable(rfi(5, 0.2), id('A9o'))).toBe(true);
+  });
+
+  it('close calls of a 3-bet all-in, and stack-offs only the model makes, are not dealt and cost nothing (P-3, P-4)', () => {
+    const jam = near({ kind: 'vs3betJam', hero: 5, opener: 5, responder: 7 }, 25, { fold: 0, call: 0.8 });
+    expect([dealable(jam, id('KQo')), scorePreflop(jam, id('KQo'), 0).lossBb]).toEqual([false, 0]);
+    const deep = near({ kind: 'vs3bet', hero: 5, opener: 5, responder: 7 }, 30, { fold: 0, call: -0.2, allin: 0.5 });
+    expect([dealable(deep, id('KJs')), scorePreflop(deep, id('KJs'), 0).lossBb, dealable(deep, id('A5s'))]).toEqual([false, 0, true]);
+    const aces = near({ kind: 'vs3bet', hero: 5, opener: 5, responder: 7 }, 50, { fold: 0, call: 5, raise: 9, allin: 8 });
+    expect(scorePreflop(aces, id('AA'), 1).lossBb).toBe(0);
+    expect(scorePreflop(aces, id('JJ'), 1).lossBb).toBeGreaterThan(0);
+  });
+
+  it('no 4-bet all-in deeper than 30bb is dealt (P-2)', () => {
+    const units = pfdUnits(8, defaultPfdConfig(), (stackBb) => ({ ...game, stackBb }));
+    for (const u of units) if (u.node.kind === 'vs4betJam') expect(u.stackBb).toBeLessThanOrEqual(30);
+  });
+
   it('a hand whose own strategy loses 0.1bb is not dealt (D-11: 66 vs a 3-bet)', () => {
     const r = near({ kind: 'vs3bet', hero: 3, opener: 3, responder: 7 }, 25, { fold: 0, call: -0.23, allin: -0.36 });
     r.freq = [Array(169).fill(0.45), Array(169).fill(0.42), Array(169).fill(0.13)];

@@ -74,7 +74,7 @@ const btnSb = (n: number): number[] => (n === 2 ? [0] : [n - 3, n - 2]);
 
 /**
  * A realistic table of n seats at stage average A (B-59). The node type is drawn among `types`; the hero stack is uniform
- * in `heroRange` (0.5bb steps). Open: the hero at UTG..SB, or the BTN / SB with `heroSeats` 'btnSb' (B-90: the other
+ * in `heroRange` (0.5bb steps). Open: the hero at UTG..SB, or with `heroSeats` 'btnSb' the BTN twice as often as the SB (B-90, realism-2 D-13: the SB may limp; the other
  * one is a field seat too). Call: the hero after the first seat, facing a designated earlier shover redrawn in [MIN_BB,
  * PUSH_FOLD_MAX_BB]. The other seats: drawFieldStacks (FIELD_SIGMA) in [MIN_BB, min(100, 3A)], no 20bb cap; `whole`
  * (the table is most of the field, B-89): rescaled so that the table sums to n × A. A draw
@@ -90,7 +90,7 @@ export function fieldDraw(
     const last = t === FIELD_TRIES;
     let hero: number;
     if (last) hero = btnSb(n)[0];
-    else if (type === 'open') hero = heroSeats === 'btnSb' ? pick(btnSb(n), rand) : Math.floor(rand() * (n - 1));
+    else if (type === 'open') hero = heroSeats === 'btnSb' ? btnSb(n)[rand() < 2 / 3 ? 0 : btnSb(n).length - 1] : Math.floor(rand() * (n - 1));
     else hero = 1 + Math.floor(rand() * (n - 1));
     const others = drawFieldStacks(n - 1, A, rand, MIN_BB, fieldMax(A), FIELD_SIGMA);
     let stacks = [...others.slice(0, hero), heroStack(heroRange, rand), ...others.slice(hero)];

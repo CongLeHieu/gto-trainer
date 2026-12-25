@@ -20,7 +20,7 @@ import { Term } from './Term';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import './tourneyRun.css';
 import { compute } from '../lib/compute';
-import { drillStats, DrillScore, GRADE_LABELS, GRADE_LIMITS, playersBehind, pushFoldNote } from '../lib/drill';
+import { drillStats, DrillScore, gradeOf, GRADE_LABELS, GRADE_LIMITS, playersBehind, pushFoldNote } from '../lib/drill';
 import { posts } from '../lib/chips';
 import { fmtBb } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
@@ -163,7 +163,7 @@ function answer(act: HeroAct) {
   if (cur.free === null && !report) return;
   const scored = cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
   const res = resolveHand(cur.plan, cur.sol, act) as HandResult;
-  const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: freeDecision(cur.plan, cur.turn, report, act) });
+  const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: freeDecision(cur.plan, cur.turn, act) });
   commit(next);
   store.set({ cur: { ...cur, act, score: scored?.score ?? null, res } });
   if (!next.finish) startAhead(next); // played while the user reads the result
@@ -415,9 +415,11 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
   const promptId = `tr-prompt-${plan.no}`;
   const need = turn && callPrice(turn);
   const price = need === null ? null : Math.round(100 * need);
-  /** An unscored call against one shove: his equity against the solver's shoving range, to compare with the price. */
-  const freeEq = res && turn && s.free !== null ? run.freeHands?.find((x) => x.no === plan.no)?.equity ?? null : null;
-  const note = turn && node && s.free === null && node.action === 'open' && !isCall(turn) ? pushFoldNote(plan.stacks, node) : null;
+  /** ICM asks for more than the chip price while a third player is left. */
+  const icmMore = runMode(s.from) === 'icm' && plan.left > 2;
+  const softened = !!score && score.grade !== gradeOf(score.lossBb, score.freqChosen);
+  const note = !turn || !node || s.free !== null ? null : node.action === 'open' ? (isCall(turn) ? null : pushFoldNote(plan.stacks, node))
+    : playersBehind(plan.stacks, node) ? 'Lời giải coi như những người sau bạn fold hết.' : null;
   const actions: { act: HeroAct; label: string; key: string }[] = !turn ? [] : [
     { act: 'play', label: word === 'shove' ? `All-in ${fmtStack(plan.stacks[hero])}bb` : isFree(turn) ? 'Check' : `Call ${fmtStack(turn.toCall)}bb`, key: word === 'shove' ? 'S' : 'C' },
     ...(turn.canOver ? [{ act: 'over' as const, label: `All-in lại ${fmtStack(plan.stacks[hero])}bb`, key: 'A' }] : []),
@@ -447,7 +449,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
               {blindsIn.length > 0 && `${blindsIn.map((p) => plan.labels[p]).join(', ')} đã all-in từ blind. `}
               {node!.action === 'open' ? (hero === 0 ? `Bạn nói đầu tiên ở ${plan.labels[hero]}.` : `Fold tới bạn ở ${plan.labels[hero]}.`)
                 : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${callers.length ? `, ${callers.map((p) => plan.labels[p]).join(', ')} call` : ''}.`}
-              {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (bạn thắng được tối đa ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call (cần khoảng {price}% equity nếu chỉ tính chip)</>}.
+              {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (bạn thắng được tối đa ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call (cần khoảng {price}% equity nếu chỉ tính chip{icmMore && ', ICM đòi cao hơn'})</>}.
             </>}
       </p>
       <div className="hand"><Card c={plan.cards[hero][0]} /><Card c={plan.cards[hero][1]} /></div>
@@ -464,7 +466,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
       )}
       {note && <p className="small muted dr-note">{note}</p>}
       {asking && checksDown && <p className="small muted">Sau khi {isFree(turn!) ? 'check' : 'call'}, bài mở hết tới river: bản này chưa có cược thêm ở side pot.</p>}
-      {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.{freeEq !== null && price !== null && ` ${hand} có khoảng ${Math.round(100 * freeEq)}% equity trước range shove của lời giải, giá call cần ${price}%.`}</p>}
+      {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.</p>}
       {score && decision && (
         <div className={`dr-feedback dr-g-${score.grade}`}>
           <p role="status">
@@ -474,8 +476,8 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
           </p>
           <p className="small muted">
             Solver {word} {hand} ở đây {Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.
-            {price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${report?.mode === 'icm' ? '; ICM đòi cao hơn' : ''}.`}
-            {score.action === 'fold' && score.best === 'play' && playersBehind(plan.stacks, node!) && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}
+            {price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
+            {softened && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}
             {s.act === 'over' && ' Lời giải chỉ có call hoặc fold, nên không so được call với all-in lại.'}
             {word === 'call' && hasBounty(run.settings.eventType) && ' Chưa tính bounty: giải thật call rộng hơn khi bạn loại được đối thủ.'}
           </p>
@@ -516,18 +518,18 @@ function FreeHands({ run }: { run: RunState }) {
       <summary className="small">Lượt không chấm ({run.free ?? xs.length})</summary>
       <div className="scroll-x">
         <table className="icm-table small tr-decisions">
-          <thead><tr><th>Ván</th><th>Tình huống</th><th>Tay</th><th>Bạn</th><th className="numc">Giá call</th><th className="numc">Equity</th></tr></thead>
+          <thead><tr><th>Ván</th><th>Tình huống</th><th>Tay</th><th>Bạn</th><th className="numc">Giá call</th></tr></thead>
           <tbody>
             {xs.slice(-12).reverse().map((d) => (
               <tr key={d.no}>
                 <td>{d.no}</td><td>{d.pos} {fmtStack(d.stackBb)}bb · {d.title}</td><td>{d.hand}</td><td>{d.action}</td>
-                <td className="numc">{pc(d.need)}</td><td className="numc">{pc(d.equity)}</td>
+                <td className="numc">{pc(d.need)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="muted small">Giá call: equity cần có nếu chỉ tính chip. Equity: của tay bạn trước range shove của lời giải, khi tính được.</p>
+      <p className="muted small">Giá call: equity cần có nếu chỉ tính chip; gần tiền và ở bàn cuối, ICM đòi cao hơn.</p>
     </details>
   );
 }
@@ -572,7 +574,7 @@ function RunSide({ run }: { run: RunState }) {
   return (
     <div className="panel">
       <h3>Giải này</h3>
-      <StatsLine s={stats} buyIns={s.lossBuyIns} />
+      <StatsLine s={stats} buyIns={s.lossBuyIns} minN={MIN_ACCURACY_N} />
       <p className="muted small">
         Bạn quyết định {run.decisions.length + (run.free ?? 0)} tay, {run.decisions.length} tay được chấm. {run.auto} tay không có quyết định (cả bàn fold tới BB,
         all-in từ blind{run.config.autoFold ? ', tay rác tự fold' : ''}). Stack của bạn đầu mỗi mức: {run.trail.map((x) => fmtStack(x)).join(' → ')}bb.

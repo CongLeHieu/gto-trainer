@@ -5,7 +5,7 @@
 //    with the SB's limp (B-46): the SB first in, the BB behind an SB limp.
 // Everything else (other limped pots, cold callers, 3-bets by another seat than the BB, 4-bets, deep stacks, 10-max) is reported as not covered, with
 // the reason, instead of being guessed. chipEV only: the history carries no payout table, so no ICM.
-import { BLUR_NOTE, CALL_LOW_NOTE, pfLosses } from './drillPreflop';
+import { BLUR_NOTE, CALL_LOW_NOTE, JAM_DEALT_MAX, pfLosses, reached, stableClass } from './drillPreflop';
 import { gradeOf, pushFoldSkip, scoreDecision, softFold, type DrillGrade } from './drill';
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
 import { positionLabels } from './chips';
@@ -149,6 +149,10 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   if (gn !== n) {
     notes.push(`Bàn ${n} người: dùng lời giải 6-max, coi các ghế đầu đã fold${ante.type === 'classic' ? ' (pot có 6 ante thay vì ' + n + ')' : ''}`);
   }
+  const tooDeep = (kind: 'vsJam' | 'vs3betJam') => (stackBb > JAM_DEALT_MAX[kind]!
+    ? no(`Gặp all-in ở ${fmt(eff)}bb: ngoài đời hiếm ai shove sâu như vậy, range của lời giải không đáng tin nên không chấm`) : null);
+  const deepShove = o && o.allIn ? tooDeep('vsJam') : reraise && (reraise.allIn || reraise.toBb >= ALLIN_SHARE * eff) ? tooDeep('vs3betJam') : null;
+  if (deepShove) return deepShove;
   const shift = gn - n;
   // The model's SB open is openBb + 1 (3+ handed): snap the SB's raise-to minus 1.
   const sizeOf = (toBb: number, index: number, who: string): number | null => {
@@ -222,14 +226,18 @@ export function scorePreflop(plan: PreflopPlan, r: PreflopReport): HhScore | Unc
   }
   const c = plan.cls;
   const b = r.best[c];
-  const { loss, low, blur } = pfLosses(r, c);
+  // No solution to compare with (critic P-2, P-6): a hand the model never brings here, or an opponent's range that hardly exists.
+  if (!reached(r, c)) return { model: null, reason: 'Lời giải không vào tình huống này với tay bài đó, nên không có số liệu để chấm' };
+  if (r.rare || r.narrow) return { model: null, reason: 'Đối thủ hầu như không chơi kiểu này theo lời giải, nên không chấm được' };
+  if (!stableClass(r, c)) return { model: null, reason: 'Lời giải cho tay này chưa ổn định, nên không chấm' };
+  const { loss, low, ok } = pfLosses(r, c);
   const lossBb = loss[a];
   const freqChosen = r.freq[a][c];
   const notes = [...plan.notes];
-  if (r.rare || r.narrow) notes.push('Đối thủ hầu như không vào pot kiểu này ở đây theo lời giải: EV kém tin cậy');
   if (low === a) notes.push(CALL_LOW_NOTE);
-  if (blur === a) notes.push(BLUR_NOTE);
-  return { lossBb, freqChosen, grade: blur === a ? 'correct' : gradeOf(lossBb, freqChosen), chosen: actionLabel(kind, plan.action), best: actionLabel(kind, r.actions[b]), notes };
+  const doubt = ok.includes(a);
+  if (doubt) notes.push(BLUR_NOTE);
+  return { lossBb, freqChosen, grade: doubt ? 'correct' : gradeOf(lossBb, freqChosen), chosen: actionLabel(kind, plan.action), best: doubt ? `${actionLabel(kind, plan.action)} hoặc ${actionLabel(kind, r.actions[b])}` : actionLabel(kind, r.actions[b]), notes };
 }
 
 export interface HhSummary {

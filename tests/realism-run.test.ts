@@ -153,8 +153,8 @@ describe('tournament run hands', () => {
     const h = hand([10, 14, 25], 2, ['7s 6s', 'Ah Qd', '6c 3c'], '2d 9c 5h 2s Jd');
     h.shove(0); h.call(0, 1);
     const s = resolveHand(h.plan, h.strat) as HeroStop;
-    const free = freeDecision(h.plan, s, undefined, 'play');
-    expect(free).toMatchObject({ pos: h.plan.labels[2], hand: '63s', action: 'call', equity: null });
+    const free = freeDecision(h.plan, s, 'play');
+    expect(free).toMatchObject({ pos: h.plan.labels[2], hand: '63s', action: 'call' });
     expect(free.need).toBeCloseTo(9 / 31, 9);
     const run = startRun(base, { ...defaultRunConfig(base), start: 'finalTable' }, 5);
     const plan = dealPlan(run);

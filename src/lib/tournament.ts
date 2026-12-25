@@ -446,8 +446,11 @@ export function sitePreset(id: SitePresetId): TournamentSettings {
   return s;
 }
 
-/** Default: GGPoker, 8-max, BB ante 1bb, PKO. */
-export const defaultSettings = (): TournamentSettings => sitePreset('gg');
+/**
+ * Default (nothing saved yet): GGPoker table, 8-max, BB ante 1bb, as a freezeout. Not the site's PKO: some views do not
+ * count bounties, so a newcomer would start on warnings (UX-3b).
+ */
+export const defaultSettings = (): TournamentSettings => withEventType(sitePreset('gg'), 'freezeout');
 
 export const hasBounty = (e: EventType) => e === 'pko' || e === 'ko';
 

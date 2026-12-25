@@ -154,9 +154,9 @@ describe('AC 3: levels draw only their stages', () => {
     expect(itm / 200).toBeGreaterThanOrEqual(0.35);
     expect(itm / 200).toBeLessThanOrEqual(0.65);
   });
-  it('model ICM, field stacks at every level; PKO exactly when the event has a bounty', () => {
+  it('model ICM, field stacks at every level; PKO from Cấp 2 when the event has a bounty (realism-2 D-13)', () => {
     for (const lv of [1, 2, 3, 4] as DrillLevel[]) {
-      for (const c of draws(lv, pko, 20)) expect([c.model, c.stacks, c.pko]).toEqual(['icm', 'field', true]);
+      for (const c of draws(lv, pko, 20)) expect([c.model, c.stacks, c.pko]).toEqual(['icm', 'field', lv > 1]);
       for (const c of draws(lv, freeze, 20)) expect([c.model, c.stacks, c.pko]).toEqual(['icm', 'field', false]);
     }
   });
@@ -169,9 +169,9 @@ describe('AC 3: levels draw only their stages', () => {
     expect(levelConfigErrors(cfg(), 3, sat)).toEqual([]);
     expect(levelDesc(3, ['open', 'call'], levelEvent(sat))).toBe('bubble satellite (ICM), tay sát ngưỡng, cả open shove và gặp shove, RNG');
   });
-  it('level copy: every level names PKO in a bounty event (QA DRILL-1 P-1)', () => {
+  it('level copy: from Cấp 2 PKO is named in a bounty event; Cấp 1 says that it leaves bounties out', () => {
     expect(levelDesc(4, ['open', 'call'], levelEvent(pko))).toBe('bàn cuối (ICM + PKO), tay sát ngưỡng, cả open shove và gặp shove, RNG, timebank 10 s');
-    expect(levelDesc(1, ['open'], levelEvent(pko))).toBe('giữa giải (ICM + PKO), open shove ở BTN / SB với 8–13bb, tay rõ ràng (mô hình push/fold)');
+    expect(levelDesc(1, ['open'], levelEvent(pko))).toBe('giữa giải (ICM gần chipEV, chưa tính bounty), open shove ở BTN / SB với 8–13bb, tay rõ ràng (mô hình push/fold)');
     expect(levelDesc(2, ['open'], levelEvent(pko))).toBe('bubble (ICM + PKO), tay sát ngưỡng, chỉ open shove');
     expect(levelDesc(3, ['call'], levelEvent(pko))).toBe('ITM và bubble bàn cuối (ICM + PKO), tay sát ngưỡng, chỉ gặp shove, RNG');
     expect(levelDesc(1, ['open'], levelEvent(freeze))).toBe('giữa giải (ICM gần chipEV), open shove ở BTN / SB với 8–13bb, tay rõ ràng (mô hình push/fold)');

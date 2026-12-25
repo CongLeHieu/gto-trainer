@@ -117,12 +117,13 @@ export const levelEvent = (s: Pick<TournamentSettings, 'eventType'>): LevelEvent
 
 /**
  * What a level decides, for the config's node types (QA T-A P-6: Cấp 2+ keep the node checkboxes, so they only promise
- * call spots when "Gặp shove (call / fold)" is on) and the event (`ev`). The EV model: "ICM + PKO" at every level of a
- * bounty event (stageConfig turns PKO on; QA DRILL-1 P-1), else "ICM gần chipEV" at Cấp 1 (mid) and "ICM".
+ * call spots when "Gặp shove (call / fold)" is on) and the event (`ev`). The EV model: "ICM gần chipEV" at Cấp 1 (mid),
+ * which leaves bounties out and says so; from Cấp 2 "ICM + PKO" in a bounty event (stageConfig), else "ICM".
  */
 export function levelDesc(level: DrillLevel, nodes: readonly DrillNodeType[], ev: LevelEvent = { pko: false, satellite: false }): string {
   const p = LEVEL_POLICY[level];
-  const model = ev.pko ? 'ICM + PKO' : level === 1 ? 'ICM gần chipEV' : 'ICM';
+  // Cấp 1 without bounties: with them the BB calls any two, and the first lesson has no fold equity (critic D-13).
+  const model = level === 1 ? `ICM gần chipEV${ev.pko ? ', chưa tính bounty' : ''}` : ev.pko ? 'ICM + PKO' : 'ICM';
   if (level === 1) return `${p.stageText} (${model}), open shove ở BTN / SB với ${p.hero[0]}–${p.hero[1]}bb, tay rõ ràng (mô hình push/fold)`;
   const stage = ev.satellite ? 'bubble satellite (ICM)' : `${p.stageText} (${model})`;
   const modes = `${p.modes.rng ? ', RNG' : ''}${p.modes.timebank ? `, timebank ${p.modes.timebank} s` : ''}`;
@@ -206,7 +207,7 @@ export function stageConfig(c: DrillConfig, level: DrillLevel, settings: Tournam
   const p = LEVEL_POLICY[level];
   const { ftBubble: _f, heroSeats: _h, ...rest } = levelConfig(c, level);
   return {
-    ...rest, stage: st.stage, stacks: 'field', model: 'icm', pko: hasBounty(settings.eventType), minBb: p.hero[0], maxBb: p.hero[1],
+    ...rest, stage: st.stage, stacks: 'field', model: 'icm', pko: level > 1 && hasBounty(settings.eventType), minBb: p.hero[0], maxBb: p.hero[1],
     ...(st.ftBubble ? { ftBubble: true as const } : {}), ...(p.heroSeats ? { heroSeats: p.heroSeats } : {}),
   };
 }

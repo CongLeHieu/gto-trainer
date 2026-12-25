@@ -11,10 +11,10 @@ import { tablePlan } from '../src/lib/drillTable';
 import { generateTableSpot } from '../src/lib/drillTableSpot';
 import { rng } from '../src/lib/cards';
 import { positionLabels, solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { defaultSettings, STAGES, TournamentSettings, withCustomPayouts, withEventType, withFieldSize } from '../src/lib/tournament';
+import { sitePreset, STAGES, TournamentSettings, withCustomPayouts, withEventType, withFieldSize } from '../src/lib/tournament';
 import { idx, shippedTieMatrix } from './helpers';
 
-const base = defaultSettings();
+const base = sitePreset('gg');
 /** BTN 8bb shoves into the BB with 12bb, 6 seats, bubble. */
 const form: SpotForm = { ...stageDefaults(base, 'bubble', 6), stacks: [30, 25, 22, 8, 14, 12], hero: 5, villain: 3 };
 const spotDrill = (f: SpotForm = form, c: Partial<DrillConfig> = {}, s: TournamentSettings = base): DrillContent =>
