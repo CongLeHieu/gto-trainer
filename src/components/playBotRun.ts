@@ -76,17 +76,6 @@ export const setConfig = (over: Partial<PlayConfig>) => {
 };
 export const resetTotals = () => saveTotals(botOf(playStore.get().config.bot).id, noTotals());
 
-/** Answers the question on screen. */
-let answer: ((i: number) => void) | null = null;
-/** Stops the hand being played: its question is dropped and a solve is ended. */
-let stop: AbortController | null = null;
-
-export function act(i: number): void {
-  const a = answer;
-  answer = null;
-  a?.(i);
-}
-
 const flopUrl = (name: string) => `${import.meta.env.BASE_URL}flops/${FLOP_SET_ID}/${name}.json`;
 const files = new Map<string, Promise<unknown>>();
 /** A flop file, kept once loaded; a failed load is tried again by the next hand. */
@@ -113,30 +102,60 @@ function loadExploit(req: ComputeRequest): Promise<Solution> {
   return p;
 }
 
-function deps(signal: AbortSignal, seen: (v: PlayView) => PlayView): PlayDeps {
-  const live = <T>(p: Promise<T>): Promise<T> => p.then((x) => { signal.throwIfAborted(); return x; });
+/** A table where one hand at a time is played: the player's answers, the loaders, and dropping the hand for a new one. */
+export function playTable() {
+  /** Answers the question on screen. */
+  let answer: ((i: number) => void) | null = null;
+  /** Stops the hand being played: its question is dropped and a solve is ended. */
+  let stop: AbortController | null = null;
+  const deps = (signal: AbortSignal, show: (v: PlayView) => void): PlayDeps => {
+    const live = <T>(p: Promise<T>): Promise<T> => p.then((x) => { signal.throwIfAborted(); return x; });
+    return {
+      preflop: (game, opener) => live(compute<PreflopSolution>({ kind: 'preflop', game, opener })),
+      exploit: (game, opener, bot, botOpens) => live(loadExploit({ kind: 'preflopExploit', game, opener, bot: bot.id, botOpens })),
+      flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i)).catch((e) => { throw new Error(e instanceof PreflopGridFileError ? 'Trang đã có bản mới: hãy tải lại trang' : 'Không tải được flop: kiểm tra mạng'); })),
+      solve: async (config, limits) => {
+        const sol = await live(solvePostflopInWorker({ config, ...limits }, { signal }));
+        return { sol, actionEv: (node, reach, skew) => live(loadActionEvInWorker(sol.token, node, reach, skew)) };
+      },
+      choose: () => new Promise((ok, fail) => {
+        if (signal.aborted) { fail(signal.reason); return; }
+        answer = ok;
+        signal.addEventListener('abort', () => fail(signal.reason), { once: true });
+      }),
+      show: (view) => { if (!signal.aborted) show(view); },
+    };
+  };
+  const drop = () => { stop?.abort(); answer = null; };
   return {
-    preflop: (game, opener) => live(compute<PreflopSolution>({ kind: 'preflop', game, opener })),
-    exploit: (game, opener, bot, botOpens) => live(loadExploit({ kind: 'preflopExploit', game, opener, bot: bot.id, botOpens })),
-    flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i)).catch((e) => { throw new Error(e instanceof PreflopGridFileError ? 'Trang đã có bản mới: hãy tải lại trang' : 'Không tải được flop: kiểm tra mạng'); })),
-    solve: async (config, limits) => {
-      const sol = await live(solvePostflopInWorker({ config, ...limits }, { signal }));
-      return { sol, actionEv: (node, reach, skew) => live(loadActionEvInWorker(sol.token, node, reach, skew)) };
+    act(i: number): void {
+      const a = answer;
+      answer = null;
+      a?.(i);
     },
-    choose: () => new Promise((ok, fail) => {
-      if (signal.aborted) { fail(signal.reason); return; }
-      answer = ok;
-      signal.addEventListener('abort', () => fail(signal.reason), { once: true });
-    }),
-    show: (view) => { if (!signal.aborted) playStore.set({ view: seen(view), dealing: false }); },
+    /** Drops the hand in play, which does not count. */
+    drop,
+    /** Plays a hand to its end; null when it was dropped for another one. */
+    async play(spot: PlaySpot, opens: boolean, seed: number, bot: Bot, show: (v: PlayView) => void): Promise<PlayView | null> {
+      drop();
+      const mine = (stop = new AbortController());
+      try {
+        const v = await playHand(spot, opens, seed, deps(mine.signal, show), bot);
+        return mine.signal.aborted ? null : v;
+      } catch (e) {
+        if (mine.signal.aborted) return null;
+        files.clear(); // a damaged file must not come back
+        throw e;
+      }
+    },
   };
 }
 
+const table = playTable();
+export const act = table.act;
+
 /** Deals a new hand (dropping the one in play, which does not count). */
 export async function dealHand(): Promise<void> {
-  stop?.abort();
-  answer = null;
-  const mine = (stop = new AbortController());
   const st = playStore.get(), { spot: spotId, seat } = settingsOf(st);
   const spot: PlaySpot = PLAY_SPOTS.find((s) => s.id === spotId)!;
   const session = st.config.bot === HIDDEN ? openSession(st) ?? newSession(spot, seat, Math.random) : null;
@@ -144,18 +163,16 @@ export async function dealHand(): Promise<void> {
   const opens = seat === 'random' ? Math.random() < 0.5 : seat === 'opener';
   playStore.set({ dealing: true, error: '', ...(session ? { session } : {}) }); // the last hand stays on screen until the new one is there
   try {
-    const v = await playHand(spot, opens, (Math.random() * 2 ** 32) >>> 0, deps(mine.signal, session ? hideType : (x) => x), bot);
-    mine.signal.throwIfAborted();
+    const show = (v: PlayView) => playStore.set({ view: session ? hideType(v) : v, dealing: false });
+    const v = await table.play(spot, opens, (Math.random() * 2 ** 32) >>> 0, bot, show);
+    if (!v) return;
     if (session) {
       lastHidden = v;
       setSession(addHiddenHand(session, v));
     } else saveTotals(bot.id, addHand(storedTotals(bot.id), v));
   } catch (e) {
-    if (!mine.signal.aborted) {
-      files.clear(); // a damaged file must not come back
-      // a session without a finished hand is not one yet: its table can still be changed
-      playStore.set({ error: (e as Error).message, dealing: false, ...(session && !session.totals.hands ? { session: null } : {}) });
-    }
+    // a session without a finished hand is not one yet: its table can still be changed
+    playStore.set({ error: (e as Error).message, dealing: false, ...(session && !session.totals.hands ? { session: null } : {}) });
   }
 }
 

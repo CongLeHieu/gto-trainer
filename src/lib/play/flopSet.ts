@@ -235,5 +235,17 @@ function decode(file: unknown, suits: SuitMap, bot: BotId): SolvedFlop {
   };
 }
 
+/** The flop tree at another stack behind: its all-ins, and the answers to them, are for the real one. Smaller bets never reach it. */
+export function fitStack(sol: PostflopSolution, from: number, to: number): PostflopSolution {
+  if (Math.abs(from - to) < 1e-6) return sol;
+  const at = (x: number) => (Math.abs(x - from) < 1e-3 ? to : x);
+  return {
+    ...sol,
+    nodes: sol.nodes.map((n) => (n && {
+      ...n, x: n.x.map(at) as [number, number], ...(n.type === 'decision' ? { actions: n.actions.map((a) => ({ ...a, to: at(a.to) })) } : {}),
+    } as PostflopNode)),
+  };
+}
+
 export const flopFileName = (spot: Pick<PlaySpot, 'id'>, pot: CalledPot, i: number): string => `${spot.id}-${pot === 'srp' ? 'srp' : '3bp'}-${String(i).padStart(2, '0')}`;
 

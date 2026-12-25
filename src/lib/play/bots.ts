@@ -10,7 +10,7 @@ import { fnv1a64 } from '../preflopGrid';
 import type { PreflopNodeKind } from '../preflopStudy';
 import { PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import type { StreetSkews } from '../postflop/skew';
-import { EXTRA_WEIGHT, PLAY_BB, playGame, PlaySpot } from './spots';
+import { bbSeat, EXTRA_WEIGHT, playGame, PlaySpot } from './spots';
 
 export type BotId = 'gto' | 'bluffer' | 'floater' | 'light3bet' | 'folder' | 'station';
 
@@ -89,7 +89,7 @@ const FLAW_NODES: Partial<Record<PreflopNodeKind, keyof NonNullable<Bot['pre']>>
 
 /** How often `bot` plays each action there with class `cls`; null: like the solver. */
 export function preflopPlay(res: PreflopOpenerResult, kind: PreflopNodeKind, bot: Bot, cls: number): number[] | null {
-  const node = FLAW_NODES[kind], k = node && bot.pre?.[node], s = node && res[node][PLAY_BB];
+  const node = FLAW_NODES[kind], k = node && bot.pre?.[node], s = node && res[node][res.n - 1];
   return k && s ? skewNode(s, k).map((f) => f[cls]) : null;
 }
 
@@ -107,10 +107,10 @@ const RESPONDER_NODES: PreflopSeatNode[] = ['vsJam', 'vsRaise', 'vs4bet', 'vs4be
  */
 export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: Solution, bot: Bot, botOpens: boolean): Solution {
   if (!bot.pre) return res;
-  const profile = resultProfile(res);
-  const put = (node: PreflopSeatNode, rows: ArrayLike<number>[]) => { profile[node] = profile[node].map((x, j) => (j === PLAY_BB ? rows : x)); };
+  const profile = resultProfile(res), bb = game.n - 1;
+  const put = (node: PreflopSeatNode, rows: ArrayLike<number>[]) => { profile[node] = profile[node].map((x, j) => (j === bb ? rows : x)); };
   for (const [node, k] of Object.entries(bot.pre) as ['vsRaise' | 'vs3bet' | 'vsResponderJam', PreflopSkew][]) {
-    const s = res[node][PLAY_BB];
+    const s = res[node][bb];
     if (s && (node !== 'vsRaise') === botOpens) put(node, skewNode(s, k));
   }
   const best = (s: PreflopNodeSolution) => {
@@ -124,7 +124,7 @@ export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: Solut
   for (let pass = 0; pass < 3; pass++) {
     if (!botOpens) profile.open = best(out.open);
     for (const node of botOpens ? RESPONDER_NODES : OPENER_NODES) {
-      const s = out[node][PLAY_BB];
+      const s = out[node][bb];
       if (s) put(node, best(s));
     }
     out = evaluate();
@@ -135,22 +135,30 @@ export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: Solut
 /** The 169-class weights a bot brings to a called pot, its preflop flaws included; null when it never plays the pot. */
 export function botRange(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot, bot: Bot, botOpens: boolean): { range: number[]; player: 0 | 1 } | null {
   const game = playGame(spot);
-  const s = preflopSpot(game, exploitPreflop(m, game, res, bot, botOpens), PLAY_BB, pot);
+  const s = preflopSpot(game, exploitPreflop(m, game, res, bot, botOpens), bbSeat(spot), pot);
   if (!s) return null;
-  const player = s.seats[0] === (botOpens ? spot.opener : PLAY_BB) ? 0 : 1;
+  const player = s.seats[0] === (botOpens ? spot.opener : bbSeat(spot)) ? 0 : 1;
   return { range: s.ranges[player], player };
 }
 
-/** What a flop of the pot is solved with: the solver's ranges plus the hands only a flawed bot brings; and those bots. */
-export function flopRanges(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot): { spot: PreflopSpot; bots: { bot: Bot; range: number[]; player: 0 | 1 }[] } | null {
-  const s = preflopSpot(playGame(spot), res, PLAY_BB, pot);
+/**
+ * What a flop of the pot is solved with: the solver's ranges plus the hands only a flawed bot brings, or that only come at one of the other
+ * stacks the flops are used for (`covers`: the solutions at `spot.covers`); and those bots.
+ */
+export function flopRanges(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot, covers: readonly Solution[] = []): { spot: PreflopSpot; bots: { bot: Bot; range: number[]; player: 0 | 1 }[] } | null {
+  const s = preflopSpot(playGame(spot), res, bbSeat(spot), pot);
   if (!s) return null;
-  const bots = BOTS.filter((b) => isFlawed(b) && botPlays(b, spot)).flatMap((bot) => [true, false].flatMap((opens) => {
+  const flawed = (at: PlaySpot, sol: Solution) => BOTS.filter((b) => isFlawed(b) && botPlays(b, spot)).flatMap((bot) => [true, false].flatMap((opens) => {
     // the light 3-bet caller only differs in the pot where it called one
     if (bot.opensOnly && (!opens || pot !== 'threeBetPot')) return [];
-    const r = botRange(m, spot, res, pot, bot, opens);
+    const r = botRange(m, at, sol, pot, bot, opens);
     return r ? [{ bot, ...r }] : [];
   }));
-  const ranges = s.ranges.map((range, p) => range.map((w, h) => (w > 0 ? w : bots.some((b) => b.player === p && b.range[h] > 0) ? EXTRA_WEIGHT : 0))) as PreflopSpot['ranges'];
+  const bots = flawed(spot, res);
+  const others = covers.flatMap((sol, i) => {
+    const at = { ...spot, stackBb: spot.covers![i] }, own = preflopSpot(playGame(at), sol, bbSeat(spot), pot);
+    return own ? [...own.ranges.map((range, player) => ({ range, player })), ...flawed(at, sol)] : [];
+  });
+  const ranges = s.ranges.map((range, p) => range.map((w, h) => (w > 0 ? w : [...bots, ...others].some((b) => b.player === p && b.range[h] > 0) ? EXTRA_WEIGHT : 0))) as PreflopSpot['ranges'];
   return { spot: { ...s, ranges }, bots };
 }

@@ -6,12 +6,16 @@ import { classesToCombos, PostflopConfig, StreetSizes } from '../postflop/postfl
 
 export interface PlaySpot {
   id: string;
-  /** Opener's seat (action order) at the 9-handed table; the opponent is always the BB (the only seat that calls a raise). */
+  /** Seats at the table: 9, or 2 (the mini-tournament, T-11d). */
+  players?: 2;
+  /** Opener's seat (action order); the opponent is always the BB (the only seat that calls a raise). */
   opener: number;
   stackBb: number;
   /** Called pots of the spot. Stacks stay below 60 bb: from there on the solution has small 4-bets it almost never plays. */
   pots: readonly CalledPot[];
   label: string;
+  /** Other stacks played with these flops: hands that only come there are in the solves too, with EXTRA_WEIGHT. */
+  covers?: readonly number[];
 }
 
 export const PLAY_SPOTS: readonly PlaySpot[] = [
@@ -21,13 +25,40 @@ export const PLAY_SPOTS: readonly PlaySpot[] = [
   { id: 'btn20', opener: 6, stackBb: 20, pots: ['srp'], label: 'BTN – BB, 20bb' },
 ];
 
+/**
+ * Heads-up depths with solved flops, deepest first (T-11d). Before the flop a match is solved at its real stack; the flop comes
+ * from the nearest of these depths (`huSpot`), the turn and river are solved live with the real stacks again.
+ */
+export const HU_SPOTS: readonly PlaySpot[] = [
+  { id: 'hu40', players: 2, opener: 0, stackBb: 40, pots: ['srp', 'threeBetPot'], label: 'SB – BB tay đôi, 40bb', covers: [38, 35] },
+  { id: 'hu30', players: 2, opener: 0, stackBb: 30, pots: ['srp', 'threeBetPot'], label: 'SB – BB tay đôi, 30bb', covers: [34.5, 31.5, 28, 25] },
+  { id: 'hu20', players: 2, opener: 0, stackBb: 20, pots: ['srp'], label: 'SB – BB tay đôi, 20bb', covers: [24.5, 23, 17.5] },
+  { id: 'hu15', players: 2, opener: 0, stackBb: 15, pots: ['srp'], label: 'SB – BB tay đôi, 15bb', covers: [17, 12.5] },
+];
+/** Below this stack a heads-up hand is push/fold: fold or all-in, call or fold. */
+export const HU_RAISE_BB = 12.5;
+
+/** The heads-up hand at a real stack `stackBb` (at most the deepest depth): solved flops of the nearest depth, by ratio. */
+export function huSpot(stackBb: number): PlaySpot {
+  if (stackBb < HU_RAISE_BB) return { id: 'hupf', players: 2, opener: 0, stackBb, pots: [], label: 'SB – BB tay đôi, push/fold' };
+  const far = (s: PlaySpot) => Math.abs(Math.log(s.stackBb / stackBb));
+  const near = HU_SPOTS.reduce((b, s) => (far(s) < far(b) ? s : b));
+  return { ...near, stackBb };
+}
+
+/** Every spot with flops to solve ahead (scripts/build-flops.ts). */
+export const FLOP_SPOTS: readonly PlaySpot[] = [...PLAY_SPOTS, ...HU_SPOTS];
+
 /** Where the player sits: in the opener's seat, in the BB (the bot opens), or either at random. */
 export type Seat = 'opener' | 'bb' | 'random';
 
-/** The seat of the BB, the responder of every spot. */
+/** The seat of the BB at the 9-handed table, and at the table of any spot: the responder. */
 export const PLAY_BB = 8;
+export const bbSeat = (s: Pick<PlaySpot, 'players'>): number => (s.players === 2 ? 1 : PLAY_BB);
 
-export const playGame = (s: Pick<PlaySpot, 'stackBb'>): PreflopGame => ({ n: 9, stackBb: s.stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2.2 });
+export const playGame = (s: Pick<PlaySpot, 'stackBb' | 'players' | 'pots'>): PreflopGame => ({
+  n: s.players ?? 9, stackBb: s.stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2.2, ...(s.pots.length ? {} : { allowRaise: false }),
+});
 
 /** Solved flops per called pot. */
 export const FLOPS_PER_POT = 30;

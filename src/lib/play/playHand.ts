@@ -10,15 +10,15 @@ import { actionLabels, scorePreflop } from '../drillPreflop';
 import { evaluate } from '../evaluator';
 import { classOf } from '../hands';
 import { fmtBb } from '../format';
-import { CalledPot, PreflopGame, preflopSizes } from '../preflop';
+import { CalledPot, inPosition, PreflopGame, preflopSizes } from '../preflop';
 import { PreflopNode, PreflopNodeKind, preflopReport } from '../preflopStudy';
 import type { PreflopSolution } from '../preflopService';
 import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopNode, PostflopSolution, Street, STREETS } from '../postflop/postflop';
-import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
+import { MIN_RANGE_WEIGHT, preflopSpot } from '../postflop/preflopSpot';
 import { PlayerSkew, skewStrategy } from '../postflop/skew';
 import { Bot, BOTS, GTO_BOT, isFlawed, preflopPlay, Solution } from './bots';
-import { decodeFlop, flopCards, lossOf, SUIT_MAPS } from './flopSet';
-import { EXTRA_WEIGHT, FLOPS_PER_POT, LIVE_LIMITS, liveConfig, PLAY_BB, playGame, PlaySpot } from './spots';
+import { decodeFlop, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
+import { bbSeat, FLOPS_PER_POT, LIVE_LIMITS, liveConfig, playGame, PlaySpot } from './spots';
 
 export type Who = 'hero' | 'bot';
 export type PlayStreet = 'preflop' | Street;
@@ -130,8 +130,6 @@ export const MAX_ROUGH = 1;
 export const MIN_BOT_FREQ = 0.02;
 /** An action the solver's whole range takes less often than this tells nothing about the hand: the range is kept as it was. */
 const UNREAD_SHARE = 0.001;
-/** Up to this weight a hand of a shipped flop is one that only a flawed bot brings (between EXTRA_WEIGHT and MIN_RANGE_WEIGHT). */
-const FLOP_FLOOR = 1.5 * EXTRA_WEIGHT;
 /** Weight (of a range's top weight) under which a combo is left out of a live solve; the two real hands stay in with it. */
 const LIVE_FLOOR = 0.002;
 
@@ -211,8 +209,8 @@ type Phase = {
   /** The ranges as the solver plays them, and the bot's as it plays (the same for the GTO bot). */
   reach: [Float64Array, Float64Array];
   played: Float64Array;
-  /** Weight up to which a hand is in the solve without being in the solver's range. */
-  floor: number;
+  /** Whether the solver's range at the start of the street holds the hand (others are in the solve with next to no weight). */
+  known: [boolean[], boolean[]];
   loss: Losses;
   exploit: Losses;
 };
@@ -220,30 +218,34 @@ type Phase = {
 /** Plays one hand to the end. `heroOpens`: the player sits in the opener's seat, else in the BB. Same seed and choices, same cards. */
 export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number, deps: PlayDeps, opponent: Bot = GTO_BOT): Promise<PlayView> {
   const rand = rng(seed);
-  const game = playGame(spot), k = spot.opener;
+  const game = playGame(spot), k = spot.opener, bbs = bbSeat(spot);
+  /** Heads-up every deal is played: a fold of the SB is part of the match. At the full table it would end the hand before the player acts. */
+  const allDeals = spot.players === 2;
   const res = await deps.preflop(game, k);
   const flawed = isFlawed(opponent);
   /** The bot's nodes: as it plays; the player's: what each action is worth against it. */
   const real = opponent.pre ? await deps.exploit(game, k, opponent, !heroOpens) : res;
-  const seatOf = (w: Who) => ((w === 'hero') === heroOpens ? k : PLAY_BB);
+  const seatOf = (w: Who) => ((w === 'hero') === heroOpens ? k : bbs);
   const live = preflopSizes(game, k).allIn;
-  const pots = new Map(spot.pots.map((p) => [p, preflopSpot(game, res, PLAY_BB, p)]));
-  const realPots = opponent.pre ? new Map(spot.pots.map((p) => [p, preflopSpot(game, real, PLAY_BB, p)])) : pots;
-  const srp = pots.get('srp')!;
+  const pots = new Map(spot.pots.map((p) => [p, preflopSpot(game, res, bbs, p)]));
+  const realPots = opponent.pre ? new Map(spot.pots.map((p) => [p, preflopSpot(game, real, bbs, p)])) : pots;
+  const srp = pots.get('srp');
   /** How often the opener plays class `cls` as a raise the postflop solution knows, or all-in. */
-  const opens = (cls: number) => res.open.actions.reduce((s, a, i) => s + (a === 'fold' || (a === 'raise' && !(srp.ranges[srp.seats.indexOf(k)][cls] > 0)) ? 0 : res.open.freq[i][cls]), 0);
-  const { cards, deck } = deal(heroOpens ? null : opens, rand);
+  const opens = (cls: number) => res.open.actions.reduce((s, a, i) => s + (a === 'fold' || (a === 'raise' && !(srp && srp.ranges[srp.seats.indexOf(k)][cls] > 0)) ? 0 : res.open.freq[i][cls]), 0);
+  const { cards, deck } = deal(heroOpens || allDeals ? null : opens, rand);
   const pick2 = (w: Who) => cards[seatOf(w) === k ? 0 : 1];
-  const blind = (seat: number) => (seat === PLAY_BB ? 1 : seat === PLAY_BB - 1 ? 0.5 : 0);
+  const blind = (seat: number) => (seat === bbs ? 1 : seat === bbs - 1 ? 0.5 : 0);
 
   let v: PlayView = {
     seed, spot, opponent, hero: { seat: seatOf('hero'), cards: pick2('hero') }, bot: { seat: seatOf('bot'), cards: pick2('bot') },
-    heroOop: seatOf('hero') === srp.seats[0], street: 'preflop', board: [], pot: 0,
+    heroOop: inPosition(game.n, k, bbs) === heroOpens, street: 'preflop', board: [], pot: 0,
     bet: { hero: blind(seatOf('hero')), bot: blind(seatOf('bot')) }, stack: { hero: 0, bot: 0 }, log: [], status: 'think', ask: null, result: null,
   };
   /** Chips in the middle that are not bets of the current street. */
-  let dead = 1 + (k === PLAY_BB - 1 ? 0 : 0.5);
+  let dead = 1 + (k === bbs - 1 ? 0 : 0.5);
   const start = { hero: live[seatOf('hero')], bot: live[seatOf('bot')] };
+  // heads-up both have what the shorter one can put in; at the full table the opener keeps the ante the BB has paid
+  if (allDeals) start.hero = start.bot = Math.min(start.hero, start.bot);
   /** Chips each has put in, ante left out. */
   const paid: Record<Who, number> = { ...v.bet };
   const show = (over: Partial<PlayView> = {}) => {
@@ -267,8 +269,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const finish = (end: 'fold' | 'showdown', winner: Who | null): PlayView => {
     // an uncalled part of a bet goes back first
     const matched = Math.min(paid.hero, paid.bot);
-    const anteOf = (w: Who) => (seatOf(w) === PLAY_BB ? 1 : 0);
-    const lostBlind = k === PLAY_BB - 1 ? 0 : 0.5;
+    const anteOf = (w: Who) => (seatOf(w) === bbs ? 1 : 0);
+    const lostBlind = k === bbs - 1 ? 0 : 0.5;
     const pot = 2 * matched + 1 + lostBlind;
     const net = (winner === 'hero' ? pot : winner === null ? pot / 2 : 0) - matched - anteOf('hero');
     const excess = Math.max(paid.hero, paid.bot) - matched;
@@ -295,19 +297,19 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const whoIs = (seat: number): Who => (seat === seatOf('hero') ? 'hero' : 'bot');
   const preflopStep = async (kind: PreflopNodeKind): Promise<ActionKind> => {
     const opener = kind === 'rfi' || kind === 'vs3bet' || kind === 'vs3betJam';
-    const node: PreflopNode = opener ? { kind, hero: k, opener: k, responder: PLAY_BB } : { kind, hero: PLAY_BB, opener: k };
+    const node: PreflopNode = opener ? { kind, hero: k, opener: k, responder: bbs } : { kind, hero: bbs, opener: k };
     const who = whoIs(node.hero), cls = classOf(...v[who].cards);
     const r = preflopReport(res, node);
-    const labels = actionLabels(r);
+    const labels = actionLabels(r), chips = (x: number) => fmtBb(allDeals ? Math.round(10 * x) / 10 : x); // heads-up stacks are any number of bb
     const cap = Math.min(start.hero, start.bot);
     const to = r.actions.map((a, i) => (a === 'fold' ? v.bet[who] : a === 'call' ? Math.min(v.bet[other(who)], start[who]) : a === 'allin' ? start[who] : r.sizes[i]));
-    const options = r.actions.map((a, i): PlayOption => ({ label: a === 'call' ? `Call ${fmtBb(Math.min(to[i], cap) - v.bet[who])}bb` : labels[i], kind: a, adds: to[i] - v.bet[who] }));
+    const options = r.actions.map((a, i): PlayOption => ({ label: a === 'call' ? `Call ${chips(Math.min(to[i], cap) - v.bet[who])}bb` : a === 'allin' && allDeals ? `All-in ${chips(to[i])}bb` : labels[i], kind: a, adds: to[i] - v.bet[who] }));
     const freq = r.freq.map((f) => f[cls]);
     const versus = opponent.pre ? preflopReport(real, node) : r;
     // the hand must still be in the range the postflop solution was made for
     const stays = (i: number) => {
       const a = r.actions[i];
-      if (a === 'fold' && kind === 'rfi') return false; // only hands the bot opens are dealt
+      if (a === 'fold' && kind === 'rfi') return allDeals; // else only hands the bot opens are dealt
       const pot = a === 'raise' ? (kind === 'rfi' ? 'srp' : 'threeBetPot') : a === 'call' ? (kind === 'vsRaise' ? 'srp' : kind === 'vs3bet' ? 'threeBetPot' : null) : null;
       if (!pot) return true;
       const s = realPots.get(pot);
@@ -341,7 +343,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     return r.actions[chosen];
   };
   show();
-  const openerWho = whoIs(k), bb = whoIs(PLAY_BB);
+  const openerWho = whoIs(k), bb = whoIs(bbs);
   let called: CalledPot | null = null;
   const open = await preflopStep('rfi');
   if (open === 'fold') return finish('fold', bb);
@@ -358,7 +360,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   }
 
   // ---- flop, turn, river
-  const pre: PreflopSpot = pots.get(called)!;
+  const pre = pots.get(called)!, realPre = realPots.get(called)!;
   const seat = (p: 0 | 1): Who => whoIs(pre.seats[p]);
   const botSeat: 0 | 1 = seat(0) === 'bot' ? 0 : 1;
   const skew = { player: botSeat, skew: opponent.post };
@@ -372,12 +374,16 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const solved = decodeFlop(file, suits, opponent.id);
   for (const c of solved.flop) deck.splice(deck.indexOf(c), 1);
   show({ street: 'flop', board: solved.flop.slice().sort((a, b) => b - a) });
+  // a heads-up match has any stack, the flop file the nearest solved one: the ranges and the all-ins are those of this hand
+  const flopSol = fitStack(solved.sol, solved.stack, pre.stack);
+  const rangeOn = (s: typeof pre, p: 0 | 1) => Float64Array.from(flopSol.hands[p], (h) => s.ranges[p][classOf(...h.cards)]);
+  const knownOf = (reach: Phase['reach'], floor: number) => reach.map((r) => Array.from(r, (w) => w > floor)) as Phase['known'];
+  const reach: Phase['reach'] = [rangeOn(pre, 0), rangeOn(pre, 1)];
   let phase: Phase = {
-    sol: solved.sol,
-    // the hands that only a flawed bot brings are not part of the solver's ranges
-    reach: [0, 1].map((p) => Float64Array.from(solved.sol.hands[p], (h) => (h.weight > FLOP_FLOOR ? h.weight : 0))) as Phase['reach'],
-    played: Float64Array.from(solved.sol.hands[botSeat], (h) => realPots.get(called)!.ranges[botSeat][classOf(...h.cards)]),
-    floor: FLOP_FLOOR,
+    sol: flopSol,
+    reach,
+    played: rangeOn(realPre, botSeat),
+    known: knownOf(reach, 0),
     loss: async (node) => solved.loss.get(node) ?? null,
     // a pot this bot plays like the solver has no losses of its own
     exploit: async (node) => (solved.exploit.size ? solved.exploit : solved.loss).get(node) ?? null,
@@ -405,11 +411,12 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
       return lossOf(await next.actionEv(node, villain, s), next.sol.hands[n.player].length);
     };
     const was = new Map(sol.hands[botSeat].map(({ cards: [a, b] }, h) => [comboIndex(a, b), played[h]]));
+    const weights = [0, 1].map((p) => Float64Array.from(next.sol.hands[p], (h) => h.weight)) as Phase['reach'];
     phase = {
       sol: next.sol,
-      reach: [0, 1].map((p) => Float64Array.from(next.sol.hands[p], (h) => h.weight)) as Phase['reach'],
+      reach: weights,
       played: Float64Array.from(next.sol.hands[botSeat], (h) => (flawed ? was.get(comboIndex(...h.cards)) ?? 0 : h.weight)),
-      floor: LIVE_FLOOR,
+      known: knownOf(weights, LIVE_FLOOR),
       loss: losses(),
       exploit: losses(skew),
     };
@@ -435,7 +442,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
       const kinds = n.actions.map((a) => a.kind);
       let i = 0;
       if (n.actions.length > 1) {
-        const inRange = h >= 0 && sol.hands[p][h].weight > ph.floor;
+        const inRange = h >= 0 && ph.known[p][h];
         const freq = h >= 0 ? n.actions.map((_, a) => n.strategy[a * nh + h]) : null;
         const pot = v.pot, opponent = ph.reach[1 - p];
         const thin = share[1 - p] < THIN_SHARE;
