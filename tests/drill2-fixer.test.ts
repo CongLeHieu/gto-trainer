@@ -53,6 +53,26 @@ describe('R-1: fgsTable stops every loop after a cancel seen once', () => {
   }, 120_000);
 });
 
+describe('B-68: a cancel while the helpers still work on the games of a cancelled solve', () => {
+  it('is seen before the helpers have answered the setup', async () => {
+    const { m } = await import('./helpers');
+    const g = { stacks: [3, 8, 14, 6, 20, 9], ante: { type: 'bb' as const, amount: 1 }, mode: 'icm' as const, payouts: [0.4, 0.25, 0.15, 0.1, 0.06, 0.04], field: [], fgs: 1 };
+    class BusyHelper { onmessage = null; onerror = null; onmessageerror = null; postMessage() {} terminate() {} }
+    const G = globalThis as unknown as { Worker?: unknown };
+    const prev = G.Worker;
+    G.Worker = BusyHelper;
+    try {
+      vi.resetModules();
+      const { fgsTable } = await import('../src/lib/fgsPool');
+      let cancelled = false;
+      setTimeout(() => { cancelled = true; }, 20);
+      await expect(fgsTable(m, g, { cores: 8, isCancelled: () => cancelled })).rejects.toMatchObject({ name: 'CancelledError' });
+    } finally {
+      G.Worker = prev;
+    }
+  }, 5000);
+});
+
 describe('R-2: cancel of a queued request behind a long, non-cancelled one', () => {
   afterEach(() => { vi.useRealTimers(); });
 

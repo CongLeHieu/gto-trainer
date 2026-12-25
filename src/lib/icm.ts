@@ -150,13 +150,20 @@ function scaleFor(values: number[]): number {
   return 2 ** -Math.max(-1000, Math.min(1000, Math.ceil(Math.log2(max))));
 }
 
+/** Paid places (trailing zeros dropped) of one payout list by the number of places in play; non-empty = the list is valid. */
+type PaidPlaces = Map<number, Float64Array>;
+
+/** For icmFinalEquity, called thousands of times per solve with the game's payouts, which nobody changes. */
+const paidPlaces = new WeakMap<readonly number[], PaidPlaces>();
+
 /**
  * Validates (throws an Error with Vietnamese messages), applies the table-size rule — at most EXACT_MAX_PLAYERS table
  * players with a field or for bubble factors (`pairwise`) — and sets the problem up. Returns the scaled table stacks
  * (all chips in play together ≈ 1).
  */
-function prepare(stacks: number[], payouts: number[], others: Field | undefined, opts: IcmOptions, pairwise: boolean): [number[], Problem] {
-  const e = icmInputErrors(stacks, payouts, others);
+function prepare(stacks: number[], payouts: number[], others: Field | undefined, opts: IcmOptions, pairwise: boolean, paid?: PaidPlaces): [number[], Problem] {
+  // Payouts already checked with this cache are not read again (a 100k field pays > 10,000 places).
+  const e = icmInputErrors(stacks, paid?.size ? [1] : payouts, others);
   if (opts.samples !== undefined && !(isInt(opts.samples) && opts.samples >= 1 && opts.samples <= MAX_SAMPLES)) {
     e.push(`Số mẫu Monte Carlo phải là số nguyên từ 1 đến ${MAX_SAMPLES.toLocaleString('vi-VN')}`);
   }
@@ -171,10 +178,16 @@ function prepare(stacks: number[], payouts: number[], others: Field | undefined,
   const total = stacks.reduce((a, x) => a + x * s1, 0) + raw.reduce((a, g) => a + g.n * (g.s * s1), 0);
   const s2 = scaleFor([total]);
   const groups = raw.map((g) => ({ n: g.n, s: g.s * s1 * s2 }));
-  let k = Math.min(stacks.length + m, payouts.length);
-  while (k > 0 && !(payouts[k - 1] > 0)) k--;
+  const places = Math.min(stacks.length + m, payouts.length);
+  let pay = paid?.get(places);
+  if (!pay) {
+    let k = places;
+    while (k > 0 && !(payouts[k - 1] > 0)) k--;
+    pay = Float64Array.from(payouts.slice(0, k));
+    paid?.set(places, pay);
+  }
   const P: Problem = {
-    pay: Float64Array.from(payouts.slice(0, k)), groups, m, fieldChips: groups.reduce((a, g) => a + g.n * g.s, 0), memo: new Map(),
+    pay, groups, m, fieldChips: groups.reduce((a, g) => a + g.n * g.s, 0), memo: new Map(),
   };
   return [stacks.map((s) => s * s1 * s2), P];
 }
@@ -192,7 +205,7 @@ const GRIDS_KEPT = 4;
 
 const sameGrid = (g: FieldGrid, groups: RaceGroup[], pay: Float64Array, cols: number): boolean =>
   g.cols === cols && g.pay.length === pay.length && g.groups.length === groups.length
-  && g.groups.every((x, i) => x.n === groups[i].n && x.s === groups[i].s) && g.pay.every((x, i) => x === pay[i]);
+  && g.groups.every((x, i) => x.n === groups[i].n && x.s === groups[i].s) && (g.pay === pay || g.pay.every((x, i) => x === pay[i]));
 
 /** The quadrature grid of the problem's field for tables of up to 9 (or EXACT_MAX_PLAYERS, or `seats`) players. */
 function gridOf(P: Problem, seats: number): FieldGrid {
@@ -312,7 +325,7 @@ export function icm(stacks: number[], payouts: number[], others?: Field, opts: I
 
 /**
  * ICM equity of the table's final stacks after a hand (busted = 0), without the field's equities: what the push/fold
- * solver's payoffs need. Busted players split the payouts of the places they take.
+ * solver's payoffs need (`payouts` must not be changed in place between calls). Busted players split the payouts of the places they take.
  */
 export function icmFinalEquity(final: readonly number[], payouts: readonly number[], field?: Field): number[] {
   const alive = final.filter((x) => x > 0);
@@ -322,7 +335,9 @@ export function icmFinalEquity(final: readonly number[], payouts: readonly numbe
   share /= Math.max(1, final.length - alive.length);
   let eq: ArrayLike<number> = [payouts[0] ?? 0]; // the only player left
   if (alive.length + others >= 2) {
-    const [s, P] = prepare(alive, payouts as number[], field, {}, false);
+    let paid = paidPlaces.get(payouts);
+    if (!paid) paidPlaces.set(payouts, (paid = new Map()));
+    const [s, P] = prepare(alive, payouts as number[], field, {}, false, paid);
     eq = tableEquity(s, P);
   }
   let next = 0;

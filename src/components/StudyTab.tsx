@@ -5,7 +5,8 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { LazySlot } from './ErrorBoundary';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
-import { FgsSelect, fgsNote } from './FgsSelect';
+import { SolveProgress } from './SolveProgress';
+import { FGS_LIMITS, FgsSelect, fgsNote } from './FgsSelect';
 import type { PushFoldLink } from './PreflopStudy';
 import { ActionLegend, GridHint, HandCell, HandGrid } from './HandGrid';
 import { actionColor, RangeGrid } from './RangeGrid';
@@ -99,7 +100,8 @@ function PushFoldStudy() {
   const solve = () => {
     if (sp.errors.length) return;
     const meta = { key, labels: sp.labels, compare: sp.compare, pool: poolInBuyIns(settings), bountyBb: bountyValue, perSeat: sp.choice.stackSource === 'settings' };
-    solver.solve(key, { kind: 'study', games: sp.games.map((g) => g.game), node: sp.node }, (reports) => ({ ...meta, reports }));
+    solver.solve(key, { kind: 'study', games: sp.games.map((g) => g.game), node: sp.node }, (reports) => ({ ...meta, reports }),
+      sp.games.filter((g) => g.game.fgs).map((g) => gameKey(g.game)).join());
   };
 
   // Study browser: the spot is solved as soon as it changes (debounced only for the stack slider, F-4). Results come from
@@ -120,7 +122,7 @@ function PushFoldStudy() {
         <div className="row">
           {running ? (
             <>
-              <span className="muted small" role="status">Đang giải… {progress ? `${Math.floor((100 * progress[0]) / progress[1])}%` : ''}</span>
+              <SolveProgress progress={progress} />
               <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (solved?.key !== key || cancelledKey === key) && !sp.errors.length && <button className="primary" onClick={solve}>Giải</button>}
@@ -134,7 +136,7 @@ function PushFoldStudy() {
         <ul className="muted small">
           <li>Mô hình push/fold: chỉ shove hoặc fold, tối đa một người call (như tab Push/Fold). Hợp lý khi stack ≤ 20bb; sâu hơn thì min-raise / limp tốt hơn.</li>
           <li>EV: chipEV = stack sau ván (hiển thị lời / lỗ so với stack trước ván, bb). ICM = $EV <Term id="malmuth-harville">Malmuth–Harville</Term>, % prize pool và số buy-in (giải PKO: phần prize pool không gồm bounty); chênh lệch EV còn quy ra “≈ bb”: theo giá trị chip trung bình ở bàn (chip TB bàn) và theo giá trị biên của chip hero (chip hero — với stack lớn, mỗi chip của hero thường đáng ít hơn chip trung bình).</li>
-          <li>ICM + <Term id="fgs">FGS</Term>: giá trị của mỗi kết quả là $EV sau khi bàn này chơi thêm 1–3 ván push/fold nữa (button xoay, mọi người chơi theo Nash), rồi mới tính ICM. Blind không tăng, các bàn khác đứng yên, không ai bị chuyển bàn. Bubble factor vẫn là của ICM thường.</li>
+          <li>ICM + <Term id="fgs">FGS</Term>: giá trị của mỗi kết quả là $EV sau khi bàn này chơi thêm vài ván push/fold nữa ({FGS_LIMITS}; button xoay, bỏ qua luật button chết, mọi người chơi theo Nash, cũng tối đa một người call), rồi mới tính ICM. Blind không tăng, không ai bị chuyển bàn, các bàn khác đứng yên: gần bubble nhiều bàn, stack ngắn fold thật ra tốt hơn một chút so với mô hình vì bàn khác cũng loại người. Exploitability chỉ đo ván này, không gồm sai số của các ván sau (EV lệch tới khoảng 0.01bb). Bubble factor vẫn là của ICM thường.</li>
           <li>Lời giải đạt exploitability ≤ {STUDY_SOLVE.target}bb mỗi vị trí mở (chặt như bảng Nash). Ô có |EV − EV fold| &lt; {EV_TIE_BB}bb được tô sọc “≈ hoà EV”: hai hành động gần như bằng EV, tần suất hỗn hợp ở đó không có ý nghĩa thực tế; các ô khác hiển thị hành động thuần theo dấu của chênh lệch EV.</li>
           {sp.bountyEvent && <li>Bounty: chỉ tính khi có stack từng ghế (ai <Term id="cover">cover</Term> ai). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ — ước lượng; nhập bounty từng ghế trong Thiết lập giải để chính xác hơn.</li>}
           <li>Equity: all-in equity từ ma trận 169×169 (có card removal giữa hai người, hoà tính một nửa). Khi open shove: equity khi bị call, theo xác suất từng người phía sau call.</li>
@@ -144,6 +146,9 @@ function PushFoldStudy() {
     </div>
   );
 }
+
+/** Up to this stack the coming big blind decides much: FGS that does not reach it is warned about (QA B-68 P-1). */
+const FGS_WARN_BB = 6;
 
 /** The spot selectors: node, positions, stacks, EV model, bounty and comparison. Render from the effective choice (sp). */
 function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: StudyGames }) {
@@ -167,6 +172,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
   const units = sp.games[0].game.bounty?.units;
   const ratio = units ? bountyRatio(settings, units, effectiveStack(stacks, node)) : null;
   const icm = sp.games.some((g) => g.game.mode === 'icm');
+  const fgs = Math.max(...sp.games.map((g) => g.game.fgs ?? 0));
   // B-20: a satellite where everyone left has a seat: ICM (and the chipEV ↔ ICM comparison) is meaningless.
   const seated = seatedNote(settings);
   const compares: [StudyCompare, string][] = [['none', 'Một lời giải'], ['icm', 'So sánh chipEV ↔ ICM'], ['fgs', 'So sánh ICM ↔ FGS'], ...(sp.bountyEvent ? [['bounty', 'So sánh có ↔ không bounty'] as [StudyCompare, string]] : [])];
@@ -220,10 +226,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
             <option value="icm" disabled={!!seated} title={seated || undefined}>ICM ($EV theo bảng thưởng)</option>
           </select>
         </label>
-        {icm && <FgsSelect n={n} value={sp.compare === 'fgs' ? sp.games[1].game.fgs ?? 1 : c.fgs ?? 0} onChange={(fgs) => {
-          update({ fgs });
-          if (!fgs && sp.compare === 'fgs') store.set({ compare: 'none', choice: editChoice(settings, store.get().choice, { mode: 'icm' }) });
-        }} />}
+        {icm && <FgsSelect n={n} value={fgs} comparing={sp.compare === 'fgs'} onChange={(x) => update({ fgs: x })} />}
         {sp.bountyEvent && (
           <label title={uniform ? PKO_SEATS_TITLE : undefined}>
             <input type="checkbox" checked={sp.compare === 'bounty' || c.pko} disabled={uniform || sp.compare === 'bounty'} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}
@@ -231,7 +234,10 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
         )}
         {ratio && <span className="muted small st-bounty">{bountyRatioText(ratio, 'stack hiệu dụng')}</span>}
       </div>
-      {sp.games.some((g) => g.game.fgs) && <p className="muted small">{fgsNote(n)}</p>}
+      {icm && !seated && <p className="muted small">{fgsNote(n, fgs)}</p>}
+      {fgs > 0 && node.action === 'open' && node.hero >= fgs && stacks[node.hero] <= FGS_WARN_BB && (
+        <p className="warn small">{labels[node.hero]} chỉ trả big blind sau {node.hero + 1} ván, ngoài tầm {fgs} ván đang tính: range stack ngắn ở đây có thể chặt hơn thực tế.</p>
+      )}
       {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack hiệu dụng')}</p>}
       <div className="row" role="group" aria-label="So sánh">
         {compares.map(([x, l]) => (
@@ -305,7 +311,8 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
         </div>
       )}
       </div>
-      {compare === 'icm' && <IcmExplain a={reports[0]} b={reports[1]} />}
+      {compare === 'icm' && <IcmExplain a={reports[0]} b={reports[1]} name={names[1]} />}
+      {compare === 'fgs' && diff && <FgsExplain a={reports[0]} b={reports[1]} changed={diff.onlyA.length + diff.onlyB.length} />}
       {compare === 'bounty' && <BountyExplain r={reports[0]} bountyBb={solved.bountyBb} />}
       {reports.length > 1 && (
         <div className="two-col">
@@ -495,7 +502,30 @@ const Villain = memo(function Villain({ r }: { r: Report }) {
   );
 });
 
-function IcmExplain({ a, b }: { a: Report; b: Report }) {
+function FgsExplain({ a, b, changed }: { a: Report; b: Report; changed: number }) {
+  // How much the next hands move the decision itself: mean change of EV(action) − EV(fold) over every hand dealt.
+  const d = HAND_CLASSES.reduce((s, h, i) => s + (h.combos.length / 1326) * (b.diffBb[i] - a.diffBb[i]), 0);
+  const act = actionWord(b);
+  const hero = b.labels[b.node.hero];
+  return (
+    <div className="st-explain">
+      <h3>Vì sao FGS khác ICM</h3>
+      {!a.rare && !b.rare && Number.isFinite(d) && (
+        <p className="small">
+          {Math.abs(d) < 0.01
+            ? <>Các ván sau gần như không làm đổi so sánh giữa {act} và fold của {hero}.</>
+            : <>Tính cả ván sau, {act} của {hero} {d > 0 ? 'được lợi' : 'thiệt'} thêm trung bình <b>{Math.abs(d).toFixed(2)}bb</b> (bb tương đương) so với fold.</>}
+          {' '}{changed === 0 ? 'Không tay nào đổi hành động: mức này quá nhỏ để đổi quyết định.' : `${changed} tay đổi hành động.`}
+        </p>
+      )}
+      <p className="small muted">
+        FGS khác ICM nhiều nhất khi stack rất ngắn (khoảng 2–5bb) và sắp tới lượt big blind: fold xong vẫn phải trả blind, nên shove sớm có lợi hơn. Ghế vừa qua blind được xem người khác trả trước, nên có thể chờ.
+      </p>
+    </div>
+  );
+}
+
+function IcmExplain({ a, b, name }: { a: Report; b: Report; name: string }) {
   // Primary lesson (P-3): the equity this call needs, chipEV vs ICM (pot odds with dead money vs $ values).
   const be = !a.rare && !b.rare && Number.isFinite(a.breakEven) && Number.isFinite(b.breakEven);
   const r = b;
@@ -504,7 +534,7 @@ function IcmExplain({ a, b }: { a: Report; b: Report }) {
       <h3>Vì sao ICM khác chipEV</h3>
       {be && (
         <p className="small">
-          Equity cần để {r.labels[r.node.hero]} call vs range {r.labels[r.node.opener]}: chipEV <b>{pct(a.breakEven, 1)}</b> → ICM <b>{pct(b.breakEven, 1)}</b>
+          Equity cần để {r.labels[r.node.hero]} call vs range {r.labels[r.node.opener]}: chipEV <b>{pct(a.breakEven, 1)}</b> → {name} <b>{pct(b.breakEven, 1)}</b>
           {' '}({b.breakEven >= a.breakEven ? '+' : '−'}{(Math.abs(b.breakEven - a.breakEven) * 100).toFixed(1)} điểm %). So sánh với equity của từng tay trong bảng chi tiết.
         </p>
       )}

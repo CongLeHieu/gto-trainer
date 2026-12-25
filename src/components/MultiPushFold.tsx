@@ -3,7 +3,8 @@ import { RangeGrid } from './RangeGrid';
 import { useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
 import { fmtBb } from './display';
-import { FgsSelect, fgsNote } from './FgsSelect';
+import { SolveProgress } from './SolveProgress';
+import { FGS_LIMITS, FgsSelect, fgsNote } from './FgsSelect';
 import { GridPlaceholder } from './GridPlaceholder';
 import { computeLatest } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
@@ -80,7 +81,7 @@ export function MultiPushFold() {
     <p className="muted small">
       ICM: còn {settings.playersLeft.toLocaleString('vi-VN')} người, {settings.payouts.length.toLocaleString('vi-VN')} giải trả thưởng;
       {' '}{sg.others > 0 ? `${sg.others.toLocaleString('vi-VN')} người ngoài bàn (stack TB ${fmtBb(settings.avgStackBb)}bb, mô hình ${sg.fieldGroups} nhóm stack)` : 'không còn ai ngoài bàn'}.
-      {sg.game.fgs ? ` ${fgsNote(n)}` : ''}
+      {` ${fgsNote(n, sg.game.fgs ?? 0)}`}
     </p>
   );
 
@@ -121,7 +122,7 @@ export function MultiPushFold() {
           <button className="primary" disabled={busy || sg.errors.length > 0} onClick={solve}>{busy ? 'Đang giải…' : 'Giải'}</button>
           {busy && (
             <>
-              <span className="muted small" role="status">{progress ? `${Math.floor((100 * progress[0]) / progress[1])}%` : 'Đang chuẩn bị…'}</span>
+              <SolveProgress progress={progress} />
               <button onClick={abort}>Huỷ</button>
             </>
           )}
@@ -135,7 +136,7 @@ export function MultiPushFold() {
         {sg.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
       </div>
-      {solved ? <Results solved={solved} stale={solved.key !== key} opener={opener} caller={caller} /> : <GridPlaceholder />}
+      {solved ? <Results solved={solved} stale={solved.key !== key} busy={busy} opener={opener} caller={caller} /> : <GridPlaceholder />}
       <Assumptions />
     </div>
   );
@@ -144,12 +145,13 @@ export function MultiPushFold() {
 interface ResultsProps {
   solved: Solved;
   stale: boolean;
+  busy: boolean;
   opener: number;
   caller: number;
 }
 
 /** Memoised: only re-renders for a new result, the stale flag or the selected seats (not while a solve reports progress). */
-const Results = memo(function Results({ solved, stale, opener, caller }: ResultsProps) {
+const Results = memo(function Results({ solved, stale, busy, opener, caller }: ResultsProps) {
   const { res, sg, choice } = solved;
   const n = res.n;
   // The stored seats may come from a bigger table: clamped here only.
@@ -165,7 +167,7 @@ const Results = memo(function Results({ solved, stale, opener, caller }: Results
   const forced = (o: number, c: number) => !!res.forced?.[o]?.[c];
   return (
     <div className="panel pf-results">
-      {stale && <p className="warn small">Thiết lập đã thay đổi — kết quả dưới đây là của lần giải trước. Bấm "Giải" để giải lại.</p>}
+      {stale && <p className="warn small">Thiết lập đã thay đổi — kết quả dưới đây là của lần giải trước. {busy ? 'Đang giải thiết lập mới…' : 'Bấm "Giải" để giải lại.'}</p>}
       <p className="small pf-summary">
         {res.mode === 'icm' ? 'ICM' : 'chipEV'}{sg.game.fgs ? ` + FGS ${sg.game.fgs} ván` : ''}{sg.game.bounty ? ' + bounty' : ''}, {n} người, 1 người call (đơn giản hoá)
         {choice.stackSource === 'uniform' ? `, mỗi người ${fmtBb(choice.uniformBb)}bb` : ', stack theo thiết lập giải'}.
@@ -231,7 +233,7 @@ function Assumptions() {
         <li>Chỉ có shove hoặc fold (không min-raise, không limp). Tối đa MỘT người call: người call đầu tiên kết thúc hành động, những người sau fold. Thực tế có overcall / isolate, nên range call ở đây hơi rộng và shove vào nhiều người hơi rộng.</li>
         <li>Equity all-in lấy từ ma trận 169×169 tính trước (Monte Carlo), có card removal giữa người shove và người call (cả khi tính EV call lẫn EV fold); bỏ qua card removal của những người đã fold. Hoà (chia pot) là một kết quả riêng: không ai bị loại, không ai nhận bounty.</li>
         <li>SB 0.5bb, BB 1bb; ante (BB ante do BB trả, hoặc ante cổ điển mỗi người) là tiền chết trong pot. Stack khác nhau: chỉ tranh phần stack hiệu dụng, phần dư (kể cả phần blind lớn hơn stack hiệu dụng) trả lại. Người đã all-in bằng blind (hoặc blind đã đủ cho stack người shove) không có lựa chọn: bắt buộc call.</li>
-        <li>chipEV: tối đa hoá số chip. ICM: <Term id="malmuth-harville">Malmuth–Harville</Term> trên stack sau ván (gồm cả người ngoài bàn theo phân bố stack “thực tế” quanh stack TB của thiết lập giải); chọn <Term id="fgs">FGS</Term> thì bàn này chơi thêm 1–3 ván push/fold rồi mới tính ICM (blind không tăng, các bàn khác đứng yên). Kết quả ICM tính bằng % prize pool, exploitability quy đổi ra bb theo giá trị chip trung bình ở bàn. Bubble: ICM làm range call chặt hơn nhiều; range shove ở vị trí cuối có thể rộng hơn vì người call chặt lại.</li>
+        <li>chipEV: tối đa hoá số chip. ICM: <Term id="malmuth-harville">Malmuth–Harville</Term> trên stack sau ván (gồm cả người ngoài bàn theo phân bố stack “thực tế” quanh stack TB của thiết lập giải); chọn <Term id="fgs">FGS</Term> thì bàn này chơi thêm vài ván push/fold rồi mới tính ICM ({FGS_LIMITS}; blind không tăng, các bàn khác đứng yên; exploitability không gồm sai số của các ván sau). Kết quả ICM tính bằng % prize pool, exploitability quy đổi ra bb theo giá trị chip trung bình ở bàn. Bubble: ICM làm range call chặt hơn nhiều; range shove ở vị trí cuối có thể rộng hơn vì người call chặt lại.</li>
         <li>PKO/KO: khi người thắng cover và loại người thua, cộng phần bounty nhận ngay bằng tiền + 50% phần cộng vào bounty trên đầu mình (phần này chỉ nhận về sau, khi có người loại mình hoặc mình thắng giải). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ (ước lượng; nhập bounty từng ghế trong Thiết lập giải). Chỉ tính bounty khi có stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên bounty bị phóng đại. chipEV quy đổi 1 buy-in = tổng chip đang chơi / prize pool.</li>
         <li>Giải bằng CFR+ (regret matching) theo từng vị trí mở, từ SB ngược về UTG; dừng khi exploitability dưới mục tiêu hoặc tới giới hạn vòng lặp (con số exploitability được hiển thị).</li>
       </ul>

@@ -344,7 +344,7 @@ export function IcmTab() {
                       <td><input className="num-input" type="number" min={0} step={0.5} value={r.bounty} aria-label={`Bounty ghế ${i + 1}`}
                         onChange={(e) => setRow(i, { bounty: e.target.value })} /></td>
                     )}
-                    <td className="numc">{shown ? pct(shown.chipShare[i]) : ''}</td>
+                    <td className="numc">{shown ? pct(shown.chipShare[i], others > 1000 ? 4 : 2) : ''}</td>
                     <td className="numc eqc">{shown ? pct(shown.equity[i], 3) : ''}</td>
                     <td className="numc">{shown ? (shown.equity[i] * pool).toFixed(2) : ''}</td>
                     {withBounty && <td className="numc">{bv ? bv.cash.toFixed(2) : ''}</td>}
@@ -417,7 +417,7 @@ export function IcmTab() {
       <div className="panel">
         <h3>Giả định của mô hình</h3>
         <ul className="muted small">
-          <li>Malmuth–Harville: xác suất về nhất = stack / tổng chip; các hạng sau tính lần lượt theo cùng quy tắc. Không mô phỏng các ván sau (muốn tính thêm: chọn <Term id="fgs">FGS</Term> ở Study hoặc Push/Fold), không tính kỹ năng, vị trí hay blind. So với kết quả thực tế / FGS, mô hình này hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.</li>
+          <li>Malmuth–Harville: xác suất về nhất = stack / tổng chip; các hạng sau tính lần lượt theo cùng quy tắc. Không mô phỏng các ván sau (muốn tính thêm: chọn <Term id="fgs">FGS</Term> ở Study push/fold hoặc tab Push/Fold), không tính kỹ năng, vị trí hay blind. So với kết quả thực tế / FGS, mô hình này hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.</li>
           <li>Người chơi ngoài bàn được mô tả bằng tối đa {MAX_FIELD_GROUPS} nhóm (số người × stack). “Phân bố thực tế” chia sân theo phân bố log-normal (hệ số biến thiên 0,8) thành {SHAPE_TEXT}, tổng chip bằng số người × stack TB. “Đều nhau” cho mọi người stack TB: stack ngắn bị đánh giá thấp.</li>
           <li>Tính đúng theo mô hình cho mọi cỡ giải, kể cả hàng chục nghìn người: không gộp ghế hay nhóm stack nào.</li>
           <li>Prize pool = số entry × buy-in (bỏ qua phí; giải re-entry tính mỗi lần mua vào){withBounty ? '; với PKO/KO chỉ tính phần không phải bounty' : ''}.

@@ -41,13 +41,23 @@ export function latestSolver<S extends { key: string }, R>(store: Store<S>, chan
    * F-2/F-3): computeLatest queues the new spot behind the running solve, whose result is cached.
    */
   let ctl: AbortController | null = null;
+  /**
+   * What the latest request solves when that takes seconds (FGS), else ''. A spot that needs other work aborts it
+   * (cooperatively, the worker keeps its caches); another node of the same game waits for it and is then a cache hit.
+   */
+  let slowWork = '';
   const done = (patch: Partial<SolveState<S>> = {}) => store.set({ running: null, progress: null, ...patch });
 
-  /** Requests `key` (no-op while it is the running request); `toSolved` turns the worker's answer into the view's. */
-  function solve(key: string, req: ComputeRequest, toSolved: (result: R) => S) {
+  /**
+   * Requests `key` (no-op while it is the running request); `toSolved` turns the worker's answer into the view's.
+   * `slow`: names the work of a request that takes seconds; a later request with other work replaces it instead of waiting.
+   */
+  function solve(key: string, req: ComputeRequest, toSolved: (result: R) => S, slow = '') {
     clearTimeout(autoTimer);
     const st = store.get();
     if (st.running?.key === key) return;
+    if (st.running && slowWork && slowWork !== slow) ctl?.abort();
+    slowWork = slow;
     if (!ctl || ctl.signal.aborted) ctl = new AbortController();
     store.set({ running: { key, started: false }, err: '', progress: null, cancelledKey: '' });
     cancelLatest = computeLatest<R>(channel, req, ({ result, error }) => {
@@ -94,6 +104,13 @@ export function latestSolver<S extends { key: string }, R>(store: Store<S>, chan
         // the worker for seconds; QA P3-1a T-3). One already running finishes and lands in the cache.
         if (st.running && st.running.key !== key && cancelLatest?.({ ifWaiting: true })) done();
         return;
+      }
+      // Back on a solved spot: a cancelled one may start by itself again when the user returns to it.
+      if (st.solved?.key === key && st.cancelledKey && st.cancelledKey !== key) store.set({ cancelledKey: '' });
+      // ... and a slow solve of the spot he left is not worth waiting for.
+      if (st.solved?.key === key && st.running && st.running.key !== key && slowWork) {
+        ctl?.abort();
+        done();
       }
       if (blocked || st.solved?.key === key || st.running?.key === key || st.cancelledKey === key) return;
       clearTimeout(autoTimer);

@@ -37,7 +37,7 @@ import { shippedTieMatrix } from '../tests/helpers';
 const OUT = new URL('./results/core.json', import.meta.url).pathname;
 /** Equity + tie matrix as the app's workers use it, built once (the solver's per-matrix tables are then shared). */
 const tieMatrix = shippedTieMatrix();
-/** BENCH_ONLY=drill2: only the drill payoff cases (DRILL-2 Part E); BENCH_ONLY=preflop: only the preflop solver / grid cases. */
+/** BENCH_ONLY=icm / drill / fgs: only the ICM, drill or FGS cases; BENCH_ONLY=preflop: only the preflop solver / grid cases. */
 const ONLY = process.env.BENCH_ONLY;
 
 // --- Host speed control (perf T-B F-1): a fixed integer loop that uses no project code, no budget. A drop of the CPU
@@ -146,11 +146,11 @@ if (!ONLY) {
 }
 
 // --- B-2 ICM: exact DP, table + field, Monte Carlo, bubble-factor matrix ----------------------
-if (!ONLY) {
+if (!ONLY || ONLY === 'icm') {
   const ft = generatePayouts(1000, PAYOUT_CURVES.top15); // 150 paid
   const stacks = [40, 35, 30, 25, 20, 18, 15, 12, 5];
   for (const n of [3, 6, 9]) {
-    record({ id: `icm.malmuthHarville.N${n}`, value: timeMs(() => icmEquity(stacks.slice(0, n), ft), 9, 2), unit: 'ms', better: 'lower', note: 'exact subset DP' });
+    record({ id: `icm.malmuthHarville.N${n}`, value: timeMs(() => icmEquity(stacks.slice(0, n), ft), 25, 200), unit: 'ms', better: 'lower', note: 'race integral, JIT warm (200 calls)' });
   }
   const p20k = generatePayouts(100_000, PAYOUT_CURVES.top20);
   record({ id: 'icm.finalTable.N9.payouts20000', value: timeMs(() => icmEquity(stacks, p20k), 9, 2), unit: 'ms', better: 'lower', note: `${p20k.length} places, slice(0, 9)` });
@@ -251,7 +251,7 @@ if (!ONLY) {
 
 // --- B-6 tournament drill: spot generation (settings + config → game + candidate nodes) and a full spot as the worker's
 // 'drill' request does it uncached (solve with action EVs at STUDY_SOLVE + first drillable node report + deal). Fixed seeds.
-{
+if (!ONLY || ONLY === 'drill') {
   const m = tieMatrix;
   const base = withFieldSize(sitePreset('gg'), 1000);
   const cfg = (patch: Partial<DrillConfig>): DrillConfig => ({ ...defaultDrillConfig(base), ...patch });
@@ -458,11 +458,11 @@ if (!ONLY || ONLY === 'preflop' || ONLY === 'preflopIcm') {
 }
 
 // B-68: FGS (ICM + the next hand) on one thread, field stacks near the bubble. The app splits the 9-max table over helpers.
-for (const [n, hands] of [[3, 1], [3, 2], [3, 3], [4, 1], [4, 2], [6, 1], [9, 1]] as const) {
+for (const [n, hands] of !ONLY || ONLY === 'fgs' ? [[3, 1], [3, 2], [3, 3], [4, 1], [4, 2], [5, 2], [6, 1], [9, 1]] as const : []) {
   const payouts = generatePayouts(1000, PAYOUT_CURVES.top15);
   const stacks = [12, 8, 15, 6, 10, 20, 5, 9, 14].slice(0, n);
   const g = { stacks, ante: { type: 'bb' as const, amount: 1 }, mode: 'icm' as const, payouts, field: { count: 160 - n, stack: 12 }, fgs: hands };
-  record({ id: `fgs.N${n}.hands${hands}`, value: timeMs(() => solveMultiPushFold(m, g, STUDY_SOLVE), 1, 0), unit: 'ms', better: 'lower', note: 'serial solve, 160 left / 150 paid' });
+  record({ id: `fgs.N${n}.hands${hands}`, value: timeMs(() => solveMultiPushFold(tieMatrix, g, STUDY_SOLVE), 1, 0), unit: 'ms', better: 'lower', note: 'serial solve, 160 left / 150 paid' });
 }
 
 flush(OUT);

@@ -196,6 +196,7 @@ export function multiGameErrors(g: MultiGame): string[] {
   }
   if (g.mode !== 'chipEV' && g.mode !== 'icm') err.push('Chế độ phải là chipEV hoặc ICM');
   if (g.mode === 'icm' && (!Array.isArray(g.payouts) || !g.payouts.length)) err.push('ICM cần bảng trả thưởng');
+  if (g.fgs !== undefined && !(Number.isInteger(g.fgs) && g.fgs >= 0 && g.fgs <= fgsMaxHands(n))) err.push(`FGS: số ván tính trước phải từ 0 đến ${fgsMaxHands(n)}`);
   if (g.bounty) {
     const b = g.bounty;
     if (!Array.isArray(b.units) || b.units.length !== n || !b.units.every((u) => isNum(u) && u >= 0)) err.push('Bounty mỗi ghế không hợp lệ');
@@ -211,7 +212,11 @@ export { forcedCaller, matrixTables, positionLabels, posts, seatOrder, showdownS
 export type { MatrixTables, TieEquityMatrix, TieMatrixData };
 
 /** Payoff evaluation caches of one solve: ICM equities by stack multiset, FGS values by futureKey (FGS: with the matrix). */
-interface PayoffCtx { icm: Map<string, number[]>; future: FutureTable; mt?: MatrixTables }
+interface PayoffCtx {
+  icm: Map<string, number[]>; future: FutureTable; mt?: MatrixTables;
+  /** Inside the value of a future hand: the hands below are at least two away (futureStop). */
+  deep?: boolean;
+}
 
 const newCtx = (mt?: MatrixTables, future?: FutureTable): PayoffCtx => ({ icm: new Map(), future: new Map(future), mt });
 
@@ -232,9 +237,13 @@ function icmUtilities(g: MultiGame, final: number[], ctx: PayoffCtx): number[] {
 
 // --- FGS -------------------------------------------------------------------------------------------------------------
 
-/** Exploitability target (bb per opening seat) and iteration cap of the future hands' solves: only their VALUES are used. */
-const FUTURE_TARGET = 0.02;
-const FUTURE_MAX_ITERATIONS = 60;
+/**
+ * Exploitability target (bb per opening seat) and iteration cap of the future hands' solves: only their VALUES are used.
+ * Looser at 7+ seats, where there are > 80 of them (QA B-68 R-2: this hand's EV
+ * differences move by ≈ 0.01bb either way; 0.02 at 5-6 seats moved them by up to 0.08bb),
+ * and for the hands after the next one, which weigh less and are thousands.
+ */
+const futureStop = (n: number, next: boolean) => (next && n <= 6 ? { target: 0.005, iterations: 200 } : { target: 0.02, iterations: 60 });
 
 /** The next hand after the final stacks of a hand: its game, and the player of the finished hand in each of its seats. */
 interface FutureGame { game: MultiGame; players: number[] }
@@ -269,9 +278,12 @@ function unitsAfter(g: MultiGame, final: readonly number[], winner: number, lose
 /** Key of a future game within one solve (payouts, field, antes and buy-in are the solve's). */
 export const futureKey = (g: MultiGame): string => `${g.fgs}|${stackKey(g.stacks)}|${g.bounty ? stackKey(g.bounty.units) : ''}`;
 
-/** Value of a game for every seat before its cards are dealt (payoff units), every seat playing the (loose) equilibrium. */
-export function futureValue(mt: MatrixTables, g: MultiGame, future?: FutureTable): Float64Array {
-  return gameValue(g, { icm: new Map(), future: future ?? new Map(), mt });
+/**
+ * Value of a game for every seat before its cards are dealt (payoff units), every seat playing the (loose) equilibrium.
+ * `deep`: it is at least two hands away (futureStop).
+ */
+export function futureValue(mt: MatrixTables, g: MultiGame, future?: FutureTable, deep = false): Float64Array {
+  return gameValue(g, { icm: new Map(), future: future ?? new Map(), mt, deep });
 }
 
 function gameValue(g: MultiGame, ctx: PayoffCtx): Float64Array {
@@ -279,10 +291,11 @@ function gameValue(g: MultiGame, ctx: PayoffCtx): Float64Array {
   let v = ctx.future.get(key);
   if (!v) {
     const n = g.stacks.length;
-    const P = payoffs(g, ctx);
-    const target = FUTURE_TARGET * tableChipValue(g, ctx);
+    const P = payoffs(g, { ...ctx, deep: true });
+    const { target, iterations } = futureStop(n, !ctx.deep);
+    const stop = target * tableChipValue(g, ctx);
     v = P.steal[n - 1];
-    for (let k = n - 2; k >= 0; k--) v = solveSubgame(k, n, P, v, ctx.mt!, target, FUTURE_MAX_ITERATIONS, false).value;
+    for (let k = n - 2; k >= 0; k--) v = solveSubgame(k, n, P, v, ctx.mt!, stop, iterations, false).value;
     ctx.future.set(key, v);
   }
   return v;
@@ -362,6 +375,7 @@ function tableChipValue(g: MultiGame, ctx: PayoffCtx): number {
 export function gameUtility(g: MultiGame): {
   util: (final: readonly number[], winner?: number, loser?: number) => Float64Array; chipValue: number;
 } {
+  g = { ...g, fgs: 0 }; // plain ICM: the next hands need the matrix
   const ctx = newCtx();
   const chipValue = tableChipValue(g, ctx);
   const util = (final: readonly number[], winner = -1, loser = -1) => {
@@ -800,7 +814,7 @@ export interface PfChoice {
 }
 
 /** Most FGS hands offered for a table of n seats: every extra hand multiplies the solves by the outcomes of a hand. */
-export const fgsMaxHands = (n: number): number => (n <= 3 ? 3 : n <= 4 ? 2 : 1);
+export const fgsMaxHands = (n: number): number => (n <= 3 ? 3 : n <= 5 ? 2 : 1);
 
 export interface SettingsGame {
   game: MultiGame;

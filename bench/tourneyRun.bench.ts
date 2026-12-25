@@ -12,7 +12,7 @@
 import { HAND_CLASSES } from '../src/lib/hands';
 import { DEFAULT_TARGET, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { heroChipValue, studyReport, StudyNode, StudyReport } from '../src/lib/study';
-import { bubbleFactorMatrix, matrixStateBudget } from '../src/lib/icm';
+import { bubbleFactorMatrix } from '../src/lib/icm';
 import { sitePreset, TournamentSettings, withFieldSize, withTableSize } from '../src/lib/tournament';
 import {
   dealPlan, defaultRunConfig, finishHand, heroTurn, MAX_HANDS, reportFor, resolveHand, RunConfig, RunState, RunStrategy, runMode, scoreRunDecision, startRun,
@@ -117,7 +117,7 @@ for (const c of cases) {
   const c = cases[2];
   const plan = dealPlan(structuredClone(startRun(c.settings, c.config, c.seed)));
   const g = plan.game;
-  const tBf = (() => { const s = now(); bubbleFactorMatrix(g.stacks, g.payouts!, g.field, { stateBudget: matrixStateBudget(g.stacks.length) }); return now() - s; })();
+  const tBf = (() => { const s = now(); bubbleFactorMatrix(g.stacks, g.payouts!, g.field); return now() - s; })();
   const tChip = (() => { const s = now(); heroChipValue(g, plan.heroPos); return now() - s; })();
   const n = g.stacks.length;
   record({ id: 'run.icmExtras.nearBubble.9max.bfMatrix', value: tBf, unit: 'ms', better: 'lower', note: `bubbleFactorMatrix of the hand (${n * (n - 1) / 2} pairs; the hero row alone is ${n - 1} pairs ≈ ${(tBf * 2 / n).toFixed(0)} ms); heroChipValue ${tChip.toFixed(1)} ms` });

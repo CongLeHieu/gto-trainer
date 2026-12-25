@@ -6,7 +6,7 @@ import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, DrillConfig, drillStageSettings } from '../src/lib/drill';
 import { fieldSpot } from '../src/lib/drillField';
 import { fgsTable, POOL_MIN_WORK } from '../src/lib/fgsPool';
-import { futureGames, futureWork, MultiGame, solveMultiPushFold } from '../src/lib/pushfoldMulti';
+import { futureGames, futureKey, futureValue, futureWork, matrixTables, MultiGame, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { CancelledError, cancellableQueue } from '../src/lib/serial';
 import { STUDY_SOLVE } from '../src/lib/study';
 import { sitePreset } from '../src/lib/tournament';
@@ -190,6 +190,20 @@ describe('fgsTable: cancellable own loop, also with 0 helpers', () => {
     expect(seen.at(-1)).toBeCloseTo(1, 12);
     expect(solveMultiPushFold(m, g, { future: table! })).toEqual(solveMultiPushFold(m, g));
   }, 120000);
+  it('2 hands: a cancel is also seen between the hands after one next hand; same values as inline', async () => {
+    const g2: MultiGame = { ...g, stacks: [3, 8, 6], fgs: 2 };
+    const seen: number[] = [];
+    let checks = 0;
+    const run = fgsTable(m, g2, { cores: 2, isCancelled: () => ++checks > 3, onProgress: (x) => seen.push(x) });
+    await expect(run).rejects.toBeInstanceOf(CancelledError);
+    expect(seen).toEqual([]); // stopped inside the first next hand
+    const table = (await fgsTable(m, g2, { cores: 2 }))!;
+    const mt = matrixTables(m);
+    for (const x of futureGames(g2)) {
+      const v = futureValue(mt, x);
+      table.get(futureKey(x))!.forEach((y, i) => expect(y).toBeCloseTo(v[i], 10));
+    }
+  }, 60_000);
   it('chipEV or plain ICM: null (nothing to prepare)', async () => {
     expect(await fgsTable(m, { ...g, mode: 'chipEV' })).toBeNull();
     expect(await fgsTable(m, { ...g, fgs: 0 })).toBeNull();

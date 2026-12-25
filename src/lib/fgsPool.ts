@@ -7,9 +7,10 @@
 //   after POOL_IDLE_MS idle, like chartPool.ts.
 // - Each helper gets the solve's payouts and field once per solve, then only games.
 // - Below POOL_MIN_WORK (≈ 0.6 s) no helper is used: spawning costs more than it saves.
-// - The own loop checks `isCancelled` before every game, so the table can be cancelled on every device (DRILL-2 Part A).
+// - The own loop checks `isCancelled` before every game (and every hand after it, fgs > 1), so the table can be cancelled on every device (DRILL-2 Part A).
 // - A helper that cannot be spawned or crashes: its game is computed inline (same results), and it is dropped.
-// - The table holds the same values as the solve would compute itself (same code), so the solve is bit-identical.
+// - The table holds the same values as the solve would compute itself (same code; up to the last digits, as
+//   stacks equal to 9 decimals share one ICM evaluation within a solve).
 // - A cancelled request (serial.ts cancellableQueue) stops before its next game (CancelledError), and the table's other
 //   loops stop too: replies still in flight are dropped, no helper is terminated for them (QA DRILL-2 R-1); a request aborted
 //   without cooperative cancel terminates the interactive worker (compute.ts), and with it its nested helpers.
@@ -79,7 +80,14 @@ export async function fgsTable(m: TieEquityMatrix, g: MultiGame, opts: {
     // Each helper gets the solve's base once, answered once its module runs. A nested worker starts (and gets its
     // messages) only while this worker's event loop is free: wait for those replies before the work starts. A failed
     // setup shows up as a failed game below (inline fallback).
-    await Promise.all(hs.map((h) => h.request({ solve, base: { payouts: g.payouts, field: g.field } }).catch(() => {})));
+    // Helpers may still be on the games of a cancelled solve (seconds at 5 players, 2 hands): a cancel is seen meanwhile.
+    let ready = !hs.length;
+    const setup = Promise.all(hs.map((h) => h.request({ solve, base: { payouts: g.payouts, field: g.field } }).catch(() => {})))
+      .then(() => { ready = true; });
+    while (!ready) {
+      await Promise.race([setup, new Promise((resolve) => setTimeout(resolve, INLINE_YIELD_MS))]);
+      stop();
+    }
     const table: FutureTable = new Map();
     /** Deeper hands solved by the own loop, reused between its games (fgs > 1). */
     const own: FutureTable = new Map();
@@ -110,16 +118,24 @@ export async function fgsTable(m: TieEquityMatrix, g: MultiGame, opts: {
       }
     };
     let last = performance.now();
+    // With helpers: every game (their replies refill them); alone: every INLINE_YIELD_MS (a cancel is seen).
+    const pause = async () => {
+      if (hs.length || performance.now() - last >= INLINE_YIELD_MS) {
+        await yieldToEvents();
+        last = performance.now();
+      }
+      stop();
+    };
     const ownLoop = async () => {
       while (next < queue.length) {
-        // With helpers: every game (their replies refill them); alone: every INLINE_YIELD_MS (a cancel is seen).
-        if (hs.length || performance.now() - last >= INLINE_YIELD_MS) {
-          await yieldToEvents();
-          last = performance.now();
-        }
-        stop();
+        await pause();
         if (next >= queue.length) break;
         const x = queue[next++];
+        // fgs > 1: the hands after x one by one, as x alone can take longer than CANCEL_GRACE_MS on a slow device.
+        for (const y of futureGames(x)) {
+          await pause();
+          futureValue(mt, y, own, true);
+        }
         put(x, futureValue(mt, x, own));
       }
     };

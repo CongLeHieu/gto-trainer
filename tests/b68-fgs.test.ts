@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { HAND_CLASSES, rangePercent } from '../src/lib/hands';
 import { icmEquity } from '../src/lib/icm';
 import {
-  fgsMaxHands, futureGames, futureValue, gameFromSettings, gameKey, matrixTables, MultiGame, solveMultiPushFold,
+  fgsMaxHands, futureGames, futureValue, gameFromSettings, gameKey, gameUtility, matrixTables, multiGameErrors, MultiGame, solveMultiPushFold,
 } from '../src/lib/pushfoldMulti';
 import { studyGames, StudyChoice } from '../src/lib/study';
 import { sitePreset, withStage } from '../src/lib/tournament';
@@ -36,6 +36,22 @@ describe('the next hand', () => {
     expect(futureGames(game([5, 5.5])).every((g) => g.stacks.length === 2)).toBe(true);
     expect(futureGames(game([10, 8, 5], { mode: 'chipEV' }))).toEqual([]);
   });
+});
+
+describe('the number of hands', () => {
+  it('fgsMaxHands: 3 hands up to 3 players, 2 up to 5, else 1; other values are rejected', () => {
+    expect([2, 3, 4, 5, 6, 9].map(fgsMaxHands)).toEqual([3, 3, 2, 2, 1, 1]);
+    for (const fgs of [-1, 0.5, 1.5, NaN, 3]) expect(multiGameErrors(game([4, 9, 14, 7], { fgs })).join()).toMatch(/FGS/);
+    for (const fgs of [undefined, 0, 1, 2]) expect(multiGameErrors(game([4, 9, 14, 7], { fgs }))).toEqual([]);
+  });
+  it('gameUtility (preflop ICM) is plain ICM, also for an FGS game', () => {
+    const f = [0, 13, 14, 7];
+    expect(gameUtility(game([4, 9, 14, 7], { fgs: 1 })).util(f)).toEqual(gameUtility(game([4, 9, 14, 7], { fgs: 0 })).util(f));
+  });
+  it('a 3bb stack one seat after UTG tightens with 1 hand and loosens with 2 (its blind is seen): the UI warns', () => {
+    const p = [1, 2].map((fgs) => solveMultiPushFold(m, game([10, 3, 10, 10], { fgs })).push[1].reduce((a, b) => a + b, 0));
+    expect(p[1]).toBeGreaterThan(p[0]);
+  }, 60_000);
 });
 
 describe('the value of a hand', () => {
