@@ -7,9 +7,10 @@ import { Bot, BotId, botOf, botPlays, GTO_BOT, Solution } from '../lib/play/bots
 import { flopFileName } from '../lib/play/flopSet';
 import { FLOP_SET_ID } from '../lib/play/flopSetId';
 import { addHiddenHand, hideType, HiddenSession, newSession, parseRecord, parseSession, storeSession } from '../lib/play/hidden';
-import { playHand, PlayDeps, PlayView } from '../lib/play/playHand';
+import { Choice, playHand, PlayDeps, PlayView } from '../lib/play/playHand';
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
-import { PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
+import { flopsOf, PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
+import type { CalledPot } from '../lib/preflop';
 import { STALE_SOLVE } from '../lib/postflop/postflop';
 import { loadActionEvInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
 import { fetchGridJson, PreflopGridFileError, PreflopSolution } from '../lib/preflopService';
@@ -100,10 +101,16 @@ function loadExploit(req: ComputeRequest): Promise<Solution> {
   return load();
 }
 
+/** Solved flops of the last hands, newest last, per table and pot: a flop comes back once two thirds of the set have been seen. */
+const lately = new Map<string, number[]>();
+const flopKey = (spot: PlaySpot, pot: CalledPot) => `${spot.id} ${pot}`;
+/** Time (ms) between the streets when both are all-in. */
+const RUNOUT_MS = 1100;
+
 /** A table where one hand at a time is played: the player's answers, the loaders, and dropping the hand for a new one. */
-export function playTable() {
+export function playTable(fresh = false) {
   /** Answers the question on screen. */
-  let answer: ((i: number) => void) | null = null;
+  let answer: ((i: Choice) => void) | null = null;
   /** Stops the hand being played: its question is dropped and a solve is ended. */
   let stop: AbortController | null = null;
   const deps = (signal: AbortSignal, show: (v: PlayView) => void): PlayDeps => {
@@ -111,6 +118,14 @@ export function playTable() {
     return {
       preflop: (game, opener) => live(compute<PreflopSolution>({ kind: 'preflop', game, opener })),
       exploit: (game, opener, bot, botOpens) => live(loadExploit({ kind: 'preflopExploit', game, opener, bot: bot.id, botOpens })),
+      pause: () => live(new Promise((ok) => { setTimeout(ok, RUNOUT_MS); })),
+      // a match (T-11d) deals from its seed: the same hand comes again after a reload
+      ...(fresh ? { seen: (spot: PlaySpot, pot: CalledPot, i: number) => {
+        const key = flopKey(spot, pot), list = lately.get(key) ?? [];
+        if (list.includes(i)) return true;
+        lately.set(key, [...list, i].slice(-Math.floor((2 * flopsOf(pot)) / 3)));
+        return false;
+      } } : {}),
       flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i)).catch((e) => { throw new Error(e instanceof PreflopGridFileError ? 'Trang đã có bản mới: hãy tải lại trang' : 'Không tải được flop: kiểm tra mạng'); })),
       solve: async (config, limits) => {
         const run = () => live(solvePostflopInWorker({ config, ...limits }, { signal }));
@@ -142,13 +157,32 @@ export function playTable() {
   };
   const drop = () => { stop?.abort(); answer = null; };
   return {
-    act(i: number): void {
+    act(i: Choice): void {
       const a = answer;
       answer = null;
       a?.(i);
     },
     /** Drops the hand in play, which does not count. */
     drop,
+    /** A hand where the chips are in, or go in with one last choice (`ask`), with the board street by street; null when it was dropped. */
+    async short(ask: PlayView | null, end: PlayView, folded: PlayView, show: (v: PlayView) => void): Promise<PlayView | null> {
+      drop();
+      const mine = (stop = new AbortController()), d = deps(mine.signal, show);
+      try {
+        if (ask) {
+          d.show(ask);
+          if ((await d.choose(ask)) === 0) return folded;
+        }
+        for (const n of [0, 3, 4]) {
+          d.show({ ...end, board: end.board.slice(0, n), street: (['preflop', 'flop', 'turn'] as const)[Math.max(0, n - 2)], status: 'think', runout: true, result: null });
+          await d.pause!();
+        }
+        return end;
+      } catch (e) {
+        if (mine.signal.aborted) return null;
+        throw e;
+      }
+    },
     /** Plays a hand to its end; null when it was dropped for another one. */
     async play(spot: PlaySpot, opens: boolean, seed: number, bot: Bot, show: (v: PlayView) => void): Promise<PlayView | null> {
       drop();
@@ -165,7 +199,7 @@ export function playTable() {
   };
 }
 
-const table = playTable();
+const table = playTable(true);
 export const act = table.act;
 
 /** Deals a new hand (dropping the one in play, which does not count). */

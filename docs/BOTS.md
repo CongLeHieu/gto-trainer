@@ -122,7 +122,7 @@ table; the poker-critic checks that the two agree.
   files) and used for the nearest stack by ratio (`huSpot`), with the ranges and all-ins of the real one (`fitStack`); `covers` puts the hands
   that only come at the other stacks into those solves. The turn and river are solved live at the real stack. Flop grades between two depths are therefore less precise.
 - **Short stacks.** Under 12.5bb only all-in or fold; there every bot plays like the solver (the flaws have no push/fold part). At 2bb or
-  less the blinds leave no decision and both are all-in.
+  less the BB is all-in from blind and ante; the player in the SB still chooses fold or all-in (`shortAsk`, not graded).
 - **Every deal counts**: the bot may fold its small blind (at the 9-handed spots only hands it opens are dealt).
 - **Winning chance.** Heads-up the chance to win grows with the chips, so a loss of EV is shown as a share of the match too: 1bb costs more at high blinds.
 - **Limp** (B-46b, below): the small blind now folds 7–16 % of hands instead of 23–30 %.
@@ -163,3 +163,15 @@ response never earns less than the GTO strategy against the same bot; hands can 
 - **Limit.** Inside the flop solve and the turn solve, OOP cannot lead into the aggressor on the *later* streets (`donk` = false; the tree would pass the size cap). So the EVs of a
   flop or turn decision miss what a later donk bet adds. The street itself is solved again with it when it comes.
 - **Flawed bots** get no extra bluffs on a donk bet (`skewLead`): their flaw is betting weak hands with the lead or after a check, and leading them all would leave no weak hand to check.
+
+## Against a real table (realism round 3) as built
+- **Own size** (`sizes.ts`, `Ask.size`). After the flop the player can type any bet (from 1bb) or raise (at least the last raise); from 95 % of
+  the stack it is all-in. *Turn and river:* the street is solved again with that size added to his own (`liveConfig` `own`), so the bot
+  answers it and it is graded. *Flop:* solved ahead, so the bot answers one of the two solved sizes around it, drawn by the pseudo-harmonic
+  rule; a bet under the smallest one is mostly taken as a check (the bot does not fold). To a bet above the largest solved
+  size the bot goes on with fewer hands, in proportion to pot / (pot + bet), the ones with the most equity (`facingMore`). The real chips stay on the table, later raises of
+  the street keep their share of the bet, and the rest of the flop is not graded (`noGrade: 'size'`). The turn is then solved from the real pot.
+- Bets are in steps of 0.1bb (whole chips at every blind level of the mini-tournament).
+- **All-in and called:** both hands are turned up and the board comes flop, turn, river (`runout`, `PlayDeps.pause`).
+- A dealer button; the kicker that decides is named; the last 20 of 30 flops of a pot do not come again in Đấu bot (`PlayDeps.seen`).
+- **Not yet:** own sizes before the flop, small 3-bets under 28bb (both need the next preflop model, B-47).

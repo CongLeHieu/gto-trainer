@@ -1,7 +1,7 @@
 // The run of the mini-tournament (T-11d): the state (lib/play/miniTourney.ts) in localStorage after every finished hand, and the hand
 // on the table. Lives in the module, so a hand survives a switch of view or tab; after a reload the same hand is dealt again.
 import { playTable } from './playBotRun';
-import { addMiniHand, FORCED_BB, forcedHand, MiniConfig, MiniHand, miniHand, MiniState, nextRound, parseMini, parseMiniConfig, roundWon, startMini } from '../lib/play/miniTourney';
+import { addMiniHand, FORCED_BB, forcedHand, MiniConfig, MiniHand, miniHand, MiniState, nextRound, parseMini, parseMiniConfig, roundWon, shortAsk, shortFold, startMini } from '../lib/play/miniTourney';
 import type { PlayView } from '../lib/play/playHand';
 import { browserStore, readJson } from '../lib/settingsStorage';
 import { moduleStore } from './moduleStore';
@@ -42,8 +42,8 @@ export async function dealMini(): Promise<void> {
   miniStore.set({ dealing: true, error: '' }); // the last hand stays on screen until the new one is there
   try {
     const forced = hand.stackBb <= FORCED_BB;
-    if (forced) table.drop();
-    const v = forced ? forcedHand(hand) : await table.play(hand.spot, hand.heroOpens, hand.seed, hand.bot, (view) => miniStore.set({ view, hand, dealing: false }));
+    const show = (view: PlayView) => miniStore.set({ view, hand, dealing: false });
+    const v = forced ? await table.short(shortAsk(hand), forcedHand(hand), shortFold(hand), show) : await table.play(hand.spot, hand.heroOpens, hand.seed, hand.bot, show);
     if (!v) return;
     miniStore.set({ view: v, hand, dealing: false });
     save(addMiniHand(state, hand, v));

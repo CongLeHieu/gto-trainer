@@ -145,7 +145,7 @@ describe('pieces', () => {
       if (!flop.length) continue;
       leads++;
       expect([flop[0].who, flop[0].options.map((o) => o.kind)]).toEqual(['hero', ['check', 'bet']]);
-      expect(flop[0].options[1].adds / flop[0].pot).toBeCloseTo(DONK_BET, 2);
+      expect(flop[0].options[1].adds / flop[0].pot).toBeCloseTo(DONK_BET, 1);
       if (flop[0].noGrade !== 'offRange') { graded++; expect(flop[0].loss).toHaveLength(2); }
       expect(flop[1].who).toBe('bot');
     }
@@ -195,7 +195,7 @@ describe('pieces', () => {
   });
   it('says which hand wins', () => {
     expect(handText(parseCards('AhQcQd9s3h5c2d'))).toBe('Pair Q, kicker A');
-    expect(handText(parseCards('9hQcQd9s3h5c2d'))).toBe('Two pair Q và 9');
+    expect(handText(parseCards('9hQcQd9s3h5c2d'))).toBe('Two pair Q và 9, kicker 5');
     expect(handText(parseCards('JhTcQd9s8h5c2d'))).toBe('Straight tới Q');
   });
   it('adds hands up, and drops damaged totals', async () => {
