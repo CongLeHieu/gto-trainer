@@ -37,7 +37,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   e('malmuth-harville', 'Malmuth–Harville', EV, ['Malmuth-Harville', 'Harville'],
     'Cách tính ICM phổ biến nhất: xác suất về nhất bằng stack chia tổng chip, các hạng sau tính lần lượt theo cùng quy tắc. Không tính kỹ năng, vị trí hay blind tăng, nên hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.'),
   e('fgs', 'FGS', EV, ['Future Game Simulation'],
-    'Future Game Simulation: mô phỏng thêm vài ván tới (blind, vị trí) rồi mới tính ICM, nên sát thực tế hơn Malmuth–Harville. App này chưa dùng FGS.'),
+    'Future Game Simulation: cho bàn chơi thêm vài ván (blind, vị trí) rồi mới tính ICM, nên thấy được ai sắp phải trả blind trong các ván đó. Có ở Study (push/fold) và Push/Fold, mục Mô hình EV = ICM.'),
   e('bubble', 'Bubble', EV, ['vào tiền', 'ITM'],
     'Giai đoạn ngay trước khi vào tiền: người bị loại tiếp theo không nhận gì, nên áp lực ICM rất lớn, nhất là với stack trung bình. Bubble bàn cuối và bàn cuối cũng có áp lực ICM lớn vì tiền thưởng giữa các hạng chênh nhiều.'),
   e('bubble-factor', 'Bubble factor', EV, ['BF'],

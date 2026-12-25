@@ -11,7 +11,7 @@ import { fieldCandidates, fieldDraw, fieldMax, fieldSpot } from '../src/lib/dril
 import { DrillLevel, levelConfig, levelConfigErrors, levelStages, stageConfig } from '../src/lib/drillLevel';
 import { levelSpotConfig, policyAllows } from '../src/lib/drillPolicy';
 import { drillSolvePlan, subgameFrom } from '../src/lib/pushfoldMulti';
-import { icmPoolSize } from '../src/lib/icmPool';
+import { fgsPoolSize } from '../src/lib/fgsPool';
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
 
 const gg = sitePreset('gg'); // 8-max PKO, 1,000 runners
@@ -192,8 +192,8 @@ describe('drill sub-game plan and pool size edge cases', () => {
     expect(subgameFrom(2, 5)).toBe(0);
     expect(subgameFrom(8, NaN)).toBe(0);
   });
-  it('icmPoolSize: 0 helpers up to 2 cores (or unknown), at most 3', () => {
-    expect([undefined, 0, 1, 2, 3, 4, 5, 6, 64].map((c) => icmPoolSize(c))).toEqual([0, 0, 0, 0, 1, 2, 3, 3, 3]);
+  it('fgsPoolSize: 0 helpers up to 2 cores (or unknown), at most 3', () => {
+    expect([undefined, 0, 1, 2, 3, 4, 5, 6, 64].map((c) => fgsPoolSize(c))).toEqual([0, 0, 0, 0, 1, 2, 3, 3, 3]);
   });
   it('OPEN_SHOVE_MAX_BB guard: an early-seat field open deeper than 12bb effective is never a candidate', () => {
     const rand = rng(77);

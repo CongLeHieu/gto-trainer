@@ -27,7 +27,7 @@ Cash-game specific content is out of scope. Shared fundamentals (ranges, equity,
 - Stack depths studied: 10, 15, 20, 25, 30, 40, 50, 60+ bb.
 - Payout-aware EV:
   - **chipEV** (early stage / reference),
-  - **ICM** (Malmuth–Harville; FGS later) for bubble, ITM, final table,
+  - **ICM** (Malmuth–Harville, optional FGS) for bubble, ITM, final table,
   - **bubble factor / risk premium** shown per spot,
   - **PKO**: bounty value added to EV (bounty-to-chip conversion).
 - Stage presets: early, mid, near bubble, bubble, ITM, final table (with editable payout tables).
@@ -44,9 +44,9 @@ Cash-game specific content is out of scope. Shared fundamentals (ranges, equity,
 ### Phase 1 — Foundations (in QA)
 Evaluator, equity, range editor, trainer, HU push/fold Nash, Supabase auth + persistence, QA agents.
 
-### Phase 2 — Short-stack MTT core (≤ 20bb)
+### Phase 2 — Short-stack MTT core (≤ 20bb) (core built, 2026-12-25; only small polish items are left in docs/BACKLOG.md)
 - Exact 169×169 equity table shipped as static data.
-- **ICM engine** (Malmuth–Harville, payouts editor, stacks per seat), bubble factors.
+- **ICM engine** (Malmuth–Harville, payouts editor, stacks per seat), exact for any field size, optional FGS (1–3 more hands), bubble factors.
 - **8-max push/fold + call-off solver with antes**, chipEV and ICM modes, PKO bounties.
 - Study: per-position shove / call ranges by stack depth; "Nash chart" view (max stack to shove/call per hand).
 - Drills: shove/fold, call/fold vs shove, under chosen stage/payouts; scored by EV loss in bb and in $/ICM%.

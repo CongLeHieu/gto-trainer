@@ -12,7 +12,7 @@ import { generateDrillSpot } from '../src/lib/drillSatellite';
 import { tablePlan } from '../src/lib/drillTable';
 import { pctShare } from '../src/lib/format';
 import { HAND_CLASSES } from '../src/lib/hands';
-import { fieldRows, icm, icmReport, poolBuyIns, realisticField } from '../src/lib/icm';
+import { icmReport, realisticField } from '../src/lib/icm';
 import { gameFromSettings } from '../src/lib/pushfoldMulti';
 import { EV_TIE_BB, settingsHeroLabel, studyGames, StudyChoice, titleStack } from '../src/lib/study';
 import * as trainer from '../src/lib/trainer';
@@ -136,52 +136,20 @@ describe('B-69: settingsHeroLabel says why the hero moved', () => {
   });
 });
 
-describe('B-64: merged ICM field groups', () => {
-  // Dogfood U-10: GG 8-max, real field distribution, 1,000 entries, 500 left, a table of 40bb seats.
+describe('B-64: the ICM field groups against the seats', () => {
+  // Dogfood U-10: GG 8-max, real field distribution, 1,000 entries, 500 left, a table of 40bb seats. The merged engine
+  // showed a 33.7bb group above the 40bb seats; every group is now exact (B-18).
   const s = withStage(withFieldSize(sitePreset('gg'), 1000), 'mid');
   const stacks = new Array(8).fill(s.avgStackBb);
   const others = realisticField(s.playersLeft - 8, s.avgStackBb);
   const rep = icmReport({ stacks, payouts: s.payouts, others });
 
-  it('fixture: 500 left, avg 40bb, merged evaluation', () => {
-    expect([s.playersLeft, s.avgStackBb]).toEqual([500, 40]);
-    expect(rep.method).toBe('merged');
-  });
-  it('groupMerge only for merged results', () => {
-    expect(rep.groupMerge).toHaveLength(others.length);
-    expect(icm([30, 20, 10], [0.5, 0.3, 0.2]).groupMerge).toBeUndefined();
-    expect(icm([30, 20], [0.5, 0.3, 0.2], [{ count: 2, stack: 10 }]).groupMerge).toBeUndefined();
-    expect(icm(Array.from({ length: 30 }, (_, i) => i + 1), [0.5, 0.3, 0.2], undefined, { method: 'montecarlo', samples: 2000 }).groupMerge).toBeUndefined();
-  });
-  it('fieldRows: merged groups are one row (count summed, chip-preserving mean, shared each)', () => {
-    const rows = fieldRows(others, rep);
-    const merged = rows.filter((r) => r.merged);
-    expect(merged).toHaveLength(1);
-    const m = merged[0];
-    expect(m.members).toEqual([1, 2]);
-    expect(m.count).toBe(others[1].count + others[2].count);
-    expect(m.count).toBe(344);
-    expect(m.avgStack).toBeCloseTo((others[1].count * others[1].stack + others[2].count * others[2].stack) / m.count, 9);
-    expect(m.avgStack.toFixed(1)).toBe('50.9');
-    expect(m.each).toBe(rep.groupEach[1]);
-    expect(Math.abs(rep.groupEach[1] - rep.groupEach[2])).toBeLessThan(1e-15); // one value up to rounding
-    expect(m.chipShare).toBeCloseTo((others[1].count * rep.groupChipShare[1] + others[2].count * rep.groupChipShare[2]) / m.count, 12);
-    // Unmerged input: one row per non-empty group, in order.
-    const plain = fieldRows([{ count: 3, stack: 5 }, { count: 0, stack: 9 }, { count: 2, stack: 7 }], { groupEach: [0.1, 0, 0.2] });
-    expect(plain.map((r) => [r.members, r.count, r.each, r.merged])).toEqual([[[0], 3, 0.1, false], [[2], 2, 0.2, false]]);
-  });
-  it('monotonicity: displayed rows (seats + field rows) sorted by stack have non-decreasing $EV', () => {
-    const rows = [...stacks.map((x, i) => ({ stack: x, ev: rep.equity[i] })), ...fieldRows(others, rep).map((r) => ({ stack: r.avgStack, ev: r.each }))]
+  it('seats + groups sorted by stack have non-decreasing $EV, and the paid pool is conserved', () => {
+    const rows = [...stacks.map((x, i) => ({ stack: x, ev: rep.equity[i] })), ...others.map((g, i) => ({ stack: g.stack, ev: rep.groupEach[i] }))]
       .sort((a, b) => a.stack - b.stack);
     for (let i = 1; i < rows.length; i++) expect(rows[i].ev, JSON.stringify(rows)).toBeGreaterThanOrEqual(rows[i - 1].ev - 1e-12);
-    // Before B-64 the 33.7bb group row showed 1.26 buy-ins above the 40bb seat's 1.01: now it is part of the 50.9bb row.
-    const pool = poolBuyIns(s.fieldSize, s.bounty?.share ?? 0);
-    expect((rep.equity[0] * pool).toFixed(2)).toBe('1.01');
-  });
-  it('pool conservation: Σ seats + Σ rows count × each = the paid pool', () => {
-    const paid = s.payouts.slice(0, s.playersLeft).reduce((a, b) => a + b, 0);
-    const total = rep.equity.reduce((a, b) => a + b, 0) + fieldRows(others, rep).reduce((a, r) => a + r.count * r.each, 0);
-    expect(Math.abs(total - paid)).toBeLessThan(1e-9);
+    const total = rep.equity.reduce((a, b) => a + b, 0) + others.reduce((a, g, i) => a + g.count * rep.groupEach[i], 0);
+    expect(total).toBeCloseTo(s.payouts.slice(0, s.playersLeft).reduce((a, b) => a + b, 0), 12);
   });
 });
 

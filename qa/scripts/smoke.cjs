@@ -746,6 +746,16 @@ async function tab(page, name) {
     const det = await page.locator('.st-detail').textContent();
     rec('study: ICM EVs in % prize pool and buy-ins', /% pool = [\d.]+ buy-in/.test(det), det.slice(0, 200));
   }
+  // B-68: ICM ↔ ICM + the next hand (FGS), solved with the helper workers.
+  await page.getByRole('button', { name: 'So sánh ICM ↔ FGS' }).click();
+  await page.waitForFunction(() => /FGS/.test(document.querySelectorAll('h3.st-sub')[1]?.textContent || ''), null, { timeout: 120000 });
+  await stIdle();
+  {
+    const sub = await page.locator('h3.st-sub').allTextContents();
+    rec('study: ICM ↔ FGS side by side + diff grid', sub.length === 3 && /ICM/.test(sub[0]) && !/FGS/.test(sub[0]) && (await page.locator('.st-diff .st-cell').count()) === 169, sub.join(' | '));
+  }
+  await page.getByRole('button', { name: 'So sánh chipEV ↔ ICM' }).click();
+  await stIdle();
   // B-5 fix R-6: the bounty comparison needs per-seat stacks (uniform stacks: everyone covers everyone).
   rec('study: bounty comparison disabled with uniform stacks (explained)', (await page.getByRole('button', { name: 'So sánh có ↔ không bounty' }).isDisabled())
     && (await page.locator('.study-spot').getByText(/cần stack từng ghế/).count()) === 1);
@@ -940,6 +950,13 @@ async function tab(page, name) {
   await page.getByRole('button', { name: 'Lấy lại từ thiết lập giải' }).click();
   await waitIcm();
   rec('icm: reset to settings restores the table', (await icmRows.count()) === 8 && (await page.locator('.bf-matrix').count()) === 1);
+  // B-18: a very large field is exact (no simplified-field label) and quick.
+  {
+    await page.getByLabel('Số người còn lại').fill('900');
+    await waitIcm();
+    const txt = await page.locator('.icm-table').textContent();
+    rec('icm: large field computed without a simplified field', (await icmRows.count()) >= 8 && !/xấp xỉ|gộp/.test(txt), txt.slice(-160));
+  }
 
   // Tab switching back and forth keeps app alive
   for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Hands', 'Trainer']) await tab(page, t);

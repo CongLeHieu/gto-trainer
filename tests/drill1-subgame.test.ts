@@ -9,7 +9,7 @@ import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, DrillConfig, drillStageSettings, generateSpot, nodesOf, pushFoldNodeOk } from '../src/lib/drill';
 import { fieldSpot } from '../src/lib/drillField';
 import {
-  drillSolvePlan, icmBudget, icmOutcomes, MultiGame, MultiPushFoldResult, payoffs, solveMultiPushFold, stackKey, subgameFrom,
+  drillSolvePlan, futureGames, futureKey, MultiGame, MultiPushFoldResult, payoffs, solveMultiPushFold, subgameFrom,
 } from '../src/lib/pushfoldMulti';
 import { pickDrillNodes, STUDY_SOLVE, studyReport, StudyNode } from '../src/lib/study';
 import { sitePreset, withFieldSize } from '../src/lib/tournament';
@@ -35,7 +35,6 @@ function expectSameFrom(sub: MultiPushFoldResult, full: MultiPushFoldResult, fro
     expect(sub.evs!.outcome[k]).toEqual(full.evs!.outcome[k]);
   }
   expect(sub.evs!.chipValue).toBe(full.evs!.chipValue);
-  expect(sub.icmApprox).toBe(full.icmApprox);
   // Earlier seats fixed to fold: the action reaches `from` surely.
   for (let k = 0; k < from; k++) {
     expect(sub.push[k].every((x) => x === 0)).toBe(true);
@@ -101,22 +100,22 @@ describe('sub-game solve (fromSeat) = full solve for the openers it covers', () 
     expect(studyReport(m, g, sub, { action: 'call', hero: 5, opener: 3 }).node.opener).toBe(3);
   });
 
-  it('ICM: the sub-game evaluates only its own outcomes (icmOutcomes(g, from) covers payoffs(g, ·, from), a subset of the full table)', () => {
+  it('FGS: a sub-game solve needs only its own next hands', () => {
     const c = cfg({ stage: 'bubble', model: 'icm', stacks: 'field', minBb: 5, maxBb: 20 });
-    const g = fieldSpot(gg, c, drillStageSettings(gg, c), rng(4)).game;
-    const all = new Set(icmOutcomes(g).map(stackKey));
+    const g = { ...fieldSpot(gg, c, drillStageSettings(gg, c), rng(4)).game, fgs: 1 };
+    const all = new Set(futureGames(g).map(futureKey));
     const n = g.stacks.length;
     let prev = all.size;
     for (let from = 1; from <= n - 2; from++) {
-      const lists = icmOutcomes(g, from);
-      expect(lists.every((f) => all.has(stackKey(f)))).toBe(true);
-      expect(lists.length).toBeLessThanOrEqual(prev);
-      prev = lists.length;
-      const cache = new Map(lists.map((f) => [stackKey(f), [0]]));
-      payoffs(g, { cache, approx: false, budget: icmBudget(g) }, from);
-      expect(cache.size).toBe(lists.length); // no evaluation outside the list
+      const keys = futureGames(g, from).map(futureKey);
+      expect(keys.every((k) => all.has(k))).toBe(true);
+      expect(keys.length).toBeLessThanOrEqual(prev);
+      prev = keys.length;
+      const future = new Map(keys.map((k) => [k, new Float64Array(n)]));
+      payoffs(g, { icm: new Map(), future }, from); // no matrix: computing a missing next hand would throw
+      expect(future.size).toBe(keys.length);
     }
-    expect(icmOutcomes(g, n - 2).length).toBeLessThan(all.size / 4);
+    expect(prev).toBeLessThan(all.size / 4);
   });
 });
 

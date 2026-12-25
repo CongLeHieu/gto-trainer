@@ -118,8 +118,8 @@ export const DEEP_BUFFER_HANDS = 6;
 const MAX_JOBS = 2;
 
 /**
- * Two solving workers for the run (perf DRILL-1 F-1): a satellite event on 4+ cores. Its spots are too small for the ICM
- * helper pool (those cores are idle) and their CFR solves (median ~3 s, 1–3 hands) on one thread give ~0.6 hands/s,
+ * Two solving workers for the run (perf DRILL-1 F-1): a satellite event on 4+ cores. The other
+ * cores are idle and the CFR solves (median ~3 s, 1–3 hands) on one thread give ~0.6 hands/s,
  * under the ~0.75 a 1 s answer cadence uses; the second job in flight then runs on the second worker. Exported for tests.
  */
 export const dualSolver = (s: Pick<TournamentSettings, 'eventType'>, cores: number | undefined): boolean => s.eventType === 'satellite' && (cores ?? 0) >= 4;

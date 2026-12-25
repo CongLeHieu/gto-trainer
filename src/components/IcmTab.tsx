@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { computeLatest } from '../lib/compute';
 import {
-  bountyValue, fieldCount, FieldGroup, fieldGroups, fieldRows, icmInputErrors, IcmApprox, IcmReport, MAX_FIELD_GROUPS, paidOut, poolBuyIns,
+  bountyValue, fieldCount, FieldGroup, fieldGroups, icmInputErrors, IcmReport, MAX_FIELD_GROUPS, paidOut, poolBuyIns,
   REALISTIC_FIELD_SHAPE, realisticField, realisticGroups, riskPremiumFromBf,
 } from '../lib/icm';
 import { isInt } from '../lib/num';
@@ -132,20 +132,10 @@ function bfTitle(i: number, j: number, bf: number): string {
   return `Ghế ${i + 1} all-in với ghế ${j + 1}: BF ${exact}${locked} → cần ${pct(0.5 + rp, 1)} equity (risk premium +${pct(rp, 1)}; all-in 2 người, không tính dead money như blind/ante)`;
 }
 
-/** "xấp xỉ" detail for the status line and the matrix heading. */
-function approxText(a: IcmApprox | undefined, seats: number, groups: number): string {
-  if (!a) return 'xấp xỉ';
-  const parts: string[] = [];
-  if (a.explicitSeats < seats) parts.push(`gộp ${seats - a.explicitSeats} ghế có stack gần sân vào sân`);
-  if (a.fieldGroups < groups) parts.push(a.fieldGroups === 1 ? 'sân gộp về 1 nhóm stack TB: stack ngắn bị đánh giá thấp' : `sân gộp còn ${a.fieldGroups} nhóm`);
-  return `xấp xỉ${parts.length ? `: ${parts.join('; ')}` : ''}`;
-}
-
-/** Field row label; a row of merged groups (B-64) lists its groups and says it is approximate. */
-function groupLabel(mode: FieldMode, groups: Parsed['others'], members: number[]): string {
+/** Label of field group i. */
+function groupLabel(mode: FieldMode, groups: Parsed['others'], i: number): string {
   if (mode === 'avg') return 'Mỗi người ngoài bàn';
-  const names = members.map((i) => (mode === 'real' && groups[i].label ? groups[i].label : String(i + 1)));
-  return `Ngoài bàn, nhóm ${names.join(' + ')}${members.length > 1 ? ' (gộp, xấp xỉ)' : ''}`;
+  return `Ngoài bàn, nhóm ${mode === 'real' && groups[i].label ? groups[i].label : i + 1}`;
 }
 
 /** "Phân bố thực tế" description, from the preset itself: "30% stack ngắn (≈ 0,37× TB), …". */
@@ -264,8 +254,6 @@ export function IcmTab() {
   const unitLabel = form.unit === 'bb' ? 'bb' : 'chip';
   const left = num(form.playersLeft);
   const busted = paidOut(payouts, left, settings.fieldSize);
-  // Field rows: groups merged by an approximate evaluation are one row (B-64).
-  const rows = useMemo(() => fieldRows(parsed.others, shown), [parsed.others, shown]);
   // B-20: a satellite where everyone left has a seat: every action has the same $EV.
   // Only for a valid players left (QA FIX-2 T-2): an input error describes no state this message could apply to.
   const seatedMsg = parsed.errors.length ? '' : seatedNote({ eventType: settings.eventType, payouts, playersLeft: left });
@@ -356,7 +344,7 @@ export function IcmTab() {
                       <td><input className="num-input" type="number" min={0} step={0.5} value={r.bounty} aria-label={`Bounty ghế ${i + 1}`}
                         onChange={(e) => setRow(i, { bounty: e.target.value })} /></td>
                     )}
-                    <td className="numc">{shown ? pct(shown.chipShare[i]) : ''}</td>
+                    <td className="numc">{shown ? pct(shown.chipShare[i], others > 1000 ? 4 : 2) : ''}</td>
                     <td className="numc eqc">{shown ? pct(shown.equity[i], 3) : ''}</td>
                     <td className="numc">{shown ? (shown.equity[i] * pool).toFixed(2) : ''}</td>
                     {withBounty && <td className="numc">{bv ? bv.cash.toFixed(2) : ''}</td>}
@@ -368,13 +356,13 @@ export function IcmTab() {
                   </tr>
                 );
               })}
-              {others > 0 && rows.map((g) => (
-                <tr className="muted" key={`g${g.members.join('-')}`}>
-                  <td colSpan={2}>{groupLabel(form.fieldMode, parsed.others, g.members)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${g.merged ? 'TB ' : ''}${fmtStack(toUnit(g.avgStack))} ${unitLabel}`})</td>
+              {others > 0 && parsed.others.map((g, i) => (
+                <tr className="muted" key={`g${i}`}>
+                  <td colSpan={2}>{groupLabel(form.fieldMode, parsed.others, i)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${fmtStack(toUnit(g.stack))} ${unitLabel}`})</td>
                   {withBounty && <td />}
-                  <td className="numc">{shown ? pct(g.chipShare, 3) : ''}</td>
-                  <td className="numc">{shown ? pct(g.each, 3) : ''}</td>
-                  <td className="numc">{shown ? (g.each * pool).toFixed(2) : ''}</td>
+                  <td className="numc">{shown ? pct(shown.groupChipShare[i], 3) : ''}</td>
+                  <td className="numc">{shown ? pct(shown.groupEach[i], 3) : ''}</td>
+                  <td className="numc">{shown ? (shown.groupEach[i] * pool).toFixed(2) : ''}</td>
                   {withBounty && <td />}{withBounty && progressive > 0 && <td />}<td />
                 </tr>
               ))}
@@ -385,9 +373,7 @@ export function IcmTab() {
         <div className="row">
           {form.rows.length < MAX_SEATS && <button ref={addRef} onClick={addSeat}>+ Ghế</button>}
           <span className="muted small icm-status" aria-live="polite">
-            {busy ? 'Đang tính…' : shown ? `Prize pool ${pool.toLocaleString('vi-VN')} buy-in · ${shown.method === 'merged'
-              ? `${approxText(shown.approx, form.rows.length, parsed.others.length)} (xem ghi chú)`
-              : others > 0 ? `tính đủ theo mô hình (${fieldLabel})` : 'tính chính xác theo mô hình'}` : ''}
+            {busy ? 'Đang tính…' : shown ? `Prize pool ${pool.toLocaleString('vi-VN')} buy-in · ${others > 0 ? `tính đủ theo mô hình (${fieldLabel})` : 'tính chính xác theo mô hình'}` : ''}
             {seatedMsg && <>{busy || shown ? ' · ' : ''}{seatedMsg}</>}
           </span>
         </div>
@@ -403,7 +389,7 @@ export function IcmTab() {
 
       {shown && (
         <div className="panel bf-panel">
-          <h3><Term id="bubble-factor">Bubble factor</Term> giữa các ghế{shown.matrix.method === 'merged' ? ` (${approxText(shown.matrix.approx, form.rows.length, parsed.others.length)})` : ''}</h3>
+          <h3><Term id="bubble-factor">Bubble factor</Term> giữa các ghế</h3>
           <p className="muted small">
             Ô hàng A, cột B: A all-in với B (stack hiệu dụng = stack nhỏ hơn) — $EV A mất khi thua chia cho $EV A được khi thắng.
             1.00 = như chipEV; càng lớn càng phải chặt. Equity cần để call = BF / (1 + BF) cho all-in 2 người KHÔNG có dead
@@ -415,7 +401,7 @@ export function IcmTab() {
               <tr><th>A \ B</th>{form.rows.map((_, j) => <th key={j}>{j + 1}</th>)}</tr>
             </thead>
             <tbody>
-              {shown.matrix.bf.map((row, i) => (
+              {shown.bf.map((row, i) => (
                 <tr key={i} className={i === form.hero ? 'hero' : ''}>
                   <th>{i + 1}</th>
                   {row.map((bf, j) => (
@@ -431,9 +417,9 @@ export function IcmTab() {
       <div className="panel">
         <h3>Giả định của mô hình</h3>
         <ul className="muted small">
-          <li>Malmuth–Harville: xác suất về nhất = stack / tổng chip; các hạng sau tính lần lượt theo cùng quy tắc. Không mô phỏng các ván sau (không <Term id="fgs">FGS</Term>), không tính kỹ năng, vị trí hay blind. So với kết quả thực tế / FGS, mô hình này hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.</li>
+          <li>Malmuth–Harville: xác suất về nhất = stack / tổng chip; các hạng sau tính lần lượt theo cùng quy tắc. Không mô phỏng các ván sau (muốn tính thêm: chọn <Term id="fgs">FGS</Term> ở Study push/fold hoặc tab Push/Fold), không tính kỹ năng, vị trí hay blind. So với kết quả thực tế / FGS, mô hình này hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.</li>
           <li>Người chơi ngoài bàn được mô tả bằng tối đa {MAX_FIELD_GROUPS} nhóm (số người × stack). “Phân bố thực tế” chia sân theo phân bố log-normal (hệ số biến thiên 0,8) thành {SHAPE_TEXT}, tổng chip bằng số người × stack TB. “Đều nhau” cho mọi người stack TB: stack ngắn bị đánh giá thấp.</li>
-          <li>Khi số trạng thái quá lớn (sân hàng trăm / nghìn người, nhiều hạng trả thưởng), mỗi phép tính giữ riêng các ghế xa stack sân nhất (stack ngắn được giữ trước), gộp các ghế gần stack sân vào nhóm gần nhất, và nếu vẫn quá lớn thì gộp các nhóm stack lớn của sân trước — kết quả ghi “xấp xỉ” kèm phần đã gộp.</li>
+          <li>Tính đúng theo mô hình cho mọi cỡ giải, kể cả hàng chục nghìn người: không gộp ghế hay nhóm stack nào.</li>
           <li>Prize pool = số entry × buy-in (bỏ qua phí; giải re-entry tính mỗi lần mua vào){withBounty ? '; với PKO/KO chỉ tính phần không phải bounty' : ''}.
             {withBounty && (progressive > 0
               ? ` Bounty KHÔNG cộng vào $EV ICM. PKO: loại một người, bạn nhận ngay ${pct(1 - progressive, 0)} bounty của họ bằng tiền (cột “tiền ngay”), ${pct(progressive, 0)} còn lại cộng vào bounty trên đầu bạn (không phải tiền ngay: người loại bạn sẽ nhận phần đó; nếu vô địch bạn nhận lại).`

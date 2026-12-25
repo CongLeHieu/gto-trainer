@@ -2,7 +2,7 @@
 // threshold (P-5), break-even equity and hero chip value (P-3, P-4), cached bubble factors (F-1), bounty comparison
 // rule (R-6), every responder's range at open nodes (P-6).
 import { describe, it, expect } from 'vitest';
-import { bubbleFactor, matrixStateBudget } from '../src/lib/icm';
+import { bubbleFactor } from '../src/lib/icm';
 import { MultiGame, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import {
   borderline, BORDERLINE_BB, bountyCompareAvailable, confrontationBfs, EV_TIE_BB, evBand, evBandCounts, formatDiff, heroChipValue,
@@ -124,7 +124,7 @@ describe('B-5 fix F-1: bubble factors from one cached matrix per solve', () => {
     const direct = confrontationBfs(sngBubble, node);
     expect(a.map((x) => x.vs)).toEqual([1, 2, 3]);
     a.forEach((x, i) => expect(x.bf).toBeCloseTo(direct[i].bf, 12));
-    expect(a[0].bf).toBeCloseTo(bubbleFactor(sngBubble.stacks, sngBubble.payouts!, 0, 1, undefined, { stateBudget: matrixStateBudget(4) }), 12);
+    expect(a[0].bf).toBeCloseTo(bubbleFactor(sngBubble.stacks, sngBubble.payouts!, 0, 1), 12);
     expect(studyReport(m, sngBubble, res, node).bf).toEqual(a);
   });
 });

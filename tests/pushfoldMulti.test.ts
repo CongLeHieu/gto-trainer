@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { solvePushFold } from '../src/lib/pushfold';
 import {
-  gameFromSettings, icmStates, MultiGame, multiGameErrors, payoffs, positionLabels, posts, seatOrder, showdownStacks,
-  solveMultiPushFold, solverField, SOLVER_STATE_BUDGET, stealStacks,
+  gameFromSettings, MultiGame, multiGameErrors, payoffs, positionLabels, posts, seatOrder, showdownStacks,
+  solveMultiPushFold, stealStacks,
 } from '../src/lib/pushfoldMulti';
 import { realisticField } from '../src/lib/icm';
 import { sitePreset, withEventType, withStage, withTableSize } from '../src/lib/tournament';
@@ -165,14 +165,4 @@ describe('multiway push/fold: settings', () => {
     expect(gameFromSettings(s, { mode: 'icm', stackSource: 'uniform', uniformBb: 10, pko: false }).errors[0]).toMatch(/Số người còn lại/);
   });
 
-  it('solver field: never collapses a multi-group field to one average group (QA B-3 P-1)', () => {
-    const groups = realisticField(1492, 30);
-    const f = solverField(groups, 9, 1500);
-    // No variant with ≥ 2 groups fits the exact DP: the realistic groups are kept (icm.ts merges seats per evaluation).
-    expect(f.length).toBe(3);
-    expect(icmStates(9, f.slice(0, 1), 1500)).toBeLessThanOrEqual(SOLVER_STATE_BUDGET);
-    expect(sum(f.map((g) => g.count))).toBe(1492);
-    expect(sum(f.map((g) => g.count * g.stack))).toBeCloseTo(sum(groups.map((g) => g.count * g.stack)), 6);
-    expect(solverField(realisticField(20, 30), 9, 18)).toHaveLength(3); // small field: all three groups kept
-  });
 });

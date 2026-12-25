@@ -2,7 +2,6 @@
 // fieldRows without a result).
 import { describe, expect, it } from 'vitest';
 import { defaultDrillConfig, drillStageSettings, DRILL_STAGES, seatedStages } from '../src/lib/drill';
-import { fieldRows } from '../src/lib/icm';
 import { effectiveChoice, gameFromSettings, PfChoice } from '../src/lib/pushfoldMulti';
 import { editChoice, StudyChoice, studyGames } from '../src/lib/study';
 import { allSeated, allSeatedMsg, defaultSettings, seatedNote, withCustomPayouts, withEventType } from '../src/lib/tournament';
@@ -51,14 +50,5 @@ describe('seatedStages', () => {
     for (const stage of DRILL_STAGES) expect(got.has(stage), stage).toBe(allSeated(drillStageSettings(sat, { ...draft, stage })));
     expect(got.size).toBeGreaterThan(0);
     expect(seatedStages(defaultSettings(), defaultDrillConfig(defaultSettings())).size).toBe(0);
-  });
-});
-
-describe('fieldRows without a result', () => {
-  it('one row per non-empty group, $EV and chip share 0 (same as an all-zero result)', () => {
-    const groups = [{ count: 3, stack: 10 }, { count: 0, stack: 5 }, { count: 2, stack: 20 }];
-    expect(fieldRows(groups)).toEqual(fieldRows(groups, { groupEach: [0, 0, 0] }));
-    expect(fieldRows(groups, null)).toEqual(fieldRows(groups, { groupEach: [0, 0, 0] }));
-    expect(fieldRows(groups).map((r) => [r.count, r.avgStack, r.each, r.merged])).toEqual([[3, 10, 0, false], [2, 20, 0, false]]);
   });
 });

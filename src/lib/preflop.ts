@@ -736,7 +736,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       return out;
     };
     // Terminals that cannot happen (no raise / flat / 3-bet / 4-bet to size) get zero constants, not utilities (QA B-44b F-3:
-    // under ICM each is a new stack multiset, 60–90 ms on a bubble, and could set the merged-field flag). Never read.
+    // under ICM each is a new stack multiset, 60–90 ms on a bubble). Never read.
     const Z = () => new Float64Array(n);
     const ZL = (): Lottery => ({ c0: Z(), cS: Z(), cW: Z(), cT: Z(), mix: false });
     const x3 = sz.threeBet[j] ?? threeBetSize(n, k, j, o);
