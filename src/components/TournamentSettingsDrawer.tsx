@@ -357,7 +357,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
       <div className="row drawer-footer">
         <button className="primary" disabled={errors.length > 0} onClick={save}>Lưu</button>
         <button onClick={onCancel}>Huỷ</button>
-        <button className="link" autoFocus={focus === 'defaults'} onClick={() => load(defaultSettings(), true, 'defaults')}>Mặc định (GG · 8-max · PKO)</button>
+        <button className="link" autoFocus={focus === 'defaults'} onClick={() => load(defaultSettings(), true, 'defaults')}>Mặc định (GG · 8-max · Freezeout)</button>
       </div>
     </>
   );

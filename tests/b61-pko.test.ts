@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { bountyMean as drillBountyMean } from '../src/lib/drill';
 import { bountyRatio } from '../src/lib/pkoRatio';
 import { effectiveChoice, gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { bountyMean, defaultSettings, sitePreset, withEventType, withStage, withTableSize } from '../src/lib/tournament';
+import { bountyMean, sitePreset, withEventType, withStage, withTableSize } from '../src/lib/tournament';
 import { m, pct } from './helpers';
 
-const gg = defaultSettings(); // GG PKO, 1,000 runners, mid: 500 left
+const gg = sitePreset('gg'); // GG PKO, 1,000 runners, mid: 500 left
 const choice = (patch: object = {}) => ({ mode: 'chipEV' as const, stackSource: 'settings' as const, uniformBb: 10, pko: true, ...patch });
 
 describe('B-61 AC 1: uniform stacks turn PKO off', () => {

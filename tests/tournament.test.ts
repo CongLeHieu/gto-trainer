@@ -8,14 +8,17 @@ import {
 import { nonIncreasing, sum } from './helpers';
 
 describe('tournament site presets (GG, Stars, WPT, live)', () => {
-  it('default is GG, 8-max, BB ante 1bb, PKO', () => {
+  it('default (nothing saved) is a GG table, 8-max, BB ante 1bb, as a freezeout; the GG preset stays a PKO (UX-3b)', () => {
     const s = defaultSettings();
     expect(s.site).toBe('gg');
     expect(s.tableSize).toBe(8);
     expect(s.ante).toEqual({ type: 'bb', amount: 1 });
-    expect(s.eventType).toBe('pko');
-    expect(s.bounty).toEqual({ share: 0.5, progressive: 0.5 });
+    expect(s.eventType).toBe('freezeout');
+    expect(s.bounty).toBeUndefined();
     expect(validateSettings(s)).toEqual([]);
+    expect(sitePreset('gg')).toEqual({ ...s, eventType: 'pko', bounty: { share: 0.5, progressive: 0.5 } });
+    // settings saved as a PKO (by the default of older versions too) are read back as they are
+    expect(deserializeSettings(serializeSettings(sitePreset('gg'), 1))).toEqual(sitePreset('gg'));
   });
 
   it('every site preset is valid and independent (no shared mutable objects)', () => {
@@ -40,7 +43,7 @@ describe('tournament site presets (GG, Stars, WPT, live)', () => {
       expect(nonIncreasing(t)).toBe(true);
       expect(t.every((x) => x > 0)).toBe(true);
       expect(t.length).toBeLessThanOrEqual(n);
-      expect(validateSettings(withPayoutPreset(withFieldSize(defaultSettings(), n), p)), `${p} ${n}`).toEqual([]);
+      expect(validateSettings(withPayoutPreset(withFieldSize(sitePreset('gg'), n), p)), `${p} ${n}`).toEqual([]);
     }
     expect(presetPayouts('custom', 100)).toBeNull();
   });
@@ -76,7 +79,7 @@ describe('tournament site presets (GG, Stars, WPT, live)', () => {
 
   it('satellite seats are equal prizes', () => {
     expect(satellitePayouts(4)).toEqual([0.25, 0.25, 0.25, 0.25]);
-    const s = withEventType(defaultSettings(), 'satellite');
+    const s = withEventType(sitePreset('gg'), 'satellite');
     expect(s.payoutPreset).toBe('satellite');
     expect(s.seats).toBe(100);
     expect(s.payouts.length).toBe(100);
@@ -88,7 +91,7 @@ describe('tournament site presets (GG, Stars, WPT, live)', () => {
   });
 
   it('field size change regenerates preset tables but keeps custom tables', () => {
-    const s = withFieldSize(defaultSettings(), 100);
+    const s = withFieldSize(sitePreset('gg'), 100);
     expect(s.payouts.length).toBe(15);
     const c = { ...withPayoutPreset(s, 'custom'), payouts: [0.5, 0.3, 0.2] };
     expect(withFieldSize(c, 500).payouts).toEqual([0.5, 0.3, 0.2]);
@@ -113,8 +116,7 @@ describe('custom payout paste', () => {
 });
 
 describe('validation', () => {
-  const base = defaultSettings;
-  const errs = (patch: Partial<TournamentSettings>) => validateSettings({ ...base(), ...patch });
+  const errs = (patch: Partial<TournamentSettings>) => validateSettings({ ...sitePreset('gg'), ...patch });
 
   it('payouts must sum to 1 within 1e-6', () => {
     expect(errs({ payouts: [0.5, 0.3, 0.2 + 5e-7] })).toEqual([]);
@@ -151,8 +153,8 @@ describe('validation', () => {
 describe('serialization', () => {
   it('round-trips every preset and edited settings', () => {
     const cases: TournamentSettings[] = SITE_PRESETS.map(sitePreset);
-    cases.push({ ...withEventType(withFieldSize(defaultSettings(), 45), 'satellite'), stacks: [12.5, 30, 8], stage: 'bubble' });
-    cases.push({ ...withPayoutPreset(defaultSettings(), 'custom'), payouts: [0.6, 0.4], tableSize: 2 });
+    cases.push({ ...withEventType(withFieldSize(sitePreset('gg'), 45), 'satellite'), stacks: [12.5, 30, 8], stage: 'bubble' });
+    cases.push({ ...withPayoutPreset(sitePreset('gg'), 'custom'), payouts: [0.6, 0.4], tableSize: 2 });
     for (const s of cases) {
       expect(deserializeSettings(JSON.stringify(serializeSettings(s)))).toEqual(s); // localStorage string
       expect(deserializeSettings(serializeSettings(s))).toEqual(s); // jsonb from Supabase
@@ -161,8 +163,8 @@ describe('serialization', () => {
   it('rejects malformed or invalid data', () => {
     expect(deserializeSettings('not json')).toBeNull();
     expect(deserializeSettings(null)).toBeNull();
-    expect(deserializeSettings(JSON.stringify({ v: 999, settings: defaultSettings() }))).toBeNull();
-    expect(deserializeSettings(JSON.stringify({ v: 1, settings: { ...defaultSettings(), payouts: [0.9] } }))).toBeNull();
-    expect(deserializeSettings({ v: 1, settings: { ...defaultSettings(), ante: null } })).toBeNull();
+    expect(deserializeSettings(JSON.stringify({ v: 999, settings: sitePreset('gg') }))).toBeNull();
+    expect(deserializeSettings(JSON.stringify({ v: 1, settings: { ...sitePreset('gg'), payouts: [0.9] } }))).toBeNull();
+    expect(deserializeSettings({ v: 1, settings: { ...sitePreset('gg'), ante: null } })).toBeNull();
   });
 });

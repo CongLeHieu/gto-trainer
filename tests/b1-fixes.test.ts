@@ -1,7 +1,7 @@
 // Regression tests for the QA round B-1 fixes (see qa/reports/B-1/fixer.md).
 import { describe, it, expect } from 'vitest';
 import {
-  defaultPlayersLeft, defaultSettings, deserializeSettings, MAX_CUSTOM_PLACES, MAX_FIELD_SIZE, MAX_PASTE_CHARS, parsePayoutTable,
+  defaultPlayersLeft, deserializeSettings, MAX_CUSTOM_PLACES, MAX_FIELD_SIZE, MAX_PASTE_CHARS, parsePayoutTable,
   presetPayouts, readStoredSettings, satellitePayouts, serializeSettings, SETTINGS_VERSION, sitePreset, smallFieldPayouts,
   syncAction, TournamentSettings, validateSettings, withCustomPayouts, withEventType, withFieldSize, withPayoutPreset, withStage,
   withTableSize, PAYOUT_CURVES, generatePayouts,
@@ -9,7 +9,7 @@ import {
 import { KeyValueStore, LEGACY_KEY, loadAccountCopy, migrateLegacyCopy, readLocalCopy, storageKey } from '../src/lib/settingsStorage';
 import { ok, round, sum } from './helpers';
 
-const sat = () => withEventType(defaultSettings(), 'satellite');
+const sat = () => withEventType(sitePreset('gg'), 'satellite');
 
 describe('R-1: invalid / huge satellite seats never crash', () => {
   it('NaN seats are stored for validation, the old table is kept', () => {
@@ -35,7 +35,7 @@ describe('R-1: invalid / huge satellite seats never crash', () => {
 
 describe('R-2: no payout regeneration above MAX_FIELD_SIZE or for non-integers', () => {
   it('1e9 entries: instant, table kept, error reported', () => {
-    const s = withPayoutPreset(defaultSettings(), 'top20');
+    const s = withPayoutPreset(sitePreset('gg'), 'top20');
     const t0 = performance.now();
     const t = withFieldSize(s, 1e9);
     expect(performance.now() - t0).toBeLessThan(50);
@@ -89,7 +89,7 @@ describe('payout paste parsing (T-1, T-2, T-3, P-4, P-5, R-7)', () => {
     expect(round(ok(parsePayoutTable('0.5\n0.3\n0.2')).payouts)).toEqual([0.5, 0.3, 0.2]);
   });
   it('custom tables longer than MAX_CUSTOM_PLACES do not validate', () => {
-    const s = withCustomPayouts(withFieldSize(defaultSettings(), MAX_FIELD_SIZE), Array(MAX_CUSTOM_PLACES + 1).fill(1 / (MAX_CUSTOM_PLACES + 1)));
+    const s = withCustomPayouts(withFieldSize(sitePreset('gg'), MAX_FIELD_SIZE), Array(MAX_CUSTOM_PLACES + 1).fill(1 / (MAX_CUSTOM_PLACES + 1)));
     expect(validateSettings(s).some((m) => m.includes('tối đa'))).toBe(true);
   });
 });
@@ -159,7 +159,7 @@ describe('payout realism (P-1, P-2)', () => {
 
 describe('ICM inputs (P-6, P-7)', () => {
   it('stage defaults for players left', () => {
-    const s = defaultSettings(); // 1000 entries, 150 paid, 8-max
+    const s = sitePreset('gg'); // 1000 entries, 150 paid, 8-max
     expect(withStage(s, 'early').playersLeft).toBe(1000);
     expect(withStage(s, 'nearBubble').playersLeft).toBe(165);
     expect(withStage(s, 'bubble').playersLeft).toBe(151);
@@ -172,12 +172,12 @@ describe('ICM inputs (P-6, P-7)', () => {
     }
   });
   it('field size / payouts changes keep players left consistent', () => {
-    const s = withStage(defaultSettings(), 'bubble');
+    const s = withStage(sitePreset('gg'), 'bubble');
     expect(withFieldSize(s, 100).playersLeft).toBe(16);
     expect(withCustomPayouts(s, [0.5, 0.3, 0.2]).playersLeft).toBe(4);
   });
   it('validation of players left, seats, stack depth and per-seat bounties', () => {
-    const e = (p: Partial<TournamentSettings>) => validateSettings({ ...defaultSettings(), ...p });
+    const e = (p: Partial<TournamentSettings>) => validateSettings({ ...sitePreset('gg'), ...p });
     expect(e({ playersLeft: 1 })).toContain('Số người còn lại phải là số nguyên từ 2 đến số người chơi');
     expect(e({ playersLeft: 1001 })).toContain('Số người còn lại phải là số nguyên từ 2 đến số người chơi');
     expect(e({ playersLeft: 3, stacks: [10, 20, 30, 40] })).toContain('Số stack (4) nhiều hơn số người còn lại (3)');
@@ -191,8 +191,8 @@ describe('ICM inputs (P-6, P-7)', () => {
     expect(e({ eventType: 'freezeout', bounty: undefined, bounties: [1, 1] })).toContain('Bounty từng ghế chỉ dùng cho giải PKO/KO');
   });
   it('leaving a bounty event drops per-seat bounties; smaller table clamps seats', () => {
-    expect(withEventType({ ...defaultSettings(), bounties: [1, 2] }, 'freezeout').bounties).toBeUndefined();
-    const t = withTableSize({ ...defaultSettings(), heroSeat: 8, buttonSeat: 7 }, 6);
+    expect(withEventType({ ...sitePreset('gg'), bounties: [1, 2] }, 'freezeout').bounties).toBeUndefined();
+    const t = withTableSize({ ...sitePreset('gg'), heroSeat: 8, buttonSeat: 7 }, 6);
     expect([t.heroSeat, t.buttonSeat]).toEqual([6, 6]);
     expect(validateSettings(t)).toEqual([]);
   });
@@ -200,26 +200,26 @@ describe('ICM inputs (P-6, P-7)', () => {
 
 describe('ante cap (P-9), preset keys (R-8), rebuy vs re-entry (P-11)', () => {
   it('classic ante is capped at 0.5bb per player', () => {
-    const e = (amount: number) => validateSettings({ ...defaultSettings(), ante: { type: 'classic', amount } });
+    const e = (amount: number) => validateSettings({ ...sitePreset('gg'), ante: { type: 'classic', amount } });
     expect(e(0.5)).toEqual([]);
     expect(e(0.6)).toContain('Ante cổ điển (mỗi người) không quá 0.5bb');
-    expect(validateSettings({ ...defaultSettings(), ante: { type: 'bb', amount: 1.5 } })).toEqual([]);
+    expect(validateSettings({ ...sitePreset('gg'), ante: { type: 'bb', amount: 1.5 } })).toEqual([]);
   });
   it('prototype keys are not payout preset ids', () => {
     for (const k of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
-      expect(validateSettings({ ...defaultSettings(), payoutPreset: k as never })).toContain('Kiểu trả thưởng không hợp lệ');
-      expect(deserializeSettings({ v: SETTINGS_VERSION, updatedAt: 1, settings: { ...defaultSettings(), payoutPreset: k } })).toBeNull();
-      expect(deserializeSettings({ v: 1, settings: { ...defaultSettings(), payoutPreset: k } })).toBeNull();
+      expect(validateSettings({ ...sitePreset('gg'), payoutPreset: k as never })).toContain('Kiểu trả thưởng không hợp lệ');
+      expect(deserializeSettings({ v: SETTINGS_VERSION, updatedAt: 1, settings: { ...sitePreset('gg'), payoutPreset: k } })).toBeNull();
+      expect(deserializeSettings({ v: 1, settings: { ...sitePreset('gg'), payoutPreset: k } })).toBeNull();
     }
   });
   it('rebuy is a separate event type', () => {
-    expect(validateSettings(withEventType(defaultSettings(), 'rebuy'))).toEqual([]);
+    expect(validateSettings(withEventType(sitePreset('gg'), 'rebuy'))).toEqual([]);
   });
 });
 
 describe('serialization v2 (F-1) and migration from v1', () => {
   it('generated tables are not stored; 100k-entry settings stay tiny and round-trip', () => {
-    const s = withFieldSize(withPayoutPreset(defaultSettings(), 'top20'), MAX_FIELD_SIZE);
+    const s = withFieldSize(withPayoutPreset(sitePreset('gg'), 'top20'), MAX_FIELD_SIZE);
     const json = JSON.stringify(serializeSettings(s, 123));
     expect(json.length).toBeLessThan(2000);
     expect(JSON.parse(json).settings.payouts).toBeUndefined();
@@ -227,7 +227,7 @@ describe('serialization v2 (F-1) and migration from v1', () => {
   });
   it('custom tables are stored rounded to 8 significant digits and still validate', () => {
     const r = ok(parsePayoutTable(Array.from({ length: 3000 }, (_, i) => String(3000 - i)).join('\n')));
-    const s = withCustomPayouts(withFieldSize(defaultSettings(), 10000), r.payouts);
+    const s = withCustomPayouts(withFieldSize(sitePreset('gg'), 10000), r.payouts);
     const back = deserializeSettings(serializeSettings(s))!;
     expect(back).not.toBeNull();
     expect(back.payouts.every((x, i) => Math.abs(x - s.payouts[i]) <= 1e-7 * s.payouts[i])).toBe(true);
@@ -235,19 +235,19 @@ describe('serialization v2 (F-1) and migration from v1', () => {
   });
   it('readStoredSettings tells none / ok (with updatedAt) / future / invalid apart', () => {
     expect(readStoredSettings(null)).toEqual({ kind: 'none' });
-    expect(readStoredSettings(serializeSettings(defaultSettings(), 42))).toMatchObject({ kind: 'ok', updatedAt: 42 });
+    expect(readStoredSettings(serializeSettings(sitePreset('gg'), 42))).toMatchObject({ kind: 'ok', updatedAt: 42 });
     expect(readStoredSettings({ v: SETTINGS_VERSION + 1, settings: {} })).toEqual({ kind: 'future', version: SETTINGS_VERSION + 1 });
     expect(readStoredSettings('not json')).toEqual({ kind: 'invalid' });
     expect(readStoredSettings({ v: SETTINGS_VERSION, settings: {} })).toEqual({ kind: 'invalid' });
   });
   it('old v1 envelopes still load: new fields get defaults, generated tables use the current formula', () => {
-    const { playersLeft: _p, startingStackBb: _s, avgStackBb: _a, heroSeat: _h, buttonSeat: _b, ...v1 } = defaultSettings();
+    const { playersLeft: _p, startingStackBb: _s, avgStackBb: _a, heroSeat: _h, buttonSeat: _b, ...v1 } = sitePreset('gg');
     const old = { ...v1, payouts: [0.5, 0.3, 0.2], fieldSize: 1000 }; // whatever the old formula stored
     const r = readStoredSettings(JSON.stringify({ v: 1, settings: old }));
     expect(r.kind).toBe('ok');
     if (r.kind !== 'ok') return;
     expect(r.updatedAt).toBe(0);
-    expect(r.settings).toEqual(defaultSettings());
+    expect(r.settings).toEqual(sitePreset('gg'));
     // a v1 custom table is kept as stored
     const c = readStoredSettings({ v: 1, settings: { ...v1, payoutPreset: 'custom', payouts: [0.6, 0.4] } });
     expect(c.kind === 'ok' && c.settings.payouts).toEqual([0.6, 0.4]);
@@ -259,7 +259,7 @@ describe('serialization v2 (F-1) and migration from v1', () => {
 });
 
 describe('sync decision (R-3, R-4, R-5)', () => {
-  const okAt = (updatedAt: number) => ({ kind: 'ok' as const, settings: defaultSettings(), updatedAt });
+  const okAt = (updatedAt: number) => ({ kind: 'ok' as const, settings: sitePreset('gg'), updatedAt });
   it('newer copy wins; unreadable or future remote rows are never overwritten automatically', () => {
     expect(syncAction(okAt(10), okAt(20))).toBe('pull');
     expect(syncAction(okAt(20), okAt(10))).toBe('push');
@@ -282,7 +282,7 @@ describe('local copies per owner (account switch)', () => {
       removeItem: (k) => { data.delete(k); },
     };
   };
-  const copy = (updatedAt: number, s: TournamentSettings = defaultSettings()) => JSON.stringify(serializeSettings(s, updatedAt));
+  const copy = (updatedAt: number, s: TournamentSettings = sitePreset('gg')) => JSON.stringify(serializeSettings(s, updatedAt));
   const stars = sitePreset('stars');
 
   it('keys: one per account, one for signed-out edits', () => {
@@ -295,13 +295,13 @@ describe('local copies per owner (account switch)', () => {
     expect(local).toMatchObject({ kind: 'ok', updatedAt: 20, settings: stars });
     expect(store.getItem(storageKey(null))).toBeNull();
     expect(readLocalCopy(store, 'U')).toMatchObject({ kind: 'ok', updatedAt: 20 });
-    expect(syncAction(local, { kind: 'ok', settings: defaultSettings(), updatedAt: 10 })).toBe('push');
+    expect(syncAction(local, { kind: 'ok', settings: sitePreset('gg'), updatedAt: 10 })).toBe('push');
     expect(syncAction(local, { kind: 'none' })).toBe('push');
-    expect(syncAction(local, { kind: 'ok', settings: defaultSettings(), updatedAt: 30 })).toBe('pull');
+    expect(syncAction(local, { kind: 'ok', settings: sitePreset('gg'), updatedAt: 30 })).toBe('pull');
   });
   it("an account's own copy wins over the signed-out copy, which is left alone", () => {
     const store = memStore({ [storageKey('U')]: copy(5), [storageKey(null)]: copy(50, stars) });
-    expect(loadAccountCopy(store, 'U')).toMatchObject({ kind: 'ok', updatedAt: 5, settings: defaultSettings() });
+    expect(loadAccountCopy(store, 'U')).toMatchObject({ kind: 'ok', updatedAt: 5, settings: sitePreset('gg') });
     expect(readLocalCopy(store, null)).toMatchObject({ kind: 'ok', updatedAt: 50 });
   });
   it("another account's copy is never seen, so never pushed: pull the account copy, else nothing", () => {
@@ -309,7 +309,7 @@ describe('local copies per owner (account switch)', () => {
     const local = loadAccountCopy(store, 'U');
     expect(local).toEqual({ kind: 'none' });
     expect(syncAction(local, { kind: 'none' })).toBe('none');
-    expect(syncAction(local, { kind: 'ok', settings: defaultSettings(), updatedAt: 1 })).toBe('pull');
+    expect(syncAction(local, { kind: 'ok', settings: sitePreset('gg'), updatedAt: 1 })).toBe('pull');
     expect(syncAction(local, { kind: 'future', version: 9 })).toBe('blocked');
     expect(syncAction(local, { kind: 'invalid' })).toBe('blocked');
     expect(readLocalCopy(store, 'V')).toMatchObject({ kind: 'ok', updatedAt: 99 });
@@ -335,7 +335,7 @@ describe('local copies per owner (account switch)', () => {
     // an existing per-owner copy is not overwritten; unreadable legacy data reads as invalid (→ defaults)
     const c = memStore({ [LEGACY_KEY]: copy(1, stars), [storageKey(null)]: copy(2) });
     migrateLegacyCopy(c);
-    expect(readLocalCopy(c, null)).toMatchObject({ kind: 'ok', updatedAt: 2, settings: defaultSettings() });
+    expect(readLocalCopy(c, null)).toMatchObject({ kind: 'ok', updatedAt: 2, settings: sitePreset('gg') });
     const d = memStore({ [LEGACY_KEY]: 'not json' });
     migrateLegacyCopy(d);
     expect(d.getItem(LEGACY_KEY)).toBeNull();
