@@ -2,7 +2,7 @@
 import { browserStore } from '../lib/settingsStorage';
 import { moduleStore } from './moduleStore';
 
-export const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb'], ['run', 'Chơi cả giải'], ['bot', 'Đấu bot'], ['plan', 'Kế hoạch luyện']] as const;
+export const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb'], ['run', 'Chơi cả giải'], ['bot', 'Đấu bot'], ['mini', 'Giải tay đôi'], ['plan', 'Kế hoạch luyện']] as const;
 export type View = (typeof VIEWS)[number][0];
 const VIEW_KEY = 'gto.trainerView';
 const stored = browserStore.getItem(VIEW_KEY);

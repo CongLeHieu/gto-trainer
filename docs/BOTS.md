@@ -1,6 +1,6 @@
 # Practice vs bot (Phase 5, T-11)
 
-Status: **T-11a (GTO bot), T-11b (five bots with a weakness, two grades) and T-11c (unnamed opponent) built** (Trainer → Đấu bot); next: the mini-tournament (T-11d). Decided with the owner on 2026-12-25.
+Status: **T-11a (GTO bot), T-11b (five bots with a weakness, two grades), T-11c (unnamed opponent) (Trainer → Đấu bot) and T-11d (mini-tournament, Trainer → Giải tay đôi) built.** Decided with the owner on 2026-12-25.
 
 ## Decisions
 - **Solver only.** Bots play from our own solver's strategies. No Claude API or other LLM, neither to play nor to grade.
@@ -112,13 +112,31 @@ table; the poker-critic checks that the two agree.
   after 10 hands, 8 in 10 after 20 and 9 in 10 after 30, for an observer who knows every frequency. The page suggests 20.
   A player who never bets or 3-bets gets it right only about 4 times in 10 after 20 hands (QA T-11c).
 
+## T-11d as built
+- **Format** (`src/lib/play/miniTourney.ts`): a knockout of 2, 4 or 8 players, so 1 to 3 heads-up matches. Each match starts at 40bb each and the
+  first level; the blinds rise every 10 or 4 hands, the button moves every hand, no chips means out. The opponents are different bots with a
+  weakness, drawn at random and named (not the light 3-bet caller: under 28bb a 3-bet is all-in, so it would hardly show); the final is against the GTO bot.
+- **Why heads-up.** A full table needs flops for every pair of seats and stacks, and the preflop model has equal stacks and one caller.
+  Heads-up only the smaller stack counts, so real, unequal stacks fit the model exactly (`stackBb`), and chipEV equals ICM whatever the prizes:
+  the grade needs no correction. The full-table run with ICM stays T-7 (push/fold).
+- **Any stack.** Preflop is solved live at the hand's real stack (about 0.1 s). Flops are solved ahead at 40, 30, 20 and 15bb (`HU_SPOTS`, 180
+  files) and used for the nearest stack by ratio (`huSpot`), with the ranges and all-ins of the real one (`fitStack`); `covers` puts the hands
+  that only come at the other stacks into those solves. The turn and river are solved live at the real stack. Flop grades between two depths are therefore less precise.
+- **Short stacks.** Under 12.5bb only all-in or fold; there every bot plays like the solver (the flaws have no push/fold part). At 2bb or
+  less the blinds leave no decision and both are all-in.
+- **Every deal counts**: the bot may fold its small blind (at the 9-handed spots only hands it opens are dealt).
+- **Winning chance.** Heads-up the chance to win grows with the chips, so a loss of EV is shown as a share of the match too: 1bb costs more at high blinds.
+- **No limp.** The preflop model has none, so the small blind folds 23–30 % of hands that solvers with a limp mostly play at this ante; the page says so. A heads-up
+  limp branch is the most valuable next step (QA T-11d P-1).
+- **State** is stored after every hand; a reload deals the same hand again.
+
 ## Build order
 | ID | Step |
 |---|---|
 | ~~T-11a~~ (done) | GTO bot: one heads-up hand, preflop → river, from a chosen spot; GTO grade; bot's cards shown after the hand |
 | ~~T-11b~~ (done) | Skewed strategies with range tracking, best response, exploit grade; all five bots (over-folder and calling station moved here from T-11c: one flop rebuild for all) |
 | ~~T-11c~~ (done) | Unnamed opponent: play without knowing the type, guess it, revealed at the end of the session |
-| T-11d | Mini-tournament vs bots with rising blinds (extends the tournament run, T-7) |
+| ~~T-11d~~ (done) | Mini-tournament vs bots with rising blinds: a knockout of heads-up matches |
 
 Tests to plan for: the skewed strategy still sums to 1 and stays within its limits; skew 0 equals the GTO bot; the best
 response never earns less than the GTO strategy against the same bot; hands can be replayed from a seed.

@@ -1,0 +1,10 @@
+/* The mini-tournament (T-11d): lazy with its chunk. */
+.pm-head p { margin: var(--sp-1) 0; }
+.pm-chips { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; font-variant-numeric: tabular-nums; }
+.pm-chips .pb-bar > span { background: var(--accent); }
+.pm-finish h3 { outline: none; }
+.pm-finish button { min-height: var(--tap); }
+.pm-mistakes { list-style: none; padding: 0; margin: 0; }
+.pm-mistakes li { display: flex; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-2) 0; }
+.pm-cards { flex: none; display: flex; }
+.pm-mistakes .card { width: 26px; height: 34px; font-size: var(--fs-sm); border-radius: var(--r-cell); box-shadow: none; margin: 0 1px; }

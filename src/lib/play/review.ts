@@ -30,7 +30,8 @@ export function botPlay(log: readonly PlayDecision[], i: number): string | null 
 /** The grade that counts: against a bot with a weakness the one against its best exploit, which the player is there to practise. */
 export const mainGrade = (bot: Bot, d: PlayDecision): ExploitGrade | null => (d.who !== 'hero' ? null : isFlawed(bot) ? d.exploit ?? null : d);
 
-const bestOf = (loss: readonly number[]) => loss.reduce((b, x, i) => (x < loss[b] ? i : b), 0);
+/** The option that loses least. */
+export const bestOf = (loss: readonly number[]) => loss.reduce((b, x, i) => (x < loss[b] ? i : b), 0);
 
 export interface Deviation {
   /** Options: the solver's most frequent action with this hand, and the best one against this bot. */

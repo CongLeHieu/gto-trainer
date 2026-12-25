@@ -13,14 +13,16 @@ const PreflopDrill = lazyRetry(() => import('./PreflopDrill').then((m) => ({ def
 const TourneyRun = lazyRetry(() => import('./TourneyRun').then((m) => ({ default: m.TourneyRun })));
 // Hands against the GTO bot (T-11a): own chunk.
 const PlayBot = lazyRetry(() => import('./PlayBot').then((m) => ({ default: m.PlayBot })));
+// The mini-tournament against the bots (T-11d): own chunk.
+const PlayMini = lazyRetry(() => import('./PlayMini').then((m) => ({ default: m.PlayMini })));
 // Leak profile, hands to review and the daily plan (T-8): own chunk.
 const TrainingPlan = lazyRetry(() => import('./TrainingPlan').then((m) => ({ default: m.TrainingPlan })));
-const PRELOAD = { preflop: PreflopDrill.preload, run: TourneyRun.preload, bot: PlayBot.preload, plan: TrainingPlan.preload } as const;
+const PRELOAD = { preflop: PreflopDrill.preload, run: TourneyRun.preload, bot: PlayBot.preload, mini: PlayMini.preload, plan: TrainingPlan.preload } as const;
 
 /** An opened drill link (T-9) is a push/fold drill: its view shows it (the stored choice is kept). */
 onSharedDrill(() => view.set({ v: 'pushfold' }));
 
-/** Trainer tab: the push/fold tournament drill, the preflop drill 15–60bb (B-45), the tournament run (T-7), hands against the bot (T-11a) or the training plan (T-8), switched at the top. */
+/** Trainer tab: the push/fold tournament drill, the preflop drill 15–60bb (B-45), the tournament run (T-7), hands against the bot (T-11a), the mini-tournament (T-11d) or the training plan (T-8), switched at the top. */
 export function TrainerTab({ user }: { user: User | null }) {
   const { v } = view.use();
   return (
@@ -38,6 +40,7 @@ export function TrainerTab({ user }: { user: User | null }) {
       {v === 'preflop' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopDrill uid={user?.id} /></LazySlot>}
       {v === 'run' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><TourneyRun /></LazySlot>}
       {v === 'bot' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><PlayBot /></LazySlot>}
+      {v === 'mini' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><PlayMini /></LazySlot>}
       {v === 'plan' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><TrainingPlan uid={user?.id} /></LazySlot>}
     </div>
   );

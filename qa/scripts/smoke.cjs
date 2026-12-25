@@ -303,6 +303,20 @@ async function tab(page, name) {
       && (await page.getByRole('button', { name: 'Phiên mới' }).count()) === 1, await page.locator('.pb-hidden h3').textContent());
   }
 
+  // ---------------- Trainer: the mini-tournament against the bots (T-11d); whole matches: qa/scripts/play-mini.cjs ----------------
+  {
+    await page.getByRole('button', { name: 'Giải tay đôi', exact: true }).click();
+    await page.getByRole('button', { name: 'Bắt đầu giải' }).click();
+    const next = page.locator('.pb-do button.primary:enabled'), option = page.locator('.pb-do .pfd-act');
+    await option.first().or(next).waitFor({ timeout: 60000 });
+    rec('mini: the first match starts with equal stacks and blinds 25/50', /Bán kết/.test(await page.locator('.pm-head').textContent()) && /25\/50/.test(await page.locator('.pm-head').textContent())
+      && (await page.locator('.pm-chips b').allTextContents()).join() === '2.000,2.000', await page.locator('.pm-head').textContent());
+    if (await option.count()) await page.keyboard.press('f');
+    await next.waitFor({ timeout: 5000 });
+    const after = (await page.locator('.pm-chips b').allTextContents()).map((x) => +x.replace('.', ''));
+    rec('mini: the hand moves the chips', after[0] !== 2000 && after[0] + after[1] === 4000, after.join(' / '));
+  }
+
   // ---------------- Trainer: tournament run (T-7) ----------------
   {
     await page.getByRole('button', { name: 'Chơi cả giải', exact: true }).click();

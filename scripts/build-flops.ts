@@ -1,10 +1,10 @@
 // Solves the flops of the bot game (T-11a): public/flops/<contentId>/<spot>-<srp|3bp>-NN.json and src/lib/play/flopSetId.ts.
-// Deterministic (iteration counts, never time limits). About 45 s per single-raised flop and process, an hour in all on 4 cores.
+// Deterministic (iteration counts, never time limits). About 45 s per single-raised flop and process, about 90 minutes in all on 4 cores.
 //
 //   npm run build:flops                 # what is missing in the build folder, then publish; resumes after an interruption
 //   npm run build:flops -- --jobs 2
 //
-// Rebuild when the preflop grid, PLAY_SPOTS, the bots' flaws (bots.ts), the flop tree, the postflop solver or the format change: delete
+// Rebuild when the preflop grid, the spots (spots.ts), the bots' flaws (bots.ts), the flop tree, the postflop solver or the format change: delete
 // bench/results/flops first (tests/play-flops.test.ts compares the shipped ranges with the preflop grid). The folder is
 // named by the content of its files, which are served as immutable.
 import { spawn } from 'node:child_process';
@@ -16,7 +16,7 @@ import equityMatrix from '../src/lib/equity-matrix.json';
 import tieMatrix from '../src/lib/equity-ties.json';
 import { flopRanges } from '../src/lib/play/bots';
 import { encodeFlop, flopClasses, flopFileName, sampleFlops } from '../src/lib/play/flopSet';
-import { FLOP_MAX_ITERATIONS, FLOP_TARGET, FLOPS_PER_POT, flopConfig, PLAY_SPOTS, playGame } from '../src/lib/play/spots';
+import { FLOP_MAX_ITERATIONS, FLOP_TARGET, FLOPS_PER_POT, flopConfig, FLOP_SPOTS, playGame } from '../src/lib/play/spots';
 import { classesToCombos, PostflopEngine, runSolve } from '../src/lib/postflop/postflop';
 import { fnv1a64 } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
@@ -30,7 +30,7 @@ const argv = process.argv.slice(2);
 const opt = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
 
 const classes = flopClasses();
-const jobs = PLAY_SPOTS.flatMap((spot, s) => spot.pots.flatMap((pot, p) =>
+const jobs = FLOP_SPOTS.flatMap((spot, s) => spot.pots.flatMap((pot, p) =>
   // another offset per pot: more different boards over the whole set
   sampleFlops(FLOPS_PER_POT, ((2 * s + p) * 0.37 + 0.2) % 1, classes).map((flop, i) => ({ spot, pot, flop, name: flopFileName(spot, pot, i) }))));
 const fileOf = (name: string) => join(TMP, `${name}.json`);
@@ -44,7 +44,9 @@ async function work(names: string[]) {
   const module = new WebAssembly.Module(readFileSync(join(ROOT, 'src/lib/postflop/solver.wasm')));
   for (const j of jobs.filter((x) => names.includes(x.name))) {
     const t0 = Date.now(), game = playGame(j.spot);
-    const r = flopRanges(m, j.spot, await service.get(game, j.spot.opener), j.pot);
+    const covers = [];
+    for (const stackBb of j.spot.covers ?? []) covers.push(await service.get({ ...game, stackBb }, j.spot.opener));
+    const r = flopRanges(m, j.spot, await service.get(game, j.spot.opener), j.pot, covers);
     if (!r) throw new Error(`${j.name}: no such pot`);
     const s = r.spot;
     const solve = new PostflopEngine(module).create(flopConfig(s, j.pot, j.flop));

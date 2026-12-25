@@ -143,6 +143,8 @@ export const PREFLOP_TARGET = 0.002;
 export const PREFLOP_MAX_ITERATIONS = 2000;
 export const PREFLOP_TABLE_SIZES = [2, 6, 7, 8, 9];
 export const PREFLOP_MIN_STACK = 10;
+/** Without raises (`allowRaise` false: fold or all-in) the tree is sound down to the blinds. */
+export const PUSH_FOLD_MIN_STACK = 2;
 export const PREFLOP_MAX_STACK = 100;
 
 const N = N_CLASSES;
@@ -156,7 +158,8 @@ const ONE = new Float64Array(N_CLASSES).fill(1);
 export function preflopGameErrors(g: PreflopGame): string[] {
   const err: string[] = [];
   if (!PREFLOP_TABLE_SIZES.includes(g.n)) err.push('Số người ở bàn phải là 2, 6, 7, 8 hoặc 9');
-  if (!isNum(g.stackBb) || g.stackBb < PREFLOP_MIN_STACK || g.stackBb > PREFLOP_MAX_STACK) err.push(`Stack phải từ ${PREFLOP_MIN_STACK} đến ${PREFLOP_MAX_STACK}bb`);
+  const min = g.allowRaise === false ? PUSH_FOLD_MIN_STACK : PREFLOP_MIN_STACK;
+  if (!isNum(g.stackBb) || g.stackBb < min || g.stackBb > PREFLOP_MAX_STACK) err.push(`Stack phải từ ${min} đến ${PREFLOP_MAX_STACK}bb`);
   if (!isNum(g.openBb) || g.openBb < 2 || g.openBb > 5) err.push('Cỡ open phải từ 2 đến 5bb');
   const a = g.ante;
   if (!a || !['bb', 'classic', 'none'].includes(a.type) || !isNum(a.amount) || a.amount < 0 || a.amount > 2 || (a.type === 'none' && a.amount !== 0)) {
