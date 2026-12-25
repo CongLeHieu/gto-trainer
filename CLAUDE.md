@@ -1,6 +1,7 @@
 # GTO Trainer — project notes for Claude
 
 Poker study webapp. Vite + React + TS static site; all poker math runs client-side in a Web Worker. Supabase (Postgres + magic-link auth, RLS) is optional persistence.
+**Goal (owner, 2026-12-25): learn poker as it is really played, on a GTO foundation. Playing and practising hands must match the real game.** Every agent measures its work against this goal: at each decision the app offers what a player has at a real table, or says beside the buttons what is missing and does not grade it. A limit written in `docs/` is still a gap for the player.
 Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes, ICM, PKO, stack depths 10-60bb); cash-specific content is out of scope.
 
 ## Commands
@@ -30,17 +31,18 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - Keep poker math pure and testable in `src/lib`; UI in `src/components`.
 - Any bug fix in `src/lib` gets a regression test in `tests/`.
 - Practice bots (phase 5, GTO and exploitable bots shipped, `docs/BOTS.md`) play from our solver only: no Claude API or other LLM to play or grade. Exploitable bots are deliberate skews of the solver strategy, graded vs GTO and vs the best exploit.
+- Never decide for the player: no automatic check, fold, call or all-in while he has a real choice (exception: a shortcut he switched on himself). A choice our solution cannot score is offered anyway and marked as not graded.
 - Don't claim solver output is exact GTO: the models are simplified (push/fold, one caller, chipEV preflop, postflop realization) — label approximations honestly.
 
 ## Agents
-- QA: `tester`, `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`. `ux-critic` joins the round whenever the diff touches the UI; `poker-critic` is required whenever it touches poker logic or content; a skipped agent needs a written reason in the round's `skills.md`.
+- QA: `tester`, `realism-checker` (options and rules at every decision against a real table; required whenever the diff touches a screen where hands are dealt, played, graded or described), `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`. `ux-critic` joins the round whenever the diff touches the UI; `poker-critic` is required whenever it touches poker logic or content; a skipped agent needs a written reason in the round's `skills.md`.
 - Improvement loop: `player` (simulated users practicing on the real site), `ux-critic`, `product-manager` (owns `docs/BACKLOG.md`), `developer` — run a full cycle with `/improve-loop` (dogfood → plan → build → QA → ship). The dogfood step (`player` + `ux-critic` on production) runs in every cycle, including the weekly scheduled run, even when the cycle builds only one small item.
 - Progress: `progress-reporter` (read-only status report) — run with `/status`.
 Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 
 ## Working directories (parallel agents)
 - Never switch branches in the primary checkout while agents are running. Each feature branch gets its own git worktree: `git worktree add ../wt-<branch> -b <branch> origin/main` (or `git worktree add ../wt-<branch> <branch>` if it exists). Pass that absolute path to every agent working on the branch.
-- Only ONE writing agent (developer or fixer) at a time per worktree; read-only agents (tester, reviewer, poker-critic, performance-engineer, player, ux-critic) may run in parallel but must not switch branches, must use distinct preview ports (tester 4173, perf 4176, player 4174, ux 4175) and may only write under `qa/` and `bench/`.
+- Only ONE writing agent (developer or fixer) at a time per worktree; read-only agents (tester, reviewer, poker-critic, realism-checker, performance-engineer, player, ux-critic) may run in parallel but must not switch branches, must use distinct preview ports (tester 4173, perf 4176, player 4174, ux 4175, realism 4177) and may only write under `qa/` and `bench/`.
 - The orchestrator commits and pushes from the worktree; remove it with `git worktree remove` after the PR merges.
 
 ## Required checks on every change

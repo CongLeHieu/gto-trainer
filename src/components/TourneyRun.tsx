@@ -20,38 +20,38 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import './tourneyRun.css';
 import { compute } from '../lib/compute';
 import { drillStats, DrillScore, GRADE_LABELS, GRADE_LIMITS, playWord } from '../lib/drill';
+import { posts } from '../lib/chips';
 import { fmtBb } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
 import { browserStore } from '../lib/settingsStorage';
-import type { StudyNode } from '../lib/study';
 import { anteLabel, EVENT_LABELS, hasBounty, paidCount, SPEEDS, tableLabel, TournamentSettings } from '../lib/tournament';
 import {
-  BLIND_STEP, dealPlan, defaultRunConfig, finishHand, fmtStack, HandPlan, HeroAct, heroTurn, ICM_FROM, parseRun, Resolution, reportFor, resolveHand, RUN_AVG_BB,
-  RUN_MODELS, RUN_STARTS, RunConfig, runConfigErrors, RunDecision, runMode, RunState, runSummary, scoreRunDecision, SPEED_TEXT, startRun, startSettings,
+  dealPlan, defaultRunConfig, finishHand, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, parseRun, reportFor,
+  resolveHand, RUN_AVG_BB,
+  RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, runMode, RunState, runSummary, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
 } from '../lib/tourneyRun';
 import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
 
-type Done = Extract<Resolution, { shover: number | null }>;
-
-/** A hand on screen: `node` = the hero's decision (null: none, e.g. a forced all-in); `from` = the state it was dealt from. */
+/** A hand on screen: `turn` = the hero's decision (null: none, e.g. all-in on his blind); `from` = the state it was dealt from. */
 interface Shown {
   plan: HandPlan;
   sol: RunSolution;
-  node: StudyNode | null;
+  turn: HeroStop | null;
   from: RunState;
-  /** The model played for the hero (why), when it did. */
-  auto: string | null;
-  /** After the answer / the auto play: the score (asked hands) and the result. */
+  /** Why his answer is not scored (null: it is). */
+  free: string | null;
+  /** After the answer: what he did, the score (scored turns) and the result. */
+  act: HeroAct | null;
   score: DrillScore | null;
-  res: Done | null;
+  res: HandResult | null;
 }
 
 /** What a play-ahead ends with: the last state to commit and the hand to show (null: the run ended without one). */
 interface Ahead { last: RunState; show: Shown | null }
 
 const RUN_KEY = 'gto.tourneyRun';
-const CONFIG_KEY = 'gto.tourneyRunConfig';
+const CONFIG_KEY = 'gto.tourneyRunConfig2'; // 2: auto-fold off and 10bb by default (realism review)
 
 function loadRun(): RunState | null {
   try { return parseRun(JSON.parse(browserStore.getItem(RUN_KEY) ?? 'null')); } catch { return null; }
@@ -82,8 +82,6 @@ let ahead: { from: RunState; p: Promise<Ahead>; ctl: AbortController } | null = 
 let gen = 0;
 let mounted = 0;
 
-const isHeroIn = (plan: HandPlan, res: Done) => res.shover === plan.heroPos || res.caller === plan.heroPos;
-
 /** Plays from `run` up to the next hand the user must see (or the end), committing nothing. */
 async function playAhead(run: RunState, signal: AbortSignal, onHand?: (no: number) => void): Promise<Ahead> {
   let cur = run;
@@ -95,19 +93,13 @@ async function playAhead(run: RunState, signal: AbortSignal, onHand?: (no: numbe
     onHand?.(plan.no);
     const sol = await compute<RunSolution>({ kind: 'run', game: plan.game, hero: plan.heroPos }, { signal });
     const first = resolveHand(plan, sol);
-    const base = { plan, sol, from, auto: null, score: null };
-    if (!first.stop) {
-      const next = finishHand(from, plan, first, { auto: true });
-      // A hand the hero was in without a decision (forced all-in) or the last hand is shown (QA R-4).
-      if (isHeroIn(plan, first) || next.finish) return { last: next, show: { ...base, node: null, res: first } };
-      cur = next;
-      continue;
-    }
-    const turn = heroTurn(plan, first.stop, reportFor(sol.reports, first.stop), run.config.autoFold);
-    if (turn.ask) return { last: cur, show: { ...base, node: first.stop, res: null } };
-    const res = resolveHand(plan, sol, turn.act) as Done;
+    const base = { plan, sol, from, free: null, act: null, score: null };
+    const turn = first.stop ? heroTurn(plan, first, reportFor(sol.reports, first.stop), run.config.autoFold) : null;
+    if (first.stop && turn && !turn.fold) return { last: cur, show: { ...base, turn: first, free: turn.free, res: null } };
+    const res = (first.stop ? resolveHand(plan, sol, 'fold') : first) as HandResult;
     const next = finishHand(from, plan, res, { auto: true });
-    if (isHeroIn(plan, res) || next.finish) return { last: next, show: { ...base, node: first.stop, auto: turn.why, res } };
+    // A hand the hero was in without a decision (all-in on his blind) or the last hand is shown (QA R-4).
+    if (heroIn(plan, res) || next.finish) return { last: next, show: { ...base, turn: null, res } };
     cur = next;
   }
 }
@@ -158,14 +150,14 @@ function commit(next: RunState) {
 
 function answer(act: HeroAct) {
   const { cur, run, loading } = store.get();
-  if (!cur || !cur.node || cur.res || cur.auto || loading || !run) return;
-  const report = reportFor(cur.sol.reports, cur.node);
-  if (!report) return;
-  const { score, decision } = scoreRunDecision(cur.from, cur.plan, report, act);
-  const res = resolveHand(cur.plan, cur.sol, act) as Done;
-  const next = finishHand(cur.from, cur.plan, res, { decision });
+  if (!cur?.turn || cur.res || loading || !run || (act === 'over' && !cur.turn.canOver)) return;
+  const report = reportFor(cur.sol.reports, cur.turn.stop);
+  if (cur.free === null && !report) return;
+  const scored = cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
+  const res = resolveHand(cur.plan, cur.sol, act) as HandResult;
+  const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: true });
   commit(next);
-  store.set({ cur: { ...cur, score, res } });
+  store.set({ cur: { ...cur, act, score: scored?.score ?? null, res } });
   if (!next.finish) startAhead(next); // played while the user reads the result
 }
 
@@ -219,7 +211,7 @@ export function TourneyRun() {
     };
   }, []);
 
-  // Keyboard: S / C = shove or call, F = fold, Space / Enter = next hand.
+  // Keyboard: S / C = shove or call, A = all-in over a shove, F = fold, Space / Enter = next hand.
   const blocked = useSettingsDialogOpen();
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
@@ -236,6 +228,7 @@ export function TourneyRun() {
       const k = e.key.toUpperCase();
       if (k === 'F') answer('fold');
       else if (k === 'S' || k === 'C') answer('play');
+      else if (k === 'A') answer('over');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -280,8 +273,12 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
   return (
     <>
       <p className="muted small">
-        Bạn ngồi một bàn trong giải, từ điểm bắt đầu đến hết giải. Mỗi ván: chia bài thật, đối thủ chơi theo lời giải push/fold, bạn shove / call / fold
-        khi tới lượt; blind tăng theo mức, người ở bàn khác cũng bị loại, bàn được cân lại tới bàn cuối.
+        Bạn ngồi một bàn trong giải, từ điểm bắt đầu đến hết giải. Mỗi ván: chia bài thật, lượt nào của bạn thì bạn tự quyết định; blind tăng theo
+        mức, người ở bàn khác cũng bị loại, bàn được cân lại tới bàn cuối.
+      </p>
+      <p className="small pf-notice">
+        <b>Khác giải thật:</b> ở đây cả bàn chỉ có all-in hoặc fold trước flop, chưa có raise nhỏ và limp. Với stack khoảng 10bb thì sát thực tế; sâu hơn 12–15bb
+        thì ngoài đời thường raise nhỏ, nên các lượt đó vẫn hỏi bạn nhưng không chấm. Muốn chơi đủ các street, dùng Đấu bot hoặc Giải tay đôi.
       </p>
       <p className="small pf-settings">
         {settings.fieldSize} người · {paid} giải thưởng · {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · {EVENT_LABELS[settings.eventType]}{' '}
@@ -310,12 +307,12 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
             <label key={v}><input type="radio" name="tr-model" checked={draft.model === v} onChange={() => set({ model: v })} /> {l}</label>
           ))}
         </fieldset>
-        <label><input type="checkbox" checked={draft.autoFold} onChange={(e) => set({ autoFold: e.target.checked })} /> Tự fold tay rác (solver không chơi, fold hơn ≥ 1bb)</label>
+        <label><input type="checkbox" checked={draft.autoFold} onChange={(e) => set({ autoFold: e.target.checked })} /> Chơi nhanh: tự fold tay rác (solver không chơi, fold hơn ≥ 1bb)</label>
       </div>
       {preview && (
         <p className="muted small">
-          Bắt đầu: còn {preview.playersLeft} người, stack trung bình {draft.avgBb}bb (bạn cũng {draft.avgBb}bb). Mỗi mức blind tăng ×{BLIND_STEP}, và nhiều hơn
-          nếu cần để stack trung bình không vượt {draft.avgBb}bb.{draft.model === 'auto' && ` Chấm theo ICM khi còn ≤ ${Math.floor(ICM_FROM * paid)} người.`}
+          Bắt đầu: còn {preview.playersLeft} người, stack trung bình {draft.avgBb}bb (bạn cũng {draft.avgBb}bb). Blind đi theo lịch 1.000/2.000,
+          1.250/2.500, 1.500/3.000, 2.000/4.000… (mỗi mức tăng 20–33%).{draft.model === 'auto' && ` Chấm theo ICM khi còn ≤ ${Math.floor(ICM_FROM * paid)} người.`}
         </p>
       )}
       <div className="row"><button className="primary dr-start" disabled={errors.length > 0} onClick={() => start(settings, draft)}>Bắt đầu giải</button></div>
@@ -323,6 +320,11 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
     </>
   );
 }
+
+/** Tournament chips of an amount in big blinds of the first level. */
+const chipText = (x: number) => Math.round(x * START_BB_CHIPS).toLocaleString('vi-VN');
+const blindText = (bb: number) => `${chipText(bb / 2)}/${chipText(bb)}`;
+const anteText = ({ bb, settings: { ante } }: RunState) => (ante.type === 'none' ? '' : `, ante ${chipText(ante.amount * bb)}${ante.type === 'classic' ? ' mỗi người' : ''}`);
 
 /** The state line of the hand on screen (its own numbers, not the next hand's: QA U-1). */
 function RunHeader({ run, cur }: { run: RunState; cur: Shown | null }) {
@@ -333,8 +335,8 @@ function RunHeader({ run, cur }: { run: RunState; cur: Shown | null }) {
   const heroBb = cur ? cur.plan.stacks[cur.plan.heroPos] : s.heroBb;
   return (
     <p className="small dr-summary tr-run-head">
-      Ván <b>{no}</b> · Mức {at.level + 1}{at.level > 0 && ` (blind ×${fmtBb(Math.round(at.bb * 100) / 100)} mức đầu)`} · còn <b>{s.left}</b>/{at.settings.fieldSize} người
-      · {s.paid} trả thưởng · bạn <b>{fmtStack(heroBb)}bb</b> (TB {fmtStack(s.avgBb)}bb) · {runMode(at) === 'icm' ? 'ICM' : 'chipEV'} · lên blind sau {s.nextLevelIn} ván
+      Ván <b>{no}</b> · Mức {at.level + 1}: blind <b>{blindText(at.bb)}</b>{anteText(at)} · còn <b>{s.left}</b>/{at.settings.fieldSize} người
+      · {s.paid} trả thưởng · bạn <b>{fmtStack(heroBb)}bb</b> (TB {fmtStack(s.avgBb)}bb) · {runMode(at) === 'icm' ? 'ICM' : 'chipEV'} · sau {s.nextLevelIn} ván lên {blindText(nextBigBlind(at.bb))}
     </p>
   );
 }
@@ -342,7 +344,8 @@ function RunHeader({ run, cur }: { run: RunState; cur: Shown | null }) {
 const handled = new WeakSet<Shown>();
 
 function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) {
-  const { plan, node, score, res } = s;
+  const { plan, turn, score, res } = s;
+  const node = turn?.stop ?? null;
   const ref = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -358,21 +361,40 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
   const cls = plan.cls[hero];
   const hand = HAND_CLASSES[cls].label;
   const word = node ? playWord(node.action) : 'shove';
-  const asking = !!node && !s.auto && !res;
-  const asked = !!node && !s.auto;
-  const shown = (p: number) => p !== hero && !!res && res.caller !== null && (p === res.shover || p === res.caller);
+  const asking = !!turn && !res;
+  const report = node ? reportFor(s.sol.reports, node) : undefined;
+  const shown = (p: number) => p !== hero && !!res && res.inHand.length > 1 && res.inHand.includes(p);
+  const { blind, ante, live } = useMemo(() => posts({ stacks: plan.stacks, ante: plan.game.ante }), [plan]);
+  /** What a seat has done so far (before the hero's answer: the turn's callers; after it: the result). */
+  const actOf = (p: number): SeatAct => {
+    if (res) return res.acts[p];
+    if (!node) return null;
+    if (turn!.others.includes(p)) return live[p] <= blind[p] + 1e-9 ? 'blind' : 'call';
+    if (node.action === 'call' && p === node.opener) return 'shove';
+    return p < hero ? 'fold' : null;
+  };
   const seatText = (p: number): { cls: string; text: string } => {
-    const a = res ? res.acts[p] : !node ? null : p < (node.action === 'open' ? hero : node.opener) ? 'fold'
-      : node.action === 'call' && p === node.opener ? 'shove' : node.action === 'call' && p > node.opener && p < hero ? 'fold' : null;
+    const a = actOf(p);
     if (p === hero && !res) return { cls: '', text: 'bạn' };
     if (a === 'shove' || a === 'call') return { cls: 'shove', text: a };
+    if (a === 'over') return { cls: 'shove', text: 'all-in lại' };
+    if (a === 'blind') return { cls: 'shove', text: 'all-in từ blind' };
     if (a === 'fold') return { cls: 'fold', text: 'fold' };
-    if (a === 'walk') return { cls: '', text: 'ăn blind' };
+    if (a === 'walk') return { cls: '', text: res && res.inHand.length === 1 ? 'ăn blind' : 'check' };
     return { cls: '', text: p === hero ? 'bạn' : '' };
   };
+  /** Chips a seat posted, as on the felt in front of it. */
+  const posted = (p: number) => blind[p] + ante[p];
+  const callers = turn ? turn.others.filter((p) => actOf(p) === 'call') : [];
+  const onPost = turn ? turn.others.filter((p) => actOf(p) === 'blind') : [];
   const decision: RunDecision | undefined = score ? run.decisions[run.decisions.length - 1] : undefined;
   const promptId = `tr-prompt-${plan.no}`;
-  const heroPlayed = res && (res.shover === hero || res.caller === hero);
+  const price = turn && turn.toCall > 0 ? Math.round((100 * turn.toCall) / (turn.pot + turn.toCall)) : null;
+  const actions: { act: HeroAct; label: string; key: string }[] = !turn ? [] : [
+    { act: 'play', label: word === 'shove' ? `All-in ${fmtStack(plan.stacks[hero])}bb` : `Call ${fmtStack(turn.toCall)}bb`, key: word === 'shove' ? 'S' : 'C' },
+    ...(turn.canOver ? [{ act: 'over' as const, label: `All-in lại ${fmtStack(plan.stacks[hero])}bb`, key: 'A' }] : []),
+    { act: 'fold', label: 'Fold', key: 'F' },
+  ];
   return (
     <div className={`dr-spot${busy ? ' pfd-busy' : ''}`} ref={ref} tabIndex={-1} role="group" aria-label={`Ván ${plan.no}`} aria-describedby={promptId} aria-busy={busy}>
       <div className="dr-table" role="group" aria-label={`Bàn ${tableLabel(n)}`}>
@@ -381,6 +403,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
           return (
             <div key={l} className={`dr-seat${t.cls ? ` dr-${t.cls}` : ''}${p === hero ? ' dr-hero' : ''}`}>
               <b>{l}</b><span>{fmtStack(plan.stacks[p])}bb</span>
+              {posted(p) > 0 && <span className="muted tr-post">đặt {fmtStack(posted(p))}</span>}
               {shown(p) && <span className="tr-mini">{plan.cards[p].map((c) => <Card key={c} c={c} />)}</span>}
               <span className="dr-act">{t.text}</span>
             </div>
@@ -388,22 +411,28 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
         })}
       </div>
       <p className="dr-prompt" id={promptId}>
-        {asking ? (node!.action === 'open' ? `Fold tới bạn ở ${plan.labels[hero]}. Shove hay fold?` : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb. Call hay fold?`)
-          : s.auto ? `Tay này mô hình chơi thay bạn: ${heroPlayed ? word : 'fold'} (${s.auto}) — không chấm điểm.`
-            : !node && res ? 'Bạn không có quyết định ở tay này (all-in bắt buộc bằng blind).' : `Bạn ở ${plan.labels[hero]}.`}
+        {!turn ? (res && heroIn(plan, res) ? 'Blind và ante đã lấy hết stack của bạn: bạn all-in, không còn lượt quyết định.' : `Bạn ở ${plan.labels[hero]}.`)
+          : !asking ? `Bạn ở ${plan.labels[hero]}.`
+            : <>
+              {onPost.length > 0 && `${onPost.map((p) => plan.labels[p]).join(', ')} đã all-in từ blind. `}
+              {node!.action === 'open' ? (hero === 0 ? `Bạn nói đầu tiên ở ${plan.labels[hero]}.` : `Fold tới bạn ở ${plan.labels[hero]}.`)
+                : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${callers.length ? `, ${callers.map((p) => plan.labels[p]).join(', ')} call` : ''}.`}
+              {' '}Pot <b>{fmtStack(turn.pot)}bb</b>{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call</>}.
+            </>}
       </p>
       <div className="hand"><Card c={plan.cards[hero][0]} /><Card c={plan.cards[hero][1]} /></div>
-      {asked && (
+      {turn && (
         <div className="row dr-actions">
-          {(['play', 'fold'] as const).map((x) => (
-            <button key={x} disabled={!!res || busy} onClick={() => answer(x)} aria-pressed={score ? score.action === x : undefined}
-              className={(x === 'play' ? `dr-play dr-play-${word}` : 'dr-act-fold') + (score && score.action === x ? ` dr-chosen dr-g-${score.grade}` : '')}>
-              {x === 'play' ? (word === 'shove' ? 'Shove' : 'Call') : 'Fold'} <span className="kbd">({x === 'play' ? (word === 'shove' ? 'S' : 'C') : 'F'})</span>
+          {actions.map(({ act: x, label, key }) => (
+            <button key={x} disabled={!!res || busy} onClick={() => answer(x)} aria-pressed={res ? s.act === x : undefined}
+              className={(x === 'fold' ? 'dr-act-fold' : `dr-play dr-play-${word}`) + (s.act === x ? ` dr-chosen${score ? ` dr-g-${score.grade}` : ''}` : '')}>
+              {label} <span className="kbd">({key})</span>
               {score && score.best === x && <span className="dr-best"> ✓ tốt nhất</span>}
             </button>
           ))}
         </div>
       )}
+      {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.</p>}
       {score && decision && (
         <div className={`dr-feedback dr-g-${score.grade}`}>
           <p role="status">
@@ -411,12 +440,16 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
             {score.action === score.best ? <>{decision.action} là lựa chọn tốt nhất với {hand}.</>
               : <>Bạn {decision.action}; tốt nhất là <b>{decision.best}</b> — EV mất {score.lossBb.toFixed(2)}bb{score.lossShare !== null && <> ({decision.lossBuyIns!.toFixed(3)} buy-in)</>}.</>}
           </p>
-          <p className="small muted">Solver {word} {hand} ở đây {Math.round(100 * (reportFor(s.sol.reports, node!)?.freq[cls] ?? 0))}% số lần.</p>
+          <p className="small muted">
+            Solver {word} {hand} ở đây {Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.
+            {price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${report?.mode === 'icm' ? '; ICM đòi cao hơn' : ''}.`}
+            {hasBounty(run.settings.eventType) && ' Chưa tính bounty: giải thật call rộng hơn khi bạn loại được đối thủ.'}
+          </p>
         </div>
       )}
       {res && (
         <>
-          {res.caller !== null && <div className="tr-board" aria-label="Board">{plan.board.map((c) => <Card key={c} c={c} />)}</div>}
+          {res.inHand.length > 1 && <div className="tr-board" aria-label="Board">{plan.board.map((c) => <Card key={c} c={c} />)}</div>}
           <p className="small tr-result" role={score ? undefined : 'status'}>{run.log.filter((x) => x.no === plan.no).map((x) => x.text).join(' · ')}</p>
         </>
       )}
@@ -440,7 +473,7 @@ function Finish({ run }: { run: RunState }) {
       <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${f.place}/${run.settings.fieldSize}`}</b>
         {' '}— nhận {f.prize > 0 ? `${fmtBb(Math.round(f.prize * 100) / 100)} buy-in${bounty ? ' (không gồm bounty)' : ''}` : 'không có tiền thưởng'} sau {run.no} ván.</p>
       <p className="small">
-        Bạn tự quyết định {run.decisions.length} tay (accuracy {stats.n ? stats.accuracy.toFixed(1) : '—'}/100); EV mất {stats.lossBb.toFixed(2)}bb
+        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm (accuracy {stats.n ? stats.accuracy.toFixed(1) : '—'}/100); EV mất {stats.lossBb.toFixed(2)}bb
         {stats.icmN > 0 && stats.icmN < stats.n && ' (gộp bb chipEV và bb tương đương ICM)'}{s.lossBuyIns > 0 && <> · {s.lossBuyIns.toFixed(3)} buy-in $EV ở các ván ICM</>}.
         Hạng cuối cùng phụ thuộc nhiều vào may rủi; EV mất mới đo cách bạn chơi.
       </p>
@@ -461,8 +494,8 @@ function RunSide({ run }: { run: RunState }) {
       <h3>Giải này</h3>
       <StatsLine s={stats} buyIns={s.lossBuyIns} />
       <p className="muted small">
-        Bạn quyết định {run.decisions.length}/{run.decisions.length + run.auto} tay có việc phải làm (còn lại: tay rác tự fold, tay không tới lượt, tay mô hình chơi
-        thay). Stack của bạn đầu mỗi mức: {run.trail.map((x) => fmtStack(x)).join(' → ')}bb.
+        Bạn quyết định {run.decisions.length + (run.free ?? 0)} tay, {run.decisions.length} tay được chấm. {run.auto} tay không có quyết định (cả bàn fold tới BB,
+        all-in từ blind{run.config.autoFold ? ', tay rác tự fold' : ''}). Stack của bạn đầu mỗi mức: {run.trail.map((x) => fmtStack(x)).join(' → ')}bb.
       </p>
       {run.decisions.length > 0 && (
         <table className="icm-table small dr-worst tr-decisions">
@@ -490,11 +523,10 @@ function RunSide({ run }: { run: RunState }) {
           $EV mất tính bằng buy-in). {GRADE_LABELS.correct} &lt; {GRADE_LIMITS.correct}bb hoặc tay hỗn hợp, {GRADE_LABELS.inaccuracy} &lt; {GRADE_LIMITS.inaccuracy}bb, {GRADE_LABELS.mistake} &lt; {GRADE_LIMITS.mistake}bb, còn lại {GRADE_LABELS.blunder}.
         </p>
         <p className="muted small">
-          Đây là mô phỏng xấp xỉ, không phải GTO chính xác: chỉ có shove hoặc fold, kể cả khi stack sâu (đối thủ sâu cũng chỉ shove / fold; tay của bạn ngoài
-          vùng push/fold và tình huống hiếm được mô hình chơi thay, không chấm); đối thủ chơi đúng cân bằng push/fold; tối đa một người call; chưa tính
-          bounty. Người ở bàn khác là một nhóm (số người + tổng chip), bị loại theo tỉ lệ ước lượng từ chính bàn push/fold; không có hand-for-hand ở bubble;
-          blind đi theo ghế BB (không có dead button). Blind tăng ×{BLIND_STEP} mỗi mức (tính theo số ván ở bàn bạn) và tăng thêm khi cần để stack trung
-          bình không vượt mức lúc bắt đầu.
+          Đây là mô phỏng xấp xỉ, không phải GTO chính xác: chỉ có shove hoặc fold, kể cả khi stack sâu (đối thủ sâu cũng chỉ shove / fold); đối thủ chơi cân
+          bằng push/fold. Lời giải tính tối đa một người call: khi đã có người call trước, bạn vẫn được chọn nhưng không chấm, và đối thủ phía sau chỉ vào thêm với
+          AA, KK, QQ, AK hoặc khi giá rất rẻ. Chưa tính bounty. Người ở bàn khác là một nhóm (số người + tổng chip), bị loại theo tỉ lệ ước lượng từ chính bàn
+          push/fold; không có hand-for-hand ở bubble; blind đi theo ghế BB (không có dead button). Số ván mỗi mức ít dần khi stack trung bình dày lên.
         </p>
       </details>
     </div>

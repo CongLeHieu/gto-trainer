@@ -19,3 +19,4 @@
 .tr-decisions td { vertical-align: top; }
 .tr-log { list-style: none; padding-left: 0; }
 .tr-quit { margin-top: 8px; }
+.tr-post { font-size: var(--fs-xs); }

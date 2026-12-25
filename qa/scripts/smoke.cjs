@@ -332,7 +332,7 @@ async function tab(page, name) {
       if (await page.locator('.dr-actions button:not([disabled])').count()) {
         ok = ok && (await page.locator('.dr-spot .hand .card').count()) === 2;
         await page.keyboard.press('f');
-        await page.locator('.dr-feedback').waitFor({ timeout: 5000 });
+        await page.locator('.tr-result').waitFor({ timeout: 5000 }); // graded or "Lượt này không chấm"
         asked++;
       }
       if (await page.locator('.tr-finish').count()) break;
