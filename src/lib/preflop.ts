@@ -236,7 +236,7 @@ export function preflopSizes(
   return { open, threeBet, fourBet, iso, allIn: live };
 }
 
-const isoSize = (n: number) => (inPosition(n, n - 2, n - 1) ? ISO_IP : ISO_OOP);
+export const isoSize = (n: number) => (inPosition(n, n - 2, n - 1) ? ISO_IP : ISO_OOP);
 /** Unclamped 3-bet of responder j over opener k's open (3× in position, 4× out of position, 0.5bb steps). */
 const threeBetSize = (n: number, k: number, j: number, open: number) => round05((inPosition(n, k, j) ? 3 : 4) * open);
 /** Unclamped 4-bet of opener k over j's 3-bet x (j in position → the opener is OOP postflop → the bigger 4-bet). */
@@ -874,7 +874,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
 
   const v4 = new Float64Array(N), vC4 = new Float64Array(N), vJ5 = new Float64Array(N);
 
-  /** Σ_x tab(h, x)·v(x) for a, b, c over the non-zero x of v (one pass; an empty table gives 0, QA P3-1a R-5). */
+  /** Σ_x tab(h, x)·v(x) for a, b, c over the non-zero x of v (one pass; full tables only: an empty one gives NaN and slows the kernel down). */
   const sums3 = (v: Float64Array, a: Float64Array, b: Float64Array, c: Float64Array, o0: Float64Array, o1: Float64Array, o2: Float64Array) => {
     let cnt = 0;
     for (let x = 0; x < N; x++) if (v[x] > 0) nzx[cnt++] = x;
@@ -884,6 +884,18 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       let s0 = 0, s1 = 0, s2 = 0;
       for (let i = 0; i < cnt; i++) { const x = nzx[i], vx = v[x], ix = row + x; s0 += a[ix] * vx; s1 += b[ix] * vx; s2 += c[ix] * vx; }
       o0[h] = s0; o1[h] = s1; o2[h] = s2;
+    }
+  };
+  /** The same for a pot played after the flop: the mass and the shares. */
+  const sums2 = (v: Float64Array, a: Float64Array, b: Float64Array, o0: Float64Array, o1: Float64Array) => {
+    let cnt = 0;
+    for (let x = 0; x < N; x++) if (v[x] > 0) nzx[cnt++] = x;
+    if (!cnt) { o0.fill(0); o1.fill(0); return; }
+    for (let h = 0; h < N; h++) {
+      const row = h * N;
+      let s0 = 0, s1 = 0;
+      for (let i = 0; i < cnt; i++) { const x = nzx[i], vx = v[x], ix = row + x; s0 += a[ix] * vx; s1 += b[ix] * vx; }
+      o0[h] = s0; o1[h] = s1;
     }
   };
 
@@ -997,15 +1009,15 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
   const limpBuf = () => Array.from({ length: 8 }, () => new Float64Array(N));
   const [LCa, LCs, LJa, LJb, LJt, LIa, LIs, LQa] = limpBuf();
   const [LQb, LQt, XA, XS, XJa, XJb, XJt, XIa] = limpBuf();
-  const [XIs, XQa, XQb, XQt, evLimp, brLimp] = limpBuf();
-  const vQ = new Float64Array(N), NONE = new Float64Array(0);
+  const [XIs, XQa, XQb, XQt, brLimp] = limpBuf();
+  const vQ = new Float64Array(N);
   const limpMasses = (sg: (s: Infoset) => Float64Array[]) => {
     if (!lb) return;
     const l = sg(lb.vsL), call = sg(lb.vsLR)[C_CALL];
-    sums3(l[L_CHECK], w, lb.wL, NONE, LCa, LCs, vQ);
+    sums2(l[L_CHECK], w, lb.wL, LCa, LCs);
     sums3(l[L_JAM], w, wWin, wTie, LJa, LJb, LJt);
     if (lb.iso === null) return; // the raise's masses stay 0
-    sums3(l[L_ISO], w, lb.wI, NONE, LIa, LIs, vQ);
+    sums2(l[L_ISO], w, lb.wI, LIa, LIs);
     for (let x = 0; x < N; x++) vQ[x] = l[L_ISO][x] * call[x];
     sums3(vQ, w, wWin, wTie, LQa, LQb, LQt);
   };
@@ -1030,10 +1042,9 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       cfI[C_FOLD][h] = inv * LIa[h] * kLosesLimp[k];
       cfI[C_CALL][h] = inv * lot(isoPot, k, LIa[h], LIs[h], 0, 0);
       cfI[V_JAM][h] = inv * (showdown(b, k, LQa[h], LQb[h], LQt[h]) + (LIa[h] - LQa[h]) * kWinsIso[k]);
-      evLimp[h] = inv * limpValue(sg, h, k);
+      root.cfv[O_LIMP][h] = inv * limpValue(sg, h, k);
       brLimp[h] = inv * lot(pot, k, LCa[h], LCs[h], 0, 0) + best(lb.vsI, h) + best(lb.vsLJ, h);
     }
-    root.cfv[O_LIMP].set(evLimp);
   };
   /** The BB's counterfactual values vs the limp and vs the limper's all-in over his raise. */
   const evaluateLimpBB = (sg: (s: Infoset) => Float64Array[], limps: Float64Array) => {

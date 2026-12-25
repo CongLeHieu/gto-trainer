@@ -9,7 +9,7 @@ import { gradeOf, pushFoldSkip, scoreDecision, type DrillGrade } from './drill';
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
 import { positionLabels } from './chips';
 import { classOf } from './hands';
-import { ISO_IP, ISO_OOP, type PfAction, type PreflopGame } from './preflop';
+import { isoSize, type PfAction, type PreflopGame } from './preflop';
 import { PF_GRID } from './preflopGrid';
 import { actionLabel, limpNode, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
@@ -146,7 +146,7 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   };
   const action: PfAction = s.action === 'fold' ? 'fold' : allIn ? 'allin' : s.action === 'call' || s.action === 'check' ? 'call' : 'raise';
   if (vsLimp && action === 'raise') {
-    const to = s.toBb ?? 0, size = n === 2 ? ISO_OOP : ISO_IP;
+    const to = s.toBb ?? 0, size = isoSize(n);
     if (to < ISO_RANGE.min || to > Math.min(n === 2 ? ISO_RANGE.maxHu : ISO_RANGE.max, eff / 3 + 0.25)) return no(`Raise ${fmt(to)}bb sau limp: lời giải chỉ có cỡ ${fmt(size)}bb`);
     if (Math.abs(to - size) > 0.25) notes.push(`Bạn raise ${fmt(to)}bb → lời giải raise ${fmt(size)}bb`);
   }

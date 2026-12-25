@@ -245,7 +245,7 @@ type DealReport = Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'> & Partial<P
 /** From this stack the model's all-ins with SPECULATIVE hands in a limp spot are not drilled. */
 export const PFD_LIMP_JAM_BB = 25;
 /** Small pairs (22–66) and suited hands without an ace or a king: the realization model undervalues them after the flop. */
-const SPECULATIVE = HAND_CLASSES.map((c) => (c.label.length === 2 ? '23456'.includes(c.label[0]) : c.label[2] === 's' && !'AK'.includes(c.label[0])));
+const SPECULATIVE = HAND_CLASSES.map((c) => (c.type === 'pair' ? c.hi <= 4 : c.type === 'suited' && c.hi <= 10)); // ranks 0 = 2 … 12 = A
 
 /**
  * Hands of the SB's limp-or-raise decision and of the BB behind his limp whose answer would teach something the model
@@ -472,10 +472,12 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
   const L = positionLabels(n);
   if (node.kind === 'vsRaise' && !actions.includes('call')) out.push(`Mô hình: chỉ BB được call open; ${L[node.hero]} chỉ ${actionWords(node.kind, actions)}.`);
   if (node.kind === 'vsRaise' && node.hero < n - 1) out.push('Người sau bạn được giả định fold (không cold 4-bet / squeeze).');
-  if (node.kind === 'rfi' && node.hero === n - 2 && !sbLimp) out.push(`${L[node.hero]} không limp theo thiết lập giải này: chỉ ${actionWords(node.kind, actions)}.`);
+  if (node.kind === 'rfi' && node.hero === n - 2) {
+    out.push(sbLimp ? 'Limp và raise của nhiều tay gần bằng EV: tần suất chỉ là một trong các cách chơi tốt.'
+      : `${L[node.hero]} không limp theo thiết lập giải này: chỉ ${actionWords(node.kind, actions)}.`);
+  }
   if ((node.kind === 'vsRaise' || node.kind === 'vsJam') && node.opener === n - 2 && n > 2 && !sbLimp) out.push('SB không limp theo thiết lập giải này, nên range open của SB rộng hơn khi SB có limp.');
   if (node.kind === 'vsLimp') out.push('Sau limp, mô hình cho BB all-in quá nhiều với đôi nhỏ và tay đồng chất nối; thực tế thường check hoặc raise nhỏ. Nhiều tay check và raise gần bằng EV.');
-  if (node.kind === 'rfi' && node.hero === n - 2 && sbLimp) out.push('Limp và raise của nhiều tay gần bằng EV: tần suất chỉ là một trong các cách chơi tốt.');
   const j = responderOf(node);
   if (isAfterRaise(node.kind) && j !== n - 1) {
     out.push(node.hero === j
