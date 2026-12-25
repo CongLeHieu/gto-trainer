@@ -7,6 +7,7 @@
 import type { TieEquityMatrix } from '../chips';
 import { CalledPot, evaluatePreflopProfile, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopSeatNode, resultProfile } from '../preflop';
 import { fnv1a64 } from '../preflopGrid';
+import type { PreflopNodeKind } from '../preflopStudy';
 import { PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import type { StreetSkews } from '../postflop/skew';
 import { EXTRA_WEIGHT, PLAY_BB, playGame, PlaySpot } from './spots';
@@ -81,6 +82,15 @@ function skewNode(s: PreflopNodeSolution, k: PreflopSkew): Float64Array[] {
     rows[c][h] = calls + on - off;
   }
   return rows;
+}
+
+/** The bot's flawed preflop decisions, by the name the Study view gives them. */
+const FLAW_NODES: Partial<Record<PreflopNodeKind, keyof NonNullable<Bot['pre']>>> = { vsRaise: 'vsRaise', vs3bet: 'vs3bet', vs3betJam: 'vsResponderJam' };
+
+/** How often `bot` plays each action there with class `cls`; null: like the solver. */
+export function preflopPlay(res: PreflopOpenerResult, kind: PreflopNodeKind, bot: Bot, cls: number): number[] | null {
+  const node = FLAW_NODES[kind], k = node && bot.pre?.[node], s = node && res[node][PLAY_BB];
+  return k && s ? skewNode(s, k).map((f) => f[cls]) : null;
 }
 
 /** A solved sub-game with the opener's raising range as it reaches each seat (PreflopSolution). */

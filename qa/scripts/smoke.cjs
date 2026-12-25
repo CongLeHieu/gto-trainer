@@ -289,6 +289,18 @@ async function tab(page, name) {
     await page.locator('.pb-outcome').waitFor({ timeout: 5000 });
     rec('bot: a fold ends the hand; bot cards, review and totals are shown', (await page.locator('.pb-back').count()) === 0 && (await page.locator('.pb-step').count()) === 2
       && /1 ván/.test(await page.locator('.drill').textContent()), await page.locator('.pb-outcome').textContent());
+    // the unnamed opponent (T-11c): one hand, a guess, the answer
+    await page.locator('.pb-setup summary').click();
+    await page.getByLabel('Đối thủ').selectOption('hidden');
+    await page.getByRole('button', { name: /^Ván tiếp/ }).click();
+    await page.locator('.pb-do .pfd-act').first().waitFor({ timeout: 60000 });
+    await page.keyboard.press('f');
+    await page.locator('.pb-outcome').waitFor({ timeout: 5000 });
+    rec('hidden bot: the hand is over, its type is not shown', /Đối thủ này là kiểu nào/.test(await page.locator('.pb-hidden h3').textContent()) && (await page.locator('.pb-two').count()) === 0);
+    await page.locator('.pb-types input').first().check();
+    await page.getByRole('button', { name: 'Đoán và xem đáp án' }).click();
+    rec('hidden bot: the guess shows the type and what the hands say', /đối thủ là/.test(await page.locator('.pb-hidden h3').textContent()) && (await page.locator('.pb-odds .pb-true').count()) === 1
+      && (await page.getByRole('button', { name: 'Phiên mới' }).count()) === 1, await page.locator('.pb-hidden h3').textContent());
   }
 
   // ---------------- Trainer: tournament run (T-7) ----------------

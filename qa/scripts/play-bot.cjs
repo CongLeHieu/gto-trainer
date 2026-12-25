@@ -1,4 +1,4 @@
-// Plays hands against the bot in a headless browser: node qa/scripts/play-bot.cjs [baseUrl] [hands] [screenshotDir] ; the spots take turns over the viewports: SPOTS=btn40,co30 ; so do the opponents: BOTS=floater,light3bet (bots.ts ids)
+// Plays hands against the bot in a headless browser: node qa/scripts/play-bot.cjs [baseUrl] [hands] [screenshotDir] ; the spots take turns over the viewports: SPOTS=btn40,co30 ; so do the opponents: BOTS=floater,light3bet (bots.ts ids, or hidden: ends with a guess)
 const { chromium } = require('playwright');
 const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv[3] || 4), SHOTS = process.argv[4];
 (async () => {
@@ -45,10 +45,22 @@ const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv
       ends.push((await page.locator('.pb-outcome').textContent()).trim());
       if (SHOTS && (await page.locator('.pb-slot').count()) === 0) await page.screenshot({ path: `${SHOTS}/${name}-end.png`, fullPage: true });
       if ((await page.locator('.pb-back').count()) !== 0) rec(`${name}: bot cards shown after the hand`, false);
-      await next.click();
+      if (id === 'hidden' && (await page.locator('.pb-two').count())) rec(`${name}: the type stays hidden`, false);
+      if (h < HANDS - 1 || id !== 'hidden') await next.click();
+    }
+    if (id === 'hidden') {
+      await page.locator('.pb-types input').nth(1).check();
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-guess.png`, fullPage: true });
+      await page.reload(); // an open session survives
+      await page.getByRole('button', { name: 'Đấu bot', exact: true }).click();
+      await page.locator('.pb-types input').nth(1).check();
+      rec(`${name}: the session survives a reload`, new RegExp(`${HANDS} ván`).test(await page.locator('.pb-hidden').textContent()) && (await page.getByLabel('Bàn đấu').isDisabled()));
+      await page.getByRole('button', { name: 'Đoán và xem đáp án' }).click();
+      rec(`${name}: the answer is shown and has the focus`, /đối thủ là/.test(await page.evaluate(() => document.activeElement.textContent)), await page.locator('.pb-hidden h3').textContent());
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-answer.png`, fullPage: true });
     }
     rec(`${name}: ${HANDS} hands played to the end`, ends.length === HANDS, ends.join(' | '));
-    if (id !== 'gto') rec(`${name}: exploit grades against ${id}`, /cách khai thác tốt nhất/.test(await page.locator('.two-col').textContent()));
+    if (id !== 'gto' && id !== 'hidden') rec(`${name}: exploit grades against ${id}`, /cách khai thác tốt nhất/.test(await page.locator('.two-col').textContent()));
     rec(`${name}: a hand reached the river`, deepest === 5);
     rec(`${name}: longest wait for the bot`, Math.max(...waits) < 30000, `${Math.max(...waits)} ms`);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);

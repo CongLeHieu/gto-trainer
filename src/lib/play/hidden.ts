@@ -1,0 +1,156 @@
+// The unnamed opponent (T-11c, docs/BOTS.md): a session against a bot whose type is drawn at random and kept from the player,
+// who works it out from the hands and guesses. What the page may show before the guess (`hideType`), the notes a player
+// would take, and after it what the bot's own choices say about its type. Pure.
+import { isInt, isNum, isObject } from '../num';
+import { Bot, BotId, botPlays, BOTS, BOTS_KEY, GTO_BOT, isFlawed } from './bots';
+import type { PlayDecision, PlayStreet, PlayView } from './playHand';
+import { addHand, BLUFF_EQUITY, noTotals, parseTotals, PlayTotals } from './review';
+import { PLAY_SPOTS, PlaySpot, Seat } from './spots';
+
+const MOVES = ['passive', 'call', 'raise'] as const;
+/** Fold or check; call; bet, raise or all-in. */
+export type Move = (typeof MOVES)[number];
+const NODES = ['open', '3bet', 'bet', 'first', 'other'] as const;
+/** What the bot answers: the player's open, a 3-bet, a bet or raise after the flop, nothing (it may bet), another preflop action. */
+export type StepNode = (typeof NODES)[number];
+const STREETS: readonly PlayStreet[] = ['preflop', 'flop', 'turn', 'river'];
+
+/** One choice of the bot: what the notes and the evidence need of it. */
+export interface HiddenStep {
+  /** Number of the hand in the session, from 1. */
+  hand: number;
+  street: PlayStreet;
+  node: StepNode;
+  move: Move;
+  label: string;
+  cards: [number, number];
+  /** Equity after the flop under which a bet is called a bluff. */
+  weak: boolean;
+  /** The solver's frequency of each of MOVES with that hand; null: the solver does not bring it there. */
+  solver: [number, number, number] | null;
+  /** How likely each type of BOTS is to make this choice. */
+  odds: number[];
+}
+
+export interface HiddenSession {
+  bot: BotId;
+  spot: string;
+  seat: Seat;
+  /** Graded against the solver, as the player sees it during the session; the exploit losses are only for after the guess. */
+  totals: PlayTotals;
+  steps: HiddenStep[];
+  revealed: boolean;
+  /** null: the player asked for the answer without a guess. */
+  guess: BotId | null;
+}
+
+/** The types that can sit there: a weakness that cannot show would be a guess in the dark. */
+export const candidates = (spot: PlaySpot, seat: Seat): readonly Bot[] => BOTS.filter((b) => botPlays(b, spot) && !(b.opensOnly && seat === 'opener'));
+
+export const sessionTypes = (s: Pick<HiddenSession, 'spot' | 'seat'>): readonly Bot[] => candidates(PLAY_SPOTS.find((x) => x.id === s.spot)!, s.seat);
+
+/** A new session, every possible type equally likely. */
+export function newSession(spot: PlaySpot, seat: Seat, rand: () => number): HiddenSession {
+  const types = candidates(spot, seat);
+  return { bot: types[Math.floor(rand() * types.length)].id, spot: spot.id, seat, totals: noTotals(), steps: [], revealed: false, guess: null };
+}
+
+/** The hand without anything that depends on the type of the bot: as if it were the GTO bot. */
+export function hideType(v: PlayView): PlayView {
+  return {
+    ...v, opponent: GTO_BOT,
+    log: v.log.map(({ exploit: _e, played: _p, odds: _o, ...d }) => d),
+    result: v.result && { ...v.result, exploitLost: 0, exploitGraded: 0 },
+  };
+}
+
+const moveOf = (kind: PlayDecision['options'][number]['kind']): Move => (kind === 'fold' || kind === 'check' ? 'passive' : kind === 'call' ? 'call' : 'raise');
+
+function stepsOf(v: PlayView, hand: number): HiddenStep[] {
+  return v.log.flatMap((d, i): HiddenStep[] => {
+    // the bot's own open tells nothing: only hands it opens are dealt
+    if (d.who !== 'bot' || !d.odds || d.options.length < 2 || i === 0) return [];
+    const before = v.log[i - 1], raised = before.options[before.chosen].kind === 'raise';
+    const node: StepNode = d.street !== 'preflop' ? (d.options.some((o) => o.kind === 'fold') ? 'bet' : 'first') : !raised ? 'other' : i === 1 ? 'open' : i === 2 ? '3bet' : 'other';
+    const solver = d.freq && MOVES.map((m) => d.options.reduce((s, o, a) => s + (moveOf(o.kind) === m ? d.freq![a] : 0), 0)) as [number, number, number];
+    const o = d.options[d.chosen];
+    return [{ hand, street: d.street, node, move: moveOf(o.kind), label: o.label, cards: v.bot.cards, weak: d.equity !== undefined && d.equity < BLUFF_EQUITY, solver, odds: d.odds }];
+  });
+}
+
+/** The session after a finished hand (as played, not hidden). */
+export function addHiddenHand(s: HiddenSession, v: PlayView): HiddenSession {
+  const t = addHand(s.totals, hideType(v)), r = v.result!;
+  const totals = { ...t, exploitLost: t.exploitLost + r.exploitLost, exploitGraded: t.exploitGraded + r.exploitGraded };
+  return { ...s, totals, steps: [...s.steps, ...stepsOf(v, totals.hands)] };
+}
+
+export interface Note { label: string; done: number; of: number; expected: number }
+const NOTES: readonly (readonly [string, Move, (s: HiddenStep) => boolean])[] = [
+  ['Fold trước open của bạn', 'passive', (s) => s.node === 'open'],
+  ['Open, bị 3-bet thì call', 'call', (s) => s.node === '3bet'],
+  ['Sau flop, bị bet hoặc raise thì fold', 'passive', (s) => s.node === 'bet'],
+  ['Sau flop, bị bet hoặc raise thì raise', 'raise', (s) => s.node === 'bet'],
+  ['Flop, bị bet khi cầm tay yếu thì call', 'call', (s) => s.node === 'bet' && s.street === 'flop' && s.weak],
+  ['Flop, được bet khi cầm tay yếu thì bet', 'raise', (s) => s.node === 'first' && s.street === 'flop' && s.weak],
+  ['Turn và river, được bet khi cầm tay yếu thì bet', 'raise', (s) => s.node === 'first' && s.street !== 'flop' && s.weak],
+];
+
+/** What the bot did in the situations that tell the types apart, beside what the solver does with the same hands. */
+export function notes(s: HiddenSession): Note[] {
+  return NOTES.flatMap(([label, move, fits]) => {
+    const steps = s.steps.filter((x) => x.solver && fits(x));
+    if (!steps.length) return [];
+    return [{ label, done: steps.filter((x) => x.move === move).length, of: steps.length, expected: steps.reduce((sum, x) => sum + x.solver![MOVES.indexOf(move)], 0) }];
+  });
+}
+
+/** Least chance given to a choice: a rounding in one decision must not rule a type out. */
+const MIN_ODDS = 1e-3;
+const oddsOf = (s: HiddenStep, bot: BotId) => Math.max(MIN_ODDS, s.odds[BOTS.findIndex((b) => b.id === bot)]);
+
+/** How likely each possible type is after the bot's choices (all equally likely before), most likely first. */
+export function evidence(s: HiddenSession): { bot: Bot; p: number }[] {
+  const logs = sessionTypes(s).map((bot) => ({ bot, log: s.steps.reduce((sum, x) => sum + Math.log(oddsOf(x, bot.id)), 0) }));
+  const top = Math.max(...logs.map((x) => x.log)), all = logs.reduce((sum, x) => sum + Math.exp(x.log - top), 0);
+  return logs.map(({ bot, log }) => ({ bot, p: Math.exp(log - top) / all })).sort((a, b) => b.p - a.p);
+}
+
+export interface Tell { step: HiddenStep; bot: number; gto: number }
+/** A choice this many times as likely for the type as for the GTO bot gives it away. */
+const TELL_RATIO = 1.5;
+
+/** The choices that gave the bot's weakness away most, at most `max`. */
+export function tells(s: HiddenSession, max = 3): Tell[] {
+  return s.steps.map((step) => ({ step, bot: oddsOf(step, s.bot), gto: oddsOf(step, GTO_BOT.id) }))
+    .filter((t) => t.bot >= TELL_RATIO * t.gto).sort((a, b) => b.bot / b.gto - a.bot / a.gto).slice(0, max);
+}
+
+/** Exploit losses count only against a bot with a weakness. */
+export const hasExploit = (s: HiddenSession): boolean => isFlawed(BOTS.find((b) => b.id === s.bot)!);
+
+const isCount = (x: unknown): x is number => isInt(x) && x >= 0;
+
+/** Guesses made in this browser. */
+export interface HiddenRecord { guesses: number; right: number }
+export const parseRecord = (x: unknown): HiddenRecord =>
+  (isObject(x) && isCount(x.guesses) && isCount(x.right) && x.right <= x.guesses ? { guesses: x.guesses, right: x.right } : { guesses: 0, right: 0 });
+
+export const storeSession = (s: HiddenSession): unknown => ({ ...s, key: BOTS_KEY });
+
+const isCard = (c: unknown) => isCount(c) && c < 52;
+const isShare = (x: unknown) => isNum(x) && x >= 0 && x <= 1 + 1e-6;
+const isStep = (x: unknown): boolean => isObject(x) && isCount(x.hand) && STREETS.includes(x.street as PlayStreet) && NODES.includes(x.node as StepNode)
+  && MOVES.includes(x.move as Move) && typeof x.label === 'string' && Array.isArray(x.cards) && x.cards.length === 2 && x.cards.every(isCard) && typeof x.weak === 'boolean'
+  && (x.solver === null || (Array.isArray(x.solver) && x.solver.length === 3 && x.solver.every(isShare)))
+  && Array.isArray(x.odds) && x.odds.length === BOTS.length && x.odds.every(isShare);
+
+/** A stored session; null when it is damaged or was played against other versions of the bots. */
+export function parseSession(x: unknown): HiddenSession | null {
+  if (!isObject(x) || x.key !== BOTS_KEY || !Array.isArray(x.steps) || !x.steps.every(isStep) || typeof x.revealed !== 'boolean') return null;
+  const spot = PLAY_SPOTS.find((s) => s.id === x.spot), seat = (['opener', 'bb', 'random'] as const).find((s) => s === x.seat);
+  if (!spot || !seat) return null;
+  const types = candidates(spot, seat), bot = types.find((b) => b.id === x.bot), totals = parseTotals(x.totals);
+  if (!bot || !totals.hands) return null;
+  return { bot: bot.id, spot: spot.id, seat, totals, steps: x.steps as HiddenStep[], revealed: x.revealed, guess: types.find((b) => b.id === x.guess)?.id ?? null };
+}
