@@ -45,7 +45,7 @@ describe('B-9 edge: parseRange', () => {
     ['AA:0.5:1', 'Tần suất không hợp lệ trong AA:0.5:1 (cần 0..1 hoặc 0%..100%)'],
     ['kAs', 'Viết lá cao trước: kAs'],
     ['KA', 'Viết lá cao trước: KA'],
-    ['AKs-KQs', 'Range không hợp lệ: AKs-KQs'],
+    ['AKs-KJs', 'Range không hợp lệ: AKs-KJs'],
     ['AKs-AQo', 'Không đọc được: AKs-AQo'],
     ['AKx', 'Không đọc được: AKx'],
     ['A', 'Không đọc được: A'],

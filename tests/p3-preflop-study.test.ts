@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { solvePreflopOpener } from '../src/lib/preflop';
 import {
-  actionLabel, defaultOpenerOf, fmtEvBb, nodeTitle, openerRanges, preflopEquities, preflopGameFromSettings, preflopNode, preflopReport,
+  actionLabel, BEST_TIE_BB, defaultOpenerOf, fmtEvBb, nodeTitle, openerRanges, preflopEquities, preflopGameFromSettings, preflopNode, preflopReport,
   PreflopNodeKind, settingsHeroPosition, summaryText,
 } from '../src/lib/preflopStudy';
 import { callProb, RARE_NODE } from '../src/lib/chips';
@@ -63,7 +63,7 @@ describe('preflop study: node report', () => {
   const utg = solvePreflopOpener(m, g, 0);
   const eqs = preflopEquities(m, btn);
 
-  it('rows sum to 1 after rounding, fold EV = 0, best = argmax EV, summary combos sum to 1326, mixed count', () => {
+  it('rows sum to 1 after rounding, fold EV = 0, best = argmax EV up to a tie, summary combos sum to 1326, mixed count', () => {
     for (const node of [{ kind: 'rfi', hero: 5, opener: 5 }, { kind: 'vsRaise', hero: 7, opener: 5 }, { kind: 'vsJam', hero: 6, opener: 5 }] as const) {
       const r = preflopReport(btn, node, eqs);
       for (let h = 0; h < N; h++) {
@@ -71,7 +71,11 @@ describe('preflop study: node report', () => {
         for (const f of r.freq) expect(f[h] * 1000).toBeCloseTo(Math.round(f[h] * 1000), 6);
         expect(r.evVsFold[r.actions.indexOf('fold')][h]).toBe(0);
         const evs = r.evVsFold.map((e) => e[h]);
-        expect(evs[r.best[h]]).toBe(Math.max(...evs));
+        // the top EV, or one within a tie of it that the solver plays at least as often (realism-2 D-5)
+        const top = evs.indexOf(Math.max(...evs));
+        // (from 20bb the BB's big pairs are not told to jam within 0.2bb of a small raise, critic P-4)
+        expect(evs[top] - evs[r.best[h]]).toBeLessThan(node.kind === 'vsRaise' && r.actions[top] === 'allin' ? 0.2 : BEST_TIE_BB);
+        if (r.best[h] !== top && evs[top] - evs[r.best[h]] < BEST_TIE_BB) expect(r.freq[r.best[h]][h]).toBeGreaterThanOrEqual(r.freq[top][h]);
       }
       expect(sum(r.summary.map((s) => s.combos))).toBeCloseTo(1326, 6);
       expect(sum(r.summary.map((s) => s.pct))).toBeCloseTo(100, 6);

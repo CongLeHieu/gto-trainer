@@ -56,8 +56,8 @@ export const PFD_LEVELS: Record<DrillLevel, PfdLevelPolicy> = {
     text: 'thêm gặp 3-bet, 4-bet shove và SB limp gặp raise / shove, 80% tay khó, RNG',
   },
   4: {
-    kinds: PFD_KINDS.map(([k]) => k), stacks: PFD_STACKS, deal: 0.9, modes: { rng: true, timebank: PFD_LEVEL4_TIMEBANK_S },
-    text: `mọi tình huống (cả 4-bet, 5-bet shove), 90% tay khó, RNG, timebank ${PFD_LEVEL4_TIMEBANK_S} giây`,
+    kinds: PFD_KINDS.map(([k]) => k).filter((k) => k !== 'vs5bet'), stacks: PFD_STACKS, deal: 0.9, modes: { rng: true, timebank: PFD_LEVEL4_TIMEBANK_S },
+    text: `mọi tình huống hay gặp (cả 4-bet), 90% tay khó, RNG, timebank ${PFD_LEVEL4_TIMEBANK_S} giây`,
   },
 };
 

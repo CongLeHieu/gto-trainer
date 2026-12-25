@@ -1,18 +1,19 @@
 // B-66 glossary "Thuật ngữ": plain Vietnamese definitions of the jargon the app uses (docs/specs/B-66.md §1). Pure data,
 // loaded lazily with the Glossary dialog chunk; the definitions are binding (meaning reviewed by the poker-critic).
 
-export const GLOSSARY_GROUPS = ['Chấm điểm drill', 'EV và ICM', 'Solver và mô hình', 'Bàn và stack'] as const;
+export const GLOSSARY_GROUPS = ['Chấm điểm drill', 'EV và ICM', 'Solver và mô hình', 'Bàn và stack', 'Lối chơi'] as const;
 export type GlossaryGroup = (typeof GLOSSARY_GROUPS)[number];
 
 export type GlossaryId =
   | 'accuracy' | 'grades' | 'ev-loss' | 'hard-hand' | 'mixed'
   | 'ev' | 'chipev' | 'icm' | 'malmuth-harville' | 'fgs' | 'bubble' | 'bubble-factor' | 'risk-premium' | 'bb-equiv' | 'pool' | 'pko' | 'cover'
   | 'nash' | 'exploitability' | 'converge' | 'node' | 'push-fold' | 'p-fold-to'
-  | 'range' | 'equity' | 'effective-stack' | 'bb-ante';
+  | 'range' | 'equity' | 'effective-stack' | 'bb-ante'
+  | 'limp' | 'three-bet' | 'flat' | 'squeeze' | 'c-bet' | 'donk-bet' | 'float' | 'spr' | 'pot-odds';
 
 export interface GlossaryEntry { id: GlossaryId; term: string; aliases: string[]; group: GlossaryGroup; def: string }
 
-const [DRILL, EV, MODEL, TABLE] = GLOSSARY_GROUPS;
+const [DRILL, EV, MODEL, TABLE, PLAY] = GLOSSARY_GROUPS;
 const e = (id: GlossaryId, term: string, group: GlossaryGroup, aliases: string[], def: string): GlossaryEntry => ({ id, term, aliases, group, def });
 
 /** In group order (GLOSSARY_GROUPS), then reading order within a group. */
@@ -74,6 +75,25 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     'Stack nhỏ hơn giữa bạn và đối thủ: số chip tối đa hai người có thể thắng hoặc thua của nhau trong ván.'),
   e('bb-ante', 'BB ante', TABLE, ['ante', 'big blind ante'],
     'Người ở BB trả ante thay cả bàn (thường 1bb). Pot lớn hơn nên đáng tranh hơn, và range open / shove rộng hơn.'),
+
+  e('limp', 'Limp', PLAY, ['open limp', 'complete'],
+    'Vào pot bằng cách chỉ call 1bb thay vì raise. Trong giải, SB limp nhiều khi mọi người đã fold; ở các vị trí khác thường nên raise hoặc fold.'),
+  e('three-bet', '3-bet, 4-bet', PLAY, ['3bet', '4bet', 're-raise'],
+    'Raise lại một người đã open (blind tính là lần cược thứ nhất, open là thứ hai); người open raise lại lần nữa là 4-bet. Ở stack ngắn, 3-bet thường là all-in.'),
+  e('flat', 'Flat', PLAY, ['flat call', 'cold call', 'call open'],
+    'Chỉ call một cú raise thay vì raise lại, để vào flop. Call bằng tay rất mạnh để đối thủ không biết gọi là slow-play.'),
+  e('squeeze', 'Squeeze', PLAY, [],
+    '3-bet khi trước bạn đã có một người open và ít nhất một người call. Pot lớn hơn và người call thường không quá mạnh, nên có thể ăn ngay trước flop.'),
+  e('c-bet', 'C-bet', PLAY, ['continuation bet', 'cbet'],
+    'Người raise trước flop bet tiếp ở flop. Bet lần nữa ở turn hay gọi là double barrel.'),
+  e('donk-bet', 'Donk bet', PLAY, ['donk', 'lead'],
+    'Người không có vị trí bet trước vào người đã raise ở vòng trước, thay vì check cho họ bet. Lời giải ít dùng, chủ yếu ở các board hợp với range của người call.'),
+  e('float', 'Float', PLAY, ['call nhẹ'],
+    'Call một cú bet bằng tay yếu, với ý định cướp pot ở vòng sau khi đối thủ tỏ ra yếu.'),
+  e('spr', 'SPR', PLAY, ['stack-to-pot ratio'],
+    'Stack hiệu dụng còn lại chia cho pot, thường tính ở flop. SPR thấp (khoảng 3 trở xuống) thì top pair thường đủ để all-in; SPR cao thì cần tay mạnh hơn.'),
+  e('pot-odds', 'Pot odds', PLAY, ['giá call'],
+    'Số chip phải call chia cho pot sau khi call. Ví dụ pot 9bb (đã tính cú bet), cần call 3bb: 3 ÷ 12 = 25%, equity từ 25% là call hoà vốn (chưa tính ICM và các vòng sau).'),
 ];
 
 const BY_ID = new Map(GLOSSARY.map((x) => [x.id, x]));

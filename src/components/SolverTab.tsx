@@ -1,4 +1,5 @@
 import { ErrorBoundary } from './ErrorBoundary';
+import { PUSH_FOLD_REAL_BB, PUSH_FOLD_REAL_NOTE } from '../lib/study';
 import { lazyRetry, Loading } from './lazyRetry';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
@@ -12,7 +13,7 @@ import type { PushFoldSolution } from '../lib/worker';
 import { Term } from './Term';
 
 const MAX_STACK = 20;
-const WARN_STACK = 15;
+const WARN_STACK = PUSH_FOLD_REAL_BB;
 
 // The Nash chart view is its own chunk (only loaded when opened); a failed load is retried by "Thử lại" (QA B-4 R-1).
 const NashChartView = lazyRetry(() => import('./NashChart').then((m) => ({ default: m.NashChartView })));
@@ -65,14 +66,14 @@ function HuSolver() {
         <p className="muted small">
           Heads-up cuối giải, chỉ có blind (SB shove hoặc fold, BB call hoặc fold) — mô hình tham khảo; bàn có ante, ICM hoặc PKO: dùng "Nhiều người (theo thiết lập giải)". Dùng ma trận equity 169×169 tính trước
           (Monte Carlo{res && ` ${res.samplesPerPair.toLocaleString()} mẫu mỗi cặp`}, có tính card removal) + fictitious play {DEFAULT_ITERATIONS} vòng.
-          Push/fold chỉ là mô hình xấp xỉ hợp lý khi <Term id="effective-stack">stack hiệu dụng</Term> ≤ {WARN_STACK}bb; stack sâu hơn thì min-raise/limp tốt hơn.
+          Push/fold sát bàn thật khi <Term id="effective-stack">stack hiệu dụng</Term> ≤ {WARN_STACK}bb; stack sâu hơn thì min-raise/limp tốt hơn.
         </p>
         <div className="row">
           <label htmlFor="hu-stack">Stack hiệu dụng: <b>{stack} bb</b></label>
           <input id="hu-stack" type="range" min={1} max={MAX_STACK} step={0.5} value={stack} onChange={(e) => setStack(+e.target.value)} />
           <button className="primary" disabled={busy} onClick={solve}>{busy ? 'Đang giải…' : 'Giải'}</button>
         </div>
-        {stack > WARN_STACK && <p className="error small">Cảnh báo: trên {WARN_STACK}bb, push/fold thuần bỏ lỡ nhiều EV so với chiến lược thực tế (min-raise, limp).</p>}
+        {stack > WARN_STACK && <p className="warn small">{PUSH_FOLD_REAL_NOTE}</p>}
         {err && <p className="error">{err}</p>}
       </div>
       {!res && (

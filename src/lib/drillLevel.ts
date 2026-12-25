@@ -83,16 +83,16 @@ export const LEVEL_POLICY: Record<DrillLevel, LevelPolicy> = {
     stageText: 'giữa giải', down: 'về giữa giải, luyện lại các tay rõ ràng trước đã',
   },
   2: {
-    stages: [{ stage: 'bubble' }], nodes: 'config', hero: [5, 20], deal: LEVEL2_HARD_SHARE, modes: { rng: false, timebank: null },
+    stages: [{ stage: 'bubble' }], nodes: 'config', hero: [5, 15], deal: LEVEL2_HARD_SHARE, modes: { rng: false, timebank: null },
     stageText: 'bubble', up: 'sang bubble, tay sát ngưỡng hơn', down: 'về bubble, tắt RNG',
   },
   3: {
-    stages: [{ stage: 'itm' }, { stage: 'finalTable', ftBubble: true }], nodes: 'config', hero: [5, 20], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: null },
+    stages: [{ stage: 'itm' }, { stage: 'finalTable', ftBubble: true }], nodes: 'config', hero: [5, 15], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: null },
     stageText: 'ITM và bubble bàn cuối', up: 'sang ITM / bubble bàn cuối, bật chế độ RNG (tay hỗn hợp chơi theo tần suất)',
     down: 'về ITM / bubble bàn cuối, tắt timebank',
   },
   4: {
-    stages: [{ stage: 'finalTable' }], nodes: 'config', hero: [3, 20], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: LEVEL4_TIMEBANK_S },
+    stages: [{ stage: 'finalTable' }], nodes: 'config', hero: [3, 15], deal: LEVEL3_HARD_SHARE, modes: { rng: true, timebank: LEVEL4_TIMEBANK_S },
     stageText: 'bàn cuối', up: `sang bàn cuối, thêm timebank ${LEVEL4_TIMEBANK_S} giây mỗi tay`,
   },
 };
@@ -117,12 +117,13 @@ export const levelEvent = (s: Pick<TournamentSettings, 'eventType'>): LevelEvent
 
 /**
  * What a level decides, for the config's node types (QA T-A P-6: Cấp 2+ keep the node checkboxes, so they only promise
- * call spots when "Gặp shove (call / fold)" is on) and the event (`ev`). The EV model: "ICM + PKO" at every level of a
- * bounty event (stageConfig turns PKO on; QA DRILL-1 P-1), else "ICM gần chipEV" at Cấp 1 (mid) and "ICM".
+ * call spots when "Gặp shove (call / fold)" is on) and the event (`ev`). The EV model: "ICM gần chipEV" at Cấp 1 (mid),
+ * which leaves bounties out and says so; from Cấp 2 "ICM + PKO" in a bounty event (stageConfig), else "ICM".
  */
 export function levelDesc(level: DrillLevel, nodes: readonly DrillNodeType[], ev: LevelEvent = { pko: false, satellite: false }): string {
   const p = LEVEL_POLICY[level];
-  const model = ev.pko ? 'ICM + PKO' : level === 1 ? 'ICM gần chipEV' : 'ICM';
+  // Cấp 1 without bounties: with them the BB calls any two, and the first lesson has no fold equity (critic D-13).
+  const model = level === 1 ? `ICM gần chipEV${ev.pko ? ', chưa tính bounty' : ''}` : ev.pko ? 'ICM + PKO' : 'ICM';
   if (level === 1) return `${p.stageText} (${model}), open shove ở BTN / SB với ${p.hero[0]}–${p.hero[1]}bb, tay rõ ràng (mô hình push/fold)`;
   const stage = ev.satellite ? 'bubble satellite (ICM)' : `${p.stageText} (${model})`;
   const modes = `${p.modes.rng ? ', RNG' : ''}${p.modes.timebank ? `, timebank ${p.modes.timebank} s` : ''}`;
@@ -206,7 +207,7 @@ export function stageConfig(c: DrillConfig, level: DrillLevel, settings: Tournam
   const p = LEVEL_POLICY[level];
   const { ftBubble: _f, heroSeats: _h, ...rest } = levelConfig(c, level);
   return {
-    ...rest, stage: st.stage, stacks: 'field', model: 'icm', pko: hasBounty(settings.eventType), minBb: p.hero[0], maxBb: p.hero[1],
+    ...rest, stage: st.stage, stacks: 'field', model: 'icm', pko: level > 1 && hasBounty(settings.eventType), minBb: p.hero[0], maxBb: p.hero[1],
     ...(st.ftBubble ? { ftBubble: true as const } : {}), ...(p.heroSeats ? { heroSeats: p.heroSeats } : {}),
   };
 }

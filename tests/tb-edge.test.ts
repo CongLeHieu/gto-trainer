@@ -7,7 +7,7 @@ import {
 } from '../src/lib/drillLevel';
 import { dealRng, drawRoll, isMixed, mixedClasses, rngAction, rngInfo, rngLine, rngThreshold } from '../src/lib/drillRng';
 import {
-  decisionMs, elapsed, MS_CAP, remaining, scoreModes, setRunning, startCountdown, timeoutScore, worseAction,
+  decisionMs, elapsed, MS_CAP, remaining, scoreModes, setRunning, startCountdown, timeoutScore,
 } from '../src/lib/drillTimebank';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { dealWeighted } from '../src/lib/trainer';
@@ -88,20 +88,16 @@ describe('RNG boundaries', () => {
 describe('timeout corner cases', () => {
   it('exact EV tie: fold recorded, zero loss, still Inaccuracy', () => {
     const r = report({ A5s: [0.5, 0] });
-    expect(worseAction(r, idx('A5s'))).toBe('fold');
     const s = timeoutScore(r, idx('A5s'));
     expect(s.action).toBe('fold');
     expect(s.lossBb).toBe(0);
     expect(s.grade).toBe('inaccuracy');
   });
-  it('a big-gap hand times out as a blunder (grade not capped)', () => {
-    const r = report();
-    const s = timeoutScore(r, idx('72o')); // play loses 2bb
-    expect(s.action).toBe('play');
-    expect(s.grade).toBe('blunder');
-    expect(s.lossBb).toBeCloseTo(2, 9);
+  it('a hand that should fold times out as a fold: no loss, Inaccuracy', () => {
+    const s = timeoutScore(report(), idx('72o')); // playing would lose 2bb
+    expect(s).toMatchObject({ action: 'fold', lossBb: 0, grade: 'inaccuracy' });
   });
-  it('scoreModes("timeout") without a roll records the worse action and no rng info', () => {
+  it('scoreModes("timeout") without a roll records the fold and no rng info', () => {
     const r = report({ AA: [1, 3] });
     const out = scoreModes(r, idx('AA'), 'timeout', undefined);
     expect(out.score.action).toBe('fold');

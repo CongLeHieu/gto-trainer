@@ -175,7 +175,7 @@ export function CustomDrills({ uid, draft, settings }: { uid: string | undefined
       </p>
       {!edit && (
         <div className="row">
-          <button onClick={() => open({ id: null, name: '', note: '', settings, config: newSpotConfig(settings), spot: newSpot(settings) })}>Tạo tình huống</button>
+          <button onClick={() => open({ id: null, name: '', note: '', settings, config: newSpotConfig(settings), spot: newSpot(settings) })}>Tạo tình huống push/fold</button>
           <button onClick={() => open({ id: null, name: '', note: '', settings, config: draft, spot: null })}>Lưu cấu hình hiện tại</button>
         </div>
       )}
@@ -424,7 +424,7 @@ function SpotFields({ spot, set, config, setConfig, settings }: {
         <legend>Quyết định</legend>
         <label>Trước bạn{' '}
           <select value={spot.villain ?? 'fold'} onChange={(e) => set({ ...spot, villain: e.target.value === 'fold' ? null : +e.target.value })}>
-            <option value="fold" disabled={spot.hero === n - 1}>Mọi người fold tới bạn (shove hay fold)</option>
+            <option value="fold" disabled={spot.hero === n - 1}>{spot.hero === n - 2 ? 'Mọi người fold tới bạn (shove hay không)' : 'Mọi người fold tới bạn (shove hay fold)'}</option>
             {labels.slice(0, spot.hero).map((l, i) => <option key={l} value={i}>{l} shove {fmtBb(spot.stacks[i])}bb (call hay fold)</option>)}
           </select>
         </label>

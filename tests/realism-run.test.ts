@@ -4,7 +4,7 @@ import { playersLeftRange } from '../src/lib/drill';
 import { settle } from '../src/lib/pots';
 import { classOf, HAND_CLASSES } from '../src/lib/hands';
 import {
-  dealPlan, defaultRunConfig, finishHand, HandPlan, HandResult, handText, heroIn, HeroStop, heroTurn, levelHands, nextBigBlind, nextLevelIn, overcallOk, parseRun,
+  dealPlan, defaultRunConfig, finishHand, HandPlan, HandResult, handText, heroIn, HeroStop, heroTurn, freeDecision, levelHands, nextBigBlind, nextLevelIn, overcallOk, parseRun,
   resolveHand, RunStrategy, RunState, startRun,
 } from '../src/lib/tourneyRun';
 import { itmNote, sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
@@ -148,6 +148,33 @@ describe('tournament run hands', () => {
     const short = hand([10, 9, 25], 2, ['7s 6s', '9h 8d', 'Kc Kd'], '2d 9c 5h 2s Jd');
     short.shove(0); short.call(0, 1);
     expect((resolveHand(short.plan, short.strat) as HeroStop).canOver).toBe(false); // nobody left to answer
+  });
+  it('the summary keeps the calls the solution cannot score, with their price (realism-2 R-3)', () => {
+    const h = hand([10, 14, 25], 2, ['7s 6s', 'Ah Qd', '6c 3c'], '2d 9c 5h 2s Jd');
+    h.shove(0); h.call(0, 1);
+    const s = resolveHand(h.plan, h.strat) as HeroStop;
+    const free = freeDecision(h.plan, s, 'play');
+    expect(free).toMatchObject({ pos: h.plan.labels[2], hand: '63s', action: 'call' });
+    expect(free.need).toBeCloseTo(9 / 31, 9);
+    const run = startRun(base, { ...defaultRunConfig(base), start: 'finalTable' }, 5);
+    const plan = dealPlan(run);
+    const none = plan.stacks.map(() => new Array(169).fill(0));
+    const strat: RunStrategy = { push: none, call: plan.stacks.map(() => none), forced: plan.stacks.map(() => plan.stacks.map(() => false)) };
+    const next = finishHand(run, plan, resolveHand(plan, strat, 'fold') as HandResult, { free });
+    expect(next).toMatchObject({ free: 1, freeHands: [free] });
+    expect(parseRun(JSON.parse(JSON.stringify(next)))?.freeHands).toEqual([free]);
+    expect(parseRun(JSON.parse(JSON.stringify({ ...next, freeHands: [{ no: 1 }] })))).toBeNull();
+  });
+  it('the log names a caller\'s second call (realism-2 R-8), entering the money and the final table (R-4)', () => {
+    const h = hand([10, 40, 35], 2, ['7s 6s', '9h 8d', 'Kc Kd'], '2d 9c 5h 2s Jd');
+    h.shove(0); h.call(0, 1); h.strat.call[0][1].fill(1);
+    const acts = resolveHand(h.plan, h.strat, 'over') as HandResult;
+    expect(handText(h.plan, { ...acts, acts: ['shove', 'call', 'over'], inHand: [0, 1, 2] }, [])).toMatch(/all-in lại 35bb → \S+ call thêm/);
+    const run = startRun(base, { ...defaultRunConfig(base), start: 'finalTable' }, 5);
+    const start = { ...run, fieldCount: 1, fieldChips: 10 }; // one player more than the table seats
+    const plan = { ...dealPlan(structuredClone(start)), left: run.settings.tableSize + 1 };
+    const flat = { shover: null, caller: null, acts: plan.stacks.map(() => null), inHand: [0], pots: [], final: plan.stacks.map((x, p) => (p && plan.heroPos !== p && p === (plan.heroPos === 1 ? 2 : 1) ? 0 : x)), winner: null, tie: false } as HandResult;
+    expect(finishHand(start, plan, flat).log.filter((x) => x.mark).map((x) => x.text)).toContainEqual(expect.stringMatching(/^Bàn cuối: còn \d người$/));
   });
   it('villains overcall with premiums they would call one shove with, or at a cheap price', () => {
     expect(overcallOk(idx('KK'), 1, 0.9, 0.4)).toBe(true);

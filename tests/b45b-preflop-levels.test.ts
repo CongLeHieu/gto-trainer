@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseModes } from '../src/components/ModeToggles';
 import { rng } from '../src/lib/cards';
 import { adaptStep, defaultLevelState, LevelState } from '../src/lib/drillLevel';
-import { defaultPfdConfig, drawUnit, pfdUnits, usableReport } from '../src/lib/drillPreflop';
+import { defaultPfdConfig, PFD_KINDS, drawUnit, pfdUnits, usableReport } from '../src/lib/drillPreflop';
 import {
   icmPrint, joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PFD_DB_KEEP, pfdHistory, pfdReplay, pfdReport, readPfdDecision, sameSolution,
 } from '../src/lib/drillPreflopHistory';
@@ -40,7 +40,7 @@ describe('levels', () => {
     const c = { ...defaultPfdConfig(), model: 'icm' as const, stacks: [15] };
     expect(pfdLevelConfig(c, null)).toBe(c);
     expect(pfdLevelConfig(c, 1)).toEqual({ kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], model: 'icm', hardShare: 0, natural: true, basic: true });
-    expect(pfdLevelConfig(c, 4).kinds).toHaveLength(12);
+    expect(pfdLevelConfig(c, 4).kinds).toHaveLength(11); // all but the 5-bet shove: too few nodes (realism-2)
     for (const l of [2, 3, 4] as const) expect(pfdLevelConfig(c, l).kinds.length).toBeGreaterThanOrEqual(pfdLevelConfig(c, (l - 1) as 1).kinds.length);
   });
 
@@ -69,7 +69,8 @@ describe('levels', () => {
       expect(scorePfd(r, d.cls, r.best[d.cls]).score.grade).toBe('best');
       // Any other answer is a real mistake, but for the other aggressive one when it is as good.
       r.actions.forEach((x, k) => {
-        const { lossBb, grade } = scorePfd(r, d.cls, k).score;
+        const { lossBb, grade, callLow } = scorePfd(r, d.cls, k).score;
+        if (callLow) { expect([x, grade]).toEqual(['call', 'inaccuracy']); return; } // flatting a hand that should raise
         if (lossBb < 0.3 - 1e-9) { expect(side === 'aggressive' ? ['raise', 'allin'] : [best]).toContain(x); expect(['best', 'correct']).toContain(grade); }
       });
       seen.set(side, (seen.get(side) ?? 0) + 1);
@@ -84,7 +85,7 @@ describe('levels', () => {
     for (const h of ['AA', 'AKs']) expect(aggressive).toContain(HAND_BY_LABEL.get(h)!.index);
   });
 
-  it('a level draws the kinds by weight and half of the vs-open hands in the BB (QA P-4)', () => {
+  it('a level draws the kinds by weight and only the BB faces an open (realism review P-4)', () => {
     const c = pfdLevelConfig(defaultPfdConfig(), 4);
     const units = pfdUnits(8, c, gameAt);
     const rand = rng(7), N = 4000;
@@ -93,7 +94,7 @@ describe('levels', () => {
     expect(share('rfi')).toBeCloseTo(4 / 21, 1);
     expect(share('vs5bet')).toBeCloseTo(1 / 21, 1);
     const facing = drawn.filter((u) => u.node.kind === 'vsRaise');
-    expect(facing.filter((u) => u.node.hero === 7).length / facing.length).toBeGreaterThan(0.45);
+    expect(facing.filter((u) => u.node.hero === 7).length / facing.length).toBe(1);
   });
 
   it('Cấp 3 → 4 uses the drill\'s own median time (60% of 15 s)', () => {
@@ -233,7 +234,7 @@ describe('stored mode toggles (B-41)', () => {
 describe('schema.sql: preflop_decisions', () => {
   const sql = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
   it('lists every node kind, has RLS, explicit grants and the retention limit', () => {
-    expect(sql).toContain(`check (node in (${PFD_LEVELS[4].kinds.map((k) => `''${k}''`).join(', ')}))`);
+    expect(sql).toContain(`check (node in (${PFD_KINDS.map(([k]) => k).map((k) => `''${k}''`).join(', ')}))`);
     expect(sql).toContain('alter table public.preflop_decisions enable row level security;');
     expect(sql).toContain('revoke all on public.preflop_decisions from anon;');
     expect(sql).toContain('grant select, insert, delete on public.preflop_decisions to authenticated;');

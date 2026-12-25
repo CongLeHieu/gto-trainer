@@ -22,7 +22,9 @@
 // coin-flip hands (tiny stake) barely count, so the score is not "% right".
 // Pure module (no UI imports). Not loaded by the worker (pickDrillNodes is in study.ts, perf T-A F-1).
 import { HAND_CLASSES } from './hands';
+import { posts } from './chips';
 import { isNum, isObject } from './num';
+import { Price, priceOf } from './pots';
 import { bountyPayoff, gameFromSettings, hasSeatStacks, MultiGame, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
@@ -430,6 +432,54 @@ export function pushFoldSkip(stacks: readonly number[], node: StudyNode): PushFo
   return early && eff > OPEN_SHOVE_MAX_BB ? 'openDepth' : null;
 }
 
+/** Deepest effective stack at which a shove from BTN / SB is still a normal play (realism review U-8). */
+export const LATE_SHOVE_MAX_BB = 15;
+
+/**
+ * Real players shove here: at most OPEN_SHOVE_MAX_BB effective from UTG–CO and LATE_SHOVE_MAX_BB from BTN / SB (solvers
+ * with a small raise do not open-shove deeper; qa/reports/realism-1). A call counts by the stack between the shover and
+ * the hero: a short hero facing a big stack's shove is an ordinary push/fold decision.
+ */
+export function realShove(stacks: readonly number[], node: StudyNode): boolean {
+  return effectiveStack(stacks as number[], node) <= (node.opener < stacks.length - 3 ? OPEN_SHOVE_MAX_BB : LATE_SHOVE_MAX_BB);
+}
+
+/** The user (or a leak drill) asked for these seats or depths: deeper shoves are dealt too, with the note (pushFoldNote). */
+export const asksDeep = (c: Pick<DrillConfig, 'heroPos' | 'effBb'>): boolean => !!c.heroPos?.length || (c.effBb?.[1] ?? 0) > LATE_SHOVE_MAX_BB;
+
+/** The nodes with a real shove, or all of them when the config allows none (then the spot says so: pushFoldNote). */
+export function realFirst(stacks: readonly number[], nodes: StudyNode[]): StudyNode[] {
+  const real = nodes.filter((x) => realShove(stacks, x));
+  return real.length ? real : nodes;
+}
+
+/** From this effective stack the preflop drill has the SB's limp (its smallest stack is 15bb). */
+const SB_LIMP_DRILL_BB = 14;
+
+/** The SB is first in: at a real table he can also limp or raise small, so the drill only asks "shove or not". */
+export const sbFirstIn = (stacks: readonly number[], node: StudyNode): boolean => node.action === 'open' && node.hero === stacks.length - 2;
+
+/** Players behind a hero who faces a shove: he can go all-in over it, and they can wake up; the one-caller model has neither. */
+export const playersBehind = (stacks: readonly number[], node: StudyNode): boolean => node.action === 'call' && node.hero < stacks.length - 1;
+
+/** What a player has at a real table and this shove / fold drill has not, said beside the buttons (null: nothing). */
+export function pushFoldNote(stacks: readonly number[], node: StudyNode): string | null {
+  if (playersBehind(stacks, node)) {
+    return `${stacks[node.hero] > stacks[node.opener] ? 'Bàn thật bạn còn all-in lại được để đuổi người sau; ở đây call và all-in lại tính như nhau. ' : ''}Lời giải coi như những người sau bạn fold hết, nên với tay sát mức, fold vẫn được chấm nhẹ tay.`;
+  }
+  if (!realShove(stacks, node)) return 'Ở độ sâu này ngoài đời hiếm ai open shove: xem đây là bài tập của mô hình push/fold.';
+  if (sbFirstIn(stacks, node)) return `Bàn thật SB còn limp và raise nhỏ. Ở đây chỉ so shove với fold${effectiveStack(stacks as number[], node) >= SB_LIMP_DRILL_BB ? '; luyện limp ở drill preflop 15–60bb' : ', chưa tính được limp'}.`;
+  if (node.action === 'open') return 'Bàn thật còn raise nhỏ (min-raise) và limp. Ở đây chỉ so shove với fold.';
+  return null;
+}
+
+/** Pot and price for the hero of a push/fold node (posted blinds and antes, the shove in front of him). */
+export function pushFoldPrice(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): Price {
+  const { blind, ante, live } = posts(g);
+  const bet = blind.map((b, p) => (node.action === 'call' && p === node.opener ? live[p] : b));
+  return priceOf(bet, ante.reduce((a, x) => a + x, 0), node.hero, live[node.hero]);
+}
+
 /** A node worth drilling as push/fold at these stacks (pushFoldSkip gives no reason). Replaces openShoveOk's call sites. */
 export const pushFoldNodeOk = (stacks: readonly number[], node: StudyNode): boolean => pushFoldSkip(stacks, node) === null;
 
@@ -447,7 +497,8 @@ export function generateSpot(base: TournamentSettings, c: DrillConfig, rand: () 
   const bounties = drillPko(c) ? drawBounties(stacks, bountyMean(stage.fieldSize, left, stage.bounty?.progressive ?? 0), rand) : undefined;
   return spotFromStacks(base, c, stacks, left, bounties, (st) => {
     const nodeType = pick(c.nodes, rand);
-    return { nodeType, candidates: shuffle(nodesOf(st.length, nodeType).filter((x) => pushFoldNodeOk(st, x)), rand) };
+    const nodes = nodesOf(st.length, nodeType).filter((x) => pushFoldNodeOk(st, x));
+    return { nodeType, candidates: shuffle(asksDeep(c) ? nodes : realFirst(st, nodes), rand) };
   });
 }
 
@@ -642,6 +693,18 @@ export function scoreDecision(
   return {
     action, best, evPlay, evFold, freqChosen, lossBb, stakeBb, lossShare: r.mode === 'icm' ? loss : null, grade: gradeOf(lossBb, freqChosen),
   };
+}
+
+/** One step milder; a blunder stays one. */
+const MILDER: Record<DrillGrade, DrillGrade> = { best: 'best', correct: 'correct', inaccuracy: 'correct', mistake: 'inaccuracy', blunder: 'blunder' };
+
+/**
+ * A fold the model marks down for something it does not know is graded one step milder (realism review 2, D-2 / D-3): facing a
+ * shove with players behind (it assumes they fold), and with `sbLimps` the SB's "Không shove", which may be a limp.
+ */
+export function softFold(s: DrillScore, r: Partial<Pick<StudyReport, 'node' | 'stacks'>>, sbLimps = false): DrillScore {
+  if (s.action !== 'fold' || s.best === 'fold' || !r.node || !r.stacks) return s;
+  return playersBehind(r.stacks, r.node) || (sbLimps && sbFirstIn(r.stacks, r.node)) ? { ...s, grade: MILDER[s.grade] } : s;
 }
 
 // ---------------------------------------------------------------------------------------------

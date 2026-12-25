@@ -31,10 +31,10 @@ import { clamp } from './num';
 import { posts, type ChipGame } from './chips';
 import { Pot, settle } from './pots';
 import { gameFromSettings, MAX_STACK_BB, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
-import { poolInBuyIns, StudyNode } from './study';
+import { effectiveStack, poolInBuyIns, StudyNode } from './study';
 import { allSeated, paidCount, Speed, Stage, TABLE_SIZES, TableSize, TournamentSettings, withStage, withTableSize } from './tournament';
 import { fmtBb } from './format';
-import { actName, DrillScore, heroDiffBb, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, scoreDecision } from './drill';
+import { actName, DrillScore, heroDiffBb, LATE_SHOVE_MAX_BB, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, realShove, scoreDecision, softFold } from './drill';
 import { RANKS, SUIT_SYMBOLS } from './cards';
 import { icmFloor } from './drillUnits';
 import type { StudyReport } from './study';
@@ -102,6 +102,8 @@ export const levelHands = (base: number, avgBb: number, targetBb: number): numbe
   Math.max(3, Math.round(base * Math.min(1, targetBb / Math.max(1e-9, avgBb))));
 /** The run log keeps the last LOG_MAX lines (QA T-7 perf F-4: the state is stored after every hand). */
 export const LOG_MAX = 200;
+/** Unscored decisions kept for the summary. */
+export const FREE_MAX = 30;
 /** Auto model: ICM once at most this × the paid places are left. */
 export const ICM_FROM = 1.5;
 /**
@@ -142,7 +144,11 @@ export interface RunDecision {
   mode: PfMode;
 }
 
-export interface RunLogLine { no: number; text: string; hero?: boolean }
+/** `mark`: a milestone of the tournament (in the money, final table), shown on the next hand too. */
+export interface RunLogLine { no: number; text: string; hero?: boolean; mark?: boolean }
+
+/** A turn he decided that the push/fold solution cannot score. Calls: the price on chips alone (0..1). No equity: the solver's shoving range is not real at these depths (critic P-8). */
+export interface FreeDecision { no: number; pos: string; stackBb: number; title: string; hand: string; action: string; need: number | null }
 
 export interface RunFinish { place: number; prize: number; won: boolean; seat?: boolean }
 
@@ -172,6 +178,8 @@ export interface RunState {
   auto: number;
   /** Hands he decided that the push/fold model cannot score (missing in runs stored before 2026-12-25). */
   free?: number;
+  /** The latest of those hands (FREE_MAX; missing in older runs). */
+  freeHands?: FreeDecision[];
   /** Hand after which the current level started, and its length in hands (missing: the old fixed levels). */
   levelAt?: number;
   levelLen?: number;
@@ -499,6 +507,9 @@ export function handText(plan: HandPlan, res: HandResult, busted: { pos: number;
       if (a === 'call' || a === 'callFold') parts.push(`${who(p)} call`);
       if (a === 'over') parts.push(`${who(p)} all-in lại ${fmtStack(plan.stacks[p])}bb`);
     });
+    // The hero went over the top and an earlier caller paid the rest (R-8).
+    const over = res.acts.indexOf('over');
+    res.acts.forEach((a, p) => { if (over > p && a === 'call' && plan.stacks[p] > plan.stacks[res.shover!] + EPS) parts.push(`${who(p)} call thêm`); });
     res.acts.forEach((a, p) => { if (a === 'callFold') parts.push(`${who(p)} fold`); });
     if (!showdown) parts.push('không ai call');
   } else if (!showdown) parts.push(`fold tới ${who(res.inHand[0])}, ${res.acts[res.inHand[0]] === 'walk' ? 'BB ăn blind' : 'ăn pot'}`);
@@ -532,13 +543,14 @@ export const bustRate = (avgBb: number): number => clamp(BUST_K / Math.max(1e-9,
  * Applies a finished hand: the table's new stacks, the busts (places; the hero's finish), the field's busts, the
  * blind level, table balancing and the button. Returns the next state (the input is not changed).
  */
-export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extra?: { decision?: RunDecision; auto?: boolean; free?: boolean }): RunState {
+export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extra?: { decision?: RunDecision; auto?: boolean; free?: FreeDecision | true }): RunState {
   const st: RunState = structuredClone(prev);
   const rand = randOf(st);
   st.no = plan.no;
   if (extra?.decision) st.decisions.push(extra.decision);
   if (extra?.auto) st.auto++;
   if (extra?.free) st.free = (st.free ?? 0) + 1;
+  if (typeof extra?.free === 'object') st.freeHands = [...(st.freeHands ?? []), extra.free].slice(-FREE_MAX);
   // Two bust in one hand: the bigger stack after the antes finishes higher (TDA rule 22).
   const busted = bustPlaces(posts({ stacks: plan.stacks, ante: plan.game.ante }).live, res.final, plan.left);
   plan.seat.forEach((i, p) => { st.seats[i]!.chips = Math.max(0, res.final[p]) * st.bb; });
@@ -571,6 +583,12 @@ export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extr
     st.finish = { place: 1, prize: prizeOf(st, 1), won: true };
     return st;
   }
+  const inMoney = paid(st);
+  if (st.settings.eventType !== 'satellite' && plan.left > inMoney && left <= inMoney) {
+    st.log.push({ no: plan.no, mark: true, text: `Vào tiền: còn ${left} người, bạn chắc chắn nhận ít nhất ${fmtBb(Math.round(100 * prizeOf(st, left)) / 100)} buy-in` });
+  }
+  const seatsMax = st.settings.tableSize;
+  if (plan.left > seatsMax && left <= seatsMax) st.log.push({ no: plan.no, mark: true, text: `Bàn cuối: còn ${left} người` });
   const sat: TournamentSettings = { ...st.settings, playersLeft: left };
   if (allSeated(sat)) {
     st.finish = { place: left, prize: prizeOf(st, left), won: false, seat: true };
@@ -666,9 +684,6 @@ function freeReason(plan: HandPlan, { stop, others }: HeroStop, report: StudyRep
   return null;
 }
 
-/** Deepest effective stack at which a shove from BTN / SB is still a normal play to call against (realism review U-8). */
-export const LATE_SHOVE_MAX_BB = 15;
-
 /**
  * Why the hero's node is outside the push/fold model (null: inside). Open: drill.ts pushFoldSkip. Call: by the effective
  * stack (shover vs hero), as a short hero facing a big stack's shove stays a push/fold decision (QA T-7 P-3). Solvers with
@@ -677,18 +692,19 @@ export const LATE_SHOVE_MAX_BB = 15;
 export function runSkip(stacks: readonly number[], node: StudyNode): string | null {
   if (node.action === 'call') {
     const max = node.opener < stacks.length - 3 ? OPEN_SHOVE_MAX_BB : LATE_SHOVE_MAX_BB;
-    return Math.min(stacks[node.opener], stacks[node.hero]) > max ? `stack hiệu dụng > ${max}bb: ở vị trí đó ngoài đời hiếm ai open shove sâu như vậy` : null;
+    return !realShove(stacks, node) ? `stack hiệu dụng > ${max}bb: ở vị trí đó ngoài đời hiếm ai open shove sâu như vậy` : null;
   }
   const skip = pushFoldSkip(stacks, node);
-  if (!skip) return null;
-  return skip === 'openDepth' ? `open từ UTG–CO với stack hiệu dụng > ${OPEN_SHOVE_MAX_BB}bb: ngoài đời thường min-raise` : `stack > ${PUSH_FOLD_MAX_BB}bb: ngoài đời thường raise nhỏ hoặc limp`;
+  if (!skip) return realShove(stacks, node) ? null : `stack hiệu dụng > ${LATE_SHOVE_MAX_BB}bb: ngoài đời thường raise nhỏ hoặc limp`;
+  const eff = fmtStack(effectiveStack(stacks as number[], node));
+  return skip === 'openDepth' ? `open từ UTG–CO với stack hiệu dụng > ${OPEN_SHOVE_MAX_BB}bb: ngoài đời thường min-raise` : `stack của bạn ${fmtStack(stacks[node.hero])}bb (hiệu dụng ${eff}bb): ngoài đời thường raise nhỏ hoặc limp`;
 }
 
 /** Scores the hero's answer (drill.ts scoreDecision with the hand's ICM floor) and its record. */
 export function scoreRunDecision(st: RunState, plan: HandPlan, report: StudyReport, act: HeroAct): { score: DrillScore; decision: RunDecision } {
   const cls = plan.cls[plan.heroPos];
   // One caller at most: for the solver calling and going over the top are the same play.
-  const score = scoreDecision({ ...report, floor: icmFloor(plan.game) }, cls, act === 'fold' ? 'fold' : 'play');
+  const score = softFold(scoreDecision({ ...report, floor: icmFloor(plan.game) }, cls, act === 'fold' ? 'fold' : 'play'), report);
   const node = report.node;
   const shortBb = node.action === 'open' && vsShortBb(plan);
   const word = shortBb ? 'call' : playWord(node.action);
@@ -700,6 +716,20 @@ export function scoreRunDecision(st: RunState, plan: HandPlan, report: StudyRepo
     mode: report.mode,
   };
   return { score, decision };
+}
+
+/** The price of a call: the share of the pot he must win, on chips alone. */
+export const callPrice = ({ toCall, pot }: Pick<HeroStop, 'toCall' | 'pot'>): number | null => (toCall > EPS ? toCall / (pot + toCall) : null);
+
+/** The record of a turn the solution cannot score, so that the summary does not leave out the hand that mattered (R-3). */
+export function freeDecision(plan: HandPlan, turn: HeroStop, act: HeroAct): FreeDecision {
+  const hero = plan.heroPos, { stop } = turn, call = stop.action === 'call';
+  return {
+    no: plan.no, pos: plan.labels[hero], stackBb: plan.stacks[hero], hand: HAND_CLASSES[plan.cls[hero]].label,
+    title: call ? `Gặp shove của ${plan.labels[stop.opener]} (${fmtStack(plan.stacks[stop.opener])}bb)${turn.others.length ? ', có người đã vào pot' : ''}` : 'Open shove',
+    action: act === 'fold' ? 'fold' : act === 'over' ? 'all-in lại' : call ? (turn.toCall > EPS ? 'call' : 'check') : 'shove',
+    need: callPrice(turn),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -723,6 +753,9 @@ export function parseRun(raw: unknown): RunState | null {
   const okDecision = (d: RunDecision) => d && Number.isInteger(d.no) && ['pos', 'title', 'hand', 'action', 'best', 'grade'].every((k) => typeof d[k as keyof RunDecision] === 'string')
     && Number.isFinite(d.ev_loss_bb) && Number.isFinite(d.stake_bb) && Number.isFinite(d.stackBb) && (d.lossBuyIns === null || Number.isFinite(d.lossBuyIns));
   if (!s.decisions.every(okDecision)) return null;
+  const okFree = (d: FreeDecision) => d && Number.isInteger(d.no) && ['pos', 'title', 'hand', 'action'].every((k) => typeof d[k as keyof FreeDecision] === 'string')
+    && Number.isFinite(d.stackBb) && (d.need === null || Number.isFinite(d.need));
+  if (s.freeHands !== undefined && !(Array.isArray(s.freeHands) && s.freeHands.every(okFree))) return null;
   if (![s.free, s.levelAt, s.levelLen].every((x) => x === undefined || Number.isFinite(x))) return null;
   const f = s.finish;
   if (f !== null && !(f && typeof f === 'object' && Number.isInteger(f.place) && f.place >= 1 && Number.isFinite(f.prize) && typeof f.won === 'boolean')) return null;

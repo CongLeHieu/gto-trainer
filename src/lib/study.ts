@@ -133,6 +133,10 @@ export function editChoice(s: TournamentSettings, choice: StudyChoice, patch: Pa
 export const effectiveStack = (stacks: number[], node: StudyNode): number =>
   Math.min(stacks[node.hero], node.action === 'call' ? stacks[node.opener] : Math.max(...stacks.slice(node.hero + 1)));
 
+/** Deepest effective stack at which shove-or-fold is close to how the game is played first in; one limit for every page. */
+export const PUSH_FOLD_REAL_BB = 12;
+export const PUSH_FOLD_REAL_NOTE = `Trên ${PUSH_FOLD_REAL_BB}bb, bàn thật chủ yếu raise nhỏ (SB còn limp); bảng này chỉ so shove với fold.`;
+
 /**
  * "Theo thiết lập" text of the hero selector: which position the settings' hero seat is and, when it is not the solved
  * one (seat not at the table, or clamped to the node), which position is solved (R-5).

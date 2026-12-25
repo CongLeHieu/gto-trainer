@@ -35,7 +35,7 @@ describe('B-9: Vietnamese error messages', () => {
     expect(msg(() => parseRange('AA:150%'))).toMatch(/^Tần suất không hợp lệ trong AA:150%/);
     expect(msg(() => parseRange('KAs'))).toBe('Viết lá cao trước: KAs');
     expect(msg(() => parseRange('KA'))).toBe('Viết lá cao trước: KA');
-    expect(msg(() => parseRange('AKs-QJs'))).toBe('Range không hợp lệ: AKs-QJs');
+    expect(msg(() => parseRange('AKs-QTs'))).toBe('Range không hợp lệ: AKs-QTs');
     expect(msg(() => parseRange('AKx'))).toBe('Không đọc được: AKx');
   });
 
@@ -54,7 +54,7 @@ describe('B-9: Vietnamese error messages', () => {
   it('no English left in the messages', () => {
     const all = [
       () => parseCard('Ax'), () => parseCards('AsAs'), () => parseRange('foo'), () => parseRange('AA:abc'), () => parseRange('KAs'),
-      () => parseRange('AKs-QJs'), () => calcEquity([{ cards: two('AsAh') }, { cards: two('AsKh') }], [], [], 100, 1),
+      () => parseRange('AKs-QTs'), () => calcEquity([{ cards: two('AsAh') }, { cards: two('AsKh') }], [], [], 100, 1),
     ].map(msg);
     for (const m of all) expect(m).not.toMatch(/Invalid|Duplicate|Bad |Unknown|Cannot|Could not|Write high|Each player/);
   });

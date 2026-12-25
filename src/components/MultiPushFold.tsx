@@ -1,4 +1,7 @@
 import { memo, useMemo } from 'react';
+import { openInStudy } from './studyLink';
+import { effectiveStack, PUSH_FOLD_REAL_BB, PUSH_FOLD_REAL_NOTE } from '../lib/study';
+import { PF_MAX_STACK, PF_MIN_STACK } from '../lib/preflopStudy';
 import { RangeGrid } from './RangeGrid';
 import { useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
@@ -16,7 +19,6 @@ import type { MultiPushFoldSolution } from '../lib/worker';
 import { Term } from './Term';
 
 const MAX_UNIFORM = 20;
-const WARN_STACK = 20;
 
 interface Solved { key: string; sg: SettingsGame; choice: PfChoice; res: MultiPushFoldSolution }
 // Module-level: kept while the tab / view is unmounted, and a running solve still lands here (QA B-3 R-6).
@@ -76,7 +78,6 @@ export function MultiPushFold() {
   const minStack = Math.min(...sg.game.stacks);
   const shortWarn = !!ratio && ratio.ratio <= 1 && ratio.bb > minStack;
 
-  const maxStack = Math.max(...sg.game.stacks);
   const icmInfo = choice.mode === 'icm' && !sg.errors.length && (
     <p className="muted small">
       ICM: còn {settings.playersLeft.toLocaleString('vi-VN')} người, {settings.payouts.length.toLocaleString('vi-VN')} giải trả thưởng;
@@ -91,7 +92,7 @@ export function MultiPushFold() {
         <p className="muted small">
           Khi mọi người trước đã fold, mỗi vị trí shove hoặc fold; các vị trí sau call hoặc fold, tối đa 1 người call.
           Theo Thiết lập giải: {n} người ở bàn, {anteLabel(settings.ante)}, button ở ghế {sg.seats[n === 2 ? 0 : n - 3]}.
-          Push/fold chỉ hợp lý khi stack ngắn (≤ {WARN_STACK}bb).
+          Sát bàn thật khi stack ≤ {PUSH_FOLD_REAL_BB}bb.
         </p>
         <div className="row" role="radiogroup" aria-label="Nguồn stack">
           <label><input type="radio" name="pf-stack" checked={choice.stackSource === 'uniform'} onChange={() => setSource('uniform')} /> Mọi người cùng stack</label>
@@ -132,7 +133,6 @@ export function MultiPushFold() {
         {bountyEvent && uniform && <p className="muted small">{PKO_SEATS_NOTE}</p>}
         {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack TB ở bàn')}</p>}
         {shortWarn && <p className="warn small">Bounty TB lớn hơn stack ngắn nhất ({fmtBb(minStack)}bb): mọi ghế <Term id="cover">cover</Term> được ghế đó sẽ shove / call rất rộng khi đụng nó — thực tế trong PKO, nhưng đừng áp range đó cho cả bàn.</p>}
-        {maxStack > WARN_STACK && <p className="warn small">Cảnh báo: có stack trên {WARN_STACK}bb — push/fold thuần bỏ lỡ nhiều EV so với min-raise / limp.</p>}
         {sg.errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
       </div>
@@ -160,6 +160,7 @@ const Results = memo(function Results({ solved, stale, busy, opener, caller }: R
   // Per-row percentages (shove, BB call), computed once per result.
   const rows = useMemo(() => res.push.map((r, p) => ({ push: pct(r), bbCall: pct(res.call[p][n - 1]) })), [res, n]);
   const stacks = sg.game.stacks;
+  const eff = effectiveStack(stacks, { action: 'open', hero: k, opener: k });
   const bb = res.mode === 'icm' ? 'bb tương đương' : 'bb';
   const pickOpener = (x: number) => { setOpener(x); if (caller <= x) setCaller(n - 1); };
   const worstAt = res.exploitabilityBySeat.reduce((b, v, i, a) => (v > a[b] ? i : b), 0);
@@ -205,6 +206,11 @@ const Results = memo(function Results({ solved, stale, busy, opener, caller }: R
       <div className="two-col">
         <div>
           <h3 className="pf-shove">{res.labels[k]} shove — {rows[k].push}% ({fmtBb(stacks[k])}bb)</h3>
+          {eff > PUSH_FOLD_REAL_BB && (
+            <p className="warn small">{PUSH_FOLD_REAL_NOTE}{' '}
+              <button className="link small" onClick={() => openInStudy({ model: 'chipEV', cls: 0, choice: { stackBb: Math.min(PF_MAX_STACK, Math.max(PF_MIN_STACK, Math.round(eff))), kind: 'rfi', heroFromBb: n - 1 - k, openerFromBb: n - 1 - k, villainFromBb: null } })}>Xem ở Preflop 15–60bb</button>
+            </p>
+          )}
           <RangeGrid range={res.push[k]} label={`Range shove của ${res.labels[k]}`} action="shove" />
         </div>
         <div>

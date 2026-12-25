@@ -52,26 +52,27 @@ describe('QA DRILL-1 R-2: a cached sub-game solve never evicts a fuller solve', 
   });
 });
 
-describe('QA DRILL-1 P-1: a PKO event never reads "gần chipEV"', () => {
-  it('GG (PKO) Cấp 1 spots are labelled ICM + PKO; a freezeout keeps ICM (gần chipEV) at mid', () => {
+describe('QA DRILL-1 P-1: a PKO event never reads "gần chipEV" from Cấp 2', () => {
+  it('GG (PKO) Cấp 2 spots are labelled ICM + PKO; Cấp 1 (no bounties) and a freezeout keep ICM (gần chipEV) at mid', () => {
     const rand = rng(5);
     for (let i = 0; i < 20; i++) {
-      const c = levelSpotConfig(defaultDrillConfig(gg), 1, gg, rand);
+      const c = levelSpotConfig(defaultDrillConfig(gg), 2, gg, rand);
       const sp = fieldSpot(gg, c, drillStageSettings(gg, c), rand);
       const label = modeLabel(sp.game.mode, sp.stage, !!sp.game.bounty);
       expect(label).toBe('ICM + PKO');
       expect(label).not.toContain('gần chipEV');
     }
-    const fo = withEventType(gg, 'freezeout');
-    const c = levelSpotConfig(defaultDrillConfig(fo), 1, fo, rand);
-    const sp = fieldSpot(fo, c, drillStageSettings(fo, c), rand);
-    expect(modeLabel(sp.game.mode, sp.stage, !!sp.game.bounty)).toBe('ICM (gần chipEV)');
+    for (const ev of [gg, withEventType(gg, 'freezeout')]) {
+      const c = levelSpotConfig(defaultDrillConfig(ev), 1, ev, rand);
+      const sp = fieldSpot(ev, c, drillStageSettings(ev, c), rand);
+      expect(modeLabel(sp.game.mode, sp.stage, !!sp.game.bounty)).toBe('ICM (gần chipEV)');
+    }
   });
 });
 
 describe('QA DRILL-1 T-4: the level hero ranges the locked stack inputs show', () => {
-  it('Cấp 1 8–13, Cấp 2–3 5–20, Cấp 4 3–20', () => {
-    expect([1, 2, 3, 4].map((l) => LEVEL_POLICY[l as 1].hero)).toEqual([[8, 13], [5, 20], [5, 20], [3, 20]]);
+  it('Cấp 1 8–13, Cấp 2–3 5–15, Cấp 4 3–15', () => {
+    expect([1, 2, 3, 4].map((l) => LEVEL_POLICY[l as 1].hero)).toEqual([[8, 13], [5, 15], [5, 15], [3, 15]]);
   });
 });
 

@@ -9,7 +9,7 @@
 // ≤ 20bb are drilled (pushFoldNodeOk).
 import {
   bountyMean, DrillConfig, DrillNodeType, DrillSpot, drawBounties, drawPlayersLeft, drillPko, drillSeats, MIN_BB, nodesOf, normal, pick,
-  PUSH_FOLD_MAX_BB, pushFoldNodeOk, roundTo, sameNode, shuffle, spotFromStacks, toSeatOrder,
+  PUSH_FOLD_MAX_BB, pushFoldNodeOk, realShove, asksDeep, roundTo, sameNode, shuffle, spotFromStacks, toSeatOrder,
 } from './drill';
 import { clamp } from './num';
 import { MAX_STACK_BB } from './pushfoldMulti';
@@ -74,7 +74,7 @@ const btnSb = (n: number): number[] => (n === 2 ? [0] : [n - 3, n - 2]);
 
 /**
  * A realistic table of n seats at stage average A (B-59). The node type is drawn among `types`; the hero stack is uniform
- * in `heroRange` (0.5bb steps). Open: the hero at UTG..SB, or the BTN / SB with `heroSeats` 'btnSb' (B-90: the other
+ * in `heroRange` (0.5bb steps). Open: the hero at UTG..SB, or with `heroSeats` 'btnSb' the BTN twice as often as the SB (B-90, realism-2 D-13: the SB may limp; the other
  * one is a field seat too). Call: the hero after the first seat, facing a designated earlier shover redrawn in [MIN_BB,
  * PUSH_FOLD_MAX_BB]. The other seats: drawFieldStacks (FIELD_SIGMA) in [MIN_BB, min(100, 3A)], no 20bb cap; `whole`
  * (the table is most of the field, B-89): rescaled so that the table sums to n × A. A draw
@@ -83,14 +83,14 @@ const btnSb = (n: number): number[] => (n === 2 ? [0] : [n - 3, n - 2]);
  */
 export function fieldDraw(
   n: number, A: number, types: readonly DrillNodeType[], heroRange: readonly [number, number], rand: () => number, heroSeats: 'any' | 'btnSb' = 'any',
-  whole = false,
+  whole = false, deep = false,
 ): FieldDraw {
   const type = pick(types, rand);
   for (let t = 0; t <= FIELD_TRIES; t++) {
     const last = t === FIELD_TRIES;
     let hero: number;
     if (last) hero = btnSb(n)[0];
-    else if (type === 'open') hero = heroSeats === 'btnSb' ? pick(btnSb(n), rand) : Math.floor(rand() * (n - 1));
+    else if (type === 'open') hero = heroSeats === 'btnSb' ? btnSb(n)[rand() < 2 / 3 ? 0 : btnSb(n).length - 1] : Math.floor(rand() * (n - 1));
     else hero = 1 + Math.floor(rand() * (n - 1));
     const others = drawFieldStacks(n - 1, A, rand, MIN_BB, fieldMax(A), FIELD_SIGMA);
     let stacks = [...others.slice(0, hero), heroStack(heroRange, rand), ...others.slice(hero)];
@@ -101,7 +101,8 @@ export function fieldDraw(
       node = { action: 'call', hero, opener: k };
     }
     if (whole) stacks = rescaleStacks(stacks, [...new Set([node.hero, node.opener])], n * A, MIN_BB, fieldMax(A));
-    if (last || pushFoldNodeOk(stacks, node)) return { stacks, node, heroRange };
+    // The first half of the tries wants a shove real players make (unless `deep`: asked for); a config that only allows deeper stacks still deals.
+    if (last || (pushFoldNodeOk(stacks, node) && (deep || t > FIELD_TRIES / 2 || realShove(stacks, node)))) return { stacks, node, heroRange };
   }
   throw new Error('fieldDraw: unreachable');
 }
@@ -119,7 +120,8 @@ export function fieldCandidates(d: FieldDraw, rand: () => number, heroSeats: 'an
   const [lo, hi] = d.heroRange;
   const inRange = (x: StudyNode) => d.stacks[x.hero] >= lo && d.stacks[x.hero] <= hi;
   const all = nodesOf(n, d.node.action).filter((x) => !sameNode(x, d.node) && inRange(x) && pushFoldNodeOk(d.stacks, x) && (heroSeats === 'any' || seats.includes(x.hero)));
-  return [d.node, ...shuffle(all.filter((x) => x.hero === d.node.hero), rand), ...shuffle(all.filter((x) => x.hero !== d.node.hero), rand)];
+  const rest = realShove(d.stacks, d.node) ? all.filter((x) => realShove(d.stacks, x)) : all;
+  return [d.node, ...shuffle(rest.filter((x) => x.hero === d.node.hero), rand), ...shuffle(rest.filter((x) => x.hero !== d.node.hero), rand)];
 }
 
 /**
@@ -132,7 +134,7 @@ export function fieldSpot(base: TournamentSettings, c: DrillConfig, stage: Tourn
   const left = c.stage === 'finalTable' && c.ftBubble ? Math.min(stage.fieldSize, c.tableSize + 1) : drawPlayersLeft(stage, c.stage, rand);
   const n = drillSeats(left, c);
   const heroSeats = c.heroSeats ?? 'any';
-  const draw = fieldDraw(n, stage.avgStackBb, c.nodes, [c.minBb, c.maxBb], rand, heroSeats, 2 * n > left);
+  const draw = fieldDraw(n, stage.avgStackBb, c.nodes, [c.minBb, c.maxBb], rand, heroSeats, 2 * n > left, asksDeep(c));
   const bySeat = toSeatOrder(draw.stacks);
   const bounties = drillPko(c) ? drawBounties(bySeat, bountyMean(stage.fieldSize, left, stage.bounty?.progressive ?? 0), rand) : undefined;
   return spotFromStacks(base, c, bySeat, left, bounties, () => ({ nodeType: draw.node.action, candidates: fieldCandidates(draw, rand, heroSeats) }));

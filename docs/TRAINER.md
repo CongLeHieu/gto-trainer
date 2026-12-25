@@ -55,6 +55,10 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 - **Feedback.** Per action: the solver's frequency for this hand and its EV vs fold; all-in equity vs the villain's
   range at the node; the node's whole-range summary. Model notes on the hand: non-BB responders cannot flat, the SB
   may limp only with that setting (PREFLOP.md §10; jams of speculative hands and near ties after a limp are not dealt), a non-BB 3-bettor's range is wider than real; bounties are not counted (uniform stacks).
+- **Against a real table (realism-2, `modelDoubt`).** Hands where the model's error is larger than the difference it would grade are
+  not dealt, and the action real players take costs nothing: suited opens by seat, weak offsuit opens from 25bb, close BB calls from
+  20bb, all-in 4-bets from 30bb outside QQ+ / AK / A2s–A5s, close calls of a 3-bet all-in. All-ins nobody makes that deep
+  (`JAM_DEALT_MAX`) are neither dealt nor graded. The hand import and the Preflop lookup follow the same rules. Remove them with B-49.
 - **Not yet.** Per-seat stacks (B-48); several hands per ICM sub-game and the other leftovers of B-45c (docs/BACKLOG.md).
 
 ### 6.1 Levels, RNG, timebank, history (B-45b, built 2026-12-25)
@@ -68,7 +72,7 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
   with a config stored before the levels starts on Tự chọn.
 - **RNG.** Mixed = ≥ 2 actions played ≥ 10%, all within 0.3bb of the best. Roll 0–99 → all-in, raise, call, fold in that order by
   frequency (actions < 10% left out, the rest scaled to 100). Grades stay EV-based; 25% of the deals are mixed hands.
-- **Timebank.** On timeout the hand is folded, or checked behind a limp (as at a real table): its EV loss counts, grade at least Inaccuracy (push/fold instead records the worse of its two actions). Each drill has
+- **Timebank.** On timeout the hand is folded, or checked behind a limp (as at a real table): its EV loss counts, grade at least Inaccuracy (the same in the push/fold drill). Each drill has
   its own clock (`components/decisionClock.tsx`); the user's toggles are kept per device (B-41, both drills).
 - **History.** Own table `preflop_decisions` (signed in; newest 5,000 kept) or localStorage (500); the panel and the reports read
   the newest 500. Report by kind / position / stack / level and the 10 worst mistakes.
@@ -139,7 +143,7 @@ Trainer → Push/fold → "Bài drill của tôi" (lib/customDrill.ts, lib/drill
   never changes the tab's settings, draft config or level; answers count as Tự chọn and open a session of their own.
 - **Fixed spot** ("Tạo tình huống"): 2–9 seats with a stack (and bounty) each, the hero's position, folded to him or one
   shover, stage / players left / average stack, EV model. It is a table-mode config with one node (`villain`). Rules of the
-  push/fold drill apply (UTG–CO opens ≤ 12bb effective; a shover ≤ 20bb, where BTN / SB count by effective stack) and are
+  push/fold drill apply (UTG–CO opens ≤ 12bb effective, BTN / SB ≤ 15bb when the config allows it (`realShove`); a shover ≤ 20bb, where BTN / SB count by effective stack) and are
   explained in the form. A spot where one action is right with any two cards is still dealt, with a note after the answer.
   A stage with fewer players left than seats (Sit & Go bubble) removes seats; players left that do not fit the stage warn.
 - **Current config** ("Lưu cấu hình hiện tại"): random tables, optionally only some hero positions (`heroPos`: tables are

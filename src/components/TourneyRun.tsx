@@ -14,21 +14,22 @@ import { Card } from './Card';
 import { StatsLine } from './DrillStatsLine';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
 import { moduleStore } from './moduleStore';
+import { visibleBottom } from './places';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import './tourneyRun.css';
 import { compute } from '../lib/compute';
-import { drillStats, DrillScore, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
+import { drillStats, DrillScore, gradeOf, GRADE_LABELS, GRADE_LIMITS, playersBehind, pushFoldNote } from '../lib/drill';
 import { posts } from '../lib/chips';
 import { fmtBb } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
 import { browserStore } from '../lib/settingsStorage';
 import { anteLabel, EVENT_LABELS, hasBounty, paidCount, SPEEDS, tableLabel, TournamentSettings } from '../lib/tournament';
 import {
-  dealPlan, defaultRunConfig, finishHand, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, onPost, parseRun, reportFor,
+  callPrice, dealPlan, defaultRunConfig, finishHand, freeDecision, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, onPost, parseRun, reportFor,
   resolveHand, RUN_AVG_BB,
-  RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, runMode, RunState, runSummary, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
+  RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, RunLogLine, runMode, RunState, runSummary, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
 } from '../lib/tourneyRun';
 import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
@@ -41,6 +42,8 @@ interface Shown {
   from: RunState;
   /** Why his answer is not scored (null: it is). */
   free: string | null;
+  /** The log of the hands played since the last one he saw (walks, automatic folds). */
+  skipped: RunLogLine[];
   /** After the answer: what he did, the score (scored turns) and the result. */
   act: HeroAct | null;
   score: DrillScore | null;
@@ -93,7 +96,7 @@ async function playAhead(run: RunState, signal: AbortSignal, onHand?: (no: numbe
     onHand?.(plan.no);
     const sol = await compute<RunSolution>({ kind: 'run', game: plan.game, hero: plan.heroPos }, { signal });
     const first = resolveHand(plan, sol);
-    const base = { plan, sol, from, free: null, act: null, score: null };
+    const base = { plan, sol, from, skipped: from.log.filter((x) => x.no > run.no), free: null, act: null, score: null };
     const turn = first.stop ? heroTurn(plan, first, reportFor(sol.reports, first.stop), run.config.autoFold) : null;
     if (first.stop && turn && !turn.fold) return { last: cur, show: { ...base, turn: first, free: turn.free, res: null } };
     const res = (first.stop ? resolveHand(plan, sol, 'fold') : first) as HandResult;
@@ -160,7 +163,7 @@ function answer(act: HeroAct) {
   if (cur.free === null && !report) return;
   const scored = cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
   const res = resolveHand(cur.plan, cur.sol, act) as HandResult;
-  const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: true });
+  const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: freeDecision(cur.plan, cur.turn, act) });
   commit(next);
   store.set({ cur: { ...cur, act, score: scored?.score ?? null, res } });
   if (!next.finish) startAhead(next); // played while the user reads the result
@@ -242,15 +245,15 @@ export function TourneyRun() {
 
   return (
     <>
-      <TabIntro tab="trainer">
+      {!run && <TabIntro tab="trainer">
         Chơi cả một giải ở giai đoạn stack ngắn: blind tăng dần, stack thay đổi, người bị loại, đến khi bạn bị loại hoặc vô địch. Mỗi quyết định được chấm
         theo <Term id="ev-loss">EV mất</Term>; cuối giải xem hạng, tiền thưởng và $EV đã mất.
-      </TabIntro>
+      </TabIntro>}
       <div className="two-col drill">
         <div className="panel">
           <h2>Chơi cả giải — push/fold</h2>
           {!run && <Setup draft={draft} settings={settings} errors={errors} preview={preview} openSettings={() => openSettings()} />}
-          {run?.finish && <Finish run={run} />}
+          {run?.finish && <Finish run={run} last={cur} />}
           {run && <RunHeader run={run} cur={cur} />}
           {cur && run && <HandView s={cur} run={run} busy={st.loading} />}
           {st.loading && <p className="muted small" role="status">{loadingText(run, st.playing)}</p>}
@@ -315,6 +318,12 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
         </fieldset>
         <label><input type="checkbox" checked={draft.autoFold} onChange={(e) => set({ autoFold: e.target.checked })} /> Chơi nhanh: tự fold tay rác (solver không chơi, fold hơn ≥ 1bb)</label>
       </div>
+      {draft.avgBb > 10 && (
+        <p className="warn small">
+          Ở {draft.avgBb}bb phần lớn lượt của bạn sẽ không được chấm (ngoài đời thường raise nhỏ, lời giải ở đây chỉ có all-in hoặc fold). Muốn được chấm nhiều, chọn 10bb;
+          muốn luyện raise nhỏ, dùng drill Preflop 15–60bb.
+        </p>
+      )}
       {preview && (
         <p className="muted small">
           Bắt đầu: còn {preview.playersLeft} người, stack trung bình {draft.avgBb}bb (bạn cũng {draft.avgBb}bb). Blind đi theo lịch 1.000/2.000,
@@ -361,6 +370,11 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
     if (mayTakeFocus(document.activeElement)) el.focus({ preventScroll: true });
     if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'nearest' });
   }, [s]);
+  // One-column layout: a new turn's buttons, then the result with "Ván tiếp", are above the navigation bar (UX-3 P-3).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && el.getBoundingClientRect().bottom > visibleBottom() && window.matchMedia('(max-width: 860px)').matches) el.scrollIntoView({ block: 'end' });
+  }, [s, turn, res]);
   useEffect(() => { if (res && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [res]);
   const n = plan.stacks.length;
   const hero = plan.heroPos;
@@ -399,7 +413,13 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
   /** Calling leaves him chips behind and someone else can be in with chips too: at a real table they would play on for a side pot. */
   const checksDown = !!turn && node!.action === 'call' && live[hero] > blind[hero] + turn.toCall + 1e-9 && (callers.length > 0 || hero < n - 1);
   const promptId = `tr-prompt-${plan.no}`;
-  const price = turn && turn.toCall > 0 ? Math.round((100 * turn.toCall) / (turn.pot + turn.toCall)) : null;
+  const need = turn && callPrice(turn);
+  const price = need === null ? null : Math.round(100 * need);
+  /** ICM asks for more than the chip price while a third player is left. */
+  const icmMore = runMode(s.from) === 'icm' && plan.left > 2;
+  const softened = !!score && score.grade !== gradeOf(score.lossBb, score.freqChosen);
+  const note = !turn || !node || s.free !== null ? null : node.action === 'open' ? (isCall(turn) ? null : pushFoldNote(plan.stacks, node))
+    : playersBehind(plan.stacks, node) ? 'Lời giải coi như những người sau bạn fold hết.' : null;
   const actions: { act: HeroAct; label: string; key: string }[] = !turn ? [] : [
     { act: 'play', label: word === 'shove' ? `All-in ${fmtStack(plan.stacks[hero])}bb` : isFree(turn) ? 'Check' : `Call ${fmtStack(turn.toCall)}bb`, key: word === 'shove' ? 'S' : 'C' },
     ...(turn.canOver ? [{ act: 'over' as const, label: `All-in lại ${fmtStack(plan.stacks[hero])}bb`, key: 'A' }] : []),
@@ -420,6 +440,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
           );
         })}
       </div>
+      {!!s.skipped.length && !res && <Skipped lines={s.skipped} />}
       <p className="dr-prompt" id={promptId}>
         {!turn ? (res && heroIn(plan, res) ? (broke[hero] ? 'Blind và ante đã lấy hết stack của bạn: bạn all-in, không còn lượt quyết định.'
           : 'Blind của bạn đã đủ để theo all-in, không còn ai để raise: bạn vào showdown mà không có lượt quyết định.') : `Bạn ở ${plan.labels[hero]}.`)
@@ -428,7 +449,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
               {blindsIn.length > 0 && `${blindsIn.map((p) => plan.labels[p]).join(', ')} đã all-in từ blind. `}
               {node!.action === 'open' ? (hero === 0 ? `Bạn nói đầu tiên ở ${plan.labels[hero]}.` : `Fold tới bạn ở ${plan.labels[hero]}.`)
                 : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${callers.length ? `, ${callers.map((p) => plan.labels[p]).join(', ')} call` : ''}.`}
-              {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (bạn thắng được tối đa ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call</>}.
+              {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (bạn thắng được tối đa ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call (cần khoảng {price}% equity nếu chỉ tính chip{icmMore && ', ICM đòi cao hơn'})</>}.
             </>}
       </p>
       <div className="hand"><Card c={plan.cards[hero][0]} /><Card c={plan.cards[hero][1]} /></div>
@@ -443,6 +464,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
           ))}
         </div>
       )}
+      {note && <p className="small muted dr-note">{note}</p>}
       {asking && checksDown && <p className="small muted">Sau khi {isFree(turn!) ? 'check' : 'call'}, bài mở hết tới river: bản này chưa có cược thêm ở side pot.</p>}
       {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.</p>}
       {score && decision && (
@@ -454,13 +476,14 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
           </p>
           <p className="small muted">
             Solver {word} {hand} ở đây {Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.
-            {price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${report?.mode === 'icm' ? '; ICM đòi cao hơn' : ''}.`}
+            {price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
+            {softened && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}
             {s.act === 'over' && ' Lời giải chỉ có call hoặc fold, nên không so được call với all-in lại.'}
             {word === 'call' && hasBounty(run.settings.eventType) && ' Chưa tính bounty: giải thật call rộng hơn khi bạn loại được đối thủ.'}
           </p>
         </div>
       )}
-      {res && (
+      {res && !run.finish && ( // after the last hand the result box above has them
         <>
           {res.inHand.length > 1 && <div className="tr-board" aria-label="Board">{plan.board.map((c) => <Card key={c} c={c} />)}</div>}
           <p className="small tr-result" role={score ? undefined : 'status'}>{run.log.filter((x) => x.no === plan.no).map((x) => x.text).join(' · ')}</p>
@@ -471,7 +494,47 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
   );
 }
 
-function Finish({ run }: { run: RunState }) {
+/** What happened since the last hand he saw: walks and automatic folds are played without him, milestones are always named. */
+function Skipped({ lines }: { lines: RunLogLine[] }) {
+  const hands = lines.filter((x, i) => !i || lines[i - 1].no !== x.no); // the first line of a hand is the hand itself
+  return (
+    <p className="small muted">
+      {hands.length <= 2 ? hands.map((x) => `Ván ${x.no}: ${x.text}. `) : `Ván ${hands[0].no}–${hands[hands.length - 1].no}: không có lượt nào cần bạn quyết định. `}
+      {lines.filter((x) => x.mark).map((x) => <b key={x.text}>{x.text}. </b>)}
+    </p>
+  );
+}
+
+/** Scored hands from which the accuracy means something. */
+const MIN_ACCURACY_N = 10;
+
+/** The turns without a score: what he did, and for a call the price against his equity (realism review 2, R-3). */
+function FreeHands({ run }: { run: RunState }) {
+  const xs = run.freeHands ?? [];
+  if (!xs.length) return null;
+  const pc = (x: number | null) => (x === null ? '—' : `${Math.round(100 * x)}%`);
+  return (
+    <details className="dr-grading" open={!!run.finish && xs.length <= 5}>
+      <summary className="small">Lượt không chấm ({run.free ?? xs.length})</summary>
+      <div className="scroll-x">
+        <table className="icm-table small tr-decisions">
+          <thead><tr><th>Ván</th><th>Tình huống</th><th>Tay</th><th>Bạn</th><th className="numc">Giá call</th></tr></thead>
+          <tbody>
+            {xs.slice(-12).reverse().map((d) => (
+              <tr key={d.no}>
+                <td>{d.no}</td><td>{d.pos} {fmtStack(d.stackBb)}bb · {d.title}</td><td>{d.hand}</td><td>{d.action}</td>
+                <td className="numc">{pc(d.need)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Giá call: equity cần có nếu chỉ tính chip; gần tiền và ở bàn cuối, ICM đòi cao hơn.</p>
+    </details>
+  );
+}
+
+function Finish({ run, last }: { run: RunState; last: Shown | null }) {
   const f = run.finish!;
   const s = runSummary(run);
   const stats = drillStats(run.decisions);
@@ -485,8 +548,14 @@ function Finish({ run }: { run: RunState }) {
     <div className="dr-feedback tr-finish" role="status" tabIndex={-1} ref={ref}>
       <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${f.place}/${run.settings.fieldSize}`}</b>
         {' '}— nhận {f.prize > 0 ? `${fmtBb(Math.round(f.prize * 100) / 100)} buy-in${bounty ? ' (không gồm bounty)' : ''}` : 'không có tiền thưởng'} sau {run.no} ván.</p>
+      {last?.res && last.res.inHand.length > 1 && (
+        <>
+          <div className="tr-board" aria-label="Board ván cuối">{last.plan.board.map((c) => <Card key={c} c={c} />)}</div>
+          <p className="small">{run.log.filter((x) => x.no === last.plan.no).map((x) => x.text).join(' · ')}</p>
+        </>
+      )}
       <p className="small">
-        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm (accuracy {stats.n ? stats.accuracy.toFixed(1) : '—'}/100); EV mất {stats.lossBb.toFixed(2)}bb
+        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm ({stats.n >= MIN_ACCURACY_N ? `accuracy ${stats.accuracy.toFixed(1)}/100` : 'chưa đủ tay để tính accuracy'}); EV mất {stats.lossBb.toFixed(2)}bb
         {stats.icmN > 0 && stats.icmN < stats.n && ' (gộp bb chipEV và bb tương đương ICM)'}{s.lossBuyIns > 0 && <> · {s.lossBuyIns.toFixed(3)} buy-in $EV ở các ván ICM</>}.
         Hạng cuối cùng phụ thuộc nhiều vào may rủi; EV mất mới đo cách bạn chơi.
       </p>
@@ -505,7 +574,7 @@ function RunSide({ run }: { run: RunState }) {
   return (
     <div className="panel">
       <h3>Giải này</h3>
-      <StatsLine s={stats} buyIns={s.lossBuyIns} />
+      <StatsLine s={stats} buyIns={s.lossBuyIns} minN={MIN_ACCURACY_N} />
       <p className="muted small">
         Bạn quyết định {run.decisions.length + (run.free ?? 0)} tay, {run.decisions.length} tay được chấm. {run.auto} tay không có quyết định (cả bàn fold tới BB,
         all-in từ blind{run.config.autoFold ? ', tay rác tự fold' : ''}). Stack của bạn đầu mỗi mức: {run.trail.map((x) => fmtStack(x)).join(' → ')}bb.
@@ -524,6 +593,7 @@ function RunSide({ run }: { run: RunState }) {
           </tbody>
         </table>
       )}
+      <FreeHands run={run} />
       <h3>Diễn biến</h3>
       <ul className="small tr-log">
         {run.log.slice(-12).reverse().map((x, i) => <li key={run.log.length - i} className={x.hero ? 'tr-log-hero' : undefined}><span className="muted">Ván {x.no}:</span> {x.text}</li>)}

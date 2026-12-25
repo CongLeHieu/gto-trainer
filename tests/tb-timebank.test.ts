@@ -5,7 +5,7 @@ import { defaultDrillConfig, drillRecord, drillStats, generateSpot, GRADES } fro
 import { adaptStep, defaultLevelState, windowStats } from '../src/lib/drillLevel';
 import { isTimeout, sessionReport } from '../src/lib/drillReport';
 import {
-  decisionMs, DEFAULT_TIMEBANK_S, elapsed, MS_CAP, remaining, setRunning, startCountdown, TIMEBANK_CHOICES, TIMEOUT_LINE, timeoutScore, worseAction,
+  decisionMs, DEFAULT_TIMEBANK_S, elapsed, MS_CAP, remaining, setRunning, startCountdown, TIMEBANK_CHOICES, TIMEOUT_LINE, timeoutScore,
 } from '../src/lib/drillTimebank';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { sitePreset } from '../src/lib/tournament';
@@ -18,12 +18,11 @@ const evr = (evAction: number, evFold: number, freq = 0.5) => ({
 });
 
 describe('timeout scoring', () => {
-  it('the recorded action is the worse-EV action; exact tie → fold', () => {
-    expect(worseAction(evr(12, 10), 0)).toBe('fold');
-    expect(worseAction(evr(9, 10), 0)).toBe('play');
-    expect(worseAction(evr(10, 10), 0)).toBe('fold');
+  it('a timeout is a fold, never an all-in the player did not choose (realism-2 D-1)', () => {
+    const right = timeoutScore(evr(9, 10), 0); // folding was right: no loss, still Inaccuracy
+    expect(right).toMatchObject({ action: 'fold', best: 'fold', lossBb: 0, grade: 'inaccuracy' });
   });
-  it('loss = the worse action\'s EV loss; grade = gradeOf(loss) but at least Inaccuracy', () => {
+  it('loss = the fold\'s EV loss; grade = gradeOf(loss) but at least Inaccuracy', () => {
     const big = timeoutScore(evr(12, 10), 0);
     expect(big.action).toBe('fold');
     expect(big.lossBb).toBeCloseTo(2, 9);
@@ -43,7 +42,7 @@ describe('timeout scoring', () => {
     }
   });
   it('feedback line', () => {
-    expect(TIMEOUT_LINE('fold')).toBe('Hết giờ: tính như hành động tệ hơn (theo EV): fold.'); // QA T-B P-7
+    expect(TIMEOUT_LINE).toBe('Hết giờ thì tự fold như ở bàn thật, và chấm ít nhất Hơi lệch.');
   });
 });
 

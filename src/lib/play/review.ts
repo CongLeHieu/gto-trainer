@@ -50,7 +50,7 @@ export interface Deviation {
 export function deviation(d: PlayDecision): Deviation | null {
   const x = d.exploit?.loss;
   if (!d.loss || !x || !d.exploit!.grade) return null;
-  const solver = d.freq ? d.freq.indexOf(Math.max(...d.freq)) : bestOf(d.loss), exploit = bestOf(x);
+  const solver = d.freq ? d.freq.indexOf(Math.max(...d.freq)) : d.best ?? bestOf(d.loss), exploit = d.exploit!.best ?? bestOf(x);
   const kind = (i: number) => d.options[i].kind;
   const noise = d.street === 'preflop' ? GRADE_LIMITS.correct : POT_LIMITS.noise * d.pot;
   // without frequencies only a loss tells that the solver would not play it

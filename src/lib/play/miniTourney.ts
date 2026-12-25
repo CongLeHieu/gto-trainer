@@ -162,7 +162,7 @@ export function addMiniHand(s: MiniState, h: MiniHand, v: PlayView): MiniState {
     if (isGood(g.grade)) continue;
     mistakes.push({
       round: s.round, hand: m.hands + 1, street: d.street, cards: v.hero.cards, action: d.options[d.chosen].label,
-      best: d.options[bestOf(g.loss)].label, lost, chance: share,
+      best: d.options[g.best ?? bestOf(g.loss)].label, lost, chance: share,
     });
   }
   const match: MiniMatch = { ...m, hands: m.hands + 1, totals: addHand(m.totals, v), chance, won };

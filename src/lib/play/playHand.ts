@@ -6,7 +6,7 @@
 // Pure: the page passes the loaders, the live solver and the function that asks the player (PlayDeps).
 import { rng } from '../cards';
 import { DrillGrade } from '../drill';
-import { actionLabels, scorePreflop } from '../drillPreflop';
+import { actionLabels, pfLosses, scorePreflop } from '../drillPreflop';
 import { evaluate } from '../evaluator';
 import { classOf } from '../hands';
 import { fmtBb } from '../format';
@@ -40,8 +40,11 @@ export interface PlayOption {
 /** Why a decision has no grade. */
 export type NoGrade = 'offRange' | 'thin' | 'unstable';
 
-/** A choice of the player against the best exploit of this bot: EV each option loses (bb), and the grade. */
-export interface ExploitGrade { loss: number[] | null; grade: DrillGrade | null; noGrade?: NoGrade }
+/**
+ * A choice of the player against the best exploit of this bot: EV each option loses (bb), and the grade. `best`: the best
+ * option where several lose nothing (preflop, drillPreflop.ts pfLosses); missing: the one that loses least.
+ */
+export interface ExploitGrade { loss: number[] | null; grade: DrillGrade | null; noGrade?: NoGrade; best?: number }
 
 /** One decision of the hand; what the solver thinks of it is shown after the hand. */
 export interface PlayDecision {
@@ -57,6 +60,8 @@ export interface PlayDecision {
   loss: number[] | null;
   grade: DrillGrade | null;
   noGrade?: NoGrade;
+  /** The player's preflop choices: the best option (ExploitGrade.best). */
+  best?: number;
   /** The player's choices against a flawed bot: the second grade. */
   exploit?: ExploitGrade;
   /** A flawed bot's own frequencies with this hand, where they differ from the solver's `freq`. */
@@ -326,7 +331,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const top = s.ev[s.best];
     // a hand the solver would not bring here, or whose own main action "loses" chips, has no reliable EV
     const noGrade: NoGrade | undefined = !reached ? 'offRange' : freq.some((f, i) => f >= 0.25 && top - s.ev[i] >= 0.3) ? 'unstable' : undefined;
-    const loss = noGrade ? null : s.ev.map((e) => Math.max(0, top - e));
+    // the softened losses are for grading the player; the bot's are the plain EV gaps (review.ts botPlay)
+    const loss = noGrade ? null : who === 'hero' ? pfLosses(r, cls).loss : s.ev.map((e) => Math.max(0, top - e));
     const seen = { who, street: 'preflop' as const, options, chosen, pot: v.pot, freq: reached ? freq : null, loss };
     // `stays` knows the ranges of this opponent: another type with a flaw here also calls with hands that this one never does
     const oddsFor = (b: Bot) => {
@@ -335,11 +341,11 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     };
     if (who === 'bot') record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
     else {
-      const own = { loss, grade: noGrade ? null : s.grade, noGrade };
+      const own = { loss, grade: noGrade ? null : s.grade, noGrade, best: s.best };
       let exploit: ExploitGrade = own;
       if (opponent.pre) {
-        const x = scorePreflop(versus, cls, chosen), best = x.ev[x.best];
-        exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss: x.ev.map((e) => Math.max(0, best - e)), grade: x.grade };
+        const x = scorePreflop(versus, cls, chosen);
+        exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss: pfLosses(versus, cls).loss, grade: x.grade, best: x.best };
       }
       record({ ...seen, ...own, ...(flawed ? { exploit } : {}) });
     }

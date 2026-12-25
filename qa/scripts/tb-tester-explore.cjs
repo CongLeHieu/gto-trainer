@@ -149,7 +149,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
     const r = await lastRec(page);
     const fb = await page.locator('.dr-feedback').textContent();
     const ok = r.spot.timeout === true && BAD.includes(r.grade) && Math.abs(r.ev_loss_bb - r.stake_bb) < 1e-6 && r.spot.tb === 5 && r.spot.ms >= 4950 && r.spot.ms <= 5000
-      && /hết giờ, tính/.test(fb) && /Hết giờ: tính như hành động tệ hơn \(theo EV\)/.test(fb) && !/Sai tần suất/.test(fb);
+      && /hết giờ, tự fold/.test(fb) && /Hết giờ thì tự fold/.test(fb) && !/Sai tần suất/.test(fb);
     if (!ok) { toOk = false; info('timeout rec', JSON.stringify({ a: r.action, g: r.grade, l: r.ev_loss_bb, s: r.stake_bb, sp: r.spot })); }
     await nextSpot(page);
   }

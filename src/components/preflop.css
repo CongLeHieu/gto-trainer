@@ -23,6 +23,7 @@
 .pfs-spot .pf-statusrow { min-height: calc(1.5em + 14px); }
 .pf-other-hint { flex-basis: 100%; }
 .pfs-results .pf-narrow { color: #e0b040; margin: 4px 0; }
+.pfs-results .pf-model-note { color: var(--warn); }
 /* QA P3-1a T-6: the detail table (4 actions + "★ tốt nhất") fits a 390px screen: headers wrap, tighter cells. */
 @media (max-width: 480px) {
   .pf-detail table { font-size: var(--fs-sm); }

@@ -31,10 +31,11 @@ import { appendLocal, historyStore, levelStore, progressStore, removeLocal, setL
 import { mayTakeFocus } from './keys';
 import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
 import { compute, ComputeOptions, ComputeRequest, computeSecond, pageCores } from '../lib/compute';
+import { priceText } from '../lib/pots';
 import { onRestored, saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
   DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
-  isGood, mergeHistoryRows, modeLabel, playWord, sameNode, satelliteScenario, spotStageLabel, kindOf,
+  isGood, mergeHistoryRows, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, kindOf,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
@@ -616,6 +617,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     return pos < node.hero ? 'fold' : 'chờ';
   };
   const custom = !!store.get().active?.drill;
+  const sb = sbFirstIn(stacks, node), note = pushFoldNote(stacks, node);
   return (
     <div className="dr-spot" ref={spotRef} tabIndex={-1} role="group" aria-label="Tình huống">
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}
@@ -638,16 +640,18 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       </div>
       <p className="dr-prompt">
         {node.action === 'open'
-          ? <>{node.hero === 0 ? 'Bạn hành động đầu tiên' : 'Mọi người fold tới bạn'} ở <b>{hero}</b> ({fmtBb(stacks[node.hero])}bb, hiệu dụng {fmtBb(eff)}bb). Shove hay fold?</>
+          ? <>{node.hero === 0 ? 'Bạn hành động đầu tiên' : 'Mọi người fold tới bạn'} ở <b>{hero}</b> ({fmtBb(stacks[node.hero])}bb, hiệu dụng {fmtBb(eff)}bb). {sb ? 'Shove hay không?' : 'Shove hay fold?'}</>
           : <><b>{labels[node.opener]}</b> shove {fmtBb(stacks[node.opener])}bb{node.hero > node.opener + 1 ? ', những người giữa fold' : ''}. Bạn ở <b>{hero}</b> với {fmtBb(stacks[node.hero])}bb (hiệu dụng {fmtBb(eff)}bb): call hay fold?</>}
       </p>
+      <p className="small dr-price">{priceText(pushFoldPrice(spot.game, node), r.mode === 'icm', node.action === 'call')} <span className="muted">Stack ghi trước khi trả blind và ante.</span></p>
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
       {p.roll !== undefined && <p className="dr-rng">RNG: <b>{p.roll}</b> <span className="muted small">({RNG_RULE(word)})</span></p>}
       {p.modes.timebank && !answer && <TimerBar clock={clock} />}
       <div className="row dr-actions">
         {/* Answered: the chosen action is pressed and outlined in its grade colour, the best one says "✓ tốt nhất". */}
         {(['play', 'fold'] as const).map((x) => {
-          const [label, key] = ACTION_LABEL[x === 'play' ? word : 'fold'];
+          const [name, key] = ACTION_LABEL[x === 'play' ? word : 'fold'];
+          const label = x === 'fold' && sb ? 'Không shove' : name;
           return (
             <button
               key={x} disabled={!!answer} onClick={() => act(x)} aria-pressed={answer ? x === chosen : undefined}
@@ -660,6 +664,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
         })}
         {answer && <button className="primary" ref={nextRef} onClick={next}>Tiếp <span className="kbd">(Space)</span></button>}
       </div>
+      {note && <p className="muted small dr-note">{note}</p>}
       {answer && custom && isDegenerate(r) && (
         <p className="small">Ở tình huống này solver {r.freq[0] > 0.5 ? word : 'fold'} mọi bài: lời giải không phụ thuộc bài của bạn.</p>
       )}

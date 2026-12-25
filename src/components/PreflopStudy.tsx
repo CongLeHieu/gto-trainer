@@ -3,6 +3,7 @@
 // action vs fold, equity vs the villain's range, range summary; first decisions and (B-44) the nodes after a 3-bet /
 // 4-bet. chipEV, or (B-44b) ICM on demand compared with chipEV; postflop is approximated ("xấp xỉ").
 // The node logic and texts are in lib/preflopStudy.ts; this file is its own lazy chunk.
+import { BLUR_NOTE, JAM_DEALT_MAX, modelDoubt } from '../lib/drillPreflop';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
@@ -17,7 +18,7 @@ import { preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop
 import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmFullChain, preflopIcmGame } from '../lib/preflopIcm';
 import {
-  actionLabel, FACING_WHAT, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText,
+  actionLabel, BEST_TIE_BB, FACING_WHAT, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText,
   noFlatLaterText,
   nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_LATER_NODE_LABELS, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_LIMP_NODE_LABELS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
@@ -354,6 +355,9 @@ function Controls({ n, node, choice, onGrid, limp, note, missing }: {
 
 interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean; filter: HandFilter; cmp: IcmComparison | null; situation: string | null }
 
+/** From this stack the realization model's known errors show in the opening and calling charts (PFD_WEAK_OPEN_FROM, B-49). */
+const PFD_WEAK_FROM = 25;
+
 const Results = memo(function Results({ r, res, stale, filter, cmp, situation }: ResultsProps) {
   const inFilter = useMemo(() => HAND_CLASSES.map((h) => matchesFilter(h, filter)), [filter]);
   const opener = r.labels[r.node.opener];
@@ -387,6 +391,16 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
             <button key={f} className={filter === f ? 'active' : ''} aria-pressed={filter === f} onClick={() => store.set({ filter: f })}>{l}</button>
           ))}
         </div>
+        {r.stackBb >= PFD_WEAK_FROM && (r.node.kind === 'rfi' || r.node.kind === 'vsRaise') && (
+          <p className="small pf-model-note">
+            Bảng này lệch với bàn thật ở vài nhóm tay: đánh giá thấp tay đồng chất nối (T9s–54s, thực tế thường {r.node.kind === 'rfi' ? 'open từ CO, BTN' : 'call được'}),{r.node.kind === 'vsRaise' ? ' BB call ít hơn thực tế, nhất là trước open của vị trí đầu;' : ''}
+            {r.node.kind === 'rfi' ? ' đánh giá cao tay khác chất yếu (K8o, A2o),' : ''} và cho AA, AK all-in quá nhiều. Drill không chấm những tay sát mức này.{' '}
+            <button className="link small" onClick={showWhy}>Vì sao?</button>
+          </p>
+        )}
+        {r.stackBb > (JAM_DEALT_MAX[r.node.kind] ?? Infinity) && (
+          <p className="small pf-model-note">Ngoài đời hiếm ai all-in sâu như vậy. Range all-in của mô hình ở đây rộng hơn thật, nên đừng call rộng theo bảng này; drill cũng không chia tình huống này.</p>
+        )}
         <div className="grid-split">
           <Grid r={r} title={nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} inFilter={inFilter} moved={cmp?.moved ?? null} />
           <div className="grid-side">
@@ -448,6 +462,8 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
   const away = unreached(r, h);
   // All-in nodes are settled at showdown: no realization caveat there (QA B-44a U-8).
   const jamNode = isCallVsJam(r.node.kind);
+  const doubt = modelDoubt(r, h).ok;
+  const tied = (i: number) => !doubt.includes(r.actions[i]) && r.evVsFold[r.best[h]][h] - r.evVsFold[i][h] < BEST_TIE_BB;
   return (
     <div className="pf-detail" aria-live="polite">
       {away && (
@@ -474,12 +490,13 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
                 <td className="numc">{pct(r.freq[i][h], 1)}</td>
                 {chipFreq && <td className="numc muted">{chipFreq[i][h] === null ? '—' : pct(chipFreq[i][h]!, 1)}</td>}
                 <td className={'numc' + (shownEv(r.evVsFold[i][h]) > 0 ? ' ok' : shownEv(r.evVsFold[i][h]) < 0 ? ' error' : '')}>{fmtEvBb(r.evVsFold[i][h])}</td>
-                <td className="pf-best">{r.best[h] === i ? <><span aria-hidden="true">★</span><span className="pf-best-text"> tốt nhất{away ? ' (giả định)' : ''}</span></> : ''}</td>
+                <td className="pf-best">{r.best[h] === i ? <><span aria-hidden="true">★</span><span className="pf-best-text"> tốt nhất{away ? ' (giả định)' : ''}</span></> : doubt.includes(r.actions[i]) ? <span className="muted">cũng ổn</span> : tied(i) ? <span className="muted">≈ ngang EV</span> : ''}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {doubt.length > 0 && !away && <p className="small">{BLUR_NOTE}</p>}
       {r.node.kind !== 'rfi' && (
         <p className="small">
           Equity vs range {FACING_WHAT[r.node.kind]} của {r.labels[villainOf(r.node)]}: <b>{eq !== undefined && Number.isFinite(eq) ? pct(eq, 1) : '—'}</b>
