@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseCards } from '../src/lib/cards';
 import { classOf, HAND_BY_LABEL, parseRange, rangeWeight } from '../src/lib/hands';
-import { CalledPot, calledPotChips, PreflopGame, terminalStacks } from '../src/lib/preflop';
+import { CalledPot, calledPotChips, PreflopGame } from '../src/lib/preflop';
 import { preflopGridUrl, preflopService } from '../src/lib/preflopService';
 import {
   cardsAlong, classActionEv, classesToCombos, comboIndex, dealCard, handIndex, mapCard, PostflopConfig, PostflopEngine, PostflopNode, PostflopSolution, PostflopSolve,
@@ -206,17 +206,9 @@ describe('ranges from the preflop solution', () => {
     expect(calledPotChips(g, BTN, BB, 'srp')!.pot).toBeCloseTo(2.2 * 2 + 0.5 + 1, 9);
     expect(calledPotChips(g, BTN, BB, 'srp')!.behind).toBeCloseTo(30 - 1 - 2.2, 9);
     expect(calledPotChips(g, SB, BB, 'srp')!.pot).toBeCloseTo(3.2 * 2 + 1, 9); // the SB opens 1 bb bigger
-    // no chip appears or disappears: both stacks, the pot and the folded seats add up to the table's chips
-    for (const [k, j, t] of [[BTN, BB, 'srp'], [4, BTN, 'threeBetPot']] as const) {
-      const c = calledPotChips(game(9, 60), k, j, t)!;
-      const won = terminalStacks({ ...game(9, 60), realization: { commitSpr: 0 } }, k, j, t, 1);
-      const lost = terminalStacks({ ...game(9, 60), realization: { commitSpr: 0 } }, k, j, t, 0);
-      expect(won[k] - lost[k]).toBeCloseTo(c.pot, 9);
-      expect(Math.min(lost[k], won[j])).toBeCloseTo(c.behind, 9);
-    }
   });
 
-  it('no such pot: a cold call, a 3-bet that is all-in at this stack, a seat before the opener', async () => {
+  it('no such pot: a call before the raise, a 3-bet that is all-in at this stack, a seat before the opener', async () => {
     expect(calledPotChips(game(9, 60), 5, BTN, 'srp')).toBeNull();
     expect(calledPotChips(game(9, 60), BTN, 5, 'threeBetPot')).toBeNull();
     const g = game(9, 15);

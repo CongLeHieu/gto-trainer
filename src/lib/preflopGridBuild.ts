@@ -7,7 +7,7 @@ import { positionLabels, TieEquityMatrix } from './chips';
 import { largestRemainder } from './num';
 import {
   PREFLOP_DISPLAY_EPS, PREFLOP_REACH_EPS, PREFLOP_SEAT_NODES, PREFLOP_SLIVER_EV, PREFLOP_SLIVER_FREQ, PREFLOP_TARGET,
-  PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopProfile, REALIZATION, solvePreflopOpener,
+  PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopProfile, PREFLOP_CALL_NODES, solvePreflopOpener,
 } from './preflop';
 import {
   canonicalPreflop, decodeOpener, evaluateDecoded, fnv1a64, PF_GRID, PREFLOP_GRID_FORMAT, PREFLOP_GRID_QUANT, preflopGridFileName, PreflopGridFile,
@@ -52,7 +52,7 @@ export function preflopFingerprint(m: TieEquityMatrix): string {
   const q = (a: ArrayLike<number>) => Array.from(a, (x) => String(Math.round(x * 1e6))).join(',');
   for (const [g, k] of probes) {
     const r = solvePreflopOpener(m, g, k, { target: 0, maxIterations: 40 });
-    const nodes = [r.open, ...PREFLOP_SEAT_NODES.flatMap((key) => r[key])];
+    const nodes = [r.open, ...PREFLOP_SEAT_NODES.flatMap((key) => r[key]), ...PREFLOP_CALL_NODES.flatMap((key) => r.calls[key].flat())];
     for (const s of nodes) parts.push(s ? `${s.actions.join('/')}|${s.sizes.join('/')}|${s.freq.map(q).join('|')}|${s.ev.map(q).join('|')}` : '-');
   }
   return fnv1a64(parts.join(';'));
@@ -102,9 +102,10 @@ const toBase64 = (bytes: number[]): string => {
 /** The `data` of a solved opener (game `g`): quantized rows of the stored classes, action-major per infoset, base64. */
 export function encodeOpener(g: PreflopGame, res: PreflopOpenerResult): string {
   const bytes: number[] = [];
-  walkGridOpener(g, res.k, ({ key, j, actions }, stored) => {
-    const node: PreflopNodeSolution | null = key === 'open' ? res.open : res[key][j];
-    if (!node || node.actions.join() !== actions.join()) throw new Error(`encodeOpener: ${key}[${j}] does not match the layout`);
+  walkGridOpener(g, res.k, (inf, stored) => {
+    const { key, actions } = inf;
+    const node: PreflopNodeSolution | null = 'c' in inf ? res.calls[inf.key][inf.c][inf.i] : inf.key === 'open' ? res.open : res[inf.key][inf.j];
+    if (!node || node.actions.join() !== actions.join()) throw new Error(`encodeOpener: ${key} does not match the layout`);
     const units = actions.map(() => new Uint8Array(169));
     for (const h of stored) quantizeRow(node.freq.map((f) => f[h])).forEach((u, a) => { units[a][h] = u; });
     for (let a = 0; a < actions.length - 1; a++) for (const h of stored) bytes.push(units[a][h]);
@@ -144,7 +145,7 @@ export interface OpenerBuildStats { file: string; k: number; iterations: number;
 const header = (g: PreflopGame, gridId: string, fingerprint: string, openers: PreflopGridOpener[]): PreflopGridFile => ({
   format: PREFLOP_GRID_FORMAT,
   gridId,
-  solver: { fingerprint, realization: { ...REALIZATION }, flats: 'bb', buildTarget: PREFLOP_BUILD_TARGET, quant: PREFLOP_GRID_QUANT },
+  solver: { fingerprint, buildTarget: PREFLOP_BUILD_TARGET, quant: PREFLOP_GRID_QUANT },
   game: { n: g.n, stackBb: g.stackBb, ante: { type: g.ante.type, amount: g.ante.amount }, openBb: g.openBb },
   openers,
 });

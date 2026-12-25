@@ -2,23 +2,28 @@
 // heroPreflopSpots) is mapped to the nearest spot the app can solve, then scored by EV loss like a drill answer.
 //  - push/fold (multiway Nash at the hand's real stacks and antes, chipEV): open shove / fold, call / fold vs one shove;
 //  - preflop CFR+ (15–60bb, uniform stacks, grid settings): open raise / all-in / fold, facing one open raise or shove; blind vs blind
-//    with the SB's limp (B-46): the SB first in, the BB behind an SB limp.
-// Everything else (other limped pots, cold callers, 3-bets by another seat than the BB, 4-bets, deep stacks, 10-max) is reported as not covered, with
+//    with the SB's limp (B-46): the SB first in, the BB behind an SB limp; one cold caller, and a squeeze over him (B-47).
+// Everything else (other limped pots, two callers, 4-bets, deep stacks, 10-max) is reported as not covered, with
 // the reason, instead of being guessed. chipEV only: the history carries no payout table, so no ICM.
-import { BLUR_NOTE, CALL_LOW_NOTE, JAM_DEALT_MAX, pfLosses, reached, stableClass } from './drillPreflop';
+import { BLUR_NOTE, CALL_LOW_NOTE, JAM_DEALT_MAX, pfLosses, reached, realOptions, stableClass } from './drillPreflop';
 import { gradeOf, pushFoldSkip, scoreDecision, softFold, type DrillGrade } from './drill';
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
 import { positionLabels } from './chips';
 import { classOf } from './hands';
 import { isoSize, preflopSizes, type PfAction, type PreflopGame } from './preflop';
 import { PF_GRID } from './preflopGrid';
-import { actionLabel, limpNode, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
+import { actionLabel, callNode, isCallKind, limpNode, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
 import { MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
 
-export type HhSituation = 'rfi' | 'vsRaise' | 'vsJam' | 'vsLimp' | 'vs3bet' | 'vs3betJam';
-export const SITUATION_LABELS: Record<HhSituation, string> = { rfi: 'Chưa ai vào pot', vsRaise: 'Gặp open raise', vsJam: 'Gặp open shove', vsLimp: 'Gặp SB limp', vs3bet: 'Gặp 3-bet', vs3betJam: 'Gặp 3-bet all-in' };
+/** The lines over the open that a hand can be in. */
+type ReraiseKind = 'vs3bet' | 'vs3betJam' | 'vsSqueeze' | 'vsSqueezeJam' | 'callVsSqueeze' | 'callVsSqueezeJam' | 'coldJam';
+export type HhSituation = 'rfi' | 'vsRaise' | 'vsJam' | 'vsLimp' | 'vsCall' | ReraiseKind;
+export const SITUATION_LABELS: Record<HhSituation, string> = {
+  rfi: 'Chưa ai vào pot', vsRaise: 'Gặp open raise', vsJam: 'Gặp open shove', vsLimp: 'Gặp SB limp', vs3bet: 'Gặp 3-bet', vs3betJam: 'Gặp 3-bet all-in',
+  vsCall: 'Gặp open và call', vsSqueeze: 'Open, gặp squeeze', vsSqueezeJam: 'Open, gặp squeeze all-in', callVsSqueeze: 'Call open, gặp squeeze', callVsSqueezeJam: 'Call open, gặp squeeze all-in', coldJam: 'Gặp open và 3-bet all-in',
+};
 
 interface PlanBase { situation: HhSituation; cls: number; notes: string[]; /** The game solved, for the UI ("Preflop 20bb · 6-max · BB ante 1bb · open 2bb"). */ modelLabel: string }
 export type PushFoldPlan = PlanBase & { model: 'pushfold'; game: MultiGame; node: StudyNode; action: 'play' | 'fold' };
@@ -53,16 +58,30 @@ const behindSbLimp = (s: HeroPreflopSpot): boolean => {
   return s.raisesBefore === 0 && s.limpsBefore === 1 && s.limper === n - 2 && s.heroIndex === n - 1;
 };
 
+/** The model's line of a 3-bet or squeeze the hero faces, or why there is none. */
+function reraiseLine(s: HeroPreflopSpot, jam: boolean): { kind: ReraiseKind; caller?: number } | string {
+  const h = s.heroIndex, callers = s.callers;
+  if (callers.length > 1) return 'Có từ hai người call trở lên: chưa có mô hình';
+  const c = callers[0];
+  if (c && c.raises === 2) return 'Đã có người call 3-bet trước bạn: chưa có mô hình';
+  if (s.opener!.index === h) return c ? { kind: jam ? 'vsSqueezeJam' : 'vsSqueeze', caller: c.index } : { kind: jam ? 'vs3betJam' : 'vs3bet' };
+  if (c?.index === h) return s.openerFolded ? { kind: jam ? 'callVsSqueezeJam' : 'callVsSqueeze', caller: h } : 'Bạn call open rồi gặp squeeze, người open chưa fold: chưa có mô hình';
+  if (c) return 'Đã có open, call và squeeze trước bạn: chưa có mô hình';
+  if (s.openerFolded || h === s.threeBet!.index) return 'Chưa có mô hình cho diễn biến này';
+  return jam ? { kind: 'coldJam', caller: s.threeBet!.index } : 'Gặp open và 3-bet: mô hình chỉ có fold hoặc all-in, thiếu call và 4-bet nhỏ, nên không chấm';
+}
+
 /** What the hero faced, for every decision (scored or not). */
 export function situationLabel(s: HeroPreflopSpot): string {
   if (s.raisesBefore === 2 && s.threeBet) {
+    const line = reraiseLine(s, s.threeBet.allIn);
     const who = s.stacksBb.length <= 9 ? ` của ${positionLabels(s.stacksBb.length)[s.threeBet.index]}` : '';
-    return `${SITUATION_LABELS[s.threeBet.allIn ? 'vs3betJam' : 'vs3bet']} ${fmt(s.threeBet.toBb)}bb${who}`;
+    return `${typeof line === 'string' ? s.opener!.index === s.heroIndex ? 'Gặp 3-bet' : 'Gặp open và 3-bet' : SITUATION_LABELS[line.kind]} ${fmt(s.threeBet.toBb)}bb${who}`;
   }
   if (s.raisesBefore >= 2) return 'Gặp 4-bet trở lên';
   if (behindSbLimp(s)) return SITUATION_LABELS.vsLimp;
   if (s.limpsBefore > 0) return s.opener ? 'Limp rồi có raise' : 'Có người limp';
-  if (s.callsBefore > 0) return 'Open và có người call';
+  if (s.callsBefore > 0) return s.callsBefore === 1 ? SITUATION_LABELS.vsCall : 'Open và nhiều người call';
   return !s.opener ? SITUATION_LABELS.rfi : s.opener.allIn ? SITUATION_LABELS.vsJam : SITUATION_LABELS.vsRaise;
 }
 
@@ -94,13 +113,12 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   const n = s.stacksBb.length;
   const h = s.heroIndex;
   if (n < 2 || n > 9) return no(`Bàn ${n} người: mô hình có từ 2 đến 9 người`);
-  // Our open 3-bet by the BB, everyone else folded: the one 3-bet the model knows. Elsewhere its 3-bet ranges are too wide.
-  const reraise = s.raisesBefore === 2 && s.opener?.index === h ? s.threeBet : null;
-  if (s.raisesBefore >= 2 && !reraise) return no(s.raisesBefore > 2 ? 'Gặp 4-bet trở lên: chưa chấm được' : 'Có người open và người khác 3-bet trước bạn: chưa có mô hình');
-  if (reraise && (reraise.index !== n - 1 || s.limpsBefore || s.callsBefore)) return no('Gặp 3-bet: hiện chỉ chấm được khi người 3-bet là BB và không ai khác vào pot (mô hình chưa có call open ở các vị trí khác)');
+  const reraise = s.raisesBefore === 2 ? s.threeBet : null;
+  if (s.raisesBefore >= 2 && !reraise) return no('Gặp 4-bet trở lên: chưa chấm được');
   const vsLimp = behindSbLimp(s);
   if (s.limpsBefore > 0 && !vsLimp) return no('Pot đã có người limp: chỉ chấm BB gặp SB limp');
-  if (s.callsBefore > 0) return no('Đã có người call open trước bạn: pot nhiều người, chưa có mô hình');
+  if (!reraise && s.callsBefore > 1) return no('Đã có từ hai người call open trước bạn: chưa có mô hình');
+  const caller = !reraise && s.callsBefore === 1 ? s.callers[0].index : undefined;
   if (s.action === 'check' && !vsLimp) return no('Check ở BB: không có quyết định preflop');
   // Dead blind / button: the hand's labels are not the model's seat order (no SB posted, …).
   const labels = positionLabels(n);
@@ -110,11 +128,12 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   const cls = classOf(s.heroCards[0], s.heroCards[1]);
   const allIn = s.action === 'raise' && (s.allIn || (s.toBb ?? 0) >= ALLIN_SHARE * s.effStackBb);
   const o = !reraise && s.opener && { ...s.opener, allIn: s.opener.allIn || s.opener.toBb >= ALLIN_SHARE * Math.min(s.stacksBb[s.opener.index], s.stackBb) };
-  const situation: HhSituation = vsLimp ? 'vsLimp' : !o ? 'rfi' : o.allIn ? 'vsJam' : 'vsRaise';
+  if (caller !== undefined && (o as { allIn: boolean }).allIn) return no('Đã có người call cú open all-in trước bạn: chưa có mô hình');
+  const situation: HhSituation = vsLimp ? 'vsLimp' : caller !== undefined ? 'vsCall' : !o ? 'rfi' : o.allIn ? 'vsJam' : 'vsRaise';
   const sbFirst = situation === 'rfi' && h === n - 2;
   if (!o && !reraise && s.action === 'call' && !sbFirst) return no('Limp: mô hình chỉ cho SB limp, các vị trí khác open raise / shove / fold');
   const bountyNote = isBountyHand(hand) ? [BOUNTY_NOTE] : [];
-  const eff = reraise ? Math.min(s.stackBb, s.stacksBb[n - 1]) : o ? Math.min(s.stackBb, s.stacksBb[o.index]) : vsLimp ? Math.min(s.stackBb, s.stacksBb[n - 2]) : s.effStackBb;
+  const eff = reraise ? Math.min(s.stackBb, s.stacksBb[reraise.index]) : o ? Math.min(s.stackBb, s.stacksBb[o.index]) : vsLimp ? Math.min(s.stackBb, s.stacksBb[n - 2]) : s.effStackBb;
 
   // Push/fold: first in below PF_EFF_MIN (shove / fold), or call / fold vs one shove, at the real stacks and ante.
   if (!vsLimp && !reraise && (!o || o.allIn)) {
@@ -149,9 +168,12 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   if (gn !== n) {
     notes.push(`Bàn ${n} người: dùng lời giải 6-max, coi các ghế đầu đã fold${ante.type === 'classic' ? ' (pot có 6 ante thay vì ' + n + ')' : ''}`);
   }
-  const tooDeep = (kind: 'vsJam' | 'vs3betJam') => (stackBb > JAM_DEALT_MAX[kind]!
+  const jam = !!reraise && (reraise.allIn || reraise.toBb >= ALLIN_SHARE * eff);
+  const line = reraise && reraiseLine(s, jam);
+  if (typeof line === 'string') return no(line);
+  const tooDeep = (kind: 'vsJam' | ReraiseKind) => (stackBb > (JAM_DEALT_MAX[kind] ?? Infinity)
     ? no(`Gặp all-in ở ${fmt(eff)}bb: ngoài đời hiếm ai shove sâu như vậy, range của lời giải không đáng tin nên không chấm`) : null);
-  const deepShove = o && o.allIn ? tooDeep('vsJam') : reraise && (reraise.allIn || reraise.toBb >= ALLIN_SHARE * eff) ? tooDeep('vs3betJam') : null;
+  const deepShove = o && o.allIn ? tooDeep('vsJam') : line ? tooDeep(line.kind) : null;
   if (deepShove) return deepShove;
   const shift = gn - n;
   // The model's SB open is openBb + 1 (3+ handed): snap the SB's raise-to minus 1.
@@ -169,29 +191,31 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
     if (to < ISO_RANGE.min || to > Math.min(n === 2 ? ISO_RANGE.maxHu : ISO_RANGE.max, eff / 3 + 0.25)) return no(`Raise ${fmt(to)}bb sau limp: lời giải chỉ có cỡ ${fmt(size)}bb`);
     if (Math.abs(to - size) > 0.25) notes.push(`Bạn raise ${fmt(to)}bb → lời giải raise ${fmt(size)}bb`);
   }
-  const openBb = reraise ? sizeOf(s.opener!.toBb, h, 'Bạn') : o ? (o.allIn ? PF_GRID.opens[0] : sizeOf(o.toBb, o.index, 'Đối thủ')) : action === 'raise' && !vsLimp ? sizeOf(s.toBb ?? 2, h, 'Bạn') : PF_GRID.opens[0];
-  if (openBb === null) return no(`Cỡ open ${fmt(reraise ? s.opener!.toBb : o ? o.toBb : s.toBb ?? 0)}bb: lời giải chỉ có open ${n >= 3 && (o ? o.index : h) === n - 2 ? '3–3.5bb ở SB' : '2–2.5bb'}`);
+  const openBb = reraise ? sizeOf(s.opener!.toBb, s.opener!.index, s.opener!.index === h ? 'Bạn' : 'Đối thủ') : o ? (o.allIn ? PF_GRID.opens[0] : sizeOf(o.toBb, o.index, 'Đối thủ')) : action === 'raise' && !vsLimp ? sizeOf(s.toBb ?? 2, h, 'Bạn') : PF_GRID.opens[0];
+  if (openBb === null) return no(`Cỡ open ${fmt(reraise ? s.opener!.toBb : o ? o.toBb : s.toBb ?? 0)}bb: lời giải chỉ có open ${n >= 3 && (s.opener ? s.opener.index : h) === n - 2 ? '3–3.5bb ở SB' : '2–2.5bb'}`);
   // Pots the SB opens: his strategy with the limp, the usual one at these antes.
-  const sbLimp = vsLimp || (o ? o.index : h) === n - 2;
+  const k = (s.opener ? s.opener.index : h) + shift, hero = h + shift;
+  const sbLimp = vsLimp || k === gn - 2;
   notes.push(...bountyNote);
-  if (reraise) {
-    const seat = h + shift, jam = reraise.allIn || reraise.toBb >= ALLIN_SHARE * eff;
-    const game: PreflopGame = { n: gn, stackBb, ante, openBb, ...(sbLimp ? { sbLimp: true } : {}) };
-    const size = preflopSizes(game, seat).threeBet[gn - 1];
+  const game: PreflopGame = { n: gn, stackBb, ante, openBb, ...(sbLimp ? { sbLimp: true } : {}) };
+  if (reraise && line) {
+    const j = reraise.index + shift, c = line.caller === undefined ? undefined : line.caller + shift, sizes = preflopSizes(game, k);
+    const what = line.kind === 'vs3bet' || line.kind === 'vs3betJam' || line.kind === 'coldJam' ? '3-bet' : 'squeeze';
+    const size = what === '3-bet' ? sizes.threeBet[j] : sizes.squeeze[c!][j];
     if (!jam) {
-      if (size === null) return no(`3-bet nhỏ ở ${fmt(eff)}bb: lời giải chỉ có 3-bet all-in`);
-      if (Math.abs(reraise.toBb - size) > THREEBET_SNAP * size) return no(`3-bet lên ${fmt(reraise.toBb)}bb: lời giải chỉ có cỡ ${fmt(size)}bb`);
-      if (Math.abs(reraise.toBb - size) > 0.5) notes.push(`3-bet ${fmt(reraise.toBb)}bb → lời giải 3-bet ${fmt(size)}bb`);
+      if (size === null) return no(`${what} nhỏ ở ${fmt(eff)}bb: lời giải chỉ có ${what} all-in`);
+      if (Math.abs(reraise.toBb - size) > THREEBET_SNAP * size) return no(`${what} lên ${fmt(reraise.toBb)}bb: lời giải chỉ có cỡ ${fmt(size)}bb`);
+      if (Math.abs(reraise.toBb - size) > 0.5) notes.push(`${what} ${fmt(reraise.toBb)}bb → lời giải ${what} ${fmt(size)}bb`);
     }
-    const kind = jam ? 'vs3betJam' : 'vs3bet';
+    const node: PreflopNode = line.kind === 'coldJam' ? callNode('coldJam', k, j, hero) : isCallKind(line.kind) ? callNode(line.kind, k, c!, j) : { kind: line.kind, hero, opener: k, responder: j };
     return {
-      model: 'preflop', situation: kind, cls, notes, game, node: { kind, hero: seat, opener: seat, responder: gn - 1 }, action: jam && action === 'allin' ? 'call' : action,
-      modelLabel: `Preflop ${stackBb}bb · ${gn === 2 ? 'heads-up' : `${gn}-max`} · ${anteText(ante)} · open ${fmt(sbLimp && gn > 2 ? openBb + 1 : openBb)}bb, 3-bet ${jam ? 'all-in' : `${fmt(size!)}bb`}`,
+      model: 'preflop', situation: line.kind, cls, notes, game, node, action: jam && action === 'allin' ? 'call' : action,
+      modelLabel: `Preflop ${stackBb}bb · ${gn === 2 ? 'heads-up' : `${gn}-max`} · ${anteText(ante)} · open ${fmt(sbLimp && gn > 2 ? openBb + 1 : openBb)}bb, ${what} ${jam ? 'all-in' : `${fmt(size!)}bb`}`,
     };
   }
-  const node: PreflopNode = vsLimp ? limpNode(gn, 'vsLimp') : o ? { kind: situation as 'vsRaise' | 'vsJam', hero: h + shift, opener: o.index + shift } : { kind: 'rfi', hero: h + shift, opener: h + shift };
+  const node: PreflopNode = vsLimp ? limpNode(gn, 'vsLimp') : caller !== undefined ? callNode('vsCall', k, caller + shift, hero) : o ? { kind: situation as 'vsRaise' | 'vsJam', hero, opener: k } : { kind: 'rfi', hero, opener: hero };
   const modelLabel = `Preflop ${stackBb}bb · ${gn === 2 ? 'heads-up' : `${gn}-max`} · ${anteText(ante)}${(o && !o.allIn) || (action === 'raise' && !vsLimp) ? ` · open ${fmt(sbLimp && gn > 2 ? openBb + 1 : openBb)}bb` : ''}${sbLimp ? ' · SB có limp' : ''}`;
-  return { model: 'preflop', situation, cls, notes, game: { n: gn, stackBb, ante, openBb, ...(sbLimp ? { sbLimp: true } : {}) }, node, action, modelLabel };
+  return { model: 'preflop', situation, cls, notes, game, node, action, modelLabel };
 }
 
 export interface HhScore {
@@ -222,7 +246,7 @@ export function scorePreflop(plan: PreflopPlan, r: PreflopReport): HhScore | Unc
   const kind = plan.node.kind;
   const a = r.actions.indexOf(plan.action);
   if (a < 0) {
-    return { model: null, reason: plan.action === 'call' ? 'Mô hình chỉ cho BB call open (các vị trí khác 3-bet hoặc fold)' : `Mô hình không có ${actionLabel(kind, plan.action)} ở đây` };
+    return { model: null, reason: kind === 'vsCall' && plan.action === 'call' ? 'Mô hình chỉ cho BB call sau người đã call (các vị trí khác squeeze hoặc fold)' : `Mô hình không có ${actionLabel(kind, plan.action)} ở đây` };
   }
   const c = plan.cls;
   const b = r.best[c];
@@ -230,6 +254,7 @@ export function scorePreflop(plan: PreflopPlan, r: PreflopReport): HhScore | Unc
   if (!reached(r, c)) return { model: null, reason: 'Lời giải không vào tình huống này với tay bài đó, nên không có số liệu để chấm' };
   if (r.rare || r.narrow) return { model: null, reason: 'Đối thủ hầu như không chơi kiểu này theo lời giải, nên không chấm được' };
   if (!stableClass(r, c)) return { model: null, reason: 'Lời giải cho tay này chưa ổn định, nên không chấm' };
+  if (!realOptions(r.labels.length, plan.node)) return { model: null, reason: 'Bàn thật ở đây còn call được, mô hình thì không, nên không chấm' };
   const { loss, low, ok } = pfLosses(r, c);
   const lossBb = loss[a];
   const freqChosen = r.freq[a][c];

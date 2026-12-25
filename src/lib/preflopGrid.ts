@@ -6,8 +6,8 @@ import { positionLabels } from './chips';
 import type { TieEquityMatrix } from './chips';
 import { isInt, isNum, isObject } from './num';
 import {
-  evaluatePreflopProfile, hasLimp, PfAction, preflopGameErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, PREFLOP_SEAT_NODES, PreflopSeatNode,
-  preflopSizes, PreflopUnreached, REALIZATION, RealizationModel,
+  evaluatePreflopProfile, hasLimp, PfAction, preflopGameErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, PREFLOP_SEAT_NODES, PreflopCallNode, PreflopCallNodes, PreflopSeatNode,
+  mapCallNodes, preflopSizes, PreflopUnreached,
 } from './preflop';
 import { PREFLOP_GRID_FINGERPRINT } from './preflopGridId';
 import type { AnteType } from './tournament';
@@ -15,14 +15,15 @@ import type { AnteType } from './tournament';
 /**
  * File format version (header `format`). 2: per-opener `checksum` (QA P3-1b R-5). 3: the batch 2 tree (B-44, §9): vs 3-bet
  * gains the 4-bet to size, and the vs4betRaise / vs5bet infosets follow vs4bet. 4: the SB opener comes twice, raise-or-fold
- * and with the limp (B-46, entry flag `limp`).
+ * and with the limp (B-46, entry flag `limp`). 5: cold calls and what follows them (B-47), called pots at their measured value
+ * (B-49).
  */
-export const PREFLOP_GRID_FORMAT = 4;
+export const PREFLOP_GRID_FORMAT = 5;
 /** Strategy units per row: frequencies are stored in steps of 1/200 (0.5%). */
 export const PREFLOP_GRID_QUANT = 200;
 
 /**
- * The precomputed grid (§8.1): the standard game only (chipEV, default realization, BB-only flats, raises allowed,
+ * The precomputed grid (§8.1): the standard game only (chipEV, measured pot values, raises allowed,
  * uniform stacks). Ante tags name the files.
  */
 export const PF_GRID = {
@@ -55,11 +56,9 @@ const RING_N = 9;
 
 /** The settings (all but the stack) are those of a grid family: the game is precomputed at the grid stacks. */
 export function onPreflopGridFamily(g: PreflopGame): boolean {
-  const r = g.realization ?? {};
   return PF_GRID.tables.includes(g.n) && PF_GRID.opens.includes(g.openBb)
     && PF_GRID.antes.some((a) => a.type === g.ante.type && a.amount === g.ante.amount)
-    && (g.flats ?? 'bb') === 'bb' && g.allowRaise !== false
-    && (Object.keys(r) as (keyof RealizationModel)[]).every((key) => r[key] === undefined || r[key] === REALIZATION[key]);
+    && (g.flats ?? 'all') === 'all' && g.allowRaise !== false && (g.realization ?? 'measured') === 'measured';
 }
 
 /** File name (without .json) of a grid family at a stack. */
@@ -98,6 +97,7 @@ export function remapOpenerResult<T extends PreflopOpenerResult>(res: T, n: numb
   if (!shift) return res;
   const out: T = { ...res, n, k: res.k - shift, labels: positionLabels(n) };
   for (const key of PREFLOP_SEAT_NODES) out[key] = res[key].slice(shift);
+  out.calls = mapCallNodes(n, (key, c, i) => res.calls[key][c + shift][i + shift]);
   return out;
 }
 
@@ -128,14 +128,14 @@ export interface PreflopGridFile {
    * directory the file is served from is named by the content hash of all files instead (PREFLOP_GRID_ID).
    */
   gridId: string;
-  solver: { fingerprint: string; realization: RealizationModel; flats: 'bb'; buildTarget: number; quant: number };
+  solver: { fingerprint: string; buildTarget: number; quant: number };
   /** The SOLVED game (ring files: n = 9). */
   game: { n: number; stackBb: number; ante: { type: AnteType; amount: number }; openBb: number };
   openers: PreflopGridOpener[];
 }
 
 /** One infoset of an opener's data, in file order. */
-export interface GridInfoset { key: 'open' | PreflopSeatNode; j: number; actions: PfAction[] }
+export type GridInfoset = { key: 'open' | PreflopSeatNode; j: number; actions: PfAction[] } | { key: PreflopCallNode; c: number; i: number; actions: PfAction[] };
 
 const ALL = Array.from({ length: 169 }, (_, h) => h);
 
@@ -145,7 +145,9 @@ const ALL = Array.from({ length: 169 }, (_, h) => h);
  * the builder (quantized solve) and the loader (decoded bytes) therefore agree without flags. Order: open; then per
  * responder j: vsJam, vsRaise, vs3bet (3-bet only), vsResponderJam, vs4bet (3-bet only), vs4betRaise and vs5bet (4-bet
  * to size only; format 3); last, with an SB limp, vsLimp, vsIso (iso-raise only), vsLimpJam and vsLimpRaise (iso-raise
- * only). Reach-sparse: vs3bet / vsResponderJam rows only for the classes the opener raises, vs4bet /
+ * only); then, per seat c that calls, 3-bets or jams and seat i behind him, the PREFLOP_CALL_NODES (those after a 3-bet or
+ * a squeeze to size when it fits the stack), a seat's later rows only for the classes that come there.
+ * Reach-sparse: vs3bet / vsResponderJam rows only for the classes the opener raises, vs4bet /
  * vs4betRaise rows only for the classes j 3-bets, vs5bet rows only for the classes the opener raises and 4-bets, vsIso /
  * vsLimpJam rows only for the classes he limps, vsLimpRaise rows only for the classes the BB raises.
  * vsJam and vsRaise always store all 169 rows, even when the opener never jams / raises (deviation from §8.2, which
@@ -158,25 +160,53 @@ export function walkGridOpener(g: PreflopGame, k: number, rows: (inf: GridInfose
   const limp = hasLimp(g, k);
   const uo = rows({ key: 'open', j: k, actions: limp ? ['fold', 'call', 'raise', 'allin'] : ['fold', 'raise', 'allin'] }, ALL);
   const raised = ALL.filter((h) => uo[limp ? 2 : 1][h] > 0);
+  /** Per seat: the classes that call the open, and that 3-bet it. */
+  const called: number[][] = [], threeBet: number[][] = [];
   for (let j = k + 1; j < g.n; j++) {
     const tb = sz.threeBet[j] !== null, fb = tb && sz.fourBet[j] !== null;
     const acts: PfAction[] = ['fold'];
-    if (g.flats === 'all' || j === g.n - 1) acts.push('call');
+    if (g.flats !== 'bb' || j === g.n - 1) acts.push('call');
     if (tb) acts.push('raise');
     acts.push('allin');
     rows({ key: 'vsJam', j, actions: ['fold', 'call'] }, ALL);
-    const ur = rows({ key: 'vsRaise', j, actions: acts }, ALL);
+    const ur = rows({ key: 'vsRaise', j, actions: acts }, ALL), uc = ur[acts.indexOf('call')];
+    called[j] = uc ? ALL.filter((x) => uc[x] > 0) : [];
     const u3 = tb ? rows({ key: 'vs3bet', j, actions: fb ? ['fold', 'call', 'raise', 'allin'] : ['fold', 'call', 'allin'] }, raised) : null;
     rows({ key: 'vsResponderJam', j, actions: ['fold', 'call'] }, raised);
     if (tb) {
       const r3 = ur[acts.indexOf('raise')];
-      const threeBets = ALL.filter((x) => r3[x] > 0);
+      const threeBets = threeBet[j] = ALL.filter((x) => r3[x] > 0);
       rows({ key: 'vs4bet', j, actions: ['fold', 'call'] }, threeBets);
       if (fb) {
         rows({ key: 'vs4betRaise', j, actions: ['fold', 'call', 'allin'] }, threeBets);
         rows({ key: 'vs5bet', j, actions: ['fold', 'call'] }, raised.filter((h) => u3![2][h] > 0));
       }
     }
+  }
+  for (let c = k + 1; c < g.n - 1; c++) for (let i = c + 1; i < g.n; i++) {
+    const at = (key: PreflopCallNode, actions: PfAction[], stored: number[]) => rows({ key, c, i, actions }, stored);
+    const answer: PfAction[] = ['fold', 'call'];
+    if (sz.threeBet[c] !== null) {
+      at('cold3bet', ['fold', 'allin'], ALL);
+      at('vsCold4bet', answer, raised);
+      at('threeBetVsCold', answer, threeBet[c]);
+      at('threeBetVsBoth', answer, threeBet[c]);
+    }
+    at('coldJam', answer, ALL);
+    at('vsColdCall', answer, raised);
+    if (g.flats === 'bb') continue;
+    const squeeze = sz.squeeze[c][i] !== null;
+    const acts: PfAction[] = ['fold', ...(i === g.n - 1 ? ['call' as const] : []), ...(squeeze ? ['raise' as const] : []), 'allin'];
+    const ui = at('vsCall', acts, ALL);
+    if (squeeze) {
+      const us = ui[acts.indexOf('raise')], squeezed = ALL.filter((x) => us[x] > 0);
+      at('vsSqueeze', ['fold', 'call', 'allin'], raised);
+      at('callVsSqueeze', ['fold', 'call', 'allin'], called[c]);
+      for (const key of ['callVsCalled', 'callVsBackJam'] as const) at(key, answer, called[c]);
+      for (const key of ['squeezeVsJam', 'squeezeVsCallJam', 'squeezeVsBoth'] as const) at(key, answer, squeezed);
+    }
+    at('vsSqueezeJam', answer, raised);
+    for (const key of ['callVsSqueezeJam', 'callVsJamCalled'] as const) at(key, answer, called[c]);
   }
   if (!limp) return;
   const j = g.n - 1, limped = ALL.filter((h) => uo[1][h] > 0);
@@ -191,7 +221,7 @@ export interface DecodedOpener {
   k: number;
   profile: PreflopProfile;
   /** The actions of every stored infoset (profile layout: seat-indexed, null where the profile is). */
-  actions: { open: PfAction[] } & Record<PreflopSeatNode, (PfAction[] | null)[]>;
+  actions: { open: PfAction[]; calls: PreflopCallNodes<PfAction[]> } & Record<PreflopSeatNode, (PfAction[] | null)[]>;
   /** Unstored rows (filled with best responses by evaluatePreflopProfile). */
   unreached: PreflopUnreached;
   iterations: number;
@@ -231,11 +261,13 @@ export function decodeOpener(file: unknown, kFile: number, fingerprint: string =
   if (o.checksum !== fnv1a64(o.data)) throw new Error('preflop grid: checksum mismatch');
   const bytes = fromBase64(o.data);
   const seatRecord = <V>() => Object.fromEntries(PREFLOP_SEAT_NODES.map((key) => [key, new Array<V | null>(game.n).fill(null)])) as Record<PreflopSeatNode, (V | null)[]>;
-  const profile: PreflopProfile = { open: [], ...seatRecord<Float64Array[]>() };
-  const unreached: PreflopUnreached = seatRecord<Uint8Array>();
-  const acts: DecodedOpener['actions'] = { open: [], ...seatRecord<PfAction[]>() };
+  const none = <V>() => mapCallNodes<V>(game.n, () => null);
+  const profile: PreflopProfile = { open: [], calls: none(), ...seatRecord<Float64Array[]>() };
+  const unreached: PreflopUnreached = { calls: none(), ...seatRecord<Uint8Array>() };
+  const acts: DecodedOpener['actions'] = { open: [], calls: none(), ...seatRecord<PfAction[]>() };
   let pos = 0;
-  walkGridOpener(game, kFile, ({ key, j, actions }, stored) => {
+  walkGridOpener(game, kFile, (inf, stored) => {
+    const { key, actions } = inf;
     const nA = actions.length;
     if (pos + (nA - 1) * stored.length > bytes.length) throw new Error('preflop grid: data too short');
     const units = actions.map(() => new Uint8Array(169));
@@ -254,14 +286,14 @@ export function decodeOpener(file: unknown, kFile: number, fingerprint: string =
       for (let h = 0; h < 169; h++) if (!isStored[h]) units[0][h] = PREFLOP_GRID_QUANT;
     }
     const freq = units.map((u) => Float64Array.from(u, (x) => x / PREFLOP_GRID_QUANT));
-    if (key === 'open') { profile.open = freq; acts.open = actions; } else {
-      profile[key][j] = freq;
-      acts[key][j] = actions;
-      if (stored.length < 169) {
-        const mask = new Uint8Array(169).fill(1);
-        for (const h of stored) mask[h] = 0;
-        unreached[key][j] = mask;
-      }
+    const mask = stored.length < 169 ? new Uint8Array(169).fill(1) : null;
+    if (mask) for (const h of stored) mask[h] = 0;
+    if (key === 'open') { profile.open = freq; acts.open = actions; } else if ('c' in inf) {
+      const { c, i } = inf;
+      profile.calls[inf.key][c][i] = freq; acts.calls[inf.key][c][i] = actions; unreached.calls[inf.key][c][i] = mask;
+    } else {
+      const { j } = inf, seat = key as PreflopSeatNode;
+      profile[seat][j] = freq; acts[seat][j] = actions; unreached[seat][j] = mask;
     }
     return units;
   });

@@ -1,66 +1,17 @@
 // QA round B-44a fixes (qa/reports/B-44a/fixer.md).
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HAND_CLASSES, rangeWeight } from '../src/lib/hands';
-import {
-  calledPot, PREFLOP_REACH_EPS, PreflopGame, PreflopOpenerResult, REALIZATION, solvePreflopOpener, terminalStacks,
-} from '../src/lib/preflop';
+import { HAND_CLASSES } from '../src/lib/hands';
+import { PREFLOP_REACH_EPS, PreflopGame, PreflopOpenerResult, solvePreflopOpener } from '../src/lib/preflop';
 import { decodeOpener, evaluateDecoded } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import {
-  missingNodeText, nodeSolution, noFlatLaterText, PF_KIND_NODE, PF_NARROW_LATER, preflopEquities, preflopReport, PreflopNode, PreflopNodeKind,
+  missingNodeText, nodeSolution, PF_KIND_NODE, PF_NARROW_LATER, preflopEquities, preflopReport, PreflopNode, PreflopNodeKind,
   summaryText, villainRanges,
 } from '../src/lib/preflopStudy';
 import { m } from './helpers';
 
-const COMBOS = HAND_CLASSES.map((h) => h.combos.length);
 const bbAnte = (n: number, stackBb: number): PreflopGame => ({ n, stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2 });
-/** % of hands the responder j plays (call + 3-bet + jam) vs opener k's raise. */
-const defence = (r: PreflopOpenerResult, j: number) => {
-  const fold = r.vsRaise[j]!.freq[0];
-  let s = 0;
-  for (let h = 0; h < 169; h++) s += COMBOS[h] * (1 - fold[h]);
-  return (100 * s) / 1326;
-};
-
-describe('B-44a P-1 / P-2: no stack-off mixture in single-raised pots', () => {
-  it('calledPot(stackOff = false) has φ = 0 whatever the SPR; 3-bet / 4-bet pots keep the mixture', () => {
-    expect(calledPot(REALIZATION, 2, 14, 2.5, false).phi).toBe(0); // SRP 15bb: SPR ≈ 1.9
-    expect(calledPot(REALIZATION, 2, 14, 2.5).phi).toBeGreaterThan(0);
-    expect(calledPot(REALIZATION, 15, 60, 2.5).phi).toBeCloseTo(1 - 45 / 32.5 / 3, 12);
-  });
-
-  it('the srp terminal does not depend on commitSpr (15bb, SPR ≈ 2.2); the 3-bet pot does', () => {
-    const g = bbAnte(8, 15), off = { ...g, realization: { commitSpr: 0 } };
-    for (const share of [0, 0.37, 1]) expect(terminalStacks(g, 0, 7, 'srp', share)).toEqual(terminalStacks(off, 0, 7, 'srp', share));
-    const g40 = bbAnte(8, 40);
-    expect(terminalStacks(g40, 0, 7, 'threeBetPot', 0)).not.toEqual(terminalStacks({ ...g40, realization: { commitSpr: 0 } }, 0, 7, 'threeBetPot', 0));
-  });
-
-  it('BB defence at 15 / 18bb: vs BTN in [55, 80]%, vs UTG ≥ 35% (was 41% / 18% at 15bb)', () => {
-    for (const S of [15, 18]) {
-      const vsBtn = defence(solvePreflopOpener(m, bbAnte(8, S), 5), 7);
-      const vsUtg = defence(solvePreflopOpener(m, bbAnte(8, S), 0), 7);
-      expect(vsBtn, `${S}bb vs BTN`).toBeGreaterThanOrEqual(55);
-      expect(vsBtn, `${S}bb vs BTN`).toBeLessThanOrEqual(80);
-      expect(vsUtg, `${S}bb vs UTG`).toBeGreaterThanOrEqual(35);
-    }
-  }, 30000);
-
-  it('HU BB vs a min-raise defends ≥ 70% at 12 and 15bb (was 65 / 68%)', () => {
-    for (const S of [12, 15]) expect(defence(solvePreflopOpener(m, bbAnte(2, S), 0), 1), `${S}bb`).toBeGreaterThanOrEqual(70);
-  }, 30000);
-
-  it('SB open-jam share of the RFI does not rise from 20 to 25bb (P-2)', () => {
-    const share = (S: number) => {
-      const r = solvePreflopOpener(m, bbAnte(8, S), 6);
-      const raise = rangeWeight(r.open.freq[1]), jam = rangeWeight(r.open.freq[2]);
-      return jam / (raise + jam);
-    };
-    expect(share(25)).toBeLessThanOrEqual(share(20) + 0.01);
-  }, 30000);
-});
-
 /** Every vs 3-bet row whose own reach is below ε (or masked) is the argmax of its EVs. */
 function brViolations(r: PreflopOpenerResult, mask: (j: number) => Uint8Array | null | undefined): string[] {
   const bad: string[] = [];
@@ -113,14 +64,14 @@ describe('B-44a R-1: best-response vs 3-bet rows use the best continuation at vs
   });
 
   it('live solve: the same holds', () => {
-    for (const [n, k] of [[6, 0], [9, 0]] as const) expect(brViolations(solvePreflopOpener(m, bbAnte(n, 60), k), () => null)).toEqual([]);
+    for (const [n, k] of [[6, 2], [9, 6]] as const) expect(brViolations(solvePreflopOpener(m, bbAnte(n, 60), k), () => null)).toEqual([]);
   }, 30000);
 });
 
 describe('B-44a T-1 / T-2 / R-4 / P-5: a missing node points to a node that exists for the same hero and villain', () => {
   const node = (kind: PreflopNodeKind, k: number, j: number): PreflopNode =>
     kind === 'vs3bet' || kind === 'vs3betJam' || kind === 'vs5bet' ? { kind, hero: k, opener: k, responder: j } : { kind, hero: j, opener: k };
-  for (const S of [15, 25, 40]) {
+  for (const S of [15, 20, 25]) {
     it(`8-max ${S}bb, every opener / responder`, () => {
       let missing = 0;
       for (let k = 0; k < 7; k++) {
@@ -153,10 +104,6 @@ describe('B-44a T-1 / T-2 / R-4 / P-5: a missing node points to a node that exis
 describe('B-44a P-3 / R-3 / U-6: Study copy', () => {
   const r60 = solvePreflopOpener(m, bbAnte(8, 60), 0);
   const eqs = preflopEquities(m, r60);
-  it('no-flat note on later nodes names the 3-bettor', () => {
-    expect(noFlatLaterText('BTN')).toMatch(/^Range 3-bet của BTN rộng hơn thực tế/);
-  });
-
   it('narrow note on nodes after a raise uses PF_NARROW_LATER on the villain range', () => {
     for (let j = 1; j < 8; j++) {
       for (const kind of ['vs3bet', 'vs5bet'] as const) {

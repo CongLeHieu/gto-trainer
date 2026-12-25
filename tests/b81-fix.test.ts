@@ -11,7 +11,7 @@ import { emptyRange, HAND_CLASSES } from '../src/lib/hands';
 import { CHART_GRID } from '../src/lib/nashChart';
 import { PreflopGame } from '../src/lib/preflop';
 import {
-  effectiveStackBb, importDefaults, importSettingsKey, nashEdgeNote, noFlatNote, optionIndex, preflopCaption, preflopImportActions,
+  effectiveStackBb, importDefaults, importSettingsKey, nashEdgeNote, optionIndex, preflopCaption, preflopImportActions,
 } from '../src/lib/rangeImport';
 import { defaultSettings, TournamentSettings } from '../src/lib/tournament';
 
@@ -184,17 +184,6 @@ describe('B-81 fix: options and texts', () => {
     expect(optionIndex(shallow, 'raise')).toBe(0); // "3-bet" gone: Defend, never silently "All-in"
     expect(optionIndex(shallow, 'allin')).toBe(shallow.findIndex((o) => o.key === 'allin'));
     expect(optionIndex(shallow, '')).toBe(0);
-  });
-
-  it('P-1: a non-BB hero facing a raise gets the no-flat note; the BB does not', () => {
-    const g = game(8, 25);
-    const btn = { kind: 'vsRaise' as const, hero: 5, opener: 4 };
-    expect(noFlatNote(8, btn, preflopImportActions(g, btn)[0])).toBe('Mô hình chỉ cho BB call (flat): với BTN, Defend = 3-bet + All-in.');
-    const sb15 = { kind: 'vsRaise' as const, hero: 6, opener: 5 };
-    expect(noFlatNote(8, sb15, preflopImportActions(game(8, 15), sb15)[0])).toBe('Mô hình chỉ cho BB call (flat): với SB, Defend = All-in.');
-    const bb = { kind: 'vsRaise' as const, hero: 7, opener: 5 };
-    expect(noFlatNote(8, bb, preflopImportActions(g, bb)[0])).toBeNull();
-    expect(noFlatNote(8, { kind: 'rfi', hero: 5, opener: 5 }, preflopImportActions(g, { kind: 'rfi', hero: 5, opener: 5 })[0])).toBeNull();
   });
 
   it('P-2: the SB RFI caption states its open size', () => {

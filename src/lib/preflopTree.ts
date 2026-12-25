@@ -1,0 +1,346 @@
+// Tree CFR+ over the 169 hand classes for preflop betting trees (docs/PREFLOP.md §3): any tree whose terminals leave one to
+// three players in the pot. preflop.ts says which tree; this file only knows seats, actions and terminals.
+//
+// Values are conditional on the hero's class h. The other players' actions enter as masses m(h) = Σ_x P(x | h)·reach(x), card
+// removal between the hero and each other player on his own; the players' masses are multiplied (two opponents' cards do
+// not remove each other). At a terminal the hero's share of the pot against one opponent is Σ_x P(x | h)·reach(x)·f(h, x)
+// with f a pair table (all-in equity, or the postflop value of realization.ts); against two it is the additive form
+//   share = 1/3 + THREE_WAY·Σ_q (f(h, x_q) − 1/2),
+// so every value is a sum of products of matrix × vector sums and the shares always add up to 1.
+import { HAND_CLASSES } from './hands';
+import type { PfAction } from './preflop';
+
+const N = HAND_CLASSES.length;
+const PRIOR = Float64Array.from(HAND_CLASSES, (h) => h.combos.length / 1326);
+
+/** How much of the pairwise edges counts in a pot of three (fitted to Monte Carlo three-way all-in equities, tests/preflop-tree.test.ts). */
+export const THREE_WAY = 0.45;
+
+/** An action of a decision, for the class-by-class play of its seat. */
+export interface Edge {
+  node: Decision;
+  a: number;
+  /** The seat's own reach after this action, per class. */
+  r: Float64Array;
+  /** m(h): the probability that the seat has a hand that comes here, given that another player holds h. */
+  m: Float64Array;
+  /** Pair table → Σ_x table(h, x)·r(x), for the pots this action can end in. */
+  sums: Map<Float64Array, Float64Array>;
+}
+interface Folds { prod: Float64Array; edge: Edge | null; up: Folds | null }
+
+/** Utility of every seat when one live player takes the pot (`win`, by live player), and when an all-in is split. */
+export interface Payout { win: Float64Array[]; tie: Float64Array | null }
+interface Terminal {
+  live: Edge[];
+  folds: Folds;
+  pay: Payout;
+  /** [hero][opponent] (indices into live): the hero's pair table. */
+  tables: Float64Array[][];
+  /** Tie probabilities, only where a split is worth something else than half of both outcomes. */
+  tieTable: Float64Array | null;
+  /** Probability and expected utility of every seat (scalars; only for payoffs that need them). */
+  mass: number;
+}
+interface Leaf { t: Terminal; me: number }
+
+export interface Decision {
+  key: string;
+  seat: number;
+  actions: PfAction[];
+  sizes: number[];
+  prev: Edge | null;
+  /** The live players' last actions, without this seat. */
+  opp: Edge[];
+  folds: Folds;
+  edges: Edge[];
+  leaves: Leaf[][];
+  next: Decision[][];
+  /** Per fold action: the terminals that can follow it. */
+  after: Terminal[];
+  cur: Float64Array[];
+  avg: Float64Array[];
+  regret: Float64Array[];
+  sum: Float64Array[];
+  den: Float64Array;
+  /** Values per action, × the probability that the others' actions lead here (`reach`). */
+  cfv: Float64Array[];
+  reach: Float64Array;
+  /** Value of the decision with its own later play as given, and with the best play. */
+  v: Float64Array;
+  br: Float64Array;
+}
+
+/** Players still in the pot (their last actions, in the order they entered) and the folds so far. */
+export interface TreeState { live: Edge[]; folds: Folds }
+
+const vec = () => new Float64Array(N);
+const ones = () => vec().fill(1);
+
+export class PreflopTree {
+  readonly decisions: Decision[] = [];
+  readonly terminals: Terminal[] = [];
+  /** Every step of a fold chain, after the ones it follows. */
+  private readonly chains: Folds[] = [];
+  readonly start: TreeState = { live: [], folds: { prod: ones(), edge: null, up: null } };
+  /** `pair`: P(x | h) per [h * 169 + x]. `linear`: a folded seat's utility never changes any more (chipEV). */
+  constructor(private readonly pair: Float64Array, private readonly linear: boolean) {}
+
+  /** `seat` decides in state `s`; `kids(action, state)` builds what follows each action. */
+  act(s: TreeState, seat: number, key: string, actions: PfAction[], sizes: number[], kids: (a: PfAction, s: TreeState) => void): Decision {
+    const nA = actions.length, rows = () => actions.map(vec);
+    const prev = s.live.find((e) => e.node.seat === seat) ?? null;
+    const node: Decision = {
+      key, seat, actions, sizes, prev, opp: s.live.filter((e) => e !== prev), folds: s.folds, edges: [], leaves: actions.map(() => []), next: actions.map(() => []), after: [],
+      cur: actions.map(() => vec().fill(1 / nA)), avg: rows(), regret: rows(), sum: rows(), den: vec(), cfv: rows(), reach: vec(), v: vec(), br: vec(),
+    };
+    this.decisions.push(node);
+    if (prev) prev.node.next[prev.a].push(node);
+    node.edges = actions.map((_, a) => ({ node, a, r: vec(), m: vec(), sums: new Map() }));
+    actions.forEach((name, a) => {
+      const edge = node.edges[a];
+      kids(name, name === 'fold' ? { live: node.opp, folds: this.chain(edge, s.folds) } : { live: prev ? s.live.map((e) => (e === prev ? edge : e)) : [...s.live, edge], folds: s.folds });
+    });
+    return node;
+  }
+  private chain(edge: Edge, up: Folds): Folds {
+    const f = { prod: vec(), edge, up };
+    this.chains.push(f);
+    return f;
+  }
+  /** The hand ends in state `s`: `tables(hero, opponent)` gives the pair table by seat (not asked with one player left). */
+  end(s: TreeState, pay: Payout, tables: (hero: number, opp: number) => Float64Array, tieTable: Float64Array | null = null) {
+    const { live, folds } = s;
+    const t: Terminal = {
+      live, folds, pay, tieTable: pay.tie ? tieTable : null, mass: 0,
+      tables: live.map((e) => live.map((o) => (o === e ? this.pair : tables(e.node.seat, o.node.seat)))),
+    };
+    this.terminals.push(t);
+    live.forEach((e, me) => {
+      e.node.leaves[e.a].push({ t, me });
+      for (let q = 0; q < live.length; q++) {
+        if (q === me) continue;
+        live[q].sums.set(t.tables[me][q], live[q].sums.get(t.tables[me][q]) ?? vec());
+        if (t.tieTable) live[q].sums.set(t.tieTable, live[q].sums.get(t.tieTable) ?? vec());
+      }
+    });
+    for (let f: Folds | null = folds; f; f = f.up) f.edge?.node.after.push(t);
+  }
+
+  private readonly nz = new Int32Array(N);
+  private mul(table: Float64Array, r: Float64Array, cnt: number, out: Float64Array) {
+    const nz = this.nz;
+    if (cnt === N) {
+      for (let h = 0, i = 0; h < N; h++) {
+        let s = 0;
+        for (let x = 0; x < N; x++, i++) s += table[i] * r[x];
+        out[h] = s;
+      }
+      return;
+    }
+    for (let h = 0; h < N; h++) {
+      const row = h * N;
+      let s = 0;
+      for (let i = 0; i < cnt; i++) { const x = nz[i]; s += table[row + x] * r[x]; }
+      out[h] = s;
+    }
+  }
+
+  /** Reaches and masses of the seats that `who` picks, from the profile `P`. */
+  forward(P: 'cur' | 'avg', who: (seat: number) => boolean) {
+    const { nz } = this;
+    for (const d of this.decisions) {
+      if (!who(d.seat)) continue;
+      const before = d.prev, last = d.edges.length - 1;
+      for (const e of d.edges) {
+        const s = d[P][e.a], { r, m } = e;
+        let cnt = 0;
+        for (let h = 0; h < N; h++) { const x = before ? before.r[h] * s[h] : s[h]; r[h] = x; if (x > 0) nz[cnt++] = h; }
+        // The masses of a decision's actions add up to the mass that came to it: the last one needs no sum of its own.
+        if (e.a < last) { if (cnt) this.mul(this.pair, r, cnt, m); else m.fill(0); } else {
+          for (let h = 0; h < N; h++) {
+            let x = before ? before.m[h] : 1;
+            for (let a = 0; a < last; a++) x -= d.edges[a].m[h];
+            m[h] = cnt && x > 0 ? x : 0;
+          }
+        }
+        for (const [table, out] of e.sums) if (cnt) this.mul(table, r, cnt, out); else out.fill(0);
+      }
+    }
+    // The probability of the folds so far, per hero class.
+    for (const { prod, edge, up } of this.chains) {
+      const m = edge!.m, before = up!.prod;
+      for (let h = 0; h < N; h++) prod[h] = before[h] * m[h];
+    }
+    if (!this.linear) this.masses();
+  }
+
+  /** Every seat's expected utility × probability at `t`, added to `out`; returns the probability. */
+  private totals(t: Terminal, out: Float64Array | null): number {
+    const { live, pay } = t, view = live[0], prod = t.folds.prod, r = view.r;
+    let mass = 0;
+    if (live.length === 1) {
+      for (let h = 0; h < N; h++) mass += PRIOR[h] * r[h] * prod[h];
+      if (out) for (let p = 0; p < out.length; p++) out[p] += mass * pay.win[0][p];
+      return mass;
+    }
+    const share = live.map(() => 0);
+    let tie = 0;
+    if (live.length === 2) {
+      const { m, sums } = live[1], s = sums.get(t.tables[0][1])!, eq = t.tieTable && sums.get(t.tieTable)!;
+      for (let h = 0; h < N; h++) {
+        const w = PRIOR[h] * r[h] * prod[h];
+        if (!(w > 0)) continue;
+        mass += w * m[h]; share[0] += w * s[h];
+        if (eq) tie += w * eq[h];
+      }
+      share[1] = mass - share[0];
+    } else {
+      live.forEach((e, me) => {
+        const [q1, q2] = [0, 1, 2].filter((q) => q !== me), m1 = live[q1].m, m2 = live[q2].m;
+        const s1 = live[q1].sums.get(t.tables[me][q1])!, s2 = live[q2].sums.get(t.tables[me][q2])!;
+        let a = 0, s = 0;
+        for (let h = 0; h < N; h++) {
+          const w = PRIOR[h] * e.r[h] * prod[h];
+          if (!(w > 0)) continue;
+          a += w * m1[h] * m2[h];
+          s += w * ((1 / 3 - THREE_WAY) * m1[h] * m2[h] + THREE_WAY * (s1[h] * m2[h] + m1[h] * s2[h]));
+        }
+        if (me === 0) mass = a;
+        share[me] = a > 0 ? s / a : 0;
+      });
+      const sum = share[0] + share[1] + share[2];
+      for (let q = 0; q < 3; q++) share[q] = sum > 0 ? (share[q] / sum) * mass : 0;
+    }
+    if (out) for (let p = 0; p < out.length; p++) {
+      for (let q = 0; q < live.length; q++) out[p] += share[q] * pay.win[q][p];
+      if (tie > 0) out[p] += tie * (pay.tie![p] - (pay.win[0][p] + pay.win[1][p]) / 2);
+    }
+    return mass;
+  }
+  /** Non-linear payoffs: what a seat that has folded can expect, per fold. */
+  private readonly foldEv = new Map<Decision, number>();
+  private masses() {
+    const seats = this.terminals[0].pay.win[0].length;
+    const evs = new Map<Terminal, Float64Array>();
+    for (const t of this.terminals) { const ev = new Float64Array(seats); t.mass = this.totals(t, ev); evs.set(t, ev); }
+    for (const d of this.decisions) {
+      if (!d.after.length) continue;
+      let m = 0, v = 0;
+      for (const t of d.after) { m += t.mass; v += evs.get(t)![d.seat]; }
+      this.foldEv.set(d, m > 0 ? v / m : d.after[0].pay.win[0][d.seat]);
+    }
+  }
+  /** What a seat ends up with after folding. */
+  private outValue = (d: Decision) => (this.linear ? d.after[0].pay.win[0][d.seat] : this.foldEv.get(d)!);
+  /** Every seat's expected utility over the whole tree; `foldValue`: when the first seat folds (null: he has no terminal then). */
+  seatValues(foldValue: ArrayLike<number>): Float64Array {
+    const out = new Float64Array(foldValue.length), root = this.decisions[0], f = root.edges[root.actions.indexOf('fold')];
+    let mass = 0;
+    for (const t of this.terminals) mass += this.totals(t, out);
+    let p = 0;
+    for (let h = 0; h < N; h++) p += PRIOR[h] * f.r[h];
+    for (let s = 0; s < out.length; s++) out[s] = (out[s] * (mass > 0 ? (1 - p) / mass : 0)) + p * foldValue[s];
+    return out;
+  }
+
+  /** Adds terminal t's value for its live player `me` to `out`. */
+  private leaf({ t, me }: Leaf, out: Float64Array) {
+    const { live, pay } = t, prod = t.folds.prod, p = live[me].node.seat, mine = pay.win[me][p];
+    if (live.length === 1) { for (let h = 0; h < N; h++) out[h] += prod[h] * mine; return; }
+    if (live.length === 2) {
+      const q = 1 - me, { m, sums } = live[q], s = sums.get(t.tables[me][q])!, c0 = pay.win[q][p], cS = mine - c0;
+      for (let h = 0; h < N; h++) out[h] += prod[h] * (c0 * m[h] + cS * s[h]);
+      if (t.tieTable) {
+        const tie = sums.get(t.tieTable)!, cT = pay.tie![p] - (c0 + mine) / 2;
+        for (let h = 0; h < N; h++) out[h] += prod[h] * cT * tie[h];
+      }
+      return;
+    }
+    const q1 = me === 0 ? 1 : 0, q2 = me === 2 ? 1 : 2, m1 = live[q1].m, m2 = live[q2].m;
+    const s1 = live[q1].sums.get(t.tables[me][q1])!, s2 = live[q2].sums.get(t.tables[me][q2])!;
+    const c0 = (pay.win[q1][p] + pay.win[q2][p]) / 2, cS = mine - c0, cM = c0 + cS * (1 / 3 - THREE_WAY), cX = cS * THREE_WAY;
+    for (let h = 0; h < N; h++) out[h] += prod[h] * (cM * m1[h] * m2[h] + cX * (s1[h] * m2[h] + m1[h] * s2[h]));
+  }
+
+  /**
+   * Fills the values of the decisions that `who` picks, from the last action back, against the masses of the last `forward`.
+   * `foldValue`: the first seat's fold, which ends this tree. `fill(d, h)`: this row of the average profile becomes the best
+   * response (ties: the first action) before the seat's earlier decisions are valued; call `forward` afterwards.
+   */
+  values(P: 'cur' | 'avg', who: (seat: number) => boolean, foldValue: number, fill?: (d: Decision, h: number) => boolean) {
+    for (let i = this.decisions.length - 1; i >= 0; i--) {
+      const d = this.decisions[i];
+      if (!who(d.seat)) continue;
+      const { reach, v, br } = d;
+      reach.set(d.folds.prod);
+      for (const o of d.opp) for (let h = 0; h < N; h++) reach[h] *= o.m[h];
+      br.fill(-Infinity);
+      const strat = d[P];
+      d.actions.forEach((name, a) => {
+        const c = d.cfv[a];
+        if (name === 'fold') {
+          const x = i === 0 ? foldValue : this.outValue(d);
+          for (let h = 0; h < N; h++) { c[h] = reach[h] * x; if (c[h] > br[h]) br[h] = c[h]; }
+          return;
+        }
+        c.fill(0);
+        for (const l of d.leaves[a]) this.leaf(l, c);
+        const next = d.next[a];
+        for (let h = 0; h < N; h++) {
+          let x = c[h], y = c[h];
+          for (const e of next) { x += e.v[h]; y += e.br[h]; }
+          c[h] = x;
+          if (y > br[h]) br[h] = y;
+        }
+      });
+      if (fill) for (let h = 0; h < N; h++) {
+        if (!fill(d, h)) continue;
+        let b = 0;
+        for (let a = 1; a < strat.length; a++) if (d.cfv[a][h] > d.cfv[b][h]) b = a;
+        for (let a = 0; a < strat.length; a++) strat[a][h] = a === b ? 1 : 0;
+      }
+      v.fill(0);
+      strat.forEach((s, a) => { const c = d.cfv[a]; for (let h = 0; h < N; h++) v[h] += s[h] * c[h]; });
+    }
+  }
+
+  /** One CFR+ step (regret matching+, averages weighted by t × own reach) of the seats that `who` picks, after `values('cur')`. */
+  step(who: (seat: number) => boolean, t: number) {
+    for (const d of this.decisions) {
+      if (!who(d.seat)) continue;
+      const nA = d.actions.length, { regret, cur, cfv, v, sum, den } = d, own = d.prev?.r;
+      for (let h = 0; h < N; h++) {
+        const w = own ? t * own[h] : t;
+        if (w > 0) { den[h] += w; for (let a = 0; a < nA; a++) sum[a][h] += w * cur[a][h]; }
+        let tot = 0;
+        for (let a = 0; a < nA; a++) { const x = regret[a][h] + cfv[a][h] - v[h]; tot += regret[a][h] = x > 0 ? x : 0; }
+        for (let a = 0; a < nA; a++) cur[a][h] = tot > 0 ? regret[a][h] / tot : 1 / nA;
+      }
+    }
+  }
+  /** The average strategies; a class that never came to a decision keeps its current strategy there. */
+  average() {
+    for (const { avg, sum, den, cur } of this.decisions) {
+      for (let a = 0; a < avg.length; a++) for (let h = 0; h < N; h++) avg[a][h] = den[h] > 0 ? sum[a][h] / den[h] : cur[a][h];
+    }
+  }
+
+  /** What best responses would gain over the play of the last `values`, summed over the seats, per time the tree is played. */
+  gain(): number {
+    let g = 0;
+    for (const d of this.decisions) if (!d.prev) for (let h = 0; h < N; h++) g += PRIOR[h] * (d.br[h] - d.v[h]);
+    return g;
+  }
+
+  /** Conditional values of a decision's actions (utility, given that the others' actions lead there). */
+  evs(d: Decision): Float64Array[] {
+    const never = d.after.length ? this.outValue(d) : this.fallback(d);
+    return d.cfv.map((c) => Float64Array.from(c, (x, h) => (d.reach[h] > 0 ? x / d.reach[h] : never)));
+  }
+  /** Worth of a decision without a fold where nobody comes: losing what is in. */
+  private fallback(d: Decision): number {
+    for (const list of d.leaves) for (const { t, me } of list) if (t.live.length > 1) return t.pay.win[me === 0 ? 1 : 0][d.seat];
+    return 0;
+  }
+}

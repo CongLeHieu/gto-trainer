@@ -229,13 +229,14 @@ create policy "own preflop decisions" on public.preflop_decisions
   for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
 alter table public.preflop_decisions drop constraint if exists preflop_decisions_node_check;
+alter table public.preflop_decisions drop constraint if exists preflop_decisions_node_v2_check;
 do $$
 declare
   c record;
 begin
   for c in select * from (values
-    -- v2: the nodes after an SB limp (B-46). A changed list needs a new name: an existing constraint is never rewritten.
-    ('preflop_decisions_node_v2_check', 'check (node in (''rfi'', ''vsRaise'', ''vsJam'', ''vs3bet'', ''vs3betJam'', ''vs4bet'', ''vs4betJam'', ''vs5bet'', ''vsLimp'', ''vsIso'', ''vsLimpJam'', ''vsLimpRaise''))'),
+    -- v2: the nodes after an SB limp (B-46). v3: after a cold call (B-47). A changed list needs a new name: an existing constraint is never rewritten.
+    ('preflop_decisions_node_v3_check', 'check (node in (''rfi'', ''vsRaise'', ''vsJam'', ''vs3bet'', ''vs3betJam'', ''vs4bet'', ''vs4betJam'', ''vs5bet'', ''vsLimp'', ''vsIso'', ''vsLimpJam'', ''vsLimpRaise'', ''vsCall'', ''cold3bet'', ''coldJam'', ''vsSqueeze'', ''callVsSqueeze'', ''squeezeVsJam'', ''squeezeVsCallJam'', ''vsSqueezeJam'', ''callVsSqueezeJam''))'),
     ('preflop_decisions_stack_check', 'check (stack_bb >= 1 and stack_bb <= 1000)'),
     ('preflop_decisions_model_check', 'check (model in (''chipEV'', ''icm''))'),
     ('preflop_decisions_hand_check', 'check (length(hand) between 2 and 3)'),

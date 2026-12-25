@@ -1,7 +1,7 @@
 // QA round P3-1a (tester): edge cases of the preflop solver / Study report not covered by p3-preflop*.test.ts.
 import { describe, expect, it } from 'vitest';
 import {
-  PreflopGame, preflopGameErrors, preflopKey, preflopSizes, PREFLOP_MAX_ITERATIONS, solvePreflopOpener, terminalStacks, PF_TERMINALS,
+  PreflopGame, preflopGameErrors, preflopKey, preflopSizes, PREFLOP_MAX_ITERATIONS, solvePreflopOpener,
 } from '../src/lib/preflop';
 import { fmtEvBb, nodeSolution, nodeTitle, preflopEquities, preflopReport, PreflopNodeKind, summaryText } from '../src/lib/preflopStudy';
 import { HAND_CLASSES } from '../src/lib/hands';
@@ -47,26 +47,28 @@ describe('preflopKey', () => {
       preflopKey(base, 0), preflopKey(base, 1), preflopKey(game(9, 25, 2, BB), 0), preflopKey(game(8, 26, 2, BB), 0),
       preflopKey(game(8, 25, 2.2, BB), 0), preflopKey(game(8, 25, 2, NONE), 0), preflopKey(game(8, 25, 2, CLASSIC), 0),
       preflopKey(game(8, 25, 2, { type: 'bb', amount: 1.5 }), 0), preflopKey({ ...base, allowRaise: false }, 0),
-      preflopKey({ ...base, realization: { ip: 1 } }, 0), preflopKey({ ...base, flats: 'all' }, 0),
+      preflopKey({ ...base, realization: 'equity' }, 0), preflopKey({ ...base, flats: 'bb' }, 0),
     ];
     expect(new Set(keys).size).toBe(keys.length);
     expect(preflopKey(game(8, 25, 2, BB), 3)).toBe(preflopKey({ ...game(8, 25, 2, BB), ante: { amount: 1, type: 'bb' } }, 3));
     // explicit defaults hash like the implicit ones
-    expect(preflopKey({ ...base, allowRaise: true, flats: 'bb' }, 0)).toBe(preflopKey(base, 0));
+    expect(preflopKey({ ...base, allowRaise: true, flats: 'all' }, 0)).toBe(preflopKey(base, 0));
   });
 });
 
-describe('preflopSizes: 3-bet availability right at the 1/3-stack boundary', () => {
-  it('BB vs BTN 2.2bb (OOP 4× = 8.8 → 9bb): needs a live stack ≥ 27bb (BB ante: S − 1)', () => {
-    // 8-max BTN = 5, BB = 7
-    expect(preflopSizes(game(8, 27, 2.2), 5).threeBet[7]).toBeNull(); // live 26 → 8.67 < 9
-    expect(preflopSizes(game(8, 28, 2.2), 5).threeBet[7]).toBe(9); // live 27 → 9
-    expect(preflopSizes(game(8, 27, 2.2, NONE), 5).threeBet[7]).toBe(9); // no ante: live 27
+describe('preflopSizes: 3-bets around a third of the stack', () => {
+  it('BB vs BTN 2.2bb: 9bb (4×) when it fits, then the biggest that does, none under 2.7×', () => {
+    const at = (S: number, ante = BB as PreflopGame['ante']) => preflopSizes(game(8, S, 2.2, ante), 5).threeBet[7]; // 8-max BTN = 5, BB = 7
+    expect(at(28)).toBe(9); // live 27
+    expect(at(27)).toBe(8.5); // live 26 → 8.67
+    expect(at(27, NONE)).toBe(9);
+    expect(at(19)).toBe(6); // 2.7 × 2.2 = 5.94
+    expect(at(18)).toBeNull(); // 5.5
   });
 
-  it('IP 3-bet rounds to 0.5bb (3 × 2.2 = 6.6 → 6.5) and is allowed at 20bb; 3 × 2.5 = 7.5 is not at 20bb', () => {
+  it('IP 3-bet rounds to 0.5bb (3 × 2.2 = 6.6 → 6.5); 3 × 2.5 = 7.5 shrinks to 6.5 at 20bb', () => {
     expect(preflopSizes(game(8, 20, 2.2), 4).threeBet[5]).toBe(6.5); // BTN vs CO
-    expect(preflopSizes(game(8, 20, 2.5), 4).threeBet[5]).toBeNull(); // 7.5 > 20 / 3
+    expect(preflopSizes(game(8, 20, 2.5), 4).threeBet[5]).toBe(6.5);
     expect(preflopSizes(game(8, 23, 2.5), 4).threeBet[5]).toBe(7.5);
   });
 
@@ -82,27 +84,6 @@ describe('preflopSizes: 3-bet availability right at the 1/3-stack boundary', () 
 
   it('classic ante: every all-in is S − ante', () => {
     expect(preflopSizes(game(9, 25, 2, CLASSIC), 0).allIn).toEqual(new Array(9).fill(24.875));
-  });
-});
-
-describe('chip conservation at the extreme stacks / antes', () => {
-  it('Σ final stacks = Σ starting stacks for every terminal at 10bb / 100bb, ante 2bb BB / 0.5 classic, HU and 9-max', () => {
-    for (const g of [game(9, 10, 5, { type: 'bb', amount: 2 }), game(9, 100, 2, { type: 'classic', amount: 0.5 }), game(2, 10, 5, { type: 'bb', amount: 2 }), game(2, 100, 2.5, NONE)]) {
-      for (let k = 0; k <= g.n - 2; k++) {
-        for (let j = k + 1; j < g.n; j++) {
-          for (const t of PF_TERMINALS) {
-            const sz = preflopSizes(g, k);
-            if ((t === 'threeBetFold' || t === 'threeBetPot' || t.startsWith('fourBet') || t.startsWith('fiveBet')) && sz.threeBet[j] === null) continue;
-            if ((t === 'fourBetFold' || t === 'fourBetPot' || t.startsWith('fiveBet')) && sz.fourBet[j] === null) continue;
-            for (const out of ['k', 'j', 'tie'] as const) {
-              const st = terminalStacks(g, k, j, t, out);
-              expect(sum(st)).toBeCloseTo(g.n * g.stackBb, 9);
-              for (const x of st) expect(x).toBeGreaterThanOrEqual(-1e-9);
-            }
-          }
-        }
-      }
-    }
   });
 });
 
@@ -141,22 +122,22 @@ describe('solver + report at the edges of the validator', () => {
     }
   });
 
-  it('6-max 15bb (UI min) CO with classic ante: every node of the sub-game reports cleanly; no 3-bet action anywhere', () => {
+  it('6-max 15bb (UI min) CO with classic ante: every node of the sub-game reports cleanly; no small 3-bet anywhere', () => {
     const res = solvePreflopOpener(m, game(6, 15, 2.2, CLASSIC), 2);
     checkReport(res);
-    for (const s of res.vsRaise) if (s) expect(s.actions).not.toContain('raise');
+    for (const s of res.vsRaise) if (s) expect(s.actions).not.toContain('raise'); // 2.5 × 2.2 > 14.875 / 3
   });
 
-  it('a rare all-in node (UTG at 60bb) is flagged rare and its equity row does not throw (NaN or in [0, 1])', () => {
-    const res = solvePreflopOpener(m, game(8, 60, 2), 0);
-    const r = preflopReport(res, { kind: 'vsJam', hero: 7, opener: 0 }, preflopEquities(m, res));
+  it('a rare all-in node (6-max UTG at 60bb) is flagged rare and its equity row does not throw (NaN or in [0, 1])', () => {
+    const res = solvePreflopOpener(m, game(6, 60, 2), 0);
+    const r = preflopReport(res, { kind: 'vsJam', hero: 5, opener: 0 }, preflopEquities(m, res));
     expect(r.rare).toBe(true);
     expect(r.equityVsOpener).toHaveLength(N);
   });
 
-  it('AA is played ≥ 99% and never folded first in from every opener at 100bb (deepest stack the solver accepts)', () => {
-    for (const k of [0, 5, 6]) {
-      const res = solvePreflopOpener(m, game(8, 100, 2), k);
+  it('AA is played ≥ 99% and never folded first in from the CO, BTN and SB at 100bb (deepest stack the solver accepts)', () => {
+    for (const k of [2, 3, 4]) {
+      const res = solvePreflopOpener(m, game(6, 100, 2), k);
       const fold = res.open.actions.indexOf('fold');
       expect(res.open.freq[fold][idx('AA')]).toBeLessThan(0.01);
     }

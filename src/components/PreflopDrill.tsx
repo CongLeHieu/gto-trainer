@@ -32,7 +32,7 @@ import { HAND_CLASSES } from '../lib/hands';
 import { preflopGameErrors } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmGame } from '../lib/preflopIcm';
-import { fmtEvBb, isOpenerHero, nodeTitle, pctRow, preflopGameFromSettings, responderOf, sbText, summaryText, villainOf } from '../lib/preflopStudy';
+import { fmtEvBb, isOpenerHero, nodeTitle, PF_NODE_GROUPS, pctRow, preflopGameFromSettings, responderOf, sbText, summaryText, villainOf } from '../lib/preflopStudy';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 
 const PreflopReport = lazyRetry(() => import('./PreflopReport'));
@@ -125,8 +125,8 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         <h2>Drill preflop 15–60bb — mọi tình huống</h2>
         {!st.active && (
           <p className="muted small">
-            Mỗi ván một quyết định ở một nút bất kỳ của cây preflop: open, gặp open / shove, gặp 3-bet, 4-bet, 5-bet shove — với mọi hành động solver có
-            ở đó (Fold / Call / Limp / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính nút đó. {BB_ONLY_NOTE}
+            Mỗi ván một quyết định ở một nút bất kỳ của cây preflop: open, gặp open / shove, gặp open và call, squeeze, 3-bet, 4-bet, 5-bet shove — với mọi hành động solver có
+            ở đó (Fold / Call / Limp / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính nút đó. {LEFT_OUT_NOTE}
           </p>
         )}
         <p className="small pf-settings">
@@ -217,8 +217,8 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
               (tay đồng chất không có A, K khi open; BB call từ 20bb trở lên).
             </p>
             <p className="muted small">
-              Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, mỗi lần chỉ một người theo, chỉ BB được flat call open,
-              postflop tính bằng hệ số hiện thực hoá equity (xem Tra cứu → Lời giải → Preflop 15–60bb → “Vì sao xấp xỉ?”).
+              Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, tối đa một người cold call cộng BB,
+              giá trị sau flop là số đo trung bình từ solver postflop của app (xem Tra cứu → Lời giải → Preflop 15–60bb → “Vì sao xấp xỉ?”).
             </p>
           </details>
         </div>
@@ -277,11 +277,18 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
       )}
       <fieldset>
         <legend className="small">Loại tình huống</legend>
-        {PFD_KINDS.map(([k, l]) => (
-          <label key={k} className="small"><input type="checkbox" checked={shown.kinds.includes(k)} disabled={locked} onChange={() => setDraft({ kinds: toggle(draft.kinds, k, PFD_KINDS.map(([x]) => x)) })} /> {l}</label>
+        {PF_NODE_GROUPS.map(([name, list]) => (
+          <div key={name} className="pf-node-group" role="group" aria-label={name}>
+            <span className="muted small">{name}</span>
+            <div className="row">
+              {PFD_KINDS.filter((x) => list.includes(x)).map(([k, l]) => (
+                <label key={k} className="small"><input type="checkbox" checked={shown.kinds.includes(k)} disabled={locked} onChange={() => setDraft({ kinds: toggle(draft.kinds, k, PFD_KINDS.map(([x]) => x)) })} /> {l}</label>
+              ))}
+            </div>
+          </div>
         ))}
       </fieldset>
-      <p className="muted small">{BB_ONLY_NOTE} All-in quá sâu (trên 25–30bb) cũng không chia, vì ngoài đời hiếm gặp.</p>
+      <p className="muted small">{LEFT_OUT_NOTE} All-in quá sâu (trên 25–30bb) cũng không chia, vì ngoài đời hiếm gặp.</p>
       <fieldset>
         <legend className="small">Stack (bb, cả bàn)</legend>
         {PFD_STACKS.map((s) => (
@@ -307,8 +314,8 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
   );
 }
 
-/** Why no other seat faces an open (drillPreflop.ts realOptions). */
-const BB_ONLY_NOTE = 'Gặp open và gặp 3-bet: chỉ chia khi người gặp open là BB. Các ghế khác ngoài đời còn call được, lời giải chưa có lựa chọn đó nên không chia để khỏi dạy sai.';
+/** Spots the drill leaves out (drillPreflop.ts realOptions). */
+const LEFT_OUT_NOTE = 'Gặp open và call: chỉ chia khi bạn ở BB, vì các ghế khác ngoài đời còn call được mà lời giải chưa có.';
 
 const handled = new WeakSet<Shown>();
 
@@ -349,7 +356,8 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
     const seat = (p: number) => n - 1 - p; // positions counted from the BB
     openInStudy({
       model, cls: deal.cls,
-      choice: { stackBb: s.stackBb, kind: r.node.kind, heroFromBb: seat(r.node.hero), openerFromBb: seat(r.node.opener), villainFromBb: isOpenerHero(r.node.kind) ? seat(responderOf(r.node)) : null },
+      choice: { stackBb: s.stackBb, kind: r.node.kind, heroFromBb: seat(r.node.hero), openerFromBb: seat(r.node.opener), villainFromBb: r.node.responder === undefined ? null : seat(r.node.responder),
+        callerFromBb: r.node.caller === undefined ? null : seat(r.node.caller) },
     });
   };
   const anted = s.live.some((x) => x !== s.stackBb);

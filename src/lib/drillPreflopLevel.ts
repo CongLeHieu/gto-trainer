@@ -3,11 +3,10 @@
 // deals here and scores the practice modes with more than two actions.
 //
 //   Tự chọn (null)   the config as is
-//   Cấp 1 Cơ bản     open (RFI) and BB vs an open raise at 25–40bb; clear hands only, the answer drawn first so that every
-//                    side comes up. No other seat facing an open (the model lets only the BB flat: a model artefact) and no pot
-//                    opened by the SB (limp, raise and shove are close: not a basic lesson).
-//   Cấp 2 Trung bình + facing an open shove / a 3-bet shove, the BB vs an SB limp, every stack; 60% close hands
-//   Cấp 3 Nâng cao   + facing a 3-bet / a 4-bet shove, the limper vs a raise / shove; 80% close hands, RNG mode
+//   Cấp 1 Cơ bản     open (RFI) and facing an open raise at 25–40bb; clear hands only, the answer drawn first so that every
+//                    side comes up. No pot opened by the SB (limp, raise and shove are close: not a basic lesson).
+//   Cấp 2 Trung bình + facing an open shove / a 3-bet shove, the BB vs an open and a call or an SB limp, every stack; 60% close hands
+//   Cấp 3 Nâng cao   + facing a 3-bet, a squeeze / a 4-bet shove, the limper vs a raise / shove; 80% close hands, RNG mode
 //   Cấp 4 Chuyên gia every node kind; 90% close hands, RNG, a 15 s timebank (longer than push/fold's 10 s: up to four
 //                    actions and a betting line to read)
 //
@@ -45,15 +44,15 @@ interface PfdLevelPolicy {
 export const PFD_LEVELS: Record<DrillLevel, PfdLevelPolicy> = {
   1: {
     kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], deal: 'clear', basic: true, modes: { rng: false, timebank: null },
-    text: 'open và BB gặp open ở 25–40bb, tay rõ ràng',
+    text: 'open và gặp open ở 25–40bb, tay rõ ràng',
   },
   2: {
-    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3betJam', 'vsLimp'], stacks: PFD_STACKS, deal: 0.6, modes: { rng: false, timebank: null },
-    text: 'mọi mức stack, thêm gặp 3-bet shove và open shove (chủ yếu ở 15bb), BB gặp SB limp, 60% tay khó',
+    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3betJam', 'vsCall', 'vsLimp'], stacks: PFD_STACKS, deal: 0.6, modes: { rng: false, timebank: null },
+    text: 'mọi mức stack, thêm gặp 3-bet shove và open shove (chủ yếu ở 15bb), BB gặp open và call hoặc SB limp, 60% tay khó',
   },
   3: {
-    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3bet', 'vs3betJam', 'vs4betJam', 'vsLimp', 'vsIso', 'vsLimpJam'], stacks: PFD_STACKS, deal: 0.8, modes: { rng: true, timebank: null },
-    text: 'thêm gặp 3-bet, 4-bet shove và SB limp gặp raise / shove, 80% tay khó, RNG',
+    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3bet', 'vs3betJam', 'vs4betJam', 'vsCall', 'coldJam', 'vsSqueeze', 'callVsSqueeze', 'vsSqueezeJam', 'callVsSqueezeJam', 'vsLimp', 'vsIso', 'vsLimpJam'], stacks: PFD_STACKS, deal: 0.8, modes: { rng: true, timebank: null },
+    text: 'thêm gặp 3-bet, squeeze, 4-bet shove và SB limp gặp raise / shove, 80% tay khó, RNG',
   },
   4: {
     kinds: PFD_KINDS.map(([k]) => k).filter((k) => k !== 'vs5bet'), stacks: PFD_STACKS, deal: 0.9, modes: { rng: true, timebank: PFD_LEVEL4_TIMEBANK_S },

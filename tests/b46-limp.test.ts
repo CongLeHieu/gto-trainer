@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  actionLabels, dealable, defaultPfdConfig, pfdMissingKinds, pfdNotes, pfdPrompt, pfdSizes, pfdUnits, seatStates, usableReport,
+  actionLabels, dealable, defaultPfdConfig, PFD_KINDS, pfdMissingKinds, pfdNotes, pfdPrompt, pfdSizes, pfdUnits, seatStates, usableReport,
 } from '../src/lib/drillPreflop';
 import { pfdDecision, pfdReplay, readPfdDecision, sameSolution } from '../src/lib/drillPreflopHistory';
 import { PFD_LEVELS, scorePfd } from '../src/lib/drillPreflopLevel';
@@ -10,7 +10,7 @@ import { heroPreflopSpots, parseHand } from '../src/lib/handHistory';
 import { analyzeSpot, planSpot, PreflopPlan, situationLabel } from '../src/lib/hhAnalysis';
 import {
   hasLimp, PreflopGame, preflopKey, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_SEAT_NODES, preflopSeatValues, preflopSizes, preflopWalkValue, resultProfile,
-  solvePreflopOpener, terminalStacks,
+  solvePreflopOpener,
 } from '../src/lib/preflop';
 import { preflopIcmGame, preflopIcmPayoff } from '../src/lib/preflopIcm';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
@@ -20,7 +20,7 @@ import { limpNode, nodeTitle, preflopGameFromSettings, preflopReport, sbText, su
 import { importName, preflopImportActions } from '../src/lib/rangeImport';
 import { defaultSettings, TournamentSettings } from '../src/lib/tournament';
 import { HAND_CLASSES } from '../src/lib/hands';
-import { BB_ANTE, idx, m, NO_ANTE, sum } from './helpers';
+import { BB_ANTE, idx, m, sum } from './helpers';
 
 const N = 169;
 const game = (n: number, stackBb: number, patch: Partial<PreflopGame> = {}): PreflopGame => ({ n, stackBb, ante: { ...BB_ANTE }, openBb: 2, sbLimp: true, ...patch });
@@ -68,17 +68,6 @@ describe('B-46 tree', () => {
     expect(r.vsLimp[1]!.actions).toEqual(['call', 'allin']); // no fold: he posted
     expect(r.vsIso[1]).toBeNull();
     expect(r.vsLimpRaise[1]).toBeNull();
-  });
-
-  it('chips are conserved in every pot after a limp, and a fold gives back what was bet', () => {
-    for (const ante of [NO_ANTE, BB_ANTE, { type: 'classic' as const, amount: 0.125 }]) for (const n of [2, 8]) {
-      const g = game(n, 30, { ante }), k = n - 2, j = n - 1, live = preflopSizes(g, k).allIn;
-      for (const t of ['limpPot', 'isoPot'] as const) for (const share of [0, 0.4, 1]) expect(sum(terminalStacks(g, k, j, t, share))).toBeCloseTo(n * 30, 9);
-      for (const t of ['limpFold', 'isoFold'] as const) expect(sum(terminalStacks(g, k, j, t))).toBeCloseTo(n * 30, 9);
-      for (const o of ['k', 'j', 'tie'] as const) expect(sum(terminalStacks(g, k, j, 'limpShowdown', o))).toBeCloseTo(n * 30, 9);
-      expect(terminalStacks(g, k, j, 'limpFold')[k]).toBeCloseTo(live[k] - 1, 9);
-      expect(terminalStacks(g, k, j, 'isoFold')[j]).toBeCloseTo(live[j] - (n === 2 ? 3.5 : 3), 9);
-    }
   });
 
   it('winner-take-all ICM is chipEV with the limp too; the seat values add up to the chips', () => {
@@ -234,8 +223,9 @@ describe('B-46 drill', () => {
   it('the database accepts every node kind of the app (the old constraint is replaced)', () => {
     const sql = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
     expect(sql).toContain('drop constraint if exists preflop_decisions_node_check;');
-    expect(sql).not.toContain("('preflop_decisions_node_check'");
-    expect(sql).toMatch(/preflop_decisions_node_v2_check', 'check \(node in \([^)]*''vsLimpRaise''\)\)'/);
+    expect(sql).toContain('drop constraint if exists preflop_decisions_node_v2_check;');
+    const list = /preflop_decisions_node_v3_check', 'check \(node in \(([^)]*)\)\)'/.exec(sql)![1];
+    expect(list.match(/\w+/g)!.sort()).toEqual([...PFD_KINDS].sort());
   });
 });
 

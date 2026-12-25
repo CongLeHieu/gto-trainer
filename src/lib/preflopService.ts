@@ -7,10 +7,10 @@
 // Pure apart from the injected fetch, so tests run it in Node with a mocked fetch reading public/preflop/.
 import type { TieEquityMatrix } from './chips';
 import { lazy, lru } from './lru';
-import { preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, resultProfile, solvePreflopOpener } from './preflop';
+import { mapCallNodes, preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, resultProfile, solvePreflopOpener } from './preflop';
 import { canonicalPreflop, decodeOpener, evaluateDecoded, fnv1a64, PF_GRID, preflopGridFileName, preflopGridRef, remapOpenerResult } from './preflopGrid';
 import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from './preflopGridId';
-import { openerRanges, PF_FACING_KINDS, preflopEquities, PreflopEquities } from './preflopStudy';
+import { openerRanges, PF_SEAT_KINDS, preflopEquities, PreflopEquities } from './preflopStudy';
 import type { MultiGame } from './pushfoldMulti';
 import type { PreflopIcmPayoff } from './preflopIcm';
 
@@ -51,7 +51,10 @@ interface Entry { res: PreflopOpenerResult; ms: number; equities: PreflopEquitie
 function remapEntry(e: Entry, n: number): Entry {
   const shift = e.res.n - n;
   if (!shift) return e;
-  const equities = Object.fromEntries(PF_FACING_KINDS.map((kind) => [kind, e.equities[kind].slice(shift)])) as PreflopEquities;
+  const equities = {
+    ...Object.fromEntries(PF_SEAT_KINDS.map((kind) => [kind, e.equities[kind].slice(shift)])),
+    calls: mapCallNodes(n, (key, c, i) => e.equities.calls[key][c + shift][i + shift]),
+  } as PreflopEquities;
   return { ...e, res: remapOpenerResult(e.res, n), equities };
 }
 

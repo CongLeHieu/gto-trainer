@@ -20,7 +20,7 @@ const isLimped = (pot: CalledPot) => pot === 'limpPot' || pot === 'isoPot';
 function normalize(c: typeof START): typeof START {
   const limped = isLimped(c.pot);
   const opener = limped ? c.n - 2 : Math.min(c.opener, c.n - 2);
-  const caller = c.pot === 'srp' || limped ? c.n - 1 : Math.min(Math.max(c.caller, opener + 1), c.n - 1);
+  const caller = limped ? c.n - 1 : Math.min(Math.max(c.caller, opener + 1), c.n - 1);
   return { ...c, opener, caller };
 }
 
@@ -92,8 +92,7 @@ export function PostflopFromPreflop({ onSpot }: { onSpot: (s: PreflopSpot) => vo
     <section className="panel" aria-labelledby="pfl-pre-title">
       <h2 id="pfl-pre-title" className="pfl-h2">Lấy range từ lời giải preflop</h2>
       <p className="muted small">
-        Chọn một pot rồi bấm Điền: range hai bên, pot và stack ở đầu flop lấy từ solver preflop của app (tính theo chip, mô hình rút gọn:
-        chỉ BB được call một raise). Số sau dấu hai chấm là tần suất so với tay hay gặp nhất trong range. Điền xong vẫn sửa tay được.
+        Chọn một pot rồi bấm Điền: range hai bên, pot và stack ở đầu flop lấy từ solver preflop của app (tính theo chip, mô hình rút gọn). Số sau dấu hai chấm là tần suất so với tay hay gặp nhất trong range. Điền xong vẫn sửa tay được.
       </p>
       <div className="field-row pfl-pre">
         {select('Số người', c.n, PF_GRID.tables.map((n) => [n, `${n} người`]), (v) => update({ n: +v }))}
@@ -102,7 +101,7 @@ export function PostflopFromPreflop({ onSpot }: { onSpot: (s: PreflopSpot) => vo
         {select('Cỡ open (SB: thêm 1 bb)', c.openBb, PF_GRID.opens.map((o) => [o, `${o} bb`]), (v) => update({ openBb: +v }))}
         {select('Người open', c.opener, isLimped(c.pot) ? seats(c.n - 2, c.n - 1) : seats(0, c.n - 1), (v) => update({ opener: +v }))}
         {select('Diễn biến', c.pot, CALLED_POTS, (v) => update({ pot: v as CalledPot }))}
-        {select('Đối thủ', c.caller, c.pot === 'srp' || isLimped(c.pot) ? seats(c.n - 1, c.n) : seats(c.opener + 1, c.n), (v) => update({ caller: +v }))}
+        {select('Đối thủ', c.caller, isLimped(c.pot) ? seats(c.n - 1, c.n) : seats(c.opener + 1, c.n), (v) => update({ caller: +v }))}
       </div>
       <div className="row">
         <button disabled={!chips} aria-busy={busy || undefined} onClick={() => { if (!busy) void fill(); }}>{busy ? 'Đang lấy…' : 'Điền'}</button>
