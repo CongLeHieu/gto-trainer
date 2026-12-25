@@ -19,4 +19,4 @@
 
 `/security-review` on the diff: no findings. The two messages are fixed strings rendered by React; no text from the URL is shown or stored.
 
-Full test run: 1824 of 1825 passed; `b60-satellite` (not touched here) hit its 5 s limit while the machine was loaded and passed when run alone. Smoke 186/186.
+Full test run: 1824 of 1825 passed; `b60-satellite` (not touched here) hit its 5 s limit, in CI too; the file took 3.6 to 8.7 s in earlier CI runs, so the test now has a 30 s limit like the other solver tests. Smoke 186/186.
