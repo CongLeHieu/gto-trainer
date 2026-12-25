@@ -18,7 +18,8 @@ const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv
     const ends = [], waits = [];
     let deepest = 0;
     for (let h = 0; h < HANDS; h++) {
-      const next = page.getByRole('button', { name: /^Ván tiếp/ });
+      // enabled only: the finished hand stays on screen, its button disabled, until the next one is dealt
+      const next = page.locator('.pb-do button.primary:enabled', { hasText: 'Ván tiếp' });
       const option = page.locator('.pb-do .pfd-act');
       let asked = 0;
       for (;;) {
