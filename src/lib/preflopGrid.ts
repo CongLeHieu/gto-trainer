@@ -6,7 +6,7 @@ import { positionLabels } from './chips';
 import type { TieEquityMatrix } from './chips';
 import { isInt, isNum, isObject } from './num';
 import {
-  evaluatePreflopProfile, PfAction, preflopGameErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, PREFLOP_SEAT_NODES, PreflopSeatNode,
+  evaluatePreflopProfile, hasLimp, PfAction, preflopGameErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, PREFLOP_SEAT_NODES, PreflopSeatNode,
   preflopSizes, PreflopUnreached, REALIZATION, RealizationModel,
 } from './preflop';
 import { PREFLOP_GRID_FINGERPRINT } from './preflopGridId';
@@ -14,9 +14,10 @@ import type { AnteType } from './tournament';
 
 /**
  * File format version (header `format`). 2: per-opener `checksum` (QA P3-1b R-5). 3: the batch 2 tree (B-44, §9): vs 3-bet
- * gains the 4-bet to size, and the vs4betRaise / vs5bet infosets follow vs4bet.
+ * gains the 4-bet to size, and the vs4betRaise / vs5bet infosets follow vs4bet. 4: the SB opener comes twice, raise-or-fold
+ * and with the limp (B-46, entry flag `limp`).
  */
-export const PREFLOP_GRID_FORMAT = 3;
+export const PREFLOP_GRID_FORMAT = 4;
 /** Strategy units per row: frequencies are stored in steps of 1/200 (0.5%). */
 export const PREFLOP_GRID_QUANT = 200;
 
@@ -81,9 +82,11 @@ export function preflopGridRef(g: PreflopGame, k: number): { file: string; kFile
 /**
  * The canonical sub-game of opener k (§8.1, perf F-7): with a BB ante or no ante (n ≥ 3) the 9-max game at opener
  * k + (9 − n) — the same seats behind, the same sub-game (exact in chipEV) — else the game itself. Its preflopKey is
- * the worker cache key, so a table-size change reuses solved sub-games. `shift`: seats to drop to serve it to g.
+ * the worker cache key, so a table-size change reuses solved sub-games. `shift`: seats to drop to serve it to g. The SB's
+ * limp option only exists in his own sub-game: it is dropped for the other openers.
  */
-export function canonicalPreflop(g: PreflopGame, k: number): { game: PreflopGame; k: number; shift: number } {
+export function canonicalPreflop(game: PreflopGame, k: number): { game: PreflopGame; k: number; shift: number } {
+  const g = game.sbLimp && !hasLimp(game, k) ? { ...game, sbLimp: undefined } : game;
   if (!isRing(g) || g.n === RING_N) return { game: g, k, shift: 0 };
   const shift = RING_N - g.n;
   return { game: { ...g, n: RING_N }, k: k + shift, shift };
@@ -105,6 +108,8 @@ export function remapOpenerResult<T extends PreflopOpenerResult>(res: T, n: numb
 export interface PreflopGridOpener {
   /** Opener in the solved game. */
   k: number;
+  /** The SB's sub-game with the limp (PreflopGame.sbLimp); absent: raise or fold. */
+  limp?: true;
   iterations: number;
   /** Of the unrounded solve (≤ the build target). */
   exploitability: number;
@@ -139,8 +144,10 @@ const ALL = Array.from({ length: 169 }, (_, h) => h);
  * (per action, 169 classes, 0..200; 0 on unstored rows), from which the later infosets' stored classes follow —
  * the builder (quantized solve) and the loader (decoded bytes) therefore agree without flags. Order: open; then per
  * responder j: vsJam, vsRaise, vs3bet (3-bet only), vsResponderJam, vs4bet (3-bet only), vs4betRaise and vs5bet (4-bet
- * to size only; format 3). Reach-sparse: vs3bet / vsResponderJam rows only for the classes the opener raises, vs4bet /
- * vs4betRaise rows only for the classes j 3-bets, vs5bet rows only for the classes the opener raises and 4-bets.
+ * to size only; format 3); last, with an SB limp, vsLimp, vsIso (iso-raise only), vsLimpJam and vsLimpRaise (iso-raise
+ * only). Reach-sparse: vs3bet / vsResponderJam rows only for the classes the opener raises, vs4bet /
+ * vs4betRaise rows only for the classes j 3-bets, vs5bet rows only for the classes the opener raises and 4-bets, vsIso /
+ * vsLimpJam rows only for the classes he limps, vsLimpRaise rows only for the classes the BB raises.
  * vsJam and vsRaise always store all 169 rows, even when the opener never jams / raises (deviation from §8.2, which
  * omitted them): their counterfactual values are weighted by the opener's reach, so with zero reach every action is
  * worth 0 and a best-response fill would pick fold — the opener's untaken jam then looks like a free steal (decoded
@@ -148,8 +155,9 @@ const ALL = Array.from({ length: 169 }, (_, h) => h);
  */
 export function walkGridOpener(g: PreflopGame, k: number, rows: (inf: GridInfoset, stored: number[]) => Uint8Array[]): void {
   const sz = preflopSizes(g, k);
-  const uo = rows({ key: 'open', j: k, actions: ['fold', 'raise', 'allin'] }, ALL);
-  const raised = ALL.filter((h) => uo[1][h] > 0);
+  const limp = hasLimp(g, k);
+  const uo = rows({ key: 'open', j: k, actions: limp ? ['fold', 'call', 'raise', 'allin'] : ['fold', 'raise', 'allin'] }, ALL);
+  const raised = ALL.filter((h) => uo[limp ? 2 : 1][h] > 0);
   for (let j = k + 1; j < g.n; j++) {
     const tb = sz.threeBet[j] !== null, fb = tb && sz.fourBet[j] !== null;
     const acts: PfAction[] = ['fold'];
@@ -170,6 +178,12 @@ export function walkGridOpener(g: PreflopGame, k: number, rows: (inf: GridInfose
       }
     }
   }
+  if (!limp) return;
+  const j = g.n - 1, limped = ALL.filter((h) => uo[1][h] > 0);
+  const ul = rows({ key: 'vsLimp', j, actions: sz.iso !== null ? ['call', 'raise', 'allin'] : ['call', 'allin'] }, ALL);
+  if (sz.iso !== null) rows({ key: 'vsIso', j, actions: ['fold', 'call', 'allin'] }, limped);
+  rows({ key: 'vsLimpJam', j, actions: ['fold', 'call'] }, limped);
+  if (sz.iso !== null) rows({ key: 'vsLimpRaise', j, actions: ['fold', 'call'] }, ALL.filter((x) => ul[1][x] > 0));
 }
 
 export interface DecodedOpener {
@@ -195,21 +209,21 @@ const fromBase64 = (s: string): Uint8Array => {
 };
 
 /**
- * Decodes opener `kFile` of a grid file. Throws (the loader then solves on demand, "stale") when the header is not
+ * Decodes opener `kFile` of a grid file (`limp`: the SB's sub-game with the limp). Throws (the loader then solves on demand, "stale") when the header is not
  * this build's (format, gridId = `fingerprint`, quant), the game or opener is invalid, `iterations` is not a
  * non-negative integer, the data does not match its checksum or does not have exactly the bytes of the layout rebuilt
  * from the game (walkGridOpener), or a row's stored units exceed 200.
  */
-export function decodeOpener(file: unknown, kFile: number, fingerprint: string = PREFLOP_GRID_FINGERPRINT): DecodedOpener {
+export function decodeOpener(file: unknown, kFile: number, fingerprint: string = PREFLOP_GRID_FINGERPRINT, limp = false): DecodedOpener {
   if (!isObject(file) || file.format !== PREFLOP_GRID_FORMAT) throw new Error('preflop grid: wrong format');
   const f = file as Partial<PreflopGridFile>;
   if (f.gridId !== fingerprint) throw new Error(`preflop grid: gridId ${String(f.gridId)} ≠ ${fingerprint}`);
   if (f.solver?.quant !== PREFLOP_GRID_QUANT || !isNum(f.solver.buildTarget)) throw new Error('preflop grid: wrong solver header');
   const gg = f.game;
   if (!gg || !gg.ante) throw new Error('preflop grid: no game');
-  const game: PreflopGame = { n: gg.n, stackBb: gg.stackBb, ante: { type: gg.ante.type, amount: gg.ante.amount }, openBb: gg.openBb };
+  const game: PreflopGame = { n: gg.n, stackBb: gg.stackBb, ante: { type: gg.ante.type, amount: gg.ante.amount }, openBb: gg.openBb, ...(limp ? { sbLimp: true } : {}) };
   if (preflopGameErrors(game).length || !Number.isInteger(kFile) || kFile < 0 || kFile > game.n - 2) throw new Error('preflop grid: invalid game');
-  const o = Array.isArray(f.openers) ? f.openers.find((x) => x?.k === kFile) : undefined;
+  const o = Array.isArray(f.openers) ? f.openers.find((x) => x?.k === kFile && (x.limp === true) === limp) : undefined;
   if (!o || typeof o.data !== 'string' || !isNum(o.iterations) || !isNum(o.exploitability) || !isNum(o.decodedExploitability)) {
     throw new Error(`preflop grid: no opener ${kFile}`);
   }

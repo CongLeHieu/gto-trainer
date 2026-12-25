@@ -1,0 +1,31 @@
+// B-46 poker-critic: hhAnalysis mapping of the limp spots on synthetic HeroPreflopSpot objects.
+import { planSpot } from '../../src/lib/hhAnalysis';
+import { positionLabels } from '../../src/lib/chips';
+const mk = (n: number, o: any) => {
+  const stacksBb = o.stacks ?? new Array(n).fill(o.S), h = o.hero;
+  const spot: any = { handId: 'x', position: positionLabels(n)[h], players: n, heroCards: [50, 41], stackBb: stacksBb[h], effStackBb: Math.min(stacksBb[h], Math.max(...stacksBb.filter((_: any, i: number) => i !== h && (i > h || i === o.limper || i === o.opener?.index)))), anteBb: 0.125, bbAnte: false, raisesBefore: o.opener ? 1 : 0, limpsBefore: o.limper !== undefined ? 1 : 0, toCallBb: 0, potBb: 2, action: o.action, toBb: o.to ?? null, allIn: o.allIn ?? false, stacksBb, heroIndex: h, opener: o.opener ?? null, limper: o.limper ?? null, callsBefore: 0 };
+  const hand: any = { bb: 100, ante: 12.5, bbAnte: false, buyIn: null, seats: [], actions: [{ type: 'sb' }] };
+  const p: any = planSpot(hand, spot);
+  console.log(o.t.padEnd(38), p.model ? `${p.model} ${p.situation} ${p.node.kind ?? p.node.action} act=${p.action} S=${p.game.stackBb ?? '-'} open=${p.game.openBb ?? '-'} limp=${p.game.sbLimp ?? '-'} | ${p.modelLabel} | ${p.notes.join(' / ')}` : `NONE ${p.reason}`);
+};
+mk(8, { t: 'SB limp 20bb', S: 20, hero: 6, action: 'call' });
+mk(8, { t: 'SB limp 12.5bb', S: 12.5, hero: 6, action: 'call' });
+mk(8, { t: 'SB fold 12.5bb', S: 12.5, hero: 6, action: 'fold' });
+mk(8, { t: 'SB fold 13bb', S: 13, hero: 6, action: 'fold' });
+mk(8, { t: 'SB raise 3.5 20bb', S: 20, hero: 6, action: 'raise', to: 3.5 });
+mk(8, { t: 'SB raise 2.5 20bb', S: 20, hero: 6, action: 'raise', to: 2.5 });
+mk(8, { t: 'BB check vs limp 20bb', S: 20, hero: 7, limper: 6, action: 'check' });
+mk(8, { t: 'BB raise 2 vs limp', S: 20, hero: 7, limper: 6, action: 'raise', to: 2 });
+mk(8, { t: 'BB raise 5 vs limp 13bb', S: 13, hero: 7, limper: 6, action: 'raise', to: 5 });
+mk(8, { t: 'BB raise 5.5 vs limp', S: 40, hero: 7, limper: 6, action: 'raise', to: 5.5 });
+mk(8, { t: 'BB check vs limp 12bb', S: 12, hero: 7, limper: 6, action: 'check' });
+mk(8, { t: 'BB 40bb shove vs 15bb SB limp', stacks: [50, 50, 50, 50, 50, 50, 15, 40], hero: 7, limper: 6, action: 'raise', to: 15, allIn: false });
+mk(8, { t: 'BTN limp, BB check', S: 20, hero: 7, limper: 5, action: 'check' });
+mk(2, { t: 'HU SB limp 20bb', S: 20, hero: 0, action: 'call' });
+mk(2, { t: 'HU SB limp 10bb', S: 10, hero: 0, action: 'call' });
+mk(2, { t: 'HU BB raise 3 vs limp', S: 25, hero: 1, limper: 0, action: 'raise', to: 3 });
+mk(2, { t: 'HU BB fold vs limp', S: 25, hero: 1, limper: 0, action: 'fold' });
+mk(4, { t: '4-handed SB limp', S: 25, hero: 2, action: 'call' });
+mk(8, { t: 'SB limped, faces BB raise 3', S: 25, hero: 6, limper: 6, opener: { index: 7, toBb: 3, allIn: false }, action: 'fold' });
+mk(8, { t: 'BB vs SB raise 3', S: 25, hero: 7, opener: { index: 6, toBb: 3, allIn: false }, action: 'call' });
+mk(8, { t: 'BB vs SB shove 14bb', S: 14, hero: 7, opener: { index: 6, toBb: 14, allIn: true }, action: 'call' });

@@ -17,11 +17,11 @@ import { preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop
 import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmFullChain, preflopIcmGame } from '../lib/preflopIcm';
 import {
-  actionLabel, FACING_WHAT, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText,
+  actionLabel, FACING_WHAT, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText,
   noFlatLaterText,
   nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_LATER_NODE_LABELS, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS,
-  PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SB_LIMP_NOTICE, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
-  preflopNode, preflopReport, PreflopReport, rareText, requestedHero, responderOf, settingsHeroPosition, shownEv, summaryText, villainOf,
+  PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_LIMP_NODE_LABELS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
+  preflopNode, preflopReport, PreflopReport, rareText, requestedHero, responderOf, sbText, settingsHeroPosition, shownEv, summaryText, villainOf,
 } from '../lib/preflopStudy';
 import { positionLabels } from '../lib/chips';
 import { HAND_FILTERS, HandFilter, matchesFilter } from '../lib/study';
@@ -143,7 +143,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         <h2>Study — Preflop 15–60bb</h2>
         <SettingsLine settings={settings} />
         <Notices settings={settings} icm={!!icm} icmOff={icmOff !== null} />
-        <Controls n={n} node={node} choice={choice} onGrid={onGrid} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
+        <Controls n={n} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
         <ModelChoice model={model} off={icmOff} fullChain={preflopIcmFullChain(n, node.opener)} />
         {!onGrid && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
         {node.kind === 'vsRaise' && node.hero !== n - 1 && (
@@ -190,6 +190,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>Các nhánh all-in tính chính xác (equity all-in 169×169, hoà chia pot, card removal giữa người open và người theo).</li>
           <li>Mô hình một người theo: người đầu tiên vào pot (3-bet / all-in, hoặc BB call) kết thúc lượt, người sau fold. Chỉ BB được call (flat) open raise. Các vị trí khác chỉ fold / 3-bet / all-in, nên những tay lẽ ra flat (đôi nhỏ, đồng chất nối, broadway đồng chất) bị dồn sang all-in hoặc 3-bet: range all-in / 3-bet của các vị trí trước BB rộng hơn thực tế, nhất là ở 25–60bb. Các tình huống sau 3-bet (Gặp 3-bet, Gặp 4-bet, Gặp 5-bet shove…) với người 3-bet không phải BB thừa hưởng sai lệch này: bluff 4-bet bằng đôi nhỏ, all-in quá rộng. Không có squeeze, overcall hay pot nhiều người.</li>
           <li>Ở 20–25bb người open gặp reshove quá thường xuyên vì chỉ một người được theo (BTN 25bb: ≈ 42% số lần open, so với ≈ 25–32% trong các bảng tham khảo). Ngoài ra mô hình hiện thực hoá equity chưa tính khả năng chơi sau flop của tay đồng chất nối, nên ở mọi stack (kể cả 40–60bb) 87s–54s bị fold trong khi Kx / Qx khác chất yếu được open — ngược với các bảng tham khảo. Sẽ sửa ở B-49 (và B-44 / B-47).</li>
+          <li>SB limp (khi Thiết lập giải để SB “Limp hoặc raise”): SB vào pot với 1bb, BB được check, raise lên một cỡ (3bb; tay đôi 3.5bb) hoặc all-in; gặp raise, SB có fold / call / all-in (không có limp-raise nhỏ). Pot limp cũng ước lượng sau flop như trên, nên tỉ lệ limp / raise của SB và check / raise của BB ở những tay ngang nhau (thường chênh &lt; 0.05bb, kể cả tay rác như 72o ở BB) chỉ là một trong nhiều cách chơi gần bằng EV. Ở 15–30bb (tay đôi: tới 50bb) mô hình cho SB, và BB sau limp, all-in nhiều tay đồng chất nối và đôi nhỏ mà thực tế thường limp, check hoặc raise nhỏ: chúng chơi tốt sau flop hơn mức ước lượng ở đây.</li>
           <li>Sau 3-bet, người open có fold / call / 4-bet nhỏ (2.2× 3-bet khi có vị trí, 2.5× khi không; chỉ khi ≤ 40% stack, thường từ ≈ 40–50bb) / all-in; sau 4-bet nhỏ, người 3-bet có fold / call / all-in (5-bet). Ở stack nông hơn 4-bet luôn là all-in.</li>
           <li>Pot 3-bet / 4-bet được call khi SPR thấp thường đi hết stack sau flop: một phần pot được tính như all-in (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0%), phần còn lại theo hiện thực hoá ở trên. Pot chỉ có một raise (open rồi call) không áp dụng phần này trong chipEV. Đây cũng là giả định của chúng tôi.</li>
           <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như Study push/fold). Stack mọi người ở bàn bằng nhau (= stack đang xem); các bàn khác theo stack trung bình của Thiết lập giải. Người open đang xem và những người phản ứng với họ tính theo ICM. Khi sau người open còn tối đa 2 vị trí open (CO, BTN, SB), các vị trí đó cũng được giải theo ICM; với các vị trí sớm hơn, các vị trí open sau giữ chiến lược chipEV (quá rộng so với ICM), nên giá trị fold của người open hơi cao và range open ICM hơi chặt hơn thực tế (≤ 1 điểm % ở bubble, tới ~4 điểm % ở bàn cuối ≤ 20bb). Giá trị fold của người phản ứng bỏ qua việc bài của họ chặn range của người phía sau (xấp xỉ như phần reach). Chưa tính bounty. Solver postflop thật: Giai đoạn 4.</li>
@@ -207,7 +208,7 @@ function SettingsLine({ settings }: { settings: TournamentSettings }) {
   const o = settings.open.openBb;
   return (
     <p className="small pf-settings">
-      {tableLabel(n)} · {anteLabel(settings.ante)} · open {fmtBb(o)}bb{n >= 3 ? ` · SB open ${fmtBb(o + 1)}bb (chỉ raise)` : ' (SB/BTN)'}{' '}
+      {tableLabel(n)} · {anteLabel(settings.ante)} · open {fmtBb(o)}bb · {sbText(settings)}{' '}
       <button className="link small" onClick={() => openSettings()}>Thiết lập giải</button>
     </p>
   );
@@ -223,7 +224,6 @@ function Notices({ settings, icm, icmOff }: { settings: TournamentSettings; icm:
   return (
     <>
       {parts.length > 0 && <p className="warn small pf-notice">Thiết lập giải — {parts.join(' ')}</p>}
-      {settings.open.sb === 'limpRaise' && settings.tableSize >= 3 && <p className="muted small pf-notice">{PF_SB_LIMP_NOTICE}</p>}
     </>
   );
 }
@@ -274,8 +274,8 @@ const pickGridStack = (value: string) => {
 /** Villain select label: the villain's role at the node (QA B-44a U-7). */
 const villainSelectLabel = (kind: PreflopNode['kind']) => (isAfterRaise(kind) ? `Người ${FACING_WHAT[kind as PreflopFacingKind]}` : 'Người open');
 
-function Controls({ n, node, choice, onGrid, note, missing }: {
-  n: number; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; note: string | null; missing: MissingNode | null;
+function Controls({ n, node, choice, onGrid, limp, note, missing }: {
+  n: number; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; limp: boolean; note: string | null; missing: MissingNode | null;
 }) {
   const labels = positionLabels(n);
   const [other, setOther] = useState('');
@@ -285,7 +285,7 @@ function Controls({ n, node, choice, onGrid, note, missing }: {
   const snap = nearestGridStack(choice.stackBb);
   const openerHero = isOpenerHero(node.kind);
   const villainLabel = villainSelectLabel(node.kind);
-  const heroes = openerHero ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
+  const heroes = isLimpKind(node.kind) ? [[labels[node.hero], node.hero] as const] : openerHero ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
   return (
     <>
       <div className="row">
@@ -313,7 +313,8 @@ function Controls({ n, node, choice, onGrid, note, missing }: {
         )}
       </div>
       <div className="row pf-nodes" role="radiogroup" aria-label="Tình huống">
-        {[...PF_NODE_LABELS, ...PF_LATER_NODE_LABELS].map(([k, l]) => (
+        {/* The limp nodes only where the SB may limp (or one is still chosen after the settings changed). */}
+        {[...PF_NODE_LABELS, ...PF_LATER_NODE_LABELS, ...(limp || isLimpKind(node.kind) ? PF_LIMP_NODE_LABELS : [])].map(([k, l]) => (
           <label key={k}><input type="radio" name="pfs-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>
         ))}
       </div>
@@ -332,14 +333,14 @@ function Controls({ n, node, choice, onGrid, note, missing }: {
           </select>
         </label>
         {note && <span className="muted small pf-hero-note">{note}</span>}
-        {openerHero && node.kind !== 'rfi' && (
+        {openerHero && node.kind !== 'rfi' && !isLimpKind(node.kind) && (
           <label>{villainLabel}{' '}
             <select aria-label={villainLabel} value={n - 1 - responderOf(node)} onChange={(e) => update({ villainFromBb: +e.target.value })}>
               {labels.map((l, p) => [l, p] as const).slice(node.hero + 1).map(([l, p]) => <option key={l} value={n - 1 - p}>{l}</option>)}
             </select>
           </label>
         )}
-        {!openerHero && (
+        {!openerHero && !isLimpKind(node.kind) && (
           <label>{villainLabel}{' '}
             <select aria-label={villainLabel} value={n - 1 - node.opener} onChange={(e) => update({ openerFromBb: +e.target.value })}>
               {labels.slice(0, node.hero).map((l, p) => <option key={l} value={n - 1 - p}>{l}</option>)}
@@ -446,7 +447,7 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
   const eq = r.equityVsOpener?.[h];
   const away = unreached(r, h);
   // All-in nodes are settled at showdown: no realization caveat there (QA B-44a U-8).
-  const jamNode = r.node.kind === 'vsJam' || r.node.kind === 'vs3betJam' || r.node.kind === 'vs4betJam' || r.node.kind === 'vs5bet';
+  const jamNode = isCallVsJam(r.node.kind);
   return (
     <div className="pf-detail" aria-live="polite">
       {away && (
@@ -462,7 +463,7 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
               <th>{hand.label} · {hand.combos.length} combo</th>
               <th className="numc">{chipFreq ? 'Tần suất ICM' : 'Tần suất'}</th>
               {chipFreq && <th className="numc">Tần suất chipEV</th>}
-              <th className="numc">{chipFreq ? 'EV ICM' : 'EV'}<br /><span className="muted small">({chipFreq ? 'bb tương đương, ' : ''}so với fold)</span></th>
+              <th className="numc">{chipFreq ? 'EV ICM' : 'EV'}<br /><span className="muted small">({chipFreq ? 'bb tương đương, ' : ''}so với {r.base})</span></th>
               <th />
             </tr>
           </thead>

@@ -1,4 +1,4 @@
-// Builds the shipped preflop grid (docs/PREFLOP.md §8.3): public/preflop/<contentId>/pf-*.json (189 files, 945 opener
+// Builds the shipped preflop grid (docs/PREFLOP.md §8.3): public/preflop/<contentId>/pf-*.json (189 files, 1,134 opener
 // sub-games) and src/lib/preflopGridId.ts. Deterministic: the same code gives byte-identical files.
 //
 // Usage (repo root):

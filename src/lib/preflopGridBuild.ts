@@ -29,7 +29,7 @@ export { fnv1a64 };
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
 /**
- * Solver fingerprint (§8.3): four probe sub-games at a FIXED iteration count (no target), hashed over every node's
+ * Solver fingerprint (§8.3): probe sub-games at a FIXED iteration count (no target), hashed over every node's
  * frequencies and EVs rounded to 1e-6 (robust to last-bit float noise):
  * - 6-max classic 0.125 open 2.2 30bb CO (n-dependent dead money, 3-bets, SRP and 3-bet-pot share tables, 4-bet jams);
  * - HU BB ante open 2 25bb;
@@ -44,6 +44,9 @@ export function preflopFingerprint(m: TieEquityMatrix): string {
     [{ n: 6, stackBb: 60, ante: { type: 'none', amount: 0 }, openBb: 2.5 }, 1],
     // A short-stack SRP (SPR ≈ 2.2): the probes above never reached a single-raised pot below SPR 3 (QA B-44a P-1).
     [{ n: 8, stackBb: 15, ante: { type: 'bb', amount: 1 }, openBb: 2 }, 0],
+    // The SB's limp (B-46), in and out of position.
+    [{ n: 9, stackBb: 25, ante: { type: 'bb', amount: 1 }, openBb: 2, sbLimp: true }, 7],
+    [{ n: 2, stackBb: 40, ante: { type: 'classic', amount: 0.125 }, openBb: 2, sbLimp: true }, 0],
   ];
   const parts: string[] = [];
   const q = (a: ArrayLike<number>) => Array.from(a, (x) => String(Math.round(x * 1e6))).join(',');
@@ -131,9 +134,10 @@ export function gridFileSpecs(): GridFileSpec[] {
   return out;
 }
 
-/** Relative build cost of a file (LPT scheduling): Σ over openers of (responders + 1) × stack factor. */
+/** Relative build cost of a file (LPT scheduling): Σ over openers of (responders + 1), plus LIMP_COST for the SB's limp sub-game, × stack factor. */
+const LIMP_COST = 6;
 export const gridFileCost = (s: GridFileSpec): number =>
-  s.openers.reduce((a, k) => a + (s.game.n - k), 0) * (1 + s.game.stackBb / 30);
+  s.openers.reduce((a, k) => a + (s.game.n - k), LIMP_COST) * (1 + s.game.stackBb / 30);
 
 export interface OpenerBuildStats { file: string; k: number; iterations: number; exploitability: number; decodedExploitability: number; target: number; ms: number }
 
@@ -148,18 +152,21 @@ const header = (g: PreflopGame, gridId: string, fingerprint: string, openers: Pr
 /**
  * Builds one grid file (deterministic JSON string, no timestamps). Each opener is solved to the build target; the
  * builder decodes its own output with the runtime loader and, when the decoded profile is above PREFLOP_TARGET,
- * re-solves at half the target (down to PREFLOP_BUILD_MIN_TARGET). A capped solve or a still-failing opener throws.
+ * re-solves at half the target (down to PREFLOP_BUILD_MIN_TARGET). A capped solve or a still-failing opener throws. The SB
+ * is the last opener and comes twice: raise or fold, then with the limp.
  */
 export function buildGridFile(m: TieEquityMatrix, spec: GridFileSpec, gridId: string, fingerprint: string, onOpener?: (s: OpenerBuildStats) => void): string {
   const openers: PreflopGridOpener[] = [];
-  for (const k of spec.openers) {
+  const jobs = [...spec.openers.map((k) => ({ k, limp: false })), { k: spec.game.n - 2, limp: true }];
+  for (const { k, limp } of jobs) {
+    const game: PreflopGame = limp ? { ...spec.game, sbLimp: true } : spec.game;
     const t0 = performance.now();
     for (let target = PREFLOP_BUILD_TARGET; ; target /= 2) {
-      const res = solvePreflopOpener(m, spec.game, k, { target, maxIterations: PREFLOP_BUILD_CAP });
+      const res = solvePreflopOpener(m, game, k, { target, maxIterations: PREFLOP_BUILD_CAP });
       if (!res.converged) throw new Error(`${spec.name} k=${k}: hit the cap (${res.iterations} iterations, exploitability ${res.exploitability})`);
-      const data = encodeOpener(spec.game, res);
-      const entry: PreflopGridOpener = { k, iterations: res.iterations, exploitability: r6(res.exploitability), decodedExploitability: 0, checksum: fnv1a64(data), data };
-      const dec = evaluateDecoded(m, decodeOpener(header(spec.game, gridId, fingerprint, [entry]), k, gridId));
+      const data = encodeOpener(game, res);
+      const entry: PreflopGridOpener = { k, ...(limp ? { limp: true as const } : {}), iterations: res.iterations, exploitability: r6(res.exploitability), decodedExploitability: 0, checksum: fnv1a64(data), data };
+      const dec = evaluateDecoded(m, decodeOpener(header(spec.game, gridId, fingerprint, [entry]), k, gridId, limp));
       if (dec.exploitability <= PREFLOP_TARGET) {
         entry.decodedExploitability = r6(dec.exploitability);
         openers.push(entry);
@@ -198,11 +205,12 @@ export function servedOpeners(files: Map<string, unknown>, fingerprint: string):
     const ref = preflopGridRef(g, k);
     if (!ref) throw new Error(`servedOpeners: ${preflopGridFileName(g)} k=${k} is off the grid`);
     const { file: name, kFile } = ref;
-    const key = `${name}|${kFile}|${g.n}`;
+    const c = canonicalPreflop(g, k), limp = c.game.sbLimp === true;
+    const key = `${name}|${kFile}|${g.n}|${limp}`;
     let o = memo.get(key);
     if (!o) {
-      const d = decodeOpener(files.get(name), kFile, fingerprint);
-      const { shift } = canonicalPreflop(g, k);
+      const d = decodeOpener(files.get(name), kFile, fingerprint, limp);
+      const { shift } = c;
       o = { open: d.profile.open, vsRaise: d.profile.vsRaise.slice(shift), vsRaiseActions: d.actions.vsRaise.slice(shift) };
       memo.set(key, o);
     }
@@ -263,6 +271,14 @@ export function gridBandFailures(files: Map<string, unknown>, fingerprint: strin
         if (jam > cap) fails.push(`60bb: ${name} reshove ${f1(jam)}% > ${cap}%`);
       }
     }
+    // The SB with a limp (B-46): plays more hands than raise-or-fold and limps a good part of them; AA / KK never fold.
+    for (const n of [8, 2]) {
+      const raiseOnly = served({ ...g, n }, n - 2), limp = served({ ...g, n, sbLimp: true }, n - 2);
+      const who = `${S}bb ${n === 2 ? 'HU' : 'SB'} with a limp`, share = pctOfRows(limp.open[1]);
+      if (rfi(limp) < rfi(raiseOnly)) fails.push(`${who}: plays ${f1(rfi(limp))}% < ${f1(rfi(raiseOnly))}% without`);
+      if (share < 30 || share > 75) fails.push(`${who}: limps ${f1(share)}%, outside [30, 75]`);
+      for (const l of ['AA', 'KK']) if (100 * limp.open[0][idx(l)] > 1) fails.push(`${who}: folds ${l}`);
+    }
   }
   return fails;
 }
@@ -297,6 +313,8 @@ export function gridDashboard(files: Map<string, unknown>, fingerprint: string):
             const d = defence(os[n - 3], n - 2);
             lines.push(`${''.padEnd(18)} SB vs BTN 3-bet ${f1(d.threeBet)} + jam ${f1(d.jam)}`);
           }
+          const l = served({ ...g, sbLimp: true }, n - 2);
+          lines.push(`${''.padEnd(18)} SB with limp ${f1(rfi(l))} (limp ${f1(pctOfRows(l.open[1]))} / raise ${f1(pctOfRows(l.open[2]))} / jam ${f1(pctOfRows(l.open[3]))})`);
         }
       }
     }

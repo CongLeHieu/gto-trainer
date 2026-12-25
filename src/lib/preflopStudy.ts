@@ -18,21 +18,32 @@ const COMBOS = HAND_CLASSES.map((h) => h.combos.length);
  * Study node kinds. First decisions: 'rfi' (the opener), 'vsRaise' / 'vsJam' (a responder facing the open). Batch 2
  * (B-44, §9.3): the opener facing the responder's 3-bet ('vs3bet'), his jam over the raise ('vs3betJam') or his 5-bet
  * jam over the opener's 4-bet ('vs5bet'); the 3-bettor facing the opener's 4-bet to size ('vs4bet') or 4-bet jam
- * ('vs4betJam').
+ * ('vs4betJam'). SB limp (B-46, §10; settings `open.sb` = 'limpRaise'; always SB vs BB): the BB behind the limp ('vsLimp'),
+ * the limper facing the BB's raise ('vsIso') or all-in ('vsLimpJam'), the BB facing the limper's all-in over his raise
+ * ('vsLimpRaise').
  */
-export type PreflopNodeKind = 'rfi' | 'vsRaise' | 'vsJam' | 'vs3bet' | 'vs3betJam' | 'vs4bet' | 'vs4betJam' | 'vs5bet';
+export type PreflopNodeKind = 'rfi' | 'vsRaise' | 'vsJam' | 'vs3bet' | 'vs3betJam' | 'vs4bet' | 'vs4betJam' | 'vs5bet' | PreflopLimpKind;
+export type PreflopLimpKind = 'vsLimp' | 'vsIso' | 'vsLimpJam' | 'vsLimpRaise';
 export type PreflopFacingKind = Exclude<PreflopNodeKind, 'rfi'>;
-export const PF_FACING_KINDS: readonly PreflopFacingKind[] = ['vsRaise', 'vsJam', 'vs3bet', 'vs3betJam', 'vs4bet', 'vs4betJam', 'vs5bet'];
+export const PF_LIMP_KINDS: readonly PreflopLimpKind[] = ['vsLimp', 'vsIso', 'vsLimpJam', 'vsLimpRaise'];
+export const PF_FACING_KINDS: readonly PreflopFacingKind[] = ['vsRaise', 'vsJam', 'vs3bet', 'vs3betJam', 'vs4bet', 'vs4betJam', 'vs5bet', ...PF_LIMP_KINDS];
+/** A node after the SB's limp. */
+export const isLimpKind = (kind: PreflopNodeKind): kind is PreflopLimpKind => (PF_LIMP_KINDS as readonly PreflopNodeKind[]).includes(kind);
 
 /** The result field of each facing kind (seat-indexed by the responder). */
 export const PF_KIND_NODE: Record<PreflopFacingKind, PreflopSeatNode> = {
   vsRaise: 'vsRaise', vsJam: 'vsJam', vs3bet: 'vs3bet', vs3betJam: 'vsResponderJam', vs4bet: 'vs4betRaise', vs4betJam: 'vs4bet', vs5bet: 'vs5bet',
+  vsLimp: 'vsLimp', vsIso: 'vsIso', vsLimpJam: 'vsLimpJam', vsLimpRaise: 'vsLimpRaise',
 };
 
 /** Kinds whose hero is the opener (he picks the responder he faces); the others' hero is a responder (he picks the opener). */
-export const isOpenerHero = (kind: PreflopNodeKind): boolean => kind === 'rfi' || kind === 'vs3bet' || kind === 'vs3betJam' || kind === 'vs5bet';
-/** A node after a 3-bet (batch 2): neither the first decision (RFI) nor facing the open. */
-export const isAfterRaise = (kind: PreflopNodeKind): boolean => kind !== 'rfi' && kind !== 'vsRaise' && kind !== 'vsJam';
+export const isOpenerHero = (kind: PreflopNodeKind): boolean => kind === 'rfi' || kind === 'vs3bet' || kind === 'vs3betJam' || kind === 'vs5bet'
+  || kind === 'vsIso' || kind === 'vsLimpJam';
+/** A later node: neither the first decision (RFI) nor facing the open (raise, all-in or the SB's limp). */
+export const isAfterRaise = (kind: PreflopNodeKind): boolean => kind !== 'rfi' && kind !== 'vsRaise' && kind !== 'vsJam' && kind !== 'vsLimp';
+/** A node settled by an all-in: call or fold, no play after the flop. */
+export const isCallVsJam = (kind: PreflopNodeKind): boolean => kind === 'vsJam' || kind === 'vs3betJam' || kind === 'vs4betJam' || kind === 'vs5bet'
+  || kind === 'vsLimpJam' || kind === 'vsLimpRaise';
 
 /**
  * What the user picked. Positions are counted from the BB (0 = BB, 1 = SB, 2 = BTN …) so they survive table changes;
@@ -60,8 +71,10 @@ export const PF_LATER_NODE_LABELS: readonly (readonly [PreflopNodeKind, string])
   ['vs3bet', 'Gặp 3-bet'], ['vs3betJam', 'Gặp 3-bet shove'], ['vs4bet', 'Gặp 4-bet'], ['vs4betJam', 'Gặp 4-bet shove'], ['vs5bet', 'Gặp 5-bet shove'],
 ];
 
-/** The model has no SB limp yet: shown by Preflop Study and the Ranges import when the settings let the SB limp (QA B-81 P-2). */
-export const PF_SB_LIMP_NOTICE = 'SB chỉ raise trong đợt này (limp sẽ có sau).';
+/** The nodes after the SB's limp (B-46), offered when the settings let the SB limp. */
+export const PF_LIMP_NODE_LABELS: readonly (readonly [PreflopLimpKind, string])[] = [
+  ['vsLimp', 'BB gặp SB limp'], ['vsIso', 'SB limp, gặp raise'], ['vsLimpJam', 'SB limp, gặp shove'], ['vsLimpRaise', 'BB raise limp, gặp shove'],
+];
 
 /** Uniform-stack range of the UI (the solver accepts 10–100). */
 export const PF_MIN_STACK = 15;
@@ -83,9 +96,15 @@ export const PF_NARROW_RANGE = 0.03;
  */
 export const PF_NARROW_LATER = 0.01;
 
-/** The solver game of the settings: table size, antes and open size; every seat holds `stackBb`. */
+/** The solver game of the settings: table size, antes, open size and whether the SB may limp; every seat holds `stackBb`. */
 export function preflopGameFromSettings(s: TournamentSettings, stackBb: number): PreflopGame {
-  return { n: s.tableSize, stackBb, ante: { ...s.ante }, openBb: s.open.openBb };
+  return { n: s.tableSize, stackBb, ante: { ...s.ante }, openBb: s.open.openBb, ...(s.open.sb === 'limpRaise' ? { sbLimp: true } : {}) };
+}
+
+/** The SB's options in the settings line: "SB limp hoặc raise 3bb" / "SB chỉ raise 3bb"; heads-up the SB is the button. */
+export function sbText(s: Pick<TournamentSettings, 'tableSize' | 'open'>): string {
+  const size = s.tableSize >= 3 ? s.open.openBb + 1 : s.open.openBb;
+  return `${s.tableSize >= 3 ? 'SB' : 'SB/BTN'} ${s.open.sb === 'limpRaise' ? 'limp hoặc raise' : 'chỉ raise'} ${fmtBb(size)}bb`;
 }
 
 /** Position (action order) of the settings' hero seat at a table of n with the settings' button, else the BTN. */
@@ -121,6 +140,7 @@ export const requestedHero = (n: number, c: Pick<PreflopChoice, 'heroFromBb'>, h
  * the rare "UTG+1 vs UTG".
  */
 export function preflopNode(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFromBb' | 'openerFromBb' | 'villainFromBb'>, heroDefault: number): PreflopNode {
+  if (isLimpKind(c.kind)) return limpNode(n, c.kind);
   const raw = requestedHero(n, c, heroDefault);
   if (isOpenerHero(c.kind)) {
     const { hero } = nodePositions(n, true, raw, null);
@@ -133,12 +153,16 @@ export function preflopNode(n: number, c: Pick<PreflopChoice, 'kind' | 'heroFrom
   return { kind: c.kind, ...nodePositions(n, false, hero, c.openerFromBb, (h) => defaultOpenerOf(n, c.kind, h)) };
 }
 
+/** The only node of a limp kind: the SB (heads-up: the button) limped and the BB is behind him. */
+export const limpNode = (n: number, kind: PreflopLimpKind): PreflopNode =>
+  (isOpenerHero(kind) ? { kind, hero: n - 2, opener: n - 2, responder: n - 1 } : { kind, hero: n - 1, opener: n - 2 });
+
 /**
  * The note next to "Vị trí hero" when the node shows another hero (`shown`, the node's) than the one `asked`
  * (requestedHero): facing an open "UTG không gặp open → BB", on RFI "BB không open → SB" (FIX-1 T-7); else null.
  */
 export function heroNote(n: number, kind: PreflopNodeKind, asked: number, shown: number): string | null {
-  if (shown === asked) return null;
+  if (shown === asked || isLimpKind(kind)) return null;
   const labels = positionLabels(n);
   return `${labels[asked]} ${isOpenerHero(kind) ? 'không open' : 'không gặp open'} → ${labels[shown]}`;
 }
@@ -172,14 +196,16 @@ const times = (a: ArrayLike<number>, b: ArrayLike<number> | null): number[] => A
 
 /**
  * The hero's own reach of a node per class (the probability of his own earlier actions; null = 1, a first decision):
- * the opener's raise (× his 4-bet for vs 5-bet), the responder's 3-bet.
+ * the opener's raise (× his 4-bet for vs 5-bet) or limp, the responder's 3-bet or raise over the limp.
  */
 export function heroReach(res: PreflopOpenerResult, node: PreflopNode): number[] | null {
   const j = responderOf(node);
   const raise = actionFreq(res.open, 'raise');
   const threeBet = actionFreq(res.vsRaise[j] ?? null, 'raise');
   switch (node.kind) {
-    case 'rfi': case 'vsRaise': case 'vsJam': return null;
+    case 'rfi': case 'vsRaise': case 'vsJam': case 'vsLimp': return null;
+    case 'vsIso': case 'vsLimpJam': return Array.from(actionFreq(res.open, 'call') ?? new Float64Array(N));
+    case 'vsLimpRaise': return Array.from(actionFreq(res.vsLimp[j] ?? null, 'raise') ?? new Float64Array(N));
     case 'vs3bet': case 'vs3betJam': return raise ? Array.from(raise) : null;
     case 'vs5bet': return raise ? times(raise, actionFreq(res.vs3bet[j] ?? null, 'raise')) : null;
     case 'vs4bet': case 'vs4betJam': return threeBet ? Array.from(threeBet) : null;
@@ -196,8 +222,10 @@ export interface PreflopReport {
   sizes: number[];
   /** Per action, 169: frequency rounded to 3 decimals (each row sums to 1). */
   freq: number[][];
-  /** Per action, 169: EV − EV(fold) in bb (fold = 0). */
+  /** Per action, 169: EV minus the EV of the base action (`base`) in bb. */
   evVsFold: number[][];
+  /** The action the EVs are relative to: fold, or the check where the hero cannot fold (BB behind a limp). */
+  base: 'fold' | 'check';
   /** Per class: index (in `actions`) of the action with the highest EV. */
   best: number[];
   /**
@@ -275,6 +303,7 @@ const equityVs = (m: TieEquityMatrix, range: ArrayLike<number>): number[] => {
 export function villainRanges(
   m: TieEquityMatrix, res: PreflopOpenerResult, kind: PreflopFacingKind, reachRaise?: (number[] | null)[],
 ): (number[] | null)[] {
+  if (kind === 'vsLimp') return res.vsLimp.map((s) => (s ? Array.from(actionFreq(res.open, 'call')!) : null)); // nobody between the SB and the BB
   if (kind === 'vsRaise' || kind === 'vsJam') return openerRanges(m, res, kind).map((r, j) => (r && res[kind][j] ? r : null));
   const reach = kind === 'vs4bet' || kind === 'vs4betJam' ? (reachRaise ?? openerRanges(m, res, 'vsRaise')) : null;
   return Array.from({ length: res.n }, (_, j) => (j > res.k && res[PF_KIND_NODE[kind]][j] ? laterRange(res, kind, j, reach?.[j] ?? null) : null));
@@ -284,12 +313,14 @@ export function villainRanges(
  * The villain's range at a node after a raise, for responder j: j's 3-bet / jam / 3-bet × 5-bet jam frequency, or the
  * opener's range `reach` (his raise reaching j; default: his raise frequency alone) × his 4-bet / 4-bet jam.
  */
-function laterRange(res: PreflopOpenerResult, kind: Exclude<PreflopFacingKind, 'vsRaise' | 'vsJam'>, j: number, reach: ArrayLike<number> | null): number[] {
+function laterRange(res: PreflopOpenerResult, kind: Exclude<PreflopFacingKind, 'vsRaise' | 'vsJam' | 'vsLimp'>, j: number, reach: ArrayLike<number> | null): number[] {
   const vr = res.vsRaise[j] ?? null, none = new Float64Array(N);
   switch (kind) {
     case 'vs3bet': return Array.from(actionFreq(vr, 'raise') ?? none);
     case 'vs3betJam': return Array.from(actionFreq(vr, 'allin') ?? none);
     case 'vs5bet': return times(actionFreq(vr, 'raise') ?? none, actionFreq(res.vs4betRaise[j] ?? null, 'allin'));
+    case 'vsIso': case 'vsLimpJam': return Array.from(actionFreq(res.vsLimp[j] ?? null, kind === 'vsIso' ? 'raise' : 'allin') ?? none);
+    case 'vsLimpRaise': return times(actionFreq(res.open, 'call') ?? none, actionFreq(res.vsIso[j] ?? null, 'allin'));
     default: // vs4bet / vs4betJam
       return times(reach ?? actionFreq(res.open, 'raise') ?? none, actionFreq(res.vs3bet[j] ?? null, kind === 'vs4bet' ? 'raise' : 'allin'));
   }
@@ -319,7 +350,8 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     for (let a = 0; a < nA; a++) freq[a][h] = row[a];
   }
   const fold = sol.actions.indexOf('fold');
-  const evVsFold = sol.ev.map((e) => Array.from(e, (v, h) => v - sol.ev[fold][h]));
+  const zero = sol.ev[fold >= 0 ? fold : sol.actions.indexOf('call')];
+  const evVsFold = sol.ev.map((e) => Array.from(e, (v, h) => v - zero[h]));
   const best = Array.from({ length: N }, (_, h) => {
     let b = 0;
     for (let a = 1; a < nA; a++) if (sol.ev[a][h] > sol.ev[b][h] + 1e-12) b = a;
@@ -341,8 +373,8 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
   const j = responderOf(node);
   if (node.kind === 'rfi') {
     openerFreq = 1 - rangeWeight(res.open.freq[res.open.actions.indexOf('fold')]);
-  } else if (node.kind === 'vsRaise' || node.kind === 'vsJam') {
-    const a = res.open.actions.indexOf(node.kind === 'vsJam' ? 'allin' : 'raise');
+  } else if (node.kind === 'vsRaise' || node.kind === 'vsJam' || node.kind === 'vsLimp') {
+    const a = res.open.actions.indexOf(node.kind === 'vsJam' ? 'allin' : node.kind === 'vsLimp' ? 'call' : 'raise');
     openerFreq = a >= 0 ? rangeWeight(res.open.freq[a]) : 0;
     facingSize = res.open.sizes[a] ?? NaN;
     equityVsOpener = eqs?.[node.kind][node.hero] ?? null;
@@ -351,15 +383,15 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     // the opener and j is left out of the share — it only scales the opener's 4-bet ranges, never makes them appear).
     const vr = res.vsRaise[j] ?? null, v3 = res.vs3bet[j] ?? null;
     openerFreq = rangeWeight(laterRange(res, node.kind, j, null));
-    // The raise the hero faces: j's 3-bet, the opener's 4-bet, else the villain's all-in (his live stack).
-    const by = node.kind === 'vs3bet' || isOpenerHero(node.kind) ? vr : v3;
-    const size = by?.sizes[by.actions.indexOf(node.kind === 'vs3bet' || node.kind === 'vs4bet' ? 'raise' : 'allin')];
-    facingSize = node.kind === 'vs4betJam' ? res.open.sizes[res.open.actions.indexOf('allin')] : size ?? NaN;
+    // The raise the hero faces: j's 3-bet or raise over the limp, the opener's 4-bet, else the villain's all-in (his live stack).
+    const by = node.kind === 'vsIso' || node.kind === 'vsLimpJam' ? res.vsLimp[j] ?? null : isOpenerHero(node.kind) ? vr : v3;
+    const size = by?.sizes[by.actions.indexOf(node.kind === 'vs3bet' || node.kind === 'vs4bet' || node.kind === 'vsIso' ? 'raise' : 'allin')];
+    facingSize = node.kind === 'vs4betJam' || node.kind === 'vsLimpRaise' ? res.open.sizes[res.open.actions.indexOf('allin')] : size ?? NaN;
     equityVsOpener = eqs?.[node.kind][j] ?? null;
   }
   const rare = node.kind !== 'rfi' && (openerFreq < RARE_NODE || reachFreq < RARE_NODE);
   return {
-    node, labels: res.labels, stackBb: res.stackBb, actions: sol.actions, sizes: sol.sizes, freq, evVsFold, best, summary, mixed,
+    node, labels: res.labels, stackBb: res.stackBb, actions: sol.actions, sizes: sol.sizes, freq, evVsFold, base: fold >= 0 ? 'fold' : 'check', best, summary, mixed,
     equityVsOpener, reach, reachFreq, rare, facingSize,
     narrow: node.kind !== 'rfi' && !rare && openerFreq < (isAfterRaise(node.kind) ? PF_NARROW_LATER : PF_NARROW_RANGE), openerFreq,
     openSize: res.open.sizes[res.open.actions.indexOf('raise')] ?? NaN, openerAllIn: res.open.sizes[res.open.actions.indexOf('allin')],
@@ -371,27 +403,33 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
 // Texts (Vietnamese UI, English poker terms)
 // ---------------------------------------------------------------------------------------------
 
-/** Action name at a node: the hero's raise is "Raise" first in, "3-bet" facing an open, "4-bet" facing a 3-bet; with its size when given. */
+/**
+ * Action name at a node: the hero's raise is "Raise" first in or over a limp, "3-bet" facing an open, "4-bet" facing a
+ * 3-bet, with its size when given; 'call' is "Limp" first in and "Check" behind a limp.
+ */
 export function actionLabel(kind: PreflopNodeKind, a: PfAction, size?: number): string {
-  const name = a === 'fold' ? 'Fold' : a === 'call' ? 'Call' : a === 'allin' ? 'All-in' : kind === 'rfi' ? 'Raise' : kind === 'vs3bet' ? '4-bet' : '3-bet';
+  const name = a === 'fold' ? 'Fold' : a === 'call' ? (kind === 'rfi' ? 'Limp' : kind === 'vsLimp' ? 'Check' : 'Call') : a === 'allin' ? 'All-in'
+    : kind === 'rfi' || kind === 'vsLimp' ? 'Raise' : kind === 'vs3bet' ? '4-bet' : '3-bet';
   return size !== undefined && size > 0 && (a === 'raise' || a === 'allin') ? `${name} ${fmtBb(size)}bb` : name;
 }
 
 /** What the hero faces, as in titles and the equity line: "open", "3-bet shove", "4-bet" … (FACING_WHAT[kind]). */
 export const FACING_WHAT: Record<PreflopFacingKind, string> = {
   vsRaise: 'open', vsJam: 'shove', vs3bet: '3-bet', vs3betJam: '3-bet shove', vs4bet: '4-bet', vs4betJam: '4-bet shove', vs5bet: '5-bet shove',
+  vsLimp: 'limp', vsIso: 'raise', vsLimpJam: 'shove', vsLimpRaise: 'limp-shove',
 };
 
 /**
  * "BTN open (RFI) — 25bb — chipEV" / "BB vs BTN open 2bb — 25bb — chipEV" / "BB vs BTN shove — 25bb — chipEV";
- * batch 2: "UTG vs BTN 3-bet 6bb — 60bb — chipEV", "BTN vs UTG 4-bet 15bb — …", "UTG vs BTN 5-bet shove — …".
+ * "BB vs SB limp — …", "SB limp, gặp BB raise 3bb — …"; batch 2: "UTG vs BTN 3-bet 6bb — 60bb — chipEV", "BTN vs UTG 4-bet 15bb — …", "UTG vs BTN 5-bet shove — …".
  */
 export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'> & Partial<Pick<PreflopReport, 'facingSize'>>, model: 'chipEV' | 'ICM' = 'chipEV'): string {
   const { node, labels } = r;
   const tail = `— ${fmtBb(r.stackBb)}bb — ${model}`;
   if (node.kind === 'rfi') return `${labels[node.hero]} open (RFI) ${tail}`;
-  const size = node.kind === 'vsRaise' ? r.openSize : node.kind === 'vs3bet' || node.kind === 'vs4bet' ? (r.facingSize ?? NaN) : NaN;
+  const size = node.kind === 'vsRaise' ? r.openSize : node.kind === 'vs3bet' || node.kind === 'vs4bet' || node.kind === 'vsIso' ? (r.facingSize ?? NaN) : NaN;
   const what = Number.isFinite(size) ? `${FACING_WHAT[node.kind]} ${fmtBb(size)}bb` : FACING_WHAT[node.kind];
+  if (node.kind === 'vsIso' || node.kind === 'vsLimpJam') return `${labels[node.hero]} limp, gặp ${labels[villainOf(node)]} ${what} ${tail}`;
   return `${labels[node.hero]} vs ${labels[villainOf(node)]} ${what} ${tail}`;
 }
 
@@ -400,6 +438,7 @@ const pct1 = (x: number) => `${x.toFixed(1)}%`;
 /** What the hero did to reach a node after a raise (summaryText base, rareText). */
 const REACH_WHAT: Partial<Record<PreflopNodeKind, string>> = {
   vs3bet: 'open raise', vs3betJam: 'open raise', vs5bet: 'open raise rồi 4-bet nhỏ', vs4bet: '3-bet nhỏ', vs4betJam: '3-bet nhỏ',
+  vsIso: 'limp', vsLimpJam: 'limp', vsLimpRaise: 'raise sau khi SB limp',
 };
 
 /**
@@ -412,11 +451,11 @@ const REACH_WHAT: Partial<Record<PreflopNodeKind, string>> = {
 export function summaryText(r: Pick<PreflopReport, 'node' | 'summary' | 'mixed'> & Partial<Pick<PreflopReport, 'reach' | 'reachFreq' | 'labels'>>): string {
   const kind = r.node.kind;
   const shown = (x: number) => x >= 0.05;
-  const fold = r.summary.find((s) => s.action === 'fold')!;
+  const foldPct = r.summary.find((s) => s.action === 'fold')?.pct ?? 0; // no fold behind a limp
   const plays = r.summary.filter((s) => s.action !== 'fold' && shown(s.pct));
   const parts = plays.map((s) => `${actionLabel(kind, s.action)} ${pct1(s.pct)}${kind === 'rfi' && s.action === 'raise' ? ` (${s.combos.toFixed(0)}/1326 combo)` : ''}`);
-  const head = kind !== 'rfi' && plays.length > 1 ? [`Defend ${pct1(100 - fold.pct)} = ${parts.join(' · ')}`] : parts;
-  const all = [...head, ...(shown(fold.pct) || !plays.length ? [`Fold ${pct1(fold.pct)}`] : []), r.mixed > 0 ? `hỗn hợp: ${r.mixed} loại tay` : 'không có tay hỗn hợp'];
+  const head = kind !== 'rfi' && kind !== 'vsLimp' && plays.length > 1 ? [`Defend ${pct1(100 - foldPct)} = ${parts.join(' · ')}`] : parts;
+  const all = [...head, ...(shown(foldPct) || !plays.length ? [`Fold ${pct1(foldPct)}`] : []), r.mixed > 0 ? `hỗn hợp: ${r.mixed} loại tay` : 'không có tay hỗn hợp'];
   const who = r.labels?.[r.node.hero] ?? 'Hero';
   const of = r.reach ? `${who} đến đây với ${pct1((r.reachFreq ?? 0) * 100)} số tay (${REACH_WHAT[kind] ?? 'hành động trước'}). Trong các tay đó: ` : '';
   return `${of}${all.join(' · ')}`;
@@ -425,7 +464,7 @@ export function summaryText(r: Pick<PreflopReport, 'node' | 'summary' | 'mixed'>
 /** A node the sub-game lacks at this stack (missingNodeText): why, and the node to look at instead (a button in the view). */
 export interface MissingNode { text: string; target: PreflopNodeKind; targetLabel: string }
 
-const kindLabel = (k: PreflopNodeKind) => [...PF_NODE_LABELS, ...PF_LATER_NODE_LABELS].find(([x]) => x === k)![1];
+const kindLabel = (k: PreflopNodeKind) => [...PF_NODE_LABELS, ...PF_LATER_NODE_LABELS, ...PF_LIMP_NODE_LABELS].find(([x]) => x === k)![1];
 
 /**
  * The message of a facing node the sub-game does not have at this stack (nodeSolution null): no small 3-bet (above a
@@ -436,6 +475,7 @@ const kindLabel = (k: PreflopNodeKind) => [...PF_NODE_LABELS, ...PF_LATER_NODE_L
 export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; hero: string; villain: string; threeBet: boolean }): MissingNode {
   const S = `${fmtBb(r.stackBb)}bb`;
   const to = (text: string, target: PreflopNodeKind): MissingNode => ({ text, target, targetLabel: kindLabel(target) });
+  if (isLimpKind(r.kind)) return to('Thiết lập giải đang để SB chỉ raise nên không có tình huống limp — đổi SB thành "Limp hoặc raise" trong Thiết lập giải.', 'rfi');
   if (r.kind === 'vs4bet' || r.kind === 'vs4betJam') {
     // The hero is the 3-bettor.
     return r.threeBet
@@ -462,7 +502,7 @@ export function rareText(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 
   const { node, labels } = r;
   const heroSide = r.reachFreq < RARE_NODE;
   const who = labels[heroSide ? node.hero : villainOf(node)];
-  const what = node.kind === 'vsRaise' ? 'open raise' : node.kind === 'vsJam' ? 'open shove' : heroSide
+  const what = node.kind === 'vsRaise' ? 'open raise' : node.kind === 'vsJam' ? 'open shove' : node.kind === 'vsLimp' ? 'limp' : heroSide
     ? REACH_WHAT[node.kind]!
     : FACING_WHAT[node.kind as PreflopFacingKind];
   const hint = node.kind === 'vsRaise' ? ' Thử "Gặp open shove" hoặc stack sâu hơn.' : node.kind === 'vsJam' ? ' Thử "Gặp open raise" hoặc stack nông hơn.' : '';

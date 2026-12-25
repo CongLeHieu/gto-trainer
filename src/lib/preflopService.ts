@@ -148,7 +148,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
       return bad ? 'stale' : 'fetch';
     }
     try {
-      const d = decodeOpener(json, c.k, fingerprint);
+      const d = decodeOpener(json, c.k, fingerprint, c.game.sbLimp === true);
       if (preflopKey(d.game, d.k) !== preflopKey(c.game, c.k)) throw new Error('preflop grid: file holds another game');
       const res = evaluateDecoded(m, d);
       // QA P3-1b R-1: a stored strategy that this solver rates above the on-demand target is not this model's answer

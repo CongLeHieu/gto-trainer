@@ -31,7 +31,7 @@ import { HAND_CLASSES } from '../lib/hands';
 import { preflopGameErrors } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmGame } from '../lib/preflopIcm';
-import { fmtEvBb, isOpenerHero, nodeTitle, pctRow, preflopGameFromSettings, responderOf, summaryText, villainOf } from '../lib/preflopStudy';
+import { fmtEvBb, isOpenerHero, nodeTitle, pctRow, preflopGameFromSettings, responderOf, sbText, summaryText, villainOf } from '../lib/preflopStudy';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 
 const PreflopReport = lazyRetry(() => import('./PreflopReport'));
@@ -125,11 +125,11 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {!st.active && (
           <p className="muted small">
             Mỗi ván một quyết định ở một nút bất kỳ của cây preflop: open, gặp open / shove, gặp 3-bet, 4-bet, 5-bet shove — với mọi hành động solver có
-            ở đó (Fold / Call / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính nút đó.
+            ở đó (Fold / Call / Limp / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính nút đó.
           </p>
         )}
         <p className="small pf-settings">
-          {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · open {fmtBb(settings.open.openBb)}bb · stack đều cả bàn{' '}
+          {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · open {fmtBb(settings.open.openBb)}bb · {sbText(settings)} · stack đều cả bàn{' '}
           <button className="link small" onClick={() => openSettings()}>Thiết lập giải</button>
         </p>
         {hasBounty(settings.eventType) && <p className="warn small pf-notice">{EVENT_LABELS[settings.eventType]}: drill preflop chưa tính bounty (stack đều cả bàn). Với ≤ 20bb, drill push/fold có bounty.</p>}
@@ -215,7 +215,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
               tần suất trong Study hơn là chấm theo EV.
             </p>
             <p className="muted small">
-              Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, mỗi lần chỉ một người theo, chỉ BB được flat call open, SB không limp,
+              Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, mỗi lần chỉ một người theo, chỉ BB được flat call open,
               postflop tính bằng hệ số hiện thực hoá equity (xem Study → Preflop 15–60bb → “Vì sao xấp xỉ?”).
             </p>
           </details>
@@ -298,7 +298,7 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
       </label>
       <ModeToggles
         store={modeStore} level={level} quiet modes={locked ? PFD_LEVELS[level].modes : levelModes(null, own)}
-        note={`${PFD_RNG_NOTE} Hết giờ thì tự fold, chấm ít nhất ${GRADE_LABELS.inaccuracy}. Cấp 4 dùng timebank ${PFD_LEVEL4_TIMEBANK_S} giây.`}
+        note={`${PFD_RNG_NOTE} Hết giờ thì tự fold (check nếu được), chấm ít nhất ${GRADE_LABELS.inaccuracy}. Cấp 4 dùng timebank ${PFD_LEVEL4_TIMEBANK_S} giây.`}
       />
     </details>
   );
@@ -384,14 +384,14 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
         <div className={`dr-feedback dr-g-${ans.grade}`}>
           <p role="status" ref={verdict}>
             <GradeBadge grade={ans.grade} />
-            {answered!.timeout ? (ans.chosen === ans.best ? <>Hết giờ, tự fold. Fold đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
-              : <>Hết giờ, tự fold; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>)
+            {answered!.timeout ? (ans.chosen === ans.best ? <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}. {labels[ans.chosen]} đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
+              : <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>)
               : ans.chosen === ans.best ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}.</>
               : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>}
           </p>
           {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
           <table className="icm-table small pfd-actions">
-            <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với fold</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
+            <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>
               {pctRow(ans.freq).map((f, i) => (
                 <tr key={labels[i]} className={i === ans.best ? 'dr-best' : undefined}><td>{labels[i]}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td>{answered!.rng?.mixed && <td className="numc">{bandText(bands.find((b) => b.action === i))}</td>}</tr>
@@ -402,7 +402,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}.</p>
           )}
           <p className="small muted">Cả range ở nút này: {summaryText(r)}.</p>
-          {sameSolution(s.settings, settings, model) && <p className="small"><button className="link small" onClick={study}>Xem trong Study</button></p>}
+          {sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem trong Study</button></p>}
         </div>
       )}
     </div>

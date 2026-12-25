@@ -54,7 +54,7 @@ describe('planSpot', () => {
   });
   it('limped pots, 3-bets and short re-shoves are reported as not covered', () => {
     const { h, s } = spots(PKO);
-    expect(planSpot(h, s[0])).toEqual({ model: null, reason: 'Pot đã có người limp: chưa có mô hình' });
+    expect(planSpot(h, s[0])).toEqual({ model: null, reason: 'Pot đã có người limp: chỉ chấm BB gặp SB limp' });
     expect(planSpot(h, s[1]).model).toBeNull();
     expect((planSpot(h, s[1]) as { reason: string }).reason).toMatch(/3-bet/);
     expect((plan1(GG) as { reason: string }).reason).toMatch(/^Gặp open raise ở 10\.1bb/);

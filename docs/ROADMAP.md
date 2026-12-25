@@ -55,6 +55,7 @@ Evaluator, equity, range editor, trainer, HU push/fold Nash, Supabase auth + per
 - Preflop tree for MTT (open sizes, 3bet/shove, 4bet/jam, BB defense, SB complete) at 15–60bb.
 - Study browser for every node, action-mix grid, EV per hand, comparisons chipEV vs ICM.
 - Drills for every node.
+- SB limp-or-raise (B-46) shipped; left: multiway (B-47), per-seat stacks and PKO (B-48).
 
 ### Phase 4 — Postflop solver (Rust/WASM) + postflop study
 Status: P4-0 prototype (heads-up river DCFR in Rust/WASM, lab page `/?lab=postflop`) P4-1 (turn + river with a chance node per river card) and P4-2 (flop + turn + river with suit isomorphism), see `docs/POSTFLOP.md`.

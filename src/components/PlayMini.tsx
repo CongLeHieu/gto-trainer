@@ -17,7 +17,7 @@ import {
 import type { PlayView } from '../lib/play/playHand';
 import { HU_RAISE_BB, HU_SPOTS } from '../lib/play/spots';
 
-const NO_LIMP = 'Bot và lời giải không có limp ở small blind. Khi đánh thật có ante, nhiều tay bị fold ở đây nên limp, vì vậy đừng học theo phần fold của small blind.';
+const NO_LIMP = 'Ở đây bot và lời giải chấm điểm chưa có limp ở small blind. Khi đánh thật có ante, nhiều tay bị fold ở đây nên limp, vì vậy đừng học theo phần fold của small blind.';
 const SPEED_LABELS: Record<MiniSpeed, string> = { regular: 'Thường', turbo: 'Nhanh' };
 const chips = (x: number) => x.toLocaleString('vi-VN');
 const blinds = (big: number) => `${chips(big / 2)}/${chips(big)}`;
