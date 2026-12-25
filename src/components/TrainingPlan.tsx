@@ -2,11 +2,13 @@
 // history of both drills. Lazy chunk (TrainerTab); state and loading in planRun.ts, maths in lib/leaks.ts and lib/dailyPlan.ts.
 import './trainingPlan.css';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { openGlossary } from './beginner';
 import { decisionLog } from './decisionLog';
 import { fmtBb } from './display';
 import { GroupTable } from './DrillStatsLine';
 import { closeBar, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
 import { Term } from './Term';
+import { go, Place } from './places';
 import { planBar } from './trainerView';
 import { useTournamentSettings } from './TournamentSettings';
 import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
@@ -55,6 +57,8 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
   if (!loaded || st.plan?.day !== day) return <p className="muted" role="status">Đang tải lịch sử luyện tập…</p>;
   const n = counted(recent).length;
   return (
+    <>
+    {n === 0 && <Starter />}
     <div className="two-col drill tp">
       <div>
         <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(startStep(settings, s))} msg={msg} fresh={n === 0} />
@@ -77,6 +81,29 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
         {!uid && <p className="muted small">Chưa đăng nhập: kế hoạch dựa trên 500 quyết định gần nhất của mỗi drill trong trình duyệt này. Đăng nhập trước khi luyện để giữ lịch sử lâu hơn.</p>}
       </div>
     </div>
+    </>
+  );
+}
+
+const STARTS: [Place, string, string][] = [
+  ['pushfold', 'Luyện từng quyết định', 'App chia một tình huống, bạn chọn shove, call hoặc fold rồi biết ngay đúng hay sai.'],
+  ['bot', 'Chơi trọn ván với bot', 'Đánh từ preflop tới river. Hết ván xem bài của bot và điểm từng quyết định.'],
+  ['study', 'Tra lời giải', 'Xem tay nào nên shove, call hay fold ở từng vị trí và stack.'],
+  ['hands', 'Soi hand đã chơi', 'Dán lịch sử hand từ PokerStars hoặc GGPoker để tìm chỗ mất EV.'],
+];
+
+/** Shown until the first drill hand: what the app does, in the player's words, each with its way in. */
+function Starter() {
+  return (
+    <section className="tp-start" aria-labelledby="tp-start-h">
+      <h2 id="tp-start-h">Bạn muốn làm gì?</h2>
+      <ul>
+        {STARTS.map(([place, title, text]) => (
+          <li key={place}><button onClick={() => go(place)}><b>{title}</b><span className="muted small">{text}</span></button></li>
+        ))}
+      </ul>
+      <p className="small muted">Gặp từ lạ? <button className="link" onClick={(e) => { void openGlossary(null, e.currentTarget); }}>Mở bảng thuật ngữ</button></p>
+    </section>
   );
 }
 

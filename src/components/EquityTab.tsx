@@ -1,14 +1,19 @@
+import { useEffect, useMemo, useRef } from 'react';
 import { compute } from '../lib/compute';
 import { assertNoCardConflict, parseCards } from '../lib/cards';
-import { parseRange } from '../lib/hands';
+import { emptyRange, HAND_CLASSES, parseRange, rangePercent, rangeToString } from '../lib/hands';
 import type { EquityResult, Player } from '../lib/equity';
 import { pct } from './display';
 import { moduleStore } from './moduleStore';
+import { RangeGrid } from './RangeGrid';
+
+const EXACT = /^([2-9TJQKA][cdhs]){2}$/i;
+const isExact = (s: string) => EXACT.test(s.replace(/\s/g, ''));
 
 /** Input is either exact cards ("AsKd") or a range ("QQ+, AKs"). */
 function toPlayer(s: string): Player {
   const t = s.trim();
-  if (/^([2-9TJQKA][cdhs]){2}$/i.test(t.replace(/\s/g, ''))) return { cards: parseCards(t) as [number, number] };
+  if (isExact(t)) return { cards: parseCards(t) as [number, number] };
   return { range: parseRange(t) };
 }
 
@@ -22,11 +27,18 @@ const equityWork = moduleStore({
   res: null as { r: EquityResult; rows: number[] } | null,
   err: '',
   busy: false,
+  /** Input row whose range is picked on the grid (-1: the grid is closed). */
+  picking: 1,
 });
+/** The range of an input row for the grid; exact cards or text that is not a range yet start an empty one. */
+function gridRange(s: string): number[] {
+  if (!s.trim() || isExact(s)) return emptyRange();
+  try { return parseRange(s); } catch { return emptyRange(); }
+}
 let version = 0; // bumped on every edit; results computed for older inputs are dropped
 
 export function EquityTab() {
-  const { inputs, board, res, err, busy } = equityWork.use();
+  const { inputs, board, res, err, busy, picking } = equityWork.use();
 
   const run = async () => {
     equityWork.set({ err: '', busy: true });
@@ -47,6 +59,11 @@ export function EquityTab() {
   // Any edit invalidates the shown result.
   const invalidate = (patch: Partial<{ inputs: string[]; board: string }>) => { version++; equityWork.set({ ...patch, res: null }); };
   const editInputs = (next: string[]) => invalidate({ inputs: next });
+  const setInput = (i: number, s: string) => editInputs(inputs.map((x, j) => (j === i ? s : x)));
+  const remove = (i: number) => {
+    editInputs(inputs.filter((_, j) => j !== i));
+    equityWork.set({ picking: i === picking ? -1 : i < picking ? picking - 1 : picking });
+  };
   /** Equity (0..1) of an input row; null for a row left out of the shown result (empty input). */
   const eqOf = (row: number): number | null => {
     const k = res ? res.rows.indexOf(row) : -1;
@@ -54,24 +71,26 @@ export function EquityTab() {
   };
 
   return (
-    <div className="panel narrow">
-      <p className="muted small">Mỗi người chơi: bài cụ thể (<code>AsKs</code>) hoặc range (<code>TT+, AQs+, AKo</code>). Monte Carlo 100k mẫu.</p>
+    <div className="two-col">
+    <div className="panel">
+      <p className="muted small">Mỗi người chơi: bài cụ thể (<code>AsKs</code>) hoặc range (<code>TT+, AQs+, AKo</code>), gõ vào ô hoặc bấm “Lưới” để chọn.</p>
       {inputs.map((v, i) => {
         const eq = eqOf(i);
         return (
           <div className="row eq-row" key={i}>
-            <label className="lbl">P{i + 1}</label>
-            <input className="grow" value={v} onChange={(e) => editInputs(inputs.map((x, j) => (j === i ? e.target.value : x)))} />
+            <label className="lbl" htmlFor={`eq-p${i}`}>P{i + 1}</label>
+            <input id={`eq-p${i}`} className="grow" value={v} autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(e) => setInput(i, e.target.value)} />
+            <button className={picking === i ? 'active' : ''} aria-expanded={picking === i} aria-label={`Lưới: chọn range của P${i + 1}`} onClick={() => equityWork.set({ picking: picking === i ? -1 : i })}>Lưới</button>
             {/* "—" until a result exists (B-74); a row left out of the result (empty input) stays blank. */}
             <span className="eq">{eq !== null ? pct(eq, 1) : res ? '' : '—'}</span>
-            {inputs.length > 2 && <button className="link danger" onClick={() => editInputs(inputs.filter((_, j) => j !== i))}>×</button>}
+            {inputs.length > 2 && <button className="link danger" aria-label={`Bỏ P${i + 1}`} onClick={() => remove(i)}>×</button>}
             <span className="eq-track" aria-hidden="true">{eq !== null && <span className="eq-bar" style={{ width: `${eq * 100}%` }} />}</span>
           </div>
         );
       })}
       <div className="row">
-        <label className="lbl">Board</label>
-        <input className="grow" placeholder="Ah7d2c" value={board} onChange={(e) => invalidate({ board: e.target.value })} />
+        <label className="lbl" htmlFor="eq-board">Board</label>
+        <input id="eq-board" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="grow" placeholder="Ah7d2c" value={board} onChange={(e) => invalidate({ board: e.target.value })} />
       </div>
       <div className="row">
         {inputs.length < 6 && <button onClick={() => editInputs([...inputs, ''])}>+ Người chơi</button>}
@@ -81,7 +100,43 @@ export function EquityTab() {
       <div aria-live="polite">
         {err && <p className="error">{err}</p>}
         {res && <p className="sr-only">Equity: {res.rows.map((row, k) => `P${row + 1} ${pct(res.r.equity[k], 1)}`).join(' · ')}</p>}
-        {res && <p className="muted small">{res.r.samples.toLocaleString()} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
+        {res && <p className="muted small">Mô phỏng {res.r.samples.toLocaleString()} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
+      </div>
+    </div>
+    {picking >= 0 && picking < inputs.length && <RangePicker key={picking} row={picking} value={inputs[picking]} set={(s) => setInput(picking, s)} />}
+    </div>
+  );
+}
+
+/** Picks the range of one player on the 13×13 grid. A press adds or removes hands: a drag goes on as its first hand began. */
+function RangePicker({ row, value, set }: { row: number; value: string; set: (s: string) => void }) {
+  const range = useMemo(() => gridRange(value), [value]);
+  const latest = useRef(range);
+  latest.current = range;
+  /** What the running press does; null: the next hand decides. */
+  const weight = useRef<0 | 1 | null>(null);
+  useEffect(() => {
+    const end = () => { weight.current = null; };
+    addEventListener('mouseup', end);
+    addEventListener('keyup', end);
+    return () => { removeEventListener('mouseup', end); removeEventListener('keyup', end); };
+  }, []);
+  const paint = (h: number) => {
+    const w = weight.current ??= latest.current[h] > 0 ? 0 : 1;
+    if (latest.current[h] === w) return;
+    const next = [...latest.current];
+    next[h] = w;
+    latest.current = next; // two hands of one key press come before the next render
+    set(rangeToString(next));
+  };
+  return (
+    <div className="panel">
+      <h3 className="eq-pick">Range của P{row + 1}: {rangePercent(range).toFixed(1)}% số tay</h3>
+      <RangeGrid range={range} label={`Range của P${row + 1}`} onPaint={paint} />
+      <div className="row">
+        <button onClick={() => set(rangeToString(HAND_CLASSES.map(() => 1)))}>Chọn tất cả</button>
+        <button onClick={() => set('')}>Xoá hết</button>
+        <button onClick={() => equityWork.set({ picking: -1 })}>Đóng lưới</button>
       </div>
     </div>
   );

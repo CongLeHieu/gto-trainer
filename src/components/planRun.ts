@@ -2,7 +2,8 @@
 // and starts its steps in the drill views. Maths in lib/leaks.ts and lib/dailyPlan.ts.
 import { decisionLog, logSkipped } from './decisionLog';
 import { moduleStore } from './moduleStore';
-import { leaveStep, planBar, setView } from './trainerView';
+import { go } from './places';
+import { leaveStep, planBar } from './trainerView';
 import { buildPlan, DailyPlan, focusConfig, focusPfdConfig, PlanStep, readPlan, stepDone, stepHands, stepTitle } from '../lib/dailyPlan';
 import { loadTrainingRows } from '../lib/db';
 import { DrillConfig, LOCAL_HISTORY_KEY, LOCAL_HISTORY_MAX, parseLocalHistory, readRecord } from '../lib/drill';
@@ -200,13 +201,13 @@ async function startFocus(settings: TournamentSettings, group: string): Promise<
     const m = await pushfoldDrill();
     if (gone(uid)) return true;
     m.loadLevel(uid);
-    setView('pushfold');
+    go('pushfold');
     m.startCustom({ ...drill, config: f.config, settings });
   } else {
     const m = await preflopDrill();
     if (gone(uid)) return true;
     m.loadUser(uid);
-    setView('preflop');
+    go('preflop');
     m.start({ ...f.config, model: m.store.get().draft.model }, settings, drill);
   }
   return true;
@@ -228,7 +229,7 @@ async function startReview(settings: TournamentSettings, src: TrainSrc, keys: re
     const m = await pushfoldDrill();
     if (gone(uid)) return true;
     m.loadLevel(uid);
-    setView('pushfold');
+    go('pushfold');
     m.startReview(replayGroups(items), settings);
   } else {
     const items = build(preflopItem);
@@ -236,7 +237,7 @@ async function startReview(settings: TournamentSettings, src: TrainSrc, keys: re
     const m = await preflopDrill();
     if (gone(uid)) return true;
     m.loadUser(uid);
-    setView('preflop');
+    go('preflop');
     m.startReplay(items, settings);
   }
   return true;
@@ -262,13 +263,13 @@ export async function startStep(settings: TournamentSettings, step: PlanStep): P
         const m = await pushfoldDrill();
         if (gone(uid)) return true;
         m.loadLevel(uid);
-        setView('pushfold');
+        go('pushfold');
         m.startOwn(settings);
       } else {
         const m = await preflopDrill();
         if (gone(uid)) return true;
         m.loadUser(uid);
-        setView('preflop');
+        go('preflop');
         const a = m.store.get().active;
         if (!a || a.focus) m.start(m.store.get().draft, settings);
       }

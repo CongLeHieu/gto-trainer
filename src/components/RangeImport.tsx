@@ -303,7 +303,7 @@ export function RangeImport({ source }: { source: ImportSource }) {
         {local && <p className="muted small ri-stored">Chart đã tính trong trình duyệt (lưu trên máy này)</p>}
       </>
     );
-    if (!isShipped(setup) && !local) blocked = `Ante ${anteLabel(setup.ante)} chưa có chart tính sẵn: tính ở Push/Fold → Nash chart rồi quay lại.`;
+    if (!isShipped(setup) && !local) blocked = `Ante ${anteLabel(setup.ante)} chưa có chart tính sẵn: tính ở Tra cứu → Nash → Nash chart rồi quay lại.`;
     start = () => importNash(settings, nash, local);
   }
 
@@ -337,7 +337,7 @@ export function RangeImport({ source }: { source: ImportSource }) {
       {body}
       <p className="muted small ri-approx">
         Range nạp vào lấy từ mô hình xấp xỉ, không phải solver đầy đủ: Preflop 15–60bb là chipEV, mọi người cùng stack, chỉ BB được call (flat),
-        sau flop ước lượng (chi tiết ở Study → Preflop 15–60bb); Nash chart là push/fold chipEV, mọi người cùng stack, tối đa 1 người call.
+        sau flop ước lượng (chi tiết ở Tra cứu → Lời giải → Preflop 15–60bb); Nash chart là push/fold chipEV, mọi người cùng stack, tối đa 1 người call.
       </p>
       <div className="row">
         <button ref={button} className="primary" disabled={run !== null || blocked !== null} onClick={start}>{IMPORT_BUTTON}</button>

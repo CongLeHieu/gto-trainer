@@ -479,3 +479,16 @@ export function paidOut(payouts: number[], playersLeft: number, fieldSize: numbe
   const players = isInt(playersLeft) ? Math.max(0, paidCount - playersLeft) : 0;
   return { players, share: players ? payouts.slice(playersLeft, paidCount).reduce((a, b) => a + b, 0) : 0 };
 }
+
+/**
+ * Chip chop of the players left (everyone at one table), as shares of the pool: each gets the lowest prize still to be
+ * won, the rest is split by chips. A leader can get more than first prize; the ICM $EV never does.
+ */
+export function chipChop(stacks: readonly number[], payouts: readonly number[]): number[] {
+  const n = stacks.length;
+  const prizes = stacks.map((_, i) => payouts[i] ?? 0);
+  const floor = Math.min(...prizes);
+  const rest = prizes.reduce((a, b) => a + b, 0) - n * floor;
+  const chips = stacks.reduce((a, b) => a + b, 0);
+  return stacks.map((s) => floor + (rest * s) / chips);
+}

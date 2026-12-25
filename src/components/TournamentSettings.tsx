@@ -235,9 +235,9 @@ export function TournamentSettingsButton() {
   const summary = summarize(c.settings);
   return (
     <>
-      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(null); opener.current = null; setDialogOpen(true); }} title={`Thiết lập giải đấu: ${summary}`}
+      <button ref={btnRef} className="settings-btn" onClick={() => { setStatus(null); opener.current = null; setDialogOpen(true); }} title={`Thiết lập giải đấu: ${summary}`} aria-label={`Thiết lập giải đấu: ${summary}`}
         onPointerEnter={loadDrawer} onFocus={loadDrawer}>
-        ⚙ {summary}
+        ⚙ <span className="hdr-long">{summary}</span><span className="hdr-short" aria-hidden="true">Giải</span>
       </button>
       {status && !open && (
         <span ref={toast} className={`small panel hdr-toast ${status.warn ? 'warn' : 'ok'}`} role="status">
