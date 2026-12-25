@@ -16,8 +16,8 @@ Status: **T-11a (GTO bot) and T-11b (five bots with a weakness, two grades) buil
 | Bot | Deviation from the solver strategy | What the player practises |
 |---|---|---|
 | GTO | none: samples the solver's frequencies, including its bluffs, floats and light 3-bet calls | fundamentals |
-| Over-bluffer | bets and raises too many weak hands | catching bluffs: call wider, bluff-raise less |
-| Floater | calls the flop with air, then tries to take the pot on a later street | keep betting the turn, check-raise |
+| Over-bluffer | bets and raises too many weak hands | catching bluffs: check and call wider; raising also gains, as its extra bluffs fold |
+| Floater | calls the flop with air, then tries to take the pot on a later street | check and let it bluff the later streets, then call or raise; keep betting only strong hands |
 | Light 3-bet caller | continues against 3-bets with too many weak hands | 3-bet more for value, fewer bluffs |
 | Over-folder | folds too much to bets and raises | bluff more often |
 | Calling station | calls too wide, rarely raises | bet thinner for value, bluff less |
@@ -92,6 +92,9 @@ table; the poker-critic checks that the two agree.
 - **Limits.** The bot does not adapt. The turn is solved again with more sizes than the flop file assumed, so the exploit of a flop
   decision is priced with a simpler turn and river than the ones then played. In rare lines the bot keeps to good actions first, then its
   flaw applies.
+- **Advice that surprises** (QA T-11b, checked on btn40): against the over-folder the best play in a 3-bet pot is often to check the flop,
+  because the tree's small flop bet still gets raised and the bot folds far more to the later, bigger bet. The review then says that waiting earns
+  more. Such lines are right against these bots in this tree; the page says they are not general rules against people.
 - **Totals** are kept per opponent; against a flawed bot the grade counts are the exploit ones.
 
 ## Build order

@@ -97,10 +97,19 @@ describe('review', () => {
     exploit: { loss: exploit, grade: 'best' } satisfies ExploitGrade,
   });
   it('names the exploit only where it beats the solver action by more than the noise', () => {
-    expect(deviation(d([0, 1, 2], [2, 0, 1]))).toEqual({ solver: 0, exploit: 1 });
+    expect(deviation(d([0, 1, 2], [2, 0, 1]))).toEqual({ solver: 0, exploit: 1, mixed: false, waits: false });
     expect(deviation(d([0, 1, 2], [0.2, 0, 1]))).toBeNull();
     expect(deviation(d([0, 1, 2], [0, 1, 2]))).toBeNull();
     expect(deviation({ ...d([0, 1, 2], [2, 0, 1]), exploit: { loss: null, grade: null, noGrade: 'thin' } })).toBeNull();
+  });
+  it('names what the solver mostly plays, not its cheapest action, and says when it mixes (QA T-11b P-2)', () => {
+    const x = { ...d([0.1, 0, 0.2], [2, 1, 0]), freq: [0.57, 0.13, 0.3] };
+    expect(deviation(x)).toMatchObject({ solver: 0, exploit: 2, mixed: true });
+    expect(deviation({ ...x, freq: [0.2, 0.2, 0.6] })).toBeNull();
+  });
+  it('marks an exploit that waits for the later streets (QA T-11b P-1)', () => {
+    const x = { ...d([1, 1, 0], [2, 0, 2]), freq: [0, 0, 1] };
+    expect(deviation(x)).toMatchObject({ solver: 2, exploit: 1, waits: true });
   });
   it('reads totals stored before the flawed bots came', () => {
     const old = { hands: 3, net: 1, lost: 2, graded: 4, grades: noTotals().grades };

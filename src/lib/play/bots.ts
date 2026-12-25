@@ -41,7 +41,7 @@ export const BOTS: readonly Bot[] = [
     post: { flop: { weak: 0.42, bluff: 0.5, raise: 0.25 }, turn: { weak: 0.4, bluff: 0.5, raise: 0.2 }, river: { weak: 0.4, bluff: 0.5, raise: 0.2 } },
   },
   {
-    id: 'floater', name: 'Call air (float)', weakness: 'Call flop với cả tay rác, rồi bet cướp pot ở turn và river.',
+    id: 'floater', name: 'Call air (float)', weakness: 'Call flop với cả tay rác, rồi bet cướp pot ở turn hoặc river khi bạn check.',
     post: { flop: { call: 0.6 }, turn: { weak: 0.4, bluff: 0.5 }, river: { weak: 0.4, bluff: 0.4 } },
   },
   {

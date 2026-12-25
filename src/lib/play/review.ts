@@ -32,16 +32,29 @@ export const mainGrade = (bot: Bot, d: PlayDecision): ExploitGrade | null => (d.
 
 const bestOf = (loss: readonly number[]) => loss.reduce((b, x, i) => (x < loss[b] ? i : b), 0);
 
+export interface Deviation {
+  /** Options: the solver's most frequent action with this hand, and the best one against this bot. */
+  solver: number;
+  exploit: number;
+  /** The solver plays the exploit fairly often too. */
+  mixed: boolean;
+  /** The exploit gives up a bet or raise of the solver: it earns on the later streets (QA T-11b P-1). */
+  waits: boolean;
+}
+
 /**
- * Where the best exploit of this bot is another action than the solver's best one, by more than the error of our
- * solutions: both actions (indices of the options). null: the same, or not known.
+ * Where the best exploit of this bot is another action than the one the solver mostly takes (QA T-11b P-2), by more than the
+ * error of our solutions. null: the same, or not known.
  */
-export function deviation(d: PlayDecision): { solver: number; exploit: number } | null {
+export function deviation(d: PlayDecision): Deviation | null {
   const x = d.exploit?.loss;
   if (!d.loss || !x || !d.exploit!.grade) return null;
-  const solver = bestOf(d.loss), exploit = bestOf(x);
+  const solver = d.freq ? d.freq.indexOf(Math.max(...d.freq)) : bestOf(d.loss), exploit = bestOf(x);
+  const kind = (i: number) => d.options[i].kind;
   const noise = d.street === 'preflop' ? GRADE_LIMITS.correct : POT_LIMITS.noise * d.pot;
-  return x[solver] - x[exploit] >= noise ? { solver, exploit } : null;
+  return x[solver] - x[exploit] >= noise
+    ? { solver, exploit, mixed: (d.freq?.[exploit] ?? 0) >= 0.25, waits: d.street !== 'preflop' && AGGRESSIVE.includes(kind(solver)) && ['check', 'call'].includes(kind(exploit)) }
+    : null;
 }
 
 export const NO_GRADE_TEXT: Record<NoGrade, string> = {

@@ -129,6 +129,7 @@ export function PlayBot() {
               Bot có điểm yếu vẫn chơi lời giải đó nhưng bị cố ý làm lệch: một phần tần suất của tay yếu (hoặc của mọi tay định fold, định call) chuyển sang hành động khác. Đây là mẫu để luyện, không phải
               số liệu người chơi thật. Mỗi quyết định có hai điểm. Điểm GTO so với solver. Điểm khai thác so với cách chơi lời nhất trước đúng bot này, tính cả các vòng sau.
               Hai điểm có thể ngược nhau: khai thác đúng thường lệch khỏi GTO. Preflop chỉ tính lỗi preflop của bot, chưa tính lỗi của nó sau flop.
+              Ở flop, các vòng sau được tính với ít cỡ bet hơn lúc chơi thật, nên EV mất có thể thấp hơn thực tế. Lời khuyên khai thác chỉ đúng với bot này: người thật có thể mắc lỗi theo kiểu khác.
             </p>
             <p className="muted small">
               Bot chơi lời giải xấp xỉ, không phải GTO chính xác: tính theo chip (chưa có ICM), bàn 9 người đã fold hết còn hai người, BB ante 1bb, open 2.2bb (SB 3.2bb), SB không
@@ -261,7 +262,7 @@ function Review({ v }: { v: PlayView }) {
                 </p>
               )}
               {d.who === 'hero' && noGradeText(d) && <p className="muted small">{noGradeText(d)}.</p>}
-              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver chọn {d.options[other.solver].label}. Điểm yếu của bot: {v.opponent.weakness}</p>}
+              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? 'Chơi chậm ở đây lời hơn vì bot sẽ mắc lỗi nhiều hơn khi ván đi tiếp.' : `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
               <p className="small muted pb-mix">
                 {d.options.map((o, k) => (
                   <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>
