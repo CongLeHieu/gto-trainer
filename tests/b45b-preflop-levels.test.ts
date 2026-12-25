@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseModes } from '../src/components/ModeToggles';
 import { rng } from '../src/lib/cards';
 import { adaptStep, defaultLevelState, LevelState } from '../src/lib/drillLevel';
-import { defaultPfdConfig, drawUnit, pfdUnits, usableReport } from '../src/lib/drillPreflop';
+import { defaultPfdConfig, PFD_KINDS, drawUnit, pfdUnits, usableReport } from '../src/lib/drillPreflop';
 import {
   icmPrint, joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PFD_DB_KEEP, pfdHistory, pfdReplay, pfdReport, readPfdDecision, sameSolution,
 } from '../src/lib/drillPreflopHistory';
