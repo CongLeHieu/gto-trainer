@@ -13,7 +13,7 @@ import { isGood } from '../lib/drill';
 import { fmtBb, signed } from '../lib/format';
 import { isFlawed } from '../lib/play/bots';
 import { ExploitGrade, PlayDecision, PlayStreet, PlayView, Who } from '../lib/play/playHand';
-import { botPlay, deviation, handText, mainGrade, NO_GRADE_TEXT } from '../lib/play/review';
+import { botPlay, deviation, handText, mainGrade, NO_GRADE_TEXT, rareChoice } from '../lib/play/review';
 import { playGame } from '../lib/play/spots';
 import { pctRow } from '../lib/preflopStudy';
 
@@ -177,6 +177,7 @@ export function HandReview({ v }: { v: PlayView }) {
                 </p>
               )}
               {d.who === 'hero' && noGradeText(d) && <p className="muted small">{noGradeText(d)}.</p>}
+              {!flawed && rareChoice(d) && <p className="small">Solver gần như không chơi cách này, nhưng EV mất rất ít.</p>}
               {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? 'Chơi chậm ở đây lời hơn vì bot sẽ mắc lỗi nhiều hơn khi ván đi tiếp.' : `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
               <p className="small muted pb-mix">
                 {d.options.map((o, k) => (

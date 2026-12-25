@@ -1,15 +1,15 @@
 // The mini-tournament (T-11d, src/lib/play/miniTourney.ts): matches, blinds, chips, and heads-up hands at any stack.
 import { describe, expect, it } from 'vitest';
-import { rng } from '../src/lib/cards';
+import { parseCards, rng } from '../src/lib/cards';
 import { BOTS } from '../src/lib/play/bots';
 import { decodeFlop, fitStack, FlopFile, flopFileName } from '../src/lib/play/flopSet';
-import { flopFile, nodeDeps, preflopOf } from './playHelpers';
+import { flopFile, newEngine, nodeDeps, preflopOf } from './playHelpers';
 import {
   addMiniHand, blindOf, chipsBehind, drawOpponents, forcedHand, handsLeft, levelOf, matchOf, MINI_BLINDS, MINI_CHIPS, miniHand, miniPlace, MiniState, nextRound,
   parseMini, roundName, roundWon, startMini,
 } from '../src/lib/play/miniTourney';
 import { playHand, PlayView } from '../src/lib/play/playHand';
-import { FLOPS_PER_POT, HU_RAISE_BB, HU_SPOTS, huSpot, playGame } from '../src/lib/play/spots';
+import { flopConfig, flopsOf, HU_RAISE_BB, HU_SPOTS, huSpot, playGame } from '../src/lib/play/spots';
 import { CalledPot, calledPotChips } from '../src/lib/preflop';
 import { rangeWeight } from '../src/lib/hands';
 import { SAME_SUITS } from '../src/lib/postflop/postflop';
@@ -107,7 +107,7 @@ const preflopChips = (stack: number, pot: CalledPot) => calledPotChips(playGame(
 
 describe('heads-up hands', () => {
   it('take the flops of the nearest depth, and are push/fold when short', () => {
-    expect([40, 35, 34, 25, 24, 18, 17, 12.5].map((x) => huSpot(x).id)).toEqual(['hu40', 'hu40', 'hu30', 'hu30', 'hu20', 'hu20', 'hu15', 'hu15']);
+    expect([40, 35, 34, 26, 25, 20, 19, 12.5].map((x) => huSpot(x).id)).toEqual(['hu40', 'hu40', 'hu30', 'hu30', 'hu22', 'hu22', 'hu17', 'hu17']);
     expect(huSpot(HU_RAISE_BB - 0.1).pots).toEqual([]);
     expect(playGame(huSpot(8)).allowRaise).toBe(false);
   });
@@ -141,10 +141,21 @@ describe('heads-up hands', () => {
     let folds = 0;
     const N = 400, spot = huSpot(33), res = await preflopOf(playGame(spot), 0);
     for (let seed = 0; seed < N; seed++) {
-      const v = await playHand(spot, false, seed, nodeDeps(() => 0));
-      if (v.log.length === 1) { folds++; expect([v.log[0].who, v.result!.net]).toEqual(['bot', 0.5]); }
+      // only the bot's first action counts: the hand stops when the player is asked
+      const stop = new Error('asked'), v = await playHand(spot, false, seed, nodeDeps(() => { throw stop; })).catch((e) => { if (e !== stop) throw e; return null; });
+      if (v) { folds++; expect([v.log[0].who, v.result!.net]).toEqual(['bot', 0.5]); }
     }
     expect(Math.abs(folds / N - rangeWeight([...res.open.freq[0]]))).toBeLessThan(0.07); // 3 standard deviations
+  }, 60_000);
+
+  it('the flop trees fit every stack they are used for, before any file is built: no raise costs more than the stack', () => {
+    const range = Array.from({ length: 169 }, (_, h) => (h === 0 || h === 14 ? 1 : 0)); // AA and KK: the tree does not depend on the hands
+    for (const spot of HU_SPOTS) for (const pot of spot.pots) {
+      const { pot: chips, behind } = calledPotChips(playGame(spot), 0, 1, pot)!;
+      const least = Math.min(...Array.from({ length: 276 }, (_, i) => HU_RAISE_BB + i / 10).filter((x) => huSpot(x).id === spot.id).flatMap((x) => preflopChips(x, pot)?.behind ?? []));
+      const solve = newEngine().create(flopConfig({ seats: [1, 0], ranges: [range, range], pot: chips, stack: behind, oopRaised: pot !== 'srp' }, pot, parseCards('7h6s2c')));
+      for (const n of fitStack(solve.result(), behind, least).nodes) if (n?.type === 'decision') for (const a of n.actions) expect(a.to, `${spot.id} ${pot} ${a.kind}`).toBeLessThanOrEqual(least + 1e-9);
+    }
   }, 60_000);
 
   it('solved flops fit every stack they are used for: no bet of the tree is more than the stack, bar the all-ins', () => {
@@ -152,7 +163,7 @@ describe('heads-up hands', () => {
     for (const spot of HU_SPOTS) for (const pot of spot.pots) {
       const played = steps.filter((x) => huSpot(x).id === spot.id && preflopChips(x, pot) !== null);
       const least = Math.min(...played.map((x) => preflopChips(x, pot)!.behind));
-      for (let i = 0; i < FLOPS_PER_POT; i++) {
+      for (let i = 0; i < flopsOf(pot); i++) {
         const f = decodeFlop(flopFile(flopFileName(spot, pot, i)) as FlopFile, SAME_SUITS);
         expect(f.pot).toBeCloseTo(preflopChips(played[0], pot)!.pot, 6);
         const fit = fitStack(f.sol, f.stack, least);

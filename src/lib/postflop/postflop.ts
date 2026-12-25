@@ -5,7 +5,7 @@ import { classOf, HAND_CLASSES } from '../hands';
 import { encodeSkew, PlayerSkew } from './skew';
 
 export const NUM_COMBOS = 1326;
-const FORMAT_VERSION = 5;
+const FORMAT_VERSION = 6;
 
 /** Index of the two-card combo {a, b} in the canonical 1326 order (a < b, row by row), same as the Rust side. */
 export function comboIndex(a: number, b: number): number {
@@ -36,6 +36,8 @@ export interface StreetSizes {
   raiseSizes: [number[], number[]];
   /** Raises allowed after the first bet of a street (0 = bet / call / fold only). */
   maxRaises: number;
+  /** The last raise allowed can still be answered with an all-in (default false: only fold or call). */
+  lastAllin?: boolean;
 }
 
 /** The sizes given here apply to every street without an entry in `streets`. */
@@ -74,8 +76,8 @@ export function encodeInput(c: PostflopConfig): Float64Array {
   if (c.ranges.some((r) => r.length !== NUM_COMBOS)) throw new Error(`Range phải có đúng ${NUM_COMBOS} trọng số combo`);
   const v: number[] = [FORMAT_VERSION, c.pot, c.stack, c.allinThreshold, c.addAllin ? 1 : 0, c.donk === false ? 0 : 1, c.oopRaised ? 1 : 0, c.board.length, ...c.board];
   for (const street of STREETS) {
-    const { betSizes, raiseSizes, maxRaises } = c.streets?.[street] ?? c;
-    v.push(maxRaises);
+    const { betSizes, raiseSizes, maxRaises, lastAllin } = c.streets?.[street] ?? c;
+    v.push(maxRaises, lastAllin ? 1 : 0);
     for (const p of [0, 1] as const) v.push(betSizes[p].length, ...betSizes[p], raiseSizes[p].length, ...raiseSizes[p]);
   }
   const out = new Float64Array(v.length + 2 * NUM_COMBOS);

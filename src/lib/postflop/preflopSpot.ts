@@ -5,9 +5,9 @@ import { CalledPot, calledPotChips, inPosition, PreflopGame, PreflopOpenerResult
 import { rangeToString, rangeWeight } from '../hands';
 import { PRESETS, SpotForm } from './spot';
 
-/** The pots of the picker: the responder calls the raise or the 4-bet, the opener calls the 3-bet. */
+/** The pots of the picker: the responder calls the raise or the 4-bet, the opener calls the 3-bet; the SB limps and the BB checks or raises. */
 export const CALLED_POTS: readonly (readonly [CalledPot, string])[] = [
-  ['srp', 'Raise, call'], ['threeBetPot', '3-bet, call'], ['fourBetPot', '4-bet, call'],
+  ['srp', 'Raise, call'], ['threeBetPot', '3-bet, call'], ['fourBetPot', '4-bet, call'], ['limpPot', 'SB limp, check'], ['isoPot', 'SB limp, raise, call'],
 ];
 
 /**
@@ -32,7 +32,7 @@ export interface PreflopSpot {
   /** Pot and effective stack behind when the flop is dealt (bb). */
   pot: number;
   stack: number;
-  /** The last player to raise before the flop is out of position (then OOP may open the flop betting). */
+  /** OOP may open the flop betting: he made the last raise before the flop, or nobody raised (a limped pot). */
   oopRaised: boolean;
 }
 
@@ -61,18 +61,20 @@ export function preflopSpot(game: PreflopGame, res: PreflopOpenerResult & { rais
   const [opener, responder] =
     pot === 'srp' ? [lineRange(raise), lineRange(freq(res.vsRaise[j], 'call'))]
       : pot === 'threeBetPot' ? [lineRange(raise, freq(res.vs3bet[j], 'call')), lineRange(threeBet)]
-        : [lineRange(raise, freq(res.vs3bet[j], 'raise')), lineRange(threeBet, freq(res.vs4betRaise[j], 'call'))];
+        : pot === 'fourBetPot' ? [lineRange(raise, freq(res.vs3bet[j], 'raise')), lineRange(threeBet, freq(res.vs4betRaise[j], 'call'))]
+          : pot === 'limpPot' ? [lineRange(freq(res.open, 'call')), lineRange(freq(res.vsLimp[j], 'call'))]
+            : [lineRange(freq(res.open, 'call'), freq(res.vsIso[j], 'call')), lineRange(freq(res.vsLimp[j], 'raise'))];
   if (!opener || !responder) return null;
   const responderIp = inPosition(game.n, k, j);
   const [oop, ip] = responderIp ? [opener, responder] : [responder, opener];
-  const openerRaisedLast = pot !== 'threeBetPot';
+  const openerRaisedLast = pot === 'srp' || pot === 'fourBetPot';
   return {
     seats: responderIp ? [k, j] : [j, k],
     ranges: [oop.range, ip.range],
     shares: [oop.share, ip.share],
     pot: chips.pot,
     stack: chips.behind,
-    oopRaised: openerRaisedLast === responderIp,
+    oopRaised: pot === 'limpPot' || openerRaisedLast === responderIp,
   };
 }
 

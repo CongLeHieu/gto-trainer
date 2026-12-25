@@ -13,10 +13,14 @@ const ANTE_LABEL: Record<string, string> = { bb: 'BB ante 1 bb', classic: 'Ante 
 
 const START = { n: 9, stackBb: 30, ante: 0, openBb: 2.2, opener: 6, pot: 'srp' as CalledPot, caller: 8 };
 
+/** Only the SB limps, and only the BB plays on behind it. */
+const isLimped = (pot: CalledPot) => pot === 'limpPot' || pot === 'isoPot';
+
 /** The picks with positions that exist at the table: the opener before the BB, the other player after the opener. */
 function normalize(c: typeof START): typeof START {
-  const opener = Math.min(c.opener, c.n - 2);
-  const caller = c.pot === 'srp' ? c.n - 1 : Math.min(Math.max(c.caller, opener + 1), c.n - 1);
+  const limped = isLimped(c.pot);
+  const opener = limped ? c.n - 2 : Math.min(c.opener, c.n - 2);
+  const caller = c.pot === 'srp' || limped ? c.n - 1 : Math.min(Math.max(c.caller, opener + 1), c.n - 1);
   return { ...c, opener, caller };
 }
 
@@ -30,7 +34,7 @@ export function PostflopFromPreflop({ onSpot }: { onSpot: (s: PreflopSpot) => vo
   const latest = useRef(0);
   useEffect(() => () => { latest.current = -1; }, []);
   const labels = positionLabels(c.n);
-  const game: PreflopGame = { n: c.n, stackBb: c.stackBb, ante: { type: PF_GRID.antes[c.ante].type, amount: PF_GRID.antes[c.ante].amount }, openBb: c.openBb };
+  const game: PreflopGame = { n: c.n, stackBb: c.stackBb, ante: { type: PF_GRID.antes[c.ante].type, amount: PF_GRID.antes[c.ante].amount }, openBb: c.openBb, ...(isLimped(c.pot) ? { sbLimp: true } : {}) };
   const chips = calledPotChips(game, c.opener, c.caller, c.pot);
   /** The first shipped stack that has this pot, when the one picked does not. */
   const deeper = PF_GRID.stacks.find((s) => calledPotChips({ ...game, stackBb: s }, c.opener, c.caller, c.pot));
@@ -96,9 +100,9 @@ export function PostflopFromPreflop({ onSpot }: { onSpot: (s: PreflopSpot) => vo
         {select('Stack đầu tay', c.stackBb, PF_GRID.stacks.map((s) => [s, `${s} bb`]), (v) => update({ stackBb: +v }))}
         {select('Ante', c.ante, PF_GRID.antes.map((a, i) => [i, ANTE_LABEL[a.type]]), (v) => update({ ante: +v }))}
         {select('Cỡ open (SB: thêm 1 bb)', c.openBb, PF_GRID.opens.map((o) => [o, `${o} bb`]), (v) => update({ openBb: +v }))}
-        {select('Người open', c.opener, seats(0, c.n - 1), (v) => update({ opener: +v }))}
+        {select('Người open', c.opener, isLimped(c.pot) ? seats(c.n - 2, c.n - 1) : seats(0, c.n - 1), (v) => update({ opener: +v }))}
         {select('Diễn biến', c.pot, CALLED_POTS, (v) => update({ pot: v as CalledPot }))}
-        {select('Đối thủ', c.caller, c.pot === 'srp' ? seats(c.n - 1, c.n) : seats(c.opener + 1, c.n), (v) => update({ caller: +v }))}
+        {select('Đối thủ', c.caller, c.pot === 'srp' || isLimped(c.pot) ? seats(c.n - 1, c.n) : seats(c.opener + 1, c.n), (v) => update({ caller: +v }))}
       </div>
       <div className="row">
         <button disabled={!chips} aria-busy={busy || undefined} onClick={() => { if (!busy) void fill(); }}>{busy ? 'Đang lấy…' : 'Điền'}</button>

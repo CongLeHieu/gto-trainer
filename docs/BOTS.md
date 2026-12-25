@@ -53,9 +53,8 @@ table; the poker-critic checks that the two agree.
 - **Spots** (`src/lib/play/spots.ts`): BTN–BB 40bb, CO–BB 30bb, SB–BB 25bb, BTN–BB 20bb at a 9-handed table, BB ante 1bb, open 2.2bb.
   The player takes either seat; in the BB, only deals the bot opens are kept. No stack of 60bb: its small 4-bet pots are the thin
   lines to stay off.
-- **Flop solved ahead** (`flopSet.ts`, `npm run build:flops`): 30 flops per called pot (180 files, `public/flops/<id>/`), a
-  systematic sample of the 1,755 flop classes by texture, each equally likely, suits renamed at random in play. One bet size (50 % pot,
-  33 % in 3-bet pots), one raise, solved to 0.3 % pot. A file holds the flop street's strategies and the EV each action loses.
+- **Flop solved ahead** (`flopSet.ts`, `npm run build:flops`): 30 flops per called pot, 20 after a limp (`public/flops/<id>/`), a
+  systematic sample of the 1,755 flop classes by texture, each equally likely, suits renamed at random in play. Bet sizes and all-ins: see the last section. Solved to 0.3 % pot. A file holds the flop street's strategies and the EV each action loses.
   Rebuild when the preflop grid, the spots, the flop tree or the solver change (`tests/play-flops.test.ts` compares the ranges).
 - **Turn and river solved live** (`playHand.ts`, `liveConfig`): both ranges at the end of a street start the next street's solve,
   with more sizes. The solves assume the player plays the solver's range; the bot never reads the player's cards. The player's real hand
@@ -64,7 +63,7 @@ table; the poker-critic checks that the two agree.
   so it keeps to actions within 3 % pot of its best one. After an action the solver never takes, the player's range is left as it was.
 - **Grade**: preflop as in the preflop drill; postflop by share of the pot (under 3 % = noise, 8 %, 20 %). No grade for a flop decision
   with a hand outside the solver's range, or where the bot's line is thin.
-- **Not in it yet**: ICM, saving hands to the account and the leak profile, more spots and flops, a bet into the last aggressor.
+- **Not in it yet**: ICM, saving hands to the account and the leak profile, more spots and flops.
 
 ## T-11b as built
 - **Flaws** (`src/lib/play/bots.ts`, `BOTS`): per street, shares of probability moved between actions (`postflop/skew.ts`): check → bet and
@@ -119,16 +118,26 @@ table; the poker-critic checks that the two agree.
 - **Why heads-up.** A full table needs flops for every pair of seats and stacks, and the preflop model has equal stacks and one caller.
   Heads-up only the smaller stack counts, so real, unequal stacks fit the model exactly (`stackBb`), and chipEV equals ICM whatever the prizes:
   the grade needs no correction. The full-table run with ICM stays T-7 (push/fold).
-- **Any stack.** Preflop is solved live at the hand's real stack (about 0.1 s). Flops are solved ahead at 40, 30, 20 and 15bb (`HU_SPOTS`, 180
+- **Any stack.** Preflop is solved live at the hand's real stack (about 0.1 s). Flops are solved ahead at 40, 30, 22 and 17bb (`HU_SPOTS`, 340
   files) and used for the nearest stack by ratio (`huSpot`), with the ranges and all-ins of the real one (`fitStack`); `covers` puts the hands
   that only come at the other stacks into those solves. The turn and river are solved live at the real stack. Flop grades between two depths are therefore less precise.
 - **Short stacks.** Under 12.5bb only all-in or fold; there every bot plays like the solver (the flaws have no push/fold part). At 2bb or
   less the blinds leave no decision and both are all-in.
 - **Every deal counts**: the bot may fold its small blind (at the 9-handed spots only hands it opens are dealt).
 - **Winning chance.** Heads-up the chance to win grows with the chips, so a loss of EV is shown as a share of the match too: 1bb costs more at high blinds.
-- **No limp.** The preflop model has none, so the small blind folds 23–30 % of hands that solvers with a limp mostly play at this ante; the page says so. A heads-up
-  limp branch is the most valuable next step (QA T-11d P-1).
+- **Limp** (B-46b, below): the small blind now folds 7–16 % of hands instead of 23–30 %.
 - **State** is stored after every hand; a reload deals the same hand again.
+
+## B-46b as built: the small blind limps
+- **Where.** SB–BB 25bb and every heads-up hand from 12.5bb up (`playGame` sets `sbLimp` when the spot has a `limpPot`). The line is the preflop
+  model's (docs/PREFLOP.md §10): limp; the BB checks, raises to 3bb (3.5bb heads-up) or jams; the limper answers, and may shove over the raise.
+- **Two more called pots**, `limpPot` (limp, check) and `isoPot` (limp, raise, call), 20 flops each (the files of the wide limped ranges are the
+  largest); 560 files in all. After a limp nobody has raised, so both sides bet one size, 50 % pot.
+- **Depths.** Heads-up flops are solved at 40, 30, 22 and 17bb, no longer at 20 and 15bb: at 15bb the SB has no small raise and the BB none over a limp, so their
+  ranges would be empty.
+- **Flaws.** The over-folder also folds its limps to a raise or a jam; the other types limp like the solver. A raise over a limp does not count as a 3-bet.
+- **Known limit.** The preflop model only estimates the play after the flop, so at short stacks the BB jams over a limp more than it should (43 % of hands at 17bb;
+  B-49). The heads-up page says so.
 
 ## Build order
 | ID | Step |
@@ -140,3 +149,17 @@ table; the poker-critic checks that the two agree.
 
 Tests to plan for: the skewed strategy still sums to 1 and stays within its limits; skew 0 equals the GTO bot; the best
 response never earns less than the GTO strategy against the same bot; hands can be replayed from a seed.
+
+## Donk bets, two c-bet sizes and all-ins as built
+- **Rule.** The player out of position chooses on every street, also when the other one bet or raised last before it. Until now that check was made for the player.
+- **Flop** (`flopConfig`): the last raiser before the flop bets 33 % or 75 % pot in raised and raised-limp pots, 33 % in 3-bet pots; the other player (a donk bet, or a bet after a check)
+  `DONK_BET` = 33 %; both 50 % in a limped pot, where a second size would pass the tree cap. One raise.
+- **All-in.** The last raise allowed on the flop, turn and river can still be answered with an all-in (`StreetSizes.lastAllin`). With at most 2.5 pots behind (`MAX_JAM`) both players can also jam as a bet
+  or over a bet; deeper jams are almost never played, so the answers to them would be poor.
+- **Checked** (`qa/scripts/donk-flop.mts`): a 33 % and a 50 % donk bet are worth the same to OOP (within the 0.3 % pot of the solves). On 7h6d3h at 40bb the BB leads 11 %, on A-Q-3 rainbow under 1 %.
+  Donk share over all flops: btn40 2.9 % (published about 2 %), co30 7 %, btn20 19 %, heads-up 12-37 % (more when shorter). The high ones come from the preflop model (the raiser jams
+  or limps many strong hands, B-49), not from the flop solves; the help texts say so (qa/reports/donk/).
+- **Turn and river** (`liveConfig`): donk bets use the same sizes as any other bet.
+- **Limit.** Inside the flop solve and the turn solve, OOP cannot lead into the aggressor on the *later* streets (`donk` = false; the tree would pass the size cap). So the EVs of a
+  flop or turn decision miss what a later donk bet adds. The street itself is solved again with it when it comes.
+- **Flawed bots** get no extra bluffs on a donk bet (`skewLead`): their flaw is betting weak hands with the lead or after a check, and leading them all would leave no weak hand to check.

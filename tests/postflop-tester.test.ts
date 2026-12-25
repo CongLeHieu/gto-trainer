@@ -207,9 +207,9 @@ describe('postflop export decoding', () => {
 
   it('re-encoding a decoded solution in export layout decodes to the same object; tampered buffers are rejected', () => {
     const sol = solvePostflop(engine, cfg({ stack: 30, raiseSizes: [[1], [1]], maxRaises: 1 }), { maxIterations: 50 });
-    const v: number[] = [5, sol.iterations, sol.exploitability, sol.ev[0], sol.ev[1], sol.nodeCount, sol.hands[0].length, sol.hands[1].length];
+    const v: number[] = [6, sol.iterations, sol.exploitability, sol.ev[0], sol.ev[1], sol.nodeCount, sol.hands[0].length, sol.hands[1].length];
     for (const p of [0, 1] as const) for (const h of sol.hands[p]) v.push(h.cards[0], h.cards[1], h.weight, h.ev, h.equity);
-    const street = [5, sol.nodes.length];
+    const street = [6, sol.nodes.length];
     sol.nodes.forEach((n, id) => {
       street.push(id, ['decision', 'fold', 'showdown'].indexOf(n.type), n.type === 'decision' ? n.player : n.type === 'fold' ? n.folder : -1, n.x[0], n.x[1]);
       if (n.type !== 'decision') return void street.push(0);

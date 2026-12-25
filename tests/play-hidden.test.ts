@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { BotId, botOf, BOTS } from '../src/lib/play/bots';
 import { addHiddenHand, candidates, evidence, HiddenSession, HiddenStep, hideType, missing, newSession, notes, parseRecord, parseSession, storeSession, tells, verdict } from '../src/lib/play/hidden';
-import { botOdds, playHand, PlayView } from '../src/lib/play/playHand';
+import { botOdds, PlayDecision, playHand, PlayView } from '../src/lib/play/playHand';
 import { PLAY_SPOTS } from '../src/lib/play/spots';
 import { nodeDeps } from './playHelpers';
 
@@ -85,6 +85,16 @@ describe('session', () => {
       expect(parseSession(bad)).toBeNull();
     }
   }, 60_000);
+
+  it('a check where a bet would be a donk bet is no chance to bluff: no type bluffs more there', () => {
+    const d = (who: 'hero' | 'bot', street: 'preflop' | 'flop' | 'turn', kind: 'raise' | 'call' | 'check'): PlayDecision => ({
+      who, street, options: [{ label: kind, kind, adds: 0 }, { label: 'Bet', kind: 'bet', adds: 1 }], chosen: 0, pot: 5, freq: null, loss: null, grade: null,
+      ...(who === 'bot' ? { odds: BOTS.map(() => 1), asGto: [1, 0], equity: 0.2 } : {}),
+    });
+    const log = [d('hero', 'preflop', 'raise'), d('bot', 'preflop', 'call'), d('bot', 'flop', 'check'), d('hero', 'flop', 'check'), d('bot', 'turn', 'check')];
+    const v = { log, spot, bot: { seat: 8, cards: [0, 21] }, result: { net: 0, lost: 0, graded: 0, exploitLost: 0, exploitGraded: 0 } } as unknown as PlayView;
+    expect(addHiddenHand(start('bluffer'), v).steps.map((s) => s.node)).toEqual(['open', 'other', 'first']);
+  });
 
   it('reads the guesses, and none from damaged data', () => {
     expect(parseRecord({ guesses: 5, right: 2 })).toEqual({ guesses: 5, right: 2 });

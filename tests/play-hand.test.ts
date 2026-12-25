@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { cardToString, parseCards, rankOf, rng } from '../src/lib/cards';
 import { FLOP_FORMAT, flopCards, sampleFlops } from '../src/lib/play/flopSet';
 import { botChoice, drawFlop, drawIndex, liveRange, nextReach, PlayDecision, playHand, PlayView, potGrade } from '../src/lib/play/playHand';
-import { addHand, botPlay, handText, noTotals, parseTotals } from '../src/lib/play/review';
-import { liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
+import { addHand, botPlay, handText, noTotals, parseTotals, rareChoice } from '../src/lib/play/review';
+import { DONK_BET, flopConfig, liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
 import { comboIndex, mapCard, PostflopSolution } from '../src/lib/postflop/postflop';
+import type { CalledPot } from '../src/lib/preflop';
 import { nodeDeps } from './playHelpers';
 
 /** Calls or checks; raises first in; bets or raises now and then. */
@@ -124,11 +125,32 @@ describe('pieces', () => {
     expect(w[comboIndex(...own)]).toBeGreaterThan(0);
     expect(w.filter((x) => x > 0)).toHaveLength(2);
   });
-  it('lets OOP bet the turn after its own bet or a street checked through, not into the aggressor', () => {
+  it('OOP may always open the flop, turn and river: a donk bet of 33 % on the flop, no choice made for the player', async () => {
     const ranges: [Float64Array, Float64Array] = [new Float64Array(1326), new Float64Array(1326)];
-    const at = (leader: 0 | 1 | null) => liveConfig({ board: parseCards('Ks8h5d7c'), pot: 6, stack: 30, leader, ranges });
-    expect([at(0).oopRaised, at(null).oopRaised, at(1).oopRaised]).toEqual([true, true, false]);
-  });
+    expect(liveConfig({ board: parseCards('Ks8h5d7c'), pot: 6, stack: 30, ranges }).oopRaised).toBe(true);
+    const spot = { seats: [8, 6] as [number, number], ranges: [Array(169).fill(1), Array(169).fill(1)] as [number[], number[]], pot: 6, stack: 30 };
+    const bets = (pot: CalledPot, oopRaised: boolean) => { const c = flopConfig({ ...spot, oopRaised }, pot, parseCards('7h6s5c')); return [c.oopRaised, ...c.streets!.flop!.betSizes]; };
+    expect(bets('srp', false)).toEqual([true, [DONK_BET], [0.33, 0.75]]);
+    expect(bets('srp', true)).toEqual([true, [0.33, 0.75], [DONK_BET]]);
+    expect(bets('limpPot', true)).toEqual([true, [0.5], [0.5]]);
+    // a short stack can also jam, and the last raise can always be answered with an all-in
+    const short = flopConfig({ ...spot, stack: 15, oopRaised: true }, 'threeBetPot', parseCards('7h6s5c')).streets!.flop!;
+    expect([short.betSizes[0].length, short.raiseSizes[0].length, short.lastAllin]).toEqual([2, 2, true]);
+    // the player calls in the BB, then bets whenever nobody has bet yet
+    let leads = 0, graded = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { v } = await play(0, false, seed, (x) => { const o = x.ask!.options, bet = o.findIndex((a) => a.kind === 'bet'); return bet >= 0 ? bet : Math.max(0, o.findIndex((a) => a.kind === 'call' || a.kind === 'check')); });
+      for (const d of v.log) expect(d.options.length).toBeGreaterThan(1);
+      const flop = v.log.filter((d) => d.street === 'flop');
+      if (!flop.length) continue;
+      leads++;
+      expect([flop[0].who, flop[0].options.map((o) => o.kind)]).toEqual(['hero', ['check', 'bet']]);
+      expect(flop[0].options[1].adds / flop[0].pot).toBeCloseTo(DONK_BET, 2);
+      if (flop[0].noGrade !== 'offRange') { graded++; expect(flop[0].loss).toHaveLength(2); }
+      expect(flop[1].who).toBe('bot');
+    }
+    expect(Math.min(leads, graded)).toBeGreaterThan(0);
+  }, 60_000);
   it('names bluffs and floats', () => {
     const d = (street: 'flop' | 'river', kind: 'bet' | 'call', equity: number) => [{ who: 'bot', street, options: [{ label: '', kind, adds: 1 }], chosen: 0, pot: 5, freq: [1], loss: null, grade: null, equity }] satisfies PlayDecision[];
     expect(botPlay(d('flop', 'bet', 0.2), 0)).toBe('bluff');
@@ -157,16 +179,20 @@ describe('pieces', () => {
       const r = rng(seed * 77);
       return (v: PlayView) => {
         const c = v.ask!.options.findIndex((o) => o.kind === 'call' || o.kind === 'check');
-        return v.street === 'preflop' ? Math.max(c, 1) : r() < 0.7 ? v.ask!.options.length - 1 : c;
+        return v.street === 'preflop' ? Math.max(c, 0) : r() < 0.7 ? v.ask!.options.length - 1 : c;
       };
     };
-    for (const seed of [37, 73]) {
+    for (const seed of [10, 11]) {
       const v = await playHand(PLAY_SPOTS[2], false, seed, nodeDeps(choose(seed)));
       const last = v.log[v.log.length - 1];
       expect([last.who, last.street]).toEqual(['bot', 'turn']);
       expect(last.loss![last.chosen]).toBeLessThan(0.03 * last.pot + 1e-9);
     }
   }, 60_000);
+  it('notes a right choice that the solver hardly ever makes', () => {
+    const d = (freq: number[], grade: PlayDecision['grade'], street: 'flop' | 'preflop' = 'flop'): PlayDecision => ({ who: 'hero', street, options: [{ label: '', kind: 'check', adds: 0 }, { label: '', kind: 'bet', adds: 2 }], chosen: 1, pot: 6, freq, loss: [0, 0.1], grade });
+    expect([rareChoice(d([0.99, 0.01], 'correct')), rareChoice(d([0.9, 0.1], 'correct')), rareChoice(d([0.99, 0.01], 'mistake')), rareChoice(d([0.99, 0.01], 'best', 'preflop'))]).toEqual([true, false, false, false]);
+  });
   it('says which hand wins', () => {
     expect(handText(parseCards('AhQcQd9s3h5c2d'))).toBe('Pair Q, kicker A');
     expect(handText(parseCards('9hQcQd9s3h5c2d'))).toBe('Two pair Q và 9');

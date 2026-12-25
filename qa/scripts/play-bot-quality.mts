@@ -11,12 +11,14 @@ const calm = (v: PlayView) => v.ask!.options.findIndex((o) => o.kind === 'call' 
 const policies: Record<string, (v: PlayView, r: () => number) => number> = {
   station: (v) => Math.max(calm(v), 0),
   maniac: (v, r) => (v.street === 'preflop' ? Math.max(calm(v), 1) : r() < 0.7 ? v.ask!.options.length - 1 : calm(v)),
+  // leads into the raiser and shoves over raises: the lines added with donk bets
+  donker: (v, r) => { const o = v.ask!.options, bet = o.findIndex((x) => x.kind === 'bet'); return v.street === 'preflop' ? Math.max(calm(v), 1) : bet >= 0 && r() < 0.8 ? bet : r() < 0.4 ? o.length - 1 : calm(v); },
   random: (v, r) => (v.street === 'preflop' ? Math.max(calm(v), 1) : Math.floor(r() * v.ask!.options.length)),
 };
 for (const [name, choose] of Object.entries(policies)) {
   const t0 = Date.now(), by: Record<string, { n: number; bb: number; pot: number; big: string[] }> = {};
   let hands = 0, net = 0;
-  for (let seed = 1; Date.now() - t0 < (seconds * 1000) / 3; seed++) {
+  for (let seed = 1; Date.now() - t0 < (seconds * 1000) / 4; seed++) {
     const r = rng(seed * 77);
     const v = await playHand(spot, seed % 2 === 0, seed, nodeDeps((x) => choose(x, r)), bot);
     hands++;
