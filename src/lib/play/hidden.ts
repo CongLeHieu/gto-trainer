@@ -1,19 +1,21 @@
 // The unnamed opponent (T-11c, docs/BOTS.md): a session against a bot whose type is drawn at random and kept from the player,
 // who works it out from the hands and guesses. What the page may show before the guess (`hideType`), the notes a player
 // would take, and after it what the bot's own choices say about its type. Pure.
+import { pick } from '../drill';
 import { isInt, isNum, isObject } from '../num';
-import { Bot, BotId, botPlays, BOTS, BOTS_KEY, GTO_BOT, isFlawed } from './bots';
+import { STREETS } from '../postflop/postflop';
+import { Bot, BotId, botOf, botPlays, BOTS, BOTS_KEY, GTO_BOT, isFlawed } from './bots';
 import type { PlayDecision, PlayStreet, PlayView } from './playHand';
 import { addHand, BLUFF_EQUITY, noTotals, parseTotals, PlayTotals } from './review';
 import { PLAY_SPOTS, PlaySpot, Seat } from './spots';
 
 const MOVES = ['passive', 'call', 'raise'] as const;
 /** Fold or check; call; bet, raise or all-in. */
-export type Move = (typeof MOVES)[number];
+type Move = (typeof MOVES)[number];
 const NODES = ['open', '3bet', '3betJam', 'bet', 'first', 'other'] as const;
 /** What the bot answers: the player's open, a 3-bet (small or all-in), a bet or raise after the flop, nothing (it may bet), another preflop action. */
-export type StepNode = (typeof NODES)[number];
-const STREETS: readonly PlayStreet[] = ['preflop', 'flop', 'turn', 'river'];
+type StepNode = (typeof NODES)[number];
+const PLAY_STREETS: readonly PlayStreet[] = ['preflop', ...STREETS];
 
 /** One choice of the bot: what the notes and the evidence need of it. */
 export interface HiddenStep {
@@ -52,7 +54,7 @@ export const sessionTypes = (s: Pick<HiddenSession, 'spot' | 'seat'>): readonly 
 /** A new session, every possible type equally likely. */
 export function newSession(spot: PlaySpot, seat: Seat, rand: () => number): HiddenSession {
   const types = candidates(spot, seat);
-  return { bot: types[Math.floor(rand() * types.length)].id, spot: spot.id, seat, totals: noTotals(), steps: [], revealed: false, guess: null };
+  return { bot: pick(types, rand).id, spot: spot.id, seat, totals: noTotals(), steps: [], revealed: false, guess: null };
 }
 
 /** The hand without anything that depends on the type of the bot: as if it were the GTO bot. */
@@ -81,8 +83,7 @@ function stepsOf(v: PlayView, hand: number): HiddenStep[] {
 
 /** The session after a finished hand (as played, not hidden). */
 export function addHiddenHand(s: HiddenSession, v: PlayView): HiddenSession {
-  const t = addHand(s.totals, hideType(v)), r = v.result!;
-  const totals = { ...t, exploitLost: t.exploitLost + r.exploitLost, exploitGraded: t.exploitGraded + r.exploitGraded };
+  const totals = addHand(s.totals, { ...v, opponent: GTO_BOT }); // the grade counts are the GTO ones
   return { ...s, totals, steps: [...s.steps, ...stepsOf(v, totals.hands)] };
 }
 
@@ -173,7 +174,7 @@ export function tells(s: HiddenSession, max = 3): Tell[] {
 }
 
 /** Exploit losses count only against a bot with a weakness. */
-export const hasExploit = (s: HiddenSession): boolean => isFlawed(BOTS.find((b) => b.id === s.bot)!);
+export const hasExploit = (s: HiddenSession): boolean => isFlawed(botOf(s.bot));
 
 const isCount = (x: unknown): x is number => isInt(x) && x >= 0;
 
@@ -186,7 +187,7 @@ export const storeSession = (s: HiddenSession): unknown => ({ ...s, key: BOTS_KE
 
 const isCard = (c: unknown) => isCount(c) && c < 52;
 const isShare = (x: unknown) => isNum(x) && x >= 0 && x <= 1 + 1e-6;
-const isStep = (x: unknown): boolean => isObject(x) && isCount(x.hand) && STREETS.includes(x.street as PlayStreet) && NODES.includes(x.node as StepNode)
+const isStep = (x: unknown): boolean => isObject(x) && isCount(x.hand) && PLAY_STREETS.includes(x.street as PlayStreet) && NODES.includes(x.node as StepNode)
   && MOVES.includes(x.move as Move) && typeof x.label === 'string' && Array.isArray(x.cards) && x.cards.length === 2 && x.cards.every(isCard) && typeof x.weak === 'boolean'
   && Array.isArray(x.gto) && x.gto.length === MOVES.length && x.gto.every(isShare)
   && Array.isArray(x.odds) && x.odds.length === BOTS.length && x.odds.every(isShare);

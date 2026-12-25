@@ -5,7 +5,7 @@ import { isObject } from '../lib/num';
 import { Bot, BotId, botOf, botPlays, GTO_BOT, Solution } from '../lib/play/bots';
 import { flopFileName } from '../lib/play/flopSet';
 import { FLOP_SET_ID } from '../lib/play/flopSetId';
-import { addHiddenHand, hideType, HiddenRecord, HiddenSession, newSession, parseRecord, parseSession, storeSession } from '../lib/play/hidden';
+import { addHiddenHand, hideType, HiddenSession, newSession, parseRecord, parseSession, storeSession } from '../lib/play/hidden';
 import { playHand, PlayDeps, PlayView } from '../lib/play/playHand';
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
 import { PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
@@ -30,7 +30,7 @@ function storedConfig(): PlayConfig {
   });
 }
 /** The seat in force: some weaknesses only show from the BB. The player's own choice stays stored. */
-export const seatOf = (c: PlayConfig): Seat => (botOf(c.bot).opensOnly ? 'bb' : c.seat);
+const seatOf = (c: PlayConfig): Seat => (botOf(c.bot).opensOnly ? 'bb' : c.seat);
 export const spotsOf = (bot: Bot): readonly PlaySpot[] => PLAY_SPOTS.filter((s) => botPlays(bot, s));
 /** The nearest settings in which the bot's weakness can show. */
 function fit(c: PlayConfig): PlayConfig {
@@ -51,12 +51,14 @@ function saveTotals(bot: BotId, totals: PlayTotals): void {
 const firstConfig = storedConfig();
 export const playStore = moduleStore({
   config: firstConfig, view: null as PlayView | null, error: '', dealing: false, totals: storedTotals(botOf(firstConfig.bot).id),
-  session: parseSession(read(SESSION_KEY)) as HiddenSession | null, record: parseRecord(read(RECORD_KEY)) as HiddenRecord,
+  session: parseSession(read(SESSION_KEY)), record: parseRecord(read(RECORD_KEY)),
 });
 type PlayState = ReturnType<typeof playStore.get>;
 
 /** The session against the unnamed opponent that is still open. */
 export const openSession = (st: PlayState): HiddenSession | null => (st.config.bot === HIDDEN && st.session && !st.session.revealed ? st.session : null);
+/** Its type has just been shown: the next hand begins a new session. */
+export const sessionOver = (st: PlayState): boolean => st.config.bot === HIDDEN && !!st.session?.revealed;
 /** The table and seat in force: an open session keeps those it began with, as they decide which types are possible. */
 export const settingsOf = (st: PlayState): Pick<PlayConfig, 'spot' | 'seat'> => openSession(st) ?? { spot: st.config.spot, seat: seatOf(st.config) };
 /** A hand is on the table and not over. */

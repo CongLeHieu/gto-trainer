@@ -3,13 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { reveal, setConfig } from './playBotRun';
 import { cardToString } from '../lib/cards';
-import { signed } from '../lib/format';
+import { pct, pctShare, signed } from '../lib/format';
 import { BotId, botOf } from '../lib/play/bots';
-import { ENOUGH_HANDS, evidence, hasExploit, HiddenRecord, HiddenSession, missing, notes, Probe, sessionTypes, tells, verdict } from '../lib/play/hidden';
+import { ENOUGH_HANDS, evidence, hasExploit, HiddenRecord, HiddenSession, missing, Note, notes, Probe, sessionTypes, tells, verdict } from '../lib/play/hidden';
 import { BLUFF_EQUITY } from '../lib/play/review';
 
-const STREET_LABELS = { preflop: 'preflop', flop: 'flop', turn: 'turn', river: 'river' } as const;
-const pct = (x: number) => `${Math.round(100 * x)}%`;
 const PROBES: Record<Exclude<Probe, 'hands'>, string> = {
   '3bet': '3-bet khi bot open',
   bet: 'bet hoặc raise sau flop để xem bot fold, call hay raise',
@@ -18,7 +16,15 @@ const PROBES: Record<Exclude<Probe, 'hands'>, string> = {
 
 function Notes({ s }: { s: HiddenSession }) {
   const rows = notes(s);
-  if (!rows.length) return <p className="muted small">Chưa có gì để ghi: bot chưa phải quyết định trong các ván vừa rồi.</p>;
+  return (
+    <details>
+      <summary className="small">Sổ ghi về đối thủ</summary>
+      {rows.length === 0 ? <p className="muted small">Chưa có gì để ghi: bot chưa phải quyết định trong các ván vừa rồi.</p> : <NotesTable rows={rows} />}
+    </details>
+  );
+}
+
+function NotesTable({ rows }: { rows: Note[] }) {
   return (
     <>
       <table className="pb-notes small">
@@ -56,10 +62,7 @@ function Guess({ s, busy }: { s: HiddenSession; busy: boolean }) {
       {hands === 0 ? <p className="muted small">Chơi xong ván đầu tiên rồi bạn có thể đoán bất cứ lúc nào.</p> : (
         <>
           <Totals s={s} />
-          <details>
-            <summary className="small">Sổ ghi về đối thủ</summary>
-            <Notes s={s} />
-          </details>
+          <Notes s={s} />
         </>
       )}
       <fieldset className="pb-types">
@@ -92,7 +95,7 @@ function verdictText(s: Parameters<typeof verdict>[0]): string {
     case 'lucky': return 'Nhưng các ván đã chơi chưa đủ rõ, nên lần này có phần may.';
     case 'even': return 'Các ván đã chơi chưa phân biệt được kiểu này với đáp án.';
     case 'fair': return 'Với những ván đã chơi, đoán như vậy là có lý, dù không đúng.';
-    case 'off': return `Các ván đã chơi nghiêng về “${top.bot.name}” hơn (${pct(top.p)}).`;
+    case 'off': return `Các ván đã chơi nghiêng về “${top.bot.name}” hơn (${pct(top.p, 0)}).`;
   }
 }
 
@@ -113,7 +116,7 @@ function Answer({ s, record, focus }: { s: HiddenSession; record: HiddenRecord; 
           {moments.length === 0 ? <p className="small muted">Phiên này bot chưa có hành động nào lộ rõ điểm yếu.</p> : (
             <ul className="small pb-tells">
               {moments.map(({ step, bot: b, gto }, i) => (
-                <li key={i}>Ván {step.hand}, {STREET_LABELS[step.street]}: <b>{step.label}</b> với {step.cards.map(cardToString).join(' ')}. Với đúng tay này ở đây, kiểu này làm vậy {pct(b)} số lần, bot GTO {gto < 0.01 ? 'gần như không bao giờ' : pct(gto)}.</li>
+                <li key={i}>Ván {step.hand}, {step.street}: <b>{step.label}</b> với {step.cards.map(cardToString).join(' ')}. Với đúng tay này ở đây, kiểu này làm vậy {pct(b, 0)} số lần, bot GTO {gto < 0.01 ? 'gần như không bao giờ' : pct(gto, 0)}.</li>
               ))}
             </ul>
           )}
@@ -125,15 +128,12 @@ function Answer({ s, record, focus }: { s: HiddenSession; record: HiddenRecord; 
           <li key={b.id} className={b.id === s.bot ? 'pb-true' : undefined}>
             <span>{b.name}{b.id === s.bot && ' (đáp án)'}{b.id === s.guess && b.id !== s.bot && ' (bạn đoán)'}</span>
             <span className="pb-bar" aria-hidden="true"><span style={{ width: `${100 * p}%` }} /></span>
-            <span>{p < 0.01 ? '<1%' : pct(p)}</span>
+            <span>{pctShare(p, 0)}</span>
           </li>
         ))}
       </ul>
       <p className="muted small">Xác suất của từng kiểu, tính từ mọi quyết định của bot với đúng bài nó cầm, khi ban đầu các kiểu có khả năng như nhau.</p>
-      <details>
-        <summary className="small">Sổ ghi về đối thủ</summary>
-        <Notes s={s} />
-      </details>
+      <Notes s={s} />
       {record.guesses > 0 && <p className="small">Bạn đã đoán đúng <b>{record.right}/{record.guesses}</b> phiên (trên máy này).</p>}
       {flawed && <p><button onClick={() => setConfig({ bot: s.bot, spot: s.spot })}>Luyện tiếp với bot này</button></p>}
     </div>

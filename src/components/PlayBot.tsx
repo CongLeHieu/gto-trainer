@@ -7,7 +7,7 @@ import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
 import { GradeBadge } from './GradeBadge';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
-import { act, dealHand, HIDDEN, inPlay, openSession, PlayConfig, playStore, resetTotals, setConfig, settingsOf, spotsOf } from './playBotRun';
+import { act, dealHand, HIDDEN, inPlay, openSession, PlayConfig, playStore, resetTotals, sessionOver, setConfig, settingsOf, spotsOf } from './playBotRun';
 import { PlayHidden } from './PlayHidden';
 import { useSettingsDialogOpen } from './TournamentSettings';
 import { cardToString } from '../lib/cards';
@@ -36,23 +36,20 @@ export function PlayBot() {
   const { spot: spotId, seat } = settingsOf(st);
   const spot = PLAY_SPOTS.find((s) => s.id === spotId)!, bot = botOf(config.bot), flawed = isFlawed(bot);
   const botName = hidden ? 'Đối thủ ẩn danh' : bot.name;
-  /** The type has just been shown: the next hand begins a new session, so never by a stray key. */
-  const over = hidden && !!st.session?.revealed;
+  const over = sessionOver(st);
 
   const blocked = useSettingsDialogOpen(), reading = useGlossaryOpen();
   const off = useRef(false);
   off.current = blocked || reading;
-  const noNext = useRef(false);
-  noNext.current = over;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as Element | null;
       if (off.current || e.ctrlKey || e.metaKey || e.altKey || t?.closest?.(TEXT_ENTRY)) return;
-      const v = playStore.get().view;
+      const now = playStore.get(), v = now.view;
       const go = e.key === ' ' || e.key === 'Enter';
       if (e.key === ' ' && v && !isNative(t)) e.preventDefault();
       if (e.repeat || !v) return;
-      if (go && v.status === 'done' && !noNext.current && !isNative(t)) { e.preventDefault(); void dealHand(); return; }
+      if (go && v.status === 'done' && !sessionOver(now) && !isNative(t)) { e.preventDefault(); void dealHand(); return; }
       if (!v.ask) return;
       const digit = /^[1-9]$/.test(e.key) ? +e.key - 1 : v.ask.options.findIndex((o) => KEYS[o.kind] === e.key.toUpperCase());
       if (digit >= 0 && digit < v.ask.options.length) act(digit);
@@ -111,7 +108,7 @@ export function PlayBot() {
           </>
         )}
         {error && <p className="warn" role="alert">{error}. <button className="link" onClick={() => void dealHand()}>Chia ván mới</button></p>}
-        {view && !error && <Table key={view.seed} v={view} dealing={dealing} next={over ? 'Phiên mới' : 'Ván tiếp'} />}
+        {view && !error && <Table key={view.seed} v={view} dealing={dealing} over={over} />}
       </div>
       <div>
         {hidden && st.session && <PlayHidden session={st.session} record={st.record} busy={inPlay(st)} />}
@@ -163,12 +160,12 @@ export function PlayBot() {
 
 const cardsText = (cards: readonly number[]) => cards.map(cardToString).join(' ');
 
-function Table({ v, dealing, next }: { v: PlayView; dealing: boolean; next: 'Ván tiếp' | 'Phiên mới' }) {
-  const ref = useRef<HTMLDivElement>(null), nextRef = useRef<HTMLButtonElement>(null);
+function Table({ v, dealing, over }: { v: PlayView; dealing: boolean; over: boolean }) {
+  const ref = useRef<HTMLDivElement>(null), next = useRef<HTMLButtonElement>(null);
   const done = v.status === 'done';
   // the focus stays in the hand when the buttons go; its end gives the focus to "Ván tiếp"
   useEffect(() => { if (mayTakeFocus(document.activeElement)) ref.current?.focus({ preventScroll: true }); }, [v.log.length]);
-  useEffect(() => { if (done && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [done]);
+  useEffect(() => { if (done && mayTakeFocus(document.activeElement)) next.current?.focus({ preventScroll: true }); }, [done]);
   const seat = (w: Who) => {
     const p = v[w], open = w === 'hero' || done;
     const own = v.log.filter((d) => d.who === w), last = own[own.length - 1];
@@ -213,7 +210,7 @@ function Table({ v, dealing, next }: { v: PlayView; dealing: boolean; next: 'Vá
         {done && (
           <>
             <Outcome v={v} />
-            <div className="row"><button className="primary" ref={nextRef} disabled={dealing} onClick={() => void dealHand()}>{next}{next === 'Ván tiếp' && <> <span className="kbd">(Space)</span></>}</button></div>
+            <div className="row"><button className="primary" ref={next} disabled={dealing} onClick={() => void dealHand()}>{over ? 'Phiên mới' : <>Ván tiếp <span className="kbd">(Space)</span></>}</button></div>
           </>
         )}
       </div>
