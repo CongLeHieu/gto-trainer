@@ -6,7 +6,7 @@ import { fmtBb } from './format';
 import { clamp } from './num';
 import { HAND_CLASSES } from './hands';
 import { CHART_GRID, CHART_MAX, CHART_MIN, ChartRow } from './nashChart';
-import { PfAction, PreflopGame, preflopSizes } from './preflop';
+import { hasLimp, PfAction, PreflopGame, preflopSizes } from './preflop';
 import type { PreflopGridNote, PreflopSource } from './preflopService';
 import {
   actionLabel, defaultOpenerOf, gridNoteText, nearestGridStack, nodeTitle, PF_MAX_STACK, PF_MIN_STACK, PF_PUSHFOLD_MAX, PF_QUICK_STACKS,
@@ -78,13 +78,15 @@ export function optionIndex(options: readonly ImportOption[], key: string): numb
 }
 
 /**
- * The action options of a node. RFI: Open (raise + all-in), Raise, All-in. Facing a raise: Defend (every non-fold
+ * The action options of a node. RFI: Open (raise + all-in), Raise, All-in; the SB who may limp also Limp and all three. Facing a raise: Defend (every non-fold
  * action), then each one; only the BB flats in the model, and 3-bet exists only when its size fits the stack. Facing
  * an all-in: Call.
  */
 export function preflopImportActions(game: PreflopGame, node: PreflopNode): ImportOption[] {
   if (node.kind === 'rfi') {
-    return [{ key: 'open', label: 'Open (Raise + All-in)', picks: ['raise', 'allin'] }, { key: 'raise', label: 'Raise', picks: ['raise'] }, { key: 'allin', label: 'All-in', picks: ['allin'] }];
+    const limp: ImportOption[] = hasLimp(game, node.hero)
+      ? [{ key: 'limp', label: 'Limp', picks: ['call'] }, { key: 'play', label: 'Vào pot (Limp + Raise + All-in)', picks: ['call', 'raise', 'allin'] }] : [];
+    return [{ key: 'open', label: 'Open (Raise + All-in)', picks: ['raise', 'allin'] }, { key: 'raise', label: 'Raise', picks: ['raise'] }, { key: 'allin', label: 'All-in', picks: ['allin'] }, ...limp];
   }
   if (node.kind === 'vsJam') return [{ key: 'call', label: 'Call', picks: ['call'] }];
   const acts: PfAction[] = [];
@@ -190,7 +192,7 @@ export function importName(spot: ImportSpot): string {
     const { node, picks } = spot;
     const hero = labels[node.hero], opener = labels[node.opener], s = `${fmtBb(spot.stackBb)}bb`;
     if (node.kind === 'vsJam') name = `${hero} call vs ${opener} shove ${s}`;
-    else if (node.kind === 'rfi') name = `${hero} ${picks.length > 1 ? 'open' : picks[0] === 'raise' ? 'raise' : 'open shove'} ${s}`;
+    else if (node.kind === 'rfi') name = `${hero} ${picks.includes('call') ? (picks.length > 1 ? 'limp/raise/shove' : 'limp') : picks.length > 1 ? 'open' : picks[0] === 'raise' ? 'raise' : 'open shove'} ${s}`;
     else name = `${hero} ${vsRaiseVerb(picks)} vs ${opener} open ${s}`;
   }
   return `${tableLabel(spot.n, 'HU')} ${name}`.slice(0, 100);

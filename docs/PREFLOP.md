@@ -81,9 +81,8 @@ k: fold | raise o_k | all-in
   game of `solveMultiPushFold` (§5.1).
 
 ### 1.4 SB
-Batch 1: SB **raise-only** (open `openBb + 1`) whatever the `open.sb` setting (GG preset = limp-or-raise). The UI says
-so when the setting is "Limp hoặc raise". SB limp tree (BB vs limp: check / iso-raise / jam; SB vs iso: fold / call /
-jam) is B-46 (Phase 3, after batch 2).
+The SB raises to `openBb + 1`. With `open.sb` = "Limp hoặc raise" he may also limp (B-46, §10); with "Chỉ raise" he is
+raise-or-fold. The bots still play the raise-only tree.
 
 ### 1.5 Independence of opener sub-games (chipEV)
 In chipEV a player who folds keeps a fixed stack, so the sub-game "folded to k" does not depend on what earlier seats
@@ -304,7 +303,7 @@ is not shown there (QA P3-1a R-7 / T-5). The preflop view adds what push/fold ca
   neither green nor red.
 - Notice when the settings imply ICM (stage ≠ early / mid) or bounties (PKO / KO): "Thiết lập giải: {stage}{, PKO} —
   kết quả ở đây là chipEV, chưa tính ICM / bounty (đợt sau). Với ≤ 20bb dùng Study push/fold."
-- Notice when `open.sb = 'limpRaise'`: "SB chỉ raise trong đợt này (limp sẽ có sau)."
+- The settings line says what the SB does: "SB limp hoặc raise 3bb" / "SB chỉ raise 3bb".
 - Progress `[role=status]`: "Đang giải… {i}/{cap} vòng lặp" + "Huỷ".
 
 ---
@@ -416,7 +415,7 @@ Worker: `{ id, kind: 'preflop', game: PreflopGame, opener: number }` → `Preflo
 
 ## 7. Out of scope for batch 1
 Drills (batch 3), vs-3-bet / vs-4-bet Study nodes and 4-bet-to-size (batch 2), ICM / PKO in the preflop solver and the
-chipEV ↔ ICM comparison (batch 2), SB limp (B-46), multiway / squeeze (B-47), per-seat stacks (B-48), real postflop
+chipEV ↔ ICM comparison (batch 2), SB limp (B-46, built: §10), multiway / squeeze (B-47), per-seat stacks (B-48), real postflop
 (Phase 4), the Ranges-tab range builder comparison.
 
 ## 8. Batch 1b: shipped preflop grid (B-43) — specification
@@ -1041,3 +1040,30 @@ with the other constants against our postflop solver.
 - **Not done.** Full backward ICM chain for the earlier openers (an option, or by default now that ICM
   evaluations are cheap, B-18); cooperative cancel + chain progress (F-6); warm start from the chipEV answer (F-7);
   ICM answers in the drills (B-45).
+
+## 10. SB limp (B-46, built 2026-12-25)
+
+`PreflopGame.sbLimp` (from `open.sb`; ignored for every opener but the SB, heads-up the button):
+```
+SB: fold | limp 1bb | raise o | all-in
+  limp → BB: check   → POSTFLOP (limped pot, realization model)      [terminal]
+             raise z → SB: fold | call → POSTFLOP | all-in → BB: call | fold
+             all-in  → SB: call | fold
+```
+- **Sizes.** z = 3bb (`ISO_IP`), 3.5bb heads-up where the BB is out of position (`ISO_OOP`); only when z ≤ a third of the
+  effective stack. No small limp-raise, no second size.
+- **Pots.** Limped and raised-limp pots use the realization model of single-raised pots (no stack-off mixture in chipEV; the
+  low-SPR one with ICM). All-ins are exact. ICM works as in §9.5: the limp also moves the fold values of the earlier openers.
+- **Actions.** `call` is every passive action: limp first in, check behind the limp. That node (`vsLimp`) has no fold, so its
+  EVs are relative to the check (`PreflopReport.base`). Nodes: `vsLimp`, `vsIso`, `vsLimpJam`, `vsLimpRaise`.
+- **Grid (format 4).** Every file has one more opener entry, flagged `limp: true` (1,134 sub-games; 4.4 MB raw, 1.15 MB gzip).
+  The 945 raise-only entries are byte-identical to format 3, so the solved flops of the bots stay valid.
+- **Results** (BB ante, 15–60bb). The SB folds 15–19% instead of 35–40% (heads-up 7–14% instead of 20–30%), limps 39–62% and
+  gains 0.04–0.10bb a hand.
+- **Known limits.** (1) Speculative hands (22–66, suited connectors) are undervalued after the flop, so both the SB and the BB
+  behind a limp jam them too deep: 15–30bb, heads-up up to 50bb (76s at 40bb: +0.11bb over the check). (2) Many hands are
+  near ties: limp / raise for the SB, check / raise for the BB (72o raises for +0.02bb). The Study panel and the drill notes say
+  both; the drill does not deal the jams of (1) from 25bb, nor BB hands whose check and best raise are within 0.05bb
+  (`limpArtefact`). The cure is B-49.
+- **Hand histories.** From 13bb the SB first in and the BB behind an SB limp are graded with this tree; a BB raise only when it
+  is 2.5–4bb (heads-up 4.5bb) and about a third of the stack at most. Not yet: the limper's second decision.

@@ -15,7 +15,7 @@ const N = 169;
 
 describe('preflop study: game and node from the settings', () => {
   it('game: table size, antes and open size of the settings, uniform stack', () => {
-    expect(preflopGameFromSettings(defaultSettings(), 25)).toEqual({ n: 8, stackBb: 25, ante: { type: 'bb', amount: 1 }, openBb: 2 });
+    expect(preflopGameFromSettings(defaultSettings(), 25)).toEqual({ n: 8, stackBb: 25, ante: { type: 'bb', amount: 1 }, openBb: 2, sbLimp: true });
     const wpt = preflopGameFromSettings(sitePreset('wpt'), 40);
     expect(wpt).toEqual({ n: 9, stackBb: 40, ante: { type: 'classic', amount: 0.125 }, openBb: 2.2 });
   });

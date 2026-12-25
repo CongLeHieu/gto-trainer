@@ -3,5 +3,5 @@
 // cache of a URL never outlives its bytes. PREFLOP_GRID_FINGERPRINT: the solver-side id written in every file header
 // (gridIdOf: solver fingerprint, file format, build policy, grid); tests/p3-grid.test.ts fails when the solver no
 // longer matches it.
-export const PREFLOP_GRID_ID = 'af8d3ce178';
-export const PREFLOP_GRID_FINGERPRINT = '687272a619';
+export const PREFLOP_GRID_ID = '169d65aee2';
+export const PREFLOP_GRID_FINGERPRINT = '7435d09a7b';

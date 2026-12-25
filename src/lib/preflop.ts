@@ -10,6 +10,10 @@
 //             4-bet  → j: fold | call (4-bet pot, realization model) | all-in (5-bet jam) → k: call (exact showdown) | fold
 //             all-in → j: call (exact showdown) | fold
 //         all-in → k: call (exact showdown) | fold
+// SB limp (B-46, §10; `sbLimp`, only when the opener is the SB / the heads-up button): the SB may also complete to 1bb:
+//     limp → BB: check (limped pot, realization model) | iso-raise z (when available) | all-in
+//         iso    → SB: fold | call (raised pot, realization model) | all-in → BB: call (exact showdown) | fold
+//         all-in → SB: call (exact showdown) | fold
 // ONE RESPONDER AT MOST (as in the push/fold solver): the first responder who does not fold ends the action, every later
 // seat folds. Bias: a cold call would be far too attractive (nobody behind squeezes or overcalls, the blinds become dead
 // money split by two players), so by default only the BB may flat; no multiway pots.
@@ -94,8 +98,15 @@ export interface PreflopGame {
    * 3-bet is the 4-bet jam). Default true (PREFLOP.md §9).
    */
   fourBet?: boolean;
+  /**
+   * The SB (heads-up: the button) may limp when everyone folds to him (B-46, PREFLOP.md §10; the settings' `open.sb` =
+   * 'limpRaise'). Default false: raise or fold. Changes only the SB's own sub-game (chipEV); under ICM also the fold
+   * values of the earlier openers.
+   */
+  sbLimp?: boolean;
 }
 
+/** 'call' is every passive action: a call, the SB's limp (open node) and the BB's check behind it (vsLimp). */
 export type PfAction = 'fold' | 'call' | 'raise' | 'allin';
 
 /** One infoset kind of one seat. */
@@ -116,7 +127,7 @@ export interface PreflopOpenerResult {
   k: number;
   labels: string[];
   stackBb: number;
-  /** k: fold / raise / allin (no raise when allowRaise is false). */
+  /** k: fold / call (the SB's limp, `sbLimp` only) / raise / allin (no raise when allowRaise is false). */
   open: PreflopNodeSolution;
   /** Index j (responder seat); null for j ≤ k. Responder vs the raise: fold / call / raise (3-bet, when available) / allin. */
   vsRaise: (PreflopNodeSolution | null)[];
@@ -132,6 +143,14 @@ export interface PreflopOpenerResult {
   vs4betRaise: (PreflopNodeSolution | null)[];
   /** Opener vs j's 5-bet jam over his 4-bet: fold / call. null when there is no 4-bet to size. */
   vs5bet: (PreflopNodeSolution | null)[];
+  /** BB vs the SB's limp: call (= check) / raise (iso, when available) / allin; no fold. null without a limp. */
+  vsLimp: (PreflopNodeSolution | null)[];
+  /** The limper vs the BB's raise: fold / call / allin. */
+  vsIso: (PreflopNodeSolution | null)[];
+  /** The limper vs the BB's all-in: fold / call. */
+  vsLimpJam: (PreflopNodeSolution | null)[];
+  /** BB vs the limper's all-in over his raise: fold / call. */
+  vsLimpRaise: (PreflopNodeSolution | null)[];
   exploitability: number;
   iterations: number;
   converged: boolean;
@@ -182,6 +201,11 @@ export const inPosition = (n: number, k: number, j: number): boolean => postflop
 /** 4-bet to size over a 3-bet x (PREFLOP.md §9.1): 2.2× when the opener is in position, 2.5× out of position. */
 export const FOUR_BET_IP = 2.2;
 export const FOUR_BET_OOP = 2.5;
+/** The BB's raise over an SB limp (bb to): in position (n ≥ 3) / out of position (heads-up). */
+export const ISO_IP = 3;
+export const ISO_OOP = 3.5;
+/** The SB's sub-game with a limp: the option is on and k is the SB (heads-up: the button). */
+export const hasLimp = (g: PreflopGame, k: number): boolean => g.sbLimp === true && g.allowRaise !== false && k === g.n - 2;
 /** A non-all-in 4-bet exists only when it is at most this share of the effective live stack (else: 4-bet jam only). */
 export const FOUR_BET_MAX_SHARE = 0.4;
 
@@ -190,11 +214,12 @@ export const FOUR_BET_MAX_SHARE = 0.4;
  * of each responder j (3× the open in position, 4× out of position, rounded to 0.5bb; null for j ≤ k or when it
  * exceeds a third of the effective live stack), the opener's 4-bet over that 3-bet (FOUR_BET_IP / FOUR_BET_OOP × the
  * 3-bet, rounded to 0.5bb; null without a 3-bet, with `fourBet: false` or above FOUR_BET_MAX_SHARE of the effective
- * live stack) and every seat's all-in (its live stack).
+ * live stack), the BB's raise over the SB's limp (`iso`: ISO_IP / ISO_OOP; null without a limp or above a third of the
+ * effective live stack) and every seat's all-in (its live stack).
  */
 export function preflopSizes(
   g: PreflopGame, k: number, { live } = posts(multiGame(g)),
-): { open: number; threeBet: (number | null)[]; fourBet: (number | null)[]; allIn: number[] } {
+): { open: number; threeBet: (number | null)[]; fourBet: (number | null)[]; iso: number | null; allIn: number[] } {
   const open = g.n >= 3 && k === g.n - 2 ? g.openBb + 1 : g.openBb;
   const threeBet = live.map((_, j) => {
     if (j <= k) return null;
@@ -206,9 +231,12 @@ export function preflopSizes(
     const y = fourBetSize(g.n, k, j, x);
     return y <= FOUR_BET_MAX_SHARE * Math.min(live[k], live[j]) + 1e-9 ? y : null;
   });
-  return { open, threeBet, fourBet, allIn: live };
+  const z = isoSize(g.n);
+  const iso = hasLimp(g, k) && z <= Math.min(live[k], live[g.n - 1]) / 3 + 1e-9 ? z : null;
+  return { open, threeBet, fourBet, iso, allIn: live };
 }
 
+const isoSize = (n: number) => (inPosition(n, n - 2, n - 1) ? ISO_IP : ISO_OOP);
 /** Unclamped 3-bet of responder j over opener k's open (3× in position, 4× out of position, 0.5bb steps). */
 const threeBetSize = (n: number, k: number, j: number, open: number) => round05((inPosition(n, k, j) ? 3 : 4) * open);
 /** Unclamped 4-bet of opener k over j's 3-bet x (j in position → the opener is OOP postflop → the bigger 4-bet). */
@@ -262,19 +290,21 @@ export function sprDepth(r: RealizationModel, behind: number, pot: number): numb
   return Math.max(0, Math.min(1, (spr - r.sprNone) / (r.sprFull - r.sprNone)));
 }
 
-/** Cache key of an opener sub-game (n, S, ante, open, realization, allowRaise, k). */
+/** Cache key of an opener sub-game (n, S, ante, open, realization, allowRaise, k, SB limp). */
 export function preflopKey(g: PreflopGame, k: number): string {
-  return JSON.stringify([g.n, g.stackBb, g.ante.type, g.ante.amount, g.openBb, model(g), g.allowRaise !== false, g.flats ?? 'bb', g.fourBet !== false, k]);
+  return JSON.stringify([g.n, g.stackBb, g.ante.type, g.ante.amount, g.openBb, model(g), g.allowRaise !== false, g.flats ?? 'bb', g.fourBet !== false, k, ...(g.sbLimp ? ['limp'] : [])]);
 }
 
 /** Terminal types of an opener sub-game (PREFLOP.md §5.2). */
 export type PfTerminal =
   | 'openJamSteal' | 'openJamShowdown' | 'raiseSteal' | 'srp' | 'threeBetFold' | 'threeBetPot'
   | 'fourBetJamFold' | 'fourBetJamShowdown' | 'responderJamFold' | 'responderJamShowdown'
-  | 'fourBetFold' | 'fourBetPot' | 'fiveBetFold' | 'fiveBetShowdown';
+  | 'fourBetFold' | 'fourBetPot' | 'fiveBetFold' | 'fiveBetShowdown'
+  | 'limpPot' | 'limpFold' | 'isoPot' | 'isoFold' | 'limpShowdown';
 export const PF_TERMINALS: PfTerminal[] = [
   'openJamSteal', 'openJamShowdown', 'raiseSteal', 'srp', 'threeBetFold', 'threeBetPot', 'fourBetJamFold', 'fourBetJamShowdown',
   'responderJamFold', 'responderJamShowdown', 'fourBetFold', 'fourBetPot', 'fiveBetFold', 'fiveBetShowdown',
+  'limpPot', 'limpFold', 'isoPot', 'isoFold', 'limpShowdown',
 ];
 
 /** What terminalStacks needs of opener k's sub-game, computed once per solve: chip game, posts and sizes. */
@@ -287,7 +317,9 @@ function terminalCtx(g: PreflopGame, k: number): TerminalCtx {
 
 /**
  * Final stacks (bb, every seat) at a terminal of opener k's sub-game with responder j (ignored for the steals).
- * `outcome`: showdowns: 'k' | 'j' | 'tie' (winner); called pots ('srp', 'threeBetPot', 'fourBetPot'): k's effective
+ * Limp line: 'limpFold' = the limper folds to the BB's raise / all-in, 'isoFold' = the BB folds his raise to the limper's
+ * all-in, 'limpShowdown' = either all-in called.
+ * `outcome`: showdowns: 'k' | 'j' | 'tie' (winner); called pots ('srp', 'threeBetPot', 'fourBetPot', 'limpPot', 'isoPot'): k's effective
  * share σ of the pot (0..1; calledPot: the stack-off mixture).
  * Uncontested pots: the winner takes back his own chips plus everything else posted. Folded seats keep stack − ante −
  * blind. Showdowns / steals: pushfoldMulti's accounting (excess of a bigger stack returned). `ctx`: terminalCtx(g, k).
@@ -297,7 +329,7 @@ export function terminalStacks(
 ): number[] {
   const { blind, ante, live } = pg;
   if (t === 'openJamSteal' || t === 'raiseSteal') return stealStacks(mg, k, pg);
-  if (t === 'openJamShowdown' || t === 'fourBetJamShowdown' || t === 'responderJamShowdown' || t === 'fiveBetShowdown') {
+  if (t === 'openJamShowdown' || t === 'fourBetJamShowdown' || t === 'responderJamShowdown' || t === 'fiveBetShowdown' || t === 'limpShowdown') {
     return outcome === 'tie' ? tieStacks(mg, k, j, pg) : showdownStacks(mg, k, j, outcome === 'j' ? j : k, pg);
   }
   const x = sz.threeBet[j] ?? threeBetSize(g.n, k, j, sz.open);
@@ -312,6 +344,10 @@ export function terminalStacks(
     out[j] = live[j] - invEff + (1 - share) * potEff;
   };
   if (t === 'srp') called(sz.open, false);
+  else if (t === 'limpPot') called(1, false);
+  else if (t === 'isoPot') called(isoSize(g.n), false);
+  else if (t === 'limpFold') uncontested(j, k, 1);
+  else if (t === 'isoFold') uncontested(k, j, isoSize(g.n));
   else if (t === 'threeBetPot') called(x);
   else if (t === 'threeBetFold') uncontested(j, k, sz.open);
   else if (t === 'fourBetPot') called(y);
@@ -423,7 +459,8 @@ function updateRegrets(s: Infoset) {
 }
 
 // Action slots.
-const O_FOLD = 0, O_RAISE = 1, O_JAM = 2; // opener root
+const O_FOLD = 0, O_RAISE = 1, O_JAM = 2, O_LIMP = 3; // opener root (slot 3, the SB's limp, added in B-46)
+const L_CHECK = 0, L_ISO = 1, L_JAM = 2; // BB vs the limp (the limper vs the iso: C_FOLD | C_CALL | V_JAM)
 const R_FOLD = 0, R_CALL = 1, R_3BET = 2, R_JAM = 3; // responder vs raise
 const C_FOLD = 0, C_CALL = 1; // two-way call / fold infosets
 const T_FOLD = 0, T_CALL = 1, T_JAM = 2, T_4BET = 3; // opener vs 3-bet (slot 3, the 4-bet to size, added in batch 2)
@@ -458,6 +495,19 @@ interface Branch {
   w4: Float64Array;
 }
 
+/** Constants of the SB's limp branch (its all-ins use the Branch's `sd`). */
+interface LimpBranch {
+  /** The BB's raise over the limp (null: check or all-in only). */
+  iso: number | null;
+  /** The limped pot (the BB checks) and the raised pot (the limper calls). */
+  pot: Lottery; isoPot: Lottery;
+  /** The limper folds (loses 1bb); the BB folds his raise to the limper's all-in. */
+  kLosesLimp: Float64Array; kWinsIso: Float64Array;
+  /** w × k's realized share of the limped / raised pot, [h_k * N + x_j]; wI empty without a raise. */
+  wL: Float64Array;
+  wI: Float64Array;
+}
+
 /**
  * Payoffs of a sub-game (PREFLOP.md §9.5): the utility of every seat for final stacks (bb), with the winner / loser of
  * an all-in (bounties). chipEV (default, `linear`): the stacks themselves — a folded seat's utility never changes, so
@@ -488,8 +538,9 @@ export function preflopOpenerErrors(g: PreflopGame, k: number): string[] {
 }
 
 /** The Study-facing infoset kinds of a result, per responder seat (PreflopOpenerResult minus `open`). */
-export type PreflopSeatNode = 'vsJam' | 'vsRaise' | 'vs3bet' | 'vsResponderJam' | 'vs4bet' | 'vs4betRaise' | 'vs5bet';
-export const PREFLOP_SEAT_NODES: PreflopSeatNode[] = ['vsJam', 'vsRaise', 'vs3bet', 'vsResponderJam', 'vs4bet', 'vs4betRaise', 'vs5bet'];
+export type PreflopSeatNode = 'vsJam' | 'vsRaise' | 'vs3bet' | 'vsResponderJam' | 'vs4bet' | 'vs4betRaise' | 'vs5bet'
+  | 'vsLimp' | 'vsIso' | 'vsLimpJam' | 'vsLimpRaise';
+export const PREFLOP_SEAT_NODES: PreflopSeatNode[] = ['vsJam', 'vsRaise', 'vs3bet', 'vsResponderJam', 'vs4bet', 'vs4betRaise', 'vs5bet', 'vsLimp', 'vsIso', 'vsLimpJam', 'vsLimpRaise'];
 
 /**
  * A strategy profile of an opener sub-game in the result's layout: per infoset, one row per action (in the result's
@@ -682,6 +733,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
   const foldK = opts.foldValue ? opts.foldValue[k] : U(base)[k];
   const canFlat = (j: number) => g.flats === 'all' || j === n - 1;
   const branches: Branch[] = [];
+  let limp: LimpBranch | null = null; // hasLimp: the SB's sub-game, whose only responder (c = 0) is the BB
   for (let c = 0; c < nc; c++) {
     const j = k + 1 + c;
     const ip = inPosition(n, k, j);
@@ -771,11 +823,19 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       w3: tb !== null ? shareTable(tb, true) : new Float64Array(0),
       w4: fb !== null ? shareTable(fb, true) : new Float64Array(0),
     });
+    if (hasLimp(g, k)) {
+      const { iso } = sz;
+      limp = {
+        iso, pot: lottery(1, false), isoPot: iso !== null ? lottery(iso, false) : ZL(),
+        kLosesLimp: U(ts(j, 'limpFold')), kWinsIso: iso !== null ? U(ts(j, 'isoFold')) : Z(),
+        wL: shareTable(1, false), wI: iso !== null ? shareTable(iso, false) : new Float64Array(0),
+      };
+    }
   }
   const stealK = uSteal[k];
 
   // --- Infosets
-  const root = infoset([true, allowRaise, true]);
+  const root = infoset([true, allowRaise, true, ...(limp ? [true] : [])]);
   const vsJam = branches.map(() => infoset([true, true]));
   const vsRaise = branches.map((b) => infoset([true, canFlat(b.j), b.threeBet !== null, true]));
   const vs3 = branches.map((b) => infoset([true, true, true, b.fourBet !== null]));
@@ -783,7 +843,12 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
   const vsRJ = branches.map(() => infoset([true, true]));
   const vs4R = branches.map(() => infoset([true, true, true]));
   const vs5 = branches.map(() => infoset([true, true]));
-  const all = [root, ...vsJam, ...vsRaise, ...vs3, ...vs4, ...vsRJ, ...vs4R, ...vs5];
+  // The limp branch: BB vs the limp, the limper vs the BB's raise / all-in, BB vs the limper's all-in over his raise.
+  const lb = limp && {
+    ...limp, b: branches[0],
+    vsL: infoset([true, limp.iso !== null, true]), vsI: infoset([true, true, true]), vsLJ: infoset([true, true]), vsLR: infoset([true, true]),
+  };
+  const all = [root, ...vsJam, ...vsRaise, ...vs3, ...vs4, ...vsRJ, ...vs4R, ...vs5, ...(lb ? [lb.vsL, lb.vsI, lb.vsLJ, lb.vsLR] : [])];
 
   // --- Evaluation buffers. Opener side (per c, per h; sums over x of w·σ_responder); responder side (per c, per x).
   const nzx = new Int32Array(N);
@@ -927,6 +992,79 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
     return v;
   };
 
+  // --- The limp branch. Masses per limper class h: the BB's check (a, Σ share), all-in and iso-raise (a, win / tie or Σ
+  // share), and his calls of the limper's all-in over the raise (q). Per BB class x: the conditional weight of each node.
+  const limpBuf = () => Array.from({ length: 8 }, () => new Float64Array(N));
+  const [LCa, LCs, LJa, LJb, LJt, LIa, LIs, LQa] = limpBuf();
+  const [LQb, LQt, XA, XS, XJa, XJb, XJt, XIa] = limpBuf();
+  const [XIs, XQa, XQb, XQt, evLimp, brLimp] = limpBuf();
+  const vQ = new Float64Array(N), NONE = new Float64Array(0);
+  const limpMasses = (sg: (s: Infoset) => Float64Array[]) => {
+    if (!lb) return;
+    const l = sg(lb.vsL), call = sg(lb.vsLR)[C_CALL];
+    sums3(l[L_CHECK], w, lb.wL, NONE, LCa, LCs, vQ);
+    sums3(l[L_JAM], w, wWin, wTie, LJa, LJb, LJt);
+    if (lb.iso === null) return; // the raise's masses stay 0
+    sums3(l[L_ISO], w, lb.wI, NONE, LIa, LIs, vQ);
+    for (let x = 0; x < N; x++) vQ[x] = l[L_ISO][x] * call[x];
+    sums3(vQ, w, wWin, wTie, LQa, LQb, LQt);
+  };
+  /** Seat p's value of the limp when k holds h (unnormalized: × W(h)), from the masses of the last limpMasses. */
+  const limpValue = (sg: (s: Infoset) => Float64Array[], h: number, p: number): number => {
+    const { b, pot, isoPot, kLosesLimp, kWinsIso, vsI, vsLJ } = lb!;
+    const i = sg(vsI), j = sg(vsLJ);
+    return lot(pot, p, LCa[h], LCs[h], 0, 0) + j[C_FOLD][h] * LJa[h] * kLosesLimp[p] + j[C_CALL][h] * showdown(b, p, LJa[h], LJb[h], LJt[h])
+      + i[C_FOLD][h] * LIa[h] * kLosesLimp[p] + i[C_CALL][h] * lot(isoPot, p, LIa[h], LIs[h], 0, 0)
+      + i[V_JAM][h] * (showdown(b, p, LQa[h], LQb[h], LQt[h]) + (LIa[h] - LQa[h]) * kWinsIso[p]);
+  };
+  /** The limper's counterfactual values (root limp, vs the BB's raise, vs his all-in) and the limp's best-response value. */
+  const evaluateLimper = (sg: (s: Infoset) => Float64Array[]) => {
+    if (!lb) return;
+    limpMasses(sg);
+    const { b, pot, isoPot, kLosesLimp, kWinsIso } = lb;
+    const cfI = lb.vsI.cfv, cfJ = lb.vsLJ.cfv;
+    for (let h = 0; h < N; h++) {
+      const inv = invRowW[h];
+      cfJ[C_FOLD][h] = inv * LJa[h] * kLosesLimp[k];
+      cfJ[C_CALL][h] = inv * showdown(b, k, LJa[h], LJb[h], LJt[h]);
+      cfI[C_FOLD][h] = inv * LIa[h] * kLosesLimp[k];
+      cfI[C_CALL][h] = inv * lot(isoPot, k, LIa[h], LIs[h], 0, 0);
+      cfI[V_JAM][h] = inv * (showdown(b, k, LQa[h], LQb[h], LQt[h]) + (LIa[h] - LQa[h]) * kWinsIso[k]);
+      evLimp[h] = inv * limpValue(sg, h, k);
+      brLimp[h] = inv * lot(pot, k, LCa[h], LCs[h], 0, 0) + best(lb.vsI, h) + best(lb.vsLJ, h);
+    }
+    root.cfv[O_LIMP].set(evLimp);
+  };
+  /** The BB's counterfactual values vs the limp and vs the limper's all-in over his raise. */
+  const evaluateLimpBB = (sg: (s: Infoset) => Float64Array[], limps: Float64Array) => {
+    if (!lb) return;
+    const { b, pot, isoPot, kLosesLimp, kWinsIso, wL, wI, iso } = lb;
+    const j = b.j, i = sg(lb.vsI), lj = sg(lb.vsLJ)[C_CALL], call = sg(lb.vsLR);
+    for (const a of [XA, XS, XJa, XJb, XJt, XIa, XIs, XQa, XQb, XQt]) a.fill(0);
+    for (let h = 0; h < N; h++) {
+      const r = limps[h];
+      if (!(r > 0)) continue;
+      const row = h * N, rj = r * lj[h], rc = r * i[C_CALL][h], rq = r * i[V_JAM][h];
+      for (let x = 0; x < N; x++) {
+        const ix = row + x, wv = w[ix], ww = wWin[ix], wt = wTie[ix];
+        XA[x] += wv * r; XS[x] += wL[ix] * r;
+        XJa[x] += wv * rj; XJb[x] += ww * rj; XJt[x] += wt * rj;
+        XIa[x] += wv * rc; XQa[x] += wv * rq; XQb[x] += ww * rq; XQt[x] += wt * rq;
+      }
+      if (iso !== null && rc > 0) for (let x = 0; x < N; x++) XIs[x] += wI[row + x] * rc;
+    }
+    const cf = lb.vsL.cfv, c4 = lb.vsLR.cfv;
+    for (let x = 0; x < N; x++) {
+      cf[L_CHECK][x] = lot(pot, j, XA[x], XS[x], 0, 0);
+      cf[L_JAM][x] = (XA[x] - XJa[x]) * kLosesLimp[j] + showdown(b, j, XJa[x], XJb[x], XJt[x]);
+      if (iso === null) continue;
+      c4[C_FOLD][x] = XQa[x] * kWinsIso[j];
+      c4[C_CALL][x] = showdown(b, j, XQa[x], XQb[x], XQt[x]);
+      cf[L_ISO][x] = (XA[x] - XIa[x] - XQa[x]) * kLosesLimp[j] + lot(isoPot, j, XIa[x], XIs[x], 0, 0)
+        + call[C_FOLD][x] * c4[C_FOLD][x] + call[C_CALL][x] * c4[C_CALL][x];
+    }
+  };
+
   /**
    * Non-linear payoffs: each responder's value of folding when k holds h, from the later responders' masses (backward,
    * per responder: tail = inv·branch value + P(the responder folds)·tail of the next one; after the last, k wins the
@@ -1056,11 +1194,13 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
     root.cfv[O_FOLD].fill(foldK);
     root.cfv[O_JAM].set(evJam);
     root.cfv[O_RAISE].set(allowRaise ? evRaise : root.cfv[O_FOLD]);
+    evaluateLimper(sg);
   };
 
   /** The responders' counterfactual values (vs open jam, vs raise, vs 4-bet jam) against the opener's profile. */
   const evaluateResponders = (sg: (s: Infoset) => Float64Array[], r0: Float64Array[]) => {
     const lin = pay.linear;
+    if (lb) evaluateLimpBB(sg, r0[O_LIMP]);
     // Responder side: sums over h of w(h, x)·ρ(h)·(…), ρ = the opener's action × P(reach c | h).
     for (let c = 0; c < nc; c++) {
       const b = branches[c], j = b.j;
@@ -1176,6 +1316,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       for (let h = 0; h < N; h++) {
         const inv = invRowW[h];
         let pj = 1, pr = 1, vj = 0, vr = 0;
+        const vl = lb ? inv * limpValue(sg, h, p) : 0;
         for (let c = 0; c < nc; c++) {
           const b = branches[c], M = mass[c];
           vj += pj * inv * showdown(b, p, M.ja[h], M.jb[h], M.jt[h]);
@@ -1187,7 +1328,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
         }
         vj += pj * uSteal[p];
         vr += pr * uSteal[p];
-        v += (COMBOS[h] / HANDS) * (r0[O_FOLD][h] * foldValue[p] + r0[O_JAM][h] * vj + (allowRaise ? r0[O_RAISE][h] * vr : 0));
+        v += (COMBOS[h] / HANDS) * (r0[O_FOLD][h] * foldValue[p] + r0[O_JAM][h] * vj + (allowRaise ? r0[O_RAISE][h] * vr : 0) + (lb ? r0[O_LIMP][h] * vl : 0));
       }
       out[p] = v;
     }
@@ -1209,7 +1350,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
   const exploitability = (): number => {
     let gain = 0;
     for (let h = 0; h < N; h++) {
-      const brRoot = Math.max(foldK, evJam[h], allowRaise ? brRaise[h] : -Infinity);
+      const brRoot = Math.max(foldK, evJam[h], allowRaise ? brRaise[h] : -Infinity, lb ? brLimp[h] : -Infinity);
       gain += (COMBOS[h] / HANDS) * (brRoot - dot(root, 'avg', h));
     }
     for (let c = 0; c < nc; c++) {
@@ -1229,6 +1370,12 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
         gain += g2 / PAIRS;
       }
     }
+    if (lb) for (let x = 0; x < N; x++) {
+      const cf = lb.vsL.cfv;
+      let br = Math.max(cf[L_CHECK][x], cf[L_JAM][x]);
+      if (lb.iso !== null) br = Math.max(br, cf[L_ISO][x] - dot(lb.vsLR, 'avg', x) + best(lb.vsLR, x));
+      gain += (br - dot(lb.vsL, 'avg', x)) / PAIRS;
+    }
     return gain;
   };
 
@@ -1236,13 +1383,14 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
     for (const s of all) ownReachAverage(s.acc, s.cur, s.avg);
   };
 
-  const openerSets = [root, ...vs3, ...vsRJ, ...vs5];
-  const responderSets = [...vsJam, ...vsRaise, ...vs4, ...vs4R];
+  const openerSets = [root, ...vs3, ...vsRJ, ...vs5, ...(lb ? [lb.vsI, lb.vsLJ] : [])];
+  const responderSets = [...vsJam, ...vsRaise, ...vs4, ...vs4R, ...(lb ? [lb.vsL, lb.vsLR] : [])];
   const reach5 = new Float64Array(N);
   // Average strategies, weighted by t × own reach: the opener's raise probability for his later infosets, the 3-bet
   // probability for vs 4-bet.
   const accumulateOpener = (t: number) => {
     accumulateAverage(root.acc, root.cur, t, null);
+    if (lb) for (const s of [lb.vsI, lb.vsLJ]) accumulateAverage(s.acc, s.cur, t, root.cur[O_LIMP]);
     if (allowRaise) for (let c = 0; c < nc; c++) {
       accumulateAverage(vs3[c].acc, vs3[c].cur, t, root.cur[O_RAISE]);
       accumulateAverage(vsRJ[c].acc, vsRJ[c].cur, t, root.cur[O_RAISE]);
@@ -1252,6 +1400,10 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
     }
   };
   const accumulateResponders = (t: number) => {
+    if (lb) {
+      accumulateAverage(lb.vsL.acc, lb.vsL.cur, t, null);
+      accumulateAverage(lb.vsLR.acc, lb.vsLR.cur, t, lb.vsL.cur[L_ISO]);
+    }
     for (let c = 0; c < nc; c++) {
       accumulateAverage(vsJam[c].acc, vsJam[c].cur, t, null);
       if (!allowRaise) continue;
@@ -1266,7 +1418,7 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
   const has3 = (c: number) => allowRaise && branches[c].threeBet !== null;
   const has4 = (c: number) => allowRaise && branches[c].fourBet !== null;
   const views: { open: View } & Record<PreflopSeatNode, (View | null)[]> = {
-    open: { s: root, slots: allowRaise ? [O_FOLD, O_RAISE, O_JAM] : [O_FOLD, O_JAM] },
+    open: { s: root, slots: lb ? [O_FOLD, O_LIMP, O_RAISE, O_JAM] : allowRaise ? [O_FOLD, O_RAISE, O_JAM] : [O_FOLD, O_JAM] },
     vsJam: bySeat((c) => ({ s: vsJam[c], slots: [C_FOLD, C_CALL] })),
     vsRaise: bySeat((c) => (allowRaise ? { s: vsRaise[c], slots: [R_FOLD, R_CALL, R_3BET, R_JAM].filter((a) => vsRaise[c].avail[a]) } : null)),
     vs3bet: bySeat((c) => (has3(c) ? { s: vs3[c], slots: has4(c) ? [T_FOLD, T_CALL, T_4BET, T_JAM] : [T_FOLD, T_CALL, T_JAM] } : null)),
@@ -1274,6 +1426,10 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
     vs4bet: bySeat((c) => (has3(c) ? { s: vs4[c], slots: [C_FOLD, C_CALL] } : null)),
     vs4betRaise: bySeat((c) => (has4(c) ? { s: vs4R[c], slots: [C_FOLD, C_CALL, V_JAM] } : null)),
     vs5bet: bySeat((c) => (has4(c) ? { s: vs5[c], slots: [C_FOLD, C_CALL] } : null)),
+    vsLimp: bySeat(() => lb && { s: lb.vsL, slots: lb.iso !== null ? [L_CHECK, L_ISO, L_JAM] : [L_CHECK, L_JAM] }),
+    vsIso: bySeat(() => (lb && lb.iso !== null ? { s: lb.vsI, slots: [C_FOLD, C_CALL, V_JAM] } : null)),
+    vsLimpJam: bySeat(() => lb && { s: lb.vsLJ, slots: [C_FOLD, C_CALL] }),
+    vsLimpRaise: bySeat(() => (lb && lb.iso !== null ? { s: lb.vsLR, slots: [C_FOLD, C_CALL] } : null)),
   };
 
   /** Reach weights of responder c's infosets under the average profile (Σ_h w·the opener's action·reach, per x). */
@@ -1316,6 +1472,11 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       vsResponderJam: () => seat('vsResponderJam', (c) => cond(vsRJ[c], (h) => scaleOf(c, h) * mass[c].ra[h], branches[c].kLosesOpen[k])),
       vs4betRaise: () => seat('vs4betRaise', (c) => cond(vs4R[c], (x) => rw(c).K4[x], branches[c].kWins3bet[branches[c].j])),
       vs5bet: () => seat('vs5bet', (c) => cond(vs5[c], (h) => scaleOf(c, h) * mass[c].va[h], branches[c].kLoses4bet[k])),
+      // The limp branch: XA / XQa are the BB's reach weights (evaluateLimpBB), LIa / LJa the limper's.
+      vsLimp: () => seat('vsLimp', (c) => cond(lb!.vsL, (x) => XA[x], uSteal[branches[c].j])),
+      vsIso: () => seat('vsIso', () => cond(lb!.vsI, (h) => invRowW[h] * LIa[h], lb!.kLosesLimp[k])),
+      vsLimpJam: () => seat('vsLimpJam', () => cond(lb!.vsLJ, (h) => invRowW[h] * LJa[h], lb!.kLosesLimp[k])),
+      vsLimpRaise: () => seat('vsLimpRaise', (c) => cond(lb!.vsLR, (x) => XQa[x], lb!.kWinsIso[branches[c].j])),
     };
     const out = {} as Pick<NodeEvs, K>;
     for (const key of keys) out[key] = build[key]() as Pick<NodeEvs, K>[K];
@@ -1328,11 +1489,12 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
     const node = ({ s, slots }: View, evs: Float64Array[], actions: PfAction[], sizes: number[]): PreflopNodeSolution => ({
       actions, sizes, freq: slots.map((a) => Float64Array.from(s.avg[a])), ev: evs,
     });
-    const foldCall = (key: 'vsJam' | 'vs4bet' | 'vsResponderJam' | 'vs5bet') => ev[key].map((e, j) => e && node(views[key][j]!, e, ['fold', 'call'], [0, 0]));
+    const foldCall = (key: 'vsJam' | 'vs4bet' | 'vsResponderJam' | 'vs5bet' | 'vsLimpJam' | 'vsLimpRaise') => ev[key].map((e, j) => e && node(views[key][j]!, e, ['fold', 'call'], [0, 0]));
     const raiseActs: PfAction[] = ['fold', 'call', 'raise', 'allin'];
     return {
       n, k, labels: positionLabels(n), stackBb: g.stackBb,
-      open: node(views.open, ev.open, allowRaise ? ['fold', 'raise', 'allin'] : ['fold', 'allin'], allowRaise ? [0, o, live[k]] : [0, live[k]]),
+      open: lb ? node(views.open, ev.open, ['fold', 'call', 'raise', 'allin'], [0, 1, o, live[k]])
+        : node(views.open, ev.open, allowRaise ? ['fold', 'raise', 'allin'] : ['fold', 'allin'], allowRaise ? [0, o, live[k]] : [0, live[k]]),
       vsRaise: ev.vsRaise.map((e, j) => {
         if (!e) return null;
         const v = views.vsRaise[j]!, b = branches[j - k - 1];
@@ -1350,6 +1512,11 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       vsResponderJam: foldCall('vsResponderJam'),
       vs4betRaise: ev.vs4betRaise.map((e, j) => e && node(views.vs4betRaise[j]!, e, ['fold', 'call', 'allin'], [0, 0, live[j]])),
       vs5bet: foldCall('vs5bet'),
+      vsLimp: ev.vsLimp.map((e, j) => e && (sz.iso !== null ? node(views.vsLimp[j]!, e, ['call', 'raise', 'allin'], [0, sz.iso, live[j]])
+        : node(views.vsLimp[j]!, e, ['call', 'allin'], [0, live[j]]))),
+      vsIso: ev.vsIso.map((e, j) => e && node(views.vsIso[j]!, e, ['fold', 'call', 'allin'], [0, 0, live[k]])),
+      vsLimpJam: foldCall('vsLimpJam'),
+      vsLimpRaise: foldCall('vsLimpRaise'),
       exploitability: expl, iterations, converged, target,
     };
   };
@@ -1378,6 +1545,17 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
       }
     };
     if (!allowRaise) return;
+    if (lb) {
+      const j = k + 1;
+      if (side !== 'responders') {
+        fill(views.vsIso[j], root.avg[O_LIMP], extra?.vsIso[j]);
+        fill(views.vsLimpJam[j], root.avg[O_LIMP], extra?.vsLimpJam[j]);
+      }
+      if (side !== 'opener') {
+        fill(views.vsLimpRaise[j], lb.vsL.avg[L_ISO], extra?.vsLimpRaise[j]);
+        fill(views.vsLimp[j], ONE, extra?.vsLimp[j]);
+      }
+    }
     const raise = root.avg[O_RAISE];
     for (let c = 0; c < nc; c++) {
       const j = k + 1 + c;
@@ -1482,8 +1660,9 @@ function preflopSubgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: Pre
     evaluate('avg');
     publishBestResponses(null, PREFLOP_DISPLAY_EPS, 'responders');
     evaluate('avg');
-    const resp = nodeEvs(['vsRaise']).vsRaise;
-    return { ...res, open: { ...res.open, ev: open }, vsRaise: res.vsRaise.map((s, j) => (s && resp[j] ? { ...s, ev: resp[j]! } : s)) };
+    const resp = nodeEvs(['vsRaise', 'vsLimp']);
+    const shown = (key: 'vsRaise' | 'vsLimp') => res[key].map((s, j) => (s && resp[key][j] ? { ...s, ev: resp[key][j]! } : s));
+    return { ...res, open: { ...res.open, ev: open }, vsRaise: shown('vsRaise'), vsLimp: shown('vsLimp') };
   };
 
   return {

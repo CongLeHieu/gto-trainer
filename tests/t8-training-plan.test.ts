@@ -175,7 +175,7 @@ describe('leak profile', () => {
   });
 
   it('every group a row can fall in is a known key; the preflop bands cover the drill stacks once', () => {
-    expect(GROUP_KEYS.size).toBe(2 * 4 + 8 * 3);
+    expect(GROUP_KEYS.size).toBe(2 * 4 + 12 * 3);
     expect(PFD_BANDS.flatMap((b) => b.stacks)).toEqual(PFD_STACKS);
   });
 

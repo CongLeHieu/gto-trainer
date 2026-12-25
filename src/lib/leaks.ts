@@ -22,7 +22,7 @@ export const SRC_LABELS: Record<TrainSrc, string> = { pushfold: 'Push/fold', pre
 /** How a mistake went wrong: folded too much, played too much, called instead of raising, raised instead of calling, wrong size. */
 export type LeakDir = 'tight' | 'loose' | 'passive' | 'aggressive' | 'size';
 export const DIR_LABELS: Record<LeakDir, string> = {
-  tight: 'fold quá nhiều', loose: 'chơi quá rộng (nên fold)', passive: 'call khi nên raise / all-in', aggressive: 'raise / all-in khi nên call', size: 'chọn sai giữa raise và all-in',
+  tight: 'fold quá nhiều', loose: 'chơi quá rộng (nên fold)', passive: 'call / check khi nên raise / all-in', aggressive: 'raise / all-in khi nên call / check', size: 'chọn sai giữa raise và all-in',
 };
 
 /** One decision of either drill. `band`: stack band key; `stage`: push/fold only; `card`: the hand's identity across its replays. */
@@ -114,10 +114,10 @@ const PRIOR_N = 10;
 const PUSHFOLD_MAX_EFF = 20;
 /**
  * Rough times each preflop node comes up per 100 hands dealt (shipped grid, 8-max, qa/reports/T-8/poker-critic.md P-3; facing
- * an open shove: an estimate). The order multiplies by the square root of it, so a leak in a common spot goes
+ * an open shove and the limp nodes: estimates). The order multiplies by the square root of it, so a leak in a common spot goes
  * first while a large one in a rare spot can still show.
  */
-const KIND_FREQ: Record<PreflopNodeKind, number> = { rfi: 46, vsRaise: 40, vsJam: 3, vs3bet: 4, vs3betJam: 3, vs4bet: 0.5, vs4betJam: 1, vs5bet: 0.1 };
+const KIND_FREQ: Record<PreflopNodeKind, number> = { rfi: 46, vsRaise: 40, vsJam: 3, vs3bet: 4, vs3betJam: 3, vs4bet: 0.5, vs4betJam: 1, vs5bet: 0.1, vsLimp: 2, vsIso: 0.7, vsLimpJam: 0.3, vsLimpRaise: 0.1 };
 const kindWeight = (src: TrainSrc, kind: string): number => (src === 'pushfold' ? 1 : Math.sqrt(KIND_FREQ[kind as PreflopNodeKind] / KIND_FREQ.rfi));
 
 export interface LeakGroup {

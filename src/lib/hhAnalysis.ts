@@ -1,22 +1,23 @@
 // Hand-history analysis (ROADMAP phase 7, part 2): each hero preflop decision of a parsed hand (handHistory.ts
 // heroPreflopSpots) is mapped to the nearest spot the app can solve, then scored by EV loss like a drill answer.
 //  - push/fold (multiway Nash at the hand's real stacks and antes, chipEV): open shove / fold, call / fold vs one shove;
-//  - preflop CFR+ (15–60bb, uniform stacks, grid settings): open raise / all-in / fold, facing one open raise or shove.
-// Everything else (limped pots, cold callers, 3-bets and later, deep stacks, 10-max) is reported as not covered, with
+//  - preflop CFR+ (15–60bb, uniform stacks, grid settings): open raise / all-in / fold, facing one open raise or shove; blind vs blind
+//    with the SB's limp (B-46): the SB first in, the BB behind an SB limp.
+// Everything else (other limped pots, cold callers, 3-bets and later, deep stacks, 10-max) is reported as not covered, with
 // the reason, instead of being guessed. chipEV only: the history carries no payout table, so no ICM.
 import { gradeOf, pushFoldSkip, scoreDecision, type DrillGrade } from './drill';
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
 import { positionLabels } from './chips';
 import { classOf } from './hands';
-import type { PfAction, PreflopGame } from './preflop';
+import { ISO_IP, ISO_OOP, type PfAction, type PreflopGame } from './preflop';
 import { PF_GRID } from './preflopGrid';
-import { actionLabel, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
+import { actionLabel, limpNode, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
 import { MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
 
-export type HhSituation = 'rfi' | 'vsRaise' | 'vsJam';
-export const SITUATION_LABELS: Record<HhSituation, string> = { rfi: 'Chưa ai vào pot', vsRaise: 'Gặp open raise', vsJam: 'Gặp open shove' };
+export type HhSituation = 'rfi' | 'vsRaise' | 'vsJam' | 'vsLimp';
+export const SITUATION_LABELS: Record<HhSituation, string> = { rfi: 'Chưa ai vào pot', vsRaise: 'Gặp open raise', vsJam: 'Gặp open shove', vsLimp: 'Gặp SB limp' };
 
 interface PlanBase { situation: HhSituation; cls: number; notes: string[]; /** The game solved, for the UI ("Preflop 20bb · 6-max · BB ante 1bb · open 2bb"). */ modelLabel: string }
 export type PushFoldPlan = PlanBase & { model: 'pushfold'; game: MultiGame; node: StudyNode; action: 'play' | 'fold' };
@@ -45,9 +46,16 @@ function gridAnte(hand: ParsedHand, notes: string[]): PreflopGame['ante'] {
   return { type: 'classic', amount: 0.125 };
 }
 
+/** The hero is the BB behind a limp of the SB alone (heads-up: the button). */
+const behindSbLimp = (s: HeroPreflopSpot): boolean => {
+  const n = s.stacksBb.length;
+  return s.raisesBefore === 0 && s.limpsBefore === 1 && s.limper === n - 2 && s.heroIndex === n - 1;
+};
+
 /** What the hero faced, for every decision (scored or not). */
 export function situationLabel(s: HeroPreflopSpot): string {
   if (s.raisesBefore >= 2) return 'Gặp 3-bet trở lên';
+  if (behindSbLimp(s)) return SITUATION_LABELS.vsLimp;
   if (s.limpsBefore > 0) return s.opener ? 'Limp rồi có raise' : 'Có người limp';
   if (s.callsBefore > 0) return 'Open và có người call';
   return !s.opener ? SITUATION_LABELS.rfi : s.opener.allIn ? SITUATION_LABELS.vsJam : SITUATION_LABELS.vsRaise;
@@ -60,6 +68,8 @@ const isBountyHand = (hand: ParsedHand) => (hand.buyIn?.bounty ?? 0) > 0 || hand
 export const BOUNTY_NOTE = 'Giải bounty: chấm theo chipEV, chưa tính giá trị bounty (thực tế nên call / shove rộng hơn)';
 /** Off-grid opens further than this (bb) from the nearest grid size are not scored. */
 export const OPEN_SNAP_MAX = 0.4;
+/** Raises over an SB limp (bb to) scored with the model's one size (3bb, heads-up 3.5bb), up to a third of the stack. */
+export const ISO_RANGE = { min: 2.5, max: 4, maxHu: 4.5 };
 
 /**
  * The plan for one hero decision: which model scores it, at which node, and the hero's action in that model — or why
@@ -73,9 +83,10 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   const h = s.heroIndex;
   if (n < 2 || n > 9) return no(`Bàn ${n} người: mô hình có từ 2 đến 9 người`);
   if (s.raisesBefore >= 2) return no('Gặp 3-bet trở lên: chưa có lời giải (đang làm cây 4-bet / 5-bet)');
-  if (s.limpsBefore > 0) return no('Pot đã có người limp: chưa có mô hình');
+  const vsLimp = behindSbLimp(s);
+  if (s.limpsBefore > 0 && !vsLimp) return no('Pot đã có người limp: chỉ chấm BB gặp SB limp');
   if (s.callsBefore > 0) return no('Đã có người call open trước bạn: pot nhiều người, chưa có mô hình');
-  if (s.action === 'check') return no('Check ở BB: không có quyết định preflop');
+  if (s.action === 'check' && !vsLimp) return no('Check ở BB: không có quyết định preflop');
   // Dead blind / button: the hand's labels are not the model's seat order (no SB posted, …).
   const labels = positionLabels(n);
   if (labels[h] !== s.position || (n >= 3 && !hand.actions.some((a) => a.type === 'sb'))) {
@@ -84,23 +95,24 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   const cls = classOf(s.heroCards[0], s.heroCards[1]);
   const allIn = s.action === 'raise' && (s.allIn || (s.toBb ?? 0) >= ALLIN_SHARE * s.effStackBb);
   const o = s.opener && { ...s.opener, allIn: s.opener.allIn || s.opener.toBb >= ALLIN_SHARE * Math.min(s.stacksBb[s.opener.index], s.stackBb) };
-  const situation: HhSituation = !o ? 'rfi' : o.allIn ? 'vsJam' : 'vsRaise';
-  if (!o && s.action === 'call') return no('Limp: mô hình chỉ có open raise / shove / fold');
+  const situation: HhSituation = vsLimp ? 'vsLimp' : !o ? 'rfi' : o.allIn ? 'vsJam' : 'vsRaise';
+  const sbFirst = situation === 'rfi' && h === n - 2;
+  if (!o && s.action === 'call' && !sbFirst) return no('Limp: mô hình chỉ cho SB limp, các vị trí khác open raise / shove / fold');
   const bountyNote = isBountyHand(hand) ? [BOUNTY_NOTE] : [];
-  const eff = o ? Math.min(s.stackBb, s.stacksBb[o.index]) : s.effStackBb;
+  const eff = o ? Math.min(s.stackBb, s.stacksBb[o.index]) : vsLimp ? Math.min(s.stackBb, s.stacksBb[n - 2]) : s.effStackBb;
 
   // Push/fold: first in below PF_EFF_MIN (shove / fold), or call / fold vs one shove, at the real stacks and ante.
-  if (!o || o.allIn) {
+  if (!vsLimp && (!o || o.allIn)) {
     const pfAction = s.action === 'fold' ? 'fold' : !o ? (allIn ? 'play' : null) : s.action === 'call' || allIn ? 'play' : null;
     const node: StudyNode = o ? { action: 'call', hero: h, opener: o.index } : { action: 'open', hero: h, opener: h };
     const stacks = s.stacksBb.map((x) => Math.min(MAX_STACK_BB, x));
     const anteBb = hand.ante / hand.bb;
     const wanted = o ? true : eff < PF_EFF_MIN;
     if (wanted && pushFoldSkip(stacks, node) === null && anteBb <= 2) {
-      if (!pfAction) return no(`Min-raise ở ${fmt(eff)}bb hiệu dụng: mô hình push/fold chỉ có shove hoặc fold`);
+      if (!pfAction) return no(`${s.action === 'call' ? 'Limp' : 'Min-raise'} ở ${fmt(eff)}bb hiệu dụng: mô hình push/fold chỉ có shove hoặc fold`);
       const ante: MultiGame['ante'] = !(anteBb > 0) ? { type: 'none', amount: 0 } : { type: hand.bbAnte ? 'bb' : 'classic', amount: anteBb };
       return {
-        model: 'pushfold', situation, cls, notes: bountyNote, game: { stacks, ante, mode: 'chipEV' }, node, action: pfAction,
+        model: 'pushfold', situation, cls, notes: sbFirst ? [...bountyNote, 'Push/fold: chưa tính phương án limp của SB'] : bountyNote, game: { stacks, ante, mode: 'chipEV' }, node, action: pfAction,
         modelLabel: `Push/fold · stack thật · ${anteText(ante)}`,
       };
     }
@@ -132,13 +144,20 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
     if (Math.abs(g - base) > 0.15) notes.push(`${who} open ${fmt(toBb)}bb → lời giải open ${fmt(sb ? g + 1 : g)}bb`);
     return g;
   };
-  const action: PfAction = s.action === 'fold' ? 'fold' : allIn ? 'allin' : s.action === 'call' ? 'call' : 'raise';
-  const openBb = o ? (o.allIn ? PF_GRID.opens[0] : sizeOf(o.toBb, o.index, 'Đối thủ')) : action === 'raise' ? sizeOf(s.toBb ?? 2, h, 'Bạn') : PF_GRID.opens[0];
-  if (openBb === null) return no(`Cỡ open ${fmt(o ? o.toBb : s.toBb ?? 0)}bb: lời giải chỉ có open 2–2.5bb (SB thêm 1bb)`);
+  const action: PfAction = s.action === 'fold' ? 'fold' : allIn ? 'allin' : s.action === 'call' || s.action === 'check' ? 'call' : 'raise';
+  if (vsLimp && action === 'raise') {
+    const to = s.toBb ?? 0, size = n === 2 ? ISO_OOP : ISO_IP;
+    if (to < ISO_RANGE.min || to > Math.min(n === 2 ? ISO_RANGE.maxHu : ISO_RANGE.max, eff / 3 + 0.25)) return no(`Raise ${fmt(to)}bb sau limp: lời giải chỉ có cỡ ${fmt(size)}bb`);
+    if (Math.abs(to - size) > 0.25) notes.push(`Bạn raise ${fmt(to)}bb → lời giải raise ${fmt(size)}bb`);
+  }
+  const openBb = o ? (o.allIn ? PF_GRID.opens[0] : sizeOf(o.toBb, o.index, 'Đối thủ')) : action === 'raise' && !vsLimp ? sizeOf(s.toBb ?? 2, h, 'Bạn') : PF_GRID.opens[0];
+  if (openBb === null) return no(`Cỡ open ${fmt(o ? o.toBb : s.toBb ?? 0)}bb: lời giải chỉ có open ${n >= 3 && (o ? o.index : h) === n - 2 ? '3–3.5bb ở SB' : '2–2.5bb'}`);
+  // Pots the SB opens: his strategy with the limp, the usual one at these antes.
+  const sbLimp = vsLimp || (o ? o.index : h) === n - 2;
   notes.push(...bountyNote);
-  const node: PreflopNode = o ? { kind: situation as 'vsRaise' | 'vsJam', hero: h + shift, opener: o.index + shift } : { kind: 'rfi', hero: h + shift, opener: h + shift };
-  const modelLabel = `Preflop ${stackBb}bb · ${gn === 2 ? 'heads-up' : `${gn}-max`} · ${anteText(ante)}${(o && !o.allIn) || action === 'raise' ? ` · open ${fmt(openBb)}bb` : ''}`;
-  return { model: 'preflop', situation, cls, notes, game: { n: gn, stackBb, ante, openBb }, node, action, modelLabel };
+  const node: PreflopNode = vsLimp ? limpNode(gn, 'vsLimp') : o ? { kind: situation as 'vsRaise' | 'vsJam', hero: h + shift, opener: o.index + shift } : { kind: 'rfi', hero: h + shift, opener: h + shift };
+  const modelLabel = `Preflop ${stackBb}bb · ${gn === 2 ? 'heads-up' : `${gn}-max`} · ${anteText(ante)}${(o && !o.allIn) || (action === 'raise' && !vsLimp) ? ` · open ${fmt(sbLimp && gn > 2 ? openBb + 1 : openBb)}bb` : ''}${sbLimp ? ' · SB có limp' : ''}`;
+  return { model: 'preflop', situation, cls, notes, game: { n: gn, stackBb, ante, openBb, ...(sbLimp ? { sbLimp: true } : {}) }, node, action, modelLabel };
 }
 
 export interface HhScore {
@@ -176,7 +195,7 @@ export function scorePreflop(plan: PreflopPlan, r: PreflopReport): HhScore | Unc
   const lossBb = Math.max(0, r.evVsFold[b][c] - r.evVsFold[a][c]);
   const freqChosen = r.freq[a][c];
   const notes = [...plan.notes];
-  if (r.rare || r.narrow) notes.push('Đối thủ hầu như không open ở đây theo lời giải: EV kém tin cậy');
+  if (r.rare || r.narrow) notes.push('Đối thủ hầu như không vào pot kiểu này ở đây theo lời giải: EV kém tin cậy');
   return { lossBb, freqChosen, grade: gradeOf(lossBb, freqChosen), chosen: actionLabel(kind, plan.action), best: actionLabel(kind, r.actions[b]), notes };
 }
 

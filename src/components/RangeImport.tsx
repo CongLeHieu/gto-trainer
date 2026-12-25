@@ -16,7 +16,7 @@ import { preflopGameErrors } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import { loadShippedChart } from '../lib/shippedCharts';
 import {
-  heroNote, keepOpener, PF_NODE_LABELS, PF_QUICK_STACKS, PF_SB_LIMP_NOTICE, preflopGameFromSettings, preflopNode, preflopReport, requestedHero, settingsHeroPosition,
+  heroNote, keepOpener, PF_NODE_LABELS, PF_QUICK_STACKS, preflopGameFromSettings, preflopNode, preflopReport, requestedHero, sbText, settingsHeroPosition,
 } from '../lib/preflopStudy';
 import {
   EMPTY_IMPORT_NOTE, effectiveStackBb, heroStackBb, importDefaults, importName, importSettingsKey, NashChoice, NashKind, nashCaption, nashEdgeNote, nashSeats,
@@ -315,7 +315,7 @@ export function RangeImport({ source }: { source: ImportSource }) {
   return (
     <div className="ri-form" ref={root}>
       <p className="small ri-settings">
-        {tableLabel(n)} · {anteLabel(settings.ante)}{source === 'preflop' && ` · open ${fmtBb(settings.open.openBb)}bb`}{' '}
+        {tableLabel(n)} · {anteLabel(settings.ante)}{source === 'preflop' && ` · open ${fmtBb(settings.open.openBb)}bb · ${sbText(settings)}`}{' '}
         <SettingsLink />
       </p>
       {(icm || event) && (
@@ -336,8 +336,8 @@ export function RangeImport({ source }: { source: ImportSource }) {
       )}
       {body}
       <p className="muted small ri-approx">
-        Range nạp vào lấy từ mô hình xấp xỉ, không phải solver đầy đủ: Preflop 15–60bb là chipEV, mọi người cùng stack, chỉ BB được call (flat), SB
-        không limp, sau flop ước lượng (chi tiết ở Study → Preflop 15–60bb); Nash chart là push/fold chipEV, mọi người cùng stack, tối đa 1 người call.
+        Range nạp vào lấy từ mô hình xấp xỉ, không phải solver đầy đủ: Preflop 15–60bb là chipEV, mọi người cùng stack, chỉ BB được call (flat),
+        sau flop ước lượng (chi tiết ở Study → Preflop 15–60bb); Nash chart là push/fold chipEV, mọi người cùng stack, tối đa 1 người call.
       </p>
       <div className="row">
         <button ref={button} className="primary" disabled={run !== null || blocked !== null} onClick={start}>{IMPORT_BUTTON}</button>
@@ -422,7 +422,6 @@ function preflopPart(settings: TournamentSettings, c: PreflopImportChoice, set: 
         )}
       </div>
       {noFlat && <p className="muted small ri-noflat">{noFlat}</p>}
-      {settings.open.sb === 'limpRaise' && n >= 3 && <p className="muted small ri-limp">{PF_SB_LIMP_NOTICE}</p>}
       {!onPreflopGridFamily(game) && <p className="muted small ri-offgrid">Thiết lập này không có dữ liệu tính sẵn — range được giải trực tiếp khi nạp (vài giây).</p>}
       {errors.map((e) => <p key={e} className="error small">{e}</p>)}
     </>

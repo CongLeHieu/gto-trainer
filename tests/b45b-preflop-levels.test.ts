@@ -40,7 +40,7 @@ describe('levels', () => {
     const c = { ...defaultPfdConfig(), model: 'icm' as const, stacks: [15] };
     expect(pfdLevelConfig(c, null)).toBe(c);
     expect(pfdLevelConfig(c, 1)).toEqual({ kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], model: 'icm', hardShare: 0, natural: true, basic: true });
-    expect(pfdLevelConfig(c, 4).kinds).toHaveLength(8);
+    expect(pfdLevelConfig(c, 4).kinds).toHaveLength(12);
     for (const l of [2, 3, 4] as const) expect(pfdLevelConfig(c, l).kinds.length).toBeGreaterThanOrEqual(pfdLevelConfig(c, (l - 1) as 1).kinds.length);
   });
 
@@ -90,8 +90,8 @@ describe('levels', () => {
     const rand = rng(7), N = 4000;
     const drawn = Array.from({ length: N }, () => drawUnit(units, new Set(), rand, c.natural)!);
     const share = (k: string) => drawn.filter((u) => u.node.kind === k).length / N;
-    expect(share('rfi')).toBeCloseTo(4 / 16, 1);
-    expect(share('vs5bet')).toBeCloseTo(1 / 16, 1);
+    expect(share('rfi')).toBeCloseTo(4 / 21, 1);
+    expect(share('vs5bet')).toBeCloseTo(1 / 21, 1);
     const facing = drawn.filter((u) => u.node.kind === 'vsRaise');
     expect(facing.filter((u) => u.node.hero === 7).length / facing.length).toBeGreaterThan(0.45);
   });
@@ -204,8 +204,8 @@ describe('replay', () => {
     const it2 = pfdReplay(now, x);
     expect(preflopGameFromSettings(it2.settings, it2.stackBb)).toEqual(gameAt(30));
     expect(it2).toMatchObject({ node: BB_VS_BTN, model: 'chipEV', cls: HAND_BY_LABEL.get('72o')!.index, rng: true, changed: false });
-    expect(sameSolution(it2.settings, now, 'chipEV')).toBe(false);
-    expect(sameSolution(it2.settings, settings, 'chipEV')).toBe(true);
+    expect(sameSolution(it2.settings, now, 'chipEV', { opener: 0 })).toBe(false);
+    expect(sameSolution(it2.settings, settings, 'chipEV', { opener: 0 })).toBe(true);
   });
   it('an ICM mistake says when the tournament situation changed', async () => {
     const x = await record({ model: 'icm' });
@@ -216,8 +216,8 @@ describe('replay', () => {
     const deeper = { ...settings, avgStackBb: settings.avgStackBb + 10 };
     expect(settings.playersLeft).toBeGreaterThan(settings.tableSize);
     expect(pfdReplay(deeper, x).changed).toBe(true);
-    expect(sameSolution(settings, deeper, 'icm')).toBe(false);
-    expect(sameSolution(settings, deeper, 'chipEV')).toBe(true);
+    expect(sameSolution(settings, deeper, 'icm', { opener: 0 })).toBe(false);
+    expect(sameSolution(settings, deeper, 'chipEV', { opener: 0 })).toBe(true);
     const ft = { ...settings, playersLeft: settings.tableSize };
     expect(icmPrint({ ...ft, avgStackBb: ft.avgStackBb + 10 })).toBe(icmPrint(ft));
   });

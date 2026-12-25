@@ -4,10 +4,10 @@
 //
 //   Tự chọn (null)   the config as is
 //   Cấp 1 Cơ bản     open (RFI) and BB vs an open raise at 25–40bb; clear hands only, the answer drawn first so that every
-//                    side comes up. No other seat facing an open (the model lets only the BB flat) and no pot opened by the SB
-//                    (the model has no limp): their answers are model artefacts, not basic lessons.
-//   Cấp 2 Trung bình + facing an open shove / a 3-bet shove, every stack; 60% close hands
-//   Cấp 3 Nâng cao   + facing a 3-bet / a 4-bet shove; 80% close hands, RNG mode
+//                    side comes up. No other seat facing an open (the model lets only the BB flat: a model artefact) and no pot
+//                    opened by the SB (limp, raise and shove are close: not a basic lesson).
+//   Cấp 2 Trung bình + facing an open shove / a 3-bet shove, the BB vs an SB limp, every stack; 60% close hands
+//   Cấp 3 Nâng cao   + facing a 3-bet / a 4-bet shove, the limper vs a raise / shove; 80% close hands, RNG mode
 //   Cấp 4 Chuyên gia every node kind; 90% close hands, RNG, a 15 s timebank (longer than push/fold's 10 s: up to four
 //                    actions and a betting line to read)
 //
@@ -48,12 +48,12 @@ export const PFD_LEVELS: Record<DrillLevel, PfdLevelPolicy> = {
     text: 'open và BB gặp open ở 25–40bb, tay rõ ràng',
   },
   2: {
-    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3betJam'], stacks: PFD_STACKS, deal: 0.6, modes: { rng: false, timebank: null },
-    text: 'mọi mức stack, thêm gặp 3-bet shove và open shove (chủ yếu ở 15bb), 60% tay khó',
+    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3betJam', 'vsLimp'], stacks: PFD_STACKS, deal: 0.6, modes: { rng: false, timebank: null },
+    text: 'mọi mức stack, thêm gặp 3-bet shove và open shove (chủ yếu ở 15bb), BB gặp SB limp, 60% tay khó',
   },
   3: {
-    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3bet', 'vs3betJam', 'vs4betJam'], stacks: PFD_STACKS, deal: 0.8, modes: { rng: true, timebank: null },
-    text: 'thêm gặp 3-bet và 4-bet shove, 80% tay khó, RNG',
+    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3bet', 'vs3betJam', 'vs4betJam', 'vsLimp', 'vsIso', 'vsLimpJam'], stacks: PFD_STACKS, deal: 0.8, modes: { rng: true, timebank: null },
+    text: 'thêm gặp 3-bet, 4-bet shove và SB limp gặp raise / shove, 80% tay khó, RNG',
   },
   4: {
     kinds: PFD_KINDS.map(([k]) => k), stacks: PFD_STACKS, deal: 0.9, modes: { rng: true, timebank: PFD_LEVEL4_TIMEBANK_S },
@@ -204,15 +204,18 @@ export function dealPfd(r: Report, level: DrillLevel | null, hardShare: number, 
   return dealPreflop(r, hardShare, rand, hard);
 }
 
+/** What the table does when the time is up: fold, or check when nothing has to be called (index in the actions). */
+const timeoutAction = (r: Pick<PreflopReport, 'actions'>): number => r.actions.indexOf(r.actions.includes('fold') ? 'fold' : 'call');
+
 /**
  * Score of an answer (`chosen`: the action's index) with the RNG tag when the hand has a roll. 'timeout': the hand is
- * folded, as at a real table; its EV loss counts and the grade is at least Inaccuracy (never Best / Correct).
+ * folded (checked behind a limp), as at a real table; its EV loss counts and the grade is at least Inaccuracy (never Best / Correct).
  */
 export function scorePfd(
   r: Pick<PreflopReport, 'actions' | 'evVsFold' | 'freq' | 'best'>, cls: number, chosen: number | 'timeout', roll?: number,
 ): { score: PfdScore; rng?: PfdRng } {
   const timeout = chosen === 'timeout';
-  const s = scorePreflop(r, cls, timeout ? r.actions.indexOf('fold') : chosen);
+  const s = scorePreflop(r, cls, timeout ? timeoutAction(r) : chosen);
   const score: PfdScore = timeout ? { ...s, grade: atLeast(s.grade, 'inaccuracy') } : s;
   if (roll === undefined) return { score };
   const mixed = isMixedPf(r, cls);

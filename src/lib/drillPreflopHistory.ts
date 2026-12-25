@@ -13,7 +13,7 @@ import { POSITION_ORDER, positionLabels } from './chips';
 import { HAND_BY_LABEL, HAND_CLASSES } from './hands';
 import { isInt, isNum, isObject } from './num';
 import type { PfAction } from './preflop';
-import { isOpenerHero, PreflopNode, PreflopNodeKind, responderOf } from './preflopStudy';
+import { isLimpKind, isOpenerHero, PreflopNode, PreflopNodeKind, responderOf } from './preflopStudy';
 import { Ante, ANTE_MAX, AnteType, TABLE_SIZES, TableSize, TournamentSettings, withTableSize } from './tournament';
 
 /** Compact spot stored with a decision (jsonb). Seats in action order. */
@@ -25,6 +25,8 @@ export interface PfdSpotSummary {
   responder?: number;
   ante: Ante;
   openBb: number;
+  /** The SB could limp (settings `open.sb`); absent: raise or fold. */
+  sbLimp?: true;
   /** "BB vs UTG 4-bet 17.5bb", and the labels of the chosen and of the best action ("3-bet 6bb"). */
   title: string;
   act: string;
@@ -104,7 +106,7 @@ export function pfdDecision(x: PfdRecordInput, at = new Date()): PfdDecision {
     action: x.actions[score.chosen], best: x.actions[score.best], grade: score.grade, ev_loss_bb: round6(score.lossBb), stake_bb: round6(score.stakeBb),
     spot: {
       n: s.tableSize, hero: node.hero, opener: node.opener, ...(node.responder === undefined ? {} : { responder: node.responder }),
-      ante: { ...s.ante }, openBb: s.open.openBb, title: x.title, act: x.labels[score.chosen], bestAct: x.labels[score.best], hard: x.hard,
+      ante: { ...s.ante }, openBb: s.open.openBb, ...(s.open.sb === 'limpRaise' ? { sbLimp: true as const } : {}), title: x.title, act: x.labels[score.chosen], bestAct: x.labels[score.best], hard: x.hard,
       ...(x.replay ? { replay: true as const } : { level: x.level }),
       ...(x.rng ? { rng: x.rng } : {}), ...(x.timeout ? { timeout: true as const } : {}), ...(x.tb ? { tb: x.tb } : {}), ...(x.ms === undefined ? {} : { ms: x.ms }),
       ...(x.model === 'icm' ? { icm: icmPrint(s) } : {}), ...(x.drill ? { drill: x.drill } : {}),
@@ -121,6 +123,7 @@ function nodeOf(kind: PreflopNodeKind, s: Record<string, unknown>): PreflopNode 
   if (opener < 0 || opener > (n as number) - 2 || isOpenerHero(kind) !== (hero === opener)) return null;
   const j = responderOf(node);
   if (kind === 'rfi') return node;
+  if (isLimpKind(kind) && (opener !== (n as number) - 2 || s.sbLimp !== true)) return null;
   return j > opener && j < (n as number) && (isOpenerHero(kind) || j === hero) ? node : null;
 }
 
@@ -201,7 +204,8 @@ export interface PfdReport {
   worst: PfdDecision[];
 }
 
-export const pfdSpotKey = (r: PfdDecision): string => [r.node, r.stack_bb, r.model, r.hand, r.spot.n, r.spot.hero, r.spot.opener, r.spot.responder ?? ''].join('|');
+export const pfdSpotKey = (r: PfdDecision): string => [r.node, r.stack_bb, r.model, r.hand, r.spot.n, r.spot.hero, r.spot.opener, r.spot.responder ?? '',
+  ...(r.spot.sbLimp && (r.model === 'icm' || r.spot.opener === r.spot.n - 2) ? ['limp'] : [])].join('|'); // the SB's own sub-game depends on his limp
 
 /** The report of one session's decisions (any order). */
 export function pfdReport(rows: readonly PfdDecision[], worstN = 10): PfdReport {
@@ -229,13 +233,17 @@ export function pfdReplay(base: TournamentSettings, r: PfdDecision): PfdReplay {
   const s = r.spot;
   const t = base.tableSize === s.n ? base : withTableSize(base, s.n as TableSize);
   return {
-    settings: { ...t, ante: { ...s.ante }, open: { ...t.open, openBb: s.openBb } }, node: nodeOf(r.node, s as unknown as Record<string, unknown>)!,
+    settings: { ...t, ante: { ...s.ante }, open: { openBb: s.openBb, sb: s.sbLimp === true ? 'limpRaise' : 'raiseOnly' } }, node: nodeOf(r.node, s as unknown as Record<string, unknown>)!,
     stackBb: r.stack_bb, model: r.model, cls: HAND_BY_LABEL.get(r.hand)!.index, hard: s.hard === true, rng: s.rng !== undefined,
     changed: r.model === 'icm' && s.icm !== icmPrint(t),
   };
 }
 
-/** Study, on settings `now`, shows the solution a hand of `then` was graded on (same table, ante, open; ICM: situation). */
-export const sameSolution = (then: TournamentSettings, now: TournamentSettings, model: PfdModel): boolean => then === now || (
+/**
+ * Study, on settings `now`, shows the solution a hand of `then` was graded on (same table, ante, open; ICM: situation). The
+ * SB's limp only counts for the pots he opens, and with ICM (it moves the fold values of the openers before him; QA B-46 R-2).
+ */
+export const sameSolution = (then: TournamentSettings, now: TournamentSettings, model: PfdModel, node: Pick<PreflopNode, 'opener'>): boolean => then === now || (
   then.tableSize === now.tableSize && then.ante.type === now.ante.type && then.ante.amount === now.ante.amount && then.open.openBb === now.open.openBb
+  && (then.open.sb === now.open.sb || (model === 'chipEV' && node.opener !== then.tableSize - 2))
   && (model === 'chipEV' || icmPrint(then) === icmPrint(now)));

@@ -13,19 +13,19 @@ import { HAND_CLASSES } from '../src/lib/hands';
 import { PREFLOP_REACH_EPS } from '../src/lib/preflop';
 import { decodeOpener, evaluateDecoded } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
-import { isOpenerHero, preflopEquities, PreflopNodeKind, responderOf } from '../src/lib/preflopStudy';
+import { isLimpKind, isOpenerHero, preflopEquities, PreflopNodeKind, responderOf } from '../src/lib/preflopStudy';
 import { m } from './helpers';
 
 const KINDS = PFD_KINDS.map(([k]) => k);
 const TABLES = [2, 3, 4, 5, 6, 7, 8, 9];
-const Z: PfdSizes = { open: 2, threeBet: 6, fourBet: 15, openerAllIn: 40, responderAllIn: 39.5 };
+const Z: PfdSizes = { open: 2, threeBet: 6, fourBet: 15, openerAllIn: 40, responderAllIn: 39.5, iso: 3 };
 
 describe('B-45 edge: nodes at every table size', () => {
-  it('counts: RFI n − 1 nodes, facing kinds n(n − 1)/2 (opener < responder), all distinct', () => {
+  it('counts: RFI n − 1 nodes, facing kinds n(n − 1)/2 (opener < responder), SB-limp kinds 1, all distinct', () => {
     for (const n of TABLES) {
       for (const kind of KINDS) {
         const xs = nodesOfKind(n, kind);
-        expect(xs).toHaveLength(kind === 'rfi' ? n - 1 : (n * (n - 1)) / 2);
+        expect(xs).toHaveLength(kind === 'rfi' ? n - 1 : isLimpKind(kind) ? 1 : (n * (n - 1)) / 2);
         for (const x of xs) {
           expect(x.kind).toBe(kind);
           expect(x.opener).toBeGreaterThanOrEqual(0);
@@ -222,8 +222,8 @@ describe('B-45 edge: shipped grid sweep (every usable node of several sub-games)
     const rand = rng(45);
     for (const f of FILES) {
       const file = JSON.parse(readFileSync(new URL(`${f}.json`, dir), 'utf8'));
-      for (const o of file.openers as { k: number }[]) {
-        const res = evaluateDecoded(m, decodeOpener(file, o.k));
+      for (const o of file.openers as { k: number; limp?: true }[]) {
+        const res = evaluateDecoded(m, decodeOpener(file, o.k, undefined, o.limp));
         const eqs = preflopEquities(m, res);
         const n = res.n;
         for (const kind of KINDS) {

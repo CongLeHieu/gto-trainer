@@ -10,7 +10,6 @@ import { claimRangesWork, emptyWork, rangesWork } from '../src/components/Ranges
 import { emptyRange, HAND_CLASSES } from '../src/lib/hands';
 import { CHART_GRID } from '../src/lib/nashChart';
 import { PreflopGame } from '../src/lib/preflop';
-import { PF_SB_LIMP_NOTICE } from '../src/lib/preflopStudy';
 import {
   effectiveStackBb, importDefaults, importSettingsKey, nashEdgeNote, noFlatNote, optionIndex, preflopCaption, preflopImportActions,
 } from '../src/lib/rangeImport';
@@ -198,12 +197,11 @@ describe('B-81 fix: options and texts', () => {
     expect(noFlatNote(8, { kind: 'rfi', hero: 5, opener: 5 }, preflopImportActions(g, { kind: 'rfi', hero: 5, opener: 5 })[0])).toBeNull();
   });
 
-  it('P-2: the SB RFI caption states its open size; the SB-limp notice is shared', () => {
+  it('P-2: the SB RFI caption states its open size', () => {
     const labels = ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
     expect(preflopCaption({ node: { kind: 'rfi', hero: 6, opener: 6 }, labels, stackBb: 25, openSize: 3 }, 'Open (Raise + All-in)', 'grid'))
       .toBe('SB open 3bb (RFI) — 25bb — chipEV · Open (Raise + All-in) · Dữ liệu tính sẵn');
     expect(preflopCaption({ node: { kind: 'rfi', hero: 5, opener: 5 }, labels, stackBb: 25, openSize: 2 }, 'Raise', 'grid')).toMatch(/^BTN open \(RFI\)/);
-    expect(PF_SB_LIMP_NOTICE).toBe('SB chỉ raise trong đợt này (limp sẽ có sau).');
   });
 
   it('P-3: the default stack is the effective stack (capped by the largest other stack)', () => {

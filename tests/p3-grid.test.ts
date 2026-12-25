@@ -197,7 +197,7 @@ describe('AC 4: every committed file', () => {
     expect(preflopGridUrl('/', 'pf-x')).toBe(`/preflop/${PREFLOP_GRID_ID}/pf-x.json`);
     expect(preflopGridUrl('/b/', 'pf-x', 'abc')).toBe('/b/preflop/abc/pf-x.json');
   });
-  it('parses against the schema; one opener per k; build bounds; data consumed exactly; rows sum to 200 units', () => {
+  it('parses against the schema; one opener per k, then the SB with a limp; build bounds; data consumed exactly; rows sum to 200 units', () => {
     let bad = 0, checked = 0;
     for (const s of SPECS) {
       const raw = text(s.name);
@@ -209,14 +209,14 @@ describe('AC 4: every committed file', () => {
       expect(f.solver).toEqual({ fingerprint: f.solver.fingerprint, realization: REALIZATION, flats: 'bb', buildTarget: 0.001, quant: 200 });
       expect(f.solver.fingerprint).toMatch(/^[0-9a-f]{16}$/);
       expect(f.game).toEqual({ n: s.game.n, stackBb: s.game.stackBb, ante: s.game.ante, openBb: s.game.openBb });
-      expect(f.openers.map((o) => o.k)).toEqual(s.openers);
+      expect(f.openers.map((o) => [o.k, o.limp === true])).toEqual([...s.openers.map((k) => [k, false]), [s.game.n - 2, true]]);
       for (const o of f.openers) {
-        expect(Object.keys(o)).toEqual(['k', 'iterations', 'exploitability', 'decodedExploitability', 'checksum', 'data']);
+        expect(Object.keys(o)).toEqual(['k', ...(o.limp ? ['limp'] : []), 'iterations', 'exploitability', 'decodedExploitability', 'checksum', 'data']);
         expect(o.checksum).toBe(fnv1a64(o.data));
         expect(o.exploitability).toBeLessThanOrEqual(0.001);
         expect(o.decodedExploitability).toBeLessThanOrEqual(0.002);
         expect(o.iterations).toBeLessThan(4000);
-        const d = decodeOpener(f, o.k); // throws on leftover / missing bytes
+        const d = decodeOpener(f, o.k, undefined, o.limp); // throws on leftover / missing bytes
         const rows = (rs: ArrayLike<number>[], mask: Uint8Array | null) => {
           for (let h = 0; h < 169; h++) {
             let units = 0;
@@ -232,7 +232,7 @@ describe('AC 4: every committed file', () => {
       }
     }
     expect(bad).toBe(0);
-    expect(checked).toBeGreaterThan(945 * 169 * 5);
+    expect(checked).toBeGreaterThan(1134 * 169 * 5);
   }, 60000);
 });
 
