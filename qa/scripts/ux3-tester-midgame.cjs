@@ -43,7 +43,7 @@ run({
     const p = await start(open, 'Chơi', 'Giải tay đôi'); await p.getByRole('button', { name: 'Bắt đầu giải' }).click();
     const ask = () => p.locator('.pb-do .pfd-act').first().or(p.locator('.pb-do button.primary:enabled')).first().waitFor({ timeout: T }); await ask();
     await roundTrip(p, rec, 'main', 'Chơi/Giải tay đôi', ask);
-    const h = await spot(p, 'main'); await p.reload(); await p.locator('.pm-head').waitFor(); await ask(); const h2 = await spot(p, 'main'); rec('a reload keeps the knockout and its hand', h === h2, h.slice(0, 300) + ' // ' + h2.slice(0, 300));
+    const h = await spot(p, 'main'); await p.reload(); await p.locator('.pm-head').waitFor(); await ask(); const h2 = await spot(p, 'main'); rec('a reload keeps the knockout and its hand (a hand already over is not shown again)', h === h2 || /Ván tới/.test(h), h.slice(0, 300) + ' // ' + h2.slice(0, 300));
   },
   async tourney({ open, rec }) {
     const p = await start(open, 'Chơi', 'Chơi cả giải'); p.on('dialog', (d) => d.accept()); await p.getByRole('button', { name: 'Bắt đầu giải' }).click();

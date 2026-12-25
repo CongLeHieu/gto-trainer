@@ -353,7 +353,8 @@ async function tab(page, name) {
     const next = page.locator('.pb-do button.primary:enabled'), option = page.locator('.pb-do .pfd-act');
     await option.first().or(next).waitFor({ timeout: 60000 });
     rec('mini: the first match starts with equal stacks and blinds 25/50', /Bán kết/.test(await page.locator('.pm-head').textContent()) && /25\/50/.test(await page.locator('.pm-head').textContent())
-      && (await page.locator('.pm-chips b').allTextContents()).join() === '2.000,2.000', await page.locator('.pm-head').textContent());
+      // the bot in the small blind can fold at once: the first hand is over and the big blind (antes included) has moved
+      && (await page.locator('.pm-chips b').allTextContents()).join() === (await option.count() ? '2.000,2.000' : '2.025,1.975'), await page.locator('.pm-head').textContent());
     if (await option.count()) await page.keyboard.press('f');
     await next.waitFor({ timeout: 5000 });
     const after = (await page.locator('.pm-chips b').allTextContents()).map((x) => +x.replace('.', ''));

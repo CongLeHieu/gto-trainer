@@ -1,5 +1,5 @@
 // "Kế hoạch luyện" (T-8): the plan of the day, the biggest leaks, the hands under review and the weekly trend, over the
-// history of both drills. Lazy chunk (TrainerTab); state and loading in planRun.ts, maths in lib/leaks.ts and lib/dailyPlan.ts.
+// history of both drills. Lazy chunk (App.tsx); state and loading in planRun.ts, maths in lib/leaks.ts and lib/dailyPlan.ts.
 import './trainingPlan.css';
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { openGlossary } from './beginner';
