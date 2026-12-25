@@ -13,7 +13,10 @@ const MOVES = ['passive', 'call', 'raise'] as const;
 /** Fold or check; call; bet, raise or all-in. */
 type Move = (typeof MOVES)[number];
 const NODES = ['open', '3bet', '3betJam', 'bet', 'first', 'other'] as const;
-/** What the bot answers: the player's open, a 3-bet (small or all-in), a bet or raise after the flop, nothing (it may bet), another preflop action. */
+/**
+ * What the bot answers: the player's open, a 3-bet (small or all-in), a bet or raise after the flop, nothing (it may bet), or anything that
+ * tells no type apart in the notes: another preflop action, and a possible donk bet (no type bluffs more there, `skewLead`).
+ */
 type StepNode = (typeof NODES)[number];
 const PLAY_STREETS: readonly PlayStreet[] = ['preflop', ...STREETS];
 
@@ -68,12 +71,20 @@ export function hideType(v: PlayView): PlayView {
 
 const moveOf = (kind: PlayDecision['options'][number]['kind']): Move => (kind === 'fold' || kind === 'check' ? 'passive' : kind === 'call' ? 'call' : 'raise');
 
+/** Whether decision `i` opens a street after the other player bet or raised last on the one before: a bet there is a donk bet. */
+function mayDonk(log: readonly PlayDecision[], i: number): boolean {
+  const { who, street } = log[i], { street: before } = log[i - 1];
+  if (before === street) return false;
+  const last = log.slice(0, i).filter((d) => d.street === before && moveOf(d.options[d.chosen].kind) === 'raise').pop();
+  return last !== undefined && last.who !== who;
+}
+
 function stepsOf(v: PlayView, hand: number): HiddenStep[] {
   return v.log.flatMap((d, i): HiddenStep[] => {
     // the bot's own open tells nothing: only hands it opens are dealt
     if (d.who !== 'bot' || !d.odds || !d.asGto || d.options.length < 2 || i === 0) return [];
     const before = v.log[i - 1], faced = before.options[before.chosen].kind, asGto = d.asGto;
-    const node: StepNode = d.street !== 'preflop' ? (d.options.some((o) => o.kind === 'fold') ? 'bet' : 'first')
+    const node: StepNode = d.street !== 'preflop' ? (d.options.some((o) => o.kind === 'fold') ? 'bet' : mayDonk(v.log, i) ? 'other' : 'first')
       : i === 1 && faced === 'raise' ? 'open' : i !== 2 || v.log[0].options[v.log[0].chosen].kind !== 'raise' ? 'other' // a raise over a limp is no 3-bet
         : faced === 'raise' ? '3bet' : faced === 'allin' ? '3betJam' : 'other';
     const gto = MOVES.map((m) => d.options.reduce((s, o, a) => s + (moveOf(o.kind) === m ? asGto[a] : 0), 0)) as [number, number, number];

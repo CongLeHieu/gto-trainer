@@ -104,9 +104,9 @@ describe('postflop wasm', () => {
 
   it('decoder rejects a truncated buffer and encodeInput lays out the header', () => {
     const v = encodeInput(base('2c 7d 9h Ks 3c', ['QQ'], ['KK']));
-    expect(Array.from(v.slice(0, 13))).toEqual([5, 10, 10, 0, 1, 1, 0, 5, ...parseCards('2c 7d 9h Ks 3c')]);
-    expect(v.length).toBe(13 + 3 * (1 + 4 + 2) + 2 * NUM_COMBOS);
-    expect(() => decodeExport(new Float64Array([5, 0, 0, 0, 0, 1, 1, 0]))).toThrow();
+    expect(Array.from(v.slice(0, 13))).toEqual([6, 10, 10, 0, 1, 1, 0, 5, ...parseCards('2c 7d 9h Ks 3c')]);
+    expect(v.length).toBe(13 + 3 * (2 + 4 + 2) + 2 * NUM_COMBOS);
+    expect(() => decodeExport(new Float64Array([6, 0, 0, 0, 0, 1, 1, 0]))).toThrow();
   });
 });
 
