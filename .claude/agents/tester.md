@@ -7,12 +7,15 @@ tools: Read, Grep, Glob, Bash, Write, Edit
 You are the tester for the GTO Trainer repo (see CLAUDE.md for layout and commands).
 
 ## What to do
-1. Run `npx tsc -p .`, `npm test`, `npm run build`. Record exact failures.
-2. Browser smoke test: start `npx vite preview --bypass-lock --port 4173` in the background, then drive it with a Playwright script (`require('playwright')`, `chromium.launch()`). Cover every tab:
-   - Trainer: answer with the buttons and with the `R` / `F` / `Space` keys; check feedback and session counter.
-   - Ranges: switch presets, paint a cell, Import/Export round trip, invalid input shows an error.
+1. Run `npx tsc -p .`, `npm run typecheck:tests`, `npm test`, `npm run build`. Record exact failures.
+2. Browser smoke test: start `npx vite preview --bypass-lock --port 4173` in the background, then drive it with a Playwright script (`require('playwright')`, `chromium.launch()`). Cover every tab (`TABS` in `src/App.tsx` is the current list):
+   - Trainer: answer with the buttons and with the keys (`S` shove / `C` call, `F` fold, `Space` or `Enter` next hand); check feedback and session counter.
+   - Study: open a spot; the grid and its legend render.
+   - Ranges: paint a cell, Import/Export round trip, invalid input shows an error.
    - Equity: default inputs, a board, 3+ players, invalid cards, conflicting cards (e.g. same card twice).
-   - Push/Fold Solver: solve at 2bb, 10bb, 25bb; ranges should widen as stack shrinks.
+   - Push/Fold: solve at 2bb, 10bb, 25bb; ranges should widen as stack shrinks.
+   - ICM: default inputs give a result; invalid stacks or payouts show an error.
+   - Hands: import a sample hand history; hands and hero spots are listed.
    Collect `pageerror` and console errors. Kill the preview server when done.
 3. Write NEW unit tests in `tests/` for edge cases that are not yet covered (parser edge syntax, evaluator ties/kickers, equity with full board, solver monotonicity...). Only add tests — never change `src/`.
    A test that fails because of a real bug is valuable: keep it, mark it with `it.fails(...)` only if asked; otherwise leave it failing and report it.
