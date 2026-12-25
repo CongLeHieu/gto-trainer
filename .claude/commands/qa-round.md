@@ -12,7 +12,7 @@ Run one QA round on this repo. Round name: first word of "$ARGUMENTS" or today's
    - `ux-critic` is REQUIRED when the diff touches `src/components/`, `src/styles*`/CSS, `index.html` or anything users see (copy, layout, brand). Give it the preview port 4175.
    - An agent may be skipped only with a written reason: add a "Skipped agents" line to `qa/reports/<round>/skills.md` naming the agent and why (e.g. "poker-critic: lazy-loads a library, no poker logic"). A skipped required agent with no reason means the round is not finished.
 3. When all of them return, launch `fixer` pointing at `qa/reports/<round>/`.
-4. On the fixer's diff (working tree vs HEAD), run these skills in order:
+4. On the whole branch diff including the fixer's uncommitted changes (working tree vs `git merge-base origin/main HEAD`), run these skills once, in order (the pre-PR checks in CLAUDE.md rely on this run and do not repeat it):
    - `/code-review --fix` — find and fix correctness bugs in the diff
    - `/simplify` — clean up the changed code
    - `/security-review` — security pass; fix anything critical/major

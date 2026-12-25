@@ -15,7 +15,7 @@ Work only in the directory given in your prompt (a git worktree for the branch).
 - Every acceptance criterion gets a test (unit test, or a Playwright check in `qa/scripts/`).
 - Database changes: append an idempotent migration to `supabase/schema.sql` (create if not exists / do $$ guards) with RLS for every new table AND explicit grants (`grant ... to authenticated`, nothing to `anon` unless public data) — new Supabase projects do not auto-grant Data API access, so a table without grants fails with "permission denied". Never put secrets in code.
 - Label approximations honestly; never present heuristic ranges as exact solver output.
-- `npx tsc -p .`, `npm test`, `npm run build` must pass before you finish.
+- `npx tsc -p .`, `npm run typecheck:tests`, `npm test`, `npm run build` must pass before you finish.
 - If the spec is ambiguous or too big, implement the smallest coherent slice and say what is left.
 
 Return: branch name, commits, files changed, how each acceptance criterion is verified, and anything left undone.
