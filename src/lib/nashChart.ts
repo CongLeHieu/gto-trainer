@@ -303,7 +303,7 @@ export const isShipped = (s: ChartSetup): boolean => SHIPPED_KEYS.has(chartKey(s
 
 /**
  * Discrete colour scale of the chart view: one lacquer-to-eggshell ramp, darkest = short stacks only, lightest = played
- * deep; lightness rises at every step, so it reads without colour vision (B-73). Upper bounds in bb; `ink`: dark text.
+ * without a gap up to a deep stack; lightness rises at every step, so it reads without colour vision (B-73). Upper bounds in bb; `ink`: dark text.
  */
 export const CHART_BINS: { max: number; color: string; label: string; ink: boolean }[] = [
   { max: 3, color: '#4A2A20', label: '1–3', ink: false },

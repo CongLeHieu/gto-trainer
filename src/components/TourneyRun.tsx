@@ -487,7 +487,7 @@ function RunSide({ run }: { run: RunState }) {
         <summary className="small">Cách chấm điểm và giới hạn mô hình</summary>
         <p className="muted small">
           Mỗi quyết định chấm như drill push/fold: EV mất = EV hành động tốt nhất − EV hành động bạn chọn (bb; ICM: bb theo giá trị chip của bạn, kèm
-          $EV mất tính bằng buy-in). {GRADE_LABELS.correct} &lt; {GRADE_LIMITS.correct}bb, {GRADE_LABELS.inaccuracy} &lt; {GRADE_LIMITS.inaccuracy}bb, {GRADE_LABELS.mistake} &lt; {GRADE_LIMITS.mistake}bb, còn lại {GRADE_LABELS.blunder}.
+          $EV mất tính bằng buy-in). {GRADE_LABELS.correct} &lt; {GRADE_LIMITS.correct}bb hoặc tay hỗn hợp, {GRADE_LABELS.inaccuracy} &lt; {GRADE_LIMITS.inaccuracy}bb, {GRADE_LABELS.mistake} &lt; {GRADE_LIMITS.mistake}bb, còn lại {GRADE_LABELS.blunder}.
         </p>
         <p className="muted small">
           Đây là mô phỏng xấp xỉ, không phải GTO chính xác: chỉ có shove hoặc fold, kể cả khi stack sâu (đối thủ sâu cũng chỉ shove / fold; tay của bạn ngoài

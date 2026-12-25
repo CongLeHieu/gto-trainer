@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTournamentSettings } from './TournamentSettings';
 import './NashChart.css';
 import { moduleStore } from './moduleStore';
-import { ActionLegend, HandCell, HandGrid } from './HandGrid';
+import { ActionLegend, GridHint, HandCell, HandGrid } from './HandGrid';
 import { GridPlaceholder } from './GridPlaceholder';
 import { computeChart, chartPoolSize } from '../lib/chartPool';
 import { storedCharts, storeChart } from '../lib/chartStorage';
@@ -177,7 +177,7 @@ export function NashChartView() {
         <h3>Cách đọc và giả định (xấp xỉ, không phải solver đầy đủ)</h3>
         <ul className="muted small">
           <li>Số trong ô = stack S lớn nhất sao cho tay đó được chơi ở MỌI stack ≤ S. “{CHART_MAX}+”: chơi ở mọi stack tới {CHART_MAX}bb; “—”: không chơi ở {CHART_MIN}bb.</li>
-          <li>Phân loại theo EV, không theo tần suất: tay được chơi khi EV(shove/call) − EV(fold) ≥ −{CHART_EPS}bb. Ô gạch chéo = gần như hoà EV ở ngưỡng (chênh lệch &lt; {CHART_EPS}bb): chơi hay fold đều được, đừng học thuộc con số đó.</li>
+          <li>Phân loại theo EV, không theo tần suất: tay được chơi khi EV(shove/call) − EV(fold) ≥ −{CHART_EPS}bb. Ô có góc gấp = gần như hoà EV ở ngưỡng (chênh lệch &lt; {CHART_EPS}bb): chơi hay fold đều được, đừng học thuộc con số đó.</li>
           <li>Dấu *: không đơn điệu — tay đó còn được chơi ở vài stack lớn hơn S (ví dụ A5s: ≤5, 11.5–20+, do hiệu ứng blocker); các khoảng được liệt kê dưới bảng.</li>
           <li>Trên ~12–15bb, open-raise/limp thường tốt hơn shove; chart chỉ đúng trong trò chơi chỉ shove/fold.</li>
           <li>Mô hình như solver push/fold: chỉ shove hoặc fold, tối đa 1 người call, mọi người cùng stack, chipEV (không ICM, không bounty), equity 169×169 có card removal giữa 2 người. Đây là cân bằng của mô hình đơn giản hoá, không phải lời giải đầy đủ. Khác HRC/ICMIZER (cho phép nhiều người call) chủ yếu ở các vị trí đầu (UTG–LJ).</li>
@@ -191,10 +191,10 @@ export function NashChartView() {
 
 interface PanelProps { chart: NashChart; kind: 'push' | 'call'; opener: number; caller: number; selected: number }
 
-/** Cell colour classes: dark ink on the light end of the ramp, hatching for ≈ indifferent cells. */
+/** Cell colour classes: dark ink on the light end of the ramp, a corner flag for ≈ indifferent cells. */
 const binClass = (ink: boolean, mix: boolean) => (ink ? ' nc-ink' : '') + (mix ? ' nc-mixed' : '');
 
-const selectHand = (h: number) => store.set({ selected: h });
+const selectHand = (h: number) => { if (store.get().selected !== h) store.set({ selected: h }); };
 
 function ChartPanel({ chart, kind, opener, caller, selected }: PanelProps) {
   const [hover, setHover] = useState(-1);
@@ -225,16 +225,16 @@ function ChartPanel({ chart, kind, opener, caller, selected }: PanelProps) {
     <div className="panel">
       <h3 className="nc-title">{title} — {tableText(chart.n)}, {anteLabel(chart.ante)}</h3>
       <div className="grid-split">
-        <HandGrid label={title} cells={cells} className="nc-grid" hl={shown} onHover={setHover} onSelect={selectHand} />
+        <HandGrid label={title} cells={cells} className="nc-grid" hl={shown} selected={selected} onHover={setHover} onSelect={selectHand} />
         <div className="grid-side">
           <div className="nc-legend">
             <ActionLegend items={[
               { label: '— không chơi', color: 'var(--cell)' },
               ...CHART_BINS.map((b) => ({ label: b.label, color: b.color })),
-              { label: '≈ hoà EV', color: CHART_BINS[3].color, className: 'nc-mixed' + (CHART_BINS[3].ink ? ' nc-ink' : '') },
-            ]}><span className="muted">stack bb · màu càng sáng, chơi được ở stack càng sâu · * không đơn điệu</span></ActionLegend>
+              { label: '≈ hoà EV', color: CHART_BINS[3].color, className: binClass(CHART_BINS[3].ink, true).trim() },
+            ]}><span className="muted">stack bb · màu càng sáng, chơi liên tục tới stack càng sâu · * còn chơi ở vài stack sâu hơn (xem danh sách)</span></ActionLegend>
           </div>
-          <p className="small nc-info" aria-live="polite">{shown >= 0 ? cells[shown].aria : 'Rê chuột, chạm vào một ô hoặc dùng phím mũi tên trong lưới để xem chi tiết.'}</p>
+          <p className="small nc-info">{shown >= 0 ? cells[shown].aria : <GridHint />}</p>
       {islandHands.length > 0 && (
         <p className="small muted nc-foot">
           * Không đơn điệu (stack được chơi, bb): {islandHands.map((h) => `${h.label}: ${formatRanges(row.values[h.index], row.islands[h.index])}`).join(' · ')}

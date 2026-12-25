@@ -116,6 +116,10 @@ table { border-collapse: collapse; margin-top: 8px; } td, th { padding: 3px 12px
 /* Legend under every grid (ActionLegend) and the grid + detail pair, side by side when both fit */
 .grid-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) 0; }
 .grid-side { min-width: 0; }
+.hint-touch { display: none; }
+@media (hover: none) and (pointer: coarse) { .hint-fine { display: none; } .hint-touch { display: inline; } }
+/* Two grids side by side start at the same height, with or without a select in the heading */
+.pf-shove, .pf-call { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: var(--tap); margin: var(--sp-2) 0; }
 .grid-act .cell .fill { opacity: 1; }
 @media (min-width: 1100px) {
   .grid-split { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -135,7 +139,7 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .drawer { width: min(440px, 100%); height: 100%; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); padding: 16px 20px 24px; scroll-padding-bottom: 96px; }
 .field-group { border: 0; border-top: 1px solid var(--border); margin: var(--sp-4) 0 0; padding: var(--sp-2) 0 0; min-width: 0; }
 .field-group:first-of-type { border-top: 0; margin-top: 0; }
-.field-group legend { float: left; width: 100%; padding: 0; color: var(--brand); font-size: var(--fs-md); font-weight: 600; }
+.field-group legend { float: left; width: 100%; padding: 0 0 var(--sp-1); color: var(--brand); font-size: var(--fs-md); font-weight: 600; }
 .field-group legend + * { clear: both; }
 .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: var(--fs-sm); color: var(--muted); flex: 1; min-width: 0; }
 .field select, .field input, .field textarea { color: var(--text); font-size: var(--fs-md); min-width: 0; }
@@ -164,6 +168,8 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 /* Every control is a 40px target on touch screens (B-73); text buttons inside a sentence (.link, .term) and grid cells keep their size */
 @media (pointer: coarse) {
   :where(button:not(.link, .term, .cell), select, input:not([type=checkbox], [type=radio], [type=range], [type=file])) { min-height: var(--tap); }
+  header button.link, .st-table button.link { min-height: var(--tap); }
+  label:has(> input[type=radio], > input[type=checkbox]) { display: inline-block; padding-block: 9px; }
   .icm-table .hero-radio { width: 32px; height: 32px; }
   .icm-table .seat-del { min-width: 40px; min-height: 40px; }
 }
@@ -173,11 +179,16 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .st-grids { display: grid; grid-template-columns: minmax(0, 560px); gap: 16px; }
 .st-grids-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1000px) { .st-grids-3 { grid-template-columns: 1fr; } }
+/* Compared grids line up: heading, summary, grid and legend share their rows */
+@media (min-width: 1001px) { .st-grids-3 { gap: 0 16px; } .st-grids-3 > div { display: grid; grid-template-rows: subgrid; grid-row: span 4; } }
 .st-cell { flex-direction: column; }
 .st-cell .st-freq { font-size: clamp(7.5px, 2.2cqw, 10px); font-variant-numeric: tabular-nums; }
 .cell.st-dim { opacity: .3; }
 .cell.st-dim.hl { opacity: 1; }
-.st-cell.st-changed, .st-changed-swatch { box-shadow: inset 0 0 0 2px var(--warn); }
+/* A dark line inside the white ring: it also shows on eggshell cells (QA UX-2 D-2) */
+.cell.hl, .cell:focus-visible { box-shadow: inset 0 0 0 2px #17110E; }
+.cell.picked:not(.hl) { outline: 2px dashed #fff; z-index: 1; }
+.st-cell.st-changed:not(.hl), .st-changed-swatch { box-shadow: inset 0 0 0 2px var(--warn); }
 /* "≈ hoà EV" cell / swatch: the action colour (inline background-color) hatched with the fold colour */
 .st-tie { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--act-fold) 4px 8px); }
 .st-sub { margin: 4px 0; }
@@ -276,7 +287,7 @@ tr.dr-best td { font-weight: 700; }
 /* B-66 beginner mode: term buttons (text look, ≥ 24px hit area without layout shift), definition popover frame (its look: glossary.css), tab intro */
 button.term { display: inline-block; background: none; border: none; border-radius: var(--r-cell); color: inherit; font: inherit; padding: 4px; margin: -4px; text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; text-align: inherit; }
 .term-pop { position: fixed; z-index: 60; width: min(20rem, calc(100vw - 24px)); margin: 0; }
-.intro { border: 1px solid var(--border); border-left: 3px solid var(--lacquer); border-radius: var(--r-control); padding: 6px 10px; margin: -8px 0 12px; }
+.intro { border: 1px solid var(--border); border-left: 3px solid var(--lacquer); border-radius: var(--r-control); padding: 6px 10px; margin: 0 0 12px; }
 .intro p { margin: 0; } .intro .row { margin: 4px 0 0; }
 .hdr-help { flex: none; min-width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-weight: 700; }
 /* Hands tab (phase 7): hand-history upload and EV-loss table. */

@@ -14,7 +14,6 @@
 .pf-detail .pf-away-note { margin: 0 0 6px; }
 .pf-cell .pf-bars { position: absolute; inset: 0; display: flex; }
 .pf-cell .pf-bars > span { position: static; height: 100%; }
-.pf-cell .pf-hand { position: relative; }
 .pfs-results .pf-summary { min-height: 1.4em; }
 .pfs-results .pf-detail { min-height: 3em; margin: 8px 0; }
 .pfs-why summary { cursor: pointer; font-weight: 600; }

@@ -51,7 +51,7 @@ export function RangesTab({ user }: { user: User | null }) {
   return (
     <div className="two-col">
       <div>
-        <RangeGrid range={range} label="Range đang sửa" onPaint={(i) => { const n = [...rangesWork.get().range]; n[i] = brush; setRange(n); }} />
+        <RangeGrid range={range} label="Range đang sửa" onPaint={(i) => { const cur = rangesWork.get().range; if (cur[i] === brush) return; const n = [...cur]; n[i] = brush; setRange(n); }} />
         <p className="muted small">{rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất của cọ. Bàn phím: mũi tên để di chuyển, Enter hoặc Space để tô, giữ Shift + mũi tên để tô liền.</p>
         <p className="muted small">Range giải đấu có sẵn: Study → Preflop 15–60bb và Push/Fold → Nash chart.</p>
       </div>

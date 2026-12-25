@@ -317,7 +317,7 @@ export function DrillTab({ user }: { user: User | null }) {
         <h2>Drill giải đấu — push/fold ≤ 20bb</h2>
         <p className="muted small">Mỗi ván một quyết định shove / fold hoặc call / fold, chấm theo EV mất so với lời giải Nash push/fold của chính tình huống đó.</p>
         <div className="row">
-          <button className="primary dr-start" disabled={blockedStart} onClick={startNow}>{st.active && !custom ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}</button>
+          <button className={st.active && !custom ? 'dr-start' : 'primary dr-start'} disabled={blockedStart} onClick={startNow}>{st.active && !custom ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}</button>
           <label>Bàn{' '}
             <select
               aria-label="Bàn" value={draft.source}

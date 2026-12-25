@@ -6,8 +6,8 @@ import { LazySlot } from './ErrorBoundary';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
 import type { PushFoldLink } from './PreflopStudy';
-import { ActionLegend, HandCell, HandGrid } from './HandGrid';
-import { actionColor, GRID_HINT, RangeGrid } from './RangeGrid';
+import { ActionLegend, GridHint, HandCell, HandGrid } from './HandGrid';
+import { actionColor, RangeGrid } from './RangeGrid';
 import { onStudySpot } from './studyLink';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
@@ -45,7 +45,7 @@ const store = moduleStore({
 /** Requests on the 'study' channel (Giải / Huỷ / automatic solve, shared with the preflop view: latestSolve.ts). */
 const solver = latestSolver<Solved, StudySolution>(store, 'study');
 /** Hand under the pointer / focus and the clicked hand (grids and detail table only). */
-const { setHover, select, useFocused } = handFocus();
+const { setHover, select, useFocused, useSelected } = handFocus();
 
 const freqText = (f: number) => `${Math.round(f * 100)}%`;
 const actionWord = (r: Pick<StudyReport, 'node'>) => (r.node.action === 'open' ? 'shove' : 'call');
@@ -261,6 +261,7 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
           ))}
         </div>
       )}
+      {anyLive && reports.length > 1 && <StudyLegend r={main} />}
       <div className={reports.length === 1 && anyLive ? 'grid-split' : undefined}>
       <div className={reports.length > 1 ? 'st-grids st-grids-3' : 'st-grids'}>
         {reports.map((r, i) => (
@@ -290,11 +291,7 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
       </div>
       {anyLive && (
         <div className="grid-side">
-          <ActionLegend items={[
-            { label: actionWord(main), color: actionColor(main) },
-            { label: 'fold', color: FOLD_COLOR },
-            { label: `≈ hoà EV (|EV ${actionWord(main)} − EV fold| < ${EV_TIE_BB}bb, số = % ${actionWord(main)} của solver)`, color: actionColor(main), className: 'st-tie' },
-          ]}><span className="muted">{GRID_HINT}</span></ActionLegend>
+          {reports.length === 1 && <StudyLegend r={main} />}
           <HandDetail reports={reports.filter((r) => !r.rare)} names={names.filter((_, i) => live[i])} pool={pool} />
           {reports.length === 1 && <Borderline r={main} name="" filter={filter} pool={pool} />}
         </div>
@@ -347,7 +344,7 @@ function Summary({ r }: { r: Report }) {
 
 /** A 13×13 Study grid; the focused hand (hover / keyboard / click) is outlined. */
 function Grid({ cells, inFilter, className, label }: { cells: HandCell[]; inFilter: boolean[]; className: string; label: string }) {
-  return <HandGrid label={label} cells={cells} inFilter={inFilter} className={className} hl={useFocused()} onHover={setHover} onSelect={select} />;
+  return <HandGrid label={label} cells={cells} inFilter={inFilter} className={className} hl={useFocused()} selected={useSelected()} onHover={setHover} onSelect={select} />;
 }
 
 /** Hand label and the small second line of a Study cell. */
@@ -355,6 +352,17 @@ const cellText = (label: string, sub: string) => <>
   <span className="st-hand on-fill-label">{label}</span>
   {sub && <span className="st-freq on-fill-label">{sub}</span>}
 </>;
+
+function StudyLegend({ r }: { r: Report }) {
+  const color = actionColor(r);
+  return (
+    <ActionLegend items={[
+      { label: r.node.action === 'open' ? 'Shove' : 'Call', color },
+      { label: 'Fold', color: FOLD_COLOR },
+      { label: `≈ hoà EV (|EV ${actionWord(r)} − EV fold| < ${EV_TIE_BB}bb, số = % ${actionWord(r)} của solver)`, color, className: 'st-tie' },
+    ]} />
+  );
+}
 
 function StudyGrid({ r, inFilter, name }: { r: Report; inFilter: boolean[]; name: string }) {
   const cells = useMemo(() => {
@@ -386,7 +394,7 @@ function DiffGrid({ diff, a, b, inFilter, label }: { diff: StrategyDiff; a: numb
 
 function HandDetail({ reports, names, pool }: { reports: StudySolution; names: string[]; pool: number }) {
   const h = useFocused();
-  if (h < 0) return <p className="small muted st-detail">Rê chuột, chạm vào một ô hoặc dùng phím mũi tên trong lưới để xem tần suất, EV và equity của tay bài.</p>;
+  if (h < 0) return <p className="small st-detail"><GridHint /></p>;
   const hand = HAND_CLASSES[h];
   const r0 = reports[0];
   const act = actionWord(r0);
@@ -448,6 +456,9 @@ function Borderline({ r, name, filter, pool }: { r: Report; name: string; filter
   );
 }
 
+/** A range weighted by the folds in between: the rest of a cell is not only the opener's fold (QA UX-2 P-1). */
+const BETWEEN_FOLD = ['Shove và tới lượt hero (độ rộng = xác suất)', 'Không tới tình huống này'] as const;
+
 /** Opponent ranges: open node: every responder's call range (P-6); call node: the opener's range at this node (after the folds). */
 const Villain = memo(function Villain({ r }: { r: Report }) {
   const [pick, setPick] = useState(-1);
@@ -471,7 +482,8 @@ const Villain = memo(function Villain({ r }: { r: Report }) {
         </label>
       )}
       {!isOpen && between && <p className="muted small">Trọng số mỗi tay = xác suất {who} shove tay đó và mọi người giữa fold.</p>}
-      {open && <RangeGrid range={range} label={`Range đối thủ: ${what}`} action={isOpen ? 'call' : 'shove'} />}
+      {open && <RangeGrid range={range} label={`Range đối thủ: ${what}`} action={isOpen ? 'call' : 'shove'}
+        meaning={!isOpen && between ? BETWEEN_FOLD : undefined} />}
     </details>
   );
 });

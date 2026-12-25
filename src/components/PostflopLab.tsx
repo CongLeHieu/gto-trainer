@@ -415,13 +415,13 @@ function DecisionView({ sol, path, reach, selected, setSelected, onChild, headin
           return <span key={i} className={cls + ' pfl-end'}>{content} <span className="muted">· {end}</span></span>;
         })}
       </div>
-      <HandGrid label={`Chiến lược của ${PLAYER[node.player]}`} cells={cells} className="pfl-grid" hl={selected ?? -1} onSelect={(h) => setSelected(selected === h ? null : h)} />
+      <HandGrid label={`Chiến lược của ${PLAYER[node.player]}`} cells={cells} className="pfl-grid" hl={selected ?? -1} selected={selected ?? -1} onSelect={setSelected} />
       <p className="pfl-detail small" aria-live="polite">
         {sel && selClass
           ? sel.weight > 0
             ? <><b>{selClass.label}</b> ({fmtBb(sel.weight)} combo tới nút này): {pcts(sel.freqs).map((p, i) => `${label(node.actions[i])} ${p}`).join(' · ')} · EV gốc {streetOf(sol.board)} {fmtBb(sel.ev)} bb</>
             : <><b>{selClass.label}</b>: không có trong range của {PLAYER[node.player]} ở nút này.</>
-          : <span className="muted">Bấm một ô (bàn phím: mũi tên rồi Enter) để xem tỉ lệ hành động và EV của tay đó.</span>}
+          : <span className="muted">Bấm một ô hoặc dùng phím mũi tên trong lưới để xem tỉ lệ hành động và EV của tay đó.</span>}
       </p>
       <p className="muted small">
         Mỗi ô: tỉ lệ từng hành động của tay đó, tính trên những combo còn tới nút này (ở river, combo chứa lá river đã bị loại). Fold là ô kẻ

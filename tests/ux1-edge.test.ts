@@ -155,7 +155,7 @@ describe('UX-1 edge: CSS guards', () => {
       .filter((s) => /(^|[\s>+~(])\.cell\b/.test(s));
     expect(new Set(sels)).toEqual(new Set([
       '.cell', '.grid.paintable .cell', '.grid-act .cell', '.cell .fill', '.grid-act .cell .fill', '.cell span', '.cell.hl', '.cell:focus-visible',
-      '.cell .on-fill-label', '.cell.st-dim', '.cell.st-dim.hl',
+      '.cell .on-fill-label', '.cell.st-dim', '.cell.st-dim.hl', '.cell.picked:not(.hl)',
     ]));
   });
   it('no rule mentions the Preflop grid classes (.pf-cell, .pf-hand, .pf-bars) in src/styles.css', () => {

@@ -20,11 +20,15 @@ interface Props {
   className?: string;
   /** Outlined hand (−1: none). */
   hl?: number;
+  /** Picked hand of the view, also when it was picked outside the grid (−1: none): the tab stop follows it. */
+  selected?: number;
+  /** A second, dashed mark beside `hl` (−1: none). */
+  picked?: number;
   /** Per hand: false dims it (hand filter). */
   inFilter?: boolean[];
-  /** Hand under the pointer or the keyboard focus (−1 when it leaves). */
+  /** Hand under the pointer (−1 when it leaves the grid). */
   onHover?: (h: number) => void;
-  /** Click, tap, Enter or Space. Without it (and `onPaint`) the grid is read-only. */
+  /** Keyboard focus, click or tap: the hand stays picked when the focus or the pointer moves on (QA UX-2 T-1 / T-2). */
   onSelect?: (h: number) => void;
   /** Paint mode: press and drag, Enter / Space, or Shift + arrows. */
   onPaint?: (h: number) => void;
@@ -32,12 +36,12 @@ interface Props {
 
 const ROWS = Array.from({ length: GRID_SIZE }, (_, r) => r);
 
-export function HandGrid({ label, cells, className, hl = -1, inFilter, onHover, onSelect, onPaint }: Props) {
+export function HandGrid({ label, cells, className, hl = -1, selected = -1, picked = -1, inFilter, onHover, onSelect, onPaint }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const painting = useRef(false);
-  /** The cell in the tab order: the last focused one, else the outlined hand, else AA. */
+  /** The cell in the tab order: the picked hand, else the last focused one, else the outlined hand, else AA. */
   const [focused, setFocused] = useState(-1);
-  const stop = focused >= 0 ? focused : Math.max(hl, 0);
+  const stop = selected >= 0 ? selected : focused >= 0 ? focused : Math.max(hl, 0);
 
   // The handlers read the latest props through a ref: the cells keep the same `on` object and stay memoised.
   const props = useRef({ onHover, onSelect, onPaint });
@@ -45,8 +49,7 @@ export function HandGrid({ label, cells, className, hl = -1, inFilter, onHover, 
   const on = useRef<CellEvents>({
     down: (h) => { if (props.current.onPaint) { painting.current = true; props.current.onPaint(h); } },
     enter: (h) => { props.current.onHover?.(h); if (painting.current) props.current.onPaint?.(h); },
-    focus: (h) => { setFocused(h); props.current.onHover?.(h); },
-    blur: () => props.current.onHover?.(-1),
+    focus: (h) => { setFocused(h); props.current.onHover?.(-1); props.current.onSelect?.(h); },
     // detail 0: Enter / Space / assistive technology; a mouse press has already painted.
     click: (h, detail) => { if (detail === 0) props.current.onPaint?.(h); props.current.onSelect?.(h); },
   });
@@ -54,10 +57,11 @@ export function HandGrid({ label, cells, className, hl = -1, inFilter, onHover, 
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.altKey || e.metaKey) return;
-    const to = gridMove(stop, e.key, e.ctrlKey);
+    const from = Number((e.target as HTMLElement).dataset.h);
+    const to = gridMove(from, e.key, e.ctrlKey);
     if (to === null) return;
     e.preventDefault();
-    if (e.shiftKey && onPaint) { onPaint(stop); onPaint(to); }
+    if (e.shiftKey && onPaint && e.key.startsWith('Arrow')) { onPaint(from); onPaint(to); }
     root.current?.querySelector<HTMLElement>(`[data-h="${to}"]`)?.focus();
   };
 
@@ -70,7 +74,7 @@ export function HandGrid({ label, cells, className, hl = -1, inFilter, onHover, 
         <div key={r} role="row" className="grid-row">
           {cells.slice(r * GRID_SIZE, (r + 1) * GRID_SIZE).map((c, i) => {
             const h = r * GRID_SIZE + i;
-            return <Cell key={h} h={h} c={c} on={on.current} hl={hl === h} dim={inFilter ? !inFilter[h] : false} stop={stop === h} />;
+            return <Cell key={h} h={h} c={c} on={on.current} hl={hl === h} picked={picked === h} dim={inFilter ? !inFilter[h] : false} stop={stop === h} />;
           })}
         </div>
       ))}
@@ -82,17 +86,16 @@ interface CellEvents {
   down: (h: number) => void;
   enter: (h: number) => void;
   focus: (h: number) => void;
-  blur: () => void;
   click: (h: number, detail: number) => void;
 }
 
-const Cell = memo(function Cell({ h, c, on, hl, dim, stop }: { h: number; c: HandCell; on: CellEvents; hl: boolean; dim: boolean; stop: boolean }) {
+const Cell = memo(function Cell({ h, c, on, hl, picked, dim, stop }: { h: number; c: HandCell; on: CellEvents; hl: boolean; picked: boolean; dim: boolean; stop: boolean }) {
   return (
     <button
       type="button" role="gridcell" data-h={h} tabIndex={stop ? 0 : -1} aria-label={c.aria} aria-selected={hl} title={c.aria}
-      className={'cell' + (c.className ? ` ${c.className}` : '') + (dim ? ' st-dim' : '') + (hl ? ' hl' : '')} style={c.style}
+      className={'cell' + (c.className ? ` ${c.className}` : '') + (dim ? ' st-dim' : '') + (hl ? ' hl' : '') + (picked ? ' picked' : '')} style={c.style}
       onMouseDown={(e) => { if (e.button === 0) on.down(h); }} onMouseEnter={() => on.enter(h)}
-      onFocus={() => on.focus(h)} onBlur={on.blur} onClick={(e) => on.click(h, e.detail)}
+      onFocus={() => on.focus(h)} onClick={(e) => on.click(h, e.detail)}
     >
       {c.content}
     </button>
@@ -101,7 +104,12 @@ const Cell = memo(function Cell({ h, c, on, hl, dim, stop }: { h: number; c: Han
 
 export interface LegendItem { label: ReactNode; color?: string; className?: string; title?: string }
 
-/** Colour key under a hand grid: the same swatches, order and wording everywhere (B-73). */
+/** How to read one hand of a grid; phones have no pointer or arrow keys. */
+export function GridHint() {
+  return <span className="muted"><span className="hint-fine">Rê chuột, bấm vào một ô hoặc dùng phím mũi tên để xem chi tiết.</span><span className="hint-touch">Chạm vào một ô để xem chi tiết.</span></span>;
+}
+
+/** Colour key of a hand grid: the same swatches everywhere, the actions capitalised and Fold last (B-73). */
 export function ActionLegend({ items, children }: { items: LegendItem[]; children?: ReactNode }) {
   return (
     <div className="grid-legend small">

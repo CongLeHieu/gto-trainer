@@ -9,8 +9,7 @@ const root = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const logo = read('public/favicon.svg');
 const css = read('src/styles.css');
-const token = (name) => css.match(new RegExp(`--${name}: ([^;]+|url\\("[^"]+"\\));`))[1];
-const band = (name) => css.match(new RegExp(`--${name}: (url\\("[^"]+"\\))`))[1];
+const token = (name) => css.match(new RegExp(`--${name}: ([^;]+);`))[1];
 const font = (weight, subset) => {
   const f = path.join(root, `node_modules/@fontsource/phudu/files/phudu-${subset}-${weight}-normal.woff2`);
   return `@font-face { font-family: Phudu; font-weight: ${weight}; src: url(data:font/woff2;base64,${fs.readFileSync(f).toString('base64')}) format('woff2'); unicode-range: ${subset === 'vietnamese' ? 'U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB' : 'U+0000-00FF'}; }`;
@@ -18,6 +17,7 @@ const font = (weight, subset) => {
 
 // Decoration: the top corner of the hand grid with a made-up pattern, not a range of the solver.
 const HANDS = ['AA', 'AKs', 'AQs', 'AJs', 'ATs', 'AKo', 'KK', 'KQs', 'KJs', 'KTs', 'AQo', 'KQo', 'QQ', 'QJs', 'QTs', 'AJo', 'KJo', 'QJo', 'JJ', 'JTs', 'ATo', 'KTo', 'QTo', 'JTo', 'TT'];
+const DARK = new Set(['QJo', 'KTo', 'QTo', 'JTo']);
 const og = `<style>
 ${font(700, 'latin')}${font(700, 'vietnamese')}
 * { box-sizing: border-box; } body { margin: 0; }
@@ -30,9 +30,9 @@ ${font(700, 'latin')}${font(700, 'vietnamese')}
 .cells { position: absolute; right: -52px; top: 60px; width: 420px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; transform: rotate(6deg); }
 .cells span { aspect-ratio: 1; border-radius: 6px; display: grid; place-items: center; font-size: 23px; font-weight: 700; background: ${token('cell')}; color: ${token('muted')}; border: 1px solid ${token('border')}; }
 .cells .on { background: ${token('brand')}; color: ${token('bg')}; }
-.band { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: ${band('inlay-band')} 0 8px / 288px 24px repeat-x, ${token('lacquer')}; }
+.band { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: ${token('inlay-band')} 0 8px / 288px 24px repeat-x, ${token('lacquer')}; }
 </style><div class="og">
-<div class="cells">${HANDS.map((h, i) => `<span class="${i % 5 <= 4 - Math.floor(i / 5) || i % 6 === 0 ? 'on' : ''}">${h}</span>`).join('')}</div>
+<div class="cells">${HANDS.map((h) => `<span class="${DARK.has(h) ? '' : 'on'}">${h}</span>`).join('')}</div>
 <div class="chip">${logo}</div><p class="name">Nước Chuẩn</p>
 <div class="tag">Tìm nước đi chuẩn ở mọi mức stack</div>
 <div class="sub">Luyện poker giải đấu: push/fold, ICM, PKO, preflop</div><div class="band"></div></div>`;

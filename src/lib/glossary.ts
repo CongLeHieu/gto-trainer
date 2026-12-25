@@ -20,7 +20,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   e('accuracy', 'Accuracy', DRILL, ['độ chính xác', 'điểm'],
     'Điểm 0–100 của một nhóm quyết định trong drill: 100 × (1 − tổng EV mất ÷ tổng EV có thể mất), với EV có thể mất của một tay là chênh EV giữa hai lựa chọn. Sai ở tay rõ ràng bị trừ nhiều, tay sát ngưỡng gần như không tính.'),
   e('grades', 'Chuẩn / Ổn (bậc chấm)', DRILL, ['Hơi lệch', 'Sai', 'Sai nặng', 'Best', 'Correct', 'Inaccuracy', 'Mistake', 'Blunder', 'chấm điểm'],
-    'Chấm theo EV mất: Chuẩn (Best) = hành động EV cao nhất; Ổn (Correct) = mất dưới 0.05bb, hoặc lời giải chọn hành động đó ≥ 25% số lần và mất dưới 0.3bb; Hơi lệch (Inaccuracy) dưới 0.3bb; Sai (Mistake) dưới 1bb; còn lại Sai nặng (Blunder). % Chuẩn/Ổn = tỉ lệ đạt hai bậc đầu.'),
+    'Chấm theo EV mất: Chuẩn (Best) = hành động EV cao nhất; Ổn (Correct) = mất dưới 0.05bb, hoặc lời giải chọn hành động đó ≥ 25% số lần và mất dưới 0.3bb; Hơi lệch (Inaccuracy) dưới 0.3bb; Sai (Mistake) dưới 1bb; còn lại Sai nặng (Blunder). Hết giờ: ít nhất Hơi lệch.'),
   e('ev-loss', 'EV mất', DRILL, ['EV loss', 'mất EV'],
     'Số bb bạn bỏ lỡ so với hành động tốt nhất của lời giải trong chính tình huống đó (ICM: tiền thưởng mất, quy ra bb theo giá trị chip của bạn). 0 nghĩa là bạn đã chọn hành động tốt nhất.'),
   e('hard-hand', 'Tay khó (biên range)', DRILL, ['tay sát ngưỡng', 'borderline'],

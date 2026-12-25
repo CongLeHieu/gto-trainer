@@ -35,7 +35,7 @@ export function LevelPicker({ state, set, desc, locked }: { state: LevelState; s
 
 /**
  * Adaptive level progress (session panel): window size and stats, and the promotion / demotion rule (Cấp 1: every
- * decision; Cấp 2+: ${GOOD_LABEL} on the hard-dealt decisions, QA T-A P-1, and timeouts; Cấp 3 → 4 also "Đúng tần suất"
+ * decision; Cấp 2+: Best/Correct on the hard-dealt decisions, QA T-A P-1, and timeouts; Cấp 3 → 4 also "Đúng tần suất"
  * and the median decision time, Cấp 4 → 3 also the timeout share, QA T-B P-4 / P-5). The thresholds are heuristics.
  */
 export function LevelProgress({ state, medianMs = PROMOTE_MEDIAN_MS }: { state: LevelState; medianMs?: number }) {

@@ -27,8 +27,10 @@ export function moduleStore<T extends object>(initial: T) {
 export function handFocus() {
   const store = moduleStore({ hover: -1, selected: -1 });
   return {
-    setHover: (hover: number) => store.set({ hover }),
-    select: (selected: number) => store.set({ selected }),
+    setHover: (hover: number) => { if (store.get().hover !== hover) store.set({ hover }); },
+    select: (selected: number) => { if (store.get().selected !== selected) store.set({ selected }); },
+    /** The picked hand alone. */
+    useSelected: (): number => store.use().selected,
     /** The hovered hand, else the selected one. */
     useFocused(): number {
       const { hover, selected } = store.use();

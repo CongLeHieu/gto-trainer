@@ -7,8 +7,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { fmtBb, fmtSecs, pct, PF_COLORS } from './display';
-import { ActionLegend, HandCell, HandGrid, LegendItem } from './HandGrid';
-import { GRID_HINT } from './RangeGrid';
+import { ActionLegend, GridHint, HandCell, HandGrid, LegendItem } from './HandGrid';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { handFocus, moduleStore } from './moduleStore';
 import { onStudySpot } from './studyLink';
@@ -65,7 +64,7 @@ const solver = latestSolver<Solved, PreflopSolution>(store, 'preflop', {
 });
 
 /** Hand under the pointer / focus and the clicked hand (grid and detail only). */
-const { setHover, select, useFocused } = handFocus();
+const { setHover, select, useFocused, useSelected } = handFocus();
 
 /** A drill hand opened in Study (B-45b): its spot, model and hand; `opened`: its result takes the focus, unless the spot was edited first. */
 let opened: PreflopChoice | null = null;
@@ -389,7 +388,7 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
           ))}
         </div>
         <div className="grid-split">
-          <Grid r={r} inFilter={inFilter} moved={cmp?.moved ?? null} />
+          <Grid r={r} title={nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} inFilter={inFilter} moved={cmp?.moved ?? null} />
           <div className="grid-side">
             <Legend r={r} moved={!!cmp?.movedCount} />
             <Detail r={r} chipFreq={cmp?.chipFreq ?? null} />
@@ -408,17 +407,19 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
 
 function Legend({ r, moved }: { r: PreflopReport; moved: boolean }) {
   const items: LegendItem[] = r.actions.map((a, i) => ({ label: actionLabel(r.node.kind, a, r.sizes[i]), color: PF_COLORS[a] }));
+  // Fold (the first action when there is one) goes last, as in every other legend.
+  if (r.actions[0] === 'fold') items.push(items.shift()!);
   if (r.reach?.some((x) => x < PREFLOP_REACH_EPS)) {
     items.push({ label: 'Không đến được', className: 'pf-away-swatch', title: `Tay ${r.labels[r.node.hero]} gần như không mang tới tình huống này (đã fold hoặc chọn nhánh khác trước đó)` });
   }
   if (moved) items.push({ label: 'Đổi ≥ 20% so với chipEV', className: 'pf-moved-swatch' });
-  return <ActionLegend items={items}><span className="muted">{GRID_HINT}</span></ActionLegend>;
+  return <ActionLegend items={items} />;
 }
 
 /** The hero (almost) never brings this class to the node (batch 2 nodes): its row is a best response, shown dimmed. */
 const unreached = (r: PreflopReport, h: number) => r.reach !== null && r.reach[h] < PREFLOP_REACH_EPS;
 
-function Grid({ r, inFilter, moved }: { r: PreflopReport; inFilter: boolean[]; moved: boolean[] | null }) {
+function Grid({ r, title, inFilter, moved }: { r: PreflopReport; title: string; inFilter: boolean[]; moved: boolean[] | null }) {
   const cells = useMemo(() => HAND_CLASSES.map(({ index: h, label }): HandCell => {
     // Whole percentages summing to 100 per row (QA P3-1b P-7); "<1%" for an action taken less than that.
     const pcts = pctRow(r.actions.map((_, i) => r.freq[i][h]));
@@ -436,12 +437,12 @@ function Grid({ r, inFilter, moved }: { r: PreflopReport; inFilter: boolean[]; m
       </>,
     };
   }), [r, moved]);
-  return <HandGrid label={nodeTitle(r, moved ? 'ICM' : 'chipEV')} cells={cells} inFilter={inFilter} className="pf-grid" hl={useFocused()} onHover={setHover} onSelect={select} />;
+  return <HandGrid label={title} cells={cells} inFilter={inFilter} className="pf-grid" hl={useFocused()} selected={useSelected()} onHover={setHover} onSelect={select} />;
 }
 
 function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[][] | null }) {
   const h = useFocused();
-  if (h < 0) return <p className="small muted pf-detail">Rê chuột, chạm vào một ô hoặc dùng phím mũi tên trong lưới để xem tần suất và EV của từng hành động.</p>;
+  if (h < 0) return <p className="small pf-detail"><GridHint /></p>;
   const hand = HAND_CLASSES[h];
   const eq = r.equityVsOpener?.[h];
   const away = unreached(r, h);

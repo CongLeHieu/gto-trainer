@@ -1,6 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { AuthBox, useUser } from './components/Auth';
-import { RangesTab } from './components/RangesTab';
 import { EquityTab } from './components/EquityTab';
 import { TrainerTab } from './components/TrainerTab';
 import { TournamentSettingsButton, TournamentSettingsProvider } from './components/TournamentSettings';
@@ -15,6 +14,7 @@ import { onStudySpot } from './components/studyLink';
 import { BrandLogo } from './components/BrandLogo';
 
 // Tabs that are not needed on first load are separate chunks (a failed load is retried by "Thử lại").
+const RangesTab = lazyRetry(() => import('./components/RangesTab').then((m) => ({ default: m.RangesTab })));
 const IcmTab = lazyRetry(() => import('./components/IcmTab').then((m) => ({ default: m.IcmTab })));
 const StudyTab = lazyRetry(() => import('./components/StudyTab').then((m) => ({ default: m.StudyTab })));
 const SolverTab = lazyRetry(() => import('./components/SolverTab').then((m) => ({ default: m.SolverTab })));
@@ -72,13 +72,15 @@ export default function App() {
           <main id="main" tabIndex={-1}>
             {tab !== 'Hands' && tab !== 'Trainer' && <TabIntro tab={tab.toLowerCase().replace('/', '') as IntroTab} />}
             <ErrorBoundary key={tab}>
-              {tab === 'Trainer' && <TrainerTab user={user} />}
-              {tab === 'Study' && <Suspense fallback={<p className="muted">Đang tải…</p>}><StudyTab /></Suspense>}
-              {tab === 'Ranges' && <RangesTab user={user} />}
-              {tab === 'Equity' && <EquityTab />}
-              {tab === 'Push/Fold' && <Suspense fallback={<p className="muted">Đang tải…</p>}><SolverTab /></Suspense>}
-              {tab === 'ICM' && <Suspense fallback={<p className="muted">Đang tải…</p>}><IcmTab /></Suspense>}
-              {tab === 'Hands' && <Suspense fallback={<p className="muted">Đang tải…</p>}><HandsTab /></Suspense>}
+              <Suspense fallback={<p className="muted">Đang tải…</p>}>
+                {tab === 'Trainer' && <TrainerTab user={user} />}
+                {tab === 'Study' && <StudyTab />}
+                {tab === 'Ranges' && <RangesTab user={user} />}
+                {tab === 'Equity' && <EquityTab />}
+                {tab === 'Push/Fold' && <SolverTab />}
+                {tab === 'ICM' && <IcmTab />}
+                {tab === 'Hands' && <HandsTab />}
+              </Suspense>
             </ErrorBoundary>
           </main>
           <TermPopover />

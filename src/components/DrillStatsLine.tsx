@@ -43,7 +43,7 @@ export const modesText = (s: DrillStats): string => [
 ].filter(Boolean).join(' · ');
 
 /**
- * A stats table row: label, decisions, accuracy, {GOOD_LABEL} % (`good`), EV lost (bb), then `children` (extra cells,
+ * A stats table row: label, decisions, accuracy, Best/Correct % (`good`), EV lost (bb), then `children` (extra cells,
  * e.g. the history's "Báo cáo" cell).
  */
 export function StatsRow({ label, s, good, children }: { label: string; s: DrillStats; good?: boolean; children?: ReactNode }) {

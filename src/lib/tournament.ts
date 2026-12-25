@@ -90,7 +90,6 @@ export const EVENT_LABELS: Record<EventType, string> = {
   freezeout: 'Freezeout', reentry: 'Re-entry', rebuy: 'Rebuy', pko: 'PKO (Progressive KO)', ko: 'KO thường',
   satellite: 'Satellite', sng: 'Sit & Go (1 bàn)',
 };
-export const SPEED_LABELS: Record<Speed, string> = { regular: 'Regular', turbo: 'Turbo', hyper: 'Hyper' };
 export const STAGE_LABELS: Record<Stage, string> = {
   early: 'Đầu giải (early)', mid: 'Giữa giải (mid)', nearBubble: 'Gần bubble', bubble: 'Bubble', itm: 'ITM (vừa vào tiền)',
   ftBubble: 'Bubble bàn cuối (còn 1 bàn + 1 người)', finalTable: 'Bàn cuối (final table)',
