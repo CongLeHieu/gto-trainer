@@ -22,3 +22,14 @@ Skipped agents:
 - Action EVs: 324 ms at the root of the flop sample, 17 ms narrow flop, 2.6 ms turn, 0.25 ms river.
 - `openerRanges` in every preflop answer: 1.3 ms, 9-max UTG.
 - Bundles: LabPage re-based (budgets.json `_doc_p43`), solver.wasm 154.7 / 57.6 KB, index.js unchanged.
+
+## /code-review --fix
+Low effort, on the diff after the fixes above: no findings.
+
+## /simplify
+Done inline by the orchestrator, without sub-agents. Applied: `unmapCard` replaces two hand-written inverse suit maps in the lab.
+Skipped: `openerRanges` runs twice per preflop answer (1.3 ms, sharing it would tie the equities to the service's result shape).
+
+## /security-review
+Done inline by the orchestrator, without sub-agents: no findings. No new network, storage, dependency, workflow or database surface;
+the panel's picks come from fixed lists, text is React-escaped, and `pf_action_ev` checks node and reach (length, finite, not negative).

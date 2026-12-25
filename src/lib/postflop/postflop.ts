@@ -91,6 +91,8 @@ export interface PostflopAction { kind: ActionKind; to: number; child: number }
 export type SuitMap = readonly [number, number, number, number];
 export const SAME_SUITS: SuitMap = [0, 1, 2, 3];
 export const mapCard = (map: SuitMap, c: number): number => (c & ~3) | map[c & 3];
+/** The card that `mapCard` takes to `c`. */
+export const unmapCard = (map: SuitMap, c: number): number => (c & ~3) | map.indexOf(c & 3);
 
 /** `x`: each player's chips put in since the start of the solve (all streets). */
 export type PostflopNode =

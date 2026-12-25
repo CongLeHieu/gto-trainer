@@ -4,7 +4,7 @@ import { classOf, HAND_CLASSES } from '../lib/hands';
 import { fmtBb, fmtSecs } from '../lib/format';
 import {
   actionFrequencies, classActionEv, classMix, dealCard, PostflopAction, PostflopConfig, reachAlong, Street, streetOf, STREETS, streetStart, SuitMap, suitsAlong,
-  withStreet,
+  unmapCard, withStreet,
 } from '../lib/postflop/postflop';
 import { actionLabel, endNote, fmtExploitability, potLabel } from '../lib/postflop/labels';
 import { preflopSpotForm } from '../lib/postflop/preflopSpot';
@@ -389,7 +389,7 @@ function CardPicker({ sol, nodeId, suits, street, loading, blocked, seen, onPick
   const n = sol.nodes[nodeId];
   if (n.type !== 'chance') return null;
   /** The first card, in the suits shown, that opens `child`. */
-  const owner = (child: number) => { const c = n.cards[n.children.indexOf(child)]; return (c & ~3) | suits.indexOf(c & 3); };
+  const owner = (child: number) => unmapCard(suits, n.cards[n.children.indexOf(child)]);
   const slots: ReactElement[] = [];
   for (let r = 12; r >= 0; r--) {
     for (let suit = 0; suit < 4; suit++) {
@@ -464,7 +464,7 @@ function DecisionView({ sol, path, suits, street, reach, actionEv, selected, set
   // average would show a loss on hands that lose nothing (QA P4-3 R-1)
   const nh = reach.length;
   const combos = selected === null ? [] : sol.hands[node.player].flatMap(({ cards }, h) =>
-    (reach[h] > 0 && classOf(cards[0], cards[1]) === selected ? [{ h, name: cards.map((c) => cardLabel((c & ~3) | suits.indexOf(c & 3))).join('') }] : []));
+    (reach[h] > 0 && classOf(cards[0], cards[1]) === selected ? [{ h, name: [...cards].sort((a, b) => b - a).map((c) => cardLabel(unmapCard(suits, c))).join('') }] : []));
   const one = combos.find((c) => c.h === combo) ?? null;
   const evs = selected === null || !ev ? null
     : one ? (Number.isNaN(ev[one.h]) ? null : node.actions.map((_, a) => ev[a * nh + one.h])) : classActionEv(sol, nodeId, reach, ev, selected);
