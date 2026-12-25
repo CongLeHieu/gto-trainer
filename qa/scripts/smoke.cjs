@@ -366,7 +366,13 @@ async function tab(page, name) {
     rec('mini: the first match starts with equal stacks and blinds 25/50', /Bán kết/.test(await page.locator('.pm-head').textContent()) && /25\/50/.test(await page.locator('.pm-head').textContent())
       // the bot in the small blind can fold at once: the first hand is over and the big blind (antes included) has moved
       && (await page.locator('.pm-chips b').allTextContents()).join() === (await option.count() ? '2.000,2.000' : '2.025,1.975'), await page.locator('.pm-head').textContent());
-    if (await option.count()) await page.keyboard.press('f');
+    // folds as soon as it can: behind the bot's limp the BB can only check, and goes on to the flop
+    for (let i = 0; i < 40 && !(await next.count()); i++) {
+      await option.first().or(next).first().waitFor({ timeout: 60000 });
+      const labels = await option.allTextContents();
+      if (labels.length) await page.keyboard.press(labels.some((l) => l.startsWith('Fold')) ? 'f' : 'c');
+      await page.waitForTimeout(100);
+    }
     await next.waitFor({ timeout: 5000 });
     const after = (await page.locator('.pm-chips b').allTextContents()).map((x) => +x.replace('.', ''));
     rec('mini: the hand moves the chips', after[0] !== 2000 && after[0] + after[1] === 4000, after.join(' / '));

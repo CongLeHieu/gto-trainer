@@ -361,8 +361,8 @@ export function terminalStacks(
 const deadMoney = ({ blind, ante }: ReturnType<typeof posts>, k: number, j: number): number =>
   ante.reduce((s, a, p) => s + a + (p === k || p === j ? 0 : blind[p]), 0);
 
-/** The pots that reach the flop with chips behind: single-raised, 3-bet and 4-bet pots. */
-export type CalledPot = Extract<PfTerminal, 'srp' | 'threeBetPot' | 'fourBetPot'>;
+/** The pots that reach the flop with chips behind: single-raised, 3-bet and 4-bet pots, the SB's limp checked and raised + called. */
+export type CalledPot = Extract<PfTerminal, 'srp' | 'threeBetPot' | 'fourBetPot' | 'limpPot' | 'isoPot'>;
 
 /**
  * Pot and effective stack behind (bb) when the flop of a called pot k vs j is dealt; null when the sub-game has no such
@@ -370,7 +370,8 @@ export type CalledPot = Extract<PfTerminal, 'srp' | 'threeBetPot' | 'fourBetPot'
  */
 export function calledPotChips(g: PreflopGame, k: number, j: number, t: CalledPot): { pot: number; behind: number } | null {
   const { pg, sz } = terminalCtx(g, k);
-  const inv = t === 'srp' ? (j === g.n - 1 || g.flats === 'all' ? sz.open : null) : t === 'threeBetPot' ? sz.threeBet[j] : sz.fourBet[j];
+  const inv = t === 'srp' ? (j === g.n - 1 || g.flats === 'all' ? sz.open : null) : t === 'threeBetPot' ? sz.threeBet[j] : t === 'fourBetPot' ? sz.fourBet[j]
+    : !hasLimp(g, k) ? null : t === 'limpPot' ? 1 : sz.iso;
   if (inv === null || j <= k || g.allowRaise === false) return null;
   return { pot: 2 * inv + deadMoney(pg, k, j), behind: Math.min(pg.live[k], pg.live[j]) - inv };
 }

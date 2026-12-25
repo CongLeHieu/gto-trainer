@@ -45,6 +45,8 @@ pub struct StreetSizes {
     pub raises: [Vec<f64>; 2],
     /// Maximum number of raises after the first bet of the street (0 = bet / call / fold only).
     pub max_raises: u32,
+    /// Whether the last raise allowed can still be answered with an all-in.
+    pub last_allin: bool,
 }
 
 pub const FLOP: usize = 0;
@@ -192,8 +194,9 @@ const EPS: f64 = 1e-9;
 /// Largest regret / strategy buffer (entries) of a turn or river game: the solver keeps 2 x f32 per entry (128 MiB at the
 /// cap). Checked while the tree is built, before the solver allocates anything.
 pub const MAX_BUFFER_LEN: usize = 16 * 1024 * 1024;
-/// The same cap for a flop game (2 x i16 per entry, 640 MiB at the cap), meant for desktop browsers and native runs.
-pub const MAX_FLOP_BUFFER_LEN: usize = 160 * 1024 * 1024;
+/// The same cap for a flop game (2 x i16 per entry, 960 MiB at the cap: a rainbow flop of a pot raised heads-up at 40bb is 217M), meant for
+/// desktop browsers and native runs.
+pub const MAX_FLOP_BUFFER_LEN: usize = 240 * 1024 * 1024;
 
 /// Largest tree (nodes of every kind). The buffer cap alone does not bound the tree: with narrow ranges a decision node
 /// costs few entries, and folds, showdowns and chance nodes cost none, so a deep-stacked spot could build over a million
@@ -383,7 +386,13 @@ impl Game {
         let (amounts, aggressive): (Vec<f64>, ActionKind) = if facing {
             actions.push(Action { kind: ActionKind::Fold, to: x[player] });
             actions.push(Action { kind: ActionKind::Call, to: x[opp] });
-            if x[opp] >= max_to - EPS || s.raises >= sizes.max_raises {
+            if x[opp] >= max_to - EPS {
+                return actions;
+            }
+            if s.raises >= sizes.max_raises {
+                if sizes.last_allin && s.raises > 0 {
+                    actions.push(Action { kind: ActionKind::AllIn, to: max_to });
+                }
                 return actions;
             }
             let call_pot = cfg.pot + 2.0 * x[opp];

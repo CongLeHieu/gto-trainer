@@ -23,13 +23,15 @@ export interface PreflopSkew {
   below?: number;
 }
 
+type FlawNode = 'vsRaise' | 'vs3bet' | 'vsResponderJam' | 'vsIso' | 'vsLimpJam';
+
 export interface Bot {
   id: BotId;
   name: string;
   /** What it does wrong, as the player reads it. */
   weakness: string;
   post: StreetSkews;
-  pre?: Partial<Record<'vsRaise' | 'vs3bet' | 'vsResponderJam', PreflopSkew>>;
+  pre?: Partial<Record<FlawNode, PreflopSkew>>;
   /** The weakness only shows when the bot opens and the player 3-bets. */
   opensOnly?: true;
 }
@@ -52,7 +54,7 @@ export const BOTS: readonly Bot[] = [
   {
     id: 'folder', name: 'Fold quá nhiều', weakness: 'Bỏ bài quá dễ khi bị bet, raise hoặc 3-bet.',
     post: { flop: { fold: 0.45, foldMax: 0.65 }, turn: { fold: 0.45, foldMax: 0.7 }, river: { fold: 0.45, foldMax: 0.8 } },
-    pre: { vsRaise: FOLDS, vs3bet: FOLDS, vsResponderJam: FOLDS },
+    pre: { vsRaise: FOLDS, vs3bet: { fold: 0.5, below: 2 }, vsResponderJam: FOLDS, vsIso: FOLDS, vsLimpJam: FOLDS },
   },
   {
     id: 'station', name: 'Call quá rộng', weakness: 'Sau flop call quá nhiều, rất ít khi raise.',
@@ -85,7 +87,7 @@ function skewNode(s: PreflopNodeSolution, k: PreflopSkew): Float64Array[] {
 }
 
 /** The bot's flawed preflop decisions, by the name the Study view gives them. */
-const FLAW_NODES: Partial<Record<PreflopNodeKind, keyof NonNullable<Bot['pre']>>> = { vsRaise: 'vsRaise', vs3bet: 'vs3bet', vs3betJam: 'vsResponderJam' };
+const FLAW_NODES: Partial<Record<PreflopNodeKind, FlawNode>> = { vsRaise: 'vsRaise', vs3bet: 'vs3bet', vs3betJam: 'vsResponderJam', vsIso: 'vsIso', vsLimpJam: 'vsLimpJam' };
 
 /** How often `bot` plays each action there with class `cls`; null: like the solver. */
 export function preflopPlay(res: PreflopOpenerResult, kind: PreflopNodeKind, bot: Bot, cls: number): number[] | null {
@@ -96,8 +98,8 @@ export function preflopPlay(res: PreflopOpenerResult, kind: PreflopNodeKind, bot
 /** A solved sub-game with the opener's raising range as it reaches each seat (PreflopSolution). */
 export type Solution = PreflopOpenerResult & { raiseReach: (number[] | null)[] };
 
-const OPENER_NODES: PreflopSeatNode[] = ['vs3bet', 'vsResponderJam', 'vs5bet'];
-const RESPONDER_NODES: PreflopSeatNode[] = ['vsJam', 'vsRaise', 'vs4bet', 'vs4betRaise'];
+const OPENER_NODES: PreflopSeatNode[] = ['vs3bet', 'vsResponderJam', 'vs5bet', 'vsIso', 'vsLimpJam'];
+const RESPONDER_NODES: PreflopSeatNode[] = ['vsJam', 'vsRaise', 'vs4bet', 'vs4betRaise', 'vsLimp', 'vsLimpRaise'];
 
 /**
  * The preflop sub-game with the bot (the opener, or the BB) playing its skewed strategy and the player (the other of the
@@ -109,7 +111,7 @@ export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: Solut
   if (!bot.pre) return res;
   const profile = resultProfile(res), bb = game.n - 1;
   const put = (node: PreflopSeatNode, rows: ArrayLike<number>[]) => { profile[node] = profile[node].map((x, j) => (j === bb ? rows : x)); };
-  for (const [node, k] of Object.entries(bot.pre) as ['vsRaise' | 'vs3bet' | 'vsResponderJam', PreflopSkew][]) {
+  for (const [node, k] of Object.entries(bot.pre) as [FlawNode, PreflopSkew][]) {
     const s = res[node][bb];
     if (s && (node !== 'vsRaise') === botOpens) put(node, skewNode(s, k));
   }
@@ -132,10 +134,19 @@ export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: Solut
   return { ...out, raiseReach: res.raiseReach };
 }
 
+/**
+ * A called pot with the bot's own range in its seat (`real`: exploitPreflop) and the solver's in the player's: the player's best
+ * exploit may never go there (never check behind the over-folder's limp), but the player can.
+ */
+export function botSpot(game: PreflopGame, res: Solution, real: Solution, pot: CalledPot, botOpens: boolean): PreflopSpot | null {
+  const own = botOpens ? { vs3bet: real.vs3bet, vsIso: real.vsIso } : { vsRaise: real.vsRaise };
+  return preflopSpot(game, { ...res, ...own }, game.n - 1, pot);
+}
+
 /** The 169-class weights a bot brings to a called pot, its preflop flaws included; null when it never plays the pot. */
 export function botRange(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot, bot: Bot, botOpens: boolean): { range: number[]; player: 0 | 1 } | null {
   const game = playGame(spot);
-  const s = preflopSpot(game, exploitPreflop(m, game, res, bot, botOpens), bbSeat(spot), pot);
+  const s = botSpot(game, res, exploitPreflop(m, game, res, bot, botOpens), pot, botOpens);
   if (!s) return null;
   const player = s.seats[0] === (botOpens ? spot.opener : bbSeat(spot)) ? 0 : 1;
   return { range: s.ranges[player], player };

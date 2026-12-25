@@ -537,6 +537,31 @@ fn chance_nodes_deal_every_card_once() {
     }
 }
 
+/// `last_allin`: the raise that reaches the cap can be answered with an all-in, which only a fold or a call answers.
+#[test]
+fn last_raise_can_be_answered_with_an_allin() {
+    for (last_allin, max_raises) in [(false, 1), (true, 1), (true, 0)] {
+        let mut c = cfg("Ks 8s 5d 2c 3h", &["AA"], &["QQ"], vec![0.5]);
+        (c.pot, c.stack, c.add_allin) = (6.0, 100.0, false);
+        set_raises(&mut c, vec![0.5], max_raises);
+        c.streets[2].last_allin = last_allin;
+        let g = Game::new(c).unwrap();
+        let next = |id: usize, i: usize| match g.nodes[id] { Node::Decision { edges, .. } => g.actions(edges)[i].child as usize, _ => panic!() };
+        let kinds = |id: usize| match g.nodes[id] { Node::Decision { edges, .. } => g.actions(edges).iter().map(|e| e.action.kind).collect::<Vec<_>>(), _ => panic!() };
+        use crate::game::ActionKind::*;
+        let bet = next(0, 1);
+        if max_raises == 0 {
+            assert_eq!(kinds(bet), [Fold, Call]);
+            continue;
+        }
+        let raise = next(bet, 2);
+        assert_eq!(kinds(raise), if last_allin { vec![Fold, Call, AllIn] } else { vec![Fold, Call] });
+        if last_allin {
+            assert_eq!(kinds(next(raise, 2)), [Fold, Call]);
+        }
+    }
+}
+
 /// `donk = false`: OOP cannot open into the previous street's aggressor, but can after its own bet or a checked street.
 #[test]
 fn donk_option_limits_only_leads_into_the_aggressor() {

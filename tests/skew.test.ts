@@ -5,7 +5,7 @@ import { evaluate } from '../src/lib/evaluator';
 import { parseRange } from '../src/lib/hands';
 import { BOTS } from '../src/lib/play/bots';
 import { classesToCombos, PostflopNode, reachAlong, runSolve, withStreet } from '../src/lib/postflop/postflop';
-import { encodeSkew, skewStrategy, StreetSkews } from '../src/lib/postflop/skew';
+import { encodeSkew, skewLead, skewStrategy, StreetSkews } from '../src/lib/postflop/skew';
 import { newEngine } from './playHelpers';
 
 /** Every kind of change, other ones on each street. */
@@ -22,6 +22,12 @@ describe('skewStrategy', () => {
     [0.8 - 0.24 - 0.16 + 0.1, 0.2, 0.2 + 0.16 - 0.1, 0.4 - 0.2 + 0.3, 0.24, 0.3].forEach((x, i) => expect(s[i]).toBeCloseTo(x, 12));
     expect([...skewStrategy(k, ['check', 'bet', 'bet', 'allin'], [0.2], Float64Array.of(1, 0, 0, 0))]).toEqual([0.5, 0, 0.5, 0]);
     expect([...skewStrategy(k, ['check', 'allin'], [0.9], Float64Array.of(0.7, 0.3))]).toEqual([0.7, 0.3]);
+  });
+  it('adds no bluffs to a donk bet, and keeps the rest of the flaw', () => {
+    const k = { weak: 0.4, bluff: 0.5, raise: 0.3 };
+    expect([...skewStrategy(skewLead(k), ['check', 'bet'], [0.2], Float64Array.of(0.9, 0.1))]).toEqual([0.9, 0.1]);
+    expect(skewLead(k)).toEqual({ ...k, bluff: 0 });
+    expect(skewLead(undefined)).toBeUndefined();
   });
   it('leaves a strategy alone without a flaw, and never leaves 0..1 with those of the bots', () => {
     const s = Float64Array.of(0.5, 0.3, 0.2);

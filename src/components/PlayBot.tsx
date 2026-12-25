@@ -11,7 +11,7 @@ import { GRADE_LABELS, GRADES } from '../lib/drill';
 import { signed } from '../lib/format';
 import { botOf, BOTS, isFlawed } from '../lib/play/bots';
 import { POT_LIMITS, THIN_SHARE } from '../lib/play/playHand';
-import { FLOPS_PER_POT, PLAY_SPOTS, Seat } from '../lib/play/spots';
+import { flopsOf, PLAY_SPOTS, Seat } from '../lib/play/spots';
 
 const LABELS = positionLabels(9);
 const SEATS: readonly (readonly [Seat, string])[] = [['random', 'Ngẫu nhiên'], ['opener', 'Người open'], ['bb', 'BB (bot open)']];
@@ -115,9 +115,9 @@ export function PlayBot() {
               Với đối thủ ẩn danh, trong phiên chỉ có điểm GTO, vì điểm khai thác sẽ làm lộ kiểu của bot. Các ván này không cộng vào tổng kết của từng bot.
             </p>
             <p className="muted small">
-              Bot chơi lời giải xấp xỉ, không phải GTO chính xác: tính theo chip (chưa có ICM), bàn 9 người đã fold hết còn hai người, BB ante 1bb, open 2.2bb (SB 3.2bb), SB không
-              limp. Cỡ bet cố định: flop 50% pot (pot 3-bet: 33%), turn 50% hoặc 100%, river 33%, 75%, 150%, có thêm all-in khi stack ngắn so với pot. Không có donk bet: người không
-              cầm quyền chủ động ở vòng trước tự check. Flop lấy từ {FLOPS_PER_POT} flop đại diện đã giải sẵn cho mỗi loại pot, đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
+              Bot chơi lời giải xấp xỉ, không phải GTO chính xác: tính theo chip (chưa có ICM), bàn 9 người đã fold hết còn hai người, BB ante 1bb, open 2.2bb (SB 3.2bb). SB được
+              limp, BB raise lại 3bb (tay đôi 3.5bb). Cỡ bet cố định. Flop: người raise cuối bet 33% hoặc 75% pot, người kia 33%; pot 3-bet 33%, pot limp 50%. Turn 50% hoặc 100%, river 33%, 75%, 150%. Có thêm all-in khi stack còn tối đa 2,5 lần pot; bị raise thì luôn all-in lại được. Người ngoài vị trí
+              luôn tự chọn check hay bet, kể cả bet trước vào người bet hoặc raise cuối ở vòng trước (donk bet). Ở stack 30–40bb solver gần như luôn check chỗ này, chỉ donk nhiều hơn ở board thấp, liền nhau hoặc có đôi. Ở 20bb nó donk nhiều hơn, có lẽ nhiều hơn thực tế, vì range preflop của mô hình chỉ là xấp xỉ. Hai cỡ c-bet 33% và 75% thường lời gần ngang nhau, nên đừng học thuộc tỉ lệ giữa hai cỡ. Trong pot 3-bet, tần suất bet theo từng loại flop phụ thuộc nhiều vào range preflop xấp xỉ của mô hình, có thể khác thực tế. Flop lấy từ {flopsOf('srp')} flop đại diện đã giải sẵn cho mỗi loại pot ({flopsOf('limpPot')} với pot có limp), đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
             </p>
           </details>
         </div>
