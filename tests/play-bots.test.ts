@@ -100,6 +100,7 @@ describe('review', () => {
     expect(deviation(d([0, 1, 2], [2, 0, 1]))).toEqual({ solver: 0, exploit: 1, mixed: false, waits: false });
     expect(deviation(d([0, 1, 2], [0.2, 0, 1]))).toBeNull();
     expect(deviation(d([0, 1, 2], [0, 1, 2]))).toBeNull();
+    expect(deviation(d([0, 0.01, 2], [2, 0, 1]))).toBeNull(); // as good for the solver
     expect(deviation({ ...d([0, 1, 2], [2, 0, 1]), exploit: { loss: null, grade: null, noGrade: 'thin' } })).toBeNull();
   });
   it('names what the solver mostly plays, not its cheapest action, and says when it mixes (QA T-11b P-2)', () => {
