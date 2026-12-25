@@ -34,7 +34,7 @@ Owner: developer.
 - **Export**: `pf_export` is the summary and hands; nodes come with their strategies one street at a time
   (`pf_export_street`), so `PostflopSolution.nodes` holds only the streets opened.
 - **Speed** (WASM, one thread, to 0.5 % pot): the lab's flop sample (BB flat vs BTN open at 35 bb, 544 / 470 combos, rainbow,
-  one c-bet size and one raise to 3x on the flop, one 66 % size later) 60 iterations, about 35 s, 216 MB. A second c-bet
+  one c-bet size and one raise to 3x on the flop, one 66 % size later) 50 iterations, about 38 s, 280 MB. A second c-bet
   size nearly doubles that. Narrow ranges (about 30 combos) take 2 s. The lab stops a flop at 180 s.
 - **Reading a flop solve**: at the 0.5 % stop a hand's frequencies can still move by tens of points, its EV hardly (QA P4-2
   P-5). `donk` = false costs OOP up to about 2 % pot on low connected boards (7-6-5), which exploitability does not show.

@@ -38,8 +38,8 @@ const SIZES: Record<number, number[]> = { 1: [0.75], 2: [0.33, 0.75], 3: [0.33, 
 const FLOP: [string, string] = [PRESETS.flop.oop, PRESETS.flop.ip];
 const FLOP_NARROW: [string, string] = ['88, KTs, QJs, JTs, 98s, 76s, KJo, A5s', 'AA, AKs, AQs, KQs, QQ, T9s, 65s'];
 const flopConfig = (r: [string, string], board: string): PostflopConfig => ({
-  pot: 5.9, stack: 32.8, board: parseCards(board), betSizes: [[0.66], [0.66]], raiseSizes: [[1], [1]], maxRaises: 0,
-  streets: { flop: { betSizes: [[0.5], [0.5]], raiseSizes: [[1], [1]], maxRaises: 1 } }, allinThreshold: 0.1, addAllin: false, donk: false,
+  pot: 5.9, stack: 32.8, board: parseCards(board), betSizes: [[0.66], [0.66]], raiseSizes: [[0.5], [0.5]], maxRaises: 0,
+  streets: { flop: { betSizes: [[0.5], [0.5]], raiseSizes: [[0.5], [0.5]], maxRaises: 1 } }, allinThreshold: 0.1, addAllin: false, donk: false,
   ranges: [classesToCombos(parseRange(r[0])), classesToCombos(parseRange(r[1]))],
 });
 

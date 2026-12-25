@@ -217,7 +217,7 @@ export function PostflopLab() {
         <p className="muted small">
           Spot mẫu (tính theo chip, khoảng 35 bb đầu tay): BTN mở 2.2 bb, BB call (ante 1 bb); flop K♠8♥5♦ BB check, BTN c-bet 3 bb
           (50% pot), BB call. Mẫu flop: đầu flop, pot 5.9 bb, còn 32.8 bb; turn và river chỉ có một size 66%, không có raise; giải mất khoảng
-          nửa phút trên máy tính và 250 MB bộ nhớ, điện thoại chậm hơn nhiều. Mẫu turn: turn 7♣, pot 12 bb, còn 30 bb. Mẫu river: turn
+          nửa phút trên máy tính và 280 MB bộ nhớ, điện thoại chậm hơn nhiều. Mẫu turn: turn 7♣, pot 12 bb, còn 30 bb. Mẫu river: turn
           check–check rồi river 2♠ (pot 12 bb, còn 30 bb); range giữ nguyên như ở turn cho gọn, thực tế đã hẹp lại sau turn. Range chọn tay
           cho từng mẫu, chỉ để minh hoạ (range ở mẫu turn không lấy từ lời giải flop): hãy thay bằng range của bạn.
         </p>
@@ -261,7 +261,9 @@ export function PostflopLab() {
         </p>
         <div className="row">
           {/* one button that stays mounted and enabled, so keyboard focus survives a long solve (QA P4-2 D-2) */}
-          <button className={solving ? undefined : 'primary'} onClick={() => (solving ? abort.current?.abort() : void solve())}>{solving ? 'Dừng' : 'Giải'}</button>
+          {/* the second click of a double click, or a held Enter, must not stop the solve the first one started */}
+          <button className={solving ? undefined : 'primary'} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }}
+            onClick={(e) => { if (!solving) void solve(); else if (e.detail < 2) abort.current?.abort(); }}>{solving ? 'Dừng' : 'Giải'}</button>
           {solving && <span className="muted">Đang giải… {busy} vòng · {elapsed} s{estimate > SLOW_SECONDS ? ` / khoảng ${estimate} s` : ''}</span>}
           <span className="muted" role="status">{solving ? <span className="sr-only">Đang giải</span> : done && <>{done} <a href="#pfl-result">Xem kết quả</a></>}</span>
           {error && <span className="error" role="alert">{error}</span>}
