@@ -7,7 +7,7 @@
   "ignoreCommand": "sh scripts/vercel-ignore.sh",
   "headers": [
     {
-      "source": "/(assets|preflop)/(.*)",
+      "source": "/(assets|preflop|flops)/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

@@ -1,0 +1,57 @@
+// Plays hands against the bot in a headless browser: node qa/scripts/play-bot.cjs [baseUrl] [hands] [screenshotDir] ; the spots take turns over the viewports: SPOTS=btn40,co30
+const { chromium } = require('playwright');
+const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv[3] || 4), SHOTS = process.argv[4];
+(async () => {
+  const browser = await chromium.launch();
+  let failed = 0;
+  const rec = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`); };
+  const spots = (process.env.SPOTS || 'btn40').split(',');
+  for (const [k, [name, width, height]] of [['desktop', 1280, 900], ['phone', 390, 844]].entries()) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(BASE);
+    await page.getByRole('button', { name: 'Đấu bot', exact: true }).click();
+    await page.getByLabel('Bàn đấu').selectOption(spots[k % spots.length]);
+    await page.getByRole('button', { name: 'Chia bài' }).click();
+    const ends = [], waits = [];
+    let deepest = 0;
+    for (let h = 0; h < HANDS; h++) {
+      const next = page.getByRole('button', { name: /^Ván tiếp/ });
+      const option = page.locator('.pb-do .pfd-act');
+      let asked = 0;
+      for (;;) {
+        const t0 = Date.now();
+        await option.first().or(next).waitFor({ timeout: 60000 });
+        waits.push(Date.now() - t0);
+        if (await next.isVisible()) break;
+        const backs = await page.locator('.pb-back').count();
+        if (backs !== 2) rec(`${name}: bot cards hidden while playing`, false, String(backs));
+        if (SHOTS && asked === 1 && h === 0) await page.screenshot({ path: `${SHOTS}/${name}-play.png`, fullPage: true });
+        const box = await option.last().boundingBox();
+        if (box.y + box.height > height) rec(`${name}: buttons on screen`, false, `${Math.round(box.y + box.height)} > ${height}`);
+        asked++;
+        const labels = await option.allTextContents();
+        const calls = labels.findIndex((l) => /^(Check|Call)/.test(l));
+        const raise = labels.findIndex((l) => /^(Raise|Bet)/.test(l));
+        const i = labels[0].startsWith('Fold') && calls < 0 ? raise : (h + asked) % 3 === 0 && raise >= 0 && asked > 1 ? raise : Math.max(calls, 0);
+        await option.nth(i).click();
+      }
+      deepest = Math.max(deepest, 5 - (await page.locator('.pb-slot').count()));
+      ends.push((await page.locator('.pb-outcome').textContent()).trim());
+      if (SHOTS && (await page.locator('.pb-slot').count()) === 0) await page.screenshot({ path: `${SHOTS}/${name}-end.png`, fullPage: true });
+      if ((await page.locator('.pb-back').count()) !== 0) rec(`${name}: bot cards shown after the hand`, false);
+      await next.click();
+    }
+    rec(`${name}: ${HANDS} hands played to the end`, ends.length === HANDS, ends.join(' | '));
+    rec(`${name}: a hand reached the river`, deepest === 5);
+    rec(`${name}: longest wait for the bot`, Math.max(...waits) < 30000, `${Math.max(...waits)} ms`);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    rec(`${name}: no sideways scroll`, over <= 0, String(over));
+    rec(`${name}: no console errors`, errors.length === 0, errors.join(' | '));
+    await page.close();
+  }
+  await browser.close();
+  process.exit(failed ? 1 : 0);
+})();

@@ -19,6 +19,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - `src/lib/pushfoldMulti.ts` multiway push/fold Nash (2–9 seats, chipEV/ICM, FGS = ICM after 1–3 more hands; `fgsPool.ts` helper workers); `src/lib/icm.ts` ICM, exact for any field size (`icmField.ts` race integral)
 - `src/lib/preflop.ts` tournament preflop CFR+ solver (chipEV, simplified tree — see `docs/PREFLOP.md`); shipped grid in `public/preflop/<gridId>/` (`preflopGrid.ts`)
 - `crates/postflop/` Rust postflop solver (flop + turn + river DCFR prototype) → `src/lib/postflop/solver.wasm` (`npm run build:wasm`, committed); wrapper/worker in `src/lib/postflop/`, preflop solution → postflop spot in `preflopSpot.ts`, lab page `/?lab=postflop` — see `docs/POSTFLOP.md`
+- `src/lib/play/` bot game (T-11a, `docs/BOTS.md`): `playHand.ts` one hand vs the GTO bot, `flopSet.ts` solved flops shipped in `public/flops/<id>/` (`npm run build:flops`, about 50 min on 4 cores; rebuild when the preflop grid, `spots.ts` or the postflop solver change); UI `PlayBot.tsx`, browser check `qa/scripts/play-bot.cjs`
 - `src/lib/handHistory.ts` PokerStars / GGPoker tournament hand-history parser (phase 7): hands, chip check, positions, hero preflop spots
 - `src/lib/drill*.ts` tournament drills (push/fold spots scored by EV loss)
 - `src/lib/worker.ts` / `compute.ts` worker + promise bridge
@@ -28,7 +29,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 ## Conventions
 - Keep poker math pure and testable in `src/lib`; UI in `src/components`.
 - Any bug fix in `src/lib` gets a regression test in `tests/`.
-- Practice bots (phase 5, planned, `docs/BOTS.md`) play from our solver only: no Claude API or other LLM to play or grade. Exploitable bots are deliberate skews of the solver strategy, graded vs GTO and vs the best exploit.
+- Practice bots (phase 5, GTO bot shipped, `docs/BOTS.md`) play from our solver only: no Claude API or other LLM to play or grade. Exploitable bots are deliberate skews of the solver strategy, graded vs GTO and vs the best exploit.
 - Don't claim solver output is exact GTO: the models are simplified (push/fold, one caller, chipEV preflop, postflop realization) — label approximations honestly.
 
 ## Agents

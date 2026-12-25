@@ -1,0 +1,71 @@
+// What the page says about a finished hand against the bot, and the totals over all hands. Pure.
+import { RANKS } from '../cards';
+import { DrillGrade, GRADES } from '../drill';
+import { categoryOf, evaluate } from '../evaluator';
+import { isNum, isObject } from '../num';
+import type { NoGrade, PlayDecision, PlayView } from './playHand';
+
+/** Equity (against the player's whole range) under which a bet of the bot is called a bluff, and a call a float. */
+export const BLUFF_EQUITY = 0.4, RIVER_BLUFF_EQUITY = 0.5, FLOAT_EQUITY = 0.33;
+/** A call of a 3-bet that gains less than this over folding is a light one (bb). */
+export const LIGHT_CALL_BB = 0.3;
+
+const AGGRESSIVE = ['bet', 'raise', 'allin'];
+
+/** Short name of what the bot did with its hand, for the plays the owner asked for: bluffs, floats, light calls of a 3-bet. */
+export function botPlay(log: readonly PlayDecision[], i: number): string | null {
+  const d = log[i], kind = d.options[d.chosen].kind;
+  if (d.street === 'preflop') {
+    // open, 3-bet (never an all-in), and now the opener: exactly two decisions came before
+    const facing3bet = i === 2 && log[1].options[log[1].chosen].kind === 'raise';
+    const fold = d.options.findIndex((o) => o.kind === 'fold');
+    return kind === 'call' && facing3bet && d.loss && d.loss[fold] - d.loss[d.chosen] < LIGHT_CALL_BB ? 'call 3-bet nhẹ' : null;
+  }
+  if (d.equity === undefined) return null;
+  if (AGGRESSIVE.includes(kind)) return d.equity < (d.street === 'river' ? RIVER_BLUFF_EQUITY : BLUFF_EQUITY) ? 'bluff' : null;
+  return kind === 'call' && d.street !== 'river' && d.equity < FLOAT_EQUITY ? 'float (call nhẹ)' : null;
+}
+
+export const NO_GRADE_TEXT: Record<NoGrade, string> = {
+  offRange: 'Không chấm: preflop solver không chơi tay này như vậy, nên không có số liệu flop cho nó',
+  thin: 'Không chấm: bot hiếm khi đi nhánh này nên EV kém chính xác',
+  unstable: 'Không chấm: lời giải ở đây chưa đủ chính xác',
+};
+
+/** Bit offsets of the two leading ranks in a score: high card, pair, two pair, trips, straight, flush, full house, quads, straight flush. */
+const KICKER_BITS = [[16, 12], [12, 8], [8, 4], [8, 4], [0, 0], [16, 12], [4, 0], [4, 0], [0, 0]];
+
+/** "Pair Q, kicker A", "Two pair Q và 9", "Straight tới T": the best hand of the cards, enough to see who wins and why. */
+export function handText(cards: readonly number[]): string {
+  const score = evaluate(cards), name = categoryOf(score);
+  // where the evaluator keeps the ranks that matter, per category (evaluator.ts)
+  const [first, second] = KICKER_BITS[score >> 20];
+  const [a, b] = [first, second].map((s) => RANKS[(score >> s) & 15]);
+  switch (name) {
+    case 'Two pair': return `${name} ${a} và ${b}`;
+    case 'Full house': return `${name} ${a} trên ${b}`;
+    case 'High card': case 'Pair': case 'Trips': return `${name} ${a}, kicker ${b}`;
+    case 'Quads': return `${name} ${a}`;
+    default: return `${name} tới ${a}`;
+  }
+}
+
+/** Totals over the hands played in this browser. */
+export interface PlayTotals { hands: number; net: number; lost: number; graded: number; grades: Record<DrillGrade, number> }
+
+export const noTotals = (): PlayTotals => ({ hands: 0, net: 0, lost: 0, graded: 0, grades: Object.fromEntries(GRADES.map((g) => [g, 0])) as PlayTotals['grades'] });
+
+/** Stored totals, or empty ones when they are damaged. */
+export function parseTotals(x: unknown): PlayTotals {
+  if (!isObject(x) || !isObject(x.grades)) return noTotals();
+  const grades = x.grades;
+  return [x.hands, x.net, x.lost, x.graded, ...GRADES.map((g) => grades[g])].every(isNum) ? (x as unknown as PlayTotals) : noTotals();
+}
+
+/** Totals after a finished hand. */
+export function addHand(t: PlayTotals, v: PlayView): PlayTotals {
+  const grades = { ...t.grades };
+  for (const d of v.log) if (d.who === 'hero' && d.grade) grades[d.grade]++;
+  const r = v.result!;
+  return { hands: t.hands + 1, net: t.net + r.net, lost: t.lost + r.lost, graded: t.graded + r.graded, grades };
+}

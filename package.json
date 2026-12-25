@@ -11,6 +11,7 @@
     "typecheck:tests": "tsc -p tsconfig.tests.json",
     "bench": "node --expose-gc node_modules/vite-node/dist/cli.mjs bench/core.bench.ts && node --expose-gc node_modules/vite-node/dist/cli.mjs bench/postflop.bench.ts && node --expose-gc node_modules/vite-node/dist/cli.mjs bench/drillPreflop.bench.ts && node --expose-gc node_modules/vite-node/dist/cli.mjs bench/tourneyRun.bench.ts && vite build --outDir bench/results/dist --emptyOutDir --logLevel warn && node bench/app.bench.mjs && node bench/tourneyRun.app.mjs && node bench/check.mjs",
     "build:preflop": "node node_modules/vite-node/dist/cli.mjs scripts/build-preflop.ts",
+    "build:flops": "node node_modules/vite-node/dist/cli.mjs scripts/build-flops.ts",
     "build:wasm": "sh scripts/build-wasm.sh"
   },
   "dependencies": {

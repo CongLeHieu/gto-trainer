@@ -278,6 +278,19 @@ async function tab(page, name) {
     rec('plan: back to the plan', (await page.locator('.tp-steps').count()) === 1);
   }
 
+  // ---------------- Trainer: a hand against the GTO bot (T-11a); whole hands: qa/scripts/play-bot.cjs ----------------
+  {
+    await page.getByRole('button', { name: 'Đấu bot', exact: true }).click();
+    await page.getByLabel('Bạn ngồi').selectOption('bb');
+    await page.getByRole('button', { name: 'Chia bài' }).click();
+    await page.locator('.pb-do .pfd-act').first().waitFor({ timeout: 60000 });
+    rec('bot: a hand is dealt, the bot has opened and its cards are hidden', (await page.locator('.pb-back').count()) === 2 && /Bot (Raise|All-in)/.test(await page.locator('.pb-log').textContent()));
+    await page.keyboard.press('f');
+    await page.locator('.pb-outcome').waitFor({ timeout: 5000 });
+    rec('bot: a fold ends the hand; bot cards, review and totals are shown', (await page.locator('.pb-back').count()) === 0 && (await page.locator('.pb-step').count()) === 2
+      && /1 ván/.test(await page.locator('.drill').textContent()), await page.locator('.pb-outcome').textContent());
+  }
+
   // ---------------- Trainer: tournament run (T-7) ----------------
   {
     await page.getByRole('button', { name: 'Chơi cả giải', exact: true }).click();
