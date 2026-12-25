@@ -59,7 +59,6 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | T-9b | Custom drills rest: statistics per drill (`spot.drill`), preflop 15–60bb nodes in the builder, "Kiểm tra tình huống" (solve before saving), `A2+` / `Ax` hand syntax, range preview, a "Chép link" button, drill count on the entry button, same drill id in two accounts on one device | feature | T-9 scope cut + qa/reports/T-9 | low | 3 |
 | T-9 | Trainer: custom saved/shareable drills; spot builder (pick position, stacks, action, then drill). **Built** (docs/TRAINER.md §9) | feature | user + docs/TRAINER.md (+ dogfood U-15) | med | 3 |
 | T-11 | Practice vs bot: GTO bot + exploitable opponents, graded vs GTO and vs the best exploit; solver only, no Claude API. Design and steps T-11a…d: docs/BOTS.md. Blocked by the flop solver (docs/POSTFLOP.md "Next steps") | feature | user 2026-12-25 | high | 5 |
-| B-18 | ICM: exact multi-group field model for very large bubbles (e.g. 10k entries, 1,501 left) — currently falls back to one average group (labelled), short stack $EV ~7% low | feature | QA B-2 fixer | med | 2 |
 | B-24 | Closed as measured in DRILL-2 (PR #47): modulepreload for the drill chunk was measured and not shipped. Retention shipped in DRILL-1 (PR #42); compact `spot` dropped | perf | QA B-6 perf | — | — |
 | B-26 | Trainer: sync the difficulty level + adaptive window to Supabase (v1 keeps it in localStorage per user/device) | feature | PM T-A | low | — |
 | B-27 | Session report: filters (stage/stack/position/grade) and export/share a hand (TRAINER.md §5) | feature | PM T-A | low | 6 |
@@ -73,15 +72,14 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | B-36 | Drill speed analytics: decision-time distribution per node type and per grade ("slow but correct" vs "fast and wrong"), flag wrong answers in < 1 s (autopilot leaks), per-hand time column in the session report | feature | QA T-B poker-critic ideas | low | 6 |
 | B-37 | Drill: progressive timebank (15 → 10 → 8 → 5 s as the speed stats improve) instead of Cấp 4's fixed 10 s | feature | QA T-B poker-critic ideas | low | 2 |
 | B-38 | Drill Cấp 4: bias dealing toward bubble / ITM call nodes (ICM pressure at speed; with B-31) | feature | QA T-B poker-critic ideas | low | 2 |
-| B-12 | ICM engine approach (for B-2): Malmuth–Harville with memoised subsets over players at the table only (O(n·2^n)), `payouts.slice(0, playersLeft)` + locked-in cash; Monte Carlo / top-k bucketing for big fields; never permute finishing orders; fill the `pending` ICM budgets in bench/budgets.json | perf note | QA B-1 F-5 | high | 2 |
 | B-13 | Push/fold solve 0.75–0.95 s per spot: stop on exploitability target, precompute 1–20bb grid as lazy JSON (per ante option), skip zero-weight rows; verify max Δfreq ≤ 0.01 | perf | QA B-1 F-6 | med | 2 |
 | B-14 | Satellite: leftover cash for the first non-seat place; decide whether PKO + satellite combinations are allowed | feature | QA B-1 P-10 | low | 2 |
 | B-15 | Payout realism follow-ups: calibrate curves on real fixtures (WSOP 2023 Main, one GG, one Stars table); preview "1st = X× buy-in, FT = Y%"; "N left / M paid" control; bubble factor next to chipEV results; tie open size to stack depth; keep EventType extensible (Spin / Mystery) | idea | QA B-1 poker-critic ideas | low | 2 |
 | **Dogfood 2026-12-10** (`qa/reports/dogfood-2026-12-10/`; score = impact 1–5 × confidence 1–3 ÷ effort S1 / M2 / L4; **PC** = needs poker-critic input before any change) | | | | | |
-| B-68 | ICM: Future Game Simulation (FGS) option next to Malmuth–Harville (ROADMAP "FGS later") | feature | dogfood U-15 | 1 (2×2÷4) | 2 |
 | B-73a | Design system rest after UX-2: colour-blind safe diverging scale for the diff grids, extract `SegmentedControl` / `StatTable` / `SeatTile` / `Drawer` / `StatusLine`, move old paddings to the space scale | ux | B-73 rest | 1 (2×2÷4) | — |
 | B-73b | UX-2 QA deferrals: Study results far below the settings on a phone (collapse the settings), lab legend and side-by-side layout, touch drag paint on Ranges, warmer `--act-fold` (design choice of the owner), grid cells as `div` with own Enter/Space, one `useHand()` for hover / selected / fixed mark | ux | UX-2 QA | 1 | — |
 | B-75a | Paste the login email templates (`supabase/templates/`) into the Supabase dashboard: needs the owner, the Management API token is not valid | chore | B-75 rest | — | — |
+| B-68b | FGS rest: 2 hands at 6+ players (needs a faster value solve), FGS drills for 2–5bb stacks in the first two seats, ICM and FGS fold values side by side | feature | QA B-18-B-68 | low | 2 |
 | B-76 | Push/Fold + Study: one-click "Bàn PKO mẫu" (realistic mixed-stack table drawn like the drill: log-normal around the average, bounties from `drawBounties`) — writes to the saved settings, needs a UX decision (confirm / undo) | feature | dogfood PC §B-61 rec. 1 | 3 (3×2÷2) | 2 |
 | B-77 | PKO "cover map" in drill / Study feedback: who covers whom, each seat's bounty in bb | feature | dogfood PC idea 2 | 3 (3×2÷2) | 2 |
 | B-78 | Drill "AA fold" challenge pack: ~20 curated satellite / FT-bubble spots where premiums fold, mixed with "call AA vs a tiny stack" counter-examples (needs T-9 saved drills) | feature | dogfood PC idea 4 | 2 (2×2÷2) | 6 |
@@ -263,6 +261,8 @@ Updated 2026-12-22 (PM, after PR #42): DRILL-1 shipped (B-59, B-22, B-83, the B-
 | ID | Title | PR/commit |
 |---|---|---|
 | — | QA round 1 fixes, exact equity matrix, QA + improvement agents | merge 33ad6cd |
+| B-18 | ICM: exact Malmuth–Harville for any field size (race integral, `icmField.ts`), so no field is simplified any more; the subset DP of B-12 and its helper pool are gone | QA B-18-B-68 (qa/reports/B-18-B-68/) |
+| B-68 | FGS: ICM after 1–3 more push/fold hands of this table (Study, Push/Fold; "So sánh ICM ↔ FGS"), labelled limits | QA B-18-B-68 |
 | B-66c | Drill results answered while a stored session is still being restored (or its load failed until "Thử lại") move to the account once it is known; a failed save keeps them on the device. Both drills | QA B-66c (qa/reports/B-66c/) |
 | B-81a | Ranges import: a result for old settings is dropped with the usual note also when it finishes with the Ranges tab closed | QA B-66c |
 | B-66e | Expired / used sign-in link: message in Vietnamese in the open sign-in popover, error removed from the URL, a stored session is kept. Popover messages wrap ("Đã gửi link…" was off-screen on phones) | QA B-66e (qa/reports/B-66e/) |

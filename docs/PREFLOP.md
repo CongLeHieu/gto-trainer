@@ -972,8 +972,7 @@ with the other constants against our postflop solver.
   the opener wins / loses the realized pot). With linear payoffs the all-in part folds into the σ table as before
   (no win / tie sums, chipEV speed unchanged: ≈ parity per iteration with B-44a). The loops are shared; only the
   per-branch constants are utilities. Terminals that cannot happen (no 3-bet, no 4-bet to size, no raise) get zero
-  constants instead of utilities (QA B-44b F-3: −15–18% on 30bb 9-max ICM requests, byte-identical output; it also
-  keeps never-played terminals out of the merged-field flag).
+  constants instead of utilities (QA B-44b F-3: −15–18% on 30bb 9-max ICM requests, byte-identical output).
 - **ICM single-raised pots (QA B-44b P-1).** chipEV keeps φ = 0 for a called single-raised pot (QA B-44a P-1: the
   realized share already nets out the chips behind). Under ICM that left a called SRP with no bust risk, so flats and
   min-raises looked too cheap: the BB defended *wider* under ICM than in chipEV at final tables (9-max FT 15bb vs BTN
@@ -1018,15 +1017,13 @@ with the other constants against our postflop solver.
 - **Request.** Worker `{ kind: 'preflop', game, opener, icm }` → `preflopService.getIcm`: solved at the table size
   (folded seats keep their chips under ICM, so no canonical ring game), later openers from `get` (grid on grid
   settings) or `getIcm` (full chain), payoffs cached per ICM game (stacks, antes, payouts, field) so the openers of one
-  table share ICM evaluations; the answer carries `icm.chipEv` (the chipEV answer of the spot), `icm.chain` and
-  `icm.approx` (some ICM evaluation of this table merged players into the field — per table, since the evaluations
-  are shared; shown as in push/fold Study). Study offers ICM on grid settings and stacks only (off-grid every later
+  table share ICM evaluations; the answer carries `icm.chipEv` (the chipEV answer of the spot), `icm.chain`. Study offers ICM on grid settings and stacks only (off-grid every later
   opener would be a chipEV solve first). A grid file that cannot be used fails the ICM request at once with a clear
   message (`ICM_GRID_FAILED`) instead of several silent chipEV solves (QA B-44b R-4).
 - **Cost (perf B-44b, QA container, 1,000 runners, freezeout; budgets `preflop.icm.*` in bench/budgets.json).** A
   whole 9-max table needs only ≈ 29 distinct ICM evaluations (a UTG request: 23 after F-3 at 30bb; BTN ≈ 19, SB 10);
-  the opener's own sub-game adds none after the chain. Per evaluation: 60–90 ms in the exact bubble region (150–165
-  left, 150 paid), ≈ 40 ms when the field is merged (bigger fields are cheaper), ≈ 0.1 ms at final tables. ICM CFR
+  the opener's own sub-game adds none after the chain. Per evaluation (measured before B-18; since then ≈ 1 ms or less after
+  one field grid per solve, always exact): 60–90 ms in the bubble region, ≈ 0.1 ms at final tables. ICM CFR
   iterations cost 3–46% more than chipEV's at similar counts. Measured after the fixes: 9-max nearBubble 60bb UTG
   4.7 s (budget 8 s), next opener 1.35 s (2.2 s), bubble 30bb UTG 3.0 s (5.5 s), BTN 2.2 s with the full chain (3.6 s),
   final table 30bb UTG 0.9 s (1.4 s); CO (full chain over BTN and SB) 2.8 s at the 30bb bubble, 3.7 s nearBubble 60bb.
@@ -1041,6 +1038,6 @@ with the other constants against our postflop solver.
 - **PKO: deferred.** With uniform stacks every all-in busts someone, which the product rule already turns off for
   push/fold (`stackChoice`: uniform stacks + PKO = off, QA B-3 P-2 / B-61). `PreflopPayoff.util` already takes
   winner / loser (bounty on a bust) — PKO preflop comes with per-seat stacks (B-48).
-- **Not done.** Full backward ICM chain for the earlier openers (an option, or by default once the ICM evaluations run
-  on the icmPool helpers, perf F-2); cooperative cancel + chain progress (F-6); warm start from the chipEV answer (F-7);
+- **Not done.** Full backward ICM chain for the earlier openers (an option, or by default now that ICM
+  evaluations are cheap, B-18); cooperative cancel + chain progress (F-6); warm start from the chipEV answer (F-7);
   ICM answers in the drills (B-45).
