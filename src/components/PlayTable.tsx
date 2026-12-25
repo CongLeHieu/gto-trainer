@@ -13,7 +13,7 @@ import { isGood } from '../lib/drill';
 import { fmtBb, signed } from '../lib/format';
 import { isFlawed } from '../lib/play/bots';
 import { ExploitGrade, PlayDecision, PlayStreet, PlayView, Who } from '../lib/play/playHand';
-import { rareChoice, botPlay, deviation, handText, mainGrade, NO_GRADE_TEXT } from '../lib/play/review';
+import { botPlay, deviation, handText, mainGrade, NO_GRADE_TEXT, rareChoice } from '../lib/play/review';
 import { playGame } from '../lib/play/spots';
 import { pctRow } from '../lib/preflopStudy';
 

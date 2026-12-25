@@ -1,6 +1,6 @@
 // What the page says about a finished hand against the bot, and the totals over all hands. Pure.
 import { RANKS } from '../cards';
-import { DrillGrade, GRADE_LIMITS, GRADES } from '../drill';
+import { isGood, DrillGrade, GRADE_LIMITS, GRADES } from '../drill';
 import { categoryOf, evaluate } from '../evaluator';
 import { isNum, isObject } from '../num';
 import { Bot, isFlawed } from './bots';
@@ -68,7 +68,7 @@ export const NO_GRADE_TEXT: Record<NoGrade, string> = {
 
 /** A postflop choice of the player that is graded right although the solver hardly ever makes it (such as most donk bets). */
 export const rareChoice = (d: PlayDecision): boolean =>
-  d.who === 'hero' && d.street !== 'preflop' && (d.grade === 'best' || d.grade === 'correct') && !!d.freq && d.freq[d.chosen] < 0.05;
+  d.who === 'hero' && d.street !== 'preflop' && d.grade !== null && isGood(d.grade) && !!d.freq && d.freq[d.chosen] < 0.05;
 
 /** Bit offsets of the two leading ranks in a score: high card, pair, two pair, trips, straight, flush, full house, quads, straight flush. */
 const KICKER_BITS = [[16, 12], [12, 8], [8, 4], [8, 4], [0, 0], [16, 12], [4, 0], [4, 0], [0, 0]];

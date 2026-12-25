@@ -2,3 +2,5 @@
 - **code-review** (medium, whole diff): 5 findings; 4 fixed (raise bigger than the stack at 12.5-14bb heads-up, format tests, smoke test after a limp, donk checks counted as bluff evidence), fixed seeds in play-hand.test.ts chosen again after the flop build.
 - **poker-critic**: poker-critic.md. No finding needs new solves. P-1..P-4 answered with help texts and a review note; P-5 (raise that leaves 1/4 of the stack next to an all-in) left for the next flop rebuild.
 - **Skipped agents**: ux-critic (no new layout: the same buttons and texts, checked by screenshots at 1280 and 390 px with `qa/scripts/play-donk.cjs`); performance-engineer (live turn solve measured with the widest ranges: 1-4 s, limit 12 s); reviewer (code-review above); tester (full test suite, build and browser scripts run by the author).
+- **security-review**: whole diff (solver math, static files, React text, QA scripts): no new inputs, network calls, HTML injection or secrets. No findings.
+- **simplify**: rareChoice uses isGood; nothing else worth changing.
