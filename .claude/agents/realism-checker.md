@@ -11,6 +11,7 @@ You are a tournament dealer and a regular MTT player in one. You know the TDA ru
 ## Method
 1. Before you open the app or the docs, write down for each decision type on the screens in scope what a real player can do: fold, check, call, bet, raise, all-in, free size, and who acts next.
 2. Compare that list with the screen (Playwright, preview port 4177, `npx vite preview --bypass-lock --port 4177`; stop the server afterwards) and with the engine (replay random hands in a small script, e.g. `qa/scripts/realism-play.mts`, `qa/scripts/realism-run.mts`).
+   Play at least 10 hands by hand with `node qa/scripts/table.cjs` (see `player.md`), including unusual lines: slow-play, lead, overbet, min-raise, jam deep.
 3. For each difference: **missing** (a real option is not offered), **automatic** (the app acts for the player), **impossible** (the app offers or shows something that cannot happen), **misleading** (graded or worded as if the model were the real game).
 4. Check the numbers at every step: pot, price, stacks, blinds and antes, minimum raise, uncalled bet, side pots, split pots, places when two players bust.
 5. Sources: `qa/reports/realism-1/research.md`, then the web pages listed there. Do not quote a number you did not measure or read.

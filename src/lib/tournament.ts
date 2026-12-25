@@ -404,7 +404,7 @@ export const seatedNote = (s: SeatInfo): string => (allSeated(s) ? allSeatedMsg(
 
 /**
  * Default players left for a stage: early = whole field, mid = half the field (above the money), near bubble ≈ paid + 10%,
- * bubble = paid + 1, ITM ≈ 75% of paid (at most paid), FT bubble = one table + 1, final table = one table; clamped to 2..fieldSize.
+ * bubble = paid + 1, ITM ≈ 75% of paid, FT bubble = one table + 1, final table = one table; clamped to 2..fieldSize.
  */
 export function defaultPlayersLeft(s: TournamentSettings, stage: Stage = s.stage): number {
   const n = s.fieldSize;
@@ -415,12 +415,16 @@ export function defaultPlayersLeft(s: TournamentSettings, stage: Stage = s.stage
     mid: Math.max(paid + 1, Math.round(n / 2)),
     nearBubble: Math.max(paid + 2, Math.round(paid * 1.1)),
     bubble: paid + 1,
-    itm: Math.min(paid, Math.max(t + 2, Math.round(paid * 0.75))), // never before the money (realism review P-6)
+    itm: Math.max(t + 2, Math.round(paid * 0.75)), // small fields: may be before the money, see itmNote
     ftBubble: t + 1,
     finalTable: t,
   }[stage];
   return Math.max(2, Math.min(n, raw));
 }
+
+/** In a small field the ITM preset (one table and two more) can still be before the money: the note that says so, else null. */
+export const itmNote = (s: Pick<TournamentSettings, 'stage' | 'playersLeft' | 'eventType' | 'seats' | 'payouts'>): string | null =>
+  s.stage === 'itm' && s.playersLeft > paidCount(s) ? `Còn ${s.playersLeft} người, ${paidCount(s)} giải: chưa vào tiền` : null;
 
 /** Recomputes playersLeft from the stage (when the field / payouts / table change). Keeps the old value if the field is invalid. */
 function withDefaultPlayersLeft(s: TournamentSettings): TournamentSettings {

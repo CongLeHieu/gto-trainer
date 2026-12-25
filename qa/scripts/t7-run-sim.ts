@@ -29,10 +29,14 @@ for (let r = 0; r < runs; r++) {
       tally.heroNodes++;
       const node = first.stop;
       const rep = studyReport(m, plan.game, res, node);
-      const turn = heroTurn(plan, node, rep, true);
+      const turn = heroTurn(plan, first, rep, true);
       if (node.action === 'call' && pushFoldSkip(plan.game.stacks, node) === 'deep' && plan.stacks[plan.heroPos] <= 12) tally.deepCallShortHero++;
-      if (turn.ask) { tally.asked++; done = resolveHand(plan, res, plan.u[plan.heroPos] < rep.freq[plan.cls[plan.heroPos]] ? 'play' : 'fold'); }
-      else { tally.autoReasons[turn.why] = (tally.autoReasons[turn.why] ?? 0) + 1; done = resolveHand(plan, res, turn.act); }
+      if (turn.fold) done = resolveHand(plan, res, 'fold');
+      else {
+        tally.asked++;
+        if (turn.free !== null) tally.autoReasons[turn.free] = (tally.autoReasons[turn.free] ?? 0) + 1; // asked, not scored
+        done = resolveHand(plan, res, plan.u[plan.heroPos] < rep.freq[plan.cls[plan.heroPos]] ? 'play' : 'fold');
+      }
     }
     if (done.stop) throw new Error('x');
     if (done.shover !== null && done.shover !== plan.heroPos && plan.stacks[done.shover] > 20) tally.villainDeepShoves++;

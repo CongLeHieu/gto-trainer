@@ -1,12 +1,13 @@
 // Realism review (qa/reports/realism-1): the tournament run follows the real rules and leaves every decision to the player.
 import { describe, expect, it } from 'vitest';
+import { playersLeftRange } from '../src/lib/drill';
 import { settle } from '../src/lib/pots';
 import { classOf, HAND_CLASSES } from '../src/lib/hands';
 import {
-  dealPlan, defaultRunConfig, finishHand, HandPlan, HandResult, handText, HeroStop, heroTurn, levelHands, nextBigBlind, nextLevelIn, overcallOk, parseRun,
+  dealPlan, defaultRunConfig, finishHand, HandPlan, HandResult, handText, heroIn, HeroStop, heroTurn, levelHands, nextBigBlind, nextLevelIn, overcallOk, parseRun,
   resolveHand, RunStrategy, RunState, startRun,
 } from '../src/lib/tourneyRun';
-import { sitePreset, STAGES, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
+import { itmNote, sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
 
 const base = withEventType(withFieldSize(sitePreset('gg'), 100), 'freezeout');
 const card = (t: string) => '23456789TJQKA'.indexOf(t[0]) * 4 + 'cdhs'.indexOf(t[1]);
@@ -88,6 +89,42 @@ describe('tournament run hands', () => {
     expect(r.inHand).toEqual([1, 2]);
     expect(r.final[1]).toBeCloseTo(1.8, 9); // 0.4 + 0.4 + the ante
   });
+  it('a shove below the big blind costs a full one; the BB may still raise a caller', () => {
+    // BTN shoves 0.6bb: the SB must complete to 1bb, the BB is in for free.
+    const h = hand([0.6, 10, 12], 1, ['7s 6s', 'Ah Kd', 'Qc Js'], 'Ad 9c 5h 2s Jd');
+    h.shove(0);
+    const s = resolveHand(h.plan, h.strat) as HeroStop;
+    expect(s.toCall).toBeCloseTo(0.5, 9);
+    const t = heroTurn(h.plan, s, undefined, true);
+    expect(!t.fold && t.free).toMatch(/BB chắc chắn/);
+    const r = resolveHand(h.plan, h.strat, 'play') as HandResult;
+    expect(r.inHand).toEqual([0, 1, 2]);
+    expect(sum(r.final)).toBeCloseTo(22.6, 9);
+    h.plan.heroPos = 2;
+    h.call(0, 1);
+    const b = resolveHand(h.plan, h.strat) as HeroStop;
+    expect([b.stop.hero, b.toCall, b.canOver]).toEqual([2, 0, true]);
+    h.strat.call[0][1].fill(0); // nobody to raise: no decision
+    expect(resolveHand(h.plan, h.strat).stop).toBeUndefined();
+  });
+  it('first in with a blind all-in on his post: he is reported and the turn is not scored', () => {
+    const h = hand([10, 0.4, 12], 0, ['7s 2h', 'Ah Ad', 'Kc 3s'], 'Qd 9c 5h 2s Jd');
+    const s = resolveHand(h.plan, h.strat) as HeroStop;
+    expect(s.others).toEqual([1]);
+    const t = heroTurn(h.plan, s, undefined, true);
+    expect(!t.fold && t.free).toMatch(/all-in/);
+  });
+  it('the SB whose blind covers an all-in BB plays the showdown for free; so does a BB against an all-in SB', () => {
+    const h = hand([10, 8, 0.4], 1, ['7s 2h', 'Ah Ad', 'Kc 3s'], 'Qd 9c 5h 2s Jd');
+    const r = resolveHand(h.plan, h.strat) as HandResult;
+    expect(r.stop).toBeUndefined();
+    expect(r.final).toEqual([10, 8.4, 0]);
+    expect(heroIn(h.plan, r)).toBe(true);
+    const b = hand([10, 0.4, 12], 2, ['7s 2h', 'Ah Ad', 'Kc 3s'], 'Qd 9c 5h 2s Jd');
+    expect(heroIn(b.plan, resolveHand(b.plan, b.strat) as HandResult)).toBe(true);
+    const w = hand([10, 8, 12], 2, ['7s 2h', 'Ah Ad', 'Kc 3s'], 'Qd 9c 5h 2s Jd');
+    expect(heroIn(w.plan, resolveHand(w.plan, w.strat) as HandResult)).toBe(false);
+  });
   it('P-3: the hero is asked behind a shove and a call, with the callers, pot and price of the real hand', () => {
     const h = hand([10, 14, 25], 2, ['7s 6s', 'Ah Qd', 'Kc Kd'], '2d 9c 5h 2s Jd');
     h.shove(0); h.call(0, 1);
@@ -106,7 +143,7 @@ describe('tournament run hands', () => {
     h.shove(0); h.call(0, 1);
     expect((resolveHand(h.plan, h.strat) as HeroStop).canOver).toBe(true);
     const r = resolveHand(h.plan, h.strat, 'over') as HandResult;
-    expect(r.acts).toEqual(['shove', 'fold', 'over']);
+    expect(r.acts).toEqual(['shove', 'callFold', 'over']);
     expect(r.final).toEqual([0, 30, 55]);
     const short = hand([10, 9, 25], 2, ['7s 6s', '9h 8d', 'Kc Kd'], '2d 9c 5h 2s Jd');
     short.shove(0); short.call(0, 1);
@@ -125,6 +162,23 @@ describe('tournament run hands', () => {
     expect(s.stop.action).toBe('open');
     const t = heroTurn(deep.plan, s, undefined, false);
     expect(t.fold).toBeUndefined();
+  });
+});
+
+describe('blinds shorter than a big blind (verify-run R-1, R-2)', () => {
+  it('a short big blind does not lower the price: a call still costs a full big blind, the rest is a side pot', () => {
+    const h = hand([0.7, 10, 10, 0.4], 1, ['7s 6s', 'Ah Qd', '8c 3d', 'Kc Kd'], '2d 9c 5h 2s Jd');
+    h.shove(0);
+    const s = resolveHand(h.plan, h.strat) as HeroStop;
+    expect(s.toCall).toBeCloseTo(1, 9);
+  });
+  it('the SB against a BB all-in on his post calls the difference; it is scored and logged as a call', () => {
+    const h = hand([10, 10, 0.8], 1, ['7s 6s', 'Ah Qd', 'Kc Kd'], '2d 9c 5h 2s Jd');
+    const s = resolveHand(h.plan, h.strat) as HeroStop;
+    expect(s.toCall).toBeCloseTo(0.3, 9);
+    expect(s.potAll).toBeCloseTo(1.3, 9);
+    const r = resolveHand(h.plan, h.strat, 'play') as HandResult;
+    expect(r.final[1]).toBeCloseTo(9.2, 9);
   });
 });
 
@@ -153,11 +207,13 @@ describe('blind schedule (P-5)', () => {
 });
 
 describe('stages (P-6)', () => {
-  it('"ITM" is in the money at every field size', () => {
+  it('an ITM drill is in the money at every field size, and the settings say when their preset is not', () => {
     for (const f of [8, 18, 45, 100, 1000]) {
       const s = withStage(withFieldSize(sitePreset('gg'), f), 'itm');
-      expect(STAGES).toContain('itm');
-      expect(s.playersLeft).toBeLessThanOrEqual(s.payouts.length);
+      const [lo, hi] = playersLeftRange(s, 'itm');
+      expect(lo).toBeGreaterThanOrEqual(2);
+      expect(hi).toBeLessThanOrEqual(s.payouts.length);
+      expect(itmNote(s) === null).toBe(s.playersLeft <= s.payouts.length);
     }
   });
 });

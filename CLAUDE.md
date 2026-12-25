@@ -36,7 +36,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 
 ## Agents
 - QA: `tester`, `realism-checker` (options and rules at every decision against a real table; required whenever the diff touches a screen where hands are dealt, played, graded or described), `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`. `ux-critic` joins the round whenever the diff touches the UI; `poker-critic` is required whenever it touches poker logic or content; a skipped agent needs a written reason in the round's `skills.md`.
-- Improvement loop: `player` (simulated users practicing on the real site), `ux-critic`, `product-manager` (owns `docs/BACKLOG.md`), `developer` — run a full cycle with `/improve-loop` (dogfood → plan → build → QA → ship). The dogfood step (`player` + `ux-critic` on production) runs in every cycle, including the weekly scheduled run, even when the cycle builds only one small item.
+- Improvement loop: `player` (plays the app hand by hand like a person, reading the screen: `qa/scripts/table.cjs`; the owner must not be the one who finds a gap), `ux-critic`, `product-manager` (owns `docs/BACKLOG.md`), `developer` — run a full cycle with `/improve-loop` (dogfood → plan → build → QA → ship). The dogfood step (`player` + `ux-critic` on production) runs in every cycle, including the weekly scheduled run, even when the cycle builds only one small item.
 - Progress: `progress-reporter` (read-only status report) — run with `/status`.
 Reports go to `qa/reports/<round>/` so findings can be handed to the fixer.
 

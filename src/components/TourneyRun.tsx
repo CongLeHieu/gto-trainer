@@ -19,7 +19,7 @@ import { Term } from './Term';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import './tourneyRun.css';
 import { compute } from '../lib/compute';
-import { drillStats, DrillScore, GRADE_LABELS, GRADE_LIMITS, playWord } from '../lib/drill';
+import { drillStats, DrillScore, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
 import { posts } from '../lib/chips';
 import { fmtBb } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
@@ -148,9 +148,14 @@ function commit(next: RunState) {
   saveRun(next);
 }
 
+/** Nothing to add: he can check, so there is no fold. */
+const isFree = (t: HeroStop) => t.stop.action === 'call' && t.toCall <= 1e-9;
+/** The button is a call (against a shove, or the SB against a BB all-in on his post), not an all-in. */
+const isCall = (t: HeroStop) => t.stop.action === 'call' || t.toCall > 1e-9;
+
 function answer(act: HeroAct) {
   const { cur, run, loading } = store.get();
-  if (!cur?.turn || cur.res || loading || !run || (act === 'over' && !cur.turn.canOver)) return;
+  if (!cur?.turn || cur.res || loading || !run || (act === 'over' && !cur.turn.canOver) || (act === 'fold' && isFree(cur.turn))) return;
   const report = reportFor(cur.sol.reports, cur.turn.stop);
   if (cur.free === null && !report) return;
   const scored = cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
@@ -211,7 +216,7 @@ export function TourneyRun() {
     };
   }, []);
 
-  // Keyboard: S / C = shove or call, A = all-in over a shove, F = fold, Space / Enter = next hand.
+  // Keyboard: S = shove, C = call or check, A = all-in (first in or over a shove), F = fold, Space / Enter = next hand.
   const blocked = useSettingsDialogOpen();
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
@@ -227,8 +232,9 @@ export function TourneyRun() {
       }
       const k = e.key.toUpperCase();
       if (k === 'F') answer('fold');
-      else if (k === 'S' || k === 'C') answer('play');
-      else if (k === 'A') answer('over');
+      else if (k === 'C') { if (s.cur.turn && isCall(s.cur.turn)) answer('play'); }
+      else if (k === 'S') { if (s.cur.turn && !isCall(s.cur.turn)) answer('play'); }
+      else if (k === 'A') answer(s.cur.turn && !isCall(s.cur.turn) ? 'play' : 'over');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -360,7 +366,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
   const hero = plan.heroPos;
   const cls = plan.cls[hero];
   const hand = HAND_CLASSES[cls].label;
-  const word = node ? playWord(node.action) : 'shove';
+  const word = turn && isCall(turn) ? 'call' : 'shove';
   const asking = !!turn && !res;
   const report = node ? reportFor(s.sol.reports, node) : undefined;
   const shown = (p: number) => p !== hero && !!res && res.inHand.length > 1 && res.inHand.includes(p);
@@ -376,7 +382,9 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
   const seatText = (p: number): { cls: string; text: string } => {
     const a = actOf(p);
     if (p === hero && !res) return { cls: '', text: 'bạn' };
+    if (a === 'shove' && p === n - 2 && live[n - 1] <= blind[n - 1] + 1e-9) return { cls: 'shove', text: 'call' };
     if (a === 'shove' || a === 'call') return { cls: 'shove', text: a };
+    if (a === 'callFold') return { cls: 'fold', text: 'call rồi fold' };
     if (a === 'over') return { cls: 'shove', text: 'all-in lại' };
     if (a === 'blind') return { cls: 'shove', text: 'all-in từ blind' };
     if (a === 'fold') return { cls: 'fold', text: 'fold' };
@@ -388,12 +396,14 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
   const callers = turn ? turn.others.filter((p) => actOf(p) === 'call') : [];
   const onPost = turn ? turn.others.filter((p) => actOf(p) === 'blind') : [];
   const decision: RunDecision | undefined = score ? run.decisions[run.decisions.length - 1] : undefined;
+  /** Calling leaves him chips behind and someone else can be in with chips too: at a real table they would play on for a side pot. */
+  const checksDown = !!turn && node!.action === 'call' && live[hero] > blind[hero] + turn.toCall + 1e-9 && (callers.length > 0 || hero < n - 1);
   const promptId = `tr-prompt-${plan.no}`;
   const price = turn && turn.toCall > 0 ? Math.round((100 * turn.toCall) / (turn.pot + turn.toCall)) : null;
   const actions: { act: HeroAct; label: string; key: string }[] = !turn ? [] : [
-    { act: 'play', label: word === 'shove' ? `All-in ${fmtStack(plan.stacks[hero])}bb` : `Call ${fmtStack(turn.toCall)}bb`, key: word === 'shove' ? 'S' : 'C' },
+    { act: 'play', label: word === 'shove' ? `All-in ${fmtStack(plan.stacks[hero])}bb` : isFree(turn) ? 'Check' : `Call ${fmtStack(turn.toCall)}bb`, key: word === 'shove' ? 'S' : 'C' },
     ...(turn.canOver ? [{ act: 'over' as const, label: `All-in lại ${fmtStack(plan.stacks[hero])}bb`, key: 'A' }] : []),
-    { act: 'fold', label: 'Fold', key: 'F' },
+    ...(isFree(turn) ? [] : [{ act: 'fold' as const, label: 'Fold', key: 'F' }]),
   ];
   return (
     <div className={`dr-spot${busy ? ' pfd-busy' : ''}`} ref={ref} tabIndex={-1} role="group" aria-label={`Ván ${plan.no}`} aria-describedby={promptId} aria-busy={busy}>
@@ -411,18 +421,19 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
         })}
       </div>
       <p className="dr-prompt" id={promptId}>
-        {!turn ? (res && heroIn(plan, res) ? 'Blind và ante đã lấy hết stack của bạn: bạn all-in, không còn lượt quyết định.' : `Bạn ở ${plan.labels[hero]}.`)
+        {!turn ? (res && heroIn(plan, res) ? (live[hero] <= blind[hero] + 1e-9 ? 'Blind và ante đã lấy hết stack của bạn: bạn all-in, không còn lượt quyết định.'
+          : 'Blind của bạn đã đủ để theo all-in, không còn ai để raise: bạn vào showdown mà không có lượt quyết định.') : `Bạn ở ${plan.labels[hero]}.`)
           : !asking ? `Bạn ở ${plan.labels[hero]}.`
             : <>
               {onPost.length > 0 && `${onPost.map((p) => plan.labels[p]).join(', ')} đã all-in từ blind. `}
               {node!.action === 'open' ? (hero === 0 ? `Bạn nói đầu tiên ở ${plan.labels[hero]}.` : `Fold tới bạn ở ${plan.labels[hero]}.`)
                 : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${callers.length ? `, ${callers.map((p) => plan.labels[p]).join(', ')} call` : ''}.`}
-              {' '}Pot <b>{fmtStack(turn.pot)}bb</b>{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call</>}.
+              {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (bạn thắng được tối đa ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call</>}.
             </>}
       </p>
       <div className="hand"><Card c={plan.cards[hero][0]} /><Card c={plan.cards[hero][1]} /></div>
       {turn && (
-        <div className="row dr-actions">
+        <div className="row dr-actions tr-actions">
           {actions.map(({ act: x, label, key }) => (
             <button key={x} disabled={!!res || busy} onClick={() => answer(x)} aria-pressed={res ? s.act === x : undefined}
               className={(x === 'fold' ? 'dr-act-fold' : `dr-play dr-play-${word}`) + (s.act === x ? ` dr-chosen${score ? ` dr-g-${score.grade}` : ''}` : '')}>
@@ -432,18 +443,20 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
           ))}
         </div>
       )}
+      {asking && checksDown && <p className="small muted">Sau khi {isFree(turn!) ? 'check' : 'call'}, bài mở hết tới river: bản này chưa có cược thêm ở side pot.</p>}
       {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.</p>}
       {score && decision && (
         <div className={`dr-feedback dr-g-${score.grade}`}>
           <p role="status">
             <GradeBadge grade={score.grade} />{' '}
-            {score.action === score.best ? <>{decision.action} là lựa chọn tốt nhất với {hand}.</>
+            {score.action === score.best ? (s.act === 'over' ? <>Vào tiền với {hand} là đúng.</> : <>{decision.action} là lựa chọn tốt nhất với {hand}.</>)
               : <>Bạn {decision.action}; tốt nhất là <b>{decision.best}</b> — EV mất {score.lossBb.toFixed(2)}bb{score.lossShare !== null && <> ({decision.lossBuyIns!.toFixed(3)} buy-in)</>}.</>}
           </p>
           <p className="small muted">
             Solver {word} {hand} ở đây {Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.
             {price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${report?.mode === 'icm' ? '; ICM đòi cao hơn' : ''}.`}
-            {hasBounty(run.settings.eventType) && ' Chưa tính bounty: giải thật call rộng hơn khi bạn loại được đối thủ.'}
+            {s.act === 'over' && ' Lời giải chỉ có call hoặc fold, nên không so được call với all-in lại.'}
+            {word === 'call' && hasBounty(run.settings.eventType) && ' Chưa tính bounty: giải thật call rộng hơn khi bạn loại được đối thủ.'}
           </p>
         </div>
       )}
