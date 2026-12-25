@@ -4,7 +4,7 @@ import { cardToString, parseCards, rankOf, rng } from '../src/lib/cards';
 import { FLOP_FORMAT, flopCards, sampleFlops } from '../src/lib/play/flopSet';
 import { botChoice, drawFlop, drawIndex, liveRange, nextReach, PlayDecision, playHand, PlayView, potGrade } from '../src/lib/play/playHand';
 import { addHand, botPlay, handText, noTotals, parseTotals } from '../src/lib/play/review';
-import { liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
+import { DONK_BET, flopConfig, liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
 import { comboIndex, mapCard, PostflopSolution } from '../src/lib/postflop/postflop';
 import { nodeDeps } from './playHelpers';
 
@@ -124,11 +124,29 @@ describe('pieces', () => {
     expect(w[comboIndex(...own)]).toBeGreaterThan(0);
     expect(w.filter((x) => x > 0)).toHaveLength(2);
   });
-  it('lets OOP bet the turn after its own bet or a street checked through, not into the aggressor', () => {
+  it('OOP may always open the flop, turn and river: a donk bet of 33 % on the flop, no choice made for the player', async () => {
     const ranges: [Float64Array, Float64Array] = [new Float64Array(1326), new Float64Array(1326)];
-    const at = (leader: 0 | 1 | null) => liveConfig({ board: parseCards('Ks8h5d7c'), pot: 6, stack: 30, leader, ranges });
-    expect([at(0).oopRaised, at(null).oopRaised, at(1).oopRaised]).toEqual([true, true, false]);
-  });
+    expect(liveConfig({ board: parseCards('Ks8h5d7c'), pot: 6, stack: 30, ranges }).oopRaised).toBe(true);
+    const spot = { seats: [8, 6] as [number, number], ranges: [Array(169).fill(1), Array(169).fill(1)] as [number[], number[]], pot: 6, stack: 30 };
+    const bets = (pot: 'srp' | 'threeBetPot', oopRaised: boolean) => { const c = flopConfig({ ...spot, oopRaised }, pot, parseCards('7h6s5c')); return [c.oopRaised, ...c.streets!.flop!.betSizes]; };
+    expect(bets('srp', false)).toEqual([true, [DONK_BET], [0.5]]);
+    expect(bets('srp', true)).toEqual([true, [0.5], [0.5]]);
+    expect(bets('threeBetPot', true)).toEqual([true, [0.33], [0.33]]);
+    // the player calls in the BB, then bets whenever nobody has bet yet
+    let leads = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { v } = await play(0, false, seed, (x) => { const o = x.ask!.options, bet = o.findIndex((a) => a.kind === 'bet'); return bet >= 0 ? bet : Math.max(0, o.findIndex((a) => a.kind === 'call' || a.kind === 'check')); });
+      for (const d of v.log) expect(d.options.length).toBeGreaterThan(1);
+      const flop = v.log.filter((d) => d.street === 'flop');
+      if (!flop.length) continue;
+      leads++;
+      expect([flop[0].who, flop[0].options.map((o) => o.kind)]).toEqual(['hero', ['check', 'bet']]);
+      expect(flop[0].options[1].adds / flop[0].pot).toBeCloseTo(DONK_BET, 2);
+      expect(flop[0].loss).toHaveLength(2);
+      expect(flop[1].who).toBe('bot');
+    }
+    expect(leads).toBeGreaterThan(0);
+  }, 60_000);
   it('names bluffs and floats', () => {
     const d = (street: 'flop' | 'river', kind: 'bet' | 'call', equity: number) => [{ who: 'bot', street, options: [{ label: '', kind, adds: 1 }], chosen: 0, pot: 5, freq: [1], loss: null, grade: null, equity }] satisfies PlayDecision[];
     expect(botPlay(d('flop', 'bet', 0.2), 0)).toBe('bluff');

@@ -77,12 +77,20 @@ const same = (bets: number[], raises: number[], maxRaises: number): StreetSizes 
  */
 export const EXTRA_WEIGHT = 0.01;
 
-/** The flop game that is solved ahead: one bet size, one raise, and a single 66 % bet without raises on later streets. */
+/** Bet size (share of the pot) of a donk bet on the flop: OOP leading into the player who raised last before it. */
+export const DONK_BET = 0.33;
+
+/**
+ * The flop game that is solved ahead: one bet size, one raise, and a single 66 % bet without raises on later streets. OOP may
+ * always open the flop. It cannot lead into the aggressor on the later streets of this solve (`donk`), which would make the tree
+ * too large; the live turn and river games let it.
+ */
 export function flopConfig(s: Omit<PreflopSpot, 'shares'>, pot: CalledPot, flop: number[]): PostflopConfig {
+  const bet = pot === 'threeBetPot' ? 0.33 : 0.5;
   return {
     pot: s.pot, stack: s.stack, board: flop, ...same([0.66], [0.5], 0),
-    streets: { flop: same([pot === 'threeBetPot' ? 0.33 : 0.5], [0.5], 1) },
-    allinThreshold: 0.1, addAllin: false, donk: false, oopRaised: s.oopRaised,
+    streets: { flop: { ...same([bet], [0.5], 1), betSizes: [[s.oopRaised ? bet : DONK_BET], [bet]] } },
+    allinThreshold: 0.1, addAllin: false, donk: false, oopRaised: true,
     ranges: [classesToCombos(s.ranges[0]), classesToCombos(s.ranges[1])],
   };
 }
@@ -92,15 +100,16 @@ const MAX_JAM = 2.5;
 
 /**
  * The turn and river games, solved live from the ranges that reach them. The turn solve plays the river with one size; the
- * river is solved again with all of its own. `leader`: who bet or raised last on the street before (null: checked through).
+ * river is solved again with all of its own. OOP may always open the street (a donk bet when IP bet or raised last before it);
+ * inside the turn solve it cannot lead into the turn's aggressor on the river (`donk`), only in the river's own solve.
  */
-export function liveConfig(o: { board: number[]; pot: number; stack: number; leader: 0 | 1 | null; ranges: [Float64Array, Float64Array] }): PostflopConfig {
+export function liveConfig(o: { board: number[]; pot: number; stack: number; ranges: [Float64Array, Float64Array] }): PostflopConfig {
   const turn = o.board.length === 4;
   return {
     pot: o.pot, stack: o.stack, board: o.board,
     ...(turn ? same([0.75], [0.75], 1) : same([0.33, 0.75, 1.5], [0.75], 2)),
     ...(turn ? { streets: { turn: { betSizes: [[0.5, 1], [0.5, 1]], raiseSizes: [[0.75], [0.75]], maxRaises: 1 } } } : {}),
-    allinThreshold: 0.15, addAllin: !turn && o.stack <= MAX_JAM * o.pot, donk: false, oopRaised: o.leader !== 1, ranges: o.ranges,
+    allinThreshold: 0.15, addAllin: !turn && o.stack <= MAX_JAM * o.pot, donk: false, oopRaised: true, ranges: o.ranges,
   };
 }
 

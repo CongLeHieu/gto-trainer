@@ -64,7 +64,7 @@ table; the poker-critic checks that the two agree.
   so it keeps to actions within 3 % pot of its best one. After an action the solver never takes, the player's range is left as it was.
 - **Grade**: preflop as in the preflop drill; postflop by share of the pot (under 3 % = noise, 8 %, 20 %). No grade for a flop decision
   with a hand outside the solver's range, or where the bot's line is thin.
-- **Not in it yet**: ICM, saving hands to the account and the leak profile, more spots and flops, a bet into the last aggressor.
+- **Not in it yet**: ICM, saving hands to the account and the leak profile, more spots and flops.
 
 ## T-11b as built
 - **Flaws** (`src/lib/play/bots.ts`, `BOTS`): per street, shares of probability moved between actions (`postflop/skew.ts`): check → bet and
@@ -150,3 +150,12 @@ table; the poker-critic checks that the two agree.
 
 Tests to plan for: the skewed strategy still sums to 1 and stays within its limits; skew 0 equals the GTO bot; the best
 response never earns less than the GTO strategy against the same bot; hands can be replayed from a seed.
+
+## Donk bets as built
+- **Rule.** The player out of position chooses on every street, also when the other one bet or raised last before it. Until now that check was made for the player.
+- **Flop** (`flopConfig`): one donk size, `DONK_BET` = 33 % pot. Measured on 7-6-5 and A-Q-3 at 20 and 40bb (`qa/scripts/donk-flop.mts`): OOP's EV is the same with 33 % and 50 % (within the
+  0.3 % pot of the solves), 33 % is used at least as much. On 7-6-5 rainbow the BB leads 38 % at 20bb and 3 % at 40bb, on A-Q-3 about 1 %. Each solve takes about 1.6 times as long.
+- **Turn and river** (`liveConfig`): the same sizes as any other bet.
+- **Limit.** Inside the flop solve and the turn solve, OOP cannot lead into the aggressor on the *later* streets (`donk` = false; the tree would pass the size cap at 40bb). So the EVs of a
+  flop or turn decision miss what a later donk bet adds. The street itself is solved again with it when it comes.
+- **Flawed bots** get no extra bluffs on a donk bet (`skewLead`): their flaw is betting weak hands with the lead or after a check, and leading them all would leave no weak hand to check.

@@ -51,7 +51,7 @@ async function work(names: string[]) {
     const s = r.spot;
     const solve = new PostflopEngine(module).create(flopConfig(s, j.pot, j.flop));
     runSolve(solve, { maxIterations: FLOP_MAX_ITERATIONS, targetExploitability: FLOP_TARGET, step: 5 });
-    const file = encodeFlop(solve, j.flop, s.pot, s.stack, r.bots.map((b) => ({ ...b, range: classesToCombos(b.range) })));
+    const file = encodeFlop(solve, j.flop, s.pot, s.stack, r.bots.map((b) => ({ ...b, range: classesToCombos(b.range) })), !s.oopRaised);
     writeFileSync(`${fileOf(j.name)}.tmp`, JSON.stringify(file));
     renameSync(`${fileOf(j.name)}.tmp`, fileOf(j.name));
     console.log(`${j.name} ${file.flop} ${file.iterations} it, ${file.exploitability}% pot, ${((Date.now() - t0) / 1000).toFixed(0)} s`);

@@ -15,7 +15,7 @@ import { isOpenerHero, PreflopNode, PreflopNodeKind, preflopReport } from '../pr
 import type { PreflopSolution } from '../preflopService';
 import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopNode, PostflopSolution, Street, STREETS } from '../postflop/postflop';
 import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
-import { PlayerSkew, skewStrategy } from '../postflop/skew';
+import { PlayerSkew, skewLead, skewStrategy } from '../postflop/skew';
 import { Bot, BOTS, botSpot, GTO_BOT, isFlawed, preflopPlay, Solution } from './bots';
 import { decodeFlop, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
 import { bbSeat, flopsOf, LIVE_LIMITS, liveConfig, playGame, PlaySpot } from './spots';
@@ -409,7 +409,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const { sol, reach, played } = phase;
     const range = (p: 0 | 1) => liveRange(sol, p, reach[p], board, v[seat(p)].cards, flawed && p === botSeat ? played : undefined);
     const next = await deps.solve(
-      liveConfig({ board, pot: v.pot, stack: Math.min(v.stack.hero, v.stack.bot), leader, ranges: [range(0), range(1)] }),
+      liveConfig({ board, pot: v.pot, stack: Math.min(v.stack.hero, v.stack.bot), ranges: [range(0), range(1)] }),
       LIVE_LIMITS[STREETS[s + 1] as 'turn' | 'river'],
     );
     const losses = (s?: typeof skew): Losses => async (node, villain) => {
@@ -435,7 +435,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const share = [1, 1];
     /** The same for the bot's range as it really plays. */
     let playedShare = 1;
-    const equity = sol.hands[botSeat].map((h) => h.equity), flaw = opponent.post[street];
+    const equity = sol.hands[botSeat].map((h) => h.equity);
     const hand = [0, 1].map((p) => handIndex(sol, p as 0 | 1, v[seat(p as 0 | 1)].cards));
     let last: 0 | 1 | null = null;
     for (let id = 0; ;) {
@@ -446,6 +446,9 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
       const p = n.player, who = seat(p), h = hand[p], nh = sol.hands[p].length;
       const options = n.actions.map((a): PlayOption => ({ label: postflopLabel(a.kind, a.kind === 'call' ? a.to - n.x[p] : a.to), kind: a.kind, adds: Math.max(0, a.to - n.x[p]) }));
       const kinds = n.actions.map((a) => a.kind);
+      /** OOP may lead into the last aggressor here. */
+      const lead = id === 0 && leader === 1;
+      const flawOf = (b: Bot) => (lead ? skewLead(b.post[street]) : b.post[street]), flaw = flawOf(opponent);
       let i = 0;
       if (n.actions.length > 1) {
         const inRange = h >= 0 && ph.known[p][h];
@@ -471,7 +474,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
             const base = Float64Array.from(kept, (f) => (sum > 0 ? f / sum : 0));
             const played = [...skewStrategy(flaw, kinds, [equity[h]], base)];
             i = botChoice(played, rand);
-            const odds = BOTS.map((b) => botOdds([...skewStrategy(b.post[street], kinds, [equity[h]], base)])[i]);
+            const odds = BOTS.map((b) => botOdds([...skewStrategy(flawOf(b), kinds, [equity[h]], base)])[i]);
             record({ ...seen, chosen: i, freq, loss, grade: null, odds, asGto: botOdds([...base]), ...(flaw ? { played } : {}) });
           } else record({ ...seen, chosen: 0, freq, loss, grade: null });
         } else {
@@ -495,7 +498,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
         share[p] *= shareOf(ph.reach[p], n.strategy, i);
         ph.reach[p] = nextReach(ph.reach[p], (x) => n.strategy[i * nh + x]);
       } else {
-        // the model has no bet into the last aggressor: a check without a choice
+        // no bet size fits: a check without a choice
         record({ who, street, options, chosen: 0, pot: v.pot, freq: null, loss: null, grade: null });
       }
       const act = n.actions[i];

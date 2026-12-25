@@ -6,7 +6,7 @@ import { suitOf, cardToString, parseCards, rankOf } from '../cards';
 import { isNum, isObject } from '../num';
 import type { CalledPot } from '../preflop';
 import { ACTION_KINDS, comboIndex, mapCard, PostflopNode, PostflopSolution, PostflopSolve, reachAlong, SuitMap } from '../postflop/postflop';
-import { skewStrategy } from '../postflop/skew';
+import { skewLead, skewStrategy } from '../postflop/skew';
 import { Bot, BotId, BOTS_KEY } from './bots';
 import type { PlaySpot } from './spots';
 
@@ -136,15 +136,15 @@ function lossBytes(loss: Float64Array): [string, number] {
   return [toBase64(Uint8Array.from(loss, (v) => (Number.isNaN(v) ? 255 : Math.round(255 * Math.sqrt(v / top))))), round(top)];
 }
 
-/** The file of a finished flop solve, with the best exploits of `bots`. */
-export function encodeFlop(solve: PostflopSolve, flop: number[], pot: number, stack: number, bots: readonly FlopBot[]): FlopFile {
+/** The file of a finished flop solve, with the best exploits of `bots`. `lead`: a bet of OOP at the root is a donk bet. */
+export function encodeFlop(solve: PostflopSolve, flop: number[], pot: number, stack: number, bots: readonly FlopBot[], lead: boolean): FlopFile {
   const sol = solve.result();
   /** The solution with the bot playing as it does: its range and its flaws. */
   const views = bots.map(({ bot, player, range }) => {
     const hands = sol.hands.slice() as PostflopSolution['hands'], equity = sol.hands[player].map((h) => h.equity);
     hands[player] = sol.hands[player].map((h) => ({ ...h, weight: range[comboIndex(...h.cards)] }));
-    const nodes = sol.nodes.map((n) => (n?.type === 'decision' && n.player === player
-      ? { ...n, strategy: skewStrategy(bot.post.flop, n.actions.map((a) => a.kind), equity, n.strategy) } : n));
+    const nodes = sol.nodes.map((n, id) => (n?.type === 'decision' && n.player === player
+      ? { ...n, strategy: skewStrategy(lead && id === 0 ? skewLead(bot.post.flop) : bot.post.flop, n.actions.map((a) => a.kind), equity, n.strategy) } : n));
     return { skew: { player, skew: bot.post }, id: bot.id, player, sol: { ...sol, hands, nodes } };
   });
   const ids = sol.nodes.flatMap((n, i) => (n ? [i] : []));

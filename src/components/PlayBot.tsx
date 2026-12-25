@@ -116,8 +116,8 @@ export function PlayBot() {
             </p>
             <p className="muted small">
               Bot chơi lời giải xấp xỉ, không phải GTO chính xác: tính theo chip (chưa có ICM), bàn 9 người đã fold hết còn hai người, BB ante 1bb, open 2.2bb (SB 3.2bb). SB được
-              limp, BB raise lại 3bb (tay đôi 3.5bb). Cỡ bet cố định: flop 50% pot (pot 3-bet: 33%), turn 50% hoặc 100%, river 33%, 75%, 150%, có thêm all-in khi stack ngắn so với pot. Không có donk bet: người không
-              cầm quyền chủ động ở vòng trước tự check (pot limp không ai raise thì SB được bet trước). Flop lấy từ {flopsOf('srp')} flop đại diện đã giải sẵn cho mỗi loại pot ({flopsOf('limpPot')} với pot có limp), đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
+              limp, BB raise lại 3bb (tay đôi 3.5bb). Cỡ bet cố định: flop 50% pot (pot 3-bet và donk bet: 33%), turn 50% hoặc 100%, river 33%, 75%, 150%, có thêm all-in khi stack ngắn so với pot. Người ngoài vị trí
+              luôn tự chọn check hay bet, kể cả bet trước vào người bet hoặc raise cuối ở vòng trước (donk bet). Ở phần lớn flop solver gần như luôn check chỗ này, chỉ donk nhiều ở board thấp, liền nhau. Flop lấy từ {flopsOf('srp')} flop đại diện đã giải sẵn cho mỗi loại pot ({flopsOf('limpPot')} với pot có limp), đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
             </p>
           </details>
         </div>

@@ -30,6 +30,13 @@ const ORDER = ['flop', 'turn', 'river'] as const satisfies readonly Street[];
 /** The solver's flat layout (`Skew::parse`). */
 export const encodeSkew = (s: StreetSkews): Float64Array => Float64Array.from(ORDER.flatMap((street) => FIELDS.map((f) => s[street]?.[f] ?? 0)));
 
+/**
+ * The change where OOP may lead into the last aggressor (a donk bet): no extra bluffs there. A bot that bets its weak hands too
+ * often does so when it has the lead or was checked to; leading them all would leave it no weak hand to check.
+ * The solver's own trees have such a decision at most at the root, whose range comes from `skewStrategy` (never from skew.rs).
+ */
+export const skewLead = (k: Partial<StreetSkew> | undefined): Partial<StreetSkew> | undefined => k && { ...k, bluff: 0 };
+
 /** `strategy` ([action][hand], rows per hand summing to 1) played with the change `k`; `equity` per hand. */
 export function skewStrategy(k: Partial<StreetSkew> | undefined, kinds: readonly ActionKind[], equity: ArrayLike<number>, strategy: Float64Array): Float64Array {
   if (!k) return strategy;
