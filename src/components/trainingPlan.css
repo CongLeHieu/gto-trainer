@@ -1,0 +1,10 @@
+/* Training plan (T-8): lazy, with the TrainingPlan chunk (the plan bar above the drills is in styles.css) */
+.tp-steps, .tp-leaks { list-style: none; padding: 0; margin: 8px 0; }
+.tp-steps > li, .tp-leaks > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.tp-steps > li:last-child, .tp-leaks > li:last-child { border-bottom: none; }
+.tp .tp-what { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.tp .tp-what p { margin: 2px 0 0; }
+.tp-count { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.tp-done .tp-what { color: var(--muted); }
+.tp-done .tp-count { color: var(--good); }
+@media (pointer: coarse) { .tp button { min-height: 40px; } }

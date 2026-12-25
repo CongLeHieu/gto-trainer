@@ -208,7 +208,7 @@ export async function loadDrillSession(sessionId: string, read: (x: unknown) => 
   const supabase = await client.get();
   const { data, error } = await supabase
     .from('drill_decisions')
-    .select('id,session_id,stage,node,hand,action,grade,ev_loss_bb,stake_bb,ev_loss_icm,spot,created_at')
+    .select(DRILL_COLUMNS)
     .eq('session_id', sessionId)
     .order('created_at', { ascending: true })
     .limit(DRILL_SESSION_MAX);
@@ -233,6 +233,30 @@ export async function loadPreflopDecisions(limit: number, read: (x: unknown) => 
   const { data, error } = await supabase.from('preflop_decisions').select(PFD_COLUMNS).order('created_at', { ascending: false }).limit(limit);
   if (error) throw requestError(error);
   return (data ?? []).map(read).filter((r): r is PfdDecision => r !== null);
+}
+
+const DRILL_COLUMNS = 'id,session_id,stage,node,hand,action,grade,ev_loss_bb,stake_bb,ev_loss_icm,spot,created_at';
+
+/** Decisions the training plan reads per drill: this many of the newest ones, and of the mistakes and their replays. */
+export const TRAINING_ROWS = 1000;
+
+/**
+ * The signed-in user's history of one drill for the training plan (T-8; RLS: own rows only), newest first: `recent` = the
+ * newest decisions; `review` = Mistakes, Blunders and every "Drill lại" answer, which reach further back. Rows are
+ * untrusted: `read` drops malformed ones. `full`: older decisions than `recent` may exist.
+ */
+export async function loadTrainingRows<T>(drill: 'pushfold' | 'preflop', read: (x: unknown) => T | null): Promise<{ recent: T[]; review: T[]; full: boolean }> {
+  if (!supabaseConfigured) return { recent: [], review: [], full: false };
+  const supabase = await client.get();
+  const query = () => (drill === 'pushfold' ? supabase.from('drill_decisions').select(DRILL_COLUMNS) : supabase.from('preflop_decisions').select(PFD_COLUMNS));
+  const [a, b] = await Promise.all([
+    query().order('created_at', { ascending: false }).limit(TRAINING_ROWS),
+    query().or('grade.in.(mistake,blunder),spot->>replay.eq.true').order('created_at', { ascending: false }).limit(TRAINING_ROWS),
+  ]);
+  if (a.error) throw requestError(a.error);
+  if (b.error) throw requestError(b.error);
+  const rows = (data: unknown[] | null) => (data ?? []).map(read).filter((r): r is T => r !== null);
+  return { recent: rows(a.data), review: rows(b.data), full: (a.data?.length ?? 0) >= TRAINING_ROWS };
 }
 
 /** A custom drill row (T-9); `data` is untrusted jsonb (customDrill.ts readSaved). */

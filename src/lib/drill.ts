@@ -969,6 +969,9 @@ export function readRecord(x: unknown): DrillRecord | null {
 /** Local history (signed out): at most this many decisions are kept (newest). */
 export const LOCAL_HISTORY_MAX = 500;
 
+/** Its localStorage key. */
+export const LOCAL_HISTORY_KEY = 'gto.drillHistory:anon';
+
 /** Parses the local history JSON (malformed entries dropped). */
 export function parseLocalHistory(raw: string | null): DrillRecord[] {
   if (!raw) return [];

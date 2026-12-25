@@ -1,10 +1,9 @@
 import type { User } from '@supabase/supabase-js';
 import { LazySlot } from './ErrorBoundary';
 import { lazyRetry, Loading } from './lazyRetry';
-import { moduleStore } from './moduleStore';
 import { onSharedDrill } from './sharedDrill';
-import { browserStore } from '../lib/settingsStorage';
 import { TabIntro } from './TabIntro';
+import { planBar, setView, view, VIEWS } from './trainerView';
 
 // Tournament drill (B-6): own chunk (drill engine, table view, history).
 const DrillTab = lazyRetry(() => import('./DrillTab').then((m) => ({ default: m.DrillTab })));
@@ -12,18 +11,14 @@ const DrillTab = lazyRetry(() => import('./DrillTab').then((m) => ({ default: m.
 const PreflopDrill = lazyRetry(() => import('./PreflopDrill').then((m) => ({ default: m.PreflopDrill })));
 // Tournament run mode (T-7): own chunk, loaded when its view is picked (prefetched on hover / focus).
 const TourneyRun = lazyRetry(() => import('./TourneyRun').then((m) => ({ default: m.TourneyRun })));
-const PRELOAD = { preflop: PreflopDrill.preload, run: TourneyRun.preload } as const;
+// Leak profile, hands to review and the daily plan (T-8): own chunk.
+const TrainingPlan = lazyRetry(() => import('./TrainingPlan').then((m) => ({ default: m.TrainingPlan })));
+const PRELOAD = { preflop: PreflopDrill.preload, run: TourneyRun.preload, plan: TrainingPlan.preload } as const;
 
-const VIEWS = [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb'], ['run', 'Chơi cả giải']] as const;
-type View = (typeof VIEWS)[number][0];
-const VIEW_KEY = 'gto.trainerView';
-const stored = browserStore.getItem(VIEW_KEY);
-const view = moduleStore({ v: (VIEWS.some(([x]) => x === stored) ? stored : 'pushfold') as View });
-const setView = (v: View) => { view.set({ v }); browserStore.setItem(VIEW_KEY, v); };
 /** An opened drill link (T-9) is a push/fold drill: its view shows it (the stored choice is kept). */
 onSharedDrill(() => view.set({ v: 'pushfold' }));
 
-/** Trainer tab: the push/fold tournament drill, the preflop drill 15–60bb (B-45) or the tournament run (T-7), switched at the top. */
+/** Trainer tab: the push/fold tournament drill, the preflop drill 15–60bb (B-45), the tournament run (T-7) or the training plan (T-8), switched at the top. */
 export function TrainerTab({ user }: { user: User | null }) {
   const { v } = view.use();
   return (
@@ -35,10 +30,25 @@ export function TrainerTab({ user }: { user: User | null }) {
             onClick={() => setView(x)}>{l}</button>
         ))}
       </div>
+      {(v === 'pushfold' || v === 'preflop') && <PlanBar />}
       {v === 'pushfold' && <TabIntro tab="trainer" />}
       {v === 'pushfold' && <Loading fallback={<p className="muted">Đang tải…</p>}><DrillTab user={user} /></Loading>}
       {v === 'preflop' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopDrill uid={user?.id} /></LazySlot>}
       {v === 'run' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><TourneyRun /></LazySlot>}
+      {v === 'plan' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><TrainingPlan uid={user?.id} /></LazySlot>}
+    </div>
+  );
+}
+
+/** The plan step being played: its progress and the way back to the plan. */
+function PlanBar() {
+  const { step } = planBar.use();
+  if (!step) return null;
+  const over = step.done >= step.of;
+  return (
+    <div className="row small tp-bar" role="status">
+      <span>{over ? 'Xong bước này' : 'Kế hoạch hôm nay'}: {step.title} · <b>{step.done}/{step.of}</b></span>
+      <button className={over ? 'primary' : ''} onClick={() => setView('plan')}>Về kế hoạch</button>
     </div>
   );
 }

@@ -22,6 +22,7 @@ import { Card } from './Card';
 import './drillTable.css';
 import { fmtBb } from './display';
 import { LazySlot } from './ErrorBoundary';
+import { logDecision, logSkipped } from './decisionLog';
 import { lazyRetry, memoImport } from './lazyRetry';
 import { TimerBar } from './decisionClock';
 import { clock, clockPause, clockShow, clockStop, modesAt, ModesRow } from './DrillModes';
@@ -304,7 +305,7 @@ async function produce(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     for (const it of group) {
       const r = rs.find((x) => sameNode(x.node, it.spot.candidates[0]));
       if (r) out.push(solved(it.spot, r, it));
-      else settle(run, it);
+      else { settle(run, it); logSkipped(it.card); }
     }
     if (out.length) return out;
   }
@@ -514,6 +515,7 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
   const extra = { rng, timeout: a === 'timeout', ms: timed?.ms, ...(modes.timebank ? { tb: modes.timebank } : {}), drill };
   const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true, ...extra } : { hard: deal.hard, prem: deal.prem, level, ...extra });
   store.set({ answer: { score, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
+  logDecision({ src: 'pushfold', uid: uid ?? '', rec: record });
   if (replay && rp) settle(rp, replay, isGood(score.grade));
   // Adaptive level (replays and Tự chọn answers are not counted); a change shows its banner until the next answer.
   const lv = levelStore.get();
