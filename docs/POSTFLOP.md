@@ -13,15 +13,20 @@ Owner: developer.
   response the exploitability uses (tested). It costs one f32 best-response walk: about 0.3 s at the root of a wide flop,
   a few ms on the turn, under 1 ms on the river.
 - **Precision** (loss per hand and action, solve at the lab's target vs one 15x tighter, three samples): median 0.0-0.5 %
-  pot, 90th percentile 0.6-2.7 %, 99th 1.1-8.6 %. A grade must not call a loss under about 3 % pot a mistake, or must
-  solve deeper.
+  pot, 90th percentile 0.6-2.7 %, 99th 1.1-8.6 %, on lines the opponent takes often. **On thin lines it is far worse** (QA P4-3 P-1,
+  turn sample: p90 2.2 % pot where at least 5 % of the opponent's range gets there, 20 % below 0.5 %): nobody's regrets push
+  that play to converge. A grade must not call a loss under about 3 % pot a mistake, and must not grade thin nodes; the lab
+  warns below 5 %.
+- Compare actions per combo, not on the average of a hand class: suits of one class play differently (QA P4-3 R-1).
 - **Real suits**: each chance card carries the suit map from the card its subtree was solved for. `dealCard` follows a real
   card, `suitsAlong` composes the maps down a line, `handIndex` finds a real hand among the solved ones. The lab shows the
   card tapped, no longer its twin.
 - **Ranges from preflop** (`preflopSpot.ts`): opener, responder and pot (raise-call, 3-bet-call, 4-bet-call) of the shipped
   grid give positions, both ranges, pot and stack. The opener's raise includes the chance that the seats in between fold
   (`openerRanges`). Ranges are scaled to a top weight of 1 (only the ratios matter within a range); hands under 2 % of it are
-  dropped. Inherits the preflop model's limits: chipEV, only the BB flats, no limps, one responder.
+  dropped. `shares` keeps the real frequency of both ranges: some lines exist in the tree but are almost never played (BTN
+  4-bets small with 0.3 % of hands at 60 bb), their ranges are noise, and the lab warns below 0.5 % (bots must stay off them).
+  Inherits the preflop model's limits: chipEV, only the BB flats, no limps, one responder.
 - **`oopRaised`** (input format 5): with `donk` = false OOP may still open the first street when it raised last before it (SB
   open, 3-bet out of position); before, only `donk` = true allowed that, on every street, and SB vs BB trees passed the cap.
 - **Sizes** with the lab's flop sizes on a rainbow board: BTN vs BB 30 bb 52M entries (26 s), SB vs BB 60 bb 135M (about 540 MB),

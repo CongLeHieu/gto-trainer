@@ -7,7 +7,7 @@ import { fmtBb } from '../lib/format';
 import { CalledPot, calledPotChips, PreflopGame } from '../lib/preflop';
 import { PF_GRID } from '../lib/preflopGrid';
 import type { PreflopSolution } from '../lib/preflopService';
-import { CALLED_POTS, PreflopSpot, preflopSpot } from '../lib/postflop/preflopSpot';
+import { CALLED_POTS, PreflopSpot, preflopSpot, RARE_SHARE } from '../lib/postflop/preflopSpot';
 
 const ANTE_LABEL: Record<string, string> = { bb: 'BB ante 1 bb', classic: 'Ante 0.125 bb mỗi người', none: 'Không ante' };
 
@@ -25,17 +25,21 @@ export function PostflopFromPreflop({ onSpot }: { onSpot: (s: PreflopSpot) => vo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
+  const [rare, setRare] = useState('');
   /** Request number: an answer for picks changed meanwhile is dropped. */
   const latest = useRef(0);
   useEffect(() => () => { latest.current = -1; }, []);
   const labels = positionLabels(c.n);
   const game: PreflopGame = { n: c.n, stackBb: c.stackBb, ante: { type: PF_GRID.antes[c.ante].type, amount: PF_GRID.antes[c.ante].amount }, openBb: c.openBb };
   const chips = calledPotChips(game, c.opener, c.caller, c.pot);
+  /** The first shipped stack that has this pot, when the one picked does not. */
+  const deeper = PF_GRID.stacks.find((s) => calledPotChips({ ...game, stackBb: s }, c.opener, c.caller, c.pot));
   const update = (over: Partial<typeof START>) => {
     latest.current++;
     setBusy(false);
     setError('');
     setNote('');
+    setRare('');
     setC((cur) => {
       const next = { ...cur, ...over };
       // positions are counted from the BB when the table changes size (BTN stays BTN)
@@ -52,6 +56,7 @@ export function PostflopFromPreflop({ onSpot }: { onSpot: (s: PreflopSpot) => vo
     setBusy(true);
     setError('');
     setNote('');
+    setRare('');
     try {
       const res = await compute<PreflopSolution>({ kind: 'preflop', game, opener: c.opener });
       if (latest.current !== id) return;
@@ -59,7 +64,11 @@ export function PostflopFromPreflop({ onSpot }: { onSpot: (s: PreflopSpot) => vo
       if (!spot) throw new Error('Trong lời giải preflop, không có tay nào đi tới pot này.');
       onSpot(spot);
       const [oop, ip] = spot.seats.map((s) => labels[s]);
-      setNote(`Đã điền: OOP là ${oop}, IP là ${ip}, pot ${fmtBb(spot.pot)} bb, còn ${fmtBb(spot.stack)} bb.`);
+      setNote(`Đã điền: OOP là ${oop}, IP là ${ip}, pot ${fmtBb(spot.pot)} bb, còn ${fmtBb(spot.stack)} bb. Size cược đặt lại theo mẫu flop.`);
+      const p = spot.shares[0] <= spot.shares[1] ? 0 : 1;
+      if (spot.shares[p] < RARE_SHARE) {
+        setRare(`Lời giải preflop gần như không chơi nhánh này: ${labels[spot.seats[p]]} chỉ tới flop với ${(spot.shares[p] * 100).toFixed(2)}% số tay, nên range vừa điền không đáng tin.`);
+      }
     } catch (e) {
       if (latest.current === id) setError((e as Error).message);
     } finally {
@@ -86,15 +95,16 @@ export function PostflopFromPreflop({ onSpot }: { onSpot: (s: PreflopSpot) => vo
         {select('Số người', c.n, PF_GRID.tables.map((n) => [n, `${n} người`]), (v) => update({ n: +v }))}
         {select('Stack đầu tay', c.stackBb, PF_GRID.stacks.map((s) => [s, `${s} bb`]), (v) => update({ stackBb: +v }))}
         {select('Ante', c.ante, PF_GRID.antes.map((a, i) => [i, ANTE_LABEL[a.type]]), (v) => update({ ante: +v }))}
-        {select('Cỡ open', c.openBb, PF_GRID.opens.map((o) => [o, `${o} bb`]), (v) => update({ openBb: +v }))}
+        {select('Cỡ open (SB: thêm 1 bb)', c.openBb, PF_GRID.opens.map((o) => [o, `${o} bb`]), (v) => update({ openBb: +v }))}
         {select('Người open', c.opener, seats(0, c.n - 1), (v) => update({ opener: +v }))}
         {select('Diễn biến', c.pot, CALLED_POTS, (v) => update({ pot: v as CalledPot }))}
         {select('Đối thủ', c.caller, c.pot === 'srp' ? seats(c.n - 1, c.n) : seats(c.opener + 1, c.n), (v) => update({ caller: +v }))}
       </div>
       <div className="row">
         <button disabled={!chips} aria-busy={busy || undefined} onClick={() => { if (!busy) void fill(); }}>{busy ? 'Đang lấy…' : 'Điền'}</button>
-        {!chips && <span className="muted small" role="note">Ở stack này cú raise đó đã là all-in, nên không còn flop để chơi: chọn stack lớn hơn.</span>}
+        {!chips && <span className="muted small" role="note">Ở stack này cú raise đó đã là all-in, nên không còn flop để chơi{deeper ? `: chọn stack từ ${deeper} bb` : ', kể cả ở stack lớn nhất có dữ liệu'}.</span>}
         <span className="muted small" role="status">{note}</span>
+        {rare && <span className="warn small" role="note">{rare}</span>}
         {error && <span className="error small" role="alert">{error}</span>}
       </div>
     </section>

@@ -1,6 +1,6 @@
 import { Dispatch, memo, ReactElement, RefObject, SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
-import { parseCards, makeCard, RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
-import { HAND_CLASSES } from '../lib/hands';
+import { cardToString, parseCards, makeCard, RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
+import { classOf, HAND_CLASSES } from '../lib/hands';
 import { fmtBb, fmtSecs } from '../lib/format';
 import {
   actionFrequencies, classActionEv, classMix, dealCard, PostflopAction, PostflopConfig, reachAlong, Street, streetOf, STREETS, streetStart, SuitMap, suitsAlong,
@@ -43,8 +43,7 @@ function countCards(s: string): number {
 
 /** The flop of a board being typed, for a spot that starts there; the sample's flop while it has no three cards. */
 function flopText(s: string): string {
-  const cards = s.trim().split(/\s+/);
-  return countCards(s) >= 3 && cards.length >= 3 ? cards.slice(0, 3).join(' ') : PRESETS.flop.board;
+  return countCards(s) >= 3 ? parseCards(s).slice(0, 3).map(cardToString).join(' ') : PRESETS.flop.board;
 }
 
 /** Bet / raise sizes get stronger fills as they grow; check and call share the passive colour. */
@@ -153,7 +152,7 @@ export function PostflopLab() {
         </div>
       </div>
 
-      <PostflopFromPreflop onSpot={(s) => setForm(preflopSpotForm(s, flopText(form.board)))} />
+      <PostflopFromPreflop onSpot={(s) => setForm((cur) => preflopSpotForm(s, flopText(cur.board)))} />
 
       <section className="panel">
         <div className="field-row">
@@ -216,8 +215,14 @@ export function PostflopLab() {
 interface Line { path: number[]; dealt: number[] }
 const ROOT: Line = { path: [0], dealt: [] };
 
+/** `failed`: the worker refused; `oppReach`: share (0..1) of the opponent's starting range that gets to the node. */
+interface ActionEv { ev: Float64Array | null; pending: boolean; failed: boolean; oppReach: number }
+
+/** Below this `oppReach` the opponent's play is loosely solved and the EVs are far less precise (QA P4-3 P-1). */
+const THIN_REACH = 0.05;
+
 /** EV of every action at the last node of `path` from the worker: null while it computes or cannot be had. */
-function useActionEv(sol: Shown, path: number[], reach: [Float64Array, Float64Array], blocked: boolean): { ev: Float64Array | null; pending: boolean } {
+function useActionEv(sol: Shown, path: number[], reach: [Float64Array, Float64Array], blocked: boolean): ActionEv {
   const cache = useRef(new Map<string, Float64Array>());
   const [failed, setFailed] = useState('');
   const [, loaded] = useState(0);
@@ -239,7 +244,9 @@ function useActionEv(sol: Shown, path: number[], reach: [Float64Array, Float64Ar
     return () => { live = false; clearTimeout(timer); };
     // key stands for path and reach
   }, [wanted, key, sol.token]);
-  return { ev, pending: wanted };
+  const total = (r: Iterable<number>) => { let s = 0; for (const x of r) s += x; return s; };
+  const oppReach = player === null ? 1 : total(reach[1 - player]) / total(sol.hands[1 - player].map((h) => h.weight));
+  return { ev, pending: wanted, failed: failed === key, oppReach };
 }
 
 /** Memoised: the form re-renders on every keystroke and progress tick while an old solution is shown. */
@@ -328,9 +335,10 @@ const Result = memo(function Result({ sol, line, setLine, setSol, solving }: {
           Chưa hội tụ tới {target}% pot (dừng ở giới hạn {MAX_ITERATIONS} vòng / {maxMs / 1000} giây): chiến lược còn sai lệch, nên bớt size cược hoặc số lần raise.
         </p>
       )}
-      {sol.stale && street !== 'river' && (
+      {sol.stale && (
         <p className="warn small" role="status">
-          Lần giải sau đã bị dừng nên solver không còn giữ lời giải này: vẫn xem được {street} và các lá đã mở, các lá khác cần bấm Giải lại.
+          Lần giải sau đã bị dừng nên solver không còn giữ lời giải này: {street === 'river' ? 'vẫn xem được chiến lược' : `vẫn xem được ${street} và các lá đã mở`}, còn
+          {street === 'river' ? '' : ' các lá khác và'} EV từng hành động chưa tính thì cần bấm Giải lại.
         </p>
       )}
       <div className="row pfl-board" aria-label="Board">
@@ -354,7 +362,7 @@ const Result = memo(function Result({ sol, line, setLine, setSol, solving }: {
         <CardPicker sol={sol} nodeId={nodeId} suits={suits} street={dealtStreet(chances.length - 1)} loading={loading} blocked={solving || !!sol.stale} seen={seen} onPick={enterCard} heading={heading} />
       )}
       {node.type === 'decision' && (
-        <DecisionView sol={sol} path={path} reach={reach[node.player]} actionEv={actionEv} selected={selected} setSelected={setSelected}
+        <DecisionView key={nodeId} sol={sol} path={path} suits={suits} reach={reach[node.player]} actionEv={actionEv} selected={selected} setSelected={setSelected}
           street={STREETS[sol.board.length + dealt.length - 3]} onChild={(child) => setLine({ path: [...path, child], dealt })} heading={heading} />
       )}
     </section>
@@ -417,13 +425,15 @@ function CardPicker({ sol, nodeId, suits, street, loading, blocked, seen, onPick
   );
 }
 
-function DecisionView({ sol, path, street, reach, actionEv, selected, setSelected, onChild, heading }: {
-  sol: SolveResponse; path: number[]; street: Street; reach: Float64Array; actionEv: { ev: Float64Array | null; pending: boolean }; selected: number | null;
+function DecisionView({ sol, path, suits, street, reach, actionEv, selected, setSelected, onChild, heading }: {
+  sol: SolveResponse; path: number[]; suits: SuitMap; street: Street; reach: Float64Array; actionEv: ActionEv; selected: number | null;
   setSelected: (h: number | null) => void; onChild: (child: number) => void; heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const nodeId = path[path.length - 1];
   const node = sol.nodes[nodeId];
   const base = useMemo(() => streetStart(sol, path), [sol, path]);
+  /** Solved hand picked among the combos of the selected class; null = the class average. */
+  const [combo, setCombo] = useState<number | null>(null);
   // not recomputed when only the selected cell changes
   const [freqs, mix] = useMemo(() => [pcts(actionFrequencies(sol, nodeId, reach)), classMix(sol, nodeId, reach)], [sol, nodeId, reach]);
   const pot = sol.pot;
@@ -449,9 +459,18 @@ function DecisionView({ sol, path, street, reach, actionEv, selected, setSelecte
   const label = (a: PostflopAction) => actionLabel(a, node.x, node.player, pot, base);
   const sel = selected === null ? null : mix[selected];
   const selClass = selected === null ? null : HAND_CLASSES[selected];
-  const { ev, pending } = actionEv;
-  const evs = selected === null || !ev ? null : classActionEv(sol, nodeId, reach, ev, selected);
+  const { ev, pending, failed, oppReach } = actionEv;
+  // combos of one class can play differently by suit, so only a single combo is compared with its best action: the class
+  // average would show a loss on hands that lose nothing (QA P4-3 R-1)
+  const nh = reach.length;
+  const combos = selected === null ? [] : sol.hands[node.player].flatMap(({ cards }, h) =>
+    (reach[h] > 0 && classOf(cards[0], cards[1]) === selected ? [{ h, name: cards.map((c) => cardLabel((c & ~3) | suits.indexOf(c & 3))).join('') }] : []));
+  const one = combos.find((c) => c.h === combo) ?? null;
+  const evs = selected === null || !ev ? null
+    : one ? (Number.isNaN(ev[one.h]) ? null : node.actions.map((_, a) => ev[a * nh + one.h])) : classActionEv(sol, nodeId, reach, ev, selected);
   const bestEv = evs && Math.max(...evs);
+  const rowFreqs = one ? node.actions.map((_, a) => node.strategy[a * nh + one.h]) : sel?.freqs ?? [];
+  const dash = pending ? '…' : '–';
   return (
     <>
       <h3 ref={heading} tabIndex={-1}>Lượt {PLAYER[node.player]} · {potLabel(pot, sol.stack, node.x)}</h3>
@@ -480,19 +499,35 @@ function DecisionView({ sol, path, street, reach, actionEv, selected, setSelecte
           : <span className="muted">Bấm một ô hoặc dùng phím mũi tên trong lưới để xem tỉ lệ và EV từng hành động của tay đó.</span>}
       </p>
       {sel && sel.weight > 0 && (
+        <>
+        <div className="row pfl-combos" role="group" aria-label={`Chất của ${selClass!.label}`}>
+          <button className={one ? '' : 'active'} aria-pressed={!one} onClick={() => setCombo(null)}>Trung bình</button>
+          {combos.map((c) => (
+            <button key={c.h} className={one === c ? 'active' : ''} aria-pressed={one === c} onClick={() => setCombo(c.h)}>{c.name}</button>
+          ))}
+        </div>
         <table className="pfl-evs small">
-          <thead><tr><th scope="col">Hành động</th><th scope="col">Tỉ lệ</th><th scope="col">EV (bb)</th><th scope="col">So với tốt nhất</th></tr></thead>
+          <caption className="sr-only">EV từng hành động của {one ? one.name : `${selClass!.label}, trung bình các chất`}</caption>
+          <thead><tr><th scope="col">Hành động</th><th scope="col">Tỉ lệ</th><th scope="col">EV (bb)</th>{one && <th scope="col">So với tốt nhất</th>}</tr></thead>
           <tbody>
-            {pcts(sel.freqs).map((p, i) => (
+            {pcts(rowFreqs).map((p, i) => (
               <tr key={i}>
                 <th scope="row"><i style={{ background: colors[i] }} /> {label(node.actions[i])}</th>
                 <td>{p}</td>
-                <td>{evs ? fmtEv(evs[i]) : pending ? '…' : '–'}</td>
-                <td>{evs ? (bestEv! - evs[i] < 0.005 ? 'tốt nhất' : `−${(bestEv! - evs[i]).toFixed(2)}`) : pending ? '…' : '–'}</td>
+                <td>{evs ? fmtEv(evs[i]) : dash}</td>
+                {one && <td>{evs ? (bestEv! - evs[i] < 0.005 ? 'tốt nhất' : `−${(bestEv! - evs[i]).toFixed(2)}`) : dash}</td>}
               </tr>
             ))}
           </tbody>
         </table>
+        {!one && <p className="muted small">Các chất của một tay có thể chơi khác nhau: chọn một combo để so các hành động với nhau.</p>}
+        {failed && <p className="warn small" role="status">Không tính được EV ở nút này: bấm Giải lại.</p>}
+        {oppReach < THIN_REACH && (
+          <p className="warn small" role="note">
+            Đối thủ chỉ tới nút này với {(oppReach * 100).toFixed(1)}% range đầu {streetOf(sol.board)}: lời giải ở đây kém chính xác, EV có thể lệch nhiều hơn hẳn mức dưới đây.
+          </p>
+        )}
+        </>
       )}
       <p className="muted small">
         EV từng hành động tính từ nút này trở đi: fold = 0, chip đã vào pot không còn của ai. Đối thủ chơi theo lời giải, còn tay này chơi tốt

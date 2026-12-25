@@ -3,14 +3,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseCards } from '../src/lib/cards';
-import { classOf, HAND_BY_LABEL, parseRange } from '../src/lib/hands';
+import { classOf, HAND_BY_LABEL, parseRange, rangeWeight } from '../src/lib/hands';
 import { CalledPot, calledPotChips, PreflopGame, terminalStacks } from '../src/lib/preflop';
 import { preflopGridUrl, preflopService } from '../src/lib/preflopService';
 import {
   cardsAlong, classActionEv, classesToCombos, comboIndex, dealCard, handIndex, mapCard, PostflopConfig, PostflopEngine, PostflopNode, PostflopSolution, PostflopSolve,
   reachAlong, SAME_SUITS, suitsAlong, withStreet,
 } from '../src/lib/postflop/postflop';
-import { MIN_RANGE_WEIGHT, preflopSpot, preflopSpotForm } from '../src/lib/postflop/preflopSpot';
+import { MIN_RANGE_WEIGHT, preflopSpot, preflopSpotForm, RARE_SHARE } from '../src/lib/postflop/preflopSpot';
 import { spotConfig } from '../src/lib/postflop/spot';
 import { m } from './helpers';
 
@@ -186,12 +186,16 @@ describe('ranges from the preflop solution', () => {
       const s = preflopSpot(g, res, BB, pot)!;
       expect(s.seats).toEqual([BB, BTN]); // the BB is out of position
       expect(s.oopRaised).toBe(oopRaised);
+      [oop, ip].forEach((want, p) => expect(s.shares[p]).toBeCloseTo(rangeWeight(Array.from({ length: 169 }, (_, h) => want(h))), 9));
       [oop, ip].forEach((want, p) => {
         const w = Array.from({ length: 169 }, (_, h) => want(h)), top = Math.max(...w);
         s.ranges[p].forEach((x, h) => expect(x).toBeCloseTo(w[h] / top < MIN_RANGE_WEIGHT ? 0 : w[h] / top, 9));
         expect(Math.max(...s.ranges[p])).toBe(1);
       });
     }
+    // a line the solution almost never plays shows by its share, not by its scaled range (QA P4-3 P-2)
+    expect(preflopSpot(g, res, BB, 'fourBetPot')!.shares[1]).toBeLessThan(RARE_SHARE);
+    expect(Math.min(...preflopSpot(g, res, BB, 'srp')!.shares)).toBeGreaterThan(0.1);
     // the BB 3-bets AA rather than flat it, and never defends 72o
     expect(preflopSpot(g, res, BB, 'threeBetPot')!.ranges[0][at169('AA')]).toBeGreaterThan(0.5);
     expect(preflopSpot(g, res, BB, 'srp')!.ranges[0][at169('72o')]).toBe(0);

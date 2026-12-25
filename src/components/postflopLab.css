@@ -49,3 +49,5 @@
 .pfl-evs th:first-child { text-align: left; }
 .pfl-evs thead th { color: var(--muted); }
 .pfl-evs i { display: inline-block; width: 12px; height: 12px; border-radius: var(--r-cell); margin-right: 4px; }
+.pfl-combos { gap: 6px; margin: 8px 0; }
+.pfl-combos button { min-height: 40px; }

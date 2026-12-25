@@ -30,6 +30,7 @@ const { chromium } = require('playwright');
     if ((await page.locator('.pfl-board .card').count()) !== 4) fail('turn board shows 4 cards');
     // the selected hand's EV of every action comes from the worker (P4-3)
     await page.locator('.pfl-grid .cell:not(.pfl-out)').first().click();
+    await page.locator('.pfl-combos button').nth(1).click(); // one combo: compared with its best action
     await page.locator('.pfl-evs td', { hasText: 'tốt nhất' }).first().waitFor({ timeout: 10000 });
     if ((await page.locator('.pfl-evs tbody tr').count()) !== rootPcts.length) fail('one EV row per action');
     await page.locator('button.pfl-act').first().click(); // OOP check -> IP node

@@ -2,7 +2,7 @@
 // ranges as they reach the flop, the pot and the stack behind. Pure; the lab fills its form with it and the bots
 // (docs/BOTS.md) will start their hands from it.
 import { CalledPot, calledPotChips, inPosition, PreflopGame, PreflopOpenerResult, PreflopNodeSolution, PfAction } from '../preflop';
-import { rangeToString } from '../hands';
+import { rangeToString, rangeWeight } from '../hands';
 import { PRESETS, SpotForm } from './spot';
 
 /** The pots of the picker: the responder calls the raise or the 4-bet, the opener calls the 3-bet. */
@@ -16,11 +16,19 @@ export const CALLED_POTS: readonly (readonly [CalledPot, string])[] = [
  */
 export const MIN_RANGE_WEIGHT = 0.02;
 
+/** See `PreflopSpot.shares`. */
+export const RARE_SHARE = 0.005;
+
 export interface PreflopSpot {
   /** Seats (action order) of [OOP, IP]. */
   seats: [number, number];
   /** 169-class weights of [OOP, IP], scaled so that the most frequent hand is 1. */
   ranges: [number[], number[]];
+  /**
+   * Share of all hands (0..1) each of [OOP, IP] brings to the flop, before scaling: below RARE_SHARE the line is one the
+   * preflop solution almost never plays, and its range is mostly solver noise (QA P4-3 P-2).
+   */
+  shares: [number, number];
   /** Pot and effective stack behind when the flop is dealt (bb). */
   pot: number;
   stack: number;
@@ -34,11 +42,11 @@ const freq = (s: PreflopNodeSolution | null | undefined, a: PfAction): ArrayLike
 };
 
 /** Product of the steps of a line per class, scaled and trimmed; null when a step does not exist or no hand gets there. */
-function lineRange(...steps: (ArrayLike<number> | null)[]): number[] | null {
+function lineRange(...steps: (ArrayLike<number> | null)[]): { range: number[]; share: number } | null {
   if (steps.some((s) => !s)) return null;
   const w = Array.from({ length: 169 }, (_, h) => steps.reduce((x, s) => x * s![h], 1));
   const top = Math.max(...w);
-  return top > 0 ? w.map((x) => (x / top < MIN_RANGE_WEIGHT ? 0 : x / top)) : null;
+  return top > 0 ? { range: w.map((x) => (x / top < MIN_RANGE_WEIGHT ? 0 : x / top)), share: rangeWeight(w) } : null;
 }
 
 /**
@@ -56,10 +64,12 @@ export function preflopSpot(game: PreflopGame, res: PreflopOpenerResult & { rais
         : [lineRange(raise, freq(res.vs3bet[j], 'raise')), lineRange(threeBet, freq(res.vs4betRaise[j], 'call'))];
   if (!opener || !responder) return null;
   const responderIp = inPosition(game.n, k, j);
+  const [oop, ip] = responderIp ? [opener, responder] : [responder, opener];
   const openerRaisedLast = pot !== 'threeBetPot';
   return {
     seats: responderIp ? [k, j] : [j, k],
-    ranges: responderIp ? [opener, responder] : [responder, opener],
+    ranges: [oop.range, ip.range],
+    shares: [oop.share, ip.share],
     pot: chips.pot,
     stack: chips.behind,
     oopRaised: openerRaisedLast === responderIp,

@@ -45,7 +45,8 @@ table; the poker-critic checks that the two agree.
    ~~ranges taken from the preflop solver~~ (P4-3, `preflopSpot`). ICM payoffs (step 2 there) can
    follow; until then postflop decisions are graded in chipEV and labelled so.
 2. ~~EV of every action at a node~~ (P4-3, `actionEv`): enough for the GTO grade. Mind its precision (docs/POSTFLOP.md P4-3): do not
-   grade a loss under about 3 % pot as a mistake.
+   grade a loss under about 3 % pot as a mistake, nor any decision where under 5 % of the opponent's range gets there. Keep bots
+   off preflop lines the solution almost never plays (`PreflopSpot.shares`).
 3. Best response against an arbitrary fixed strategy: `actionEv` already plays a best response, but only against the solver's own
    average strategy. T-11b must let the caller replace that strategy (the skewed bot).
 
