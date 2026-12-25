@@ -1,6 +1,6 @@
 // Reviewer DRILL-2 R-1 repro: after a cancel during the ICM table phase, the helper / own loops that did not throw keep
 // running once the queue clears its `cancelled` flag, finishing the cancelled table and breaking the next solve's helpers.
-// Usage: node node_modules/vite-node/vite-node.mjs qa/scripts/drill2-review-orphan.mts
+// Usage: node node_modules/vite-node/dist/cli.mjs qa/scripts/drill2-review-orphan.mts
 import { rng } from '../../src/lib/cards';
 import { defaultDrillConfig, DrillConfig, drillStageSettings } from '../../src/lib/drill';
 import { fieldSpot } from '../../src/lib/drillField';

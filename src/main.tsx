@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
-import { lazyRetry } from './components/lazyRetry';
+import { lazyRetry, Loading } from './components/lazyRetry';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { shouldLoadAuthAtStartup } from './lib/authBoot';
 import { restoreSession, supabaseConfigured } from './lib/db';
@@ -30,9 +30,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {PostflopLab ? (
       <ErrorBoundary>
-        <React.Suspense fallback={<p className="muted">Đang tải…</p>}>
+        <Loading fallback={<p className="muted">Đang tải…</p>}>
           <PostflopLab />
-        </React.Suspense>
+        </Loading>
       </ErrorBoundary>
     ) : (
       <App />

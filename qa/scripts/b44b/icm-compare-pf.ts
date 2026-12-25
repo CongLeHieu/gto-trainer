@@ -1,5 +1,5 @@
 // QA B-44b poker-critic: chipEV vs ICM (shipped approximation: later openers chipEV) vs ICM full backward chain.
-// Usage: SPOTS="6,20,bubble,3;9,30,finalTable,0" ROOT=... node node_modules/vite-node/vite-node.mjs qa/scripts/b44b/icm-compare.ts
+// Usage: SPOTS="6,20,bubble,3;9,30,finalTable,0" ROOT=... node node_modules/vite-node/dist/cli.mjs qa/scripts/b44b/icm-compare.ts
 const ROOT = process.env.ROOT!;
 const P = await import(process.env.PF ?? `${ROOT}/src/lib/preflop.ts`);
 const { preflopFoldValue, preflopIcmPayoff, preflopIcmGame } = await import(`${ROOT}/src/lib/preflopIcm.ts`);

@@ -1,7 +1,6 @@
-import { Suspense } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { LazySlot } from './ErrorBoundary';
-import { lazyRetry } from './lazyRetry';
+import { lazyRetry, Loading } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 import { onSharedDrill } from './sharedDrill';
 import { browserStore } from '../lib/settingsStorage';
@@ -37,7 +36,7 @@ export function TrainerTab({ user }: { user: User | null }) {
         ))}
       </div>
       {v === 'pushfold' && <TabIntro tab="trainer" />}
-      {v === 'pushfold' && <Suspense fallback={<p className="muted">Đang tải…</p>}><DrillTab user={user} /></Suspense>}
+      {v === 'pushfold' && <Loading fallback={<p className="muted">Đang tải…</p>}><DrillTab user={user} /></Loading>}
       {v === 'preflop' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><PreflopDrill uid={user?.id} /></LazySlot>}
       {v === 'run' && <LazySlot fallback={<p className="muted">Đang tải…</p>}><TourneyRun /></LazySlot>}
     </div>

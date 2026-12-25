@@ -1,4 +1,4 @@
-import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
   defaultSettings, MAX_SETTINGS_BYTES, readStoredSettings, serializeSettings, StoredSettings, summarize, syncAction,
@@ -7,7 +7,7 @@ import {
 import { browserStore, loadAccountCopy, migrateLegacyCopy, readLocalCopy, storageKey } from '../lib/settingsStorage';
 import { loadTournamentSettings, saveTournamentSettings } from '../lib/db';
 import { ErrorBoundary } from './ErrorBoundary';
-import { lazyRetry } from './lazyRetry';
+import { lazyRetry, Loading } from './lazyRetry';
 import { useDismiss } from './useDismiss';
 
 // The form (inputs, labels, paste parser wiring) is only needed when the user opens the dialog.
@@ -26,7 +26,7 @@ interface Ctx {
   /** Field to focus when the dialog opens (set by openSettings from a tool, e.g. Study's "chưa nhập" link). */
   dialogFocus?: SettingsFocus;
   openSettings: (focus?: SettingsFocus) => void;
-  opener: React.MutableRefObject<HTMLElement | null>;
+  opener: React.RefObject<HTMLElement | null>;
 }
 
 /** The header's save status: `warn` = not (fully) saved to the account; it stays until dismissed (FIX-1 R-4). */
@@ -243,7 +243,7 @@ export function TournamentSettingsButton() {
       {open && (
         <SettingsDialog onClose={close}>
           <ErrorBoundary onReset={close}>
-            <Suspense fallback={<p className="muted small">Đang tải…</p>}>
+            <Loading fallback={<p className="muted small">Đang tải…</p>}>
               <SettingsDrawer
                 initial={c.settings}
                 focus={c.dialogFocus}
@@ -251,7 +251,7 @@ export function TournamentSettingsButton() {
                 onSave={async (s) => { close(); setStatus(await c.save(s)); }}
                 onCancel={close}
               />
-            </Suspense>
+            </Loading>
           </ErrorBoundary>
         </SettingsDialog>
       )}

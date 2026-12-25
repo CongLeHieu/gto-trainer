@@ -1,6 +1,6 @@
 // DRILL-1 perf review probe: interleaved A/B of origin/main icm.ts (/tmp/icmmain) vs this branch's icm.ts (copy with
 // `layers` exported, /tmp/icmcopy) on the ICM-tab bench inputs, plus the DP layers the branch keeps after each.
-// Usage: node node_modules/vite-node/vite-node.mjs qa/scripts/drill1-perf-icm-ab.mts
+// Usage: node node_modules/vite-node/dist/cli.mjs qa/scripts/drill1-perf-icm-ab.mts
 import { generatePayouts, PAYOUT_CURVES } from '../../src/lib/tournament';
 // @ts-expect-error probe-only copies outside the project
 import * as A from '/tmp/icmmain/src/lib/icm.ts';

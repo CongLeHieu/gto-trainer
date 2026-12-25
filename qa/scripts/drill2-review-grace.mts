@@ -1,6 +1,6 @@
 // Reviewer DRILL-2 R-2 repro: cancelling a request still QUEUED behind a long, non-cancelled solve lets the grace timer
 // expire (the worker only answers it when it reaches the head of its queue), so the running solve is killed and re-sent.
-// Usage: node node_modules/vite-node/vite-node.mjs qa/scripts/drill2-review-grace.mts
+// Usage: node node_modules/vite-node/dist/cli.mjs qa/scripts/drill2-review-grace.mts
 import { cancellableQueue } from '../../src/lib/serial';
 import { createWorkerClient } from '../../src/lib/workerClient';
 

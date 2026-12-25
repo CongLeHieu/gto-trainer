@@ -6,7 +6,7 @@ import { RefObject, useEffect, useRef } from 'react';
  * and runs at most once per activation, so a click outside that also moves focus closes it once.
  */
 export function useDismiss(
-  ref: RefObject<HTMLElement>, onClose: (e?: Event) => void, { active, timeoutMs }: { active: boolean; timeoutMs?: number },
+  ref: RefObject<HTMLElement | null>, onClose: (e?: Event) => void, { active, timeoutMs }: { active: boolean; timeoutMs?: number },
 ) {
   const cb = useRef(onClose);
   cb.current = onClose;

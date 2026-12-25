@@ -1,4 +1,4 @@
-import { MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SettingsFocus } from './TournamentSettings';
 import { fmtBb, pctShare } from '../lib/format';
 import {
@@ -83,7 +83,7 @@ export default function SettingsDrawer({ initial, focus, syncVersion, onSave, on
 function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
   initial: TournamentSettings;
   focus?: FocusTarget;
-  touched: MutableRefObject<boolean>;
+  touched: RefObject<boolean>;
   load: Load;
   onSave: (s: TournamentSettings) => void;
   onCancel: () => void;

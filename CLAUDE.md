@@ -8,7 +8,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - `npx tsc -p .` — typecheck (app)
 - `npm run typecheck:tests` — typecheck the tests (`tsconfig.tests.json`)
 - `npm run build` — production build to `dist/`
-- `npx vite preview --port 4173` — serve the build (for browser checks with Playwright; `require('playwright')` works, no install needed)
+- `npx vite preview --bypass-lock --port 4173` — serve the build (for browser checks with Playwright; `--bypass-lock`: Vite 8 otherwise allows one preview per checkout; `require('playwright')` works, no install needed)
 
 ## Layout
 - `src/lib/cards.ts` card encoding (0..51, rank = c>>2, suit = c&3), seeded PRNG

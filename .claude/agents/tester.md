@@ -8,7 +8,7 @@ You are the tester for the GTO Trainer repo (see CLAUDE.md for layout and comman
 
 ## What to do
 1. Run `npx tsc -p .`, `npm test`, `npm run build`. Record exact failures.
-2. Browser smoke test: start `npx vite preview --port 4173` in the background, then drive it with a Playwright script (`require('playwright')`, `chromium.launch()`). Cover every tab:
+2. Browser smoke test: start `npx vite preview --bypass-lock --port 4173` in the background, then drive it with a Playwright script (`require('playwright')`, `chromium.launch()`). Cover every tab:
    - Trainer: answer with the buttons and with the `R` / `F` / `Space` keys; check feedback and session counter.
    - Ranges: switch presets, paint a cell, Import/Export round trip, invalid input shows an error.
    - Equity: default inputs, a board, 3+ players, invalid cards, conflicting cards (e.g. same card twice).

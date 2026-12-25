@@ -1,6 +1,6 @@
 // T-7 tournament run mode (docs/TRAINER.md §7): per-hand cost of a run, as the worker's 'run' request and the
 // TourneyRun view do it, plus the growth of the persisted run state over a long run.
-// Run: node --expose-gc node_modules/vite-node/vite-node.mjs bench/tourneyRun.bench.ts  → bench/results/tourneyRun.json
+// Run: node --expose-gc node_modules/vite-node/dist/cli.mjs bench/tourneyRun.bench.ts  → bench/results/tourneyRun.json
 // BENCH_RUN_HANDS=<n> changes the hands per solver case (default 10).
 //
 // Worker side (Node, one thread: the browser's ICM helper pool parallelises the payoff table, so ICM is an upper bound):

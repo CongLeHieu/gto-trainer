@@ -27,6 +27,27 @@ async function tab(page, name) {
   });
   await page.goto(BASE);
   await page.waitForSelector('nav button');
+  // B-79 R-1: a tab whose chunk has arrived shows at once (React 19 would hold a Suspense fallback for 300 ms). In-page
+  // times of the first open of each lazy tab, on a page of its own; the fastest counts, so a slow machine does not matter.
+  {
+    const ctx = await browser.newContext();
+    const p = await ctx.newPage();
+    await p.goto(BASE);
+    await p.waitForSelector('nav button');
+    const ms = [];
+    for (const name of ['Ranges', 'Push/Fold', 'ICM', 'Study', 'Hands']) {
+      ms.push(await p.evaluate((n) => new Promise((res) => {
+        const t0 = performance.now();
+        const main = document.querySelector('main');
+        const done = () => { if (![...main.querySelectorAll(':scope > p.muted')].some((e) => e.textContent === 'Đang tải…')) { o.disconnect(); res(Math.round(performance.now() - t0)); } };
+        const o = new MutationObserver(done);
+        o.observe(main, { childList: true, subtree: true });
+        [...document.querySelectorAll('nav button')].find((b) => b.textContent === n).click();
+      }), name));
+    }
+    rec('first open of a lazy tab is not held back (fastest < 250 ms)', Math.min(...ms) < 250, `${ms.join(', ')} ms`);
+    await ctx.close();
+  }
   const headerText = await page.textContent('header');
   rec('app loads, auth area (local mode or sign-in)', /Local mode|Đăng nhập|Đăng xuất/.test(headerText), headerText.slice(0, 80));
   // B-70: one-row header on desktop; on a phone a compact header (≤ 112px) with the 6 tabs on one scrollable line.

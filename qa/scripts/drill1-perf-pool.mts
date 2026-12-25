@@ -1,8 +1,8 @@
 // DRILL-1 perf review probe (performance-engineer): real parallel scaling of the ICM payoff table with the pool's pull
 // schedule on worker_threads (1 / 3 / 4 threads = 2 / 4 / 8 cores: icmPoolSize 0 / 2 / 3 helpers + the solving worker),
 // payload per helper message, and the DP layers retained per thread.
-// Usage: node node_modules/vite-node/vite-node.mjs qa/scripts/drill1-perf-pool.mts   (bundles icm.ts for the threads)
-import { buildSync } from 'esbuild';
+// Usage: node node_modules/vite-node/dist/cli.mjs qa/scripts/drill1-perf-pool.mts   (bundles icm.ts for the threads)
+import { build } from 'vite';
 import { Worker } from 'node:worker_threads';
 import { serialize } from 'node:v8';
 import { loadavg } from 'node:os';
@@ -12,12 +12,11 @@ import { icmPartEquity } from '../../src/lib/icm';
 import { icmBudget, icmOutcomes, poolOrder, listScheduleMakespan, MultiGame } from '../../src/lib/pushfoldMulti';
 import { sitePreset, withFieldSize } from '../../src/lib/tournament';
 
-const out = '/tmp/drill1-icm-thread.mjs';
-buildSync({
-  stdin: { contents: `import { parentPort } from 'node:worker_threads'; import { icmPartEquity } from './src/lib/icm.ts';
-parentPort.on('message', (m) => { if (m === 'mem') { globalThis.gc?.(); parentPort.postMessage({ mem: process.memoryUsage().arrayBuffers }); return; } parentPort.postMessage({ id: m.id, r: icmPartEquity(m.req) }); });`, resolveDir: process.cwd(), loader: 'ts' },
-  bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error',
+await build({
+  configFile: false, publicDir: false, logLevel: 'error',
+  build: { ssr: 'qa/scripts/drill1-perf-pool.thread.ts', outDir: '/tmp/drill1-perf-pool', emptyOutDir: false, rolldownOptions: { output: { entryFileNames: 'thread.mjs' } } },
 });
+const out = '/tmp/drill1-perf-pool/thread.mjs';
 
 type T = { w: Worker; call: (req: unknown) => Promise<unknown>; mem: () => Promise<number> };
 const mk = (): T => {

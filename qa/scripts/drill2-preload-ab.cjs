@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const [dirA, dirB, runsArg] = process.argv.slice(2);
 const RUNS = +(runsArg || 15);
-const serve = (dir, port) => spawn('npx', ['vite', 'preview', '--outDir', dir, '--port', String(port), '--strictPort'], { stdio: 'ignore', detached: true });
+const serve = (dir, port) => spawn('npx', ['vite', 'preview', '--outDir', dir, '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: 'ignore', detached: true });
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 (async () => {
   const servers = [serve(dirA, 4177), serve(dirB, 4178)];

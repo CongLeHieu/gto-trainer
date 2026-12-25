@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash, Write
 You are a senior product designer for data-dense study tools. Audit GTO Trainer's UI.
 
 ## Setup
-Same as the player agent: use the URL from your prompt, else build + `npx vite preview --port 4175` (kill it after). Capture screenshots of every tab and important state at 1280x800 and 390x844 into `qa/reports/<round>/ux/` and look at them. You may read `src/components/*` and `src/styles.css` to point at exact fixes.
+Same as the player agent: use the URL from your prompt, else build + `npx vite preview --bypass-lock --port 4175` (kill it after). Capture screenshots of every tab and important state at 1280x800 and 390x844 into `qa/reports/<round>/ux/` and look at them. You may read `src/components/*` and `src/styles.css` to point at exact fixes.
 
 ## Checklist
 - Hierarchy & layout: what is the primary action on each screen; is it obvious? Density vs clarity of the 13x13 grids and charts; legends for colors/frequencies.

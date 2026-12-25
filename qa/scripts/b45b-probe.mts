@@ -1,5 +1,5 @@
 // B-45b probe: what the preflop drill's levels deal on the shipped grid (GG defaults): usable units, clear hands per
-// side (Cấp 1), mixed hands per node (RNG). Run: node node_modules/vite-node/vite-node.mjs qa/scripts/b45b-probe.mts [tableSize]
+// side (Cấp 1), mixed hands per node (RNG). Run: node node_modules/vite-node/dist/cli.mjs qa/scripts/b45b-probe.mts [tableSize]
 import { readFileSync } from 'node:fs';
 import { pfdUnits, defaultPfdConfig, usableReport, nodesOfKind } from '../../src/lib/drillPreflop';
 import { clearSides, clearDealable, mixedClassesPf, pfdLevelConfig, dealClearPf } from '../../src/lib/drillPreflopLevel';

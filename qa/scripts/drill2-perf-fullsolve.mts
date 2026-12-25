@@ -1,7 +1,7 @@
 // DRILL-2 perf F-1: cost of the "known game is solved in full" rule. For 5 field spots (8-max bubble, ICM, 1,000 runners,
 // 5–20bb), time the drill's first sub-game solve (fromSeat n − 3: BTN opener) and the full solve (fromSeat 0) that the
 // branch runs on the game's next request, serially in one thread (no helper pool).
-// Run: node node_modules/vite-node/vite-node.mjs qa/scripts/drill2-perf-fullsolve.mts
+// Run: node node_modules/vite-node/dist/cli.mjs qa/scripts/drill2-perf-fullsolve.mts
 import { rng } from '../../src/lib/cards';
 import { solveMultiPushFold } from '../../src/lib/pushfoldMulti';
 import { STUDY_SOLVE } from '../../src/lib/study';
