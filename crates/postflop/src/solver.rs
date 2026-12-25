@@ -12,7 +12,9 @@
 //! to nearest would freeze small entries, so early mistakes would never fade from the average (QA P4-2 R-1). The iterations run in f32 on a preallocated scratch buffer (`Pass`); the evaluation
 //! that reports EVs and exploitability runs in f64 on the stored average strategies.
 
-use crate::game::{combo_index, CardSums, Game, GameError, Hands, Node, Span, FLOP, FULL_BOARD};
+use std::ops::Range;
+
+use crate::game::{CardSums, Game, GameError, Hands, Node, Span, FLOP, FULL_BOARD};
 
 const ALPHA: f64 = 1.5;
 const GAMMA: f64 = 2.0;
@@ -116,10 +118,37 @@ impl<T: Cell> Store<T> {
 }
 
 impl<T: Cell> Store<T> {
-    /// Replaces the strategy sums of `node` (at `block`).
-    fn set_sums(&mut self, node: usize, block: std::ops::Range<usize>, values: &[f32]) {
+    /// Discounts the regrets of `node` (at `block`) and adds this iteration's: `values` of each action minus the node's
+    /// value `ev`. `values` is overwritten.
+    #[inline]
+    fn add_regrets(&mut self, node: usize, block: Range<usize>, values: &mut [f32], ev: &[f32], w: Weights) {
+        let nh = ev.len();
+        let (pos, neg) = (w.pos * self.scales[node][0], w.neg * self.scales[node][0]);
+        for (v, r) in values.chunks_exact_mut(nh).zip(self.regrets[block.clone()].chunks_exact(nh)) {
+            for ((v, &r), &o) in v.iter_mut().zip(r).zip(ev) {
+                let r = r.get();
+                *v += r * if r > 0.0 { pos } else { neg } - o;
+            }
+        }
+        self.scales[node][0] = T::store(values, &mut self.regrets[block]);
+    }
+
+    /// Writes to `reach` the reach `own` of the acting player split over its actions, and adds it to the strategy sums of
+    /// `node` (at `block`). `strategy` is overwritten.
+    #[inline]
+    fn add_strategy(&mut self, node: usize, block: Range<usize>, strategy: &mut [f32], own: &[f32], reach: &mut [f32], w: Weights) {
+        let nh = own.len();
+        for (r, s) in reach.chunks_exact_mut(nh).zip(strategy.chunks_exact(nh)) {
+            for ((r, s), &o) in r.iter_mut().zip(s).zip(own) {
+                *r = o * s;
+            }
+        }
+        let scale = self.scales[node][1];
+        for ((s, &r), &old) in strategy.iter_mut().zip(reach.iter()).zip(&self.strategy_sum[block.clone()]) {
+            *s = old.get() * scale + w.strat * r;
+        }
         self.noise = self.noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        self.scales[node][1] = T::store_unbiased(values, &mut self.strategy_sum[block], self.noise);
+        self.scales[node][1] = T::store_unbiased(strategy, &mut self.strategy_sum[block], self.noise);
     }
 }
 
@@ -264,30 +293,30 @@ impl Solver {
         let mine = &self.game.hands[t];
         let theirs = &self.game.hands[1 - t];
         let (ms, ts) = (&mine.strength[slot], &theirs.strength[slot]);
-        let (mo, to) = (&mine.order[slot], &theirs.order[slot]);
+        let (mo, to) = (&mine.sorted[slot], &theirs.sorted[slot]);
         let n = mine.cards.len();
         let (mut w, mut l) = (vec![0.0; n], vec![0.0; n]);
         // ascending: opponent hands strictly weaker
         let (mut sums, mut j) = (CardSums::default(), 0);
-        for &h in mo {
+        for &(a, b, h) in mo {
             let h = h as usize;
-            while j < to.len() && ts[to[j] as usize] < ms[h] {
-                let o = to[j] as usize;
-                sums.add(theirs.cards[o], opp[o]);
+            while j < to.len() && ts[to[j].2 as usize] < ms[h] {
+                let (a, b, o) = to[j];
+                sums.add((a, b), opp[o as usize]);
                 j += 1;
             }
-            w[h] = sums.compatible(mine.cards[h]);
+            w[h] = sums.compatible((a, b));
         }
         // descending: opponent hands strictly stronger
         let (mut sums, mut j) = (CardSums::default(), to.len());
-        for &h in mo.iter().rev() {
+        for &(a, b, h) in mo.iter().rev() {
             let h = h as usize;
-            while j > 0 && ts[to[j - 1] as usize] > ms[h] {
-                let o = to[j - 1] as usize;
-                sums.add(theirs.cards[o], opp[o]);
+            while j > 0 && ts[to[j - 1].2 as usize] > ms[h] {
+                let (a, b, o) = to[j - 1];
+                sums.add((a, b), opp[o as usize]);
                 j -= 1;
             }
-            l[h] = sums.compatible(mine.cards[h]);
+            l[h] = sums.compatible((a, b));
         }
         (w, l)
     }
@@ -452,29 +481,11 @@ impl<T: Cell> Pass<'_, T> {
                 self.cfr(e.child as usize, t, opp, v, rest);
                 out.iter_mut().zip(s).zip(v).for_each(|((o, &s), &mut v)| *o += s * v);
             }
-            let (scale, Weights { pos, neg, .. }) = (self.store.scales[node][0], self.w);
-            let (pos, neg) = (pos * scale, neg * scale);
-            for (v, r) in values.chunks_exact_mut(nh).zip(self.store.regrets[block.clone()].chunks_exact(nh)) {
-                for ((v, &r), &o) in v.iter_mut().zip(r).zip(out.iter()) {
-                    let r = r.get();
-                    *v += r * if r > 0.0 { pos } else { neg } - o;
-                }
-            }
-            self.store.scales[node][0] = T::store(values, &mut self.store.regrets[block]);
+            self.store.add_regrets(node, block, values, out, self.w);
         } else {
-            // the opponent's reach here is the acting player's own reach: add its current strategy to the average
-            let scale = self.store.scales[node][1];
-            let w = self.w.strat;
+            // the opponent's reach here is the acting player's own reach
             let (reach, rest) = rest.split_at_mut(na * nh);
-            for (r, s) in reach.chunks_exact_mut(nh).zip(strategy.chunks_exact(nh)) {
-                for ((r, s), &o) in r.iter_mut().zip(s).zip(opp) {
-                    *r = o * s;
-                }
-            }
-            for ((s, &r), &old) in strategy.iter_mut().zip(reach.iter()).zip(&self.store.strategy_sum[block.clone()]) {
-                *s = old.get() * scale + w * r;
-            }
-            self.store.set_sums(node, block, strategy);
+            self.store.add_strategy(node, block, strategy, opp, reach, self.w);
             let (v, rest) = rest.split_at_mut(nt);
             out.fill(0.0);
             for (e, r) in edges.iter().zip(reach.chunks_exact(nh)) {
@@ -532,16 +543,7 @@ impl<T: Cell> Pass<'_, T> {
                 rv.strategy.resize(na * nh, 0.0);
                 rv.total.resize(nh, 0.0);
                 current_strategy(&self.store.regrets[block.clone()], &mut rv.strategy, &mut rv.total);
-                for (r, s) in below.chunks_exact_mut(nh).zip(rv.strategy.chunks_exact(nh)) {
-                    for ((r, s), &o) in r.iter_mut().zip(s).zip(own) {
-                        *r = o * s;
-                    }
-                }
-                let (scale, w) = (self.store.scales[node as usize][1], self.w.strat);
-                for ((s, &r), &old) in rv.strategy.iter_mut().zip(below.iter()).zip(&self.store.strategy_sum[block.clone()]) {
-                    *s = old.get() * scale + w * r;
-                }
-                self.store.set_sums(node as usize, block, &rv.strategy);
+                self.store.add_strategy(node as usize, block, &mut rv.strategy, own, below, self.w);
                 for (a, (e, r)) in edges.iter().zip(below.chunks_exact(nh)).enumerate() {
                     if r.iter().any(|&r| r > 0.0) {
                         step.reached |= 1 << a;
@@ -575,15 +577,7 @@ impl<T: Cell> Pass<'_, T> {
                 for (v, s) in values.chunks_exact(nt).zip(rv.strategy.chunks_exact(nt)) {
                     sum.iter_mut().zip(s).zip(v).for_each(|((o, &s), &v)| *o += s * v);
                 }
-                let (scale, Weights { pos, neg, .. }) = (self.store.scales[node][0], self.w);
-                let (pos, neg) = (pos * scale, neg * scale);
-                for (v, r) in values.chunks_exact_mut(nt).zip(self.store.regrets[block.clone()].chunks_exact(nt)) {
-                    for ((v, &r), &o) in v.iter_mut().zip(r).zip(sum.iter()) {
-                        let r = r.get();
-                        *v += r * if r > 0.0 { pos } else { neg } - o;
-                    }
-                }
-                self.store.scales[node][0] = T::store(values, &mut self.store.regrets[block]);
+                self.store.add_regrets(node, block, values, sum, self.w);
             } else {
                 for (a, v) in values.chunks_exact(nt).enumerate() {
                     if reached >> a & 1 == 1 {
@@ -663,26 +657,28 @@ fn compatible(g: &Game, t: usize, opp: &[f32], u: f32, out: &mut [f32]) {
 pub(crate) fn showdown(g: &Game, t: usize, opp: &[f32], slot: usize, tie: f32, win: f32, out: &mut [f32]) {
     let (mine, theirs): (&Hands, &Hands) = (&g.hands[t], &g.hands[1 - t]);
     let (ms, ts) = (&mine.strength[slot][..], &theirs.strength[slot][..]);
-    let (mo, to) = (&mine.order[slot][..], &theirs.order[slot][..]);
+    let (mo, to) = (&mine.sorted[slot][..], &theirs.sorted[slot][..]);
     let mut sums = Sums { card: [0.0; 64], all: 0.0 };
-    for &o in to {
-        sums.add(theirs.cards[o as usize], opp[o as usize]);
+    for &(a, b, o) in to {
+        sums.add((a, b), opp[o as usize]);
     }
     sums.card.iter_mut().for_each(|c| *c *= tie - win);
     sums.all *= tie - win;
     let (mut reached, mut passed) = (0, 0);
-    for &h in mo {
-        let s = ms[h as usize];
-        while reached < to.len() && ts[to[reached] as usize] <= s {
-            sums.add(theirs.cards[to[reached] as usize], win * opp[to[reached] as usize]);
+    for &(a, b, h) in mo {
+        let h = h as usize;
+        while reached < to.len() && ts[to[reached].2 as usize] <= ms[h] {
+            let (a, b, o) = to[reached];
+            sums.add((a, b), win * opp[o as usize]);
             reached += 1;
         }
-        while passed < reached && ts[to[passed] as usize] < s {
-            sums.add(theirs.cards[to[passed] as usize], win * opp[to[passed] as usize]);
+        while passed < reached && ts[to[passed].2 as usize] < ms[h] {
+            let (a, b, o) = to[passed];
+            sums.add((a, b), win * opp[o as usize]);
             passed += 1;
         }
-        let same = g.same[t][h as usize].map_or(0.0, |j| opp[j]);
-        out[h as usize] += sums.compatible(mine.cards[h as usize]) + tie * same;
+        let same = g.same[t][h].map_or(0.0, |j| opp[j]);
+        out[h] += sums.compatible((a, b)) + tie * same;
     }
 }
 
@@ -857,8 +853,8 @@ fn terminal(g: &Game, node: usize, t: usize, opp: &[f32], out: &mut [f32]) {
                     }
                 }
             } else {
-                for c in (0..52).filter(|&c| c != slot as usize && !g.cfg.board.contains(&(c as u8))) {
-                    showdown(g, t, opp, combo_index(slot as u8, c as u8), 0.0, win / 44.0, out);
+                for s in g.slots(slot as usize) {
+                    showdown(g, t, opp, s, 0.0, win / 44.0, out);
                 }
             }
         }

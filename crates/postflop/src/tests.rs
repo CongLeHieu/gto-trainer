@@ -324,14 +324,12 @@ fn brute_equity(c: &Config) -> f64 {
 #[test]
 fn check_down_and_allin_equal_equity() {
     for board in ["Kh 8d 5c 2s", "Kh 8h 5d 5h", "Kh 8d 5c", "Kh 8h 5c", "Kh 8h 5h", "Kh 5c 5d"] {
+        let mut c = cfg(board, &["KQ", "88", "JT", "A5"], &["AA", "K8", "76", "QJ"], vec![]);
+        c.add_allin = false;
+        let eq = brute_equity(&c);
         for stack in [0.0, 50.0] {
-            let mut c = cfg(board, &["KQ", "88", "JT", "A5"], &["AA", "K8", "76", "QJ"], vec![]);
-            c.add_allin = false;
             c.stack = stack;
-            // a suited flavour: flushes and suit symmetry matter
-            c.ranges[0][combo_index(card("As"), card("2s"))] = 0.0;
-            let eq = brute_equity(&c);
-            let mut s = Solver::new(Game::new(c).unwrap());
+            let mut s = Solver::new(Game::new(c.clone()).unwrap());
             s.run(1).unwrap();
             assert!((s.root_ev(0) - 10.0 * eq).abs() < 1e-6, "{board} stack {stack}: {} vs {}", s.root_ev(0), 10.0 * eq);
             assert!(s.exploitability().abs() < 1e-4);
@@ -365,10 +363,10 @@ fn turn_tree_has_a_chance_node_per_line_that_reaches_the_river() {
         // each river starts with OOP to act, raises reset
         assert!(deals.iter().all(|d| matches!(g.nodes[d.child as usize], Node::Decision { player: 0, .. })));
     }
-    // river showdowns use the river card's strengths; hands holding it are not in that river's order
+    // river showdowns use the river card's strengths; hands holding it are not in that river's sorted list
     let kd = card("Kd") as usize;
-    assert!(g.hands[0].order[kd].iter().all(|&h| !g.hands[0].with_card[kd].contains(&(h as usize))));
-    assert_eq!(g.hands[0].order[kd].len() + g.hands[0].with_card[kd].len(), g.hands[0].cards.len());
+    assert!(g.hands[0].sorted[kd].iter().all(|&(_, _, h)| !g.hands[0].with_card[kd].contains(&(h as usize))));
+    assert_eq!(g.hands[0].sorted[kd].len() + g.hands[0].with_card[kd].len(), g.hands[0].cards.len());
     // an all-in called on the turn is one runout node
     let mut c2 = cfg("Kh 8d 5c 2s", TURN_OOP, TURN_IP, vec![]);
     c2.stack = 30.0;

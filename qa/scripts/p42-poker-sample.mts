@@ -1,6 +1,6 @@
 // Lab flop sample (arg 1: raise size %, default the preset's): convergence, equity vs own enumeration, flop / turn strategies.
 import { P, engine, R, parseCards, evaluate, freq, mix, cats } from './p42-poker-common.mts';
-import { PRESETS } from '../../src/components/PostflopLab';
+import { PRESETS } from '../../src/lib/postflop/spot';
 import { actionLabel, potLabel } from '../../src/lib/postflop/labels';
 const p = PRESETS.flop; const raise = Number(process.argv[2] ?? p.raises) / 100; const sz = (x: string) => [Number(x) / 100];
 const board = parseCards(p.board); const pot = +p.pot, stack = +p.stack;

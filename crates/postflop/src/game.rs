@@ -151,9 +151,7 @@ pub struct Hands {
     /// those values before summing, its strategy sum stays 0 (exported as uniform), and the UI's reach removes it. A
     /// per-hand view must filter such hands out too.
     pub strength: Vec<Vec<u16>>,
-    /// `order[slot]`: indices of the hands that exist on that board, by ascending strength.
-    pub order: Vec<Vec<u16>>,
-    /// `order` with the cards: (card, card, hand).
+    /// `sorted[slot]`: the hands that exist on that board by ascending strength, as (card, card, hand index).
     pub sorted: Vec<Vec<(u8, u8, u16)>>,
     /// `with_card[c]`: indices of the hands holding card c.
     pub with_card: Vec<Vec<usize>>,
@@ -247,6 +245,11 @@ impl Config {
         Ok(())
     }
 
+    /// Caps on the nodes and on the strategy entries (a flop game stores its entries in i16, see `solver::Buffers`).
+    fn limits(&self) -> (usize, usize) {
+        if self.first_street() == FLOP { (MAX_FLOP_NODES, MAX_FLOP_BUFFER_LEN) } else { (MAX_NODES, MAX_BUFFER_LEN) }
+    }
+
     pub fn first_street(&self) -> usize {
         self.board.len() - 3
     }
@@ -275,7 +278,7 @@ struct Dealt {
 impl Game {
     pub fn new(cfg: Config) -> Result<Game, GameError> {
         cfg.validate()?;
-        let mut hands = [list_hands(&cfg, 0), list_hands(&cfg, 1)];
+        let hands = [list_hands(&cfg, 0), list_hands(&cfg, 1)];
         if hands[0].cards.is_empty() || hands[1].cards.is_empty() {
             return Err(GameError::Ranges);
         }
@@ -294,9 +297,8 @@ impl Game {
             perm_from: [vec![Vec::new(); 24], vec![Vec::new(); 24]],
             runout: [Vec::new(), Vec::new()],
             runouts: 1.0,
-            hands: [Hands::default(), Hands::default()],
+            hands,
         };
-        std::mem::swap(&mut g.hands, &mut hands);
         let w0 = &g.hands[0].weight;
         g.compatible_pairs = g.compat_totals(0, &g.hands[1].weight).iter().zip(w0).map(|(t, w)| t * w).sum();
         if g.compatible_pairs <= 0.0 {
@@ -360,7 +362,7 @@ impl Game {
     }
 
     fn push(&mut self, n: Node) -> Result<u32, GameError> {
-        if self.nodes.len() >= if self.cfg.first_street() == FLOP { MAX_FLOP_NODES } else { MAX_NODES } {
+        if self.nodes.len() >= self.cfg.limits().0 {
             return Err(GameError::TreeTooLarge);
         }
         self.nodes.push(n);
@@ -415,7 +417,7 @@ impl Game {
         self.river_nodes[id as usize] = dealt.street == RIVER;
         self.edges.extend(actions.iter().map(|&action| Edge { action, child: 0 }));
         self.buffer_len += actions.len() * self.hands[player].cards.len();
-        if self.buffer_len > if self.cfg.first_street() == FLOP { MAX_FLOP_BUFFER_LEN } else { MAX_BUFFER_LEN } {
+        if self.buffer_len > self.cfg.limits().1 {
             return Err(GameError::TreeTooLarge);
         }
         for (i, a) in actions.iter().enumerate() {
@@ -511,7 +513,7 @@ impl Game {
         found
     }
 
-    /// Fills `Hands::strength` and `Hands::order` for every slot.
+    /// Fills `Hands::strength` and `Hands::sorted` for every slot.
     fn rank_hands(&mut self) {
         let slots = self.slots(FULL_BOARD);
         let n_slots = slots.last().map_or(0, |s| s + 1);
@@ -522,7 +524,6 @@ impl Game {
         }
         for h in &mut self.hands {
             h.strength = vec![Vec::new(); n_slots];
-            h.order = vec![Vec::new(); n_slots];
             h.sorted = vec![Vec::new(); n_slots];
         }
         let mut seven = [0u8; 7];
@@ -561,18 +562,17 @@ impl Game {
                 o.sort_by_key(|&i| s[i as usize]);
                 h.sorted[slot] = o.iter().map(|&i| { let (a, b) = h.cards[i as usize]; (a, b, i) }).collect();
                 h.strength[slot] = s;
-                h.order[slot] = o;
             }
             for t in 0..2 {
                 let (m, o) = (&self.hands[t], &self.hands[1 - t]);
-                let (ms, os, mo, oo) = (&m.strength[slot], &o.strength[slot], &m.order[slot], &o.order[slot]);
+                let (ms, os, mo, oo) = (&m.strength[slot], &o.strength[slot], &m.sorted[slot], &o.sorted[slot]);
                 let (mut steps, mut i, mut j) = (Vec::new(), 0, 0);
                 while i < mo.len() {
-                    let s = ms[mo[i] as usize];
-                    while j < oo.len() && os[oo[j] as usize] < s { j += 1; }
+                    let s = ms[mo[i].2 as usize];
+                    while j < oo.len() && os[oo[j].2 as usize] < s { j += 1; }
                     let below = j;
-                    while j < oo.len() && os[oo[j] as usize] == s { j += 1; }
-                    while i < mo.len() && ms[mo[i] as usize] == s { i += 1; }
+                    while j < oo.len() && os[oo[j].2 as usize] == s { j += 1; }
+                    while i < mo.len() && ms[mo[i].2 as usize] == s { i += 1; }
                     steps.push([below as u16, j as u16, i as u16]);
                 }
                 self.merge[t][slot] = steps;

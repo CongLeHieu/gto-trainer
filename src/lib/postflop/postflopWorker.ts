@@ -5,7 +5,8 @@
 // The last solve stays alive (its strategies live in WASM memory) so the page can load one street at a time:
 // a turn tree holds 48 rivers and a flop tree over 2,000, far too many strategies to post at once.
 import wasmUrl from './solver.wasm?url';
-import { PostflopConfig, PostflopEngine, PostflopSolution, PostflopSolve, runSolve, StreetNodes } from './postflop';
+import { PostflopConfig, PostflopEngine, PostflopSolution, PostflopSolve, runSolve, StreetNodes, streetOf } from './postflop';
+import { SOLVE_LIMITS } from './spot';
 import type { WorkerReply } from '../workerClient';
 import { lazy } from '../lru';
 
@@ -47,7 +48,7 @@ function handle(req: PostflopRequest, onProgress: (done: number, total: number, 
     engine = eng;
     try {
       onProgress(0, req.maxIterations, solve.entries());
-      runSolve(solve, { ...req, step: req.config.board.length === 3 ? 10 : 25, onSlice: (done) => onProgress(done, req.maxIterations) });
+      runSolve(solve, { ...req, step: SOLVE_LIMITS[streetOf(req.config.board)].step, onSlice: (done) => onProgress(done, req.maxIterations) });
       const sol = solve.result();
       current = { token: req.token, solve };
       return { ...sol, ms: performance.now() - t0, board: req.config.board, pot: req.config.pot, stack: req.config.stack, token: req.token };

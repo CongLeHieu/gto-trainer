@@ -8,7 +8,7 @@ import {
   actionFrequencies, classesToCombos, PostflopConfig, PostflopEngine, PostflopSolution, PostflopSolve, runSolve, solvePostflop, streetStart, withStreet,
 } from '../src/lib/postflop/postflop';
 import { actionLabel, endNote, fmtExploitability, potLabel } from '../src/lib/postflop/labels';
-import { PRESETS } from '../src/components/PostflopLab';
+import { PRESETS } from '../src/lib/postflop/spot';
 
 const engine = new PostflopEngine(new WebAssembly.Module(readFileSync(new URL('../src/lib/postflop/solver.wasm', import.meta.url))));
 const classes = (labels: string[]) => { const r = new Array(169).fill(0); for (const l of labels) r[HAND_BY_LABEL.get(l)!.index] = 1; return r; };

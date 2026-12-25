@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { evaluate } from '../src/lib/evaluator';
 import { makeCard, parseCards, suitOf } from '../src/lib/cards';
-import { HAND_BY_LABEL, parseRange } from '../src/lib/hands';
+import { HAND_BY_LABEL } from '../src/lib/hands';
 import {
   cardsAlong, classesToCombos, comboIndex, PostflopConfig, PostflopEngine, PostflopNode, PostflopSolution, reachAlong, runSolve, solvePostflop, streetStart, withStreet,
 } from '../src/lib/postflop/postflop';
 import { endNote } from '../src/lib/postflop/labels';
-import { PRESETS } from '../src/components/PostflopLab';
+import { PRESETS, spotConfig } from '../src/lib/postflop/spot';
 
 const engine = new PostflopEngine(new WebAssembly.Module(readFileSync(new URL('../src/lib/postflop/solver.wasm', import.meta.url))));
 
@@ -159,15 +159,7 @@ describe('postflop flop + turn + river', () => {
   });
 
   it("the lab's flop sample fits under the size cap", () => {
-    const p = PRESETS.flop;
-    const sizes = (x: string) => x.split(/[,\s]+/).filter(Boolean).map((v) => Number(v) / 100);
-    const raiseSizes: [number[], number[]] = [sizes(p.raises), sizes(p.raises)];
-    const s = engine.create({
-      pot: Number(p.pot), stack: Number(p.stack), board: parseCards(p.board), allinThreshold: 0.1, addAllin: p.addAllin, donk: p.donk,
-      betSizes: [sizes(p.laterOopBets), sizes(p.laterIpBets)], raiseSizes, maxRaises: Number(p.laterMaxRaises),
-      streets: { flop: { betSizes: [sizes(p.oopBets), sizes(p.ipBets)], raiseSizes, maxRaises: Number(p.maxRaises) } },
-      ranges: [classesToCombos(parseRange(p.oop)), classesToCombos(parseRange(p.ip))],
-    });
+    const s = engine.create(spotConfig(PRESETS.flop));
     expect(s.entries()).toBeGreaterThan(10e6);
     expect(s.entries()).toBeLessThan(100e6);
     s.dispose();

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { decodeOpener } from '../../src/lib/preflopGrid.ts';
 import { PREFLOP_GRID_ID } from '../../src/lib/preflopGridId.ts';
 import { HAND_CLASSES, parseRange } from '../../src/lib/hands';
-import { PRESETS } from '../../src/components/PostflopLab';
+import { PRESETS } from '../../src/lib/postflop/spot';
 const n = (h: any) => h.combos.length; const tot = (f: ArrayLike<number>) => HAND_CLASSES.reduce((t, h) => t + n(h) * f[h.index], 0);
 const oop = parseRange(PRESETS.flop.oop), ip = parseRange(PRESETS.flop.ip);
 console.log('preset BTN', tot(ip), (tot(ip) / 13.26).toFixed(1) + '%', 'BB flat', tot(oop), (tot(oop) / 13.26).toFixed(1) + '%');
