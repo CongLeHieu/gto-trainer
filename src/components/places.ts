@@ -10,7 +10,7 @@ export const SECTIONS = [
   { id: 'today', label: 'Hôm nay', views: [['plan', 'Kế hoạch luyện']] },
   { id: 'drill', label: 'Luyện tập', views: [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb']] },
   { id: 'play', label: 'Chơi', views: [['bot', 'Đấu bot'], ['mini', 'Giải tay đôi'], ['run', 'Chơi cả giải']] },
-  { id: 'lookup', label: 'Tra cứu', views: [['study', 'Lời giải'], ['nash', 'Nash'], ['ranges', 'Range'], ['equity', 'Equity'], ['icm', 'ICM']] },
+  { id: 'lookup', label: 'Tra cứu', views: [['study', 'Lời giải'], ['nash', 'Bảng push/fold'], ['ranges', 'Range'], ['equity', 'Equity'], ['icm', 'ICM']] },
   { id: 'hands', label: 'Soi hand', views: [['hands', 'Hand đã chơi']] },
 ] as const;
 export type Section = (typeof SECTIONS)[number];
@@ -49,16 +49,27 @@ function show(place: Place) {
   placeStore.set({ place });
 }
 
-/** Opens a view, from its top. */
-export function go(place: Place) {
-  if (place === placeStore.get().place) return;
-  history.pushState(withPlace(place), '');
+/** Opens a view, from its top. `replace`: in the history entry of the page's current view (the address already made a new one). */
+export function go(place: Place, replace = false) {
+  if (place === placeStore.get().place) { scrollTo(0, 0); return; }
+  history[replace ? 'replaceState' : 'pushState'](withPlace(place), '');
   show(place);
   scrollTo(0, 0);
 }
 
 if (inBrowser) {
   history.replaceState(withPlace(placeStore.get().place), '');
-  // An entry without a place is a hash change (sign-in or drill link): the view stays.
-  addEventListener('popstate', (e: PopStateEvent) => { const p = placeIn(e.state); if (p) show(p); });
+  addEventListener('popstate', (e: PopStateEvent) => {
+    const p = placeIn(e.state);
+    // An entry without a place is a hash change (sign-in or drill link): the view stays, and the entry is now its own.
+    if (p) show(p); else history.replaceState(withPlace(placeStore.get().place), '');
+    // Back to the entry of a used sign-in link: its token does not stay in the address bar.
+    if (location.hash.includes('access_token=')) history.replaceState(history.state, '', location.pathname + location.search);
+  });
+}
+
+/** The lowest visible line of the page: the top of the navigation bar on a phone, else the bottom of the window. */
+export function visibleBottom(): number {
+  const nav = document.querySelector('.main-nav');
+  return nav && getComputedStyle(nav).position === 'fixed' ? nav.getBoundingClientRect().top : innerHeight;
 }

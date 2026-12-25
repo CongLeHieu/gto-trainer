@@ -157,7 +157,7 @@ export function IcmTab() {
   useEffect(() => {
     if (formSettings.current === settings) return;
     formSettings.current = settings;
-    setForm(formFrom(settings));
+    setForm((f) => ({ ...formFrom(settings), buyIn: f.buyIn }));
   }, [settings]);
   useEffect(() => { saved = { settings, form }; }, [settings, form]);
 
@@ -261,7 +261,7 @@ export function IcmTab() {
   const prizeUnit = price ? 'tiền' : 'buy-in';
   const money = (buyIns: number) => (price ? (buyIns * price).toLocaleString('vi-VN', { maximumFractionDigits: buyIns * price < 1000 ? 2 : 0 }) : buyIns.toFixed(2));
   // Only when everyone left sits here: a deal by chips next to the ICM one.
-  const chop = shown && others === 0 && parsed.ok ? chipChop(parsed.stacks, payouts) : null;
+  const chop = others === 0 && parsed.ok ? chipChop(parsed.stacks, payouts) : null;
   const busted = paidOut(payouts, left, settings.fieldSize);
   // B-20: a satellite where everyone left has a seat: every action has the same $EV.
   // Only for a valid players left (QA FIX-2 T-2): an input error describes no state this message could apply to.
@@ -292,11 +292,11 @@ export function IcmTab() {
             <input className="num-input" type="number" min={2} step={1} value={form.playersLeft} aria-label="Số người còn lại"
               onChange={(e) => setForm((f) => ({ ...f, playersLeft: e.target.value }))} />
           </label>
-          <label className="small">Giá buy-in:{' '}
+          <label className="small">Giá buy-in (không gồm phí):{' '}
             <input className="num-input" type="number" min={0} value={form.buyIn} placeholder="vd. 10" aria-label="Giá buy-in, để xem $EV ra tiền"
               onChange={(e) => setForm((f) => ({ ...f, buyIn: e.target.value }))} />
           </label>
-          <button onClick={() => setForm(formFrom(settings))}>Lấy lại từ thiết lập giải</button>
+          <button onClick={() => setForm((f) => ({ ...formFrom(settings), buyIn: f.buyIn }))}>Lấy lại từ thiết lập giải</button>
         </div>
         {others > 0 && (
           <div className="row">
@@ -336,7 +336,7 @@ export function IcmTab() {
             <thead>
               <tr>
                 <th>Ghế (bạn)</th><th>Stack ({unitLabel})</th>{withBounty && <th>Bounty (× khởi điểm)</th>}
-                <th>% chip</th><th>$EV (<Term id="pool">% pool</Term>)</th><th>$EV ({prizeUnit})</th>{others === 0 && <th title="Mỗi người nhận hạng thấp nhất còn lại, phần còn lại chia theo chip">Chia theo chip ({prizeUnit})</th>}
+                <th>% chip</th><th>$EV (<Term id="pool">% pool</Term>)</th><th>$EV ({prizeUnit})</th>{chop && <th title="Mỗi người nhận hạng thấp nhất còn lại, phần còn lại chia theo chip">Chia theo chip ({prizeUnit})</th>}
                 {withBounty && <th title="Tiền mặt bạn nhận ngay khi loại người này">Loại được: tiền ngay ({prizeUnit})</th>}
                 {withBounty && progressive > 0 && <th title="Phần bounty cộng vào đầu bạn, chỉ nhận về sau">Cộng vào đầu bạn ({prizeUnit})</th>}
                 <th />
@@ -358,7 +358,7 @@ export function IcmTab() {
                     <td className="numc">{shown ? pct(shown.chipShare[i], others > 1000 ? 4 : 2) : ''}</td>
                     <td className="numc eqc">{shown ? pct(shown.equity[i], 3) : ''}</td>
                     <td className="numc">{shown ? money(shown.equity[i] * pool) : ''}</td>
-                    {others === 0 && <td className="numc">{chop ? money(chop[i] * pool) : ''}</td>}
+                    {chop && <td className="numc">{money(chop[i] * pool)}</td>}
                     {withBounty && <td className="numc">{bv ? money(bv.cash) : ''}</td>}
                     {withBounty && progressive > 0 && <td className="numc">{bv ? money(bv.toHead) : ''}</td>}
                     <td>{form.rows.length > MIN_SEATS && (
@@ -391,7 +391,9 @@ export function IcmTab() {
         </div>
         {chop && (
           <p className="muted small">
-            Chia theo chip: ai cũng nhận hạng thấp nhất còn lại, phần còn lại chia theo số chip. Cách này thường cho người nhiều chip hơn mức ICM, đôi khi hơn cả giải nhất, nên khi bàn deal hãy so với cột $EV.
+            Chia theo chip: ai cũng nhận hạng thấp nhất còn lại, phần còn lại chia theo số chip.{' '}
+            {chop.length === 2 ? 'Còn 2 người thì cách này và ICM cho cùng kết quả.' : 'Cách này thường cho người nhiều chip hơn mức ICM, đôi khi hơn cả giải nhất, nên khi bàn deal hãy so với cột $EV.'}
+            {withBounty && ' Chưa gồm bounty: bounty trên đầu mỗi người phải thoả thuận riêng.'}
           </p>
         )}
         {shown && busted.players > 0 && (
@@ -434,7 +436,7 @@ export function IcmTab() {
       <details className="panel">
         <summary>Giả định của mô hình</summary>
         <ul className="muted small">
-          <li>Malmuth–Harville: xác suất về nhất = stack / tổng chip; các hạng sau tính lần lượt theo cùng quy tắc. Không mô phỏng các ván sau (muốn tính thêm: chọn <Term id="fgs">FGS</Term> ở Lời giải push/fold hoặc Nash), không tính kỹ năng, vị trí hay blind. So với kết quả thực tế / FGS, mô hình này hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.</li>
+          <li>Malmuth–Harville: xác suất về nhất = stack / tổng chip; các hạng sau tính lần lượt theo cùng quy tắc. Không mô phỏng các ván sau (muốn tính thêm: chọn <Term id="fgs">FGS</Term> ở Lời giải push/fold hoặc Bảng push/fold), không tính kỹ năng, vị trí hay blind. So với kết quả thực tế / FGS, mô hình này hơi đánh giá cao stack ngắn và đánh giá thấp stack lớn.</li>
           <li>Người chơi ngoài bàn được mô tả bằng tối đa {MAX_FIELD_GROUPS} nhóm (số người × stack). “Phân bố thực tế” chia sân theo phân bố log-normal (hệ số biến thiên 0,8) thành {SHAPE_TEXT}, tổng chip bằng số người × stack TB. “Đều nhau” cho mọi người stack TB: stack ngắn bị đánh giá thấp.</li>
           <li>Tính đúng theo mô hình cho mọi cỡ giải, kể cả hàng chục nghìn người: không gộp ghế hay nhóm stack nào.</li>
           <li>Prize pool = số entry × buy-in (bỏ qua phí; giải re-entry tính mỗi lần mua vào){withBounty ? '; với PKO/KO chỉ tính phần không phải bounty' : ''}.

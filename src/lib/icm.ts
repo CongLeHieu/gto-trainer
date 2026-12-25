@@ -483,10 +483,13 @@ export function paidOut(payouts: number[], playersLeft: number, fieldSize: numbe
 /**
  * Chip chop of the players left (everyone at one table), as shares of the pool: each gets the lowest prize still to be
  * won, the rest is split by chips. A leader can get more than first prize; the ICM $EV never does.
+ * null when the prizes left are equal seats (satellite): there is nothing to split by chips.
  */
-export function chipChop(stacks: readonly number[], payouts: readonly number[]): number[] {
+export function chipChop(stacks: readonly number[], payouts: readonly number[]): number[] | null {
   const n = stacks.length;
   const prizes = stacks.map((_, i) => payouts[i] ?? 0);
+  const paid = prizes.filter((p) => p > 0);
+  if (paid.length !== 1 && paid.every((p) => Math.abs(p - paid[0]) < 1e-9)) return null;
   const floor = Math.min(...prizes);
   const rest = prizes.reduce((a, b) => a + b, 0) - n * floor;
   const chips = stacks.reduce((a, b) => a + b, 0);

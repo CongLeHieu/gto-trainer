@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { AuthBox, useUser } from './components/Auth';
 import { TournamentSettingsButton, TournamentSettingsProvider } from './components/TournamentSettings';
@@ -45,11 +45,19 @@ export default function App() {
   const { place } = placeStore.use();
   const user = useUser();
   const intro = INTRO_OF[place];
+  const navigated = useRef(false);
   useBeginnerSync(user);
   // A drill link opened in this tab (T-9) is a push/fold drill.
-  useEffect(() => onSharedDrill(() => go('pushfold')), []);
+  useEffect(() => onSharedDrill(() => go('pushfold', true)), []);
   // "Xem lời giải" of a drill hand (B-45b).
   useEffect(() => onStudySpot(() => go('study')), []);
+  useEffect(() => {
+    const label = sectionOf(place).views.find(([v]) => v === place)![1];
+    document.title = place === 'plan' ? 'Nước Chuẩn · Luyện poker giải đấu' : `${label} · Nước Chuẩn`;
+    // The control that had the focus is gone (a button of the last view, or Back): the keyboard goes on in the new view.
+    if (document.activeElement === document.body && navigated.current) document.getElementById('main')?.focus({ preventScroll: true });
+    navigated.current = true;
+  }, [place]);
   return (
     <ErrorBoundary>
       <TournamentSettingsProvider user={user}>

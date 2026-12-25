@@ -41,13 +41,13 @@ header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-fam
 .main-nav { display: flex; gap: 4px; flex: none; }
 .main-nav button { position: relative; display: inline-flex; align-items: center; gap: 6px; background: none; border-color: transparent; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .main-nav button:hover:not(.active), .section-nav button:hover:not(.active) { color: var(--text); border-color: transparent; }
-.main-nav button.active { background: none; border-color: transparent; color: var(--brand); box-shadow: none; }
+.main-nav button.active, .main-nav button.active:hover { background: none; border-color: transparent; color: var(--brand); box-shadow: none; }
 .main-nav button.active::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 1px; height: 4px; background: var(--inlay-band) 0 0 / auto 4px repeat-x; }
 .main-nav svg { display: none; flex: none; }
 .hdr-chip, .hdr-auth { flex: none; white-space: nowrap; }
 .section-nav { display: flex; gap: 4px; margin: -12px 0 16px; border-bottom: 1px solid var(--border); }
 .section-nav button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; margin-bottom: -1px; padding: 8px 12px; color: var(--muted); white-space: nowrap; }
-.section-nav button.active { background: none; color: var(--brand); border-bottom-color: #A8442B; box-shadow: none; }
+.section-nav button.active, .section-nav button.active:hover { background: none; color: var(--brand); border-bottom-color: #A8442B; box-shadow: none; }
 .hdr-tools { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 /* margin-left (not justify-content: flex-end): an overflow goes to the end, never over the nav (FIX-1 R-1) */
 .hdr-tools > :first-child { margin-left: auto; }
@@ -69,19 +69,20 @@ header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-fam
 .hdr-popover p { white-space: normal; margin: 0 0 8px; }
 .hdr-popover .row + p { margin: 8px 0 0; }
 .hdr-short { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 900px) {
+  /* Height of the bottom bar, for what sticks above it */
+  :root { --bar: calc(57px + env(safe-area-inset-bottom)); }
   header { padding: 8px 0; margin-bottom: 20px; }
-  html { scroll-padding-bottom: 72px; }
-  .app { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  html { scroll-padding-bottom: calc(var(--bar) + 12px); }
+  .app { padding-bottom: calc(var(--bar) + 24px); }
   .main-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; gap: 0; background: var(--panel); border-top: 1px solid var(--border); padding: 0 4px env(safe-area-inset-bottom); }
   .main-nav button { flex: 1 1 0; min-width: 0; min-height: 56px; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 0; font-size: var(--fs-xs); }
   .main-nav svg { display: block; }
   .main-nav button.active::after { top: 0; bottom: auto; left: 20%; right: 20%; }
-  .section-nav { margin-top: -8px; }
-  .section-nav button { flex: 1 1 auto; padding: 8px 4px; font-size: var(--fs-sm); }
+  .section-nav { margin-top: -8px; overflow-x: auto; scrollbar-width: none; }
+  .section-nav button { flex: 1 0 auto; margin-bottom: 0; padding: 8px 4px; font-size: var(--fs-sm); }
 }
-/* The on-screen keyboard is open: the bar would sit on top of it, over the form */
-@media (max-width: 760px) and (pointer: coarse) { body:has(textarea:focus, input:not([type=range], [type=checkbox], [type=radio], [type=file]):focus) .main-nav { display: none; } }
+@media (max-width: 360px) { .brand-logo { display: none; } .hdr-tools, .hdr-tools:has(.hdr-user) { gap: 4px; min-width: 0; } .hdr-user { max-width: 9em; } header { gap: 4px; } header h1.brand { font-size: var(--fs-md); } .hdr-tools :is(.settings-btn, .hdr-auth > button) { padding-inline: 6px; } }
 @media (max-width: 560px) { .hdr-long { display: none; } .hdr-short { display: inline; } }
 /* QA B-66a R-3: the failed session restore (Lỗi tải phiên. Thử lại · Tải lại trang) wraps on a phone */
 @media (max-width: 560px) { header h1, header h1.brand { font-size: var(--fs-lg); gap: 6px; } .brand-logo { width: 22px; height: 22px; } .hdr-user { max-width: 11em; } .hdr-load-error { flex: none; max-width: 10.5em; white-space: normal; } }
@@ -101,6 +102,7 @@ input, textarea { background: var(--bg); color: var(--text); border: 1px solid v
 textarea { width: 100%; font-family: ui-monospace, monospace; font-size: var(--fs-sm); }
 input[type=range] { flex: 1; min-width: 120px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.row > label { min-width: 0; max-width: 100%; }
 .grow { flex: 1; min-width: 0; }
 .lbl { width: 48px; color: var(--muted); }
 .eq { width: 72px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -152,7 +154,7 @@ table { border-collapse: collapse; margin-top: 8px; } td, th { padding: 3px 12px
 
 /* Tournament settings drawer */
 .settings-btn { font-size: var(--fs-sm); }
-select { background: var(--bg); color: var(--text); border: 1px solid var(--border-input); border-radius: var(--r-control); padding: 6px 8px; font: inherit; }
+select { max-width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border-input); border-radius: var(--r-control); padding: 6px 8px; font: inherit; }
 .drawer-backdrop { position: fixed; inset: 0; background: #0009; z-index: 50; display: flex; justify-content: flex-end; }
 .drawer { width: min(440px, 100%); height: 100%; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); padding: 16px 20px 24px; scroll-padding-bottom: 96px; }
 .field-group { border: 0; border-top: 1px solid var(--border); margin: var(--sp-4) 0 0; padding: var(--sp-2) 0 0; min-width: 0; }
@@ -177,6 +179,7 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .bf-matrix th, .bf-matrix td { padding: 6px 8px; border: 1px solid var(--border); min-width: 48px; }
 .bf-matrix th { color: var(--muted); font-weight: 500; }
 .panel + .panel { margin-top: 16px; }
+.two-col > .panel + .panel { margin-top: 0; }
 .panel > :is(h2, h3, p):first-child { margin-top: 0; }
 .panel > :last-child { margin-bottom: 0; }
 :where(fieldset) { border: 1px solid var(--border); border-radius: var(--r-control); }
@@ -246,9 +249,6 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
 .dr-why { padding-left: 18px; margin: 6px 0; }
 .dr-why li { margin: 3px 0; }
 .drill .panel + .panel, .drill > div > .panel + .panel { margin-top: 16px; }
-.panel > :is(h2, h3, p):first-child { margin-top: 0; }
-.panel > :last-child { margin-bottom: 0; }
-:where(fieldset) { border: 1px solid var(--border); border-radius: var(--r-control); }
 .dr-history th[colspan] { padding-top: 10px; }
 .dr-level-banner, .dr-replay-banner, .tp-bar { border-left: 3px solid var(--accent); padding: 4px 10px; margin: 8px 0; background: var(--cell); }
 /* Plan step (T-8): the count and the way back stay on screen in the one-column layout */

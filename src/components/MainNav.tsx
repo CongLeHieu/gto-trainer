@@ -12,11 +12,12 @@ const ICONS: Record<SectionId, ReactNode> = {
 };
 
 export function MainNav() {
-  const current = sectionOf(placeStore.use().place);
+  const { place } = placeStore.use();
+  const current = sectionOf(place);
   return (
     <nav className="main-nav" aria-label="Mục chính">
       {SECTIONS.map((s) => (
-        <button key={s.id} className={s === current ? 'active' : ''} aria-current={s === current ? 'page' : undefined} onClick={() => { if (s !== current) go(entryOf(s)); }}>
+        <button key={s.id} className={s === current ? 'active' : ''} aria-current={s === current ? 'page' : undefined} onClick={() => go(s === current ? place : entryOf(s))}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">{ICONS[s.id]}</svg>
           {s.label}
         </button>

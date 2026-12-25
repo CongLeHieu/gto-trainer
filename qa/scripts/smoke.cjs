@@ -14,7 +14,7 @@ const rec = (name, pass, detail = '') => {
 const PLACES = {
   Plan: ['Hôm nay'], Trainer: ['Luyện tập', 'Push/fold ≤ 20bb'], Preflop: ['Luyện tập', 'Preflop 15–60bb'],
   Bot: ['Chơi', 'Đấu bot'], Mini: ['Chơi', 'Giải tay đôi'], Run: ['Chơi', 'Chơi cả giải'],
-  Study: ['Tra cứu', 'Lời giải'], 'Push/Fold': ['Tra cứu', 'Nash'], Ranges: ['Tra cứu', 'Range'], Equity: ['Tra cứu', 'Equity'], ICM: ['Tra cứu', 'ICM'], Hands: ['Soi hand'],
+  Study: ['Tra cứu', 'Lời giải'], 'Push/Fold': ['Tra cứu', 'Bảng push/fold'], Ranges: ['Tra cứu', 'Range'], Equity: ['Tra cứu', 'Equity'], ICM: ['Tra cứu', 'ICM'], Hands: ['Soi hand'],
 };
 async function tab(page, name) {
   const [section, view] = PLACES[name];
@@ -61,7 +61,7 @@ async function tab(page, name) {
     await p.waitForSelector('nav button');
     const ms = [];
     await p.locator('.main-nav button', { hasText: 'Tra cứu' }).click();
-    for (const name of ['Range', 'Nash', 'ICM', 'Equity', 'Soi hand']) {
+    for (const name of ['Range', 'Bảng push/fold', 'ICM', 'Equity', 'Soi hand']) {
       ms.push(await p.evaluate((n) => new Promise((res) => {
         const t0 = performance.now();
         const main = document.querySelector('main');
@@ -132,6 +132,16 @@ async function tab(page, name) {
     await tab(page, 'Hands');
     await page.locator('.main-nav button', { hasText: 'Tra cứu' }).click();
     rec('nav: a section opens on the view used last', (await at()) === 'Lời giải');
+    for (const width of [320, 768, 901]) {
+      const wp = await browser.newPage({ viewport: { width, height: 800 } });
+      await wp.goto(BASE);
+      const over = [];
+      for (const v of ['Study', 'ICM', 'Hands']) { await tab(wp, v); await wp.waitForTimeout(150); over.push(await wp.evaluate(() => document.documentElement.scrollWidth)); }
+      await toolsClear(wp); // signed in: the widest header
+      over.push(await wp.evaluate(() => document.documentElement.scrollWidth));
+      rec(`nav: no sideways scroll at ${width}px`, over.every((w) => w <= width), over.join());
+      await wp.close();
+    }
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const mp = await ctx.newPage();
     await mp.goto(BASE);

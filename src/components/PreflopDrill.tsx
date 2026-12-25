@@ -17,6 +17,7 @@ import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore,
 import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
+import { visibleBottom } from './places';
 import { leaveStep } from './trainerView';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
@@ -329,7 +330,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
     handled.add(s);
     if (mayTakeFocus(document.activeElement)) el.focus({ preventScroll: true });
     const { top, bottom } = el.getBoundingClientRect();
-    if (top < 0 || (bottom > window.innerHeight && (s.modes.timebank || window.matchMedia('(max-width: 860px)').matches))) el.scrollIntoView({ block: 'nearest' });
+    if (top < 0 || (bottom > visibleBottom() && (s.modes.timebank || window.matchMedia('(max-width: 860px)').matches))) el.scrollIntoView({ block: 'nearest' });
   }, [s]);
   useEffect(() => { if (ans && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [ans]);
   // The verdict on screen (QA B-45b D-2): on a phone it starts below the fold.

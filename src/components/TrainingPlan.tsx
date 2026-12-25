@@ -1,7 +1,7 @@
 // "Kế hoạch luyện" (T-8): the plan of the day, the biggest leaks, the hands under review and the weekly trend, over the
 // history of both drills. Lazy chunk (TrainerTab); state and loading in planRun.ts, maths in lib/leaks.ts and lib/dailyPlan.ts.
 import './trainingPlan.css';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { openGlossary } from './beginner';
 import { decisionLog } from './decisionLog';
 import { fmtBb } from './display';
@@ -12,6 +12,7 @@ import { go, Place } from './places';
 import { planBar } from './trainerView';
 import { useTournamentSettings } from './TournamentSettings';
 import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
+import { authLoadState } from '../lib/db';
 import { DRILL_STAGE_LABELS, DrillStage, DrillStats, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
 import { effectiveOf, situationText } from '../lib/drillReport';
 import {
@@ -37,8 +38,10 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
   const st = planStore.use();
   const log = decisionLog.use();
   const day = useToday();
-  useEffect(() => { closeBar(); load(uid); }, [uid]);
-  const mine = st.uid === uid;
+  // While a stored session is being restored the signed-out plan is not shown (it would be another player's).
+  const restoring = useSyncExternalStore(authLoadState.subscribe, authLoadState.get, authLoadState.get).startup === 'restoring';
+  useEffect(() => { closeBar(); if (!restoring) load(uid); }, [uid, restoring]);
+  const mine = st.uid === uid && !restoring;
   const loaded = mine ? st.loaded : null;
   useEffect(() => { if (loaded) ensurePlan(settings, day); }, [loaded, settings, day]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- trainRows reads the stores behind `loaded` and `log`
@@ -88,8 +91,8 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
 const STARTS: [Place, string, string][] = [
   ['pushfold', 'Luyện từng quyết định', 'App chia một tình huống, bạn chọn shove, call hoặc fold rồi biết ngay đúng hay sai.'],
   ['bot', 'Chơi trọn ván với bot', 'Đánh từ preflop tới river. Hết ván xem bài của bot và điểm từng quyết định.'],
-  ['study', 'Tra lời giải', 'Xem tay nào nên shove, call hay fold ở từng vị trí và stack.'],
-  ['hands', 'Soi hand đã chơi', 'Dán lịch sử hand từ PokerStars hoặc GGPoker để tìm chỗ mất EV.'],
+  ['study', 'Tra lời giải', 'Xem tay nào nên raise, shove, call hay fold ở từng vị trí và stack.'],
+  ['hands', 'Soi hand đã chơi', 'Dán lịch sử hand từ PokerStars hoặc GGPoker để tìm chỗ mất EV ở preflop.'],
 ];
 
 /** Shown until the first drill hand: what the app does, in the player's words, each with its way in. */

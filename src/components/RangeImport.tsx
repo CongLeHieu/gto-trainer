@@ -303,7 +303,7 @@ export function RangeImport({ source }: { source: ImportSource }) {
         {local && <p className="muted small ri-stored">Chart đã tính trong trình duyệt (lưu trên máy này)</p>}
       </>
     );
-    if (!isShipped(setup) && !local) blocked = `Ante ${anteLabel(setup.ante)} chưa có chart tính sẵn: tính ở Tra cứu → Nash → Nash chart rồi quay lại.`;
+    if (!isShipped(setup) && !local) blocked = `Ante ${anteLabel(setup.ante)} chưa có chart tính sẵn: tính ở Tra cứu → Bảng push/fold → Nash chart rồi quay lại.`;
     start = () => importNash(settings, nash, local);
   }
 

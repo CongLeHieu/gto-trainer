@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const out = process.argv[2], BASE = process.argv[3] || 'http://localhost:4175/';
 const VIEWS = [['Hôm nay'], ['Luyện tập', 'Push/fold ≤ 20bb'], ['Luyện tập', 'Preflop 15–60bb'], ['Chơi', 'Đấu bot'], ['Chơi', 'Giải tay đôi'], ['Chơi', 'Chơi cả giải'],
-  ['Tra cứu', 'Lời giải'], ['Tra cứu', 'Nash'], ['Tra cứu', 'Range'], ['Tra cứu', 'Equity'], ['Tra cứu', 'ICM'], ['Soi hand']];
+  ['Tra cứu', 'Lời giải'], ['Tra cứu', 'Bảng push/fold'], ['Tra cứu', 'Range'], ['Tra cứu', 'Equity'], ['Tra cứu', 'ICM'], ['Soi hand']];
 (async () => {
   const b = await chromium.launch();
   await Promise.all([['d', { viewport: { width: 1280, height: 800 } }], ['m', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]].map(async ([n, o]) => {

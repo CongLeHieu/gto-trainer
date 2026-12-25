@@ -57,7 +57,7 @@ export function EquityTab() {
     equityWork.set({ busy: false });
   };
   // Any edit invalidates the shown result.
-  const invalidate = (patch: Partial<{ inputs: string[]; board: string }>) => { version++; equityWork.set({ ...patch, res: null }); };
+  const invalidate = (patch: Partial<{ inputs: string[]; board: string }>) => { version++; equityWork.set({ ...patch, res: null, err: '' }); };
   const editInputs = (next: string[]) => invalidate({ inputs: next });
   const setInput = (i: number, s: string) => editInputs(inputs.map((x, j) => (j === i ? s : x)));
   const remove = (i: number) => {
@@ -116,10 +116,14 @@ function RangePicker({ row, value, set }: { row: number; value: string; set: (s:
   /** What the running press does; null: the next hand decides. */
   const weight = useRef<0 | 1 | null>(null);
   useEffect(() => {
+    // A new press: the mouse goes down, a key goes down (Shift + arrows is one press until Shift is let go), or a click
+    // is over (also one without a press, from assistive technology; the grid has painted by then).
     const end = () => { weight.current = null; };
-    addEventListener('mouseup', end);
-    addEventListener('keyup', end);
-    return () => { removeEventListener('mouseup', end); removeEventListener('keyup', end); };
+    const key = (e: KeyboardEvent) => { if (!e.repeat && (e.key === 'Shift' || !e.shiftKey)) end(); };
+    addEventListener('mousedown', end, true);
+    addEventListener('keydown', key, true);
+    addEventListener('click', end);
+    return () => { removeEventListener('mousedown', end, true); removeEventListener('keydown', key, true); removeEventListener('click', end); };
   }, []);
   const paint = (h: number) => {
     const w = weight.current ??= latest.current[h] > 0 ? 0 : 1;
