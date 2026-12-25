@@ -28,6 +28,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 ## Conventions
 - Keep poker math pure and testable in `src/lib`; UI in `src/components`.
 - Any bug fix in `src/lib` gets a regression test in `tests/`.
+- Practice bots (phase 5, planned, `docs/BOTS.md`) play from our solver only: no Claude API or other LLM to play or grade. Exploitable bots are deliberate skews of the solver strategy, graded vs GTO and vs the best exploit.
 - Don't claim solver output is exact GTO: the models are simplified (push/fold, one caller, chipEV preflop, postflop realization) — label approximations honestly.
 
 ## Agents

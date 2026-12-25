@@ -7,7 +7,7 @@ Benchmarked against the features commercial study tools advertise: GTO Wizard tr
 |---|---|---|
 | **Spot drill** | One decision per hand in a chosen spot (e.g. 12bb BvB shove/fold, CO open vs BB at 25bb) | B-3 solver / preflop tables |
 | **Street drill** | Play one street of a postflop spot | Phase 4 postflop solver |
-| **Full hand vs bot** | Play the whole hand preflop → river vs solver-driven bot | Phase 4–5 |
+| **Full hand vs bot** | Play the whole hand preflop → river vs a solver-driven bot: GTO, or with a deliberate weakness to exploit (docs/BOTS.md) | Phase 4–5 |
 | **Tournament run** | Sequence of spots with rising blinds, changing stacks, bubble/FT, PKO bounties; results in $EV | B-2 ICM + B-3 |
 | **Speed / timebank** | Same spots with a 5–15 s timer; timeouts count as the worst action | any |
 | **Multi-table** | 2–4 drills at once to simulate online volume | any |
