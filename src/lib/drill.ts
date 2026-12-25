@@ -331,7 +331,7 @@ export const FT_MIN_LEFT = 3;
  * The players-left range of a stage (B-88), both ends included. Bubble: from the stone bubble (paid + 1, the stage
  * preset) up to ≈ 10% above the money, so the drill also shows near-bubble pressure (QA B-6 P-5). Mid: 2 × paid … 0.6 ×
  * field; ITM: 0.6 × paid … paid; both with more players than one table. Final table: FT_MIN_LEFT … the table. A
- * satellite always has more players than seats (equalSeats). Early, and any stage whose range is empty (small fields):
+ * satellite always has more players than seats (equalSeats). ITM of a small field: the paid places. Early, and any other stage whose range is empty (small fields):
  * the preset. (Satellite bubble scenario: drillSatellite.ts.)
  */
 export function playersLeftRange(s: TournamentSettings, stage: DrillStage): readonly [number, number] {
@@ -343,7 +343,10 @@ export function playersLeftRange(s: TournamentSettings, stage: DrillStage): read
   else if (stage === 'finalTable') [lo, hi] = [FT_MIN_LEFT, Math.min(t, preset)];
   lo = Math.max(lo, equalSeats(s) + 1);
   hi = Math.min(hi, s.fieldSize);
-  return lo <= hi ? [lo, hi] : [preset, preset];
+  if (lo <= hi) return [lo, hi];
+  // In the money of a small field is one table or less: at most the paid places, never the larger preset (realism review P-6).
+  const itm = stage === 'itm' && !equalSeats(s) ? Math.max(2, Math.min(preset, paid)) : preset;
+  return [itm, itm];
 }
 
 /** Fewest and most seats of the tables a stage deals (drillSeats is not monotone in the players left: 16 → 8, 17 → 6). */

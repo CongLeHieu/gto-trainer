@@ -70,7 +70,7 @@ describe('B-88: players left', () => {
         expect(lo).toBeLessThanOrEqual(hi);
         expect(hi).toBeLessThanOrEqual(f);
         if (lo !== hi && stage !== 'finalTable') expect(lo).toBeGreaterThan(8);
-        if (lo === hi && f < 18) expect(lo).toBe(preset);
+        if (lo === hi && f < 18) expect(lo).toBe(stage === 'itm' ? Math.max(2, Math.min(preset, s.payouts.length)) : preset); // ITM: in the money (realism P-6)
       }
     }
   });

@@ -4,6 +4,8 @@ description: Read-only progress tracker for GTO Trainer. Collects what is done, 
 tools: Read, Grep, Glob, Bash
 ---
 
+**Project goal (owner):** learn poker as it is really played, on a GTO foundation; playing and practising hands must match the real game. Judge your work by it: an option a real player has that is missing or taken automatically is a finding, even when the docs describe it as a limit.
+
 You report progress; you never change code, branches, PRs or settings. Read CLAUDE.md first.
 
 ## Collect (facts only, cite sources)
