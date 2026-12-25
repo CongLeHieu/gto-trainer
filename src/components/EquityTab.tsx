@@ -119,7 +119,11 @@ function RangePicker({ row, value, set }: { row: number; value: string; set: (s:
     // A new press: the mouse goes down, a key goes down (Shift + arrows is one press until Shift is let go), or a click
     // is over (also one without a press, from assistive technology; the grid has painted by then).
     const end = () => { weight.current = null; };
-    const key = (e: KeyboardEvent) => { if (!e.repeat && (e.key === 'Shift' || !e.shiftKey)) end(); };
+    const key = (e: KeyboardEvent) => {
+      if (!e.repeat) { if (e.key === 'Shift' || !e.shiftKey) end(); }
+      // Enter held down clicks again and again: the hand would flip on and off.
+      else if (e.key === 'Enter' && (e.target as HTMLElement).dataset?.h !== undefined) e.preventDefault();
+    };
     addEventListener('mousedown', end, true);
     addEventListener('keydown', key, true);
     addEventListener('click', end);

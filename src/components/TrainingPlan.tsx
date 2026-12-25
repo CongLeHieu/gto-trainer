@@ -33,6 +33,9 @@ function useToday(): number {
   return day;
 }
 
+/** A drill is being opened (its chunk may still load): a second press would find the plan left and end the first one's bar. */
+let starting = false;
+
 export function TrainingPlan({ uid = '' }: { uid?: string }) {
   const settings = useTournamentSettings();
   const st = planStore.use();
@@ -49,9 +52,11 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
   const leaks = useMemo(() => leakProfile(recent), [recent]);
   const review = useMemo(() => reviewCards(history), [history]);
   const [msg, setMsg] = useState('');
-  const run = (start: Promise<boolean>) => {
+  const run = (start: () => Promise<boolean>) => {
+    if (starting) return;
+    starting = true;
     setMsg('');
-    start.then((ok) => { if (!ok) setMsg(NOTHING); }, (e: Error) => setMsg(`Không mở được drill: ${e.message}`));
+    start().then((ok) => { if (!ok) setMsg(NOTHING); }, (e: Error) => setMsg(`Không mở được drill: ${e.message}`)).finally(() => { starting = false; });
   };
 
   if (mine && st.err) {
@@ -64,8 +69,8 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
     {n === 0 && <Starter />}
     <div className="two-col drill tp">
       <div>
-        <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(startStep(settings, s))} msg={msg} fresh={n === 0} />
-        <Leaks leaks={leaks} n={n} play={(g) => run(startLeak(settings, g))} />
+        <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(() => startStep(settings, s))} msg={msg} fresh={n === 0} />
+        <Leaks leaks={leaks} n={n} play={(g) => run(() => startLeak(settings, g))} />
       </div>
       <div>
         <Review cards={review.cards} learnt={review.learnt} day={day} />

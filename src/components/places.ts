@@ -2,6 +2,7 @@
 // bundle: no views are imported here. The place is kept in the history entry (never in the URL, whose hash belongs to the
 // sign-in and drill links), so the browser's Back button works and a reload stays where it was; a new visit starts at "Hôm nay".
 import type { IntroTab } from '../lib/beginner';
+import { authLoadState } from '../lib/db';
 import { isObject } from '../lib/num';
 import { browserStore } from '../lib/settingsStorage';
 import { moduleStore } from './moduleStore';
@@ -63,8 +64,9 @@ if (inBrowser) {
     const p = placeIn(e.state);
     // An entry without a place is a hash change (sign-in or drill link): the view stays, and the entry is now its own.
     if (p) show(p); else history.replaceState(withPlace(placeStore.get().place), '');
-    // Back to the entry of a used sign-in link: its token does not stay in the address bar.
-    if (location.hash.includes('access_token=')) history.replaceState(history.state, '', location.pathname + location.search);
+    // Back to the entry of a used sign-in link: its token does not stay in the address bar. Not before
+    // the account module has read it (still loading, or failed and waiting for "Thử lại").
+    if (authLoadState.get().startup === 'idle' && location.hash.includes('access_token=')) history.replaceState(history.state, '', location.pathname + location.search);
   });
 }
 

@@ -269,14 +269,14 @@ export async function startStep(settings: TournamentSettings, step: PlanStep): P
       if (step.src === 'pushfold') {
         const m = await pushfoldDrill();
         if (gone(uid)) return true;
-        if (away()) return false;
+        if (away()) return (ok = false);
         m.loadLevel(uid);
         go('pushfold');
         m.startOwn(settings);
       } else {
         const m = await preflopDrill();
         if (gone(uid)) return true;
-        if (away()) return false;
+        if (away()) return (ok = false);
         m.loadUser(uid);
         go('preflop');
         const a = m.store.get().active;
