@@ -44,11 +44,11 @@ describe.each([['at the full table', SB25, 3], ['heads-up', huSpot(32), 3.5]] as
     expect(first.who).toBe(spot.players === 2 ? 'bot' : 'hero');
   }, 60_000);
 
-  it('limp, raise, call: the raiser leads', async () => {
+  it('limp, raise, call: both raises in the pot, OOP acts first', async () => {
     const v = await find(spot, false, 'call raise call', ['raise']);
     expect(flopPot(v)).toBeCloseTo(2 * iso + 1, 6);
     const flop = v.log.filter((d) => d.street === 'flop' && d.options.length > 1);
-    expect(flop[0].who).toBe('hero');
+    expect(flop[0].who).toBe(spot.players === 2 ? 'hero' : 'bot'); // OOP opens the flop, whoever raised
   }, 60_000);
 
   it('the BB cannot fold to a limp, and a limp folded to an all-in loses 1bb', async () => {

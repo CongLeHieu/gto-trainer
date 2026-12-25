@@ -133,7 +133,7 @@ table; the poker-critic checks that the two agree.
 - **Where.** SB–BB 25bb and every heads-up hand from 12.5bb up (`playGame` sets `sbLimp` when the spot has a `limpPot`). The line is the preflop
   model's (docs/PREFLOP.md §10): limp; the BB checks, raises to 3bb (3.5bb heads-up) or jams; the limper answers, and may shove over the raise.
 - **Two more called pots**, `limpPot` (limp, check) and `isoPot` (limp, raise, call), 20 flops each (the files of the wide limped ranges are the
-  largest); 560 files in all. After a limp nobody has raised, so the first to act may bet; after a raise the BB leads.
+  largest); 560 files in all. After a limp nobody has raised, so both sides bet one size, 50 % pot.
 - **Depths.** Heads-up flops are solved at 40, 30, 22 and 17bb, no longer at 20 and 15bb: at 15bb the SB has no small raise and the BB none over a limp, so their
   ranges would be empty.
 - **Flaws.** The over-folder also folds its limps to a raise or a jam; the other types limp like the solver. A raise over a limp does not count as a 3-bet.
