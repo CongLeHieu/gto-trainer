@@ -6,6 +6,7 @@ import { botChoice, drawFlop, drawIndex, liveRange, nextReach, PlayDecision, pla
 import { addHand, botPlay, handText, noTotals, parseTotals } from '../src/lib/play/review';
 import { DONK_BET, flopConfig, liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
 import { comboIndex, mapCard, PostflopSolution } from '../src/lib/postflop/postflop';
+import type { CalledPot } from '../src/lib/preflop';
 import { nodeDeps } from './playHelpers';
 
 /** Calls or checks; raises first in; bets or raises now and then. */
@@ -128,10 +129,13 @@ describe('pieces', () => {
     const ranges: [Float64Array, Float64Array] = [new Float64Array(1326), new Float64Array(1326)];
     expect(liveConfig({ board: parseCards('Ks8h5d7c'), pot: 6, stack: 30, ranges }).oopRaised).toBe(true);
     const spot = { seats: [8, 6] as [number, number], ranges: [Array(169).fill(1), Array(169).fill(1)] as [number[], number[]], pot: 6, stack: 30 };
-    const bets = (pot: 'srp' | 'threeBetPot', oopRaised: boolean) => { const c = flopConfig({ ...spot, oopRaised }, pot, parseCards('7h6s5c')); return [c.oopRaised, ...c.streets!.flop!.betSizes]; };
-    expect(bets('srp', false)).toEqual([true, [DONK_BET], [0.5]]);
-    expect(bets('srp', true)).toEqual([true, [0.5], [0.5]]);
-    expect(bets('threeBetPot', true)).toEqual([true, [0.33], [0.33]]);
+    const bets = (pot: CalledPot, oopRaised: boolean) => { const c = flopConfig({ ...spot, oopRaised }, pot, parseCards('7h6s5c')); return [c.oopRaised, ...c.streets!.flop!.betSizes]; };
+    expect(bets('srp', false)).toEqual([true, [DONK_BET], [0.33, 0.75]]);
+    expect(bets('srp', true)).toEqual([true, [0.33, 0.75], [DONK_BET]]);
+    expect(bets('limpPot', true)).toEqual([true, [0.5], [0.5]]);
+    // a short stack can also jam, and the last raise can always be answered with an all-in
+    const short = flopConfig({ ...spot, stack: 15, oopRaised: true }, 'threeBetPot', parseCards('7h6s5c')).streets!.flop!;
+    expect([short.betSizes[0].length, short.raiseSizes[0].length, short.lastAllin]).toEqual([2, 2, true]);
     // the player calls in the BB, then bets whenever nobody has bet yet
     let leads = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {

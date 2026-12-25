@@ -15,12 +15,12 @@
 //! `pf_set_skew(handle, player, ptr, n)`: `pf_action_ev` then answers for an opponent that deviates from its strategy
 //! (`skew.rs`; n = 0: as solved again).
 //!
-//! Input layout (f64): [version = 5, pot, stack, allin_threshold, add_allin (0/1), donk (0/1), oop_raised (0/1), n_board
-//!   (3 to 5), board cards..., then per street (flop, turn, river): max_raises, per player (OOP, IP): n_bets, bet sizes..., n_raises,
+//! Input layout (f64): [version = 6, pot, stack, allin_threshold, add_allin (0/1), donk (0/1), oop_raised (0/1), n_board
+//!   (3 to 5), board cards..., then per street (flop, turn, river): max_raises, last_allin (0/1), per player (OOP, IP): n_bets, bet sizes..., n_raises,
 //!   raise sizes..., then 1326 OOP weights, 1326 IP weights].
-//! Export layout (f64): [version = 5, iterations, exploitability %, ev OOP, ev IP, n_nodes (of the whole tree),
+//! Export layout (f64): [version = 6, iterations, exploitability %, ev OOP, ev IP, n_nodes (of the whole tree),
 //!   n_hands OOP, n_hands IP], per player its hands as (card1, card2, weight, ev, equity).
-//! Street layout (f64): [version = 5, n, per node reachable from `root` without going below a chance node: id, type
+//! Street layout (f64): [version = 6, n, per node reachable from `root` without going below a chance node: id, type
 //!   (0 decision, 1 fold, 2 showdown, 3 chance, 4 runout), player or folder (-1 otherwise), x OOP, x IP, n_children,
 //!   per child (action kind, to, child) for a decision node or (card, child, suits) for a chance node, and for a decision
 //!   node its average strategy [action][hand]]. `suits`: the suit permutation from the cards the child was solved for to
@@ -35,7 +35,7 @@ use game::{Config, Game, GameError, Node, StreetSizes, NUM_COMBOS};
 use solver::Solver;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-pub const FORMAT_VERSION: f64 = 5.0;
+pub const FORMAT_VERSION: f64 = 6.0;
 
 /// Decodes the input buffer; value rules (board, sizes, limits) are `Config::validate`'s job.
 pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
@@ -77,6 +77,7 @@ pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
     let mut streets: [StreetSizes; 3] = Default::default();
     for s in &mut streets {
         s.max_raises = count(next()?)? as u32;
+        s.last_allin = flag(next()?)?;
         for p in 0..2 {
             s.bets[p] = sizes(&mut next)?;
             s.raises[p] = sizes(&mut next)?;
@@ -112,6 +113,7 @@ pub fn encode_input(cfg: &Config) -> Vec<f64> {
     v.extend(cfg.board.iter().map(|&c| c as f64));
     for s in &cfg.streets {
         v.push(s.max_raises as f64);
+        v.push(s.last_allin as u8 as f64);
         for p in 0..2 {
             v.push(s.bets[p].len() as f64);
             v.extend(&s.bets[p]);

@@ -77,26 +77,32 @@ const same = (bets: number[], raises: number[], maxRaises: number): StreetSizes 
  */
 export const EXTRA_WEIGHT = 0.01;
 
-/** Bet size (share of the pot) of a donk bet on the flop: OOP leading into the player who raised last before it. */
+/** An all-in is offered as a bet, and as a raise over a bet, up to this many pots: bigger ones are almost never played, so answers to them are poor. */
+const MAX_JAM = 2.5;
+/** A size that is always all-in. */
+const JAM = 1000;
+const withJam = (sizes: number[], pot: number, stack: number) => (stack <= MAX_JAM * pot ? [...sizes, JAM] : sizes);
+
+/** Bet size (share of the pot) of the flop for the player without the lead: a donk bet, or a bet after a check of the raiser. */
 export const DONK_BET = 0.33;
+/** Flop bet sizes of the last raiser before the flop; in a limped pot, of both players. */
+export const FLOP_BETS: Partial<Record<CalledPot, number[]>> = { srp: [0.33, 0.75], isoPot: [0.33, 0.75], threeBetPot: [0.33], limpPot: [0.5] };
 
 /**
- * The flop game that is solved ahead: one bet size, one raise, and a single 66 % bet without raises on later streets. OOP may
- * always open the flop. It cannot lead into the aggressor on the later streets of this solve (`donk`), which would make the tree
- * too large; the live turn and river games let it.
+ * The flop game that is solved ahead: one or two bet sizes and one raise, which can be answered with an all-in, and a single 66 % bet
+ * without raises on later streets. OOP may always open the flop. It cannot lead into the aggressor on the later streets of this
+ * solve (`donk`), which would make the tree too large; the live turn and river games let it.
  */
 export function flopConfig(s: Omit<PreflopSpot, 'shares'>, pot: CalledPot, flop: number[]): PostflopConfig {
-  const bet = pot === 'threeBetPot' ? 0.33 : 0.5;
+  const lead = FLOP_BETS[pot]!, jam = (sizes: number[]) => withJam(sizes, s.pot, s.stack);
+  const bets = [0, 1].map((p) => jam(pot === 'limpPot' || (p === 0) === s.oopRaised ? lead : [DONK_BET])) as [number[], number[]];
   return {
     pot: s.pot, stack: s.stack, board: flop, ...same([0.66], [0.5], 0),
-    streets: { flop: { ...same([bet], [0.5], 1), betSizes: [[s.oopRaised ? bet : DONK_BET], [bet]] } },
+    streets: { flop: { betSizes: bets, raiseSizes: [jam([0.5]), jam([0.5])], maxRaises: 1, lastAllin: true } },
     allinThreshold: 0.1, addAllin: false, donk: false, oopRaised: true,
     ranges: [classesToCombos(s.ranges[0]), classesToCombos(s.ranges[1])],
   };
 }
-
-/** The river offers an all-in up to this many pots: bigger ones are almost never played, so answers to them are poor. */
-const MAX_JAM = 2.5;
 
 /**
  * The turn and river games, solved live from the ranges that reach them. The turn solve plays the river with one size; the
@@ -107,8 +113,8 @@ export function liveConfig(o: { board: number[]; pot: number; stack: number; ran
   const turn = o.board.length === 4;
   return {
     pot: o.pot, stack: o.stack, board: o.board,
-    ...(turn ? same([0.75], [0.75], 1) : same([0.33, 0.75, 1.5], [0.75], 2)),
-    ...(turn ? { streets: { turn: { betSizes: [[0.5, 1], [0.5, 1]], raiseSizes: [[0.75], [0.75]], maxRaises: 1 } } } : {}),
+    ...(turn ? same([0.75], [0.75], 1) : same([0.33, 0.75, 1.5], [0.75], 2)), lastAllin: !turn,
+    ...(turn ? { streets: { turn: { ...same(withJam([0.5, 1], o.pot, o.stack), withJam([0.75], o.pot, o.stack), 1), lastAllin: true } } } : {}),
     allinThreshold: 0.15, addAllin: !turn && o.stack <= MAX_JAM * o.pot, donk: false, oopRaised: true, ranges: o.ranges,
   };
 }

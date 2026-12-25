@@ -55,7 +55,7 @@ Owner: developer.
 - **River pass**: a river subtree runs in three steps (reaches down, terminals, values up) so that up to four showdowns or
   folds are evaluated together in SIMD lanes, over a sweep order precomputed per river (`Game::merge`); -35 % on the flop,
   -50 % on wide turns. Exploitability is checked in f32 (`best`), within 1e-3 % of the f64 walk.
-- **Storage**: turn / river keep f32 (cap 16M entries, 128 MiB). The flop keeps i16 with one f32 scale per node (cap 208M
+- **Storage**: turn / river keep f32 (cap 16M entries, 128 MiB). The flop keeps i16 with one f32 scale per node (cap 240M
   entries, 832 MiB; 1.5M nodes). Strategy sums are rounded with a seeded random offset: rounding to nearest froze small
   entries, and deep flop solves got worse with more iterations (QA P4-2 R-1, `deep_flop_keeps_converging`). A failed
   allocation is reported (`GameError::Memory`); a phone browser may kill the page first at large sizes (not tested).
