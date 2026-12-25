@@ -9,7 +9,7 @@ import {
   parseMini, roundName, roundWon, startMini,
 } from '../src/lib/play/miniTourney';
 import { playHand, PlayView } from '../src/lib/play/playHand';
-import { FLOPS_PER_POT, HU_RAISE_BB, HU_SPOTS, huSpot, playGame } from '../src/lib/play/spots';
+import { flopsOf, HU_RAISE_BB, HU_SPOTS, huSpot, playGame } from '../src/lib/play/spots';
 import { CalledPot, calledPotChips } from '../src/lib/preflop';
 import { rangeWeight } from '../src/lib/hands';
 import { SAME_SUITS } from '../src/lib/postflop/postflop';
@@ -107,7 +107,7 @@ const preflopChips = (stack: number, pot: CalledPot) => calledPotChips(playGame(
 
 describe('heads-up hands', () => {
   it('take the flops of the nearest depth, and are push/fold when short', () => {
-    expect([40, 35, 34, 25, 24, 18, 17, 12.5].map((x) => huSpot(x).id)).toEqual(['hu40', 'hu40', 'hu30', 'hu30', 'hu20', 'hu20', 'hu15', 'hu15']);
+    expect([40, 35, 34, 26, 25, 20, 19, 12.5].map((x) => huSpot(x).id)).toEqual(['hu40', 'hu40', 'hu30', 'hu30', 'hu22', 'hu22', 'hu17', 'hu17']);
     expect(huSpot(HU_RAISE_BB - 0.1).pots).toEqual([]);
     expect(playGame(huSpot(8)).allowRaise).toBe(false);
   });
@@ -152,7 +152,7 @@ describe('heads-up hands', () => {
     for (const spot of HU_SPOTS) for (const pot of spot.pots) {
       const played = steps.filter((x) => huSpot(x).id === spot.id && preflopChips(x, pot) !== null);
       const least = Math.min(...played.map((x) => preflopChips(x, pot)!.behind));
-      for (let i = 0; i < FLOPS_PER_POT; i++) {
+      for (let i = 0; i < flopsOf(pot); i++) {
         const f = decodeFlop(flopFile(flopFileName(spot, pot, i)) as FlopFile, SAME_SUITS);
         expect(f.pot).toBeCloseTo(preflopChips(played[0], pot)!.pot, 6);
         const fit = fitStack(f.sol, f.stack, least);

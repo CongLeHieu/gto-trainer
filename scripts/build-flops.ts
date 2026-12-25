@@ -1,5 +1,5 @@
-// Solves the flops of the bot game (T-11a): public/flops/<contentId>/<spot>-<srp|3bp>-NN.json and src/lib/play/flopSetId.ts.
-// Deterministic (iteration counts, never time limits). About 45 s per single-raised flop and process, about 90 minutes in all on 4 cores.
+// Solves the flops of the bot game (T-11a): public/flops/<contentId>/<spot>-<srp|3bp|limp|iso>-NN.json and src/lib/play/flopSetId.ts.
+// Deterministic (iteration counts, never time limits). About 45 s per single-raised flop and process, about 2.5 hours in all on 4 cores.
 //
 //   npm run build:flops                 # what is missing in the build folder, then publish; resumes after an interruption
 //   npm run build:flops -- --jobs 2
@@ -16,7 +16,7 @@ import equityMatrix from '../src/lib/equity-matrix.json';
 import tieMatrix from '../src/lib/equity-ties.json';
 import { flopRanges } from '../src/lib/play/bots';
 import { encodeFlop, flopClasses, flopFileName, sampleFlops } from '../src/lib/play/flopSet';
-import { FLOP_MAX_ITERATIONS, FLOP_TARGET, FLOPS_PER_POT, flopConfig, FLOP_SPOTS, playGame } from '../src/lib/play/spots';
+import { FLOP_MAX_ITERATIONS, FLOP_TARGET, flopsOf, flopConfig, FLOP_SPOTS, playGame } from '../src/lib/play/spots';
 import { classesToCombos, PostflopEngine, runSolve } from '../src/lib/postflop/postflop';
 import { fnv1a64 } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
@@ -32,7 +32,7 @@ const opt = (name: string) => { const i = argv.indexOf(`--${name}`); return i >=
 const classes = flopClasses();
 const jobs = FLOP_SPOTS.flatMap((spot, s) => spot.pots.flatMap((pot, p) =>
   // another offset per pot: more different boards over the whole set
-  sampleFlops(FLOPS_PER_POT, ((2 * s + p) * 0.37 + 0.2) % 1, classes).map((flop, i) => ({ spot, pot, flop, name: flopFileName(spot, pot, i) }))));
+  sampleFlops(flopsOf(pot), ((2 * s + p) * 0.37 + 0.2) % 1, classes).map((flop, i) => ({ spot, pot, flop, name: flopFileName(spot, pot, i) }))));
 const fileOf = (name: string) => join(TMP, `${name}.json`);
 
 async function work(names: string[]) {

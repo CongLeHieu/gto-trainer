@@ -73,8 +73,9 @@ function stepsOf(v: PlayView, hand: number): HiddenStep[] {
     // the bot's own open tells nothing: only hands it opens are dealt
     if (d.who !== 'bot' || !d.odds || !d.asGto || d.options.length < 2 || i === 0) return [];
     const before = v.log[i - 1], faced = before.options[before.chosen].kind, asGto = d.asGto;
-    const node: StepNode = d.street !== 'preflop' ? (d.options.some((o) => o.kind === 'fold') ? 'bet' : 'first') 
-      : i === 1 && faced === 'raise' ? 'open' : i === 2 && faced === 'raise' ? '3bet' : i === 2 && faced === 'allin' ? '3betJam' : 'other';
+    const node: StepNode = d.street !== 'preflop' ? (d.options.some((o) => o.kind === 'fold') ? 'bet' : 'first')
+      : i === 1 && faced === 'raise' ? 'open' : i !== 2 || v.log[0].options[v.log[0].chosen].kind !== 'raise' ? 'other' // a raise over a limp is no 3-bet
+        : faced === 'raise' ? '3bet' : faced === 'allin' ? '3betJam' : 'other';
     const gto = MOVES.map((m) => d.options.reduce((s, o, a) => s + (moveOf(o.kind) === m ? asGto[a] : 0), 0)) as [number, number, number];
     const o = d.options[d.chosen];
     return [{ hand, street: d.street, node, move: moveOf(o.kind), label: o.label, cards: v.bot.cards, weak: d.equity !== undefined && d.equity < BLUFF_EQUITY, gto, odds: d.odds }];

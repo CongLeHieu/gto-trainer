@@ -53,7 +53,7 @@ table; the poker-critic checks that the two agree.
 - **Spots** (`src/lib/play/spots.ts`): BTN–BB 40bb, CO–BB 30bb, SB–BB 25bb, BTN–BB 20bb at a 9-handed table, BB ante 1bb, open 2.2bb.
   The player takes either seat; in the BB, only deals the bot opens are kept. No stack of 60bb: its small 4-bet pots are the thin
   lines to stay off.
-- **Flop solved ahead** (`flopSet.ts`, `npm run build:flops`): 30 flops per called pot (180 files, `public/flops/<id>/`), a
+- **Flop solved ahead** (`flopSet.ts`, `npm run build:flops`): 30 flops per called pot, 20 after a limp (`public/flops/<id>/`), a
   systematic sample of the 1,755 flop classes by texture, each equally likely, suits renamed at random in play. One bet size (50 % pot,
   33 % in 3-bet pots), one raise, solved to 0.3 % pot. A file holds the flop street's strategies and the EV each action loses.
   Rebuild when the preflop grid, the spots, the flop tree or the solver change (`tests/play-flops.test.ts` compares the ranges).
@@ -119,16 +119,26 @@ table; the poker-critic checks that the two agree.
 - **Why heads-up.** A full table needs flops for every pair of seats and stacks, and the preflop model has equal stacks and one caller.
   Heads-up only the smaller stack counts, so real, unequal stacks fit the model exactly (`stackBb`), and chipEV equals ICM whatever the prizes:
   the grade needs no correction. The full-table run with ICM stays T-7 (push/fold).
-- **Any stack.** Preflop is solved live at the hand's real stack (about 0.1 s). Flops are solved ahead at 40, 30, 20 and 15bb (`HU_SPOTS`, 180
+- **Any stack.** Preflop is solved live at the hand's real stack (about 0.1 s). Flops are solved ahead at 40, 30, 22 and 17bb (`HU_SPOTS`, 340
   files) and used for the nearest stack by ratio (`huSpot`), with the ranges and all-ins of the real one (`fitStack`); `covers` puts the hands
   that only come at the other stacks into those solves. The turn and river are solved live at the real stack. Flop grades between two depths are therefore less precise.
 - **Short stacks.** Under 12.5bb only all-in or fold; there every bot plays like the solver (the flaws have no push/fold part). At 2bb or
   less the blinds leave no decision and both are all-in.
 - **Every deal counts**: the bot may fold its small blind (at the 9-handed spots only hands it opens are dealt).
 - **Winning chance.** Heads-up the chance to win grows with the chips, so a loss of EV is shown as a share of the match too: 1bb costs more at high blinds.
-- **No limp.** The preflop model has none, so the small blind folds 23–30 % of hands that solvers with a limp mostly play at this ante; the page says so. A heads-up
-  limp branch is the most valuable next step (QA T-11d P-1).
+- **Limp** (B-46b, below): the small blind now folds 7–16 % of hands instead of 23–30 %.
 - **State** is stored after every hand; a reload deals the same hand again.
+
+## B-46b as built: the small blind limps
+- **Where.** SB–BB 25bb and every heads-up hand from 12.5bb up (`playGame` sets `sbLimp` when the spot has a `limpPot`). The line is the preflop
+  model's (docs/PREFLOP.md §10): limp; the BB checks, raises to 3bb (3.5bb heads-up) or jams; the limper answers, and may shove over the raise.
+- **Two more called pots**, `limpPot` (limp, check) and `isoPot` (limp, raise, call), 20 flops each (the files of the wide limped ranges are the
+  largest); 560 files in all. After a limp nobody has raised, so the first to act may bet; after a raise the BB leads.
+- **Depths.** Heads-up flops are solved at 40, 30, 22 and 17bb, no longer at 20 and 15bb: at 15bb the SB has no small raise and the BB none over a limp, so their
+  ranges would be empty.
+- **Flaws.** The over-folder also folds its limps to a raise or a jam; the other types limp like the solver. A raise over a limp does not count as a 3-bet.
+- **Known limit.** The preflop model only estimates the play after the flop, so at short stacks the BB jams over a limp more than it should (43 % of hands at 17bb;
+  B-49). The heads-up page says so.
 
 ## Build order
 | ID | Step |

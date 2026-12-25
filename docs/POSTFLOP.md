@@ -21,12 +21,12 @@ Owner: developer.
 - **Real suits**: each chance card carries the suit map from the card its subtree was solved for. `dealCard` follows a real
   card, `suitsAlong` composes the maps down a line, `handIndex` finds a real hand among the solved ones. The lab shows the
   card tapped, no longer its twin.
-- **Ranges from preflop** (`preflopSpot.ts`): opener, responder and pot (raise-call, 3-bet-call, 4-bet-call) of the shipped
+- **Ranges from preflop** (`preflopSpot.ts`): opener, responder and pot (raise-call, 3-bet-call, 4-bet-call, and after an SB limp check or raise-call) of the shipped
   grid give positions, both ranges, pot and stack. The opener's raise includes the chance that the seats in between fold
   (`openerRanges`). Ranges are scaled to a top weight of 1 (only the ratios matter within a range); hands under 2 % of it are
   dropped. `shares` keeps the real frequency of both ranges: some lines exist in the tree but are almost never played (BTN
   4-bets small with 0.3 % of hands at 60 bb), their ranges are noise, and the lab warns below 0.5 % (bots must stay off them).
-  Inherits the preflop model's limits: chipEV, only the BB flats, no limps, one responder.
+  Inherits the preflop model's limits: chipEV, only the BB flats, only the SB limps, one responder.
 - **`oopRaised`** (input format 5): with `donk` = false OOP may still open the first street when it raised last before it (SB
   open, 3-bet out of position); before, only `donk` = true allowed that, on every street, and SB vs BB trees passed the cap.
 - **Sizes** with the lab's flop sizes on a rainbow board: BTN vs BB 30 bb 52M entries (26 s), SB vs BB 60 bb 135M (about 540 MB),
@@ -55,8 +55,8 @@ Owner: developer.
 - **River pass**: a river subtree runs in three steps (reaches down, terminals, values up) so that up to four showdowns or
   folds are evaluated together in SIMD lanes, over a sweep order precomputed per river (`Game::merge`); -35 % on the flop,
   -50 % on wide turns. Exploitability is checked in f32 (`best`), within 1e-3 % of the f64 walk.
-- **Storage**: turn / river keep f32 (cap 16M entries, 128 MiB). The flop keeps i16 with one f32 scale per node (cap 160M
-  entries, 640 MiB; 1.5M nodes). Strategy sums are rounded with a seeded random offset: rounding to nearest froze small
+- **Storage**: turn / river keep f32 (cap 16M entries, 128 MiB). The flop keeps i16 with one f32 scale per node (cap 208M
+  entries, 832 MiB; 1.5M nodes). Strategy sums are rounded with a seeded random offset: rounding to nearest froze small
   entries, and deep flop solves got worse with more iterations (QA P4-2 R-1, `deep_flop_keeps_converging`). A failed
   allocation is reported (`GameError::Memory`); a phone browser may kill the page first at large sizes (not tested).
 - **Export**: `pf_export` is the summary and hands; nodes come with their strategies one street at a time

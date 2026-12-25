@@ -192,8 +192,9 @@ const EPS: f64 = 1e-9;
 /// Largest regret / strategy buffer (entries) of a turn or river game: the solver keeps 2 x f32 per entry (128 MiB at the
 /// cap). Checked while the tree is built, before the solver allocates anything.
 pub const MAX_BUFFER_LEN: usize = 16 * 1024 * 1024;
-/// The same cap for a flop game (2 x i16 per entry, 640 MiB at the cap), meant for desktop browsers and native runs.
-pub const MAX_FLOP_BUFFER_LEN: usize = 160 * 1024 * 1024;
+/// The same cap for a flop game (2 x i16 per entry, 832 MiB at the cap: a rainbow flop of a pot limped heads-up is 194M), meant for
+/// desktop browsers and native runs.
+pub const MAX_FLOP_BUFFER_LEN: usize = 208 * 1024 * 1024;
 
 /// Largest tree (nodes of every kind). The buffer cap alone does not bound the tree: with narrow ranges a decision node
 /// costs few entries, and folds, showdowns and chance nodes cost none, so a deep-stacked spot could build over a million

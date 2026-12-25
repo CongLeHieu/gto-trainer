@@ -247,5 +247,6 @@ export function fitStack(sol: PostflopSolution, from: number, to: number): Postf
   };
 }
 
-export const flopFileName = (spot: Pick<PlaySpot, 'id'>, pot: CalledPot, i: number): string => `${spot.id}-${pot === 'srp' ? 'srp' : '3bp'}-${String(i).padStart(2, '0')}`;
+const POT_NAMES: Record<CalledPot, string> = { srp: 'srp', threeBetPot: '3bp', fourBetPot: '4bp', limpPot: 'limp', isoPot: 'iso' };
+export const flopFileName = (spot: Pick<PlaySpot, 'id'>, pot: CalledPot, i: number): string => `${spot.id}-${POT_NAMES[pot]}-${String(i).padStart(2, '0')}`;
 

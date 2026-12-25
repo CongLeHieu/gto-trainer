@@ -11,7 +11,7 @@ import { GRADE_LABELS, GRADES } from '../lib/drill';
 import { signed } from '../lib/format';
 import { botOf, BOTS, isFlawed } from '../lib/play/bots';
 import { POT_LIMITS, THIN_SHARE } from '../lib/play/playHand';
-import { FLOPS_PER_POT, PLAY_SPOTS, Seat } from '../lib/play/spots';
+import { flopsOf, PLAY_SPOTS, Seat } from '../lib/play/spots';
 
 const LABELS = positionLabels(9);
 const SEATS: readonly (readonly [Seat, string])[] = [['random', 'Ngẫu nhiên'], ['opener', 'Người open'], ['bb', 'BB (bot open)']];
@@ -115,9 +115,9 @@ export function PlayBot() {
               Với đối thủ ẩn danh, trong phiên chỉ có điểm GTO, vì điểm khai thác sẽ làm lộ kiểu của bot. Các ván này không cộng vào tổng kết của từng bot.
             </p>
             <p className="muted small">
-              Bot chơi lời giải xấp xỉ, không phải GTO chính xác: tính theo chip (chưa có ICM), bàn 9 người đã fold hết còn hai người, BB ante 1bb, open 2.2bb (SB 3.2bb), SB không
-              limp. Cỡ bet cố định: flop 50% pot (pot 3-bet: 33%), turn 50% hoặc 100%, river 33%, 75%, 150%, có thêm all-in khi stack ngắn so với pot. Không có donk bet: người không
-              cầm quyền chủ động ở vòng trước tự check. Flop lấy từ {FLOPS_PER_POT} flop đại diện đã giải sẵn cho mỗi loại pot, đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
+              Bot chơi lời giải xấp xỉ, không phải GTO chính xác: tính theo chip (chưa có ICM), bàn 9 người đã fold hết còn hai người, BB ante 1bb, open 2.2bb (SB 3.2bb). SB được
+              limp, BB raise lại 3bb (tay đôi 3.5bb). Cỡ bet cố định: flop 50% pot (pot 3-bet: 33%), turn 50% hoặc 100%, river 33%, 75%, 150%, có thêm all-in khi stack ngắn so với pot. Không có donk bet: người không
+              cầm quyền chủ động ở vòng trước tự check (pot limp không ai raise thì SB được bet trước). Flop lấy từ {flopsOf('srp')} flop đại diện đã giải sẵn cho mỗi loại pot ({flopsOf('limpPot')} với pot có limp), đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
             </p>
           </details>
         </div>

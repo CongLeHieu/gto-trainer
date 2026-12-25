@@ -21,7 +21,7 @@ export interface PlaySpot {
 export const PLAY_SPOTS: readonly PlaySpot[] = [
   { id: 'btn40', opener: 6, stackBb: 40, pots: ['srp', 'threeBetPot'], label: 'BTN – BB, 40bb' },
   { id: 'co30', opener: 5, stackBb: 30, pots: ['srp', 'threeBetPot'], label: 'CO – BB, 30bb' },
-  { id: 'sb25', opener: 7, stackBb: 25, pots: ['srp'], label: 'SB – BB, 25bb' },
+  { id: 'sb25', opener: 7, stackBb: 25, pots: ['srp', 'limpPot', 'isoPot'], label: 'SB – BB, 25bb' },
   { id: 'btn20', opener: 6, stackBb: 20, pots: ['srp'], label: 'BTN – BB, 20bb' },
 ];
 
@@ -30,10 +30,11 @@ export const PLAY_SPOTS: readonly PlaySpot[] = [
  * from the nearest of these depths (`huSpot`), the turn and river are solved live with the real stacks again.
  */
 export const HU_SPOTS: readonly PlaySpot[] = [
-  { id: 'hu40', players: 2, opener: 0, stackBb: 40, pots: ['srp', 'threeBetPot'], label: 'SB – BB tay đôi, 40bb', covers: [38, 35] },
-  { id: 'hu30', players: 2, opener: 0, stackBb: 30, pots: ['srp', 'threeBetPot'], label: 'SB – BB tay đôi, 30bb', covers: [34.5, 31.5, 28, 25] },
-  { id: 'hu20', players: 2, opener: 0, stackBb: 20, pots: ['srp'], label: 'SB – BB tay đôi, 20bb', covers: [24.5, 23, 17.5] },
-  { id: 'hu15', players: 2, opener: 0, stackBb: 15, pots: ['srp'], label: 'SB – BB tay đôi, 15bb', covers: [17, 12.5] },
+  { id: 'hu40', players: 2, opener: 0, stackBb: 40, pots: ['srp', 'threeBetPot', 'limpPot', 'isoPot'], label: 'SB – BB tay đôi, 40bb', covers: [38, 35] },
+  { id: 'hu30', players: 2, opener: 0, stackBb: 30, pots: ['srp', 'threeBetPot', 'limpPot', 'isoPot'], label: 'SB – BB tay đôi, 30bb', covers: [34.5, 31.5, 28, 26] },
+  { id: 'hu22', players: 2, opener: 0, stackBb: 22, pots: ['srp', 'limpPot', 'isoPot'], label: 'SB – BB tay đôi, 22bb', covers: [25.5, 24, 20] },
+  // at 15bb the SB has no small raise left and the BB none over a limp: 17bb keeps their ranges real
+  { id: 'hu17', players: 2, opener: 0, stackBb: 17, pots: ['srp', 'limpPot', 'isoPot'], label: 'SB – BB tay đôi, 17bb', covers: [19, 15, 12.5] },
 ];
 /** Below this stack a heads-up hand is push/fold: fold or all-in, call or fold. */
 export const HU_RAISE_BB = 12.5;
@@ -56,12 +57,14 @@ export type Seat = 'opener' | 'bb' | 'random';
 export const PLAY_BB = 8;
 export const bbSeat = (s: Pick<PlaySpot, 'players'>): number => (s.players ?? 9) - 1;
 
+/** Where the SB opens he may limp (B-46b), except in the push/fold hands. */
 export const playGame = (s: Pick<PlaySpot, 'stackBb' | 'players' | 'pots'>): PreflopGame => ({
-  n: s.players ?? 9, stackBb: s.stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2.2, ...(s.pots.length ? {} : { allowRaise: false }),
+  n: s.players ?? 9, stackBb: s.stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2.2, ...(s.pots.length ? (s.pots.includes('limpPot') ? { sbLimp: true } : {}) : { allowRaise: false }),
 });
 
-/** Solved flops per called pot. */
+/** Solved flops per called pot (fewer after a limp: those files are the largest). */
 export const FLOPS_PER_POT = 30;
+export const flopsOf = (pot: CalledPot): number => (pot === 'limpPot' || pot === 'isoPot' ? 20 : FLOPS_PER_POT);
 /** Stop of the flop solves (% pot) and their iteration cap (never a time limit: the build is reproducible). */
 export const FLOP_TARGET = 0.3;
 export const FLOP_MAX_ITERATIONS = 150;
@@ -78,7 +81,7 @@ export const EXTRA_WEIGHT = 0.01;
 export function flopConfig(s: Omit<PreflopSpot, 'shares'>, pot: CalledPot, flop: number[]): PostflopConfig {
   return {
     pot: s.pot, stack: s.stack, board: flop, ...same([0.66], [0.5], 0),
-    streets: { flop: same([pot === 'srp' ? 0.5 : 0.33], [0.5], 1) },
+    streets: { flop: same([pot === 'threeBetPot' ? 0.33 : 0.5], [0.5], 1) },
     allinThreshold: 0.1, addAllin: false, donk: false, oopRaised: s.oopRaised,
     ranges: [classesToCombos(s.ranges[0]), classesToCombos(s.ranges[1])],
   };

@@ -18,7 +18,7 @@ export function botPlay(log: readonly PlayDecision[], i: number): string | null 
   const d = log[i], kind = d.options[d.chosen].kind;
   if (d.street === 'preflop') {
     // open, 3-bet (never an all-in), and now the opener: exactly two decisions came before
-    const facing3bet = i === 2 && log[1].options[log[1].chosen].kind === 'raise';
+    const facing3bet = i === 2 && log[0].options[log[0].chosen].kind === 'raise' && log[1].options[log[1].chosen].kind === 'raise';
     const fold = d.options.findIndex((o) => o.kind === 'fold');
     return kind === 'call' && facing3bet && d.loss && d.loss[fold] - d.loss[d.chosen] < LIGHT_CALL_BB ? 'call 3-bet nhẹ' : null;
   }
