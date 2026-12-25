@@ -6,6 +6,7 @@
 // a turn tree holds 48 rivers and a flop tree over 2,000, far too many strategies to post at once.
 import wasmUrl from './solver.wasm?url';
 import { PostflopConfig, PostflopEngine, PostflopSolution, PostflopSolve, runSolve, StreetNodes, streetOf } from './postflop';
+import type { StreetSkews } from './skew';
 import { SOLVE_LIMITS } from './spot';
 import type { WorkerReply } from '../workerClient';
 import { lazy } from '../lru';
@@ -20,7 +21,7 @@ export type PostflopRequest =
   /** Strategies of the street starting at `root` of the solve `token` (the last one this worker ran). */
   | { kind: 'street'; token: number; root: number }
   /** EV of every action at `node` of the solve `token`, against the opponent's reach there (PostflopSolve.actionEv). */
-  | { kind: 'actionEv'; token: number; node: number; reach: Float64Array };
+  | { kind: 'actionEv'; token: number; node: number; reach: Float64Array; skew?: { player: 0 | 1; skew: StreetSkews } };
 export type SolveResponse = PostflopSolution & { ms: number; board: number[]; pot: number; stack: number; token: number };
 export type PostflopResponse = SolveResponse | StreetNodes | Float64Array;
 
@@ -34,7 +35,7 @@ let current: { token: number; solve: PostflopSolve } | null = null;
 function handle(req: PostflopRequest, onProgress: (done: number, total: number, entries?: number) => void): Promise<PostflopResponse> | PostflopResponse {
   if (req.kind !== 'solve') {
     if (current?.token !== req.token) throw new Error('Lời giải này không còn trong bộ nhớ: hãy bấm Giải lại');
-    return req.kind === 'street' ? current.solve.street(req.root) : current.solve.actionEv(req.node, req.reach);
+    return req.kind === 'street' ? current.solve.street(req.root) : current.solve.actionEv(req.node, req.reach, req.skew);
   }
   return (async () => {
     const module = await getModule();

@@ -5,6 +5,7 @@ import type { IcmRequest } from './icm';
 import type { FutureTable, MultiGame, MultiPushFoldResult, TieEquityMatrix } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
 import type { PreflopGame } from './preflop';
+import type { BotId } from './play/bots';
 import { getMatrix, getTieMatrix } from './matrices';
 import { lazy } from './lru';
 import { cancellableQueue, Reply, safePost, yieldToEvents } from './serial';
@@ -26,6 +27,8 @@ export type WorkerRequest = { cores?: number; mem?: number } & (
    */
   | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean; reuse?: boolean }
   | { id: number; kind: 'preflop'; game: PreflopGame; opener: number; icm?: MultiGame }
+  /** The preflop sub-game against a flawed bot of the bot game (play/bots.ts exploitPreflop). */
+  | { id: number; kind: 'preflopExploit'; game: PreflopGame; opener: number; bot: BotId; botOpens: boolean }
   | { id: number; kind: 'run'; game: MultiGame; hero: number });
 /** Cooperative cancel of a queued or running solve request (workerClient.ts RequestOptions.coop). */
 type CancelMessage = { kind: 'cancel'; target: number };
@@ -177,6 +180,10 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
   if (msg.kind === 'preflop') {
     const svc = await getPreflop();
     return msg.icm ? svc.getIcm(msg.game, msg.opener, msg.icm, onProgress) : svc.get(msg.game, msg.opener, onProgress);
+  }
+  if (msg.kind === 'preflopExploit') {
+    const [svc, { exploitPreflop, botOf }, { m }] = await Promise.all([getPreflop(), import('./play/bots'), getTieMatrix()]);
+    return exploitPreflop(m, msg.game, await svc.get(msg.game, msg.opener, onProgress), botOf(msg.bot), msg.botOpens);
   }
   const key = `${msg.stack}|${msg.iterations}`;
   let result = solved.get(key);

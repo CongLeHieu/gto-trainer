@@ -2,6 +2,7 @@
 import { createWorkerClient, RequestOptions, WorkerClient } from '../workerClient';
 import type { PostflopRequest, PostflopResponse, SolveResponse } from './postflopWorker';
 import type { StreetNodes } from './postflop';
+import type { StreetSkews } from './skew';
 
 let client: WorkerClient<PostflopRequest, PostflopResponse> | null = null;
 
@@ -23,6 +24,6 @@ export function loadStreetInWorker(token: number, root: number): Promise<StreetN
 }
 
 /** EV of every action at a node of the worker's last solve, [action][hand] (`PostflopSolve.actionEv`). */
-export function loadActionEvInWorker(token: number, node: number, reach: Float64Array): Promise<Float64Array> {
-  return getClient().request<Float64Array>({ kind: 'actionEv', token, node, reach });
+export function loadActionEvInWorker(token: number, node: number, reach: Float64Array, skew?: { player: 0 | 1; skew: StreetSkews }): Promise<Float64Array> {
+  return getClient().request<Float64Array>({ kind: 'actionEv', token, node, reach, skew });
 }

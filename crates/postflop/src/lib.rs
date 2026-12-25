@@ -12,6 +12,9 @@
 //!    nodes and average strategies of one street (same validity). `pf_action_ev(handle, node, reach, n)`: the EV of every
 //!    action at a node, [action][hand] (`Solver::action_ev`; same validity). `pf_destroy(handle)`.
 //!
+//! `pf_set_skew(handle, player, ptr, n)`: `pf_action_ev` then answers for an opponent that deviates from its strategy
+//! (`skew.rs`; n = 0: as solved again).
+//!
 //! Input layout (f64): [version = 5, pot, stack, allin_threshold, add_allin (0/1), donk (0/1), oop_raised (0/1), n_board
 //!   (3 to 5), board cards..., then per street (flop, turn, river): max_raises, per player (OOP, IP): n_bets, bet sizes..., n_raises,
 //!   raise sizes..., then 1326 OOP weights, 1326 IP weights].
@@ -25,6 +28,7 @@
 
 pub mod eval;
 pub mod game;
+pub mod skew;
 pub mod solver;
 
 use game::{Config, Game, GameError, Node, StreetSizes, NUM_COMBOS};
@@ -284,6 +288,22 @@ pub unsafe extern "C" fn pf_action_ev(h: *mut Handle, node: u32, reach: *const f
     let h = &mut *h;
     h.out = h.solver.action_ev(node as usize, std::slice::from_raw_parts(reach, len)).unwrap_or_default();
     h.out.as_ptr()
+}
+
+/// Skews `player`'s strategy for the next `pf_action_ev` calls (`Skew::parse` layout; `len` 0: as solved). 1 on success.
+///
+/// # Safety
+/// `h` must be a live handle from `pf_new`, `ptr` must point to `len` initialised, 8-byte aligned f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn pf_set_skew(h: *mut Handle, player: u32, ptr: *const f64, len: usize) -> u32 {
+    let skew = if len == 0 { None } else {
+        match skew::Skew::parse(player as usize, std::slice::from_raw_parts(ptr, len)) {
+            None => return 0,
+            s => s,
+        }
+    };
+    (*h).solver.set_skew(skew);
+    1
 }
 
 /// # Safety

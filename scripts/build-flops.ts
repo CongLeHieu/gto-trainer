@@ -4,7 +4,7 @@
 //   npm run build:flops                 # what is missing in the build folder, then publish; resumes after an interruption
 //   npm run build:flops -- --jobs 2
 //
-// Rebuild when the preflop grid, PLAY_SPOTS, the flop tree, the postflop solver or the format change: delete
+// Rebuild when the preflop grid, PLAY_SPOTS, the bots' flaws (bots.ts), the flop tree, the postflop solver or the format change: delete
 // bench/results/flops first (tests/play-flops.test.ts compares the shipped ranges with the preflop grid). The folder is
 // named by the content of its files, which are served as immutable.
 import { spawn } from 'node:child_process';
@@ -14,10 +14,10 @@ import { fileURLToPath } from 'node:url';
 import { withTies } from '../src/lib/chips';
 import equityMatrix from '../src/lib/equity-matrix.json';
 import tieMatrix from '../src/lib/equity-ties.json';
+import { flopRanges } from '../src/lib/play/bots';
 import { encodeFlop, flopClasses, flopFileName, sampleFlops } from '../src/lib/play/flopSet';
-import { FLOP_MAX_ITERATIONS, FLOP_TARGET, FLOPS_PER_POT, flopConfig, PLAY_BB, PLAY_SPOTS, playGame } from '../src/lib/play/spots';
-import { PostflopEngine, runSolve } from '../src/lib/postflop/postflop';
-import { preflopSpot } from '../src/lib/postflop/preflopSpot';
+import { FLOP_MAX_ITERATIONS, FLOP_TARGET, FLOPS_PER_POT, flopConfig, PLAY_SPOTS, playGame } from '../src/lib/play/spots';
+import { classesToCombos, PostflopEngine, runSolve } from '../src/lib/postflop/postflop';
 import { fnv1a64 } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { preflopService } from '../src/lib/preflopService';
@@ -36,18 +36,20 @@ const jobs = PLAY_SPOTS.flatMap((spot, s) => spot.pots.flatMap((pot, p) =>
 const fileOf = (name: string) => join(TMP, `${name}.json`);
 
 async function work(names: string[]) {
+  const m = withTies(loadEquityMatrix(equityMatrix as Parameters<typeof loadEquityMatrix>[0]), tieMatrix as Parameters<typeof withTies>[1]);
   const service = preflopService({
-    m: withTies(loadEquityMatrix(equityMatrix as Parameters<typeof loadEquityMatrix>[0]), tieMatrix as Parameters<typeof withTies>[1]),
+    m,
     fetchFile: async (name) => JSON.parse(readFileSync(join(ROOT, 'public/preflop', PREFLOP_GRID_ID, `${name}.json`), 'utf8')),
   });
   const module = new WebAssembly.Module(readFileSync(join(ROOT, 'src/lib/postflop/solver.wasm')));
   for (const j of jobs.filter((x) => names.includes(x.name))) {
     const t0 = Date.now(), game = playGame(j.spot);
-    const s = preflopSpot(game, await service.get(game, j.spot.opener), PLAY_BB, j.pot);
-    if (!s) throw new Error(`${j.name}: no such pot`);
+    const r = flopRanges(m, j.spot, await service.get(game, j.spot.opener), j.pot);
+    if (!r) throw new Error(`${j.name}: no such pot`);
+    const s = r.spot;
     const solve = new PostflopEngine(module).create(flopConfig(s, j.pot, j.flop));
     runSolve(solve, { maxIterations: FLOP_MAX_ITERATIONS, targetExploitability: FLOP_TARGET, step: 5 });
-    const file = encodeFlop(solve, j.flop, s.pot, s.stack);
+    const file = encodeFlop(solve, j.flop, s.pot, s.stack, r.bots.map((b) => ({ ...b, range: classesToCombos(b.range) })));
     writeFileSync(`${fileOf(j.name)}.tmp`, JSON.stringify(file));
     renameSync(`${fileOf(j.name)}.tmp`, fileOf(j.name));
     console.log(`${j.name} ${file.flop} ${file.iterations} it, ${file.exploitability}% pot, ${((Date.now() - t0) / 1000).toFixed(0)} s`);

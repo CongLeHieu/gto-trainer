@@ -3,7 +3,7 @@ import { RANKS } from '../cards';
 import { DrillGrade, GRADES } from '../drill';
 import { categoryOf, evaluate } from '../evaluator';
 import { isNum, isObject } from '../num';
-import type { NoGrade, PlayDecision, PlayView } from './playHand';
+import { NoGrade, PlayDecision, PlayView, POT_LIMITS } from './playHand';
 
 /** Equity (against the player's whole range) under which a bet of the bot is called a bluff, and a call a float. */
 export const BLUFF_EQUITY = 0.4, RIVER_BLUFF_EQUITY = 0.5, FLOAT_EQUITY = 0.33;
@@ -24,6 +24,20 @@ export function botPlay(log: readonly PlayDecision[], i: number): string | null 
   if (d.equity === undefined) return null;
   if (AGGRESSIVE.includes(kind)) return d.equity < (d.street === 'river' ? RIVER_BLUFF_EQUITY : BLUFF_EQUITY) ? 'bluff' : null;
   return kind === 'call' && d.street !== 'river' && d.equity < FLOAT_EQUITY ? 'float (call nhẹ)' : null;
+}
+
+const bestOf = (loss: readonly number[]) => loss.reduce((b, x, i) => (x < loss[b] ? i : b), 0);
+
+/**
+ * Where the best exploit of this bot is another action than the solver's best one, by more than the error of our
+ * solutions: both actions (indices of the options). null: the same, or not known.
+ */
+export function deviation(d: PlayDecision): { solver: number; exploit: number } | null {
+  const x = d.exploit?.loss;
+  if (!d.loss || !x || !d.exploit!.grade) return null;
+  const solver = bestOf(d.loss), exploit = bestOf(x);
+  const noise = d.street === 'preflop' ? 0.05 : POT_LIMITS.noise * d.pot;
+  return x[solver] - x[exploit] >= noise ? { solver, exploit } : null;
 }
 
 export const NO_GRADE_TEXT: Record<NoGrade, string> = {
@@ -51,21 +65,31 @@ export function handText(cards: readonly number[]): string {
 }
 
 /** Totals over the hands played in this browser. */
-export interface PlayTotals { hands: number; net: number; lost: number; graded: number; grades: Record<DrillGrade, number> }
+export interface PlayTotals {
+  hands: number; net: number; lost: number; graded: number;
+  /** Against the best exploit of a flawed bot. */
+  exploitLost: number; exploitGraded: number;
+  grades: Record<DrillGrade, number>;
+}
 
-export const noTotals = (): PlayTotals => ({ hands: 0, net: 0, lost: 0, graded: 0, grades: Object.fromEntries(GRADES.map((g) => [g, 0])) as PlayTotals['grades'] });
+export const noTotals = (): PlayTotals => ({ hands: 0, net: 0, lost: 0, graded: 0, exploitLost: 0, exploitGraded: 0, grades: Object.fromEntries(GRADES.map((g) => [g, 0])) as PlayTotals['grades'] });
 
 /** Stored totals, or empty ones when they are damaged. */
 export function parseTotals(x: unknown): PlayTotals {
   if (!isObject(x) || !isObject(x.grades)) return noTotals();
   const grades = x.grades;
-  return [x.hands, x.net, x.lost, x.graded, ...GRADES.map((g) => grades[g])].every(isNum) ? (x as unknown as PlayTotals) : noTotals();
+  const all = { exploitLost: 0, exploitGraded: 0, ...x }; // totals stored before the flawed bots have no exploit part
+  return [x.hands, x.net, x.lost, x.graded, all.exploitLost, all.exploitGraded, ...GRADES.map((g) => grades[g])].every(isNum) ? (all as unknown as PlayTotals) : noTotals();
 }
 
 /** Totals after a finished hand. */
 export function addHand(t: PlayTotals, v: PlayView): PlayTotals {
-  const grades = { ...t.grades };
-  for (const d of v.log) if (d.who === 'hero' && d.grade) grades[d.grade]++;
+  const grades = { ...t.grades }, flawed = v.opponent.id !== 'gto';
+  // against a flawed bot the counts are those of the exploit grade: it is what the player is there to practise
+  for (const d of v.log) {
+    const g = flawed ? d.exploit?.grade : d.grade;
+    if (d.who === 'hero' && g) grades[g]++;
+  }
   const r = v.result!;
-  return { hands: t.hands + 1, net: t.net + r.net, lost: t.lost + r.lost, graded: t.graded + r.graded, grades };
+  return { hands: t.hands + 1, net: t.net + r.net, lost: t.lost + r.lost, graded: t.graded + r.graded, exploitLost: t.exploitLost + r.exploitLost, exploitGraded: t.exploitGraded + r.exploitGraded, grades };
 }

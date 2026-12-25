@@ -5,10 +5,12 @@
 import { suitOf, cardToString, parseCards, rankOf } from '../cards';
 import { isNum, isObject } from '../num';
 import type { CalledPot } from '../preflop';
-import { ACTION_KINDS, mapCard, PostflopNode, PostflopSolution, PostflopSolve, reachAlong, SuitMap } from '../postflop/postflop';
+import { ACTION_KINDS, comboIndex, mapCard, PostflopNode, PostflopSolution, PostflopSolve, reachAlong, SuitMap } from '../postflop/postflop';
+import { skewStrategy } from '../postflop/skew';
+import { Bot, BotId, BOTS_KEY } from './bots';
 import type { PlaySpot } from './spots';
 
-export const FLOP_FORMAT = 1;
+export const FLOP_FORMAT = 2;
 /** Frequencies are stored in steps of 1/200, as in the preflop grid. */
 const QUANT = 200;
 
@@ -67,6 +69,8 @@ export interface FlopFile {
   ev: [number, number];
   /** Base64 bytes per player: two cards, weight (u16, 1/65535) and equity (u8, 1/255) of each hand. */
   hands: [string, string];
+  /** The bots the exploits were computed for (BOTS_KEY). */
+  bots: string;
   nodes: FlopFileNode[];
 }
 interface FlopFileNode {
@@ -81,7 +85,12 @@ interface FlopFileNode {
   l?: string;
   /** Loss of byte 255 (bb); byte b means lossTop * (b/255)^2, finer near zero, where it decides the grade. */
   lossTop?: number;
+  /** Against each flawed bot in the other seat: the same losses against the best exploit, and their top. */
+  e?: Partial<Record<BotId, [string, number]>>;
 }
+
+/** A flawed bot in seat `player` with the combo weights (postflop.ts order) it brings to this flop. */
+export interface FlopBot { bot: Bot; player: 0 | 1; range: Float64Array }
 
 /** A shipped flop: the solution of its flop street and, per decision node, what each action loses against the best (bb). */
 export interface SolvedFlop {
@@ -91,6 +100,8 @@ export interface SolvedFlop {
   sol: PostflopSolution;
   /** By node id, [action][hand]; NaN where the hand cannot be graded. */
   loss: Map<number, Float64Array>;
+  /** The same against the best exploit of the bot asked for (empty: the GTO bot, or the bot never plays this pot differently). */
+  exploit: Map<number, Float64Array>;
 }
 
 const toBase64 = (b: Uint8Array): string => {
@@ -119,9 +130,28 @@ export function lossOf(ev: ArrayLike<number>, nh: number): Float64Array {
   return out;
 }
 
-/** The file of a finished flop solve. */
-export function encodeFlop(solve: PostflopSolve, flop: number[], pot: number, stack: number): FlopFile {
+/** Losses as bytes, 255 for NaN and for the loss `top`. */
+function lossBytes(loss: Float64Array): [string, number] {
+  const top = Math.max(1e-6, ...loss.filter((v) => !Number.isNaN(v)));
+  return [toBase64(Uint8Array.from(loss, (v) => (Number.isNaN(v) ? 255 : Math.round(255 * Math.sqrt(v / top))))), round(top)];
+}
+
+/** The file of a finished flop solve, with the best exploits of `bots`. */
+export function encodeFlop(solve: PostflopSolve, flop: number[], pot: number, stack: number, bots: readonly FlopBot[]): FlopFile {
   const sol = solve.result();
+  /** How often each of a bot's hands takes the line to a node, its flaws included. */
+  const botReach = ({ bot, player, range }: FlopBot, path: number[]): Float64Array => {
+    const hands = sol.hands[player], equity = hands.map((h) => h.equity);
+    const reach = Float64Array.from(hands, (h) => range[comboIndex(...h.cards)]);
+    path.slice(0, -1).forEach((id, i) => {
+      const n = sol.nodes[id];
+      if (n.type !== 'decision' || n.player !== player) return;
+      const played = skewStrategy(bot.post.flop, n.actions.map((a) => a.kind), equity, n.strategy);
+      const a = n.actions.findIndex((x) => x.child === path[i + 1]);
+      for (let h = 0; h < reach.length; h++) reach[h] *= played[a * reach.length + h];
+    });
+    return reach;
+  };
   const ids = sol.nodes.flatMap((n, i) => (n ? [i] : []));
   const at = new Map(ids.map((id, i) => [id, i]));
   const paths = new Map<number, number[]>([[0, [0]]]);
@@ -134,12 +164,13 @@ export function encodeFlop(solve: PostflopSolve, flop: number[], pot: number, st
     const node: FlopFileNode = { t: 'decision', x, p: n.player, a: n.actions.map((a) => [ACTION_KINDS.indexOf(a.kind), round(a.to), at.get(a.child)!]) };
     if (n.actions.length < 2) return node;
     const nh = sol.hands[n.player].length, na = n.actions.length;
-    const f = new Uint8Array(na * nh), l = new Uint8Array(na * nh);
+    const f = new Uint8Array(na * nh);
     for (let h = 0; h < nh; h++) toUnits(n.actions.map((_, a) => n.strategy[a * nh + h])).forEach((u, a) => { f[a * nh + h] = u; });
     const loss = lossOf(solve.actionEv(id, reachAlong(sol, path)[1 - n.player]), nh);
-    const lossTop = Math.max(1e-6, ...loss.filter((v) => !Number.isNaN(v)));
-    loss.forEach((v, i) => { l[i] = Number.isNaN(v) ? 255 : Math.round(255 * Math.sqrt(v / lossTop)); });
-    return { ...node, f: toBase64(f), l: toBase64(l), lossTop: round(lossTop) };
+    const [l, lossTop] = lossBytes(loss);
+    const e = Object.fromEntries(bots.filter((b) => b.player !== n.player).map((b) =>
+      [b.bot.id, lossBytes(lossOf(solve.actionEv(id, botReach(b, path), { player: b.player, skew: b.bot.post }), nh))]));
+    return { ...node, f: toBase64(f), l, lossTop, e };
   });
   const hands = sol.hands.map((hs) => toBase64(Uint8Array.from(hs.flatMap((h) => {
     const w = Math.round(h.weight * 65535);
@@ -147,7 +178,7 @@ export function encodeFlop(solve: PostflopSolve, flop: number[], pot: number, st
   })))) as [string, string];
   return {
     format: FLOP_FORMAT, flop: flop.map(cardToString).join(''), pot: round(pot), stack: round(stack), iterations: sol.iterations,
-    exploitability: round(sol.exploitability), ev: sol.ev.map(round) as [number, number], hands, nodes,
+    exploitability: round(sol.exploitability), ev: sol.ev.map(round) as [number, number], hands, bots: BOTS_KEY, nodes,
   };
 }
 
@@ -159,16 +190,24 @@ export function flopCards(file: unknown): number[] {
   return parseCards(file.flop);
 }
 
-/** Decodes a shipped flop, its suits renamed by `suits`. Throws when the file is damaged. */
-export function decodeFlop(file: unknown, suits: SuitMap): SolvedFlop {
+/** Decodes a shipped flop, its suits renamed by `suits`, with the exploits of `bot`. Throws when the file is damaged. */
+export function decodeFlop(file: unknown, suits: SuitMap, bot: BotId = 'gto'): SolvedFlop {
   try {
-    return decode(file, suits);
+    return decode(file, suits, bot);
   } catch {
     throw damaged();
   }
 }
 
-function decode(file: unknown, suits: SuitMap): SolvedFlop {
+/** [action][hand] losses of a node; NaN for a hand that cannot be graded: the best action always has byte 0. */
+function losses(text: string, top: number, na: number, nh: number): Float64Array {
+  const b = fromBase64(text);
+  if (b.length !== na * nh || !isNum(top)) throw damaged();
+  const graded = Array.from({ length: nh }, (_, h) => Array.from({ length: na }, (_a, a) => b[a * nh + h]).some((x) => x < 255));
+  return Float64Array.from(b, (x, i) => (graded[i % nh] ? top * (x / 255) ** 2 : NaN));
+}
+
+function decode(file: unknown, suits: SuitMap, bot: BotId): SolvedFlop {
   const flop = flopCards(file).map((c) => mapCard(suits, c));
   const f = file as unknown as FlopFile;
   if (!isNum(f.pot) || !isNum(f.stack) || !Array.isArray(f.hands) || !Array.isArray(f.nodes)) throw damaged();
@@ -180,7 +219,7 @@ function decode(file: unknown, suits: SuitMap): SolvedFlop {
       weight: (b[5 * i + 2] * 256 + b[5 * i + 3]) / 65535, ev: NaN, equity: b[5 * i + 4] / 255,
     }));
   }) as PostflopSolution['hands'];
-  const loss = new Map<number, Float64Array>();
+  const loss = new Map<number, Float64Array>(), exploit = new Map<number, Float64Array>();
   const nodes = f.nodes.map((n, id): PostflopNode => {
     if (n.t === 'fold') return { type: 'fold', folder: n.p!, x: n.x };
     if (n.t === 'chance') return { type: 'chance', x: n.x, cards: [], children: [], suits: [] };
@@ -188,15 +227,15 @@ function decode(file: unknown, suits: SuitMap): SolvedFlop {
     const player = n.p!, nh = hands[player].length;
     const actions = n.a!.map(([kind, to, child]) => ({ kind: ACTION_KINDS[kind], to, child }));
     if (actions.length < 2) return { type: 'decision', player, x: n.x, actions, strategy: new Float64Array(nh).fill(1) };
-    const freq = fromBase64(n.f!), lost = fromBase64(n.l!);
-    if (freq.length !== nh * actions.length || lost.length !== freq.length) throw damaged();
-    // the best action always has byte 0, so a hand with 255 everywhere is one that cannot be graded
-    const graded = Array.from({ length: nh }, (_, h) => actions.some((_a, i) => lost[i * nh + h] < 255));
-    loss.set(id, Float64Array.from(lost, (b, i) => (graded[i % nh] ? n.lossTop! * (b / 255) ** 2 : NaN)));
+    const freq = fromBase64(n.f!);
+    if (freq.length !== nh * actions.length) throw damaged();
+    loss.set(id, losses(n.l!, n.lossTop!, actions.length, nh));
+    const e = n.e?.[bot];
+    if (e) exploit.set(id, losses(e[0], e[1], actions.length, nh));
     return { type: 'decision', player, x: n.x, actions, strategy: Float64Array.from(freq, (u) => u / QUANT) };
   });
   return {
-    flop, pot: f.pot, stack: f.stack, loss,
+    flop, pot: f.pot, stack: f.stack, loss, exploit,
     sol: { iterations: f.iterations, exploitability: f.exploitability, ev: f.ev, nodeCount: nodes.length, hands, nodes },
   };
 }

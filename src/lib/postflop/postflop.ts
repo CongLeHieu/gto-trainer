@@ -2,6 +2,7 @@
 // crates/postflop. Pure (no DOM): the worker (postflopWorker.ts) and the tests load the .wasm bytes and pass the module in.
 // Chip amounts are in bb; player 0 = OOP (acts first), 1 = IP.
 import { classOf, HAND_CLASSES } from '../hands';
+import { encodeSkew, StreetSkews } from './skew';
 
 export const NUM_COMBOS = 1326;
 const FORMAT_VERSION = 5;
@@ -190,6 +191,8 @@ interface Exports {
   pf_export(h: number): number;
   pf_export_street(h: number, root: number): number;
   pf_action_ev(h: number, node: number, reach: number, len: number): number;
+  /** Skews `player` in the next pf_action_ev calls (crates/postflop/src/skew.rs), len 0: as solved. 0: not valid. */
+  pf_set_skew(h: number, player: number, ptr: number, len: number): number;
   pf_export_len(h: number): number;
   pf_eval7(c0: number, c1: number, c2: number, c3: number, c4: number, c5: number, c6: number): number;
 }
@@ -283,9 +286,13 @@ export class PostflopSolve {
    * any scale. The opponent keeps its average strategy, the player plays its best after the action, so the best action
    * minus the chosen one is what that single decision costs. NaN: no opponent hand to play against. A hand holding a
    * card dealt on the way has no meaningful value (nobody can hold it).
+   *
+   * `skew`: the opponent deviates from its average strategy that way here and on every later street, so the best action is
+   * the best exploit of it (T-11b). Only for nodes of the first street; `reach` must then be the skewed player's own.
    */
-  actionEv(node: number, reach: Float64Array): Float64Array {
+  actionEv(node: number, reach: Float64Array, skew?: { player: 0 | 1; skew: StreetSkews }): Float64Array {
     const h = this.live(), n = reach.length;
+    this.setSkew(h, skew?.player ?? 0, skew ? encodeSkew(skew.skew) : new Float64Array(0));
     const ptr = this.x.pf_alloc(n) >>> 0;
     try {
       new Float64Array(this.x.memory.buffer, ptr, n).set(reach);
@@ -294,6 +301,15 @@ export class PostflopSolve {
       return v;
     } finally {
       this.x.pf_free(ptr, n);
+    }
+  }
+  private setSkew(h: number, player: number, values: Float64Array): void {
+    const ptr = this.x.pf_alloc(values.length) >>> 0;
+    try {
+      new Float64Array(this.x.memory.buffer, ptr, values.length).set(values);
+      if (!this.x.pf_set_skew(h, player, ptr, values.length)) throw new Error('Kiểu chơi của bot không hợp lệ');
+    } finally {
+      this.x.pf_free(ptr, values.length);
     }
   }
   dispose(): void {

@@ -1,5 +1,6 @@
 /* Đấu bot (T-11a): lazy with its chunk. */
 .pb-config { align-items: end; }
+.pb-weakness { margin: var(--sp-2) 0; }
 .pb-table { outline: none; }
 .pb-seat { max-width: 320px; margin: var(--sp-2) auto; padding: var(--sp-2) var(--sp-3); }
 .pb-cards { display: flex; gap: var(--sp-1); margin: var(--sp-1) 0; }
@@ -25,6 +26,7 @@
 .pb-step.pb-bad { border-left-color: var(--bad); }
 .pb-step p { margin: 2px 0; }
 .pb-mix { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.pb-two { display: flex; flex-wrap: wrap; gap: 2px 16px; }
 .pb-chosen { color: var(--text); font-weight: 600; }
 .pb-tag { display: inline-block; padding: 0 8px; border-radius: var(--r-pill); background: var(--lacquer); color: var(--brand); font-size: var(--fs-sm); }
 /* Phone: seats in one line, and the buttons always on screen (QA T-11a D-1) */

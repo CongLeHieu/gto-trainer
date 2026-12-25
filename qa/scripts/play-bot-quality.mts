@@ -1,11 +1,12 @@
 // How well the bot plays against several kinds of player: EV its own choices lose (bb per hand and % of the pot), by street.
-// node node_modules/vite-node/dist/cli.mjs qa/scripts/play-bot-quality.mts [seconds] [spot index]
+// node node_modules/vite-node/dist/cli.mjs qa/scripts/play-bot-quality.mts [seconds] [spot index] [bot id]
 import { nodeDeps } from '../../tests/playHelpers';
 import { playHand, PlayView } from '../../src/lib/play/playHand';
+import { botOf } from '../../src/lib/play/bots';
 import { PLAY_SPOTS } from '../../src/lib/play/spots';
 import { rng } from '../../src/lib/cards';
 
-const seconds = +(process.argv[2] ?? 50), spot = PLAY_SPOTS[+(process.argv[3] ?? 0)];
+const seconds = +(process.argv[2] ?? 50), spot = PLAY_SPOTS[+(process.argv[3] ?? 0)], bot = botOf(process.argv[4]);
 const calm = (v: PlayView) => v.ask!.options.findIndex((o) => o.kind === 'call' || o.kind === 'check');
 const policies: Record<string, (v: PlayView, r: () => number) => number> = {
   station: (v) => Math.max(calm(v), 0),
@@ -17,7 +18,7 @@ for (const [name, choose] of Object.entries(policies)) {
   let hands = 0, net = 0;
   for (let seed = 1; Date.now() - t0 < (seconds * 1000) / 3; seed++) {
     const r = rng(seed * 77);
-    const v = await playHand(spot, seed % 2 === 0, seed, nodeDeps((x) => choose(x, r)));
+    const v = await playHand(spot, seed % 2 === 0, seed, nodeDeps((x) => choose(x, r)), bot);
     hands++;
     net += v.result!.net;
     for (const d of v.log) {

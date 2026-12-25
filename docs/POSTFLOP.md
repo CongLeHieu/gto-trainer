@@ -5,7 +5,7 @@ yet in the app's tabs.
 Owner: developer.
 
 ## P4-3 — what the bots need (docs/BOTS.md "Needs first")
-- **EV of every action** (`PostflopSolve.actionEv`, `pf_action_ev`): at any decision node, for every hand of the player to
+- **EV of every action** (`PostflopSolve.actionEv`, `pf_action_ev`; against a deliberately flawed opponent with `skew`, docs/BOTS.md T-11b): at any decision node, for every hand of the player to
   act, chips counted from the node on (fold = 0). Input: the opponent's reach there (`reachAlong`), any scale. The opponent
   plays its average strategy, **the player plays a best response after the action**. Its own average strategy would be
   wrong: after an action a hand almost never takes, that average is mostly the first iterations' play and the action looks

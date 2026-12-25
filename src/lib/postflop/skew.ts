@@ -1,0 +1,68 @@
+// Deliberately flawed play (T-11b, docs/BOTS.md): a solved strategy with probability moved from one action to another, by
+// share and by hand strength. The bot plays from `skewStrategy`; the best exploit comes from the solver, which applies the
+// same rule on every later street (crates/postflop/src/skew.rs). tests/skew.test.ts keeps the two equal. Pure.
+import type { ActionKind, Street } from './postflop';
+
+/** The change on one street. Equities are against the opponent's whole range at the start of the street; all values 0..1. */
+export interface StreetSkew {
+  /** Hands below this equity are weak. */
+  weak: number;
+  /** Weak hands: share of the checks that become a bet (the middle size). */
+  bluff: number;
+  /** Weak hands: share of the folds that become a raise (the smallest one; nothing where the tree has no raise). */
+  raise: number;
+  /** Share of the folds that become a call, for hands with at least `callMin` equity. */
+  call: number;
+  callMin: number;
+  /** Share of the calls that become a fold, for hands below `foldMax` equity. */
+  fold: number;
+  foldMax: number;
+  /** Share of the raises (all-in included) that become a call. */
+  soften: number;
+}
+export type StreetSkews = Partial<Record<Street, Partial<StreetSkew>>>;
+
+const FIELDS = ['weak', 'bluff', 'raise', 'call', 'callMin', 'fold', 'foldMax', 'soften'] as const satisfies readonly (keyof StreetSkew)[];
+const ORDER = ['flop', 'turn', 'river'] as const satisfies readonly Street[];
+
+/** The solver's flat layout (`Skew::parse`). */
+export const encodeSkew = (s: StreetSkews): Float64Array => Float64Array.from(ORDER.flatMap((street) => FIELDS.map((f) => s[street]?.[f] ?? 0)));
+
+/** `strategy` ([action][hand], rows per hand summing to 1) played with the change `k`; `equity` per hand. */
+export function skewStrategy(k: Partial<StreetSkew> | undefined, kinds: readonly ActionKind[], equity: ArrayLike<number>, strategy: Float64Array): Float64Array {
+  if (!k) return strategy;
+  const { weak = 0, bluff = 0, raise = 0, call = 0, callMin = 0, fold = 0, foldMax = 0, soften = 0 } = k;
+  const out = strategy.slice(), nh = equity.length;
+  const f = kinds.indexOf('fold');
+  if (f < 0) {
+    const check = kinds.indexOf('check'), bets = kinds.flatMap((x, a) => (x === 'bet' ? [a] : []));
+    const bet = bets.length ? bets[bets.length >> 1] : kinds.indexOf('allin');
+    if (check < 0 || bet < 0) return out;
+    for (let h = 0; h < nh; h++) {
+      if (!(equity[h] < weak)) continue;
+      const moved = bluff * out[check * nh + h];
+      out[check * nh + h] -= moved;
+      out[bet * nh + h] += moved;
+    }
+    return out;
+  }
+  const c = kinds.indexOf('call'), r = kinds.indexOf('raise');
+  if (c < 0) return out;
+  for (let h = 0; h < nh; h++) {
+    const folds = out[f * nh + h], calls = out[c * nh + h];
+    const up = equity[h] < weak && r >= 0 ? raise * folds : 0;
+    const on = equity[h] >= callMin ? call * folds : 0;
+    const off = equity[h] < foldMax ? fold * calls : 0;
+    let down = 0;
+    for (let a = 0; a < kinds.length; a++) {
+      if (a === f || a === c) continue;
+      const m = soften * out[a * nh + h];
+      out[a * nh + h] -= m;
+      down += m;
+    }
+    out[f * nh + h] = folds - up - on + off;
+    out[c * nh + h] = calls + on - off + down;
+    if (r >= 0) out[r * nh + h] += up;
+  }
+  return out;
+}

@@ -735,3 +735,78 @@ fn exported_suits_map_the_solved_card() {
     }
     assert_eq!(moved, 13);
 }
+
+// ---- skewed strategies (T-11b) ----
+
+const NO_SKEW: [f64; 24] = [0.0; 24];
+/// Every kind of change at once, a different one on each street.
+const MESSY: [f64; 24] = [0.4, 0.5, 0.3, 0.2, 0.0, 0.0, 0.0, 0.0, 0.4, 0.6, 0.0, 0.5, 0.2, 0.0, 0.0, 0.5, 0.5, 0.6, 0.0, 0.0, 0.0, 0.6, 0.85, 0.0];
+
+#[test]
+fn skew_moves_probability_and_keeps_the_sum() {
+    use crate::skew::{apply, Skew};
+    let k = Skew::parse(0, &MESSY).unwrap().streets[0];
+    // hands: weak, strong
+    let mut s = vec![0.8, 0.1, 0.2, 0.2, 0.0, 0.7];
+    apply(&k, &[ActionKind::Fold, ActionKind::Call, ActionKind::Raise], &[0.2, 0.9], &mut s);
+    let want = [0.8 * 0.5, 0.1 * 0.8, 0.2 + 0.16, 0.2 + 0.02, 0.24, 0.7];
+    s.iter().zip(want).for_each(|(a, b)| assert!((a - b).abs() < 1e-6, "{s:?}"));
+    // the middle bet takes the bluffs
+    let mut s = vec![1.0, 0.0, 0.0, 0.0];
+    apply(&k, &[ActionKind::Check, ActionKind::Bet, ActionKind::Bet, ActionKind::Bet], &[0.2], &mut s);
+    assert_eq!(s, [0.5, 0.0, 0.5, 0.0]);
+    assert!(Skew::parse(2, &MESSY).is_none() && Skew::parse(0, &MESSY[1..]).is_none());
+    let mut bad = MESSY;
+    bad[2] = 0.9; // with the 0.2 of the calls: more than every fold
+    assert!(Skew::parse(0, &bad).is_none());
+}
+
+/// No change gives the plain values; a flawed opponent never earns a best response less than the equilibrium does.
+#[test]
+fn best_response_to_a_skewed_opponent() {
+    use crate::skew::Skew;
+    for board in ["Kh 8h 5c", "Kh 8h 5c 2s", "Kh 8h 5c 2s 7d"] {
+        let mut c = flop_cfg(board);
+        c.donk = true;
+        let mut s = Solver::new(Game::new(c).unwrap());
+        s.run(150).unwrap();
+        let reach = s.game.hands[1].weight.clone();
+        let n = s.game.hands[0].cards.len();
+        let plain = s.action_ev(0, &reach).unwrap();
+        s.set_skew(Skew::parse(1, &NO_SKEW));
+        assert_eq!(s.action_ev(0, &reach).unwrap(), plain);
+        s.set_skew(Skew::parse(1, &MESSY));
+        let skewed = s.action_ev(0, &reach).unwrap();
+        let best = |ev: &[f64]| mean_at_root(&s, 0, |h| ev[h].max(ev[n + h]));
+        assert!(best(&skewed) > best(&plain) + 0.01, "{board}: {} vs {}", best(&skewed), best(&plain));
+        // the skew is on the other player: the opponent's own decisions are valued as before
+        s.set_skew(Skew::parse(0, &MESSY));
+        assert_eq!(s.action_ev(0, &reach).unwrap(), plain);
+        s.set_skew(None);
+        assert_eq!(s.action_ev(0, &reach).unwrap(), plain);
+        if let Some(turn) = s.game.nodes.iter().position(|n| matches!(n, Node::Chance { .. })) {
+            let Node::Chance { deals, .. } = s.game.nodes[turn] else { unreachable!() };
+            let below = s.game.deals(deals)[0].child as usize;
+            s.set_skew(Skew::parse(1, &MESSY));
+            assert!(s.action_ev(below, &vec![1.0; s.game.hands[1].cards.len()]).is_none());
+        }
+    }
+}
+
+/// The equities on the turn and river of a flop game are the root equities of the games that start there.
+#[test]
+fn street_equities_match_the_later_game() {
+    let flop = Solver::new(Game::new(flop_cfg("Kh 8h 5c")).unwrap());
+    let all = flop.street_equity(1);
+    for dealt in ["2s", "2s 7d"] {
+        let s = Solver::new(Game::new(flop_cfg(&format!("Kh 8h 5c {dealt}"))).unwrap());
+        let later = s.street_equity(1).root;
+        let cards = board(dealt);
+        let mine = if cards.len() == 1 { &all.turn[cards[0] as usize] } else { &all.river[crate::game::combo_index(cards[0], cards[1])] };
+        let h0 = &flop.game.hands[1].cards;
+        for (c, e) in s.game.hands[1].cards.iter().zip(&later) {
+            let h = h0.iter().position(|x| x == c).unwrap();
+            assert!((mine[h] - e).abs() < 5e-3, "{dealt}: {} vs {e}", mine[h]);
+        }
+    }
+}

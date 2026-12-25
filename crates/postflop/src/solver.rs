@@ -14,7 +14,8 @@
 
 use std::ops::Range;
 
-use crate::game::{CardSums, Game, GameError, Hands, Node, Span, FLOP, FULL_BOARD};
+use crate::game::{combo_index, ActionKind, CardSums, Game, GameError, Hands, Node, Span, FLOP, FULL_BOARD};
+use crate::skew::{self, Skew};
 
 const ALPHA: f64 = 1.5;
 const GAMMA: f64 = 2.0;
@@ -170,6 +171,47 @@ pub struct Solver {
     /// Last `exploitability` with the iterations it was computed at (the export reuses the solve loop's last check).
     checked: std::cell::Cell<Option<(u32, f64)>>,
     pub iterations: u32,
+    skewed: Option<Skewed>,
+}
+
+/// How the opponent of `action_ev` deviates from its average strategy, and the equities that decide which hands do.
+struct Skewed {
+    skew: Skew,
+    equity: StreetEquity,
+}
+
+/// Equity of a player's hands against the opponent's whole range at the root, by the cards dealt so far.
+pub(crate) struct StreetEquity {
+    pub root: Vec<f32>,
+    /// Flop games: by turn card.
+    pub turn: Vec<Vec<f32>>,
+    /// Flop and turn games: by strength slot.
+    pub river: Vec<Vec<f32>>,
+}
+
+/// Where `best` is: the street (0 flop, 2 river) and the cards dealt: `FULL_BOARD`, a turn card or a strength slot.
+#[derive(Clone, Copy)]
+struct Place {
+    street: usize,
+    slot: usize,
+}
+
+impl Place {
+    fn deal(self, g: &Game, card: u8) -> Place {
+        let slot = if self.slot == FULL_BOARD { card as usize } else { combo_index(self.slot as u8, card) };
+        debug_assert!(self.street < 2 && g.cfg.board.len() < 5);
+        Place { street: self.street + 1, slot }
+    }
+}
+
+impl Skewed {
+    fn equity(&self, g: &Game, at: Place) -> &[f32] {
+        match at.street - g.cfg.first_street() {
+            0 => &self.equity.root,
+            1 if at.street == 1 => &self.equity.turn[at.slot],
+            _ => &self.equity.river[at.slot],
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -194,7 +236,7 @@ impl Solver {
     /// The regret / strategy buffers are allocated by the first `run`, so a caller can build (and validate) a game
     /// first and free an older solve before this one takes its memory (wasm memory never shrinks).
     pub fn new(game: Game) -> Solver {
-        Solver { game, buffers: Buffers::None, scratch: Vec::new(), river: River::default(), checked: Default::default(), iterations: 0 }
+        Solver { game, buffers: Buffers::None, scratch: Vec::new(), river: River::default(), checked: Default::default(), iterations: 0, skewed: None }
     }
 
     pub fn run(&mut self, iterations: u32) -> Result<(), GameError> {
@@ -401,20 +443,21 @@ impl Solver {
 
     /// `root_value(t, Mode::BestResponse)` in f32 (about twice as fast).
     fn best_response(&self, t: usize) -> f64 {
-        let v = self.best_values(0, t, &self.game.hands[1 - t].weight);
+        let v = self.best_values(0, t, &self.game.hands[1 - t].weight, None);
         v.iter().zip(&self.game.hands[t].weight).map(|(v, w)| v * w).sum::<f64>() / self.game.compatible_pairs
     }
 
     /// Counterfactual values of `t`'s best response from `node` on, against opponent reach `opp` (not all zero).
-    fn best_values(&self, node: usize, t: usize, opp: &[f64]) -> Vec<f64> {
+    fn best_values(&self, node: usize, t: usize, opp: &[f64], skewed: Option<&Skewed>) -> Vec<f64> {
         let g = &self.game;
         let opp32: Vec<f32> = opp.iter().map(|&w| w as f32).collect();
         let mut out = vec![0.0f32; g.hands[t].cards.len()];
         let mut scratch = vec![0.0f32; scratch_len(g, node)];
+        let at = Place { street: g.cfg.first_street(), slot: FULL_BOARD };
         match &self.buffers {
             Buffers::None => return self.evaluate(node, t, opp, Mode::BestResponse),
-            Buffers::Full(s) => best(g, &s.strategy_sum, node, t, &opp32, &mut out, &mut scratch),
-            Buffers::Packed(s) => best(g, &s.strategy_sum, node, t, &opp32, &mut out, &mut scratch),
+            Buffers::Full(s) => best(&Best { g, sums: &s.strategy_sum, t, skewed }, node, at, &opp32, &mut out, &mut scratch),
+            Buffers::Packed(s) => best(&Best { g, sums: &s.strategy_sum, t, skewed }, node, at, &opp32, &mut out, &mut scratch),
         }
         out.into_iter().map(f64::from).collect()
     }
@@ -431,12 +474,18 @@ impl Solver {
     /// holding a dealt card gets a meaningless number; the caller knows the cards. Below a flop or turn node, `reach` must
     /// have the suit symmetries of the spot, as any reach under the solver's own strategy does.
     ///
+    /// With `set_skew` on the opponent, it plays its skewed strategy instead; `node` must then be on the first street.
+    ///
     /// None: `node` is not a decision node or `reach` does not fit the opponent's hands.
     pub fn action_ev(&self, node: usize, reach: &[f64]) -> Option<Vec<f64>> {
         let g = &self.game;
         let &Node::Decision { player, x, edges, .. } = g.nodes.get(node)? else { return None };
         let t = player as usize;
         if reach.len() != g.hands[1 - t].cards.len() || reach.iter().any(|r| !(r.is_finite() && *r >= 0.0)) {
+            return None;
+        }
+        let skewed = self.skewed.as_ref().filter(|s| s.skew.player != t);
+        if skewed.is_some() && !self.on_first_street(node) {
             return None;
         }
         let edges = g.actions(edges);
@@ -449,11 +498,92 @@ impl Solver {
         let compat = g.compat_totals(t, &opp);
         let mut out = Vec::with_capacity(edges.len() * compat.len());
         for e in edges {
-            let v = self.best_values(e.child as usize, t, &opp);
+            let v = self.best_values(e.child as usize, t, &opp, skewed);
             // below MIN_COMPATIBLE the f32 values are rounding noise
             out.extend(v.iter().zip(&compat).map(|(v, &c)| if c > MIN_COMPATIBLE { v / c + x[t] } else { f64::NAN }));
         }
         Some(out)
+    }
+
+    /// Makes `skew.player` deviate from its average strategy in every later `action_ev` (None: play it as it is).
+    pub fn set_skew(&mut self, skew: Option<Skew>) {
+        let old = self.skewed.take();
+        self.skewed = skew.map(|skew| {
+            // the equities depend on the ranges only
+            let equity = match old {
+                Some(o) if o.skew.player == skew.player => o.equity,
+                _ => self.street_equity(skew.player),
+            };
+            Skewed { skew, equity }
+        });
+    }
+
+    fn on_first_street(&self, node: usize) -> bool {
+        let mut todo = vec![0];
+        while let Some(id) = todo.pop() {
+            if id == node {
+                return true;
+            }
+            if let Node::Decision { edges, .. } = self.game.nodes[id] {
+                todo.extend(self.game.actions(edges).iter().map(|e| e.child as usize));
+            }
+        }
+        false
+    }
+
+    pub(crate) fn street_equity(&self, p: usize) -> StreetEquity {
+        let g = &self.game;
+        let opp = &g.hands[1 - p].weight;
+        let root = self.root_equity(p).into_iter().map(|e| e as f32).collect();
+        let (mut turn, mut river) = (Vec::new(), Vec::new());
+        if g.cfg.board.len() == 5 {
+            return StreetEquity { root, turn, river };
+        }
+        let n = g.hands[p].cards.len();
+        // per slot: compatible reach, and the reach beaten minus the reach lost to
+        let nets: Vec<(usize, Vec<f64>, Vec<f64>)> = g.slots(FULL_BOARD).into_iter().map(|slot| {
+            let mut reach = opp.clone();
+            for c in g.slot_cards(slot) {
+                g.hands[1 - p].with_card[c as usize].iter().for_each(|&h| reach[h] = 0.0);
+            }
+            let (w, l) = self.showdown_sums(p, &reach, slot);
+            // a hand holding a dealt card is not there: no reach to meet, so no part in the averages over cards
+            let mut all = g.compat_totals(p, &reach);
+            for c in g.slot_cards(slot) {
+                g.hands[p].with_card[c as usize].iter().for_each(|&h| all[h] = 0.0);
+            }
+            (slot, all, w.iter().zip(l).map(|(w, l)| w - l).collect())
+        }).collect();
+        let equity = |all: f64, net: f64| if all > 0.0 { ((all + net) / 2.0 / all) as f32 } else { 0.0 };
+        river.resize(nets.iter().map(|x| x.0).max().unwrap_or(0) + 1, Vec::new());
+        for (slot, all, net) in &nets {
+            river[*slot] = all.iter().zip(net).map(|(&a, &n)| equity(a, n)).collect();
+        }
+        if g.cfg.board.len() == 3 {
+            let mut sums = vec![(vec![0.0; n], vec![0.0; n]); 52];
+            for (slot, all, net) in &nets {
+                for c in g.slot_cards(*slot) {
+                    let (a, s) = &mut sums[c as usize];
+                    a.iter_mut().zip(all).for_each(|(x, y)| *x += y);
+                    s.iter_mut().zip(net).for_each(|(x, y)| *x += y);
+                }
+            }
+            turn = sums.into_iter().map(|(all, net)| all.iter().zip(&net).map(|(&a, &n)| equity(a, n)).collect()).collect();
+        }
+        StreetEquity { root, turn, river }
+    }
+
+    /// Equity of player `t`'s hands against the opponent's whole range (all-in to the river), 0 without a compatible hand.
+    fn root_equity(&self, t: usize) -> Vec<f64> {
+        let g = &self.game;
+        let opp = &g.hands[1 - t].weight;
+        let net: Vec<f64> = if g.cfg.board.len() == 5 {
+            let (w, l) = self.showdown_sums(t, opp, FULL_BOARD);
+            w.iter().zip(l).map(|(w, l)| w - l).collect()
+        } else {
+            self.runout_net(t, opp, FULL_BOARD)
+        };
+        g.compat_totals(t, opp).iter().zip(net).map(|(&c, d)| if c > 0.0 { (c + d) / 2.0 / c } else { 0.0 }).collect()
     }
 
     /// Expected value (chips, start-of-solve basis) of each player under the average strategies.
@@ -468,16 +598,10 @@ impl Solver {
         let g = &self.game;
         let opp = &g.hands[1 - t].weight;
         let v = self.evaluate(0, t, opp, Mode::Average);
-        let net = if g.cfg.board.len() == 5 {
-            let (w, l) = self.showdown_sums(t, opp, FULL_BOARD);
-            w.iter().zip(l).map(|(w, l)| w - l).collect()
-        } else {
-            self.runout_net(t, opp, FULL_BOARD)
-        };
         let compat = g.compat_totals(t, opp);
-        let per_hand = |f: &dyn Fn(usize) -> f64| (0..v.len()).map(|h| if compat[h] > 0.0 { f(h) / compat[h] } else { 0.0 }).collect();
+        let per_hand = (0..v.len()).map(|h| if compat[h] > 0.0 { v[h] / compat[h] } else { 0.0 }).collect();
         let root = v.iter().zip(&g.hands[t].weight).map(|(v, w)| v * w).sum::<f64>() / g.compatible_pairs;
-        (per_hand(&|h| v[h]), per_hand(&|h| (compat[h] + net[h]) / 2.0), root)
+        (per_hand, self.root_equity(t), root)
     }
 }
 
@@ -908,9 +1032,18 @@ fn terminal(g: &Game, node: usize, t: usize, opp: &[f32], out: &mut [f32]) {
     }
 }
 
-/// Values of `t`'s best response to the opponent's average strategy, from a reach that is not all zero.
+/// What stays the same all the way down a `best` walk.
+struct Best<'a, T> {
+    g: &'a Game,
+    sums: &'a [T],
+    t: usize,
+    skewed: Option<&'a Skewed>,
+}
+
+/// Values of `t`'s best response to the opponent's average (or skewed) strategy, from a reach that is not all zero.
 #[inline(never)]
-fn best<T: Cell>(g: &Game, sums: &[T], node: usize, t: usize, opp: &[f32], out: &mut [f32], scratch: &mut [f32]) {
+fn best<T: Cell>(b: &Best<T>, node: usize, at: Place, opp: &[f32], out: &mut [f32], scratch: &mut [f32]) {
+    let &Best { g, sums, t, skewed } = b;
     match g.nodes[node] {
         Node::Decision { player, edges, offset, .. } => {
             let (edges, nh) = (g.actions(edges), g.hands[player as usize].cards.len());
@@ -918,7 +1051,7 @@ fn best<T: Cell>(g: &Game, sums: &[T], node: usize, t: usize, opp: &[f32], out: 
             if player as usize == t {
                 out.fill(f32::NEG_INFINITY);
                 for e in edges {
-                    best(g, sums, e.child as usize, t, opp, v, rest);
+                    best(b, e.child as usize, at, opp, v, rest);
                     out.iter_mut().zip(v.iter()).for_each(|(o, &v)| *o = if v > *o { v } else { *o });
                 }
                 return;
@@ -927,11 +1060,15 @@ fn best<T: Cell>(g: &Game, sums: &[T], node: usize, t: usize, opp: &[f32], out: 
             let (reach, rest) = rest.split_at_mut(edges.len() * nh);
             let (total, rest) = rest.split_at_mut(nh);
             current_strategy(&sums[block], reach, total);
+            if let Some(s) = skewed {
+                let kinds: Vec<ActionKind> = edges.iter().map(|e| e.action.kind).collect();
+                skew::apply(&s.skew.streets[at.street], &kinds, s.equity(g, at), reach);
+            }
             out.fill(0.0);
             for (e, r) in edges.iter().zip(reach.chunks_exact_mut(nh)) {
                 r.iter_mut().zip(opp).for_each(|(r, &o)| *r *= o);
                 if r.iter().any(|&r| r > 0.0) {
-                    best(g, sums, e.child as usize, t, r, v, rest);
+                    best(b, e.child as usize, at, r, v, rest);
                     out.iter_mut().zip(v.iter()).for_each(|(o, &v)| *o += v);
                 }
             }
@@ -948,7 +1085,7 @@ fn best<T: Cell>(g: &Game, sums: &[T], node: usize, t: usize, opp: &[f32], out: 
                     g.hands[1 - t].with_card[d.card as usize].iter().for_each(|&h| reach[h] = 0.0);
                     v.fill(0.0);
                     if reach.iter().any(|&r| r > 0.0) {
-                        best(g, sums, d.child as usize, t, reach, v, rest);
+                        best(b, d.child as usize, at.deal(g, d.card), reach, v, rest);
                         g.hands[t].with_card[d.card as usize].iter().for_each(|&h| v[h] = 0.0);
                     }
                 }
