@@ -10,8 +10,16 @@ const rec = (name, pass, detail = '') => {
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`);
 };
 
+/** Opens a view by its place in the navigation (UX-3): the section, then the view when the section has several. */
+const PLACES = {
+  Plan: ['Hôm nay'], Trainer: ['Luyện tập', 'Push/fold ≤ 20bb'], Preflop: ['Luyện tập', 'Preflop 15–60bb'],
+  Bot: ['Chơi', 'Đấu bot'], Mini: ['Chơi', 'Giải tay đôi'], Run: ['Chơi', 'Chơi cả giải'],
+  Study: ['Tra cứu', 'Lời giải'], 'Push/Fold': ['Tra cứu', 'Bảng push/fold'], Ranges: ['Tra cứu', 'Range'], Equity: ['Tra cứu', 'Equity'], ICM: ['Tra cứu', 'ICM'], Hands: ['Soi hand'],
+};
 async function tab(page, name) {
-  await page.locator('nav button', { hasText: name }).first().click();
+  const [section, view] = PLACES[name];
+  await page.locator('.main-nav button', { hasText: section }).click();
+  if (view) await page.locator('.section-nav').getByRole('button', { name: view, exact: true }).click();
 }
 
 (async () => {
@@ -52,14 +60,15 @@ async function tab(page, name) {
     await p.goto(BASE);
     await p.waitForSelector('nav button');
     const ms = [];
-    for (const name of ['Ranges', 'Push/Fold', 'ICM', 'Study', 'Hands']) {
+    await p.locator('.main-nav button', { hasText: 'Tra cứu' }).click();
+    for (const name of ['Range', 'Bảng push/fold', 'ICM', 'Equity', 'Soi hand']) {
       ms.push(await p.evaluate((n) => new Promise((res) => {
         const t0 = performance.now();
         const main = document.querySelector('main');
         const done = () => { if (![...main.querySelectorAll(':scope > p.muted')].some((e) => e.textContent === 'Đang tải…')) { o.disconnect(); res(Math.round(performance.now() - t0)); } };
         const o = new MutationObserver(done);
         o.observe(main, { childList: true, subtree: true });
-        [...document.querySelectorAll('nav button')].find((b) => b.textContent === n).click();
+        [...document.querySelectorAll('.section-nav button, .main-nav button')].find((b) => b.textContent === n).click();
       }), name));
     }
     rec('first open of a lazy tab is not held back (fastest < 250 ms)', Math.min(...ms) < 250, `${ms.join(', ')} ms`);
@@ -67,7 +76,7 @@ async function tab(page, name) {
   }
   const headerText = await page.textContent('header');
   rec('app loads, auth area (local mode or sign-in)', /Local mode|Đăng nhập|Đăng xuất/.test(headerText), headerText.slice(0, 80));
-  // B-70: one-row header on desktop; on a phone a compact header (≤ 112px) with the 6 tabs on one scrollable line.
+  // B-70: one-row header on desktop; on a phone a compact header with the sections in a bar at the bottom (UX-3).
   const headerBox = (p) => p.evaluate(() => ({
     h: document.querySelector('header').getBoundingClientRect().height, sw: document.documentElement.scrollWidth,
     tops: [...new Set([...document.querySelectorAll('nav[aria-label="Mục chính"] button')].map((b) => b.offsetTop))].length,
@@ -109,6 +118,40 @@ async function tab(page, name) {
     await tp.close();
   }
 
+  // ---------------- Navigation (UX-3) ----------------
+  {
+    rec('home: a new visit starts at "Hôm nay" with the ways in', (await page.locator('.main-nav [aria-current="page"]').textContent()) === 'Hôm nay' && (await page.locator('.tp-start li').count()) === 4);
+    await page.locator('.tp-start').getByRole('button', { name: /Tra lời giải/ }).click();
+    const at = () => page.locator('.section-nav [aria-current="page"]').textContent();
+    await tab(page, 'ICM');
+    await page.goBack();
+    const back = await at();
+    await page.reload();
+    await page.locator('.section-nav').waitFor();
+    rec('nav: Back returns to the last view, a reload stays on it', back === 'Lời giải' && (await at()) === 'Lời giải', back);
+    await tab(page, 'Hands');
+    await page.locator('.main-nav button', { hasText: 'Tra cứu' }).click();
+    rec('nav: a section opens on the view used last', (await at()) === 'Lời giải');
+    for (const width of [320, 768, 901]) {
+      const wp = await browser.newPage({ viewport: { width, height: 800 } });
+      await wp.goto(BASE);
+      const over = [];
+      for (const v of ['Study', 'ICM', 'Hands']) { await tab(wp, v); await wp.waitForTimeout(150); over.push(await wp.evaluate(() => document.documentElement.scrollWidth)); }
+      await toolsClear(wp); // signed in: the widest header
+      over.push(await wp.evaluate(() => document.documentElement.scrollWidth));
+      rec(`nav: no sideways scroll at ${width}px`, over.every((w) => w <= width), over.join());
+      await wp.close();
+    }
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const mp = await ctx.newPage();
+    await mp.goto(BASE);
+    const bar = await mp.locator('.main-nav').boundingBox();
+    const btns = await mp.locator('.main-nav button').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.right, r.height]; }));
+    rec('nav (phone 390): five sections in view at the bottom, each ≥ 44px high', Math.round(bar.y + bar.height) === 844 && btns.length === 5 && btns.every(([l, r, h]) => l >= 0 && r <= 390 && h >= 44), JSON.stringify(btns));
+    await ctx.close();
+    await tab(page, 'Trainer');
+  }
+
   // ---------------- Trainer: tournament drill (B-6, default mode) ----------------
   {
     rec('drill: default Trainer mode is the tournament drill', (await page.locator('h2').first().textContent()).includes('Drill giải đấu'));
@@ -123,7 +166,7 @@ async function tab(page, name) {
     rec('drill: "Accuracy: —" at 0 decisions', /Accuracy: — · EV mất: —/.test(await page.locator('.dr-session').textContent()));
     const startBox = await page.getByRole('button', { name: 'Bắt đầu drill' }).boundingBox();
     rec('drill: "Bắt đầu drill" above the fold (desktop)', !!startBox && startBox.y + startBox.height <= page.viewportSize().height, JSON.stringify(startBox));
-    rec('nav: active tab has aria-current="page"', (await page.locator('nav[aria-label="Mục chính"] button[aria-current="page"]').textContent()) === 'Trainer');
+    rec('nav: active tab has aria-current="page"', (await page.locator('nav[aria-label="Mục chính"] button[aria-current="page"]').textContent()) === 'Luyện tập');
     // B-58: the "Bàn" select (random table by default without per-seat stacks; "Bàn của tôi" needs them).
     const srcSel = page.getByRole('combobox', { name: 'Bàn', exact: true });
     rec('drill: Bàn select defaults to Bàn ngẫu nhiên without per-seat stacks', (await srcSel.inputValue()) === 'random');
@@ -230,7 +273,7 @@ async function tab(page, name) {
 
   // ---------------- Trainer: preflop drill 15–60bb (B-45) ----------------
   {
-    await page.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
+    await tab(page, 'Preflop');
     await page.waitForSelector('text=Drill preflop 15–60bb');
     rec('pf drill: view switch shows the preflop drill', (await page.locator('h2').first().textContent()).includes('Drill preflop 15–60bb'));
     await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
@@ -257,17 +300,17 @@ async function tab(page, name) {
     rec('pf drill: session report', /6 quyết định/.test(await page.locator('.dr-report h3').textContent()));
     await page.getByRole('button', { name: 'Đóng báo cáo' }).click();
     await page.keyboard.press('f');
-    await page.getByRole('button', { name: 'Xem trong Study' }).click();
-    await page.getByRole('group', { name: 'Chế độ Study' }).waitFor({ timeout: 15000 });
-    rec('pf drill: Xem trong Study opens the preflop Study', (await page.getByRole('group', { name: 'Chế độ Study' }).locator('.active').textContent()) === 'Preflop 15–60bb');
+    await page.getByRole('button', { name: 'Xem lời giải' }).click();
+    await page.getByRole('group', { name: 'Loại lời giải' }).waitFor({ timeout: 15000 });
+    rec('pf drill: Xem lời giải opens the preflop Study', (await page.getByRole('group', { name: 'Loại lời giải' }).locator('.active').textContent()) === 'Preflop 15–60bb');
     // Study back on its push/fold view for the checks below.
-    await page.getByRole('group', { name: 'Chế độ Study' }).getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
-    await page.getByRole('button', { name: 'Trainer', exact: true }).click();
+    await page.getByRole('group', { name: 'Loại lời giải' }).getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
+    await tab(page, 'Trainer');
   }
 
   // ---------------- Trainer: training plan (T-8; the full flow is qa/scripts/t8.cjs) ----------------
   {
-    await page.getByRole('button', { name: 'Kế hoạch luyện', exact: true }).click();
+    await tab(page, 'Plan');
     await page.locator('.tp-steps > li').first().waitFor({ timeout: 20000 });
     rec('plan: the plan of the day has steps', (await page.locator('.tp-steps > li').count()) >= 1, (await page.locator('.tp-steps > li').allTextContents()).join(' | '));
     rec('plan: the leak panel is shown', (await page.locator('h2').allTextContents()).includes('Điểm yếu lớn nhất'));
@@ -280,7 +323,7 @@ async function tab(page, name) {
 
   // ---------------- Trainer: a hand against the GTO bot (T-11a); whole hands: qa/scripts/play-bot.cjs ----------------
   {
-    await page.getByRole('button', { name: 'Đấu bot', exact: true }).click();
+    await tab(page, 'Bot');
     await page.getByLabel('Bạn ngồi').selectOption('bb');
     await page.getByRole('button', { name: 'Chia bài' }).click();
     await page.locator('.pb-do .pfd-act').first().waitFor({ timeout: 60000 });
@@ -305,12 +348,13 @@ async function tab(page, name) {
 
   // ---------------- Trainer: the mini-tournament against the bots (T-11d); whole matches: qa/scripts/play-mini.cjs ----------------
   {
-    await page.getByRole('button', { name: 'Giải tay đôi', exact: true }).click();
+    await tab(page, 'Mini');
     await page.getByRole('button', { name: 'Bắt đầu giải' }).click();
     const next = page.locator('.pb-do button.primary:enabled'), option = page.locator('.pb-do .pfd-act');
     await option.first().or(next).waitFor({ timeout: 60000 });
     rec('mini: the first match starts with equal stacks and blinds 25/50', /Bán kết/.test(await page.locator('.pm-head').textContent()) && /25\/50/.test(await page.locator('.pm-head').textContent())
-      && (await page.locator('.pm-chips b').allTextContents()).join() === '2.000,2.000', await page.locator('.pm-head').textContent());
+      // the bot in the small blind can fold at once: the first hand is over and the big blind (antes included) has moved
+      && (await page.locator('.pm-chips b').allTextContents()).join() === (await option.count() ? '2.000,2.000' : '2.025,1.975'), await page.locator('.pm-head').textContent());
     if (await option.count()) await page.keyboard.press('f');
     await next.waitFor({ timeout: 5000 });
     const after = (await page.locator('.pm-chips b').allTextContents()).map((x) => +x.replace('.', ''));
@@ -319,7 +363,7 @@ async function tab(page, name) {
 
   // ---------------- Trainer: tournament run (T-7) ----------------
   {
-    await page.getByRole('button', { name: 'Chơi cả giải', exact: true }).click();
+    await tab(page, 'Run');
     await page.getByRole('button', { name: 'Bắt đầu giải' }).waitFor();
     rec('run: view switch shows the tournament run setup', (await page.locator('h2').first().textContent()).includes('Chơi cả giải'));
     await page.locator('.tr-run-config select').first().selectOption('finalTable');
@@ -351,7 +395,7 @@ async function tab(page, name) {
     await quit.click();
     await page.getByRole('button', { name: 'Bắt đầu giải' }).waitFor({ timeout: 10000 });
     rec('run: Bỏ giải returns to the setup', true);
-    await page.getByRole('button', { name: 'Push/fold ≤ 20bb', exact: true }).click();
+    await tab(page, 'Trainer');
     rec('pf drill: back to push/fold drill', (await page.locator('h2').first().textContent()).includes('Drill giải đấu'));
   }
 
@@ -514,6 +558,14 @@ async function tab(page, name) {
   let r = await runEq();
   const sum = (a) => a.filter(Boolean).reduce((s, x) => s + parseFloat(x), 0);
   rec('equity: default inputs', !r.err && r.eqs.filter(Boolean).length === 2 && Math.abs(sum(r.eqs) - 100) < 0.1, `${r.eqs.join(' / ')} (${Date.now() - t0}ms)`);
+  // UX-3: the range of a player from the grid (P2's is open): a press adds or removes, the text follows.
+  {
+    const p2 = page.getByLabel('P2', { exact: true });
+    await p2.fill('AA');
+    await page.locator('.range-grid .cell', { hasText: /^KK$/ }).click();
+    await page.locator('.range-grid .cell', { hasText: /^AA$/ }).click();
+    rec('equity: the grid edits the range of P2', (await p2.inputValue()) === 'KK', await p2.inputValue());
+  }
   // Board
   await inputsLoc().nth(0).fill('AsAh');
   await inputsLoc().nth(1).fill('KsKh');
@@ -897,10 +949,10 @@ async function tab(page, name) {
     const solving15 = await page.evaluate(() => { window.__pfObs.disconnect(); return window.__pfSolving; });
     rec('preflop: "15" → 15bb chart without a "Đang giải" status, badge still "Dữ liệu tính sẵn"', !solving15 && (await pfSource()) === 'Dữ liệu tính sẵn', await pfSource());
     rec('preflop: 15bb → no 3-bet in the legend, no push/fold link facing a raise', !/3-bet/.test(await legend())
-      && (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 0, await legend());
+      && (await page.getByRole('button', { name: 'Mở lời giải push/fold 15bb' }).count()) === 0, await legend());
     await page.getByRole('radio', { name: 'Gặp open shove', exact: true }).check();
     await pfIdle();
-    rec('preflop: 15bb facing all-in → "Mở Study push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở Study push/fold 15bb' }).count()) === 1);
+    rec('preflop: 15bb facing all-in → "Mở lời giải push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở lời giải push/fold 15bb' }).count()) === 1);
     // B-43: a stack off the grid is solved on demand.
     await page.getByLabel('Stack khác (bb)').fill('27');
     await page.getByRole('button', { name: 'Giải 27bb' }).click();
@@ -990,6 +1042,11 @@ async function tab(page, name) {
   await page.getByLabel('Stack ghế 3').fill('20');
   await waitIcm();
   let ev = await evPct();
+  {
+    await page.getByLabel('Giá buy-in, để xem $EV ra tiền').fill('10');
+    const head = await page.locator('.icm-seats thead').textContent();
+    rec('icm: everyone left at the table → chip chop beside $EV, in money with a buy-in price', /\$EV \(tiền\)/.test(head) && /Chia theo chip \(tiền\)/.test(head), head);
+  }
   rec('icm: 3 seats, $EV ordered by stack', ev.length === 3 && ev[0] > ev[1] && ev[1] > ev[2], ev.join(' / '));
   const bfText = await page.locator('.bf-matrix tbody tr').nth(2).locator('td').first().textContent();
   const bfLeader = await page.locator('.bf-matrix tbody tr').nth(0).locator('td').nth(2).textContent();
@@ -1054,7 +1111,9 @@ async function tab(page, name) {
     bp.on('console', (m) => { if (m.type() === 'error') errors.push('console (beginner): ' + m.text()); });
     await bp.goto(BASE);
     await bp.waitForSelector('nav button');
+    await tab(bp, 'Trainer');
     const intro = bp.locator('div.intro');
+    await intro.waitFor();
     const shown = (await intro.count()) === 1 && /Mỗi ván là một tình huống giải đấu/.test(await intro.textContent());
     await bp.getByRole('button', { name: 'Đã hiểu', exact: true }).click();
     await bp.reload();

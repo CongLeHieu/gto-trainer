@@ -16,8 +16,9 @@ export function onSharedDrill(f: () => void) {
 
 function take() {
   if (!location.hash.startsWith(SHARED_PREFIX)) return;
-  sharedDrill.set({ hash: location.hash });
-  history.replaceState(history.state, '', location.pathname + location.search);
+  const { hash } = location;
+  history.replaceState(history.state, '', location.pathname + location.search); // first: listeners add to the history
+  sharedDrill.set({ hash });
 }
 if (typeof window !== 'undefined') {
   take();

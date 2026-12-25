@@ -18,6 +18,7 @@
 // RNG and speed modes (T-B): Cấp 3–4 set them, Tự chọn has its own toggles. A hand's modes and RNG roll are fixed when it
 // is shown. A replay never runs the timebank and always deals the replayed class (RNG: only a new roll, QA T-B T-1).
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
+import { visibleBottom } from './places';
 import { Card } from './Card';
 import './drillTable.css';
 import { fmtBb } from './display';
@@ -598,7 +599,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     // The hand, stage line to action buttons, in view when it starts above the viewport (Tiếp under the feedback, a
     // replay started far below, QA T-4) or, in the one-column layout, ends below it. Desktop does not scroll otherwise.
     const { top, bottom } = el.getBoundingClientRect();
-    if (top < 0 || (bottom > window.innerHeight && window.matchMedia('(max-width: 860px)').matches)) el.scrollIntoView({ block: 'nearest' });
+    if (top < 0 || (bottom > visibleBottom() && window.matchMedia('(max-width: 860px)').matches)) el.scrollIntoView({ block: 'nearest' });
   }, [p]);
   useEffect(() => {
     if (!answer || handled.has(answer)) return;
@@ -606,6 +607,8 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     // After an answer (click, key or timeout), "Tiếp" takes focus, so Space deals the next hand and never toggles the
     // control that had focus (QA U-5).
     if (mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true });
+    // The verdict and "Tiếp" on screen on a phone (UX-3).
+    if (window.matchMedia('(max-width: 860px)').matches) (spotRef.current?.querySelector('.dr-feedback .dr-grade') ?? nextRef.current)?.scrollIntoView({ block: 'nearest' });
   }, [answer]);
   const chosen = answer?.score.action;
   const status = (pos: number): string => {

@@ -25,7 +25,8 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - `src/lib/drill*.ts` tournament drills (push/fold spots scored by EV loss)
 - `src/lib/worker.ts` / `compute.ts` worker + promise bridge
 - `src/lib/db.ts`, `supabase/schema.sql` persistence
-- `src/components/*` UI tabs (UI text is Vietnamese); every 13x13 grid goes through `HandGrid.tsx`, tokens and components in `docs/DESIGN-TOKENS.md`
+- `src/components/places.ts` where the player is: five sections (Hôm nay, Luyện tập, Chơi, Tra cứu, Soi hand) and their views; open a view with `go('<place>')`. The place lives in the history entry, never in the URL. `MainNav.tsx` is a bottom bar up to 900px: what sticks to the bottom uses `var(--bar, 0px)`, scroll checks use `visibleBottom()`
+- `src/components/*` UI views (UI text is Vietnamese); every 13x13 grid goes through `HandGrid.tsx`, tokens and components in `docs/DESIGN-TOKENS.md`
 
 ## Conventions
 - Keep poker math pure and testable in `src/lib`; UI in `src/components`.
