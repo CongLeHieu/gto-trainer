@@ -3,7 +3,7 @@
 // push/fold chart (shipped chunk, or a chart computed and stored on this device). Lazy chunk. The import state is a
 // module store, so a result that lands while the tab is unmounted is still applied (or held for confirmation).
 import { ReactElement, useEffect, useMemo, useRef } from 'react';
-import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
+import { currentSettings, useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
 import { ImportSource, rangesWork } from './RangesTab';
 import { storedCharts } from '../lib/chartStorage';
@@ -153,6 +153,10 @@ export function beginImport(source: ImportSource, grid: boolean, settingsKey = '
 
 /** The outcome of import `t` (ignored when it was cancelled or superseded). */
 export function finishImport(t: number, outcome: { result: ImportResult } | { error: string }) {
+  if (t !== token) return;
+  // The form watches the settings only while the Ranges tab is open: a result for old ones is dropped here too (B-81a).
+  const now = currentSettings();
+  if (now) dropIfSettingsChanged(importSettingsKey(now));
   if (t !== token) return;
   importWork.set({ running: null });
   if ('error' in outcome) importWork.set({ error: workerErrorMessage(outcome.error, IMPORT_BUTTON) });

@@ -14,6 +14,7 @@ const deferred = <T = void>() => {
   const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
 };
+const tick = () => new Promise((r) => setTimeout(r));
 const settled = async (p: Promise<unknown>) => {
   let done = false;
   p.then(() => { done = true; }, () => { done = true; });
@@ -206,11 +207,34 @@ describe('db.ts authLoadState (header: restoring session, failed restore, reload
     db.restoreSession();
     await vi.waitFor(() => expect(db.loadedSupabase()).toEqual({ ok: true }));
     expect(db.authLoadState.get()).toEqual({ startup: 'restoring', failures: 0 }); // until INITIAL_SESSION
-    db.authStartupDone();
+    db.authStartupDone(null);
     expect(db.authLoadState.get()).toEqual({ startup: 'idle', failures: 0 });
     db.restoreSession(); // loaded: no-op (never stuck in 'restoring')
     expect(db.authLoadState.get().startup).toBe('idle');
     expect(seen).toEqual(['restoring/0', 'failed/1', 'restoring/1', 'failed/2', 'restoring/2', 'restoring/0', 'idle/0']);
+  });
+
+  it('B-66c onRestored: runs with the restored account, one after another, once; kept through a failed load', async () => {
+    let fail = true;
+    const db = await freshDb(() => {
+      if (fail) throw new Error('offline');
+      return { createClient: () => ({ ok: true }) };
+    });
+    const log: string[] = [];
+    db.onRestored(async () => { log.push('never'); }); // no restore under way: a plain signed-out answer
+    db.restoreSession();
+    db.onRestored(async (id) => { await tick(); log.push(`1 ${id}`); });
+    await vi.waitFor(() => expect(db.authLoadState.get().startup).toBe('failed'));
+    db.onRestored(async (id) => { log.push(`2 ${id}`); });
+    fail = false;
+    db.restoreSession();
+    await vi.waitFor(() => expect(db.loadedSupabase()).toEqual({ ok: true }));
+    expect(log).toEqual([]);
+    db.authStartupDone('u1');
+    db.authStartupDone('u1'); // later auth events (token refresh)
+    await vi.waitFor(() => expect(log).toHaveLength(2));
+    await tick();
+    expect(log).toEqual(['1 u1', '2 u1']);
   });
 
   it('an on-demand load failure (sign-in popover) counts failures but does not set the startup state', async () => {

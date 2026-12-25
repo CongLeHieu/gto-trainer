@@ -19,8 +19,9 @@ export function useUser() {
     const stop = onSupabaseReady((c) => {
       const { data } = c.auth.onAuthStateChange((_e, s) => {
         if (s) clearSignInLinkError(); // already signed in: an old link does not matter
-        setUser(s?.user ?? null);
-        authStartupDone();
+        // Rendered before the restore ends: a hand answered in between would be neither held (onRestored) nor saved (B-66c).
+        flushSync(() => setUser(s?.user ?? null));
+        authStartupDone(s?.user.id ?? null);
       });
       unsubscribe = () => data.subscription.unsubscribe();
     });

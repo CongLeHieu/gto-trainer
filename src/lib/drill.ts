@@ -980,6 +980,10 @@ export function parseLocalHistory(raw: string | null): DrillRecord[] {
   }
 }
 
+/** `rows` without the decision `r` (it moved to the account, B-66c). Stored rows have no id: session and time identify them. */
+export const withoutDecision = <T extends { session_id: string; created_at: string }>(rows: readonly T[], r: T): T[] =>
+  rows.filter((x) => x.session_id !== r.session_id || x.created_at !== r.created_at);
+
 /** Local history with one more decision, capped to the newest LOCAL_HISTORY_MAX. */
 export const appendLocalHistory = (list: DrillRecord[], r: DrillRecord): DrillRecord[] => [...list, r].slice(-LOCAL_HISTORY_MAX);
 

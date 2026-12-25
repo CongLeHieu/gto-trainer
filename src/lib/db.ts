@@ -62,9 +62,25 @@ export function restoreSession(): void {
   client.get().catch(() => { /* state 'failed': the header offers a retry */ });
 }
 
-/** The first auth event (INITIAL_SESSION) arrived: the startup restore is over (signed in or not). */
-export function authStartupDone(): void {
-  if (loadState.startup !== 'idle') setLoadState({ startup: 'idle' });
+/** Callbacks waiting for the end of the startup restore (onRestored), in order. */
+let restoreWaiters: ((userId: string | null) => Promise<void>)[] = [];
+
+/**
+ * Runs `cb` when the startup restore under way ends, with the restored account (null: no session). For a result made
+ * meanwhile, when the user still looks signed out (B-66c). Never runs when no restore is under way; a failed load keeps
+ * it waiting for "Thử lại". Callbacks run one after another (rows inserted in order) and must not reject.
+ */
+export function onRestored(cb: (userId: string | null) => Promise<void>): void {
+  if (loadState.startup !== 'idle') restoreWaiters.push(cb);
+}
+
+/** The first auth event (INITIAL_SESSION) arrived: the startup restore is over (`userId`: signed in, null: not). */
+export function authStartupDone(userId: string | null): void {
+  if (loadState.startup === 'idle') return;
+  setLoadState({ startup: 'idle' });
+  const waiters = restoreWaiters;
+  restoreWaiters = [];
+  void (async () => { for (const cb of waiters) await cb(userId); })();
 }
 
 /** The Supabase client, loaded once (memoised); null when not configured. Rejects with SupabaseLoadError (retry: call again). */

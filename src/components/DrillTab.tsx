@@ -22,7 +22,7 @@ import { moduleStore } from './moduleStore';
 import { onSharedDrill } from './sharedDrill';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
-  GOOD_LABEL, GRADE_LABELS, appendLocalHistory, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeatRange, drillSeats, satSeats, DrillSpot,
+  GOOD_LABEL, GRADE_LABELS, appendLocalHistory, withoutDecision, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeatRange, drillSeats, satSeats, DrillSpot,
   drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
   MAX_BB, mergeHistoryRows, MIN_BB, modeLabel, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
 } from '../lib/drill';
@@ -158,6 +158,13 @@ if (typeof window !== 'undefined') {
 export function appendLocal(record: DrillRecord) {
   const rows = local = appendLocalHistory(local, record);
   writes.set(LOCAL_KEY, () => JSON.stringify(rows));
+  if (historyStore.get().key === '') historyStore.set({ rows: local });
+}
+/** Drops a decision that moved to the account from the local history (B-66c), read again: another tab may have written it. */
+export function removeLocal(record: DrillRecord) {
+  writes.flush();
+  local = withoutDecision(parseLocalHistory(browserStore.getItem(LOCAL_KEY)), record);
+  browserStore.setItem(LOCAL_KEY, JSON.stringify(local));
   if (historyStore.get().key === '') historyStore.set({ rows: local });
 }
 /**

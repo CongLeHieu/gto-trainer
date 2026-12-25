@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
   defaultSettings, MAX_SETTINGS_BYTES, readStoredSettings, serializeSettings, StoredSettings, summarize, syncAction,
@@ -58,9 +58,14 @@ export function useSettingsDialogOpen(): boolean {
   return useContext(TournamentCtx)?.dialogOpen ?? false;
 }
 
+let shown: TournamentSettings | null = null;
+/** The settings the provider shows now, for code that runs outside React (B-81a); null before the first render. */
+export const currentSettings = () => shown;
+
 export function TournamentSettingsProvider({ user, children }: { user: User | null; children: React.ReactNode }) {
   const [initial] = useState(() => { migrateLegacyCopy(browserStore); return readLocalCopy(browserStore, null); });
   const [settings, setSettings] = useState<TournamentSettings>(() => (initial.kind === 'ok' ? initial.settings : defaultSettings()));
+  useLayoutEffect(() => { shown = settings; }, [settings]);
   const [syncVersion, setSyncVersion] = useState(0);
   const [dialog, setDialog] = useState<{ open: boolean; focus?: SettingsFocus }>({ open: false });
   const setDialogOpen = useCallback((open: boolean) => setDialog({ open }), []);
