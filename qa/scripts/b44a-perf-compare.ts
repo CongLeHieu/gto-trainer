@@ -1,5 +1,5 @@
-// B-44a perf: solve / equities / live memory / grid decode of one tree. ROOT=<checkout> ONLY=solve|mem|grid [CASES=a,b] node --expose-gc node_modules/vite-node/vite-node.mjs qa/scripts/b44a-perf-compare.ts
-// Usage: ROOT=<repo> node --expose-gc node_modules/vite-node/vite-node.mjs /tmp/perfcmp/cmp.ts
+// B-44a perf: solve / equities / live memory / grid decode of one tree. ROOT=<checkout> ONLY=solve|mem|grid [CASES=a,b] node --expose-gc node_modules/vite-node/dist/cli.mjs qa/scripts/b44a-perf-compare.ts
+// Usage: ROOT=<repo> node --expose-gc node_modules/vite-node/dist/cli.mjs /tmp/perfcmp/cmp.ts
 import { readFileSync } from 'node:fs';
 const ROOT = process.env.ROOT!;
 const { solvePreflopOpener, evaluatePreflopProfile } = await import(`${ROOT}/src/lib/preflop.ts`);

@@ -1,6 +1,6 @@
 // DRILL-1 perf review probe: satellite (100 players, bubble, custom ICM, open + call) drill solves as the worker does
 // them (sub-game plan, count 3 / urgent 1): solve time distribution, payoff work, hands per solve.
-// Usage: node node_modules/vite-node/vite-node.mjs qa/scripts/drill1-perf-satellite.mts [n]
+// Usage: node node_modules/vite-node/dist/cli.mjs qa/scripts/drill1-perf-satellite.mts [n]
 import { rng } from '../../src/lib/cards';
 import { defaultDrillConfig, drillStageSettings } from '../../src/lib/drill';
 import { satelliteSpot } from '../../src/lib/drillSatellite';

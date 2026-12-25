@@ -557,7 +557,7 @@ interface PreflopGridFile {
 - `src/lib/preflopGridId.ts` (generated, committed): `PREFLOP_GRID_ID` (the directory, content hash) and
   `PREFLOP_GRID_FINGERPRINT` (the solver-side gridId in the headers), 10 hex each.
 - `scripts/build-preflop.ts`:
-  - run as `npm run build:preflop` = `node node_modules/vite-node/vite-node.mjs scripts/build-preflop.ts`, the same
+  - run as `npm run build:preflop` = `node node_modules/vite-node/dist/cli.mjs scripts/build-preflop.ts`, the same
     runner as `qa/scripts/gen-nash-charts.ts`, because it imports the TS solver;
   - flags `--jobs N` (default `min(4, availableParallelism())`), `--only <name,…>`, `--check`.
 

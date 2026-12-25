@@ -2,7 +2,7 @@
 // click, from Preflop 15–60bb (the worker's preflop request: LRU, shipped grid file, else a solve) or from a Nash
 // push/fold chart (shipped chunk, or a chart computed and stored on this device). Lazy chunk. The import state is a
 // module store, so a result that lands while the tab is unmounted is still applied (or held for confirmation).
-import { useEffect, useMemo, useRef } from 'react';
+import { ReactElement, useEffect, useMemo, useRef } from 'react';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
 import { ImportSource, rangesWork } from './RangesTab';
@@ -282,7 +282,7 @@ export function RangeImport({ source }: { source: ImportSource }) {
   const icm = settings.stage !== 'early' && settings.stage !== 'mid';
   const event = hasBounty(settings.eventType) || settings.eventType === 'satellite'; // satellites: ICM pressure at every stage (QA B-81 P-8)
 
-  let body: JSX.Element;
+  let body: ReactElement;
   let blocked: string | null = null;
   let start: () => void;
   if (source === 'preflop') {
@@ -372,7 +372,7 @@ function SettingsLink() {
 }
 
 /** The preflop controls, and why the import is blocked (invalid settings), if it is. */
-function preflopPart(settings: TournamentSettings, c: PreflopImportChoice, set: (c: PreflopImportChoice) => void): { body: JSX.Element; blocked: string | null } {
+function preflopPart(settings: TournamentSettings, c: PreflopImportChoice, set: (c: PreflopImportChoice) => void): { body: ReactElement; blocked: string | null } {
   const { n, heroDefault, game, node, options, option } = preflopSpot(settings, c);
   const labels = positionLabels(n);
   const noFlat = noFlatNote(n, node, options[0]);

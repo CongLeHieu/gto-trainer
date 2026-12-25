@@ -1,5 +1,5 @@
 // B-45b main-thread cost per hand of the preflop drill (levels, RNG, history, report, localStorage JSON) on the shipped grid.
-// Run (~10 s): node node_modules/vite-node/vite-node.mjs bench/drillPreflopLevels.bench.mts   (writes bench/results/drillPreflopLevels.json)
+// Run (~10 s): node node_modules/vite-node/dist/cli.mjs bench/drillPreflopLevels.bench.mts   (writes bench/results/drillPreflopLevels.json)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { rng } from '../src/lib/cards';

@@ -1,5 +1,5 @@
 // DRILL-2 perf F-2: structured-clone size (v8.serialize) of one multiSolved cache entry (a STUDY_SOLVE result with EVs)
-// for 8-max field spots, full solve and BTN sub-game. Run: node node_modules/vite-node/vite-node.mjs qa/scripts/drill2-perf-entry-size.mts
+// for 8-max field spots, full solve and BTN sub-game. Run: node node_modules/vite-node/dist/cli.mjs qa/scripts/drill2-perf-entry-size.mts
 import { serialize } from 'node:v8';
 import { rng } from '../../src/lib/cards';
 import { solveMultiPushFold } from '../../src/lib/pushfoldMulti';

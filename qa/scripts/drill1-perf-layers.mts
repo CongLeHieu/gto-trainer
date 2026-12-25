@@ -1,6 +1,6 @@
 // DRILL-1 perf review probe: size of the DP layers icm.ts keeps per thread after the payoff tables of drill / Study
 // games. Needs a copy of icm.ts with `layers` exported at /tmp/icmcopy/src/lib/icm.ts (sed of the module, same code).
-// Usage: node node_modules/vite-node/vite-node.mjs qa/scripts/drill1-perf-layers.mts
+// Usage: node node_modules/vite-node/dist/cli.mjs qa/scripts/drill1-perf-layers.mts
 import { rng } from '../../src/lib/cards';
 import { defaultDrillConfig, generateSpot } from '../../src/lib/drill';
 import { icmBudget, icmOutcomes, MultiGame } from '../../src/lib/pushfoldMulti';

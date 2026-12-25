@@ -3,9 +3,9 @@
 // solved to CHART_TARGET and classified by EV margin (see src/lib/nashChart.ts). One file (one lazy chunk) per setup.
 //
 // Usage (from the repo root; the 9-max charts take ~1 min each, run in parallel):
-//   node node_modules/vite-node/vite-node.mjs qa/scripts/gen-nash-charts.ts            # every setup
-//   node node_modules/vite-node/vite-node.mjs qa/scripts/gen-nash-charts.ts nash-9-bb-1  # only these files
-//   ls-free parallel run: printf '%s\n' nash-9-none-0 nash-9-bb-1 ... | xargs -P 4 -I{} node node_modules/vite-node/vite-node.mjs qa/scripts/gen-nash-charts.ts {}
+//   node node_modules/vite-node/dist/cli.mjs qa/scripts/gen-nash-charts.ts            # every setup
+//   node node_modules/vite-node/dist/cli.mjs qa/scripts/gen-nash-charts.ts nash-9-bb-1  # only these files
+//   ls-free parallel run: printf '%s\n' nash-9-none-0 nash-9-bb-1 ... | xargs -P 4 -I{} node node_modules/vite-node/dist/cli.mjs qa/scripts/gen-nash-charts.ts {}
 //
 // Re-run whenever the solver, the equity / tie matrices or the chart method change (tests/nashChart.test.ts checks
 // the shipped files against direct solves).

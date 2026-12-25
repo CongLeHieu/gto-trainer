@@ -26,7 +26,7 @@ interface Ctx {
   /** Field to focus when the dialog opens (set by openSettings from a tool, e.g. Study's "chưa nhập" link). */
   dialogFocus?: SettingsFocus;
   openSettings: (focus?: SettingsFocus) => void;
-  opener: React.MutableRefObject<HTMLElement | null>;
+  opener: React.RefObject<HTMLElement | null>;
 }
 
 /** The header's save status: `warn` = not (fully) saved to the account; it stays until dismissed (FIX-1 R-4). */

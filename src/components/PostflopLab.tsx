@@ -1,4 +1,4 @@
-import { Dispatch, memo, RefObject, SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
+import { Dispatch, memo, ReactElement, RefObject, SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 import { parseCards, assertNoCardConflict, makeCard, RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
 import { HAND_CLASSES, parseRange } from '../lib/hands';
 import { fmtBb, fmtSecs } from '../lib/format';
@@ -330,11 +330,11 @@ const cardLabel = (c: number) => `${RANKS[rankOf(c)]}${SUIT_SYMBOLS[suitOf(c)]}`
  */
 function RiverPicker({ sol, nodeId, loading, blocked, seen, onPick, heading }: {
   sol: SolveResponse; nodeId: number; loading: number | null; blocked: boolean; seen: ReadonlySet<number>;
-  onPick: (child: number) => void; heading: RefObject<HTMLHeadingElement>;
+  onPick: (child: number) => void; heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const n = sol.nodes[nodeId];
   if (n.type !== 'chance') return null;
-  const slots: JSX.Element[] = [];
+  const slots: ReactElement[] = [];
   for (let r = 12; r >= 0; r--) {
     for (let suit = 0; suit < 4; suit++) {
       const c = makeCard(r, suit), k = n.cards.indexOf(c);
@@ -369,7 +369,7 @@ function RiverPicker({ sol, nodeId, loading, blocked, seen, onPick, heading }: {
 
 function DecisionView({ sol, path, reach, selected, setSelected, onChild, heading }: {
   sol: SolveResponse; path: number[]; reach: Float64Array; selected: number | null;
-  setSelected: (h: number | null) => void; onChild: (child: number) => void; heading: RefObject<HTMLHeadingElement>;
+  setSelected: (h: number | null) => void; onChild: (child: number) => void; heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const nodeId = path[path.length - 1];
   const node = sol.nodes[nodeId];

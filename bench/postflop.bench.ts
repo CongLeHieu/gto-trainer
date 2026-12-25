@@ -1,6 +1,6 @@
 // Postflop river solver (Phase 4, P4-0): WASM build (src/lib/postflop/solver.wasm) solved in Node exactly as the lab
 // worker does (solvePostflop, step 25, target 0.1 % pot, cap 2,000). Run:
-//   node --expose-gc node_modules/vite-node/vite-node.mjs bench/postflop.bench.ts
+//   node --expose-gc node_modules/vite-node/dist/cli.mjs bench/postflop.bench.ts
 // Writes bench/results/postflop.json (bench/check.mjs reads it). Each spot gets a fresh WASM instance so the linear
 // memory high-water mark (WASM memory never shrinks) is that spot's own peak.
 import { readFileSync } from 'node:fs';

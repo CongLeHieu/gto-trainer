@@ -1,5 +1,5 @@
 // Core maths benchmarks (Node, single thread, fixed seeds).
-// Run: node --expose-gc node_modules/.bin/vite-node bench/core.bench.ts   (or `npm run bench`)
+// Run: node --expose-gc node_modules/vite-node/dist/cli.mjs bench/core.bench.ts   (or `npm run bench`)
 // Output: bench/results/core.json (consumed by bench/check.mjs).
 import { rng } from '../src/lib/cards';
 import { evaluate } from '../src/lib/evaluator';
@@ -396,7 +396,7 @@ if (!ONLY || ONLY === 'preflop') {
   // Perf P3-1a F-3: the growth above includes short-lived garbage (GC timing: 8–19.5 MB run to run); the live set after a
   // full GC every 50 iterations is what PREFLOP.md §3.3 "≤ 16 MB (typed arrays)" means. Perf B-44a F-5: measured in a
   // fresh child process (bench/preflop-live.ts): in this process it read 0.000 MB in every run.
-  const child = spawnSync(process.execPath, ['--expose-gc', new URL('../node_modules/vite-node/vite-node.mjs', import.meta.url).pathname, new URL('./preflop-live.ts', import.meta.url).pathname], { encoding: 'utf8' });
+  const child = spawnSync(process.execPath, ['--expose-gc', new URL('../node_modules/vite-node/dist/cli.mjs', import.meta.url).pathname, new URL('./preflop-live.ts', import.meta.url).pathname], { encoding: 'utf8' });
   const live = /LIVE_MB ([\d.]+)/.exec(child.stdout ?? '');
   if (live) record({ id: 'preflop.solve.liveMemory', value: Number(live[1]), unit: 'MB', better: 'lower', note: 'live heap + array buffers after a full GC every 50 iterations, 9-max 60bb UTG (fresh process: bench/preflop-live.ts)' });
   else console.error(`preflop.solve.liveMemory: child failed: ${child.stderr}`);
@@ -481,17 +481,14 @@ if (!ONLY || ONLY === 'preflop' || ONLY === 'preflopIcm') {
 // payoff table of a typical drill sub-game (informational): 8-max bubble, 1,000 runners, field stacks, BTN-designated
 // (sub-game from the BTN, fromSeat n − 3), serial.
 {
-  const { buildSync } = await import('esbuild');
+  const { build } = await import('vite');
   const { Worker } = await import('node:worker_threads');
-  const out = new URL('./results/icm-thread.mjs', import.meta.url).pathname;
-  buildSync({
-    stdin: {
-      contents: `import { parentPort } from 'node:worker_threads'; import { icmPartEquity } from './src/lib/icm.ts';
-let base; parentPort.on('message', (m) => { if (m.base) base = m.base; parentPort.postMessage({ id: m.id, r: icmPartEquity({ ...base, lists: m.lists }) }); });`,
-      resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts',
-    },
-    bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error',
+  const results = new URL('./results/', import.meta.url).pathname;
+  await build({
+    configFile: false, publicDir: false, logLevel: 'error',
+    build: { ssr: new URL('./icm-thread.ts', import.meta.url).pathname, outDir: results, emptyOutDir: false, rolldownOptions: { output: { entryFileNames: 'icm-thread.mjs' } } },
   });
+  const out = `${results}icm-thread.mjs`;
   const helper = () => {
     const w = new Worker(out);
     let id = 0;

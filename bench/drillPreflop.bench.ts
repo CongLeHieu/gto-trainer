@@ -1,5 +1,5 @@
 // B-45 preflop drill (perf review B-45): what one hand costs, outside the browser.
-// Run: node --expose-gc node_modules/vite-node/vite-node.mjs bench/drillPreflop.bench.ts
+// Run: node --expose-gc node_modules/vite-node/dist/cli.mjs bench/drillPreflop.bench.ts
 // Writes bench/results/drillPreflop.json (read by check.mjs like the other result files). DP_ICM=0 skips the ICM session.
 //
 // drill.preflop.prepare.main.*  = the main-thread part of PreflopDrill's prepare() after the worker answered: the

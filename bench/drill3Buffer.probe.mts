@@ -1,5 +1,5 @@
 // DRILL-3 perf probe: hands and solve cost per background drill solve, this tree vs a control tree, interleaved.
-// Usage: node node_modules/vite-node/vite-node.mjs bench/drill3Buffer.probe.mts <controlRoot> <case,...> <solves> <out.json> [seed]   cases: L1 (default PKO), L1fz (freezeout), L4, sat
+// Usage: node node_modules/vite-node/dist/cli.mjs bench/drill3Buffer.probe.mts <controlRoot> <case,...> <solves> <out.json> [seed]   cases: L1 (default PKO), L1fz (freezeout), L4, sat
 import { writeFileSync } from 'node:fs';
 import { m } from '../tests/helpers';
 const [ctrl, cases, N, out, seed = '31'] = process.argv.slice(2);

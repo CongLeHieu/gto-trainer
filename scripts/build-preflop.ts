@@ -36,7 +36,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = join(ROOT, 'public/preflop');
 const ID_FILE = join(ROOT, 'src/lib/preflopGridId.ts');
 const SELF = join(ROOT, 'scripts/build-preflop.ts');
-const VITE_NODE = join(ROOT, 'node_modules/vite-node/vite-node.mjs');
+const VITE_NODE = join(ROOT, 'node_modules/vite-node/dist/cli.mjs');
 /** Prefix of a child's per-opener stats line (any other stdout line is passed through as a log line). */
 const STATS = '@@stats ';
 

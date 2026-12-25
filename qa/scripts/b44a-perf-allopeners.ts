@@ -1,4 +1,4 @@
-// B-44a perf: every opener of a table solved in sequence (the B-44b backward ICM solve needs all of them). ROOT=<checkout> node node_modules/vite-node/vite-node.mjs qa/scripts/b44a-perf-allopeners.ts
+// B-44a perf: every opener of a table solved in sequence (the B-44b backward ICM solve needs all of them). ROOT=<checkout> node node_modules/vite-node/dist/cli.mjs qa/scripts/b44a-perf-allopeners.ts
 const ROOT = process.env.ROOT!;
 const { solvePreflopOpener } = await import(`${ROOT}/src/lib/preflop.ts`);
 const { shippedTieMatrix } = await import(`${ROOT}/tests/helpers.ts`);

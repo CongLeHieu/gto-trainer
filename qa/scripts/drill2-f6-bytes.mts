@@ -1,6 +1,6 @@
 // DRILL-2 F-6: bytes the ICM pool clones to its helpers per solve, before (base with every list) and after (base once
 // per helper per solve). Sizes from v8.serialize (the structured-clone wire format). Usage:
-// node node_modules/vite-node/vite-node.mjs qa/scripts/drill2-f6-bytes.mts
+// node node_modules/vite-node/dist/cli.mjs qa/scripts/drill2-f6-bytes.mts
 import { serialize } from 'node:v8';
 import { rng } from '../../src/lib/cards';
 import { defaultDrillConfig, DrillConfig, drillStageSettings } from '../../src/lib/drill';

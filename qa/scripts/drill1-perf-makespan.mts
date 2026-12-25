@@ -1,5 +1,5 @@
 // DRILL-1 perf review probe: list-schedule makespan of the full ICM payoff table (8 p90 seeds) for 1..6 threads and the
-// largest single list (the floor no pool size can beat). Usage: node node_modules/vite-node/vite-node.mjs qa/scripts/drill1-perf-makespan.mts
+// largest single list (the floor no pool size can beat). Usage: node node_modules/vite-node/dist/cli.mjs qa/scripts/drill1-perf-makespan.mts
 import { rng } from '../../src/lib/cards';
 import { defaultDrillConfig, generateSpot } from '../../src/lib/drill';
 import { icmPartEquity } from '../../src/lib/icm';
