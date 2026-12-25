@@ -107,6 +107,7 @@ Owner: developer.
   committed file is stale (the build is byte-reproducible).
 - `src/lib/postflop/postflop.ts` typed wrapper (encode/decode, `solveRiver`, `reachAlong`, `classMix`);
   `postflopWorker.ts` + `postflopClient.ts` a dedicated worker (never queues behind the interactive worker).
+- Spots: `src/lib/postflop/spot.ts` (samples, form to config, target and limits per first street)
 - UI: `src/components/PostflopLab.tsx`, mounted by `src/postflop/LabPage.tsx` when the URL has `?lab=postflop`
   (lazy chunk; the app's first-load bundle and tabs are unchanged). Browser check: `qa/scripts/postflop-smoke.cjs`.
 
@@ -116,8 +117,9 @@ Owner: developer.
      cards and exchanges only the reach and value vectors at the flop's chance nodes each iteration);
    - a native batch solver for common flops (GitHub Actions, static files), so bots and drills need no wait on the flop;
    - EV of every action at a node, per-hand EV at each street root (poker-critic P-3, P4-0 P-2; needed by docs/BOTS.md);
+   - the suit permutation carried to the page: a tapped equivalent card opens itself, and a real board (bots) gets its
+     strategy in its own suits; today the page opens the card that was solved;
    - re-solving a turn from the ranges that reach it, with a richer tree;
-   - a fresh wasm instance after a very large solve (wasm memory never shrinks; perf F-5): matters more with the flop.
 2. **ICM terminal payoffs**: map final stacks through the tournament's ICM (constant-sum no longer holds: use per-player
    utilities; exploitability in $EV).
 3. **Ranges from the preflop solver** (`preflop.ts` nodes) instead of typed ranges.
