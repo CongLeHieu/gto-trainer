@@ -13,6 +13,9 @@ export const browserStore: KeyValueStore = {
   removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
 
+/** Parsed JSON of a browser copy (untrusted); null when missing or damaged. */
+export const readJson = (key: string): unknown => { try { return JSON.parse(browserStore.getItem(key) ?? 'null'); } catch { return null; } };
+
 /** Single unkeyed copy written by earlier builds (envelope with an optional `ownerId`). */
 export const LEGACY_KEY = 'gto.tournamentSettings';
 export const storageKey = (owner: string | null) => `${LEGACY_KEY}:${owner ?? 'anon'}`;

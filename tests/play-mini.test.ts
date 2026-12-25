@@ -5,7 +5,7 @@ import { BOTS } from '../src/lib/play/bots';
 import { decodeFlop, fitStack, FlopFile, flopFileName } from '../src/lib/play/flopSet';
 import { flopFile, nodeDeps, preflopOf } from './playHelpers';
 import {
-  addMiniHand, blindOf, chipsBehind, drawOpponents, forcedHand, handsLeft, levelOf, matchOf, MINI_BLINDS, MINI_CHIPS, miniHand, miniPlace, MiniState, miniTotals, nextRound,
+  addMiniHand, blindOf, chipsBehind, drawOpponents, forcedHand, handsLeft, levelOf, matchOf, MINI_BLINDS, MINI_CHIPS, miniHand, miniPlace, MiniState, nextRound,
   parseMini, roundName, roundWon, startMini,
 } from '../src/lib/play/miniTourney';
 import { playHand, PlayView } from '../src/lib/play/playHand';

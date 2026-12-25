@@ -3,15 +3,14 @@
 import { playTable } from './playBotRun';
 import { addMiniHand, FORCED_BB, forcedHand, MiniConfig, MiniHand, miniHand, MiniState, nextRound, parseMini, parseMiniConfig, roundWon, startMini } from '../lib/play/miniTourney';
 import type { PlayView } from '../lib/play/playHand';
-import { browserStore } from '../lib/settingsStorage';
+import { browserStore, readJson } from '../lib/settingsStorage';
 import { moduleStore } from './moduleStore';
 
 const STATE_KEY = 'gto.miniTourney', CONFIG_KEY = 'gto.miniTourneyConfig';
-const read = (key: string): unknown => { try { return JSON.parse(browserStore.getItem(key) ?? 'null'); } catch { return null; } };
 
 export const miniStore = moduleStore({
-  config: parseMiniConfig(read(CONFIG_KEY)),
-  state: parseMini(read(STATE_KEY)),
+  config: parseMiniConfig(readJson(CONFIG_KEY)),
+  state: parseMini(readJson(STATE_KEY)),
   /** The hand on the table, and what it was dealt from (its own blinds and stacks, also once `state` has moved on). */
   view: null as PlayView | null,
   hand: null as MiniHand | null,

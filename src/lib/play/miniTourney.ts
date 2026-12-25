@@ -5,12 +5,12 @@
 // Pure and serialisable: the page keeps the state in localStorage after every hand.
 import { rng } from '../cards';
 import { posts, showdownStacks, tieStacks } from '../chips';
-import { DrillGrade, GRADES, isGood } from '../drill';
+import { DrillGrade, GRADES, isGood, shuffle } from '../drill';
 import { evaluate } from '../evaluator';
 import { isInt, isNum, isObject } from '../num';
 import { Bot, BotId, botOf, BOTS, GTO_BOT, isFlawed } from './bots';
-import type { PlayStreet, PlayView, Who } from './playHand';
-import { addHand, mainGrade, noTotals, parseTotals, PlayTotals } from './review';
+import { deal, PlayStreet, PlayView, Who } from './playHand';
+import { addHand, bestOf, mainGrade, noTotals, parseTotals, PlayTotals } from './review';
 import { huSpot, PlaySpot } from './spots';
 
 export const MINI_SIZES = [2, 4, 8] as const;
@@ -30,7 +30,7 @@ export const MINI_BLINDS = [50, 60, 80, 100, 120, 160, 200, 240, 300, 400, 500, 
 export const FORCED_BB = 2;
 
 /** A graded mistake of the player, for the summary. */
-export interface MiniMistake { round: number; hand: number; street: PlayStreet; cards: [number, number]; action: string; best: string; grade: DrillGrade; lost: number; chance: number }
+export interface MiniMistake { round: number; hand: number; street: PlayStreet; cards: [number, number]; action: string; best: string; lost: number; chance: number }
 
 export interface MiniMatch {
   bot: BotId;
@@ -64,9 +64,7 @@ const mix = (...x: number[]): number => x.reduce((h, v) => Math.imul(h ^ v, 0x9e
 
 /** Opponents of the rounds: different bots with a weakness, in random order, then the GTO bot in the final. */
 export function drawOpponents(rounds: number, rand: () => number): BotId[] {
-  const left = BOTS.filter(isFlawed).map((b) => b.id), out: BotId[] = [];
-  while (out.length < rounds - 1) out.push(...left.splice(Math.floor(rand() * left.length), 1));
-  return [...out, GTO_BOT.id];
+  return [...shuffle(BOTS.filter(isFlawed), rand).slice(0, rounds - 1), GTO_BOT].map((b) => b.id);
 }
 
 const fresh = () => ({ hero: MINI_CHIPS, bot: MINI_CHIPS });
@@ -80,7 +78,7 @@ export function startMini(config: MiniConfig, seed: number): MiniState {
 }
 
 export const matchOf = (s: MiniState): MiniMatch => s.matches[s.round];
-export const levelOf = (s: MiniState, hands = matchOf(s).hands): number => Math.floor(hands / MINI_SPEEDS[s.config.speed]);
+export const levelOf = (s: MiniState): number => Math.floor(matchOf(s).hands / MINI_SPEEDS[s.config.speed]);
 /** Big blind of a level; after the list it goes on by a quarter each time. */
 export function blindOf(level: number): number {
   const last = MINI_BLINDS.length - 1;
@@ -127,10 +125,8 @@ export function chipsBehind(h: MiniHand, w: Who): number {
 
 /** A hand without decisions (FORCED_BB): the cards are dealt and shown. */
 export function forcedHand(h: MiniHand): PlayView {
-  const rand = rng(h.seed), deck = Array.from({ length: 52 }, (_, c) => c);
-  const draw = () => deck.splice(Math.floor(rand() * deck.length), 1)[0];
-  const cards = { hero: [draw(), draw()] as [number, number], bot: [draw(), draw()] as [number, number] };
-  const board = [draw(), draw(), draw(), draw(), draw()];
+  const { cards: [a, b], deck } = deal(null, rng(h.seed)), board = deck.slice(-5);
+  const cards = h.heroOpens ? { hero: a, bot: b } : { hero: b, bot: a };
   const score = (w: Who) => evaluate([...cards[w], ...board]);
   const d = score('hero') - score('bot'), winner: Who | null = d > 0 ? 'hero' : d < 0 ? 'bot' : null;
   const { seat, game, pg } = dealt(h);
@@ -145,6 +141,8 @@ export function forcedHand(h: MiniHand): PlayView {
 
 /** Mistakes kept for the summary, the most expensive ones. */
 const KEEP = 5;
+
+const isDone = (round: number, rounds: number, won: boolean | null) => won === false || (won === true && round === rounds - 1);
 
 /** The state after a finished hand: chips, button, the player's losses; a player without chips has lost the match. */
 export function addMiniHand(s: MiniState, h: MiniHand, v: PlayView): MiniState {
@@ -161,13 +159,13 @@ export function addMiniHand(s: MiniState, h: MiniHand, v: PlayView): MiniState {
     if (isGood(g.grade)) continue;
     mistakes.push({
       round: s.round, hand: m.hands + 1, street: d.street, cards: v.hero.cards, action: d.options[d.chosen].label,
-      best: d.options[g.loss.indexOf(Math.min(...g.loss))].label, grade: g.grade, lost, chance: share,
+      best: d.options[bestOf(g.loss)].label, lost, chance: share,
     });
   }
   const match: MiniMatch = { ...m, hands: m.hands + 1, totals: addHand(m.totals, v), chance, won };
   return {
     ...s, matches: s.matches.map((x, i) => (i === s.round ? match : x)), chips: { hero, bot: total - hero }, button: s.button === 'hero' ? 'bot' : 'hero',
-    mistakes: mistakes.sort((a, b) => b.chance - a.chance).slice(0, KEEP), done: won === false || (won === true && s.round === s.matches.length - 1),
+    mistakes: mistakes.sort((a, b) => b.chance - a.chance).slice(0, KEEP), done: isDone(s.round, s.matches.length, won),
   };
 }
 
@@ -183,18 +181,10 @@ export function miniPlace(s: MiniState): [number, number] {
   return [left / 2 + 1, left];
 }
 
-/** Everything over all matches: hands, and totals of the grades that count (against a flawed bot the exploit ones). */
-export function miniTotals(s: MiniState): { hands: number; lost: number; graded: number; chance: number; grades: Record<DrillGrade, number> } {
-  const out = { hands: 0, lost: 0, graded: 0, chance: 0, grades: { ...noTotals().grades } };
-  for (const m of s.matches) {
-    const flawed = isFlawed(botOf(m.bot));
-    out.hands += m.hands;
-    out.lost += flawed ? m.totals.exploitLost : m.totals.lost;
-    out.graded += flawed ? m.totals.exploitGraded : m.totals.graded;
-    out.chance += m.chance;
-    for (const g of GRADES) out.grades[g] += m.totals.grades[g];
-  }
-  return out;
+/** Hands and grades over all matches (against a flawed bot the exploit grades count). */
+export function miniTotals(s: MiniState): { hands: number; grades: Record<DrillGrade, number> } {
+  const sum = (f: (m: MiniMatch) => number) => s.matches.reduce((t, m) => t + f(m), 0);
+  return { hands: sum((m) => m.hands), grades: Object.fromEntries(GRADES.map((g) => [g, sum((m) => m.totals.grades[g])])) as Record<DrillGrade, number> };
 }
 
 export function parseMiniConfig(x: unknown): MiniConfig {
@@ -207,7 +197,7 @@ export function parseMiniConfig(x: unknown): MiniConfig {
 
 const isMistake = (x: unknown): x is MiniMistake =>
   isObject(x) && [x.round, x.hand, x.lost, x.chance].every(isNum) && ['preflop', 'flop', 'turn', 'river'].includes(x.street as string)
-  && typeof x.action === 'string' && typeof x.best === 'string' && GRADES.includes(x.grade as DrillGrade)
+  && typeof x.action === 'string' && typeof x.best === 'string'
   && Array.isArray(x.cards) && x.cards.length === 2 && x.cards.every((c) => isInt(c) && c >= 0 && c < 52);
 
 /** A stored tournament, or null when it is damaged. */
@@ -216,7 +206,7 @@ export function parseMini(x: unknown): MiniState | null {
   const config = parseMiniConfig(x.config), { round, chips } = x, { hero, bot } = chips;
   if (config.size !== x.config.size || config.speed !== x.config.speed || x.matches.length !== miniRounds(config)) return null;
   if (!isInt(round) || round < 0 || round >= x.matches.length || !isInt(hero) || !isInt(bot) || hero < 0 || bot < 0 || hero + bot !== 2 * MINI_CHIPS) return null;
-  if (typeof x.done !== 'boolean' || !['hero', 'bot'].includes(x.button as string) || !x.mistakes.every(isMistake)) return null;
+  if (!['hero', 'bot'].includes(x.button as string) || !x.mistakes.every(isMistake)) return null;
   const matches: MiniMatch[] = [];
   for (const m of x.matches as unknown[]) {
     if (!isObject(m) || !BOTS.some((b) => b.id === m.bot) || !isInt(m.hands) || m.hands < 0 || !isNum(m.chance) || !(m.won === null || typeof m.won === 'boolean')) return null;
@@ -225,5 +215,5 @@ export function parseMini(x: unknown): MiniState | null {
   // a player without chips has lost: the match cannot go on
   const over = hero === 0 || bot === 0;
   if (over !== (matches[round].won !== null)) return null;
-  return { v: 1, config, seed: x.seed, matches, round, chips: { hero, bot }, button: x.button as Who, mistakes: x.mistakes, done: x.done };
+  return { v: 1, config, seed: x.seed, matches, round, chips: { hero, bot }, button: x.button as Who, mistakes: x.mistakes, done: isDone(round, matches.length, matches[round].won) };
 }

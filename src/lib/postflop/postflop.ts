@@ -23,6 +23,8 @@ export function classesToCombos(range: ArrayLike<number>): Float64Array {
   return w;
 }
 
+/** The worker keeps its last solve only: what it answers about an earlier one. */
+export const STALE_SOLVE = 'Lời giải này không còn trong bộ nhớ: hãy bấm Giải lại';
 export const STREETS = ['flop', 'turn', 'river'] as const;
 export type Street = (typeof STREETS)[number];
 

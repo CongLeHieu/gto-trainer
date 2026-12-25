@@ -1,6 +1,7 @@
 // The "Đấu bot" run (T-11a): the hand being played (lib/play/playHand.ts), the session's totals and the loaders. Lives in the
 // module, so a hand survives a switch of view or tab.
 import { compute, ComputeRequest } from '../lib/compute';
+import { lazy, lru } from '../lib/lru';
 import { isObject } from '../lib/num';
 import { Bot, BotId, botOf, botPlays, GTO_BOT, Solution } from '../lib/play/bots';
 import { flopFileName } from '../lib/play/flopSet';
@@ -9,9 +10,10 @@ import { addHiddenHand, hideType, HiddenSession, newSession, parseRecord, parseS
 import { playHand, PlayDeps, PlayView } from '../lib/play/playHand';
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
 import { PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
+import { STALE_SOLVE } from '../lib/postflop/postflop';
 import { loadActionEvInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
 import { fetchGridJson, PreflopGridFileError, PreflopSolution } from '../lib/preflopService';
-import { browserStore } from '../lib/settingsStorage';
+import { browserStore, readJson } from '../lib/settingsStorage';
 import { moduleStore } from './moduleStore';
 
 /** The opponent whose type is drawn at random and guessed (T-11c, lib/play/hidden.ts). */
@@ -19,10 +21,9 @@ export const HIDDEN = 'hidden';
 export interface PlayConfig { spot: string; seat: Seat; bot: BotId | typeof HIDDEN }
 
 const CONFIG_KEY = 'gto.playBot', TOTALS_KEY = 'gto.playBotTotals', SESSION_KEY = 'gto.playBotHidden', RECORD_KEY = 'gto.playBotGuesses';
-const read = (key: string): unknown => { try { return JSON.parse(browserStore.getItem(key) ?? 'null'); } catch { return null; } };
 
 function storedConfig(): PlayConfig {
-  const x = read(CONFIG_KEY), o = isObject(x) ? x : {};
+  const x = readJson(CONFIG_KEY), o = isObject(x) ? x : {};
   return fit({
     spot: PLAY_SPOTS.some((s) => s.id === o.spot) ? (o.spot as string) : PLAY_SPOTS[0].id,
     seat: o.seat === 'opener' || o.seat === 'bb' ? o.seat : 'random',
@@ -42,7 +43,7 @@ function fit(c: PlayConfig): PlayConfig {
 const totalsKey = (bot: BotId) => (bot === GTO_BOT.id ? TOTALS_KEY : `${TOTALS_KEY}.${bot}`);
 /** Totals changed since the page opened: they go on counting when the browser storage is blocked or full. */
 const changed = new Map<BotId, PlayTotals>();
-const storedTotals = (bot: BotId) => changed.get(bot) ?? parseTotals(read(totalsKey(bot)));
+const storedTotals = (bot: BotId) => changed.get(bot) ?? parseTotals(readJson(totalsKey(bot)));
 function saveTotals(bot: BotId, totals: PlayTotals): void {
   changed.set(bot, totals);
   browserStore.setItem(totalsKey(bot), JSON.stringify(totals));
@@ -51,7 +52,7 @@ function saveTotals(bot: BotId, totals: PlayTotals): void {
 const firstConfig = storedConfig();
 export const playStore = moduleStore({
   config: firstConfig, view: null as PlayView | null, error: '', dealing: false, totals: storedTotals(botOf(firstConfig.bot).id),
-  session: parseSession(read(SESSION_KEY)), record: parseRecord(read(RECORD_KEY)),
+  session: parseSession(readJson(SESSION_KEY)), record: parseRecord(readJson(RECORD_KEY)),
 });
 type PlayState = ReturnType<typeof playStore.get>;
 
@@ -90,16 +91,13 @@ function loadFlop(name: string): Promise<unknown> {
   return p;
 }
 
-const exploits = new Map<string, Promise<Solution>>();
-/** The preflop exploit of a bot at a spot, computed once per page (a few spots and bots). */
+/** The preflop exploits of a bot, the last few: a match (T-11d) has another stack almost every hand. */
+const exploits = lru<string, () => Promise<Solution>>(12);
 function loadExploit(req: ComputeRequest): Promise<Solution> {
   const key = JSON.stringify(req);
-  let p = exploits.get(key);
-  if (!p) {
-    exploits.set(key, (p = compute<Solution>(req)));
-    p.catch(() => exploits.delete(key));
-  }
-  return p;
+  let load = exploits.get(key);
+  if (!load) exploits.set(key, (load = lazy(() => compute<Solution>(req))));
+  return load();
 }
 
 /** A table where one hand at a time is played: the player's answers, the loaders, and dropping the hand for a new one. */
@@ -115,8 +113,24 @@ export function playTable() {
       exploit: (game, opener, bot, botOpens) => live(loadExploit({ kind: 'preflopExploit', game, opener, bot: bot.id, botOpens })),
       flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i)).catch((e) => { throw new Error(e instanceof PreflopGridFileError ? 'Trang đã có bản mới: hãy tải lại trang' : 'Không tải được flop: kiểm tra mạng'); })),
       solve: async (config, limits) => {
-        const sol = await live(solvePostflopInWorker({ config, ...limits }, { signal }));
-        return { sol, actionEv: (node, reach, skew) => live(loadActionEvInWorker(sol.token, node, reach, skew)) };
+        const run = () => live(solvePostflopInWorker({ config, ...limits }, { signal }));
+        const sol = await run();
+        let token = sol.token, again: Promise<void> | null = null;
+        return {
+          sol,
+          // the worker keeps its last solve only: when the other table (Đấu bot / Giải tay đôi) has solved since, this one is solved again
+          actionEv: async (node, reach, skew) => {
+            const asked = token;
+            try {
+              return await live(loadActionEvInWorker(asked, node, reach, skew));
+            } catch (e) {
+              signal.throwIfAborted();
+              if ((e as Error).message !== STALE_SOLVE) throw e;
+              if (token === asked) await (again ??= run().then((x) => { token = x.token; }).finally(() => { again = null; }));
+              return live(loadActionEvInWorker(token, node, reach, skew));
+            }
+          },
+        };
       },
       choose: () => new Promise((ok, fail) => {
         if (signal.aborted) { fail(signal.reason); return; }

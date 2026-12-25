@@ -52,9 +52,9 @@ export const FLOP_SPOTS: readonly PlaySpot[] = [...PLAY_SPOTS, ...HU_SPOTS];
 /** Where the player sits: in the opener's seat, in the BB (the bot opens), or either at random. */
 export type Seat = 'opener' | 'bb' | 'random';
 
-/** The seat of the BB at the 9-handed table, and at the table of any spot: the responder. */
+/** The seat of the BB, the responder: at the 9-handed table, and at the table of any spot. */
 export const PLAY_BB = 8;
-export const bbSeat = (s: Pick<PlaySpot, 'players'>): number => (s.players === 2 ? 1 : PLAY_BB);
+export const bbSeat = (s: Pick<PlaySpot, 'players'>): number => (s.players ?? 9) - 1;
 
 export const playGame = (s: Pick<PlaySpot, 'stackBb' | 'players' | 'pots'>): PreflopGame => ({
   n: s.players ?? 9, stackBb: s.stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2.2, ...(s.pots.length ? {} : { allowRaise: false }),

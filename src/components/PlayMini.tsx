@@ -137,14 +137,14 @@ function Summary({ s }: { s: MiniState }) {
           })}
         </tbody>
       </table>
-      {t.graded > 0 && <p className="dr-counts">{GRADES.filter((g) => t.grades[g]).map((g) => <GradeBadge key={g} grade={g}>{t.grades[g]}</GradeBadge>)}</p>}
+      {GRADES.some((g) => t.grades[g]) && <p className="dr-counts">{GRADES.filter((g) => t.grades[g]).map((g) => <GradeBadge key={g} grade={g}>{t.grades[g]}</GradeBadge>)}</p>}
       {s.mistakes.length > 0 && (
         <>
           <h4>Quyết định tốn nhất</h4>
           <ol className="pm-mistakes small">
             {s.mistakes.map((m, i) => (
               <li key={i}>
-                <span className="tr-mini">{m.cards.map((c) => <Card key={c} c={c} />)}</span>
+                <span className="pm-cards">{m.cards.map((c) => <Card key={c} c={c} />)}</span>
                 <span>{roundName(s.config, m.round)}, ván {m.hand}, {STREET_LABELS[m.street].toLowerCase()}: {m.action}, tốt nhất là <b>{m.best}</b>. Mất {m.lost.toFixed(2)}bb, tức {pctShare(m.chance, 1)} cơ hội thắng trận.</span>
               </li>
             ))}

@@ -506,7 +506,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
  * deals where it does are kept, as the hand would end at once otherwise. Both hands are drawn again each time, which keeps
  * the player's cards as likely as they are when such an opener opens.
  */
-function deal(opens: ((cls: number) => number) | null, rand: () => number): { cards: [[number, number], [number, number]]; deck: number[] } {
+export function deal(opens: ((cls: number) => number) | null, rand: () => number): { cards: [[number, number], [number, number]]; deck: number[] } {
   for (;;) {
     const deck = Array.from({ length: 52 }, (_, c) => c);
     for (let i = 51; i > 0; i--) {

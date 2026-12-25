@@ -5,7 +5,7 @@
 // The last solve stays alive (its strategies live in WASM memory) so the page can load one street at a time:
 // a turn tree holds 48 rivers and a flop tree over 2,000, far too many strategies to post at once.
 import wasmUrl from './solver.wasm?url';
-import { PostflopConfig, PostflopEngine, PostflopSolution, PostflopSolve, runSolve, StreetNodes, streetOf } from './postflop';
+import { PostflopConfig, PostflopEngine, PostflopSolution, PostflopSolve, runSolve, STALE_SOLVE, StreetNodes, streetOf } from './postflop';
 import type { PlayerSkew } from './skew';
 import { SOLVE_LIMITS } from './spot';
 import type { WorkerReply } from '../workerClient';
@@ -34,7 +34,7 @@ let current: { token: number; solve: PostflopSolve } | null = null;
 /** Progress: iterations done of the maximum; the first message (0 done) also carries the tree's strategy entries. */
 function handle(req: PostflopRequest, onProgress: (done: number, total: number, entries?: number) => void): Promise<PostflopResponse> | PostflopResponse {
   if (req.kind !== 'solve') {
-    if (current?.token !== req.token) throw new Error('Lời giải này không còn trong bộ nhớ: hãy bấm Giải lại');
+    if (current?.token !== req.token) throw new Error(STALE_SOLVE);
     return req.kind === 'street' ? current.solve.street(req.root) : current.solve.actionEv(req.node, req.reach, req.skew);
   }
   return (async () => {
