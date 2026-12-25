@@ -21,6 +21,9 @@ export const PLAY_SPOTS: readonly PlaySpot[] = [
   { id: 'btn20', opener: 6, stackBb: 20, pots: ['srp'], label: 'BTN – BB, 20bb' },
 ];
 
+/** Where the player sits: in the opener's seat, in the BB (the bot opens), or either at random. */
+export type Seat = 'opener' | 'bb' | 'random';
+
 /** The seat of the BB, the responder of every spot. */
 export const PLAY_BB = 8;
 

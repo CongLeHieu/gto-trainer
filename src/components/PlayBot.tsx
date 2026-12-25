@@ -7,16 +7,17 @@ import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
 import { GradeBadge } from './GradeBadge';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
-import { act, dealHand, playStore, resetTotals, Seat, seatOf, setConfig, spotsOf } from './playBotRun';
+import { act, dealHand, HIDDEN, inPlay, openSession, PlayConfig, playStore, resetTotals, sessionOver, setConfig, settingsOf, spotsOf } from './playBotRun';
+import { PlayHidden } from './PlayHidden';
 import { useSettingsDialogOpen } from './TournamentSettings';
 import { cardToString } from '../lib/cards';
 import { positionLabels } from '../lib/chips';
 import { GRADE_LABELS, GRADES, isGood } from '../lib/drill';
 import { fmtBb, signed } from '../lib/format';
-import { BotId, botOf, BOTS, isFlawed } from '../lib/play/bots';
+import { botOf, BOTS, isFlawed } from '../lib/play/bots';
 import { ExploitGrade, PlayDecision, PlayStreet, PlayView, POT_LIMITS, THIN_SHARE, Who } from '../lib/play/playHand';
 import { botPlay, deviation, handText, mainGrade, NO_GRADE_TEXT } from '../lib/play/review';
-import { FLOPS_PER_POT, PLAY_SPOTS } from '../lib/play/spots';
+import { FLOPS_PER_POT, PLAY_SPOTS, Seat } from '../lib/play/spots';
 import { pctRow } from '../lib/preflopStudy';
 
 const LABELS = positionLabels(9);
@@ -31,7 +32,11 @@ const KEYS: Partial<Record<PlayDecision['options'][number]['kind'], string>> = {
 export function PlayBot() {
   const st = playStore.use();
   const { config, view, error, dealing, totals } = st;
-  const spot = PLAY_SPOTS.find((s) => s.id === config.spot)!, bot = botOf(config.bot), flawed = isFlawed(bot), seat = seatOf(config);
+  const hidden = config.bot === HIDDEN, session = openSession(st);
+  const { spot: spotId, seat } = settingsOf(st);
+  const spot = PLAY_SPOTS.find((s) => s.id === spotId)!, bot = botOf(config.bot), flawed = isFlawed(bot);
+  const botName = hidden ? 'Đối thủ ẩn danh' : bot.name;
+  const over = sessionOver(st);
 
   const blocked = useSettingsDialogOpen(), reading = useGlossaryOpen();
   const off = useRef(false);
@@ -40,11 +45,11 @@ export function PlayBot() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as Element | null;
       if (off.current || e.ctrlKey || e.metaKey || e.altKey || t?.closest?.(TEXT_ENTRY)) return;
-      const v = playStore.get().view;
+      const now = playStore.get(), v = now.view;
       const go = e.key === ' ' || e.key === 'Enter';
       if (e.key === ' ' && v && !isNative(t)) e.preventDefault();
       if (e.repeat || !v) return;
-      if (go && v.status === 'done' && !isNative(t)) { e.preventDefault(); void dealHand(); return; }
+      if (go && v.status === 'done' && !sessionOver(now) && !isNative(t)) { e.preventDefault(); void dealHand(); return; }
       if (!v.ask) return;
       const digit = /^[1-9]$/.test(e.key) ? +e.key - 1 : v.ask.options.findIndex((o) => KEYS[o.kind] === e.key.toUpperCase());
       if (digit >= 0 && digit < v.ask.options.length) act(digit);
@@ -58,22 +63,28 @@ export function PlayBot() {
     <>
     <div className="field-row pb-config">
       <label className="field">Đối thủ
-        <select value={bot.id} onChange={(e) => setConfig({ bot: e.target.value as BotId })}>
+        <select value={config.bot} onChange={(e) => setConfig({ bot: e.target.value as PlayConfig['bot'] })}>
+          <option value={HIDDEN}>Đối thủ ẩn danh (đoán kiểu)</option>
           {BOTS.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
       </label>
       <label className="field">Bàn đấu
-        <select value={config.spot} onChange={(e) => setConfig({ spot: e.target.value })}>
+        <select value={spotId} disabled={!!session} onChange={(e) => setConfig({ spot: e.target.value })}>
           {spotsOf(bot).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       </label>
       <label className="field">Bạn ngồi
-        <select value={seat} disabled={bot.opensOnly} onChange={(e) => setConfig({ seat: e.target.value as Seat })}>
+        <select value={seat} disabled={bot.opensOnly || !!session} onChange={(e) => setConfig({ seat: e.target.value as Seat })}>
           {SEATS.map(([v]) => <option key={v} value={v}>{seatLabel(v)}</option>)}
         </select>
       </label>
     </div>
-    <p className="small pb-weakness">{flawed && <b>Điểm yếu: </b>}{bot.weakness}{bot.opensOnly && ' Bạn luôn ngồi BB: hãy 3-bet để gặp điểm yếu này.'}</p>
+    {hidden ? (
+      <p className="small pb-weakness">
+        Đối thủ là bot GTO hoặc một bot có điểm yếu, bốc ngẫu nhiên và không cho bạn biết. Xem bài của bot sau mỗi ván, đoán kiểu của nó, rồi xem đáp án.
+        {session && ' Phiên đang chơi giữ nguyên bàn và chỗ ngồi.'}
+      </p>
+    ) : <p className="small pb-weakness">{flawed && <b>Điểm yếu: </b>}{bot.weakness}{bot.opensOnly && ' Bạn luôn ngồi BB: hãy 3-bet để gặp điểm yếu này.'}</p>}
     </>
   );
   return (
@@ -82,14 +93,14 @@ export function PlayBot() {
         <h2>Đấu bot</h2>
         {view ? (
           <details className="pb-setup">
-            <summary className="small">{bot.name} · {spot.label} · {seatLabel(seat)} (đổi)</summary>
+            <summary className="small">{botName} · {spot.label} · {seatLabel(seat)} (đổi)</summary>
             {setup}
             <p className="muted small">Lựa chọn mới dùng từ ván sau.</p>
           </details>
         ) : (
           <>
             <p className="muted small">
-              Chơi trọn một ván tay đôi, từ preflop tới river. Chọn bot GTO để luyện nền tảng, hoặc bot có điểm yếu để luyện khai thác.
+              Chơi trọn một ván tay đôi, từ preflop tới river. Chọn bot GTO để luyện nền tảng, bot có điểm yếu để luyện khai thác, hoặc đối thủ ẩn danh để luyện đọc đối thủ.
               Bot không nhìn bài của bạn. Hết ván bạn xem được bài của bot và điểm từng quyết định.
             </p>
             {setup}
@@ -97,12 +108,13 @@ export function PlayBot() {
           </>
         )}
         {error && <p className="warn" role="alert">{error}. <button className="link" onClick={() => void dealHand()}>Chia ván mới</button></p>}
-        {view && !error && <Table key={view.seed} v={view} dealing={dealing} />}
+        {view && !error && <Table key={view.seed} v={view} dealing={dealing} over={over} />}
       </div>
       <div>
+        {hidden && st.session && <PlayHidden session={st.session} record={st.record} busy={inPlay(st)} />}
         {view?.status === 'done' && <Review v={view} />}
         <div className="panel">
-          <h3>Tổng kết với {flawed ? `bot “${bot.name}”` : 'bot GTO'} (trên máy này)</h3>
+          {!hidden && <><h3>Tổng kết với {flawed ? `bot “${bot.name}”` : 'bot GTO'} (trên máy này)</h3>
           {totals.hands === 0 ? <p className="muted small">Chưa có ván nào.</p> : (
             <>
               <p className="small">
@@ -116,7 +128,7 @@ export function PlayBot() {
               <p className="muted small">Thắng thua phụ thuộc nhiều vào bài. EV mất mới cho biết bạn chơi tốt tới đâu.</p>
               <button className="link small" onClick={resetTotals}>Xoá tổng kết</button>
             </>
-          )}
+          )}</>}
           <details className="dr-grading">
             <summary className="small">Cách chấm và giới hạn của bot</summary>
             <p className="muted small">
@@ -132,6 +144,9 @@ export function PlayBot() {
               Ở flop, các vòng sau được tính với ít cỡ bet hơn lúc chơi thật, nên EV mất có thể thấp hơn thực tế. Lời khuyên khai thác chỉ đúng với bot này: người thật có thể mắc lỗi theo kiểu khác.
             </p>
             <p className="muted small">
+              Với đối thủ ẩn danh, trong phiên chỉ có điểm GTO, vì điểm khai thác sẽ làm lộ kiểu của bot. Các ván này không cộng vào tổng kết của từng bot.
+            </p>
+            <p className="muted small">
               Bot chơi lời giải xấp xỉ, không phải GTO chính xác: tính theo chip (chưa có ICM), bàn 9 người đã fold hết còn hai người, BB ante 1bb, open 2.2bb (SB 3.2bb), SB không
               limp. Cỡ bet cố định: flop 50% pot (pot 3-bet: 33%), turn 50% hoặc 100%, river 33%, 75%, 150%, có thêm all-in khi stack ngắn so với pot. Không có donk bet: người không
               cầm quyền chủ động ở vòng trước tự check. Flop lấy từ {FLOPS_PER_POT} flop đại diện đã giải sẵn cho mỗi loại pot, đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
@@ -145,7 +160,7 @@ export function PlayBot() {
 
 const cardsText = (cards: readonly number[]) => cards.map(cardToString).join(' ');
 
-function Table({ v, dealing }: { v: PlayView; dealing: boolean }) {
+function Table({ v, dealing, over }: { v: PlayView; dealing: boolean; over: boolean }) {
   const ref = useRef<HTMLDivElement>(null), next = useRef<HTMLButtonElement>(null);
   const done = v.status === 'done';
   // the focus stays in the hand when the buttons go; its end gives the focus to "Ván tiếp"
@@ -195,7 +210,7 @@ function Table({ v, dealing }: { v: PlayView; dealing: boolean }) {
         {done && (
           <>
             <Outcome v={v} />
-            <div className="row"><button className="primary" ref={next} disabled={dealing} onClick={() => void dealHand()}>Ván tiếp <span className="kbd">(Space)</span></button></div>
+            <div className="row"><button className="primary" ref={next} disabled={dealing} onClick={() => void dealHand()}>{over ? 'Phiên mới' : <>Ván tiếp <span className="kbd">(Space)</span></>}</button></div>
           </>
         )}
       </div>

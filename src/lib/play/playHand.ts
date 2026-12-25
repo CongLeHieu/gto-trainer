@@ -16,7 +16,7 @@ import type { PreflopSolution } from '../preflopService';
 import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopNode, PostflopSolution, Street, STREETS } from '../postflop/postflop';
 import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import { PlayerSkew, skewStrategy } from '../postflop/skew';
-import { Bot, GTO_BOT, isFlawed, Solution } from './bots';
+import { Bot, BOTS, GTO_BOT, isFlawed, preflopPlay, Solution } from './bots';
 import { decodeFlop, flopCards, lossOf, SUIT_MAPS } from './flopSet';
 import { EXTRA_WEIGHT, FLOPS_PER_POT, LIVE_LIMITS, liveConfig, PLAY_BB, playGame, PlaySpot } from './spots';
 
@@ -55,6 +55,10 @@ export interface PlayDecision {
   exploit?: ExploitGrade;
   /** A flawed bot's own frequencies with this hand, where they differ from the solver's `freq`. */
   played?: number[];
+  /** The bot's choices: how likely each type of BOTS is to make this very choice with this hand (hidden.ts reads the type from it). */
+  odds?: number[];
+  /** The bot's choices: how often the GTO bot picks each option here with this hand. */
+  asGto?: number[];
   /** Postflop: equity of the hand against the other player's whole range at the start of the street. */
   equity?: number;
 }
@@ -145,13 +149,17 @@ export function drawIndex(w: readonly number[], rand: () => number): number {
   return w.reduce((b, v, i) => (v > w[b] ? i : b), 0);
 }
 
-/** The bot's choice: the solver's frequencies without the slivers and the options not `allowed`. */
-export function botChoice(freq: readonly number[], rand: () => number, allowed: (i: number) => boolean = () => true): number {
+/** How likely the bot is to pick each option: its frequencies without the slivers and the options not `allowed`. */
+export function botOdds(freq: readonly number[], allowed: (i: number) => boolean = () => true): number[] {
   const ok = freq.map((f, i) => (allowed(i) ? f : 0));
   const top = Math.max(...ok);
-  if (!(top > 0)) return 0; // every list starts with the passive option (fold or check)
-  return drawIndex(ok.map((f) => (f >= Math.min(MIN_BOT_FREQ, top) ? f : 0)), rand);
+  if (!(top > 0)) return freq.map((_, i) => (i ? 0 : 1)); // every list starts with the passive option (fold or check)
+  const kept = ok.map((f) => (f >= Math.min(MIN_BOT_FREQ, top) ? f : 0)), sum = kept.reduce((s, f) => s + f, 0);
+  return kept.map((f) => f / sum);
 }
+
+/** The bot's choice. */
+export const botChoice = (freq: readonly number[], rand: () => number, allowed?: (i: number) => boolean): number => drawIndex(botOdds(freq, allowed), rand);
 
 const total = (x: Float64Array): number => x.reduce((s, v) => s + v, 0);
 
@@ -313,7 +321,12 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const noGrade: NoGrade | undefined = !reached ? 'offRange' : freq.some((f, i) => f >= 0.25 && top - s.ev[i] >= 0.3) ? 'unstable' : undefined;
     const loss = noGrade ? null : s.ev.map((e) => Math.max(0, top - e));
     const seen = { who, street: 'preflop' as const, options, chosen, pot: v.pot, freq: reached ? freq : null, loss };
-    if (who === 'bot') record({ ...seen, grade: null, ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
+    // `stays` knows the ranges of this opponent: another type with a flaw here also calls with hands that this one never does
+    const oddsFor = (b: Bot) => {
+      const own = preflopPlay(res, kind, b, cls);
+      return botOdds(own ?? freq, own && b !== opponent ? (i) => r.actions[i] === 'call' || stays(i) : stays)[chosen];
+    };
+    if (who === 'bot') record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
     else {
       const own = { loss, grade: noGrade ? null : s.grade, noGrade };
       let exploit: ExploitGrade = own;
@@ -445,7 +458,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
             const base = Float64Array.from(kept, (f) => (sum > 0 ? f / sum : 0));
             const played = [...skewStrategy(flaw, kinds, [equity[h]], base)];
             i = botChoice(played, rand);
-            record({ ...seen, chosen: i, freq, loss, grade: null, ...(flaw ? { played } : {}) });
+            const odds = BOTS.map((b) => botOdds([...skewStrategy(b.post[street], kinds, [equity[h]], base)])[i]);
+            record({ ...seen, chosen: i, freq, loss, grade: null, odds, asGto: botOdds([...base]), ...(flaw ? { played } : {}) });
           } else record({ ...seen, chosen: 0, freq, loss, grade: null });
         } else {
           i = await askHero(options);

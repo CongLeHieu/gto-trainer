@@ -1,6 +1,6 @@
 # Practice vs bot (Phase 5, T-11)
 
-Status: **T-11a (GTO bot) and T-11b (five bots with a weakness, two grades) built** (Trainer → Đấu bot); next: the unnamed opponent (T-11c). Decided with the owner on 2026-12-25.
+Status: **T-11a (GTO bot), T-11b (five bots with a weakness, two grades) and T-11c (unnamed opponent) built** (Trainer → Đấu bot); next: the mini-tournament (T-11d). Decided with the owner on 2026-12-25.
 
 ## Decisions
 - **Solver only.** Bots play from our own solver's strategies. No Claude API or other LLM, neither to play nor to grade.
@@ -97,12 +97,27 @@ table; the poker-critic checks that the two agree.
   more. Such lines are right against these bots in this tree; the page says they are not general rules against people.
 - **Totals** are kept per opponent; against a flawed bot the grade counts are the exploit ones.
 
+## T-11c as built
+- **Session** (`src/lib/play/hidden.ts`): the type is drawn from the bots that can sit there, all equally likely, GTO included. The light 3-bet
+  caller is left out where it could not show (no 3-bet pot at the table, or the player always opens). Table and seat stay fixed while the session
+  is open; it has no set length, survives a reload, and ends with the guess (or by asking for the answer).
+- **Nothing gives the type away** (`hideType`): until the guess the hand looks as if played against the GTO bot, with the GTO grade only. The
+  solver's frequencies for the bot's hand are shown, as they are what its play is compared with. Hands count for the session, not for a bot's totals.
+- **Notes**: in eight situations that tell the types apart, how often the bot did it and how often the GTO bot would have with the same hands; rows more than
+  two standard deviations apart are bold. The page also names what the player has not tried enough (3-bet, bet, check).
+- **Answer**: every bot decision carries `odds`, the chance that each type makes that choice with that hand. Bayes over all of them gives the
+  probability of each type; the choices with the highest ratio to the GTO bot are listed as the moments that gave it away. The guess is judged by those
+  probabilities (`verdict`): a right one can be lucky, a wrong one reasonable, or the hands could not tell the two types apart. The exploit losses are shown then too.
+- **How many hands**: simulated on btn40 (90 hands per type, a player who bets, raises and 3-bets often), the most likely type is the right one about 6 times in 10
+  after 10 hands, 8 in 10 after 20 and 9 in 10 after 30, for an observer who knows every frequency. The page suggests 20.
+  A player who never bets or 3-bets gets it right only about 4 times in 10 after 20 hands (QA T-11c).
+
 ## Build order
 | ID | Step |
 |---|---|
 | ~~T-11a~~ (done) | GTO bot: one heads-up hand, preflop → river, from a chosen spot; GTO grade; bot's cards shown after the hand |
 | ~~T-11b~~ (done) | Skewed strategies with range tracking, best response, exploit grade; all five bots (over-folder and calling station moved here from T-11c: one flop rebuild for all) |
-| T-11c | Unnamed opponent: play without knowing the type, guess it, revealed at the end of the session |
+| ~~T-11c~~ (done) | Unnamed opponent: play without knowing the type, guess it, revealed at the end of the session |
 | T-11d | Mini-tournament vs bots with rising blinds (extends the tournament run, T-7) |
 
 Tests to plan for: the skewed strategy still sums to 1 and stays within its limits; skew 0 equals the GTO bot; the best

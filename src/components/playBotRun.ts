@@ -5,18 +5,20 @@ import { isObject } from '../lib/num';
 import { Bot, BotId, botOf, botPlays, GTO_BOT, Solution } from '../lib/play/bots';
 import { flopFileName } from '../lib/play/flopSet';
 import { FLOP_SET_ID } from '../lib/play/flopSetId';
+import { addHiddenHand, hideType, HiddenSession, newSession, parseRecord, parseSession, storeSession } from '../lib/play/hidden';
 import { playHand, PlayDeps, PlayView } from '../lib/play/playHand';
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
-import { PLAY_SPOTS, PlaySpot } from '../lib/play/spots';
+import { PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
 import { loadActionEvInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
 import { fetchGridJson, PreflopGridFileError, PreflopSolution } from '../lib/preflopService';
 import { browserStore } from '../lib/settingsStorage';
 import { moduleStore } from './moduleStore';
 
-export type Seat = 'opener' | 'bb' | 'random';
-export interface PlayConfig { spot: string; seat: Seat; bot: BotId }
+/** The opponent whose type is drawn at random and guessed (T-11c, lib/play/hidden.ts). */
+export const HIDDEN = 'hidden';
+export interface PlayConfig { spot: string; seat: Seat; bot: BotId | typeof HIDDEN }
 
-const CONFIG_KEY = 'gto.playBot', TOTALS_KEY = 'gto.playBotTotals';
+const CONFIG_KEY = 'gto.playBot', TOTALS_KEY = 'gto.playBotTotals', SESSION_KEY = 'gto.playBotHidden', RECORD_KEY = 'gto.playBotGuesses';
 const read = (key: string): unknown => { try { return JSON.parse(browserStore.getItem(key) ?? 'null'); } catch { return null; } };
 
 function storedConfig(): PlayConfig {
@@ -24,11 +26,11 @@ function storedConfig(): PlayConfig {
   return fit({
     spot: PLAY_SPOTS.some((s) => s.id === o.spot) ? (o.spot as string) : PLAY_SPOTS[0].id,
     seat: o.seat === 'opener' || o.seat === 'bb' ? o.seat : 'random',
-    bot: botOf(o.bot).id,
+    bot: o.bot === HIDDEN ? HIDDEN : botOf(o.bot).id,
   });
 }
 /** The seat in force: some weaknesses only show from the BB. The player's own choice stays stored. */
-export const seatOf = (c: PlayConfig): Seat => (botOf(c.bot).opensOnly ? 'bb' : c.seat);
+const seatOf = (c: PlayConfig): Seat => (botOf(c.bot).opensOnly ? 'bb' : c.seat);
 export const spotsOf = (bot: Bot): readonly PlaySpot[] => PLAY_SPOTS.filter((s) => botPlays(bot, s));
 /** The nearest settings in which the bot's weakness can show. */
 function fit(c: PlayConfig): PlayConfig {
@@ -48,15 +50,31 @@ function saveTotals(bot: BotId, totals: PlayTotals): void {
 }
 const firstConfig = storedConfig();
 export const playStore = moduleStore({
-  config: firstConfig, view: null as PlayView | null, error: '', dealing: false, totals: storedTotals(firstConfig.bot),
+  config: firstConfig, view: null as PlayView | null, error: '', dealing: false, totals: storedTotals(botOf(firstConfig.bot).id),
+  session: parseSession(read(SESSION_KEY)), record: parseRecord(read(RECORD_KEY)),
 });
+type PlayState = ReturnType<typeof playStore.get>;
+
+/** The session against the unnamed opponent that is still open. */
+export const openSession = (st: PlayState): HiddenSession | null => (st.config.bot === HIDDEN && st.session && !st.session.revealed ? st.session : null);
+/** Its type has just been shown: the next hand begins a new session. */
+export const sessionOver = (st: PlayState): boolean => st.config.bot === HIDDEN && !!st.session?.revealed;
+/** The table and seat in force: an open session keeps those it began with, as they decide which types are possible. */
+export const settingsOf = (st: PlayState): Pick<PlayConfig, 'spot' | 'seat'> => openSession(st) ?? { spot: st.config.spot, seat: seatOf(st.config) };
+/** A hand is on the table and not over. */
+export const inPlay = (st: PlayState): boolean => st.dealing || (!!st.view && st.view.status !== 'done' && !st.error);
+
+function setSession(session: HiddenSession): void {
+  playStore.set({ session });
+  browserStore.setItem(SESSION_KEY, JSON.stringify(storeSession(session)));
+}
 
 export const setConfig = (over: Partial<PlayConfig>) => {
   const config = fit({ ...playStore.get().config, ...over });
-  playStore.set({ config, totals: storedTotals(config.bot) });
+  playStore.set({ config, totals: storedTotals(botOf(config.bot).id) });
   browserStore.setItem(CONFIG_KEY, JSON.stringify(config));
 };
-export const resetTotals = () => saveTotals(playStore.get().config.bot, noTotals());
+export const resetTotals = () => saveTotals(botOf(playStore.get().config.bot).id, noTotals());
 
 /** Answers the question on screen. */
 let answer: ((i: number) => void) | null = null;
@@ -95,7 +113,7 @@ function loadExploit(req: ComputeRequest): Promise<Solution> {
   return p;
 }
 
-function deps(signal: AbortSignal): PlayDeps {
+function deps(signal: AbortSignal, seen: (v: PlayView) => PlayView): PlayDeps {
   const live = <T>(p: Promise<T>): Promise<T> => p.then((x) => { signal.throwIfAborted(); return x; });
   return {
     preflop: (game, opener) => live(compute<PreflopSolution>({ kind: 'preflop', game, opener })),
@@ -110,7 +128,7 @@ function deps(signal: AbortSignal): PlayDeps {
       answer = ok;
       signal.addEventListener('abort', () => fail(signal.reason), { once: true });
     }),
-    show: (view) => { if (!signal.aborted) playStore.set({ view, dealing: false }); },
+    show: (view) => { if (!signal.aborted) playStore.set({ view: seen(view), dealing: false }); },
   };
 }
 
@@ -119,19 +137,40 @@ export async function dealHand(): Promise<void> {
   stop?.abort();
   answer = null;
   const mine = (stop = new AbortController());
-  const { config } = playStore.get();
-  const spot: PlaySpot = PLAY_SPOTS.find((s) => s.id === config.spot)!;
-  const bot = botOf(config.bot);
-  const seat = seatOf(config), opens = seat === 'random' ? Math.random() < 0.5 : seat === 'opener';
-  playStore.set({ dealing: true, error: '' }); // the last hand stays on screen until the new one is there
+  const st = playStore.get(), { spot: spotId, seat } = settingsOf(st);
+  const spot: PlaySpot = PLAY_SPOTS.find((s) => s.id === spotId)!;
+  const session = st.config.bot === HIDDEN ? openSession(st) ?? newSession(spot, seat, Math.random) : null;
+  const bot = botOf(session?.bot ?? st.config.bot);
+  const opens = seat === 'random' ? Math.random() < 0.5 : seat === 'opener';
+  playStore.set({ dealing: true, error: '', ...(session ? { session } : {}) }); // the last hand stays on screen until the new one is there
   try {
-    const v = await playHand(spot, opens, (Math.random() * 2 ** 32) >>> 0, deps(mine.signal), bot);
+    const v = await playHand(spot, opens, (Math.random() * 2 ** 32) >>> 0, deps(mine.signal, session ? hideType : (x) => x), bot);
     mine.signal.throwIfAborted();
-    saveTotals(bot.id, addHand(storedTotals(bot.id), v));
+    if (session) {
+      lastHidden = v;
+      setSession(addHiddenHand(session, v));
+    } else saveTotals(bot.id, addHand(storedTotals(bot.id), v));
   } catch (e) {
     if (!mine.signal.aborted) {
       files.clear(); // a damaged file must not come back
-      playStore.set({ error: (e as Error).message, dealing: false });
+      // a session without a finished hand is not one yet: its table can still be changed
+      playStore.set({ error: (e as Error).message, dealing: false, ...(session && !session.totals.hands ? { session: null } : {}) });
     }
+  }
+}
+
+/** The last finished hand of the session as it was really played. */
+let lastHidden: PlayView | null = null;
+
+/** Ends the session with a guess (null: without one) and shows the type; the hand on screen gets its exploit grades. */
+export function reveal(guess: BotId | null): void {
+  const st = playStore.get(), session = openSession(st);
+  if (!session?.totals.hands || inPlay(st)) return;
+  setSession({ ...session, revealed: true, guess });
+  if (lastHidden && st.view?.seed === lastHidden.seed) playStore.set({ view: lastHidden });
+  if (guess) {
+    const record = { guesses: st.record.guesses + 1, right: st.record.right + (guess === session.bot ? 1 : 0) };
+    playStore.set({ record });
+    browserStore.setItem(RECORD_KEY, JSON.stringify(record));
   }
 }
