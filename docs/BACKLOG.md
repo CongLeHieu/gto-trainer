@@ -38,7 +38,7 @@ comparison) is in PR #53; design, checks and cost are in docs/PREFLOP.md §9.5._
 #### Order after B-44
 1. **B-44b** (this spec), then **B-45** (drills for every preflop node, including the B-44a nodes).
 2. **T-7** (shipped), **DRILL-3 realism II** (B-87…B-90, built: docs/TRAINER.md §8, qa/reports/DRILL-3/), then **T-9** (built: docs/TRAINER.md §9).
-3. **UX-2** (B-73 + B-72, with the rest of B-75) shipped: docs/DESIGN-TOKENS.md Part 2, qa/reports/UX-2/. B-79 / B-80 (toolchain / React majors) can run in parallel.
+3. **UX-2** (B-73 + B-72, with the rest of B-75) shipped: docs/DESIGN-TOKENS.md Part 2, qa/reports/UX-2/. **B-79 / B-80** (Vite 8, Vitest 5, TypeScript 7, React 19) shipped: qa/reports/B-79/. Next: B-81c, B-66e and the other small bugs.
 
 _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git history._
 
@@ -83,8 +83,6 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | B-76 | Push/Fold + Study: one-click "Bàn PKO mẫu" (realistic mixed-stack table drawn like the drill: log-normal around the average, bounties from `drawBounties`) — writes to the saved settings, needs a UX decision (confirm / undo) | feature | dogfood PC §B-61 rec. 1 | 3 (3×2÷2) | 2 |
 | B-77 | PKO "cover map" in drill / Study feedback: who covers whom, each seat's bounty in bb | feature | dogfood PC idea 2 | 3 (3×2÷2) | 2 |
 | B-78 | Drill "AA fold" challenge pack: ~20 curated satellite / FT-bubble spots where premiums fold, mixed with "call AA vs a tiny stack" counter-examples (needs T-9 saved drills) | feature | dogfood PC idea 4 | 2 (2×2÷2) | 6 |
-| B-79 | Toolchain majors: vite 5→8, vitest 2→5, @vitejs/plugin-react 4→6, typescript 5→7 (clears 6 dev-only `npm audit` findings incl. 2 critical tinypool via vitest; prod audit 0); bench / build:preflop must stop calling `node_modules/vite-node/dist/cli.mjs` | chore | PM FIX-1 triage (stale Dependabot major branches) | 4.5 (3×3÷2) | — |
-| B-80 | React 18→19 (+ @types/react, @types/react-dom), @vercel/analytics 2, @vercel/speed-insights 2; full smoke + tester re-run (after B-79) | chore | PM FIX-1 triage (stale Dependabot major branches) | 2 (2×2÷2) | — |
 | B-81a | Ranges import: a running import that finishes while the Ranges tab is closed, after the tournament settings changed, lands on an empty grid with the old settings (its name still states the table/stack). Needs the settings readable outside React | bug | B-81 review-final | low | — |
 | B-81b | Ranges import: make "Study → Preflop 15–60bb" in the approximation note a real link (needs tab routing, e.g. a hash/route per tab) | feature | B-81 poker-critic P-7 | low | — |
 | B-81c | qa/scripts/verify-round1-extra.cjs fails 3 checks on main too (equity: editing hand / board clears result; trainer: F after other tabs): stale script or real regression — check | chore | B-81 tester + fixer | low | — |
@@ -267,6 +265,7 @@ Updated 2026-12-22 (PM, after PR #42): DRILL-1 shipped (B-59, B-22, B-83, the B-
 | ID | Title | PR/commit |
 |---|---|---|
 | — | QA round 1 fixes, exact equity matrix, QA + improvement agents | merge 33ad6cd |
+| B-79, B-80 | Majors: Vite 8, Vitest 5, plugin-react 6, TypeScript 7, React 19, Vercel analytics / speed-insights 2; `npm audit` 0; same browser targets as before; lazy panels without Suspense (React 19 holds a fallback for 300 ms) | QA B-79 (qa/reports/B-79/) |
 | B-72, B-73, B-75 | UX-2: one hand grid with arrow keys, legends, Nash ramp, scales, touch targets; Vietnamese grades and badges, share image, icons, login email templates | UX-2 PR |
 | B-1 | Tournament settings model + settings panel | PR #12 |
 | B-2 | ICM engine + bubble factors + ICM calculator tab | PR #14 |

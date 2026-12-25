@@ -89,12 +89,12 @@ const workerAsset = readdirSync(assets).find((f) => /^worker-.*\.js$/.test(f));
 }
 
 // --- Browser metrics ----------------------------------------------------------------------------
-const server = spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT), '--strictPort', '--outDir', OUT_DIR], { cwd: ROOT, stdio: 'pipe' });
+const server = spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT), '--strictPort', '--bypass-lock', '--outDir', OUT_DIR], { cwd: ROOT, stdio: 'pipe' });
 // DRILL-2: BENCH_COMPARE_DIST=<dir> (e.g. an origin/main build) serves a second build on PORT + 1; the redeal-cancel case
 // also runs against it, interleaved, recorded as app.drill.redeal.cancel.base (informational).
 const CMP_DIST = process.env.BENCH_COMPARE_DIST;
 const CMP_BASE = `http://localhost:${PORT + 1}/`;
-const server2 = CMP_DIST ? spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT + 1), '--strictPort', '--outDir', CMP_DIST], { cwd: ROOT, stdio: 'pipe' }) : null;
+const server2 = CMP_DIST ? spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT + 1), '--strictPort', '--bypass-lock', '--outDir', CMP_DIST], { cwd: ROOT, stdio: 'pipe' }) : null;
 const stop = () => { server.kill('SIGTERM'); server2?.kill('SIGTERM'); };
 process.on('exit', stop);
 

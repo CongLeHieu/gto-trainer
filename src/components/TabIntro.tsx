@@ -1,7 +1,8 @@
 // B-66 tab intros and the header "Thuật ngữ" button (docs/specs/B-66.md §4–5). Rendered by App, above each tab.
-import { ReactNode, Suspense, lazy, useRef, useState } from 'react';
+import { ReactNode, useRef, useState } from 'react';
 import type { IntroTab } from '../lib/beginner';
 import { dismiss, glossaryDialog, loadGlossary, openGlossary, prefetchGlossary, setOn, useBeginner, useGlossaryPrefetch } from './beginner';
+import { lazyRetry } from './lazyRetry';
 import { Term } from './Term';
 
 const INTROS: Record<IntroTab, ReactNode> = {
@@ -31,7 +32,7 @@ export function TabIntro({ tab, children }: { tab: IntroTab; children?: ReactNod
   );
 }
 
-const Glossary = lazy(loadGlossary);
+const Glossary = lazyRetry(loadGlossary);
 
 /**
  * Header "?" button + the "Thuật ngữ" dialog (lazy; mounted while open, outside <main>). While the chunk loads the button
@@ -49,7 +50,7 @@ export function GlossaryButton() {
         aria-label={failed ? 'Thuật ngữ: không tải được, bấm để thử lại' : 'Thuật ngữ và chế độ người mới'} title={failed ? 'Không tải được — bấm để thử lại' : undefined}
         onClick={() => { setState('busy'); openGlossary(null, btn.current).then((ok) => setState(ok ? '' : 'failed')); }}
         onPointerEnter={prefetchGlossary} onFocus={prefetchGlossary}>{failed ? '!' : state ? '…' : '?'}</button>
-      {open && <Suspense fallback={null}><Glossary at={at} /></Suspense>}
+      {open && <Glossary at={at} />}
     </>
   );
 }

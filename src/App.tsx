@@ -1,10 +1,10 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AuthBox, useUser } from './components/Auth';
 import { EquityTab } from './components/EquityTab';
 import { TrainerTab } from './components/TrainerTab';
 import { TournamentSettingsButton, TournamentSettingsProvider } from './components/TournamentSettings';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { lazyRetry } from './components/lazyRetry';
+import { lazyRetry, Loading } from './components/lazyRetry';
 import { useBeginnerSync } from './components/beginner';
 import { GlossaryButton, TabIntro } from './components/TabIntro';
 import { TermPopover } from './components/Term';
@@ -72,7 +72,7 @@ export default function App() {
           <main id="main" tabIndex={-1}>
             {tab !== 'Hands' && tab !== 'Trainer' && <TabIntro tab={tab.toLowerCase().replace('/', '') as IntroTab} />}
             <ErrorBoundary key={tab}>
-              <Suspense fallback={<p className="muted">Đang tải…</p>}>
+              <Loading fallback={<p className="muted">Đang tải…</p>}>
                 {tab === 'Trainer' && <TrainerTab user={user} />}
                 {tab === 'Study' && <StudyTab />}
                 {tab === 'Ranges' && <RangesTab user={user} />}
@@ -80,7 +80,7 @@ export default function App() {
                 {tab === 'Push/Fold' && <SolverTab />}
                 {tab === 'ICM' && <IcmTab />}
                 {tab === 'Hands' && <HandsTab />}
-              </Suspense>
+              </Loading>
             </ErrorBoundary>
           </main>
           <TermPopover />

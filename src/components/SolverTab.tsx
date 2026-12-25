@@ -1,6 +1,5 @@
-import { Suspense } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
-import { lazyRetry } from './lazyRetry';
+import { lazyRetry, Loading } from './lazyRetry';
 import { RangeGrid } from './RangeGrid';
 import { MultiPushFold } from './MultiPushFold';
 import { GridPlaceholder } from './GridPlaceholder';
@@ -35,7 +34,7 @@ export function SolverTab() {
       {view === 'multi' ? <MultiPushFold /> : view === 'hu' ? <HuSolver /> : (
         // Own error boundary: a failure in the chart view leaves the view selector usable.
         <ErrorBoundary>
-          <Suspense fallback={<p className="muted">Đang tải…</p>}><NashChartView /></Suspense>
+          <Loading fallback={<p className="muted">Đang tải…</p>}><NashChartView /></Loading>
         </ErrorBoundary>
       )}
     </div>

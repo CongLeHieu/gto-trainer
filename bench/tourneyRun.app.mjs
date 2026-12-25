@@ -24,7 +24,7 @@ const pct = (xs, q) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Mat
 
 // RUN_APP_DIST=<dir> benchmarks another build (A/B of a prototype); RUN_APP_OUT=<name> writes bench/results/<name>.json instead.
 const DIST = process.env.RUN_APP_DIST ?? 'bench/results/dist';
-const server = spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT), '--strictPort', '--outDir', DIST], { cwd: ROOT, stdio: 'ignore' });
+const server = spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(PORT), '--strictPort', '--bypass-lock', '--outDir', DIST], { cwd: ROOT, stdio: 'ignore' });
 for (let i = 0; ; i++) {
   try { if ((await fetch(BASE)).ok) break; } catch { /* not up yet */ }
   if (i > 100) throw new Error('preview server did not start');
