@@ -182,6 +182,28 @@ function freqToString(f: number): string {
   return two !== '0.00' ? two : Math.min(Math.max(f, 0.0001), 0.0049).toFixed(4).replace(/0+$/, '');
 }
 
+/** The range as a player writes it: "22+, A2s+, KTs+, T9s, A5o:0.50"; every hand is "random". Reads back to the same range. */
+export function compactRange(range: Range): string {
+  const full = (label: string) => range[HAND_BY_LABEL.get(label)!.index] >= 0.999;
+  if (HAND_CLASSES.every((h) => range[h.index] >= 0.999)) return 'random';
+  const out: string[] = [];
+  /** Runs of full hands, best first: "+" when a run starts at the top. */
+  const runs = (labels: string[]) => {
+    for (let i = 0; i < labels.length; i++) {
+      if (!full(labels[i])) continue;
+      let j = i;
+      while (j + 1 < labels.length && full(labels[j + 1])) j++;
+      out.push(i === j ? labels[i] : i === 0 ? `${labels[j]}+` : `${labels[i]}-${labels[j]}`);
+      i = j;
+    }
+  };
+  const down = (from: number) => Array.from({ length: from + 1 }, (_, i) => RANKS[from - i]);
+  runs(down(12).map((c) => c + c));
+  for (let hi = 12; hi > 0; hi--) for (const t of ['s', 'o']) runs(down(hi - 1).map((lo) => RANKS[hi] + lo + t));
+  const rest = rangeToString(Array.from(range, (f) => (f >= 0.999 ? 0 : f)) as Range);
+  return [...out, ...(rest ? [rest] : [])].join(', ');
+}
+
 /** Serialize back to a compact list (one token per class, with frequency if < 1). */
 export function rangeToString(range: Range): string {
   return HAND_CLASSES.filter((h) => range[h.index] > 0)

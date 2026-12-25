@@ -70,7 +70,7 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   const cfgText = await page.locator('.dr-config').textContent();
   rec('honest RNG note shown with the toggle (accurate: half the nodes have no mixed hand, < 0.3bb; the roll rule)', /Push\/fold Nash gần như thuần/.test(cfgText)
     && /không phải để kiếm thêm EV/.test(cfgText) && /một nửa số node không có tay hỗn hợp/.test(cfgText) && /chênh < 0\.3bb/.test(cfgText)
-    && /shove\/call nếu RNG < tần suất solver/.test(cfgText) && /hành động tệ hơn \(theo EV\)/.test(cfgText) && !/tệ nhất/.test(cfgText));
+    && /shove\/call nếu RNG < tần suất solver/.test(cfgText) && /Hết giờ thì tự fold/.test(cfgText));
   await page.getByLabel('Độ khó').selectOption('4');
   rec('Cấp 4: toggles show RNG + speed (locked), timebank 10 s (QA T-B P-8)', await rngBox.isChecked() && await speedBox.isChecked() && await rngBox.isDisabled()
     && (await page.getByLabel('Timebank').inputValue()) === '10' && await page.getByLabel('Timebank').isDisabled());
@@ -165,7 +165,7 @@ const BAD = ['inaccuracy', 'mistake', 'blunder'];
   await page.waitForSelector('.dr-feedback', { timeout: 15000 });
   const fbT = await page.locator('.dr-feedback').textContent();
   const tRec = await lastRec(page);
-  rec('timeout: feedback "Hết giờ: tính như hành động tệ hơn (theo EV): …."', /Hết giờ: tính như hành động tệ hơn \(theo EV\): (shove|call|fold)\./.test(fbT) && !/Sai tần suất/.test(fbT), fbT.slice(0, 200));
+  rec('timeout: feedback "Hết giờ thì tự fold"', /Hết giờ thì tự fold/.test(fbT) && !/Sai tần suất/.test(fbT), fbT.slice(0, 200));
   rec('timeout: grade at least Inaccuracy', BAD.includes(tRec.grade), tRec.grade);
   rec('timeout record: spot.timeout, tb 5, ms ≈ 5000 (pauses excluded, capped at the timebank), action column = the recorded action',
     tRec.spot.timeout === true && tRec.spot.tb === 5 && tRec.spot.ms >= 4900 && tRec.spot.ms <= 5000 && ['shove', 'call', 'fold'].includes(tRec.action)

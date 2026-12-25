@@ -68,7 +68,7 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
   with a config stored before the levels starts on Tự chọn.
 - **RNG.** Mixed = ≥ 2 actions played ≥ 10%, all within 0.3bb of the best. Roll 0–99 → all-in, raise, call, fold in that order by
   frequency (actions < 10% left out, the rest scaled to 100). Grades stay EV-based; 25% of the deals are mixed hands.
-- **Timebank.** On timeout the hand is folded, or checked behind a limp (as at a real table): its EV loss counts, grade at least Inaccuracy (push/fold instead records the worse of its two actions). Each drill has
+- **Timebank.** On timeout the hand is folded, or checked behind a limp (as at a real table): its EV loss counts, grade at least Inaccuracy (the same in the push/fold drill). Each drill has
   its own clock (`components/decisionClock.tsx`); the user's toggles are kept per device (B-41, both drills).
 - **History.** Own table `preflop_decisions` (signed in; newest 5,000 kept) or localStorage (500); the panel and the reports read
   the newest 500. Report by kind / position / stack / level and the 10 worst mistakes.

@@ -4,7 +4,7 @@ import { memo, useMemo } from 'react';
 import { compute } from '../lib/compute';
 import { GRADES, GRADE_LABELS } from '../lib/drill';
 import { heroPreflopSpots, parseHandHistories, type HeroPreflopSpot, type ParsedHand, type ParseResult } from '../lib/handHistory';
-import { analyzeSpot, situationLabel, summarize, type HhResult, type HhSolvers } from '../lib/hhAnalysis';
+import { actionText, analyzeSpot, situationLabel, summarize, type HhResult, type HhSolvers } from '../lib/hhAnalysis';
 import type { PreflopSolution } from '../lib/preflopService';
 import type { StudySolution } from '../lib/worker';
 import { GradeBadge } from './GradeBadge';
@@ -132,7 +132,10 @@ const Row = memo(function Row({ r }: { r: HhResult }) {
           <td data-label="Mô hình" className="small"><span>{plan.model && plan.modelLabel}</span>{result.notes.map((n) => <span key={n} className="muted hh-note">{n}</span>)}</td>
         </>
       ) : (
-        <td colSpan={5} data-label="Chưa chấm" className="muted small">{result.reason}</td>
+        <>
+          <td data-label="Bạn chơi">{actionText(spot)}</td>
+          <td colSpan={4} data-label="Chưa chấm" className="muted small">{result.reason}</td>
+        </>
       )}
     </tr>
   );

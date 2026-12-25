@@ -49,7 +49,7 @@ export function explainDecision(
       const best = covered.reduce((a, j) => (bounties[j] > bounties[a] ? j : a), covered[0]);
       out.push(`Bounty: ${hero} cover ${covered.map((j) => labels[j]).join(', ')} — thắng all-in và loại họ được thêm bounty (vd. ${labels[best]} ${fmtBb(bounties[best])}× ≈ ${fmtBb(bounties[best] * bountyBb)}bb), nên chơi rộng hơn.`);
     } else {
-      out.push(`Bounty: ${hero} bị cover nên không lấy được bounty; đối thủ call rộng hơn vì bounty trên đầu ${hero}.`);
+      out.push(`Bounty: ${hero} bị cover nên không lấy được bounty; đối thủ ${node.action === 'call' ? 'shove' : 'call'} rộng hơn vì bounty trên đầu ${hero}.`);
     }
   }
   if (tie && !tieShown) out.push(`Tay này gần như hoà EV (|chênh lệch| < ${EV_TIE_BB}bb): cả hai hành động đều chấp nhận được.`);

@@ -214,6 +214,11 @@ export function heroReach(res: PreflopOpenerResult, node: PreflopNode): number[]
 
 export interface PreflopActionSummary { action: PfAction; size: number; pct: number; combos: number }
 
+/** Options closer than this in EV (bb) are ties: which one is on top is noise. */
+export const BEST_TIE_BB = 0.05;
+/** From this stack an all-in is not named the best play while a smaller one ties with it (SB 30bb: AA "all-in ★"). */
+export const DEEP_JAM_BB = 30;
+
 export interface PreflopReport {
   node: PreflopNode;
   labels: string[];
@@ -226,7 +231,7 @@ export interface PreflopReport {
   evVsFold: number[][];
   /** The action the EVs are relative to: fold, or the check where the hero cannot fold (BB behind a limp). */
   base: 'fold' | 'check';
-  /** Per class: index (in `actions`) of the action with the highest EV. */
+  /** Per class: index (in `actions`) of the best action: the highest EV; within BEST_TIE_BB of it the most played one (from DEEP_JAM_BB not an all-in). */
   best: number[];
   /**
    * Per action: % of the hands reaching the node and combos (first decisions: of the 1326 hands, combos sum to 1326;
@@ -352,10 +357,20 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
   const fold = sol.actions.indexOf('fold');
   const zero = sol.ev[fold >= 0 ? fold : sol.actions.indexOf('call')];
   const evVsFold = sol.ev.map((e) => Array.from(e, (v, h) => v - zero[h]));
+  // Among options within a tie of the top EV, the one the solver plays most (realism review 2, D-5: QQ "best: all-in 39bb"
+  // while it 3-bets small 92% of the time at the same EV).
   const best = Array.from({ length: N }, (_, h) => {
-    let b = 0;
-    for (let a = 1; a < nA; a++) if (sol.ev[a][h] > sol.ev[b][h] + 1e-12) b = a;
-    return b;
+    let top = 0;
+    for (let a = 1; a < nA; a++) if (sol.ev[a][h] > sol.ev[top][h] + 1e-12) top = a;
+    let b = top;
+    for (let a = 0; a < nA; a++) if (sol.ev[top][h] - sol.ev[a][h] < BEST_TIE_BB && freq[a][h] > freq[b][h]) b = a;
+    if (sol.actions[b] !== 'allin' || res.stackBb < DEEP_JAM_BB) return b;
+    // Deep, as good as equal, and one of them risks the whole stack: the lesson is the smaller play, not the jam.
+    let small = -1;
+    for (let a = 0; a < nA; a++) {
+      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && sol.ev[top][h] - sol.ev[a][h] < BEST_TIE_BB && (small < 0 || freq[a][h] > freq[small][h])) small = a;
+    }
+    return small < 0 ? b : small;
   });
   const reach = heroReach(res, node);
   const reachFreq = reach ? rangeWeight(reach) : 1;

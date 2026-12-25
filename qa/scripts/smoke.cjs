@@ -190,7 +190,7 @@ async function tab(page, name) {
     await page.waitForSelector('.dr-spot', { timeout: 60000 });
     rec('drill: table view shows 6 seats with stacks', (await page.locator('.dr-seat').count()) === 6 && /\dbb/.test(await page.locator('.dr-seat').first().textContent()));
     const prompt = await page.locator('.dr-prompt').textContent();
-    rec('drill: Cấp 1 first prompt is an open shove (Shove hay fold?)', /Shove hay fold\?/.test(prompt), prompt);
+    rec('drill: Cấp 1 first prompt is an open shove (Shove hay fold? / SB: Shove hay không?)', /Shove hay (fold|không)\?/.test(prompt), prompt);
     // DRILL-1 (B-59 AC 1): Cấp 1 = mid stage, open from the BTN / SB with 8–13bb (B-90). The default event (GG) is a PKO, so
     // the model reads "ICM + PKO", never "gần chipEV" (QA DRILL-1 P-1).
     const summary1 = await page.locator('.dr-summary').textContent();
@@ -721,7 +721,7 @@ async function tab(page, name) {
   rec('solver: 2bb solves', s2.h3[0].includes('(2bb)'), `push ${s2.push}% call ${s2.call}%; ${s2.ev}; ${s2.ms}ms`);
   // Slider max is 20bb since round-1 (P-6)
   const s25 = await solveAt(20);
-  rec('solver: >15bb shows warning', (await page.locator('p.error', { hasText: 'Cảnh báo' }).count()) === 1);
+  rec('solver: >12bb says that real tables mostly raise small', (await page.locator('p.warn', { hasText: 'Trên 12bb' }).count()) === 1);
   rec('solver: 20bb solves', s25.h3[0].includes('(20bb)'), `push ${s25.push}% call ${s25.call}%; ${s25.ev}; ${s25.ms}ms`);
   rec('solver: push widens as stack shrinks (20<10<2)', s25.push < s10.push && s10.push < s2.push, `${s25.push} < ${s10.push} < ${s2.push}`);
   rec('solver: call widens as stack shrinks (20<10<2)', s25.call < s10.call && s10.call < s2.call, `${s25.call} < ${s10.call} < ${s2.call}`);

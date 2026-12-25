@@ -453,14 +453,23 @@ export function realFirst(stacks: readonly number[], nodes: StudyNode[]): StudyN
   return real.length ? real : nodes;
 }
 
+/** From this effective stack the preflop drill has the SB's limp (its smallest stack is 15bb). */
+const SB_LIMP_DRILL_BB = 14;
+
 /** The SB is first in: at a real table he can also limp or raise small, so the drill only asks "shove or not". */
 export const sbFirstIn = (stacks: readonly number[], node: StudyNode): boolean => node.action === 'open' && node.hero === stacks.length - 2;
 
+/** Players behind a hero who faces a shove: he can go all-in over it, and they can wake up; the one-caller model has neither. */
+export const playersBehind = (stacks: readonly number[], node: StudyNode): boolean => node.action === 'call' && node.hero < stacks.length - 1;
+
 /** What a player has at a real table and this shove / fold drill has not, said beside the buttons (null: nothing). */
 export function pushFoldNote(stacks: readonly number[], node: StudyNode): string | null {
+  if (playersBehind(stacks, node)) {
+    return `${stacks[node.hero] > stacks[node.opener] ? 'Bàn thật bạn còn all-in lại được để đuổi người sau; ở đây call và all-in lại tính như nhau. ' : ''}Lời giải coi như những người sau bạn fold hết, nên với tay sát mức, fold vẫn được chấm nhẹ tay.`;
+  }
   if (!realShove(stacks, node)) return 'Ở độ sâu này ngoài đời hiếm ai open shove: xem đây là bài tập của mô hình push/fold.';
-  if (sbFirstIn(stacks, node)) return 'Bàn thật SB còn limp và raise nhỏ. Ở đây chỉ chấm việc nên shove hay không; luyện limp ở drill preflop 15–60bb.';
-  if (node.action === 'open') return 'Bàn thật còn raise nhỏ (min-raise). Drill này chỉ so shove với fold.';
+  if (sbFirstIn(stacks, node)) return `Bàn thật SB còn limp và raise nhỏ. Ở đây chỉ so shove với fold${effectiveStack(stacks as number[], node) >= SB_LIMP_DRILL_BB ? '; luyện limp ở drill preflop 15–60bb' : ', chưa tính được limp'}.`;
+  if (node.action === 'open') return 'Bàn thật còn raise nhỏ (min-raise) và limp. Ở đây chỉ so shove với fold.';
   return null;
 }
 
@@ -684,6 +693,18 @@ export function scoreDecision(
   return {
     action, best, evPlay, evFold, freqChosen, lossBb, stakeBb, lossShare: r.mode === 'icm' ? loss : null, grade: gradeOf(lossBb, freqChosen),
   };
+}
+
+/** One step milder; a blunder stays one. */
+const MILDER: Record<DrillGrade, DrillGrade> = { best: 'best', correct: 'correct', inaccuracy: 'correct', mistake: 'inaccuracy', blunder: 'blunder' };
+
+/**
+ * A fold the model marks down for something it does not know is graded one step milder (realism review 2, D-2 / D-3): facing a
+ * shove with players behind (it assumes they fold), and with `sbLimps` the SB's "Không shove", which may be a limp.
+ */
+export function softFold(s: DrillScore, r: Partial<Pick<StudyReport, 'node' | 'stacks'>>, sbLimps = false): DrillScore {
+  if (s.action !== 'fold' || s.best === 'fold' || !r.node || !r.stacks) return s;
+  return playersBehind(r.stacks, r.node) || (sbLimps && sbFirstIn(r.stacks, r.node)) ? { ...s, grade: MILDER[s.grade] } : s;
 }
 
 // ---------------------------------------------------------------------------------------------

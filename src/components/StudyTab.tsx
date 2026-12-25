@@ -1,6 +1,7 @@
 // Study view (B-5): one short-stack push/fold spot of the tournament settings, studied hand by hand — strategy grid,
 // EV of each action, equity, range summary, filters, borderline hands; chipEV vs ICM and with vs without bounty side by
 // side. Solved in the worker (all nodes of the game at once, cached there); the node maths is in lib/study.ts.
+import { PUSH_FOLD_REAL_BB, PUSH_FOLD_REAL_NOTE } from '../lib/study';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { LazySlot } from './ErrorBoundary';
 import { initialSolveState, latestSolver } from './latestSolve';
@@ -132,7 +133,7 @@ function PushFoldStudy() {
       <details className="panel">
         <summary>Giả định (xấp xỉ, không phải solver đầy đủ)</summary>
         <ul className="muted small">
-          <li>Mô hình push/fold: chỉ shove hoặc fold, tối đa một người call (như Tra cứu → Bảng push/fold). Hợp lý khi stack ≤ 20bb; sâu hơn thì min-raise / limp tốt hơn.</li>
+          <li>Mô hình push/fold: chỉ shove hoặc fold, tối đa một người call (như Tra cứu → Bảng push/fold). Sát bàn thật khi stack ≤ {PUSH_FOLD_REAL_BB}bb; sâu hơn thì min-raise / limp tốt hơn.</li>
           <li>EV: chipEV = stack sau ván (hiển thị lời / lỗ so với stack trước ván, bb). ICM = $EV <Term id="malmuth-harville">Malmuth–Harville</Term>, % prize pool và số buy-in (giải PKO: phần prize pool không gồm bounty); chênh lệch EV còn quy ra “≈ bb”: theo giá trị chip trung bình ở bàn (chip TB bàn) và theo giá trị biên của chip hero (chip hero — với stack lớn, mỗi chip của hero thường đáng ít hơn chip trung bình).</li>
           <li>ICM + <Term id="fgs">FGS</Term>: giá trị của mỗi kết quả là $EV sau khi bàn này chơi thêm vài ván push/fold nữa ({FGS_LIMITS}; button xoay, bỏ qua luật button chết, mọi người chơi theo Nash, cũng tối đa một người call), rồi mới tính ICM. Blind không tăng, không ai bị chuyển bàn, các bàn khác đứng yên: gần bubble nhiều bàn, stack ngắn fold thật ra tốt hơn một chút so với mô hình vì bàn khác cũng loại người. Exploitability chỉ đo ván này, không gồm sai số của các ván sau (EV lệch tới khoảng 0.01bb). Bubble factor vẫn là của ICM thường.</li>
           <li>Lời giải đạt exploitability ≤ {STUDY_SOLVE.target}bb mỗi vị trí mở (chặt như bảng Nash). Ô có |EV − EV fold| &lt; {EV_TIE_BB}bb được tô sọc “≈ hoà EV”: hai hành động gần như bằng EV, tần suất hỗn hợp ở đó không có ý nghĩa thực tế; các ô khác hiển thị hành động thuần theo dấu của chênh lệch EV.</li>
@@ -205,6 +206,9 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
         </label>
         {!hasStacks && <button className="link small" onClick={() => { wantSeatStacks.current = true; openSettings('stacks'); }}>Nhập stack từng ghế</button>}
       </div>
+      {!deep && node.action === 'open' && effectiveStack(stacks, node) > PUSH_FOLD_REAL_BB && (
+        <p className="warn small">{PUSH_FOLD_REAL_NOTE}{effectiveStack(stacks, node) >= 14 && <> <button className="link small" onClick={showPreflop}>Xem Preflop 15–60bb</button></>}</p>
+      )}
       {deep && (
         <p className="warn small">
           Có stack trên {MAX_UNIFORM}bb: mô hình push/fold (chỉ shove hoặc fold) kém chính xác khi sâu hơn {MAX_UNIFORM}bb — kết quả chỉ để tham khảo.{' '}

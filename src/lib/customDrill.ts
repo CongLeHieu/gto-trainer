@@ -239,7 +239,7 @@ export function drillSummary({ settings: s, config: c }: Pick<CustomDrill, 'sett
     pko = tablePko(c, s);
     if (kind === 'spot') {
       const hero = `${labels[f.hero]} ${bbText(f.stacks[f.hero])}`;
-      parts.push(f.villain === null ? `${hero}: shove hay fold` : `${hero} gặp ${labels[f.villain]} shove ${bbText(f.stacks[f.villain])}`);
+      parts.push(f.villain === null ? `${hero}: shove hay ${hero === 'SB' ? 'không' : 'fold'}` : `${hero} gặp ${labels[f.villain]} shove ${bbText(f.stacks[f.villain])}`);
     } else parts.push('Bàn theo từng ghế', nodesText(c));
     parts.push(`bàn ${f.stacks.length} người`, STAGE_LABELS[s.stage], `còn ${s.playersLeft.toLocaleString('en-US')}`);
   }

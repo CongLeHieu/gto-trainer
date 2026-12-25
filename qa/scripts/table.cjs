@@ -12,11 +12,15 @@ const path = require('path');
 const PORT = process.env.TABLE_PORT ?? '9333'; // one per agent when several play at once
 const DIR = path.join(require('os').tmpdir(), `table-${PORT}`);
 const PID = path.join(DIR, 'pid');
+const SIZE = path.join(DIR, 'size.json');
 
 const connect = async () => {
   const b = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
   const page = b.contexts()[0].pages().filter((p) => p.url().startsWith('http')).pop() ?? b.contexts()[0].pages()[0];
   page.setDefaultTimeout(8000);
+  page.on('dialog', (d) => { console.log(`dialog, answered OK: ${d.message()}`); void d.accept(); });
+  // The size belongs to a connection, not to the page: set again on every command.
+  await page.setViewportSize(fs.existsSync(SIZE) ? JSON.parse(fs.readFileSync(SIZE, 'utf8')) : { width: 1280, height: 800 });
   return { b, page };
 };
 async function see(page, css = 'main') {
@@ -39,14 +43,14 @@ async function see(page, css = 'main') {
     const child = spawn(chromium.executablePath(), ['--headless=new', '--no-sandbox', `--remote-debugging-port=${PORT}`, `--user-data-dir=${DIR}/profile`, `--window-size=${size}`, 'about:blank'], { detached: true, stdio: 'ignore' });
     child.unref();
     fs.writeFileSync(PID, String(child.pid));
+    fs.writeFileSync(SIZE, JSON.stringify(c === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 }));
     for (let i = 0; ; i++) {
       try { await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json(); break; } catch (e) { if (i > 40) throw e; await new Promise((r) => setTimeout(r, 250)); }
     }
   }
   if (cmd === 'close') { try { process.kill(-Number(fs.readFileSync(PID, 'utf8'))); } catch { /* already gone */ } return; }
   const { page } = await connect();
-  const [w, h] = c === 'phone' ? [390, 844] : [1280, 800];
-  if (cmd === 'open') { await page.setViewportSize({ width: w, height: h }); await page.goto(a); await see(page); }
+  if (cmd === 'open') { await page.goto(a); await see(page); }
   else if (cmd === 'see') await see(page, a);
   else if (cmd === 'press') { await page.keyboard.press(a); await see(page); }
   else if (cmd === 'shot') await page.screenshot({ path: a });

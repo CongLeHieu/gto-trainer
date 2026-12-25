@@ -23,7 +23,7 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
-  ACTION_KEYS, actionLabels, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
+  ACTION_KEYS, actionLabels, BLUR_NOTE, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
 import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
@@ -126,7 +126,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {!st.active && (
           <p className="muted small">
             Mỗi ván một quyết định ở một nút bất kỳ của cây preflop: open, gặp open / shove, gặp 3-bet, 4-bet, 5-bet shove — với mọi hành động solver có
-            ở đó (Fold / Call / Limp / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính nút đó.
+            ở đó (Fold / Call / Limp / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính nút đó. {BB_ONLY_NOTE}
           </p>
         )}
         <p className="small pf-settings">
@@ -281,9 +281,7 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
           <label key={k} className="small"><input type="checkbox" checked={shown.kinds.includes(k)} disabled={locked} onChange={() => setDraft({ kinds: toggle(draft.kinds, k, PFD_KINDS.map(([x]) => x)) })} /> {l}</label>
         ))}
       </fieldset>
-      <p className="muted small">
-        Gặp open và gặp 3-bet: chỉ chia khi người gặp open là BB. Các ghế khác ngoài đời còn được call open, lời giải chưa có lựa chọn đó nên drill không chia để khỏi dạy sai.
-      </p>
+      <p className="muted small">{BB_ONLY_NOTE} All-in quá sâu (trên 25–30bb) cũng không chia, vì ngoài đời hiếm gặp.</p>
       <fieldset>
         <legend className="small">Stack (bb, cả bàn)</legend>
         {PFD_STACKS.map((s) => (
@@ -308,6 +306,9 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
     </details>
   );
 }
+
+/** Why no other seat faces an open (drillPreflop.ts realOptions). */
+const BB_ONLY_NOTE = 'Gặp open và gặp 3-bet: chỉ chia khi người gặp open là BB. Các ghế khác ngoài đời còn call được, lời giải chưa có lựa chọn đó nên không chia để khỏi dạy sai.';
 
 const handled = new WeakSet<Shown>();
 
@@ -397,6 +398,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
           </p>
           {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
           {ans.callLow && <p className="small">{CALL_LOW_NOTE}</p>}
+          {ans.blur && <p className="small">{BLUR_NOTE}</p>}
           <table className="icm-table small pfd-actions">
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>

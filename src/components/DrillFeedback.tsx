@@ -6,7 +6,7 @@ import { GradeBadge } from './GradeBadge';
 import { RangeGrid } from './RangeGrid';
 import { pct } from './display';
 import { Term } from './Term';
-import { actName, drillBountyBb, DrillScore, heroDiffBb, ICM_STATIC_NOTE, playWord, SAT_SAFE_AVG, sbFirstIn } from '../lib/drill';
+import { actName, drillBountyBb, DrillScore, heroDiffBb, ICM_STATIC_NOTE, playersBehind, playWord, SAT_SAFE_AVG, sbFirstIn } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
 import { TIMEOUT_LINE } from '../lib/drillTimebank';
@@ -41,7 +41,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
     <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
       <p className="dr-grade-line">
         <GradeBadge grade={score.grade} />{' '}
-        {hand}: {timeout ? <>hết giờ, tính <b>{chosen}</b></> : <>bạn chọn <b>{chosen}</b></>};{' '}
+        {hand}: {timeout ? <>hết giờ, tự fold</> : <>bạn chọn <b>{chosen}</b></>};{' '}
         {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
         {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{nameOf(score.best)}</b>
         {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty, r.sat)}</b></>}
@@ -52,14 +52,16 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
           {score.best === 'fold' && r.stacks[r.node.hero] >= SAT_SAFE_AVG * spot.settings.avgStackBb && ' Satellite: chip thừa gần như không có giá trị — đừng mạo hiểm ghế.'}
         </p>
       )}
-      {timeout && <p className="dr-timeout small">{TIMEOUT_LINE(chosen)}</p>}
+      {timeout && <p className="dr-timeout small">{TIMEOUT_LINE}</p>}
+      {score.action === 'fold' && score.best === 'play' && sbFirstIn(r.stacks, r.node) && <p className="small">Phần mất này là so với fold. Nếu ở bàn thật bạn limp thì chưa tính được, nên lỗi nhỏ được chấm nhẹ đi một bậc.</p>}
+      {score.action === 'fold' && score.best === 'play' && playersBehind(r.stacks, r.node) && <p className="small">Lời giải coi như người sau bạn luôn fold. Thật ra họ có thể có bài mạnh, nên fold được chấm nhẹ đi một bậc.</p>}
       {rng && <p className={`dr-rng-line small${rng.mixed && !rng.followed && !timeout ? ' warn' : ''}`}>{rngLine(rng, word, !!timeout)}</p>}
       <table className="icm-table small">
         <tbody>
           <tr><td>EV {word}</td><td className="numc">{formatEv(r, score.evPlay, spot.pool)}</td></tr>
           <tr><td>EV fold</td><td className="numc">{formatEv(r, score.evFold, spot.pool)}</td></tr>
           <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{r.mode === 'icm' && <> (<Term id="bb-equiv">bb tương đương</Term>, chip của bạn)</>}</td></tr>
-          <tr><td>Solver</td><td className="numc">{word} {pct(freq, 0)} / fold {pct(1 - freq, 0)}</td></tr>
+          <tr><td>Solver</td><td className="numc">{word} {Math.round(100 * freq)}% / fold {100 - Math.round(100 * freq)}%</td></tr>
         </tbody>
       </table>
       {why.length > 0 && <ul className="small dr-why">{why.map((t) => <li key={t}>{t}</li>)}</ul>}

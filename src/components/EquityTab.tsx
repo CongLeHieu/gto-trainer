@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { compute } from '../lib/compute';
 import { assertNoCardConflict, parseCards } from '../lib/cards';
-import { emptyRange, HAND_CLASSES, parseRange, rangePercent, rangeToString } from '../lib/hands';
+import { compactRange, emptyRange, classOf, HAND_CLASSES, parseRange, rangePercent } from '../lib/hands';
 import type { EquityResult, Player } from '../lib/equity';
 import { pct } from './display';
 import { moduleStore } from './moduleStore';
 import { RangeGrid } from './RangeGrid';
 
 const EXACT = /^([2-9TJQKA][cdhs]){2}$/i;
-const isExact = (s: string) => EXACT.test(s.replace(/\s/g, ''));
+/** Cards as the app draws them and as players type them: A♠K♠, 10s9s. */
+const plainCards = (s: string) => s.replace(/[♠♥♦♣]\uFE0F?/g, (c) => ({ '♠': 's', '♥': 'h', '♦': 'd', '♣': 'c' })[c[0]]!).replace(/10(?=[cdhs])/gi, 'T');
+const isExact = (s: string) => EXACT.test(plainCards(s).replace(/\s/g, ''));
 
 /** Input is either exact cards ("AsKd") or a range ("QQ+, AKs"). */
 function toPlayer(s: string): Player {
   const t = s.trim();
-  if (isExact(t)) return { cards: parseCards(t) as [number, number] };
+  if (isExact(t)) return { cards: parseCards(plainCards(t)) as [number, number] };
   return { range: parseRange(t) };
 }
 
@@ -32,7 +34,13 @@ const equityWork = moduleStore({
 });
 /** The range of an input row for the grid; exact cards or text that is not a range yet start an empty one. */
 function gridRange(s: string): number[] {
-  if (!s.trim() || isExact(s)) return emptyRange();
+  if (!s.trim()) return emptyRange();
+  if (isExact(s)) {
+    // Two exact cards: their hand is marked, so a click on the grid adds to it instead of wiping it.
+    const r = emptyRange();
+    try { const [a, b] = parseCards(plainCards(s)); r[classOf(a, b)] = 1; } catch { /* the same card twice */ }
+    return r;
+  }
   try { return parseRange(s); } catch { return emptyRange(); }
 }
 let version = 0; // bumped on every edit; results computed for older inputs are dropped
@@ -47,8 +55,8 @@ export function EquityTab() {
       const rows = inputs.flatMap((s, i) => (s.trim() ? [i] : []));
       if (rows.length < 2) throw new Error('Cần ít nhất 2 người chơi');
       const players = rows.map((i) => toPlayer(inputs[i]));
-      const b = board.trim() ? parseCards(board) : [];
-      if (b.length > 5) throw new Error('Board tối đa 5 lá');
+      const b = board.trim() ? parseCards(plainCards(board)) : [];
+      if (b.length && (b.length < 3 || b.length > 5)) throw new Error('Board phải có 3, 4 hoặc 5 lá (hoặc để trống)');
       // The same exact card in two places: name both and the card (QA UX-1 R-7).
       assertNoCardConflict([['Board', b], ...rows.map((row, k): [string, number[]] => [`P${row + 1}`, players[k].cards ?? []])]);
       const r = await compute<EquityResult>({ kind: 'equity', players, board: b, dead: [], samples: 100000 });
@@ -73,7 +81,7 @@ export function EquityTab() {
   return (
     <div className="two-col">
     <div className="panel">
-      <p className="muted small">Mỗi người chơi: bài cụ thể (<code>AsKs</code>) hoặc range (<code>TT+, AQs+, AKo</code>; <code>20%</code> = 20% tay mạnh nhất, <code>random</code> = hai lá bất kỳ), gõ vào ô hoặc bấm “Lưới” để chọn.</p>
+      <p className="muted small">Mỗi người chơi: bài cụ thể (<code>AsKs</code>) hoặc range (<code>TT+, AQs+, AKo</code>; <code>20%</code> = 20% tay có equity cao nhất với bài bất kỳ, không phải range open 20%; <code>random</code> = hai lá bất kỳ), gõ vào ô hoặc bấm “Lưới” để chọn.</p>
       {inputs.map((v, i) => {
         const eq = eqOf(i);
         return (
@@ -135,14 +143,15 @@ function RangePicker({ row, value, set }: { row: number; value: string; set: (s:
     const next = [...latest.current];
     next[h] = w;
     latest.current = next; // two hands of one key press come before the next render
-    set(rangeToString(next));
+    set(compactRange(next));
   };
   return (
     <div className="panel">
       <h3 className="eq-pick">Range của P{row + 1}: {rangePercent(range).toFixed(1)}% số tay</h3>
+      {isExact(value) && <p className="muted small">P{row + 1} đang có hai lá cụ thể. Bấm vào lưới sẽ đổi sang range (đủ mọi chất).</p>}
       <RangeGrid range={range} label={`Range của P${row + 1}`} onPaint={paint} />
       <div className="row">
-        <button onClick={() => set(rangeToString(HAND_CLASSES.map(() => 1)))}>Chọn tất cả</button>
+        <button onClick={() => set(compactRange(HAND_CLASSES.map(() => 1)))}>Chọn tất cả</button>
         <button onClick={() => set('')}>Xoá hết</button>
         <button onClick={() => equityWork.set({ picking: -1 })}>Đóng lưới</button>
       </div>

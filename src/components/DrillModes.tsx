@@ -22,7 +22,7 @@ export function ModesRow({ level }: { level: DrillLevel | null }) {
   return (
     <ModeToggles
       store={modeStore} level={level} modes={levelModes(level, modeStore.use())}
-      note={`${RNG_NOTE} Hết giờ tính như hành động tệ hơn (theo EV), ít nhất ${GRADE_LABELS.inaccuracy}. Cấp 4 dùng timebank ${LEVEL4_TIMEBANK_S} giây.`}
+      note={`${RNG_NOTE} Hết giờ thì tự fold, chấm ít nhất ${GRADE_LABELS.inaccuracy}. Cấp 4 dùng timebank ${LEVEL4_TIMEBANK_S} giây.`}
     />
   );
 }

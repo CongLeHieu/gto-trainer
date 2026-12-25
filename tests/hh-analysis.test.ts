@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { heroPreflopSpots, parseHand } from '../src/lib/handHistory';
-import { analyzeSpot, BOUNTY_NOTE, HhSolvers, planSpot, PreflopPlan, PushFoldPlan, situationLabel, summarize } from '../src/lib/hhAnalysis';
+import { actionText, analyzeSpot, BOUNTY_NOTE, HhSolvers, planSpot, PreflopPlan, PushFoldPlan, situationLabel, summarize } from '../src/lib/hhAnalysis';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { preflopService } from '../src/lib/preflopService';
 import { studyReport } from '../src/lib/study';
@@ -80,7 +80,28 @@ describe('poker-critic hh-2 regressions', () => {
   it('P-7: bounty events carry the chipEV note; D-2: every decision has a situation label', () => {
     expect((plan1(BBA.replace('$10+$1 USD', '$4.40+$5+$0.60 USD')) as PreflopPlan).notes).toContain(BOUNTY_NOTE);
     const { s } = spots(PKO);
-    expect(s.map(situationLabel)).toEqual(['Có người limp', 'Gặp 3-bet trở lên']);
+    expect(s.map(situationLabel)).toEqual(['Có người limp', 'Gặp 3-bet all-in 14.9bb của SB']);
+  });
+});
+
+describe('facing a 3-bet after an open (realism-2 D-6)', () => {
+  const threeBet = (by: 'p9' | 'p7', to: number, hero: string) => BBA.replace('Seat 5: Hero (21600 in chips)', 'Seat 5: Hero (36000 in chips)').replace('Seat 7: p7 (14000 in chips)', 'Seat 7: p7 (36000 in chips)')
+    .replace('p7: folds\np9: folds\n', `${by === 'p7' ? '' : 'p7: folds\n'}${by}: raises ${to - 2400} to ${to}\n${by === 'p7' ? 'p9: folds\n' : ''}Hero: ${hero}\n`);
+  const second = (t: string) => { const { h, s } = spots(t); return { h, s: s[1], p: planSpot(h, s[1]) }; };
+  it('the BB\'s 3-bet is scored at its node', async () => {
+    const { h, s, p } = second(threeBet('p9', 9600, 'folds'));
+    expect(situationLabel(s)).toBe('Gặp 3-bet 8bb của BB');
+    expect(p).toMatchObject({ model: 'preflop', situation: 'vs3bet', action: 'fold', game: { n: 6, stackBb: 30, openBb: 2 }, node: { kind: 'vs3bet', hero: 3, opener: 3, responder: 5 } });
+    const r = await analyzeSpot(h, s, solvers);
+    expect(r.result).toMatchObject({ chosen: 'Fold' });
+  });
+  it('an all-in 3-bet is a call or a fold; another size or another seat is not guessed, and the row says what was done', () => {
+    expect(second(threeBet('p9', 36000, 'calls 33600 and is all-in')).p).toMatchObject({ situation: 'vs3betJam', action: 'call', node: { kind: 'vs3betJam' } });
+    expect(second(threeBet('p9', 15600, 'folds')).p).toMatchObject({ model: null, reason: '3-bet lên 13bb: lời giải chỉ có cỡ 8bb' });
+    const sb = second(threeBet('p7', 9600, 'calls 7200'));
+    expect(sb.p).toMatchObject({ model: null, reason: expect.stringMatching(/người 3-bet là BB/) });
+    expect(situationLabel(sb.s)).toBe('Gặp 3-bet 8bb của SB');
+    expect(actionText(sb.s)).toBe('call 6bb');
   });
 });
 

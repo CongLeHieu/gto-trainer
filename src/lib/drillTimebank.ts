@@ -2,15 +2,15 @@
 // drives it with its own clock and timer, so tests can use fake times).
 //
 // The countdown starts when the hero cards are shown (not while solving) and pauses while the page is hidden, the
-// settings dialog is open or the drill view is not shown. On timeout the recorded action is the WORSE-EV action (exact EV
-// tie: fold), the loss is its EV loss, and the grade is gradeOf(loss) but at least Inaccuracy: a timeout is never Best or
-// Correct. An answer recorded when no time is left counts as a timeout too (QA T-B T-2: the ticks run every 100 ms, so a
+// settings dialog is open or the drill view is not shown. On timeout the hand is folded, as at a real
+// table (never an all-in the player did not choose, realism review 2 D-1): the loss is the fold's EV loss, the grade at
+// least Inaccuracy, so a timeout is never Best or Correct. An answer recorded when no time is left counts as a timeout too (QA T-B T-2: the ticks run every 100 ms, so a
 // late click can land before the tick that fires the timeout). Every answer records its decision time (ms, the
 // countdown's running time; capped at MS_CAP, and at the timebank when there is one).
 //
 // Defaults (QA T-B P-8): Cấp 4 runs a 10 s timebank (LEVEL4_TIMEBANK_S: each hand is a new table to read); the Tự chọn
 // speed toggle keeps its own default of 8 s, its user picks 5 / 8 / 10 / 15 s.
-import { DrillAction, DrillGrade, DrillScore, GRADES, scoreDecision } from './drill';
+import { DrillAction, DrillGrade, DrillScore, GRADE_LABELS, GRADES, scoreDecision, softFold } from './drill';
 import { RngInfo, rngInfo } from './drillRng';
 import type { StudyReport } from './study';
 
@@ -20,22 +20,17 @@ export const DEFAULT_TIMEBANK_S = 8;
 /** Largest decision time stored (ms): 10 minutes. */
 export const MS_CAP = 600_000;
 
-/** Feedback line of a timeout (QA T-B P-7: with two actions it is the worse one, by EV). */
-export const TIMEOUT_LINE = (action: string) => `Hết giờ: tính như hành động tệ hơn (theo EV): ${action}.`;
+/** Feedback line of a timeout. */
+export const TIMEOUT_LINE = `Hết giờ thì tự fold như ở bàn thật, và chấm ít nhất ${GRADE_LABELS.inaccuracy}.`;
 
 /** The grade `g` but at least `floor` (GRADES order: best < correct < inaccuracy < mistake < blunder). */
 export const atLeast = (g: DrillGrade, floor: DrillGrade): DrillGrade => (GRADES.indexOf(g) >= GRADES.indexOf(floor) ? g : floor);
 
 type EvReport = Parameters<typeof scoreDecision>[0];
 
-/** The worse-EV action of class `cls` (exact tie: fold). */
-export function worseAction(r: Pick<EvReport, 'evAction' | 'evFold'>, cls: number): DrillAction {
-  return r.evAction[cls] < r.evFold[cls] ? 'play' : 'fold';
-}
-
-/** Score of a timeout: the worse-EV action, its EV loss, grade at least Inaccuracy. */
+/** Score of a timeout: a fold, its EV loss, grade at least Inaccuracy. */
 export function timeoutScore(r: EvReport, cls: number): DrillScore {
-  const s = scoreDecision(r, cls, worseAction(r, cls));
+  const s = scoreDecision(r, cls, 'fold');
   return { ...s, grade: atLeast(s.grade, 'inaccuracy') };
 }
 
@@ -44,7 +39,7 @@ export function scoreModes(
   r: EvReport & Pick<StudyReport, 'diffBb'>, cls: number, action: DrillAction | 'timeout', roll: number | undefined,
 ): { score: DrillScore; rng?: RngInfo } {
   const timeout = action === 'timeout';
-  const score = timeout ? timeoutScore(r, cls) : scoreDecision(r, cls, action);
+  const score = timeout ? timeoutScore(r, cls) : softFold(scoreDecision(r, cls, action), r, true);
   return roll === undefined ? { score } : { score, rng: rngInfo(r, cls, roll, score, timeout) };
 }
 

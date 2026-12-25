@@ -1,6 +1,7 @@
 import { RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SettingsFocus } from './TournamentSettings';
 import { fmtBb, pctShare } from '../lib/format';
+import { poolInBuyIns } from '../lib/study';
 import {
   ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultBountyUnits, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
   hasBounty, itmNote, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
@@ -172,7 +173,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
   };
 
   const p = s.payouts;
-  const minCashMultiple = p.length ? p[p.length - 1] * s.fieldSize : 0;
+  const minCashMultiple = p.length ? p[p.length - 1] * poolInBuyIns(s) : 0;
   const seated = seatedNote(s);
   const seatMax = s.stacks?.length ?? s.tableSize;
 
@@ -308,7 +309,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
       {p.length > 0 && (
         <p className="small muted payout-preview">
           {p.length} giải · 1st {pct(p[0])}{p[1] !== undefined && <> · 2nd {pct(p[1])}</>}{p[2] !== undefined && <> · 3rd {pct(p[2])}</>}
-          {Number.isFinite(minCashMultiple) && p.length > 3 && <> · min-cash ≈ {minCashMultiple.toFixed(2)}× buy-in</>}
+          {Number.isFinite(minCashMultiple) && p.length > 3 && <> · min-cash ≈ {minCashMultiple.toFixed(2)}× buy-in{hasBounty(s.eventType) ? ' (không tính bounty)' : ''}</>}
           {Number.isFinite(s.fieldSize) && s.fieldSize > 0 && <> · trả {pct(Math.min(1, p.length / s.fieldSize))} số người</>}
           {hasBounty(s.eventType) && <><br />Tỉ lệ trên là phần quỹ thưởng không tính bounty.</>}
           {s.payoutPreset !== 'custom' && s.payoutPreset !== 'satellite' && <><br />Bảng ước lượng theo công thức (không phải bảng chính thức của site) — dán bảng thật nếu có.</>}

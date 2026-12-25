@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { RangeGrid } from './RangeGrid';
-import { emptyRange, parseRange, rangePercent, rangeToString } from '../lib/hands';
+import { emptyRange, parseRange, rangePercent, compactRange } from '../lib/hands';
 import { deleteRange, listRanges, saveRange, SavedRange } from '../lib/db';
 import { moduleStore } from './moduleStore';
 import { LazySlot } from './ErrorBoundary';
@@ -76,7 +76,7 @@ export function RangesTab({ user }: { user: User | null }) {
         <textarea rows={5} value={text} placeholder="22+, A2s+, KTs+, AJo+, A5o:0.5" onChange={(e) => rangesWork.set({ text: e.target.value })} />
         <div className="row">
           <button onClick={() => { try { setRange(parseRange(text)); setErr(''); } catch (e) { setErr((e as Error).message); } }}>Text → lưới</button>
-          <button onClick={() => rangesWork.set({ text: rangeToString(range) })}>Lưới → text</button>
+          <button onClick={() => rangesWork.set({ text: compactRange(range) })}>Lưới → text</button>
           <button onClick={() => setRange(emptyRange())}>Xoá lưới</button>
         </div>
         {err && <p className="error">{err}</p>}

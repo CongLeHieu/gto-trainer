@@ -410,6 +410,8 @@ export interface HeroPreflopSpot {
   heroIndex: number;
   /** The first raiser before this decision (index in stacksBb), his raise-to (bb) and whether it was all-in; null when unopened. */
   opener: { index: number; toBb: number; allIn: boolean } | null;
+  /** The second raise before this decision, a 3-bet: like `opener`; null before one. */
+  threeBet: { index: number; toBb: number; allIn: boolean } | null;
   /** The first limper before this decision (index in stacksBb); null when nobody limped. */
   limper: number | null;
   /** Calls of a raise (cold calls) before this decision. */
@@ -433,6 +435,7 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
   let limps = 0;
   let calls = 0;
   let opener: HeroPreflopSpot['opener'] = null;
+  let threeBet: HeroPreflopSpot['threeBet'] = null;
   let limper: number | null = null;
   const order = [...pos.keys()];
   const stacksBb = order.map((p) => (startStack.get(p) ?? 0) / bb);
@@ -453,7 +456,7 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
         toCallBb: Math.min(heroLeft, Math.max(0, Math.max(level, bb) - prev)) / bb, potBb: live / bb,
         action: a.type === 'bet' ? 'raise' : (a.type as HeroPreflopSpot['action']),
         toBb: a.type === 'raise' || a.type === 'bet' ? (prev + a.amount) / bb : null, allIn: a.allIn,
-        stacksBb, heroIndex, opener, limper, callsBefore: calls,
+        stacksBb, heroIndex, opener, threeBet, limper, callsBefore: calls,
       });
     }
     if (a.player === hero) heroLeft -= a.amount;
@@ -466,6 +469,7 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
     committed.set(a.player, now);
     if (a.type === 'raise' || a.type === 'bet') {
       if (!raises) opener = { index: order.indexOf(a.player), toBb: now / bb, allIn: a.allIn };
+      else if (raises === 1) threeBet = { index: order.indexOf(a.player), toBb: now / bb, allIn: a.allIn };
       raises++;
     } else if (a.type === 'call') {
       if (raises === 0) {
