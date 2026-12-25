@@ -1,0 +1,25 @@
+/* Đấu bot (T-11a): lazy with its chunk. */
+.pb-config { align-items: end; }
+.pb-table { outline: none; }
+.pb-seat { max-width: 320px; margin: var(--sp-2) auto; padding: var(--sp-2) var(--sp-3); }
+.pb-cards { display: flex; gap: var(--sp-1); margin: var(--sp-1) 0; }
+.pb-middle { text-align: center; margin: var(--sp-3) 0; }
+.pb-board { display: flex; justify-content: center; gap: var(--sp-1); }
+.pb-table .card { width: 48px; height: 66px; font-size: var(--fs-xl); }
+.pb-table .pb-back { background: repeating-linear-gradient(45deg, var(--lacquer) 0 6px, #5A2217 6px 12px); border: 2px solid var(--brand); }
+.pb-table .pb-slot { background: none; box-shadow: none; border: 1px dashed var(--border-input); }
+.pb-pot { margin: var(--sp-2) 0 0; font-variant-numeric: tabular-nums; }
+/* the buttons keep their place while the bot thinks */
+.pb-do { min-height: 104px; }
+.pb-do .dr-actions button { min-height: var(--tap); }
+.pb-log { list-style: none; padding: 0; margin: var(--sp-2) 0 0; }
+.pb-log li { margin: 2px 0; overflow-wrap: anywhere; }
+.pb-outcome { margin: var(--sp-2) 0; }
+.pb-review ol { list-style: none; padding: 0; margin: 0; }
+.pb-step { border-left: 3px solid var(--border); padding: 2px 0 2px 10px; margin: var(--sp-3) 0; }
+.pb-step.pb-hero { border-left-color: var(--accent); }
+.pb-step p { margin: 2px 0; }
+.pb-mix { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.pb-chosen { color: var(--text); font-weight: 600; }
+.pb-tag { display: inline-block; padding: 0 8px; border-radius: var(--r-pill); background: var(--lacquer); color: var(--brand); font-size: var(--fs-sm); }
+@media (max-width: 400px) { .pb-table .card { width: 42px; height: 58px; } }

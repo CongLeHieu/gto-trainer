@@ -1,6 +1,6 @@
 # Practice vs bot (Phase 5, T-11)
 
-Status: **planned, nothing built.** Decided with the owner on 2026-12-25.
+Status: **T-11a (GTO bot) built** (Trainer → Đấu bot); the exploitable bots are next. Decided with the owner on 2026-12-25.
 
 ## Decisions
 - **Solver only.** Bots play from our own solver's strategies. No Claude API or other LLM, neither to play nor to grade.
@@ -50,10 +50,27 @@ table; the poker-critic checks that the two agree.
 3. Best response against an arbitrary fixed strategy: `actionEv` already plays a best response, but only against the solver's own
    average strategy. T-11b must let the caller replace that strategy (the skewed bot).
 
+## T-11a as built
+- **Spots** (`src/lib/play/spots.ts`): BTN–BB 40bb, CO–BB 30bb, SB–BB 25bb, BTN–BB 20bb at a 9-handed table, BB ante 1bb, open 2.2bb.
+  The player takes either seat; in the BB, only deals the bot opens are kept. No stack of 60bb: its small 4-bet pots are the thin
+  lines to stay off.
+- **Flop solved ahead** (`flopSet.ts`, `npm run build:flops`): 30 flops per called pot (180 files, `public/flops/<id>/`), a
+  systematic sample of the 1,755 flop classes by texture, each equally likely, suits renamed at random in play. One bet size (50 % pot,
+  33 % in 3-bet pots), one raise, solved to 0.3 % pot. A file holds the flop street's strategies and the EV each action loses.
+  Rebuild when the preflop grid, the spots, the flop tree or the solver change (`tests/play-flops.test.ts` compares the ranges).
+- **Turn and river solved live** (`playHand.ts`, `liveConfig`): both ranges at the end of a street start the next street's solve,
+  with more sizes. The solves assume the player plays the solver's range; the bot never reads the player's cards. The player's real hand
+  stays in the solve with a tiny weight, so a hand the solver would not have brought there still gets its EVs.
+- **Unusual lines**: when the player's line is one the solver takes under 5 % of the time, the bot's frequencies there are unfinished,
+  so it keeps to actions within 3 % pot of its best one. After an action the solver never takes, the player's range is left as it was.
+- **Grade**: preflop as in the preflop drill; postflop by share of the pot (under 3 % = noise, 8 %, 20 %). No grade for a flop decision
+  with a hand outside the solver's range, or where the bot's line is thin.
+- **Not in it yet**: ICM, saving hands to the account and the leak profile, more spots and flops, a bet into the last aggressor.
+
 ## Build order
 | ID | Step |
 |---|---|
-| T-11a | GTO bot: one heads-up hand, preflop → river, from a chosen spot; GTO grade; bot's cards shown after the hand |
+| ~~T-11a~~ (done) | GTO bot: one heads-up hand, preflop → river, from a chosen spot; GTO grade; bot's cards shown after the hand |
 | T-11b | Skewed strategies with range tracking, best response, exploit grade; first bots: over-bluffer, floater, light 3-bet caller (the owner's request) |
 | T-11c | Over-folder, calling station; unnamed opponent |
 | T-11d | Mini-tournament vs bots with rising blinds (extends the tournament run, T-7) |

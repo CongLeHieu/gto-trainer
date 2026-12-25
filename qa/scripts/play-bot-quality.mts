@@ -1,0 +1,32 @@
+// How well the bot plays against several kinds of player: EV its own choices lose (bb per hand and % of the pot), by street.
+// node node_modules/vite-node/dist/cli.mjs qa/scripts/play-bot-quality.mts [seconds] [spot index]
+import { nodeDeps } from '../../tests/playHelpers';
+import { playHand, PlayView } from '../../src/lib/play/playHand';
+import { PLAY_SPOTS } from '../../src/lib/play/spots';
+import { rng } from '../../src/lib/cards';
+
+const seconds = +(process.argv[2] ?? 50), spot = PLAY_SPOTS[+(process.argv[3] ?? 0)];
+const calm = (v: PlayView) => v.ask!.options.findIndex((o) => o.kind === 'call' || o.kind === 'check');
+const policies: Record<string, (v: PlayView, r: () => number) => number> = {
+  station: (v) => Math.max(calm(v), 0),
+  maniac: (v, r) => (v.street === 'preflop' ? Math.max(calm(v), 1) : r() < 0.7 ? v.ask!.options.length - 1 : calm(v)),
+  random: (v, r) => (v.street === 'preflop' ? Math.max(calm(v), 1) : Math.floor(r() * v.ask!.options.length)),
+};
+for (const [name, choose] of Object.entries(policies)) {
+  const t0 = Date.now(), by: Record<string, { n: number; bb: number; pot: number; big: string[] }> = {};
+  let hands = 0, net = 0;
+  for (let seed = 1; Date.now() - t0 < (seconds * 1000) / 3; seed++) {
+    const r = rng(seed * 77);
+    const v = await playHand(spot, seed % 2 === 0, seed, nodeDeps((x) => choose(x, r)));
+    hands++;
+    net += v.result!.net;
+    for (const d of v.log) {
+      if (d.who !== 'bot' || !d.loss) continue;
+      const s = (by[d.street] ??= { n: 0, bb: 0, pot: 0, big: [] }), l = d.loss[d.chosen];
+      s.n++; s.bb += l; s.pot += l / d.pot;
+      if (l > 0.1 * d.pot) s.big.push(`#${seed} ${d.options[d.chosen].label} -${l.toFixed(1)} in ${d.pot.toFixed(0)}`);
+    }
+  }
+  console.log(`${name}: ${hands} hands, player ${(net / hands).toFixed(2)} bb/hand`);
+  for (const [s, x] of Object.entries(by)) console.log(`  bot ${s}: ${x.n} decisions, loses ${(x.bb / x.n).toFixed(3)} bb = ${((100 * x.pot) / x.n).toFixed(2)}% pot each; over 10%: ${x.big.join('; ') || 'none'}`);
+}

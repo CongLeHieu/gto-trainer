@@ -144,8 +144,7 @@ Owner: developer.
 1. ~~**P4-1 Turn + river**~~, ~~**P4-2 Flop**~~ (done above); still open from them:
    - **turn subtrees split across k Web Workers** (est. 2.5-3.5x on 4 cores; no SharedArrayBuffer: a worker owns some turn
      cards and exchanges only the reach and value vectors at the flop's chance nodes each iteration);
-   - a native batch solver for common flops (GitHub Actions, static files), so bots and drills need no wait on the flop;
-   - re-solving a turn from the ranges that reach it, with a richer tree;
+   - ~~a batch of solved flops as static files~~ and ~~re-solving a turn from the ranges that reach it~~ (T-11a, docs/BOTS.md);
 2. **ICM terminal payoffs**: map final stacks through the tournament's ICM (constant-sum no longer holds: use per-player
    utilities; exploitability in $EV).
 3. ~~**Ranges from the preflop solver**~~ (P4-3).
