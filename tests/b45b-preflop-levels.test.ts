@@ -40,7 +40,7 @@ describe('levels', () => {
     const c = { ...defaultPfdConfig(), model: 'icm' as const, stacks: [15] };
     expect(pfdLevelConfig(c, null)).toBe(c);
     expect(pfdLevelConfig(c, 1)).toEqual({ kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], model: 'icm', hardShare: 0, natural: true, basic: true });
-    expect(pfdLevelConfig(c, 4).kinds).toHaveLength(12);
+    expect(pfdLevelConfig(c, 4).kinds).toHaveLength(11); // all but the 5-bet shove: too few nodes (realism-2)
     for (const l of [2, 3, 4] as const) expect(pfdLevelConfig(c, l).kinds.length).toBeGreaterThanOrEqual(pfdLevelConfig(c, (l - 1) as 1).kinds.length);
   });
 
@@ -234,7 +234,7 @@ describe('stored mode toggles (B-41)', () => {
 describe('schema.sql: preflop_decisions', () => {
   const sql = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
   it('lists every node kind, has RLS, explicit grants and the retention limit', () => {
-    expect(sql).toContain(`check (node in (${PFD_LEVELS[4].kinds.map((k) => `''${k}''`).join(', ')}))`);
+    expect(sql).toContain(`check (node in (${PFD_KINDS.map(([k]) => k).map((k) => `''${k}''`).join(', ')}))`);
     expect(sql).toContain('alter table public.preflop_decisions enable row level security;');
     expect(sql).toContain('revoke all on public.preflop_decisions from anon;');
     expect(sql).toContain('grant select, insert, delete on public.preflop_decisions to authenticated;');

@@ -112,6 +112,20 @@ describe('review', () => {
     const x = { ...d([1, 1, 0], [2, 0, 2]), freq: [0, 0, 1] };
     expect(deviation(x)).toMatchObject({ solver: 2, exploit: 1, waits: true });
   });
+  it('names the best preflop option, not the first one that loses nothing', () => {
+    // fold and call are "also fine" (drillPreflop.ts modelDoubt), the raise is the best action
+    const x = d([0, 0, 0], [0, 1, 0]);
+    expect(deviation({ ...x, chosen: 1, freq: [0, 1, 0], exploit: { ...x.exploit!, best: 2 } })).toMatchObject({ solver: 1, exploit: 2 });
+  });
+  it("the bot's preflop losses are the plain EV gaps, the player's come with the best option", async () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const v = await playHand(PLAY_SPOTS[0], true, seed, nodeDeps(policy(seed), { iterations: 10 }));
+      for (const x of v.log.filter((y) => y.street === 'preflop' && y.loss)) {
+        if (x.who === 'hero') expect(x.loss![x.best!]).toBe(0);
+        else expect(x.best).toBeUndefined();
+      }
+    }
+  }, 60_000);
   it('reads totals stored before the flawed bots came', () => {
     const old = { hands: 3, net: 1, lost: 2, graded: 4, grades: noTotals().grades };
     expect(parseTotals(old)).toEqual({ ...old, exploitLost: 0, exploitGraded: 0 });
