@@ -2,10 +2,11 @@
 // lib/drillExplain.ts, not needed for the first paint of the drill. DrillTab starts loading it when the first spot is
 // shown, so it is cached long before the first answer.
 import { memo, useMemo } from 'react';
-import { actionColor, RangeGrid } from './RangeGrid';
+import { GradeBadge } from './GradeBadge';
+import { RangeGrid } from './RangeGrid';
 import { pct } from './display';
 import { Term } from './Term';
-import { actName, drillBountyBb, DrillScore, GRADE_LABELS, heroDiffBb, ICM_STATIC_NOTE, playWord, SAT_SAFE_AVG } from '../lib/drill';
+import { actName, drillBountyBb, DrillScore, heroDiffBb, ICM_STATIC_NOTE, playWord, SAT_SAFE_AVG } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
 import { TIMEOUT_LINE } from '../lib/drillTimebank';
@@ -38,7 +39,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   return (
     <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
       <p className="dr-grade-line">
-        <span className={`dr-grade dr-g-${score.grade}`}>{GRADE_LABELS[score.grade]}</span>{' '}
+        <GradeBadge grade={score.grade} />{' '}
         {hand}: {timeout ? <>hết giờ, tính <b>{chosen}</b></> : <>bạn chọn <b>{chosen}</b></>};{' '}
         {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
         {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{actName(score.best, word)}</b>
@@ -72,7 +73,7 @@ export const MiniGrid = memo(function MiniGrid({ p }: { p: Prepared }) {
   return (
     <div className="panel dr-grid">
       <h3>Range {word} của {r.labels[r.node.hero]} — {HAND_CLASSES[deal.cls].label} được tô viền</h3>
-      <RangeGrid range={r.shown} highlight={deal.cls} color={actionColor(r)} />
+      <RangeGrid range={r.shown} highlight={deal.cls} label={`Range ${word} của ${r.labels[r.node.hero]}`} action={word} />
       <p className="muted small">Lời giải Nash push/fold (một người call tối đa), xấp xỉ — không phải solver đầy đủ. Ô ≈ hoà EV hiển thị tần suất của solver.</p>
     </div>
   );

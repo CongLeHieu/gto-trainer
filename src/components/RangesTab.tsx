@@ -51,8 +51,8 @@ export function RangesTab({ user }: { user: User | null }) {
   return (
     <div className="two-col">
       <div>
-        <RangeGrid range={range} onPaint={(i) => { const n = [...rangesWork.get().range]; n[i] = brush; setRange(n); }} />
-        <p className="muted small">{rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất brush.</p>
+        <RangeGrid range={range} label="Range đang sửa" onPaint={(i) => { const cur = rangesWork.get().range; if (cur[i] === brush) return; const n = [...cur]; n[i] = brush; setRange(n); }} />
+        <p className="muted small">{rangePercent(range).toFixed(1)}% combos · kéo chuột để tô với tần suất của cọ. Bàn phím: mũi tên để di chuyển, Enter hoặc Space để tô, giữ Shift + mũi tên để tô liền.</p>
         <p className="muted small">Range giải đấu có sẵn: Study → Preflop 15–60bb và Push/Fold → Nash chart.</p>
       </div>
       <div className="panel">
@@ -67,9 +67,9 @@ export function RangesTab({ user }: { user: User | null }) {
           {source && <LazySlot fallback={<p className="muted small" role="status">Đang tải…</p>}><RangeImport source={source} /></LazySlot>}
         </div>
         <h3>Cọ tô</h3>
-        <div className="row">
+        <div className="row" role="group" aria-label="Tần suất của cọ">
           {[1, 0.75, 0.5, 0.25, 0].map((b) => (
-            <button key={b} className={b === brush ? 'active' : ''} onClick={() => rangesWork.set({ brush: b })}>{b * 100}%</button>
+            <button key={b} className={b === brush ? 'active' : ''} aria-pressed={b === brush} onClick={() => rangesWork.set({ brush: b })}>{b * 100}%</button>
           ))}
         </div>
         <h3>Range dạng text</h3>

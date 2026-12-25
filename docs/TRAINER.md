@@ -22,7 +22,7 @@ Adaptive mode: the system raises or lowers the level based on rolling EV loss (e
 
 ## 3. Scoring and feedback
 - Per decision: the user's action, the solver strategy (frequencies), **EV of every action**, **EV loss** in bb (chipEV) and in **$ / % prize pool (ICM)**.
-- Grades by EV loss: Best / Correct (mixed) / Inaccuracy / Mistake / Blunder (thresholds in bb, tighter on bubble).
+- Grades by EV loss: Best / Correct (mixed) / Inaccuracy / Mistake / Blunder, shown as Chuẩn / Ổn / Hơi lệch / Sai / Sai nặng (thresholds in bb, tighter on bubble).
 - **Accuracy score** per session (0–100, EV-weighted, not just % right) and **bb/100 lost**.
 - Explanation card: why (bubble factor, risk premium, blockers, bounty value, stack-to-blind), plus a compact 13×13 grid with the hand highlighted.
 

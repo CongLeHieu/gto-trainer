@@ -7,6 +7,7 @@ import { heroPreflopSpots, parseHandHistories, type HeroPreflopSpot, type Parsed
 import { analyzeSpot, situationLabel, summarize, type HhResult, type HhSolvers } from '../lib/hhAnalysis';
 import type { PreflopSolution } from '../lib/preflopService';
 import type { StudySolution } from '../lib/worker';
+import { GradeBadge } from './GradeBadge';
 import { Card } from './Card';
 import { moduleStore } from './moduleStore';
 
@@ -107,7 +108,7 @@ function Summary({ results, total, running }: { results: HhResult[]; total: numb
       <p className="small">
         Đã chấm {s.scored} quyết định · {s.decisions - s.scored} chưa chấm được
         {results.length < total && <> · <span className="warn">{running ? 'đang giải' : 'đã dừng ở'} {results.length} / {total}</span></>}
-        {grades.length > 0 && <span className="hh-grades">{grades.map((g) => <span key={g} className={`dr-grade dr-g-${g}`}>{GRADE_LABELS[g]} {s.byGrade[g]}</span>)}</span>}
+        {grades.length > 0 && <span className="hh-grades">{grades.map((g) => <GradeBadge key={g} grade={g}>{s.byGrade[g]}</GradeBadge>)}</span>}
       </p>
     </div>
   );
@@ -127,7 +128,7 @@ const Row = memo(function Row({ r }: { r: HhResult }) {
           <td data-label="Bạn chơi" className={result.chosen !== result.best ? 'hh-wrong' : ''}>{result.chosen}</td>
           <td data-label="Nên chơi">{result.best}{result.freqChosen > 0.05 && result.freqChosen < 0.95 && <span className="muted small hh-mix">lời giải chọn {result.chosen} {Math.round(result.freqChosen * 100)}%</span>}</td>
           <td data-label="EV mất" className={`num${result.lossBb > 0.005 ? '' : ' muted'}`}>{bb(result.lossBb)}bb</td>
-          <td data-label="Đánh giá"><span className={`dr-grade dr-g-${result.grade}`}>{GRADE_LABELS[result.grade]}</span></td>
+          <td data-label="Đánh giá"><GradeBadge grade={result.grade} /></td>
           <td data-label="Mô hình" className="small"><span>{plan.model && plan.modelLabel}</span>{result.notes.map((n) => <span key={n} className="muted hh-note">{n}</span>)}</td>
         </>
       ) : (
@@ -223,7 +224,7 @@ export function HandsTab() {
         <div className="panel">
           <Summary results={results} total={total} running={running} />
           <div className="row small hh-filters">
-            <label><input type="checkbox" checked={onlyErrors} onChange={(e) => store.set({ onlyErrors: e.target.checked })} /> Chỉ hiện sai sót (Inaccuracy trở lên)</label>
+            <label><input type="checkbox" checked={onlyErrors} onChange={(e) => store.set({ onlyErrors: e.target.checked })} /> Chỉ hiện sai sót ({GRADE_LABELS.inaccuracy} trở lên)</label>
             <label><input type="checkbox" checked={hideUncovered} onChange={(e) => store.set({ hideUncovered: e.target.checked })} /> Ẩn quyết định chưa chấm</label>
             <label>Sắp xếp <select value={sort} onChange={(e) => store.set({ sort: e.target.value as Sort })}>
               <option value="hand">theo thứ tự hand</option>

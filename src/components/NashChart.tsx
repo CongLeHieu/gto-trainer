@@ -1,13 +1,14 @@
-import { Dispatch, memo, SetStateAction, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTournamentSettings } from './TournamentSettings';
 import './NashChart.css';
 import { moduleStore } from './moduleStore';
+import { ActionLegend, GridHint, HandCell, HandGrid } from './HandGrid';
 import { GridPlaceholder } from './GridPlaceholder';
 import { computeChart, chartPoolSize } from '../lib/chartPool';
 import { storedCharts, storeChart } from '../lib/chartStorage';
 import { HAND_CLASSES } from '../lib/hands';
 import {
-  CHART_BINS, CHART_EPS, CHART_GRID, CHART_MAX, CHART_MIN, CHART_PLUS, chartColor, chartKey, ChartRow, chartSetup, ChartSetup,
+  CHART_BINS, CHART_EPS, CHART_GRID, CHART_MAX, CHART_MIN, CHART_PLUS, chartColor, chartInk, chartKey, ChartRow, chartSetup, ChartSetup,
   formatChartValue, formatRanges, isShipped, NashChart, STANDARD_ANTES,
 } from '../lib/nashChart';
 import { positionLabels } from '../lib/pushfoldMulti';
@@ -176,7 +177,7 @@ export function NashChartView() {
         <h3>Cách đọc và giả định (xấp xỉ, không phải solver đầy đủ)</h3>
         <ul className="muted small">
           <li>Số trong ô = stack S lớn nhất sao cho tay đó được chơi ở MỌI stack ≤ S. “{CHART_MAX}+”: chơi ở mọi stack tới {CHART_MAX}bb; “—”: không chơi ở {CHART_MIN}bb.</li>
-          <li>Phân loại theo EV, không theo tần suất: tay được chơi khi EV(shove/call) − EV(fold) ≥ −{CHART_EPS}bb. Ô gạch chéo = gần như hoà EV ở ngưỡng (chênh lệch &lt; {CHART_EPS}bb): chơi hay fold đều được, đừng học thuộc con số đó.</li>
+          <li>Phân loại theo EV, không theo tần suất: tay được chơi khi EV(shove/call) − EV(fold) ≥ −{CHART_EPS}bb. Ô có góc gấp = gần như hoà EV ở ngưỡng (chênh lệch &lt; {CHART_EPS}bb): chơi hay fold đều được, đừng học thuộc con số đó.</li>
           <li>Dấu *: không đơn điệu — tay đó còn được chơi ở vài stack lớn hơn S (ví dụ A5s: ≤5, 11.5–20+, do hiệu ứng blocker); các khoảng được liệt kê dưới bảng.</li>
           <li>Trên ~12–15bb, open-raise/limp thường tốt hơn shove; chart chỉ đúng trong trò chơi chỉ shove/fold.</li>
           <li>Mô hình như solver push/fold: chỉ shove hoặc fold, tối đa 1 người call, mọi người cùng stack, chipEV (không ICM, không bounty), equity 169×169 có card removal giữa 2 người. Đây là cân bằng của mô hình đơn giản hoá, không phải lời giải đầy đủ. Khác HRC/ICMIZER (cho phép nhiều người call) chủ yếu ở các vị trí đầu (UTG–LJ).</li>
@@ -190,7 +191,10 @@ export function NashChartView() {
 
 interface PanelProps { chart: NashChart; kind: 'push' | 'call'; opener: number; caller: number; selected: number }
 
-interface CellData { label: string; text: string; mix: boolean; color: string; title: string }
+/** Cell colour classes: dark ink on the light end of the ramp, a corner flag for ≈ indifferent cells. */
+const binClass = (ink: boolean, mix: boolean) => (ink ? ' nc-ink' : '') + (mix ? ' nc-mixed' : '');
+
+const selectHand = (h: number) => { if (store.get().selected !== h) store.set({ selected: h }); };
 
 function ChartPanel({ chart, kind, opener, caller, selected }: PanelProps) {
   const [hover, setHover] = useState(-1);
@@ -200,7 +204,7 @@ function ChartPanel({ chart, kind, opener, caller, selected }: PanelProps) {
   const title = kind === 'push' ? `${pos} shove khi được fold tới` : `${who} call vs ${pos} shove${caller > opener + 1 ? ' (người giữa đã fold)' : ''}`;
   const shown = hover >= 0 ? hover : selected;
   // Cell texts and descriptions only change with the chart shown: a hover re-renders the two cells whose highlight changes.
-  const cells = useMemo((): CellData[] => {
+  const cells = useMemo((): HandCell[] => {
     const mixed = new Set(row.mixed);
     const what = kind === 'push' ? `${pos} shove` : `${who} call vs ${pos}`;
     return HAND_CLASSES.map(({ index: h, label }) => {
@@ -210,47 +214,34 @@ function ChartPanel({ chart, kind, opener, caller, selected }: PanelProps) {
       const when = v >= CHART_PLUS ? `ở mọi stack ${CHART_MIN}–${CHART_MAX}bb` : v > 0 ? `ở mọi stack ≤ ${v}bb` : `không chơi ở ${CHART_MIN}bb`;
       const more = ranges ? `; còn chơi ở ${formatRanges(0, ranges)}bb — không đơn điệu (*)` : '';
       const note = mix ? ` — gần như hoà EV ở ngưỡng (< ${CHART_EPS}bb): con số không quan trọng` : '';
-      return { label, text: formatChartValue(v) + (ranges ? '*' : ''), mix, color: chartColor(v), title: `${label}: ${what} ${when}${more}${note}.` };
+      return {
+        className: 'nc-cell' + binClass(chartInk(v), mix), style: { backgroundColor: chartColor(v) }, aria: `${label}: ${what} ${when}${more}${note}.`,
+        content: <><span className="nc-hand">{label}</span><span className="nc-val">{formatChartValue(v) + (ranges ? '*' : '')}</span></>,
+      };
     });
   }, [row, kind, pos, who]);
   const islandHands = HAND_CLASSES.filter((h) => row.islands[h.index]);
   return (
     <div className="panel">
       <h3 className="nc-title">{title} — {tableText(chart.n)}, {anteLabel(chart.ante)}</h3>
-      <div className="grid nc-grid" onMouseLeave={() => setHover(-1)}>
-        {cells.map((c, h) => <Cell key={h} h={h} c={c} hl={shown === h} setHover={setHover} />)}
-      </div>
-      <p className="small nc-info" aria-live="polite">{shown >= 0 ? cells[shown].title : 'Rê chuột hoặc chạm vào một ô để xem chi tiết.'}</p>
-      <div className="nc-legend small" aria-label="Chú giải màu (stack bb)">
-        <span className="nc-swatch" style={{ backgroundColor: 'var(--cell)' }} /> —
-        {CHART_BINS.map((b) => <span key={b.label}><span className="nc-swatch" style={{ backgroundColor: b.color }} /> {b.label}</span>)}
-        <span className="muted">bb · * không đơn điệu</span>
-        <span><span className="nc-swatch nc-mixed" style={{ backgroundColor: CHART_BINS[3].color }} /> ≈ hoà EV</span>
-      </div>
+      <div className="grid-split">
+        <HandGrid label={title} cells={cells} className="nc-grid" hl={shown} selected={selected} onHover={setHover} onSelect={selectHand} />
+        <div className="grid-side">
+          <div className="nc-legend">
+            <ActionLegend items={[
+              { label: '— không chơi', color: 'var(--cell)' },
+              ...CHART_BINS.map((b) => ({ label: b.label, color: b.color })),
+              { label: '≈ hoà EV', color: CHART_BINS[3].color, className: binClass(CHART_BINS[3].ink, true).trim() },
+            ]}><span className="muted">stack bb · màu càng sáng, chơi liên tục tới stack càng sâu · * còn chơi ở vài stack sâu hơn (xem danh sách)</span></ActionLegend>
+          </div>
+          <p className="small nc-info">{shown >= 0 ? cells[shown].aria : <GridHint />}</p>
       {islandHands.length > 0 && (
         <p className="small muted nc-foot">
           * Không đơn điệu (stack được chơi, bb): {islandHands.map((h) => `${h.label}: ${formatRanges(row.values[h.index], row.islands[h.index])}`).join(' · ')}
         </p>
       )}
+        </div>
+      </div>
     </div>
   );
 }
-
-const Cell = memo(function Cell({ h, c, hl, setHover }: { h: number; c: CellData; hl: boolean; setHover: Dispatch<SetStateAction<number>> }) {
-  return (
-    <button
-      type="button"
-      className={'cell nc-cell' + (c.mix ? ' nc-mixed' : '') + (hl ? ' hl' : '')}
-      style={{ backgroundColor: c.color }}
-      title={c.title}
-      aria-label={`${c.label}: ${c.text}${c.mix ? ' (≈ hoà EV)' : ''}`}
-      onMouseEnter={() => setHover(h)}
-      onFocus={() => setHover(h)}
-      onBlur={() => setHover(-1)}
-      onClick={() => store.set({ selected: h })}
-    >
-      <span className="nc-hand">{c.label}</span>
-      <span className="nc-val">{c.text}</span>
-    </button>
-  );
-});

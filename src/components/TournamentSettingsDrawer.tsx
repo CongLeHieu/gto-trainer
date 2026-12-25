@@ -4,7 +4,7 @@ import { fmtBb, pctShare } from '../lib/format';
 import {
   ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultBountyUnits, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
   hasBounty, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
-  seatedNote, sitePreset, SitePresetId, Speed, SPEED_LABELS, SPEEDS, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, tableLabel, TableSize, TournamentSettings,
+  seatedNote, sitePreset, SitePresetId, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, tableLabel, TableSize, TournamentSettings,
   validateSettings, validField, withCustomPayouts, withEventType, withFieldSize, withPayoutPreset, withStage, withTableSize,
 } from '../lib/tournament';
 
@@ -178,6 +178,8 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
 
   return (
     <>
+      <fieldset className="field-group">
+        <legend>Giải đấu</legend>
       <label className="field">Site preset
         <select value={s.site} autoFocus={focus === 'site'} onChange={(e) => load(sitePreset(e.target.value as SitePresetId), true, 'site')}>
           {SITE_PRESETS.map((id) => <option key={id} value={id}>{SITE_LABELS[id]} (xấp xỉ)</option>)}
@@ -217,13 +219,10 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
           </label>
         </>
       )}
+      </fieldset>
 
-      <label className="field">Tốc độ (ghi chú, chưa dùng trong tính toán)
-        <select value={s.speed} onChange={(e) => set({ speed: e.target.value as Speed })}>
-          {SPEEDS.map((t) => <option key={t} value={t}>{SPEED_LABELS[t]}</option>)}
-        </select>
-      </label>
-
+      <fieldset className="field-group">
+        <legend>Blind và open</legend>
       <div className="field-row">
         <label className="field">Ante
           <select value={s.ante.type} onChange={(e) => {
@@ -242,6 +241,21 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
       </div>
       {s.ante.type === 'classic' && <p className="small muted">Ante cổ điển: mỗi người trả mức này (tổng = mức × số người ở bàn).</p>}
 
+      <div className="field-row">
+        <label className="field">Open size (bb)
+          <input type="number" min={2} max={5} step={0.1} value={num(s.open.openBb)}
+            onChange={(e) => set({ open: { ...s.open, openBb: e.target.valueAsNumber } })} />
+        </label>
+        <label className="field">SB
+          <select value={s.open.sb} onChange={(e) => set({ open: { ...s.open, sb: e.target.value as TournamentSettings['open']['sb'] } })}>
+            {(Object.keys(SB_LABELS) as TournamentSettings['open']['sb'][]).map((k) => <option key={k} value={k}>{SB_LABELS[k]}</option>)}
+          </select>
+        </label>
+      </div>
+      </fieldset>
+
+      <fieldset className="field-group">
+        <legend>Field và trả thưởng</legend>
       <div className="field-row">
         <label className="field">Số người chơi
           <select value={fieldCustom ? 'custom' : s.fieldSize} onChange={(e) => {
@@ -300,7 +314,10 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
           {s.payoutPreset !== 'custom' && s.payoutPreset !== 'satellite' && <><br />Bảng ước lượng theo công thức (không phải bảng chính thức của site) — dán bảng thật nếu có.</>}
         </p>
       )}
+      </fieldset>
 
+      <fieldset className="field-group">
+        <legend>Giai đoạn và stack</legend>
       <label className="field">Giai đoạn
         <select value={s.stage} onChange={(e) => edit((x) => withStage(x, e.target.value as Stage))}>
           {STAGES.map((t) => <option key={t} value={t}>{STAGE_LABELS[t]}</option>)}
@@ -331,18 +348,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
           <input type="number" min={1} max={seatMax} step={1} value={num(s.buttonSeat)} onChange={(e) => set({ buttonSeat: e.target.valueAsNumber })} />
         </label>
       </div>
-
-      <div className="field-row">
-        <label className="field">Open size (bb)
-          <input type="number" min={2} max={5} step={0.1} value={num(s.open.openBb)}
-            onChange={(e) => set({ open: { ...s.open, openBb: e.target.valueAsNumber } })} />
-        </label>
-        <label className="field">SB
-          <select value={s.open.sb} onChange={(e) => set({ open: { ...s.open, sb: e.target.value as TournamentSettings['open']['sb'] } })}>
-            {(Object.keys(SB_LABELS) as TournamentSettings['open']['sb'][]).map((k) => <option key={k} value={k}>{SB_LABELS[k]}</option>)}
-          </select>
-        </label>
-      </div>
+      </fieldset>
 
       {errors.length > 0 && (
         <ul className="error small settings-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul>

@@ -52,27 +52,31 @@ Contrast is WCAG 2.x relative luminance. The UI is dark only.
 | `--focus` | `#ffffff` | global `:focus-visible` ring, 2px, offset 2px (grid cells offset 0) | 16.4 on panel |
 
 ### Deprecated aliases
-- Keep `--raise: #e5484d` and `--call: #3e8ed0` defined until B-73. Code on other branches (feat/P3-1b-preflop-grid)
-  may still use them.
-- UX-1 removes every use in the files it touches.
+- `--raise` and `--call` are gone (B-73).
 
-## Part 2: design-system target (B-73, not binding yet)
+## Part 2: design system (B-73, binding since UX-2)
 
-- **Surface:** `bg`, `surface-1` (panel), `surface-2` (cell / button), `surface-inset` (input), `overlay`.
-- **Text:** `text`, `text-muted`, `text-on-fill`, `link`.
-- **Border:** `border-subtle`, `border-input`, `focus-ring`.
-- **Action:** `act-fold`, `act-call`, `act-raise`, `act-allin`, `act-mixed-hatch`.
-- **Feedback:** `good`, `warn`, `bad` plus AA `-text` variants, `info`, `approx`. `approx` is the yellow "xấp xỉ"
-  badge; #e0b040 is hard-coded 8 times today.
-- **Data scales:**
-  - A single-hue sequential ramp for the Nash chart and stack bins. Today it is a rainbow, and adjacent bins fail for
-    deuteranopia.
-  - One diverging scale for the diff grids (`display.ts` UP / DOWN).
-- **Type:** a 6-step scale (12 / 13 / 15 / 18 / 22 / 28) and 2 weights. Today there are 10 sizes.
-- **Space:** 4px base (4 / 8 / 12 / 16 / 24 / 32).
-- **Radius:** 3 (cell), 6 (control), 10 (panel), pill.
-- **Target:** `--tap: 40px` under `(pointer: coarse)` for every control.
-- **Components:**
-  - `HandGrid` replaces the 4 grid implementations: `.grid`, `.st-grid`, `.pf-grid`, `.nc-grid`.
-  - Shared parts: `ActionLegend`, `ApproxBadge` + `AssumptionsDisclosure`, `SegmentedControl`, `Field`, `StatTable`,
-    `GradeChip`, `SeatTile`, `PlayingCard`, `Drawer` (sticky footer), `EmptyState`, `StatusLine`, `Disclosure`.
+- **Hand grid:** every 13×13 grid is `HandGrid` (`src/components/HandGrid.tsx`); a view only describes its 169 cells.
+  - Keyboard: one tab stop; arrows, Home / End (row ends), Ctrl+Home / Ctrl+End; Enter / Space selects or paints; Shift +
+    arrows paints along. Moves are `gridMove` in `src/lib/gridNav.ts`.
+  - Text is sized in `cqw` (the grid's own width), so it stays as large as the cell allows on phones and in comparisons.
+  - From 1100px `.grid-split` puts the legend and the detail (`.grid-side`) beside the grid.
+- **Legend:** `ActionLegend` under or beside every grid, in the order of the actions.
+- **Nash ramp:** `CHART_BINS`, one lacquer → eggshell ramp that gets lighter at every step. Text is dark (`ink`) from the
+  fourth bin. Both rules are tested (`tests/ux2.test.ts`).
+- **Grades:** `GradeBadge`: Chuẩn, Ổn, Hơi lệch, Sai, Sai nặng (Best … Blunder; the ids in the database are unchanged).
+  The badge is the brand chip breaking a little more with every grade, so it reads without colour.
+- **Type:** `--fs-xs` 12, `--fs-sm` 13, `--fs-md` 15, `--fs-lg` 18, `--fs-xl` 22, `--fs-2xl` 28. The brand wordmark and
+  the playing cards keep their own sizes.
+- **Space:** `--sp-1` … `--sp-6` = 4 / 8 / 12 / 16 / 24 / 32. New rules use them; old paddings move when touched.
+- **Radius:** `--r-cell` 3, `--r-control` 6, `--r-panel` 10, `--r-pill`.
+- **Touch:** `--tap` 40px for every control under `(pointer: coarse)`, except links inside text, term buttons and grid cells.
+- **Not done:** one diverging scale for the diff grids is still the green / red pair (`display.ts` UP / DOWN); the shared
+  parts `SegmentedControl`, `StatTable`, `SeatTile`, `Drawer`, `StatusLine` are not extracted.
+
+## Brand images and emails (B-75)
+
+- `public/og.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`: rendered by `node scripts/brand-images.cjs` from
+  the favicon and the tokens. Run it again after a brand change.
+- `supabase/templates/*.html`: login emails. Supabase does not read them from the repo: they are pasted into the dashboard
+  (Authentication → Emails). The subject is in the first line of each file.

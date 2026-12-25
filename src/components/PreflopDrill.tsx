@@ -2,6 +2,7 @@
 // it has there, scored by EV loss. Own lazy chunk (TrainerTab). This file is the view; the run (preparing hands, levels,
 // modes, replay, history) is preflopDrillRun.ts and the maths lib/drillPreflop*.ts. The session report is its own chunk.
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { GradeBadge } from './GradeBadge';
 import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
 import { TimerBar } from './decisionClock';
@@ -17,7 +18,7 @@ import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
-import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ } from '../lib/drill';
+import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
   ACTION_KEYS, actionLabels, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
@@ -167,7 +168,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
           {lv.level !== null && <LevelProgress state={lv} medianMs={PFD_PROMOTE_MEDIAN_MS} />}
           {st.replayDone && (
             <p className="small">
-              {st.replayDone.left ? 'Drill lại dừng' : 'Drill lại xong'}: {st.replayDone.good}/{st.replayDone.n} Best/Correct.
+              {st.replayDone.left ? 'Drill lại dừng' : 'Drill lại xong'}: {st.replayDone.good}/{st.replayDone.n} {GOOD_LABEL}.
               {st.replayDone.left > 0 && <> Còn {st.replayDone.left} lỗi chưa drill lại.</>}
               {st.replayDone.skipped > 0 && <> {SKIPPED_NOTE(st.replayDone.skipped)}</>}
             </p>
@@ -183,7 +184,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
                     <tr key={st.session.length - i}>
                       <td>{x.spot.title}<span className="muted"> · {fmtBb(x.stack_bb)}bb · {x.model === 'icm' ? 'ICM' : 'chipEV'}</span></td><td>{x.hand}</td>
                       <td>{x.spot.timeout ? 'hết giờ: ' : ''}{x.spot.act}</td><td>{x.spot.bestAct}</td>
-                      <td><span className={`dr-grade dr-g-${x.grade}`}>{GRADE_LABELS[x.grade]}</span></td><td className="numc">{x.ev_loss_bb.toFixed(2)}</td>
+                      <td><GradeBadge grade={x.grade} /></td><td className="numc">{x.ev_loss_bb.toFixed(2)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -197,9 +198,9 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
           <details className="dr-grading">
             <summary className="small">Cách chấm điểm và giới hạn mô hình</summary>
             <p className="muted small">
-              EV mất = EV của hành động tốt nhất − EV của hành động bạn chọn (bb; ICM: bb tương đương). Correct &lt; {GRADE_LIMITS.correct}bb, hoặc &lt;{' '}
-              {GRADE_LIMITS.inaccuracy}bb khi solver chơi hành động đó ≥ {MIXED_FREQ * 100}% với tay này; Inaccuracy &lt; {GRADE_LIMITS.inaccuracy}bb, Mistake &lt;{' '}
-              {GRADE_LIMITS.mistake}bb, còn lại Blunder — như drill push/fold.
+              EV mất = EV của hành động tốt nhất − EV của hành động bạn chọn (bb; ICM: bb tương đương). {GRADE_LABELS.correct} &lt; {GRADE_LIMITS.correct}bb, hoặc &lt;{' '}
+              {GRADE_LIMITS.inaccuracy}bb khi solver chơi hành động đó ≥ {MIXED_FREQ * 100}% với tay này; {GRADE_LABELS.inaccuracy} &lt; {GRADE_LIMITS.inaccuracy}bb, {GRADE_LABELS.mistake} &lt;{' '}
+              {GRADE_LIMITS.mistake}bb, còn lại {GRADE_LABELS.blunder} — như drill push/fold.
             </p>
             <p className="muted small">
               Tay khó: solver trộn hành động, hoặc hai hành động chênh nhau dưới {PFD_HARD_BB}bb. Drill bỏ qua các tình huống mà range đối thủ rất hẹp và
@@ -290,7 +291,7 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
       </label>
       <ModeToggles
         store={modeStore} level={level} quiet modes={locked ? PFD_LEVELS[level].modes : levelModes(null, own)}
-        note={`${PFD_RNG_NOTE} Hết giờ thì tự fold, chấm ít nhất Inaccuracy. Cấp 4 dùng timebank ${PFD_LEVEL4_TIMEBANK_S} giây.`}
+        note={`${PFD_RNG_NOTE} Hết giờ thì tự fold, chấm ít nhất ${GRADE_LABELS.inaccuracy}. Cấp 4 dùng timebank ${PFD_LEVEL4_TIMEBANK_S} giây.`}
       />
     </details>
   );
@@ -375,8 +376,8 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
       {ans && (
         <div className={`dr-feedback dr-g-${ans.grade}`}>
           <p role="status" ref={verdict}>
-            <span className={`dr-grade dr-g-${ans.grade}`}>{GRADE_LABELS[ans.grade]}</span>
-            {answered!.timeout ? (ans.chosen === ans.best ? <>Hết giờ, tự fold. Fold đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất Inaccuracy.</>
+            <GradeBadge grade={ans.grade} />
+            {answered!.timeout ? (ans.chosen === ans.best ? <>Hết giờ, tự fold. Fold đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
               : <>Hết giờ, tự fold; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>)
               : ans.chosen === ans.best ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}.</>
               : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>}

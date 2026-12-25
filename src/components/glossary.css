@@ -8,7 +8,7 @@ dialog.gl::backdrop { background: #0009; }
 .gl section h3 { color: var(--muted); font-weight: 600; }
 .gl dl { margin: 0; }
 .gl dt { font-weight: 600; margin-top: 10px; scroll-margin: 16px; }
-.gl dd { margin: 2px 0 0; color: var(--text); font-size: 14px; }
+.gl dd { margin: 2px 0 0; color: var(--text); font-size: var(--fs-sm); }
 /* Term popover look (the frame's position is in styles.css: the loading shell needs it before this chunk) */
-.term-pop.panel { padding: 12px; font-size: 14px; box-shadow: 0 4px 16px #000a; }
+.term-pop.panel { padding: 12px; font-size: var(--fs-sm); box-shadow: 0 4px 16px #000a; }
 .term-pop p { margin: 6px 0; } .term-pop .row { justify-content: space-between; margin: 4px 0 0; }

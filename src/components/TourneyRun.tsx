@@ -9,6 +9,7 @@
 // committed together when he moves on. One AbortController per play-ahead: abandoning, a new run or leaving the view
 // cancels its worker solve (QA R-1 / F-5); the play-ahead resumes when the view mounts again.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { GradeBadge } from './GradeBadge';
 import { Card } from './Card';
 import { StatsLine } from './DrillStatsLine';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
@@ -406,7 +407,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
       {score && decision && (
         <div className={`dr-feedback dr-g-${score.grade}`}>
           <p role="status">
-            <span className={`dr-grade dr-g-${score.grade}`}>{GRADE_LABELS[score.grade]}</span>{' '}
+            <GradeBadge grade={score.grade} />{' '}
             {score.action === score.best ? <>{decision.action} là lựa chọn tốt nhất với {hand}.</>
               : <>Bạn {decision.action}; tốt nhất là <b>{decision.best}</b> — EV mất {score.lossBb.toFixed(2)}bb{score.lossShare !== null && <> ({decision.lossBuyIns!.toFixed(3)} buy-in)</>}.</>}
           </p>
@@ -470,7 +471,7 @@ function RunSide({ run }: { run: RunState }) {
             {run.decisions.slice(-12).reverse().map((d) => (
               <tr key={d.no}>
                 <td>{d.no}</td><td>{d.pos} {fmtStack(d.stackBb)}bb · {d.title}</td><td>{d.hand}</td><td>{d.action === d.best ? d.action : `${d.action} / ${d.best}`}</td>
-                <td><span className={`dr-grade dr-g-${d.grade}`}>{GRADE_LABELS[d.grade]}</span></td>
+                <td><GradeBadge grade={d.grade} /></td>
                 <td className="numc">{d.ev_loss_bb.toFixed(2)}bb{d.lossBuyIns !== null && d.lossBuyIns > 0 ? <span className="muted"> · {d.lossBuyIns.toFixed(3)} BI</span> : ''}</td>
               </tr>
             ))}
@@ -486,7 +487,7 @@ function RunSide({ run }: { run: RunState }) {
         <summary className="small">Cách chấm điểm và giới hạn mô hình</summary>
         <p className="muted small">
           Mỗi quyết định chấm như drill push/fold: EV mất = EV hành động tốt nhất − EV hành động bạn chọn (bb; ICM: bb theo giá trị chip của bạn, kèm
-          $EV mất tính bằng buy-in). Correct &lt; {GRADE_LIMITS.correct}bb, Inaccuracy &lt; {GRADE_LIMITS.inaccuracy}bb, Mistake &lt; {GRADE_LIMITS.mistake}bb, còn lại Blunder.
+          $EV mất tính bằng buy-in). {GRADE_LABELS.correct} &lt; {GRADE_LIMITS.correct}bb hoặc tay hỗn hợp, {GRADE_LABELS.inaccuracy} &lt; {GRADE_LIMITS.inaccuracy}bb, {GRADE_LABELS.mistake} &lt; {GRADE_LIMITS.mistake}bb, còn lại {GRADE_LABELS.blunder}.
         </p>
         <p className="muted small">
           Đây là mô phỏng xấp xỉ, không phải GTO chính xác: chỉ có shove hoặc fold, kể cả khi stack sâu (đối thủ sâu cũng chỉ shove / fold; tay của bạn ngoài

@@ -1,9 +1,10 @@
 // Session aggregates line and the stats table row of the tournament drill, shared by the session panel and the history
 // table (DrillTab) and the session report (SessionReport, lazy chunk).
 import type { ReactNode } from 'react';
+import { GradeBadge } from './GradeBadge';
 import { fmtSecs } from './display';
 import { Term } from './Term';
-import { DrillStats, GRADES, GRADE_LABELS } from '../lib/drill';
+import { DrillStats, GRADES, GOOD_LABEL } from '../lib/drill';
 
 export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
   const modes = modesText(s);
@@ -17,13 +18,13 @@ export function StatsLine({ s, buyIns }: { s: DrillStats; buyIns?: number }) {
       </p>
       {s.n > 0 && (
         <p className="small dr-good">
-          <Term id="grades">Best/Correct</Term>: <b>{s.goodPct.toFixed(0)}%</b>
-          {s.hardN > 0 && <> · <Term id="hard-hand">Tay khó</Term>: <b>{s.hardGoodPct.toFixed(0)}%</b> Best/Correct ({s.hardN} tay)</>}
+          <Term id="grades">{GOOD_LABEL}</Term>: <b>{s.goodPct.toFixed(0)}%</b>
+          {s.hardN > 0 && <> · <Term id="hard-hand">Tay khó</Term>: <b>{s.hardGoodPct.toFixed(0)}%</b> {GOOD_LABEL} ({s.hardN} tay)</>}
         </p>
       )}
       {modes && <p className="small dr-modes-stats">{modes}</p>}
       <p className="small dr-counts">
-        {GRADES.map((g) => <span key={g} className={`dr-grade dr-g-${g}`}>{GRADE_LABELS[g]} {s.counts[g]}</span>)}
+        {GRADES.map((g) => <GradeBadge key={g} grade={g}>{s.counts[g]}</GradeBadge>)}
       </p>
     </>
   );
@@ -64,7 +65,7 @@ export function GroupTable({ title, rows }: { title: string; rows: readonly { ke
       <div className="scroll-x">
         <table className="icm-table small">
           <thead>
-            <tr><th>Nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy</th><th className="numc">Best/Correct</th><th className="numc">EV mất (bb)</th></tr>
+            <tr><th>Nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy</th><th className="numc">{GOOD_LABEL}</th><th className="numc">EV mất (bb)</th></tr>
           </thead>
           <tbody>
             {rows.map((g) => <StatsRow key={g.key} label={g.label} s={g.stats} good />)}

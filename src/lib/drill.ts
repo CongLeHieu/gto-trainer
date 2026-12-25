@@ -582,9 +582,12 @@ export type DrillGrade = 'best' | 'correct' | 'inaccuracy' | 'mistake' | 'blunde
 export const GRADES: DrillGrade[] = ['best', 'correct', 'inaccuracy', 'mistake', 'blunder'];
 /** Best or Correct: the "good" answers of the Best/Correct % (QA B-6 P-8). */
 export const isGood = (g: DrillGrade): boolean => g === 'best' || g === 'correct';
+/** Shown names (B-75); the glossary gives the English ones players know from other tools. */
 export const GRADE_LABELS: Record<DrillGrade, string> = {
-  best: 'Best', correct: 'Correct', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder',
+  best: 'Chuẩn', correct: 'Ổn', inaccuracy: 'Hơi lệch', mistake: 'Sai', blunder: 'Sai nặng',
 };
+/** The good grades together (isGood), as a name for their %. */
+export const GOOD_LABEL = `${GRADE_LABELS.best}/${GRADE_LABELS.correct}`;
 /** Upper EV-loss limits (bb of the hero's stack) of Correct, Inaccuracy and Mistake; Blunder above. Same at every stage (P-1). */
 export const GRADE_LIMITS = { correct: EV_TIE_BB, inaccuracy: 0.3, mistake: 1 } as const;
 /** A mixed hand: the solver plays the chosen action at least this often. */

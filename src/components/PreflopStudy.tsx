@@ -7,12 +7,13 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { fmtBb, fmtSecs, pct, PF_COLORS } from './display';
+import { ActionLegend, GridHint, HandCell, HandGrid, LegendItem } from './HandGrid';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { handFocus, moduleStore } from './moduleStore';
 import { onStudySpot } from './studyLink';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
-import { PfAction, preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
+import { preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
 import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmFullChain, preflopIcmGame } from '../lib/preflopIcm';
 import {
@@ -63,7 +64,7 @@ const solver = latestSolver<Solved, PreflopSolution>(store, 'preflop', {
 });
 
 /** Hand under the pointer / focus and the clicked hand (grid and detail only). */
-const { setHover, select, useFocused } = handFocus();
+const { setHover, select, useFocused, useSelected } = handFocus();
 
 /** A drill hand opened in Study (B-45b): its spot, model and hand; `opened`: its result takes the focus, unless the spot was edited first. */
 let opened: PreflopChoice | null = null;
@@ -386,9 +387,13 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
             <button key={f} className={filter === f ? 'active' : ''} aria-pressed={filter === f} onClick={() => store.set({ filter: f })}>{l}</button>
           ))}
         </div>
-        <Grid r={r} inFilter={inFilter} moved={cmp?.moved ?? null} />
-        <Legend r={r} moved={!!cmp?.movedCount} />
-        <Detail r={r} chipFreq={cmp?.chipFreq ?? null} />
+        <div className="grid-split">
+          <Grid r={r} title={nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} inFilter={inFilter} moved={cmp?.moved ?? null} />
+          <div className="grid-side">
+            <Legend r={r} moved={!!cmp?.movedCount} />
+            <Detail r={r} chipFreq={cmp?.chipFreq ?? null} />
+          </div>
+        </div>
       </>}
       <p className="small muted pf-footer">
         {res.source === 'grid' ? gridFooterText(res.exploitability, opener, res.iterations, res.converged) : <>
@@ -401,64 +406,43 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
 });
 
 function Legend({ r, moved }: { r: PreflopReport; moved: boolean }) {
-  return (
-    <p className="small pf-legend">
-      {r.actions.map((a, i) => (
-        <span key={a} className="pf-legend-item"><span className="nc-swatch" style={{ background: PF_COLORS[a] }} /> {actionLabel(r.node.kind, a, r.sizes[i])}</span>
-      ))}
-      {r.reach && r.reach.some((x) => x < PREFLOP_REACH_EPS) && (
-        <span className="pf-legend-item" title={`Tay ${r.labels[r.node.hero]} gần như không mang tới tình huống này (đã fold hoặc chọn nhánh khác trước đó)`}>
-          <span className="nc-swatch pf-away-swatch" /> Không đến được
-        </span>
-      )}
-      {moved && <span className="pf-legend-item"><span className="nc-swatch pf-moved-swatch" /> Đổi ≥ 20% so với chipEV</span>}
-      <span className="muted"> · rê chuột / chạm để xem chi tiết</span>
-    </p>
-  );
+  const items: LegendItem[] = r.actions.map((a, i) => ({ label: actionLabel(r.node.kind, a, r.sizes[i]), color: PF_COLORS[a] }));
+  // Fold (the first action when there is one) goes last, as in every other legend.
+  if (r.actions[0] === 'fold') items.push(items.shift()!);
+  if (r.reach?.some((x) => x < PREFLOP_REACH_EPS)) {
+    items.push({ label: 'Không đến được', className: 'pf-away-swatch', title: `Tay ${r.labels[r.node.hero]} gần như không mang tới tình huống này (đã fold hoặc chọn nhánh khác trước đó)` });
+  }
+  if (moved) items.push({ label: 'Đổi ≥ 20% so với chipEV', className: 'pf-moved-swatch' });
+  return <ActionLegend items={items} />;
 }
-
-interface CellData { label: string; bars: { a: PfAction; f: number; p: number }[]; away: boolean; moved: boolean; aria: string }
 
 /** The hero (almost) never brings this class to the node (batch 2 nodes): its row is a best response, shown dimmed. */
 const unreached = (r: PreflopReport, h: number) => r.reach !== null && r.reach[h] < PREFLOP_REACH_EPS;
 
-function Grid({ r, inFilter, moved }: { r: PreflopReport; inFilter: boolean[]; moved: boolean[] | null }) {
-  const shown = useFocused();
-  const cells = useMemo(() => HAND_CLASSES.map(({ index: h, label }): CellData => {
+function Grid({ r, title, inFilter, moved }: { r: PreflopReport; title: string; inFilter: boolean[]; moved: boolean[] | null }) {
+  const cells = useMemo(() => HAND_CLASSES.map(({ index: h, label }): HandCell => {
     // Whole percentages summing to 100 per row (QA P3-1b P-7); "<1%" for an action taken less than that.
     const pcts = pctRow(r.actions.map((_, i) => r.freq[i][h]));
     const bars = r.actions.map((a, i) => ({ a, f: r.freq[i][h], p: pcts[i] })).filter((b) => b.f > 0);
     const away = unreached(r, h);
     const mv = !away && !!moved?.[h];
     return {
-      label, bars: away ? [] : bars, away, moved: mv,
+      className: 'pf-cell' + (away ? ' pf-away' : '') + (mv ? ' pf-moved' : ''),
       aria: `${label}: ${bars.map((b) => `${actionLabel(r.node.kind, b.a)} ${b.p > 0 ? b.p : '<1'}%`).join(', ')}${away ? ' (không đến được tình huống này)' : ''}${mv ? ' (đổi so với chipEV)' : ''}`,
+      content: <>
+        <span className="pf-bars" aria-hidden="true">
+          {!away && bars.map((b) => <span key={b.a} style={{ width: `${b.f * 100}%`, background: PF_COLORS[b.a] }} />)}
+        </span>
+        <span className={'pf-hand' + (away ? '' : ' on-fill-label')}>{label}</span>
+      </>,
     };
   }), [r, moved]);
-  return (
-    <div className="grid pf-grid" onMouseLeave={() => setHover(-1)}>
-      {cells.map((c, h) => <Cell key={h} h={h} c={c} dim={!inFilter[h]} hl={shown === h} />)}
-    </div>
-  );
+  return <HandGrid label={title} cells={cells} inFilter={inFilter} className="pf-grid" hl={useFocused()} selected={useSelected()} onHover={setHover} onSelect={select} />;
 }
-
-const Cell = memo(function Cell({ h, c, dim, hl }: { h: number; c: CellData; dim: boolean; hl: boolean }) {
-  return (
-    <button
-      type="button" className={'cell pf-cell' + (c.away ? ' pf-away' : '') + (c.moved ? ' pf-moved' : '') + (dim ? ' st-dim' : '') + (hl ? ' hl' : '')} aria-label={c.aria} title={c.aria}
-      onMouseEnter={() => setHover(h)} onFocus={() => setHover(h)} onBlur={() => setHover(-1)} onClick={() => select(h)}
-    >
-      <span className="pf-bars" aria-hidden="true">
-        {c.bars.map((b) => <span key={b.a} style={{ width: `${b.f * 100}%`, background: PF_COLORS[b.a] }} />)}
-      </span>
-      <span className="pf-hand">{c.label}</span>
-    </button>
-  );
-});
 
 function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[][] | null }) {
   const h = useFocused();
-  if (h < 0) return <p className="small muted pf-detail">Rê chuột hoặc chạm vào một ô để xem tần suất và EV của từng hành động.</p>;
+  if (h < 0) return <p className="small pf-detail"><GridHint /></p>;
   const hand = HAND_CLASSES[h];
   const eq = r.equityVsOpener?.[h];
   const away = unreached(r, h);

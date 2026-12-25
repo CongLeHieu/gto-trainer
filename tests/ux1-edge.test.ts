@@ -150,10 +150,13 @@ describe('B-54 / B-55 edge: contrast of the tokens as defined in src/styles.css'
 
 // ---------------------------------------------------------------- CSS guards (B-43 merge rules, B-53 media)
 describe('UX-1 edge: CSS guards', () => {
-  it('rules on the shared .cell class are exactly the pre-UX-1 base rules plus the two allowed additions', () => {
+  it('rules on the shared .cell class are the base rules plus the shared grid modes (B-73: one HandGrid)', () => {
     const sels = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(^|\})\s*([^{}@]+)\{/g)].map((m) => m[2].trim()).flatMap((s) => s.split(',').map((x) => x.trim()))
       .filter((s) => /(^|[\s>+~(])\.cell\b/.test(s));
-    expect(new Set(sels)).toEqual(new Set(['.cell', '.cell.paintable', '.cell .fill', '.cell span', '.cell.hl', '.cell:focus-visible', '.cell .cell-label']));
+    expect(new Set(sels)).toEqual(new Set([
+      '.cell', '.grid.paintable .cell', '.grid-act .cell', '.cell .fill', '.grid-act .cell .fill', '.cell span', '.cell.hl', '.cell:focus-visible',
+      '.cell .on-fill-label', '.cell.st-dim', '.cell.st-dim.hl', '.cell.picked:not(.hl)',
+    ]));
   });
   it('no rule mentions the Preflop grid classes (.pf-cell, .pf-hand, .pf-bars) in src/styles.css', () => {
     expect(css).not.toMatch(/\.pf-(cell|hand|bars)\b/);

@@ -6,8 +6,14 @@ export const TEXT_ENTRY = 'textarea,select,[contenteditable]:not([contenteditabl
 /** Focused controls (checkbox, button, link…) and disclosures keep native Space/Enter activation; letter shortcuts still work there. */
 export const CONTROL = 'input,button,a,[role=button],summary';
 
-/** The key event target is a control or disclosure with its own Space / Enter (no scroll block, no shortcut). */
-export const isNative = (target: EventTarget | null): boolean => !!(target as Element | null)?.closest?.(CONTROL);
+/**
+ * The key event target is a control or disclosure with its own Space / Enter (no scroll block, no shortcut). Not a cell
+ * of a read-only hand grid (HandGrid): it has nothing to activate, so Space there still deals the next hand.
+ */
+export const isNative = (target: EventTarget | null): boolean => {
+  const control = (target as Element | null)?.closest?.(CONTROL);
+  return !!control && !control.closest('[role=grid][aria-readonly=true]');
+};
 
 /** A trainer may move focus (new hand, answer) unless the user is typing in a field or inside a modal dialog. */
 export const mayTakeFocus = (active: Element | null): boolean => !active?.closest(`${TEXT_ENTRY},[aria-modal="true"]`);

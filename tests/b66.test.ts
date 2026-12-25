@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GLOSSARY, GLOSSARY_GROUPS, glossaryEntry, searchGlossary } from '../src/lib/glossary';
 import { BEGINNER_KEY, BeginnerPrefs, defaultOn, INTRO_TABS, MAX_PREFS_BYTES, mergePrefs, readPrefs, serializePrefs } from '../src/lib/beginner';
 import { accountPrefs, accountSync } from '../src/lib/beginnerAccount';
-import { GRADE_LIMITS, MIXED_FREQ, OPEN_SHOVE_MAX_BB } from '../src/lib/drill';
+import { GRADE_LABELS, GRADES, GRADE_LIMITS, MIXED_FREQ, OPEN_SHOVE_MAX_BB } from '../src/lib/drill';
 
 const ROOT = join(__dirname, '..');
 const sentences = (s: string) => s.split(/[.!?](?:\s|$)/).filter((x) => x.trim()).length;
@@ -36,6 +36,7 @@ describe('B-66 glossary', () => {
     expect(d).toContain(`dưới ${GRADE_LIMITS.correct}bb`);
     expect(d).toContain(`dưới ${GRADE_LIMITS.inaccuracy}bb`);
     expect(d).toContain(`dưới ${GRADE_LIMITS.mistake}bb`);
+    for (const g of GRADES) expect(d).toContain(GRADE_LABELS[g]);
     for (const g of ['Best', 'Correct', 'Inaccuracy', 'Mistake', 'Blunder']) expect(d).toContain(g);
   });
 

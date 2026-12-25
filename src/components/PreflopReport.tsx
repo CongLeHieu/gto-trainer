@@ -1,9 +1,10 @@
 // Session report of the preflop drill (B-45b): totals, breakdowns and the worst mistakes of one session, with "Drill lại"
 // of those spots. Lazy chunk, loaded when a report is opened.
 import { useEffect, useMemo, useRef } from 'react';
+import { GradeBadge } from './GradeBadge';
 import { dateText, fmtBb } from './display';
 import { GroupTable, StatsLine } from './DrillStatsLine';
-import { GRADE_LABELS } from '../lib/drill';
+import { GOOD_LABEL } from '../lib/drill';
 import { PfdDecision, pfdReplay, PfdReplay, pfdReport, PFD_HISTORY_MAX } from '../lib/drillPreflopHistory';
 import { EV_TIE_BB } from '../lib/study';
 import type { TournamentSettings } from '../lib/tournament';
@@ -31,7 +32,7 @@ export default function PreflopReport({ records, partial, settings, onReplay, on
       <h3 ref={head} tabIndex={-1}>Báo cáo phiên — {rep.start ? dateText(rep.start) : '—'} · {rep.n} quyết định · {rep.minutes || '< 1'} phút</h3>
       {partial && <p className="muted small">Lịch sử chỉ gồm {PFD_HISTORY_MAX} quyết định gần nhất: báo cáo có thể thiếu các tay đầu phiên.</p>}
       <StatsLine s={rep.stats} />
-      {rs && <p className="small">Drill lại (không tính vào các số trên): {rs.n} quyết định · Best/Correct {rs.goodPct.toFixed(0)}% · EV mất {rs.lossBb.toFixed(2)}bb</p>}
+      {rs && <p className="small">Drill lại (không tính vào các số trên): {rs.n} quyết định · {GOOD_LABEL} {rs.goodPct.toFixed(0)}% · EV mất {rs.lossBb.toFixed(2)}bb</p>}
       <GroupTable title="Theo loại tình huống" rows={rep.byKind} />
       <GroupTable title="Theo vị trí" rows={rep.byPosition} />
       <GroupTable title="Theo stack" rows={rep.byStack} />
@@ -48,7 +49,7 @@ export default function PreflopReport({ records, partial, settings, onReplay, on
                     <td>{i + 1}</td><td><b>{r.hand}</b></td>
                     <td>{r.spot.title}<span className="muted"> · {fmtBb(r.stack_bb)}bb · {r.model === 'icm' ? 'ICM' : 'chipEV'}</span></td>
                     <td>{r.spot.timeout ? 'hết giờ: ' : ''}{r.spot.act} → {r.spot.bestAct}</td>
-                    <td><span className={`dr-grade dr-g-${r.grade}`}>{GRADE_LABELS[r.grade]}</span></td>
+                    <td><GradeBadge grade={r.grade} /></td>
                     <td className="numc">{r.ev_loss_bb.toFixed(2)}bb</td>
                   </tr>
                 ))}
