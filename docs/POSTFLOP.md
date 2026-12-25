@@ -29,6 +29,7 @@ Owner: developer.
   Inherits the preflop model's limits: chipEV, only the BB flats, only the SB limps, one responder.
 - **`oopRaised`** (input format 5): with `donk` = false OOP may still open the first street when it raised last before it (SB
   open, 3-bet out of position); before, only `donk` = true allowed that, on every street, and SB vs BB trees passed the cap.
+- **`lastAllin`** (input format 6, per street): the last raise allowed by `maxRaises` can still be answered with an all-in. Off by default, so the lab's trees are unchanged.
 - **Sizes** with the lab's flop sizes on a rainbow board: BTN vs BB 30 bb 52M entries (26 s), SB vs BB 60 bb 135M (about 540 MB),
   3-bet pots 22-37M, 4-bet pots 6M.
 
@@ -56,7 +57,7 @@ Owner: developer.
   folds are evaluated together in SIMD lanes, over a sweep order precomputed per river (`Game::merge`); -35 % on the flop,
   -50 % on wide turns. Exploitability is checked in f32 (`best`), within 1e-3 % of the f64 walk.
 - **Storage**: turn / river keep f32 (cap 16M entries, 128 MiB). The flop keeps i16 with one f32 scale per node (cap 240M
-  entries, 832 MiB; 1.5M nodes). Strategy sums are rounded with a seeded random offset: rounding to nearest froze small
+  entries, 960 MiB; 1.5M nodes). Strategy sums are rounded with a seeded random offset: rounding to nearest froze small
   entries, and deep flop solves got worse with more iterations (QA P4-2 R-1, `deep_flop_keeps_converging`). A failed
   allocation is reported (`GameError::Memory`); a phone browser may kill the page first at large sizes (not tested).
 - **Export**: `pf_export` is the summary and hands; nodes come with their strategies one street at a time

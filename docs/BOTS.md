@@ -54,8 +54,7 @@ table; the poker-critic checks that the two agree.
   The player takes either seat; in the BB, only deals the bot opens are kept. No stack of 60bb: its small 4-bet pots are the thin
   lines to stay off.
 - **Flop solved ahead** (`flopSet.ts`, `npm run build:flops`): 30 flops per called pot, 20 after a limp (`public/flops/<id>/`), a
-  systematic sample of the 1,755 flop classes by texture, each equally likely, suits renamed at random in play. One bet size (50 % pot,
-  33 % in 3-bet pots), one raise, solved to 0.3 % pot. A file holds the flop street's strategies and the EV each action loses.
+  systematic sample of the 1,755 flop classes by texture, each equally likely, suits renamed at random in play. Bet sizes and all-ins: see the last section. Solved to 0.3 % pot. A file holds the flop street's strategies and the EV each action loses.
   Rebuild when the preflop grid, the spots, the flop tree or the solver change (`tests/play-flops.test.ts` compares the ranges).
 - **Turn and river solved live** (`playHand.ts`, `liveConfig`): both ranges at the end of a street start the next street's solve,
   with more sizes. The solves assume the player plays the solver's range; the bot never reads the player's cards. The player's real hand
@@ -151,11 +150,14 @@ table; the poker-critic checks that the two agree.
 Tests to plan for: the skewed strategy still sums to 1 and stays within its limits; skew 0 equals the GTO bot; the best
 response never earns less than the GTO strategy against the same bot; hands can be replayed from a seed.
 
-## Donk bets as built
+## Donk bets, two c-bet sizes and all-ins as built
 - **Rule.** The player out of position chooses on every street, also when the other one bet or raised last before it. Until now that check was made for the player.
-- **Flop** (`flopConfig`): one donk size, `DONK_BET` = 33 % pot. Measured on 7-6-5 and A-Q-3 at 20 and 40bb (`qa/scripts/donk-flop.mts`): OOP's EV is the same with 33 % and 50 % (within the
-  0.3 % pot of the solves), 33 % is used at least as much. On 7-6-5 rainbow the BB leads 38 % at 20bb and 3 % at 40bb, on A-Q-3 about 1 %. Each solve takes about 1.6 times as long.
-- **Turn and river** (`liveConfig`): the same sizes as any other bet.
-- **Limit.** Inside the flop solve and the turn solve, OOP cannot lead into the aggressor on the *later* streets (`donk` = false; the tree would pass the size cap at 40bb). So the EVs of a
+- **Flop** (`flopConfig`): the last raiser before the flop bets 33 % or 75 % pot in raised and raised-limp pots, 33 % in 3-bet pots; the other player (a donk bet, or a bet after a check)
+  `DONK_BET` = 33 %; both 50 % in a limped pot, where a second size would pass the tree cap. One raise.
+- **All-in.** The last raise allowed on the flop, turn and river can still be answered with an all-in (`StreetSizes.lastAllin`). With at most 2.5 pots behind (`MAX_JAM`) both players can also jam as a bet
+  or over a bet; deeper jams are almost never played, so the answers to them would be poor.
+- **Checked** (`qa/scripts/donk-flop.mts`): a 33 % and a 50 % donk bet are worth the same to OOP (within the 0.3 % pot of the solves). On 7h6d3h at 40bb the BB leads 11 %, on A-Q-3 rainbow under 1 %.
+- **Turn and river** (`liveConfig`): donk bets use the same sizes as any other bet.
+- **Limit.** Inside the flop solve and the turn solve, OOP cannot lead into the aggressor on the *later* streets (`donk` = false; the tree would pass the size cap). So the EVs of a
   flop or turn decision miss what a later donk bet adds. The street itself is solved again with it when it comes.
 - **Flawed bots** get no extra bluffs on a donk bet (`skewLead`): their flaw is betting weak hands with the lead or after a check, and leading them all would leave no weak hand to check.
