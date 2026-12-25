@@ -437,6 +437,7 @@ async function main() {
       const dlg = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
       const fld = (l) => dlg.locator('label.field', { hasText: l }).locator('input, select, textarea').first();
       await dlg.getByRole('button', { name: /^Mặc định/ }).click();
+      await fld('Loại giải').selectOption('pko'); // the defaults are a freezeout (UX-3b); this table has bounties
       await fld('Giai đoạn').selectOption('finalTable');
       await fld('Stack từng ghế').fill('45, 12, 28, 8, 60, 19, 33, 15');
       await fld('Bounty từng ghế').fill('3, 1, 2, 1, 5, 1.5, 2, 1');
