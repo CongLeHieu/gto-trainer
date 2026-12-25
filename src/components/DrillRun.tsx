@@ -67,6 +67,8 @@ const runLevel = (a: Active | null): DrillLevel | null => (a?.drill ? null : lev
 
 /** Spots generated before giving up when no candidate node has a real decision. */
 const ATTEMPTS = 4;
+/** The same for a leak drill (T-8): about half of the satellite bubble's opens are any-two shoves, and the player cannot change its config. */
+const BAND_ATTEMPTS = 12;
 const CANCELLED = 'Đã huỷ. Bấm Thử lại để giải tình huống khác.';
 const NO_SPOT = 'Không tìm được tình huống có quyết định thật (mọi node đều hiếm hoặc bắt buộc call). Thử đổi stack hoặc loại tình huống.';
 const NO_TABLE_SPOT = 'Mọi tình huống của bàn này đều là hiếm / bắt buộc call / không có quyết định (ví dụ shove mọi bài). Thử bật Xoay button hoặc đổi loại tình huống.';
@@ -200,7 +202,8 @@ const solved = (spot: DrillSpot, r: DrillSolution[number], replay?: ReplayItem):
  */
 async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Promise<Solved[]> {
   if (a.config.source === 'table') return prepareTable(a, g, signal, job);
-  for (let i = 0; i < ATTEMPTS; i++) {
+  const attempts = a.config.effBb ? BAND_ATTEMPTS : ATTEMPTS;
+  for (let i = 0; i < attempts; i++) {
     if (g !== gen || signal.aborted) throw abortError();
     const level = runLevel(a);
     const base = level === null ? a.config : levelSpotConfig(a.config, level, a.settings);
@@ -225,7 +228,7 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     const rs = (await solve<DrillSolution>(job, {
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), urgent: waiting,
       ...(spot.sat !== undefined || cfg.stacks === 'field' ? { skipDegenerate: true } : {}),
-    }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r, i < ATTEMPTS / 2 ? CLEAR_VARIETY : 1));
+    }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r, i < attempts / 2 ? CLEAR_VARIETY : 1));
     if (g === gen) {
       yieldSum += rs.length;
       yieldN++;
@@ -525,7 +528,11 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
   if (!uid) {
     appendLocal(record);
     // The session is still being restored: the decision moves to the account once it is known (B-66c).
-    onRestored(async (id) => { if (id && await saveToAccount(id, record)) removeLocal(record); });
+    onRestored(async (id) => {
+      if (!id || !await saveToAccount(id, record)) return;
+      removeLocal(record);
+      logDecision({ src: 'pushfold', uid: id, rec: record }); // the account's plan may have loaded before the save
+    });
     return;
   }
   void saveToAccount(uid, record).then((ok) => { if (ok) store.set({ saveErr: '' }); });

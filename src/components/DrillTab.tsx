@@ -129,7 +129,11 @@ export function startOwn(settings: TournamentSettings) {
   const { active, draft } = store.get();
   if (active && !active.drill) return;
   const config = draft ?? defaultDrillConfig(settings);
-  if (config.source === 'table' || levelConfigErrors(config, levelStore.get().state.level, settings).length) return;
+  if (config.source === 'table' || levelConfigErrors(config, levelStore.get().state.level, settings).length) {
+    // The hands of a leak drill left running would not count for the free step.
+    if (isPlanTag(active?.drill?.id)) withRun((m) => m.quit());
+    return;
+  }
   store.set({ draft: config });
   claimSession();
   startRun({ config, settings });
@@ -202,10 +206,13 @@ const ended = new Map<string, DrillRecord[]>();
  */
 export const levelStore = moduleStore({ key: null as string | null, state: defaultLevelState(), banner: null as LevelChange });
 
-function loadLevel(uid: string | undefined) {
-  const key = levelKey(uid);
-  if (levelStore.get().key === key) return;
+/** Loads the level of user `uid`, unless it is the loaded one; the daily plan calls it before it starts a drill (T-8). */
+export function loadLevel(uid: string | undefined) {
+  const key = levelKey(uid), old = levelStore.get().key;
+  if (old === key) return;
   writes.flush(); // the old key's pending write first
+  // A plan drill is the old user's: the new one's hands would be tagged with it and not count for the level.
+  if (old !== null && isPlanTag(store.get().active?.drill?.id)) withRun((m) => m.quit());
   levelStore.set({ key, state: parseLevelState(browserStore.getItem(key)), banner: null });
 }
 

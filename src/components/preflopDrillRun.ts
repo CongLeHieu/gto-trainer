@@ -152,7 +152,11 @@ function save(record: PfdDecision, uid: string) {
     historyStore.set({ rows });
     writes.set(LOCAL_KEY, () => JSON.stringify(historyStore.get().rows));
     // The session is still being restored: the decision moves to the account once it is known (B-66c).
-    onRestored(async (id) => { if (id && await saveToAccount(record, id)) removeLocal(record); });
+    onRestored(async (id) => {
+      if (!id || !await saveToAccount(record, id)) return;
+      removeLocal(record);
+      logDecision({ src: 'preflop', uid: id, rec: record }); // the account's plan may have loaded before the save
+    });
     return;
   }
   void saveToAccount(record, uid).then((ok) => { if (ok) store.set({ saveErr: '' }); });

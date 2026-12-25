@@ -105,9 +105,9 @@ const readyOn = (s: TournamentSettings) => (c: ReviewCard) => (c.row.src === 'pu
 function planCase(id: string, s: TournamentSettings, h: readonly TrainRow[], none = false) {
   let calls = 0, yes = 0, p: DailyPlan | null = null;
   const can = readyOn(s), f = (c: ReviewCard) => { calls++; const o = can(c) && !none; if (o) yes++; return o; };
-  one(`plan.build.${id}.cold`, () => { p = buildPlan(recent, h, DAY, f); });
+  one(`plan.build.${id}.cold`, () => { p = buildPlan(recent, h, DAY, { card: f }); });
   const c1 = calls, y1 = yes;
-  ms(`plan.build.${id}`, () => buildPlan(recent, h, DAY, f), 7, `${c1} ready() calls, ${y1} true, due ${dueCards(reviewCards(h).cards, DAY).length}`);
+  ms(`plan.build.${id}`, () => buildPlan(recent, h, DAY, { card: f }), 7, `${c1} ready() calls, ${y1} true, due ${dueCards(reviewCards(h).cards, DAY).length}`);
   console.log(id, 'ready calls', c1, 'true', y1, 'steps', p!.steps.length);
 }
 ms('plan.build.noReady', () => buildPlan(recent, history, DAY));
@@ -131,17 +131,17 @@ for (const src of ['pushfold', 'preflop'] as const) { const xs = due.filter((c) 
 
 // One answered hand: the decisionLog subscriber of planRun.ts.
 const rec = { ...pre[N - 1], session_id: uuid(9e5), created_at: new Date().toISOString() };
+/** Never over: a finished step is no longer counted (planRun.ts updateBar), so it would time nothing. */
+const endless = { ...step, hands: 1e6 };
 const answer = () => logDecision({ src: 'preflop', uid: 'u', rec: { ...rec, spot: { ...rec.spot, ms: decisionLog.get().rows.length } } });
 ms('plan.answer.idle', answer, 40, 'plan chunk loaded, no step');
-await startStep(settings, step, dayOf(new Date()));
+await startStep(settings, endless);
 console.log('bar', planBar.get().step);
 one('plan.answer.step.first', answer);
 ms('plan.answer.step', answer, 40, 'step running');
-for (let i = 0; i < 40; i++) answer();
-console.log('bar after the step is over (still updated)', planBar.get().step);
 closeBar();
 for (let i = 0; i < 1000; i++) answer();
-await startStep(settings, step, dayOf(new Date()));
+await startStep(settings, endless);
 ms('plan.answer.step.after1000', answer, 40, '1,000+ answers in this page load');
 closeBar();
 flush(new URL('./results/trainingPlan.json', import.meta.url).pathname);

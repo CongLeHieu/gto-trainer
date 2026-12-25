@@ -258,6 +258,8 @@ describe('daily plan', () => {
     const rows = [pf(0, { drill: planTag(group) }), pf(1, { drill: planTag(group) }), pf(1), pf(1), pf(1, { drill: planTag(group), replay: true }), pre(1)];
     expect(stepDone(focus, rows, D0 + 1)).toBe(1);
     expect(stepDone(free, rows, D0 + 1)).toBe(2);
+    // A step begun before midnight goes on after it.
+    expect(stepDone(free, [pf(1), pf(2)], D0 + 1)).toBe(2);
     expect(stepDone(focus, many(40, () => pf(1, { drill: planTag(group) })), D0 + 1)).toBe(FOCUS_HANDS);
   });
 

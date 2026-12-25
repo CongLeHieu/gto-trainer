@@ -154,7 +154,7 @@ decisionLog.subscribe(() => {
   const { skipped } = decisionLog.get();
   const uid = planStore.get().uid;
   if (skipped.length > skipsSeen && uid !== null) {
-    const day = dayOf(new Date());
+    const day = playing?.day ?? dayOf(new Date());
     const map = readSkips(uid, day);
     for (const c of skipped.slice(skipsSeen)) map[c] = day;
     browserStore.setItem(skipKey(uid), JSON.stringify(map));
@@ -199,6 +199,7 @@ async function startFocus(settings: TournamentSettings, group: string): Promise<
   if (f.src === 'pushfold') {
     const m = await pushfoldDrill();
     if (gone(uid)) return true;
+    m.loadLevel(uid);
     setView('pushfold');
     m.startCustom({ ...drill, config: f.config, settings });
   } else {
@@ -226,6 +227,7 @@ async function startReview(settings: TournamentSettings, src: TrainSrc, keys: re
     if (!items.length) return !todo.length;
     const m = await pushfoldDrill();
     if (gone(uid)) return true;
+    m.loadLevel(uid);
     setView('pushfold');
     m.startReview(replayGroups(items), settings);
   } else {
@@ -242,14 +244,16 @@ async function startReview(settings: TournamentSettings, src: TrainSrc, keys: re
 
 /** Starts (or goes on with) a step in its drill view; false when nothing of it can be played on these settings. */
 export async function startStep(settings: TournamentSettings, step: PlanStep): Promise<boolean> {
-  const day = dayOf(new Date()), uid = planStore.get().uid ?? '';
+  // The plan's day: a step played past midnight still counts for the plan it belongs to.
+  const { plan } = planStore.get();
+  const day = plan?.day ?? dayOf(new Date()), uid = planStore.get().uid ?? '';
   playing = { step, day, uid };
   updateBar();
   let ok = false;
   try {
     if (step.type === 'focus') ok = await startFocus(settings, step.group);
     else if (step.type === 'review') {
-      const seen = new Set(trainRows().history.filter((r) => r.replay && dayOf(r.at) === day).map((r) => r.card));
+      const seen = new Set(trainRows().history.filter((r) => r.replay && dayOf(r.at) >= day).map((r) => r.card));
       const skipped = skippedToday(uid, day);
       ok = await startReview(settings, step.src, step.cards.filter((c) => !seen.has(c) && !skipped.has(c)));
     } else {
@@ -257,6 +261,7 @@ export async function startStep(settings: TournamentSettings, step: PlanStep): P
       if (step.src === 'pushfold') {
         const m = await pushfoldDrill();
         if (gone(uid)) return true;
+        m.loadLevel(uid);
         setView('pushfold');
         m.startOwn(settings);
       } else {
@@ -277,7 +282,7 @@ export async function startStep(settings: TournamentSettings, step: PlanStep): P
 /** "Luyện" in the leak list: the plan's own step when it has one to finish, else the drill without a count. */
 export async function startLeak(settings: TournamentSettings, group: string): Promise<boolean> {
   const { plan, uid } = planStore.get();
-  const day = dayOf(new Date());
+  const day = plan?.day ?? dayOf(new Date());
   const step = plan?.steps.find((s) => s.type === 'focus' && s.group === group);
   if (step && doneOf(step, trainRows().history, day) < stepHands(step)) return startStep(settings, step);
   const ok = await startFocus(settings, group);

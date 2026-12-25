@@ -87,9 +87,9 @@ export function readPlan(raw: string | null, day: number): DailyPlan | null {
   return ok ? (x as unknown as DailyPlan) : null;
 }
 
-/** Hands done of a step on `day`. `skipped`: cards with nothing left to decide on the current settings. */
+/** Hands done of a step since `day`, the plan's (a step begun before midnight goes on after it). `skipped`: cards with nothing left to decide on the current settings. */
 export function stepDone(s: PlanStep, rows: readonly TrainRow[], day: number, skipped: ReadonlySet<string> = new Set()): number {
-  const today = rows.filter((r) => dayOf(r.at) === day);
+  const today = rows.filter((r) => dayOf(r.at) >= day);
   if (s.type === 'review') {
     const seen = new Set(today.filter((r) => r.replay).map((r) => r.card));
     return s.cards.filter((c) => seen.has(c) || skipped.has(c)).length;
