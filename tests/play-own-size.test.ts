@@ -5,7 +5,7 @@ import { shortAsk, shortFold, startMini, miniHand } from '../src/lib/play/miniTo
 import { Choice, playHand, PlayView } from '../src/lib/play/playHand';
 import { handText, noGradeText } from '../src/lib/play/review';
 import { closestSize, facingMore, ownSize } from '../src/lib/play/sizes';
-import { PLAY_SPOTS } from '../src/lib/play/spots';
+import { liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
 import { rng } from '../src/lib/cards';
 import { nodeDeps } from './playHelpers';
 
@@ -37,6 +37,13 @@ describe('own size', () => {
     expect(calls[99]).toBe(1);
     expect(calls[60]).toBe(0);
     for (let h = 0; h < nh; h++) expect(s[h] + s[nh + h]).toBeCloseTo(1, 9);
+  });
+
+  it('a second own size on the turn or river keeps the first one in the solve', () => {
+    const two = { player: 0 as const, share: 0.1, raises: 0 };
+    const c = liveConfig({ board: parseCards('2c7d9hKs3d'), pot: 10, stack: 60, ranges: [new Float64Array(1326), new Float64Array(1326)], own: [{ ...two, kind: 'bet' }, { ...two, kind: 'raise', share: 0.3, raises: 2 }] });
+    expect(c.betSizes[0]).toContain(0.1);
+    expect(c.raiseSizes[0]).toContain(0.3);
   });
 
   /** Bets or raises by `f` of its range wherever the table lets him, on the streets given. */

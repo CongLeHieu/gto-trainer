@@ -235,8 +235,8 @@ type Phase = {
   known: [boolean[], boolean[]];
   loss: Losses;
   exploit: Losses;
-  /** Turn and river: the street solved again with a size of the player's own. */
-  again?: (own: OwnSize) => Promise<Pick<Phase, 'sol' | 'loss' | 'exploit'>>;
+  /** Turn and river: the street solved again with the player's own sizes. */
+  again?: (own: OwnSize[]) => Promise<Pick<Phase, 'sol' | 'loss' | 'exploit'>>;
 };
 
 /** Plays one hand to the end. `heroOpens`: the player sits in the opener's seat, else in the BB. Same seed and choices, same cards. */
@@ -439,7 +439,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const { sol, reach, played } = phase;
     const range = (p: 0 | 1) => liveRange(sol, p, reach[p], board, v[seat(p)].cards, flawed && p === botSeat ? played : undefined);
     const base = { board, pot: v.pot, stack: Math.min(v.stack.hero, v.stack.bot), ranges: [range(0), range(1)] as [Float64Array, Float64Array] };
-    const solve = async (own?: OwnSize) => {
+    const solve = async (own: OwnSize[] = []) => {
       const next = await deps.solve(liveConfig({ ...base, own }), LIVE_LIMITS[STREETS[s + 1] as 'turn' | 'river']);
       const losses = (s?: typeof skew): Losses => async (node, villain) => {
         const n = next.sol.nodes[node] as PostflopNode & { type: 'decision' };
@@ -479,6 +479,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     let over: { share: number; solved: number } | undefined;
     /** The player's own size, once the street is solved again with it. */
     let own: number | null = null;
+    /** All of his own sizes on this street: a later solve must keep the earlier ones, or its tree lacks the line so far. */
+    const owns: OwnSize[] = [];
     let last: 0 | 1 | null = null;
     for (let id = 0; ;) {
       const { sol } = ph;
@@ -495,6 +497,12 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
         const x = round1(off && n.x[1 - p] > 0 ? (to * facing) / n.x[1 - p] : to); // off the solved line a raise keeps its share of the bet
         return kind === 'allin' || (off && x > ALLIN_FROM * behind) ? behind : x;
       });
+      if (own !== null) {
+        // the solver lifts a minimum raise by the rounding of the bet it answers: the solved size is still the one he typed
+        const typed: number = own, gap = (a: number): number => (['bet', 'raise'].includes(n.actions[a].kind) ? Math.abs(tos[a] - typed) : Infinity);
+        const near = tos.reduce((b, _, a) => (gap(a) < gap(b) ? a : b), 0);
+        if (gap(near) < 0.151) tos[near] = typed;
+      }
       const strategy = over ? facingMore(n.strategy, ph.reach[p], sol.hands[p].map((x) => x.equity), n.actions.findIndex((a) => a.kind === 'fold'), n.actions.findIndex((a) => a.kind === 'call'), over) : n.strategy;
       const kinds = n.actions.map((a, i) => (a.kind === 'raise' && tos[i] === behind ? 'allin' : a.kind));
       const all = kinds.map((kind, i): PlayOption => ({ label: postflopLabel(kind, kind === 'call' ? facing - mine : tos[i]), kind, adds: Math.max(0, tos[i] - mine) }));
@@ -551,7 +559,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           }
           if (to !== null && own === null && ph.again && !off && to < behind) {
             // turn and river: the street is solved again with this size, so the bot answers it and it is graded like the others
-            const next = await ph.again({ player: p, kind: size!.kind, share: shareAt(n.x, p, startPot, to), raises: line.filter((x) => x.kind === 'bet' || x.kind === 'raise' || x.kind === 'allin').length });
+            owns.push({ player: p, kind: size!.kind, share: shareAt(n.x, p, startPot, to), raises: line.filter((x) => x.kind === 'bet' || x.kind === 'raise' || x.kind === 'allin').length });
+            const next = await ph.again(owns);
             const at = follow(next.sol, line);
             if (at !== null) { Object.assign(ph, next); id = at; own = to; continue; }
           }
@@ -559,7 +568,9 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           const no: NoGrade | undefined = to !== null || off ? 'size' : undefined;
           if (to !== null) {
             // the flop is solved ahead: the bot answers as to one of the solved sizes around this one
-            const near = closestSize(n, startPot, shareAt(n.x, p, startPot, to), rand)!;
+            // off the solved line the share comes from the real bets, not from those of the solved node
+            const bets: [number, number] = p === 0 ? [mine, facing] : [facing, mine];
+            const near = closestSize(n, startPot, shareAt(off ? bets : n.x, p, startPot, to), rand)!;
             i = near.action;
             noFold = near.passive;
             over = near.over;

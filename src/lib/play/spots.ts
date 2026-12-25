@@ -114,18 +114,17 @@ export interface OwnSize { player: 0 | 1; kind: 'bet' | 'raise'; share: number; 
  * river is solved again with all of its own. OOP may always open the street (a donk bet when IP bet or raised last before it);
  * inside the turn solve it cannot lead into the turn's aggressor on the river (`donk`), only in the river's own solve.
  */
-export function liveConfig(o: { board: number[]; pot: number; stack: number; ranges: [Float64Array, Float64Array]; own?: OwnSize }): PostflopConfig {
-  const turn = o.board.length === 4, own = o.own;
-  const withOwn = (s: StreetSizes): StreetSizes => {
-    if (!own) return s;
-    const add = (sizes: [number[], number[]]) => sizes.map((x, p) => (p === own.player ? [...x, own.share].sort((a, b) => a - b) : x)) as [number[], number[]];
-    return own.kind === 'bet' ? { ...s, betSizes: add(s.betSizes) } : { ...s, raiseSizes: add(s.raiseSizes), maxRaises: Math.max(s.maxRaises, own.raises) };
-  };
+export function liveConfig(o: { board: number[]; pot: number; stack: number; ranges: [Float64Array, Float64Array]; own?: OwnSize[] }): PostflopConfig {
+  const turn = o.board.length === 4, own = o.own ?? [];
+  const withOwn = (sizes: StreetSizes): StreetSizes => own.reduce((s, x) => {
+    const add = (sizes: [number[], number[]]) => sizes.map((y, p) => (p === x.player ? [...y, x.share].sort((a, b) => a - b) : y)) as [number[], number[]];
+    return x.kind === 'bet' ? { ...s, betSizes: add(s.betSizes) } : { ...s, raiseSizes: add(s.raiseSizes), maxRaises: Math.max(s.maxRaises, x.raises) };
+  }, sizes);
   return {
     pot: o.pot, stack: o.stack, board: o.board,
     ...(turn ? same([0.75], [0.75], 1) : withOwn(same([0.33, 0.75, 1.5], [0.75], 2))), lastAllin: !turn,
     ...(turn ? { streets: { turn: { ...withOwn(same(withJam([0.5, 1], o.pot, o.stack), withJam([0.75], o.pot, o.stack), 1)), lastAllin: true } } } : {}),
-    allinThreshold: own ? 0 : 0.15, addAllin: !turn && o.stack <= MAX_JAM * o.pot, donk: false, oopRaised: true, ranges: o.ranges,
+    allinThreshold: own.length ? 0 : 0.15, addAllin: !turn && o.stack <= MAX_JAM * o.pot, donk: false, oopRaised: true, ranges: o.ranges,
   };
 }
 
