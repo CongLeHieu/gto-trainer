@@ -38,7 +38,7 @@ comparison) is in PR #53; design, checks and cost are in docs/PREFLOP.md §9.5._
 #### Order after B-44
 1. **B-44b** (this spec), then **B-45** (drills for every preflop node, including the B-44a nodes).
 2. **T-7** (shipped), **DRILL-3 realism II** (B-87…B-90, built: docs/TRAINER.md §8, qa/reports/DRILL-3/), then **T-9** (built: docs/TRAINER.md §9).
-3. **UX-2** (B-73 + B-72, with the rest of B-75) shipped: docs/DESIGN-TOKENS.md Part 2, qa/reports/UX-2/. **B-79 / B-80** (Vite 8, Vitest 5, TypeScript 7, React 19) shipped: qa/reports/B-79/. **B-66e / B-81c** shipped: qa/reports/B-66e/. **B-66c / B-81a** shipped: qa/reports/B-66c/. Next: the open list below by score.
+3. **UX-2** (B-73 + B-72, with the rest of B-75) shipped: docs/DESIGN-TOKENS.md Part 2, qa/reports/UX-2/. **B-79 / B-80** (Vite 8, Vitest 5, TypeScript 7, React 19) shipped: qa/reports/B-79/. **B-66e / B-81c** shipped: qa/reports/B-66e/. **B-66c / B-81a** shipped: qa/reports/B-66c/. **UX-3** (five sections, bottom bar on phones, start page, range picker in Equity, chip chop in ICM) shipped: qa/reports/UX-3/. Next: the open list below by score.
 
 _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git history._
 
@@ -87,6 +87,8 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | B-76 | Push/Fold + Study: one-click "Bàn PKO mẫu" (realistic mixed-stack table drawn like the drill: log-normal around the average, bounties from `drawBounties`) — writes to the saved settings, needs a UX decision (confirm / undo) | feature | dogfood PC §B-61 rec. 1 | 3 (3×2÷2) | 2 |
 | B-77 | PKO "cover map" in drill / Study feedback: who covers whom, each seat's bounty in bb | feature | dogfood PC idea 2 | 3 (3×2÷2) | 2 |
 | B-78 | Drill "AA fold" challenge pack: ~20 curated satellite / FT-bubble spots where premiums fold, mixed with "call AA vs a tiny stack" counter-examples (needs T-9 saved drills) | feature | dogfood PC idea 4 | 2 (2×2÷2) | 6 |
+| UX-3a | Phone and Back rest after UX-3: Back closes the settings drawer and the glossary (D-3) and restores the scroll position (D-4); the plan bar survives Back / Forward (T-6); drill settings fold away while a hand is shown (P-4); touch targets and wording (D-9, D-10, D-11), a hint that the ICM table scrolls (D-12) | ux | qa/reports/UX-3/ | medium | — |
+| UX-3b | A new visitor starts with PKO settings and meets warnings about bounties that are not counted (D-5): default to a freezeout, or ask once. Product decision of the owner | ux | qa/reports/UX-3/ | medium | — |
 | B-81b | Ranges import: make "Study → Preflop 15–60bb" in the approximation note a real link (needs tab routing, e.g. a hash/route per tab) | feature | B-81 poker-critic P-7 | low | — |
 | **DRILL-1 QA round leftovers** (qa/reports/DRILL-1/; worker / bench items R-5, R-6, F-2, F-6, F-8 are in DRILL-2) | | | | | |
 | B-91 | ICM helper pool sizing (perf F-3): measure on a real 8-core device; if scaling holds, allow `min(5, cores − 2)` helpers | perf | QA DRILL-1 perf F-3 | 2 (2×1÷1) | — |

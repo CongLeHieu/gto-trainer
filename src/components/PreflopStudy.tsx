@@ -140,7 +140,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   return (
     <div>
       <div className="panel pfs-spot">
-        <h2>Study — Preflop 15–60bb</h2>
+        <h2>Lời giải preflop 15–60bb</h2>
         <SettingsLine settings={settings} />
         <Notices settings={settings} icm={!!icm} icmOff={icmOff !== null} />
         <Controls n={n} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
@@ -154,10 +154,10 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <p className="small pf-pushfold-note">
             Ở {fmtBb(choice.stackBb)}bb 3-bet nhỏ chỉ có khi ≤ 1/3 stack; phần all-in / fold được giải chính xác.
             {/* Facing a min-raise has no push/fold counterpart (push/fold Study covers open shove and call vs shove; QA P3-1a R-7 / T-5). */}
-            {(node.kind === 'rfi' || node.kind === 'vsJam') && <>{' '}Study push/fold (chỉ shove / fold, có ICM + bounty) cho cùng spot:{' '}
+            {(node.kind === 'rfi' || node.kind === 'vsJam') && <>{' '}Lời giải push/fold (chỉ shove / fold, có ICM + bounty) cho cùng spot:{' '}
               <button onClick={() => onOpenPushFold({
                 stackBb: choice.stackBb, action: node.kind === 'rfi' ? 'open' : 'call', heroFromBb: n - 1 - node.hero, openerFromBb: n - 1 - node.opener,
-              })}>Mở Study push/fold {fmtBb(choice.stackBb)}bb</button></>}
+              })}>Mở lời giải push/fold {fmtBb(choice.stackBb)}bb</button></>}
           </p>
         )}
         <div className="row pf-statusrow">
@@ -193,7 +193,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>SB limp (khi Thiết lập giải để SB “Limp hoặc raise”): SB vào pot với 1bb, BB được check, raise lên một cỡ (3bb; tay đôi 3.5bb) hoặc all-in; gặp raise, SB có fold / call / all-in (không có limp-raise nhỏ). Pot limp cũng ước lượng sau flop như trên, nên tỉ lệ limp / raise của SB và check / raise của BB ở những tay ngang nhau (thường chênh &lt; 0.05bb, kể cả tay rác như 72o ở BB) chỉ là một trong nhiều cách chơi gần bằng EV. Ở 15–30bb (tay đôi: tới 50bb) mô hình cho SB, và BB sau limp, all-in nhiều tay đồng chất nối và đôi nhỏ mà thực tế thường limp, check hoặc raise nhỏ: chúng chơi tốt sau flop hơn mức ước lượng ở đây.</li>
           <li>Sau 3-bet, người open có fold / call / 4-bet nhỏ (2.2× 3-bet khi có vị trí, 2.5× khi không; chỉ khi ≤ 40% stack, thường từ ≈ 40–50bb) / all-in; sau 4-bet nhỏ, người 3-bet có fold / call / all-in (5-bet). Ở stack nông hơn 4-bet luôn là all-in.</li>
           <li>Pot 3-bet / 4-bet được call khi SPR thấp thường đi hết stack sau flop: một phần pot được tính như all-in (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0%), phần còn lại theo hiện thực hoá ở trên. Pot chỉ có một raise (open rồi call) không áp dụng phần này trong chipEV. Đây cũng là giả định của chúng tôi.</li>
-          <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như Study push/fold). Stack mọi người ở bàn bằng nhau (= stack đang xem); các bàn khác theo stack trung bình của Thiết lập giải. Người open đang xem và những người phản ứng với họ tính theo ICM. Khi sau người open còn tối đa 2 vị trí open (CO, BTN, SB), các vị trí đó cũng được giải theo ICM; với các vị trí sớm hơn, các vị trí open sau giữ chiến lược chipEV (quá rộng so với ICM), nên giá trị fold của người open hơi cao và range open ICM hơi chặt hơn thực tế (≤ 1 điểm % ở bubble, tới ~4 điểm % ở bàn cuối ≤ 20bb). Giá trị fold của người phản ứng bỏ qua việc bài của họ chặn range của người phía sau (xấp xỉ như phần reach). Chưa tính bounty. Solver postflop thật: Giai đoạn 4.</li>
+          <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như lời giải push/fold). Stack mọi người ở bàn bằng nhau (= stack đang xem); các bàn khác theo stack trung bình của Thiết lập giải. Người open đang xem và những người phản ứng với họ tính theo ICM. Khi sau người open còn tối đa 2 vị trí open (CO, BTN, SB), các vị trí đó cũng được giải theo ICM; với các vị trí sớm hơn, các vị trí open sau giữ chiến lược chipEV (quá rộng so với ICM), nên giá trị fold của người open hơi cao và range open ICM hơi chặt hơn thực tế (≤ 1 điểm % ở bubble, tới ~4 điểm % ở bàn cuối ≤ 20bb). Giá trị fold của người phản ứng bỏ qua việc bài của họ chặn range của người phía sau (xấp xỉ như phần reach). Chưa tính bounty. Solver postflop thật: Giai đoạn 4.</li>
           <li>ICM: pot chỉ có một raise được call cũng có thể đi hết stack sau flop. Khi SPR thấp (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0% — như pot 3-bet), một phần pot được tính như all-in giữ nguyên chip trung bình, chỉ thêm rủi ro bị loại; chipEV không đổi. Ở ≥ 20bb (SPR ≥ 3) phần này bằng 0, nên range call của BB và open nhỏ dưới ICM ở 20–30bb có thể vẫn hơi rộng.</li>
         </ul>
       </details>
@@ -219,7 +219,7 @@ function Notices({ settings, icm, icmOff }: { settings: TournamentSettings; icm:
   const bounty = hasBounty(settings.eventType);
   const parts = [
     late && !icm ? `${STAGE_LABELS[settings.stage]}: đang xem chipEV${icmOff ? '.' : ' — chọn Mô hình ICM bên dưới để tính ICM.'}` : '',
-    bounty ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty (bàn này stack đều nhau). Với ≤ 20bb, Study push/fold có bounty.` : '',
+    bounty ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty (bàn này stack đều nhau). Với ≤ 20bb, lời giải push/fold có bounty.` : '',
   ].filter(Boolean);
   return (
     <>

@@ -13,7 +13,7 @@ const KEY = 'gto.miniTourney';
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     const shot = (x) => (SHOTS ? page.screenshot({ path: `${SHOTS}/mini-${name}-${x}.png`, fullPage: true }) : null);
-    const open = async () => { await page.goto(BASE); await page.getByRole('button', { name: 'Trainer', exact: true }).click().catch(() => {}); await page.getByRole('button', { name: 'Giải tay đôi', exact: true }).click(); };
+    const open = async () => { await page.goto(BASE); await page.locator('.main-nav button', { hasText: 'Chơi' }).click(); await page.getByRole('button', { name: 'Giải tay đôi', exact: true }).click(); };
     await open();
     await shot('setup');
     await page.getByRole('button', { name: 'Bắt đầu giải' }).click();

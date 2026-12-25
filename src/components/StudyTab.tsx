@@ -76,7 +76,7 @@ export function StudyTab() {
   });
   return (
     <div>
-      <div className="row" role="group" aria-label="Chế độ Study">
+      <div className="row" role="group" aria-label="Loại lời giải">
         {VIEWS.map(([v, l]) => (
           <button key={v} className={view === v ? 'active' : ''} aria-pressed={view === v} onMouseEnter={v === 'preflop' ? PreflopStudy.preload : undefined}
             onClick={() => store.set({ view: v })}>{l}</button>
@@ -111,12 +111,10 @@ function PushFoldStudy() {
   return (
     <div>
       <div className="panel study-spot">
-        <h2>Study — push/fold ≤ 20bb</h2>
+        <h2>Lời giải push/fold ≤ 20bb</h2>
         <p className="muted small">
-          Chọn một tình huống, xem chiến lược Nash push/fold theo từng tay bài: tần suất, EV của mỗi hành động, equity, range.
-          Theo thiết lập giải: {tableLabel(n)}, {anteLabel(settings.ante)}, {EVENT_LABELS[settings.eventType]}, {STAGE_LABELS[settings.stage]},
+          Theo Thiết lập giải: {tableLabel(n)}, {anteLabel(settings.ante)}, {EVENT_LABELS[settings.eventType]}, {STAGE_LABELS[settings.stage]},
           {' '}{settings.fieldSize.toLocaleString('vi-VN')} người (còn {settings.playersLeft.toLocaleString('vi-VN')}).
-          Đổi các mục này trong Thiết lập giải.
         </p>
         <SpotControls settings={settings} sp={sp} />
         <div className="row">
@@ -131,10 +129,10 @@ function PushFoldStudy() {
         {err && <p className="error">{err}</p>}
       </div>
       {solved && <Results solved={solved} stale={solved.key !== key} filter={filter} />}
-      <div className="panel">
-        <h3>Giả định (xấp xỉ, không phải solver đầy đủ)</h3>
+      <details className="panel">
+        <summary>Giả định (xấp xỉ, không phải solver đầy đủ)</summary>
         <ul className="muted small">
-          <li>Mô hình push/fold: chỉ shove hoặc fold, tối đa một người call (như tab Push/Fold). Hợp lý khi stack ≤ 20bb; sâu hơn thì min-raise / limp tốt hơn.</li>
+          <li>Mô hình push/fold: chỉ shove hoặc fold, tối đa một người call (như Tra cứu → Bảng push/fold). Hợp lý khi stack ≤ 20bb; sâu hơn thì min-raise / limp tốt hơn.</li>
           <li>EV: chipEV = stack sau ván (hiển thị lời / lỗ so với stack trước ván, bb). ICM = $EV <Term id="malmuth-harville">Malmuth–Harville</Term>, % prize pool và số buy-in (giải PKO: phần prize pool không gồm bounty); chênh lệch EV còn quy ra “≈ bb”: theo giá trị chip trung bình ở bàn (chip TB bàn) và theo giá trị biên của chip hero (chip hero — với stack lớn, mỗi chip của hero thường đáng ít hơn chip trung bình).</li>
           <li>ICM + <Term id="fgs">FGS</Term>: giá trị của mỗi kết quả là $EV sau khi bàn này chơi thêm vài ván push/fold nữa ({FGS_LIMITS}; button xoay, bỏ qua luật button chết, mọi người chơi theo Nash, cũng tối đa một người call), rồi mới tính ICM. Blind không tăng, không ai bị chuyển bàn, các bàn khác đứng yên: gần bubble nhiều bàn, stack ngắn fold thật ra tốt hơn một chút so với mô hình vì bàn khác cũng loại người. Exploitability chỉ đo ván này, không gồm sai số của các ván sau (EV lệch tới khoảng 0.01bb). Bubble factor vẫn là của ICM thường.</li>
           <li>Lời giải đạt exploitability ≤ {STUDY_SOLVE.target}bb mỗi vị trí mở (chặt như bảng Nash). Ô có |EV − EV fold| &lt; {EV_TIE_BB}bb được tô sọc “≈ hoà EV”: hai hành động gần như bằng EV, tần suất hỗn hợp ở đó không có ý nghĩa thực tế; các ô khác hiển thị hành động thuần theo dấu của chênh lệch EV.</li>
@@ -142,7 +140,7 @@ function PushFoldStudy() {
           <li>Equity: all-in equity từ ma trận 169×169 (có card removal giữa hai người, hoà tính một nửa). Khi open shove: equity khi bị call, theo xác suất từng người phía sau call.</li>
           <li>Range summary tính theo số combo; “EV so với fold” là trung bình trên mọi tay được chia (không tính card removal với người khác).</li>
         </ul>
-      </div>
+      </details>
     </div>
   );
 }

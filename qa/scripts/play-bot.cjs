@@ -13,6 +13,7 @@ const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(BASE);
+    await page.locator('.main-nav button', { hasText: 'Chơi' }).click();
     await page.getByRole('button', { name: 'Đấu bot', exact: true }).click();
     await page.getByLabel('Đối thủ').selectOption(id);
     await page.getByLabel('Bàn đấu').selectOption(spots[k % spots.length]);
@@ -52,7 +53,8 @@ const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv
       await page.locator('.pb-types input').nth(1).check();
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-guess.png`, fullPage: true });
       await page.reload(); // an open session survives
-      await page.getByRole('button', { name: 'Đấu bot', exact: true }).click();
+      await page.locator('.main-nav button', { hasText: 'Chơi' }).click();
+    await page.getByRole('button', { name: 'Đấu bot', exact: true }).click();
       await page.locator('.pb-types input').nth(1).check();
       rec(`${name}: the session survives a reload`, new RegExp(`${HANDS} ván`).test(await page.locator('.pb-hidden').textContent()) && (await page.getByLabel('Bàn đấu').isDisabled()));
       await page.getByRole('button', { name: 'Đoán và xem đáp án' }).click();

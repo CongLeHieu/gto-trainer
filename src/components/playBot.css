@@ -39,7 +39,7 @@
   .pb-config { flex-wrap: wrap; }
   .pb-config > .field { flex: 1 1 40%; }
   .pb-config > :first-child { flex-basis: 100%; }
-  .pb-do { position: sticky; bottom: 0; min-height: 140px; padding: 2px 0 var(--sp-2); background: var(--panel); }
+  .pb-do { position: sticky; bottom: var(--bar, 0px); min-height: 140px; padding: 2px 0 var(--sp-2); background: var(--panel); }
   .pb-do.pb-last { position: static; min-height: 0; }
 }
 /* the unnamed opponent (T-11c) */
