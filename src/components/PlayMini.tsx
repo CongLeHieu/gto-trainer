@@ -14,8 +14,10 @@ import {
   blindOf, chipsBehind, handsLeft, levelOf, matchOf, MINI_BLINDS, MINI_CHIPS, MINI_SIZES, MINI_SPEEDS, MiniHand, miniHand, miniPlace, miniRounds, MiniSize, MiniSpeed, MiniState,
   miniTotals, roundName, roundWon,
 } from '../lib/play/miniTourney';
+import type { PlayView } from '../lib/play/playHand';
 import { HU_RAISE_BB, HU_SPOTS } from '../lib/play/spots';
 
+const NO_LIMP = 'Bot và lời giải không có limp ở small blind. Khi đánh thật có ante, nhiều tay bị fold ở đây nên limp, vì vậy đừng học theo phần fold của small blind.';
 const SPEED_LABELS: Record<MiniSpeed, string> = { regular: 'Thường', turbo: 'Nhanh' };
 const chips = (x: number) => x.toLocaleString('vi-VN');
 const blinds = (big: number) => `${chips(big / 2)}/${chips(big)}`;
@@ -47,13 +49,17 @@ export function PlayMini() {
       </div>
       <div>
         {over && view.log.length > 0 && <HandReview v={view} />}
-        {over && view.log.length === 0 && <p className="panel small">Blind và ante đã ăn hết stack ngắn, nên hai bên tự all-in. Ván này không có quyết định nào.</p>}
+        {over && foldsSmallBlind(view) && <p className="panel small">{NO_LIMP}</p>}
+        {over && view.log.length === 0 && <p className="panel small">Stack ngắn chỉ còn tối đa 2bb: tay nào all-in cũng đúng, nên hai bên tự all-in.</p>}
         {state && <Summary s={state} />}
         <Rules />
       </div>
     </div>
   );
 }
+
+/** The solver folds the player's small blind here, where a real game would often limp. */
+const foldsSmallBlind = (v: PlayView) => { const d = v.log[0]; return d?.who === 'hero' && v.spot.pots.length > 0 && (d.freq?.[0] ?? 0) >= 0.5; };
 
 const opponent = (s: MiniState, round: number) => { const b = botOf(s.matches[round].bot); return isFlawed(b) ? `bot “${b.name}”` : 'bot GTO'; };
 
@@ -62,7 +68,7 @@ function Setup() {
   return (
     <>
       <p className="muted small">
-        Đấu loại trực tiếp, mỗi trận một bot. Hai bên có {chips(MINI_CHIPS)} chip (40bb), blind tăng dần, hết chip là bị loại. Càng về cuối stack càng ngắn, tới khi chỉ còn all-in hoặc fold.
+        Đấu loại trực tiếp, mỗi trận một bot. Hai bên có {chips(MINI_CHIPS)} chip (40bb), blind tăng dần, hết chip là bị loại. Trận càng dài thì stack càng ngắn; dưới {HU_RAISE_BB}bb chỉ còn all-in hoặc fold.
       </p>
       <div className="field-row pb-config">
         <label className="field">Số người
@@ -79,6 +85,7 @@ function Setup() {
       <p className="small">
         {rounds > 1 ? `${rounds - 1 > 1 ? `${rounds - 1} trận đầu` : 'Trận đầu'} gặp bot có điểm yếu, bốc ngẫu nhiên và cho bạn biết trước. Chung kết gặp bot GTO.` : 'Một trận duy nhất với bot GTO.'}
       </p>
+      <p className="small">{NO_LIMP}</p>
       <button className="primary dr-start" onClick={startMiniRun}>Bắt đầu giải</button>
     </>
   );
@@ -152,7 +159,7 @@ function Summary({ s }: { s: MiniState }) {
         </>
       )}
       <p className="muted small">
-        Cơ hội mất: tổng phần trăm khả năng thắng trận mà các quyết định được chấm đã bỏ phí. Khi chỉ còn hai người, khả năng thắng tỉ lệ với số chip, nên 1bb lúc blind cao đắt hơn 1bb lúc đầu.
+        Cơ hội mất (ước tính): cộng dồn khả năng thắng trận mà từng quyết định được chấm đã bỏ phí, để so các quyết định với nhau. Khi chỉ còn hai người và trình độ ngang nhau, khả năng thắng gần như tỉ lệ với số chip, nên 1bb lúc blind cao đắt hơn 1bb lúc đầu.
         Gặp bot có điểm yếu thì tính theo cách khai thác tốt nhất, gặp bot GTO thì so với solver.
       </p>
       {!s.done && <button className="link small" onClick={() => { if (window.confirm('Bỏ giải đang chơi?')) quitMini(); }}>Bỏ giải này</button>}
@@ -168,7 +175,7 @@ function Rules() {
         Người giữ button đặt small blind và nói trước ở preflop, sau flop thì nói sau. Button đổi bên sau mỗi ván. Big blind trả thêm ante bằng một big blind. Các mức blind: {MINI_BLINDS.map(blinds).join(', ')}. Mỗi trận bắt đầu lại từ mức đầu.
       </p>
       <p className="muted small">
-        Preflop được giải theo đúng stack của ván, một cỡ open 2.2bb, small blind không limp. Dưới {HU_RAISE_BB}bb chỉ còn all-in hoặc fold, và ở đó mọi bot đều đánh như solver.
+        Preflop được giải theo đúng stack của ván, một cỡ open 2.2bb, small blind không limp. Dưới 28bb, 3-bet chỉ còn all-in. Dưới {HU_RAISE_BB}bb chỉ còn all-in hoặc fold, và ở đó mọi bot đều đánh như solver.
         Flop lấy từ lời giải ở mốc stack gần nhất ({HU_SPOTS.map((x) => x.stackBb).join(', ')}bb), nên điểm ở flop kém chính xác hơn khi stack nằm giữa hai mốc. Turn và river giải theo stack thật ngay trên máy bạn.
         Đây là lời giải xấp xỉ, không phải GTO chính xác.
       </p>

@@ -17,7 +17,7 @@ export const MINI_SIZES = [2, 4, 8] as const;
 export type MiniSize = (typeof MINI_SIZES)[number];
 export type MiniSpeed = 'regular' | 'turbo';
 /** Hands per blind level. */
-export const MINI_SPEEDS: Record<MiniSpeed, number> = { regular: 10, turbo: 6 };
+export const MINI_SPEEDS: Record<MiniSpeed, number> = { regular: 10, turbo: 4 };
 
 export interface MiniConfig { size: MiniSize; speed: MiniSpeed }
 export const DEFAULT_MINI: MiniConfig = { size: 4, speed: 'regular' };
@@ -62,9 +62,12 @@ export const roundName = (c: Pick<MiniConfig, 'size'>, round: number): string =>
 
 const mix = (...x: number[]): number => x.reduce((h, v) => Math.imul(h ^ v, 0x9e3779b1) ^ (h >>> 15), 0x2545f491) >>> 0;
 
-/** Opponents of the rounds: different bots with a weakness, in random order, then the GTO bot in the final. */
+/**
+ * Opponents of the rounds: different bots with a weakness, in random order, then the GTO bot in the final. The light 3-bet caller stays
+ * out: under 28bb the only 3-bet is all-in, so its weakness would hardly ever show (QA T-11d P-2).
+ */
 export function drawOpponents(rounds: number, rand: () => number): BotId[] {
-  return [...shuffle(BOTS.filter(isFlawed), rand).slice(0, rounds - 1), GTO_BOT].map((b) => b.id);
+  return [...shuffle(BOTS.filter((b) => isFlawed(b) && !b.opensOnly), rand).slice(0, rounds - 1), GTO_BOT].map((b) => b.id);
 }
 
 const fresh = () => ({ hero: MINI_CHIPS, bot: MINI_CHIPS });

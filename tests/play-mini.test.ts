@@ -31,7 +31,7 @@ describe('mini-tournament', () => {
       expect([o.indexOf('gto'), o.length]).toEqual([2, 3]);
       o.forEach((x) => seen.add(x));
     }
-    expect(seen.size).toBe(BOTS.length);
+    expect([...seen].sort()).toEqual(BOTS.filter((b) => !b.opensOnly).map((b) => b.id).sort());
     expect(drawOpponents(1, rand)).toEqual(['gto']);
   });
 

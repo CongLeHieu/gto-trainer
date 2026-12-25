@@ -114,8 +114,8 @@ table; the poker-critic checks that the two agree.
 
 ## T-11d as built
 - **Format** (`src/lib/play/miniTourney.ts`): a knockout of 2, 4 or 8 players, so 1 to 3 heads-up matches. Each match starts at 40bb each and the
-  first level; the blinds rise every 10 or 6 hands, the button moves every hand, no chips means out. The opponents are different bots with a
-  weakness, drawn at random and named; the final is against the GTO bot.
+  first level; the blinds rise every 10 or 4 hands, the button moves every hand, no chips means out. The opponents are different bots with a
+  weakness, drawn at random and named (not the light 3-bet caller: under 28bb a 3-bet is all-in, so it would hardly show); the final is against the GTO bot.
 - **Why heads-up.** A full table needs flops for every pair of seats and stacks, and the preflop model has equal stacks and one caller.
   Heads-up only the smaller stack counts, so real, unequal stacks fit the model exactly (`stackBb`), and chipEV equals ICM whatever the prizes:
   the grade needs no correction. The full-table run with ICM stays T-7 (push/fold).
@@ -126,6 +126,8 @@ table; the poker-critic checks that the two agree.
   less the blinds leave no decision and both are all-in.
 - **Every deal counts**: the bot may fold its small blind (at the 9-handed spots only hands it opens are dealt).
 - **Winning chance.** Heads-up the chance to win grows with the chips, so a loss of EV is shown as a share of the match too: 1bb costs more at high blinds.
+- **No limp.** The preflop model has none, so the small blind folds 23–30 % of hands that solvers with a limp mostly play at this ante; the page says so. A heads-up
+  limp branch is the most valuable next step (QA T-11d P-1).
 - **State** is stored after every hand; a reload deals the same hand again.
 
 ## Build order
