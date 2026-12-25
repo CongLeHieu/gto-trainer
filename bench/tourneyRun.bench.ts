@@ -82,21 +82,24 @@ for (const c of cases) {
     chain++;
     let res = w.first;
     let decision;
+    let free = false;
     if (res.stop) {
-      const turn = heroTurn(plan, res.stop, reportFor(w.sol.reports, res.stop), st.config.autoFold);
-      if (turn.ask) {
+      const report = reportFor(w.sol.reports, res.stop);
+      const turn = heroTurn(plan, res, report, st.config.autoFold);
+      if (turn.fold) res = resolveHand(plan, w.sol, 'fold');
+      else {
         asked++;
         gaps.push(chain);
         chain = 0;
-        const r = turn.report;
-        const act = r.freq[plan.cls[plan.heroPos]] >= 0.5 ? 'play' : 'fold';
-        decision = scoreRunDecision(from, plan, r, act).decision;
+        const act = (report?.freq[plan.cls[plan.heroPos]] ?? 0) >= 0.5 ? 'play' : 'fold';
+        if (turn.free === null) decision = scoreRunDecision(from, plan, turn.report, act).decision;
+        else free = true;
         res = resolveHand(plan, w.sol, act);
-      } else res = resolveHand(plan, w.sol, turn.act);
+      }
     }
     if (res.stop) throw new Error('stopped twice');
     s = now();
-    st = finishHand(from, plan, res, decision ? { decision } : { auto: true });
+    st = finishHand(from, plan, res, decision ? { decision } : free ? { free } : { auto: true });
     JSON.stringify(st);
     finish.push(now() - s);
     hands++;

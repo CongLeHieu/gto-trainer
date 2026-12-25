@@ -91,7 +91,7 @@ async function runCase(id, setup, budgetMs, seed) {
     if (s === 'ask') {
       await page.waitForTimeout(THINK);
       await page.keyboard.press('f');
-      await page.locator('.dr-feedback').waitFor({ timeout: 10000 });
+      await page.locator('.tr-result').waitFor({ timeout: 10000 }); // graded or not
     }
     // Reading the result; the next hand should be solving now (prefetch).
     await page.waitForTimeout(READ);

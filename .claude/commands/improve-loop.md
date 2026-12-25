@@ -6,6 +6,7 @@ argument-hint: "[cycle-name] [focus]"
 Run ONE improvement cycle. Cycle name: first word of "$ARGUMENTS" or `cycle-YYYY-MM-DD-HHMM`. Focus: rest of "$ARGUMENTS" (may be empty). Report dir: `qa/reports/<cycle>/`.
 
 1. **Dogfood** (parallel): launch `player`, `ux-critic` and `performance-engineer` (benchmarks + scale review only, no code changes) against the production URL (see CLAUDE.md "Deployment"; fall back to a local preview build) with the report dir and focus.
+   `player` plays by hand (its "Play by hand" section) and rotates through ALL modes over the cycles, the least recently played first; it lists in its report which modes it played and which it did not.
    This step is never skipped, even when the cycle (or a scheduled weekly run) only picks one small backlog item: `player` and `ux-critic` must each write their report to `qa/reports/<cycle>/` before step 2. If a run is too short for a full cycle, do steps 1, 2 and 6 and leave the build for the next cycle rather than skip the dogfood.
 2. **Plan**: launch `product-manager` with the report dir. It updates `docs/BACKLOG.md` and writes the "## Next" spec.
 3. **Build**: create the worktree for branch `feat/<backlog-id>-<slug>` (CLAUDE.md "Working directories") and launch `developer` in it.

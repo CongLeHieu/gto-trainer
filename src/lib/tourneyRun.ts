@@ -3,8 +3,8 @@
 // and elsewhere, table balancing down to the final table, and the result in prize money ($EV).
 //
 // Model (pure, seeded, serialisable; the UI keeps the state in localStorage):
-//  - Chips are counted in bb of the run's first level (1 = the starting big blind); the big blind grows by BLIND_STEP
-//    every handsPerLevel hands (by the settings' speed). Stacks in bb at a hand = chips / big blind.
+//  - Chips are counted in bb of the run's first level (1 = the starting big blind); the big blind follows a real
+//    schedule (nextBigBlind) every levelHands hands. Stacks in bb at a hand = chips / big blind.
 //  - The hero's table: tableSize seats; the other players left form the field (a count and their chips). Players busted
 //    at the table take the lowest places left (the smaller starting stack finishes lower); the field loses players at
 //    BUST_RATE per other table and hand (Poisson), faster as the average stack shrinks. Before every hand the table is
@@ -12,12 +12,12 @@
 //    come from it with a stack drawn around the field's average (the last field player takes the field's exact chips,
 //    so the chips are conserved).
 //  - Every hand is a game of the multiway push/fold solver (pushfoldMulti.ts, one caller at most). All cards are dealt
-//    for real; each villain acts by his solver frequency (a uniform draw per seat), the hero decides at his node (open
-//    shove / call vs a shove); the board is dealt and the hand evaluated (evaluator.ts). Chip accounting = the solver's
-//    own (chips.ts: posts, steal, showdown, tie).
-//  - Hero nodes outside the push/fold model (pushFoldSkip: a shover deeper than 20bb, a deep open from UTG–CO), nodes
-//    not reached at equilibrium (rare), forced calls and — with autoFold — clear folds are played by the solver's
-//    strategy and not scored.
+//    for real; each villain acts by his solver frequency (a uniform draw per seat), the hero decides at every turn he has;
+//    the board is dealt and the hand evaluated (evaluator.ts). Chips are paid by real rules (pots.ts): a player all-in on
+//    his blind stays in, a shove can get more than one caller, main and side pots.
+//  - The hero decides every hand he has a decision in (realism review P-2 / P-3); the model never plays for him. Turns the
+//    push/fold solution does not cover (freeReason) are asked but not scored. Only autoFold (off by default) folds for him.
+//  - Behind a shove and a call the solver has no answer: villains go in with overcallOk (a rule of thumb).
 //  - EV model: 'auto' = chipEV while more than ICM_FROM × the paid places are left, ICM from there on; 'icm' / 'chipEV'.
 //    Decisions are scored as in the push/fold drill (drill.ts scoreDecision); ICM decisions also give the $EV lost in
 //    buy-ins (share of the prize pool × pool).
@@ -28,12 +28,13 @@
 import { evaluate } from './evaluator';
 import { classOf, HAND_CLASSES } from './hands';
 import { clamp } from './num';
-import { posts, showdownStacks, stealStacks, tieStacks, type ChipGame } from './chips';
+import { posts, type ChipGame } from './chips';
+import { Pot, settle } from './pots';
 import { gameFromSettings, MAX_STACK_BB, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
 import { poolInBuyIns, StudyNode } from './study';
 import { allSeated, paidCount, Speed, Stage, TABLE_SIZES, TableSize, TournamentSettings, withStage, withTableSize } from './tournament';
 import { fmtBb } from './format';
-import { actName, DrillScore, heroDiffBb, normal, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, scoreDecision } from './drill';
+import { actName, DrillScore, heroDiffBb, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, scoreDecision } from './drill';
 import { RANKS, SUIT_SYMBOLS } from './cards';
 import { icmFloor } from './drillUnits';
 import type { StudyReport } from './study';
@@ -64,7 +65,7 @@ export interface RunConfig {
   speed: Speed;
 }
 
-export const defaultRunConfig = (s: Pick<TournamentSettings, 'speed'>): RunConfig => ({ start: 'nearBubble', avgBb: 15, model: 'auto', autoFold: true, speed: s.speed });
+export const defaultRunConfig = (s: Pick<TournamentSettings, 'speed'>): RunConfig => ({ start: 'nearBubble', avgBb: 10, model: 'auto', autoFold: false, speed: s.speed });
 
 export function runConfigErrors(c: RunConfig, s?: TournamentSettings): string[] {
   const err: string[] = [];
@@ -80,15 +81,25 @@ export function runConfigErrors(c: RunConfig, s?: TournamentSettings): string[] 
   return err;
 }
 
-/** Hands per blind level by speed, and the blind increase per level. */
+/** Hands per blind level by speed. */
 export const HANDS_PER_LEVEL: Record<Speed, number> = { regular: 20, turbo: 12, hyper: 6 };
 export const SPEED_TEXT: Record<Speed, string> = { regular: 'Regular (20 ván/mức)', turbo: 'Turbo (12 ván/mức)', hyper: 'Hyper (6 ván/mức)' };
-export const BLIND_STEP = 1.25;
+/** Big blind of the run's first level in tournament chips (blinds 1.000 / 2.000). */
+export const START_BB_CHIPS = 2000;
+/** One decade of a real blind schedule (big blinds; then ×10): each level is ×1.2 to ×1.33 of the one before. */
+const SCHEDULE = [2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16];
+/** The next big blind of the schedule, in units of the first level's. A stored run of the old model joins the schedule. */
+export function nextBigBlind(bb: number): number {
+  const x = bb * 2;
+  for (let dec = 1; ; dec *= 10) for (const s of SCHEDULE) if (s * dec > x * 1.1) return (s * dec) / 2;
+}
 /**
- * At a level change the big blind also rises enough that the average stack is at most the run's start average (QA T-7
- * P-2: busts concentrate chips, and without this the average drifted from 15 to 36–40bb, outside push/fold).
+ * Hands of the next level: the speed's number, fewer when the average stack is above the start average. Busts
+ * concentrate chips; raising the blinds by more than the schedule kept the average down but doubled or tripled them in one
+ * step (realism review P-5), which no tournament does.
  */
-export const nextBigBlind = (bb: number, avgChips: number, targetBb: number): number => Math.max(bb * BLIND_STEP, avgChips / targetBb);
+export const levelHands = (base: number, avgBb: number, targetBb: number): number =>
+  Math.max(3, Math.round(base * Math.min(1, targetBb / Math.max(1e-9, avgBb))));
 /** The run log keeps the last LOG_MAX lines (QA T-7 perf F-4: the state is stored after every hand). */
 export const LOG_MAX = 200;
 /** Auto model: ICM once at most this × the paid places are left. */
@@ -157,8 +168,13 @@ export interface RunState {
   pool: number;
   decisions: RunDecision[];
   log: RunLogLine[];
-  /** Hands the hero did not decide (auto-folds, walks, folded out, played by the model). */
+  /** Hands without a decision of the hero (walks, all-in on the blind, auto-folds). */
   auto: number;
+  /** Hands he decided that the push/fold model cannot score (missing in runs stored before 2026-12-25). */
+  free?: number;
+  /** Hand after which the current level started, and its length in hands (missing: the old fixed levels). */
+  levelAt?: number;
+  levelLen?: number;
   /** Hero's stack in bb at every level start (the run chart). */
   trail: number[];
   finish: RunFinish | null;
@@ -190,6 +206,12 @@ export const playersLeft = (st: Pick<RunState, 'seats' | 'fieldCount'>): number 
 export const heroSeat = (st: Pick<RunState, 'seats'>): number => st.seats.findIndex((x) => x?.id === 0);
 export const handsPerLevel = (st: Pick<RunState, 'config'>): number => HANDS_PER_LEVEL[st.config.speed];
 export const paid = (st: Pick<RunState, 'settings'>): number => paidCount(st.settings);
+/** Hands left on the current level (0: it ends now). A run stored with the old fixed levels finishes its level as before. */
+export function nextLevelIn(st: Pick<RunState, 'config' | 'no' | 'levelAt' | 'levelLen'>): number {
+  const len = st.levelLen ?? handsPerLevel(st);
+  const at = st.levelAt ?? Math.floor(Math.max(0, st.no - 1) / len) * len;
+  return at + len - st.no;
+}
 /** The EV model of the next hand. */
 export function runMode(st: Pick<RunState, 'config' | 'settings' | 'seats' | 'fieldCount'>): PfMode {
   if (st.config.model !== 'auto') return st.config.model;
@@ -210,7 +232,7 @@ export function startRun(s: TournamentSettings, c: RunConfig, seed = (Math.rando
   const size = settings.tableSize;
   const st: RunState = {
     v: 1, config: { ...c }, settings, rng: seed >>> 0, no: 0, level: 0, bb: 1, seats: new Array(size).fill(null), button: 0, nextId: 1,
-    fieldCount: 0, fieldChips: 0, total: left * c.avgBb, pool: poolInBuyIns(settings), decisions: [], log: [], auto: 0, trail: [c.avgBb], finish: null,
+    fieldCount: 0, fieldChips: 0, total: left * c.avgBb, pool: poolInBuyIns(settings), decisions: [], log: [], auto: 0, free: 0, levelAt: 0, levelLen: HANDS_PER_LEVEL[c.speed], trail: [c.avgBb], finish: null,
   };
   const rand = randOf(st);
   const n = balancedSeats(left, size);
@@ -315,56 +337,146 @@ export function dealPlan(st: RunState): HandPlan {
  */
 const buttonSeatFor = (n: number): number => (n === 2 ? 1 : n - 2);
 
-export type HeroAct = 'play' | 'fold';
+/** 'over': all-in over the top of a shove (only when he has more chips than the bet and somebody can still answer). */
+export type HeroAct = 'play' | 'fold' | 'over';
 
-export type Resolution =
-  | { stop: StudyNode }
-  | {
-    stop?: undefined;
-    /** Position that shoved (null: folded to the BB), the caller (null: nobody called), the action of each position. */
-    shover: number | null;
-    caller: number | null;
-    acts: ('fold' | 'shove' | 'call' | 'walk' | null)[];
-    /** Final stacks in bb by position, the winner (null: no showdown or a tie). */
-    final: number[];
-    winner: number | null;
-    tie: boolean;
-  };
+/** A turn of the hero: the node (`opener` = the shover), who called before him, the chips and whether 'over' exists. */
+export interface HeroStop {
+  stop: StudyNode;
+  /** Positions already in for the shove: callers, and blinds that are all-in on their post. */
+  others: number[];
+  /** Chips he can win now (every bet up to his own stack), all chips on the table, and what he must add to stay in; bb. */
+  pot: number;
+  potAll: number;
+  toCall: number;
+  canOver: boolean;
+}
+
+export interface HandResult {
+  stop?: undefined;
+  /** Position that shoved (null: nobody), the first caller (null: nobody called), the action of each position. */
+  shover: number | null;
+  caller: number | null;
+  acts: SeatAct[];
+  /** Everyone in at the end, in action order (more than one: showdown). */
+  inHand: number[];
+  pots: Pot[];
+  /** Final stacks in bb by position, the winner of every pot (null: no showdown, or not one single winner). */
+  final: number[];
+  winner: number | null;
+  /** Every pot was split. */
+  tie: boolean;
+}
+/** 'callFold': called the shove, then folded to the hero's all-in over it. */
+export type SeatAct = 'fold' | 'shove' | 'call' | 'callFold' | 'over' | 'walk' | 'blind' | null;
+export type Resolution = HeroStop | HandResult;
+
+const EPS = 1e-9;
+const BIG_BLIND = 1;
+
+/** Positions whose blind and ante took the whole stack: all-in without a decision. */
+export function onPost(plan: HandPlan): boolean[] {
+  const { blind, live } = posts({ stacks: plan.stacks, ante: plan.game.ante });
+  return live.map((x, p) => x <= blind[p] + EPS);
+}
+
+/** The hero is the SB, everyone folded and the BB is all-in on his post: he calls the rest of it or folds, he does not shove. */
+export function vsShortBb(plan: HandPlan): boolean {
+  return plan.heroPos === plan.stacks.length - 2 && onPost(plan)[plan.heroPos + 1];
+}
+/** Hands a villain plays behind a shove and a call when the price is not cheap. */
+const PREMIUM = new Set(['AA', 'KK', 'QQ', 'AKs', 'AKo']);
+/** Price (share of the pot he must pay) up to which a villain also overcalls with every hand he would call one shove with. */
+const CHEAP_OVERCALL = 0.25;
+/** The rule for villains behind a shove and a call: `freq` = the solver's call frequency against the shove alone. */
+export const overcallOk = (cls: number, freq: number, u: number, price: number): boolean =>
+  price <= CHEAP_OVERCALL ? u < freq : freq >= 0.5 && PREMIUM.has(HAND_CLASSES[cls].label);
 
 /**
- * Plays the hand by the strategies up to the hero's decision (`hero` undefined → { stop: node }) or to the end. Pure:
- * the same plan, strategy and hero action give the same result.
+ * Plays the hand by the strategies up to the hero's decision (`hero` undefined → HeroStop) or to the end. Pure: the
+ * same plan, strategy and hero action give the same result. Order and chips follow the real rules: a player whose post took
+ * his whole stack is in to the end without acting, everyone behind a shove may still go in, and the pots are paid by pots.ts.
  */
 export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct): Resolution {
   const n = plan.stacks.length;
   const g: ChipGame = { stacks: plan.stacks, ante: plan.game.ante };
-  const pg = posts(g);
-  const acts: ('fold' | 'shove' | 'call' | 'walk' | null)[] = new Array(n).fill(null);
+  const { blind, ante, live } = posts(g);
+  const bet = [...blind];
+  const allInOnPost = onPost(plan);
+  const acts: SeatAct[] = allInOnPost.map((x) => (x ? 'blind' : null));
+  const inHand = [...allInOnPost];
+  /** What position p can win now: every bet up to his own stack, and the antes. */
+  const potFor = (p: number) => bet.reduce((a, x) => a + Math.min(x, live[p]), 0) + ante.reduce((a, x) => a + x, 0);
+  const potAll = () => [...bet, ...ante].reduce((a, x) => a + x, 0);
+  const goIn = (p: number, to: number, act: SeatAct) => { bet[p] = Math.max(bet[p], Math.min(to, live[p])); inHand[p] = true; acts[p] = act; };
+
   let shover: number | null = null;
   for (let p = 0; p < n - 1 && shover === null; p++) {
-    if (p === plan.heroPos && hero === undefined) return { stop: { action: 'open', hero: p, opener: p } };
-    const shove = p === plan.heroPos ? hero === 'play' : plan.u[p] < (strat.push[p]?.[plan.cls[p]] ?? 0);
-    acts[p] = shove ? 'shove' : 'fold';
-    if (shove) shover = p;
-  }
-  if (shover === null) {
-    acts[n - 1] = 'walk';
-    return { shover, caller: null, acts, final: stealStacks(g, n - 1, pg), winner: null, tie: false };
+    if (allInOnPost[p]) continue;
+    // The SB when the BB is all-in for no more than the SB's own blind: nothing to call and nobody to raise.
+    if (p === n - 2 && allInOnPost[n - 1] && bet[p] >= live[n - 1] - EPS) { inHand[p] = true; acts[p] = 'walk'; continue; }
+    if (p === plan.heroPos && hero === undefined) {
+      const others = allInOnPost.map((x, q) => (x ? q : -1)).filter((q) => q >= 0);
+      return { stop: { action: 'open', hero: p, opener: p }, others, pot: potFor(p), potAll: potAll(), toCall: vsShortBb(plan) ? live[n - 1] - bet[p] : 0, canOver: false };
+    }
+    const shove = p === plan.heroPos ? hero !== 'fold' : plan.u[p] < (strat.push[p]?.[plan.cls[p]] ?? 0);
+    if (shove) { goIn(p, live[p], 'shove'); shover = p; } else acts[p] = 'fold';
   }
   let caller: number | null = null;
-  for (let j = shover + 1; j < n && caller === null; j++) {
-    const forced = strat.forced[shover]?.[j] ?? false;
-    if (!forced && j === plan.heroPos && hero === undefined) return { stop: { action: 'call', hero: j, opener: shover } };
-    const call = forced || (j === plan.heroPos ? hero === 'play' : plan.u[j] < (strat.call[shover]?.[j]?.[plan.cls[j]] ?? 0));
-    acts[j] = call ? 'call' : 'fold';
-    if (call) caller = j;
+  if (shover === null) {
+    if (!allInOnPost[n - 1]) { inHand[n - 1] = true; acts[n - 1] = 'walk'; }
+  } else {
+    let to = Math.max(live[shover], BIG_BLIND); // the bet to match: a full big blind at least, also when the shove or the BB's own post is smaller
+    const callers: number[] = [];
+    /** A villain's answer to the bet `to`; the first one plays the solver's call, later ones overcallOk. */
+    const villainIn = (j: number): boolean => {
+      const freq = strat.call[shover!]?.[j]?.[plan.cls[j]] ?? 0;
+      if (!callers.length) return (strat.forced[shover!]?.[j] ?? false) || plan.u[j] < freq;
+      const cost = Math.min(to, live[j]) - bet[j];
+      return overcallOk(plan.cls[j], freq, plan.u[j], cost / (potFor(j) + cost));
+    };
+    for (let j = shover + 1; j < n; j++) {
+      if (allInOnPost[j]) continue;
+      // Over the top: he has more than the bet, and a player behind or an earlier caller has chips left to answer with.
+      const canOver = live[j] > to + EPS && live.some((x, p) => p > shover! && p !== j && !allInOnPost[p] && (p > j || inHand[p]) && x > to + EPS);
+      // His blind covers the bet: he is in, with a decision only when the hero can still raise a caller (check or all-in).
+      const covered = bet[j] >= Math.min(to, live[j]) - EPS || (j === n - 1 && !callers.length && (strat.forced[shover]?.[j] ?? false));
+      if (covered && !(j === plan.heroPos && canOver)) { goIn(j, to, 'call'); callers.push(j); continue; }
+      if (j === plan.heroPos) {
+        if (hero === undefined) {
+          return {
+            stop: { action: 'call', hero: j, opener: shover }, others: inHand.map((x, p) => (x && p !== shover ? p : -1)).filter((p) => p >= 0),
+            pot: potFor(j), potAll: potAll(), toCall: Math.min(to, live[j]) - bet[j], canOver,
+          };
+        }
+        if (hero === 'fold') { acts[j] = 'fold'; continue; }
+        if (hero === 'over' && canOver) { to = live[j]; goIn(j, to, 'over'); } else goIn(j, to, 'call');
+        callers.push(j);
+        continue;
+      }
+      if (villainIn(j)) { goIn(j, to, 'call'); callers.push(j); } else acts[j] = 'fold';
+    }
+    // The hero went over the top: earlier callers with chips left answer his raise, or fold and leave their call in the pot.
+    for (const j of callers) {
+      if (j === plan.heroPos || bet[j] >= Math.min(to, live[j]) - EPS) continue;
+      if (villainIn(j)) goIn(j, to, 'call'); else { inHand[j] = false; acts[j] = 'callFold'; }
+    }
+    caller = callers.find((j) => inHand[j]) ?? inHand.findIndex((x, p) => x && p !== shover);
+    if (caller < 0) caller = null;
   }
-  if (caller === null) return { shover, caller, acts, final: stealStacks(g, shover, pg), winner: null, tie: false };
-  const sk = evaluate([...plan.cards[shover], ...plan.board]);
-  const sc = evaluate([...plan.cards[caller], ...plan.board]);
-  if (sk === sc) return { shover, caller, acts, final: tieStacks(g, shover, caller, pg), winner: null, tie: true };
-  const winner = sk > sc ? shover : caller;
-  return { shover, caller, acts, final: showdownStacks(g, shover, caller, winner, pg), winner, tie: false };
+  const scores = new Map<number, number>();
+  const score = (p: number) => {
+    if (!scores.has(p)) scores.set(p, evaluate([...plan.cards[p], ...plan.board]));
+    return scores.get(p)!;
+  };
+  const { final, pots } = settle({ stacks: plan.stacks, ante, anteType: plan.game.ante.type, bet, inHand, score });
+  const alive = inHand.map((x, p) => (x ? p : -1)).filter((p) => p >= 0);
+  const showdown = alive.length > 1;
+  const sole = pots.every((x) => x.winners.length === 1 && x.winners[0] === pots[0].winners[0]);
+  return {
+    shover, caller, acts, inHand: alive, pots, final, winner: showdown && pots.length && sole ? pots[0].winners[0] : null,
+    tie: showdown && pots.every((x) => x.winners.length > 1),
+  };
 }
 
 /** A stack in bb with one decimal ("8.3"). */
@@ -372,24 +484,39 @@ export const fmtStack = (x: number): string => fmtBb(Math.round(x * 10) / 10);
 const cardsText = (c: readonly number[]) => c.map((x) => RANKS[x >> 2] + SUIT_SYMBOLS[x & 3]).join(' ');
 
 /** What happened in the hand, in Vietnamese (the run log). */
-export function handText(plan: HandPlan, res: Extract<Resolution, { shover: number | null }>, busted: { pos: number; place: number }[]): string {
+export function handText(plan: HandPlan, res: HandResult, busted: { pos: number; place: number }[]): string {
   const L = plan.labels;
   const who = (p: number) => (p === plan.heroPos ? `Bạn (${L[p]})` : L[p]);
+  const names = (ps: number[]) => ps.map(who).join(', ');
   const parts: string[] = [];
-  if (res.shover === null) parts.push(`fold tới ${who(plan.stacks.length - 1)}, BB ăn blind`);
-  else {
-    const k = res.shover;
-    parts.push(`${who(k)} shove ${fmtStack(plan.stacks[k])}bb`);
-    if (res.caller === null) parts.push('không ai call');
-    else {
-      const j = res.caller;
-      parts.push(`${who(j)} call (${cardsText(plan.cards[k])} vs ${cardsText(plan.cards[j])}, board ${cardsText(plan.board)})`);
-      parts.push(res.tie ? 'chia pot' : `${who(res.winner!)} thắng`);
-    }
+  const showdown = res.inHand.length > 1;
+  const blinds = res.inHand.filter((p) => res.acts[p] === 'blind');
+  if (blinds.length) parts.push(`${names(blinds)} all-in từ blind / ante`);
+  if (res.shover !== null) {
+    const bb = plan.stacks.length - 1;
+    parts.push(res.shover === bb - 1 && res.acts[bb] === 'blind' ? `${who(res.shover)} call` : `${who(res.shover)} shove ${fmtStack(plan.stacks[res.shover])}bb`);
+    res.acts.forEach((a, p) => {
+      if (a === 'call' || a === 'callFold') parts.push(`${who(p)} call`);
+      if (a === 'over') parts.push(`${who(p)} all-in lại ${fmtStack(plan.stacks[p])}bb`);
+    });
+    res.acts.forEach((a, p) => { if (a === 'callFold') parts.push(`${who(p)} fold`); });
+    if (!showdown) parts.push('không ai call');
+  } else if (!showdown) parts.push(`fold tới ${who(res.inHand[0])}, ${res.acts[res.inHand[0]] === 'walk' ? 'BB ăn blind' : 'ăn pot'}`);
+  if (showdown) {
+    parts.push(`${res.inHand.map((p) => `${L[p]} ${cardsText(plan.cards[p])}`).join(' vs ')}, board ${cardsText(plan.board)}`);
+    if (res.winner !== null) parts.push(`${who(res.winner)} thắng`);
+    else if (res.pots.length === 1) parts.push('chia pot');
+    else res.pots.forEach((x, i) => parts.push(`${i ? `side pot${res.pots.length > 2 ? ` ${i}` : ''}` : 'pot chính'} ${fmtStack(x.amount)}bb: ${names(x.winners)}${x.winners.length > 1 ? ' chia' : ''}`));
   }
   for (const b of busted) parts.push(`${who(b.pos)} bị loại (hạng ${b.place})`);
   return parts.join(' → ');
 }
+
+/** The hero was in the pot at the end, or put chips in by choice (an uncontested walk does not count). */
+export const heroIn = (plan: HandPlan, res: HandResult): boolean => {
+  const a = res.acts[plan.heroPos];
+  return a === 'walk' ? res.inHand.length > 1 : a !== null && a !== 'fold';
+};
 
 /** Bust places of the positions at 0 chips: the smaller starting stack finishes lower; `left` players were in. */
 export function bustPlaces(start: readonly number[], final: readonly number[], left: number): { pos: number; place: number }[] {
@@ -405,16 +532,18 @@ export const bustRate = (avgBb: number): number => clamp(BUST_K / Math.max(1e-9,
  * Applies a finished hand: the table's new stacks, the busts (places; the hero's finish), the field's busts, the
  * blind level, table balancing and the button. Returns the next state (the input is not changed).
  */
-export function finishHand(prev: RunState, plan: HandPlan, res: Extract<Resolution, { shover: number | null }>, extra?: { decision?: RunDecision; auto?: boolean }): RunState {
+export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extra?: { decision?: RunDecision; auto?: boolean; free?: boolean }): RunState {
   const st: RunState = structuredClone(prev);
   const rand = randOf(st);
   st.no = plan.no;
   if (extra?.decision) st.decisions.push(extra.decision);
   if (extra?.auto) st.auto++;
-  const busted = bustPlaces(plan.stacks, res.final, plan.left);
+  if (extra?.free) st.free = (st.free ?? 0) + 1;
+  // Two bust in one hand: the bigger stack after the antes finishes higher (TDA rule 22).
+  const busted = bustPlaces(posts({ stacks: plan.stacks, ante: plan.game.ante }).live, res.final, plan.left);
   plan.seat.forEach((i, p) => { st.seats[i]!.chips = Math.max(0, res.final[p]) * st.bb; });
   const heroBust = busted.find((b) => b.pos === plan.heroPos);
-  const heroInvolved = res.shover === plan.heroPos || res.caller === plan.heroPos;
+  const heroInvolved = heroIn(plan, res);
   st.log.push({ no: plan.no, text: handText(plan, res, busted), ...(heroInvolved ? { hero: true } : {}) });
   for (const b of busted) st.seats[plan.seat[b.pos]] = null;
   if (heroBust) {
@@ -447,9 +576,11 @@ export function finishHand(prev: RunState, plan: HandPlan, res: Extract<Resoluti
     st.finish = { place: left, prize: prizeOf(st, left), won: false, seat: true };
     return st;
   }
-  if (st.no % handsPerLevel(st) === 0) {
+  if (nextLevelIn(st) <= 0) {
     st.level++;
-    st.bb = nextBigBlind(st.bb, st.total / left, st.config.avgBb);
+    st.bb = nextBigBlind(st.bb);
+    st.levelAt = st.no;
+    st.levelLen = levelHands(handsPerLevel(st), st.total / left / st.bb, st.config.avgBb);
     st.trail.push(st.seats[heroSeat(st)]!.chips / st.bb);
   }
   balance(st, rand);
@@ -504,48 +635,67 @@ export function balance(st: RunState, rand: () => number): void {
 export const reportFor = (reports: readonly StudyReport[], node: StudyNode): StudyReport | undefined =>
   reports.find((r) => r.node.action === node.action && r.node.hero === node.hero && r.node.opener === node.opener);
 
-export type HeroTurn =
-  | { ask: true; report: StudyReport }
-  /** Played for the hero by the solver's strategy (`act`), not scored; `why` in Vietnamese. */
-  | { ask: false; act: HeroAct; why: string };
-
 /**
- * Whether the hero decides at `node` or the model plays for him: outside push/fold (pushFoldSkip), a node not reached at
- * equilibrium (rare) or without a report → the solver's frequency against the hero's draw; with autoFold a clear fold.
+ * The hero's turn: his to decide, always. `free` (Vietnamese) = why the answer is not scored; null = scored with `report`.
+ * `fold` = only with autoFold: a scored turn the solver never plays and that loses AUTO_FOLD_BB or more is folded for him.
  */
-export function heroTurn(plan: HandPlan, node: StudyNode, report: StudyReport | undefined, autoFold: boolean): HeroTurn {
+export type HeroTurn = { fold: true } | { fold?: undefined; free: string } | { fold?: undefined; free: null; report: StudyReport };
+
+export function heroTurn(plan: HandPlan, turn: HeroStop, report: StudyReport | undefined, autoFold: boolean): HeroTurn {
   const cls = plan.cls[plan.heroPos];
-  const bySolver = (why: string): HeroTurn => ({ ask: false, act: report && plan.u[plan.heroPos] < report.freq[cls] ? 'play' : 'fold', why });
-  if (!report) return bySolver('không có lời giải cho tình huống này');
-  const why = runSkip(plan.stacks, node);
-  if (why) return bySolver(why);
-  if (report.rare) return bySolver('tình huống hiếm (solver gần như không đến đây)');
-  if (autoFold && report.freq[cls] < 0.005 && heroDiffBb({ ...report, floor: icmFloor(plan.game) }, cls) <= -AUTO_FOLD_BB) return { ask: false, act: 'fold', why: 'fold rõ ràng' };
-  return { ask: true, report };
+  const free = freeReason(plan, turn, report);
+  if (free !== null) return { free };
+  if (autoFold && report!.freq[cls] < 0.005 && heroDiffBb({ ...report!, floor: icmFloor(plan.game) }, cls) <= -AUTO_FOLD_BB) return { fold: true };
+  return { free: null, report: report! };
 }
 
+/** Why the push/fold solution cannot score this turn (null: it can). */
+function freeReason(plan: HandPlan, { stop, others }: HeroStop, report: StudyReport | undefined): string | null {
+  // Exact with one player already in only when he is the last one left to answer (SB vs a BB all-in on his post).
+  const onlyBb = stop.action === 'open' && stop.hero === plan.stacks.length - 2 && others.length === 1 && others[0] === plan.stacks.length - 1;
+  if (others.length && !onlyBb) return 'đã có người khác all-in hoặc call trước bạn, lời giải chỉ tính một người call';
+  const { blind, live } = posts({ stacks: plan.stacks, ante: plan.game.ante });
+  const bb = plan.stacks.length - 1;
+  if (stop.action === 'call' && stop.hero !== bb && live[stop.opener] <= blind[bb] + EPS) return 'shove không quá 1bb nên BB chắc chắn vào pot, lời giải chỉ tính một người call';
+  if (!report) return 'không có lời giải cho tình huống này';
+  const why = runSkip(plan.stacks, stop);
+  if (why) return why;
+  if (report.rare) return 'tình huống hiếm, solver gần như không đến đây';
+  const sb = stop.action === 'open' && !onlyBb && stop.hero === plan.stacks.length - 2;
+  if (sb && heroDiffBb({ ...report, floor: icmFloor(plan.game) }, plan.cls[plan.heroPos]) <= 0) return 'SB với tay này ngoài đời thường limp, mà ở đây chỉ có shove hoặc fold';
+  return null;
+}
+
+/** Deepest effective stack at which a shove from BTN / SB is still a normal play to call against (realism review U-8). */
+export const LATE_SHOVE_MAX_BB = 15;
+
 /**
- * Why the hero's node is outside the push/fold model (null: inside). Open: drill.ts pushFoldSkip. Call: only when the
- * effective stack (shover vs hero) is above PUSH_FOLD_MAX_BB — a short hero facing a big stack's shove is the most common
- * call a short stack faces and stays a push/fold decision (QA T-7 P-3; the drill's rule looks at the shover only).
+ * Why the hero's node is outside the push/fold model (null: inside). Open: drill.ts pushFoldSkip. Call: by the effective
+ * stack (shover vs hero), as a short hero facing a big stack's shove stays a push/fold decision (QA T-7 P-3). Solvers with
+ * a small raise do not open-shove deeper than about 12bb from UTG–CO or 15bb from BTN / SB (qa/reports/realism-1).
  */
 export function runSkip(stacks: readonly number[], node: StudyNode): string | null {
-  if (node.action === 'call') return Math.min(stacks[node.opener], stacks[node.hero]) > PUSH_FOLD_MAX_BB ? 'stack hiệu dụng > 20bb, ngoài vùng push/fold' : null;
+  if (node.action === 'call') {
+    const max = node.opener < stacks.length - 3 ? OPEN_SHOVE_MAX_BB : LATE_SHOVE_MAX_BB;
+    return Math.min(stacks[node.opener], stacks[node.hero]) > max ? `stack hiệu dụng > ${max}bb: ở vị trí đó ngoài đời hiếm ai open shove sâu như vậy` : null;
+  }
   const skip = pushFoldSkip(stacks, node);
   if (!skip) return null;
-  return skip === 'openDepth' ? 'open từ UTG–CO với stack hiệu dụng > 12bb: thực tế thường min-raise, mô hình chỉ có shove / fold' : 'stack > 20bb, ngoài vùng push/fold';
+  return skip === 'openDepth' ? `open từ UTG–CO với stack hiệu dụng > ${OPEN_SHOVE_MAX_BB}bb: ngoài đời thường min-raise` : `stack > ${PUSH_FOLD_MAX_BB}bb: ngoài đời thường raise nhỏ hoặc limp`;
 }
 
 /** Scores the hero's answer (drill.ts scoreDecision with the hand's ICM floor) and its record. */
 export function scoreRunDecision(st: RunState, plan: HandPlan, report: StudyReport, act: HeroAct): { score: DrillScore; decision: RunDecision } {
   const cls = plan.cls[plan.heroPos];
-  const score = scoreDecision({ ...report, floor: icmFloor(plan.game) }, cls, act);
+  // One caller at most: for the solver calling and going over the top are the same play.
+  const score = scoreDecision({ ...report, floor: icmFloor(plan.game) }, cls, act === 'fold' ? 'fold' : 'play');
   const node = report.node;
-  const word = playWord(node.action);
+  const shortBb = node.action === 'open' && vsShortBb(plan);
+  const word = shortBb ? 'call' : playWord(node.action);
   const decision: RunDecision = {
     no: plan.no, level: st.level, pos: plan.labels[plan.heroPos], stackBb: plan.stacks[plan.heroPos],
-    title: node.action === 'open' ? 'Open shove' : `Gặp shove của ${plan.labels[node.opener]} (${fmtStack(plan.stacks[node.opener])}bb)`,
-    hand: HAND_CLASSES[cls].label, action: actName(act, word), best: actName(score.best, word), grade: score.grade,
+    title: shortBb ? `BB all-in từ blind (${fmtStack(plan.stacks[plan.heroPos + 1])}bb)` : node.action === 'open' ? 'Open shove' : `Gặp shove của ${plan.labels[node.opener]} (${fmtStack(plan.stacks[node.opener])}bb)`,
+    hand: HAND_CLASSES[cls].label, action: act === 'over' ? 'all-in lại' : actName(act, word), best: actName(score.best, word), grade: score.grade,
     ev_loss_bb: score.lossBb, stake_bb: score.stakeBb, ev_loss_icm: score.lossShare, lossBuyIns: score.lossShare === null ? null : score.lossShare * st.pool,
     mode: report.mode,
   };
@@ -573,6 +723,7 @@ export function parseRun(raw: unknown): RunState | null {
   const okDecision = (d: RunDecision) => d && Number.isInteger(d.no) && ['pos', 'title', 'hand', 'action', 'best', 'grade'].every((k) => typeof d[k as keyof RunDecision] === 'string')
     && Number.isFinite(d.ev_loss_bb) && Number.isFinite(d.stake_bb) && Number.isFinite(d.stackBb) && (d.lossBuyIns === null || Number.isFinite(d.lossBuyIns));
   if (!s.decisions.every(okDecision)) return null;
+  if (![s.free, s.levelAt, s.levelLen].every((x) => x === undefined || Number.isFinite(x))) return null;
   const f = s.finish;
   if (f !== null && !(f && typeof f === 'object' && Number.isInteger(f.place) && f.place >= 1 && Number.isFinite(f.prize) && typeof f.won === 'boolean')) return null;
   const heroes = s.seats.filter((x) => x?.id === 0).length;
@@ -587,5 +738,5 @@ export function runSummary(st: RunState) {
   const heroBb = hs >= 0 ? st.seats[hs]!.chips / st.bb : 0;
   const avgBb = st.total / Math.max(1, left) / st.bb;
   const lossBuyIns = st.decisions.reduce((a, d) => a + (d.lossBuyIns ?? 0), 0);
-  return { left, paid: paid(st), heroBb, avgBb, lossBuyIns, nextLevelIn: handsPerLevel(st) - (st.no % handsPerLevel(st)) };
+  return { left, paid: paid(st), heroBb, avgBb, lossBuyIns, nextLevelIn: Math.max(1, nextLevelIn(st)) };
 }

@@ -80,23 +80,27 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/TourneyRun.tsx, worker request `run`).
 - **What the user does.** Picks a start (mid / near bubble / bubble / FT bubble / final table: the settings' stage
   presets for players left), the average stack at the start (10 / 15 / 20bb; the hero starts at the average), the blind
-  speed (regular / turbo / hyper = 20 / 12 / 6 hands per level, blinds ×1.25 per level), the EV model and auto-fold;
+  speed (regular / turbo / hyper = 20 / 12 / 6 hands per level; blinds 1.000/2.000, 1.250/2.500, 1.500/3.000 …, `nextBigBlind`; fewer
+  hands per level when the average stack grows, `levelHands`), the EV model and auto-fold;
   then plays hand after hand until busted or the winner. Shove / call = S / C, fold = F, next hand = Space.
 - **Table and field.** The hero's table has the settings' table size; the other players left are the field (a count
   and their chips). Before each hand the table is balanced to the seat count of evenly split tables (12 left on 9-max =
   6-handed); extra villains move to the field, missing seats come from it with a stack drawn log-normally around the
   field's average (the last field player takes the field's exact chips: chips are conserved). Players busted at the
-  table take the lowest places left (smaller starting stack lower). The field loses players at 1.2 / A busts per other
+  table take the lowest places left (smaller stack after the antes lower, TDA rule 22). The field loses players at 1.2 / A busts per other
   table and hand (A = average stack in bb, clamped 0.03–0.25), a Poisson draw. Satellites end when everyone left has a
   seat.
 - **One hand.** A game of the multiway push/fold solver (stacks over 100bb capped for the solver only; ICM with the
   settings' payouts and the realistic field shape at the field's average), solved by the worker at the solver's default
   target with action EVs (cached; the next hand is solved while the result is read). Every card is dealt; villains act
   by their solver frequency (one uniform draw per seat, so a resolved hand is reproducible), the hero decides at his node
-  (open shove, or call vs a shove), the board is dealt and evaluated, chips move by the solver's own accounting.
-- **Not asked (played by the model, not scored).** Nodes outside push/fold (`pushFoldSkip`: > 20bb, deep UTG–CO opens),
-  nodes not reached at equilibrium (rare), forced calls, and with auto-fold the clear folds (solver < 0.5%, folding
-  ≥ 1bb better). Hands without the hero go to the log.
+  (open shove, or call vs a shove), the board is dealt and evaluated, main and side pots are paid by `pots.ts`. A blind all-in on his
+  post stays in the hand; more than one player can call a shove (villains behind a call: `overcallOk`, a rule of thumb: AA–QQ / AK, or any
+  calling hand at a cheap price); the hero may also go all-in over a shove.
+- **The hero always decides (realism review, 2026-12-25).** Every turn he has is asked, with the pot, the price and the callers so far. Not
+  scored, with the reason on screen: someone else is already in (the solver has one caller), over 20bb or a UTG–CO open over 12bb
+  effective, a call against a shove over 12bb effective from UTG–CO / 15bb from BTN–SB (`runSkip`), an SB hand whose best answer is fold (it would limp),
+  nodes not reached at equilibrium. Auto-fold is a shortcut, off by default. Before, the model played 44 % of his turns, all-ins included.
 - **Scoring.** As the push/fold drill (`scoreDecision` with the hand's ICM floor): grade, EV lost in bb and, for ICM
   hands, the $EV lost in buy-ins (share of the pool × pool). The side panel shows the drill stats, a decision table, the
   hand log, the hero's stack at every level; the end shows place, prize (buy-ins) and the EV lost, with the note that

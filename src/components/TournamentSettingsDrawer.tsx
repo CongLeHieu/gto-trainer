@@ -3,7 +3,7 @@ import type { SettingsFocus } from './TournamentSettings';
 import { fmtBb, pctShare } from '../lib/format';
 import {
   ANTE_DEFAULTS, ANTE_LABELS, ANTE_MAX, AnteType, defaultBountyUnits, defaultSettings, EVENT_LABELS, EVENT_TYPES, EventType, FIELD_SIZE_ERROR, FIELD_SIZES,
-  hasBounty, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
+  hasBounty, itmNote, MAX_FIELD_SIZE, MAX_PASTE_CHARS, PAYOUT_LABELS, parsePayoutTable, PayoutPresetId, SB_LABELS, SITE_LABELS, SITE_PRESETS,
   seatedNote, sitePreset, SitePresetId, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, tableLabel, TableSize, TournamentSettings,
   validateSettings, validField, withCustomPayouts, withEventType, withFieldSize, withPayoutPreset, withStage, withTableSize,
 } from '../lib/tournament';
@@ -336,6 +336,7 @@ function SettingsForm({ initial, focus, touched, load, onSave, onCancel }: {
         </label>
       </div>
       {seated && <p className="warn small">{seated}</p>}
+      {itmNote(s) && <p className="warn small">{itmNote(s)}. Giảm số người còn lại nếu muốn tính sau khi vào tiền.</p>}
       <p className="small muted">Số người còn lại và stack trung bình tự đặt theo giai đoạn (ước lượng), có thể sửa.</p>
       <label className="field">Stack từng ghế (bb, tuỳ chọn — ví dụ bàn cuối)
         <input type="text" autoFocus={focus === 'stacks'} value={lists.stacks} placeholder="vd: 25, 40, 12.5, 60" onChange={(e) => applyList('stacks', e.target.value)} />
