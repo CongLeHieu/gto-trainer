@@ -6,6 +6,7 @@
 // request in flight (QA B-45 F-2 / R-3), a queued request of an older drill is never sent, and a stale answer is dropped
 // by its generation number. A node is prepared for a level; its hand is dealt, and its modes and roll fixed, when shown.
 import { decisionClock } from './decisionClock';
+import { logDecision, logSkipped } from './decisionLog';
 import { modeToggles } from './ModeToggles';
 import { moduleStore } from './moduleStore';
 import { compute, ComputeRequest } from '../lib/compute';
@@ -17,7 +18,7 @@ import {
   actionLabels, defaultPfdConfig, drawUnit, parsePfdConfig, PfdConfig, PfdConfigError, pfdIcmOffText, PfdModel, pfdNotes, PFD_NO_SPOT, pfdPrompt, PfdScore,
   pfdSizes, pfdUnits, SeatState, seatStates, spotName, subgameCandidates, usableReport,
 } from '../lib/drillPreflop';
-import { joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PfdReplay, PFD_HISTORY_MAX, readPfdDecision } from '../lib/drillPreflopHistory';
+import { joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PfdReplay, PFD_HISTORY_MAX, pfdLevelKey, PFD_LOCAL_KEY, readPfdDecision } from '../lib/drillPreflopHistory';
 import { clearDealable, dealPfd, drawRoll, pfdLevelConfig, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, PfdRng, scorePfd } from '../lib/drillPreflopLevel';
 import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
@@ -53,7 +54,8 @@ export interface Solved {
 /** A dealt hand; `roll`: RNG mode only; `pos`: a replay's number and the run's size. */
 export interface Shown extends Solved { deal: Dealt; modes: DrillModes; roll?: number; pos?: [number, number] }
 export interface Answered { score: PfdScore; rng?: PfdRng; timeout: boolean }
-interface Active { config: PfdConfig; settings: TournamentSettings }
+/** `focus`: a drill of the daily plan (T-8), run on its own config as Tự chọn whatever the level; `id` tags its decisions. */
+interface Active { config: PfdConfig; settings: TournamentSettings; focus?: { id: string; name: string } }
 /** Open report: the current session, or a past one by id. */
 interface ReportView { id: string; owner: string }
 
@@ -94,8 +96,7 @@ export const clock = decisionClock();
 // User: level state and history
 // ---------------------------------------------------------------------------------------------
 
-const LOCAL_KEY = 'gto.pfDrillHistory:anon';
-const levelKeyOf = (uid: string) => `gto.pfDrillLevel:${uid || 'anon'}`;
+const LOCAL_KEY = PFD_LOCAL_KEY;
 const writes = debouncedStore(browserStore);
 if (typeof window !== 'undefined') {
   addEventListener('pagehide', writes.flush);
@@ -110,9 +111,10 @@ let levelUser: string | null = null;
 export function loadUser(uid: string) {
   if (levelUser !== uid) {
     writes.flush(); // the old user's pending writes first
+    if (store.get().active?.focus) quit(); // a plan drill is the old user's
     if (levelUser !== null) { newSession(); store.set({ report: null, saveErr: '' }); } // the session is the old user's (QA R-1)
     levelUser = uid;
-    const raw = browserStore.getItem(levelKeyOf(uid));
+    const raw = browserStore.getItem(pfdLevelKey(uid));
     // A player from before the levels (an old stored config, no level yet) keeps that config: Tự chọn, stored now, because
     // the config loses its old form on the next change.
     if (raw === null && preLevelConfig) setLevelState({ ...defaultLevelState(), level: null });
@@ -141,7 +143,7 @@ if (typeof window !== 'undefined') {
 
 export function setLevelState(state: LevelState, banner: LevelChange = null) {
   levelStore.set({ state, banner });
-  if (levelUser !== null) writes.set(levelKeyOf(levelUser), () => JSON.stringify(state));
+  if (levelUser !== null) writes.set(pfdLevelKey(levelUser), () => JSON.stringify(state));
 }
 
 function save(record: PfdDecision, uid: string) {
@@ -150,7 +152,11 @@ function save(record: PfdDecision, uid: string) {
     historyStore.set({ rows });
     writes.set(LOCAL_KEY, () => JSON.stringify(historyStore.get().rows));
     // The session is still being restored: the decision moves to the account once it is known (B-66c).
-    onRestored(async (id) => { if (id && await saveToAccount(record, id)) removeLocal(record); });
+    onRestored(async (id) => {
+      if (!id || !await saveToAccount(record, id)) return;
+      removeLocal(record);
+      logDecision({ src: 'preflop', uid: id, rec: record }); // the account's plan may have loaded before the save
+    });
     return;
   }
   void saveToAccount(record, uid).then((ok) => { if (ok) store.set({ saveErr: '' }); });
@@ -202,6 +208,9 @@ export function newSession() {
 
 /** After this many requests without a usable node of the drawn kind, other kinds of the fetched sub-game are taken too. */
 const OTHER_KINDS_AFTER = 2;
+
+/** The level the run is dealt at (null: Tự chọn). */
+const runLevel = (a: Active | null): DrillLevel | null => (a?.focus ? null : levelStore.get().state.level);
 
 /** Generation of the running drill: answers of an older one are dropped. `pending`: the next hand being prepared. */
 let gen = 0;
@@ -284,6 +293,7 @@ async function prepareReplay(run: ReplayRun, t: number): Promise<Solved | null> 
       if (r.evVsFold.every((e) => Number.isFinite(e[it.cls]))) return { ...sub.at(it.node, r, [], null), replay: it };
     }
     settle(run);
+    logSkipped(it.card);
   }
   return null;
 }
@@ -294,10 +304,11 @@ async function prepareReplay(run: ReplayRun, t: number): Promise<Solved | null> 
  * node is remembered as dead; when none is left the config cannot deal (PfdConfigError, no retry). Ends: every iteration
  * kills at least the drawn pair.
  */
-async function prepare({ config: base, settings }: Active, t: number, rand: () => number = Math.random): Promise<Solved> {
+async function prepare(a: Active, t: number, rand: () => number = Math.random): Promise<Solved> {
+  const { config: base, settings } = a;
   const replayed = rp && await prepareReplay(rp, t);
   if (replayed) return replayed;
-  const { level } = levelStore.get().state;
+  const level = runLevel(a);
   const config = pfdLevelConfig(base, level);
   const n = settings.tableSize;
   const gameAt = (stackBb: number) => preflopGameFromSettings(settings, stackBb);
@@ -349,7 +360,7 @@ export function showNext() {
     if (g !== gen) return;
     waiting = -1;
     // Prepared for another level (changed meanwhile): prepared again.
-    if (!s.replay && s.level !== levelStore.get().state.level) { pending = null; showNext(); return; }
+    if (!s.replay && s.level !== runLevel(a)) { pending = null; showNext(); return; }
     store.set({ cur: deal(s), answer: null, loading: false });
     queue(a); // the next hand, while this one is answered
   }, (e: Error) => {
@@ -368,20 +379,20 @@ levelStore.subscribe(() => {
   if (level === lastLevel) return;
   lastLevel = level;
   const a = store.get().active;
-  if (a && pending && waiting !== gen && !rp) queue(a);
+  if (a && !a.focus && pending && waiting !== gen && !rp) queue(a);
 });
 
 /**
  * Starts (or re-deals) the drill; a replay run stops. A plain "Chia lại" with the same config and settings keeps the
- * hand being prepared (QA B-45 F-2: it is just as valid, and its request is already running).
+ * hand being prepared (QA B-45 F-2: it is just as valid, and its request is already running). `focus`: a plan drill.
  */
-export function start(config: PfdConfig, settings: TournamentSettings) {
+export function start(config: PfdConfig, settings: TournamentSettings, focus?: Active['focus']) {
   const a = store.get().active;
   if (rp || store.get().cur?.replay || !a || a.config !== config || a.settings !== settings) {
     endReplay();
     gen++;
     pending = null;
-    store.set({ active: { config, settings } });
+    store.set({ active: { config, settings, ...(focus ? { focus } : {}) } });
   }
   showNext();
 }
@@ -397,6 +408,15 @@ export function startReplay(items: PfdReplay[], settings: TournamentSettings) {
   showNext();
 }
 
+/** Leaves the plan's drill ("Thoát bài"): no run is active, the session keeps its answers. */
+export function quit() {
+  endReplay();
+  gen++;
+  turn++;
+  pending = null;
+  store.set({ active: null, cur: null, answer: null, loading: false, err: '' });
+}
+
 /** Records the answer: action `i` of the node, or 'timeout' (the timebank ran out). */
 export function answer(i: number | 'timeout') {
   const st = store.get();
@@ -409,8 +429,9 @@ export function answer(i: number | 'timeout') {
   const record = pfdDecision({
     sessionId: st.sessionId, node: cur.r.node, stackBb: cur.stackBb, model: cur.model === 'ICM' ? 'icm' : 'chipEV', settings: cur.settings, cls: cur.deal.cls,
     hard: cur.deal.hard, actions: cur.r.actions, labels: actionLabels(cur.r), title: spotName(cur.r), score, level: cur.level, replay: !!cur.replay, rng, timeout,
-    tb: cur.modes.timebank, ms: timed?.ms,
+    tb: cur.modes.timebank, ms: timed?.ms, drill: st.active?.focus?.id,
   });
+  logDecision({ src: 'preflop', uid: levelUser ?? '', rec: record });
   store.set({ answer: { score, rng, timeout }, session: [...st.session, record] });
   if (cur.replay && rp) settle(rp, isGood(score.grade));
   const lv = levelStore.get();

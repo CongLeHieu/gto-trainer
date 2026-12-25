@@ -20,10 +20,11 @@ import { LazySlot } from './ErrorBoundary';
 import { lazyRetry, memoImport } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 import { onSharedDrill } from './sharedDrill';
+import { leaveStep } from './trainerView';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
   GOOD_LABEL, GRADE_LABELS, appendLocalHistory, withoutDecision, DealtHand, defaultDrillConfig, defaultPko, DrillAction, DrillConfig, drillMode, drillPko, DrillRecord, DrillScore, drillSeatRange, drillSeats, satSeats, DrillSpot,
-  drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_MAX,
+  drillStageNote, drillStageOf, drillStageSettings, DRILL_STAGES, DRILL_STAGE_LABELS, drillStats, EARLY_PKO_NOTE, GRADE_LIMITS, historySummary, LOCAL_HISTORY_KEY, LOCAL_HISTORY_MAX,
   MAX_BB, mergeHistoryRows, MIN_BB, modeLabel, NODE_LABELS, OPEN_SHOVE_MAX_BB, parseLocalHistory, satelliteScenario, seatedStages, tableConfigErrors,
 } from '../lib/drill';
 import { hasSeatStacks } from '../lib/pushfoldMulti';
@@ -31,6 +32,7 @@ import {
   defaultLevelState, DrillLevel, DrillModes, levelBanner, LevelChange, levelConfigErrors, levelDesc, levelEvent, levelKey, levelLabel, LEVEL_POLICY,
   LevelState, parseLevelState,
 } from '../lib/drillLevel';
+import { isPlanTag } from '../lib/planTag';
 import type { ReplayItem } from '../lib/drillReport';
 import type { WithUnits } from '../lib/drillUnits';
 import { debouncedStore } from '../lib/debouncedStore';
@@ -113,10 +115,33 @@ export function startCustom(d: { id: string; name: string; config: DrillConfig; 
   customPanel.set({ open: false }); // the hand is below the panel
   startRun(a, 'new');
 }
+/** Replays past mistakes for the daily plan (T-8); the running drill, else the tab's own config, goes on after them. */
+export function startReview(groups: ReplayItem[][], settings: TournamentSettings) {
+  const d = store.get().draft ?? defaultDrillConfig(settings);
+  const config = d.source === 'table' || levelConfigErrors(d, levelStore.get().state.level, settings).length ? { ...defaultDrillConfig(settings), source: 'random' as const, pko: defaultPko(settings, 'random') } : d;
+  // Not a custom drill's session any more (its report rebuilds the hands on that drill's settings).
+  if (!store.get().active) claimSession();
+  customPanel.set({ open: false });
+  withRun((m) => m.startReplay(groups, 0, { config, settings }), store.get().active ?? { config, settings });
+}
+/** Starts the player's own drill for a free step of the plan (T-8), unless it is running or its config needs fixing first. */
+export function startOwn(settings: TournamentSettings) {
+  const { active, draft } = store.get();
+  if (active && !active.drill) return;
+  const config = draft ?? defaultDrillConfig(settings);
+  if (config.source === 'table' || levelConfigErrors(config, levelStore.get().state.level, settings).length) {
+    // The hands of a leak drill left running would not count for the free step.
+    if (isPlanTag(active?.drill?.id)) withRun((m) => m.quit());
+    return;
+  }
+  store.set({ draft: config });
+  claimSession();
+  startRun({ config, settings });
+}
 /** Hover / focus of a "Báo cáo" button: the report chunk starts loading before the click. */
 const reportPrefetch = { onMouseEnter: SessionReport.preload, onFocus: SessionReport.preload };
 
-const LOCAL_KEY = 'gto.drillHistory:anon';
+const LOCAL_KEY = LOCAL_HISTORY_KEY;
 
 // Module-level: a running drill survives tab switches (its requests keep running and land here).
 export const store = moduleStore({
@@ -181,10 +206,13 @@ const ended = new Map<string, DrillRecord[]>();
  */
 export const levelStore = moduleStore({ key: null as string | null, state: defaultLevelState(), banner: null as LevelChange });
 
-function loadLevel(uid: string | undefined) {
-  const key = levelKey(uid);
-  if (levelStore.get().key === key) return;
+/** Loads the level of user `uid`, unless it is the loaded one; the daily plan calls it before it starts a drill (T-8). */
+export function loadLevel(uid: string | undefined) {
+  const key = levelKey(uid), old = levelStore.get().key;
+  if (old === key) return;
   writes.flush(); // the old key's pending write first
+  // A plan drill is the old user's: the new one's hands would be tagged with it and not count for the level.
+  if (old !== null && isPlanTag(store.get().active?.drill?.id)) withRun((m) => m.quit());
   levelStore.set({ key, state: parseLevelState(browserStore.getItem(key)), banner: null });
 }
 
@@ -268,6 +296,7 @@ export function DrillTab({ user }: { user: User | null }) {
   useEffect(() => { if (store.get().report && store.get().report?.owner !== owner) store.set({ report: null }); }, [owner]);
   // The drill no longer matches what the user set up: offer to apply.
   const custom = st.active?.drill;
+  const planDrill = isPlanTag(custom?.id);
   const ofReport = report?.current ? sessionDrill : undefined;
   const changed = !!st.active && !custom && (st.active.settings !== settings || st.active.config !== st.draft);
   // A hand is only shown by the engine, so R is loaded whenever there is one to answer.
@@ -312,6 +341,7 @@ export function DrillTab({ user }: { user: User | null }) {
   // The Cấu hình disclosure is closed by default (UX-1 B-52) and closes again when a run starts: a new key remounts it.
   const [configKey, closeConfig] = useReducer((n: number) => n + 1, 0);
   const startNow = () => {
+    if (planDrill) leaveStep();
     store.set({ draft });
     closeConfig();
     claimSession();
@@ -324,7 +354,7 @@ export function DrillTab({ user }: { user: User | null }) {
         <h2>Drill giải đấu — push/fold ≤ 20bb</h2>
         <p className="muted small">Mỗi ván một quyết định shove / fold hoặc call / fold, chấm theo EV mất so với lời giải Nash push/fold của chính tình huống đó.</p>
         <div className="row">
-          <button className={st.active && !custom ? 'dr-start' : 'primary dr-start'} disabled={blockedStart} onClick={startNow}>{st.active && !custom ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}</button>
+          <button className={st.active && (!custom || planDrill) ? 'dr-start' : 'primary dr-start'} disabled={blockedStart} onClick={startNow}>{st.active && !custom ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : planDrill ? 'Chơi drill thường' : 'Bắt đầu drill'}</button>
           <label>Bàn{' '}
             <select
               aria-label="Bàn" value={draft.source}
@@ -342,8 +372,8 @@ export function DrillTab({ user }: { user: User | null }) {
             onClick={() => customPanel.set({ open: !showCustom })}>Bài drill của tôi</button>
           {custom && (
             <span className="small dr-custom">
-              Đang chơi bài <b>{custom.name}</b> (không tính lên/xuống cấp).{' '}
-              <button className="link small" onClick={() => { withRun((m) => m.quit()); customPanel.set({ open: true }); customBtn.current?.focus(); }}>Thoát bài</button>
+              {planDrill ? 'Đang luyện' : 'Đang chơi bài'} <b>{custom.name}</b> (không tính lên/xuống cấp{planDrill && st.active!.settings !== settings ? '; vẫn theo thiết lập giải lúc bắt đầu' : ''}).{' '}
+              <button className="link small" onClick={() => { withRun((m) => m.quit()); if (planDrill) leaveStep(); else customPanel.set({ open: true }); customBtn.current?.focus(); }}>Thoát bài</button>
             </span>
           )}
         </div>

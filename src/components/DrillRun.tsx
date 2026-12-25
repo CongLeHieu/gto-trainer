@@ -22,6 +22,7 @@ import { Card } from './Card';
 import './drillTable.css';
 import { fmtBb } from './display';
 import { LazySlot } from './ErrorBoundary';
+import { logDecision, logSkipped } from './decisionLog';
 import { lazyRetry, memoImport } from './lazyRetry';
 import { TimerBar } from './decisionClock';
 import { clock, clockPause, clockShow, clockStop, modesAt, ModesRow } from './DrillModes';
@@ -36,7 +37,7 @@ import {
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
-import { dealFiltered, drawAtPos, nodesAtPos } from '../lib/drillFilter';
+import { dealFiltered, drawAtPos, drawInBand, nodesAtPos } from '../lib/drillFilter';
 import { adaptStep, CLEAR_VARIETY, DrillLevel, DrillModes, level1Dealable } from '../lib/drillLevel';
 import { balancedNodes, levelSpotConfig, NodeCounts, policyAllows } from '../lib/drillPolicy';
 import type { ReplayItem } from '../lib/drillReport';
@@ -66,6 +67,8 @@ const runLevel = (a: Active | null): DrillLevel | null => (a?.drill ? null : lev
 
 /** Spots generated before giving up when no candidate node has a real decision. */
 const ATTEMPTS = 4;
+/** The same for a leak drill (T-8): about half of the satellite bubble's opens are any-two shoves, and the player cannot change its config. */
+const BAND_ATTEMPTS = 12;
 const CANCELLED = 'Đã huỷ. Bấm Thử lại để giải tình huống khác.';
 const NO_SPOT = 'Không tìm được tình huống có quyết định thật (mọi node đều hiếm hoặc bắt buộc call). Thử đổi stack hoặc loại tình huống.';
 const NO_TABLE_SPOT = 'Mọi tình huống của bàn này đều là hiếm / bắt buộc call / không có quyết định (ví dụ shove mọi bài). Thử bật Xoay button hoặc đổi loại tình huống.';
@@ -199,7 +202,8 @@ const solved = (spot: DrillSpot, r: DrillSolution[number], replay?: ReplayItem):
  */
 async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Promise<Solved[]> {
   if (a.config.source === 'table') return prepareTable(a, g, signal, job);
-  for (let i = 0; i < ATTEMPTS; i++) {
+  const attempts = a.config.effBb ? BAND_ATTEMPTS : ATTEMPTS;
+  for (let i = 0; i < attempts; i++) {
     if (g !== gen || signal.aborted) throw abortError();
     const level = runLevel(a);
     const base = level === null ? a.config : levelSpotConfig(a.config, level, a.settings);
@@ -216,7 +220,7 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
       const { fieldSpot } = await fieldChunk();
       draw = (nodes) => fieldSpot(a.settings, { ...cfg, nodes }, stage);
     }
-    const spot = drawAtPos(cfg.heroPos, (anyNode) => draw(anyNode ? all : types));
+    const spot = drawInBand(cfg.effBb, () => drawAtPos(cfg.heroPos, (anyNode) => draw(anyNode ? all : types)));
     expectHands(job, expected(handsPerSolve(spot.game.mode)));
     // Satellite scenario (B-60) and field tables (DRILL-3 D-3: short-handed PKO final tables have any-two calls):
     // degenerate nodes are skipped. While the user waits (`urgent`), the worker solves only the first candidate's
@@ -224,7 +228,7 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     const rs = (await solve<DrillSolution>(job, {
       kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), urgent: waiting,
       ...(spot.sat !== undefined || cfg.stacks === 'field' ? { skipDegenerate: true } : {}),
-    }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r, i < ATTEMPTS / 2 ? CLEAR_VARIETY : 1));
+    }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r, i < attempts / 2 ? CLEAR_VARIETY : 1));
     if (g === gen) {
       yieldSum += rs.length;
       yieldN++;
@@ -304,7 +308,7 @@ async function produce(a: Active, g: number, signal: AbortSignal, job: Job): Pro
     for (const it of group) {
       const r = rs.find((x) => sameNode(x.node, it.spot.candidates[0]));
       if (r) out.push(solved(it.spot, r, it));
-      else settle(run, it);
+      else { settle(run, it); logSkipped(it.card); }
     }
     if (out.length) return out;
   }
@@ -514,6 +518,7 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
   const extra = { rng, timeout: a === 'timeout', ms: timed?.ms, ...(modes.timebank ? { tb: modes.timebank } : {}), drill };
   const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true, ...extra } : { hard: deal.hard, prem: deal.prem, level, ...extra });
   store.set({ answer: { score, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
+  logDecision({ src: 'pushfold', uid: uid ?? '', rec: record });
   if (replay && rp) settle(rp, replay, isGood(score.grade));
   // Adaptive level (replays and Tự chọn answers are not counted); a change shows its banner until the next answer.
   const lv = levelStore.get();
@@ -523,7 +528,11 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
   if (!uid) {
     appendLocal(record);
     // The session is still being restored: the decision moves to the account once it is known (B-66c).
-    onRestored(async (id) => { if (id && await saveToAccount(id, record)) removeLocal(record); });
+    onRestored(async (id) => {
+      if (!id || !await saveToAccount(id, record)) return;
+      removeLocal(record);
+      logDecision({ src: 'pushfold', uid: id, rec: record }); // the account's plan may have loaded before the save
+    });
     return;
   }
   void saveToAccount(uid, record).then((ok) => { if (ok) store.set({ saveErr: '' }); });

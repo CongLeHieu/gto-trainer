@@ -1,0 +1,218 @@
+// "Kế hoạch luyện" (T-8): the plan of the day, the biggest leaks, the hands under review and the weekly trend, over the
+// history of both drills. Lazy chunk (TrainerTab); state and loading in planRun.ts, maths in lib/leaks.ts and lib/dailyPlan.ts.
+import './trainingPlan.css';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { decisionLog } from './decisionLog';
+import { fmtBb } from './display';
+import { GroupTable } from './DrillStatsLine';
+import { closeBar, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
+import { Term } from './Term';
+import { planBar } from './trainerView';
+import { useTournamentSettings } from './TournamentSettings';
+import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
+import { DRILL_STAGE_LABELS, DrillStage, DrillStats, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
+import { effectiveOf, situationText } from '../lib/drillReport';
+import {
+  breakdown, counted, dayOf, dayText, DIR_LABELS, dueCards, FEW_N, GROUP_N, LEAK_MIN_N, LeakGroup, leakProfile, ReviewCard, reviewCards, REVIEW_DAYS, SRC_LABELS, weekly,
+} from '../lib/leaks';
+
+const NOTHING = 'Phần này không chơi được với Thiết lập giải hiện tại (loại giải, payout, giai đoạn hoặc số ghế đã khác). Đổi lại thiết lập giải để chơi tiếp.';
+const LEAKS_SHOWN = 5;
+
+/** Today's day number, updated when the page is shown again (a page left open overnight). */
+function useToday(): number {
+  const [day, setDay] = useState(() => dayOf(new Date()));
+  useEffect(() => {
+    const f = () => setDay(dayOf(new Date()));
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, []);
+  return day;
+}
+
+export function TrainingPlan({ uid = '' }: { uid?: string }) {
+  const settings = useTournamentSettings();
+  const st = planStore.use();
+  const log = decisionLog.use();
+  const day = useToday();
+  useEffect(() => { closeBar(); load(uid); }, [uid]);
+  const mine = st.uid === uid;
+  const loaded = mine ? st.loaded : null;
+  useEffect(() => { if (loaded) ensurePlan(settings, day); }, [loaded, settings, day]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- trainRows reads the stores behind `loaded` and `log`
+  const { recent, history } = useMemo(() => trainRows(), [loaded, log]);
+  const leaks = useMemo(() => leakProfile(recent), [recent]);
+  const review = useMemo(() => reviewCards(history), [history]);
+  const [msg, setMsg] = useState('');
+  const run = (start: Promise<boolean>) => {
+    setMsg('');
+    start.then((ok) => { if (!ok) setMsg(NOTHING); }, (e: Error) => setMsg(`Không mở được drill: ${e.message}`));
+  };
+
+  if (mine && st.err) {
+    return <div className="panel"><h2>Kế hoạch luyện</h2><p className="error small" role="alert">{st.err}</p><button onClick={() => load(uid)}>Thử lại</button></div>;
+  }
+  if (!loaded || st.plan?.day !== day) return <p className="muted" role="status">Đang tải lịch sử luyện tập…</p>;
+  const n = counted(recent).length;
+  return (
+    <div className="two-col drill tp">
+      <div>
+        <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(startStep(settings, s))} msg={msg} fresh={n === 0} />
+        <Leaks leaks={leaks} n={n} play={(g) => run(startLeak(settings, g))} />
+      </div>
+      <div>
+        <Review cards={review.cards} learnt={review.learnt} day={day} />
+        <Weeks weeks={weekly(recent, 6, loaded.from)} />
+        {n > 0 && (
+          <div className="panel">
+            <h3>Chi tiết điểm mạnh, yếu</h3>
+            {(['pushfold', 'preflop'] as const).map((src) => {
+              const groups = breakdown(recent, src).filter((g) => g.rows.length);
+              return groups.length > 0 && (
+                <details key={src}><summary>{SRC_LABELS[src]}</summary>{groups.map((g) => <GroupTable key={g.title} title={g.title} rows={g.rows} />)}</details>
+              );
+            })}
+          </div>
+        )}
+        {!uid && <p className="muted small">Chưa đăng nhập: kế hoạch dựa trên 500 quyết định gần nhất của mỗi drill trong trình duyệt này. Đăng nhập trước khi luyện để giữ lịch sử lâu hơn.</p>}
+      </div>
+    </div>
+  );
+}
+
+function Today({ steps, done, play, msg, fresh }: { steps: PlanStep[]; done: number[]; play: (s: PlanStep) => void; msg: string; fresh: boolean }) {
+  const next = steps.findIndex((s, i) => done[i] < stepHands(s));
+  const left = steps.reduce((a, s, i) => a + stepHands(s) - done[i], 0);
+  const free = steps.every((s) => s.type === 'free');
+  // Back from the bar above a drill: the keyboard goes on from the next step.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!planBar.get().back) return;
+    planBar.set({ back: false });
+    (ref.current?.querySelector<HTMLElement>('.tp-steps .primary') ?? ref.current?.querySelector('h2'))?.focus();
+  }, []);
+  return (
+    <div className="panel" ref={ref}>
+      <h2 tabIndex={-1}>Kế hoạch hôm nay</h2>
+      <p className={next < 0 ? 'tp-over' : 'muted small'}>
+        {next < 0 ? 'Xong kế hoạch hôm nay. Ngày mai có kế hoạch mới từ kết quả hôm nay.'
+          : <>Còn khoảng {planMinutes(left)} phút. {fresh ? 'Chơi những tay đầu tiên để tìm điểm yếu của bạn.'
+            : free ? 'Chơi thêm ở cấp độ của bạn để tìm điểm yếu.' : 'Làm lần lượt từ trên xuống. Tay chơi hôm nay được tính cho kế hoạch ngày mai.'}</>}
+      </p>
+      <ol className="tp-steps">
+        {steps.map((s, i) => {
+          const of = stepHands(s), over = done[i] >= of;
+          return (
+            <li key={i} className={over ? 'tp-done' : undefined}>
+              <span className="tp-what">{stepTitle(s)}</span>
+              <span className="tp-count">{over ? 'Xong' : `${done[i]}/${of}`}</span>
+              {!over && <button className={i === next ? 'primary' : ''} onClick={() => play(s)}>{done[i] ? 'Tiếp tục' : 'Bắt đầu'}<span className="sr-only"> {stepTitle(s)}</span></button>}
+            </li>
+          );
+        })}
+      </ol>
+      {msg && <p className="warn small" role="alert">{msg}</p>}
+    </div>
+  );
+}
+
+const where = (l: LeakGroup): string => [l.position && `vị trí ${l.position}`, l.stage && DRILL_STAGE_LABELS[l.stage as DrillStage]].filter(Boolean).join(', ');
+
+function Leaks({ leaks, n, play }: { leaks: LeakGroup[]; n: number; play: (group: string) => void }) {
+  return (
+    <div className="panel">
+      <h2>Điểm yếu lớn nhất</h2>
+      {!leaks.length ? (
+        <p className="small">
+          {n < LEAK_MIN_N ? 'Chưa đủ dữ liệu: chơi vài chục tay ở drill Push/fold hoặc Preflop, trang này sẽ chỉ ra tình huống bạn mất nhiều EV nhất.'
+            : `Chưa thấy tình huống nào mất EV rõ rệt (cần từ ${LEAK_MIN_N} tay mỗi loại và có lỗi lặp lại).`}
+        </p>
+      ) : (
+        <ol className="tp-leaks">
+          {leaks.slice(0, LEAKS_SHOWN).map((l) => (
+            <li key={l.key}>
+              <div className="tp-what">
+                <b>{l.label}</b> <span className="muted small">{SRC_LABELS[l.src]}</span>
+                <p className="small">
+                  {l.mistakes}/{l.stats.n} tay lệch hoặc sai · <Term id="ev-loss">EV mất</Term> {l.stats.bbPer100.toFixed(0)}bb/100 tay
+                  {!l.few && l.dir && <> · chủ yếu <b>{DIR_LABELS[l.dir]}</b></>}
+                  {!l.few && where(l) && <> · mất nhiều nhất ở {where(l)}</>}
+                  {l.few && <span className="muted"> · ít dữ liệu, chưa chắc chắn</span>}
+                </p>
+              </div>
+              <button onClick={() => play(l.key)}>Luyện<span className="sr-only"> {l.label}</span></button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <details className="dr-grading">
+        <summary className="small">Cách xếp hạng</summary>
+        <p className="muted small">
+          Mỗi nhóm là một loại tình huống ở một khoảng stack, tính trên {GROUP_N} tay gần nhất của nhóm, bỏ tay drill lại và tay hết giờ. Xếp theo EV mất mỗi tay; nhóm ít tay
+          được kéo về mức trung bình của bạn và một tay chỉ tính tối đa 3bb, để một lỗi lớn không quyết định thứ hạng. Tình huống preflop hiếm gặp (như gặp 4-bet) được xếp thấp hơn. Dưới {FEW_N} tay, thứ hạng còn dễ đổi. Các cấp độ
+          khó chia nhiều tay sát ngưỡng hơn, nên EV mất giữa các cấp không so sánh trực tiếp được. Lời giải dùng để chấm là xấp xỉ, không phải GTO chính xác.
+        </p>
+      </details>
+    </div>
+  );
+}
+
+/** Situation of a card, without its answer. */
+function cardText({ row }: ReviewCard): string {
+  if (row.src === 'preflop') return `${row.rec.spot.title} · ${fmtBb(row.rec.stack_bb)}bb`;
+  return `${row.position} · ${situationText(row.rec)} · ${fmtBb(effectiveOf(row.rec))}bb`;
+}
+
+function Review({ cards, learnt, day }: { cards: ReviewCard[]; learnt: number; day: number }) {
+  const due = useMemo(() => dueCards(cards, day), [cards, day]);
+  const shown = useMemo(() => [...cards].sort((a, b) => a.due - b.due).slice(0, 15), [cards]);
+  return (
+    <div className="panel">
+      <h3>Ôn lại tay từng sai</h3>
+      <p className="small">Đến hạn: <b>{due.length}</b> · Đang theo dõi: <b>{cards.length}</b> · Đã qua đủ {REVIEW_DAYS.length} lần ôn: <b>{learnt}</b></p>
+      {!cards.length && <p className="muted small">Chưa có tay nào cần ôn. Tay bạn chơi sai sẽ tự quay lại đây sau {REVIEW_DAYS[0]} ngày.</p>}
+      {due.length > REVIEW_MAX && <p className="muted small">Mỗi ngày kế hoạch lấy tối đa {REVIEW_MAX} tay, các tay còn lại chờ những ngày sau.</p>}
+      {shown.length > 0 && (
+        <details>
+          <summary className="small">Lịch ôn ({shown.length < cards.length ? `${shown.length} tay gần nhất` : `${cards.length} tay`})</summary>
+          <div className="scroll-x">
+            <table className="icm-table small">
+              <thead><tr><th>Ngày</th><th>Tay</th><th>Tình huống</th></tr></thead>
+              <tbody>{shown.map((c) => <tr key={c.key}><td>{c.due <= day ? 'hôm nay' : dayText(c.due)}</td><td><b>{c.row.rec.hand}</b></td><td>{cardText(c)}</td></tr>)}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      <details>
+        <summary className="small">Cách ôn lại</summary>
+        <p className="muted small">
+          Tay bị chấm {GRADE_LABELS.mistake} hoặc {GRADE_LABELS.blunder} (mất từ {GRADE_LIMITS.inaccuracy}bb) quay lại sau {REVIEW_DAYS.join(', ')} ngày. Trả lời đúng thì sang bước sau, {GRADE_LABELS.inaccuracy} thì
+          mai ôn lại ở bước cũ, sai thì về {REVIEW_DAYS[0]} ngày. Kế hoạch lấy các tay mất nhiều EV nhất và các tay chờ lâu nhất. Tay chơi với payout, bounty hoặc giai đoạn ICM khác sẽ chờ đến khi
+          Thiết lập giải trở lại như lúc chơi, vì đáp án có thể khác.
+        </p>
+      </details>
+    </div>
+  );
+}
+
+const cells = (s: DrillStats | null) => (s ? <><td className="numc">{s.n}</td><td className="numc">{s.accuracy.toFixed(1)}</td><td className="numc">{s.bbPer100.toFixed(0)}</td></> : <><td className="numc">—</td><td className="numc">—</td><td className="numc">—</td></>);
+
+function Weeks({ weeks }: { weeks: ReturnType<typeof weekly> }) {
+  if (!weeks.length) return null;
+  const srcs = ['pushfold', 'preflop'] as const;
+  return (
+    <div className="panel">
+      <h3>Tiến bộ theo tuần</h3>
+      <div className="scroll-x" tabIndex={0} role="region" aria-label="Bảng tiến bộ theo tuần">
+        <table className="icm-table small tp-weeks">
+          <thead>
+            <tr><th rowSpan={2}>Tuần từ</th>{srcs.map((s) => <th key={s} colSpan={3} className="numc">{SRC_LABELS[s]}</th>)}</tr>
+            <tr>{srcs.map((s) => <Fragment key={s}><th className="numc">Tay</th><th className="numc">Accuracy</th><th className="numc">bb/100</th></Fragment>)}</tr>
+          </thead>
+          <tbody>{weeks.map((w) => <tr key={w.start}><td>{dayText(w.start)}</td>{cells(w.pushfold)}{cells(w.preflop)}</tr>)}</tbody>
+        </table>
+      </div>
+      <p className="muted small">bb/100: EV mất trên 100 quyết định, càng thấp càng tốt. Không tính tay drill lại, tay hết giờ và bài luyện điểm yếu. Lên cấp độ khó hơn thì số này thường tăng, vì cấp cao chia nhiều tay sát ngưỡng hơn.</p>
+    </div>
+  );
+}
