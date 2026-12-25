@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { FLOP_SET_ID } from '../src/lib/play/flopSetId';
 import { flopFileName } from '../src/lib/play/flopSet';
-import type { PlayDeps, PlayView } from '../src/lib/play/playHand';
+import type { Choice, PlayDeps, PlayView } from '../src/lib/play/playHand';
 import { exploitPreflop } from '../src/lib/play/bots';
 import { PostflopEngine, runSolve } from '../src/lib/postflop/postflop';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
@@ -21,7 +21,7 @@ export const preflopOf: PlayDeps['preflop'] = (game, opener) =>
   (service ??= preflopService({ m: shippedTieMatrix(), fetchFile: async (name) => json(`public/preflop/${PREFLOP_GRID_ID}/${name}.json`) })).get(game, opener);
 
 /** Deps for Node. `choose`: the player's policy. `iterations` caps the live solves (tests need no precision). */
-export function nodeDeps(choose: (v: PlayView) => number, o: { iterations?: number; views?: PlayView[]; onSolve?: (ms: number, board: number, exploitability: number) => void } = {}): PlayDeps {
+export function nodeDeps(choose: (v: PlayView) => Choice, o: { iterations?: number; views?: PlayView[]; onSolve?: (ms: number, board: number, exploitability: number) => void } = {}): PlayDeps {
   return {
     preflop: preflopOf,
     exploit: async (game, opener, bot, botOpens) => exploitPreflop(shippedTieMatrix(), game, await preflopOf(game, opener), bot, botOpens),

@@ -4,7 +4,7 @@
 .pb-table { outline: none; }
 .pb-seat { max-width: 320px; margin: var(--sp-2) auto; padding: var(--sp-2) var(--sp-3); }
 .pb-cards { display: flex; gap: var(--sp-1); margin: var(--sp-1) 0; }
-.pb-middle { text-align: center; margin: var(--sp-3) 0; }
+.pb-middle { text-align: center; margin: var(--sp-2) 0; }
 .pb-board { display: flex; justify-content: center; gap: var(--sp-1); }
 .pb-table .card { width: 48px; height: 66px; font-size: var(--fs-xl); }
 .pb-table .pb-back { background: repeating-linear-gradient(45deg, var(--lacquer) 0 6px, #5A2217 6px 12px); border: 2px solid var(--brand); }
@@ -29,6 +29,10 @@
 .pb-two { display: flex; flex-wrap: wrap; gap: 2px 16px; }
 .pb-chosen { color: var(--text); font-weight: 600; }
 .pb-tag { display: inline-block; padding: 0 8px; border-radius: var(--r-pill); background: var(--lacquer); color: var(--brand); font-size: var(--fs-sm); }
+.pb-dealer { display: inline-block; width: 1.5em; line-height: 1.5em; border-radius: 50%; text-align: center; background: var(--brand); color: var(--lacquer); font-size: var(--fs-sm); text-decoration: none; }
+.pb-own { margin-top: var(--sp-2); align-items: center; }
+.pb-own input { width: 6em; min-height: var(--tap); }
+.pb-note { margin: var(--sp-1) 0 0; }
 /* Phone: seats in one line, and the buttons always on screen (QA T-11a D-1) */
 @media (max-width: 560px) {
   .pb-table .card { width: 40px; height: 54px; font-size: var(--fs-lg); }
