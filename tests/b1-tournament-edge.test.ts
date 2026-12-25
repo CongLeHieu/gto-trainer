@@ -2,7 +2,7 @@
 // Tests marked "B-1 BUG" fail on purpose against the current code (see qa/reports/B-1/tester.md).
 import { describe, it, expect } from 'vitest';
 import {
-  defaultSettings, deserializeSettings, generatePayouts, paidPlaces, parsePayoutTable, PAYOUT_CURVES, presetPayouts,
+  deserializeSettings, generatePayouts, paidPlaces, parsePayoutTable, PAYOUT_CURVES, presetPayouts,
   serializeSettings, sitePreset, summarize, TournamentSettings, validateSettings, withEventType, withFieldSize, withPayoutPreset,
   MAX_FIELD_SIZE,
 } from '../src/lib/tournament';
@@ -99,7 +99,7 @@ describe('parsePayoutTable edge syntax', () => {
 
 describe('settings transitions', () => {
   it('pko -> ko keeps the bounty share, resets progressive to 0; ko -> freezeout drops bounty', () => {
-    let s = defaultSettings();
+    let s = sitePreset('gg');
     s = { ...s, bounty: { share: 0.4, progressive: 0.5 } };
     const ko = withEventType(s, 'ko');
     expect(ko.bounty).toEqual({ share: 0.4, progressive: 0 });
@@ -110,14 +110,14 @@ describe('settings transitions', () => {
   });
 
   it('withFieldSize with NaN / <2 keeps the old table', () => {
-    const s = defaultSettings();
+    const s = sitePreset('gg');
     expect(withFieldSize(s, NaN).payouts).toBe(s.payouts);
     expect(withFieldSize(s, 1).payouts).toBe(s.payouts);
     expect(validateSettings(withFieldSize(s, NaN)).length).toBeGreaterThan(0);
   });
 
   it('satellite: changing field size keeps seats and regenerates equal prizes', () => {
-    const s = withPayoutPreset(withEventType(defaultSettings(), 'satellite'), 'satellite', 7);
+    const s = withPayoutPreset(withEventType(sitePreset('gg'), 'satellite'), 'satellite', 7);
     const t = withFieldSize(s, 50);
     expect(t.seats).toBe(7);
     expect(t.payouts).toEqual(Array(7).fill(1 / 7));
@@ -128,7 +128,7 @@ describe('settings transitions', () => {
   // B-1 BUG (T-4): choosing "Tự nhập" (custom) on a satellite deletes `seats`, but validation still requires seats,
   // and the drawer hides the seats input -> a satellite with a pasted table can never be saved.
   it('satellite with a custom (pasted) table is valid', () => {
-    const sat = withEventType(defaultSettings(), 'satellite');
+    const sat = withEventType(sitePreset('gg'), 'satellite');
     const custom = { ...withPayoutPreset(sat, 'custom'), payouts: Array(10).fill(0.1) };
     expect(validateSettings(custom)).toEqual([]);
   });
@@ -143,7 +143,7 @@ describe('settings transitions', () => {
 });
 
 describe('validation boundaries', () => {
-  const errs = (patch: Partial<TournamentSettings>) => validateSettings({ ...defaultSettings(), ...patch });
+  const errs = (patch: Partial<TournamentSettings>) => validateSettings({ ...sitePreset('gg'), ...patch });
 
   it('ante limits', () => {
     expect(errs({ ante: { type: 'bb', amount: 2 } })).toEqual([]);
@@ -181,7 +181,7 @@ describe('validation boundaries', () => {
   });
 
   it('satellite seats must be a positive integer', () => {
-    const sat = withEventType(defaultSettings(), 'satellite');
+    const sat = withEventType(sitePreset('gg'), 'satellite');
     expect(validateSettings({ ...sat, seats: 2.5 })).toContain('Satellite phải có số ghế (seat) nguyên ≥ 1');
     expect(validateSettings({ ...sat, seats: 0 })).toContain('Satellite phải có số ghế (seat) nguyên ≥ 1');
     expect(validateSettings({ ...sat, seats: 99 })).toContain('Bảng trả thưởng satellite phải có đúng số ghế');
@@ -197,9 +197,9 @@ describe('deserializeSettings robustness (untrusted localStorage / jsonb)', () =
   const wrap = (settings: unknown) => JSON.stringify({ v: 1, settings });
   it('rejects malformed shapes without throwing', () => {
     for (const raw of [null, undefined, 42, 'null', '[]', '{"v":1}', wrap(null), wrap([]), wrap('x'),
-      wrap({ ...defaultSettings(), stacks: null }), wrap({ ...defaultSettings(), ante: 'x' }),
-      wrap({ ...defaultSettings(), open: null }), wrap({ ...defaultSettings(), bounty: null }),
-      wrap({ ...defaultSettings(), payouts: ['0.5', '0.5'] }), wrap({ ...defaultSettings(), tableSize: '8' })]) {
+      wrap({ ...sitePreset('gg'), stacks: null }), wrap({ ...sitePreset('gg'), ante: 'x' }),
+      wrap({ ...sitePreset('gg'), open: null }), wrap({ ...sitePreset('gg'), bounty: null }),
+      wrap({ ...sitePreset('gg'), payouts: ['0.5', '0.5'] }), wrap({ ...sitePreset('gg'), tableSize: '8' })]) {
       expect(() => deserializeSettings(raw)).not.toThrow();
       expect(deserializeSettings(raw), String(raw)).toBeNull();
     }
@@ -208,7 +208,7 @@ describe('deserializeSettings robustness (untrusted localStorage / jsonb)', () =
 
 describe('summarize', () => {
   it('labels HU, satellite, SNG and large fields', () => {
-    const s = withFieldSize({ ...defaultSettings(), tableSize: 2 }, 12345);
+    const s = withFieldSize({ ...sitePreset('gg'), tableSize: 2 }, 12345);
     expect(summarize(s)).toBe('GGPoker · HU · PKO · 12,345 người');
     expect(summarize(withEventType(sitePreset('live'), 'satellite'))).toBe('Live · 9-max · Satellite · 1,000 người');
     expect(summarize({ ...sitePreset('stars'), eventType: 'sng' })).toBe('PokerStars · 9-max · Sit · 1,000 người');

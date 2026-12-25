@@ -52,6 +52,17 @@ async function tab(page, name) {
   });
   await page.goto(BASE);
   await page.waitForSelector('nav button');
+  // UX-3b: nothing saved = a freezeout. The checks below are about a PKO, so it is chosen here, as a player would.
+  {
+    const btn = page.locator('button.settings-btn'), first = await btn.getAttribute('aria-label');
+    await btn.click();
+    const d = page.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+    await d.locator('label.field', { hasText: 'Loại giải' }).locator('select').selectOption('pko');
+    await d.getByRole('button', { name: 'Lưu' }).click();
+    await d.waitFor({ state: 'detached' });
+    const second = await btn.getAttribute('aria-label');
+    rec('settings: a new visitor starts on a freezeout; PKO can be chosen and saved', /Freezeout/.test(first) && /PKO/.test(second), `${first} → ${second}`);
+  }
   // B-79 R-1: a tab whose chunk has arrived shows at once (React 19 would hold a Suspense fallback for 300 ms). In-page
   // times of the first open of each lazy tab, on a page of its own; the fastest counts, so a slow machine does not matter.
   {
@@ -191,7 +202,7 @@ async function tab(page, name) {
     rec('drill: table view shows 6 seats with stacks', (await page.locator('.dr-seat').count()) === 6 && /\dbb/.test(await page.locator('.dr-seat').first().textContent()));
     const prompt = await page.locator('.dr-prompt').textContent();
     rec('drill: Cấp 1 first prompt is an open shove (Shove hay fold?)', /Shove hay fold\?/.test(prompt), prompt);
-    // DRILL-1 (B-59 AC 1): Cấp 1 = mid stage, open from the BTN / SB with 8–13bb (B-90). The default event (GG) is a PKO, so
+    // DRILL-1 (B-59 AC 1): Cấp 1 = mid stage, open from the BTN / SB with 8–13bb (B-90). The event chosen above is a PKO, so
     // the model reads "ICM + PKO", never "gần chipEV" (QA DRILL-1 P-1).
     const summary1 = await page.locator('.dr-summary').textContent();
     rec('drill: Cấp 1 first hand is mid stage with ICM + PKO (PKO event)', /^\s*Giữa giải \(mid\) · .* · ICM \+ PKO/.test(summary1) && !/gần chipEV/.test(summary1), summary1.trim().slice(0, 160));
@@ -652,7 +663,7 @@ async function tab(page, name) {
   r = await runEq();
   rec('equity: range fully blocked (AA on AAA board) -> error', !!r.err, `${r.err} (${Date.now() - t0}ms)`);
 
-  // ---------------- Push/fold multiway (default settings: GG 8-max, BB ante, PKO) ----------------
+  // ---------------- Push/fold multiway (GG 8-max, BB ante, PKO) ----------------
   await tab(page, 'Push/Fold');
   const solveMulti = async () => {
     const t = Date.now();
