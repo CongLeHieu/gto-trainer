@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lazyClient } from '../src/lib/lazyClient';
-import { shouldLoadAuthAtStartup } from '../src/lib/authBoot';
+import { shouldLoadAuthAtStartup, signInLinkError } from '../src/lib/authBoot';
 
 const ROOT = join(__dirname, '..');
 
@@ -74,6 +74,26 @@ describe('shouldLoadAuthAtStartup', () => {
   });
   it('an unparsable href is not an auth callback', () => {
     expect(shouldLoadAuthAtStartup([], 'not a url')).toBe(false);
+  });
+});
+
+describe('signInLinkError (B-66e)', () => {
+  const HOME = 'https://gto.example/';
+  it('expired / used link: says so, and the hash is dropped', () => {
+    const e = signInLinkError(`${HOME}?lab=x#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired&sb=`);
+    expect(e?.message).toMatch(/hết hạn hoặc đã được dùng/);
+    expect(e?.url).toBe('/?lab=x');
+  });
+  it('error in the query: only its params are removed', () => {
+    expect(signInLinkError(`${HOME}?a=1&error=server_error&error_description=x#main`)?.url).toBe('/?a=1#main');
+  });
+  it('other errors: a general message that never repeats the text of the URL', () => {
+    const e = signInLinkError(`${HOME}#error=server_error&error_description=Call+123`);
+    expect(e?.message).toMatch(/Không đăng nhập được/);
+    expect(e?.message).not.toMatch(/Call|server_error/);
+  });
+  it('no error: null (a successful link, a drill link, a plain or unparsable URL)', () => {
+    for (const h of [HOME, `${HOME}#access_token=a&type=magiclink`, `${HOME}#bai=eyJ9`, `${HOME}?code=1`, 'not a url']) expect(signInLinkError(h)).toBeNull();
   });
 });
 

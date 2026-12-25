@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { lazyRetry, Loading } from './components/lazyRetry';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { takeSignInLinkError } from './components/signInLink';
 import { shouldLoadAuthAtStartup } from './lib/authBoot';
 import { restoreSession, supabaseConfigured } from './lib/db';
 // Phudu (Dương Trần): a revival of the hand-painted lettering on old Saigon shop signs; brand name only
@@ -14,7 +15,11 @@ import './styles.css';
 // everyone else loads it on demand (sign-in UI, data calls), so anonymous first paint never downloads it. Meanwhile the
 // header shows "Đang khôi phục phiên…" (or the load error with "Thử lại"). index.html preloads the chunk in this case
 // (vite.config.ts authPreload, QA B-66a perf F-1).
-if (supabaseConfigured && shouldLoadAuthAtStartup(storageKeys(), location.href)) restoreSession();
+if (supabaseConfigured && shouldLoadAuthAtStartup(storageKeys(), location.href)) {
+  restoreSession();
+  // After the test above (the user needs the client to ask for a new link), before supabase-js reads the URL.
+  takeSignInLinkError();
+}
 
 function storageKeys(): string[] {
   try { return Object.keys(localStorage); } catch { return []; }

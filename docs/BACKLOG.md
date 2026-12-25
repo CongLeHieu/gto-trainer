@@ -38,7 +38,7 @@ comparison) is in PR #53; design, checks and cost are in docs/PREFLOP.md §9.5._
 #### Order after B-44
 1. **B-44b** (this spec), then **B-45** (drills for every preflop node, including the B-44a nodes).
 2. **T-7** (shipped), **DRILL-3 realism II** (B-87…B-90, built: docs/TRAINER.md §8, qa/reports/DRILL-3/), then **T-9** (built: docs/TRAINER.md §9).
-3. **UX-2** (B-73 + B-72, with the rest of B-75) shipped: docs/DESIGN-TOKENS.md Part 2, qa/reports/UX-2/. **B-79 / B-80** (Vite 8, Vitest 5, TypeScript 7, React 19) shipped: qa/reports/B-79/. Next: B-81c, B-66e and the other small bugs.
+3. **UX-2** (B-73 + B-72, with the rest of B-75) shipped: docs/DESIGN-TOKENS.md Part 2, qa/reports/UX-2/. **B-79 / B-80** (Vite 8, Vitest 5, TypeScript 7, React 19) shipped: qa/reports/B-79/. **B-66e / B-81c** shipped: qa/reports/B-66e/. Next: the other small bugs (B-66c, B-81a).
 
 _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi", UX-1, B-43, …) are in git history._
 
@@ -85,13 +85,11 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | B-78 | Drill "AA fold" challenge pack: ~20 curated satellite / FT-bubble spots where premiums fold, mixed with "call AA vs a tiny stack" counter-examples (needs T-9 saved drills) | feature | dogfood PC idea 4 | 2 (2×2÷2) | 6 |
 | B-81a | Ranges import: a running import that finishes while the Ranges tab is closed, after the tournament settings changed, lands on an empty grid with the old settings (its name still states the table/stack). Needs the settings readable outside React | bug | B-81 review-final | low | — |
 | B-81b | Ranges import: make "Study → Preflop 15–60bb" in the approximation note a real link (needs tab routing, e.g. a hash/route per tab) | feature | B-81 poker-critic P-7 | low | — |
-| B-81c | qa/scripts/verify-round1-extra.cjs fails 3 checks on main too (equity: editing hand / board clears result; trainer: F after other tabs): stale script or real regression — check | chore | B-81 tester + fixer | low | — |
 | **DRILL-1 QA round leftovers** (qa/reports/DRILL-1/; worker / bench items R-5, R-6, F-2, F-6, F-8 are in DRILL-2) | | | | | |
 | B-91 | ICM helper pool sizing (perf F-3): measure on a real 8-core device; if scaling holds, allow `min(5, cores − 2)` helpers | perf | QA DRILL-1 perf F-3 | 2 (2×1÷1) | — |
 | B-92 | Satellite bubble scenario on evenly split tables (11 left on 8-max = 6 + 5; today a full table, `satSeats`): its hero buckets and the "safe vs medium" lesson need re-checking short-handed | feature | DRILL-3 (D-2 rest) | 1 (2×1÷2) | 2 |
 | B-66c | Drill (owner: drill session): while a stored session is still being restored at startup (header "Đang khôi phục phiên…", `authLoadState.get().startup === 'restoring'` in `src/lib/db.ts`; seconds on a slow link) a drill decision goes to anonymous local history (`gto.drillHistory:anon`), not to the account; hold the save until the restore settles, or re-home it after sign-in | bug | QA B-66a tester T-2 (fixer: header state added, drill code not touched) | low | — |
 | B-66d | Bench: `app.firstLoad.session.prod` (preview of `bench/results/dist-prod`, Supabase faked by `page.route`, CDP Fast 3G, nav start → `.hdr-user`), budget ≈ origin/main + 10% (~2,100 ms), so a startup waterfall that only exists with env (B-66a perf F-1) is caught by `npm run bench` | chore | QA B-66a perf F-3 | low | — |
-| B-66e | Expired / used magic link (`#error=access_denied&error_code=otp_expired&error_description=…`): no message is shown and the hash stays in the URL (same before B-66a); show the error (Vietnamese) near "Đăng nhập" and clear the hash | bug | QA B-66a tester (info) | med | — |
 
 ### Deferred from the P3-1a QA round (fixer, 2026-12-04; reports in qa/reports/P3-1a/)
 - **B-43 (1b grid):**
@@ -265,6 +263,8 @@ Updated 2026-12-22 (PM, after PR #42): DRILL-1 shipped (B-59, B-22, B-83, the B-
 | ID | Title | PR/commit |
 |---|---|---|
 | — | QA round 1 fixes, exact equity matrix, QA + improvement agents | merge 33ad6cd |
+| B-66e | Expired / used sign-in link: message in Vietnamese in the open sign-in popover, error removed from the URL, a stored session is kept. Popover messages wrap ("Đã gửi link…" was off-screen on phones) | QA B-66e (qa/reports/B-66e/) |
+| B-81c | qa/scripts/verify-round1-extra.cjs: the 3 failing checks were stale (B-74 "—" placeholder; the drill now starts with "Bắt đầu drill"), no regression; script updated | QA B-66e |
 | B-79, B-80 | Majors: Vite 8, Vitest 5, plugin-react 6, TypeScript 7, React 19, Vercel analytics / speed-insights 2; `npm audit` 0; same browser targets as before; lazy panels without Suspense (React 19 holds a fallback for 300 ms) | QA B-79 (qa/reports/B-79/) |
 | B-72, B-73, B-75 | UX-2: one hand grid with arrow keys, legends, Nash ramp, scales, touch targets; Vietnamese grades and badges, share image, icons, login email templates | UX-2 PR |
 | B-1 | Tournament settings model + settings panel | PR #12 |
