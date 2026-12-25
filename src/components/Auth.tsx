@@ -5,6 +5,7 @@ import { authLoadState, authStartupDone, getSupabase, onSupabaseReady, restoreSe
 import { signOutAfter } from '../lib/signOut';
 import { useSettingsDialogOpen } from './TournamentSettings';
 import { flushBeginner } from './beginner';
+import { clearSignInLinkError, signInLink } from './signInLink';
 import { useDismiss } from './useDismiss';
 
 export function useUser() {
@@ -16,7 +17,11 @@ export function useUser() {
     // newer SIGNED_OUT state). The first event also ends the header's "restoring session" state.
     let unsubscribe: (() => void) | undefined;
     const stop = onSupabaseReady((c) => {
-      const { data } = c.auth.onAuthStateChange((_e, s) => { setUser(s?.user ?? null); authStartupDone(); });
+      const { data } = c.auth.onAuthStateChange((_e, s) => {
+        if (s) clearSignInLinkError(); // already signed in: an old link does not matter
+        setUser(s?.user ?? null);
+        authStartupDone();
+      });
       unsubscribe = () => data.subscription.unsubscribe();
     });
     return () => { stop(); unsubscribe?.(); };
@@ -84,12 +89,13 @@ const prefetchSupabase = () => { getSupabase().catch(() => {}); };
 /**
  * The sign-in popover: the form stays in the DOM (hidden when closed). Esc / outside click / Tab out of it / opening the
  * settings dialog close it; focus returns to the button only if it was inside. A sign-in result that arrives after it
- * was closed reopens it (without taking focus) so the message is not lost.
+ * was closed reopens it (without taking focus) so the message is not lost. It starts open when a sign-in link failed (B-66e).
  */
 function SignIn() {
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState('');
-  const [open, setOpen] = useState(false);
+  const { error: linkErr } = signInLink.use();
+  const [open, setOpen] = useState(!!linkErr);
   const [loadErr, setLoadErr] = useState(false); // the supabase-js chunk failed to load (offline): error + "Thử lại"
   const [sending, setSending] = useState(false); // chunk load + request in flight: one link per submit (QA B-66a T-3)
   const settingsOpen = useSettingsDialogOpen();
@@ -121,6 +127,7 @@ function SignIn() {
     <div className="hdr-auth" ref={box}>
       <button ref={btn} aria-expanded={open} aria-controls="auth-popover" onClick={toggle} onPointerEnter={prefetchSupabase} onFocus={prefetchSupabase}>Đăng nhập</button>
       <div id="auth-popover" className="hdr-popover panel" hidden={!open}>
+        {linkErr && <p className="error small" role="alert">{linkErr}</p>}
         <form
           className="row small"
           onSubmit={async (e) => {
@@ -128,6 +135,7 @@ function SignIn() {
             if (sending) return;
             setSending(true);
             setMsg('');
+            clearSignInLinkError();
             try {
               const { error } = await (await getSupabase())!.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
               setLoadErr(false);

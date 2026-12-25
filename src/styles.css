@@ -55,7 +55,12 @@ header nav button { scroll-snap-align: start; }
 .hdr-toast.panel { padding: 6px 10px; }
 /* Same spot: the open sign-in popover hides the toast (a sticky warning comes back when it closes) */
 .hdr-tools:has(.hdr-popover:not([hidden])) .hdr-toast { display: none; }
-.hdr-popover .row { margin: 0; flex-wrap: nowrap; }
+/* Field and button share a line, the status goes below them; .hdr-auth is nowrap: messages wrap, the button does not (B-66e) */
+.hdr-popover .row { margin: 0; }
+.hdr-popover input { flex: 1 1 9em; min-width: 0; }
+.hdr-popover [role="status"] { flex: 0 0 100%; white-space: normal; }
+.hdr-popover p { white-space: normal; margin: 0 0 8px; }
+.hdr-popover .row + p { margin: 8px 0 0; }
 @media (max-width: 900px) {
   header { flex-wrap: wrap; padding: 8px 0; }
   /* The end padding lets the last tab scroll clear of the fade (App.tsx reads --nav-fade) */

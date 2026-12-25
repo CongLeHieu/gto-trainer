@@ -137,6 +137,31 @@ const header = (page) => page.textContent('header');
       rec('magic-link redirect: no console errors', s.errors.length === 0, s.errors.join(' | '));
       await s.ctx.close();
     }
+    // 6b. Expired / used link (B-66e): message in the open popover, URL cleaned; the next request replaces it. With a
+    // stored session the user stays signed in and sees no error.
+    {
+      const EXPIRED = '#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired';
+      const s = await open(browser, { hash: EXPIRED });
+      const alert = s.page.locator('#auth-popover [role="alert"]');
+      await alert.waitFor({ timeout: 5000 }).catch(() => {});
+      const t = (await alert.textContent().catch(() => '')) || '';
+      rec('expired link: Vietnamese message in the open popover', (await alert.isVisible()) && /hết hạn hoặc đã được dùng/.test(t), t);
+      rec('expired link: error removed from the URL', (await s.page.evaluate(() => location.hash)) === '');
+      await s.page.fill('#auth-email', 'b66a@example.com');
+      await s.page.locator('#auth-popover button', { hasText: 'Đăng nhập' }).click();
+      await s.page.waitForSelector('#auth-popover [role="status"]:has-text("Đã gửi link")', { timeout: 5000 }).catch(() => {});
+      rec('expired link: a new link can be requested, the error goes away', (await alert.count()) === 0 && s.api.includes('POST /auth/v1/otp'));
+      rec('expired link: no console errors', s.errors.length === 0, s.errors.join(' | '));
+      await s.ctx.close();
+      const session = { access_token: 'fake.jwt.token', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: USER };
+      const s2 = await open(browser, { hash: EXPIRED, storage: { [STORAGE_KEY]: JSON.stringify(session) } });
+      await s2.page.waitForSelector('.hdr-user', { timeout: 8000 }).catch(() => {});
+      rec('expired link with a stored session: still signed in, URL cleaned', (await header(s2.page)).includes(USER.email) && (await s2.page.evaluate(() => location.hash)) === '');
+      await s2.page.locator('.hdr-user button', { hasText: 'Đăng xuất' }).click();
+      await s2.page.waitForSelector('.hdr-auth > button', { timeout: 5000 }).catch(() => {});
+      rec('expired link with a stored session: no old error after sign-out', (await s2.page.locator('.hdr-auth').count()) === 1 && (await s2.page.locator('#auth-popover [role="alert"]').count()) === 0);
+      await s2.ctx.close();
+    }
     // 7. The chunk cannot be loaded (offline): the sign-in popover shows an error with "Thử lại", which recovers.
     {
       const s = await open(browser, { abortChunk: true });
