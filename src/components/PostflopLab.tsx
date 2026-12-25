@@ -26,22 +26,22 @@ const OOP_RANGE = 'KQs, KJs, KTs, K9s, KQo, KJo, K7s-K3s, A8s, Q8s, J8s, T8s, 98
 const IP_RANGE = 'AA, KK, QQ, JJ, AKs, AKo, KQs, KJs, KTs, K9s, KQo, 88, 55, A8s, 76s, 64s, 43s, 97s, QJs, QTs, JTs, J9s, T9s, A4s-A2s, AQo';
 
 // BB's flat and BTN's opening range at about 35 bb, before the flop; illustrative too
-const BB_FLAT = '22-99, A2s-ATs, K2s-KJs, Q4s+, J6s+, T6s+, 95s+, 85s+, 74s+, 64s+, 53s+, 43s, A2o-ATo, K7o-KQo, Q8o+, J8o+, T8o+, 98o, 87o, 76o';
-const BTN_OPEN = '22+, A2s+, K4s+, Q6s+, J7s+, T7s+, 97s+, 86s+, 76s, 65s, 54s, A4o+, K9o+, Q9o+, J9o+, T9o';
+const BB_FLAT = '22-99, A2s-ATs, K2s-KJs, Q4s+, J6s+, T6s+, 95s+, 85s+, 74s+, 64s+, 53s+, 43s, A2o-ATo, K2o-KQo, Q8o+, J8o+, T8o+, 98o, 87o, 76o';
+const BTN_OPEN = '22+, A2s+, K4s+, Q6s+, J7s+, T7s+, 97s+, 86s+, 76s, 65s, 54s, A2o+, K7o+, Q9o+, J9o+, T9o';
 
 /** Sizes of the streets after the first one: empty = the same as the first street. */
 const SAME_LATER = { laterOopBets: '', laterIpBets: '', laterMaxRaises: '' };
 
 /**
  * Sample spots (QA P4-0 P-9, P4-1 P-2 / P-4): one MTT line, BB (OOP) against BTN (IP) in a single-raised pot, on the
- * flop, on the turn after a c-bet and a call and, after the turn checks through, on the river (the river keeps the turn
+ * flop, on the turn after a c-bet and a call (ranges picked by hand, not taken from the flop solve) and, after the turn checks through, on the river (the river keeps the turn
  * ranges for simplicity). The flop tree is kept small so that it solves in about a minute or less on a desktop: one
- * c-bet size and one raise on the flop, one size without raises later.
+ * c-bet size and one raise to about 3x on the flop, one size without raises later.
  */
 export const PRESETS = {
   flop: {
     board: 'Ks 8h 5d', pot: '5.9', stack: '32.8', oop: BB_FLAT, ip: BTN_OPEN,
-    oopBets: '50', ipBets: '50', raises: '100', maxRaises: '1', addAllin: false, donk: false,
+    oopBets: '50', ipBets: '50', raises: '50', maxRaises: '1', addAllin: false, donk: false,
     laterOopBets: '66', laterIpBets: '66', laterMaxRaises: '0',
   },
   turn: {
@@ -79,14 +79,23 @@ function parseSizes(s: string): number[] {
   return v.map((x) => x / 100);
 }
 
+/** Cards of a board being typed; 0 while it does not parse. */
+function countCards(s: string): number {
+  try {
+    return parseCards(s).length;
+  } catch {
+    return 0;
+  }
+}
+
 function raiseCount(s: string): number {
-  const n = Math.round(Number(s));
-  if (!s.trim() || !(n >= 0 && n <= 4)) throw new Error('Số lần raise: 0–4');
+  const n = Number(s);
+  if (!s.trim() || !Number.isInteger(n) || n < 0 || n > 4) throw new Error('Số lần raise: 0–4');
   return n;
 }
 
 function positive(s: string, name: string, min = 0): number {
-  const x = Number(s);
+  const x = s.trim() ? Number(s) : NaN;
   if (!(x > min) || !Number.isFinite(x) || x > 10000) throw new Error(`${name} không hợp lệ`);
   return x;
 }
@@ -117,6 +126,18 @@ export function PostflopLab() {
   const [sol, setSol] = useState<Shown | null>(null);
   const [path, setPath] = useState<number[]>([0]);
   const abort = useRef<AbortController | null>(null);
+  /** Seconds since the running solve started. */
+  const [elapsed, setElapsed] = useState(0);
+  /** Announced next to the button when a solve ends: the result opens below the fold (QA P4-2 D-1). */
+  const [done, setDone] = useState('');
+  const solving = busy !== null;
+  useEffect(() => {
+    if (!solving) return;
+    const t0 = Date.now();
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [solving]);
 
   const set = (k: Exclude<keyof typeof DEFAULTS, 'addAllin' | 'donk'>) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
 
@@ -129,8 +150,9 @@ export function PostflopLab() {
       assertNoCardConflict([['Board', board]]);
       const raise = parseSizes(form.raises);
       const first: StreetSizes = { betSizes: [parseSizes(form.oopBets), parseSizes(form.ipBets)], raiseSizes: [raise, raise], maxRaises: raiseCount(form.maxRaises) };
+      const street = streetOf(board);
       // an empty later field keeps the first street's value
-      const later: StreetSizes = {
+      const later: StreetSizes = street === 'river' ? first : {
         betSizes: [form.laterOopBets.trim() ? parseSizes(form.laterOopBets) : first.betSizes[0], form.laterIpBets.trim() ? parseSizes(form.laterIpBets) : first.betSizes[1]],
         raiseSizes: first.raiseSizes,
         maxRaises: form.laterMaxRaises.trim() ? raiseCount(form.laterMaxRaises) : first.maxRaises,
@@ -140,7 +162,7 @@ export function PostflopLab() {
         stack: positive(form.stack, 'Stack', -1e-9),
         board,
         ...later,
-        streets: { [streetOf(board)]: first },
+        streets: { [street]: first },
         allinThreshold: 0.1,
         addAllin: form.addAllin,
         donk: form.donk,
@@ -155,19 +177,23 @@ export function PostflopLab() {
     abort.current = ac;
     setBusy(0);
     setSize(null);
+    setDone('');
+    let dropped = false;
     try {
       const street = streetOf(config.board);
       const { target, maxMs } = LIMITS[street];
       const res = await solvePostflopInWorker(
         { config, maxIterations: MAX_ITERATIONS, targetExploitability: target, maxMs },
-        { signal: ac.signal, onProgress: (done, _, n) => { setBusy(done); if (n !== undefined) setSize({ entries: n, street }); } },
+        { signal: ac.signal, onProgress: (done, _, n) => { setBusy(done); if (n !== undefined) { dropped = true; setSize({ entries: n, street }); } } },
       );
       setSol(res);
       setPath([0]);
+      setDone(`Đã giải xong: ${res.iterations} vòng, ${fmtTime(res.ms)}.`);
     } catch (e) {
-      // stopping terminates the worker, and the shown solution's strategies with it (QA P4-1 R-3 / T-3)
-      if (ac.signal.aborted) setSol((cur) => (cur && !cur.stale ? { ...cur, stale: true } : cur));
-      else setError((e as Error).message);
+      // stopping terminates the worker, and the shown solution's strategies with it (QA P4-1 R-3 / T-3); a solve that
+      // fails after its tree is built (first progress message) has replaced it too (QA P4-2 R-2)
+      if (ac.signal.aborted || dropped) setSol((cur) => (cur && !cur.stale ? { ...cur, stale: true } : cur));
+      if (!ac.signal.aborted) setError((e as Error).message);
     } finally {
       if (abort.current === ac) {
         abort.current = null;
@@ -176,7 +202,7 @@ export function PostflopLab() {
     }
   }
 
-  const cardsTyped = form.board.split(/[\s,]+/).filter(Boolean).length;
+  const cardsTyped = countCards(form.board);
   const estimate = size ? Math.round((size.entries * NS_PER_ENTRY_IT * LIMITS[size.street].iterations) / 1e9) : 0;
 
   return (
@@ -190,13 +216,16 @@ export function PostflopLab() {
         </p>
         <p className="muted small">
           Spot mẫu (tính theo chip, khoảng 35 bb đầu tay): BTN mở 2.2 bb, BB call (ante 1 bb); flop K♠8♥5♦ BB check, BTN c-bet 3 bb
-          (50% pot), BB call. Mẫu flop: đầu flop, pot 5.9 bb, còn 32.8 bb (giải khoảng nửa phút tới một phút trên máy tính, dùng khoảng 200 MB
-          bộ nhớ; điện thoại chậm hơn nhiều). Mẫu turn: turn 7♣, pot 12 bb, còn 30 bb. Mẫu river: turn check–check rồi river 2♠ (pot 12 bb, còn 30 bb);
-          range giữ nguyên như ở turn cho gọn, thực tế đã hẹp lại sau turn. Range chỉ để minh hoạ: hãy thay bằng range của bạn.{' '}
-          <button className="link" onClick={() => setForm(PRESETS.flop)}>Mẫu flop</button> ·{' '}
-          <button className="link" onClick={() => setForm(PRESETS.turn)}>Mẫu turn</button> ·{' '}
-          <button className="link" onClick={() => setForm(PRESETS.river)}>Mẫu river</button>
+          (50% pot), BB call. Mẫu flop: đầu flop, pot 5.9 bb, còn 32.8 bb; turn và river chỉ có một size 66%, không có raise; giải mất khoảng
+          nửa phút trên máy tính và 250 MB bộ nhớ, điện thoại chậm hơn nhiều. Mẫu turn: turn 7♣, pot 12 bb, còn 30 bb. Mẫu river: turn
+          check–check rồi river 2♠ (pot 12 bb, còn 30 bb); range giữ nguyên như ở turn cho gọn, thực tế đã hẹp lại sau turn. Range chọn tay
+          cho từng mẫu, chỉ để minh hoạ (range ở mẫu turn không lấy từ lời giải flop): hãy thay bằng range của bạn.
         </p>
+        <div className="row">
+          <button onClick={() => setForm(PRESETS.flop)}>Mẫu flop</button>
+          <button onClick={() => setForm(PRESETS.turn)}>Mẫu turn</button>
+          <button onClick={() => setForm(PRESETS.river)}>Mẫu river</button>
+        </div>
       </div>
 
       <section className="panel">
@@ -210,7 +239,7 @@ export function PostflopLab() {
         <div className="field-row">
           <label className="field">Size bet OOP (% pot)<input value={form.oopBets} onChange={set('oopBets')} /></label>
           <label className="field">Size bet IP (% pot)<input value={form.ipBets} onChange={set('ipBets')} /></label>
-          <label className="field">Size raise (% pot sau khi call)<input value={form.raises} onChange={set('raises')} /></label>
+          <label className="field">Size raise mọi street (% pot sau khi call)<input value={form.raises} onChange={set('raises')} /></label>
           <label className="field">Số lần raise tối đa<input className="num-input" inputMode="numeric" value={form.maxRaises} onChange={set('maxRaises')} /></label>
         </div>
         {cardsTyped < 5 && (
@@ -224,21 +253,22 @@ export function PostflopLab() {
           <input type="checkbox" checked={form.addAllin} onChange={(e) => setForm({ ...form, addAllin: e.target.checked })} /> Thêm all-in vào mọi lượt bet / raise
         </label>
         <label className="pfl-check small">
-          <input type="checkbox" checked={form.donk} onChange={(e) => setForm({ ...form, donk: e.target.checked })} /> Cho OOP donk bet (bet trước vào người vừa bet / raise ở street trước; ở street đầu tiên coi là IP)
+          <input type="checkbox" checked={form.donk} onChange={(e) => setForm({ ...form, donk: e.target.checked })} /> Cho OOP donk bet
         </label>
+        <p className="muted small pfl-hint">
+          Donk: OOP bet trước vào người bet / raise cuối ở street trước (ở street đầu tiên, coi đó là IP). Tắt thì OOP chỉ được check ở các
+          chỗ này. Nên bật trên board thấp, liên kết như 7-6-5.
+        </p>
         <div className="row">
-          <button className="primary" onClick={solve} disabled={busy !== null}>Giải</button>
-          {busy !== null && (
-            <>
-              <span className="muted" role="status">Đang giải… {busy} vòng</span>
-              <button onClick={() => abort.current?.abort()}>Dừng</button>
-            </>
-          )}
+          {/* one button that stays mounted and enabled, so keyboard focus survives a long solve (QA P4-2 D-2) */}
+          <button className={solving ? undefined : 'primary'} onClick={() => (solving ? abort.current?.abort() : void solve())}>{solving ? 'Dừng' : 'Giải'}</button>
+          {solving && <span className="muted">Đang giải… {busy} vòng · {elapsed} s{estimate > SLOW_SECONDS ? ` / khoảng ${estimate} s` : ''}</span>}
+          <span className="muted" role="status">{solving ? <span className="sr-only">Đang giải</span> : done && <>{done} <a href="#pfl-result">Xem kết quả</a></>}</span>
           {error && <span className="error" role="alert">{error}</span>}
         </div>
         {busy !== null && size && estimate > SLOW_SECONDS && (
           <p className="warn small">
-            Cây lớn (~{(size.entries / 1e6).toFixed(1)} triệu mục chiến lược): có thể mất khoảng {estimate} giây
+            Cây lớn (~{(size.entries / 1e6).toFixed(1)} triệu mục chiến lược, khoảng {Math.round((size.entries * (size.street === 'flop' ? 4 : 8)) / 1e6)} MB bộ nhớ): có thể mất khoảng {estimate} giây
             trở lên (lâu hơn trên điện thoại) và dừng ở {LIMITS[size.street].maxMs / 1000} giây dù chưa hội tụ. Bớt size cược, số lần raise hoặc thu hẹp range để giải nhanh hơn.
           </p>
         )}
@@ -261,6 +291,8 @@ const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
   const [error, setError] = useState('');
   /** Children opened from the card pickers, marked there so cards can be compared (QA P4-1 D-2). */
   const [seen, setSeen] = useState<ReadonlySet<number>>(new Set());
+  /** The card tapped when it opened an equivalent one: explained under the board (QA P4-2 D-4). */
+  const [swapped, setSwapped] = useState<{ tapped: number; child: number } | null>(null);
   const alive = useRef(true);
   // set on every mount: StrictMode (dev) runs mount -> cleanup -> mount, which would otherwise leave it false
   useEffect(() => {
@@ -277,6 +309,8 @@ const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
   /** Street of the card dealt by the k-th chance node of a path. */
   const dealtStreet = (k: number) => STREETS[sol.board.length - 2 + k];
   const chances = path.flatMap((id, k) => (sol.nodes[id].type === 'chance' ? [k] : []));
+  /** Card dealt to reach `child`, a node on the path below a chance node. */
+  const dealtFor = (child: number) => dealt[chances.indexOf(path.indexOf(child) - 1)];
   const crumbs = path.slice(0, -1).map((id, k) => {
     const n = sol.nodes[id];
     if (n.type === 'chance') return `${capital(dealtStreet(chances.indexOf(k)))} ${cardLabel(n.cards[n.children.indexOf(path[k + 1])])}`;
@@ -294,7 +328,7 @@ const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
   }, [nodeId]);
 
   /** Opens a turn or river card: its street is loaded from the worker the first time. */
-  async function enterCard(child: number) {
+  async function enterCard(child: number, tapped: number) {
     if (loading !== null) return; // one load at a time; the other cards stay usable-looking (QA P4-1 D-4)
     setError('');
     const from = nodeId;
@@ -314,16 +348,20 @@ const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
         if (alive.current) setLoading(null);
       }
     }
+    setSwapped({ tapped, child });
     setSeen((s) => new Set(s).add(child));
     setPath((p) => (p[p.length - 1] === from ? [...p, child] : p));
   }
 
   return (
-    <section className="panel">
+    <section className="panel" id="pfl-result">
       <p>EV ở đầu {street}: OOP <b>{fmtBb(sol.ev[0])} bb</b>, IP <b>{fmtBb(sol.ev[1])} bb</b> (tổng = pot {fmtBb(pot)} bb)</p>
       <p className="muted small">
         {sol.iterations} vòng · {fmtTime(sol.ms)} · độ lệch khỏi cân bằng (exploitability) {fmtExploitability(sol.exploitability)}% pot
       </p>
+      {street === 'flop' && (
+        <p className="muted small">Giải từ flop dừng ở {target}% pot: tỉ lệ từng tay còn có thể lệch vài chục điểm %, EV đáng tin hơn.</p>
+      )}
       {sol.exploitability > target && (
         <p className="warn small" role="status">
           Chưa hội tụ tới {target}% pot (dừng ở giới hạn {MAX_ITERATIONS} vòng / {maxMs / 1000} giây): chiến lược còn sai lệch, nên bớt size cược hoặc số lần raise.
@@ -341,6 +379,11 @@ const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
           <button key={c} className="link small" onClick={() => setPath(path.slice(0, chances[k] + 1))}>Đổi lá {dealtStreet(k)}</button>
         ))}
       </div>
+      {swapped && path.includes(swapped.child) && !dealt.includes(swapped.tapped) && (
+        <p className="muted small">
+          Bạn chọn {cardLabel(swapped.tapped)}: chỉ khác chất và có cùng chiến lược với {cardLabel(dealtFor(swapped.child))}, nên đang xem {cardLabel(dealtFor(swapped.child))}.
+        </p>
+      )}
       <nav className="pfl-path small" aria-label="Đường đi trong cây">
         {path.length > 1 ? <button className="link" onClick={() => setPath([0])}>Gốc</button> : <span aria-current="step">Gốc</span>}
         {crumbs.map((c, k) => (
@@ -373,7 +416,7 @@ const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
  */
 function CardPicker({ sol, nodeId, street, loading, blocked, seen, onPick, heading }: {
   sol: SolveResponse; nodeId: number; street: Street; loading: number | null; blocked: boolean; seen: ReadonlySet<number>;
-  onPick: (child: number) => void; heading: RefObject<HTMLHeadingElement | null>;
+  onPick: (child: number, tapped: number) => void; heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const n = sol.nodes[nodeId];
   if (n.type !== 'chance') return null;
@@ -389,7 +432,7 @@ function CardPicker({ sol, nodeId, street, loading, blocked, seen, onPick, headi
       const same = owner === c ? '' : ` (giống ${cardLabel(owner)})`;
       const busy = loading === child;
       slots.push(
-        <button key={c} type="button" className={'pfl-river' + (seen.has(child) ? ' pfl-seen' : '') + (same ? ' pfl-same' : '')} onClick={() => onPick(child)}
+        <button key={c} type="button" className={'pfl-river' + (seen.has(child) ? ' pfl-seen' : '') + (same ? ' pfl-same' : '')} onClick={() => onPick(child, c)}
           disabled={blocked && !sol.nodes[child]} title={same ? `Cùng chiến lược với ${cardLabel(owner)}, chỉ khác chất` : undefined} aria-busy={busy || undefined}
           aria-label={`${capital(street)} ${cardLabel(c)}${same}${seen.has(child) ? ' (đã xem)' : ''}`}>
           <Card c={c} />
@@ -448,6 +491,9 @@ function DecisionView({ sol, path, street, reach, selected, setSelected, onChild
   return (
     <>
       <h3 ref={heading} tabIndex={-1}>Lượt {PLAYER[node.player]} · {potLabel(pot, sol.stack, node.x)}</h3>
+      {node.actions.length === 1 && node.x[0] < sol.stack && (
+        <p className="muted small">{PLAYER[node.player]} chỉ được check ở đây (đang tắt donk bet hoặc không có size bet): bấm Check để đi tiếp.</p>
+      )}
       <div className="row">
         {node.actions.map((a, i) => {
           const content = <><i style={{ background: colors[i] }} /> {label(a)} <b>{freqs[i]}</b></>;

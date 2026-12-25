@@ -15,9 +15,7 @@ const { chromium } = require('playwright');
   /** Solves the form as it is and returns [exploitability % pot, summary text]. */
   async function solve() {
     await page.getByRole('button', { name: 'Giải', exact: true }).click();
-    await page.getByRole('button', { name: 'Giải', exact: true }).waitFor({ state: 'visible' });
-    await page.waitForFunction(() => !document.querySelector('[role=status]')?.textContent?.includes('Đang giải'), null, { timeout: 90000 });
-    await summary.waitFor({ timeout: 90000 });
+    await page.locator('[role=status]', { hasText: 'Đã giải xong' }).waitFor({ timeout: 90000 });
     const text = await summary.innerText();
     return [Number(/([\d.]+)% pot/.exec(text)?.[1]), text];
   }

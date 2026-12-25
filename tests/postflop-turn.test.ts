@@ -52,7 +52,7 @@ describe('postflop turn + river', () => {
     for (const stack of [0, 25]) {
       const sol = solvePostflop(engine, cfg({ stack, betSizes: [[], []] }), { maxIterations: 1 });
       expect(sol.ev[0]).toBeCloseTo(10 * eq, 9);
-      expect(sol.exploitability).toBeCloseTo(0, 9);
+      expect(sol.exploitability).toBeCloseTo(0, 3); // checked in f32
     }
   });
 

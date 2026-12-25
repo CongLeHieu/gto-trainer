@@ -8,8 +8,8 @@
 //! The game is constant-sum (sum = pot).
 //!
 //! Storage: turn and river games keep regrets and strategy sums as f32. A flop game keeps them as i16 with one f32 scale
-//! per node and buffer, so 100M entries fit in 400 MiB; the rounding stops it from converging much below 0.05-0.1 % of
-//! the pot, far under the flop target (`Cell`). The iterations run in f32 on a preallocated scratch buffer (`Pass`); the evaluation
+//! per node and buffer, so 100M entries fit in 400 MiB (`Cell`). Strategy sums are rounded with a random offset: rounding
+//! to nearest would freeze small entries, so early mistakes would never fade from the average (QA P4-2 R-1). The iterations run in f32 on a preallocated scratch buffer (`Pass`); the evaluation
 //! that reports EVs and exploitability runs in f64 on the stored average strategies.
 
 use crate::game::{combo_index, CardSums, Game, GameError, Hands, Node, Span, FLOP, FULL_BOARD};
@@ -21,8 +21,11 @@ const GAMMA: f64 = 2.0;
 trait Cell: Copy + Default {
     /// In units of the block's scale.
     fn get(self) -> f32;
-    /// Writes `values` and returns the block's scale (the value of one unit).
+    /// Writes `values`, rounded to nearest, and returns the block's scale (the value of one unit).
     fn store(values: &[f32], out: &mut [Self]) -> f32;
+    /// `store` for non-negative values, rounded up or down at random so that the mean is right; `noise`: random bits,
+    /// new for each call.
+    fn store_unbiased(values: &[f32], out: &mut [Self], noise: u32) -> f32;
 }
 
 impl Cell for f32 {
@@ -34,6 +37,9 @@ impl Cell for f32 {
         out.copy_from_slice(values);
         1.0
     }
+    fn store_unbiased(values: &[f32], out: &mut [f32], _noise: u32) -> f32 {
+        Self::store(values, out)
+    }
 }
 
 impl Cell for i16 {
@@ -42,27 +48,50 @@ impl Cell for i16 {
         self as f32
     }
     fn store(values: &[f32], out: &mut [i16]) -> f32 {
-        // eight lanes: a plain float max is not vectorised
-        let mut lanes = [0.0f32; 8];
-        let chunks = values.chunks_exact(8);
-        let mut max = chunks.remainder().iter().fold(0.0f32, |m, v| m.max(v.abs()));
-        for c in chunks {
-            for (l, v) in lanes.iter_mut().zip(c) {
-                *l = if v.abs() > *l { v.abs() } else { *l };
-            }
-        }
-        max = lanes.iter().fold(max, |m, &l| m.max(l));
-        // a subnormal max would overflow the ratio below
-        if max < f32::MIN_POSITIVE * i16::MAX as f32 {
+        let unit = i16_unit(values);
+        if unit == 0.0 {
             out.fill(0);
             return 0.0;
         }
-        let k = i16::MAX as f32 / max;
+        let k = 1.0 / unit;
         for (o, &v) in out.iter_mut().zip(values) {
             *o = (v * k + 0.5f32.copysign(v)) as i32 as i16;
         }
-        max / i16::MAX as f32
+        unit
     }
+    fn store_unbiased(values: &[f32], out: &mut [i16], noise: u32) -> f32 {
+        let unit = i16_unit(values);
+        if unit == 0.0 {
+            out.fill(0);
+            return 0.0;
+        }
+        let k = 1.0 / unit;
+        // uniform offsets in [0, 1): a random start, then golden-ratio steps along the block
+        for (i, (o, &v)) in out.iter_mut().zip(values).enumerate() {
+            let u = (noise.wrapping_add((i as u32).wrapping_mul(0x9E37_79B9)) >> 9) as f32 * (1.0 / (1u32 << 23) as f32);
+            *o = ((v * k + u) as i32).min(i16::MAX as i32) as i16;
+        }
+        unit
+    }
+}
+
+/// Value of one i16 unit when the largest magnitude of `values` maps to `i16::MAX` (0: store zeros).
+fn i16_unit(values: &[f32]) -> f32 {
+    // eight lanes: a plain float max is not vectorised
+    let mut lanes = [0.0f32; 8];
+    let chunks = values.chunks_exact(8);
+    let mut max = chunks.remainder().iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    for c in chunks {
+        for (l, v) in lanes.iter_mut().zip(c) {
+            *l = if v.abs() > *l { v.abs() } else { *l };
+        }
+    }
+    max = lanes.iter().fold(max, |m, &l| m.max(l));
+    // a subnormal max would overflow the ratio below
+    if max < f32::MIN_POSITIVE * i16::MAX as f32 {
+        return 0.0;
+    }
+    max / i16::MAX as f32
 }
 
 struct Store<T> {
@@ -70,6 +99,8 @@ struct Store<T> {
     strategy_sum: Vec<T>,
     /// Per node: scales of its regrets and of its strategy sums.
     scales: Vec<[f32; 2]>,
+    /// State of the generator behind `Cell::store_unbiased` (fixed seed: solves are reproducible).
+    noise: u32,
 }
 
 impl<T: Cell> Store<T> {
@@ -80,7 +111,15 @@ impl<T: Cell> Store<T> {
             v.resize(g.buffer_len, T::default());
             Ok(v)
         };
-        Ok(Store { regrets: zeros()?, strategy_sum: zeros()?, scales: vec![[0.0; 2]; g.nodes.len()] })
+        Ok(Store { regrets: zeros()?, strategy_sum: zeros()?, scales: vec![[0.0; 2]; g.nodes.len()], noise: 1 })
+    }
+}
+
+impl<T: Cell> Store<T> {
+    /// Replaces the strategy sums of `node` (at `block`).
+    fn set_sums(&mut self, node: usize, block: std::ops::Range<usize>, values: &[f32]) {
+        self.noise = self.noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.scales[node][1] = T::store_unbiased(values, &mut self.strategy_sum[block], self.noise);
     }
 }
 
@@ -95,11 +134,14 @@ pub struct Solver {
     pub game: Game,
     buffers: Buffers,
     scratch: Vec<f32>,
+    river: River,
+    /// Last `exploitability` with the iterations it was computed at (the export reuses the solve loop's last check).
+    checked: std::cell::Cell<Option<(u32, f64)>>,
     pub iterations: u32,
 }
 
 #[derive(Clone, Copy)]
-enum Mode {
+pub(crate) enum Mode {
     /// Expected value under both average strategies.
     Average,
     /// The traverser plays a best response to the opponent's average strategy.
@@ -120,7 +162,7 @@ impl Solver {
     /// The regret / strategy buffers are allocated by the first `run`, so a caller can build (and validate) a game
     /// first and free an older solve before this one takes its memory (wasm memory never shrinks).
     pub fn new(game: Game) -> Solver {
-        Solver { game, buffers: Buffers::None, scratch: Vec::new(), iterations: 0 }
+        Solver { game, buffers: Buffers::None, scratch: Vec::new(), river: River::default(), checked: Default::default(), iterations: 0 }
     }
 
     pub fn run(&mut self, iterations: u32) -> Result<(), GameError> {
@@ -141,8 +183,8 @@ impl Solver {
                 let mut value = vec![0.0; weights[p].len()];
                 match &mut self.buffers {
                     Buffers::None => {}
-                    Buffers::Full(store) => Pass { game: &self.game, store, w }.cfr(0, p, &weights[1 - p], &mut value, &mut self.scratch),
-                    Buffers::Packed(store) => Pass { game: &self.game, store, w }.cfr(0, p, &weights[1 - p], &mut value, &mut self.scratch),
+                    Buffers::Full(store) => Pass { game: &self.game, store, w, river: &mut self.river }.cfr(0, p, &weights[1 - p], &mut value, &mut self.scratch),
+                    Buffers::Packed(store) => Pass { game: &self.game, store, w, river: &mut self.river }.cfr(0, p, &weights[1 - p], &mut value, &mut self.scratch),
                 }
             }
             self.iterations += 1;
@@ -307,7 +349,7 @@ impl Solver {
         value
     }
 
-    fn root_value(&self, t: usize, mode: Mode) -> f64 {
+    pub(crate) fn root_value(&self, t: usize, mode: Mode) -> f64 {
         let v = self.evaluate(0, t, &self.game.hands[1 - t].weight, mode);
         let w = &self.game.hands[t].weight;
         v.iter().zip(w).map(|(v, w)| v * w).sum::<f64>() / self.game.compatible_pairs
@@ -316,8 +358,27 @@ impl Solver {
     /// Exploitability of the average strategy profile in % of the starting pot:
     /// mean over the two players of (best-response value - equilibrium share).
     pub fn exploitability(&self) -> f64 {
-        let br = self.root_value(0, Mode::BestResponse) + self.root_value(1, Mode::BestResponse);
-        (br - self.game.cfg.pot) / 2.0 / self.game.cfg.pot * 100.0
+        if let Some((_, e)) = self.checked.get().filter(|c| c.0 == self.iterations) {
+            return e;
+        }
+        let br: f64 = (0..2).map(|t| self.best_response(t)).sum();
+        let e = (br - self.game.cfg.pot) / 2.0 / self.game.cfg.pot * 100.0;
+        self.checked.set(Some((self.iterations, e)));
+        e
+    }
+
+    /// `root_value(t, Mode::BestResponse)` in f32 (about twice as fast).
+    fn best_response(&self, t: usize) -> f64 {
+        let opp: Vec<f32> = self.game.hands[1 - t].weight.iter().map(|&w| w as f32).collect();
+        let w = &self.game.hands[t].weight;
+        let mut out = vec![0.0f32; w.len()];
+        let mut scratch = vec![0.0f32; scratch_len(&self.game, 0)];
+        match &self.buffers {
+            Buffers::None => return self.root_value(t, Mode::BestResponse),
+            Buffers::Full(s) => best(&self.game, &s.strategy_sum, 0, t, &opp, &mut out, &mut scratch),
+            Buffers::Packed(s) => best(&self.game, &s.strategy_sum, 0, t, &opp, &mut out, &mut scratch),
+        }
+        out.iter().zip(w).map(|(&v, w)| v as f64 * w).sum::<f64>() / self.game.compatible_pairs
     }
 
     /// Expected value (chips, start-of-solve basis) of each player under the average strategies.
@@ -363,6 +424,7 @@ struct Pass<'a, T> {
     game: &'a Game,
     store: &'a mut Store<T>,
     w: Weights,
+    river: &'a mut River,
 }
 
 impl<T: Cell> Pass<'_, T> {
@@ -370,36 +432,14 @@ impl<T: Cell> Pass<'_, T> {
     /// zero: a subtree the opponent never reaches is worth 0 to everyone and is skipped by the caller.
     fn cfr(&mut self, node: usize, t: usize, opp: &[f32], out: &mut [f32], scratch: &mut [f32]) {
         let g = self.game;
-        let pot = g.cfg.pot as f32;
         let (player, edges, offset) = match g.nodes[node] {
             Node::Decision { player, edges, offset, .. } => (player as usize, g.actions(edges), offset as usize),
             Node::Chance { deals, .. } => return self.deal(deals, t, opp, out, scratch),
-            Node::Fold { folder, x } => {
-                let u = if folder as usize == t { -x[t] } else { g.cfg.pot + x[folder as usize] };
-                return compatible(g, t, opp, u as f32, out);
-            }
-            Node::Showdown { x, slot } => {
-                out.fill(0.0);
-                return showdown(g, t, opp, slot as usize, pot / 2.0, pot / 2.0 + x as f32, out);
-            }
-            Node::Runout { x, slot } => {
-                let win = pot / 2.0 + x as f32;
-                compatible(g, t, opp, pot / 2.0, out);
-                if slot as usize == FULL_BOARD {
-                    for (&r, row) in opp.iter().zip(g.runout[t].chunks_exact(out.len())) {
-                        if r > 0.0 {
-                            let k = r * win / g.runouts as f32;
-                            out.iter_mut().zip(row).for_each(|(v, &d)| *v += k * d);
-                        }
-                    }
-                } else {
-                    for c in (0..52).filter(|&c| c != slot as usize && !g.cfg.board.contains(&(c as u8))) {
-                        showdown(g, t, opp, combo_index(slot as u8, c as u8), 0.0, win / 44.0, out);
-                    }
-                }
-                return;
-            }
+            _ => return terminal(g, node, t, opp, out),
         };
+        if g.on_river(node) {
+            return self.river(node, t, opp, out);
+        }
         let (na, nh, nt) = (edges.len(), g.hands[player].cards.len(), out.len());
         let block = offset..offset + na * nh;
         let (strategy, rest) = scratch.split_at_mut(na * nh);
@@ -434,7 +474,7 @@ impl<T: Cell> Pass<'_, T> {
             for ((s, &r), &old) in strategy.iter_mut().zip(reach.iter()).zip(&self.store.strategy_sum[block.clone()]) {
                 *s = old.get() * scale + w * r;
             }
-            self.store.scales[node][1] = T::store(strategy, &mut self.store.strategy_sum[block]);
+            self.store.set_sums(node, block, strategy);
             let (v, rest) = rest.split_at_mut(nt);
             out.fill(0.0);
             for (e, r) in edges.iter().zip(reach.chunks_exact(nh)) {
@@ -444,6 +484,116 @@ impl<T: Cell> Pass<'_, T> {
                 }
             }
         }
+    }
+
+    /// `cfr` on a whole river subtree, in three steps so its terminals can be evaluated four at a time (`terminals`):
+    /// reaches down, terminals, values up. Same operations per value as `cfr`, so the same bits.
+    fn river(&mut self, root: usize, t: usize, opp: &[f32], out: &mut [f32]) {
+        let g = self.game;
+        let nt = out.len();
+        let mut rv = std::mem::take(self.river);
+        rv.steps.clear();
+        rv.folds.clear();
+        rv.showdowns.clear();
+        rv.reach.clear();
+        rv.reach.extend_from_slice(opp);
+        let mut slot = FULL_BOARD;
+        let mut n_values = nt; // block 0: the root's values
+        rv.todo.clear();
+        rv.todo.push((root as u32, 0, 0));
+        while let Some((node, reach, value)) = rv.todo.pop() {
+            let (player, edges, offset) = match g.nodes[node as usize] {
+                Node::Decision { player, edges, offset, .. } => (player as usize, g.actions(edges), offset as usize),
+                Node::Fold { folder, x } => {
+                    let u = if folder as usize == t { -x[t] } else { g.cfg.pot + x[folder as usize] };
+                    rv.folds.push(Terminal { reach, value, tie: u as f32, win: 0.0 });
+                    continue;
+                }
+                Node::Showdown { x, slot: s } => {
+                    slot = s as usize;
+                    let half = g.cfg.pot as f32 / 2.0;
+                    rv.showdowns.push(Terminal { reach, value, tie: half, win: half + x as f32 });
+                    continue;
+                }
+                _ => unreachable!(),
+            };
+            let (na, nh) = (edges.len(), g.hands[player].cards.len());
+            let mut step = Step { node, value, children: n_values, reached: 0 };
+            n_values += na * nt;
+            if player == t {
+                step.reached = u32::MAX;
+                rv.todo.extend(edges.iter().enumerate().map(|(a, e)| (e.child, reach, step.children + a * nt)));
+            } else {
+                let block = offset..offset + na * nh;
+                let at = rv.reach.len();
+                rv.reach.resize(at + na * nh, 0.0);
+                let (before, below) = rv.reach.split_at_mut(at);
+                let own = &before[reach..reach + nh];
+                rv.strategy.resize(na * nh, 0.0);
+                rv.total.resize(nh, 0.0);
+                current_strategy(&self.store.regrets[block.clone()], &mut rv.strategy, &mut rv.total);
+                for (r, s) in below.chunks_exact_mut(nh).zip(rv.strategy.chunks_exact(nh)) {
+                    for ((r, s), &o) in r.iter_mut().zip(s).zip(own) {
+                        *r = o * s;
+                    }
+                }
+                let (scale, w) = (self.store.scales[node as usize][1], self.w.strat);
+                for ((s, &r), &old) in rv.strategy.iter_mut().zip(below.iter()).zip(&self.store.strategy_sum[block.clone()]) {
+                    *s = old.get() * scale + w * r;
+                }
+                self.store.set_sums(node as usize, block, &rv.strategy);
+                for (a, (e, r)) in edges.iter().zip(below.chunks_exact(nh)).enumerate() {
+                    if r.iter().any(|&r| r > 0.0) {
+                        step.reached |= 1 << a;
+                        rv.todo.push((e.child, at + a * nh, step.children + a * nt));
+                    }
+                }
+            }
+            rv.steps.push(step);
+        }
+        if rv.values.len() < n_values {
+            rv.values.resize(n_values, 0.0);
+        }
+        for f in rv.folds.chunks(4) {
+            terminals::<false>(g, t, slot, f, &rv.reach, &mut rv.values, &mut rv.sorted);
+        }
+        for f in rv.showdowns.chunks(4) {
+            terminals::<true>(g, t, slot, f, &rv.reach, &mut rv.values, &mut rv.sorted);
+        }
+        for &Step { node, value, children, reached } in rv.steps.iter().rev() {
+            let node = node as usize;
+            let Node::Decision { player, edges, offset, .. } = g.nodes[node] else { unreachable!() };
+            let na = g.actions(edges).len();
+            let (above, values) = rv.values.split_at_mut(children);
+            let (sum, values) = (&mut above[value..value + nt], &mut values[..na * nt]);
+            sum.fill(0.0);
+            if player as usize == t {
+                let block = offset as usize..offset as usize + na * nt;
+                rv.strategy.resize(na * nt, 0.0);
+                rv.total.resize(nt, 0.0);
+                current_strategy(&self.store.regrets[block.clone()], &mut rv.strategy, &mut rv.total);
+                for (v, s) in values.chunks_exact(nt).zip(rv.strategy.chunks_exact(nt)) {
+                    sum.iter_mut().zip(s).zip(v).for_each(|((o, &s), &v)| *o += s * v);
+                }
+                let (scale, Weights { pos, neg, .. }) = (self.store.scales[node][0], self.w);
+                let (pos, neg) = (pos * scale, neg * scale);
+                for (v, r) in values.chunks_exact_mut(nt).zip(self.store.regrets[block.clone()].chunks_exact(nt)) {
+                    for ((v, &r), &o) in v.iter_mut().zip(r).zip(sum.iter()) {
+                        let r = r.get();
+                        *v += r * if r > 0.0 { pos } else { neg } - o;
+                    }
+                }
+                self.store.scales[node][0] = T::store(values, &mut self.store.regrets[block]);
+            } else {
+                for (a, v) in values.chunks_exact(nt).enumerate() {
+                    if reached >> a & 1 == 1 {
+                        sum.iter_mut().zip(v).for_each(|(o, &v)| *o += v);
+                    }
+                }
+            }
+        }
+        out.copy_from_slice(&rv.values[..nt]);
+        *self.river = rv;
     }
 
     /// Chance node: averages the next street's values over the cards dealt.
@@ -552,5 +702,217 @@ impl Sums {
     #[inline(always)]
     fn compatible(&self, (a, b): (u8, u8)) -> f32 {
         self.all - self.card[(a & 63) as usize] - self.card[(b & 63) as usize]
+    }
+}
+
+/// Buffers of `Pass::river`, reused from one subtree to the next.
+#[derive(Default)]
+struct River {
+    /// (node, offset of the opponent's reach in `reach`, offset of the node's values in `values`)
+    todo: Vec<(u32, usize, usize)>,
+    /// Decision nodes, parents first.
+    steps: Vec<Step>,
+    folds: Vec<Terminal>,
+    showdowns: Vec<Terminal>,
+    reach: Vec<f32>,
+    values: Vec<f32>,
+    strategy: Vec<f32>,
+    total: Vec<f32>,
+    sorted: Vec<[f32; 4]>,
+}
+
+struct Step {
+    node: u32,
+    value: usize,
+    /// Offset in `values` of the first child's values (the others follow).
+    children: usize,
+    /// Bit a: the opponent reaches action a.
+    reached: u32,
+}
+
+/// `tie` x compatible reach + `win` x (reach beaten - reach lost to), for the opponent reach at `reach`.
+struct Terminal {
+    reach: usize,
+    value: usize,
+    tie: f32,
+    win: f32,
+}
+
+type Lanes = [f32; 4];
+
+struct LaneSums {
+    card: [Lanes; 64],
+    all: Lanes,
+}
+
+impl LaneSums {
+    #[inline(always)]
+    fn add(&mut self, (a, b): (u8, u8), r: &Lanes) {
+        let (a, b) = ((a & 63) as usize, (b & 63) as usize);
+        for l in 0..4 {
+            self.card[a][l] += r[l];
+        }
+        for l in 0..4 {
+            self.card[b][l] += r[l];
+        }
+        for l in 0..4 {
+            self.all[l] += r[l];
+        }
+    }
+    #[inline(always)]
+    fn compatible(&self, (a, b): (u8, u8)) -> Lanes {
+        let (a, b) = (&self.card[(a & 63) as usize], &self.card[(b & 63) as usize]);
+        std::array::from_fn(|l| self.all[l] - a[l] - b[l])
+    }
+}
+
+/// Up to four terminals of one river (same `slot`) in SIMD lanes: `compatible` (folds) or `showdown`, per lane.
+#[inline(never)]
+fn terminals<const SHOWDOWN: bool>(g: &Game, t: usize, slot: usize, jobs: &[Terminal], reach: &[f32], values: &mut [f32], lanes: &mut Vec<Lanes>) {
+    let (mine, theirs): (&Hands, &Hands) = (&g.hands[t], &g.hands[1 - t]);
+    let (nt, no) = (mine.cards.len(), theirs.cards.len());
+    // unused lanes repeat the first job
+    let job = |l: usize| jobs.get(l).unwrap_or(&jobs[0]);
+    let r: [&[f32]; 4] = std::array::from_fn(|l| &reach[job(l).reach..][..no]);
+    let tie: Lanes = std::array::from_fn(|l| job(l).tie);
+    let win: Lanes = std::array::from_fn(|l| job(l).win);
+    lanes.resize(no + 1 + nt, [0.0; 4]);
+    let (opp, out) = lanes.split_at_mut(no + 1);
+    let ([r0, r1, r2, r3], cards) = (r, &theirs.cards[..]);
+    let mut sums = LaneSums { card: [[0.0; 4]; 64], all: [0.0; 4] };
+    for ((((x, &a), &b), &c), &d) in opp.iter_mut().zip(r0).zip(r1).zip(r2).zip(r3) {
+        *x = [a, b, c, d];
+    }
+    // `same_or_end` points here for a hand the opponent does not hold
+    opp[no] = [0.0; 4];
+    let same = &g.same_or_end[t][..nt];
+    if !SHOWDOWN {
+        for (x, &c) in opp.iter().zip(cards) {
+            sums.add(c, x);
+        }
+        for ((o, &c), &j) in out.iter_mut().zip(&mine.cards).zip(same) {
+            let (v, s) = (sums.compatible(c), &opp[j as usize]);
+            *o = std::array::from_fn(|l| tie[l] * (v[l] + s[l]));
+        }
+    } else {
+        let to = &theirs.sorted[slot][..];
+        for &(a, b, o) in to {
+            sums.add((a, b), &opp[o as usize]);
+        }
+        for c in sums.card.iter_mut().chain([&mut sums.all]) {
+            for l in 0..4 {
+                c[l] *= tie[l] - win[l];
+            }
+        }
+        out.fill([0.0; 4]);
+        let double: Lanes = win.map(|w| 2.0 * w);
+        let (mo, mut j, mut i) = (&mine.sorted[slot][..], 0, 0);
+        for &[below, equal, read] in &g.merge[t][slot] {
+            for &(a, b, o) in &to[j..below as usize] {
+                let x = &opp[o as usize];
+                sums.add((a, b), &std::array::from_fn(|l| double[l] * x[l]));
+            }
+            let ties = &to[below as usize..equal as usize];
+            for &(a, b, o) in ties {
+                let x = &opp[o as usize];
+                sums.add((a, b), &std::array::from_fn(|l| win[l] * x[l]));
+            }
+            for &(a, b, h) in &mo[i..read as usize] {
+                let (v, s) = (sums.compatible((a, b)), &opp[same[h as usize] as usize]);
+                out[h as usize] = std::array::from_fn(|l| v[l] + tie[l] * s[l]);
+            }
+            for &(a, b, o) in ties {
+                let x = &opp[o as usize];
+                sums.add((a, b), &std::array::from_fn(|l| win[l] * x[l]));
+            }
+            (j, i) = (equal as usize, read as usize);
+        }
+    }
+    for (l, j) in jobs.iter().enumerate() {
+        values[j.value..j.value + nt].iter_mut().zip(out.iter()).for_each(|(v, o)| *v = o[l]);
+    }
+}
+
+/// `Pass::cfr` at a fold, showdown or runout node.
+#[inline(never)]
+fn terminal(g: &Game, node: usize, t: usize, opp: &[f32], out: &mut [f32]) {
+    let pot = g.cfg.pot as f32;
+    match g.nodes[node] {
+        Node::Fold { folder, x } => {
+            let u = if folder as usize == t { -x[t] } else { g.cfg.pot + x[folder as usize] };
+            compatible(g, t, opp, u as f32, out);
+        }
+        Node::Showdown { x, slot } => {
+            out.fill(0.0);
+            showdown(g, t, opp, slot as usize, pot / 2.0, pot / 2.0 + x as f32, out);
+        }
+        Node::Runout { x, slot } => {
+            let win = pot / 2.0 + x as f32;
+            compatible(g, t, opp, pot / 2.0, out);
+            if slot as usize == FULL_BOARD {
+                for (&r, row) in opp.iter().zip(g.runout[t].chunks_exact(out.len())) {
+                    if r > 0.0 {
+                        let k = r * win / g.runouts as f32;
+                        out.iter_mut().zip(row).for_each(|(v, &d)| *v += k * d);
+                    }
+                }
+            } else {
+                for c in (0..52).filter(|&c| c != slot as usize && !g.cfg.board.contains(&(c as u8))) {
+                    showdown(g, t, opp, combo_index(slot as u8, c as u8), 0.0, win / 44.0, out);
+                }
+            }
+        }
+        Node::Decision { .. } | Node::Chance { .. } => unreachable!(),
+    }
+}
+
+/// Values of `t`'s best response to the opponent's average strategy, from a reach that is not all zero.
+#[inline(never)]
+fn best<T: Cell>(g: &Game, sums: &[T], node: usize, t: usize, opp: &[f32], out: &mut [f32], scratch: &mut [f32]) {
+    match g.nodes[node] {
+        Node::Decision { player, edges, offset, .. } => {
+            let (edges, nh) = (g.actions(edges), g.hands[player as usize].cards.len());
+            let (v, rest) = scratch.split_at_mut(out.len());
+            if player as usize == t {
+                out.fill(f32::NEG_INFINITY);
+                for e in edges {
+                    best(g, sums, e.child as usize, t, opp, v, rest);
+                    out.iter_mut().zip(v.iter()).for_each(|(o, &v)| *o = if v > *o { v } else { *o });
+                }
+                return;
+            }
+            let block = offset as usize..offset as usize + edges.len() * nh;
+            let (reach, rest) = rest.split_at_mut(edges.len() * nh);
+            let (total, rest) = rest.split_at_mut(nh);
+            current_strategy(&sums[block], reach, total);
+            out.fill(0.0);
+            for (e, r) in edges.iter().zip(reach.chunks_exact_mut(nh)) {
+                r.iter_mut().zip(opp).for_each(|(r, &o)| *r *= o);
+                if r.iter().any(|&r| r > 0.0) {
+                    best(g, sums, e.child as usize, t, r, v, rest);
+                    out.iter_mut().zip(v.iter()).for_each(|(o, &v)| *o += v);
+                }
+            }
+        }
+        Node::Chance { deals, .. } => {
+            let deals = g.deals(deals);
+            let k = 1.0 / (deals.len() - 4) as f32;
+            let (reach, rest) = scratch.split_at_mut(opp.len());
+            let (v, rest) = rest.split_at_mut(out.len());
+            out.fill(0.0);
+            for d in deals {
+                if d.perm == 0 {
+                    reach.copy_from_slice(opp);
+                    g.hands[1 - t].with_card[d.card as usize].iter().for_each(|&h| reach[h] = 0.0);
+                    v.fill(0.0);
+                    if reach.iter().any(|&r| r > 0.0) {
+                        best(g, sums, d.child as usize, t, reach, v, rest);
+                        g.hands[t].with_card[d.card as usize].iter().for_each(|&h| v[h] = 0.0);
+                    }
+                }
+                out.iter_mut().zip(&g.perm_from[t][d.perm as usize]).for_each(|(o, &from)| *o += k * v[from as usize]);
+            }
+        }
+        _ => terminal(g, node, t, opp, out),
     }
 }

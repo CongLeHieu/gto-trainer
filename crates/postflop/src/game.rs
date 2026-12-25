@@ -153,6 +153,8 @@ pub struct Hands {
     pub strength: Vec<Vec<u16>>,
     /// `order[slot]`: indices of the hands that exist on that board, by ascending strength.
     pub order: Vec<Vec<u16>>,
+    /// `order` with the cards: (card, card, hand).
+    pub sorted: Vec<Vec<(u8, u8, u16)>>,
     /// `with_card[c]`: indices of the hands holding card c.
     pub with_card: Vec<Vec<usize>>,
 }
@@ -162,6 +164,12 @@ pub struct Game {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub deals: Vec<Deal>,
+    river_nodes: Vec<bool>,
+    /// `same`, with the opponent's hand count for "not held".
+    pub same_or_end: [Vec<u16>; 2],
+    /// `merge[t][slot]`: the showdown sweep of player t, one step per strength t holds: opponent hands (positions in
+    /// `Hands::sorted`) up to the first number are weaker, up to the second equal; then t's hands up to the third.
+    pub merge: [Vec<Vec<[u16; 3]>>; 2],
     pub hands: [Hands; 2],
     /// For each hand of player p, the index of the same combo in the opponent's list.
     pub same: [Vec<Option<usize>>; 2],
@@ -277,6 +285,9 @@ impl Game {
             nodes: Vec::new(),
             edges: Vec::new(),
             deals: Vec::new(),
+            river_nodes: Vec::new(),
+            same_or_end: [Vec::new(), Vec::new()],
+            merge: [Vec::new(), Vec::new()],
             same,
             buffer_len: 0,
             compatible_pairs: 0.0,
@@ -302,6 +313,11 @@ impl Game {
 
     pub fn actions(&self, edges: Span) -> &[Edge] {
         &self.edges[edges.range()]
+    }
+
+    /// Whether decision node `node` is on the river.
+    pub fn on_river(&self, node: usize) -> bool {
+        self.river_nodes[node]
     }
 
     pub fn deals(&self, deals: Span) -> &[Deal] {
@@ -395,6 +411,8 @@ impl Game {
         let actions = self.options(&s, dealt.street);
         let edges = Span { start: self.edges.len() as u32, len: actions.len() as u32 };
         let id = self.push(Node::Decision { player: player as u8, x, edges, offset: self.buffer_len as u32 })?;
+        self.river_nodes.resize(id as usize + 1, false);
+        self.river_nodes[id as usize] = dealt.street == RIVER;
         self.edges.extend(actions.iter().map(|&action| Edge { action, child: 0 }));
         self.buffer_len += actions.len() * self.hands[player].cards.len();
         if self.buffer_len > if self.cfg.first_street() == FLOP { MAX_FLOP_BUFFER_LEN } else { MAX_BUFFER_LEN } {
@@ -464,11 +482,6 @@ impl Game {
         Ok(id)
     }
 
-    /// Chance probability, given both players' hands, of each card dealt to the next street of `street`.
-    pub fn deal_prob(&self, street: usize) -> f64 {
-        1.0 / (52 - (street + 3) - 4) as f64
-    }
-
     /// Suit permutations that map the board and both players' weighted hands onto themselves; fills `perm_from`.
     fn find_symmetries(&mut self) -> Vec<usize> {
         let mut found = Vec::new();
@@ -502,9 +515,15 @@ impl Game {
     fn rank_hands(&mut self) {
         let slots = self.slots(FULL_BOARD);
         let n_slots = slots.last().map_or(0, |s| s + 1);
+        for p in 0..2 {
+            let end = self.hands[1 - p].cards.len() as u16;
+            self.same_or_end[p] = self.same[p].iter().map(|s| s.map_or(end, |j| j as u16)).collect();
+            self.merge[p] = vec![Vec::new(); n_slots];
+        }
         for h in &mut self.hands {
             h.strength = vec![Vec::new(); n_slots];
             h.order = vec![Vec::new(); n_slots];
+            h.sorted = vec![Vec::new(); n_slots];
         }
         let mut seven = [0u8; 7];
         let n = self.cfg.board.len();
@@ -540,8 +559,23 @@ impl Game {
                     .collect();
                 let mut o: Vec<u16> = (0..s.len() as u16).filter(|&i| s[i as usize] > 0).collect();
                 o.sort_by_key(|&i| s[i as usize]);
+                h.sorted[slot] = o.iter().map(|&i| { let (a, b) = h.cards[i as usize]; (a, b, i) }).collect();
                 h.strength[slot] = s;
                 h.order[slot] = o;
+            }
+            for t in 0..2 {
+                let (m, o) = (&self.hands[t], &self.hands[1 - t]);
+                let (ms, os, mo, oo) = (&m.strength[slot], &o.strength[slot], &m.order[slot], &o.order[slot]);
+                let (mut steps, mut i, mut j) = (Vec::new(), 0, 0);
+                while i < mo.len() {
+                    let s = ms[mo[i] as usize];
+                    while j < oo.len() && os[oo[j] as usize] < s { j += 1; }
+                    let below = j;
+                    while j < oo.len() && os[oo[j] as usize] == s { j += 1; }
+                    while i < mo.len() && ms[mo[i] as usize] == s { i += 1; }
+                    steps.push([below as u16, j as u16, i as u16]);
+                }
+                self.merge[t][slot] = steps;
             }
         }
     }

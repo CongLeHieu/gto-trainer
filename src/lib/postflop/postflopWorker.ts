@@ -24,6 +24,7 @@ export type PostflopResponse = SolveResponse | StreetNodes;
 const getModule = lazy(() => WebAssembly.compileStreaming(fetch(wasmUrl)));
 /** One instance, replaced after a wasm trap (QA P4-0 R-3): a trapped instance may hold leaked memory. */
 let engine: PostflopEngine | null = null;
+const MAX_REUSED_BYTES = 256 * 2 ** 20;
 let current: { token: number; solve: PostflopSolve } | null = null;
 
 /** Progress: iterations done of the maximum; the first message (0 done) also carries the tree's strategy entries. */
@@ -33,7 +34,9 @@ function handle(req: PostflopRequest, onProgress: (done: number, total: number, 
     return current.solve.street(req.root);
   }
   return (async () => {
-    const eng = (engine ??= new PostflopEngine(await getModule()));
+    const module = await getModule();
+    // memory never shrinks and fragments over solves (QA P4-2 perf): start afresh after a big one
+    const eng = engine && engine.memoryBytes() < MAX_REUSED_BYTES ? engine : new PostflopEngine(module);
     const t0 = performance.now();
     // create first: a config the engine refuses (empty range, tree too large…) leaves the previous solve, still on
     // screen, usable (QA P4-1 R-3); create only builds the tree, the solver buffers are allocated by the first run,
@@ -41,6 +44,7 @@ function handle(req: PostflopRequest, onProgress: (done: number, total: number, 
     const solve = eng.create(req.config);
     current?.solve.dispose();
     current = null;
+    engine = eng;
     try {
       onProgress(0, req.maxIterations, solve.entries());
       runSolve(solve, { ...req, step: req.config.board.length === 3 ? 10 : 25, onSlice: (done) => onProgress(done, req.maxIterations) });

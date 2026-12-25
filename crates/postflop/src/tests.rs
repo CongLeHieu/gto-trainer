@@ -334,7 +334,7 @@ fn check_down_and_allin_equal_equity() {
             let mut s = Solver::new(Game::new(c).unwrap());
             s.run(1).unwrap();
             assert!((s.root_ev(0) - 10.0 * eq).abs() < 1e-6, "{board} stack {stack}: {} vs {}", s.root_ev(0), 10.0 * eq);
-            assert!(s.exploitability().abs() < 1e-6);
+            assert!(s.exploitability().abs() < 1e-4);
             // the per-hand equity export, weighted by the compatible pairs, gives the same range equity
             let (ev, hand_eq, root) = s.hand_ev_equity(0);
             assert!((root - s.root_ev(0)).abs() < 1e-9);
@@ -585,4 +585,37 @@ fn bench_flop() {
             println!("  iter {} {run:?} expl {:.3}% pot (check {:?})", (k + 1) * 20, s.exploitability(), t0.elapsed() - run);
         }
     }
+}
+
+/// The exploitability check runs in f32: compare it with the f64 walk.
+#[test]
+fn f32_exploitability_matches_f64() {
+    use crate::solver::Mode;
+    let wide = ["AA", "KK", "QQ", "JJ", "TT", "99", "88", "77", "AK", "AQ", "AJ", "KQ", "KJ", "QJ", "JT", "T9", "98", "87"];
+    for board in ["Ks 8h 5d", "Ks 8s 5d 2c", "Ks 8h 5d 2c 7s"] {
+        let mut c = cfg(board, &wide, &wide, vec![0.66]);
+        c.pot = 6.0;
+        c.stack = 32.0;
+        set_raises(&mut c, vec![1.0], 0);
+        c.add_allin = false;
+        let mut s = Solver::new(Game::new(c).unwrap());
+        s.run(20).unwrap();
+        let f64_walk = ((0..2).map(|t| s.root_value(t, Mode::BestResponse)).sum::<f64>() - 6.0) / 2.0 / 6.0 * 100.0;
+        assert!((s.exploitability() - f64_walk).abs() < 1e-3);
+    }
+}
+
+/// QA P4-2 R-1: i16 strategy sums rounded to nearest froze small entries, so deep flop solves got worse with more
+/// iterations (0.70 % pot at 400, 0.88 % at 800 here).
+#[test]
+fn deep_flop_keeps_converging() {
+    let mut c = flop_cfg("Kh 8h 5h");
+    (c.pot, c.stack, c.add_allin, c.donk) = (3.0, 60.0, true, true);
+    c.ranges = [range(&["88", "KQ"]), range(&["AA", "QQ"])];
+    let mut s = Solver::new(Game::new(c).unwrap());
+    let e = [400, 400].map(|n| {
+        s.run(n).unwrap();
+        s.exploitability()
+    });
+    assert!(e[1] < e[0] && e[1] < 0.1, "{e:?}");
 }

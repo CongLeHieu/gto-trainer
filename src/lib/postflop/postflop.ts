@@ -197,6 +197,11 @@ export class PostflopEngine {
     this.x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
   }
 
+  /** Linear memory held by this instance; it never shrinks, even after `dispose()`. */
+  memoryBytes(): number {
+    return this.x.memory.buffer.byteLength;
+  }
+
   eval7(cards: number[]): number {
     const [a, b, c, d, e, f, g] = cards;
     return this.x.pf_eval7(a, b, c, d, e, f, g);
@@ -204,11 +209,12 @@ export class PostflopEngine {
 
   create(config: PostflopConfig): PostflopSolve {
     const input = encodeInput(config);
-    const ptr = this.x.pf_alloc(input.length);
-    new Float64Array(this.x.memory.buffer, ptr, input.length).set(input);
+    // wasm pointers are signed on the JS side: >>> 0 keeps addresses above 2 GiB right (QA P4-2 R-3)
+    const ptr = this.x.pf_alloc(input.length) >>> 0;
     let h: number;
     try {
-      h = this.x.pf_new(ptr, input.length);
+      new Float64Array(this.x.memory.buffer, ptr, input.length).set(input);
+      h = this.x.pf_new(ptr, input.length) >>> 0;
     } finally {
       this.x.pf_free(ptr, input.length);
     }
@@ -241,7 +247,7 @@ export class PostflopSolve {
     return this.x.pf_buffer_len(this.live());
   }
   private exported(ptr: number): Float64Array {
-    return new Float64Array(this.x.memory.buffer, ptr, this.x.pf_export_len(this.h)).slice();
+    return new Float64Array(this.x.memory.buffer, ptr >>> 0, this.x.pf_export_len(this.h)).slice();
   }
   /** The solution with the first street loaded (the street of the root). */
   result(): PostflopSolution {

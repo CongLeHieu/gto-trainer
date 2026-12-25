@@ -22,19 +22,25 @@ Owner: developer.
 - **Engine**: iterations run in f32 on one preallocated scratch buffer (evaluation stays f64). A showdown is one ascending
   sweep instead of two plus a total; a subtree the opponent never reaches is skipped; the average strategy is accumulated
   while the opponent is traversed, with weights t^2 (the paper's gamma = 2 discount up to a constant), so skipped subtrees
-  need no discount. Turn solves are 2-3x faster than P4-1. The path to the equilibrium moved, not the equilibrium
+  need no discount. Turn solves are 3-5x faster than P4-1. The path to the equilibrium moved, not the equilibrium
   (`river_golden_output`: same EV within 1e-3 bb).
+- **River pass**: a river subtree runs in three steps (reaches down, terminals, values up) so that up to four showdowns or
+  folds are evaluated together in SIMD lanes, over a sweep order precomputed per river (`Game::merge`); -35 % on the flop,
+  -50 % on wide turns. Exploitability is checked in f32 (`best`), within 1e-3 % of the f64 walk.
 - **Storage**: turn / river keep f32 (cap 16M entries, 128 MiB). The flop keeps i16 with one f32 scale per node (cap 160M
-  entries, 640 MiB; 1.5M nodes): the rounding costs convergence below about 0.05-0.1 % pot, under the 0.5 % target. A
-  failed allocation is reported (`GameError::Memory`).
+  entries, 640 MiB; 1.5M nodes). Strategy sums are rounded with a seeded random offset: rounding to nearest froze small
+  entries, and deep flop solves got worse with more iterations (QA P4-2 R-1, `deep_flop_keeps_converging`). A failed
+  allocation is reported (`GameError::Memory`); a phone browser may kill the page first at large sizes (not tested).
 - **Export**: `pf_export` is the summary and hands; nodes come with their strategies one street at a time
   (`pf_export_street`), so `PostflopSolution.nodes` holds only the streets opened.
-- **Speed** (WASM, one thread, to 0.5 % pot): the lab's flop sample (BB flat vs BTN open at 35 bb, 501 / 430 combos, rainbow,
-  one c-bet size and one raise on the flop, one 66 % size later) 50 iterations, about 40 s, 194 MB. A second c-bet size
-  doubles that. Narrow ranges (about 30 combos) take 2 s. The lab stops a flop at 180 s.
+- **Speed** (WASM, one thread, to 0.5 % pot): the lab's flop sample (BB flat vs BTN open at 35 bb, 544 / 470 combos, rainbow,
+  one c-bet size and one raise to 3x on the flop, one 66 % size later) 60 iterations, about 35 s, 216 MB. A second c-bet
+  size nearly doubles that. Narrow ranges (about 30 combos) take 2 s. The lab stops a flop at 180 s.
+- **Reading a flop solve**: at the 0.5 % stop a hand's frequencies can still move by tens of points, its EV hardly (QA P4-2
+  P-5). `donk` = false costs OOP up to about 2 % pot on low connected boards (7-6-5), which exploitability does not show.
 - **Not modelled**: the later streets of the sample have no raises and one size, so check-raises and overbets on the turn and
   river are missing, and flop frequencies lean on that. For play, re-solve the turn with the ranges that reach it and a
-  richer tree (a turn solve takes 1-15 s).
+  richer tree (a turn solve takes 1-8 s).
 
 ## P4-1 — turn + river (storage, export and speed superseded by P4-2)
 - **Game**: a 4-card board solves the turn and every river: the turn betting ends (check-check or a call) in a **chance

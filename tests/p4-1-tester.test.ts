@@ -95,7 +95,7 @@ describe('P4-1 tester: all-in and stack 0 on the turn', () => {
     const root = sol.nodes[0];
     expect(root.type === 'decision' && root.actions.map((a) => a.kind)).toEqual(['check']);
     expect(sol.nodes.map((n) => n.type)).toEqual(['decision', 'decision', 'runout']);
-    expect(Math.abs(sol.exploitability)).toBeLessThan(1e-9);
+    expect(Math.abs(sol.exploitability)).toBeLessThan(1e-3); // % pot; checked in f32
     expect(sol.ev[0]).toBeCloseTo(10 * checkdownShare(c), 9);
   });
 });

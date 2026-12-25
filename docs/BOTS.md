@@ -41,7 +41,7 @@ table; the poker-critic checks that the two agree.
   a "GTO bot" plays our solver's approximation, not exact GTO. The skewed bots are teaching models, not real player data.
 
 ## Needs first
-1. ~~Flop solving~~ (P4-2, about 40 s per wide flop in the browser: too slow to play live, so solve ahead or in parallel) and
+1. ~~Flop solving~~ (P4-2, about 35 s per wide flop in the browser: too slow to play live, so solve ahead or in parallel) and
    ranges taken from the preflop solver (docs/POSTFLOP.md "Next steps" 3). ICM payoffs (step 2 there) can
    follow; until then postflop decisions are graded in chipEV and labelled so.
 2. EV of every action at a node (docs/POSTFLOP.md, QA P4-0 deferred, P-2), needed for both grades.
