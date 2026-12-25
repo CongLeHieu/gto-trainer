@@ -28,6 +28,10 @@ const { chromium } = require('playwright');
     if (rootPcts.filter((p) => p !== '0%').length < 2) fail(`OOP root is not mixed: ${rootPcts.join(' ')}`);
     if ((await page.locator('.pfl-grid .cell').count()) !== 169) fail('grid is not 13x13');
     if ((await page.locator('.pfl-board .card').count()) !== 4) fail('turn board shows 4 cards');
+    // the selected hand's EV of every action comes from the worker (P4-3)
+    await page.locator('.pfl-grid .cell:not(.pfl-out)').first().click();
+    await page.locator('.pfl-evs td', { hasText: 'tốt nhất' }).first().waitFor({ timeout: 10000 });
+    if ((await page.locator('.pfl-evs tbody tr').count()) !== rootPcts.length) fail('one EV row per action');
     await page.locator('button.pfl-act').first().click(); // OOP check -> IP node
     if (!/Lượt IP/.test(await page.locator('h3').innerText())) fail('IP node after OOP check');
     await page.locator('button.pfl-act').first().click(); // IP checks behind -> river card picker
@@ -61,17 +65,23 @@ const { chromium } = require('playwright');
     await page.locator('button.pfl-act').first().click(); // IP check -> turn picker
     if (!/Chọn lá turn/.test(await page.locator('h3').innerText())) fail('turn picker after check-check on the flop');
     if ((await page.locator('.pfl-rivers button').count()) !== 49) fail('49 turn cards');
-    // clubs and hearts are symmetric here: 2h shares 2c's strategies and opens it
+    // clubs and hearts are symmetric here: 2h shares 2c's strategies and is shown in its own suit (P4-3)
     await page.getByRole('button', { name: 'Turn 2♥ (giống 2♣)' }).click();
     await page.locator('h3', { hasText: 'Lượt OOP' }).waitFor({ timeout: 10000 });
     await page.locator('button.pfl-act').first().click();
     await page.locator('button.pfl-act').first().click();
     if (!/Chọn lá river/.test(await page.locator('h3').innerText())) fail('river picker on the flop tree');
+    if (!/2\s*♥/.test(await page.locator('.pfl-board').innerText())) fail('the turn card tapped is the one shown');
     await page.locator('.pfl-rivers button').first().click();
     await page.locator('h3', { hasText: 'Lượt OOP' }).waitFor({ timeout: 10000 });
     if ((await page.locator('.pfl-board .card').count()) !== 5) fail('flop tree: 5 cards on the river');
     await page.getByRole('button', { name: 'Đổi lá turn' }).click();
     if (!/Chọn lá turn/.test(await page.locator('h3').innerText())) fail('Đổi lá turn reopens the turn picker');
+    // ranges from the preflop solution fill the form (P4-3)
+    await page.getByRole('button', { name: 'Điền' }).click();
+    await page.locator('[role=status]', { hasText: 'Đã điền: OOP là BB, IP là BTN' }).waitFor({ timeout: 30000 });
+    if ((await page.getByRole('textbox', { name: /^Pot/ }).inputValue()) !== '5.9') fail('pot of BTN vs BB');
+    if (!/AKs/.test(await page.getByRole('textbox', { name: /^Range IP/ }).inputValue())) fail('BTN range from preflop');
     if (errors.length) fail(`console errors: ${errors.join(' | ')}`);
     if (!process.exitCode) console.log('postflop smoke OK:', text, '|', rtext, '|', ftext);
   } catch (e) {

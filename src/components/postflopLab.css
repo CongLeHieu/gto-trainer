@@ -39,3 +39,13 @@
 .pfl-river { padding: 4px; display: flex; justify-content: center; }
 .pfl-river .card { width: 32px; height: 44px; font-size: var(--fs-md); }
 @media (max-width: 560px) { .pfl-board button.link, .pfl-path button.link { min-height: 40px; } }
+.pfl-h2 { font-size: var(--fs-md); margin: 0 0 6px; }
+.pfl-pre { flex-wrap: wrap; }
+.pfl-pre .field { flex: 1 1 150px; }
+.pfl-pre select { width: 100%; box-sizing: border-box; min-height: 40px; }
+/* EV of every action for the selected hand */
+.pfl-evs { border-collapse: collapse; width: 100%; margin: 8px 0; font-variant-numeric: tabular-nums; }
+.pfl-evs th, .pfl-evs td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--border); font-weight: 400; }
+.pfl-evs th:first-child { text-align: left; }
+.pfl-evs thead th { color: var(--muted); }
+.pfl-evs i { display: inline-block; width: 12px; height: 12px; border-radius: var(--r-cell); margin-right: 4px; }

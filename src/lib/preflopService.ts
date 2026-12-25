@@ -10,7 +10,7 @@ import { lazy, lru } from './lru';
 import { preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, resultProfile, solvePreflopOpener } from './preflop';
 import { canonicalPreflop, decodeOpener, evaluateDecoded, fnv1a64, PF_GRID, preflopGridFileName, preflopGridRef, remapOpenerResult } from './preflopGrid';
 import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from './preflopGridId';
-import { PF_FACING_KINDS, preflopEquities, PreflopEquities } from './preflopStudy';
+import { openerRanges, PF_FACING_KINDS, preflopEquities, PreflopEquities } from './preflopStudy';
 import type { MultiGame } from './pushfoldMulti';
 import type { PreflopIcmPayoff } from './preflopIcm';
 
@@ -25,6 +25,8 @@ export type PreflopSource = 'grid' | 'solve';
  * `cached`: from the worker LRU; `gridNote`: a grid setting that had to be solved (kept on cache hits).
  */
 export type PreflopSolution = PreflopOpenerResult & {
+  /** The opener's raise reaching each responder seat (openerRanges): his range in a pot that responder plays. */
+  raiseReach: (number[] | null)[];
   ms: number; cached: boolean; equities: PreflopEquities; source: PreflopSource; gridNote?: PreflopGridNote;
   /** ICM answer (B-44b, getIcm): the chipEV answer of the same spot, for the comparison, and ICM details. */
   icm?: PreflopIcmInfo;
@@ -170,7 +172,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     const key = preflopKey(c.game, c.k);
     const serve = (entry: Entry, cached: boolean): PreflopSolution => {
       const e = remapEntry(entry, game.n);
-      return { ...e.res, ms: e.ms, cached, equities: e.equities, source: e.source, ...(e.gridNote ? { gridNote: e.gridNote } : {}) };
+      return { ...e.res, raiseReach: openerRanges(m, e.res, 'vsRaise'), ms: e.ms, cached, equities: e.equities, source: e.source, ...(e.gridNote ? { gridNote: e.gridNote } : {}) };
     };
     const hit = solved.get(key);
     const onGrid = preflopGridRef(game, k) !== null;
@@ -218,7 +220,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     const icmKey = fnv1a64(JSON.stringify([icm.stacks, icm.ante, icm.mode, icm.payouts, icm.field ?? [], icm.bounty ?? null]));
     const key = `${preflopKey(game, k)}|icm:${icmKey}`;
     const chipEv = await get(game, k, undefined, true);
-    const serve = (e: Entry, cached: boolean): PreflopSolution => ({ ...e.res, ms: e.ms, cached, equities: e.equities, source: e.source, icm: { ...e.icm!, chipEv } });
+    const serve = (e: Entry, cached: boolean): PreflopSolution => ({ ...e.res, raiseReach: openerRanges(m, e.res, 'vsRaise'), ms: e.ms, cached, equities: e.equities, source: e.source, icm: { ...e.icm!, chipEv } });
     const hit = solved.get(key);
     if (hit) return serve(hit, true);
     const t0 = performance.now();

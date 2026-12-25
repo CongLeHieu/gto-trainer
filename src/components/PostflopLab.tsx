@@ -1,17 +1,20 @@
 import { Dispatch, memo, ReactElement, RefObject, SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
-import { parseCards, assertNoCardConflict, makeCard, RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
-import { HAND_CLASSES, parseRange } from '../lib/hands';
+import { parseCards, makeCard, RANKS, SUIT_SYMBOLS, rankOf, suitOf } from '../lib/cards';
+import { HAND_CLASSES } from '../lib/hands';
 import { fmtBb, fmtSecs } from '../lib/format';
 import {
-  actionFrequencies, classesToCombos, cardsAlong, classMix, PostflopAction, PostflopConfig, reachAlong, Street, streetOf, STREETS, StreetSizes, streetStart, withStreet,
+  actionFrequencies, classActionEv, classMix, dealCard, PostflopAction, PostflopConfig, reachAlong, Street, streetOf, STREETS, streetStart, SuitMap, suitsAlong,
+  withStreet,
 } from '../lib/postflop/postflop';
 import { actionLabel, endNote, fmtExploitability, potLabel } from '../lib/postflop/labels';
+import { preflopSpotForm } from '../lib/postflop/preflopSpot';
 import { PRESETS, SOLVE_LIMITS, spotConfig } from '../lib/postflop/spot';
 import type { SolveResponse } from '../lib/postflop/postflopWorker';
-import { loadStreetInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
+import { loadActionEvInWorker, loadStreetInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
 import { largestRemainder } from '../lib/num';
 import { Card } from './Card';
 import { HandCell, HandGrid } from './HandGrid';
+import { PostflopFromPreflop } from './PostflopFromPreflop';
 import './postflopLab.css';
 
 const PLAYER = ['OOP', 'IP'] as const;
@@ -38,6 +41,12 @@ function countCards(s: string): number {
   }
 }
 
+/** The flop of a board being typed, for a spot that starts there; the sample's flop while it has no three cards. */
+function flopText(s: string): string {
+  const cards = s.trim().split(/\s+/);
+  return countCards(s) >= 3 && cards.length >= 3 ? cards.slice(0, 3).join(' ') : PRESETS.flop.board;
+}
+
 /** Bet / raise sizes get stronger fills as they grow; check and call share the passive colour. */
 function actionColors(actions: PostflopAction[]): string[] {
   const aggressive = actions.filter((a) => a.kind === 'bet' || a.kind === 'raise').length;
@@ -62,7 +71,7 @@ export function PostflopLab() {
   /** Size (strategy entries, sent before solving starts) and first street of the solve running. */
   const [size, setSize] = useState<{ entries: number; street: Street } | null>(null);
   const [sol, setSol] = useState<Shown | null>(null);
-  const [path, setPath] = useState<number[]>([0]);
+  const [line, setLine] = useState<Line>(ROOT);
   const abort = useRef<AbortController | null>(null);
   /** Seconds since the running solve started. */
   const [elapsed, setElapsed] = useState(0);
@@ -77,7 +86,7 @@ export function PostflopLab() {
     return () => clearInterval(timer);
   }, [solving]);
 
-  const set = (k: Exclude<keyof typeof DEFAULTS, 'addAllin' | 'donk'>) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
+  const set = (k: Exclude<keyof typeof DEFAULTS, 'addAllin' | 'donk' | 'oopRaised'>) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
 
   async function solve() {
     setError('');
@@ -103,7 +112,7 @@ export function PostflopLab() {
         { signal: ac.signal, onProgress: (done, _, n) => { setBusy(done); if (n !== undefined) { dropped = true; setSize({ entries: n, street }); } } },
       );
       setSol(res);
-      setPath([0]);
+      setLine(ROOT);
       setDone(`Đã giải xong: ${res.iterations} vòng, ${fmtTime(res.ms)}.`);
     } catch (e) {
       // stopping terminates the worker, and the shown solution's strategies with it (QA P4-1 R-3 / T-3); a solve that
@@ -127,8 +136,8 @@ export function PostflopLab() {
         <h1>Postflop solver <span className="pfl-badge">bản thử</span></h1>
         <p className="muted small">
           Giải một spot heads-up từ flop (board 3 lá, cả mọi lá turn và river có thể ra), từ turn (4 lá) hoặc chỉ river (5 lá) bằng CFR
-          (Rust → WebAssembly, chạy ngay trong trình duyệt). Range nhập tay, tính theo chip (chưa ICM), chỉ có các size cược bạn chọn
-          (cộng all-in nếu bật): đây là mô hình rút gọn, không phải lời giải GTO đầy đủ. ICM và nối với preflop sẽ làm ở các bước sau.
+          (Rust → WebAssembly, chạy ngay trong trình duyệt). Range nhập tay hoặc lấy từ lời giải preflop, tính theo chip (chưa ICM), chỉ có các size cược bạn chọn
+          (cộng all-in nếu bật): đây là mô hình rút gọn, không phải lời giải GTO đầy đủ. ICM sẽ làm ở bước sau.
         </p>
         <p className="muted small">
           Spot mẫu (tính theo chip, khoảng 35 bb đầu tay): BTN mở 2.2 bb, BB call (ante 1 bb); flop K♠8♥5♦ BB check, BTN c-bet 3 bb
@@ -143,6 +152,8 @@ export function PostflopLab() {
           <button onClick={() => setForm(PRESETS.river)}>Mẫu river</button>
         </div>
       </div>
+
+      <PostflopFromPreflop onSpot={(s) => setForm(preflopSpotForm(s, flopText(form.board)))} />
 
       <section className="panel">
         <div className="field-row">
@@ -172,9 +183,12 @@ export function PostflopLab() {
           <input type="checkbox" checked={form.donk} onChange={(e) => setForm({ ...form, donk: e.target.checked })} /> Cho OOP donk bet
         </label>
         <p className="muted small pfl-hint">
-          Donk: OOP bet trước vào người bet / raise cuối ở street trước (ở street đầu tiên, coi đó là IP). Tắt thì OOP chỉ được check ở các
-          chỗ này. Nên bật trên board thấp, liên kết như 7-6-5.
+          Donk: OOP bet trước vào người bet / raise cuối ở street trước. Tắt thì OOP chỉ được check ở các chỗ này. Nên bật trên board thấp,
+          liên kết như 7-6-5.
         </p>
+        <label className="pfl-check small">
+          <input type="checkbox" checked={form.oopRaised} onChange={(e) => setForm({ ...form, oopRaised: e.target.checked })} /> OOP là người raise cuối trước street đầu tiên (được bet trước ở đó, không tính là donk)
+        </label>
         <div className="row">
           {/* one button that stays mounted and enabled, so keyboard focus survives a long solve (QA P4-2 D-2) */}
           {/* the second click of a double click, or a held Enter, must not stop the solve the first one started */}
@@ -193,14 +207,44 @@ export function PostflopLab() {
       </section>
 
       {/* keyed by solve: a new solution starts with no selection, loading state or error of the old one (QA P4-1 R-4) */}
-      {sol && <Result key={sol.token} sol={sol} path={path} setPath={setPath} setSol={setSol} solving={busy !== null} />}
+      {sol && <Result key={sol.token} sol={sol} line={line} setLine={setLine} setSol={setSol} solving={busy !== null} />}
     </div>
   );
 }
 
+/** The node shown: node ids from the root, and the turn and river cards picked on the way, in their own suits. */
+interface Line { path: number[]; dealt: number[] }
+const ROOT: Line = { path: [0], dealt: [] };
+
+/** EV of every action at the last node of `path` from the worker: null while it computes or cannot be had. */
+function useActionEv(sol: Shown, path: number[], reach: [Float64Array, Float64Array], blocked: boolean): { ev: Float64Array | null; pending: boolean } {
+  const cache = useRef(new Map<string, Float64Array>());
+  const [failed, setFailed] = useState('');
+  const [, loaded] = useState(0);
+  const key = path.join();
+  const node = sol.nodes[path[path.length - 1]];
+  const player = node.type === 'decision' ? node.player : null;
+  const ev = cache.current.get(key) ?? null;
+  const wanted = player !== null && !ev && !blocked && failed !== key;
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    // clicking through a line does not queue an evaluation per node: on a wide flop each takes a moment
+    const timer = setTimeout(() => {
+      loadActionEvInWorker(sol.token, path[path.length - 1], reach[1 - player!]).then(
+        (v) => { cache.current.set(key, v); if (live) loaded((n) => n + 1); },
+        () => { if (live) setFailed(key); },
+      );
+    }, 150);
+    return () => { live = false; clearTimeout(timer); };
+    // key stands for path and reach
+  }, [wanted, key, sol.token]);
+  return { ev, pending: wanted };
+}
+
 /** Memoised: the form re-renders on every keystroke and progress tick while an old solution is shown. */
-const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
-  sol: Shown; path: number[]; setPath: Dispatch<SetStateAction<number[]>>; setSol: Dispatch<SetStateAction<Shown | null>>;
+const Result = memo(function Result({ sol, line, setLine, setSol, solving }: {
+  sol: Shown; line: Line; setLine: Dispatch<SetStateAction<Line>>; setSol: Dispatch<SetStateAction<Shown | null>>;
   /** A new solve runs: the worker is busy and drops this solution once the new tree exists. */
   solving: boolean;
 }) {
@@ -209,29 +253,29 @@ const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
   const [error, setError] = useState('');
   /** Children opened from the card pickers, marked there so cards can be compared (QA P4-1 D-2). */
   const [seen, setSeen] = useState<ReadonlySet<number>>(new Set());
-  /** The card tapped when it opened an equivalent one: explained under the board (QA P4-2 D-4). */
-  const [swapped, setSwapped] = useState<{ tapped: number; child: number } | null>(null);
   const alive = useRef(true);
   // set on every mount: StrictMode (dev) runs mount -> cleanup -> mount, which would otherwise leave it false
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
+  const { path, dealt } = line;
   const nodeId = path[path.length - 1];
   const node = sol.nodes[nodeId];
+  const suits = useMemo(() => suitsAlong(sol, path, dealt), [sol, path, dealt]);
   const reach = useMemo(() => reachAlong(sol, path), [sol, path]);
   const pot = sol.pot;
   const street = streetOf(sol.board);
   const { target, maxMs } = SOLVE_LIMITS[street];
-  const dealt = cardsAlong(sol, path);
+  const actionEv = useActionEv(sol, path, reach, solving || !!sol.stale);
   /** Street of the card dealt by the k-th chance node of a path. */
   const dealtStreet = (k: number) => STREETS[sol.board.length - 2 + k];
   const chances = path.flatMap((id, k) => (sol.nodes[id].type === 'chance' ? [k] : []));
-  /** Card dealt to reach `child`, a node on the path below a chance node. */
-  const dealtFor = (child: number) => dealt[chances.indexOf(path.indexOf(child) - 1)];
+  /** Back to the k-th node of the path. */
+  const backTo = (k: number) => setLine({ path: path.slice(0, k + 1), dealt: dealt.slice(0, chances.filter((i) => i < k).length) });
   const crumbs = path.slice(0, -1).map((id, k) => {
     const n = sol.nodes[id];
-    if (n.type === 'chance') return `${capital(dealtStreet(chances.indexOf(k)))} ${cardLabel(n.cards[n.children.indexOf(path[k + 1])])}`;
+    if (n.type === 'chance') return `${capital(dealtStreet(chances.indexOf(k)))} ${cardLabel(dealt[chances.indexOf(k)])}`;
     if (n.type !== 'decision') return '';
     const a = n.actions.find((x) => x.child === path[k + 1])!;
     return `${PLAYER[n.player]} ${actionLabel(a, n.x, n.player, pot, streetStart(sol, path.slice(0, k + 1)))}`;
@@ -246,7 +290,7 @@ const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
   }, [nodeId]);
 
   /** Opens a turn or river card: its street is loaded from the worker the first time. */
-  async function enterCard(child: number, tapped: number) {
+  async function enterCard(child: number, card: number) {
     if (loading !== null) return; // one load at a time; the other cards stay usable-looking (QA P4-1 D-4)
     setError('');
     const from = nodeId;
@@ -266,9 +310,8 @@ const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
         if (alive.current) setLoading(null);
       }
     }
-    setSwapped({ tapped, child });
     setSeen((s) => new Set(s).add(child));
-    setPath((p) => (p[p.length - 1] === from ? [...p, child] : p));
+    setLine((l) => (l.path[l.path.length - 1] === from ? { path: [...l.path, child], dealt: [...l.dealt, card] } : l));
   }
 
   return (
@@ -294,34 +337,32 @@ const Result = memo(function Result({ sol, path, setPath, setSol, solving }: {
         {sol.board.map((c) => <Card key={c} c={c} />)}
         {dealt.map((c, k) => <span key={c} className="pfl-river-card" title={`Lá ${dealtStreet(k)}`}><Card c={c} /></span>)}
         {dealt.map((c, k) => (
-          <button key={c} className="link small" onClick={() => setPath(path.slice(0, chances[k] + 1))}>Đổi lá {dealtStreet(k)}</button>
+          <button key={c} className="link small" onClick={() => backTo(chances[k])}>Đổi lá {dealtStreet(k)}</button>
         ))}
       </div>
-      {swapped && path.includes(swapped.child) && !dealt.includes(swapped.tapped) && (
-        <p className="muted small">
-          Bạn chọn {cardLabel(swapped.tapped)}: chỉ khác chất và có cùng chiến lược với {cardLabel(dealtFor(swapped.child))}, nên đang xem {cardLabel(dealtFor(swapped.child))}.
-        </p>
-      )}
       <nav className="pfl-path small" aria-label="Đường đi trong cây">
-        {path.length > 1 ? <button className="link" onClick={() => setPath([0])}>Gốc</button> : <span aria-current="step">Gốc</span>}
+        {path.length > 1 ? <button className="link" onClick={() => backTo(0)}>Gốc</button> : <span aria-current="step">Gốc</span>}
         {crumbs.map((c, k) => (
           <span key={k}> › {k + 2 < path.length
-            ? <button className="link" onClick={() => setPath(path.slice(0, k + 2))}>{c}</button>
+            ? <button className="link" onClick={() => backTo(k + 1)}>{c}</button>
             : <span aria-current="step">{c}</span>}
           </span>
         ))}
       </nav>
       {error && <p className="error small" role="alert">{error}</p>}
       {node.type === 'chance' && (
-        <CardPicker sol={sol} nodeId={nodeId} street={dealtStreet(chances.length - 1)} loading={loading} blocked={solving || !!sol.stale} seen={seen} onPick={enterCard} heading={heading} />
+        <CardPicker sol={sol} nodeId={nodeId} suits={suits} street={dealtStreet(chances.length - 1)} loading={loading} blocked={solving || !!sol.stale} seen={seen} onPick={enterCard} heading={heading} />
       )}
       {node.type === 'decision' && (
-        <DecisionView sol={sol} path={path} reach={reach[node.player]} selected={selected} setSelected={setSelected}
-          street={STREETS[sol.board.length + dealt.length - 3]} onChild={(child) => setPath([...path, child])} heading={heading} />
+        <DecisionView sol={sol} path={path} reach={reach[node.player]} actionEv={actionEv} selected={selected} setSelected={setSelected}
+          street={STREETS[sol.board.length + dealt.length - 3]} onChild={(child) => setLine({ path: [...path, child], dealt })} heading={heading} />
       )}
     </section>
   );
 });
+
+/** Two decimals, without a "-0.00". */
+const fmtEv = (x: number) => (Math.abs(x) < 0.005 ? 0 : x).toFixed(2);
 
 const cardLabel = (c: number) => `${RANKS[rankOf(c)]}${SUIT_SYMBOLS[suitOf(c)]}`;
 
@@ -330,35 +371,37 @@ const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 /**
  * Turn or river cards as a fixed rank x suit matrix, A down to 2, with blank slots for the board cards so the layout never
  * shifts (QA P4-1 D-1). Unloaded cards cannot open while a new solve runs or after the solution was dropped. Cards that
- * only differ by a suit symmetry share one solved subtree: they open the card it was solved for.
+ * only differ by a suit symmetry share one solved subtree, opened in the suits of the card picked. `suits`: the map from
+ * the board shown to the one solved (suitsAlong).
  */
-function CardPicker({ sol, nodeId, street, loading, blocked, seen, onPick, heading }: {
-  sol: SolveResponse; nodeId: number; street: Street; loading: number | null; blocked: boolean; seen: ReadonlySet<number>;
-  onPick: (child: number, tapped: number) => void; heading: RefObject<HTMLHeadingElement | null>;
+function CardPicker({ sol, nodeId, suits, street, loading, blocked, seen, onPick, heading }: {
+  sol: SolveResponse; nodeId: number; suits: SuitMap; street: Street; loading: number | null; blocked: boolean; seen: ReadonlySet<number>;
+  onPick: (child: number, card: number) => void; heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const n = sol.nodes[nodeId];
   if (n.type !== 'chance') return null;
+  /** The first card, in the suits shown, that opens `child`. */
+  const owner = (child: number) => { const c = n.cards[n.children.indexOf(child)]; return (c & ~3) | suits.indexOf(c & 3); };
   const slots: ReactElement[] = [];
   for (let r = 12; r >= 0; r--) {
     for (let suit = 0; suit < 4; suit++) {
-      const c = makeCard(r, suit), k = n.cards.indexOf(c);
-      if (k < 0) {
+      const c = makeCard(r, suit), child = dealCard(n, suits, c)?.child;
+      if (child === undefined) {
         slots.push(<span key={c} className="pfl-river pfl-river-dead" aria-hidden="true" />);
         continue;
       }
-      const child = n.children[k], owner = n.cards[n.children.indexOf(child)];
-      const same = owner === c ? '' : ` (giống ${cardLabel(owner)})`;
+      const same = owner(child) === c ? '' : ` (giống ${cardLabel(owner(child))})`;
       const busy = loading === child;
       slots.push(
         <button key={c} type="button" className={'pfl-river' + (seen.has(child) ? ' pfl-seen' : '') + (same ? ' pfl-same' : '')} onClick={() => onPick(child, c)}
-          disabled={blocked && !sol.nodes[child]} title={same ? `Cùng chiến lược với ${cardLabel(owner)}, chỉ khác chất` : undefined} aria-busy={busy || undefined}
+          disabled={blocked && !sol.nodes[child]} title={same ? `Cùng chiến lược với ${cardLabel(owner(child))}, chỉ khác chất` : undefined} aria-busy={busy || undefined}
           aria-label={`${capital(street)} ${cardLabel(c)}${same}${seen.has(child) ? ' (đã xem)' : ''}`}>
           <Card c={c} />
         </button>,
       );
     }
   }
-  const loadingCard = loading === null ? -1 : n.cards[n.children.indexOf(loading)];
+  const loadingCard = loading === null ? -1 : owner(loading);
   return (
     <>
       <h3 ref={heading} tabIndex={-1}>
@@ -367,15 +410,15 @@ function CardPicker({ sol, nodeId, street, loading, blocked, seen, onPick, headi
       </h3>
       <p className="muted small">
         Mỗi lá mở ra chiến lược {street} riêng; bấm «Đổi lá {street}» để quay lại so sánh.
-        {new Set(n.children).size < n.children.length && ' Lá viền đứt chỉ khác chất với một lá khác và có cùng chiến lược: bấm vào sẽ mở lá đó.'}
+        {new Set(n.children).size < n.children.length && ' Lá viền đứt chỉ khác chất với một lá khác nên có cùng chiến lược, chỉ đổi chất.'}
       </p>
       <div className="pfl-rivers" role="group" aria-label={`Lá ${street}`}>{slots}</div>
     </>
   );
 }
 
-function DecisionView({ sol, path, street, reach, selected, setSelected, onChild, heading }: {
-  sol: SolveResponse; path: number[]; street: Street; reach: Float64Array; selected: number | null;
+function DecisionView({ sol, path, street, reach, actionEv, selected, setSelected, onChild, heading }: {
+  sol: SolveResponse; path: number[]; street: Street; reach: Float64Array; actionEv: { ev: Float64Array | null; pending: boolean }; selected: number | null;
   setSelected: (h: number | null) => void; onChild: (child: number) => void; heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const nodeId = path[path.length - 1];
@@ -406,6 +449,9 @@ function DecisionView({ sol, path, street, reach, selected, setSelected, onChild
   const label = (a: PostflopAction) => actionLabel(a, node.x, node.player, pot, base);
   const sel = selected === null ? null : mix[selected];
   const selClass = selected === null ? null : HAND_CLASSES[selected];
+  const { ev, pending } = actionEv;
+  const evs = selected === null || !ev ? null : classActionEv(sol, nodeId, reach, ev, selected);
+  const bestEv = evs && Math.max(...evs);
   return (
     <>
       <h3 ref={heading} tabIndex={-1}>Lượt {PLAYER[node.player]} · {potLabel(pot, sol.stack, node.x)}</h3>
@@ -429,13 +475,32 @@ function DecisionView({ sol, path, street, reach, selected, setSelected, onChild
       <p className="pfl-detail small" aria-live="polite">
         {sel && selClass
           ? sel.weight > 0
-            ? <><b>{selClass.label}</b> ({fmtBb(sel.weight)} combo tới nút này): {pcts(sel.freqs).map((p, i) => `${label(node.actions[i])} ${p}`).join(' · ')} · EV gốc {streetOf(sol.board)} {fmtBb(sel.ev)} bb</>
+            ? <><b>{selClass.label}</b> ({fmtBb(sel.weight)} combo tới nút này) · EV gốc {streetOf(sol.board)} {fmtBb(sel.ev)} bb</>
             : <><b>{selClass.label}</b>: không có trong range của {PLAYER[node.player]} ở nút này.</>
-          : <span className="muted">Bấm một ô hoặc dùng phím mũi tên trong lưới để xem tỉ lệ hành động và EV của tay đó.</span>}
+          : <span className="muted">Bấm một ô hoặc dùng phím mũi tên trong lưới để xem tỉ lệ và EV từng hành động của tay đó.</span>}
+      </p>
+      {sel && sel.weight > 0 && (
+        <table className="pfl-evs small">
+          <thead><tr><th scope="col">Hành động</th><th scope="col">Tỉ lệ</th><th scope="col">EV (bb)</th><th scope="col">So với tốt nhất</th></tr></thead>
+          <tbody>
+            {pcts(sel.freqs).map((p, i) => (
+              <tr key={i}>
+                <th scope="row"><i style={{ background: colors[i] }} /> {label(node.actions[i])}</th>
+                <td>{p}</td>
+                <td>{evs ? fmtEv(evs[i]) : pending ? '…' : '–'}</td>
+                <td>{evs ? (bestEv! - evs[i] < 0.005 ? 'tốt nhất' : `−${(bestEv! - evs[i]).toFixed(2)}`) : pending ? '…' : '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="muted small">
+        EV từng hành động tính từ nút này trở đi: fold = 0, chip đã vào pot không còn của ai. Đối thủ chơi theo lời giải, còn tay này chơi tốt
+        nhất ở các lượt sau. Lời giải là gần đúng: chênh lệch dưới khoảng 3% pot đầu {streetOf(sol.board)} ({fmtBb(0.03 * pot)} bb) có thể chỉ là sai số.
       </p>
       <p className="muted small">
         Mỗi ô: tỉ lệ từng hành động của tay đó, tính trên những combo còn tới nút này (combo chứa lá turn / river đã ra bị loại). Fold là ô kẻ
-        sọc. EV gốc là EV của tay ở đầu street đầu tiên được giải (tính theo chip), không phải EV của từng hành động ở nút này.
+        sọc. EV gốc là EV của tay ở đầu street đầu tiên được giải (tính theo chip).
       </p>
     </>
   );

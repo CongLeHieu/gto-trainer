@@ -9,17 +9,19 @@
 //!    tree's strategy entries (solve time grows with it).
 //! 3. `pf_export(handle)` -> ptr to an f64 buffer of `pf_export_len(handle)` values (valid until
 //!    the next call on this handle): the summary and the hands. `pf_export_street(handle, root)`: the
-//!    nodes and average strategies of one street (same validity). `pf_destroy(handle)`.
+//!    nodes and average strategies of one street (same validity). `pf_action_ev(handle, node, reach, n)`: the EV of every
+//!    action at a node, [action][hand] (`Solver::action_ev`; same validity). `pf_destroy(handle)`.
 //!
-//! Input layout (f64): [version = 4, pot, stack, allin_threshold, add_allin (0/1), donk (0/1), n_board (3 to 5), board
-//!   cards..., then per street (flop, turn, river): max_raises, per player (OOP, IP): n_bets, bet sizes..., n_raises,
+//! Input layout (f64): [version = 5, pot, stack, allin_threshold, add_allin (0/1), donk (0/1), oop_raised (0/1), n_board
+//!   (3 to 5), board cards..., then per street (flop, turn, river): max_raises, per player (OOP, IP): n_bets, bet sizes..., n_raises,
 //!   raise sizes..., then 1326 OOP weights, 1326 IP weights].
-//! Export layout (f64): [version = 4, iterations, exploitability %, ev OOP, ev IP, n_nodes (of the whole tree),
+//! Export layout (f64): [version = 5, iterations, exploitability %, ev OOP, ev IP, n_nodes (of the whole tree),
 //!   n_hands OOP, n_hands IP], per player its hands as (card1, card2, weight, ev, equity).
-//! Street layout (f64): [version = 4, n, per node reachable from `root` without going below a chance node: id, type
+//! Street layout (f64): [version = 5, n, per node reachable from `root` without going below a chance node: id, type
 //!   (0 decision, 1 fold, 2 showdown, 3 chance, 4 runout), player or folder (-1 otherwise), x OOP, x IP, n_children,
-//!   per child (action kind, to, child) for a decision node or (card, child, 0) for a chance node, and for a decision
-//!   node its average strategy [action][hand]].
+//!   per child (action kind, to, child) for a decision node or (card, child, suits) for a chance node, and for a decision
+//!   node its average strategy [action][hand]]. `suits`: the suit permutation from the cards the child was solved for to
+//!   this card's, as base-4 digits (digit s, lowest first = the new suit of s; 228 = no change).
 
 pub mod eval;
 pub mod game;
@@ -29,7 +31,7 @@ use game::{Config, Game, GameError, Node, StreetSizes, NUM_COMBOS};
 use solver::Solver;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-pub const FORMAT_VERSION: f64 = 4.0;
+pub const FORMAT_VERSION: f64 = 5.0;
 
 /// Decodes the input buffer; value rules (board, sizes, limits) are `Config::validate`'s job.
 pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
@@ -52,6 +54,7 @@ pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
     };
     let add_allin = flag(next()?)?;
     let donk = flag(next()?)?;
+    let oop_raised = flag(next()?)?;
     let n_board = count(next()?)?;
     if n_board > 5 {
         return Err(GameError::Board);
@@ -86,6 +89,7 @@ pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
         allin_threshold,
         add_allin,
         donk,
+        oop_raised,
         ranges: [w0, w1],
     })
 }
@@ -100,7 +104,7 @@ fn count(x: f64) -> Result<usize, GameError> {
 }
 
 pub fn encode_input(cfg: &Config) -> Vec<f64> {
-    let mut v = vec![FORMAT_VERSION, cfg.pot, cfg.stack, cfg.allin_threshold, cfg.add_allin as u8 as f64, cfg.donk as u8 as f64, cfg.board.len() as f64];
+    let mut v = vec![FORMAT_VERSION, cfg.pot, cfg.stack, cfg.allin_threshold, cfg.add_allin as u8 as f64, cfg.donk as u8 as f64, cfg.oop_raised as u8 as f64, cfg.board.len() as f64];
     v.extend(cfg.board.iter().map(|&c| c as f64));
     for s in &cfg.streets {
         v.push(s.max_raises as f64);
@@ -166,7 +170,8 @@ pub fn export_street(s: &Solver, root: usize) -> Option<Vec<f64>> {
                 let deals = g.deals(deals);
                 v.extend([3.0, -1.0, x, x, deals.len() as f64]);
                 for d in deals {
-                    v.extend([d.card as f64, d.child as f64, 0.0]);
+                    let suits = game::suit_map(d.perm as usize).iter().rev().fold(0, |n, &s| n * 4 + s as u32);
+                    v.extend([d.card as f64, d.child as f64, suits as f64]);
                 }
             }
         }
@@ -270,8 +275,19 @@ pub unsafe extern "C" fn pf_export_street(h: *mut Handle, root: u32) -> *const f
     h.out.as_ptr()
 }
 
+/// `Solver::action_ev`; an empty buffer (length 0) when it gives None.
+///
 /// # Safety
-/// `h` must be a live handle from `pf_new`, after `pf_export` or `pf_export_street`.
+/// `h` must be a live handle from `pf_new`, `reach` must point to `len` initialised, 8-byte aligned f64 values.
+#[no_mangle]
+pub unsafe extern "C" fn pf_action_ev(h: *mut Handle, node: u32, reach: *const f64, len: usize) -> *const f64 {
+    let h = &mut *h;
+    h.out = h.solver.action_ev(node as usize, std::slice::from_raw_parts(reach, len)).unwrap_or_default();
+    h.out.as_ptr()
+}
+
+/// # Safety
+/// `h` must be a live handle from `pf_new`, after `pf_export`, `pf_export_street` or `pf_action_ev`.
 #[no_mangle]
 pub unsafe extern "C" fn pf_export_len(h: *mut Handle) -> usize {
     (*h).out.len()

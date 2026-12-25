@@ -58,6 +58,12 @@ describe('postflop worker tokens and solve lifetime', () => {
     const ok = (await w2({ kind: 'street', token: 2, root: firstRiverRoot(reply.result) })).reply;
     expect(ok.error).toBeUndefined();
     expect(ok.result.size).toBeGreaterThan(0);
+    // the EVs of a node are refused for the same reason, and computed for the live solve
+    const { reachAlong } = await import('../src/lib/postflop/postflop');
+    const reach = (sol: any) => reachAlong(sol, [0])[1];
+    expect((await w2({ kind: 'actionEv', token: 1, node: 0, reach: reach(a) })).reply.error).toMatch(/không còn trong bộ nhớ/);
+    const ev = (await w2({ kind: 'actionEv', token: 2, node: 0, reach: reach(reply.result) })).reply.result;
+    expect(ev).toHaveLength(reply.result.nodes[0].actions.length * reply.result.hands[0].length);
   });
 
   it('a solve the engine refuses (empty range) keeps the previous solve usable', async () => {

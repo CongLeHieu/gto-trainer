@@ -62,9 +62,11 @@ pub struct Config {
     pub allin_threshold: f64,
     /// Add an all-in to every bet / raise decision (sizes that reach the stack are all-in anyway).
     pub add_allin: bool,
-    /// Whether OOP may lead into the previous street's aggressor (IP counts as such on the first street solved). When
-    /// false OOP only checks there; it still bets after its own aggression or a street checked through.
+    /// Whether OOP may lead into the previous street's aggressor. When false OOP only checks there; it still bets after
+    /// its own aggression or a street checked through.
     pub donk: bool,
+    /// Whether OOP made the last bet or raise before the first street solved (else IP counts as that aggressor).
+    pub oop_raised: bool,
     /// Range weights in [0, 1] over the 1326 combos, per player.
     pub ranges: [Vec<f64>; 2],
 }
@@ -306,7 +308,7 @@ impl Game {
         }
         let symmetries = g.find_symmetries();
         // the tree first: it refuses an oversized spot before the strength tables are computed
-        let spot = Spot { player: 0, x: [0.0, 0.0], raises: 0, aggressor: None, no_lead: !g.cfg.donk };
+        let spot = Spot { player: 0, x: [0.0, 0.0], raises: 0, aggressor: None, no_lead: !g.cfg.donk && !g.cfg.oop_raised };
         g.build(spot, &Dealt { street: g.cfg.first_street(), cards: Vec::new(), symmetries })?;
         g.rank_hands();
         g.compare_runouts();
@@ -611,8 +613,8 @@ impl Game {
     }
 }
 
-/// Card `c` with its suit mapped by the k-th permutation of the four suits (k = 0: identity).
-fn permute(c: u8, k: usize) -> u8 {
+/// The k-th permutation of the four suits (k = 0: identity): suit s becomes `suit_map(k)[s]`.
+pub fn suit_map(k: usize) -> [u8; 4] {
     let mut left = [0u8, 1, 2, 3].to_vec();
     let mut suits = [0u8; 4];
     let mut k = k;
@@ -621,7 +623,12 @@ fn permute(c: u8, k: usize) -> u8 {
         *s = left.remove(k / f);
         k %= f;
     }
-    (c & !3) | suits[(c & 3) as usize]
+    suits
+}
+
+/// Card `c` with its suit mapped by `suit_map(k)`.
+fn permute(c: u8, k: usize) -> u8 {
+    (c & !3) | suit_map(k)[(c & 3) as usize]
 }
 
 /// Reach summed overall and per card, for card-removal-exact sums over compatible opponent combos.

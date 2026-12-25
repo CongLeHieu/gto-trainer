@@ -299,9 +299,7 @@ export function terminalStacks(
   }
   const x = sz.threeBet[j] ?? threeBetSize(g.n, k, j, sz.open);
   const y = sz.fourBet[j] ?? fourBetSize(g.n, k, j, x);
-  // Dead money of a k vs j pot: every ante + the blinds of the other (folded) seats.
-  let dead = 0;
-  for (let p = 0; p < g.n; p++) dead += ante[p] + (p === k || p === j ? 0 : blind[p]);
+  const dead = deadMoney(pg, k, j);
   const out = mg.stacks.map((s, p) => s - ante[p] - blind[p]);
   const uncontested = (w: number, l: number, lost: number) => { out[l] = live[l] - lost; out[w] = live[w] + lost + dead; };
   const called = (inv: number, stackOff = true) => {
@@ -318,6 +316,24 @@ export function terminalStacks(
   else if (t === 'fiveBetFold') uncontested(j, k, y);
   else uncontested(j, k, sz.open); // responderJamFold
   return out;
+}
+
+/** Dead money of a k vs j pot: every ante + the blinds of the other (folded) seats. */
+const deadMoney = ({ blind, ante }: ReturnType<typeof posts>, k: number, j: number): number =>
+  ante.reduce((s, a, p) => s + a + (p === k || p === j ? 0 : blind[p]), 0);
+
+/** The pots that reach the flop with chips behind: single-raised, 3-bet and 4-bet pots. */
+export type CalledPot = Extract<PfTerminal, 'srp' | 'threeBetPot' | 'fourBetPot'>;
+
+/**
+ * Pot and effective stack behind (bb) when the flop of a called pot k vs j is dealt; null when the sub-game has no such
+ * pot (that raise would be all-in at this stack, or j may not flat the open).
+ */
+export function calledPotChips(g: PreflopGame, k: number, j: number, t: CalledPot): { pot: number; behind: number } | null {
+  const { pg, sz } = terminalCtx(g, k);
+  const inv = t === 'srp' ? (j === g.n - 1 || g.flats === 'all' ? sz.open : null) : t === 'threeBetPot' ? sz.threeBet[j] : sz.fourBet[j];
+  if (inv === null || j <= k || g.allowRaise === false) return null;
+  return { pot: 2 * inv + deadMoney(pg, k, j), behind: Math.min(pg.live[k], pg.live[j]) - inv };
 }
 
 // ---------------------------------------------------------------------------------------------
