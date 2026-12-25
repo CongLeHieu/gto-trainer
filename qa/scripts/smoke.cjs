@@ -248,6 +248,19 @@ async function tab(page, name) {
     await page.getByRole('button', { name: 'Trainer', exact: true }).click();
   }
 
+  // ---------------- Trainer: training plan (T-8; the full flow is qa/scripts/t8.cjs) ----------------
+  {
+    await page.getByRole('button', { name: 'Kế hoạch luyện', exact: true }).click();
+    await page.locator('.tp-steps > li').first().waitFor({ timeout: 20000 });
+    rec('plan: the plan of the day has steps', (await page.locator('.tp-steps > li').count()) >= 1, (await page.locator('.tp-steps > li').allTextContents()).join(' | '));
+    rec('plan: the leak panel is shown', (await page.locator('h2').allTextContents()).includes('Điểm yếu lớn nhất'));
+    await page.locator('.tp-steps button').first().click();
+    await page.locator('.tp-bar').waitFor({ timeout: 20000 });
+    rec('plan: a step opens its drill with the progress bar', /\d+\/\d+/.test(await page.locator('.tp-bar').textContent()));
+    await page.locator('.tp-bar').getByRole('button', { name: 'Về kế hoạch' }).click();
+    rec('plan: back to the plan', (await page.locator('.tp-steps').count()) === 1);
+  }
+
   // ---------------- Trainer: tournament run (T-7) ----------------
   {
     await page.getByRole('button', { name: 'Chơi cả giải', exact: true }).click();

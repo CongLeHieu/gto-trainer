@@ -25,7 +25,7 @@ Feature list below is from public descriptions/reviews; verify details before bu
 | | Custom saved drills, spot filters by format/position/stack | T-9 | ✅ push/fold (docs/TRAINER.md §9) |
 | | Tournament run simulation (rising blinds, ICM, PKO) | T-7 | 🟡 (T-7: Trainer → Chơi cả giải: push/fold run from a stage to the end, rising blinds, table balancing, field busts, chipEV → ICM, place + prize and EV lost in buy-ins; no bounties yet, T-7b) |
 | **Analyze** | Hand history upload (GG, PokerStars…), per-decision EV loss, accuracy score, filters, replay | Phase 7 | ⬜ |
-| | Leak reports, trends, personalized drill queue | T-8, Phase 6 | ⬜ |
+| | Leak reports, trends, personalized drill queue | T-8, Phase 6 | ✅ push/fold + preflop drills (docs/TRAINER.md §10); hands imported from real play not included |
 | **Platform** | Tournament settings & presets (formats, payouts, antes) | B-1 | 🟡 (in QA) |
 | | Accounts, saved ranges/drills/history | Supabase | ✅ basic |
 | | Mobile-friendly UI, keyboard shortcuts, fast loading | ongoing | 🟡 |

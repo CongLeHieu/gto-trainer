@@ -147,6 +147,31 @@ Trainer → Push/fold → "Bài drill của tôi" (lib/customDrill.ts, lib/drill
   revoked. Validated on read (known fields only). Very long pasted payout tables (> 16,000 characters) cannot be shared.
 - **Not yet.** Statistics per drill (answers store the drill id in `spot.drill`), preflop 15–60bb nodes, drill packs (B-78).
 
+## 10. Training plan (T-8, built 2026-12-25)
+Trainer → "Kế hoạch luyện" (lib/leaks.ts, lib/dailyPlan.ts; components/planRun.ts, TrainingPlan.tsx). It reads the
+history of both drills; there is no new table.
+- **Leaks.** A group = node type × stack band (push/fold: effective stack, up to 20bb; preflop: 15–20 / 25–30 / 40–60bb), over its
+  newest 100 decisions. "Drill lại" replays (a selection of mistakes) and timeouts (no decision) are left out; following the RNG roll of
+  a mixed hand is no mistake. Order: EV lost per hand, one hand capped at 3bb, shrunk toward the drill's own mean with a weight of 10
+  hands; for preflop times the square root of how often the node comes up (rough shares), so a common spot goes before a rare one. A
+  group is listed from 8 hands and 2 mistakes on, when it loses ≥ 0.05bb per hand; under 25 hands it is marked as uncertain, and small
+  slips only count from 3 on. Direction (folds too much / plays too wide / calls instead of raising / raises instead of calling / size)
+  when it holds ≥ 2/3 of the EV lost.
+- **Review.** A hand graded Mistake or Blunder (≥ 0.3bb) comes back after 1, 3, 7 and 21 days. A correct answer on or after
+  its day moves it on, an earlier one does not count, a wrong one starts over, a small slip (< 0.3bb) brings it back the next day at the
+  same step; after the last step it is learnt. The schedule is replayed from the history. Signed in it reads the newest 1,000 decisions
+  and the newest 1,000 mistakes and replays per drill; signed out it only knows the 500 decisions kept in the browser.
+- **Plan of the day.** Up to 12 due hands (costliest first, 4 places for those waiting longest), then 12 hands on each of the two
+  biggest leaks; with fewer leaks, 15 free hands at the player's level. A hand whose payouts, bounty or ICM stage differ from the current
+  settings waits until they are back, because its answer may differ. Built from the decisions before today (local calendar) and kept per
+  device for the day. Progress = today's decisions: replays of the plan's cards, hands tagged `spot.drill = plan:<group>`, or any untagged
+  hands (free steps).
+- **Leak drills** run on their own config, so they do not move the level: the group's node type and stacks; push/fold spots are
+  redrawn until the effective stack is in the group's band, at the stage where the group loses most, 60% close hands (30% at Cấp 1).
+- **Weekly table.** Leaves out replays, timeouts and the plan's leak drills (the worst spots would read as playing worse).
+- **Limits.** Groups mix difficulty levels (higher levels deal closer hands). Hands from imported histories are not
+  counted. The solutions behind the grades are approximations.
+
 ## Build order (mapped to the backlog)
 Do now with existing data → after B-2/B-3 → after the postflop solver:
 - Now: T-1 EV-loss scoring for the push/fold solver data; T-2 difficulty levels 1–2; T-3 speed/timebank; T-4 session report v1; T-5 RNG mixed-strategy mode.

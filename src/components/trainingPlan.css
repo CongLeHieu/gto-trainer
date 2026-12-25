@@ -1,0 +1,19 @@
+/* Training plan (T-8): lazy, with the TrainingPlan chunk (the plan bar above the drills is in styles.css) */
+.tp-steps, .tp-leaks { list-style: none; padding: 0; margin: 8px 0; }
+.tp-steps > li, .tp-leaks > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.tp-steps > li:last-child, .tp-leaks > li:last-child { border-bottom: none; }
+.tp .tp-what { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.tp .tp-what p { margin: 2px 0 0; }
+.tp-count { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.tp-done .tp-what { color: var(--muted); }
+.tp-done .tp-count { color: var(--good); }
+@media (pointer: coarse) { .tp button { min-height: var(--tap); } }
+.tp h2:focus:not(:focus-visible) { outline: none; }
+.tp-over { color: var(--good); }
+@media (pointer: coarse) { .tp summary { min-height: var(--tap); padding-block: 9px; } }
+@media (max-width: 480px) {
+  .tp .tp-steps .tp-what { flex-basis: 100%; }
+  .tp-steps .tp-count { text-align: left; }
+  .tp-steps button { margin-left: auto; }
+  .tp-weeks th, .tp-weeks td { padding: 4px 3px; font-size: var(--fs-xs); }
+}

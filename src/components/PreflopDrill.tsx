@@ -13,10 +13,11 @@ import { LazySlot } from './ErrorBoundary';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
 import { lazyRetry } from './lazyRetry';
 import { ModeToggles } from './ModeToggles';
-import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore, newSession, setDraft, setLevelState, showNext, Shown, start, startReplay, store } from './preflopDrillRun';
+import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore, newSession, quit, setDraft, setLevelState, showNext, Shown, start, startReplay, store } from './preflopDrillRun';
 import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
+import { leaveStep } from './trainerView';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
@@ -67,7 +68,8 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
     const ig = preflopIcmGame(settings, PFD_STACKS[0]);
     return pfdIcmOffText('reason' in ig ? ig.reason : null, game);
   }, [draft.model, gameErrors, settings, game]);
-  const changed = !!st.active && (st.active.settings !== settings || st.active.config !== draft);
+  const focus = st.active?.focus;
+  const changed = !!st.active && !focus && (st.active.settings !== settings || st.active.config !== draft);
   const stats = useMemo(() => drillStats(st.session), [st.session]);
   const reportId = st.report?.owner === uid ? st.report.id : null;
   const reported = useMemo(() => (reportId === st.sessionId ? st.session : history.rows.filter((r) => r.session_id === reportId)), [reportId, st.sessionId, st.session, history.rows]);
@@ -137,12 +139,17 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {icmOff && <p className="warn small pf-notice">{icmOff} Các tay sẽ chấm theo chipEV.</p>}
         {!onGrid && !gameErrors.length && <p className="muted small">Thiết lập này không có dữ liệu tính sẵn: mỗi tình huống được giải khi chia (vài giây).</p>}
         <div className="row">
-          <button className="primary dr-start" disabled={errors.length > 0} onClick={() => start(draft, settings)}>
-            {st.active ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : 'Bắt đầu drill'}
+          <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); start(draft, settings); }}>
+            {st.active && !focus ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : focus ? 'Chơi drill thường' : 'Bắt đầu drill'}
           </button>
           <LevelPicker state={lv} set={setLevelState} desc={(l) => PFD_LEVELS[l].text} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
+        {focus && (
+          <p className="small dr-custom">
+            Đang luyện <b>{focus.name}</b> (không tính lên/xuống cấp{st.active!.settings !== settings ? '; vẫn theo thiết lập giải lúc bắt đầu' : ''}). <button className="link small" onClick={() => { leaveStep(); quit(); document.querySelector<HTMLElement>('.dr-start')?.focus(); }}>Thoát bài</button>
+          </p>
+        )}
         {errors.length > 0 && <ul className="warn small">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
         {errors.length === 0 && lv.level === null && missing.length > 0 && <ul className="warn small">{missing.map((m) => <li key={m.label}>{missingKindText(m)}</li>)}</ul>}
         <Config draft={draft} level={lv.level} />
@@ -165,7 +172,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         )}
         <div className="panel dr-session">
           <h3>Phiên này</h3>
-          {lv.level !== null && <LevelProgress state={lv} medianMs={PFD_PROMOTE_MEDIAN_MS} />}
+          {lv.level !== null && !focus && <LevelProgress state={lv} medianMs={PFD_PROMOTE_MEDIAN_MS} />}
           {st.replayDone && (
             <p className="small">
               {st.replayDone.left ? 'Drill lại dừng' : 'Drill lại xong'}: {st.replayDone.good}/{st.replayDone.n} {GOOD_LABEL}.

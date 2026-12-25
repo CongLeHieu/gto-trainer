@@ -40,6 +40,8 @@ export interface PfdSpotSummary {
   ms?: number;
   /** ICM only: fingerprint of the tournament situation it was graded in (icmPrint). */
   icm?: string;
+  /** The daily plan's drill it was played in (lib/dailyPlan.ts planTag). */
+  drill?: string;
 }
 
 /** One saved decision (the preflop_decisions row without user). */
@@ -92,6 +94,7 @@ export interface PfdRecordInput {
   timeout?: boolean;
   tb?: number | null;
   ms?: number;
+  drill?: string;
 }
 
 export function pfdDecision(x: PfdRecordInput, at = new Date()): PfdDecision {
@@ -104,7 +107,7 @@ export function pfdDecision(x: PfdRecordInput, at = new Date()): PfdDecision {
       ante: { ...s.ante }, openBb: s.open.openBb, title: x.title, act: x.labels[score.chosen], bestAct: x.labels[score.best], hard: x.hard,
       ...(x.replay ? { replay: true as const } : { level: x.level }),
       ...(x.rng ? { rng: x.rng } : {}), ...(x.timeout ? { timeout: true as const } : {}), ...(x.tb ? { tb: x.tb } : {}), ...(x.ms === undefined ? {} : { ms: x.ms }),
-      ...(x.model === 'icm' ? { icm: icmPrint(s) } : {}),
+      ...(x.model === 'icm' ? { icm: icmPrint(s) } : {}), ...(x.drill ? { drill: x.drill } : {}),
     },
     created_at: at.toISOString(),
   };
@@ -141,6 +144,10 @@ export function readPfdDecision(x: unknown): PfdDecision | null {
 
 /** Decisions kept in the browser signed out, and loaded from the account signed in (the newest ones). */
 export const PFD_HISTORY_MAX = 500;
+/** localStorage key of a player's level state ('' signed out). */
+export const pfdLevelKey = (uid: string): string => `gto.pfDrillLevel:${uid || 'anon'}`;
+/** localStorage key of the signed-out history. */
+export const PFD_LOCAL_KEY = 'gto.pfDrillHistory:anon';
 /** Decisions kept per user in the DB; mirrored in supabase/schema.sql (preflop_decisions_trim, "offset 4999"). */
 export const PFD_DB_KEEP = 5000;
 
@@ -194,7 +201,7 @@ export interface PfdReport {
   worst: PfdDecision[];
 }
 
-const spotKey = (r: PfdDecision): string => [r.node, r.stack_bb, r.model, r.hand, r.spot.n, r.spot.hero, r.spot.opener, r.spot.responder ?? ''].join('|');
+export const pfdSpotKey = (r: PfdDecision): string => [r.node, r.stack_bb, r.model, r.hand, r.spot.n, r.spot.hero, r.spot.opener, r.spot.responder ?? ''].join('|');
 
 /** The report of one session's decisions (any order). */
 export function pfdReport(rows: readonly PfdDecision[], worstN = 10): PfdReport {
@@ -206,7 +213,7 @@ export function pfdReport(rows: readonly PfdDecision[], worstN = 10): PfdReport 
     stats: drillStats(played), replay: replays.length ? drillStats(replays) : null,
     byKind: keyedStats(played, KIND_GROUPS, (r) => r.node), byPosition: keyedStats(played, POSITION_GROUPS, heroLabel),
     byStack: keyedStats(played, STACK_GROUPS, (r) => String(r.stack_bb)), byLevel: keyedStats(played, LEVEL_GROUPS, (r) => String(r.spot.level ?? 'custom')),
-    worst: worstMistakes(rows, spotKey, worstN),
+    worst: worstMistakes(rows, pfdSpotKey, worstN),
   };
 }
 
@@ -214,8 +221,8 @@ export function pfdReport(rows: readonly PfdDecision[], worstN = 10): PfdReport 
 // Replay ("Drill lại")
 // ---------------------------------------------------------------------------------------------
 
-/** A mistake to drill again. `changed`: an ICM hand whose payouts / stage / field are no longer the settings'. */
-export interface PfdReplay { settings: TournamentSettings; node: PreflopNode; stackBb: number; model: PfdModel; cls: number; hard: boolean; rng: boolean; changed: boolean }
+/** A mistake to drill again. `changed`: an ICM hand whose payouts / stage / field are no longer the settings'. `card`: replayed for the daily plan. */
+export interface PfdReplay { settings: TournamentSettings; node: PreflopNode; stackBb: number; model: PfdModel; cls: number; hard: boolean; rng: boolean; changed: boolean; card?: string }
 
 /** The replay of a decision on the current settings `base` (records are validated on load: always rebuilds). */
 export function pfdReplay(base: TournamentSettings, r: PfdDecision): PfdReplay {

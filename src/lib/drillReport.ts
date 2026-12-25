@@ -148,7 +148,7 @@ export function levelGroupOf(r: DrillRecord): string {
 }
 
 /** Dedupe key of a mistake: hand, node, hero, opener, stacks, bounties. */
-const spotKey = (r: DrillRecord): string => {
+export const spotKey = (r: DrillRecord): string => {
   const { s } = parse(r);
   return JSON.stringify([r.hand, r.node, s.hero, s.opener, s.stacks, s.bounties ?? null]);
 };
@@ -196,9 +196,10 @@ export const betterAction = (r: Pick<DrillRecord, 'action' | 'node'>): string =>
  * A rebuilt spot to drill again: the spot with its one candidate node, the recorded hand class and hard flag; `changed`:
  * the tournament structure (payouts, paid places, event type, bounty structure) differs from when it was played
  * (absent: unknown, record older than the fingerprint); `rng`: the record was played
- * in RNG mode, so the replay is too (with a new roll). Replays never run the timebank.
+ * in RNG mode, so the replay is too (with a new roll). Replays never run the timebank. `card`: replayed for the daily plan
+ * (lib/leaks.ts ReviewCard key).
  */
-export interface ReplayItem { spot: DrillSpot; cls: number; hard?: boolean; changed?: boolean; rng?: true }
+export interface ReplayItem { spot: DrillSpot; cls: number; hard?: boolean; changed?: boolean; rng?: true; card?: string }
 
 const okAnte = (a: unknown): a is DrillSpot['game']['ante'] => isObject(a) && (a.type === 'bb' || a.type === 'classic' || a.type === 'none')
   && isNum(a.amount) && a.amount >= 0;
