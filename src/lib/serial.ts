@@ -32,7 +32,7 @@ export type Reply = Omit<WorkerReply<unknown>, 'progress'>;
 
 /**
  * The interactive worker's solve queue with cooperative cancel (DRILL-2 Part A): `submit` runs requests one at a time,
- * in order (serialQueue); `cancel(target)` (handled outside the queue, so it is seen while a solve waits on the ICM pool)
+ * in order (serialQueue); `cancel(target)` (handled outside the queue, so it is seen while a solve waits on the FGS pool)
  * marks a running request, whose `check()` then throws CancelledError (its cancel points). A request still queued is
  * answered `{ id, cancelled: true }` at once and skipped when its turn comes (QA DRILL-2 R-2: the client's grace timer
  * must never wait on another request). The replies are posted by `post`: `{ id, cancelled: true }` for a cancelled

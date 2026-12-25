@@ -10,12 +10,12 @@ import { CHIP_EV_PAYOFF, preflopSeatValues, preflopWalkValue, PreflopGame, Prefl
 import { gameFromSettings, gameUtility, MultiGame } from './pushfoldMulti';
 import { allSeated, allSeatedMsg, TournamentSettings } from './tournament';
 
-export type PreflopIcmPayoff = PreflopPayoff & { chipValue: number; approx: () => boolean };
+export type PreflopIcmPayoff = PreflopPayoff & { chipValue: number };
 
 /** ICM payoffs of a push/fold game whose stacks are the preflop game's, in bb-equivalents (non-linear). */
 export function preflopIcmPayoff(icm: MultiGame): PreflopIcmPayoff {
   const u = gameUtility(icm);
-  return { util: u.util, linear: icm.mode === 'chipEV' && !icm.bounty, chipValue: u.chipValue, approx: u.approx };
+  return { util: u.util, linear: icm.mode === 'chipEV' && !icm.bounty, chipValue: u.chipValue };
 }
 
 /** Why an ICM game does not fit the preflop game (Vietnamese; empty = fits): same seats, every stack = stackBb, same antes. */

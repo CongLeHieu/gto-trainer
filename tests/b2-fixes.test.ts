@@ -2,8 +2,8 @@
 // busted-player DP paths (R-6).
 import { describe, it, expect } from 'vitest';
 import {
-  icm, icmEquity, icmReport, bubbleFactor, bubbleFactorMatrix, realisticField, realisticGroups, bountyValue, matrixStateBudget,
-  REALISTIC_FIELD_SHAPE, MATRIX_WORK, EXACT_HARD_LIMIT, FieldGroup,
+  icm, icmEquity, icmReport, bubbleFactor, bubbleFactorMatrix, realisticField, realisticGroups, bountyValue,
+  REALISTIC_FIELD_SHAPE, EXACT_HARD_LIMIT, FieldGroup,
 } from '../src/lib/icm';
 import { generatePayouts, PAYOUT_CURVES } from '../src/lib/tournament';
 import { sum } from './helpers';
@@ -52,30 +52,12 @@ function bfOracle(stacks: number[], pay: number[], i: number, j: number): number
 
 const expand = (table: number[], groups: FieldGroup[]) => [...table, ...groups.flatMap((g) => Array<number>(g.count).fill(g.stack))];
 
-describe('B-2 fix R-1: merged fallback keeps short stacks explicit', () => {
-  // Reviewer's case: 5,000 entries, top 15% (750 paid), bubble (751 left), short stacks at the table.
-  const pay = generatePayouts(5000, PAYOUT_CURVES.top15).slice(0, 751);
-  const table = [60, 4, 30, 2.5, 25, 40, 8, 35, 30];
-  const others = { count: 742, stack: 30 };
-
-  it('report matrix: BF 4bb vs 60bb ≈ 2.12 (exact), not 1.64; every cell within 0.02 of exact', () => {
-    const rep = icmReport({ stacks: table, payouts: pay, others });
-    const exact = bubbleFactorMatrix(table, pay, others, { stateBudget: 1 << 26 });
-    expect(exact.method).toBe('exact');
-    expect(exact.bf[1][0]).toBeCloseTo(2.124, 2);
-    expect(Math.abs(rep.matrix.bf[1][0] - 2.124)).toBeLessThan(0.02);
-    for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) if (i !== j) expect(Math.abs(rep.matrix.bf[i][j] - exact.bf[i][j])).toBeLessThan(0.02);
-    // Merged under the work budget, but the short stacks stayed explicit.
-    expect(rep.matrix.method).toBe('merged');
-    expect(rep.matrix.approx!.explicitSeats).toBeGreaterThanOrEqual(5);
-  });
-
-  it('a tight budget still keeps the extreme stacks explicit and stays close to exact', () => {
-    const exact = icm(table, pay, others, { stateBudget: 1 << 26 });
-    const approx = icm(table, pay, others, { stateBudget: 1 << 16 }); // total for all merged evaluations
-    expect(approx.method).toBe('merged');
-    table.forEach((_, i) => expect(Math.abs(approx.equity[i] / exact.equity[i] - 1)).toBeLessThan(0.005));
-    expect(sum(approx.equity) + 742 * approx.groupEach[0]).toBeCloseTo(sum(pay), 12);
+describe('B-2 fix R-1: short stacks at the table against a large field', () => {
+  it('BF 4bb vs 60bb = 2.124 (5,000 entries, 751 left, 750 paid)', () => {
+    const pay = generatePayouts(5000, PAYOUT_CURVES.top15).slice(0, 751);
+    const rep = icmReport({ stacks: [60, 4, 30, 2.5, 25, 40, 8, 35, 30], payouts: pay, others: { count: 742, stack: 30 } });
+    expect(rep.bf[1][0]).toBeCloseTo(2.124, 2);
+    expect(sum(rep.equity) + 742 * rep.groupEach[0]).toBeCloseTo(sum(pay), 12);
   });
 });
 
@@ -134,22 +116,12 @@ describe('B-2 fix P-1: field described by up to 3 stack groups', () => {
       expect(avg.equity[0]).toBeLessThan(real.equity[0]);
       for (const [key, want] of Object.entries(c.bf)) {
         const [i, j] = key.split(',').map(Number);
-        expect(Math.abs(real.matrix.bf[i][j] - want), `BF ${table[i]} vs ${table[j]}`).toBeLessThan(0.1);
+        expect(Math.abs(real.bf[i][j] - want), `BF ${table[i]} vs ${table[j]}`).toBeLessThan(0.1);
       }
-      expect(avg.matrix.bf[0][1]).toBeLessThan(real.matrix.bf[0][1] - 0.2); // short stack pressure understated
+      expect(avg.bf[0][1]).toBeLessThan(real.bf[0][1] - 0.2); // short stack pressure understated
       expect(sum(real.equity) + sum(real.groupEach.map((e, g) => e * realisticField(m, 30)[g].count))).toBeCloseTo(sum(pay), 9);
     });
   }
-
-  it('over budget: biggest groups are merged first, labelled, and the pool is conserved', () => {
-    const pay = generatePayouts(1000, PAYOUT_CURVES.top15);
-    const groups = realisticField(400, 25);
-    const r = icm([20, 8, 40], pay, groups, { stateBudget: 20000 });
-    expect(r.method).toBe('merged');
-    expect(r.approx!.fieldGroups).toBeLessThan(3);
-    expect(sum(r.equity) + sum(r.groupEach.map((e, g) => e * groups[g].count))).toBeCloseTo(sum(pay), 12);
-    expect(r.groupEach[0]).toBeLessThan(r.groupEach[2]);
-  });
 
   it('validation: at most 3 groups; per-group messages', () => {
     expect(() => icm([10], [1], [{ count: 1, stack: 1 }, { count: 1, stack: 2 }, { count: 1, stack: 3 }, { count: 1, stack: 4 }])).toThrow(/Tối đa 3 nhóm/);
@@ -167,17 +139,12 @@ describe('B-2 fix P-2: PKO bounty split', () => {
 });
 
 describe('B-2 fix F-1..F-5, P-6: performance', () => {
-  it('matrix work budget: 10 seats, 256 paid is merged within 0.02 BF of exact and fast', () => {
+  it('report with 10 seats, 256 paid is fast', () => {
     const s10 = [12, 18, 25, 30, 35, 40, 45, 50, 60, 80];
     const p256 = generatePayouts(1707, PAYOUT_CURVES.top15).slice(0, 256);
-    const others = { count: 255, stack: 40 };
-    expect(matrixStateBudget(10) * (1 + 90) * 10).toBeLessThanOrEqual(MATRIX_WORK);
     const t0 = performance.now();
-    const rep = icmReport({ stacks: s10, payouts: p256, others });
-    const ms = performance.now() - t0;
-    const exact = bubbleFactorMatrix(s10, p256, others, { stateBudget: 1 << 26 });
-    for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) if (i !== j) expect(Math.abs(rep.matrix.bf[i][j] - exact.bf[i][j])).toBeLessThan(0.02);
-    expect(ms).toBeLessThan(2000); // was ~0.8-1 s exact; ~0.2 s now (generous bound for CI noise)
+    icmReport({ stacks: s10, payouts: p256, others: { count: 255, stack: 40 } });
+    expect(performance.now() - t0).toBeLessThan(1000); // ≈ 30 ms (generous bound for CI noise)
   });
 
   it('identical stack sets are solved once: matrix with ties equals independent pairwise BFs (1e-12)', () => {
@@ -185,9 +152,8 @@ describe('B-2 fix F-1..F-5, P-6: performance', () => {
     const t = [25, 25, 25, 10, 25, 40];
     const others = { count: 200, stack: 25 };
     const m = bubbleFactorMatrix(t, pay, others);
-    expect(m.method).toBe('exact');
     for (let i = 0; i < t.length; i++) for (let j = 0; j < t.length; j++) {
-      if (i !== j) expect(Math.abs(m.bf[i][j] - bubbleFactor(t, pay, i, j, others)) / m.bf[i][j]).toBeLessThan(1e-12);
+      if (i !== j) expect(Math.abs(m[i][j] - bubbleFactor(t, pay, i, j, others)) / m[i][j]).toBeLessThan(1e-12);
     }
   });
 
@@ -197,15 +163,13 @@ describe('B-2 fix F-1..F-5, P-6: performance', () => {
     expect(sum(r.equity) + 1_000_000 * r.groupEach[0]).toBeCloseTo(sum(pay), 9);
   });
 
-  it('plain-list matrix: 16 players is budgeted (merged, close to exact); > 18 rejected', () => {
+  it('plain-list matrix: 16 players matches bubbleFactor pair by pair, fast; > 18 rejected', () => {
     const st = Array.from({ length: 16 }, (_, i) => 5 + ((i * 7) % 23));
     const pay = [0.3, 0.2, 0.15, 0.1, 0.08, 0.06, 0.05, 0.03, 0.02, 0.01];
     const t0 = performance.now();
     const m = bubbleFactorMatrix(st, pay);
     expect(performance.now() - t0).toBeLessThan(3000);
-    const exact = bubbleFactorMatrix(st, pay, undefined, { stateBudget: 1 << 20 });
-    expect(exact.method).toBe('exact');
-    for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) if (i !== j) expect(Math.abs(m.bf[i][j] - exact.bf[i][j])).toBeLessThan(0.05);
+    for (const [i, j] of [[0, 1], [3, 12], [15, 7]]) expect(m[i][j]).toBeCloseTo(bubbleFactor(st, pay, i, j), 9);
     expect(() => bubbleFactorMatrix(Array(19).fill(10), pay)).toThrow(/tối đa 18/);
   });
 

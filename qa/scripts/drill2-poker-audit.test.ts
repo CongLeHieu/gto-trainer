@@ -1,7 +1,7 @@
 // DRILL-2 poker-critic catch-up audit (run from a copy with node_modules: npx vitest run qa/scripts/drill2-poker-audit.test.ts
 // with the repo's src/ and tests/helpers.ts). Measures: (A) reports served through the 2-tier cache (urgent / reuse /
 // sub-game reuse, re-solve from an earlier opener) vs a fresh full solve of the same spot; (B) a cancelled solve is never
-// stored; (C) the ICM table built by the worker's own loop (0 helpers: 2-core / deviceMemory cap / second worker) equals
+// stored; (C) the FGS table built by the worker's own loop (0 helpers: 2-core / deviceMemory cap / second worker) equals
 // the inline evaluation, full and sub-game; (D) drill candidates keep the hero inside the chosen stack range.
 import { describe, expect, it } from 'vitest';
 import { rng } from '../../src/lib/cards';
@@ -11,7 +11,7 @@ import { drillSolvePlan, MultiGame, MultiPushFoldResult, solveMultiPushFold } fr
 import { reportsFor, STUDY_SOLVE, studyReport, StudyNode } from '../../src/lib/study';
 import { CachedSolve, cachedSolve, solveCache } from '../../src/lib/solveCache';
 import { CancelledError } from '../../src/lib/serial';
-import { icmTable, icmPoolSize } from '../../src/lib/icmPool';
+import { fgsTable } from '../../src/lib/fgsPool';
 import { sitePreset, withFieldSize } from '../../src/lib/tournament';
 import { m } from '../../tests/helpers';
 
@@ -72,21 +72,14 @@ describe('B: a cancelled solve is never cached', () => {
   });
 });
 
-describe('C: ICM table without helpers = inline', () => {
-  it('icmPoolSize caps; table (own loop) gives identical solves, full and sub-game', async () => {
-    console.log('icmPoolSize(8,2)=', icmPoolSize(8, 2), 'icmPoolSize(8,8)=', icmPoolSize(8, 8), 'icmPoolSize(8,undefined)=', icmPoolSize(8));
+describe('C: FGS table without helpers = inline', () => {
+  it('the table (own loop) gives identical solves', async () => {
     const c = cfg({ stage: 'bubble', model: 'icm', pko: true, stacks: 'field', minBb: 5, maxBb: 20 });
-    for (const seed of [21, 4]) {
-      const g = fieldSpot(gg, c, drillStageSettings(gg, c), rng(seed)).game;
-      for (const from of [0, g.stacks.length - 3]) {
-        const t = await icmTable(g, 8, from, () => false, 2);
-        const a = solveMultiPushFold(m, g, { ...STUDY_SOLVE, fromSeat: from, ...(t ? { icm: t } : {}) });
-        const b = solveMultiPushFold(m, g, { ...STUDY_SOLVE, fromSeat: from });
-        console.log(`seed ${seed} from ${from}: table=${t ? t.table.size : 'null(inline)'} identical=${JSON.stringify(a) === JSON.stringify(b)}`);
-        expect(a).toEqual(b);
-      }
-    }
-  }, 600000);
+    const spot = fieldSpot(gg, c, drillStageSettings(gg, c), rng(21)).game;
+    const g: MultiGame = { ...spot, stacks: spot.stacks.slice(-4), ...(spot.bounty ? { bounty: { ...spot.bounty, units: spot.bounty.units.slice(-4) } } : {}), fgs: 1 };
+    const future = await fgsTable(m, g, { cores: 8, mem: 2 });
+    expect(solveMultiPushFold(m, g, { ...STUDY_SOLVE, future: future! })).toEqual(solveMultiPushFold(m, g, STUDY_SOLVE));
+  });
 });
 
 describe('D: hero stack range of every candidate / planned node', () => {

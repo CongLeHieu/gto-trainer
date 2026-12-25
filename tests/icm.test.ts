@@ -144,24 +144,6 @@ describe('table + rest of the field', () => {
     for (let i = 1; i < table.length; i++) expect(r.equity[i]).toBeLessThan(r.equity[i - 1]);
   });
 
-  it('merged-field approximation (over the state budget) stays close to exact', () => {
-    const others = { count: 142, stack: 25 };
-    const exact = icm(table, payouts, others);
-    const approx = icm(table, payouts, others, { stateBudget: 1000 });
-    expect(approx.method).toBe('merged');
-    for (let i = 0; i < table.length; i++) expect(Math.abs(approx.equity[i] - exact.equity[i]) / exact.equity[i]).toBeLessThan(0.02);
-    const bfExact = bubbleFactor(table, payouts, 8, 0, others);
-    const bfApprox = bubbleFactor(table, payouts, 8, 0, others, { stateBudget: 1000 });
-    expect(Math.abs(bfApprox - bfExact) / bfExact).toBeLessThan(0.03);
-  });
-
-  it('exact while the state count 2^t × min(m + 1, k) fits the budget, merged one state below', () => {
-    for (const [m, states] of [[142, 512 * 143], [5000, 512 * 150]]) {
-      const others = { count: m, stack: 25 };
-      expect(icm(table, payouts, others, { stateBudget: states }).method).toBe('exact');
-      expect(icm(table, payouts, others, { stateBudget: states - 1 }).method).toBe('merged');
-    }
-  });
 });
 
 describe('bubble factors', () => {
@@ -179,12 +161,12 @@ describe('bubble factors', () => {
     expect(bubbleFactor(stacks, payouts, 0, 2)).toBeLessThan(bubbleFactor(stacks, payouts, 2, 0));
     const t = [40, 35, 30, 25, 20, 18, 15, 12, 5];
     const m = bubbleFactorMatrix(t, FT9);
-    expect(m.bf[0][8]).toBeLessThan(m.bf[8][0]);
+    expect(m[0][8]).toBeLessThan(m[8][0]);
     for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) {
-      if (i === j) expect(m.bf[i][j]).toBeNaN();
+      if (i === j) expect(m[i][j]).toBeNaN();
       else {
-        expect(m.bf[i][j]).toBeGreaterThanOrEqual(1 - 1e-9); // ICM never rewards gambling with these payouts
-        expect(m.bf[i][j]).toBeCloseTo(bubbleFactor(t, FT9, i, j), 12);
+        expect(m[i][j]).toBeGreaterThanOrEqual(1 - 1e-9); // ICM never rewards gambling with these payouts
+        expect(m[i][j]).toBeCloseTo(bubbleFactor(t, FT9, i, j), 12);
       }
     }
   });
@@ -244,7 +226,7 @@ describe('validation, report, units', () => {
     const r = icmReport({ stacks: [10, 20, 30], payouts: [0.5, 0.3, 0.2], others: { count: 2, stack: 20 } });
     expect(sum(r.chipShare) + 2 * r.groupChipShare[0]).toBeCloseTo(1, 12);
     expect(r.chipShare[0]).toBeCloseTo(10 / 100, 12);
-    expect(r.matrix.bf.length).toBe(3);
+    expect(r.bf.length).toBe(3);
     expect(r.method).toBe('exact');
   });
 

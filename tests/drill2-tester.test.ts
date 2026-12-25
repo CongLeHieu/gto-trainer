@@ -262,22 +262,17 @@ describe('worker.ts: a cancel that arrives during the synchronous solve', () => 
   }, 60_000);
 });
 
-// A cancelled ICM table must stop feeding the helper pool. The worker's cancel flag of a request is cleared once its
+// A cancelled FGS table must stop feeding the helper pool. The worker's cancel flag of a request is cleared once its
 // `cancelled` reply is posted (cancellableQueue `finally`), so the helper loops of the cancelled table — still awaiting
-// in-flight replies — see isCancelled() false again and keep sending the old solve's lists. Once the next solve has sent
-// its own setup, those lists are answered with an error ("thiếu dữ liệu ICM"), the helper is terminated and the list is
+// in-flight replies — see isCancelled() false again and keep sending the old solve's games. Once the next solve has sent
+// its own setup, those games are answered with an error ("thiếu dữ liệu"), the helper is terminated and the game is
 // evaluated inline on the solving thread, during the next solve (browser: helpers closed and respawned within 10 s).
-describe('icmTable: a cancelled table stops feeding the helpers', () => {
-  it('no list of the cancelled solve is posted after the cancel, and no helper is terminated', async () => {
-    const { rng } = await import('../src/lib/cards');
-    const { defaultDrillConfig, drillStageSettings } = await import('../src/lib/drill');
-    const { fieldSpot } = await import('../src/lib/drillField');
-    const { sitePreset } = await import('../src/lib/tournament');
-    const big = sitePreset('gg');
-    const c = { ...defaultDrillConfig(big), stage: 'bubble' as const, model: 'icm' as const, minBb: 5, maxBb: 20 };
-    const g = fieldSpot(big, c, drillStageSettings(big, c), rng(2)).game;
+describe('fgsTable: a cancelled table stops feeding the helpers', () => {
+  it('no game of the cancelled solve is posted after the cancel, and no helper is terminated', async () => {
+    const { m } = await import('./helpers');
+    const g = { stacks: [3, 8, 14, 6, 20, 9], ante: { type: 'bb' as const, amount: 1 }, mode: 'icm' as const, payouts: [0.4, 0.25, 0.15, 0.1, 0.06, 0.04], field: [], fgs: 1 };
 
-    const log: { solve: number; n: number; t: number }[] = [];
+    const log: { solve: number; t: number }[] = [];
     let terminated = 0;
     class FakeHelper {
       onmessage: ((e: MessageEvent) => void) | null = null;
@@ -285,12 +280,12 @@ describe('icmTable: a cancelled table stops feeding the helpers', () => {
       onmessageerror: (() => void) | null = null;
       setup = -1;
       dead = false;
-      postMessage(m: { id: number; solve: number; base?: unknown; lists: number[][] }) {
-        if (m.base) this.setup = m.solve;
-        if (m.lists.length) log.push({ solve: m.solve, n: m.lists.length, t: performance.now() });
-        const reply = m.lists.length && this.setup !== m.solve
-          ? { id: m.id, error: 'ICM helper: thiếu dữ liệu ICM của lời giải' }
-          : { id: m.id, result: { eqs: m.lists.map(() => []), approx: false } };
+      postMessage(msg: { id: number; solve: number; base?: unknown; game?: unknown }) {
+        if (msg.base) this.setup = msg.solve;
+        if (msg.game) log.push({ solve: msg.solve, t: performance.now() });
+        const reply = msg.game && this.setup !== msg.solve
+          ? { id: msg.id, error: 'FGS helper: thiếu dữ liệu của lời giải' }
+          : { id: msg.id, result: msg.game ? new Float64Array(6) : null };
         setTimeout(() => { if (!this.dead) this.onmessage?.({ data: reply } as MessageEvent); }, 2);
       }
       terminate() { this.dead = true; terminated++; }
@@ -300,16 +295,16 @@ describe('icmTable: a cancelled table stops feeding the helpers', () => {
     G.Worker = FakeHelper;
     try {
       vi.resetModules();
-      const { icmTable } = await import('../src/lib/icmPool');
+      const { fgsTable } = await import('../src/lib/fgsPool');
       let cancelled = false;
-      const a = icmTable(g, 8, 0, () => cancelled);
+      const a = fgsTable(m, g, { cores: 8, isCancelled: () => cancelled });
       await new Promise((r) => setTimeout(r, 30));
       cancelled = true;
       await expect(a).rejects.toMatchObject({ name: 'CancelledError' }); // module reset: another CancelledError class
       const tCancel = performance.now();
       cancelled = false; // cancellableQueue clears the request's flag once its reply is posted
       // The next solve (B) builds its table with the same helpers.
-      const b = await icmTable(g, 8, 0, () => false);
+      const b = await fgsTable(m, g, { cores: 8 });
       expect(b).not.toBeNull();
       await new Promise((r) => setTimeout(r, 50));
       const lateA = log.filter((x) => x.solve === 1 && x.t > tCancel).length;

@@ -375,7 +375,6 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
         // QA B-44b U-7 / R-1 / P-5: which ICM situation, and the approximations of this answer.
         <p className="small muted pf-icm-situation">
           ICM · {situation}{res.icm.chain === 'chipEV' ? ' · vị trí open sau theo chipEV (xấp xỉ)' : ''}
-          {res.icm.approx && ' · field đã đơn giản hoá: khi tính ICM, một số người được gộp vào nhóm stack gần nhất của field để giải kịp (xấp xỉ)'}
         </p>
       )}
       {r.rare ? <p className="small st-rare" role="note">{rareText(r)}</p> : <>

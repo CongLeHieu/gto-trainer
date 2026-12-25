@@ -13,9 +13,9 @@ export type ComputeOptions = RequestOptions & { onStart?: () => void };
 // The interactive worker (equity, ICM, solvers). Nash charts have their own worker pool (chartPool.ts).
 const spawnWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 const client = createWorkerClient<Req>(spawnWorker);
-/** The page's logical cores (sizes the worker's ICM payoff pool, icmPool.ts; DrillRun's second solver). */
+/** The page's logical cores (sizes the worker's FGS pool, fgsPool.ts; DrillRun's second solver). */
 export const pageCores = (): number | undefined => (typeof navigator === 'undefined' ? undefined : navigator.hardwareConcurrency);
-/** The page's navigator.deviceMemory (GB; undefined where unsupported): caps the ICM helper pool (icmPool.ts, QA DRILL-1 R-5). */
+/** The page's navigator.deviceMemory (GB; undefined where unsupported): caps the FGS helper pool (fgsPool.ts, QA DRILL-1 R-5). */
 const pageMemory = (): number | undefined => (typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
 
 /**
@@ -41,14 +41,14 @@ export const SECOND_IDLE_MS = 60_000;
 const secondIdle = idleTimer(SECOND_IDLE_MS, () => { second?.terminate(); second = null; });
 /**
  * compute() on a second interactive worker, started on first use (perf DRILL-1 F-1): a satellite drill solves its next
- * spot there while the first worker solves the current one (its solves are CFR-bound and too small for the ICM pool,
+ * spot there while the first worker solves the current one (its solves run on one thread,
  * so one solving thread could not keep up with a 1 s answer cadence). Nothing else uses it; its caches are its own. It
  * is released after SECOND_IDLE_MS without a request (DRILL-2).
  */
 export function computeSecond<T>(req: Req, opts: ComputeOptions = {}): Promise<T> {
   second ??= createWorkerClient<Req>(spawnWorker);
   secondIdle.start();
-  const p = second.request<T>({ ...req, cores: 0 }, withCoop(req, opts)); // no ICM helper pool next to the first worker's
+  const p = second.request<T>({ ...req, cores: 0 }, withCoop(req, opts)); // no FGS helper pool next to the first worker's
   p.then(secondIdle.end, secondIdle.end);
   return p;
 }

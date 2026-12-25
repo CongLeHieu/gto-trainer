@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, DrillConfig, drillStageSettings } from '../src/lib/drill';
 import { fieldSpot } from '../src/lib/drillField';
-import { icmTable, POOL_MIN_STATES } from '../src/lib/icmPool';
-import { icmWorkStates, solveMultiPushFold } from '../src/lib/pushfoldMulti';
+import { fgsTable, POOL_MIN_WORK } from '../src/lib/fgsPool';
+import { futureGames, futureKey, futureValue, futureWork, matrixTables, MultiGame, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { CancelledError, cancellableQueue } from '../src/lib/serial';
 import { STUDY_SOLVE } from '../src/lib/study';
 import { sitePreset } from '../src/lib/tournament';
@@ -172,26 +172,40 @@ describe('worker solve queue (cancellableQueue)', () => {
   });
 });
 
-describe('icmTable: cancellable own loop, also with 0 helpers', () => {
-  const big = sitePreset('gg');
-  const c: DrillConfig = { ...defaultDrillConfig(big), stage: 'bubble', model: 'icm', minBb: 5, maxBb: 20 };
-  const g = fieldSpot(big, c, drillStageSettings(big, c), rng(2)).game;
+describe('fgsTable: cancellable own loop, also with 0 helpers', () => {
+  const g: MultiGame = { stacks: [3, 8, 14, 6, 9], ante: { type: 'bb', amount: 1 }, mode: 'icm', payouts: [0.4, 0.25, 0.15, 0.12, 0.08], field: [], fgs: 1 };
 
-  it('is above POOL_MIN_STATES (else it would stay inline)', () => {
-    expect(icmWorkStates(g)).toBeGreaterThanOrEqual(POOL_MIN_STATES);
+  it('is above POOL_MIN_WORK (else helpers would not be used)', () => {
+    expect(futureGames(g).reduce((a, x) => a + futureWork(x), 0)).toBeGreaterThanOrEqual(POOL_MIN_WORK);
   });
-  it('isCancelled flipping after 2 lists throws CancelledError (no table returned)', async () => {
+  it('isCancelled flipping after 2 games throws CancelledError (no table returned)', async () => {
     let checks = 0;
-    await expect(icmTable(g, 2, 0, () => ++checks > 2)).rejects.toBeInstanceOf(CancelledError);
+    await expect(fgsTable(m, g, { cores: 2, isCancelled: () => ++checks > 2 })).rejects.toBeInstanceOf(CancelledError);
     expect(checks).toBe(3);
   });
-  it('0 helpers (2 cores): the table gives the same solve as the inline evaluation', async () => {
-    const table = await icmTable(g, 2, 0);
-    expect(table).not.toBeNull();
-    const inline = solveMultiPushFold(m, g, STUDY_SOLVE);
-    expect(solveMultiPushFold(m, g, { ...STUDY_SOLVE, icm: table! })).toEqual(inline);
+  it('0 helpers (2 cores): the table gives the same solve as the inline evaluation; progress ends at 1', async () => {
+    const seen: number[] = [];
+    const table = await fgsTable(m, g, { cores: 2, onProgress: (x) => seen.push(x) });
+    expect(table!.size).toBe(futureGames(g).length);
+    expect(seen.at(-1)).toBeCloseTo(1, 12);
+    expect(solveMultiPushFold(m, g, { future: table! })).toEqual(solveMultiPushFold(m, g));
   }, 120000);
-  it('chipEV: null (the solve evaluates inline)', async () => {
-    expect(await icmTable({ ...g, mode: 'chipEV' }, 2)).toBeNull();
+  it('2 hands: a cancel is also seen between the hands after one next hand; same values as inline', async () => {
+    const g2: MultiGame = { ...g, stacks: [3, 8, 6], fgs: 2 };
+    const seen: number[] = [];
+    let checks = 0;
+    const run = fgsTable(m, g2, { cores: 2, isCancelled: () => ++checks > 3, onProgress: (x) => seen.push(x) });
+    await expect(run).rejects.toBeInstanceOf(CancelledError);
+    expect(seen).toEqual([]); // stopped inside the first next hand
+    const table = (await fgsTable(m, g2, { cores: 2 }))!;
+    const mt = matrixTables(m);
+    for (const x of futureGames(g2)) {
+      const v = futureValue(mt, x);
+      table.get(futureKey(x))!.forEach((y, i) => expect(y).toBeCloseTo(v[i], 10));
+    }
+  }, 60_000);
+  it('chipEV or plain ICM: null (nothing to prepare)', async () => {
+    expect(await fgsTable(m, { ...g, mode: 'chipEV' })).toBeNull();
+    expect(await fgsTable(m, { ...g, fgs: 0 })).toBeNull();
   });
 });
