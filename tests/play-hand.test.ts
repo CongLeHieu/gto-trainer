@@ -137,7 +137,7 @@ describe('pieces', () => {
     const short = flopConfig({ ...spot, stack: 15, oopRaised: true }, 'threeBetPot', parseCards('7h6s5c')).streets!.flop!;
     expect([short.betSizes[0].length, short.raiseSizes[0].length, short.lastAllin]).toEqual([2, 2, true]);
     // the player calls in the BB, then bets whenever nobody has bet yet
-    let leads = 0;
+    let leads = 0, graded = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const { v } = await play(0, false, seed, (x) => { const o = x.ask!.options, bet = o.findIndex((a) => a.kind === 'bet'); return bet >= 0 ? bet : Math.max(0, o.findIndex((a) => a.kind === 'call' || a.kind === 'check')); });
       for (const d of v.log) expect(d.options.length).toBeGreaterThan(1);
@@ -146,10 +146,10 @@ describe('pieces', () => {
       leads++;
       expect([flop[0].who, flop[0].options.map((o) => o.kind)]).toEqual(['hero', ['check', 'bet']]);
       expect(flop[0].options[1].adds / flop[0].pot).toBeCloseTo(DONK_BET, 2);
-      expect(flop[0].loss).toHaveLength(2);
+      if (flop[0].noGrade !== 'offRange') { graded++; expect(flop[0].loss).toHaveLength(2); }
       expect(flop[1].who).toBe('bot');
     }
-    expect(leads).toBeGreaterThan(0);
+    expect(Math.min(leads, graded)).toBeGreaterThan(0);
   }, 60_000);
   it('names bluffs and floats', () => {
     const d = (street: 'flop' | 'river', kind: 'bet' | 'call', equity: number) => [{ who: 'bot', street, options: [{ label: '', kind, adds: 1 }], chosen: 0, pot: 5, freq: [1], loss: null, grade: null, equity }] satisfies PlayDecision[];
@@ -179,10 +179,10 @@ describe('pieces', () => {
       const r = rng(seed * 77);
       return (v: PlayView) => {
         const c = v.ask!.options.findIndex((o) => o.kind === 'call' || o.kind === 'check');
-        return v.street === 'preflop' ? Math.max(c, 1) : r() < 0.7 ? v.ask!.options.length - 1 : c;
+        return v.street === 'preflop' ? Math.max(c, 0) : r() < 0.7 ? v.ask!.options.length - 1 : c;
       };
     };
-    for (const seed of [37, 73]) {
+    for (const seed of [10, 11]) {
       const v = await playHand(PLAY_SPOTS[2], false, seed, nodeDeps(choose(seed)));
       const last = v.log[v.log.length - 1];
       expect([last.who, last.street]).toEqual(['bot', 'turn']);

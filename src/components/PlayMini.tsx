@@ -170,7 +170,7 @@ function Rules() {
       </p>
       <p className="muted small">
         Preflop được giải theo đúng stack của ván, một cỡ open 2.2bb. Small blind được limp; big blind khi đó check, raise 3.5bb hoặc all-in. Mô hình preflop chỉ ước lượng phần chơi sau flop, nên ở stack ngắn big blind all-in sau limp có lẽ nhiều hơn thực tế. Dưới 28bb, 3-bet chỉ còn all-in. Dưới {HU_RAISE_BB}bb chỉ còn all-in hoặc fold, và ở đó mọi bot đều đánh như solver.
-        Flop lấy từ lời giải ở mốc stack gần nhất ({HU_SPOTS.map((x) => x.stackBb).join(', ')}bb), nên điểm ở flop kém chính xác hơn khi stack nằm giữa hai mốc. Dưới khoảng 20bb, mô hình cho small blind limp gần hết tay mạnh và hiếm khi raise nhỏ, nên sau một lần raise nhỏ big blind donk và fold ở flop nhiều hơn thực tế: đừng học tần suất ở nhánh này. Turn và river giải theo stack thật ngay trên máy bạn.
+        Flop lấy từ lời giải ở mốc stack gần nhất ({HU_SPOTS.map((x) => x.stackBb).join(', ')}bb), nên điểm ở flop kém chính xác hơn khi stack nằm giữa hai mốc. Mô hình cho small blind limp nhiều tay mạnh, nhất là dưới khoảng 25bb, nên sau một lần raise nhỏ big blind donk (và ở stack ngắn cả fold) ở flop nhiều hơn thực tế: đừng học tần suất ở nhánh này. Turn và river giải theo stack thật ngay trên máy bạn.
         Đây là lời giải xấp xỉ, không phải GTO chính xác.
       </p>
       <p className="muted small">Khi chỉ còn hai người, EV theo chip và ICM cho cùng một đáp án, nên giải này không cần tính ICM.</p>

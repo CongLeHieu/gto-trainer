@@ -141,8 +141,9 @@ describe('heads-up hands', () => {
     let folds = 0;
     const N = 400, spot = huSpot(33), res = await preflopOf(playGame(spot), 0);
     for (let seed = 0; seed < N; seed++) {
-      const v = await playHand(spot, false, seed, nodeDeps(() => 0));
-      if (v.log.length === 1) { folds++; expect([v.log[0].who, v.result!.net]).toEqual(['bot', 0.5]); }
+      // only the bot's first action counts: the hand stops when the player is asked
+      const stop = new Error('asked'), v = await playHand(spot, false, seed, nodeDeps(() => { throw stop; })).catch((e) => { if (e !== stop) throw e; return null; });
+      if (v) { folds++; expect([v.log[0].who, v.result!.net]).toEqual(['bot', 0.5]); }
     }
     expect(Math.abs(folds / N - rangeWeight([...res.open.freq[0]]))).toBeLessThan(0.07); // 3 standard deviations
   }, 60_000);
