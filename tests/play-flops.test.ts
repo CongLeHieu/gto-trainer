@@ -4,7 +4,7 @@ import { fnv1a64 } from '../src/lib/preflopGrid';
 import { decodeFlop, FlopFile, flopClasses, flopFileName, sampleFlops, SUIT_MAPS } from '../src/lib/play/flopSet';
 import { FLOP_SET_ID } from '../src/lib/play/flopSetId';
 import { BOTS, BOTS_KEY, flopRanges } from '../src/lib/play/bots';
-import { EXTRA_WEIGHT, FLOP_TARGET, FLOPS_PER_POT, flopConfig, PLAY_SPOTS } from '../src/lib/play/spots';
+import { EXTRA_WEIGHT, FLOP_TARGET, FLOPS_PER_POT, flopConfig, FLOP_SPOTS, PLAY_SPOTS } from '../src/lib/play/spots';
 import { RARE_SHARE } from '../src/lib/postflop/preflopSpot';
 import { comboIndex, handIndex, SAME_SUITS } from '../src/lib/postflop/postflop';
 import { parseCards, rankOf, suitOf } from '../src/lib/cards';
@@ -26,7 +26,7 @@ describe('flop sample', () => {
   });
 });
 
-const pots = PLAY_SPOTS.flatMap((spot) => spot.pots.map((pot) => ({ spot, pot })));
+const pots = FLOP_SPOTS.flatMap((spot) => spot.pots.map((pot) => ({ spot, pot })));
 describe('shipped flops', () => {
   it('are all there, under the hash of their contents', () => {
     const names = pots.flatMap(({ spot, pot }) => Array.from({ length: FLOPS_PER_POT }, (_, i) => flopFileName(spot, pot, i)));
@@ -36,7 +36,8 @@ describe('shipped flops', () => {
 
   it.each(pots.map((x) => [flopFileName(x.spot, x.pot, 0).slice(0, -3), x] as const))('%s: ranges of the preflop solution, solved to the target', async (_, { spot, pot }) => {
     const game = playGame(spot);
-    const { spot: s } = flopRanges(shippedTieMatrix(), spot, await preflopOf(game, spot.opener), pot)!;
+    const covers = await Promise.all((spot.covers ?? []).map((stackBb) => preflopOf({ ...game, stackBb }, spot.opener)));
+    const { spot: s } = flopRanges(shippedTieMatrix(), spot, await preflopOf(game, spot.opener), pot, covers)!;
     // the hands only a flawed bot brings weigh next to nothing in the solve
     for (const r of s.ranges) expect(r.filter((x) => x === EXTRA_WEIGHT).length * EXTRA_WEIGHT).toBeLessThan(0.05 * r.reduce((a, x) => a + x, 0));
     expect(Math.min(...s.shares)).toBeGreaterThan(RARE_SHARE); // a line the solution really plays

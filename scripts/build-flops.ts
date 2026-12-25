@@ -1,5 +1,5 @@
 // Solves the flops of the bot game (T-11a): public/flops/<contentId>/<spot>-<srp|3bp>-NN.json and src/lib/play/flopSetId.ts.
-// Deterministic (iteration counts, never time limits). About 45 s per single-raised flop and process, about 100 minutes in all on 4 cores.
+// Deterministic (iteration counts, never time limits). About 45 s per single-raised flop and process, about 90 minutes in all on 4 cores.
 //
 //   npm run build:flops                 # what is missing in the build folder, then publish; resumes after an interruption
 //   npm run build:flops -- --jobs 2
