@@ -14,6 +14,7 @@ import { Card } from './Card';
 import { StatsLine } from './DrillStatsLine';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
 import { moduleStore } from './moduleStore';
+import { visibleBottom } from './places';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
@@ -242,10 +243,10 @@ export function TourneyRun() {
 
   return (
     <>
-      <TabIntro tab="trainer">
+      {!run && <TabIntro tab="trainer">
         Chơi cả một giải ở giai đoạn stack ngắn: blind tăng dần, stack thay đổi, người bị loại, đến khi bạn bị loại hoặc vô địch. Mỗi quyết định được chấm
         theo <Term id="ev-loss">EV mất</Term>; cuối giải xem hạng, tiền thưởng và $EV đã mất.
-      </TabIntro>
+      </TabIntro>}
       <div className="two-col drill">
         <div className="panel">
           <h2>Chơi cả giải — push/fold</h2>
@@ -361,6 +362,11 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
     if (mayTakeFocus(document.activeElement)) el.focus({ preventScroll: true });
     if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'nearest' });
   }, [s]);
+  // One-column layout: a new turn's buttons, then the result with "Ván tiếp", are above the navigation bar (UX-3 P-3).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && el.getBoundingClientRect().bottom > visibleBottom() && window.matchMedia('(max-width: 860px)').matches) el.scrollIntoView({ block: 'end' });
+  }, [s, turn, res]);
   useEffect(() => { if (res && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [res]);
   const n = plan.stacks.length;
   const hero = plan.heroPos;
