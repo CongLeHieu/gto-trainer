@@ -74,13 +74,6 @@ describe('B-2 ICM: table + field invariants', () => {
     }
   });
 
-  it('merged engine also conserves the paid pool exactly', () => {
-    const t = [30, 12, 25, 8, 40];
-    const r = icm(t, pay, { count: 500, stack: 20 }, { stateBudget: 16 });
-    expect(r.method).toBe('merged');
-    expect(sum(r.equity) + 500 * r.groupEach[0]).toBeCloseTo(sum(pay.slice(0, 505)), 12);
-  });
-
   it('table players with the field average get exactly the per-field-player equity', () => {
     const r = icm([20, 20, 50], pay, { count: 200, stack: 20 });
     expect(r.equity[0]).toBeCloseTo(r.groupEach[0], 12);
@@ -109,7 +102,7 @@ describe('B-2 ICM: satellites and bubble factors', () => {
     const eq = icmEquity([10, 50, 5], seats);
     eq.forEach((x) => expect(x).toBeCloseTo(1 / 3, 12));
     const m = bubbleFactorMatrix([10, 50, 5], seats);
-    m.bf.flat().forEach((x) => expect(x).toBeNaN());
+    m.flat().forEach((x) => expect(x).toBeNaN());
     expect(riskPremiumFromBf(NaN)).toBeNaN();
   });
 
@@ -118,7 +111,7 @@ describe('B-2 ICM: satellites and bubble factors', () => {
     const t = [30, 8, 15, 22];
     const m = bubbleFactorMatrix(t, s.payouts, { count: s.playersLeft - t.length, stack: s.avgStackBb });
     for (let i = 0; i < t.length; i++) for (let j = 0; j < t.length; j++) {
-      if (i !== j) expect(m.bf[i][j]).toBeGreaterThanOrEqual(1 - 1e-9);
+      if (i !== j) expect(m[i][j]).toBeGreaterThanOrEqual(1 - 1e-9);
     }
   });
 
@@ -136,18 +129,18 @@ describe('B-2 ICM: satellites and bubble factors', () => {
     const t = [25, 9, 40, 14];
     const others = { count: 60, stack: 20 };
     const m = bubbleFactorMatrix(t, pay, others);
-    expect(m.method).toBe('exact');
     for (let i = 0; i < t.length; i++) for (let j = 0; j < t.length; j++) {
-      if (i !== j) expect(m.bf[i][j]).toBeCloseTo(bubbleFactor(t, pay, i, j, others), 10);
+      if (i !== j) expect(m[i][j]).toBeCloseTo(bubbleFactor(t, pay, i, j, others), 10);
     }
   });
 
-  it('huge field from the settings (100k, ITM) finishes quickly with the merged matrix', () => {
+  it('huge field from the settings (100k, ITM) is solved exactly and quickly (B-18)', () => {
     const s = withStage(withFieldSize(sitePreset('gg'), 100000), 'itm');
     const t0 = performance.now();
     const r = icmReport({ stacks: Array(8).fill(s.avgStackBb), payouts: s.payouts, others: { count: s.playersLeft - 8, stack: s.avgStackBb } });
     expect(performance.now() - t0).toBeLessThan(5000);
-    expect(r.matrix.method).toBe('merged');
-    expect(r.equity.every(Number.isFinite)).toBe(true);
+    expect(r.method).toBe('exact');
+    r.equity.forEach((x) => expect(x).toBeCloseTo(r.equity[0], 12));
+    expect(r.equity[0]).toBeCloseTo(sum(s.payouts.slice(0, s.playersLeft)) / s.playersLeft, 12); // equal stacks everywhere
   });
 });

@@ -5,6 +5,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { LazySlot } from './ErrorBoundary';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
+import { FgsSelect, fgsNote } from './FgsSelect';
 import type { PushFoldLink } from './PreflopStudy';
 import { ActionLegend, GridHint, HandCell, HandGrid } from './HandGrid';
 import { actionColor, RangeGrid } from './RangeGrid';
@@ -119,7 +120,7 @@ function PushFoldStudy() {
         <div className="row">
           {running ? (
             <>
-              <span className="muted small" role="status">Đang giải… {progress ? `bước ${progress[0]}/${progress[1]}` : ''}</span>
+              <span className="muted small" role="status">Đang giải… {progress ? `${Math.floor((100 * progress[0]) / progress[1])}%` : ''}</span>
               <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (solved?.key !== key || cancelledKey === key) && !sp.errors.length && <button className="primary" onClick={solve}>Giải</button>}
@@ -133,6 +134,7 @@ function PushFoldStudy() {
         <ul className="muted small">
           <li>Mô hình push/fold: chỉ shove hoặc fold, tối đa một người call (như tab Push/Fold). Hợp lý khi stack ≤ 20bb; sâu hơn thì min-raise / limp tốt hơn.</li>
           <li>EV: chipEV = stack sau ván (hiển thị lời / lỗ so với stack trước ván, bb). ICM = $EV <Term id="malmuth-harville">Malmuth–Harville</Term>, % prize pool và số buy-in (giải PKO: phần prize pool không gồm bounty); chênh lệch EV còn quy ra “≈ bb”: theo giá trị chip trung bình ở bàn (chip TB bàn) và theo giá trị biên của chip hero (chip hero — với stack lớn, mỗi chip của hero thường đáng ít hơn chip trung bình).</li>
+          <li>ICM + <Term id="fgs">FGS</Term>: giá trị của mỗi kết quả là $EV sau khi bàn này chơi thêm 1–3 ván push/fold nữa (button xoay, mọi người chơi theo Nash), rồi mới tính ICM. Blind không tăng, các bàn khác đứng yên, không ai bị chuyển bàn. Bubble factor vẫn là của ICM thường.</li>
           <li>Lời giải đạt exploitability ≤ {STUDY_SOLVE.target}bb mỗi vị trí mở (chặt như bảng Nash). Ô có |EV − EV fold| &lt; {EV_TIE_BB}bb được tô sọc “≈ hoà EV”: hai hành động gần như bằng EV, tần suất hỗn hợp ở đó không có ý nghĩa thực tế; các ô khác hiển thị hành động thuần theo dấu của chênh lệch EV.</li>
           {sp.bountyEvent && <li>Bounty: chỉ tính khi có stack từng ghế (ai <Term id="cover">cover</Term> ai). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ — ước lượng; nhập bounty từng ghế trong Thiết lập giải để chính xác hơn.</li>}
           <li>Equity: all-in equity từ ma trận 169×169 (có card removal giữa hai người, hoà tính một nửa). Khi open shove: equity khi bị call, theo xác suất từng người phía sau call.</li>
@@ -164,9 +166,10 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
   // PKO on (B-61): the table's mean bounty vs the node's effective stack.
   const units = sp.games[0].game.bounty?.units;
   const ratio = units ? bountyRatio(settings, units, effectiveStack(stacks, node)) : null;
+  const icm = sp.games.some((g) => g.game.mode === 'icm');
   // B-20: a satellite where everyone left has a seat: ICM (and the chipEV ↔ ICM comparison) is meaningless.
   const seated = seatedNote(settings);
-  const compares: [StudyCompare, string][] = [['none', 'Một lời giải'], ['icm', 'So sánh chipEV ↔ ICM'], ...(sp.bountyEvent ? [['bounty', 'So sánh có ↔ không bounty'] as [StudyCompare, string]] : [])];
+  const compares: [StudyCompare, string][] = [['none', 'Một lời giải'], ['icm', 'So sánh chipEV ↔ ICM'], ['fgs', 'So sánh ICM ↔ FGS'], ...(sp.bountyEvent ? [['bounty', 'So sánh có ↔ không bounty'] as [StudyCompare, string]] : [])];
   return (
     <>
       <div className="row" role="radiogroup" aria-label="Tình huống">
@@ -212,11 +215,15 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
       )}
       <div className="row">
         <label>Mô hình EV{' '}
-          <select aria-label="Mô hình EV" value={c.mode} disabled={sp.compare === 'icm'} onChange={(e) => update({ mode: e.target.value as StudyChoice['mode'] })}>
+          <select aria-label="Mô hình EV" value={sp.compare === 'fgs' ? 'icm' : c.mode} disabled={sp.compare === 'icm' || sp.compare === 'fgs'} onChange={(e) => update({ mode: e.target.value as StudyChoice['mode'] })}>
             <option value="chipEV">chipEV (chip)</option>
             <option value="icm" disabled={!!seated} title={seated || undefined}>ICM ($EV theo bảng thưởng)</option>
           </select>
         </label>
+        {icm && <FgsSelect n={n} value={sp.compare === 'fgs' ? sp.games[1].game.fgs ?? 1 : c.fgs ?? 0} onChange={(fgs) => {
+          update({ fgs });
+          if (!fgs && sp.compare === 'fgs') store.set({ compare: 'none', choice: editChoice(settings, store.get().choice, { mode: 'icm' }) });
+        }} />}
         {sp.bountyEvent && (
           <label title={uniform ? PKO_SEATS_TITLE : undefined}>
             <input type="checkbox" checked={sp.compare === 'bounty' || c.pko} disabled={uniform || sp.compare === 'bounty'} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}
@@ -224,12 +231,13 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
         )}
         {ratio && <span className="muted small st-bounty">{bountyRatioText(ratio, 'stack hiệu dụng')}</span>}
       </div>
+      {sp.games.some((g) => g.game.fgs) && <p className="muted small">{fgsNote(n)}</p>}
       {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack hiệu dụng')}</p>}
       <div className="row" role="group" aria-label="So sánh">
         {compares.map(([x, l]) => (
           <button key={x} className={sp.compare === x ? 'active' : ''} aria-pressed={sp.compare === x} onClick={() => store.set({ compare: x })}
-            disabled={(x === 'bounty' && !sp.bountyCompare) || (x === 'icm' && !!seated)}
-            title={x === 'bounty' && !sp.bountyCompare ? BOUNTY_CMP_NOTE : x === 'icm' && seated ? seated : undefined}>{l}</button>
+            disabled={(x === 'bounty' && !sp.bountyCompare) || ((x === 'icm' || x === 'fgs') && !!seated)}
+            title={x === 'bounty' && !sp.bountyCompare ? BOUNTY_CMP_NOTE : (x === 'icm' || x === 'fgs') && seated ? seated : undefined}>{l}</button>
         ))}
       </div>
       {seated && <p className="warn small">{seated}</p>}
@@ -308,7 +316,6 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
       <p className="small muted">
         {main.converged ? 'Đã hội tụ' : 'CHƯA hội tụ (dừng ở giới hạn vòng lặp)'}: <Term id="exploitability">exploitability</Term> {main.exploitability.toFixed(4)} {main.mode === 'icm' ? <Term id="bb-equiv">bb tương đương</Term> : 'bb'}
         {' '}ở vị trí mở {main.labels[main.node.opener]}; {reports.map((r) => `${Math.round(r.ms)} ms${r.cached ? ' (cache)' : ''}`).join(' + ')}.
-        {reports.some((r) => r.icmApprox) && ' ICM: field đã đơn giản hoá (xấp xỉ).'}
       </p>
     </div>
   );

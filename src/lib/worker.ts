@@ -2,7 +2,7 @@
 import { calcEquity, Player } from './equity';
 import { solvePushFold, PushFoldResult } from './pushfold';
 import type { IcmRequest } from './icm';
-import type { MultiGame, MultiPushFoldResult, TieEquityMatrix } from './pushfoldMulti';
+import type { FutureTable, MultiGame, MultiPushFoldResult, TieEquityMatrix } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
 import type { PreflopGame } from './preflop';
 import { getMatrix, getTieMatrix } from './matrices';
@@ -11,7 +11,7 @@ import { cancellableQueue, Reply, safePost, yieldToEvents } from './serial';
 import { CachedSolve, cachedSolve, solveCache, Tier } from './solveCache';
 
 /**
- * `cores`: the page's navigator.hardwareConcurrency (compute.ts), the size of the ICM payoff pool (icmPool.ts; the page
+ * `cores`: the page's navigator.hardwareConcurrency (compute.ts), the size of the FGS pool (fgsPool.ts; the page
  * value, so a test can force it); `mem`: the page's navigator.deviceMemory (caps the pool on ≤ 4 GB devices).
  */
 export type WorkerRequest = { cores?: number; mem?: number } & (
@@ -78,16 +78,19 @@ interface SolveNeed {
   evs: boolean; target: number; maxIterations?: number; onProgress: (done: number, total: number) => void;
   /** Cache tier of the solve (solveCache.ts): main for Study / Push/Fold, probation for the drill. */
   tier: Tier;
-  /** The page's logical cores and device memory (ICM payoff pool size). */
+  /** The page's logical cores and device memory (FGS pool size). */
   cores?: number;
   mem?: number;
   /** Sub-game solve from this opener (drill requests, drillSolvePlan); default 0 = full solve. */
   fromSeat?: number;
   /** The user waits for this drill hand, or a Drill lại replay: a covering sub-game in the cache is served (cachedSolve). */
   urgent?: boolean;
-  /** Cancel point: throws CancelledError once the request is cancelled (between ICM lists, before and after CFR). */
+  /** Cancel point: throws CancelledError once the request is cancelled (between FGS games, before and after CFR). */
   check?: () => void;
 }
+
+/** Share of an FGS solve's progress bar for the next hands. */
+const FGS_SHARE = 0.95;
 
 /** The game's solve, from the cache when it covers the need (solveCache.ts cachedSolve), else a new solve, cached. */
 async function multiSolve(m: TieEquityMatrix, game: MultiGame, need: SolveNeed) {
@@ -95,13 +98,22 @@ async function multiSolve(m: TieEquityMatrix, game: MultiGame, need: SolveNeed) 
   const check = need.check ?? (() => {});
   const isCancelled = () => { try { check(); return false; } catch { return true; } };
   const out = await cachedSolve(multiSolved, gameKey(game), need, async (fromSeat) => {
-    // Big ICM games: the payoff table is built in this worker's own loop and the ICM helper pool (DRILL-1 B-22; same
-    // values, so the same solve), cancellable between lists. Its module is loaded only for ICM games.
-    const icm = game.mode === 'icm' ? await (await import('./icmPool')).icmTable(game, need.cores, fromSeat, isCancelled, need.mem) : null;
+    // ICM + FGS: the next hands are solved first, in this worker's own loop and the FGS pool (same values as inline),
+    // cancellable between games; they are almost all of the work. The pool's module is loaded only then.
+    let onProgress = need.onProgress;
+    let future: FutureTable | null = null;
+    if (game.mode === 'icm' && game.fgs) {
+      const total = game.stacks.length;
+      const report = (share: number) => need.onProgress(share * total, total);
+      onProgress = (d, t) => report(FGS_SHARE + ((1 - FGS_SHARE) * d) / t);
+      future = await (await import('./fgsPool')).fgsTable(m, game, {
+        cores: need.cores, mem: need.mem, fromSeat, isCancelled, onProgress: (x) => report(x * FGS_SHARE),
+      });
+    }
     // A cancel message is a task: it is seen only once the event loop ran (QA DRILL-2 T-2), here after the table.
     await yieldToEvents();
     check();
-    return solveMultiPushFold(m, game, { ...need, fromSeat, ...(icm ? { icm } : {}) });
+    return solveMultiPushFold(m, game, { ...need, fromSeat, onProgress, ...(future ? { future } : {}) });
   });
   // Stored even when the request was cancelled meanwhile (CFR cannot be interrupted): the solve is kept for the cache.
   // The yield lets a cancel that arrived during CFR be seen (T-2), so no node reports are built for it.
@@ -110,8 +122,8 @@ async function multiSolve(m: TieEquityMatrix, game: MultiGame, need: SolveNeed) 
   return out;
 }
 
-// Solve requests run one at a time, in order (QA DRILL-1 R-1: icmTable yields to the event loop, so a drill
-// pre-solve would otherwise interleave with the hand the user waits for); the ICM pool parallelises inside each solve.
+// Solve requests run one at a time, in order (QA DRILL-1 R-1: fgsTable yields to the event loop, so a drill
+// pre-solve would otherwise interleave with the hand the user waits for); the FGS pool parallelises inside each solve.
 // A `cancel` message is handled outside the queue, so it is seen while a solve waits on the pool (DRILL-2 Part A).
 const post = (r: Reply) => postMessage(r);
 const solves = cancellableQueue<WorkerRequest>(handle, post);

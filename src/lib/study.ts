@@ -10,7 +10,7 @@
 // icm.ts. Everything here is pure; the worker (worker.ts) runs `studyReport`, the UI (StudyTab.tsx) the rest.
 import { callProb, nodePositions, RARE_NODE, settingsHero, vsRange } from './chips';
 import { HAND_CLASSES, HandClass, rangePercent, rangeWeight } from './hands';
-import { bubbleFactorMatrix, icm, matrixStateBudget, poolBuyIns, riskPremiumFromBf } from './icm';
+import { bubbleFactorMatrix, icmFinalEquity, poolBuyIns, riskPremiumFromBf } from './icm';
 import {
   CHART_MAX_ITERATIONS, CHART_TARGET, drillSolvePlan, effectiveChoice, gameFromSettings, matrixTables, MultiGame, MultiPushFoldResult, PfChoice,
   PfMode, positionLabels, round3, SettingsGame, TieEquityMatrix,
@@ -42,8 +42,8 @@ export interface StudyChoice extends PfChoice {
   openerFromBb: number;
 }
 
-/** Side-by-side comparison: none, chipEV ↔ ICM, or with ↔ without the bounty (PKO / KO events). */
-export type StudyCompare = 'none' | 'icm' | 'bounty';
+/** Side-by-side comparison: none, chipEV ↔ ICM, ICM ↔ ICM + FGS, or with ↔ without the bounty (PKO / KO events). */
+export type StudyCompare = 'none' | 'icm' | 'fgs' | 'bounty';
 
 /**
  * The node for a table of n seats: positions counted from the BB, clamped to a valid node (open: UTG..SB; call: the
@@ -82,27 +82,28 @@ export interface StudyGames {
 }
 
 /** Short label of a game's EV model. */
-const modeLabel = (mode: PfMode, bounty: boolean) => `${mode === 'icm' ? 'ICM' : 'chipEV'}${bounty ? ' + bounty' : ''}`;
+const modeLabel = (g: MultiGame) => `${g.mode === 'icm' ? 'ICM' : 'chipEV'}${g.mode === 'icm' && g.fgs ? ` + FGS ${g.fgs} ván` : ''}${g.bounty ? ' + bounty' : ''}`;
 
 /**
  * The games of a study spot from the settings: the chosen game, or both sides of a comparison (chipEV ↔ ICM with the
- * chosen bounty setting; with ↔ without bounty in the chosen mode). Falls back to a single game when the bounty
+ * chosen bounty setting; ICM ↔ ICM + FGS, at least 1 hand; with ↔ without bounty in the chosen mode). Falls back to a single game when the bounty
  * comparison does not apply.
  */
 export function studyGames(s: TournamentSettings, choice: StudyChoice, compare: StudyCompare): StudyGames {
   const c = effectiveChoice(s, choice);
   const bountyEvent = hasBounty(s.eventType) && !!s.bounty;
   const bountyCompare = bountyCompareAvailable(s, choice);
-  const cmp = (compare === 'bounty' && !bountyCompare) || (compare === 'icm' && allSeated(s)) ? 'none' : compare;
-  const pf = (patch: Partial<PfChoice>): PfChoice => ({ mode: c.mode, stackSource: c.stackSource, uniformBb: c.uniformBb, pko: c.pko && bountyEvent, ...patch });
+  const cmp = (compare === 'bounty' && !bountyCompare) || ((compare === 'icm' || compare === 'fgs') && allSeated(s)) ? 'none' : compare;
+  const pf = (patch: Partial<PfChoice>): PfChoice => ({ mode: c.mode, stackSource: c.stackSource, uniformBb: c.uniformBb, pko: c.pko && bountyEvent, fgs: c.fgs, ...patch });
   let choices: PfChoice[];
   if (cmp === 'icm') choices = [pf({ mode: 'chipEV' }), pf({ mode: 'icm' })];
+  else if (cmp === 'fgs') choices = [pf({ mode: 'icm', fgs: 0 }), pf({ mode: 'icm', fgs: Math.max(1, c.fgs ?? 0) })];
   else if (cmp === 'bounty') choices = [pf({ pko: true }), pf({ pko: false })];
   else choices = [pf({})];
   const games = choices.map((x) => gameFromSettings(s, x));
   const first = games[0];
   const node = studyNode(first.game.stacks.length, choice, settingsHero(s, first));
-  const labels = games.map((g) => modeLabel(g.game.mode, !!g.game.bounty));
+  const labels = games.map((g) => modeLabel(g.game));
   const errors = [...new Set(games.flatMap((g) => g.errors))];
   errors.push(...studyNodeErrors(first.game.stacks.length, node));
   return { games, labels, node, choice: c, compare: cmp, bountyEvent, bountyCompare, errors };
@@ -231,7 +232,6 @@ export interface StudyReport {
   exploitability: number;
   converged: boolean;
   iterations: number;
-  icmApprox: boolean;
   /** ICM: bubble factors of the hero's possible confrontations (open: vs every responder; call: vs the opener). */
   bf: ConfrontationBf[];
 }
@@ -310,7 +310,7 @@ export { callProb, vsRange };
 function bfMatrix(g: MultiGame): number[][] | null {
   if (g.mode !== 'icm' || !g.payouts) return null;
   try {
-    return bubbleFactorMatrix(g.stacks, g.payouts, g.field, { stateBudget: matrixStateBudget(g.stacks.length) }).bf;
+    return bubbleFactorMatrix(g.stacks, g.payouts, g.field);
   } catch {
     return null; // invalid ICM input: NaN bubble factors
   }
@@ -357,11 +357,10 @@ export const HERO_CHIP_MIN = 1e-6;
 export function heroChipValue(g: MultiGame, hero: number): number {
   if (g.mode !== 'icm' || !g.payouts) return 1;
   const d = Math.min(1, g.stacks[hero] / 2);
-  const opts = { stateBudget: matrixStateBudget(g.stacks.length) };
   const at = (delta: number) => {
     const s = g.stacks.slice();
     s[hero] += delta;
-    return icm(s, g.payouts!, g.field, opts).equity;
+    return icmFinalEquity(s, g.payouts!, g.field);
   };
   try {
     const up = at(d);
@@ -453,7 +452,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     node, mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
     band, shown: freq.map((f, h) => bandFreq(band[h], f)), equity, pCalled, villain: villainRange ? k : null, villainRange, responders,
     chipValue, reach: res.fromSeat > 0 ? NaN : res.reach[k] * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
-    exploitability: expl, converged: expl <= res.target, iterations: res.iterations[k], icmApprox: res.icmApprox,
+    exploitability: expl, converged: expl <= res.target, iterations: res.iterations[k],
     // `bf: false` (tournament run, T-7 perf F-2): no bubble factors (the run never shows them; the matrix is most of the
     // report's cost on a big ICM table).
     bf: opts.bf === false ? [] : confrontationBfs(g, node, extras.bf === undefined ? (extras.bf = bfMatrix(g)) : extras.bf),

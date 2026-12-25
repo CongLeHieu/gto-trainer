@@ -1,17 +1,18 @@
 // DRILL-2 Parts C / D: the ICM helper pool's memory cap (R-5), the ICM base sent once per solve (F-6), the shared idle
 // timer and the second worker's idle release.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { icmPartEquity } from '../src/lib/icm';
-import { icmPoolSize } from '../src/lib/icmPool';
+import { fgsPoolSize } from '../src/lib/fgsPool';
+import { futureValue, matrixTables, MultiGame } from '../src/lib/pushfoldMulti';
+import { m } from './helpers';
 import { debouncedStore } from '../src/lib/debouncedStore';
 import { idleTimer } from '../src/lib/serial';
 
-describe('R-5: icmPoolSize(cores, mem)', () => {
+describe('R-5: fgsPoolSize(cores, mem)', () => {
   it('at most 1 helper with deviceMemory ≤ 4 GB; unchanged when unknown or larger', () => {
-    expect([2, 4, 6, 16].map((c) => icmPoolSize(c, 4))).toEqual([0, 1, 1, 1]);
-    expect([4, 6].map((c) => icmPoolSize(c, 2))).toEqual([1, 1]);
-    expect([4, 6, 16].map((c) => icmPoolSize(c, 8))).toEqual([2, 3, 3]);
-    expect([4, 6, 16].map((c) => icmPoolSize(c, undefined))).toEqual([2, 3, 3]);
+    expect([2, 4, 6, 16].map((c) => fgsPoolSize(c, 4))).toEqual([0, 1, 1, 1]);
+    expect([4, 6].map((c) => fgsPoolSize(c, 2))).toEqual([1, 1]);
+    expect([4, 6, 16].map((c) => fgsPoolSize(c, 8))).toEqual([2, 3, 3]);
+    expect([4, 6, 16].map((c) => fgsPoolSize(c, undefined))).toEqual([2, 3, 3]);
   });
 });
 
@@ -37,23 +38,22 @@ describe('idleTimer', () => {
   });
 });
 
-describe('F-6: the ICM helper keeps the solve\'s base', () => {
-  it('base once (setup), then lists only; a list of another solve without its base is an error', async () => {
-    const posted: { id: number; result?: { eqs: number[][] }; error?: string }[] = [];
+describe('F-6: the FGS helper keeps the solve\'s base', () => {
+  it('base once (setup), then games only; a game of another solve without its base is an error', async () => {
+    const posted: { id: number; result?: Float64Array | null; error?: string }[] = [];
     const g = globalThis as unknown as Record<string, unknown>;
     g.self = globalThis;
-    g.postMessage = (m: (typeof posted)[number]) => posted.push(m);
-    await import('../src/lib/icmWorker');
-    const send = (data: unknown) => (g.onmessage as (e: { data: unknown }) => void)({ data });
-    const base = { payouts: [0.5, 0.3, 0.2], field: { count: 3, stack: 10 }, budget: undefined };
-    const lists = [[0, 5, 10], [2, 4, 30]];
-    send({ id: 1, solve: 7, base, lists: [] }); // the solve's setup
-    send({ id: 2, solve: 7, lists: [lists[0]] });
-    send({ id: 3, solve: 7, lists: [lists[1]] });
-    send({ id: 4, solve: 8, lists: [lists[1]] });
-    expect(posted[0]).toEqual({ id: 1, result: { eqs: [], approx: false } });
-    expect([posted[1].result!.eqs[0], posted[2].result!.eqs[0]]).toEqual(icmPartEquity({ ...base, lists }).eqs);
-    expect(posted[3].error).toMatch(/ICM/);
+    g.postMessage = (r: (typeof posted)[number]) => posted.push(r);
+    await import('../src/lib/fgsWorker');
+    const send = (data: unknown) => (g.onmessage as (e: { data: unknown }) => Promise<void>)({ data });
+    const base = { payouts: [0.5, 0.3, 0.2], field: [{ count: 3, stack: 10 }] };
+    const game: MultiGame = { stacks: [4, 10, 7], ante: { type: 'bb', amount: 1 }, mode: 'icm', fgs: 0 };
+    await send({ id: 1, solve: 7, base }); // the solve's setup
+    await send({ id: 2, solve: 7, game });
+    await send({ id: 3, solve: 8, game });
+    expect(posted[0]).toEqual({ id: 1, result: null });
+    expect(posted[1].result).toEqual(futureValue(matrixTables(m), { ...game, ...base }));
+    expect(posted[2].error).toMatch(/FGS/);
     delete g.self;
     delete g.postMessage;
     delete g.onmessage;

@@ -10,8 +10,8 @@ import {
   generatePayouts, PAYOUT_CURVES, validateSettings, serializeSettings, deserializeSettings, withFieldSize, sitePreset,
   parsePayoutTable, withEventType, withStage, withTableSize,
 } from '../src/lib/tournament';
-import { icm, icmEquity, icmPartEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
-import { gameFromSettings, icmBudget, icmOutcomes, listScheduleMakespan, poolOrder, solveMultiPushFold } from '../src/lib/pushfoldMulti';
+import { icm, icmEquity, bubbleFactorMatrix, icmReport, realisticField } from '../src/lib/icm';
+import { gameFromSettings, solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import matrixData from '../src/lib/equity-matrix.json';
 import { buildNashChart, CHART_GRID } from '../src/lib/nashChart';
 import { studyGames, studyReport, STUDY_SOLVE } from '../src/lib/study';
@@ -154,31 +154,30 @@ if (!ONLY) {
   }
   const p20k = generatePayouts(100_000, PAYOUT_CURVES.top20);
   record({ id: 'icm.finalTable.N9.payouts20000', value: timeMs(() => icmEquity(stacks, p20k), 9, 2), unit: 'ms', better: 'lower', note: `${p20k.length} places, slice(0, 9)` });
-  record({ id: 'icm.exact.N16', value: timeMs(() => icmEquity(Array.from({ length: 16 }, (_, i) => 5 + i), ft), 5, 1), unit: 'ms', better: 'lower', note: '2^16 states' });
+  record({ id: 'icm.exact.N16', value: timeMs(() => icmEquity(Array.from({ length: 16 }, (_, i) => 5 + i), ft), 5, 1), unit: 'ms', better: 'lower', note: 'race integral' });
   const big = Array.from({ length: 1000 }, (_, i) => 1 + (i % 60));
   const mc = icm(big, ft);
   record({ id: 'icm.largeField.approx.N1000', value: timeMs(() => icm(big, ft), 5, 1), unit: 'ms', better: 'lower', note: `Monte Carlo ${mc.samples} samples, max std err ${(mc.stdErr * 100).toFixed(4)}% of pool` });
-  record({ id: 'icm.tableField.N9.left1000', value: timeMs(() => icm(stacks, ft, { count: 991, stack: 25 }), 5, 1), unit: 'ms', better: 'lower', note: 'exact, 2^9 x 150 states' });
+  record({ id: 'icm.tableField.N9.left1000', value: timeMs(() => icm(stacks, ft, { count: 991, stack: 25 }), 5, 1), unit: 'ms', better: 'lower', note: 'exact, 150 paid' });
   const p10k = generatePayouts(10_000, PAYOUT_CURVES.top15);
-  record({ id: 'icm.tableField.N9.left5000', value: timeMs(() => icm(stacks, p10k, { count: 4991, stack: 25 }), 5, 1), unit: 'ms', better: 'lower', note: `exact, 2^9 x ${p10k.length} states` });
+  record({ id: 'icm.tableField.N9.left5000', value: timeMs(() => icm(stacks, p10k, { count: 4991, stack: 25 }), 5, 1), unit: 'ms', better: 'lower', note: `exact, ${p10k.length} paid` });
   const p100k = generatePayouts(100_000, PAYOUT_CURVES.top15);
   const r100k = icm(stacks, p100k, { count: 49_991, stack: 25 });
   record({ id: 'icm.tableField.N9.left50000', value: timeMs(() => icm(stacks, p100k, { count: 49_991, stack: 25 }), 3, 1), unit: 'ms', better: 'lower', note: `${r100k.method}, ${p100k.length} paid` });
   record({ id: 'icm.bfMatrix.N9', value: timeMs(() => bubbleFactorMatrix(stacks, ft.slice(0, 9)), 9, 2), unit: 'ms', better: 'lower', note: 'final table, 73 evaluations' });
-  // Worst cases the ICM tab sends to the worker (equity + matrix): 1000-field bubble (exact) and 10k-field bubble (merged matrix).
+  // Worst cases the ICM tab sends to the worker (equity + matrix): 1000-field bubble and 10k-field bubble.
   record({ id: 'icm.report.N9.bubble151', value: timeMs(() => icmReport({ stacks, payouts: ft, others: { count: 142, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '1000 entries, 150 paid' });
   record({ id: 'icm.report.N9.bubble1501', value: timeMs(() => icmReport({ stacks, payouts: p10k, others: { count: 1492, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '10k entries, 1500 paid' });
-  // Former UI worst case (B-2 scale review F-1): 10 seats, 256 paid, 91 exact evaluations (~0.8-1 s). Since the B-2 fix
-  // the matrix has a work budget (1 + t(t-1)) x states x t <= 6e7, so it is merged keeping 8 seats explicit.
+  // Former UI worst case (B-2 scale review F-1): 10 seats, 256 paid.
   const p256 = generatePayouts(2000, PAYOUT_CURVES.top15).slice(0, 256);
   const s10 = Array.from({ length: 10 }, (_, i) => 10 + 7 * i);
-  record({ id: 'icm.report.N10.matrixBoundary256', value: timeMs(() => icmReport({ stacks: s10, payouts: p256, others: { count: 255, stack: 40 } }), 3, 1), unit: 'ms', better: 'lower', note: '10 seats, 266 left, 256 paid: matrix under the work budget' });
+  record({ id: 'icm.report.N10.matrixBoundary256', value: timeMs(() => icmReport({ stacks: s10, payouts: p256, others: { count: 255, stack: 40 } }), 3, 1), unit: 'ms', better: 'lower', note: '10 seats, 266 left, 256 paid: 91 table evaluations' });
   // ICM tab default since B-2 fix: "phân bố thực tế" field (3 stack groups), uneven table.
   const t8 = [8, 45, 22, 14, 60, 30, 11, 26];
   const p101 = generatePayouts(1000, PAYOUT_CURVES.top10).slice(0, 101);
   record({ id: 'icm.report.N8.realistic.bubble101', value: timeMs(() => icmReport({ stacks: t8, payouts: p101, others: realisticField(93, 30) }), 3, 1), unit: 'ms', better: 'lower', note: '1000 entries top10, 101 left, 3 field groups' });
   const p1501 = p10k.slice(0, 1501);
-  record({ id: 'icm.report.N8.realistic.bubble1501', value: timeMs(() => icmReport({ stacks: t8, payouts: p1501, others: realisticField(1493, 30) }), 3, 1), unit: 'ms', better: 'lower', note: '10k entries, 1501 left, 3 field groups (over budget: merged to 1 group, labelled)' });
+  record({ id: 'icm.report.N8.realistic.bubble1501', value: timeMs(() => icmReport({ stacks: t8, payouts: p1501, others: realisticField(1493, 30) }), 3, 1), unit: 'ms', better: 'lower', note: '10k entries, 1501 left, 3 field groups' });
   record({ id: 'icm.report.N9.left50000', value: timeMs(() => icmReport({ stacks, payouts: p100k, others: { count: 49_991, stack: 25 } }), 3, 1), unit: 'ms', better: 'lower', note: '100k entries, 15000 paid' });
 }
 
@@ -304,23 +303,6 @@ if (!ONLY) {
   }
   ts.sort((a, b) => a - b);
   record({ id: 'drill.spot.9max.icm.pko.bubble.p90', value: ts[Math.floor(0.9 * ts.length)], unit: 'ms', better: 'lower', note: `slowest of 8 seeds ≈ p90 (min ${ts[0].toFixed(0)}, median ${ts[4].toFixed(0)} ms)` });
-  // DRILL-1 B-22: the ICM payoff table of the same 8 seeds (full solves: every opener) as the worker's pool computes it
-  // with 2 helpers: 3 threads pulling the lists in poolOrder from one queue. Each list is timed serially; the makespan
-  // of that list schedule over 3 workers is the payoff phase with the pool (messaging not included), worst seed.
-  let worstPart = 0, worstWhole = 0;
-  for (let s = 100; s < 108; s++) {
-    const g = generateSpot(base, bubble9, rng(s)).game;
-    const req = { payouts: g.payouts!, field: g.field, budget: icmBudget(g) };
-    const times = poolOrder(g, icmOutcomes(g)).map((f) => {
-      const t0 = performance.now();
-      icmPartEquity({ ...req, lists: [f] });
-      return performance.now() - t0;
-    });
-    worstWhole = Math.max(worstWhole, times.reduce((a, b) => a + b, 0));
-    worstPart = Math.max(worstPart, listScheduleMakespan(times, 3));
-  }
-  // DRILL-2 F-2: renamed from drill.payoffs.split3.max (a model of the pull schedule, not a measurement of threads).
-  record({ id: 'drill.payoffs.pull3.model.max', value: worstPart, unit: 'ms', better: 'lower', note: `pool schedule over 3 threads (makespan model of serial list times), worst of the 8 p90 seeds (serial worst ${worstWhole.toFixed(0)} ms)` });
   // DRILL-1 B-59: a Cấp 1 realistic-table spot (mid, BTN / SB 8–13bb, field stacks): levelSpotConfig + fieldSpot.
   let fieldSeed = 1;
   const gg = sitePreset('gg');
@@ -428,7 +410,7 @@ if (!ONLY || ONLY === 'preflop') {
 // --- B-44b preflop ICM request (docs/PREFLOP.md §9.5; perf B-44b): preflopService.getIcm end to end as the worker
 // answers it on a cold service (grid files read from public/, decoded; later openers' chipEV profiles; ICM payoff
 // table; fold-value chain; ICM CFR+ solve). The cost is the distinct ICM evaluations (~30 per table at 9-max, 25-100 ms
-// each with 150 paid places and the merged field) plus the solve. Freezeout settings (PKO is off for uniform stacks).
+// each with 150 paid places) plus the solve. Freezeout settings (PKO is off for uniform stacks).
 // preflop.icm.*.nextOpener = the next opener at the same table on the same service (ICM table cached: solve only).
 // BENCH_ONLY=preflopIcm runs only these.
 if (!ONLY || ONLY === 'preflop' || ONLY === 'preflopIcm') {
@@ -465,7 +447,7 @@ if (!ONLY || ONLY === 'preflop' || ONLY === 'preflopIcm') {
       best = Math.min(best, performance.now() - t0);
       peak = Math.max(peak, p - m0);
     }
-    record({ id, value: best, unit: 'ms', better: 'lower', note: `getIcm cold: ${s.playersLeft} left, ${r.game.payouts!.length} paid, ${res!.iterations} ICM iterations${res!.icm!.approx ? ', merged' : ''}` });
+    record({ id, value: best, unit: 'ms', better: 'lower', note: `getIcm cold: ${s.playersLeft} left, ${r.game.payouts!.length} paid, ${res!.iterations} ICM iterations` });
     if (next) {
       const t1 = performance.now();
       await svc.getIcm(g, k + 1, r.game);
@@ -475,73 +457,12 @@ if (!ONLY || ONLY === 'preflop' || ONLY === 'preflopIcm') {
   }
 }
 
-// DRILL-2 F-2: the pull schedule on REAL threads (node worker_threads, like qa/scripts/drill1-perf-pool.mts): the same 8
-// seeds, the payoff table built by this thread's own loop plus 2 helper threads (a 4-core device: icmPoolSize 2), each
-// helper with 2 lists in flight, the ICM base sent once per helper (F-6). Wall time incl. messaging, worst seed. Plus the
-// payoff table of a typical drill sub-game (informational): 8-max bubble, 1,000 runners, field stacks, BTN-designated
-// (sub-game from the BTN, fromSeat n − 3), serial.
-{
-  const { build } = await import('vite');
-  const { Worker } = await import('node:worker_threads');
-  const results = new URL('./results/', import.meta.url).pathname;
-  await build({
-    configFile: false, publicDir: false, logLevel: 'error',
-    build: { ssr: new URL('./icm-thread.ts', import.meta.url).pathname, outDir: results, emptyOutDir: false, rolldownOptions: { output: { entryFileNames: 'icm-thread.mjs' } } },
-  });
-  const out = `${results}icm-thread.mjs`;
-  const helper = () => {
-    const w = new Worker(out);
-    let id = 0;
-    const pend = new Map<number, (v: unknown) => void>();
-    w.on('message', (msg: { id: number; r: unknown }) => { pend.get(msg.id)!(msg.r); pend.delete(msg.id); });
-    return { w, call: (m: object) => new Promise((res) => { pend.set(id, res); w.postMessage({ ...m, id: id++ }); }) };
-  };
-  const hs = [helper(), helper()];
-  const base1k = withFieldSize(sitePreset('gg'), 1000);
-  const bubble9 = { ...defaultDrillConfig(base1k), stage: 'bubble' as const, model: 'icm' as const, tableSize: 9, pko: true, stacks: 'random' as const, minBb: 5, maxBb: 15, nodes: ['open', 'call'] as ('open' | 'call')[] };
-  let worst = 0;
-  const all: number[] = [];
-  for (let s = 100; s < 108; s++) {
-    const g = generateSpot(base1k, bubble9, rng(s)).game;
-    const lists = poolOrder(g, icmOutcomes(g));
-    const base = { payouts: g.payouts!, field: g.field, budget: icmBudget(g) };
-    const t0 = performance.now();
-    let next = 0;
-    const sent = new Set<number>();
-    const helperLoop = async (h: (typeof hs)[number], k: number) => {
-      while (next < lists.length) {
-        const first = !sent.has(k);
-        sent.add(k);
-        await h.call({ lists: [lists[next++]], ...(first ? { base } : {}) });
-      }
-    };
-    const own = async () => {
-      while (next < lists.length) {
-        await new Promise((r) => setImmediate(r));
-        if (next >= lists.length) break;
-        icmPartEquity({ ...base, lists: [lists[next++]] });
-      }
-    };
-    await Promise.all([...hs.flatMap((h, k) => [helperLoop(h, k), helperLoop(h, k)]), own()]);
-    const dt = performance.now() - t0;
-    all.push(dt);
-    worst = Math.max(worst, dt);
-  }
-  hs.forEach((h) => h.w.terminate());
-  record({ id: 'drill.payoffs.pull3.threads.max', value: worst, unit: 'ms', better: 'lower', note: `real pull schedule, own loop + 2 worker_threads, worst of the 8 p90 seeds (all: ${all.map((x) => x.toFixed(0)).join(' / ')} ms)` });
-
-  const gg8 = sitePreset('gg');
-  const c8: DrillConfig = { ...defaultDrillConfig(gg8), stage: 'bubble', model: 'icm', minBb: 5, maxBb: 20 };
-  const sub: number[] = [];
-  for (let s = 1; s <= 5; s++) {
-    const g = fieldSpot(gg8, c8, drillStageSettings(gg8, c8), rng(s)).game;
-    const lists = icmOutcomes(g, g.stacks.length - 3);
-    const base = { payouts: g.payouts!, field: g.field, budget: icmBudget(g) };
-    const t0 = performance.now();
-    icmPartEquity({ ...base, lists });
-    sub.push(performance.now() - t0);
-  }
-  record({ id: 'drill.payoffs.subgame.typical', value: median(sub), unit: 'ms', better: 'lower', note: `payoff table of a BTN sub-game (fromSeat n − 3), 8-max bubble, 1,000 runners, field stacks, serial; median of 5 seeds (${sub.map((x) => x.toFixed(0)).join(' / ')} ms); informational` });
+// B-68: FGS (ICM + the next hand) on one thread, field stacks near the bubble. The app splits the 9-max table over helpers.
+for (const [n, hands] of [[3, 1], [3, 2], [3, 3], [4, 1], [4, 2], [6, 1], [9, 1]] as const) {
+  const payouts = generatePayouts(1000, PAYOUT_CURVES.top15);
+  const stacks = [12, 8, 15, 6, 10, 20, 5, 9, 14].slice(0, n);
+  const g = { stacks, ante: { type: 'bb' as const, amount: 1 }, mode: 'icm' as const, payouts, field: { count: 160 - n, stack: 12 }, fgs: hands };
+  record({ id: `fgs.N${n}.hands${hands}`, value: timeMs(() => solveMultiPushFold(m, g, STUDY_SOLVE), 1, 0), unit: 'ms', better: 'lower', note: 'serial solve, 160 left / 150 paid' });
 }
 
 flush(OUT);

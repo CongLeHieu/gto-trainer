@@ -1,4 +1,4 @@
-// QA DRILL-2 fixer: regression tests for R-1 (sticky cancel in icmTable), R-2 (a queued request's cancel is answered at
+// QA DRILL-2 fixer: regression tests for R-1 (sticky cancel in fgsTable), R-2 (a queued request's cancel is answered at
 // once, so the grace timer never kills a worker busy with another request), R-3 (an unpostable result becomes an error
 // reply) and F-1 (an urgent request is served from a covering sub-game entry). T-1 / T-2: tests/drill2-tester.test.ts.
 import { readFileSync } from 'node:fs';
@@ -11,11 +11,10 @@ import { cachedSolve, solveCache, Tier } from '../src/lib/solveCache';
 import { sitePreset } from '../src/lib/tournament';
 import { CANCEL_GRACE_MS, createWorkerClient } from '../src/lib/workerClient';
 
-describe('R-1: icmTable stops every loop after a cancel seen once', () => {
-  it('isCancelled true for one check only (then false again): no list posted after the rejection, no helper terminated', async () => {
-    const big = sitePreset('gg');
-    const c = { ...defaultDrillConfig(big), stage: 'bubble' as const, model: 'icm' as const, minBb: 5, maxBb: 20 };
-    const g = fieldSpot(big, c, drillStageSettings(big, c), rng(2)).game;
+describe('R-1: fgsTable stops every loop after a cancel seen once', () => {
+  it('isCancelled true for one check only (then false again): no game posted after the rejection, no helper terminated', async () => {
+    const { m } = await import('./helpers');
+    const g = { stacks: [3, 8, 14, 6, 20, 9], ante: { type: 'bb' as const, amount: 1 }, mode: 'icm' as const, payouts: [0.4, 0.25, 0.15, 0.1, 0.06, 0.04], field: [], fgs: 1 };
     const posts: { solve: number; t: number }[] = [];
     let terminated = 0;
     class FakeHelper {
@@ -24,12 +23,12 @@ describe('R-1: icmTable stops every loop after a cancel seen once', () => {
       onmessageerror: (() => void) | null = null;
       setup = -1;
       dead = false;
-      postMessage(m: { id: number; solve: number; base?: unknown; lists: number[][] }) {
-        if (m.base) this.setup = m.solve;
-        if (m.lists.length) posts.push({ solve: m.solve, t: performance.now() });
-        const reply = m.lists.length && this.setup !== m.solve
-          ? { id: m.id, error: 'ICM helper: thiếu dữ liệu ICM của lời giải' }
-          : { id: m.id, result: { eqs: m.lists.map(() => []), approx: false } };
+      postMessage(msg: { id: number; solve: number; base?: unknown; game?: unknown }) {
+        if (msg.base) this.setup = msg.solve;
+        if (msg.game) posts.push({ solve: msg.solve, t: performance.now() });
+        const reply = msg.game && this.setup !== msg.solve
+          ? { id: msg.id, error: 'FGS helper: thiếu dữ liệu của lời giải' }
+          : { id: msg.id, result: msg.game ? new Float64Array(6) : null };
         setTimeout(() => { if (!this.dead) this.onmessage?.({ data: reply } as MessageEvent); }, 3);
       }
       terminate() { this.dead = true; terminated++; }
@@ -39,14 +38,14 @@ describe('R-1: icmTable stops every loop after a cancel seen once', () => {
     G.Worker = FakeHelper;
     try {
       vi.resetModules();
-      const { icmTable } = await import('../src/lib/icmPool');
+      const { fgsTable } = await import('../src/lib/fgsPool');
       let checks = 0;
-      const a = icmTable(g, 8, 0, () => ++checks === 12); // seen by one loop only, never again
+      const a = fgsTable(m, g, { cores: 8, isCancelled: () => ++checks === 12 }); // seen by one loop only, never again
       await expect(a).rejects.toMatchObject({ name: 'CancelledError' });
       const tCancel = performance.now();
       await new Promise((r) => setTimeout(r, 40)); // the other loops' replies arrive meanwhile
       expect(posts.filter((p) => p.t > tCancel).length).toBe(0);
-      expect(await icmTable(g, 8, 0, () => false)).not.toBeNull();
+      expect(await fgsTable(m, g, { cores: 8 })).not.toBeNull();
       expect(terminated).toBe(0);
     } finally {
       G.Worker = prev;

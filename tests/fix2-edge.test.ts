@@ -1,5 +1,5 @@
 // FIX-2 tester: edge cases beyond tests/fix2.test.ts (B-17 pctShare, B-20/23 allSeated, B-21 titleStack,
-// B-69 hero label, B-64 fieldRows, B-65 RNG rule / worst list).
+// B-69 hero label, B-64 field groups, B-65 RNG rule / worst list).
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import {
@@ -10,7 +10,7 @@ import { sessionReport } from '../src/lib/drillReport';
 import { generateDrillSpot } from '../src/lib/drillSatellite';
 import { pctShare } from '../src/lib/format';
 import { HAND_CLASSES } from '../src/lib/hands';
-import { fieldRows, icmReport, realisticField } from '../src/lib/icm';
+import { icmReport, realisticField } from '../src/lib/icm';
 import { settingsHeroLabel, studyGames, StudyChoice, titleStack } from '../src/lib/study';
 import { allSeated, allSeatedMsg, paidCount, sitePreset, TABLE_SIZES, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
 
@@ -115,43 +115,21 @@ describe('B-69 edge: heads-up hero labels', () => {
   });
 });
 
-describe('B-64 edge: fieldRows', () => {
-  it('three groups merged into one: chip-weighted mean, summed count, members ascending', () => {
-    const groups = [{ count: 2, stack: 10 }, { count: 3, stack: 20 }, { count: 5, stack: 40 }];
-    const rows = fieldRows(groups, { groupEach: [0.1, 0.1, 0.1], groupMerge: [0, 0, 0], groupChipShare: [0.01, 0.02, 0.04] });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].members).toEqual([0, 1, 2]);
-    expect(rows[0].count).toBe(10);
-    expect(rows[0].avgStack).toBeCloseTo((20 + 60 + 200) / 10, 12);
-    expect(rows[0].chipShare).toBeCloseTo((0.02 + 0.06 + 0.2) / 10, 12);
-    expect(rows[0].merged).toBe(true);
-  });
-  it('empty groups and groupMerge = -1 are handled (empty skipped, -1 = own row)', () => {
-    const groups = [{ count: 0, stack: 10 }, { count: 4, stack: 15 }, { count: 6, stack: 25 }];
-    const rows = fieldRows(groups, { groupEach: [0, 0.2, 0.3], groupMerge: [-1, 1, 2] });
-    expect(rows.map((r) => [r.members, r.merged])).toEqual([[[1], false], [[2], false]]);
-  });
-  it('non-adjacent merge keeps the first member\'s position and each', () => {
-    const groups = [{ count: 1, stack: 5 }, { count: 1, stack: 50 }, { count: 1, stack: 6 }];
-    const rows = fieldRows(groups, { groupEach: [0.05, 0.4, 0.05], groupMerge: [0, 1, 0] });
-    expect(rows.map((r) => r.members)).toEqual([[0, 2], [1]]);
-    expect(rows[0].avgStack).toBeCloseTo(5.5, 12);
-  });
-  it('monotonic display + pool conservation on several merged fixtures (field sizes / stages)', () => {
+describe('B-64 edge: field groups', () => {
+  it('monotonic display + pool conservation on several fixtures (field sizes / stages)', () => {
     for (const fieldSize of [500, 1000, 3000]) {
       for (const stage of ['mid', 'nearBubble', 'bubble'] as const) {
         const s = withStage(withFieldSize(sitePreset('gg'), fieldSize), stage);
         const stacks = Array.from({ length: 8 }, (_, i) => s.avgStackBb * (0.4 + 0.2 * i));
         const others = realisticField(s.playersLeft - 8, s.avgStackBb);
         const rep = icmReport({ stacks, payouts: s.payouts, others });
-        const rows = fieldRows(others, rep);
+        const rows = others.map((g, i) => ({ count: g.count, avgStack: g.stack, each: rep.groupEach[i] }));
         const tag = `${fieldSize} ${stage} ${rep.method}`;
         const disp = [...stacks.map((x, i) => ({ x, ev: rep.equity[i] })), ...rows.map((r) => ({ x: r.avgStack, ev: r.each }))].sort((a, b) => a.x - b.x);
         for (let i = 1; i < disp.length; i++) expect(disp[i].ev, `${tag} ${JSON.stringify(disp)}`).toBeGreaterThanOrEqual(disp[i - 1].ev - 1e-12);
         const paid = s.payouts.slice(0, s.playersLeft).reduce((a, b) => a + b, 0);
         const total = rep.equity.reduce((a, b) => a + b, 0) + rows.reduce((a, r) => a + r.count * r.each, 0);
         expect(Math.abs(total - paid), tag).toBeLessThan(1e-9);
-        expect(rows.reduce((a, r) => a + r.count, 0), tag).toBe(others.reduce((a, g) => a + g.count, 0));
       }
     }
   });

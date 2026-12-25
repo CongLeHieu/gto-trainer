@@ -31,12 +31,11 @@ export type PreflopSolution = PreflopOpenerResult & {
 };
 
 /**
- * ICM details of an answer: the chipEV answer it is compared with, the prize pool share of a bb, `approx`: some ICM
- * evaluation of this table merged players into the field (the evaluations are shared by the table's openers, so the
- * flag is per table, not per request), `chain`: how the later openers play — 'icm' (full backward chain) or 'chipEV'
+ * ICM details of an answer: the chipEV answer it is compared with, the prize pool share of a bb, `chain`:
+ * how the later openers play — 'icm' (full backward chain) or 'chipEV'
  * (their chipEV strategies: the opener's fold value is slightly high, his ICM range slightly too tight).
  */
-export interface PreflopIcmInfo { chipEv: PreflopSolution; chipValue: number; approx: boolean; chain: 'icm' | 'chipEV' }
+export interface PreflopIcmInfo { chipEv: PreflopSolution; chipValue: number; chain: 'icm' | 'chipEV' }
 
 /**
  * An ICM request whose later openers' chipEV answers would have to be solved on demand (the grid did not load): failed
@@ -238,7 +237,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     const res = solvePreflopOpener(m, game, k, { onProgress, payoff, foldValue });
     const entry: Entry = {
       res, ms: performance.now() - t0, equities: preflopEquities(m, res), source: 'solve',
-      icm: { chipValue: payoff.chipValue, approx: payoff.approx(), chain },
+      icm: { chipValue: payoff.chipValue, chain },
     };
     solved.set(key, entry);
     return serve(entry, false);
