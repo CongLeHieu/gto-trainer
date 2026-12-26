@@ -106,6 +106,8 @@ export interface PreflopOpenerResult {
 /** Exploitability target (bb per reach of k) and iteration cap of an opener sub-game (PREFLOP.md §3.1). */
 export const PREFLOP_TARGET = 0.002;
 export const PREFLOP_MAX_ITERATIONS = 2000;
+/** The target of a solve somebody waits for with six seats or more still to act: half the time, and still far below what the grades tell apart (0.1bb). */
+export const PREFLOP_WAITING_TARGET = 0.005;
 export const PREFLOP_TABLE_SIZES = [2, 6, 7, 8, 9];
 export const PREFLOP_MIN_STACK = 10;
 /** Without raises (`allowRaise` false: fold or all-in) the tree is sound down to the blinds. */
@@ -544,7 +546,7 @@ export function solvePreflopOpener(
 ): PreflopOpenerResult {
   const { tree, foldK, evaluate, publishBestResponses, purify, result, opener, others } = subgame(m, g, k, opts);
   const target = opts.target ?? PREFLOP_TARGET, cap = opts.maxIterations ?? PREFLOP_MAX_ITERATIONS;
-  const power = opts.averaging ?? 2, atLeast = opts.target === undefined ? Math.min(MIN_ITERATIONS, cap) : 0;
+  const power = opts.averaging ?? 2, atLeast = opts.target === undefined || opts.target === PREFLOP_WAITING_TARGET ? Math.min(MIN_ITERATIONS, cap) : 0;
   let expl = Infinity, t = 1;
   tree.forward('cur', opener);
   for (; t <= cap; t++) {

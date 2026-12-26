@@ -7,7 +7,7 @@
 // Pure apart from the injected fetch, so tests run it in Node with a mocked fetch reading public/preflop/.
 import type { TieEquityMatrix } from './chips';
 import { lazy, lru } from './lru';
-import { mapCallNodes, preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, resultProfile, solvePreflopOpener } from './preflop';
+import { mapCallNodes, preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, PREFLOP_WAITING_TARGET, resultProfile, solvePreflopOpener } from './preflop';
 import { canonicalPreflop, decodeOpener, evaluateDecoded, fnv1a64, PF_GRID, preflopGridFileName, preflopGridRef, remapOpenerResult } from './preflopGrid';
 import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from './preflopGridId';
 import { openerRanges, PF_SEAT_KINDS, preflopEquities, PreflopEquities } from './preflopStudy';
@@ -108,6 +108,9 @@ export const prefetchOrder = (stackBb: number): number[] => {
   return PF_GRID.stacks.filter((s) => s !== stackBb).sort((a, b) => dist(a) - dist(b) || a - b);
 };
 
+/** Early seats have the big trees (10–30 s to PREFLOP_TARGET). */
+const waitingTarget = (g: PreflopGame, k: number) => (g.n - k > 6 ? PREFLOP_WAITING_TARGET : undefined);
+
 export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_GRID_FINGERPRINT, warn }: PreflopServiceOptions) {
   /** Sub-games by canonical preflopKey, least recently used first (up to 3 MB each). */
   const solved = lru<string, Entry>(16);
@@ -196,7 +199,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
       note = r;
     }
     const t0 = performance.now();
-    const res = solvePreflopOpener(m, c.game, c.k, { onProgress });
+    const res = solvePreflopOpener(m, c.game, c.k, { onProgress, target: waitingTarget(c.game, c.k) });
     const entry: Entry = { res, ms: performance.now() - t0, equities: preflopEquities(m, res), source: 'solve', ...(note ? { gridNote: note } : {}) };
     solved.set(key, entry);
     return serve(entry, false);
@@ -239,7 +242,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
       later[j] = resultProfile(full ? await getIcm(game, j, icm) : await get(game, j, undefined, true));
     }
     const foldValue = mod.preflopFoldValue(m, game, k, (j) => later[j], payoff, memo);
-    const res = solvePreflopOpener(m, game, k, { onProgress, payoff, foldValue });
+    const res = solvePreflopOpener(m, game, k, { onProgress, payoff, foldValue, target: waitingTarget(game, k) });
     const entry: Entry = {
       res, ms: performance.now() - t0, equities: preflopEquities(m, res), source: 'solve',
       icm: { chipValue: payoff.chipValue, chain },
