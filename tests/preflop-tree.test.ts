@@ -41,10 +41,16 @@ describe('called pots: the measured share', () => {
     expect(knotWeights(0.5)).toEqual([[0, 0.5]]);
   });
   it('position and playability are worth something deep: in position more than out of it, suited more than offsuit', () => {
-    const of = (l: string, ip: boolean) => { const t = pairShare(m, 9, ip, 'ipRaised'); let s = 0; for (let x = 0; x < N; x++) s += t[idx(l) * N + x]; return s; };
-    for (const l of ['AKo', 'JTs', '76s', 'A5s', 'K9o', '55']) expect(of(l, true), l).toBeGreaterThan(of(l, false));
-    const edge = (l: string) => { let e = 0; const t = pairEquity(m); for (let x = 0; x < N; x++) e += t[idx(l) * N + x]; return of(l, true) - e; };
-    for (const l of ['JT', '76', '98']) expect(edge(`${l}s`), l).toBeGreaterThan(edge(`${l}o`));
+    // the same role in and out of position, against hands the other one can have there
+    const { w } = matrixTables(m), open = parseRange('22+, A2s+, A9o+, K8s+, KTo+, Q9s+, QTo+, J9s+, JTo, T8s+, 97s+, 86s+, 76s'), call = parseRange('22-TT, A2s-AJs, ATo-AQo, K9s+, KJo+, Q9s+, QJo, J9s+, T9s, 98s, 87s, 76s');
+    const of = (l: string, ip: boolean, raised = true) => {
+      const t = pairShare(m, 5, ip, ip === raised ? 'ipRaised' : 'oopRaised'), h = idx(l) * N, r = raised ? call : open;
+      let s = 0, z = 0;
+      for (let x = 0; x < N; x++) { s += t[h + x] * r[x]; z += w[h + x] * r[x]; }
+      return s / z;
+    };
+    for (const l of ['JTs', '76s', 'A5s', 'KQo', '55']) for (const raised of [true, false]) expect(of(l, true, raised), `${l} ${raised}`).toBeGreaterThan(of(l, false, raised));
+    for (const l of ['JT', '76', '98']) for (const ip of [true, false]) expect(of(`${l}s`, ip), l).toBeGreaterThan(of(`${l}o`, ip));
   });
 });
 

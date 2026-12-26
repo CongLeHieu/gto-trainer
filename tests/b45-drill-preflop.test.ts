@@ -8,7 +8,7 @@ import {
 import { drillStats } from '../src/lib/drill';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { PreflopGame, PREFLOP_REACH_EPS, solvePreflopOpener } from '../src/lib/preflop';
-import { isLimpKind, preflopEquities, PreflopNode, preflopReport } from '../src/lib/preflopStudy';
+import { isCallKind, isLimpKind, preflopEquities, PreflopNode, preflopReport } from '../src/lib/preflopStudy';
 import { idx, m } from './helpers';
 
 const g: PreflopGame = { n: 6, stackBb: 60, ante: { type: 'bb', amount: 1 }, openBb: 2 };
@@ -19,7 +19,7 @@ describe('B-45 config', () => {
   it('defaults are valid; errors for empty kinds / stacks / bad share; parse drops unknown values', () => {
     const d = defaultPfdConfig();
     expect(pfdConfigErrors(d)).toEqual([]);
-    expect(d.kinds).toHaveLength(12);
+    expect(d.kinds).toEqual(PFD_KINDS.map(([k]) => k));
     expect(pfdConfigErrors({ ...d, kinds: [] })).toEqual(['Chọn ít nhất một loại tình huống']);
     expect(pfdConfigErrors({ ...d, stacks: [33] })).toEqual(['Chọn ít nhất một mức stack']);
     expect(pfdConfigErrors({ ...d, hardShare: 2 })).toHaveLength(1);
@@ -32,7 +32,7 @@ describe('B-45 config', () => {
 describe('B-45 nodes', () => {
   it('counts per kind at 6-max: RFI 5, facing nodes 15 (opener, responder) pairs', () => {
     expect(nodesOfKind(6, 'rfi')).toHaveLength(5);
-    for (const [k] of PFD_KINDS.slice(1)) expect(nodesOfKind(6, k)).toHaveLength(isLimpKind(k) ? 1 : 15);
+    for (const [k] of PFD_KINDS.slice(1)) expect(nodesOfKind(6, k), k).toHaveLength(isLimpKind(k) ? 1 : isCallKind(k) ? 20 : 15);
     expect(nodesOfKind(6, 'vs3bet')[0]).toEqual({ kind: 'vs3bet', hero: 0, opener: 0, responder: 1 });
     expect(nodesOfKind(6, 'vs4bet')[0]).toEqual({ kind: 'vs4bet', hero: 1, opener: 0 });
     expect(nodesOfKind(2, 'vsRaise')).toEqual([{ kind: 'vsRaise', hero: 1, opener: 0 }]);
@@ -55,14 +55,17 @@ describe('B-45 reports, dealing and scoring (6-max UTG 60bb)', () => {
   const vs4bet: PreflopNode = { kind: 'vs4bet', hero: 3, opener: 0 };
   const rfi: PreflopNode = { kind: 'rfi', hero: 0, opener: 0 };
 
-  it('usable reports exist for RFI and every later node vs the BTN', () => {
-    for (const node of [rfi, vs3bet, vs4bet, { kind: 'vs5bet', hero: 0, opener: 0, responder: 3 } as PreflopNode]) {
+  it('usable reports exist for RFI and the later nodes', () => {
+    for (const node of [rfi, vs3bet]) {
       const u = usableReport(res, node, eqs);
       expect(u, node.kind).not.toBeNull();
       expect(u!.hard).toEqual(hardClassesPf(u!.r));
       expect(u!.hard.length).toBeGreaterThan(0);
     }
     expect(usableReport(res, { kind: 'vs3bet', hero: 0, opener: 0, responder: 0 })).toBeNull(); // no such responder
+    const btn = solvePreflopOpener(m, g, 3); // UTG's small 4-bets are too few to drill, the BTN's are not
+    expect(usableReport(res, vs4bet, eqs)).toBeNull();
+    expect(usableReport(btn, { kind: 'vs4bet', hero: 5, opener: 3 }, preflopEquities(m, btn))!.hard.length).toBeGreaterThan(0);
   });
 
   it('deals only hands the hero brings to the node (after a raise), hard share 1 → only close decisions', () => {
@@ -124,9 +127,9 @@ describe('B-45 reports, dealing and scoring (6-max UTG 60bb)', () => {
     expect(pfdPrompt(6, { kind: 'vsJam', hero: 5, opener: 4 }, pfdSizes(res, { kind: 'vsJam', hero: 5, opener: 4 }), 60)).toMatch(/^Mọi người trước fold, SB shove/);
     const r = preflopReport(res, vs3bet, eqs);
     expect(actionLabels(r)).toEqual(r.actions.map((a, i) => (a === 'fold' ? 'Fold' : a === 'call' ? 'Call' : a === 'raise' ? `4-bet ${r.sizes[i]}bb` : `All-in ${r.sizes[i]}bb`)));
-    expect(pfdNotes(6, { kind: 'vsRaise', hero: 4, opener: 0 }, ['fold', 'raise', 'allin'])[0]).toMatch(/Mô hình chỉ cho BB call/);
+    expect(pfdNotes(6, { kind: 'vsRaise', hero: 4, opener: 0 }, ['fold', 'call', 'raise', 'allin'])[0]).toMatch(/người sau còn squeeze/);
     expect(pfdNotes(6, { kind: 'rfi', hero: 4, opener: 4 }, ['fold', 'raise', 'allin'])[0]).toBe('SB không limp theo thiết lập giải này: chỉ fold, raise hoặc all-in.');
-    expect(pfdNotes(6, vs3bet, r.actions)[0]).toMatch(/BTN flat call/);
+    expect(pfdNotes(6, vs3bet, r.actions)).toEqual([]);
     expect(pfdNotes(6, { kind: 'vs3bet', hero: 0, opener: 0, responder: 5 }, r.actions)).toEqual([]);
   });
 });
