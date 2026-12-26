@@ -19,7 +19,7 @@ import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmFullChain, preflopIcmGame, preflopModelName } from '../lib/preflopIcm';
 import { hasSeatStacks } from '../lib/pushfoldMulti';
 import {
-  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
+  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, shortSeats, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
   COLD_3BET_NOTE, noOvercallText,
   nearestGridStack, nodeDepth, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_GROUPS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
@@ -107,7 +107,12 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const icmGame = useMemo(() => preflopIcmGame(settings, choice.stackBb, perSeat), [settings, choice.stackBb, perSeat]);
   const icmOff = icmOffText('reason' in icmGame ? icmGame.reason : null, gridStack || perSeat);
   const canBounty = perSeat && hasBounty(settings.eventType);
-  const pays = useMemo(() => ({ icm: model === 'icm' && !icmOff, bounty: canBounty && bounty }), [model, icmOff, canBounty, bounty]);
+  /** Why the bounties of these stacks cannot be counted (a stack above the payoff game's limit), or null. */
+  const bountyOff = useMemo(() => {
+    const x = canBounty ? preflopIcmGame(settings, choice.stackBb, perSeat, { icm: false, bounty: true }) : null;
+    return x && 'reason' in x ? x.reason : null;
+  }, [settings, choice.stackBb, perSeat, canBounty]);
+  const pays = useMemo(() => ({ icm: model === 'icm' && !icmOff, bounty: canBounty && bounty && !bountyOff }), [model, icmOff, canBounty, bounty, bountyOff]);
   /** The payoff game of the model (null: plain chipEV). */
   const icm = useMemo(() => {
     if (!pays.icm && !pays.bounty) return null;
@@ -144,7 +149,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   // A batch 2 node the solved sub-game does not have at this stack (no small 3-bet / no 4-bet to size).
   const missing = fresh && solved && !report ? missingNodeText({
     kind: node.kind, stackBb: nodeDepth(game, node), hero: positionLabels(n)[node.hero], villain: positionLabels(n)[villainOf(node)],
-    threeBet: !!solved.res.vs3bet[responderOf(node)], players: n,
+    threeBet: !!solved.res.vs3bet[responderOf(node)], players: n, line: shortSeats(solved.res, node),
   }) : null;
 
   return (
@@ -152,9 +157,9 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
       <div className="panel pfs-spot">
         <h2>Lời giải preflop 15–60bb</h2>
         <SettingsLine settings={settings} n={n} />
-        <Notices settings={settings} icm={pays.icm} icmOff={icmOff !== null} perSeat={perSeat} bounty={pays.bounty} />
+        <Notices settings={settings} icm={pays.icm} icmOff={icmOff !== null} perSeat={perSeat} bounty={pays.bounty} bountyOff={bountyOff} />
         <Controls game={game} perSeat={perSeat} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
-        <ModelChoice model={model} off={icmOff} bounty={canBounty ? bounty : null} fullChain={preflopIcmFullChain(n, node.opener)} />
+        <ModelChoice model={model} off={icmOff} bounty={canBounty ? pays.bounty : null} bountyOff={bountyOff !== null} perSeat={perSeat} fullChain={preflopIcmFullChain(n, node.opener)} />
         {!onGrid && !perSeat && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
         {!perSeat && choice.stackBb <= PF_PUSHFOLD_MAX && (
           <p className="small pf-pushfold-note">
@@ -212,18 +217,18 @@ function SettingsLine({ settings, n }: { settings: TournamentSettings; n: number
   const o = settings.open.openBb;
   return (
     <p className="small pf-settings">
-      {tableLabel(n)} · {anteLabel(settings.ante)} · open {fmtBb(o)}bb · {sbText(settings)}{' '}
+      {tableLabel(n)} · {anteLabel(settings.ante)} · open {fmtBb(o)}bb · {sbText(settings, n)}{' '}
       <button className="link small" onClick={() => openSettings()}>Thiết lập giải</button>
     </p>
   );
 }
 
-function Notices({ settings, icm, icmOff, perSeat, bounty: counted }: { settings: TournamentSettings; icm: boolean; icmOff: boolean; perSeat: boolean; bounty: boolean }) {
+function Notices({ settings, icm, icmOff, perSeat, bounty: counted, bountyOff }: { settings: TournamentSettings; icm: boolean; icmOff: boolean; perSeat: boolean; bounty: boolean; bountyOff: string | null }) {
   const late = settings.stage !== 'early' && settings.stage !== 'mid';
   const bounty = hasBounty(settings.eventType);
   const parts = [
     late && !icm ? `${STAGE_LABELS[settings.stage]}: đang xem chipEV${icmOff ? '.' : ' — chọn Mô hình ICM bên dưới để tính ICM.'}` : '',
-    bounty && !counted ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty. ${perSeat ? 'Bật “Tính bounty” bên dưới.' : 'Chọn “Stack từng ghế” để tính: ai ăn được bounty của ai phụ thuộc stack.'}` : '',
+    bounty && !counted ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty. ${bountyOff ? `${bountyOff}.` : perSeat ? 'Bật “Tính bounty” bên dưới.' : 'Chọn “Stack từng ghế” để tính: ai ăn được bounty của ai phụ thuộc stack.'}` : '',
   ].filter(Boolean);
   return (
     <>
@@ -243,7 +248,7 @@ const showWhy = () => {
  * chipEV / ICM switch (B-44b): a fieldset (QA B-44b U-13); ICM disabled with the reason tied to it (U-5). The chipEV
  * radio also stores chipEV on click, so it can be picked while it shows checked because ICM does not apply (R-2).
  */
-function ModelChoice({ model, off, bounty, fullChain }: { model: PreflopModel; off: string | null; bounty: boolean | null; fullChain: boolean }) {
+function ModelChoice({ model, off, bounty, bountyOff, perSeat, fullChain }: { model: PreflopModel; off: string | null; bounty: boolean | null; bountyOff: boolean; perSeat: boolean; fullChain: boolean }) {
   const icmShown = model === 'icm' && !off;
   const pickChip = () => store.set({ model: 'chipEV' });
   return (
@@ -253,10 +258,10 @@ function ModelChoice({ model, off, bounty, fullChain }: { model: PreflopModel; o
       <label><input type="radio" name="pfs-model" checked={icmShown} disabled={off !== null} onChange={() => store.set({ model: 'icm' })}
         aria-describedby={off ? 'pfs-model-off' : icmShown ? 'pfs-model-note' : undefined} /> ICM (so sánh với chipEV)</label>
       {off && <span id="pfs-model-off" className="muted small pf-model-off">{off}{model === 'icm' && ' Đang hiển thị chipEV; ICM bật lại khi áp dụng được.'}</span>}
-      {bounty !== null && <label><input type="checkbox" checked={bounty} onChange={(e) => store.set({ bounty: e.target.checked })} /> Tính bounty</label>}
+      {bounty !== null && <label><input type="checkbox" checked={bounty} disabled={bountyOff} onChange={(e) => store.set({ bounty: e.target.checked })} /> Tính bounty</label>}
       {(icmShown || bounty) && (
         <span id="pfs-model-note" className="muted small pf-model-note">
-          Tính trên máy bạn (vài giây). {fullChain
+          Tính trên máy bạn ({perSeat && !fullChain ? 'có thể tới một phút hoặc hơn: phải giải cả các vị trí open phía sau' : 'vài giây'}). {fullChain
             ? `Các vị trí open sau người open cũng tính theo ${preflopModelName({ icm: icmShown, bounty: bounty === true })}.`
             : `Xấp xỉ: các vị trí open sau người open vẫn theo chipEV${icmShown ? ', nên range open ICM hơi chặt hơn thực tế' : ', chưa tính bounty'}.`}{' '}
           <button type="button" className="link small" onClick={showWhy}>Vì sao xấp xỉ?</button>

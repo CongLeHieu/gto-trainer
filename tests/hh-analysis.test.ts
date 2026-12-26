@@ -151,6 +151,10 @@ describe('analyzeSpot (real solves)', () => {
     expect(bad.result).toMatchObject({ best: 'Fold', notes: [] });
     await go(BBA); // no error: one solve
     expect(seen).toHaveLength(1);
+    // A blind with less than the solver's shortest stack does not leave the uniform answer standing.
+    await go(BBA.replace('[7s 7c]', '[7s 2c]').replace('p7 (14000 in chips)', 'p7 (1800 in chips)'));
+    expect(seen).toHaveLength(2);
+    expect(Math.min(...seen[1]!)).toBe(2);
     // Everybody about even: the uniform solution already is the hand.
     await go(BBA.replace('[7s 7c]', '[7s 2c]').replace(/(Seat \d: \w+) \(\d+ in chips\)/g, '$1 (24000 in chips)'));
     expect(seen).toHaveLength(1);

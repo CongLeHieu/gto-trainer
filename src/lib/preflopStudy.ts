@@ -127,10 +127,10 @@ export function preflopGameFromSettings(s: TournamentSettings, stackBb: number, 
   return { ...(stacks ? { n: stacks.length, stackBb: tableDepth(stacks), stacks } : { n: s.tableSize, stackBb }), ante: { ...s.ante }, openBb: s.open.openBb, ...(s.open.sb === 'limpRaise' ? { sbLimp: true } : {}) };
 }
 
-/** The SB's options in the settings line: "SB limp hoặc raise 3bb" / "SB chỉ raise 3bb"; heads-up the SB is the button. */
-export function sbText(s: Pick<TournamentSettings, 'tableSize' | 'open'>): string {
-  const size = s.tableSize >= 3 ? s.open.openBb + 1 : s.open.openBb;
-  return `${s.tableSize >= 3 ? 'SB' : 'SB/BTN'} ${s.open.sb === 'limpRaise' ? 'limp hoặc raise' : 'chỉ raise'} ${fmtBb(size)}bb`;
+/** The SB's options in the settings line: "SB limp hoặc raise 3bb" / "SB chỉ raise 3bb"; heads-up the SB is the button. `n`: the players at the table (own stacks: fewer than its seats). */
+export function sbText(s: Pick<TournamentSettings, 'tableSize' | 'open'>, n: number = s.tableSize): string {
+  const size = n >= 3 ? s.open.openBb + 1 : s.open.openBb;
+  return `${n >= 3 ? 'SB' : 'SB/BTN'} ${s.open.sb === 'limpRaise' ? 'limp hoặc raise' : 'chỉ raise'} ${fmtBb(size)}bb`;
 }
 
 /** Position (action order) of the settings' hero seat at a table of n with the settings' button, else the BTN. */
@@ -598,19 +598,37 @@ export interface MissingNode { text: string; target: PreflopNodeKind; targetLabe
 
 const kindLabel = (k: PreflopNodeKind) => PF_NODE_GROUPS.flatMap(([, list]) => list).find(([x]) => x === k)![1];
 
+/** With a stack per seat: the opener who has no small raise, the caller who cannot call the open (their labels), and whether the SB may limp. */
+export interface ShortSeats { limps: boolean; opener?: string; caller?: string }
+export function shortSeats(res: PreflopOpenerResult, node: PreflopNode): ShortSeats {
+  const has = (s: PreflopNodeSolution | null | undefined, a: PfAction) => !!s?.actions.includes(a), c = node.caller;
+  return {
+    limps: has(res.open, 'call'),
+    ...(has(res.open, 'raise') ? {} : { opener: res.labels[node.opener] }),
+    ...(c === undefined || has(res.vsRaise[c], 'call') ? {} : { caller: res.labels[c] }),
+  };
+}
+
 /**
  * The message of a facing node the sub-game does not have at this stack (nodeSolution null): no small 3-bet (above a
  * third of the stack: jam only) or no 4-bet to size (above half of the stack: the 4-bet is the jam). `threeBet`: the
  * node's responder (the 3-bettor) has a small 3-bet in the sub-game. The target is a node that exists with the same hero
- * and villain (QA B-44a T-1 / T-2 / R-4 / P-5): the villain's shove node, or the hero's own all-in column.
+ * and villain (QA B-44a T-1 / T-2 / R-4 / P-5): the villain's shove node, or the hero's own all-in column. `line`: what
+ * short seats cannot do in a sub-game with own stacks (shortSeats).
  */
-export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; hero: string; villain: string; threeBet: boolean; players?: number }): MissingNode {
+export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; hero: string; villain: string; threeBet: boolean; players?: number; line?: ShortSeats }): MissingNode {
   const S = `${fmtBb(r.stackBb)}bb`;
   const to = (text: string, target: PreflopNodeKind): MissingNode => ({ text, target, targetLabel: kindLabel(target) });
+  const { limps, opener, caller } = r.line ?? {};
+  if (isLimpKind(r.kind) && limps) return to('BB còn quá ít chip để raise nhỏ sau limp: chỉ check hoặc all-in.', isOpenerHero(r.kind) ? 'vsLimpJam' : 'vsLimp');
   if (isLimpKind(r.kind)) return to('Thiết lập giải đang để SB chỉ raise nên không có tình huống limp — đổi SB thành "Limp hoặc raise" trong Thiết lập giải.', 'rfi');
-  if (r.kind === 'vsRaise') return to(`${r.villain} còn quá ít chip để raise nhỏ: chỉ all-in hoặc fold.`, 'vsJam');
+  if (r.kind === 'vsRaise' || opener) return to(`${opener ?? r.villain} còn quá ít chip để raise nhỏ: chỉ all-in hoặc fold.`, isOpenerHero(r.kind) ? 'rfi' : 'vsJam');
   if (isCallKind(r.kind)) {
     if (r.players === 2) return to('Tay đôi chỉ có hai người nên không có ai call trước bạn.', 'vsRaise');
+    if (caller && r.kind !== 'cold3bet' && r.kind !== 'coldJam') {
+      return to(`${caller} không call open được vì ${caller} hoặc người open còn quá ít chip: chỉ all-in hoặc fold.`, isOpenerHero(r.kind) ? 'rfi' : r.kind.startsWith('callVs') ? 'vsRaise' : 'coldJam');
+    }
+    if (r.kind === 'vsSqueezeJam' || r.kind === 'callVsSqueezeJam') return to(`All-in của ${r.villain} không lớn hơn cỡ open: bạn đã theo đủ, không còn gì để quyết định.`, r.kind === 'vsSqueezeJam' ? 'rfi' : 'vsRaise');
     if (r.kind === 'cold3bet') return to(`Ở ${S} ${r.villain} không có 3-bet nhỏ (3-bet > 1/3 stack): chỉ all-in.`, 'coldJam');
     if (r.kind === 'vsSqueeze') return to(`Ở ${S} ${r.villain} không có squeeze nhỏ (squeeze > 1/3 stack): chỉ all-in.`, 'vsSqueezeJam');
     if (r.kind === 'callVsSqueeze') return to(`Ở ${S} ${r.villain} không có squeeze nhỏ (squeeze > 1/3 stack): chỉ all-in.`, 'callVsSqueezeJam');
@@ -622,7 +640,8 @@ export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; her
       ? to(`Ở ${S} ${r.villain} không có 4-bet nhỏ (4-bet > 1/2 stack): 4-bet là all-in.`, 'vs4betJam')
       : to(`Ở ${S} bạn (${r.hero}) không có 3-bet nhỏ (3-bet > 1/3 stack): 3-bet là all-in — xem cột All-in khi gặp open raise.`, 'vsRaise');
   }
-  // The hero is the opener (vs3bet / vs5bet).
+  // The hero is the opener (vs3bet / vs3betJam / vs5bet).
+  if (r.kind === 'vs3betJam') return to(`All-in của ${r.villain} không lớn hơn cỡ open của bạn: bạn đã theo đủ, không còn gì để quyết định.`, 'rfi');
   if (!r.threeBet) return to(`${r.villain} không có 3-bet nhỏ ở ${S} (3-bet > 1/3 stack): chỉ all-in.`, 'vs3betJam');
   return to(`Ở ${S} bạn (${r.hero}) không có 4-bet nhỏ vs ${r.villain} (4-bet > 1/2 stack): 4-bet của bạn là all-in — xem cột All-in khi gặp 3-bet.`, 'vs3bet');
 }

@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { preflopIcmGame, preflopIcmGameErrors, preflopIcmPayoff, preflopModelName } from '../src/lib/preflopIcm';
 import { onPreflopGridFamily, preflopGridRef } from '../src/lib/preflopGrid';
 import { preflopService } from '../src/lib/preflopService';
-import { icmSituationText, nodeDepth, nodeTitle, preflopGameFromSettings, preflopNode, type PreflopNodeKind, preflopReport } from '../src/lib/preflopStudy';
-import { preflopGameErrors } from '../src/lib/preflop';
+import { icmSituationText, missingNodeText, nodeDepth, nodeSolution, nodeTitle, preflopGameFromSettings, preflopNode, type PreflopNodeKind, preflopReport, sbText, shortSeats, villainOf } from '../src/lib/preflopStudy';
+import { preflopGameErrors, preflopSizes, solvePreflopOpener } from '../src/lib/preflop';
 import { defaultSettings, type TournamentSettings } from '../src/lib/tournament';
 import { shippedTieMatrix } from './helpers';
 
@@ -28,6 +28,11 @@ describe('stacks of the settings in the preflop Study', () => {
     expect(preflopGridRef(g, 0)).toBeNull();
     expect(preflopGameFromSettings(s(six), 25).stacks).toBeUndefined();
     expect(preflopGameFromSettings({ ...s(six), stacks: undefined }, 25, true)).toMatchObject({ n: 9, stackBb: 25 });
+  });
+  it('two stacks left at a 9-seat table: the SB is the button and raises to the open size', () => {
+    const st = s([30, 40], { buttonSeat: 1 }), g = preflopGameFromSettings(st, 0, true);
+    expect(preflopSizes(g, 0).open).toBe(st.open.openBb);
+    expect(sbText(st, g.n)).toMatch(new RegExp(`^SB/BTN .* ${st.open.openBb}bb$`));
   });
   it('allows a table of 3–5 and one stack above 100bb, not two', () => {
     expect(preflopGameErrors(preflopGameFromSettings(s([30, 20, 25, 40]), 0, true))).toEqual([]);
@@ -63,5 +68,34 @@ describe('stacks of the settings in the preflop Study', () => {
     const r = await svc.getIcm(g, 3, ig.game), open = at(6, 'rfi', 3);
     expect(pct(preflopReport(r, open), 'fold')).toBeLessThan(pct(preflopReport(r.icm!.chipEv, open), 'fold') - 10);
     expect(preflopModelName(B)).toBe('chipEV + bounty');
+  });
+});
+
+describe('a spot that short stacks rule out', () => {
+  it('names the short seat and leads to a spot that exists', async () => {
+    const kinds: PreflopNodeKind[] = ['vsRaise', 'vs3bet', 'vs3betJam', 'vs4bet', 'vs4betJam', 'vs5bet', 'vsCall', 'vsSqueeze', 'vsSqueezeJam', 'callVsSqueeze', 'callVsSqueezeJam', 'squeezeVsJam', 'squeezeVsCallJam', 'cold3bet', 'coldJam', 'vsIso', 'vsLimpJam', 'vsLimpRaise'];
+    let missing = 0;
+    for (const stacks of [[30, 30, 30, 3, 30, 2], [30, 30, 7, 30, 3, 30], [30, 30, 30, 30, 30, 6]]) {
+      const st = { ...s(stacks), open: { ...defaultSettings().open, sb: 'limpRaise' as const } }, g = preflopGameFromSettings(st, 0, true);
+      for (const k of [2, 3, 4]) {
+        const res = solvePreflopOpener(shippedTieMatrix(), g, k, { target: 0, maxIterations: 1 });
+        for (const kind of kinds) {
+          const pick = (x: PreflopNodeKind, hero: number) => preflopNode(6, { kind: x, heroFromBb: 5 - hero, openerFromBb: 5 - k }, hero);
+          for (let hero = 0; hero < 6; hero++) {
+            const seen = new Set<PreflopNodeKind>();
+            let node = pick(kind, hero);
+            while (node.opener === k && !nodeSolution(res, node)) {
+              missing++;
+              expect(seen.has(node.kind), `${stacks} ${kind} k${k} hero ${hero}`).toBe(false);
+              seen.add(node.kind);
+              const t = missingNodeText({ kind: node.kind, stackBb: nodeDepth(g, node), hero: res.labels[node.hero], villain: res.labels[villainOf(node)], threeBet: !!res.vs3bet[node.responder ?? node.hero], players: 6, line: shortSeats(res, node) });
+              expect(t.text).not.toMatch(/Thiết lập giải đang để SB chỉ raise/);
+              node = pick(t.target, node.hero);
+            }
+          }
+        }
+      }
+    }
+    expect(missing).toBeGreaterThan(0);
   });
 });

@@ -108,6 +108,9 @@ export const prefetchOrder = (stackBb: number): number[] => {
   return PF_GRID.stacks.filter((s) => s !== stackBb).sort((a, b) => dist(a) - dist(b) || a - b);
 };
 
+/** See roughOpener. */
+const ROUGH_TARGET = 0.02, ROUGH_ITERATIONS = 100;
+
 /** Early seats have the big trees (10–30 s to PREFLOP_TARGET). */
 const waitingTarget = (g: PreflopGame, k: number) => (g.n - k > 6 ? PREFLOP_WAITING_TARGET : undefined);
 
@@ -205,6 +208,15 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     return serve(entry, false);
   }
 
+  /**
+   * Own stacks are never on the grid: the later openers of an early seat's fold value are solved here, up to six of them. The value needs
+   * their ranges to a few percent only, so they stop early (a cached full answer is used as it is).
+   */
+  const roughOpener = (game: PreflopGame, j: number) => {
+    const c = canonicalPreflop(game, j);
+    return solved.get(preflopKey(c.game, c.k))?.res ?? solvePreflopOpener(m, c.game, c.k, { target: ROUGH_TARGET, maxIterations: ROUGH_ITERATIONS });
+  };
+
   /** ICM payoffs by ICM game (their evaluations cached by stack multiset are shared by the openers of one table). */
   const payoffs = lru<string, PreflopIcmPayoff>(4);
   /** Fold-value chains by (game, ICM game, chain kind): opener j → his fold value (QA B-44b R-3; n floats each). */
@@ -239,7 +251,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     if (!memo) chains.set(chainKey, (memo = new Map()));
     const later: PreflopProfile[] = [];
     for (const j of mod.preflopFoldChainNeed(game.n, k, memo)) {
-      later[j] = resultProfile(full ? await getIcm(game, j, icm) : await get(game, j, undefined, true));
+      later[j] = resultProfile(full ? await getIcm(game, j, icm) : game.stacks ? roughOpener(game, j) : await get(game, j, undefined, true));
     }
     const foldValue = mod.preflopFoldValue(m, game, k, (j) => later[j], payoff, memo);
     const res = solvePreflopOpener(m, game, k, { onProgress, payoff, foldValue, target: waitingTarget(game, k) });

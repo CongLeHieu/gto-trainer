@@ -10,7 +10,7 @@ import { gradeOf, pushFoldSkip, scoreDecision, softFold, type DrillGrade } from 
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
 import { positionLabels } from './chips';
 import { classOf } from './hands';
-import { isoSize, preflopGameErrors, preflopSizes, PREFLOP_MAX_STACK, tableDepth, type PfAction, type PreflopGame } from './preflop';
+import { isoSize, preflopGameErrors, preflopSizes, PREFLOP_MAX_STACK, SEAT_MIN_STACK, tableDepth, type PfAction, type PreflopGame } from './preflop';
 import { PF_GRID } from './preflopGrid';
 import { actionLabel, callNode, isCallKind, limpNode, nodeSolution, PF_NODE_GROUPS, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
@@ -320,10 +320,10 @@ const EVEN_STACKS = 0.15;
 
 /**
  * The plan at the hand's own stacks (B-48), or null when they are about even, every stack that still matters (from the opener on)
- * near the solved one. Solved live (seconds), so only for a decision the uniform solution calls an error.
+ * near the solved one. A seat with less than the solver's shortest stack counts as that: closer than leaving the uniform answer. Solved live (seconds), so only for a decision the uniform solution calls an error.
  */
 export function ownStacksPlan(plan: PreflopPlan, s: HeroPreflopSpot): PreflopPlan | null {
-  const { game, node } = plan, n = s.stacksBb.length, shift = game.n - n, stacks = s.stacksBb.map((x) => Math.min(PREFLOP_MAX_STACK, x));
+  const { game, node } = plan, n = s.stacksBb.length, shift = game.n - n, stacks = s.stacksBb.map((x) => Math.max(SEAT_MIN_STACK, Math.min(PREFLOP_MAX_STACK, x)));
   if (!stacks.slice(node.opener - shift).some((x) => Math.abs(x - game.stackBb) > EVEN_STACKS * game.stackBb)) return null;
   const own: PreflopGame = { ...game, n, stackBb: tableDepth(stacks), stacks };
   if (preflopGameErrors(own).length) return null;
@@ -339,7 +339,7 @@ export function ownStacksPlan(plan: PreflopPlan, s: HeroPreflopSpot): PreflopPla
 /** In a bounty event playing on where chips alone say fold may be right for the bounty of somebody the hero covers: not called an error. */
 function bountyChase(hand: ParsedHand, s: HeroPreflopSpot, r: HhScore | Uncovered): HhScore | Uncovered {
   if (!('grade' in r) || !isBountyHand(hand) || r.grade === 'best' || r.grade === 'correct' || r.best !== 'Fold' || r.chosen === 'Fold') return r;
-  const covers = s.stacksBb.some((x, i) => i !== s.heroIndex && x <= s.stackBb && (i > s.heroIndex || i === s.opener?.index || i === s.threeBet?.index));
+  const covers = s.stacksBb.some((x, i) => i !== s.heroIndex && x <= s.stackBb && (i > s.heroIndex || i === s.opener?.index || i === s.threeBet?.index || s.callers.some((c) => c.index === i)));
   return covers ? { model: null, reason: 'Giải bounty: theo chip thì nên fold, nhưng bạn có thể ăn bounty của người ít chip hơn nên không chấm' } : r;
 }
 
