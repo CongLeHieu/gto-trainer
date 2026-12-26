@@ -17,6 +17,8 @@ import {
 /** Build target (bb per reach of the opener) and iteration cap of the shipped grid (§8.3). */
 export const PREFLOP_BUILD_TARGET = 0.001;
 export const PREFLOP_BUILD_CAP = 4000;
+/** Weights of the iterations in the average the grid was built with (preflop.ts solvePreflopOpener). */
+export const PREFLOP_BUILD_AVERAGING = 1;
 /** Tightest re-solve target when the decoded profile misses PREFLOP_TARGET (else the build fails). */
 export const PREFLOP_BUILD_MIN_TARGET = 0.00025;
 
@@ -51,7 +53,7 @@ export function preflopFingerprint(m: TieEquityMatrix): string {
   const parts: string[] = [];
   const q = (a: ArrayLike<number>) => Array.from(a, (x) => String(Math.round(x * 1e6))).join(',');
   for (const [g, k] of probes) {
-    const r = solvePreflopOpener(m, g, k, { target: 0, maxIterations: 40 });
+    const r = solvePreflopOpener(m, g, k, { target: 0, maxIterations: 40, averaging: PREFLOP_BUILD_AVERAGING });
     const nodes = [r.open, ...PREFLOP_SEAT_NODES.flatMap((key) => r[key]), ...PREFLOP_CALL_NODES.flatMap((key) => r.calls[key].flat())];
     for (const s of nodes) parts.push(s ? `${s.actions.join('/')}|${s.sizes.join('/')}|${s.freq.map(q).join('|')}|${s.ev.map(q).join('|')}` : '-');
   }
@@ -163,7 +165,7 @@ export function buildGridFile(m: TieEquityMatrix, spec: GridFileSpec, gridId: st
     const game: PreflopGame = limp ? { ...spec.game, sbLimp: true } : spec.game;
     const t0 = performance.now();
     for (let target = PREFLOP_BUILD_TARGET; ; target /= 2) {
-      const res = solvePreflopOpener(m, game, k, { target, maxIterations: PREFLOP_BUILD_CAP });
+      const res = solvePreflopOpener(m, game, k, { target, maxIterations: PREFLOP_BUILD_CAP, averaging: PREFLOP_BUILD_AVERAGING });
       if (!res.converged && res.iterations < PREFLOP_BUILD_CAP && target > PREFLOP_BUILD_MIN_TARGET) continue; // lifted above the target by the last clean-up
       if (!res.converged) throw new Error(`${spec.name} k=${k}: hit the cap (${res.iterations} iterations, exploitability ${res.exploitability})`);
       const data = encodeOpener(game, res);

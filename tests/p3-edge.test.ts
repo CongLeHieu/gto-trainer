@@ -129,11 +129,11 @@ describe('solver + report at the edges of the validator', () => {
   });
 
   it('a rare all-in node (6-max UTG at 60bb) is flagged rare and its equity row does not throw (NaN or in [0, 1])', () => {
-    const res = solvePreflopOpener(m, game(6, 60, 2), 0);
+    const res = solvePreflopOpener(m, game(6, 60, 2), 0, { target: 0.004 });
     const r = preflopReport(res, { kind: 'vsJam', hero: 5, opener: 0 }, preflopEquities(m, res));
     expect(r.rare).toBe(true);
     expect(r.equityVsOpener).toHaveLength(N);
-  });
+  }, 90000);
 
   it('AA is played ≥ 99% and never folded first in from the CO, BTN and SB at 100bb (deepest stack the solver accepts)', () => {
     for (const k of [2, 3, 4]) {

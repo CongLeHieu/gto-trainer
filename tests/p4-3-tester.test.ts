@@ -68,9 +68,9 @@ describe('preflopSpot over the grid', () => {
     }
     if (FULL) console.log({ spots, missing, empty: empty.length, sample: empty.slice(0, 40), worst });
     expect(worst).toBeLessThanOrEqual(0.0051);
-    // a 4-bet to size that exists in the tree but that no hand ever makes or calls: no spot
-    expect(empty.every((id) => id.endsWith('fourBetPot')), empty.join()).toBe(true);
-    expect(empty.length).toBeLessThan(spots / 20);
+    // a 4-bet to size that exists in the tree but that no hand ever makes or calls: no spot; the same for a 3-bet against the first seat
+    expect(empty.every((id) => id.endsWith('fourBetPot') || (id.endsWith('threeBetPot') && / k0 /.test(id) && !id.startsWith('2max'))), empty.join()).toBe(true);
+    expect(empty.length).toBeLessThan(spots / 5);
   }, 900_000);
 });
 

@@ -16,7 +16,7 @@ import { HAND_CLASSES } from './hands';
 import { hasLimp, PfAction, PreflopGame, PreflopOpenerResult, PREFLOP_REACH_EPS, preflopSizes } from './preflop';
 import { onPreflopGridFamily, PF_GRID } from './preflopGrid';
 import {
-  actionLabel, callNode, icmOffText, nodeTitle, isCallKind, isLimpKind, isOpenerHero, limpNode, PreflopEquities, nodeSolution, PF_NODE_GROUPS, PreflopNode, PreflopNodeKind, preflopReport, PreflopReport, PF_PURE,
+  actionLabel, callNode, icmOffText, nodeTitle, isCallKind, isLimpKind, isOpenerHero, limpNode, PreflopEquities, nodeSolution, PF_NODE_GROUPS, PreflopNode, PreflopNodeKind, preflopReport, PreflopReport, PF_PURE, DEEP_JAM_BB, raisesLittle,
   responderOf,
 } from './preflopStudy';
 import { Price, priceOf } from './pots';
@@ -258,7 +258,7 @@ export function stableClass(r: Pick<PreflopReport, 'freq' | 'evVsFold'>, h: numb
 }
 
 /** What `dealable` reads of a report; without the optional part no hand is held back as doubtful. */
-type DealReport = Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'best' | 'labels'>>;
+type DealReport = Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'best' | 'labels' | 'summary'>>;
 
 /**
  * Two actions closer than this (bb) are the same to the model: its values of a called pot are measured with our postflop
@@ -270,6 +270,8 @@ export const PFD_BLUR_BB = 0.1;
 const JAM_CALL_BLUR_BB = 0.5;
 /** From this stack the model jams more than anyone does: small pairs and suited hands before a raise, and over a 3-bet all but the hands below. */
 export const PFD_DEEP_JAM_BB = 30;
+/** A small raise that (almost) nobody makes at the node was only tried against opponents tuned to never seeing it: its EV is a rougher guess. */
+const UNPLAYED_RAISE_BB = 0.3;
 /** Small pairs (22–66) and suited hands without an ace or a king. */
 const SPECULATIVE = HAND_CLASSES.map((c) => (c.type === 'pair' ? c.hi <= 4 : c.type === 'suited' && c.hi <= 10)); // ranks 0 = 2 … 12 = A
 /** Hands real players do put all-in over a 3-bet at any depth here. */
@@ -286,12 +288,16 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   const within = (bb: number) => r.actions!.filter((_, i) => i !== r.best![h] && r.evVsFold[r.best![h]][h] - r.evVsFold[i][h] < bb);
   if (kind === 'vs3betJam') return { ok: r.stackBb >= 25 && best === 'call' ? within(JAM_CALL_BLUR_BB) : [], deal: true };
   if (ALL_IN_KINDS.includes(kind)) return NO_DOUBT;
+  // Before the pot is raised twice, deep: real tables 3-bet small where the model never does (KK in the BB against UTG) or jams (AA there at 40bb).
+  const first3bet = kind === 'vsRaise' || kind === 'vsCall';
+  const unplayed = first3bet && r.stackBb >= DEEP_JAM_BB && (raisesLittle(r) || (best === 'allin' && r.stackBb >= PFD_DEEP_JAM_BB));
   const over3bet = kind === 'vs3bet' || kind === 'vsIso';
   const early = kind === 'rfi' || kind === 'vsRaise' || kind === 'vsLimp';
   if (best === 'allin' && r.stackBb >= PFD_DEEP_JAM_BB && ((over3bet && !JAM_HANDS.has(HAND_CLASSES[h].label)) || (early && SPECULATIVE[h]))) {
     return { ok: within(JAM_CALL_BLUR_BB), deal: false };
   }
-  return { ok: within(PFD_BLUR_BB), deal: true };
+  const ok = within(PFD_BLUR_BB);
+  return { ok: unplayed && !ok.includes('raise') && within(UNPLAYED_RAISE_BB).includes('raise') ? [...ok, 'raise'] : ok, deal: true };
 }
 
 /** The drill deals class h at the node: the hero brings it there, its EVs are stable and the answer is no artefact of the model. */
@@ -401,7 +407,7 @@ const ALL_IN_KINDS: readonly PreflopNodeKind[] = ['vsJam', 'vs3betJam', 'vs4betJ
  * a big hand is a small mistake at a real table: the loss is capped (`low`). An action
  * the model cannot call worse than its best one (modelDoubt) costs nothing (`ok`).
  */
-export function pfLosses(r: Pick<PreflopReport, 'evVsFold' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'labels'>>, h: number): { loss: number[]; low: number; ok: number[] } {
+export function pfLosses(r: Pick<PreflopReport, 'evVsFold' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'labels' | 'summary'>>, h: number): { loss: number[]; low: number; ok: number[] } {
   const b = r.best[h], top = r.evVsFold[b][h];
   const loss = r.evVsFold.map((e) => Math.max(0, top - e[h]));
   const ok = modelDoubt({ ...r, reach: null, freq: [] }, h).ok.map((a) => r.actions!.indexOf(a)).filter((i) => i >= 0);
@@ -418,7 +424,7 @@ export function pfLosses(r: Pick<PreflopReport, 'evVsFold' | 'best'> & Partial<P
  * 0.3bb). Safety net of QA B-45 P-1: an action the solver plays ≥ MIXED_FREQ is never worse than Inaccuracy (such
  * classes are not dealt — `stableClass` — so this only guards a report that skipped the deal filter).
  */
-export function scorePreflop(r: Pick<PreflopReport, 'evVsFold' | 'freq' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'labels'>>, cls: number, chosen: number): PfdScore {
+export function scorePreflop(r: Pick<PreflopReport, 'evVsFold' | 'freq' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'labels' | 'summary'>>, cls: number, chosen: number): PfdScore {
   const ev = r.evVsFold.map((e) => e[cls]);
   const freq = r.freq.map((f) => f[cls]);
   if (!(chosen >= 0 && chosen < ev.length) || !ev.every(Number.isFinite)) throw new Error('Tình huống không có EV cho tay này');

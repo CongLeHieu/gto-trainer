@@ -93,7 +93,7 @@ describe('P-5: facing nodes with a narrow or rare opener range carry the "range 
     expect(raise.narrow).toBe(false);
     expect(preflopReport(r, { kind: 'rfi', hero: 4, opener: 4 }).narrow).toBe(false);
     expect(narrowRangeText('SB', 0.0122)).toBe('Range của SB rất hẹp (1.2% tay) — EV ở đây nhạy với làm tròn / hội tụ (±0.4bb); xem tần suất hơn là EV.');
-  }, 30000);
+  }, 90000);
 });
 
 const toProfile = (r: PreflopOpenerResult): PreflopProfile => {
@@ -142,7 +142,7 @@ describe('P-4 / P-3: published strategies and shown EVs of live solves', () => {
         checked++;
       }
       if (label === cases[cases.length - 1][0]) expect(checked).toBeGreaterThan(0);
-    }, 30000);
+    }, 90000);
   }
   it('9-max no ante 40bb UTG: vs-raise EVs below 2% own 3-bet = best-response vs 4-bet continuation against the opener\'s own strategy', () => {
     const g: PreflopGame = { n: 9, stackBb: 40, ante: NONE, openBb: 2 };
@@ -164,5 +164,5 @@ describe('P-4 / P-3: published strategies and shown EVs of live solves', () => {
       }
     }
     expect(checked).toBeGreaterThan(0);
-  }, 30000);
+  }, 90000);
 });

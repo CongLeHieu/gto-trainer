@@ -114,6 +114,8 @@ export const PREFLOP_MAX_STACK = 100;
 
 const N = HAND_CLASSES.length;
 const CHECK_EVERY = 10;
+/** Small trees meet the target early, with single hands facing a rare all-in still 0.1–0.2bb off: they get this many iterations anyway. */
+const MIN_ITERATIONS = 400;
 
 /** Vietnamese validation messages; empty = valid. */
 export function preflopGameErrors(g: PreflopGame): string[] {
@@ -476,7 +478,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   };
 
   const foldK = opts.foldValue ? opts.foldValue[k] : pay.util(live.map((s, p) => s - blind[p]))[k];
-  const anyone = () => true, opener = (p: number) => p === k, others = (p: number) => p !== k;
+  const anyone = () => true, opener = (d: Decision) => d.seat === k, others = (d: Decision) => d.seat !== k;
   /** Masses and values of the average profile. */
   const evaluate = (fill?: (d: Decision, h: number) => boolean) => { tree.forward('avg', anyone); tree.values('avg', anyone, foldK, fill); };
   /** Best responses on the rows whose own reach is below PREFLOP_REACH_EPS and on those marked in `extra`. */
@@ -484,9 +486,9 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
 
   /**
    * QA P3-1b P-4: sets to 0 every published frequency in (0, PREFLOP_SLIVER_FREQ) on an action more than PREFLOP_SLIVER_EV
-   * below the row's best, then publishes the best responses again. Kept only when the exploitability does not rise.
+   * below the row's best, then publishes the best responses again. Kept only when the exploitability does not rise above the target.
    */
-  const purify = (expl: number): number => {
+  const purify = (expl: number, target: number): number => {
     for (let pass = 0; pass < PURIFY_PASSES; pass++) {
       const snap = tree.decisions.map((d) => d.avg.map((a) => a.slice()));
       let changed = false;
@@ -505,7 +507,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       publishBestResponses();
       evaluate();
       const e = tree.gain();
-      if (e > expl) {
+      if (e > Math.max(expl, target)) {
         tree.decisions.forEach((d, i) => d.avg.forEach((a, x) => a.set(snap[i][x])));
         evaluate();
         break;
@@ -532,36 +534,38 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
 /**
  * Solves the sub-game "folded to k" (k = 0 … n − 2). Deterministic (no sampling). Throws an Error with the Vietnamese
  * messages of preflopGameErrors on invalid input. Alternating updates: the opener against the others' play, then the
- * others against his new one.
+ * others against his new one. The average weighs iteration t by t^`averaging`: 2 needs about two thirds of the
+ * iterations of 1, with which the shipped grid was built (preflopGridBuild.ts).
  */
 export function solvePreflopOpener(
   m: TieEquityMatrix, g: PreflopGame, k: number,
-  opts: { target?: number; maxIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void } & PreflopSubgameOptions = {},
+  opts: { target?: number; maxIterations?: number; averaging?: number; minIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void } & PreflopSubgameOptions = {},
 ): PreflopOpenerResult {
   const { tree, foldK, evaluate, publishBestResponses, purify, result, opener, others } = subgame(m, g, k, opts);
   const target = opts.target ?? PREFLOP_TARGET, cap = opts.maxIterations ?? PREFLOP_MAX_ITERATIONS;
+  const power = opts.averaging ?? 2, atLeast = opts.minIterations ?? (opts.target === undefined ? MIN_ITERATIONS : 0);
   let expl = Infinity, t = 1;
   tree.forward('cur', opener);
   for (; t <= cap; t++) {
     tree.forward('cur', others);
     tree.values('cur', opener, foldK);
-    tree.step(opener, t);
+    tree.step(opener, t ** power);
     tree.forward('cur', opener);
     tree.values('cur', others, foldK);
-    tree.step(others, t);
+    tree.step(others, t ** power);
     if (t % CHECK_EVERY === 0 || t === cap) {
       tree.average();
       evaluate();
       expl = tree.gain();
       opts.onProgress?.(t, cap, expl);
-      if (expl <= target) break;
+      if (expl <= target && t >= atLeast) break;
       tree.forward('cur', opener);
     }
   }
   if (cap < 1) { tree.average(); evaluate(); }
   publishBestResponses();
   evaluate();
-  expl = purify(tree.gain());
+  expl = purify(tree.gain(), target);
   // The best responses put at unreached decisions can lift a value that had just met the target by a hair (0.0010018 for 0.001).
   return result(expl, Math.max(0, Math.min(t, cap)), target, expl <= target * 1.1);
 }

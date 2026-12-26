@@ -128,29 +128,28 @@ export class PreflopTree {
   }
 
   private readonly nz = new Int32Array(N);
+  /** out[h] = Σ_x table[h, x]·r[x]. Four rows at a time: a sum waits for its last addition, four of them fill the gap (same results, about 3× faster). */
   private mul(table: Float64Array, r: Float64Array, cnt: number, out: Float64Array) {
-    const nz = this.nz;
-    if (cnt === N) {
-      for (let h = 0, i = 0; h < N; h++) {
-        let s = 0;
-        for (let x = 0; x < N; x++, i++) s += table[i] * r[x];
-        out[h] = s;
+    const { nz } = this, all = cnt === N;
+    for (let h = 0; h < N; h += 4) {
+      const i0 = h * N, i1 = i0 + N, i2 = i1 + N, i3 = i2 + N;
+      let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+      if (h + 4 > N) { // 169 = 42 × 4 + 1: the last row
+        for (let i = 0; i < cnt; i++) { const x = all ? i : nz[i]; s0 += table[i0 + x] * r[x]; }
+        out[h] = s0;
+        return;
       }
-      return;
-    }
-    for (let h = 0; h < N; h++) {
-      const row = h * N;
-      let s = 0;
-      for (let i = 0; i < cnt; i++) { const x = nz[i]; s += table[row + x] * r[x]; }
-      out[h] = s;
+      if (all) for (let x = 0; x < N; x++) { const w = r[x]; s0 += table[i0 + x] * w; s1 += table[i1 + x] * w; s2 += table[i2 + x] * w; s3 += table[i3 + x] * w; }
+      else for (let i = 0; i < cnt; i++) { const x = nz[i], w = r[x]; s0 += table[i0 + x] * w; s1 += table[i1 + x] * w; s2 += table[i2 + x] * w; s3 += table[i3 + x] * w; }
+      out[h] = s0; out[h + 1] = s1; out[h + 2] = s2; out[h + 3] = s3;
     }
   }
 
-  /** Reaches and masses of the seats that `who` picks, from the profile `P`. */
-  forward(P: 'cur' | 'avg', who: (seat: number) => boolean) {
+  /** Reaches and masses of the decisions that `who` picks, from the profile `P`. */
+  forward(P: 'cur' | 'avg', who: (d: Decision) => boolean) {
     const { nz } = this;
     for (const d of this.decisions) {
-      if (!who(d.seat)) continue;
+      if (!who(d)) continue;
       const before = d.prev, last = d.edges.length - 1;
       for (const e of d.edges) {
         const s = d[P][e.a], { r, m } = e;
@@ -268,10 +267,10 @@ export class PreflopTree {
    * `foldValue`: the first seat's fold, which ends this tree. `fill(d, h)`: this row of the average profile becomes the best
    * response (ties: the first action) before the seat's earlier decisions are valued; call `forward` afterwards.
    */
-  values(P: 'cur' | 'avg', who: (seat: number) => boolean, foldValue: number, fill?: (d: Decision, h: number) => boolean) {
+  values(P: 'cur' | 'avg', who: (d: Decision) => boolean, foldValue: number, fill?: (d: Decision, h: number) => boolean) {
     for (let i = this.decisions.length - 1; i >= 0; i--) {
       const d = this.decisions[i];
-      if (!who(d.seat)) continue;
+      if (!who(d)) continue;
       const { reach, v, br } = d;
       reach.set(d.folds.prod);
       for (const o of d.opp) for (let h = 0; h < N; h++) reach[h] *= o.m[h];
@@ -305,10 +304,10 @@ export class PreflopTree {
     }
   }
 
-  /** One CFR+ step (regret matching+, averages weighted by t × own reach) of the seats that `who` picks, after `values('cur')`. */
-  step(who: (seat: number) => boolean, t: number) {
+  /** One CFR+ step (regret matching+, averages weighted by `t` × own reach) of the decisions that `who` picks, after `values('cur')`. */
+  step(who: (d: Decision) => boolean, t: number) {
     for (const d of this.decisions) {
-      if (!who(d.seat)) continue;
+      if (!who(d)) continue;
       const nA = d.actions.length, { regret, cur, cfv, v, sum, den } = d, own = d.prev?.r;
       for (let h = 0; h < N; h++) {
         const w = own ? t * own[h] : t;

@@ -4,10 +4,10 @@ import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, type DrillScore, generateSpot, gradeOf, pushFoldNote, pushFoldPrice, realShove, softFold } from '../src/lib/drill';
 import { fieldDraw } from '../src/lib/drillField';
 import { LEVEL_POLICY } from '../src/lib/drillLevel';
-import { dealable, defaultPfdConfig, pfdPrice, pfdUnits, realOptions, scorePreflop } from '../src/lib/drillPreflop';
+import { dealable, defaultPfdConfig, modelDoubt, pfLosses, pfdPrice, pfdUnits, realOptions, scorePreflop } from '../src/lib/drillPreflop';
 import { compactRange, HAND_BY_LABEL, HAND_CLASSES, parseRange, rangePercent } from '../src/lib/hands';
 import { priceText } from '../src/lib/pots';
-import type { PreflopGame } from '../src/lib/preflop';
+import type { PfAction, PreflopGame } from '../src/lib/preflop';
 import type { PreflopReport } from '../src/lib/preflopStudy';
 import { defaultSettings } from '../src/lib/tournament';
 
@@ -177,5 +177,24 @@ describe('round 2, played by hand (qa/reports/realism-2)', () => {
     for (const t of ['22+, A2s+, KTs+, QJs', '55-88, A5s-A2s, AJo+, T9s, A9o:0.50', 'random', '72o', '']) expect(parseRange(compactRange(parseRange(t))), t).toEqual(parseRange(t));
     expect(compactRange(parseRange('22+, A2s+, KTs+'))).toBe('22+, A2s+, KTs+');
     expect(compactRange(parseRange('55-88, A5s-A2s'))).toBe('88-55, A5s-A2s');
+  });
+});
+
+describe('small 3-bets the model never makes', () => {
+  const report = (over: object) => ({
+    node: { kind: 'vsRaise' as const, hero: 8, opener: 0 }, stackBb: 60, actions: ['fold', 'call', 'raise', 'allin'] as PfAction[],
+    evVsFold: [0, 6.4, 6.17, 5.5].map((v) => new Array<number>(169).fill(v)), best: new Array<number>(169).fill(1),
+    summary: [51, 48.5, 0.4, 0.1].map((pct, i) => ({ action: (['fold', 'call', 'raise', 'allin'] as PfAction[])[i], size: 0, pct, combos: 0 })), ...over,
+  });
+  it('KK in the BB vs UTG at 60bb: a 3-bet is no mistake; where the model does 3-bet, the same gap counts', () => {
+    const r = report({});
+    expect(modelDoubt({ ...r, reach: null, freq: [] }, 0).ok).toEqual(['raise']);
+    expect(pfLosses(r, 0).loss[2]).toBe(0);
+    const often = report({ summary: r.summary.map((x) => ({ ...x, pct: 25 })) });
+    expect(pfLosses(often, 0).loss[2]).toBeCloseTo(0.23, 9);
+  });
+  it('an all-in over an open at 40bb that beats the 3-bet by 0.2bb does not make the 3-bet a mistake', () => {
+    const r = report({ stackBb: 40, evVsFold: [0, 8.5, 9.1, 9.32].map((v) => new Array<number>(169).fill(v)), best: new Array<number>(169).fill(3), summary: undefined });
+    expect(modelDoubt({ ...r, reach: null, freq: [] }, 168).ok).toEqual(['raise']);
   });
 });

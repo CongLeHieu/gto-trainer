@@ -265,7 +265,7 @@ export interface PreflopActionSummary { action: PfAction; size: number; pct: num
 
 /** Options closer than this in EV (bb) are ties: which one is on top is noise. */
 export const BEST_TIE_BB = 0.05;
-/** From this stack an all-in is not named the best play while a smaller one is within SMALL_PLAY_BB of it. */
+/** From this stack an all-in is not named the best play while a smaller one is within SMALL_PLAY_BB of it (from 30bb: within twice that). */
 export const DEEP_JAM_BB = 20;
 const SMALL_PLAY_BB = 0.1;
 
@@ -445,7 +445,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     // Deep, as good as equal, and one of them risks the whole stack: the lesson is the smaller play, not the jam.
     let small = -1;
     for (let a = 0; a < nA; a++) {
-      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && sol.ev[top][h] - sol.ev[a][h] < SMALL_PLAY_BB && (small < 0 || freq[a][h] > freq[small][h])) small = a;
+      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && sol.ev[top][h] - sol.ev[a][h] < SMALL_PLAY_BB * (res.stackBb >= 30 ? 2 : 1) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
     }
     return small < 0 ? b : small;
   });
@@ -637,6 +637,13 @@ export function pctRow(f: readonly number[]): number[] {
   // Remainders compared at 1e-6: float noise (0.145 × 100 = 14.4999…) must not break a .5 / .5 tie.
   return largestRemainder(raw, tot > 0 ? 100 : 0, (a, b) => raw[a] - raw[b] || a - b, { eps: 1e-9, remScale: 1e6 });
 }
+
+/** Facing an open: the solution (almost) never 3-bets small here, which real tables do with their best hands. */
+export const raisesLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary'>>): boolean => {
+  const up = r.summary?.find((x) => x.action === 'raise');
+  return (r.node?.kind === 'vsRaise' || r.node?.kind === 'vsCall') && !!up && up.pct < 1;
+};
+export const RAISES_LITTLE_TEXT = 'Lời giải ở đây gần như không 3-bet nhỏ: với các tay rất mạnh, call và 3-bet chỉ hơn kém nhau khoảng 0–0,3bb, tức là trong sai số của mô hình. Ngoài đời 3-bet AA, KK, AK trước open sớm vẫn là cách chơi chuẩn.';
 
 /** The note of a narrow facing node (PF_NARROW_RANGE): "Range của BTN rất hẹp (1.2% tay) — …". */
 export const narrowRangeText = (opener: string, openerFreq: number): string =>
