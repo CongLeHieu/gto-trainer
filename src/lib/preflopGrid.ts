@@ -51,12 +51,12 @@ export function fnv1a64(s: string): string {
 }
 
 /** BB ante / no ante, n ≥ 3: the sub-game of opener k depends only on the seats behind him (§8.1, "ring"). */
-const isRing = (g: Pick<PreflopGame, 'n' | 'ante'>) => g.n >= 3 && g.ante.type !== 'classic';
+const isRing = (g: Pick<PreflopGame, 'n' | 'ante' | 'stacks'>) => !g.stacks && g.n >= 3 && g.ante.type !== 'classic';
 const RING_N = 9;
 
 /** The settings (all but the stack) are those of a grid family: the game is precomputed at the grid stacks. */
 export function onPreflopGridFamily(g: PreflopGame): boolean {
-  return PF_GRID.tables.includes(g.n) && PF_GRID.opens.includes(g.openBb)
+  return !g.stacks && PF_GRID.tables.includes(g.n) && PF_GRID.opens.includes(g.openBb)
     && PF_GRID.antes.some((a) => a.type === g.ante.type && a.amount === g.ante.amount)
     && (g.flats ?? 'all') === 'all' && g.allowRaise !== false && (g.realization ?? 'measured') === 'measured';
 }

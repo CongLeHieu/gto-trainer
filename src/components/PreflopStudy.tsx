@@ -14,13 +14,14 @@ import { handFocus, moduleStore } from './moduleStore';
 import { onStudySpot } from './studyLink';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
-import { preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
+import { preflopGameErrors, type PreflopGame, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
 import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
-import { preflopIcmFullChain, preflopIcmGame } from '../lib/preflopIcm';
+import { preflopIcmFullChain, preflopIcmGame, preflopModelName } from '../lib/preflopIcm';
+import { hasSeatStacks } from '../lib/pushfoldMulti';
 import {
   actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
   COLD_3BET_NOTE, noOvercallText,
-  nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_GROUPS,
+  nearestGridStack, nodeDepth, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_GROUPS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
   preflopNode, preflopReport, PreflopReport, rareText, requestedHero, responderOf, sbText, settingsHeroPosition, shownEv, summaryText, villainOf,
 } from '../lib/preflopStudy';
@@ -33,8 +34,8 @@ import { Term } from './Term';
 /** The push/fold Study spot matching a preflop node (§4.5). */
 export interface PushFoldLink { stackBb: number; action: 'open' | 'call'; heroFromBb: number; openerFromBb: number }
 
-/** `situation`: the ICM situation of an ICM answer (icmSituationText at request time, so a stale answer keeps its own). */
-interface Solved { key: string; node: PreflopNode; res: PreflopSolution; situation?: string }
+/** `situation`: the ICM situation of an ICM answer (icmSituationText at request time, so a stale answer keeps its own); `model`: what it pays (preflopModelName). */
+interface Solved { key: string; node: PreflopNode; res: PreflopSolution; situation?: string; model: string }
 
 type PreflopModel = 'chipEV' | 'icm';
 
@@ -48,6 +49,8 @@ const store = moduleStore({
    * it does not apply (chipEV shown, with a note; QA B-44b R-2 / T-3) and comes back when it does.
    */
   model: 'chipEV' as PreflopModel,
+  /** Count the bounties of a PKO / KO event; only where every seat has its own stack. */
+  bounty: true,
   ...initialSolveState<Solved>(),
   /** "Vì sao xấp xỉ?" panel under the results: closed until asked for (on a phone it pushed the grid two screens down). */
   whyOpen: false,
@@ -90,9 +93,10 @@ function useAfter(key: string | null, ms: number): boolean {
 
 export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFoldLink) => void }) {
   const settings = useTournamentSettings();
-  const { choice, filter, model, solved, progress, err, running, cancelledKey, whyOpen } = store.use();
-  const n = settings.tableSize;
-  const game = useMemo(() => preflopGameFromSettings(settings, choice.stackBb), [settings, choice.stackBb]);
+  const { choice, filter, model, bounty, solved, progress, err, running, cancelledKey, whyOpen } = store.use();
+  const perSeat = choice.perSeat === true && hasSeatStacks(settings);
+  const game = useMemo(() => preflopGameFromSettings(settings, choice.stackBb, perSeat), [settings, choice.stackBb, perSeat]);
+  const n = game.n;
   const heroDefault = settingsHeroPosition(settings, n);
   const node = useMemo(() => preflopNode(n, choice, heroDefault), [n, choice, heroDefault]);
   const errors = useMemo(() => preflopGameErrors(game), [game]);
@@ -100,20 +104,27 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   // are solved on demand via "Stack khác". Off the grid: the 1a slider with a debounced auto-solve.
   const onGrid = useMemo(() => onPreflopGridFamily(game), [game]);
   const gridStack = onGrid && PF_QUICK_STACKS.includes(choice.stackBb);
-  const icmGame = useMemo(() => preflopIcmGame(settings, choice.stackBb), [settings, choice.stackBb]);
-  const icmOff = icmOffText('reason' in icmGame ? icmGame.reason : null, gridStack);
-  const icm = model === 'icm' && !icmOff && 'game' in icmGame ? icmGame.game : null;
+  const icmGame = useMemo(() => preflopIcmGame(settings, choice.stackBb, perSeat), [settings, choice.stackBb, perSeat]);
+  const icmOff = icmOffText('reason' in icmGame ? icmGame.reason : null, gridStack || perSeat);
+  const canBounty = perSeat && hasBounty(settings.eventType);
+  const pays = useMemo(() => ({ icm: model === 'icm' && !icmOff, bounty: canBounty && bounty }), [model, icmOff, canBounty, bounty]);
+  /** The payoff game of the model (null: plain chipEV). */
+  const icm = useMemo(() => {
+    if (!pays.icm && !pays.bounty) return null;
+    const x = preflopIcmGame(settings, choice.stackBb, perSeat, pays);
+    return 'game' in x ? x.game : null;
+  }, [settings, choice.stackBb, perSeat, pays]);
   const key = useMemo(() => preflopKey(game, node.opener) + (icm ? `|icm:${fnv1a64(JSON.stringify(icm))}` : ''), [game, node.opener, icm]);
 
   const solve = () => {
     if (errors.length) return;
-    const situation = icm ? icmSituationText(settings, choice.stackBb) : undefined;
-    solver.solve(key, { kind: 'preflop', game, opener: node.opener, ...(icm ? { icm } : {}) }, (res) => ({ key, node, res, situation }));
+    const situation = icm ? icmSituationText(settings, choice.stackBb, perSeat) : undefined, name = preflopModelName(icm ? pays : { icm: false, bounty: false });
+    solver.solve(key, { kind: 'preflop', game, opener: node.opener, ...(icm ? { icm } : {}) }, (res) => ({ key, node, res, situation, model: name }));
   };
   // Solved as soon as the opener sub-game changes (debounced for the stack slider); switching hero among the responders
   // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve. Exception: a BB hero with the default
   // opener faces the BTN raise but the SB jam (B-63), so that switch changes the opener and the key.
-  solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: onGrid ? 0 : 250, start: solve });
+  solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: onGrid || perSeat ? 0 : 250, start: solve });
 
   const fresh = solved?.key === key;
   // Status and Huỷ only for the spot on screen: a cached spot never shows another spot's progress (QA P3-1a T-2 / R-3).
@@ -132,7 +143,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   }, [report, solved]);
   // A batch 2 node the solved sub-game does not have at this stack (no small 3-bet / no 4-bet to size).
   const missing = fresh && solved && !report ? missingNodeText({
-    kind: node.kind, stackBb: choice.stackBb, hero: positionLabels(n)[node.hero], villain: positionLabels(n)[villainOf(node)],
+    kind: node.kind, stackBb: nodeDepth(game, node), hero: positionLabels(n)[node.hero], villain: positionLabels(n)[villainOf(node)],
     threeBet: !!solved.res.vs3bet[responderOf(node)], players: n,
   }) : null;
 
@@ -140,12 +151,12 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
     <div>
       <div className="panel pfs-spot">
         <h2>Lời giải preflop 15–60bb</h2>
-        <SettingsLine settings={settings} />
-        <Notices settings={settings} icm={!!icm} icmOff={icmOff !== null} />
-        <Controls n={n} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
-        <ModelChoice model={model} off={icmOff} fullChain={preflopIcmFullChain(n, node.opener)} />
-        {!onGrid && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
-        {choice.stackBb <= PF_PUSHFOLD_MAX && (
+        <SettingsLine settings={settings} n={n} />
+        <Notices settings={settings} icm={pays.icm} icmOff={icmOff !== null} perSeat={perSeat} bounty={pays.bounty} />
+        <Controls game={game} perSeat={perSeat} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
+        <ModelChoice model={model} off={icmOff} bounty={canBounty ? bounty : null} fullChain={preflopIcmFullChain(n, node.opener)} />
+        {!onGrid && !perSeat && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
+        {!perSeat && choice.stackBb <= PF_PUSHFOLD_MAX && (
           <p className="small pf-pushfold-note">
             Ở {fmtBb(choice.stackBb)}bb 3-bet nhỏ chỉ có khi ≤ 1/3 stack; phần all-in / fold được giải chính xác.
             {/* Facing a min-raise has no push/fold counterpart (push/fold Study covers open shove and call vs shove; QA P3-1a R-7 / T-5). */}
@@ -169,7 +180,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
             </>
           ) : busy ? (
             <>
-              <span className="muted small pf-status" role="status">{icm ? 'Đang giải ICM' : 'Đang giải'}… {progress ? `${icm ? 'bước 2: ' : ''}${progress[0]}/${progress[1]} vòng lặp` : icm ? 'bước 1: giá trị fold theo ICM…' : ''}</span>
+              <span className="muted small pf-status" role="status">{icm ? `Đang giải ${preflopModelName(pays)}` : 'Đang giải'}… {progress ? `${icm ? 'bước 2: ' : ''}${progress[0]}/${progress[1]} vòng lặp` : icm ? 'bước 1: giá trị fold…' : ''}</span>
               <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (!fresh || cancelledKey === key) && !errors.length && <button className="primary" onClick={solve}>Giải</button>}
@@ -177,7 +188,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         {errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
       </div>
-      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} cmp={cmp} situation={solved.situation ?? null} />}
+      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} cmp={cmp} situation={solved.situation ?? null} model={solved.model} />}
       <details id="pfs-why" className="panel pfs-why" open={whyOpen} onToggle={(e) => store.set({ whyOpen: e.currentTarget.open })}>
         <summary>Vì sao xấp xỉ?</summary>
         <ul className="muted small">
@@ -194,9 +205,8 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   );
 }
 
-function SettingsLine({ settings }: { settings: TournamentSettings }) {
+function SettingsLine({ settings, n }: { settings: TournamentSettings; n: number }) {
   const openSettings = useOpenSettings();
-  const n = settings.tableSize;
   const o = settings.open.openBb;
   return (
     <p className="small pf-settings">
@@ -206,12 +216,12 @@ function SettingsLine({ settings }: { settings: TournamentSettings }) {
   );
 }
 
-function Notices({ settings, icm, icmOff }: { settings: TournamentSettings; icm: boolean; icmOff: boolean }) {
+function Notices({ settings, icm, icmOff, perSeat, bounty: counted }: { settings: TournamentSettings; icm: boolean; icmOff: boolean; perSeat: boolean; bounty: boolean }) {
   const late = settings.stage !== 'early' && settings.stage !== 'mid';
   const bounty = hasBounty(settings.eventType);
   const parts = [
     late && !icm ? `${STAGE_LABELS[settings.stage]}: đang xem chipEV${icmOff ? '.' : ' — chọn Mô hình ICM bên dưới để tính ICM.'}` : '',
-    bounty ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty (bàn này stack đều nhau). Với ≤ 20bb, lời giải push/fold có bounty.` : '',
+    bounty && !counted ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty. ${perSeat ? 'Bật “Tính bounty” bên dưới.' : 'Chọn “Stack từng ghế” để tính: ai ăn được bounty của ai phụ thuộc stack.'}` : '',
   ].filter(Boolean);
   return (
     <>
@@ -231,7 +241,7 @@ const showWhy = () => {
  * chipEV / ICM switch (B-44b): a fieldset (QA B-44b U-13); ICM disabled with the reason tied to it (U-5). The chipEV
  * radio also stores chipEV on click, so it can be picked while it shows checked because ICM does not apply (R-2).
  */
-function ModelChoice({ model, off, fullChain }: { model: PreflopModel; off: string | null; fullChain: boolean }) {
+function ModelChoice({ model, off, bounty, fullChain }: { model: PreflopModel; off: string | null; bounty: boolean | null; fullChain: boolean }) {
   const icmShown = model === 'icm' && !off;
   const pickChip = () => store.set({ model: 'chipEV' });
   return (
@@ -241,11 +251,12 @@ function ModelChoice({ model, off, fullChain }: { model: PreflopModel; off: stri
       <label><input type="radio" name="pfs-model" checked={icmShown} disabled={off !== null} onChange={() => store.set({ model: 'icm' })}
         aria-describedby={off ? 'pfs-model-off' : icmShown ? 'pfs-model-note' : undefined} /> ICM (so sánh với chipEV)</label>
       {off && <span id="pfs-model-off" className="muted small pf-model-off">{off}{model === 'icm' && ' Đang hiển thị chipEV; ICM bật lại khi áp dụng được.'}</span>}
-      {icmShown && (
+      {bounty !== null && <label><input type="checkbox" checked={bounty} onChange={(e) => store.set({ bounty: e.target.checked })} /> Tính bounty</label>}
+      {(icmShown || bounty) && (
         <span id="pfs-model-note" className="muted small pf-model-note">
           Tính trên máy bạn (vài giây). {fullChain
-            ? 'Các vị trí open sau người open cũng tính theo ICM.'
-            : 'Xấp xỉ: các vị trí open sau người open vẫn theo chipEV, nên range open ICM hơi chặt hơn thực tế.'}{' '}
+            ? `Các vị trí open sau người open cũng tính theo ${preflopModelName({ icm: icmShown, bounty: bounty === true })}.`
+            : `Xấp xỉ: các vị trí open sau người open vẫn theo chipEV${icmShown ? ', nên range open ICM hơi chặt hơn thực tế' : ', chưa tính bounty'}.`}{' '}
           <button type="button" className="link small" onClick={showWhy}>Vì sao xấp xỉ?</button>
         </span>
       )}
@@ -267,10 +278,11 @@ const pickGridStack = (value: string) => {
 /** Villain select label: the villain's role at the node (QA B-44a U-7). */
 const villainSelectLabel = (kind: PreflopNode['kind']) => (isAfterRaise(kind) ? `Người ${FACING_WHAT[kind as PreflopFacingKind]}` : 'Người open');
 
-function Controls({ n, node, choice, onGrid, limp, note, missing }: {
-  n: number; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; limp: boolean; note: string | null; missing: MissingNode | null;
+function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing }: {
+  game: PreflopGame; perSeat: boolean; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; limp: boolean; note: string | null; missing: MissingNode | null;
 }) {
-  const labels = positionLabels(n);
+  const { n } = game, labels = positionLabels(n);
+  const settings = useTournamentSettings(), openSettings = useOpenSettings(), hasStacks = hasSeatStacks(settings);
   const [other, setOther] = useState('');
   const custom = otherStack(other);
   const hint = otherStackHint(other);
@@ -284,7 +296,14 @@ function Controls({ n, node, choice, onGrid, limp, note, missing }: {
       : openerHero ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
   return (
     <>
-      <div className="row">
+      <div className="row" role="radiogroup" aria-label="Nguồn stack">
+        <label><input type="radio" name="pfs-source" checked={!perSeat} onChange={() => update({ perSeat: false })} /> Mọi người cùng stack</label>
+        <label><input type="radio" name="pfs-source" disabled={!hasStacks} checked={perSeat} onChange={() => update({ perSeat: true })} /> Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}</label>
+        <button className="link small" onClick={() => openSettings('stacks')}>{hasStacks ? 'Sửa stack' : 'Nhập stack từng ghế'}</button>
+      </div>
+      {perSeat ? (
+        <p className="small pf-seat-stacks">{game.stacks!.map((s, p) => <span key={p} className={p === node.hero ? 'pf-seat-hero' : ''}>{labels[p]} <b>{fmtBb(s)}bb</b></span>)}</p>
+      ) : <div className="row">
         <label htmlFor="pfs-stack">Stack mỗi người: <b>{fmtBb(choice.stackBb)} bb</b>{offGridStack && ' (giải trực tiếp)'}</label>
         {onGrid ? (
           <input id="pfs-stack" type="range" min={0} max={PF_QUICK_STACKS.length - 1} step={1} value={snap}
@@ -307,7 +326,7 @@ function Controls({ n, node, choice, onGrid, limp, note, missing }: {
             {hint && <span className="muted small pf-other-hint" role="note">{hint}</span>}
           </span>
         )}
-      </div>
+      </div>}
       <div className="pf-nodes" role="radiogroup" aria-label="Tình huống">
         {/* The limp nodes only where the SB may limp (or one is still chosen after the settings changed). */}
         {PF_NODE_GROUPS.filter(([, list]) => list.some(([k]) => k === node.kind) || (isLimpKind(list[0][0]) ? limp : isCallKind(list[0][0]) ? n > 2 : true)).map(([name, list]) => {
@@ -383,9 +402,9 @@ function SeatSelect({ label, seats, value, n, onPick }: { label: string; seats: 
   );
 }
 
-interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean; filter: HandFilter; cmp: IcmComparison | null; situation: string | null }
+interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean; filter: HandFilter; cmp: IcmComparison | null; situation: string | null; model: string }
 
-const Results = memo(function Results({ r, res, stale, filter, cmp, situation }: ResultsProps) {
+const Results = memo(function Results({ r, res, stale, filter, cmp, situation, model }: ResultsProps) {
   const inFilter = useMemo(() => HAND_CLASSES.map((h) => matchesFilter(h, filter)), [filter]);
   const opener = r.labels[r.node.opener];
   const title = useRef<HTMLHeadingElement>(null);
@@ -402,11 +421,11 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
     <div className="panel pfs-results">
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
       {res.gridNote && <p className="small pf-gridnote">{gridNoteText(res.gridNote)}</p>}
-      <h3 className="pf-title" ref={title} tabIndex={-1}>{nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
+      <h3 className="pf-title" ref={title} tabIndex={-1}>{nodeTitle(r, model)} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
       {res.icm && (
         // QA B-44b U-7 / R-1 / P-5: which ICM situation, and the approximations of this answer.
         <p className="small muted pf-icm-situation">
-          ICM · {situation}{res.icm.chain === 'chipEV' ? ' · vị trí open sau theo chipEV (xấp xỉ)' : ''}
+          {model} · {situation}{res.icm.chain === 'chipEV' ? ' · vị trí open sau theo chipEV (xấp xỉ)' : ''}
         </p>
       )}
       {r.rare ? <p className="small st-rare" role="note">{rareText(r)}</p> : <>
@@ -420,7 +439,7 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
         {r.node.kind === 'vsIso' && !r.actions.includes('raise') && <p className="small pf-narrow" role="note">{LIMP_RAISE_NOTE}</p>}
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(r.labels[villainOf(r.node)], r.openerFreq)}</p>}
         <p className="small pf-summary">{summaryText(r)}</p>
-        {cmp && <p className="small pf-compare">{icmComparisonText(cmp, r.node.kind)}</p>}
+        {cmp && <p className="small pf-compare">{icmComparisonText(cmp, r.node.kind, model)}</p>}
         <div className="row" role="group" aria-label="Lọc tay bài">
           {HAND_FILTERS.map(([f, l]) => (
             <button key={f} className={filter === f ? 'active' : ''} aria-pressed={filter === f} onClick={() => store.set({ filter: f })}>{l}</button>
@@ -430,16 +449,16 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
           <p className="small pf-model-note">Ngoài đời hiếm ai all-in sâu như vậy. Range all-in của mô hình ở đây rộng hơn thật, nên đừng call rộng theo bảng này; drill cũng không chia tình huống này.</p>
         )}
         <div className="grid-split">
-          <Grid r={r} title={nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} inFilter={inFilter} moved={cmp?.moved ?? null} />
+          <Grid r={r} title={nodeTitle(r, model)} inFilter={inFilter} moved={cmp?.moved ?? null} />
           <div className="grid-side">
             <Legend r={r} moved={!!cmp?.movedCount} />
-            <Detail r={r} chipFreq={cmp?.chipFreq ?? null} />
+            <Detail r={r} chipFreq={cmp?.chipFreq ?? null} model={model} />
           </div>
         </div>
       </>}
       <p className="small muted pf-footer">
         {res.source === 'grid' ? gridFooterText(res.exploitability, opener, res.iterations, res.converged) : <>
-          <Term id="exploitability">Exploitability</Term> {res.exploitability.toFixed(4)} bb{res.icm ? ' tương đương (ICM)' : ''} / khi fold tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
+          <Term id="exploitability">Exploitability</Term> {res.exploitability.toFixed(4)} bb{res.icm ? ` tương đương (${model})` : ''} / khi fold tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
           {!res.converged && ` — chưa đạt mục tiêu ${res.target} bb`}
         </>}
       </p>
@@ -482,7 +501,7 @@ function Grid({ r, title, inFilter, moved }: { r: PreflopReport; title: string; 
   return <HandGrid label={title} cells={cells} inFilter={inFilter} className="pf-grid" hl={useFocused()} selected={useSelected()} onHover={setHover} onSelect={select} />;
 }
 
-function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[][] | null }) {
+function Detail({ r, chipFreq, model }: { r: PreflopReport; chipFreq: (number | null)[][] | null; model: string }) {
   const h = useFocused();
   if (h < 0) return <p className="small pf-detail"><GridHint /></p>;
   const hand = HAND_CLASSES[h];
@@ -505,9 +524,9 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
             {/* QA B-44b U-3 / P-4 / U-4: what each column holds; the parenthetical on its own line so the table fits 375px. */}
             <tr>
               <th>{hand.label} · {hand.combos.length} combo</th>
-              <th className="numc">{chipFreq ? 'Tần suất ICM' : 'Tần suất'}</th>
+              <th className="numc">{chipFreq ? `Tần suất ${model}` : 'Tần suất'}</th>
               {chipFreq && <th className="numc">Tần suất chipEV</th>}
-              <th className="numc">{chipFreq ? 'EV ICM' : 'EV'}<br /><span className="muted small">({chipFreq ? 'bb tương đương, ' : ''}so với {r.base})</span></th>
+              <th className="numc">{chipFreq ? `EV ${model}` : 'EV'}<br /><span className="muted small">({chipFreq ? 'bb tương đương, ' : ''}so với {r.base})</span></th>
               <th />
             </tr>
           </thead>

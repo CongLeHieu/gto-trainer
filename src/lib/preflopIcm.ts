@@ -7,7 +7,7 @@
 // slightly too tight) that keeps one request to one solve.
 import type { TieEquityMatrix } from './chips';
 import { CHIP_EV_PAYOFF, preflopSeatValues, preflopWalkValue, PreflopGame, PreflopPayoff, PreflopProfile } from './preflop';
-import { gameFromSettings, gameUtility, MultiGame } from './pushfoldMulti';
+import { bountyPayoff, gameFromSettings, gameUtility, MultiGame } from './pushfoldMulti';
 import { allSeated, allSeatedMsg, TournamentSettings } from './tournament';
 
 export type PreflopIcmPayoff = PreflopPayoff & { chipValue: number };
@@ -15,13 +15,17 @@ export type PreflopIcmPayoff = PreflopPayoff & { chipValue: number };
 /** ICM payoffs of a push/fold game whose stacks are the preflop game's, in bb-equivalents (non-linear). */
 export function preflopIcmPayoff(icm: MultiGame): PreflopIcmPayoff {
   const u = gameUtility(icm);
-  return { util: u.util, linear: icm.mode === 'chipEV' && !icm.bounty, chipValue: u.chipValue };
+  const { bounty } = icm;
+  return {
+    util: u.util, linear: icm.mode === 'chipEV' && !bounty, chipValue: u.chipValue,
+    ...(bounty ? { bounty: (loser: number) => bountyPayoff(icm, bounty.units[loser]) / u.chipValue } : {}),
+  };
 }
 
-/** Why an ICM game does not fit the preflop game (Vietnamese; empty = fits): same seats, every stack = stackBb, same antes. */
+/** Why an ICM game does not fit the preflop game (Vietnamese; empty = fits): same seats, stacks and antes. */
 export function preflopIcmGameErrors(g: PreflopGame, icm: MultiGame): string[] {
   const err: string[] = [];
-  if (icm.stacks.length !== g.n || icm.stacks.some((s) => Math.abs(s - g.stackBb) > 1e-9)) err.push('ICM: stack ở bàn phải đều bằng stack đang xem');
+  if (icm.stacks.length !== g.n || icm.stacks.some((s, p) => Math.abs(s - (g.stacks?.[p] ?? g.stackBb)) > 1e-9)) err.push('ICM: stack ở bàn phải đều bằng stack đang xem');
   if (icm.ante.type !== g.ante.type || Math.abs(icm.ante.amount - g.ante.amount) > 1e-9) err.push('ICM: ante khác thiết lập');
   return err;
 }
@@ -68,12 +72,17 @@ export function preflopFoldValue(
   return v;
 }
 
+/** What a preflop answer pays besides chips: ICM, the bounties of a PKO / KO, or both. */
+export interface PreflopModel { icm: boolean; bounty: boolean }
+export const preflopModelName = (x: PreflopModel): string => (x.icm ? (x.bounty ? 'ICM + bounty' : 'ICM') : x.bounty ? 'chipEV + bounty' : 'chipEV');
+
 /**
- * The ICM game of the settings for the preflop Study at a uniform stack (payouts, players left, the field: as push/fold
- * ICM), or why ICM does not apply (Vietnamese). Bounties are not modelled: with uniform stacks PKO is off (stackChoice).
+ * The payoff game of the settings for the preflop Study (payouts, players left, the field: as push/fold ICM), or why it
+ * does not apply (Vietnamese). At a uniform `stackBb`, or with `perSeat` the stacks of the settings; only those can have
+ * bounties (with equal stacks everyone covers everyone; stackChoice).
  */
-export function preflopIcmGame(s: TournamentSettings, stackBb: number): { game: MultiGame } | { reason: string } {
-  if (allSeated(s)) return { reason: allSeatedMsg(s) };
-  const r = gameFromSettings(s, { mode: 'icm', stackSource: 'uniform', uniformBb: stackBb, pko: false });
+export function preflopIcmGame(s: TournamentSettings, stackBb: number, perSeat = false, model: PreflopModel = { icm: true, bounty: false }): { game: MultiGame } | { reason: string } {
+  if (model.icm && allSeated(s)) return { reason: allSeatedMsg(s) };
+  const r = gameFromSettings(s, { mode: model.icm ? 'icm' : 'chipEV', stackSource: perSeat ? 'settings' : 'uniform', uniformBb: stackBb, pko: perSeat && model.bounty });
   return r.errors.length ? { reason: r.errors.join('; ') } : { game: r.game };
 }

@@ -7,10 +7,11 @@ import { fmtBb, pct, pctShare, signed } from './format';
 import { HAND_CLASSES, rangeWeight } from './hands';
 import { clamp, largestRemainder } from './num';
 import {
-  mapCallNodes, PfAction, PreflopCallNode, PreflopCallNodes, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_REACH_EPS, PreflopSeatNode, PREFLOP_TARGET,
+  mapCallNodes, PfAction, PreflopCallNode, PreflopCallNodes, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_REACH_EPS, PreflopSeatNode, PREFLOP_TARGET, tableDepth,
 } from './preflop';
 import { PF_GRID } from './preflopGrid';
 import type { PreflopGridNote, PreflopSource } from './preflopService';
+import { hasSeatStacks, settingsSeatOrder } from './pushfoldMulti';
 import { STAGE_LABELS, type TournamentSettings } from './tournament';
 
 const N = 169;
@@ -64,7 +65,7 @@ export const isCallVsJam = (kind: PreflopNodeKind): boolean => kind === 'vsJam' 
  * null or absent = defaultResponder. After a cold call the picks are the opener, the caller (`callerFromBb`, default
  * defaultCaller) and, for the opener and the caller, the seat that squeezed (`villainFromBb`).
  */
-export interface PreflopChoice { stackBb: number; kind: PreflopNodeKind; heroFromBb: number | null; openerFromBb: number | null; villainFromBb?: number | null; callerFromBb?: number | null }
+export interface PreflopChoice { stackBb: number; kind: PreflopNodeKind; heroFromBb: number | null; openerFromBb: number | null; villainFromBb?: number | null; callerFromBb?: number | null; /** The stacks of the settings, seat by seat, instead of `stackBb` (B-48). */ perSeat?: boolean }
 
 /**
  * A node: the hero (who decides), the opener (whose sub-game it is) and the responder of the result's seat-indexed
@@ -120,9 +121,10 @@ export const PF_NARROW_RANGE = 0.03;
  */
 export const PF_NARROW_LATER = 0.01;
 
-/** The solver game of the settings: table size, antes, open size and whether the SB may limp; every seat holds `stackBb`. */
-export function preflopGameFromSettings(s: TournamentSettings, stackBb: number): PreflopGame {
-  return { n: s.tableSize, stackBb, ante: { ...s.ante }, openBb: s.open.openBb, ...(s.open.sb === 'limpRaise' ? { sbLimp: true } : {}) };
+/** The solver game of the settings: table size, antes, open size and whether the SB may limp; every seat holds `stackBb`, or with `perSeat` (and stacks in the settings) its own. */
+export function preflopGameFromSettings(s: TournamentSettings, stackBb: number, perSeat = false): PreflopGame {
+  const stacks = perSeat && hasSeatStacks(s) ? settingsSeatOrder(s, s.stacks!.length).map((i) => s.stacks![i]) : undefined;
+  return { ...(stacks ? { n: stacks.length, stackBb: tableDepth(stacks), stacks } : { n: s.tableSize, stackBb }), ante: { ...s.ante }, openBb: s.open.openBb, ...(s.open.sb === 'limpRaise' ? { sbLimp: true } : {}) };
 }
 
 /** The SB's options in the settings line: "SB limp hoặc raise 3bb" / "SB chỉ raise 3bb"; heads-up the SB is the button. */
@@ -279,7 +281,9 @@ const smallPlayBb = (stackBb: number) => (stackBb >= 40 ? 0.5 : stackBb >= VERY_
 export interface PreflopReport {
   node: PreflopNode;
   labels: string[];
+  /** Stack of every seat; with `stacks` the most the hero can lose to the villain (first in: to the biggest stack behind him). */
   stackBb: number;
+  stacks?: readonly number[];
   actions: PfAction[];
   sizes: number[];
   /** Per action, 169: frequency rounded to 3 decimals (each row sums to 1). */
@@ -428,11 +432,17 @@ export function preflopEquities(m: TieEquityMatrix, res: PreflopOpenerResult): P
   return { ...Object.fromEntries(PF_SEAT_KINDS.map((kind) => [kind, of(kind)])), calls } as PreflopEquities;
 }
 
+/** The chips at stake between the hero and the villain of a node, bb (PreflopReport.stackBb). */
+export function nodeDepth(g: { stackBb: number; stacks?: readonly number[] }, node: PreflopNode): number {
+  if (!g.stacks) return g.stackBb;
+  return Math.min(g.stacks[node.hero], node.kind === 'rfi' ? Math.max(...g.stacks.slice(node.hero + 1)) : g.stacks[villainOf(node)]);
+}
+
 /** The node report of a solved sub-game; equities vs the opener's range from `eqs` (preflopEquities, sent by the worker). */
 export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?: PreflopEquities): PreflopReport {
   const sol = nodeSolution(res, node);
   if (!sol) throw new Error('Tình huống không có trong lời giải');
-  const nA = sol.actions.length;
+  const nA = sol.actions.length, stackBb = nodeDepth(res, node);
   const freq: number[][] = Array.from({ length: nA }, () => new Array<number>(N));
   for (let h = 0; h < N; h++) {
     const row = roundRow(sol.freq.map((f) => f[h]));
@@ -448,15 +458,15 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     for (let a = 1; a < nA; a++) if (sol.ev[a][h] > sol.ev[top][h] + 1e-12) top = a;
     let b = top;
     for (let a = 0; a < nA; a++) if (sol.ev[top][h] - sol.ev[a][h] < BEST_TIE_BB && freq[a][h] > freq[b][h]) b = a;
-    if (sol.actions[b] !== 'allin' || res.stackBb < DEEP_JAM_BB) return b;
+    if (sol.actions[b] !== 'allin' || stackBb < DEEP_JAM_BB) return b;
     // Deep, as good as equal, and one of them risks the whole stack: the lesson is the smaller play, not the jam.
     let small = -1;
     for (let a = 0; a < nA; a++) {
-      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && evVsFold[a][h] > 0 && sol.ev[top][h] - sol.ev[a][h] < smallPlayBb(res.stackBb) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
+      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && evVsFold[a][h] > 0 && sol.ev[top][h] - sol.ev[a][h] < smallPlayBb(stackBb) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
     }
     // Nobody shoves 40bb over an open and a call with aces: the squeeze is the play, whatever a model that never squeezes there says.
     const raise = sol.actions.indexOf('raise');
-    if (small < 0 && node.kind === 'vsCall' && res.stackBb >= 40 && raise >= 0 && evVsFold[raise][h] > 0) small = raise;
+    if (small < 0 && node.kind === 'vsCall' && stackBb >= 40 && raise >= 0 && evVsFold[raise][h] > 0) small = raise;
     return small < 0 ? b : small;
   });
   const reach = heroReach(res, node);
@@ -502,7 +512,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
   }
   const rare = node.kind !== 'rfi' && (openerFreq < RARE_NODE || reachFreq < RARE_NODE);
   return {
-    node, labels: res.labels, stackBb: res.stackBb, actions: sol.actions, sizes: sol.sizes, freq, evVsFold, base: fold >= 0 ? 'fold' : 'check', best, summary, mixed,
+    node, labels: res.labels, stackBb, ...(res.stacks ? { stacks: res.stacks } : {}), actions: sol.actions, sizes: sol.sizes, freq, evVsFold, base: fold >= 0 ? 'fold' : 'check', best, summary, mixed,
     equityVsOpener, reach, reachFreq, rare, facingSize,
     narrow: node.kind !== 'rfi' && !rare && openerFreq < (isAfterRaise(node.kind) ? PF_NARROW_LATER : PF_NARROW_RANGE), openerFreq,
     openSize: actionSize(res.open, 'raise'), openerAllIn: actionSize(res.open, 'allin'),
@@ -535,9 +545,10 @@ export const FACING_WHAT: Record<PreflopFacingKind, string> = {
  * "BTN open (RFI) — 25bb — chipEV" / "BB vs BTN open 2bb — 25bb — chipEV" / "BB vs BTN shove — 25bb — chipEV";
  * "BB vs SB limp — …", "SB limp, gặp BB raise 3bb — …"; batch 2: "UTG vs BTN 3-bet 6bb — 60bb — chipEV", "BTN vs UTG 4-bet 15bb — …", "UTG vs BTN 5-bet shove — …".
  */
-export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'> & Partial<Pick<PreflopReport, 'facingSize'>>, model: 'chipEV' | 'ICM' = 'chipEV'): string {
+export function nodeTitle(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openSize'> & Partial<Pick<PreflopReport, 'facingSize' | 'stacks'>>, model = 'chipEV'): string {
   const { node, labels } = r;
-  const tail = `— ${fmtBb(r.stackBb)}bb — ${model}`;
+  const own = r.stacks && ((p: number) => `${labels[p]} ${fmtBb(r.stacks![p])}bb`);
+  const tail = `— ${own ? (node.kind === 'rfi' ? own(node.hero) : `${own(node.hero)}, ${own(villainOf(node))}`) : `${fmtBb(r.stackBb)}bb`} — ${model}`;
   if (node.kind === 'rfi') return `${labels[node.hero]} open (RFI) ${tail}`;
   const size = node.kind === 'vsRaise' || node.kind === 'vsCall' ? r.openSize : ['vs3bet', 'vs4bet', 'vsIso', 'vsSqueeze', 'callVsSqueeze', 'cold3bet'].includes(node.kind) ? (r.facingSize ?? NaN) : NaN;
   const what = Number.isFinite(size) ? `${FACING_WHAT[node.kind]} ${fmtBb(size)}bb` : FACING_WHAT[node.kind];
@@ -789,9 +800,10 @@ const PF_ICM_DELTA_SHOWN = 5;
  * model, the change in points when ≥ PF_ICM_DELTA_SHOWN. A chipEV node that is never or rarely reached says so instead
  * of percentages (T-2).
  */
-export function icmComparisonText(c: IcmComparison, kind: PreflopNodeKind): string {
-  if (c.chipReach === 'none') return 'chipEV → ICM: chipEV không đến được tình huống này (chỉ xảy ra khi tính ICM) — không có tần suất chipEV để so sánh.';
-  if (c.chipReach === 'rare') return `chipEV → ICM: chipEV hiếm khi đến tình huống này (${pctShare(c.chipPct, 1)} tay) — so sánh tần suất không có ý nghĩa.`;
+export function icmComparisonText(c: IcmComparison, kind: PreflopNodeKind, model = 'ICM'): string {
+  const head = `chipEV → ${model}`;
+  if (c.chipReach === 'none') return `${head}: chipEV không đến được tình huống này (chỉ xảy ra khi tính ${model}) — không có tần suất chipEV để so sánh.`;
+  if (c.chipReach === 'rare') return `${head}: chipEV hiếm khi đến tình huống này (${pctShare(c.chipPct, 1)} tay) — so sánh tần suất không có ý nghĩa.`;
   const order = [...c.rows.filter((r) => r.action !== 'fold'), ...c.rows.filter((r) => r.action === 'fold')];
   const parts = order.filter((r) => r.icm >= 0.05 || r.chip >= 0.05).map((r) => {
     const d = r.icm - r.chip;
@@ -799,7 +811,7 @@ export function icmComparisonText(c: IcmComparison, kind: PreflopNodeKind): stri
   });
   const moved = c.movedCount ? `${c.movedCount} loại tay đổi ≥ ${PF_ICM_MOVED * 100}% (◥ ở góc ô)` : `không loại tay nào đổi ≥ ${PF_ICM_MOVED * 100}%`;
   const base = c.ownRanges ? ' — % của range đến được tình huống trong từng mô hình (hai range khác nhau)' : '';
-  return `chipEV → ICM: ${parts.join(' · ')} · ${moved}${base}`;
+  return `${head}: ${parts.join(' · ')} · ${moved}${base}`;
 }
 
 const ICM_OFF_PREFIX = 'ICM không áp dụng: ';
@@ -820,7 +832,7 @@ export function icmOffText(reason: string | null, gridStack: boolean): string | 
  * stack on screen, the other tables (the field) at the settings' average stack. "Bubble · còn 165/1000 người · bàn này
  * stack đều 25bb, các bàn khác theo stack trung bình 40bb".
  */
-export function icmSituationText(s: Pick<TournamentSettings, 'stage' | 'playersLeft' | 'fieldSize' | 'avgStackBb' | 'tableSize'>, stackBb: number): string {
-  const field = s.playersLeft > s.tableSize ? `, các bàn khác theo stack trung bình ${fmtBb(s.avgStackBb)}bb` : '';
-  return `${STAGE_LABELS[s.stage]} · còn ${s.playersLeft.toLocaleString('vi-VN')}/${s.fieldSize.toLocaleString('vi-VN')} người · bàn này stack đều ${fmtBb(stackBb)}bb${field}`;
+export function icmSituationText(s: Pick<TournamentSettings, 'stage' | 'playersLeft' | 'fieldSize' | 'avgStackBb' | 'tableSize' | 'stacks'>, stackBb: number, perSeat = false): string {
+  const field = s.playersLeft > (perSeat ? s.stacks!.length : s.tableSize) ? `, các bàn khác theo stack trung bình ${fmtBb(s.avgStackBb)}bb` : '';
+  return `${STAGE_LABELS[s.stage]} · còn ${s.playersLeft.toLocaleString('vi-VN')}/${s.fieldSize.toLocaleString('vi-VN')} người · bàn này ${perSeat ? 'theo stack từng ghế' : `stack đều ${fmtBb(stackBb)}bb`}${field}`;
 }

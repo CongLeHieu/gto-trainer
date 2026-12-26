@@ -22,6 +22,8 @@
 /* QA P3-1b T-8: the status row keeps one button's height when idle, so an instant stack switch does not move the results. */
 .pfs-spot .pf-statusrow { min-height: calc(1.5em + 14px); }
 .pf-other-hint { flex-basis: 100%; }
+.pf-seat-stacks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.pf-seat-hero { text-decoration: underline; text-underline-offset: 3px; }
 .pfs-results .pf-narrow { color: #e0b040; margin: 4px 0; }
 .pfs-results .pf-model-note { color: var(--warn); }
 /* QA P3-1a T-6: the detail table (4 actions + "★ tốt nhất") fits a 390px screen: headers wrap, tighter cells. */

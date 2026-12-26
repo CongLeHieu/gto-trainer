@@ -1,11 +1,11 @@
 // B-48: a stack per seat in the preflop solver.
 import { describe, expect, it } from 'vitest';
-import { type PreflopGame, preflopGameErrors, preflopKey, preflopSeatValues, preflopWalkValue, resultProfile, solvePreflopOpener } from '../src/lib/preflop';
+import { type PreflopGame, preflopGameErrors, preflopKey, preflopSeatValues, preflopWalkValue, resultProfile, tableDepth, solvePreflopOpener } from '../src/lib/preflop';
 import { pctOf } from './helpers-b48';
 import { shippedTieMatrix } from './helpers';
 
 const m = shippedTieMatrix();
-const g = (stacks: number[], more: Partial<PreflopGame> = {}): PreflopGame => ({ n: stacks.length, stackBb: Math.max(...stacks), stacks, ante: { type: 'bb', amount: 1 }, openBb: 2, ...more });
+const g = (stacks: number[], more: Partial<PreflopGame> = {}): PreflopGame => ({ n: stacks.length, stackBb: tableDepth(stacks), stacks, ante: { type: 'bb', amount: 1 }, openBb: 2, ...more });
 const uniform = (n: number, stackBb: number): PreflopGame => ({ n, stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2 });
 const fixed = { target: 0, maxIterations: 200 };
 

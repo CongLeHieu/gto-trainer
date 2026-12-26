@@ -26,7 +26,7 @@ import type { AnteType } from './tournament';
 export interface PreflopGame {
   /** Table size: 2, 6, 7, 8, 9. */
   n: number;
-  /** Stack of every seat, bb (10–100); with `stacks`: the biggest one. */
+  /** Stack of every seat, bb (10–100); with `stacks`: the second biggest one (`tableDepth`). */
   stackBb: number;
   /** Stack per seat (UTG … BB), bb, antes and blinds included (B-48); without it every seat has `stackBb`. */
   stacks?: readonly number[];
@@ -73,6 +73,8 @@ export interface PreflopOpenerResult {
   k: number;
   labels: string[];
   stackBb: number;
+  /** Per-seat stacks of the game, when it has them. */
+  stacks?: readonly number[];
   /** k: fold / call (the SB's limp, `sbLimp` only) / raise / allin (no raise when allowRaise is false). */
   open: PreflopNodeSolution;
   /** Index j (responder seat); null for j ≤ k. Responder vs the raise: fold / call / raise (3-bet, when available) / allin. */
@@ -126,16 +128,22 @@ const CHECK_EVERY = 10;
 /** Small trees meet the target early, with single hands facing a rare all-in still 0.1–0.2bb off: they get this many iterations anyway. */
 const MIN_ITERATIONS = 400;
 
+/** The most chips a table with these stacks can play for: the second biggest stack. */
+export const tableDepth = (stacks: readonly number[]): number => [...stacks].sort((a, b) => b - a)[1];
+
 /** Vietnamese validation messages; empty = valid. */
 export function preflopGameErrors(g: PreflopGame): string[] {
   const err: string[] = [];
-  if (!PREFLOP_TABLE_SIZES.includes(g.n)) err.push('Số người ở bàn phải là 2, 6, 7, 8 hoặc 9');
+  // A final table shrinks to 3–5 players: with their own stacks they are solved too.
+  if (!PREFLOP_TABLE_SIZES.includes(g.n) && !(g.stacks && g.n >= 2 && g.n <= 9)) err.push('Số người ở bàn phải là 2, 6, 7, 8 hoặc 9');
   const min = g.allowRaise === false ? PUSH_FOLD_MIN_STACK : PREFLOP_MIN_STACK;
   if (!isNum(g.stackBb) || g.stackBb < min || g.stackBb > PREFLOP_MAX_STACK) err.push(`Stack phải từ ${min} đến ${PREFLOP_MAX_STACK}bb`);
   if (!isNum(g.openBb) || g.openBb < 2 || g.openBb > 5) err.push('Cỡ open phải từ 2 đến 5bb');
   if (g.stacks) {
     if (g.stacks.length !== g.n) err.push('Cần stack của từng ghế');
-    else if (g.stacks.some((s) => !isNum(s) || s < SEAT_MIN_STACK || s > PREFLOP_MAX_STACK)) err.push(`Stack từng ghế phải từ ${SEAT_MIN_STACK} đến ${PREFLOP_MAX_STACK}bb`);
+    else if (g.stacks.some((s) => !isNum(s) || s < SEAT_MIN_STACK)) err.push(`Stack từng ghế phải từ ${SEAT_MIN_STACK}bb trở lên`);
+    else if (tableDepth(g.stacks) > PREFLOP_MAX_STACK) err.push(`Có từ hai người trên ${PREFLOP_MAX_STACK}bb: lời giải chỉ tính tới ${PREFLOP_MAX_STACK}bb`);
+    if (g.stacks.length === g.n && Math.abs(tableDepth(g.stacks) - g.stackBb) > 1e-9) err.push('Stack của bàn không khớp stack từng ghế');
   }
   const a = g.ante;
   if (!a || !['bb', 'classic', 'none'].includes(a.type) || !isNum(a.amount) || a.amount < 0 || a.amount > 2 || (a.type === 'none' && a.amount !== 0)) {
@@ -232,6 +240,8 @@ export function calledPotChips(g: PreflopGame, k: number, j: number, t: CalledPo
 export interface PreflopPayoff {
   util: (stacks: readonly number[], winner?: number, loser?: number) => Float64Array;
   linear: boolean;
+  /** What busting seat `loser` pays the winner besides the chips (PKO / KO), in the units of `util`. */
+  bounty?: (loser: number) => number;
 }
 export const CHIP_EV_PAYOFF: PreflopPayoff = { util: (s) => Float64Array.from(s), linear: true };
 
@@ -385,7 +395,9 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     const ps = s.live.map((e) => e.node.seat), pot = inv.reduce((a, b) => a + b, antes);
     const behind = Math.min(...ps.map((p) => live[p] - inv[p])), spr = behind / pot;
     let win = ps.map((w) => pay.util(taken(inv, w)));
-    const phi = stacksIn(spr) / (ps.length - 1);
+    // A bounty is dead money for whoever can win it: the stacks go in as often as with that much more in the pot (the average per player).
+    const prize = pay.bounty ? ps.reduce((sum, w) => sum + ps.reduce((b, l) => (l !== w && live[l] - inv[l] <= behind + 1e-9 ? b + pay.bounty!(l) : b), 0), 0) / ps.length : 0;
+    const phi = stacksIn(behind / (pot + prize)) / (ps.length - 1);
     if (!linear && phi > 0) {
       const ai = allInPay(inv, ps, (p) => inv[p] + behind).win, potAI = pot + ps.length * behind;
       win = win.map((u, w) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * ai[w][p] + (behind / potAI) * ai.reduce((a, v) => a + v[p], 0))));
@@ -575,7 +587,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     tree.values('avg', anyone, foldK, (d, h) => d.prev !== null && d.prev.r[h] < PREFLOP_DISPLAY_EPS);
     const nodes = layout((d): PreflopNodeSolution => ({ actions: d.actions.slice(), sizes: d.sizes.slice(), freq: freq.get(d)!, ev: tree.evs(d) }));
     for (const [d, f] of freq) d.avg.forEach((a, i) => a.set(f[i]));
-    return { n, k, labels: positionLabels(n), stackBb: g.stackBb, ...nodes, exploitability, iterations, converged, target };
+    return { n, k, labels: positionLabels(n), stackBb: g.stackBb, ...(g.stacks ? { stacks: g.stacks } : {}), ...nodes, exploitability, iterations, converged, target };
   };
   return { tree, each, evaluate, publishBestResponses, purify, result, foldK, opener, others };
 }
