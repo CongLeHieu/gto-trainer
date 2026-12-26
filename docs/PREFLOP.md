@@ -1024,3 +1024,25 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
   behind a 3-bet, two callers of an all-in, limps before the SB, and a player who called going on after the opener did.
 - **Checks.** Small trees against brute force, chip conservation, every node's EV by profile evaluation, bands on the shipped grid
   (`gridBandFailures`).
+
+## 12. A stack per seat and bounties (B-48, built 2026-12-26)
+
+- `PreflopGame.stacks` (UTG … BB, bb before antes and blinds); `stackBb` is then the second biggest stack (`tableDepth`), the
+  most two players can play for: 10–100bb; one stack may be bigger. Tables of 3–5 players are allowed with own stacks.
+  Without `stacks` nothing changes (same fingerprint, same grid). With them: never the grid, solved on demand (0.5–4 s).
+- All-ins: every player puts in what he has; layers of the pot go to the best hand that paid them; a side pot the main
+  pot's winner is not in is split half / half between the other two (estimate). Equal stacks with a BB ante keep the
+  old rule (the BB's 1bb shorter stack is ignored), as in the shipped grid.
+- Short stacks: a small open needs `SMALL_OPEN_ROOM` = 4 opens in front of the opener, a call `CALL_ROOM` = 2 times its price; shorter
+  it is all-in or fold. A shove for no more than the opener's raise is shown down at once (he cannot fold to it).
+- Sizes follow the shorter stack of the pair (a third / half of it, §2). Called pots: §2.1 at the pair's effective SPR.
+- ICM (§9.5) takes the same stacks. Bounties: `preflopIcmGame(…, { icm, bounty })` = the push/fold payoff game
+  (pushfoldMulti `gameUtility`), only with own stacks (B-61). The winner of a busted player's last chips gets his bounty;
+  two busted at once are paid one by one. In called pots the stacks go in as often as if the pot also held the average
+  bounty each player can win (`PreflopPayoff.bounty`): an estimate, not measured; big bounties still make the model
+  jam more than players do.
+- Later openers follow §9.5: with at most two of them they are solved under the same payoffs, else they play chipEV.
+- Imported hands (`hhAnalysis.ts` `ownStacksPlan`): scored on the grid at the nearest uniform stack first; an inaccuracy or worse is
+  solved again at the hand's own stacks and table size when one of them is more than 15% off, and that grade counts. An
+  error only the real stacks show is not looked for (every hand would need a live solve).
+- Left (B-48b): the drill with own stacks.

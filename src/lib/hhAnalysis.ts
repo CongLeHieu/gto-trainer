@@ -10,9 +10,9 @@ import { gradeOf, pushFoldSkip, scoreDecision, softFold, type DrillGrade } from 
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
 import { positionLabels } from './chips';
 import { classOf } from './hands';
-import { isoSize, preflopSizes, type PfAction, type PreflopGame } from './preflop';
+import { isoSize, preflopGameErrors, preflopSizes, PREFLOP_MAX_STACK, tableDepth, type PfAction, type PreflopGame } from './preflop';
 import { PF_GRID } from './preflopGrid';
-import { actionLabel, callNode, isCallKind, limpNode, PF_NODE_GROUPS, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
+import { actionLabel, callNode, isCallKind, limpNode, nodeSolution, PF_NODE_GROUPS, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
 import { MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
@@ -315,6 +315,27 @@ export interface HhResult {
   result: HhScore | Uncovered;
 }
 
+/** Stacks this close (share) to the solved uniform stack change nothing worth another solve. */
+const EVEN_STACKS = 0.15;
+
+/**
+ * The plan at the hand's own stacks (B-48), or null when they are about even, every stack that still matters (from the opener on)
+ * near the solved one. Solved live (seconds), so only for a decision the uniform solution calls an error.
+ */
+export function ownStacksPlan(plan: PreflopPlan, s: HeroPreflopSpot): PreflopPlan | null {
+  const { game, node } = plan, n = s.stacksBb.length, shift = game.n - n, stacks = s.stacksBb.map((x) => Math.min(PREFLOP_MAX_STACK, x));
+  if (!stacks.slice(node.opener - shift).some((x) => Math.abs(x - game.stackBb) > EVEN_STACKS * game.stackBb)) return null;
+  const own: PreflopGame = { ...game, n, stackBb: tableDepth(stacks), stacks };
+  if (preflopGameErrors(own).length) return null;
+  const seat = (p: number) => p - shift;
+  return {
+    ...plan, game: own,
+    node: { ...node, hero: seat(node.hero), opener: seat(node.opener), ...(node.responder === undefined ? {} : { responder: seat(node.responder) }), ...(node.caller === undefined ? {} : { caller: seat(node.caller) }) },
+    notes: plan.notes.filter((x) => !/mọi stack bằng nhau/.test(x) && !/dùng lời giải 6-max/.test(x)),
+    modelLabel: plan.modelLabel.replace(/^Preflop \S+bb · [^·]+/, `Preflop · stack thật · ${n === 2 ? 'heads-up' : `${n} người`} `),
+  };
+}
+
 /** Plans and scores one decision. A failed solve becomes a not-covered result with the error as its reason. */
 export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solvers: HhSolvers): Promise<HhResult> {
   const plan = planSpot(hand, spot);
@@ -323,7 +344,13 @@ export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solve
   try {
     if (plan.model === 'pushfold') return done(scorePushFold(plan, await solvers.pushFold(plan.game, plan.node)));
     const sol = await solvers.preflop(plan.game, plan.node.opener);
-    return done(scorePreflop(plan, preflopReport(sol, plan.node, sol.equities)));
+    const first = scorePreflop(plan, preflopReport(sol, plan.node, sol.equities));
+    // An error only counts at the stacks the hand was really played with.
+    const own = 'grade' in first && first.grade !== 'best' && first.grade !== 'correct' ? ownStacksPlan(plan, spot) : null;
+    if (!own) return done(first);
+    const real = await solvers.preflop(own.game, own.node.opener);
+    if (!nodeSolution(real, own.node)) return { hand, spot, plan: own, result: { model: null, reason: 'Với stack thật của bàn này, lời giải không có tình huống đó nên không chấm' } };
+    return { hand, spot, plan: own, result: scorePreflop(own, preflopReport(real, own.node, real.equities)) };
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
     return done({ model: null, reason: `Lỗi khi giải: ${e instanceof Error ? e.message : String(e)}` });

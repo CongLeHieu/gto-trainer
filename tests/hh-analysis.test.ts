@@ -139,6 +139,22 @@ describe('analyzeSpot (real solves)', () => {
     expect(bad.result).toMatchObject({ chosen: 'Raise', best: 'Fold' });
     expect((bad.result as { lossBb: number }).lossBb).toBeGreaterThan(0);
   });
+  it('an error is checked again at the stacks of the hand, at its own table (B-48)', async () => {
+    const seen: (readonly number[] | undefined)[] = [];
+    const spy: HhSolvers = { ...solvers, preflop: (g, k) => { seen.push(g.stacks); return solvers.preflop(g, k); } };
+    const go = async (t: string) => { const { h, s } = spots(t); seen.length = 0; return analyzeSpot(h, s[0], spy); };
+    const bad = await go(BBA.replace('[7s 7c]', '[7s 2c]'));
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toBeUndefined();
+    expect(seen[1]!.map((x) => +x.toFixed(1))).toEqual([25, 20.8, 18, 11.7, 33.3]);
+    expect(bad.plan).toMatchObject({ node: { hero: 2, opener: 2 }, game: { n: 5 }, modelLabel: 'Preflop · stack thật · 5 người · BB ante 1bb · open 2bb' });
+    expect(bad.result).toMatchObject({ best: 'Fold', notes: [] });
+    await go(BBA); // no error: one solve
+    expect(seen).toHaveLength(1);
+    // Everybody about even: the uniform solution already is the hand.
+    await go(BBA.replace('[7s 7c]', '[7s 2c]').replace(/(Seat \d: \w+) \(\d+ in chips\)/g, '$1 (24000 in chips)'));
+    expect(seen).toHaveLength(1);
+  });
   it('a BTN flat of an open is graded (B-47)', async () => {
     const r = (await run(VS_RAISE)).result as { chosen: string; lossBb: number };
     expect(r.chosen).toBe('Call');
