@@ -26,8 +26,10 @@ import type { AnteType } from './tournament';
 export interface PreflopGame {
   /** Table size: 2, 6, 7, 8, 9. */
   n: number;
-  /** Uniform stack of every seat, bb (10–100). */
+  /** Stack of every seat, bb (10–100); with `stacks`: the biggest one. */
   stackBb: number;
+  /** Stack per seat (UTG … BB), bb, antes and blinds included (B-48); without it every seat has `stackBb`. */
+  stacks?: readonly number[];
   ante: { type: AnteType; amount: number };
   /** Open-raise size (UTG..BTN), bb (2–5). */
   openBb: number;
@@ -113,6 +115,11 @@ export const PREFLOP_MIN_STACK = 10;
 /** Without raises (`allowRaise` false: fold or all-in) the tree is sound down to the blinds. */
 export const PUSH_FOLD_MIN_STACK = 2;
 export const PREFLOP_MAX_STACK = 100;
+/** The shortest stack of a table with a stack per seat, and the shortest live stack that still opens with a small raise (in opens). */
+export const SEAT_MIN_STACK = 2;
+export const SMALL_OPEN_ROOM = 4;
+/** A seat calls a raise and sees the flop only with this many times the price in front of him; shorter it is all-in or fold. */
+export const CALL_ROOM = 2;
 
 const N = HAND_CLASSES.length;
 const CHECK_EVERY = 10;
@@ -126,6 +133,10 @@ export function preflopGameErrors(g: PreflopGame): string[] {
   const min = g.allowRaise === false ? PUSH_FOLD_MIN_STACK : PREFLOP_MIN_STACK;
   if (!isNum(g.stackBb) || g.stackBb < min || g.stackBb > PREFLOP_MAX_STACK) err.push(`Stack phải từ ${min} đến ${PREFLOP_MAX_STACK}bb`);
   if (!isNum(g.openBb) || g.openBb < 2 || g.openBb > 5) err.push('Cỡ open phải từ 2 đến 5bb');
+  if (g.stacks) {
+    if (g.stacks.length !== g.n) err.push('Cần stack của từng ghế');
+    else if (g.stacks.some((s) => !isNum(s) || s < SEAT_MIN_STACK || s > PREFLOP_MAX_STACK)) err.push(`Stack từng ghế phải từ ${SEAT_MIN_STACK} đến ${PREFLOP_MAX_STACK}bb`);
+  }
   const a = g.ante;
   if (!a || !['bb', 'classic', 'none'].includes(a.type) || !isNum(a.amount) || a.amount < 0 || a.amount > 2 || (a.type === 'none' && a.amount !== 0)) {
     err.push('Ante không hợp lệ');
@@ -136,7 +147,7 @@ export function preflopGameErrors(g: PreflopGame): string[] {
 const round05 = (x: number) => Math.round(x * 2) / 2;
 
 /** The chip-accounting game of the same table (stacks / antes; lib/chips.ts, shared with pushfoldMulti). */
-const multiGame = (g: PreflopGame): ChipGame => ({ stacks: new Array<number>(g.n).fill(g.stackBb), ante: { ...g.ante } });
+const multiGame = (g: PreflopGame): ChipGame => ({ stacks: g.stacks?.slice() ?? new Array<number>(g.n).fill(g.stackBb), ante: { ...g.ante } });
 
 /** Postflop acting order (0 acts first): SB, BB, then UTG … BTN. Heads-up: the BB acts first (the SB/BTN is IP). */
 export const postflopOrder = (n: number, p: number): number => (n === 2 ? 1 - p : p >= n - 2 ? p - (n - 2) : p + 2);
@@ -194,7 +205,7 @@ export const isoSize = (n: number) => (inPosition(n, n - 2, n - 1) ? ISO_IP : IS
 
 /** Cache key of an opener sub-game. */
 export function preflopKey(g: PreflopGame, k: number): string {
-  return JSON.stringify([g.n, g.stackBb, g.ante.type, g.ante.amount, g.openBb, g.realization ?? 'measured', g.allowRaise !== false, g.flats ?? 'all', g.fourBet !== false, k, ...(g.sbLimp ? ['limp'] : [])]);
+  return JSON.stringify([g.n, g.stackBb, g.ante.type, g.ante.amount, g.openBb, g.realization ?? 'measured', g.allowRaise !== false, g.flats ?? 'all', g.fourBet !== false, k, ...(g.sbLimp ? ['limp'] : []), ...(g.stacks ? [g.stacks] : [])]);
 }
 
 /** The pots of two players that reach the flop with chips behind: single-raised, 3-bet and 4-bet pots, the SB's limp checked and raised + called. */
@@ -321,18 +332,49 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   };
   const invest = (inv: number[], ...puts: [seat: number, to: number][]) => { const out = inv.slice(); for (const [p, x] of puts) out[p] = x; return out; };
   const steal = (s: TreeState, inv: number[], w: number) => tree.end(s, { win: [pay.util(taken(inv, w))], tie: null }, () => pairEquity(m));
-  /** The live players' all-in called: `inv` gives what the others left in the pot. */
-  const allInPay = (inv: number[], ps: number[]) => {
-    const E = Math.min(...ps.map((p) => live[p])), all = invest(inv, ...ps.map((p) => [p, E] as [number, number]));
-    const win = ps.map((w) => {
-      const st = taken(all, w), bust = ps.filter((p) => p !== w && st[p] <= 1e-9);
-      return bust.length === 1 ? pay.util(st, w, bust[0]) : pay.util(st);
+  /**
+   * The chips in the middle are shown down between `ps`: `put` is what everyone put in. Each layer of the pot goes to the first
+   * player of `rank` who paid it in full; what nobody else covers goes back.
+   */
+  const settle = (put: readonly number[], ps: readonly number[], rank: readonly number[]) => {
+    const st = live.map((s, p) => s - put[p]), levels = [...new Set(ps.map((p) => put[p]))].sort((x, y) => x - y);
+    let from = 0;
+    levels.forEach((to, i) => {
+      const w = rank.find((p) => put[p] >= to)!;
+      st[w] += put.reduce((sum, x) => sum + Math.max(0, Math.min(x, to) - from), i === 0 ? antes : 0);
+      from = to;
     });
-    return { all, E, win };
+    put.forEach((x, p) => { st[p] += Math.max(0, x - from); });
+    const busts = ps.filter((p) => st[p] <= 1e-9);
+    if (!busts.length) return pay.util(st);
+    // A bounty goes to the player who took the last chips of the one that is out.
+    const base = busts.length > 1 ? pay.util(st) : null, by = (p: number) => rank.find((q) => put[q] >= put[p])!;
+    const one = pay.util(st, by(busts[0]), busts[0]);
+    if (base) for (const p of busts.slice(1)) { const u = pay.util(st, by(p), p); for (let i = 0; i < one.length; i++) one[i] += u[i] - base[i]; }
+    return one;
+  };
+  /** The all-in of `ps`, called: utilities per winner of the main pot; a side pot he is not in is won half the time by either of the others. */
+  const allInPay = (inv: number[], ps: number[], to?: (p: number) => number) => {
+    // Equal stacks: the big blind's ante makes his 1bb shorter; that side pot is left out (as in the shipped grid).
+    const E = Math.min(...ps.map((p) => live[p]));
+    to ??= g.stacks ? (p) => live[p] : () => E;
+    const all = invest(inv, ...ps.map((p) => [p, to!(p)] as [number, number]));
+    const win = ps.map((w) => {
+      const rest = ps.filter((p) => p !== w), u = settle(all, ps, [w, ...rest]);
+      if (rest.length < 2 || all[w] >= Math.min(all[rest[0]], all[rest[1]])) return u;
+      const v = settle(all, ps, [w, rest[1], rest[0]]);
+      return u.map((x, i) => (x + v[i]) / 2);
+    });
+    return { all, win };
   };
   const showdown = (s: TreeState, inv: number[]) => {
     const ps = s.live.map((e) => e.node.seat), { all, win } = allInPay(inv, ps);
-    const split = () => { const st = live.map((x, p) => x - all[p]), pot = all.reduce((a, b) => a + b, antes); for (const p of ps) st[p] += pot / ps.length; return pay.util(st); };
+    // Ties matter to non-linear payoffs only, between two players.
+    const split = () => {
+      const E = Math.min(...ps.map((p) => all[p])), even = all.map((x) => Math.min(x, E)), st = live.map((x, p) => x - even[p]), pot = even.reduce((a, b) => a + b, antes);
+      for (const p of ps) st[p] += pot / ps.length;
+      return pay.util(st);
+    };
     tree.end(s, { win, tie: linear ? null : split() }, () => pairEquity(m), linear ? null : pairTies(m));
   };
   /**
@@ -345,7 +387,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     let win = ps.map((w) => pay.util(taken(inv, w)));
     const phi = stacksIn(spr) / (ps.length - 1);
     if (!linear && phi > 0) {
-      const ai = allInPay(inv, ps).win, potAI = pot + ps.length * behind;
+      const ai = allInPay(inv, ps, (p) => inv[p] + behind).win, potAI = pot + ps.length * behind;
       win = win.map((u, w) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * ai[w][p] + (behind / potAI) * ai.reduce((a, v) => a + v[p], 0))));
     }
     tree.end(s, { win, tie: null }, (hero, opp) => {
@@ -365,6 +407,8 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   };
 
   const { open, threeBet, fourBet, squeeze, iso } = sz;
+  /** Seat p has the chips to call `to` and play on. */
+  const calls = (p: number, to: number) => live[p] >= CALL_ROOM * to;
   /** Opener k jammed: the seats from j on. */
   const vsJam = (s: TreeState, j: number, inv: number[]) => {
     if (j === n) return steal(s, inv, k);
@@ -373,7 +417,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   /** Opener k raised: the seats from j on. */
   const vsRaise = (s: TreeState, j: number, inv: number[]) => {
     if (j === n) return steal(s, inv, k);
-    const x = threeBet[j], [actions, sizes] = acts(['fold', 0], ['call', (j === bb || g.flats !== 'bb') && 0], ['raise', x], ['allin', live[j]]);
+    const x = threeBet[j], [actions, sizes] = acts(['fold', 0], ['call', (j === bb || g.flats !== 'bb') && calls(j, open) && calls(k, open) && 0], ['raise', x], ['allin', live[j]]);
     tree.act(s, j, nodeKey('vsRaise', j), actions, sizes, (a, t) => {
       if (a === 'fold') return vsRaise(t, j + 1, inv);
       if (a === 'call') return j === bb ? flop(t, invest(inv, [j, open]), k) : vsCall(t, j, j + 1, invest(inv, [j, open]));
@@ -383,7 +427,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   };
   /** Seat j jammed over the open: the seats from i on, then the opener. */
   const coldJam = (s: TreeState, j: number, i: number, inv: number[]) => {
-    if (i === n) return answer(s, k, nodeKey('vsResponderJam', j), inv, j);
+    if (i === n) return live[j] <= inv[k] ? showdown(s, inv) : answer(s, k, nodeKey('vsResponderJam', j), inv, j);
     tree.act(s, i, nodeKey('coldJam', j, i), ['fold', 'call'], [0, 0], (a, t) => {
       if (a === 'fold') return coldJam(t, j, i + 1, inv);
       tree.act(t, k, nodeKey('vsColdCall', j, i), ['fold', 'call'], [0, 0], (_b, u) => showdown(u, inv));
@@ -415,7 +459,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   /** Seat c cold-called: the seats from i on. */
   const vsCall = (s: TreeState, c: number, i: number, inv: number[]) => {
     if (i === n) return flop(s, inv, k);
-    const z = squeeze[c][i], [actions, sizes] = acts(['fold', 0], ['call', i === bb && 0], ['raise', z], ['allin', live[i]]);
+    const z = squeeze[c][i], [actions, sizes] = acts(['fold', 0], ['call', i === bb && calls(i, open) && 0], ['raise', z], ['allin', live[i]]);
     const id = (key: PreflopCallNode) => nodeKey(key, c, i);
     const call = (u: TreeState, seat: number, key: PreflopCallNode, no: (v: TreeState) => void, yes: (v: TreeState) => void) =>
       tree.act(u, seat, id(key), ['fold', 'call'], [0, 0], (b, v) => (b === 'fold' ? no(v) : yes(v)));
@@ -431,9 +475,11 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       const last = (u: TreeState, key: PreflopCallNode, by: number) => call(u, i, key, (v) => (v.live.length > 1 ? showdown(v, invZ) : steal(v, invZ, by)), (v) => showdown(v, invZ));
       const back = (['fold', 'call', 'allin'] as PfAction[]);
       tree.act(t, k, id('vsSqueeze'), back, [0, 0, live[k]], (b, u) => {
+        if (b === 'call' && !calls(c, z! / 1.5)) return call(u, c, 'callVsCalled', (v) => flop(v, invest(invZ, [k, z!]), i), (v) => showdown(v, invest(invZ, [k, z!])));
         if (b === 'call') return call(u, c, 'callVsCalled', (v) => flop(v, invest(invZ, [k, z!]), i), (v) => flop(v, invest(invZ, [k, z!], [c, z!]), i));
         if (b === 'allin') return call(u, c, 'callVsBackJam', (v) => last(v, 'squeezeVsJam', k), (v) => last(v, 'squeezeVsBoth', k));
-        tree.act(u, c, id('callVsSqueeze'), back, [0, 0, live[c]], (d, v) => {
+        const flat = calls(c, z! / 1.5);
+        tree.act(u, c, id('callVsSqueeze'), flat ? back : ['fold', 'allin'], flat ? [0, 0, live[c]] : [0, live[c]], (d, v) => {
           if (d === 'fold') return steal(v, invZ, i);
           if (d === 'call') return flop(v, invest(invZ, [c, z!]), i);
           last(v, 'squeezeVsCallJam', c);
@@ -455,7 +501,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       });
     });
   };
-  const [actions, sizes] = acts(['fold', 0], ['call', hasLimp(g, k) && 1], ['raise', g.allowRaise !== false && open], ['allin', live[k]]);
+  const [actions, sizes] = acts(['fold', 0], ['call', hasLimp(g, k) && 1], ['raise', g.allowRaise !== false && (!g.stacks || live[k] >= SMALL_OPEN_ROOM * open) && open], ['allin', live[k]]);
   tree.act(tree.start, k, 'open', actions, sizes, (a, t) => {
     if (a === 'call') vsLimp(t, invest(blind, [k, 1]));
     if (a === 'raise') vsRaise(t, k + 1, invest(blind, [k, open]));
