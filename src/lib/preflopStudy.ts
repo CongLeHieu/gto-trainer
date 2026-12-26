@@ -656,7 +656,7 @@ export const raisesLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary'>>
   const up = r.summary?.find((x) => x.action === 'raise');
   return (r.node?.kind === 'vsRaise' || r.node?.kind === 'vsCall') && !!up && up.pct < 1;
 };
-export const RAISES_LITTLE_TEXT = 'Lời giải ở đây gần như không 3-bet nhỏ: nó thích call với các tay rất mạnh, một phần vì đối thủ trong mô hình chưa quen gặp 3-bet ở đây. Ngoài đời 3-bet hoặc squeeze nhỏ với AA, KK, QQ, AK là cách chơi chuẩn, và màn luyện luôn chấm là ổn.';
+export const RAISES_LITTLE_TEXT = 'Lời giải ở đây gần như không 3-bet nhỏ: nó thích call hoặc all-in với các tay rất mạnh, một phần vì đối thủ trong mô hình chưa quen gặp 3-bet ở đây. Ngoài đời 3-bet hoặc squeeze nhỏ với AA, KK, QQ, AK là cách chơi chuẩn, và màn luyện luôn chấm là ổn.';
 
 /** The note of a narrow facing node (PF_NARROW_RANGE): "Range của BTN rất hẹp (1.2% tay) — …". */
 export const narrowRangeText = (opener: string, openerFreq: number): string =>

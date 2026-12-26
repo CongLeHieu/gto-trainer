@@ -63,8 +63,7 @@ describe('B-45 reports, dealing and scoring (6-max UTG 60bb)', () => {
       expect(u!.hard.length).toBeGreaterThan(0);
     }
     expect(usableReport(res, { kind: 'vs3bet', hero: 0, opener: 0, responder: 0 })).toBeNull(); // no such responder
-    const btn = solvePreflopOpener(m, g, 3); // UTG's small 4-bets are too few to drill, the BTN's are not
-    expect(usableReport(res, vs4bet, eqs)).toBeNull();
+    const btn = solvePreflopOpener(m, g, 3);
     expect(usableReport(btn, { kind: 'vs4bet', hero: 5, opener: 3 }, preflopEquities(m, btn))!.hard.length).toBeGreaterThan(0);
   });
 

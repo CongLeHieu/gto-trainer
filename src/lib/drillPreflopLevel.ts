@@ -16,7 +16,7 @@ import type { RngInfo } from './drillRng';
 import { drawRoll, MIXED_MIN, PURE_LINE, RNG_MIXED_SHARE } from './drillRng';
 import { DrillLevel, DrillModes, LevelChange, LEVEL_NAME } from './drillLevel';
 import { atLeast } from './drillTimebank';
-import { dealable, dealClass, dealPreflop, PfdConfig, PfdScore, PFD_KINDS, PFD_STACKS, scorePreflop } from './drillPreflop';
+import { dealable, dealClass, dealPreflop, PfdConfig, PfdScore, PFD_KINDS, PFD_STACKS, pfLosses, scorePreflop } from './drillPreflop';
 import { HAND_CLASSES } from './hands';
 import type { PfAction } from './preflop';
 import type { PreflopNodeKind, PreflopReport } from './preflopStudy';
@@ -73,7 +73,7 @@ export function pfdLevelConfig(c: PfdConfig, level: DrillLevel | null): PfdConfi
   };
 }
 
-type Report = Pick<PreflopReport, 'actions' | 'reach' | 'freq' | 'evVsFold' | 'best'>;
+type Report = Pick<PreflopReport, 'actions' | 'reach' | 'freq' | 'evVsFold' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'stackBb' | 'summary' | 'labels'>>;
 
 // ---------------------------------------------------------------------------------------------
 // Cấp 1: clear hands
@@ -93,18 +93,19 @@ const isAggressive = (a: PfAction): boolean => a === 'raise' || a === 'allin';
 /**
  * The clear classes by side, empty for a side with fewer than PFD_CLEAR_MIN. A raise and an all-in that are close to each
  * other still make a clear hand when either answer is graded Best / Correct: AA in the BB at 30bb is 3-bet 67% / all-in 33%
- * with the same EV (QA B-45b P-1: such hands were left out, so the BB never had a 3-bet).
+ * with the same EV (QA B-45b P-1: such hands were left out, so the BB never had a 3-bet). An answer of another side that
+ * costs nothing (pfLosses `ok`: a call with AKs facing a 3-bet) makes the hand unclear: it would have two right answers.
  */
 export function clearSides(r: Report): ClearSides {
   const out: ClearSides = { fold: [], call: [], aggressive: [] };
   for (let h = 0; h < HAND_CLASSES.length; h++) {
     if (!dealable(r, h)) continue;
-    const b = r.best[h];
+    const b = r.best[h], { ok } = pfLosses(r, h);
     let freq = 0;
     const clear = r.actions.every((a, i) => {
       const loss = r.evVsFold[b][h] - r.evVsFold[i][h];
-      if (i === b || (isAggressive(a) && isAggressive(r.actions[b]) && isGood(gradeOf(loss, r.freq[i][h])))) { freq += r.freq[i][h]; return true; }
-      return loss >= PFD_CLEAR_GAP_BB;
+      if (i === b || (isAggressive(a) && isAggressive(r.actions[b]) && (ok.includes(i) || isGood(gradeOf(loss, r.freq[i][h]))))) { freq += r.freq[i][h]; return true; }
+      return loss >= PFD_CLEAR_GAP_BB && !ok.includes(i);
     });
     if (clear && freq >= PFD_CLEAR_FREQ) out[isAggressive(r.actions[b]) ? 'aggressive' : r.actions[b] as 'fold' | 'call'].push(h);
   }

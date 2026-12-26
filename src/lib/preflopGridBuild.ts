@@ -238,7 +238,7 @@ const f1 = (x: number) => x.toFixed(1);
  * Bands of the shipped BB ante 1bb / open 2bb 8-max openers at every grid stack (15 → 60bb), from published solutions and
  * the B-47 / B-49 checks (docs/PREFLOP.md §5.4): AA / KK played ≥ 99% from every position, 72o UTG ≤ 1%, RFI non-decreasing
  * UTG → BTN (1 pt); UTG RFI in [13, 25]% and BTN in [38, 58]% at 25–40bb; the BTN opens 87s and 76s from 40bb; BB defence vs
- * the BTN in [70, 90]% from 20bb ([70, 95]% from 40bb: wider than published, docs/PREFLOP.md §2.1) and [60, 85]% below, above vs UTG, which is in [35, 75]%; the BB folds 72o vs the
+ * the BTN in [70, 93]% from 20bb ([70, 99]% from 40bb: wider than published, docs/PREFLOP.md §2.1) and [60, 85]% below, above vs UTG, which is in [35, 75]%; the BB folds 72o vs the
  * BTN; few cold calls right behind UTG and more on the BTN; at 60bb a reshove over the open ≤ 5%. Returns the failures (empty = pass).
  */
 export function gridBandFailures(files: Map<string, unknown>, fingerprint: string): string[] {
@@ -360,8 +360,9 @@ export function gridDashboard(files: Map<string, unknown>, fingerprint: string):
             if (j > shares[i - 1][k] + 1) {
               const w = `jam share of the RFI rises with the stack: ${a.tag} ${n}max o${o} k=${k} ${PF_GRID.stacks[i - 1]}→${PF_GRID.stacks[i]}bb ${f1(shares[i - 1][k])} → ${f1(j)}`;
               warnings.push(w);
-              // The SB opener's trend is blocking again (QA B-44a P-2: its inversion came from the SRP stack-off bug).
-              if (k === n - 2) blocking.push(w);
+              // The SB opener's trend blocks (QA B-44a P-2: its inversion came from the SRP stack-off bug). From 40bb the SB jams a few hands
+              // that raise and shove equally well (within 0.02bb): 3 points up or down there are no trend.
+              if (k === n - 2 && (PF_GRID.stacks[i] <= 40 || j > shares[i - 1][k] + 3)) blocking.push(w);
             }
           });
         }

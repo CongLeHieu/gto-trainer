@@ -290,6 +290,8 @@ const CLOSE_CALL_BB = 0.6, SB_JAM_BB = 0.6;
  * whether the hand is still worth dealing.
  */
 export interface Doubt { ok: PfAction[]; soft: PfAction[]; deal: boolean }
+/** Behind a limp checking is free: a bluff raise that gains less than the error of a limped pot's value (a tenth of the pot) is no reason to fault a check. */
+const FREE_CHECK_BB = 0.3;
 const NO_DOUBT: Doubt = { ok: [], soft: [], deal: true };
 
 /** Where the model's error is larger than the difference it would grade. */
@@ -313,6 +315,7 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   /** The options that win more than folding. */
   const pays = (...as: PfAction[]) => as.filter((a) => gap(a) < gap('fold'));
   allow(unplayed && gap('raise') < UNPLAYED_RAISE_BB, 'raise');
+  allow(kind === 'vsLimp' && !premium && gap('call') < FREE_CHECK_BB, 'call');
   if (premium) {
     allow(first3bet, 'raise');
     allow(first3bet && r.stackBb <= PREMIUM_3BET_JAM_BB, 'allin');
@@ -363,6 +366,8 @@ export const PFD_MIN_REACH = 0.01;
  * tuned to a player who hardly exists (AK "loses" 1.3bb by 4-betting at 40bb), and nobody 3-bets that tightly.
  */
 export const PFD_MIN_3BET = 0.04;
+/** Short stacks 3-bet small rarely and with strong hands, as at a real table: there a smaller range is a normal one. */
+export const min3bet = (stackBb: number) => (stackBb <= 25 ? 0.015 : PFD_MIN_3BET);
 const after3bet = (k: PreflopNodeKind) => k === 'vs3bet' || k === 'vs4bet' || k === 'vs4betJam';
 
 /**
@@ -376,7 +381,7 @@ export function usableReport(res: PreflopOpenerResult, node: PreflopNode, eqs?: 
   const r = preflopReport(res, node, eqs);
   if (r.rare || r.narrow || r.reachFreq < PFD_MIN_REACH) return null;
   // The 3-bettor's range: the villain's facing a 3-bet, the hero's own facing the answer to it.
-  if (after3bet(node.kind) && (node.kind === 'vs3bet' ? r.openerFreq : r.reachFreq) < PFD_MIN_3BET) return null;
+  if (after3bet(node.kind) && (node.kind === 'vs3bet' ? r.openerFreq : r.reachFreq) < min3bet(res.stackBb)) return null;
   const hard = hardClassesPf(r);
   return hard.length ? { r, hard } : null;
 }
@@ -641,7 +646,9 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
   if (node.kind === 'vsCall' && !actions.includes('raise')) out.push('Bàn thật bạn còn squeeze nhỏ được; ở stack này lời giải chỉ có squeeze all-in.');
   if ((node.kind === 'vsSqueeze' || node.kind === 'callVsSqueeze') && stackBb >= 50) out.push(SMALL_4BET_NOTE);
   if (node.kind === 'rfi' && node.hero < n - 2) out.push(`Bàn thật bạn còn limp được; lời giải chỉ có ${actionWords(node.kind, actions)}.`);
-  if (node.kind === 'vsRaise' && node.hero < n - 1) out.push('Nếu bạn call, người sau còn squeeze được. Nếu bạn 3-bet nhỏ, lời giải chỉ cho họ all-in hoặc fold; bàn thật họ còn call hoặc 4-bet nhỏ được.');
+  if (node.kind === 'vsRaise' && node.hero < n - 1) {
+    out.push(`Nếu bạn call, người sau còn squeeze được. ${actions.includes('raise') ? 'Nếu bạn 3-bet nhỏ, lời giải chỉ cho họ all-in hoặc fold; bàn thật họ còn call hoặc 4-bet nhỏ được.' : 'Nếu bạn all-in, họ còn call được.'}`);
+  }
   if (node.kind === 'rfi' && node.hero === n - 2) {
     out.push(sbLimp ? 'Limp và raise của nhiều tay gần bằng EV: tần suất chỉ là một trong các cách chơi tốt.'
       : `${L[node.hero]} không limp theo thiết lập giải này: chỉ ${actionWords(node.kind, actions)}.`);

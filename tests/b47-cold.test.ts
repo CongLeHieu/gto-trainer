@@ -109,6 +109,8 @@ describe('drill: nodes with a caller', () => {
   it('the notes say what the solution lacks', () => {
     expect(pfdNotes(6, { kind: 'vsRaise', hero: BTN, opener: CO }, ['fold', 'call', 'raise', 'allin'], 25)[0]).toMatch(/người sau còn squeeze/);
     expect(pfdNotes(6, at('vsCall'), ['fold', 'call', 'allin'], 25)[0]).toMatch(/squeeze nhỏ/);
+    // Without a small 3-bet at this stack no note may speak of making one.
+    expect(pfdNotes(6, { kind: 'vsRaise', hero: BTN, opener: CO }, ['fold', 'call', 'allin'], 15).join(' ')).not.toMatch(/Nếu bạn 3-bet nhỏ/);
   });
   it('a decision is stored with its caller, read back, and refused without one', () => {
     const u = usableReport(res, at('vsCall'), eqs)!;

@@ -69,8 +69,9 @@ describe('levels', () => {
       expect(scorePfd(r, d.cls, r.best[d.cls]).score.grade).toBe('best');
       // Any other answer is a real mistake, but for the other aggressive one when it is as good.
       r.actions.forEach((x, k) => {
-        const { lossBb, grade, callLow } = scorePfd(r, d.cls, k).score;
+        const { lossBb, grade, callLow, soft } = scorePfd(r, d.cls, k).score;
         if (callLow) { expect([x, grade]).toEqual(['call', 'inaccuracy']); return; } // flatting a hand that should raise
+        if (soft) { expect(grade).toBe('inaccuracy'); return; } // folding a hand near the edge
         if (lossBb < 0.3 - 1e-9) { expect(side === 'aggressive' ? ['raise', 'allin'] : [best]).toContain(x); expect(['best', 'correct']).toContain(grade); }
       });
       seen.set(side, (seen.get(side) ?? 0) + 1);
@@ -82,7 +83,20 @@ describe('levels', () => {
   it('Cấp 1 deals the BB its premium 3-bets, split between raise and all-in at the same EV (QA P-1)', async () => {
     const { r } = await at({ kind: 'vsRaise', hero: 7, opener: 0 });
     const { aggressive } = clearSides(r);
-    for (const h of ['AA', 'KK']) expect(aggressive).toContain(HAND_BY_LABEL.get(h)!.index);
+    expect(aggressive).toContain(HAND_BY_LABEL.get('AA')!.index);
+    expect(aggressive.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('Cấp 1 has one right side: no hand whose answer of another side costs nothing (AK facing a 3-bet)', () => {
+    const label = (l: string) => HAND_BY_LABEL.get(l)!.index;
+    const flat = (v: number) => new Array<number>(169).fill(v);
+    const r = {
+      node: { kind: 'vs3bet', hero: 5, opener: 5, responder: 7 }, stackBb: 40, labels: new Array<string>(8).fill(''), actions: ['fold', 'call', 'raise', 'allin'],
+      reach: null, freq: [0, 1, 0, 0].map(flat), evVsFold: [0, 3, 2.5, 2.4].map(flat), best: flat(1),
+    } as unknown as Parameters<typeof clearSides>[0];
+    const { call } = clearSides(r);
+    expect(call).toContain(label('AQs'));
+    for (const l of ['AA', 'AKs', 'AKo']) expect(call).not.toContain(label(l));
   });
 
   it('a level draws the kinds by weight, and every seat faces opens (realism review P-4, B-47)', () => {

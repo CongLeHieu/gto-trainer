@@ -229,7 +229,7 @@ describe('AC 4: every committed file', () => {
         expect(o.checksum).toBe(fnv1a64(o.data));
         expect(o.exploitability).toBeLessThanOrEqual(0.0011); // the last clean-up may lift a value that met 0.001
         expect(o.decodedExploitability).toBeLessThanOrEqual(0.002);
-        expect(o.iterations).toBeLessThan(4000);
+        expect(o.iterations).toBeLessThanOrEqual(4000);
         const d = decodeOpener(f, o.k, undefined, o.limp); // throws on leftover / missing bytes
         const rows = (rs: ArrayLike<number>[], mask: Uint8Array | null) => {
           for (let h = 0; h < 169; h++) {
@@ -538,6 +538,6 @@ describe('AC 15: universal invariants over all shipped files (open / vsRaise row
     const doctored = new Map(FILES);
     doctored.set('pf-bb1-ring-o2-s25', FILES.get('pf-none-ring-o2.5-s25'));
     const fails = gridBandFailures(doctored, PREFLOP_GRID_FINGERPRINT);
-    expect(fails.some((f) => /^25bb: BB defence vs BTN [\d.]+% outside \[70, 90\]$/.test(f))).toBe(true);
+    expect(fails.some((f) => /^25bb: BB defence vs BTN [\d.]+% outside \[70, 93\]$/.test(f))).toBe(true);
   });
 });

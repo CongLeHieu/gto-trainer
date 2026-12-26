@@ -223,7 +223,8 @@ function Notices({ settings, icm, icmOff }: { settings: TournamentSettings; icm:
 /** Opens "Vì sao xấp xỉ?" and scrolls to it (QA B-44b U-8). */
 const showWhy = () => {
   store.set({ whyOpen: true });
-  document.getElementById('pfs-why')?.scrollIntoView({ block: 'nearest' });
+  // After the panel has opened: it is below the results, and a closed one would leave its text off the screen.
+  requestAnimationFrame(() => document.getElementById('pfs-why')?.scrollIntoView({ block: 'start' }));
 };
 
 /**

@@ -186,8 +186,8 @@ describe('B-46 drill', () => {
     expect(r.actions).toEqual(['call', 'raise', 'allin']);
     const t = scorePfd(r, idx('72o'), 'timeout');
     expect(r.actions[t.score.chosen]).toBe('call');
-    expect(t.score.lossBb).toBeLessThan(0.05);
-    expect(t.score.grade).toBe('inaccuracy');
+    expect(t.score.lossBb).toBe(0); // the model bluff-raises 72o for 0.2bb more: checking for free is no mistake
+    expect(t.score.grade).toBe('inaccuracy'); // out of time
   });
 
   it('deep all-ins with small pairs / suited connectors around a limp are not dealt (P-1)', async () => {
@@ -241,7 +241,7 @@ describe('B-46 hand histories', () => {
     const sb = hand('p7', LIMP_CHECK);
     expect(planSpot(sb.h, sb.s)).toMatchObject({ model: 'preflop', situation: 'rfi', action: 'call', game: { n: 6, sbLimp: true }, node: { kind: 'rfi', hero: 4 } });
     const bb = hand('p9', LIMP_CHECK);
-    expect(situationLabel(bb.s)).toBe('Gặp SB limp');
+    expect(situationLabel(bb.s)).toBe('BB gặp SB limp');
     const p = planSpot(bb.h, bb.s) as PreflopPlan;
     expect(p).toMatchObject({ model: 'preflop', situation: 'vsLimp', action: 'call', game: { sbLimp: true }, node: { kind: 'vsLimp', hero: 5, opener: 4 } });
     expect(p.modelLabel).toContain('SB có limp');
