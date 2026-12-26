@@ -2,7 +2,7 @@
 // ranges as they reach the flop, the pot and the stack behind. Pure; the lab fills its form with it and the bots
 // (docs/BOTS.md) will start their hands from it.
 import { CalledPot, calledPotChips, inPosition, PreflopGame, PreflopOpenerResult, PreflopNodeSolution, PfAction } from '../preflop';
-import { rangeToString, rangeWeight } from '../hands';
+import { HAND_CLASSES, rangeToString, rangeWeight } from '../hands';
 import { PRESETS, SpotForm } from './spot';
 
 /** The pots of the picker: the responder calls the raise or the 4-bet, the opener calls the 3-bet; the SB limps and the BB checks or raises. */
@@ -49,18 +49,41 @@ function lineRange(...steps: (ArrayLike<number> | null)[]): { range: number[]; s
   return top > 0 ? { range: w.map((x) => (x / top < MIN_RANGE_WEIGHT ? 0 : x / top)), share: rangeWeight(w) } : null;
 }
 
+/** Under this share of the opener's raises the solution as good as never calls a 3-bet: the bot game widens the call to FILLED_CALL. */
+const NO_CALL = 0.03;
+const FILLED_CALL = 0.15;
+/**
+ * How often the opener calls the 3-bet, per class. Where the solution folds or jams everything (heads-up near 22bb) a player
+ * still calls, and the flop needs a range for him: the raised hands that lose least by calling.
+ */
+function threeBetCalls(raise: ArrayLike<number> | null, s: PreflopNodeSolution | null | undefined): ArrayLike<number> | null {
+  const call = freq(s, 'call');
+  if (!raise || !call) return call;
+  const all = rangeWeight(raise), calls = Array.from(call);
+  if (rangeWeight(calls.map((x, h) => x * raise[h])) >= NO_CALL * all) return call;
+  const ev = s!.ev, i = s!.actions.indexOf('call'), loss = calls.map((_, h) => Math.max(...ev.map((e) => e[h])) - ev[i][h]);
+  let left = FILLED_CALL * all;
+  for (const h of calls.map((_, x) => x).filter((x) => raise[x] >= 0.02).sort((a, b) => loss[a] - loss[b] || a - b)) {
+    if (left <= 0) break;
+    left -= (HAND_CLASSES[h].combos.length / 1326) * raise[h];
+    calls[h] = 1;
+  }
+  return calls;
+}
+
 /**
  * The postflop spot of a called pot between the opener `res.k` and responder `j`. `raiseReach`: the opener's raising range
- * reaching each responder (PreflopSolution.raiseReach). null when the solution has no such pot.
+ * reaching each responder (PreflopSolution.raiseReach). null when the solution has no such pot. `fill`:
+ * a 3-bet pot also where the solution never calls the 3-bet (the bot game, threeBetCalls).
  */
-export function preflopSpot(game: PreflopGame, res: PreflopOpenerResult & { raiseReach: (number[] | null)[] }, j: number, pot: CalledPot): PreflopSpot | null {
+export function preflopSpot(game: PreflopGame, res: PreflopOpenerResult & { raiseReach: (number[] | null)[] }, j: number, pot: CalledPot, fill = false): PreflopSpot | null {
   const k = res.k;
   const chips = calledPotChips(game, k, j, pot);
   if (!chips) return null;
   const raise = res.raiseReach[j] ?? null, threeBet = freq(res.vsRaise[j], 'raise');
   const [opener, responder] =
     pot === 'srp' ? [lineRange(raise), lineRange(freq(res.vsRaise[j], 'call'))]
-      : pot === 'threeBetPot' ? [lineRange(raise, freq(res.vs3bet[j], 'call')), lineRange(threeBet)]
+      : pot === 'threeBetPot' ? [lineRange(raise, fill ? threeBetCalls(raise, res.vs3bet[j]) : freq(res.vs3bet[j], 'call')), lineRange(threeBet)]
         : pot === 'fourBetPot' ? [lineRange(raise, freq(res.vs3bet[j], 'raise')), lineRange(threeBet, freq(res.vs4betRaise[j], 'call'))]
           : pot === 'limpPot' ? [lineRange(freq(res.open, 'call')), lineRange(freq(res.vsLimp[j], 'call'))]
             : [lineRange(freq(res.open, 'call'), freq(res.vsIso[j], 'call')), lineRange(freq(res.vsLimp[j], 'raise'))];

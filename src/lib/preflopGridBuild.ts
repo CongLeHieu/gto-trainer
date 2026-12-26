@@ -33,10 +33,10 @@ const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
 /**
  * Solver fingerprint (§8.3): probe sub-games at a FIXED iteration count (no target), hashed over every node's
  * frequencies and EVs rounded to 1e-6 (robust to last-bit float noise):
- * - 6-max classic 0.125 open 2.2 30bb CO (n-dependent dead money, 3-bets, SRP and 3-bet-pot share tables, 4-bet jams);
+ * - 6-max classic 0.125 open 2.2 30bb CO (n-dependent dead money, 3-bets, single-raised and 3-bet pots, cold calls, 4-bet jams);
  * - HU BB ante open 2 25bb;
- * - 9-max BB ante open 2 40bb SB (QA P3-1b R-1: the SB open size rule, one responder);
- * - 6-max no ante open 2.5 60bb HJ (deep: 3-bet sizes, SPR caps).
+ * - 9-max BB ante open 2 40bb SB (QA P3-1b R-1: the SB open size rule);
+ * - 6-max no ante open 2.5 60bb HJ (deep: 4-bets to size).
  */
 export function preflopFingerprint(m: TieEquityMatrix): string {
   const probes: [PreflopGame, number][] = [

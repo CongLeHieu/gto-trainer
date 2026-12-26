@@ -109,8 +109,8 @@ export const prefetchOrder = (stackBb: number): number[] => {
 };
 
 export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_GRID_FINGERPRINT, warn }: PreflopServiceOptions) {
-  /** Sub-games by canonical preflopKey, least recently used first (≈ 0.3 MB each). */
-  const solved = lru<string, Entry>(32);
+  /** Sub-games by canonical preflopKey, least recently used first (up to 3 MB each). */
+  const solved = lru<string, Entry>(16);
   /** Parsed files by name; a failed load is not kept (lazy retries on the next call). */
   const files = lru<string, () => Promise<unknown>>(32);
   const file = (name: string) => {

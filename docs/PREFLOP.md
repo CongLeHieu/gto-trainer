@@ -143,8 +143,8 @@ full-width (deterministic, no sampling), as in `pushfoldMulti.solveSubgame`:
   responder vs 4-bet jam: his 3-bet probability). The push/fold solver did not need own-reach weighting (one decision
   per player); this one does — unit-tested (§5.5).
 - Since B-47 (round 4) a live solve weighs iteration t by **t²** and runs at least 400 iterations: with ten times the decisions the
-  t-weighted average needed 700–1,000 iterations. Measured (alone on the QA container): 8-max 30bb UTG 24 → 10 s, 6-max 60bb UTG
-  13 → 5.5 s, 8-max 25bb BTN 0.7 s. Half of the gain is `PreflopTree.mul`, which sums four rows at a time (bit-identical). The shipped grid is
+  t-weighted average needed 700–1,000 iterations. Measured (alone on the QA container): 8-max 30bb UTG 24 → 7 s, 6-max 60bb UTG
+  13 → 3 s, 9-max 60bb UTG 38 → 11 s, 8-max 25bb BTN 0.5 s. Most of it is in `PreflopTree.forward` (four rows at a time, the widest action by subtraction). The shipped grid is
   built with the weight t (`PREFLOP_BUILD_AVERAGING`). Tried and dropped: skipping the decisions behind a cold call in some
   iterations (they then answer one iteration's play instead of the average, and the gain stops falling), predictive regrets.
 - Exploitability every 10 iterations: Σ over the sub-game's players of what a best response gains (per class: best

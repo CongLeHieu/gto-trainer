@@ -54,6 +54,8 @@ table; the poker-critic checks that the two agree.
   The player takes either seat; in the BB, only deals the bot opens are kept. No stack of 60bb: its small 4-bet pots are the thin
   lines to stay off. A raise that leads to a pot without solved flops (`hasFlops`: small 4-bets at 40bb, small 3-bets in a spot without a
   3-bet pot or smaller than the solved one) is left out of the options and named beside the buttons.
+  Heads-up near 22bb the solution answers a 3-bet with a fold or an all-in only; a player still calls, so the flops of that pot are solved
+  with the 15 % of the raised hands that lose least by calling (`threeBetCalls` in `preflopSpot.ts`).
 - **Flop solved ahead** (`flopSet.ts`, `npm run build:flops`): 30 flops per called pot, 20 after a limp (`public/flops/<id>/`), a
   systematic sample of the 1,755 flop classes by texture, each equally likely, suits renamed at random in play. Bet sizes and all-ins: see the last section. Solved to 0.3 % pot. A file holds the flop street's strategies and the EV each action loses.
   Rebuild when the preflop grid, the spots, the flop tree or the solver change (`tests/play-flops.test.ts` compares the ranges).

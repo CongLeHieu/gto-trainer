@@ -140,7 +140,7 @@ export function exploitPreflop(m: TieEquityMatrix, game: PreflopGame, res: Solut
  */
 export function botSpot(game: PreflopGame, res: Solution, real: Solution, pot: CalledPot, botOpens: boolean): PreflopSpot | null {
   const own = botOpens ? { vs3bet: real.vs3bet, vsIso: real.vsIso } : { vsRaise: real.vsRaise };
-  return preflopSpot(game, { ...res, ...own }, game.n - 1, pot);
+  return preflopSpot(game, { ...res, ...own }, game.n - 1, pot, true);
 }
 
 /** The 169-class weights a bot brings to a called pot, its preflop flaws included; null when it never plays the pot. */
@@ -157,7 +157,7 @@ export function botRange(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot:
  * stacks the flops are used for (`covers`: the solutions at `spot.covers`); and those bots.
  */
 export function flopRanges(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot, covers: readonly Solution[] = []): { spot: PreflopSpot; bots: { bot: Bot; range: number[]; player: 0 | 1 }[] } | null {
-  const s = preflopSpot(playGame(spot), res, bbSeat(spot), pot);
+  const s = preflopSpot(playGame(spot), res, bbSeat(spot), pot, true);
   if (!s) return null;
   const flawed = (at: PlaySpot, sol: Solution) => BOTS.filter((b) => isFlawed(b) && botPlays(b, spot)).flatMap((bot) => [true, false].flatMap((opens) => {
     // the light 3-bet caller only differs in the pot where it called one
@@ -167,7 +167,7 @@ export function flopRanges(m: TieEquityMatrix, spot: PlaySpot, res: Solution, po
   }));
   const bots = flawed(spot, res);
   const others = covers.flatMap((sol, i) => {
-    const at = { ...spot, stackBb: spot.covers![i] }, own = preflopSpot(playGame(at), sol, bbSeat(spot), pot);
+    const at = { ...spot, stackBb: spot.covers![i] }, own = preflopSpot(playGame(at), sol, bbSeat(spot), pot, true);
     return own ? [...own.ranges.map((range, player) => ({ range, player })), ...flawed(at, sol)] : [];
   });
   const ranges = s.ranges.map((range, p) => range.map((w, h) => (w > 0 ? w : [...bots, ...others].some((b) => b.player === p && b.range[h] > 0) ? EXTRA_WEIGHT : 0))) as PreflopSpot['ranges'];

@@ -23,7 +23,7 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
-  ACTION_KEYS, actionLabels, BLUR_NOTE, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
+  ACTION_KEYS, actionLabels, BLUR_NOTE, PFD_BLUR_BB, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
 import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
@@ -32,7 +32,7 @@ import { HAND_CLASSES } from '../lib/hands';
 import { preflopGameErrors } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmGame } from '../lib/preflopIcm';
-import { fmtEvBb, isOpenerHero, nodeTitle, PF_NODE_GROUPS, pctRow, preflopGameFromSettings, responderOf, sbText, summaryText, villainOf } from '../lib/preflopStudy';
+import { fmtEvBb, isOpenerHero, nodeTitle, PF_NODE_GROUPS, pctRow, preflopGameFromSettings, responderOf, sbText, summaryText, VERY_DEEP_JAM_BB, villainOf } from '../lib/preflopStudy';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 
 const PreflopReport = lazyRetry(() => import('./PreflopReport'));
@@ -213,8 +213,8 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
             <p className="muted small">
               Tay khó: solver trộn hành động, hoặc hai hành động chênh nhau dưới {PFD_HARD_BB}bb. Drill bỏ qua các tình huống mà range đối thủ rất hẹp và
               các tay mà EV của solver chưa ổn định (một hành động solver chơi ≥ {MIXED_FREQ * 100}% lại mất ≥ {GRADE_LIMITS.inaccuracy}bb): ở đó nên xem
-              tần suất trong Lời giải hơn là chấm theo EV. Cũng bỏ qua vài tay mà lời giải fold sát nút nhưng người chơi giỏi vẫn chơi
-              (tay đồng chất không có A, K khi open; BB call từ 20bb trở lên).
+              tần suất trong Lời giải hơn là chấm theo EV. Hai lựa chọn chênh nhau dưới {PFD_BLUR_BB}bb đều được tính là ổn, vì mô hình không đủ
+              chính xác để phân biệt. Từ {VERY_DEEP_JAM_BB}bb, drill bỏ vài tay mà mô hình thích all-in quá mức (đôi nhỏ, tay đồng chất không có A, K).
             </p>
             <p className="muted small">
               Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, tối đa một người cold call cộng BB,

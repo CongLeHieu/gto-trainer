@@ -539,11 +539,11 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
  */
 export function solvePreflopOpener(
   m: TieEquityMatrix, g: PreflopGame, k: number,
-  opts: { target?: number; maxIterations?: number; averaging?: number; minIterations?: number; onProgress?: (it: number, cap: number, expl: number) => void } & PreflopSubgameOptions = {},
+  opts: { target?: number; maxIterations?: number; averaging?: number; onProgress?: (it: number, cap: number, expl: number) => void } & PreflopSubgameOptions = {},
 ): PreflopOpenerResult {
   const { tree, foldK, evaluate, publishBestResponses, purify, result, opener, others } = subgame(m, g, k, opts);
   const target = opts.target ?? PREFLOP_TARGET, cap = opts.maxIterations ?? PREFLOP_MAX_ITERATIONS;
-  const power = opts.averaging ?? 2, atLeast = opts.minIterations ?? (opts.target === undefined ? MIN_ITERATIONS : 0);
+  const power = opts.averaging ?? 2, atLeast = opts.target === undefined ? Math.min(MIN_ITERATIONS, cap) : 0;
   let expl = Infinity, t = 1;
   tree.forward('cur', opener);
   for (; t <= cap; t++) {
@@ -553,12 +553,13 @@ export function solvePreflopOpener(
     tree.forward('cur', opener);
     tree.values('cur', others, foldK);
     tree.step(others, t ** power);
+    if (t < atLeast) { if (t % CHECK_EVERY === 0) opts.onProgress?.(t, cap, Infinity); continue; }
     if (t % CHECK_EVERY === 0 || t === cap) {
       tree.average();
       evaluate();
       expl = tree.gain();
       opts.onProgress?.(t, cap, expl);
-      if (expl <= target && t >= atLeast) break;
+      if (expl <= target) break;
       tree.forward('cur', opener);
     }
   }

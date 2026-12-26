@@ -51,10 +51,10 @@ describe('playHand', () => {
     expect(deep).toBeGreaterThan(0);
   }, 60_000);
 
-  it('offers no raise that leads to a pot without solved flops (small 4-bet at 40bb, small 3-bet at 20bb)', async () => {
-    expect([hasFlops(PLAY_SPOTS[0], 'threeBetPot'), hasFlops(PLAY_SPOTS[0], 'fourBetPot'), hasFlops(PLAY_SPOTS[3], 'threeBetPot')]).toEqual([true, false, false]);
-    // heads-up: the same 3-bet as at 30bb, then a smaller one
-    expect([hasFlops(huSpot(28), 'threeBetPot'), hasFlops(huSpot(26), 'threeBetPot')]).toEqual([true, false]);
+  it('offers no raise that leads to a pot without solved flops (small 4-bet at 40bb); the BB may 3-bet small at 20bb', async () => {
+    expect([hasFlops(PLAY_SPOTS[0], 'threeBetPot'), hasFlops(PLAY_SPOTS[0], 'fourBetPot'), hasFlops(PLAY_SPOTS[3], 'threeBetPot')]).toEqual([true, false, true]);
+    // heads-up: the same 3-bet as at 30bb, then a smaller one (the flop is scaled to it)
+    expect([hasFlops(huSpot(28), 'threeBetPot'), hasFlops(huSpot(26), 'threeBetPot')]).toEqual([true, true]);
     let faced = 0;
     for (let seed = 0; seed < 60; seed++) {
       const { v } = await play(0, true, seed, (x) => {
@@ -68,7 +68,7 @@ describe('playHand', () => {
       expect(v.status).toBe('done');
     }
     expect(faced).toBeGreaterThan(0);
-    const bb = await play(3, false, 1, (x) => { expect(x.ask!.options.map((y) => y.kind)).not.toContain('raise'); return 0; });
+    const bb = await play(3, false, 1, (x) => { expect(x.ask!.options.map((y) => y.kind)).toContain('raise'); return 0; });
     expect(bb.v.result!.end).toBe('fold');
   }, 60_000);
 

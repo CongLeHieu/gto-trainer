@@ -8,7 +8,7 @@
 // all-in equity), against the model's average over the opponent's range. Ridge terms keep the classes close to what their features say.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { rankOf } from '../src/lib/cards';
-import { withTies } from '../src/lib/chips';
+import { vsRange, withTies } from '../src/lib/chips';
 import equityMatrix from '../src/lib/equity-matrix.json';
 import tieMatrix from '../src/lib/equity-ties.json';
 import { HAND_CLASSES } from '../src/lib/hands';
@@ -69,10 +69,9 @@ for (const dir of dirs) {
         let n = 0, ev = 0, eq = 0;
         for (const r of rs) { const x = r.hands[player]; n += x.n[h]; ev += x.n[h] * x.ev[h]; eq += x.n[h] * x.eq[h]; }
         if (!n) continue;
-        let a = 0, e = 0;
-        for (let x = 0; x < N; x++) { const w = m.w[h * N + x] * opp[x]; a += w; e += w * m.eq[h * N + x]; }
+        const eq0 = vsRange(m, h, opp)[1];
         const inRange = s.ranges[player][h] > 0.02;
-        obs.push({ s, role, h, raw: ev / n, ev: ev / n - (eq / n - e / a), eq: e / a, inRange, w: (inRange ? 1 : 0.5) * rs.length * Math.sqrt(HAND_CLASSES[h].combos.length) / 100 });
+        obs.push({ s, role, h, raw: ev / n, ev: ev / n - (eq / n - eq0), eq: eq0, inRange, w: (inRange ? 1 : 0.5) * rs.length * Math.sqrt(HAND_CLASSES[h].combos.length) / 100 });
       }
     }
   }

@@ -235,6 +235,11 @@ export function nodeSolution(res: PreflopOpenerResult, node: PreflopNode): Prefl
   return res[PF_KIND_NODE[node.kind]][responderOf(node)] ?? null;
 }
 
+/** What the action puts in (bb to; NaN without it). */
+export const actionSize = (s: { actions: PfAction[]; sizes: number[] } | null | undefined, a: PfAction): number => {
+  const i = s ? s.actions.indexOf(a) : -1;
+  return i >= 0 ? s!.sizes[i] : NaN;
+};
 const actionFreq = (s: PreflopNodeSolution | null, a: PfAction): Float64Array | null => {
   const i = s ? s.actions.indexOf(a) : -1;
   return i >= 0 ? s!.freq[i] : null;
@@ -267,6 +272,8 @@ export interface PreflopActionSummary { action: PfAction; size: number; pct: num
 export const BEST_TIE_BB = 0.05;
 /** From this stack an all-in is not named the best play while a smaller one is within SMALL_PLAY_BB of it (from 30bb: within twice that). */
 export const DEEP_JAM_BB = 20;
+/** From this stack the model jams more than anyone does. */
+export const VERY_DEEP_JAM_BB = 30;
 const SMALL_PLAY_BB = 0.1;
 
 export interface PreflopReport {
@@ -445,7 +452,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     // Deep, as good as equal, and one of them risks the whole stack: the lesson is the smaller play, not the jam.
     let small = -1;
     for (let a = 0; a < nA; a++) {
-      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && sol.ev[top][h] - sol.ev[a][h] < SMALL_PLAY_BB * (res.stackBb >= 30 ? 2 : 1) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
+      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && sol.ev[top][h] - sol.ev[a][h] < SMALL_PLAY_BB * (res.stackBb >= VERY_DEEP_JAM_BB ? 2 : 1) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
     }
     return small < 0 ? b : small;
   });
@@ -475,9 +482,9 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     // How often the node comes up is the rarer of the two: the caller's range or the villain's.
     const cold = kind === 'cold3bet' || kind === 'coldJam';
     openerFreq = Math.min(cold ? 1 : coldCallFreq(res, c), rangeWeight(callRange(res, kind, c, j, null)));
-    facingSize = cold ? res.vsRaise[c]!.sizes[res.vsRaise[c]!.actions.indexOf(kind === 'cold3bet' ? 'raise' : 'allin')] : kind === 'vsCall' ? res.open.sizes[res.open.actions.indexOf('raise')] : kind === 'squeezeVsJam' ? res.open.sizes[res.open.actions.indexOf('allin')]
-      : kind === 'squeezeVsCallJam' ? res.vsRaise[c]!.sizes[res.vsRaise[c]!.actions.indexOf('allin')]
-        : over?.sizes[over.actions.indexOf(kind === 'vsSqueeze' || kind === 'callVsSqueeze' ? 'raise' : 'allin')] ?? NaN;
+    facingSize = kind === 'vsCall' ? actionSize(res.open, 'raise') : kind === 'squeezeVsJam' ? actionSize(res.open, 'allin')
+      : cold || kind === 'squeezeVsCallJam' ? actionSize(res.vsRaise[c], kind === 'cold3bet' ? 'raise' : 'allin')
+        : actionSize(over, kind === 'vsSqueeze' || kind === 'callVsSqueeze' ? 'raise' : 'allin');
     equityVsOpener = eqs?.calls[kind][c][j] ?? null;
   } else {
     // The villain's range at the node (rangeWeight of villainRanges, without the matrix: the reach of the seats between
@@ -486,8 +493,8 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     openerFreq = rangeWeight(laterRange(res, node.kind, j, null));
     // The raise the hero faces: j's 3-bet or raise over the limp, the opener's 4-bet, else the villain's all-in (his live stack).
     const by = node.kind === 'vsIso' || node.kind === 'vsLimpJam' ? res.vsLimp[j] ?? null : isOpenerHero(node.kind) ? vr : v3;
-    const size = by?.sizes[by.actions.indexOf(node.kind === 'vs3bet' || node.kind === 'vs4bet' || node.kind === 'vsIso' ? 'raise' : 'allin')];
-    facingSize = node.kind === 'vs4betJam' || node.kind === 'vsLimpRaise' ? res.open.sizes[res.open.actions.indexOf('allin')] : size ?? NaN;
+    facingSize = node.kind === 'vs4betJam' || node.kind === 'vsLimpRaise' ? actionSize(res.open, 'allin')
+      : actionSize(by, node.kind === 'vs3bet' || node.kind === 'vs4bet' || node.kind === 'vsIso' ? 'raise' : 'allin');
     equityVsOpener = eqs?.[node.kind][j] ?? null;
   }
   const rare = node.kind !== 'rfi' && (openerFreq < RARE_NODE || reachFreq < RARE_NODE);
@@ -495,7 +502,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     node, labels: res.labels, stackBb: res.stackBb, actions: sol.actions, sizes: sol.sizes, freq, evVsFold, base: fold >= 0 ? 'fold' : 'check', best, summary, mixed,
     equityVsOpener, reach, reachFreq, rare, facingSize,
     narrow: node.kind !== 'rfi' && !rare && openerFreq < (isAfterRaise(node.kind) ? PF_NARROW_LATER : PF_NARROW_RANGE), openerFreq,
-    openSize: res.open.sizes[res.open.actions.indexOf('raise')] ?? NaN, openerAllIn: res.open.sizes[res.open.actions.indexOf('allin')],
+    openSize: actionSize(res.open, 'raise'), openerAllIn: actionSize(res.open, 'allin'),
     exploitability: res.exploitability, iterations: res.iterations, converged: res.converged, target: res.target,
   };
 }

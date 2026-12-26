@@ -22,6 +22,8 @@ export interface Edge {
   a: number;
   /** The seat's own reach after this action, per class. */
   r: Float64Array;
+  /** Classes with a reach. */
+  cnt: number;
   /** m(h): the probability that the seat has a hand that comes here, given that another player holds h. */
   m: Float64Array;
   /** Pair table → Σ_x table(h, x)·r(x), for the pots this action can end in. */
@@ -96,7 +98,7 @@ export class PreflopTree {
     };
     this.decisions.push(node);
     if (prev) prev.node.next[prev.a].push(node);
-    node.edges = actions.map((_, a) => ({ node, a, r: vec(), m: vec(), sums: new Map() }));
+    node.edges = actions.map((_, a) => ({ node, a, r: vec(), cnt: 0, m: vec(), sums: new Map() }));
     actions.forEach((name, a) => {
       const edge = node.edges[a];
       kids(name, name === 'fold' ? { live: node.opp, folds: this.chain(edge, s.folds) } : { live: prev ? s.live.map((e) => (e === prev ? edge : e)) : [...s.live, edge], folds: s.folds });
@@ -127,44 +129,56 @@ export class PreflopTree {
     for (let f: Folds | null = folds; f; f = f.up) f.edge?.node.after.push(t);
   }
 
+  /** The classes with a weight in the vector at hand, and their weights. */
   private readonly nz = new Int32Array(N);
-  /** out[h] = Σ_x table[h, x]·r[x]. Four rows at a time: a sum waits for its last addition, four of them fill the gap (same results, about 3× faster). */
-  private mul(table: Float64Array, r: Float64Array, cnt: number, out: Float64Array) {
-    const { nz } = this, all = cnt === N;
-    for (let h = 0; h < N; h += 4) {
+  private readonly nzW = new Float64Array(N);
+  private pack(r: Float64Array): number {
+    const { nz, nzW } = this;
+    let cnt = 0;
+    for (let x = 0; x < N; x++) if (r[x] > 0) { nz[cnt] = x; nzW[cnt++] = r[x]; }
+    return cnt;
+  }
+  /** out[h] = Σ_x table[h, x]·w[x] over the `cnt` packed classes. Four rows at a time: a sum waits for its last addition, four of them fill the gap (about 3× faster). */
+  private mul(table: Float64Array, cnt: number, out: Float64Array) {
+    const { nz, nzW } = this;
+    let h = 0;
+    for (; h + 4 <= N; h += 4) {
       const i0 = h * N, i1 = i0 + N, i2 = i1 + N, i3 = i2 + N;
       let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
-      if (h + 4 > N) { // 169 = 42 × 4 + 1: the last row
-        for (let i = 0; i < cnt; i++) { const x = all ? i : nz[i]; s0 += table[i0 + x] * r[x]; }
-        out[h] = s0;
-        return;
-      }
-      if (all) for (let x = 0; x < N; x++) { const w = r[x]; s0 += table[i0 + x] * w; s1 += table[i1 + x] * w; s2 += table[i2 + x] * w; s3 += table[i3 + x] * w; }
-      else for (let i = 0; i < cnt; i++) { const x = nz[i], w = r[x]; s0 += table[i0 + x] * w; s1 += table[i1 + x] * w; s2 += table[i2 + x] * w; s3 += table[i3 + x] * w; }
+      for (let i = 0; i < cnt; i++) { const x = nz[i], w = nzW[i]; s0 += table[i0 + x] * w; s1 += table[i1 + x] * w; s2 += table[i2 + x] * w; s3 += table[i3 + x] * w; }
       out[h] = s0; out[h + 1] = s1; out[h + 2] = s2; out[h + 3] = s3;
+    }
+    for (; h < N; h++) {
+      let s = 0;
+      for (let i = 0; i < cnt; i++) s += table[h * N + nz[i]] * nzW[i];
+      out[h] = s;
     }
   }
 
   /** Reaches and masses of the decisions that `who` picks, from the profile `P`. */
   forward(P: 'cur' | 'avg', who: (d: Decision) => boolean) {
-    const { nz } = this;
     for (const d of this.decisions) {
       if (!who(d)) continue;
-      const before = d.prev, last = d.edges.length - 1;
+      const before = d.prev;
+      let wide = d.edges[0];
       for (const e of d.edges) {
-        const s = d[P][e.a], { r, m } = e;
+        const s = d[P][e.a], { r } = e;
         let cnt = 0;
-        for (let h = 0; h < N; h++) { const x = before ? before.r[h] * s[h] : s[h]; r[h] = x; if (x > 0) nz[cnt++] = h; }
-        // The masses of a decision's actions add up to the mass that came to it: the last one needs no sum of its own.
-        if (e.a < last) { if (cnt) this.mul(this.pair, r, cnt, m); else m.fill(0); } else {
-          for (let h = 0; h < N; h++) {
-            let x = before ? before.m[h] : 1;
-            for (let a = 0; a < last; a++) x -= d.edges[a].m[h];
-            m[h] = cnt && x > 0 ? x : 0;
-          }
-        }
-        for (const [table, out] of e.sums) if (cnt) this.mul(table, r, cnt, out); else out.fill(0);
+        for (let h = 0; h < N; h++) { const x = before ? before.r[h] * s[h] : s[h]; r[h] = x; if (x > 0) cnt++; }
+        e.cnt = cnt;
+        if (cnt > wide.cnt) wide = e;
       }
+      for (const e of d.edges) {
+        const cnt = e.sums.size || e !== wide ? this.pack(e.r) : 0;
+        if (e !== wide) { if (cnt) this.mul(this.pair, cnt, e.m); else e.m.fill(0); }
+        for (const [table, out] of e.sums) if (cnt) this.mul(table, cnt, out); else out.fill(0);
+      }
+      // The masses of a decision's actions add up to the mass that came to it: the widest one (mostly the fold) needs no sum of its own.
+      const m = wide.m;
+      if (!wide.cnt) { m.fill(0); continue; }
+      if (before) m.set(before.m); else m.fill(1);
+      for (const e of d.edges) if (e !== wide) for (let h = 0; h < N; h++) m[h] -= e.m[h];
+      for (let h = 0; h < N; h++) if (!(m[h] > 0)) m[h] = 0;
     }
     // The probability of the folds so far, per hero class.
     for (const { prod, edge, up } of this.chains) {
@@ -232,7 +246,7 @@ export class PreflopTree {
   }
   /** What a seat ends up with after folding. */
   private outValue = (d: Decision) => (this.linear ? d.after[0].pay.win[0][d.seat] : this.foldEv.get(d)!);
-  /** Every seat's expected utility over the whole tree; `foldValue`: when the first seat folds (null: he has no terminal then). */
+  /** Every seat's expected utility over the whole tree; `foldValue`: when the first seat folds. */
   seatValues(foldValue: ArrayLike<number>): Float64Array {
     const out = new Float64Array(foldValue.length), root = this.decisions[0], f = root.edges[root.actions.indexOf('fold')];
     let mass = 0;
@@ -245,7 +259,9 @@ export class PreflopTree {
 
   /** Adds terminal t's value for its live player `me` to `out`. */
   private leaf({ t, me }: Leaf, out: Float64Array) {
-    const { live, pay } = t, prod = t.folds.prod, p = live[me].node.seat, mine = pay.win[me][p];
+    const { live, pay } = t;
+    for (let q = 0; q < live.length; q++) if (q !== me && !live[q].cnt) return; // nobody comes here
+    const prod = t.folds.prod, p = live[me].node.seat, mine = pay.win[me][p];
     if (live.length === 1) { for (let h = 0; h < N; h++) out[h] += prod[h] * mine; return; }
     if (live.length === 2) {
       const q = 1 - me, { m, sums } = live[q], s = sums.get(t.tables[me][q])!, c0 = pay.win[q][p], cS = mine - c0;

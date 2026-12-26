@@ -96,3 +96,18 @@ describe('limps against a flawed or unnamed bot', () => {
     expect(preflopSpot({ ...playGame(SB25), sbLimp: undefined }, (await preflopOf({ ...playGame(SB25), sbLimp: undefined }, 7)) as PreflopSolution, 8, 'limpPot')).toBeNull();
   });
 });
+
+describe('a 3-bet the solution never calls (heads-up 22bb)', () => {
+  it('the flop still has a range for the player who calls it: the raised hands that lose least by calling', async () => {
+    const game = playGame(huSpot(22)), res = (await preflopOf(game, 0)) as PreflopSolution, of = (s: { actions: string[]; freq: ArrayLike<number>[] }, a: string) => s.freq[s.actions.indexOf(a)];
+    const raise = of(res.open, 'raise'), call = of(res.vs3bet[1]!, 'call');
+    expect(rangeWeight(Array.from(raise, (x, h) => x * call[h]))).toBeLessThan(0.03 * rangeWeight(raise));
+    const s = preflopSpot(game, res, 1, 'threeBetPot', true)!, sb = s.seats.indexOf(0);
+    expect(s.shares[sb] / rangeWeight(raise)).toBeGreaterThan(0.14);
+    expect(s.shares[sb] / rangeWeight(raise)).toBeLessThan(0.3);
+    s.ranges[sb].forEach((w, h) => { if (w > 0) expect(raise[h]).toBeGreaterThan(0); });
+    // where the solution does call, nothing is added
+    const g40 = playGame(huSpot(40)), r40 = (await preflopOf(g40, 0)) as PreflopSolution;
+    expect(preflopSpot(g40, r40, 1, 'threeBetPot', true)).toEqual(preflopSpot(g40, r40, 1, 'threeBetPot'));
+  }, 60_000);
+});

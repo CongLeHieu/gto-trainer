@@ -265,7 +265,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const real = opponent.pre ? await deps.exploit(game, k, opponent, !heroOpens) : res;
   const seatOf = (w: Who) => ((w === 'hero') === heroOpens ? k : bbs);
   const live = preflopSizes(game, k).allIn;
-  const pots = new Map(spot.pots.map((p) => [p, preflopSpot(game, res, bbs, p)]));
+  const pots = new Map(spot.pots.map((p) => [p, preflopSpot(game, res, bbs, p, true)]));
   const realPots = opponent.pre ? new Map(spot.pots.map((p) => [p, botSpot(game, res, real, p, !heroOpens)])) : pots;
   /** The range the postflop solution of the pot was made for holds class `cls` in that seat. */
   const holds = (s: PreflopSpot | null | undefined, seat: number, cls: number) => !!s && s.ranges[s.seats.indexOf(seat)][cls] > 0;
