@@ -292,6 +292,11 @@ const CLOSE_CALL_BB = 0.6, SB_JAM_BB = 0.6;
 export interface Doubt { ok: PfAction[]; soft: PfAction[]; deal: boolean }
 /** Behind a limp checking is free: a bluff raise that gains less than the error of a limped pot's value (a tenth of the pot) is no reason to fault a check. */
 const FREE_CHECK_BB = 0.3;
+/**
+ * From 20bb a call that trails an all-in over the open by less than this is as good: the all-in's EV is exact, but a call with a hand
+ * the solution always shoves is valued up to 0.1 of the pot too low (docs/PREFLOP.md §2.1): A8o, A5s in the BB at 25bb.
+ */
+const CALL_OR_JAM_BB = 0.55;
 const NO_DOUBT: Doubt = { ok: [], soft: [], deal: true };
 
 /** Where the model's error is larger than the difference it would grade. */
@@ -316,6 +321,7 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   const pays = (...as: PfAction[]) => as.filter((a) => gap(a) < gap('fold'));
   allow(unplayed && gap('raise') < UNPLAYED_RAISE_BB, 'raise');
   allow(kind === 'vsLimp' && !premium && gap('call') < FREE_CHECK_BB, 'call');
+  allow(first3bet && best === 'allin' && r.stackBb >= 20 && gap('call') < CALL_OR_JAM_BB && gap('call') < gap('fold'), 'call');
   if (premium) {
     allow(first3bet, 'raise');
     allow(first3bet && r.stackBb <= PREMIUM_3BET_JAM_BB, 'allin');

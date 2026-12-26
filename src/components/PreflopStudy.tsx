@@ -18,7 +18,7 @@ import { preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop
 import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmFullChain, preflopIcmGame } from '../lib/preflopIcm';
 import {
-  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText, raisesLittle, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
+  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText, raisesLittle, jamsALot, JAMS_A_LOT_TEXT, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
   COLD_3BET_NOTE, noOvercallText,
   nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_GROUPS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
@@ -414,6 +414,7 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
         {r.node.kind === 'cold3bet' && <p className="small pf-narrow" role="note">{COLD_3BET_NOTE}</p>}
         {(r.node.kind === 'vsSqueeze' || r.node.kind === 'callVsSqueeze') && r.stackBb >= 50 && <p className="small pf-narrow" role="note">{SMALL_4BET_NOTE}</p>}
         {r.stackBb >= DEEP_JAM_BB && raisesLittle(r) && <p className="small pf-narrow" role="note">{RAISES_LITTLE_TEXT}</p>}
+        {jamsALot(r) && <p className="small pf-narrow" role="note">{JAMS_A_LOT_TEXT}</p>}
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(r.labels[villainOf(r.node)], r.openerFreq)}</p>}
         <p className="small pf-summary">{summaryText(r)}</p>
         {cmp && <p className="small pf-compare">{icmComparisonText(cmp, r.node.kind)}</p>}

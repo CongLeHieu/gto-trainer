@@ -38,4 +38,14 @@ describe('standard plays with the best hands on the shipped grid', () => {
     expect(bad).toEqual([]);
     if (stackBb >= 25) expect(checked).toBeGreaterThan(20);
   }, 60000);
+
+  it('25bb, BB facing a BTN open: calling with an ace the solution puts all-in for a little more costs nothing or little; folding it does', async () => {
+    const g: PreflopGame = { n: 8, stackBb: 25, ante: { type: 'bb', amount: 1 }, openBb: 2 };
+    const res = await service.get(g, 5), { r } = usableReport(res, { kind: 'vsRaise', hero: 7, opener: 5 }, res.equities)!;
+    for (const l of ['A5s', 'A8o', 'A9s', 'ATo']) {
+      const call = scorePreflop(r, idx(l), r.actions.indexOf('call'));
+      expect(call.grade, l).toBe(l === 'A5s' || l === 'A8o' ? 'correct' : 'inaccuracy');
+      expect(scorePreflop(r, idx(l), r.actions.indexOf('fold')).lossBb, l).toBeGreaterThan(0.3);
+    }
+  });
 });

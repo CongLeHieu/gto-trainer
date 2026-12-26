@@ -658,6 +658,11 @@ export const raisesLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary'>>
 };
 export const RAISES_LITTLE_TEXT = 'Lời giải ở đây gần như không 3-bet nhỏ: nó thích call hoặc all-in với các tay rất mạnh, một phần vì đối thủ trong mô hình chưa quen gặp 3-bet ở đây. Ngoài đời 3-bet hoặc squeeze nhỏ với AA, KK, QQ, AK là cách chơi chuẩn, và màn luyện luôn chấm là ổn.';
 
+/** Facing an open at 20–30bb: the solution shoves more hands than published ones, by small margins (docs/PREFLOP.md §2.1, Limits). */
+export const jamsALot = (r: Partial<Pick<PreflopReport, 'node' | 'summary' | 'stackBb'>>): boolean =>
+  r.node?.kind === 'vsRaise' && (r.stackBb ?? 0) >= 20 && (r.summary?.find((x) => x.action === 'allin')?.pct ?? 0) > 15;
+export const JAMS_A_LOT_TEXT = 'Lời giải ở đây all-in rộng hơn các lời giải lớn đã công bố: nó tính giá trị của call hơi thấp với tay mạnh. Nhiều tay all-in ở đây chỉ hơn call một chút, nên call với A9s, A8o vẫn là cách chơi bình thường.';
+
 /** The note of a narrow facing node (PF_NARROW_RANGE): "Range của BTN rất hẹp (1.2% tay) — …". */
 export const narrowRangeText = (opener: string, openerFreq: number): string =>
   `Range của ${opener} rất hẹp (${(openerFreq * 100).toFixed(1)}% tay) — EV ở đây nhạy với làm tròn / hội tụ (±0.4bb); xem tần suất hơn là EV.`;

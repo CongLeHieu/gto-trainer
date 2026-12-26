@@ -102,7 +102,11 @@ share(h vs x) = 1/2 + Σ_b K_b(spr)·φ_b(e) + U_mine(h; spr) − U_his(x; spr)
 - **Limits.** One value per class: the value depends on the opponent's range only through its hands, not on board coverage or nut
   advantage. The measured games have one or two bet sizes. A strong hand's edge over another seat's range is a fit, not a solve.
   The measured games give the raiser few bet sizes, which helps the caller a little: from 40bb the BB folds only 5–9% against a 2bb
-  BTN open with a 1bb ante, probably some points less than a full solution. At 15bb the all-ins are too frequent, by small margins.
+  BTN open with a 1bb ante, probably some points less than a full solution. At 15–25bb the all-ins are too frequent, by small margins (BB vs BTN 25bb: 26% all-in,
+  nearly all of it within 0.35bb of the next action): a hand the solution always shoves or 3-bets is not in the calling range, and against
+  an opponent who expects a capped range its call is worth 0.05–0.1 pots more than one value per class can say (hold-out check, hands
+  outside the range: −0.065 out of position at 50–60% equity). The drill counts such a call as good within 0.55bb (`CALL_OR_JAM_BB`),
+  Study says so beside the range. A cure needs values that depend on the caller's range (B-49b).
 
 ### 2.2 Called-pot EV in chipEV (batch 1)
 Expected final stack as above. All-in terminals: exact showdown with the shipped win / tie tables (`showdownStacks`,
