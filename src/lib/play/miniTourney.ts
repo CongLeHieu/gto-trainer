@@ -7,6 +7,7 @@ import { rng } from '../cards';
 import { posts, showdownStacks, tieStacks } from '../chips';
 import { DrillGrade, GRADES, isGood, shuffle } from '../drill';
 import { evaluate } from '../evaluator';
+import { fmtBb } from '../format';
 import { isInt, isNum, isObject } from '../num';
 import { Bot, BotId, botOf, BOTS, GTO_BOT, isFlawed } from './bots';
 import { deal, PlayStreet, PlayView, Who } from './playHand';
@@ -126,7 +127,24 @@ export function chipsBehind(h: MiniHand, w: Who): number {
   return pg.live[seat(w)] - Math.min(...pg.live);
 }
 
-/** A hand without decisions (FORCED_BB): the cards are dealt and shown. */
+/**
+ * Up to FORCED_BB the BB is all-in with blind and ante. Whether the player still has a choice then: from the SB, with chips behind the
+ * half blind, to fold or go all-in. The hand as he sees it, null when all chips are in.
+ */
+export function shortAsk(h: MiniHand): PlayView | null {
+  const v = forcedHand(h), { pg } = dealt(h), live = Math.min(...pg.live);
+  if (!h.heroOpens || live <= 0.5) return null;
+  const pot = 0.5 + live + pg.ante[1], adds = live - 0.5;
+  return {
+    ...v, street: 'preflop', board: [], pot, bet: { hero: 0.5, bot: live }, stack: { hero: adds, bot: 0 }, status: 'ask', result: null,
+    ask: { street: 'preflop', pot, toCall: adds, options: [{ label: 'Fold', kind: 'fold', adds: 0 }, { label: `Call ${fmtBb(Math.round(10 * adds) / 10)}bb`, kind: 'call', adds }] },
+  };
+}
+
+/** The same hand after a fold: the half blind is lost. */
+export const shortFold = (h: MiniHand): PlayView => ({ ...(shortAsk(h) ?? forcedHand(h)), status: 'done', ask: null, result: { end: 'fold', winner: 'bot', net: -0.5, lost: 0, graded: 0, exploitLost: 0, exploitGraded: 0 } });
+
+/** A hand run to the end with both all-in (FORCED_BB): the cards are dealt and shown. */
 export function forcedHand(h: MiniHand): PlayView {
   const { cards: [a, b], deck } = deal(null, rng(h.seed)), board = deck.slice(-5);
   const cards = h.heroOpens ? { hero: a, bot: b } : { hero: b, bot: a };

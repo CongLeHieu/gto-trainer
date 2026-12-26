@@ -64,26 +64,48 @@ export const NO_GRADE_TEXT: Record<NoGrade, string> = {
   offRange: 'Không chấm: preflop solver không chơi tay này như vậy, nên không có số liệu flop cho nó',
   thin: 'Không chấm: bot hiếm khi đi nhánh này nên EV kém chính xác',
   unstable: 'Không chấm: lời giải ở đây chưa đủ chính xác',
+  size: 'Không chấm: flop được giải sẵn, nên từ khi có một cỡ bet ngoài lời giải, phần còn lại của flop không có số liệu',
 };
+
+/** Why a decision has no grade; before the flop there is no flop to speak of. */
+export const noGradeText = (d: PlayDecision): string | undefined => {
+  const why = d.noGrade ?? d.exploit?.noGrade;
+  if (why === 'size' && d.street !== 'flop') return 'Không chấm: máy chưa giải được đúng cỡ bet này';
+  return why === 'offRange' && d.street === 'preflop' ? 'Không chấm: solver không đi tới đây với tay này, nên không có số liệu cho nó' : why && NO_GRADE_TEXT[why];
+};
+
+/** A preflop choice where the solution goes all-in deeper than players do (it values play after the flop too little, B-49). */
+export const deepJamBest = (d: PlayDecision, stackBb: number): boolean =>
+  d.who === 'hero' && d.street === 'preflop' && stackBb >= 20 && d.best !== undefined && d.options[d.best].kind === 'allin';
 
 /** A postflop choice of the player that is graded right although the solver hardly ever makes it (such as most donk bets). */
 export const rareChoice = (d: PlayDecision): boolean =>
   d.who === 'hero' && d.street !== 'preflop' && d.grade !== null && isGood(d.grade) && !!d.freq && d.freq[d.chosen] < 0.05;
 
-/** Bit offsets of the two leading ranks in a score: high card, pair, two pair, trips, straight, flush, full house, quads, straight flush. */
-const KICKER_BITS = [[16, 12], [12, 8], [8, 4], [8, 4], [0, 0], [16, 12], [4, 0], [4, 0], [0, 0]];
+/** Bit offset of the leading rank in a score, and how many ranks follow it: high card, pair, two pair, trips, straight, flush, full house, quads, straight flush. */
+const RANK_BITS = [[16, 4], [12, 3], [8, 2], [8, 2], [0, 0], [16, 4], [4, 1], [4, 1], [0, 0]];
 
-/** "Pair Q, kicker A", "Two pair Q và 9", "Straight tới T": the best hand of the cards, enough to see who wins and why. */
-export function handText(cards: readonly number[]): string {
+/**
+ * "Pair Q, kicker A", "Two pair Q và 9, kicker K", "Straight tới T": the best hand of the cards. With the `other` player's cards as many
+ * kickers as it takes to see who wins and why.
+ */
+export function handText(cards: readonly number[], other?: readonly number[]): string {
   const score = evaluate(cards), name = categoryOf(score);
+  const rival = other ? evaluate(other) : score;
   // where the evaluator keeps the ranks that matter, per category (evaluator.ts)
-  const [first, second] = KICKER_BITS[score >> 20];
-  const [a, b] = [first, second].map((s) => RANKS[(score >> s) & 15]);
+  const [top, more] = RANK_BITS[score >> 20];
+  const ranks = (s: number) => Array.from({ length: more + 1 }, (_, i) => (s >> (top - 4 * i)) & 15);
+  const own = ranks(score), theirs = ranks(rival), [a, b] = own.map((r) => RANKS[r]);
+  /** The kickers from rank `i` on, up to the first that differs from the other player's. */
+  const kickers = (i: number) => {
+    const at = rival >> 20 === score >> 20 && rival !== score ? own.findIndex((r, k) => r !== theirs[k]) : -1;
+    return own.slice(i, Math.max(i, at) + 1).map((r) => RANKS[r]).join(', ');
+  };
   switch (name) {
-    case 'Two pair': return `${name} ${a} và ${b}`;
+    case 'Two pair': return `${name} ${a} và ${b}, kicker ${kickers(2)}`;
     case 'Full house': return `${name} ${a} trên ${b}`;
-    case 'High card': case 'Pair': case 'Trips': return `${name} ${a}, kicker ${b}`;
-    case 'Quads': return `${name} ${a}`;
+    case 'High card': case 'Pair': case 'Trips': case 'Quads': return `${name} ${a}, kicker ${kickers(1)}`;
+    case 'Flush': return `${name} tới ${kickers(0)}`;
     default: return `${name} tới ${a}`;
   }
 }
