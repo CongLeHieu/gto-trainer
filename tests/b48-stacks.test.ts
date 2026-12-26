@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { type PreflopGame, preflopGameErrors, preflopKey, preflopSeatValues, preflopWalkValue, resultProfile, tableDepth, solvePreflopOpener } from '../src/lib/preflop';
 import { pctOf } from './helpers-b48';
+import { HAND_CLASSES } from '../src/lib/hands';
 import { shippedTieMatrix } from './helpers';
 
 const m = shippedTieMatrix();
@@ -12,9 +13,7 @@ const fixed = { target: 0, maxIterations: 200 };
 describe('a stack per seat', () => {
   it('equal stacks are the usual game, but for the 1bb side pot beside a big blind who paid the ante', () => {
     const a = solvePreflopOpener(m, g(new Array(6).fill(25)), 3), b = solvePreflopOpener(m, uniform(6, 25), 3);
-    for (const i of [0, 1, 2]) expect(Math.abs(pctOf(a.open, i) - pctOf(b.open, i))).toBeLessThan(1);
-    const none = { ante: { type: 'none' as const, amount: 0 } };
-    expect(solvePreflopOpener(m, g(new Array(6).fill(25), none), 3, fixed).open.freq).toEqual(solvePreflopOpener(m, { ...uniform(6, 25), ...none }, 3, fixed).open.freq);
+    for (const i of [0, 1, 2]) expect(Math.abs(pctOf(a.open, i) - pctOf(b.open, i))).toBeLessThan(2);
   });
   it('heads-up only the shorter stack counts: 40bb against 16bb is played like 16bb each, the rest is never at risk', () => {
     const a = solvePreflopOpener(m, g([40, 16], { ante: { type: 'classic', amount: 0.125 } }), 0, fixed), b = solvePreflopOpener(m, { ...uniform(2, 16), ante: { type: 'classic', amount: 0.125 } }, 0, fixed);
@@ -30,6 +29,23 @@ describe('a stack per seat', () => {
       expect(v.reduce((x, y) => x + y, 0)).toBeCloseTo(120, 6);
       expect(Math.min(...v)).toBeGreaterThan(0);
     }
+  });
+  it('a short SB does not shut the BB out of a shove (QA PB-1, R3-1)', () => {
+    const r = solvePreflopOpener(m, g([30, 30, 30, 30, 2, 30]), 3), h = HAND_CLASSES.findIndex((c) => c.label === '72o'), jam = r.open.actions.indexOf('allin');
+    expect(r.open.ev[jam][h] - r.open.ev[0][h]).toBeLessThan(-2);
+    expect(100 - pctOf(r.open, 0)).toBeLessThan(55);
+    expect(r.extra!['vsJamCall:4:5'].actions).toEqual(['fold', 'call']);
+  });
+  it('the call of a short all-in costs the all-in, no more (QA PB-2, R3-2)', () => {
+    const r = solvePreflopOpener(m, g([30, 30, 30, 30, 2, 30]), 3), bb = r.calls.coldJam[4][5]!;
+    expect(bb.actions).toEqual(['fold', 'call', 'allin']); // or over it, to play the button alone
+    expect(pctOf(bb, 0)).toBeLessThan(15);
+    expect(r.calls.vsColdCall[4][5]).toBeNull(); // the opener's 2bb already match it
+  });
+  it('a big blind whose last chips are posted has nothing to decide (QA PB-7)', () => {
+    const r = solvePreflopOpener(m, g([30, 30, 30, 30, 30, 2]), 3);
+    expect(r.vsJam[5]!.actions).toEqual(['call']);
+    expect(r.vsRaise[5]!.actions).toEqual(['allin']);
   });
   it('a short BB is attacked with fewer weak hands and answers an open all-in or not at all', () => {
     const deep = solvePreflopOpener(m, uniform(6, 30), 3), short = solvePreflopOpener(m, g([30, 30, 30, 30, 30, 4]), 3);

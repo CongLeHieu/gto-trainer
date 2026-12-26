@@ -259,7 +259,7 @@ export function stableClass(r: Pick<PreflopReport, 'freq' | 'evVsFold'>, h: numb
 }
 
 /** What `dealable` reads of a report; without the optional part no hand is held back as doubtful. */
-type DealReport = Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'best' | 'summary' | 'labels' | 'equityVsOpener'>>;
+type DealReport = Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'best' | 'summary' | 'labels' | 'equityVsOpener' | 'stacks'>>;
 
 /**
  * Two actions closer than this (bb) are the same to the model: its values of a called pot are measured with our postflop
@@ -287,7 +287,7 @@ const CLOSE_CALL_BB = 0.65, SB_JAM_BB = 0.6;
 
 /** A flat with AK or QQ is the equal of raising again only this close (bb); further behind it is a slow play that costs something. */
 const PREMIUM_FLAT_BB = 1;
-/** Offsuit rags: from 40bb the model 3-bets some of them (43o in the SB) or gains by never folding them against a raise of the SB; nobody should learn that. */
+/** Offsuit rags: from 25bb the model 3-bets some of them (43o in the SB) or gains by never folding them against a raise of the SB; nobody should learn that. */
 const RAGS = HAND_CLASSES.map((c) => c.type === 'offsuit' && (c.hi <= 5 || ['72o', '73o', '82o', '83o'].includes(c.label)));
 /** The suited aces every solution bluffs with. */
 const WHEEL_ACES = new Set('A5s A4s A3s A2s'.split(' '));
@@ -306,6 +306,8 @@ const FREE_CHECK_BB = 0.3;
  * the solution always shoves is valued up to 0.1 of the pot too low (docs/PREFLOP.md §2.1): A8o, A5s in the BB at 25bb.
  */
 const CALL_OR_JAM_BB = 0.55;
+/** See the open with a short stack behind in modelDoubt. */
+const SHORT_BEHIND_BB = 0.5;
 const NO_DOUBT: Doubt = { ok: [], soft: [], deal: true };
 
 /** Where the model's error is larger than the difference it would grade. */
@@ -325,7 +327,7 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
     return { ok: within(JAM_CALL_BLUR_BB), soft: [], deal: false };
   }
   const n = r.labels?.length ?? 0, deep = r.stackBb >= 40, bbVsSb = kind === 'vsRaise' && n > 2 && hero === n - 1 && r.node.opener === n - 2;
-  if (deep && kind === 'vsRaise' && n > 2 && RAGS[h] && (hero !== n - 1 || bbVsSb)) return { ok: within(PFD_BLUR_BB), soft: ['fold'], deal: false };
+  if (r.stackBb >= 25 && kind === 'vsRaise' && n > 2 && RAGS[h] && (hero !== n - 1 || bbVsSb)) return { ok: within(PFD_BLUR_BB), soft: ['fold'], deal: false };
   const ok = new Set(within(PFD_BLUR_BB)), soft: PfAction[] = [];
   const allow = (on: boolean, ...as: PfAction[]) => { if (on) for (const a of as) if (a !== best && r.actions!.includes(a)) ok.add(a); };
   /** The options that win more than folding (a call with AK or QQ: and do not trail far). */
@@ -345,11 +347,13 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   if (first3bet && ((best !== 'allin' && gap('fold') < CLOSE_CALL_BB) || (hero === n - 2 && r.stackBb <= 15 && gap('fold') < SB_JAM_BB))) soft.push('fold');
   // The SB limps most hands, and from 25bb the model shoves small pairs first in: raising them instead is a normal play.
   if (kind === 'rfi' && (best === 'call' || (best === 'allin' && r.stackBb >= 25))) soft.push(...pays('raise'));
+  // A short stack behind (own stacks): with one open size and no betting beside his all-in the shove is a shade better than the raise people make.
+  allow(!!r.stacks && kind === 'rfi' && best === 'allin' && r.stackBb >= 15 && gap('raise') < SHORT_BEHIND_BB && gap('raise') < gap('fold'), 'raise');
   if (kind === 'rfi' && r.stackBb >= 25 && best === 'allin' && label.length === 2) soft.push('raise');
   if (deep && bbVsSb && (r.equityVsOpener?.[h] ?? 1) < WEAK_EQUITY) soft.push('fold');
   if (deep && (kind === 'vsRaise' || kind === 'vs3bet') && WHEEL_ACES.has(label)) soft.push('raise');
   // Deeper than 40bb QQ against a 3-bet: a 4-bet from the later seats is a normal play.
-  if (kind === 'vs3bet' && label === 'QQ' && !(r.stackBb <= PREMIUM_4BET_JAM_BB) && hero >= n - 5) soft.push('raise');
+  if (kind === 'vs3bet' && label === 'QQ' && !(r.stackBb <= PREMIUM_4BET_JAM_BB) && hero >= n - 6) soft.push('raise');
   return { ok: [...ok], soft: soft.filter((a) => !ok.has(a)), deal: true };
 }
 
@@ -467,7 +471,7 @@ const CALL_LOW_CAP = GRADE_LIMITS.inaccuracy - 0.01;
 export const CALL_LOW_NOTE = 'Theo mô hình thì raise hoặc all-in tốt hơn. Mô hình tính giá trị của call hơi thấp và ngoài đời call ở đây vẫn hay gặp, nên phần mất chỉ tính tối đa mức Hơi lệch.';
 export const SOFT_NOTE = 'Mô hình chấm lựa chọn khác tốt hơn, nhưng ở loại tình huống này sai số của nó lớn, nên phần mất chỉ tính tối đa mức Hơi lệch.';
 const BLUR_NOTE = 'Ở tay này các lựa chọn gần như ngang nhau, chênh lệch nhỏ hơn sai số của mô hình, nên đều được tính là ổn.';
-const STANDARD_NOTE = 'Mô hình thấy lựa chọn khác hơn hẳn (xem cột EV), một phần vì đối thủ trong mô hình phản ứng khác người thật. Ngoài đời đây là cách chơi chuẩn với tay này, nên vẫn được tính là ổn.';
+const STANDARD_NOTE = 'Mô hình thấy lựa chọn khác hơn hẳn , một phần vì đối thủ trong mô hình phản ứng khác người thật. Ngoài đời đây là cách chơi chuẩn với tay này, nên vẫn được tính là ổn.';
 /** Why an action that is not the best costs nothing; `gapBb` = how far it trails in the model. */
 export const okNote = (gapBb: number): string => (gapBb < CALL_OR_JAM_BB ? BLUR_NOTE : STANDARD_NOTE);
 

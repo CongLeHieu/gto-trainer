@@ -197,8 +197,8 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>Mọi vị trí được call open. Sau một người call, những người sau được squeeze hoặc all-in, và riêng BB được call thêm. Sau một 3-bet, những người sau được all-in, hoặc call cú 3-bet all-in. Chưa có: hai người cold call trở lên trước BB, call hoặc 4-bet nhỏ khi gặp open và 3-bet, 4-bet nhỏ khi gặp squeeze, limp ở vị trí khác SB, và người sau một cú squeeze thì coi như fold.</li>
           <li>SB limp (khi Thiết lập giải để SB “Limp hoặc raise”): SB vào pot với 1bb, BB được check, raise lên một cỡ (3bb; tay đôi 3.5bb) hoặc all-in; gặp raise, SB có fold / call / all-in (không có limp-raise nhỏ). Nhiều tay limp và raise, hay check và raise, gần bằng EV: tần suất chỉ là một trong nhiều cách chơi tốt.</li>
           <li>Cỡ 3-bet: khoảng 3× open khi có vị trí, 4× khi không; nếu lớn hơn 1/3 stack thì thu nhỏ lại (ít nhất 2.5–2.7× open), không vừa nữa thì chỉ còn all-in. 4-bet nhỏ: khoảng 2.2–2.5× 3-bet, tối đa nửa stack; sau 4-bet nhỏ, người 3-bet có fold / call / all-in.</li>
-          <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như lời giải push/fold). Stack ở bàn là stack đang xem hoặc stack từng ghế; các bàn khác theo stack trung bình của Thiết lập giải. Người open đang xem và những người phản ứng với họ tính theo ICM. Khi sau người open còn tối đa 2 vị trí open (CO, BTN, SB), các vị trí đó cũng được giải theo ICM; với các vị trí sớm hơn, các vị trí open sau giữ chiến lược chipEV (quá rộng so với ICM), nên giá trị fold của người open hơi cao và range open ICM hơi chặt hơn thực tế (≤ 1 điểm % ở bubble, tới ~4 điểm % ở bàn cuối ≤ 20bb). Giá trị fold của người phản ứng bỏ qua việc bài của họ chặn range của người phía sau (xấp xỉ như phần reach). Chưa tính bounty.</li>
-          <li>Stack từng ghế (nhập trong Thiết lập giải): mỗi người all-in bằng đúng stack của mình, có side pot. Ai có dưới 4 lần cỡ open thì chỉ open all-in hoặc fold; ai call mà không còn ít nhất bằng số vừa call thì chỉ all-in hoặc fold. Bàn thật vẫn làm được những cách này.</li>
+          <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như lời giải push/fold). Stack ở bàn là stack đang xem hoặc stack từng ghế; các bàn khác theo stack trung bình của Thiết lập giải. Người open đang xem và những người phản ứng với họ tính theo ICM. Khi sau người open còn tối đa 2 vị trí open (CO, BTN, SB), các vị trí đó cũng được giải theo ICM; với các vị trí sớm hơn, các vị trí open sau giữ chiến lược chipEV (quá rộng so với ICM), nên giá trị fold của người open hơi cao và range open ICM hơi chặt hơn thực tế (≤ 1 điểm % ở bubble, tới ~4 điểm % ở bàn cuối ≤ 20bb). Giá trị fold của người phản ứng bỏ qua việc bài của họ chặn range của người phía sau (xấp xỉ như phần reach). Bounty chỉ tính khi có stack từng ghế.</li>
+          <li>Stack từng ghế (nhập trong Thiết lập giải): mỗi người all-in bằng đúng stack của mình, có side pot. Ai có dưới 4 lần cỡ open thì chỉ open all-in hoặc fold; ai call mà không còn ít nhất bằng số vừa call thì chỉ all-in hoặc fold. Bàn thật vẫn làm được những cách này. Sau một cú all-in ngắn, người sau được call đúng số tiền all-in hoặc all-in đè để đuổi người khác, tối đa 3 người vào pot; phần chip còn lại coi như không bet thêm, và side pot mà người thắng pot chính không tham gia được chia đôi. Vì vậy khi có stack rất ngắn phía sau, all-in hay hơn raise nhỏ một chút trong bảng này; raise nhỏ vẫn là cách chơi bình thường.</li>
           <li>Bounty (giải PKO / KO, chỉ khi có stack từng ghế): ai lấy hết chip của người bị loại thì được cộng giá trị bounty của họ, quy ra bb như lời giải push/fold. Trong pot có người call, bounty được coi như tiền có sẵn trong pot khi ước lượng tiền có vào hết không. Đây là ước lượng, và mô hình nghiêng về all-in hơi nhiều khi bounty lớn.</li>
           <li>ICM: pot có người call cũng có thể đi hết stack sau flop, nên một phần pot được tính như all-in: khoảng 60% ở SPR 1, 20% ở SPR 2, vài phần trăm khi sâu hơn. Phần này giữ nguyên chip trung bình, chỉ thêm rủi ro bị loại; chipEV không đổi. Con số cho stack sâu là ước lượng, nên range call dưới ICM chỉ gần đúng.</li>
         </ul>
@@ -285,6 +285,13 @@ function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing }: 
 }) {
   const { n } = game, labels = positionLabels(n);
   const settings = useTournamentSettings(), openSettings = useOpenSettings(), hasStacks = hasSeatStacks(settings);
+  // The stacks entered from the link here are the ones to look at.
+  const wantStacks = useRef<string | null>(null);
+  useEffect(() => {
+    if (wantStacks.current === null || !hasStacks || JSON.stringify(settings.stacks) === wantStacks.current) return;
+    wantStacks.current = null;
+    update({ perSeat: true });
+  }, [settings, hasStacks]);
   const [other, setOther] = useState('');
   const custom = otherStack(other);
   const hint = otherStackHint(other);
@@ -301,7 +308,7 @@ function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing }: 
       <div className="row" role="radiogroup" aria-label="Nguồn stack">
         <label><input type="radio" name="pfs-source" checked={!perSeat} onChange={() => update({ perSeat: false })} /> Mọi người cùng stack</label>
         <label><input type="radio" name="pfs-source" disabled={!hasStacks} checked={perSeat} onChange={() => update({ perSeat: true })} /> Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}</label>
-        <button className="link small" onClick={() => openSettings('stacks')}>{hasStacks ? 'Sửa stack' : 'Nhập stack từng ghế'}</button>
+        <button className="link small" onClick={() => { wantStacks.current = JSON.stringify(settings.stacks ?? null); openSettings('stacks'); }}>{hasStacks ? 'Sửa stack' : 'Nhập stack từng ghế'}</button>
       </div>
       {perSeat ? (
         <p className="small pf-seat-stacks">{game.stacks!.map((s, p) => <span key={p} className={p === node.hero ? 'pf-seat-hero' : ''}>{labels[p]} <b>{fmtBb(s)}bb</b></span>)}</p>

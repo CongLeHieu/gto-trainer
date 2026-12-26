@@ -336,12 +336,31 @@ export function ownStacksPlan(plan: PreflopPlan, s: HeroPreflopSpot): PreflopPla
   };
 }
 
+/** In a bounty event playing on where chips alone say fold may be right for the bounty of somebody the hero covers: not called an error. */
+function bountyChase(hand: ParsedHand, s: HeroPreflopSpot, r: HhScore | Uncovered): HhScore | Uncovered {
+  if (!('grade' in r) || !isBountyHand(hand) || r.grade === 'best' || r.grade === 'correct' || r.best !== 'Fold' || r.chosen === 'Fold') return r;
+  const covers = s.stacksBb.some((x, i) => i !== s.heroIndex && x <= s.stackBb && (i > s.heroIndex || i === s.opener?.index || i === s.threeBet?.index));
+  return covers ? { model: null, reason: 'Giải bounty: theo chip thì nên fold, nhưng bạn có thể ăn bounty của người ít chip hơn nên không chấm' } : r;
+}
+
+/**
+ * Push/fold knows one caller and nobody behind him: with a much shorter stack in between, or a call of a tiny shove with players still to
+ * act, its answer is an artefact (72o "wins" by shoving into a 2bb blind that always calls).
+ */
+const TINY_SHOVE_BB = 4;
+function pushFoldBlind(plan: PushFoldPlan): boolean {
+  const { stacks } = plan.game, { hero, action, opener } = plan.node, n = stacks.length;
+  if (action === 'call') return hero < n - 1 && stacks[opener] <= TINY_SHOVE_BB;
+  return stacks.some((x, p) => p > hero && p < n - 1 && x <= stacks[hero] / 3 && stacks.slice(p + 1).some((y) => y > x));
+}
+
 /** Plans and scores one decision. A failed solve becomes a not-covered result with the error as its reason. */
 export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solvers: HhSolvers): Promise<HhResult> {
   const plan = planSpot(hand, spot);
-  const done = (result: HhScore | Uncovered): HhResult => ({ hand, spot, plan, result });
+  const done = (result: HhScore | Uncovered, by: HhPlan = plan): HhResult => ({ hand, spot, plan: by, result: bountyChase(hand, spot, result) });
   if (plan.model === null) return done(plan);
   try {
+    if (plan.model === 'pushfold' && pushFoldBlind(plan)) return done({ model: null, reason: 'Có stack rất ngắn xen giữa: mô hình push/fold không cho người ngồi sau hành động tiếp nên không chấm' });
     if (plan.model === 'pushfold') return done(scorePushFold(plan, await solvers.pushFold(plan.game, plan.node)));
     const sol = await solvers.preflop(plan.game, plan.node.opener);
     const first = scorePreflop(plan, preflopReport(sol, plan.node, sol.equities));
@@ -349,8 +368,8 @@ export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solve
     const own = 'grade' in first && first.grade !== 'best' && first.grade !== 'correct' ? ownStacksPlan(plan, spot) : null;
     if (!own) return done(first);
     const real = await solvers.preflop(own.game, own.node.opener);
-    if (!nodeSolution(real, own.node)) return { hand, spot, plan: own, result: { model: null, reason: 'Với stack thật của bàn này, lời giải không có tình huống đó nên không chấm' } };
-    return { hand, spot, plan: own, result: scorePreflop(own, preflopReport(real, own.node, real.equities)) };
+    if (!nodeSolution(real, own.node)) return done({ model: null, reason: 'Với stack thật của bàn này, lời giải không có tình huống đó nên không chấm' }, own);
+    return done(scorePreflop(own, preflopReport(real, own.node, real.equities)), own);
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
     return done({ model: null, reason: `Lỗi khi giải: ${e instanceof Error ? e.message : String(e)}` });

@@ -449,7 +449,8 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     for (let a = 0; a < nA; a++) freq[a][h] = row[a];
   }
   const fold = sol.actions.indexOf('fold');
-  const zero = sol.ev[fold >= 0 ? fold : sol.actions.indexOf('call')];
+  // A blind already all-in has one "action".
+  const zero = sol.ev[fold >= 0 ? fold : Math.max(0, sol.actions.indexOf('call'))];
   const evVsFold = sol.ev.map((e) => Array.from(e, (v, h) => v - zero[h]));
   // Among options within a tie of the top EV, the one the solver plays most (realism review 2, D-5: QQ "best: all-in 39bb"
   // while it 3-bets small 92% of the time at the same EV).
@@ -607,6 +608,7 @@ export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; her
   const S = `${fmtBb(r.stackBb)}bb`;
   const to = (text: string, target: PreflopNodeKind): MissingNode => ({ text, target, targetLabel: kindLabel(target) });
   if (isLimpKind(r.kind)) return to('Thiết lập giải đang để SB chỉ raise nên không có tình huống limp — đổi SB thành "Limp hoặc raise" trong Thiết lập giải.', 'rfi');
+  if (r.kind === 'vsRaise') return to(`${r.villain} còn quá ít chip để raise nhỏ: chỉ all-in hoặc fold.`, 'vsJam');
   if (isCallKind(r.kind)) {
     if (r.players === 2) return to('Tay đôi chỉ có hai người nên không có ai call trước bạn.', 'vsRaise');
     if (r.kind === 'cold3bet') return to(`Ở ${S} ${r.villain} không có 3-bet nhỏ (3-bet > 1/3 stack): chỉ all-in.`, 'coldJam');
@@ -685,7 +687,7 @@ export const FOLDS_LITTLE_TEXT = 'Lời giải ở đây fold quá ít: nó tín
 
 /** The SB facing an early open on a short stack: too loose (docs/PREFLOP.md §2.1, Limits). */
 export const sbLoose = (r: Partial<Pick<PreflopReport, 'node' | 'stackBb' | 'labels'>>): boolean =>
-  r.node?.kind === 'vsRaise' && r.node.hero === (r.labels?.length ?? 0) - 2 && r.node.opener <= 1 && (r.stackBb ?? 0) <= 25;
+  r.node?.kind === 'vsRaise' && r.node.hero === (r.labels?.length ?? 0) - 2 && r.node.opener <= 1 && (r.labels?.length ?? 0) >= 6 && (r.stackBb ?? 0) <= 25 && (r.stackBb ?? 0) >= 10;
 export const SB_LOOSE_TEXT = 'SB chơi trước open của vị trí sớm ở đây hơi rộng so với thực tế: các tay biên như A2o, A9o fold cũng được.';
 
 /** The note of a narrow facing node (PF_NARROW_RANGE): "Range của BTN rất hẹp (1.2% tay) — …". */

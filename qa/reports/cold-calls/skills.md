@@ -10,3 +10,9 @@
 - Between the rounds: SB raises measured at 40 and 60bb and a last grid (9c409b3253: a raise-only SB shoves 11 / 5 / 2% at 40 / 50 / 60bb, was rising with the stack); `/code-review --fix` on the diff since round 1 (8 findings, 5 fixed at once, the 4% limit of 3-bet ranges lowered to 1.5% to 25bb, tests of pinned values checked one by one); early seats wait less for ICM and odd stacks (`PREFLOP_WAITING_TARGET`), budgets re-based with a reason.
 - Round 2, drill / Study / import (`poker-critic-2.md`, `realism-checker-2.md`): the grid stays. Fixed: P2-1 to P2-9, R2-1 to R2-5 (rags not dealt, softer folds in the BB against a raise-only SB, A5s bluffs, AK flats that trail by over 1bb are "Hơi lệch", two notes for free answers, limp-reraise note, 4-bet size check in the import).
 - Not run in round 2: tester (the author ran the full suite, both type checks, the build and smoke), performance-engineer (benches run by the author with the flop build paused), ux-critic (only notes changed since round 1).
+
+## B-48 (a stack per seat, bounties, imports graded again at real stacks), 2026-12-26
+
+- `poker-critic-b48.md`, `realism-checker-3.md`: not to be shipped as it was. Fixed: PB-1 / R3-1 and PB-2 / R3-2 in the tree (seats behind a short all-in still act, may re-shove; a call matches the all-in), PB-3 / R3-3 (72o opened with a 2bb SB behind is a mistake again; push/fold spots with a tiny stack in between are not graded), PB-4 (looser plays that may win a bounty are not graded), PB-5 / R3-5 texts, PB-7 / R3-4, R3-6; from the round-2 leftovers P2-5 (QQ from the LJ) and P2-2 (rags from 25bb).
+- Left: PB-6 (two busts share their places under ICM; in PREFLOP.md §12); the push/fold drill and the tournament run have the same one-caller rule (BACKLOG R-4).
+- Not run: ux-critic (one radio row, one line of stacks and one checkbox on an existing panel; the realism-checker used them on a phone).

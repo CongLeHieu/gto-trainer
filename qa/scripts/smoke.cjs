@@ -970,6 +970,31 @@ async function tab(page, name) {
     await page.getByRole('radio', { name: 'Gặp open shove', exact: true }).check();
     await pfIdle();
     rec('preflop: 15bb facing all-in → "Mở lời giải push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở lời giải push/fold 15bb' }).count()) === 1);
+    // B-48: without stacks in the settings the choice is closed, with a way to enter them; with them, a live solve (page of its own).
+    rec('preflop: "Stack từng ghế" closed until the stacks are entered', await page.getByRole('radio', { name: /^Stack từng ghế .* chưa nhập$/ }).isDisabled()
+      && (await page.locator('.pfs-spot').getByRole('button', { name: 'Nhập stack từng ghế' }).count()) === 1);
+    {
+      const ctx = await browser.newContext(), p = await ctx.newPage();
+      await p.goto(BASE);
+      await p.locator('button.settings-btn').click();
+      const d = p.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+      await d.locator('label.field', { hasText: 'Loại giải' }).locator('select').selectOption('pko');
+      await d.getByRole('button', { name: 'Lưu' }).click();
+      await d.waitFor({ state: 'detached' });
+      await p.evaluate(() => {
+        const k = Object.keys(localStorage).find((x) => /ettings/.test(x) && /"settings"/.test(localStorage.getItem(x))), e = JSON.parse(localStorage.getItem(k));
+        Object.assign(e.settings, { stacks: [25, 40, 12, 60, 18, 30], buttonSeat: 4, heroSeat: 4 });
+        localStorage.setItem(k, JSON.stringify(e));
+      });
+      await p.reload();
+      await p.locator('.main-nav button', { hasText: 'Tra cứu' }).click();
+      await p.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
+      await p.getByRole('radio', { name: /^Stack từng ghế/ }).check();
+      await p.waitForFunction(() => /BTN 60bb — chipEV \+ bounty/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 }).catch(() => {});
+      const title = await p.locator('h3.pf-title').textContent(), cmp = await p.locator('.pf-compare').textContent().catch(() => '');
+      rec('preflop: own stacks with bounties → solved for the seat, compared with chipEV', /^BTN open \(RFI\) — BTN 60bb — chipEV \+ bounty/.test(title) && /^chipEV → chipEV \+ bounty: /.test(cmp), `${title} | ${cmp}`);
+      await ctx.close();
+    }
     // B-43: a stack off the grid is solved on demand.
     await page.getByLabel('Stack khác (bb)').fill('27');
     await page.getByRole('button', { name: 'Giải 27bb' }).click();

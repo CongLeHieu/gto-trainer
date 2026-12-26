@@ -1034,7 +1034,13 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
   pot's winner is not in is split half / half between the other two (estimate). Equal stacks with a BB ante keep the
   old rule (the BB's 1bb shorter stack is ignored), as in the shipped grid.
 - Short stacks: a small open needs `SMALL_OPEN_ROOM` = 4 opens in front of the opener, a call `CALL_ROOM` = 2 times its price; shorter
-  it is all-in or fold. A shove for no more than the opener's raise is shown down at once (he cannot fold to it).
+  it is all-in or fold. An all-in for no more than what the others already put in is not a decision for them; a blind whose last chips
+  are posted has one action.
+- Around an all-in (QA PB-1, PB-2: with the uniform rules a 2bb SB kept the BB out of every shove, and calling 2bb cost 30bb): a call matches
+  the all-in; after the first caller one more seat may call or, over a shorter all-in, re-shove (`OWN_STACK_NODES`, in `extra` of the
+  result, not shown in Study). At most three players see the board. What deep players have left is not bet any more, so with a
+  2–6bb stack behind the open shove comes out 0.05–0.3bb above the small raise that people make: such a raise counts as right
+  (`SHORT_BEHIND_BB`). ICM: two players out in one hand share their places.
 - Sizes follow the shorter stack of the pair (a third / half of it, §2). Called pots: §2.1 at the pair's effective SPR.
 - ICM (§9.5) takes the same stacks. Bounties: `preflopIcmGame(…, { icm, bounty })` = the push/fold payoff game
   (pushfoldMulti `gameUtility`), only with own stacks (B-61). The winner of a busted player's last chips gets his bounty;
@@ -1044,5 +1050,6 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
 - Later openers follow §9.5: with at most two of them they are solved under the same payoffs, else they play chipEV.
 - Imported hands (`hhAnalysis.ts` `ownStacksPlan`): scored on the grid at the nearest uniform stack first; an inaccuracy or worse is
   solved again at the hand's own stacks and table size when one of them is more than 15% off, and that grade counts. An
-  error only the real stacks show is not looked for (every hand would need a live solve).
+  error only the real stacks show is not looked for (every hand would need a live solve). In bounty events a looser play than chips allow is not graded when the hero covers
+  somebody; push/fold spots with a tiny stack in between are not graded (`pushFoldBlind`).
 - Left (B-48b): the drill with own stacks.

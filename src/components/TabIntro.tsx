@@ -7,7 +7,7 @@ import { Term } from './Term';
 
 const INTROS: Record<IntroTab, ReactNode> = {
   trainer: <>Mỗi ván là một tình huống giải đấu stack ≤ 20bb: bạn chọn shove, call hoặc fold. Điểm dựa trên <Term id="ev-loss">EV mất</Term> so với lời giải push/fold. Bắt đầu ở Cấp 1 rồi bấm Bắt đầu drill.</>,
-  study: <>Xem lời giải từng tình huống: tay nào shove, call, raise hay fold và <Term id="ev">EV</Term> của mỗi lựa chọn. Push/fold ≤ 20bb có ICM và bounty; Preflop 15–60bb có chipEV và ICM (chưa tính bounty). Bàn và stack lấy từ Thiết lập giải.</>,
+  study: <>Xem lời giải từng tình huống: tay nào shove, call, raise hay fold và <Term id="ev">EV</Term> của mỗi lựa chọn. Push/fold ≤ 20bb có ICM và bounty; Preflop 15–60bb có chipEV, ICM, bounty (theo stack từng ghế). Bàn, stack: theo Thiết lập giải.</>,
   ranges: <>Tô một <Term id="range">range</Term> trên lưới 13×13, hoặc nạp range của mô hình từ Preflop / Nash chart, rồi lưu hoặc chép ra dạng text.</>,
   equity: <>Tính <Term id="equity">equity</Term> của từng người khi chia bài đến hết, với bài cụ thể (AsKs) hoặc range (TT+, AQs+).</>,
   pushfold: <>Range shove / call cho stack ngắn khi chỉ còn <Term id="push-fold">shove hoặc fold</Term>, theo Thiết lập giải (chipEV hoặc ICM). Nash chart (chipEV, mọi người cùng stack) cho biết stack tối đa mà mỗi tay vẫn nên shove hoặc call.</>,

@@ -246,7 +246,8 @@ export function HandsTab() {
           </div>
           <p className="muted small">
             Kết quả gần đúng, không phải GTO chính xác. Chấm theo chipEV vì lịch sử hand không có bảng trả thưởng (chưa tính ICM, bounty). Dưới 13bb dùng push/fold
-            với stack thật của bàn; từ 13bb dùng lời giải preflop tính sẵn (mọi stack bằng nhau, cỡ open và ante gần nhất, xem cột Mô hình). Chưa chấm: pot có limp
+            với stack thật của bàn; từ 13bb dùng lời giải preflop tính sẵn (mọi stack bằng nhau, cỡ open và ante gần nhất, xem cột Mô hình), rồi chỗ nào bị tính là lỗi
+            thì giải lại bằng stack thật. Quyết định đã được chấm đúng thì không giải lại, nên lỗi chỉ lộ ra với stack thật có thể bị sót. Chưa chấm: pot có limp
             (trừ SB limp và BB sau SB limp), từ hai người call open trở lên, call hoặc 4-bet nhỏ sau một 3-bet của người khác, gặp 4-bet trở lên, 3-bet và 4-bet cỡ quá khác lời giải, stack trên 70bb.
           </p>
         </div>
