@@ -3,7 +3,7 @@
 // action vs fold, equity vs the villain's range, range summary; first decisions and (B-44) the nodes after a 3-bet /
 // 4-bet. chipEV, or (B-44b) ICM on demand compared with chipEV; postflop is approximated ("xấp xỉ").
 // The node logic and texts are in lib/preflopStudy.ts; this file is its own lazy chunk.
-import { BLUR_NOTE, JAM_DEALT_MAX, modelDoubt } from '../lib/drillPreflop';
+import { okNote, JAM_DEALT_MAX, modelDoubt } from '../lib/drillPreflop';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
@@ -18,7 +18,7 @@ import { preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop
 import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmFullChain, preflopIcmGame } from '../lib/preflopIcm';
 import {
-  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText, raisesLittle, jamsALot, JAMS_A_LOT_TEXT, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
+  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
   COLD_3BET_NOTE, noOvercallText,
   nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_GROUPS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
@@ -414,7 +414,10 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
         {r.node.kind === 'cold3bet' && <p className="small pf-narrow" role="note">{COLD_3BET_NOTE}</p>}
         {(r.node.kind === 'vsSqueeze' || r.node.kind === 'callVsSqueeze') && r.stackBb >= 50 && <p className="small pf-narrow" role="note">{SMALL_4BET_NOTE}</p>}
         {r.stackBb >= DEEP_JAM_BB && raisesLittle(r) && <p className="small pf-narrow" role="note">{RAISES_LITTLE_TEXT}</p>}
-        {jamsALot(r) && <p className="small pf-narrow" role="note">{JAMS_A_LOT_TEXT}</p>}
+        {jamsALot(r) && <p className="small pf-narrow" role="note">{jamsALotText(r)}</p>}
+        {foldsLittle(r) && <p className="small pf-narrow" role="note">{FOLDS_LITTLE_TEXT}</p>}
+        {sbLoose(r) && <p className="small pf-narrow" role="note">{SB_LOOSE_TEXT}</p>}
+        {r.node.kind === 'vsIso' && !r.actions.includes('raise') && <p className="small pf-narrow" role="note">{LIMP_RAISE_NOTE}</p>}
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(r.labels[villainOf(r.node)], r.openerFreq)}</p>}
         <p className="small pf-summary">{summaryText(r)}</p>
         {cmp && <p className="small pf-compare">{icmComparisonText(cmp, r.node.kind)}</p>}
@@ -521,7 +524,7 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
           </tbody>
         </table>
       </div>
-      {doubt.length > 0 && !away && <p className="small">{BLUR_NOTE}</p>}
+      {doubt.length > 0 && !away && <p className="small">{okNote(Math.max(...doubt.map((a) => r.evVsFold[r.best[h]][h] - r.evVsFold[r.actions.indexOf(a)][h])))}</p>}
       {r.node.kind !== 'rfi' && (
         <p className="small">
           Equity vs range {FACING_WHAT[r.node.kind]} của {r.labels[villainOf(r.node)]}: <b>{eq !== undefined && Number.isFinite(eq) ? pct(eq, 1) : '—'}</b>

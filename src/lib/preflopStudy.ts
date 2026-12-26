@@ -651,6 +651,9 @@ export function pctRow(f: readonly number[]): number[] {
 /** Beside a squeeze from 50bb: the raise the solution lacks (drill and Study). */
 export const SMALL_4BET_NOTE = 'Bàn thật ở đây bạn còn 4-bet nhỏ được; lời giải chỉ có call, all-in hoặc fold.';
 
+/** The SB limped and was raised: the raise the solution lacks (drill and Study). */
+export const LIMP_RAISE_NOTE = 'Bàn thật ở đây bạn còn limp rồi raise lại cỡ nhỏ được; lời giải chỉ có call, all-in hoặc fold.';
+
 /** Facing an open: the solution (almost) never 3-bets small here, which real tables do with their best hands. */
 export const raisesLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary'>>): boolean => {
   const up = r.summary?.find((x) => x.action === 'raise');
@@ -661,7 +664,18 @@ export const RAISES_LITTLE_TEXT = 'Lời giải ở đây gần như không 3-be
 /** Facing an open at 20–30bb: the solution shoves more hands than published ones, by small margins (docs/PREFLOP.md §2.1, Limits). */
 export const jamsALot = (r: Partial<Pick<PreflopReport, 'node' | 'summary' | 'stackBb'>>): boolean =>
   r.node?.kind === 'vsRaise' && (r.stackBb ?? 0) >= 20 && (r.summary?.find((x) => x.action === 'allin')?.pct ?? 0) > 15;
-export const JAMS_A_LOT_TEXT = 'Lời giải ở đây all-in rộng hơn các lời giải lớn đã công bố: nó tính giá trị của call hơi thấp với tay mạnh. Nhiều tay all-in ở đây chỉ hơn call một chút, nên call với A9s, A8o vẫn là cách chơi bình thường.';
+export const jamsALotText = (r: Pick<PreflopReport, 'node' | 'labels'>): string => 'Lời giải ở đây all-in rộng hơn các lời giải lớn đã công bố: nó tính giá trị của call hơi thấp với tay mạnh.'
+  + (r.node.opener === r.labels.length - 2 ? '' : ' Nhiều tay all-in ở đây chỉ hơn call một chút, nên call với A9s, A8o vẫn là cách chơi bình thường.');
+
+/** The BB facing an open from 40bb: the solution folds fewer hands than any published one (docs/PREFLOP.md §2.1, Limits). */
+export const foldsLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary' | 'stackBb' | 'labels'>>): boolean =>
+  r.node?.kind === 'vsRaise' && r.node.hero === (r.labels?.length ?? 0) - 1 && (r.stackBb ?? 0) >= 40 && (r.summary?.find((x) => x.action === 'fold')?.pct ?? 100) < 10;
+export const FOLDS_LITTLE_TEXT = 'Lời giải ở đây fold quá ít: nó tính giá trị của bài rác hơi cao khi stack sâu. Bàn thật fold những tay yếu nhất như 72o, 43o là bình thường, và 3-bet với chúng không phải bài học của bảng này.';
+
+/** The SB facing an early open on a short stack: too loose (docs/PREFLOP.md §2.1, Limits). */
+export const sbLoose = (r: Partial<Pick<PreflopReport, 'node' | 'stackBb' | 'labels'>>): boolean =>
+  r.node?.kind === 'vsRaise' && r.node.hero === (r.labels?.length ?? 0) - 2 && r.node.opener <= 1 && (r.stackBb ?? 0) <= 25;
+export const SB_LOOSE_TEXT = 'SB chơi trước open của vị trí sớm ở đây hơi rộng so với thực tế: các tay biên như A2o, A9o fold cũng được.';
 
 /** The note of a narrow facing node (PF_NARROW_RANGE): "Range của BTN rất hẹp (1.2% tay) — …". */
 export const narrowRangeText = (opener: string, openerFreq: number): string =>

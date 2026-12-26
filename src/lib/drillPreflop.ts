@@ -16,7 +16,7 @@ import { HAND_CLASSES } from './hands';
 import { hasLimp, PfAction, PreflopGame, PreflopOpenerResult, PREFLOP_REACH_EPS, preflopSizes } from './preflop';
 import { onPreflopGridFamily, PF_GRID } from './preflopGrid';
 import {
-  actionLabel, callNode, icmOffText, nodeTitle, isCallKind, isCallVsJam, isLimpKind, isOpenerHero, limpNode, PreflopEquities, nodeSolution, PF_NODE_GROUPS, PreflopNode, PreflopNodeKind, preflopReport, PreflopReport, PF_PURE, actionSize, DEEP_JAM_BB, VERY_DEEP_JAM_BB, raisesLittle, SMALL_4BET_NOTE,
+  actionLabel, callNode, icmOffText, nodeTitle, isCallKind, isCallVsJam, isLimpKind, isOpenerHero, limpNode, PreflopEquities, nodeSolution, PF_NODE_GROUPS, PreflopNode, PreflopNodeKind, preflopReport, PreflopReport, PF_PURE, actionSize, DEEP_JAM_BB, VERY_DEEP_JAM_BB, raisesLittle, SMALL_4BET_NOTE, LIMP_RAISE_NOTE,
   responderOf,
 } from './preflopStudy';
 import { Price, priceOf } from './pots';
@@ -259,7 +259,7 @@ export function stableClass(r: Pick<PreflopReport, 'freq' | 'evVsFold'>, h: numb
 }
 
 /** What `dealable` reads of a report; without the optional part no hand is held back as doubtful. */
-type DealReport = Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'best' | 'summary' | 'labels'>>;
+type DealReport = Pick<PreflopReport, 'reach' | 'freq' | 'evVsFold'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'best' | 'summary' | 'labels' | 'equityVsOpener'>>;
 
 /**
  * Two actions closer than this (bb) are the same to the model: its values of a called pot are measured with our postflop
@@ -283,7 +283,16 @@ const CONTINUE = new Set('AA KK QQ JJ TT 99 AKs AQs AJs KQs AKo AQo'.split(' '))
 /** Deepest stack at which an all-in over a 3-bet is a normal play with PREMIUM, and over an open. */
 const PREMIUM_4BET_JAM_BB = 40, PREMIUM_3BET_JAM_BB = 20;
 /** Folding to an open a hand that would win less than this (bb) by playing on is at most an Inaccuracy: K9s on the BTN against UTG, A9o in the SB, J2o in the BB; and in the SB at 15bb a hand to go all-in with. */
-const CLOSE_CALL_BB = 0.6, SB_JAM_BB = 0.6;
+const CLOSE_CALL_BB = 0.65, SB_JAM_BB = 0.6;
+
+/** A flat with AK or QQ is the equal of raising again only this close (bb); further behind it is a slow play that costs something. */
+const PREMIUM_FLAT_BB = 1;
+/** Offsuit rags: from 40bb the model 3-bets some of them (43o in the SB) or gains by never folding them against a raise of the SB; nobody should learn that. */
+const RAGS = HAND_CLASSES.map((c) => c.type === 'offsuit' && (c.hi <= 5 || ['72o', '73o', '82o', '83o'].includes(c.label)));
+/** The suited aces every solution bluffs with. */
+const WHEEL_ACES = new Set('A5s A4s A3s A2s'.split(' '));
+/** Deep in the BB against a raise of the SB a hand with less equity than this may be folded: the solution folds 0–9 % there, too few. */
+const WEAK_EQUITY = 0.42;
 
 /**
  * Actions besides the best one that the model cannot call worse (they cost nothing), actions that cost an Inaccuracy at most, and
@@ -315,10 +324,12 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   if (best === 'allin' && r.stackBb >= VERY_DEEP_JAM_BB && ((over3bet && !JAM_HANDS.has(label)) || (early && SPECULATIVE[h]))) {
     return { ok: within(JAM_CALL_BLUR_BB), soft: [], deal: false };
   }
+  const n = r.labels?.length ?? 0, deep = r.stackBb >= 40, bbVsSb = kind === 'vsRaise' && n > 2 && hero === n - 1 && r.node.opener === n - 2;
+  if (deep && kind === 'vsRaise' && n > 2 && RAGS[h] && (hero !== n - 1 || bbVsSb)) return { ok: within(PFD_BLUR_BB), soft: ['fold'], deal: false };
   const ok = new Set(within(PFD_BLUR_BB)), soft: PfAction[] = [];
   const allow = (on: boolean, ...as: PfAction[]) => { if (on) for (const a of as) if (a !== best && r.actions!.includes(a)) ok.add(a); };
-  /** The options that win more than folding. */
-  const pays = (...as: PfAction[]) => as.filter((a) => gap(a) < gap('fold'));
+  /** The options that win more than folding (a call with AK or QQ: and do not trail far). */
+  const pays = (...as: PfAction[]) => as.filter((a) => gap(a) < gap('fold') && !(a === 'call' && r.stackBb! <= 30 && label !== 'AA' && label !== 'KK' && gap(a) >= PREMIUM_FLAT_BB));
   allow(unplayed && gap('raise') < UNPLAYED_RAISE_BB, 'raise');
   allow(kind === 'vsLimp' && !premium && gap('call') < FREE_CHECK_BB, 'call');
   allow(first3bet && best === 'allin' && r.stackBb >= 20 && gap('call') < CALL_OR_JAM_BB && gap('call') < gap('fold'), 'call');
@@ -330,11 +341,15 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
     // No small 4-bet in the solution: the hand that would make it may go all-in.
     allow(kind === 'vsSqueeze' || kind === 'callVsSqueeze', ...pays('allin', 'call'));
   }
-  const n = r.labels?.length ?? 0;
   if (kind === 'vs3bet' && !CONTINUE.has(label)) soft.push('fold');
   if (first3bet && ((best !== 'allin' && gap('fold') < CLOSE_CALL_BB) || (hero === n - 2 && r.stackBb <= 15 && gap('fold') < SB_JAM_BB))) soft.push('fold');
   // The SB limps most hands, and from 25bb the model shoves small pairs first in: raising them instead is a normal play.
   if (kind === 'rfi' && (best === 'call' || (best === 'allin' && r.stackBb >= 25))) soft.push(...pays('raise'));
+  if (kind === 'rfi' && r.stackBb >= 25 && best === 'allin' && label.length === 2) soft.push('raise');
+  if (deep && bbVsSb && (r.equityVsOpener?.[h] ?? 1) < WEAK_EQUITY) soft.push('fold');
+  if (deep && (kind === 'vsRaise' || kind === 'vs3bet') && WHEEL_ACES.has(label)) soft.push('raise');
+  // Deeper than 40bb QQ against a 3-bet: a 4-bet from the later seats is a normal play.
+  if (kind === 'vs3bet' && label === 'QQ' && !(r.stackBb <= PREMIUM_4BET_JAM_BB) && hero >= n - 5) soft.push('raise');
   return { ok: [...ok], soft: soft.filter((a) => !ok.has(a)), deal: true };
 }
 
@@ -373,7 +388,9 @@ export const PFD_MIN_REACH = 0.01;
  */
 export const PFD_MIN_3BET = 0.04;
 /** Short stacks 3-bet small rarely and with strong hands, as at a real table: there a smaller range is a normal one. */
-export const min3bet = (stackBb: number) => (stackBb <= 25 ? 0.015 : PFD_MIN_3BET);
+const SHORT_MIN_3BET = 0.015;
+export const min3bet = (stackBb: number) => (stackBb <= 25 ? SHORT_MIN_3BET : PFD_MIN_3BET);
+const SQUEEZED = new Set<PreflopNodeKind>(['vsSqueeze', 'callVsSqueeze', 'vsSqueezeJam', 'callVsSqueezeJam']);
 const after3bet = (k: PreflopNodeKind) => k === 'vs3bet' || k === 'vs4bet' || k === 'vs4betJam';
 
 /**
@@ -388,6 +405,7 @@ export function usableReport(res: PreflopOpenerResult, node: PreflopNode, eqs?: 
   if (r.rare || r.narrow || r.reachFreq < PFD_MIN_REACH) return null;
   // The 3-bettor's range: the villain's facing a 3-bet, the hero's own facing the answer to it.
   if (after3bet(node.kind) && (node.kind === 'vs3bet' ? r.openerFreq : r.reachFreq) < min3bet(res.stackBb)) return null;
+  if (isCallKind(node.kind) && SQUEEZED.has(node.kind) && r.openerFreq < SHORT_MIN_3BET) return null;
   const hard = hardClassesPf(r);
   return hard.length ? { r, hard } : null;
 }
@@ -440,15 +458,18 @@ export interface PfdScore {
   callLow?: true;
   /** The grade is softened because the model's error is large here (SOFT_NOTE). */
   soft?: true;
-  /** The model cannot tell this action from its best one (BLUR_NOTE). */
+  /** The model cannot tell this action from its best one (okNote). */
   blur?: true;
 }
 
 /** The most a call or limp that sees a flop can cost when only a raise beats it (just under an Inaccuracy's limit). */
 const CALL_LOW_CAP = GRADE_LIMITS.inaccuracy - 0.01;
-export const CALL_LOW_NOTE = 'Theo mô hình thì raise tốt hơn. Ngoài đời call bài mạnh để giấu bài là cách chơi bình thường và mô hình chưa tính hết giá trị của nó, nên phần mất chỉ tính tối đa mức Hơi lệch.';
+export const CALL_LOW_NOTE = 'Theo mô hình thì raise hoặc all-in tốt hơn. Mô hình tính giá trị của call hơi thấp và ngoài đời call ở đây vẫn hay gặp, nên phần mất chỉ tính tối đa mức Hơi lệch.';
 export const SOFT_NOTE = 'Mô hình chấm lựa chọn khác tốt hơn, nhưng ở loại tình huống này sai số của nó lớn, nên phần mất chỉ tính tối đa mức Hơi lệch.';
-export const BLUR_NOTE = 'Ở tay này các lựa chọn gần như ngang nhau, chênh lệch nhỏ hơn sai số của mô hình, nên đều được tính là ổn.';
+const BLUR_NOTE = 'Ở tay này các lựa chọn gần như ngang nhau, chênh lệch nhỏ hơn sai số của mô hình, nên đều được tính là ổn.';
+const STANDARD_NOTE = 'Mô hình thấy lựa chọn khác hơn hẳn (xem cột EV), một phần vì đối thủ trong mô hình phản ứng khác người thật. Ngoài đời đây là cách chơi chuẩn với tay này, nên vẫn được tính là ổn.';
+/** Why an action that is not the best costs nothing; `gapBb` = how far it trails in the model. */
+export const okNote = (gapBb: number): string => (gapBb < CALL_OR_JAM_BB ? BLUR_NOTE : STANDARD_NOTE);
 
 /**
  * EV loss of each action for class h. A call (check, limp) that sees a flop and beats folding, where a raise or an
@@ -456,7 +477,7 @@ export const BLUR_NOTE = 'Ở tay này các lựa chọn gần như ngang nhau, 
  * a big hand is a small mistake at a real table: the loss is capped (`low`). An action
  * the model cannot call worse than its best one (modelDoubt) costs nothing (`ok`); some others cost no more than that cap (`soft`).
  */
-export function pfLosses(r: Pick<PreflopReport, 'evVsFold' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'summary' | 'labels'>>, h: number): { loss: number[]; low: number; ok: number[]; soft: number[] } {
+export function pfLosses(r: Pick<PreflopReport, 'evVsFold' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'summary' | 'labels' | 'equityVsOpener'>>, h: number): { loss: number[]; low: number; ok: number[]; soft: number[] } {
   const b = r.best[h], top = r.evVsFold[b][h];
   const loss = r.evVsFold.map((e) => Math.max(0, top - e[h]));
   const doubt = modelDoubt({ ...r, reach: null, freq: [] }, h), index = (as: PfAction[]) => as.map((a) => r.actions!.indexOf(a)).filter((i) => i >= 0);
@@ -475,7 +496,7 @@ export function pfLosses(r: Pick<PreflopReport, 'evVsFold' | 'best'> & Partial<P
  * 0.3bb). Safety net of QA B-45 P-1: an action the solver plays ≥ MIXED_FREQ is never worse than Inaccuracy (such
  * classes are not dealt — `stableClass` — so this only guards a report that skipped the deal filter).
  */
-export function scorePreflop(r: Pick<PreflopReport, 'evVsFold' | 'freq' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'summary' | 'labels'>>, cls: number, chosen: number): PfdScore {
+export function scorePreflop(r: Pick<PreflopReport, 'evVsFold' | 'freq' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'summary' | 'labels' | 'equityVsOpener'>>, cls: number, chosen: number): PfdScore {
   const ev = r.evVsFold.map((e) => e[cls]);
   const freq = r.freq.map((f) => f[cls]);
   if (!(chosen >= 0 && chosen < ev.length) || !ev.every(Number.isFinite)) throw new Error('Tình huống không có EV cho tay này');
@@ -651,6 +672,7 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
   if (node.kind === 'vsRaise' && !actions.includes('raise')) out.push('Bàn thật bạn còn 3-bet nhỏ được; ở stack này lời giải chỉ có 3-bet all-in.');
   if (node.kind === 'vsCall' && !actions.includes('raise')) out.push('Bàn thật bạn còn squeeze nhỏ được; ở stack này lời giải chỉ có squeeze all-in.');
   if ((node.kind === 'vsSqueeze' || node.kind === 'callVsSqueeze') && stackBb >= 50) out.push(SMALL_4BET_NOTE);
+  if (node.kind === 'vsIso' && !actions.includes('raise')) out.push(LIMP_RAISE_NOTE);
   if (node.kind === 'rfi' && node.hero < n - 2) out.push(`Bàn thật bạn còn limp được; lời giải chỉ có ${actionWords(node.kind, actions)}.`);
   if (node.kind === 'vsRaise' && node.hero < n - 1) {
     out.push(`Nếu bạn call, người sau còn squeeze được. ${actions.includes('raise') ? 'Nếu bạn 3-bet nhỏ, lời giải chỉ cho họ all-in hoặc fold; bàn thật họ còn call hoặc 4-bet nhỏ được.' : 'Nếu bạn all-in, họ còn call được.'}`);

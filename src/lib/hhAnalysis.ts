@@ -5,7 +5,7 @@
 //    with the SB's limp (B-46): the SB first in, the BB behind an SB limp; one cold caller, and a squeeze over him (B-47).
 // Everything else (other limped pots, two callers, 4-bets, deep stacks, 10-max) is reported as not covered, with
 // the reason, instead of being guessed. chipEV only: the history carries no payout table, so no ICM.
-import { BLUR_NOTE, CALL_LOW_NOTE, SOFT_NOTE, JAM_DEALT_MAX, pfLosses, reached, realOptions, stableClass } from './drillPreflop';
+import { okNote, CALL_LOW_NOTE, SOFT_NOTE, JAM_DEALT_MAX, pfLosses, reached, realOptions, stableClass } from './drillPreflop';
 import { gradeOf, pushFoldSkip, scoreDecision, softFold, type DrillGrade } from './drill';
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
 import { positionLabels } from './chips';
@@ -209,6 +209,12 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
       if (Math.abs(reraise.toBb - size) > THREEBET_SNAP * size) return no(`${what} lên ${fmt(reraise.toBb)}bb: lời giải chỉ có cỡ ${fmt(size)}bb`);
       if (Math.abs(reraise.toBb - size) > 0.5) notes.push(`${what} ${fmt(reraise.toBb)}bb → lời giải ${what} ${fmt(size)}bb`);
     }
+    // The hero's own 4-bet: 34bb is not the 4-bet the solution knows.
+    const four = line.kind === 'vs3bet' && action === 'raise' ? sizes.fourBet[j] : null, to = s.toBb ?? 0;
+    if (four !== null) {
+      if (Math.abs(to - four) > THREEBET_SNAP * four) return no(`Bạn 4-bet lên ${fmt(to)}bb: lời giải chỉ có cỡ ${fmt(four)}bb nên không chấm. Cỡ thường gặp ở đây khoảng ${fmt(four)}bb`);
+      if (Math.abs(to - four) > 0.5) notes.push(`Bạn 4-bet ${fmt(to)}bb → lời giải 4-bet ${fmt(four)}bb`);
+    }
     const node: PreflopNode = line.kind === 'coldJam' ? callNode('coldJam', k, j, hero) : isCallKind(line.kind) ? callNode(line.kind, k, c!, j) : { kind: line.kind, hero, opener: k, responder: j };
     return {
       model: 'preflop', situation: line.kind, cls, notes, game, node, action: jam && action === 'allin' ? 'call' : action,
@@ -256,7 +262,7 @@ export function scorePreflop(plan: PreflopPlan, r: PreflopReport): HhScore | Unc
   const kind = plan.node.kind;
   const a = r.actions.indexOf(plan.action);
   if (a < 0) {
-    return { model: null, reason: kind === 'vsCall' && plan.action === 'call' ? 'Mô hình chỉ cho BB call sau người đã call (các vị trí khác squeeze hoặc fold)' : `Lời giải không có ${plan.action === 'raise' && (kind === 'vsSqueeze' || kind === 'callVsSqueeze') ? '4-bet nhỏ' : actionLabel(kind, plan.action)} ở đây` };
+    return { model: null, reason: kind === 'vsCall' && plan.action === 'call' ? 'Mô hình chỉ cho BB call sau người đã call (các vị trí khác squeeze hoặc fold)' : `Lời giải không có ${plan.action === 'raise' && (kind === 'vsSqueeze' || kind === 'callVsSqueeze') ? '4-bet nhỏ' : `${actionLabel(kind, plan.action)}${plan.action === 'raise' && r.actions.includes('allin') ? ' nhỏ' : ''}`} ở đây` };
   }
   const c = plan.cls;
   const b = r.best[c];
@@ -272,7 +278,7 @@ export function scorePreflop(plan: PreflopPlan, r: PreflopReport): HhScore | Unc
   if (low === a) notes.push(CALL_LOW_NOTE);
   if (soft.includes(a)) notes.push(SOFT_NOTE);
   const doubt = ok.includes(a);
-  if (doubt) notes.push(BLUR_NOTE);
+  if (doubt) notes.push(okNote(r.evVsFold[b][c] - r.evVsFold[a][c]));
   return { lossBb, freqChosen, grade: doubt ? 'correct' : gradeOf(lossBb, freqChosen), chosen: actionLabel(kind, plan.action), best: doubt ? `${actionLabel(kind, plan.action)} hoặc ${actionLabel(kind, r.actions[b])}` : actionLabel(kind, r.actions[b]), notes };
 }
 

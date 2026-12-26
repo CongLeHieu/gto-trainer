@@ -23,7 +23,7 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
-  ACTION_KEYS, actionLabels, BLUR_NOTE, SOFT_NOTE, PFD_BLUR_BB, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
+  ACTION_KEYS, actionLabels, okNote, SOFT_NOTE, PFD_BLUR_BB, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
 import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
@@ -409,7 +409,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
           {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
           {ans.callLow && <p className="small">{CALL_LOW_NOTE}</p>}
           {ans.soft && <p className="small">{SOFT_NOTE}</p>}
-          {ans.blur && <p className="small">{BLUR_NOTE}</p>}
+          {ans.blur && <p className="small">{okNote(ans.ev[ans.best] - ans.ev[ans.chosen])}</p>}
           <table className="icm-table small pfd-actions">
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>

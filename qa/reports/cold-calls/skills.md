@@ -6,3 +6,7 @@
   - R-3 / D-1 (note), R-4 (own raise size in the import), R-5, R-6; D-2 to D-6, D-7 (text), D-8 (group name), D-9 to D-15.
 - Left: D-6 second part (a compact situation picker on phones), D-16.
 - `/code-review --fix`, `/simplify` (4 agents) and `/security-review` (no findings) on the branch before round 1; the changes after it are reviewed in round 2.
+
+- Between the rounds: SB raises measured at 40 and 60bb and a last grid (9c409b3253: a raise-only SB shoves 11 / 5 / 2% at 40 / 50 / 60bb, was rising with the stack); `/code-review --fix` on the diff since round 1 (8 findings, 5 fixed at once, the 4% limit of 3-bet ranges lowered to 1.5% to 25bb, tests of pinned values checked one by one); early seats wait less for ICM and odd stacks (`PREFLOP_WAITING_TARGET`), budgets re-based with a reason.
+- Round 2, drill / Study / import (`poker-critic-2.md`, `realism-checker-2.md`): the grid stays. Fixed: P2-1 to P2-9, R2-1 to R2-5 (rags not dealt, softer folds in the BB against a raise-only SB, A5s bluffs, AK flats that trail by over 1bb are "Hơi lệch", two notes for free answers, limp-reraise note, 4-bet size check in the import).
+- Not run in round 2: tester (the author ran the full suite, both type checks, the build and smoke), performance-engineer (benches run by the author with the flop build paused), ux-critic (only notes changed since round 1).

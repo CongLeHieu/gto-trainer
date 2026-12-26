@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { defaultPfdConfig, dealable, pfdUnits, scorePreflop, usableReport } from '../src/lib/drillPreflop';
 import type { PfAction, PreflopGame } from '../src/lib/preflop';
+import { type PreflopNode, preflopReport } from '../src/lib/preflopStudy';
 import { PF_GRID } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { preflopService } from '../src/lib/preflopService';
@@ -47,5 +48,20 @@ describe('standard plays with the best hands on the shipped grid', () => {
       expect(call.grade, l).toBe(l === 'A5s' || l === 'A8o' ? 'correct' : 'inaccuracy');
       expect(scorePreflop(r, idx(l), r.actions.indexOf('fold')).lossBb, l).toBeGreaterThan(0.3);
     }
+  });
+
+  it('60bb, BB against a raise-only SB: rags are not dealt and folding a weak hand is an Inaccuracy at most (QA round 2, P2-1)', async () => {
+    const g: PreflopGame = { n: 8, stackBb: 60, ante: { type: 'bb', amount: 1 }, openBb: 2 };
+    const res = await service.get(g, 6), { r } = usableReport(res, { kind: 'vsRaise', hero: 7, opener: 6 }, res.equities)!;
+    for (const l of ['43o', '72o', '32o']) expect(dealable(r, idx(l)), l).toBe(false);
+    for (const l of ['32s', '42s', '43o', 'T3o']) expect(['best', 'correct', 'inaccuracy'], l).toContain(scorePreflop(r, idx(l), 0).grade);
+  });
+
+  it('A5s as a bluff costs little; a flat with AK that trails by bbs is no equal play (P2-2, P2-3)', async () => {
+    const at = async (stackBb: number, k: number, node: PreflopNode) => { const res = await service.get({ n: 8, stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2 }, k); return preflopReport(res, node, res.equities); };
+    const btn = await at(60, 0, { kind: 'vsRaise', hero: 6 - 1, opener: 0 });
+    expect(['best', 'correct', 'inaccuracy']).toContain(scorePreflop(btn, idx('A5s'), btn.actions.indexOf('raise')).grade);
+    const sb = await at(30, 6, { kind: 'vs3bet', hero: 6, opener: 6, responder: 7 });
+    expect(scorePreflop(sb, idx('AKs'), sb.actions.indexOf('call')).grade).toBe('inaccuracy');
   });
 });

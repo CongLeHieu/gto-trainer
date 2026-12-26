@@ -105,6 +105,11 @@ describe('facing a 3-bet after an open (realism-2 D-6)', () => {
     const r = await analyzeSpot(h, s, solvers);
     expect(r.result).toMatchObject({ chosen: 'Fold' });
   });
+  it('the hero\'s own 4-bet is compared with the solution\'s size too (QA cold-calls R2-3)', () => {
+    const four = (to: number) => second(threeBet('p9', 9600, `raises ${to - 9600} to ${to}`).replace(/(Hero|p9) \((\d+) in chips\)/g, '$1 (60000 in chips)')).p;
+    expect(four(21600)).toMatchObject({ situation: 'vs3bet', action: 'raise' });
+    expect((four(36000) as { reason: string }).reason).toMatch(/^Bạn 4-bet lên 30bb: lời giải chỉ có cỡ/);
+  });
   it('an all-in 3-bet is a call or a fold; another size is not guessed, and the row says what was done', () => {
     expect(second(threeBet('p9', 36000, 'calls 33600 and is all-in')).p).toMatchObject({ situation: 'vs3betJam', action: 'call', node: { kind: 'vs3betJam' } });
     expect(second(threeBet('p9', 15600, 'folds')).p).toMatchObject({ model: null, reason: '3-bet lên 13bb: lời giải chỉ có cỡ 8bb' });
