@@ -87,8 +87,10 @@ const withJam = (sizes: number[], pot: number, stack: number) => (stack <= MAX_J
 export const DONK_BET = 0.33;
 /** Under this stack behind (bb: only hu17, played down to 12.5bb) a raise that leaves a little is all-in: at the shorter stacks it would cost more than there is. */
 const SHALLOW = 14;
+/** In a 3-bet pot a raise that would leave less than this share of the pot is all-in (nobody folds the rest; qa/reports/donk P-5). */
+const COMMITTED = 0.3;
 /** Flop bet sizes of the last raiser before the flop; in a limped pot, of both players. */
-export const FLOP_BETS: Partial<Record<CalledPot, number[]>> = { srp: [0.33, 0.75], isoPot: [0.33, 0.75], threeBetPot: [0.33], limpPot: [0.5] };
+export const FLOP_BETS: Partial<Record<CalledPot, number[]>> = { srp: [0.33, 0.75], isoPot: [0.33, 0.75], threeBetPot: [0.33], limpPot: [0.33, 0.75] };
 
 /**
  * The flop game that is solved ahead: one or two bet sizes and one raise, which can be answered with an all-in, and a single 66 % bet
@@ -101,7 +103,7 @@ export function flopConfig(s: Omit<PreflopSpot, 'shares'>, pot: CalledPot, flop:
   return {
     pot: s.pot, stack: s.stack, board: flop, ...same([0.66], [0.5], 0),
     streets: { flop: { betSizes: bets, raiseSizes: [jam([0.5]), jam([0.5])], maxRaises: 1, lastAllin: true } },
-    allinThreshold: s.stack < SHALLOW ? 0.15 : 0.1, addAllin: false, donk: false, oopRaised: true,
+    allinThreshold: pot === 'threeBetPot' ? COMMITTED : s.stack < SHALLOW ? 0.15 : 0.1, addAllin: false, donk: false, oopRaised: true,
     ranges: [classesToCombos(s.ranges[0]), classesToCombos(s.ranges[1])],
   };
 }

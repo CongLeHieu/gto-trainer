@@ -87,6 +87,8 @@ share(h vs x) = 1/2 + Σ_b K_b(spr)·φ_b(e) + U_mine(h; spr) − U_his(x; spr)
 - The share counts the chips behind too, so it can be above 1 (AA in a deep pot) or below 0. The two players' shares add up to 1
   for every pair of hands, so chips are conserved.
 - Values are given at SPR 1, 2, 3.5, 6 and 11, linear in log(spr) between them, linear down to the equity at SPR 0, constant above 11.
+- Limped pots have values of their own (`limped` in `realization.json`): both ranges are wide there, and strong hands win 0.3–0.5 pots
+  more than the values of raised pots say.
 - **Where the numbers come from.** `scripts/realize-scenarios.ts` lists 19 typical pots (BB vs BTN at 15–60bb, vs UTG, SB raised
   and limped, 3-bet and 4-bet pots, cold calls in and out of position). `scripts/measure-realization.ts` solves many flops of each
   with ranges from this preflop solver; hands outside a range get a tiny weight, so their value is measured too.

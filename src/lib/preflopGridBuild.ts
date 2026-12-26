@@ -231,12 +231,11 @@ const defence = (o: ServedOpener, j: number) => {
 const f1 = (x: number) => x.toFixed(1);
 
 /**
- * The §5.4 bands that need no solve, on the shipped BB ante 1bb / open 2bb 8-max-equivalent openers at every grid stack
- * (QA P3-1b P-8: 15 → 60bb, each band where §5.4 defines it): AA / KK played ≥ 99% from every position, 72o UTG ≤ 1%,
- * RFI non-decreasing UTG → BTN (1 pt) at every stack; UTG RFI in [10, 25]% and BTN in [35, 65]% at 25–40bb; BB defence
- * vs the BTN in [55, 78]% and above vs UTG at 20–60bb, in [55, 80]% vs the BTN, ≥ 35% vs UTG and ≥ 70% HU vs the min-raise
- * below 20bb (QA B-44a P-1); 72o / 32o / T2o fold ≥ 95% as the BB vs the BTN at 25bb; at 60bb
- * a reshove over the open ≤ 2% for BB vs BTN and BTN vs CO, ≤ 3% for SB vs BTN. Returns the failures (empty = pass).
+ * Bands of the shipped BB ante 1bb / open 2bb 8-max openers at every grid stack (15 → 60bb), from published solutions and
+ * the B-47 / B-49 checks (docs/PREFLOP.md §5.4): AA / KK played ≥ 99% from every position, 72o UTG ≤ 1%, RFI non-decreasing
+ * UTG → BTN (1 pt); UTG RFI in [13, 25]% and BTN in [38, 58]% at 25–40bb; the BTN opens 87s and 76s from 40bb; BB defence vs
+ * the BTN in [70, 90]% from 20bb and [60, 85]% below, above vs UTG, which is in [35, 75]%; the BB folds 72o / 32o vs the
+ * BTN; few cold calls right behind UTG and more on the BTN; at 60bb a reshove over the open ≤ 5%. Returns the failures (empty = pass).
  */
 export function gridBandFailures(files: Map<string, unknown>, fingerprint: string): string[] {
   const fails: string[] = [];
@@ -245,33 +244,25 @@ export function gridBandFailures(files: Map<string, unknown>, fingerprint: strin
     const g: PreflopGame = { n: 8, stackBb: S, ante: { type: 'bb', amount: 1 }, openBb: 2 };
     const os = Array.from({ length: 7 }, (_, k) => served(g, k));
     const p = os.map(rfi);
+    const band = (what: string, x: number, lo: number, hi: number) => { if (x < lo || x > hi) fails.push(`${S}bb: ${what} ${f1(x)}% outside [${lo}, ${hi}]`); };
     os.forEach((o, k) => {
       for (const l of ['AA', 'KK']) if (100 * (1 - o.open[0][idx(l)]) < 99) fails.push(`${S}bb: ${l} played < 99% from k=${k}`);
     });
     if (100 * (1 - os[0].open[0][idx('72o')]) > 1) fails.push(`${S}bb: 72o UTG played > 1%`);
     for (let k = 1; k < 6; k++) if (p[k] < p[k - 1] - 1) fails.push(`${S}bb: RFI decreases ${k - 1}→${k} (${f1(p[k - 1])} → ${f1(p[k])})`);
-    if (S >= 25 && S <= 40) {
-      if (p[0] < 10 || p[0] > 25) fails.push(`${S}bb: UTG RFI ${f1(p[0])}% outside [10, 25]`);
-      if (p[5] < 35 || p[5] > 65) fails.push(`${S}bb: BTN RFI ${f1(p[5])}% outside [35, 65]`);
-    }
-    const vsBtn = defence(os[5], 7).all, vsUtg = defence(os[0], 7).all, btnHi = S >= 20 ? 78 : 80;
-    if (vsBtn < 55 || vsBtn > btnHi) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn)}% outside [55, ${btnHi}]`);
-    if (S >= 20) {
-      if (!(vsBtn > vsUtg)) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn)}% ≤ vs UTG ${f1(vsUtg)}%`);
-    } else {
-      // QA B-44a P-1: short stacks (the stack-off mixture in SRPs collapsed BB defence here): vs BTN in [55, 80]%, vs UTG
-      // ≥ 35%, HU BB vs the min-raise ≥ 70%.
-      if (vsUtg < 35) fails.push(`${S}bb: BB defence vs UTG ${f1(vsUtg)}% < 35%`);
+    if (S >= 25 && S <= 40) { band('UTG RFI', p[0], 13, 25); band('BTN RFI', p[5], 38, 58); }
+    if (S >= 40) for (const l of ['87s', '76s']) if (os[5].open[0][idx(l)] > 0.5) fails.push(`${S}bb: the BTN folds ${l}`);
+    const vsBtn = defence(os[5], 7), vsUtg = defence(os[0], 7).all;
+    band('BB defence vs BTN', vsBtn.all, S >= 20 ? 70 : 60, S >= 20 ? 90 : 85);
+    band('BB defence vs UTG', vsUtg, 35, 75);
+    if (!(vsBtn.all > vsUtg)) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn.all)}% ≤ vs UTG ${f1(vsUtg)}%`);
+    for (const l of ['72o', '32o']) if (os[5].vsRaise[7]![0][idx(l)] < 0.95) fails.push(`${S}bb: BB vs BTN folds ${l} < 95%`);
+    if (S < 20) {
       const hu = defence(served({ ...g, n: 2 }, 0), 1).all;
       if (hu < 70) fails.push(`${S}bb: HU BB defence vs the min-raise ${f1(hu)}% < 70%`);
     }
-    if (S === 25) for (const l of ['72o', '32o', 'T2o']) if (os[5].vsRaise[7]![0][idx(l)] < 0.95) fails.push(`25bb: BB vs BTN folds ${l} < 95%`);
-    if (S === 60) {
-      for (const [name, o, j, cap] of [['BB vs BTN', os[5], 7, 2], ['BTN vs CO', os[4], 5, 2], ['SB vs BTN', os[5], 6, 3]] as const) {
-        const jam = defence(o, j).jam;
-        if (jam > cap) fails.push(`60bb: ${name} reshove ${f1(jam)}% > ${cap}%`);
-      }
-    }
+    if (S >= 25) { band('UTG+1 cold calls of UTG', defence(os[0], 1).call, 0, 15); band('BTN cold calls of the CO', defence(os[4], 5).call, 5, 30); }
+    if (S === 60) for (const [name, o, j] of [['BB vs BTN', os[5], 7], ['BTN vs CO', os[4], 5], ['SB vs BTN', os[5], 6]] as const) band(`${name} reshove`, defence(o, j).jam, 0, 5);
     // The SB with a limp (B-46): plays more hands than raise-or-fold and limps a good part of them; AA / KK never fold.
     for (const n of [8, 2]) {
       const raiseOnly = served({ ...g, n }, n - 2), limp = served({ ...g, n, sbLimp: true }, n - 2);

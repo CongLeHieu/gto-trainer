@@ -50,5 +50,6 @@ export function realizeScenarios(): RealizeScenario[] {
   add('cold-btn-co-40', 40, CO, BTN, 'srp', [0.5, 0.6]);
   add('cold-btn-utg-25', 25, UTG, BTN, 'srp', [0.45, 0.45]);
   add('cold-sb-btn-40', 40, BTN, SB, 'srp', [0.6, 0.6]);
+  for (const x of [11, 15]) add(`limp-${x}`, x, SB, BB, 'limpPot', [1, 1]);
   return out;
 }

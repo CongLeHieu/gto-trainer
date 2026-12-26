@@ -60,11 +60,11 @@ const basisOf = (m: TieEquityMatrix) => {
   return b;
 };
 
-/** × the share of a called pot with `spr` behind, for a hero in / out of position. */
-export function pairShare(m: TieEquityMatrix, spr: number, ip: boolean, id: RealizationId = 'measured'): Float64Array {
+/** × the share of a called pot with `spr` behind, for a hero in / out of position. `limped`: nobody raised (values of their own). */
+export function pairShare(m: TieEquityMatrix, spr: number, ip: boolean, id: RealizationId = 'measured', limped = false): Float64Array {
   if (id === 'equity' || !(spr > 0)) return pairEquity(m);
   const s = Math.round(spr * 1000) / 1000;
-  return pairTable(m, `${s}|${ip}`, shareOf(m, s, ip, measured));
+  return pairTable(m, `${s}|${ip}|${limped}`, shareOf(m, s, ip, limped ? measured.limped : measured.raised));
 }
 
 /** share(h vs x) of a pot with `spr` behind. */

@@ -36,6 +36,8 @@ const perKnot = B + 2 * (F + N), P = K * perKnot;
 const kIdx = (k: number, b: number) => k * perKnot + b;
 const uIdx = (k: number, role: number) => k * perKnot + B + role * (F + N);
 
+/** Limped pots are fitted on their own: both ranges are wide, so strong hands win far more there than in a raised pot. */
+function fit(limped: boolean): RealizationData {
 const A = new Float64Array(P * P), y = new Float64Array(P);
 const row = new Float64Array(P);
 const add = (target: number, weight: number) => {
@@ -58,8 +60,8 @@ for (const dir of dirs) {
   const scenarios = JSON.parse(readFileSync(`${dir}/scenarios.json`, 'utf8')) as RealizeScenario[];
   for (const s of scenarios) {
     const files = readdirSync(dir).filter((f) => f.startsWith(`${s.id}-`) && /-\d\d\.json$/.test(f) && f.length === s.id.length + 8);
-    if (!files.length) continue;
-    seen.set(`${s.id} (spr ${(s.stack / s.pot).toFixed(1)})`, files.length);
+    if (!files.length || s.id.startsWith('limp') !== limped) continue;
+    { const name = `${s.id} (spr ${(s.stack / s.pot).toFixed(1)})`; seen.set(name, (seen.get(name) ?? 0) + files.length); }
     const rs = files.map((f) => JSON.parse(readFileSync(`${dir}/${f}`, 'utf8')) as { hands: { n: number[]; ev: number[]; eq: number[] }[] });
     for (const player of [0, 1]) {
       const role = player === 1 ? 0 : 1, opp = s.ranges[1 - player];
@@ -70,7 +72,7 @@ for (const dir of dirs) {
         let a = 0, e = 0;
         for (let x = 0; x < N; x++) { const w = m.w[h * N + x] * opp[x]; a += w; e += w * m.eq[h * N + x]; }
         const inRange = s.ranges[player][h] > 0.02;
-        obs.push({ s, role, h, raw: ev / n, ev: ev / n - (eq / n - e / a), eq: e / a, inRange, w: (inRange ? 1 : 0.25) * rs.length * Math.sqrt(HAND_CLASSES[h].combos.length) / 100 });
+        obs.push({ s, role, h, raw: ev / n, ev: ev / n - (eq / n - e / a), eq: e / a, inRange, w: (inRange ? 1 : 0.5) * rs.length * Math.sqrt(HAND_CLASSES[h].combos.length) / 100 });
       }
     }
   }
@@ -98,9 +100,10 @@ function zeroPart(o: { s: RealizeScenario; eq: number }) { return (1 - knotWeigh
 const ridge = (i: number, v: number) => { A[i * P + i] += v; };
 for (let k = 0; k < K; k++) {
   for (let b = 0; b < B; b++) ridge(kIdx(k, b), 0.01);
-  for (const role of [0, 1]) for (let i = 0; i < F + N; i++) ridge(uIdx(k, role) + i, i < F ? 0.02 : 1.5);
+  y[kIdx(k, 0)] += 0.01; // without data: the equity
+  for (const role of [0, 1]) for (let i = 0; i < F + N; i++) ridge(uIdx(k, role) + i, i < F ? 0.02 : 0.5);
   if (k + 1 < K) for (let i = 0; i < perKnot; i++) {
-    const a = k * perKnot + i, b = a + perKnot, v = i < B ? 0.05 : i < B + F || (i >= B + F + N && i < B + 2 * F + N) ? 0.1 : 2;
+    const a = k * perKnot + i, b = a + perKnot, v = i < B ? 0.05 : i < B + F || (i >= B + F + N && i < B + 2 * F + N) ? 0.05 : 1;
     A[a * P + a] += v; A[b * P + b] += v; A[a * P + b] -= v; A[b * P + a] -= v;
   }
 }
@@ -130,14 +133,19 @@ for (const [k, n] of seen) console.log(k, n, 'flops');
 console.log('rms error of the share of the pot (in brackets: with the equity alone), mean error');
 for (const [k, g] of groups) console.log(k.padEnd(22), Math.sqrt(g.e2 / g.w).toFixed(3), `(${Math.sqrt(g.b2 / g.w).toFixed(3)})`, (g.mean / g.w).toFixed(3));
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
-const data: RealizationData = {
+return {
   basis: REALIZE_KNOTS.map((_, k) => REALIZE_BASIS.map((_f, b) => r4(q[kIdx(k, b)]))),
   ip: REALIZE_KNOTS.map((_, k) => features.map((f, h) => r4(f.reduce((s, x, i) => s + x * q[uIdx(k, 0) + i], 0) + q[uIdx(k, 0) + F + h]))),
   oop: REALIZE_KNOTS.map((_, k) => features.map((f, h) => r4(f.reduce((s, x, i) => s + x * q[uIdx(k, 1) + i], 0) + q[uIdx(k, 1) + F + h]))),
 };
-data.basis.forEach((b, k) => console.log(`spr ${REALIZE_KNOTS[k]}: basis ${b.join(' ')}`));
-for (const l of ['AA', 'KK', 'TT', '55', 'AKs', 'AKo', 'A5s', 'KQo', 'JTs', '87s', '54s', 'K9o', 'T8o', 'J4o', '72o']) {
-  const h = HAND_CLASSES.findIndex((c) => c.label === l);
-  console.log(l.padEnd(4), 'IP', data.ip.map((u) => u[h].toFixed(2)).join(' '), ' OOP', data.oop.map((u) => u[h].toFixed(2)).join(' '));
+}
+const data = { raised: fit(false), limped: fit(true) };
+for (const [name, d] of Object.entries(data)) {
+  console.log(name);
+  d.basis.forEach((b, k) => console.log(`spr ${REALIZE_KNOTS[k]}: basis ${b.join(' ')}`));
+  for (const l of ['AA', 'KK', 'TT', '55', 'AKs', 'AKo', 'A5s', 'KQo', 'JTs', '87s', '54s', 'K9o', 'T8o', 'J4o', '72o']) {
+    const h = HAND_CLASSES.findIndex((c) => c.label === l);
+    console.log(l.padEnd(4), 'IP', d.ip.map((u) => u[h].toFixed(2)).join(' '), ' OOP', d.oop.map((u) => u[h].toFixed(2)).join(' '));
+  }
 }
 if (argv.includes('--write')) writeFileSync('src/lib/realization.json', JSON.stringify(data) + '\n');

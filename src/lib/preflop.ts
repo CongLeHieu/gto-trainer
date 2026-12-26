@@ -334,7 +334,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
    * A pot played after the flop. Non-linear payoffs also need its spread: with weight φ the chips behind go in, each player
    * winning the all-in pot with the probability that gives him the same mean chips as his share (QA B-44b P-1).
    */
-  const flop = (s: TreeState, inv: number[]) => {
+  const flop = (s: TreeState, inv: number[], limped = false) => {
     const ps = s.live.map((e) => e.node.seat), pot = inv.reduce((a, b) => a + b, antes);
     const behind = Math.min(...ps.map((p) => live[p] - inv[p])), spr = behind / pot;
     let win = ps.map((w) => pay.util(taken(inv, w)));
@@ -343,7 +343,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       const ai = allInPay(inv, ps).win, potAI = pot + ps.length * behind;
       win = win.map((u, w) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * ai[w][p] + (behind / potAI) * ai.reduce((a, v) => a + v[p], 0))));
     }
-    tree.end(s, { win, tie: null }, (hero, opp) => pairShare(m, spr, inPosition(n, opp, hero), g.realization));
+    tree.end(s, { win, tie: null }, (hero, opp) => pairShare(m, spr, inPosition(n, opp, hero), g.realization, limped));
   };
   /** The answer to an all-in: fold (`by` takes the pot) or call. */
   const answer = (s: TreeState, seat: number, key: string, inv: number[], by: number, folded: (s: TreeState) => void = (f) => steal(f, inv, by)) => {
@@ -435,7 +435,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   const vsLimp = (s: TreeState, inv: number[]) => {
     const j = bb, [actions, sizes] = acts(['call', 0], ['raise', iso], ['allin', live[j]]);
     tree.act(s, j, nodeKey('vsLimp', j), actions, sizes, (a, t) => {
-      if (a === 'call') return flop(t, inv);
+      if (a === 'call') return flop(t, inv, true);
       if (a === 'allin') return answer(t, k, nodeKey('vsLimpJam', j), inv, j);
       const invI = invest(inv, [j, iso!]);
       tree.act(t, k, nodeKey('vsIso', j), ['fold', 'call', 'allin'], [0, 0, live[k]], (b, u) => {
