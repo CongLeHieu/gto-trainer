@@ -89,7 +89,7 @@ share(h vs x) = 1/2 + Σ_b K_b(spr)·φ_b(e) + U_mine(h; spr) − U_his(x; spr)
 - Values are given at SPR 1, 2, 3.5, 6 and 11, linear in log(spr) between them, linear down to the equity at SPR 0, constant above 11.
 - **Three kinds of pot**, each with its own K and U (`PotKind`): the last raiser is in position, he is out of position, nobody raised.
   One fit for all of them was wrong by 0.1–0.4 pots for strong hands: who raised decides who bets into whom.
-- **Where the numbers come from.** `scripts/realize-scenarios.ts` lists about 24 typical pots (BB vs BTN at 15–60bb, vs UTG, SB raised
+- **Where the numbers come from.** `scripts/realize-scenarios.ts` lists about 29 typical pots (BB vs BTN at 15–60bb, vs UTG, SB raised
   and limped, 3-bet and 4-bet pots, cold calls in and out of position). `scripts/measure-realization.ts` solves many flops of each
   with ranges from this preflop solver; hands outside a range get a tiny weight, so their value is measured too.
   `scripts/fit-realization.ts` fits K and U to the EV of every class (weighted ridge regression) and writes `realization.json`.

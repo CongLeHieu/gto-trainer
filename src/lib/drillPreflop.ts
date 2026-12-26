@@ -282,8 +282,8 @@ const PREMIUM = new Set('AA KK QQ AKs AKo'.split(' '));
 const CONTINUE = new Set('AA KK QQ JJ TT 99 AKs AQs AJs KQs AKo AQo'.split(' '));
 /** Deepest stack at which an all-in over a 3-bet is a normal play with PREMIUM, and over an open. */
 const PREMIUM_4BET_JAM_BB = 40, PREMIUM_3BET_JAM_BB = 20;
-/** Close calls in the blinds: folding one that wins less than this (bb) is at most an Inaccuracy. */
-const BB_CALL_BB = 0.6, SB_CALL_BB = 0.5;
+/** Folding to an open a hand that would win less than this (bb) by playing on is at most an Inaccuracy: K9s on the BTN against UTG, A9o in the SB, J2o in the BB; and in the SB at 15bb a hand to go all-in with. */
+const CLOSE_CALL_BB = 0.6, SB_JAM_BB = 0.6;
 
 /**
  * Actions besides the best one that the model cannot call worse (they cost nothing), actions that cost an Inaccuracy at most, and
@@ -323,9 +323,9 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   }
   const n = r.labels?.length ?? 0;
   if (kind === 'vs3bet' && !CONTINUE.has(label)) soft.push('fold');
-  if (first3bet && best === 'call' && ((hero === n - 1 && r.stackBb >= 25 && gap('fold') < BB_CALL_BB) || (hero === n - 2 && r.stackBb <= 15 && gap('fold') < SB_CALL_BB))) soft.push('fold');
-  // The SB limps most hands; raising one instead is a normal play.
-  if (kind === 'rfi' && best === 'call') soft.push(...pays('raise'));
+  if (first3bet && ((best !== 'allin' && gap('fold') < CLOSE_CALL_BB) || (hero === n - 2 && r.stackBb <= 15 && gap('fold') < SB_JAM_BB))) soft.push('fold');
+  // The SB limps most hands, and from 25bb the model shoves small pairs first in: raising them instead is a normal play.
+  if (kind === 'rfi' && (best === 'call' || (best === 'allin' && r.stackBb >= 25))) soft.push(...pays('raise'));
   return { ok: [...ok], soft: soft.filter((a) => !ok.has(a)), deal: true };
 }
 

@@ -215,7 +215,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
               các tay mà EV của solver chưa ổn định (một hành động solver chơi ≥ {MIXED_FREQ * 100}% lại mất ≥ {GRADE_LIMITS.inaccuracy}bb): ở đó nên xem
               tần suất trong Lời giải hơn là chấm theo EV. Hai lựa chọn chênh nhau dưới {PFD_BLUR_BB}bb đều được tính là ổn, vì mô hình không đủ
               chính xác để phân biệt. Từ {VERY_DEEP_JAM_BB}bb, drill bỏ vài tay mà mô hình thích all-in quá mức (đôi nhỏ, tay đồng chất không có A, K).
-              3-bet, squeeze nhỏ với AA, KK, QQ, AK luôn được chấm là ổn. Fold một tay sát mép ở BB hoặc trước một 3-bet mất tối đa mức {GRADE_LABELS.inaccuracy}.
+              3-bet, squeeze nhỏ với AA, KK, QQ, AK luôn được chấm là ổn. Fold một tay sát mép trước một open hoặc 3-bet mất tối đa mức {GRADE_LABELS.inaccuracy}.
             </p>
             <p className="muted small">
               Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, tối đa một người cold call cộng BB,

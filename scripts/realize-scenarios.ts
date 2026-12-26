@@ -60,5 +60,7 @@ export function realizeScenarios(): RealizeScenario[] {
   add('cold-btn-co-50', 50, CO, BTN, 'srp', [0.7, 0.9]);
   add('3bp-bb-btn-50', 50, BTN, BB, 'threeBetPot', [0.7, 0.8]);
   add('3bp-bb-co-60', 60, CO, BB, 'threeBetPot', [0.7, 0.7]);
+  // the SB who never limps raises a wide range out of position
+  for (const x of [40, 60]) add(`sbr-bb-${x}`, x, SB, BB, 'srp', [0.8, 1], { sbLimp: false });
   return out;
 }

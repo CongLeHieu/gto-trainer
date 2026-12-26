@@ -1,6 +1,6 @@
 // Fits the value of a called pot (src/lib/realization.json) to the solves of scripts/measure-realization.ts (B-49).
 //
-//   npx vite-node scripts/fit-realization.ts [-- --dir bench/results/realize] [--write]
+//   npx vite-node scripts/fit-realization.ts [-- --dir bench/results/realize] [--write] [--half]
 //
 // Model (realization.ts): share(h vs x) = 1/2 + Σ_b K_b(spr)·φ_b(e) + U_role(h; spr) − U_other(x; spr), e = all-in equity, linear in the
 // unknowns, which are given at the knots and interpolated in log(spr). A row of the fit is one hand class of one player in one
@@ -22,7 +22,8 @@ const dirs = (opt('dir') ?? 'bench/results/realize').split(',');
 const m = withTies(loadEquityMatrix(equityMatrix as Parameters<typeof loadEquityMatrix>[0]), tieMatrix as Parameters<typeof withTies>[1]);
 /** --half: fitted on every other flop and measured on the rest, to compare models. */
 const half = argv.includes('--half');
-const tune = { own: +(opt('own') ?? 1), next: +(opt('next') ?? 1), step: +(opt('step') ?? 2), slope: opt('slope') };
+/** Ridge weights: a class's own term, neighbouring classes, neighbouring knots. */
+const OWN = 1, NEXT_CLASS = 1, NEXT_KNOT = 2;
 const N = 169, K = REALIZE_KNOTS.length, B = REALIZE_BASIS.length;
 
 // --- What a class is like, for the ridge: a class with little data follows these.
@@ -78,8 +79,7 @@ for (const dir of dirs) {
         const e = xs.reduce((q, x) => q + x.n[h] * x.eq[h], 0) / n, v = xs.reduce((q, x) => q + x.n[h] * x.ev[h], 0) / n;
         for (const x of xs) { sxy += x.n[h] * (x.eq[h] - e) * (x.ev[h] - v); sxx += x.n[h] * (x.eq[h] - e) ** 2; }
       }
-      const slope = tune.slope ? +tune.slope : sxx > 0 ? sxy / sxx : 1;
-      if (argv.includes('--slopes')) console.log(s.id, player ? 'IP' : 'OOP', 'slope', slope.toFixed(2));
+      const slope = sxx > 0 ? sxy / sxx : 1;
       for (const test of half ? [false, true] : [false]) for (let h = 0; h < N; h++) {
         let n = 0, ev = 0, eq = 0;
         rs.forEach((r, i) => { if (half && (i % 2 === 1) !== test) return; const x = r.hands[player]; n += x.n[h]; ev += x.n[h] * x.ev[h]; eq += x.n[h] * x.eq[h]; });
@@ -115,14 +115,14 @@ const ridge = (i: number, v: number) => { A[i * P + i] += v; };
 for (let k = 0; k < K; k++) {
   for (let b = 0; b < B; b++) ridge(kIdx(k, b), 0.01);
   y[kIdx(k, 0)] += 0.01; // without data: the equity
-  for (const role of [0, 1]) for (let i = 0; i < F + N; i++) ridge(uIdx(k, role) + i, i < F ? 0.02 : tune.own);
+  for (const role of [0, 1]) for (let i = 0; i < F + N; i++) ridge(uIdx(k, role) + i, i < F ? 0.02 : OWN);
   // a kicker one lower or higher changes little
-  if (tune.next) for (const role of [0, 1]) for (const [h, g] of NEXT) {
+  for (const role of [0, 1]) for (const [h, g] of NEXT) {
     const a = uIdx(k, role) + F + h, b = uIdx(k, role) + F + g;
-    A[a * P + a] += tune.next; A[b * P + b] += tune.next; A[a * P + b] -= tune.next; A[b * P + a] -= tune.next;
+    A[a * P + a] += NEXT_CLASS; A[b * P + b] += NEXT_CLASS; A[a * P + b] -= NEXT_CLASS; A[b * P + a] -= NEXT_CLASS;
   }
   if (k + 1 < K) for (let i = 0; i < perKnot; i++) {
-    const a = k * perKnot + i, b = a + perKnot, v = i < B ? 0.05 : i < B + F || (i >= B + F + N && i < B + 2 * F + N) ? 0.05 : tune.step;
+    const a = k * perKnot + i, b = a + perKnot, v = i < B ? 0.05 : i < B + F || (i >= B + F + N && i < B + 2 * F + N) ? 0.05 : NEXT_KNOT;
     A[a * P + a] += v; A[b * P + b] += v; A[a * P + b] -= v; A[b * P + a] -= v;
   }
 }
