@@ -96,6 +96,8 @@ share(h vs x) = 1/2 + Σ_b K_b(spr)·φ_b(e) + U_mine(h; spr) − U_his(x; spr)
   Ranges and values depend on each other, so this was done twice (ranges of pass 2 = solver with the values of pass 1).
 - **Limits.** One value per class: the value depends on the opponent's range only through its hands, not on board coverage or nut
   advantage. The measured games have one or two bet sizes. A strong hand's edge over another seat's range is a fit, not a solve.
+  The measured games give the raiser few bet sizes, which helps the caller a little: from 40bb the BB folds only 5–9% against a 2bb
+  BTN open with a 1bb ante, probably some points less than a full solution. At 15bb the all-ins are too frequent, by small margins.
 
 ### 2.2 Called-pot EV in chipEV (batch 1)
 Expected final stack as above. All-in terminals: exact showdown with the shipped win / tie tables (`showdownStacks`,
