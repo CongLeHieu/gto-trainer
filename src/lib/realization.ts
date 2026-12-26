@@ -70,6 +70,18 @@ export function pairShare(m: TieEquityMatrix, spr: number, ip: boolean, kind: Po
   return pairTable(m, `${s}|${ip}|${kind}`, shareOf(m, s, ip, measured[kind]));
 }
 
+/**
+ * How much of the measured share counts between two players of a pot of three; the rest is their equity. The measurements are
+ * heads-up: with a third player in, position, bluffs and thin value all count for less, so a big blind that called gives up
+ * less and a big pair wins less (an estimate, docs/PREFLOP.md §2).
+ */
+export const THREE_WAY_SHARE = 0.5;
+export function pairShare3(m: TieEquityMatrix, spr: number, ip: boolean, kind: PotKind, id: RealizationId = 'measured'): Float64Array {
+  if (id === 'equity' || !(spr > 0)) return pairEquity(m);
+  const s = Math.round(spr * 1000) / 1000, two = shareOf(m, s, ip, measured[kind]);
+  return pairTable(m, `3|${s}|${ip}|${kind}`, (h, x, i) => THREE_WAY_SHARE * two(h, x, i) + (1 - THREE_WAY_SHARE) * m.eq[i]);
+}
+
 /** share(h vs x) of a pot with `spr` behind. */
 export function shareOf(m: TieEquityMatrix, spr: number, ip: boolean, data: RealizationData): (h: number, x: number, i?: number) => number {
   const kw = knotWeights(spr), b = basisOf(m), allIn = 1 - kw.reduce((s, [, z]) => s + z, 0);

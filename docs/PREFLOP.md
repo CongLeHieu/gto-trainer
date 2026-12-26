@@ -94,6 +94,11 @@ share(h vs x) = 1/2 + Σ_b K_b(spr)·φ_b(e) + U_mine(h; spr) − U_his(x; spr)
   with ranges from this preflop solver; hands outside a range get a tiny weight, so their value is measured too.
   `scripts/fit-realization.ts` fits K and U to the EV of every class (weighted ridge regression) and writes `realization.json`.
   Ranges and values depend on each other, so this was done twice (ranges of pass 2 = solver with the values of pass 1).
+- **Noise.** One class is hit by few flops, so the fit takes out the luck of the sample (the EV is corrected by the class's equity on the
+  measured flops against its equity on all flops, times how fast its EV moves with equity from flop to flop, about 1.3–3) and ties `U`
+  of neighbouring hands (one card one step apart) and of neighbouring knots together. Fitted on half the flops and tested on the other half
+  (`fit-realization.ts --half`) the error falls from 0.104 to 0.082 pots (raiser in position), 0.127 to 0.095 (out of position), 0.160 to
+  0.112 (limped); most of the rest is the noise of the test half itself.
 - **Limits.** One value per class: the value depends on the opponent's range only through its hands, not on board coverage or nut
   advantage. The measured games have one or two bet sizes. A strong hand's edge over another seat's range is a fit, not a solve.
   The measured games give the raiser few bet sizes, which helps the caller a little: from 40bb the BB folds only 5–9% against a 2bb
@@ -823,7 +828,9 @@ Status: 2a built (2026-12-22, this section); 2b ICM built (2026-12-23, §9.5); P
 
 ### 9.2 Stack-off at low SPR (removed in B-49)
 B-44a mixed an all-in part into low-SPR called pots by hand. The measured values of §2.1 contain it. Under ICM a called pot still
-has a chance of a bust: the all-in part is `clamp(1 − spr/3)`, shared out so that nobody can win more than the pot.
+has a chance of a bust: the all-in part is `max(1 − spr/2.5, 0.2/(1 + spr))`, shared out so that nobody can win more than the pot. The
+second term is the QA fix P-5 (cold-calls): without it a pot from SPR 3 carried no risk at all, and the BB flatted 95% at 40bb on the
+bubble (69% in chipEV). With it he defends less than in chipEV: 40bb bubble vs BTN fold 4 → 19%, 25bb 11 → 30%. The 0.2 is a judgement, not a measurement.
 
 ### 9.3 Study nodes after a raise
 `PreflopNodeKind` gains `vs3bet` ("Gặp 3-bet"), `vs3betJam` ("Gặp 3-bet shove"; result `vsResponderJam`), `vs4bet`
@@ -998,14 +1005,16 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
 - **Sizes** (`preflopSizes`): 3-bet 3× in position, 4× out of position, down to 2.5× / 2.7× when the usual size would be more than a
   third of the stack; 4-bet 2.2× / 2.5×, down to 2×, at most half of the stack; squeeze = the 3-bet plus one open. So small
   3-bets exist from about 17–20bb and small 4-bets from about 40bb.
-- **Three players at the flop.** Share = `1/3 + 0.45·Σ(f − 1/2)`, f = the heads-up share against each opponent. Checked against Monte
+- **Three players at the flop.** Share = `1/3 + 0.45·Σ(f − 1/2)`, f = halfway between the heads-up share (§2.1) and the all-in equity
+  against each opponent (`pairShare3`). The heads-up share alone counted an out-of-position hand's losses twice (98o kept a fifth of its
+  equity, and the BB folded 80% behind an open and a call at 1bb for 6.5bb; now about 60%) and paid big pairs too much. The form was checked against Monte
   Carlo all-in equities (`tests/preflop-tree.test.ts`): mean error 3.3 points of the pot, worst 7.3 (AA). A three-way pot is not
   solved after the flop.
 - **Card removal** covers every live player (`preflopTree.ts`: opponents' hands conditional on the hero's, independent of each other).
 - **Nodes shown** (Study, drill, hand import): squeeze or overcall behind an open and a call, the opener and the caller against a
   squeeze, all-ins over them, a cold all-in call.
 - **Grid (format 5).** The nodes after a cold call are stored for the reached hands only, like the others.
-- **What is left out**, said beside the buttons: a seat other than the BB calling behind a caller, calling or re-raising small
+- **What is left out**, said beside the buttons: a small 4-bet over a squeeze, a seat other than the BB calling behind a caller, calling or re-raising small
   behind a 3-bet, two callers of an all-in, limps before the SB, and a player who called going on after the opener did.
 - **Checks.** Small trees against brute force, chip conservation, every node's EV by profile evaluation, bands on the shipped grid
   (`gridBandFailures`).

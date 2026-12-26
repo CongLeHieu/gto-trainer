@@ -1,0 +1,12 @@
+// How often, over the BTN / CO / LJ cold-call spots, normal light 3-bets and folds are graded Mistake at 50-60bb; U of the classes behind it.
+import { readFileSync } from 'node:fs';
+import { sub, nodeOf, usableReport, dealable, scorePreflop, LAB, H, HAND_CLASSES } from './cc-critic-lib.mts';
+const L = LAB[8];
+const j = JSON.parse(readFileSync('src/lib/realization.json', 'utf8'));
+for (const l of ['A5s', 'A9s', 'ATo', 'AJo', 'J5s', 'T6s', '94s', '62s', '76s', 'KJo', 'KTo', 'QTo']) console.log(l, 'raiser OOP, me IP U at spr 1/2/3.5/6/11:', j.oopRaised.ip.map((x: number[]) => x[H(l)].toFixed(3)).join(' '), '| raiser IP, me IP:', j.ipRaised.ip.map((x: number[]) => x[H(l)].toFixed(3)).join(' '));
+for (const s of [40, 50, 60]) for (const [k, c] of [[0, 5], [2, 5], [4, 5], [0, 4]]) { const res = await sub(8, s, k); const u = usableReport(res, nodeOf('vsRaise', k, c), res.equities); if (!u) continue; const r: any = u.r; const f = (l: string, a: string) => { const q = scorePreflop(r, H(l), r.actions.indexOf(a)); return `${l} ${q.grade}${q.lossBb > .005 ? ' ' + q.lossBb.toFixed(2) : ''}${dealable(r, H(l)) ? '' : 'x'}`; };
+  console.log(`${s}bb ${L[k]}/${L[c]} CALL ${['A5s', 'A7s', 'ATo', 'AJo', 'AQo', 'KQo', 'KJo', 'J5s', 'T6s'].map((l) => f(l, 'call')).join(', ')} | 3BET ${['A5s', 'A4s', 'AJo', 'KQo', 'AQo', 'QQ', 'JJ'].map((l) => f(l, 'raise')).join(', ')} | FOLD ${['T6s', 'J6s', 'Q6s', '97s', '86s', '75s', 'K9s'].map((l) => f(l, 'fold')).join(', ')}`); }
+// share of dealt vs3bet nodes where a premium's 4-bet is called Mistake / Blunder
+const c: Record<string, string[]> = {}; let n = 0;
+for (const s of [40, 50, 60]) for (let k = 0; k < 7; k++) { const res = await sub(8, s, k); for (let b = k + 1; b < 8; b++) { const u = usableReport(res, nodeOf('vs3bet', k, b), res.equities); if (!u) continue; n++; const r: any = u.r; for (const l of ['AA', 'KK', 'QQ', 'AKs', 'AKo']) { if (!dealable(r, H(l))) continue; const gs = ['raise', 'allin'].map((a) => r.actions.indexOf(a)).filter((i) => i >= 0).map((i) => scorePreflop(r, H(l), i)); if (gs.length && gs.every((q) => q.grade === 'mistake' || q.grade === 'blunder')) (c[l] ??= []).push(`${s}${L[k]}/${L[b]} ${Math.min(...gs.map((q) => q.lossBb)).toFixed(2)} (3-bettor ${(100 * r.openerFreq).toFixed(1)}%)`); } } }
+console.log('dealt vs3bet nodes 40-60bb', n); for (const [l, v] of Object.entries(c)) console.log(l, 'no 4-bet passes in', v.length, ':', v.join('; '));

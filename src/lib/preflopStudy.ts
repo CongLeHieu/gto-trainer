@@ -97,7 +97,7 @@ export const PF_LIMP_NODE_LABELS: readonly (readonly [PreflopLimpKind, string])[
 
 /** The situations as the views list them, one line per group. */
 export const PF_NODE_GROUPS: readonly (readonly [string, readonly (readonly [PreflopNodeKind, string])[]])[] = [
-  ['Quyết định đầu', PF_NODE_LABELS], ['Bị raise lại', PF_LATER_NODE_LABELS], ['Có người thứ ba', PF_CALL_NODE_LABELS], ['SB limp', PF_LIMP_NODE_LABELS],
+  ['Quyết định đầu', PF_NODE_LABELS], ['Bị raise lại', PF_LATER_NODE_LABELS], ['Có cold call, squeeze', PF_CALL_NODE_LABELS], ['SB limp', PF_LIMP_NODE_LABELS],
 ];
 
 /** Uniform-stack range of the UI (the solver accepts 10–100). */
@@ -270,11 +270,11 @@ export interface PreflopActionSummary { action: PfAction; size: number; pct: num
 
 /** Options closer than this in EV (bb) are ties: which one is on top is noise. */
 export const BEST_TIE_BB = 0.05;
-/** From this stack an all-in is not named the best play while a smaller one is within SMALL_PLAY_BB of it (from 30bb: within twice that). */
+/** From this stack an all-in is not named the best play while a smaller one that beats folding is within smallPlayBb of it. */
 export const DEEP_JAM_BB = 20;
 /** From this stack the model jams more than anyone does. */
 export const VERY_DEEP_JAM_BB = 30;
-const SMALL_PLAY_BB = 0.1;
+const smallPlayBb = (stackBb: number) => (stackBb >= 40 ? 0.5 : stackBb >= VERY_DEEP_JAM_BB ? 0.2 : 0.1);
 
 export interface PreflopReport {
   node: PreflopNode;
@@ -452,8 +452,11 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     // Deep, as good as equal, and one of them risks the whole stack: the lesson is the smaller play, not the jam.
     let small = -1;
     for (let a = 0; a < nA; a++) {
-      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && sol.ev[top][h] - sol.ev[a][h] < SMALL_PLAY_BB * (res.stackBb >= VERY_DEEP_JAM_BB ? 2 : 1) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
+      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && evVsFold[a][h] > 0 && sol.ev[top][h] - sol.ev[a][h] < smallPlayBb(res.stackBb) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
     }
+    // Nobody shoves 40bb over an open and a call with aces: the squeeze is the play, whatever a model that never squeezes there says.
+    const raise = sol.actions.indexOf('raise');
+    if (small < 0 && node.kind === 'vsCall' && res.stackBb >= 40 && raise >= 0 && evVsFold[raise][h] > 0) small = raise;
     return small < 0 ? b : small;
   });
   const reach = heroReach(res, node);
@@ -624,7 +627,7 @@ export const noOvercallText = (hero: string): string =>
 export function rareText(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openerFreq' | 'reachFreq'>): string {
   const { node, labels } = r;
   const heroSide = r.reachFreq < RARE_NODE;
-  if (isCallKind(node.kind) && !heroSide) return `${labels[node.caller!]} gần như không ${node.kind === 'cold3bet' ? '3-bet' : node.kind === 'coldJam' ? '3-bet shove' : 'call'} open của ${labels[node.opener]}, hoặc sau đó hiếm khi có tình huống này, ở ${fmtBb(r.stackBb)}bb (${pct(r.openerFreq)} tay).`;
+  if (isCallKind(node.kind) && !heroSide) return `${labels[node.caller!]} gần như không ${node.kind === 'cold3bet' ? '3-bet' : node.kind === 'coldJam' ? '3-bet shove' : 'call'} open của ${labels[node.opener]} rồi gặp tình huống này ở ${fmtBb(r.stackBb)}bb (${pct(r.openerFreq)} tay). Thử một stack khác hoặc vị trí khác.`;
   const who = labels[heroSide ? node.hero : villainOf(node)];
   const what = node.kind === 'vsRaise' ? 'open raise' : node.kind === 'vsJam' ? 'open shove' : node.kind === 'vsLimp' ? 'limp' : heroSide
     ? REACH_WHAT[node.kind]!
@@ -645,12 +648,15 @@ export function pctRow(f: readonly number[]): number[] {
   return largestRemainder(raw, tot > 0 ? 100 : 0, (a, b) => raw[a] - raw[b] || a - b, { eps: 1e-9, remScale: 1e6 });
 }
 
+/** Beside a squeeze from 50bb: the raise the solution lacks (drill and Study). */
+export const SMALL_4BET_NOTE = 'Bàn thật ở đây bạn còn 4-bet nhỏ được; lời giải chỉ có call, all-in hoặc fold.';
+
 /** Facing an open: the solution (almost) never 3-bets small here, which real tables do with their best hands. */
 export const raisesLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary'>>): boolean => {
   const up = r.summary?.find((x) => x.action === 'raise');
   return (r.node?.kind === 'vsRaise' || r.node?.kind === 'vsCall') && !!up && up.pct < 1;
 };
-export const RAISES_LITTLE_TEXT = 'Lời giải ở đây gần như không 3-bet nhỏ: với các tay rất mạnh, call và 3-bet chỉ hơn kém nhau khoảng 0–0,3bb, tức là trong sai số của mô hình. Ngoài đời 3-bet AA, KK, AK trước open sớm vẫn là cách chơi chuẩn.';
+export const RAISES_LITTLE_TEXT = 'Lời giải ở đây gần như không 3-bet nhỏ: nó thích call với các tay rất mạnh, một phần vì đối thủ trong mô hình chưa quen gặp 3-bet ở đây. Ngoài đời 3-bet hoặc squeeze nhỏ với AA, KK, QQ, AK là cách chơi chuẩn, và màn luyện luôn chấm là ổn.';
 
 /** The note of a narrow facing node (PF_NARROW_RANGE): "Range của BTN rất hẹp (1.2% tay) — …". */
 export const narrowRangeText = (opener: string, openerFreq: number): string =>

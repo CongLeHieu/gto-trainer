@@ -1,0 +1,8 @@
+// EVs that go the wrong way: a dominated kicker worth more than the better one (same type), >= 0.15bb, first decisions.
+import { sub, nodeOf, preflopReport, LAB, H, HAND_CLASSES } from './cc-critic-lib.mts';
+const R = 'AKQJT98765432', L = LAB[8]; const count: Record<string, number[]> = {};
+for (const s of [20, 30, 40, 50, 60]) for (const [k, j] of [[0, 2], [0, 5], [2, 5], [4, 5], [0, 7], [2, 7], [5, 7], [5, 6]]) { const res = await sub(8, s, k); const r: any = preflopReport(res, nodeOf('vsRaise', k, j), res.equities); const c = r.actions.indexOf('call'); const ev = (l: string) => r.evVsFold[c][H(l)]; const out: string[] = [];
+  for (const t of ['s', 'o']) for (let a = 0; a < 11; a++) for (let b = a + 1; b < 12; b++) { const hi = R[a] + R[b] + t; let w = 0, wl = ''; for (let d = b + 1; d < 13; d++) { if (R[a] === 'A' && b > 8) continue; const lo = R[a] + R[d] + t; const x = ev(lo) - ev(hi); if (a <= 4 && x > w && ev(lo) > 0) { w = x; wl = lo; } } if (w >= 0.15) { out.push(`${wl}>${hi} +${w.toFixed(2)}`); (count[`${wl}>${hi}`] ??= []).push(+w.toFixed(2)); } }
+  const best = (l: string) => r.actions[r.best[H(l)]] + ev(l).toFixed(2);
+  console.log(`${s} ${L[k]}/${L[j]}: ${out.sort((x, y) => +y.split('+')[1] - +x.split('+')[1]).slice(0, 7).join(', ')}  || A9s ${best('A9s')} A8s ${best('A8s')} A7s ${best('A7s')} A5s ${best('A5s')} J5s ${best('J5s')} T6s ${best('T6s')} 94s ${best('94s')} 62s ${best('62s')} 63s ${best('63s')} J2o ${best('J2o')} J3o ${best('J3o')} J5o ${best('J5o')} ATo ${best('ATo')} A9o ${best('A9o')} 22 ${best('22')}`); }
+console.log(Object.entries(count).sort((a, b) => b[1].length - a[1].length).slice(0, 15).map(([k, v]) => `${k} x${v.length} max ${Math.max(...v)}`).join('\n'));

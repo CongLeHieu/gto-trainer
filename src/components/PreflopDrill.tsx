@@ -23,7 +23,7 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
-  ACTION_KEYS, actionLabels, BLUR_NOTE, PFD_BLUR_BB, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
+  ACTION_KEYS, actionLabels, BLUR_NOTE, SOFT_NOTE, PFD_BLUR_BB, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
 import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
@@ -125,8 +125,8 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         <h2>Drill preflop 15–60bb — mọi tình huống</h2>
         {!st.active && (
           <p className="muted small">
-            Mỗi ván một quyết định ở một nút bất kỳ của cây preflop: open, gặp open / shove, gặp open và call, squeeze, 3-bet, 4-bet, 5-bet shove — với mọi hành động solver có
-            ở đó (Fold / Call / Limp / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính nút đó. {LEFT_OUT_NOTE}
+            Mỗi ván một quyết định preflop bất kỳ: open, gặp open / shove, gặp open và call, squeeze, 3-bet, 4-bet, 5-bet shove — với mọi hành động solver có
+            ở đó (Fold / Call / Limp / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính tình huống đó.
           </p>
         )}
         <p className="small pf-settings">
@@ -140,7 +140,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {icmOff && <p className="warn small pf-notice">{icmOff} Các tay sẽ chấm theo chipEV.</p>}
         {!onGrid && !gameErrors.length && <p className="muted small">Thiết lập này không có dữ liệu tính sẵn: mỗi tình huống được giải khi chia (vài giây).</p>}
         <div className="row">
-          <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); start(draft, settings); }}>
+          <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); document.querySelector<HTMLDetailsElement>('.drill .dr-config')?.removeAttribute('open'); start(draft, settings); }}>
             {st.active && !focus ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : focus ? 'Chơi drill thường' : 'Bắt đầu drill'}
           </button>
           <LevelPicker state={lv} set={setLevelState} desc={(l) => PFD_LEVELS[l].text} />
@@ -215,6 +215,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
               các tay mà EV của solver chưa ổn định (một hành động solver chơi ≥ {MIXED_FREQ * 100}% lại mất ≥ {GRADE_LIMITS.inaccuracy}bb): ở đó nên xem
               tần suất trong Lời giải hơn là chấm theo EV. Hai lựa chọn chênh nhau dưới {PFD_BLUR_BB}bb đều được tính là ổn, vì mô hình không đủ
               chính xác để phân biệt. Từ {VERY_DEEP_JAM_BB}bb, drill bỏ vài tay mà mô hình thích all-in quá mức (đôi nhỏ, tay đồng chất không có A, K).
+              3-bet, squeeze nhỏ với AA, KK, QQ, AK luôn được chấm là ổn. Fold một tay sát mép ở BB hoặc trước một 3-bet mất tối đa mức {GRADE_LABELS.inaccuracy}.
             </p>
             <p className="muted small">
               Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, tối đa một người cold call cộng BB,
@@ -402,10 +403,12 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             {answered!.timeout ? (ans.chosen === ans.best ? <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}. {labels[ans.chosen]} đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
               : <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>)
               : ans.chosen === ans.best ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}.</>
+              : ans.lossBb < 0.005 ? <>{labels[ans.chosen]} và {labels[ans.best]} đều ổn với {hand}.</>
               : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}.</>}
           </p>
           {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
           {ans.callLow && <p className="small">{CALL_LOW_NOTE}</p>}
+          {ans.soft && <p className="small">{SOFT_NOTE}</p>}
           {ans.blur && <p className="small">{BLUR_NOTE}</p>}
           <table className="icm-table small pfd-actions">
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
@@ -416,9 +419,9 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             </tbody>
           </table>
           {r.equityVsOpener && Number.isFinite(r.equityVsOpener[deal.cls]) && villain && (
-            <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}.</p>
+            <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}{r.node.kind === 'vsCall' ? ', chưa tính người đã call' : r.node.kind === 'coldJam' ? `; ${s.labels[r.node.opener]} còn ở sau nên cần nhiều hơn` : ''}.</p>
           )}
-          <p className="small muted">Cả range ở nút này: {summaryText(r)}.</p>
+          <p className="small muted">Cả range ở đây: {summaryText(r)}.</p>
           {sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem lời giải</button></p>}
         </div>
       )}

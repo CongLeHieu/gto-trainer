@@ -54,5 +54,11 @@ export function realizeScenarios(): RealizeScenario[] {
   add('cold-btn-co-60', 60, CO, BTN, 'srp', [0.5, 0.6]);
   add('sb-bb-22', 22, SB, BB, 'srp', [0.8, 1]);
   for (const x of [11, 15]) add(`limp-${x}`, x, SB, BB, 'limpPot', [1, 1]);
+  // deep pots with the raiser out of position again, more hands outside the ranges: the hands that must fold there
+  add('cold-btn-utg-60', 60, UTG, BTN, 'srp', [0.6, 0.8]);
+  add('cold-co-utg-50', 50, UTG, CO, 'srp', [0.6, 0.8]);
+  add('cold-btn-co-50', 50, CO, BTN, 'srp', [0.7, 0.9]);
+  add('3bp-bb-btn-50', 50, BTN, BB, 'threeBetPot', [0.7, 0.8]);
+  add('3bp-bb-co-60', 60, CO, BB, 'threeBetPot', [0.7, 0.7]);
   return out;
 }

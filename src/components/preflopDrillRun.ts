@@ -275,7 +275,7 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
     const z = pfdSizes(res, node), n = settings.tableSize;
     return {
       r, hard, settings, labels: res.labels, stackBb, live: preflopSizes(game, 0).allIn, prompt: pfdPrompt(n, node, z, stackBb),
-      seats: seatStates(n, node, z), notes: pfdNotes(n, node, r.actions, game.sbLimp), price: priceText(pfdPrice(game, node, z), !!icm, r.actions.includes('call')), model: icm ? 'ICM' : 'chipEV',
+      seats: seatStates(n, node, z), notes: pfdNotes(n, node, r.actions, r.stackBb, game.sbLimp), price: priceText(pfdPrice(game, node, z), !!icm, r.actions.includes('call')), model: icm ? 'ICM' : 'chipEV',
       situation: icm ? icmSituationText(settings, stackBb) : null, icmOff, source: res.source, level,
     };
   };

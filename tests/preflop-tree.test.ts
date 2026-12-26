@@ -9,7 +9,7 @@ import {
   preflopSeatValues, preflopSizes, preflopWalkValue, resultProfile, solvePreflopOpener,
 } from '../src/lib/preflop';
 import { PreflopTree, THREE_WAY } from '../src/lib/preflopTree';
-import { knotWeights, type PotKind, pairEquity, pairShare, pairWeights, REALIZE_KNOTS } from '../src/lib/realization';
+import { knotWeights, type PotKind, pairEquity, pairShare, pairShare3, pairWeights, REALIZE_KNOTS } from '../src/lib/realization';
 import { BB_ANTE, idx, m, NO_ANTE, sum } from './helpers';
 
 const N = 169;
@@ -93,6 +93,19 @@ describe('three players', () => {
         v += p * ((1 - a) * ((1 - b0) * 2 + b0 * 3 * e2) + a * ((1 - b1) * 3 * e1 + b1 * 4 * (1 / 3 + THREE_WAY * (e1 + e2 - 1))));
       }
       expect(root.cfv[1][h]).toBeCloseTo(v, 9);
+    }
+  });
+});
+
+describe('pots of three after the flop', () => {
+  it('the shares between two players lie halfway between the heads-up value and the equity, and still add up to 1', () => {
+    const { w, invRowW } = matrixTables(m);
+    const at = (t: Float64Array, h: number, x: number) => t[h * N + x] / (w[h * N + x] * invRowW[h]);
+    const three = pairShare3(m, 4, false, 'ipRaised'), two = pairShare(m, 4, false, 'ipRaised'), eq = pairEquity(m), other = pairShare3(m, 4, true, 'ipRaised');
+    for (const [a, b] of [['98o', 'AKs'], ['76s', 'QQ'], ['AA', 'KTs']]) {
+      const h = idx(a), x = idx(b);
+      expect(at(three, h, x)).toBeCloseTo((at(two, h, x) + at(eq, h, x)) / 2, 9);
+      expect(at(three, h, x) + at(other, x, h)).toBeCloseTo(1, 6);
     }
   });
 });

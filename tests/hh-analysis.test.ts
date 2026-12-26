@@ -80,7 +80,17 @@ describe('poker-critic hh-2 regressions', () => {
   it('P-7: bounty events carry the chipEV note; D-2: every decision has a situation label', () => {
     expect((plan1(BBA.replace('$10+$1 USD', '$4.40+$5+$0.60 USD')) as PreflopPlan).notes).toContain(BOUNTY_NOTE);
     const { s } = spots(PKO);
-    expect(s.map(situationLabel)).toEqual(['Có người limp', 'Gặp 3-bet all-in 14.9bb của SB']);
+    expect(s.map(situationLabel)).toEqual(['Có người limp', 'Gặp 3-bet shove 14.9bb của SB']);
+  });
+});
+
+describe('the size of the hero\'s own 3-bet (cold-calls R-4)', () => {
+  const at = (to: number) => plan1(VS_RAISE.replace('Hero: calls 2400', `Hero: raises ${to - 2400} to ${to}`).replace('Seat 5: Hero (21600 in chips)', 'Seat 5: Hero (48000 in chips)').replace('Seat 3: p3 (25000 in chips)', 'Seat 3: p3 (48000 in chips)'));
+  it('is compared with the solution\'s: near it scored (with a note), far from it not', () => {
+    expect(at(7200)).toMatchObject({ situation: 'vsRaise', action: 'raise' });
+    const near = at(8400) as PreflopPlan;
+    expect(near.notes.some((x) => /^Bạn 3-bet 7bb → lời giải 3-bet/.test(x))).toBe(true);
+    for (const to of [4800, 18000]) expect((at(to) as { reason: string }).reason).toMatch(/^Bạn 3-bet lên .*bb: lời giải chỉ có cỡ/);
   });
 });
 

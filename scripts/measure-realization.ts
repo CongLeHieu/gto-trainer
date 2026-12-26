@@ -2,7 +2,7 @@
 // writes the EV (share of the pot) and all-in equity of every class, per scenario and flop, to bench/results/realize/<scenario>-<flop>.json.
 // scripts/fit-realization.ts turns them into src/lib/realization.json. Not part of the build: about 3 hours on 4 cores.
 //
-//   npx vite-node scripts/measure-realization.ts [-- --flops 48 --jobs 4 --only bb-btn-40]
+//   npx vite-node scripts/measure-realization.ts [-- --flops 48 --jobs 4 --only bb-btn-40,limp-20]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -72,9 +72,9 @@ async function main() {
   mkdirSync(OUT, { recursive: true });
   const all = realizeScenarios();
   writeFileSync(join(OUT, 'scenarios.json'), JSON.stringify(all));
-  const only = opt('only');
+  const only = opt('only')?.split(',');
   // flops first, scenarios second, the flops out of texture order: every scenario has a usable sample early on
-  const todo = Array.from({ length: FLOPS }, (_, i) => (i * 17) % FLOPS).flatMap((i) => all.filter((s) => !only || s.id === only).map((s) => ({ s, i }))).filter(({ s, i }) => !existsSync(fileOf(s.id, i)));
+  const todo = Array.from({ length: FLOPS }, (_, i) => (i * 17) % FLOPS).flatMap((i) => all.filter((s) => !only || only.includes(s.id)).map((s) => ({ s, i }))).filter(({ s, i }) => !existsSync(fileOf(s.id, i)));
   console.log(`${todo.length} solves`);
   const next = async (): Promise<void> => {
     const j = todo.shift();

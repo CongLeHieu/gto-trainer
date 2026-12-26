@@ -94,21 +94,21 @@ describe('drill: nodes with a caller', () => {
     // 1 ante + 2 + 2 + 0.5 + 1 in the pot, 1 to call
     expect([call.price.pot, call.price.toCall]).toEqual([6.5, 1]);
     const sq = story(at('vsSqueeze'));
-    expect(sq.s).toEqual(['fold', 'fold', 'bạn', 'call 2bb', 'fold', 'squeeze 10bb']);
+    expect(sq.s).toEqual(['fold', 'fold', 'bạn: open 2bb', 'call 2bb', 'fold', 'squeeze 10bb']);
     expect([sq.price.pot, sq.price.toCall]).toEqual([15.5, 8]);
     const mid = story(at('callVsSqueeze'));
-    expect(mid.s).toEqual(['fold', 'fold', 'fold', 'bạn', 'fold', 'squeeze 10bb']);
+    expect(mid.s).toEqual(['fold', 'fold', 'open 2bb, fold', 'bạn: call 2bb', 'fold', 'squeeze 10bb']);
     expect([mid.price.pot, mid.price.toCall]).toEqual([15.5, 8]);
     const cold = story(at('coldJam'));
     expect(cold.s).toEqual(['fold', 'fold', 'open 2bb', 'shove', 'fold', 'bạn']);
     expect([cold.price.pot, cold.price.toCall]).toEqual([1 + 2 + 39 + 0.5 + 1, 38]); // only 39 of the all-in are at stake: the BB posted the ante
     const last = story(at('squeezeVsCallJam'));
-    expect(last.s).toEqual(['fold', 'fold', 'fold', 'shove', 'fold', 'bạn']);
+    expect(last.s).toEqual(['fold', 'fold', 'open 2bb, fold', 'shove', 'fold', 'bạn: squeeze 10bb']);
     expect(last.price.toCall).toBe(29);
   });
   it('the notes say what the solution lacks', () => {
-    expect(pfdNotes(6, { kind: 'vsRaise', hero: BTN, opener: CO }, ['fold', 'call', 'raise', 'allin'])[0]).toMatch(/người sau còn squeeze/);
-    expect(pfdNotes(6, at('vsCall'), ['fold', 'call', 'allin'])[0]).toMatch(/squeeze nhỏ/);
+    expect(pfdNotes(6, { kind: 'vsRaise', hero: BTN, opener: CO }, ['fold', 'call', 'raise', 'allin'], 25)[0]).toMatch(/người sau còn squeeze/);
+    expect(pfdNotes(6, at('vsCall'), ['fold', 'call', 'allin'], 25)[0]).toMatch(/squeeze nhỏ/);
   });
   it('a decision is stored with its caller, read back, and refused without one', () => {
     const u = usableReport(res, at('vsCall'), eqs)!;

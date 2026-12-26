@@ -1,7 +1,7 @@
 // Realism review, round 2: the drills offer and grade what a player really has (qa/reports/realism-1).
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
-import { defaultDrillConfig, type DrillScore, generateSpot, gradeOf, pushFoldNote, pushFoldPrice, realShove, softFold } from '../src/lib/drill';
+import { defaultDrillConfig, type DrillScore, GRADE_LIMITS, generateSpot, gradeOf, pushFoldNote, pushFoldPrice, realShove, softFold } from '../src/lib/drill';
 import { fieldDraw } from '../src/lib/drillField';
 import { LEVEL_POLICY } from '../src/lib/drillLevel';
 import { dealable, defaultPfdConfig, modelDoubt, pfLosses, pfdPrice, pfdUnits, realOptions, scorePreflop } from '../src/lib/drillPreflop';
@@ -10,6 +10,7 @@ import { priceText } from '../src/lib/pots';
 import type { PfAction, PreflopGame } from '../src/lib/preflop';
 import type { PreflopReport } from '../src/lib/preflopStudy';
 import { defaultSettings } from '../src/lib/tournament';
+import { idx } from './helpers';
 
 const id = (h: string) => HAND_BY_LABEL.get(h)!.index;
 const game: PreflopGame = { n: 8, stackBb: 40, ante: { type: 'bb', amount: 1 }, openBb: 2 };
@@ -191,7 +192,24 @@ describe('small 3-bets the model never makes', () => {
     expect(modelDoubt({ ...r, reach: null, freq: [] }, 0).ok).toEqual(['raise']);
     expect(pfLosses(r, 0).loss[2]).toBe(0);
     const often = report({ summary: r.summary.map((x) => ({ ...x, pct: 25 })) });
-    expect(pfLosses(often, 0).loss[2]).toBeCloseTo(0.23, 9);
+    expect(pfLosses(often, idx('JJ')).loss[2]).toBeCloseTo(0.23, 9);
+  });
+  const PREMIUMS = ['AA', 'KK', 'QQ', 'AKs', 'AKo'];
+  it('a small 3-bet or squeeze with AA–QQ, AK is never a mistake, however low the model values it (cold-calls P-1)', () => {
+    for (const kind of ['vsRaise', 'vsCall'] as const) {
+      const r = report({ node: { kind, hero: 8, opener: 0, ...(kind === 'vsCall' ? { caller: 3 } : {}) }, evVsFold: [0, 13, 10.9, 9].map((v) => new Array<number>(169).fill(v)) });
+      for (const l of PREMIUMS) expect(pfLosses(r, idx(l)).loss[2], l).toBe(0);
+      expect(pfLosses(r, idx('TT')).loss[2]).toBeCloseTo(2.1, 9);
+    }
+  });
+  it('facing a 3-bet: 4-bet, call and (up to 40bb) all-in are equal for AA, KK, AK when they beat folding; folding a marginal hand is no big mistake (P-2, P-6)', () => {
+    const r = report({ node: { kind: 'vs3bet', hero: 6, opener: 6, responder: 8 }, stackBb: 40, evVsFold: [0, 3, 1.5, 1.2].map((v) => new Array<number>(169).fill(v)) });
+    for (const l of ['AA', 'KK', 'AKs', 'AKo']) expect(pfLosses(r, idx(l)).loss, l).toEqual([3, 0, 0, 0]);
+    const deep = pfLosses({ ...r, stackBb: 60 }, idx('KK'));
+    expect([deep.loss[2], deep.loss[3]]).toEqual([0, 1.8]);
+    const kjo = pfLosses(r, idx('KJo'));
+    expect(kjo.loss[0]).toBeLessThan(GRADE_LIMITS.inaccuracy);
+    expect(kjo.soft).toEqual([0]);
   });
   it('an all-in over an open at 40bb that beats the 3-bet by 0.2bb does not make the 3-bet a mistake', () => {
     const r = report({ stackBb: 40, evVsFold: [0, 8.5, 9.1, 9.32].map((v) => new Array<number>(169).fill(v)), best: new Array<number>(169).fill(3), summary: undefined });

@@ -17,10 +17,10 @@
 // what earlier seats do: each opener is solved on its own. Called pots are worth what our postflop solver measured
 // (realization.ts); all-ins are exact between two players. CFR+ and card removal: preflopTree.ts.
 import { HAND_CLASSES } from './hands';
-import { clamp, isNum } from './num';
+import { isNum } from './num';
 import { ChipGame, positionLabels, posts, stealStacks, TieEquityMatrix } from './chips';
 import { Decision, PreflopTree, TreeState } from './preflopTree';
-import { pairEquity, pairShare, pairTies, pairWeights, RealizationId } from './realization';
+import { pairEquity, pairShare, pairShare3, pairTies, pairWeights, RealizationId } from './realization';
 import type { AnteType } from './tournament';
 
 export interface PreflopGame {
@@ -297,8 +297,9 @@ const PURIFY_PASSES = 3;
 
 const nodeKey = (key: string, j?: number, i?: number) => (j === undefined ? key : i === undefined ? `${key}:${j}` : `${key}:${j}:${i}`);
 
-/** SPR from which a called pot carries no risk of busting (ICM): below it the stacks go in with weight 1 − spr / COMMIT_SPR. */
-const COMMIT_SPR = 3;
+/** How often the stacks go in after a called pot (ICM): surely at spr 0, 1 − spr / COMMIT_SPR while shallow, a few percent when deep (0.2 / (1 + spr)). */
+const COMMIT_SPR = 2.5;
+const stacksIn = (spr: number) => Math.max(1 - spr / COMMIT_SPR, 0.2 / (1 + spr));
 
 /** Opener k's sub-game as a tree, and what is needed to read its result. */
 function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSubgameOptions = {}) {
@@ -340,7 +341,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     const ps = s.live.map((e) => e.node.seat), pot = inv.reduce((a, b) => a + b, antes);
     const behind = Math.min(...ps.map((p) => live[p] - inv[p])), spr = behind / pot;
     let win = ps.map((w) => pay.util(taken(inv, w)));
-    const phi = clamp(1 - spr / COMMIT_SPR, 0, 1) / (ps.length - 1);
+    const phi = stacksIn(spr) / (ps.length - 1);
     if (!linear && phi > 0) {
       const ai = allInPay(inv, ps).win, potAI = pot + ps.length * behind;
       win = win.map((u, w) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * ai[w][p] + (behind / potAI) * ai.reduce((a, v) => a + v[p], 0))));
@@ -349,7 +350,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       const ip = inPosition(n, opp, hero);
       // Two callers of a third player's raise: valued as if the one in position had raised.
       const kind = raiser === null ? 'limped' : (hero === raiser && !ip) || (opp === raiser && ip) ? 'oopRaised' : 'ipRaised';
-      return pairShare(m, spr, ip, kind, g.realization);
+      return (ps.length > 2 ? pairShare3 : pairShare)(m, spr, ip, kind, g.realization);
     });
   };
   /** The answer to an all-in: fold (`by` takes the pot) or call. */

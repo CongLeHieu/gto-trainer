@@ -20,6 +20,9 @@ const argv = process.argv.slice(2);
 const opt = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
 const dirs = (opt('dir') ?? 'bench/results/realize').split(',');
 const m = withTies(loadEquityMatrix(equityMatrix as Parameters<typeof loadEquityMatrix>[0]), tieMatrix as Parameters<typeof withTies>[1]);
+/** --half: fitted on every other flop and measured on the rest, to compare models. */
+const half = argv.includes('--half');
+const tune = { own: +(opt('own') ?? 1), next: +(opt('next') ?? 1), step: +(opt('step') ?? 2), slope: opt('slope') };
 const N = 169, K = REALIZE_KNOTS.length, B = REALIZE_BASIS.length;
 
 // --- What a class is like, for the ridge: a class with little data follows these.
@@ -30,6 +33,8 @@ const features = HAND_CLASSES.map((c) => {
   return [1, p, s, near, near * s, hi, lo, hi * hi, lo * lo, hi * lo, p * hi, p * hi * hi, s * hi, ace, ace * lo, ace * s];
 });
 const F = features[0].length;
+/** Classes one step apart in one card. */
+const NEXT = HAND_CLASSES.flatMap((c, h) => HAND_CLASSES.flatMap((d, g) => (h < g && c.type === d.type && Math.abs(c.hi - d.hi) + Math.abs(c.lo - d.lo) === (c.type === 'pair' ? 2 : 1) ? [[h, g] as const] : [])));
 
 // --- Unknowns: per knot, the basis weights, then for IP and OOP the feature weights and the classes' own part.
 const perKnot = B + 2 * (F + N), P = K * perKnot;
@@ -53,7 +58,7 @@ const addU = (role: number, h: number, w: number, kw: [number, number][]) => {
   }
 };
 
-interface Obs { s: RealizeScenario; role: number; h: number; ev: number; raw: number; eq: number; inRange: boolean; w: number }
+interface Obs { test: boolean; s: RealizeScenario; role: number; h: number; ev: number; raw: number; eq: number; inRange: boolean; w: number }
 const obs: Obs[] = [];
 const seen = new Map<string, number>();
 for (const dir of dirs) {
@@ -65,13 +70,23 @@ for (const dir of dirs) {
     const rs = files.map((f) => JSON.parse(readFileSync(`${dir}/${f}`, 'utf8')) as { hands: { n: number[]; ev: number[]; eq: number[] }[] });
     for (const player of [0, 1]) {
       const role = player === 1 ? 0 : 1, opp = s.ranges[1 - player];
+      // How much more than its equity a hand's EV moves from flop to flop: the luck of the sample is taken out at this rate.
+      let sxy = 0, sxx = 0;
       for (let h = 0; h < N; h++) {
+        const xs = rs.map((r) => r.hands[player]).filter((x) => x.n[h]), n = xs.reduce((q, x) => q + x.n[h], 0);
+        if (xs.length < 2) continue;
+        const e = xs.reduce((q, x) => q + x.n[h] * x.eq[h], 0) / n, v = xs.reduce((q, x) => q + x.n[h] * x.ev[h], 0) / n;
+        for (const x of xs) { sxy += x.n[h] * (x.eq[h] - e) * (x.ev[h] - v); sxx += x.n[h] * (x.eq[h] - e) ** 2; }
+      }
+      const slope = tune.slope ? +tune.slope : sxx > 0 ? sxy / sxx : 1;
+      if (argv.includes('--slopes')) console.log(s.id, player ? 'IP' : 'OOP', 'slope', slope.toFixed(2));
+      for (const test of half ? [false, true] : [false]) for (let h = 0; h < N; h++) {
         let n = 0, ev = 0, eq = 0;
-        for (const r of rs) { const x = r.hands[player]; n += x.n[h]; ev += x.n[h] * x.ev[h]; eq += x.n[h] * x.eq[h]; }
+        rs.forEach((r, i) => { if (half && (i % 2 === 1) !== test) return; const x = r.hands[player]; n += x.n[h]; ev += x.n[h] * x.ev[h]; eq += x.n[h] * x.eq[h]; });
         if (!n) continue;
         const eq0 = vsRange(m, h, opp)[1];
         const inRange = s.ranges[player][h] > 0.02;
-        obs.push({ s, role, h, raw: ev / n, ev: ev / n - (eq / n - eq0), eq: eq0, inRange, w: (inRange ? 1 : 0.5) * rs.length * Math.sqrt(HAND_CLASSES[h].combos.length) / 100 });
+        obs.push({ test, s, role, h, raw: ev / n, ev: ev / n - slope * (eq / n - eq0), eq: eq0, inRange, w: (inRange ? 1 : 0.5) * rs.length * Math.sqrt(HAND_CLASSES[h].combos.length) / 100 });
       }
     }
   }
@@ -92,7 +107,7 @@ const design = (s: RealizeScenario, role: number, h: number) => {
   // SPR 0 is an all-in: the part of the interpolation that belongs to it is the equity itself.
   return 0.5;
 };
-for (const o of obs) { const base = design(o.s, o.role, o.h) + zeroPart(o); add(o.ev - base, o.w); }
+for (const o of obs) if (!o.test) { const base = design(o.s, o.role, o.h) + zeroPart(o); add(o.ev - base, o.w); }
 function zeroPart(o: { s: RealizeScenario; eq: number }) { return (1 - knotWeights(o.s.stack / o.s.pot).reduce((q, [, z]) => q + z, 0)) * (o.eq - 0.5); }
 
 // --- Ridge: a class's own part is small; every weight changes slowly from knot to knot.
@@ -100,9 +115,14 @@ const ridge = (i: number, v: number) => { A[i * P + i] += v; };
 for (let k = 0; k < K; k++) {
   for (let b = 0; b < B; b++) ridge(kIdx(k, b), 0.01);
   y[kIdx(k, 0)] += 0.01; // without data: the equity
-  for (const role of [0, 1]) for (let i = 0; i < F + N; i++) ridge(uIdx(k, role) + i, i < F ? 0.02 : 0.5);
+  for (const role of [0, 1]) for (let i = 0; i < F + N; i++) ridge(uIdx(k, role) + i, i < F ? 0.02 : tune.own);
+  // a kicker one lower or higher changes little
+  if (tune.next) for (const role of [0, 1]) for (const [h, g] of NEXT) {
+    const a = uIdx(k, role) + F + h, b = uIdx(k, role) + F + g;
+    A[a * P + a] += tune.next; A[b * P + b] += tune.next; A[a * P + b] -= tune.next; A[b * P + a] -= tune.next;
+  }
   if (k + 1 < K) for (let i = 0; i < perKnot; i++) {
-    const a = k * perKnot + i, b = a + perKnot, v = i < B ? 0.05 : i < B + F || (i >= B + F + N && i < B + 2 * F + N) ? 0.05 : 1;
+    const a = k * perKnot + i, b = a + perKnot, v = i < B ? 0.05 : i < B + F || (i >= B + F + N && i < B + 2 * F + N) ? 0.05 : tune.step;
     A[a * P + a] += v; A[b * P + b] += v; A[a * P + b] -= v; A[b * P + a] -= v;
   }
 }
@@ -121,8 +141,18 @@ for (let i = P - 1; i >= 0; i--) { let s = q[i]; for (let k = i + 1; k < P; k++)
 
 // --- Report
 const groups = new Map<string, { e2: number; b2: number; mean: number; w: number }>();
+if (half) {
+  const sum = [0, 1].map(() => [0, 0, 0]), bins = new Map<string, number[]>();
+  for (const o of obs) if (o.test) {
+    const p = design(o.s, o.role, o.h) + zeroPart(o) + row.reduce((s, x, i) => s + x * q[i], 0), g = sum[+o.inRange];
+    const bk = `${o.inRange ? 'in ' : 'out'} ${o.role ? 'OOP' : 'IP '} eq ${(Math.floor(o.eq * 10) / 10).toFixed(1)}`, bg = bins.get(bk) ?? [0, 0, 0]; bg[0] += o.w * (p - o.ev); bg[1] += o.w * o.ev; bg[2] += o.w; bins.set(bk, bg);
+    g[0] += o.w * (p - o.ev) ** 2; g[1] += o.w * (p - o.ev); g[2] += o.w;
+  }
+  console.log(kind, 'HOLDOUT rms in range', Math.sqrt(sum[1][0] / sum[1][2]).toFixed(4), 'outside', Math.sqrt(sum[0][0] / sum[0][2]).toFixed(4), 'bias', (sum[1][1] / sum[1][2]).toFixed(4), (sum[0][1] / sum[0][2]).toFixed(4));
+  for (const [k, [b, v, w]] of [...bins].sort()) if (w > 3) console.log(kind, k, 'measured', (v / w).toFixed(3), 'error', (b / w).toFixed(3), 'weight', w.toFixed(0));
+}
 for (const o of obs) {
-  if (!o.inRange) continue;
+  if (!o.inRange || o.test) continue;
   const p = design(o.s, o.role, o.h) + zeroPart(o) + row.reduce((s, x, i) => s + x * q[i], 0);
   const key = `${o.s.id} ${o.role === 0 ? 'IP' : 'OOP'}`, g = groups.get(key) ?? { e2: 0, b2: 0, mean: 0, w: 0 }, w = o.s.ranges[o.role === 0 ? 1 : 0][o.h] * HAND_CLASSES[o.h].combos.length;
   g.e2 += w * (p - o.ev) ** 2; g.b2 += w * (o.eq - o.ev) ** 2; g.mean += w * (p - o.ev); g.w += w;
