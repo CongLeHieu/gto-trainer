@@ -1,6 +1,6 @@
 // The spots of the bot game (T-11a, docs/BOTS.md): who opens, at what stack, and the pots that have a set of solved flops.
 // Both the flop builder (scripts/build-flops.ts) and the game use this list, so they cannot disagree.
-import type { CalledPot, PreflopGame } from '../preflop';
+import { CalledPot, calledPotChips, PreflopGame } from '../preflop';
 import type { PreflopSpot } from '../postflop/preflopSpot';
 import { classesToCombos, PostflopConfig, StreetSizes } from '../postflop/postflop';
 
@@ -21,8 +21,8 @@ export interface PlaySpot {
 export const PLAY_SPOTS: readonly PlaySpot[] = [
   { id: 'btn40', opener: 6, stackBb: 40, pots: ['srp', 'threeBetPot'], label: 'BTN – BB, 40bb' },
   { id: 'co30', opener: 5, stackBb: 30, pots: ['srp', 'threeBetPot'], label: 'CO – BB, 30bb' },
-  { id: 'sb25', opener: 7, stackBb: 25, pots: ['srp', 'limpPot', 'isoPot'], label: 'SB – BB, 25bb' },
-  { id: 'btn20', opener: 6, stackBb: 20, pots: ['srp'], label: 'BTN – BB, 20bb' },
+  { id: 'sb25', opener: 7, stackBb: 25, pots: ['srp', 'threeBetPot', 'limpPot', 'isoPot'], label: 'SB – BB, 25bb' },
+  { id: 'btn20', opener: 6, stackBb: 20, pots: ['srp', 'threeBetPot'], label: 'BTN – BB, 20bb' },
 ];
 
 /**
@@ -32,7 +32,7 @@ export const PLAY_SPOTS: readonly PlaySpot[] = [
 export const HU_SPOTS: readonly PlaySpot[] = [
   { id: 'hu40', players: 2, opener: 0, stackBb: 40, pots: ['srp', 'threeBetPot', 'limpPot', 'isoPot'], label: 'SB – BB tay đôi, 40bb', covers: [38, 35] },
   { id: 'hu30', players: 2, opener: 0, stackBb: 30, pots: ['srp', 'threeBetPot', 'limpPot', 'isoPot'], label: 'SB – BB tay đôi, 30bb', covers: [34.5, 31.5, 28, 26] },
-  { id: 'hu22', players: 2, opener: 0, stackBb: 22, pots: ['srp', 'limpPot', 'isoPot'], label: 'SB – BB tay đôi, 22bb', covers: [25.5, 24, 20] },
+  { id: 'hu22', players: 2, opener: 0, stackBb: 22, pots: ['srp', 'threeBetPot', 'limpPot', 'isoPot'], label: 'SB – BB tay đôi, 22bb', covers: [25.5, 24, 20] },
   // at 15bb the SB has no small raise left and the BB none over a limp: 17bb keeps their ranges real
   { id: 'hu17', players: 2, opener: 0, stackBb: 17, pots: ['srp', 'limpPot', 'isoPot'], label: 'SB – BB tay đôi, 17bb', covers: [19, 15, 12.5] },
 ];
@@ -61,6 +61,17 @@ export const bbSeat = (s: Pick<PlaySpot, 'players'>): number => (s.players ?? 9)
 export const playGame = (s: Pick<PlaySpot, 'stackBb' | 'players' | 'pots'>): PreflopGame => ({
   n: s.players ?? 9, stackBb: s.stackBb, ante: { type: 'bb', amount: 1 }, openBb: 2.2, ...(s.pots.length ? (s.pots.includes('limpPot') ? { sbLimp: true } : {}) : { allowRaise: false }),
 });
+
+/** A flop file is played with a pot up to this many times bigger or smaller than its own, every bet in the same share of the pot. */
+const POT_SCALE_MAX = 1.3;
+/** The hand can go on to the flop in this called pot: the spot has solved flops for it, near enough in size (short stacks 3-bet smaller). */
+export function hasFlops(s: PlaySpot, pot: CalledPot): boolean {
+  const solved = FLOP_SPOTS.find((x) => x.id === s.id);
+  if (!solved || !s.pots.includes(pot)) return false;
+  const potOf = (x: PlaySpot) => calledPotChips(playGame(x), s.opener, bbSeat(s), pot)?.pot;
+  const f = (potOf(s) ?? 0) / (potOf(solved) ?? 0);
+  return f >= 1 / POT_SCALE_MAX && f <= POT_SCALE_MAX;
+}
 
 /** Solved flops per called pot (fewer after a limp: those files are the largest). */
 export const FLOPS_PER_POT = 30;

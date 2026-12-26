@@ -989,10 +989,10 @@ async function tab(page, name) {
       /^UTG vs BTN 3-bet 6bb — 60bb — chipEV/.test(await pfTitle()) && /4-bet 15bb/.test(lg3) && (await page.locator('.pf-grid .pf-cell').count()) === 169
       && /^UTG đến đây với [\d.]+% số tay \(open raise\)\. Trong các tay đó: Defend/.test((await page.locator('.pf-summary').textContent()).trim()) && (await pfSource()) === 'Dữ liệu tính sẵn',
       `${await pfTitle()} | ${lg3}`);
-    // QA B-44a U-1 / U-2 / P-3: unreached classes are hatched without bars, with a legend entry; BTN is not the BB → no-flat notice.
-    rec('preflop B-44a: unreached cells .pf-away (no bars), legend "Không đến được", no-flat notice for a BTN 3-bettor',
+    // QA B-44a U-1 / U-2: unreached classes are hatched without bars, with a legend entry.
+    rec('preflop B-44a: unreached cells .pf-away (no bars), legend "Không đến được"',
       (await page.locator('.pf-grid .pf-cell.pf-away').count()) > 0 && (await page.locator('.pf-grid .pf-cell.pf-away .pf-bars > span').count()) === 0
-      && /Không đến được/.test(lg3) && (await page.locator('.pf-noflat-later').count()) === 1, `${await page.locator('.pf-grid .pf-cell.pf-away').count()} away`);
+      && /Không đến được/.test(lg3), `${await page.locator('.pf-grid .pf-cell.pf-away').count()} away`);
     await page.getByRole('radio', { name: 'Gặp 4-bet', exact: true }).check();
     await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
     await page.getByLabel('Người 4-bet').selectOption({ label: 'UTG' });

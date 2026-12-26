@@ -235,6 +235,21 @@ function decode(file: unknown, suits: SuitMap, bot: BotId): SolvedFlop {
   };
 }
 
+/** A solved flop in the chips of another pot: every bet keeps its share of the pot (heads-up, a shorter stack 3-bets smaller). */
+export function fitPot(s: SolvedFlop, pot: number): SolvedFlop {
+  if (Math.abs(s.pot - pot) < 1e-6) return s;
+  const f = pot / s.pot, all = (l: SolvedFlop['loss']): SolvedFlop['loss'] => new Map([...l].map(([id, x]) => [id, x.map((y) => y * f)]));
+  return {
+    ...s, pot, stack: s.stack * f, loss: all(s.loss), exploit: all(s.exploit),
+    sol: {
+      ...s.sol, ev: s.sol.ev.map((x) => x * f) as typeof s.sol.ev,
+      nodes: s.sol.nodes.map((n) => (n && {
+        ...n, x: n.x.map((x) => x * f) as [number, number], ...(n.type === 'decision' ? { actions: n.actions.map((a) => ({ ...a, to: a.to * f })) } : {}),
+      } as PostflopNode)),
+    },
+  };
+}
+
 /** The flop tree at another stack behind: its all-ins, and the answers to them, are for the real one. Smaller bets never reach it. */
 export function fitStack(sol: PostflopSolution, from: number, to: number): PostflopSolution {
   if (Math.abs(from - to) < 1e-6) return sol;

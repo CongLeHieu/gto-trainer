@@ -52,7 +52,8 @@ table; the poker-critic checks that the two agree.
 ## T-11a as built
 - **Spots** (`src/lib/play/spots.ts`): BTN–BB 40bb, CO–BB 30bb, SB–BB 25bb, BTN–BB 20bb at a 9-handed table, BB ante 1bb, open 2.2bb.
   The player takes either seat; in the BB, only deals the bot opens are kept. No stack of 60bb: its small 4-bet pots are the thin
-  lines to stay off.
+  lines to stay off. A raise that leads to a pot without solved flops (`hasFlops`: small 4-bets at 40bb, small 3-bets in a spot without a
+  3-bet pot or smaller than the solved one) is left out of the options and named beside the buttons.
 - **Flop solved ahead** (`flopSet.ts`, `npm run build:flops`): 30 flops per called pot, 20 after a limp (`public/flops/<id>/`), a
   systematic sample of the 1,755 flop classes by texture, each equally likely, suits renamed at random in play. Bet sizes and all-ins: see the last section. Solved to 0.3 % pot. A file holds the flop street's strategies and the EV each action loses.
   Rebuild when the preflop grid, the spots, the flop tree or the solver change (`tests/play-flops.test.ts` compares the ranges).
@@ -114,7 +115,7 @@ table; the poker-critic checks that the two agree.
 ## T-11d as built
 - **Format** (`src/lib/play/miniTourney.ts`): a knockout of 2, 4 or 8 players, so 1 to 3 heads-up matches. Each match starts at 40bb each and the
   first level; the blinds rise every 10 or 4 hands, the button moves every hand, no chips means out. The opponents are different bots with a
-  weakness, drawn at random and named (not the light 3-bet caller: under 28bb a 3-bet is all-in, so it would hardly show); the final is against the GTO bot.
+  weakness, drawn at random and named (not the light 3-bet caller: at these stacks most 3-bets are all-in, so it would hardly show); the final is against the GTO bot.
 - **Why heads-up.** A full table needs flops for every pair of seats and stacks, and the preflop model has equal stacks and one caller.
   Heads-up only the smaller stack counts, so real, unequal stacks fit the model exactly (`stackBb`), and chipEV equals ICM whatever the prizes:
   the grade needs no correction. The full-table run with ICM stays T-7 (push/fold).
@@ -174,4 +175,4 @@ response never earns less than the GTO strategy against the same bot; hands can 
 - Bets are in steps of 0.1bb (whole chips at every blind level of the mini-tournament).
 - **All-in and called:** both hands are turned up and the board comes flop, turn, river (`runout`, `PlayDeps.pause`).
 - A dealer button; the kicker that decides is named; the last 20 of 30 flops of a pot do not come again in Đấu bot (`PlayDeps.seen`).
-- **Not yet:** own sizes before the flop, small 3-bets under 28bb (both need the next preflop model, B-47).
+- **Not yet:** own sizes before the flop; small 4-bets at 40bb (no solved flops for a 4-bet pot).

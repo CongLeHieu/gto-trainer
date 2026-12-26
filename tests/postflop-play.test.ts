@@ -209,7 +209,9 @@ describe('ranges from the preflop solution', () => {
   });
 
   it('no such pot: a call before the raise, a 3-bet that is all-in at this stack, a seat before the opener', async () => {
-    expect(calledPotChips(game(9, 60), 5, BTN, 'srp')).toBeNull();
+    expect(calledPotChips({ ...game(9, 60), flats: 'bb' }, 5, BTN, 'srp')).toBeNull();
+    expect(calledPotChips(game(9, 60), 5, BTN, 'srp')!.pot).toBeCloseTo(2.2 * 2 + 1.5 + 1, 9); // a cold call
+    expect(calledPotChips(game(9, 60), BTN, 5, 'srp')).toBeNull();
     expect(calledPotChips(game(9, 60), BTN, 5, 'threeBetPot')).toBeNull();
     const g = game(9, 15);
     expect(calledPotChips(g, BTN, BB, 'threeBetPot')).toBeNull();

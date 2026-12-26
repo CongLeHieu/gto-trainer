@@ -63,6 +63,9 @@ function reraiseLine(s: HeroPreflopSpot, jam: boolean): { kind: ReraiseKind; cal
   const h = s.heroIndex, callers = s.callers;
   if (callers.length > 1) return 'Có từ hai người call trở lên: chưa có mô hình';
   const c = callers[0];
+  // The model's opener and caller still have chips behind: a short stack all-in for the open makes a side pot it does not know.
+  const committed = (i: number) => i !== h && s.opener!.toBb >= ALLIN_SHARE * s.stacksBb[i];
+  if (committed(s.opener!.index) || (c && committed(c.index))) return 'Đã có người all-in trước cú 3-bet: chưa có mô hình';
   if (c && c.raises === 2) return 'Đã có người call 3-bet trước bạn: chưa có mô hình';
   if (s.opener!.index === h) return c ? { kind: jam ? 'vsSqueezeJam' : 'vsSqueeze', caller: c.index } : { kind: jam ? 'vs3betJam' : 'vs3bet' };
   if (c?.index === h) return s.openerFolded ? { kind: jam ? 'callVsSqueezeJam' : 'callVsSqueeze', caller: h } : 'Bạn call open rồi gặp squeeze, người open chưa fold: chưa có mô hình';
@@ -129,6 +132,7 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   const allIn = s.action === 'raise' && (s.allIn || (s.toBb ?? 0) >= ALLIN_SHARE * s.effStackBb);
   const o = !reraise && s.opener && { ...s.opener, allIn: s.opener.allIn || s.opener.toBb >= ALLIN_SHARE * Math.min(s.stacksBb[s.opener.index], s.stackBb) };
   if (caller !== undefined && (o as { allIn: boolean }).allIn) return no('Đã có người call cú open all-in trước bạn: chưa có mô hình');
+  if (caller !== undefined && s.opener!.toBb >= ALLIN_SHARE * s.stacksBb[caller]) return no('Người call open đã all-in: chưa có mô hình');
   const situation: HhSituation = vsLimp ? 'vsLimp' : caller !== undefined ? 'vsCall' : !o ? 'rfi' : o.allIn ? 'vsJam' : 'vsRaise';
   const sbFirst = situation === 'rfi' && h === n - 2;
   if (!o && !reraise && s.action === 'call' && !sbFirst) return no('Limp: mô hình chỉ cho SB limp, các vị trí khác open raise / shove / fold');

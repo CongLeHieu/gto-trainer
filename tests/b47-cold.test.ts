@@ -165,6 +165,19 @@ describe('hand histories with a caller', () => {
     const h = parseHand(short), s = heroPreflopSpots(h)[0];
     expect(planSpot(h, s)).toMatchObject({ situation: 'coldJam', action: 'fold', node: { kind: 'coldJam', opener: 1, caller: 3, responder: 5, hero: 5 } });
   });
+  it('an opener or caller already all-in for the open is not graded as one with chips behind', () => {
+    const at = (seat: number, chips: number, lines: string) => {
+      const t = HH.replace(new RegExp(`Seat ${seat}: (\\w+) \\(48000 in chips\\)`), `Seat ${seat}: $1 (${chips} in chips)`).replace(/48000 in chips/g, '30000 in chips').replace('Dealt to Hero [7s 7c]', 'Dealt to p9 [Ah Qh]')
+        .replace(/p1: folds\np3: folds[\s\S]*?\*\*\* SUMMARY \*\*\*/, `${lines}\n*** SUMMARY ***`);
+      const h = parseHand(t);
+      return planSpot(h, heroPreflopSpots(h)[0]) as { model: string | null; reason?: string };
+    };
+    const jam = 'Hero: raises 27600 to 30000 and is all-in\np7: folds\np9: folds';
+    const openJam = at(1, 2400, `p1: raises 1200 to 2400 and is all-in\np3: folds\n${jam}`);
+    expect(openJam).toEqual({ model: null, reason: 'Đã có người all-in trước cú 3-bet: chưa có mô hình' });
+    const shortCall = at(3, 2400, `${open}\np3: calls 2400 and is all-in\nHero: folds\np7: folds\np9: folds`);
+    expect(shortCall).toEqual({ model: null, reason: 'Người call open đã all-in: chưa có mô hình' });
+  });
   it('two callers are left out, with the reason', () => {
     expect(plan('p9', `${open}\n${call}\nHero: calls 2400\np7: folds\np9: folds`).p.reason).toMatch(/hai người call/);
   });

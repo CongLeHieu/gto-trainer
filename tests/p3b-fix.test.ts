@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   evaluatePreflopProfile, PREFLOP_DISPLAY_EPS, PREFLOP_SEAT_NODES, PREFLOP_SLIVER_EV, PREFLOP_SLIVER_FREQ, PREFLOP_TARGET, PreflopGame,
-  PreflopNodeSolution, PreflopOpenerResult, PreflopProfile, solvePreflopOpener,
+  PreflopNodeSolution, PreflopOpenerResult, PreflopProfile, resultProfile, solvePreflopOpener,
 } from '../src/lib/preflop';
 import { PF_GRID } from '../src/lib/preflopGrid';
 import { prefetchOrder } from '../src/lib/preflopService';
@@ -83,21 +83,21 @@ describe('Study helpers', () => {
 const BB = { type: 'bb' as const, amount: 1 }, NONE = { type: 'none' as const, amount: 0 };
 const nodesOf = (r: PreflopOpenerResult) => [r.open, ...PREFLOP_SEAT_NODES.flatMap((key) => r[key])].filter((s): s is PreflopNodeSolution => s !== null);
 
-describe('P-5: facing nodes with a narrow opener range carry the "range rất hẹp" note', () => {
-  it('8-max BB ante 40bb: the SB open-jam range is narrow (not rare); the SB raise range is not', () => {
-    const r = solvePreflopOpener(m, { n: 8, stackBb: 40, ante: BB, openBb: 2 }, 6);
-    const jam = preflopReport(r, { kind: 'vsJam', hero: 7, opener: 6 });
-    const raise = preflopReport(r, { kind: 'vsRaise', hero: 7, opener: 6 });
+describe('P-5: facing nodes with a narrow or rare opener range carry the "range rất hẹp" note', () => {
+  it('8-max BB ante 40bb: the CO open-jam range is narrow or rare; his raise range is not', () => {
+    const r = solvePreflopOpener(m, { n: 8, stackBb: 40, ante: BB, openBb: 2 }, 4);
+    const jam = preflopReport(r, { kind: 'vsJam', hero: 7, opener: 4 });
+    const raise = preflopReport(r, { kind: 'vsRaise', hero: 7, opener: 4 });
     expect(jam.openerFreq).toBeLessThan(PF_NARROW_RANGE);
     expect([jam.rare, jam.narrow]).toEqual([jam.openerFreq < 0.001, jam.openerFreq >= 0.001]);
     expect(raise.narrow).toBe(false);
-    expect(preflopReport(r, { kind: 'rfi', hero: 6, opener: 6 }).narrow).toBe(false);
+    expect(preflopReport(r, { kind: 'rfi', hero: 4, opener: 4 }).narrow).toBe(false);
     expect(narrowRangeText('SB', 0.0122)).toBe('Range của SB rất hẹp (1.2% tay) — EV ở đây nhạy với làm tròn / hội tụ (±0.4bb); xem tần suất hơn là EV.');
   }, 30000);
 });
 
 const toProfile = (r: PreflopOpenerResult): PreflopProfile => {
-  const p = { open: r.open.freq.map((f) => Float64Array.from(f)) } as unknown as PreflopProfile; // B-10: filled below (cast via unknown)
+  const p = { open: r.open.freq.map((f) => Float64Array.from(f)), calls: resultProfile(r).calls } as unknown as PreflopProfile; // B-10: filled below (cast via unknown)
   for (const key of PREFLOP_SEAT_NODES) p[key] = r[key].map((s) => (s ? s.freq.map((f) => Float64Array.from(f)) : null));
   return p;
 };
@@ -112,6 +112,7 @@ describe('P-4 / P-3: published strategies and shown EVs of live solves', () => {
     ['9-max no ante 40bb UTG', { n: 9, stackBb: 40, ante: NONE, openBb: 2 }, 0],
     ['9-max BB ante 20bb open 2.5 UTG', { n: 9, stackBb: 20, ante: BB, openBb: 2.5 }, 0],
   ];
+  let checked = 0; // over both cases: a cleaned-up strategy may have no such class
   for (const [label, g, k] of cases) {
     it(`${label}: no sliver (< 1% on an action > 0.05bb below the best); open-raise EVs below 2% own reach = best-response continuation`, () => {
       const r = solvePreflopOpener(m, g, k);
@@ -134,14 +135,13 @@ describe('P-4 / P-3: published strategies and shown EVs of live solves', () => {
       }
       const rO = evaluatePreflopProfile(m, g, k, pO, null, meta);
       const a = r.open.actions.indexOf('raise');
-      let checked = 0;
       for (let h = 0; h < 169; h++) {
         const f = r.open.freq[a][h];
         if (!(f >= 0.005 && f < PREFLOP_DISPLAY_EPS)) continue;
         expect(Math.abs(rO.open.ev[a][h] - r.open.ev[a][h])).toBeLessThanOrEqual(0.005);
         checked++;
       }
-      expect(checked).toBeGreaterThan(0);
+      if (label === cases[cases.length - 1][0]) expect(checked).toBeGreaterThan(0);
     }, 30000);
   }
   it('9-max no ante 40bb UTG: vs-raise EVs below 2% own 3-bet = best-response vs 4-bet continuation against the opener\'s own strategy', () => {

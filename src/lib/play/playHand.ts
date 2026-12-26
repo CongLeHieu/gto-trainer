@@ -11,19 +11,19 @@ import { evaluate } from '../evaluator';
 import { classOf } from '../hands';
 import { fmtBb } from '../format';
 import { CalledPot, inPosition, PreflopGame, preflopSizes } from '../preflop';
-import { isOpenerHero, PreflopNode, PreflopNodeKind, preflopReport } from '../preflopStudy';
+import { isOpenerHero, PreflopNode, PreflopNodeKind, preflopReport, PreflopReport } from '../preflopStudy';
 import type { PreflopSolution } from '../preflopService';
 import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopNode, PostflopSolution, Street, STREETS } from '../postflop/postflop';
 import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import { PlayerSkew, skewLead, skewStrategy } from '../postflop/skew';
 import { Bot, BOTS, botSpot, GTO_BOT, isFlawed, preflopPlay, Solution } from './bots';
-import { decodeFlop, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
+import { decodeFlop, fitPot, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
 import { ALLIN_FROM, closestSize, facingMore, ownSize, round1, shareAt } from './sizes';
-import { bbSeat, flopsOf, LIVE_LIMITS, liveConfig, OwnSize, playGame, PlaySpot } from './spots';
+import { bbSeat, flopsOf, hasFlops, LIVE_LIMITS, liveConfig, OwnSize, playGame, PlaySpot } from './spots';
 
 /** The called pot an action leads to ("node action"), where the hand must be in the range its postflop solution was made for. */
 const POT_OF: Partial<Record<string, CalledPot>> = {
-  'rfi raise': 'srp', 'rfi call': 'limpPot', 'vsRaise call': 'srp', 'vsRaise raise': 'threeBetPot', 'vs3bet call': 'threeBetPot',
+  'rfi raise': 'srp', 'rfi call': 'limpPot', 'vsRaise call': 'srp', 'vsRaise raise': 'threeBetPot', 'vs3bet call': 'threeBetPot', 'vs3bet raise': 'fourBetPot',
   'vsLimp call': 'limpPot', 'vsLimp raise': 'isoPot', 'vsIso call': 'isoPot',
 };
 
@@ -225,6 +225,20 @@ const postflopLabel = (kind: ActionKind, to: number): string => {
   return kind === 'fold' ? 'Fold' : kind === 'check' ? 'Check' : kind === 'call' ? `Call ${x}bb` : kind === 'bet' ? `Bet ${x}bb` : kind === 'raise' ? `Raise ${x}bb` : `All-in ${x}bb`;
 };
 
+/**
+ * The report without its raise when that raise leads to a pot without solved flops (`hasFlops`): the page says beside the buttons that a
+ * real table has it. A hand that mostly raises plays its best other action instead.
+ */
+function playable(r: PreflopReport, spot: PlaySpot): PreflopReport {
+  const i = r.actions.indexOf('raise'), pot = POT_OF[`${r.node.kind} raise`];
+  if (i < 0 || !pot || hasFlops(spot, pot)) return r;
+  const drop = <T>(x: readonly T[]): T[] => x.filter((_, a) => a !== i);
+  const evVsFold = drop(r.evVsFold), left = drop(r.freq);
+  const best = r.best.map((b, h) => (b === i ? evVsFold.reduce((top, e, a) => (e[h] > evVsFold[top][h] ? a : top), 0) : b > i ? b - 1 : b));
+  const freq = left.map((f, a) => f.map((x, h) => (r.freq[i][h] < 0.5 ? x / left.reduce((s, y) => s + y[h], 0) : a === best[h] ? 1 : 0)));
+  return { ...r, actions: drop(r.actions), sizes: drop(r.sizes), summary: drop(r.summary), evVsFold, freq, best };
+}
+
 type Losses = (node: number, opponent: Float64Array) => Promise<Float64Array | null>;
 type Phase = {
   sol: PostflopSolution;
@@ -332,13 +346,13 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const preflopStep = async (kind: PreflopNodeKind): Promise<ActionKind> => {
     const node: PreflopNode = isOpenerHero(kind) ? { kind, hero: k, opener: k, responder: bbs } : { kind, hero: bbs, opener: k };
     const who = whoIs(node.hero), cls = classOf(...v[who].cards);
-    const r = preflopReport(res, node);
+    const full = preflopReport(res, node), r = playable(full, spot);
     const labels = actionLabels(r), chips = (x: number) => fmtBb(allDeals ? Math.round(10 * x) / 10 : x); // heads-up stacks are any number of bb
     const cap = Math.min(start.hero, start.bot);
     const to = r.actions.map((a, i) => (a === 'fold' ? v.bet[who] : a === 'call' ? Math.min(v.bet[other(who)], start[who]) : a === 'allin' ? start[who] : r.sizes[i]));
     const options = r.actions.map((a, i): PlayOption => ({ label: a === 'call' && to[i] - v.bet[who] > 0 && kind !== 'rfi' ? `Call ${chips(Math.min(to[i], cap) - v.bet[who])}bb` : a === 'allin' && allDeals ? `All-in ${chips(to[i])}bb` : labels[i], kind: a === 'call' && kind === 'vsLimp' ? 'check' : a, adds: to[i] - v.bet[who] }));
     const freq = r.freq.map((f) => f[cls]);
-    const versus = opponent.pre ? preflopReport(real, node) : r;
+    const versus = opponent.pre ? playable(preflopReport(real, node), spot) : r;
     // the hand must still be in the range the postflop solution was made for
     const stays = (i: number) => {
       const a = r.actions[i];
@@ -359,7 +373,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const seen = { who, street: 'preflop' as const, options, chosen, pot: v.pot, freq: reached ? freq : null, loss };
     // `stays` knows the ranges of this opponent: another type with a flaw here also calls with hands that this one never does
     const oddsFor = (b: Bot) => {
-      const own = preflopPlay(res, kind, b, cls);
+      const all = preflopPlay(res, kind, b, cls)?.filter((_, i) => r.actions.includes(full.actions[i]));
+      const own = all?.some((f) => f > 0) ? all : null; // null too for a hand that only makes the raise left out
       return botOdds(own ?? freq, own && b !== opponent ? (i) => r.actions[i] === 'call' || stays(i) : stays)[chosen];
     };
     if (who === 'bot') record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
@@ -406,7 +421,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   collect();
 
   const { file, suits } = await drawFlop(deps, spot, called, [...cards[0], ...cards[1]], rand);
-  const solved = decodeFlop(file, suits, opponent.id);
+  const solved = fitPot(decodeFlop(file, suits, opponent.id), pre.pot);
   for (const c of solved.flop) deck.splice(deck.indexOf(c), 1);
   show({ street: 'flop', board: solved.flop.slice().sort((a, b) => b - a) });
   // a heads-up match has any stack, the flop file the nearest solved one: the ranges and the all-ins are those of this hand

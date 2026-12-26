@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  actionLabels, dealable, defaultPfdConfig, PFD_KINDS, pfdMissingKinds, pfdNotes, pfdPrompt, pfdSizes, pfdUnits, seatStates, usableReport,
+  actionLabels, dealable, defaultPfdConfig, pfdMissingKinds, pfdNotes, pfdPrompt, pfdSizes, pfdUnits, seatStates, usableReport,
 } from '../src/lib/drillPreflop';
 import { pfdDecision, pfdReplay, readPfdDecision, sameSolution } from '../src/lib/drillPreflopHistory';
 import { PFD_LEVELS, scorePfd } from '../src/lib/drillPreflopLevel';
@@ -16,7 +16,7 @@ import { preflopIcmGame, preflopIcmPayoff } from '../src/lib/preflopIcm';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { canonicalPreflop } from '../src/lib/preflopGrid';
 import { preflopService } from '../src/lib/preflopService';
-import { limpNode, nodeTitle, preflopGameFromSettings, preflopReport, sbText, summaryText } from '../src/lib/preflopStudy';
+import { limpNode, nodeTitle, PF_NODE_GROUPS, preflopGameFromSettings, preflopReport, sbText, summaryText } from '../src/lib/preflopStudy';
 import { importName, preflopImportActions } from '../src/lib/rangeImport';
 import { defaultSettings, TournamentSettings } from '../src/lib/tournament';
 import { HAND_CLASSES } from '../src/lib/hands';
@@ -221,7 +221,7 @@ describe('B-46 drill', () => {
     expect(sql).toContain('drop constraint if exists preflop_decisions_node_check;');
     expect(sql).toContain('drop constraint if exists preflop_decisions_node_v2_check;');
     const list = /preflop_decisions_node_v3_check', 'check \(node in \(([^)]*)\)\)'/.exec(sql)![1];
-    expect(list.match(/\w+/g)!.sort()).toEqual([...PFD_KINDS].sort());
+    expect(list.match(/\w+/g)!.sort()).toEqual(PF_NODE_GROUPS.flatMap(([, list]) => list.map(([k]) => k)).sort());
   });
 });
 

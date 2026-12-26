@@ -164,6 +164,7 @@ export function buildGridFile(m: TieEquityMatrix, spec: GridFileSpec, gridId: st
     const t0 = performance.now();
     for (let target = PREFLOP_BUILD_TARGET; ; target /= 2) {
       const res = solvePreflopOpener(m, game, k, { target, maxIterations: PREFLOP_BUILD_CAP });
+      if (!res.converged && res.iterations < PREFLOP_BUILD_CAP && target > PREFLOP_BUILD_MIN_TARGET) continue; // lifted above the target by the last clean-up
       if (!res.converged) throw new Error(`${spec.name} k=${k}: hit the cap (${res.iterations} iterations, exploitability ${res.exploitability})`);
       const data = encodeOpener(game, res);
       const entry: PreflopGridOpener = { k, ...(limp ? { limp: true as const } : {}), iterations: res.iterations, exploitability: r6(res.exploitability), decodedExploitability: 0, checksum: fnv1a64(data), data };

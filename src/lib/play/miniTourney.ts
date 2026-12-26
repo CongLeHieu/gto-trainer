@@ -65,7 +65,7 @@ const mix = (...x: number[]): number => x.reduce((h, v) => Math.imul(h ^ v, 0x9e
 
 /**
  * Opponents of the rounds: different bots with a weakness, in random order, then the GTO bot in the final. The light 3-bet caller stays
- * out: under 28bb the only 3-bet is all-in, so its weakness would hardly ever show (QA T-11d P-2).
+ * out: at these stacks most 3-bets are all-in, so its weakness would hardly ever show (QA T-11d P-2).
  */
 export function drawOpponents(rounds: number, rand: () => number): BotId[] {
   return [...shuffle(BOTS.filter((b) => isFlawed(b) && !b.opensOnly), rand).slice(0, rounds - 1), GTO_BOT].map((b) => b.id);

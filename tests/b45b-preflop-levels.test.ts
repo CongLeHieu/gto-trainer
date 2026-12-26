@@ -82,7 +82,7 @@ describe('levels', () => {
   it('Cấp 1 deals the BB its premium 3-bets, split between raise and all-in at the same EV (QA P-1)', async () => {
     const { r } = await at({ kind: 'vsRaise', hero: 7, opener: 0 });
     const { aggressive } = clearSides(r);
-    for (const h of ['AA', 'AKs']) expect(aggressive).toContain(HAND_BY_LABEL.get(h)!.index);
+    for (const h of ['AA', 'KK']) expect(aggressive).toContain(HAND_BY_LABEL.get(h)!.index);
   });
 
   it('a level draws the kinds by weight, and every seat faces opens (realism review P-4, B-47)', () => {
