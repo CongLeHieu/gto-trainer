@@ -98,7 +98,7 @@ describe('ICM payoffs', () => {
     expect(allDiff(r, solvePreflopOpener(m, g, k, fixed))).toBeLessThan(1e-8);
   }, 60_000);
 
-  it('on the bubble the BB calls an open jam tighter and the opener jams more than in chipEV', () => {
+  it('on the bubble the BB calls an open jam tighter; the opener steals more, with small raises instead of jams', () => {
     const pay = preflopIcmPayoff(icm);
     const k = 3; // BTN of 6-max
     const v = preflopFoldValue(m, g6, k, later, pay);
@@ -107,9 +107,11 @@ describe('ICM payoffs', () => {
     expect(r.converged).toBe(true);
     const bb = 5;
     expect(pctOf(r.vsJam[bb]!, 1)).toBeLessThan(pctOf(c.vsJam[bb]!, 1) - 2);
-    // Equal stacks on the bubble: both risk the same bust, but only the shover has fold equity, so the caller's required
-    // equity rises far more — the BB calls tighter and the BTN jams far more (as push/fold ICM).
-    expect(pctOf(r.open, 2)).toBeGreaterThan(pctOf(c.open, 2) + 5);
+    // Equal stacks on the bubble: both risk the same bust, but only the opener has fold equity. He opens wider and keeps the pot
+    // small: a raise can still be given up, a jam cannot (until B-49 the model had him jam instead).
+    expect(pctOf(r.open, 0)).toBeLessThan(pctOf(c.open, 0) - 3);
+    expect(pctOf(r.open, 1)).toBeGreaterThan(pctOf(c.open, 1) + 5);
+    expect(pctOf(r.open, 2)).toBeLessThan(pctOf(c.open, 2));
     // Fold values in bb-equivalents stay near the stack (a bb is worth chipValue of the pool).
     for (const x of v) expect(Math.abs(x - 20)).toBeLessThan(2);
   });

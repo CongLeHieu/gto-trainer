@@ -132,7 +132,7 @@ describe('pieces', () => {
     const bets = (pot: CalledPot, oopRaised: boolean) => { const c = flopConfig({ ...spot, oopRaised }, pot, parseCards('7h6s5c')); return [c.oopRaised, ...c.streets!.flop!.betSizes]; };
     expect(bets('srp', false)).toEqual([true, [DONK_BET], [0.33, 0.75]]);
     expect(bets('srp', true)).toEqual([true, [0.33, 0.75], [DONK_BET]]);
-    expect(bets('limpPot', true)).toEqual([true, [0.5], [0.5]]);
+    expect(bets('limpPot', true)).toEqual([true, [0.33, 0.75], [0.33, 0.75]]);
     // a short stack can also jam, and the last raise can always be answered with an all-in
     const short = flopConfig({ ...spot, stack: 15, oopRaised: true }, 'threeBetPot', parseCards('7h6s5c')).streets!.flop!;
     expect([short.betSizes[0].length, short.raiseSizes[0].length, short.lastAllin]).toEqual([2, 2, true]);

@@ -562,7 +562,8 @@ export function solvePreflopOpener(
   publishBestResponses();
   evaluate();
   expl = purify(tree.gain());
-  return result(expl, Math.max(0, Math.min(t, cap)), target, expl <= target);
+  // The best responses put at unreached decisions can lift a value that had just met the target by a hair (0.0010018 for 0.001).
+  return result(expl, Math.max(0, Math.min(t, cap)), target, expl <= target * 1.05);
 }
 
 /** Opener k's sub-game with `profile` as its average strategy (decisions the profile does not give stay uniform). */

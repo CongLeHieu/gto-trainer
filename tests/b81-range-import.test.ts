@@ -43,11 +43,11 @@ describe('B-81 preflopImportWeights', () => {
 });
 
 describe('B-81 preflopImportActions', () => {
-  it('8-max 15bb BTN vs CO: no 3-bet (does not fit the stack), no Call for a non-BB hero', () => {
-    expect(labelsOf(game(8, 15), 'vsRaise', 5, 4)).toEqual(['Defend (All-in)']);
+  it('8-max 15bb BTN vs CO: no 3-bet (does not fit the stack)', () => {
+    expect(labelsOf(game(8, 15), 'vsRaise', 5, 4)).toEqual(['Defend (Call + All-in)', 'Call', 'All-in']);
   });
   it('40bb has 3-bet', () => {
-    expect(labelsOf(game(8, 40), 'vsRaise', 5, 4)).toEqual(['Defend (3-bet + All-in)', '3-bet', 'All-in']);
+    expect(labelsOf(game(8, 40), 'vsRaise', 5, 4)).toEqual(['Defend (Call + 3-bet + All-in)', 'Call', '3-bet', 'All-in']);
   });
   it('the BB has Call', () => {
     const o = preflopImportActions(game(8, 40), { kind: 'vsRaise', hero: 7, opener: 5 });

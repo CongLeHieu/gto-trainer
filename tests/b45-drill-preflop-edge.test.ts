@@ -13,19 +13,19 @@ import { HAND_CLASSES } from '../src/lib/hands';
 import { PREFLOP_REACH_EPS } from '../src/lib/preflop';
 import { decodeOpener, evaluateDecoded } from '../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
-import { isLimpKind, isOpenerHero, preflopEquities, PreflopNodeKind, responderOf } from '../src/lib/preflopStudy';
+import { isCallKind, isLimpKind, isOpenerHero, preflopEquities, PreflopNodeKind, responderOf } from '../src/lib/preflopStudy';
 import { m } from './helpers';
 
 const KINDS = PFD_KINDS.map(([k]) => k);
 const TABLES = [2, 3, 4, 5, 6, 7, 8, 9];
-const Z: PfdSizes = { open: 2, threeBet: 6, fourBet: 15, openerAllIn: 40, responderAllIn: 39.5, iso: 3 };
+const Z: PfdSizes = { open: 2, squeeze: 8, threeBet: 6, fourBet: 15, openerAllIn: 40, responderAllIn: 39.5, iso: 3 };
 
 describe('B-45 edge: nodes at every table size', () => {
-  it('counts: RFI n − 1 nodes, facing kinds n(n − 1)/2 (opener < responder), SB-limp kinds 1, all distinct', () => {
+  it('counts: RFI n − 1 nodes, facing kinds n(n − 1)/2 (opener < responder), SB-limp kinds 1, kinds after a cold call n(n − 1)(n − 2)/6, all distinct', () => {
     for (const n of TABLES) {
       for (const kind of KINDS) {
         const xs = nodesOfKind(n, kind);
-        expect(xs).toHaveLength(kind === 'rfi' ? n - 1 : isLimpKind(kind) ? 1 : (n * (n - 1)) / 2);
+        expect(xs).toHaveLength(kind === 'rfi' ? n - 1 : isLimpKind(kind) ? 1 : isCallKind(kind) ? (n * (n - 1) * (n - 2)) / 6 : (n * (n - 1)) / 2);
         for (const x of xs) {
           expect(x.kind).toBe(kind);
           expect(x.opener).toBeGreaterThanOrEqual(0);
@@ -34,7 +34,7 @@ describe('B-45 edge: nodes at every table size', () => {
             const j = responderOf(x);
             expect(j).toBeGreaterThan(x.opener);
             expect(j).toBeLessThan(n);
-            expect(x.hero).toBe(isOpenerHero(kind) ? x.opener : j);
+            expect(x.hero).toBe(isOpenerHero(kind) ? x.opener : isCallKind(kind) && x.hero === x.caller ? x.caller : j);
           }
         }
         for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) expect(sameNode(xs[i], xs[j])).toBe(false);
@@ -44,7 +44,7 @@ describe('B-45 edge: nodes at every table size', () => {
 
   it('heads-up: RFI is the SB only; every facing node is SB (0) vs BB (1)', () => {
     expect(nodesOfKind(2, 'rfi')).toEqual([{ kind: 'rfi', hero: 0, opener: 0 }]);
-    for (const kind of KINDS.slice(1)) {
+    for (const kind of KINDS.slice(1).filter((k) => !isCallKind(k))) {
       const [x] = nodesOfKind(2, kind);
       expect(x.opener).toBe(0);
       expect(responderOf(x)).toBe(1);
@@ -56,7 +56,7 @@ describe('B-45 edge: nodes at every table size', () => {
     for (const n of [2, 6, 9]) {
       for (let i = 0; i < 40; i++) {
         const kinds = KINDS.filter(() => rand() < 0.5);
-        if (!kinds.length) continue;
+        if (!kinds.length || (n === 2 && kinds.some(isCallKind))) continue; // heads-up nobody is left to call
         const first = drawNode(n, { kinds }, rand);
         const c = candidateNodes(n, { kinds }, first, rand);
         const expected = kinds.flatMap((k) => nodesOfKind(n, k)).filter((x) => x.opener === first.opener);
@@ -87,11 +87,11 @@ describe('B-45 edge: seat states and prompts for every node (HU..9-max)', () => 
           expect(s.filter((x) => x.cls === 'hero')).toHaveLength(1);
           expect(s[node.hero].cls).toBe('hero');
           for (let p = 0; p < node.opener; p++) expect(s[p].text).toBe('fold');
-          const villain = kind === 'rfi' ? -1 : isOpenerHero(kind) ? responderOf(node) : node.opener;
-          if (villain >= 0) expect(['raise', 'shove']).toContain(s[villain].cls);
+          const villains = [node.opener, node.caller, responderOf(node)].filter((p) => p !== undefined && p !== node.hero);
+          if (kind !== 'rfi') expect(villains.some((p) => ['raise', 'shove'].includes(s[p!].cls)), kind).toBe(true);
           // Only facing the open (hero = responder) may seats behind the hero still be waiting; after a 3-bet nobody waits.
           const waiting = s.map((x, p) => (x.cls === 'wait' ? p : -1)).filter((p) => p >= 0);
-          if (kind === 'rfi' || kind === 'vsRaise' || kind === 'vsJam') expect(waiting.every((p) => p > node.hero)).toBe(true);
+          if (kind === 'rfi' || kind === 'vsRaise' || kind === 'vsJam' || kind === 'vsCall' || kind === 'coldJam') expect(waiting.every((p) => p > node.hero)).toBe(true);
           else expect(waiting).toEqual([]);
           for (const x of s) expect(x.text).not.toMatch(/NaN|undefined/);
         }
@@ -115,15 +115,13 @@ describe('B-45 edge: seat states and prompts for every node (HU..9-max)', () => 
   });
 
   // QA B-45 P-5: the no-limp note also in HU (the button never limps there either), worded from the node's actions.
-  it('notes: the no-limp note only at the SB / HU button RFI; the no-flat note only for a non-BB 3-bettor', () => {
+  it('notes: the no-limp note only at the SB / HU button RFI', () => {
     for (const n of TABLES) {
       for (const kind of KINDS) {
         for (const node of nodesOfKind(n, kind)) {
           const notes = pfdNotes(n, node, ['fold', 'call', 'raise', 'allin']);
           const sb = notes.some((x) => /không limp/.test(x));
           expect(sb).toBe((kind === 'rfi' && node.hero === n - 2) || (n > 2 && (kind === 'vsRaise' || kind === 'vsJam') && node.opener === n - 2));
-          const noFlat = notes.some((x) => /flat call open/.test(x));
-          expect(noFlat).toBe(kind !== 'rfi' && kind !== 'vsRaise' && kind !== 'vsJam' && responderOf(node) !== n - 1);
         }
       }
     }

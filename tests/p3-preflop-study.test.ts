@@ -73,9 +73,9 @@ describe('preflop study: node report', () => {
         const evs = r.evVsFold.map((e) => e[h]);
         // the top EV, or one within a tie of it that the solver plays at least as often (realism-2 D-5)
         const top = evs.indexOf(Math.max(...evs));
-        // (from 20bb the BB's big pairs are not told to jam within 0.2bb of a small raise, critic P-4)
-        expect(evs[top] - evs[r.best[h]]).toBeLessThan(node.kind === 'vsRaise' && r.actions[top] === 'allin' ? 0.2 : BEST_TIE_BB);
-        if (r.best[h] !== top && evs[top] - evs[r.best[h]] < BEST_TIE_BB) expect(r.freq[r.best[h]][h]).toBeGreaterThanOrEqual(r.freq[top][h]);
+        // (from 20bb a smaller play within 0.1bb goes before an all-in, critic P-4)
+        expect(evs[top] - evs[r.best[h]]).toBeLessThan(r.actions[top] === 'allin' ? 0.1 : BEST_TIE_BB);
+        if (r.best[h] !== top && r.actions[top] !== 'allin' && evs[top] - evs[r.best[h]] < BEST_TIE_BB) expect(r.freq[r.best[h]][h]).toBeGreaterThanOrEqual(r.freq[top][h]);
       }
       expect(sum(r.summary.map((s) => s.combos))).toBeCloseTo(1326, 6);
       expect(sum(r.summary.map((s) => s.pct))).toBeCloseTo(100, 6);

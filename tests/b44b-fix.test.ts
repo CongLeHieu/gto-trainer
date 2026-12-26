@@ -41,21 +41,6 @@ describe('P-1: ICM single-raised pots carry stack risk', () => {
   }, 60_000);
 });
 
-describe('F-3: unreachable terminals are not evaluated under non-linear payoffs', () => {
-  // Code review: the called single-raised pot of a responder who may not flat (flats 'bb': everyone but the BB) was still
-  // evaluated (2 utilities per responder, each a new ICM stack multiset), though his call is never played.
-  it('no utility of a called SRP won by the opener against a non-BB responder', () => {
-    const calls: number[][] = [];
-    const pay = { linear: false, util: (st: readonly number[]) => { calls.push([...st]); return Float64Array.from(st); } };
-    const g: PreflopGame = { n: 6, stackBb: 20, ante: { type: 'none', amount: 0 }, openBb: 2 };
-    solvePreflopOpener(m, g, 0, { payoff: pay, maxIterations: 1 });
-    // UTG opens 2 into 1.5 dead, responder j calls, UTG wins the 5.5 pot: UTG 23.5, j 18 (no other terminal gives this).
-    const srpWon = (st: number[]) => [1, 2, 3, 4].some((j) => Math.abs(st[0] - 23.5) < 1e-9 && Math.abs(st[j] - 18) < 1e-9);
-    expect(calls.length).toBeGreaterThan(0);
-    expect(calls.filter(srpWon)).toEqual([]);
-  });
-});
-
 describe('P-2 / R-3: fold-value chains', () => {
   it('the full ICM chain is used for the last two openers before the SB, and is monotone', () => {
     expect([0, 1, 2, 3, 4, 5, 6, 7].map((k) => preflopIcmFullChain(9, k))).toEqual([false, false, false, false, false, true, true, true]);
