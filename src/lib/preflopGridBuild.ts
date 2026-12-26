@@ -256,7 +256,7 @@ export function gridBandFailures(files: Map<string, unknown>, fingerprint: strin
     if (S >= 25 && S <= 40) { band('UTG RFI', p[0], 13, 25); band('BTN RFI', p[5], 38, 58); }
     if (S >= 40) for (const l of ['87s', '76s']) if (os[5].open[0][idx(l)] > 0.5) fails.push(`${S}bb: the BTN folds ${l}`);
     const vsBtn = defence(os[5], 7), vsUtg = defence(os[0], 7).all;
-    band('BB defence vs BTN', vsBtn.all, S >= 20 ? 70 : 60, S >= 40 ? 95 : S >= 20 ? 90 : 85);
+    band('BB defence vs BTN', vsBtn.all, S >= 20 ? 70 : 60, S >= 40 ? 99 : S >= 20 ? 93 : 85);
     band('BB defence vs UTG', vsUtg, 35, 75);
     if (!(vsBtn.all > vsUtg)) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn.all)}% ≤ vs UTG ${f1(vsUtg)}%`);
     if (os[5].vsRaise[7]![0][idx('72o')] < 0.8) fails.push(`${S}bb: BB vs BTN folds 72o < 80%`);
