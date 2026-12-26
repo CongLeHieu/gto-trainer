@@ -143,7 +143,7 @@ describe('round 2, played by hand (qa/reports/realism-2)', () => {
     const units = pfdUnits(8, defaultPfdConfig(), (stackBb) => ({ ...game, stackBb }));
     const deepest = (kind: string) => Math.max(...units.filter((u) => u.node.kind === kind).map((u) => u.stackBb));
     expect(deepest('vsJam')).toBeLessThanOrEqual(25);
-    expect(deepest('vs3betJam')).toBe(40);
+    expect(deepest('vs3betJam')).toBe(30);
     const jam = near({ kind: 'vs3bet', hero: 5, opener: 5, responder: 7 }, 50, { fold: 0, call: 0.6, raise: 0.2, allin: 1 });
     expect(dealable(jam, id('KJs'))).toBe(false);
     expect(dealable(jam, id('AKs'))).toBe(true);

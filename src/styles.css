@@ -228,6 +228,8 @@ select { max-width: 100%; background: var(--bg); color: var(--text); border: 1px
 /* The preflop situations by group, in Study and in the drill's settings (PF_NODE_GROUPS). */
 .pf-node-group { display: grid; grid-template-columns: 8.5em 1fr; align-items: baseline; }
 .pf-node-group > .row { margin: 0; }
+details.pf-node-group { display: block; margin-top: 6px; }
+details.pf-node-group > summary { padding: 4px 0; }
 @media (max-width: 600px) { .pf-node-group { grid-template-columns: 1fr; margin-top: 6px; } }
 .dr-config summary { cursor: pointer; margin: 4px 0; }
 .dr-config[open] .dr-config-note { display: none; }

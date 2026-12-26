@@ -312,14 +312,26 @@ function Controls({ n, node, choice, onGrid, limp, note, missing }: {
       </div>
       <div className="pf-nodes" role="radiogroup" aria-label="Tình huống">
         {/* The limp nodes only where the SB may limp (or one is still chosen after the settings changed). */}
-        {PF_NODE_GROUPS.filter(([, list]) => list.some(([k]) => k === node.kind) || (isLimpKind(list[0][0]) ? limp : isCallKind(list[0][0]) ? n > 2 : true)).map(([name, list]) => (
-          <div key={name} className="pf-node-group" role="group" aria-label={name}>
-            <span className="muted small">{name}</span>
+        {PF_NODE_GROUPS.filter(([, list]) => list.some(([k]) => k === node.kind) || (isLimpKind(list[0][0]) ? limp : isCallKind(list[0][0]) ? n > 2 : true)).map(([name, list]) => {
+          const row = (
             <div className="row">
               {list.map(([k, l]) => <label key={k}><input type="radio" name="pfs-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>)}
             </div>
-          </div>
-        ))}
+          );
+          // The rarer lines are folded away, so on a phone the table stays near the choices.
+          const folded = isLimpKind(list[0][0]) || isCallKind(list[0][0]), chosen = list.some(([k]) => k === choice.kind);
+          return folded ? (
+            <details key={`${name}${chosen}`} className="pf-node-group" open={chosen}>
+              <summary className="small">{name} ({list.length} tình huống)</summary>
+              {row}
+            </details>
+          ) : (
+            <div key={name} className="pf-node-group" role="group" aria-label={name}>
+              <span className="muted small">{name}</span>
+              {row}
+            </div>
+          );
+        })}
       </div>
       {/* Right under the node choice that caused it, with a way out (QA B-44a U-3). */}
       {missing && (

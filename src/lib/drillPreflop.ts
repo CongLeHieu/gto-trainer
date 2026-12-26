@@ -148,7 +148,7 @@ export const realOptions = (n: number, node: PreflopNode): boolean => node.kind 
  * Deepest stack (bb) at which an all-in of each kind is dealt. Deeper, the model jams hands nobody jams for 40–50bb, and the
  * drill would teach to call them off light (realism review 2, D-4: KQo "best: call" for 46bb more).
  */
-export const JAM_DEALT_MAX: Partial<Record<PreflopNodeKind, number>> = { vsJam: 25, vs3betJam: 40, vs4betJam: 40, vsLimpJam: 25, vsLimpRaise: 25, vsSqueezeJam: 40, callVsSqueezeJam: 40, squeezeVsJam: 40, squeezeVsCallJam: 40, coldJam: 30 };
+export const JAM_DEALT_MAX: Partial<Record<PreflopNodeKind, number>> = { vsJam: 25, vs3betJam: 30, vs4betJam: 40, vsLimpJam: 25, vsLimpRaise: 25, vsSqueezeJam: 30, callVsSqueezeJam: 30, squeezeVsJam: 40, squeezeVsCallJam: 40, coldJam: 30 };
 
 /** Every (enabled stack, enabled node) pair in the tree of the settings' game at that stack (QA B-45 R-1 / P-3). */
 export function pfdUnits(n: number, c: Pick<PfdConfig, 'kinds' | 'stacks' | 'basic'>, gameAt: (stackBb: number) => PreflopGame): PfdUnit[] {
@@ -187,7 +187,7 @@ export const missingKindText = (m: { label: string; from: number | null }): stri
 
 /** How often a level deals each kind, relative to the others (QA B-45b P-4: a rough order of how often they come up). */
 const KIND_WEIGHT: Record<PreflopNodeKind, number> = {
-  rfi: 8, vsRaise: 8, vsJam: 2, vs3bet: 4, vs3betJam: 4, vs4bet: 2, vs4betJam: 2, vs5bet: 2, vsLimp: 4, vsIso: 2, vsLimpJam: 2, vsLimpRaise: 2,
+  rfi: 16, vsRaise: 16, vsJam: 3, vs3bet: 4, vs3betJam: 4, vs4bet: 2, vs4betJam: 2, vs5bet: 2, vsLimp: 4, vsIso: 2, vsLimpJam: 2, vsLimpRaise: 2,
   vsCall: 4, cold3bet: 1, coldJam: 2, vsSqueeze: 2, vsSqueezeJam: 1, callVsSqueeze: 1, callVsSqueezeJam: 1, squeezeVsJam: 1, squeezeVsCallJam: 1,
 };
 
@@ -320,16 +320,19 @@ export function hardClassesPf(r: DealReport): number[] {
 /** The hands' natural weight at the node: combos × own reach (0 for a class the drill does not deal, `dealable`). */
 const naturalWeight = (r: DealReport, h: number): number => (dealable(r, h) ? COMBOS[h] * (r.reach ? r.reach[h] : 1) : 0);
 
+/** The hero comes to a dealt node with at least this share of the 1326 hands: thinner ranges are leftovers of the solver (55 that 3-bet small, then calls 40bb). */
+export const PFD_MIN_REACH = 0.01;
+
 /**
  * The node report and its close-decision classes when the node is worth drilling: the sub-game has it with a choice,
- * the villain's range is neither rare nor narrow (narrow: EVs unstable, QA B-45 P-1 — those nodes stay in Study), and
+ * the villain's range is neither rare nor narrow (narrow: EVs unstable, QA B-45 P-1 — those nodes stay in Study), the hero's is no leftover, and
  * some dealable class has a close decision. Else null (next candidate).
  */
 export function usableReport(res: PreflopOpenerResult, node: PreflopNode, eqs?: PreflopEquities): { r: PreflopReport; hard: number[] } | null {
   const sol = nodeSolution(res, node);
   if (!sol || sol.actions.length < 2) return null;
   const r = preflopReport(res, node, eqs);
-  if (r.rare || r.narrow) return null;
+  if (r.rare || r.narrow || r.reachFreq < PFD_MIN_REACH) return null;
   const hard = hardClassesPf(r);
   return hard.length ? { r, hard } : null;
 }
