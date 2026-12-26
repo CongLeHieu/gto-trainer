@@ -13,7 +13,7 @@ import equityMatrix from '../src/lib/equity-matrix.json';
 import tieMatrix from '../src/lib/equity-ties.json';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { loadEquityMatrix } from '../src/lib/pushfold';
-import { REALIZE_BASIS, REALIZE_KNOTS, RealizationData, knotWeights } from '../src/lib/realization';
+import { REALIZE_BASIS, REALIZE_KNOTS, knotWeights, PotKind, RealizationData } from '../src/lib/realization';
 import type { RealizeScenario } from './realize-scenarios';
 
 const argv = process.argv.slice(2);
@@ -36,8 +36,8 @@ const perKnot = B + 2 * (F + N), P = K * perKnot;
 const kIdx = (k: number, b: number) => k * perKnot + b;
 const uIdx = (k: number, role: number) => k * perKnot + B + role * (F + N);
 
-/** Limped pots are fitted on their own: both ranges are wide, so strong hands win far more there than in a raised pot. */
-function fit(limped: boolean): RealizationData {
+/** One fit per kind of pot (realization.ts): who raised last decides who bets into whom, which moves strong hands by 0.1–0.4 pots. */
+function fit(kind: PotKind): RealizationData {
 const A = new Float64Array(P * P), y = new Float64Array(P);
 const row = new Float64Array(P);
 const add = (target: number, weight: number) => {
@@ -60,7 +60,7 @@ for (const dir of dirs) {
   const scenarios = JSON.parse(readFileSync(`${dir}/scenarios.json`, 'utf8')) as RealizeScenario[];
   for (const s of scenarios) {
     const files = readdirSync(dir).filter((f) => f.startsWith(`${s.id}-`) && /-\d\d\.json$/.test(f) && f.length === s.id.length + 8);
-    if (!files.length || s.id.startsWith('limp') !== limped) continue;
+    if (!files.length || (s.id.startsWith('limp') ? 'limped' : s.oopRaised ? 'oopRaised' : 'ipRaised') !== kind) continue;
     { const name = `${s.id} (spr ${(s.stack / s.pot).toFixed(1)})`; seen.set(name, (seen.get(name) ?? 0) + files.length); }
     const rs = files.map((f) => JSON.parse(readFileSync(`${dir}/${f}`, 'utf8')) as { hands: { n: number[]; ev: number[]; eq: number[] }[] });
     for (const player of [0, 1]) {
@@ -139,7 +139,7 @@ return {
   oop: REALIZE_KNOTS.map((_, k) => features.map((f, h) => r4(f.reduce((s, x, i) => s + x * q[uIdx(k, 1) + i], 0) + q[uIdx(k, 1) + F + h]))),
 };
 }
-const data = { raised: fit(false), limped: fit(true) };
+const data: Record<PotKind, RealizationData> = { ipRaised: fit('ipRaised'), oopRaised: fit('oopRaised'), limped: fit('limped') };
 for (const [name, d] of Object.entries(data)) {
   console.log(name);
   d.basis.forEach((b, k) => console.log(`spr ${REALIZE_KNOTS[k]}: basis ${b.join(' ')}`));

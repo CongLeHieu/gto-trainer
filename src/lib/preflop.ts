@@ -334,7 +334,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
    * A pot played after the flop. Non-linear payoffs also need its spread: with weight φ the chips behind go in, each player
    * winning the all-in pot with the probability that gives him the same mean chips as his share (QA B-44b P-1).
    */
-  const flop = (s: TreeState, inv: number[], limped = false) => {
+  const flop = (s: TreeState, inv: number[], raiser: number | null) => {
     const ps = s.live.map((e) => e.node.seat), pot = inv.reduce((a, b) => a + b, antes);
     const behind = Math.min(...ps.map((p) => live[p] - inv[p])), spr = behind / pot;
     let win = ps.map((w) => pay.util(taken(inv, w)));
@@ -343,7 +343,12 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       const ai = allInPay(inv, ps).win, potAI = pot + ps.length * behind;
       win = win.map((u, w) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * ai[w][p] + (behind / potAI) * ai.reduce((a, v) => a + v[p], 0))));
     }
-    tree.end(s, { win, tie: null }, (hero, opp) => pairShare(m, spr, inPosition(n, opp, hero), g.realization, limped));
+    tree.end(s, { win, tie: null }, (hero, opp) => {
+      const ip = inPosition(n, opp, hero);
+      // Two callers of a third player's raise: valued as if the one in position had raised.
+      const kind = raiser === null ? 'limped' : (hero === raiser && !ip) || (opp === raiser && ip) ? 'oopRaised' : 'ipRaised';
+      return pairShare(m, spr, ip, kind, g.realization);
+    });
   };
   /** The answer to an all-in: fold (`by` takes the pot) or call. */
   const answer = (s: TreeState, seat: number, key: string, inv: number[], by: number, folded: (s: TreeState) => void = (f) => steal(f, inv, by)) => {
@@ -366,7 +371,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     const x = threeBet[j], [actions, sizes] = acts(['fold', 0], ['call', (j === bb || g.flats !== 'bb') && 0], ['raise', x], ['allin', live[j]]);
     tree.act(s, j, nodeKey('vsRaise', j), actions, sizes, (a, t) => {
       if (a === 'fold') return vsRaise(t, j + 1, inv);
-      if (a === 'call') return j === bb ? flop(t, invest(inv, [j, open])) : vsCall(t, j, j + 1, invest(inv, [j, open]));
+      if (a === 'call') return j === bb ? flop(t, invest(inv, [j, open]), k) : vsCall(t, j, j + 1, invest(inv, [j, open]));
       if (a === 'allin') return coldJam(t, j, j + 1, inv);
       cold3bet(t, j, j + 1, invest(inv, [j, x!]));
     });
@@ -392,26 +397,26 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     const y = fourBet[j], [actions, sizes] = acts(['fold', 0], ['call', 0], ['raise', y], ['allin', live[k]]);
     tree.act(s, k, nodeKey('vs3bet', j), actions, sizes, (a, t) => {
       if (a === 'fold') return steal(t, inv, j);
-      if (a === 'call') return flop(t, invest(inv, [k, threeBet[j]!]));
+      if (a === 'call') return flop(t, invest(inv, [k, threeBet[j]!]), j);
       if (a === 'allin') return answer(t, j, nodeKey('vs4bet', j), inv, k);
       const inv4 = invest(inv, [k, y!]);
       tree.act(t, j, nodeKey('vs4betRaise', j), ['fold', 'call', 'allin'], [0, 0, live[j]], (b, u) => {
         if (b === 'fold') return steal(u, inv4, k);
-        if (b === 'call') return flop(u, invest(inv4, [j, y!]));
+        if (b === 'call') return flop(u, invest(inv4, [j, y!]), k);
         answer(u, k, nodeKey('vs5bet', j), inv4, j);
       });
     });
   };
   /** Seat c cold-called: the seats from i on. */
   const vsCall = (s: TreeState, c: number, i: number, inv: number[]) => {
-    if (i === n) return flop(s, inv);
+    if (i === n) return flop(s, inv, k);
     const z = squeeze[c][i], [actions, sizes] = acts(['fold', 0], ['call', i === bb && 0], ['raise', z], ['allin', live[i]]);
     const id = (key: PreflopCallNode) => nodeKey(key, c, i);
     const call = (u: TreeState, seat: number, key: PreflopCallNode, no: (v: TreeState) => void, yes: (v: TreeState) => void) =>
       tree.act(u, seat, id(key), ['fold', 'call'], [0, 0], (b, v) => (b === 'fold' ? no(v) : yes(v)));
     tree.act(s, i, id('vsCall'), actions, sizes, (a, t) => {
       if (a === 'fold') return vsCall(t, c, i + 1, inv);
-      if (a === 'call') return flop(t, invest(inv, [i, open]));
+      if (a === 'call') return flop(t, invest(inv, [i, open]), k);
       const invZ = invest(inv, [i, z!]);
       if (a === 'allin') {
         call(t, k, 'vsSqueezeJam', (u) => call(u, c, 'callVsSqueezeJam', (v) => steal(v, inv, i), (v) => showdown(v, inv)), (u) => call(u, c, 'callVsJamCalled', (v) => showdown(v, inv), (v) => showdown(v, inv)));
@@ -421,11 +426,11 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       const last = (u: TreeState, key: PreflopCallNode, by: number) => call(u, i, key, (v) => (v.live.length > 1 ? showdown(v, invZ) : steal(v, invZ, by)), (v) => showdown(v, invZ));
       const back = (['fold', 'call', 'allin'] as PfAction[]);
       tree.act(t, k, id('vsSqueeze'), back, [0, 0, live[k]], (b, u) => {
-        if (b === 'call') return call(u, c, 'callVsCalled', (v) => flop(v, invest(invZ, [k, z!])), (v) => flop(v, invest(invZ, [k, z!], [c, z!])));
+        if (b === 'call') return call(u, c, 'callVsCalled', (v) => flop(v, invest(invZ, [k, z!]), i), (v) => flop(v, invest(invZ, [k, z!], [c, z!]), i));
         if (b === 'allin') return call(u, c, 'callVsBackJam', (v) => last(v, 'squeezeVsJam', k), (v) => last(v, 'squeezeVsBoth', k));
         tree.act(u, c, id('callVsSqueeze'), back, [0, 0, live[c]], (d, v) => {
           if (d === 'fold') return steal(v, invZ, i);
-          if (d === 'call') return flop(v, invest(invZ, [c, z!]));
+          if (d === 'call') return flop(v, invest(invZ, [c, z!]), i);
           last(v, 'squeezeVsCallJam', c);
         });
       });
@@ -435,12 +440,12 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   const vsLimp = (s: TreeState, inv: number[]) => {
     const j = bb, [actions, sizes] = acts(['call', 0], ['raise', iso], ['allin', live[j]]);
     tree.act(s, j, nodeKey('vsLimp', j), actions, sizes, (a, t) => {
-      if (a === 'call') return flop(t, inv, true);
+      if (a === 'call') return flop(t, inv, null);
       if (a === 'allin') return answer(t, k, nodeKey('vsLimpJam', j), inv, j);
       const invI = invest(inv, [j, iso!]);
       tree.act(t, k, nodeKey('vsIso', j), ['fold', 'call', 'allin'], [0, 0, live[k]], (b, u) => {
         if (b === 'fold') return steal(u, invI, j);
-        if (b === 'call') return flop(u, invest(invI, [k, iso!]));
+        if (b === 'call') return flop(u, invest(invI, [k, iso!]), j);
         answer(u, j, nodeKey('vsLimpRaise', j), invI, k);
       });
     });

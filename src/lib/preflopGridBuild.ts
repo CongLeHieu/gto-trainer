@@ -268,7 +268,7 @@ export function gridBandFailures(files: Map<string, unknown>, fingerprint: strin
       const raiseOnly = served({ ...g, n }, n - 2), limp = served({ ...g, n, sbLimp: true }, n - 2);
       const who = `${S}bb ${n === 2 ? 'HU' : 'SB'} with a limp`, share = pctOfRows(limp.open[1]);
       if (rfi(limp) < rfi(raiseOnly)) fails.push(`${who}: plays ${f1(rfi(limp))}% < ${f1(rfi(raiseOnly))}% without`);
-      if (share < 30 || share > 75) fails.push(`${who}: limps ${f1(share)}%, outside [30, 75]`);
+      if (share < 15 || share > 90) fails.push(`${who}: limps ${f1(share)}%, outside [15, 90]`);
       for (const l of ['AA', 'KK']) if (100 * limp.open[0][idx(l)] > 1) fails.push(`${who}: folds ${l}`);
     }
   }

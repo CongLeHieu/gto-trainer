@@ -98,7 +98,8 @@ function worker() {
   for (const s of specs) {
     if (!names.has(s.name)) continue;
     const text = buildGridFile(m, s, gridId, fingerprint, (st) => process.stdout.write(`${STATS}${JSON.stringify(st)}\n`));
-    writeFileSync(join(dir, `${s.name}.json`), text);
+    writeFileSync(join(dir, `${s.name}.tmp`), text);
+    renameSync(join(dir, `${s.name}.tmp`), join(dir, `${s.name}.json`));
   }
 }
 
@@ -123,13 +124,15 @@ async function orchestrate() {
   }
   const jobs = jobsFor(todo.length);
   // Every build writes to a tmp directory: a full build renames it to its content hash, --only compares and deletes it.
-  const dir = join(OUT, only ? 'only.tmp' : 'build.tmp');
-  rmSync(dir, { recursive: true, force: true });
+  // An interrupted full build of the same solver goes on where it stopped.
+  const dir = join(OUT, only ? 'only.tmp' : `build-${gridId}.tmp`);
+  if (only) rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  console.log(`fingerprint ${fingerprint} → gridId ${gridId}; ${todo.length} files, ${jobs} jobs`);
+  const left = todo.filter((s) => !existsSync(join(dir, `${s.name}.json`)));
+  console.log(`fingerprint ${fingerprint} → gridId ${gridId}; ${left.length} of ${todo.length} files to build, ${jobs} jobs`);
   // Longest processing time first.
   const shards = Array.from({ length: jobs }, () => ({ cost: 0, files: [] as string[] }));
-  for (const s of [...todo].sort((a, b) => gridFileCost(b) - gridFileCost(a))) {
+  for (const s of left.sort((a, b) => gridFileCost(b) - gridFileCost(a))) {
     const sh = shards.reduce((a, b) => (b.cost < a.cost ? b : a));
     sh.cost += gridFileCost(s);
     sh.files.push(s.name);
@@ -138,7 +141,7 @@ async function orchestrate() {
   let done = 0;
   const children: ChildProcess[] = [];
   try {
-    await Promise.all(shards.map((sh) => new Promise<void>((resolve, reject) => {
+    await Promise.all(shards.filter((sh) => sh.files.length).map((sh) => new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, [VITE_NODE, SELF, '--worker', '--dir', dir, '--grid-id', gridId, '--fingerprint', fingerprint, '--files', sh.files.join(',')],
         { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
       children.push(child);
@@ -163,12 +166,11 @@ async function orchestrate() {
     if (missing.length) throw new Error(`missing files: ${missing.map((s) => s.name).join(', ')}`);
   } catch (e) {
     for (const c of children) c.kill();
-    rmSync(dir, { recursive: true, force: true });
     throw e;
   }
   const secs = (performance.now() - t0) / 1000;
   console.log('\n=== per file: openers · iterations min–max · exploitability max (solve / decoded) · re-solved tighter ===');
-  for (const s of todo) {
+  for (const s of left) {
     const st = stats.filter((x) => x.file === s.name);
     const its = st.map((x) => x.iterations);
     const tight = st.filter((x) => x.target < PREFLOP_BUILD_TARGET).map((x) => `k${x.k}@${x.target}`);

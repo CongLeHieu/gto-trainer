@@ -9,7 +9,7 @@ import {
   preflopSeatValues, preflopSizes, preflopWalkValue, resultProfile, solvePreflopOpener,
 } from '../src/lib/preflop';
 import { PreflopTree, THREE_WAY } from '../src/lib/preflopTree';
-import { knotWeights, pairEquity, pairShare, pairWeights, REALIZE_KNOTS } from '../src/lib/realization';
+import { knotWeights, type PotKind, pairEquity, pairShare, pairWeights, REALIZE_KNOTS } from '../src/lib/realization';
 import { BB_ANTE, idx, m, NO_ANTE, sum } from './helpers';
 
 const N = 169;
@@ -24,15 +24,15 @@ const nodes = (r: PreflopOpenerResult) => [
 describe('called pots: the measured share', () => {
   it('the two shares of a pot add up to 1 for every pair of hands, at every depth and position', () => {
     const { w, invRowW } = matrixTables(m);
-    for (const spr of [0.4, 1, 2.7, 8, 20]) {
-      const ip = pairShare(m, spr, true), oop = pairShare(m, spr, false);
+    for (const kind of ['ipRaised', 'oopRaised', 'limped'] as const) for (const spr of [0.4, 1, 2.7, 8, 20]) {
+      const ip = pairShare(m, spr, true, kind), oop = pairShare(m, spr, false, kind);
       for (let h = 0; h < N; h += 7) for (let x = 0; x < N; x += 5) {
         const a = h * N + x, b = x * N + h;
         if (w[a] > 0) expect(ip[a] / (w[a] * invRowW[h]) + oop[b] / (w[b] * invRowW[x])).toBeCloseTo(1, 6); // (the shipped equities are 32-bit)
       }
     }
   });
-  it('without chips behind it is the all-in equity', () => expect(pairShare(m, 0, true)).toBe(pairEquity(m)));
+  it('without chips behind it is the all-in equity', () => expect(pairShare(m, 0, true, 'ipRaised')).toBe(pairEquity(m)));
   it('knot weights: 1 at a knot, constant beyond the last, the rest is the all-in below the first', () => {
     const at = (spr: number) => knotWeights(spr).filter(([, z]) => z > 1e-12);
     REALIZE_KNOTS.forEach((k, i) => { expect(at(k)).toHaveLength(1); expect(at(k)[0][0]).toBe(i); expect(at(k)[0][1]).toBeCloseTo(1, 12); });
@@ -41,7 +41,7 @@ describe('called pots: the measured share', () => {
     expect(knotWeights(0.5)).toEqual([[0, 0.5]]);
   });
   it('position and playability are worth something deep: in position more than out of it, suited more than offsuit', () => {
-    const of = (l: string, ip: boolean) => { const t = pairShare(m, 9, ip); let s = 0; for (let x = 0; x < N; x++) s += t[idx(l) * N + x]; return s; };
+    const of = (l: string, ip: boolean) => { const t = pairShare(m, 9, ip, 'ipRaised'); let s = 0; for (let x = 0; x < N; x++) s += t[idx(l) * N + x]; return s; };
     for (const l of ['AKo', 'JTs', '76s', 'A5s', 'K9o', '55']) expect(of(l, true), l).toBeGreaterThan(of(l, false));
     const edge = (l: string) => { let e = 0; const t = pairEquity(m); for (let x = 0; x < N; x++) e += t[idx(l) * N + x]; return of(l, true) - e; };
     for (const l of ['JT', '76', '98']) expect(edge(`${l}s`), l).toBeGreaterThan(edge(`${l}o`));
@@ -128,8 +128,8 @@ describe('heads-up: the EVs = brute force over every pair of hands', () => {
     const g = game(2, 60, { ante: { ...NO_ANTE }, openBb: 2.5 }), r = solvePreflopOpener(m, g, 0, SHORT);
     const { w, win, tie, invRowW } = matrixTables(m), sz = preflopSizes(g, 0), x3 = sz.threeBet[1]!, y4 = sz.fourBet[1]!;
     /** The button's share of a called pot. */
-    const share = (inv: number) => { const t = pairShare(m, (60 - inv) / (2 * inv), inPosition(2, 1, 0)); return (h: number, x: number) => t[h * N + x] / (w[h * N + x] * invRowW[h]); };
-    const s3 = share(x3), s4 = share(y4);
+    const share = (inv: number, kind: PotKind) => { const t = pairShare(m, (60 - inv) / (2 * inv), inPosition(2, 1, 0), kind); return (h: number, x: number) => t[h * N + x] / (w[h * N + x] * invRowW[h]); };
+    const s3 = share(x3, 'oopRaised'), s4 = share(y4, 'ipRaised');
     const pot = (inv: number, s: number) => 60 - inv + s * 2 * inv;
     const eq = (h: number, x: number) => win[h * N + x] + tie[h * N + x] / 2;
     const v3 = r.vs3bet[1]!, v4 = r.vs4bet[1]!, v4r = r.vs4betRaise[1]!, v5 = r.vs5bet[1]!, three = r.vsRaise[1]!.freq[r.vsRaise[1]!.actions.indexOf('raise')];

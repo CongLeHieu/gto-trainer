@@ -50,6 +50,9 @@ export function realizeScenarios(): RealizeScenario[] {
   add('cold-btn-co-40', 40, CO, BTN, 'srp', [0.5, 0.6]);
   add('cold-btn-utg-25', 25, UTG, BTN, 'srp', [0.45, 0.45]);
   add('cold-sb-btn-40', 40, BTN, SB, 'srp', [0.6, 0.6]);
+  // deep, the raiser out of position; the SB's raise at a short stack
+  add('cold-btn-co-60', 60, CO, BTN, 'srp', [0.5, 0.6]);
+  add('sb-bb-22', 22, SB, BB, 'srp', [0.8, 1]);
   for (const x of [11, 15]) add(`limp-${x}`, x, SB, BB, 'limpPot', [1, 1]);
   return out;
 }

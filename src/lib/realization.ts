@@ -14,6 +14,9 @@ import measured from './realization.json';
 /** 'equity': every called pot is checked down (tests and comparisons). */
 export type RealizationId = 'measured' | 'equity';
 
+/** Who raised last before the flop: the player in position, the other one, or nobody. Each kind of pot has values of its own. */
+export type PotKind = 'ipRaised' | 'oopRaised' | 'limped';
+
 const N = 169;
 /** SPRs the values are given at; between them, linear in log(spr); from 0 to the first one linear in spr; beyond the last one constant. */
 export const REALIZE_KNOTS = [1, 2, 3.5, 6, 11];
@@ -60,11 +63,11 @@ const basisOf = (m: TieEquityMatrix) => {
   return b;
 };
 
-/** × the share of a called pot with `spr` behind, for a hero in / out of position. `limped`: nobody raised (values of their own). */
-export function pairShare(m: TieEquityMatrix, spr: number, ip: boolean, id: RealizationId = 'measured', limped = false): Float64Array {
+/** × the share of a called pot with `spr` behind, for a hero in / out of position. */
+export function pairShare(m: TieEquityMatrix, spr: number, ip: boolean, kind: PotKind, id: RealizationId = 'measured'): Float64Array {
   if (id === 'equity' || !(spr > 0)) return pairEquity(m);
   const s = Math.round(spr * 1000) / 1000;
-  return pairTable(m, `${s}|${ip}|${limped}`, shareOf(m, s, ip, limped ? measured.limped : measured.raised));
+  return pairTable(m, `${s}|${ip}|${kind}`, shareOf(m, s, ip, measured[kind]));
 }
 
 /** share(h vs x) of a pot with `spr` behind. */
