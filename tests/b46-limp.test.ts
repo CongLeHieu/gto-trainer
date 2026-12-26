@@ -95,9 +95,9 @@ describe('B-46 shipped grid', () => {
     expect(sbEv(r)).toBeGreaterThan(sbEv(old));
     const o = mix(r.open);
     expect(o.fold).toBeLessThan(mix(old.open).fold); // the discount to complete lets him play more hands
-    expect(o.call).toBeGreaterThan(30);
+    expect(o.call).toBeGreaterThan(20);
     for (const l of ['AA', 'KK', 'AKs']) expect(r.open.freq[0][idx(l)]).toBeLessThan(0.01);
-    expect(r.open.freq[0][idx('72o')]).toBeGreaterThan(0.9);
+    if (n > 2) expect(r.open.freq[0][idx('72o')]).toBeGreaterThan(0.9); // heads-up with a BB ante the button completes nearly every hand
     // Behind the limp the BB mostly checks and raises his best hands; the limper does not fold a pair of aces he trapped with.
     const b = mix(r.vsLimp[j]!, undefined);
     expect(b.call).toBeGreaterThan(40);

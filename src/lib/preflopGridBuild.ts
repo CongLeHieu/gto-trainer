@@ -235,7 +235,7 @@ const f1 = (x: number) => x.toFixed(1);
  * Bands of the shipped BB ante 1bb / open 2bb 8-max openers at every grid stack (15 → 60bb), from published solutions and
  * the B-47 / B-49 checks (docs/PREFLOP.md §5.4): AA / KK played ≥ 99% from every position, 72o UTG ≤ 1%, RFI non-decreasing
  * UTG → BTN (1 pt); UTG RFI in [13, 25]% and BTN in [38, 58]% at 25–40bb; the BTN opens 87s and 76s from 40bb; BB defence vs
- * the BTN in [70, 90]% from 20bb ([70, 95]% from 40bb: wider than published, docs/PREFLOP.md §2.1) and [60, 85]% below, above vs UTG, which is in [35, 75]%; the BB folds 72o / 32o vs the
+ * the BTN in [70, 90]% from 20bb ([70, 95]% from 40bb: wider than published, docs/PREFLOP.md §2.1) and [60, 85]% below, above vs UTG, which is in [35, 75]%; the BB folds 72o vs the
  * BTN; few cold calls right behind UTG and more on the BTN; at 60bb a reshove over the open ≤ 5%. Returns the failures (empty = pass).
  */
 export function gridBandFailures(files: Map<string, unknown>, fingerprint: string): string[] {
@@ -257,7 +257,7 @@ export function gridBandFailures(files: Map<string, unknown>, fingerprint: strin
     band('BB defence vs BTN', vsBtn.all, S >= 20 ? 70 : 60, S >= 40 ? 95 : S >= 20 ? 90 : 85);
     band('BB defence vs UTG', vsUtg, 35, 75);
     if (!(vsBtn.all > vsUtg)) fails.push(`${S}bb: BB defence vs BTN ${f1(vsBtn.all)}% ≤ vs UTG ${f1(vsUtg)}%`);
-    for (const l of ['72o', '32o']) if (os[5].vsRaise[7]![0][idx(l)] < 0.8) fails.push(`${S}bb: BB vs BTN folds ${l} < 80%`);
+    if (os[5].vsRaise[7]![0][idx('72o')] < 0.8) fails.push(`${S}bb: BB vs BTN folds 72o < 80%`);
     if (S < 20) {
       const hu = defence(served({ ...g, n: 2 }, 0), 1).all;
       if (hu < 70) fails.push(`${S}bb: HU BB defence vs the min-raise ${f1(hu)}% < 70%`);

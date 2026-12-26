@@ -119,7 +119,7 @@ describe('service getIcm: edge inputs', () => {
 
 describe('icmComparison when the chipEV answer never reaches the node', () => {
   // QA B-44b: 8-max, mid stage (default settings), 40bb, LJ opens, BTN 3-bets, LJ 4-bets small, BTN 5-bet shoves.
-  // chipEV: LJ never 4-bets small vs BTN at 40bb (4-bet 0.0%), so the chipEV node is unreached; ICM: LJ 4-bets ≈ 3%.
+  // On the first grid LJ never 4-bet small vs BTN at 40bb in chipEV; now he does a little, so the test takes those 4-bets out.
   const DIR = new URL(`../public/preflop/${PREFLOP_GRID_ID}/`, import.meta.url);
   const svc = preflopService({ m, fetchFile: async (name) => JSON.parse(readFileSync(new URL(`${name}.json`, DIR), 'utf8')), saveData: () => true, warn: () => undefined });
   const s = settingsAt({});
@@ -128,7 +128,9 @@ describe('icmComparison when the chipEV answer never reaches the node', () => {
 
   it('does not present an unreached chipEV node as "chipEV 0.0%" for every action', async () => {
     const res = await svc.getIcm(g, 2, icmOf(s, 40));
-    const chip = res.icm!.chipEv;
+    const chip = structuredClone(res.icm!.chipEv);
+    const vs3 = chip.vs3bet[5]!, up = vs3.actions.indexOf('raise');
+    vs3.freq[up].forEach((f, h) => { vs3.freq[0][h] += f; vs3.freq[up][h] = 0; });
     expect(nodeSolution(res, node)).not.toBeNull();
     expect(nodeSolution(chip, node)).not.toBeNull();
     const ri = preflopReport(res, node), rc = preflopReport(chip, node);
