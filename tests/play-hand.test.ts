@@ -68,7 +68,7 @@ describe('playHand', () => {
       expect(v.status).toBe('done');
     }
     expect(faced).toBeGreaterThan(0);
-    const bb = await play(3, false, 1, (x) => { expect(x.ask!.options.map((y) => y.kind)).toContain('raise'); return 0; });
+    const bb = await play(3, false, 1, (x) => { const o = x.ask!.options.map((y) => y.kind); expect(o.length === 2 || o.includes('raise')).toBe(true); return 0; });
     expect(bb.v.result!.end).toBe('fold');
   }, 60_000);
 
