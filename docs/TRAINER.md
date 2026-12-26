@@ -53,12 +53,13 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
   the push/fold scale (`gradeOf`: Correct < 0.05bb or < 0.3bb when the solver plays the action ≥ 25%). Stake =
   EV(best) − EV(worst). Session stats reuse `drillStats` (EV-weighted accuracy, Best/Correct %).
 - **Feedback.** Per action: the solver's frequency for this hand and its EV vs fold; all-in equity vs the villain's
-  range at the node; the node's whole-range summary. Model notes on the hand: non-BB responders cannot flat, the SB
-  may limp only with that setting (PREFLOP.md §10; jams of speculative hands and near ties after a limp are not dealt), a non-BB 3-bettor's range is wider than real; bounties are not counted (uniform stacks).
-- **Against a real table (realism-2, `modelDoubt`).** Hands where the model's error is larger than the difference it would grade are
-  not dealt, and the action real players take costs nothing: suited opens by seat, weak offsuit opens from 25bb, close BB calls from
-  20bb, all-in 4-bets from 30bb outside QQ+ / AK / A2s–A5s, close calls of a 3-bet all-in. All-ins nobody makes that deep
-  (`JAM_DEALT_MAX`) are neither dealt nor graded. The hand import and the Preflop lookup follow the same rules. Remove them with B-49.
+  range at the node; the node's whole-range summary. Model notes on the hand: the SB may limp only with that
+  setting (PREFLOP.md §10); only the BB overcalls behind a cold call (PREFLOP.md §11); bounties are not counted (uniform stacks).
+- **Against a real table (`modelDoubt`, B-49).** Called pots are valued from our postflop solves, with an error of up to about
+  0.1bb per hand, so an action within 0.1bb of the best one costs nothing (exact where a call ends the betting). From 30bb, all-ins
+  nobody makes (small pairs and suited hands without an ace or king before a raise; over a 3-bet all but 88+, AQ+, AJs, KQs, A2s–A5s)
+  are not dealt. Folding to a 3-bet all-in from 25bb is free when the call wins under 0.5bb. All-ins deeper than `JAM_DEALT_MAX`
+  are neither dealt nor graded. The hand import and the Preflop lookup follow the same rules.
 - **Not yet.** Per-seat stacks (B-48); several hands per ICM sub-game and the other leftovers of B-45c (docs/BACKLOG.md).
 
 ### 6.1 Levels, RNG, timebank, history (B-45b, built 2026-12-25)

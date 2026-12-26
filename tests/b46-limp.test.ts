@@ -190,17 +190,13 @@ describe('B-46 drill', () => {
     expect(t.score.grade).toBe('inaccuracy');
   });
 
-  it('limp artefacts are not dealt (P-1 / P-2): deep all-ins with small pairs / suited connectors, ties behind the limp', async () => {
-    for (const [n, S] of [[8, 25], [8, 40], [2, 40]]) {
+  it('deep all-ins with small pairs / suited connectors around a limp are not dealt (P-1)', async () => {
+    for (const [n, S] of [[8, 40], [2, 40]]) {
       const res = await svc.get(game(n, S), n - 2);
       const bb = usableReport(res, limpNode(n, 'vsLimp'), res.equities)!, sb = usableReport(res, { kind: 'rfi', hero: n - 2, opener: n - 2 }, res.equities)!;
-      for (const { r, hard } of [bb, sb]) for (const l of ['22', '76s', '43s']) if (r.actions[r.best[idx(l)]] === 'allin') expect(dealable(r, idx(l)), `${l} ${n}-max ${S}bb`).toBe(false), expect(hard).not.toContain(idx(l));
-      const gaps = HAND_CLASSES.map((_, h) => h).filter((h) => dealable(bb.r, h)).map((h) => { const [check, ...bets] = bb.r.evVsFold.map((x) => x[h]); return Math.abs(Math.max(...bets) - check); });
-      expect(gaps.length).toBeGreaterThan(40);
-      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(0.05);
+      for (const { r, hard } of [bb, sb]) for (const l of ['22', '33', '76s', '43s']) if (r.actions[r.best[idx(l)]] === 'allin') expect(dealable(r, idx(l)), `${l} ${n}-max ${S}bb`).toBe(false), expect(hard).not.toContain(idx(l));
       expect(dealable(bb.r, idx('AKo'))).toBe(true);
     }
-    expect(pfdNotes(8, node, ['call', 'raise', 'allin'], true)[0]).toMatch(/all-in quá nhiều/);
   });
 
   it('history: a limp decision is stored, read back and replayed with the SB allowed to limp', async () => {

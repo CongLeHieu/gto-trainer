@@ -970,11 +970,8 @@ SB: fold | limp 1bb | raise o | all-in
   The 945 raise-only entries are byte-identical to format 3, so the solved flops of the bots stay valid.
 - **Results** (BB ante, 15–60bb). The SB folds 15–19% instead of 35–40% (heads-up 7–14% instead of 20–30%), limps 39–62% and
   gains 0.04–0.10bb a hand.
-- **Known limits.** (1) Speculative hands (22–66, suited connectors) are undervalued after the flop, so both the SB and the BB
-  behind a limp jam them too deep: 15–30bb, heads-up up to 50bb (76s at 40bb: +0.11bb over the check). (2) Many hands are
-  near ties: limp / raise for the SB, check / raise for the BB (72o raises for +0.02bb). The Study panel and the drill notes say
-  both; the drill does not deal the jams of (1) from 25bb, nor BB hands whose check and best raise are within 0.05bb
-  (`limpArtefact`). The cure is B-49.
+- **Known limits** (after B-49, §2.1). Small pairs still jam a little too deep around a limp (33 at 40bb: +0.2bb over the limp), so the
+  drill does not deal those jams from 30bb. Many hands are near ties: limp / raise for the SB, check / raise for the BB.
 - **Hand histories.** From 13bb the SB first in and the BB behind an SB limp are graded with this tree; a BB raise only when it
   is 2.5–4bb (heads-up 4.5bb) and about a third of the stack at most. Not yet: the limper's second decision.
 
