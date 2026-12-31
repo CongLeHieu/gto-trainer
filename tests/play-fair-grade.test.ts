@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { parseCards } from '../src/lib/cards';
 import { scorePreflop } from '../src/lib/drillPreflop';
 import { HAND_CLASSES } from '../src/lib/hands';
-import { BB_CALL_NOTE, fairPreflop, JAM_NOTE, LIMP_RAISE_NOTE, topPairOrBetter } from '../src/lib/play/fairGrade';
-import { PLAY_SPOTS, playGame } from '../src/lib/play/spots';
+import { botOf, exploitPreflop } from '../src/lib/play/bots';
+import { BB_CALL_NOTE, fairExploit, fairPreflop, JAM_NOTE, LIMP_RAISE_NOTE, topPairOrBetter } from '../src/lib/play/fairGrade';
+import { HU_SPOTS, PLAY_SPOTS, playGame } from '../src/lib/play/spots';
 import { PreflopNodeKind, preflopReport } from '../src/lib/preflopStudy';
+import { shippedTieMatrix } from './helpers';
 import { preflopOf } from './playHelpers';
 
 const cls = (label: string) => HAND_CLASSES.findIndex((c) => c.label === label);
@@ -45,6 +47,21 @@ describe('fairPreflop', () => {
     }
     expect(fairPreflop(r, cls('72o'), check).loss[check]).toBe(0);
     expect(fairPreflop(r, cls('AA'), check).grade).toBe('inaccuracy');
+  });
+  it('a limp or raise where an all-in under 20bb is best keeps the grade of the drill', async () => {
+    const s = HU_SPOTS[3], c = cls('33');
+    const r = preflopReport(await preflopOf(playGame(s), s.opener), { kind: 'rfi', hero: s.opener, opener: s.opener });
+    expect(r.actions[r.best[c]]).toBe('allin');
+    for (const a of ['call', 'raise'] as const) expect(fairPreflop(r, c, r.actions.indexOf(a)).grade).toBe('inaccuracy');
+  });
+  it('against a flawed bot the play its flaw makes best is still the one to find', async () => {
+    const s = HU_SPOTS[0], game = playGame(s), res = await preflopOf(game, s.opener), node = { kind: 'vsRaise' as const, hero: 1, opener: s.opener };
+    const real = await exploitPreflop(shippedTieMatrix(), game, res, botOf('light3bet'), true);
+    const r = preflopReport(res, node), versus = preflopReport(real, node), c = cls('ATs'), raise = r.actions.indexOf('raise');
+    expect([r.actions[r.best[c]], versus.actions[versus.best[c]]]).toEqual(['raise', 'allin']);
+    const f = fairExploit(r, versus, c, raise);
+    expect(['mistake', 'blunder']).toContain(f.grade);
+    expect(f.loss[raise]).toBeGreaterThan(0.3);
   });
 });
 

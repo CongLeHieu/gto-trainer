@@ -17,7 +17,7 @@ import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig,
 import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import { PlayerSkew, skewLead, skewStrategy } from '../postflop/skew';
 import { Bot, BOTS, botSpot, GTO_BOT, isFlawed, preflopPlay, Solution } from './bots';
-import { fairPreflop, TOP_PAIR_NOTE, topPairOrBetter } from './fairGrade';
+import { fairExploit, fairPreflop, TOP_PAIR_NOTE, topPairOrBetter } from './fairGrade';
 import { decodeFlop, fitPot, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
 import { ALLIN_FROM, closestSize, facingMore, ownSize, round1, shareAt } from './sizes';
 import { bbSeat, flopsOf, hasFlops, LIVE_LIMITS, liveConfig, OwnSize, playGame, PlaySpot } from './spots';
@@ -62,7 +62,7 @@ export interface PlayDecision {
   loss: number[] | null;
   grade: DrillGrade | null;
   noGrade?: NoGrade;
-  /** Why the grade is milder than the solver's numbers (fairGrade.ts). */
+  /** Why `grade` (not the one of `exploit`) is milder than the solver's numbers (fairGrade.ts). */
   note?: string;
   /** The player's preflop choices: the best option (ExploitGrade.best). */
   best?: number;
@@ -411,7 +411,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
       const own = { loss, grade: noGrade ? null : fair!.grade, noGrade, best: s.best };
       let exploit: ExploitGrade = own;
       if (opponent.pre) {
-        const { loss, grade, best } = fairPreflop(versus, cls, chosen);
+        const { loss, grade, best } = fairExploit(r, versus, cls, chosen);
         exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss, grade, best };
       }
       record({ ...seen, ...own, ...(!noGrade && fair!.note ? { note: fair!.note } : {}), ...(flawed ? { exploit } : {}) });

@@ -198,7 +198,7 @@ export function HandReview({ v }: { v: PlayView }) {
                 </p>
               )}
               {d.who === 'hero' && noGradeText(d) && <p className="muted small">{noGradeText(d)}.</p>}
-              {d.note && <p className="small">{d.note}</p>}
+              {d.note && <p className="small">{flawed && 'Về điểm GTO: '}{d.note}</p>}
               {deepJamBest(d, v.spot.stackBb) && !d.note && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật. Đừng học theo tần suất all-in ở đây.</p>}
               {d.who === 'hero' && d.street !== 'preflop' && d.street !== 'flop' && d.grade && !d.freq && <p className="small muted">Solver không tới đây với tay này. Điểm vẫn dùng được: nó so các lựa chọn của bạn trước đúng range và cách chơi của bot từ đây trở đi.</p>}
               {!flawed && rareChoice(d) && <p className="small">Solver gần như không chơi cách này, nhưng EV mất rất ít.</p>}

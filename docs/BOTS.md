@@ -194,8 +194,10 @@ player is not faulted for the normal play:
 
 - BB against an open: a call that beats folding is right with every hand but JJ+ and AK (those: an Inaccuracy, as in the drill).
 - Where an all-in is best at 20bb or deeper: a limp or a small raise that beats folding is right.
-- SB first in: limp and raise within 0.3bb of each other are both right.
+- SB first in, where the model limps or raises: limp and raise within 0.3bb of each other are both right.
 - After an SB limp: a raise is not graded; a free check is right with every hand but 99+, AQ and AK.
 - Flop, raised pot, player in the BB: calling a bet with top pair or better costs an Inaccuracy at most, because the BB's range has no sets in the model.
+
+The exploit grade against a bot with a preflop flaw is as mild only where the flaw leaves the best action unchanged (`fairExploit`).
 
 The review says so beside the decision. The drill keeps its own rules (`modelDoubt`).

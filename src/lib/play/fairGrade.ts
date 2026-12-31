@@ -35,7 +35,7 @@ export function fairPreflop(r: PreflopReport, cls: number, chosen: number): Fair
   if (kind === 'vsLimp' && first !== 'call' && !RAISE_LIMP.has(HAND_CLASSES[cls].label)) right.set(r.actions.indexOf('call'), FREE_CHECK_NOTE);
   if (first === 'allin' && r.stackBb >= DEEP_JAM_BB && ['rfi', 'vsRaise', 'vsLimp', 'vsIso'].includes(kind)) {
     r.actions.forEach((a, i) => { if (((a === 'call' && !reraise && kind !== 'vsLimp') || a === 'raise') && beatsFold(i) && !right.has(i)) right.set(i, JAM_NOTE); });
-  } else if (kind === 'rfi' && r.actions.includes('call')) {
+  } else if (kind === 'rfi' && first !== 'allin' && r.actions.includes('call')) {
     r.actions.forEach((a, i) => { if (i !== s.best && (a === 'call' || a === 'raise') && beatsFold(i) && s.ev[s.best] - s.ev[i] < LIMP_OR_RAISE_BB) right.set(i, LIMP_RAISE_NOTE); });
   }
   const eased = right.has(chosen) && loss[chosen] > 0;
@@ -43,6 +43,16 @@ export function fairPreflop(r: PreflopReport, cls: number, chosen: number): Fair
   if (kind === 'vsLimp' && r.actions[chosen] === 'raise') return { best: s.best, loss, grade: null };
   if (eased) return { best: s.best, loss, grade: 'correct', note: right.get(chosen) };
   return { best: s.best, loss, grade: s.grade, ...(s.callLow ? { note: CALL_LOW_NOTE } : s.soft ? { note: SOFT_NOTE } : {}) };
+}
+
+/**
+ * The grade against a bot with a preflop flaw; `r`: the solver's node, `versus`: the same node against this bot. The options above count as
+ * right only where the flaw leaves the best action as it is: an all-in or raise that is best because of the flaw is what the player is there to find.
+ */
+export function fairExploit(r: PreflopReport, versus: PreflopReport, cls: number, chosen: number): FairPreflop {
+  if (r.best[cls] === versus.best[cls]) return fairPreflop(versus, cls, chosen);
+  const { best, losses, grade } = scorePreflop(versus, cls, chosen);
+  return { best, loss: losses, grade };
 }
 
 export const TOP_PAIR_NOTE = 'Mô hình raise tay này nhiều hơn vì range BB của nó không có set. Call là cách chơi bình thường, nên phần mất chỉ tính tối đa mức Hơi lệch.';

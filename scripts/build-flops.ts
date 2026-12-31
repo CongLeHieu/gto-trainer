@@ -69,7 +69,7 @@ async function main() {
     if (!j) return;
     await new Promise<void>((ok, fail) => {
       spawn(process.execPath, [join(ROOT, 'node_modules/vite-node/dist/cli.mjs'), join(ROOT, 'scripts/build-flops.ts'), '--worker', j.name], { stdio: 'inherit' })
-        .on('exit', (code) => (code ? fail(new Error(`${j.name} failed`)) : ok()));
+        .on('exit', (code, signal) => (code === 0 ? ok() : fail(new Error(`${j.name} failed (${signal ?? code})`)))); // a worker killed for memory has a signal and no code
     });
     return next();
   };
