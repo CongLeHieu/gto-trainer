@@ -271,6 +271,7 @@ export function IcmTab() {
   return (
     <div>
       <div className="panel">
+        <h2>Tính ICM</h2>
         <p className="muted small">
           Theo bảng trả thưởng trong Thiết lập giải (<Term id="malmuth-harville">Malmuth–Harville</Term>, {settings.fieldSize.toLocaleString('vi-VN')} entry, trả {paid.toLocaleString('vi-VN')} hạng
           {withBounty ? `; payout là phần prize pool không tính bounty (${pct(1 - bountyShare, 0)} buy-in)` : ''}).

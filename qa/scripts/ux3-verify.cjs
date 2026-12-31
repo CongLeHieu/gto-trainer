@@ -35,7 +35,7 @@ const view = (p, v) => p.locator('.section-nav').getByRole('button', { name: v, 
       const box = p.getByLabel('P2', { exact: true }), cell = (h) => p.locator('.range-grid .cell', { hasText: new RegExp(`^${h}$`) });
       await box.fill(''); await cell('AA').focus(); await p.keyboard.down('Shift'); for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowRight'); await p.keyboard.up('Shift');
       const a = await box.inputValue(); await box.fill('AKs'); await cell('AA').focus(); await p.keyboard.press('Space'); await cell('AKs').click();
-      rec('equity grid keys: Shift + 3 arrows add four hands; Space then a click removes', a === 'AA, AKs, AQs, AJs' && (await box.inputValue()) === 'AA', `${a} | ${await box.inputValue()}`);
+      rec('equity grid keys: Shift + 3 arrows add four hands; Space then a click removes', a === 'AA, AJs+' && (await box.inputValue()) === 'AA', `${a} | ${await box.inputValue()}`);
     })(),
     (async () => {
       const p = await (await b.newContext()).newPage(); await p.goto(BASE); await p.locator('.tp-steps button').first().waitFor();

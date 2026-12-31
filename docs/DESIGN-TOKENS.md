@@ -74,6 +74,8 @@ Contrast is WCAG 2.x relative luminance. The UI is dark only.
 - **Space:** `--sp-1` … `--sp-6` = 4 / 8 / 12 / 16 / 24 / 32. New rules use them; old paddings move when touched.
 - **Radius:** `--r-cell` 3, `--r-control` 6, `--r-panel` 10, `--r-pill`.
 - **Touch:** `--tap` 40px for every control under `(pointer: coarse)`, except links inside text, term buttons and grid cells.
+- **Drill settings on a phone:** wrapped in `Setup` (`Setup.tsx`): one line while a hand is shown, open when something in there needs the player.
+- **Wide tables:** `.scroll-x` fades at the right edge until scrolled to its end (browsers without scroll timelines: no fade).
 - **Not done:** one diverging scale for the diff grids is still the green / red pair (`display.ts` UP / DOWN); the shared
   parts `SegmentedControl`, `StatTable`, `SeatTile`, `Drawer`, `StatusLine` are not extracted.
 

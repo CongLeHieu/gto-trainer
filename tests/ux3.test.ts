@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLast, SECTIONS, sectionOf } from '../src/components/places';
+import { parseLast, SECTIONS, sectionOf, entryIn, stepOf } from '../src/components/places';
 import { chipChop, icmEquity } from '../src/lib/icm';
 
 describe('places (UX-3)', () => {
@@ -33,5 +33,24 @@ describe('chipChop', () => {
   it('unpaid places: nothing is guaranteed', () => {
     const x = chipChop([3, 1], [1])!;
     expect(x[0]).toBeCloseTo(0.75, 12);
+  });
+});
+
+describe('history entries (UX-3a)', () => {
+  it('reads back only entries of the app', () => {
+    expect(entryIn({ place: 'icm', i: 3, overlay: true })).toEqual({ place: 'icm', i: 3, overlay: true });
+    expect(entryIn({ place: 'icm' })).toEqual({ place: 'icm', i: 0 }); // an entry of the version before
+    expect(entryIn({ place: 'nope', i: 1 })).toBeNull();
+    expect(entryIn({ place: 'icm', i: 'x', overlay: 1 })).toEqual({ place: 'icm', i: 0 });
+    expect(entryIn(null)).toBeNull();
+  });
+  it('Back closes an open panel, and passes over the entry a closed one left; Forward does not', () => {
+    const view = { place: 'icm', i: 1 } as const, panel = { place: 'icm', i: 2, overlay: true } as const, next = { place: 'plan', i: 3 } as const;
+    expect(stepOf(panel, view, true)).toBe('close');
+    expect(stepOf(panel, view, false)).toBe('pass');
+    expect(stepOf(panel, next, false)).toBe('show');
+    expect(stepOf(next, panel, false)).toBe('show');
+    expect(stepOf(next, view, false)).toBe('show');
+    expect(stepOf({ ...panel, i: 4 }, view, false)).toBe('show'); // a jump in the browser's history menu lands where it was sent
   });
 });

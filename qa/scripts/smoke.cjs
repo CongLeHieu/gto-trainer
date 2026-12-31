@@ -86,7 +86,7 @@ async function tab(page, name) {
     await ctx.close();
   }
   const headerText = await page.textContent('header');
-  rec('app loads, auth area (local mode or sign-in)', /Local mode|Đăng nhập|Đăng xuất/.test(headerText), headerText.slice(0, 80));
+  rec('app loads, auth area (local mode or sign-in)', /Lưu trên máy này|Đăng nhập|Đăng xuất/.test(headerText), headerText.slice(0, 80));
   // B-70: one-row header on desktop; on a phone a compact header with the sections in a bar at the bottom (UX-3).
   const headerBox = (p) => p.evaluate(() => ({
     h: document.querySelector('header').getBoundingClientRect().height, sw: document.documentElement.scrollWidth,
@@ -140,6 +140,11 @@ async function tab(page, name) {
     await page.reload();
     await page.locator('.section-nav').waitFor();
     rec('nav: Back returns to the last view, a reload stays on it', back === 'Lời giải' && (await at()) === 'Lời giải', back);
+    await page.locator('.settings-btn').click();
+    await page.locator('.drawer').waitFor();
+    await page.goBack();
+    await page.locator('.drawer').waitFor({ state: 'detached' });
+    rec('nav: Back closes the settings and stays on the view', (await at()) === 'Lời giải');
     await tab(page, 'Hands');
     await page.locator('.main-nav button', { hasText: 'Tra cứu' }).click();
     rec('nav: a section opens on the view used last', (await at()) === 'Lời giải');

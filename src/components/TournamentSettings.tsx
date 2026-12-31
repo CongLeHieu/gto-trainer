@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { useBackCloses } from './places';
 import {
   defaultSettings, MAX_SETTINGS_BYTES, readStoredSettings, serializeSettings, StoredSettings, summarize, syncAction,
   TournamentSettings,
@@ -174,6 +175,7 @@ function SettingsDialog({ onClose, children }: { onClose: () => void; children: 
   const downOnBackdrop = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useBackCloses(onClose);
 
   useEffect(() => {
     const root = dialogRef.current;
