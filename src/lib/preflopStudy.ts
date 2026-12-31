@@ -313,6 +313,8 @@ export const BEST_TIE_BB = 0.05;
 export const DEEP_JAM_BB = 20;
 /** From this stack the model jams more than anyone does. */
 export const VERY_DEEP_JAM_BB = 30;
+/** Up to VERY_DEEP_JAM_BB the smaller play must be one the solution makes, or its best reads against its own table (77 in the SB: all-in 97 %; realism 5, P-8). */
+const SMALL_PLAYED = 0.1;
 const smallPlayBb = (stackBb: number) => (stackBb >= 40 ? 0.5 : stackBb >= VERY_DEEP_JAM_BB ? 0.2 : 0.1);
 
 export interface PreflopReport {
@@ -505,7 +507,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     // Deep, as good as equal, and one of them risks the whole stack: the lesson is the smaller play, not the jam.
     let small = -1;
     for (let a = 0; a < nA; a++) {
-      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && evVsFold[a][h] > 0 && sol.ev[top][h] - sol.ev[a][h] < smallPlayBb(stackBb) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
+      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && evVsFold[a][h] > 0 && sol.ev[top][h] - sol.ev[a][h] < smallPlayBb(stackBb) && (stackBb > VERY_DEEP_JAM_BB || freq[a][h] >= SMALL_PLAYED) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
     }
     // Nobody shoves 40bb over an open and a call with aces: the squeeze is the play, whatever a model that never squeezes there says.
     const raise = sol.actions.indexOf('raise');

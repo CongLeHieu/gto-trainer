@@ -192,7 +192,7 @@ describe('small 3-bets the model never makes', () => {
     expect(modelDoubt({ ...r, reach: null, freq: [] }, 0).ok).toEqual(['raise']);
     expect(pfLosses(r, 0).loss[2]).toBe(0);
     const often = report({ summary: r.summary.map((x) => ({ ...x, pct: 25 })) });
-    expect(pfLosses(often, idx('JJ')).loss[2]).toBeCloseTo(0.23, 9);
+    expect(pfLosses(often, idx('99')).loss[2]).toBeCloseTo(0.23, 9); // JJ is a standard 3-bet since realism round 5
   });
   const PREMIUMS = ['AA', 'KK', 'QQ', 'AKs', 'AKo'];
   it('a small 3-bet or squeeze with AA–QQ, AK is never a mistake, however low the model values it (cold-calls P-1)', () => {

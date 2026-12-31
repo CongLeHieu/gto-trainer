@@ -12,7 +12,7 @@ import { positionLabels } from './chips';
 import { classOf } from './hands';
 import { isoSize, preflopGameErrors, preflopSizes, PREFLOP_MAX_STACK, SEAT_MIN_STACK, tableDepth, type PfAction, type PreflopGame } from './preflop';
 import { PF_GRID } from './preflopGrid';
-import { actionLabel, besideSeat, callNode, isCallKind, limpNode, nodeDepth, nodeSolution, shortBehind, PF_NODE_GROUPS, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
+import { actionLabel, besideSeat, callNode, isCallKind, isCallVsJam, limpNode, nodeDepth, nodeSolution, shortBehind, PF_NODE_GROUPS, preflopReport, type PreflopChoice, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
 import { MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
@@ -100,6 +100,21 @@ const isBountyHand = (hand: ParsedHand) => (hand.buyIn?.bounty ?? 0) > 0 || hand
 export const BOUNTY_NOTE = 'Giải bounty: chấm theo chipEV, chưa tính giá trị bounty (thực tế nên call / shove rộng hơn)';
 /** Off-grid opens further than this (bb) from the nearest grid size are not scored. */
 export const OPEN_SNAP_MAX = 0.4;
+/**
+ * The place in Study of a scored uniform-stack decision, for a table with the settings' `own` game; null when that game is another one
+ * (ante, open size, heads-up, the opener's seat missing). A sub-game only depends on the seats from the opener on, except for the pot of a classic ante.
+ */
+export function studyChoice(plan: PreflopPlan, own: PreflopGame): PreflopChoice | null {
+  const { game, node } = plan, seat = (p: number) => game.n - 1 - p;
+  const sbOpens = node.opener === game.n - 2;
+  if (game.stacks || (game.n === 2) !== (own.n === 2) || seat(node.opener) > own.n - 1 || game.openBb !== own.openBb || game.ante.type !== own.ante.type
+    || Math.abs(game.ante.amount - own.ante.amount) > 1e-9 || (game.ante.type === 'classic' && game.n !== own.n) || (sbOpens && !!game.sbLimp !== !!own.sbLimp)) return null;
+  return {
+    stackBb: game.stackBb, kind: node.kind, heroFromBb: seat(node.hero), openerFromBb: seat(node.opener),
+    villainFromBb: node.responder === undefined ? null : seat(node.responder), callerFromBb: node.caller === undefined ? null : seat(node.caller),
+  };
+}
+
 /** Raises over an SB limp (bb to) scored with the model's one size (3bb, heads-up 3.5bb), up to a third of the stack. */
 export const ISO_RANGE = { min: 2.5, max: 4, maxHu: 4.5 };
 
@@ -239,6 +254,8 @@ export interface HhScore {
   /** How often the solver takes the hero's action with this hand. */
   freqChosen: number;
   grade: DrillGrade;
+  /** Preflop solution: every action with this hand, how often it is played and its EV against folding (checking). */
+  options?: { label: string; freq: number; ev: number }[];
   chosen: string;
   best: string;
   notes: string[];
@@ -267,19 +284,23 @@ export function scorePreflop(plan: PreflopPlan, r: PreflopReport): HhScore | Unc
   const c = plan.cls;
   const b = r.best[c];
   // No solution to compare with (critic P-2, P-6): a hand the model never brings here, or an opponent's range that hardly exists.
-  if (!reached(r, c)) return { model: null, reason: 'Lời giải không vào tình huống này với tay bài đó, nên không có số liệu để chấm' };
+  // Facing an all-in the hand is only a price against his range: it has its EV also where the solution would have played it another way before (realism 5, P-3).
+  const away = !reached(r, c), priced = away && isCallVsJam(kind);
+  if (away && !priced) return { model: null, reason: 'Ở stack này lời giải chơi tay này theo hướng khác từ trước (ví dụ all-in thay vì call), nên không có số liệu để chấm' };
   if (r.rare || r.narrow) return { model: null, reason: 'Đối thủ hầu như không chơi kiểu này theo lời giải, nên không chấm được' };
-  if (!stableClass(r, c)) return { model: null, reason: 'Lời giải cho tay này chưa ổn định, nên không chấm' };
+  if (!priced && !stableClass(r, c)) return { model: null, reason: 'Lời giải cho tay này chưa ổn định, nên không chấm' };
   if (!realOptions(r.labels.length, plan.node)) return { model: null, reason: 'Bàn thật ở đây còn call được, mô hình thì không, nên không chấm' };
   const { loss, low, ok, soft } = pfLosses(r, c);
   const lossBb = loss[a];
-  const freqChosen = r.freq[a][c];
+  const freqChosen = priced ? 0 : r.freq[a][c];
   const notes = [...plan.notes];
+  if (priced) notes.push('Lời giải thường không tới đây với tay này, nên chỉ so giá call với range all-in của đối thủ');
   if (low === a) notes.push(CALL_LOW_NOTE);
   if (soft.includes(a)) notes.push(SOFT_NOTE);
   const doubt = ok.includes(a);
   if (doubt) notes.push(okNote(r.evVsFold[b][c] - r.evVsFold[a][c]));
-  return { lossBb, freqChosen, grade: doubt ? 'correct' : gradeOf(lossBb, freqChosen), chosen: actionLabel(kind, plan.action), best: doubt ? `${actionLabel(kind, plan.action)} hoặc ${actionLabel(kind, r.actions[b])}` : actionLabel(kind, r.actions[b]), notes };
+  const options = r.actions.map((x, i) => ({ label: actionLabel(kind, x, r.sizes[i]), freq: priced ? NaN : r.freq[i][c], ev: r.evVsFold[i][c] }));
+  return { options, lossBb, freqChosen, grade: doubt ? 'correct' : gradeOf(lossBb, freqChosen), chosen: actionLabel(kind, plan.action), best: doubt ? `${actionLabel(kind, plan.action)} hoặc ${actionLabel(kind, r.actions[b])}` : actionLabel(kind, r.actions[b]), notes };
 }
 
 export interface HhSummary {

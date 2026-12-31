@@ -4,12 +4,16 @@ import { memo, useMemo } from 'react';
 import { compute } from '../lib/compute';
 import { GRADES, GRADE_LABELS } from '../lib/drill';
 import { heroPreflopSpots, parseHandHistories, type HeroPreflopSpot, type ParsedHand, type ParseResult } from '../lib/handHistory';
-import { actionText, analyzeSpot, situationLabel, summarize, type HhResult, type HhSolvers } from '../lib/hhAnalysis';
+import { actionText, analyzeSpot, situationLabel, studyChoice, summarize, type HhResult, type HhSolvers } from '../lib/hhAnalysis';
 import type { PreflopSolution } from '../lib/preflopService';
 import type { StudySolution } from '../lib/worker';
 import { GradeBadge } from './GradeBadge';
 import { Card } from './Card';
 import { moduleStore } from './moduleStore';
+import { openInStudy } from './studyLink';
+import { useTournamentSettings } from './TournamentSettings';
+import { HAND_CLASSES } from '../lib/hands';
+import { fmtEvBb, preflopGameFromSettings } from '../lib/preflopStudy';
 
 /** Total size of the files read at once (a month of hands is a few MB). */
 export const HH_MAX_BYTES = 20 * 1024 * 1024;
@@ -114,6 +118,22 @@ function Summary({ results, total, running }: { results: HhResult[]; total: numb
   );
 }
 
+/** Every option of the solution with this hand, and the way into Study when the settings are the same game. */
+function Why({ r: { plan, result } }: { r: HhResult }) {
+  const settings = useTournamentSettings();
+  if (plan.model !== 'preflop' || 'model' in result || !result.options) return null;
+  const choice = studyChoice(plan, preflopGameFromSettings(settings, plan.game.stackBb));
+  return (
+    <details className="hh-why">
+      <summary>Các lựa chọn với {HAND_CLASSES[plan.cls].label}</summary>
+      <p className="muted">Tần suất của lời giải và EV so với {plan.node.kind === 'vsLimp' ? 'check' : 'fold'}:</p>
+      <ul>{result.options.map((o) => <li key={o.label}><b>{o.label}</b>: {Number.isFinite(o.freq) && <>{Math.round(o.freq * 100)}%, </>}{fmtEvBb(o.ev)}</li>)}</ul>
+      {choice ? <button type="button" className="link" onClick={() => openInStudy({ model: 'chipEV', cls: plan.cls, choice })}>Mở range trong Tra cứu</button>
+        : <span className="muted">{plan.game.stacks ? 'Giải bằng stack thật của bàn này nên không có sẵn trong Tra cứu.' : 'Muốn xem cả range trong Tra cứu: đổi Thiết lập giải cho giống bàn này (số người, ante, cỡ open).'}</span>}
+    </details>
+  );
+}
+
 const Row = memo(function Row({ r }: { r: HhResult }) {
   const { hand, spot, plan, result } = r;
   const scored = !('model' in result);
@@ -125,11 +145,11 @@ const Row = memo(function Row({ r }: { r: HhResult }) {
       <td data-label="Tình huống">{situationLabel(spot)}</td>
       {scored ? (
         <>
-          <td data-label="Bạn chơi" className={result.chosen !== result.best ? 'hh-wrong' : ''}>{result.chosen}</td>
+          <td data-label="Bạn chơi" className={result.grade !== 'best' && result.grade !== 'correct' ? 'hh-wrong' : ''}>{result.chosen}</td>
           <td data-label="Nên chơi">{result.best}{result.freqChosen > 0.05 && result.freqChosen < 0.95 && <span className="muted small hh-mix">lời giải chọn {result.chosen} {Math.round(result.freqChosen * 100)}%</span>}</td>
           <td data-label="EV mất" className={`num${result.lossBb > 0.005 ? '' : ' muted'}`}>{bb(result.lossBb)}bb</td>
           <td data-label="Đánh giá"><GradeBadge grade={result.grade} /></td>
-          <td data-label="Mô hình" className="small"><span>{plan.model && plan.modelLabel}</span>{result.notes.map((n) => <span key={n} className="muted hh-note">{n}</span>)}</td>
+          <td data-label="Mô hình" className="small"><span>{plan.model && plan.modelLabel}</span>{result.notes.map((n) => <span key={n} className="muted hh-note">{n}</span>)}<Why r={r} /></td>
         </>
       ) : (
         <>
