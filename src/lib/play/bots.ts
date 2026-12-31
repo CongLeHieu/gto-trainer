@@ -10,7 +10,7 @@ import { fnv1a64 } from '../preflopGrid';
 import type { PreflopNodeKind } from '../preflopStudy';
 import { PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import type { StreetSkews } from '../postflop/skew';
-import { bbSeat, EXTRA_WEIGHT, playGame, PlaySpot } from './spots';
+import { bbSeat, EXTRA_SHARE, EXTRA_WEIGHT, playGame, PlaySpot } from './spots';
 
 export type BotId = 'gto' | 'bluffer' | 'floater' | 'light3bet' | 'folder' | 'station';
 
@@ -170,6 +170,11 @@ export function flopRanges(m: TieEquityMatrix, spot: PlaySpot, res: Solution, po
     const at = { ...spot, stackBb: spot.covers![i] }, own = preflopSpot(playGame(at), sol, bbSeat(spot), pot, true);
     return own ? [...own.ranges.map((range, player) => ({ range, player })), ...flawed(at, sol)] : [];
   });
-  const ranges = s.ranges.map((range, p) => range.map((w, h) => (w > 0 ? w : [...bots, ...others].some((b) => b.player === p && b.range[h] > 0) ? EXTRA_WEIGHT : 0))) as PreflopSpot['ranges'];
+  const ranges = s.ranges.map((range, p) => {
+    const extra = range.map((w, h) => w <= 0 && [...bots, ...others].some((b) => b.player === p && b.range[h] > 0)), n = extra.filter(Boolean).length;
+    // a narrow range (heads-up 3-bet pots) must not fill up with them
+    const weight = Math.min(EXTRA_WEIGHT, (EXTRA_SHARE * range.reduce((a, w) => a + w, 0)) / n);
+    return range.map((w, h) => (extra[h] ? weight : w));
+  }) as PreflopSpot['ranges'];
   return { spot: { ...s, ranges }, bots };
 }

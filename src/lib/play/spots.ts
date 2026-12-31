@@ -87,6 +87,8 @@ const same = (bets: number[], raises: number[], maxRaises: number): StreetSizes 
  * strategy, too little to change the others'. Real range weights are at least MIN_RANGE_WEIGHT (0.02).
  */
 export const EXTRA_WEIGHT = 0.01;
+/** All of these hands together are at most this share of the range they join. */
+export const EXTRA_SHARE = 0.05;
 
 /** An all-in is offered as a bet, and as a raise over a bet, up to this many pots: bigger ones are almost never played, so answers to them are poor. */
 const MAX_JAM = 2.5;
