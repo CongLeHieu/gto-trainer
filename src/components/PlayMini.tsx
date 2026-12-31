@@ -8,7 +8,7 @@ import { mayTakeFocus } from './keys';
 import { HandReview, HandTable, STREET_LABELS, usePlayKeys } from './PlayTable';
 import { actMini, dealMini, miniStore, quitMini, setMiniConfig, startMiniRun } from './playMiniRun';
 import { GRADES } from '../lib/drill';
-import { pct, pctShare } from '../lib/format';
+import { fmtInt, pct, pctShare } from '../lib/format';
 import { botOf, isFlawed } from '../lib/play/bots';
 import {
   blindOf, chipsBehind, handsLeft, levelOf, matchOf, MINI_BLINDS, MINI_CHIPS, MINI_SIZES, MINI_SPEEDS, MiniHand, miniHand, miniPlace, miniRounds, MiniSize, MiniSpeed, MiniState,
@@ -18,8 +18,7 @@ import type { PlayView } from '../lib/play/playHand';
 import { HU_RAISE_BB, HU_SPOTS } from '../lib/play/spots';
 
 const SPEED_LABELS: Record<MiniSpeed, string> = { regular: 'Thường', turbo: 'Nhanh' };
-const chips = (x: number) => x.toLocaleString('vi-VN');
-const blinds = (big: number) => `${chips(big / 2)}/${chips(big)}`;
+const blinds = (big: number) => `${fmtInt(big / 2)}/${fmtInt(big)}`;
 
 export function PlayMini() {
   const { state, view, hand, error, dealing } = miniStore.use();
@@ -36,7 +35,7 @@ export function PlayMini() {
           <>
             {!state.done && <Header s={state} h={over || !hand ? null : hand} />}
             {state.done && <Finish s={state} />}
-            {won && over && !dealing && <p className="pm-won" role="status"><b>Bạn thắng {roundName(state.config, state.round).toLowerCase()}.</b> Trận sau gặp {opponent(state, state.round + 1)}, hai bên lại có {chips(MINI_CHIPS)} chip.</p>}
+            {won && over && !dealing && <p className="pm-won" role="status"><b>Bạn thắng {roundName(state.config, state.round).toLowerCase()}.</b> Trận sau gặp {opponent(state, state.round + 1)}, hai bên lại có {fmtInt(MINI_CHIPS)} chip.</p>}
             {error && <p className="warn" role="alert">{error}. <button className="link" onClick={() => void dealMini()}>Chia lại ván này</button></p>}
             {!view && !error && !state.done && <p className="muted" role="status">Đang chia bài…</p>}
             {view && hand && !error && (
@@ -63,7 +62,7 @@ function Setup() {
   return (
     <>
       <p className="muted small">
-        Đấu loại trực tiếp, mỗi trận một bot. Hai bên có {chips(MINI_CHIPS)} chip (40bb), blind tăng dần, hết chip là bị loại. Trận càng dài thì stack càng ngắn; dưới khoảng {Math.floor(HU_RAISE_BB)}bb chỉ còn all-in hoặc fold.
+        Đấu loại trực tiếp, mỗi trận một bot. Hai bên có {fmtInt(MINI_CHIPS)} chip (40bb), blind tăng dần, hết chip là bị loại. Trận càng dài thì stack càng ngắn; dưới khoảng {Math.floor(HU_RAISE_BB)}bb chỉ còn all-in hoặc fold.
       </p>
       <div className="field-row pb-config">
         <label className="field">Số người
@@ -98,9 +97,9 @@ function Header({ s, h }: { s: MiniState; h: MiniHand | null }) {
         </p>
       )}
       <div className="pm-chips">
-        <span>Bạn <b>{chips(s.chips.hero)}</b></span>
+        <span>Bạn <b>{fmtInt(s.chips.hero)}</b></span>
         <span className="pb-bar" role="img" aria-label={`Bạn có ${pct(share, 0)} số chip`}><span style={{ width: pct(share, 1) }} /></span>
-        <span>Bot <b>{chips(s.chips.bot)}</b></span>
+        <span>Bot <b>{fmtInt(s.chips.bot)}</b></span>
       </div>
     </div>
   );

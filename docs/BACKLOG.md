@@ -6,10 +6,104 @@ Defaults: GG table, 8-max, BB ante, freezeout (PKO until UX-3b). Mystery Bounty 
 
 ## Next
 
-_B-44 is split in two. **B-44a** shipped in PR #51 (docs/PREFLOP.md §9.1–9.4). **B-44b** (ICM preflop + chipEV ↔ ICM
-comparison) is in PR #53; design, checks and cost are in docs/PREFLOP.md §9.5._
+_In progress elsewhere: **UX-3a** (another thread; owns `places.ts`, `planRun.ts`, `PlanBar.tsx`,
+`TournamentSettings(Drawer).tsx`, the glossary dialog, `IcmTab.tsx`, `styles.css` and small parts of `DrillTab` /
+`DrillRun` / `PreflopDrill`). The package below was chosen so it does not collide with it._
 
-### Package B-44b: ICM preflop, chipEV ↔ ICM comparison (PR #53)
+### Package CLR-1: clear verdicts and numbers (B-94, B-95, B-96, B-105, B-107, B-108)
+
+Source: dogfood cycle-2026-12-31 (`qa/reports/cycle-2026-12-31/`: player U-2, U-3, U-4; ux-critic D-1, D-3, D-4).
+Size: about half a developer cycle (≈ 250–400 changed lines, no new feature). Phase: polish of shipped Phase 2/3 screens.
+
+**User story.** As a tournament player who studies in bb, I want every verdict, stage label and number to say one
+consistent thing: the "best" action agrees with the EV table, the stage is the one I am really in, the loss is in bb
+first, and 27.888 never reads as twenty-seven thousand. In Preflop 15–60bb Study I want the answer before the model
+notes.
+
+**Acceptance criteria (each testable)**
+1. **B-94 (U-2) verdict vs EV table.** In the preflop drill, when the action named "tốt nhất" is not the one with the
+   highest EV in the table (the deliberate `preflopReport` tie rule: deep, within `BEST_TIE_BB` / 0.1 / 0.2bb, the
+   smaller play beats the jam), the verdict says so on the same line, e.g. "tốt nhất là **Call** (All-in EV cao hơn
+   0.02bb nhưng đặt cả stack; mô hình coi là ngang nhau)". The Q2s case of U-2 (Call +0.18, All-in +0.20, Fold
+   chosen) shows that text. When best = highest EV the verdict is unchanged. The "tie" rule itself is **not** changed.
+   Implementation: `scorePreflop` (`src/lib/drillPreflop.ts`) returns the index of the top-EV action when it differs
+   from `best` (e.g. `top?: number`); the JSX change in `PreflopDrill.tsx` is limited to the two verdict lines
+   (:395, :397) — trivial overlap with UX-3a, merge last.
+2. **B-95 (U-3) stage label on a random table.** In the push/fold drill with "Bàn ngẫu nhiên", a drawn table size and
+   "còn N người" always agree with the stage label: "Bubble bàn cuối" only when players left = seats + 1 of that
+   table, "Bàn cuối" only when players left ≤ seats; no "Bubble bàn cuối · 5-max · còn 9" (9 left on 5-max is two
+   tables). The session report files the hand under the same label the spot header showed (one function for both,
+   `spotStageLabel` in `src/lib/drill.ts`, used by `drillReport.ts`). Root cause to find in the spot draw
+   (`drill.ts` / `drillField.ts` / `drillPolicy.ts:49`, where `playersLeft` comes from the settings' table size while
+   the seats come from the drawn table): fix the draw so players left follows the drawn table size, not only the label.
+   Regression test in `tests/` with a seeded 5-max final-table / FT-bubble draw.
+3. **B-96 (U-4) one number convention.** Decimal point "." (as everywhere: 0.18bb), thousands separator "," (as the
+   header and ICM already show "1,000"). New helper `fmtInt(n)` (and, if needed, `fmtNum(x, d)`) in
+   `src/lib/format.ts` with en-US grouping; every `toLocaleString('vi-VN')` / bare `toLocaleString()` on a count or a
+   chip amount in `src/lib` and `src/components` goes through it (list: `preflopStudy.ts:688`, `icm.ts:121,168`,
+   `tournament.ts:203,296,317,327,564`, `MultiPushFold.tsx:83,84,177`, `EquityTab.tsx:111`, `SolverTab.tsx:68`,
+   `PlayMini.tsx:21`, `TourneyRun.tsx:340`, and the one-line `DrillRun.tsx:626`). Dates (`display.ts:14`) keep
+   vi-VN. A grep test (or unit test of `fmtInt`) guards it: `rg "toLocaleString\('vi-VN'\)" src` returns only the date
+   helper. Buy-in amounts in the push/fold verdict have at most 2 decimals ("27.89 buy-in").
+4. **B-105 (D-1) answer first in Preflop 15–60bb Study.** `whyOpen` defaults to `false`
+   (`src/components/PreflopStudy.tsx:53`); `#pfs-why` is rendered **after** the result panel; the closed summary
+   carries a one-line teaser ("Vì sao xấp xỉ? — postflop ước lượng, một người theo, chipEV"); the yellow warning's
+   "Vì sao?" link still opens and scrolls to it. No backlog IDs (B-xx) in player-facing text: they move to
+   `docs/PREFLOP.md`. At 1280x800 the grid starts above y 800 on a first visit; at 390x844 above y 1,300.
+5. **B-107 (D-3) one unit in the push/fold verdict.** `DrillFeedback.tsx`: the verdict line leads with bb ("Sai —
+   T4o: fold tốt hơn shove 0.59bb"); the $EV in buy-ins (2 decimals at most, or 3 significant digits below 0.01) and
+   the % pool go to one muted row of the EV table; % pool is shown only at Cấp 3+ or with ICM/PKO, never with 4
+   decimals. chipEV spots are unchanged apart from the order. `bundle.DrillFeedback.js.raw` is at 99.2% of budget:
+   the change must not grow the chunk (it should shrink); if it does, re-base with a written reason.
+6. **B-108 (D-4) one stat format.** Accuracy is an integer "/100" everywhere it is shown (`DrillLevelUi.tsx:48`,
+   `DrillStatsLine.tsx:15`, the history tables `DrillTab.tsx:677` (one cell; overlap with UX-3a trivial) and
+   `PreflopDrill.tsx:248`, `TrainingPlan.tsx`). The EV-loss rate is named "EV mất /100 QĐ" with the existing
+   `Term id="ev-loss"` tooltip in `DrillStatsLine.tsx:16` and the plan table header `TrainingPlan.tsx:245`;
+   `TrainingPlan.tsx:172` says "quyết định", not "tay". No "bb/100" remains for a loss (grep check).
+
+**UI notes.** No new components, no `styles.css` change (UX-3a owns it): use existing classes (`muted small`, `numc`).
+Vietnamese copy, the action names stay as on the buttons. Keep smoke expectations (`qa/scripts/smoke.cjs`) in sync if
+any matched text changes (verdict wording, "Accuracy", "bb/100").
+
+**Poker / maths notes and assumptions.**
+- B-94: the tie rule is a teaching choice (realism review 2, D-5): at deep stacks a jam that is "as good as equal" is
+  not the lesson. The loss stays measured against the named best (0.18bb in U-2). **Poker-critic must check:** the
+  wording does not tell a player that a jam within 0.02bb is wrong, and whether the loss should instead be measured
+  against the top EV when the chosen action is fold (U-2: 0.18 vs 0.20bb — accept either, but say which).
+- B-95: **poker-critic must check** the players-left rule per drawn table size (FT bubble = seats + 1; final table
+  ≤ seats; ICM field of the spot uses the same number) and that no stage preset is mislabelled on 5- and 6-max.
+- B-96 / B-107: values only change format, not meaning; units: bb = chip EV, buy-in = $EV share × pool.
+- U-7 (deep-jam ICM outputs) is **not** in this package (B-99); this package only stops the verdict contradicting
+  the table.
+
+**Test plan.**
+- Unit: `scorePreflop` returns the top action when it differs from best (fixture from the U-2 numbers) and none when
+  they agree; the random-table draw (seeded) never yields a final-table stage with players left > seats + 1, and
+  `spotStageLabel` = report group label; `fmtInt(1000) = "1,000"`, `fmtInt(27888) = "27,888"`.
+- Grep guard (test or CI script) for `toLocaleString('vi-VN')` outside the date helper and for "bb/100" in components.
+- Browser (tester, port 4173): Preflop Study first visit at 1280 and 390 (grid position, "Vì sao?" link opens the
+  panel); push/fold drill Cấp 3 ICM verdict text; preflop drill deep spot with best ≠ top EV; session boxes show
+  "Accuracy N/100" in all three places.
+- QA round: tester, reviewer, poker-critic (B-94, B-95 checks above), realism-checker (graded screens), ux-critic
+  (copy and hierarchy), performance-engineer (DrillFeedback / PreflopStudy chunk sizes only).
+
+**Files.** `src/lib/drillPreflop.ts`, `src/lib/drill.ts` (+ `drillField.ts` / `drillPolicy.ts` / `drillReport.ts`
+if the root cause is there), `src/lib/format.ts`, `src/lib/preflopStudy.ts`, `src/lib/icm.ts`,
+`src/lib/tournament.ts`, `src/components/PreflopStudy.tsx`, `DrillFeedback.tsx`, `DrillLevelUi.tsx`,
+`DrillStatsLine.tsx`, `TrainingPlan.tsx`, `MultiPushFold.tsx`, `EquityTab.tsx`, `SolverTab.tsx`, `PlayMini.tsx`,
+`TourneyRun.tsx`; one-line touches in `PreflopDrill.tsx` (:248, :395, :397), `DrillTab.tsx` (:677),
+`DrillRun.tsx` (:626) — the only overlap with UX-3a, all trivial; rebase on UX-3a if it merges first.
+`docs/PREFLOP.md` (the B-IDs moved out of the Study copy), `tests/`.
+
+**Out of scope.** B-93 (setup change reaching a running preflop drill: needs `PreflopDrill` + settings drawer, after
+UX-3a), U-7 / B-99 deep-jam model warnings, the drill spot mix (B-45c P-4), D-2 layout above the fold (B-106),
+colour tokens D-5 / D-9 (need `styles.css`), the jam-over option (R-4 / B-97), any change to the best-action tie
+rule or to the grades.
+
+**Next after CLR-1 (by score, constraint permitting):** B-93 (high bug, right after UX-3a merges), B-117 (Study
+auto-solve blocks the worker), B-97 (say beside Call / Fold that the jam-over is missing), B-121 (perf budgets).
+
+### Package B-44b: ICM preflop, chipEV ↔ ICM comparison (shipped, PR #53; deferred items below stay open)
 
 - **Built.** Generalized payoffs (called pots as per-seat lotteries; chipEV speed unchanged), ICM payoffs from the
   push/fold engine in bb-equivalents, the opener's fold value from the later openers' chipEV strategies evaluated under
@@ -45,16 +139,16 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 ## Open
 | ID | Title | Type | Source | Score | Phase |
 |---|---|---|---|---|---|
-| B-44 | P3-2: **B-44a shipped** (PR #51: 4-bet to size + 5-bet jam, stack-off at low SPR, Study nodes after a raise, grid format 3). **B-44b in PR:** ICM preflop on demand + chipEV ↔ ICM comparison (PREFLOP.md §9.5); PKO preflop deferred to B-48 | feature | user plan Phase 3 batch 2 (+ dogfood U-15 "no ICM / bounty at 15–60bb", U-4 "BB vs BTN 25bb 3-bet 0%" = known P3-1a P-5) | high | 3 |
+| B-44 | P3-2: **B-44a shipped** (PR #51: 4-bet to size + 5-bet jam, stack-off at low SPR, Study nodes after a raise, grid format 3). **B-44b shipped** (PR #53): ICM preflop on demand + chipEV ↔ ICM comparison (PREFLOP.md §9.5); PKO preflop deferred to B-48 | feature | user plan Phase 3 batch 2 (+ dogfood U-15 "no ICM / bounty at 15–60bb", U-4 "BB vs BTN 25bb 3-bet 0%" = known P3-1a P-5) | high | 3 |
 | B-45 | P3-3: Trainer drills for every preflop node (Fold / Call / Raise / 3-bet / 4-bet / All-in). **Built** (docs/TRAINER.md §6): Trainer → "Preflop 15–60bb", every node kind, chipEV or ICM, session stats in memory | feature | user plan Phase 3 batch 3 (+ dogfood U-15: the grinder's #2 request) | high | 3 |
-| B-45c | Preflop drill leftovers after B-45b (levels, RNG / timebank, history, report, "Drill lại", Study link shipped: docs/TRAINER.md §6.1): F-4 several hands per ICM sub-game, F-5 ICM cache, F-6 smaller answers, P-4 frequency-weighted spots, U-5 chosen-action text mark, U-9/U-10/U-12/U-14–U-16 (qa/reports/B-45/fixer.md); QA B-45b: smoother Cấp 1 → 2 step, push/fold local history lost between two tabs (T-1, fixed for preflop only), push/fold vs preflop timeout rule; code clean-up in qa/reports/B-45b/skills.md | feature | B-45b | med | 3 |
+| B-45c | Preflop drill leftovers after B-45b (levels, RNG / timebank, history, report, "Drill lại", Study link shipped: docs/TRAINER.md §6.1): F-4 several hands per ICM sub-game, F-5 ICM cache, F-6 smaller answers, P-4 frequency-weighted spots (dogfood cycle-2026-12-31 U-6: 7 of the first 9 spots were limp pots with all 12 kinds on), U-5 chosen-action text mark, U-9/U-10/U-12/U-14–U-16 (qa/reports/B-45/fixer.md); QA B-45b: smoother Cấp 1 → 2 step, push/fold local history lost between two tabs (T-1, fixed for preflop only), push/fold vs preflop timeout rule; code clean-up in qa/reports/B-45b/skills.md | feature | B-45b | med | 3 |
 | B-46b | SB limp leftovers (the bots and the heads-up mini-tournament limp: done, docs/BOTS.md): grade the limper's second decision in hand histories, a BvB summary by stack (docs/PREFLOP.md §10) | feature | QA B-46 | med | 3 |
 | B-47 | Preflop: multiway (cold call + squeeze, BB overcall) beyond the one-responder model | feature | PM P3-1 (+ dogfood U-4 "SB vs BTN 40bb all-in 16%" = known P3-1a P-2, BB-only flats) | med | 3 |
 | B-48 | Preflop: per-seat stacks (final table) in the preflop solver, then PKO preflop (bounty on a bust; `PreflopPayoff` already takes winner / loser) | feature | PM P3-1 | med | 3 |
 | B-49 | Preflop: calibrate the equity-realization factors against our own postflop solver, then replace them by postflop sub-solves | feature | PM P3-1 | med | 4 |
 | T-7 | Trainer: tournament run mode (rising blinds, changing stacks, $EV). **Built** (docs/TRAINER.md §7): Trainer → "Chơi cả giải", push/fold from a stage preset to the end, table balancing, field busts, place + prize, EV lost in bb and buy-ins, run kept in localStorage | feature | user + docs/TRAINER.md | med | 3 |
 | R-1 | **Realism review 1** (qa/reports/realism-1/, owner 2026-12-25: every gap with a real table gets fixed). Round 1 shipped: tournament run asks every turn, side pots, real blind schedule. Round 2 (qa/reports/realism-2/): drills (pot + price line, no push/fold spots or grades where real players raise small / limp, tolerated hands where the model's error is larger than the difference: `modelDoubt`, ITM), hand import (3-bets, no grade off the solution), run (every unscored turn listed with its price), range syntax, glossary. Round 3 shipped (docs/BOTS.md, last section): Đấu bot (own bet size after the flop, board street by street, dealer button, deciding kicker, whole chips, choice at 2bb, no repeated flops). Still open: satellite $EV in seats (realism-2 lookup R-9) | feature | owner | high | 5 |
-| R-4 | Resteal drill (12–25bb shove over an open), as a preset of the preflop drill: every seat's 3-bet shove, after the cold-call release (B-47). Done 2026-12-31: a turn behind a shove and a call is graded in the tournament run (`overcall.ts`). Left: the same spots in the push/fold drill, call against all-in over the top | feature | realism 2 (critic D-14), 4 | high | 3 |
+| R-4 | Resteal drill (12–25bb shove over an open), as a preset of the preflop drill: every seat's 3-bet shove, after the cold-call release (B-47). Done 2026-12-31: a turn behind a shove and a call is graded in the tournament run (`overcall.ts`). Left: the same spots in the push/fold drill, call against all-in over the top (+ dogfood cycle-2026-12-31 U-5: BTN 10bb K9o facing a 6.5bb HJ shove with SB / BB behind has only Call / Fold; interim label in B-97) | feature | realism 2 (critic D-14), 4 | high | 3 |
 | R-2 | Preflop model: calls of an open from every seat (B-47) and called pots valued by the postflop solver (B-49): AA flat in the BB "costs 6.57bb", BTN folds 87s–65s at 50bb, BB folds too much. When it ships, re-check or drop the hand lists and bands of `modelDoubt`. Needs a new preflop grid and flop rebuild | feature | realism 1: U-3, U-6, X-1, X-2 | high | 4 |
 | R-3 | Tournament run with small raises and postflop play: use the bot engine heads-up, then for two-player pots; side-pot betting after an all-in is called ; needs the preflop solves with a stack per seat (B-48) | feature | realism 1: U-5, verify-run R-3 | high | 5 |
 | R-10 | Bot flaws, with the next flop rebuild after B-47: the calling station calls all-ins on the turn and river without a pair or draw (K2 high for 12bb); hands a bot adds before the flop (light 3-bet caller) bluff at the solver's rate when checked to, so slow-playing is the best exploit against it more often than against a real light caller; flop data for hands the player opens a little too wide (54s BTN), now not graded | realism | realism 4 (P-1, P-3, P-5) | high | 4 |
@@ -95,6 +189,41 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | B-91 | ICM helper pool sizing (perf F-3): measure on a real 8-core device; if scaling holds, allow `min(5, cores − 2)` helpers | perf | QA DRILL-1 perf F-3 | 2 (2×1÷1) | — |
 | B-92 | Satellite bubble scenario on evenly split tables (11 left on 8-max = 6 + 5; today a full table, `satSeats`): its hero buckets and the "safe vs medium" lesson need re-checking short-handed | feature | DRILL-3 (D-2 rest) | 1 (2×1÷2) | 2 |
 | B-66d | Bench: `app.firstLoad.session.prod` (preview of `bench/results/dist-prod`, Supabase faked by `page.route`, CDP Fast 3G, nav start → `.hdr-user`), budget ≈ origin/main + 10% (~2,100 ms), so a startup waterfall that only exists with env (B-66a perf F-1) is caught by `npm run bench` | chore | QA B-66a perf F-3 | low | — |
+| **Dogfood cycle-2026-12-31** (`qa/reports/cycle-2026-12-31/`: player U-1…U-12, ux-critic D-1…D-11, perf F-1…F-7 + 20 budget failures; score = impact × confidence ÷ effort S1 / M2 / L4; **PC** = poker-critic input needed) | | | | | |
+| B-93 | **Bug, high (U-1):** a saved Thiết lập giải change (stage Bubble, PKO) does not reach a running preflop drill: the header shows PKO, the next 5+ spots still say "Giữa giải (mid)"; only a reload applies it, and the reload wipes the session stats. Apply the saved setup from the next dealt hand (keep the session stats, mark the change in the history), or say "áp dụng từ phiên sau" at save time. Touches `PreflopDrill.tsx` and the settings drawer → **after UX-3a merges**; check the push/fold drill for the same | bug | player U-1 | 6 (4×3÷2), high bug | 3 |
+| B-94 | Preflop drill verdict names Call best while All-in shows higher EV (U-2: Q2s 40bb bubble, Call +0.18 vs All-in +0.20): the deliberate deep tie rule must be said in the verdict (PC) | bug | player U-2 | 9 (3×3÷1) — **in CLR-1** | 3 |
+| B-95 | Push/fold random table: "Bubble bàn cuối · 5-max · còn 9/1.000" (two tables), and the session report files the same hands under "Bàn cuối"; players left must follow the drawn table size (PC) | bug | player U-3 | 6 (3×2÷1) — **in CLR-1** | 2 |
+| B-96 | One number convention: "27.888 buy-in" next to "còn 9/1.000 người" and "1,000 entry" / "100,000 mẫu" elsewhere; `.` decimal, `,` thousands everywhere (`fmtInt`) | content | player U-4 | 6 (2×3÷1) — **in CLR-1** | — |
+| B-97 | Push/fold drill facing a shove with players behind: say beside Call / Fold that the jam-over (isolation) is not offered and the players behind are treated as folding (owner goal: what is missing is said beside the buttons); the real option is R-4. Touches `DrillRun.tsx` (after UX-3a) | content | player U-5 | 9 (3×3÷1) | 2 |
+| B-99 | ICM preflop outputs a pro would not trust, with no warning (U-7): Q2s limp-jam 40bb at 96% on the bubble, 59–60bb open-jams costing only −0.16 / −0.29bb, Q4s 39bb jam over an SB open +0.24bb; "Equity all-in 49%" is vs the whole limp range, not the calling range. Flag deep-jam EVs as a model artifact (like the limp note) and show equity vs the calling range (PC; with B-49 / R-2) | content | player U-7 | 3 (3×2÷2) | 3 |
+| B-100 | Soi hand: grade an imported bounty / ICM tournament hand with a chosen setup (reuse Thiết lập giải: payouts, stage, bounties) instead of chipEV only (U-8: GG Bounty Hunters) | feature | player U-8 | 4.5 (3×3÷2) | 7 |
+| B-101 | Đấu bot end-of-hand stacks and pot are stale ("Bạn còn 26.8bb", "Pot 5.9bb" after the bot folds to a 3-bet to 9bb); show final stacks after the pot is awarded | bug | player U-9 | 6 (2×3÷1) | 5 |
+| B-102 | Đấu bot labels the bot's bet "All-in 20bb · còn 1bb" when it covers the hero: say "Bet 20bb (bạn all-in)" | content | player U-10 | 3 (1×3÷1) | 5 |
+| B-103 | Đấu bot: choosing "Đối thủ ẩn danh" did not take effect on the first hand (maybe the tool); Space does not deal while focus is on a dropdown (verify first) | friction | player U-11 | 1 (1×1÷1) | 5 |
+| B-104 | Phone details: setup button shows only "⚙..."; buttons still show "(Space)" / "(F)" / "(2)" (ux-critic says hints are hidden on real touch: verify on a clean touch context); a large gap between the cards and the buttons on the bot table | ux | player U-12 | 4 (2×2÷1) | — |
+| B-105 | Preflop 15–60bb Study opens with a 560px (1,500px on a phone) "Vì sao xấp xỉ?" wall above the grid, with backlog IDs in player copy: closed by default, below the result, teaser line | ux | ux-critic D-1 (+ B-44a U-9) | 12 (4×3÷1) — **in CLR-1** | — |
+| B-106 | Laptop 1280x800: the decision is below the fold in both drills and in Đấu bot (`.pb-log` / `.pb-do` reserve empty space; two-column layout at ≥ 900px); check whether UX-3a's settings fold applies on desktop first | ux | ux-critic D-2 | 6 (4×3÷2) | — |
+| B-107 | Push/fold verdict gives the same loss in % pool, buy-in and bb, bb last: lead with bb, $EV and % pool as muted detail | ux | ux-critic D-3 | 9 (3×3÷1) — **in CLR-1** | — |
+| B-108 | Accuracy written three ways ("0", "0.0/100", "0.0"); "bb/100" used for a loss (a win rate to a poker player) and "/100 tay" vs "/100 quyết định": one format, "EV mất /100 QĐ" | ux | ux-critic D-4 | 6 (2×3÷1) — **in CLR-1** | — |
+| B-109 | Range and Equity pickers use the raise orange for "in range": neutral selection token (`--sel`) when no action is known (`RangeGrid.tsx:26`; needs `styles.css`, after UX-3a) | ux | ux-critic D-5 | 6 (2×3÷1) | — |
+| B-110 | Nash multiway table clipped at 390px with no hint: reuse UX-3a's scroll hint, short headers at ≤ 560px (after UX-3a) | ux | ux-critic D-6 | 6 (2×3÷1) | — |
+| B-111 | Nash, Range, Equity, ICM have no view title (`<h2>` + `document.title`; UX-3 D-6 rest) | ux | ux-critic D-7 | 6 (2×3÷1) | — |
+| B-112 | Keyboard shortcuts differ between drill (R / A) and Đấu bot (2 / 3 / 4): `PlayTable.tsx:26` all-in = A, first raise = R, digits only for extra sizes | ux | ux-critic D-8 | 6 (2×3÷1) | 5 |
+| B-113 | Fold button is brown (`--cell`), fold cells are slate (`--act-fold`): use `--act-fold` on fold buttons (needs `styles.css`; see B-73b "warmer --act-fold" owner choice) | ux | ux-critic D-9 | 3 (1×3÷1) | — |
+| B-114 | Range on a phone: brush after the grid; sticky brush row above the grid, grid in `.panel` | ux | ux-critic D-10 | 2 (2×2÷2) | — |
+| B-115 | Nash needs a "Giải" click while Lời giải auto-solves: auto-solve on open / input change (debounced), "Giải lại" for long ICM / FGS runs (mind B-117) | ux | ux-critic D-11 | 4 (2×2÷1) | — |
+| B-116 | Perf F-1 (high, repo scale): generated flop sets committed to git at ~33 MB gz per generation (pack 171 MB, 4 regenerations): flop budgets in the bench, a smaller format (u8 strategies), then move the sets out of git (release asset / Blob / Storage); regenerate only on real solver changes | perf | perf F-1 | 3 (4×3÷4) | — |
+| B-117 | Perf F-2: "Tra cứu" opens on Lời giải, whose auto-solve keeps the shared worker busy after the user leaves (Range import 816 ms vs 204 ms): abort on unmount (signal) or defer ~300 ms; bench case "Tra cứu → Range → import" | perf | perf F-2 | 9 (3×3÷1) | — |
+| B-118 | Perf F-3: Lab flop solve holds ~278 MB WASM memory: gate by estimated entries on low-memory devices, terminate the postflop worker after a flop solve | perf | perf F-3 | 3 (3×2÷2) | 4 |
+| B-119 | Perf F-4: unbounded flop-file cache in the bot game (`playBotRun.ts:82`, up to ~70 MB): `lru(16–32)` | perf | perf F-4 | 6 (2×3÷1) | 5 |
+| B-120 | Perf F-5: chipEV final-table run bench samples 2 hands (realism rules end the run): seed / stacks for ≥ 10 hero hands, re-base `.reports` | chore | perf F-5 | 3 (1×3÷1) | — |
+| B-121 | **Budget failures (20, treated as bugs) + process (perf F-6, F-7):** re-base the lazy-chunk budgets with written reasons (TourneyRun js/css, postflopWorker, worker, pkoRatio, Glossary, drillFilter, spr10 wasm memory, preflop grid file max / total raw); **trim `bundle.index.css`** (first paint, 48.6 / 47 KB raw, do not re-base; after UX-3a, which owns `styles.css`); run `npm run bench` + `bench/check.mjs` in the developer step of `/improve-loop`; keep new views lazy (`index.js` 86.5 / 91 KB gz) | bug | perf §1, F-6, F-7 | 9 (3×3÷1) | — |
+| B-122 | Satellite random tables (realism CLR-1 R-1, R-2): the bubble is dealt at a full table that balancing cannot produce ("Bubble · 8-max · còn 11/100": real 6 + 5), `satSeats` (`drill.ts:345`) → `drillSeats`; the satellite "ITM (vừa vào tiền)" stage is the stone bubble (players left = seats + 1): disable it for satellites or label it Bubble; re-check the B-60 satellite lessons | bug | realism CLR-1 R-1, R-2 | 6 (3×2÷1) | — |
+| B-123 | Chơi cả giải (realism CLR-1 R-7): when the hero busts no other table busts that hand (`tourneyRun.ts:584` returns before field busts), so a bust at 151 left with 150 paid is always 151st; draw the field busts first, and hand-for-hand on the money bubble: busts at different tables in one hand tie and split the prizes of the places they span (TDA); seeded regression test | bug | realism CLR-1 R-7 | 6 (3×2÷1) | — |
+| B-124 | Spot header wording (poker-critic CLR-1 P-4 = realism R-6, P-5): a short-handed final table reads "3-max" in a 9-max event: "bàn 3 người (giải 9-max)" whenever seats < tableSize (`spotTableLabel`; update the tests that assert "N-max"); FT-bubble spots: one muted line "4 người ở bàn kia: giả định stack TB Xbb" | ux | poker-critic CLR-1 P-4, P-5; realism R-6 | 4 (2×2÷1) | — |
+| B-125 | History panel "Lịch sử" stage rows (reviewer CLR-1 R-3, second half): still keyed by the drill stage, so FT-bubble and "Gần bubble" hands sit under "Bàn cuối" / "Bubble" while the session report splits them; history rows need the spot (players left, seats, table stage) to reuse `stageKeyOf` | ux | reviewer CLR-1 R-3 | 2 (1×2÷1) | — |
+| B-126 | UX-3a hand-offs from CLR-1: the ICM tab still uses vi-VN numbers ("1.000 entry", tester T-2, ux D-10: remove the `IcmTab.tsx` exemption in `tests/clr1.test.ts`); right-edge fade on `.scroll-x` (ux D-6, `styles.css`); Preflop Study first screen at 1280x800 (ux D-7: model note beside the grid, no empty status row) | ux | tester CLR-1 T-2; ux-critic D-6, D-7, D-10 | 4 (2×2÷1) | — |
+| B-127 | CLR-1 verify leftovers: the session "EV mất" tally adds a capped call (0.29bb) as a measured loss — label it or keep the model gap apart (realism R-8 second half); Accuracy 0/100 on a group with one small mistake — hide below N decisions as Chơi cả giải does (player U-4); two stack conventions between the drills (U-6); "Giai đoạn 4" in user copy and a 3-bullet summary for "Vì sao xấp xỉ?" (U-7); static-ICM "Sai" at very short stacks the card itself calls too tight (U-8); push/fold drill "Pot" is the effective pot (realism R-9) | content | realism-checker CLR-1 verify R-8, R-9; player U-4, U-6, U-7, U-8 | 3 (3×2÷2) | — |
 
 ### Deferred from the P3-1a QA round (fixer, 2026-12-04; reports in qa/reports/P3-1a/)
 - **B-43 (1b grid):**
@@ -278,6 +407,7 @@ Updated 2026-12-22 (PM, after PR #42): DRILL-1 shipped (B-59, B-22, B-83, the B-
 | UX-3a | Phone and Back: Back closes the settings and the glossary and returns to the scroll position; the plan bar stays while its step is unfinished; drill settings fold into one line while a hand is shown; bigger touch targets, titles on every lookup view, same wording and form rows, ICM table fades where it goes on | UX-3 ux-critic D-3, D-4, D-6, D-9–D-12, P-4, tester T-6 |
 | UX-3b | A new visitor starts on a freezeout instead of a PKO (`defaultSettings`); saved settings and the GGPoker site preset are unchanged | UX-3 ux-critic D-5 |
 | B-72, B-73, B-75 | UX-2: one hand grid with arrow keys, legends, Nash ramp, scales, touch targets; Vietnamese grades and badges, share image, icons, login email templates | UX-2 PR |
+| B-44b | ICM preflop on demand + chipEV ↔ ICM comparison in Study (PREFLOP.md §9.5); deferred items listed under "## Next" | PR #53 |
 | B-1 | Tournament settings model + settings panel | PR #12 |
 | B-2 | ICM engine + bubble factors + ICM calculator tab | PR #14 |
 | B-3 | Multiway push/fold solver (≤ 20bb): shove + call-off from every seat, antes, chipEV / ICM / PKO | PR #17 |

@@ -17,6 +17,7 @@
 // group's stack. Future hands (FGS) are a layer on top: pushfoldMulti.ts.
 import { rng } from './cards';
 import { FieldGrid, fieldGrid, RaceGroup, raceEquity, raceGroupEquity } from './icmField';
+import { fmtInt } from './format';
 import { isInt, isNum } from './num';
 
 /** Plain stack lists up to this size are solved exactly; longer ones use Monte Carlo. Also the table limit whenever
@@ -118,7 +119,7 @@ export function icmInputErrors(stacks: number[], payouts: number[], others?: Fie
   const groups = groupList(others);
   if (groups.length > MAX_FIELD_GROUPS) err.push(`Tối đa ${MAX_FIELD_GROUPS} nhóm stack ngoài bàn`);
   else if (!groups.every((g) => g && isInt(g.count) && g.count >= 0)) err.push('Số người ngoài bàn phải là số nguyên ≥ 0');
-  else if (fieldCount(others) > MAX_OTHERS) err.push(`Số người ngoài bàn tối đa ${MAX_OTHERS.toLocaleString('vi-VN')}`);
+  else if (fieldCount(others) > MAX_OTHERS) err.push(`Số người ngoài bàn tối đa ${fmtInt(MAX_OTHERS)}`);
   else if (!groups.every((g) => g.count === 0 || (isNum(g.stack) && g.stack > 0))) {
     err.push(groups.length > 1 ? 'Stack mỗi nhóm ngoài bàn phải lớn hơn 0' : 'Stack trung bình ngoài bàn phải lớn hơn 0');
   }
@@ -165,7 +166,7 @@ function prepare(stacks: number[], payouts: number[], others: Field | undefined,
   // Payouts already checked with this cache are not read again (a 100k field pays > 10,000 places).
   const e = icmInputErrors(stacks, paid?.size ? [1] : payouts, others);
   if (opts.samples !== undefined && !(isInt(opts.samples) && opts.samples >= 1 && opts.samples <= MAX_SAMPLES)) {
-    e.push(`Số mẫu Monte Carlo phải là số nguyên từ 1 đến ${MAX_SAMPLES.toLocaleString('vi-VN')}`);
+    e.push(`Số mẫu Monte Carlo phải là số nguyên từ 1 đến ${fmtInt(MAX_SAMPLES)}`);
   }
   if (e.length) throw new Error(e.join('; '));
   const m = fieldCount(others);

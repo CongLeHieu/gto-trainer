@@ -14,6 +14,7 @@ import { actionColor, RangeGrid } from './RangeGrid';
 import { onStudySpot, openInStudy } from './studyLink';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { diverging, fmtBb, fmtBf, pct } from './display';
+import { fmtInt } from '../lib/format';
 import { handFocus, moduleStore } from './moduleStore';
 import { HAND_CLASSES, rangePercent } from '../lib/hands';
 import { bountyRatio, bountyRatioText, bountyRatioWarn, PKO_SEATS_NOTE, PKO_SEATS_TITLE } from '../lib/pkoRatio';
@@ -115,7 +116,7 @@ function PushFoldStudy() {
         <h2>Lời giải push/fold ≤ 20bb</h2>
         <p className="muted small">
           Theo Thiết lập giải: {tableLabel(n)}, {anteLabel(settings.ante)}, {EVENT_LABELS[settings.eventType]}, {STAGE_LABELS[settings.stage]},
-          {' '}{settings.fieldSize.toLocaleString('vi-VN')} người (còn {settings.playersLeft.toLocaleString('vi-VN')}).
+          {' '}{fmtInt(settings.fieldSize)} người (còn {fmtInt(settings.playersLeft)}).
         </p>
         <SpotControls settings={settings} sp={sp} />
         <div className="row">

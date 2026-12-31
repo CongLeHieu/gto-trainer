@@ -286,7 +286,13 @@ is not shown there (QA P3-1a R-7 / T-5). The preflop view adds what push/fold ca
 - Title `h3.pf-title`: "{HERO} open (RFI) — {S}bb — chipEV" (node "Open (RFI)", as the Trainer; was "mở bài", QA P-8), "{HERO} vs {OPENER} open {o}bb — {S}bb — chipEV",
   "{HERO} vs {OPENER} all-in — {S}bb — chipEV", followed by the badge `.pf-approx` "xấp xỉ" (tooltip: first sentence
   of the panel below).
-- Collapsible panel "Vì sao xấp xỉ?", placed above the results so the disclosure is on the first screen (QA FIX-3 P-1) (open the first time, state remembered in the module store; QA P3-1a P-2 / P-3 /
+- Collapsible panel "Vì sao xấp xỉ?". Since CLR-1 (B-105, ux-critic D-1 of cycle-2026-12-31) it is placed **after** the
+  results and **closed** the first time (state remembered in the module store), so the grid is above the fold; its summary
+  carries a one-line teaser ("— postflop ước lượng, một người theo, chipEV" / "ICM bàn stack đều"), and the warning's
+  "Vì sao?" link opens it and scrolls to it. It replaced FIX-3 P-1 (above the results, open). No backlog IDs in its copy:
+  the line on the 20–25bb reshove pressure and the suited-connector realization error now says "Đây là sai số đã biết
+  của mô hình, sẽ được sửa." — the fixes are tracked as **B-49** (realization of suited connectors, with B-44 / B-47).
+  Original wording (QA P3-1a P-2 / P-3 /
   P-4 wording): "Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” (tay
   đang dẫn nhận nhiều hơn equity, tay yếu nhận ít hơn — tay rác thường chỉ hiện thực hoá ~40–60% equity), cộng lợi thế
   vị trí (IP ×1.05, OOP ×0.88, ±2–4% theo đôi / đồng chất / khác chất). Hiệu ứng đầy đủ khi SPR ≥ 3, giảm dần về

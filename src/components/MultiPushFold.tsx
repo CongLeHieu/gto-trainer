@@ -6,6 +6,7 @@ import { RangeGrid } from './RangeGrid';
 import { useTournamentSettings } from './TournamentSettings';
 import { moduleStore } from './moduleStore';
 import { fmtBb } from './display';
+import { fmtInt } from '../lib/format';
 import { SolveProgress } from './SolveProgress';
 import { FGS_LIMITS, FgsSelect, fgsNote } from './FgsSelect';
 import { GridPlaceholder } from './GridPlaceholder';
@@ -80,8 +81,8 @@ export function MultiPushFold() {
 
   const icmInfo = choice.mode === 'icm' && !sg.errors.length && (
     <p className="muted small">
-      ICM: còn {settings.playersLeft.toLocaleString('vi-VN')} người, {settings.payouts.length.toLocaleString('vi-VN')} giải trả thưởng;
-      {' '}{sg.others > 0 ? `${sg.others.toLocaleString('vi-VN')} người ngoài bàn (stack TB ${fmtBb(settings.avgStackBb)}bb, mô hình ${sg.fieldGroups} nhóm stack)` : 'không còn ai ngoài bàn'}.
+      ICM: còn {fmtInt(settings.playersLeft)} người, {fmtInt(settings.payouts.length)} giải trả thưởng;
+      {' '}{sg.others > 0 ? `${fmtInt(sg.others)} người ngoài bàn (stack TB ${fmtBb(settings.avgStackBb)}bb, mô hình ${sg.fieldGroups} nhóm stack)` : 'không còn ai ngoài bàn'}.
       {` ${fgsNote(n, sg.game.fgs ?? 0)}`}
     </p>
   );
@@ -174,7 +175,7 @@ const Results = memo(function Results({ solved, stale, busy, opener, caller }: R
         {choice.stackSource === 'uniform' ? `, mỗi người ${fmtBb(choice.uniformBb)}bb` : ', stack theo thiết lập giải'}.
         {' '}<Term id="exploitability">Exploitability</Term>: <b>{worst.toFixed(4)} {bb}/ván</b> (mục tiêu ≤ {res.target} {bb} ở mỗi vị trí mở, mỗi lần được fold tới; tệ nhất: {res.labels[worstAt]};{' '}
         {res.converged ? 'đã đạt' : 'CHƯA đạt — dừng ở giới hạn vòng lặp'}). Tổng cộng mọi vị trí (theo xác suất được fold tới): {res.exploitability.toFixed(4)} {bb}/ván.
-        {' '}{res.iterations.reduce((a, b) => a + b, 0).toLocaleString('vi-VN')} vòng CFR+, {Math.round(res.ms)} ms{res.cached ? ' (cache)' : ''}.
+        {' '}{fmtInt(res.iterations.reduce((a, b) => a + b, 0))} vòng CFR+, {Math.round(res.ms)} ms{res.cached ? ' (cache)' : ''}.
       </p>
       <div className="scroll-x">
         <table className="icm-table pf-table">

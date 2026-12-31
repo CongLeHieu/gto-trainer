@@ -3,7 +3,7 @@
 // shove / 4-bet / 4-bet shove / 5-bet shove) and the node report shown by the UI (PreflopStudy.tsx). Pure; runs on the
 // main thread on a solved opener sub-game (preflop.ts, solved in the worker).
 import { callProb, nodePositions, positionLabels, RARE_NODE, seatOrder, settingsHero, TieEquityMatrix, vsRange } from './chips';
-import { fmtBb, pct, pctShare, signed } from './format';
+import { fmtBb, fmtInt, pct, pctShare, signed } from './format';
 import { HAND_CLASSES, rangeWeight } from './hands';
 import { clamp, largestRemainder } from './num';
 import { PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_REACH_EPS, PreflopSeatNode, PREFLOP_TARGET } from './preflop';
@@ -235,6 +235,8 @@ export interface PreflopReport {
   base: 'fold' | 'check';
   /** Per class: index (in `actions`) of the best action: the highest EV; within BEST_TIE_BB of it the most played one (from DEEP_JAM_BB not an all-in). */
   best: number[];
+  /** Per class: true when `best` was named by the deep-stack rule (a smaller play over a tied all-in, DEEP_JAM_BB / SMALL_PLAY_BB). */
+  bestDeep?: boolean[];
   /**
    * Per action: % of the hands reaching the node and combos (first decisions: of the 1326 hands, combos sum to 1326;
    * batch 2 nodes: weighted by the hero's own reach, `reachFreq`).
@@ -361,6 +363,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
   const evVsFold = sol.ev.map((e) => Array.from(e, (v, h) => v - zero[h]));
   // Among options within a tie of the top EV, the one the solver plays most (realism review 2, D-5: QQ "best: all-in 39bb"
   // while it 3-bets small 92% of the time at the same EV).
+  const bestDeep: boolean[] = new Array(N).fill(false);
   const best = Array.from({ length: N }, (_, h) => {
     let top = 0;
     for (let a = 1; a < nA; a++) if (sol.ev[a][h] > sol.ev[top][h] + 1e-12) top = a;
@@ -374,7 +377,9 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     for (let a = 0; a < nA; a++) {
       if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && !(pair && sol.actions[a] === 'call') && sol.ev[top][h] - sol.ev[a][h] < tie && (small < 0 || freq[a][h] > freq[small][h])) small = a;
     }
-    return small < 0 ? b : small;
+    if (small < 0) return b;
+    bestDeep[h] = true;
+    return small;
   });
   const reach = heroReach(res, node);
   const reachFreq = reach ? rangeWeight(reach) : 1;
@@ -410,7 +415,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
   }
   const rare = node.kind !== 'rfi' && (openerFreq < RARE_NODE || reachFreq < RARE_NODE);
   return {
-    node, labels: res.labels, stackBb: res.stackBb, actions: sol.actions, sizes: sol.sizes, freq, evVsFold, base: fold >= 0 ? 'fold' : 'check', best, summary, mixed,
+    node, labels: res.labels, stackBb: res.stackBb, actions: sol.actions, sizes: sol.sizes, freq, evVsFold, base: fold >= 0 ? 'fold' : 'check', best, bestDeep, summary, mixed,
     equityVsOpener, reach, reachFreq, rare, facingSize,
     narrow: node.kind !== 'rfi' && !rare && openerFreq < (isAfterRaise(node.kind) ? PF_NARROW_LATER : PF_NARROW_RANGE), openerFreq,
     openSize: res.open.sizes[res.open.actions.indexOf('raise')] ?? NaN, openerAllIn: res.open.sizes[res.open.actions.indexOf('allin')],
@@ -685,5 +690,5 @@ export function icmOffText(reason: string | null, gridStack: boolean): string | 
  */
 export function icmSituationText(s: Pick<TournamentSettings, 'stage' | 'playersLeft' | 'fieldSize' | 'avgStackBb' | 'tableSize'>, stackBb: number): string {
   const field = s.playersLeft > s.tableSize ? `, các bàn khác theo stack trung bình ${fmtBb(s.avgStackBb)}bb` : '';
-  return `${STAGE_LABELS[s.stage]} · còn ${s.playersLeft.toLocaleString('vi-VN')}/${s.fieldSize.toLocaleString('vi-VN')} người · bàn này stack đều ${fmtBb(stackBb)}bb${field}`;
+  return `${STAGE_LABELS[s.stage]} · còn ${fmtInt(s.playersLeft)}/${fmtInt(s.fieldSize)} người · bàn này stack đều ${fmtBb(stackBb)}bb${field}`;
 }

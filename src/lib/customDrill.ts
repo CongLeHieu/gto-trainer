@@ -15,6 +15,7 @@ import {
 } from './drill';
 import { nodesAtPos } from './drillFilter';
 import { planErrors, tablePko, tablePlan, TablePlan } from './drillTable';
+import { fmtInt } from './format';
 import { parseRange } from './hands';
 import { isInt, isNum, isObject } from './num';
 import { positionLabels, seatOrder, settingsSeatOrder } from './pushfoldMulti';
@@ -241,7 +242,7 @@ export function drillSummary({ settings: s, config: c }: Pick<CustomDrill, 'sett
       const hero = `${labels[f.hero]} ${bbText(f.stacks[f.hero])}`;
       parts.push(f.villain === null ? `${hero}: shove hay ${f.hero === f.stacks.length - 2 ? 'không' : 'fold'}` : `${hero} gặp ${labels[f.villain]} shove ${bbText(f.stacks[f.villain])}`);
     } else parts.push('Bàn theo từng ghế', nodesText(c));
-    parts.push(`bàn ${f.stacks.length} người`, STAGE_LABELS[s.stage], `còn ${s.playersLeft.toLocaleString('en-US')}`);
+    parts.push(`bàn ${f.stacks.length} người`, STAGE_LABELS[s.stage], `còn ${fmtInt(s.playersLeft)}`);
   }
   // "GGPoker · 8-max · PKO · 1,000 người": the event and the field; the model label already names PKO.
   const model = modeLabel(drillMode({ model: c.model, stage }), stage, pko);

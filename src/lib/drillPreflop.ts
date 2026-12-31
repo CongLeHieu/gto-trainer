@@ -429,11 +429,28 @@ export interface PfdScore {
   callLow?: true;
   /** The model cannot tell this action from its best one (BLUR_NOTE). */
   blur?: true;
+  /**
+   * Index of the highest-EV action when it is not `best` (the tie rule of preflopReport: within BEST_TIE_BB / 0.1 /
+   * 0.2bb the more played or smaller play is named best; U-2). The loss stays measured against `best`.
+   */
+  top?: number;
+  /** `best` was named by the deep-stack rule over a tied all-in (preflopReport `bestDeep`): the note gives the stack risk as the reason. */
+  deep?: true;
 }
 
+/** An EV gap below this shows as 0.00bb: no top-EV note, and a choice that close to the named best is as good as it (B-94). */
+export const TOP_NOTE_BB = 0.005;
+/** An EV as the action table prints it (fmtEvBb, 2 decimals): the verdict compares what the player reads (CLR-1 T-3 / R-3b). */
+export const shownEvBb = (x: number): number => +x.toFixed(2) || 0;
+/** Gap between two EVs as the table shows them (≥ 0; 0 when both print the same number). */
+const shownGap = (hi: number, lo: number): number => Math.max(0, +(shownEvBb(hi) - shownEvBb(lo)).toFixed(2));
+
+/** The largest loss a capped call or limp shows ("EV mất 0.29bb"); the verdict gives the model's real gap beside it. */
+export const CALL_LOW_CAP_BB = GRADE_LIMITS.inaccuracy - 0.01;
+
 /** The most a call or limp that sees a flop can cost when only a raise beats it (just under an Inaccuracy's limit). */
-const CALL_LOW_CAP = GRADE_LIMITS.inaccuracy - 0.01;
-export const CALL_LOW_NOTE = 'Theo mô hình thì raise tốt hơn, nhưng mô hình tính thấp giá trị của việc vào flop bằng tay mạnh. Ngoài đời call kiểu này là cách chơi bình thường, nên phần mất chỉ tính tối đa mức Hơi lệch.';
+const CALL_LOW_CAP = CALL_LOW_CAP_BB;
+export const CALL_LOW_NOTE = 'Theo mô hình thì raise tốt hơn, nhưng mô hình tính thấp giá trị của việc vào flop bằng tay mạnh. Ngoài đời call kiểu này là cách chơi bình thường, nên phần mất chỉ tính tối đa mức Hơi lệch: số "EV mất" ở trên là mức giới hạn, không phải chênh lệch EV của mô hình.';
 export const BLUR_NOTE = 'Ở tay này mô hình chưa đủ chính xác để nói lựa chọn nào hơn (nó đánh giá thấp tay đồng chất nối và việc call để xem flop), nên cả hai đều được tính là ổn.';
 
 /** Nodes where a call closes the hand with an all-in: no flop play is missing from its EV. */
@@ -462,17 +479,46 @@ export function pfLosses(r: Pick<PreflopReport, 'evVsFold' | 'best'> & Partial<P
  * 0.3bb). Safety net of QA B-45 P-1: an action the solver plays ≥ MIXED_FREQ is never worse than Inaccuracy (such
  * classes are not dealt — `stableClass` — so this only guards a report that skipped the deal filter).
  */
-export function scorePreflop(r: Pick<PreflopReport, 'evVsFold' | 'freq' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'labels'>>, cls: number, chosen: number): PfdScore {
+export function scorePreflop(r: Pick<PreflopReport, 'evVsFold' | 'freq' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'actions' | 'stackBb' | 'labels' | 'bestDeep'>>, cls: number, chosen: number): PfdScore {
   const ev = r.evVsFold.map((e) => e[cls]);
   const freq = r.freq.map((f) => f[cls]);
   if (!(chosen >= 0 && chosen < ev.length) || !ev.every(Number.isFinite)) throw new Error('Tình huống không có EV cho tay này');
   const best = r.best[cls];
   const { loss, low, ok } = pfLosses(r, cls);
-  const lossBb = loss[chosen];
+  // As good as the named best when the table prints it no lower, or within TOP_NOTE_BB: no "EV mất 0.01bb" beside
+  // two equal numbers (CLR-1 R-3b).
+  const lossBb = chosen !== best && (ev[best] - ev[chosen] < TOP_NOTE_BB || shownEvBb(ev[chosen]) >= shownEvBb(ev[best])) ? 0 : loss[chosen];
   const stakeBb = Math.max(0, ev[best] - Math.min(...ev));
   const g = ok.includes(chosen) ? 'correct' : gradeOf(lossBb, freq[chosen]);
   const grade = freq[chosen] >= MIXED_FREQ && (g === 'mistake' || g === 'blunder') ? 'inaccuracy' : g;
-  return { chosen, best, ev, freq, lossBb, stakeBb, grade, ...(low === chosen ? { callLow: true as const } : {}), ...(ok.includes(chosen) ? { blur: true as const } : {}) };
+  const top = ev.reduce((t, e, i) => (e > ev[t] ? i : t), best);
+  return {
+    chosen, best, ev, freq, lossBb, stakeBb, grade, ...(low === chosen ? { callLow: true as const } : {}), ...(ok.includes(chosen) ? { blur: true as const } : {}),
+    ...(ev[top] - ev[best] >= TOP_NOTE_BB || shownEvBb(ev[top]) > shownEvBb(ev[best]) ? { top, ...(r.bestDeep?.[cls] ? { deep: true as const } : {}) } : {}),
+  };
+}
+
+/**
+ * The chosen action is as good as the named best: it is the top EV of the table, or within TOP_NOTE_BB of best. The
+ * verdict then names it best (no "tốt nhất là Y — EV mất 0.00bb") and marks it ✓ beside the named best (B-94).
+ */
+export const pfdEven = (s: Pick<PfdScore, 'chosen' | 'best' | 'ev' | 'top'>): boolean =>
+  s.chosen !== s.best && (s.chosen === s.top || s.ev[s.best] - s.ev[s.chosen] < TOP_NOTE_BB || shownEvBb(s.ev[s.chosen]) >= shownEvBb(s.ev[s.best]));
+
+/**
+ * Verdict tail when the named best is not the top EV of the table (U-2, B-94): " (EV của All-in cao hơn 0.02bb; solver
+ * chơi Call thường hơn, mô hình coi hai lựa chọn là ngang nhau)". The stack risk is named only when the deep-stack rule
+ * picked best (`deep`, with the action list): at 15–25bb a jam is the standard play. A player who chose the top action
+ * gets the "best" wording (see pfdEven), never a loss. '' when best = top EV (gaps under TOP_NOTE_BB are no top).
+ */
+export function pfdTopNote(s: Pick<PfdScore, 'chosen' | 'best' | 'ev' | 'top' | 'deep'>, labels: readonly string[], actions?: readonly PfAction[]): string {
+  const b = labels[s.best];
+  if (s.chosen !== s.top && pfdEven(s)) return ` (ngang ${b}: EV chênh dưới 0.01bb)`;
+  if (s.top === undefined) return '';
+  // The gap as the table shows it; a raw gap ≥ TOP_NOTE_BB that prints as two equal numbers reads "chưa tới 0.01bb".
+  const g = shownGap(s.ev[s.top], s.ev[s.best]), d = g > 0 ? `${g.toFixed(2)}bb` : 'chưa tới 0.01bb', deep = !!s.deep && actions?.[s.top] === 'allin';
+  if (s.chosen === s.top) return ` (EV cao nhất bảng, hơn ${b} ${d}; mô hình coi hai lựa chọn là ngang nhau${deep ? ` và ở độ sâu này dạy ${b}` : `, solver chơi ${b} thường hơn`})`;
+  return ` (EV của ${labels[s.top]} cao hơn ${d}${deep ? ' nhưng phải đặt cả stack; ở độ sâu này mô hình dạy cách chơi nhỏ hơn' : `; solver chơi ${b} thường hơn`}, mô hình coi hai lựa chọn là ngang nhau${s.chosen !== s.best ? `, EV mất tính so với ${b}` : ''})`;
 }
 
 /** The node's title without its stack / model tail: "BB vs UTG 4-bet 17.5bb" (the session table shows those apart, U-6). */
