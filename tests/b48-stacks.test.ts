@@ -1,6 +1,6 @@
 // B-48: a stack per seat in the preflop solver.
 import { describe, expect, it } from 'vitest';
-import { type PreflopGame, preflopGameErrors, preflopKey, preflopSeatValues, preflopWalkValue, resultProfile, tableDepth, solvePreflopOpener } from '../src/lib/preflop';
+import { type PreflopGame, type PreflopNodeSolution, preflopGameErrors, preflopKey, preflopSeatValues, preflopWalkValue, resultProfile, tableDepth, solvePreflopOpener } from '../src/lib/preflop';
 import { pctOf } from './helpers-b48';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { shippedTieMatrix } from './helpers';
@@ -32,8 +32,8 @@ describe('a stack per seat', () => {
   });
   it('a short SB does not shut the BB out of a shove (QA PB-1, R3-1)', () => {
     const r = solvePreflopOpener(m, g([30, 30, 30, 30, 2, 30]), 3), h = HAND_CLASSES.findIndex((c) => c.label === '72o'), jam = r.open.actions.indexOf('allin');
-    expect(r.open.ev[jam][h] - r.open.ev[0][h]).toBeLessThan(-2);
-    expect(100 - pctOf(r.open, 0)).toBeLessThan(55);
+    expect(r.open.ev[jam][h] - r.open.ev[0][h]).toBeLessThan(-1);
+    expect(100 - pctOf(r.open, 0)).toBeLessThan(70); // 47% at equal stacks; the 2bb blind is half dead money
     expect(r.extra!['vsJamCall:4:5'].actions).toEqual(['fold', 'call']);
   });
   it('the call of a short all-in costs the all-in, no more (QA PB-2, R3-2)', () => {
@@ -53,6 +53,24 @@ describe('a stack per seat', () => {
     expect(short.converged).toBe(true);
     expect(pctOf(short.open, 0)).toBeGreaterThan(pctOf(deep.open, 0) - 25);
     expect(pctOf(short.vsRaise[5]!, 1)).toBeGreaterThan(40);
+  });
+  it('two deep players play on beside a short stack: small raises and 3-bets as at equal stacks, not 60bb shoves (QA R4-1, R4-3)', () => {
+    const at = (node: PreflopNodeSolution, a: 'raise' | 'allin') => pctOf(node, node.actions.indexOf(a));
+    for (const st of [[60, 60, 60, 60, 60, 4], [60, 60, 60, 60, 4, 60], [40, 40, 40, 40, 40, 2]]) {
+      const r = solvePreflopOpener(m, g(st), 2);
+      expect(at(r.vsRaise[3]!, 'raise')).toBeGreaterThan(3);
+      expect(at(r.vsRaise[3]!, 'allin')).toBeLessThan(1);
+      expect(at(r.open, 'allin')).toBeLessThan(1);
+    }
+    const three = solvePreflopOpener(m, g([30, 30, 2]), 0);
+    expect(at(three.open, 'raise')).toBeGreaterThan(35);
+    expect(at(three.open, 'allin')).toBeLessThan(2);
+  });
+  it('a side pot goes to the better of the two who are in it', () => {
+    // CO and BTN all-in for 40bb beside a 2bb BB: AA against the BTN wins far more than its share of a coin flip.
+    const r = solvePreflopOpener(m, g([40, 40, 40, 40, 40, 2]), 2), d = r.calls.vsColdCall[3][5]!, i = (l: string) => HAND_CLASSES.findIndex((c) => c.label === l);
+    expect(d.ev[1][i('AA')] - d.ev[0][i('AA')]).toBeGreaterThan(15);
+    expect(d.ev[1][i('72o')] - d.ev[0][i('72o')]).toBeLessThan(-8);
   });
   it('a stack below the raise never makes the opener fold to it', () => {
     const r = solvePreflopOpener(m, g([30, 30, 30, 30, 30, 2.5]), 3, { target: 0, maxIterations: 60 });

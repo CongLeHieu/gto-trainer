@@ -17,9 +17,9 @@ import { HAND_CLASSES } from '../lib/hands';
 import { preflopGameErrors, type PreflopGame, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
 import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmFullChain, preflopIcmGame, preflopModelName } from '../lib/preflopIcm';
-import { hasSeatStacks } from '../lib/pushfoldMulti';
+import { hasSeatStacks, MAX_STACK_BB } from '../lib/pushfoldMulti';
 import {
-  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, shortSeats, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
+  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, besideText, shortSeats, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
   COLD_3BET_NOTE, noOvercallText,
   nearestGridStack, nodeDepth, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_GROUPS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
@@ -110,8 +110,10 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   /** Why the bounties of these stacks cannot be counted (a stack above the payoff game's limit), or null. */
   const bountyOff = useMemo(() => {
     const x = canBounty ? preflopIcmGame(settings, choice.stackBb, perSeat, { icm: false, bounty: true }) : null;
-    return x && 'reason' in x ? x.reason : null;
-  }, [settings, choice.stackBb, perSeat, canBounty]);
+    if (!x || !('reason' in x)) return null;
+    const deep = (game.stacks ?? []).flatMap((bb, i) => (bb > MAX_STACK_BB ? [`${positionLabels(n)[i]} có ${fmtBb(bb)}bb`] : []));
+    return deep.length ? `${deep.join(', ')}: chỉ tính được bounty khi mọi stack ≤ ${MAX_STACK_BB}bb` : x.reason;
+  }, [settings, choice.stackBb, perSeat, canBounty, game, n]);
   const pays = useMemo(() => ({ icm: model === 'icm' && !icmOff, bounty: canBounty && bounty && !bountyOff }), [model, icmOff, canBounty, bounty, bountyOff]);
   /** The payoff game of the model (null: plain chipEV). */
   const icm = useMemo(() => {
@@ -159,7 +161,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         <SettingsLine settings={settings} n={n} />
         <Notices settings={settings} icm={pays.icm} icmOff={icmOff !== null} perSeat={perSeat} bounty={pays.bounty} bountyOff={bountyOff} />
         <Controls game={game} perSeat={perSeat} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
-        <ModelChoice model={model} off={icmOff} bounty={canBounty ? pays.bounty : null} bountyOff={bountyOff !== null} perSeat={perSeat} fullChain={preflopIcmFullChain(n, node.opener)} />
+        <ModelChoice model={model} off={icmOff} bounty={canBounty ? pays.bounty : null} bountyOff={bountyOff} perSeat={perSeat} fullChain={preflopIcmFullChain(n, node.opener)} />
         {!onGrid && !perSeat && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
         {!perSeat && choice.stackBb <= PF_PUSHFOLD_MAX && (
           <p className="small pf-pushfold-note">
@@ -248,7 +250,7 @@ const showWhy = () => {
  * chipEV / ICM switch (B-44b): a fieldset (QA B-44b U-13); ICM disabled with the reason tied to it (U-5). The chipEV
  * radio also stores chipEV on click, so it can be picked while it shows checked because ICM does not apply (R-2).
  */
-function ModelChoice({ model, off, bounty, bountyOff, perSeat, fullChain }: { model: PreflopModel; off: string | null; bounty: boolean | null; bountyOff: boolean; perSeat: boolean; fullChain: boolean }) {
+function ModelChoice({ model, off, bounty, bountyOff, perSeat, fullChain }: { model: PreflopModel; off: string | null; bounty: boolean | null; bountyOff: string | null; perSeat: boolean; fullChain: boolean }) {
   const icmShown = model === 'icm' && !off;
   const pickChip = () => store.set({ model: 'chipEV' });
   return (
@@ -258,7 +260,8 @@ function ModelChoice({ model, off, bounty, bountyOff, perSeat, fullChain }: { mo
       <label><input type="radio" name="pfs-model" checked={icmShown} disabled={off !== null} onChange={() => store.set({ model: 'icm' })}
         aria-describedby={off ? 'pfs-model-off' : icmShown ? 'pfs-model-note' : undefined} /> ICM (so sánh với chipEV)</label>
       {off && <span id="pfs-model-off" className="muted small pf-model-off">{off}{model === 'icm' && ' Đang hiển thị chipEV; ICM bật lại khi áp dụng được.'}</span>}
-      {bounty !== null && <label><input type="checkbox" checked={bounty} disabled={bountyOff} onChange={(e) => store.set({ bounty: e.target.checked })} /> Tính bounty</label>}
+      {bounty !== null && <label><input type="checkbox" checked={bounty} disabled={bountyOff !== null} aria-describedby={bountyOff ? 'pfs-bounty-off' : undefined} onChange={(e) => store.set({ bounty: e.target.checked })} /> Tính bounty</label>}
+      {bounty !== null && bountyOff && <span id="pfs-bounty-off" className="muted small pf-model-off">{bountyOff}.</span>}
       {(icmShown || bounty) && (
         <span id="pfs-model-note" className="muted small pf-model-note">
           Tính trên máy bạn ({perSeat && !fullChain ? 'có thể tới một phút hoặc hơn: phải giải cả các vị trí open phía sau' : 'vài giây'}). {fullChain
@@ -368,7 +371,7 @@ function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing }: 
       {missing && (
         <p className="small st-rare pf-missing" role="note">
           {missing.text}{' '}
-          <button className="link small" onClick={() => update({ kind: missing.target })}>Xem “{missing.targetLabel}”</button>
+          <button className="link small" onClick={() => update({ kind: missing.target, heroFromBb: n - 1 - node.hero, openerFromBb: n - 1 - node.opener })}>Xem “{missing.targetLabel}”</button>
         </p>
       )}
       <div className="row">
@@ -443,6 +446,7 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation, m
         </p>
       )}
       {r.rare ? <p className="small st-rare" role="note">{rareText(r)}</p> : <>
+        {r.beside !== undefined && <p className="small pf-narrow" role="note">{besideText(r, r.beside)}</p>}
         {r.node.kind === 'vsCall' && r.node.hero !== r.labels.length - 1 && <p className="small pf-narrow" role="note">{noOvercallText(r.labels[r.node.hero])}</p>}
         {r.node.kind === 'cold3bet' && <p className="small pf-narrow" role="note">{COLD_3BET_NOTE}</p>}
         {(r.node.kind === 'vsSqueeze' || r.node.kind === 'callVsSqueeze') && r.stackBb >= 50 && <p className="small pf-narrow" role="note">{SMALL_4BET_NOTE}</p>}

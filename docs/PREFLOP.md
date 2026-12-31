@@ -1031,16 +1031,21 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
   most two players can play for: 10–100bb; one stack may be bigger. Tables of 3–5 players are allowed with own stacks.
   Without `stacks` nothing changes (same fingerprint, same grid). With them: never the grid, solved on demand (0.5–4 s).
 - All-ins: every player puts in what he has; layers of the pot go to the best hand that paid them; a side pot the main
-  pot's winner is not in is split half / half between the other two (estimate). Equal stacks with a BB ante keep the
+  pot's winner is not in goes to the other two by their own equity against each other (`Payout.side`). Equal stacks with a BB ante keep the
   old rule (the BB's 1bb shorter stack is ignored), as in the shipped grid.
 - Short stacks: a small open needs `SMALL_OPEN_ROOM` = 4 opens in front of the opener, a call `CALL_ROOM` = 2 times its price; shorter
   it is all-in or fold. An all-in for no more than what the others already put in is not a decision for them; a blind whose last chips
   are posted has one action.
 - Around an all-in (QA PB-1, PB-2: with the uniform rules a 2bb SB kept the BB out of every shove, and calling 2bb cost 30bb): a call matches
   the all-in; after the first caller one more seat may call or, over a shorter all-in, re-shove (`OWN_STACK_NODES`, in `extra` of the
-  result, not shown in Study). At most three players see the board. What deep players have left is not bet any more, so with a
-  2–6bb stack behind the open shove comes out 0.05–0.3bb above the small raise that people make: such a raise counts as right
-  (`SHORT_BEHIND_BB`). ICM: two players out in one hand share their places.
+  result, not shown in Study). At most three players see the board. ICM: two players out in one hand share their places.
+- Beside a short all-in the two deep players play on (QA R4-1; checked down before, which made 60bb shoves right with a 2–4bb stack behind):
+  the pot is a called pot between those two at their SPR (§2.1), the all-in player's cards only meet theirs at the showdown. A
+  short all-in no bigger than the 3-bet leaves the opener and the 3-bettor their whole tree (`vs3bet+i:j` … in `extra`). Measured at
+  40–60bb: small 3-bets 3–18% and shoves under 1%, as at equal stacks. A small raise that still trails an open shove by less than
+  `SHORT_BEHIND_BB` counts as right.
+- Study: where a seat behind the 3-bettor goes all-in with at least half of its hands (a 2–3bb blind), the answers shown are those with it
+  in the pot (`besideShort`, with a note); an import where that seat folded is not graded there.
 - Sizes follow the shorter stack of the pair (a third / half of it, §2). Called pots: §2.1 at the pair's effective SPR.
 - ICM (§9.5) takes the same stacks. Bounties: `preflopIcmGame(…, { icm, bounty })` = the push/fold payoff game
   (pushfoldMulti `gameUtility`), only with own stacks (B-61). The winner of a busted player's last chips gets his bounty;

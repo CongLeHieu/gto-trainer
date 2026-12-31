@@ -237,6 +237,43 @@ export function nodeSolution(res: PreflopOpenerResult, node: PreflopNode): Prefl
   return res[PF_KIND_NODE[node.kind]][responderOf(node)] ?? null;
 }
 
+/** From this share of his hands on a short seat behind the 3-bettor counts as in the pot. */
+const SHORT_IN = 0.5;
+/**
+ * Own stacks: a very short seat behind the 3-bettor (a 2–3bb blind) mostly goes all-in too, so what follows is played beside him. The opener's
+ * and the 3-bettor's answers are then those with him in; the ones without him, which hardly come up, move to `extra` (resultProfile still has them).
+ */
+export function besideShort(res: PreflopOpenerResult): PreflopOpenerResult {
+  if (!res.stacks || !res.extra) return res;
+  const { n, stacks, calls } = res, extra = { ...res.extra }, out = { ...res, extra };
+  const often = (j: number, has: (i: number) => boolean, act: PfAction, key: 'cold3bet' | 'coldJam'): number | null => {
+    let seat: number | null = null, most = SHORT_IN;
+    for (let i = j + 1; i < n; i++) {
+      const f = has(i) ? rangeWeight(actionFreq(calls[key][j][i], act) ?? new Float64Array(N)) : 0;
+      if (f >= most) { most = f; seat = i; }
+    }
+    return seat;
+  };
+  const swap = (key: PreflopSeatNode, j: number, to: PreflopNodeSolution | null) => {
+    const old = out[key][j];
+    if (old) extra[`${key}:${j}`] = old;
+    (out[key] = out[key].slice())[j] = to;
+  };
+  const seats = Array.from({ length: n }, (_, j) => j);
+  const threeBet = seats.map((j) => often(j, (i) => !!extra[`vs3bet+${i}:${j}`], 'allin', 'cold3bet'));
+  const jam = seats.map((j) => often(j, (i) => stacks[i] < stacks[j] && !!calls.vsColdCall[j][i], 'call', 'coldJam'));
+  for (const j of seats) {
+    if (threeBet[j] !== null) for (const key of ['vs3bet', 'vs4bet', 'vs4betRaise', 'vs5bet'] as const) swap(key, j, extra[`${key}+${threeBet[j]}:${j}`] ?? null);
+    if (jam[j] !== null) swap('vsResponderJam', j, calls.vsColdCall[j][jam[j]!]);
+  }
+  return { ...out, beside: { threeBet, jam } };
+}
+/** The short seat all-in beside the two players of a node (besideShort), or null. */
+export function besideSeat(res: Pick<PreflopOpenerResult, 'beside'>, node: PreflopNode): number | null {
+  const by = node.kind === 'vs3betJam' ? res.beside?.jam : ['vs3bet', 'vs4bet', 'vs4betJam', 'vs5bet'].includes(node.kind) ? res.beside?.threeBet : null;
+  return by?.[responderOf(node)] ?? null;
+}
+
 /** What the action puts in (bb to; NaN without it). */
 export const actionSize = (s: { actions: PfAction[]; sizes: number[] } | null | undefined, a: PfAction): number => {
   const i = s ? s.actions.indexOf(a) : -1;
@@ -284,6 +321,8 @@ export interface PreflopReport {
   /** Stack of every seat; with `stacks` the most the hero can lose to the villain (first in: to the biggest stack behind him). */
   stackBb: number;
   stacks?: readonly number[];
+  /** The seat all-in beside the two (besideShort). */
+  beside?: number;
   actions: PfAction[];
   sizes: number[];
   /** Per action, 169: frequency rounded to 3 decimals (each row sums to 1). */
@@ -511,9 +550,10 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
       : actionSize(by, node.kind === 'vs3bet' || node.kind === 'vs4bet' || node.kind === 'vsIso' ? 'raise' : 'allin');
     equityVsOpener = eqs?.[node.kind][j] ?? null;
   }
+  const beside = besideSeat(res, node);
   const rare = node.kind !== 'rfi' && (openerFreq < RARE_NODE || reachFreq < RARE_NODE);
   return {
-    node, labels: res.labels, stackBb, ...(res.stacks ? { stacks: res.stacks } : {}), actions: sol.actions, sizes: sol.sizes, freq, evVsFold, base: fold >= 0 ? 'fold' : 'check', best, summary, mixed,
+    node, labels: res.labels, stackBb, ...(res.stacks ? { stacks: res.stacks } : {}), ...(beside === null ? {} : { beside }), actions: sol.actions, sizes: sol.sizes, freq, evVsFold, base: fold >= 0 ? 'fold' : 'check', best, summary, mixed,
     equityVsOpener, reach, reachFreq, rare, facingSize,
     narrow: node.kind !== 'rfi' && !rare && openerFreq < (isAfterRaise(node.kind) ? PF_NARROW_LATER : PF_NARROW_RANGE), openerFreq,
     openSize: actionSize(res.open, 'raise'), openerAllIn: actionSize(res.open, 'allin'),
@@ -598,14 +638,15 @@ export interface MissingNode { text: string; target: PreflopNodeKind; targetLabe
 
 const kindLabel = (k: PreflopNodeKind) => PF_NODE_GROUPS.flatMap(([, list]) => list).find(([x]) => x === k)![1];
 
-/** With a stack per seat: the opener who has no small raise, the caller who cannot call the open (their labels), and whether the SB may limp. */
-export interface ShortSeats { limps: boolean; opener?: string; caller?: string }
+/** With a stack per seat: the opener who has no small raise, the caller who cannot call the open (their labels), a seat whose all-in is no bigger than the open, and whether the SB may limp. */
+export interface ShortSeats { limps: boolean; opener?: string; caller?: string; covered?: boolean }
 export function shortSeats(res: PreflopOpenerResult, node: PreflopNode): ShortSeats {
   const has = (s: PreflopNodeSolution | null | undefined, a: PfAction) => !!s?.actions.includes(a), c = node.caller;
   return {
     limps: has(res.open, 'call'),
     ...(has(res.open, 'raise') ? {} : { opener: res.labels[node.opener] }),
     ...(c === undefined || has(res.vsRaise[c], 'call') ? {} : { caller: res.labels[c] }),
+    ...(res.stacks && res.stacks[responderOf(node)] <= actionSize(res.open, 'raise') ? { covered: true } : {}),
   };
 }
 
@@ -619,7 +660,7 @@ export function shortSeats(res: PreflopOpenerResult, node: PreflopNode): ShortSe
 export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; hero: string; villain: string; threeBet: boolean; players?: number; line?: ShortSeats }): MissingNode {
   const S = `${fmtBb(r.stackBb)}bb`;
   const to = (text: string, target: PreflopNodeKind): MissingNode => ({ text, target, targetLabel: kindLabel(target) });
-  const { limps, opener, caller } = r.line ?? {};
+  const { limps, opener, caller, covered } = r.line ?? {};
   if (isLimpKind(r.kind) && limps) return to('BB còn quá ít chip để raise nhỏ sau limp: chỉ check hoặc all-in.', isOpenerHero(r.kind) ? 'vsLimpJam' : 'vsLimp');
   if (isLimpKind(r.kind)) return to('Thiết lập giải đang để SB chỉ raise nên không có tình huống limp — đổi SB thành "Limp hoặc raise" trong Thiết lập giải.', 'rfi');
   if (r.kind === 'vsRaise' || opener) return to(`${opener ?? r.villain} còn quá ít chip để raise nhỏ: chỉ all-in hoặc fold.`, isOpenerHero(r.kind) ? 'rfi' : 'vsJam');
@@ -628,7 +669,9 @@ export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; her
     if (caller && r.kind !== 'cold3bet' && r.kind !== 'coldJam') {
       return to(`${caller} không call open được vì ${caller} hoặc người open còn quá ít chip: chỉ all-in hoặc fold.`, isOpenerHero(r.kind) ? 'rfi' : r.kind.startsWith('callVs') ? 'vsRaise' : 'coldJam');
     }
-    if (r.kind === 'vsSqueezeJam' || r.kind === 'callVsSqueezeJam') return to(`All-in của ${r.villain} không lớn hơn cỡ open: bạn đã theo đủ, không còn gì để quyết định.`, r.kind === 'vsSqueezeJam' ? 'rfi' : 'vsRaise');
+    if (r.kind === 'vsSqueezeJam' || r.kind === 'callVsSqueezeJam' || (covered && (r.kind === 'vsSqueeze' || r.kind === 'callVsSqueeze'))) {
+      return to(`All-in của ${r.villain} không lớn hơn cỡ open: bạn đã theo đủ, không còn gì để quyết định.`, isOpenerHero(r.kind) ? 'rfi' : 'vsRaise');
+    }
     if (r.kind === 'cold3bet') return to(`Ở ${S} ${r.villain} không có 3-bet nhỏ (3-bet > 1/3 stack): chỉ all-in.`, 'coldJam');
     if (r.kind === 'vsSqueeze') return to(`Ở ${S} ${r.villain} không có squeeze nhỏ (squeeze > 1/3 stack): chỉ all-in.`, 'vsSqueezeJam');
     if (r.kind === 'callVsSqueeze') return to(`Ở ${S} ${r.villain} không có squeeze nhỏ (squeeze > 1/3 stack): chỉ all-in.`, 'callVsSqueezeJam');
@@ -641,7 +684,7 @@ export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; her
       : to(`Ở ${S} bạn (${r.hero}) không có 3-bet nhỏ (3-bet > 1/3 stack): 3-bet là all-in — xem cột All-in khi gặp open raise.`, 'vsRaise');
   }
   // The hero is the opener (vs3bet / vs3betJam / vs5bet).
-  if (r.kind === 'vs3betJam') return to(`All-in của ${r.villain} không lớn hơn cỡ open của bạn: bạn đã theo đủ, không còn gì để quyết định.`, 'rfi');
+  if (r.kind === 'vs3betJam' || covered) return to(`All-in của ${r.villain} không lớn hơn cỡ open của bạn: bạn đã theo đủ, không còn gì để quyết định.`, 'rfi');
   if (!r.threeBet) return to(`${r.villain} không có 3-bet nhỏ ở ${S} (3-bet > 1/3 stack): chỉ all-in.`, 'vs3betJam');
   return to(`Ở ${S} bạn (${r.hero}) không có 4-bet nhỏ vs ${r.villain} (4-bet > 1/2 stack): 4-bet của bạn là all-in — xem cột All-in khi gặp 3-bet.`, 'vs3bet');
 }
@@ -656,7 +699,7 @@ export const noOvercallText = (hero: string): string =>
  * A rare node: the villain (almost) never takes the action — vs an open, with a hint to the other open node — or, after
  * a raise, the hero (almost) never gets here.
  */
-export function rareText(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'openerFreq' | 'reachFreq'>): string {
+export function rareText(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 'stacks' | 'openerFreq' | 'reachFreq'>): string {
   const { node, labels } = r;
   const heroSide = r.reachFreq < RARE_NODE;
   if (isCallKind(node.kind) && !heroSide) return `${labels[node.caller!]} gần như không ${node.kind === 'cold3bet' ? '3-bet' : node.kind === 'coldJam' ? '3-bet shove' : 'call'} open của ${labels[node.opener]} rồi gặp tình huống này ở ${fmtBb(r.stackBb)}bb (${pct(r.openerFreq)} tay). Thử một stack khác hoặc vị trí khác.`;
@@ -665,7 +708,8 @@ export function rareText(r: Pick<PreflopReport, 'node' | 'labels' | 'stackBb' | 
     ? REACH_WHAT[node.kind]!
     : FACING_WHAT[node.kind as PreflopFacingKind];
   const hint = node.kind === 'vsRaise' ? ' Thử "Gặp open shove" hoặc stack sâu hơn.' : node.kind === 'vsJam' ? ' Thử "Gặp open raise" hoặc stack nông hơn.' : '';
-  return `${who} gần như không ${what} ở ${fmtBb(r.stackBb)}bb (${pct(heroSide ? r.reachFreq : r.openerFreq)} tay) — tình huống hiếm.${hint}`;
+  const depth = r.stacks ? `với stack ${fmtBb(r.stacks[heroSide ? node.hero : villainOf(node)])}bb` : `ở ${fmtBb(r.stackBb)}bb`;
+  return `${who} gần như không ${what} ${depth} (${pct(heroSide ? r.reachFreq : r.openerFreq)} tay) — tình huống hiếm.${hint}`;
 }
 
 /**
@@ -679,6 +723,10 @@ export function pctRow(f: readonly number[]): number[] {
   // Remainders compared at 1e-6: float noise (0.145 × 100 = 14.4999…) must not break a .5 / .5 tie.
   return largestRemainder(raw, tot > 0 ? 100 : 0, (a, b) => raw[a] - raw[b] || a - b, { eps: 1e-9, remScale: 1e6 });
 }
+
+/** Own stacks: a short seat is all-in beside the two players of the table on screen. */
+export const besideText = (r: Pick<PreflopReport, 'labels' | 'stacks'>, seat: number): string =>
+  `${r.labels[seat]} chỉ có ${fmtBb(r.stacks![seat])}bb và hầu như luôn all-in ở đây, nên bảng này tính ${r.labels[seat]} đã nằm trong pot. Bạn và người kia vẫn đánh tiếp phần chip còn lại.`;
 
 /** Beside a squeeze from 50bb: the raise the solution lacks (drill and Study). */
 export const SMALL_4BET_NOTE = 'Bàn thật ở đây bạn còn 4-bet nhỏ được; lời giải chỉ có call, all-in hoặc fold.';

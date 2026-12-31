@@ -19,7 +19,7 @@
 import { HAND_CLASSES } from './hands';
 import { isNum } from './num';
 import { ChipGame, positionLabels, posts, stealStacks, TieEquityMatrix } from './chips';
-import { Decision, PreflopTree, TreeState } from './preflopTree';
+import { Decision, type Payout, PreflopTree, TreeState } from './preflopTree';
 import { pairEquity, pairShare, pairShare3, pairTies, pairWeights, RealizationId } from './realization';
 import type { AnteType } from './tournament';
 
@@ -77,6 +77,8 @@ export interface PreflopOpenerResult {
   stacks?: readonly number[];
   /** With own stacks: the decisions around a short all-in (OWN_STACK_NODES), by tree key. */
   extra?: Record<string, PreflopNodeSolution>;
+  /** besideShort: per responder, the short seat that is all-in beside him in the lines after his 3-bet and after his all-in. */
+  beside?: { threeBet: (number | null)[]; jam: (number | null)[] };
   /** k: fold / call (the SB's limp, `sbLimp` only) / raise / allin (no raise when allowRaise is false). */
   open: PreflopNodeSolution;
   /** Index j (responder seat); null for j ≤ k. Responder vs the raise: fold / call / raise (3-bet, when available) / allin. */
@@ -129,7 +131,8 @@ export const CALL_ROOM = 2;
 const RESHOVE_ROOM = 1.5;
 /**
  * Own stacks, "c:i": i after k's all-in and c's call (vsJamCall); c facing i's re-shove (callVsReJam); i after k's all-in and c's re-shove
- * (vsReJam); k facing i's re-shove over c's all-in (vsColdReJam).
+ * (vsReJam); k facing i's re-shove over c's all-in (vsColdReJam). Also "vs3bet+i:j" and what follows it: the opener and the 3-bettor j
+ * with seat i all-in beside them for less than the 3-bet.
  */
 const OWN_STACK_NODES = ['vsJamCall', 'callVsReJam', 'vsReJam', 'vsColdReJam'];
 
@@ -375,30 +378,38 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     if (base) for (const p of busts.slice(1)) { const u = pay.util(st, by(p), p); for (let i = 0; i < one.length; i++) one[i] += u[i] - base[i]; }
     return one;
   };
-  /** The all-in of `ps`, called: utilities per winner of the main pot; a side pot he is not in is won half the time by either of the others. */
+  /** The all-in of `ps`, called: utilities per winner of the main pot; a side pot he is not in goes to either of the others (`side`). */
   const allInPay = (inv: number[], ps: number[], to?: (p: number) => number) => {
+    let side: Payout['side'];
     // Equal stacks: the big blind's ante makes his 1bb shorter; that side pot is left out (as in the shipped grid).
     const E = Math.min(...ps.map((p) => live[p]));
     to ??= g.stacks ? (p) => live[p] : () => E;
     const all = invest(inv, ...ps.map((p) => [p, to!(p)] as [number, number]));
-    const win = ps.map((w) => {
+    const win = ps.map((w, short) => {
       const rest = ps.filter((p) => p !== w), u = settle(all, ps, [w, ...rest]);
       if (rest.length < 2 || all[w] >= Math.min(all[rest[0]], all[rest[1]])) return u;
       const v = settle(all, ps, [w, rest[1], rest[0]]);
+      if (own) side = { short, win: [u, v] };
       return u.map((x, i) => (x + v[i]) / 2);
     });
-    return { all, win };
+    return { all, win, side };
   };
   /** `cap`: the biggest all-in. With own stacks a caller matches it, no more: what he has left stays behind (no side betting). */
   const showdown = (s: TreeState, inv: number[], cap = Infinity) => {
-    const ps = s.live.map((e) => e.node.seat), { all, win } = allInPay(inv, ps, own ? (p) => Math.max(inv[p], Math.min(live[p], cap)) : undefined);
+    const ps = s.live.map((e) => e.node.seat);
+    if (own) {
+      // Two players with chips left play on for them beside the all-in.
+      const matched = invest(inv, ...ps.map((p): [number, number] => [p, Math.max(inv[p], Math.min(live[p], cap))])), deep = ps.filter((p) => live[p] - matched[p] > 1e-9);
+      if (deep.length > 1) return flop(s, matched, deep.includes(k) ? k : deep[deep.length - 1]);
+    }
+    const { all, win, side } = allInPay(inv, ps, own ? (p) => Math.max(inv[p], Math.min(live[p], cap)) : undefined);
     // Ties matter to non-linear payoffs only, between two players.
     const split = () => {
       const E = Math.min(...ps.map((p) => all[p])), even = all.map((x) => Math.min(x, E)), st = live.map((x, p) => x - even[p]), pot = even.reduce((a, b) => a + b, antes);
       for (const p of ps) st[p] += pot / ps.length;
       return pay.util(st);
     };
-    tree.end(s, { win, tie: linear ? null : split() }, () => pairEquity(m), linear ? null : pairTies(m));
+    tree.end(s, { win, tie: linear ? null : split(), side }, () => pairEquity(m), linear ? null : pairTies(m));
   };
   /**
    * A pot played after the flop. Non-linear payoffs also need its spread: with weight φ the chips behind go in, each player
@@ -406,16 +417,23 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
    */
   const flop = (s: TreeState, inv: number[], raiser: number | null) => {
     const ps = s.live.map((e) => e.node.seat), pot = inv.reduce((a, b) => a + b, antes);
-    const behind = Math.min(...ps.map((p) => live[p] - inv[p])), spr = behind / pot;
-    let win = ps.map((w) => pay.util(taken(inv, w)));
+    // Own stacks: beside somebody who is all-in the others play on; his cards only meet theirs at the showdown.
+    const deep = own ? ps.filter((p) => live[p] - inv[p] > 1e-9) : ps, beside = deep.length < ps.length;
+    const behind = Math.min(...deep.map((p) => live[p] - inv[p])), spr = behind / pot;
+    const now = beside ? allInPay(inv, ps, (p) => inv[p]) : null;
+    let win = now ? now.win : ps.map((w) => pay.util(taken(inv, w))), side = now?.side;
     // A bounty is dead money for whoever can win it: the stacks go in as often as with that much more in the pot (the average per player).
     const prize = pay.bounty ? ps.reduce((sum, w) => sum + ps.reduce((b, l) => (l !== w && live[l] - inv[l] <= behind + 1e-9 ? b + pay.bounty!(l) : b), 0), 0) / ps.length : 0;
-    const phi = stacksIn(behind / (pot + prize)) / (ps.length - 1);
+    const phi = stacksIn(behind / (pot + prize)) / (deep.length - 1);
     if (!linear && phi > 0) {
-      const ai = allInPay(inv, ps, (p) => inv[p] + behind).win, potAI = pot + ps.length * behind;
-      win = win.map((u, w) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * ai[w][p] + (behind / potAI) * ai.reduce((a, v) => a + v[p], 0))));
+      const ai = allInPay(inv, ps, (p) => inv[p] + (deep.includes(p) ? behind : 0)), potAI = pot + deep.length * behind;
+      const mix = (u: Float64Array, a: Float64Array, either: Float64Array[]) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * a[p] + (behind / potAI) * either.reduce((sum, v) => sum + v[p], 0)));
+      const both = ai.win.filter((_, q) => deep.includes(ps[q]));
+      win = win.map((u, w) => mix(u, ai.win[w], both));
+      if (side && ai.side) side = { short: side.short, win: [mix(side.win[0], ai.side.win[0], ai.side.win), mix(side.win[1], ai.side.win[1], ai.side.win)] };
     }
-    tree.end(s, { win, tie: null }, (hero, opp) => {
+    tree.end(s, { win, tie: null, side }, (hero, opp) => {
+      if (beside && !(deep.includes(hero) && deep.includes(opp))) return pairEquity(m);
       const ip = inPosition(n, opp, hero);
       // Two callers of a third player's raise: valued as if the one in position had raised.
       const kind = raiser === null ? 'limped' : (hero === raiser && !ip) || (opp === raiser && ip) ? 'oopRaised' : 'ipRaised';
@@ -497,22 +515,24 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     tree.act(s, i, nodeKey('cold3bet', j, i), allIn(i) ? ['allin'] : ['fold', 'allin'], allIn(i) ? [live[i]] : [0, live[i]], (a, t) => {
       if (a === 'fold') return cold3bet(t, j, i + 1, inv);
       // An all-in for no more than the 3-bet: the opener answers the 3-bet, the 3-bettor has nothing to add.
-      if (own && live[i] <= inv[j]) { tree.act(t, k, nodeKey('vsCold4bet', j, i), ['fold', 'call'], [0, 0], (_b, u) => showdown(u, inv, inv[j])); return; }
+      if (own && live[i] <= inv[j]) return vs3bet(t, j, invest(inv, [i, live[i]]), `+${i}`);
       tree.act(t, k, nodeKey('vsCold4bet', j, i), ['fold', 'call'], [0, 0], (b, u) => (b === 'call'
         ? tree.act(u, j, nodeKey('threeBetVsBoth', j, i), ['fold', 'call'], [0, 0], (_c, v) => showdown(v, inv, live[i])) : answer(u, j, nodeKey('threeBetVsCold', j, i), inv, i)));
     });
   };
-  const vs3bet = (s: TreeState, j: number, inv: number[]) => {
+  /** `beside`: the seat all-in for no more than the 3-bet ("+i"): it stays in, whatever the two do. */
+  const vs3bet = (s: TreeState, j: number, inv: number[], beside = '') => {
+    const alone = (t: TreeState, put: number[], by: number) => (t.live.length > 1 ? showdown(t, put, 0) : steal(t, put, by));
     const y = fourBet[j], [actions, sizes] = acts(['fold', 0], ['call', 0], ['raise', y], ['allin', live[k]]);
-    tree.act(s, k, nodeKey('vs3bet', j), actions, sizes, (a, t) => {
-      if (a === 'fold') return steal(t, inv, j);
+    tree.act(s, k, nodeKey(`vs3bet${beside}`, j), actions, sizes, (a, t) => {
+      if (a === 'fold') return alone(t, inv, j);
       if (a === 'call') return flop(t, invest(inv, [k, threeBet[j]!]), j);
-      if (a === 'allin') return answer(t, j, nodeKey('vs4bet', j), inv, k);
+      if (a === 'allin') return answer(t, j, nodeKey(`vs4bet${beside}`, j), inv, k, (f) => alone(f, inv, k));
       const inv4 = invest(inv, [k, y!]);
-      tree.act(t, j, nodeKey('vs4betRaise', j), ['fold', 'call', 'allin'], [0, 0, live[j]], (b, u) => {
-        if (b === 'fold') return steal(u, inv4, k);
+      tree.act(t, j, nodeKey(`vs4betRaise${beside}`, j), ['fold', 'call', 'allin'], [0, 0, live[j]], (b, u) => {
+        if (b === 'fold') return alone(u, inv4, k);
         if (b === 'call') return flop(u, invest(inv4, [j, y!]), k);
-        answer(u, k, nodeKey('vs5bet', j), inv4, j);
+        answer(u, k, nodeKey(`vs5bet${beside}`, j), inv4, j, (f) => alone(f, inv4, j));
       });
     });
   };
@@ -578,7 +598,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     const out = { open: at('open')! } as { open: T; calls: PreflopCallNodes<T>; extra?: Record<string, T> } & Record<PreflopSeatNode, (T | null)[]>;
     for (const key of PREFLOP_SEAT_NODES) out[key] = Array.from({ length: n }, (_, j) => at(key, j));
     out.calls = mapCallNodes(n, at);
-    if (own) out.extra = Object.fromEntries(tree.decisions.filter((d) => OWN_STACK_NODES.includes(d.key.split(':')[0])).map((d) => [d.key, f(d)]));
+    if (own) out.extra = Object.fromEntries(tree.decisions.filter((d) => OWN_STACK_NODES.includes(d.key.split(':')[0]) || d.key.includes('+')).map((d) => [d.key, f(d)]));
     return out;
   };
   /** `f(d, row)` for every decision `rows` has an entry for (the result layout). */

@@ -1,9 +1,9 @@
 // B-48: the settings' stacks and bounties in the preflop Study.
 import { describe, expect, it } from 'vitest';
-import { preflopIcmGame, preflopIcmGameErrors, preflopIcmPayoff, preflopModelName } from '../src/lib/preflopIcm';
+import { preflopIcmFullChain, preflopIcmGame, preflopIcmGameErrors, preflopIcmPayoff, preflopModelName } from '../src/lib/preflopIcm';
 import { onPreflopGridFamily, preflopGridRef } from '../src/lib/preflopGrid';
 import { preflopService } from '../src/lib/preflopService';
-import { icmSituationText, missingNodeText, nodeDepth, nodeSolution, nodeTitle, preflopGameFromSettings, preflopNode, type PreflopNodeKind, preflopReport, sbText, shortSeats, villainOf } from '../src/lib/preflopStudy';
+import { besideSeat, besideText, rareText, icmSituationText, missingNodeText, nodeDepth, nodeSolution, nodeTitle, preflopGameFromSettings, preflopNode, type PreflopNodeKind, preflopReport, sbText, shortSeats, villainOf } from '../src/lib/preflopStudy';
 import { preflopGameErrors, preflopSizes, solvePreflopOpener } from '../src/lib/preflop';
 import { defaultSettings, type TournamentSettings } from '../src/lib/tournament';
 import { shippedTieMatrix } from './helpers';
@@ -99,12 +99,37 @@ describe('a spot that short stacks rule out', () => {
     expect(missing).toBeGreaterThan(0);
   });
   it('later openers solved roughly for an early seat give the ranges of full solves', async () => {
-    const st = pko(six), g = preflopGameFromSettings(st, 0, true), ig = preflopIcmGame(st, 0, true, { icm: true, bounty: true });
+    const st = pko([25, 40, 12, 18, 30]), g = preflopGameFromSettings(st, 0, true), ig = preflopIcmGame(st, 0, true, { icm: true, bounty: true });
     if (!('game' in ig)) throw new Error(ig.reason);
     const fresh = () => preflopService({ m: shippedTieMatrix(), fetchFile: () => Promise.reject(new Error('no grid here')) });
     const full = fresh();
-    for (let j = 1; j < 5; j++) await full.get(g, j); // cached: used as they are
-    const a = preflopReport(await fresh().getIcm(g, 0, ig.game), at(6, 'rfi', 0)), b = preflopReport(await full.getIcm(g, 0, ig.game), at(6, 'rfi', 0));
+    expect(preflopIcmFullChain(5, 0)).toBe(false);
+    for (let j = 1; j < 4; j++) await full.get(g, j); // cached: used as they are
+    const a = preflopReport(await fresh().getIcm(g, 0, ig.game), at(5, 'rfi', 0)), b = preflopReport(await full.getIcm(g, 0, ig.game), at(5, 'rfi', 0));
     for (const x of ['fold', 'raise', 'allin']) expect(Math.abs(pct(a, x) - pct(b, x))).toBeLessThan(1);
+  });
+  it('a big blind all-in from posting: the opener still answers a 3-bet and a shove, beside him (QA R4-2, R4-4)', async () => {
+    const r = await svc.get(preflopGameFromSettings(s([30, 30, 2]), 30, true), 0), n3 = (kind: PreflopNodeKind, v = 1) => ({ ...at(3, kind, 0), responder: v });
+    for (const kind of ['vs3bet', 'vs3betJam'] as const) {
+      const rep = preflopReport(r, n3(kind), r.equities);
+      expect(rep.beside).toBe(2);
+      expect(pct(rep, 'fold')).toBeGreaterThan(25);
+      expect(rep.evVsFold[1][0]).toBeGreaterThan(5); // AA
+      expect(rep.rare).toBe(kind === 'vs3betJam'); // the SB 3-bets small here
+    }
+    expect(besideText(r, 2)).toContain('BB chỉ có 2bb');
+    const none = missingNodeText({ kind: 'vs3bet', stackBb: 2, hero: 'BTN', villain: 'BB', threeBet: false, players: 3, line: shortSeats(r, n3('vs3bet', 2)) });
+    expect(none).toMatchObject({ target: 'rfi' });
+    expect(none.text).toContain('không lớn hơn cỡ open');
+    expect(rareText({ node: at(3, 'vsRaise', 2, 0), labels: r.labels, stackBb: 2, stacks: [30, 30, 2], openerFreq: 0, reachFreq: 1 })).toContain('BTN gần như không open raise với stack 30bb');
+  });
+  it('a 3bb big blind who nearly always shoves is counted in; the solver profile keeps the line without him', async () => {
+    const r = await svc.get(preflopGameFromSettings(s([40, 40, 40, 40, 40, 3]), 40, true), 3);
+    expect(besideSeat(r, { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 })).toBe(5);
+    expect(r.vs3bet[4]).toBe(r.extra!['vs3bet+5:4']);
+    expect(r.extra!['vs3bet:4']).toBeTruthy();
+    expect(pct(preflopReport(r, { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 }, r.equities), 'allin')).toBeLessThan(10);
+    const eq = await svc.get(preflopGameFromSettings(s([40, 40, 40, 40, 40, 40]), 40, true), 3);
+    expect(besideSeat(eq, { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 })).toBeNull();
   });
 });

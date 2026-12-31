@@ -32,7 +32,14 @@ export interface Edge {
 interface Folds { prod: Float64Array; edge: Edge | null; up: Folds | null }
 
 /** Utility of every seat when one live player takes the pot (`win`, by live player), and when an all-in is split. */
-export interface Payout { win: Float64Array[]; tie: Float64Array | null }
+export interface Payout {
+  win: Float64Array[]; tie: Float64Array | null;
+  /**
+   * A side pot that the live player `short` is not in: `win[i]` when he takes the main pot and the i-th of the other two (in live
+   * order) the side pot. The side pot goes by the pair table of those two; `win[short]` above is the average.
+   */
+  side?: { short: number; win: [Float64Array, Float64Array] };
+}
 interface Terminal {
   live: Edge[];
   folds: Folds;
@@ -197,7 +204,7 @@ export class PreflopTree {
       if (out) for (let p = 0; p < out.length; p++) out[p] += mass * pay.win[0][p];
       return mass;
     }
-    const share = live.map(() => 0);
+    const share = live.map(() => 0), beats = live.map(() => 0), short = pay.side?.short ?? -1;
     let tie = 0;
     if (live.length === 2) {
       const { m, sums } = live[1], s = sums.get(t.tables[0][1])!, eq = t.tieTable && sums.get(t.tieTable)!;
@@ -212,13 +219,15 @@ export class PreflopTree {
       live.forEach((e, me) => {
         const [q1, q2] = [0, 1, 2].filter((q) => q !== me), m1 = live[q1].m, m2 = live[q2].m;
         const s1 = live[q1].sums.get(t.tables[me][q1])!, s2 = live[q2].sums.get(t.tables[me][q2])!;
-        let a = 0, s = 0;
+        let a = 0, s = 0, b = 0;
         for (let h = 0; h < N; h++) {
           const w = PRIOR[h] * e.r[h] * prod[h];
           if (!(w > 0)) continue;
           a += w * m1[h] * m2[h];
           s += w * ((1 / 3 - THREE_WAY) * m1[h] * m2[h] + THREE_WAY * (s1[h] * m2[h] + m1[h] * s2[h]));
+          if (short >= 0) b += w * (q1 === short ? m1[h] * s2[h] : s1[h] * m2[h]);
         }
+        beats[me] = a > 0 ? b / a : 0;
         if (me === 0) mass = a;
         share[me] = a > 0 ? s / a : 0;
       });
@@ -226,7 +235,11 @@ export class PreflopTree {
       for (let q = 0; q < 3; q++) share[q] = sum > 0 ? (share[q] / sum) * mass : 0;
     }
     if (out) for (let p = 0; p < out.length; p++) {
-      for (let q = 0; q < live.length; q++) out[p] += share[q] * pay.win[q][p];
+      for (let q = 0; q < live.length; q++) if (q !== short) out[p] += share[q] * pay.win[q][p];
+      if (pay.side) {
+        const [x, y] = [0, 1, 2].filter((q) => q !== short), sum = beats[x] + beats[y], X = sum > 0 ? (beats[x] / sum) * mass : 0;
+        out[p] += (X - share[x]) * pay.side.win[0][p] + (mass - X - share[y]) * pay.side.win[1][p];
+      }
       if (tie > 0) out[p] += tie * (pay.tie![p] - (pay.win[0][p] + pay.win[1][p]) / 2);
     }
     return mass;
@@ -257,6 +270,13 @@ export class PreflopTree {
     return out;
   }
 
+  /** How often live player q has the better hand than o at `t`, over both ranges. */
+  private beats(t: Terminal, q: number, o: number): number {
+    const { r } = t.live[q], { m, sums } = t.live[o], s = sums.get(t.tables[q][o])!;
+    let a = 0, b = 0;
+    for (let h = 0; h < N; h++) { const w = PRIOR[h] * r[h]; a += w * m[h]; b += w * s[h]; }
+    return a > 0 ? b / a : 0.5;
+  }
   /** Adds terminal t's value for its live player `me` to `out`. */
   private leaf({ t, me }: Leaf, out: Float64Array) {
     const { live, pay } = t;
@@ -274,6 +294,15 @@ export class PreflopTree {
     }
     const q1 = me === 0 ? 1 : 0, q2 = me === 2 ? 1 : 2, m1 = live[q1].m, m2 = live[q2].m;
     const s1 = live[q1].sums.get(t.tables[me][q1])!, s2 = live[q2].sums.get(t.tables[me][q2])!;
+    if (pay.side && me !== pay.side.short) {
+      // Whole pot, the other's whole pot, or the short stack's main pot with the side pot to either.
+      const { short } = pay.side, q = q1 === short ? q2 : q1, [mq, ms, sq, ss] = q === q1 ? [m1, m2, s1, s2] : [m2, m1, s2, s1];
+      const [sideMe, sideQ] = me < q ? pay.side.win : [pay.side.win[1], pay.side.win[0]];
+      const wS = sideMe[p], lS = sideQ[p], w = mine - wS, l = pay.win[q][p] - lS, base = 1 / 3 + THREE_WAY * this.beats(t, q, short);
+      const cM = (1 / 3 - THREE_WAY) * w + base * l + lS, cQ = THREE_WAY * (w - l) + wS - lS, cs = THREE_WAY * w;
+      for (let h = 0; h < N; h++) out[h] += prod[h] * (cM * mq[h] * ms[h] + cQ * sq[h] * ms[h] + cs * mq[h] * ss[h]);
+      return;
+    }
     const c0 = (pay.win[q1][p] + pay.win[q2][p]) / 2, cS = mine - c0, cM = c0 + cS * (1 / 3 - THREE_WAY), cX = cS * THREE_WAY;
     for (let h = 0; h < N; h++) out[h] += prod[h] * (cM * m1[h] * m2[h] + cX * (s1[h] * m2[h] + m1[h] * s2[h]));
   }

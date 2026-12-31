@@ -10,7 +10,7 @@ import { lazy, lru } from './lru';
 import { mapCallNodes, preflopKey, preflopOpenerErrors, PreflopGame, PreflopOpenerResult, PreflopProfile, PREFLOP_WAITING_TARGET, resultProfile, solvePreflopOpener } from './preflop';
 import { canonicalPreflop, decodeOpener, evaluateDecoded, fnv1a64, PF_GRID, preflopGridFileName, preflopGridRef, remapOpenerResult } from './preflopGrid';
 import { PREFLOP_GRID_FINGERPRINT, PREFLOP_GRID_ID } from './preflopGridId';
-import { openerRanges, PF_SEAT_KINDS, preflopEquities, PreflopEquities } from './preflopStudy';
+import { besideShort, openerRanges, PF_SEAT_KINDS, preflopEquities, PreflopEquities } from './preflopStudy';
 import type { MultiGame } from './pushfoldMulti';
 import type { PreflopIcmPayoff } from './preflopIcm';
 
@@ -202,7 +202,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
       note = r;
     }
     const t0 = performance.now();
-    const res = solvePreflopOpener(m, c.game, c.k, { onProgress, target: waitingTarget(c.game, c.k) });
+    const res = besideShort(solvePreflopOpener(m, c.game, c.k, { onProgress, target: waitingTarget(c.game, c.k) }));
     const entry: Entry = { res, ms: performance.now() - t0, equities: preflopEquities(m, res), source: 'solve', ...(note ? { gridNote: note } : {}) };
     solved.set(key, entry);
     return serve(entry, false);
@@ -254,7 +254,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
       later[j] = resultProfile(full ? await getIcm(game, j, icm) : game.stacks ? roughOpener(game, j) : await get(game, j, undefined, true));
     }
     const foldValue = mod.preflopFoldValue(m, game, k, (j) => later[j], payoff, memo);
-    const res = solvePreflopOpener(m, game, k, { onProgress, payoff, foldValue, target: waitingTarget(game, k) });
+    const res = besideShort(solvePreflopOpener(m, game, k, { onProgress, payoff, foldValue, target: waitingTarget(game, k) }));
     const entry: Entry = {
       res, ms: performance.now() - t0, equities: preflopEquities(m, res), source: 'solve',
       icm: { chipValue: payoff.chipValue, chain },

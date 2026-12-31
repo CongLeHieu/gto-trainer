@@ -12,7 +12,7 @@ import { positionLabels } from './chips';
 import { classOf } from './hands';
 import { isoSize, preflopGameErrors, preflopSizes, PREFLOP_MAX_STACK, SEAT_MIN_STACK, tableDepth, type PfAction, type PreflopGame } from './preflop';
 import { PF_GRID } from './preflopGrid';
-import { actionLabel, callNode, isCallKind, limpNode, nodeSolution, PF_NODE_GROUPS, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
+import { actionLabel, besideSeat, callNode, isCallKind, limpNode, nodeSolution, PF_NODE_GROUPS, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
 import { MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
@@ -368,7 +368,8 @@ export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solve
     const own = 'grade' in first && first.grade !== 'best' && first.grade !== 'correct' ? ownStacksPlan(plan, spot) : null;
     if (!own) return done(first);
     const real = await solvers.preflop(own.game, own.node.opener);
-    if (!nodeSolution(real, own.node)) return done({ model: null, reason: 'Với stack thật của bàn này, lời giải không có tình huống đó nên không chấm' }, own);
+    // In the solution a very short seat is all-in beside the two; in the hand he folded.
+    if (!nodeSolution(real, own.node) || besideSeat(real, own.node) !== null) return done({ model: null, reason: 'Với stack thật của bàn này, lời giải không có tình huống đó nên không chấm' }, own);
     return done(scorePreflop(own, preflopReport(real, own.node, real.equities)), own);
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
