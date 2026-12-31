@@ -1,6 +1,6 @@
 const{chromium}=require('playwright');
 (async()=>{const b=await chromium.connectOverCDP('http://127.0.0.1:9402');const p=b.contexts()[0].pages().filter(x=>x.url().startsWith('http')).pop();p.setDefaultTimeout(15000);
-const want=new RegExp(process.argv[2]),act=process.argv[3];
+const want={test:(s)=>process.argv[2].split('|').some((x)=>s.includes(x))},act=process.argv[3];
 for(let k=0;k<70;k++){await p.waitForSelector('.dr-spot[aria-busy=false] .dr-actions button:not([disabled])');
  const c=(await p.locator('.dr-spot .hand').innerText()).replace(/\s+/g,'');
  const t=c.replace(/10/g,'T').match(/([2-9TJQKA])(.)([2-9TJQKA])(.)/);
