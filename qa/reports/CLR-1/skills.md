@@ -16,3 +16,12 @@ Skipped:
 - By decision: shared stats-table header component; moving the ICM EV format into `study.ts formatEv`; IcmTab / TournamentSettingsDrawer.
 
 Checks: `npx tsc -p .` OK, `npm run typecheck:tests` OK, `npm test` 149 files / 2195 tests passed, `npm run build` OK, smoke 209/209 passed.
+
+## code-review (medium, --fix)
+Two important findings, both fixed: DrillFeedback $EV row printed "NaN buy-in" for a non-finite shove − fold difference (now "—"); TourneyRun finish line rounded accuracy to nearest instead of down (now `fmtFloor`, consistent with the promote-at-90 rule).
+
+## security-review
+No findings. No new unsafe sinks or Supabase calls; the stored `ts` field is read back through a numeric allowlist (`TABLE_SIZES`, ≥ seat count) with fallback.
+
+## Skipped agents
+None skipped. `player` runs in the verify step on the fixed screens (with tester and realism-checker).
