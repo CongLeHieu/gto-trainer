@@ -948,7 +948,7 @@ async function tab(page, name) {
     const pfTitle = async () => (await page.locator('h3.pf-title').textContent()).trim();
     const legend = async () => page.locator('.pfs-results .grid-legend').textContent();
     rec('preflop: default RFI spot 25bb chipEV, 169 cells, "Vì sao xấp xỉ?" disclosure, no badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
-      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /^Vì sao xấp xỉ\? — postflop ước lượng/.test((await page.locator('details.pfs-why summary').textContent()).trim())
+      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /^Vì sao xấp xỉ\? — pot có người call là ước lượng/.test((await page.locator('details.pfs-why summary').textContent()).trim())
       && !(await page.locator('details.pfs-why').evaluate((d) => d.open)) && (await page.locator('.pf-approx').count()) === 0, await pfTitle());
     const sum = await page.locator('.pf-summary').textContent();
     rec('preflop: RFI range summary (Raise % and combos)', /Raise [\d.]+% \([\d.]+\/1326 combo\)/.test(sum), sum);
