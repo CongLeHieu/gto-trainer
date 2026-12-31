@@ -15,6 +15,8 @@ import { pctRow } from '../lib/preflopStudy';
 import { tableLabel } from '../lib/tournament';
 
 const bb = (x: number) => `${fmtBb(Math.round(x * 10) / 10)}bb`;
+/** From this stack on (bb) an all-in before the flop is rarer among players than in the model. */
+const DEEP_JAM = 18;
 const cardsText = (cards: readonly number[]) => cards.map(cardToString).join(' ');
 
 /** The option a key stands for: F, C, A (all-in) or its number. */
@@ -34,8 +36,11 @@ export function RunTable({ v, act, result, next, busy }: {
   useLayoutEffect(() => { if (mayTakeFocus(document.activeElement)) ref.current?.focus({ preventScroll: true }); }, [v.no, v.acts.length]);
   useEffect(() => { if (done && mayTakeFocus(document.activeElement)) button.current?.focus({ preventScroll: true }); }, [done]);
   useEffect(() => {
-    const el = box.current;
-    if (el && (ask || done) && el.getBoundingClientRect().bottom > visibleBottom()) el.scrollIntoView({ block: 'nearest' });
+    const el = box.current, table = ref.current;
+    if (!el || !table || !(ask || done)) return;
+    // a phone holds the seats, the board and the buttons only when the table begins at the top of the screen
+    if (matchMedia('(max-width: 560px)').matches) { if (table.getBoundingClientRect().bottom > visibleBottom() || table.getBoundingClientRect().top < 0) table.scrollIntoView({ block: 'start' }); }
+    else if (el.getBoundingClientRect().bottom > visibleBottom()) el.scrollIntoView({ block: 'nearest' });
   }, [ask, done]);
   const me = v.seats[v.hero];
   const streets = (['preflop', 'flop', 'turn', 'river'] as const).map((s) => [s, v.acts.filter((a) => a.street === s)] as const).filter(([, xs]) => xs.length > 0);
@@ -47,7 +52,7 @@ export function RunTable({ v, act, result, next, busy }: {
           <div key={x.label} className={`dr-seat${!x.inHand ? ' dr-fold' : ''}${p === v.hero ? ' dr-hero' : ''}`}>
             <b>{x.label}{p === dealer && <> <abbr className="pb-dealer" title="Người giữ button (dealer)">D</abbr></>}</b>
             <span>{x.behind < 0.05 && x.inHand && !done ? 'all-in' : bb(x.behind)}</span>
-            {x.bet > 0 && <span className="muted tr-post">đặt {bb(x.bet)}</span>}
+            {x.bet > 0 && !x.last && <span className="muted tr-post">đặt {bb(x.bet)}</span>}
             {done && p !== v.hero && x.cards && <span className="tr-mini" role="img" aria-label={cardsText(x.cards)}>{x.cards.map((c) => <Card key={c} c={c} />)}</span>}
             <span className="dr-act">{x.last || (x.inHand ? (p === v.hero ? 'bạn' : '') : 'Fold')}</span>
           </div>
@@ -61,13 +66,13 @@ export function RunTable({ v, act, result, next, busy }: {
         )}
         <p className="pb-pot">Pot <b>{bb(v.pot)}</b></p>
       </div>
-      <div className="hand" role="img" aria-label={`Bài của bạn: ${me.cards ? cardsText(me.cards) : ''}`}>{me.cards?.map((c) => <Card key={c} c={c} />)}</div>
       {!done && (
         <ul className="small pb-log rt-log" aria-label="Diễn biến">
           {streets.map(([s, xs]) => <li key={s}><b>{STREET_LABELS[s]}</b> {xs.map((a) => `${name(a.seat)} ${a.text}`).join(', ')}</li>)}
         </ul>
       )}
       <div className={`pb-do${done ? ' pb-last' : ''}`} ref={box}>
+        <div className="rt-hand" role="img" aria-label={`Bài của bạn: ${me.cards ? cardsText(me.cards) : ''}`}>{me.cards?.map((c) => <Card key={c} c={c} />)}</div>
         {ask && (
           <>
             <p className="dr-prompt" role="status">
@@ -113,6 +118,7 @@ function Decisions({ v }: { v: TableView }) {
               <p><span className="muted small">{d.title}</span> <b>{d.options[d.chosen].label}</b>{' '}
                 {d.grade ? <><GradeBadge grade={d.grade} />{(d.lost ?? 0) >= 0.005 && <span className="small"> mất {d.lost!.toFixed(2)}bb</span>}</> : <span className="muted small">không chấm: {d.reason}</span>}
               </p>
+              {d.street === 'preflop' && d.options.some((o, k) => o.kind === 'allin' && o.adds >= DEEP_JAM && (d.freq?.[k] ?? 0) >= 0.2) && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật. Đừng học theo tần suất all-in ở đây.</p>}
               {share && (
                 <p className="small muted pb-mix">
                   {d.options.map((o, k) => (

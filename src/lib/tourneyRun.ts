@@ -213,6 +213,16 @@ export const balancedSeats = (left: number, size: number): number => (left <= 0 
 
 /** Players off the money at the start "Bubble": one, and up to four in a big field, or one bust at the hero's table ends it before it is played. */
 const bubbleOff = (paidPlaces: number): number => clamp(Math.round(paidPlaces * 0.02), 1, 4);
+/** The smallest chip: 50 with a first big blind of 2,000. Stacks are whole chips, so nobody is left with a sliver of one. */
+const CHIP = 1 / 40;
+/** Rounds the stacks at the table to whole chips; what is left over goes to the field, or to the biggest stack at the last table. */
+function wholeChips(st: RunState): void {
+  const seated = st.seats.filter((x): x is Seat => !!x);
+  let over = 0;
+  for (const x of seated) { const to = Math.max(CHIP, Math.round(x.chips / CHIP) * CHIP); over += x.chips - to; x.chips = to; }
+  if (st.fieldCount > 0) st.fieldChips += over;
+  else if (seated.length) seated.reduce((a, x) => (x.chips > a.chips ? x : a)).chips += over;
+}
 /** Settings at the start: the stage preset (players left) at the run's table size. */
 export function startSettings(s: TournamentSettings, c: Pick<RunConfig, 'start'>): TournamentSettings {
   const t = TABLE_SIZES.includes(s.tableSize) ? s.tableSize : 8;
@@ -283,6 +293,7 @@ export function startRun(s: TournamentSettings, c: RunConfig, seed = (Math.rando
     }
   }
   st.button = Math.floor(rand() * n);
+  wholeChips(st);
   return st;
 }
 
@@ -671,6 +682,7 @@ export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extr
     st.trail.push(st.seats[heroSeat(st)]!.chips / st.bb);
   }
   balance(st, rand);
+  wholeChips(st);
   // Blinds: the big blind moves to the next occupied seat after this hand's BB (busts included: nobody skips the BB),
   // and the button follows from it (QA T-7 P-4; no dead button, a simplification).
   const size = st.seats.length;

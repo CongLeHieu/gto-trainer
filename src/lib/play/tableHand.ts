@@ -108,7 +108,8 @@ export function gridGame(g: PreflopGame, n: number, opener: number, effective: n
   return { game: { n: size, stackBb: PF_GRID.stacks[nearestGridStack(effective)], ante: { type: ante.type, amount: ante.amount }, openBb: near(PF_GRID.opens, g.openBb), ...(g.sbLimp ? { sbLimp: true } : {}) }, opener: size - 1 - after };
 }
 
-const bb = (x: number) => `${fmtBb(round1(x))}bb`;
+/** Amounts to a tenth of a bb; the last chips of a stack to a hundredth. */
+const bb = (x: number) => `${fmtBb(x < 0.1 ? Math.round(100 * x) / 100 : round1(x))}bb`;
 const WORD: Record<ActionKind, (to: number, add: number) => string> = {
   fold: () => 'Fold', check: () => 'Check', call: (_t, add) => `Call ${bb(add)}`, bet: (to) => `Bet ${bb(to)}`, raise: (to) => `Raise ${bb(to)}`, allin: (to) => `All-in ${bb(to)}`,
 };
@@ -167,13 +168,15 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       as = x >= all - 1e-9 ? 'allin' : first ? 'bet' : 'raise';
     }
     const goes = m.kind === 'raise' ? m.to : mine + can.call;
-    said(p, WORD[as](goes, goes - mine));
+    said(p, wordOf(as, goes, goes - mine));
     s = act(s, m);
     return as;
   };
 
   // ---- before the flop
   const line: LineAct[] = [];
+  /** The first call of the big blind has its own name. */
+  const wordOf = (as: ActionKind, to: number, adds: number) => (as === 'call' && v.street === 'preflop' && !line.length ? `Limp ${bb(adds)}` : WORD[as](to, adds));
   const classFreq = (sol: { freq: ArrayLike<ArrayLike<number>> }) => (h: number) => Array.from(sol.freq, (f) => f[h]);
   /** The solution's decision of seat p after the line so far, or null. */
   const fromSolution = async (p: number): Promise<Decide | null> => {
@@ -222,7 +225,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     const at = (k: PfAction) => d?.kinds.indexOf(k) ?? -1;
     const sizeOf = at('raise') >= 0 ? d!.to[at('raise')] : line.length ? standardRaise(p) : rules.openBb;
     const options: PlayOption[] = [], kinds: PfAction[] = [], tos: number[] = [];
-    const add = (kind: PfAction, as: ActionKind, to: number) => { options.push({ label: WORD[as](to, to - s.bet[p]), kind: as, adds: Math.max(0, to - s.bet[p]) }); kinds.push(kind); tos.push(to); };
+    const add = (kind: PfAction, as: ActionKind, to: number) => { options.push({ label: wordOf(as, to, to - s.bet[p]), kind: as, adds: Math.max(0, to - s.bet[p]) }); kinds.push(kind); tos.push(to); };
     if (can.fold) add('fold', 'fold', s.bet[p]);
     add('call', can.check ? 'check' : 'call', s.bet[p] + can.call);
     if (can.raise && sizeOf >= can.raise.min - 1e-9 && sizeOf < ALLIN_FROM * all) add('raise', 'raise', sizeOf);
