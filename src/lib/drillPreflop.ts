@@ -429,6 +429,11 @@ export interface PfdScore {
   callLow?: true;
   /** The model cannot tell this action from its best one (BLUR_NOTE). */
   blur?: true;
+  /**
+   * Index of the highest-EV action when it is not `best` (the tie rule of preflopReport: within BEST_TIE_BB / 0.1 /
+   * 0.2bb the more played or smaller play is named best; U-2). The loss stays measured against `best`.
+   */
+  top?: number;
 }
 
 /** The most a call or limp that sees a flop can cost when only a raise beats it (just under an Inaccuracy's limit). */
@@ -472,7 +477,23 @@ export function scorePreflop(r: Pick<PreflopReport, 'evVsFold' | 'freq' | 'best'
   const stakeBb = Math.max(0, ev[best] - Math.min(...ev));
   const g = ok.includes(chosen) ? 'correct' : gradeOf(lossBb, freq[chosen]);
   const grade = freq[chosen] >= MIXED_FREQ && (g === 'mistake' || g === 'blunder') ? 'inaccuracy' : g;
-  return { chosen, best, ev, freq, lossBb, stakeBb, grade, ...(low === chosen ? { callLow: true as const } : {}), ...(ok.includes(chosen) ? { blur: true as const } : {}) };
+  const top = ev.reduce((t, e, i) => (e > ev[t] ? i : t), best);
+  return {
+    chosen, best, ev, freq, lossBb, stakeBb, grade, ...(low === chosen ? { callLow: true as const } : {}), ...(ok.includes(chosen) ? { blur: true as const } : {}),
+    ...(top !== best ? { top } : {}),
+  };
+}
+
+/**
+ * Verdict tail when the named best is not the top EV of the table (U-2): " (All-in EV cao hơn 0.02bb nhưng đặt cả
+ * stack; mô hình coi là ngang nhau)". It never tells a player who chose the top action that it was wrong; when another
+ * action was chosen it says the loss is measured against the named best. '' when best = top EV.
+ */
+export function pfdTopNote(s: Pick<PfdScore, 'chosen' | 'best' | 'ev' | 'top'>, labels: readonly string[], actions?: readonly PfAction[]): string {
+  if (s.top === undefined) return '';
+  const d = (s.ev[s.top] - s.ev[s.best]).toFixed(2), jam = actions?.[s.top] === 'allin';
+  if (s.chosen === s.top) return ` (${labels[s.top]} có EV cao nhất bảng, hơn ${labels[s.best]} ${d}bb — mô hình coi là ngang nhau nên không tính mất)`;
+  return ` (${labels[s.top]} EV cao hơn ${d}bb${jam ? ' nhưng đặt cả stack' : ''}; mô hình coi là ngang nhau${s.chosen !== s.best ? `, nên EV mất tính so với ${labels[s.best]}` : ''})`;
 }
 
 /** The node's title without its stack / model tail: "BB vs UTG 4-bet 17.5bb" (the session table shows those apart, U-6). */
