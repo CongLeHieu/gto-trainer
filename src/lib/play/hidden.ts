@@ -164,14 +164,16 @@ export function evidence(s: HiddenSession): { bot: Bot; p: number }[] {
 
 /**
  * How the guess stands against the hands. right / lucky: the type, with the hands behind it or not; even: they cannot tell the
- * guess from the type; fair: they spoke for the guess; off: they spoke for `top` (QA T-11c P-1).
+ * guess from the type; open: they fit several types nearly as well; fair: they spoke for the guess; off: they spoke for `top` (QA T-11c P-1).
  */
-export type Verdict = 'right' | 'lucky' | 'even' | 'fair' | 'off';
+export type Verdict = 'right' | 'lucky' | 'even' | 'open' | 'fair' | 'off';
 export function verdict(s: HiddenSession & { guess: BotId }): { verdict: Verdict; top: { bot: Bot; p: number } } {
   const all = evidence(s), top = all[0], of = (id: BotId) => all.find((x) => x.bot.id === id)!.p;
   const guess = of(s.guess), real = of(s.bot);
   if (s.guess === s.bot) return { verdict: guess >= 0.5 ? 'right' : 'lucky', top };
   const near = Math.max(guess, real) <= 1.25 * Math.min(guess, real);
+  // the right answer is hardly behind the likeliest one: the hands point nowhere
+  if (top.bot.id !== s.bot && real >= 0.8 * top.p && guess < real) return { verdict: 'open', top };
   return { verdict: guess < top.p / 2 ? 'off' : near ? 'even' : guess > real ? 'fair' : 'off', top };
 }
 

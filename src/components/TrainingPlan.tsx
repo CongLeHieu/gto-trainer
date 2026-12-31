@@ -12,6 +12,7 @@ import { go, Place } from './places';
 import { planBar } from './trainerView';
 import { useTournamentSettings } from './TournamentSettings';
 import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
+import { HANDS_A_DAY, handsToday } from '../lib/play/handsToday';
 import { authLoadState } from '../lib/db';
 import { DRILL_STAGE_LABELS, DrillStage, DrillStats, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
 import { effectiveOf, situationText } from '../lib/drillReport';
@@ -69,7 +70,7 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
     {n === 0 && <Starter />}
     <div className="two-col drill tp">
       <div>
-        <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(() => startStep(settings, s))} msg={msg} fresh={n === 0} />
+        <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(() => startStep(settings, s))} msg={msg} fresh={n === 0} hands={handsToday(day)} />
         <Leaks leaks={leaks} n={n} play={(g) => run(() => startLeak(settings, g))} />
       </div>
       <div>
@@ -115,7 +116,7 @@ function Starter() {
   );
 }
 
-function Today({ steps, done, play, msg, fresh }: { steps: PlanStep[]; done: number[]; play: (s: PlanStep) => void; msg: string; fresh: boolean }) {
+function Today({ steps, done, play, msg, fresh, hands }: { steps: PlanStep[]; done: number[]; play: (s: PlanStep) => void; msg: string; fresh: boolean; hands: number }) {
   const next = steps.findIndex((s, i) => done[i] < stepHands(s));
   const left = steps.reduce((a, s, i) => a + stepHands(s) - done[i], 0);
   const free = steps.every((s) => s.type === 'free');
@@ -130,7 +131,7 @@ function Today({ steps, done, play, msg, fresh }: { steps: PlanStep[]; done: num
     <div className="panel" ref={ref}>
       <h2 tabIndex={-1}>Kế hoạch hôm nay</h2>
       <p className={next < 0 ? 'tp-over' : 'muted small'}>
-        {next < 0 ? 'Xong kế hoạch hôm nay. Ngày mai có kế hoạch mới từ kết quả hôm nay.'
+        {next < 0 ? hands < HANDS_A_DAY ? 'Xong phần drill hôm nay. Giờ chơi vài ván với bot để dùng những gì vừa luyện.' : 'Xong kế hoạch hôm nay. Ngày mai có kế hoạch mới từ kết quả hôm nay.'
           : <>Còn khoảng {planMinutes(left)} phút. {fresh ? 'Chơi những tay đầu tiên để tìm điểm yếu của bạn.'
             : free ? 'Chơi thêm ở cấp độ của bạn để tìm điểm yếu.' : 'Làm lần lượt từ trên xuống. Tay chơi hôm nay được tính cho kế hoạch ngày mai.'}</>}
       </p>
@@ -145,6 +146,11 @@ function Today({ steps, done, play, msg, fresh }: { steps: PlanStep[]; done: num
             </li>
           );
         })}
+        <li className={hands >= HANDS_A_DAY ? 'tp-done' : undefined}>
+          <span className="tp-what">Chơi với bot, mỗi ván từ preflop tới river</span>
+          <span className="tp-count">{hands >= HANDS_A_DAY ? 'Xong' : `${hands}/${HANDS_A_DAY}`}</span>
+          {hands < HANDS_A_DAY && <button className={next < 0 ? 'primary' : ''} onClick={() => go('bot')}>{hands ? 'Tiếp tục' : 'Bắt đầu'}<span className="sr-only"> chơi với bot</span></button>}
+        </li>
       </ol>
       {msg && <p className="warn small" role="alert">{msg}</p>}
     </div>

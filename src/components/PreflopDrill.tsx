@@ -121,7 +121,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
     {/* The Trainer intro of this view (QA B-45 U-3; the push/fold view's is TrainerTab's). */}
     <TabIntro tab="trainer">
       Mỗi ván là một quyết định preflop ở stack 15–60bb: open, 3-bet, 4-bet, call hoặc fold. Điểm dựa trên <Term id="ev-loss">EV mất</Term> so với
-      lời giải preflop (xấp xỉ). Chọn loại tình huống trong Cấu hình rồi bấm Bắt đầu drill.
+      lời giải preflop (xấp xỉ). Đổi loại tình huống trong Cấu hình; lựa chọn mới dùng từ lần chia bài sau khi bấm Áp dụng.
     </TabIntro>
     <div className="two-col drill">
       <div className="panel">

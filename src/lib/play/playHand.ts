@@ -71,6 +71,8 @@ export interface PlayDecision {
   odds?: number[];
   /** The bot's choices: how often the GTO bot picks each option here with this hand. */
   asGto?: number[];
+  /** The bot's choices: a line so rare that it keeps to its good actions, away from the solver's frequencies. */
+  rare?: true;
   /** Postflop: equity of the hand against the other player's whole range at the start of the street. */
   equity?: number;
 }
@@ -160,6 +162,28 @@ export function potGrade(loss: number, pot: number, freq: number): DrillGrade {
   if (loss < 1e-9) return 'best';
   if (loss < POT_LIMITS.noise * pot) return freq >= 0.25 ? 'best' : 'correct';
   return loss < POT_LIMITS.inaccuracy * pot ? 'inaccuracy' : loss < POT_LIMITS.mistake * pot ? 'mistake' : 'blunder';
+}
+
+const PASSIVE = ['fold', 'check', 'call'];
+/** An action the solver plays this often cannot lose much: a big loss beside it means the branch is unfinished (realism 4, P-4). */
+const PLAYED_SHARE = 0.1;
+export const unfinished = (loss: number, pot: number, freq: number): boolean => freq >= PLAYED_SHARE && loss >= POT_LIMITS.inaccuracy * pot;
+
+/**
+ * Grade of the player's choice `i` against the best exploit (realism 4, P-1); `gtoLoss`: what it loses against the solver.
+ * - `thin`, a line the solver hardly takes: the answers to a bet or raise are unfinished there, so nothing that rests on them is
+ *   graded; calls, checks and folds still are.
+ * - `calls`, a hand under 50 % against a bot that calls too much: a bet or raise as the best exploit is not believed (realism 4, R-4).
+ * - A standard bet or raise is never worse than "inaccuracy" for not slow-playing: the exploit waits for bluffs of the bot, which no
+ *   table reads as a serious mistake. Not so for a bluff against a bot that calls too much, or where the hand should fold.
+ */
+export function exploitGrade(kinds: readonly ActionKind[], loss: readonly number[], i: number, pot: number, thin: boolean, gtoLoss: number | null, calls = false): DrillGrade | null {
+  const best = loss.reduce((b, x, a) => (x < loss[b] ? a : b), 0), waits = !calls && !PASSIVE.includes(kinds[i]) && ['check', 'call'].includes(kinds[best]);
+  if (thin && (!PASSIVE.includes(kinds[i]) || !PASSIVE.includes(kinds[best]))) return null;
+  if (calls && !PASSIVE.includes(kinds[best])) return null;
+  // the solver's frequencies say nothing about the best exploit, so they cannot make a loss "best"
+  const g = potGrade(loss[i], pot, 0);
+  return waits && gtoLoss !== null && gtoLoss < POT_LIMITS.noise * pot && (g === 'mistake' || g === 'blunder') ? 'inaccuracy' : g;
 }
 
 /** Index drawn by weight. */
@@ -544,7 +568,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
             const played = [...skewStrategy(flaw, kinds, [equity[h]], base)];
             i = botChoice(played, rand, open);
             const odds = BOTS.map((b) => botOdds([...skewStrategy(flawOf(b), kinds, [equity[h]], base)], open)[i]);
-            record({ ...seen, chosen: real.indexOf(i), freq: off ? null : ofReal(freq), loss: loss && !off ? ofReal(loss) : null, grade: null, odds, asGto: ofReal(botOdds([...base])), ...(flaw ? { played: ofReal(played) } : {}) });
+            record({ ...seen, chosen: real.indexOf(i), freq: off ? null : ofReal(freq), loss: loss && !off ? ofReal(loss) : null, grade: null, odds, asGto: ofReal(botOdds([...base])), ...(flaw ? { played: ofReal(played) } : {}), ...(guard ? { rare: true as const } : {}) });
           } else record({ ...seen, chosen: 0, freq, loss, grade: null });
           noFold = false;
         } else {
@@ -579,12 +603,13 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           }
           const loss = no ? null : await mineOf(pending);
           const why = (x: number[] | null, rare: boolean): NoGrade | undefined => no ?? (h < 0 ? 'offRange' : !x || sol.exploitability > MAX_ROUGH ? 'unstable' : rare ? 'thin' : undefined);
-          const noGrade = why(loss, thin);
+          const rough: NoGrade | undefined = loss && inRange && unfinished(loss[i], pot, freq![i]) ? 'unstable' : undefined;
+          const noGrade = why(loss, thin) ?? rough;
           let exploit: ExploitGrade | undefined;
           if (flawed) {
-            const x = no ? null : await mineOf(exploits), none = why(x, playedShare < THIN_SHARE);
-            // the solver's frequencies say nothing about the best exploit, so they cannot make a loss "best"
-            exploit = { loss: x && ofReal(x), noGrade: none, grade: none ? null : potGrade(x![i], pot, 0) };
+            const x = no ? null : await mineOf(exploits), none = why(x, playedShare < THIN_SHARE) ?? rough; // the exploit is valued on the same unfinished branch
+            const grade = none ? null : exploitGrade(kinds, x!.map((l, a) => (real.includes(a) ? l : Infinity)), i, pot, thin, loss && loss[i], !!flaw?.call && (seen.equity ?? 1) < 0.5);
+            exploit = { loss: x && ofReal(x), noGrade: none ?? (grade ? undefined : thin ? 'thin' : 'unstable'), grade };
           }
           const kind: ActionKind = to === behind ? 'allin' : size?.kind ?? 'bet';
           const typed = to === null ? null : { label: postflopLabel(kind, to), kind, adds: to - mine };

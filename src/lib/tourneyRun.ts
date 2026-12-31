@@ -34,9 +34,10 @@ import { gameFromSettings, MAX_STACK_BB, MultiGame, PfMode, positionLabels } fro
 import { effectiveStack, poolInBuyIns, StudyNode } from './study';
 import { allSeated, paidCount, Speed, Stage, TABLE_SIZES, TableSize, TournamentSettings, withStage, withTableSize } from './tournament';
 import { fmtBb } from './format';
-import { actName, DrillScore, heroDiffBb, LATE_SHOVE_MAX_BB, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, realShove, scoreDecision, softFold } from './drill';
+import { actName, DrillScore, gradeOf, heroDiffBb, heroUnitOf, LATE_SHOVE_MAX_BB, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, realShove, scoreDecision, softFold } from './drill';
 import { RANKS, SUIT_SYMBOLS } from './cards';
 import { icmFloor } from './drillUnits';
+import type { OvercallEv } from './overcall';
 import type { StudyReport } from './study';
 
 // ---------------------------------------------------------------------------------------------
@@ -396,9 +397,32 @@ export function vsShortBb(plan: HandPlan): boolean {
 const PREMIUM = new Set(['AA', 'KK', 'QQ', 'AKs', 'AKo']);
 /** Price (share of the pot he must pay) up to which a villain also overcalls with every hand he would call one shove with. */
 const CHEAP_OVERCALL = 0.25;
-/** The rule for villains behind a shove and a call: `freq` = the solver's call frequency against the shove alone. */
-export const overcallOk = (cls: number, freq: number, u: number, price: number): boolean =>
-  price <= CHEAP_OVERCALL ? u < freq : freq >= 0.5 && PREMIUM.has(HAND_CLASSES[cls].label);
+const TEN = 8, FIVE = 3, NINE = 7;
+/** Hands that still win enough against two ranges: pairs from 55, two cards from the ten up, A9s (measured with overcall.ts, qa/scripts/r4-overcall.mts). */
+const standsUp = (cls: number): boolean => {
+  const { label, combos: [[a, b]] } = HAND_CLASSES[cls], lo = Math.min(a >> 2, b >> 2);
+  return lo >= TEN || (label.length === 2 ? lo >= FIVE : label === 'A9s' && lo === NINE);
+};
+/**
+ * The rule for villains behind a shove and a call: `freq` = the solver's call frequency against the shove alone. `wide`: on chips
+ * alone with one caller so far; with more callers, or under ICM, only the premium hands make money.
+ */
+export const overcallOk = (cls: number, freq: number, u: number, price: number, wide = false): boolean =>
+  price <= CHEAP_OVERCALL ? u < freq : freq >= 0.5 && (PREMIUM.has(HAND_CLASSES[cls].label) || (wide && standsUp(cls)));
+
+/**
+ * How often villain `j` calls the shove with his class. A blind between them that is all-in on its post has always called first, so the
+ * solution never comes to `j` there and holds no range for him (realism 4, R-1): the range of an earlier seat facing the same shove, or
+ * the hands that stand up in a big pot.
+ */
+export function callFreq(strat: RunStrategy, shover: number, j: number, cls: number, price: number): number {
+  const forced = strat.forced[shover] ?? [], own = strat.call[shover]?.[j]?.[cls] ?? 0;
+  const first = forced.findIndex((x, i) => x && i > shover);
+  if (first < 0 || first >= j) return own;
+  if (price <= CHEAP_OVERCALL) return 1;
+  const near = first - 1 > shover ? strat.call[shover]?.[first - 1]?.[cls] : undefined;
+  return near ?? (standsUp(cls) ? 1 : 0);
+}
 
 /**
  * Plays the hand by the strategies up to the hero's decision (`hero` undefined → HeroStop) or to the end. Pure: the
@@ -438,10 +462,9 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct):
     const callers: number[] = [];
     /** A villain's answer to the bet `to`; the first one plays the solver's call, later ones overcallOk. */
     const villainIn = (j: number): boolean => {
-      const freq = strat.call[shover!]?.[j]?.[plan.cls[j]] ?? 0;
+      const cost = Math.min(to, live[j]) - bet[j], price = cost / (potFor(j) + cost), freq = callFreq(strat, shover!, j, plan.cls[j], price);
       if (!callers.length) return (strat.forced[shover!]?.[j] ?? false) || plan.u[j] < freq;
-      const cost = Math.min(to, live[j]) - bet[j];
-      return overcallOk(plan.cls[j], freq, plan.u[j], cost / (potFor(j) + cost));
+      return overcallOk(plan.cls[j], freq, plan.u[j], price, plan.game.mode === 'chipEV' && callers.filter((c) => c !== j).length === 1);
     };
     for (let j = shover + 1; j < n; j++) {
       if (allInOnPost[j]) continue;
@@ -659,6 +682,49 @@ export const reportFor = (reports: readonly StudyReport[], node: StudyNode): Stu
  */
 export type HeroTurn = { fold: true } | { fold?: undefined; free: string } | { fold?: undefined; free: null; report: StudyReport };
 
+/** Chips that could still be bet after the call, as a share of the pot, from which the call is worth more than its showdown. */
+const SIDE_POT_MAX = 0.25;
+/**
+ * Someone is already in for a shove: why overcall.ts cannot value the call (null: it can; realism review R-4). It plays the
+ * board out, so it only fits while hardly any chips are left to bet.
+ */
+export function overcallSkip(plan: HandPlan, { stop, others, toCall, potAll }: HeroStop, report: StudyReport | undefined): string | null {
+  const { live, blind } = posts({ stacks: plan.stacks, ante: plan.game.ante }), hero = plan.heroPos;
+  if (live[stop.opener] <= BIG_BLIND + EPS) return 'shove không quá 1bb nên nhiều người vào pot với gần như mọi tay';
+  if (!report || report.rare) return 'tình huống hiếm, chưa có range đủ tin cậy';
+  const skip = runSkip(plan.stacks, stop);
+  if (skip) return skip;
+  const to = blind[hero] + toCall, most = Math.max(...[stop.opener, ...others].map((p) => live[p]));
+  if (Math.min(live[hero], most) - to > SIDE_POT_MAX * (potAll + toCall)) return 'sau khi call, bạn và người khác còn nhiều chip để đánh tiếp ở side pot, mà bản này chưa chơi phần đó';
+  return null;
+}
+export const canOvercall = (plan: HandPlan, turn: HeroStop, report: StudyReport | undefined): boolean =>
+  turn.stop.action === 'call' && turn.others.length > 0 && overcallSkip(plan, turn, report) === null;
+
+/** The value in bb of the hero's own stack, the unit of every other grade (drill.ts heroUnitOf): overcall.ts counts in the table's average bb. */
+export function overcallInHeroBb(plan: HandPlan, ev: OvercallEv, report: StudyReport): OvercallEv {
+  const unit = heroUnitOf({ ...report, floor: icmFloor(plan.game) }), k = ev.chipValue / unit;
+  return { diff: ev.diff * k, se: ev.se * k, chipValue: unit };
+}
+
+/** Closer than this (bb), or than two standard errors, call and fold are worth the same: the ranges are not known better. */
+const OVERCALL_TIE_BB = 0.3;
+/** Scores the answer to a shove and a call (`ev` from overcallInHeroBb). The limits are twice those of the drill: the callers' ranges are estimates. */
+export function scoreOvercall(st: RunState, plan: HandPlan, turn: HeroStop, { diff, se, chipValue }: OvercallEv, act: HeroAct): { score: DrillScore; decision: RunDecision } {
+  const icm = plan.game.mode === 'icm', cap = plan.stacks[plan.heroPos];
+  const action = act === 'fold' ? 'fold' : 'play', best = diff >= 0 ? 'play' : 'fold', stakeBb = Math.min(cap, Math.abs(diff));
+  const lossBb = action === best ? 0 : stakeBb, tie = Math.abs(diff) < Math.max(OVERCALL_TIE_BB, 2 * se), lossShare = icm ? (action === best ? 0 : Math.abs(diff) * chipValue) : null;
+  const grade = tie && lossBb > 0 ? 'correct' : gradeOf(lossBb / 2, 0);
+  const { pos, stackBb, title, hand } = freeDecision(plan, turn, act);
+  return {
+    score: { action, best, evPlay: diff * chipValue, evFold: 0, freqChosen: tie ? 0.5 : 0, lossBb, stakeBb, lossShare, grade },
+    decision: {
+      no: plan.no, level: st.level, pos, stackBb, title, hand, action: act === 'over' ? 'all-in lại' : actName(act, 'call'), best: actName(best, 'call'), grade,
+      ev_loss_bb: lossBb, stake_bb: stakeBb, ev_loss_icm: lossShare, lossBuyIns: lossShare === null ? null : lossShare * st.pool, mode: plan.game.mode,
+    },
+  };
+}
+
 export function heroTurn(plan: HandPlan, turn: HeroStop, report: StudyReport | undefined, autoFold: boolean): HeroTurn {
   const cls = plan.cls[plan.heroPos];
   const free = freeReason(plan, turn, report);
@@ -668,10 +734,11 @@ export function heroTurn(plan: HandPlan, turn: HeroStop, report: StudyReport | u
 }
 
 /** Why the push/fold solution cannot score this turn (null: it can). */
-function freeReason(plan: HandPlan, { stop, others }: HeroStop, report: StudyReport | undefined): string | null {
+function freeReason(plan: HandPlan, turn: HeroStop, report: StudyReport | undefined): string | null {
+  const { stop, others } = turn;
   // Exact with one player already in only when he is the last one left to answer (SB vs a BB all-in on his post).
   const onlyBb = stop.action === 'open' && stop.hero === plan.stacks.length - 2 && others.length === 1 && others[0] === plan.stacks.length - 1;
-  if (others.length && !onlyBb) return 'đã có người khác all-in hoặc call trước bạn, lời giải chỉ tính một người call';
+  if (others.length && !onlyBb) return (stop.action === 'call' && overcallSkip(plan, turn, report)) || 'đã có người khác all-in trước bạn, lời giải chỉ tính một người call';
   const { blind, live } = posts({ stacks: plan.stacks, ante: plan.game.ante });
   const bb = plan.stacks.length - 1;
   if (stop.action === 'call' && stop.hero !== bb && live[stop.opener] <= blind[bb] + EPS) return 'shove không quá 1bb nên BB chắc chắn vào pot, lời giải chỉ tính một người call';

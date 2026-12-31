@@ -1,0 +1,101 @@
+// A turn of the tournament run with someone already in: a shove and one call or more, or blinds that are all-in on their post. The
+// push/fold solution has one caller, so it has no EV for it (realism review R-4). Here the hero's actions are played out many times
+// against the ranges that brought the others in: the shover's and the first caller's from the solution, later callers' from the rule
+// the run plays them by. Cards, side pots and ICM are exact per deal; the ranges are the approximation. Pure (runs in the worker).
+import { rng } from '../../src/lib/cards';
+import { posts } from '../../src/lib/chips';
+import { HAND_CLASSES } from '../../src/lib/hands';
+import { gameUtility } from '../../src/lib/pushfoldMulti';
+import { bustPlaces, HandPlan, HandResult, HeroStop, resolveHand, RunStrategy } from '../../src/lib/tourneyRun';
+
+export interface OvercallEv {
+  /** EV(call) − EV(fold) in bb (ICM: bb-equivalent) and its standard error. All-in over the top is not valued: what earlier callers do then is a rule of thumb. */
+  diff: number;
+  se: number;
+  /** Payoff units per bb (ICM: share of the prize pool). */
+  chipValue: number;
+}
+
+/** Deals played by default: a standard error of about 0.1bb at 10bb stacks. */
+export const OVERCALL_DEALS = 12_000;
+
+/** Weight of each hand class of position `p`, given that it is in: how often it goes in with that class. */
+function weightsOf(plan: HandPlan, strat: RunStrategy, turn: HeroStop, p: number): Float64Array {
+  const { opener } = turn.stop;
+  if (p === opener) return Float64Array.from(strat.push[p]);
+  const { blind, live } = posts({ stacks: plan.stacks, ante: plan.game.ante });
+  if (live[p] <= blind[p] + 1e-9) return new Float64Array(HAND_CLASSES.length).fill(1);
+  // the run itself says who goes in: at the lowest draw every hand that ever does, at the highest only those that always do
+  const isIn = (cls: number, u: number): boolean => {
+    const r = resolveHand({ ...plan, cls: plan.cls.map((c, q) => (q === p ? cls : c)), u: plan.u.map((x, q) => (q === p ? u : x)) }, strat);
+    return !!r.stop && r.others.includes(p);
+  };
+  return Float64Array.from(HAND_CLASSES, (_, cls) => (!isIn(cls, 0) ? 0 : isIn(cls, 1 - 1e-12) ? 1 : strat.call[opener][p][cls]));
+}
+
+/** A combo of a class drawn by weight. */
+function drawer(w: Float64Array, rand: () => number): () => { cls: number; combo: readonly [number, number]; w: number } {
+  const cum: number[] = [];
+  let sum = 0;
+  HAND_CLASSES.forEach((h, i) => { sum += w[i] * h.combos.length; cum.push(sum); });
+  return () => {
+    const x = rand() * sum;
+    let lo = 0, hi = cum.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] > x) hi = mid; else lo = mid + 1; }
+    const { combos } = HAND_CLASSES[lo];
+    return { cls: lo, combo: combos[Math.floor(rand() * combos.length)] as readonly [number, number], w: w[lo] };
+  };
+}
+
+/** What the hero's call is worth at `turn`; null when the ranges are empty (a player is in with a hand he never goes in with). */
+export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, deals = OVERCALL_DEALS, seed = plan.no): OvercallEv | null {
+  const hero = plan.heroPos, n = plan.stacks.length, rand = rng(seed);
+  const inNow = [turn.stop.opener, ...turn.others];
+  const draws = inNow.map((p) => ({ p, w: weightsOf(plan, strat, turn, p) }));
+  if (draws.some(({ w }) => !w.some((x) => x > 0))) return null;
+  const draw = draws.map(({ p, w }) => ({ p, next: drawer(w, rand) }));
+  const { util, chipValue } = gameUtility(plan.game);
+  const behind = Array.from({ length: n - 1 - hero }, (_, i) => hero + 1 + i);
+  const classOfCombo = new Map(HAND_CLASSES.flatMap((h, i) => h.combos.map(([a, b]) => [a < b ? a * 52 + b : b * 52 + a, i] as const)));
+  const seen = new Map<string, number>();
+  const value = (final: number[]): number => {
+    const key = final.map((x) => x.toFixed(4)).join();
+    const bust = final[hero] <= 1e-9 && plan.game.mode === 'icm'; if (bust) { const p = bustPlaces(posts({ stacks: plan.stacks, ante: plan.game.ante }).live, final, plan.left).find((b) => b.pos === hero)!.place; return (plan.settings.payouts[p - 1] ?? 0) / chipValue; }
+    let v = seen.get(key);
+    if (v === undefined) seen.set(key, (v = util(final)[hero]));
+    return v;
+  };
+  const used = new Uint8Array(52);
+  let sum = 0, squares = 0;
+  for (let d = 0; d < deals; d++) {
+    const cards = plan.cards.slice(), cls = plan.cls.slice(), u = plan.u.slice();
+    // every hand in the pot again when two of them share a card: the joint range, not one after the other
+    for (let ok = false; !ok;) {
+      used.fill(0);
+      for (const c of plan.cards[hero]) used[c] = 1;
+      ok = true;
+      for (const { p, next } of draw) {
+        const h = next();
+        if (used[h.combo[0]] || used[h.combo[1]]) { ok = false; break; }
+        used[h.combo[0]] = used[h.combo[1]] = 1;
+        cards[p] = [h.combo[0], h.combo[1]];
+        cls[p] = h.cls;
+        u[p] = rand() * h.w; // he is in: his draw lies below his frequency
+      }
+    }
+    const card = (): number => { for (;;) { const c = Math.floor(rand() * 52); if (!used[c]) { used[c] = 1; return c; } } };
+    for (const p of behind) {
+      if (inNow.includes(p)) continue;
+      const a = card(), b = card();
+      cards[p] = [a, b];
+      cls[p] = classOfCombo.get(a < b ? a * 52 + b : b * 52 + a)!;
+      u[p] = rand();
+    }
+    const deal: HandPlan = { ...plan, cards, cls, u, board: [card(), card(), card(), card(), card()] };
+    const [call, fold] = (['play', 'fold'] as const).map((act) => value((resolveHand(deal, strat, act) as HandResult).final));
+    sum += call - fold;
+    squares += (call - fold) ** 2;
+  }
+  const diff = sum / deals;
+  return { diff, se: Math.sqrt(Math.max(0, squares / deals - diff * diff) / deals), chipValue };
+}
