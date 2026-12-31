@@ -63,7 +63,7 @@ function Setup() {
   return (
     <>
       <p className="muted small">
-        Đấu loại trực tiếp, mỗi trận một bot. Hai bên có {chips(MINI_CHIPS)} chip (40bb), blind tăng dần, hết chip là bị loại. Trận càng dài thì stack càng ngắn; dưới {HU_RAISE_BB}bb chỉ còn all-in hoặc fold.
+        Đấu loại trực tiếp, mỗi trận một bot. Hai bên có {chips(MINI_CHIPS)} chip (40bb), blind tăng dần, hết chip là bị loại. Trận càng dài thì stack càng ngắn; dưới khoảng {Math.floor(HU_RAISE_BB)}bb chỉ còn all-in hoặc fold.
       </p>
       <div className="field-row pb-config">
         <label className="field">Số người

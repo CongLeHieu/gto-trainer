@@ -178,3 +178,11 @@ response never earns less than the GTO strategy against the same bot; hands can 
 - **All-in and called:** both hands are turned up and the board comes flop, turn, river (`runout`, `PlayDeps.pause`).
 - A dealer button; the kicker that decides is named; the last 20 of 30 flops of a pot do not come again in Đấu bot (`PlayDeps.seen`).
 - **Not yet:** own sizes before the flop; small 4-bets at 40bb (no solved flops for a 4-bet pot).
+
+## What the exploit grade may claim (realism round 4)
+- Against the light 3-bet caller the best exploit with KK is mostly to check: the hands he adds bluff as often as the solver's (`qa/scripts/r4-kk.mts`), and fold to a bet. True for this bot, not
+  a lesson for the table. `exploitGrade`: a bet or raise the solver also likes is at worst "Hơi lệch" when the exploit is only to wait; the EV loss stays.
+- On a line the solver hardly takes, its answers to a bet or raise are unfinished: nothing resting on them gets an exploit grade; call, check and fold do.
+- `unfinished`: an action the solver plays 10 % or more that would lose 8 % of the pot means the branch is not solved well; no GTO grade.
+- Ungraded choices show no EV losses. Rows of the bot on rare lines say that it keeps to its good actions.
+- The daily plan asks for five whole hands (`handsToday.ts`, this browser only).

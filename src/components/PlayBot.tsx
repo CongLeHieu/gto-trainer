@@ -23,6 +23,8 @@ export function PlayBot() {
   const spot = PLAY_SPOTS.find((s) => s.id === spotId)!, bot = botOf(config.bot), flawed = isFlawed(bot);
   const botName = hidden ? 'Đối thủ ẩn danh' : bot.name;
   const over = sessionOver(st);
+  /** The settings may already be those of the next hand: the line above the table tells of the one on it, also once it is over. */
+  const playing = !error && view;
 
   usePlayKeys(playStore.get, act, (st) => (sessionOver(st) ? null : () => void dealHand()));
 
@@ -61,9 +63,9 @@ export function PlayBot() {
         <h2>Đấu bot</h2>
         {view ? (
           <details className="pb-setup">
-            <summary className="small">{botName} · {spot.label} · {seatLabel(seat)} (đổi)</summary>
+            <summary className="small">{playing ? <>{st.unnamed ? 'Đối thủ ẩn danh' : view.opponent.name} · {view.spot.label} · bạn ngồi {positionLabels(9)[view.hero.seat]}</> : <>{botName} · {spot.label} · {seatLabel(seat)}</>} (đổi)</summary>
             {setup}
-            <p className="muted small">Lựa chọn mới dùng từ ván sau.</p>
+            <p className="muted small">Lựa chọn mới dùng từ ván sau{playing && `: ${botName} · ${spot.label} · ${seatLabel(seat)}`}.</p>
           </details>
         ) : (
           <>

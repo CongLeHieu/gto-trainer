@@ -1,11 +1,13 @@
 // The "Đấu bot" run (T-11a): the hand being played (lib/play/playHand.ts), the session's totals and the loaders. Lives in the
 // module, so a hand survives a switch of view or tab.
 import { compute, ComputeRequest } from '../lib/compute';
+import { dayOf } from '../lib/leaks';
 import { lazy, lru } from '../lib/lru';
 import { isObject } from '../lib/num';
 import { Bot, BotId, botOf, botPlays, GTO_BOT, Solution } from '../lib/play/bots';
 import { flopFileName } from '../lib/play/flopSet';
 import { FLOP_SET_ID } from '../lib/play/flopSetId';
+import { countHand } from '../lib/play/handsToday';
 import { addHiddenHand, hideType, HiddenSession, newSession, parseRecord, parseSession, storeSession } from '../lib/play/hidden';
 import { Choice, playHand, PlayDeps, PlayView } from '../lib/play/playHand';
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
@@ -52,7 +54,9 @@ function saveTotals(bot: BotId, totals: PlayTotals): void {
 }
 const firstConfig = storedConfig();
 export const playStore = moduleStore({
-  config: firstConfig, view: null as PlayView | null, error: '', dealing: false, totals: storedTotals(botOf(firstConfig.bot).id),
+  config: firstConfig, view: null as PlayView | null,
+  /** `view` is a hand against the unnamed opponent. */
+  unnamed: false, error: '', dealing: false, totals: storedTotals(botOf(firstConfig.bot).id),
   session: parseSession(readJson(SESSION_KEY)), record: parseRecord(readJson(RECORD_KEY)),
 });
 type PlayState = ReturnType<typeof playStore.get>;
@@ -211,9 +215,10 @@ export async function dealHand(): Promise<void> {
   const opens = seat === 'random' ? Math.random() < 0.5 : seat === 'opener';
   playStore.set({ dealing: true, error: '', ...(session ? { session } : {}) }); // the last hand stays on screen until the new one is there
   try {
-    const show = (v: PlayView) => playStore.set({ view: session ? hideType(v) : v, dealing: false });
+    const show = (v: PlayView) => playStore.set({ view: session ? hideType(v) : v, unnamed: !!session, dealing: false });
     const v = await table.play(spot, opens, (Math.random() * 2 ** 32) >>> 0, bot, show);
     if (!v) return;
+    countHand(dayOf(new Date()));
     if (session) {
       lastHidden = v;
       setSession(addHiddenHand(session, v));

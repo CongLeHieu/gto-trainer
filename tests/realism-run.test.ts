@@ -135,7 +135,7 @@ describe('tournament run hands', () => {
     expect(s.toCall).toBeCloseTo(9, 9);
     const t = heroTurn(h.plan, s, undefined, true);
     expect(t.fold).toBeUndefined();
-    expect(!t.fold && t.free).toMatch(/call trước/);
+    expect(!t.fold && t.free).toMatch(/chưa có range/);
     expect((resolveHand(h.plan, h.strat, 'play') as HandResult).final[2]).toBeCloseTo(25 - 11 + 31, 9);
   });
   it('all-in over the top: the caller with chips behind answers; his call stays in the pot when he folds', () => {
