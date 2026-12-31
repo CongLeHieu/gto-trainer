@@ -535,7 +535,8 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   };
   /** `beside`: the seat all-in for no more than the 3-bet ("+i"): it stays in, whatever the two do. */
   const vs3bet = (s: TreeState, j: number, inv: number[], beside = '') => {
-    const alone = (t: TreeState, put: number[], by: number) => (t.live.length > 1 ? showdown(t, put, 0) : steal(t, put, by));
+    /** The other one folded to `by`, whose bet matched at least what he put in: all of that stays in the pot. */
+    const alone = (t: TreeState, put: number[], by: number) => (t.live.length > 1 ? showdown(t, invest(put, [by, Math.max(put[k], put[j])]), 0) : steal(t, put, by));
     const y = fourBet[j], [actions, sizes] = acts(['fold', 0], ['call', 0], ['raise', y], ['allin', live[k]]);
     tree.act(s, k, nodeKey(`vs3bet${beside}`, j), actions, sizes, (a, t) => {
       if (a === 'fold') return alone(t, inv, j);
@@ -585,9 +586,9 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   };
   /** The SB limped: only the BB is left. */
   const vsLimp = (s: TreeState, inv: number[]) => {
-    const j = bb, [actions, sizes] = acts(['call', 0], ['raise', iso], ['allin', live[j]]);
+    const j = bb, [actions, sizes] = acts(['call', 0], ['raise', iso], ['allin', !allIn(j) && live[j]]);
     tree.act(s, j, nodeKey('vsLimp', j), actions, sizes, (a, t) => {
-      if (a === 'call') return flop(t, inv, null);
+      if (a === 'call') return allIn(j) ? showdown(t, inv, 0) : flop(t, inv, null);
       if (a === 'allin') return answer(t, k, nodeKey('vsLimpJam', j), inv, j);
       const invI = invest(inv, [j, iso!]);
       tree.act(t, k, nodeKey('vsIso', j), ['fold', 'call', 'allin'], [0, 0, live[k]], (b, u) => {

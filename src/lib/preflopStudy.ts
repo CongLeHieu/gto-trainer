@@ -638,15 +638,17 @@ export interface MissingNode { text: string; target: PreflopNodeKind; targetLabe
 
 const kindLabel = (k: PreflopNodeKind) => PF_NODE_GROUPS.flatMap(([, list]) => list).find(([x]) => x === k)![1];
 
-/** With a stack per seat: the opener who has no small raise, the caller who cannot call the open (their labels), a seat whose all-in is no bigger than the open, and whether the SB may limp. */
-export interface ShortSeats { limps: boolean; opener?: string; caller?: string; covered?: boolean }
+/** With a stack per seat: the opener who has no small raise, the caller who cannot call the open (their labels), a seat whose all-in is no bigger than the open, a BB all-in from posting, and whether the SB may limp. */
+export interface ShortSeats { limps: boolean; opener?: string; caller?: string; covered?: boolean; posted?: boolean }
 export function shortSeats(res: PreflopOpenerResult, node: PreflopNode): ShortSeats {
-  const has = (s: PreflopNodeSolution | null | undefined, a: PfAction) => !!s?.actions.includes(a), c = node.caller;
+  const has = (s: PreflopNodeSolution | null | undefined, a: PfAction) => !!s?.actions.includes(a), c = node.caller, bb = res.vsLimp[res.n - 1];
   return {
     limps: has(res.open, 'call'),
     ...(has(res.open, 'raise') ? {} : { opener: res.labels[node.opener] }),
     ...(c === undefined || has(res.vsRaise[c], 'call') ? {} : { caller: res.labels[c] }),
-    ...(res.stacks && res.stacks[responderOf(node)] <= actionSize(res.open, 'raise') ? { covered: true } : {}),
+    // His all-in, not his stack: the ante is gone already.
+    ...(res.stacks && actionSize(res.vsRaise[responderOf(node)], 'allin') <= actionSize(res.open, 'raise') ? { covered: true } : {}),
+    ...(bb && !has(bb, 'allin') ? { posted: true } : {}),
   };
 }
 
@@ -660,7 +662,8 @@ export function shortSeats(res: PreflopOpenerResult, node: PreflopNode): ShortSe
 export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; hero: string; villain: string; threeBet: boolean; players?: number; line?: ShortSeats }): MissingNode {
   const S = `${fmtBb(r.stackBb)}bb`;
   const to = (text: string, target: PreflopNodeKind): MissingNode => ({ text, target, targetLabel: kindLabel(target) });
-  const { limps, opener, caller, covered } = r.line ?? {};
+  const { limps, opener, caller, covered, posted } = r.line ?? {};
+  if (isLimpKind(r.kind) && posted) return to('Blind và ante đã lấy hết chip của BB: sau limp không còn gì để quyết định.', isOpenerHero(r.kind) ? 'rfi' : 'vsLimp');
   if (isLimpKind(r.kind) && limps) return to('BB còn quá ít chip để raise nhỏ sau limp: chỉ check hoặc all-in.', isOpenerHero(r.kind) ? 'vsLimpJam' : 'vsLimp');
   if (isLimpKind(r.kind)) return to('Thiết lập giải đang để SB chỉ raise nên không có tình huống limp — đổi SB thành "Limp hoặc raise" trong Thiết lập giải.', 'rfi');
   if (r.kind === 'vsRaise' || opener) return to(`${opener ?? r.villain} còn quá ít chip để raise nhỏ: chỉ all-in hoặc fold.`, isOpenerHero(r.kind) ? 'rfi' : 'vsJam');

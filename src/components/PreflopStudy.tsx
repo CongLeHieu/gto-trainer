@@ -19,7 +19,7 @@ import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmFullChain, preflopIcmGame, preflopModelName } from '../lib/preflopIcm';
 import { hasSeatStacks, MAX_STACK_BB } from '../lib/pushfoldMulti';
 import {
-  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, besideText, NO_DECISION_TEXT, shovesForShort, SHOVES_FOR_SHORT_TEXT, shortSeats, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
+  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, besideSeat, besideText, NO_DECISION_TEXT, shovesForShort, SHOVES_FOR_SHORT_TEXT, shortSeats, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
   COLD_3BET_NOTE, noOvercallText,
   nearestGridStack, nodeDepth, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_GROUPS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
@@ -149,7 +149,8 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   // ICM answer: the chipEV answer of the same node beside it (B-44b).
   const cmp = useMemo(() => {
     const chip = solved?.res.icm?.chipEv;
-    return report && chip && nodeSolution(chip, report.node) ? icmComparison(report, preflopReport(chip, report.node, chip.equities)) : null;
+    // Not when only one of the two has a short seat all-in beside the players: those are different spots.
+    return report && chip && nodeSolution(chip, report.node) && besideSeat(chip, report.node) === (report.beside ?? null) ? icmComparison(report, preflopReport(chip, report.node, chip.equities)) : null;
   }, [report, solved]);
   // A batch 2 node the solved sub-game does not have at this stack (no small 3-bet / no 4-bet to size).
   const missing = fresh && solved && !report ? missingNodeText({

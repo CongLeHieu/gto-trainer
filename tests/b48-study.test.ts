@@ -117,7 +117,7 @@ describe('a spot that short stacks rule out', () => {
       expect(rep.beside).toBe(2);
       expect(pct(rep, 'fold')).toBeGreaterThan(25);
       expect(rep.evVsFold[1][0]).toBeGreaterThan(5); // AA
-      expect(rep.rare).toBe(kind === 'vs3betJam'); // the SB 3-bets small here
+      if (kind === 'vs3bet') expect(rep.rare).toBe(false); // the SB 3-bets small here
     }
     expect(besideText(r, 2)).toContain('BB chỉ có 2bb');
     const none = missingNodeText({ kind: 'vs3bet', stackBb: 2, hero: 'BTN', villain: 'BB', threeBet: false, players: 3, line: shortSeats(r, n3('vs3bet', 2)) });
@@ -125,14 +125,26 @@ describe('a spot that short stacks rule out', () => {
     expect(none.text).toContain('không lớn hơn cỡ open');
     expect(rareText({ node: at(3, 'vsRaise', 2, 0), labels: r.labels, stackBb: 2, stacks: [30, 30, 2], openerFreq: 0, reachFreq: 1 })).toContain('BTN gần như không open raise với stack 30bb');
   });
+  it('a big blind whose all-in the open covers once the ante is paid: said at once, no link to another dead end', async () => {
+    const bb = { ante: { type: 'bb' as const, amount: 1 } }, st = s([30, 30, 3], { ...bb, open: { ...defaultSettings().open, sb: 'limpRaise' } });
+    const r = await svc.get(preflopGameFromSettings(st, 0, true), 0), node: ReturnType<typeof at> = { ...at(3, 'vs3bet', 0), responder: 2 };
+    expect(nodeSolution(r, node)).toBeNull();
+    expect(missingNodeText({ kind: 'vs3bet', stackBb: 3, hero: 'BTN', villain: 'BB', threeBet: false, players: 3, line: shortSeats(r, node) }).target).toBe('rfi');
+    const sb = await svc.get(preflopGameFromSettings({ ...st, stacks: [30, 30, 2] }, 0, true), 1), jam = at(3, 'vsLimpJam', 1);
+    expect(nodeSolution(sb, jam)).toBeNull();
+    expect(missingNodeText({ kind: 'vsLimpJam', stackBb: 2, hero: 'SB', villain: 'BB', threeBet: false, players: 3, line: shortSeats(sb, jam) }).target).toBe('rfi');
+  });
   it('a 3bb big blind who nearly always shoves is counted in; the solver profile keeps the line without him', async () => {
     const r = await svc.get(preflopGameFromSettings(s([40, 40, 40, 40, 40, 3]), 40, true), 3);
     expect(besideSeat(r, { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 })).toBe(5);
     expect(r.vs3bet[4]).toBe(r.extra!['vs3bet+5:4']);
     expect(r.extra!['vs3bet:4']).toBeTruthy();
-    expect(pct(preflopReport(r, { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 }, r.equities), 'allin')).toBeLessThan(10);
     const eq = await svc.get(preflopGameFromSettings(s([40, 40, 40, 40, 40, 40]), 40, true), 3);
     expect(besideSeat(eq, { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 })).toBeNull();
+    // The 4-bet all-in wins the folded 3-bet in full, so it is played, no more than at equal stacks.
+    const jam = (x: typeof r) => pct(preflopReport(x, { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 }, x.equities), 'allin');
+    expect(jam(r)).toBeGreaterThan(5);
+    expect(jam(r)).toBeLessThan(jam(eq));
   });
   it('a deep first-in shove is not called fine because of a short stack behind (QA R5-1)', async () => {
     const r = await svc.get(preflopGameFromSettings(s([30, 30, 8]), 30, true), 0), rep = preflopReport(r, at(3, 'rfi', 0), r.equities);

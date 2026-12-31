@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { type PreflopGame, type PreflopNodeSolution, preflopGameErrors, preflopKey, preflopSeatValues, preflopWalkValue, resultProfile, tableDepth, solvePreflopOpener } from '../src/lib/preflop';
 import { pctOf } from './helpers-b48';
 import { HAND_CLASSES } from '../src/lib/hands';
+import { preflopIcmGame, preflopIcmPayoff } from '../src/lib/preflopIcm';
+import { defaultSettings } from '../src/lib/tournament';
 import { shippedTieMatrix } from './helpers';
 
 const m = shippedTieMatrix();
@@ -77,6 +79,21 @@ describe('a stack per seat', () => {
     const r = solvePreflopOpener(m, g([40, 40, 40, 40, 40, 2]), 2), d = r.calls.vsColdCall[3][5]!, i = (l: string) => HAND_CLASSES.findIndex((c) => c.label === l);
     expect(d.ev[1][i('AA')] - d.ev[0][i('AA')]).toBeGreaterThan(15);
     expect(d.ev[1][i('72o')] - d.ev[0][i('72o')]).toBeLessThan(-8);
+  });
+  it('who folds a 3-bet or a 4-bet beside a short all-in loses all of it', () => {
+    const r = solvePreflopOpener(m, g([60, 60, 60, 60, 60, 5]), 2, { target: 0, maxIterations: 20 }), size = (d: PreflopNodeSolution) => d.sizes[d.actions.indexOf('raise')];
+    const vs3 = r.extra!['vs3bet+5:3'], lost = (key: string) => 60 - r.extra![`${key}+5:3`].ev[0][0];
+    expect(lost('vs4bet')).toBeCloseTo(size(r.vsRaise[3]!), 9);
+    expect(lost('vs4betRaise')).toBeCloseTo(size(r.vsRaise[3]!), 9);
+    expect(lost('vs5bet')).toBeCloseTo(size(vs3), 9);
+  });
+  it('an SB limp into a big blind all-in from posting: a showdown, also with ICM', () => {
+    const st = { ...defaultSettings(), tableSize: 9 as const, stacks: [30, 30, 2], buttonSeat: 1, stage: 'finalTable' as const, playersLeft: 3, avgStackBb: 62 / 3, ante: { type: 'bb' as const, amount: 1 } };
+    const limp: PreflopGame = { ...g([30, 30, 2]), ante: st.ante, sbLimp: true }, ig = preflopIcmGame(st, 0, true);
+    if (!('game' in ig)) throw new Error(ig.reason);
+    const payoff = preflopIcmPayoff(ig.game), r = solvePreflopOpener(m, limp, 1, { maxIterations: 60, payoff, foldValue: preflopWalkValue(limp, payoff) });
+    expect(r.vsLimp[2]!.actions).toEqual(['call']);
+    for (const d of [r.open, r.vsLimp[2]!]) expect(d.ev.every((e) => e.every(Number.isFinite))).toBe(true);
   });
   it('a stack below the raise never makes the opener fold to it', () => {
     const r = solvePreflopOpener(m, g([30, 30, 30, 30, 30, 2.5]), 3, { target: 0, maxIterations: 60 });
