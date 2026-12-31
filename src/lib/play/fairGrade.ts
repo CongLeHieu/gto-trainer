@@ -13,9 +13,12 @@ const LIMP_OR_RAISE_BB = 0.3;
 
 /** Hands strong players 3-bet or shove in the BB: with these a call stays a small mistake. */
 const RERAISE = new Set(['AA', 'KK', 'QQ', 'JJ', 'AKs', 'AKo']);
+/** Hands every strong player raises over a limp of the SB. */
+const RAISE_LIMP = new Set([...RERAISE, 'TT', '99', 'AQs', 'AQo']);
 
 export const JAM_NOTE = 'Mô hình preflop all-in ở stack này nhiều hơn người chơi thật, nên ở đây không all-in vẫn được tính là đúng.';
 export const BB_CALL_NOTE = 'Mô hình 3-bet và all-in ở BB nhiều hơn người chơi thật. Call open với tay này là cách chơi bình thường, nên được tính là đúng.';
+export const FREE_CHECK_NOTE = 'Check miễn phí với tay này là cách chơi bình thường. Mô hình raise sau limp nhiều hơn người chơi thật.';
 export const LIMP_RAISE_NOTE = 'Limp hay raise với tay này gần ngang nhau, chênh lệch nhỏ hơn sai số của mô hình.';
 
 export interface FairPreflop { best: number; loss: number[]; grade: DrillGrade | null; note?: string }
@@ -29,8 +32,9 @@ export function fairPreflop(r: PreflopReport, cls: number, chosen: number): Fair
   if (kind === 'vsRaise' && first !== 'call' && first !== 'fold' && r.stackBb >= DEEP_JAM_BB && !reraise) {
     r.actions.forEach((a, i) => { if (a === 'call' && beatsFold(i)) right.set(i, BB_CALL_NOTE); });
   }
+  if (kind === 'vsLimp' && first !== 'call' && !RAISE_LIMP.has(HAND_CLASSES[cls].label)) right.set(r.actions.indexOf('call'), FREE_CHECK_NOTE);
   if (first === 'allin' && r.stackBb >= DEEP_JAM_BB && ['rfi', 'vsRaise', 'vsLimp', 'vsIso'].includes(kind)) {
-    r.actions.forEach((a, i) => { if (((a === 'call' && !reraise) || a === 'raise') && beatsFold(i) && !right.has(i)) right.set(i, JAM_NOTE); });
+    r.actions.forEach((a, i) => { if (((a === 'call' && !reraise && kind !== 'vsLimp') || a === 'raise') && beatsFold(i) && !right.has(i)) right.set(i, JAM_NOTE); });
   } else if (kind === 'rfi' && r.actions.includes('call')) {
     r.actions.forEach((a, i) => { if (i !== s.best && (a === 'call' || a === 'raise') && beatsFold(i) && s.ev[s.best] - s.ev[i] < LIMP_OR_RAISE_BB) right.set(i, LIMP_RAISE_NOTE); });
   }

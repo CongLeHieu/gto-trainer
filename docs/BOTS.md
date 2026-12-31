@@ -160,7 +160,7 @@ response never earns less than the GTO strategy against the same bot; hands can 
 - **All-in.** The last raise allowed on the flop, turn and river can still be answered with an all-in (`StreetSizes.lastAllin`). With at most 2.5 pots behind (`MAX_JAM`) both players can also jam as a bet
   or over a bet; deeper jams are almost never played, so the answers to them would be poor.
 - **Checked** (`qa/scripts/donk-flop.mts`): a 33 % and a 50 % donk bet are worth the same to OOP (within the 0.3 % pot of the solves). On 7h6d3h at 40bb the BB leads 11 %, on A-Q-3 rainbow under 1 %.
-  Donk share over all flops: btn40 2.9 % (published about 2 %), co30 7 %, btn20 19 %, heads-up 12-37 % (more when shorter). The high ones come from the preflop model (the raiser jams
+  Donk share over all flops: btn40 2.9 % (published about 2 %), co30 4 %, btn20 10 %, SB–BB after limp, raise, call 44 % (the SB calls the raise with few strong hands), heads-up 12-37 % (more when shorter). The high ones come from the preflop model (the raiser jams
   or limps many strong hands, B-49), not from the flop solves; the help texts say so (qa/reports/donk/).
 - **Turn and river** (`liveConfig`): donk bets use the same sizes as any other bet.
 - **Limit.** Inside the flop solve and the turn solve, OOP cannot lead into the aggressor on the *later* streets (`donk` = false; the tree would pass the size cap). So the EVs of a
@@ -186,3 +186,16 @@ response never earns less than the GTO strategy against the same bot; hands can 
 - `unfinished`: an action the solver plays 10 % or more that would lose 8 % of the pot means the branch is not solved well; no GTO grade.
 - Ungraded choices show no EV losses. Rows of the bot on rare lines say that it keeps to its good actions.
 - The daily plan asks for five whole hands (`handsToday.ts`, this browser only).
+
+## Where the game grades milder than the model (`fairGrade.ts`)
+
+The preflop model shoves and 3-bets more than strong players do from 20bb, and over an SB limp it raises trash while checking hands people raise. The bots play it as it is; the
+player is not faulted for the normal play:
+
+- BB against an open: a call that beats folding is right with every hand but JJ+ and AK (those: an Inaccuracy, as in the drill).
+- Where an all-in is best at 20bb or deeper: a limp or a small raise that beats folding is right.
+- SB first in: limp and raise within 0.3bb of each other are both right.
+- After an SB limp: a raise is not graded; a free check is right with every hand but 99+, AQ and AK.
+- Flop, raised pot, player in the BB: calling a bet with top pair or better costs an Inaccuracy at most, because the BB's range has no sets in the model.
+
+The review says so beside the decision. The drill keeps its own rules (`modelDoubt`).

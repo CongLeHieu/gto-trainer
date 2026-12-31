@@ -43,6 +43,8 @@ describe('fairPreflop', () => {
       expect(fairPreflop(r, cls(h), raise).grade).toBeNull();
       expect(fairPreflop(r, cls(h), check).grade).not.toBeNull();
     }
+    expect(fairPreflop(r, cls('72o'), check).loss[check]).toBe(0);
+    expect(fairPreflop(r, cls('AA'), check).grade).toBe('inaccuracy');
   });
 });
 
