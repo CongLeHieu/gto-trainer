@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GLOSSARY_GROUPS, searchGlossary, type GlossaryId } from '../lib/glossary';
 import { glossaryDialog, resetIntros, setOn, useBeginner } from './beginner';
+import { useBackCloses } from './places';
 import './glossary.css';
 
 export { PopoverBody } from './TermPopover';
@@ -20,6 +21,7 @@ export default function Glossary({ at }: { at: GlossaryId | null }) {
   const { on, seen } = useBeginner();
   const [q, setQ] = useState('');
   const [msg, setMsg] = useState('');
+  useBackCloses(() => ref.current!.close());
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
@@ -44,7 +46,7 @@ export default function Glossary({ at }: { at: GlossaryId | null }) {
       </div>
       <label className="row">
         <input ref={box} type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
-        Chế độ người mới (giới thiệu ngắn ở mỗi tab + giải thích thuật ngữ khi chạm)
+        Chế độ người mới (giới thiệu ngắn ở mỗi trang + giải thích thuật ngữ khi chạm)
       </label>
       {/* The button disables itself: focus moves to the checkbox and the result is announced (QA B-66 T-4). */}
       <div className="row">
@@ -72,7 +74,7 @@ export default function Glossary({ at }: { at: GlossaryId | null }) {
           </section>
         );
       })}
-      <p className="muted small">Định nghĩa ngắn để bắt đầu; giả định đầy đủ của từng mô hình nằm trong phần giả định ở mỗi tab.</p>
+      <p className="muted small">Định nghĩa ngắn để bắt đầu; giả định đầy đủ của từng mô hình nằm trong phần giả định ở mỗi trang.</p>
     </dialog>
   );
 }

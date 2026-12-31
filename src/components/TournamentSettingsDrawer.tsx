@@ -68,7 +68,7 @@ export default function SettingsDrawer({ initial, focus, syncVersion, onSave, on
   return (
     <>
       <p className="muted small">
-        ICM, solver, study và drill «Bàn của tôi» dùng toàn bộ thiết lập này; drill «Bàn ngẫu nhiên» dùng định dạng, payout, ante và giai đoạn. Preset site là cấu trúc điển hình (xấp xỉ, không phải cấu trúc chính thức), có thể sửa từng mục.
+        Lời giải, Bảng push/fold, ICM và drill «Bàn của tôi» dùng toàn bộ thiết lập này; drill «Bàn ngẫu nhiên» dùng định dạng, payout, ante và giai đoạn. Preset site là cấu trúc điển hình (xấp xỉ, không phải cấu trúc chính thức), có thể sửa từng mục.
       </p>
       {syncNotice && (
         <p className="small warn">

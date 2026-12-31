@@ -6,7 +6,7 @@ import { openGlossary } from './beginner';
 import { decisionLog } from './decisionLog';
 import { fmtBb } from './display';
 import { GroupTable } from './DrillStatsLine';
-import { closeBar, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
+import { closeDone, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
 import { Term } from './Term';
 import { go, Place } from './places';
 import { planBar } from './trainerView';
@@ -44,7 +44,7 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
   const day = useToday();
   // While a stored session is being restored the signed-out plan is not shown (it would be another player's).
   const restoring = useSyncExternalStore(authLoadState.subscribe, authLoadState.get, authLoadState.get).startup === 'restoring';
-  useEffect(() => { closeBar(); if (!restoring) load(uid); }, [uid, restoring]);
+  useEffect(() => { closeDone(); if (!restoring) load(uid); }, [uid, restoring]);
   const mine = st.uid === uid && !restoring;
   const loaded = mine ? st.loaded : null;
   useEffect(() => { if (loaded) ensurePlan(settings, day); }, [loaded, settings, day]);
