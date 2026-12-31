@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { overcallEv } from '../src/lib/overcall';
 import { solveMultiPushFold, type MultiGame } from '../src/lib/pushfoldMulti';
-import { canOvercall, type HandPlan, type HeroStop, overcallOk, resolveHand, type RunState, type RunStrategy, scoreOvercall } from '../src/lib/tourneyRun';
+import { callFreq, canOvercall, type HandPlan, type HeroStop, overcallOk, overcallSkip, resolveHand, type RunState, type RunStrategy, scoreOvercall } from '../src/lib/tourneyRun';
 import type { StudyReport } from '../src/lib/study';
 import { shippedTieMatrix } from './helpers';
 
@@ -59,4 +59,28 @@ it('villains behind a shove and a call: wider on chips alone, premium hands unde
   for (const h of ['44', 'A9o', 'A5s', 'K9s']) expect(ok(h, true)).toBe(false);
   expect(ok('QQ', false)).toBe(true);
   expect(overcallOk(cls('TT'), 0.4, 0.1, 0.3, true)).toBe(false);
+});
+
+it('a villain behind a blind that is all-in on its post plays a real range (realism 4, R-1)', () => {
+  const g = game(false, [18, 18, 18, 0.4, 18]), s = solveMultiPushFold(shippedTieMatrix(), g, {});
+  expect(s.forced[0][3]).toBe(true);
+  const calls = (h: string, shover: number, price = 0.45) => callFreq(s, shover, 4, cls(h), price);
+  for (const k of [0, 2]) expect([calls('AA', k), calls('92o', k), calls('72o', k)]).toEqual([1, 0, 0]);
+  expect(calls('72o', 0, 0.1)).toBe(1);
+  expect(callFreq(s, 0, 1, cls('AA'), 0.45)).toBe(s.call[0][1][cls('AA')]);
+});
+
+it('ICM: two busts in one hand pay the hero the place of his stack (realism 4, R-2)', () => {
+  // the hero covers the callers by a little: beaten by the shover he finishes above them
+  const diff = (stacks: number[]) => {
+    const g = game(true, stacks), s = solveMultiPushFold(shippedTieMatrix(), g, {}), { plan, turn } = spot('KK', g, s);
+    return overcallEv(plan, s, turn, 3000)!.diff;
+  };
+  expect(diff([14, 8, 10, 9.5])).toBeGreaterThan(diff([14, 8.6, 10, 9.5]) + 0.2);
+});
+
+it('is not graded when much can still be bet in a side pot, with the reason (realism 4, R-3)', () => {
+  const g = game(false, [4, 12, 12, 13]), s = solveMultiPushFold(shippedTieMatrix(), g, {}), { plan, turn } = spot('JJ', g, s);
+  expect(overcallSkip(plan, turn, {} as StudyReport)).toContain('side pot');
+  expect(overcallSkip(plan, turn, { rare: true } as StudyReport)).toContain('hiếm');
 });

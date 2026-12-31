@@ -1,7 +1,8 @@
 // Realism round 4 (qa/reports/realism-4/player.md): what the exploit grade and its texts may claim, unfinished branches, hands of the day.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exploitGrade, PlayDecision, unfinished } from '../src/lib/play/playHand';
-import { waitText } from '../src/lib/play/review';
+import { waitText, weaknessFits } from '../src/lib/play/review';
+import { botOf } from '../src/lib/play/bots';
 import { countHand, handsToday } from '../src/lib/play/handsToday';
 
 describe('exploitGrade (P-1)', () => {
@@ -31,7 +32,7 @@ it('says why waiting is better in words that fit the street and the hand (P-2)',
   expect(waitText(d('river', 0.7), 0, false)).toContain('check để bot tự bet');
   expect(waitText(d('river', 0.7), 0, true)).not.toContain('tự bet');
   for (const closes of [true, false]) expect(waitText(d('river', 0.7), 0, closes)).not.toContain('sau.');
-  expect(waitText(d('turn', 0.12), 0, false)).toContain('yếu');
+  expect(waitText(d('turn', 0.12), 0, false)).toContain('chưa đủ mạnh');
   expect(waitText(d('flop', 0.8), 0, false)).toContain('sau.');
   expect(waitText(d('turn', 0.8, 'call'), 0, false)).toContain('call lời hơn');
 });
@@ -50,4 +51,15 @@ describe('hands of the day (P-6)', () => {
     m.set('gto.playToday', '{"day":6,"n":"x"}');
     expect(handsToday(6)).toBe(0);
   });
+});
+
+it('names the weakness of the bot only where it is the reason, and believes no bluff against a caller (realism-checker R-4)', () => {
+  const d = (street: string, equity: number, kind: string) => ({ street, equity, options: [{ kind }] }) as unknown as PlayDecision;
+  expect(weaknessFits(botOf('station'), d('river', 0.3, 'allin'), 0)).toBe(false);
+  expect(weaknessFits(botOf('station'), d('river', 0.8, 'bet'), 0)).toBe(true);
+  expect(weaknessFits(botOf('folder'), d('turn', 0.2, 'bet'), 0)).toBe(true);
+  expect(weaknessFits(botOf('light3bet'), d('river', 0.2, 'fold'), 0)).toBe(false);
+  expect(weaknessFits(botOf('bluffer'), d('river', 0.4, 'call'), 0)).toBe(true);
+  expect(exploitGrade(['check', 'bet', 'allin'], [2, 2, 0], 1, 12, false, null, true)).toBeNull();
+  expect(exploitGrade(['check', 'bet', 'allin'], [0, 2, 4], 1, 12, false, null, true)).toBe('mistake'); // bluffing him stays wrong
 });

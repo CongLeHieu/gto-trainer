@@ -168,11 +168,13 @@ function answer(act: HeroAct) {
   if (!cur?.turn || cur.res || loading || !run || (act === 'over' && !cur.turn.canOver) || (act === 'fold' && isFree(cur.turn))) return;
   const report = reportFor(cur.sol.reports, cur.turn.stop);
   if (cur.free === null && !report) return;
-  const scored = cur.over ? scoreOvercall(cur.from, cur.plan, cur.turn, cur.over, act) : cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
+  // what earlier callers do against an all-in over the top is a rule of thumb: no grade (realism 4, R-3)
+  const unvalued = !!cur.over && act === 'over';
+  const scored = unvalued ? null : cur.over ? scoreOvercall(cur.from, cur.plan, cur.turn, cur.over, act) : cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
   const res = resolveHand(cur.plan, cur.sol, act) as HandResult;
   const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: freeDecision(cur.plan, cur.turn, act) });
   commit(next);
-  store.set({ cur: { ...cur, act, score: scored?.score ?? null, res } });
+  store.set({ cur: { ...cur, ...(unvalued ? { over: null, free: 'đã có người call trước, chưa có số liệu cho all-in lại ở đây' } : {}), act, score: scored?.score ?? null, res } });
   if (!next.finish) startAhead(next); // played while the user reads the result
 }
 
@@ -472,6 +474,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
         </div>
       )}
       {note && <p className="small muted dr-note">{note}</p>}
+      {asking && s.over && turn!.canOver && <p className="small muted">All-in lại ở đây không được chấm: chưa có số liệu cho việc người đã call sẽ làm gì.</p>}
       {asking && checksDown && <p className="small muted">Sau khi {isFree(turn!) ? 'check' : 'call'}, bài mở hết tới river: bản này chưa có cược thêm ở side pot.</p>}
       {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.</p>}
       {score && decision && (

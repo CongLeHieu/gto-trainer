@@ -13,7 +13,7 @@ import { isGood } from '../lib/drill';
 import { fmtBb, signed } from '../lib/format';
 import { isFlawed } from '../lib/play/bots';
 import { Choice, ExploitGrade, PlayDecision, PlayStreet, PlayView, SizeRange, Who } from '../lib/play/playHand';
-import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice, waitText } from '../lib/play/review';
+import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice, waitText, weaknessFits } from '../lib/play/review';
 import { ALLIN_FROM } from '../lib/play/sizes';
 import { playGame } from '../lib/play/spots';
 import { pctRow } from '../lib/preflopStudy';
@@ -199,7 +199,7 @@ export function HandReview({ v }: { v: PlayView }) {
               {d.who === 'hero' && noGradeText(d) && <p className="muted small">{noGradeText(d)}.</p>}
               {deepJamBest(d, v.spot.stackBb) && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật, vì nó đánh giá thấp phần chơi sau flop. Đừng học theo tần suất all-in ở đây.</p>}
               {!flawed && rareChoice(d) && <p className="small">Solver gần như không chơi cách này, nhưng EV mất rất ít.</p>}
-              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop) : `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
+              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop) : weaknessFits(v.opponent, d, other.exploit) && `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
               <p className="small muted pb-mix">
                 {d.options.map((o, k) => (
                   <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>

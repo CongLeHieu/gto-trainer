@@ -108,7 +108,9 @@ Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/Tourn
 - **Shove and call before the hero (realism round 4, `overcall.ts`).** The one-caller solution has no EV there. His call and fold are played
   out 12,000 times (worker request `overcall`, ~0.1–0.2 s): the shover's and first caller's hands from their solver ranges, later callers' from
   `overcallOk`, players behind him by the same rule, side pots and ICM per deal. Grades use twice the drill's limits, and under 0.3bb or two standard
-  errors call and fold count as equal. All-in over the top is graded as "in" only: what earlier callers do then is a rule of thumb.
+  errors call and fold count as equal. When he busts together with another player he gets the place of his own stack (`bustPlaces`). Not graded, with the reason: all-in over the
+  top (what earlier callers do then is a rule of thumb), and calls that leave chips worth over 25 % of the pot to bet in a side pot. Behind a blind that is all-in on its post the
+  solution holds no range: `callFreq` takes an earlier seat's.
   `overcallOk` was too tight on chips alone (AA–QQ / AK): with one caller, villains now also come in with 55+, two cards from the ten up and A9s, if they would
   call the shove alone (`qa/scripts/r4-overcall.mts`); with more callers or ICM only the premium hands gain.
 - **Scoring.** As the push/fold drill (`scoreDecision` with the hand's ICM floor): grade, EV lost in bb and, for ICM

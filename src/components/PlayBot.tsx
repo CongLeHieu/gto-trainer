@@ -23,8 +23,8 @@ export function PlayBot() {
   const spot = PLAY_SPOTS.find((s) => s.id === spotId)!, bot = botOf(config.bot), flawed = isFlawed(bot);
   const botName = hidden ? 'Đối thủ ẩn danh' : bot.name;
   const over = sessionOver(st);
-  /** The settings may already be those of the next hand: the line above the table then tells of the one in play. */
-  const playing = inPlay(st) && view;
+  /** The settings may already be those of the next hand: the line above the table tells of the one on it, also once it is over. */
+  const playing = !error && view;
 
   usePlayKeys(playStore.get, act, (st) => (sessionOver(st) ? null : () => void dealHand()));
 

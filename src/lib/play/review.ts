@@ -60,12 +60,21 @@ export function deviation(d: PlayDecision): Deviation | null {
     : null;
 }
 
+/** Whether the bot's weakness is the reason for playing `best` (realism 4, R-4): else the page gives none. */
+export function weaknessFits(bot: Bot, d: PlayDecision, best: number): boolean {
+  const { kind } = d.options[best];
+  if (d.street === 'preflop') return !!bot.pre;
+  const k = bot.post[d.street];
+  if (AGGRESSIVE.includes(kind)) return !!k?.fold || (!!k?.call && (d.equity ?? 0) >= 0.5);
+  return kind === 'call' && !!(k?.bluff || k?.raise);
+}
+
 /** Under this equity a hand has no value to wait with. */
 const WAIT_EQUITY = 0.45;
 /** Why waiting beats the solver's bet or raise against this bot (realism 4, P-2). `closes`: the player's check ends the hand. */
 export function waitText(d: PlayDecision, best: number, closes: boolean): string {
   const call = d.options[best].kind === 'call', weak = d.equity !== undefined && d.equity < WAIT_EQUITY;
-  if (weak) return call ? 'Tay này yếu: call lời hơn raise trước bot này.' : `Tay này yếu: ${closes ? 'xem bài luôn' : 'check'} lời hơn bet trước bot này.`;
+  if (weak) return call ? 'Tay này chưa đủ mạnh: call lời hơn raise trước bot này.' : `Tay này chưa đủ mạnh: ${closes ? 'xem bài luôn' : 'check'} lời hơn bet trước bot này.`;
   const standard = `${call ? 'Raise' : 'Bet'} vẫn là cách chơi chuẩn`;
   if (d.street !== 'river') return `${standard}, nhưng ${call ? 'call' : 'check'} lời hơn vì ${call ? 'raise' : 'bet'} làm bot bỏ nhiều tay yếu, còn để nó ở lại thì nó còn mắc lỗi ở các hành động sau.`;
   return call ? `${standard}, nhưng raise làm bot bỏ các tay yếu hơn.` : `${standard}, nhưng ${closes ? 'bot này ít trả tiền bằng tay yếu hơn' : 'check để bot tự bet bằng tay yếu'} thì lời hơn.`;

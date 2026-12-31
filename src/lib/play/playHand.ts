@@ -173,12 +173,14 @@ export const unfinished = (loss: number, pot: number, freq: number): boolean => 
  * Grade of the player's choice `i` against the best exploit (realism 4, P-1); `gtoLoss`: what it loses against the solver.
  * - `thin`, a line the solver hardly takes: the answers to a bet or raise are unfinished there, so nothing that rests on them is
  *   graded; calls, checks and folds still are.
+ * - `calls`, a hand under 50 % against a bot that calls too much: a bet or raise as the best exploit is not believed (realism 4, R-4).
  * - A standard bet or raise is never worse than "inaccuracy" for not slow-playing: the exploit waits for bluffs of the bot, which no
  *   table reads as a serious mistake.
  */
-export function exploitGrade(kinds: readonly ActionKind[], loss: readonly number[], i: number, pot: number, thin: boolean, gtoLoss: number | null): DrillGrade | null {
+export function exploitGrade(kinds: readonly ActionKind[], loss: readonly number[], i: number, pot: number, thin: boolean, gtoLoss: number | null, calls = false): DrillGrade | null {
   const best = loss.reduce((b, x, a) => (x < loss[b] ? a : b), 0), waits = !PASSIVE.includes(kinds[i]) && PASSIVE.includes(kinds[best]);
   if (thin && (!PASSIVE.includes(kinds[i]) || !PASSIVE.includes(kinds[best]))) return null;
+  if (calls && !PASSIVE.includes(kinds[best])) return null;
   // the solver's frequencies say nothing about the best exploit, so they cannot make a loss "best"
   const g = potGrade(loss[i], pot, 0);
   return waits && gtoLoss !== null && gtoLoss < POT_LIMITS.noise * pot && (g === 'mistake' || g === 'blunder') ? 'inaccuracy' : g;
@@ -605,7 +607,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           let exploit: ExploitGrade | undefined;
           if (flawed) {
             const x = no ? null : await mineOf(exploits), none = why(x, playedShare < THIN_SHARE);
-            const grade = none ? null : exploitGrade(kinds, x!.map((l, a) => (real.includes(a) ? l : Infinity)), i, pot, thin, loss && loss[i]);
+            const grade = none ? null : exploitGrade(kinds, x!.map((l, a) => (real.includes(a) ? l : Infinity)), i, pot, thin, loss && loss[i], !!flaw?.call && (seen.equity ?? 1) < 0.5);
             exploit = { loss: x && ofReal(x), noGrade: none ?? (grade ? undefined : 'thin'), grade };
           }
           const kind: ActionKind = to === behind ? 'allin' : size?.kind ?? 'bet';

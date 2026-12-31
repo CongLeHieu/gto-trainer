@@ -6,7 +6,7 @@ import { rng } from './cards';
 import { posts } from './chips';
 import { HAND_CLASSES } from './hands';
 import { gameUtility } from './pushfoldMulti';
-import { HandPlan, HandResult, HeroStop, resolveHand, RunStrategy } from './tourneyRun';
+import { bustPlaces, callFreq, HandPlan, HandResult, HeroStop, resolveHand, RunStrategy } from './tourneyRun';
 
 export interface OvercallEv {
   /** EV(call) − EV(fold) in bb (ICM: bb-equivalent) and its standard error. All-in over the top is not valued: what earlier callers do then is a rule of thumb. */
@@ -30,7 +30,7 @@ function weightsOf(plan: HandPlan, strat: RunStrategy, turn: HeroStop, p: number
     const r = resolveHand({ ...plan, cls: plan.cls.map((c, q) => (q === p ? cls : c)), u: plan.u.map((x, q) => (q === p ? u : x)) }, strat);
     return !!r.stop && r.others.includes(p);
   };
-  return Float64Array.from(HAND_CLASSES, (_, cls) => (!isIn(cls, 0) ? 0 : isIn(cls, 1 - 1e-12) ? 1 : strat.call[opener][p][cls]));
+  return Float64Array.from(HAND_CLASSES, (_, cls) => (!isIn(cls, 0) ? 0 : isIn(cls, 1 - 1e-12) ? 1 : callFreq(strat, opener, p, cls, 1)));
 }
 
 /** A combo of a class drawn by weight. */
@@ -57,11 +57,16 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
   const { util, chipValue } = gameUtility(plan.game);
   const behind = Array.from({ length: n - 1 - hero }, (_, i) => hero + 1 + i);
   const classOfCombo = new Map(HAND_CLASSES.flatMap((h, i) => h.combos.map(([a, b]) => [a < b ? a * 52 + b : b * 52 + a, i] as const)));
-  const seen = new Map<string, number>();
+  const seen = new Map<string, number>(), start = posts({ stacks: plan.stacks, ante: plan.game.ante }).live;
   const value = (final: number[]): number => {
     const key = final.map((x) => x.toFixed(4)).join();
     let v = seen.get(key);
-    if (v === undefined) seen.set(key, (v = util(final)[hero]));
+    if (v === undefined) {
+      // two busts in one hand: he takes the place of his own stack, not half of both (TDA 22, as finishHand pays; realism 4, R-2)
+      const place = plan.game.mode === 'icm' && final[hero] <= 1e-9 ? bustPlaces(start, final, plan.left).find((b) => b.pos === hero)!.place : 0;
+      v = place ? (plan.game.payouts![place - 1] ?? 0) / chipValue : util(final)[hero];
+      seen.set(key, v);
+    }
     return v;
   };
   const used = new Uint8Array(52);

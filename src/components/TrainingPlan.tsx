@@ -147,9 +147,9 @@ function Today({ steps, done, play, msg, fresh, hands }: { steps: PlanStep[]; do
           );
         })}
         <li className={hands >= HANDS_A_DAY ? 'tp-done' : undefined}>
-          <span className="tp-what">Chơi trọn ván với bot, từ preflop tới river</span>
+          <span className="tp-what">Chơi với bot, mỗi ván từ preflop tới river</span>
           <span className="tp-count">{hands >= HANDS_A_DAY ? 'Xong' : `${hands}/${HANDS_A_DAY}`}</span>
-          {hands < HANDS_A_DAY && <button className={next < 0 ? 'primary' : ''} onClick={() => go('bot')}>{hands ? 'Tiếp tục' : 'Bắt đầu'}<span className="sr-only"> chơi trọn ván với bot</span></button>}
+          {hands < HANDS_A_DAY && <button className={next < 0 ? 'primary' : ''} onClick={() => go('bot')}>{hands ? 'Tiếp tục' : 'Bắt đầu'}<span className="sr-only"> chơi với bot</span></button>}
         </li>
       </ol>
       {msg && <p className="warn small" role="alert">{msg}</p>}
