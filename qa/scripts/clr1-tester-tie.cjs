@@ -31,8 +31,8 @@ const N = +(process.env.N || 80);
     const evs = rows.map((r) => { const m = r.match(/^(\S+)\s+([+−-]?\d+\.\d+)/); return m ? [m[1], +m[2].replace('−', '-')] : null; }).filter(Boolean);
     const best = (v.match(/tốt nhất là (\S+?)[ .—]/) || v.match(/(\S+) là lựa chọn tốt nhất/) || [])[1];
     const max = Math.max(...evs.map((e) => e[1])); const br = evs.find((e) => e[0] === best);
-    const note = /mô hình coi là ngang nhau/.test(v);
-    if (note) { ties++; console.log('TIE:', v, '||', rows.join(' / ')); if (/có EV cao nhất bảng/.test(v)) chosenTop++; }
+    const note = /coi (hai lựa chọn )?là ngang nhau|EV chênh dưới 0\.01bb/.test(v);
+    if (note) { ties++; console.log('TIE:', v, '||', rows.join(' / ')); if (/EV cao nhất bảng/.test(v)) chosenTop++; }
     if (br && br[1] < max - 1e-9 && !note) { bad++; console.log('BAD (best below top, no note):', v, '||', rows.join(' / ')); }
     if (/0\.00bb nhưng|hơn \S+ 0\.00bb|cao hơn 0\.00bb/.test(v)) { bad++; console.log('BAD 0.00 edge:', v); }
     if (/EV mất 0\.00bb/.test(v)) console.log('NOTE loss 0.00 shown:', v);

@@ -181,13 +181,27 @@ export const PFD_RNG_RULE = 'nếu tay hỗn hợp: số thấp = hành động 
 export const PFD_RNG_NOTE = 'Tay hỗn hợp: số thấp chọn hành động mạnh trước (all-in, raise, call, rồi fold) theo tần suất solver; tay thuần: bỏ qua RNG. RNG luyện kỷ luật tần suất: ở tay hỗn hợp các hành động gần bằng EV nhau (chênh < 0.3bb) và tần suất solver chỉ xấp xỉ, '
   + 'nên mọi tay vẫn chấm theo EV; Đúng / Sai tần suất chỉ để tham khảo.';
 
-/** "Đúng tần suất: RNG 37 → 3-bet 6bb" / "Sai tần suất: RNG 37 → nên call" / the pure line. */
-export function pfdRngLine(r: Pick<PreflopReport, 'actions' | 'freq'>, h: number, x: PfdRng, labels: readonly string[], timeout = false): string {
+/** A pure-looking hand whose table still prints another action at 1–9% (CLR-1 player U-3): below MIXED_MIN it gets no roll. */
+export const NEAR_PURE_LINE = `Gần như thuần (RNG không áp dụng: hành động khác dưới ${Math.round(MIXED_MIN * 100)}% là nhiễu của solver)`;
+
+/**
+ * "Đúng tần suất: RNG 37 → 3-bet 6bb" / "Sai tần suất: RNG 37 → nên call" / the pure line. `chosen`: the answer; an
+ * action the roll never picks at this hand (under MIXED_MIN) is a choice of action, not of frequency (CLR-1 R-8 / U-1).
+ */
+export function pfdRngLine(r: Pick<PreflopReport, 'actions' | 'freq'>, h: number, x: PfdRng, labels: readonly string[], timeout = false, chosen?: number): string {
+  const bands = rngBands(r, h);
   // Split by the solver but with a real EV gap (QA B-45b P-5): not a mix, and not pure either.
-  if (!x.mixed) return rngBands(r, h).length > 1 ? 'RNG không áp dụng: các hành động chênh EV từ 0.3bb, tần suất solver chưa hội tụ' : PURE_LINE;
+  if (!x.mixed) {
+    if (bands.length > 1) return 'RNG không áp dụng: các hành động chênh EV từ 0.3bb, tần suất solver chưa hội tụ';
+    return r.freq.some((f, i) => (bands.length === 0 || i !== bands[0].action) && f[h] >= 0.005) ? NEAR_PURE_LINE : PURE_LINE;
+  }
   const act = labels[rngActionPf(r, h, x.roll)];
   if (timeout) return `RNG ${x.roll} → ${act}`;
-  return x.followed ? `Đúng tần suất: RNG ${x.roll} → ${act}` : `Sai tần suất: RNG ${x.roll} → nên ${act}`;
+  if (x.followed) return `Đúng tần suất: RNG ${x.roll} → ${act}`;
+  if (chosen !== undefined && !bands.some((b) => b.action === chosen)) {
+    return `RNG ${x.roll} → ${act}. Solver không trộn ${labels[chosen]} ở tay này, nên đây là chọn sai hành động, không phải sai tần suất`;
+  }
+  return `Sai tần suất: RNG ${x.roll} → nên ${act}`;
 }
 
 // ---------------------------------------------------------------------------------------------

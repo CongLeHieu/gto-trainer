@@ -40,6 +40,11 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const icm = r.mode === 'icm';
   // chipEV: net bb; ICM: $EV "0.98 buy-in (9.80% pool)", ≤ 2 decimals (U-4 / D-3), in one muted row of the table.
   const buyIns = (x: number) => (Number.isFinite(x) ? `${fmtBuyIns(x * spot.pool)} buy-in` : '—');
+  // The difference signed as the bb cells ("+0.46", "−0.85"; R-4b / U-5): fmtBuyIns digits, a real minus and a plus.
+  const buyInDiff = (x: number) => {
+    const t = buyIns(x);
+    return !Number.isFinite(x) || /^[—<]/.test(t) ? t : x > 0 ? `+${t}` : t.replace(/^(>?)-/, '$1−');
+  };
   const ev = (x: number) => (!Number.isFinite(x) ? '—' : icm ? `${buyIns(x)} (${pctShare(x)} pool)` : `${signed(x - r.stacks[r.node.hero], 2)}bb`);
   const why = useMemo(() => explainDecision(r, deal.cls, spot.game.bounty?.units ?? null, drillBountyBb(spot.game, r)), [r, deal.cls, spot.game]);
   return (
@@ -67,7 +72,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
           <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{icm && <> (<Term id="bb-equiv">bb tương đương</Term>, chip của bạn)</>}</td></tr>
           <tr><td>Solver</td><td className="numc">{word} {Math.round(100 * freq)}% / fold {100 - Math.round(100 * freq)}%</td></tr>
           {icm ? (
-            <tr className="muted"><td>$EV</td><td className="numc">{`${word} ${ev(score.evPlay)} · fold ${ev(score.evFold)} · ${word} − fold ${buyIns(score.evPlay - score.evFold)}${spot.game.bounty ? ` ${POOL_NOTE}` : ''}`}</td></tr>
+            <tr className="muted"><td>$EV</td><td className="numc">{`${word} ${ev(score.evPlay)} · fold ${ev(score.evFold)} · ${word} − fold ${buyInDiff(score.evPlay - score.evFold)}${spot.game.bounty ? ` ${POOL_NOTE}` : ''}`}</td></tr>
           ) : <>
             <tr><td>EV {word}</td><td className="numc">{ev(score.evPlay)}</td></tr>
             <tr><td>EV fold</td><td className="numc">{ev(score.evFold)}</td></tr>

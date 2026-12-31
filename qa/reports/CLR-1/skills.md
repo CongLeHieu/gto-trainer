@@ -25,3 +25,8 @@ No findings. No new unsafe sinks or Supabase calls; the stored `ts` field is rea
 
 ## Skipped agents
 None skipped. `player` runs in the verify step on the fixed screens (with tester and realism-checker).
+
+## Pass 2 diff (fixer pass 2, 8 files)
+- code-review (low, --fix): no findings.
+- simplify: reviewed by hand; the shown-EV helpers (`shownEvBb`, `shownGap`) are shared by the score, the note and the RNG line; nothing to merge further.
+- security-review: text and rounding only, no new sinks or data paths; no findings.

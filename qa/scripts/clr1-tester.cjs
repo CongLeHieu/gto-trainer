@@ -32,7 +32,9 @@ const N_PF = +(process.env.N_PF || 24), N_PFD = +(process.env.N_PFD || 50);
   await page.waitForSelector('.dr-feedback');
   const sess1 = await page.locator('.dr-session').textContent();
   rec('B-108: Cấp 1 level progress "Accuracy N/100" (integer)', /Accuracy \d+\/100/.test(await page.locator('.dr-level').first().textContent()), (await page.locator('.dr-level').first().textContent()).slice(0, 160));
-  rec('B-108: session line "Accuracy: N/100" integer and "EV mất /100 QĐ"', /Accuracy: \d+\/100/.test(sess1) && /EV mất \/100 QĐ: [\d.]+bb/.test(sess1) && !/bb\/100/.test(sess1), sess1.slice(0, 200));
+  // D-4 (fixer): one item "EV mất: Xbb (Ybb /100 QĐ)", the rate only from 10 decisions on (RATE_MIN_N); 1 decision here.
+  const sl1 = sess1.slice(sess1.indexOf('Quyết định:'));
+  rec('B-108: session line "Accuracy: N/100" integer, no /100 QĐ rate below 10 decisions', /Accuracy: \d+\/100/.test(sl1) && /EV mất: [\d.]+bb/.test(sl1) && !/\/100 QĐ/.test(sl1) && !/bb\/100/.test(sl1), sl1.slice(0, 200));
 
   // ---- Cấp 3, Bàn ngẫu nhiên (U-3 repro): stage label vs players left vs seats ----
   await page.locator('.dr-config summary').click();
@@ -118,9 +120,9 @@ const N_PF = +(process.env.N_PF || 24), N_PFD = +(process.env.N_PFD || 50);
     if (evs.length && bestName) {
       const max = Math.max(...evs.map(([, v]) => v));
       const bestRow = evs.find(([k]) => k.startsWith(bestName));
-      if (bestRow && bestRow[1] < max - 1e-9 && !/mô hình coi là ngang nhau/.test(verdict)) contradictions.push(`${verdict} | ${rows.join(' / ')}`);
+      if (bestRow && bestRow[1] < max - 1e-9 && !/coi (hai lựa chọn )?là ngang nhau|EV chênh dưới 0\.01bb/.test(verdict)) contradictions.push(`${verdict} | ${rows.join(' / ')}`);
     }
-    if (/mô hình coi là ngang nhau/.test(verdict)) tops.push(`${verdict} | ${rows.join(' / ').replace(/\t/g, ' ')}`);
+    if (/coi (hai lựa chọn )?là ngang nhau|EV chênh dưới 0\.01bb/.test(verdict)) tops.push(`${verdict} | ${rows.join(' / ').replace(/\t/g, ' ')}`);
     if (/EV cao hơn 0\.00bb|hơn \S+ 0\.00bb/.test(verdict)) contradictions.push(`0.00bb edge: ${verdict}`);
     await page.locator('body').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('Space');
@@ -131,7 +133,8 @@ const N_PF = +(process.env.N_PF || 24), N_PFD = +(process.env.N_PFD || 50);
   const ph = await page.locator('.dr-history').innerText();
   rec('B-108: preflop history "Accuracy /100", integer cells', /Accuracy \/100/.test(ph) && !ph.split('\n').some((l) => /\t\d+\t\d+\.\d\t/.test(l)), ph.split('\n').slice(0, 4).join(' | '));
   const pfSess = await page.locator('.drill .panel').nth(1).innerText();
-  rec('B-108: preflop session line Accuracy integer /100, "EV mất /100 QĐ"', /Accuracy: \d+\/100/.test(pfSess) && /EV mất \/100 QĐ/.test(pfSess), pfSess.slice(0, 200).replace(/\n/g, ' | '));
+  const pfl = pfSess.slice(pfSess.indexOf('Quyết định:'));
+  rec('B-108: preflop session line Accuracy integer /100, "EV mất: Xbb (Ybb /100 QĐ)" (50 decisions)', /Accuracy: \d+\/100/.test(pfl) && /EV mất: [\d.]+bb \([\d.]+bb \/100 QĐ\)/.test(pfl) && !/bb\/100/.test(pfl), pfl.slice(0, 200).replace(/\n/g, ' | '));
 
   // ---- Training plan (Hôm nay) ----
   await tab(page, 'Plan');

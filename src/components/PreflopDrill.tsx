@@ -332,7 +332,9 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
   const isBest = !!ans && (ans.chosen === ans.best || even);
   const marked = (i: number) => !!ans && (i === ans.best || (even && i === ans.chosen));
   const note = ans ? pfdTopNote(ans, labels, r.actions) : '';
-  const lossTail = ans ? `EV mất ${ans.lossBb.toFixed(2)}bb${s.model === 'ICM' ? ' tương đương (ICM)' : ''}${note}` : '';
+  // A capped call (CALL_LOW_NOTE): the number is the cap, so the model's real gap is given beside it (CLR-1 R-8 / U-1).
+  const capped = ans?.callLow ? ` (đã giới hạn ở mức ${GRADE_LABELS.inaccuracy}; theo mô hình ${labels[ans.chosen]} kém ${labels[ans.best]} ${(ans.ev[ans.best] - ans.ev[ans.chosen]).toFixed(2)}bb)` : '';
+  const lossTail = ans ? `EV mất ${ans.lossBb.toFixed(2)}bb${s.model === 'ICM' ? ' tương đương (ICM)' : ''}${capped}${note}` : '';
   const n = s.labels.length;
   const ref = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
@@ -406,7 +408,12 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
               : isBest ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}{note}.</>
               : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — {lossTail}.</>}
           </p>
-          {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
+          {answered!.rng && (
+            <p className="small">
+              {pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout, ans.chosen)}
+              {answered!.rng.mixed && !answered!.timeout && <span className="muted"> · điểm chấm theo EV, dòng RNG chỉ để luyện tần suất</span>}
+            </p>
+          )}
           {ans.callLow && <p className="small">{CALL_LOW_NOTE}</p>}
           {ans.blur && <p className="small">{BLUR_NOTE}</p>}
           <table className="icm-table small pfd-actions">

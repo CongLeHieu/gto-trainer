@@ -47,3 +47,27 @@ Worktree `/home/user/wt-clr1`, branch `feat/CLR-1-clear-verdicts` (HEAD 55eac29)
 - `npm run build`: pass
 - Smoke (`npx vite preview --bypass-lock --port 4173` + `node qa/scripts/smoke.cjs`): 209/209 passed, no page or console errors
 - `bench/format.bench.ts`: fmtInt 0.42 µs, fmtBuyIns 0.44 µs, list100 0.42 ms (budgets 1 / 1 / 2)
+
+## Pass 2 (after the verify round)
+
+Inputs: `qa/reports/CLR-1/verify/{tester,realism-checker,player}.md`. Not touched: IcmTab, TournamentSettings*, styles.css, places, planRun, PlanBar. Uncommitted.
+
+| ID | Status | Files | Test |
+|---|---|---|---|
+| tester T-3 + realism R-3b (one cause: raw EVs vs the 2-decimal table) | **fixed**. New `shownEvBb` (the table's rounding). `top` is set when the raw gap is ≥ 0.005 **or** the table prints the top higher. A choice that the table prints no lower than the named best (or within 0.005) is even: `lossBb` 0, grade Chuẩn, "X là lựa chọn tốt nhất … (ngang Y: EV chênh dưới 0.01bb)". The note gives the gap as printed ("cao hơn 0.01bb" for +2.11 / +2.10); a raw gap ≥ 0.005 printed as equal numbers reads "chưa tới 0.01bb" | `src/lib/drillPreflop.ts` | `tests/clr1-verify.test.ts` (tester's, unchanged, now passes: sweep 0/634 without note); `tests/clr1-pass2.test.ts` |
+| realism R-8 + player U-1 (capped call loss) | **fixed**. The cap is `CALL_LOW_CAP_BB` = Inaccuracy limit − 0.01 = 0.29bb (`pfLosses`, a flat that sees a flop where only a raise / all-in beats it). The verdict now reads "EV mất 0.29bb (đã giới hạn ở mức Hơi lệch; theo mô hình Call kém 3-bet 8bb 4.18bb)", and `CALL_LOW_NOTE` says the number is the cap, not the model gap | `drillPreflop.ts`, `PreflopDrill.tsx` | `clr1-pass2` |
+| U-1 second half ("Sai tần suất" for a 0% action) | **fixed**. `pfdRngLine(…, chosen)`: an action outside the roll's bands reads "RNG 53 → 3-bet 8bb. Solver không trộn Call ở tay này, nên đây là chọn sai hành động, không phải sai tần suất" | `src/lib/drillPreflopLevel.ts`, `PreflopDrill.tsx` | `clr1-pass2` |
+| player U-2 (grade vs RNG line) | **fixed**. On a mixed hand the RNG line ends "· điểm chấm theo EV, dòng RNG chỉ để luyện tần suất" | `PreflopDrill.tsx` | — (UI) |
+| player U-3 ("Tay thuần" beside 97 / 3) | **fixed**. A hand with one rolled action but another action printed ≥ 1% reads `NEAR_PURE_LINE` "Gần như thuần (RNG không áp dụng: hành động khác dưới 10% là nhiễu của solver)". Push/fold `rngLine` unchanged (not reported there) | `drillPreflopLevel.ts` | `clr1-pass2` |
+| realism R-4b / player U-5 (sign style of the $EV difference) | **fixed**. "shove − fold +0.46 buy-in", "call − fold −0.85 buy-in" (Unicode minus, explicit plus; "<0.001" kept). 3 significant digits below 0.01 kept on purpose (pass 1 R-4). "BI" in the tournament table not changed (not located in scope) | `src/components/DrillFeedback.tsx` | smoke |
+| R-8 tally half, R-9, U-4, U-6, U-7, U-8 | **deferred → B-127** (session tally labelling, effective-pot wording, Accuracy at small N, stack conventions, "Giai đoạn 4" copy, static-ICM short-stack grade: each is a content decision beyond this verdict fix) | `docs/BACKLOG.md` | — |
+| T-2 | still deferred (B-126, UX-3a) | — | — |
+
+Notes: no test was weakened or rewritten. The even rule lives in `scorePreflop` (preflop drill); the bot game (`playHand.ts`) grades from `pfLosses` directly and is unchanged.
+
+### Final command results (pass 2)
+- `npx tsc -p .`: pass
+- `npm run typecheck:tests`: pass
+- `npm test`: 151 files, 2207 tests, all pass (incl. `clr1-verify`, new `clr1-pass2`)
+- `npm run build`: pass
+- Smoke (`npx vite preview --bypass-lock --port 4173` + `node qa/scripts/smoke.cjs`): 209/209, no page or console errors
