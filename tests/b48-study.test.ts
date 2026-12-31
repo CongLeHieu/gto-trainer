@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { preflopIcmFullChain, preflopIcmGame, preflopIcmGameErrors, preflopIcmPayoff, preflopModelName } from '../src/lib/preflopIcm';
 import { onPreflopGridFamily, preflopGridRef } from '../src/lib/preflopGrid';
 import { preflopService } from '../src/lib/preflopService';
-import { besideSeat, besideText, rareText, icmSituationText, missingNodeText, nodeDepth, nodeSolution, nodeTitle, preflopGameFromSettings, preflopNode, type PreflopNodeKind, preflopReport, sbText, shortSeats, villainOf } from '../src/lib/preflopStudy';
+import { modelDoubt } from '../src/lib/drillPreflop';
+import { HAND_CLASSES } from '../src/lib/hands';
+import { shovesForShort, besideSeat, besideText, rareText, icmSituationText, missingNodeText, nodeDepth, nodeSolution, nodeTitle, preflopGameFromSettings, preflopNode, type PreflopNodeKind, preflopReport, sbText, shortSeats, villainOf } from '../src/lib/preflopStudy';
 import { preflopGameErrors, preflopSizes, solvePreflopOpener } from '../src/lib/preflop';
 import { defaultSettings, type TournamentSettings } from '../src/lib/tournament';
 import { shippedTieMatrix } from './helpers';
@@ -131,5 +133,12 @@ describe('a spot that short stacks rule out', () => {
     expect(pct(preflopReport(r, { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 }, r.equities), 'allin')).toBeLessThan(10);
     const eq = await svc.get(preflopGameFromSettings(s([40, 40, 40, 40, 40, 40]), 40, true), 3);
     expect(besideSeat(eq, { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 })).toBeNull();
+  });
+  it('a deep first-in shove is not called fine because of a short stack behind (QA R5-1)', async () => {
+    const r = await svc.get(preflopGameFromSettings(s([30, 30, 8]), 30, true), 0), rep = preflopReport(r, at(3, 'rfi', 0), r.equities);
+    expect(shovesForShort(rep)).toBe(true);
+    HAND_CLASSES.forEach((_, h) => { if (rep.actions[rep.best[h]] !== 'allin') expect(modelDoubt(rep, h).ok).not.toContain('allin'); });
+    const even = await svc.get(preflopGameFromSettings(s([30, 30, 30]), 30, true), 0);
+    expect(shovesForShort(preflopReport(even, at(3, 'rfi', 0), even.equities))).toBe(false);
   });
 });

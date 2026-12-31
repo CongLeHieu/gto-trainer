@@ -734,10 +734,23 @@ export const SMALL_4BET_NOTE = 'Bàn thật ở đây bạn còn 4-bet nhỏ đ�
 /** The SB limped and was raised: the raise the solution lacks (drill and Study). */
 export const LIMP_RAISE_NOTE = 'Bàn thật ở đây bạn còn limp rồi raise lại cỡ nhỏ được; lời giải chỉ có call, all-in hoặc fold.';
 
+/** Own stacks: a seat with no more than this behind the hero pulls the model towards all-ins that nobody makes from DEEP_SHOVE_BB on. */
+const SHORT_SEAT_BB = 10;
+export const DEEP_SHOVE_BB = 25;
+/** The hero could shove 25bb or more over (or into) somebody while a short stack is still to act. */
+export const shortBehind = (stacks: readonly number[] | undefined, node: PreflopNode, stackBb: number): boolean =>
+  !!stacks && (node.kind === 'rfi' || node.kind === 'vsRaise') && stackBb >= DEEP_SHOVE_BB && stacks.some((x, p) => p > node.hero && x <= SHORT_SEAT_BB);
+/** First in, deep, and the solution shoves some hands because of a short stack behind: as good as a raise there, not what people do. */
+export const shovesForShort = (r: Pick<PreflopReport, 'node' | 'stacks' | 'stackBb' | 'summary'>): boolean =>
+  r.node.kind === 'rfi' && shortBehind(r.stacks, r.node, r.stackBb) && (r.summary.find((x) => x.action === 'allin')?.pct ?? 0) >= 1;
+export const SHOVES_FOR_SHORT_TEXT = 'Phía sau có người còn ít chip nên trong mô hình all-in và raise nhỏ gần ngang nhau. Ngoài đời hãy raise nhỏ: all-in cả stack sâu chỉ để đánh với một stack ngắn là mạo hiểm thừa, vì người stack sâu phía sau vẫn có thể có bài mạnh.';
+/** The hero's last chips went in with his blind and ante. */
+export const NO_DECISION_TEXT = 'Blind và ante đã lấy hết chip của bạn: bạn all-in sẵn, không có gì để quyết định.';
+
 /** Facing an open: the solution (almost) never 3-bets small here, which real tables do with their best hands. */
-export const raisesLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary'>>): boolean => {
+export const raisesLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary' | 'stacks'>>): boolean => {
   const up = r.summary?.find((x) => x.action === 'raise');
-  return (r.node?.kind === 'vsRaise' || r.node?.kind === 'vsCall') && !!up && up.pct < 1;
+  return (r.node?.kind === 'vsRaise' || r.node?.kind === 'vsCall') && !!up && up.pct < (r.stacks ? 4 : 1);
 };
 export const RAISES_LITTLE_TEXT = 'Lời giải ở đây gần như không 3-bet nhỏ: nó thích call hoặc all-in với các tay rất mạnh, một phần vì đối thủ trong mô hình chưa quen gặp 3-bet ở đây. Ngoài đời 3-bet hoặc squeeze nhỏ với AA, KK, QQ, AK là cách chơi chuẩn, và màn luyện luôn chấm là ổn.';
 
@@ -748,9 +761,9 @@ export const jamsALotText = (r: Pick<PreflopReport, 'node' | 'labels'>): string 
   + (r.node.opener === r.labels.length - 2 ? '' : ' Nhiều tay all-in ở đây chỉ hơn call một chút, nên call với A9s, A8o vẫn là cách chơi bình thường.');
 
 /** The BB facing an open from 40bb: the solution folds fewer hands than any published one (docs/PREFLOP.md §2.1, Limits). */
-export const foldsLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary' | 'stackBb' | 'labels'>>): boolean =>
-  r.node?.kind === 'vsRaise' && r.node.hero === (r.labels?.length ?? 0) - 1 && (r.stackBb ?? 0) >= 40 && (r.summary?.find((x) => x.action === 'fold')?.pct ?? 100) < 10;
-export const FOLDS_LITTLE_TEXT = 'Lời giải ở đây fold quá ít: nó tính giá trị của bài rác hơi cao khi stack sâu. Bàn thật fold những tay yếu nhất như 72o, 43o là bình thường, và 3-bet với chúng không phải bài học của bảng này.';
+export const foldsLittle = (r: Partial<Pick<PreflopReport, 'node' | 'summary' | 'stackBb' | 'stacks' | 'labels'>>): boolean =>
+  r.node?.kind === 'vsRaise' && r.node.hero === (r.labels?.length ?? 0) - 1 && ((r.stackBb ?? 0) >= 40 || (!!r.stacks && (r.stackBb ?? 0) >= 5)) && (r.summary?.find((x) => x.action === 'fold')?.pct ?? 100) < 10;
+export const FOLDS_LITTLE_TEXT = 'Lời giải ở đây fold quá ít: nó tính giá trị của bài rác hơi cao. Bàn thật fold những tay yếu nhất như 72o, 43o là bình thường, và 3-bet với chúng không phải bài học của bảng này.';
 
 /** The SB facing an early open on a short stack: too loose (docs/PREFLOP.md §2.1, Limits). */
 export const sbLoose = (r: Partial<Pick<PreflopReport, 'node' | 'stackBb' | 'labels'>>): boolean =>

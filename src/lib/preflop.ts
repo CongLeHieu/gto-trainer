@@ -437,7 +437,9 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       const ip = inPosition(n, opp, hero);
       // Two callers of a third player's raise: valued as if the one in position had raised.
       const kind = raiser === null ? 'limped' : (hero === raiser && !ip) || (opp === raiser && ip) ? 'oopRaised' : 'ipRaised';
-      return (ps.length > 2 ? pairShare3 : pairShare)(m, spr, ip, kind, g.realization);
+      // Own stacks: two deep players beside a third with little left play for what they have.
+      const deepSpr = own ? Math.min(live[hero] - inv[hero], live[opp] - inv[opp]) / pot : spr;
+      return (ps.length > 2 ? pairShare3 : pairShare)(m, deepSpr, ip, kind, g.realization);
     });
   };
   /** The blind took his last chips: he is in every pot, whatever happens. */
@@ -492,9 +494,9 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     const x = threeBet[j], [actions, sizes] = acts(['fold', allIn(j) ? null : 0], ['call', (j === bb || g.flats !== 'bb') && calls(j, open) && calls(k, open) && 0], ['raise', x], ['allin', live[j]]);
     tree.act(s, j, nodeKey('vsRaise', j), actions, sizes, (a, t) => {
       if (a === 'fold') return vsRaise(t, j + 1, inv);
-      if (a === 'call') return j === bb ? flop(t, invest(inv, [j, open]), k) : vsCall(t, j, j + 1, invest(inv, [j, open]));
+      if (a === 'call') return j === bb ? flop(t, invest(inv, [j, open]), k) : vsCall(t, j, invest(inv, [j, open]));
       if (a === 'allin') return coldJam(t, j, j + 1, inv);
-      cold3bet(t, j, j + 1, invest(inv, [j, x!]));
+      cold3bet(t, j, invest(inv, [j, x!]));
     });
   };
   /** Seat j jammed over the open: the seats from i on, then the opener. */
@@ -509,11 +511,22 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       tree.act(t, k, nodeKey('vsColdCall', j, i), ['fold', 'call'], [0, 0], (_b, u) => showdown(u, inv, live[j]));
     });
   };
-  /** Seat j 3-bet: the seats from i on, then the opener. */
-  const cold3bet = (s: TreeState, j: number, i: number, inv: number[]) => {
+  /**
+   * The q-th seat to answer seat c's call or raise to `to` (n: nobody left). Own stacks: who is all-in for no more than that comes last. He changes
+   * nothing for the others, and with three players at most in a pot his all-in in turn would shut the deep seats behind him out (QA R5-2).
+   * When one of them comes in first, he is taken to have folded.
+   */
+  const behindSeat = (c: number, to: number, q: number): number => {
+    if (!own) return Math.min(c + 1 + q, n);
+    const seats = live.map((_, p) => p).filter((p) => p > c);
+    return [...seats.filter((p) => live[p] > to), ...seats.filter((p) => live[p] <= to)][q] ?? n;
+  };
+  /** Seat j 3-bet: the seats behind him from the q-th on, then the opener. */
+  const cold3bet = (s: TreeState, j: number, inv: number[], q = 0) => {
+    const i = behindSeat(j, inv[j], q);
     if (i === n) return vs3bet(s, j, inv);
     tree.act(s, i, nodeKey('cold3bet', j, i), allIn(i) ? ['allin'] : ['fold', 'allin'], allIn(i) ? [live[i]] : [0, live[i]], (a, t) => {
-      if (a === 'fold') return cold3bet(t, j, i + 1, inv);
+      if (a === 'fold') return cold3bet(t, j, inv, q + 1);
       // An all-in for no more than the 3-bet: the opener answers the 3-bet, the 3-bettor has nothing to add.
       if (own && live[i] <= inv[j]) return vs3bet(t, j, invest(inv, [i, live[i]]), `+${i}`);
       tree.act(t, k, nodeKey('vsCold4bet', j, i), ['fold', 'call'], [0, 0], (b, u) => (b === 'call'
@@ -536,15 +549,16 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       });
     });
   };
-  /** Seat c cold-called: the seats from i on. */
-  const vsCall = (s: TreeState, c: number, i: number, inv: number[]) => {
+  /** Seat c cold-called: the seats behind him, from the q-th on. */
+  const vsCall = (s: TreeState, c: number, inv: number[], q = 0) => {
+    const i = behindSeat(c, open, q);
     if (i === n) return flop(s, inv, k);
     const z = squeeze[c][i], [actions, sizes] = acts(['fold', allIn(i) ? null : 0], ['call', i === bb && calls(i, open) && 0], ['raise', z], ['allin', live[i]]);
     const id = (key: PreflopCallNode) => nodeKey(key, c, i);
     const call = (u: TreeState, seat: number, key: PreflopCallNode, no: (v: TreeState) => void, yes: (v: TreeState) => void) =>
       tree.act(u, seat, id(key), ['fold', 'call'], [0, 0], (b, v) => (b === 'fold' ? no(v) : yes(v)));
     tree.act(s, i, id('vsCall'), actions, sizes, (a, t) => {
-      if (a === 'fold') return vsCall(t, c, i + 1, inv);
+      if (a === 'fold') return vsCall(t, c, inv, q + 1);
       if (a === 'call') return flop(t, invest(inv, [i, open]), k);
       const invZ = invest(inv, [i, z!]);
       if (a === 'allin') {

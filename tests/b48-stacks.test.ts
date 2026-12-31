@@ -66,6 +66,12 @@ describe('a stack per seat', () => {
     expect(at(three.open, 'raise')).toBeGreaterThan(35);
     expect(at(three.open, 'allin')).toBeLessThan(2);
   });
+  it('the BB still answers a cold call with a 2bb SB in between: trash is no cold call (QA R5-2)', () => {
+    const r = solvePreflopOpener(m, g([60, 60, 60, 60, 2, 60]), 2), btn = r.vsRaise[3]!, i = (l: string) => HAND_CLASSES.findIndex((c) => c.label === l);
+    expect(pctOf(btn, 1)).toBeLessThan(35);
+    for (const l of ['K2o', 'J2s', 'T5s']) expect(btn.ev[1][i(l)] - btn.ev[0][i(l)]).toBeLessThan(0.05);
+    expect(r.calls.vsCall[3][5]!.actions).toContain('raise');
+  });
   it('a side pot goes to the better of the two who are in it', () => {
     // CO and BTN all-in for 40bb beside a 2bb BB: AA against the BTN wins far more than its share of a coin flip.
     const r = solvePreflopOpener(m, g([40, 40, 40, 40, 40, 2]), 2), d = r.calls.vsColdCall[3][5]!, i = (l: string) => HAND_CLASSES.findIndex((c) => c.label === l);

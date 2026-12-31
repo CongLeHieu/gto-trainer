@@ -19,7 +19,7 @@ import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmFullChain, preflopIcmGame, preflopModelName } from '../lib/preflopIcm';
 import { hasSeatStacks, MAX_STACK_BB } from '../lib/pushfoldMulti';
 import {
-  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, besideText, shortSeats, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
+  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, besideText, NO_DECISION_TEXT, shovesForShort, SHOVES_FOR_SHORT_TEXT, shortSeats, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
   COLD_3BET_NOTE, noOvercallText,
   nearestGridStack, nodeDepth, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_GROUPS,
   PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
@@ -449,6 +449,8 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation, m
         </p>
       )}
       {r.rare ? <p className="small st-rare" role="note">{rareText(r)}</p> : <>
+        {r.actions.length === 1 && <p className="small pf-narrow" role="note">{NO_DECISION_TEXT}</p>}
+        {shovesForShort(r) && <p className="small pf-narrow" role="note">{SHOVES_FOR_SHORT_TEXT}</p>}
         {r.beside !== undefined && <p className="small pf-narrow" role="note">{besideText(r, r.beside)}</p>}
         {r.node.kind === 'vsCall' && r.node.hero !== r.labels.length - 1 && <p className="small pf-narrow" role="note">{noOvercallText(r.labels[r.node.hero])}</p>}
         {r.node.kind === 'cold3bet' && <p className="small pf-narrow" role="note">{COLD_3BET_NOTE}</p>}
@@ -547,7 +549,7 @@ function Detail({ r, chipFreq, model }: { r: PreflopReport; chipFreq: (number | 
               <th>{hand.label} · {hand.combos.length} combo</th>
               <th className="numc">{chipFreq ? `Tần suất ${model}` : 'Tần suất'}</th>
               {chipFreq && <th className="numc">Tần suất chipEV</th>}
-              <th className="numc">{chipFreq ? `EV ${model}` : 'EV'}<br /><span className="muted small">({chipFreq ? 'bb tương đương, ' : ''}so với {r.base})</span></th>
+              <th className="numc">{chipFreq ? `EV ${model}` : 'EV'}<br /><span className="muted small">({chipFreq ? 'bb tương đương, ' : ''}{r.actions.length === 1 ? 'đã all-in sẵn' : `so với ${r.base}`})</span></th>
               <th />
             </tr>
           </thead>
@@ -558,7 +560,7 @@ function Detail({ r, chipFreq, model }: { r: PreflopReport; chipFreq: (number | 
                 <td className="numc">{pct(r.freq[i][h], 1)}</td>
                 {chipFreq && <td className="numc muted">{chipFreq[i][h] === null ? '—' : pct(chipFreq[i][h]!, 1)}</td>}
                 <td className={'numc' + (shownEv(r.evVsFold[i][h]) > 0 ? ' ok' : shownEv(r.evVsFold[i][h]) < 0 ? ' error' : '')}>{fmtEvBb(r.evVsFold[i][h])}</td>
-                <td className="pf-best">{r.best[h] === i ? <><span aria-hidden="true">★</span><span className="pf-best-text"> tốt nhất{away ? ' (giả định)' : ''}</span></> : doubt.includes(r.actions[i]) ? <span className="muted">cũng ổn</span> : tied(i) ? <span className="muted">≈ ngang EV</span> : ''}</td>
+                <td className="pf-best">{r.actions.length === 1 ? '' : r.best[h] === i ? <><span aria-hidden="true">★</span><span className="pf-best-text"> tốt nhất{away ? ' (giả định)' : ''}</span></> : doubt.includes(r.actions[i]) ? <span className="muted">cũng ổn</span> : tied(i) ? <span className="muted">≈ ngang EV</span> : ''}</td>
               </tr>
             ))}
           </tbody>

@@ -16,7 +16,7 @@ import { HAND_CLASSES } from './hands';
 import { hasLimp, PfAction, PreflopGame, PreflopOpenerResult, PREFLOP_REACH_EPS, preflopSizes } from './preflop';
 import { onPreflopGridFamily, PF_GRID } from './preflopGrid';
 import {
-  actionLabel, callNode, icmOffText, nodeTitle, isCallKind, isCallVsJam, isLimpKind, isOpenerHero, limpNode, PreflopEquities, nodeSolution, PF_NODE_GROUPS, PreflopNode, PreflopNodeKind, preflopReport, PreflopReport, PF_PURE, actionSize, DEEP_JAM_BB, VERY_DEEP_JAM_BB, raisesLittle, SMALL_4BET_NOTE, LIMP_RAISE_NOTE,
+  actionLabel, callNode, icmOffText, nodeTitle, isCallKind, isCallVsJam, isLimpKind, isOpenerHero, limpNode, PreflopEquities, nodeSolution, PF_NODE_GROUPS, PreflopNode, PreflopNodeKind, preflopReport, PreflopReport, PF_PURE, actionSize, DEEP_JAM_BB, VERY_DEEP_JAM_BB, raisesLittle, shortBehind, SMALL_4BET_NOTE, LIMP_RAISE_NOTE,
   responderOf,
 } from './preflopStudy';
 import { Price, priceOf } from './pots';
@@ -354,6 +354,8 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   if (deep && (kind === 'vsRaise' || kind === 'vs3bet') && WHEEL_ACES.has(label)) soft.push('raise');
   // Deeper than 40bb QQ against a 3-bet: a 4-bet from the later seats is a normal play.
   if (kind === 'vs3bet' && label === 'QQ' && !(r.stackBb <= PREMIUM_4BET_JAM_BB) && hero >= n - 6) soft.push('raise');
+  // The other way round nobody shoves a deep stack because of the short one.
+  if (kind === 'rfi' && best !== 'allin' && shortBehind(r.stacks, r.node, r.stackBb)) ok.delete('allin');
   return { ok: [...ok], soft: soft.filter((a) => !ok.has(a)), deal: true };
 }
 

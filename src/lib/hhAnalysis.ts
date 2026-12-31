@@ -12,7 +12,7 @@ import { positionLabels } from './chips';
 import { classOf } from './hands';
 import { isoSize, preflopGameErrors, preflopSizes, PREFLOP_MAX_STACK, SEAT_MIN_STACK, tableDepth, type PfAction, type PreflopGame } from './preflop';
 import { PF_GRID } from './preflopGrid';
-import { actionLabel, besideSeat, callNode, isCallKind, limpNode, nodeSolution, PF_NODE_GROUPS, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
+import { actionLabel, besideSeat, callNode, isCallKind, limpNode, nodeDepth, nodeSolution, shortBehind, PF_NODE_GROUPS, preflopReport, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
 import { MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
@@ -366,7 +366,8 @@ export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solve
     const first = scorePreflop(plan, preflopReport(sol, plan.node, sol.equities));
     // An error only counts at the stacks the hand was really played with.
     const own = 'grade' in first && first.grade !== 'best' && first.grade !== 'correct' ? ownStacksPlan(plan, spot) : null;
-    if (!own) return done(first);
+    // A deep all-in stays the error it is at equal stacks: with a short stack behind the model finds it as good as a raise.
+    if (!own || ('chosen' in first && first.chosen.startsWith('All-in') && shortBehind(own.game.stacks, own.node, nodeDepth(own.game, own.node)))) return done(first);
     const real = await solvers.preflop(own.game, own.node.opener);
     // In the solution a very short seat is all-in beside the two; in the hand he folded.
     if (!nodeSolution(real, own.node) || besideSeat(real, own.node) !== null) return done({ model: null, reason: 'Với stack thật của bàn này, lời giải không có tình huống đó nên không chấm' }, own);

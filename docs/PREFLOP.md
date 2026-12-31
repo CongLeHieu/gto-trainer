@@ -1042,7 +1042,12 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
 - Beside a short all-in the two deep players play on (QA R4-1; checked down before, which made 60bb shoves right with a 2–4bb stack behind):
   the pot is a called pot between those two at their SPR (§2.1), the all-in player's cards only meet theirs at the showdown. A
   short all-in no bigger than the 3-bet leaves the opener and the 3-bettor their whole tree (`vs3bet+i:j` … in `extra`). Measured at
-  40–60bb: small 3-bets 3–18% and shoves under 1%, as at equal stacks. A small raise that still trails an open shove by less than
+  40–60bb: shoves over an open under 1%, small 3-bets 4–18% (1% with a 4bb BB, where KK flats: a note says so). Two deep players use
+  their own SPR also beside a third who has little left.
+- A seat whose stack is no more than the call or 3-bet answers last (`behindSeat`, QA R5-2): in turn, its all-in would fill the
+  three-player pot and the deep BB behind it would never act (K2o was a cold call with a 2bb SB). If a deep seat comes in first, it is taken to have folded.
+- With a 4–10bb stack behind, a first-in shove of 25bb+ is within a few hundredths of the raise (up to 18% of hands three-handed at 30bb): Study says to
+  raise small, and an import keeps the grade of the equal-stack grid for such a shove (`shortBehind`). A small raise that still trails an open shove by less than
   `SHORT_BEHIND_BB` counts as right.
 - Study: where a seat behind the 3-bettor goes all-in with at least half of its hands (a 2–3bb blind), the answers shown are those with it
   in the pot (`besideShort`, with a note); an import where that seat folded is not graded there.
