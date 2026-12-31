@@ -95,6 +95,7 @@ function verdictText(s: Parameters<typeof verdict>[0]): string {
     case 'lucky': return 'Nhưng các ván đã chơi chưa đủ rõ, nên lần này có phần may.';
     case 'even': return 'Các ván đã chơi chưa phân biệt được kiểu này với đáp án.';
     case 'fair': return 'Với những ván đã chơi, đoán như vậy là có lý, dù không đúng.';
+    case 'open': return 'Các ván đã chơi hợp với nhiều kiểu gần như nhau, nên chưa đoán chắc được.';
     case 'off': return `Các ván đã chơi nghiêng về “${top.bot.name}” hơn (${pct(top.p, 0)}).`;
   }
 }

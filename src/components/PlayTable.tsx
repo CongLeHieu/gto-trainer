@@ -13,7 +13,7 @@ import { isGood } from '../lib/drill';
 import { fmtBb, signed } from '../lib/format';
 import { isFlawed } from '../lib/play/bots';
 import { Choice, ExploitGrade, PlayDecision, PlayStreet, PlayView, SizeRange, Who } from '../lib/play/playHand';
-import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice } from '../lib/play/review';
+import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice, waitText } from '../lib/play/review';
 import { ALLIN_FROM } from '../lib/play/sizes';
 import { playGame } from '../lib/play/spots';
 import { pctRow } from '../lib/preflopStudy';
@@ -149,7 +149,7 @@ function Outcome({ v }: { v: PlayView }) {
   const worst = grades.filter((x) => !isGood(x.grade)).sort((a, b) => b.lost - a.lost)[0];
   return (
     <p className="pb-outcome" role="status">
-      <b>{r.winner === null ? 'Chia pot' : r.winner === 'hero' ? 'Bạn thắng' : 'Bot thắng'} ({signed(r.net, 1)}bb)</b>
+      <b>{r.winner === null ? 'Chia pot' : r.winner === 'hero' ? 'Bạn thắng' : 'Bot thắng'} ({r.winner === 'bot' && 'bạn '}{signed(r.net, 1)}bb)</b>
       {r.end === 'showdown' ? <>. Bạn: {made('hero')}. Bot: {made('bot')}.</> : <>. {r.winner === 'hero' ? 'Bot' : 'Bạn'} fold.</>}
       {grades.length > 0 && <> EV mất {(flawed ? r.exploitLost : r.lost).toFixed(2)}bb{flawed && ' so với cách khai thác tốt nhất'} trong {grades.length} quyết định được chấm.</>}
       {worst && <> Tốn nhất: {STREET_LABELS[worst.d.street].toLowerCase()} {worst.d.options[worst.d.chosen].label} (−{worst.lost.toFixed(2)}bb).</>}
@@ -199,15 +199,16 @@ export function HandReview({ v }: { v: PlayView }) {
               {d.who === 'hero' && noGradeText(d) && <p className="muted small">{noGradeText(d)}.</p>}
               {deepJamBest(d, v.spot.stackBb) && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật, vì nó đánh giá thấp phần chơi sau flop. Đừng học theo tần suất all-in ở đây.</p>}
               {!flawed && rareChoice(d) && <p className="small">Solver gần như không chơi cách này, nhưng EV mất rất ít.</p>}
-              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? 'Chơi chậm ở đây lời hơn vì bot sẽ mắc lỗi nhiều hơn khi ván đi tiếp.' : `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
+              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop) : `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
               <p className="small muted pb-mix">
                 {d.options.map((o, k) => (
                   <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>
                     {o.label}{played ? ` ${played[k]}%${share && share[k] !== played[k] ? ` (solver ${share[k]}%)` : ''}` : share ? ` ${share[k]}%` : ''}
-                    {d.who === 'hero' && (flawed ? d.exploit?.loss && ` (khai thác ${lossText(d.exploit.loss[k])})` : d.loss && ` (${lossText(d.loss[k])})`)}
+                    {d.who === 'hero' && (flawed ? d.exploit?.grade && d.exploit.loss && ` (khai thác ${lossText(d.exploit.loss[k])})` : d.grade && d.loss && ` (${lossText(d.loss[k])})`)}
                   </span>
                 ))}
               </p>
+              {d.rare && <p className="small muted">Solver hiếm khi đi tới đây, nên bot chỉ chọn các hành động gần tốt nhất, không theo đúng tần suất.</p>}
               {d.equity !== undefined && <p className="small muted">Equity đầu {STREET_LABELS[d.street].toLowerCase()} so với cả range {d.who === 'hero' ? 'của bot' : 'của bạn'}: {Math.round(100 * d.equity)}%.</p>}
             </li>
           );
