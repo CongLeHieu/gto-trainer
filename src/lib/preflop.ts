@@ -331,7 +331,7 @@ export const PREFLOP_SLIVER_EV = 0.05;
 /** Purification passes at most (a cut moves the other rows' EVs, which can expose further slivers). */
 const PURIFY_PASSES = 3;
 
-const nodeKey = (key: string, j?: number, i?: number) => (j === undefined ? key : i === undefined ? `${key}:${j}` : `${key}:${j}:${i}`);
+export const nodeKey = (key: string, j?: number, i?: number) => (j === undefined ? key : i === undefined ? `${key}:${j}` : `${key}:${j}:${i}`);
 
 /** How often the stacks go in after a called pot (ICM): surely at spr 0, 1 − spr / COMMIT_SPR while shallow, a few percent when deep (0.2 / (1 + spr)). */
 const COMMIT_SPR = 2.5;
