@@ -21,7 +21,9 @@
 //  - EV model: 'auto' = chipEV while more than ICM_FROM × the paid places are left, ICM from there on; 'icm' / 'chipEV'.
 //    Decisions are scored as in the push/fold drill (drill.ts scoreDecision); ICM decisions also give the $EV lost in
 //    buy-ins (share of the prize pool × pool).
-//  - Approximations (shown in the UI): push/fold only (deeper stacks also just shove or fold), villains play the
+//  - While the second biggest stack at the table is at least 12.5bb, the hand is played with small raises and all streets
+//    instead (play/tableHand.ts, play/tableRun.ts).
+//  - Approximations of the short tables (shown in the UI): push/fold only, villains play the
 //    solver's equilibrium, one caller at most, no bounties (PKO / KO events are played as freezeouts of the non-bounty
 //    pool), the field is a count + chips (ICM: the realistic field shape of icm.ts at its average), busts elsewhere at a
 //    fixed rate model.
@@ -44,16 +46,16 @@ import type { StudyReport } from './study';
 // Config
 // ---------------------------------------------------------------------------------------------
 
-export type RunStart = 'mid' | 'nearBubble' | 'bubble' | 'ftBubble' | 'finalTable';
+export type RunStart = 'early' | 'mid' | 'nearBubble' | 'bubble' | 'ftBubble' | 'finalTable';
 export const RUN_STARTS: [RunStart, string][] = [
-  ['mid', 'Giữa giải (còn ~½ field, stack ngắn)'], ['nearBubble', 'Gần bubble'], ['bubble', 'Bubble'], ['ftBubble', 'Bubble bàn cuối'], ['finalTable', 'Bàn cuối'],
+  ['early', 'Đầu giải (cả field, stack gần bằng nhau)'], ['mid', 'Giữa giải (còn ~½ field)'], ['nearBubble', 'Gần bubble'], ['bubble', 'Bubble'], ['ftBubble', 'Bubble bàn cuối'], ['finalTable', 'Bàn cuối'],
 ];
 export type RunModel = 'auto' | 'chipEV' | 'icm';
 export const RUN_MODELS: [RunModel, string][] = [
   ['auto', 'Tự động: chipEV xa vùng tiền, ICM gần tiền'], ['icm', 'Luôn ICM (chậm hơn khi còn nhiều người)'], ['chipEV', 'Luôn chipEV (nhanh)'],
 ];
-/** Average stack at the start (bb): the run is a push/fold run, so the field starts short. */
-export const RUN_AVG_BB = [10, 15, 20] as const;
+/** Average stack at the start (bb). From 12.5bb on hands are played with small raises and all streets (play/tableHand.ts). */
+export const RUN_AVG_BB = [10, 15, 20, 30, 40, 60] as const;
 
 export interface RunConfig {
   start: RunStart;
@@ -113,7 +115,9 @@ export const ICM_FROM = 1.5;
  * 0.12–0.28 at 20bb over 11 simulated runs); at most one bust per table and hand, as the one-caller model allows.
  */
 export const BUST_K = 4.2;
-export const BUST_MIN = 0.05;
+/** From this average on (bb) hands are played with small raises, and far fewer end all-in: the chance falls with the square of the stack. */
+export const BUST_DEEP_BB = 15;
+export const BUST_MIN = 0.03;
 export const BUST_MAX = 0.45;
 /** Auto-fold: the solver folds the hand (frequency below 0.5%) and EV(fold) − EV(play) ≥ this (bb of the hero's stack). */
 export const AUTO_FOLD_BB = 1;
@@ -199,8 +203,10 @@ export function nextRand(st: { rng: number }): number {
 }
 const randOf = (st: { rng: number }) => () => nextRand(st);
 
-/** Log-normal draw around `avg` (σ 0.6, mean-preserving), clamped to [0.2, 3] × avg. */
-const drawStack = (avg: number, rand: () => number): number => avg * clamp(Math.exp(0.6 * normal(rand) - 0.18), 0.2, 3);
+/** Log-normal draw around `avg` (mean-preserving), clamped to [0.2, 3] × avg. */
+const drawStack = (avg: number, rand: () => number, sigma = 0.6): number => avg * clamp(Math.exp(sigma * normal(rand) - (sigma * sigma) / 2), 0.2, 3);
+/** Spread of the stacks in the first levels: most players still have about what they began with. */
+const EARLY_SIGMA = 0.25;
 
 /** Seats per table when `left` players are split evenly over the fewest tables of `size`. */
 export const balancedSeats = (left: number, size: number): number => (left <= 0 ? 0 : Math.ceil(left / Math.ceil(left / size)));
@@ -249,9 +255,10 @@ export function startRun(s: TournamentSettings, c: RunConfig, seed = (Math.rando
   const rand = randOf(st);
   const n = balancedSeats(left, size);
   const heroAt = Math.floor(rand() * n);
+  const sigma = c.start === 'early' ? EARLY_SIGMA : undefined;
   let tableChips = 0;
   for (let i = 0; i < n; i++) {
-    const chips = i === heroAt ? c.avgBb : n === left && i === n - 1 ? 0 : drawStack(c.avgBb, rand);
+    const chips = i === heroAt ? c.avgBb : n === left && i === n - 1 ? 0 : drawStack(c.avgBb, rand, sigma);
     st.seats[i] = { id: i === heroAt ? 0 : st.nextId++, chips };
     tableChips += chips;
   }
@@ -259,7 +266,7 @@ export function startRun(s: TournamentSettings, c: RunConfig, seed = (Math.rando
     // The whole field is at the table: rescale the drawn villains so the chips add up to left × avg.
     const villains = st.seats.filter((x): x is Seat => !!x && x.id !== 0);
     const last = villains[villains.length - 1];
-    last.chips = drawStack(c.avgBb, rand);
+    last.chips = drawStack(c.avgBb, rand, sigma);
     const want = st.total - c.avgBb;
     const have = villains.reduce((a, x) => a + x.chips, 0);
     for (const v of villains) v.chips *= want / have;
@@ -517,10 +524,24 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct):
 export const fmtStack = (x: number): string => fmtBb(Math.round(x * 10) / 10);
 const cardsText = (c: readonly number[]) => c.map((x) => RANKS[x >> 2] + SUIT_SYMBOLS[x & 3]).join(' ');
 
+const nameOf = (plan: HandPlan, p: number) => (p === plan.heroPos ? `Bạn (${plan.labels[p]})` : plan.labels[p]);
+const bustText = (plan: HandPlan, b: { pos: number; place: number }) => `${nameOf(plan, b.pos)} bị loại (hạng ${b.place})`;
+
+/** The cards at a showdown and who won what; empty without one. */
+export function showdownText(plan: HandPlan, res: HandResult): string[] {
+  if (res.inHand.length < 2) return [];
+  const L = plan.labels, who = (p: number) => nameOf(plan, p), names = (ps: number[]) => ps.map(who).join(', ');
+  const parts = [`${res.inHand.map((p) => `${L[p]} ${cardsText(plan.cards[p])}`).join(' vs ')}, board ${cardsText(plan.board)}`];
+  if (res.winner !== null) parts.push(`${who(res.winner)} thắng`);
+  else if (res.pots.length === 1) parts.push('chia pot');
+  else res.pots.forEach((x, i) => parts.push(`${i ? `side pot${res.pots.length > 2 ? ` ${i}` : ''}` : 'pot chính'} ${fmtStack(x.amount)}bb: ${names(x.winners)}${x.winners.length > 1 ? ' chia' : ''}`));
+  return parts;
+}
+
 /** What happened in the hand, in Vietnamese (the run log). */
 export function handText(plan: HandPlan, res: HandResult, busted: { pos: number; place: number }[]): string {
   const L = plan.labels;
-  const who = (p: number) => (p === plan.heroPos ? `Bạn (${L[p]})` : L[p]);
+  const who = (p: number) => nameOf(plan, p);
   const names = (ps: number[]) => ps.map(who).join(', ');
   const parts: string[] = [];
   const showdown = res.inHand.length > 1;
@@ -539,13 +560,8 @@ export function handText(plan: HandPlan, res: HandResult, busted: { pos: number;
     res.acts.forEach((a, p) => { if (a === 'callFold') parts.push(`${who(p)} fold`); });
     if (!showdown) parts.push('không ai call');
   } else if (!showdown) parts.push(`fold tới ${who(res.inHand[0])}, ${res.acts[res.inHand[0]] === 'walk' ? 'BB ăn blind' : 'ăn pot'}`);
-  if (showdown) {
-    parts.push(`${res.inHand.map((p) => `${L[p]} ${cardsText(plan.cards[p])}`).join(' vs ')}, board ${cardsText(plan.board)}`);
-    if (res.winner !== null) parts.push(`${who(res.winner)} thắng`);
-    else if (res.pots.length === 1) parts.push('chia pot');
-    else res.pots.forEach((x, i) => parts.push(`${i ? `side pot${res.pots.length > 2 ? ` ${i}` : ''}` : 'pot chính'} ${fmtStack(x.amount)}bb: ${names(x.winners)}${x.winners.length > 1 ? ' chia' : ''}`));
-  }
-  for (const b of busted) parts.push(`${who(b.pos)} bị loại (hạng ${b.place})`);
+  parts.push(...showdownText(plan, res));
+  for (const b of busted) parts.push(bustText(plan, b));
   return parts.join(' → ');
 }
 
@@ -576,13 +592,21 @@ export function fieldBustRate(avgBb: number, left: number, paidPlaces: number, t
 }
 
 /** Busts per other table and hand at an average stack of `avgBb`. */
-export const bustRate = (avgBb: number): number => clamp(BUST_K / Math.max(1e-9, avgBb), BUST_MIN, BUST_MAX);
+export const bustRate = (avgBb: number): number => clamp((BUST_K / Math.max(1e-9, avgBb)) * Math.min(1, BUST_DEEP_BB / Math.max(1e-9, avgBb)), BUST_MIN, BUST_MAX);
+
+export interface FinishExtra {
+  decision?: RunDecision;
+  auto?: boolean;
+  free?: FreeDecision | true;
+  /** A hand played with small raises (play/tableRun.ts): all its decisions, its story and whether the hero put chips in. */
+  table?: { decisions: RunDecision[]; frees: FreeDecision[]; text: string; involved: boolean };
+}
 
 /**
  * Applies a finished hand: the table's new stacks, the busts (places; the hero's finish), the field's busts, the
  * blind level, table balancing and the button. Returns the next state (the input is not changed).
  */
-export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extra?: { decision?: RunDecision; auto?: boolean; free?: FreeDecision | true }): RunState {
+export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extra?: FinishExtra): RunState {
   const st: RunState = structuredClone(prev);
   const rand = randOf(st);
   st.no = plan.no;
@@ -590,12 +614,18 @@ export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extr
   if (extra?.auto) st.auto++;
   if (extra?.free) st.free = (st.free ?? 0) + 1;
   if (typeof extra?.free === 'object') st.freeHands = [...(st.freeHands ?? []), extra.free].slice(-FREE_MAX);
+  const t = extra?.table;
+  if (t) {
+    st.decisions.push(...t.decisions);
+    st.free = (st.free ?? 0) + t.frees.length;
+    st.freeHands = [...(st.freeHands ?? []), ...t.frees].slice(-FREE_MAX);
+  }
   // Two bust in one hand: the bigger stack after the antes finishes higher (TDA rule 22).
   const busted = bustPlaces(posts({ stacks: plan.stacks, ante: plan.game.ante }).live, res.final, plan.left);
   plan.seat.forEach((i, p) => { st.seats[i]!.chips = Math.max(0, res.final[p]) * st.bb; });
   const heroBust = busted.find((b) => b.pos === plan.heroPos);
-  const heroInvolved = heroIn(plan, res);
-  st.log.push({ no: plan.no, text: handText(plan, res, busted), ...(heroInvolved ? { hero: true } : {}) });
+  const heroInvolved = t ? t.involved : heroIn(plan, res);
+  st.log.push({ no: plan.no, text: t ? [t.text, ...busted.map((b) => bustText(plan, b))].join(' → ') : handText(plan, res, busted), ...(heroInvolved ? { hero: true } : {}) });
   for (const b of busted) st.seats[plan.seat[b.pos]] = null;
   if (heroBust) {
     st.finish = { place: heroBust.place, prize: prizeOf(st, heroBust.place), won: false };

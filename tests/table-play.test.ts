@@ -74,7 +74,7 @@ describe('decisions of the solution', () => {
       let s = run(start(stacks), 'fold', 'fold');
       const line: LineAct[] = [];
       while (s.turn !== null) {
-        const seat = s.turn, key = lineKey(line, seat), node = key && atKey(res, key);
+        const seat = s.turn, key = lineKey(line, seat), node = key ? atKey(res, key) : null;
         if (new Set([...line.map((x) => x.seat), seat]).size > 3) break;
         expect(node, `${JSON.stringify(line)} ${seat} ${key}`).toBeTruthy();
         names.add(key!.split(':')[0]);
