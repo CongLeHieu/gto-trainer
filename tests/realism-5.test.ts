@@ -7,9 +7,10 @@ import type { PreflopGame } from '../src/lib/preflop';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { preflopService } from '../src/lib/preflopService';
 import { callNode, type PreflopNode, preflopReport } from '../src/lib/preflopStudy';
-import { restealClasses, restealConfig, restealSide } from '../src/lib/resteal';
+import { drawResteal, restealClasses, restealConfig, restealSide } from '../src/lib/resteal';
 import { rng } from '../src/lib/cards';
-import { bustRate, fieldBustRate } from '../src/lib/tourneyRun';
+import { bustRate, dealPlan, defaultRunConfig, fieldBustRate, finishHand, paid, playersLeft, type RunState, startRun } from '../src/lib/tourneyRun';
+import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
 import { idx, shippedTieMatrix } from './helpers';
 
 const dir = new URL(`../public/preflop/${PREFLOP_GRID_ID}/`, import.meta.url);
@@ -31,9 +32,36 @@ describe('standard plays of strong players', () => {
     expect(scorePreflop(r, idx('AJs'), fold)).toMatchObject({ grade: 'inaccuracy', soft: true });
     expect(scorePreflop(r, idx('TT'), fold).grade).toBe('blunder');
   });
+  it('a squeeze over a late open is called wider, and for 20bb too (R-2)', async () => {
+    const late = await at(25, callNode('vsSqueezeJam', 5, 6, 7)), short = await at(20, callNode('callVsSqueezeJam', 3, 5, 6));
+    for (const r of [late, short]) {
+      for (const l of ['AQs', '99']) expect(scorePreflop(r, idx(l), r.actions.indexOf('fold')).grade).toBe('blunder');
+      expect(scorePreflop(r, idx('AJs'), r.actions.indexOf('fold'))).toMatchObject({ grade: 'inaccuracy', soft: true });
+    }
+    const btn20 = await at(20, callNode('vsSqueezeJam', 5, 6, 7));
+    expect(scorePreflop(btn20, idx('AJs'), btn20.actions.indexOf('fold')).grade).toBe('blunder');
+  });
+  it('a squeeze with AJs, AQs, JJ never turns from right to a mistake within a hundredth of a bb (R-4)', async () => {
+    const bad: string[] = [];
+    for (const s of [25, 30, 40, 60]) for (const [k, c] of [[0, 1], [0, 4], [1, 2], [1, 4]]) {
+      const r = await at(s, callNode('vsCall', k, c, 7)), i = r.actions.indexOf('raise'), f = r.actions.indexOf('fold');
+      for (const l of ['AQs', 'AJs', 'JJ']) if (i >= 0 && r.evVsFold[i][idx(l)] > r.evVsFold[f][idx(l)] && !['best', 'correct', 'inaccuracy'].includes(scorePreflop(r, idx(l), i).grade)) bad.push(`${s} ${k}-${c} ${l}`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('first in from the SB for 30bb a weak ace is no all-in lesson (R-3)', async () => {
+    const r = await at(30, { kind: 'rfi', hero: 6, opener: 6 });
+    for (const l of ['A8o', 'A5o', 'A2s']) expect(r.actions[r.best[idx(l)]], l).not.toBe('allin');
+  });
   it('names the play the solution makes best at 30bb: 77 in the SB goes all-in 97 % (P-8)', async () => {
     const r = await at(30, { kind: 'vsRaise', hero: 6, opener: 3 }), h = idx('77');
     expect(r.freq[r.best[h]][h]).toBeGreaterThan(0.5);
+  });
+  it('names the re-shove best at 20bb with a hand the solution always shoves: JTs, KQs, A5s', async () => {
+    for (const [hero, opener, l] of [[4, 1, 'JTs'], [6, 1, 'KQs'], [7, 1, 'A5s']] as const) {
+      const r = await at(20, { kind: 'vsRaise', hero, opener });
+      expect(r.actions[r.best[idx(l)]], l).toBe('allin');
+    }
   });
   it('a hand the solution folds is no 3-bet because nobody 3-bets there (P-10)', async () => {
     const r = await at(20, { kind: 'vsRaise', hero: 6, opener: 4 });
@@ -67,7 +95,28 @@ it('the last places before the money take several hands (P-5)', () => {
   expect(fieldBustRate(20, 151, 150, 1)).toBeLessThanOrEqual(bustRate(20));
 });
 
+it('a bust at the hero\'s table that ends the bubble does not set off the other tables (R-1)', () => {
+  const base = withEventType(withFieldSize(sitePreset('gg'), 1000), 'freezeout'), config = { ...defaultRunConfig(base), start: 'bubble' as const, avgBb: 10 };
+  let most = 0;
+  for (let seed = 0; seed < 60; seed++) {
+    const st: RunState = startRun(base, config, seed);
+    expect(playersLeft(st) - paid(st)).toBe(3);
+    st.fieldCount -= 2; // one place off the money
+    const plan = dealPlan(st), out = (plan.heroPos + 1) % plan.stacks.length, to = (plan.heroPos + 2) % plan.stacks.length;
+    const final = plan.stacks.map((x, i) => (i === out ? 0 : i === to ? x + plan.stacks[out] : x));
+    const next = finishHand(st, plan, { final, acts: plan.stacks.map(() => 'fold'), inHand: [], board: [] } as never);
+    most = Math.max(most, playersLeft(st) - playersLeft(next));
+  }
+  expect(most).toBeLessThanOrEqual(4);
+});
+
 describe('resteal exercise (R-4)', () => {
+  it('deals mostly opens from the CO, BTN and SB (R-6)', () => {
+    const units = pfdUnits(8, restealConfig('chipEV'), game), rand = rng(3);
+    const late = Array.from({ length: 2000 }, () => drawResteal(units, new Set(), 8, rand)!).filter((u) => u.node.opener >= 4).length;
+    expect(late / 2000).toBeGreaterThan(0.5);
+    expect(drawResteal(units, new Set(units.map((u) => u.key)), 8, rand)).toBeNull();
+  });
   it('deals all-ins and near misses, with every option of the solution', async () => {
     const units = pfdUnits(8, restealConfig('chipEV'), game);
     let spots = 0;

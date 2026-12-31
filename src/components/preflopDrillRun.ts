@@ -23,7 +23,7 @@ import { clearDealable, dealPfd, drawRoll, pfdLevelConfig, PFD_LEVELS, PFD_PROMO
 import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
 import { priceText } from '../lib/pots';
-import { restealClasses, restealConfig, restealSide } from '../lib/resteal';
+import { drawResteal, restealClasses, restealConfig, restealSide } from '../lib/resteal';
 import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
 import type { TournamentSettings } from '../lib/tournament';
@@ -324,7 +324,7 @@ async function prepare(a: Active, t: number, rand: () => number = Math.random): 
   const { all, clear, resteal } = deadSets(settings, config.model);
   for (let miss = 0; ; miss++) {
     const dead = level === 1 ? new Set([...all, ...clear]) : config.resteal ? new Set([...all, ...resteal]) : all;
-    const u = drawUnit(units, dead, rand, config.natural);
+    const u = config.resteal ? drawResteal(units, dead, n, rand) : drawUnit(units, dead, rand, config.natural);
     if (!u) throw new PfdConfigError(PFD_NO_SPOT);
     const { res, at } = await subgame(t, settings, u.stackBb, u.node.opener, config.model);
     for (const c of subgameCandidates(units, dead, u, miss >= OTHER_KINDS_AFTER, rand)) {

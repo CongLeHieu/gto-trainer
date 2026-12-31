@@ -199,7 +199,7 @@ describe('small 3-bets the model never makes', () => {
     for (const kind of ['vsRaise', 'vsCall'] as const) {
       const r = report({ node: { kind, hero: 8, opener: 0, ...(kind === 'vsCall' ? { caller: 3 } : {}) }, evVsFold: [0, 13, 10.9, 9].map((v) => new Array<number>(169).fill(v)) });
       for (const l of PREMIUMS) expect(pfLosses(r, idx(l)).loss[2], l).toBe(0);
-      expect(pfLosses(r, idx('TT')).loss[2]).toBeCloseTo(2.1, 9);
+      expect(pfLosses(r, idx('TT')).loss[2]).toBeCloseTo(kind === 'vsCall' ? 0.29 : 2.1, 9); // a squeeze: realism 5, R-4
     }
   });
   it('facing a 3-bet: 4-bet, call and (up to 40bb) all-in are equal for AA, KK, AK when they beat folding; folding a marginal hand is no big mistake (P-2, P-6)', () => {

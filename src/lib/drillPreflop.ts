@@ -289,15 +289,23 @@ const CLOSE_CALL_BB = 0.65, SB_JAM_BB = 0.6;
 
 /**
  * Hands strong players 3-bet small for value over any open, as well as calling with them. Whether the model likes the raise or the
- * call swings by up to 0.8bb between neighbouring seats and stacks (KQs in the HJ against the LJ), so up to that it costs nothing;
- * the hands of THREE_BET_MIX, which are 3-bet less often, cost an Inaccuracy at most (realism 5, P-1).
+ * call swings by up to 0.8bb between neighbouring seats and stacks (KQs in the HJ against the LJ), so up to that it costs nothing,
+ * and as a squeeze over a call an Inaccuracy at most further behind, as long as it beats folding (AJs: 0.79bb in one seat, 0.81 in the next).
+ * The hands of THREE_BET_MIX, which are 3-bet less often, cost an Inaccuracy at most up to there (realism 5, P-1, R-4).
  */
 const THREE_BET = new Set('JJ TT AQs AJs KQs'.split(' ')), THREE_BET_MIX = new Set('AQo ATs KJs'.split(' '));
 const THREE_BET_BB = 0.8;
 /** Hands that call an all-in over an open and a call against any range people do it with. */
 const SQUEEZE_CALLS = new Set('AA KK QQ JJ TT AKs AKo'.split(' '));
-/** From this stack the model re-shoves over an open and a call (T9s, 44 for 30bb) wider than people do: folding a hand like AJs is right against a normal range (realism 5, P-2). */
+/** Hands that also call one over a late open, which people squeeze wide, or for 20bb. */
+const SQUEEZE_CALLS_WIDE = new Set([...SQUEEZE_CALLS, 'AQs', '99']);
+/** From this stack the model re-shoves over an open and a call (T9s, 44 for 30bb) wider than people do: folding a hand like AJs is right against a normal range (realism 5, P-2, R-2). */
 const WIDE_SQUEEZE_JAM_BB = 25;
+/** The hands a fold to an all-in over the open and a call is a real mistake with; null: with every hand (short stacks, 20bb over a late open). */
+function squeezeCalls(stackBb: number, late: boolean): ReadonlySet<string> | null {
+  if (stackBb >= WIDE_SQUEEZE_JAM_BB) return late ? SQUEEZE_CALLS_WIDE : SQUEEZE_CALLS;
+  return stackBb >= DEEP_JAM_BB && !late ? SQUEEZE_CALLS_WIDE : null;
+}
 
 /** A flat with AK or QQ is the equal of raising again only this close (bb); further behind it is a slow play that costs something. */
 const PREMIUM_FLAT_BB = 1;
@@ -331,8 +339,10 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   const gap = (a: PfAction) => { const i = r.actions!.indexOf(a); return i < 0 ? Infinity : r.evVsFold[r.best![h]][h] - r.evVsFold[i][h]; };
   const within = (bb: number) => r.actions!.filter((_, i) => i !== r.best![h] && r.evVsFold[r.best![h]][h] - r.evVsFold[i][h] < bb);
   if (kind === 'vs3betJam') return { ok: r.stackBb >= 25 && best === 'call' ? within(JAM_CALL_BLUR_BB) : [], soft: [], deal: true };
-  if ((kind === 'vsSqueezeJam' || kind === 'callVsSqueezeJam' || kind === 'coldJam') && r.stackBb >= WIDE_SQUEEZE_JAM_BB && best === 'call' && !SQUEEZE_CALLS.has(label)) {
-    return { ok: [], soft: ['fold'], deal: true };
+  const n = r.labels?.length ?? 0;
+  if ((kind === 'vsSqueezeJam' || kind === 'callVsSqueezeJam' || kind === 'coldJam') && best === 'call') {
+    const calls = squeezeCalls(r.stackBb, r.node.opener >= n - 4); // CO, BTN
+    if (calls && !calls.has(label)) return { ok: [], soft: ['fold'], deal: true };
   }
   if (isCallVsJam(kind)) return NO_DOUBT;
   // Before the pot is raised twice, deep: real tables 3-bet small where the model never does (KK in the BB against UTG) or jams (AA there at 40bb).
@@ -343,7 +353,7 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   if (best === 'allin' && r.stackBb >= VERY_DEEP_JAM_BB && ((over3bet && !JAM_HANDS.has(label)) || (early && SPECULATIVE[h]))) {
     return { ok: within(JAM_CALL_BLUR_BB), soft: [], deal: false };
   }
-  const n = r.labels?.length ?? 0, deep = r.stackBb >= 40, bbVsSb = kind === 'vsRaise' && n > 2 && hero === n - 1 && r.node.opener === n - 2;
+  const deep = r.stackBb >= 40, bbVsSb = kind === 'vsRaise' && n > 2 && hero === n - 1 && r.node.opener === n - 2;
   if (r.stackBb >= 25 && kind === 'vsRaise' && n > 2 && RAGS[h] && (hero !== n - 1 || bbVsSb)) return { ok: within(PFD_BLUR_BB), soft: ['fold'], deal: false };
   const ok = new Set(within(PFD_BLUR_BB)), soft: PfAction[] = [];
   const allow = (on: boolean, ...as: PfAction[]) => { if (on) for (const a of as) if (a !== best && r.actions!.includes(a)) ok.add(a); };
@@ -351,12 +361,13 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   const pays = (...as: PfAction[]) => as.filter((a) => gap(a) < gap('fold') && !(a === 'call' && r.stackBb! <= 30 && label !== 'AA' && label !== 'KK' && gap(a) >= PREMIUM_FLAT_BB));
   // Not for a hand the solution folds: K5o in the SB is no 3-bet because nobody 3-bets there.
   allow(unplayed && best !== 'fold' && gap('raise') < UNPLAYED_RAISE_BB, 'raise');
-  if (first3bet && r.stackBb >= 25 && gap('raise') < THREE_BET_BB && gap('raise') < gap('fold')) {
-    allow(THREE_BET.has(label), 'raise');
-    if (THREE_BET_MIX.has(label)) soft.push('raise');
+  if (first3bet && r.stackBb >= 25 && gap('raise') < gap('fold')) {
+    const close = gap('raise') < THREE_BET_BB;
+    allow(close && THREE_BET.has(label), 'raise');
+    if ((kind === 'vsCall' && THREE_BET.has(label)) || (close && THREE_BET_MIX.has(label))) soft.push('raise');
   }
-  // The model's callers slow-play aces, so the caller still to act looks stronger than he is (99 UTG against a squeeze, P-4).
-  if (kind === 'vsSqueeze' && gap('call') < CLOSE_CALL_BB) soft.push('call');
+  // The model's early callers slow-play aces, so the caller still to act (up to the HJ) looks stronger than he is (99 UTG against a squeeze, P-4).
+  if (kind === 'vsSqueeze' && deep && r.node.caller! <= n - 5 && gap('call') < CLOSE_CALL_BB) soft.push('call');
   allow(kind === 'vsLimp' && !premium && gap('call') < FREE_CHECK_BB, 'call');
   allow(first3bet && best === 'allin' && r.stackBb >= 20 && gap('call') < CALL_OR_JAM_BB && gap('call') < gap('fold'), 'call');
   if (premium) {

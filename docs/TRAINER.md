@@ -84,9 +84,11 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 ### 6.2 Resteal exercise and grades of standard plays (realism round 5, 2026-12-31)
 - "Luyện resteal 15–25bb" (`src/lib/resteal.ts`): one open in front, hero at 15, 20 or 25bb in any seat that re-shoves at least 3 % of its hands. Every
   option of the solution is offered (fold, call, small 3-bet, all-in). 85 % of the hands lie on the all-in line, half of them all-ins, half within 0.3bb of one. Runs as Tự chọn: no level changes.
+- The open comes mostly from the CO, BTN and SB (about 60 % of the hands), as at a table; a hand the solution shoves is never taught as a small 3-bet or a call.
 - Grades: JJ, TT, AQs, AJs, KQs raised small over an open cost nothing from 25bb when the raise beats a fold and trails by under 0.8bb (AQo, ATs, KJs: an
-  Inaccuracy at most), because the model's preference jumps between neighbouring seats. Folding anything but TT+, AK to a re-shove over an open and a call (or a cold shove) from 25bb is an
-  Inaccuracy at most: the model re-shoves wider than people do. A call of a squeeze with the cold caller still to act within 0.65bb of folding: the same.
+  Inaccuracy at most), because the model's preference jumps between neighbouring seats; as a squeeze over a call they stay an Inaccuracy at most beyond that. Folding to a re-shove over an open
+  and a call (or a cold shove) from 25bb is an Inaccuracy at most except with TT+, AK, and AQs, 99 when the CO or BTN opened: the model re-shoves wider than people do. At 20bb the same rule holds
+  for an earlier open only, AQs and 99 excepted too. From 40bb, a call of a squeeze with a cold caller up to the HJ still to act within 0.65bb of folding: an Inaccuracy at most.
 - Not covered: stacks under 15bb facing a small open (the grid starts at 15bb).
 
 ## 7. Tournament run mode (T-7, built 2026-12-24)

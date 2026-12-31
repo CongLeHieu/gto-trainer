@@ -1,6 +1,6 @@
 // Realism 5: the resteal exercise and the import's way into Study, on a phone and a desktop. node qa/scripts/r5-screen.cjs [url]
 const { chromium, devices } = require('playwright');
-const url = process.argv[2] || 'http://localhost:4191';
+const url = process.argv[2] || 'http://localhost:4177';
 const card = (n, s) => `Seat ${n}: ${s} (8000 in chips)`;
 const hand = ['PokerStars Hand #250000001: Tournament #3500000001, $10+$1 USD Hold\'em No Limit - Level X (100/200) - 2026/12/30 20:00:00 ET',
   "Table '3500000001 1' 8-max Seat #5 is the button", ...['P1', 'P2', 'P3', 'Hero', 'P5', 'P6', 'P7', 'P8'].map((p, i) => card(i + 1, p)),
