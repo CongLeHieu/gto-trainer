@@ -27,6 +27,7 @@ export function SolverTab() {
   const { view } = viewStore.use();
   return (
     <div>
+      <h2 className="view-title">Bảng push/fold</h2>
       <div className="row" role="group" aria-label="Chế độ solver">
         {VIEWS.map(([v, label]) => (
           <button key={v} className={view === v ? 'active' : ''} aria-pressed={view === v} onClick={() => viewStore.set({ view: v })}>{label}</button>

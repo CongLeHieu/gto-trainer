@@ -59,7 +59,7 @@ run({
     const H = '#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid';
     const p = await open(); await p.goto(BASE + H); await ready(p); await p.waitForTimeout(500);
     const seen = async () => ({ at: await at(p), url: p.url(), st: await p.evaluate(() => history.state), msg: /đã hết hạn hoặc đã được dùng/.test(await p.locator('header').innerText()), header: await p.locator('.hdr-tools').innerText() });
-    const s = await seen(); const local = /Local mode/.test(s.header); // a build without Supabase keeps the hash and has no sign-in
+    const s = await seen(); const local = /Local mode|Lưu trên máy này/.test(s.header); // a build without Supabase keeps the hash and has no sign-in
     rec(`fresh: the app starts, place set${local ? ' (Local mode: no message to show)' : ', message shown, hash gone'}`, s.st?.place === 'plan' && (local || (s.msg && !s.url.includes('#'))), s);
     await nav(p, 'Soi hand'); await p.goBack(); await p.waitForTimeout(100); rec('Back stays in the app', await at(p) === 'Hôm nay', await at(p));
     await p.reload(); await ready(p); rec('a reload does not repeat it', !(await seen()).msg);

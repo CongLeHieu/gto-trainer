@@ -81,6 +81,7 @@ export function EquityTab() {
   return (
     <div className="two-col">
     <div className="panel">
+      <h2>Tính equity</h2>
       <p className="muted small">Mỗi người chơi: bài cụ thể (<code>AsKs</code>) hoặc range (<code>TT+, AQs+, AKo</code>; <code>20%</code> = 20% tay có equity cao nhất với bài bất kỳ, không phải range open 20%; <code>random</code> = hai lá bất kỳ), gõ vào ô hoặc bấm “Lưới” để chọn.</p>
       {inputs.map((v, i) => {
         const eq = eqOf(i);

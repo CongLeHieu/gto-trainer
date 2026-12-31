@@ -192,7 +192,9 @@ select { max-width: 100%; background: var(--bg); color: var(--text); border: 1px
 /* Every control is a 40px target on touch screens (B-73); text buttons inside a sentence (.link, .term) and grid cells keep their size */
 @media (pointer: coarse) {
   :where(button:not(.link, .term, .cell), select, input:not([type=checkbox], [type=radio], [type=range], [type=file])) { min-height: var(--tap); }
-  header button.link, .st-table button.link { min-height: var(--tap); }
+  header button.link, .st-table button.link, .intro button.link, .tp-start button.link, .row > button.link { min-height: var(--tap); }
+  header .hdr-help { min-width: var(--tap); min-height: var(--tap); }
+  summary { padding-block: 9px; }
   label:has(> input[type=radio], > input[type=checkbox]) { display: inline-block; padding-block: 9px; }
   .row:has(> label > input[type=radio]) { row-gap: 0; }
   .icm-table .hero-radio { width: 32px; height: 32px; }
@@ -317,6 +319,21 @@ button.term { display: inline-block; background: none; border: none; border-radi
 .intro { border: 1px solid var(--border); border-left: 3px solid var(--lacquer); border-radius: var(--r-control); padding: 6px 10px; margin: 0 0 12px; }
 details.panel > summary { cursor: pointer; font-weight: 600; }
 .intro p { margin: 0; } .intro .row { margin: 4px 0 0; }
+.view-title { margin: 0 0 12px; }
+/* A running drill on a phone: its settings are one line, the cards come first (Setup.tsx) */
+.dr-setup-line { display: none; }
+@media (max-width: 860px) { .dr-setup-line { display: flex; } .dr-setup.folded { display: none; } }
+/* Settings on a phone: names on the left, controls on one line down the right */
+@media (max-width: 560px) {
+  .row > label:has(> select, > .num-input) { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .row > label:has(> select, > .num-input) > :is(select, .num-input) { flex: 0 1 58%; min-width: 0; }
+}
+/* A table wider than the screen fades at the right edge until it is scrolled to its end */
+@property --more { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes more { from { --more: 48px; } to { --more: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .scroll-x { mask-image: linear-gradient(to left, transparent, #000 var(--more)); animation: more linear both; animation-timeline: scroll(self inline); }
+}
 @media (min-width: 900px) { .intro { display: flex; align-items: center; gap: 16px; } .intro p { flex: 1; } .intro .row { flex: none; margin: 0; } }
 .hdr-help { flex: none; min-width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-weight: 700; }
 /* Hands tab (phase 7): hand-history upload and EV-loss table. */
