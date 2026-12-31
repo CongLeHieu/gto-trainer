@@ -236,7 +236,7 @@ function Review({ cards, learnt, day }: { cards: ReviewCard[]; learnt: number; d
   );
 }
 
-const cells = (s: DrillStats | null) => (s ? <><td className="numc">{s.n}</td><td className="numc">{accText(s)}</td><td className="numc">{s.bbPer100.toFixed(0)}</td></> : <><td className="numc">—</td><td className="numc">—</td><td className="numc">—</td></>);
+const cells = (s: DrillStats | null) => (s ? <><td className="numc">{s.n}</td><td className="numc">{accText(s)}</td><td className="numc">{s.bbPer100.toFixed(0)}bb</td></> : <><td className="numc">—</td><td className="numc">—</td><td className="numc">—</td></>);
 
 function Weeks({ weeks }: { weeks: ReturnType<typeof weekly> }) {
   if (!weeks.length) return null;
@@ -248,7 +248,7 @@ function Weeks({ weeks }: { weeks: ReturnType<typeof weekly> }) {
         <table className="icm-table small tp-weeks">
           <thead>
             <tr><th rowSpan={2}>Tuần từ</th>{srcs.map((s) => <th key={s} colSpan={3} className="numc">{SRC_LABELS[s]}</th>)}</tr>
-            <tr>{srcs.map((s) => <Fragment key={s}><th className="numc">Tay</th><th className="numc">Accuracy /100</th><th className="numc"><Term id="ev-loss">{EV_RATE}</Term> (bb)</th></Fragment>)}</tr>
+            <tr>{srcs.map((s) => <Fragment key={s}><th className="numc">Số QĐ</th><th className="numc">Accuracy /100</th><th className="numc"><Term id="ev-loss">EV mất <span style={{ whiteSpace: 'nowrap' }}>/100 QĐ</span></Term></th></Fragment>)}</tr>
           </thead>
           <tbody>{weeks.map((w) => <tr key={w.start}><td>{dayText(w.start)}</td>{cells(w.pushfold)}{cells(w.preflop)}</tr>)}</tbody>
         </table>

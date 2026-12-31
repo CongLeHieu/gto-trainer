@@ -24,7 +24,7 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
-  ACTION_KEYS, actionLabels, BLUR_NOTE, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, pfdTopNote, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
+  ACTION_KEYS, actionLabels, BLUR_NOTE, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, pfdEven, pfdTopNote, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
 import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
@@ -250,7 +250,7 @@ function History({ rows, loading, err, signedIn, onReport }: { rows: PfdDecision
       {!rows.length ? (loading ? <p className="muted small" role="status">Đang tải lịch sử…</p> : !err && <p className="muted small">Chưa có quyết định nào.</p>) : (
         <div className="scroll-x">
           <table className="icm-table small">
-            <thead><tr><th>Phiên / nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy /100</th><th className="numc">EV mất (bb)</th><th /></tr></thead>
+            <thead><tr><th>Phiên / nhóm</th><th className="numc">Số QĐ</th><th className="numc">Accuracy /100</th><th className="numc">EV mất (bb)</th><th /></tr></thead>
             <tbody>
               <tr><th colSpan={5}>Phiên gần đây</th></tr>
               {h.sessions.map((x) => (
@@ -322,6 +322,7 @@ const bandText = (b: { lo: number; hi: number } | undefined): string => (b ? `${
 function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | null; busy: boolean; settings: TournamentSettings }) {
   const { r, deal } = s;
   const ans = answered?.score ?? null;
+  const even = !!ans && pfdEven(ans);
   // The clock starts once the hero cards are committed; leaving the view pauses it.
   useEffect(() => {
     clock.show(s, () => store.get().cur === s && !store.get().answer, () => answer('timeout'));
@@ -387,7 +388,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             className={`pfd-act pfd-${a}` + (ans && i === ans.chosen ? ` dr-chosen dr-g-${ans.grade}` : '')}
           >
             {labels[i]} <span className="kbd">({ACTION_KEYS[a]})</span>
-            {ans && i === ans.best && <span className="dr-best"> ✓ tốt nhất</span>}
+            {ans && (i === ans.best || (even && i === ans.chosen)) && <span className="dr-best"> ✓ tốt nhất</span>}
           </button>
         ))}
         {ans && <button className="primary" ref={nextRef} disabled={busy} onClick={showNext}>Tiếp <span className="kbd">(Space)</span></button>}
@@ -396,10 +397,10 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
         <div className={`dr-feedback dr-g-${ans.grade}`}>
           <p role="status" ref={verdict}>
             <GradeBadge grade={ans.grade} />
-            {answered!.timeout ? (ans.chosen === ans.best ? <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}. {labels[ans.chosen]} đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
-              : <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}{pfdTopNote(ans, labels, r.actions)}.</>)
-              : ans.chosen === ans.best ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}{pfdTopNote(ans, labels, r.actions)}.</>
-              : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' (tương đương)' : ''}{pfdTopNote(ans, labels, r.actions)}.</>}
+            {answered!.timeout ? (ans.chosen === ans.best || even ? <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}. {labels[ans.chosen]} đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
+              : <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' tương đương (ICM)' : ''}{pfdTopNote(ans, labels, r.actions)}.</>)
+              : ans.chosen === ans.best || even ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}{pfdTopNote(ans, labels, r.actions)}.</>
+              : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' tương đương (ICM)' : ''}{pfdTopNote(ans, labels, r.actions)}.</>}
           </p>
           {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
           {ans.callLow && <p className="small">{CALL_LOW_NOTE}</p>}
@@ -408,7 +409,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>
               {pctRow(ans.freq).map((f, i) => (
-                <tr key={labels[i]} className={i === ans.best ? 'dr-best' : undefined}><td>{labels[i]}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td>{answered!.rng?.mixed && <td className="numc">{bandText(bands.find((b) => b.action === i))}</td>}</tr>
+                <tr key={labels[i]} className={i === ans.best || (even && i === ans.chosen) ? 'dr-best' : undefined}><td>{labels[i]}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td>{answered!.rng?.mixed && <td className="numc">{bandText(bands.find((b) => b.action === i))}</td>}</tr>
               ))}
             </tbody>
           </table>

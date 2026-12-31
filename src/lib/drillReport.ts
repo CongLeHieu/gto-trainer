@@ -23,7 +23,7 @@ import { HAND_BY_LABEL } from './hands';
 import { isInt, isNum, isObject } from './num';
 import { gameFromSettings, gameKey, MAX_STACK_BB, PfMode, positionLabels } from './pushfoldMulti';
 import { effectiveStack, poolInBuyIns, StudyNode } from './study';
-import { MAX_FIELD_SIZE, Stage, STAGES, TABLE_SIZES, TableSize, TournamentSettings, withFieldSize } from './tournament';
+import { MAX_FIELD_SIZE, Stage, STAGE_LABELS, STAGES, TABLE_SIZES, TableSize, TournamentSettings, withFieldSize } from './tournament';
 
 export const UNKNOWN = 'Không rõ';
 
@@ -123,22 +123,32 @@ export function positionOf(r: DrillRecord): string {
   return x ? positionLabels(x.n)[x.node.hero] : UNKNOWN;
 }
 
-/** Stage groups of the report: the drill stages, the final-table bubble before the final table (U-3). */
+/**
+ * Stage groups of the report: the drill stages, "Gần bubble" before the bubble ("Bàn của tôi" records, R-3) and the
+ * final-table bubble before the final table (U-3).
+ */
 const STAGE_GROUPS = DRILL_STAGES.flatMap((key) => [
+  ...(key === 'bubble' ? [{ key: 'nearBubble', label: STAGE_LABELS.nearBubble }] : []),
   ...(key === 'finalTable' ? [{ key: 'ftBubble', label: FT_BUBBLE_LABEL }] : []), { key: key as string, label: DRILL_STAGE_LABELS[key] },
 ]);
+const GROUP_LABELS = new Map(STAGE_GROUPS.map((g) => [g.key, g.label]));
 
 /**
  * Report stage key of a record: 'ftBubble' when the spot header showed "Bubble bàn cuối" (stageLabelOf on the recorded
- * players left and seats; "Bàn của tôi" records are labelled by their own stage), else the drill stage.
+ * players left and seats; a "Bàn của tôi" record by its own stage, as its header: ftBubble, nearBubble — R-3), else
+ * the drill stage.
  */
 export function stageKeyOf(r: DrillRecord): string {
   const { s } = parse(r);
-  return !s.table && isInt(s.playersLeft) && isInt(s.n) && stageLabelOf(r.stage, s.playersLeft, s.n) === FT_BUBBLE_LABEL ? 'ftBubble' : r.stage;
+  if (isObject(s.table)) {
+    const t = s.table.stage;
+    return t === 'ftBubble' || t === 'nearBubble' ? t : r.stage;
+  }
+  return isInt(s.playersLeft) && isInt(s.n) && stageLabelOf(r.stage, s.playersLeft, s.n) === FT_BUBBLE_LABEL ? 'ftBubble' : r.stage;
 }
 
 /** Report label of a record's stage (the spot header's, stageKeyOf). */
-export const recordStageLabel = (r: DrillRecord): string => (stageKeyOf(r) === 'ftBubble' ? FT_BUBBLE_LABEL : DRILL_STAGE_LABELS[r.stage]);
+export const recordStageLabel = (r: DrillRecord): string => GROUP_LABELS.get(stageKeyOf(r)) ?? DRILL_STAGE_LABELS[r.stage];
 
 /** Effective stack of the decision (bb) or NaN. */
 export function effectiveOf(r: DrillRecord): number {
@@ -246,7 +256,10 @@ function readInput(r: DrillRecord, { s, x }: Parsed): ReplayInput | null {
   const table = s.table === undefined ? undefined : readTable(s.table, n);
   if (table === null) return null;
   if (!isInt(s.fieldSize) || s.fieldSize > MAX_FIELD_SIZE || !isInt(s.playersLeft) || s.playersLeft < n || s.playersLeft > s.fieldSize) return null;
-  const tableSize = TABLE_SIZES_ASC.find((t) => t >= n) as TableSize | undefined;
+  // The event's table size (R-2: an FT-bubble hand at 5 seats is from an 8-max event, not a 6-max one); older records
+  // without it: the smallest size that seats the hand (replaySpot then prefers the current settings' size).
+  const ts = s.ts as TableSize;
+  const tableSize = TABLE_SIZES.includes(ts) && ts >= n ? ts : TABLE_SIZES_ASC.find((t) => t >= n) as TableSize | undefined;
   if (!tableSize) return null;
   const config: DrillConfig = {
     stage: r.stage, tableSize, minBb: MIN_BB, maxBb: MAX_BB, stacks: 'random', nodes: [node.action], pko: bounties !== undefined, model: mode, hardShare: 0,
@@ -322,7 +335,9 @@ export function replayCounts(base: TournamentSettings, records: readonly DrillRe
 export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem | null {
   const input = inputOf(r);
   if (!input) return null;
-  const { n, stacks, node, bounties, mode, config, table } = input;
+  const { n, stacks, node, bounties, mode, table } = input;
+  // A record without the event's table size (older than R-2): the current settings' size when it seats the hand.
+  const config = parse(r).s.ts === undefined && base.tableSize >= n ? { ...input.config, tableSize: base.tableSize } : input.config;
   const pko = config.pko;
   // The settings take stacks by seat and the game lists them in action order: a table record by its seats, a random
   // one by the drill's seat order (toSeatOrder's default: button = seat 1, as drillSettings).

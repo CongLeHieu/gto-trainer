@@ -679,7 +679,7 @@ function HistoryPanel({ rows, signedIn, err, loading, uid }: {
       ) : (
         <div className="scroll-x">
           <table className="icm-table small">
-            <thead><tr><th>Phiên / nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy /100</th><th className="numc">EV mất (bb)</th><th /></tr></thead>
+            <thead><tr><th>Phiên / nhóm</th><th className="numc">Số QĐ</th><th className="numc">Accuracy /100</th><th className="numc">EV mất (bb)</th><th /></tr></thead>
             <tbody>
               <tr><th colSpan={5}>Phiên gần đây</th></tr>
               {h.sessions.map((x) => (

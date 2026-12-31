@@ -5,12 +5,14 @@ import { GradeBadge } from './GradeBadge';
 import { fmtSecs } from './display';
 import { Term } from './Term';
 import { DrillStats, GRADES, GOOD_LABEL } from '../lib/drill';
-import { fmtBuyIns, pctShare } from '../lib/format';
+import { fmtBuyIns, fmtFloor, pctShare } from '../lib/format';
 
 /** Name of the EV-loss rate (D-4): EV lost per 100 decisions (quyết định). */
 export const EV_RATE = 'EV mất /100 QĐ';
-/** Accuracy as shown everywhere (D-4): an integer out of 100. */
-export const accText = (s: Pick<DrillStats, 'accuracy'>) => s.accuracy.toFixed(0);
+/** Accuracy as shown everywhere (D-4): an integer out of 100, rounded down (fmtFloor: never shows a threshold not reached). */
+export const accText = (s: Pick<DrillStats, 'accuracy'>) => fmtFloor(s.accuracy);
+/** Decisions from which the EV-loss rate per 100 is shown: below, one hand would read as "109bb /100 QĐ" (ux D-4). */
+export const RATE_MIN_N = 10;
 
 export function StatsLine({ s, buyIns, minN = 1 }: { s: DrillStats; buyIns?: number; /** Decisions from which the accuracy is shown. */ minN?: number }) {
   const modes = modesText(s);
@@ -18,15 +20,15 @@ export function StatsLine({ s, buyIns, minN = 1 }: { s: DrillStats; buyIns?: num
     <>
       <p className="small">
         {/* No decision yet: dashes, not a perfect score (UX-1 B-52). */}
-        Quyết định: <b>{s.n}</b> · <Term id="accuracy">Accuracy</Term>: <b>{s.n >= minN ? s.accuracy.toFixed(0) : '—'}</b>{s.n >= minN && '/100'} · <Term id="ev-loss">EV mất</Term>: <b>{s.n ? `${s.lossBb.toFixed(2)}bb` : '—'}</b>
-        {/* D-4: one name for the loss rate (the old bb-per-100 label read as a win rate). */}
-        {s.n > 0 && <> · <Term id="ev-loss">{EV_RATE}</Term>: <b>{s.bbPer100.toFixed(1)}bb</b></>}
+        Quyết định: <b>{s.n}</b> · <Term id="accuracy">Accuracy</Term>: <b>{s.n >= minN ? accText(s) : '—'}</b>{s.n >= minN && '/100'} · <Term id="ev-loss">EV mất</Term>: <b>{s.n ? `${s.lossBb.toFixed(2)}bb` : '—'}</b>
+        {/* D-4: one name for the loss rate (the old bb-per-100 label read as a win rate), in the same item from RATE_MIN_N on. */}
+        {s.n >= RATE_MIN_N && <> ({s.bbPer100.toFixed(1)}bb /100 QĐ)</>}
         {s.icmN > 0 && <> · ICM: {pctShare(s.lossShare)}{' '}<Term id="pool">pool</Term>{buyIns !== undefined && <> = {fmtBuyIns(buyIns)} buy-in</>}</>}
       </p>
       {s.n > 0 && (
         <p className="small dr-good">
-          <Term id="grades">{GOOD_LABEL}</Term>: <b>{s.goodPct.toFixed(0)}%</b>
-          {s.hardN > 0 && <> · <Term id="hard-hand">Tay khó</Term>: <b>{s.hardGoodPct.toFixed(0)}%</b> {GOOD_LABEL} ({s.hardN} tay)</>}
+          <Term id="grades">{GOOD_LABEL}</Term>: <b>{fmtFloor(s.goodPct)}%</b>
+          {s.hardN > 0 && <> · <Term id="hard-hand">Tay khó</Term>: <b>{fmtFloor(s.hardGoodPct)}%</b> {GOOD_LABEL} ({s.hardN} tay)</>}
         </p>
       )}
       {modes && <p className="small dr-modes-stats">{modes}</p>}
@@ -57,7 +59,7 @@ export function StatsRow({ label, s, good, children }: { label: string; s: Drill
   return (
     <tr>
       <td>{label}</td><td className="numc">{s.n}</td><td className="numc">{accText(s)}</td>
-      {good && <td className="numc">{s.goodPct.toFixed(0)}%</td>}
+      {good && <td className="numc">{fmtFloor(s.goodPct)}%</td>}
       <td className="numc">{s.lossBb.toFixed(2)}</td>{children}
     </tr>
   );
@@ -72,7 +74,7 @@ export function GroupTable({ title, rows }: { title: string; rows: readonly { ke
       <div className="scroll-x">
         <table className="icm-table small">
           <thead>
-            <tr><th>Nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy /100</th><th className="numc">{GOOD_LABEL}</th><th className="numc">EV mất (bb)</th></tr>
+            <tr><th>Nhóm</th><th className="numc">Số QĐ</th><th className="numc">Accuracy /100</th><th className="numc">{GOOD_LABEL}</th><th className="numc">EV mất (bb)</th></tr>
           </thead>
           <tbody>
             {rows.map((g) => <StatsRow key={g.key} label={g.label} s={g.stats} good />)}

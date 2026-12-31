@@ -40,16 +40,17 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const diff = heroDiffBb(r, deal.cls);
   const icm = r.mode === 'icm';
   // chipEV: net bb; ICM: $EV "0.98 buy-in (9.80% pool)", ≤ 2 decimals (U-4 / D-3), in one muted row of the table.
-  const ev = (x: number) => (icm ? `${fmtBuyIns(x * spot.pool)} buy-in (${pctShare(x)} pool)` : `${signed(x - r.stacks[r.node.hero], 2)}bb`);
+  const ev = (x: number) => (!Number.isFinite(x) ? '—' : icm ? `${fmtBuyIns(x * spot.pool)} buy-in (${pctShare(x)} pool)` : `${signed(x - r.stacks[r.node.hero], 2)}bb`);
   const why = useMemo(() => explainDecision(r, deal.cls, spot.game.bounty?.units ?? null, drillBountyBb(spot.game, r)), [r, deal.cls, spot.game]);
   return (
     <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
       <p className="dr-grade-line">
         <GradeBadge grade={score.grade} />{' '}
+        {!timeout && score.action === score.best ? <><b>{chosen[0].toUpperCase() + chosen.slice(1)}</b> là lựa chọn tốt nhất với {hand}</> : <>
         {hand}: {timeout ? <>hết giờ, tự fold</> : <>bạn chọn <b>{chosen}</b></>};{' '}
         {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
-        {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{nameOf(score.best)}</b>
-        {score.lossBb > 0 && <> — mất <b>{lossText(score, r.sat)}</b>{icm && r.sat === undefined && ' (tương đương)'}</>}
+        {rng?.mixed && rng.followed ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{nameOf(score.best)}</b></>}
+        {score.lossBb > 0 && <> — mất <b>{lossText(score, r.sat)}</b>{icm && r.sat === undefined && ' tương đương (ICM)'}</>}
       </p>
       {r.sat !== undefined && icm && (
         <p className="small dr-sat">
@@ -65,7 +66,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
         <tbody>
           <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{icm && <> (<Term id="bb-equiv">bb tương đương</Term>, chip của bạn)</>}</td></tr>
           <tr><td>Solver</td><td className="numc">{word} {Math.round(100 * freq)}% / fold {100 - Math.round(100 * freq)}%</td></tr>
-          {(icm ? [['$EV', `${word} ${ev(score.evPlay)} · fold ${ev(score.evFold)}${spot.game.bounty ? ` ${POOL_NOTE}` : ''}`]] : [[`EV ${word}`, ev(score.evPlay)], ['EV fold', ev(score.evFold)]])
+          {(icm ? [['$EV', `${word} ${ev(score.evPlay)} · fold ${ev(score.evFold)} · ${word} − fold ${fmtBuyIns((score.evPlay - score.evFold) * spot.pool)} buy-in${spot.game.bounty ? ` ${POOL_NOTE}` : ''}`]] : [[`EV ${word}`, ev(score.evPlay)], ['EV fold', ev(score.evFold)]])
             .map(([k, v]) => <tr key={k} className={icm ? 'muted' : ''}><td>{k}</td><td className="numc">{v}</td></tr>)}
         </tbody>
       </table>

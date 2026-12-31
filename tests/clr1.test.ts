@@ -7,7 +7,7 @@ import { rng } from '../src/lib/cards';
 import { defaultDrillConfig, DrillConfig, drillRecord, DrillScore, drillSeats, drillStageSettings, FT_BUBBLE_LABEL, DRILL_STAGE_LABELS, spotStageLabel, spotTableLabel } from '../src/lib/drill';
 import { fieldSpot } from '../src/lib/drillField';
 import { stageConfig } from '../src/lib/drillLevel';
-import { pfdTopNote, scorePreflop } from '../src/lib/drillPreflop';
+import { pfdEven, pfdTopNote, scorePreflop } from '../src/lib/drillPreflop';
 import { recordStageLabel, sessionReport, stageKeyOf } from '../src/lib/drillReport';
 import { fmtBuyIns, fmtInt, fmtNum } from '../src/lib/format';
 import { sitePreset, TableSize, withTableSize } from '../src/lib/tournament';
@@ -29,17 +29,18 @@ describe('B-94 (U-2): the verdict says when the named best is not the top EV of 
   });
   it('the Q2s case (Fold chosen) names the jam, its EV edge, the tie and what the loss is measured against', () => {
     const t = pfdTopNote(scorePreflop(r, 0, 0), labels, [...actions]);
-    expect(t).toBe(' (All-in EV cao hơn 0.02bb nhưng đặt cả stack; mô hình coi là ngang nhau, nên EV mất tính so với Call)');
+    expect(t).toBe(' (EV của All-in cao hơn 0.02bb; solver chơi Call thường hơn, mô hình coi hai lựa chọn là ngang nhau, EV mất tính so với Call)');
   });
   it('chosen = best: the tie is still stated, without a loss clause', () => {
-    expect(pfdTopNote(scorePreflop(r, 0, 1), labels, [...actions])).toBe(' (All-in EV cao hơn 0.02bb nhưng đặt cả stack; mô hình coi là ngang nhau)');
+    expect(pfdTopNote(scorePreflop(r, 0, 1), labels, [...actions])).toBe(' (EV của All-in cao hơn 0.02bb; solver chơi Call thường hơn, mô hình coi hai lựa chọn là ngang nhau)');
   });
   it('chosen = the top-EV jam: never told it was wrong', () => {
     const s = scorePreflop(r, 0, 2);
     expect(s.lossBb).toBe(0);
+    expect(pfdEven(s)).toBe(true);
     const t = pfdTopNote(s, labels, [...actions]);
     expect(t).toContain('EV cao nhất');
-    expect(t).toContain('không tính mất');
+    expect(t).not.toContain('EV mất');
     expect(t).not.toMatch(/sai|tệ/);
   });
 });
@@ -96,9 +97,9 @@ describe('B-96 (U-4): one number convention', () => {
     expect(fmtInt(1234.6)).toBe('1,235');
     expect(fmtNum(1234.567, 2)).toBe('1,234.57');
     expect(fmtBuyIns(27.888)).toBe('27.89');
-    expect(fmtBuyIns(0.5)).toBe('0.5');
+    expect(fmtBuyIns(0.5)).toBe('0.50');
     expect(fmtBuyIns(0.001234)).toBe('0.00123');
-    expect(fmtBuyIns(0)).toBe('0');
+    expect(fmtBuyIns(0)).toBe('0.00');
   });
   const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);

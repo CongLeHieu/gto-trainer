@@ -238,7 +238,7 @@ async function tab(page, name) {
     await page.keyboard.press(playBtn.startsWith('Shove') ? 'KeyS' : 'KeyC');
     await page.waitForSelector('.dr-feedback');
     fbText = await page.locator('.dr-feedback').textContent();
-    rec(`drill: ${playBtn[0]} key answers ${playBtn.split(' ')[0].toLowerCase()}`, new RegExp(`bạn chọn ${playBtn.split(' ')[0].toLowerCase()}`).test(fbText) && (await session()) === '2', fbText.slice(0, 80));
+    rec(`drill: ${playBtn[0]} key answers ${playBtn.split(' ')[0].toLowerCase()}`, new RegExp(`bạn chọn ${playBtn.split(' ')[0]}|${playBtn.split(' ')[0]} là lựa chọn tốt nhất`, 'i').test(fbText) && (await session()) === '2', fbText.slice(0, 80));
     // T-4: session report opens (lazy chunk) and closes.
     await page.getByRole('button', { name: 'Báo cáo phiên' }).click();
     await page.waitForSelector('.dr-report h3', { timeout: 10000 });

@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { GOOD_LABEL } from '../lib/drill';
 import { fmtSecs } from './display';
+import { fmtFloor } from '../lib/format';
 import {
   DEMOTE_GOOD, DEMOTE_MIN_N, DEMOTE_TIMEOUT_MIN_N, DEMOTE_TIMEOUT_PCT, DrillLevel, LEVELS, levelLabel, LevelState, LEVEL_WINDOW, MAX_LEVEL, PROMOTE_ACC,
   PROMOTE_FOLLOW, PROMOTE_GOOD, PROMOTE_HARD_GOOD, PROMOTE_HARD_MIN_N, PROMOTE_MEDIAN_MS, PROMOTE_MIN_N, PROMOTE_MIXED_MIN_N, windowStats,
@@ -45,10 +46,10 @@ export function LevelProgress({ state, medianMs = PROMOTE_MEDIAN_MS }: { state: 
   const stats = [`Cấp ${l} · ${w.n}/${LEVEL_WINDOW} quyết định`];
   const rules: string[] = [];
   if (l === 1) {
-    stats.push(`${GOOD_LABEL} ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'}`, `Accuracy ${w.n ? `${w.accuracy.toFixed(0)}/100` : '—'}`);
-    rules.push(`Lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC} sau ${PROMOTE_MIN_N} quyết định`);
+    stats.push(`${GOOD_LABEL} ${w.n ? `${fmtFloor(w.goodPct)}%` : '—'}`, `Accuracy ${w.n ? `${fmtFloor(w.accuracy)}/100` : '—'}`);
+    rules.push(`Lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC}/100 sau ${PROMOTE_MIN_N} quyết định`);
   } else {
-    stats.push(`tay khó${l === 4 ? ' / hết giờ' : ''} ${w.hardN}: ${GOOD_LABEL} ${w.hardN ? `${w.hardGoodPct.toFixed(0)}%` : '—'}`);
+    stats.push(`tay khó${l === 4 ? ' / hết giờ' : ''} ${w.hardN}: ${GOOD_LABEL} ${w.hardN ? `${fmtFloor(w.hardGoodPct)}%` : '—'}`);
     const up = [`≥ ${PROMOTE_HARD_GOOD}% sau ${PROMOTE_HARD_MIN_N} tay khó`];
     const down = [`${GOOD_LABEL} trên tay khó < ${DEMOTE_GOOD}% sau ${DEMOTE_MIN_N} tay khó`];
     if (l === 3) {

@@ -770,6 +770,8 @@ export interface DrillSpotSummary {
   sat?: number;
   /** The custom drill it was played in (T-9): its id. */
   drill?: string;
+  /** The event's table size (CLR-1 R-2): a replay keeps "bàn 5 người (giải 8-max)". Absent in older records. */
+  ts?: TableSize;
 }
 
 /** Options of drillRecord: `hard` = dealt from the non-trivial classes; the others as in DrillSpotSummary. */
@@ -835,6 +837,7 @@ export function drillRecord(
       ...(prem ? { prem: true as const } : {}),
       ...(spot.sat === undefined ? {} : { sat: spot.sat }),
       ...(drill ? { drill } : {}),
+      ts: spot.settings.tableSize,
     },
     created_at: at.toISOString(),
   };
