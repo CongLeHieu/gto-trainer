@@ -28,7 +28,7 @@ import type { OvercallEv } from '../lib/overcall';
 import { browserStore } from '../lib/settingsStorage';
 import { anteLabel, EVENT_LABELS, hasBounty, paidCount, SPEEDS, tableLabel, TournamentSettings } from '../lib/tournament';
 import {
-  callPrice, canOvercall, dealPlan, defaultRunConfig, finishHand, freeDecision, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, onPost, parseRun, reportFor,
+  callPrice, canOvercall, dealPlan, defaultRunConfig, finishHand, freeDecision, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, onPost, overcallInHeroBb, parseRun, reportFor,
   resolveHand, RUN_AVG_BB,
   RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, RunLogLine, runMode, RunState, runSummary, scoreOvercall, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
 } from '../lib/tourneyRun';
@@ -102,8 +102,10 @@ async function playAhead(run: RunState, signal: AbortSignal, onHand?: (no: numbe
     const base = { plan, sol, from, skipped: from.log.filter((x) => x.no > run.no), free: null, over: null, act: null, score: null };
     const turn = first.stop ? heroTurn(plan, first, reportFor(sol.reports, first.stop), run.config.autoFold) : null;
     if (first.stop && turn && !turn.fold) {
-      const over = canOvercall(plan, first, reportFor(sol.reports, first.stop))
+      const report = reportFor(sol.reports, first.stop);
+      const ev = canOvercall(plan, first, report)
         ? await compute<OvercallEv | null>({ kind: 'overcall', plan, strat: { push: sol.push, call: sol.call, forced: sol.forced }, turn: first }, { signal }) : null;
+      const over = ev && overcallInHeroBb(plan, ev, report!);
       return { last: cur, show: { ...base, turn: first, over, free: over ? null : turn.free, res: null } };
     }
     const res = (first.stop ? resolveHand(plan, sol, 'fold') : first) as HandResult;

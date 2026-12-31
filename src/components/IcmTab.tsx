@@ -5,7 +5,7 @@ import {
   REALISTIC_FIELD_SHAPE, realisticField, chipChop, realisticGroups, riskPremiumFromBf,
 } from '../lib/icm';
 import { isInt } from '../lib/num';
-import { defaultBountyUnits, hasBounty, seatedNote, TournamentSettings } from '../lib/tournament';
+import { equalSeats, defaultBountyUnits, hasBounty, seatedNote, TournamentSettings } from '../lib/tournament';
 import { useTournamentSettings } from './TournamentSettings';
 import { BF_LOCKED, diverging, fmtBf, pct } from './display';
 import { Term } from './Term';
@@ -262,8 +262,8 @@ export function IcmTab() {
   const money = (buyIns: number) => (price ? (buyIns * price).toLocaleString('vi-VN', { maximumFractionDigits: buyIns * price < 1000 ? 2 : 0 }) : buyIns.toFixed(2));
   // Only when everyone left sits here: a deal by chips next to the ICM one.
   const chop = others === 0 && parsed.ok ? chipChop(parsed.stacks, payouts) : null;
-  /** A satellite's seat as a share of the pool: players there think in seats. */
-  const seatShare = settings.eventType === 'satellite' ? payouts[0] ?? 0 : 0;
+  /** A satellite's seat as a share of the pool: players there think in seats. 0 when a custom table has unequal places (more than a last cash prize). */
+  const seatShare = settings.eventType === 'satellite' && equalSeats({ eventType: settings.eventType, payouts }) >= paid - 1 ? payouts[0] ?? 0 : 0;
   const busted = paidOut(payouts, left, settings.fieldSize);
   // B-20: a satellite where everyone left has a seat: every action has the same $EV.
   // Only for a valid players left (QA FIX-2 T-2): an input error describes no state this message could apply to.

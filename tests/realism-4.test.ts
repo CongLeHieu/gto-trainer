@@ -62,4 +62,12 @@ it('names the weakness of the bot only where it is the reason, and believes no b
   expect(weaknessFits(botOf('bluffer'), d('river', 0.4, 'call'), 0)).toBe(true);
   expect(exploitGrade(['check', 'bet', 'allin'], [2, 2, 0], 1, 12, false, null, true)).toBeNull();
   expect(exploitGrade(['check', 'bet', 'allin'], [0, 2, 4], 1, 12, false, null, true)).toBe('mistake'); // bluffing him stays wrong
+  expect(exploitGrade(['check', 'bet', 'allin'], [0, 4, 6], 1, 12, false, 0, true)).toBe('blunder'); // also a bluff the solver is indifferent to
+  expect(exploitGrade(['fold', 'call', 'allin'], [0, 1, 6], 2, 12, false, 0)).toBe('blunder'); // folding is not slow-playing
+});
+
+it('does not say that a bot that calls too much folds weak hands to a bet', () => {
+  const d = (street: string, kind = 'check') => ({ street, equity: 0.6, options: [{ kind }] }) as unknown as PlayDecision;
+  for (const street of ['flop', 'river']) for (const closes of [true, false]) expect(waitText(d(street), 0, closes, botOf('station'))).not.toMatch(/bỏ nhiều tay yếu|ít trả tiền|tự bet/);
+  expect(waitText(d('turn'), 0, false, botOf('folder'))).toContain('bỏ nhiều tay yếu');
 });

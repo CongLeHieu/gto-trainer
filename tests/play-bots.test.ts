@@ -72,6 +72,7 @@ describe('playHand against a flawed bot', () => {
         if (d.options.length < 2) continue;
         if (d.who === 'hero') {
           expect(d.exploit).toBeDefined();
+          if (d.street !== 'preflop' && d.noGrade === 'unstable') expect(d.exploit!.grade).toBeNull(); // valued on the same unfinished branch
           if (d.exploit!.grade) {
             expect(Math.min(...d.exploit!.loss!)).toBeCloseTo(0, 6);
             lost += d.exploit!.loss![d.chosen];

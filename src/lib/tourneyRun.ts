@@ -34,7 +34,7 @@ import { gameFromSettings, MAX_STACK_BB, MultiGame, PfMode, positionLabels } fro
 import { effectiveStack, poolInBuyIns, StudyNode } from './study';
 import { allSeated, paidCount, Speed, Stage, TABLE_SIZES, TableSize, TournamentSettings, withStage, withTableSize } from './tournament';
 import { fmtBb } from './format';
-import { actName, DrillScore, gradeOf, heroDiffBb, LATE_SHOVE_MAX_BB, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, realShove, scoreDecision, softFold } from './drill';
+import { actName, DrillScore, gradeOf, heroDiffBb, heroUnitOf, LATE_SHOVE_MAX_BB, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, realShove, scoreDecision, softFold } from './drill';
 import { RANKS, SUIT_SYMBOLS } from './cards';
 import { icmFloor } from './drillUnits';
 import type { OvercallEv } from './overcall';
@@ -701,13 +701,19 @@ export function overcallSkip(plan: HandPlan, { stop, others, toCall, potAll }: H
 export const canOvercall = (plan: HandPlan, turn: HeroStop, report: StudyReport | undefined): boolean =>
   turn.stop.action === 'call' && turn.others.length > 0 && overcallSkip(plan, turn, report) === null;
 
+/** The value in bb of the hero's own stack, the unit of every other grade (drill.ts heroUnitOf): overcall.ts counts in the table's average bb. */
+export function overcallInHeroBb(plan: HandPlan, ev: OvercallEv, report: StudyReport): OvercallEv {
+  const unit = heroUnitOf({ ...report, floor: icmFloor(plan.game) }), k = ev.chipValue / unit;
+  return { diff: ev.diff * k, se: ev.se * k, chipValue: unit };
+}
+
 /** Closer than this (bb), or than two standard errors, call and fold are worth the same: the ranges are not known better. */
 const OVERCALL_TIE_BB = 0.3;
-/** Scores the answer to a shove and a call. The limits are twice those of the drill: the callers' ranges are estimates. */
+/** Scores the answer to a shove and a call (`ev` from overcallInHeroBb). The limits are twice those of the drill: the callers' ranges are estimates. */
 export function scoreOvercall(st: RunState, plan: HandPlan, turn: HeroStop, { diff, se, chipValue }: OvercallEv, act: HeroAct): { score: DrillScore; decision: RunDecision } {
   const icm = plan.game.mode === 'icm', cap = plan.stacks[plan.heroPos];
   const action = act === 'fold' ? 'fold' : 'play', best = diff >= 0 ? 'play' : 'fold', stakeBb = Math.min(cap, Math.abs(diff));
-  const lossBb = action === best ? 0 : stakeBb, tie = Math.abs(diff) < Math.max(OVERCALL_TIE_BB, 2 * se), lossShare = icm ? lossBb * chipValue : null;
+  const lossBb = action === best ? 0 : stakeBb, tie = Math.abs(diff) < Math.max(OVERCALL_TIE_BB, 2 * se), lossShare = icm ? (action === best ? 0 : Math.abs(diff) * chipValue) : null;
   const grade = tie && lossBb > 0 ? 'correct' : gradeOf(lossBb / 2, 0);
   const { pos, stackBb, title, hand } = freeDecision(plan, turn, act);
   return {
