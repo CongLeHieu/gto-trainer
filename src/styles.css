@@ -373,3 +373,6 @@ button.primary:disabled::before { display: none; }
   .hh-table td[data-label="Mô hình"] { flex-wrap: wrap; } .hh-note { display: block; }
 }
 .hh-note { display: block; }
+.hh-why { margin-top: 4px; }
+.hh-why summary { cursor: pointer; min-height: 24px; }
+.hh-why ul { margin: 4px 0; padding-left: 18px; }

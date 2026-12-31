@@ -205,10 +205,13 @@ const drawStack = (avg: number, rand: () => number): number => avg * clamp(Math.
 /** Seats per table when `left` players are split evenly over the fewest tables of `size`. */
 export const balancedSeats = (left: number, size: number): number => (left <= 0 ? 0 : Math.ceil(left / Math.ceil(left / size)));
 
+/** Players off the money at the start "Bubble": one, and up to four in a big field, or one bust at the hero's table ends it before it is played. */
+const bubbleOff = (paidPlaces: number): number => clamp(Math.round(paidPlaces * 0.02), 1, 4);
 /** Settings at the start: the stage preset (players left) at the run's table size. */
 export function startSettings(s: TournamentSettings, c: Pick<RunConfig, 'start'>): TournamentSettings {
   const t = TABLE_SIZES.includes(s.tableSize) ? s.tableSize : 8;
-  return withStage(withTableSize(s, t as TableSize), c.start as Stage);
+  const st = withStage(withTableSize(s, t as TableSize), c.start as Stage);
+  return c.start === 'bubble' ? { ...st, playersLeft: Math.max(st.playersLeft, Math.min(st.fieldSize, paidCount(st) + bubbleOff(paidCount(st)))) } : st;
 }
 
 export const playersLeft = (st: Pick<RunState, 'seats' | 'fieldCount'>): number => st.seats.filter(Boolean).length + st.fieldCount;
@@ -559,6 +562,19 @@ export function bustPlaces(start: readonly number[], final: readonly number[], l
   return out.map((pos, i) => ({ pos, place: left - i }));
 }
 
+/**
+ * Busts per hand at all other tables together just before the money: short stacks fold and wait, and the field plays hand for hand,
+ * so the last few places take several hands (realism 5, P-5: 151 left became 145 in one hand, every time). At most this share of
+ * the players still to go, and never fewer than BUBBLE_MIN per hand, so that the bubble ends.
+ */
+export const BUBBLE_SHARE = 0.2;
+export const BUBBLE_MIN = 0.3;
+/** Bust chance per other table and hand with `left` players left before the hand (the tables play it at the same time), `paidPlaces` paid and `tables` other tables. */
+export function fieldBustRate(avgBb: number, left: number, paidPlaces: number, tables: number): number {
+  const p = bustRate(avgBb), toGo = left - paidPlaces;
+  return toGo > 0 ? Math.min(p, Math.max(BUBBLE_MIN, BUBBLE_SHARE * toGo) / tables) : p;
+}
+
 /** Busts per other table and hand at an average stack of `avgBb`. */
 export const bustRate = (avgBb: number): number => clamp(BUST_K / Math.max(1e-9, avgBb), BUST_MIN, BUST_MAX);
 
@@ -592,7 +608,7 @@ export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extr
     const seatsNow = balancedSeats(left, st.settings.tableSize);
     const avgBb = st.total / left / st.bb;
     const tables = Math.max(1, Math.round(st.fieldCount / seatsNow));
-    const p = bustRate(avgBb);
+    const p = fieldBustRate(avgBb, plan.left, paid(st), tables);
     let draws = 0;
     for (let t = 0; t < tables; t++) if (rand() < p) draws++;
     const k = Math.min(st.fieldCount - 1, draws);

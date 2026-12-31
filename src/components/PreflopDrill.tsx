@@ -13,7 +13,7 @@ import { LazySlot } from './ErrorBoundary';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
 import { lazyRetry } from './lazyRetry';
 import { ModeToggles } from './ModeToggles';
-import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore, newSession, quit, setDraft, setLevelState, showNext, Shown, start, startReplay, store } from './preflopDrillRun';
+import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore, newSession, quit, setDraft, setLevelState, showNext, Shown, start, startReplay, startResteal, RESTEAL, store } from './preflopDrillRun';
 import { Setup } from './Setup';
 import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
@@ -147,9 +147,17 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
           <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); document.querySelector<HTMLDetailsElement>('.drill .dr-config')?.removeAttribute('open'); setRuns((n) => n + 1); start(draft, settings); }}>
             {st.active && !focus ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : focus ? 'Chơi drill thường' : 'Bắt đầu drill'}
           </button>
+          {focus?.id !== RESTEAL.id && (
+            <button disabled={gameErrors.length > 0} onClick={() => { leaveStep(); document.querySelector<HTMLDetailsElement>('.drill .dr-config')?.removeAttribute('open'); setRuns((n) => n + 1); startResteal(settings); }}>
+              Luyện {RESTEAL.name.toLowerCase()}
+            </button>
+          )}
           <LevelPicker state={lv} set={setLevelState} desc={(l) => PFD_LEVELS[l].text} />
           {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
+        {!st.active && (
+          <p className="muted small">Resteal: bạn còn 15–25bb, trước mặt có người open. Chọn tay để all-in lại, call hoặc fold, chủ yếu với các tay quanh mép range all-in.</p>
+        )}
         {focus && (
           <p className="small dr-custom">
             Đang luyện <b>{focus.name}</b> (không tính lên/xuống cấp{st.active!.settings !== settings ? '; vẫn theo thiết lập giải lúc bắt đầu' : ''}). <button className="link small" onClick={() => { leaveStep(); quit(); document.querySelector<HTMLElement>('.dr-start')?.focus(); }}>Thoát bài</button>
@@ -157,7 +165,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         )}
         {errors.length > 0 && <ul className="warn small">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
         {errors.length === 0 && lv.level === null && missing.length > 0 && <ul className="warn small">{missing.map((m) => <li key={m.label}>{missingKindText(m)}</li>)}</ul>}
-        <Config draft={draft} level={lv.level} />
+        {!focus && <Config draft={draft} level={lv.level} />}
         </Setup>
         {banner && <p role="status" className="dr-level-banner small">{pfdLevelBanner(banner)}</p>}
         {cur && <Spot s={cur} ans={ans} busy={st.loading} settings={settings} />}

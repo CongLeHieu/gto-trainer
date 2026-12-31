@@ -23,6 +23,7 @@ import { clearDealable, dealPfd, drawRoll, pfdLevelConfig, PFD_LEVELS, PFD_PROMO
 import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
 import { priceText } from '../lib/pots';
+import { drawResteal, restealClasses, restealConfig, restealSide } from '../lib/resteal';
 import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
 import type { TournamentSettings } from '../lib/tournament';
@@ -226,11 +227,11 @@ let waiting = -1;
 let inflight: Promise<unknown> = Promise.resolve();
 /**
  * (stack, node) pairs found not worth drilling, for these settings and model (QA B-45 R-1 / F-3: never asked again);
- * `clear`: also the ones without clear hands of two actions, which only Cấp 1 needs.
+ * `clear`: also the ones without clear hands of two actions, which only Cấp 1 needs; `resteal`: the seats that hardly re-shove.
  */
-let deadFor: { settings: TournamentSettings; model: PfdModel; all: Set<string>; clear: Set<string> } | null = null;
+let deadFor: { settings: TournamentSettings; model: PfdModel; all: Set<string>; clear: Set<string>; resteal: Set<string> } | null = null;
 const deadSets = (settings: TournamentSettings, model: PfdModel) => {
-  if (!deadFor || deadFor.settings !== settings || deadFor.model !== model) deadFor = { settings, model, all: new Set(), clear: new Set() };
+  if (!deadFor || deadFor.settings !== settings || deadFor.model !== model) deadFor = { settings, model, all: new Set(), clear: new Set(), resteal: new Set() };
   return deadFor;
 };
 
@@ -320,15 +321,20 @@ async function prepare(a: Active, t: number, rand: () => number = Math.random): 
     if (errs.length) throw new PfdConfigError(errs[0]);
   }
   const units = pfdUnits(n, config, gameAt);
-  const { all, clear } = deadSets(settings, config.model);
+  const { all, clear, resteal } = deadSets(settings, config.model);
   for (let miss = 0; ; miss++) {
-    const dead = level === 1 ? new Set([...all, ...clear]) : all;
-    const u = drawUnit(units, dead, rand, config.natural);
+    const dead = level === 1 ? new Set([...all, ...clear]) : config.resteal ? new Set([...all, ...resteal]) : all;
+    const u = config.resteal ? drawResteal(units, dead, n, rand) : drawUnit(units, dead, rand, config.natural);
     if (!u) throw new PfdConfigError(PFD_NO_SPOT);
     const { res, at } = await subgame(t, settings, u.stackBb, u.node.opener, config.model);
     for (const c of subgameCandidates(units, dead, u, miss >= OTHER_KINDS_AFTER, rand)) {
       const x = usableReport(res, c.node, res.equities);
+      const jams = x && config.resteal ? restealClasses(x.r) : null;
       if (!x) all.add(c.key);
+      else if (config.resteal) {
+        if (jams) return at(c.node, x.r, restealSide(jams, rand), level);
+        resteal.add(c.key);
+      }
       else if (level === 1 && !clearDealable(x.r)) clear.add(c.key);
       else return at(c.node, x.r, x.hard, level);
     }
@@ -399,6 +405,10 @@ export function start(config: PfdConfig, settings: TournamentSettings, focus?: A
   }
   showNext();
 }
+
+/** The resteal exercise (lib/resteal.ts), at the user's EV model. */
+export const RESTEAL = { id: 'resteal', name: 'Resteal 15–25bb' };
+export const startResteal = (settings: TournamentSettings) => start(restealConfig(store.get().draft.model), settings, RESTEAL);
 
 /** "Drill lại": these mistakes first, then the running drill goes on (none running: the draft config). */
 export function startReplay(items: PfdReplay[], settings: TournamentSettings) {

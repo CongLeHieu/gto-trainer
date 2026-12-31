@@ -192,14 +192,14 @@ describe('small 3-bets the model never makes', () => {
     expect(modelDoubt({ ...r, reach: null, freq: [] }, 0).ok).toEqual(['raise']);
     expect(pfLosses(r, 0).loss[2]).toBe(0);
     const often = report({ summary: r.summary.map((x) => ({ ...x, pct: 25 })) });
-    expect(pfLosses(often, idx('JJ')).loss[2]).toBeCloseTo(0.23, 9);
+    expect(pfLosses(often, idx('99')).loss[2]).toBeCloseTo(0.23, 9); // JJ is a standard 3-bet since realism round 5
   });
   const PREMIUMS = ['AA', 'KK', 'QQ', 'AKs', 'AKo'];
   it('a small 3-bet or squeeze with AA–QQ, AK is never a mistake, however low the model values it (cold-calls P-1)', () => {
     for (const kind of ['vsRaise', 'vsCall'] as const) {
       const r = report({ node: { kind, hero: 8, opener: 0, ...(kind === 'vsCall' ? { caller: 3 } : {}) }, evVsFold: [0, 13, 10.9, 9].map((v) => new Array<number>(169).fill(v)) });
       for (const l of PREMIUMS) expect(pfLosses(r, idx(l)).loss[2], l).toBe(0);
-      expect(pfLosses(r, idx('TT')).loss[2]).toBeCloseTo(2.1, 9);
+      expect(pfLosses(r, idx('TT')).loss[2]).toBeCloseTo(kind === 'vsCall' ? 0.29 : 2.1, 9); // a squeeze: realism 5, R-4
     }
   });
   it('facing a 3-bet: 4-bet, call and (up to 40bb) all-in are equal for AA, KK, AK when they beat folding; folding a marginal hand is no big mistake (P-2, P-6)', () => {

@@ -313,6 +313,13 @@ export const BEST_TIE_BB = 0.05;
 export const DEEP_JAM_BB = 20;
 /** From this stack the model jams more than anyone does. */
 export const VERY_DEEP_JAM_BB = 30;
+/**
+ * Up to VERY_DEEP_JAM_BB the smaller play of a hand people do shove there (pairs, AK, AQ, AJ) must be one the solution makes, or its
+ * best reads against its own table (77 in the SB: all-in 97 %; realism 5, P-8). Of other hands, A5o first in, the all-in is no lesson;
+ * over a raise it is one below VERY_DEEP_JAM_BB, with any hand (JTs in the CO at 20bb: all-in 99 %).
+ */
+const SMALL_PLAYED = 0.1;
+const SHOVED = HAND_CLASSES.map((c) => c.type === 'pair' || (c.hi === 12 && c.lo >= 9)); // 12 = A, 9 = J
 const smallPlayBb = (stackBb: number) => (stackBb >= 40 ? 0.5 : stackBb >= VERY_DEEP_JAM_BB ? 0.2 : 0.1);
 
 export interface PreflopReport {
@@ -496,6 +503,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
   // Among options within a tie of the top EV, the one the solver plays most (realism review 2, D-5: QQ "best: all-in 39bb"
   // while it 3-bets small 92% of the time at the same EV).
   const bestDeep: boolean[] = new Array(N).fill(false);
+  const mustPlay = (h: number) => stackBb <= VERY_DEEP_JAM_BB && (SHOVED[h] || (node.kind !== 'rfi' && stackBb < VERY_DEEP_JAM_BB));
   const best = Array.from({ length: N }, (_, h) => {
     let top = 0;
     for (let a = 1; a < nA; a++) if (sol.ev[a][h] > sol.ev[top][h] + 1e-12) top = a;
@@ -505,7 +513,7 @@ export function preflopReport(res: PreflopOpenerResult, node: PreflopNode, eqs?:
     // Deep, as good as equal, and one of them risks the whole stack: the lesson is the smaller play, not the jam.
     let small = -1;
     for (let a = 0; a < nA; a++) {
-      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && evVsFold[a][h] > 0 && sol.ev[top][h] - sol.ev[a][h] < smallPlayBb(stackBb) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
+      if (sol.actions[a] !== 'allin' && sol.actions[a] !== 'fold' && evVsFold[a][h] > 0 && sol.ev[top][h] - sol.ev[a][h] < smallPlayBb(stackBb) && (!mustPlay(h) || freq[a][h] >= SMALL_PLAYED) && (small < 0 || freq[a][h] > freq[small][h])) small = a;
     }
     // Nobody shoves 40bb over an open and a call with aces: the squeeze is the play, whatever a model that never squeezes there says.
     const raise = sol.actions.indexOf('raise');
