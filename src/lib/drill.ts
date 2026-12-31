@@ -28,7 +28,7 @@ import { Price, priceOf } from './pots';
 import { bountyPayoff, gameFromSettings, hasSeatStacks, MultiGame, PfMode, positionLabels, seatOrder } from './pushfoldMulti';
 import { effectiveStack, EV_TIE_BB, plays, poolInBuyIns, StudyNode, StudyReport } from './study';
 import {
-  allSeated, bountyMean, equalSeats, hasBounty, paidCount, seatedNote, Stage, storedPayout, TABLE_SIZES, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
+  allSeated, bountyMean, equalSeats, hasBounty, paidCount, seatedNote, Stage, storedPayout, TABLE_SIZES, tableLabel, TableSize, TournamentSettings, withEventType, withStage, withTableSize,
 } from './tournament';
 import { Dealt, dealWeighted, isNearBoundary } from './trainer';
 import type { DrillLevel } from './drillLevel';
@@ -208,9 +208,26 @@ export const sameNode = (a: StudyNode, b: StudyNode): boolean => a.action === b.
 /** A final-table stage with more players left than seats: the final-table bubble (label and level policy). */
 export const isFtBubble = (stage: DrillStage, playersLeft: number, seats: number): boolean => stage === 'finalTable' && playersLeft > seats;
 
-/** Stage label of a random-table spot: the final-table bubble (more players left than seats) is "Bubble bàn cuối". */
-export function spotStageLabel(spot: Pick<DrillSpot, 'stage' | 'settings' | 'game'>): string {
-  return isFtBubble(spot.stage, spot.settings.playersLeft, spot.game.stacks.length) ? 'Bubble bàn cuối' : DRILL_STAGE_LABELS[spot.stage];
+/**
+ * Stage label from a stage, the players left and the seats at the hero's table: the final-table bubble (more players
+ * left than seats) is "Bubble bàn cuối". One function for the spot header (spotStageLabel) and the session report
+ * (drillReport.ts stageKeyOf), so a hand is filed under the label it was shown with (U-3).
+ */
+export const stageLabelOf = (stage: DrillStage, playersLeft: number, seats: number): string =>
+  isFtBubble(stage, playersLeft, seats) ? FT_BUBBLE_LABEL : DRILL_STAGE_LABELS[stage];
+export const FT_BUBBLE_LABEL = 'Bubble bàn cuối';
+
+/** Stage label of a random-table spot (stageLabelOf). */
+export const spotStageLabel = (spot: Pick<DrillSpot, 'stage' | 'settings' | 'game'>): string =>
+  stageLabelOf(spot.stage, spot.settings.playersLeft, spot.game.stacks.length);
+
+/**
+ * Table label of a spot header (U-3): "8-max" for a full table; when the players left are split over several tables
+ * (drillSeats: 9 left at 8-max = tables of 5 and 4, the final-table bubble) the event's table size and the seats at
+ * the hero's table, "bàn 5 người (giải 8-max)", so "còn 9" never reads as nine players on a 5-max table.
+ */
+export function spotTableLabel(seats: number, s: Pick<TournamentSettings, 'tableSize' | 'playersLeft'>): string {
+  return seats < s.tableSize && s.playersLeft > seats ? `bàn ${seats} người (giải ${s.tableSize}-max)` : tableLabel(seats);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -14,7 +14,7 @@
 // Each record's spot is read and validated once (parse, a WeakMap per record): the report, its breakdowns, the replay
 // counts and the replay rebuild all read that parsed form.
 import {
-  DRILL_STAGES, DRILL_STAGE_LABELS, drillSettings, drillStageSettings, DrillConfig, DrillRecord, DrillSpot, DrillStage, drillStats,
+  DRILL_STAGES, DRILL_STAGE_LABELS, drillSettings, FT_BUBBLE_LABEL, stageLabelOf, drillStageSettings, DrillConfig, DrillRecord, DrillSpot, DrillStage, drillStats,
   DrillStats, groupBy, keyedStats, MAX_BB, MIN_BB, NODE_LABELS, playWord, TableInfo, toSeatOrder, tourneyPrint, worstMistakes,
 } from './drill';
 import { POSITION_ORDER } from './chips';
@@ -123,6 +123,23 @@ export function positionOf(r: DrillRecord): string {
   return x ? positionLabels(x.n)[x.node.hero] : UNKNOWN;
 }
 
+/** Stage groups of the report: the drill stages, the final-table bubble before the final table (U-3). */
+const STAGE_GROUPS = DRILL_STAGES.flatMap((key) => [
+  ...(key === 'finalTable' ? [{ key: 'ftBubble', label: FT_BUBBLE_LABEL }] : []), { key: key as string, label: DRILL_STAGE_LABELS[key] },
+]);
+
+/**
+ * Report stage key of a record: 'ftBubble' when the spot header showed "Bubble bàn cuối" (stageLabelOf on the recorded
+ * players left and seats; "Bàn của tôi" records are labelled by their own stage), else the drill stage.
+ */
+export function stageKeyOf(r: DrillRecord): string {
+  const { s } = parse(r);
+  return !s.table && isInt(s.playersLeft) && isInt(s.n) && stageLabelOf(r.stage, s.playersLeft, s.n) === FT_BUBBLE_LABEL ? 'ftBubble' : r.stage;
+}
+
+/** Report label of a record's stage (the spot header's, stageKeyOf). */
+export const recordStageLabel = (r: DrillRecord): string => (stageKeyOf(r) === 'ftBubble' ? FT_BUBBLE_LABEL : DRILL_STAGE_LABELS[r.stage]);
+
 /** Effective stack of the decision (bb) or NaN. */
 export function effectiveOf(r: DrillRecord): number {
   const x = parse(r).x;
@@ -169,7 +186,7 @@ export function sessionReport(records: readonly DrillRecord[], worstN = 10): Ses
     n: records.length, start, end, minutes: Number.isFinite(ms) && ms > 0 ? Math.round(ms / 60000) : 0,
     stats: drillStats(played),
     replay: replays.length ? drillStats(replays) : null,
-    byStage: keyedStats(played, DRILL_STAGES.map((key) => ({ key, label: DRILL_STAGE_LABELS[key] })), (r) => r.stage),
+    byStage: keyedStats(played, STAGE_GROUPS, stageKeyOf),
     byNode: keyedStats(played, (['open', 'call'] as const).map((key) => ({ key, label: NODE_LABELS[key] })), (r) => r.node),
     byPosition: keyedStats(played, asKeys([...POSITION_ORDER, UNKNOWN]), positionOf),
     byDepth: keyedStats(played, asKeys([...DEPTH_BUCKETS.map((b) => b.key), UNKNOWN]), (r) => depthBucket(effectiveOf(r))),

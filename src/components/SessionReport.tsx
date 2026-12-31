@@ -2,9 +2,9 @@
 // spots. Lazy chunk (with lib/drillReport.ts), loaded when a report is opened.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRILL_SESSION_MAX, loadDrillSession } from '../lib/db';
-import { DRILL_STAGE_LABELS, DrillRecord, LOCAL_HISTORY_MAX, readRecord, GOOD_LABEL } from '../lib/drill';
+import { DrillRecord, LOCAL_HISTORY_MAX, readRecord, GOOD_LABEL } from '../lib/drill';
 import {
-  betterAction, effectiveOf, isTimeout, positionOf, replayCounts, replayGroups, replaySpot, ReplayItem, satOf, sessionReport, situationText,
+  betterAction, effectiveOf, isTimeout, positionOf, recordStageLabel, replayCounts, replayGroups, replaySpot, ReplayItem, satOf, sessionReport, situationText,
 } from '../lib/drillReport';
 import type { TournamentSettings } from '../lib/tournament';
 import { EV_TIE_BB } from '../lib/study';
@@ -128,7 +128,7 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
                   return (
                     <tr key={`${r.created_at}-${i}`}>
                       <td>{i + 1}</td><td><b>{r.hand}</b></td><td>{positionOf(r)}</td><td>{situationText(r)}</td>
-                      <td className="numc">{Number.isFinite(eff) ? `${fmtBb(eff)}bb` : '—'}</td><td>{DRILL_STAGE_LABELS[r.stage]}</td>
+                      <td className="numc">{Number.isFinite(eff) ? `${fmtBb(eff)}bb` : '—'}</td><td>{recordStageLabel(r)}</td>
                       <td>{isTimeout(r) ? 'hết giờ: ' : ''}{r.action} → {betterAction(r)}</td>
                       <td><GradeBadge grade={r.grade} /></td>
                       <td className="numc">
