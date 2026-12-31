@@ -22,7 +22,7 @@ import './tourneyRun.css';
 import { compute } from '../lib/compute';
 import { drillStats, DrillScore, gradeOf, GRADE_LABELS, GRADE_LIMITS, playersBehind, pushFoldNote } from '../lib/drill';
 import { posts } from '../lib/chips';
-import { fmtBb } from '../lib/format';
+import { fmtBb, fmtInt } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
 import type { OvercallEv } from '../lib/overcall';
 import { browserStore } from '../lib/settingsStorage';
@@ -348,7 +348,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
 }
 
 /** Tournament chips of an amount in big blinds of the first level. */
-const chipText = (x: number) => Math.round(x * START_BB_CHIPS).toLocaleString('vi-VN');
+const chipText = (x: number) => fmtInt(x * START_BB_CHIPS);
 const blindText = (bb: number) => `${chipText(bb / 2)}/${chipText(bb)}`;
 const anteText = ({ bb, settings: { ante } }: RunState) => (ante.type === 'none' ? '' : `, ante ${chipText(ante.amount * bb)}${ante.type === 'classic' ? ' mỗi người' : ''}`);
 
@@ -568,7 +568,7 @@ function Finish({ run, last }: { run: RunState; last: Shown | null }) {
         </>
       )}
       <p className="small">
-        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm ({stats.n >= MIN_ACCURACY_N ? `accuracy ${stats.accuracy.toFixed(1)}/100` : 'chưa đủ tay để tính accuracy'}); EV mất {stats.lossBb.toFixed(2)}bb
+        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm ({stats.n >= MIN_ACCURACY_N ? `accuracy ${stats.accuracy.toFixed(0)}/100` : 'chưa đủ tay để tính accuracy'}); EV mất {stats.lossBb.toFixed(2)}bb
         {stats.icmN > 0 && stats.icmN < stats.n && ' (gộp bb chipEV và bb tương đương ICM)'}{s.lossBuyIns > 0 && <> · {s.lossBuyIns.toFixed(3)} buy-in $EV ở các ván ICM</>}.
         Hạng cuối cùng phụ thuộc nhiều vào may rủi; EV mất mới đo cách bạn chơi.
       </p>

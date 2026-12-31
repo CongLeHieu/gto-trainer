@@ -8,7 +8,7 @@ import { mayTakeFocus } from './keys';
 import { HandReview, HandTable, STREET_LABELS, usePlayKeys } from './PlayTable';
 import { actMini, dealMini, miniStore, quitMini, setMiniConfig, startMiniRun } from './playMiniRun';
 import { GRADES } from '../lib/drill';
-import { pct, pctShare } from '../lib/format';
+import { fmtInt, pct, pctShare } from '../lib/format';
 import { botOf, isFlawed } from '../lib/play/bots';
 import {
   blindOf, chipsBehind, handsLeft, levelOf, matchOf, MINI_BLINDS, MINI_CHIPS, MINI_SIZES, MINI_SPEEDS, MiniHand, miniHand, miniPlace, miniRounds, MiniSize, MiniSpeed, MiniState,
@@ -18,7 +18,7 @@ import type { PlayView } from '../lib/play/playHand';
 import { HU_RAISE_BB, HU_SPOTS } from '../lib/play/spots';
 
 const SPEED_LABELS: Record<MiniSpeed, string> = { regular: 'Thường', turbo: 'Nhanh' };
-const chips = (x: number) => x.toLocaleString('vi-VN');
+const chips = fmtInt;
 const blinds = (big: number) => `${chips(big / 2)}/${chips(big)}`;
 
 export function PlayMini() {

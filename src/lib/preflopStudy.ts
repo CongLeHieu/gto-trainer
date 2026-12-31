@@ -3,7 +3,7 @@
 // shove / 4-bet / 4-bet shove / 5-bet shove) and the node report shown by the UI (PreflopStudy.tsx). Pure; runs on the
 // main thread on a solved opener sub-game (preflop.ts, solved in the worker).
 import { callProb, nodePositions, positionLabels, RARE_NODE, seatOrder, settingsHero, TieEquityMatrix, vsRange } from './chips';
-import { fmtBb, pct, pctShare, signed } from './format';
+import { fmtBb, fmtInt, pct, pctShare, signed } from './format';
 import { HAND_CLASSES, rangeWeight } from './hands';
 import { clamp, largestRemainder } from './num';
 import { PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PREFLOP_REACH_EPS, PreflopSeatNode, PREFLOP_TARGET } from './preflop';
@@ -685,5 +685,5 @@ export function icmOffText(reason: string | null, gridStack: boolean): string | 
  */
 export function icmSituationText(s: Pick<TournamentSettings, 'stage' | 'playersLeft' | 'fieldSize' | 'avgStackBb' | 'tableSize'>, stackBb: number): string {
   const field = s.playersLeft > s.tableSize ? `, các bàn khác theo stack trung bình ${fmtBb(s.avgStackBb)}bb` : '';
-  return `${STAGE_LABELS[s.stage]} · còn ${s.playersLeft.toLocaleString('vi-VN')}/${s.fieldSize.toLocaleString('vi-VN')} người · bàn này stack đều ${fmtBb(stackBb)}bb${field}`;
+  return `${STAGE_LABELS[s.stage]} · còn ${fmtInt(s.playersLeft)}/${fmtInt(s.fieldSize)} người · bàn này stack đều ${fmtBb(stackBb)}bb${field}`;
 }

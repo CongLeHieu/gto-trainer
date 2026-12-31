@@ -20,3 +20,15 @@ export const BF_LOCKED = 1e4;
 export const fmtBf = (bf: number) => (Number.isNaN(bf) ? '—' : bf >= BF_LOCKED ? '∞' : bf > 100 ? '> 100' : bf.toFixed(2));
 /** A duration in ms as seconds with 1 decimal ("3.2 s"). */
 export const fmtSecs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+/**
+ * A count or chip amount with the app's one number convention (U-4): thousands "," and decimal "." (en-US grouping,
+ * "1,000", "27,888"), at most `d` decimals (default 0, rounded). Never vi-VN, where "27.888" reads as 27 thousand.
+ */
+export const fmtInt = (n: number) => fmtNum(n, 0);
+/** A number with en-US grouping and at most d decimals ("1,234.5"); fmtInt for counts. */
+export const fmtNum = (x: number, d: number) => x.toLocaleString('en-US', { maximumFractionDigits: d });
+/**
+ * A buy-in amount (U-4 / D-3): at most 2 decimals ("27.89"); below 0.01 three significant digits ("0.00123"), never
+ * a long tail of decimals.
+ */
+export const fmtBuyIns = (x: number) => (x !== 0 && Math.abs(x) < 0.01 ? String(Number(x.toPrecision(3))) : fmtNum(x, 2));

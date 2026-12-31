@@ -12,6 +12,7 @@ import { icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituati
 import { allSeatedMsg } from '../src/lib/tournament';
 import { defaultPlayersLeft, defaultSettings, TournamentSettings } from '../src/lib/tournament';
 import { m } from './helpers';
+import { fmtInt } from '../src/lib/format';
 
 const settingsAt = (patch: Partial<TournamentSettings>): TournamentSettings => {
   const s = { ...defaultSettings(), ...patch };
@@ -171,7 +172,7 @@ describe('T-1 / U-5 / U-7 / P-3: ICM copy', () => {
   it('the ICM situation names the stage, players left, the uniform table stack and the field\'s average stack', () => {
     const s = settingsAt({ tableSize: 9, stage: 'bubble' });
     const t = icmSituationText(s, 25);
-    expect(t).toContain(`còn ${s.playersLeft.toLocaleString('vi-VN')}/${s.fieldSize.toLocaleString('vi-VN')} người`);
+    expect(t).toContain(`còn ${fmtInt(s.playersLeft)}/${fmtInt(s.fieldSize)} người`);
     expect(t).toContain('bàn này stack đều 25bb');
     expect(t).toContain(`stack trung bình ${s.avgStackBb}bb`);
     // Final table: no other tables.
