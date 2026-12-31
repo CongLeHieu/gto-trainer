@@ -416,6 +416,10 @@ export interface HeroPreflopSpot {
   limper: number | null;
   /** Calls of a raise (cold calls) before this decision. */
   callsBefore: number;
+  /** Who made them (index in stacksBb), and the raises there were by then. */
+  callers: { index: number; raises: number }[];
+  /** The first raiser folded before this decision. */
+  openerFolded: boolean;
 }
 
 /** Hero's voluntary preflop decisions (blinds and antes are not decisions). Empty when the hero is unknown. */
@@ -433,7 +437,7 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
   let level = 0; // largest preflop commitment so far
   let raises = 0;
   let limps = 0;
-  let calls = 0;
+  const callers: HeroPreflopSpot['callers'] = [];
   let opener: HeroPreflopSpot['opener'] = null;
   let threeBet: HeroPreflopSpot['threeBet'] = null;
   let limper: number | null = null;
@@ -456,7 +460,7 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
         toCallBb: Math.min(heroLeft, Math.max(0, Math.max(level, bb) - prev)) / bb, potBb: live / bb,
         action: a.type === 'bet' ? 'raise' : (a.type as HeroPreflopSpot['action']),
         toBb: a.type === 'raise' || a.type === 'bet' ? (prev + a.amount) / bb : null, allIn: a.allIn,
-        stacksBb, heroIndex, opener, threeBet, limper, callsBefore: calls,
+        stacksBb, heroIndex, opener, threeBet, limper, callsBefore: callers.length, callers: callers.slice(), openerFolded: opener !== null && folded.has(order[opener.index]),
       });
     }
     if (a.player === hero) heroLeft -= a.amount;
@@ -475,7 +479,7 @@ export function heroPreflopSpots(hand: ParsedHand): HeroPreflopSpot[] {
       if (raises === 0) {
         limps++;
         limper ??= order.indexOf(a.player);
-      } else calls++;
+      } else callers.push({ index: order.indexOf(a.player), raises });
     }
     level = Math.max(level, now);
   }

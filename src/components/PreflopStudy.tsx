@@ -3,7 +3,7 @@
 // action vs fold, equity vs the villain's range, range summary; first decisions and (B-44) the nodes after a 3-bet /
 // 4-bet. chipEV, or (B-44b) ICM on demand compared with chipEV; postflop is approximated ("xấp xỉ").
 // The node logic and texts are in lib/preflopStudy.ts; this file is its own lazy chunk.
-import { BLUR_NOTE, JAM_DEALT_MAX, modelDoubt } from '../lib/drillPreflop';
+import { okNote, JAM_DEALT_MAX, modelDoubt } from '../lib/drillPreflop';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
@@ -14,14 +14,15 @@ import { handFocus, moduleStore } from './moduleStore';
 import { onStudySpot } from './studyLink';
 import { lru } from '../lib/lru';
 import { HAND_CLASSES } from '../lib/hands';
-import { preflopGameErrors, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
+import { preflopGameErrors, type PreflopGame, preflopKey, PREFLOP_REACH_EPS } from '../lib/preflop';
 import { fnv1a64, onPreflopGridFamily } from '../lib/preflopGrid';
-import { preflopIcmFullChain, preflopIcmGame } from '../lib/preflopIcm';
+import { preflopIcmFullChain, preflopIcmGame, preflopModelName } from '../lib/preflopIcm';
+import { hasSeatStacks, MAX_STACK_BB } from '../lib/pushfoldMulti';
 import {
-  actionLabel, BEST_TIE_BB, FACING_WHAT, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, narrowRangeText,
-  noFlatLaterText,
-  nearestGridStack, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_LATER_NODE_LABELS, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_LABELS,
-  PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_LIMP_NODE_LABELS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
+  actionLabel, BEST_TIE_BB, DEEP_JAM_BB, FACING_WHAT, isCallKind, isCallVsJam, isLimpKind, fmtEvBb, icmComparison, IcmComparison, icmComparisonText, icmOffText, icmSituationText, gridFooterText, gridNoteText, heroNote, isAfterRaise, isOpenerHero, type PreflopFacingKind, keepOpener, keepVillain, MissingNode, missingNodeText, besideSeat, besideText, NO_DECISION_TEXT, shovesForShort, SHOVES_FOR_SHORT_TEXT, shortSeats, narrowRangeText, raisesLittle, jamsALot, jamsALotText, foldsLittle, FOLDS_LITTLE_TEXT, sbLoose, SB_LOOSE_TEXT, LIMP_RAISE_NOTE, SMALL_4BET_NOTE, RAISES_LITTLE_TEXT,
+  COLD_3BET_NOTE, noOvercallText,
+  nearestGridStack, nodeDepth, nodeSolution, nodeTitle, otherStack, otherStackHint, PF_MAX_STACK, PF_MIN_STACK, PF_NODE_GROUPS,
+  PF_OFF_GRID_NOTICE, PF_PUSHFOLD_MAX, PF_QUICK_STACKS, PF_SOURCE, pctRow, PreflopChoice, preflopGameFromSettings, PreflopNode,
   preflopNode, preflopReport, PreflopReport, rareText, requestedHero, responderOf, sbText, settingsHeroPosition, shownEv, summaryText, villainOf,
 } from '../lib/preflopStudy';
 import { positionLabels } from '../lib/chips';
@@ -33,8 +34,8 @@ import { Term } from './Term';
 /** The push/fold Study spot matching a preflop node (§4.5). */
 export interface PushFoldLink { stackBb: number; action: 'open' | 'call'; heroFromBb: number; openerFromBb: number }
 
-/** `situation`: the ICM situation of an ICM answer (icmSituationText at request time, so a stale answer keeps its own). */
-interface Solved { key: string; node: PreflopNode; res: PreflopSolution; situation?: string }
+/** `situation`: the ICM situation of an ICM answer (icmSituationText at request time, so a stale answer keeps its own); `model`: what it pays (preflopModelName). */
+interface Solved { key: string; node: PreflopNode; res: PreflopSolution; situation?: string; model: string }
 
 type PreflopModel = 'chipEV' | 'icm';
 
@@ -48,6 +49,8 @@ const store = moduleStore({
    * it does not apply (chipEV shown, with a note; QA B-44b R-2 / T-3) and comes back when it does.
    */
   model: 'chipEV' as PreflopModel,
+  /** Count the bounties of a PKO / KO event; only where every seat has its own stack. */
+  bounty: true,
   ...initialSolveState<Solved>(),
   /** "Vì sao xấp xỉ?" panel: closed the first time (D-1: the answer first), then as the user left it. */
   whyOpen: false,
@@ -90,9 +93,10 @@ function useAfter(key: string | null, ms: number): boolean {
 
 export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFoldLink) => void }) {
   const settings = useTournamentSettings();
-  const { choice, filter, model, solved, progress, err, running, cancelledKey, whyOpen } = store.use();
-  const n = settings.tableSize;
-  const game = useMemo(() => preflopGameFromSettings(settings, choice.stackBb), [settings, choice.stackBb]);
+  const { choice, filter, model, bounty, solved, progress, err, running, cancelledKey, whyOpen } = store.use();
+  const perSeat = choice.perSeat === true && hasSeatStacks(settings);
+  const game = useMemo(() => preflopGameFromSettings(settings, choice.stackBb, perSeat), [settings, choice.stackBb, perSeat]);
+  const n = game.n;
   const heroDefault = settingsHeroPosition(settings, n);
   const node = useMemo(() => preflopNode(n, choice, heroDefault), [n, choice, heroDefault]);
   const errors = useMemo(() => preflopGameErrors(game), [game]);
@@ -100,20 +104,37 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   // are solved on demand via "Stack khác". Off the grid: the 1a slider with a debounced auto-solve.
   const onGrid = useMemo(() => onPreflopGridFamily(game), [game]);
   const gridStack = onGrid && PF_QUICK_STACKS.includes(choice.stackBb);
-  const icmGame = useMemo(() => preflopIcmGame(settings, choice.stackBb), [settings, choice.stackBb]);
-  const icmOff = icmOffText('reason' in icmGame ? icmGame.reason : null, gridStack);
-  const icm = model === 'icm' && !icmOff && 'game' in icmGame ? icmGame.game : null;
+  const icmGame = useMemo(() => preflopIcmGame(settings, choice.stackBb, perSeat), [settings, choice.stackBb, perSeat]);
+  /** The seats above the limit of the payoff games, or null. */
+  const tooDeep = useMemo(() => {
+    const deep = (game.stacks ?? []).flatMap((bb, i) => (bb > MAX_STACK_BB ? [`${positionLabels(n)[i]} có ${fmtBb(bb)}bb`] : []));
+    return deep.length ? `${deep.join(', ')}: chỉ tính được ICM và bounty khi mọi stack ≤ ${MAX_STACK_BB}bb` : null;
+  }, [game, n]);
+  const icmOff = icmOffText('reason' in icmGame ? tooDeep ?? icmGame.reason : null, gridStack || perSeat);
+  const canBounty = perSeat && hasBounty(settings.eventType);
+  /** Why the bounties of these stacks cannot be counted (a stack above the payoff game's limit), or null. */
+  const bountyOff = useMemo(() => {
+    const x = canBounty ? preflopIcmGame(settings, choice.stackBb, perSeat, { icm: false, bounty: true }) : null;
+    return x && 'reason' in x ? tooDeep ?? x.reason : null;
+  }, [settings, choice.stackBb, perSeat, canBounty, tooDeep]);
+  const pays = useMemo(() => ({ icm: model === 'icm' && !icmOff, bounty: canBounty && bounty && !bountyOff }), [model, icmOff, canBounty, bounty, bountyOff]);
+  /** The payoff game of the model (null: plain chipEV). */
+  const icm = useMemo(() => {
+    if (!pays.icm && !pays.bounty) return null;
+    const x = preflopIcmGame(settings, choice.stackBb, perSeat, pays);
+    return 'game' in x ? x.game : null;
+  }, [settings, choice.stackBb, perSeat, pays]);
   const key = useMemo(() => preflopKey(game, node.opener) + (icm ? `|icm:${fnv1a64(JSON.stringify(icm))}` : ''), [game, node.opener, icm]);
 
   const solve = () => {
     if (errors.length) return;
-    const situation = icm ? icmSituationText(settings, choice.stackBb) : undefined;
-    solver.solve(key, { kind: 'preflop', game, opener: node.opener, ...(icm ? { icm } : {}) }, (res) => ({ key, node, res, situation }));
+    const situation = icm ? icmSituationText(settings, choice.stackBb, perSeat) : undefined, name = preflopModelName(icm ? pays : { icm: false, bounty: false });
+    solver.solve(key, { kind: 'preflop', game, opener: node.opener, ...(icm ? { icm } : {}) }, (res) => ({ key, node, res, situation, model: name }));
   };
   // Solved as soon as the opener sub-game changes (debounced for the stack slider); switching hero among the responders
   // of the same opener, or vs raise ↔ vs all-in, keeps the key: no new solve. Exception: a BB hero with the default
   // opener faces the BTN raise but the SB jam (B-63), so that switch changes the opener and the key.
-  solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: onGrid ? 0 : 250, start: solve });
+  solver.useAutoSolve(key, { blocked: errors.length > 0, slider: choice.stackBb, debounceMs: onGrid || perSeat ? 0 : 250, start: solve });
 
   const fresh = solved?.key === key;
   // Status and Huỷ only for the spot on screen: a cached spot never shows another spot's progress (QA P3-1a T-2 / R-3).
@@ -128,30 +149,25 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   // ICM answer: the chipEV answer of the same node beside it (B-44b).
   const cmp = useMemo(() => {
     const chip = solved?.res.icm?.chipEv;
-    return report && chip && nodeSolution(chip, report.node) ? icmComparison(report, preflopReport(chip, report.node, chip.equities)) : null;
+    // Not when only one of the two has a short seat all-in beside the players: those are different spots.
+    return report && chip && nodeSolution(chip, report.node) && besideSeat(chip, report.node) === (report.beside ?? null) ? icmComparison(report, preflopReport(chip, report.node, chip.equities)) : null;
   }, [report, solved]);
   // A batch 2 node the solved sub-game does not have at this stack (no small 3-bet / no 4-bet to size).
   const missing = fresh && solved && !report ? missingNodeText({
-    kind: node.kind, stackBb: choice.stackBb, hero: positionLabels(n)[node.hero], villain: positionLabels(n)[villainOf(node)],
-    threeBet: !!solved.res.vs3bet[responderOf(node)],
+    kind: node.kind, stackBb: nodeDepth(game, node), hero: positionLabels(n)[node.hero], villain: positionLabels(n)[villainOf(node)],
+    threeBet: !!solved.res.vs3bet[responderOf(node)], players: n, line: shortSeats(solved.res, node),
   }) : null;
-  // After a raise, a 3-bettor other than the BB had no flat (QA B-44a P-3): his 3-bet range, and every later node, is biased.
-  const laterNoFlat = !missing && isAfterRaise(node.kind) && responderOf(node) !== n - 1;
 
   return (
     <div>
       <div className="panel pfs-spot">
         <h2>Lời giải preflop 15–60bb</h2>
-        <SettingsLine settings={settings} />
-        <Notices settings={settings} icm={!!icm} icmOff={icmOff !== null} />
-        <Controls n={n} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
-        <ModelChoice model={model} off={icmOff} fullChain={preflopIcmFullChain(n, node.opener)} />
-        {!onGrid && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
-        {node.kind === 'vsRaise' && node.hero !== n - 1 && (
-          <p className="muted small pf-notice pf-noflat">{positionLabels(n)[node.hero]} không có lựa chọn call trong mô hình này — tay lẽ ra flat nằm trong 3-bet / all-in hoặc fold.</p>
-        )}
-        {laterNoFlat && <p className="muted small pf-notice pf-noflat-later">{noFlatLaterText(positionLabels(n)[responderOf(node)])}</p>}
-        {choice.stackBb <= PF_PUSHFOLD_MAX && (
+        <SettingsLine settings={settings} n={n} />
+        <Notices settings={settings} icm={pays.icm} icmOff={icmOff !== null} perSeat={perSeat} bounty={pays.bounty} bountyOff={bountyOff} />
+        <Controls game={game} perSeat={perSeat} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
+        <ModelChoice model={model} off={icmOff} bounty={canBounty ? pays.bounty : null} bountyOff={bountyOff} perSeat={perSeat} fullChain={preflopIcmFullChain(n, node.opener)} />
+        {!onGrid && !perSeat && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
+        {!perSeat && choice.stackBb <= PF_PUSHFOLD_MAX && (
           <p className="small pf-pushfold-note">
             Ở {fmtBb(choice.stackBb)}bb 3-bet nhỏ chỉ có khi ≤ 1/3 stack; phần all-in / fold được giải chính xác.
             {/* Facing a min-raise has no push/fold counterpart (push/fold Study covers open shove and call vs shove; QA P3-1a R-7 / T-5). */}
@@ -175,7 +191,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
             </>
           ) : busy ? (
             <>
-              <span className="muted small pf-status" role="status">{icm ? 'Đang giải ICM' : 'Đang giải'}… {progress ? `${icm ? 'bước 2: ' : ''}${progress[0]}/${progress[1]} vòng lặp` : icm ? 'bước 1: giá trị fold theo ICM…' : ''}</span>
+              <span className="muted small pf-status" role="status">{icm ? `Đang giải ${preflopModelName(pays)}` : 'Đang giải'}… {progress ? `${icm ? 'bước 2: ' : ''}${progress[0]}/${progress[1]} vòng lặp` : icm ? 'bước 1: giá trị fold…' : ''}</span>
               <button onClick={solver.abort}>Huỷ</button>
             </>
           ) : (!fresh || cancelledKey === key) && !errors.length && <button className="primary" onClick={solve}>Giải</button>}
@@ -183,45 +199,44 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         {errors.map((e) => <p key={e} className="error small">{e}</p>)}
         {err && <p className="error">{err}</p>}
       </div>
-      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} cmp={cmp} situation={solved.situation ?? null} />}
+      {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} cmp={cmp} situation={solved.situation ?? null} model={solved.model} />}
       {/* After the results, closed with a one-line teaser (D-1: the grid above the fold); the warning's "Vì sao?" link
           opens it and scrolls to it (B-44b U-8). */}
       <details id="pfs-why" className="panel pfs-why" open={whyOpen} onToggle={(e) => store.set({ whyOpen: e.currentTarget.open })}>
-        <summary>Vì sao xấp xỉ?<span className="muted small"> — postflop ước lượng, một người theo, {icm ? 'ICM bàn stack đều' : 'chipEV'}</span></summary>
+        <summary>Vì sao xấp xỉ?<span className="muted small"> — pot có người call là ước lượng, tối đa 3 người vào pot, {icm ? 'ICM' : 'chipEV'}</span></summary>
         <ul className="muted small">
-          <li>Sau flop không được giải mà ước lượng: phần pot mỗi người nhận = equity all-in được “kéo giãn” (tay đang dẫn nhận nhiều hơn equity, tay yếu nhận ít hơn — tay rác thường chỉ hiện thực hoá ~40–60% equity), cộng lợi thế vị trí (IP ×1.05, OOP ×0.88, ±2–4% theo đôi / đồng chất / khác chất). Hiệu ứng đầy đủ khi SPR ≥ 3, giảm dần về equity all-in khi SPR → 0. Đây là giả định của chúng tôi, chưa phải solver postflop.</li>
-          <li>Các nhánh all-in tính chính xác (equity all-in 169×169, hoà chia pot, card removal giữa người open và người theo).</li>
-          <li>Mô hình một người theo: người đầu tiên vào pot (3-bet / all-in, hoặc BB call) kết thúc lượt, người sau fold. Chỉ BB được call (flat) open raise. Các vị trí khác chỉ fold / 3-bet / all-in, nên những tay lẽ ra flat (đôi nhỏ, đồng chất nối, broadway đồng chất) bị dồn sang all-in hoặc 3-bet: range all-in / 3-bet của các vị trí trước BB rộng hơn thực tế, nhất là ở 25–60bb. Các tình huống sau 3-bet (Gặp 3-bet, Gặp 4-bet, Gặp 5-bet shove…) với người 3-bet không phải BB thừa hưởng sai lệch này: bluff 4-bet bằng đôi nhỏ, all-in quá rộng. Không có squeeze, overcall hay pot nhiều người.</li>
-          <li>Ở 20–25bb người open gặp reshove quá thường xuyên vì chỉ một người được theo (BTN 25bb: ≈ 42% số lần open, so với ≈ 25–32% trong các bảng tham khảo). Ngoài ra mô hình hiện thực hoá equity chưa tính khả năng chơi sau flop của tay đồng chất nối, nên ở mọi stack (kể cả 40–60bb) 87s–54s bị fold trong khi Kx / Qx khác chất yếu được open — ngược với các bảng tham khảo. Đây là sai số đã biết của mô hình, sẽ được sửa.</li>
-          <li>SB limp (khi Thiết lập giải để SB “Limp hoặc raise”): SB vào pot với 1bb, BB được check, raise lên một cỡ (3bb; tay đôi 3.5bb) hoặc all-in; gặp raise, SB có fold / call / all-in (không có limp-raise nhỏ). Pot limp cũng ước lượng sau flop như trên, nên tỉ lệ limp / raise của SB và check / raise của BB ở những tay ngang nhau (thường chênh &lt; 0.05bb, kể cả tay rác như 72o ở BB) chỉ là một trong nhiều cách chơi gần bằng EV. Ở 15–30bb (tay đôi: tới 50bb) mô hình cho SB, và BB sau limp, all-in nhiều tay đồng chất nối và đôi nhỏ mà thực tế thường limp, check hoặc raise nhỏ: chúng chơi tốt sau flop hơn mức ước lượng ở đây.</li>
-          <li>Sau 3-bet, người open có fold / call / 4-bet nhỏ (2.2× 3-bet khi có vị trí, 2.5× khi không; chỉ khi ≤ 40% stack, thường từ ≈ 40–50bb) / all-in; sau 4-bet nhỏ, người 3-bet có fold / call / all-in (5-bet). Ở stack nông hơn 4-bet luôn là all-in.</li>
-          <li>Pot 3-bet / 4-bet được call khi SPR thấp thường đi hết stack sau flop: một phần pot được tính như all-in (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0%), phần còn lại theo hiện thực hoá ở trên. Pot chỉ có một raise (open rồi call) không áp dụng phần này trong chipEV. Đây cũng là giả định của chúng tôi.</li>
-          <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như lời giải push/fold). Stack mọi người ở bàn bằng nhau (= stack đang xem); các bàn khác theo stack trung bình của Thiết lập giải. Người open đang xem và những người phản ứng với họ tính theo ICM. Khi sau người open còn tối đa 2 vị trí open (CO, BTN, SB), các vị trí đó cũng được giải theo ICM; với các vị trí sớm hơn, các vị trí open sau giữ chiến lược chipEV (quá rộng so với ICM), nên giá trị fold của người open hơi cao và range open ICM hơi chặt hơn thực tế (≤ 1 điểm % ở bubble, tới ~4 điểm % ở bàn cuối ≤ 20bb). Giá trị fold của người phản ứng bỏ qua việc bài của họ chặn range của người phía sau (xấp xỉ như phần reach). Chưa tính bounty. Solver postflop thật: Giai đoạn 4.</li>
-          <li>ICM: pot chỉ có một raise được call cũng có thể đi hết stack sau flop. Khi SPR thấp (SPR 1 ≈ 67%, SPR 2 ≈ 33%, SPR ≥ 3: 0% — như pot 3-bet), một phần pot được tính như all-in giữ nguyên chip trung bình, chỉ thêm rủi ro bị loại; chipEV không đổi. Ở ≥ 20bb (SPR ≥ 3) phần này bằng 0, nên range call của BB và open nhỏ dưới ICM ở 20–30bb có thể vẫn hơi rộng.</li>
+          <li>Pot có người call được tính bằng số đo từ chính solver postflop của app: chúng tôi giải nhiều flop cho các loại pot thường gặp (raise rồi call, 3-bet, 4-bet, SB limp, cold call; stack 15–60bb), xem mỗi tay thực sự lấy được bao nhiêu phần pot khi có và không có vị trí, rồi dùng con số đó ở mọi pot. Đây là số trung bình qua các flop, nên từng tay có thể lệch vài phần trăm pot. Hai chỗ dễ thấy: từ 40bb BB call hơi rộng khi BTN min-raise, và ở 15bb mọi người all-in hơi nhiều.</li>
+          <li>Các nhánh all-in hai người tính chính xác (equity all-in 169×169, hoà chia pot, card removal giữa hai người). Pot 3 người là xấp xỉ: phần pot suy từ equity và từ số đo tay đôi với từng đối thủ, chưa giải riêng pot 3 người sau flop.</li>
+          <li>Mọi vị trí được call open. Sau một người call, những người sau được squeeze hoặc all-in, và riêng BB được call thêm. Sau một 3-bet, những người sau được all-in, hoặc call cú 3-bet all-in. Chưa có: hai người cold call trở lên trước BB, call hoặc 4-bet nhỏ khi gặp open và 3-bet, 4-bet nhỏ khi gặp squeeze, limp ở vị trí khác SB, và người sau một cú squeeze thì coi như fold.</li>
+          <li>SB limp (khi Thiết lập giải để SB “Limp hoặc raise”): SB vào pot với 1bb, BB được check, raise lên một cỡ (3bb; tay đôi 3.5bb) hoặc all-in; gặp raise, SB có fold / call / all-in (không có limp-raise nhỏ). Nhiều tay limp và raise, hay check và raise, gần bằng EV: tần suất chỉ là một trong nhiều cách chơi tốt.</li>
+          <li>Cỡ 3-bet: khoảng 3× open khi có vị trí, 4× khi không; nếu lớn hơn 1/3 stack thì thu nhỏ lại (ít nhất 2.5–2.7× open), không vừa nữa thì chỉ còn all-in. 4-bet nhỏ: khoảng 2.2–2.5× 3-bet, tối đa nửa stack; sau 4-bet nhỏ, người 3-bet có fold / call / all-in.</li>
+          <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như lời giải push/fold). Stack ở bàn là stack đang xem hoặc stack từng ghế; các bàn khác theo stack trung bình của Thiết lập giải. Người open đang xem và những người phản ứng với họ tính theo ICM. Khi sau người open còn tối đa 2 vị trí open (CO, BTN, SB), các vị trí đó cũng được giải theo ICM; với các vị trí sớm hơn, các vị trí open sau giữ chiến lược chipEV (quá rộng so với ICM), nên giá trị fold của người open hơi cao và range open ICM hơi chặt hơn thực tế (≤ 1 điểm % ở bubble, tới ~4 điểm % ở bàn cuối ≤ 20bb). Giá trị fold của người phản ứng bỏ qua việc bài của họ chặn range của người phía sau (xấp xỉ như phần reach). Bounty chỉ tính khi có stack từng ghế.</li>
+          <li>Stack từng ghế (nhập trong Thiết lập giải): mỗi người all-in bằng đúng stack của mình, có side pot. Ai có dưới 4 lần cỡ open thì chỉ open all-in hoặc fold; ai call mà không còn ít nhất bằng số vừa call thì chỉ all-in hoặc fold. Bàn thật vẫn làm được những cách này. Sau một cú all-in ngắn, người sau được call đúng số tiền all-in hoặc all-in đè để đuổi người khác, tối đa 3 người vào pot. Khi một người ngắn đã all-in, hai người còn chip vẫn đánh tiếp với nhau: giá trị phần đó ước lượng như một pot có người call.</li>
+          <li>Bounty (giải PKO / KO, chỉ khi có stack từng ghế): ai lấy hết chip của người bị loại thì được cộng giá trị bounty của họ, quy ra bb như lời giải push/fold. Trong pot có người call, bounty được coi như tiền có sẵn trong pot khi ước lượng tiền có vào hết không. Đây là ước lượng, và mô hình nghiêng về all-in hơi nhiều khi bounty lớn.</li>
+          <li>ICM: pot có người call cũng có thể đi hết stack sau flop, nên một phần pot được tính như all-in: khoảng 60% ở SPR 1, 20% ở SPR 2, vài phần trăm khi sâu hơn. Phần này giữ nguyên chip trung bình, chỉ thêm rủi ro bị loại; chipEV không đổi. Con số cho stack sâu là ước lượng, nên range call dưới ICM chỉ gần đúng.</li>
         </ul>
       </details>
     </div>
   );
 }
 
-function SettingsLine({ settings }: { settings: TournamentSettings }) {
+function SettingsLine({ settings, n }: { settings: TournamentSettings; n: number }) {
   const openSettings = useOpenSettings();
-  const n = settings.tableSize;
   const o = settings.open.openBb;
   return (
     <p className="small pf-settings">
-      {tableLabel(n)} · {anteLabel(settings.ante)} · open {fmtBb(o)}bb · {sbText(settings)}{' '}
+      {tableLabel(n)} · {anteLabel(settings.ante)} · open {fmtBb(o)}bb · {sbText(settings, n)}{' '}
       <button className="link small" onClick={() => openSettings()}>Thiết lập giải</button>
     </p>
   );
 }
 
-function Notices({ settings, icm, icmOff }: { settings: TournamentSettings; icm: boolean; icmOff: boolean }) {
+function Notices({ settings, icm, icmOff, perSeat, bounty: counted, bountyOff }: { settings: TournamentSettings; icm: boolean; icmOff: boolean; perSeat: boolean; bounty: boolean; bountyOff: string | null }) {
   const late = settings.stage !== 'early' && settings.stage !== 'mid';
   const bounty = hasBounty(settings.eventType);
   const parts = [
     late && !icm ? `${STAGE_LABELS[settings.stage]}: đang xem chipEV${icmOff ? '.' : ' — chọn Mô hình ICM bên dưới để tính ICM.'}` : '',
-    bounty ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty (bàn này stack đều nhau). Với ≤ 20bb, lời giải push/fold có bounty.` : '',
+    bounty && !counted ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty. ${bountyOff ? `${bountyOff}.` : perSeat ? 'Bật “Tính bounty” bên dưới.' : 'Chọn “Stack từng ghế” để tính: ai ăn được bounty của ai phụ thuộc stack.'}` : '',
   ].filter(Boolean);
   return (
     <>
@@ -233,14 +248,15 @@ function Notices({ settings, icm, icmOff }: { settings: TournamentSettings; icm:
 /** Opens "Vì sao xấp xỉ?" and scrolls to it (QA B-44b U-8). */
 const showWhy = () => {
   store.set({ whyOpen: true });
-  document.getElementById('pfs-why')?.scrollIntoView({ block: 'nearest' });
+  // After the panel has opened: it is below the results, and a closed one would leave its text off the screen.
+  requestAnimationFrame(() => document.getElementById('pfs-why')?.scrollIntoView({ block: 'start' }));
 };
 
 /**
  * chipEV / ICM switch (B-44b): a fieldset (QA B-44b U-13); ICM disabled with the reason tied to it (U-5). The chipEV
  * radio also stores chipEV on click, so it can be picked while it shows checked because ICM does not apply (R-2).
  */
-function ModelChoice({ model, off, fullChain }: { model: PreflopModel; off: string | null; fullChain: boolean }) {
+function ModelChoice({ model, off, bounty, bountyOff, perSeat, fullChain }: { model: PreflopModel; off: string | null; bounty: boolean | null; bountyOff: string | null; perSeat: boolean; fullChain: boolean }) {
   const icmShown = model === 'icm' && !off;
   const pickChip = () => store.set({ model: 'chipEV' });
   return (
@@ -250,11 +266,13 @@ function ModelChoice({ model, off, fullChain }: { model: PreflopModel; off: stri
       <label><input type="radio" name="pfs-model" checked={icmShown} disabled={off !== null} onChange={() => store.set({ model: 'icm' })}
         aria-describedby={off ? 'pfs-model-off' : icmShown ? 'pfs-model-note' : undefined} /> ICM (so sánh với chipEV)</label>
       {off && <span id="pfs-model-off" className="muted small pf-model-off">{off}{model === 'icm' && ' Đang hiển thị chipEV; ICM bật lại khi áp dụng được.'}</span>}
-      {icmShown && (
+      {bounty !== null && <label><input type="checkbox" checked={bounty} disabled={bountyOff !== null} aria-describedby={bountyOff ? 'pfs-bounty-off' : undefined} onChange={(e) => store.set({ bounty: e.target.checked })} /> Tính bounty</label>}
+      {bounty !== null && bountyOff && <span id="pfs-bounty-off" className="muted small pf-model-off">{bountyOff}.</span>}
+      {(icmShown || bounty) && (
         <span id="pfs-model-note" className="muted small pf-model-note">
-          Tính trên máy bạn (vài giây). {fullChain
-            ? 'Các vị trí open sau người open cũng tính theo ICM.'
-            : 'Xấp xỉ: các vị trí open sau người open vẫn theo chipEV, nên range open ICM hơi chặt hơn thực tế.'}{' '}
+          Tính trên máy bạn ({perSeat && !fullChain ? 'có thể tới một phút hoặc hơn: phải giải cả các vị trí open phía sau' : 'vài giây'}). {fullChain
+            ? `Các vị trí open sau người open cũng tính theo ${preflopModelName({ icm: icmShown, bounty: bounty === true })}.`
+            : `Xấp xỉ: các vị trí open sau người open vẫn theo chipEV${icmShown ? ', nên range open ICM hơi chặt hơn thực tế' : ', chưa tính bounty'}.`}{' '}
           <button type="button" className="link small" onClick={showWhy}>Vì sao xấp xỉ?</button>
         </span>
       )}
@@ -276,10 +294,18 @@ const pickGridStack = (value: string) => {
 /** Villain select label: the villain's role at the node (QA B-44a U-7). */
 const villainSelectLabel = (kind: PreflopNode['kind']) => (isAfterRaise(kind) ? `Người ${FACING_WHAT[kind as PreflopFacingKind]}` : 'Người open');
 
-function Controls({ n, node, choice, onGrid, limp, note, missing }: {
-  n: number; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; limp: boolean; note: string | null; missing: MissingNode | null;
+function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing }: {
+  game: PreflopGame; perSeat: boolean; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; limp: boolean; note: string | null; missing: MissingNode | null;
 }) {
-  const labels = positionLabels(n);
+  const { n } = game, labels = positionLabels(n);
+  const settings = useTournamentSettings(), openSettings = useOpenSettings(), hasStacks = hasSeatStacks(settings);
+  // The stacks entered from the link here are the ones to look at.
+  const wantStacks = useRef<string | null>(null);
+  useEffect(() => {
+    if (wantStacks.current === null || !hasStacks || JSON.stringify(settings.stacks) === wantStacks.current) return;
+    wantStacks.current = null;
+    update({ perSeat: true });
+  }, [settings, hasStacks]);
   const [other, setOther] = useState('');
   const custom = otherStack(other);
   const hint = otherStackHint(other);
@@ -287,10 +313,20 @@ function Controls({ n, node, choice, onGrid, limp, note, missing }: {
   const snap = nearestGridStack(choice.stackBb);
   const openerHero = isOpenerHero(node.kind);
   const villainLabel = villainSelectLabel(node.kind);
-  const heroes = isLimpKind(node.kind) ? [[labels[node.hero], node.hero] as const] : openerHero ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
+  const seats = (from: number, to: number) => labels.map((l, p) => [l, p] as const).slice(from, to);
+  const heroes = isLimpKind(node.kind) ? [[labels[node.hero], node.hero] as const]
+    : isCallKind(node.kind) ? labels.map((l, p) => [l, p] as const).filter(([, p]) => (openerHero ? p < n - 2 : node.hero === node.caller ? p > 0 && p < n - 1 : p > 1))
+      : openerHero ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
   return (
     <>
-      <div className="row">
+      <div className="row" role="radiogroup" aria-label="Nguồn stack">
+        <label><input type="radio" name="pfs-source" checked={!perSeat} onChange={() => update({ perSeat: false })} /> Mọi người cùng stack</label>
+        <label><input type="radio" name="pfs-source" disabled={!hasStacks} checked={perSeat} onChange={() => update({ perSeat: true })} /> Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}</label>
+        <button className="link small" onClick={() => { wantStacks.current = JSON.stringify(settings.stacks ?? null); openSettings('stacks'); }}>{hasStacks ? 'Sửa stack' : 'Nhập stack từng ghế'}</button>
+      </div>
+      {perSeat ? (
+        <p className="small pf-seat-stacks">{game.stacks!.map((s, p) => <span key={p} className={p === node.hero ? 'pf-seat-hero' : ''}>{labels[p]} <b>{fmtBb(s)}bb</b></span>)}</p>
+      ) : <div className="row">
         <label htmlFor="pfs-stack">Stack mỗi người: <b>{fmtBb(choice.stackBb)} bb</b>{offGridStack && ' (giải trực tiếp)'}</label>
         {onGrid ? (
           <input id="pfs-stack" type="range" min={0} max={PF_QUICK_STACKS.length - 1} step={1} value={snap}
@@ -313,18 +349,35 @@ function Controls({ n, node, choice, onGrid, limp, note, missing }: {
             {hint && <span className="muted small pf-other-hint" role="note">{hint}</span>}
           </span>
         )}
-      </div>
-      <div className="row pf-nodes" role="radiogroup" aria-label="Tình huống">
+      </div>}
+      <div className="pf-nodes" role="radiogroup" aria-label="Tình huống">
         {/* The limp nodes only where the SB may limp (or one is still chosen after the settings changed). */}
-        {[...PF_NODE_LABELS, ...PF_LATER_NODE_LABELS, ...(limp || isLimpKind(node.kind) ? PF_LIMP_NODE_LABELS : [])].map(([k, l]) => (
-          <label key={k}><input type="radio" name="pfs-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>
-        ))}
+        {PF_NODE_GROUPS.filter(([, list]) => list.some(([k]) => k === node.kind) || (isLimpKind(list[0][0]) ? limp : isCallKind(list[0][0]) ? n > 2 : true)).map(([name, list]) => {
+          const row = (
+            <div className="row">
+              {list.map(([k, l]) => <label key={k}><input type="radio" name="pfs-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>)}
+            </div>
+          );
+          // The rarer lines are folded away, so on a phone the table stays near the choices.
+          const folded = isLimpKind(list[0][0]) || isCallKind(list[0][0]), chosen = list.some(([k]) => k === choice.kind);
+          return folded ? (
+            <details key={name} className="pf-node-group" open={chosen}>
+              <summary className="small">{name} ({list.length} tình huống)</summary>
+              {row}
+            </details>
+          ) : (
+            <div key={name} className="pf-node-group" role="group" aria-label={name}>
+              <span className="muted small">{name}</span>
+              {row}
+            </div>
+          );
+        })}
       </div>
       {/* Right under the node choice that caused it, with a way out (QA B-44a U-3). */}
       {missing && (
         <p className="small st-rare pf-missing" role="note">
           {missing.text}{' '}
-          <button className="link small" onClick={() => update({ kind: missing.target })}>Xem “{missing.targetLabel}”</button>
+          <button className="link small" onClick={() => update({ kind: missing.target, heroFromBb: n - 1 - node.hero, openerFromBb: n - 1 - node.opener })}>Xem “{missing.targetLabel}”</button>
         </p>
       )}
       <div className="row">
@@ -335,14 +388,21 @@ function Controls({ n, node, choice, onGrid, limp, note, missing }: {
           </select>
         </label>
         {note && <span className="muted small pf-hero-note">{note}</span>}
-        {openerHero && node.kind !== 'rfi' && !isLimpKind(node.kind) && (
+        {isCallKind(node.kind) && (
+          <>
+            {!openerHero && <SeatSelect label="Người open" seats={seats(0, node.caller!)} value={node.opener} n={n} onPick={(openerFromBb) => update({ openerFromBb })} />}
+            {node.hero !== node.caller && <SeatSelect label={node.kind === 'cold3bet' ? 'Người 3-bet' : node.kind === 'coldJam' ? 'Người 3-bet shove' : 'Người call'} seats={seats(node.opener + 1, responderOf(node))} value={node.caller!} n={n} onPick={(callerFromBb) => update({ callerFromBb })} />}
+            {node.hero !== responderOf(node) && <SeatSelect label="Người squeeze" seats={seats(node.caller! + 1, n)} value={responderOf(node)} n={n} onPick={(villainFromBb) => update({ villainFromBb })} />}
+          </>
+        )}
+        {openerHero && node.kind !== 'rfi' && !isLimpKind(node.kind) && !isCallKind(node.kind) && (
           <label>{villainLabel}{' '}
             <select aria-label={villainLabel} value={n - 1 - responderOf(node)} onChange={(e) => update({ villainFromBb: +e.target.value })}>
               {labels.map((l, p) => [l, p] as const).slice(node.hero + 1).map(([l, p]) => <option key={l} value={n - 1 - p}>{l}</option>)}
             </select>
           </label>
         )}
-        {!openerHero && !isLimpKind(node.kind) && (
+        {!openerHero && !isLimpKind(node.kind) && !isCallKind(node.kind) && (
           <label>{villainLabel}{' '}
             <select aria-label={villainLabel} value={n - 1 - node.opener} onChange={(e) => update({ openerFromBb: +e.target.value })}>
               {labels.slice(0, node.hero).map((l, p) => <option key={l} value={n - 1 - p}>{l}</option>)}
@@ -354,12 +414,20 @@ function Controls({ n, node, choice, onGrid, limp, note, missing }: {
   );
 }
 
-interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean; filter: HandFilter; cmp: IcmComparison | null; situation: string | null }
+/** A seat picker of the lines after a cold call; `onPick` gets the seat counted from the BB. */
+function SeatSelect({ label, seats, value, n, onPick }: { label: string; seats: (readonly [string, number])[]; value: number; n: number; onPick: (fromBb: number) => void }) {
+  return (
+    <label>{label}{' '}
+      <select aria-label={label} value={n - 1 - value} onChange={(e) => onPick(+e.target.value)}>
+        {seats.map(([l, p]) => <option key={l} value={n - 1 - p}>{l}</option>)}
+      </select>
+    </label>
+  );
+}
 
-/** From this stack the realization model's known errors show in the opening and calling charts (PFD_WEAK_OPEN_FROM, B-49). */
-const PFD_WEAK_FROM = 25;
+interface ResultsProps { r: PreflopReport; res: PreflopSolution; stale: boolean; filter: HandFilter; cmp: IcmComparison | null; situation: string | null; model: string }
 
-const Results = memo(function Results({ r, res, stale, filter, cmp, situation }: ResultsProps) {
+const Results = memo(function Results({ r, res, stale, filter, cmp, situation, model }: ResultsProps) {
   const inFilter = useMemo(() => HAND_CLASSES.map((h) => matchesFilter(h, filter)), [filter]);
   const opener = r.labels[r.node.opener];
   const title = useRef<HTMLHeadingElement>(null);
@@ -376,43 +444,47 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation }:
     <div className="panel pfs-results">
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
       {res.gridNote && <p className="small pf-gridnote">{gridNoteText(res.gridNote)}</p>}
-      <h3 className="pf-title" ref={title} tabIndex={-1}>{nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
+      <h3 className="pf-title" ref={title} tabIndex={-1}>{nodeTitle(r, model)} <span className="pf-source" title={PF_SOURCE[res.source].tip}>{PF_SOURCE[res.source].label}</span></h3>
       {res.icm && (
         // QA B-44b U-7 / R-1 / P-5: which ICM situation, and the approximations of this answer.
         <p className="small muted pf-icm-situation">
-          ICM · {situation}{res.icm.chain === 'chipEV' ? ' · vị trí open sau theo chipEV (xấp xỉ)' : ''}
+          {model} · {situation}{res.icm.chain === 'chipEV' ? ' · vị trí open sau theo chipEV (xấp xỉ)' : ''}
         </p>
       )}
       {r.rare ? <p className="small st-rare" role="note">{rareText(r)}</p> : <>
+        {r.actions.length === 1 && <p className="small pf-narrow" role="note">{NO_DECISION_TEXT}</p>}
+        {shovesForShort(r) && <p className="small pf-narrow" role="note">{SHOVES_FOR_SHORT_TEXT}</p>}
+        {r.beside !== undefined && <p className="small pf-narrow" role="note">{besideText(r, r.beside)}</p>}
+        {r.node.kind === 'vsCall' && r.node.hero !== r.labels.length - 1 && <p className="small pf-narrow" role="note">{noOvercallText(r.labels[r.node.hero])}</p>}
+        {r.node.kind === 'cold3bet' && <p className="small pf-narrow" role="note">{COLD_3BET_NOTE}</p>}
+        {(r.node.kind === 'vsSqueeze' || r.node.kind === 'callVsSqueeze') && r.stackBb >= 50 && <p className="small pf-narrow" role="note">{SMALL_4BET_NOTE}</p>}
+        {r.stackBb >= DEEP_JAM_BB && raisesLittle(r) && <p className="small pf-narrow" role="note">{RAISES_LITTLE_TEXT}</p>}
+        {jamsALot(r) && <p className="small pf-narrow" role="note">{jamsALotText(r)}</p>}
+        {foldsLittle(r) && <p className="small pf-narrow" role="note">{FOLDS_LITTLE_TEXT}</p>}
+        {sbLoose(r) && <p className="small pf-narrow" role="note">{SB_LOOSE_TEXT}</p>}
+        {r.node.kind === 'vsIso' && !r.actions.includes('raise') && <p className="small pf-narrow" role="note">{LIMP_RAISE_NOTE}</p>}
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(r.labels[villainOf(r.node)], r.openerFreq)}</p>}
         <p className="small pf-summary">{summaryText(r)}</p>
-        {cmp && <p className="small pf-compare">{icmComparisonText(cmp, r.node.kind)}</p>}
+        {cmp && <p className="small pf-compare">{icmComparisonText(cmp, r.node.kind, model)}</p>}
         <div className="row" role="group" aria-label="Lọc tay bài">
           {HAND_FILTERS.map(([f, l]) => (
             <button key={f} className={filter === f ? 'active' : ''} aria-pressed={filter === f} onClick={() => store.set({ filter: f })}>{l}</button>
           ))}
         </div>
-        {r.stackBb >= PFD_WEAK_FROM && (r.node.kind === 'rfi' || r.node.kind === 'vsRaise') && (
-          <p className="small pf-model-note">
-            Bảng này lệch với bàn thật ở vài nhóm tay: đánh giá thấp tay đồng chất nối (T9s–54s, thực tế thường {r.node.kind === 'rfi' ? 'open từ CO, BTN' : 'call được'}),{r.node.kind === 'vsRaise' ? ' BB call ít hơn thực tế, nhất là trước open của vị trí đầu;' : ''}
-            {r.node.kind === 'rfi' ? ' đánh giá cao tay khác chất yếu (K8o, A2o),' : ''} và cho AA, AK all-in quá nhiều. Drill không chấm những tay sát mức này.{' '}
-            <button className="link small" onClick={showWhy}>Vì sao?</button>
-          </p>
-        )}
         {r.stackBb > (JAM_DEALT_MAX[r.node.kind] ?? Infinity) && (
           <p className="small pf-model-note">Ngoài đời hiếm ai all-in sâu như vậy. Range all-in của mô hình ở đây rộng hơn thật, nên đừng call rộng theo bảng này; drill cũng không chia tình huống này.</p>
         )}
         <div className="grid-split">
-          <Grid r={r} title={nodeTitle(r, res.icm ? 'ICM' : 'chipEV')} inFilter={inFilter} moved={cmp?.moved ?? null} />
+          <Grid r={r} title={nodeTitle(r, model)} inFilter={inFilter} moved={cmp?.moved ?? null} />
           <div className="grid-side">
             <Legend r={r} moved={!!cmp?.movedCount} />
-            <Detail r={r} chipFreq={cmp?.chipFreq ?? null} />
+            <Detail r={r} chipFreq={cmp?.chipFreq ?? null} model={model} />
           </div>
         </div>
       </>}
       <p className="small muted pf-footer">
         {res.source === 'grid' ? gridFooterText(res.exploitability, opener, res.iterations, res.converged) : <>
-          <Term id="exploitability">Exploitability</Term> {res.exploitability.toFixed(4)} bb{res.icm ? ' tương đương (ICM)' : ''} / khi fold tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
+          <Term id="exploitability">Exploitability</Term> {res.exploitability.toFixed(4)} bb{res.icm ? ` tương đương (${model})` : ''} / khi fold tới {opener} · {res.iterations} vòng lặp · {fmtSecs(res.ms)}{res.cached ? ' (cache)' : ''}
           {!res.converged && ` — chưa đạt mục tiêu ${res.target} bb`}
         </>}
       </p>
@@ -455,7 +527,7 @@ function Grid({ r, title, inFilter, moved }: { r: PreflopReport; title: string; 
   return <HandGrid label={title} cells={cells} inFilter={inFilter} className="pf-grid" hl={useFocused()} selected={useSelected()} onHover={setHover} onSelect={select} />;
 }
 
-function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[][] | null }) {
+function Detail({ r, chipFreq, model }: { r: PreflopReport; chipFreq: (number | null)[][] | null; model: string }) {
   const h = useFocused();
   if (h < 0) return <p className="small pf-detail"><GridHint /></p>;
   const hand = HAND_CLASSES[h];
@@ -478,9 +550,9 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
             {/* QA B-44b U-3 / P-4 / U-4: what each column holds; the parenthetical on its own line so the table fits 375px. */}
             <tr>
               <th>{hand.label} · {hand.combos.length} combo</th>
-              <th className="numc">{chipFreq ? 'Tần suất ICM' : 'Tần suất'}</th>
+              <th className="numc">{chipFreq ? `Tần suất ${model}` : 'Tần suất'}</th>
               {chipFreq && <th className="numc">Tần suất chipEV</th>}
-              <th className="numc">{chipFreq ? 'EV ICM' : 'EV'}<br /><span className="muted small">({chipFreq ? 'bb tương đương, ' : ''}so với {r.base})</span></th>
+              <th className="numc">{chipFreq ? `EV ${model}` : 'EV'}<br /><span className="muted small">({chipFreq ? 'bb tương đương, ' : ''}{r.actions.length === 1 ? 'đã all-in sẵn' : `so với ${r.base}`})</span></th>
               <th />
             </tr>
           </thead>
@@ -491,13 +563,13 @@ function Detail({ r, chipFreq }: { r: PreflopReport; chipFreq: (number | null)[]
                 <td className="numc">{pct(r.freq[i][h], 1)}</td>
                 {chipFreq && <td className="numc muted">{chipFreq[i][h] === null ? '—' : pct(chipFreq[i][h]!, 1)}</td>}
                 <td className={'numc' + (shownEv(r.evVsFold[i][h]) > 0 ? ' ok' : shownEv(r.evVsFold[i][h]) < 0 ? ' error' : '')}>{fmtEvBb(r.evVsFold[i][h])}</td>
-                <td className="pf-best">{r.best[h] === i ? <><span aria-hidden="true">★</span><span className="pf-best-text"> tốt nhất{away ? ' (giả định)' : ''}</span></> : doubt.includes(r.actions[i]) ? <span className="muted">cũng ổn</span> : tied(i) ? <span className="muted">≈ ngang EV</span> : ''}</td>
+                <td className="pf-best">{r.actions.length === 1 ? '' : r.best[h] === i ? <><span aria-hidden="true">★</span><span className="pf-best-text"> tốt nhất{away ? ' (giả định)' : ''}</span></> : doubt.includes(r.actions[i]) ? <span className="muted">cũng ổn</span> : tied(i) ? <span className="muted">≈ ngang EV</span> : ''}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {doubt.length > 0 && !away && <p className="small">{BLUR_NOTE}</p>}
+      {doubt.length > 0 && !away && <p className="small">{okNote(Math.max(...doubt.map((a) => r.evVsFold[r.best[h]][h] - r.evVsFold[r.actions.indexOf(a)][h])))}</p>}
       {r.node.kind !== 'rfi' && (
         <p className="small">
           Equity vs range {FACING_WHAT[r.node.kind]} của {r.labels[villainOf(r.node)]}: <b>{eq !== undefined && Number.isFinite(eq) ? pct(eq, 1) : '—'}</b>

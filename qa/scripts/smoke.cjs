@@ -704,7 +704,7 @@ async function tab(page, name) {
   rec('pushfold multi: exploitability + iterations reported', /Exploitability: [\d.]+ bb\/ván/.test(mw.summary) && /đã đạt/.test(mw.summary), `${mw.summary.slice(0, 160)} (${mw.ms}ms)`);
   rec('pushfold multi: shove + call grids shown', (await page.locator('.pf-results .grid').count()) === 2 && /UTG shove/.test(await page.locator('h3.pf-shove').textContent()));
   await page.getByRole('group', { name: 'Vị trí shove' }).getByRole('button', { name: 'SB', exact: true }).click();
-  rec('pushfold multi: choose SB opener -> BB call grid', /SB shove/.test(await page.locator('h3.pf-shove').textContent()) && /BB/.test(await page.getByLabel('Người call').inputValue().then(() => page.locator('h3.pf-call').textContent())));
+  rec('pushfold multi: choose SB opener -> BB call grid', /SB shove/.test(await page.locator('h3.pf-shove').textContent()) && /BB/.test(await page.getByLabel('Người call', { exact: true }).inputValue().then(() => page.locator('h3.pf-call').textContent())));
   // B-61: the PKO widening check moved to tests/b61-pko.test.ts (uniform PKO no longer exists).
   await page.getByLabel('Mô hình EV').selectOption('icm');
   rec('pushfold multi: stale result flagged after a settings change', (await page.locator('.pf-results .warn', { hasText: 'Thiết lập đã thay đổi' }).count()) === 1);
@@ -776,9 +776,9 @@ async function tab(page, name) {
   await page.getByRole('group', { name: 'Người shove', exact: true }).getByRole('button', { name: 'SB', exact: true }).click();
   rec('nash chart: BB call vs SB chart', /BB call vs SB shove/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
   await page.getByRole('group', { name: 'Người shove', exact: true }).getByRole('button', { name: 'BTN', exact: true }).click();
-  await page.getByLabel('Người call').selectOption({ label: 'SB' });
+  await page.getByLabel('Người call', { exact: true }).selectOption({ label: 'SB' });
   rec('nash chart: SB call vs BTN chart (any caller)', /^SB call vs BTN shove/.test(await page.locator('h3.nc-title').textContent()) && (await ncVal('AA')) === '20+', await page.locator('h3.nc-title').textContent());
-  await page.getByLabel('Người call').selectOption({ label: 'BB' });
+  await page.getByLabel('Người call', { exact: true }).selectOption({ label: 'BB' });
   await page.getByLabel('Số người ở bàn').selectOption('6');
   await page.waitForSelector('.nc-grid', { timeout: 30000 });
   rec('nash chart: 6-max is shipped (no compute button)', (await page.getByRole('button', { name: /Tính chart/ }).count()) === 0 && /6-max/.test(await page.locator('h3.nc-title').textContent()));
@@ -861,7 +861,7 @@ async function tab(page, name) {
   await page.getByRole('group', { name: 'Lọc tay bài' }).getByRole('button', { name: 'Tất cả' }).click();
   await page.getByRole('radio', { name: /Gặp shove/ }).check();
   await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
-  await page.getByLabel('Người shove').selectOption({ label: 'SB' });
+  await page.getByLabel('Người shove', { exact: true }).selectOption({ label: 'SB' });
   await stIdle();
   rec('study: facing shove node (BB call vs SB)', /^BB call vs SB shove/.test(await stTitle()), await stTitle());
   await stCell('A2o').hover();
@@ -948,13 +948,13 @@ async function tab(page, name) {
     const pfTitle = async () => (await page.locator('h3.pf-title').textContent()).trim();
     const legend = async () => page.locator('.pfs-results .grid-legend').textContent();
     rec('preflop: default RFI spot 25bb chipEV, 169 cells, "Vì sao xấp xỉ?" disclosure, no badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
-      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /^Vì sao xấp xỉ\? — postflop ước lượng/.test((await page.locator('details.pfs-why summary').textContent()).trim())
+      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /^Vì sao xấp xỉ\? — pot có người call là ước lượng/.test((await page.locator('details.pfs-why summary').textContent()).trim())
       && !(await page.locator('details.pfs-why').evaluate((d) => d.open)) && (await page.locator('.pf-approx').count()) === 0, await pfTitle());
     const sum = await page.locator('.pf-summary').textContent();
     rec('preflop: RFI range summary (Raise % and combos)', /Raise [\d.]+% \([\d.]+\/1326 combo\)/.test(sum), sum);
     await page.getByRole('radio', { name: 'Gặp open raise' }).check();
     await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
-    await page.getByLabel('Người open').selectOption({ label: 'BTN' });
+    await page.getByLabel('Người open', { exact: true }).selectOption({ label: 'BTN' });
     await pfIdle();
     const lg = await legend();
     rec('preflop: BB vs BTN open 2bb, legend Call / 3-bet / All-in', /^BB vs BTN open 2bb — 25bb/.test(await pfTitle()) && /Call/.test(lg) && /3-bet/.test(lg) && /All-in/.test(lg), `${await pfTitle()} | ${lg}`);
@@ -978,6 +978,31 @@ async function tab(page, name) {
     await page.getByRole('radio', { name: 'Gặp open shove', exact: true }).check();
     await pfIdle();
     rec('preflop: 15bb facing all-in → "Mở lời giải push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở lời giải push/fold 15bb' }).count()) === 1);
+    // B-48: without stacks in the settings the choice is closed, with a way to enter them; with them, a live solve (page of its own).
+    rec('preflop: "Stack từng ghế" closed until the stacks are entered', await page.getByRole('radio', { name: /^Stack từng ghế .* chưa nhập$/ }).isDisabled()
+      && (await page.locator('.pfs-spot').getByRole('button', { name: 'Nhập stack từng ghế' }).count()) === 1);
+    {
+      const ctx = await browser.newContext(), p = await ctx.newPage();
+      await p.goto(BASE);
+      await p.locator('button.settings-btn').click();
+      const d = p.getByRole('dialog', { name: 'Thiết lập giải đấu' });
+      await d.locator('label.field', { hasText: 'Loại giải' }).locator('select').selectOption('pko');
+      await d.getByRole('button', { name: 'Lưu' }).click();
+      await d.waitFor({ state: 'detached' });
+      await p.evaluate(() => {
+        const k = Object.keys(localStorage).find((x) => /ettings/.test(x) && /"settings"/.test(localStorage.getItem(x))), e = JSON.parse(localStorage.getItem(k));
+        Object.assign(e.settings, { stacks: [25, 40, 12, 60, 18, 30], buttonSeat: 4, heroSeat: 4 });
+        localStorage.setItem(k, JSON.stringify(e));
+      });
+      await p.reload();
+      await p.locator('.main-nav button', { hasText: 'Tra cứu' }).click();
+      await p.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
+      await p.getByRole('radio', { name: /^Stack từng ghế/ }).check();
+      await p.waitForFunction(() => /BTN 60bb — chipEV \+ bounty/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 }).catch(() => {});
+      const title = await p.locator('h3.pf-title').textContent(), cmp = await p.locator('.pf-compare').textContent().catch(() => '');
+      rec('preflop: own stacks with bounties → solved for the seat, compared with chipEV', /^BTN open \(RFI\) — BTN 60bb — chipEV \+ bounty/.test(title) && /^chipEV → chipEV \+ bounty: /.test(cmp), `${title} | ${cmp}`);
+      await ctx.close();
+    }
     // B-43: a stack off the grid is solved on demand.
     await page.getByLabel('Stack khác (bb)').fill('27');
     await page.getByRole('button', { name: 'Giải 27bb' }).click();
@@ -989,7 +1014,7 @@ async function tab(page, name) {
     await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '60', exact: true }).click();
     await page.getByRole('radio', { name: 'Gặp 3-bet', exact: true }).check();
     await page.getByLabel('Vị trí hero').selectOption({ label: 'UTG' });
-    await page.getByLabel('Người 3-bet').selectOption({ label: 'BTN' });
+    await page.getByLabel('Người 3-bet', { exact: true }).selectOption({ label: 'BTN' });
     await page.waitForFunction(() => /^UTG vs BTN 3-bet/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
     await pfIdle();
     const lg3 = await legend();
@@ -997,26 +1022,27 @@ async function tab(page, name) {
       /^UTG vs BTN 3-bet 6bb — 60bb — chipEV/.test(await pfTitle()) && /4-bet 15bb/.test(lg3) && (await page.locator('.pf-grid .pf-cell').count()) === 169
       && /^UTG đến đây với [\d.]+% số tay \(open raise\)\. Trong các tay đó: Defend/.test((await page.locator('.pf-summary').textContent()).trim()) && (await pfSource()) === 'Dữ liệu tính sẵn',
       `${await pfTitle()} | ${lg3}`);
-    // QA B-44a U-1 / U-2 / P-3: unreached classes are hatched without bars, with a legend entry; BTN is not the BB → no-flat notice.
-    rec('preflop B-44a: unreached cells .pf-away (no bars), legend "Không đến được", no-flat notice for a BTN 3-bettor',
+    // QA B-44a U-1 / U-2: unreached classes are hatched without bars, with a legend entry.
+    rec('preflop B-44a: unreached cells .pf-away (no bars), legend "Không đến được"',
       (await page.locator('.pf-grid .pf-cell.pf-away').count()) > 0 && (await page.locator('.pf-grid .pf-cell.pf-away .pf-bars > span').count()) === 0
-      && /Không đến được/.test(lg3) && (await page.locator('.pf-noflat-later').count()) === 1, `${await page.locator('.pf-grid .pf-cell.pf-away').count()} away`);
+      && /Không đến được/.test(lg3), `${await page.locator('.pf-grid .pf-cell.pf-away').count()} away`);
     await page.getByRole('radio', { name: 'Gặp 4-bet', exact: true }).check();
     await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
-    await page.getByLabel('Người 4-bet').selectOption({ label: 'UTG' });
+    await page.getByLabel('Người 4-bet', { exact: true }).selectOption({ label: 'UTG' });
     await page.waitForFunction(() => /^BTN vs UTG 4-bet/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
     await pfIdle();
     rec('preflop B-44: BTN vs UTG 4-bet 15bb, legend Fold / Call / All-in', /^BTN vs UTG 4-bet 15bb — 60bb/.test(await pfTitle()) && /Call/.test(await legend()) && /All-in 60bb/.test(await legend()),
       `${await pfTitle()} | ${await legend()}`);
-    await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '25', exact: true }).click();
+    await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '20', exact: true }).click();
     await page.waitForSelector('.pf-missing', { timeout: 60000 });
-    rec('preflop B-44: 25bb has no 4-bet to size → message pointing to "Gặp 4-bet shove"', /Gặp 4-bet shove/.test(await page.locator('.pf-missing').textContent()));
+    rec('preflop B-44: 20bb has no 4-bet to size → message pointing to "Gặp 4-bet shove"', /Gặp 4-bet shove/.test(await page.locator('.pf-missing').textContent()));
     // QA B-44a U-3: the notice sits in the spot panel and its button switches to the node it names.
     await page.locator('.pfs-spot .pf-missing').getByRole('button', { name: 'Xem “Gặp 4-bet shove”' }).click();
     await page.waitForFunction(() => /^BTN vs UTG 4-bet shove/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 });
     rec('preflop B-44a: "Xem “Gặp 4-bet shove”" switches node (BTN vs UTG 4-bet shove, villain select "Người 4-bet shove")',
-      (await page.getByRole('radio', { name: 'Gặp 4-bet shove', exact: true }).isChecked()) && (await page.getByLabel('Người 4-bet shove').count()) === 1, await pfTitle());
+      (await page.getByRole('radio', { name: 'Gặp 4-bet shove', exact: true }).isChecked()) && (await page.getByLabel('Người 4-bet shove', { exact: true }).count()) === 1, await pfTitle());
     await page.getByRole('radio', { name: 'Open (RFI)' }).check();
+    await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '25', exact: true }).click();
     // B-44b: ICM on demand (default settings: mid stage, payouts) — title "— ICM", comparison line, chipEV column.
     await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
     await pfIdle();

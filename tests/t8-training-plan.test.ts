@@ -6,7 +6,7 @@ import { drawInBand } from '../src/lib/drillFilter';
 import { fieldSpot } from '../src/lib/drillField';
 import { effectiveStack } from '../src/lib/study';
 import { defaultDrillConfig, drillConfigErrors, DrillGrade, drillRecord, DrillRecord, drillStageSettings, generateSpot, readRecord } from '../src/lib/drill';
-import { pfdConfigErrors, PFD_STACKS } from '../src/lib/drillPreflop';
+import { pfdConfigErrors, PFD_KINDS, PFD_STACKS } from '../src/lib/drillPreflop';
 import { icmPrint, pfdReplay, PfdDecision, readPfdDecision } from '../src/lib/drillPreflopHistory';
 import { depthBucket, replaySpot } from '../src/lib/drillReport';
 import {
@@ -175,7 +175,7 @@ describe('leak profile', () => {
   });
 
   it('every group a row can fall in is a known key; the preflop bands cover the drill stacks once', () => {
-    expect(GROUP_KEYS.size).toBe(2 * 4 + 12 * 3);
+    expect(GROUP_KEYS.size).toBe(2 * 4 + PFD_KINDS.length * 3);
     expect(PFD_BANDS.flatMap((b) => b.stacks)).toEqual(PFD_STACKS);
   });
 

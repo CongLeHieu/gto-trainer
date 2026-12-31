@@ -56,7 +56,7 @@ describe('planSpot', () => {
     const { h, s } = spots(PKO);
     expect(planSpot(h, s[0])).toEqual({ model: null, reason: 'Pot đã có người limp: chỉ chấm BB gặp SB limp' });
     expect(planSpot(h, s[1]).model).toBeNull();
-    expect((planSpot(h, s[1]) as { reason: string }).reason).toMatch(/3-bet/);
+    expect((planSpot(h, s[1]) as { reason: string }).reason).toMatch(/đã có người limp/);
     expect((plan1(GG) as { reason: string }).reason).toMatch(/^Gặp open raise ở 10\.1bb/);
   });
 });
@@ -80,7 +80,17 @@ describe('poker-critic hh-2 regressions', () => {
   it('P-7: bounty events carry the chipEV note; D-2: every decision has a situation label', () => {
     expect((plan1(BBA.replace('$10+$1 USD', '$4.40+$5+$0.60 USD')) as PreflopPlan).notes).toContain(BOUNTY_NOTE);
     const { s } = spots(PKO);
-    expect(s.map(situationLabel)).toEqual(['Có người limp', 'Gặp 3-bet all-in 14.9bb của SB']);
+    expect(s.map(situationLabel)).toEqual(['Có người limp', 'Gặp 3-bet shove 14.9bb của SB']);
+  });
+});
+
+describe('the size of the hero\'s own 3-bet (cold-calls R-4)', () => {
+  const at = (to: number) => plan1(VS_RAISE.replace('Hero: calls 2400', `Hero: raises ${to - 2400} to ${to}`).replace('Seat 5: Hero (21600 in chips)', 'Seat 5: Hero (48000 in chips)').replace('Seat 3: p3 (25000 in chips)', 'Seat 3: p3 (48000 in chips)'));
+  it('is compared with the solution\'s: near it scored (with a note), far from it not', () => {
+    expect(at(7200)).toMatchObject({ situation: 'vsRaise', action: 'raise' });
+    const near = at(8400) as PreflopPlan;
+    expect(near.notes.some((x) => /^Bạn 3-bet 7bb → lời giải 3-bet/.test(x))).toBe(true);
+    for (const to of [4800, 18000]) expect((at(to) as { reason: string }).reason).toMatch(/^Bạn 3-bet lên .*bb: lời giải chỉ có cỡ/);
   });
 });
 
@@ -95,13 +105,18 @@ describe('facing a 3-bet after an open (realism-2 D-6)', () => {
     const r = await analyzeSpot(h, s, solvers);
     expect(r.result).toMatchObject({ chosen: 'Fold' });
   });
-  it('an all-in 3-bet is a call or a fold; another size or another seat is not guessed, and the row says what was done', () => {
+  it('the hero\'s own 4-bet is compared with the solution\'s size too (QA cold-calls R2-3)', () => {
+    const four = (to: number) => second(threeBet('p9', 9600, `raises ${to - 9600} to ${to}`).replace(/(Hero|p9) \((\d+) in chips\)/g, '$1 (60000 in chips)')).p;
+    expect(four(21600)).toMatchObject({ situation: 'vs3bet', action: 'raise' });
+    expect((four(36000) as { reason: string }).reason).toMatch(/^Bạn 4-bet lên 30bb: lời giải chỉ có cỡ/);
+  });
+  it('an all-in 3-bet is a call or a fold; another size is not guessed, and the row says what was done', () => {
     expect(second(threeBet('p9', 36000, 'calls 33600 and is all-in')).p).toMatchObject({ situation: 'vs3betJam', action: 'call', node: { kind: 'vs3betJam' } });
     expect(second(threeBet('p9', 15600, 'folds')).p).toMatchObject({ model: null, reason: '3-bet lên 13bb: lời giải chỉ có cỡ 8bb' });
     const deep = second(threeBet('p9', 72000, 'folds').replace(/(Hero|p9) \((\d+) in chips\)/g, '$1 (72000 in chips)'));
     expect(deep.p).toMatchObject({ model: null, reason: expect.stringMatching(/Gặp all-in ở/) }); // critic P-2
     const sb = second(threeBet('p7', 9600, 'calls 7200'));
-    expect(sb.p).toMatchObject({ model: null, reason: expect.stringMatching(/người 3-bet là BB/) });
+    expect(sb.p).toMatchObject({ model: 'preflop', situation: 'vs3bet', action: 'call', node: { kind: 'vs3bet', hero: 3, opener: 3, responder: 4 } }); // graded since B-47
     expect(situationLabel(sb.s)).toBe('Gặp 3-bet 8bb của SB');
     expect(actionText(sb.s)).toBe('call 6bb');
   });
@@ -124,8 +139,30 @@ describe('analyzeSpot (real solves)', () => {
     expect(bad.result).toMatchObject({ chosen: 'Raise', best: 'Fold' });
     expect((bad.result as { lossBb: number }).lossBb).toBeGreaterThan(0);
   });
-  it('a BTN flat of an open is not in the model (BB-only flats)', async () => {
-    expect((await run(VS_RAISE)).result).toEqual({ model: null, reason: 'Mô hình chỉ cho BB call open (các vị trí khác 3-bet hoặc fold)' });
+  it('an error is checked again at the stacks of the hand, at its own table (B-48)', async () => {
+    const seen: (readonly number[] | undefined)[] = [];
+    const spy: HhSolvers = { ...solvers, preflop: (g, k) => { seen.push(g.stacks); return solvers.preflop(g, k); } };
+    const go = async (t: string) => { const { h, s } = spots(t); seen.length = 0; return analyzeSpot(h, s[0], spy); };
+    const bad = await go(BBA.replace('[7s 7c]', '[7s 2c]'));
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toBeUndefined();
+    expect(seen[1]!.map((x) => +x.toFixed(1))).toEqual([25, 20.8, 18, 11.7, 33.3]);
+    expect(bad.plan).toMatchObject({ node: { hero: 2, opener: 2 }, game: { n: 5 }, modelLabel: 'Preflop · stack thật · 5 người · BB ante 1bb · open 2bb' });
+    expect(bad.result).toMatchObject({ best: 'Fold', notes: [] });
+    await go(BBA); // no error: one solve
+    expect(seen).toHaveLength(1);
+    // A blind with less than the solver's shortest stack does not leave the uniform answer standing.
+    await go(BBA.replace('[7s 7c]', '[7s 2c]').replace('p7 (14000 in chips)', 'p7 (1800 in chips)'));
+    expect(seen).toHaveLength(2);
+    expect(Math.min(...seen[1]!)).toBe(2);
+    // Everybody about even: the uniform solution already is the hand.
+    await go(BBA.replace('[7s 7c]', '[7s 2c]').replace(/(Seat \d: \w+) \(\d+ in chips\)/g, '$1 (24000 in chips)'));
+    expect(seen).toHaveLength(1);
+  });
+  it('a BTN flat of an open is graded (B-47)', async () => {
+    const r = (await run(VS_RAISE)).result as { chosen: string; lossBb: number };
+    expect(r.chosen).toBe('Call');
+    expect(r.lossBb).toBeLessThan(0.3);
   });
   it('a failed solve becomes a not-covered result; summarize counts only scores', async () => {
     const { h, s } = spots(SHORT);

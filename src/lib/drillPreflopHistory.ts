@@ -13,7 +13,7 @@ import { POSITION_ORDER, positionLabels } from './chips';
 import { HAND_BY_LABEL, HAND_CLASSES } from './hands';
 import { isInt, isNum, isObject } from './num';
 import type { PfAction } from './preflop';
-import { isLimpKind, isOpenerHero, PreflopNode, PreflopNodeKind, responderOf } from './preflopStudy';
+import { callNode, isCallKind, isLimpKind, isOpenerHero, PreflopNode, PreflopNodeKind, responderOf } from './preflopStudy';
 import { Ante, ANTE_MAX, AnteType, TABLE_SIZES, TableSize, TournamentSettings, withTableSize } from './tournament';
 
 /** Compact spot stored with a decision (jsonb). Seats in action order. */
@@ -23,6 +23,8 @@ export interface PfdSpotSummary {
   opener: number;
   /** Absent: the hero (as PreflopNode). */
   responder?: number;
+  /** The seat that called the open (the nodes after a cold call). */
+  caller?: number;
   ante: Ante;
   openBb: number;
   /** The SB could limp (settings `open.sb`); absent: raise or fold. */
@@ -105,7 +107,7 @@ export function pfdDecision(x: PfdRecordInput, at = new Date()): PfdDecision {
     session_id: x.sessionId, node: node.kind, stack_bb: x.stackBb, model: x.model, hand: HAND_CLASSES[x.cls].label,
     action: x.actions[score.chosen], best: x.actions[score.best], grade: score.grade, ev_loss_bb: round6(score.lossBb), stake_bb: round6(score.stakeBb),
     spot: {
-      n: s.tableSize, hero: node.hero, opener: node.opener, ...(node.responder === undefined ? {} : { responder: node.responder }),
+      n: s.tableSize, hero: node.hero, opener: node.opener, ...(node.responder === undefined ? {} : { responder: node.responder }), ...(node.caller === undefined ? {} : { caller: node.caller }),
       ante: { ...s.ante }, openBb: s.open.openBb, ...(s.open.sb === 'limpRaise' ? { sbLimp: true as const } : {}), title: x.title, act: x.labels[score.chosen], bestAct: x.labels[score.best], hard: x.hard,
       ...(x.replay ? { replay: true as const } : { level: x.level }),
       ...(x.rng ? { rng: x.rng } : {}), ...(x.timeout ? { timeout: true as const } : {}), ...(x.tb ? { tb: x.tb } : {}), ...(x.ms === undefined ? {} : { ms: x.ms }),
@@ -117,9 +119,14 @@ export function pfdDecision(x: PfdRecordInput, at = new Date()): PfdDecision {
 
 /** The recorded node when its seats fit the kind and the table, else null. */
 function nodeOf(kind: PreflopNodeKind, s: Record<string, unknown>): PreflopNode | null {
-  const { n, hero, opener, responder } = s;
+  const { n, hero, opener, responder, caller } = s;
   if (!TABLE_SIZES.includes(n as TableSize) || !isInt(hero) || !isInt(opener) || (responder !== undefined && !isInt(responder))) return null;
   const node: PreflopNode = { kind, hero, opener, ...(responder === undefined ? {} : { responder }) };
+  if (isCallKind(kind)) {
+    if (!isInt(caller) || !isInt(responder) || !(opener >= 0 && opener < caller && caller < responder && responder < (n as number))) return null;
+    const at = callNode(kind, opener, caller, responder);
+    return at.hero === hero ? at : null;
+  }
   if (opener < 0 || opener > (n as number) - 2 || isOpenerHero(kind) !== (hero === opener)) return null;
   const j = responderOf(node);
   if (kind === 'rfi') return node;
@@ -204,7 +211,7 @@ export interface PfdReport {
   worst: PfdDecision[];
 }
 
-export const pfdSpotKey = (r: PfdDecision): string => [r.node, r.stack_bb, r.model, r.hand, r.spot.n, r.spot.hero, r.spot.opener, r.spot.responder ?? '',
+export const pfdSpotKey = (r: PfdDecision): string => [r.node, r.stack_bb, r.model, r.hand, r.spot.n, r.spot.hero, r.spot.opener, r.spot.responder ?? '', ...(r.spot.caller === undefined ? [] : [r.spot.caller]),
   ...(r.spot.sbLimp && (r.model === 'icm' || r.spot.opener === r.spot.n - 2) ? ['limp'] : [])].join('|'); // the SB's own sub-game depends on his limp
 
 /** The report of one session's decisions (any order). */

@@ -360,7 +360,7 @@ if (!ONLY || ONLY === 'preflop') {
   ];
   for (const [id, game, k] of cases) {
     const r = solvePreflopOpener(m, game, k);
-    record({ id, value: timeMs(() => solvePreflopOpener(m, game, k), 3, 1), unit: 'ms', better: 'lower', note: `${r.iterations} iterations, exploitability ${r.exploitability.toFixed(4)} bb` });
+    record({ id, value: timeMs(() => solvePreflopOpener(m, game, k), 1, 0), unit: 'ms', better: 'lower', note: `${r.iterations} iterations, exploitability ${r.exploitability.toFixed(4)} bb` });
   }
   const res = solvePreflopOpener(m, g(8, 25), 0);
   const eqs = preflopEquities(m, res);

@@ -26,7 +26,7 @@ const settle = (page, re) => page.waitForFunction((s) => new RegExp(s).test(docu
     const page = await browser.newPage({ viewport });
     await study(page);
     const text = (s) => page.locator(s).first().textContent();
-    const node = (l) => page.locator('.pf-nodes').getByText(l, { exact: true }).click();
+    const node = async (l) => { const at = page.locator('.pf-nodes').getByText(l, { exact: true }); if (!(await at.isVisible())) await page.locator('.pf-nodes summary', { hasText: 'SB limp' }).click(); await at.click(); };
     await page.getByLabel('Vị trí hero').selectOption({ label: 'SB' });
     await settle(page, '^SB open');
     rec(`${tag}: SB first in has a limp`, /Limp \d/.test(await text('.pf-summary')), await text('.pf-summary'));

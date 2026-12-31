@@ -2,9 +2,7 @@
 // not covered by tests/b44-*.test.ts. Read-only on src/.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-  calledPot, PF_TERMINALS, PreflopGame, preflopSizes, REALIZATION, terminalStacks,
-} from '../../src/lib/preflop';
+import { PreflopGame, preflopSizes } from '../../src/lib/preflop';
 import { decodeOpener, PF_GRID, preflopGridRef, PreflopGridFile } from '../../src/lib/preflopGrid';
 import { PREFLOP_GRID_ID } from '../../src/lib/preflopGridId';
 import { missingNodeText, preflopNode } from '../../src/lib/preflopStudy';
@@ -36,52 +34,7 @@ describe('B-44a tester: sizes', () => {
   });
 });
 
-describe('B-44a tester: terminal accounting', () => {
-  it('every terminal (new ones included) conserves chips, for each responder, uneven live stacks and any share', () => {
-    for (const [n, ante] of [[2, ANTES[1]], [9, ANTES[1]], [6, ANTES[2]], [8, ANTES[0]]] as const) {
-      const game = g(n, 60, ante);
-      for (let k = 0; k <= n - 2; k++) for (let j = k + 1; j < n; j++) for (const t of PF_TERMINALS) {
-        const outcomes = t.endsWith('Showdown') ? ['k', 'j', 'tie'] : ['srp', 'threeBetPot', 'fourBetPot'].includes(t) ? [0, 0.37, 1] : [undefined];
-        for (const o of outcomes) {
-          const st = terminalStacks(game, k, j, t, o as never);
-          expect(st.reduce((a, b) => a + b, 0), `${n} ${t} k${k} j${j} ${String(o)}`).toBeCloseTo(n * 60, 9);
-          for (const v of st) expect(v).toBeGreaterThanOrEqual(-1e-9);
-        }
-      }
-    }
-  });
-
-  it('uncontested 4-bet / 5-bet pots: the folder loses exactly his 3-bet / 4-bet', () => {
-    const game = g(8, 60, ANTES[1]);
-    const sz = preflopSizes(game, 0);
-    const live = sz.allIn;
-    for (const j of [5, 7]) {
-      const ff = terminalStacks(game, 0, j, 'fourBetFold');
-      expect(ff[j]).toBeCloseTo(live[j] - sz.threeBet[j]!, 9);
-      const f5 = terminalStacks(game, 0, j, 'fiveBetFold');
-      expect(f5[0]).toBeCloseTo(live[0] - sz.fourBet[j]!, 9);
-      // The 5-bet showdown is an all-in: the loser keeps the excess of a bigger live stack only.
-      const sd = terminalStacks(game, 0, j, 'fiveBetShowdown', 'j');
-      expect(sd[0]).toBeCloseTo(Math.max(0, live[0] - live[j]), 9);
-    }
-  });
-
-  it('calledPot: potEff = 2·invEff + dead, φ ∈ [0, 1], invEff ∈ [inv, E], monotone in inv', () => {
-    for (const E of [14, 24, 39, 59]) for (const dead of [1.5, 2.5, 9]) {
-      let lastPhi = -1;
-      for (let inv = 1; inv <= E; inv += 0.5) {
-        const c = calledPot(REALIZATION, inv, E, dead);
-        expect(c.potEff).toBeCloseTo(2 * c.invEff + dead, 9);
-        expect(c.phi).toBeGreaterThanOrEqual(0);
-        expect(c.phi).toBeLessThanOrEqual(1);
-        expect(c.invEff).toBeGreaterThanOrEqual(inv - 1e-9);
-        expect(c.invEff).toBeLessThanOrEqual(E + 1e-9);
-        expect(c.phi).toBeGreaterThanOrEqual(lastPhi - 1e-12);
-        lastPhi = c.phi;
-      }
-    }
-  });
-});
+// Terminal accounting: the tree is generic since B-47, see "chips" in tests/preflop-tree.test.ts.
 
 describe('B-44a tester: grid format 3', () => {
   const dir = new URL(`../../public/preflop/${PREFLOP_GRID_ID}/`, import.meta.url);

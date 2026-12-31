@@ -6,24 +6,25 @@
 // Pure: the page passes the loaders, the live solver and the function that asks the player (PlayDeps).
 import { rng } from '../cards';
 import { DrillGrade } from '../drill';
-import { actionLabels, pfLosses, scorePreflop } from '../drillPreflop';
+import { actionLabels, scorePreflop } from '../drillPreflop';
 import { evaluate } from '../evaluator';
 import { classOf } from '../hands';
 import { fmtBb } from '../format';
 import { CalledPot, inPosition, PreflopGame, preflopSizes } from '../preflop';
-import { isOpenerHero, PreflopNode, PreflopNodeKind, preflopReport } from '../preflopStudy';
+import { isOpenerHero, PreflopNode, PreflopNodeKind, preflopReport, PreflopReport } from '../preflopStudy';
 import type { PreflopSolution } from '../preflopService';
 import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopNode, PostflopSolution, Street, STREETS } from '../postflop/postflop';
 import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import { PlayerSkew, skewLead, skewStrategy } from '../postflop/skew';
 import { Bot, BOTS, botSpot, GTO_BOT, isFlawed, preflopPlay, Solution } from './bots';
-import { decodeFlop, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
+import { fairExploit, fairPreflop, TOP_PAIR_NOTE, topPairOrBetter } from './fairGrade';
+import { decodeFlop, fitPot, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
 import { ALLIN_FROM, closestSize, facingMore, ownSize, round1, shareAt } from './sizes';
-import { bbSeat, flopsOf, LIVE_LIMITS, liveConfig, OwnSize, playGame, PlaySpot } from './spots';
+import { bbSeat, flopsOf, hasFlops, LIVE_LIMITS, liveConfig, OwnSize, playGame, PlaySpot } from './spots';
 
 /** The called pot an action leads to ("node action"), where the hand must be in the range its postflop solution was made for. */
 const POT_OF: Partial<Record<string, CalledPot>> = {
-  'rfi raise': 'srp', 'rfi call': 'limpPot', 'vsRaise call': 'srp', 'vsRaise raise': 'threeBetPot', 'vs3bet call': 'threeBetPot',
+  'rfi raise': 'srp', 'rfi call': 'limpPot', 'vsRaise call': 'srp', 'vsRaise raise': 'threeBetPot', 'vs3bet call': 'threeBetPot', 'vs3bet raise': 'fourBetPot',
   'vsLimp call': 'limpPot', 'vsLimp raise': 'isoPot', 'vsIso call': 'isoPot',
 };
 
@@ -39,7 +40,7 @@ export interface PlayOption {
 }
 
 /** Why a decision has no grade. */
-export type NoGrade = 'offRange' | 'thin' | 'unstable' | 'size';
+export type NoGrade = 'offRange' | 'thin' | 'unstable' | 'size' | 'model';
 
 /**
  * A choice of the player against the best exploit of this bot: EV each option loses (bb), and the grade. `best`: the best
@@ -61,6 +62,8 @@ export interface PlayDecision {
   loss: number[] | null;
   grade: DrillGrade | null;
   noGrade?: NoGrade;
+  /** Why `grade` (not the one of `exploit`) is milder than the solver's numbers (fairGrade.ts). */
+  note?: string;
   /** The player's preflop choices: the best option (ExploitGrade.best). */
   best?: number;
   /** The player's choices against a flawed bot: the second grade. */
@@ -249,6 +252,20 @@ const postflopLabel = (kind: ActionKind, to: number): string => {
   return kind === 'fold' ? 'Fold' : kind === 'check' ? 'Check' : kind === 'call' ? `Call ${x}bb` : kind === 'bet' ? `Bet ${x}bb` : kind === 'raise' ? `Raise ${x}bb` : `All-in ${x}bb`;
 };
 
+/**
+ * The report without its raise when that raise leads to a pot without solved flops (`hasFlops`): the page says beside the buttons that a
+ * real table has it. A hand that mostly raises plays its best other action instead.
+ */
+function playable(r: PreflopReport, spot: PlaySpot): PreflopReport {
+  const i = r.actions.indexOf('raise'), pot = POT_OF[`${r.node.kind} raise`];
+  if (i < 0 || !pot || hasFlops(spot, pot)) return r;
+  const drop = <T>(x: readonly T[]): T[] => x.filter((_, a) => a !== i);
+  const evVsFold = drop(r.evVsFold), left = drop(r.freq);
+  const best = r.best.map((b, h) => (b === i ? evVsFold.reduce((top, e, a) => (e[h] > evVsFold[top][h] ? a : top), 0) : b > i ? b - 1 : b));
+  const freq = left.map((f, a) => f.map((x, h) => (r.freq[i][h] < 0.5 ? x / left.reduce((s, y) => s + y[h], 0) : a === best[h] ? 1 : 0)));
+  return { ...r, actions: drop(r.actions), sizes: drop(r.sizes), summary: drop(r.summary), evVsFold, freq, best };
+}
+
 type Losses = (node: number, opponent: Float64Array) => Promise<Float64Array | null>;
 type Phase = {
   sol: PostflopSolution;
@@ -275,7 +292,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const real = opponent.pre ? await deps.exploit(game, k, opponent, !heroOpens) : res;
   const seatOf = (w: Who) => ((w === 'hero') === heroOpens ? k : bbs);
   const live = preflopSizes(game, k).allIn;
-  const pots = new Map(spot.pots.map((p) => [p, preflopSpot(game, res, bbs, p)]));
+  const pots = new Map(spot.pots.map((p) => [p, preflopSpot(game, res, bbs, p, true)]));
   const realPots = opponent.pre ? new Map(spot.pots.map((p) => [p, botSpot(game, res, real, p, !heroOpens)])) : pots;
   /** The range the postflop solution of the pot was made for holds class `cls` in that seat. */
   const holds = (s: PreflopSpot | null | undefined, seat: number, cls: number) => !!s && s.ranges[s.seats.indexOf(seat)][cls] > 0;
@@ -356,13 +373,13 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const preflopStep = async (kind: PreflopNodeKind): Promise<ActionKind> => {
     const node: PreflopNode = isOpenerHero(kind) ? { kind, hero: k, opener: k, responder: bbs } : { kind, hero: bbs, opener: k };
     const who = whoIs(node.hero), cls = classOf(...v[who].cards);
-    const r = preflopReport(res, node);
+    const full = preflopReport(res, node), r = playable(full, spot);
     const labels = actionLabels(r), chips = (x: number) => fmtBb(allDeals ? Math.round(10 * x) / 10 : x); // heads-up stacks are any number of bb
     const cap = Math.min(start.hero, start.bot);
     const to = r.actions.map((a, i) => (a === 'fold' ? v.bet[who] : a === 'call' ? Math.min(v.bet[other(who)], start[who]) : a === 'allin' ? start[who] : r.sizes[i]));
     const options = r.actions.map((a, i): PlayOption => ({ label: a === 'call' && to[i] - v.bet[who] > 0 && kind !== 'rfi' ? `Call ${chips(Math.min(to[i], cap) - v.bet[who])}bb` : a === 'allin' && allDeals ? `All-in ${chips(to[i])}bb` : labels[i], kind: a === 'call' && kind === 'vsLimp' ? 'check' : a, adds: to[i] - v.bet[who] }));
     const freq = r.freq.map((f) => f[cls]);
-    const versus = opponent.pre ? preflopReport(real, node) : r;
+    const versus = opponent.pre ? playable(preflopReport(real, node), spot) : r;
     // the hand must still be in the range the postflop solution was made for
     const stays = (i: number) => {
       const a = r.actions[i];
@@ -377,24 +394,27 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const facesJam = r.actions.length === 2 && r.actions.includes('fold') && r.actions.includes('call');
     const top = s.ev[s.best];
     // a hand the solver would not bring here, or whose own main action "loses" chips, has no reliable EV
-    const noGrade: NoGrade | undefined = !reached ? (facesJam ? undefined : 'offRange') : freq.some((f, i) => f >= 0.25 && top - s.ev[i] >= 0.3) ? 'unstable' : undefined;
+    const unsure: NoGrade | undefined = !reached ? (facesJam ? undefined : 'offRange') : freq.some((f, i) => f >= 0.25 && top - s.ev[i] >= 0.3) ? 'unstable' : undefined;
     // the softened losses are for grading the player; the bot's are the plain EV gaps (review.ts botPlay)
-    const loss = noGrade ? null : who === 'hero' ? pfLosses(r, cls).loss : s.ev.map((e) => Math.max(0, top - e));
+    const fair = who === 'hero' ? fairPreflop(r, cls, chosen) : null;
+    const noGrade: NoGrade | undefined = unsure ?? (fair && !fair.grade ? 'model' : undefined);
+    const loss = noGrade ? null : fair ? fair.loss : s.ev.map((e) => Math.max(0, top - e));
     const seen = { who, street: 'preflop' as const, options, chosen, pot: v.pot, freq: reached ? freq : null, loss };
     // `stays` knows the ranges of this opponent: another type with a flaw here also calls with hands that this one never does
     const oddsFor = (b: Bot) => {
-      const own = preflopPlay(res, kind, b, cls);
+      const all = preflopPlay(res, kind, b, cls)?.filter((_, i) => r.actions.includes(full.actions[i]));
+      const own = all?.some((f) => f > 0) ? all : null; // null too for a hand that only makes the raise left out
       return botOdds(own ?? freq, own && b !== opponent ? (i) => r.actions[i] === 'call' || stays(i) : stays)[chosen];
     };
     if (who === 'bot') record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
     else {
-      const own = { loss, grade: noGrade ? null : s.grade, noGrade, best: s.best };
+      const own = { loss, grade: noGrade ? null : fair!.grade, noGrade, best: s.best };
       let exploit: ExploitGrade = own;
       if (opponent.pre) {
-        const x = scorePreflop(versus, cls, chosen);
-        exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss: pfLosses(versus, cls).loss, grade: x.grade, best: x.best };
+        const { loss, grade, best } = fairExploit(r, versus, cls, chosen);
+        exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss, grade, best };
       }
-      record({ ...seen, ...own, ...(flawed ? { exploit } : {}) });
+      record({ ...seen, ...own, ...(!noGrade && fair!.note ? { note: fair!.note } : {}), ...(flawed ? { exploit } : {}) });
     }
     putTo(who, to[chosen]);
     show();
@@ -430,7 +450,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   collect();
 
   const { file, suits } = await drawFlop(deps, spot, called, [...cards[0], ...cards[1]], rand);
-  const solved = decodeFlop(file, suits, opponent.id);
+  const solved = fitPot(decodeFlop(file, suits, opponent.id), pre.pot);
   for (const c of solved.flop) deck.splice(deck.indexOf(c), 1);
   show({ street: 'flop', board: solved.flop.slice().sort((a, b) => b - a) });
   // a heads-up match has any stack, the flop file the nearest solved one: the ranges and the all-ins are those of this hand
@@ -605,6 +625,10 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           const why = (x: number[] | null, rare: boolean): NoGrade | undefined => no ?? (h < 0 ? 'offRange' : !x || sol.exploitability > MAX_ROUGH ? 'unstable' : rare ? 'thin' : undefined);
           const rough: NoGrade | undefined = loss && inRange && unfinished(loss[i], pot, freq![i]) ? 'unstable' : undefined;
           const noGrade = why(loss, thin) ?? rough;
+          // the BB's range has no sets here, so the solver raises top pair where players call (fairGrade.ts)
+          const capped = POT_LIMITS.inaccuracy * pot * 0.99;
+          const eased = !noGrade && called === 'srp' && street === 'flop' && v.hero.seat === bbs && kinds[i] === 'call' && facing < behind && loss![i] > capped && topPairOrBetter(v.hero.cards, v.board);
+          if (eased) loss![i] = capped;
           let exploit: ExploitGrade | undefined;
           if (flawed) {
             const x = no ? null : await mineOf(exploits), none = why(x, playedShare < THIN_SHARE) ?? rough; // the exploit is valued on the same unfinished branch
@@ -615,7 +639,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           const typed = to === null ? null : { label: postflopLabel(kind, to), kind, adds: to - mine };
           record({
             ...seen, ...(typed ? { options: [...options, typed] } : {}), chosen: typed ? options.length : real.indexOf(i), freq: inRange && !no ? ofReal(freq!) : null, loss: loss && ofReal(loss),
-            noGrade, grade: noGrade ? null : potGrade(loss![i], pot, inRange ? freq![i] : 0), ...(exploit ? { exploit } : {}),
+            noGrade, grade: noGrade ? null : potGrade(loss![i], pot, inRange ? freq![i] : 0), ...(eased ? { note: TOP_PAIR_NOTE } : {}), ...(exploit ? { exploit } : {}),
           });
         }
         if (flawed && p === botSeat) {

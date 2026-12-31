@@ -18,7 +18,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - `src/lib/equity.ts` Monte Carlo equity (ranges, card removal)
 - `src/lib/pushfold.ts` HU push/fold Nash via 169x169 equity matrix + fictitious play
 - `src/lib/pushfoldMulti.ts` multiway push/fold Nash (2–9 seats, chipEV/ICM, FGS = ICM after 1–3 more hands; `fgsPool.ts` helper workers); `src/lib/icm.ts` ICM, exact for any field size (`icmField.ts` race integral)
-- `src/lib/preflop.ts` tournament preflop CFR+ solver (chipEV, simplified tree — see `docs/PREFLOP.md`); shipped grid in `public/preflop/<gridId>/` (`preflopGrid.ts`)
+- `src/lib/preflop.ts` tournament preflop CFR+ solver (chipEV, simplified tree — see `docs/PREFLOP.md`) on the generic tree of `preflopTree.ts`; called pots valued by `realization.ts` / `.json`, fitted to our postflop solves (`scripts/measure-realization.ts`, `scripts/fit-realization.ts`); shipped grid in `public/preflop/<gridId>/` (`preflopGrid.ts`)
 - `crates/postflop/` Rust postflop solver (flop + turn + river DCFR prototype) → `src/lib/postflop/solver.wasm` (`npm run build:wasm`, committed); wrapper/worker in `src/lib/postflop/`, preflop solution → postflop spot in `preflopSpot.ts`, lab page `/?lab=postflop` — see `docs/POSTFLOP.md`
 - `src/lib/play/` bot game (T-11a, `docs/BOTS.md`): `playHand.ts` one hand vs the GTO bot or a bot with a weakness (`bots.ts`, T-11b: graded vs GTO and vs the best exploit), `hidden.ts` the unnamed opponent (T-11c), `miniTourney.ts` the heads-up knockout (T-11d, `PlayMini.tsx`, `qa/scripts/play-mini.cjs`), `flopSet.ts` solved flops shipped in `public/flops/<id>/` (`npm run build:flops`, about 90 min on 4 cores; rebuild when the preflop grid, `spots.ts`, the flaws in `bots.ts` or the postflop solver change); UI `PlayBot.tsx`, `PlayTable.tsx`, browser check `qa/scripts/play-bot.cjs`
 - `src/lib/handHistory.ts` PokerStars / GGPoker tournament hand-history parser (phase 7): hands, chip check, positions, hero preflop spots
@@ -33,7 +33,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - Any bug fix in `src/lib` gets a regression test in `tests/`.
 - Practice bots (phase 5, GTO and exploitable bots shipped, `docs/BOTS.md`) play from our solver only: no Claude API or other LLM to play or grade. Exploitable bots are deliberate skews of the solver strategy, graded vs GTO and vs the best exploit.
 - Never decide for the player: no automatic check, fold, call or all-in while he has a real choice (exception: a shortcut he switched on himself). A choice our solution cannot score is offered anyway and marked as not graded.
-- Don't claim solver output is exact GTO: the models are simplified (push/fold, one caller, chipEV preflop, postflop realization) — label approximations honestly.
+- Don't claim solver output is exact GTO: the models are simplified (push/fold with one caller, chipEV preflop, estimated value of called pots) — label approximations honestly.
 
 ## Agents
 - QA: `tester`, `realism-checker` (options and rules at every decision against a real table; required whenever the diff touches a screen where hands are dealt, played, graded or described), `poker-critic`, `reviewer`, `performance-engineer` (benchmarks/budgets in `bench/`, scale review), `fixer` — run a round with `/qa-round`. `ux-critic` joins the round whenever the diff touches the UI; `poker-critic` is required whenever it touches poker logic or content; a skipped agent needs a written reason in the round's `skills.md`.

@@ -12,6 +12,7 @@
 //! both ranges onto themselves, the cards it maps onto each other have the same subtree up to that permutation. Only
 //! the first of them is built; the others point to it and carry the permutation (`Edge::perm`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use crate::eval::evaluate;
 
 pub const NUM_COMBOS: usize = 1326;
@@ -197,6 +198,11 @@ pub const MAX_BUFFER_LEN: usize = 16 * 1024 * 1024;
 /// The same cap for a flop game (2 x i16 per entry, 960 MiB at the cap: a rainbow flop of a pot raised heads-up at 40bb is 217M), meant for
 /// desktop browsers and native runs.
 pub const MAX_FLOP_BUFFER_LEN: usize = 240 * 1024 * 1024;
+/// The cap after `pf_allow_large`, for the flop builder only (1.5 GiB): a rainbow flop of a limped pot heads-up with two bet
+/// sizes is about 330M.
+pub const MAX_BUILD_BUFFER_LEN: usize = 384 * 1024 * 1024;
+/// Set by `pf_allow_large`.
+pub static ALLOW_LARGE: AtomicBool = AtomicBool::new(false);
 
 /// Largest tree (nodes of every kind). The buffer cap alone does not bound the tree: with narrow ranges a decision node
 /// costs few entries, and folds, showdowns and chance nodes cost none, so a deep-stacked spot could build over a million
@@ -252,7 +258,7 @@ impl Config {
 
     /// Caps on the nodes and on the strategy entries (a flop game stores its entries in i16, see `solver::Buffers`).
     fn limits(&self) -> (usize, usize) {
-        if self.first_street() == FLOP { (MAX_FLOP_NODES, MAX_FLOP_BUFFER_LEN) } else { (MAX_NODES, MAX_BUFFER_LEN) }
+        if self.first_street() == FLOP { (MAX_FLOP_NODES, if ALLOW_LARGE.load(Ordering::Relaxed) { MAX_BUILD_BUFFER_LEN } else { MAX_FLOP_BUFFER_LEN }) } else { (MAX_NODES, MAX_BUFFER_LEN) }
     }
 
     pub fn first_street(&self) -> usize {

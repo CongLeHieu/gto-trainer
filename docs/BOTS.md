@@ -52,7 +52,10 @@ table; the poker-critic checks that the two agree.
 ## T-11a as built
 - **Spots** (`src/lib/play/spots.ts`): BTN–BB 40bb, CO–BB 30bb, SB–BB 25bb, BTN–BB 20bb at a 9-handed table, BB ante 1bb, open 2.2bb.
   The player takes either seat; in the BB, only deals the bot opens are kept. No stack of 60bb: its small 4-bet pots are the thin
-  lines to stay off.
+  lines to stay off. A raise that leads to a pot without solved flops (`hasFlops`: small 4-bets at 40bb, small 3-bets in a spot without a
+  3-bet pot or smaller than the solved one) is left out of the options and named beside the buttons.
+  Heads-up near 22bb the solution answers a 3-bet with a fold or an all-in only; a player still calls, so the flops of that pot are solved
+  with the 15 % of the raised hands that lose least by calling (`threeBetCalls` in `preflopSpot.ts`).
 - **Flop solved ahead** (`flopSet.ts`, `npm run build:flops`): 30 flops per called pot, 20 after a limp (`public/flops/<id>/`), a
   systematic sample of the 1,755 flop classes by texture, each equally likely, suits renamed at random in play. Bet sizes and all-ins: see the last section. Solved to 0.3 % pot. A file holds the flop street's strategies and the EV each action loses.
   Rebuild when the preflop grid, the spots, the flop tree or the solver change (`tests/play-flops.test.ts` compares the ranges).
@@ -114,7 +117,7 @@ table; the poker-critic checks that the two agree.
 ## T-11d as built
 - **Format** (`src/lib/play/miniTourney.ts`): a knockout of 2, 4 or 8 players, so 1 to 3 heads-up matches. Each match starts at 40bb each and the
   first level; the blinds rise every 10 or 4 hands, the button moves every hand, no chips means out. The opponents are different bots with a
-  weakness, drawn at random and named (not the light 3-bet caller: under 28bb a 3-bet is all-in, so it would hardly show); the final is against the GTO bot.
+  weakness, drawn at random and named (not the light 3-bet caller: at these stacks most 3-bets are all-in, so it would hardly show); the final is against the GTO bot.
 - **Why heads-up.** A full table needs flops for every pair of seats and stacks, and the preflop model has equal stacks and one caller.
   Heads-up only the smaller stack counts, so real, unequal stacks fit the model exactly (`stackBb`), and chipEV equals ICM whatever the prizes:
   the grade needs no correction. The full-table run with ICM stays T-7 (push/fold).
@@ -132,7 +135,7 @@ table; the poker-critic checks that the two agree.
 - **Where.** SB–BB 25bb and every heads-up hand from 12.5bb up (`playGame` sets `sbLimp` when the spot has a `limpPot`). The line is the preflop
   model's (docs/PREFLOP.md §10): limp; the BB checks, raises to 3bb (3.5bb heads-up) or jams; the limper answers, and may shove over the raise.
 - **Two more called pots**, `limpPot` (limp, check) and `isoPot` (limp, raise, call), 20 flops each (the files of the wide limped ranges are the
-  largest); 560 files in all. After a limp nobody has raised, so both sides bet one size, 50 % pot.
+  largest); 650 files (93 MB) in all. After a limp nobody has raised, so both sides bet 33 % or 75 % pot.
 - **Depths.** Heads-up flops are solved at 40, 30, 22 and 17bb, no longer at 20 and 15bb: at 15bb the SB has no small raise and the BB none over a limp, so their
   ranges would be empty.
 - **Flaws.** The over-folder also folds its limps to a raise or a jam; the other types limp like the solver. A raise over a limp does not count as a 3-bet.
@@ -153,11 +156,11 @@ response never earns less than the GTO strategy against the same bot; hands can 
 ## Donk bets, two c-bet sizes and all-ins as built
 - **Rule.** The player out of position chooses on every street, also when the other one bet or raised last before it. Until now that check was made for the player.
 - **Flop** (`flopConfig`): the last raiser before the flop bets 33 % or 75 % pot in raised and raised-limp pots, 33 % in 3-bet pots; the other player (a donk bet, or a bet after a check)
-  `DONK_BET` = 33 %; both 50 % in a limped pot, where a second size would pass the tree cap. One raise.
+  `DONK_BET` = 33 %; both sides 33 % or 75 % in a limped pot. One raise.
 - **All-in.** The last raise allowed on the flop, turn and river can still be answered with an all-in (`StreetSizes.lastAllin`). With at most 2.5 pots behind (`MAX_JAM`) both players can also jam as a bet
   or over a bet; deeper jams are almost never played, so the answers to them would be poor.
 - **Checked** (`qa/scripts/donk-flop.mts`): a 33 % and a 50 % donk bet are worth the same to OOP (within the 0.3 % pot of the solves). On 7h6d3h at 40bb the BB leads 11 %, on A-Q-3 rainbow under 1 %.
-  Donk share over all flops: btn40 2.9 % (published about 2 %), co30 7 %, btn20 19 %, heads-up 12-37 % (more when shorter). The high ones come from the preflop model (the raiser jams
+  Donk share over all flops: btn40 2.9 % (published about 2 %), co30 4 %, btn20 10 %, SB–BB after limp, raise, call 44 % (the SB calls the raise with few strong hands), heads-up 23-36 % (hu40 30, hu30 23, hu22 28, hu17 36). The high ones come from the preflop model (the raiser jams
   or limps many strong hands, B-49), not from the flop solves; the help texts say so (qa/reports/donk/).
 - **Turn and river** (`liveConfig`): donk bets use the same sizes as any other bet.
 - **Limit.** Inside the flop solve and the turn solve, OOP cannot lead into the aggressor on the *later* streets (`donk` = false; the tree would pass the size cap). So the EVs of a
@@ -174,7 +177,7 @@ response never earns less than the GTO strategy against the same bot; hands can 
 - Bets are in steps of 0.1bb (whole chips at every blind level of the mini-tournament).
 - **All-in and called:** both hands are turned up and the board comes flop, turn, river (`runout`, `PlayDeps.pause`).
 - A dealer button; the kicker that decides is named; the last 20 of 30 flops of a pot do not come again in Đấu bot (`PlayDeps.seen`).
-- **Not yet:** own sizes before the flop, small 3-bets under 28bb (both need the next preflop model, B-47).
+- **Not yet:** own sizes before the flop; small 4-bets at 40bb (no solved flops for a 4-bet pot).
 
 ## What the exploit grade may claim (realism round 4)
 - Against the light 3-bet caller the best exploit with KK is mostly to check: the hands he adds bluff as often as the solver's (`qa/scripts/r4-kk.mts`), and fold to a bet. True for this bot, not
@@ -183,3 +186,18 @@ response never earns less than the GTO strategy against the same bot; hands can 
 - `unfinished`: an action the solver plays 10 % or more that would lose 8 % of the pot means the branch is not solved well; no GTO grade.
 - Ungraded choices show no EV losses. Rows of the bot on rare lines say that it keeps to its good actions.
 - The daily plan asks for five whole hands (`handsToday.ts`, this browser only).
+
+## Where the game grades milder than the model (`fairGrade.ts`)
+
+The preflop model shoves and 3-bets more than strong players do from 20bb, and over an SB limp it raises trash while checking hands people raise. The bots play it as it is; the
+player is not faulted for the normal play:
+
+- BB against an open: a call that beats folding is right with every hand but JJ+ and AK (those: an Inaccuracy, as in the drill).
+- Where an all-in is best at 20bb or deeper: a limp, a small raise, or the call of a 3-bet, that beats folding is right. JJ+ and AK first in may raise small at any depth.
+- SB first in, where the model limps or raises: limp and raise within 0.4bb of each other are both right.
+- After an SB limp: a raise (from 20bb an all-in too) is not graded; a free check is right with every hand but 99+, AQ and AK.
+- Flop, raised pot, player in the BB: calling a bet with top pair or better costs an Inaccuracy at most, because the BB's range has no sets in the model.
+
+The exploit grade against a bot with a preflop flaw is as mild only where the flaw leaves the best action unchanged (`fairExploit`).
+
+The review says so beside the decision. The drill keeps its own rules (`modelDoubt`).

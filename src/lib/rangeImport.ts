@@ -79,7 +79,7 @@ export function optionIndex(options: readonly ImportOption[], key: string): numb
 
 /**
  * The action options of a node. RFI: Open (raise + all-in), Raise, All-in; the SB who may limp also Limp and all three. Facing a raise: Defend (every non-fold
- * action), then each one; only the BB flats in the model, and 3-bet exists only when its size fits the stack. Facing
+ * action), then each one; 3-bet exists only when its size fits the stack. Facing
  * an all-in: Call.
  */
 export function preflopImportActions(game: PreflopGame, node: PreflopNode): ImportOption[] {
@@ -89,23 +89,12 @@ export function preflopImportActions(game: PreflopGame, node: PreflopNode): Impo
     return [{ key: 'open', label: 'Open (Raise + All-in)', picks: ['raise', 'allin'] }, { key: 'raise', label: 'Raise', picks: ['raise'] }, { key: 'allin', label: 'All-in', picks: ['allin'] }, ...limp];
   }
   if (node.kind === 'vsJam') return [{ key: 'call', label: 'Call', picks: ['call'] }];
-  const acts: PfAction[] = [];
-  if (node.hero === game.n - 1) acts.push('call');
+  const acts: PfAction[] = ['call'];
   if (preflopSizes(game, node.opener).threeBet[node.hero] !== null) acts.push('raise');
   acts.push('allin');
   const label = (a: PfAction) => actionLabel('vsRaise', a);
   const all = { key: 'defend', label: `Defend (${acts.map(label).join(' + ')})`, picks: acts };
-  return acts.length === 1 ? [all] : [all, ...acts.map((a) => ({ key: a, label: label(a), picks: [a] }))];
-}
-
-/**
- * A non-BB hero facing a raise (QA B-81 P-1): only the BB flats in the model, so his "Defend" is a 3-bet / shove range.
- * Null for the BB and for other nodes.
- */
-export function noFlatNote(n: number, node: PreflopNode, defend: ImportOption): string | null {
-  if (node.kind !== 'vsRaise' || node.hero === n - 1) return null;
-  const parts = defend.picks.map((a) => actionLabel('vsRaise', a)).join(' + ');
-  return `Mô hình chỉ cho BB call (flat): với ${positionLabels(n)[node.hero]}, Defend = ${parts}.`;
+  return [all, ...acts.map((a) => ({ key: a, label: label(a), picks: [a] }))];
 }
 
 /** Extra line of an import that is empty (QA B-81): the model never takes that action there, so the grid gets 0%. */
@@ -170,7 +159,7 @@ export type ImportSpot =
   | { source: 'preflop'; n: number; node: PreflopNode; stackBb: number; picks: readonly PfAction[] }
   | { source: 'nash'; n: number; choice: NashChoice };
 
-/** The verb of a facing-a-raise pick set: what the range contains (only the BB flats, QA B-81 P-1). */
+/** The verb of a facing-a-raise pick set: what the range contains. */
 function vsRaiseVerb(picks: readonly PfAction[]): string {
   if (picks.includes('call')) return picks.length > 1 ? 'defend' : 'call';
   if (picks.length > 1) return '3-bet/shove';

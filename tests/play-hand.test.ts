@@ -4,7 +4,7 @@ import { cardToString, parseCards, rankOf, rng } from '../src/lib/cards';
 import { FLOP_FORMAT, flopCards, sampleFlops } from '../src/lib/play/flopSet';
 import { botChoice, drawFlop, drawIndex, liveRange, nextReach, PlayDecision, playHand, PlayView, potGrade } from '../src/lib/play/playHand';
 import { addHand, botPlay, handText, noTotals, parseTotals, rareChoice } from '../src/lib/play/review';
-import { DONK_BET, flopConfig, liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
+import { DONK_BET, flopConfig, hasFlops, huSpot, liveConfig, PLAY_SPOTS } from '../src/lib/play/spots';
 import { comboIndex, mapCard, PostflopSolution } from '../src/lib/postflop/postflop';
 import type { CalledPot } from '../src/lib/preflop';
 import { nodeDeps } from './playHelpers';
@@ -49,6 +49,27 @@ describe('playHand', () => {
       if (v.board.length === 5) deep++;
     }
     expect(deep).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('offers no raise that leads to a pot without solved flops (small 4-bet at 40bb); the BB may 3-bet small at 20bb', async () => {
+    expect([hasFlops(PLAY_SPOTS[0], 'threeBetPot'), hasFlops(PLAY_SPOTS[0], 'fourBetPot'), hasFlops(PLAY_SPOTS[3], 'threeBetPot')]).toEqual([true, false, true]);
+    // heads-up: the same 3-bet as at 30bb, then a smaller one (the flop is scaled to it)
+    expect([hasFlops(huSpot(28), 'threeBetPot'), hasFlops(huSpot(26), 'threeBetPot')]).toEqual([true, true]);
+    let faced = 0;
+    for (let seed = 0; seed < 60; seed++) {
+      const { v } = await play(0, true, seed, (x) => {
+        const o = x.ask!.options, raises = x.log.length;
+        if (x.street !== 'preflop') return 0;
+        if (raises === 0) return o.findIndex((y) => y.kind === 'raise');
+        if (o.some((y) => y.kind === 'raise')) throw new Error('a 4-bet to size is offered');
+        if (o.some((y) => y.kind === 'allin')) faced++;
+        return 0;
+      });
+      expect(v.status).toBe('done');
+    }
+    expect(faced).toBeGreaterThan(0);
+    const bb = await play(3, false, 1, (x) => { const o = x.ask!.options.map((y) => y.kind); expect(o.length === 2 || o.includes('raise')).toBe(true); return 0; });
+    expect(bb.v.result!.end).toBe('fold');
   }, 60_000);
 
   it('replays a hand from its seed', async () => {
@@ -132,7 +153,7 @@ describe('pieces', () => {
     const bets = (pot: CalledPot, oopRaised: boolean) => { const c = flopConfig({ ...spot, oopRaised }, pot, parseCards('7h6s5c')); return [c.oopRaised, ...c.streets!.flop!.betSizes]; };
     expect(bets('srp', false)).toEqual([true, [DONK_BET], [0.33, 0.75]]);
     expect(bets('srp', true)).toEqual([true, [0.33, 0.75], [DONK_BET]]);
-    expect(bets('limpPot', true)).toEqual([true, [0.5], [0.5]]);
+    expect(bets('limpPot', true)).toEqual([true, [0.33, 0.75], [0.33, 0.75]]);
     // a short stack can also jam, and the last raise can always be answered with an all-in
     const short = flopConfig({ ...spot, stack: 15, oopRaised: true }, 'threeBetPot', parseCards('7h6s5c')).streets!.flop!;
     expect([short.betSizes[0].length, short.raiseSizes[0].length, short.lastAllin]).toEqual([2, 2, true]);
@@ -174,7 +195,7 @@ describe('pieces', () => {
     }
   }, 60_000);
   it('the bot answers a bet the solver never makes with its good actions only', async () => {
-    // SB vs BB 25bb: the player calls, bets the flop and jams the turn, which the solver does 0.1 % of the time
+    // SB vs BB 25bb: the player calls, bets the flop and jams the turn, which the solver does 0.1 and 1.4 % of the time
     const choose = (seed: number) => {
       const r = rng(seed * 77);
       return (v: PlayView) => {
@@ -182,7 +203,7 @@ describe('pieces', () => {
         return v.street === 'preflop' ? Math.max(c, 0) : r() < 0.7 ? v.ask!.options.length - 1 : c;
       };
     };
-    for (const seed of [10, 11]) {
+    for (const seed of [54, 134]) {
       const v = await playHand(PLAY_SPOTS[2], false, seed, nodeDeps(choose(seed)));
       const last = v.log[v.log.length - 1];
       expect([last.who, last.street]).toEqual(['bot', 'turn']);

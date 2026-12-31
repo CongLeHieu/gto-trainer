@@ -24,7 +24,7 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
-  ACTION_KEYS, actionLabels, BLUR_NOTE, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, pfdEven, pfdTopNote, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
+  ACTION_KEYS, actionLabels, okNote, SOFT_NOTE, PFD_BLUR_BB, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, pfdEven, pfdTopNote, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
 import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
@@ -33,7 +33,7 @@ import { HAND_CLASSES } from '../lib/hands';
 import { preflopGameErrors } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
 import { preflopIcmGame } from '../lib/preflopIcm';
-import { fmtEvBb, isOpenerHero, nodeTitle, pctRow, preflopGameFromSettings, responderOf, sbText, summaryText, villainOf } from '../lib/preflopStudy';
+import { fmtEvBb, isOpenerHero, nodeTitle, PF_NODE_GROUPS, pctRow, preflopGameFromSettings, responderOf, sbText, summaryText, VERY_DEEP_JAM_BB, villainOf } from '../lib/preflopStudy';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 
 const PreflopReport = lazyRetry(() => import('./PreflopReport'));
@@ -129,8 +129,8 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         <Setup running={!!st.active} line={focus ? focus.name : lv.level ? levelLabel(lv.level) : 'Tự chọn'} attention={changed || errors.length > 0} run={runs}>
         {!st.active && (
           <p className="muted small">
-            Mỗi ván một quyết định ở một nút bất kỳ của cây preflop: open, gặp open / shove, gặp 3-bet, 4-bet, 5-bet shove — với mọi hành động solver có
-            ở đó (Fold / Call / Limp / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính nút đó. {BB_ONLY_NOTE}
+            Mỗi ván một quyết định preflop bất kỳ: open, gặp open / shove, gặp open và call, squeeze, 3-bet, 4-bet, 5-bet shove — với mọi hành động solver có
+            ở đó (Fold / Call / Limp / Raise / 3-bet / 4-bet / All-in). Chấm theo EV mất so với lời giải của chính tình huống đó.
           </p>
         )}
         <p className="small pf-settings">
@@ -144,7 +144,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {icmOff && <p className="warn small pf-notice">{icmOff} Các tay sẽ chấm theo chipEV.</p>}
         {!onGrid && !gameErrors.length && <p className="muted small">Thiết lập này không có dữ liệu tính sẵn: mỗi tình huống được giải khi chia (vài giây).</p>}
         <div className="row">
-          <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); setRuns((n) => n + 1); start(draft, settings); }}>
+          <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); document.querySelector<HTMLDetailsElement>('.drill .dr-config')?.removeAttribute('open'); setRuns((n) => n + 1); start(draft, settings); }}>
             {st.active && !focus ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : focus ? 'Chơi drill thường' : 'Bắt đầu drill'}
           </button>
           <LevelPicker state={lv} set={setLevelState} desc={(l) => PFD_LEVELS[l].text} />
@@ -218,12 +218,13 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
             <p className="muted small">
               Tay khó: solver trộn hành động, hoặc hai hành động chênh nhau dưới {PFD_HARD_BB}bb. Drill bỏ qua các tình huống mà range đối thủ rất hẹp và
               các tay mà EV của solver chưa ổn định (một hành động solver chơi ≥ {MIXED_FREQ * 100}% lại mất ≥ {GRADE_LIMITS.inaccuracy}bb): ở đó nên xem
-              tần suất trong Lời giải hơn là chấm theo EV. Cũng bỏ qua vài tay mà lời giải fold sát nút nhưng người chơi giỏi vẫn chơi
-              (tay đồng chất không có A, K khi open; BB call từ 20bb trở lên).
+              tần suất trong Lời giải hơn là chấm theo EV. Hai lựa chọn chênh nhau dưới {PFD_BLUR_BB}bb đều được tính là ổn, vì mô hình không đủ
+              chính xác để phân biệt. Từ {VERY_DEEP_JAM_BB}bb, drill bỏ vài tay mà mô hình thích all-in quá mức (đôi nhỏ, tay đồng chất không có A, K).
+              3-bet, squeeze nhỏ với AA, KK, QQ, AK luôn được chấm là ổn. Fold một tay sát mép trước một open hoặc 3-bet mất tối đa mức {GRADE_LABELS.inaccuracy}.
             </p>
             <p className="muted small">
-              Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, mỗi lần chỉ một người theo, chỉ BB được flat call open,
-              postflop tính bằng hệ số hiện thực hoá equity (xem Tra cứu → Lời giải → Preflop 15–60bb → “Vì sao xấp xỉ?”).
+              Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, tối đa một người cold call cộng BB,
+              giá trị sau flop là số đo trung bình từ solver postflop của app (xem Tra cứu → Lời giải → Preflop 15–60bb → “Vì sao xấp xỉ?”).
             </p>
           </details>
         </div>
@@ -282,11 +283,18 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
       )}
       <fieldset>
         <legend className="small">Loại tình huống</legend>
-        {PFD_KINDS.map(([k, l]) => (
-          <label key={k} className="small"><input type="checkbox" checked={shown.kinds.includes(k)} disabled={locked} onChange={() => setDraft({ kinds: toggle(draft.kinds, k, PFD_KINDS.map(([x]) => x)) })} /> {l}</label>
+        {PF_NODE_GROUPS.map(([name, list]) => (
+          <div key={name} className="pf-node-group" role="group" aria-label={name}>
+            <span className="muted small">{name}</span>
+            <div className="row">
+              {PFD_KINDS.filter((x) => list.includes(x)).map(([k, l]) => (
+                <label key={k} className="small"><input type="checkbox" checked={shown.kinds.includes(k)} disabled={locked} onChange={() => setDraft({ kinds: toggle(draft.kinds, k, PFD_KINDS.map(([x]) => x)) })} /> {l}</label>
+              ))}
+            </div>
+          </div>
         ))}
       </fieldset>
-      <p className="muted small">{BB_ONLY_NOTE} All-in quá sâu (trên 25–30bb) cũng không chia, vì ngoài đời hiếm gặp.</p>
+      <p className="muted small">{LEFT_OUT_NOTE} All-in quá sâu (trên 25–30bb) cũng không chia, vì ngoài đời hiếm gặp.</p>
       <fieldset>
         <legend className="small">Stack (bb, cả bàn)</legend>
         {PFD_STACKS.map((s) => (
@@ -312,8 +320,8 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
   );
 }
 
-/** Why no other seat faces an open (drillPreflop.ts realOptions). */
-const BB_ONLY_NOTE = 'Gặp open và gặp 3-bet: chỉ chia khi người gặp open là BB. Các ghế khác ngoài đời còn call được, lời giải chưa có lựa chọn đó nên không chia để khỏi dạy sai.';
+/** Spots the drill leaves out (drillPreflop.ts realOptions). */
+const LEFT_OUT_NOTE = 'Gặp open và call: chỉ chia khi bạn ở BB, vì các ghế khác ngoài đời còn call được mà lời giải chưa có.';
 
 const handled = new WeakSet<Shown>();
 
@@ -333,7 +341,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
   const marked = (i: number) => !!ans && (i === ans.best || (even && i === ans.chosen));
   const note = ans ? pfdTopNote(ans, labels, r.actions) : '';
   // A capped call (CALL_LOW_NOTE): the number is the cap, so the model's real gap is given beside it (CLR-1 R-8 / U-1).
-  const capped = ans?.callLow ? ` (đã giới hạn ở mức ${GRADE_LABELS.inaccuracy}; theo mô hình ${labels[ans.chosen]} kém ${labels[ans.best]} ${(ans.ev[ans.best] - ans.ev[ans.chosen]).toFixed(2)}bb)` : '';
+  const capped = ans?.callLow || ans?.soft ? ` (đã giới hạn ở mức ${GRADE_LABELS.inaccuracy}; theo mô hình ${labels[ans.chosen]} kém ${labels[ans.best]} ${(ans.ev[ans.best] - ans.ev[ans.chosen]).toFixed(2)}bb)` : '';
   const lossTail = ans ? `EV mất ${ans.lossBb.toFixed(2)}bb${s.model === 'ICM' ? ' tương đương (ICM)' : ''}${capped}${note}` : '';
   const n = s.labels.length;
   const ref = useRef<HTMLDivElement>(null);
@@ -361,7 +369,8 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
     const seat = (p: number) => n - 1 - p; // positions counted from the BB
     openInStudy({
       model, cls: deal.cls,
-      choice: { stackBb: s.stackBb, kind: r.node.kind, heroFromBb: seat(r.node.hero), openerFromBb: seat(r.node.opener), villainFromBb: isOpenerHero(r.node.kind) ? seat(responderOf(r.node)) : null },
+      choice: { stackBb: s.stackBb, kind: r.node.kind, heroFromBb: seat(r.node.hero), openerFromBb: seat(r.node.opener), villainFromBb: r.node.responder === undefined ? null : seat(r.node.responder),
+        callerFromBb: r.node.caller === undefined ? null : seat(r.node.caller) },
     });
   };
   const anted = s.live.some((x) => x !== s.stackBb);
@@ -406,6 +415,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             {answered!.timeout ? (isBest ? <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}. {labels[ans.chosen]} đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
               : <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}; tốt nhất là <b>{labels[ans.best]}</b> — {lossTail}.</>)
               : isBest ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}{note}.</>
+              : ans.blur ? <>{labels[ans.chosen]} và {labels[ans.best]} đều ổn với {hand}.</>
               : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — {lossTail}.</>}
           </p>
           {answered!.rng && (
@@ -415,7 +425,8 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             </p>
           )}
           {ans.callLow && <p className="small">{CALL_LOW_NOTE}</p>}
-          {ans.blur && <p className="small">{BLUR_NOTE}</p>}
+          {ans.soft && <p className="small">{SOFT_NOTE}</p>}
+          {ans.blur && <p className="small">{okNote(ans.ev[ans.best] - ans.ev[ans.chosen])}</p>}
           <table className="icm-table small pfd-actions">
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>
@@ -425,9 +436,9 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             </tbody>
           </table>
           {r.equityVsOpener && Number.isFinite(r.equityVsOpener[deal.cls]) && villain && (
-            <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}.</p>
+            <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}{r.node.kind === 'vsCall' ? ', chưa tính người đã call' : r.node.kind === 'coldJam' ? `; ${s.labels[r.node.opener]} còn ở sau nên cần nhiều hơn` : ''}.</p>
           )}
-          <p className="small muted">Cả range ở nút này: {summaryText(r)}.</p>
+          <p className="small muted">Cả range ở đây: {summaryText(r)}.</p>
           {sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem lời giải</button></p>}
         </div>
       )}

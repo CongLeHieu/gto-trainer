@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BotId, botOf, BOTS } from '../src/lib/play/bots';
 import { addHiddenHand, candidates, evidence, HiddenSession, HiddenStep, hideType, missing, newSession, notes, parseRecord, parseSession, storeSession, tells, verdict } from '../src/lib/play/hidden';
 import { botOdds, PlayDecision, playHand, PlayView } from '../src/lib/play/playHand';
-import { PLAY_SPOTS } from '../src/lib/play/spots';
+import { HU_SPOTS, PLAY_SPOTS } from '../src/lib/play/spots';
 import { nodeDeps } from './playHelpers';
 
 const spot = PLAY_SPOTS[0], idx = (id: BotId) => BOTS.findIndex((b) => b.id === id);
@@ -62,7 +62,7 @@ describe('session', () => {
     const ids = (s: number, seat: 'opener' | 'bb' | 'random') => candidates(PLAY_SPOTS[s], seat).map((b) => b.id);
     expect(ids(0, 'random')).toEqual(BOTS.map((b) => b.id));
     expect(ids(0, 'opener')).not.toContain('light3bet');
-    expect(ids(2, 'bb')).not.toContain('light3bet');
+    expect(candidates(HU_SPOTS[3], 'bb').map((b) => b.id)).not.toContain('light3bet'); // no 3-bet pot at 17bb
     expect(new Set(Array.from({ length: 60 }, (_, i) => newSession(PLAY_SPOTS[0], 'bb', () => i / 60).bot)).size).toBe(BOTS.length);
   });
 
