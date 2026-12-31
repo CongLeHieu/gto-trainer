@@ -12,6 +12,6 @@ const { chromium } = require('playwright');
     await p.waitForFunction(() => !document.querySelector('[aria-busy=true]') && !/đang hiển thị lời giải trước|Đang giải|Đang chờ lượt/.test(document.querySelector('main').innerText), null, { timeout: 60000 });
     const lines = async () => (await p.locator('main').innerText()).split('\n').filter((x) => x.trim());
     const l = await lines(); const i = l.findIndex((x) => / — .*(chipEV|ICM)/.test(x) && !/^Thiết lập/.test(x)); console.log(`\n${Date.now() - t0}ms`, l.slice(i, i + 6).join(' ¦ ').slice(0, 700));
-    for (const h of (hands ?? '').split(',').filter(Boolean)) { await p.locator('button').filter({ hasText: new RegExp('^' + h + '$') }).first().click(); await p.waitForTimeout(150); const s = (await lines()).join(' '); const k = s.indexOf(h + ' · '); console.log('  ', s.slice(k, k + 420).replace(/Exploitability.*/, '')); } }
+    for (const h of (hands ?? '').split(',').filter(Boolean)) { await p.getByText(h, { exact: true }).and(p.locator('button')).first().click(); await p.waitForTimeout(150); const s = (await lines()).join(' '); const k = s.indexOf(h + ' · '); console.log('  ', s.slice(k, k + 420).replace(/Exploitability.*/, '')); } }
   if (shot !== '-') await p.screenshot({ path: shot }); process.exit(0);
 })().catch((e) => { console.error(e.message); process.exit(1); });
