@@ -195,7 +195,7 @@ describe('pieces', () => {
     }
   }, 60_000);
   it('the bot answers a bet the solver never makes with its good actions only', async () => {
-    // SB vs BB 25bb: the player calls, bets the flop and jams the turn, which the solver does 0.1 % of the time
+    // SB vs BB 25bb: the player calls, bets the flop and jams the turn, which the solver does 0.1 and 1.4 % of the time
     const choose = (seed: number) => {
       const r = rng(seed * 77);
       return (v: PlayView) => {
@@ -203,7 +203,7 @@ describe('pieces', () => {
         return v.street === 'preflop' ? Math.max(c, 0) : r() < 0.7 ? v.ask!.options.length - 1 : c;
       };
     };
-    for (const seed of [10, 11]) {
+    for (const seed of [54, 134]) {
       const v = await playHand(PLAY_SPOTS[2], false, seed, nodeDeps(choose(seed)));
       const last = v.log[v.log.length - 1];
       expect([last.who, last.street]).toEqual(['bot', 'turn']);

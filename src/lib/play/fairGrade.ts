@@ -1,0 +1,52 @@
+// Where the bot game does not fault the player for the preflop model's own habits (docs/BOTS.md, QA cold-calls bots R-1, R-2, P-2): it
+// goes all-in too often from 20bb, never calls an open with a pair in the BB, and raises trash over a limp. Pure.
+import { CALL_LOW_NOTE, scorePreflop, SOFT_NOTE } from '../drillPreflop';
+import { DrillGrade } from '../drill';
+import { evaluate } from '../evaluator';
+import { HAND_CLASSES } from '../hands';
+import type { PreflopReport } from '../preflopStudy';
+
+/** From this stack on the model goes all-in over a limp, an open or first in more than strong players do. */
+export const DEEP_JAM_BB = 20;
+/** The SB first in: limping and raising are closer than this to each other as far as the model can tell. */
+const LIMP_OR_RAISE_BB = 0.3;
+
+/** Hands strong players 3-bet or shove in the BB: with these a call stays a small mistake. */
+const RERAISE = new Set(['AA', 'KK', 'QQ', 'JJ', 'AKs', 'AKo']);
+
+export const JAM_NOTE = 'Mô hình preflop all-in ở stack này nhiều hơn người chơi thật, nên ở đây không all-in vẫn được tính là đúng.';
+export const BB_CALL_NOTE = 'Mô hình 3-bet và all-in ở BB nhiều hơn người chơi thật. Call open với tay này là cách chơi bình thường, nên được tính là đúng.';
+export const LIMP_RAISE_NOTE = 'Limp hay raise với tay này gần ngang nhau, chênh lệch nhỏ hơn sai số của mô hình.';
+
+export interface FairPreflop { best: number; loss: number[]; grade: DrillGrade | null; note?: string }
+
+/** The drill's grade of the choice, with the options above counted as right (loss 0). `grade` null: the model's numbers here are no measure. */
+export function fairPreflop(r: PreflopReport, cls: number, chosen: number): FairPreflop {
+  const s = scorePreflop(r, cls, chosen), loss = [...s.losses], { kind } = r.node, first = r.actions[s.best];
+  const fold = r.actions.indexOf('fold'), beatsFold = (i: number) => fold < 0 || s.ev[i] > s.ev[fold];
+  const right = new Map<number, string>();
+  const reraise = kind === 'vsRaise' && RERAISE.has(HAND_CLASSES[cls].label);
+  if (kind === 'vsRaise' && first !== 'call' && first !== 'fold' && r.stackBb >= DEEP_JAM_BB && !reraise) {
+    r.actions.forEach((a, i) => { if (a === 'call' && beatsFold(i)) right.set(i, BB_CALL_NOTE); });
+  }
+  if (first === 'allin' && r.stackBb >= DEEP_JAM_BB && ['rfi', 'vsRaise', 'vsLimp', 'vsIso'].includes(kind)) {
+    r.actions.forEach((a, i) => { if (((a === 'call' && !reraise) || a === 'raise') && beatsFold(i) && !right.has(i)) right.set(i, JAM_NOTE); });
+  } else if (kind === 'rfi' && r.actions.includes('call')) {
+    r.actions.forEach((a, i) => { if (i !== s.best && (a === 'call' || a === 'raise') && beatsFold(i) && s.ev[s.best] - s.ev[i] < LIMP_OR_RAISE_BB) right.set(i, LIMP_RAISE_NOTE); });
+  }
+  const eased = right.has(chosen) && loss[chosen] > 0;
+  for (const i of right.keys()) loss[i] = 0;
+  if (kind === 'vsLimp' && r.actions[chosen] === 'raise') return { best: s.best, loss, grade: null };
+  if (eased) return { best: s.best, loss, grade: 'correct', note: right.get(chosen) };
+  return { best: s.best, loss, grade: s.grade, ...(s.callLow ? { note: CALL_LOW_NOTE } : s.soft ? { note: SOFT_NOTE } : {}) };
+}
+
+export const TOP_PAIR_NOTE = 'Mô hình raise tay này nhiều hơn vì range BB của nó không có set. Call là cách chơi bình thường, nên phần mất chỉ tính tối đa mức Hơi lệch.';
+
+/** Whether the hand makes top pair, an overpair or better on the flop, not counting what the board makes alone. */
+export function topPairOrBetter(cards: readonly number[], board: readonly number[]): boolean {
+  const ranks = board.map((c) => c >> 2), top = Math.max(...ranks), [a, b] = cards.map((c) => c >> 2);
+  if ((a === b && a > top) || a === top || b === top) return true;
+  const paired = new Set(ranks).size < ranks.length, category = evaluate([...cards, ...board]) >> 20;
+  return category >= (paired ? 3 : 2);
+}

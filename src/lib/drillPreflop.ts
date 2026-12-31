@@ -457,6 +457,8 @@ export interface PfdScore {
   ev: number[];
   freq: number[];
   lossBb: number;
+  /** What each action loses, softened as `lossBb` is (pfLosses). */
+  losses: number[];
   /** |EV(best) − EV(worst)|: what the worst answer would lose. */
   stakeBb: number;
   grade: DrillGrade;
@@ -512,7 +514,7 @@ export function scorePreflop(r: Pick<PreflopReport, 'evVsFold' | 'freq' | 'best'
   const stakeBb = Math.max(0, ev[best] - Math.min(...ev));
   const g = ok.includes(chosen) ? 'correct' : gradeOf(lossBb, freq[chosen]);
   const grade = freq[chosen] >= MIXED_FREQ && (g === 'mistake' || g === 'blunder') ? 'inaccuracy' : g;
-  return { chosen, best, ev, freq, lossBb, stakeBb, grade, ...(low === chosen ? { callLow: true as const } : {}), ...(soft.includes(chosen) ? { soft: true as const } : {}), ...(ok.includes(chosen) ? { blur: true as const } : {}) };
+  return { chosen, best, ev, freq, lossBb, losses: loss, stakeBb, grade, ...(low === chosen ? { callLow: true as const } : {}), ...(soft.includes(chosen) ? { soft: true as const } : {}), ...(ok.includes(chosen) ? { blur: true as const } : {}) };
 }
 
 /** The node's title without its stack / model tail: "BB vs UTG 4-bet 17.5bb" (the session table shows those apart, U-6). */

@@ -135,7 +135,7 @@ table; the poker-critic checks that the two agree.
 - **Where.** SB–BB 25bb and every heads-up hand from 12.5bb up (`playGame` sets `sbLimp` when the spot has a `limpPot`). The line is the preflop
   model's (docs/PREFLOP.md §10): limp; the BB checks, raises to 3bb (3.5bb heads-up) or jams; the limper answers, and may shove over the raise.
 - **Two more called pots**, `limpPot` (limp, check) and `isoPot` (limp, raise, call), 20 flops each (the files of the wide limped ranges are the
-  largest); 560 files in all. After a limp nobody has raised, so both sides bet one size, 50 % pot.
+  largest); 560 files in all. After a limp nobody has raised, so both sides bet 33 % or 75 % pot.
 - **Depths.** Heads-up flops are solved at 40, 30, 22 and 17bb, no longer at 20 and 15bb: at 15bb the SB has no small raise and the BB none over a limp, so their
   ranges would be empty.
 - **Flaws.** The over-folder also folds its limps to a raise or a jam; the other types limp like the solver. A raise over a limp does not count as a 3-bet.
@@ -156,7 +156,7 @@ response never earns less than the GTO strategy against the same bot; hands can 
 ## Donk bets, two c-bet sizes and all-ins as built
 - **Rule.** The player out of position chooses on every street, also when the other one bet or raised last before it. Until now that check was made for the player.
 - **Flop** (`flopConfig`): the last raiser before the flop bets 33 % or 75 % pot in raised and raised-limp pots, 33 % in 3-bet pots; the other player (a donk bet, or a bet after a check)
-  `DONK_BET` = 33 %; both 50 % in a limped pot, where a second size would pass the tree cap. One raise.
+  `DONK_BET` = 33 %; both sides 33 % or 75 % in a limped pot. One raise.
 - **All-in.** The last raise allowed on the flop, turn and river can still be answered with an all-in (`StreetSizes.lastAllin`). With at most 2.5 pots behind (`MAX_JAM`) both players can also jam as a bet
   or over a bet; deeper jams are almost never played, so the answers to them would be poor.
 - **Checked** (`qa/scripts/donk-flop.mts`): a 33 % and a 50 % donk bet are worth the same to OOP (within the 0.3 % pot of the solves). On 7h6d3h at 40bb the BB leads 11 %, on A-Q-3 rainbow under 1 %.

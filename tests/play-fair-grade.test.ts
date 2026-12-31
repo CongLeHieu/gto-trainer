@@ -1,0 +1,53 @@
+// QA cold-calls, bots R-1, R-2, P-2: normal plays the preflop model does not make are no mistakes in the bot game.
+import { describe, expect, it } from 'vitest';
+import { parseCards } from '../src/lib/cards';
+import { scorePreflop } from '../src/lib/drillPreflop';
+import { HAND_CLASSES } from '../src/lib/hands';
+import { BB_CALL_NOTE, fairPreflop, JAM_NOTE, LIMP_RAISE_NOTE, topPairOrBetter } from '../src/lib/play/fairGrade';
+import { PLAY_SPOTS, playGame } from '../src/lib/play/spots';
+import { PreflopNodeKind, preflopReport } from '../src/lib/preflopStudy';
+import { preflopOf } from './playHelpers';
+
+const cls = (label: string) => HAND_CLASSES.findIndex((c) => c.label === label);
+const at = async (id: string, kind: PreflopNodeKind) => {
+  const s = PLAY_SPOTS.find((x) => x.id === id)!;
+  return preflopReport(await preflopOf(playGame(s), s.opener), { kind, hero: kind === 'rfi' ? s.opener : 8, opener: s.opener });
+};
+
+describe('fairPreflop', () => {
+  it('a call in the BB with a hand the model only raises is right, a slow-played monster and a fold are not', async () => {
+    const r = await at('btn40', 'vsRaise');
+    for (const h of ['AJo', '88', '77']) {
+      const c = cls(h), call = r.actions.indexOf('call');
+      expect([h, r.actions[r.best[c]], scorePreflop(r, c, call).grade]).toEqual([h, 'raise', 'inaccuracy']);
+      const f = fairPreflop(r, c, call);
+      expect([f.grade, f.loss[call], f.note]).toEqual(['correct', 0, BB_CALL_NOTE]);
+      const fold = fairPreflop(r, c, r.actions.indexOf('fold'));
+      expect(fold.loss[fold.best]).toBe(0);
+      expect(fold.grade).toBe(scorePreflop(r, c, r.actions.indexOf('fold')).grade);
+      expect(fold.note).not.toBe(BB_CALL_NOTE);
+    }
+    for (const h of ['AA', 'AKo']) expect([h, fairPreflop(r, cls(h), r.actions.indexOf('call')).grade]).toEqual([h, 'inaccuracy']);
+  });
+  it('the SB may limp or raise where the model sees little between them', async () => {
+    const r = await at('sb25', 'rfi'), raise = r.actions.indexOf('raise');
+    for (const h of ['AKo', 'AQo', 'KQo']) {
+      const f = fairPreflop(r, cls(h), raise);
+      expect([h, f.grade, f.loss[raise]]).toEqual([h, 'correct', 0]);
+      expect([JAM_NOTE, LIMP_RAISE_NOTE]).toContain(f.note);
+    }
+  });
+  it('a raise over a limp has no grade, a check has one', async () => {
+    const r = await at('sb25', 'vsLimp'), raise = r.actions.indexOf('raise'), check = r.actions.indexOf('call');
+    for (const h of ['72o', 'K9o', '87s', 'AA']) {
+      expect(fairPreflop(r, cls(h), raise).grade).toBeNull();
+      expect(fairPreflop(r, cls(h), check).grade).not.toBeNull();
+    }
+  });
+});
+
+it('topPairOrBetter: the hand itself must make it', () => {
+  const t = (hand: string, board: string) => topPairOrBetter(parseCards(hand), parseCards(board));
+  expect([t('KhJd', 'KcTd6c'), t('AhAd', 'KcTd6c'), t('6h6d', 'KcTd6c'), t('Th6d', 'KcTd6c'), t('KhJd', 'KcKd6c'), t('Ah6d', 'KcKd6s')]).toEqual([true, true, true, true, true, false]);
+  expect([t('JhTd', 'KcTd6c'), t('9h9d', 'KcTd6c'), t('AhQd', 'KcTd6c')]).toEqual([false, false, false]);
+});

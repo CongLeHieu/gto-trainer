@@ -187,6 +187,7 @@ interface Exports {
   pf_new(ptr: number, len: number): number;
   /** Why the last pf_new returned 0: a GameError code (crates/postflop/src/game.rs), see NEW_ERRORS. */
   pf_last_error(): number;
+  pf_allow_large(): void;
   pf_destroy(h: number): void;
   /** 0, or a GameError code. */
   pf_run(h: number, iterations: number): number;
@@ -214,8 +215,10 @@ const NEW_ERRORS: Record<number, string> = {
 /** One loaded WASM instance. Each solve owns a native handle: always `dispose()` it. */
 export class PostflopEngine {
   private readonly x: Exports;
-  constructor(module: WebAssembly.Module) {
+  /** `large`: flop trees up to 1.5 GiB (scripts/build-flops.ts), too much for a browser. */
+  constructor(module: WebAssembly.Module, large = false) {
     this.x = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
+    if (large) this.x.pf_allow_large();
   }
 
   /** Linear memory held by this instance; it never shrinks, even after `dispose()`. */

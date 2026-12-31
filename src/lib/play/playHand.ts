@@ -6,7 +6,7 @@
 // Pure: the page passes the loaders, the live solver and the function that asks the player (PlayDeps).
 import { rng } from '../cards';
 import { DrillGrade } from '../drill';
-import { actionLabels, pfLosses, scorePreflop } from '../drillPreflop';
+import { actionLabels, scorePreflop } from '../drillPreflop';
 import { evaluate } from '../evaluator';
 import { classOf } from '../hands';
 import { fmtBb } from '../format';
@@ -17,6 +17,7 @@ import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig,
 import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import { PlayerSkew, skewLead, skewStrategy } from '../postflop/skew';
 import { Bot, BOTS, botSpot, GTO_BOT, isFlawed, preflopPlay, Solution } from './bots';
+import { fairPreflop, TOP_PAIR_NOTE, topPairOrBetter } from './fairGrade';
 import { decodeFlop, fitPot, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
 import { ALLIN_FROM, closestSize, facingMore, ownSize, round1, shareAt } from './sizes';
 import { bbSeat, flopsOf, hasFlops, LIVE_LIMITS, liveConfig, OwnSize, playGame, PlaySpot } from './spots';
@@ -39,7 +40,7 @@ export interface PlayOption {
 }
 
 /** Why a decision has no grade. */
-export type NoGrade = 'offRange' | 'thin' | 'unstable' | 'size';
+export type NoGrade = 'offRange' | 'thin' | 'unstable' | 'size' | 'model';
 
 /**
  * A choice of the player against the best exploit of this bot: EV each option loses (bb), and the grade. `best`: the best
@@ -61,6 +62,8 @@ export interface PlayDecision {
   loss: number[] | null;
   grade: DrillGrade | null;
   noGrade?: NoGrade;
+  /** Why the grade is milder than the solver's numbers (fairGrade.ts). */
+  note?: string;
   /** The player's preflop choices: the best option (ExploitGrade.best). */
   best?: number;
   /** The player's choices against a flawed bot: the second grade. */
@@ -391,9 +394,11 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const facesJam = r.actions.length === 2 && r.actions.includes('fold') && r.actions.includes('call');
     const top = s.ev[s.best];
     // a hand the solver would not bring here, or whose own main action "loses" chips, has no reliable EV
-    const noGrade: NoGrade | undefined = !reached ? (facesJam ? undefined : 'offRange') : freq.some((f, i) => f >= 0.25 && top - s.ev[i] >= 0.3) ? 'unstable' : undefined;
+    const unsure: NoGrade | undefined = !reached ? (facesJam ? undefined : 'offRange') : freq.some((f, i) => f >= 0.25 && top - s.ev[i] >= 0.3) ? 'unstable' : undefined;
     // the softened losses are for grading the player; the bot's are the plain EV gaps (review.ts botPlay)
-    const loss = noGrade ? null : who === 'hero' ? pfLosses(r, cls).loss : s.ev.map((e) => Math.max(0, top - e));
+    const fair = who === 'hero' ? fairPreflop(r, cls, chosen) : null;
+    const noGrade: NoGrade | undefined = unsure ?? (fair && !fair.grade ? 'model' : undefined);
+    const loss = noGrade ? null : fair ? fair.loss : s.ev.map((e) => Math.max(0, top - e));
     const seen = { who, street: 'preflop' as const, options, chosen, pot: v.pot, freq: reached ? freq : null, loss };
     // `stays` knows the ranges of this opponent: another type with a flaw here also calls with hands that this one never does
     const oddsFor = (b: Bot) => {
@@ -403,13 +408,13 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     };
     if (who === 'bot') record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
     else {
-      const own = { loss, grade: noGrade ? null : s.grade, noGrade, best: s.best };
+      const own = { loss, grade: noGrade ? null : fair!.grade, noGrade, best: s.best };
       let exploit: ExploitGrade = own;
       if (opponent.pre) {
-        const x = scorePreflop(versus, cls, chosen);
-        exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss: pfLosses(versus, cls).loss, grade: x.grade, best: x.best };
+        const { loss, grade, best } = fairPreflop(versus, cls, chosen);
+        exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss, grade, best };
       }
-      record({ ...seen, ...own, ...(flawed ? { exploit } : {}) });
+      record({ ...seen, ...own, ...(!noGrade && fair!.note ? { note: fair!.note } : {}), ...(flawed ? { exploit } : {}) });
     }
     putTo(who, to[chosen]);
     show();
@@ -620,6 +625,10 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           const why = (x: number[] | null, rare: boolean): NoGrade | undefined => no ?? (h < 0 ? 'offRange' : !x || sol.exploitability > MAX_ROUGH ? 'unstable' : rare ? 'thin' : undefined);
           const rough: NoGrade | undefined = loss && inRange && unfinished(loss[i], pot, freq![i]) ? 'unstable' : undefined;
           const noGrade = why(loss, thin) ?? rough;
+          // the BB's range has no sets here, so the solver raises top pair where players call (fairGrade.ts)
+          const capped = POT_LIMITS.inaccuracy * pot * 0.99;
+          const eased = !noGrade && called === 'srp' && street === 'flop' && v.hero.seat === bbs && kinds[i] === 'call' && facing < behind && loss![i] > capped && topPairOrBetter(v.hero.cards, v.board);
+          if (eased) loss![i] = capped;
           let exploit: ExploitGrade | undefined;
           if (flawed) {
             const x = no ? null : await mineOf(exploits), none = why(x, playedShare < THIN_SHARE) ?? rough; // the exploit is valued on the same unfinished branch
@@ -630,7 +639,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           const typed = to === null ? null : { label: postflopLabel(kind, to), kind, adds: to - mine };
           record({
             ...seen, ...(typed ? { options: [...options, typed] } : {}), chosen: typed ? options.length : real.indexOf(i), freq: inRange && !no ? ofReal(freq!) : null, loss: loss && ofReal(loss),
-            noGrade, grade: noGrade ? null : potGrade(loss![i], pot, inRange ? freq![i] : 0), ...(exploit ? { exploit } : {}),
+            noGrade, grade: noGrade ? null : potGrade(loss![i], pot, inRange ? freq![i] : 0), ...(eased ? { note: TOP_PAIR_NOTE } : {}), ...(exploit ? { exploit } : {}),
           });
         }
         if (flawed && p === botSeat) {
