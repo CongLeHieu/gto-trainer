@@ -135,7 +135,7 @@ table; the poker-critic checks that the two agree.
 - **Where.** SB–BB 25bb and every heads-up hand from 12.5bb up (`playGame` sets `sbLimp` when the spot has a `limpPot`). The line is the preflop
   model's (docs/PREFLOP.md §10): limp; the BB checks, raises to 3bb (3.5bb heads-up) or jams; the limper answers, and may shove over the raise.
 - **Two more called pots**, `limpPot` (limp, check) and `isoPot` (limp, raise, call), 20 flops each (the files of the wide limped ranges are the
-  largest); 560 files in all. After a limp nobody has raised, so both sides bet 33 % or 75 % pot.
+  largest); 650 files (93 MB) in all. After a limp nobody has raised, so both sides bet 33 % or 75 % pot.
 - **Depths.** Heads-up flops are solved at 40, 30, 22 and 17bb, no longer at 20 and 15bb: at 15bb the SB has no small raise and the BB none over a limp, so their
   ranges would be empty.
 - **Flaws.** The over-folder also folds its limps to a raise or a jam; the other types limp like the solver. A raise over a limp does not count as a 3-bet.
@@ -193,9 +193,9 @@ The preflop model shoves and 3-bets more than strong players do from 20bb, and o
 player is not faulted for the normal play:
 
 - BB against an open: a call that beats folding is right with every hand but JJ+ and AK (those: an Inaccuracy, as in the drill).
-- Where an all-in is best at 20bb or deeper: a limp or a small raise that beats folding is right.
-- SB first in, where the model limps or raises: limp and raise within 0.3bb of each other are both right.
-- After an SB limp: a raise is not graded; a free check is right with every hand but 99+, AQ and AK.
+- Where an all-in is best at 20bb or deeper: a limp, a small raise, or the call of a 3-bet, that beats folding is right. JJ+ and AK first in may raise small at any depth.
+- SB first in, where the model limps or raises: limp and raise within 0.4bb of each other are both right.
+- After an SB limp: a raise (from 20bb an all-in too) is not graded; a free check is right with every hand but 99+, AQ and AK.
 - Flop, raised pot, player in the BB: calling a bet with top pair or better costs an Inaccuracy at most, because the BB's range has no sets in the model.
 
 The exploit grade against a bot with a preflop flaw is as mild only where the flaw leaves the best action unchanged (`fairExploit`).

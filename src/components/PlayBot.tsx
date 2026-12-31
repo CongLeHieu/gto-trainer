@@ -102,7 +102,7 @@ export function PlayBot() {
           <details className="dr-grading">
             <summary className="small">Cách chấm và giới hạn của bot</summary>
             <p className="muted small">
-              Preflop chấm như drill preflop, nhưng nhẹ hơn ở vài chỗ mô hình lệch thực tế: từ 20bb, khi mô hình muốn all-in thì limp hoặc raise nhỏ cũng tính là đúng, và BB call open cũng vậy (trừ JJ+ và AK); raise sau khi SB limp không chấm. Sau flop, EV mất tính theo pot lúc quyết định: dưới {POT_LIMITS.noise * 100}% pot là sai số của lời giải nên vẫn tính là đúng;
+              Preflop chấm như drill preflop, nhưng nhẹ hơn ở vài chỗ mô hình lệch thực tế: từ 20bb, khi mô hình muốn all-in thì limp hoặc raise nhỏ cũng tính là đúng, và BB call open cũng vậy (trừ JJ+ và AK); raise và all-in sau khi SB limp không chấm. Sau flop, EV mất tính theo pot lúc quyết định: dưới {POT_LIMITS.noise * 100}% pot là sai số của lời giải nên vẫn tính là đúng;
               {' '}{GRADE_LABELS.inaccuracy} dưới {POT_LIMITS.inaccuracy * 100}%, {GRADE_LABELS.mistake} dưới {POT_LIMITS.mistake * 100}%, còn lại {GRADE_LABELS.blunder}.
               Không chấm khi bot đi nhánh đó dưới {THIN_SHARE * 100}% số lần, khi máy bạn giải chưa kịp chính xác, và ở flop khi preflop solver không chơi tay của bạn như vậy.
               EV preflop kém chắc hơn EV sau flop, vì mô hình preflop chỉ ước lượng phần chơi sau flop: ví dụ nó thích all-in hoặc 3-bet hơn call với mọi đôi ở BB.

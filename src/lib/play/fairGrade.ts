@@ -6,10 +6,10 @@ import { evaluate } from '../evaluator';
 import { HAND_CLASSES } from '../hands';
 import type { PreflopReport } from '../preflopStudy';
 
-/** From this stack on the model goes all-in over a limp, an open or first in more than strong players do. */
+/** From this stack on the model goes all-in over a limp, an open, a 3-bet or first in more than strong players do. */
 export const DEEP_JAM_BB = 20;
 /** The SB first in: limping and raising are closer than this to each other as far as the model can tell. */
-const LIMP_OR_RAISE_BB = 0.3;
+const LIMP_OR_RAISE_BB = 0.4;
 
 /** Hands strong players 3-bet or shove in the BB: with these a call stays a small mistake. */
 const RERAISE = new Set(['AA', 'KK', 'QQ', 'JJ', 'AKs', 'AKo']);
@@ -28,19 +28,21 @@ export function fairPreflop(r: PreflopReport, cls: number, chosen: number): Fair
   const s = scorePreflop(r, cls, chosen), loss = [...s.losses], { kind } = r.node, first = r.actions[s.best];
   const fold = r.actions.indexOf('fold'), beatsFold = (i: number) => fold < 0 || s.ev[i] > s.ev[fold];
   const right = new Map<number, string>();
-  const reraise = kind === 'vsRaise' && RERAISE.has(HAND_CLASSES[cls].label);
-  if (kind === 'vsRaise' && first !== 'call' && first !== 'fold' && r.stackBb >= DEEP_JAM_BB && !reraise) {
+  const label = HAND_CLASSES[cls].label, reraise = kind === 'vsRaise' && RERAISE.has(label);
+  if (kind === 'vsRaise' && first !== 'call' && first !== 'fold' && !reraise) {
     r.actions.forEach((a, i) => { if (a === 'call' && beatsFold(i)) right.set(i, BB_CALL_NOTE); });
   }
-  if (kind === 'vsLimp' && first !== 'call' && !RAISE_LIMP.has(HAND_CLASSES[cls].label)) right.set(r.actions.indexOf('call'), FREE_CHECK_NOTE);
-  if (first === 'allin' && r.stackBb >= DEEP_JAM_BB && ['rfi', 'vsRaise', 'vsLimp', 'vsIso'].includes(kind)) {
-    r.actions.forEach((a, i) => { if (((a === 'call' && !reraise && kind !== 'vsLimp') || a === 'raise') && beatsFold(i) && !right.has(i)) right.set(i, JAM_NOTE); });
+  if (kind === 'vsLimp' && first !== 'call' && !RAISE_LIMP.has(label)) right.set(r.actions.indexOf('call'), FREE_CHECK_NOTE);
+  if (first === 'allin' && r.stackBb >= DEEP_JAM_BB && ['rfi', 'vsRaise', 'vsLimp', 'vsIso', 'vs3bet'].includes(kind)) {
+    r.actions.forEach((a, i) => { if (((a === 'call' && !reraise && kind !== 'vsLimp') || (a === 'raise' && kind !== 'vs3bet')) && beatsFold(i) && !right.has(i)) right.set(i, JAM_NOTE); });
   } else if (kind === 'rfi' && first !== 'allin' && r.actions.includes('call')) {
-    r.actions.forEach((a, i) => { if (i !== s.best && (a === 'call' || a === 'raise') && beatsFold(i) && s.ev[s.best] - s.ev[i] < LIMP_OR_RAISE_BB) right.set(i, LIMP_RAISE_NOTE); });
+    r.actions.forEach((a, i) => { if (i !== s.best && (a === 'call' || a === 'raise') && beatsFold(i) && s.ev[s.best] - s.ev[i] < LIMP_OR_RAISE_BB) right.set(i, s.freq[r.actions.indexOf('allin')] >= 0.5 ? JAM_NOTE : LIMP_RAISE_NOTE); });
+  } else if (kind === 'rfi' && first === 'allin' && RERAISE.has(label)) {
+    r.actions.forEach((a, i) => { if (a === 'raise') right.set(i, JAM_NOTE); }); // a small raise with a big hand is normal at any depth
   }
   const eased = right.has(chosen) && loss[chosen] > 0;
   for (const i of right.keys()) loss[i] = 0;
-  if (kind === 'vsLimp' && r.actions[chosen] === 'raise') return { best: s.best, loss, grade: null };
+  if (kind === 'vsLimp' && (r.actions[chosen] === 'raise' || (r.actions[chosen] === 'allin' && r.stackBb >= DEEP_JAM_BB))) return { best: s.best, loss, grade: null };
   if (eased) return { best: s.best, loss, grade: 'correct', note: right.get(chosen) };
   return { best: s.best, loss, grade: s.grade, ...(s.callLow ? { note: CALL_LOW_NOTE } : s.soft ? { note: SOFT_NOTE } : {}) };
 }
@@ -50,7 +52,8 @@ export function fairPreflop(r: PreflopReport, cls: number, chosen: number): Fair
  * right only where the flaw leaves the best action as it is: an all-in or raise that is best because of the flaw is what the player is there to find.
  */
 export function fairExploit(r: PreflopReport, versus: PreflopReport, cls: number, chosen: number): FairPreflop {
-  if (r.best[cls] === versus.best[cls]) return fairPreflop(versus, cls, chosen);
+  // a raise over a limp has no grade against any bot, so a check is not measured by it
+  if (r.best[cls] === versus.best[cls] || r.node.kind === 'vsLimp') return fairPreflop(versus, cls, chosen);
   const { best, losses, grade } = scorePreflop(versus, cls, chosen);
   return { best, loss: losses, grade };
 }

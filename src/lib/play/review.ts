@@ -88,7 +88,7 @@ export const NO_GRADE_TEXT: Record<NoGrade, string> = {
   offRange: 'Không chấm: preflop solver không chơi tay này như vậy, nên không có số liệu flop cho nó',
   thin: 'Không chấm: bot hiếm khi đi nhánh này nên EV kém chính xác',
   unstable: 'Không chấm: lời giải ở đây chưa đủ chính xác',
-  model: 'Không chấm: sau khi SB limp, mô hình raise cả tay rất yếu và check nhiều tay khá, khác xa người chơi thật',
+  model: 'Không chấm: sau khi SB limp, mô hình raise và all-in cả tay rất yếu mà check nhiều tay khá, khác xa người chơi thật',
   size: 'Không chấm: flop được giải sẵn, nên từ khi có một cỡ bet ngoài lời giải, phần còn lại của flop không có số liệu',
 };
 

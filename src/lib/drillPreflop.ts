@@ -343,7 +343,8 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
     // No small 4-bet in the solution: the hand that would make it may go all-in.
     allow(kind === 'vsSqueeze' || kind === 'callVsSqueeze', ...pays('allin', 'call'));
   }
-  if (kind === 'vs3bet' && !CONTINUE.has(label)) soft.push('fold');
+  // Over a limp the model's BB raises trash, so the SB's fold looks worse than it is (T9o at 20bb).
+  if ((kind === 'vs3bet' || kind === 'vsIso') && !CONTINUE.has(label)) soft.push('fold');
   if (first3bet && ((best !== 'allin' && gap('fold') < CLOSE_CALL_BB) || (hero === n - 2 && r.stackBb <= 15 && gap('fold') < SB_JAM_BB))) soft.push('fold');
   // The SB limps most hands, and from 25bb the model shoves small pairs first in: raising them instead is a normal play.
   if (kind === 'rfi' && (best === 'call' || (best === 'allin' && r.stackBb >= 25))) soft.push(...pays('raise'));

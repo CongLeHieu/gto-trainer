@@ -2,10 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseCards } from '../src/lib/cards';
 import { scorePreflop } from '../src/lib/drillPreflop';
+import { isGood } from '../src/lib/drill';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { botOf, exploitPreflop } from '../src/lib/play/bots';
 import { BB_CALL_NOTE, fairExploit, fairPreflop, JAM_NOTE, LIMP_RAISE_NOTE, topPairOrBetter } from '../src/lib/play/fairGrade';
-import { HU_SPOTS, PLAY_SPOTS, playGame } from '../src/lib/play/spots';
+import { HU_SPOTS, huSpot, PLAY_SPOTS, playGame } from '../src/lib/play/spots';
 import { PreflopNodeKind, preflopReport } from '../src/lib/preflopStudy';
 import { shippedTieMatrix } from './helpers';
 import { preflopOf } from './playHelpers';
@@ -62,6 +63,24 @@ describe('fairPreflop', () => {
     const f = fairExploit(r, versus, c, raise);
     expect(['mistake', 'blunder']).toContain(f.grade);
     expect(f.loss[raise]).toBeGreaterThan(0.3);
+  });
+});
+
+describe('heads-up (QA realism-mini, player-final)', () => {
+  const grade = async (stack: number, kind: PreflopNodeKind, h: string, a: 'fold' | 'call' | 'raise' | 'allin') => {
+    const s = huSpot(stack), opens = kind === 'vsIso' || kind === 'vs3bet';
+    const r = preflopReport(await preflopOf(playGame(s), 0), { kind, hero: opens ? 0 : 1, opener: 0, ...(opens ? { responder: 1 } : {}) });
+    return fairPreflop(r, cls(h), r.actions.indexOf(a)).grade;
+  };
+  it('normal calls under 20bb and against a 3-bet are right', async () => {
+    for (const h of ['KTs', 'QJs', 'T9s', '55']) expect([h, isGood((await grade(17, 'vsRaise', h, 'call'))!)]).toEqual([h, true]);
+    for (const h of ['TT', '99', 'AJs', 'KQs']) expect([h, isGood((await grade(38, 'vs3bet', h, 'call'))!)]).toEqual([h, true]);
+    expect(isGood((await grade(17, 'vsRaise', '42o', 'call'))!)).toBe(false);
+  });
+  it('a deep all-in over a limp has no grade; the fold to a raise of a limp costs an Inaccuracy at most', async () => {
+    expect(await grade(38, 'vsLimp', 'T5o', 'allin')).toBeNull();
+    expect(await grade(17, 'vsLimp', 'A9o', 'allin')).not.toBeNull();
+    expect(['correct', 'inaccuracy']).toContain(await grade(20, 'vsIso', 'T9o', 'fold'));
   });
 });
 

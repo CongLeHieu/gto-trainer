@@ -13,6 +13,8 @@ import { isGood } from '../lib/drill';
 import { fmtBb, signed } from '../lib/format';
 import { isFlawed } from '../lib/play/bots';
 import { Choice, ExploitGrade, PlayDecision, PlayStreet, PlayView, SizeRange, Who } from '../lib/play/playHand';
+import { visibleBottom } from './places';
+import { DEEP_JAM_BB } from '../lib/play/fairGrade';
 import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice, waitText, weaknessFits } from '../lib/play/review';
 import { ALLIN_FROM } from '../lib/play/sizes';
 import { playGame } from '../lib/play/spots';
@@ -66,6 +68,12 @@ export function HandTable({ v, dealing, act, next, behind }: {
   const done = v.status === 'done', dealer = labels.length === 2 ? 0 : labels.indexOf('BTN');
   // the focus stays in the hand when the buttons go; its end gives the focus to "Ván tiếp"
   useEffect(() => { if (mayTakeFocus(document.activeElement)) ref.current?.focus({ preventScroll: true }); }, [v.log.length]);
+  // the options must be in sight when it is the player's turn (the first hand comes in below the page's heading)
+  const actions = useRef<HTMLDivElement>(null), asked = !!v.ask;
+  useEffect(() => {
+    const el = actions.current;
+    if (asked && el && el.getBoundingClientRect().bottom > visibleBottom()) el.scrollIntoView({ block: 'nearest' });
+  }, [asked, v.log.length]);
   useEffect(() => { if (done && mayTakeFocus(document.activeElement)) button.current?.focus({ preventScroll: true }); }, [done]);
   const seat = (w: Who) => {
     const p = v[w], open = w === 'hero' || done || v.runout;
@@ -98,7 +106,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
         {v.ask && (
           <>
             <p className="dr-prompt" role="status">{STREET_LABELS[v.ask.street]}, pot {bb(v.ask.pot)}. {v.ask.options.some((o) => o.kind === 'call') ? `Bạn cần thêm ${bb(v.ask.toCall)} để theo.` : 'Đến lượt bạn.'}</p>
-            <div className="row dr-actions">
+            <div className="row dr-actions" ref={actions}>
               {v.ask.options.map((o, i) => (
                 <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'fold' : o.kind}`} onClick={() => act(i)}>
                   {o.label}{o.kind === 'allin' && behind && behind.hero > 0.05 && <span className="small"> (hết stack của bot)</span>}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / v.ask!.pot)}%</span>} <span className="kbd">({KEYS[o.kind] ?? i + 1})</span>
@@ -106,8 +114,8 @@ export function HandTable({ v, dealing, act, next, behind }: {
               ))}
             </div>
             {v.ask.size && <OwnSize key={v.log.length} range={v.ask.size} act={act} />}
-            {v.ask.street === 'preflop' && v.ask.options.some((o) => o.kind === 'raise' || o.kind === 'allin') && v.stack.hero > 2 && (
-              <p className="muted small pb-note">Preflop bot chỉ biết các cỡ ở trên.{v.ask.options.some((o) => o.kind === 'check') && v.ask.options.some((o) => o.kind === 'raise') && ' Raise ở đây không được chấm.'}{v.log.length === 0 && v.spot.opener < v.bot.seat - 1 && v.ask.options.some((o) => o.kind === 'raise') && ' Ở bàn thật bạn còn limp được.'}{v.stack.bot > 0.05 && !v.ask.options.some((o) => o.kind === 'raise') && ` Ở bàn thật bạn còn có thể ${v.ask.options.some((o) => o.kind === 'call' || o.kind === 'check') ? ['raise nhỏ', '3-bet nhỏ', '4-bet nhỏ'][Math.min(2, v.log.filter((d) => ['raise', 'allin'].includes(d.options[d.chosen].kind)).length)] : 'limp hoặc raise nhỏ'}.`}</p>
+            {v.ask.street === 'preflop' && v.ask.options.some((o) => o.kind === 'raise' || o.kind === 'allin') && v.stack.hero > 1 && (
+              <p className="muted small pb-note">Preflop bot chỉ biết các cỡ ở trên.{v.ask.options.some((o) => o.kind === 'check') && v.ask.options.some((o) => o.kind === 'raise') && ` Raise${v.spot.stackBb >= DEEP_JAM_BB ? ' và all-in' : ''} ở đây không được chấm.`}{v.log.length === 0 && v.spot.opener < v.bot.seat - 1 && v.ask.options.some((o) => o.kind === 'raise') && ' Ở bàn thật bạn còn limp được.'}{v.stack.bot > 0.05 && !v.ask.options.some((o) => o.kind === 'raise') && ` Ở bàn thật bạn còn có thể ${v.ask.options.some((o) => o.kind === 'call' || o.kind === 'check') ? ['raise nhỏ', '3-bet nhỏ', '4-bet nhỏ'][Math.min(2, v.log.filter((d) => ['raise', 'allin'].includes(d.options[d.chosen].kind)).length)] : v.stack.hero > 2 ? 'limp hoặc raise nhỏ' : 'limp'}.`}</p>
             )}
             {v.ask.street === 'flop' && v.ask.size && <p className="muted small pb-note">Ở flop, cỡ tự nhập không được chấm.</p>}
           </>
