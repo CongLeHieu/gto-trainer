@@ -22,7 +22,7 @@ import './tourneyRun.css';
 import { compute } from '../lib/compute';
 import { drillStats, DrillScore, gradeOf, GRADE_LABELS, GRADE_LIMITS, playersBehind, pushFoldNote } from '../lib/drill';
 import { posts } from '../lib/chips';
-import { fmtBb, fmtBuyIns, fmtInt } from '../lib/format';
+import { fmtBb, fmtBuyIns, fmtFloor, fmtInt } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
 import type { OvercallEv } from '../lib/overcall';
 import { browserStore } from '../lib/settingsStorage';
@@ -568,7 +568,7 @@ function Finish({ run, last }: { run: RunState; last: Shown | null }) {
         </>
       )}
       <p className="small">
-        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm ({stats.n >= MIN_ACCURACY_N ? `accuracy ${stats.accuracy.toFixed(0)}/100` : 'chưa đủ tay để tính accuracy'}); EV mất {stats.lossBb.toFixed(2)}bb
+        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm ({stats.n >= MIN_ACCURACY_N ? `accuracy ${fmtFloor(stats.accuracy)}/100` : 'chưa đủ tay để tính accuracy'}); EV mất {stats.lossBb.toFixed(2)}bb
         {stats.icmN > 0 && stats.icmN < stats.n && ' (gộp bb chipEV và bb tương đương ICM)'}{s.lossBuyIns > 0 && <> · {fmtBuyIns(s.lossBuyIns)} buy-in $EV ở các ván ICM</>}.
         Hạng cuối cùng phụ thuộc nhiều vào may rủi; EV mất mới đo cách bạn chơi.
       </p>

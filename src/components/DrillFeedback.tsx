@@ -10,14 +10,13 @@ import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
 import { TIMEOUT_LINE } from '../lib/drillTimebank';
 import { HAND_CLASSES } from '../lib/hands';
-import { fmtBuyIns, pctShare } from '../lib/format';
-import { signed } from '../lib/study';
+import { fmtBuyIns, pct, pctShare, signed } from '../lib/format';
 import type { Answer, Prepared } from './DrillTab';
 
 /** PKO / KO: the ICM pool excludes the bounties (QA B-6 P-10). */
 const POOL_NOTE = '(quỹ thưởng, không tính bounty)';
 
-const seatPct = (x: number, sat: number) => `${(x * sat * 100).toFixed(1)}%`;
+const seatPct = (x: number, sat: number) => pct(x * sat, 1);
 
 /** The loss of the verdict line, bb first (D-3: $EV and % pool are in the EV table's muted row). */
 function lossText(s: DrillScore, sat?: number): string {
@@ -40,7 +39,8 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const diff = heroDiffBb(r, deal.cls);
   const icm = r.mode === 'icm';
   // chipEV: net bb; ICM: $EV "0.98 buy-in (9.80% pool)", ≤ 2 decimals (U-4 / D-3), in one muted row of the table.
-  const ev = (x: number) => (!Number.isFinite(x) ? '—' : icm ? `${fmtBuyIns(x * spot.pool)} buy-in (${pctShare(x)} pool)` : `${signed(x - r.stacks[r.node.hero], 2)}bb`);
+  const buyIns = (x: number) => (Number.isFinite(x) ? `${fmtBuyIns(x * spot.pool)} buy-in` : '—');
+  const ev = (x: number) => (!Number.isFinite(x) ? '—' : icm ? `${buyIns(x)} (${pctShare(x)} pool)` : `${signed(x - r.stacks[r.node.hero], 2)}bb`);
   const why = useMemo(() => explainDecision(r, deal.cls, spot.game.bounty?.units ?? null, drillBountyBb(spot.game, r)), [r, deal.cls, spot.game]);
   return (
     <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
@@ -66,8 +66,12 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
         <tbody>
           <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{icm && <> (<Term id="bb-equiv">bb tương đương</Term>, chip của bạn)</>}</td></tr>
           <tr><td>Solver</td><td className="numc">{word} {Math.round(100 * freq)}% / fold {100 - Math.round(100 * freq)}%</td></tr>
-          {(icm ? [['$EV', `${word} ${ev(score.evPlay)} · fold ${ev(score.evFold)} · ${word} − fold ${fmtBuyIns((score.evPlay - score.evFold) * spot.pool)} buy-in${spot.game.bounty ? ` ${POOL_NOTE}` : ''}`]] : [[`EV ${word}`, ev(score.evPlay)], ['EV fold', ev(score.evFold)]])
-            .map(([k, v]) => <tr key={k} className={icm ? 'muted' : ''}><td>{k}</td><td className="numc">{v}</td></tr>)}
+          {icm ? (
+            <tr className="muted"><td>$EV</td><td className="numc">{`${word} ${ev(score.evPlay)} · fold ${ev(score.evFold)} · ${word} − fold ${buyIns(score.evPlay - score.evFold)}${spot.game.bounty ? ` ${POOL_NOTE}` : ''}`}</td></tr>
+          ) : <>
+            <tr><td>EV {word}</td><td className="numc">{ev(score.evPlay)}</td></tr>
+            <tr><td>EV fold</td><td className="numc">{ev(score.evFold)}</td></tr>
+          </>}
         </tbody>
       </table>
       {why.length > 0 && <ul className="small dr-why">{why.map((t) => <li key={t}>{t}</li>)}</ul>}

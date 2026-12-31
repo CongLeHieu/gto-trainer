@@ -14,7 +14,7 @@
 // Each record's spot is read and validated once (parse, a WeakMap per record): the report, its breakdowns, the replay
 // counts and the replay rebuild all read that parsed form.
 import {
-  DRILL_STAGES, DRILL_STAGE_LABELS, drillSettings, FT_BUBBLE_LABEL, stageLabelOf, drillStageSettings, DrillConfig, DrillRecord, DrillSpot, DrillStage, drillStats,
+  DRILL_STAGES, DRILL_STAGE_LABELS, drillSettings, FT_BUBBLE_LABEL, stageKey, drillStageSettings, DrillConfig, DrillRecord, DrillSpot, DrillStage, drillStats,
   DrillStats, groupBy, keyedStats, MAX_BB, MIN_BB, NODE_LABELS, playWord, TableInfo, toSeatOrder, tourneyPrint, worstMistakes,
 } from './drill';
 import { POSITION_ORDER } from './chips';
@@ -77,6 +77,8 @@ interface ReplayInput extends SpotNode {
   config: DrillConfig;
   /** "Bàn của tôi" record (B-58): rebuilt on its seats, stage and average stack. */
   table?: TableInfo;
+  /** The record has no event table size (older than R-2): replaySpot prefers the current settings' size. */
+  noTs?: true;
 }
 
 /**
@@ -134,7 +136,7 @@ const STAGE_GROUPS = DRILL_STAGES.flatMap((key) => [
 const GROUP_LABELS = new Map(STAGE_GROUPS.map((g) => [g.key, g.label]));
 
 /**
- * Report stage key of a record: 'ftBubble' when the spot header showed "Bubble bàn cuối" (stageLabelOf on the recorded
+ * Report stage key of a record: 'ftBubble' when the spot header showed "Bubble bàn cuối" (drill.ts stageKey on the recorded
  * players left and seats; a "Bàn của tôi" record by its own stage, as its header: ftBubble, nearBubble — R-3), else
  * the drill stage.
  */
@@ -144,7 +146,7 @@ export function stageKeyOf(r: DrillRecord): string {
     const t = s.table.stage;
     return t === 'ftBubble' || t === 'nearBubble' ? t : r.stage;
   }
-  return isInt(s.playersLeft) && isInt(s.n) && stageLabelOf(r.stage, s.playersLeft, s.n) === FT_BUBBLE_LABEL ? 'ftBubble' : r.stage;
+  return isInt(s.playersLeft) && isInt(s.n) ? stageKey(r.stage, s.playersLeft, s.n) : r.stage;
 }
 
 /** Report label of a record's stage (the spot header's, stageKeyOf). */
@@ -268,6 +270,7 @@ function readInput(r: DrillRecord, { s, x }: Parsed): ReplayInput | null {
   return {
     ...x, cls, mode, ante: s.ante, bounties: bounties as number[] | undefined, fieldSize: s.fieldSize, playersLeft: s.playersLeft, config,
     ...(table ? { table } : {}),
+    ...(s.ts === undefined ? { noTs: true as const } : {}),
   };
 }
 
@@ -337,7 +340,7 @@ export function replaySpot(base: TournamentSettings, r: DrillRecord): ReplayItem
   if (!input) return null;
   const { n, stacks, node, bounties, mode, table } = input;
   // A record without the event's table size (older than R-2): the current settings' size when it seats the hand.
-  const config = parse(r).s.ts === undefined && base.tableSize >= n ? { ...input.config, tableSize: base.tableSize } : input.config;
+  const config = input.noTs && base.tableSize >= n ? { ...input.config, tableSize: base.tableSize } : input.config;
   const pko = config.pko;
   // The settings take stacks by seat and the game lists them in action order: a table record by its seats, a random
   // one by the drill's seat order (toSeatOrder's default: button = seat 1, as drillSettings).

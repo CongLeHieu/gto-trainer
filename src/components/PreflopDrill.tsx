@@ -329,6 +329,10 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
     return () => clock.pause('view', true);
   }, [s]);
   const labels = actionLabels(r);
+  const isBest = !!ans && (ans.chosen === ans.best || even);
+  const marked = (i: number) => !!ans && (i === ans.best || (even && i === ans.chosen));
+  const note = ans ? pfdTopNote(ans, labels, r.actions) : '';
+  const lossTail = ans ? `EV mất ${ans.lossBb.toFixed(2)}bb${s.model === 'ICM' ? ' tương đương (ICM)' : ''}${note}` : '';
   const n = s.labels.length;
   const ref = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
@@ -388,7 +392,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             className={`pfd-act pfd-${a}` + (ans && i === ans.chosen ? ` dr-chosen dr-g-${ans.grade}` : '')}
           >
             {labels[i]} <span className="kbd">({ACTION_KEYS[a]})</span>
-            {ans && (i === ans.best || (even && i === ans.chosen)) && <span className="dr-best"> ✓ tốt nhất</span>}
+            {marked(i) && <span className="dr-best"> ✓ tốt nhất</span>}
           </button>
         ))}
         {ans && <button className="primary" ref={nextRef} disabled={busy} onClick={showNext}>Tiếp <span className="kbd">(Space)</span></button>}
@@ -397,10 +401,10 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
         <div className={`dr-feedback dr-g-${ans.grade}`}>
           <p role="status" ref={verdict}>
             <GradeBadge grade={ans.grade} />
-            {answered!.timeout ? (ans.chosen === ans.best || even ? <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}. {labels[ans.chosen]} đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
-              : <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' tương đương (ICM)' : ''}{pfdTopNote(ans, labels, r.actions)}.</>)
-              : ans.chosen === ans.best || even ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}{pfdTopNote(ans, labels, r.actions)}.</>
-              : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — EV mất {ans.lossBb.toFixed(2)}bb{s.model === 'ICM' ? ' tương đương (ICM)' : ''}{pfdTopNote(ans, labels, r.actions)}.</>}
+            {answered!.timeout ? (isBest ? <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}. {labels[ans.chosen]} đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
+              : <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}; tốt nhất là <b>{labels[ans.best]}</b> — {lossTail}.</>)
+              : isBest ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}{note}.</>
+              : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — {lossTail}.</>}
           </p>
           {answered!.rng && <p className="small">{pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout)}</p>}
           {ans.callLow && <p className="small">{CALL_LOW_NOTE}</p>}
@@ -409,7 +413,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>
               {pctRow(ans.freq).map((f, i) => (
-                <tr key={labels[i]} className={i === ans.best || (even && i === ans.chosen) ? 'dr-best' : undefined}><td>{labels[i]}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td>{answered!.rng?.mixed && <td className="numc">{bandText(bands.find((b) => b.action === i))}</td>}</tr>
+                <tr key={labels[i]} className={marked(i) ? 'dr-best' : undefined}><td>{labels[i]}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td>{answered!.rng?.mixed && <td className="numc">{bandText(bands.find((b) => b.action === i))}</td>}</tr>
               ))}
             </tbody>
           </table>

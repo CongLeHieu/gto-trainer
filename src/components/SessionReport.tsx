@@ -7,7 +7,7 @@ import {
   betterAction, effectiveOf, isTimeout, positionOf, recordStageLabel, replayCounts, replayGroups, replaySpot, ReplayItem, satOf, sessionReport, situationText,
 } from '../lib/drillReport';
 import type { TournamentSettings } from '../lib/tournament';
-import { pctShare } from '../lib/format';
+import { pct, pctShare } from '../lib/format';
 import { EV_TIE_BB } from '../lib/study';
 import { GradeBadge } from './GradeBadge';
 import { dateText, fmtBb } from './display';
@@ -135,7 +135,7 @@ function Report({ records, buyIns, settings, blocked, onReplay, onClose, cut }: 
                       <td className="numc">
                         {r.ev_loss_bb.toFixed(2)}bb
                         {r.ev_loss_icm !== null && (sat !== undefined
-                          ? <> ({(r.ev_loss_icm * sat * 100).toFixed(1)}% ghế)</>
+                          ? <> ({pct(r.ev_loss_icm * sat, 1)} ghế)</>
                           : <> ({pctShare(r.ev_loss_icm)} {r.spot?.bounties ? 'quỹ thưởng' : 'pool'})</>)}
                       </td>
                     </tr>

@@ -209,12 +209,17 @@ export const sameNode = (a: StudyNode, b: StudyNode): boolean => a.action === b.
 export const isFtBubble = (stage: DrillStage, playersLeft: number, seats: number): boolean => stage === 'finalTable' && playersLeft > seats;
 
 /**
- * Stage label from a stage, the players left and the seats at the hero's table: the final-table bubble (more players
- * left than seats) is "Bubble bàn cuối". One function for the spot header (spotStageLabel) and the session report
- * (drillReport.ts stageKeyOf), so a hand is filed under the label it was shown with (U-3).
+ * Stage key from a stage, the players left and the seats at the hero's table: the final-table bubble (more players
+ * left than seats) is 'ftBubble'. One function for the spot header (stageLabelOf, spotStageLabel) and the session
+ * report (drillReport.ts stageKeyOf), so a hand is filed under the label it was shown with (U-3).
  */
-export const stageLabelOf = (stage: DrillStage, playersLeft: number, seats: number): string =>
-  isFtBubble(stage, playersLeft, seats) ? FT_BUBBLE_LABEL : DRILL_STAGE_LABELS[stage];
+export const stageKey = (stage: DrillStage, playersLeft: number, seats: number): DrillStage | 'ftBubble' =>
+  isFtBubble(stage, playersLeft, seats) ? 'ftBubble' : stage;
+/** Stage label of stageKey: "Bubble bàn cuối" for the final-table bubble. */
+export const stageLabelOf = (stage: DrillStage, playersLeft: number, seats: number): string => {
+  const k = stageKey(stage, playersLeft, seats);
+  return k === 'ftBubble' ? FT_BUBBLE_LABEL : DRILL_STAGE_LABELS[k];
+};
 export const FT_BUBBLE_LABEL = 'Bubble bàn cuối';
 
 /** Stage label of a random-table spot (stageLabelOf). */

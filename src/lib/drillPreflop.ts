@@ -504,7 +504,7 @@ export const pfdEven = (s: Pick<PfdScore, 'chosen' | 'best' | 'ev' | 'top'>): bo
  */
 export function pfdTopNote(s: Pick<PfdScore, 'chosen' | 'best' | 'ev' | 'top' | 'deep'>, labels: readonly string[], actions?: readonly PfAction[]): string {
   const b = labels[s.best];
-  if (s.chosen !== s.best && s.chosen !== s.top && s.ev[s.best] - s.ev[s.chosen] < TOP_NOTE_BB) return ` (ngang ${b}: EV chênh dưới 0.01bb)`;
+  if (s.chosen !== s.top && pfdEven(s)) return ` (ngang ${b}: EV chênh dưới 0.01bb)`;
   if (s.top === undefined) return '';
   const d = (s.ev[s.top] - s.ev[s.best]).toFixed(2), deep = !!s.deep && actions?.[s.top] === 'allin';
   if (s.chosen === s.top) return ` (EV cao nhất bảng, hơn ${b} ${d}bb; mô hình coi hai lựa chọn là ngang nhau${deep ? ` và ở độ sâu này dạy ${b}` : `, solver chơi ${b} thường hơn`})`;
