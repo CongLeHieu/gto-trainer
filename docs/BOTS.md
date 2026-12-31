@@ -160,7 +160,7 @@ response never earns less than the GTO strategy against the same bot; hands can 
 - **All-in.** The last raise allowed on the flop, turn and river can still be answered with an all-in (`StreetSizes.lastAllin`). With at most 2.5 pots behind (`MAX_JAM`) both players can also jam as a bet
   or over a bet; deeper jams are almost never played, so the answers to them would be poor.
 - **Checked** (`qa/scripts/donk-flop.mts`): a 33 % and a 50 % donk bet are worth the same to OOP (within the 0.3 % pot of the solves). On 7h6d3h at 40bb the BB leads 11 %, on A-Q-3 rainbow under 1 %.
-  Donk share over all flops: btn40 2.9 % (published about 2 %), co30 4 %, btn20 10 %, SB–BB after limp, raise, call 44 % (the SB calls the raise with few strong hands), heads-up 12-37 % (more when shorter). The high ones come from the preflop model (the raiser jams
+  Donk share over all flops: btn40 2.9 % (published about 2 %), co30 4 %, btn20 10 %, SB–BB after limp, raise, call 44 % (the SB calls the raise with few strong hands), heads-up 23-36 % (hu40 30, hu30 23, hu22 28, hu17 36). The high ones come from the preflop model (the raiser jams
   or limps many strong hands, B-49), not from the flop solves; the help texts say so (qa/reports/donk/).
 - **Turn and river** (`liveConfig`): donk bets use the same sizes as any other bet.
 - **Limit.** Inside the flop solve and the turn solve, OOP cannot lead into the aggressor on the *later* streets (`donk` = false; the tree would pass the size cap). So the EVs of a
