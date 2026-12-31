@@ -105,15 +105,18 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   const onGrid = useMemo(() => onPreflopGridFamily(game), [game]);
   const gridStack = onGrid && PF_QUICK_STACKS.includes(choice.stackBb);
   const icmGame = useMemo(() => preflopIcmGame(settings, choice.stackBb, perSeat), [settings, choice.stackBb, perSeat]);
-  const icmOff = icmOffText('reason' in icmGame ? icmGame.reason : null, gridStack || perSeat);
+  /** The seats above the limit of the payoff games, or null. */
+  const tooDeep = useMemo(() => {
+    const deep = (game.stacks ?? []).flatMap((bb, i) => (bb > MAX_STACK_BB ? [`${positionLabels(n)[i]} có ${fmtBb(bb)}bb`] : []));
+    return deep.length ? `${deep.join(', ')}: chỉ tính được ICM và bounty khi mọi stack ≤ ${MAX_STACK_BB}bb` : null;
+  }, [game, n]);
+  const icmOff = icmOffText('reason' in icmGame ? tooDeep ?? icmGame.reason : null, gridStack || perSeat);
   const canBounty = perSeat && hasBounty(settings.eventType);
   /** Why the bounties of these stacks cannot be counted (a stack above the payoff game's limit), or null. */
   const bountyOff = useMemo(() => {
     const x = canBounty ? preflopIcmGame(settings, choice.stackBb, perSeat, { icm: false, bounty: true }) : null;
-    if (!x || !('reason' in x)) return null;
-    const deep = (game.stacks ?? []).flatMap((bb, i) => (bb > MAX_STACK_BB ? [`${positionLabels(n)[i]} có ${fmtBb(bb)}bb`] : []));
-    return deep.length ? `${deep.join(', ')}: chỉ tính được bounty khi mọi stack ≤ ${MAX_STACK_BB}bb` : x.reason;
-  }, [settings, choice.stackBb, perSeat, canBounty, game, n]);
+    return x && 'reason' in x ? tooDeep ?? x.reason : null;
+  }, [settings, choice.stackBb, perSeat, canBounty, tooDeep]);
   const pays = useMemo(() => ({ icm: model === 'icm' && !icmOff, bounty: canBounty && bounty && !bountyOff }), [model, icmOff, canBounty, bounty, bountyOff]);
   /** The payoff game of the model (null: plain chipEV). */
   const icm = useMemo(() => {
@@ -205,7 +208,7 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
           <li>SB limp (khi Thiết lập giải để SB “Limp hoặc raise”): SB vào pot với 1bb, BB được check, raise lên một cỡ (3bb; tay đôi 3.5bb) hoặc all-in; gặp raise, SB có fold / call / all-in (không có limp-raise nhỏ). Nhiều tay limp và raise, hay check và raise, gần bằng EV: tần suất chỉ là một trong nhiều cách chơi tốt.</li>
           <li>Cỡ 3-bet: khoảng 3× open khi có vị trí, 4× khi không; nếu lớn hơn 1/3 stack thì thu nhỏ lại (ít nhất 2.5–2.7× open), không vừa nữa thì chỉ còn all-in. 4-bet nhỏ: khoảng 2.2–2.5× 3-bet, tối đa nửa stack; sau 4-bet nhỏ, người 3-bet có fold / call / all-in.</li>
           <li>Mặc định chipEV. Mô hình ICM (khi chọn): payoff theo ICM với bảng trả thưởng, số người còn lại và field của Thiết lập giải (như lời giải push/fold). Stack ở bàn là stack đang xem hoặc stack từng ghế; các bàn khác theo stack trung bình của Thiết lập giải. Người open đang xem và những người phản ứng với họ tính theo ICM. Khi sau người open còn tối đa 2 vị trí open (CO, BTN, SB), các vị trí đó cũng được giải theo ICM; với các vị trí sớm hơn, các vị trí open sau giữ chiến lược chipEV (quá rộng so với ICM), nên giá trị fold của người open hơi cao và range open ICM hơi chặt hơn thực tế (≤ 1 điểm % ở bubble, tới ~4 điểm % ở bàn cuối ≤ 20bb). Giá trị fold của người phản ứng bỏ qua việc bài của họ chặn range của người phía sau (xấp xỉ như phần reach). Bounty chỉ tính khi có stack từng ghế.</li>
-          <li>Stack từng ghế (nhập trong Thiết lập giải): mỗi người all-in bằng đúng stack của mình, có side pot. Ai có dưới 4 lần cỡ open thì chỉ open all-in hoặc fold; ai call mà không còn ít nhất bằng số vừa call thì chỉ all-in hoặc fold. Bàn thật vẫn làm được những cách này. Sau một cú all-in ngắn, người sau được call đúng số tiền all-in hoặc all-in đè để đuổi người khác, tối đa 3 người vào pot; phần chip còn lại coi như không bet thêm, và side pot mà người thắng pot chính không tham gia được chia đôi. Vì vậy khi có stack rất ngắn phía sau, all-in hay hơn raise nhỏ một chút trong bảng này; raise nhỏ vẫn là cách chơi bình thường.</li>
+          <li>Stack từng ghế (nhập trong Thiết lập giải): mỗi người all-in bằng đúng stack của mình, có side pot. Ai có dưới 4 lần cỡ open thì chỉ open all-in hoặc fold; ai call mà không còn ít nhất bằng số vừa call thì chỉ all-in hoặc fold. Bàn thật vẫn làm được những cách này. Sau một cú all-in ngắn, người sau được call đúng số tiền all-in hoặc all-in đè để đuổi người khác, tối đa 3 người vào pot. Khi một người ngắn đã all-in, hai người còn chip vẫn đánh tiếp với nhau: giá trị phần đó ước lượng như một pot có người call.</li>
           <li>Bounty (giải PKO / KO, chỉ khi có stack từng ghế): ai lấy hết chip của người bị loại thì được cộng giá trị bounty của họ, quy ra bb như lời giải push/fold. Trong pot có người call, bounty được coi như tiền có sẵn trong pot khi ước lượng tiền có vào hết không. Đây là ước lượng, và mô hình nghiêng về all-in hơi nhiều khi bounty lớn.</li>
           <li>ICM: pot có người call cũng có thể đi hết stack sau flop, nên một phần pot được tính như all-in: khoảng 60% ở SPR 1, 20% ở SPR 2, vài phần trăm khi sâu hơn. Phần này giữ nguyên chip trung bình, chỉ thêm rủi ro bị loại; chipEV không đổi. Con số cho stack sâu là ước lượng, nên range call dưới ICM chỉ gần đúng.</li>
         </ul>

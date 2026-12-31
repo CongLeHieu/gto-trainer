@@ -684,7 +684,7 @@ export function missingNodeText(r: { kind: PreflopNodeKind; stackBb: number; her
       : to(`Ở ${S} bạn (${r.hero}) không có 3-bet nhỏ (3-bet > 1/3 stack): 3-bet là all-in — xem cột All-in khi gặp open raise.`, 'vsRaise');
   }
   // The hero is the opener (vs3bet / vs3betJam / vs5bet).
-  if (r.kind === 'vs3betJam' || covered) return to(`All-in của ${r.villain} không lớn hơn cỡ open của bạn: bạn đã theo đủ, không còn gì để quyết định.`, 'rfi');
+  if (r.kind === 'vs3betJam' || covered) return to(`All-in của ${r.villain} không lớn hơn cỡ open của bạn: bạn đã theo đủ, không còn gì để quyết định.${covered && r.hero !== 'SB' ? ' Chọn người 3-bet khác để xem tiếp.' : ''}`, 'rfi');
   if (!r.threeBet) return to(`${r.villain} không có 3-bet nhỏ ở ${S} (3-bet > 1/3 stack): chỉ all-in.`, 'vs3betJam');
   return to(`Ở ${S} bạn (${r.hero}) không có 4-bet nhỏ vs ${r.villain} (4-bet > 1/2 stack): 4-bet của bạn là all-in — xem cột All-in khi gặp 3-bet.`, 'vs3bet');
 }
