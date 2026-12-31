@@ -5,6 +5,12 @@ import { GradeBadge } from './GradeBadge';
 import { fmtSecs } from './display';
 import { Term } from './Term';
 import { DrillStats, GRADES, GOOD_LABEL } from '../lib/drill';
+import { fmtBuyIns, pctShare } from '../lib/format';
+
+/** Name of the EV-loss rate (D-4): EV lost per 100 decisions (quyết định). */
+export const EV_RATE = 'EV mất /100 QĐ';
+/** Accuracy as shown everywhere (D-4): an integer out of 100. */
+export const accText = (s: Pick<DrillStats, 'accuracy'>) => s.accuracy.toFixed(0);
 
 export function StatsLine({ s, buyIns, minN = 1 }: { s: DrillStats; buyIns?: number; /** Decisions from which the accuracy is shown. */ minN?: number }) {
   const modes = modesText(s);
@@ -12,9 +18,10 @@ export function StatsLine({ s, buyIns, minN = 1 }: { s: DrillStats; buyIns?: num
     <>
       <p className="small">
         {/* No decision yet: dashes, not a perfect score (UX-1 B-52). */}
-        Quyết định: <b>{s.n}</b> · <Term id="accuracy">Accuracy</Term>: <b>{s.n >= minN ? s.accuracy.toFixed(1) : '—'}</b>{s.n >= minN && '/100'} · <Term id="ev-loss">EV mất</Term>: <b>{s.n ? `${s.lossBb.toFixed(2)}bb` : '—'}</b>
-        {s.n > 0 && <> ({s.bbPer100.toFixed(1)}bb/100 quyết định)</>}
-        {s.icmN > 0 && <> · ICM: {(s.lossShare * 100).toFixed(4)}<Term id="pool">% pool</Term>{buyIns !== undefined && <> = {buyIns.toFixed(4)} buy-in</>}</>}
+        Quyết định: <b>{s.n}</b> · <Term id="accuracy">Accuracy</Term>: <b>{s.n >= minN ? s.accuracy.toFixed(0) : '—'}</b>{s.n >= minN && '/100'} · <Term id="ev-loss">EV mất</Term>: <b>{s.n ? `${s.lossBb.toFixed(2)}bb` : '—'}</b>
+        {/* D-4: one name for the loss rate (the old bb-per-100 label read as a win rate). */}
+        {s.n > 0 && <> · <Term id="ev-loss">{EV_RATE}</Term>: <b>{s.bbPer100.toFixed(1)}bb</b></>}
+        {s.icmN > 0 && <> · ICM: {pctShare(s.lossShare)}{' '}<Term id="pool">pool</Term>{buyIns !== undefined && <> = {fmtBuyIns(buyIns)} buy-in</>}</>}
       </p>
       {s.n > 0 && (
         <p className="small dr-good">
@@ -49,7 +56,7 @@ export const modesText = (s: DrillStats): string => [
 export function StatsRow({ label, s, good, children }: { label: string; s: DrillStats; good?: boolean; children?: ReactNode }) {
   return (
     <tr>
-      <td>{label}</td><td className="numc">{s.n}</td><td className="numc">{s.accuracy.toFixed(1)}</td>
+      <td>{label}</td><td className="numc">{s.n}</td><td className="numc">{accText(s)}</td>
       {good && <td className="numc">{s.goodPct.toFixed(0)}%</td>}
       <td className="numc">{s.lossBb.toFixed(2)}</td>{children}
     </tr>
@@ -65,7 +72,7 @@ export function GroupTable({ title, rows }: { title: string; rows: readonly { ke
       <div className="scroll-x">
         <table className="icm-table small">
           <thead>
-            <tr><th>Nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy</th><th className="numc">{GOOD_LABEL}</th><th className="numc">EV mất (bb)</th></tr>
+            <tr><th>Nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy /100</th><th className="numc">{GOOD_LABEL}</th><th className="numc">EV mất (bb)</th></tr>
           </thead>
           <tbody>
             {rows.map((g) => <StatsRow key={g.key} label={g.label} s={g.stats} good />)}

@@ -45,7 +45,7 @@ export function LevelProgress({ state, medianMs = PROMOTE_MEDIAN_MS }: { state: 
   const stats = [`Cấp ${l} · ${w.n}/${LEVEL_WINDOW} quyết định`];
   const rules: string[] = [];
   if (l === 1) {
-    stats.push(`${GOOD_LABEL} ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'}`, `Accuracy ${w.n ? w.accuracy.toFixed(0) : '—'}`);
+    stats.push(`${GOOD_LABEL} ${w.n ? `${w.goodPct.toFixed(0)}%` : '—'}`, `Accuracy ${w.n ? `${w.accuracy.toFixed(0)}/100` : '—'}`);
     rules.push(`Lên cấp khi ≥ ${PROMOTE_GOOD}% và Accuracy ≥ ${PROMOTE_ACC} sau ${PROMOTE_MIN_N} quyết định`);
   } else {
     stats.push(`tay khó${l === 4 ? ' / hết giờ' : ''} ${w.hardN}: ${GOOD_LABEL} ${w.hardN ? `${w.hardGoodPct.toFixed(0)}%` : '—'}`);

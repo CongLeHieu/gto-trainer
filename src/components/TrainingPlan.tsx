@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } 
 import { openGlossary } from './beginner';
 import { decisionLog } from './decisionLog';
 import { fmtBb } from './display';
-import { GroupTable } from './DrillStatsLine';
+import { accText, EV_RATE, GroupTable } from './DrillStatsLine';
 import { closeDone, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
 import { Term } from './Term';
 import { go, Place } from './places';
@@ -175,7 +175,7 @@ function Leaks({ leaks, n, play }: { leaks: LeakGroup[]; n: number; play: (group
               <div className="tp-what">
                 <b>{l.label}</b> <span className="muted small">{SRC_LABELS[l.src]}</span>
                 <p className="small">
-                  {l.mistakes}/{l.stats.n} tay lệch hoặc sai · <Term id="ev-loss">EV mất</Term> {l.stats.bbPer100.toFixed(0)}bb/100 tay
+                  {l.mistakes}/{l.stats.n} quyết định lệch hoặc sai · <Term id="ev-loss">{EV_RATE}</Term> {l.stats.bbPer100.toFixed(0)}bb
                   {!l.few && l.dir && <> · chủ yếu <b>{DIR_LABELS[l.dir]}</b></>}
                   {!l.few && where(l) && <> · mất nhiều nhất ở {where(l)}</>}
                   {l.few && <span className="muted"> · ít dữ liệu, chưa chắc chắn</span>}
@@ -236,7 +236,7 @@ function Review({ cards, learnt, day }: { cards: ReviewCard[]; learnt: number; d
   );
 }
 
-const cells = (s: DrillStats | null) => (s ? <><td className="numc">{s.n}</td><td className="numc">{s.accuracy.toFixed(1)}</td><td className="numc">{s.bbPer100.toFixed(0)}</td></> : <><td className="numc">—</td><td className="numc">—</td><td className="numc">—</td></>);
+const cells = (s: DrillStats | null) => (s ? <><td className="numc">{s.n}</td><td className="numc">{accText(s)}</td><td className="numc">{s.bbPer100.toFixed(0)}</td></> : <><td className="numc">—</td><td className="numc">—</td><td className="numc">—</td></>);
 
 function Weeks({ weeks }: { weeks: ReturnType<typeof weekly> }) {
   if (!weeks.length) return null;
@@ -248,12 +248,12 @@ function Weeks({ weeks }: { weeks: ReturnType<typeof weekly> }) {
         <table className="icm-table small tp-weeks">
           <thead>
             <tr><th rowSpan={2}>Tuần từ</th>{srcs.map((s) => <th key={s} colSpan={3} className="numc">{SRC_LABELS[s]}</th>)}</tr>
-            <tr>{srcs.map((s) => <Fragment key={s}><th className="numc">Tay</th><th className="numc">Accuracy</th><th className="numc">bb/100</th></Fragment>)}</tr>
+            <tr>{srcs.map((s) => <Fragment key={s}><th className="numc">Tay</th><th className="numc">Accuracy /100</th><th className="numc"><Term id="ev-loss">{EV_RATE}</Term> (bb)</th></Fragment>)}</tr>
           </thead>
           <tbody>{weeks.map((w) => <tr key={w.start}><td>{dayText(w.start)}</td>{cells(w.pushfold)}{cells(w.preflop)}</tr>)}</tbody>
         </table>
       </div>
-      <p className="muted small">bb/100: EV mất trên 100 quyết định, càng thấp càng tốt. Không tính tay drill lại, tay hết giờ và bài luyện điểm yếu. Lên cấp độ khó hơn thì số này thường tăng, vì cấp cao chia nhiều tay sát ngưỡng hơn.</p>
+      <p className="muted small">{EV_RATE}: EV mất (bb) trên 100 quyết định, càng thấp càng tốt. Không tính tay drill lại, tay hết giờ và bài luyện điểm yếu. Lên cấp độ khó hơn thì số này thường tăng, vì cấp cao chia nhiều tay sát ngưỡng hơn.</p>
     </div>
   );
 }
