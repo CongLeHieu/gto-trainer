@@ -22,7 +22,7 @@ import './tourneyRun.css';
 import { compute } from '../lib/compute';
 import { drillStats, DrillScore, gradeOf, GRADE_LABELS, GRADE_LIMITS, playersBehind, pushFoldNote } from '../lib/drill';
 import { posts } from '../lib/chips';
-import { fmtBb } from '../lib/format';
+import { fmtBb, fmtBuyIns, fmtFloor, fmtInt } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
 import type { OvercallEv } from '../lib/overcall';
 import { browserStore } from '../lib/settingsStorage';
@@ -301,7 +301,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
         thì ngoài đời thường raise nhỏ, nên các lượt đó vẫn hỏi bạn nhưng không chấm. Muốn chơi đủ các street, dùng Đấu bot hoặc Giải tay đôi.
       </p>
       <p className="small pf-settings">
-        {settings.fieldSize} người · {paid} giải thưởng · {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · {EVENT_LABELS[settings.eventType]}{' '}
+        {fmtInt(settings.fieldSize)} người · {fmtInt(paid)} giải thưởng · {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · {EVENT_LABELS[settings.eventType]}{' '}
         <button className="link small tr-link" onClick={openSettings}>Thiết lập giải</button>
       </p>
       {hasBounty(settings.eventType) && <p className="warn small pf-notice">{EVENT_LABELS[settings.eventType]}: chế độ chơi cả giải chưa tính bounty — giải được chơi như freezeout với phần giải thưởng không phải bounty.</p>}
@@ -337,8 +337,8 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
       )}
       {preview && (
         <p className="muted small">
-          Bắt đầu: còn {preview.playersLeft} người, stack trung bình {draft.avgBb}bb (bạn cũng {draft.avgBb}bb). Blind đi theo lịch 1.000/2.000,
-          1.250/2.500, 1.500/3.000, 2.000/4.000… (mỗi mức tăng 20–33%).{draft.model === 'auto' && ` Chấm theo ICM khi còn ≤ ${Math.floor(ICM_FROM * paid)} người.`}
+          Bắt đầu: còn {fmtInt(preview.playersLeft)} người, stack trung bình {draft.avgBb}bb (bạn cũng {draft.avgBb}bb). Blind đi theo lịch 1,000/2,000,
+          1,250/2,500, 1,500/3,000, 2,000/4,000… (mỗi mức tăng 20–33%).{draft.model === 'auto' && ` Chấm theo ICM khi còn ≤ ${Math.floor(ICM_FROM * paid)} người.`}
         </p>
       )}
       <div className="row"><button className="primary dr-start" disabled={errors.length > 0} onClick={() => start(settings, draft)}>Bắt đầu giải</button></div>
@@ -348,7 +348,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
 }
 
 /** Tournament chips of an amount in big blinds of the first level. */
-const chipText = (x: number) => Math.round(x * START_BB_CHIPS).toLocaleString('vi-VN');
+const chipText = (x: number) => fmtInt(x * START_BB_CHIPS);
 const blindText = (bb: number) => `${chipText(bb / 2)}/${chipText(bb)}`;
 const anteText = ({ bb, settings: { ante } }: RunState) => (ante.type === 'none' ? '' : `, ante ${chipText(ante.amount * bb)}${ante.type === 'classic' ? ' mỗi người' : ''}`);
 
@@ -361,7 +361,7 @@ function RunHeader({ run, cur }: { run: RunState; cur: Shown | null }) {
   const heroBb = cur ? cur.plan.stacks[cur.plan.heroPos] : s.heroBb;
   return (
     <p className="small dr-summary tr-run-head">
-      Ván <b>{no}</b> · Mức {at.level + 1}: blind <b>{blindText(at.bb)}</b>{anteText(at)} · còn <b>{s.left}</b>/{at.settings.fieldSize} người
+      Ván <b>{no}</b> · Mức {at.level + 1}: blind <b>{blindText(at.bb)}</b>{anteText(at)} · còn <b>{fmtInt(s.left)}</b>/{fmtInt(at.settings.fieldSize)} người
       · {s.paid} trả thưởng · bạn <b>{fmtStack(heroBb)}bb</b> (TB {fmtStack(s.avgBb)}bb) · {runMode(at) === 'icm' ? 'ICM' : 'chipEV'} · sau {s.nextLevelIn} ván lên {blindText(nextBigBlind(at.bb))}
     </p>
   );
@@ -484,10 +484,10 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
           <p role="status">
             <GradeBadge grade={score.grade} />{' '}
             {score.action === score.best ? (s.act === 'over' ? <>Vào tiền với {hand} là đúng.</> : <>{decision.action} là lựa chọn tốt nhất với {hand}.</>)
-              : <>Bạn {decision.action}; tốt nhất là <b>{decision.best}</b> — EV mất {score.lossBb.toFixed(2)}bb{score.lossShare !== null && <> ({decision.lossBuyIns!.toFixed(3)} buy-in)</>}.</>}
+              : <>Bạn {decision.action}; tốt nhất là <b>{decision.best}</b> — EV mất {score.lossBb.toFixed(2)}bb{score.lossShare !== null && <> ({fmtBuyIns(decision.lossBuyIns!)} buy-in)</>}.</>}
           </p>
           <p className="small muted">
-            {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range của những người đã vào pot, call ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${Math.abs(s.over.diff).toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0,3bb coi như ngang nhau.`
+            {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range của những người đã vào pot, call ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${Math.abs(s.over.diff).toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0.3bb coi như ngang nhau.`
               : `Solver ${word} ${hand} ở đây ${Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.`}
             {price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
             {softened && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}
@@ -559,7 +559,7 @@ function Finish({ run, last }: { run: RunState; last: Shown | null }) {
   const restartErrors = useMemo(() => runConfigErrors(run.config, settings), [run.config, settings]);
   return (
     <div className="dr-feedback tr-finish" role="status" tabIndex={-1} ref={ref}>
-      <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${f.place}/${run.settings.fieldSize}`}</b>
+      <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${fmtInt(f.place)}/${fmtInt(run.settings.fieldSize)}`}</b>
         {' '}— nhận {f.prize > 0 ? `${fmtBb(Math.round(f.prize * 100) / 100)} buy-in${bounty ? ' (không gồm bounty)' : ''}` : 'không có tiền thưởng'} sau {run.no} ván.</p>
       {last?.res && last.res.inHand.length > 1 && (
         <>
@@ -568,8 +568,8 @@ function Finish({ run, last }: { run: RunState; last: Shown | null }) {
         </>
       )}
       <p className="small">
-        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm ({stats.n >= MIN_ACCURACY_N ? `accuracy ${stats.accuracy.toFixed(1)}/100` : 'chưa đủ tay để tính accuracy'}); EV mất {stats.lossBb.toFixed(2)}bb
-        {stats.icmN > 0 && stats.icmN < stats.n && ' (gộp bb chipEV và bb tương đương ICM)'}{s.lossBuyIns > 0 && <> · {s.lossBuyIns.toFixed(3)} buy-in $EV ở các ván ICM</>}.
+        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm ({stats.n >= MIN_ACCURACY_N ? `accuracy ${fmtFloor(stats.accuracy)}/100` : 'chưa đủ tay để tính accuracy'}); EV mất {stats.lossBb.toFixed(2)}bb
+        {stats.icmN > 0 && stats.icmN < stats.n && ' (gộp bb chipEV và bb tương đương ICM)'}{s.lossBuyIns > 0 && <> · {fmtBuyIns(s.lossBuyIns)} buy-in $EV ở các ván ICM</>}.
         Hạng cuối cùng phụ thuộc nhiều vào may rủi; EV mất mới đo cách bạn chơi.
       </p>
       <div className="row">
@@ -600,7 +600,7 @@ function RunSide({ run }: { run: RunState }) {
               <tr key={d.no}>
                 <td>{d.no}</td><td>{d.pos} {fmtStack(d.stackBb)}bb · {d.title}</td><td>{d.hand}</td><td>{d.action === d.best ? d.action : `${d.action} / ${d.best}`}</td>
                 <td><GradeBadge grade={d.grade} /></td>
-                <td className="numc">{d.ev_loss_bb.toFixed(2)}bb{d.lossBuyIns !== null && d.lossBuyIns > 0 ? <span className="muted"> · {d.lossBuyIns.toFixed(3)} BI</span> : ''}</td>
+                <td className="numc">{d.ev_loss_bb.toFixed(2)}bb{d.lossBuyIns !== null && d.lossBuyIns > 0 ? <span className="muted"> · {fmtBuyIns(d.lossBuyIns)} BI</span> : ''}</td>
               </tr>
             ))}
           </tbody>

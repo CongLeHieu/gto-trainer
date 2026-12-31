@@ -17,6 +17,7 @@
 .pfs-results .pf-summary { min-height: 1.4em; }
 .pfs-results .pf-detail { min-height: 3em; margin: 8px 0; }
 .pfs-why summary { cursor: pointer; font-weight: 600; }
+.pfs-why summary .muted { font-weight: 400; }
 .pfs-spot .pf-notice, .pfs-spot .pf-settings, .pfs-spot .pf-pushfold-note { margin: 4px 0; }
 .pf-status { display: inline-block; min-width: 15em; }
 /* QA P3-1b T-8: the status row keeps one button's height when idle, so an instant stack switch does not move the results. */

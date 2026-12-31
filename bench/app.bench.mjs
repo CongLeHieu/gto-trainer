@@ -120,6 +120,23 @@ const COUNT_WORKERS = () => {
 };
 const tbtSince = (page, t0) => page.evaluate((t) => window.__lt.filter((e) => e.start >= t).reduce((a, e) => a + Math.max(0, e.dur - 50), 0), t0);
 
+/** UX-3 navigation (same table as qa/scripts/smoke.cjs): a view is opened by its section, then its name in the section bar. */
+const PLACES = {
+  Trainer: ['Luyện tập', 'Push/fold ≤ 20bb'], Preflop: ['Luyện tập', 'Preflop 15–60bb'], Run: ['Chơi', 'Chơi cả giải'],
+  Study: ['Tra cứu', 'Lời giải'], 'Push/Fold': ['Tra cứu', 'Bảng push/fold'], Ranges: ['Tra cứu', 'Range'], Equity: ['Tra cứu', 'Equity'], ICM: ['Tra cứu', 'ICM'],
+};
+const PLACE_IDS = { Trainer: 'pushfold', Preflop: 'preflop', Run: 'run', Study: 'study', 'Push/Fold': 'nash', Ranges: 'ranges', Equity: 'equity', ICM: 'icm' };
+/**
+ * Within the current section: a click on the view in the section bar. Into another section: a history step to the view
+ * (what Back / Forward does, places.ts popstate) — a click on the section would first mount the section's entry view,
+ * and "Tra cứu" opens on "Lời giải", whose auto-solve then holds the shared worker for ~0.6 s (perf cycle-2026-12-31 F-2).
+ */
+async function go(page, name) {
+  const [, view] = PLACES[name];
+  const inBar = page.locator('.section-nav').getByRole('button', { name: view, exact: true });
+  if (await inBar.count()) return inBar.click();
+  await page.evaluate((place) => { const state = { ...(history.state ?? {}), place }; history.pushState(state, ''); dispatchEvent(new PopStateEvent('popstate', { state })); }, PLACE_IDS[name]);
+}
 const PF_TAB = 'Push/Fold';
 const TABS = ['Trainer', 'Ranges', 'Equity', PF_TAB, 'ICM'];
 /** Budget id per tab (the push/fold tab keeps its pre-B-3 id). */
@@ -155,7 +172,7 @@ async function main() {
       const rerr = [];
       rp.on('pageerror', (e) => rerr.push(e.message));
       await rp.goto(BASE);
-      await rp.locator('nav button', { hasText: 'Ranges' }).click();
+      await go(rp, 'Ranges');
       await rp.getByRole('button', { name: 'Nạp từ Preflop 15–60bb', exact: true }).waitFor();
       await rp.evaluate(() => {
         window.__iter = false;
@@ -202,6 +219,7 @@ async function main() {
       const gerr = [];
       gp.on('pageerror', (e) => gerr.push(e.message));
       await gp.goto(BASE);
+      await go(gp, 'Trainer'); // UX-3: a new visit starts on Hôm nay
       const term = gp.locator('main .intro button.term').first();
       await term.waitFor();
       await gp.waitForTimeout(300);
@@ -263,8 +281,8 @@ async function main() {
     // Per tab: click → tab content visible (nav button active + main has content), TBT during the switch.
     for (const tab of TABS) {
       const t0 = await page.evaluate(() => performance.now());
-      await page.locator('nav button', { hasText: tab }).click();
-      await page.waitForFunction((t) => document.querySelector('nav button.active')?.textContent === t && document.querySelector('main')?.children.length > 0, tab);
+      await go(page, tab);
+      await page.waitForFunction(([v]) => document.querySelector('.section-nav [aria-current="page"]')?.textContent === v && document.querySelector('main')?.children.length > 0, [PLACES[tab][1]]);
       tabTti[tab].push((await page.evaluate(() => performance.now())) - t0);
       await page.waitForTimeout(200);
       tabTbt[tab].push(await tbtSince(page, t0));
@@ -283,7 +301,7 @@ async function main() {
     }, `/assets/${workerAsset}`));
 
     // Cold heads-up push/fold solve from the UI (matrix chunk fetch + load + 5000 FP iterations), 10bb default.
-    await page.locator('nav button', { hasText: PF_TAB }).click();
+    await go(page, PF_TAB);
     await page.getByRole('button', { name: 'Heads-up (HU)' }).click();
     const t1 = await page.evaluate(() => performance.now());
     await page.getByRole('button', { name: 'Giải', exact: true }).click();
@@ -303,8 +321,8 @@ async function main() {
     // worker, warm matrix), TBT; then the chipEV ↔ ICM comparison (one more solve: ICM) → diff grid.
     {
       const t = await page.evaluate(() => performance.now());
-      await page.locator('nav button', { hasText: 'Study' }).click();
-      await page.waitForFunction(() => document.querySelector('nav button.active')?.textContent === 'Study' && document.querySelector('main')?.children.length > 0);
+      await go(page, 'Study');
+      await page.waitForFunction(([v]) => document.querySelector('.section-nav [aria-current="page"]')?.textContent === v && document.querySelector('main')?.children.length > 0, [PLACES.Study[1]]);
       stTti.push((await page.evaluate(() => performance.now())) - t);
       await page.waitForSelector('.st-grid', { timeout: 60000 });
       stSolve.push((await page.evaluate(() => performance.now())) - t);
@@ -358,14 +376,14 @@ async function main() {
       await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '25', exact: true }).click();
       await idle();
       await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
-      await page.locator('nav button', { hasText: PF_TAB }).click();
+      await go(page, PF_TAB);
     }
 
     // B-6 tournament drill (Trainer tab, default mode): "Bắt đầu drill" → first spot (default config: early, 8-max, chipEV,
     // random 5–15bb stacks; DrillTab chunk already loaded by the tab loop) and TBT; then answer (F) and wait a few
     // seconds as a user reading the feedback would, then Space → next spot (pre-solved while answering: ideally instant).
     {
-      await page.locator('nav button', { hasText: 'Trainer' }).click();
+      await go(page, 'Trainer');
       const t = await page.evaluate(() => performance.now());
       await page.getByRole('button', { name: 'Bắt đầu drill' }).click();
       await page.waitForSelector('.dr-spot', { timeout: 60000 });
@@ -463,7 +481,7 @@ async function main() {
         worstT = Math.max(worstT, (await page.evaluate(() => performance.now())) - ti);
       }
       drTableNext.push(worstT);
-      await page.locator('nav button', { hasText: PF_TAB }).click();
+      await go(page, PF_TAB);
     }
 
     // B-4 Nash chart view (default settings 8-max BB ante = shipped chart): open (NashChart + nash-charts chunks cold)
@@ -551,14 +569,14 @@ async function main() {
     // B-2 ICM tab with the 100k-field settings (cold worker + icm chunk + equity and bubble-factor matrix for the
     // table against 49,992 others, 20,000 paid places): click → heatmap shown, and main-thread blocking meanwhile.
     const t4 = await page.evaluate(() => performance.now());
-    await page.locator('nav button', { hasText: 'ICM' }).click();
+    await go(page, 'ICM');
     await page.locator('.bf-matrix').waitFor({ timeout: 60000 });
     icmBig.push((await page.evaluate(() => performance.now())) - t4);
     icmBigTbt.push(await tbtSince(page, t4));
 
     // B-3 multiway push/fold, ICM mode with the 100k-field settings: main-thread blocking while the stack slider is
     // moved (each tick rebuilds the solver game: realisticField + solverField + JSON key), then the solve itself.
-    await page.locator('nav button', { hasText: PF_TAB }).click();
+    await go(page, PF_TAB);
     await page.getByRole('button', { name: /Nhiều người/ }).click();
     await page.getByLabel('Mô hình EV').selectOption('icm');
     const slider = page.locator('#pf-uniform');
@@ -593,7 +611,7 @@ async function main() {
       await fld('Giai đoạn').selectOption('bubble');
       await d.getByRole('button', { name: 'Lưu', exact: true }).click();
       await d.waitFor({ state: 'detached' });
-      await sp.locator('nav button', { hasText: 'Trainer' }).click();
+      await go(sp, 'Trainer');
       await sp.getByLabel('Độ khó').selectOption('custom');
       if (!(await sp.locator('.dr-config').evaluate((el) => el.open))) await sp.locator('.dr-config summary').click();
       await sp.getByLabel('Mô hình EV').selectOption('icm');
@@ -636,7 +654,7 @@ async function main() {
     const p = await c.newPage();
     p.on('pageerror', (e) => console.warn('page error (DRILL-1):', e.message));
     await p.goto(base);
-    await p.locator('nav button', { hasText: 'Trainer' }).first().waitFor();
+    await go(p, 'Trainer');
     return { c, p };
   };
   const spotShown = (p) => p.waitForFunction(() => document.querySelector('.dr-spot') && !document.querySelector('.dr-feedback') && !document.querySelector('[role=status]'), null, { timeout: 120000 });

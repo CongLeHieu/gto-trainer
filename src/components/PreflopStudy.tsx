@@ -52,7 +52,7 @@ const store = moduleStore({
   /** Count the bounties of a PKO / KO event; only where every seat has its own stack. */
   bounty: true,
   ...initialSolveState<Solved>(),
-  /** "Vì sao xấp xỉ?" panel under the results: closed until asked for (on a phone it pushed the grid two screens down). */
+  /** "Vì sao xấp xỉ?" panel: closed the first time (D-1: the answer first), then as the user left it. */
   whyOpen: false,
 });
 /**
@@ -200,8 +200,10 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
         {err && <p className="error">{err}</p>}
       </div>
       {report && solved && <Results r={report} res={solved.res} stale={!fresh} filter={filter} cmp={cmp} situation={solved.situation ?? null} model={solved.model} />}
+      {/* After the results, closed with a one-line teaser (D-1: the grid above the fold); the warning's "Vì sao?" link
+          opens it and scrolls to it (B-44b U-8). */}
       <details id="pfs-why" className="panel pfs-why" open={whyOpen} onToggle={(e) => store.set({ whyOpen: e.currentTarget.open })}>
-        <summary>Vì sao xấp xỉ?</summary>
+        <summary>Vì sao xấp xỉ?<span className="muted small"> — pot có người call là ước lượng, tối đa 3 người vào pot, {icm ? 'ICM' : 'chipEV'}</span></summary>
         <ul className="muted small">
           <li>Pot có người call được tính bằng số đo từ chính solver postflop của app: chúng tôi giải nhiều flop cho các loại pot thường gặp (raise rồi call, 3-bet, 4-bet, SB limp, cold call; stack 15–60bb), xem mỗi tay thực sự lấy được bao nhiêu phần pot khi có và không có vị trí, rồi dùng con số đó ở mọi pot. Đây là số trung bình qua các flop, nên từng tay có thể lệch vài phần trăm pot. Hai chỗ dễ thấy: từ 40bb BB call hơi rộng khi BTN min-raise, và ở 15bb mọi người all-in hơi nhiều.</li>
           <li>Các nhánh all-in hai người tính chính xác (equity all-in 169×169, hoà chia pot, card removal giữa hai người). Pot 3 người là xấp xỉ: phần pot suy từ equity và từ số đo tay đôi với từng đối thủ, chưa giải riêng pot 3 người sau flop.</li>
