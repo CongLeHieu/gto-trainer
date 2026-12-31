@@ -1,7 +1,7 @@
 // Preflop drill 15–60bb (B-45 / B-45b): one decision per hand at any node of the tournament preflop solver, every action
 // it has there, scored by EV loss. Own lazy chunk (TrainerTab). This file is the view; the run (preparing hands, levels,
 // modes, replay, history) is preflopDrillRun.ts and the maths lib/drillPreflop*.ts. The session report is its own chunk.
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GradeBadge } from './GradeBadge';
 import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
@@ -14,6 +14,7 @@ import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
 import { lazyRetry } from './lazyRetry';
 import { ModeToggles } from './ModeToggles';
 import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore, newSession, quit, setDraft, setLevelState, showNext, Shown, start, startReplay, store } from './preflopDrillRun';
+import { Setup } from './Setup';
 import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
 import { Term } from './Term';
@@ -113,6 +114,8 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const [runs, setRuns] = useState(0);
+
   return (
     <>
     {/* The Trainer intro of this view (QA B-45 U-3; the push/fold view's is TrainerTab's). */}
@@ -123,6 +126,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
     <div className="two-col drill">
       <div className="panel">
         <h2>Drill preflop 15–60bb — mọi tình huống</h2>
+        <Setup running={!!st.active} line={focus ? focus.name : lv.level ? levelLabel(lv.level) : 'Tự chọn'} attention={changed || errors.length > 0} run={runs}>
         {!st.active && (
           <p className="muted small">
             Mỗi ván một quyết định ở một nút bất kỳ của cây preflop: open, gặp open / shove, gặp 3-bet, 4-bet, 5-bet shove — với mọi hành động solver có
@@ -140,7 +144,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {icmOff && <p className="warn small pf-notice">{icmOff} Các tay sẽ chấm theo chipEV.</p>}
         {!onGrid && !gameErrors.length && <p className="muted small">Thiết lập này không có dữ liệu tính sẵn: mỗi tình huống được giải khi chia (vài giây).</p>}
         <div className="row">
-          <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); start(draft, settings); }}>
+          <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); setRuns((n) => n + 1); start(draft, settings); }}>
             {st.active && !focus ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : focus ? 'Chơi drill thường' : 'Bắt đầu drill'}
           </button>
           <LevelPicker state={lv} set={setLevelState} desc={(l) => PFD_LEVELS[l].text} />
@@ -154,6 +158,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {errors.length > 0 && <ul className="warn small">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
         {errors.length === 0 && lv.level === null && missing.length > 0 && <ul className="warn small">{missing.map((m) => <li key={m.label}>{missingKindText(m)}</li>)}</ul>}
         <Config draft={draft} level={lv.level} />
+        </Setup>
         {banner && <p role="status" className="dr-level-banner small">{pfdLevelBanner(banner)}</p>}
         {cur && <Spot s={cur} ans={ans} busy={st.loading} settings={settings} />}
         {st.saveErr && <p className="error small">{st.saveErr}</p>}
@@ -172,7 +177,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
           </LazySlot>
         )}
         <div className="panel dr-session">
-          <h3>Phiên này</h3>
+          <h3>Phiên luyện tập</h3>
           {lv.level !== null && !focus && <LevelProgress state={lv} medianMs={PFD_PROMOTE_MEDIAN_MS} />}
           {st.replayDone && (
             <p className="small">
@@ -237,7 +242,7 @@ function History({ rows, loading, err, signedIn, onReport }: { rows: PfdDecision
   const h = useMemo(() => pfdHistory(rows), [rows]);
   return (
     <div className="panel dr-history">
-      <h3>Lịch sử drill preflop {signedIn ? '(tài khoản)' : '(trên máy này)'}</h3>
+      <h3>Lịch sử {signedIn ? '(tài khoản)' : '(trên máy này)'}</h3>
       <p className="muted small">
         {signedIn ? `Tính trên ${PFD_HISTORY_MAX} quyết định gần nhất.` : `Chưa đăng nhập: lịch sử lưu trong trình duyệt này (tối đa ${PFD_HISTORY_MAX} quyết định). Đăng nhập để lưu vào tài khoản.`}
       </p>

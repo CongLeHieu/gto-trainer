@@ -150,6 +150,12 @@ export function closeBar() {
   leaveStep();
 }
 
+/** Back on the plan: a finished step's bar goes; an unfinished one is still being played, so the drill keeps its bar (UX-3a). */
+export function closeDone() {
+  const { step } = planBar.get();
+  if (step && step.of > 0 && step.done >= step.of) closeBar();
+}
+
 let skipsSeen = 0;
 decisionLog.subscribe(() => {
   const { skipped } = decisionLog.get();
@@ -296,6 +302,9 @@ export async function startLeak(settings: TournamentSettings, group: string): Pr
   const step = plan?.steps.find((s) => s.type === 'focus' && s.group === group);
   if (step && doneOf(step, trainRows().history, day) < stepHands(step)) return startStep(settings, step);
   const ok = await startFocus(settings, group);
-  if (ok) planBar.set({ step: { title: stepTitle({ type: 'focus', group, hands: 0 }), done: 0, of: 0, uid: uid ?? '' } });
+  if (ok) {
+    playing = null; // an unfinished step left for this drill: its count must not take the bar back at the next answer
+    planBar.set({ step: { title: stepTitle({ type: 'focus', group, hands: 0 }), done: 0, of: 0, uid: uid ?? '' } });
+  }
   return ok;
 }

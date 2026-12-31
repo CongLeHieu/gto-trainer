@@ -45,7 +45,7 @@ function LoadRetry({ retry }: { retry: () => void }) {
 }
 
 /**
- * Header auth (B-70): "Local mode" chip, or the truncated email + Đăng xuất, or a "Đăng nhập" button with a popover form.
+ * Header auth (B-70): "Lưu trên máy này" chip, or the truncated email + Đăng xuất, or a "Đăng nhập" button with a popover form.
  * While a stored session is being restored at startup: "Đang khôi phục phiên…"; if that load failed: an error chip with
  * "Thử lại" (QA B-66a R-3 / T-2 / T-4).
  */
@@ -65,7 +65,7 @@ export function AuthBox({ user }: { user: User | null }) {
     } catch (e) { setMsg((e as Error).message); }
     finally { setBusy(false); }
   };
-  if (!supabaseConfigured) return <span className="muted small hdr-chip" title="chưa cấu hình Supabase">Local mode</span>;
+  if (!supabaseConfigured) return <span className="muted small hdr-chip" title="Bản này không có tài khoản: mọi thứ lưu trong trình duyệt"><span className="hdr-long">Lưu trên máy này</span><span className="hdr-short">Trên máy</span></span>;
   if (user)
     return (
       <span className="small hdr-user">

@@ -9,7 +9,7 @@ run({
   async drag({ open, rec }) {
     const p = await equity(open); await p.locator('#eq-p1').fill('');
     await mouse(p, 0); await p.mouse.down(); await mouse(p, 3); await p.mouse.up();
-    rec('a drag adds AA..AJs', await val(p) === 'AA, AKs, AQs, AJs', await val(p));
+    rec('a drag adds AA..AJs', await val(p) === 'AA, AJs+', await val(p));
     await mouse(p, 1); await p.mouse.down(); await mouse(p, 5); await p.mouse.up();
     rec('a drag that starts on a picked hand removes', await val(p) === 'AA', await val(p));
     await mouse(p, 14); await p.mouse.down(); await mouse(p, 16); const o = await p.locator('.eq-pick').boundingBox(); await p.mouse.move(o.x, o.y); await p.mouse.up(); await mouse(p, 20);
@@ -23,10 +23,10 @@ run({
     await p.keyboard.press('Enter'); rec('Enter right after a Space adds', await val(p) === 'AA', await val(p));
     await p.locator('#eq-p1').fill(''); await cell(p, 0).focus();
     await p.keyboard.down('Shift'); for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowRight'); await p.keyboard.up('Shift');
-    rec('Shift + 3 separate arrow presses add AA, AKs, AQs, AJs', await val(p) === 'AA, AKs, AQs, AJs', await val(p));
+    rec('Shift + 3 separate arrow presses add AA, AKs, AQs, AJs', await val(p) === 'AA, AJs+', await val(p));
     await p.locator('#eq-p1').fill(''); await cell(p, 0).focus();
     await p.keyboard.down('Shift'); for (let i = 0; i < 3; i++) await p.keyboard.down('ArrowRight'); await p.keyboard.up('ArrowRight'); await p.keyboard.up('Shift');
-    rec('Shift + a held arrow adds the same', await val(p) === 'AA, AKs, AQs, AJs', await val(p));
+    rec('Shift + a held arrow adds the same', await val(p) === 'AA, AJs+', await val(p));
     await p.locator('#eq-p1').fill('AKs'); await cell(p, 0).focus(); await p.keyboard.press('Space');
     const before = await val(p); await cell(p, 1).click(); rec('a mouse click right after Space removes a picked hand', await val(p) === 'AA', { before, after: await val(p) });
   },
