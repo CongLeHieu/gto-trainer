@@ -220,7 +220,7 @@ async function tab(page, name) {
     await page.keyboard.press('KeyF');
     await page.waitForSelector('.dr-feedback');
     let fbText = await page.locator('.dr-feedback').textContent();
-    rec('drill: F answers fold with a grade, EVs of both actions and the solver mix', /^(Chuẩn|Ổn|Hơi lệch|Sai)/.test(fbText.trim()) && /EV fold/.test(fbText) && /Solver/.test(fbText), fbText.slice(0, 120));
+    rec('drill: F answers fold with a grade, EVs of both actions and the solver mix', /^(Chuẩn|Ổn|Hơi lệch|Sai)/.test(fbText.trim()) && /EV fold|\$EV.* · fold /.test(fbText) && /Solver/.test(fbText), fbText.slice(0, 120));
     rec('drill: grade Chuẩn iff no EV lost', fbText.trim().startsWith('Chuẩn') === !/ — mất /.test(fbText), fbText.slice(0, 120));
     // The mini grid is in a lazy chunk (LazySlot): wait for it instead of reading it the moment the feedback appears.
     await page.waitForSelector('.dr-grid .cell.hl', { timeout: 10000 }).catch(() => {});
@@ -268,7 +268,9 @@ async function tab(page, name) {
     await page.keyboard.press('KeyF');
     await page.waitForSelector('.dr-feedback');
     fbText = await page.locator('.dr-feedback').textContent();
-    rec('drill: ICM EVs shown as % pool and buy-ins', /% pool = [\d.]+ buy-in/.test(fbText), fbText.slice(0, 160));
+    // CLR-1 B-107: the verdict leads with bb; $EV (≤ 2 decimals) and % pool (2 decimals) are one row of the EV table.
+    rec('drill: ICM verdict in bb, $EV row in buy-ins and % pool', !/— mất (?![\d.]+bb)/.test(fbText)
+      && /\$EV.*?[\d.]+ buy-in \(<?\d+\.\d{2}% pool\)/.test(fbText), fbText.slice(0, 200));
     // DRILL-2 Part A AC 1: Chia lại twice, Huỷ, then Thử lại / Tiếp: the solves are cancelled cooperatively, no new Worker.
     const workers0 = await page.evaluate(() => window.__workers);
     const decisions0 = +(await session());
@@ -370,7 +372,7 @@ async function tab(page, name) {
     await option.first().or(next).waitFor({ timeout: 60000 });
     rec('mini: the first match starts with equal stacks and blinds 25/50', /Bán kết/.test(await page.locator('.pm-head').textContent()) && /25\/50/.test(await page.locator('.pm-head').textContent())
       // the bot in the small blind can fold at once: the first hand is over and the big blind (antes included) has moved
-      && (await page.locator('.pm-chips b').allTextContents()).join() === (await option.count() ? '2.000,2.000' : '2.025,1.975'), await page.locator('.pm-head').textContent());
+      && (await page.locator('.pm-chips b').allTextContents()).join() === (await option.count() ? '2,000,2,000' : '2,025,1,975'), await page.locator('.pm-head').textContent());
     // folds as soon as it can: behind the bot's limp the BB can only check, and goes on to the flop
     for (let i = 0; i < 40 && !(await next.count()); i++) {
       await option.first().or(next).first().waitFor({ timeout: 60000 });
@@ -379,7 +381,7 @@ async function tab(page, name) {
       await page.waitForTimeout(100);
     }
     await next.waitFor({ timeout: 5000 });
-    const after = (await page.locator('.pm-chips b').allTextContents()).map((x) => +x.replace('.', ''));
+    const after = (await page.locator('.pm-chips b').allTextContents()).map((x) => +x.replace(',', ''));
     rec('mini: the hand moves the chips', after[0] !== 2000 && after[0] + after[1] === 4000, after.join(' / '));
   }
 
@@ -946,7 +948,8 @@ async function tab(page, name) {
     const pfTitle = async () => (await page.locator('h3.pf-title').textContent()).trim();
     const legend = async () => page.locator('.pfs-results .grid-legend').textContent();
     rec('preflop: default RFI spot 25bb chipEV, 169 cells, "Vì sao xấp xỉ?" disclosure, no badge', /open \(RFI\) — 25bb — chipEV/.test(await pfTitle())
-      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && (await page.locator('details.pfs-why summary').textContent()).trim() === 'Vì sao xấp xỉ?' && (await page.locator('.pf-approx').count()) === 0, await pfTitle());
+      && (await page.locator('.pf-grid .pf-cell').count()) === 169 && /^Vì sao xấp xỉ\? — postflop ước lượng/.test((await page.locator('details.pfs-why summary').textContent()).trim())
+      && !(await page.locator('details.pfs-why').evaluate((d) => d.open)) && (await page.locator('.pf-approx').count()) === 0, await pfTitle());
     const sum = await page.locator('.pf-summary').textContent();
     rec('preflop: RFI range summary (Raise % and combos)', /Raise [\d.]+% \([\d.]+\/1326 combo\)/.test(sum), sum);
     await page.getByRole('radio', { name: 'Gặp open raise' }).check();
@@ -1024,7 +1027,7 @@ async function tab(page, name) {
     const cmpText = (await page.locator('.pf-compare').textContent()).trim();
     rec('preflop B-44b: ICM answer (BTN RFI 25bb) with "chipEV → ICM" line, ICM situation and a "Tần suất chipEV" column', /^BTN open \(RFI\) — 25bb — ICM/.test(await pfTitle())
       && /^chipEV → ICM: Raise [\d.]+% → [\d.]+%/.test(cmpText) && (await page.locator('.pf-detail thead th').allTextContents()).includes('Tần suất chipEV')
-      && /^ICM · .*còn [\d.]+\/[\d.]+ người/.test((await page.locator('.pf-icm-situation').textContent()).trim())
+      && /^ICM · .*còn [\d,]+\/[\d,]+ người/.test((await page.locator('.pf-icm-situation').textContent()).trim())
       && (await pfSource()) === 'Giải trực tiếp' && /bb tương đương \(ICM\)/.test(await page.locator('.pf-footer').textContent()), `${await pfTitle()} | ${cmpText}`);
     // QA B-44b U-1: moved classes carry a corner flag drawn above the bars (::after), as many as the line counts.
     const movedN = +(cmpText.match(/(\d+) loại tay đổi/) || [0, 0])[1];
