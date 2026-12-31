@@ -1048,6 +1048,7 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
   bounty each player can win (`PreflopPayoff.bounty`): an estimate, not measured; big bounties still make the model
   jam more than players do.
 - Later openers follow §9.5: with at most two of them they are solved under the same payoffs, else they play chipEV.
+  With own stacks those chipEV answers are solved on the spot and stop early (`roughOpener`): same ranges to 0.1 point, UTG 9-max 23 s instead of 43.
 - Imported hands (`hhAnalysis.ts` `ownStacksPlan`): scored on the grid at the nearest uniform stack first; an inaccuracy or worse is
   solved again at the hand's own stacks and table size when one of them is more than 15% off, and that grade counts. An
   error only the real stacks show is not looked for (every hand would need a live solve). In bounty events a looser play than chips allow is not graded when the hero covers

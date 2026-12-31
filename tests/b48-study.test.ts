@@ -98,4 +98,13 @@ describe('a spot that short stacks rule out', () => {
     }
     expect(missing).toBeGreaterThan(0);
   });
+  it('later openers solved roughly for an early seat give the ranges of full solves', async () => {
+    const st = pko(six), g = preflopGameFromSettings(st, 0, true), ig = preflopIcmGame(st, 0, true, { icm: true, bounty: true });
+    if (!('game' in ig)) throw new Error(ig.reason);
+    const fresh = () => preflopService({ m: shippedTieMatrix(), fetchFile: () => Promise.reject(new Error('no grid here')) });
+    const full = fresh();
+    for (let j = 1; j < 5; j++) await full.get(g, j); // cached: used as they are
+    const a = preflopReport(await fresh().getIcm(g, 0, ig.game), at(6, 'rfi', 0)), b = preflopReport(await full.getIcm(g, 0, ig.game), at(6, 'rfi', 0));
+    for (const x of ['fold', 'raise', 'allin']) expect(Math.abs(pct(a, x) - pct(b, x))).toBeLessThan(1);
+  });
 });
