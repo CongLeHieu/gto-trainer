@@ -19,13 +19,13 @@ describe('welcome hands', () => {
         () => ({ nodeType: h.node.action, candidates: [h.node] }));
       expect(sp.game.stacks).toEqual(s);
       expect([sp.game.ante, sp.settings.fieldSize]).toEqual([WELCOME_ANTE, WELCOME_FIELD]);
-      const r = studyReport(m, sp.game, solveMultiPushFold(m, sp.game, STUDY_SOLVE), h.node), c = classOf(...h.cards);
+      const res = solveMultiPushFold(m, sp.game, STUDY_SOLVE), r = studyReport(m, sp.game, res, h.node), c = classOf(...h.cards);
       expect(HAND_CLASSES[c].label).toBe(h.hand);
       expect(heroDiffBb(r, c)).toBeCloseTo(h.diff, 1);
       expect(r.freq[c]).toBeCloseTo(h.freq, 1);
-      expect(Math.abs(r.equity[c] - h.equity)).toBeLessThan(.006);
+      expect(Math.abs((r.vsShove ?? r.equity)[c] - h.equity)).toBeLessThan(.006);
       if (h.called !== undefined) expect(Math.abs(r.pCalled![c] - h.called)).toBeLessThan(.01);
-      if (h.need !== undefined) expect(Math.abs(r.breakEven - h.need)).toBeLessThan(.006);
+      if (h.need !== undefined) expect(Math.abs(studyReport(m, sp.game, res, h.node, { many: false }).breakEven - h.need)).toBeLessThan(.006);
     }
   }, 60_000);
 
@@ -46,10 +46,10 @@ describe('welcome hands', () => {
     expect(welcomeLine(kjo, 'play')).toBe('All-in lời hơn fold khoảng 1.1bb.');
     expect(welcomeLine(kjo, 'fold')).toBe('Fold ở đây mất khoảng 1.1bb so với all-in.');
     expect(welcomeLine(k7o, 'fold')).toBe('Fold ở đây mất khoảng 1.6bb so với call.');
-    expect(welcomeLine(kqo, 'fold')).toBe('Fold lời hơn call khoảng 0.7bb.');
-    expect(welcomeLine(kqo, 'play')).toBe('Call ở đây mất khoảng 0.7bb so với fold.');
+    expect(welcomeLine(kqo, 'fold')).toBe('Fold lời hơn call khoảng 1.1bb.');
+    expect(welcomeLine(kqo, 'play')).toBe('Call ở đây mất khoảng 1.1bb so với fold.');
     expect(welcomeWhy(kjo)).toContain('49% số lần không ai call');
-    expect(welcomeWhy(kqo)).toMatch(/43% .*riêng chip, call cần 44%.*\(ICM\) cần 47%/); // QA RD-3 R-2
+    expect(welcomeWhy(kqo)).toMatch(/42% .*riêng chip, call cần 44%.*\(ICM\) cần 47%/); // QA RD-3 R-2
     expect(welcomeWhy(k7o)).toMatch(/51%.*chỉ cần 43%/);
   });
 

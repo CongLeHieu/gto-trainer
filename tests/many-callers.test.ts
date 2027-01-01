@@ -1,6 +1,7 @@
 // Push/fold with few bb and any number of callers (src/lib/manyCallers.ts, B-136).
 import { describe, expect, it } from 'vitest';
 import { pushFoldNote, softFold, type DrillScore } from '../src/lib/drill';
+import { explainDecision } from '../src/lib/drillExplain';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { manyCallers, settledRows, shortStrategy } from '../src/lib/manyCallers';
 import { solveMultiPushFold, type MultiGame } from '../src/lib/pushfoldMulti';
@@ -77,12 +78,16 @@ describe('settled ranges', () => {
     expect(realStrategy(g, res).push).toHaveLength(7);
     expect(shortStrategy(g, res, 0)!.push).toHaveLength(7);
     expect(shortStrategy(g, res, 0)).toBe(shortStrategy(g, res, 0));
-    const deep = table(Array(8).fill(10));
+    const deep = table(Array(8).fill(14));
     expect(shortStrategy(deep, solveMultiPushFold(m, deep, { evs: false }), 0)).toBeNull();
   });
 });
 
 describe('a call with players behind', () => {
+  it('ICM and bounties: the share needed is there too, marked as chips only', () => {
+    const g = table(Array(6).fill(4), { bounty: { units: Array(6).fill(1), share: 0.5, progressive: 0.5, buyIn: 20 } } as never), r = studyReport(m, g, solveMultiPushFold(m, g, { evs: true }), call(2, 0));
+    expect(explainDecision(r, cls('K9s'), g.bounty!.units, 2).join(' ')).toMatch(/cần [\d.]+% để hoà vốn nếu chỉ tính chip \(nhiều người vào/);
+  });
   it('8bb: the seats behind cost the first caller more than they cost the shover (one caller: A9o and 44 look fine)', () => {
     const g = table(Array(8).fill(8)), res = solveMultiPushFold(m, g, { evs: true }), r = studyReport(m, g, res, call(1, 0)), one = studyReport(m, g, res, call(1, 0), { many: false });
     for (const h of ['A9o', '44']) { expect(one.diffBb[cls(h)]).toBeGreaterThan(0.2); expect(r.diffBb[cls(h)]).toBeLessThan(-0.1); }

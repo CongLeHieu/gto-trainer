@@ -76,7 +76,8 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
   const rest = Math.max(0, start[hero] - posts({ stacks: plan.stacks, ante: plan.game.ante }).blind[hero] - turn.toCall);
   let sum = 0, squares = 0, eq = 0, eq2 = 0, worth = 0, both = 0;
   for (let d = 0; d < deals; d++) {
-    const cards = plan.cards.slice(), cls = plan.cls.slice(), u = plan.u.slice();
+    // who folded before the hero stays out, also where `strat` would play his hand (settled ranges, manyCallers.ts): 2 = never
+    const cards = plan.cards.slice(), cls = plan.cls.slice(), u = plan.u.map((x, p) => (p < hero && !inNow.includes(p) ? 2 : x));
     // every hand in the pot again when two of them share a card: the joint range, not one after the other
     for (let ok = false; !ok;) {
       used.fill(0);

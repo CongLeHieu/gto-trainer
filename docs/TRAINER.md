@@ -227,7 +227,7 @@ average, stage picked by the user), screen and grades are those of the run (`Han
 ### 7.3 Push/fold with few bb: any number of callers (B-136, built 2027-01-01)
 
 - **When (`needsMany`).** `shortRanges.ts` compares the one-caller solution with width tables (1bb of antes, none; mixed by the antes in the pot): over 5 points too wide, or two callers common (35 % and
-  more; 12 % for a call with players behind, about 12bb: they cost the caller about 1bb at 8bb; 21 % for the push/fold table), and the solution is not used. The tables were measured twice, by independent methods that agree within 2-4 points: `qa/scripts/short-balance.mts` and `qa/scripts/multicall-nash.mts` (sampled CFR, 200M deals;
+  more; 6.5 % for a call with players behind, about 16bb: they cost the caller about 1bb at 8bb; 12 % for the push/fold table), and the solution is not used. The tables were measured twice, by independent methods that agree within 2-4 points: `qa/scripts/short-balance.mts` and `qa/scripts/multicall-nash.mts` (sampled CFR, 200M deals;
   30M still read 3-6 points too wide). 3bb UTG shoves 29 %, without antes 21 %.
 - **Settled ranges (`settledRows`, `manyCallers.ts`).** The opener and everybody behind him answer each other's ranges for 32 rounds of 250 deals, at this table's stacks, antes, prizes and bounties. So a PKO
   keeps its wide shoves (the chip tables would cut 79-100 % to 25 %), a 25bb stack behind a 12bb shove over short stacks calls 15 % and not 53 %, and the bubble tightens the callers. 1-2 s per opener, kept

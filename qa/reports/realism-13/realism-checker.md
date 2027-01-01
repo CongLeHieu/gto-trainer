@@ -131,3 +131,28 @@ Fix: give the share needed on the card ("cần ≈ 24%"), and before the answer 
 
 ## Not checked this time
 "Chơi cả giải", RNG and speed modes, classic ante, tables with FGS, a real phone.
+
+# Third look (commit 77a64e9)
+
+**Verdict: fit to ship.** No blocker and no major open.
+
+- **R-9 closed up to 12bb.** UTG+1 behind an UTG shove, 8-max, BB ante, chipEV: A9o is now -0.63 / -1.03 / -0.98bb and 44 -0.30 / -0.46 / -0.34bb at 7 / 7.5 / 8bb. Grade and a separate play-out (100,000 deals) agree within 0.25bb at 7-12bb; the sign differs only for hands within 0.15bb of zero.
+- **R-11 closed on chips.** 55 on the BTN against a 9bb UTG shove: "trung bình bạn ăn 41.2% ..., cần 39.2% để hoà vốn (nhiều người vào thì pot lớn hơn, nên cần ít hơn) → call có lời". The text before the answer now speaks of the equity against the player who bet. ICM and PKO: R-13.
+- **R-12:** the drill grid is fixed ("tần suất ước lượng"). Study legend, table line and progress bar were not looked at again on screen.
+- **"Chơi cả giải":** 15 hands in three runs, tables starting at 4-6bb up to 6-8bb. First question after 1.4-1.6 s, later ones at once; all had their grade when read 6 s after the answer. Pots, side pot (17.5 + 2bb), stacks left and places were right. Equity and need on the call cards fit the EV (AJs, 4bb: 51% against 35%, +1.8bb). Turns that cannot be graded say so beside the buttons. No console errors.
+
+## Open
+
+### R-13 MINOR: with ICM or PKO the call card still has no share needed
+K9s in CO, 4bb, PKO, UTG+1 shoves 7bb. Before: "cần khoảng 38% equity ... (ICM đòi cao hơn)". After: "trung bình bạn ăn 25.8% số chip mình tranh được → call có lời", with no word on why 25.8% is enough.
+Fix: always add "(nhiều người vào thì pot lớn hơn, nên cần ít hơn)", and the chip share needed marked "nếu chỉ tính chip".
+
+### R-10 MINOR: waits are shorter, still felt
+Same test as before, 2-5bb ICM. Answering at once: 3.3 s on average, 8.3 s at most (was 4.7 and 12.3). With 2 s of reading: 1.4 s on average, 4.5 s at most. First hand of a PKO drill: 10.5 s. Shared container; no phone measured.
+
+### R-14 MINOR (not new): the same jump now sits at 12bb
+Engine only, not seen on screen; random drills open early seats only up to 12bb (`OPEN_SHOVE_MAX_BB`), so it concerns Study, own tables and set stacks. UTG+1 behind an UTG shove (`qa/scripts/rc13-twelve.mts`), graded / played out: AJo +0.28 / +0.25 at 12bb, +0.75 / -0.42 at 12.5bb; 77 +0.30 / +0.41 and +0.65 / -0.20. The play-out uses ranges settled at that stack. The note beside the buttons says players behind are taken to fold, but a call is graded best.
+Fix: when players behind are not counted, do not grade a call that wins by less than about 1bb, or play out deeper calls too.
+
+## Not checked this time
+Push/fold table, Study and phone layout after this commit, RNG and speed modes, classic ante.

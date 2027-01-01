@@ -29,6 +29,10 @@ describe('overcallEv', () => {
     expect(aa.se).toBeLessThan(0.3);
     expect(ev('JJ')).toEqual(jj); // same hand, same answer
   });
+  it('who folded before the hero stays out, whatever he held (the ranges given may play his hand)', () => {
+    const { plan, turn } = spot('A8o', g, s);
+    expect(overcallEv({ ...plan, cls: plan.cls.map((c, p) => (p === 2 ? cls('AA') : c)), u: [0, 0, 0, 0] }, s, turn, 1000)).toEqual(overcallEv(plan, s, turn, 1000));
+  });
   it('says the equity and what the call needs: the chip price without ICM, more with it', () => {
     const gi = game(true), si = solveMultiPushFold(shippedTieMatrix(), gi, {});
     const c = spot('JJ', g, s), i = spot('JJ', gi, si);

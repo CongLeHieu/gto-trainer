@@ -771,7 +771,7 @@ const more = async (p) => { await p.locator('.lk-more').waitFor(); const c = p.l
   rec('pushfold multi: later positions shove wider (UTG < CO < BTN < SB)', shoves[0] < shoves[4] && shoves[4] < shoves[5] && shoves[5] < shoves[6], shoves.join(' / '));
   const bbCalls = mw.rows.slice(0, 7).map((r) => pctOf(r[5]));
   rec('pushfold multi: BB calls wider vs SB than vs UTG', bbCalls[6] > bbCalls[0], bbCalls.join(' / '));
-  rec('pushfold multi: exploitability + iterations reported', /Exploitability: [\d.]+ bb\/ván/.test(mw.summary) && /đã đạt/.test(mw.summary), `${mw.summary.slice(0, 160)} (${mw.ms}ms)`);
+  rec('pushfold multi: exploitability + iterations reported', /Exploitability[^:]*: [\d.]+ bb\/ván/.test(mw.summary) && /đã đạt/.test(mw.summary), `${mw.summary.slice(0, 160)} (${mw.ms}ms)`);
   rec('pushfold multi: shove + call grids shown', (await page.locator('.pf-results .grid').count()) === 2 && /UTG shove/.test(await page.locator('h3.pf-shove').textContent()));
   await page.getByRole('group', { name: 'Vị trí shove' }).getByRole('button', { name: 'SB', exact: true }).click();
   rec('pushfold multi: choose SB opener -> BB call grid', /SB shove/.test(await page.locator('h3.pf-shove').textContent()) && /BB/.test(await page.getByLabel('Người call', { exact: true }).inputValue().then(() => page.locator('h3.pf-call').textContent())));

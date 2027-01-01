@@ -21,7 +21,7 @@ export interface WelcomeHand {
   equity: number;
   /** Open: how often somebody calls. */
   called?: number;
-  /** Call: equity the call needs, prize money counted (ICM). */
+  /** Call: equity the call needs, prize money counted (ICM), nobody behind counted. */
   need?: number;
 }
 
@@ -34,7 +34,7 @@ export const WELCOME_ANTE = { type: 'bb' as const, amount: 1 };
 export const WELCOME_HANDS: WelcomeHand[] = [
   { node: { action: 'open', hero: 5, opener: 5 }, stacks: [90.5, 47.5, 20, 16.5, 32, 9.5, 37, 100], left: 321, hand: 'KJo', cards: [parseCard('Kc'), parseCard('Js')], diff: 1.06, freq: 1, equity: .462, called: .51 },
   { node: { action: 'call', hero: 7, opener: 6 }, stacks: [34, 61, 22, 18, 45, 28, 9, 24], left: 412, hand: 'K7o', cards: [parseCard('Kh'), parseCard('7s')], diff: 1.58, freq: 1, equity: .514, need: .432 },
-  { node: { action: 'call', hero: 4, opener: 0 }, stacks: [11, 52, 27, 40, 9.5, 66, 19, 31], left: 287, hand: 'KQo', cards: [parseCard('Ks'), parseCard('Qd')], diff: -.71, freq: 0, equity: .431, need: .466 },
+  { node: { action: 'call', hero: 4, opener: 0 }, stacks: [11, 52, 27, 40, 9.5, 66, 19, 31], left: 287, hand: 'KQo', cards: [parseCard('Ks'), parseCard('Qd')], diff: -1.12, freq: 0, equity: .422, need: .466 },
   { node: { action: 'open', hero: 6, opener: 6 }, stacks: [41, 29, 73, 18, 36, 55, 7, 26], left: 365, hand: 'Q4o', cards: [parseCard('Qh'), parseCard('4c')], diff: .61, freq: 1, equity: .41, called: .62 },
   { node: { action: 'open', hero: 0, opener: 0 }, stacks: [11, 35, 24, 50, 17, 42, 29, 71], left: 246, hand: 'A8o', cards: [parseCard('Ad'), parseCard('8c')], diff: -.3, freq: 0, equity: .28, called: .37 },
 ];
@@ -75,5 +75,5 @@ export function welcomeWhy(h: WelcomeHand): string {
 /** What a real table also offers here, or what the solution leaves out. */
 export function welcomeNote(h: WelcomeHand): string | null {
   if (h.node.action === 'open') return 'Chấm theo lời giải GTO chỉ có all-in và fold. Bàn thật còn raise nhỏ, limp.';
-  return h.node.hero < h.stacks.length - 1 ? 'Lời giải coi như những người sau bạn sẽ fold.' : null;
+  return h.node.hero < h.stacks.length - 1 ? 'Số bb này đã tính cả việc người sau bạn có thể vào thêm.' : null;
 }

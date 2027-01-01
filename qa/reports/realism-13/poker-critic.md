@@ -181,3 +181,51 @@ Borderline widths move with the draws: satellite CO shove 26, six times more dea
 
 ## Not checked
 Third callers with bounties, the run in a browser, FGS comparison, and the waiting time of a 9-seat table on a phone.
+
+# Third look (HEAD 77a64e9)
+
+**Verdict: fit to ship after T-1, a small fix in the tournament run.** The drill, Study, hand review and push/fold table are fit as they are. T-2 can wait.
+
+Scripts: `qa/scripts/pc13c-*.mts`, and `pc13b-pko.mts` again.
+
+## Status
+- **S-1 fixed.** 2bb bounty at 8bb: UTG shoves 48 % (47 with my reference rule), mean EV gap 0.04bb (was 0.47). PKO "mid" chips 12bb: gap 0.29bb (was 3.3), no class changes sides by more than 0.3bb.
+- **S-2 fixed**, except for T-1. ICM 3bb, run / drill: HJ A2o -0.60 / -0.62, SB K5o -0.30 / -0.27. Standard error 0.03bb.
+- **S-3 fixed in the drill** for the calls up to 12bb. What is left is T-2.
+- **Rank cache in `deal()`: correct.** 4.3M hands on 4,000 boards with up to 2, 3, 4 and 5 cards of a suit, 3.35M of them scored by ranks: 0 differences from `evaluate`. This tests a copy of the condition in `deal()`, not the function itself.
+
+## Open
+
+### T-1 MAJOR (new): in the run, a villain who has folded can come back into the pot when the hero's call is graded
+`overcallEv` replays the whole hand with `resolveHand(deal, strat, act)`. Since S-2, `strat` holds the settled ranges, while the villains acted by the cut ones. A seat between the shover and the hero whose hand is in the settled range but not in the cut one folded on screen and calls in every replayed deal.
+
+Same hero hand, only the folded seat's cards changed:
+
+| Spot | folded seat held | grade with trash there | grade now |
+|---|---|---|---|
+| chips, 8 x 3bb, SB vs UTG, K5o | UTG+1 K7s | +0.11bb | -0.81bb |
+| stacks 5, 12, 3, 25, 6, 9, BB vs HJ, A8o | CO 96s | +1.89bb | +1.25bb |
+
+Share of the hero's turns where at least one folded seat comes back:
+
+| Spot | share |
+|---|---|
+| chips, 8 x 3bb, BB vs UTG | 25 % |
+| chips, 8 x 3bb, SB vs UTG | 15 % |
+| stacks 5, 12, 3, 25, 6, 9, BB vs HJ | 9 % |
+| chips, 8 x 5bb, BB vs UTG | 4 % |
+| chips, 8 x 5bb, SB vs UTG | 1 % |
+| ICM, 6 x 3bb, SB vs UTG | 0 % |
+
+The grade then depends on cards the player cannot see.
+
+Fix: before the call to `overcallEv`, set the settled call rows of the seats between the opener and the hero to 0 (nobody has called there, `others` is empty). Test: the value of the hero's call must not change with the cards of a seat that folded.
+
+### T-2 MINOR: one-caller calls remain just past the switch, and the table switches later than the drill
+- **Past 12bb:** UTG+1 vs UTG at 14bb, 8 seats, still uses one caller: 77 +0.36bb, played out -0.77; ATs +0.05 / -0.70. At 13bb only KQs is over 0.3bb off (+0.04 / -0.39). The widths hardly step: 7.8 % at 12bb, 7.8 at 13bb, 7.5 at 14bb. The drill already says there that players behind are taken as folding.
+- **Table against drill, 10-12bb:** the table switches at 21 %, the drill's calls at 12 %. UTG+1 call at 10bb: table 10.4 %, drill 6.3 %. A9s is a call in the one-caller solution the table shows (+0.31bb) and -0.75bb played out.
+
+Fix: use 0.12 for the call rows of the table too, or say under the table that calls with players behind are somewhat too wide there. For the drill, 0.09 would include 14bb.
+
+## Not checked
+The run in a browser, waiting times, and third callers with bounties against an independent reference.

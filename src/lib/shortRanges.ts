@@ -140,7 +140,7 @@ export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante' | 'bounty'>
 }
 
 /** From these chances of a second caller the one-caller EVs are wrong even where its ranges are not too wide: the players behind cost a caller more than they cost the shover. */
-const CROWD = { shove: SECOND_FULL, call: 0.12 }, CROWD_TABLE = 0.21;
+const CROWD = { shove: SECOND_FULL, call: 0.065 }, CROWD_TABLE = 0.12;
 /** The decision needs more than one caller: a shove or the last call, or a call with players behind. */
 export const needsMany = ({ off, crowd }: { off: readonly boolean[]; crowd: readonly number[] }, { action, hero, opener }: { action: 'open' | 'call'; hero: number; opener: number }): boolean =>
   off[opener] || crowd[opener] >= (action === 'call' && hero < off.length - 1 ? CROWD.call : CROWD.shove);

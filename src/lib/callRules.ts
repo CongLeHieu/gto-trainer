@@ -19,10 +19,10 @@ const standsUp = (cls: number): boolean => {
 };
 /**
  * The rule for villains behind a shove and a call: `freq` = the solver's call frequency against the shove alone. `wide`: on chips
- * alone with one caller so far; with more callers, or under ICM, only the premium hands make money.
+ * alone with one caller so far; with more callers, or under ICM, only the premium hands make money. `u` above 1: he has folded.
  */
 export const overcallOk = (cls: number, freq: number, u: number, price: number, wide = false): boolean =>
-  price <= (wide ? CHEAP_SECOND : CHEAP_OVERCALL) ? u < freq : freq >= 0.5 && (PREMIUM.has(HAND_CLASSES[cls].label) || (wide && standsUp(cls)));
+  price <= (wide ? CHEAP_SECOND : CHEAP_OVERCALL) ? u < freq : u <= 1 && freq >= 0.5 && (PREMIUM.has(HAND_CLASSES[cls].label) || (wide && standsUp(cls)));
 
 /**
  * How often villain `j` calls the shove with his class. A blind between them that is all-in on its post has always called first, so the

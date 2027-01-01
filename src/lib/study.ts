@@ -481,7 +481,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     extras.chip.set(hero, heroChip);
   }
   return {
-    node, ...(many ? { many: true as const } : {}), ...(vsShove ? { vsShove } : {}), ...(vsShove && many && g.mode === 'chipEV' && !g.bounty ? { needShare: many.need } : {}), mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
+    node, ...(many ? { many: true as const } : {}), ...(vsShove ? { vsShove } : {}), ...(vsShove && many ? { needShare: many.need } : {}), mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
     band, shown: freq.map((f, h) => bandFreq(band[h], f)), equity, pCalled, villain: villainRange ? k : null, villainRange, responders,
     chipValue, reach: res.fromSeat > 0 ? NaN : (many ? 1 : res.reach[k]) * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
     exploitability: expl, converged: expl <= res.target, iterations: res.iterations[k],
