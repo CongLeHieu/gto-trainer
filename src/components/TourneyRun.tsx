@@ -8,7 +8,7 @@
 // hand he played, the end) are played in the background at once — also while he reads the previous result — and
 // committed together when he moves on. One AbortController per play-ahead: abandoning, a new run or leaving the view
 // cancels its worker solve (QA R-1 / F-5); the play-ahead resumes when the view mounts again.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GradeBadge } from './GradeBadge';
 import { Card } from './Card';
 import { StatsLine } from './DrillStatsLine';
@@ -40,7 +40,7 @@ import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
 
 /** A hand on screen: `turn` = the hero's decision (null: none, e.g. all-in on his blind); `from` = the state it was dealt from. */
-interface Shown {
+export interface Shown {
   plan: HandPlan;
   sol: RunSolution;
   turn: HeroStop | null;
@@ -203,16 +203,23 @@ const isCall = (t: HeroStop) => t.stop.action === 'call' || t.toCall > 1e-9;
 function answer(act: HeroAct) {
   const { cur, run, loading } = store.get();
   if (!cur?.turn || cur.res || loading || !run || (act === 'over' && !cur.turn.canOver) || (act === 'fold' && isFree(cur.turn))) return;
-  const report = reportFor(cur.sol.reports, cur.turn.stop);
-  if (cur.free === null && !report) return;
+  const done = answerHand(cur, act);
+  if (!done) return;
+  commit(done.next);
+  store.set({ cur: done.cur });
+  if (!done.next.finish) startAhead(done.next); // played while the user reads the result
+}
+
+/** The hand played out after his answer: the state it leaves and the hand with its grade. null: it cannot be graded. */
+export function answerHand(cur: Shown, act: HeroAct): { next: RunState; cur: Shown } | null {
+  const turn = cur.turn!, report = reportFor(cur.sol.reports, turn.stop);
+  if (cur.free === null && !report) return null;
   // what earlier callers do against an all-in over the top is a rule of thumb: no grade (realism 4, R-3)
   const unvalued = !!cur.over && act === 'over';
-  const scored = unvalued ? null : cur.over ? scoreOvercall(cur.from, cur.plan, cur.turn, cur.over, act) : cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
+  const scored = unvalued ? null : cur.over ? scoreOvercall(cur.from, cur.plan, turn, cur.over, act) : cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
   const res = resolveHand(cur.plan, cur.sol, act) as HandResult;
-  const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: freeDecision(cur.plan, cur.turn, act) });
-  commit(next);
-  store.set({ cur: { ...cur, ...(unvalued ? { over: null, free: 'đã có người call trước, chưa có số liệu cho all-in lại ở đây' } : {}), act, score: scored?.score ?? null, res } });
-  if (!next.finish) startAhead(next); // played while the user reads the result
+  const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: freeDecision(cur.plan, turn, act) });
+  return { next, cur: { ...cur, ...(unvalued ? { over: null, free: 'đã có người call trước, chưa có số liệu cho all-in lại ở đây' } : {}), act, score: scored?.score ?? null, res } };
 }
 
 /** Next hand: the answered hand stays on screen (dimmed) until the next one arrives (QA U-4). */
@@ -418,7 +425,10 @@ function TableHand({ t, run, busy }: { t: OnTable; run: RunState; busy: boolean 
 
 const handled = new WeakSet<Shown>();
 
-function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) {
+/** `extra`: a line under the grade; `act`, `go`: other handlers than the run's (the overcall exercise). */
+export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'Ván tiếp', extra }: {
+  s: Shown; run: RunState; busy: boolean; act?: (a: HeroAct) => void; go?: () => void; nextLabel?: string; extra?: ReactNode;
+}) {
   const { plan, turn, score, res } = s;
   const node = turn?.stop ?? null;
   const ref = useRef<HTMLDivElement>(null);
@@ -516,7 +526,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
       {turn && (
         <div className="row dr-actions tr-actions">
           {actions.map(({ act: x, label, key }) => (
-            <button key={x} disabled={!!res || busy} onClick={() => answer(x)} aria-pressed={res ? s.act === x : undefined}
+            <button key={x} disabled={!!res || busy} onClick={() => act(x)} aria-pressed={res ? s.act === x : undefined}
               className={(x === 'fold' ? 'dr-act-fold' : `dr-play dr-play-${word}`) + (s.act === x ? ` dr-chosen${score ? ` dr-g-${score.grade}` : ''}` : '')}>
               {label} <span className="kbd">({key})</span>
               {score && score.best === x && <span className="dr-best"> ✓ tốt nhất</span>}
@@ -543,6 +553,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
             {s.act === 'over' && ' Điểm chỉ so vào tiền với fold, chưa so call với all-in lại.'}
             {word === 'call' && hasBounty(run.settings.eventType) && ' Chưa tính bounty: giải thật call rộng hơn khi bạn loại được đối thủ.'}
           </p>
+          {extra}
         </div>
       )}
       {res && !run.finish && ( // after the last hand the result box above has them
@@ -551,7 +562,7 @@ function HandView({ s, run, busy }: { s: Shown; run: RunState; busy: boolean }) 
           <p className="small tr-result" role={score ? undefined : 'status'}>{run.log.filter((x) => x.no === plan.no).map((x) => x.text).join(' · ')}</p>
         </>
       )}
-      {res && !run.finish && <div className="row"><button className="primary" ref={nextRef} disabled={busy} onClick={next}>Ván tiếp <span className="kbd">(Space)</span></button></div>}
+      {res && !run.finish && <div className="row"><button className="primary" ref={nextRef} disabled={busy} onClick={go}>{nextLabel} <span className="kbd">(Space)</span></button></div>}
     </div>
   );
 }

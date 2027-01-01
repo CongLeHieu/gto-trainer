@@ -165,6 +165,13 @@ Engine `play/tableHand.ts` (`playTable`), records `play/tableRun.ts`, screen `co
 - **Waits** (measured in our test container, nothing else running): a flop up to 20 s, a preflop decision mostly 5–20 s, the longest near the money (R-3c).
 - QA: qa/reports/realism-6/; `qa/scripts/table-sim.mts` (Node), `realism6-referee.mts` (rules), `run-table.cjs` (browser).
 
+### 7.2 Exercise "Gặp shove và call" (R-4, built 2027-01-01)
+Luyện tập → "Gặp shove và call" (`lib/overcallDrill.ts`, `components/OvercallDrill.tsx`): one decision per hand with a shove and a call before the hero. Table, stacks (10bb on
+average, stage picked by the user), screen and grades are those of the run (`HandView`, `answerHand`, `overcall.ts`).
+- The table is dealt again until a seat (drawn evenly) faces a shove and a call; the hero changes places with the player there. Spots `overcallSkip` refuses are not used.
+- His hand: about half of the answers are a call where the table has such hands (up to 6 hands are valued), else "always fold" would score well. The screen says so.
+- The result is kept on the device (`gto.overcallDrill`), not in the account or the training plan.
+
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)
 Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" and replays keep their own tables).
 - **Node type (B-87).** With open and call both on, the next spot takes the type with fewer hands so far in the run with
