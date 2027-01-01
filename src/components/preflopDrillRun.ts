@@ -58,6 +58,8 @@ export interface Solved {
   prompt: string;
   seats: SeatState[];
   notes: string[];
+  /** Chips in front of every seat, antes, and every chip on the table. */
+  chips: { bets: number[]; antes: number; table: number };
   /** Pot, amount to call and equity needed (pots.ts priceText). */
   price: string;
   /** 'ICM' when the answer is ICM; `situation` names its stage / players / stacks; `icmOff`: ICM was asked but is off here. */
@@ -321,7 +323,7 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
     return {
       r, hard, base, settings, labels: res.labels, stackBb: uneven ? nearestStack(r.stackBb) : stackBb, live,
       prompt: pfdPrompt(n, node, z, game.stacks?.[node.hero] ?? stackBb, node.kind === 'vsJam' && r.actions.includes('allin')),
-      seats: seatStates(n, node, z), notes, price: priceText(pr, withIcm, r.actions.includes('call'), isCallVsJam(node.kind) && node.hero < n - 1 && seatStates(n, node, z).some((x, p) => p > node.hero && x.cls === 'wait')), model: withIcm ? 'ICM' : 'chipEV',
+      seats: seatStates(n, node, z), chips: { bets: pr.bets, antes: pr.antes, table: pr.total }, notes, price: priceText(pr, withIcm, r.actions.includes('call'), isCallVsJam(node.kind) && node.hero < n - 1 && seatStates(n, node, z).some((x, p) => p > node.hero && x.cls === 'wait')), model: withIcm ? 'ICM' : 'chipEV',
       situation: withIcm ? icmSituationText(settings, stackBb, !!uneven) : null, icmOff, source: res.source, level,
       ...(dealt ? { uneven: {
         deal: dealt, stacks: game.stacks!, open, call, bounties: units, bountyBb,

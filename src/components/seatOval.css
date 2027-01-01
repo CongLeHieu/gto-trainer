@@ -13,16 +13,43 @@
 .ov-cards { width: 15px; height: 12px; background: linear-gradient(var(--brand), var(--brand)) 0 0 / 7px 12px no-repeat, linear-gradient(var(--brand), var(--brand)) 8px 0 / 7px 12px no-repeat; border-radius: 1px; opacity: .8; }
 .ov-bet { --r: .54; --rh: .6; display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .ov-bet::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--brand); box-shadow: inset 0 0 0 2px var(--brand), inset 0 0 0 3px var(--panel); }
-.ov-pot { position: absolute; left: 50%; top: calc(var(--plate) / 2); transform: translate(-50%, -50%); font-weight: 600; font-size: var(--fs-md); line-height: 1.25; text-align: center; white-space: nowrap; }
+.ov-mid { position: absolute; left: 50%; top: calc(var(--plate) / 2); transform: translate(-50%, -50%); }
+.ov-board { display: flex; justify-content: center; gap: 3px; margin-bottom: 4px; }
+.ov-board .card { width: 29px; height: 40px; font-size: var(--fs-md); box-shadow: none; }
+.ov-slot { background: none; border: 1px dashed var(--border-input); }
+/* Cards turned up at a seat */
+.ov-shown { display: flex; gap: 2px; }
+.ov-shown .card { width: 25px; height: 33px; font-size: var(--fs-sm); box-shadow: none; }
+/* The cards lie clear of the rim and of the board. */
+.ov .ov-open { --r: .88; --rh: 1.04; }
+/* Two or three seats: a flatter plate, bigger cards at the seats and on the board. */
+.ov-few { --plate: 276px; --ry: 80px; }
+.ov-few .ov-open { --r: .96; }
+.ov-few .dr-seat:not(.dr-hero) { flex-flow: row wrap; justify-content: center; gap: 0 6px; width: 218px; }
+.ov-few .dr-seat:not(.dr-hero) > :is(.dr-act:not(.ov-stack), .dr-bounty) { flex-basis: 100%; text-align: center; }
+.ov-few .ov-shown .card { width: 34px; height: 46px; font-size: var(--fs-md); }
+.ov-few .ov-board .card { width: 36px; height: 50px; font-size: var(--fs-lg); }
+/* Past the flop the board has the middle: a bet is said at the seat. */
+.ov-street .ov-bet { display: none; }
+@container (max-width: 479px) { .ov:not(.ov-few).ov-street :is(.dr-fold, .ov-open) .ov-stack { display: none; } }
+.ov .dr-shove .dr-act { color: var(--text); }
+.ov-street .ov-mid { top: calc(var(--plate) / 2 - 6px); }
+.ov-street .ov-pot > span { display: inline; }
+.ov-pot { display: block; font-weight: 600; font-size: var(--fs-md); line-height: 1.25; text-align: center; white-space: nowrap; }
 .ov-pot > span { display: block; font-size: var(--fs-sm); font-weight: 400; }
 .ov .hand { position: absolute; left: 0; right: 0; bottom: 32px; justify-content: center; gap: 6px; margin: 0; }
 .ov .dr-seat.dr-hero { top: auto; bottom: 0; transform: translateX(-50%); flex-direction: row; gap: 8px; padding: 2px 12px; border: 1px solid var(--accent); border-radius: var(--r-control); background: var(--tint); }
 @container (min-width: 480px) {
   .ov { --w: 560px; --plate: 330px; --rx: 35%; --ry: 98px; }
+  .ov-board .card, .ov-few .ov-board .card { width: 40px; height: 54px; font-size: var(--fs-lg); }
+  .ov-few { --plate: 290px; --ry: 84px; }
   .ov-tall { display: none; }
   .ov-wide { display: block; }
 }
-@container (max-width: 300px) { .ov .dr-seat:not(.dr-hero), .ov-bet { font-size: var(--fs-xs); } .ov .dr-seat b { gap: 2px; } .ov-cards { transform: scale(.8); } .ov-button { width: 14px; height: 14px; font-size: 9px; } }
+@container (max-width: 330px) { .ov:not(.ov-few) .ov-board { gap: 2px; } .ov:not(.ov-few) .ov-board .card { width: 24px; height: 34px; font-size: var(--fs-sm); } .ov .dr-seat:not(.dr-hero), .ov-bet { font-size: var(--fs-xs); } .ov .dr-seat b { gap: 2px; } .ov-cards { transform: scale(.8); } .ov-button { width: 14px; height: 14px; font-size: 9px; } }
+/* A low window: a flatter plate, so the buttons stay on screen. */
+@media (max-height: 860px) { @container (min-width: 480px) { .ov:not(.ov-few) { --plate: 290px; --ry: 86px; } } }
+@media (max-height: 700px) { @container (max-width: 479px) { .ov.ov-few { --plate: 256px; --ry: 73px; } .ov:not(.ov-few) { --plate: 290px; --ry: 96px; } } }
 /* Buttons or verdict: the same room, so the page does not move between hands. */
 .ov-do { min-height: 150px; scroll-margin-bottom: calc(var(--bar, 0px) + 8px); }
 .ov-do .dr-actions { align-items: stretch; }

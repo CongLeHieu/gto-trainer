@@ -14,8 +14,8 @@ const [base = 'http://localhost:4173', avg = '20', phone = '', skip = ''] = proc
   let shot = 0, seen = 0;
   // what the screen shows, sampled all the time
   const look = () => page.evaluate(() => {
-    const t = document.querySelector('.rt-table, .dr-spot'), board = t?.querySelector('.pb-board, .tr-board');
-    return { cards: board ? [...board.children].filter((x) => !x.classList.contains('pb-slot')).length : 0, open: t ? t.querySelectorAll('.tr-mini').length : 0, dealing: /Đang chia tiếp/.test(t?.textContent ?? ''), why: t?.querySelector('.dr-prompt')?.textContent, done: [...document.querySelectorAll('button')].some((x) => x.textContent.startsWith('Ván tiếp') && !x.disabled), ask: !!t?.querySelector('.dr-actions button:not([disabled])'), finish: !!document.querySelector('.tr-finish'), mode: document.querySelector('.rt-table') ? 'small raises' : 'push/fold' };
+    const t = document.querySelector('.rt-table, .dr-spot'), board = t?.querySelector('.ov-board');
+    return { cards: board ? [...board.children].filter((x) => !x.classList.contains('ov-slot')).length : 0, open: t ? t.querySelectorAll('.ov-shown').length : 0, dealing: /Đang chia tiếp/.test(t?.textContent ?? ''), why: t?.querySelector('.dr-prompt')?.textContent, done: [...document.querySelectorAll('button')].some((x) => x.textContent.startsWith('Ván tiếp') && !x.disabled), ask: !!t?.querySelector('.dr-actions button:not([disabled])'), finish: !!document.querySelector('.tr-finish'), mode: document.querySelector('.rt-table') ? 'small raises' : 'push/fold' };
   });
   const end = Date.now() + 240_000;
   while (Date.now() < end && seen < 2) {

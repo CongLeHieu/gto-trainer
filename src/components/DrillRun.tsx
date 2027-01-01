@@ -630,8 +630,8 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       <SeatOval
         hero={node.hero} pot={price.total} antes={price.antes}
         seats={labels.map((label, pos) => ({
-label, stack: stacks[pos], act: status(pos), inHand: status(pos) !== 'fold', allIn: status(pos) === 'shove', bet: price.bets[pos], bounty: bounties?.[pos],
-          note: table && !custom && <span className="dr-seatno">ghế {table.seats[pos]}</span>,
+label, stack: Math.round(10 * price.behind[pos]) / 10, act: status(pos), inHand: status(pos) !== 'fold', allIn: status(pos) === 'shove', bet: price.bets[pos], bounty: bounties && `${fmtBb(bounties[pos])}×`,
+          note: pos === node.hero && table && !custom && <span className="dr-seatno">ghế {table.seats[pos]}</span>,
         }))}
       ><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></SeatOval>
       <p className="dr-prompt">

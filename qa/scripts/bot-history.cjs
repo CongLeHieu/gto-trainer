@@ -19,7 +19,7 @@ let bad = 0; const ok = (name, x, more = '') => { if (!x) bad++; console.log(`${
       await btns.nth(k).click(); await p.waitForTimeout(250);
     }
   };
-  const cards = () => p.evaluate(() => [...document.querySelectorAll('.pb-seat .pb-cards')].map((x) => x.getAttribute('aria-label')).join('|'));
+  const cards = () => p.evaluate(() => [...document.querySelectorAll('.pb-table .ov-shown, .pb-table .hand .card')].map((x) => (x.getAttribute('aria-label') ?? x.textContent)).join('|'));
   await open('Chơi'); await p.screenshot({ path: `${out}/bh-0.png` });
   const deal = p.getByRole('button', { name: 'Chia bài' }); await deal.click(); await play();
   for (let i = 0; i < 2; i++) { await p.getByRole('button', { name: /Ván tiếp/ }).click(); await p.waitForFunction(() => !document.querySelector('.pb-review')); await play(); }

@@ -720,7 +720,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
 const STREET_WORD: Record<PlayStreet, string> = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
 
 /** The bets without the part of the biggest one that nobody matched. */
-const contested = (paid: readonly number[]): number => { const second = [...paid].sort((a, b) => b - a)[1]; return paid.reduce((a, x) => a + Math.min(x, second), 0); };
+export const contested = (paid: readonly number[]): number => { const second = [...paid].sort((a, b) => b - a)[1]; return paid.reduce((a, x) => a + Math.min(x, second), 0); };
 
 /** What a graded choice lost, what was at stake, and its share of the prizes when a bb is worth `chip` of them. */
 const costOf = (loss: number[], chosen: number, chip?: number) => ({ lost: loss[chosen], stake: Math.max(...loss.filter(Number.isFinite)), ...(chip === undefined ? {} : { share: loss[chosen] * chip }) });
