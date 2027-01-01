@@ -1,6 +1,7 @@
 // UX-1 tester edge cases (round UX-1): B-9 Vietnamese errors on malformed input (incl. a small fuzz), the B-54 / B-55
 // token contrast ratios computed from src/styles.css, CSS guards for the B-43 merge rules (.cell rules, coarse-pointer
 // media), the "no hex literal in components" UI rule, drillStageNote invariants (B-56) and the 0-decision stats line (B-52).
+import { DOWN, UP } from '../src/components/display';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
@@ -135,16 +136,24 @@ describe('B-54 / B-55 edge: contrast of the tokens as defined in src/styles.css'
   it('--on-fill text ≥ 4.5 on --act-allin / --act-call / --act-raise (drill buttons)', () => {
     for (const a of ['act-allin', 'act-call', 'act-raise']) expect(ratio(hex('on-fill'), hex(a)), a).toBeGreaterThanOrEqual(4.5);
   });
-  it('--act-allin label on --cell ≥ 4.5 (.dr-seat.dr-shove .dr-act)', () => expect(ratio(hex('act-allin'), cell)).toBeGreaterThanOrEqual(4.5));
-  it('label pill rgba(15,20,25,.72): --text on the pill over every action fill (at the .85 fill opacity) ≥ 9', () => {
-    // The pill is the shared .on-fill-label class, on the Ranges grid label and the Study grid labels.
-    expect(css).toMatch(/\.on-fill-label \{[^}]*background: rgba\(15, 20, 25, \.72\)/);
+  it('the action names as text (--act-*-ink) ≥ 4.5 on panel, cell and tint (.dr-seat .dr-act)', () => {
+    for (const a of ['act-allin-ink', 'act-call-ink', 'act-raise-ink']) for (const s of [panel, cell, hex('tint')]) expect(ratio(hex(a), s), a).toBeGreaterThanOrEqual(4.5);
+  });
+  it('--text, --muted and --brand ≥ 4.5 on every surface; the main button ≥ 4.5', () => {
+    for (const t of ['text', 'muted', 'brand']) for (const s of ['bg', 'panel', 'cell', 'tint']) expect(ratio(hex(t), hex(s)), `${t} on ${s}`).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(hex('on-accent'), hex('brand'))).toBeGreaterThanOrEqual(4.5);
+  });
+  it('hand labels: --on-fill on every action fill (at the .85 fill opacity), the empty cell and the diff colours ≥ 4.5', () => {
+    expect(css).toMatch(/\.on-fill-label \{ color: var\(--on-fill\); \}/);
     expect(readFileSync(join(ROOT, 'src/components/RangeGrid.tsx'), 'utf8')).toContain('className="cell-label on-fill-label"');
     for (const a of ['act-allin', 'act-call', 'act-raise', 'act-fold']) {
-      const fill = over(hex(a), 0.85, cell);
-      const pill = over([15, 20, 25], 0.72, fill);
-      expect(ratio(hex('text'), pill), a).toBeGreaterThanOrEqual(9);
+      expect(ratio(hex('on-fill'), hex(a)), a).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(hex('on-fill'), over(hex(a), 0.85, cell)), a).toBeGreaterThanOrEqual(4.5);
     }
+    for (const c of [cell, UP.split(',').map(Number), DOWN.split(',').map(Number)]) expect(ratio(hex('on-fill'), c)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('no action button of the drills carries an action colour', () => {
+    expect(css).not.toMatch(/\.(dr-play|dr-act-fold|pfd)[^{]*\{[^}]*var\(--act-/);
   });
 });
 
@@ -155,7 +164,7 @@ describe('UX-1 edge: CSS guards', () => {
       .filter((s) => /(^|[\s>+~(])\.cell\b/.test(s));
     expect(new Set(sels)).toEqual(new Set([
       '.cell', '.grid.paintable .cell', '.grid-act .cell', '.cell .fill', '.grid-act .cell .fill', '.cell span', '.cell.hl', '.cell:focus-visible',
-      '.cell .on-fill-label', '.cell.st-dim', '.cell.st-dim.hl', '.cell.picked:not(.hl)',
+      '.cell.st-dim', '.cell.st-dim.hl', '.cell.picked:not(.hl)',
     ]));
   });
   it('no rule mentions the Preflop grid classes (.pf-cell, .pf-hand, .pf-bars) in src/styles.css', () => {

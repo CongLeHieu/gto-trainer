@@ -15,3 +15,5 @@
 .st-explain { margin-top: 12px; }
 .st-villain { margin: 12px 0; }
 .st-borderline, .st-grids > div { min-width: 0; }
+/* the number on a hatched (tie) cell keeps a plain ground */
+.st-tie .on-fill-label { background: rgba(251, 252, 252, .82); border-radius: var(--r-cell); padding: 0 1px; }

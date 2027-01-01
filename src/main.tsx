@@ -8,6 +8,8 @@ import { shouldLoadAuthAtStartup } from './lib/authBoot';
 import { restoreSession, supabaseConfigured } from './lib/db';
 // Phudu (Dương Trần): a revival of the hand-painted lettering on old Saigon shop signs; brand name only
 import '@fontsource/phudu/700.css';
+import '@fontsource/be-vietnam-pro/400.css';
+import '@fontsource/be-vietnam-pro/600.css';
 import './styles.css';
 
 // B-66a: supabase-js is a lazy chunk. A returning signed-in user (stored session key) or a sign-in link redirect (auth

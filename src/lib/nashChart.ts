@@ -302,21 +302,21 @@ export const SHIPPED_KEYS: ReadonlySet<string> = new Set(SHIPPED_SETUPS.map(char
 export const isShipped = (s: ChartSetup): boolean => SHIPPED_KEYS.has(chartKey(s));
 
 /**
- * Discrete colour scale of the chart view: one lacquer-to-eggshell ramp, darkest = short stacks only, lightest = played
- * without a gap up to a deep stack; lightness rises at every step, so it reads without colour vision (B-73). Upper bounds in bb; `ink`: dark text.
+ * Discrete colour scale of the chart view: one cobalt ramp, palest = short stacks only, darkest = played
+ * without a gap up to a deep stack; it gets darker at every step, so it reads without colour vision (B-73). Upper bounds in bb; `ink`: dark text.
  */
 export const CHART_BINS: { max: number; color: string; label: string; ink: boolean }[] = [
-  { max: 3, color: '#4A2A20', label: '1–3', ink: false },
-  { max: 5, color: '#683A2B', label: '3.5–5', ink: false },
-  { max: 8, color: '#875039', label: '5.5–8', ink: false },
-  { max: 12, color: '#A96F50', label: '8.5–12', ink: true },
-  { max: 16, color: '#C49373', label: '12.5–16', ink: true },
-  { max: CHART_MAX, color: '#DBBA9C', label: `16.5–${CHART_MAX}`, ink: true },
-  { max: CHART_PLUS, color: '#F1E4CF', label: `${CHART_MAX}+`, ink: true },
+  { max: 3, color: '#CBDAF4', label: '1–3', ink: true },
+  { max: 5, color: '#A9C0EC', label: '3.5–5', ink: true },
+  { max: 8, color: '#86A4DF', label: '5.5–8', ink: true },
+  { max: 12, color: '#6588D2', label: '8.5–12', ink: true },
+  { max: 16, color: '#4668B8', label: '12.5–16', ink: false },
+  { max: CHART_MAX, color: '#2F4C9C', label: `16.5–${CHART_MAX}`, ink: false },
+  { max: CHART_PLUS, color: '#172B62', label: `${CHART_MAX}+`, ink: false },
 ];
 
 /** Cell colour of a value: values above CHART_PLUS get the last bin, 0 / negative / NaN the empty cell (QA B-4 R-5). */
 export const chartColor = (v: number): string => chartBin(v)?.color ?? 'var(--cell)';
-/** The cell of a value takes dark text. */
-export const chartInk = (v: number): boolean => chartBin(v)?.ink ?? false;
+/** The cell of a value takes dark text (an empty cell too). */
+export const chartInk = (v: number): boolean => chartBin(v)?.ink ?? true;
 const chartBin = (v: number) => (v > 0 ? CHART_BINS.find((b) => v <= b.max) ?? CHART_BINS[CHART_BINS.length - 1] : undefined);

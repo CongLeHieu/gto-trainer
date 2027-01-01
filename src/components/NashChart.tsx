@@ -232,7 +232,7 @@ function ChartPanel({ chart, kind, opener, caller, selected }: PanelProps) {
               { label: '— không chơi', color: 'var(--cell)' },
               ...CHART_BINS.map((b) => ({ label: b.label, color: b.color })),
               { label: '≈ hoà EV', color: CHART_BINS[3].color, className: binClass(CHART_BINS[3].ink, true).trim() },
-            ]}><span className="muted">stack bb · màu càng sáng, chơi liên tục tới stack càng sâu · * còn chơi ở vài stack sâu hơn (xem danh sách)</span></ActionLegend>
+            ]}><span className="muted">stack bb · màu càng đậm, chơi liên tục tới stack càng sâu · * còn chơi ở vài stack sâu hơn (xem danh sách)</span></ActionLegend>
           </div>
           <p className="small nc-info">{shown >= 0 ? cells[shown].aria : <GridHint />}</p>
       {islandHands.length > 0 && (

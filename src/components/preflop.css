@@ -3,13 +3,13 @@
 /* B-43: grid vs on-demand badge — neutral (not "better", only faster); a fixed width so the title does not shift when
    its text changes (QA P3-1b T-7). */
 .pf-source { display: inline-block; box-sizing: border-box; width: 10.5em; white-space: nowrap; text-align: center; margin-left: 4px; padding: 1px 7px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; vertical-align: 2px; background: var(--cell); color: var(--muted); border: 1px solid var(--border-input); cursor: help; }
-.pf-gridnote { color: #e0b040; margin: 4px 0; }
+.pf-gridnote { color: var(--warn); margin: 4px 0; }
 .pf-other { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pf-other input { width: 4.5em; }
 @media (max-width: 400px) { .pf-other { flex-basis: 100%; } }
 /* QA B-44a U-1 / U-2: a class the hero never brings to the node: hatched, no action bars, readable muted label. */
-.pf-cell.pf-away, .pf-away-swatch { background: repeating-linear-gradient(135deg, var(--cell) 0 4px, #241b16 4px 8px); }
-.pf-cell.pf-away .pf-hand { color: var(--muted); text-shadow: none; font-weight: 400; }
+.pf-cell.pf-away, .pf-away-swatch { background: repeating-linear-gradient(135deg, var(--cell) 0 4px, var(--panel) 4px 8px); }
+.pf-cell.pf-away .pf-hand { color: var(--muted); font-weight: 400; }
 .pf-away-swatch { border: 1px solid var(--border-input); box-sizing: border-box; }
 .pf-detail .pf-away-note { margin: 0 0 6px; }
 .pf-cell .pf-bars { position: absolute; inset: 0; display: flex; }
@@ -25,7 +25,7 @@
 .pf-other-hint { flex-basis: 100%; }
 .pf-seat-stacks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .pf-seat-hero { text-decoration: underline; text-underline-offset: 3px; }
-.pfs-results .pf-narrow { color: #e0b040; margin: 4px 0; }
+.pfs-results .pf-narrow { color: var(--warn); margin: 4px 0; }
 .pfs-results .pf-model-note { color: var(--warn); }
 /* QA P3-1a T-6: the detail table (4 actions + "★ tốt nhất") fits a 390px screen: headers wrap, tighter cells. */
 @media (max-width: 480px) {
@@ -40,7 +40,7 @@
 /* ICM vs chipEV (B-44b): a class whose mix moved ≥ 20% gets a corner flag drawn above the action bars (QA B-44b U-1:
    an inset ring was painted under .pf-bars and never showed), in the brand colour with a dark edge so it reads on all
    four action colours; a shape, not only a colour. */
-.pf-cell.pf-moved::after { content: ''; position: absolute; top: 0; right: 0; z-index: 1; pointer-events: none; border-style: solid; border-width: 0 10px 10px 0; border-color: transparent var(--brand) transparent transparent; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.pf-cell.pf-moved::after { content: ''; position: absolute; top: 0; right: 0; z-index: 1; pointer-events: none; border-style: solid; border-width: 0 10px 10px 0; border-color: transparent var(--brand) transparent transparent; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
 .pf-moved-swatch { position: relative; background: var(--cell); overflow: hidden; }
 .pf-moved-swatch::after { content: ''; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 8px 8px 0; border-color: transparent var(--brand) transparent transparent; }
 /* QA B-44b U-13 / U-5 / U-9: the model row is a fieldset whose legend sits inline; the disabled option reads disabled. */

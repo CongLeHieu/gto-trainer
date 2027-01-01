@@ -1,5 +1,5 @@
 /* Custom drills (T-9): lazy, with the CustomDrills chunk */
-.cd { border-left: 3px solid var(--lacquer); padding: 4px 0 4px 12px; margin: 10px 0; }
+.cd { border-left: 3px solid var(--brand); padding: 4px 0 4px 12px; margin: 10px 0; }
 .cd h3 { margin-top: 8px; }
 .cd h3:focus:not(:focus-visible), .cd-shared:focus:not(:focus-visible) { outline: none; }
 .cd p, .dr-custom { overflow-wrap: anywhere; }

@@ -7,7 +7,7 @@
 .pb-middle { text-align: center; margin: var(--sp-2) 0; }
 .pb-board { display: flex; justify-content: center; gap: var(--sp-1); }
 .pb-table .card { width: 48px; height: 66px; font-size: var(--fs-xl); }
-.pb-table .pb-back { background: repeating-linear-gradient(45deg, var(--lacquer) 0 6px, #5A2217 6px 12px); border: 2px solid var(--brand); }
+.pb-table .pb-back { background: repeating-linear-gradient(45deg, var(--brand) 0 6px, #3A58A8 6px 12px); border: 3px solid var(--panel); outline: 1px solid var(--brand); outline-offset: -1px; }
 .pb-table .pb-slot, .tr-board .pb-slot { background: none; box-shadow: none; border: 1px dashed var(--border-input); }
 .pb-pot { margin: var(--sp-2) 0 0; font-variant-numeric: tabular-nums; }
 /* the buttons keep their place while the bot thinks */
@@ -28,8 +28,8 @@
 .pb-mix { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .pb-two { display: flex; flex-wrap: wrap; gap: 2px 16px; }
 .pb-chosen { color: var(--text); font-weight: 600; }
-.pb-tag { display: inline-block; padding: 0 8px; border-radius: var(--r-pill); background: var(--lacquer); color: var(--brand); font-size: var(--fs-sm); }
-.pb-dealer { display: inline-block; width: 1.5em; line-height: 1.5em; border-radius: 50%; text-align: center; background: var(--brand); color: var(--lacquer); font-size: var(--fs-sm); text-decoration: none; }
+.pb-tag { display: inline-block; padding: 0 8px; border-radius: var(--r-pill); background: var(--tint); color: var(--brand); font-size: var(--fs-sm); }
+.pb-dealer { display: inline-block; width: 1.5em; line-height: 1.5em; border-radius: 50%; text-align: center; background: var(--panel); color: var(--text); border: 1px solid var(--text); box-sizing: content-box; font-weight: 600; font-size: var(--fs-sm); text-decoration: none; }
 .pb-own { margin-top: var(--sp-2); align-items: center; }
 .pb-own input { width: 6em; min-height: var(--tap); }
 .pb-quick { display: flex; flex-wrap: wrap; gap: 6px; }

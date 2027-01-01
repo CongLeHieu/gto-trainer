@@ -69,12 +69,12 @@ describe('B-72 / B-73: one hand grid', () => {
 });
 
 describe('B-73: Nash chart ramp', () => {
-  it('gets lighter at every step', () => {
+  it('gets darker at every step', () => {
     const l = CHART_BINS.map((b) => lum(b.color));
-    for (let i = 1; i < l.length; i++) expect(l[i]).toBeGreaterThan(l[i - 1] * 1.2);
+    for (let i = 1; i < l.length; i++) expect(l[i]).toBeLessThan(l[i - 1] / 1.2);
   });
   it('cell text ≥ 4.5:1 on every bin', () => {
-    for (const b of CHART_BINS) expect(ratio(b.color, b.ink ? '#17110E' : '#EFE7D6'), b.label).toBeGreaterThanOrEqual(4.5);
+    for (const b of CHART_BINS) expect(ratio(b.color, b.ink ? '#0f1419' : '#ffffff'), b.label).toBeGreaterThanOrEqual(4.5);
   });
 });
 
