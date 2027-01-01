@@ -337,8 +337,8 @@ export const nodeKey = (key: string, j?: number, i?: number) => (j === undefined
 const COMMIT_SPR = 2.5;
 const stacksIn = (spr: number) => Math.max(1 - spr / COMMIT_SPR, 0.2 / (1 + spr));
 
-/** Opener k's sub-game as a tree, and what is needed to read its result. */
-function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSubgameOptions = {}) {
+/** Opener k's sub-game as a tree, and what is needed to read its result; without the equities (`m`) only its decisions. */
+function subgame(m: TieEquityMatrix | null, g: PreflopGame, k: number, opts: PreflopSubgameOptions = {}) {
   const errors = preflopOpenerErrors(g, k);
   if (errors.length) throw new Error(errors.join('; '));
   const n = g.n, bb = n - 1, mg = multiGame(g), pg = posts(mg), { live, blind, ante } = pg;
@@ -347,7 +347,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
   const antes = ante.reduce((a, b) => a + b, 0);
   /** Own stacks: short all-ins are matched, not shoved over, and the seats behind the first caller still act. */
   const own = g.stacks !== undefined;
-  const tree = new PreflopTree(pairWeights(m), linear);
+  const tree = new PreflopTree(m ? pairWeights(m) : new Float64Array(0), linear, !m);
 
   /** Final stacks when the players put in `inv` (blinds included) and `winner` takes it all. */
   const taken = (inv: number[], winner: number) => {
@@ -356,7 +356,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     return out;
   };
   const invest = (inv: number[], ...puts: [seat: number, to: number][]) => { const out = inv.slice(); for (const [p, x] of puts) out[p] = x; return out; };
-  const steal = (s: TreeState, inv: number[], w: number) => tree.end(s, { win: [pay.util(taken(inv, w))], tie: null }, () => pairEquity(m));
+  const steal = (s: TreeState, inv: number[], w: number) => tree.end(s, { win: [pay.util(taken(inv, w))], tie: null }, () => pairEquity(m!));
   /**
    * The chips in the middle are shown down between `ps`: `put` is what everyone put in. Each layer of the pot goes to the first
    * player of `rank` who paid it in full; what nobody else covers goes back.
@@ -409,7 +409,7 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       for (const p of ps) st[p] += pot / ps.length;
       return pay.util(st);
     };
-    tree.end(s, { win, tie: linear ? null : split(), side }, () => pairEquity(m), linear ? null : pairTies(m));
+    tree.end(s, { win, tie: linear ? null : split(), side }, () => pairEquity(m!), linear ? null : pairTies(m!));
   };
   /**
    * A pot played after the flop. Non-linear payoffs also need its spread: with weight φ the chips behind go in, each player
@@ -433,13 +433,13 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
       if (side && ai.side) side = { short: side.short, win: [mix(side.win[0], ai.side.win[0], ai.side.win), mix(side.win[1], ai.side.win[1], ai.side.win)] };
     }
     tree.end(s, { win, tie: null, side }, (hero, opp) => {
-      if (beside && !(deep.includes(hero) && deep.includes(opp))) return pairEquity(m);
+      if (beside && !(deep.includes(hero) && deep.includes(opp))) return pairEquity(m!);
       const ip = inPosition(n, opp, hero);
       // Two callers of a third player's raise: valued as if the one in position had raised.
       const kind = raiser === null ? 'limped' : (hero === raiser && !ip) || (opp === raiser && ip) ? 'oopRaised' : 'ipRaised';
       // Own stacks: two deep players beside a third with little left play for what they have.
       const deepSpr = own ? Math.min(live[hero] - inv[hero], live[opp] - inv[opp]) / pot : spr;
-      return (ps.length > 2 ? pairShare3 : pairShare)(m, deepSpr, ip, kind, g.realization);
+      return (ps.length > 2 ? pairShare3 : pairShare)(m!, deepSpr, ip, kind, g.realization);
     });
   };
   /** The blind took his last chips: he is in every pot, whatever happens. */
@@ -676,8 +676,16 @@ function subgame(m: TieEquityMatrix, g: PreflopGame, k: number, opts: PreflopSub
     for (const [d, f] of freq) d.avg.forEach((a, i) => a.set(f[i]));
     return { n, k, labels: positionLabels(n), stackBb: g.stackBb, ...(g.stacks ? { stacks: g.stacks } : {}), ...nodes, exploitability, iterations, converged, target };
   };
-  return { tree, each, evaluate, publishBestResponses, purify, result, foldK, opener, others };
+  /** The decisions alone: actions and sizes, no strategy. */
+  const shape = (): PreflopOpenerResult => ({
+    n, k, labels: positionLabels(n), stackBb: g.stackBb, ...(g.stacks ? { stacks: g.stacks } : {}), ...layout((d): PreflopNodeSolution => ({ actions: d.actions, sizes: d.sizes, freq: [], ev: [] })),
+    exploitability: Infinity, iterations: 0, converged: false, target: 0,
+  });
+  return { tree, each, evaluate, publishBestResponses, purify, result, shape, foldK, opener, others };
 }
+
+/** What opener k's sub-game offers at every decision, in the layout of a result: known at once, before anything is solved. */
+export const preflopShape = (g: PreflopGame, k: number): PreflopOpenerResult => subgame(null, g, k).shape();
 
 /**
  * Solves the sub-game "folded to k" (k = 0 … n − 2). Deterministic (no sampling). Throws an Error with the Vietnamese

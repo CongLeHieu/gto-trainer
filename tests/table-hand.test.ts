@@ -217,3 +217,58 @@ it('a player all-in for a call beside a raise and a call: the hero is asked, not
   }
   expect(met).toBeGreaterThan(0);
 }, 120_000);
+
+describe('the hero does not wait for the solver (R-3c)', () => {
+  const raises = (v: TableView): Choice => { const o = v.ask!.options, up = o.findIndex((x) => x.kind === (v.street === 'preflop' ? 'raise' : 'bet')); return up >= 0 && v.ask!.toCall < 3 ? up : Math.max(0, o.findIndex((x) => x.kind === 'check' || x.kind === 'call')); };
+  it('asks before the solution is there, and what was asked is what the solution offers', async () => {
+    let early = 0, flops = 0, oop = 0;
+    for (const seed of [17, 18, 19, 21, 22, 32]) {
+      const { plan } = deal(seed);
+      let solving = 0, asked = 0;
+      const wait = async <T,>(x: Promise<T>) => { solving++; try { await new Promise((ok) => setTimeout(ok, 20)); return await x; } finally { solving--; } };
+      const d = deps((v) => {
+        asked++;
+        if (v.street === 'preflop' && solving) early++;
+        if (v.street === 'flop' && solving) { flops++; if (v.acts.filter((a) => a.street === 'flop').length === 0) oop++; }
+        return raises(v);
+      });
+      const v = await playTable(plan, rules, { ...d, preflop: (...a) => wait(d.preflop(...a)), solve: (...a) => wait(d.solve(...a)) });
+      const mine = v.acts.filter((a) => a.seat === plan.heroPos);
+      expect(mine.length).toBe(asked); // asked once per turn: the early answer fitted the solved street
+      expect(v.decisions.map((x) => x.options[x.chosen].label)).toEqual(mine.map((a) => a.text));
+      for (const x of v.decisions) if (x.grade) expect(x.loss).not.toBeNull();
+    }
+    expect(early).toBeGreaterThan(3);
+    expect(flops).toBeGreaterThan(3);
+    expect(oop).toBeGreaterThan(0);
+    expect(flops).toBeGreaterThan(oop);
+  }, 120_000);
+  it('a flop that cannot be solved keeps the choice he made meanwhile', async () => {
+    let seen = 0;
+    for (const seed of [17, 18, 19, 22]) {
+      const { plan } = deal(seed);
+      let asked = 0;
+      const d = deps((v) => { asked++; return raises(v); });
+      const v = await playTable(plan, rules, { ...d, solve: async () => { throw new Error('no memory'); } });
+      const mine = v.acts.filter((a) => a.seat === plan.heroPos);
+      expect(mine.length).toBe(asked);
+      expect(v.decisions.map((x) => x.options[x.chosen].label)).toEqual(mine.map((a) => a.text));
+      expect(total(v.result!.final)).toBeCloseTo(total(plan.stacks), 6);
+      if (v.decisions.some((x) => x.street === 'flop' && x.reason?.includes('không giải được'))) seen++;
+    }
+    expect(seen).toBeGreaterThan(1);
+  }, 120_000);
+  it('once he has folded, deep villains play the shipped grid: nothing is solved for a hand he only watches', async () => {
+    let after = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { plan } = deal(seed, 60);
+      if (Math.min(...plan.stacks) < 16) continue;
+      let folded = false, own = 0;
+      const d = deps((v) => { const i = v.ask!.options.findIndex((o) => o.kind === 'fold'); folded ||= i >= 0; return Math.max(0, i); });
+      const v = await playTable(plan, rules, { ...d, preflop: (g, k) => { if (folded && g.stacks) own++; else if (folded) after++; return d.preflop(g, k); } });
+      expect(own).toBe(0);
+      expect(total(v.result!.final)).toBeCloseTo(total(plan.stacks), 6);
+    }
+    expect(after).toBeGreaterThan(3);
+  }, 120_000);
+});

@@ -83,8 +83,10 @@ export interface Decision {
 /** Players still in the pot (their last actions, in the order they entered) and the folds so far. */
 export interface TreeState { live: Edge[]; folds: Folds }
 
-const vec = () => new Float64Array(N);
-const ones = () => vec().fill(1);
+const zeros = () => new Float64Array(N);
+const ones = () => zeros().fill(1);
+/** Stands for every table of a tree built for its decisions only. */
+const NONE = new Float64Array(0);
 
 export class PreflopTree {
   readonly decisions: Decision[] = [];
@@ -93,11 +95,11 @@ export class PreflopTree {
   private readonly chains: Folds[] = [];
   readonly start: TreeState = { live: [], folds: { prod: ones(), edge: null, up: null } };
   /** `pair`: P(x | h) per [h * 169 + x]. `linear`: a folded seat's utility never changes any more (chipEV). */
-  constructor(private readonly pair: Float64Array, private readonly linear: boolean) {}
+  constructor(private readonly pair: Float64Array, private readonly linear: boolean, /** Only the decisions are wanted: no tables, nothing to solve with. */ private readonly shape = false) {}
 
   /** `seat` decides in state `s`; `kids(action, state)` builds what follows each action. */
   act(s: TreeState, seat: number, key: string, actions: PfAction[], sizes: number[], kids: (a: PfAction, s: TreeState) => void): Decision {
-    const nA = actions.length, rows = () => actions.map(vec);
+    const vec = this.shape ? () => NONE : zeros, nA = actions.length, rows = () => actions.map(vec);
     const prev = s.live.find((e) => e.node.seat === seat) ?? null;
     const node: Decision = {
       key, seat, actions, sizes, prev, opp: s.live.filter((e) => e !== prev), folds: s.folds, edges: [], leaves: actions.map(() => []), next: actions.map(() => []), after: [],
@@ -113,12 +115,13 @@ export class PreflopTree {
     return node;
   }
   private chain(edge: Edge, up: Folds): Folds {
-    const f = { prod: vec(), edge, up };
+    const f = { prod: this.shape ? NONE : zeros(), edge, up };
     this.chains.push(f);
     return f;
   }
   /** The hand ends in state `s`: `tables(hero, opponent)` gives the pair table by seat (not asked with one player left). */
   end(s: TreeState, pay: Payout, tables: (hero: number, opp: number) => Float64Array, tieTable: Float64Array | null = null) {
+    if (this.shape) return;
     const { live, folds } = s;
     const t: Terminal = {
       live, folds, pay, tieTable: pay.tie ? tieTable : null, mass: 0,
@@ -129,8 +132,8 @@ export class PreflopTree {
       e.node.leaves[e.a].push({ t, me });
       for (let q = 0; q < live.length; q++) {
         if (q === me) continue;
-        live[q].sums.set(t.tables[me][q], live[q].sums.get(t.tables[me][q]) ?? vec());
-        if (t.tieTable) live[q].sums.set(t.tieTable, live[q].sums.get(t.tieTable) ?? vec());
+        live[q].sums.set(t.tables[me][q], live[q].sums.get(t.tables[me][q]) ?? zeros());
+        if (t.tieTable) live[q].sums.set(t.tieTable, live[q].sums.get(t.tieTable) ?? zeros());
       }
     });
     for (let f: Folds | null = folds; f; f = f.up) f.edge?.node.after.push(t);

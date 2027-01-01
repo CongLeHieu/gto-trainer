@@ -1,6 +1,6 @@
-// Plays hands of "Chơi cả giải" with small raises in the browser (R-3): node qa/scripts/run-table.cjs [base] [hands] [phone] [start] [avgBb]
+// Plays hands of "Chơi cả giải" with small raises in the browser (R-3): node qa/scripts/run-table.cjs [base] [hands] [phone] [start] [avgBb] [seconds he thinks]
 const { chromium, devices } = require('playwright');
-const [base = 'http://localhost:4173', hands = '6', phone = '', start = 'mid', avg = '30'] = process.argv.slice(2);
+const [base = 'http://localhost:4173', hands = '6', phone = '', start = 'mid', avg = '30', think = '0'] = process.argv.slice(2);
 (async () => {
   const b = await chromium.launch(), ctx = await b.newContext(phone === 'phone' ? { ...devices['iPhone 13'], defaultBrowserType: undefined } : { viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage(), errors = [];
@@ -28,6 +28,7 @@ const [base = 'http://localhost:4173', hands = '6', phone = '', start = 'mid', a
     console.log(`(${wait}s) ${(await page.locator('.dr-prompt').first().textContent()).trim()} [${opts.join(' | ')}]`);
     if (shots < 8 && asked % 2 === 0) await page.screenshot({ path: `/tmp/rt-${phone || 'desk'}-${shots++}.png` });
     asked++;
+    await page.waitForTimeout(1000 * +think);
     const i = opts.findIndex((x) => /^(Check|Call)/.test(x)), r = Math.random();
     const up = opts.findIndex((x) => /^(Raise|Bet)/.test(x));
     await page.locator('.dr-actions button').nth(r < 0.35 && up >= 0 ? up : i >= 0 ? i : 0).click();

@@ -1,7 +1,7 @@
 // The rules and the preflop walk of hands with small raises in the tournament run (docs/TRAINER.md §7.1).
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
-import { solvePreflopOpener } from '../src/lib/preflop';
+import { preflopShape, PreflopNodeSolution, solvePreflopOpener, tableDepth } from '../src/lib/preflop';
 import { act, allInHand, Betting, legal, nextStreet, startPreflop } from '../src/lib/play/betting';
 import { asPlayed, atKey, LineAct, lineKey } from '../src/lib/play/tableNodes';
 import { besideShort } from '../src/lib/preflopStudy';
@@ -124,4 +124,13 @@ it('a short blind who folded is not counted as all-in beside the 3-bet or the ja
   expect(at(asPlayed(res, 4, 5), 'raise')).toBe(raw.extra!['vs3bet+5:4']);
   expect(asPlayed(res, 4, null).beside!.threeBet[4]).toBeNull();
   expect(at(asPlayed(raw, 4, 5), 'raise')).toBe(raw.extra!['vs3bet+5:4']);
+});
+
+it('what a decision offers is known without solving it, for every decision of the solution', () => {
+  const ante = { type: 'bb' as const, amount: 1 };
+  for (const [stacks, k] of [[[38, 31, 45, 27, 52, 35], 2], [[30, 30, 30, 40, 40, 2.5], 3], [[14, 60, 22], 0], [[18, 25], 0]] as const) {
+    const g = { n: stacks.length, stackBb: tableDepth(stacks), stacks: [...stacks], ante, openBb: 2.2, sbLimp: true };
+    const rows = (x: unknown): unknown => (Array.isArray(x) ? x.map(rows) : x && typeof x === 'object' ? ('actions' in x ? [(x as PreflopNodeSolution).actions, (x as PreflopNodeSolution).sizes] : Object.fromEntries(Object.entries(x).map(([key, y]) => [key, rows(y)]))) : typeof x === 'number' ? 0 : x);
+    expect(rows(preflopShape(g, k))).toEqual(rows({ ...solvePreflopOpener(shippedTieMatrix(), g, k, { maxIterations: 2 }), converged: false }));
+  }
 });
