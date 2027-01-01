@@ -1,7 +1,7 @@
 // Hand-history analysis tab (ROADMAP phase 7): load PokerStars / GGPoker tournament histories, then score every hero
 // preflop decision the models cover by EV loss (lib/hhAnalysis.ts). Lazy chunk; state outlives the tab (moduleStore).
 import './hands.css';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { compute } from '../lib/compute';
 import { GRADES, GRADE_LABELS } from '../lib/drill';
 import { heroPreflopSpots, parseHandHistories, type HeroPreflopSpot, type ParsedHand, type ParseResult } from '../lib/handHistory';
@@ -15,6 +15,8 @@ import { GradeBadge } from './GradeBadge';
 import { Card } from './Card';
 import { moduleStore } from './moduleStore';
 import { Num } from './Num';
+import { go } from './places';
+import { addReal } from './realHandsRun';
 import { openInStudy } from './studyLink';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { HAND_CLASSES } from '../lib/hands';
@@ -215,7 +217,24 @@ const Row = memo(function Row({ r }: { r: HhResult }) {
   );
 });
 
-export function HandsTab() {
+/** Puts the scored decisions into the training plan: only when asked, since an account keeps them off this device. */
+function ToPlan({ results, uid }: { results: HhResult[]; uid: string }) {
+  const [state, setState] = useState<{ of: HhResult[]; n?: number; err?: string } | null>(null), cur = state?.of === results ? state : null;
+  const save = () => {
+    setState({ of: results });
+    addReal(uid, results).then((n) => setState({ of: results, n }), (e: Error) => setState({ of: results, err: e.message }));
+  };
+  if (cur?.n !== undefined) return <p className="small" role="status">Đã đưa {cur.n} quyết định vào <button type="button" className="link" onClick={() => go('plan')}>Kế hoạch luyện</button>: lỗi hay lặp lại sẽ thành bài luyện.</p>;
+  return (
+    <div className="hh-plan">
+      <button type="button" disabled={!!cur && !cur.err} onClick={save}>Đưa vào Kế hoạch luyện</button>
+      <span className="muted small">{uid ? 'Lưu vào tài khoản của bạn' : 'Lưu trong trình duyệt này'}: bài của bạn, vị trí, lựa chọn và điểm. Không lưu file và tên đối thủ.</span>
+      {cur?.err && <p className="error small" role="alert">{cur.err}</p>}
+    </div>
+  );
+}
+
+export function HandsTab({ uid = '' }: { uid?: string }) {
   const { text, files, parsed, results, total, running, editing, err, onlyErrors, hideUncovered, sort, model: picked, left, fromBb, event, used } = store.use();
   const settings = useTournamentSettings();
   const events = useMemo(() => [...new Map((parsed?.hands ?? []).map((h) => [h.tournamentId, h.tournamentName])).entries()], [parsed]);
@@ -245,7 +264,7 @@ export function HandsTab() {
           <>
             <p className="muted small">
               Tải file lịch sử hand giải đấu của PokerStars hoặc GGPoker (tiếng Anh, No-Limit Hold&apos;em). Mỗi quyết định preflop của bạn
-              được so với lời giải gần nhất và chấm theo EV mất. File chỉ được đọc trên máy bạn, không gửi đi đâu.
+              được so với lời giải gần nhất và chấm theo EV mất. File chỉ được đọc trên máy bạn, không gửi đi đâu; chỉ khi bạn bấm Đưa vào Kế hoạch luyện thì điểm từng quyết định mới được lưu.
             </p>
             <div className="row">
               <label className="hh-file">Chọn file .txt <input type="file" accept=".txt,text/plain" multiple onChange={(e) => { void readFiles(e.target.files); e.target.value = ''; }} /></label>
@@ -321,6 +340,7 @@ export function HandsTab() {
         <div className="panel">
           <Summary results={results} total={total} running={running} />
           {used ? <p className="small">Chấm theo <b>{used.icm ? 'ICM' : 'chip và bounty'}</b>, còn {fmtInt(used.playersLeft)}/{fmtInt(used.settings.fieldSize)} người{used.fromBb > 0 && `, từ big blind ${fmtInt(used.fromBb)}`}.{used.icm && ' EV mất ở các quyết định này tính bằng bb tương đương: phần tiền mất đổi ra chip của bạn.'}</p> : <p className="small muted">Chấm theo chip: chưa tính tiền thưởng (ICM) và bounty.</p>}
+          {!running && results.some((r) => 'grade' in r.result) && <ToPlan results={results} uid={uid} />}
           <div className="row small hh-filters">
             <label><input type="checkbox" checked={onlyErrors} onChange={(e) => store.set({ onlyErrors: e.target.checked })} /> Chỉ hiện sai sót ({GRADE_LABELS.inaccuracy} trở lên)</label>
             <label><input type="checkbox" checked={hideUncovered} onChange={(e) => store.set({ hideUncovered: e.target.checked })} /> Ẩn quyết định chưa chấm</label>

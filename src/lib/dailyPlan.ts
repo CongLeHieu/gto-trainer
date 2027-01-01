@@ -51,9 +51,10 @@ function pickDue(cards: readonly ReviewCard[], ready: (c: ReviewCard) => boolean
 
 /**
  * The plan of `day`: `rows` feed the leaks (the newest decisions), `history` the cards (also older mistakes and their
- * replays). `ready`: the card can be rebuilt, and the leak group drilled, on the current settings.
+ * replays). `ready`: the card can be rebuilt, and the leak group drilled, on the current settings. `real`: the groups lost most
+ * in the player's own hands (realHands.ts), worst first: the first one he can drill leads, before the leaks of the drills.
  */
-export function buildPlan(rows: readonly TrainRow[], history: readonly TrainRow[], day: number, ready: { card?: (c: ReviewCard) => boolean; group?: (key: string) => boolean } = {}): DailyPlan {
+export function buildPlan(rows: readonly TrainRow[], history: readonly TrainRow[], day: number, ready: { card?: (c: ReviewCard) => boolean; group?: (key: string) => boolean } = {}, real: readonly string[] = []): DailyPlan {
   const before = (xs: readonly TrainRow[]) => xs.filter((r) => dayOf(r.at) < day);
   const steps: PlanStep[] = [];
   const due = pickDue(dueCards(reviewCards(before(history)).cards, day), ready.card ?? (() => true));
@@ -62,8 +63,9 @@ export function buildPlan(rows: readonly TrainRow[], history: readonly TrainRow[
     if (cards.length) steps.push({ type: 'review', src, cards });
   }
   const past = before(rows);
-  const leaks = leakProfile(past).filter((l) => ready.group?.(l.key) ?? true).slice(0, FOCUS_STEPS);
-  for (const l of leaks) steps.push({ type: 'focus', group: l.key, hands: FOCUS_HANDS });
+  const can = (key: string) => ready.group?.(key) ?? true, own = real.find(can);
+  const leaks = [...(own ? [own] : []), ...leakProfile(past).map((l) => l.key).filter((key) => key !== own && can(key))].slice(0, FOCUS_STEPS);
+  for (const group of leaks) steps.push({ type: 'focus', group, hands: FOCUS_HANDS });
   if (leaks.length < FOCUS_STEPS) {
     // Too little history for a leak: the drill with fewer decisions first.
     const n = (src: TrainSrc) => counted(past).filter((r) => r.src === src).length;

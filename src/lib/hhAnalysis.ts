@@ -250,9 +250,13 @@ export interface HhScore {
   options?: { label: string; freq: number; ev: number }[];
   chosen: string;
   best: string;
+  /** The best action itself (`best` may name two). */
+  bestAction: PfAction;
   notes: string[];
   /** The loss is in bb-equivalents of an ICM answer. */
   icm?: true;
+  /** Scored with the bounties, in chips. */
+  bounty?: true;
 }
 
 /** Scores a push/fold plan from the study report of its node (drill scoring), or why it cannot be. */
@@ -264,7 +268,7 @@ export function scorePushFold(plan: PushFoldPlan, r: StudyReport): HhScore | Unc
   if (r.rare) notes.push('Đối thủ hầu như không shove ở đây theo lời giải: EV kém tin cậy');
   return {
     lossBb: sc.lossBb, freqChosen: sc.freqChosen, grade: sc.grade, notes,
-    chosen: sc.action === 'play' ? play : 'Fold', best: sc.best === 'play' ? play : 'Fold',
+    chosen: sc.action === 'play' ? play : 'Fold', best: sc.best === 'play' ? play : 'Fold', bestAction: sc.best === 'fold' ? 'fold' : plan.node.action === 'open' ? 'allin' : 'call',
   };
 }
 
@@ -294,7 +298,7 @@ export function scorePreflop(plan: PreflopPlan, r: PreflopReport): HhScore | Unc
   const doubt = ok.includes(a);
   if (doubt) notes.push(okNote(r.evVsFold[b][c] - r.evVsFold[a][c]));
   const options = r.actions.map((x, i) => ({ label: actionLabel(kind, x, r.sizes[i]), freq: priced ? NaN : r.freq[i][c], ev: r.evVsFold[i][c] }));
-  return { options, lossBb, freqChosen, grade: doubt ? 'correct' : gradeOf(lossBb, freqChosen), chosen: actionLabel(kind, plan.action), best: doubt ? `${actionLabel(kind, plan.action)} hoặc ${actionLabel(kind, r.actions[b])}` : actionLabel(kind, r.actions[b]), notes };
+  return { options, lossBb, freqChosen, grade: doubt ? 'correct' : gradeOf(lossBb, freqChosen), chosen: actionLabel(kind, plan.action), best: doubt ? `${actionLabel(kind, plan.action)} hoặc ${actionLabel(kind, r.actions[b])}` : actionLabel(kind, r.actions[b]), bestAction: r.actions[b], notes };
 }
 
 export interface HhSummary {
@@ -387,7 +391,7 @@ function sureFold(r: HhScore | Uncovered, kind: PreflopNode['kind'], bounty: boo
 async function analyzeWith(u: HhSetup, model: { icm: boolean; bounty: boolean }, hand: ParsedHand, spot: HeroPreflopSpot, first: PushFoldPlan | PreflopPlan, solvers: HhSolvers): Promise<{ plan: HhPlan; result: HhScore | Uncovered }> {
   const name = preflopModelName(model), left = model.icm ? `, còn ${u.playersLeft} người` : '';
   const plan = { ...first, modelLabel: `${first.modelLabel} · ${name}${left}`, notes: first.notes.filter((x) => x !== BOUNTY_NOTE) };
-  const unit = (r: HhScore | Uncovered): HhScore | Uncovered => (model.icm && 'grade' in r ? { ...r, icm: true } : r);
+  const unit = (r: HhScore | Uncovered): HhScore | Uncovered => ('grade' in r ? { ...r, ...(model.icm ? { icm: true as const } : { bounty: true as const }) } : r);
   if (plan.model === 'pushfold') {
     if (pushFoldBlind(plan)) return { plan, result: SHORT_BETWEEN };
     const pay = setupGame(u, hand, plan.game.stacks, model);

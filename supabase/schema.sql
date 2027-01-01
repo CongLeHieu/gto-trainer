@@ -346,3 +346,80 @@ revoke all on function public.bot_decisions_trim() from public, anon, authentica
 drop trigger if exists bot_decisions_trim on public.bot_decisions;
 create trigger bot_decisions_trim after insert on public.bot_decisions
   for each row execute function public.bot_decisions_trim();
+
+-- ---------------------------------------------------------------------------------------------
+-- T-8b: scored preflop decisions of the player's own tournament hands ("Soi hand", kept only when the player asks). One row per
+-- decision: (hand_no, seq); importing a hand again replaces its rows. Idempotent. No opponent names, no hand history text.
+-- spot = compact summary (src/lib/realHands.ts RealDecision; validated client-side on every read).
+create table if not exists public.hand_decisions (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  hand_no text not null,
+  seq smallint not null,
+  played_at timestamptz,
+  src text not null,
+  kind text not null,
+  band text not null,
+  hand text not null,
+  action text not null,
+  best text not null,
+  grade text not null,
+  ev_loss_bb real not null,
+  model text not null,
+  spot jsonb not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, hand_no, seq)
+);
+create index if not exists hand_decisions_user_idx on public.hand_decisions(user_id, played_at desc nulls last);
+
+alter table public.hand_decisions enable row level security;
+
+drop policy if exists "own hand decisions" on public.hand_decisions;
+create policy "own hand decisions" on public.hand_decisions
+  for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+do $$
+declare
+  c record;
+begin
+  for c in select * from (values
+    ('hand_decisions_no_check', 'check (length(hand_no) between 1 and 60 and seq between 0 and 50)'),
+    ('hand_decisions_src_check', 'check (src in (''pushfold'', ''preflop''))'),
+    ('hand_decisions_kind_check', 'check (length(kind) between 1 and 30 and length(band) between 1 and 20)'),
+    ('hand_decisions_hand_check', 'check (length(hand) between 2 and 3)'),
+    ('hand_decisions_action_check', 'check (action in (''fold'', ''call'', ''raise'', ''allin'') and best in (''fold'', ''call'', ''raise'', ''allin''))'),
+    ('hand_decisions_grade_check', 'check (grade in (''best'', ''correct'', ''inaccuracy'', ''mistake'', ''blunder''))'),
+    ('hand_decisions_ev_check', 'check (ev_loss_bb >= 0 and ev_loss_bb <= 1000)'),
+    ('hand_decisions_model_check', 'check (model in (''chip'', ''bounty'', ''icm''))'),
+    ('hand_decisions_spot_check', 'check (jsonb_typeof(spot) = ''object'' and octet_length(spot::text) <= 2000)')
+  ) as t(name, def)
+  loop
+    if not exists (
+      select 1 from pg_constraint
+      where conrelid = 'public.hand_decisions'::regclass and conname = c.name
+    ) then
+      execute format('alter table public.hand_decisions add constraint %I %s', c.name, c.def);
+    end if;
+  end loop;
+end $$;
+
+revoke all on public.hand_decisions from anon;
+revoke all on public.hand_decisions from authenticated;
+grant select, insert, update, delete on public.hand_decisions to authenticated;
+
+-- Retention: the latest 5,000 played per user ("offset 5000" = src/lib/realHands.ts REAL_DB_KEEP), once per saved batch.
+create or replace function public.hand_decisions_trim() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  delete from public.hand_decisions d
+  using (
+    select x.hand_no, x.seq from public.hand_decisions x where x.user_id = (select auth.uid())
+    order by coalesce(x.played_at, x.created_at) desc, x.hand_no desc, x.seq desc offset 5000
+  ) gone
+  where d.user_id = (select auth.uid()) and d.hand_no = gone.hand_no and d.seq = gone.seq;
+  return null;
+end $$;
+revoke all on function public.hand_decisions_trim() from public, anon, authenticated;
+
+drop trigger if exists hand_decisions_trim on public.hand_decisions;
+create trigger hand_decisions_trim after insert on public.hand_decisions
+  for each statement execute function public.hand_decisions_trim();

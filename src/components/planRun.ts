@@ -3,6 +3,7 @@
 import { decisionLog, logSkipped } from './decisionLog';
 import { moduleStore } from './moduleStore';
 import { go, placeStore } from './places';
+import { loadReal, realHistory } from './realHandsRun';
 import { leaveStep, planBar } from './trainerView';
 import { buildPlan, DailyPlan, focusConfig, focusPfdConfig, PlanStep, readPlan, stepDone, stepHands, stepTitle } from '../lib/dailyPlan';
 import { loadTrainingRows } from '../lib/db';
@@ -18,6 +19,7 @@ import { planTag } from '../lib/planTag';
 import { preflopGameErrors } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
 import { preflopGameFromSettings } from '../lib/preflopStudy';
+import { realLeaks } from '../lib/realHands';
 import { browserStore } from '../lib/settingsStorage';
 import type { TournamentSettings } from '../lib/tournament';
 import { defaultRunConfig, RunStart } from '../lib/tourneyRun';
@@ -40,8 +42,8 @@ function localRows(): Loaded {
   return { recent: [...pf, ...pre], review: [], from: { pushfold: wholeWeeksFrom(pf, LOCAL_HISTORY_MAX), preflop: wholeWeeksFrom(pre, PFD_HISTORY_MAX) } };
 }
 
-async function accountRows(): Promise<Loaded> {
-  const [pf, pre] = await Promise.all([loadTrainingRows('pushfold', readRecord), loadTrainingRows('preflop', readPfdDecision)]);
+async function accountRows(uid: string): Promise<Loaded> {
+  const [pf, pre] = await Promise.all([loadTrainingRows('pushfold', readRecord), loadTrainingRows('preflop', readPfdDecision), loadReal(uid)]);
   const a = rowsOf(pf.recent, pushfoldRow), b = rowsOf(pre.recent, preflopRow);
   return {
     recent: [...a, ...b], review: [...rowsOf(pf.review, pushfoldRow), ...rowsOf(pre.review, preflopRow)],
@@ -56,9 +58,9 @@ export function load(uid: string) {
     closeBar();
     planStore.set({ uid, loaded: null, err: '', plan: null });
   } else if (uid && (st.loaded || !st.err)) return; // loaded or loading
-  if (!uid) { planStore.set({ loaded: localRows() }); return; }
+  if (!uid) { void loadReal(''); planStore.set({ loaded: localRows() }); return; } // signed out both are read at once
   planStore.set({ err: '' });
-  accountRows().then(
+  accountRows(uid).then(
     (loaded) => { if (planStore.get().uid === uid) planStore.set({ loaded }); },
     (e: Error) => { if (planStore.get().uid === uid) planStore.set({ err: `Không tải được lịch sử: ${e.message}` }); },
   );
@@ -130,7 +132,7 @@ export function ensurePlan(settings: TournamentSettings, day: number) {
     const can = ready(settings);
     next = buildPlan(recent, history, day, {
       card: (c) => skips[c.key] === undefined && can(c), group: (key) => focusOf(settings, uid, key, recent) !== null,
-    });
+    }, realLeaks(realHistory.get().rows).flatMap((l) => l.group ?? []));
     browserStore.setItem(planKey(uid), JSON.stringify(next));
   }
   planStore.set({ plan: next });

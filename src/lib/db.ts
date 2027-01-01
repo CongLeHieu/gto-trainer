@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DrillRecord } from './drill';
 import type { PfdDecision } from './drillPreflopHistory';
 import type { BotDecision } from './play/botHistory';
+import type { RealDecision } from './realHands';
 import { lazyClient } from './lazyClient';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -252,6 +253,36 @@ export async function loadBotDecisions(limit: number, read: (x: unknown) => BotD
     .order('created_at', { ascending: false }).limit(limit);
   if (error) throw requestError(error);
   return read(data);
+}
+
+/** Rows per request of an import of real hands. */
+const REAL_CHUNK = 500;
+/** Saves scored decisions of real hands (T-8b) of user `userId`; a decision imported before is replaced. */
+export async function saveRealDecisions(userId: string, rows: readonly RealDecision[]): Promise<void> {
+  if (!supabaseConfigured) return;
+  const supabase = await client.get();
+  for (let i = 0; i < rows.length; i += REAL_CHUNK) {
+    const { error } = await supabase.from('hand_decisions').upsert(rows.slice(i, i + REAL_CHUNK).map((r) => ({ ...r, user_id: userId })), { onConflict: 'user_id,hand_no,seq' });
+    if (error) throw requestError(error);
+  }
+}
+
+/** The signed-in user's latest decisions in real hands (RLS: own rows only). Rows are untrusted: `read` = readRealHands. */
+export async function loadRealDecisions(limit: number, read: (x: unknown) => RealDecision[]): Promise<RealDecision[]> {
+  if (!supabaseConfigured) return [];
+  const supabase = await client.get();
+  const { data, error } = await supabase.from('hand_decisions').select('hand_no,seq,played_at,src,kind,band,hand,action,best,grade,ev_loss_bb,model,spot,created_at')
+    .order('played_at', { ascending: false, nullsFirst: false }).limit(limit);
+  if (error) throw requestError(error);
+  return read(data);
+}
+
+/** Deletes every kept decision of the user's real hands. */
+export async function deleteRealDecisions(userId: string): Promise<void> {
+  if (!supabaseConfigured) return;
+  const supabase = await client.get();
+  const { error } = await supabase.from('hand_decisions').delete().eq('user_id', userId);
+  if (error) throw requestError(error);
 }
 
 const DRILL_COLUMNS = 'id,session_id,stage,node,hand,action,grade,ev_loss_bb,stake_bb,ev_loss_icm,spot,created_at';

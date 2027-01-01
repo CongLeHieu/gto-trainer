@@ -58,7 +58,8 @@ const isMistake = (r: Parameters<typeof missed>[0] & { ev_loss_bb: number }): bo
 /** Graded Mistake or Blunder (≥ 0.3bb). */
 const isBad = (g: DrillGrade): boolean => g === 'mistake' || g === 'blunder';
 
-function pfdDir(chosen: PfAction, best: PfAction): LeakDir | null {
+/** What a wrong preflop action was. */
+export function pfdDir(chosen: PfAction, best: PfAction): LeakDir | null {
   if (chosen === best) return null;
   if (chosen === 'fold') return 'tight';
   if (best === 'fold') return 'loose';

@@ -9,12 +9,15 @@ import { fmtBb } from './display';
 import { accText, EV_RATE, GroupTable } from './DrillStatsLine';
 import { GradeBadge } from './GradeBadge';
 import { closeDone, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
+import { clearReal, loadReal, realHistory } from './realHandsRun';
 import { Term } from './Term';
 import { go, Place } from './places';
 import { planBar } from './trainerView';
 import { useTournamentSettings } from './TournamentSettings';
 import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
 import { BotDecision, botLeaks, botSpotLabel, botWorst, BOT_HISTORY_MAX, BOT_POT_LABELS } from '../lib/play/botHistory';
+import { SITUATION_LABELS } from '../lib/hhAnalysis';
+import { realLeaks, realWorst, REAL_MAX } from '../lib/realHands';
 import { HANDS_A_DAY, handsToday } from '../lib/play/handsToday';
 import { PLAY_SPOTS } from '../lib/play/spots';
 import { authLoadState } from '../lib/db';
@@ -76,6 +79,7 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
       <div>
         <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(() => startStep(settings, s))} msg={msg} fresh={n === 0} hands={handsToday(day)} />
         <Leaks leaks={leaks} n={n} play={(g) => run(() => startLeak(settings, g))} />
+        <RealHands uid={uid} play={(g) => run(() => startLeak(settings, g))} />
         <BotLeaks retry={() => loadBotHistory(uid)} />
       </div>
       <div>
@@ -199,6 +203,64 @@ function Leaks({ leaks, n, play }: { leaks: LeakGroup[]; n: number; play: (group
           khó chia nhiều tay sát ngưỡng hơn, nên EV mất giữa các cấp không so sánh trực tiếp được. Lời giải dùng để chấm là xấp xỉ, không phải GTO chính xác.
         </p>
       </details>
+    </div>
+  );
+}
+
+const MODEL_TEXT = { chip: 'theo chip', bounty: 'theo chip và bounty', icm: 'theo ICM' } as const;
+
+/** The player's own tournament hands (T-8b): where they lose most, and the drill of it. */
+function RealHands({ uid, play }: { uid: string; play: (group: string) => void }) {
+  const { rows, loading, err } = realHistory.use();
+  const leaks = useMemo(() => realLeaks(rows), [rows]), worst = useMemo(() => realWorst(rows), [rows]);
+  const hands = useMemo(() => new Set(rows.map((r) => r.hand_no)).size, [rows]);
+  const [ask, setAsk] = useState(false), [msg, setMsg] = useState('');
+  const open = <button className="link" onClick={() => go('hands')}>Soi hand</button>;
+  return (
+    <div className="panel">
+      <h2>Hand thật của bạn</h2>
+      {err ? <p className="error small" role="alert">{err} <button className="link" onClick={() => void loadReal(uid)}>Thử lại</button></p>
+        : loading ? <p className="muted small" role="status">Đang tải hand thật…</p>
+          : !rows.length ? <p className="small">Chưa có hand nào. Dán lịch sử hand ở {open} rồi bấm <b>Đưa vào Kế hoạch luyện</b>: lỗi bạn hay mắc ở giải thật sẽ thành bài luyện.</p> : (
+            <>
+              <p className="muted small">{rows.length >= REAL_MAX ? `${REAL_MAX} quyết định gần nhất` : `${rows.length} quyết định preflop được chấm`} trong {hands} hand.{!leaks.length && ' Chưa thấy loại tình huống nào sai lặp lại.'} Thêm hand ở {open}.</p>
+              {leaks.length > 0 && (
+                <ol className="tp-leaks">
+                  {leaks.slice(0, 3).map((l) => (
+                    <li key={l.key}>
+                      <div className="tp-what">
+                        <b>{l.label}</b>
+                        <p className="small">
+                          {l.mistakes}/{l.n} quyết định lệch hoặc sai · {Math.round(100 * l.share)}% tổng EV mất
+                          {l.dir && <> · chủ yếu <b>{DIR_LABELS[l.dir]}</b></>}{l.few && <span className="muted"> · ít dữ liệu, chưa chắc chắn</span>}
+                        </p>
+                      </div>
+                      {l.group && <button onClick={() => play(l.group!)}>Luyện<span className="sr-only"> {l.label}</span></button>}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {worst.length > 0 && (
+                <details>
+                  <summary className="small">Quyết định tốn nhất ({worst.length})</summary>
+                  <ul className="tp-worst small">
+                    {worst.map((r) => (
+                      <li key={`${r.hand_no} ${r.seq}`}>
+                        <b>{r.spot.cards}</b> <GradeBadge grade={r.grade} /> mất {fmtBb(Math.round(10 * r.ev_loss_bb) / 10)}bb {MODEL_TEXT[r.model]}
+                        <br /><span className="muted">{SITUATION_LABELS[r.kind]} · {r.spot.position} · {r.spot.players} người · {fmtBb(Math.round(10 * r.spot.stack) / 10)}bb · hand #{r.hand_no}</span>
+                        <br />Bạn chọn {r.spot.act}, tốt nhất là <b>{r.spot.bestAct}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <p className="small">
+                {ask ? <>Xóa kết quả của {hands} hand đã lưu? <button onClick={() => { setAsk(false); setMsg(''); clearReal(uid).catch((e: Error) => setMsg(e.message)); }}>Xóa</button> <button className="link" onClick={() => setAsk(false)}>Giữ lại</button></>
+                  : <button className="link" onClick={() => setAsk(true)}>Xóa hand đã lưu</button>}
+              </p>
+              {msg && <p className="error small" role="alert">{msg}</p>}
+            </>
+          )}
     </div>
   );
 }

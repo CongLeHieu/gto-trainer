@@ -37,4 +37,4 @@
 .hh-scoring { margin: 8px 0; }
 .hh-scoring .row { gap: 8px 16px; flex-wrap: wrap; }
 .hh-scoring select { max-width: 100%; }
-.hh-scoring .link { padding: 0; margin: 0; }
+.hh-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px 0; }

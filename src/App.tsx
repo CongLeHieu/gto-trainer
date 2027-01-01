@@ -34,6 +34,7 @@ const preload = (p: Place) => { void VIEWS[p].preload(); };
 
 function View({ place, user }: { place: Place; user: User | null }) {
   switch (place) {
+    case 'hands': return <VIEWS.hands uid={user?.id} />;
     case 'plan': return <VIEWS.plan uid={user?.id} />;
     case 'pushfold': return <VIEWS.pushfold user={user} />;
     case 'preflop': return <VIEWS.preflop uid={user?.id} />;

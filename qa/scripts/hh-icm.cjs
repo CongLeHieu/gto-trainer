@@ -30,6 +30,23 @@ let bad = 0; const ok = (c, t) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${t}`); 
     console.log(icm.slice(0, 1800));
     await p.screenshot({ path: `${OUT}/hh-${name}-icm.png`, fullPage: true });
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: no sideways scroll`);
+    await p.getByRole('button', { name: 'Đưa vào Kế hoạch luyện' }).click();
+    await p.getByText(/Đã đưa \d+ quyết định vào/).waitFor(); await p.getByRole('button', { name: 'Kế hoạch luyện' }).last().click();
+    const panel = p.locator('.panel', { has: p.getByRole('heading', { name: 'Hand thật của bạn' }) }); await panel.waitFor();
+    ok(/2 quyết định preflop được chấm trong 2 hand/.test(await panel.innerText()), `${name}: kept in the plan`);
+    // a repeated mistake becomes a drill
+    await p.evaluate(() => {
+      const k = 'gto.realHands:anon', r = JSON.parse(localStorage.getItem(k))[0];
+      localStorage.setItem(k, JSON.stringify(Array.from({ length: 8 }, (_, i) => ({ ...r, hand_no: `x${i}`, kind: 'vsRaise', band: '25–30bb', action: 'call', best: 'fold', grade: i % 2 ? 'mistake' : 'best', ev_loss_bb: i % 2 ? 0.6 : 0 }))));
+      localStorage.removeItem('gto.dailyPlan:anon');
+    });
+    await p.reload(); await panel.waitFor();
+    if (!(await panel.isVisible())) await p.goto(BASE);
+    await p.screenshot({ path: `${OUT}/hh-${name}-plan.png`, fullPage: true });
+    ok(/4\/8 quyết định lệch hoặc sai/.test(await panel.innerText()), `${name}: the leak is named`);
+    ok(/Luyện điểm yếu — Gặp open.*25–30bb/.test(await p.locator('.tp-steps').innerText()), `${name}: its drill leads the plan`);
+    await panel.getByRole('button', { name: /^Luyện/ }).click(); await p.locator('.drill').first().waitFor();
+    await p.getByText('Luyện điểm yếu').first().waitFor(); ok(true, `${name}: the drill opens`);
     ok(!errs.length, `${name}: no errors ${errs.join(' | ')}`); await p.close();
   }
   await b.close(); process.exit(bad ? 1 : 0);

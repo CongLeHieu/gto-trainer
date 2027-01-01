@@ -267,9 +267,13 @@ history of both drills, and of the hands against the bots for a panel of its own
 - **Hands against the bots (T-11e).** Panel "Ván đấu với bot": what the player loses against the GTO bot's strategy by street and situation, and the costliest hands, with
   "Chơi lại" on the same deal (`play/botHistory.ts`, `botHistoryRun.ts`, table `bot_decisions`, newest 5,000 kept). Only decisions the game graded are saved. They are not in the leak
   groups above: the spots and the grades differ from the drills'.
+- **Real hands (T-8b).** "Soi hand" → "Đưa vào Kế hoạch luyện" keeps the scored preflop decisions of an import (`lib/realHands.ts`, `realHandsRun.ts`, table
+  `hand_decisions`, latest 5,000; signed out 1,000 in the browser); nothing is kept before the player presses it, and never the file or an opponent. A
+  decision imported again is replaced. Panel "Hand thật của bạn": groups as above from 5 decisions and 2 mistakes on, ordered by all the EV lost there (how often a
+  spot comes up is in the hands themselves). The worst group that a drill deals takes the first leak step of the plan. Re-shoves at 10–13bb form a group no drill deals.
 - **Weekly table.** Leaves out replays, timeouts and the plan's leak drills (the worst spots would read as playing worse).
-- **Limits.** Groups mix difficulty levels (higher levels deal closer hands). Hands from imported histories are not
-  counted. The solutions behind the grades are approximations.
+- **Limits.** Groups mix difficulty levels (higher levels deal closer hands). Hands from imported histories are
+  counted apart, before the flop only. The solutions behind the grades are approximations.
 
 ## Build order (mapped to the backlog)
 Do now with existing data → after B-2/B-3 → after the postflop solver:
