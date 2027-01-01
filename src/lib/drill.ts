@@ -502,9 +502,10 @@ export function canGoOver(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode
   return live[node.hero] > to && live.some((x, p) => p > node.hero && x > to && x > blind[p]);
 }
 
-/** What a player has at a real table and this shove / fold drill has not, said beside the buttons (null: nothing). `over`: canGoOver. */
-export function pushFoldNote(stacks: readonly number[], node: StudyNode, over = false): string | null {
+/** What a player has at a real table and this shove / fold drill has not, said beside the buttons (null: nothing). `over`: canGoOver. `many`: the report counts the players behind (manyCallers.ts). */
+export function pushFoldNote(stacks: readonly number[], node: StudyNode, over = false, many = false): string | null {
   if (playersBehind(stacks, node)) {
+    if (many) return over ? 'EV call đã tính những người sau bạn có thể vào thêm; call và all-in lại được chấm như nhau.' : null;
     return `Lời giải coi như những người sau bạn fold hết, nên ${over ? 'call và all-in lại được chấm như nhau; ' : ''}với tay sát mức, fold vẫn được chấm nhẹ tay.`;
   }
   if (!realShove(stacks, node)) return 'Ở độ sâu này ngoài đời hiếm ai open shove: xem đây là bài tập của mô hình push/fold.';
@@ -740,11 +741,11 @@ const MILDER: Record<DrillGrade, DrillGrade> = { best: 'best', correct: 'correct
 
 /**
  * A fold the model marks down for something it does not know is graded one step milder (realism review 2, D-2 / D-3): facing a
- * shove with players behind (it assumes they fold), and with `sbLimps` the SB's "Không shove", which may be a limp.
+ * shove with players behind (it assumes they fold; not with few bb, where they are played out), and with `sbLimps` the SB's "Không shove", which may be a limp.
  */
-export function softFold(s: DrillScore, r: Partial<Pick<StudyReport, 'node' | 'stacks'>>, sbLimps = false): DrillScore {
+export function softFold(s: DrillScore, r: Partial<Pick<StudyReport, 'node' | 'stacks' | 'many'>>, sbLimps = false): DrillScore {
   if (s.action !== 'fold' || s.best === 'fold' || !r.node || !r.stacks) return s;
-  return playersBehind(r.stacks, r.node) || (sbLimps && sbFirstIn(r.stacks, r.node)) ? { ...s, grade: MILDER[s.grade] } : s;
+  return (!r.many && playersBehind(r.stacks, r.node)) || (sbLimps && sbFirstIn(r.stacks, r.node)) ? { ...s, grade: MILDER[s.grade] } : s;
 }
 
 // ---------------------------------------------------------------------------------------------

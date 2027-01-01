@@ -420,7 +420,7 @@ function SpotFields({ spot, set, config, setConfig, settings }: {
             {labels.slice(0, spot.hero).map((l, i) => <option key={l} value={i}>{l} shove {fmtBb(spot.stacks[i])}bb (call hay fold)</option>)}
           </select>
         </label>
-        <p className="muted small">Lời giải là Nash push/fold, tối đa một người call mỗi pot (xấp xỉ).{pko && spot.stage === 'early' && ` ${EARLY_PKO_NOTE}`}</p>
+        <p className="muted small">Lời giải là Nash push/fold, tối đa một người call mỗi pot; dưới khoảng 6bb EV tính cả khi nhiều người cùng call (xấp xỉ).{pko && spot.stage === 'early' && ` ${EARLY_PKO_NOTE}`}</p>
       </fieldset>
       <fieldset>
         <legend>Giai đoạn giải</legend>

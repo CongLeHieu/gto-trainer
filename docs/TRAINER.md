@@ -154,9 +154,9 @@ Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/Tourn
   answers; with somebody all-in the rule-of-thumb villains do not bluff (`dry`). The preflop answer keeps its grade, which counts a call as if the board were checked down. The
   exercise of §7.2 stays one decision.
 - **Under about 6bb the one-caller solution is far too wide (B-135, `shortRanges.ts`).** The first caller ends its action, so at 3bb UTG shoves 90 % and is called with 90 %. With any
-  number of callers (`qa/scripts/multicall-nash.mts`, sampled CFR, equal stacks, chipEV, 8 seats, 70M deals) UTG shoves about 32 % at 3bb, 29 % at 4bb, 28 % at 5bb; at 10bb the two
-  agree (19 against 17). Nothing is cut where the solution itself gives a second caller less than 10 % (bubble, satellite, blind against blind); the cut is full from 35 %. Villains' ranges are cut to those widths by all-in strength; where a cut is over 5 points (`off`), the hero's own shove or call is not graded by the solution but played
-  out 12,000 times against the cut ranges (`canPlayOut`, `overcall.ts`), with the wider limits of the point above. The push/fold drill and the charts still show the one-caller solution: B-136.
+  number of callers (`qa/scripts/multicall-nash.mts`, sampled CFR, equal stacks, chipEV, 8 seats, 200M deals) UTG shoves about 30 % at 3bb and 26 % at 5bb; at 10bb the two
+  agree (18 against 17). Nothing is cut where the solution itself gives a second caller less than 10 % (bubble, satellite, blind against blind); the cut is full from 35 %. Villains' ranges are cut to those widths by all-in strength; where a cut is over 5 points (`off`), the hero's own shove or call is not graded by the solution but played
+  out 12,000 times against the cut ranges (`canPlayOut`, `overcall.ts`), with the wider limits of the point above. The push/fold drill, Study and the charts: §7.3.
 - **Scoring.** As the push/fold drill (`scoreDecision` with the hand's ICM floor): grade, EV lost in bb and, for ICM
   hands, the $EV lost in buy-ins (share of the pool × pool). The side panel shows the drill stats, a decision table, the
   hand log, the hero's stack at every level; the end shows place, prize (buy-ins) and the EV lost, with the note that
@@ -223,6 +223,18 @@ average, stage picked by the user), screen and grades are those of the run (`Han
   plan has them as a leak group of their own ("Gặp shove và call", every stack together) and opens this exercise for it, at the stage that costs most. They make no review
   cards (the hand cannot be dealt again with one caller) and do not count for the free push/fold steps or the level. The running score stays on the device (`gto.overcallDrill`).
   Session report: its worst hands list them, "Drill lại" leaves them out.
+
+### 7.3 Push/fold with few bb: any number of callers (B-136, built 2027-01-01)
+
+- **Widths (`shortRanges.ts`).** Measured twice, by independent methods that agree within 2-4 points: `qa/scripts/short-balance.mts` (seats answer each other's ranges until they
+  settle) and `qa/scripts/multicall-nash.mts` (sampled CFR, 200M deals; 30M still read 3-6 points too wide). Two tables, 1bb of antes and none (3bb UTG: 29 % against 21 %), mixed by the antes in the pot.
+  The cut hands go by `SHOVE_ORDER` / `CALL_ORDER`, their EV against the reference (`qa/scripts/short-order.mts`).
+- **The node (`manyCallers.ts`).** When the solution is over 5 points too wide, or two callers are common (35 % and more), push/fold drill, custom drills, Study and hand review (`studyReport`, `many`)
+  deal the node 12,000 times against those ranges: 169 hands per deal, side pots, ICM and bounties exact, who comes in behind a caller by `callRules.ts`. Under ICM the fold is played out too. Heads-up it
+  gives the solver's own EVs (test). Noise about 0.05bb; closer than 0.1bb a hand counts as mixed. About 1 s per node in the worker.
+- **Left out:** bets on later streets for a side pot, FGS (plain ICM under this limit), reference ranges for prize money (the cut is chipEV, equal stacks).
+- **Charts and push/fold table** show the cut ranges, without playing out each cell. Three and more players: 1 and 1.5bb read as 2bb.
+- A fold with players behind is no longer graded milder there: they were counted.
 
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)
 Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" and replays keep their own tables).

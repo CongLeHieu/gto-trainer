@@ -38,7 +38,8 @@ type CancelMessage = { kind: 'cancel'; target: number };
 /** Push/fold result plus the Monte Carlo sample count of the equity matrix it was solved on. */
 export type PushFoldSolution = PushFoldResult & { samplesPerPair: number };
 /** `ms`: time of the solve that produced it; `cached`: this answer came from the worker cache (no new solve). */
-export type MultiPushFoldSolution = MultiPushFoldResult & { samplesPerPair: number; ms: number; cached?: boolean };
+/** `cut`: few bb, the ranges are cut to what they are with any number of callers (shortRanges.ts). */
+export type MultiPushFoldSolution = MultiPushFoldResult & { cut: boolean; samplesPerPair: number; ms: number; cached?: boolean };
 /** Study view (B-5): the node's report per game (same order as the request), with its solve time / cache flag. */
 export type StudySolution = (StudyReport & { ms: number; cached: boolean })[];
 /**
@@ -152,7 +153,9 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     const [{ DEFAULT_TARGET }, { m, samplesPerPair }] = await Promise.all([import('./pushfoldMulti'), getTieMatrix()]);
     const { res, ms, cached } = await multiSolve(m, msg.game, { evs: false, target: DEFAULT_TARGET, onProgress, cores: msg.cores, mem: msg.mem, tier: 'main', check });
     const { evs: _evs, ...result } = res; // a Study solve's EVs stay in the worker
-    return { ...result, samplesPerPair, ms, cached } satisfies MultiPushFoldSolution;
+    const { rangeWidth, realStrategy } = await import('./shortRanges'), { push, call, off } = realStrategy(msg.game, res); // few bb: one caller is far too wide
+    const cut = off.some(Boolean), reach = cut ? res.reach.map((_, p) => push.slice(0, p).reduce((a, row) => a * (1 - rangeWidth(row) / 100), 1)) : res.reach;
+    return { ...result, push, call, reach, cut, samplesPerPair, ms, cached } satisfies MultiPushFoldSolution;
   }
   if (msg.kind === 'study' || msg.kind === 'drill') {
     // One path (DRILL-2): same solve options and cache, so a drill spot studied later is a cache hit, and vice versa.
@@ -178,7 +181,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     const n = msg.game.stacks.length;
     const nodes: StudyNode[] = Array.from({ length: msg.hero }, (_, k) => ({ action: 'call' as const, hero: msg.hero, opener: k }));
     if (msg.hero < n - 1) nodes.unshift({ action: 'open', hero: msg.hero, opener: msg.hero });
-    return { ...(await import('./shortRanges')).realStrategy(msg.game, res), reports: nodes.map((x) => studyReport(m, msg.game, res, x, { bf: false })), ms, cached } satisfies RunSolution;
+    return { ...(await import('./shortRanges')).realStrategy(msg.game, res), reports: nodes.map((x) => studyReport(m, msg.game, res, x, { bf: false, many: false })), ms, cached } satisfies RunSolution;
   }
   // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).
   if (msg.kind === 'preflop') {

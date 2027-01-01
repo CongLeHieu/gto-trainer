@@ -26,8 +26,13 @@ describe('push/fold ranges with few bb', () => {
     expect(rangeWidth(raw.push[0])).toBeGreaterThan(30);
     expect(rangeWidth(real.push[0])).toBeLessThan(20);
   });
+  it('8bb: the calls lose a few points, no grade is in doubt', () => {
+    const { raw, real } = solve(Array(8).fill(8)), loss = raw.call[0].slice(1).map((r, j) => rangeWidth(r) - rangeWidth(real.call[0][j + 1]));
+    expect(real.off.some(Boolean)).toBe(false);
+    expect(Math.max(...loss)).toBeLessThan(5);
+  });
   it('10bb and more: the solution stays as it is', () => {
-    for (const bb of [8, 10, 12]) {
+    for (const bb of [10, 12]) {
       const { raw, real } = solve(Array(8).fill(bb));
       expect(real.off.some(Boolean)).toBe(false);
       real.push.slice(0, 7).forEach((r, p) => expect(rangeWidth(r)).toBeCloseTo(rangeWidth(raw.push[p]), 6));

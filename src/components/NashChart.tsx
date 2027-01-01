@@ -8,7 +8,7 @@ import { computeChart, chartPoolSize } from '../lib/chartPool';
 import { storedCharts, storeChart } from '../lib/chartStorage';
 import { HAND_CLASSES } from '../lib/hands';
 import {
-  CHART_BINS, CHART_EPS, CHART_GRID, CHART_MAX, CHART_MIN, CHART_PLUS, chartColor, chartInk, chartKey, ChartRow, chartSetup, ChartSetup,
+  CHART_BINS, CHART_EPS, CHART_GRID, CHART_MAX, CHART_MIN, CHART_PLUS, CHART_TABLE_MIN, chartColor, chartInk, chartKey, ChartRow, chartSetup, ChartSetup,
   formatChartValue, formatRanges, isShipped, NashChart, STANDARD_ANTES,
 } from '../lib/nashChart';
 import { positionLabels } from '../lib/pushfoldMulti';
@@ -179,8 +179,9 @@ export function NashChartView() {
           <li>Số trong ô = stack S lớn nhất sao cho tay đó được chơi ở MỌI stack ≤ S. “{CHART_MAX}+”: chơi ở mọi stack tới {CHART_MAX}bb; “—”: không chơi ở {CHART_MIN}bb.</li>
           <li>Phân loại theo EV, không theo tần suất: tay được chơi khi EV(shove/call) − EV(fold) ≥ −{CHART_EPS}bb. Ô có góc gấp = gần như hoà EV ở ngưỡng (chênh lệch &lt; {CHART_EPS}bb): chơi hay fold đều được, đừng học thuộc con số đó.</li>
           <li>Dấu *: không đơn điệu — tay đó còn được chơi ở vài stack lớn hơn S (ví dụ A5s: ≤5, 11.5–20+, do hiệu ứng blocker); các khoảng được liệt kê dưới bảng.</li>
+          <li>Dưới khoảng 6bb, nhiều người cùng call là chuyện thường, nên range được thu về mức của lời giải cho phép nhiều người call (mẫu: 8 người, BB ante); con số ở đoạn này là ước lượng. Bàn từ ba người: 1–1.5bb dùng range của {CHART_TABLE_MIN}bb.</li>
           <li>Trên ~12–15bb, open-raise/limp thường tốt hơn shove; chart chỉ đúng trong trò chơi chỉ shove/fold.</li>
-          <li>Mô hình như solver push/fold: chỉ shove hoặc fold, tối đa 1 người call, mọi người cùng stack, chipEV (không ICM, không bounty), equity 169×169 có card removal giữa 2 người. Đây là cân bằng của mô hình đơn giản hoá, không phải lời giải đầy đủ. Khác HRC/ICMIZER (cho phép nhiều người call) chủ yếu ở các vị trí đầu (UTG–LJ).</li>
+          <li>Mô hình như solver push/fold: chỉ shove hoặc fold, tối đa 1 người call (từ khoảng 6bb), mọi người cùng stack, chipEV (không ICM, không bounty), equity 169×169 có card removal giữa 2 người. Đây là cân bằng của mô hình đơn giản hoá, không phải lời giải đầy đủ. Khác HRC/ICMIZER (cho phép nhiều người call) chủ yếu ở các vị trí đầu (UTG–LJ).</li>
           <li>Không ante hoặc BB ante: chart của bàn n người giống bàn n+1 người bỏ ghế đầu (ví dụ 8-max UTG = 9-max UTG+1), vì khi được fold tới chỉ những người phía sau mới quan trọng. Ante cổ điển thì khác (bàn đông, pot lớn hơn).</li>
           <li>Chart có sẵn và chart tính trong trình duyệt được giải cùng độ chính xác (exploitability ≤ 0.0002bb mỗi vị trí).</li>
         </ul>

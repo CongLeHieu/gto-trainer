@@ -171,7 +171,7 @@ const Results = memo(function Results({ solved, stale, busy, opener, caller }: R
     <div className="panel pf-results">
       {stale && <p className="warn small">Thiết lập đã thay đổi — kết quả dưới đây là của lần giải trước. {busy ? 'Đang giải thiết lập mới…' : 'Bấm "Giải" để giải lại.'}</p>}
       <p className="small pf-summary">
-        {res.mode === 'icm' ? 'ICM' : 'chipEV'}{sg.game.fgs ? ` + FGS ${sg.game.fgs} ván` : ''}{sg.game.bounty ? ' + bounty' : ''}, {n} người, 1 người call (đơn giản hoá)
+        {res.mode === 'icm' ? 'ICM' : 'chipEV'}{sg.game.fgs ? ` + FGS ${sg.game.fgs} ván` : ''}{sg.game.bounty ? ' + bounty' : ''}, {n} người, {res.cut ? 'stack ngắn: range thu về mức nhiều người có thể call (ước lượng)' : '1 người call (đơn giản hoá)'}
         {choice.stackSource === 'uniform' ? `, mỗi người ${fmtBb(choice.uniformBb)}bb` : ', stack theo thiết lập giải'}.
         {' '}<Term id="exploitability">Exploitability</Term>: <b>{worst.toFixed(4)} {bb}/ván</b> (mục tiêu ≤ {res.target} {bb} ở mỗi vị trí mở, mỗi lần được fold tới; tệ nhất: {res.labels[worstAt]};{' '}
         {res.converged ? 'đã đạt' : 'CHƯA đạt — dừng ở giới hạn vòng lặp'}). Tổng cộng mọi vị trí (theo xác suất được fold tới): {res.exploitability.toFixed(4)} {bb}/ván.
@@ -237,7 +237,7 @@ function Assumptions() {
     <details className="panel">
       <summary>Giả định của mô hình (xấp xỉ, không phải solver đầy đủ)</summary>
       <ul className="muted small">
-        <li>Chỉ có shove hoặc fold (không min-raise, không limp). Tối đa MỘT người call: người call đầu tiên kết thúc hành động, những người sau fold. Thực tế có overcall / isolate, nên range call ở đây hơi rộng và shove vào nhiều người hơi rộng.</li>
+        <li>Chỉ có shove hoặc fold (không min-raise, không limp). Tối đa MỘT người call: người call đầu tiên kết thúc hành động, những người sau fold. Thực tế có overcall / isolate, nên range call ở đây hơi rộng và shove vào nhiều người hơi rộng. Dưới khoảng 6bb sai lệch này rất lớn (shove gần như mọi tay), nên range ở đó được thu về mức của lời giải cho phép nhiều người call (mẫu: stack đều, chipEV, BB ante); exploitability vẫn là của lời giải gốc.</li>
         <li>Equity all-in lấy từ ma trận 169×169 tính trước (Monte Carlo), có card removal giữa người shove và người call (cả khi tính EV call lẫn EV fold); bỏ qua card removal của những người đã fold. Hoà (chia pot) là một kết quả riêng: không ai bị loại, không ai nhận bounty.</li>
         <li>SB 0.5bb, BB 1bb; ante (BB ante do BB trả, hoặc ante cổ điển mỗi người) là tiền chết trong pot. Stack khác nhau: chỉ tranh phần stack hiệu dụng, phần dư (kể cả phần blind lớn hơn stack hiệu dụng) trả lại. Người đã all-in bằng blind (hoặc blind đã đủ cho stack người shove) không có lựa chọn: bắt buộc call.</li>
         <li>chipEV: tối đa hoá số chip. ICM: <Term id="malmuth-harville">Malmuth–Harville</Term> trên stack sau ván (gồm cả người ngoài bàn theo phân bố stack “thực tế” quanh stack TB của thiết lập giải); chọn <Term id="fgs">FGS</Term> thì bàn này chơi thêm vài ván push/fold rồi mới tính ICM ({FGS_LIMITS}; blind không tăng, các bàn khác đứng yên; exploitability không gồm sai số của các ván sau). Kết quả ICM tính bằng % prize pool, exploitability quy đổi ra bb theo giá trị chip trung bình ở bàn. Bubble: ICM làm range call chặt hơn nhiều; range shove ở vị trí cuối có thể rộng hơn vì người call chặt lại.</li>

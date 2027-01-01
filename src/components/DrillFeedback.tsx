@@ -65,7 +65,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
       )}
       {timeout && <p className="dr-timeout small">{TIMEOUT_LINE}</p>}
       {score.action === 'fold' && score.best === 'play' && sbFirstIn(r.stacks, r.node) && <p className="small">Phần mất này là so với fold. Nếu ở bàn thật bạn limp thì chưa tính được{softened && ', nên chấm nhẹ đi một bậc'}.</p>}
-      {softened && playersBehind(r.stacks, r.node) && <p className="small">Lời giải coi như người sau bạn luôn fold. Thật ra họ có thể có bài mạnh, nên fold được chấm nhẹ đi một bậc.</p>}
+      {softened && !r.many && playersBehind(r.stacks, r.node) && <p className="small">Lời giải coi như người sau bạn luôn fold. Thật ra họ có thể có bài mạnh, nên fold được chấm nhẹ đi một bậc.</p>}
       {a.over && <p className="small">Điểm chỉ so vào tiền với fold. Ở bàn thật, all-in lại đuổi được người sau bạn, nhưng khi họ vẫn theo thì bạn mất nhiều chip hơn là chỉ call.</p>}
       {rng && <p className={`dr-rng-line small${rng.mixed && !rng.followed && !timeout ? ' warn' : ''}`}>{rngLine(rng, word, !!timeout)}</p>}
       <table className="icm-table small">
@@ -93,7 +93,7 @@ export const MiniGrid = memo(function MiniGrid({ p }: { p: Prepared }) {
     <div className="panel dr-grid">
       <h3>Range {word} của {r.labels[r.node.hero]} — {HAND_CLASSES[deal.cls].label} được tô viền</h3>
       <RangeGrid range={r.shown} highlight={deal.cls} label={`Range ${word} của ${r.labels[r.node.hero]}`} action={word} />
-      <p className="muted small">Lời giải Nash push/fold (một người call tối đa), xấp xỉ — không phải solver đầy đủ. Ô ≈ hoà EV hiển thị tần suất của solver.</p>
+      <p className="muted small">{r.many ? 'Stack ngắn: EV tính bằng cách chơi thử hàng nghìn ván, nhiều người có thể cùng call; range đối thủ là ước lượng.' : 'Lời giải Nash push/fold (một người call tối đa), xấp xỉ — không phải solver đầy đủ.'} Ô ≈ hoà EV hiển thị tần suất của solver.</p>
     </div>
   );
 });

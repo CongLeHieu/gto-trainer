@@ -611,7 +611,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     return pos < node.hero ? 'fold' : 'chờ';
   };
   const custom = !!store.get().active?.drill;
-  const sb = sbFirstIn(stacks, node), note = pushFoldNote(stacks, node, over);
+  const sb = sbFirstIn(stacks, node), note = pushFoldNote(stacks, node, over, r.many);
   return (
     <div className="dr-spot" ref={spotRef} tabIndex={-1} role="group" aria-label="Tình huống">
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}

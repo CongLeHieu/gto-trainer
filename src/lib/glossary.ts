@@ -55,7 +55,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     'Bạn cover một người khi stack của bạn lớn hơn hoặc bằng stack của họ: thắng all-in là loại được họ, và nhận bounty trong giải KO / PKO.'),
 
   e('nash', 'Nash, lời giải', MODEL, ['cân bằng', 'equilibrium', 'solver', 'GTO'],
-    'Chiến lược mà không ai lời thêm được bằng cách tự đổi cách chơi của mình. Trong app đây là cân bằng của mô hình đơn giản hoá (ví dụ push/fold, tối đa một người call), không phải của poker đầy đủ.'),
+    'Chiến lược mà không ai lời thêm được bằng cách tự đổi cách chơi của mình. Trong app đây là cân bằng của mô hình đơn giản hoá (ví dụ push/fold, tối đa một người call khi stack từ khoảng 6bb), không phải của poker đầy đủ.'),
   e('exploitability', 'Exploitability', MODEL, ['khai thác'],
     'Tổng số bb mà mọi người chơi có thể lời thêm nếu mỗi người đổi sang cách chơi tốt nhất chống lại lời giải (app tính mỗi lần được fold tới người mở). Càng gần 0, lời giải càng gần cân bằng của mô hình đang dùng.'),
   e('converge', 'Hội tụ', MODEL, ['converge', 'vòng lặp', 'CFR'],
