@@ -138,7 +138,24 @@ async function openSetup(page) {
 
   // ---------------- Navigation (UX-3) ----------------
   {
-    rec('home: a new visit starts at "Hôm nay" with the ways in', (await page.locator('.main-nav [aria-current="page"]').textContent()) === 'Hôm nay' && (await page.locator('.tp-start li').count()) === 4);
+    // RD-3: a new visitor gets a hand at once; five chosen hands, then the way on.
+    await page.locator('.wl .dr-actions').waitFor();
+    const onScreen = await page.locator('.wl .dr-play').evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight);
+    rec('welcome: the first visit deals a hand, buttons on the first screen', onScreen && (await page.locator('.wl .card').count()) === 2);
+    const grades = [];
+    for (let i = 0; i < 5; i++) {
+      await page.locator(i % 2 ? '.wl .dr-act-fold' : '.wl .dr-play').click();
+      grades.push(await page.locator('.wl .dr-verdict').textContent());
+      if (i === 1) {
+        await page.reload();
+        await page.locator('.wl .dr-verdict').waitFor();
+      }
+      await page.locator('.wl .dr-next .primary').click();
+    }
+    rec('welcome: every answer is graded, a reload keeps the place, five hands and a result', grades.length === 5 && grades.every(Boolean) && /^1\/5/.test(await page.locator('.wl h2').textContent()), grades[0]);
+    await page.getByRole('button', { name: 'Vào trang Hôm nay' }).click();
+    await page.locator('.tp-start').waitFor();
+    rec('home: after the first hands "Hôm nay" comes with the ways in', (await page.locator('.main-nav [aria-current="page"]').textContent()) === 'Hôm nay' && (await page.locator('.tp-start li').count()) === 4);
     await page.locator('.tp-start').getByRole('button', { name: /Tra lời giải/ }).click();
     const at = () => page.locator('.section-nav [aria-current="page"]').textContent();
     await tab(page, 'ICM');
