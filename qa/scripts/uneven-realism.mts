@@ -35,8 +35,8 @@ for (let i=+seed; Date.now()<end; i++) {
     const u = U.pickUneven(us, r)!; us.splice(us.indexOf(u),1);
     const x = D.usableReport(res,u.node,res.equities); if (!x) { skipped++; continue; }
     const H=u.node.hero, st=game.stacks!, covers=(p:number)=>st[H]>=st[p], chips=x.r;
-    const rr = paid ? U.withBounty(chips,covers,paid[villainOf(u.node)]) : chips, open=!!paid&&U.bountyOpen(rr,covers), deal=U.unevenClasses(rr,open);
-    if (deal.length<20 || rr.summary.some((y:any)=>y.pct>97)) { skipped++; continue; }
+    const rr = paid ? U.withBounty(chips,covers,paid[villainOf(u.node)]) : chips, open=!!paid&&U.bountyOpen(rr,covers), deal=U.unevenClasses(rr,open,icm), hunted=!!paid&&U.heroHunted(rr,p=>st[p]>=st[H]);
+    if (deal.length<20 || U.oneAnswer(rr)) { skipped++; continue; }
     left2--; q++; kinds[u.node.kind]=(kinds[u.node.kind]??0)+1;
     const hard=(rr===chips?x.hard:D.hardClassesPf(rr)).filter((h:number)=>deal.includes(h)), close=hard.length>0&&r()<0.85;
     const d=D.dealClass(rr, close?hard:deal, close), z=D.pfdSizes(res,u.node), pr=D.pfdPrice(game,u.node,z);
@@ -49,7 +49,7 @@ for (let i=+seed; Date.now()<end; i++) {
     if (Math.abs(pr.pot-pot)>.01||Math.abs(pr.toCall-call)>.01) { bad++; console.log('  PRICE MISMATCH', pr, {pot,call}); }
     if (rr.best[d.cls]===rr.actions.indexOf('fold')) bestFold++; if (open) openQ++;
     const notes=D.pfdNotes(n,u.node,rr.actions,rr.stackBb,game.sbLimp); if (rr.beside!==undefined) notes.push(besideText(rr,rr.beside));
-    console.log(` ${K} ${D.pfdPrompt(n,u.node,z,st[H],K==='vsJam'&&rr.actions.includes('allin'))} | ${priceText(pr,icm,rr.actions.includes('call'))}${open?' | OPEN-NOTE':''}${rr!==chips?' | BOUNTY+':''} covers ${villainOf(u.node)!==H?covers(villainOf(u.node)):'-'}`);
+    console.log(` ${K} ${D.pfdPrompt(n,u.node,z,st[H],K==='vsJam'&&rr.actions.includes('allin'))} | ${priceText(pr,icm,rr.actions.includes('call'))}${open?' | OPEN-NOTE':''}${hunted?' | HUNTED':''}${rr!==chips?' | BOUNTY+':''} covers ${villainOf(u.node)!==H?covers(villainOf(u.node)):'-'}`);
     console.log(`   ${HAND_CLASSES[d.cls].label}${close?'*':''} best ${rr.actions[rr.best[d.cls]]}: `+D.actionLabels(rr).map((l,a)=>`${l} ${Math.round(100*rr.freq[a][d.cls])}% ${rr.evVsFold[a][d.cls].toFixed(2)}${rr.evVsFold[a][d.cls]!==chips.evVsFold[a][d.cls]?`(chip ${chips.evVsFold[a][d.cls].toFixed(2)})`:''}`).join(' | ')+` eq ${rr.equityVsOpener?.[d.cls]?.toFixed(2)}`);
     console.log('   '+summaryText(rr)); console.log('   NOTES: '+notes.join(' // '));
   }

@@ -20,7 +20,8 @@ const x2 = (v: number) => (Math.round(v * 100) / 100).toString();
 
 /** "Bounty TB ≈ 21.2 bb (1.41× bounty khởi điểm) ≈ 1.06× stack TB ở bàn" (`ref`: what refBb is, e.g. "stack TB ở bàn"). */
 export const bountyRatioText = (r: BountyRatio, ref: string): string =>
-  `Bounty TB ≈ ${fmtBb(r.bb)} bb (${x2(r.meanUnits)}× bounty khởi điểm) ≈ ${x2(r.ratio)}× ${ref}`;
+  r.bb === 0 ? 'Bounty ≈ 0bb: chỉ còn 2 người, người thắng lấy cả hai bounty nên bounty không làm đổi quyết định'
+  : `Bounty TB ≈ ${fmtBb(r.bb)} bb (${x2(r.meanUnits)}× bounty khởi điểm) ≈ ${x2(r.ratio)}× ${ref}`;
 
 /** Warning when the ratio is above 1 (`ref` as in bountyRatioText). */
 export const bountyRatioWarn = (ref: string): string =>

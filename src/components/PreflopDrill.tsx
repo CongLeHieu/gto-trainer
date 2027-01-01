@@ -380,6 +380,9 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
     if (mayTakeFocus(document.activeElement)) el.focus({ preventScroll: true });
     const { top, bottom } = el.getBoundingClientRect();
     if (top < 0 || (bottom > visibleBottom() && (s.modes.timebank || window.matchMedia('(max-width: 860px)').matches))) el.scrollIntoView({ block: 'nearest' });
+    // A table taller than the screen: the buttons matter more than its first line.
+    const low = (el.querySelector('.dr-actions')?.getBoundingClientRect().bottom ?? 0) - visibleBottom();
+    if (low > 0 && window.matchMedia('(max-width: 860px)').matches) window.scrollBy({ top: low + 8 });
   }, [s]);
   useEffect(() => { if (ans && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [ans]);
   // The verdict on screen (QA B-45b D-2): on a phone it starts below the fold.

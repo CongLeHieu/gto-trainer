@@ -120,7 +120,7 @@ export function MultiPushFold() {
               <input type="checkbox" checked={choice.pko} disabled={uniform} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}
             </label>
           )}
-          {ratio && <span className="muted small pf-bounty">{bountyRatioText(ratio, 'stack TB ở bàn')}, ≈ {fmtBb(ratio.bb / minStack)}× stack ngắn nhất ({fmtBb(minStack)}bb)</span>}
+          {ratio && <span className="muted small pf-bounty">{bountyRatioText(ratio, 'stack TB ở bàn')}{ratio.bb > 0 && <>, ≈ {fmtBb(ratio.bb / minStack)}× stack ngắn nhất ({fmtBb(minStack)}bb)</>}</span>}
           <button className="primary" disabled={busy || sg.errors.length > 0} onClick={solve}>{busy ? 'Đang giải…' : 'Giải'}</button>
           {busy && (
             <>

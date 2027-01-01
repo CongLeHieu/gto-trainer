@@ -24,8 +24,8 @@ import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
 import { priceText } from '../lib/pots';
 import { drawResteal, restealClasses, restealConfig, restealSide } from '../lib/resteal';
-import { bountyOpen, type BountyDoubt, drawUneven, heroHunted, nearestStack, oneAnswer, PER_TABLE, pickUneven, softBounty, TABLES, unevenClasses, unevenConfig, unevenUnits, withBounty } from '../lib/unevenStacks';
-import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport, villainOf, besideText, icmOffText, shovesForShort, SHOVES_FOR_SHORT_TEXT } from '../lib/preflopStudy';
+import { bountyOpen, type BountyDoubt, drawUneven, heroHunted, nearestStack, oneAnswer, PER_TABLE, pickUneven, softBounty, TABLES, unevenClasses, unevenConfig, unevenSide, unevenUnits, withBounty } from '../lib/unevenStacks';
+import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport, villainOf, besideText, icmOffText, isCallVsJam, shovesForShort, SHOVES_FOR_SHORT_TEXT } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
 import { bountyPayoff } from '../lib/pushfoldMulti';
 import { hasBounty, type TournamentSettings } from '../lib/tournament';
@@ -278,12 +278,13 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
   }
   const withIcm = !!icm, res = await request(t, { kind: 'preflop', game, opener, ...(icm ? { icm, lean: true } : {}) });
   /** What each seat's bounty is worth to the player who takes it, in the unit of the EVs (unevenStacks.ts withBounty). */
-  let paid: number[] | null = null, units: readonly number[] | null = null;
+  let paid: number[] | null = null, units: readonly number[] | null = null, bountyBb: number | null = null;
   if (uneven?.bounty) {
     const ig = preflopIcmGame(settings, stackBb, true, { icm: withIcm, bounty: true });
     if ('reason' in ig) throw new PfdConfigError(ig.reason);
     units = ig.game.bounty!.units;
-    paid = units.map((u) => bountyPayoff(ig.game, u) / (res.icm?.chipValue ?? 1));
+    bountyBb = bountyPayoff(ig.game, 1) / (res.icm?.chipValue ?? 1);
+    paid = units.map((u) => u * bountyBb!);
   }
   /** The hand's story at `node` of this sub-game. */
   const at = (node: PreflopNode, chips: PreflopReport, closeHands: readonly number[], level: DrillLevel | null, base: TournamentSettings): Solved => {
@@ -292,8 +293,11 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
     const hunted = !!paid && heroHunted(r, (p) => game.stacks![p] >= game.stacks![node.hero]), pr = pfdPrice(game, node, z);
     const notes = pfdNotes(n, node, r.actions, r.stackBb, game.sbLimp);
     if (r.beside !== undefined) notes.push(besideText(r, r.beside));
-    if (open) notes.push('Bạn có thể ăn bounty của người ít chip hơn, nhưng khi pot còn đánh tiếp thì bài này mới tính chip, chưa cộng bounty. Ngoài đời bạn chơi rộng hơn một chút: chơi mạnh hơn lời giải ở tay sát nút chỉ bị tính tối đa mức Hơi lệch.');
-    if (hunted) notes.push('Có người đủ chip để loại bạn, họ sẽ call all-in của bạn rộng hơn vì muốn lấy bounty. Lời giải chưa tính điều đó: bỏ qua một all-in mỏng chỉ bị tính tối đa mức Hơi lệch.');
+    if (open) notes.push(`Bạn có thể ăn bounty của người ít chip hơn, nhưng khi pot còn đánh tiếp thì bài này mới tính chip, chưa cộng bounty. Ngoài đời bạn chơi rộng hơn một chút${withIcm ? '' : ': chơi mạnh hơn lời giải ở tay sát nút chỉ bị tính tối đa mức Hơi lệch'}.`);
+    const facing = isCallVsJam(node.kind), capped = withIcm ? '.' : `: ${facing ? 'call hơi rộng hơn lời giải' : 'bỏ qua một all-in mỏng'} chỉ bị tính tối đa mức Hơi lệch.`;
+    if (hunted) notes.push(facing ? `Người shove đủ chip để loại bạn nên có thể shove rộng hơn vì muốn lấy bounty của bạn. Lời giải chưa tính điều đó${capped}`
+      : `Có người đủ chip để loại bạn, họ sẽ call all-in của bạn rộng hơn vì muốn lấy bounty. Lời giải chưa tính điều đó${capped}`);
+    if (r !== chips && node.kind === 'vsJam' && node.hero < n - 1) notes.push('Bounty ở đây tính như chỉ có bạn call. Người sau vẫn có thể vào theo, nên fold một tay chỉ call được nhờ bounty bị tính tối đa mức Hơi lệch.');
     if (shovesForShort(r)) notes.push(SHOVES_FOR_SHORT_TEXT);
     return {
       r, hard, base, settings, labels: res.labels, stackBb: uneven ? nearestStack(r.stackBb) : stackBb, live: preflopSizes(game, 0).allIn,
@@ -302,7 +306,7 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
       situation: withIcm ? icmSituationText(settings, stackBb, !!uneven) : null, icmOff, source: res.source, level,
       ...(uneven ? { uneven: {
         deal: unevenClasses(r, open, withIcm), stacks: game.stacks!, open, hunted, icm: withIcm, chip: r === chips ? null : chips,
-        need: r === chips || withIcm ? null : pr.toCall / (pr.pot + pr.toCall + paid![villainOf(node)]), bounties: units, bountyBb: paid && paid[0] / units![0],
+        need: r === chips || withIcm ? null : pr.toCall / (pr.pot + pr.toCall + paid![villainOf(node)]), bounties: units, bountyBb,
       } } : {}),
     };
   };
@@ -369,7 +373,7 @@ async function prepare(a: Active, t: number, rand: () => number = Math.random): 
 }
 
 /** The table the exercise "Stack lệch" is asking about: PER_TABLE questions from one solve. */
-let table: { settings: TournamentSettings; model: PfdModel; t: TournamentSettings; sub: Awaited<ReturnType<typeof subgame>>; units: PfdUnit[]; left: number } | null = null;
+let table: { settings: TournamentSettings; model: PfdModel; sub: Awaited<ReturnType<typeof subgame>>; units: PfdUnit[]; left: number } | null = null;
 
 /** A question at the table in use, else at a new one (stacks and bounties drawn, one opener's sub-game solved). */
 async function prepareUneven({ config, settings }: Active, t: number, rand: () => number): Promise<Solved> {
@@ -383,7 +387,7 @@ async function prepareUneven({ config, settings }: Active, t: number, rand: () =
       const all = unevenUnits(own, kinds, model === 'icm'), first = pickUneven(all, rand);
       if (!first) continue;
       const sub = await subgame(t, own, first.stackBb, first.node.opener, model, { bounty });
-      table = { settings, model, t: own, sub, units: all.filter((u) => u.node.opener === first.node.opener), left: PER_TABLE };
+      table = { settings, model, sub, units: all.filter((u) => u.node.opener === first.node.opener), left: PER_TABLE };
     }
     const { sub, units } = table, u = pickUneven(units, rand)!;
     units.splice(units.indexOf(u), 1);
@@ -406,8 +410,8 @@ function deal(s: Solved): Shown {
   const modes = s.level === null ? levelModes(null, modeStore.get()) : PFD_LEVELS[s.level].modes;
   const share = pfdLevelConfig(store.get().active!.config, s.level).hardShare;
   if (s.uneven) {
-    const hard = s.hard.filter((h) => s.uneven!.deal.includes(h)), close = hard.length > 0 && Math.random() < share;
-    return { ...s, modes, deal: dealClass(s.r, close ? hard : s.uneven.deal, close), ...(modes.rng ? { roll: drawRoll() } : {}) };
+    const side = unevenSide(s.r, s.uneven.deal, s.uneven.open, Math.random), hard = s.hard.filter((h) => side.includes(h)), close = hard.length > 0 && Math.random() < share;
+    return { ...s, modes, deal: dealClass(s.r, close ? hard : side, close), ...(modes.rng ? { roll: drawRoll() } : {}) };
   }
   return { ...s, modes, deal: dealPfd(s.r, s.level, share, modes.rng, s.hard), ...(modes.rng ? { roll: drawRoll() } : {}) };
 }

@@ -114,39 +114,56 @@ export function withBounty(r: PreflopReport, covers: (p: number) => boolean, bb:
   return { ...r, evVsFold, best, freq, summary, mixed: 0, bestDeep: undefined };
 }
 
-/** In a pot still to be played the bounties are not counted: `covers` says whether the hero could win one from this player. */
-export const bountyOpen = (r: PreflopReport, covers: (p: number) => boolean): boolean =>
-  !isCallVsJam(r.node.kind) && r.labels.some((_, p) => p !== r.node.hero && covers(p) && (p === villainOf(r.node) || p === r.node.caller || (p > r.node.hero && behindActs(r.node.kind))));
+/** Somebody still in the hand, or to act behind the hero, of whom `is` holds. */
+const someoneIn = ({ node, labels }: PreflopReport, is: (p: number) => boolean): boolean =>
+  labels.some((_, p) => p !== node.hero && is(p) && (p === villainOf(node) || p === node.caller || (p > node.hero && behindActs(node.kind))));
 
-/** In a PKO / KO somebody still in the hand has the hero covered: he plays for the hero's bounty, which the villains' ranges leave out. */
-export const heroHunted = (r: PreflopReport, covered: (p: number) => boolean): boolean =>
-  !isCallVsJam(r.node.kind) && r.actions.includes('allin') && r.labels.some((_, p) => p !== r.node.hero && covered(p) && (p === villainOf(r.node) || p === r.node.caller || (p > r.node.hero && behindActs(r.node.kind))));
+/** In a pot still to be played the bounties are not counted: `covers` says whether the hero could win one from this player. */
+export const bountyOpen = (r: PreflopReport, covers: (p: number) => boolean): boolean => !isCallVsJam(r.node.kind) && someoneIn(r, covers);
+
+/**
+ * In a PKO / KO somebody in the hand covers the hero and plays for his bounty, which the villains' ranges leave out: he calls an all-in wider,
+ * or has shoved wider himself.
+ */
+export const heroHunted = (r: PreflopReport, covered: (p: number) => boolean): boolean => (isCallVsJam(r.node.kind) ? covered(villainOf(r.node)) : r.actions.includes('allin') && someoneIn(r, covered));
 
 /**
  * How far the best other answer must trail a fold, in bb, for the fold to stand with the bounties counted. Measured against the solver with
  * bounties, which itself plays too loose after an open (qa/scripts/uneven-foldband.mts): beyond these it folds at least nine hands in ten.
  */
 const CLEAR_RFI_BB = 0.25, CLEAR_FOLD_BB = 0.6, CLEAR_ICM_BB = 0.1;
+/** A call of a shove that loses less than this in chips: right once the shover plays for the hero's bounty. */
+const THIN_CALL_BB = 0.6;
+const bountyReach = (r: PreflopReport, icm: boolean): number => (icm ? CLEAR_ICM_BB : r.node.kind === 'rfi' ? CLEAR_RFI_BB : CLEAR_FOLD_BB);
 /** Chips fold this hand by so much that a bounty to win does not change it. */
 function clearFold(r: PreflopReport, h: number, icm: boolean): boolean {
   const f = r.actions.indexOf('fold');
-  return r.best[h] === f && -Math.max(...r.evVsFold.filter((_, i) => i !== f).map((e) => e[h])) >= (icm ? CLEAR_ICM_BB : r.node.kind === 'rfi' ? CLEAR_RFI_BB : CLEAR_FOLD_BB);
+  return r.best[h] === f && -Math.max(...r.evVsFold.filter((_, i) => i !== f).map((e) => e[h])) >= bountyReach(r, icm);
 }
 
 /** The hands to deal at a node. Where the bounties are not counted (`open`) no hand that chips fold by little: with a bounty to win, playing it can be right. */
 export const unevenClasses = (r: PreflopReport, open: boolean, icm = false): number[] =>
   r.best.flatMap((b, h) => (dealable(r, h) && (!open || r.actions[b] !== 'fold' || clearFold(r, h, icm)) ? [h] : []));
 
+/** Share of clear folds dealt where a bounty is open: without it the close folds left out would make playing almost always right. */
+const FOLD_SHARE = 0.35;
+/** The hands one question is drawn from (`classes`: unevenClasses). */
+export function unevenSide(r: PreflopReport, classes: readonly number[], open: boolean, rand: () => number): readonly number[] {
+  const folds = open ? classes.filter((h) => r.actions[r.best[h]] === 'fold') : [];
+  return folds.length && folds.length < classes.length ? (rand() < FOLD_SHARE ? folds : classes.filter((h) => !folds.includes(h))) : classes;
+}
+
 /** What the bounties leave uncertain at a node. */
 export interface BountyDoubt { /** See bountyOpen. */ open: boolean; /** See heroHunted. */ hunted: boolean; icm: boolean; /** The answer without the bounty, where one was added. */ chip: PreflopReport | null }
 /**
- * An Inaccuracy at most: an answer bolder than the chips' best with a bounty to win that is not counted; passing on a thin all-in when somebody
- * who covers the hero would call for his bounty; folding a call that only the bounty makes, with players behind who may come in too.
+ * An Inaccuracy at most, where the answer trails by no more than a bounty can turn: one bolder than the chips' best with a bounty to win that is not
+ * counted; passing on a thin all-in when somebody who covers the hero would call for his bounty; a thin call of a shove from such a player. Also
+ * folding a call that only the bounty makes, with players behind who may come in too. In ICM a bounty turns only differences that are an Inaccuracy anyway.
  */
 export function softBounty(score: PfdScore, r: PreflopReport, h: number, d: BountyDoubt): PfdScore {
-  const chosen = r.actions[score.chosen], best = r.actions[score.best];
-  const bolder = d.open && RANK[chosen] > RANK[best] && !clearFold(r, h, d.icm);
-  const thin = d.hunted && best === 'allin' && score.lossBb < (d.icm ? CLEAR_ICM_BB : CLEAR_FOLD_BB);
+  const chosen = r.actions[score.chosen], best = r.actions[score.best], near = score.lossBb < (isCallVsJam(r.node.kind) ? THIN_CALL_BB : bountyReach(r, d.icm));
+  const bolder = d.open && near && RANK[chosen] > RANK[best];
+  const thin = d.hunted && near && (isCallVsJam(r.node.kind) ? chosen === 'call' && best === 'fold' : best === 'allin');
   const crowded = chosen === 'fold' && r.node.kind === 'vsJam' && r.node.hero < r.labels.length - 1 && bountyTurned(r, d.chip, h);
   if (!(bolder || thin || crowded) || score.lossBb <= CALL_LOW_CAP_BB) return score;
   return { ...score, lossBb: CALL_LOW_CAP_BB, losses: score.losses.map((x, i) => (i === score.chosen ? CALL_LOW_CAP_BB : x)), grade: 'inaccuracy', soft: true, bounty: true };

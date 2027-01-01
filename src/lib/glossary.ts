@@ -50,7 +50,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   e('pool', '% pool', EV, ['prize pool', 'quỹ thưởng', 'buy-in'],
     'Phần trăm của tổng quỹ thưởng (prize pool = số entry × buy-in, bỏ qua phí). Giải PKO / KO không tính phần bounty.'),
   e('pko', 'PKO, bounty', EV, ['progressive knockout', 'KO', 'knockout'],
-    'Progressive knockout: mỗi người mang một bounty. Loại một người, bạn nhận ngay một phần bounty của họ bằng tiền (thường một nửa), phần còn lại cộng vào bounty trên đầu bạn; app tính phần này bằng 50% giá trị vì chỉ nhận về sau.'),
+    'Progressive knockout: mỗi người mang một bounty. Loại một người, bạn nhận ngay một phần bounty của họ bằng tiền (thường một nửa), phần còn lại cộng vào bounty trên đầu bạn; app không cộng thêm phần này, vì nó đã nằm trong giá trị của số chip còn lại.'),
   e('cover', 'Cover', EV, [],
     'Bạn cover một người khi stack của bạn lớn hơn hoặc bằng stack của họ: thắng all-in là loại được họ, và nhận bounty trong giải KO / PKO.'),
 
