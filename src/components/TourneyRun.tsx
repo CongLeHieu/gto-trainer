@@ -350,7 +350,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
       </p>
       <p className="small pf-notice">
         Khi bàn còn ít nhất hai stack từ 12.5bb, bạn chơi đủ như bàn thật: limp, raise nhỏ, 3-bet, cỡ cược tự chọn, flop, turn, river. Khi cả bàn ngắn hơn,
-        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó). Ở hai trường hợp này, cú call cuối (river hoặc all-in) vẫn được chấm fold hay call theo giá pot, và đối thủ chơi theo quy tắc gần đúng. Pot hai người thì được chấm ở mọi street (gần tiền chấm theo ICM), trừ lượt đầu ở flop khi bạn đi trước người raise, và cỡ tự nhập ở flop.
+        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó). Ở hai trường hợp này, cú call cuối (river hoặc all-in) vẫn được chấm fold hay call theo giá pot, và đối thủ chơi theo quy tắc gần đúng. Pot hai người thì được chấm ở mọi street (gần tiền chấm theo ICM), trừ lượt đầu ở flop khi bạn đi trước người raise, và ở flop cỡ tự nhập, cả all-in khi lời giải không có.
       </p>
       <p className="small pf-settings">
         {fmtInt(settings.fieldSize)} người · {fmtInt(paid)} giải thưởng · {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · {EVENT_LABELS[settings.eventType]}{' '}
@@ -490,6 +490,8 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
   const price = need === null ? null : Math.round(100 * need);
   /** ICM asks for more than the chip price while a third player is left. */
   const icmMore = runMode(s.from) === 'icm' && plan.left > 2;
+  /** Seats after him that can still come in: their calls are in `odds`, which then differs from the price on the prompt. */
+  const later = !!s.over && plan.stacks.some((_, p) => p > hero && !broke[p]);
   const softened = !s.over && !!score && score.grade !== gradeOf(score.lossBb, score.freqChosen);
   const note = !turn || !node || s.free !== null || s.over ? null : node.action === 'open' ? (isCall(turn) ? null : pushFoldNote(plan.stacks, node))
     : playersBehind(plan.stacks, node) ? 'Lời giải coi như những người sau bạn fold hết.' : null;
@@ -552,7 +554,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
           <p className="small muted">
             {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range của những người đã vào pot, call ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${score.stakeBb.toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0.3bb coi như ngang nhau.`
               : `Solver ${word} ${hand} ở đây ${Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.`}
-            {odds ? ` Equity của ${hand} khoảng ${odds.have}%; call cần khoảng ${odds.need}%${icmMore ? ` (nếu chỉ tính chip: ${price}%, phần còn lại là ICM)` : ''}.`
+            {odds ? ` Equity của ${hand} khoảng ${odds.have}%; call cần khoảng ${odds.need}%${icmMore ? ` (nếu chỉ tính chip${later ? ' và không ai call thêm' : ''}: ${price}%, phần chênh là ICM${later ? ' và người sau bạn' : ''})` : later ? `, đã tính cả người sau bạn có thể call (chưa tính họ: ${price}%)` : ''}.`
               : price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
             {softened && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}
             {s.act === 'over' && ' Điểm chỉ so vào tiền với fold, chưa so call với all-in lại.'}

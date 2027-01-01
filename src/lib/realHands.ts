@@ -2,7 +2,7 @@
 // (supabase/schema.sql hand_decisions) or in this browser, and where they lose most. Only what is listed here is kept: no
 // opponent, no file. Pure; loading and saving in components/realHandsRun.ts.
 import { cardToString } from './cards';
-import { DrillGrade, GRADES, groupBy, isGood, RECORD_MAX_BB } from './drill';
+import { DrillGrade, GRADES, groupBy, isGood, RECORD_MAX_BB, roundBb } from './drill';
 import { depthBucket } from './drillReport';
 import { HAND_BY_LABEL, HAND_CLASSES } from './hands';
 import { type HhResult, type HhScore, type HhSituation, SITUATION_LABELS } from './hhAnalysis';
@@ -35,7 +35,6 @@ export interface RealDecision {
   created_at: string;
 }
 
-const round = (x: number) => Math.round(Math.min(RECORD_MAX_BB, Math.max(0, x)) * 1000) / 1000;
 const nearestBand = (bb: number) => PFD_BANDS.reduce((a, b) => (Math.min(...b.stacks.map((s) => Math.abs(s - bb))) < Math.min(...a.stacks.map((s) => Math.abs(s - bb))) ? b : a)).key;
 
 /** "2024/03/11 22:00:01 ET" → ISO (read as UTC), or null. */
@@ -58,8 +57,8 @@ export function realDecisions(results: readonly HhResult[], at = new Date()): Re
       hand_no: hand.handId, seq: i, played_at: playedAt(hand.date), src: plan.model, kind: plan.situation,
       band: plan.model === 'pushfold' ? depthBucket(spot.effStackBb) : short ? SHORT_BAND : nearestBand(spot.effStackBb),
       hand: HAND_CLASSES[plan.cls].label, action: plan.model === 'preflop' ? plan.action : plan.action === 'fold' ? 'fold' : plan.node.action === 'open' ? 'allin' : 'call',
-      best: r.bestAction, grade: r.grade, ev_loss_bb: round(r.lossBb), model: r.icm ? 'icm' : r.bounty ? 'bounty' : 'chip',
-      spot: { position: spot.position, players: spot.players, stack: round(spot.stackBb), cards: spot.heroCards.map(cardToString).join(' '), act: r.chosen, bestAct: r.best, tournament: hand.tournamentId },
+      best: r.bestAction, grade: r.grade, ev_loss_bb: roundBb(r.lossBb), model: r.icm ? 'icm' : r.bounty ? 'bounty' : 'chip',
+      spot: { position: spot.position, players: spot.players, stack: roundBb(spot.stackBb), cards: spot.heroCards.map(cardToString).join(' '), act: r.chosen, bestAct: r.best, tournament: hand.tournamentId },
       created_at: at.toISOString(),
     }];
   });

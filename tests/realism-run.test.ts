@@ -268,7 +268,9 @@ describe('out in the same hand as players at other tables (B-123)', () => {
     const plan = dealPlan(st), final = plan.stacks.slice(), to = (plan.heroPos + 1) % final.length;
     final[to] += final[plan.heroPos];
     final[plan.heroPos] = 0;
-    return { st, f: finishHand(st, plan, { final } as unknown as Parameters<typeof finishHand>[2], { table: { decisions: [], frees: [], text: '', involved: true } }).finish! };
+    const end = finishHand(st, plan, { final } as unknown as Parameters<typeof finishHand>[2], { table: { decisions: [], frees: [], text: '', involved: true } }), f = end.finish!;
+    expect(end.log[end.log.length - 1].text).toContain(`(hạng ${f.place})`); // realism 10, N-5: one place in the result and in the story
+    return { st, f };
   };
   it('on the bubble they tie and share the prizes; earlier somebody was out first', () => {
     let tied = 0, paid = 0;

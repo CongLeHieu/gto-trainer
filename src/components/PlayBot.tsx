@@ -66,7 +66,7 @@ export function PlayBot({ uid = '' }: { uid?: string }) {
       <div className="panel">
         <h2>Đấu bot</h2>
         {view ? (
-          <details className="pb-setup" key={`${view.seed} ${st.repeat}`}>
+          <details className="pb-setup" key={`setup ${view.seed} ${st.repeat}`}>
             <summary className="small">{playing ? <>{st.unnamed ? 'Đối thủ ẩn danh' : view.opponent.name} · {view.spot.label} · bạn ngồi {positionLabels(9)[view.hero.seat]}</> : <>{botName} · {spot.label} · {seatLabel(seat)}</>} (đổi)</summary>
             {setup}
             <p className="muted small">Lựa chọn mới dùng từ ván sau{playing && `: ${botName} · ${spot.label} · ${seatLabel(seat)}`}.</p>

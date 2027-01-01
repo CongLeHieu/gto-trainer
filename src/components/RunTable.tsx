@@ -122,7 +122,7 @@ function Decisions({ v, icm }: { v: TableView; icm: boolean }) {
               {d.how && <p className="small muted">{d.how}</p>}
               {d.street === 'preflop' && d.options.some((o, k) => o.kind === 'allin' && o.adds >= DEEP_JAM && (d.freq?.[k] ?? 0) >= 0.2) && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật. Đừng học theo tần suất all-in ở đây.</p>}
               {d.street !== 'preflop' && priced && !d.freq && !d.how && <p className="small muted">Lời giải không tới đây với tay này. Điểm vẫn dùng được: nó so các lựa chọn của bạn trước range và cách chơi của đối thủ từ đây trở đi.</p>}
-              {icm && d.street === 'preflop' && priced && ['raise', 'allin'].includes(d.options[d.chosen].kind) && (d.freq?.[d.chosen] || 0) < 0.05 && (d.lost ?? 0) >= 0.02 && (d.lost ?? 0) < 0.5 && <p className="small">Gần tiền, lời giải cho đối thủ fold rất nhiều để giữ chỗ, nên raise tay yếu mất ít hơn lúc chỉ tính chip. Người thật thường call rộng hơn lời giải: khi đó raise này tốn hơn số ở đây.</p>}
+              {icm && d.street === 'preflop' && priced && ['raise', 'allin'].includes(d.options[d.chosen].kind) && (d.freq?.[d.chosen] || 0) < 0.05 && (d.lost ?? 0) >= 0.02 && (d.lost ?? 0) < 0.5 && best >= 0 && d.options[best].kind === 'fold' && <p className="small">Gần tiền, lời giải cho đối thủ fold rất nhiều để giữ chỗ, nên raise tay yếu mất ít hơn lúc chỉ tính chip. Người thật thường call rộng hơn lời giải: khi đó raise này tốn hơn số ở đây.</p>}
               {(share || priced) && (
                 <p className="small muted pb-mix">
                   {d.options.map((o, k) => (

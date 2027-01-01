@@ -210,3 +210,12 @@ player is not faulted for the normal play:
 The exploit grade against a bot with a preflop flaw is as mild only where the flaw leaves the best action unchanged (`fairExploit`).
 
 The review says so beside the decision. The drill keeps its own rules (`modelDoubt`).
+
+## Set of 2027-01-01 (realism 10)
+- 710 flops, folder `82b348d9da7e7cb8` replaced by `c2403b06bd39fa7d` once three flops that had stopped at 150 iterations (0.31 to 0.35 % of the pot) were solved on: the cap is now 300 and every flop is under 0.3 %.
+- **Rebuilding in about 25 minutes:** the solves give the same bytes on any machine. Push a temporary workflow (`on: push` of a file with the names left to do, a matrix of 18 shards, each
+  `xargs -P 4 -n 1 vite-node scripts/build-flops.ts --worker` and `upload-artifact` of `bench/results/flops/*.json`), download the artifacts into `bench/results/flops/`, run `npm run build:flops`
+  (nothing left to solve: it only assembles the folder), then `scripts/flop-report.ts`. Delete the workflow before the PR.
+- Bot check (`play-bot-quality.mts`, 10 tables, four kinds of player): no decision of the bot lost more than 10 % of the pot.
+- **A costly hand played again:** a stored decision keeps the seed, seat, pot and the flops left out when its flop was drawn (`spot.again`), so "Quyết định tốn nhất" in Hôm nay deals the same hand. Not for the unnamed
+  opponent, the match, or hands from before another flop set (`set`).

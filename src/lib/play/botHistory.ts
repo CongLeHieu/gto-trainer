@@ -2,7 +2,7 @@
 // browser, and what the training plan reads from it. Pure; loading and saving in components/botHistoryRun.ts.
 import { cardToString } from '../cards';
 import { positionLabels } from '../chips';
-import { DrillGrade, GRADES, groupBy, isGood, RECORD_MAX_BB } from '../drill';
+import { DrillGrade, GRADES, groupBy, isGood, RECORD_MAX_BB, roundBb } from '../drill';
 import { FEW_N, LEAK_MIN_MISTAKES, LEAK_MIN_N, LeakDir } from '../leaks';
 import { HAND_BY_LABEL, HAND_CLASSES, classOf } from '../hands';
 import { isNum, isObject } from '../num';
@@ -59,7 +59,6 @@ export interface BotDecision {
   created_at: string;
 }
 
-const round = (x: number) => Math.round(Math.min(RECORD_MAX_BB, Math.max(0, x)) * 1000) / 1000;
 const raised = (d: PlayDecision) => ['raise', 'allin'].includes(d.options[d.chosen].kind);
 /** The pot the preflop actions led to. */
 export function potOf(log: readonly PlayDecision[]): BotPot {
@@ -78,9 +77,9 @@ export function handDecisions(v: PlayView, handId: string, hidden: boolean, at =
     const best = g.best ?? bestOf(g.loss);
     return [{
       hand_id: handId, street: d.street, facing: d.street === 'preflop' ? v.log.slice(0, i).some(raised) : d.options.some((o) => o.kind === 'fold'), bot: hidden ? 'hidden' : v.opponent.id, hand: HAND_CLASSES[classOf(...v.hero.cards)].label,
-      action: d.options[d.chosen].kind, best: d.options[best].kind, grade: g.grade, ev_loss_bb: round(g.loss[d.chosen]), pot_bb: round(d.pot),
+      action: d.options[d.chosen].kind, best: d.options[best].kind, grade: g.grade, ev_loss_bb: roundBb(g.loss[d.chosen]), pot_bb: roundBb(d.pot),
       spot: {
-        spot: v.spot.id, stack: round(v.spot.stackBb), seat: positionLabels(v.spot.players ?? 9)[v.hero.seat], ...(d.street === 'preflop' ? {} : { pot }),
+        spot: v.spot.id, stack: roundBb(v.spot.stackBb), seat: positionLabels(v.spot.players ?? 9)[v.hero.seat], ...(d.street === 'preflop' ? {} : { pot }),
         board: text(v.board.slice(0, CARDS[d.street])), cards: text(v.hero.cards), act: d.options[d.chosen].label, bestAct: d.options[best].label,
         ...(again && !hidden ? { again } : {}),
       },

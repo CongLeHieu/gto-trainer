@@ -666,14 +666,15 @@ export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extr
   plan.seat.forEach((i, p) => { st.seats[i]!.chips = Math.max(0, res.final[p]) * st.bb; });
   const heroBust = busted.find((b) => b.pos === plan.heroPos);
   const heroInvolved = t ? t.involved : heroIn(plan, res);
-  st.log.push({ no: plan.no, text: t ? [t.text, ...busted.map((b) => bustText(plan, b))].join(' → ') : handText(plan, res, busted), ...(heroInvolved ? { hero: true } : {}) });
   for (const b of busted) st.seats[plan.seat[b.pos]] = null;
   let left = playersLeft(st);
   const elsewhere = fieldBusts(st, left, plan.left, rand);
   if (heroBust) {
     st.finish = bustFinish(st, heroBust.place, plan.left, elsewhere, rand);
-    return st;
+    heroBust.place = st.finish.place; // the story names the same place as the result
   }
+  st.log.push({ no: plan.no, text: t ? [t.text, ...busted.map((b) => bustText(plan, b))].join(' → ') : handText(plan, res, busted), ...(heroInvolved ? { hero: true } : {}) });
+  if (heroBust) return st;
   if (elsewhere > 0) {
     st.fieldCount -= elsewhere;
     left -= elsewhere;

@@ -482,7 +482,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     const { pot, stack: behind } = base, who = (p: 0 | 1): Who => (seatOf(p) === hero ? 'hero' : 'bot'), at = (w: Who) => (w === 'hero' ? hero : villain);
     const PRICED = `Chỉ chấm fold và call, khi đúng sai rõ ràng theo range ước lượng${icm ? ' và ICM' : ''}.`;
     const sb: Betting = s, none = guessed[hero] || guessed[villain] ? GUESSED : undefined;
-    const askSolved = (a: Ask) => ask({ street: a.street, options: a.options, pot: a.pot, toCall: a.toCall, ...(a.size ? { size: a.size } : {}), ...(none && a.toCall > 0 && (a.street === 'river' || (a.pot + a.toCall - pot) / 2 >= behind - 0.051) ? { note: PRICED } : none ? { ungraded: none } : a.street === 'flop' && a.size ? { note: 'Ở flop, cỡ tự nhập không được chấm.' } : {}) });
+    const askSolved = (a: Ask) => ask({ street: a.street, options: a.options, pot: a.pot, toCall: a.toCall, ...(a.size ? { size: a.size } : {}), ...(none && a.toCall > 0 && (a.street === 'river' || (a.pot + a.toCall - pot) / 2 >= behind - 0.051) ? { note: PRICED } : none ? { ungraded: none } : a.street === 'flop' && a.size ? { note: `Ở flop, ${a.options.some((o) => o.kind === 'allin') ? '' : 'all-in và '}cỡ tự nhập không được chấm.` } : {}) });
     /** He raised last before the flop: the villain checks to him, or he is first. What he can do is known before the solve, so he is asked while it runs. */
     let chose: { options: PlayOption[]; c: Choice } | null = null;
     if (board.length === 3 && raiser === hero) {

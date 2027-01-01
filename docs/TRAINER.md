@@ -202,6 +202,7 @@ average, stage picked by the user), screen and grades are those of the run (`Han
 - His hand: about half of the answers are a call where the table has such hands (up to 6 hands are valued), else "always fold" would score well. The screen says so.
   Folds come first from hands that would call one all-in.
 - Bounties are not counted: where chips say fold and the hero covers somebody in the pot, the answer is not graded (the run does the same).
+- After the answer it says his equity against everyone in and what the call needs, ICM included (`overcallEv`: `equity` is his mean share of the chips he can win; `need` is where a straight line through share and value of the call meets the fold). Without ICM `need` is the chip price.
 - Graded answers go to the history of the push/fold drill (`drillSave.ts`, account or browser): a `call` decision with `spot.others`, who is in for the shove. The training
   plan has them as a leak group of their own ("Gặp shove và call", every stack together) and opens this exercise for it, at the stage that costs most. They make no review
   cards (the hand cannot be dealt again with one caller) and do not count for the free push/fold steps or the level. The running score stays on the device (`gto.overcallDrill`).

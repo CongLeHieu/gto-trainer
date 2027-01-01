@@ -1070,6 +1070,8 @@ export const DRILL_DB_KEEP = 5000;
  * (drill_decisions_ev_check): change both together.
  */
 export const RECORD_MAX_BB = 1000;
+/** A loss or a pot as the history keeps it: 0..RECORD_MAX_BB, to a thousandth of a big blind. */
+export const roundBb = (x: number): number => Math.round(Math.min(RECORD_MAX_BB, Math.max(0, x)) * 1000) / 1000;
 
 /** A stored record (local history, untrusted JSON) or null when malformed or out of range. */
 export function readRecord(x: unknown): DrillRecord | null {
