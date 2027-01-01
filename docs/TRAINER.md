@@ -155,7 +155,7 @@ Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/Tourn
   exercise of §7.2 stays one decision.
 - **Under about 6bb the one-caller solution is far too wide (B-135, `shortRanges.ts`).** The first caller ends its action, so at 3bb UTG shoves 90 % and is called with 90 %. With any
   number of callers (`qa/scripts/multicall-nash.mts`, sampled CFR, equal stacks, chipEV, 8 seats, 70M deals) UTG shoves about 32 % at 3bb, 29 % at 4bb, 28 % at 5bb; at 10bb the two
-  agree (19 against 17). Nothing is cut where the solution itself gives a second caller less than 10 % (bubble, satellite, blind against blind). Villains' ranges are cut to those widths by all-in strength; where a cut is over 5 points (`off`), the hero's own shove or call is not graded by the solution but played
+  agree (19 against 17). Nothing is cut where the solution itself gives a second caller less than 10 % (bubble, satellite, blind against blind); the cut is full from 35 %. Villains' ranges are cut to those widths by all-in strength; where a cut is over 5 points (`off`), the hero's own shove or call is not graded by the solution but played
   out 12,000 times against the cut ranges (`canPlayOut`, `overcall.ts`), with the wider limits of the point above. The push/fold drill and the charts still show the one-caller solution: B-136.
 - **Scoring.** As the push/fold drill (`scoreDecision` with the hand's ICM floor): grade, EV lost in bb and, for ICM
   hands, the $EV lost in buy-ins (share of the pool × pool). The side panel shows the drill stats, a decision table, the

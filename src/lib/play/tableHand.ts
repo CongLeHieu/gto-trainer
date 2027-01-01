@@ -702,6 +702,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   async function finish(): Promise<TableView> {
     const inHand = playersIn(s), shown = inHand.length > 1, board = plan.board;
     if (shown && s.inHand[hero] && v.board.length < 5) await runOut();
+    else v = { ...v, runout: undefined }; // the last bet was on the river: nothing was run out
     const { final, pots } = settle({
       stacks: plan.stacks, ante, anteType: plan.game.ante.type, bet: s.paid, inHand: s.inHand, score: (p) => evaluate([...plan.cards[p], ...board]),
     });

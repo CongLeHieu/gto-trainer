@@ -20,8 +20,10 @@ const BB_CALL: readonly (readonly [number, number])[] = [[2, 100], [3, 96], [4, 
 const BLIND_PER_SHOVE = 0.45, CALL_OF_SHOVE = 0.85;
 /** A seat much shorter than the shover risks less for the same dead money. */
 const SHORT_CALL = 1.1, SHORTER = 0.7;
-/** Below this chance that two or more call, one caller is the whole story (near the money, the small blind against the big blind): nothing is cut. */
-const SECOND_CALLER = 0.1;
+/** Below this chance that two or more call, one caller is the whole story (near the money, the small blind against the big blind): nothing is cut. From there the cut grows to its full size at `SECOND_FULL`. */
+const SECOND_CALLER = 0.1, SECOND_FULL = 0.35;
+/** A blind this short (bb) against a much bigger shover calls for the price: the solution is right. */
+const TINY_BLIND = 3;
 /** The solution is this much wider (points of %) than real play: no grade may rest on it. */
 const OFF = 5;
 
@@ -69,24 +71,26 @@ export function secondCaller(strat: RunStrategy, k: number, n: number): number {
 export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante'>, strat: RunStrategy): RunStrategy & { off: boolean[] } {
   const { live } = posts(game), n = live.length, off = live.map(() => false);
   const push: number[][] = [], call: number[][][] = [];
-  const cut = (k: number, row: number[] | undefined, cap: number): number[] => {
-    if (!row || cap >= 100) return row as number[];
-    const w = rangeWidth(row);
-    if (w <= cap) return row;
+  const cut = (k: number, row: number[] | undefined, full: number, part: number): number[] => {
+    if (!row || full >= 100) return row as number[];
+    const w = rangeWidth(row), cap = w + part * (full - w);
+    if (w <= full) return row;
     if (w > cap + OFF) off[k] = true;
     return narrowed(row, cap);
   };
   for (let k = 0; k < n; k++) {
     const rest = live.slice(k + 1), after = Math.min(7, rest.length);
-    if (!after || secondCaller(strat, k, n) < SECOND_CALLER) { push.push(strat.push[k]); call.push(strat.call[k]); continue; }
+    const part = after ? Math.min(1, (secondCaller(strat, k, n) - SECOND_CALLER) / (SECOND_FULL - SECOND_CALLER)) : 0;
+    if (part <= 0) { push.push(strat.push[k]); call.push(strat.call[k]); continue; }
     const eff = Math.min(live[k], Math.max(...rest));
-    push.push(cut(k, strat.push[k], between(SHOVE.map(([at, row]) => [at, row[after - 1]] as const), eff)));
+    push.push(cut(k, strat.push[k], between(SHOVE.map(([at, row]) => [at, row[after - 1]] as const), eff), part));
     const shove = rangeWidth(push[k]);
     call.push((strat.call[k] ?? []).map((row, j) => {
       if (j <= k || strat.forced[k]?.[j]) return row;
       const size = Math.min(live[k], live[j]), more = BLIND_PER_SHOVE * (shove - 30);
-      const blind = (rows: typeof SB_CALL) => Math.max(0.5 * shove, between(rows, size) + (size < 6 ? more : 0));
-      return cut(k, row, j === n - 1 ? blind(BB_CALL) : j === n - 2 ? blind(SB_CALL) : size <= 6 ? (live[j] < SHORTER * live[k] ? SHORT_CALL : CALL_OF_SHOVE) * shove : 100);
+      const shorter = live[j] < SHORTER * live[k];
+      const blind = (rows: typeof SB_CALL) => (shorter && size <= TINY_BLIND ? 100 : Math.max(0.5 * shove, between(rows, size) + (size < 6 ? (rows === BB_CALL ? Math.max(0, more) : more) : 0)));
+      return cut(k, row, j === n - 1 ? blind(BB_CALL) : j === n - 2 ? blind(SB_CALL) : size <= 6 ? (shorter ? SHORT_CALL : CALL_OF_SHOVE) * shove : 100, part);
     }));
   }
   return { push, call, forced: strat.forced, off };

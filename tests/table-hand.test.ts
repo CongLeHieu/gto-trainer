@@ -122,6 +122,7 @@ describe('a hand with small raises', () => {
       const views: TableView[] = [], v = await playTable(plan, rules, { ...deps(loose(seed), views), pause: async () => {} }, start!);
       expect(views[0].acts.map((a) => a.street).every((x) => x === 'preflop')).toBe(true);
       expect(views[0].pot + total(views[0].seats.map((x) => x.behind))).toBeCloseTo(want(), 6);
+      if (v.acts.some((a) => a.street === 'river')) expect(v.runout).toBeUndefined();
       expect(total(v.result!.final)).toBeCloseTo(want(), 6);
       expect(v.acts.some((a) => a.street === 'flop')).toBe(true);
       expect(v.acts.filter((a) => a.street !== 'preflop').every((a) => plan.stacks[a.seat] > 5)).toBe(true);

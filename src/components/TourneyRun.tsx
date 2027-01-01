@@ -475,7 +475,7 @@ const NO_LATER_BETS = 'Điểm này tính như không ai cược thêm sau flop.
 function PreAnswer({ cur: { score, free, over, act }, extra: { decision } }: { cur: Shown; extra: FinishExtra }) {
   return (
     <p className="small">Trước flop: {score && decision
-      ? <>bạn {decision.action} <GradeBadge grade={score.grade} />{score.action !== score.best && <> tốt nhất là <b>{decision.best}</b>, mất {score.lossBb.toFixed(2)}bb</>}
+      ? <>bạn {decision.action} <GradeBadge grade={score.grade} />{score.action !== score.best && <>; tốt nhất là <b>{decision.best}</b>, mất {score.lossBb.toFixed(2)}bb</>}
         {over && act !== 'fold' && <>. Ước lượng bằng cách chơi thử: {over.diff >= 0 ? 'lời' : 'lỗ'} khoảng {Math.abs(over.diff).toFixed(1)}bb so với fold{over.equity !== undefined && over.need !== undefined && <>, equity khoảng {Math.round(100 * over.equity)}%, cần khoảng {Math.round(100 * over.need)}%</>}</>}
         {act !== 'fold' && '. '}{act !== 'fold' && NO_LATER_BETS}</>
       : <>không chấm: {free}.</>}</p>

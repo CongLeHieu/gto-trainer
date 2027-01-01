@@ -65,3 +65,27 @@ Commit c1ce603, build on port 4173.
 - Whether the villains' ranges and bets are good poker: that is for `poker-critic`. Known items B-136, B-137 and ungraded multiway pots are left out.
 
 Scripts: `qa/scripts/r12-realism-side.mts`, `r12-realism-final.mts`, `r12-realism-ui.cjs`, `r12-realism-over.cjs`.
+
+## Second look
+
+Commit e082eb8, new build on port 4173. 43 more side-pot hands watched to the result on screen (1280px and iPhone 13 width; chipEV, bubble, four-handed ICM), and 8,000 random engine deals, 1,956 with a side pot and the hero in it.
+
+**Verdict: fit to ship.** One new minor sentence error (R-6).
+
+| Finding | State | What I saw |
+|---|---|---|
+| R-1 grade ignores later bets | closed | All 22 graded answers in the first 29 hands end with "Điểm này tính như không ai cược thêm sau flop.", on both widths. The same sentence in `HandView` (he calls with chips behind, no side pot follows) did not come up on screen; I only read it in the code. |
+| R-2 explanation lost | closed | Estimate in bb is shown, and for calls the equity he had and needed. Left over: the grade and "tốt nhất là" still run together ("Sai tốt nhất là fold"), and after "All-in lại" the line no longer says that call and all-in were not compared, as a hand without a side pot does. |
+| R-3 wrong sentence while watching | closed during the hand | "Bạn đã all-in, chờ người còn lại." appears when one player is left. It stays for one pause (about 1 s) after he has answered. See R-6 for the result screen. |
+| R-4 order of the story | closed | Engine: "UTG+1 All-in 5.5bb, UTG+2 Call 5.5bb, hero All-in 9.4bb, ... BB Call 8.2bb, UTG+2 Call 4bb". An all-in over a shove without a caller reads right on screen (3 hands). Over an earlier caller with a side pot: engine and unit test only, no such hand came up in 240 deals. |
+| R-5 equal stacks | open, in the backlog as B-138 | older than this work |
+
+- **Calls of the blinds:** SB "Call 2.5bb" and BB "Call 2bb" against 3bb, BB "Call 1bb" when he has 2bb left after the ante. Blinds, ante and the added chips gave the pot on screen in all 24 hands where the script could compare them.
+- **Again right:** chips, pots, order of action, one count for the preflop answer (29 of 29), reload at every stage, leaving the page. No console errors.
+- The referee script stopped in 4 deals with "Lựa chọn không hợp lệ". That is the script: it rounds its own bet above the stack (1.1bb with 1.075bb). The screen caps the amount.
+
+### R-6 minor (new): the result screen says he is still waiting
+- Steps: hero jams the river and gets his answer (`r12-realism-second.cjs desk jam`, deals 407 and 412; phone, deals 403 and 419). Seen in all 6 river jams.
+- Shown under the finished hand: "Bạn đã all-in, chờ người còn lại. Vì vậy bạn không có lượt nào ở các street còn lại." There is nobody to wait for and no street left. With two opponents it says "Những người còn chip vẫn cược tiếp cho side pot" in the same place.
+- Cause: `v.runout` keeps the last sentence of `watched()` when the hand ends on the river without `runOut()`.
+- Fix: clear `runout` in `finish()` when the hero had his turn on the river, or show the note in `RunTable` only for a run-out.

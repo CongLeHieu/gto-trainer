@@ -6,7 +6,7 @@ let rs = +sd * 99991; const R = () => { rs = (rs * 1103515245 + 12345) % 2147483
   const b = await chromium.launch(), ctx = await b.newContext(mode === 'phone' ? { ...devices['iPhone 13'], defaultBrowserType: undefined } : { viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const open = async () => { await page.goto(base); await page.getByRole('button', { name: 'Chơi', exact: true }).or(page.getByRole('link', { name: 'Chơi', exact: true })).first().click(); await page.getByText('Chơi cả giải', { exact: true }).first().click(); };
-  const T = async (s) => (await page.locator(s).count()) ? (await page.locator(s).first().innerText()).replace(/\s+/g, ' ').trim() : '';
+  const T = async (s) => (await page.locator(s).count()) ? (await page.locator(s).first().innerText({ timeout: 1500 }).catch(() => '')).replace(/\s+/g, ' ').trim() : '';
   const get = () => page.evaluate(() => JSON.parse(localStorage.getItem('gto.tourneyRun')));
   const cnt = (r) => ({ no: r.no, dec: r.decisions.length, free: r.free, auto: r.auto });
   const chips = (r) => r.seats.reduce((a, x) => a + (x ? x.chips : 0), 0) + r.fieldChips;
@@ -27,12 +27,13 @@ let rs = +sd * 99991; const R = () => { rs = (rs * 1103515245 + 12345) % 2147483
     for (let s = 0; s < 600; s++) {
       if (await page.getByRole('button', { name: /^Ván tiếp/ }).count() || await page.locator('.tr-finish').count()) break;
       const o = await page.locator('.rt-table .dr-actions button').allInnerTexts(), txt = (await T('.pb-pot')) + ' ' + (await T('.rt-log')) + ' | ' + (await T('.rt-table .dr-prompt'));
+      if (txt !== lastT && (!lastT || lastT === ' ') && /Preflop/.test(txt)) { const [, pot, pre] = txt.match(/Pot ([\d.]+)bb Preflop (.*?)(?= Flop |\|)/) ?? [], rest = txt.replace(/.* Flop /, ''); if (pot && !/Bet|All-in \d/.test(/ Flop /.test(txt) ? rest : '')) { const me = (await page.locator('.rt-table .dr-seat.dr-hero b').innerText()).split(' ')[0]; let sum = 2.5; for (const m of pre.matchAll(/(\S+) (Call|All-in) ([\d.]+)bb/g)) { const seat = m[1] === 'Bạn' ? me : m[1]; sum += +m[3] - (m[2] === 'All-in' ? { SB: 0.5, BB: 1 }[seat] ?? 0 : 0); } console.log('   POTSUM', Math.abs(sum - pot) < 0.26 ? 'OK' : `BAD ${sum} ${pot}`); } }
       if (txt !== lastT) { lastT = txt; console.log('  ', txt); }
       const reload = async () => { did = true; const l0 = txt; await open(); await page.locator('.rt-table, .tr-actions').first().waitFor({ timeout: 60000 }); await page.waitForTimeout(700); console.log('   RELOAD ->', (await T('.pb-pot')) + ' ' + (await T('.rt-log')) + ' | ' + (await T('.rt-table .dr-prompt')), l0 === ((await T('.pb-pot')) + ' ' + (await T('.rt-log')) + ' | ' + (await T('.rt-table .dr-prompt'))) ? 'SAME' : 'DIFF'); };
       if (!did && stage === 'runout' && /đã all-in/.test(txt)) { await reload(); continue; }
       if (o.length) {
         asks++; if (!did && ((stage === 'ask1' && asks === 1) || (stage === 'ask2' && asks === 2))) { await reload(); asks--; continue; }
-        if (!did && stage === 'leave') { did = true; await page.evaluate(() => history.back()); await page.waitForTimeout(600); await page.evaluate(() => history.forward()); await page.waitForTimeout(600); console.log('   LEAVE', await T('.pb-pot'), await T('.rt-table .dr-prompt')); continue; }
+        if (!did && stage === 'leave') { did = true; await page.evaluate(() => history.back()); await page.waitForTimeout(600); await page.evaluate(() => history.forward()); await page.waitForTimeout(600); asks--; console.log('   LEAVE', await T('.pb-pot'), await T('.rt-table .dr-prompt')); continue; }
         if (asks === 1) { await page.screenshot({ path: `/tmp/r12-${mode}-${setup}-${sd}-${sides}.png` }); console.log('   seats', (await page.locator('.rt-table .dr-seat').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ')).join(' ; '), '| note', await T('.pb-note'));
           const bb = await page.locator('.rt-table .dr-actions button').last().boundingBox(); const nav = mode === 'phone' ? await page.locator('nav').last().boundingBox() : null; if (bb && nav && bb.y + bb.height > nav.y) console.log('   HIDDEN under nav', bb, nav); }
         const i = Math.floor(R() * o.length * 1.0), pick = /^Fold/.test(o[i]) && R() < 0.5 ? 1 : i; console.log('   >', o.map((x) => x.replace(/\s+/g, ' ')).join(' | '), '=>', o[pick].replace(/\s+/g, ' ')); await page.locator('.rt-table .dr-actions button').nth(pick).click();

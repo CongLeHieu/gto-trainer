@@ -4,7 +4,7 @@ import { HAND_CLASSES } from '../src/lib/hands';
 import { overcallEv } from '../src/lib/overcall';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { rangeWidth, realStrategy, secondCaller } from '../src/lib/shortRanges';
-import { canPlayOut, HandPlan, HeroStop, resolveHand } from '../src/lib/tourneyRun';
+import { canPlayOut, HandPlan, HandResult, HeroStop, resolveHand, sideStart } from '../src/lib/tourneyRun';
 import { shippedTieMatrix } from './helpers';
 
 const m = shippedTieMatrix(), idx = (l: string) => HAND_CLASSES.findIndex((h) => h.label === l);
@@ -42,6 +42,11 @@ describe('push/fold ranges with few bb', () => {
     expect(secondCaller(icm, 1, 8)).toBeLessThan(0.1);
     expect(realStrategy(sat, icm).push[1]).toEqual(icm.push[1]);
   });
+  it('a blind with 3bb still calls a deep shove for the price, and the shover keeps his grades', () => {
+    const { raw, real } = solve([10, 10, 10, 10, 10, 10, 10, 4]);
+    expect(real.call[0][7]).toEqual(raw.call[0][7]);
+    expect(real.off[0]).toBe(false);
+  });
   it('the blinds call more against a wider shove', () => {
     const { real } = solve(Array(8).fill(4));
     expect(rangeWidth(real.call[5][6])).toBeGreaterThan(rangeWidth(real.call[0][6]) + 5);
@@ -58,5 +63,17 @@ describe('push/fold ranges with few bb', () => {
     };
     expect(ev('AA').diff).toBeGreaterThan(1);
     expect(ev('94o').diff).toBeLessThan(-0.3);
+  });
+  it('side pot: a seat behind a shove and a call has the hands it really goes in with, not all that would call the shove alone', () => {
+    const stacks = [8, 11, 11, 11, 11, 11], { real } = solve(stacks), labels = ['AA', 'KK', '72o', 'QQ', '94o', '83o'];
+    const cards = labels.map((l) => [...HAND_CLASSES[idx(l)].combos[0]] as [number, number]), used = new Set(cards.flat());
+    const plan = { no: 1, stacks, game: game(stacks), heroPos: 1, cards, cls: labels.map(idx), u: stacks.map(() => 0.5), board: Array.from({ length: 52 }, (_, i) => i).filter((c) => !used.has(c)).slice(0, 5), left: 500, labels: stacks.map((_, p) => `S${p}`) } as unknown as HandPlan;
+    const { reach } = sideStart(plan, real, resolveHand(plan, real, 'play') as HandResult)!;
+    expect(reach[3][idx('QQ')]).toBe(1);
+    HAND_CLASSES.forEach((_, h) => {
+      const goes = (resolveHand({ ...plan, cls: plan.cls.map((c, p) => (p === 3 ? h : c)), u: stacks.map(() => 0) }, real, 'play') as HandResult).inHand.includes(3);
+      expect(reach[3][h] > 0).toBe(goes);
+    });
+    expect(reach[3].filter((x) => x > 0).length).toBeLessThan(real.call[0][3].filter((x) => x > 0).length);
   });
 });

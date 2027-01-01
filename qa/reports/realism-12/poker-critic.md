@@ -72,3 +72,40 @@ No published multiway chart with any number of callers and a 1bb BB ante was at 
 ## Ideas
 - Show the villain's range used for the grade in the feedback (13x13), so the player sees why 72o folds at 3bb.
 - On the bubble, say "stack của bạn đe dọa cả bàn" when the solver shoves over 60 % because nobody can call.
+
+## Second look (commit e082eb8)
+
+**Verdict: fit to ship.** Both majors are closed. What is left are villain errors of up to about 0.5bb (0.6bb in P-3) on part of a range. S-1 and S-2 are worth fixing soon; each is a small change.
+
+New scripts: `pc12-limit.mts` (hands removed just above the 10 % limit), `pc12-jump.mts` (one stack moved in small steps). `tests/short-ranges.test.ts` passes (6). I did not run the rest of the checks or look at the screen.
+
+| Finding | State | Evidence |
+|---|---|---|
+| P-1 ICM, bubble, satellite | **closed** | Shoves cut with P(2+ callers) under 10 %: freezeout near bubble 32 -> 0, final table 9 -> 0, satellite 91 -> 0 (nothing cut, nothing `off`). Cuts just above the limit: S-1 |
+| P-2 SB against BB | **closed** | Heads-up 2-10bb, chipEV and ICM: nothing cut, never `off`. 8 seats at 5.5, 6, 6.3 and 7bb: never `off` |
+| P-3 blinds' calls ignore the shover | **mostly closed**, minor rest | 5bb three-handed, SB vs BTN: cut 43 -> 47, best reply 50. 4bb, SB vs UTG: 44 against 43. 4bb, SB vs BTN: 54 against 60. Hands still folded wrongly: A2o +0.60/+0.65bb, K6o about +0.5bb. New side effect: S-2 |
+| P-4 short stack against a deep shove | **closed for the BTN, open for the SB** | 4bb BTN vs 12bb UTG: 17, best reply 18. The SB got worse: S-2 |
+| P-5 bounty on an own shove | **closed** (by reading) | Only players behind him, or already in, whom he covers count |
+| P-6 text | **closed** | Names big stacks in front of short ones, and the model (equal stacks, chipEV) |
+
+Equal stacks of 3-5bb: the hero's grades for an UTG shove are still right at 5bb (AA +6.32, KTo +0.36, 72o -1.91). Worst clash between cut range and grade at the nodes re-run: 22 at -0.39bb (UTG 5bb), -0.48bb (UTG 14bb over 5bb stacks).
+
+### S-1 minor: the cut is all or nothing at the 10 % limit
+Final table 7/18/10/8/4/x/4/8, BTN shoves:
+
+| BTN stack | P(2+ callers) | Shove before -> after |
+|---|---|---|
+| 12bb | 9.0 % | 73 -> 73 |
+| 14bb | 9.5 % | 76 -> 76 |
+| 17bb | 10.1 % | 79 -> 64, `off` |
+| 21bb | 10.8 % | 83 -> 64, `off` |
+
+A bigger stack suddenly shoves less, the reverse of what ICM teaches. In the 210-seat sample 19 shoves are still cut by more than 5 points; 17 have P(2+ callers) between 10 and 33 %. Of the hands removed there, 12 to 88 % are profitable by `overcallEv` (about half on average), by at most 0.51bb. So the right width lies between the two. The hero's own grade is fine here: it comes from the play-out with ICM.
+**Fix:** blend instead of switching: cap = raw width - t x (raw width - table cap), with t going from 0 at 10 % to 1 at about 35 %.
+
+### S-2 minor: a tight deep shove now lowers the call caps of a very short blind too far
+`BLIND_PER_SHOVE x (shove - 30)` is negative against a tight shover. The short blind has the best price at the table, so his call hardly depends on it.
+- **BB 3bb against a 10bb UTG shove (12 %):** solver 100 %, best reply 100 %, now 92 % (was 100 % before this commit). He folds 72o (+0.36bb) and T2o (+0.48bb). It also sets `off` for UTG at a 10bb table with a BB of 2.5-4bb, so the hero's normal 10bb shove gets the wider play-out limits although his own range is not cut. That is a new false `off` in the normal range.
+- **SB 3bb against a 14bb UTG shove (17 %):** best reply 64 %, now 48 % (was 58 %). Every error is under 0.3bb. Against the 13bb shover in seat 4: 60 % against a best reply of 84 %, K5o +0.60bb.
+
+**Fix:** never let the term go below 0 for the BB. Leave the call of a blind uncut when his live stack is about 3bb or less and under 0.7 of the shover's.

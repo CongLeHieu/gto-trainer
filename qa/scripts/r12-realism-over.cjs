@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch(), page = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const open = async () => { await page.goto('http://localhost:4173'); await page.getByRole('button', { name: 'Chơi', exact: true }).first().click(); await page.getByText('Chơi cả giải', { exact: true }).first().click(); };
-  const T = async (s) => (await page.locator(s).count()) ? (await page.locator(s).first().innerText()).replace(/\s+/g, ' ').trim() : '';
+  const T = async (s) => (await page.locator(s).count()) ? (await page.locator(s).first().innerText({ timeout: 1500 }).catch(() => '')).replace(/\s+/g, ' ').trim() : '';
   const wait = () => page.waitForFunction(() => document.querySelector('.tr-finish') || document.querySelector('.rt-table') || document.querySelector('.tr-actions button:not([disabled])') || [...document.querySelectorAll('button')].some((x) => x.textContent.startsWith('Ván tiếp')), null, { timeout: 60000 });
   const end = () => page.waitForFunction(() => document.querySelector('.tr-finish') || [...document.querySelectorAll('button')].some((x) => x.textContent.startsWith('Ván tiếp')), null, { timeout: 60000 });
   await open(); await page.locator('.tr-run-config select').first().selectOption('mid'); await page.getByRole('button', { name: 'Bắt đầu giải' }).click(); await page.waitForTimeout(1500);

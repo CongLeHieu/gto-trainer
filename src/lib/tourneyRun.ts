@@ -551,8 +551,17 @@ export function sideStart(plan: HandPlan, strat: RunStrategy, res: HandResult): 
     const more = paid[seat] - Math.min(to, live[seat]);
     if (a === 'callFold') acts.push({ seat, text: 'Fold' }); else if (a === 'call' && seat < over && more > EPS) acts.push({ seat, text: call(more) });
   });
+  // the run itself says who goes in: behind a call or a blind all-in on its post that is not the solution's range against the shove alone
+  const heroAct: HeroAct = res.acts[plan.heroPos] === 'over' ? 'over' : res.acts[plan.heroPos] === 'fold' ? 'fold' : 'play';
+  const isIn = (p: number, h: number, u: number) => (resolveHand({ ...plan, cls: plan.cls.map((c, q) => (q === p ? h : c)), u: plan.u.map((x, q) => (q === p ? u : x)) }, strat, heroAct) as HandResult).inHand.includes(p);
+  const goesIn = (p: number, h: number): number => {
+    if (p === shover) return strat.push[p]?.[h] ?? 1;
+    if (res.acts[p] === 'blind' || strat.forced[shover]?.[p]) return 1;
+    if (p === plan.heroPos) return callFreq(strat, shover, p, h, 1);
+    return !isIn(p, h, 0) ? 0 : isIn(p, h, 1 - 1e-12) ? 1 : callFreq(strat, shover, p, h, 1);
+  };
   // the hand itself is always part of the range
-  const weight = (p: number, h: number) => Math.max(h === plan.cls[p] ? 0.02 : 0, p === shover ? strat.push[p]?.[h] ?? 1 : res.acts[p] === 'blind' || strat.forced[shover]?.[p] ? 1 : strat.call[shover]?.[p]?.[h] ?? 1);
+  const weight = (p: number, h: number) => Math.max(h === plan.cls[p] ? 0.02 : 0, goesIn(p, h));
   return {
     paid: [...paid], inHand: plan.stacks.map((_, p) => inHand.includes(p)), acts,
     reach: plan.stacks.map((_, p) => HAND_CLASSES.map((_c, h) => (inHand.includes(p) ? weight(p, h) : 0))),
