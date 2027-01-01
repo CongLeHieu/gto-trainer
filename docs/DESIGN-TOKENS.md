@@ -77,6 +77,10 @@ digits, + and − on one width and comes first in the font stack. Brand name: Ph
 - **Plate of petals** (`PetalRing.tsx`, top of "Hôm nay"): one petal per hand of the exercise. Blue = good, brown = a little off, brown with a
   crack = wrong, light wash = not graded. One sentence and one button beside it; the plan and the numbers come below.
 - **Settings of a running drill** fold into one line at every width (`Setup.tsx`), so the hand is on the first screen.
+- **Tra cứu:** the answer comes first. What is rarely changed folds into one line that says what it is set to (`More.tsx`, "Cách tính: …");
+  what the answer leaves out (ICM near the money, bounties) is said outside the fold with a way to count it. Solver reports come after the grid.
+- **Empty tools** offer something to look at at once: Soi hand scores three sample hands (`lib/sampleHands.ts`), never saved to the plan;
+  Bảng push/fold solves by itself on the first visit.
 - **Wide tables:** `.scroll-x` fades at the right edge until scrolled to its end (browsers without scroll timelines: no fade).
 - **Not done:** the shared parts `SegmentedControl`, `StatTable`, `SeatTile`, `Drawer`, `StatusLine` are not extracted.
 

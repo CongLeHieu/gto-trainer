@@ -4,7 +4,8 @@
 // 4-bet. chipEV, or (B-44b) ICM on demand compared with chipEV; postflop is approximated ("xấp xỉ").
 // The node logic and texts are in lib/preflopStudy.ts; this file is its own lazy chunk.
 import { okNote, JAM_DEALT_MAX, modelDoubt } from '../lib/drillPreflop';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { More } from './More';
 import './preflop.css';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { fmtBb, fmtSecs, pct, PF_COLORS } from './display';
@@ -161,11 +162,11 @@ export function PreflopStudy({ onOpenPushFold }: { onOpenPushFold: (link: PushFo
   return (
     <div>
       <div className="panel pfs-spot">
-        <h2>Lời giải preflop 15–60bb</h2>
+        <h2 className="sr-only">Lời giải preflop 15–60bb</h2>
         <SettingsLine settings={settings} n={n} />
         <Notices settings={settings} icm={pays.icm} icmOff={icmOff !== null} perSeat={perSeat} bounty={pays.bounty} bountyOff={bountyOff} />
-        <Controls game={game} perSeat={perSeat} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing} />
-        <ModelChoice model={model} off={icmOff} bounty={canBounty ? pays.bounty : null} bountyOff={bountyOff} perSeat={perSeat} fullChain={preflopIcmFullChain(n, node.opener)} />
+        <Controls game={game} perSeat={perSeat} node={node} choice={choice} onGrid={onGrid} limp={game.sbLimp === true} note={heroNote(n, choice.kind, requestedHero(n, choice, heroDefault), node.hero)} missing={missing}
+          modelName={preflopModelName(pays)} model={<ModelChoice model={model} off={icmOff} bounty={canBounty ? pays.bounty : null} bountyOff={bountyOff} perSeat={perSeat} fullChain={preflopIcmFullChain(n, node.opener)} />} />
         {!onGrid && !perSeat && <p className="muted small pf-notice pf-offgrid">{PF_OFF_GRID_NOTICE}</p>}
         {!perSeat && choice.stackBb <= PF_PUSHFOLD_MAX && (
           <p className="small pf-pushfold-note">
@@ -235,8 +236,8 @@ function Notices({ settings, icm, icmOff, perSeat, bounty: counted, bountyOff }:
   const late = settings.stage !== 'early' && settings.stage !== 'mid';
   const bounty = hasBounty(settings.eventType);
   const parts = [
-    late && !icm ? `${STAGE_LABELS[settings.stage]}: đang xem chipEV${icmOff ? '.' : ' — chọn Mô hình ICM bên dưới để tính ICM.'}` : '',
-    bounty && !counted ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty. ${bountyOff ? `${bountyOff}.` : perSeat ? 'Bật “Tính bounty” bên dưới.' : 'Chọn “Stack từng ghế” để tính: ai ăn được bounty của ai phụ thuộc stack.'}` : '',
+    late && !icm ? `${STAGE_LABELS[settings.stage]}: đang xem chipEV${icmOff ? '.' : ' — chọn ICM trong “Cách tính” để tính ICM.'}` : '',
+    bounty && !counted ? `${EVENT_LABELS[settings.eventType]}: chưa tính bounty. ${bountyOff ? `${bountyOff}.` : perSeat ? 'Bật “Tính bounty” trong “Cách tính”.' : 'Chọn “Stack từng ghế” để tính: ai ăn được bounty của ai phụ thuộc stack.'}` : '',
   ].filter(Boolean);
   return (
     <>
@@ -294,8 +295,8 @@ const pickGridStack = (value: string) => {
 /** Villain select label: the villain's role at the node (QA B-44a U-7). */
 const villainSelectLabel = (kind: PreflopNode['kind']) => (isAfterRaise(kind) ? `Người ${FACING_WHAT[kind as PreflopFacingKind]}` : 'Người open');
 
-function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing }: {
-  game: PreflopGame; perSeat: boolean; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; limp: boolean; note: string | null; missing: MissingNode | null;
+function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing, modelName, model }: {
+  game: PreflopGame; perSeat: boolean; node: PreflopNode; choice: PreflopChoice; onGrid: boolean; limp: boolean; note: string | null; missing: MissingNode | null; modelName: string; /** chipEV / ICM / bounty. */ model: ReactNode;
 }) {
   const { n } = game, labels = positionLabels(n);
   const settings = useTournamentSettings(), openSettings = useOpenSettings(), hasStacks = hasSeatStacks(settings);
@@ -314,16 +315,16 @@ function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing }: 
   const openerHero = isOpenerHero(node.kind);
   const villainLabel = villainSelectLabel(node.kind);
   const seats = (from: number, to: number) => labels.map((l, p) => [l, p] as const).slice(from, to);
+  const nodeRow = (list: (typeof PF_NODE_GROUPS)[number][1]) => (
+    <div className="row">
+      {list.map(([k, l]) => <label key={k}><input type="radio" name="pfs-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>)}
+    </div>
+  );
   const heroes = isLimpKind(node.kind) ? [[labels[node.hero], node.hero] as const]
     : isCallKind(node.kind) ? labels.map((l, p) => [l, p] as const).filter(([, p]) => (openerHero ? p < n - 2 : node.hero === node.caller ? p > 0 && p < n - 1 : p > 1))
       : openerHero ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
   return (
     <>
-      <div className="row" role="radiogroup" aria-label="Nguồn stack">
-        <label><input type="radio" name="pfs-source" checked={!perSeat} onChange={() => update({ perSeat: false })} /> Mọi người cùng stack</label>
-        <label><input type="radio" name="pfs-source" disabled={!hasStacks} checked={perSeat} onChange={() => update({ perSeat: true })} /> Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}</label>
-        <button className="link small" onClick={() => { wantStacks.current = JSON.stringify(settings.stacks ?? null); openSettings('stacks'); }}>{hasStacks ? 'Sửa stack' : 'Nhập stack từng ghế'}</button>
-      </div>
       {perSeat ? (
         <p className="small pf-seat-stacks">{game.stacks!.map((s, p) => <span key={p} className={p === node.hero ? 'pf-seat-hero' : ''}>{labels[p]} <b>{fmtBb(s)}bb</b></span>)}</p>
       ) : <div className="row">
@@ -341,37 +342,20 @@ function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing }: 
             <button key={s} className={choice.stackBb === s ? 'active' : ''} aria-pressed={choice.stackBb === s} onClick={() => update({ stackBb: s })}>{s}</button>
           ))}
         </span>
-        {onGrid && (
-          <span className="pf-other">
-            <label>Stack khác: <input type="number" min={PF_MIN_STACK} max={PF_MAX_STACK} step={1} value={other} aria-label="Stack khác (bb)"
-              onChange={(e) => setOther(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && custom !== null) update({ stackBb: custom }); }} /></label>
-            <button disabled={custom === null} title={hint ?? undefined} onClick={() => custom !== null && update({ stackBb: custom })}>{custom === null ? 'Giải stack này' : `Giải ${custom}bb`}</button>
-            {hint && <span className="muted small pf-other-hint" role="note">{hint}</span>}
-          </span>
-        )}
       </div>}
       <div className="pf-nodes" role="radiogroup" aria-label="Tình huống">
-        {/* The limp nodes only where the SB may limp (or one is still chosen after the settings changed). */}
-        {PF_NODE_GROUPS.filter(([, list]) => list.some(([k]) => k === node.kind) || (isLimpKind(list[0][0]) ? limp : isCallKind(list[0][0]) ? n > 2 : true)).map(([name, list]) => {
-          const row = (
-            <div className="row">
-              {list.map(([k, l]) => <label key={k}><input type="radio" name="pfs-node" checked={choice.kind === k} onChange={() => update({ kind: k })} /> {l}</label>)}
-            </div>
-          );
-          // The rarer lines are folded away, so on a phone the table stays near the choices.
-          const folded = isLimpKind(list[0][0]) || isCallKind(list[0][0]), chosen = list.some(([k]) => k === choice.kind);
-          return folded ? (
-            <details key={name} className="pf-node-group" open={chosen}>
-              <summary className="small">{name} ({list.length} tình huống)</summary>
-              {row}
-            </details>
-          ) : (
-            <div key={name} className="pf-node-group" role="group" aria-label={name}>
+        {nodeRow(PF_NODE_GROUPS[0][1])}
+        {/* The rarer lines are folded away, so on a phone the table stays near the choices. */}
+        <details className="pf-node-group" open={!PF_NODE_GROUPS[0][1].some(([k]) => k === choice.kind)}>
+          <summary className="small">Tình huống khác: bị raise lại{n > 2 && ', cold call, squeeze'}{limp && ', SB limp'}</summary>
+          {/* The limp nodes only where the SB may limp (or one is still chosen after the settings changed). */}
+          {PF_NODE_GROUPS.slice(1).filter(([, list]) => list.some(([k]) => k === node.kind) || (isLimpKind(list[0][0]) ? limp : isCallKind(list[0][0]) ? n > 2 : true)).map(([name, list]) => (
+            <div key={name} role="group" aria-label={name}>
               <span className="muted small">{name}</span>
-              {row}
+              {nodeRow(list)}
             </div>
-          );
-        })}
+          ))}
+        </details>
       </div>
       {/* Right under the node choice that caused it, with a way out (QA B-44a U-3). */}
       {missing && (
@@ -410,6 +394,22 @@ function Controls({ game, perSeat, node, choice, onGrid, limp, note, missing }: 
           </label>
         )}
       </div>
+      <More line={`theo ${modelName === 'chipEV' ? 'chip (chipEV)' : modelName}, ${perSeat ? 'stack từng ghế' : 'mọi người cùng stack'}`}>
+        <div className="row" role="radiogroup" aria-label="Nguồn stack">
+          <label><input type="radio" name="pfs-source" checked={!perSeat} onChange={() => update({ perSeat: false })} /> Mọi người cùng stack</label>
+          <label><input type="radio" name="pfs-source" disabled={!hasStacks} checked={perSeat} onChange={() => update({ perSeat: true })} /> Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}</label>
+          <button className="link small" onClick={() => { wantStacks.current = JSON.stringify(settings.stacks ?? null); openSettings('stacks'); }}>{hasStacks ? 'Sửa stack' : 'Nhập stack từng ghế'}</button>
+        </div>
+        {onGrid && !perSeat && (
+          <span className="pf-other">
+            <label>Stack khác: <input type="number" min={PF_MIN_STACK} max={PF_MAX_STACK} step={1} value={other} aria-label="Stack khác (bb)"
+              onChange={(e) => setOther(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && custom !== null) update({ stackBb: custom }); }} /></label>
+            <button disabled={custom === null} title={hint ?? undefined} onClick={() => custom !== null && update({ stackBb: custom })}>{custom === null ? 'Giải stack này' : `Giải ${custom}bb`}</button>
+            {hint && <span className="muted small pf-other-hint" role="note">{hint}</span>}
+          </span>
+        )}
+        {model}
+      </More>
     </>
   );
 }
@@ -466,7 +466,7 @@ const Results = memo(function Results({ r, res, stale, filter, cmp, situation, m
         {r.narrow && <p className="small pf-narrow" role="note">{narrowRangeText(r.labels[villainOf(r.node)], r.openerFreq)}</p>}
         <p className="small pf-summary">{summaryText(r)}</p>
         {cmp && <p className="small pf-compare">{icmComparisonText(cmp, r.node.kind, model)}</p>}
-        <div className="row" role="group" aria-label="Lọc tay bài">
+        <div className="row lk-filter" role="group" aria-label="Lọc tay bài">
           {HAND_FILTERS.map(([f, l]) => (
             <button key={f} className={filter === f ? 'active' : ''} aria-pressed={filter === f} onClick={() => store.set({ filter: f })}>{l}</button>
           ))}

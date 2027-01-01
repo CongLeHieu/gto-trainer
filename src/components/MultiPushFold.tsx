@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { openInStudy } from './studyLink';
 import { effectiveStack, PUSH_FOLD_REAL_BB, PUSH_FOLD_REAL_NOTE } from '../lib/study';
 import { PF_MAX_STACK, PF_MIN_STACK } from '../lib/preflopStudy';
@@ -14,7 +14,7 @@ import { computeLatest } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import { bountyRatio, bountyRatioText, bountyRatioWarn, PKO_SEATS_NOTE, PKO_SEATS_TITLE } from '../lib/pkoRatio';
 import { effectiveChoice, gameFromSettings, gameKey, hasSeatStacks, PfChoice, SettingsGame } from '../lib/pushfoldMulti';
-import { anteLabel, hasBounty, seatedNote } from '../lib/tournament';
+import { anteLabel, chipOnlyStage, hasBounty, seatedNote } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { MultiPushFoldSolution } from '../lib/worker';
 import { Term } from './Term';
@@ -67,6 +67,9 @@ export function MultiPushFold() {
       done(error !== undefined ? { err: workerErrorMessage(error) } : { solved: { ...req, res: result } });
     }, { onProgress: (d, total) => store.set({ progress: [d, total] }), signal: ctl.signal });
   };
+  // The first visit has the table ready (about half a second); later changes wait for "Giải".
+  const first = useRef(solve);
+  useEffect(() => { const s = store.get(); if (!s.solved && !s.controller) first.current(); }, []);
   const abort = () => {
     controller?.abort();
     done();
@@ -130,6 +133,7 @@ export function MultiPushFold() {
           )}
         </div>
         {icmInfo}
+        {choice.mode !== 'icm' && !seated && chipOnlyStage(settings) && <p className="warn small">{chipOnlyStage(settings)}: đang tính theo chip, chưa tính tiền thưởng. Chọn ICM ở “Mô hình EV” rồi bấm Giải.</p>}
         {seated && <p className="warn small">{seated}</p>}
         {bountyEvent && uniform && <p className="muted small">{PKO_SEATS_NOTE}</p>}
         {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack TB ở bàn')}</p>}
@@ -170,35 +174,6 @@ const Results = memo(function Results({ solved, stale, busy, opener, caller }: R
   return (
     <div className="panel pf-results">
       {stale && <p className="warn small">Thiết lập đã thay đổi — kết quả dưới đây là của lần giải trước. {busy ? 'Đang giải thiết lập mới…' : 'Bấm "Giải" để giải lại.'}</p>}
-      <p className="small pf-summary">
-        {res.mode === 'icm' ? 'ICM' : 'chipEV'}{sg.game.fgs ? ` + FGS ${sg.game.fgs} ván` : ''}{sg.game.bounty ? ' + bounty' : ''}, {n} người, 1 người call (đơn giản hoá)
-        {choice.stackSource === 'uniform' ? `, mỗi người ${fmtBb(choice.uniformBb)}bb` : ', stack theo thiết lập giải'}.
-        {' '}<Term id="exploitability">Exploitability</Term>: <b>{worst.toFixed(4)} {bb}/ván</b> (mục tiêu ≤ {res.target} {bb} ở mỗi vị trí mở, mỗi lần được fold tới; tệ nhất: {res.labels[worstAt]};{' '}
-        {res.converged ? 'đã đạt' : 'CHƯA đạt — dừng ở giới hạn vòng lặp'}). Tổng cộng mọi vị trí (theo xác suất được fold tới): {res.exploitability.toFixed(4)} {bb}/ván.
-        {' '}{fmtInt(res.iterations.reduce((a, b) => a + b, 0))} vòng CFR+, {Math.round(res.ms)} ms{res.cached ? ' (cache)' : ''}.
-      </p>
-      <div className="scroll-x">
-        <table className="icm-table pf-table">
-          <thead>
-            <tr>
-              <th>Vị trí</th><th>Ghế</th><th className="numc">Stack</th><th className="numc">Shove %</th>
-              <th className="numc"><Term id="p-fold-to">P(được fold tới)</Term></th><th className="numc">BB call % vs vị trí này</th>
-            </tr>
-          </thead>
-          <tbody>
-            {res.labels.map((label, p) => (
-              <tr key={p} className={p === k ? 'hero' : ''}>
-                <td>{p < n - 1 ? <button className="link" onClick={() => pickOpener(p)} aria-label={`Xem ${label}`}>{label}</button> : label}</td>
-                <td>{sg.seats[p]}</td>
-                <td className="numc">{fmtBb(stacks[p])}bb</td>
-                <td className="numc">{p < n - 1 ? `${rows[p].push}%` : '—'}</td>
-                <td className="numc">{(res.reach[p] * 100).toFixed(1)}%</td>
-                <td className="numc">{p < n - 1 ? `${rows[p].bbCall}%${forced(p, n - 1) ? ' (bắt buộc)' : ''}` : '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
       <div className="row" role="group" aria-label="Vị trí shove">
         {res.labels.slice(0, n - 1).map((label, p) => (
           <button key={p} className={p === k ? 'active' : ''} aria-pressed={p === k} onClick={() => pickOpener(p)}>{label}</button>
@@ -228,6 +203,36 @@ const Results = memo(function Results({ solved, stale, busy, opener, caller }: R
           </p>
         </div>
       </div>
+      <h3>Mọi vị trí</h3>
+      <div className="scroll-x">
+        <table className="icm-table pf-table">
+          <thead>
+            <tr>
+              <th>Vị trí</th><th>Ghế</th><th className="numc">Stack</th><th className="numc">Shove %</th>
+              <th className="numc"><Term id="p-fold-to">P(được fold tới)</Term></th><th className="numc">BB call % vs vị trí này</th>
+            </tr>
+          </thead>
+          <tbody>
+            {res.labels.map((label, p) => (
+              <tr key={p} className={p === k ? 'hero' : ''}>
+                <td>{p < n - 1 ? <button className="link" onClick={() => pickOpener(p)} aria-label={`Xem ${label}`}>{label}</button> : label}</td>
+                <td>{sg.seats[p]}</td>
+                <td className="numc">{fmtBb(stacks[p])}bb</td>
+                <td className="numc">{p < n - 1 ? `${rows[p].push}%` : '—'}</td>
+                <td className="numc">{(res.reach[p] * 100).toFixed(1)}%</td>
+                <td className="numc">{p < n - 1 ? `${rows[p].bbCall}%${forced(p, n - 1) ? ' (bắt buộc)' : ''}` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="small pf-summary">
+        {res.mode === 'icm' ? 'ICM' : 'chipEV'}{sg.game.fgs ? ` + FGS ${sg.game.fgs} ván` : ''}{sg.game.bounty ? ' + bounty' : ''}, {n} người, 1 người call (đơn giản hoá)
+        {choice.stackSource === 'uniform' ? `, mỗi người ${fmtBb(choice.uniformBb)}bb` : ', stack theo thiết lập giải'}.
+        {' '}<Term id="exploitability">Exploitability</Term>: <b>{worst.toFixed(4)} {bb}/ván</b> (mục tiêu ≤ {res.target} {bb} ở mỗi vị trí mở, mỗi lần được fold tới; tệ nhất: {res.labels[worstAt]};{' '}
+        {res.converged ? 'đã đạt' : 'CHƯA đạt — dừng ở giới hạn vòng lặp'}). Tổng cộng mọi vị trí (theo xác suất được fold tới): {res.exploitability.toFixed(4)} {bb}/ván.
+        {' '}{fmtInt(res.iterations.reduce((a, b) => a + b, 0))} vòng CFR+, {Math.round(res.ms)} ms{res.cached ? ' (cache)' : ''}.
+      </p>
     </div>
   );
 });

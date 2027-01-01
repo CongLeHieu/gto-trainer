@@ -1,0 +1,5 @@
+/* Tra cứu (More.tsx): settings folded into a line, the hand filter in one row on a phone. */
+.lk-more { margin: var(--sp-2) 0 0; }
+.lk-more > summary { padding: 10px 0; cursor: pointer; font-size: var(--fs-sm); color: var(--muted); }
+.lk-more > summary b { color: var(--text); font-weight: 600; }
+@media (max-width: 560px) { .lk-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .lk-filter button { flex: none; padding: 0 10px; font-size: var(--fs-sm); } }

@@ -78,8 +78,8 @@ header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-fam
   header { padding: 8px 0; margin-bottom: 20px; }
   html { scroll-padding-bottom: calc(var(--bar) + 12px); }
   .app { padding-bottom: calc(var(--bar) + 24px); }
-  .main-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; gap: 0; background: var(--panel); border-top: 1px solid var(--border); padding: 0 4px env(safe-area-inset-bottom); }
-  .main-nav button { flex: 1 1 0; min-width: 0; min-height: 56px; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 0; font-size: var(--fs-xs); }
+  .main-nav { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; gap: 0; background: var(--panel); border-top: 1px solid var(--border); padding: 0 4px env(safe-area-inset-bottom); }
+  .main-nav button { flex: 1 1 0; min-width: 0; min-height: 56px; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 0; font-size: min(var(--fs-xs), 3.4vw); }
   .main-nav svg { display: block; }
   .main-nav button.active::after { top: 0; bottom: auto; left: 20%; right: 20%; }
   .section-nav { margin-top: -8px; overflow-x: auto; scrollbar-width: none; }
@@ -178,7 +178,7 @@ select { max-width: 100%; background: var(--panel); color: var(--text); border: 
 .numc { text-align: right !important; font-variant-numeric: tabular-nums; }
 .panel + .panel { margin-top: 16px; }
 .two-col > .panel + .panel { margin-top: 0; }
-.panel > :is(h2, h3, p):first-child { margin-top: 0; }
+.panel > :is(h2, h3, p):first-child, .panel > .sr-only:first-child + * { margin-top: 0; }
 .panel > :last-child { margin-bottom: 0; }
 :where(fieldset) { border: 1px solid var(--border); border-radius: var(--r-control); }
 .scroll-x { overflow-x: auto; }

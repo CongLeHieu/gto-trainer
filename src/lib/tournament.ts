@@ -401,6 +401,9 @@ export const allSeatedMsg = (s: SeatInfo): string =>
   `ICM không áp dụng: mọi người còn lại (${s.playersLeft}) đều có ghế (${equalSeats(s)}) — mọi hành động có cùng $EV.`;
 
 /** allSeatedMsg(s) when allSeated(s), else '' (the note / disabled-ICM title of the UI and the drill errors). */
+/** The stage whose prize money a chip answer leaves out, or null (early and middle stages: chips are close enough). */
+export const chipOnlyStage = (s: Pick<TournamentSettings, 'stage'>): string | null => (s.stage === 'early' || s.stage === 'mid' ? null : STAGE_LABELS[s.stage]);
+
 export const seatedNote = (s: SeatInfo): string => (allSeated(s) ? allSeatedMsg(s) : '');
 
 /**
