@@ -154,9 +154,9 @@ async function openSetup(page) {
     }
     rec('welcome: every answer is graded, a reload keeps the place, five hands and a result', grades.length === 5 && grades.every(Boolean) && /^1\/5/.test(await page.locator('.wl h2').textContent()), grades[0]);
     await page.getByRole('button', { name: 'Vào trang Hôm nay' }).click();
-    await page.locator('.tp-start').waitFor();
-    rec('home: after the first hands "Hôm nay" comes with the ways in', (await page.locator('.main-nav [aria-current="page"]').textContent()) === 'Hôm nay' && (await page.locator('.tp-start li').count()) === 4);
-    await page.locator('.tp-start').getByRole('button', { name: /Tra lời giải/ }).click();
+    await page.locator('.tp-ways').waitFor();
+    rec('home: after the first hands "Hôm nay" comes with the ways in', (await page.locator('.main-nav [aria-current="page"]').textContent()) === 'Hôm nay' && (await page.locator('.tp-ways b').count()) === 3 && (await page.locator('.tp-now .primary').count()) === 1);
+    await page.locator('.tp-ways').getByRole('button', { name: /Tra lời giải/ }).click();
     const at = () => page.locator('.section-nav [aria-current="page"]').textContent();
     await tab(page, 'ICM');
     await page.goBack();
@@ -365,7 +365,7 @@ async function openSetup(page) {
     await page.locator('.tp-steps > li').first().waitFor({ timeout: 20000 });
     rec('plan: the plan of the day has steps', (await page.locator('.tp-steps > li').count()) >= 1, (await page.locator('.tp-steps > li').allTextContents()).join(' | '));
     rec('plan: the leak panel is shown', (await page.locator('h2').allTextContents()).includes('Điểm yếu lớn nhất'));
-    await page.locator('.tp-steps button').first().click();
+    await page.locator('.tp-now .primary').click();
     await page.locator('.tp-bar').waitFor({ timeout: 20000 });
     rec('plan: a step opens its drill with the progress bar', /\d+\/\d+/.test(await page.locator('.tp-bar').textContent()));
     await page.locator('.tp-bar').getByRole('button', { name: 'Về kế hoạch' }).click();
@@ -1230,7 +1230,7 @@ async function openSetup(page) {
     await tab(page, t);
     await page.waitForTimeout(300);
     const txt = await page.evaluate(() => document.body.innerText);
-    for (const re of [/(?<!min-)cash/i, /(?<!\b(?:UTG(?:\+\d)?|MP|LJ|HJ|CO|BTN|SB|BB)\s+)100bb/, /6-max 100/, /không có ante/]) { const m = re.exec(txt); if (m) cashHits.push(`${t}: ${re} «${txt.slice(Math.max(0, m.index - 60), m.index + 20).replace(/\s+/g, ' ')}»`); }
+    for (const re of [/(?<!min-)cash/i, /(?<!\b(?:UTG(?:\+\d)?|MP|LJ|HJ|CO|BTN|SB|BB)\s+(?:D\s+)?)100bb/, /6-max 100/, /không có ante/]) { const m = re.exec(txt); if (m) cashHits.push(`${t}: ${re} «${txt.slice(Math.max(0, m.index - 60), m.index + 20).replace(/\s+/g, ' ')}»`); }
   }
   rec('no cash copy on any tab', cashHits.length === 0, cashHits.join(' | '));
 

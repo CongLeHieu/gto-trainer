@@ -1,7 +1,7 @@
 // Daily plan (T-8, docs/TRAINER.md §10): 10–15 minutes made of the hands due for review and the biggest leaks
 // (lib/leaks.ts). It is built from the decisions before today, so practising does not change it, and kept for the day.
 // Progress is read from today's decisions. Pure module (no UI imports).
-import { DrillConfig, drillConfigErrors, DrillStage, drillStageOf, DEFAULT_HARD_SHARE } from './drill';
+import { DrillConfig, drillConfigErrors, DrillStage, drillStageOf, DEFAULT_HARD_SHARE, DrillGrade } from './drill';
 import { PfdConfig, PfdModel } from './drillPreflop';
 import { counted, dayOf, dueCards, GROUP_KEYS, groupLabel, leakProfile, OVERCALL, parseGroup, PFD_BANDS, ReviewCard, reviewCards, SRC_LABELS, TrainRow, TrainSrc } from './leaks';
 import { isInt, isObject } from './num';
@@ -34,10 +34,10 @@ export const planMinutes = (hands: number): number => Math.max(1, Math.round((ha
 export const stepSrc = (s: PlanStep): TrainSrc => (s.type === 'focus' ? parseGroup(s.group).src : s.src);
 
 export function stepTitle(s: PlanStep): string {
-  if (s.type === 'review') return `Ôn ${s.cards.length} tay từng sai — ${SRC_LABELS[s.src]}`;
-  if (s.type === 'free') return `Chơi ${s.hands} tay — ${SRC_LABELS[s.src]}`;
+  if (s.type === 'review') return `Ôn ${s.cards.length} tay từng sai ở ${SRC_LABELS[s.src]}`;
+  if (s.type === 'free') return `Chơi ${s.hands} tay ${SRC_LABELS[s.src]}`;
   const { src, kind, band } = parseGroup(s.group);
-  return `Luyện điểm yếu — ${groupLabel(src, kind, band)}`;
+  return `Luyện điểm yếu: ${groupLabel(src, kind, band)}`;
 }
 
 /** Up to REVIEW_MAX cards: the costliest, with REVIEW_OLD places for the ones waiting longest, so that none waits forever. */
@@ -89,16 +89,22 @@ export function readPlan(raw: string | null, day: number): DailyPlan | null {
   return ok ? (x as unknown as DailyPlan) : null;
 }
 
-/** Hands done of a step since `day`, the plan's (a step begun before midnight goes on after it). `skipped`: cards with nothing left to decide on the current settings. */
-export function stepDone(s: PlanStep, rows: readonly TrainRow[], day: number, skipped: ReadonlySet<string> = new Set()): number {
-  const today = rows.filter((r) => dayOf(r.at) >= day);
+/**
+ * The hands done of a step since `day`, the plan's (a step begun before midnight goes on after it), in the order played: their
+ * grades. A card replayed twice counts by its last answer. `skipped`: cards with nothing left to decide on the current
+ * settings (null, after the others).
+ */
+export function stepMarks(s: PlanStep, rows: readonly TrainRow[], day: number, skipped: ReadonlySet<string> = new Set()): (DrillGrade | null)[] {
+  const today = rows.filter((r) => dayOf(r.at) >= day).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   if (s.type === 'review') {
-    const seen = new Set(today.filter((r) => r.replay).map((r) => r.card));
-    return s.cards.filter((c) => seen.has(c) || skipped.has(c)).length;
+    const last = new Map<string, DrillGrade>();
+    for (const r of today) if (r.replay && s.cards.includes(r.card)) { last.delete(r.card); last.set(r.card, r.rec.grade); }
+    return [...last.values(), ...s.cards.filter((c) => !last.has(c) && skipped.has(c)).map(() => null)];
   }
   const mine = today.filter((r) => !r.replay && r.src === stepSrc(s) && (s.type === 'focus' ? r.drill === planTag(s.group) : !isPlanTag(r.drill) && r.kind !== OVERCALL));
-  return Math.min(s.hands, mine.length);
+  return mine.slice(0, s.hands).map((r) => r.rec.grade);
 }
+export const stepDone = (...a: Parameters<typeof stepMarks>): number => stepMarks(...a).length;
 
 // ---------------------------------------------------------------------------------------------
 // The drill of a leak group
