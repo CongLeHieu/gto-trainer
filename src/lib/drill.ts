@@ -513,17 +513,15 @@ export function pushFoldNote(stacks: readonly number[], node: StudyNode, over = 
   return null;
 }
 
-/** Pot and price for the hero of a push/fold node (posted blinds and antes, the shove in front of him); `total`: every chip on the table. */
-export function pushFoldPrice(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): Price & { total: number; antes: number } {
-  const { ante, live } = posts(g);
-  const bets = pushFoldBets(g, node), antes = ante.reduce((a, x) => a + x, 0);
-  return { ...priceOf(bets, antes, node.hero, live[node.hero]), total: bets.reduce((a, x) => a + x, antes), antes };
-}
+/** What is on the table at a push/fold node: the price, the chips in front of every seat, the antes, and whether a call takes the hero's last chip. */
+export interface PushFoldPrice extends Price { total: number; bets: number[]; antes: number; callAllIn: boolean }
 
-/** Chips in front of every seat at a push/fold node: the blinds, and the shove the hero faces. */
-export function pushFoldBets(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): number[] {
-  const { blind, live } = posts(g);
-  return blind.map((b, p) => (node.action === 'call' && p === node.opener ? live[p] : b));
+export function pushFoldPrice(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): PushFoldPrice {
+  const { blind, ante, live } = posts(g);
+  const bets = blind.map((b, p) => (node.action === 'call' && p === node.opener ? live[p] : b));
+  const antes = ante.reduce((a, x) => a + x, 0);
+  const price = priceOf(bets, antes, node.hero, live[node.hero]);
+  return { ...price, total: bets.reduce((a, x) => a + x, antes), bets, antes, callAllIn: bets[node.hero] + price.toCall >= live[node.hero] - 1e-9 };
 }
 
 /** A node worth drilling as push/fold at these stacks (pushFoldSkip gives no reason). Replaces openShoveOk's call sites. */

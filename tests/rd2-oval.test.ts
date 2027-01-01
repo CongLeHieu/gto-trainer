@@ -1,7 +1,7 @@
 // The oval table of the practice screens (RD-2): seats, rim and the chips in front of every seat.
 import { describe, expect, it } from 'vitest';
 import { ovalPetals, seatAngle } from '../src/components/oval';
-import { pushFoldBets, pushFoldPrice } from '../src/lib/drill';
+import { pushFoldPrice } from '../src/lib/drill';
 import { priceText } from '../src/lib/pots';
 
 describe('oval table', () => {
@@ -27,22 +27,26 @@ describe('oval table', () => {
   });
 });
 
-describe('pushFoldBets', () => {
+describe('chips on the table (pushFoldPrice)', () => {
   const g = { stacks: [10, 15, 20, 30], ante: { type: 'bb' as const, amount: 1 } };
   it('first in: only the blinds are in front', () => {
-    expect(pushFoldBets(g, { action: 'open', hero: 1, opener: 1 })).toEqual([0, 0, 0.5, 1]);
+    expect(pushFoldPrice(g, { action: 'open', hero: 1, opener: 1 }).bets).toEqual([0, 0, 0.5, 1]);
   });
   it('facing a shove: the whole stack of the shover, and the pot counts it', () => {
     const node = { action: 'call' as const, hero: 3, opener: 0 };
-    expect(pushFoldBets(g, node)).toEqual([10, 0, 0.5, 1]);
+    expect(pushFoldPrice(g, node).bets).toEqual([10, 0, 0.5, 1]);
     expect(pushFoldPrice(g, node).pot).toBe(12.5);
+  });
+  it('a call that takes the last chip, the blind already in counted', () => {
+    const at = (bb: number) => pushFoldPrice({ stacks: [10, 15, 20, bb], ante: { type: 'bb', amount: 1 } }, { action: 'call', hero: 3, opener: 0 }).callAllIn;
+    expect([6, 10, 11, 12, 30].map(at)).toEqual([true, true, true, false, false]);
   });
   it('a shove above the hero\'s stack: the table shows every chip, the price only what he can win (QA RD-2 R-1)', () => {
     const big = { stacks: [19, 15, 20, 8], ante: { type: 'bb' as const, amount: 1 } };
     const p = pushFoldPrice(big, { action: 'call', hero: 3, opener: 0 });
     expect(p.total).toBe(21.5);
     expect(p.pot).toBeLessThan(p.total);
-    expect(priceText(p, false, true, false, p.total)).toMatch(/^Pot 21\.5bb \(bạn thắng được tối đa [\d.]+bb\), call thêm/);
-    expect(priceText(p)).toMatch(/^Pot [\d.]+bb, call thêm/);
+    expect(priceText(p)).toMatch(/^Pot 21\.5bb \(bạn thắng được tối đa [\d.]+bb\), call thêm/);
+    expect(priceText({ pot: 7.5, toCall: 4 })).toMatch(/^Pot 7\.5bb, call thêm 4bb/);
   });
 });

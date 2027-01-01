@@ -26,18 +26,12 @@ function lossText(s: DrillScore, sat?: number): string {
   return `≈ ${seatPct(s.lossShare, sat)} một ghế (≈ ${bb} theo giá trị chip trung bình của bạn)`;
 }
 
-/** What the verdict and the reasons both say about an answer. */
-function answerWords(p: Prepared, a: Answer) {
-  const { r } = p;
-  const { score } = a;
-  const word = playWord(r.node.action);
-  const nameOf = (x: DrillScore['action']) => (x === 'play' && a.over ? 'all-in lại' : x === 'fold' && sbFirstIn(r.stacks, r.node) ? 'không shove' : actName(x, word));
-  return { r, score, word, nameOf, icm: r.mode === 'icm', timeout: a.record.spot.timeout, rng: a.record.spot.rng };
-}
-
 /** The grade and the one line under it; SpotView shows it where the buttons were. */
 export function Verdict({ p, a }: { p: Prepared; a: Answer }) {
-  const { r, score, nameOf, icm, timeout, rng } = answerWords(p, a);
+  const { r } = p;
+  const { score } = a;
+  const { rng, timeout } = a.record.spot;
+  const nameOf = (x: DrillScore['action']) => (x === 'play' && a.over ? 'all-in lại' : x === 'fold' && sbFirstIn(r.stacks, r.node) ? 'không shove' : actName(x, playWord(r.node.action)));
   const chosen = nameOf(score.action);
   const hand = HAND_CLASSES[p.deal.cls].label;
   return (
@@ -48,15 +42,17 @@ export function Verdict({ p, a }: { p: Prepared; a: Answer }) {
         {hand}: {timeout ? <>hết giờ, tự fold</> : <>bạn chọn <b>{chosen}</b></>};{' '}
         {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
         {rng?.mixed && rng.followed ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{nameOf(score.best)}</b></>}
-        {score.lossBb > 0 && <> — mất <b>{lossText(score, r.sat)}</b>{icm && r.sat === undefined && ' tương đương (ICM)'}</>}
+        {score.lossBb > 0 && <> — mất <b>{lossText(score, r.sat)}</b>{r.mode === 'icm' && r.sat === undefined && ' tương đương (ICM)'}</>}
       </p>
     </div>
   );
 }
 
 export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
-  const { r, score, word, icm, timeout, rng } = answerWords(p, a);
-  const { deal, spot } = p;
+  const { r, deal, spot } = p;
+  const { score } = a;
+  const { rng, timeout } = a.record.spot;
+  const word = playWord(r.node.action), icm = r.mode === 'icm';
   const softened = !timeout && score.grade !== gradeOf(score.lossBb, score.freqChosen);
   const freq = r.freq[deal.cls];
   const diff = heroDiffBb(r, deal.cls);

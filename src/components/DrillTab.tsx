@@ -660,7 +660,7 @@ function ReportPanel({ view, session, buyIns, settings, fallback, blocked }: {
  */
 function focusStart() {
   const b = document.querySelector<HTMLButtonElement>('.dr-start');
-  // On a phone the settings of a running drill are folded away (Setup.tsx): the hand is what to play.
+  // The settings of a running drill are folded away (Setup.tsx): the hand is what to play.
   const folded = document.querySelector('.dr-setup.folded') && b && !b.offsetParent;
   const target = folded ? document.querySelector<HTMLElement>('.dr-actions button:enabled') : b && !b.disabled ? b
     : document.querySelector<HTMLElement>('.dr-config-error') ?? document.querySelector<HTMLElement>('select[aria-label="Giai đoạn"]') ?? b;

@@ -10,3 +10,9 @@
   R-6 ("Pot, có ante"), D-3 (buttons scrolled into view on small screens), D-4 (buttons and verdict take the same room), D-5 (live region
   always mounted), D-6, D-7, D-8 ("bounty (KO)" in the stage line), D-9, D-10, D-12 (title hidden while a hand is played).
 - Left: R-5 is B-140 in the backlog; D-11 (text-only zoom at 150 %) until the table gets to the other screens (step 5).
+- `/code-review` (low, --fix): two findings, fixed: "(all-in)" on the call now counts the blind and ante already posted; one old test expectation.
+- `/simplify` (four review agents): fixed: one price object for the table and the buttons, seat state as facts instead of a CSS class,
+  `buttonPos` shared by three tables, double CSS rules. Left for step 5, when the other tables move to the oval: slots for a board and shown
+  cards, number formats, a shared component for buttons / verdict, one dealer chip.
+- `/security-review`: read by the orchestrator, without the skill's sub-agent. No input handling, network call, HTML injection or storage in
+  the diff. No finding.

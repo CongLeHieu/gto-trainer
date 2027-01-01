@@ -16,6 +16,9 @@ const SB = 0.5;
 const BB = 1;
 const EPS = 1e-9;
 
+/** Position (action order) of the dealer button at a table of `n`: the SB heads-up. */
+export const buttonPos = (n: number): number => (n === 2 ? 0 : n - 3);
+
 /** Position names in action order for an N-handed table. */
 export function positionLabels(n: number): string[] {
   if (n === 2) return ['SB', 'BB'];

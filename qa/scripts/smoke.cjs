@@ -494,6 +494,7 @@ async function openSetup(page) {
     await page.keyboard.press('f');
     await page.waitForSelector('.dr-feedback', { timeout: 20000 });
     rec('custom drill: answered in a session of its own', /Quyết định: 1\b/.test(await page.locator('.dr-session').textContent()));
+    await openSetup(page);
     await drillBtn.click(); // playing closed the panel
     await cd.getByRole('button', { name: 'Chia sẻ bài Smoke BB vs SB' }).click();
     const url = await cd.getByLabel('Link chia sẻ').inputValue();

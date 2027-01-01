@@ -37,7 +37,7 @@ import { compute, ComputeOptions, ComputeRequest, computeSecond, pageCores } fro
 import { priceText } from '../lib/pots';
 import {
   canGoOver, DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
-  isGood, modeLabel, playWord, pushFoldNote, pushFoldBets, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
+  isGood, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
   followSettings,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
@@ -616,7 +616,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     return pos < node.hero ? 'fold' : 'chờ';
   };
   const custom = !!store.get().active?.drill;
-  const price = pushFoldPrice(spot.game, node), bets = pushFoldBets(spot.game, node);
+  const price = pushFoldPrice(spot.game, node);
   const sb = sbFirstIn(stacks, node), note = pushFoldNote(stacks, node, over);
   return (
     <div className="dr-spot ov-spot" ref={spotRef} tabIndex={-1} role="group" aria-label="Tình huống">
@@ -630,7 +630,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       <SeatOval
         hero={node.hero} pot={price.total} antes={price.antes}
         seats={labels.map((label, pos) => ({
-          label, stack: stacks[pos], act: status(pos), cls: pos === node.hero ? 'hero' : status(pos), bet: bets[pos], bounty: bounties?.[pos],
+label, stack: stacks[pos], act: status(pos), inHand: status(pos) !== 'fold', allIn: status(pos) === 'shove', bet: price.bets[pos], bounty: bounties?.[pos],
           note: table && !custom && <span className="dr-seatno">ghế {table.seats[pos]}</span>,
         }))}
       ><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></SeatOval>
@@ -639,7 +639,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
           ? <>{node.hero === 0 ? 'Bạn hành động đầu tiên' : 'Mọi người fold tới bạn'} ở <b>{hero}</b> ({fmtBb(stacks[node.hero])}bb, hiệu dụng {fmtBb(eff)}bb). {sb ? 'Shove hay không?' : 'Shove hay fold?'}</>
           : <><b>{labels[node.opener]}</b> shove {fmtBb(stacks[node.opener])}bb{node.hero > node.opener + 1 ? ', những người giữa fold' : ''}. Bạn ở <b>{hero}</b> với {fmtBb(stacks[node.hero])}bb (hiệu dụng {fmtBb(eff)}bb): {over ? 'call, all-in lại hay fold?' : 'call hay fold?'}</>}
       </p>
-      <p className="small dr-price">{node.action === 'call' && <>{priceText(price, r.mode === 'icm', true, false, price.total)} </>}<span className="muted">Stack ghi trước khi trả blind và ante.</span></p>
+      <p className="small dr-price">{node.action === 'call' && <>{priceText(price, r.mode === 'icm')} </>}<span className="muted">Stack ghi trước khi trả blind và ante.</span></p>
       {p.roll !== undefined && <p className="dr-rng">RNG: <b>{p.roll}</b> <span className="muted small">({RNG_RULE(word)})</span></p>}
       {p.modes.timebank && !answer && <TimerBar clock={clock} />}
       {/* Answered: the verdict takes the place of the buttons, then the next hand, then the numbers. */}
@@ -652,7 +652,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
           <div className="row dr-actions">
             {(over ? ['fold', 'play', 'over'] as const : ['fold', 'play'] as const).map((x) => {
               const [name, key] = ACTION_LABEL[x === 'play' ? word : x];
-              const label = x === 'fold' && sb ? 'Không shove' : x === 'play' && word === 'call' ? `Call ${fmtBb(price.toCall)}bb${price.toCall >= eff - 0.01 && stacks[node.hero] <= stacks[node.opener] ? ' (all-in)' : ''}` : x === 'over' ? `${name} ${fmtBb(stacks[node.hero])}bb` : name;
+              const label = x === 'fold' && sb ? 'Không shove' : x === 'play' && word === 'call' ? `Call ${fmtBb(price.toCall)}bb${price.callAllIn ? ' (all-in)' : ''}` : x === 'over' ? `${name} ${fmtBb(stacks[node.hero])}bb` : name;
               return <button key={x} onClick={() => act(x)} className={x === 'fold' ? 'dr-act-fold' : 'dr-play'}>{label} <span className="kbd">({key})</span></button>;
             })}
           </div>
