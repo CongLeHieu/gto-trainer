@@ -29,6 +29,9 @@ async function openSetup(page) {
   if (await b.count()) await b.click();
 }
 
+/** Opens "Cách tính" of a solution view. */
+const more = async (p) => { await p.locator('.lk-more').waitFor(); const c = p.locator('.lk-more:not([open]) > summary'); if (await c.count()) await c.click(); };
+
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
@@ -877,7 +880,7 @@ async function openSetup(page) {
     await d.waitFor({ state: 'detached' });
   }
   await page.getByLabel('Số người ở bàn').selectOption('8');
-  await page.getByLabel('Open shove (được fold tới)').check();
+  await page.getByLabel('Open shove').check();
   await page.getByRole('button', { name: 'Nhiều người (theo thiết lập giải)' }).click();
 
   // ---------------- Study (B-5) ----------------
@@ -935,6 +938,7 @@ async function openSetup(page) {
   rec('study: facing shove node (BB call vs SB)', /^BB call vs SB shove/.test(await stTitle()), await stTitle());
   await stCell('A2o').hover();
   rec('study: call node detail shows equity vs the shover range', /Equity vs range SB/.test(await page.locator('.st-detail').textContent()));
+  await more(page);
   await page.getByRole('button', { name: 'So sánh chipEV ↔ ICM' }).click();
   await page.waitForSelector('.st-diff', { timeout: 120000 });
   await stIdle();
@@ -1048,6 +1052,7 @@ async function openSetup(page) {
     await pfIdle();
     rec('preflop: 15bb facing all-in → "Mở lời giải push/fold 15bb" offered', (await page.getByRole('button', { name: 'Mở lời giải push/fold 15bb' }).count()) === 1);
     // B-48: without stacks in the settings the choice is closed, with a way to enter them; with them, a live solve (page of its own).
+    await more(page);
     rec('preflop: "Stack từng ghế" closed until the stacks are entered', await page.getByRole('radio', { name: /^Stack từng ghế .* chưa nhập$/ }).isDisabled()
       && (await page.locator('.pfs-spot').getByRole('button', { name: 'Nhập stack từng ghế' }).count()) === 1);
     {
@@ -1066,6 +1071,7 @@ async function openSetup(page) {
       await p.reload();
       await p.locator('.main-nav button', { hasText: 'Tra cứu' }).click();
       await p.getByRole('button', { name: 'Preflop 15–60bb', exact: true }).click();
+      await more(p);
       await p.getByRole('radio', { name: /^Stack từng ghế/ }).check();
       await p.waitForFunction(() => /BTN 60bb — chipEV \+ bounty/.test(document.querySelector('h3.pf-title')?.textContent || ''), null, { timeout: 60000 }).catch(() => {});
       const title = await p.locator('h3.pf-title').textContent(), cmp = await p.locator('.pf-compare').textContent().catch(() => '');
@@ -1081,6 +1087,7 @@ async function openSetup(page) {
       && /27 bb \(giải trực tiếp\)/.test(await page.locator('label[for=pfs-stack]').textContent()), `${await pfTitle()} | ${await pfSource()}`);
     // B-44: nodes after a raise (grid, 60bb): the opener vs a 3-bet (4-bet to size), the 3-bettor vs a 4-bet.
     await page.getByRole('group', { name: 'Stack nhanh' }).getByRole('button', { name: '60', exact: true }).click();
+    await page.locator('.pf-node-group:not([open]) > summary', { hasText: 'Tình huống khác' }).click();
     await page.getByRole('radio', { name: 'Gặp 3-bet', exact: true }).check();
     await page.getByLabel('Vị trí hero').selectOption({ label: 'UTG' });
     await page.getByLabel('Người 3-bet', { exact: true }).selectOption({ label: 'BTN' });
@@ -1213,6 +1220,11 @@ async function openSetup(page) {
       .replace('Seat 5: Hero (21600 in chips)', 'Seat 5: Hero (12000 in chips)')
       .replace('Hero: raises 1200 to 2400', 'Hero: raises 10800 to 12000 and is all-in').replace('[7s 7c]', '[3s 2c]');
     await tab(page, 'Hands');
+    await page.getByRole('button', { name: 'Xem thử 3 hand mẫu' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.hh-table tbody .dr-grade').length === 3, null, { timeout: 60000 }).catch(() => {});
+    const sample = await page.locator('.hh-table tbody tr').allInnerTexts();
+    rec('hands: the sample hands are scored at once, not offered for the plan', sample.length === 3 && (await page.locator('.hh-table .dr-grade').count()) === 3 && (await page.locator('.hh-plan').count()) === 0, sample.join(' | ').replace(/\s+/g, ' '));
+    await page.getByRole('button', { name: 'Đổi file / nội dung' }).click();
     await page.getByLabel('Nội dung lịch sử hand').fill(hh);
     const parsedLine = await page.getByText(/Đọc được 1 hand/).innerText().catch(() => '');
     await page.getByRole('button', { name: /Phân tích 1 quyết định/ }).click();

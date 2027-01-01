@@ -119,6 +119,14 @@ function parseForm(f: Form, payouts: number[], withBounty: boolean, fieldSize: n
   return { stacks, bounties, others: fieldGroups(field), othersCount: m, errors, ok };
 }
 
+/** The point of the matrix in a sentence: what the hero's most expensive all-in needs. */
+function HeroNeed({ bf, hero }: { bf: readonly number[] | undefined; hero: number }) {
+  const worst = bf?.reduce((b, x, j) => (j !== hero && Number.isFinite(x) && (b < 0 || x > bf[b]) ? j : b), -1) ?? -1;
+  if (!bf || worst < 0) return null;
+  const same = bf.every((x, j) => j === hero || Math.abs(x - bf[worst]) < 0.005);
+  return <p>{same ? `Bạn (ghế ${hero + 1}) all-in với bất kỳ ai ở bàn` : `Đắt nhất với bạn (ghế ${hero + 1}) là all-in với ghế ${worst + 1}`}: cần khoảng <b>{Math.round((100 * bf[worst]) / (1 + bf[worst]))}% equity</b>; nếu chỉ tính chip là 50%.</p>;
+}
+
 /** Heatmap colour: neutral at BF 1, brown as the bubble factor grows (≥ 2.5 = full), blue below 1. */
 function bfColor(bf: number): string {
   if (!Number.isFinite(bf)) return Number.isNaN(bf) ? 'transparent' : diverging(false, '.9');
@@ -413,10 +421,11 @@ export function IcmTab() {
       {shown && (
         <div className="panel bf-panel">
           <h3><Term id="bubble-factor">Bubble factor</Term> giữa các ghế</h3>
+          <HeroNeed bf={shown.bf[form.hero]} hero={form.hero} />
           <p className="muted small">
             Ô hàng A, cột B: A all-in với B (stack hiệu dụng = stack nhỏ hơn) — $EV A mất khi thua chia cho $EV A được khi thắng.
             1.00 = như chipEV; càng lớn càng phải chặt. Equity cần để call = BF / (1 + BF) cho all-in 2 người KHÔNG có dead
-            money (blind, ante trong pot làm giảm mức này); di chuột để xem. “&gt; 100”: rất lớn; “∞”: thắng gần như không thêm
+            money (blind, ante trong pot làm giảm mức này). “&gt; 100”: rất lớn; “∞”: thắng gần như không thêm
             $EV (đã gần như chắc vé / chắc thưởng).
           </p>
           <table className="bf-matrix">

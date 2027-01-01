@@ -1,7 +1,7 @@
 // Hand-history analysis tab (ROADMAP phase 7): load PokerStars / GGPoker tournament histories, then score every hero
 // preflop decision the models cover by EV loss (lib/hhAnalysis.ts). Lazy chunk; state outlives the tab (moduleStore).
 import './hands.css';
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { compute } from '../lib/compute';
 import { GRADES, GRADE_LABELS } from '../lib/drill';
 import { heroPreflopSpots, parseHandHistories, type HeroPreflopSpot, type ParsedHand, type ParseResult } from '../lib/handHistory';
@@ -17,6 +17,7 @@ import { moduleStore } from './moduleStore';
 import { Num } from './Num';
 import { go } from './places';
 import { addReal } from './realHandsRun';
+import { SAMPLE_HANDS, SAMPLE_NAME } from '../lib/sampleHands';
 import { openInStudy } from './studyLink';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
 import { HAND_CLASSES } from '../lib/hands';
@@ -122,10 +123,13 @@ const bb = (x: number) => (Math.round(x * 100) / 100).toFixed(2);
 
 function Summary({ results, total, running }: { results: HhResult[]; total: number; running: boolean }) {
   const s = summarize(results.map((r) => r.result));
+  const head = useRef<HTMLParagraphElement>(null);
+  // The button that started it is gone: the focus goes to the result.
+  useEffect(() => { if (!running && document.activeElement === document.body) head.current?.focus({ preventScroll: true }); }, [running]);
   const grades = GRADES.filter((g) => s.byGrade[g] > 0);
   return (
     <div className="hh-summary">
-      <p className="hh-headline">EV mất <b>{bb(s.totalLossBb)}bb</b>{s.scored > 0 && <span className="muted"> · trung bình {bb(s.totalLossBb / s.scored)}bb mỗi quyết định</span>}</p>
+      <p className="hh-headline" tabIndex={-1} ref={head}>EV mất <b>{bb(s.totalLossBb)}bb</b>{s.scored > 0 && <span className="muted"> · trung bình {bb(s.totalLossBb / s.scored)}bb mỗi quyết định</span>}</p>
       <p className="small">
         Đã chấm {s.scored} quyết định · {s.decisions - s.scored} chưa chấm được
         {results.length < total && <> · <span className="warn">{running ? 'đang giải' : 'đã dừng ở'} {results.length} / {total}</span></>}
@@ -217,6 +221,13 @@ const Row = memo(function Row({ r }: { r: HhResult }) {
   );
 });
 
+/** The app's own hands, scored at once: what a visitor without a file gets to see. */
+function trySample() {
+  load(SAMPLE_HANDS, SAMPLE_NAME);
+  store.set({ model: 'chip', onlyErrors: false, hideUncovered: false, sort: 'hand' });
+  void analyze(store.get().parsed!.hands, true, undefined);
+}
+
 /** Puts the scored decisions into the training plan: only when asked, since an account keeps them off this device. */
 function ToPlan({ results, uid }: { results: HhResult[]; uid: string }) {
   const [state, setState] = useState<{ of: HhResult[]; n?: number; err?: string } | null>(null), cur = state?.of === results ? state : null;
@@ -263,8 +274,8 @@ export function HandsTab({ uid = '' }: { uid?: string }) {
         {editing || !parsed ? (
           <>
             <p className="muted small">
-              Tải file lịch sử hand giải đấu của PokerStars hoặc GGPoker (tiếng Anh, No-Limit Hold&apos;em). Mỗi quyết định preflop của bạn
-              được so với lời giải gần nhất và chấm theo EV mất. File chỉ được đọc trên máy bạn, không gửi đi đâu; chỉ khi bạn bấm Đưa vào Kế hoạch luyện thì điểm từng quyết định mới được lưu.
+              Tải hand giải đấu bạn đã chơi: app chấm từng quyết định preflop và chỉ ra chỗ mất nhiều EV nhất. Nhận file tiếng Anh của PokerStars và
+              GGPoker, No-Limit Hold&apos;em. File chỉ được đọc trên máy bạn, không gửi đi đâu; chỉ khi bạn bấm Đưa vào Kế hoạch luyện thì điểm mới được lưu.
             </p>
             <div className="row">
               <label className="hh-file">Chọn file .txt <input type="file" accept=".txt,text/plain" multiple onChange={(e) => { void readFiles(e.target.files); e.target.value = ''; }} /></label>
@@ -327,20 +338,19 @@ export function HandsTab({ uid = '' }: { uid?: string }) {
               <button type="button" className="primary" onClick={() => start(false)}>Tiếp tục ({results.length} / {total})</button>
               <button type="button" disabled={wrong.length > 0} onClick={() => start(true)}>Phân tích lại từ đầu</button>
             </>
-          ) : (
-            <button type="button" className="primary" disabled={!decisions || wrong.length > 0} onClick={() => start(true)}>
-              {decisions ? `Phân tích ${decisions} quyết định` : 'Phân tích'}
-            </button>
+          ) : decisions > 0 && (
+            <button type="button" className={results.length ? undefined : 'primary'} disabled={wrong.length > 0} onClick={() => start(true)}>{results.length ? 'Phân tích lại' : `Phân tích ${decisions} quyết định`}</button>
           )}
-          {!decisions && !running && <span className="muted small">Tải file hoặc dán hand để bắt đầu</span>}
+          {!decisions && !running && <><span className="muted small">Chưa có file?</span> <button type="button" onClick={trySample}>Xem thử 3 hand mẫu</button></>}
         </div>
       </div>
 
       {results.length > 0 && (
         <div className="panel">
           <Summary results={results} total={total} running={running} />
+          {files === SAMPLE_NAME && !running && <p>Hand đầu fold quá chặt, hand cuối call quá rộng: hai lỗi hay gặp khi stack ngắn. <button type="button" onClick={() => load('')}>Dùng hand của bạn</button></p>}
           {used ? <p className="small">Chấm theo <b>{used.icm ? (results.some((r) => isBountyHand(r.hand)) ? 'ICM và bounty' : 'ICM') : 'chip và bounty'}</b>, còn {fmtInt(used.playersLeft)}/{fmtInt(used.settings.fieldSize)} người{used.fromBb > 0 && `, từ big blind ${fmtInt(used.fromBb)}`}.{used.icm && ' EV mất ở các quyết định này tính bằng bb tương đương: phần tiền mất đổi ra chip của bạn.'}</p> : <p className="small muted">Chấm theo chip: chưa tính tiền thưởng (ICM) và bounty.</p>}
-          {!running && results.some((r) => 'grade' in r.result) && <ToPlan results={results} uid={uid} />}
+          {!running && files !== SAMPLE_NAME && results.some((r) => 'grade' in r.result) && <ToPlan results={results} uid={uid} />}
           <div className="row small hh-filters">
             <label><input type="checkbox" checked={onlyErrors} onChange={(e) => store.set({ onlyErrors: e.target.checked })} /> Chỉ hiện sai sót ({GRADE_LABELS.inaccuracy} trở lên)</label>
             <label><input type="checkbox" checked={hideUncovered} onChange={(e) => store.set({ hideUncovered: e.target.checked })} /> Ẩn quyết định chưa chấm</label>
