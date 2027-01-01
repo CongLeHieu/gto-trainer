@@ -1,7 +1,8 @@
 // Real widths of push/fold ranges with few bb (B-135). The solver has ONE caller at most: with 2-5bb behind, the first caller ends the
 // action, so nearly every hand shoves and nearly every hand calls (3bb UTG: 90 %). With any number of callers UTG shoves about a third.
 // The widths below come from a reference solution with any number of callers (equal stacks, chipEV, big blind ante of 1bb, 8 seats:
-// qa/scripts/multicall-nash.mts). From 6bb on the two agree, and only a stack beside much shorter ones still comes out too wide.
+// qa/scripts/multicall-nash.mts). From 6bb on the two agree, and only a stack beside much shorter ones still comes out too wide. Where a
+// second caller is rare anyway (bubble, satellite, blind against blind) the solution is right and stays as it is.
 import { posts } from './chips';
 import { HAND_CLASSES } from './hands';
 import type { MultiGame } from './pushfoldMulti';
@@ -13,10 +14,14 @@ const SHOVE: readonly (readonly [number, readonly number[]])[] = [
   // the one-caller solution itself, with room for the seats that really may shove wider beside short stacks
   [6, [100, 66, 55, 46, 42, 37, 34]], [10, [100, 56, 43, 36, 30, 24, 21]], [14, [100, 50, 37, 30, 24, 19, 16]],
 ];
-/** Call widths (%) of the blinds against a shove of that size; the other seats call a little less than the shover shoves. */
-const SB_CALL: readonly (readonly [number, number])[] = [[2, 76], [3, 58], [4, 49], [5, 43], [6, 43], [6.5, 100]];
-const BB_CALL: readonly (readonly [number, number])[] = [[1.5, 100], [2, 100], [3, 96], [4, 89], [5, 74], [6, 74], [6.5, 100]];
-const CALL_OF_SHOVE = 0.85;
+/** Call widths (%) of the blinds against a shove of that size by a seat that shoves 30 %; they call more against a wider one. The other seats call a little less than the shover shoves. */
+const SB_CALL: readonly (readonly [number, number])[] = [[2, 74], [3, 54], [4, 44], [5, 37], [6, 100]];
+const BB_CALL: readonly (readonly [number, number])[] = [[2, 100], [3, 96], [4, 89], [5, 68], [6, 100]];
+const BLIND_PER_SHOVE = 0.45, CALL_OF_SHOVE = 0.85;
+/** A seat much shorter than the shover risks less for the same dead money. */
+const SHORT_CALL = 1.1, SHORTER = 0.7;
+/** Below this chance that two or more call, one caller is the whole story (near the money, the small blind against the big blind): nothing is cut. */
+const SECOND_CALLER = 0.1;
 /** The solution is this much wider (points of %) than real play: no grade may rest on it. */
 const OFF = 5;
 
@@ -49,6 +54,17 @@ function narrowed(row: readonly number[], cap: number): number[] {
   return out;
 }
 
+/** Chance that at least two seats call the shove of `k`, by the solution's own call ranges, each as if nobody had called before. */
+export function secondCaller(strat: RunStrategy, k: number, n: number): number {
+  let none = 1, one = 0;
+  for (let j = k + 1; j < n; j++) {
+    const w = strat.forced[k]?.[j] ? 1 : rangeWidth(strat.call[k]?.[j]) / 100;
+    one = one * (1 - w) + none * w;
+    none *= 1 - w;
+  }
+  return 1 - none - one;
+}
+
 /** The solution with its ranges cut to real widths, and per opener whether it was far too wide (`off`). */
 export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante'>, strat: RunStrategy): RunStrategy & { off: boolean[] } {
   const { live } = posts(game), n = live.length, off = live.map(() => false);
@@ -62,14 +78,15 @@ export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante'>, strat: Ru
   };
   for (let k = 0; k < n; k++) {
     const rest = live.slice(k + 1), after = Math.min(7, rest.length);
-    if (!after) { push.push(strat.push[k]); call.push(strat.call[k]); continue; }
+    if (!after || secondCaller(strat, k, n) < SECOND_CALLER) { push.push(strat.push[k]); call.push(strat.call[k]); continue; }
     const eff = Math.min(live[k], Math.max(...rest));
     push.push(cut(k, strat.push[k], between(SHOVE.map(([at, row]) => [at, row[after - 1]] as const), eff)));
     const shove = rangeWidth(push[k]);
     call.push((strat.call[k] ?? []).map((row, j) => {
       if (j <= k || strat.forced[k]?.[j]) return row;
-      const size = Math.min(live[k], live[j]);
-      return cut(k, row, j === n - 1 ? between(BB_CALL, size) : j === n - 2 ? between(SB_CALL, size) : size <= 6 ? CALL_OF_SHOVE * shove : 100);
+      const size = Math.min(live[k], live[j]), more = BLIND_PER_SHOVE * (shove - 30);
+      const blind = (rows: typeof SB_CALL) => Math.max(0.5 * shove, between(rows, size) + (size < 6 ? more : 0));
+      return cut(k, row, j === n - 1 ? blind(BB_CALL) : j === n - 2 ? blind(SB_CALL) : size <= 6 ? (live[j] < SHORTER * live[k] ? SHORT_CALL : CALL_OF_SHOVE) * shove : 100);
     }));
   }
   return { push, call, forced: strat.forced, off };

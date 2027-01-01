@@ -539,14 +539,22 @@ export interface SideStart { paid: number[]; inHand: boolean[]; acts: { seat: nu
 export function sideStart(plan: HandPlan, strat: RunStrategy, res: HandResult): SideStart | null {
   const { shover, paid, inHand } = res, { live } = posts({ stacks: plan.stacks, ante: plan.game.ante });
   if (shover === null || !paid || inHand.filter((p) => live[p] - paid[p] > EPS).length < 2) return null;
-  const word = (p: number): string | null => {
-    const a = res.acts[p], x = `${fmtStack(paid[p])}bb`;
-    return a === 'fold' || a === 'callFold' ? 'Fold' : a === 'shove' || a === 'over' || a === 'blind' ? `All-in ${x}` : a === 'call' ? `Call ${x}` : a === 'walk' ? 'Check' : null;
-  };
+  // in the order of the table, each call with the chips it adds (as after the flop): the answers to an all-in over the top come after it
+  const { blind } = posts({ stacks: plan.stacks, ante: plan.game.ante }), over = res.acts.indexOf('over'), to = Math.max(live[shover], BIG_BLIND);
+  const acts: SideStart['acts'] = [], call = (x: number) => (x > EPS ? `Call ${fmtStack(x)}bb` : 'Check');
+  res.acts.forEach((a, seat) => {
+    const first = Math.min(to, live[seat]), early = seat < over && (a === 'call' || a === 'callFold');
+    const text = a === 'fold' ? 'Fold' : a === 'shove' || a === 'over' || a === 'blind' ? `All-in ${fmtStack(paid[seat])}bb` : a === null ? null : early ? call(first - blind[seat]) : a === 'walk' ? 'Check' : call(paid[seat] - blind[seat]);
+    if (text) acts.push({ seat, text });
+  });
+  res.acts.forEach((a, seat) => {
+    const more = paid[seat] - Math.min(to, live[seat]);
+    if (a === 'callFold') acts.push({ seat, text: 'Fold' }); else if (a === 'call' && seat < over && more > EPS) acts.push({ seat, text: call(more) });
+  });
   // the hand itself is always part of the range
   const weight = (p: number, h: number) => Math.max(h === plan.cls[p] ? 0.02 : 0, p === shover ? strat.push[p]?.[h] ?? 1 : res.acts[p] === 'blind' || strat.forced[shover]?.[p] ? 1 : strat.call[shover]?.[p]?.[h] ?? 1);
   return {
-    paid: [...paid], inHand: plan.stacks.map((_, p) => inHand.includes(p)), acts: plan.stacks.flatMap((_, p) => { const text = word(p); return text ? [{ seat: p, text }] : []; }),
+    paid: [...paid], inHand: plan.stacks.map((_, p) => inHand.includes(p)), acts,
     reach: plan.stacks.map((_, p) => HAND_CLASSES.map((_c, h) => (inHand.includes(p) ? weight(p, h) : 0))),
   };
 }
@@ -826,7 +834,9 @@ export function realRanges(strat: RunStrategy, turn: HeroStop, posted: readonly 
 /** Bounties are played for and he can win one here: a call is worth more than overcall.ts says, so its "fold" is not a verdict. */
 export function bountyInPlay(plan: HandPlan, { stop, others }: HeroStop, eventType: TournamentSettings['eventType']): boolean {
   const mine = plan.stacks[plan.heroPos];
-  return hasBounty(eventType) && [stop.opener, ...others].some((p) => plan.stacks[p] <= mine + EPS);
+  // his own shove: anybody behind him whom he covers can be the one who calls
+  const rivals = stop.action === 'open' ? plan.stacks.map((_, p) => p).filter((p) => p > stop.hero || others.includes(p)) : [stop.opener, ...others];
+  return hasBounty(eventType) && rivals.some((p) => plan.stacks[p] <= mine + EPS);
 }
 
 /** The value in bb of the hero's own stack, the unit of every other grade (drill.ts heroUnitOf): overcall.ts counts in the table's average bb. */

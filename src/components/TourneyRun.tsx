@@ -469,12 +469,16 @@ function TableHand({ t, run, busy }: { t: OnTable; run: RunState; busy: boolean 
   );
 }
 
+/** What the grade of a call beside players with chips leaves out. */
+const NO_LATER_BETS = 'Điểm này tính như không ai cược thêm sau flop.';
 /** His answer to the shove, under the hand that went on after it. */
-function PreAnswer({ cur: { score, free }, extra: { decision } }: { cur: Shown; extra: FinishExtra }) {
+function PreAnswer({ cur: { score, free, over, act }, extra: { decision } }: { cur: Shown; extra: FinishExtra }) {
   return (
     <p className="small">Trước flop: {score && decision
-      ? <>bạn {decision.action} <GradeBadge grade={score.grade} />{score.action !== score.best && <> tốt nhất là <b>{decision.best}</b>, mất {score.lossBb.toFixed(2)}bb</>}</>
-      : <>không chấm: {free}</>}.</p>
+      ? <>bạn {decision.action} <GradeBadge grade={score.grade} />{score.action !== score.best && <> tốt nhất là <b>{decision.best}</b>, mất {score.lossBb.toFixed(2)}bb</>}
+        {over && act !== 'fold' && <>. Ước lượng bằng cách chơi thử: {over.diff >= 0 ? 'lời' : 'lỗ'} khoảng {Math.abs(over.diff).toFixed(1)}bb so với fold{over.equity !== undefined && over.need !== undefined && <>, equity khoảng {Math.round(100 * over.equity)}%, cần khoảng {Math.round(100 * over.need)}%</>}</>}
+        {act !== 'fold' && '. '}{act !== 'fold' && NO_LATER_BETS}</>
+      : <>không chấm: {free}.</>}</p>
   );
 }
 
@@ -616,6 +620,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
             {odds ? ` Equity của ${hand} khoảng ${odds.have}%; call cần khoảng ${odds.need}%${icmMore ? ` (nếu chỉ tính chip${later ? ' và không ai call thêm' : ''}: ${price}%, phần chênh là ICM${later ? ' và người sau bạn' : ''})` : later ? `, đã tính cả người sau bạn có thể call (chưa tính họ: ${price}%)` : ''}.`
               : price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
             {softened && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}
+            {checksDown && act === answer && ` ${NO_LATER_BETS}`}
             {s.act === 'over' && ' Điểm chỉ so vào tiền với fold, chưa so call với all-in lại.'}
             {word === 'call' && hasBounty(run.settings.eventType) && ' Chưa tính bounty: giải thật call rộng hơn khi bạn loại được đối thủ.'}
           </p>
@@ -750,7 +755,7 @@ function RunSide({ run }: { run: RunState }) {
           đối thủ open theo lời giải stack đều gần nhất; sau flop hai người được giải với ít cỡ cược (gần tiền theo ICM, xa tiền theo chip); pot từ ba người trở lên đối thủ chơi theo quy tắc gần đúng, kể cả khi bạn đã fold.
         </p>
         <p className="muted small">
-          Bàn ngắn hơn: chỉ có shove hoặc fold, đối thủ chơi cân bằng push/fold. Lời giải tính tối đa một người call. Dưới khoảng 6bb cách tính đó cho range quá rộng, nên range của đối thủ được thu về mức của lời giải cho phép nhiều người call, và lượt của bạn được chấm bằng cách chơi thử với range đó. Sau shove, ai trong pot còn chip thì đánh tiếp flop, turn, river cho side pot. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,
+          Bàn ngắn hơn: chỉ có shove hoặc fold, đối thủ chơi cân bằng push/fold. Lời giải tính tối đa một người call. Dưới khoảng 6bb cách tính đó cho range quá rộng, nên range của đối thủ (và của stack lớn ngồi trước những stack như vậy) được thu về mức của lời giải cho phép nhiều người call (mẫu: stack đều, chipEV), và lượt của bạn được chấm bằng cách chơi thử với range đó. Sau shove, ai trong pot còn chip thì đánh tiếp flop, turn, river cho side pot. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,
           giới hạn điểm rộng gấp đôi. Đối thủ phía sau một shove và một call chỉ vào thêm với tay đủ mạnh cho pot nhiều người (theo ICM: AA, KK, QQ, AK), hoặc khi giá rất rẻ. Chưa tính bounty. Người ở bàn khác là một nhóm (số người + tổng chip), bị loại theo tỉ lệ ước lượng từ chính bàn
           push/fold; sát vùng tiền, người bị loại cùng ván ở các bàn khác nhau tính đồng hạng (hand for hand); blind đi theo ghế BB (không có dead button). Số ván mỗi mức ít dần khi stack trung bình dày lên.
         </p>

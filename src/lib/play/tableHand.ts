@@ -475,7 +475,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   /** Shows the table. He is all-in and two or more others still bet for the side pot: he sees each of their moves and streets. */
   async function watched(): Promise<void> {
     const on = s.inHand[hero] && s.behind[hero] < 1e-9 && !v.result;
-    show(on ? { runout: 'Bạn đã all-in. Những người còn chip vẫn cược tiếp cho side pot.', waiting: undefined, status: 'think' } : {});
+    const more = playersIn(s).filter((p) => p !== hero && s.behind[p] > 1e-9).length > 1;
+    show(on ? { runout: more ? 'Bạn đã all-in. Những người còn chip vẫn cược tiếp cho side pot.' : 'Bạn đã all-in, chờ người còn lại.', waiting: undefined, status: 'think' } : {});
     if (on) await deps.pause?.();
   }
 

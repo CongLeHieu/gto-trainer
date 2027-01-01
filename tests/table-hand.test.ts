@@ -135,6 +135,15 @@ describe('a hand with small raises', () => {
     }
     expect(asked && watched).toBeTruthy();
   }, 120_000);
+  it('an all-in over a call: the story keeps the order of the table, each call with the chips it adds', () => {
+    const { plan } = deal(3, 10), n = plan.stacks.length, bb = n - 1;
+    plan.stacks.splice(0, n, ...plan.stacks.map((_, p) => (p === 0 ? 3 : 9)));
+    plan.heroPos = 2;
+    const all = (x: number) => HAND_CLASSES.map(() => x), strat: RunStrategy = { push: plan.stacks.map((_, p) => all(p === 0 ? 1 : 0)), call: plan.stacks.map(() => plan.stacks.map((_, p) => all(p === 1 ? 1 : 0))), forced: [] };
+    const acts = (['call', 'callFold'] as const).map((later) => sideStart(plan, strat, { shover: 0, caller: 1, acts: plan.stacks.map((_, p) => (p === 0 ? 'shove' : p === 1 ? later : p === 2 ? 'over' : p === bb ? 'call' : 'fold')), paid: plan.stacks.map((_, p) => (p === 0 ? 3 : p === 1 ? (later === 'call' ? 6 : 3) : p === bb ? 6 : p === 2 ? 6 : 0)), inHand: [0, 1, 2, bb], pots: [], final: [], winner: 0, tie: false } as unknown as HandResult)!.acts.filter((a) => a.text !== 'Fold' || a.seat === 1).map((a) => `${a.seat} ${a.text}`));
+    expect(acts[0]).toEqual(['0 All-in 3bb', '1 Call 3bb', '2 All-in 6bb', `${bb} Call 5bb`, '1 Call 3bb']);
+    expect(acts[1].slice(-1)).toEqual(['1 Fold']);
+  });
   it('with somebody all-in only good hands bet at the side pot', () => {
     const o = { rank: 0.1, place: 0.05, draw: true, others: 2, price: 0, canRaise: true, cbet: false };
     expect(postRule(o).aggressive).toBeGreaterThan(0);

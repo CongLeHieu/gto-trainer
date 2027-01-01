@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { overcallEv } from '../src/lib/overcall';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { rangeWidth, realStrategy } from '../src/lib/shortRanges';
+import { rangeWidth, realStrategy, secondCaller } from '../src/lib/shortRanges';
 import { canPlayOut, HandPlan, HeroStop, resolveHand } from '../src/lib/tourneyRun';
 import { shippedTieMatrix } from './helpers';
 
@@ -33,6 +33,18 @@ describe('push/fold ranges with few bb', () => {
       real.push.slice(0, 7).forEach((r, p) => expect(rangeWidth(r)).toBeCloseTo(rangeWidth(raw.push[p]), 6));
       real.call[0].slice(1).forEach((r, j) => expect(rangeWidth(r)).toBeCloseTo(rangeWidth(raw.call[0][j + 1]), 6));
     }
+  });
+  it('one caller is right blind against blind and near the money: nothing is cut', () => {
+    const { raw, real } = solve([6, 6]);
+    expect(real.call[0][1]).toEqual(raw.call[0][1]);
+    expect(real.off[0]).toBe(false);
+    const sat = { ...game([9, 10, 6, 3, 7, 14, 4, 9]), mode: 'icm' as const, payouts: Array(7).fill(1 / 7) }, icm = solveMultiPushFold(m, sat, { evs: false });
+    expect(secondCaller(icm, 1, 8)).toBeLessThan(0.1);
+    expect(realStrategy(sat, icm).push[1]).toEqual(icm.push[1]);
+  });
+  it('the blinds call more against a wider shove', () => {
+    const { real } = solve(Array(8).fill(4));
+    expect(rangeWidth(real.call[5][6])).toBeGreaterThan(rangeWidth(real.call[0][6]) + 5);
   });
   it('his own shove with 3bb is valued against those ranges: aces shove, 94o folds', () => {
     const stacks = Array(8).fill(3), { real } = solve(stacks);
