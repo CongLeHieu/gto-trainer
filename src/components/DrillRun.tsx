@@ -37,11 +37,12 @@ import { onRestored, saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
   DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
   isGood, mergeHistoryRows, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
+  followSettings,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
 import { dealFiltered, drawAtPos, drawInBand, nodesAtPos } from '../lib/drillFilter';
-import { adaptStep, CLEAR_VARIETY, DrillLevel, DrillModes, level1Dealable } from '../lib/drillLevel';
+import { adaptStep, CLEAR_VARIETY, DrillLevel, DrillModes, level1Dealable, levelConfigErrors } from '../lib/drillLevel';
 import { balancedNodes, levelSpotConfig, NodeCounts, policyAllows } from '../lib/drillPolicy';
 import type { ReplayItem } from '../lib/drillReport';
 import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
@@ -357,7 +358,8 @@ function spawn() {
       // A job that gives hands ends the failure streak: a failure recorded meanwhile no longer stops the buffer.
       bgFails = 0;
       failed = null;
-      queue.push(...rs);
+      // Settings changed during a replay (applySettings): its hands count, new ones of the old settings do not.
+      queue.push(...(a.settings === store.get().active?.settings ? rs : rs.filter((x) => x.replay)));
       if (waiting && !showNext() && !jobs.length) spawn(); // nothing fits the level any more (level change)
       prefetch();
     },
@@ -469,12 +471,21 @@ export function start(config: DrillConfig, settings: TournamentSettings, mode: S
  * dealt on the new ones; the session goes on. Custom drills keep their own, replayed hands theirs.
  */
 export function applySettings(settings: TournamentSettings) {
-  const { active, cur } = store.get();
+  const { active, cur, draft } = store.get();
   if (!active || active.drill || active.settings === settings) return;
-  if (rp) { store.set({ active: { ...active, settings, turn: 0 } }); return; } // counts once the replayed hands are done
+  const moved = followSettings(active.config, active.settings, settings);
+  const config = moved.source === 'table' || !levelConfigErrors(moved, runLevel(active), settings).length ? moved : active.config;
+  const next: Active = { ...active, config, settings, turn: 0 };
+  if (draft === active.config) store.set({ draft: config });
+  if (rp || !ctl) { // the replayed hands first; after "Huỷ" nothing is solved until he goes on
+    store.set({ active: next });
+    queue = queue.filter((x) => x.replay); // jobs in flight: spawn
+    prefetch();
+    return;
+  }
   const late = waiting;
   newGen();
-  store.set({ active: { ...active, settings, turn: 0 }, before: late ? null : cur });
+  store.set({ active: next, before: late ? null : cur });
   if (late) waitForHand(); else prefetch();
 }
 

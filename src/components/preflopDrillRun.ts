@@ -374,8 +374,9 @@ async function prepareUneven({ config, settings }: Active, t: number, rand: () =
   for (let i = 0; i < TABLES;) {
     if (!table || table.settings !== settings || table.model !== model || !table.left || !table.units.length) {
       i++;
-      const own = drawUneven(settings, rand), errs = preflopGameErrors(preflopGameFromSettings(own, 0, true));
-      if (errs.length) throw new PfdConfigError(errs[0]);
+      const own = drawUneven(settings, rand);
+      // With few players left all but one can be under the solver's 10bb: another table, the settings are fine.
+      if (preflopGameErrors(preflopGameFromSettings(own, 0, true)).length) continue;
       const all = unevenUnits(own, kinds, model === 'icm'), first = pickUneven(all, rand);
       if (!first) continue;
       const sub = await subgame(t, own, first.stackBb, first.node.opener, model, { bounty });

@@ -50,9 +50,12 @@ export function drawUneven(s: TournamentSettings, rand: () => number): Tournamen
 /** The grid stack nearest to a depth: the group the decision is filed under. */
 export const nearestStack = (bb: number): number => PFD_STACKS.reduce((a, b) => (Math.abs(b - bb) < Math.abs(a - bb) ? b : a));
 
+/** The seats behind the hero still have to act (after a 3-bet of somebody else they have folded). */
+const behindActs = (kind: PreflopNodeKind): boolean => kind === 'rfi' || kind === 'vsRaise' || kind === 'vsJam';
+
 /** The stacks that bear on the node: the players in it and the seats still to act behind the hero. */
 function mattering(stacks: readonly number[], node: PreflopNode): number[] {
-  return stacks.filter((_, p) => p === node.hero || p === node.opener || p === responderOf(node) || p === node.caller || (p > node.hero && (node.kind === 'rfi' || node.kind === 'vsRaise' || node.kind === 'vsJam')));
+  return stacks.filter((_, p) => p === node.hero || p === node.opener || p === responderOf(node) || p === node.caller || (p > node.hero && behindActs(node.kind)));
 }
 
 /** The decisions of a table worth asking about. `late`: only openers whose later seats are solved under the same payoffs (ICM). */
@@ -109,7 +112,7 @@ export function withBounty(r: PreflopReport, covers: (p: number) => boolean, bb:
 
 /** In a pot still to be played the bounties are not counted: `covers` says whether the hero could win one from this player. */
 export const bountyOpen = (r: PreflopReport, covers: (p: number) => boolean): boolean =>
-  !isCallVsJam(r.node.kind) && r.labels.some((_, p) => p !== r.node.hero && covers(p) && (p === villainOf(r.node) || p === r.node.caller || p > r.node.hero));
+  !isCallVsJam(r.node.kind) && r.labels.some((_, p) => p !== r.node.hero && covers(p) && (p === villainOf(r.node) || p === r.node.caller || (p > r.node.hero && behindActs(r.node.kind))));
 
 /**
  * The hands to deal at a node. Where the bounties are not counted (`open`) no hand that chips fold: with a bounty to win, playing it can be right.

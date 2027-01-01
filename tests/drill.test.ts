@@ -6,11 +6,11 @@ import { HAND_CLASSES } from '../src/lib/hands';
 import {
   appendLocalHistory, BOUNTY_CAP, bountyMean, dealHand, defaultDrillConfig, DrillConfig, drillConfigErrors, drillMode, drillRecord, DrillRecord,
   drillStageOf, drillStats, generateSpot, gradeOf, hardClasses, HARD_BB, historySummary, LOCAL_HISTORY_MAX, nodesOf,
-  parseLocalHistory, pickDrillNodes, readRecord, scoreDecision, drawStacks, drillPko, withoutDecision,
+  parseLocalHistory, pickDrillNodes, readRecord, scoreDecision, drawStacks, drillPko, followSettings, withoutDecision,
 } from '../src/lib/drill';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { evBand, shownFreq, studyReport, STUDY_SOLVE, StudyReport } from '../src/lib/study';
-import { defaultPlayersLeft, sitePreset, withStage, withTableSize } from '../src/lib/tournament';
+import { defaultPlayersLeft, sitePreset, withEventType, withStage, withTableSize } from '../src/lib/tournament';
 import { m } from './helpers';
 
 const N = 169;
@@ -332,5 +332,21 @@ describe('withoutDecision (B-66c)', () => {
     const rows = [r('a', '1'), r('a', '2'), r('b', '1')];
     expect(withoutDecision(rows, r('a', '1'))).toEqual([r('a', '2'), r('b', '1')]);
     expect(withoutDecision(rows, r('c', '1'))).toEqual(rows);
+  });
+});
+
+describe('followSettings (B-93): the running config after a settings change', () => {
+  const was = withStage(withEventType(gg, 'freezeout'), 'mid'), run: DrillConfig = { ...defaultDrillConfig(was), source: 'random' };
+  it('a new bounty event deals bounties, and a dropped one stops them', () => {
+    const now = withEventType(was, 'pko'), c = followSettings(run, was, now);
+    expect(generateSpot(now, run, rng(1)).game.bounty).toBeUndefined();
+    expect(generateSpot(now, c, rng(1)).game.bounty).toBeDefined();
+    expect(generateSpot(was, followSettings(c, now, was), rng(1)).game.bounty).toBeUndefined();
+  });
+  it('stage and table size move with the settings unless the player chose others', () => {
+    const now = withTableSize(withStage(was, 'bubble'), 6);
+    expect(followSettings(run, was, now)).toMatchObject({ stage: 'bubble', tableSize: 6 });
+    expect(followSettings({ ...run, stage: 'finalTable', tableSize: 9 }, was, now)).toMatchObject({ stage: 'finalTable', tableSize: 9 });
+    expect(followSettings(run, was, { ...was })).toBe(run);
   });
 });

@@ -74,6 +74,12 @@ describe('questions', () => {
     expect(open).toBe(false); // 12bb covers nobody behind
     expect(unevenClasses(o, true).every((h) => o.actions[o.best[h]] !== 'fold')).toBe(true);
   }, 60000);
+  it('facing a 3-bet only the 3-bettor has a bounty to win: the seats behind have folded', async () => {
+    const stacks = [30, 30, 30, 12, 20, 15, 18, 50], t = unevenSettings(pko, stacks), g = preflopGameFromSettings(t, 0, true), covers = (p: number) => stacks[2] >= stacks[p];
+    const res = await svc.get(g, 2), at = (responder: number) => preflopReport(res, { kind: 'vs3bet', hero: 2, opener: 2, responder }, res.equities);
+    expect(bountyOpen(at(7), covers)).toBe(false); // the 50bb BB covers him
+    expect(bountyOpen(preflopReport(res, { kind: 'rfi', hero: 2, opener: 2 }, res.equities), covers)).toBe(true);
+  }, 60000);
   it('the decision keeps the table and is drilled again at it', async () => {
     const t = unevenSettings(pko, st, [1, 1, 2, 1, 1, 3, 1, 1]), g = preflopGameFromSettings(t, 0, true), node = { kind: 'vsRaise' as const, hero: 7, opener: 5 };
     const res = await svc.get(g, 5), r = preflopReport(res, node, res.equities), cls = HAND_BY_LABEL.get('A9o')!.index;

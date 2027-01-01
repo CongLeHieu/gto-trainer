@@ -301,9 +301,9 @@ export function DrillTab({ user }: { user: User | null }) {
   const custom = st.active?.drill;
   const planDrill = isPlanTag(custom?.id);
   const ofReport = report?.current ? sessionDrill : undefined;
-  const changed = !!st.active && !custom && ((st.active.settings !== settings && errors.length > 0) || st.active.config !== st.draft);
+  const changed = !!st.active && !custom && ((st.active.settings !== settings && blockedStart) || st.active.config !== st.draft);
   // A saved "Thiết lập giải" counts from the next hand on, without a click and without ending the session (B-93).
-  const applies = !!st.active && !custom && st.active.settings !== settings && errors.length === 0;
+  const applies = !!st.active && !custom && st.active.settings !== settings && !blockedStart;
   useEffect(() => { if (applies) withRun((m) => m.applySettings(settings)); }, [applies, settings]);
   // A hand is only shown by the engine, so R is loaded whenever there is one to answer.
   const act = useCallback((action: DrillAction) => R?.answerSpot(action, uid), [uid]);
