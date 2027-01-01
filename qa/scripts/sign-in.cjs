@@ -49,7 +49,7 @@ const signIn = (page) => page.locator('.hdr-auth > button');
       await g.click();
       await page.waitForURL(/authorize/);
       const u = calls.find((c) => c.pathname === '/auth/v1/authorize');
-      rec(`${width}: goes to Google and comes back to the app`, u.searchParams.get('provider') === 'google' && u.searchParams.get('redirect_to') === new URL(BASE).origin, u.search);
+      rec(`${width}: goes to Google and comes back to the app`, u.searchParams.get('provider') === 'google' && u.searchParams.get('redirect_to') === `${new URL(BASE).origin}/`, u.search);
       rec(`${width}: no page errors`, errors.length === 0, errors.join());
       await ctx.close();
     }

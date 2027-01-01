@@ -20,7 +20,9 @@ Contact address in both pages: chosen by the owner on 2027-01-01.
 2. Clients → Web application. JavaScript origin `https://gto-trainer-hazel.vercel.app`, redirect URI
    `https://rohthrfpeualwcmgdkwx.supabase.co/auth/v1/callback`.
 3. Supabase → Authentication → Providers → Google: paste the client ID and secret (never in this repo), enable.
-4. Supabase → Authentication → URL Configuration: Site URL `https://gto-trainer-hazel.vercel.app`, and the same in Redirect URLs.
+4. Supabase → Authentication → URL Configuration: Site URL `https://gto-trainer-hazel.vercel.app`, and the same with `/**` in Redirect URLs.
+   That pattern does not match the address without a slash at the end, so the app asks to come back to `<origin>/`; an address that
+   matches nothing goes to the Site URL.
 5. Check with an account outside the team; the same email as an existing account must open the same data.
 
 Until Google verifies the brand, its page shows the domain `rohthrfpeualwcmgdkwx.supabase.co` instead of the app's name.

@@ -88,6 +88,9 @@ export function AuthBox({ user }: { user: User | null }) {
 /** Starts loading the client ahead of a sign-in (hover / focus of "Đăng nhập"); never rejects. */
 const prefetchSupabase = () => { getSupabase().catch(() => {}); };
 
+/** Where a sign-in comes back to. With the slash: Supabase allows `https://<app>/**`, which `location.origin` alone does not match. */
+const appUrl = () => `${location.origin}/`;
+
 /**
  * The sign-in popover: the form stays in the DOM (hidden when closed). Esc / outside click / Tab out of it / opening the
  * settings dialog close it; focus returns to the button only if it was inside. A sign-in result that arrives after it
@@ -145,7 +148,7 @@ function SignIn() {
     setMsg('');
     clearSignInLinkError();
     try {
-      const { error } = await (await getSupabase())!.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin } });
+      const { error } = await (await getSupabase())!.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: appUrl() } });
       if (error) throw error;
       setLoadErr(false);
       // Navigation stopped, or this page restored by Back (the timer goes on then): the button works again.
@@ -174,7 +177,7 @@ function SignIn() {
             setMsg('');
             clearSignInLinkError();
             try {
-              const { error } = await (await getSupabase())!.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
+              const { error } = await (await getSupabase())!.auth.signInWithOtp({ email, options: { emailRedirectTo: appUrl() } });
               setLoadErr(false);
               result(error ? signInErrorText(error) : 'Đã gửi link đăng nhập tới email');
             } catch (err) {
