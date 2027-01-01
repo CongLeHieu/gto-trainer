@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseCards } from '../src/lib/cards';
 import raw from '../src/lib/play/flop-report.json';
-import { average, BOARD_TYPES, byType, flopReport, leadLine, lineTitle, nextRange, ownFlopConfig, PackedReport, realHands, reportKey, sameFlop, seatNames, straightPossible, unpackReport } from '../src/lib/play/flopLookup';
+import { average, BOARD_TYPES, byType, flopReport, leadLine, lineTitle, nextRange, ownFlopConfig, PackedReport, realHands, reportKey, samePath, sameFlop, seatNames, lacks, straightPossible, unpackReport } from '../src/lib/play/flopLookup';
 import { decodeFlop, flopFileName } from '../src/lib/play/flopSet';
 import { FLOP_SET_ID } from '../src/lib/play/flopSetId';
 import { EXTRA_WEIGHT, FLOP_SPOTS, flopsOf } from '../src/lib/play/spots';
@@ -52,7 +52,7 @@ describe('who and what', () => {
     const types = (s: string) => BOARD_TYPES.filter((t) => t.is(parseCards(s))).map((t) => t.key);
     expect(types('As 5d 4c')).toEqual(['A', 'unpaired', 'rainbow', 'straight']);
     expect(types('Ks Kd 4s')).toEqual(['K', 'paired', 'two', 'dry']);
-    expect(types('9s 8s 2s')).toEqual(['low', 'unpaired', 'mono', 'dry']);
+    expect(types('9s 8s 2s')).toEqual(['mid', 'unpaired', 'mono', 'dry']);
     expect(straightPossible(parseCards('Ah Kd Tc'))).toBe(true);
     expect(straightPossible(parseCards('Ah Kd 2c'))).toBe(false);
     expect(straightPossible(parseCards('7h 7d 6c'))).toBe(false);
@@ -80,5 +80,24 @@ describe('walking a flop', () => {
     const s = { ranges: [new Array(169).fill(1), new Array(169).fill(1)], pot: 3, stack: 38, oopRaised: false } as unknown as Parameters<typeof ownFlopConfig>[0];
     expect(ownFlopConfig(s, 'limpPot', parseCards('Kd8s5h')).streets!.flop!.betSizes).toEqual([[0.33], [0.33]]);
     expect(ownFlopConfig(s, 'srp', parseCards('Kd8s5h')).streets!.flop!.betSizes[1]).toEqual([0.33, 0.75]);
+  });
+});
+
+describe('beside the chip solution (QA realism-10)', () => {
+  it('finds the same decision in a solution numbered otherwise', () => {
+    const { sol } = load('btn40', 'srp', 0), root = sol.nodes[0];
+    if (root.type !== 'decision') throw new Error('root');
+    const check = root.actions.find((a) => a.kind === 'check')!.child, at = sol.nodes[check];
+    if (at.type !== 'decision') throw new Error('ip');
+    const path = [0, check, at.actions.find((a) => a.kind === 'bet')!.child], n = sol.nodes.length;
+    /** The same tree with its nodes in another order. */
+    const move = (i: number) => (i === 0 ? 0 : n - i), nodes = sol.nodes.slice();
+    sol.nodes.forEach((x, i) => { nodes[move(i)] = x.type === 'decision' ? { ...x, actions: x.actions.map((a) => ({ ...a, child: move(a.child) })) } : x; });
+    expect(samePath(sol, path, { ...sol, nodes })).toEqual(path.map(move));
+  });
+  it('says which hands the BB does not have', () => {
+    const { sol } = load('btn40', 'srp', 0);
+    expect(lacks(sol, 0)).toEqual(['pairs']);
+    expect(lacks(sol, 1)).toEqual([]);
   });
 });

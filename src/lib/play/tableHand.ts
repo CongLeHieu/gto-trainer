@@ -631,8 +631,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     if (!o.sure && Math.abs(gap) < CLEAR_CALL) return { reason: TOO_CLOSE, how };
     if (gap < 0 && o.catches) return { reason: 'chưa biết đối thủ bluff bao nhiêu ở đây', how };
     if (o.chosen === right && o.raise) return { reason: `${right} hơn ${right === 'call' ? 'fold' : 'call'}, nhưng raise có thể còn tốt hơn`, how };
-    // villains bet by chips here; against one who counts the prizes too, calls between the two prices are part of a good strategy
-    if (icm && o.chosen === 'call' && gap <= -CLOSE_CALL && o.have >= chips - CLOSE_CALL) return { reason: 'đủ giá theo chip, thiếu theo ICM; đối thủ ở đây bet theo chip', how };
+    // the rule of thumb bets by chips; against one who counts the prizes too, calls between the two prices are part of a good strategy
+    if (icm && o.chosen === 'call' && gap <= -CLOSE_CALL && o.have >= chips - CLOSE_CALL) return { reason: 'đủ giá theo chip, thiếu theo ICM; đối thủ ở đây chơi theo quy tắc gần đúng, không tính ICM', how };
     const diff = o.sure && Math.abs(gap) < CLOSE_CALL ? 0 : gap * swing;
     const loss = o.options.map((x) => (x.kind === 'fold' ? Math.max(0, diff) : x.kind === 'call' ? Math.max(0, -diff) : NaN)), chosen = o.options.findIndex((x) => x.kind === o.chosen);
     const grade = potGrade(loss[chosen], o.pot, 0);

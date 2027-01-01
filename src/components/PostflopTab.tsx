@@ -5,17 +5,17 @@ import { makeCard, parseCards } from '../lib/cards';
 import { fmtBb } from '../lib/format';
 import { classOf, HAND_CLASSES } from '../lib/hands';
 import { BOT_POT_LABELS, BotPot } from '../lib/play/botHistory';
-import { average, BOARD_TYPES, byType, ICM_STAGES, IcmStage, leadLine, lineTitle, ReportAct, ReportLine, seatNames } from '../lib/play/flopLookup';
+import { average, BOARD_TYPES, byType, ICM_STAGES, Lack, leadLine, lineTitle, ReportAct, ReportLine, samePath, seatNames } from '../lib/play/flopLookup';
 import { actionFrequencies, classActionEv, classMix, PostflopNode, reachAlong, STREETS } from '../lib/postflop/postflop';
 import { actionLabel, endNote, potLabel } from '../lib/postflop/labels';
 import type { CalledPot } from '../lib/preflop';
-import { STAGE_LABELS } from '../lib/tournament';
+import { hasBounty, STAGE_LABELS } from '../lib/tournament';
 import { Card } from './Card';
 import { HandCell, HandGrid } from './HandGrid';
 import { useBackCloses } from './places';
 import { actionColors, cardLabel, mixCells, pcts } from './postflopParts';
 import { useTournamentSettings } from './TournamentSettings';
-import { closeHand, dealNext, lookup, LOOKUP_SPOTS, openFlop, openOwn, pickSpot, reportOf, spotNow, stopLookup, StreetAt, walkTo } from './postflopLookupRun';
+import { closeHand, dealNext, lookup, LookupModel, LOOKUP_SPOTS, openFlop, openOwn, pickSpot, reportOf, spotNow, stopLookup, StreetAt, walkTo } from './postflopLookupRun';
 import './postflopLab.css';
 import './postflopTab.css';
 
@@ -39,6 +39,9 @@ export function PostflopTab() {
   const { streets } = lookup.use();
   return <div className="pft">{streets.length ? <Hand /> : <Report />}</div>;
 }
+
+/** Hands a player of the BB brings to the flop and the model does not: it changes which boards are good for him. */
+const lackText = (x: readonly Lack[]) => `Lưu ý: trong lời giải preflop, BB đã 3-bet hoặc all-in với mọi ${x.map((k) => (k === 'pairs' ? 'đôi' : 'tay có A')).join(' và ')}, nên ở đây BB không có các tay đó. Ở bàn thật nhiều người chỉ call với chúng: BB của họ trúng board nhiều hơn, và bạn nên bet ít hơn bảng này một chút.`;
 
 function Report() {
   const st = lookup.use(), spot = spotNow(st), { pot, busy } = st, settings = useTournamentSettings();
@@ -74,6 +77,7 @@ function Report() {
           </select>
         </label>
         <p className="small">Đầu flop: pot {fmtBb(report.pot)} bb, mỗi người còn {fmtBb(report.stack)} bb. {names[0]} đi trước, {names[1]} đi sau ở mọi street sau flop.</p>
+        {report.bbLacks.length > 0 && <p className="small">{lackText(report.bbLacks)}</p>}
       </section>
 
       <section className="panel">
@@ -96,7 +100,7 @@ function Report() {
           </table>
         </div>
         <p className="muted small">
-          Bấm một loại để lọc danh sách flop bên dưới. Nhóm ít flop chỉ để tham khảo: vài board không đại diện cho cả loại. Lời giải tính theo chip (chưa có ICM),
+          Bấm một loại để lọc danh sách flop bên dưới. Dòng mờ (dưới {ENOUGH} flop) chỉ để tham khảo: vài board không đại diện cho cả loại. Lời giải tính theo chip (chưa có ICM),
           mỗi lượt chỉ có một hai size bet, nên hãy đọc xu hướng hơn là từng phần trăm.
         </p>
       </section>
@@ -106,13 +110,13 @@ function Report() {
         <p className="muted small">Xếp từ bet / raise nhiều nhất tới ít nhất.</p>
         {spot.players !== 2 && (
           <label className="field pft-model">Khi mở một flop, tính theo
-            <select value={st.model} onChange={(e) => lookup.set({ model: e.target.value as 'chips' | IcmStage })}>
+            <select value={st.model} disabled={!!busy} onChange={(e) => lookup.set({ model: e.target.value as LookupModel })}>
               <option value="chips">Chip (có sẵn)</option>
               {ICM_STAGES.map((x) => <option key={x} value={x}>ICM: {STAGE_LABELS[x]}</option>)}
             </select>
           </label>
         )}
-        {st.model !== 'chips' && <p className="muted small">Theo tiền thưởng của giải trong Thiết lập giải, cả bàn cùng stack. Flop được giải lại ngay trên máy, thường 30 tới 120 giây. Số trong danh sách vẫn là theo chip, để so sánh.</p>}
+        {st.model !== 'chips' && <p className="muted small">Theo tiền thưởng của giải trong Thiết lập giải, cả bàn cùng stack{hasBounty(settings.eventType) && '. Chưa tính bounty: có bounty thì nên call và all-in rộng hơn lời giải này'}. Flop được giải lại ngay trên máy, thường 1 tới 3 phút. Số trong danh sách vẫn là theo chip, để so sánh.</p>}
         <ul className="pft-flops">
           {flops.map((f) => (
             <li key={f.k}>
@@ -132,7 +136,7 @@ function Report() {
 
 function Row({ label, n, freq, equity, colors, on, onPick }: { label: string; n: number; freq: number[]; equity: number; colors: string[]; on: boolean; onPick: () => void }) {
   return (
-    <tr className={on ? 'pft-on' : undefined}>
+    <tr className={`${on ? 'pft-on' : ''}${n < ENOUGH ? ' pft-few' : ''}`}>
       <th scope="row"><button type="button" className="link" aria-pressed={on} onClick={onPick}>{label}</button> <span className="muted small">{n} flop</span><Bar freq={freq} colors={colors} /></th>
       {pcts(freq).map((p, i) => <td key={i}>{p}</td>)}
       <td>{pct(equity)}</td>
@@ -140,15 +144,22 @@ function Row({ label, n, freq, equity, colors, on, onPick }: { label: string; n:
   );
 }
 
+/** Flops of a type from which its average says something about the type. */
+const ENOUGH = 6;
+/** ", chủ yếu 33% pot": the bet size chosen at least twice as often as the others together. */
+function mainSize({ acts }: ReportLine, freq: readonly number[]): string {
+  const bets = acts.flatMap((a, i) => (a.kind === 'bet' ? [{ a, f: freq[i] }] : [])).sort((x, y) => y.f - x.f);
+  return bets.length > 1 && bets[0].f >= 2 * bets.slice(1).reduce((s, x) => s + x.f, 0) ? `, chủ yếu ${Math.round(100 * bets[0].a.share)}% pot` : '';
+}
 /** One sentence with the two ends of the table, among the types with enough flops. */
 function takeaway(line: ReportLine, rows: ReturnType<typeof byType>, who: string): string {
   const facing = line.acts[0].kind === 'fold', of = (r: (typeof rows)[number]) => (facing ? r.freq[0] : aggression(line.acts, r.freq));
-  const big = rows.filter((r) => r.n >= 4).sort((a, b) => of(b) - of(a)), hi = big[0], lo = big[big.length - 1];
+  const big = rows.filter((r) => r.n >= ENOUGH).sort((a, b) => of(b) - of(a)), hi = big[0], lo = big[big.length - 1];
   if (!hi) return '';
   const name = (r: typeof hi) => `«${r.group}: ${r.label}»`, verb = facing ? 'fold' : 'bet';
   if (of(hi) < 0.08) return `${who} gần như không ${verb} ở đây, board nào cũng vậy.`;
   if (of(hi) - of(lo) < 0.08) return `${who} ${verb} khoảng ${pct(of(hi))} số tay, gần như nhau ở mọi loại board.`;
-  return `${who} ${verb} nhiều nhất trên ${name(hi)} (${pct(of(hi))} số tay), ít nhất trên ${name(lo)} (${pct(of(lo))}).`;
+  return `${who} ${verb} nhiều nhất trên ${name(hi)} (${pct(of(hi))} số tay${facing ? '' : mainSize(line, hi.freq)}), ít nhất trên ${name(lo)} (${pct(of(lo))}${facing ? '' : mainSize(line, lo.freq)}).`;
 }
 
 function OwnFlop() {
@@ -169,7 +180,7 @@ function OwnFlop() {
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Kd 8s 5h" spellCheck={false} autoCapitalize="off" aria-describedby="pft-own-note" />
       </label>
       <button disabled={!!busy}>Xem flop này</button>
-      <p className="muted small" id="pft-own-note">Flop chưa có sẵn được giải ngay trên máy bạn: thường 20 tới 90 giây, tốn vài trăm MB bộ nhớ, điện thoại chậm hơn.</p>
+      <p className="muted small" id="pft-own-note">Flop chưa có sẵn được giải ngay trên máy bạn: thường 1 tới 3 phút, tốn vài trăm MB bộ nhớ, điện thoại chậm hơn.</p>
       {error && <p className="error small" role="alert">{error}</p>}
     </form>
   );
@@ -203,7 +214,7 @@ function Hand() {
   return (
     <section className="panel pft-hand">
       <button type="button" onClick={closeHand}>‹ Về bảng theo loại board</button>
-      <h2>{spot.label} · {BOT_POT_LABELS[st.pot as BotPot]}{st.model === 'chips' ? '' : ` · ICM, ${STAGE_LABELS[st.model]}`}</h2>
+      <h2>{spot.label} · {BOT_POT_LABELS[st.pot as BotPot]}{at.model === 'chips' ? '' : ` · ICM, ${STAGE_LABELS[at.model]}`}</h2>
       <div className="row pfl-board" aria-label="Board">{at.board.map((c) => <Card key={c} c={c} />)}</div>
       <nav className="pfl-path small" aria-label="Các bước đã đi">
         {streets.map((x, k) => <Steps key={k} at={x} s={k} last={k === s} names={names} />)}
@@ -248,19 +259,22 @@ function Decision({ at, s, node, names, head }: { at: StreetAt; s: number; node:
   const [loss, setLoss] = useState<Float64Array | null | undefined>(undefined);
   const reach = useMemo(() => reachAlong(sol, path), [sol, path]);
   const labels = node.actions.map((a) => actionLabel(a, node.x, p, pot, [0, 0])), colors = actionColors(node.actions);
-  const text = labels.join('|');
+  const text = labels.join('|'), bounty = hasBounty(useTournamentSettings().eventType);
   /** The same decision played for chips. */
   const chip = useMemo(() => {
-    const n = at.chips?.nodes[id];
-    return n?.type === 'decision' && n.actions.map((a) => a.kind).join() === node.actions.map((a) => a.kind).join() ? pcts(actionFrequencies(at.chips!, id, reachAlong(at.chips!, path)[n.player])) : null;
-  }, [at, id, node, path]);
+    const other = at.chips, to = other && sol.exploitability <= ROUGH ? samePath(sol, path, other) : null, n = to && other!.nodes[to[to.length - 1]];
+    return n && n.type === 'decision' && n.actions.map((a) => a.kind).join() === node.actions.map((a) => a.kind).join()
+      ? pcts(actionFrequencies(other!, to[to.length - 1], reachAlong(other!, to)[n.player])) : null;
+  }, [at, sol, node, path]);
   const [freqs, mix] = useMemo(() => [pcts(actionFrequencies(sol, id, reach[p])), classMix(sol, id, reach[p])], [sol, id, reach, p]);
   const cells = useMemo(() => (theirs ? rangeCells(sol.hands[1 - p], reach[1 - p]) : mixCells(mix, text.split('|'), actionColors(node.actions))), [theirs, sol, reach, p, mix, text, node]);
+  const asked = hand !== null && !theirs;
   useEffect(() => {
+    if (!asked) return;
     let live = true;
     at.loss(id, reach[1 - p]).then((x) => { if (live) setLoss(x); }, () => { if (live) setLoss(null); });
     return () => { live = false; };
-  }, [at, id, reach, p]);
+  }, [at, id, reach, p, asked]);
   const who = names[p], foe = names[1 - p], nh = reach[p].length;
   const combos = hand === null ? [] : sol.hands[p].flatMap(({ cards }, h) => (reach[p][h] > 0 && classOf(cards[0], cards[1]) === hand
     ? [{ h, name: [...cards].sort((a, b) => b - a).map(cardLabel).join('') }] : []));
@@ -292,7 +306,7 @@ function Decision({ at, s, node, names, head }: { at: StreetAt; s: number; node:
             : (
               <div className="pft-scroll">
                 <table className="pft-table pft-combos">
-                  <caption className="small"><b>{HAND_CLASSES[hand].label}</b>: tỉ lệ từng hành động, và số bb kém nước tốt nhất{loss === undefined ? ' (đang tính…)' : loss === null ? ' (không tính được)' : ''}</caption>
+                  <caption className="small"><b>{HAND_CLASSES[hand].label}</b>: tỉ lệ từng hành động, và số bb kém nước tốt nhất{loss === undefined ? (at.live ? ' (đang tính; có thể phải giải lại street này)' : ' (đang tính…)') : loss === null ? ' (không tính được)' : ''}</caption>
                   <thead><tr><th scope="col">Tay</th>{labels.map((l, i) => <th key={i} scope="col"><i className="nc-swatch" style={{ background: colors[i] }} /> {l}</th>)}</tr></thead>
                   <tbody>
                     {combos.length > 1 && <ComboRow name="Trung bình" freqs={mix[hand].freqs} lost={labels.map((_, a) => mean?.[a] ?? NaN)} />}
@@ -301,7 +315,7 @@ function Decision({ at, s, node, names, head }: { at: StreetAt; s: number; node:
                 </table>
               </div>
             )}
-      <p className="muted small">Chênh dưới khoảng {fmtBb(0.03 * pot)} bb có thể chỉ là sai số của lời giải: coi như ngang nhau. {at.worth ? 'Tính theo tiền thưởng (ICM), đổi ra bb.' : 'Tính theo chip, chưa có ICM.'}</p>
+      <p className="muted small">Chênh dưới khoảng {fmtBb(0.03 * pot)} bb có thể chỉ là sai số của lời giải: coi như ngang nhau. {at.worth ? `Tính theo tiền thưởng (ICM), đổi ra bb${bounty ? '; chưa tính bounty' : ''}.` : 'Tính theo chip, chưa có ICM.'}</p>
     </>
   );
 }

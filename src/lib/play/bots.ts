@@ -50,7 +50,7 @@ const FOLDS = { fold: 0.5, below: 1 };
 export const BOTS: readonly Bot[] = [
   { id: 'gto', name: 'Bot GTO', weakness: 'Đánh theo tần suất của solver, có cả bluff và call nhẹ.', post: {} },
   {
-    id: 'bluffer', name: 'Hay bluff', weakness: 'Bet và raise quá nhiều tay yếu sau flop.',
+    id: 'bluffer', name: 'Hay bluff', weakness: 'Raise và bet quá nhiều tay yếu sau flop, rõ nhất ở turn và river.',
     post: { flop: { weak: 0.42, bluff: 0.5, raise: 0.25 }, turn: { weak: 0.4, bluff: 0.5, raise: 0.2 }, river: { weak: 0.4, bluff: 0.5, raise: 0.2 } },
     short: { skew: { open: { call: 0.7, within: 1 } }, text: 'Stack ngắn: all-in từ SB với quá nhiều tay yếu.' },
   },

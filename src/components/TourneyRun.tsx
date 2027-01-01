@@ -350,7 +350,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
       </p>
       <p className="small pf-notice">
         Khi bàn còn ít nhất hai stack từ 12.5bb, bạn chơi đủ như bàn thật: limp, raise nhỏ, 3-bet, cỡ cược tự chọn, flop, turn, river. Khi cả bàn ngắn hơn,
-        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó). Gần tiền, flop, turn và river hai người cũng được giải và chấm theo ICM. Ở các chỗ đó, cú call cuối (river hoặc all-in) vẫn được chấm fold hay call theo giá pot, gần tiền theo ICM. Đối thủ ở các chỗ đó chơi theo quy tắc gần đúng.
+        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó). Ở hai trường hợp này, cú call cuối (river hoặc all-in) vẫn được chấm fold hay call theo giá pot, và đối thủ chơi theo quy tắc gần đúng. Pot hai người thì mọi street đều được chấm; gần tiền chấm theo ICM.
       </p>
       <p className="small pf-settings">
         {fmtInt(settings.fieldSize)} người · {fmtInt(paid)} giải thưởng · {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · {EVENT_LABELS[settings.eventType]}{' '}

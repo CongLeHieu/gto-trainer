@@ -17,7 +17,7 @@ import { isoSize, preflopGameErrors, preflopSizes, PREFLOP_MAX_STACK, SEAT_MIN_S
 import { PF_GRID } from './preflopGrid';
 import { actionLabel, besideSeat, callNode, isCallKind, isCallVsJam, limpNode, nodeDepth, nodeSolution, shortBehind, villainOf, PF_NODE_GROUPS, preflopReport, type PreflopChoice, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
-import { preflopIcmFullChain, preflopIcmGameErrors, preflopModelName } from './preflopIcm';
+import { preflopIcmFullChain, preflopIcmGameErrors, preflopModelName, laterBountiesOnly } from './preflopIcm';
 import { bountyPayoff, MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
 
@@ -409,7 +409,7 @@ async function analyzeWith(u: HhSetup, model: { icm: boolean; bounty: boolean },
   if (own.action === 'allin' && shortBehind(own.game.stacks!, own.node, nodeDepth(own.game, own.node))) return { plan: own, result: { model: null, reason: 'Sau bạn có stack rất ngắn: mô hình coi all-in sâu ngang với raise nhỏ nên không chấm' } };
   const pay = setupGame(u, hand, own.game.stacks!, model);
   if ('reason' in pay) return { plan: own, result: { model: null, reason: pay.reason } };
-  const { bounty, ...rest } = pay.game, icm: MultiGame = { ...rest, ante: own.game.ante };
+  const { bounty } = pay.game, icm: MultiGame = { ...laterBountiesOnly(pay.game), ante: own.game.ante };
   if (model.icm && preflopIcmGameErrors(own.game, icm).length) return { plan: own, result: NO_NODE };
   const sol = await solvers.preflop(own.game, own.node.opener, model.icm ? icm : undefined);
   if (!nodeSolution(sol, own.node) || besideSeat(sol, own.node) !== null) return { plan: own, result: NO_NODE };

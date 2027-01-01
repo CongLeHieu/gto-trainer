@@ -31,7 +31,18 @@ export interface ReportFlop {
   /** Per line: frequency of every action, and the share of the range before that gets there. */
   freq: number[][];
 }
-export interface FlopReport { pot: number; stack: number; lines: ReportLine[]; flops: ReportFlop[] }
+export interface FlopReport { pot: number; stack: number; lines: ReportLine[]; flops: ReportFlop[]; /** Hands the BB never brings to this pot in the preflop model. */ bbLacks: Lack[] }
+export type Lack = 'pairs' | 'ax';
+/** What player `p` (the BB) does not have at the flop: he put those hands in before it. */
+export function lacks(sol: PostflopSolution, p: 0 | 1): Lack[] {
+  const has = { pairs: 0, ax: 0 }, hands = realHands(sol).hands[p], top = Math.max(...hands.map((h) => h.weight));
+  for (const { cards: [a, b], weight } of hands) {
+    if (weight < 0.05 * top) continue;
+    if (rankOf(a) === rankOf(b)) has.pairs++;
+    else if (rankOf(a) === 12 || rankOf(b) === 12) has.ax++;
+  }
+  return (['pairs', 'ax'] as const).filter((k) => has[k] === 0);
+}
 
 export const reportKey = (spot: Pick<PlaySpot, 'id'>, pot: CalledPot): string => `${spot.id}-${pot}`;
 
@@ -100,7 +111,8 @@ export const BOARD_TYPES: readonly BoardType[] = [
   { group: 'Lá cao nhất', key: 'A', label: 'A', is: top(12, 12) },
   { group: 'Lá cao nhất', key: 'K', label: 'K', is: top(11, 11) },
   { group: 'Lá cao nhất', key: 'QJ', label: 'Q hoặc J', is: top(9, 10) },
-  { group: 'Lá cao nhất', key: 'low', label: 'T trở xuống', is: top(0, 8) },
+  { group: 'Lá cao nhất', key: 'mid', label: 'T, 9 hoặc 8', is: top(6, 8) },
+  { group: 'Lá cao nhất', key: 'low', label: '7 trở xuống', is: top(0, 5) },
   { group: 'Có đôi trên board', key: 'paired', label: 'Có đôi', is: paired },
   { group: 'Có đôi trên board', key: 'unpaired', label: 'Ba lá khác nhau', is: (f) => !paired(f) },
   { group: 'Chất', key: 'mono', label: 'Cùng một chất', is: (f) => suits(f) === 1 },
@@ -146,14 +158,26 @@ export function nextRange(sol: PostflopSolution, p: 0 | 1, reach: Float64Array, 
 }
 
 /** The packed summary of scripts/flop-report.ts: lines as [key, player, [[kind, share], …]], flops as [cards, equity, ev OOP, ev IP, [freq, …]]. */
-export type PackedReport = [number, number, [string, number, [string, number][]][], [number[], number, number, number, number[][]][]];
+export type PackedReport = [number, number, [string, number, [string, number][]][], [number[], number, number, number, number[][]][], Lack[]];
+/** The node of `other`, a solution of the same spot with its own numbering, reached by the actions of `path`; null: it lacks one of them. */
+export function samePath(sol: PostflopSolution, path: readonly number[], other: PostflopSolution): number[] | null {
+  const out = [0];
+  for (let i = 1; i < path.length; i++) {
+    const from = sol.nodes[path[i - 1]], at = other.nodes[out[i - 1]];
+    if (from.type !== 'decision' || at.type !== 'decision') return null;
+    const a = from.actions.find((x) => x.child === path[i])!, b = at.actions.find((x) => x.kind === a.kind && Math.abs(x.to - a.to) < 0.06 * Math.max(1, a.to));
+    if (!b) return null;
+    out.push(b.child);
+  }
+  return out;
+}
 export const packReport = (r: FlopReport): PackedReport => [
-  r.pot, r.stack, r.lines.map((l) => [l.key, l.player, l.acts.map((a) => [a.kind, a.share])]), r.flops.map((f) => [f.flop, f.equity, ...f.ev, f.freq]),
+  r.pot, r.stack, r.lines.map((l) => [l.key, l.player, l.acts.map((a) => [a.kind, a.share])]), r.flops.map((f) => [f.flop, f.equity, ...f.ev, f.freq]), r.bbLacks,
 ];
-export function unpackReport([pot, stack, lines, flops]: PackedReport): FlopReport {
+export function unpackReport([pot, stack, lines, flops, bbLacks]: PackedReport): FlopReport {
   if (!isNum(pot)) throw new Error('flop report');
   return {
-    pot, stack, lines: lines.map(([key, player, acts]) => ({ key, player: player as 0 | 1, acts: acts.map(([kind, share]) => ({ kind: kind as ActionKind, share })) })),
+    pot, stack, bbLacks, lines: lines.map(([key, player, acts]) => ({ key, player: player as 0 | 1, acts: acts.map(([kind, share]) => ({ kind: kind as ActionKind, share })) })),
     flops: flops.map(([flop, equity, a, b, freq]) => ({ flop, equity, ev: [a, b], freq })),
   };
 }
@@ -168,7 +192,7 @@ export function ownFlopConfig(s: PreflopSpot, pot: CalledPot, flop: number[]): P
   return { ...c, streets: { ...c.streets, flop: { ...f, betSizes: f.betSizes.map((x) => x.filter((b) => b !== 0.75)) as [number[], number[]] } } };
 }
 /** Stops of such a solve (% pot, iterations, time). */
-export const OWN_FLOP_LIMITS = { targetExploitability: 0.5, maxIterations: 80, maxMs: 90_000 };
+export const OWN_FLOP_LIMITS = { targetExploitability: 0.5, maxIterations: 80, maxMs: 180_000 };
 
 // --- On prizes instead of chips (ICM) -------------------------------------------------------------------------------------
 

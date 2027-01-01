@@ -1060,9 +1060,9 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
 - Sizes follow the shorter stack of the pair (a third / half of it, §2). Called pots: §2.1 at the pair's effective SPR.
 - ICM (§9.5) takes the same stacks. Bounties: `preflopIcmGame(…, { icm, bounty })` = the push/fold payoff game
   (pushfoldMulti `gameUtility`), only with own stacks (B-61). The winner of a busted player's last chips gets his bounty;
-  two busted at once are paid one by one. In called pots the stacks go in as often as if the pot also held the average
-  bounty each player can win (`PreflopPayoff.bounty`): an estimate, not measured; big bounties still make the model
-  jam more than players do.
+  two busted at once are paid one by one. How often the stacks go in after a called pot is measured
+  with our postflop solver (`scripts/measure-bounty.ts`, `stacksIn`, B-129): on chips 9 % at SPR 2.9, 6 % at 6.2, about half under ICM, and a third more per pot-sized bounty (until
+  2027-01-01 the bounty counted as money in the pot, which overdid it 3 to 4 times at 20bb).
 - Later openers follow §9.5: with at most two of them they are solved under the same payoffs, else they play chipEV.
   With own stacks those chipEV answers are solved on the spot and stop early (`roughOpener`): same ranges to 0.1 point, UTG 9-max 23 s instead of 43.
 - Imported hands (`hhAnalysis.ts` `ownStacksPlan`): scored on the grid at the nearest uniform stack first; an inaccuracy or worse is

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { bubbleFactorMatrix, poolBuyIns } from '../src/lib/icm';
 import { bountyPayoff, gameFromSettings, gameUtility, multiGameErrors, solveMultiPushFold } from '../src/lib/pushfoldMulti';
+import { laterBountiesOnly, preflopIcmGame, preflopIcmPayoff } from '../src/lib/preflopIcm';
 import { confrontationBfs, heroChipValue } from '../src/lib/study';
 import { bountyMean, sitePreset, type TournamentSettings, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
 import { rangePercent } from '../src/lib/hands';
@@ -34,4 +35,18 @@ describe('ICM with bounties (B-128)', () => {
     expect(calls(pko)).toBeGreaterThan(calls(plain) + 8);
     expect(bountyPayoff(pko, 1) / gameUtility(pko).chipValue).toBeGreaterThan(1);
   });
+});
+
+// QA realism-10 R-1: the preflop solver, which leaves the bounty of the hand to the caller, keeps the later ones.
+it('a preflop game without this hand\'s bounty prices chips as push/fold does', () => {
+  const s = { ...withStage(withEventType(withFieldSize(sitePreset('gg'), 1000), 'pko'), 'bubble'), stacks: [30, 25, 14, 22, 12, 35, 10, 41] };
+  const r = preflopIcmGame(s, 25, true, { icm: true, bounty: true });
+  if ('reason' in r) throw new Error(r.reason);
+  const only = laterBountiesOnly(r.game), pf = preflopIcmPayoff(only);
+  expect(pf.chipValue).toBeCloseTo(gameUtility(r.game).chipValue, 12);
+  expect(pf.bounty!(1)).toBe(0);
+  const bust = r.game.stacks.slice(); bust[0] += bust[1]; bust[1] = 0;
+  const plain = gameUtility({ ...r.game, bounty: undefined }).util(bust);
+  expect(pf.util(bust, 0, 1)[0]).toBeGreaterThan(plain[0]); // the later bounties, not the one of this hand
+  expect(pf.util(bust, 0, 1)[0]).toBeCloseTo(pf.util(bust)[0], 12);
 });

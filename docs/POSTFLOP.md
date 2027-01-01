@@ -40,14 +40,14 @@ Chips are not money near the prizes, so the solver takes a worth per result (`Po
   is where a bounty is won. The same table serves every chop, fold and showdown of the tree.
 - **In the solver** the game is no longer constant-sum: each showdown carries the mean and half the gap of win and loss, and the worth of a tie, per player; exploitability = (sum of what each
   gains by a best answer) / 2 / pot. DCFR has no guarantee there; measured on bubble spots it converges faster than on chips (flop, 60 iterations: 0.22 % of the pot against 0.44 %).
-- **Seen:** BTN 40bb against the BB on the bubble, everybody equal: the c-bet goes from nearly always, mostly big, to about two in three, mostly small; fewer raises and all-ins. As in published ICM work.
+- **Seen:** BTN 40bb against the BB on the bubble, everybody equal: the c-bet goes from nearly always, mostly big, to about two in three, mostly small; fewer raises and all-ins, as in published ICM work. It depends on the board: on 976 two-tone at 20bb the player who bets does so more (66 to 90 %), since folds are worth more.
 - **Where:** the tournament run near the money (TRAINER.md §7.1) and Tra cứu > Sau flop, "Bubble" and "Bàn cuối": the preflop ranges are the ICM ones of the same table, everybody with the same stack, the prizes those of the settings.
 - **Not in it:** later hands (FGS), players out of the pot busting elsewhere, bounties in the lookup.
 
 ## Lookup by board type (2027-01-01)
 `scripts/flop-report.ts` writes `src/lib/play/flop-report.json` from the shipped flops (run it after every new flop set; a test fails otherwise): per pot and flop, how often each side checks, bets, raises.
 Tra cứu > Sau flop (`PostflopTab.tsx`, `flopLookup.ts`) averages it by type of board, opens any of the flops, and walks it to the river: turn and river are solved in the browser with the ranges that took the
-line. An own flop is solved on the spot (30 to 120 s). Check: `qa/scripts/postflop-lookup.cjs`.
+line. An own flop is solved on the spot (1 to 3 minutes, `OWN_FLOP_LIMITS`; above 1 % of the pot the chip comparison is hidden). `bbLacks` in the report: hands the preflop model never brings to the pot (pairs, Ax; B-49b), said on the page. Check: `qa/scripts/postflop-lookup.cjs`.
 
 ## P4-2 — flop + turn + river
 - **Game**: a 3-card board solves the whole hand: flop betting, a chance node over 49 turns, turn betting, 48 rivers each.

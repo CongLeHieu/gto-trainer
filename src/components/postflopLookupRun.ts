@@ -24,6 +24,7 @@ export function reportOf(spot: PlaySpot, pot: CalledPot): FlopReport | null {
 }
 export const LOOKUP_SPOTS = FLOP_SPOTS.filter((s) => s.pots.some((p) => reportOf(s, p)));
 
+export type LookupModel = 'chips' | IcmStage;
 /** A street of the hand: its solution, and the nodes walked through. */
 export interface StreetAt {
   board: number[];
@@ -35,9 +36,11 @@ export interface StreetAt {
   loss(node: number, villain: Float64Array): Promise<Float64Array>;
   /** Solved here and now (not a shipped flop). */
   live: boolean;
+  /** Chips, or the prizes at a stage of the tournament. */
+  model: LookupModel;
   /** What the results are worth on later streets, when not chips. */
   worth?: ReturnType<typeof stageWorth>;
-  /** The same flop played for chips, to compare: the same tree. */
+  /** The same flop played for chips, to compare (samePath). */
   chips?: PostflopSolution;
 }
 export interface LookupState {
@@ -48,7 +51,7 @@ export interface LookupState {
   /** Board type the list of flops is narrowed to. */
   type: string | null;
   /** Chips, or the prizes at this stage of the tournament. */
-  model: 'chips' | IcmStage;
+  model: LookupModel;
   streets: StreetAt[];
   /** What is being solved or loaded. */
   busy: { text: string; slow: boolean; since: number } | null;
@@ -58,13 +61,17 @@ export const lookup = moduleStore<LookupState>({ spot: 'btn40', pot: 'srp', line
 export const spotNow = (s: Pick<LookupState, 'spot'>): PlaySpot => LOOKUP_SPOTS.find((x) => x.id === s.spot) ?? LOOKUP_SPOTS[0];
 
 let job: AbortController | null = null;
+/** A street solved again for the losses of a hand, after the worker went on to another one. */
+let again: AbortController | null = null;
 export function stopLookup() {
+  again?.abort();
   job?.abort();
   job = null;
   lookup.set({ busy: null });
 }
 /** Runs one load or solve at a time; `f` returns the streets to show. */
 async function run(text: string, slow: boolean, f: (signal: AbortSignal) => Promise<StreetAt[]>) {
+  again?.abort();
   job?.abort();
   const mine = (job = new AbortController());
   lookup.set({ busy: { text, slow, since: Date.now() }, error: '' });
@@ -87,18 +94,32 @@ export function closeHand() {
   lookup.set({ streets: [], error: '' });
 }
 
-async function solved(config: PostflopConfig, limits: Parameters<typeof liveSolve>[1], signal: AbortSignal): Promise<StreetAt> {
-  const s = await liveSolve(config, limits, signal);
+/** The street the worker solved last: only its losses can be asked without solving it again. */
+let latest: PostflopConfig | null = null;
+async function solved(config: PostflopConfig, limits: Parameters<typeof liveSolve>[1], signal: AbortSignal, model: LookupModel): Promise<StreetAt> {
+  let s = await liveSolve(config, limits, signal);
+  latest = config;
+  /** By node: a street is always walked with the same hands. */
+  const known = new Map<number, Float64Array>();
   return {
-    board: config.board, pot: config.pot, stack: config.stack, sol: s.sol, path: [0], live: true,
+    board: config.board, pot: config.pot, stack: config.stack, sol: s.sol, path: [0], live: true, model,
     loss: async (node, villain) => {
-      const n = s.sol.nodes[node];
-      return lossOf(await s.actionEv(node, villain), n.type === 'decision' ? s.sol.hands[n.player].length : 1);
+      const was = known.get(node), n = s.sol.nodes[node];
+      if (was) return was;
+      if (latest !== config) {
+        again?.abort();
+        again = new AbortController();
+        s = await liveSolve(config, limits, again.signal);
+        latest = config;
+      }
+      const loss = lossOf(await s.actionEv(node, villain), n.type === 'decision' ? s.sol.hands[n.player].length : 1);
+      known.set(node, loss);
+      return loss;
     },
   };
 }
 const shipped = (f: SolvedFlop): StreetAt => ({
-  board: f.flop, pot: f.pot, stack: f.stack, sol: realHands(f.sol), path: [0], live: false,
+  board: f.flop, pot: f.pot, stack: f.stack, sol: realHands(f.sol), path: [0], live: false, model: 'chips',
   loss: async (node) => f.loss.get(node) ?? new Float64Array(0),
 });
 
@@ -127,7 +148,7 @@ function solveFlop(cards: number[], settings: TournamentSettings, chips?: { i: n
     signal.throwIfAborted();
     const s = preflopSpot(game, res, bbSeat(spot), pot);
     if (!s) throw new Error('Trong lời giải preflop, không có tay nào đi tới pot này.');
-    const at = await solved({ ...ownFlopConfig(s, pot, cards), utility: worth?.(s.pot, s.stack) }, OWN_FLOP_LIMITS, signal);
+    const at = await solved({ ...ownFlopConfig(s, pot, cards), utility: worth?.(s.pot, s.stack) }, OWN_FLOP_LIMITS, signal, model);
     const was = chips && realHands((await fetchFlop(spot.id, pot, chips.i, chips.suits)).sol);
     return [{ ...at, worth, ...(was ? { chips: was } : {}) }];
   });
@@ -150,6 +171,6 @@ export function dealNext(card: number) {
     if (!a || !b) throw new Error('Theo lời giải, không có tay nào đi tới đây: chọn nhánh khác.');
     const pot = at.pot + x[0] + x[1], stack = at.stack - Math.max(...x);
     const config = liveConfig({ board, pot, stack, ranges: [a, b], utility: at.worth?.(pot, stack) });
-    return [...streets, { ...(await solved(config, LIVE_LIMITS[street], signal)), worth: at.worth }];
+    return [...streets, { ...(await solved(config, LIVE_LIMITS[street], signal, at.model)), worth: at.worth }];
   });
 }

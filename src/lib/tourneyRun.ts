@@ -619,7 +619,7 @@ function fieldBusts(st: RunState, left: number, before: number, rand: () => numb
 const HAND_FOR_HAND = 1;
 /**
  * The hero's place when `k` players at other tables go out in the same hand (B-123): before the money, hand for hand, they tie and share the
- * prizes of their places (TDA); at any other time one of them was out first.
+ * prizes of their places (the usual house rule; TDA rule 22 ranks only players of one table); at any other time one of them was out first.
  */
 function bustFinish(st: RunState, place: number, before: number, k: number, rand: () => number): RunFinish {
   const toGo = before - paid(st), tables = 1 + Math.round(st.fieldCount / st.settings.tableSize);

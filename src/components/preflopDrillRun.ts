@@ -21,7 +21,7 @@ import {
 import { joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PfdReplay, PFD_HISTORY_MAX, pfdLevelKey, PFD_LOCAL_KEY, readPfdDecision } from '../lib/drillPreflopHistory';
 import { clearDealable, dealPfd, drawRoll, pfdLevelConfig, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, PfdRng, scorePfd } from '../lib/drillPreflopLevel';
 import { preflopGameErrors, preflopSizes } from '../lib/preflop';
-import { preflopIcmGame } from '../lib/preflopIcm';
+import { laterBountiesOnly, preflopIcmGame } from '../lib/preflopIcm';
 import { priceText } from '../lib/pots';
 import { drawResteal, restealClasses, restealConfig, restealSide } from '../lib/resteal';
 import { bountyOpen, type BountyDoubt, drawUneven, heroHunted, nearestStack, oneAnswer, PER_TABLE, pickUneven, softBounty, TABLES, unevenClasses, unevenConfig, unevenSide, unevenUnits, withBounty } from '../lib/unevenStacks';
@@ -272,9 +272,9 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
   let icmOff: string | null = null;
   let icm = null;
   if (model === 'icm') {
-    const ig = preflopIcmGame(settings, stackBb, !!uneven);
+    const ig = preflopIcmGame(settings, stackBb, !!uneven, { icm: true, bounty: !!uneven?.bounty });
     icmOff = uneven ? ('reason' in ig ? icmOffText(ig.reason, true) : null) : pfdIcmOffText('reason' in ig ? ig.reason : null, game);
-    if (!icmOff && 'game' in ig) icm = ig.game;
+    if (!icmOff && 'game' in ig) icm = laterBountiesOnly(ig.game);
   }
   const withIcm = !!icm, res = await request(t, { kind: 'preflop', game, opener, ...(icm ? { icm, lean: true } : {}) });
   /** What each seat's bounty is worth to the player who takes it, in the unit of the EVs (unevenStacks.ts withBounty). */

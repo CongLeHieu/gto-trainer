@@ -16,6 +16,7 @@ import { EVENT_LABELS, hasBounty, tableLabel, TournamentSettings } from '../lib/
 import {
   canOvercall, defaultRunConfig, HeroAct, onPost, overcallInHeroBb, overcallRanges, reportFor, RUN_STARTS, RunConfig, RunStart, RunState,
 } from '../lib/tourneyRun';
+import { newId } from '../lib/uuid';
 import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
 
@@ -35,7 +36,7 @@ function loadTally(): Tally {
 
 const store = moduleStore({ start: 'nearBubble' as RunStart, hand: null as Hand | null, busy: false, err: '', saveErr: '', today: NO_TALLY, all: loadTally(), drill: '' });
 /** One session per page load in the history. */
-const session = crypto.randomUUID();
+const session = newId();
 const configOf = (s: TournamentSettings, start: RunStart): RunConfig => ({ ...defaultRunConfig(s), start });
 
 /** The stage picked, or the first one these settings have. */
