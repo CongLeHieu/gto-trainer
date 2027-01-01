@@ -50,14 +50,14 @@ describe('B-61 AC 2: default per-seat bounties = bountyMean', () => {
 });
 
 describe('B-61 AC 3: bountyRatio', () => {
-  it('GG PKO mid, per-seat stacks all 20bb, no bounties: 1.414×, ≈ 21.2bb, ratio ≈ 1.06 (warning)', () => {
+  it('GG PKO mid, per-seat stacks all 20bb, no bounties: 1.414×, ≈ 8.3bb, ratio ≈ 0.41 (no warning)', () => {
     const s = { ...gg, stacks: new Array<number>(8).fill(20) };
     const g = gameFromSettings(s, choice()).game;
     const r = bountyRatio(s, g.bounty!.units, 20)!;
     expect(r.meanUnits).toBeCloseTo(1.414, 3);
-    expect(r.bb).toBeCloseTo(21.2, 1);
-    expect(r.ratio).toBeCloseTo(1.06, 2);
-    expect(r.ratio > 1).toBe(true);
+    expect(r.bb).toBeCloseTo(8.25, 1);
+    expect(r.ratio).toBeCloseTo(0.41, 2);
+    expect(r.ratio > 1).toBe(false);
   });
   it('null without a bounty event', () => {
     expect(bountyRatio(sitePreset('stars'), [1, 1], 20)).toBeNull();

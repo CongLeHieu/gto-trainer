@@ -85,11 +85,19 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 - "Luyện stack lệch" (`src/lib/unevenStacks.ts`): every table is drawn (log-normal stacks around the settings' average, kept in 18–30bb; 4–80bb a seat), the
   opener's sub-game is solved at those stacks (PREFLOP.md §12), and up to `PER_TABLE` questions are asked from one solve, so the next hand is mostly ready at
   once. Hero from 10bb, at most 60bb at stake: this also covers the re-shove over a small open at 10–14bb and the all-in over a short shove (R-4).
+- Near the money and later the stacks spread more; a re-shove from 14bb or less comes up three times as often. A shove that nobody would fold to is not asked.
 - A question needs stacks that differ by half or more among the players who matter. ICM: only the last openers (their later seats are solved with ICM too).
 - PKO / KO: the sub-game is solved without bounties. Where the hero can call the all-in of somebody he covers, equity × bounty is added to the call
-  (`withBounty`), against the range that is shoved for chips. In pots that are still played the bounty is not counted: the screen says so, no hand that chips fold
-  is dealt there, and a bolder answer than the chips' best costs an Inaccuracy at most (`softBounty`). The solver's own bounty model is not used for grades:
-  at 1× ≈ 11bb it opens every hand on the BTN.
+  (`withBounty`), against the range that is shoved for chips. In pots that are still played the bounty is not counted: the screen says so, a hand that chips fold
+  is dealt only when it trails by enough that a bounty does not change it (`clearFold`: 0.25bb as opener, 0.6bb facing an open, 0.1bb in ICM; measured with
+  `qa/scripts/uneven-foldband.mts`), and a bolder answer than the chips' best costs an Inaccuracy at most (`softBounty`). The same cap holds for passing on a thin
+  all-in when somebody who covers the hero would call for his bounty, and for folding a call that only the bounty makes with players behind.
+- Value of a bounty, in every view (`pushfoldMulti.ts` `bbPerBuyIn`): the cash paid now × chips in play / (prizes not paid yet + bounties left), × (1 − 2 / players left):
+  a starting bounty of a 50 % PKO is a quarter of a stack on the first hand, 9.4bb in GTO Wizard's example (200 entries, 70 % left, 50bb) and nothing heads-up, where the winner takes
+  both heads anyway. Until round 8 it was 2–3 times as much. In ICM the bounty is scaled by prizes / (prizes + bounties left); the lower risk premium that the later bounties bring is not
+  modelled (B-128).
+- With that value the solver's own bounty model (PREFLOP.md §12) opens and calls all-ins sensibly but still flats an open too wide (UTG+2 39 % over a short UTG+1), and takes
+  5–14 s a table: not used for grades yet (B-129).
 - Decisions keep the table (`spot.stacks`, `spot.bounties`), are filed under the nearest grid stack and can be drilled again; "Xem lời giải" is not offered (Study shows the settings' own table).
 - B-93: a saved "Thiết lập giải" reaches the running drill (preflop, and the random push/fold drill) from the next hand; the session goes on. Steps of the daily plan and custom drills keep their own.
 

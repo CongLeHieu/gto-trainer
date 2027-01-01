@@ -13,8 +13,9 @@ import { bountyMean, hasBounty, TournamentSettings } from './tournament';
 /** Stacks of a dealt table, bb; the average is the settings', kept in the range where people have both a raise and an all-in. */
 export const UNEVEN_MIN = 4, UNEVEN_MAX = 80;
 const AVG_MIN = 18, AVG_MAX = 30;
-/** Log-normal spread of the stacks at a table: about one seat in six has less than 0.55 of the average, one in six more than 1.6. */
-const SPREAD = 0.55;
+/** Log-normal spread of the stacks at a table: about one seat in six has less than 0.55 of the average, one in six more than 1.6; near the money and later there are more short stacks. */
+const SPREAD = 0.55, LATE_SPREAD = 0.68;
+const spreadOf = (s: TournamentSettings): number => (s.playersLeft <= 1.25 * s.payouts.length ? LATE_SPREAD : SPREAD);
 /** The chips the hero can lose at a dealt decision: shorter is the push/fold drill's. */
 const MIN_DEPTH = 10, MAX_DEPTH = 60;
 /** Somebody in the hand has at least this many times the chips of somebody else who matters: else the table is an even one. */
@@ -42,8 +43,8 @@ export const unevenSeats = (s: Pick<TournamentSettings, 'tableSize' | 'playersLe
 
 /** A table: log-normal stacks around the average and, in a PKO / KO, bounties that are bigger on the bigger stacks. */
 export function drawUneven(s: TournamentSettings, rand: () => number): TournamentSettings {
-  const n = unevenSeats(s), avg = Math.min(AVG_MAX, Math.max(AVG_MIN, s.avgStackBb));
-  const stacks = Array.from({ length: n }, () => Math.min(UNEVEN_MAX, Math.max(UNEVEN_MIN, roundTo(avg * Math.exp(SPREAD * normal(rand) - (SPREAD * SPREAD) / 2), 0.5))));
+  const n = unevenSeats(s), spread = spreadOf(s), avg = Math.min(AVG_MAX, Math.max(AVG_MIN, s.avgStackBb));
+  const stacks = Array.from({ length: n }, () => Math.min(UNEVEN_MAX, Math.max(UNEVEN_MIN, roundTo(avg * Math.exp(spread * normal(rand) - (spread * spread) / 2), 0.5))));
   return unevenSettings(s, stacks, hasBounty(s.eventType) && s.bounty ? drawBounties(stacks, bountyMean(s.fieldSize, s.playersLeft, s.bounty.progressive), rand) : undefined);
 }
 
@@ -71,19 +72,22 @@ export function unevenUnits(s: TournamentSettings, kinds: readonly PreflopNodeKi
         // A short stack's shove is a normal call for a deep hero; any other pot needs chips to play for.
         if (kind === 'vsJam' ? stacks[k] > OPEN_JAM_MAX : depth < MIN_DEPTH) continue;
         if (Math.max(...near) < MIN_RATIO * Math.min(...near)) continue;
-        out.push({ stackBb: game.stackBb, node, key: `${kind}:${k}:${isCallKind(kind) ? `${node.caller}:` : ''}${responderOf(node)}` });
+        out.push({ stackBb: game.stackBb, heroBb: stacks[node.hero], node, key: `${kind}:${k}:${isCallKind(kind) ? `${node.caller}:` : ''}${responderOf(node)}` });
       }
     }
   }
   return out;
 }
 
+/** A re-shove from a stack this short is what people meet most and the even-stack drill never asks: three times as likely. */
+const SHORT_BB = 14, SHORT_WEIGHT = 3;
+
 /** The next question at a table: the kind by WEIGHT, then any of its decisions. */
 export function pickUneven(units: readonly PfdUnit[], rand: () => number): PfdUnit | null {
   const kinds = [...new Set(units.map((u) => u.node.kind))];
   if (!kinds.length) return null;
   const kind = pick(kinds.flatMap((k) => Array<PreflopNodeKind>(WEIGHT[k] ?? 1).fill(k)), rand);
-  return pick(units.filter((u) => u.node.kind === kind), rand);
+  return pick(units.filter((u) => u.node.kind === kind).flatMap((u) => Array<PfdUnit>(kind === 'vsRaise' && u.heroBb! <= SHORT_BB ? SHORT_WEIGHT : 1).fill(u)), rand);
 }
 
 /** Questions asked from one solved table: each has other cards and mostly another seat, and the solve takes seconds. */
@@ -114,18 +118,44 @@ export function withBounty(r: PreflopReport, covers: (p: number) => boolean, bb:
 export const bountyOpen = (r: PreflopReport, covers: (p: number) => boolean): boolean =>
   !isCallVsJam(r.node.kind) && r.labels.some((_, p) => p !== r.node.hero && covers(p) && (p === villainOf(r.node) || p === r.node.caller || (p > r.node.hero && behindActs(r.node.kind))));
 
-/**
- * The hands to deal at a node. Where the bounties are not counted (`open`) no hand that chips fold: with a bounty to win, playing it can be right.
- */
-export const unevenClasses = (r: PreflopReport, open: boolean): number[] =>
-  r.best.flatMap((b, h) => (dealable(r, h) && !(open && r.actions[b] === 'fold') ? [h] : []));
+/** In a PKO / KO somebody still in the hand has the hero covered: he plays for the hero's bounty, which the villains' ranges leave out. */
+export const heroHunted = (r: PreflopReport, covered: (p: number) => boolean): boolean =>
+  !isCallVsJam(r.node.kind) && r.actions.includes('allin') && r.labels.some((_, p) => p !== r.node.hero && covered(p) && (p === villainOf(r.node) || p === r.node.caller || (p > r.node.hero && behindActs(r.node.kind))));
 
-const RANK: Record<PfAction, number> = { fold: 0, call: 1, raise: 2, allin: 3 };
-/** An answer bolder than the chips' best, with a bounty to win that is not counted: an Inaccuracy at most. */
-export function softBounty(score: PfdScore, r: PreflopReport, open: boolean): PfdScore {
-  if (!open || RANK[r.actions[score.chosen]] <= RANK[r.actions[score.best]] || score.lossBb <= CALL_LOW_CAP_BB) return score;
-  return { ...score, lossBb: CALL_LOW_CAP_BB, losses: score.losses.map((x, i) => (i === score.chosen ? CALL_LOW_CAP_BB : x)), grade: 'inaccuracy', soft: true };
+/**
+ * How far the best other answer must trail a fold, in bb, for the fold to stand with the bounties counted. Measured against the solver with
+ * bounties, which itself plays too loose after an open (qa/scripts/uneven-foldband.mts): beyond these it folds at least nine hands in ten.
+ */
+const CLEAR_RFI_BB = 0.25, CLEAR_FOLD_BB = 0.6, CLEAR_ICM_BB = 0.1;
+/** Chips fold this hand by so much that a bounty to win does not change it. */
+function clearFold(r: PreflopReport, h: number, icm: boolean): boolean {
+  const f = r.actions.indexOf('fold');
+  return r.best[h] === f && -Math.max(...r.evVsFold.filter((_, i) => i !== f).map((e) => e[h])) >= (icm ? CLEAR_ICM_BB : r.node.kind === 'rfi' ? CLEAR_RFI_BB : CLEAR_FOLD_BB);
 }
+
+/** The hands to deal at a node. Where the bounties are not counted (`open`) no hand that chips fold by little: with a bounty to win, playing it can be right. */
+export const unevenClasses = (r: PreflopReport, open: boolean, icm = false): number[] =>
+  r.best.flatMap((b, h) => (dealable(r, h) && (!open || r.actions[b] !== 'fold' || clearFold(r, h, icm)) ? [h] : []));
+
+/** What the bounties leave uncertain at a node. */
+export interface BountyDoubt { /** See bountyOpen. */ open: boolean; /** See heroHunted. */ hunted: boolean; icm: boolean; /** The answer without the bounty, where one was added. */ chip: PreflopReport | null }
+/**
+ * An Inaccuracy at most: an answer bolder than the chips' best with a bounty to win that is not counted; passing on a thin all-in when somebody
+ * who covers the hero would call for his bounty; folding a call that only the bounty makes, with players behind who may come in too.
+ */
+export function softBounty(score: PfdScore, r: PreflopReport, h: number, d: BountyDoubt): PfdScore {
+  const chosen = r.actions[score.chosen], best = r.actions[score.best];
+  const bolder = d.open && RANK[chosen] > RANK[best] && !clearFold(r, h, d.icm);
+  const thin = d.hunted && best === 'allin' && score.lossBb < (d.icm ? CLEAR_ICM_BB : CLEAR_FOLD_BB);
+  const crowded = chosen === 'fold' && r.node.kind === 'vsJam' && r.node.hero < r.labels.length - 1 && bountyTurned(r, d.chip, h);
+  if (!(bolder || thin || crowded) || score.lossBb <= CALL_LOW_CAP_BB) return score;
+  return { ...score, lossBb: CALL_LOW_CAP_BB, losses: score.losses.map((x, i) => (i === score.chosen ? CALL_LOW_CAP_BB : x)), grade: 'inaccuracy', soft: true, bounty: true };
+}
+const RANK: Record<PfAction, number> = { fold: 0, call: 1, raise: 2, allin: 3 };
+
+/** One action for (almost) every hand, or a shove nobody folds to: known before the cards. */
+const ONE_ANSWER_PCT = 97;
+export const oneAnswer = (r: PreflopReport): boolean => r.summary.some((x) => x.pct > ONE_ANSWER_PCT || (x.action === 'fold' && isCallVsJam(r.node.kind) && x.pct < 100 - ONE_ANSWER_PCT));
 
 /** A hand that chips alone fold to this all-in and the bounty makes a call. */
 export const bountyTurned = (r: PreflopReport, chip: PreflopReport | null, h: number): boolean =>

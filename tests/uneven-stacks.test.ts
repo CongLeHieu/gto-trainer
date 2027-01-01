@@ -9,7 +9,7 @@ import { HAND_BY_LABEL } from '../src/lib/hands';
 import { preflopIcmGame } from '../src/lib/preflopIcm';
 import { preflopService } from '../src/lib/preflopService';
 import { sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
-import { bountyOpen, bountyTurned, drawUneven, pickUneven, unevenClasses, unevenConfig, unevenSettings, unevenUnits, withBounty } from '../src/lib/unevenStacks';
+import { bountyOpen, bountyTurned, drawUneven, heroHunted, pickUneven, softBounty, unevenClasses, unevenConfig, unevenSettings, unevenUnits, withBounty } from '../src/lib/unevenStacks';
 import { shippedTieMatrix } from './helpers';
 
 const base = withStage(withFieldSize(sitePreset('gg'), 1000), 'mid'), freeze = withEventType(base, 'freezeout'), pko = withEventType(base, 'pko');
@@ -72,7 +72,24 @@ describe('questions', () => {
     expect(withBounty(chip, () => false, 12)).toBe(chip); // covered by the shover: nothing to win
     const o = at('rfi', 5), open = bountyOpen(o, covers(5));
     expect(open).toBe(false); // 12bb covers nobody behind
-    expect(unevenClasses(o, true).every((h) => o.actions[o.best[h]] !== 'fold')).toBe(true);
+  }, 60000);
+  it('bounties left out of the answer cost an Inaccuracy at most, a clear fold stays a clear fold', async () => {
+    // The CO (40bb) opens; the SB has 12bb and everybody covers him.
+    const stacks = [30, 26, 40, 22, 40, 35, 12, 30], t = unevenSettings(pko, stacks), g = preflopGameFromSettings(t, 0, true);
+    const res = await svc.get(g, 4), at = (hero: number) => preflopReport(res, { kind: 'vsRaise', hero, opener: 4 }, res.equities), covered = (hero: number) => (p: number) => stacks[p] >= stacks[hero];
+    const sb = at(6), a = (r: typeof sb, x: string) => r.actions.indexOf(x as 'fold'), none = { open: false, hunted: false, icm: false, chip: null };
+    expect(heroHunted(sb, covered(6))).toBe(true);
+    const AA = HAND_BY_LABEL.get('AA')!.index, strong = scorePfd(sb, AA, a(sb, 'fold')).score;
+    expect(softBounty(strong, sb, AA, { ...none, hunted: true })).toBe(strong); // not a thin all-in
+    // Dealt: what chips play, and the folds a bounty does not change.
+    const folds = (open: boolean) => unevenClasses(sb, open).filter((h) => sb.actions[sb.best[h]] === 'fold');
+    expect(folds(true)).toContain(HAND_BY_LABEL.get('72o')!.index);
+    expect(folds(true).length).toBeLessThan(folds(false).length);
+    const trash = HAND_BY_LABEL.get('72o')!.index, wild = scorePfd(sb, trash, a(sb, 'allin')).score;
+    expect(softBounty(wild, sb, trash, { ...none, open: true })).toBe(wild);
+    const close = sb.best.findIndex((b, h) => sb.actions[b] === 'fold' && -sb.evVsFold[a(sb, 'allin')][h] > 0.35 && -Math.max(sb.evVsFold[a(sb, 'call')][h], sb.evVsFold[a(sb, 'allin')][h]) < 0.5), s = scorePfd(sb, close, a(sb, 'allin')).score;
+    expect(softBounty(s, sb, close, none)).toBe(s);
+    expect(softBounty(s, sb, close, { ...none, open: true })).toMatchObject({ grade: 'inaccuracy', soft: true, bounty: true });
   }, 60000);
   it('facing a 3-bet only the 3-bettor has a bounty to win: the seats behind have folded', async () => {
     const stacks = [30, 30, 30, 12, 20, 15, 18, 50], t = unevenSettings(pko, stacks), g = preflopGameFromSettings(t, 0, true), covers = (p: number) => stacks[2] >= stacks[p];

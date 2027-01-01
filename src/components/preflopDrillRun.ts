@@ -24,7 +24,7 @@ import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
 import { priceText } from '../lib/pots';
 import { drawResteal, restealClasses, restealConfig, restealSide } from '../lib/resteal';
-import { bountyOpen, drawUneven, nearestStack, PER_TABLE, pickUneven, softBounty, TABLES, unevenClasses, unevenConfig, unevenUnits, withBounty } from '../lib/unevenStacks';
+import { bountyOpen, type BountyDoubt, drawUneven, heroHunted, nearestStack, oneAnswer, PER_TABLE, pickUneven, softBounty, TABLES, unevenClasses, unevenConfig, unevenUnits, withBounty } from '../lib/unevenStacks';
 import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport, villainOf, besideText, icmOffText, shovesForShort, SHOVES_FOR_SHORT_TEXT } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
 import { bountyPayoff } from '../lib/pushfoldMulti';
@@ -39,7 +39,7 @@ export interface Solved {
   r: PreflopReport;
   hard: readonly number[];
   /** Exercise "Stack lệch": the hands dealt at the node, the table (action order), and the node without the bounty of an all-in he can call. */
-  uneven?: { deal: readonly number[]; stacks: readonly number[]; bounties: readonly number[] | null; /** A 1× bounty, bb. */ bountyBb: number | null; /** A bounty the hero could win is not counted here. */ open: boolean; chip: PreflopReport | null };
+  uneven?: { deal: readonly number[]; stacks: readonly number[]; bounties: readonly number[] | null; /** A 1× bounty, bb. */ bountyBb: number | null; /** The price of the call with the bounty in the pot, 0..1. */ need: number | null } & BountyDoubt;
   /** The settings the run was on when it was prepared (`settings`: what it was solved for). */
   base: TournamentSettings;
   settings: TournamentSettings;
@@ -289,17 +289,20 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
   const at = (node: PreflopNode, chips: PreflopReport, closeHands: readonly number[], level: DrillLevel | null, base: TournamentSettings): Solved => {
     const z = pfdSizes(res, node), { n } = game, covers = (p: number) => game.stacks![node.hero] >= game.stacks![p];
     const r = paid ? withBounty(chips, covers, paid[villainOf(node)]) : chips, hard = r === chips ? closeHands : hardClassesPf(r), open = !!paid && bountyOpen(r, covers);
+    const hunted = !!paid && heroHunted(r, (p) => game.stacks![p] >= game.stacks![node.hero]), pr = pfdPrice(game, node, z);
     const notes = pfdNotes(n, node, r.actions, r.stackBb, game.sbLimp);
     if (r.beside !== undefined) notes.push(besideText(r, r.beside));
-    if (open) notes.push('Bạn có thể ăn bounty của người ít chip hơn, nhưng khi pot còn đánh tiếp thì bài này mới tính chip, chưa cộng bounty. Ngoài đời bạn chơi rộng hơn một chút; chơi mạnh hơn lời giải chỉ bị tính tối đa mức Hơi lệch.');
+    if (open) notes.push('Bạn có thể ăn bounty của người ít chip hơn, nhưng khi pot còn đánh tiếp thì bài này mới tính chip, chưa cộng bounty. Ngoài đời bạn chơi rộng hơn một chút: chơi mạnh hơn lời giải ở tay sát nút chỉ bị tính tối đa mức Hơi lệch.');
+    if (hunted) notes.push('Có người đủ chip để loại bạn, họ sẽ call all-in của bạn rộng hơn vì muốn lấy bounty. Lời giải chưa tính điều đó: bỏ qua một all-in mỏng chỉ bị tính tối đa mức Hơi lệch.');
     if (shovesForShort(r)) notes.push(SHOVES_FOR_SHORT_TEXT);
     return {
       r, hard, base, settings, labels: res.labels, stackBb: uneven ? nearestStack(r.stackBb) : stackBb, live: preflopSizes(game, 0).allIn,
       prompt: pfdPrompt(n, node, z, game.stacks?.[node.hero] ?? stackBb, node.kind === 'vsJam' && r.actions.includes('allin')),
-      seats: seatStates(n, node, z), notes, price: priceText(pfdPrice(game, node, z), withIcm, r.actions.includes('call')), model: withIcm ? 'ICM' : 'chipEV',
+      seats: seatStates(n, node, z), notes, price: priceText(pr, withIcm, r.actions.includes('call')), model: withIcm ? 'ICM' : 'chipEV',
       situation: withIcm ? icmSituationText(settings, stackBb, !!uneven) : null, icmOff, source: res.source, level,
       ...(uneven ? { uneven: {
-        deal: unevenClasses(r, open), stacks: game.stacks!, open, chip: r === chips ? null : chips, bounties: units, bountyBb: paid && paid[0] / units![0],
+        deal: unevenClasses(r, open, withIcm), stacks: game.stacks!, open, hunted, icm: withIcm, chip: r === chips ? null : chips,
+        need: r === chips || withIcm ? null : pr.toCall / (pr.pot + pr.toCall + paid![villainOf(node)]), bounties: units, bountyBb: paid && paid[0] / units![0],
       } } : {}),
     };
   };
@@ -385,16 +388,14 @@ async function prepareUneven({ config, settings }: Active, t: number, rand: () =
     const { sub, units } = table, u = pickUneven(units, rand)!;
     units.splice(units.indexOf(u), 1);
     const x = usableReport(sub.res, u.node, sub.res.equities), s = x && sub.at(u.node, x.r, x.hard, null, settings);
-    if (!s || s.uneven!.deal.length < MIN_DEAL || s.r.summary.some((y) => y.pct > ONE_ANSWER_PCT)) continue;
+    if (!s || s.uneven!.deal.length < MIN_DEAL || oneAnswer(s.r)) continue;
     table.left--;
     return s;
   }
-  throw new PfdConfigError(PFD_NO_SPOT);
+  throw new PfdConfigError('Ở thiết lập giải này gần như bàn nào cũng chỉ có một đáp án (thường là fold), nên bài này không đủ câu để hỏi. Đổi giai đoạn hoặc loại giải trong Thiết lập giải, hoặc chọn chipEV.');
 }
 /** Fewer hands than this to deal at a node: the answer would be known before the cards. */
 const MIN_DEAL = 20;
-/** A big bounty can make every hand a call: no decision. */
-const ONE_ANSWER_PCT = 97;
 
 /** Deals a prepared node at its level and the current modes (a replay: its class, RNG as it was played, no timebank). */
 function deal(s: Solved): Shown {
@@ -517,7 +518,7 @@ export function answer(i: number | 'timeout') {
   // A click that lands after the time is up, before the tick that fires the timeout, is a timeout too (QA T-B T-2).
   const timed = clock.stop(cur);
   const timeout = i === 'timeout' || !!timed?.expired;
-  const { score: graded, rng } = scorePfd(cur.r, cur.deal.cls, timeout ? 'timeout' : i as number, cur.roll), score = softBounty(graded, cur.r, !!cur.uneven?.open);
+  const { score: graded, rng } = scorePfd(cur.r, cur.deal.cls, timeout ? 'timeout' : i as number, cur.roll), score = cur.uneven ? softBounty(graded, cur.r, cur.deal.cls, cur.uneven) : graded;
   const record = pfdDecision({
     sessionId: st.sessionId, node: cur.r.node, stackBb: cur.stackBb, model: cur.model === 'ICM' ? 'icm' : 'chipEV', settings: cur.settings, cls: cur.deal.cls,
     hard: cur.deal.hard, actions: cur.r.actions, labels: actionLabels(cur.r), title: spotName(cur.r), score, level: cur.level, replay: !!cur.replay, rng, timeout,

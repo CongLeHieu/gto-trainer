@@ -30,8 +30,8 @@
 //    same push/fold game (button moved on, everyone playing its equilibrium), ICM only after the last one. See
 //    `futureGame` for what is simplified;
 //  - PKO / KO: when the winner busts the loser, the loser's bounty is added: the immediate cash part
-//    (bountyValue().cash) plus TOHEAD_FACTOR × the part that goes onto the winner's own head (only collected later,
-//    by whoever busts him; QA B-3 P-3).
+//    (bountyValue().cash), at a price per buy-in that counts the bounties still on the heads (`poolLeft`). The part that
+//    goes onto the winner's own head is in that price already: it is a prize the chips left will win.
 //
 // Solver: backward induction over the opening seat (SB first, then BTN, ... UTG). For a fixed opener the sub-game
 // (opener + responders) is solved by best-response-driven regret iteration (CFR+: regret matching+ per hand class and
@@ -47,10 +47,10 @@ import {
   forcedCaller, matrixTables, MatrixTables, positionLabels, posts, seatOrder, showdownStacks, stealStacks, tieStacks, TieEquityMatrix, TieMatrixData, withTies,
 } from './chips';
 import { HAND_CLASSES } from './hands';
-import { bountyValue, FieldGroup, icmFinalEquity, poolBuyIns, realisticField } from './icm';
+import { bountyValue, FieldGroup, icmFinalEquity, paidOut, poolBuyIns, realisticField } from './icm';
 import { isNum } from './num';
 import { EquityMatrix, N_CLASSES } from './pushfold';
-import { allSeated, AnteType, defaultBountyUnits, hasBounty, TournamentSettings } from './tournament';
+import { allSeated, AnteType, bountyMean, defaultBountyUnits, hasBounty, TournamentSettings } from './tournament';
 
 export type PfMode = 'chipEV' | 'icm';
 
@@ -170,12 +170,6 @@ const DEFAULT_MAX_ITERATIONS = 1000;
  */
 export const CHART_TARGET = 0.0002;
 export const CHART_MAX_ITERATIONS = 3000;
-/**
- * PKO: share of the "onto your own head" part of a won bounty that is counted as value now (QA B-3 P-3). That part is
- * only collected when someone busts you (or when you win the event); 0.5 is a conventional middle between ignoring it
- * (0) and counting it at face value (1).
- */
-export const TOHEAD_FACTOR = 0.5;
 const N = N_CLASSES;
 const COMBOS = HAND_CLASSES.map((h) => h.combos.length);
 /** Hands and hand pairs: 1326 starting hands, 1225 for the second player. */
@@ -336,10 +330,9 @@ export function futureWork(g: MultiGame): number {
 
 const hasFgs = (g: MultiGame): boolean => g.mode === 'icm' && (g.fgs ?? 0) > 0;
 
-/** What busting a player carrying `units` bounties is worth, in buy-ins: cash + TOHEAD_FACTOR × the to-head part (P-3). */
+/** What busting a player carrying `units` bounties is worth, in buy-ins: what he is paid now. */
 function bountyWorth(units: number, bounty: { share: number; progressive: number }): number {
-  const v = bountyValue(units, bounty);
-  return v.cash + TOHEAD_FACTOR * v.toHead;
+  return bountyValue(units, bounty).cash;
 }
 
 /**
@@ -853,15 +846,33 @@ export function effectiveChoice<C extends PfChoice>(s: TournamentSettings, c: C)
   return e.mode === 'icm' && allSeated(s) ? { ...e, mode: 'chipEV' } : e;
 }
 
-/** PKO / KO: bb per buy-in = chips in play / non-bounty prize pool. */
-const bbPerBuyIn = (s: TournamentSettings, share: number): number => (s.playersLeft * s.avgStackBb) / poolBuyIns(s.fieldSize, share);
+/** PKO / KO: what the players left still play for, in buy-ins: the prizes not paid yet and the bounties on their heads. */
+function poolLeft(s: TournamentSettings, b: { share: number; progressive: number }): { prizes: number; heads: number } {
+  return { prizes: poolBuyIns(s.fieldSize, b.share) * (1 - paidOut(s.payouts, s.playersLeft, s.fieldSize).share), heads: b.share * bountyMean(s.fieldSize, s.playersLeft, b.progressive) * s.playersLeft };
+}
+
+/**
+ * PKO / KO: bb per buy-in of bounty cash = chips in play / everything still to be won, bounties included: a chip wins later bounties too, so
+ * it is worth more than its share of the prizes and a bounty is worth fewer chips (GTO Wizard's price; QA realism-8 P-1, before that 2–3 times
+ * too much). The last factor: a bounty paid leaves less for the chips left, of which the winner has about two average stacks. Heads-up that is
+ * everything, the winner takes both heads whoever busts when, and the bounty changes nothing.
+ */
+function bbPerBuyIn(s: TournamentSettings, b: { share: number; progressive: number }): number {
+  const { prizes, heads } = poolLeft(s, b);
+  return ((s.playersLeft * s.avgStackBb) / (prizes + heads)) * Math.max(0, 1 - 2 / s.playersLeft);
+}
+
+/** The same in ICM, as a share of the whole prize pool: the $EV of the stacks leaves the later bounties out, so the bounty is scaled down instead. */
+function poolPerBuyIn(s: TournamentSettings, b: { share: number; progressive: number }): number {
+  const { prizes, heads } = poolLeft(s, b);
+  return (prizes / (prizes + heads) / poolBuyIns(s.fieldSize, b.share)) * Math.max(0, 1 - 2 / s.playersLeft);
+}
 
 /**
  * Builds the solver game from the tournament settings: table size (or the settings' per-seat stacks), antes,
  * button seat; ICM: payouts, players left and the "realistic" field of the other players at the settings' average
  * stack (see icm.ts realisticField); PKO / KO: bounty per seat (settings bounties, default 1)
- * and the value of one buy-in in the mode's unit (chipEV: bb per buy-in = chips in play / prize pool, ICM: share of
- * the pool). Uses stackChoice(s, c): the mode is the one given (callers pass effectiveChoice for the UI's choice).
+ * and the value of one buy-in in the mode's unit (chipEV: bbPerBuyIn, ICM: poolPerBuyIn). Uses stackChoice(s, c): the mode is the one given (callers pass effectiveChoice for the UI's choice).
  */
 export function gameFromSettings(s: TournamentSettings, choice: PfChoice): SettingsGame {
   const errors: string[] = [];
@@ -886,7 +897,7 @@ export function gameFromSettings(s: TournamentSettings, choice: PfChoice): Setti
   }
   if (c.pko && hasBounty(s.eventType) && s.bounty) {
     const { share, progressive } = s.bounty;
-    const buyIn = c.mode === 'icm' ? 1 / poolBuyIns(s.fieldSize, share) : bbPerBuyIn(s, share);
+    const buyIn = c.mode === 'icm' ? poolPerBuyIn(s, s.bounty) : bbPerBuyIn(s, s.bounty);
     // Missing per-seat bounties: the stage's mean bounty (B-61), not 1 (mid ≈ 1.41×, final table ≈ 11×).
     const dflt = defaultBountyUnits(s);
     game.bounty = { units: order.map((i) => s.bounties?.[i] ?? dflt), share, progressive, buyIn };
@@ -896,11 +907,11 @@ export function gameFromSettings(s: TournamentSettings, choice: PfChoice): Setti
 }
 
 /**
- * PKO / KO: what busting a player with a 1× (starting) bounty is worth in the solver, in bb: (cash + TOHEAD_FACTOR ×
- * to-head part) × bb per buy-in (chips in play / non-bounty prize pool). null for other events.
+ * PKO / KO: what busting a player with a 1× (starting) bounty is worth in the solver, in bb: the cash paid now × bb per
+ * buy-in (bbPerBuyIn). null for other events.
  */
 export function bountyBb(s: TournamentSettings): number | null {
   if (!hasBounty(s.eventType) || !s.bounty) return null;
-  const bb = bountyWorth(1, s.bounty) * bbPerBuyIn(s, s.bounty.share);
+  const bb = bountyWorth(1, s.bounty) * bbPerBuyIn(s, s.bounty);
   return Number.isFinite(bb) ? bb : null;
 }

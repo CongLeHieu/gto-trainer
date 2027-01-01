@@ -24,7 +24,7 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { drillStats, GRADE_LABELS, GRADE_LIMITS, MIXED_FREQ, GOOD_LABEL } from '../lib/drill';
 import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
-  ACTION_KEYS, actionLabels, okNote, SOFT_NOTE, PFD_BLUR_BB, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, pfdEven, pfdTopNote, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
+  ACTION_KEYS, actionLabels, okNote, SOFT_NOTE, BOUNTY_SOFT_NOTE, PFD_BLUR_BB, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, pfdEven, pfdTopNote, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
 import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, pfdTail, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
@@ -168,7 +168,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         </div>
         {!st.active && (
           <p className="muted small">Resteal: bạn còn 15–25bb, trước mặt có người open. Chọn tay để all-in lại, call hoặc fold, chủ yếu với các tay quanh mép range all-in.
-            {seats > 2 && <> Stack lệch: mỗi ghế một stack như bàn thật, có người ngắn, có người nhiều chip hơn bạn{hasBounty(settings.eventType) ? ', và có bounty' : ''}.</>}
+            {seats > 2 && <> Stack lệch: mỗi ghế một stack như bàn thật, có người ngắn, có người nhiều chip hơn bạn{hasBounty(settings.eventType) ? ', và có bounty' : ''}. Stack trung bình giữ trong 18–30bb; với ICM chỉ hỏi các pot do CO, BTN hoặc SB mở.</>}
           </p>
         )}
         {focus && (
@@ -346,6 +346,8 @@ function Config({ draft, level }: { draft: PfdConfig; level: DrillLevel | null }
 const LEFT_OUT_NOTE = 'Gặp open và call: chỉ chia khi bạn ở BB, vì các ghế khác ngoài đời còn call được mà lời giải chưa có.';
 
 const handled = new WeakSet<Shown>();
+/** A bounty in bb: an estimate, so no more than two digits that matter. */
+const fmtBounty = (bb: number) => fmtBb(bb < 2 ? Math.round(bb * 20) / 20 : Math.round(bb * 2) / 2);
 
 const bandText = (b: { lo: number; hi: number } | undefined): string => (b ? `${b.lo}–${b.hi}` : '—');
 
@@ -402,20 +404,19 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
       {s.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {s.pos[0]}/{s.pos[1]}</b></p>}
       {s.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, giai đoạn hoặc số người) — EV ICM có thể khác.</p>}
       <p className="small muted dr-summary">
-        {nodeTitle(r, preflopModelName({ icm: s.model === 'ICM', bounty: !!own?.chip }))} · {own && n !== s.settings.tableSize ? `${n} người` : tableLabel(n)}{s.situation ? ` · ${s.situation}` : ''}{s.source === 'solve' && s.model === 'chipEV' && !own ? ' · giải trực tiếp' : ''}{own?.bountyBb ? ` · bounty 1× ≈ ${fmtBb(Math.round(own.bountyBb * 2) / 2)}bb` : ''}
+        {nodeTitle(r, preflopModelName({ icm: s.model === 'ICM', bounty: !!own?.chip }))} · {own && n !== s.settings.tableSize ? `${n} người` : tableLabel(n)}{s.situation ? ` · ${s.situation}` : ''}{s.source === 'solve' && s.model === 'chipEV' && !own ? ' · giải trực tiếp' : ''}{own?.bountyBb ? ` · bounty 1× ≈ ${fmtBounty(own.bountyBb)}bb` : ''}
       </p>
       {s.icmOff && <p className="muted small">{s.icmOff} Tay này chấm theo chipEV.</p>}
       <div className="dr-table" role="group" aria-label="Bàn">
         {s.labels.map((l, p) => (
           <div key={l} className={`dr-seat dr-${s.seats[p].cls}`}>
-            <b>{l}</b><span>{fmtBb(s.live[p])}bb</span>{bounties && <span className="dr-bounty">bounty {fmtBb(bounties[p])}×</span>}<span className="dr-act">{s.seats[p].text}</span>
+            <b>{l}</b><span>{fmtBb(s.live[p])}bb</span>{bounties && <span className="dr-bounty">bounty {fmtBounty(own!.bountyBb! * bounties[p])}bb</span>}<span className="dr-act">{s.seats[p].text}</span>
           </div>
         ))}
       </div>
-      {anted && <p className="muted small">Số ở mỗi ghế: stack còn lại sau ante{own ? '' : ` (đầu ván ${fmtBb(s.stackBb)}bb)`} — đúng bằng mức all-in.</p>}
+      {anted && !own && <p className="muted small">Số ở mỗi ghế: stack còn lại sau ante (đầu ván {fmtBb(s.stackBb)}bb) — đúng bằng mức all-in.</p>}
       <p className="dr-prompt">{s.prompt}</p>
-      <p className="small dr-price">{s.price}</p>
-      {s.notes.map((x) => <p key={x} className="muted small">{x}</p>)}
+      <p className="small dr-price">{s.price}{own?.need ? ` Tính cả bounty của ${villain}: cần ${pct(own.need, 0)}.` : ''}</p>
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
       {s.roll !== undefined && <p className="dr-rng">RNG: <b>{s.roll}</b> <span className="muted small">({PFD_RNG_RULE})</span></p>}
       {s.modes.timebank && !ans && <TimerBar clock={clock} />}
@@ -448,7 +449,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             </p>
           )}
           {ans.callLow && <p className="small">{CALL_LOW_NOTE}</p>}
-          {ans.soft && <p className="small">{SOFT_NOTE}</p>}
+          {ans.soft && <p className="small">{ans.bounty ? BOUNTY_SOFT_NOTE : SOFT_NOTE}</p>}
           {ans.blur && <p className="small">{okNote(ans.ev[ans.best] - ans.ev[ans.chosen])}</p>}
           <table className="icm-table small pfd-actions">
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
@@ -461,12 +462,14 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
           {r.equityVsOpener && Number.isFinite(r.equityVsOpener[deal.cls]) && villain && (
             <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}{r.node.kind === 'vsCall' ? ', chưa tính người đã call' : r.node.kind === 'coldJam' ? `; ${s.labels[r.node.opener]} còn ở sau nên cần nhiều hơn` : ''}.</p>
           )}
-          {own?.chip && <p className="small muted">EV ở trên đã cộng bounty của {villain} (khoảng {fmtBb(Math.round(own.bountyBb! * bounties![villainOf(r.node)] * 2) / 2)}bb) theo xác suất thắng. Range shove của {villain} vẫn là range tính theo {s.model === 'ICM' ? 'ICM' : 'chip'}.</p>}
+          {own?.chip && <p className="small muted">EV ở trên đã cộng bounty của {villain} (khoảng {fmtBounty(own.bountyBb! * bounties![villainOf(r.node)])}bb) theo xác suất thắng. Range shove của {villain} vẫn là range tính theo {s.model === 'ICM' ? 'ICM' : 'chip'}.</p>}
           {turned && <p className="small">Chưa tính bounty thì tay này fold: bounty của {villain} làm call có lời.</p>}
           <p className="small muted">Cả range ở đây: {summaryText(r)}.</p>
           {!own && sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem lời giải</button></p>}
         </div>
       )}
+      {s.notes.map((x) => <p key={x} className="muted small">{x}</p>)}
+      {anted && own && <p className="muted small">Số ở mỗi ghế là stack còn lại sau ante, đúng bằng mức all-in.{bounties ? ' Bounty đã quy ra bb: phần tiền nhận ngay khi loại người đó.' : ''}</p>}
     </div>
   );
 }
