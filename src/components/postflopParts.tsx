@@ -13,12 +13,12 @@ export function actionColors(actions: readonly Pick<PostflopAction, 'kind'>[]): 
   const aggressive = actions.filter((a) => a.kind === 'bet' || a.kind === 'raise').length;
   let k = 0;
   return actions.map((a) => {
-    // fold is hatched: its plain fill is as dark as an empty cell (QA P4-0 D-1)
+    // fold is hatched: its plain fill is as pale as an empty cell (QA P4-0 D-1)
     if (a.kind === 'fold') return 'repeating-linear-gradient(135deg, var(--act-fold) 0 3px, color-mix(in srgb, var(--act-fold) 45%, #fff) 3px 6px)';
     if (a.kind === 'check' || a.kind === 'call') return 'var(--act-call)';
     if (a.kind === 'allin') return 'var(--act-allin)';
     const shade = aggressive > 1 ? 55 + Math.round((45 * k++) / (aggressive - 1)) : 100;
-    return `color-mix(in srgb, var(--act-raise) ${shade}%, #3a2600)`;
+    return `color-mix(in srgb, var(--act-raise) ${shade}%, #fff)`;
   });
 }
 

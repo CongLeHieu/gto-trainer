@@ -59,7 +59,7 @@ export default function App() {
   useEffect(() => onStudySpot(() => go('study')), []);
   useEffect(() => {
     const label = sectionOf(place).views.find(([v]) => v === place)![1];
-    document.title = place === 'plan' ? 'Nước Chuẩn · Luyện poker giải đấu' : `${label} · Nước Chuẩn`;
+    document.title = place === 'plan' ? 'Inlay · Luyện poker giải đấu' : `${label} · Inlay`;
     // The control that had the focus is gone (a button of the last view, or Back): the keyboard goes on in the new view.
     if (document.activeElement === document.body && navigated.current) document.getElementById('main')?.focus({ preventScroll: true });
     navigated.current = true;
@@ -71,7 +71,7 @@ export default function App() {
           {/* Skip link (UX-1 B-54): first focusable element; focuses <main id="main" tabIndex={-1}> without touching the URL hash (auth tokens). */}
           <a className="skip-link sr-only" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Bỏ qua tới nội dung</a>
           <header>
-            <h1 className="brand"><BrandLogo /><span className="brand-name">Nước Chuẩn</span></h1>
+            <h1 className="brand"><BrandLogo /><span className="brand-name">Inlay</span></h1>
             <MainNav />
             <div className="hdr-tools">
               <GlossaryButton />

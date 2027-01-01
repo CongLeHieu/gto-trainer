@@ -150,7 +150,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {icmOff && <p className="warn small pf-notice">{icmOff} Các tay sẽ chấm theo chipEV.</p>}
         {!onGrid && !gameErrors.length && <p className="muted small">Thiết lập này không có dữ liệu tính sẵn: mỗi tình huống được giải khi chia (vài giây).</p>}
         <div className="row">
-          <button className={focus ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); document.querySelector<HTMLDetailsElement>('.drill .dr-config')?.removeAttribute('open'); setRuns((n) => n + 1); start(draft, settings); }}>
+          <button className={focus || st.active ? 'dr-start' : 'primary dr-start'} disabled={errors.length > 0} onClick={() => { if (focus) leaveStep(); document.querySelector<HTMLDetailsElement>('.drill .dr-config')?.removeAttribute('open'); setRuns((n) => n + 1); start(draft, settings); }}>
             {st.active && !focus ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : focus ? 'Chơi drill thường' : 'Bắt đầu drill'}
           </button>
           {focus?.id !== RESTEAL.id && (
@@ -427,7 +427,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
         {r.actions.map((a, i) => (
           <button
             key={a} disabled={!!ans || busy} onClick={() => answer(i)} aria-pressed={ans ? i === ans.chosen : undefined}
-            className={`pfd-act pfd-${a}` + (ans && i === ans.chosen ? ` dr-chosen dr-g-${ans.grade}` : '')}
+            className={'pfd-act' + (ans && i === ans.chosen ? ` dr-chosen dr-g-${ans.grade}` : '')}
           >
             {labels[i]} <span className="kbd">({ACTION_KEYS[a]})</span>
             {marked(i) && <span className="dr-best"> ✓ tốt nhất</span>}

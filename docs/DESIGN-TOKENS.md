@@ -3,56 +3,40 @@
 Owner: product-manager (spec) and developer (implementation). Source: the ux-critic dogfood report
 (`qa/reports/dogfood-2026-12-10/ux-critic.md`, D-1, D-5, D-11).
 
-This file has two parts:
-- **Part 1** lists the tokens package UX-1 (B-54 / B-55) adds to `:root` in `src/styles.css`. They are binding.
-- **Part 2** is the target set for the design-system item (B-73). It is not binding yet.
+Look since 2027: **"men lam Bát Tràng"**, chosen by the owner with the name **Inlay**. White porcelain ground, one cobalt
+blue, lotus petals as the only ornament (logo now, the rim of the table next). The UI is light only. It replaces the dark
+lacquer look (UX-1 / B-75), whose values are in the git history.
 
-Contrast is WCAG 2.x relative luminance. The UI is dark only.
-- Surfaces: `--bg` #0f1419, `--panel` #182029, `--cell` #222c37.
-- Text needs ≥ 4.5:1 (AA, normal size).
-- Non-text UI (input borders, focus ring) needs ≥ 3:1.
+- Surfaces: `--bg` #EDF1F3, `--panel` #FBFCFC, `--cell` #E6EBF1, `--tint` #DCE5F5 (chosen control, hero seat, intro).
+- Text needs ≥ 4.5:1 on every surface (AA), non-text UI ≥ 3:1. `tests/ux1-edge.test.ts` computes both from the CSS.
 
-## Part 1: UX-1 tokens (binding)
+## Part 1: colours (binding)
 
-### Action colours: one meaning each, used by every hand grid, legend and drill control
+### One blue
+`--brand` #23408E (= `--accent`, `--link`, `--good`) marks the brand, links, the chosen control, the main button
+(`--on-accent` text) and a right move. `--bad-text` #9C3B1B (fills and borders `--bad` #B5482A) is a wrong move and an error,
+`--warn` #7A5200 the grade between them. Nothing else in the chrome has a colour. No gradients, shadows or textures on panels
+and buttons.
 
-| Token | Value | Meaning | Notes |
+### Action colours: one meaning each, in hand grids, mix bars and their legends only
+
+| Token | Value | Meaning | The same as text |
 |---|---|---|---|
-| `--act-fold` | `#2b3642` | fold | Replaces `FOLD_COLOR` in StudyTab and the `#2b3642` in `.st-tie`. |
-| `--act-call` | `#009E73` | call, and check (one colour for the passive play, buttons and grids alike; `--brand` fills a range that says nothing about actions) | Was `--call` (blue #3e8ed0) on the push/fold and Study grids. |
-| `--act-raise` | `#E69F00` | open raise / 3-bet (to a size) | Ranges tab (RangeGrid default). |
-| `--act-allin` | `#CC79A7` | shove / all-in | Was `--raise` (red) on the push/fold, Study and drill grids and the drill seats. |
-| `--on-fill` | `#0f1419` | text on a solid action fill | Contrast: on all-in 6.05, on raise 8.22, on call 5.41. |
+| `--act-fold` | `#CFD7E1` | fold | `--muted` |
+| `--act-call` | `#009E73` | call and check | `--act-call-ink` #00664A |
+| `--act-raise` | `#E69F00` | open raise / 3-bet; smaller bets are mixed with white | `--act-raise-ink` #7A5200 |
+| `--act-allin` | `#CC79A7` | shove / all-in | `--act-allin-ink` #8C3568 |
 
-- The values are the Okabe–Ito colours already in `PF_COLORS` (`src/components/display.ts`, used by the Preflop Study).
-- `PF_COLORS` is **not** edited in UX-1. A unit test keeps the CSS tokens equal to it.
+- Call, raise and all-in are the Okabe–Ito colours (colour-blind safe); `PF_COLORS` in `display.ts` holds the same values (tested).
+- Text on a fill is `--on-fill` #0f1419, without a pill: ≥ 4.5:1 on every fill.
+- **Buttons of a decision carry no action colour and look alike**: a coloured Shove button pointed at an answer before the
+  player had thought. The order and the words tell them apart.
+- `--range` #5C80D6 fills a hand that is in a range when the grid says nothing about actions (Range, Equity, Sau flop).
+- Diff grids: blue = more / better, brown = less / worse (`UP` / `DOWN`), readable under dark text at full strength.
 
-### Hand labels on fills
-- Grid hand labels (RangeGrid `.cell-label`, Study `.st-hand` / `.st-freq`) sit on a dark pill: `rgba(15,20,25,.72)`,
-  radius 3px, padding 0 2px.
-- Label text `--text` #e6edf3 on the pill over each fill gives ≥ 9:1: all-in 10.19, raise 9.19, call 10.54.
-- The white label on a bare fill failed: 1.9–2.9:1.
-
-### Feedback colours: grades, errors, EV sign (never used for actions)
-
-| Token | Value | Use | Contrast |
-|---|---|---|---|
-| `--good` | `#3fb68b` | Best / Correct, `.ok`, positive EV | 6.48 on panel, 5.58 on cell |
-| `--warn` | `#e0b040` | Inaccuracy, `.warn`, "xấp xỉ" | 8.18 on panel, 7.05 on cell |
-| `--bad` | `#e5484d` | fills only (timer low, borders) | not for text (4.20 on panel, 3.62 on cell) |
-| `--bad-text` | `#ff6b6b` | Mistake / Blunder chips, `.error`, `.danger`, negative EV, timeout text | 5.92 on panel, 5.10 on cell |
-
-### Chrome
-
-| Token | Value | Use | Contrast |
-|---|---|---|---|
-| `--accent` | `#3fb68b` (unchanged) | brand: primary buttons, active tab, hero seat | dark text #062016 on it: 6.75 |
-| `--link` | `#5aa6e6` | `button.link` (was `--call` #3e8ed0, 4.03 on cell) | 6.29 on panel, 5.41 on cell |
-| `--border-input` | `#607084` | input / select / textarea borders | 3.25 on panel, 3.66 on bg |
-| `--focus` | `#ffffff` | global `:focus-visible` ring, 2px, offset 2px (grid cells offset 0) | 16.4 on panel |
-
-### Deprecated aliases
-- `--raise` and `--call` are gone (B-73).
+### Type
+Body: Be Vietnam Pro 400 / 600 (self-hosted). It has no tabular figures: `Inlay Figures` (`scripts/figures-font.py`) puts its
+digits, + and − on one width and comes first in the font stack. Brand name: Phudu 700, caps only, so never for text with "bb" in it.
 
 ## Part 2: design system (B-73, binding since UX-2)
 
@@ -65,19 +49,18 @@ Contrast is WCAG 2.x relative luminance. The UI is dark only.
   - Text is sized in `cqw` (the grid's own width), so it stays as large as the cell allows on phones and in comparisons.
   - From 1100px `.grid-split` puts the legend and the detail (`.grid-side`) beside the grid.
 - **Legend:** `ActionLegend` under or beside every grid, in the order of the actions.
-- **Nash ramp:** `CHART_BINS`, one lacquer → eggshell ramp that gets lighter at every step. Text is dark (`ink`) from the
-  fourth bin. Both rules are tested (`tests/ux2.test.ts`).
+- **Nash ramp:** `CHART_BINS`, one cobalt ramp that gets darker at every step. Text is dark (`ink`) up to the
+  fourth bin, then white. Both rules are tested (`tests/ux2.test.ts`).
 - **Grades:** `GradeBadge`: Chuẩn, Ổn, Hơi lệch, Sai, Sai nặng (Best … Blunder; the ids in the database are unchanged).
   The badge is the brand chip breaking a little more with every grade, so it reads without colour.
 - **Type:** `--fs-xs` 12, `--fs-sm` 13, `--fs-md` 15, `--fs-lg` 18, `--fs-xl` 22, `--fs-2xl` 28. The brand wordmark and
   the playing cards keep their own sizes.
 - **Space:** `--sp-1` … `--sp-6` = 4 / 8 / 12 / 16 / 24 / 32. New rules use them; old paddings move when touched.
-- **Radius:** `--r-cell` 3, `--r-control` 6, `--r-panel` 10, `--r-pill`.
+- **Radius:** `--r-cell` 3, `--r-control` 8, `--r-panel` 12, `--r-pill`.
 - **Touch:** `--tap` 40px for every control under `(pointer: coarse)`, except links inside text, term buttons and grid cells.
 - **Drill settings on a phone:** wrapped in `Setup` (`Setup.tsx`): one line while a hand is shown, open when something in there needs the player.
 - **Wide tables:** `.scroll-x` fades at the right edge until scrolled to its end (browsers without scroll timelines: no fade).
-- **Not done:** one diverging scale for the diff grids is still the green / red pair (`display.ts` UP / DOWN); the shared
-  parts `SegmentedControl`, `StatTable`, `SeatTile`, `Drawer`, `StatusLine` are not extracted.
+- **Not done:** the shared parts `SegmentedControl`, `StatTable`, `SeatTile`, `Drawer`, `StatusLine` are not extracted.
 
 ## Brand images and emails (B-75)
 

@@ -1,24 +1,24 @@
+/* Digits on one width: Be Vietnam Pro has no tabular figures (scripts/figures-font.py) */
+@font-face { font-family: 'Inlay Figures'; font-weight: 400; font-display: swap; src: url('./fonts/inlay-figures-400.woff2') format('woff2'); unicode-range: U+30-39, U+2B, U+2212, U+2248; }
+@font-face { font-family: 'Inlay Figures'; font-weight: 600; font-display: swap; src: url('./fonts/inlay-figures-600.woff2') format('woff2'); unicode-range: U+30-39, U+2B, U+2212, U+2248; }
 :root {
-  /* Brand (B-75 "Nước Chuẩn", look "Sơn mài khảm vỏ trứng"): chrome in sơn then (lacquer black) tones, primary in
-     vỏ trứng (eggshell inlay); son cánh gián (lacquer red-brown) for rules; vàng quỳ (gold leaf) only in the logo,
-     as it sits near --act-raise. The four action colours below are unchanged. */
-  --bg: #17110E; --panel: #211915; --border: #3A2C24; --text: #EFE7D6; --muted: #A89A88;
-  --brand: #EDE3CC; --accent: var(--brand); --cell: #2C221C; --lacquer: #6E2A1C; --gold-leaf: #C9A55A;
-  /* Khảm vỏ trứng: a seamless crackle net laid over eggshell fills, and a strip of inlaid shell fragments */
-  --inlay-crackle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cg transform='translate(0 0)'%3E%3Cpolygon points='0.7,9.0 7.8,6.8 11.7,19.5 -1.5,19.8' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='-1.5,19.8 11.7,19.5 11.1,28.0 1.6,27.5' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='0.4,52.6 11.5,54.2 10.7,62.6 -1.7,65.0' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='11.7,19.5 18.0,18.6 17.5,27.3 11.1,28.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='9.1,43.7 20.2,44.3 19.7,53.3 11.5,54.2' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='11.5,54.2 19.7,53.3 16.5,65.7 10.7,62.6' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='16.5,1.7 29.9,2.0 28.8,10.5 16.3,11.4' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='16.3,11.4 28.8,10.5 27.8,19.5 18.0,18.6' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='17.5,27.3 25.5,27.3 29.1,35.0 16.7,34.2' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='28.8,10.5 39.1,8.6 34.1,16.2 27.8,19.5' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='27.8,19.5 34.1,16.2 37.7,30.0 25.5,27.3' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='25.5,27.3 37.7,30.0 36.6,36.5 29.1,35.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='27.0,54.2 35.1,55.4 36.3,63.4 29.9,66.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='36.3,-0.6 46.0,0.6 44.1,7.4 39.1,8.6' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='34.1,16.2 44.9,20.5 44.9,27.9 37.7,30.0' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='35.1,55.4 47.2,54.2 46.0,64.6 36.3,63.4' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='44.9,27.9 57.3,27.9 56.8,36.5 44.7,34.5' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='56.8,36.5 64.0,35.2 61.4,45.0 54.2,44.4' fill='%23D8C7A0' fill-opacity='.45'/%3E%3C/g%3E%3Cg transform='translate(-64 0)'%3E%3Cpolygon points='0.7,9.0 7.8,6.8 11.7,19.5 -1.5,19.8' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='-1.5,19.8 11.7,19.5 11.1,28.0 1.6,27.5' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='0.4,52.6 11.5,54.2 10.7,62.6 -1.7,65.0' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='11.7,19.5 18.0,18.6 17.5,27.3 11.1,28.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='9.1,43.7 20.2,44.3 19.7,53.3 11.5,54.2' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='11.5,54.2 19.7,53.3 16.5,65.7 10.7,62.6' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='16.5,1.7 29.9,2.0 28.8,10.5 16.3,11.4' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='16.3,11.4 28.8,10.5 27.8,19.5 18.0,18.6' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='17.5,27.3 25.5,27.3 29.1,35.0 16.7,34.2' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='28.8,10.5 39.1,8.6 34.1,16.2 27.8,19.5' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='27.8,19.5 34.1,16.2 37.7,30.0 25.5,27.3' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='25.5,27.3 37.7,30.0 36.6,36.5 29.1,35.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='27.0,54.2 35.1,55.4 36.3,63.4 29.9,66.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='36.3,-0.6 46.0,0.6 44.1,7.4 39.1,8.6' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='34.1,16.2 44.9,20.5 44.9,27.9 37.7,30.0' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='35.1,55.4 47.2,54.2 46.0,64.6 36.3,63.4' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='44.9,27.9 57.3,27.9 56.8,36.5 44.7,34.5' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='56.8,36.5 64.0,35.2 61.4,45.0 54.2,44.4' fill='%23D8C7A0' fill-opacity='.45'/%3E%3C/g%3E%3Cg transform='translate(0 -64)'%3E%3Cpolygon points='0.7,9.0 7.8,6.8 11.7,19.5 -1.5,19.8' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='-1.5,19.8 11.7,19.5 11.1,28.0 1.6,27.5' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='0.4,52.6 11.5,54.2 10.7,62.6 -1.7,65.0' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='11.7,19.5 18.0,18.6 17.5,27.3 11.1,28.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='9.1,43.7 20.2,44.3 19.7,53.3 11.5,54.2' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='11.5,54.2 19.7,53.3 16.5,65.7 10.7,62.6' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='16.5,1.7 29.9,2.0 28.8,10.5 16.3,11.4' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='16.3,11.4 28.8,10.5 27.8,19.5 18.0,18.6' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='17.5,27.3 25.5,27.3 29.1,35.0 16.7,34.2' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='28.8,10.5 39.1,8.6 34.1,16.2 27.8,19.5' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='27.8,19.5 34.1,16.2 37.7,30.0 25.5,27.3' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='25.5,27.3 37.7,30.0 36.6,36.5 29.1,35.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='27.0,54.2 35.1,55.4 36.3,63.4 29.9,66.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='36.3,-0.6 46.0,0.6 44.1,7.4 39.1,8.6' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='34.1,16.2 44.9,20.5 44.9,27.9 37.7,30.0' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='35.1,55.4 47.2,54.2 46.0,64.6 36.3,63.4' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='44.9,27.9 57.3,27.9 56.8,36.5 44.7,34.5' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='56.8,36.5 64.0,35.2 61.4,45.0 54.2,44.4' fill='%23D8C7A0' fill-opacity='.45'/%3E%3C/g%3E%3Cg transform='translate(-64 -64)'%3E%3Cpolygon points='0.7,9.0 7.8,6.8 11.7,19.5 -1.5,19.8' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='-1.5,19.8 11.7,19.5 11.1,28.0 1.6,27.5' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='0.4,52.6 11.5,54.2 10.7,62.6 -1.7,65.0' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='11.7,19.5 18.0,18.6 17.5,27.3 11.1,28.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='9.1,43.7 20.2,44.3 19.7,53.3 11.5,54.2' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='11.5,54.2 19.7,53.3 16.5,65.7 10.7,62.6' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='16.5,1.7 29.9,2.0 28.8,10.5 16.3,11.4' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='16.3,11.4 28.8,10.5 27.8,19.5 18.0,18.6' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='17.5,27.3 25.5,27.3 29.1,35.0 16.7,34.2' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='28.8,10.5 39.1,8.6 34.1,16.2 27.8,19.5' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='27.8,19.5 34.1,16.2 37.7,30.0 25.5,27.3' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='25.5,27.3 37.7,30.0 36.6,36.5 29.1,35.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='27.0,54.2 35.1,55.4 36.3,63.4 29.9,66.0' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='36.3,-0.6 46.0,0.6 44.1,7.4 39.1,8.6' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='34.1,16.2 44.9,20.5 44.9,27.9 37.7,30.0' fill='%23C9B48A' fill-opacity='.45'/%3E%3Cpolygon points='35.1,55.4 47.2,54.2 46.0,64.6 36.3,63.4' fill='%23D8C7A0' fill-opacity='.45'/%3E%3Cpolygon points='44.9,27.9 57.3,27.9 56.8,36.5 44.7,34.5' fill='%23FFF8EA' fill-opacity='.45'/%3E%3Cpolygon points='56.8,36.5 64.0,35.2 61.4,45.0 54.2,44.4' fill='%23D8C7A0' fill-opacity='.45'/%3E%3C/g%3E%3Cg fill='none' stroke='%2317110E' stroke-width='1.1' stroke-opacity='.55' stroke-linejoin='round'%3E%3Cpath transform='translate(0 0)' d='M-1.7 1.0L0.7 9.0M0.7 9.0L7.8 6.8M0.7 9.0L-1.5 19.8M-1.5 19.8L11.7 19.5M1.6 27.5L0.0 35.2M0.0 35.2L6.7 35.7M0.0 35.2L-2.6 45.0M-2.6 45.0L9.1 43.7M-2.6 45.0L0.4 52.6M0.4 52.6L11.5 54.2M10.7 -1.4L16.5 1.7M10.7 -1.4L7.8 6.8M7.8 6.8L16.3 11.4M7.8 6.8L11.7 19.5M11.7 19.5L18.0 18.6M11.7 19.5L11.1 28.0M11.1 28.0L6.7 35.7M6.7 35.7L9.1 43.7M9.1 43.7L20.2 44.3M9.1 43.7L11.5 54.2M11.5 54.2L19.7 53.3M11.5 54.2L10.7 62.6M16.3 11.4L28.8 10.5M18.0 18.6L27.8 19.5M18.0 18.6L17.5 27.3M17.5 27.3L25.5 27.3M17.5 27.3L16.7 34.2M16.7 34.2L29.1 35.0M16.7 34.2L20.2 44.3M20.2 44.3L29.6 47.7M20.2 44.3L19.7 53.3M19.7 53.3L27.0 54.2M29.9 2.0L36.3 -0.6M29.9 2.0L28.8 10.5M28.8 10.5L39.1 8.6M28.8 10.5L27.8 19.5M27.8 19.5L34.1 16.2M27.8 19.5L25.5 27.3M25.5 27.3L37.7 30.0M25.5 27.3L29.1 35.0M29.1 35.0L36.6 36.5M29.1 35.0L29.6 47.7M29.6 47.7L36.8 47.0M27.0 54.2L35.1 55.4M27.0 54.2L29.9 66.0M36.3 -0.6L46.0 0.6M36.3 -0.6L39.1 8.6M39.1 8.6L44.1 7.4M39.1 8.6L34.1 16.2M34.1 16.2L44.9 20.5M34.1 16.2L37.7 30.0M37.7 30.0L44.9 27.9M37.7 30.0L36.6 36.5M36.6 36.5L44.7 34.5M36.6 36.5L36.8 47.0M36.8 47.0L43.5 47.3M36.8 47.0L35.1 55.4M35.1 55.4L47.2 54.2M46.0 0.6L55.8 0.9M46.0 0.6L44.1 7.4M44.1 7.4L56.9 11.5M44.1 7.4L44.9 20.5M44.9 20.5L54.4 20.8M44.9 20.5L44.9 27.9M44.9 27.9L57.3 27.9M44.9 27.9L44.7 34.5M44.7 34.5L56.8 36.5M44.7 34.5L43.5 47.3M43.5 47.3L54.2 44.4M43.5 47.3L47.2 54.2M47.2 54.2L56.8 53.1M47.2 54.2L46.0 64.6M55.8 0.9L62.3 1.0M55.8 0.9L56.9 11.5M56.9 11.5L64.7 9.0M56.9 11.5L54.4 20.8M54.4 20.8L62.5 19.8M54.4 20.8L57.3 27.9M57.3 27.9L65.6 27.5M57.3 27.9L56.8 36.5M56.8 36.5L64.0 35.2M54.2 44.4L61.4 45.0M54.2 44.4L56.8 53.1M56.8 53.1L64.4 52.6M56.8 53.1L55.8 64.9'/%3E%3Cpath transform='translate(-64 0)' d='M-1.7 1.0L0.7 9.0M0.7 9.0L7.8 6.8M0.7 9.0L-1.5 19.8M-1.5 19.8L11.7 19.5M1.6 27.5L0.0 35.2M0.0 35.2L6.7 35.7M0.0 35.2L-2.6 45.0M-2.6 45.0L9.1 43.7M-2.6 45.0L0.4 52.6M0.4 52.6L11.5 54.2M10.7 -1.4L16.5 1.7M10.7 -1.4L7.8 6.8M7.8 6.8L16.3 11.4M7.8 6.8L11.7 19.5M11.7 19.5L18.0 18.6M11.7 19.5L11.1 28.0M11.1 28.0L6.7 35.7M6.7 35.7L9.1 43.7M9.1 43.7L20.2 44.3M9.1 43.7L11.5 54.2M11.5 54.2L19.7 53.3M11.5 54.2L10.7 62.6M16.3 11.4L28.8 10.5M18.0 18.6L27.8 19.5M18.0 18.6L17.5 27.3M17.5 27.3L25.5 27.3M17.5 27.3L16.7 34.2M16.7 34.2L29.1 35.0M16.7 34.2L20.2 44.3M20.2 44.3L29.6 47.7M20.2 44.3L19.7 53.3M19.7 53.3L27.0 54.2M29.9 2.0L36.3 -0.6M29.9 2.0L28.8 10.5M28.8 10.5L39.1 8.6M28.8 10.5L27.8 19.5M27.8 19.5L34.1 16.2M27.8 19.5L25.5 27.3M25.5 27.3L37.7 30.0M25.5 27.3L29.1 35.0M29.1 35.0L36.6 36.5M29.1 35.0L29.6 47.7M29.6 47.7L36.8 47.0M27.0 54.2L35.1 55.4M27.0 54.2L29.9 66.0M36.3 -0.6L46.0 0.6M36.3 -0.6L39.1 8.6M39.1 8.6L44.1 7.4M39.1 8.6L34.1 16.2M34.1 16.2L44.9 20.5M34.1 16.2L37.7 30.0M37.7 30.0L44.9 27.9M37.7 30.0L36.6 36.5M36.6 36.5L44.7 34.5M36.6 36.5L36.8 47.0M36.8 47.0L43.5 47.3M36.8 47.0L35.1 55.4M35.1 55.4L47.2 54.2M46.0 0.6L55.8 0.9M46.0 0.6L44.1 7.4M44.1 7.4L56.9 11.5M44.1 7.4L44.9 20.5M44.9 20.5L54.4 20.8M44.9 20.5L44.9 27.9M44.9 27.9L57.3 27.9M44.9 27.9L44.7 34.5M44.7 34.5L56.8 36.5M44.7 34.5L43.5 47.3M43.5 47.3L54.2 44.4M43.5 47.3L47.2 54.2M47.2 54.2L56.8 53.1M47.2 54.2L46.0 64.6M55.8 0.9L62.3 1.0M55.8 0.9L56.9 11.5M56.9 11.5L64.7 9.0M56.9 11.5L54.4 20.8M54.4 20.8L62.5 19.8M54.4 20.8L57.3 27.9M57.3 27.9L65.6 27.5M57.3 27.9L56.8 36.5M56.8 36.5L64.0 35.2M54.2 44.4L61.4 45.0M54.2 44.4L56.8 53.1M56.8 53.1L64.4 52.6M56.8 53.1L55.8 64.9'/%3E%3Cpath transform='translate(0 -64)' d='M-1.7 1.0L0.7 9.0M0.7 9.0L7.8 6.8M0.7 9.0L-1.5 19.8M-1.5 19.8L11.7 19.5M1.6 27.5L0.0 35.2M0.0 35.2L6.7 35.7M0.0 35.2L-2.6 45.0M-2.6 45.0L9.1 43.7M-2.6 45.0L0.4 52.6M0.4 52.6L11.5 54.2M10.7 -1.4L16.5 1.7M10.7 -1.4L7.8 6.8M7.8 6.8L16.3 11.4M7.8 6.8L11.7 19.5M11.7 19.5L18.0 18.6M11.7 19.5L11.1 28.0M11.1 28.0L6.7 35.7M6.7 35.7L9.1 43.7M9.1 43.7L20.2 44.3M9.1 43.7L11.5 54.2M11.5 54.2L19.7 53.3M11.5 54.2L10.7 62.6M16.3 11.4L28.8 10.5M18.0 18.6L27.8 19.5M18.0 18.6L17.5 27.3M17.5 27.3L25.5 27.3M17.5 27.3L16.7 34.2M16.7 34.2L29.1 35.0M16.7 34.2L20.2 44.3M20.2 44.3L29.6 47.7M20.2 44.3L19.7 53.3M19.7 53.3L27.0 54.2M29.9 2.0L36.3 -0.6M29.9 2.0L28.8 10.5M28.8 10.5L39.1 8.6M28.8 10.5L27.8 19.5M27.8 19.5L34.1 16.2M27.8 19.5L25.5 27.3M25.5 27.3L37.7 30.0M25.5 27.3L29.1 35.0M29.1 35.0L36.6 36.5M29.1 35.0L29.6 47.7M29.6 47.7L36.8 47.0M27.0 54.2L35.1 55.4M27.0 54.2L29.9 66.0M36.3 -0.6L46.0 0.6M36.3 -0.6L39.1 8.6M39.1 8.6L44.1 7.4M39.1 8.6L34.1 16.2M34.1 16.2L44.9 20.5M34.1 16.2L37.7 30.0M37.7 30.0L44.9 27.9M37.7 30.0L36.6 36.5M36.6 36.5L44.7 34.5M36.6 36.5L36.8 47.0M36.8 47.0L43.5 47.3M36.8 47.0L35.1 55.4M35.1 55.4L47.2 54.2M46.0 0.6L55.8 0.9M46.0 0.6L44.1 7.4M44.1 7.4L56.9 11.5M44.1 7.4L44.9 20.5M44.9 20.5L54.4 20.8M44.9 20.5L44.9 27.9M44.9 27.9L57.3 27.9M44.9 27.9L44.7 34.5M44.7 34.5L56.8 36.5M44.7 34.5L43.5 47.3M43.5 47.3L54.2 44.4M43.5 47.3L47.2 54.2M47.2 54.2L56.8 53.1M47.2 54.2L46.0 64.6M55.8 0.9L62.3 1.0M55.8 0.9L56.9 11.5M56.9 11.5L64.7 9.0M56.9 11.5L54.4 20.8M54.4 20.8L62.5 19.8M54.4 20.8L57.3 27.9M57.3 27.9L65.6 27.5M57.3 27.9L56.8 36.5M56.8 36.5L64.0 35.2M54.2 44.4L61.4 45.0M54.2 44.4L56.8 53.1M56.8 53.1L64.4 52.6M56.8 53.1L55.8 64.9'/%3E%3Cpath transform='translate(-64 -64)' d='M-1.7 1.0L0.7 9.0M0.7 9.0L7.8 6.8M0.7 9.0L-1.5 19.8M-1.5 19.8L11.7 19.5M1.6 27.5L0.0 35.2M0.0 35.2L6.7 35.7M0.0 35.2L-2.6 45.0M-2.6 45.0L9.1 43.7M-2.6 45.0L0.4 52.6M0.4 52.6L11.5 54.2M10.7 -1.4L16.5 1.7M10.7 -1.4L7.8 6.8M7.8 6.8L16.3 11.4M7.8 6.8L11.7 19.5M11.7 19.5L18.0 18.6M11.7 19.5L11.1 28.0M11.1 28.0L6.7 35.7M6.7 35.7L9.1 43.7M9.1 43.7L20.2 44.3M9.1 43.7L11.5 54.2M11.5 54.2L19.7 53.3M11.5 54.2L10.7 62.6M16.3 11.4L28.8 10.5M18.0 18.6L27.8 19.5M18.0 18.6L17.5 27.3M17.5 27.3L25.5 27.3M17.5 27.3L16.7 34.2M16.7 34.2L29.1 35.0M16.7 34.2L20.2 44.3M20.2 44.3L29.6 47.7M20.2 44.3L19.7 53.3M19.7 53.3L27.0 54.2M29.9 2.0L36.3 -0.6M29.9 2.0L28.8 10.5M28.8 10.5L39.1 8.6M28.8 10.5L27.8 19.5M27.8 19.5L34.1 16.2M27.8 19.5L25.5 27.3M25.5 27.3L37.7 30.0M25.5 27.3L29.1 35.0M29.1 35.0L36.6 36.5M29.1 35.0L29.6 47.7M29.6 47.7L36.8 47.0M27.0 54.2L35.1 55.4M27.0 54.2L29.9 66.0M36.3 -0.6L46.0 0.6M36.3 -0.6L39.1 8.6M39.1 8.6L44.1 7.4M39.1 8.6L34.1 16.2M34.1 16.2L44.9 20.5M34.1 16.2L37.7 30.0M37.7 30.0L44.9 27.9M37.7 30.0L36.6 36.5M36.6 36.5L44.7 34.5M36.6 36.5L36.8 47.0M36.8 47.0L43.5 47.3M36.8 47.0L35.1 55.4M35.1 55.4L47.2 54.2M46.0 0.6L55.8 0.9M46.0 0.6L44.1 7.4M44.1 7.4L56.9 11.5M44.1 7.4L44.9 20.5M44.9 20.5L54.4 20.8M44.9 20.5L44.9 27.9M44.9 27.9L57.3 27.9M44.9 27.9L44.7 34.5M44.7 34.5L56.8 36.5M44.7 34.5L43.5 47.3M43.5 47.3L54.2 44.4M43.5 47.3L47.2 54.2M47.2 54.2L56.8 53.1M47.2 54.2L46.0 64.6M55.8 0.9L62.3 1.0M55.8 0.9L56.9 11.5M56.9 11.5L64.7 9.0M56.9 11.5L54.4 20.8M54.4 20.8L62.5 19.8M54.4 20.8L57.3 27.9M57.3 27.9L65.6 27.5M57.3 27.9L56.8 36.5M56.8 36.5L64.0 35.2M54.2 44.4L61.4 45.0M54.2 44.4L56.8 53.1M56.8 53.1L64.4 52.6M56.8 53.1L55.8 64.9'/%3E%3C/g%3E%3C/svg%3E");
-  --inlay-band: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='6'%3E%3Cpolygon points='0.6,0.6 4.0,0.7 3.6,5.2 0.6,5.5' fill='%23EDE3CC'/%3E%3Cpolygon points='5.1,0.5 9.7,0.4 9.5,5.1 5.1,5.4' fill='%23C9B48A'/%3E%3Cpolygon points='10.7,1.0 13.3,0.8 15.0,5.4 10.7,5.8' fill='%23EDE3CC'/%3E%3Cpolygon points='15.4,1.0 17.3,1.1 17.0,5.5 15.4,5.8' fill='%23C9B48A'/%3E%3Cpolygon points='18.6,0.7 23.2,0.3 21.8,5.0 18.6,4.9' fill='%23EDE3CC'/%3E%3Cpolygon points='23.9,0.9 27.0,1.0 27.3,5.0 23.9,5.0' fill='%23C9B48A'/%3E%3Cpolygon points='28.3,0.6 31.9,1.0 33.6,5.0 28.3,5.1' fill='%23FFF8EA'/%3E%3Cpolygon points='34.0,1.1 36.6,1.2 36.4,5.0 34.0,5.4' fill='%23EDE3CC'/%3E%3Cpolygon points='37.7,0.7 41.3,0.9 41.4,5.2 37.7,5.1' fill='%23FFF8EA'/%3E%3Cpolygon points='42.4,0.9 44.4,0.8 46.0,5.0 42.4,5.1' fill='%23EDE3CC'/%3E%3Cpolygon points='46.5,0.5 50.4,0.2 52.1,5.5 46.5,5.6' fill='%23EDE3CC'/%3E%3Cpolygon points='52.6,0.6 54.1,1.0 55.3,5.2 52.6,5.1' fill='%23EDE3CC'/%3E%3Cpolygon points='55.7,1.0 60.6,1.1 59.2,5.4 55.7,5.5' fill='%23C9B48A'/%3E%3Cpolygon points='61.1,1.1 66.0,1.4 66.2,5.3 61.1,5.2' fill='%23EDE3CC'/%3E%3Cpolygon points='67.3,0.6 71.6,0.2 69.9,5.1 67.3,5.2' fill='%23FFF8EA'/%3E%3C/svg%3E");
-  --inlay-band-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='103' height='6'%3E%3Cpolygon points='0.6,0.4 4.3,0.7 6.1,5.0 0.6,4.7' fill='%23C9B48A'/%3E%3Cpolygon points='6.4,0.3 11.8,0.7 11.1,5.4 6.4,5.3' fill='%23C9B48A'/%3E%3Cpolygon points='12.6,0.4 16.5,0.6 14.8,5.0 12.6,4.9' fill='%23EDE3CC'/%3E%3Cpolygon points='16.6,0.5 23.5,0.8 22.7,5.2 16.6,5.4' fill='%23C9B48A'/%3E%3Cpolygon points='24.2,0.6 31.8,0.9 31.1,5.7 24.2,5.3' fill='%23EDE3CC'/%3E%3Cpolygon points='32.7,0.3 37.4,0.7 36.0,5.4 32.7,5.0' fill='%23EDE3CC'/%3E%3Cpolygon points='37.9,1.0 45.1,1.0 43.7,5.4 37.9,5.0' fill='%23EDE3CC'/%3E%3Cpolygon points='45.5,1.0 47.6,1.2 48.0,5.4 45.5,5.1' fill='%23EDE3CC'/%3E%3Cpolygon points='49.1,0.3 56.7,0.5 56.0,5.5 49.1,5.7' fill='%23EDE3CC'/%3E%3Cpolygon points='57.5,1.0 63.8,1.1 62.3,5.4 57.5,5.0' fill='%23EDE3CC'/%3E%3Cpolygon points='64.2,0.8 67.3,0.5 68.8,5.1 64.2,5.4' fill='%23FFF8EA'/%3E%3Cpolygon points='69.2,0.5 73.8,0.7 72.9,4.9 69.2,4.8' fill='%23C9B48A'/%3E%3Cpolygon points='74.4,0.7 78.2,0.3 79.7,5.4 74.4,5.7' fill='%23FFF8EA'/%3E%3Cpolygon points='80.2,0.9 82.3,1.0 81.6,5.3 80.2,5.0' fill='%23EDE3CC'/%3E%3Cpolygon points='83.1,0.9 89.9,0.6 88.2,5.3 83.1,5.1' fill='%23FFF8EA'/%3E%3Cpolygon points='90.3,0.3 96.5,0.7 95.4,4.9 90.3,5.3' fill='%23FFF8EA'/%3E%3Cpolygon points='97.2,0.3 102.3,0.7 102.7,5.5 97.2,5.4' fill='%23EDE3CC'/%3E%3C/svg%3E");
-  /* UX-1 tokens (docs/DESIGN-TOKENS.md Part 1): actions (= PF_COLORS, tests/ux1.test.ts), feedback, chrome */
-  --act-fold: #2b3642; --act-call: #009E73; --act-raise: #E69F00; --act-allin: #CC79A7; --on-fill: #0f1419;
-  --good: #3fb68b; --warn: #e0b040; --bad: #e5484d; --bad-text: #ff6b6b;
-  --link: #E8D9B5; --border-input: #857262; --focus: #ffffff;
+  /* Brand (redesign 2027 "Inlay", look "men lam Bát Tràng"): a white porcelain ground and ONE cobalt blue, used for the
+     brand, links, the chosen control, the main button and a good grade. Brown (--bad) is a wrong move. The action colours
+     below belong to the hand grids and their legends only. Dark to light in 2027: docs/DESIGN-TOKENS.md. */
+  --bg: #EDF1F3; --panel: #FBFCFC; --border: #C9D2DE; --text: #14213F; --muted: #4E5B78;
+  --brand: #23408E; --accent: var(--brand); --on-accent: #FFFFFF; --cell: #E6EBF1; --tint: #DCE5F5;
+  /* Actions (= PF_COLORS, tests/ux1.test.ts): fills under the dark text --on-fill; the -ink ones are the same action as text */
+  --act-fold: #CFD7E1; --act-call: #009E73; --act-raise: #E69F00; --act-allin: #CC79A7; --on-fill: #0f1419;
+  /* "this hand is in the range", where the grid says nothing about actions (= UP in display.ts) */
+  --range: #5C80D6;
+  --act-call-ink: #00664A; --act-raise-ink: #7A5200; --act-allin-ink: #8C3568;
+  --good: #23408E; --warn: #7A5200; --bad: #B5482A; --bad-text: #9C3B1B;
+  --link: #23408E; --border-input: #71809B; --focus: #14213F;
   /* Scales (B-73, docs/DESIGN-TOKENS.md): type, space, radius, touch target */
   --fs-xs: 12px; --fs-sm: 13px; --fs-md: 15px; --fs-lg: 18px; --fs-xl: 22px; --fs-2xl: 28px;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
-  --r-cell: 3px; --r-control: 6px; --r-panel: 10px; --r-pill: 999px; --tap: 40px;
-  color-scheme: dark;
-  /* Native range / checkbox / radio in warm shell, not the browser's default blue (ux-critic D-6) */
-  accent-color: #D9C9A3;
+  --r-cell: 3px; --r-control: 8px; --r-panel: 12px; --r-pill: 999px; --tap: 40px;
+  color-scheme: light; accent-color: var(--brand);
 }
 * { box-sizing: border-box; }
 :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -26,15 +26,12 @@
 .sr-only:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .skip-link { position: absolute; left: 8px; top: 8px; z-index: 100; padding: 8px 12px; background: var(--panel); color: var(--text); border-radius: var(--r-control); }
 main:focus { outline: none; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 'Inlay Figures', 'Be Vietnam Pro', system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
 .app { max-width: 1200px; margin: 0 auto; padding: 0 16px 40px; }
-header { position: relative; display: flex; align-items: center; gap: 8px 16px; padding: 10px 0; border-bottom: 0; margin-bottom: 24px; }
+header { position: relative; display: flex; align-items: center; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
 header h1 { font-size: var(--fs-xl); margin: 0; white-space: nowrap; }
-/* The header sits on an inlaid strip of eggshell fragments (sơn mài khảm), over the lacquer-red rule */
-header::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 10px; border-radius: 2px; pointer-events: none;
-  background: var(--inlay-band) 0 2px / 72px 6px repeat-x, var(--inlay-band-2) 31px 2px / 103px 6px repeat-x, var(--lacquer); opacity: .95; }
-/* Brand name lettered like an old Saigon shop sign: Phudu caps with a painted offset shadow in lacquer red */
-header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-family: Phudu, system-ui, sans-serif; font-weight: 700; font-size: 23px; letter-spacing: .02em; text-transform: uppercase; color: var(--brand); text-shadow: 2px 2px 0 #A8442B; }
+/* Brand name in Phudu, the lettering of old Saigon shop signs */
+header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-family: Phudu, system-ui, sans-serif; font-weight: 700; font-size: 23px; letter-spacing: .02em; text-transform: uppercase; color: var(--brand); }
 .brand-logo { flex: none; }
 /* Main navigation (UX-3): sections in the header; on a phone a bar at the bottom, where the thumb is. The save status
    (toast) and the sign-in popover do not move the layout. */
@@ -42,12 +39,12 @@ header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-fam
 .main-nav button { position: relative; display: inline-flex; align-items: center; gap: 6px; background: none; border-color: transparent; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .main-nav button:hover:not(.active), .section-nav button:hover:not(.active) { color: var(--text); border-color: transparent; }
 .main-nav button.active, .main-nav button.active:hover { background: none; border-color: transparent; color: var(--brand); box-shadow: none; }
-.main-nav button.active::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 1px; height: 4px; background: var(--inlay-band) 0 0 / auto 4px repeat-x; }
+.main-nav button.active::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 1px; height: 3px; border-radius: 2px; background: var(--brand); }
 .main-nav svg { display: none; flex: none; }
 .hdr-chip, .hdr-auth { flex: none; white-space: nowrap; }
-.section-nav { display: flex; gap: 4px; margin: -12px 0 16px; border-bottom: 1px solid var(--border); }
+.section-nav { display: flex; gap: 4px; margin: -8px 0 16px; border-bottom: 1px solid var(--border); }
 .section-nav button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; margin-bottom: -1px; padding: 8px 12px; color: var(--muted); white-space: nowrap; }
-.section-nav button.active, .section-nav button.active:hover { background: none; color: var(--brand); border-bottom-color: #A8442B; box-shadow: none; }
+.section-nav button.active, .section-nav button.active:hover { background: none; color: var(--brand); border-bottom-color: var(--brand); box-shadow: none; }
 .hdr-tools { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 /* margin-left (not justify-content: flex-end): an overflow goes to the end, never over the nav (FIX-1 R-1) */
 .hdr-tools > :first-child { margin-left: auto; }
@@ -60,6 +57,7 @@ header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-fam
 /* Below the settings drawer backdrop (50), above its sticky footer (1) */
 .hdr-toast, .hdr-popover { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; width: max-content; max-width: min(100%, 24em); }
 .hdr-toast.panel { padding: 6px 10px; }
+.hdr-toast, .hdr-popover { box-shadow: 0 4px 16px rgba(20, 33, 63, .2); }
 /* Same spot: the open sign-in popover hides the toast (a sticky warning comes back when it closes) */
 .hdr-tools:has(.hdr-popover:not([hidden])) .hdr-toast { display: none; }
 /* Field and button share a line, the status goes below them; .hdr-auth is nowrap: messages wrap, the button does not (B-66e) */
@@ -72,6 +70,7 @@ header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-fam
 .hdr-popover .google-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: var(--tap); background: #fff; color: #1f1f1f; border: 1px solid #747775; font-weight: 600; }
 .hdr-popover .google-btn + p { margin: 12px 0 8px; }
 .app-footer { margin-top: 32px; }
+:where(a) { color: var(--link); }
 .hdr-short { display: none; }
 @media (max-width: 900px) {
   /* Height of the bottom bar, for what sticks above it */
@@ -86,25 +85,27 @@ header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-fam
   .section-nav { margin-top: -8px; overflow-x: auto; scrollbar-width: none; }
   .section-nav button { flex: 1 0 auto; margin-bottom: 0; padding: 8px 4px; font-size: var(--fs-sm); }
 }
+@media (max-width: 400px) { .section-nav button { padding-inline: 2px; } }
 @media (max-width: 360px) { .brand-logo { display: none; } .hdr-tools, .hdr-tools:has(.hdr-user) { gap: 4px; min-width: 0; } .hdr-user { max-width: 9em; } header { gap: 4px; } header h1.brand { font-size: var(--fs-md); } .hdr-tools :is(.settings-btn, .hdr-auth > button) { padding-inline: 6px; } }
 @media (max-width: 560px) { .hdr-long { display: none; } .hdr-short { display: inline; } }
-/* Phone header: never wider than the screen. Tighter tools, and with wide system fonts the tools keep their width and the brand name is cut (…) before the sign-in button leaves the page (which also pushed the bottom bar off its place). The padding keeps the text shadow inside the clip. */
+/* Phone header: never wider than the screen. Tighter tools, and with wide system fonts the tools keep their width and the brand name is cut (…) before the sign-in button leaves the page (which also pushed the bottom bar off its place). */
 @media (max-width: 560px) { .hdr-tools { flex: 0 0 auto; gap: 4px; margin-left: auto; } .hdr-auth > button { padding-inline: 8px; } header h1.brand { flex: 0 1 auto; min-width: 0; } .brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 2px 2px 0; } }
 /* QA B-66a R-3: the failed session restore (Lỗi tải phiên. Thử lại · Tải lại trang) wraps on a phone */
 @media (max-width: 560px) { header h1, header h1.brand { font-size: var(--fs-lg); gap: 6px; } .brand-logo { width: 22px; height: 22px; } .hdr-user { max-width: 11em; } .hdr-load-error { flex: none; max-width: 10.5em; white-space: normal; } }
-h2 { font-size: var(--fs-lg); font-weight: 500; } h3 { font-size: var(--fs-md); margin: 16px 0 8px; }
-button { background: var(--cell); color: var(--text); border: 1px solid #7A6352; border-radius: var(--r-control); padding: 6px 12px; cursor: pointer; font: inherit; }
-button:hover:not(:disabled) { border-color: var(--muted); }
+h2 { font-size: var(--fs-lg); font-weight: 600; } h3 { font-size: var(--fs-md); margin: 16px 0 8px; }
+button { background: var(--panel); color: var(--text); border: 1px solid var(--border-input); border-radius: var(--r-control); padding: 6px 12px; cursor: pointer; font: inherit; }
+/* Only where a pointer can hover: on a touch screen the last tapped button would keep the fill in the next hand */
+@media (hover: hover) { button:where(:not(.cell, .link, .term)):hover:not(:disabled) { border-color: var(--text); background: var(--cell); } }
+:is(.main-nav, .section-nav) button:hover:not(:disabled) { background: none; }
 button:disabled { opacity: .5; cursor: default; }
-/* "Do this" = an eggshell-inlaid fill (fine fragments, dark lacquer gaps, kept off the label's middle);
-   "selected" = lacquer with an eggshell edge and a son underline (ux-critic D-1) */
-button.primary { padding-inline: 16px; position: relative; isolation: isolate; background-color: var(--accent); border-color: var(--accent); color: var(--on-fill); font-weight: 600; }
-button.primary::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: var(--inlay-crackle) 0 0 / 64px 64px;
-  mask-image: linear-gradient(90deg, #000 0 6px, transparent 14px calc(100% - 14px), #000 calc(100% - 6px)); }
-button.active { background: var(--bg); border-color: var(--brand); color: var(--brand); font-weight: 600; box-shadow: inset 0 -3px 0 var(--lacquer); }
-button.link { background: none; border: none; color: var(--link); padding: 0; text-decoration: underline; text-decoration-color: rgba(237, 227, 204, .4); text-underline-offset: 3px; }
+/* "Do this" = a solid cobalt button, one per view; "selected" = a pale wash of the same blue */
+button.primary { padding-inline: 16px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #1A3170; border-color: #1A3170; }
+button.active, button.active:hover:not(:disabled) { background: var(--tint); border-color: var(--brand); color: var(--brand); font-weight: 600; }
+button.link { background: none; border: none; color: var(--link); padding: 0; text-decoration: underline; text-decoration-color: rgba(35, 64, 142, .45); text-underline-offset: 3px; }
 button.danger { color: var(--bad-text); }
-input, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border-input); border-radius: var(--r-control); padding: 6px 8px; font: inherit; }
+button.link.danger { text-decoration: none; }
+input, textarea { background: var(--panel); color: var(--text); border: 1px solid var(--border-input); border-radius: var(--r-control); padding: 6px 8px; font: inherit; }
 textarea { width: 100%; font-family: ui-monospace, monospace; font-size: var(--fs-sm); }
 input[type=range] { flex: 1; min-width: 120px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
@@ -114,8 +115,7 @@ input[type=range] { flex: 1; min-width: 120px; }
 .eq { width: 72px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 /* Equity bar (B-74): the track is always there, so a result causes no layout jump. Indented by .lbl + the row gap;
    a full-width basis puts it on its own line, where it shrinks by that indent. */
-.panel { background: radial-gradient(140% 90% at 0% 0%, rgba(110, 42, 28, .14), transparent 55%), linear-gradient(170deg, rgba(255, 236, 210, .06), rgba(255, 236, 210, 0) 35%), var(--panel);
-  box-shadow: inset 0 1px 0 rgba(237, 227, 204, .09), inset 0 -1px 0 rgba(0, 0, 0, .35); border: 1px solid var(--border); border-radius: var(--r-panel); padding: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-panel); padding: 16px; }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 @media (max-width: 860px) { .two-col { grid-template-columns: minmax(0, 1fr); } }
 .muted { color: var(--muted); } .small { font-size: var(--fs-sm); }
@@ -127,16 +127,15 @@ table { border-collapse: collapse; margin-top: 8px; } td, th { padding: 3px 12px
 .grid { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 2px; user-select: none; max-width: 560px; container-type: inline-size; }
 .grid-row { display: contents; }
 @media (max-width: 560px) { .grid { gap: 1px; } }
-.cell { position: relative; aspect-ratio: 1; min-width: 0; cursor: pointer; background: var(--cell); border: 0; padding: 0; border-radius: var(--r-cell); overflow: hidden; display: flex; align-items: center; justify-content: center; color: var(--text); line-height: 1.05; font-size: clamp(8px, 3.1cqw, 13px); font-weight: 600; }
-.grid.paintable .cell { cursor: crosshair; }
+.cell { position: relative; aspect-ratio: 1; min-width: 0; cursor: pointer; background: var(--cell); border: 0; padding: 0; border-radius: var(--r-cell); overflow: hidden; display: flex; align-items: center; justify-content: center; color: var(--on-fill); line-height: 1.05; font-size: clamp(8px, 3.1cqw, 13px); font-weight: 600; }
+.grid.paintable .cell { cursor: crosshair; box-shadow: inset 0 0 0 1px var(--border); }
 .grid-act .cell { background: var(--act-fold); }
-.cell .fill { position: absolute; left: 0; top: 0; bottom: 0; opacity: .85; }
-.cell span { position: relative; text-shadow: 0 1px 2px #000; }
-.cell.hl { outline: 2px solid #fff; z-index: 1; }
+.cell .fill { position: absolute; left: 0; top: 0; bottom: 0; }
+.cell span { position: relative; }
+.cell.hl { outline: 2px solid var(--focus); z-index: 1; }
 .cell:focus-visible { outline-offset: 0; }
-/* Hand label on a fill: dark pill (>= 9:1 on every action colour, docs/DESIGN-TOKENS.md); Ranges grid and Study grid */
-.on-fill-label { background: rgba(15, 20, 25, .72); border-radius: var(--r-cell); padding: 0 2px; }
-.cell .on-fill-label { text-shadow: none; }
+/* Hand label on a fill: dark text, >= 4.5:1 on every action colour (tests/ux1-edge.test.ts) */
+.on-fill-label { color: var(--on-fill); }
 /* Legend under every grid (ActionLegend) and the grid + detail pair, side by side when both fit */
 .grid-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) 0; }
 .grid-side { min-width: 0; }
@@ -144,7 +143,6 @@ table { border-collapse: collapse; margin-top: 8px; } td, th { padding: 3px 12px
 @media (hover: none) and (pointer: coarse) { .hint-fine { display: none; } .hint-touch { display: inline; } }
 /* Two grids side by side start at the same height, with or without a select in the heading */
 .pf-shove, .pf-call { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: var(--tap); margin: var(--sp-2) 0; }
-.grid-act .cell .fill { opacity: 1; }
 @media (min-width: 1100px) {
   .grid-split { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 20px; align-items: start; }
   .grid-split > .grid-side > :first-child { margin-top: 0; }
@@ -153,13 +151,13 @@ table { border-collapse: collapse; margin-top: 8px; } td, th { padding: 3px 12px
 }
 
 .hand { display: flex; gap: 10px; margin: 16px 0; }
-.card { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 88px; background: #f4f4f4; border-radius: var(--r-control); font-size: var(--fs-2xl); font-weight: 700; box-shadow: 0 2px 6px #0008; }
-.card.s0 { color: #1a7f37; } .card.s1 { color: #1f6feb; } .card.s2 { color: #cf222e; } .card.s3 { color: #111; }
+.card { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 88px; background: #FCFBF8; border: 1px solid #D0CBC0; border-radius: var(--r-control); font-size: var(--fs-2xl); font-weight: 600; }
+.card.s0 { color: #1a7f37; } .card.s1 { color: #1A62D6; } .card.s2 { color: #cf222e; } .card.s3 { color: #111; }
 
 /* Tournament settings drawer */
 .settings-btn { font-size: var(--fs-sm); }
-select { max-width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border-input); border-radius: var(--r-control); padding: 6px 8px; font: inherit; }
-.drawer-backdrop { position: fixed; inset: 0; background: #0009; z-index: 50; display: flex; justify-content: flex-end; }
+select { max-width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--border-input); border-radius: var(--r-control); padding: 6px 8px; font: inherit; }
+.drawer-backdrop { position: fixed; inset: 0; background: rgba(20, 33, 63, .45); z-index: 50; display: flex; justify-content: flex-end; }
 .drawer { width: min(440px, 100%); height: 100%; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); padding: 16px 20px 24px; scroll-padding-bottom: 96px; }
 .field-group { border: 0; border-top: 1px solid var(--border); margin: var(--sp-4) 0 0; padding: var(--sp-2) 0 0; min-width: 0; }
 .field-group:first-of-type { border-top: 0; margin-top: 0; }
@@ -175,7 +173,7 @@ select { max-width: 100%; background: var(--bg); color: var(--text); border: 1px
 .icm-table, .bf-matrix { border-collapse: collapse; margin: 8px 0; font-size: var(--fs-sm); }
 .icm-table th, .icm-table td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--border); }
 .icm-table th { color: var(--muted); font-weight: 500; font-size: var(--fs-sm); }
-.icm-table tr.hero td, .bf-matrix tr.hero th { background: rgba(110, 42, 28, .32); color: var(--text); font-weight: 600; }
+.icm-table tr.hero td, .bf-matrix tr.hero th { background: var(--tint); color: var(--text); font-weight: 600; }
 .icm-table tr.hero td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
 .numc { text-align: right !important; font-variant-numeric: tabular-nums; }
 .panel + .panel { margin-top: 16px; }
@@ -200,9 +198,9 @@ select { max-width: 100%; background: var(--bg); color: var(--text); border: 1px
 /* Compared grids line up: heading, summary, grid and legend share their rows */
 .cell.st-dim { opacity: .3; }
 .cell.st-dim.hl { opacity: 1; }
-/* A dark line inside the white ring: it also shows on eggshell cells (QA UX-2 D-2) */
-.cell.hl, .cell:focus-visible { box-shadow: inset 0 0 0 2px #17110E; }
-.cell.picked:not(.hl) { outline: 2px dashed #fff; z-index: 1; }
+/* A white line inside the dark ring: it also shows on the darkest cells (QA UX-2 D-2) */
+.cell.hl, .cell:focus-visible { box-shadow: inset 0 0 0 2px #fff; }
+.cell.picked:not(.hl) { outline: 2px dashed var(--focus); z-index: 1; }
 /* "≈ hoà EV" cell / swatch: the action colour (inline background-color) hatched with the fold colour */
 .st-table td, .st-table th { white-space: nowrap; }
 .st-rare { border-left: 3px solid var(--warn); padding: 2px 10px; margin: 8px 0; }
@@ -221,12 +219,12 @@ details.pf-node-group > summary { padding: var(--sp-1) 0; }
 .dr-seat { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px; border: 1px solid var(--border); border-radius: var(--r-control); background: var(--cell); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .dr-seat .dr-act { font-size: var(--fs-xs); color: var(--muted); }
 .dr-seat .dr-bounty { font-size: var(--fs-xs); color: var(--warn); }
-.dr-seat.dr-hero { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: rgba(110, 42, 28, .32); }
-.dr-seat.dr-shove { border-color: var(--act-allin); }
-.dr-seat.dr-shove .dr-act { color: var(--act-allin); font-weight: 600; }
-.dr-seat.dr-fold { opacity: .78; }
-.dr-seat.dr-call { border-color: var(--act-call); }
-.dr-seat.dr-call .dr-act { color: var(--act-call); font-weight: 600; }
+.dr-seat.dr-hero { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--tint); }
+.dr-seat.dr-shove { border-color: var(--act-allin-ink); }
+.dr-seat.dr-shove .dr-act { color: var(--act-allin-ink); font-weight: 600; }
+.dr-seat.dr-fold { background: transparent; color: var(--muted); }
+.dr-seat.dr-call { border-color: var(--act-call-ink); }
+.dr-seat.dr-call .dr-act { color: var(--act-call-ink); font-weight: 600; }
 .dr-prompt { margin: 8px 0; }
 .dr-feedback { border-left: 3px solid var(--border); padding: 4px 10px; margin: 8px 0; }
 .dr-feedback.dr-g-best, .dr-feedback.dr-g-correct { border-left-color: var(--good); }
@@ -258,17 +256,16 @@ details.pf-node-group > summary { padding: var(--sp-1) 0; }
 .dr-start { min-height: 48px; padding: 8px 20px; font-size: var(--fs-md); }
 .dr-grading summary { cursor: pointer; margin: 4px 0; }
 .dr-stage-note { margin: 0; }
-button.dr-play { color: var(--on-fill); font-weight: 600; }
-button.dr-play-shove { background: var(--act-allin); border-color: var(--act-allin); }
-button.dr-play-call { background: var(--act-call); border-color: var(--act-call); }
-.dr-spot button.dr-chosen { opacity: 1; outline: 2px solid var(--good); outline-offset: 2px; }
+/* Every action looks the same: a colour would point at an answer */
+.dr-actions button:is(.dr-play, .dr-act-fold, .pfd-act) { border-color: var(--text); font-weight: 600; }
+.dr-spot button.dr-chosen { opacity: 1; background: var(--tint); outline: 2px solid var(--good); outline-offset: 2px; }
+.dr-spot button.dr-chosen:is(.dr-g-inaccuracy, .dr-g-mistake, .dr-g-blunder) { background: var(--cell); }
 .dr-spot button.dr-chosen.dr-g-inaccuracy { outline-color: var(--warn); }
 .dr-spot button.dr-chosen.dr-g-mistake, .dr-spot button.dr-chosen.dr-g-blunder { outline-color: var(--bad); }
 .dr-best { font-weight: 700; }
-/* Preflop drill (B-45): one button per solver action, in the action colours of the preflop grids. */
-.dr-seat.dr-raise { border-color: var(--act-raise); }
-.dr-seat.dr-raise .dr-act { color: var(--act-raise); font-weight: 600; }
-button.pfd-act { font-weight: 600; }
+.dr-seat.dr-raise { border-color: var(--act-raise-ink); }
+.dr-seat.dr-raise .dr-act { color: var(--act-raise-ink); font-weight: 600; }
+.dr-seat.dr-hero { border-color: var(--accent); }
 /* QA B-45 U-7: branded fieldsets, one nowrap item per label; U-6 session table; U-1 the previous hand dims while the next loads. */
 .dr-config fieldset { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid var(--border); border-radius: var(--r-control); margin: 8px 0; padding: 6px 10px 8px; }
 .dr-config legend { color: var(--muted); padding: 0 4px; }
@@ -279,10 +276,6 @@ button.pfd-act { font-weight: 600; }
 .pfd-busy { opacity: .5; }
 .pfd-actions td.numc { white-space: nowrap; }
 .pf-title:focus { outline: none; }
-button.pfd-call, button.pfd-raise, button.pfd-allin { color: var(--on-fill); }
-button.pfd-call { background: var(--act-call); border-color: var(--act-call); }
-button.pfd-raise { background: var(--act-raise); border-color: var(--act-raise); }
-button.pfd-allin { background: var(--act-allin); border-color: var(--act-allin); }
 tr.dr-best td { font-weight: 700; }
 .dr-spot .dr-actions button:has(.dr-best) { opacity: 1; }
 @media (hover: none) and (pointer: coarse) { .kbd { display: none; } }
@@ -300,7 +293,7 @@ tr.dr-best td { font-weight: 700; }
 /* B-66 beginner mode: term buttons (text look, ≥ 24px hit area without layout shift), definition popover frame (its look: glossary.css), tab intro */
 button.term { display: inline-block; background: none; border: none; border-radius: var(--r-cell); color: inherit; font: inherit; padding: 4px; margin: -4px; text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; text-align: inherit; }
 .term-pop { position: fixed; z-index: 60; width: min(20rem, calc(100vw - 24px)); margin: 0; }
-.intro { border: 1px solid var(--border); border-left: 3px solid var(--lacquer); border-radius: var(--r-control); padding: 6px 10px; margin: 0 0 12px; }
+.intro { background: var(--tint); border-radius: var(--r-control); padding: 8px 12px; margin: 0 0 12px; }
 details.panel > summary { cursor: pointer; font-weight: 600; }
 .intro p { margin: 0; } .intro .row { margin: 4px 0 0; }
 .view-title { margin: 0 0 12px; }
@@ -321,4 +314,3 @@ details.panel > summary { cursor: pointer; font-weight: 600; }
 @media (min-width: 900px) { .intro { display: flex; align-items: center; gap: 16px; } .intro p { flex: 1; } .intro .row { flex: none; margin: 0; } }
 .hdr-help { flex: none; min-width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-weight: 700; }
 /* Hands tab (phase 7): hand-history upload and EV-loss table. */
-button.primary:disabled::before { display: none; }

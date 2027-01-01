@@ -28,7 +28,7 @@ const view = (p, v) => p.locator('.section-nav').getByRole('button', { name: v, 
       await p.evaluate(() => { location.hash = '#bai=zz'; }); await p.locator('.section-nav', { hasText: 'Push/fold ≤ 20bb' }).waitFor();
       rec('drill link: view opens, address clean', !p.url().includes('#bai'), p.url());
       await p.goBack(); await p.waitForTimeout(300); rec('one Back from the drill link returns to ICM', (await p.locator('.section-nav .active').textContent()) === 'ICM' && !p.url().includes('#bai'), p.url());
-      rec('Back: focus in main, title of the view', (await p.title()) === 'ICM · Nước Chuẩn', `${await p.title()} ${await p.evaluate(() => document.activeElement.id || document.activeElement.tagName)}`);
+      rec('Back: focus in main, title of the view', (await p.title()) === 'ICM · Inlay', `${await p.title()} ${await p.evaluate(() => document.activeElement.id || document.activeElement.tagName)}`);
     })(),
     (async () => {
       const p = await (await b.newContext()).newPage(); await p.goto(BASE); await sec(p, 'Tra cứu'); await view(p, 'Equity');

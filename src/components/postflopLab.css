@@ -8,11 +8,11 @@
 .pfl-path { margin: 8px 0; }
 .pfl-act { display: inline-flex; align-items: center; gap: 6px; }
 .pfl-act i { display: inline-block; width: 12px; height: 12px; border-radius: var(--r-cell); }
-.pfl-grid .pfl-mix { position: absolute; inset: 0; display: flex; opacity: .9; }
+.pfl-grid .pfl-mix { position: absolute; inset: 0; display: flex; }
 .pfl-grid .cell.pfl-out { color: var(--muted); background: color-mix(in srgb, var(--cell) 60%, transparent); }
 @media (max-width: 560px) { .pfl-lab .field-row { flex-wrap: wrap; } .pfl-lab .field-row .field { flex: 1 1 40%; } .pfl-lab .num-input { width: 100%; box-sizing: border-box; } }
 .pfl-act.pfl-end { padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-control); }
-.pfl-act.pfl-zero { opacity: .55; }
+.pfl-act.pfl-zero { color: var(--muted); border-color: var(--border); }
 .pfl-lab .pfl-check { display: flex; align-items: center; gap: 8px; margin: 6px 0; min-height: 40px; }
 .pfl-lab .pfl-check input { flex: none; width: 20px; height: 20px; }
 .pfl-hint { margin: 0 0 10px; }
@@ -24,16 +24,16 @@
 .pfl-rivers { display: grid; grid-template-columns: repeat(4, minmax(44px, 1fr)); gap: 6px; margin: 8px 0; max-width: 280px; }
 @media (min-width: 700px) { .pfl-rivers { grid-auto-flow: column; grid-template-rows: repeat(4, auto); grid-template-columns: repeat(13, minmax(0, 44px)); max-width: none; } }
 .pfl-river-dead { visibility: hidden; }
-.pfl-river.pfl-seen { border-color: var(--gold-leaf, #c9a227); }
+.pfl-river.pfl-seen { border-color: var(--brand); }
 .pfl-river.pfl-same { border: 2px dashed var(--muted); }
-.pfl-river[aria-busy=true] { outline: 2px solid var(--gold-leaf, #c9a227); animation: pfl-pulse 1s .15s infinite; }
+.pfl-river[aria-busy=true] { outline: 2px solid var(--brand); animation: pfl-pulse 1s .15s infinite; }
 @keyframes pfl-pulse { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .pfl-river[aria-busy=true] { animation: none; } }
 /* the cards dealt by the solver stand apart from the board typed in (QA P4-1 D-2) */
-.pfl-board .pfl-river-card { margin-left: 10px; display: inline-flex; border-radius: var(--r-control); box-shadow: 0 0 0 2px var(--gold-leaf, #c9a227); }
+.pfl-board .pfl-river-card { margin-left: 10px; display: inline-flex; border-radius: var(--r-control); box-shadow: 0 0 0 2px var(--brand); }
 .pfl-board { align-items: center; }
 .pfl-lab h3:focus { outline: none; }
-.pfl-lab h3:focus-visible { outline: 2px solid var(--gold-leaf, #c9a227); outline-offset: 2px; }
+.pfl-lab h3:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 /* 44 px tap targets, one per row, on phones (QA P4-1 D-5) */
 @media (max-width: 560px) { .pfl-act { min-height: 44px; width: 100%; justify-content: flex-start; box-sizing: border-box; } .pfl-act b { margin-left: auto; } }
 .pfl-river { padding: 4px; display: flex; justify-content: center; }

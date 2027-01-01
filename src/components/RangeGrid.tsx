@@ -23,7 +23,7 @@ interface Props {
 
 /** 13x13 hand matrix of one frequency per hand (fill width), with its legend and a detail line. Painted when onPaint is set. */
 export function RangeGrid({ range, label, action, meaning, onPaint, highlight }: Props) {
-  const color = action ? COLORS[action] : 'var(--act-raise)';
+  const color = action ? COLORS[action] : 'var(--range)';
   const [shown, setShown] = useState(-1);
   const cells = useMemo(() => HAND_CLASSES.map((h): HandCell => {
     const f = +range[h.index] || 0;

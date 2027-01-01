@@ -300,8 +300,9 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
             </p>
             <DiffGrid diff={diff} a={reports[0].shown} b={reports[1].shown} inFilter={inFilter} label={`Khác biệt: ${names[1]} so với ${names[0]}`} />
             <ActionLegend items={[
-              { label: `${names[1]} ${actionWord(main)} nhiều hơn`, color: diverging(true, '.9') },
-              { label: `${names[1]} ${actionWord(main)} ít hơn`, color: diverging(false, '.9') },
+              { label: `${names[1]} ${actionWord(main)} nhiều hơn`, color: diverging(true, 1) },
+              { label: `${names[1]} ${actionWord(main)} ít hơn`, color: diverging(false, 1) },
+              { label: 'không đổi', color: 'var(--cell)' },
               { label: 'đổi hành động chính', className: 'st-changed-swatch' },
             ]} />
           </div>
@@ -402,7 +403,7 @@ function DiffGrid({ diff, a, b, inFilter, label }: { diff: StrategyDiff; a: numb
     const d = diff.delta[h];
     const changed = plays(a[h]) !== plays(b[h]);
     return {
-      className: 'st-cell' + (changed ? ' st-changed' : ''), style: { backgroundColor: Math.abs(d) < 0.005 ? FOLD_COLOR : diverging(d > 0, 0.25 + 0.75 * Math.abs(d)) },
+      className: 'st-cell' + (changed ? ' st-changed' : ''), style: { backgroundColor: Math.abs(d) < 0.005 ? 'var(--cell)' : diverging(d > 0, 0.35 + 0.65 * Math.abs(d)) },
       content: cellText(hand, Math.abs(d) >= 0.005 ? signed(d * 100, 0) : ''),
       aria: `${hand}: ${d >= 0 ? '+' : '−'}${Math.round(Math.abs(d) * 100)}%${changed ? ', đổi hành động' : ''}`,
     };
