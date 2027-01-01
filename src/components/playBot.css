@@ -32,6 +32,8 @@
 .pb-dealer { display: inline-block; width: 1.5em; line-height: 1.5em; border-radius: 50%; text-align: center; background: var(--brand); color: var(--lacquer); font-size: var(--fs-sm); text-decoration: none; }
 .pb-own { margin-top: var(--sp-2); align-items: center; }
 .pb-own input { width: 6em; min-height: var(--tap); }
+.pb-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.pb-quick button { min-height: var(--tap); padding: 0 10px; font-size: var(--fs-sm); }
 .pb-note { margin: var(--sp-1) 0 0; }
 /* Phone: seats in one line, and the buttons always on screen (QA T-11a D-1) */
 @media (max-width: 560px) {

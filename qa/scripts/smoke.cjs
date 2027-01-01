@@ -398,9 +398,14 @@ async function tab(page, name) {
       await page.waitForFunction(() => document.querySelector('.tr-finish') || document.querySelector('.dr-actions button:not([disabled])') || [...document.querySelectorAll('button')].some((b) => b.textContent.startsWith('Ván tiếp') && !b.disabled), null, { timeout: 60000 });
       if (await page.locator('.tr-finish').count()) break;
       if (await page.locator('.dr-actions button:not([disabled])').count()) {
-        ok = ok && (await page.locator('.dr-spot .hand .card').count()) === 2;
-        await page.keyboard.press('f');
-        await page.locator('.tr-result').waitFor({ timeout: 5000 }); // graded or "Lượt này không chấm"
+        ok = ok && (await page.locator('.dr-spot .hand .card, .rt-hand .card').count()) === 2;
+        // fold, or check where nothing is to call: a hand with streets asks again until it is over
+        for (let k = 0; k < 12 && !(await page.locator('.tr-result, .tr-finish').count()); k++) {
+          await page.keyboard.press('f');
+          await page.keyboard.press('c');
+          await page.waitForFunction(() => document.querySelector('.tr-result, .tr-finish') || document.querySelector('.dr-actions button:not([disabled])'), null, { timeout: 60000 });
+        }
+        await page.locator('.tr-result, .tr-finish').first().waitFor({ timeout: 5000 }); // graded or "Lượt này không chấm"
         asked++;
       }
       if (await page.locator('.tr-finish').count()) break;

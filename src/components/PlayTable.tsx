@@ -25,7 +25,7 @@ const NAMES: Record<Who, string> = { hero: 'Bạn', bot: 'Bot' };
 const bb = (x: number) => `${fmtBb(Math.round(x * 10) / 10)}bb`;
 
 /** Keys of the options: F fold, C check / call, the others by their number (which works for all). */
-const KEYS: Partial<Record<PlayDecision['options'][number]['kind'], string>> = { fold: 'F', check: 'C', call: 'C' };
+export const KEYS: Partial<Record<PlayDecision['options'][number]['kind'], string>> = { fold: 'F', check: 'C', call: 'C' };
 
 /**
  * The keyboard of a table: the options by letter or number, Space / Enter for the next hand. `next`: how to go on once the hand is
@@ -132,8 +132,17 @@ export function HandTable({ v, dealing, act, next, behind }: {
   );
 }
 
+/** The sizes players use most: shares of the pot for a bet, multiples of the last bet for a raise. */
+export function quickSizes(r: SizeRange): [string, number][] {
+  const at = (x: number) => Math.round(10 * x) / 10;
+  const all: [string, number][] = r.kind === 'bet'
+    ? [['⅓ pot', at(r.base.level + r.base.pot / 3)], ['½ pot', at(r.base.level + r.base.pot / 2)], ['¾ pot', at(r.base.level + 0.75 * r.base.pot)], ['Pot', at(r.base.level + r.base.pot)]]
+    : [['Tối thiểu', Math.ceil(10 * r.min - 1e-6) / 10], ['2.5x', at(2.5 * r.base.level)], ['3x', at(3 * r.base.level)], ['Pot', at(r.base.level + r.base.pot)]];
+  return all.filter(([, x], i) => x >= r.min - 1e-9 && x <= ALLIN_FROM * r.max && all.findIndex(([, y]) => y === x) === i);
+}
+
 /** A bet or raise of the player's own size, in bb. */
-function OwnSize({ range: r, act }: { range: SizeRange; act: (c: Choice) => void }) {
+export function OwnSize({ range: r, act, quick = false, limit = 'stack ngắn hơn trong hai bên' }: { range: SizeRange; act: (c: Choice) => void; /** Buttons that fill in the common sizes. */ quick?: boolean; limit?: string }) {
   const [text, setText] = useState('');
   const to = parseFloat(text.replace(',', '.')), ok = to >= r.min && to <= r.max + 0.05, jam = to > ALLIN_FROM * r.max;
   const name = r.kind === 'bet' ? 'Bet' : 'Raise lên', id = 'pb-own';
@@ -144,7 +153,8 @@ function OwnSize({ range: r, act }: { range: SizeRange; act: (c: Choice) => void
       <input id={id} inputMode="decimal" autoComplete="off" value={text} placeholder={`${fmtBb(r.min)}–${fmtBb(Math.floor(10 * r.max) / 10)}`} aria-invalid={text !== '' && !ok} onChange={(e) => setText(e.target.value)} />
       <span className="small">bb</span>
       <button disabled={!ok}>{ok && jam ? `All-in ${bb(r.max)}` : name}{ok && !jam && ` ${bb(to)}`}{ok && !jam && r.kind === 'bet' && <span className="small"> {share}%</span>}</button>
-      {text !== '' && !ok && <span className="small" role="status">Từ {bb(r.min)} tới {fmtBb(Math.floor(10 * r.max) / 10)}bb (stack ngắn hơn trong hai bên)</span>}
+      {text !== '' && !ok && <span className="small" role="status">Từ {bb(r.min)} tới {fmtBb(Math.floor(10 * r.max) / 10)}bb ({limit})</span>}
+      {quick && <span className="pb-quick">{quickSizes(r).map(([label, x]) => <button type="button" key={label} onClick={() => setText(String(x))}>{label}</button>)}</span>}
     </form>
   );
 }

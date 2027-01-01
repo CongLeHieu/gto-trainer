@@ -128,7 +128,7 @@ describe('icmComparison when the chipEV answer never reaches the node', () => {
 
   it('does not present an unreached chipEV node as "chipEV 0.0%" for every action', async () => {
     const res = await svc.getIcm(g, 2, icmOf(s, 40));
-    const chip = structuredClone(res.icm!.chipEv);
+    const chip = structuredClone(res.icm!.chipEv!);
     const vs3 = chip.vs3bet[5]!, up = vs3.actions.indexOf('raise');
     vs3.freq[up].forEach((f, h) => { vs3.freq[0][h] += f; vs3.freq[up][h] = 0; });
     expect(nodeSolution(res, node)).not.toBeNull();

@@ -32,6 +32,10 @@ import {
   resolveHand, RUN_AVG_BB,
   RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, RunLogLine, runMode, RunState, runSummary, scoreOvercall, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
 } from '../lib/tourneyRun';
+import { hasRaises, type TableView } from '../lib/play/tableHand';
+import { tableRecord, tableShown } from '../lib/play/tableRun';
+import { keyChoice, RunTable } from './RunTable';
+import { dropKept, LiveHand, startLive } from './runLive';
 import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
 
@@ -53,8 +57,11 @@ interface Shown {
   res: HandResult | null;
 }
 
+/** A hand with small raises (lib/play/tableHand.ts) on screen: it goes on by itself between his turns. `res`: it is over and committed. */
+interface OnTable { plan: HandPlan; from: RunState; skipped: RunLogLine[]; live: LiveHand; view: TableView; res: HandResult | null; /** Leaving the view does not end it any more. */ keep: () => void }
+
 /** What a play-ahead ends with: the last state to commit and the hand to show (null: the run ended without one). */
-interface Ahead { last: RunState; show: Shown | null }
+interface Ahead { last: RunState; show: Shown | null; table?: OnTable }
 
 const RUN_KEY = 'gto.tourneyRun';
 const CONFIG_KEY = 'gto.tourneyRunConfig2'; // 2: auto-fold off and 10bb by default (realism review)
@@ -74,6 +81,7 @@ const store = moduleStore({
   draft: null as RunConfig | null,
   run: loadRun(),
   cur: null as Shown | null,
+  table: null as OnTable | null,
   loading: false,
   /** Hand being played while loading (the status line). */
   playing: 0,
@@ -97,9 +105,20 @@ async function playAhead(run: RunState, signal: AbortSignal, onHand?: (no: numbe
     let plan: HandPlan;
     try { plan = dealPlan(from); } catch (e) { throw Object.assign(new Error((e as Error).message), { fatal: true }); }
     onHand?.(plan.no);
+    const skipped = from.log.filter((x) => x.no > run.no);
+    if (hasRaises(plan.stacks)) {
+      const { open } = run.settings, live = startLive(`${cur.rng}.${plan.no}`, plan, { openBb: open.openBb, sbLimp: open.sb === 'limpRaise', autoFold: run.config.autoFold });
+      signal.addEventListener('abort', live.stop);
+      const view = await live.ready, table = { plan, from, skipped, live, view, keep: () => signal.removeEventListener('abort', live.stop) };
+      if (view.status !== 'done') return { last: cur, show: null, table: { ...table, res: null } };
+      const next = finishHand(from, plan, view.result!, tableRecord(from, plan, view));
+      if (tableShown(plan, view) || next.finish) return { last: next, show: null, table: { ...table, res: view.result } };
+      cur = next;
+      continue;
+    }
     const sol = await compute<RunSolution>({ kind: 'run', game: plan.game, hero: plan.heroPos }, { signal });
     const first = resolveHand(plan, sol);
-    const base = { plan, sol, from, skipped: from.log.filter((x) => x.no > run.no), free: null, over: null, act: null, score: null };
+    const base = { plan, sol, from, skipped, free: null, over: null, act: null, score: null };
     const turn = first.stop ? heroTurn(plan, first, reportFor(sol.reports, first.stop), run.config.autoFold) : null;
     if (first.stop && turn && !turn.fold) {
       const report = reportFor(sol.reports, first.stop);
@@ -140,12 +159,13 @@ async function advance() {
   const g = ++gen;
   store.set({ loading: true, err: '', fatal: false, playing: run.no + 1 });
   try {
-    const { last, show } = await startAhead(run).p;
+    const { last, show, table = null } = await startAhead(run).p;
     if (g !== gen) return;
     ahead = null;
     commit(last);
-    store.set({ cur: show, loading: false });
-    if (show?.res && !last.finish && mounted) startAhead(last); // the next stretch, while the result is read
+    store.set({ cur: show, table, loading: false });
+    if (table && !table.res) playOn(table);
+    else if ((show?.res || table) && !last.finish && mounted) startAhead(last); // the next stretch, while the result is read
   } catch (e) {
     if (g !== gen) return;
     ahead = null;
@@ -153,6 +173,21 @@ async function advance() {
     if (err.name === 'AbortError' || !mounted) { store.set({ loading: false }); return; }
     store.set({ loading: false, fatal: !!err.fatal, err: err.fatal ? `Không chia được ván tiếp theo của giải đã lưu (${err.message}).` : workerErrorMessage(err.message, 'Thử lại') });
   }
+}
+
+/** The hand on the table goes on to its end; then it is committed and the next one is played ahead. */
+function playOn(table: OnTable) {
+  const { live, from, plan } = table, mine = () => store.get().table?.live === live;
+  table.keep();
+  live.onView = (view) => { if (mine() && view.status !== 'done') store.set({ table: { ...table, view } }); };
+  live.done.then((view) => {
+    if (!mine()) return;
+    const next = finishHand(from, plan, view.result!, tableRecord(from, plan, view));
+    commit(next);
+    dropKept();
+    store.set({ table: { ...table, view, res: view.result } });
+    if (!next.finish && mounted) startAhead(next);
+  }).catch((e) => { if (mine()) store.set({ table: null, err: workerErrorMessage((e as Error).message, 'Thử lại') }); });
 }
 
 function commit(next: RunState) {
@@ -182,24 +217,27 @@ function answer(act: HeroAct) {
 
 /** Next hand: the answered hand stays on screen (dimmed) until the next one arrives (QA U-4). */
 function next() {
-  const { cur, loading, run } = store.get();
-  if (!cur?.res || loading || !run || run.finish) return;
+  const { cur, table, loading, run } = store.get();
+  if (!(cur?.res || table?.res) || loading || !run || run.finish) return;
   void advance();
 }
 
 function start(settings: TournamentSettings, config: RunConfig) {
   gen++;
   stopAhead();
+  store.get().table?.live.stop();
   commit(startRun(settings, config));
-  store.set({ cur: null, err: '', fatal: false });
+  store.set({ cur: null, table: null, err: '', fatal: false });
   void advance();
 }
 
 function abandon() {
   gen++;
   stopAhead();
+  store.get().table?.live.stop();
+  dropKept();
   saveRun(null);
-  store.set({ run: null, cur: null, loading: false, err: '', fatal: false });
+  store.set({ run: null, cur: null, table: null, loading: false, err: '', fatal: false });
 }
 
 const setDraft = (base: RunConfig, patch: Partial<RunConfig>) => {
@@ -214,7 +252,7 @@ export function TourneyRun() {
   const st = store.use();
   const [loaded] = useState(() => loadConfig(settings));
   const draft = st.draft ?? loaded;
-  const { run, cur } = st;
+  const { run, cur, table } = st;
   const errors = useMemo(() => runConfigErrors(draft, settings), [draft, settings]);
   const preview = useMemo(() => (errors.length ? null : startSettings(settings, draft)), [errors, settings, draft]);
 
@@ -222,8 +260,8 @@ export function TourneyRun() {
   useEffect(() => {
     mounted++;
     const s = store.get();
-    if (s.run && !s.run.finish && (!s.cur || s.loading) && !s.err) void advance();
-    else if (s.run && s.cur?.res && !s.run.finish) startAhead(s.run);
+    if (s.run && !s.run.finish && ((!s.cur && !s.table) || s.loading) && !s.err) void advance();
+    else if (s.run && (s.cur?.res || s.table?.res) && !s.run.finish) startAhead(s.run);
     return () => {
       mounted--;
       if (!mounted) { gen++; stopAhead(); if (store.get().loading) store.set({ loading: false }); }
@@ -239,11 +277,17 @@ export function TourneyRun() {
       const t = e.target as Element | null;
       if (blockedRef.current || e.ctrlKey || e.metaKey || e.altKey || t?.closest?.(TEXT_ENTRY)) return;
       const s = store.get();
-      if (!s.cur || s.loading || e.repeat) return;
-      if (s.cur.res) {
+      if (!(s.cur || s.table) || s.loading || e.repeat) return;
+      if (s.cur?.res || s.table?.res) {
         if ((e.key === ' ' || e.key === 'Enter') && !isNative(t) && !s.run?.finish) { e.preventDefault(); next(); }
         return;
       }
+      if (s.table) {
+        const { ask } = s.table.view, c = ask && keyChoice(ask, e.key);
+        if (c !== null) s.table.live.act(c);
+        return;
+      }
+      if (!s.cur) return;
       const k = e.key.toUpperCase();
       if (k === 'F') answer('fold');
       else if (k === 'C') { if (s.cur.turn && isCall(s.cur.turn)) answer('play'); }
@@ -257,15 +301,16 @@ export function TourneyRun() {
   return (
     <>
       {!run && <TabIntro tab="trainer">
-        Chơi cả một giải ở giai đoạn stack ngắn: blind tăng dần, stack thay đổi, người bị loại, đến khi bạn bị loại hoặc vô địch. Mỗi quyết định được chấm
+        Chơi cả một giải, từ đầu giải hoặc từ giai đoạn bạn chọn: blind tăng dần, stack thay đổi, người bị loại, đến khi bạn bị loại hoặc vô địch. Mỗi quyết định được chấm
         theo <Term id="ev-loss">EV mất</Term>; cuối giải xem hạng, tiền thưởng và $EV đã mất.
       </TabIntro>}
       <div className="two-col drill">
         <div className="panel">
-          <h2>Chơi cả giải — push/fold</h2>
+          <h2>Chơi cả giải</h2>
           {!run && <Setup draft={draft} settings={settings} errors={errors} preview={preview} openSettings={() => openSettings()} />}
-          {run?.finish && <Finish run={run} last={cur} />}
-          {run && <RunHeader run={run} cur={cur} />}
+          {run?.finish && <Finish run={run} last={cur ?? table} />}
+          {run && <RunHeader run={run} cur={cur ?? table} />}
+          {table && run && <TableHand t={table} run={run} busy={st.loading} />}
           {cur && run && <HandView s={cur} run={run} busy={st.loading} />}
           {st.loading && <p className="muted small" role="status">{loadingText(run, st.playing)}</p>}
           {st.err && (
@@ -297,8 +342,8 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
         mức, người ở bàn khác cũng bị loại, bàn được cân lại tới bàn cuối.
       </p>
       <p className="small pf-notice">
-        <b>Khác giải thật:</b> ở đây cả bàn chỉ có all-in hoặc fold trước flop, chưa có raise nhỏ và limp. Với stack khoảng 10bb thì sát thực tế; sâu hơn 12–15bb
-        thì ngoài đời thường raise nhỏ, nên các lượt đó vẫn hỏi bạn nhưng không chấm. Muốn chơi đủ các street, dùng Đấu bot hoặc Giải tay đôi.
+        Khi bàn còn ít nhất hai stack từ 12.5bb, bạn chơi đủ như bàn thật: limp, raise nhỏ, 3-bet, cỡ cược tự chọn, flop, turn, river. Khi cả bàn ngắn hơn,
+        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó), và sau flop khi gần tiền. Đối thủ ở các chỗ đó chơi theo quy tắc gần đúng.
       </p>
       <p className="small pf-settings">
         {fmtInt(settings.fieldSize)} người · {fmtInt(paid)} giải thưởng · {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · {EVENT_LABELS[settings.eventType]}{' '}
@@ -327,14 +372,9 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
             <label key={v}><input type="radio" name="tr-model" checked={draft.model === v} onChange={() => set({ model: v })} /> {l}</label>
           ))}
         </fieldset>
-        <label><input type="checkbox" checked={draft.autoFold} onChange={(e) => set({ autoFold: e.target.checked })} /> Chơi nhanh: tự fold tay rác (solver không chơi, fold hơn ≥ 1bb)</label>
+        <label><input type="checkbox" checked={draft.autoFold} onChange={(e) => set({ autoFold: e.target.checked })} /> Chơi nhanh: tự fold tay rác (lời giải không bao giờ chơi và chơi thì lỗ rõ)</label>
       </div>
-      {draft.avgBb > 10 && (
-        <p className="warn small">
-          Ở {draft.avgBb}bb phần lớn lượt của bạn sẽ không được chấm (ngoài đời thường raise nhỏ, lời giải ở đây chỉ có all-in hoặc fold). Muốn được chấm nhiều, chọn 10bb;
-          muốn luyện raise nhỏ, dùng drill Preflop 15–60bb.
-        </p>
-      )}
+      {draft.avgBb >= 15 && <p className="muted small">Máy giải bài ngay trên thiết bị của bạn: mỗi ván preflop mất tới khoảng 10 giây, một flop tới khoảng 20 giây (điện thoại lâu hơn).</p>}
       {preview && (
         <p className="muted small">
           Bắt đầu: còn {fmtInt(preview.playersLeft)} người, stack trung bình {draft.avgBb}bb (bạn cũng {draft.avgBb}bb). Blind đi theo lịch 1,000/2,000,
@@ -353,7 +393,7 @@ const blindText = (bb: number) => `${chipText(bb / 2)}/${chipText(bb)}`;
 const anteText = ({ bb, settings: { ante } }: RunState) => (ante.type === 'none' ? '' : `, ante ${chipText(ante.amount * bb)}${ante.type === 'classic' ? ' mỗi người' : ''}`);
 
 /** The state line of the hand on screen (its own numbers, not the next hand's: QA U-1). */
-function RunHeader({ run, cur }: { run: RunState; cur: Shown | null }) {
+function RunHeader({ run, cur }: { run: RunState; cur: Pick<Shown, 'from' | 'plan'> | null }) {
   if (run.finish) return null;
   const at = cur ? cur.from : run;
   const s = runSummary(at);
@@ -364,6 +404,15 @@ function RunHeader({ run, cur }: { run: RunState; cur: Shown | null }) {
       Ván <b>{no}</b> · Mức {at.level + 1}: blind <b>{blindText(at.bb)}</b>{anteText(at)} · còn <b>{fmtInt(s.left)}</b>/{fmtInt(at.settings.fieldSize)} người
       · {s.paid} trả thưởng · bạn <b>{fmtStack(heroBb)}bb</b> (TB {fmtStack(s.avgBb)}bb) · {runMode(at) === 'icm' ? 'ICM' : 'chipEV'} · sau {s.nextLevelIn} ván lên {blindText(nextBigBlind(at.bb))}
     </p>
+  );
+}
+
+function TableHand({ t, run, busy }: { t: OnTable; run: RunState; busy: boolean }) {
+  return (
+    <>
+      {!!t.skipped.length && !t.res && <Skipped lines={t.skipped} />}
+      <RunTable v={t.view} icm={t.plan.game.mode === 'icm'} act={t.live.act} busy={busy} next={t.res && !run.finish ? next : null} result={run.log.filter((x) => x.no === t.plan.no).map((x) => x.text).join(' · ')} />
+    </>
   );
 }
 
@@ -533,8 +582,8 @@ function FreeHands({ run }: { run: RunState }) {
         <table className="icm-table small tr-decisions">
           <thead><tr><th>Ván</th><th>Tình huống</th><th>Tay</th><th>Bạn</th><th className="numc">Giá call</th></tr></thead>
           <tbody>
-            {xs.slice(-12).reverse().map((d) => (
-              <tr key={d.no}>
+            {xs.slice(-12).reverse().map((d, i) => (
+              <tr key={i}>
                 <td>{d.no}</td><td>{d.pos} {fmtStack(d.stackBb)}bb · {d.title}</td><td>{d.hand}</td><td>{d.action}</td>
                 <td className="numc">{pc(d.need)}</td>
               </tr>
@@ -547,7 +596,7 @@ function FreeHands({ run }: { run: RunState }) {
   );
 }
 
-function Finish({ run, last }: { run: RunState; last: Shown | null }) {
+function Finish({ run, last }: { run: RunState; last: Pick<Shown, 'plan' | 'res'> | null }) {
   const f = run.finish!;
   const s = runSummary(run);
   const stats = drillStats(run.decisions);
@@ -568,7 +617,7 @@ function Finish({ run, last }: { run: RunState; last: Shown | null }) {
         </>
       )}
       <p className="small">
-        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} tay, trong đó {run.decisions.length} tay được chấm ({stats.n >= MIN_ACCURACY_N ? `accuracy ${fmtFloor(stats.accuracy)}/100` : 'chưa đủ tay để tính accuracy'}); EV mất {stats.lossBb.toFixed(2)}bb
+        Bạn tự quyết định {run.decisions.length + (run.free ?? 0)} lượt, trong đó {run.decisions.length} lượt được chấm ({stats.n >= MIN_ACCURACY_N ? `accuracy ${fmtFloor(stats.accuracy)}/100` : 'chưa đủ lượt để tính accuracy'}); EV mất {stats.lossBb.toFixed(2)}bb
         {stats.icmN > 0 && stats.icmN < stats.n && ' (gộp bb chipEV và bb tương đương ICM)'}{s.lossBuyIns > 0 && <> · {fmtBuyIns(s.lossBuyIns)} buy-in $EV ở các ván ICM</>}.
         Hạng cuối cùng phụ thuộc nhiều vào may rủi; EV mất mới đo cách bạn chơi.
       </p>
@@ -589,15 +638,15 @@ function RunSide({ run }: { run: RunState }) {
       <h3>Giải này</h3>
       <StatsLine s={stats} buyIns={s.lossBuyIns} minN={MIN_ACCURACY_N} />
       <p className="muted small">
-        Bạn quyết định {run.decisions.length + (run.free ?? 0)} tay, {run.decisions.length} tay được chấm. {run.auto} tay không có quyết định (cả bàn fold tới BB,
+        Bạn quyết định {run.decisions.length + (run.free ?? 0)} lượt, {run.decisions.length} lượt được chấm. {run.auto} ván không có quyết định (cả bàn fold tới BB,
         all-in từ blind{run.config.autoFold ? ', tay rác tự fold' : ''}). Stack của bạn đầu mỗi mức: {run.trail.map((x) => fmtStack(x)).join(' → ')}bb.
       </p>
       {run.decisions.length > 0 && (
         <table className="icm-table small dr-worst tr-decisions">
           <thead><tr><th>Ván</th><th>Tình huống</th><th>Tay</th><th>Bạn / tốt nhất</th><th>Bậc</th><th className="numc">EV mất</th></tr></thead>
           <tbody>
-            {run.decisions.slice(-12).reverse().map((d) => (
-              <tr key={d.no}>
+            {run.decisions.slice(-12).reverse().map((d, i) => (
+              <tr key={i}>
                 <td>{d.no}</td><td>{d.pos} {fmtStack(d.stackBb)}bb · {d.title}</td><td>{d.hand}</td><td>{d.action === d.best ? d.action : `${d.action} / ${d.best}`}</td>
                 <td><GradeBadge grade={d.grade} /></td>
                 <td className="numc">{d.ev_loss_bb.toFixed(2)}bb{d.lossBuyIns !== null && d.lossBuyIns > 0 ? <span className="muted"> · {fmtBuyIns(d.lossBuyIns)} BI</span> : ''}</td>
@@ -619,8 +668,11 @@ function RunSide({ run }: { run: RunState }) {
           $EV mất tính bằng buy-in). {GRADE_LABELS.correct} &lt; {GRADE_LIMITS.correct}bb hoặc tay hỗn hợp, {GRADE_LABELS.inaccuracy} &lt; {GRADE_LIMITS.inaccuracy}bb, {GRADE_LABELS.mistake} &lt; {GRADE_LIMITS.mistake}bb, còn lại {GRADE_LABELS.blunder}.
         </p>
         <p className="muted small">
-          Đây là mô phỏng xấp xỉ, không phải GTO chính xác: chỉ có shove hoặc fold, kể cả khi stack sâu (đối thủ sâu cũng chỉ shove / fold); đối thủ chơi cân
-          bằng push/fold. Lời giải tính tối đa một người call. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,
+          Đây là mô phỏng xấp xỉ, không phải GTO chính xác. Bàn có hai stack từ 12.5bb: preflop giải theo stack từng người (tối đa ba người vào pot, gần tiền có ICM);
+          đối thủ open theo lời giải stack đều gần nhất; sau flop hai người giải theo chipEV với ít cỡ cược; pot từ ba người trở lên đối thủ chơi theo quy tắc gần đúng, kể cả khi bạn đã fold.
+        </p>
+        <p className="muted small">
+          Bàn ngắn hơn: chỉ có shove hoặc fold, đối thủ chơi cân bằng push/fold. Lời giải tính tối đa một người call. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,
           giới hạn điểm rộng gấp đôi. Đối thủ phía sau một shove và một call chỉ vào thêm với tay đủ mạnh cho pot nhiều người (theo ICM: AA, KK, QQ, AK), hoặc khi giá rất rẻ. Chưa tính bounty. Người ở bàn khác là một nhóm (số người + tổng chip), bị loại theo tỉ lệ ước lượng từ chính bàn
           push/fold; không có hand-for-hand ở bubble; blind đi theo ghế BB (không có dead button). Số ván mỗi mức ít dần khi stack trung bình dày lên.
         </p>

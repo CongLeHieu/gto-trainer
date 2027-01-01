@@ -85,6 +85,9 @@ export interface SizeRange { kind: 'bet' | 'raise'; min: number; max: number; ba
 export interface Ask { street: PlayStreet; options: PlayOption[]; pot: number; toCall: number; size?: SizeRange }
 /** The player's answer: the index of an option, or a bet or raise of his own size. */
 export type Choice = number | { to: number };
+/** Whether a choice is one of the options, or a size the player may type. */
+export const fits = (c: Choice, options: readonly PlayOption[], size?: SizeRange): boolean =>
+  (typeof c === 'number' ? Number.isInteger(c) && c >= 0 && c < options.length : !!size && c.to >= size.min - 1e-9 && c.to <= size.max + 1e-9);
 
 export interface PlayView {
   seed: number;
@@ -128,12 +131,14 @@ export interface LiveSolve {
   actionEv(node: number, reach: Float64Array, skew?: PlayerSkew): Promise<Float64Array>;
 }
 
+export interface SolveLimits { targetExploitability: number; maxIterations: number; maxMs: number }
+
 export interface PlayDeps {
   preflop(game: PreflopGame, opener: number): Promise<PreflopSolution>;
   /** The sub-game with the bot's preflop flaws and the player's best response to them (bots.ts exploitPreflop). */
   exploit(game: PreflopGame, opener: number, bot: Bot, botOpens: boolean): Promise<Solution>;
   flop(spot: PlaySpot, pot: CalledPot, i: number): Promise<unknown>;
-  solve(config: PostflopConfig, limits: { targetExploitability: number; maxIterations: number; maxMs: number }): Promise<LiveSolve>;
+  solve(config: PostflopConfig, limits: SolveLimits): Promise<LiveSolve>;
   /** Asks the player. */
   choose(view: PlayView): Promise<Choice>;
   /** Waits between the streets once both are all-in (none: at once). */
@@ -267,7 +272,7 @@ function playable(r: PreflopReport, spot: PlaySpot): PreflopReport {
 }
 
 type Losses = (node: number, opponent: Float64Array) => Promise<Float64Array | null>;
-type Phase = {
+export type Phase = {
   sol: PostflopSolution;
   /** The ranges as the solver plays them, and the bot's as it plays (the same for the GTO bot). */
   reach: [Float64Array, Float64Array];
@@ -279,6 +284,42 @@ type Phase = {
   /** Turn and river: the street solved again with the player's own sizes. */
   again?: (own: OwnSize[]) => Promise<Pick<Phase, 'sol' | 'loss' | 'exploit'>>;
 };
+
+/** The table of a hand between the player and the bot: the view the page shows, the chips, and the question to the player. */
+export function openTable(deps: Pick<PlayDeps, 'choose' | 'show'>, first: PlayView, start: Record<Who, number>, deadChips: number) {
+  /** Chips in the middle that are not bets of the current street. */
+  let dead = deadChips;
+  /** Chips each has put in, ante left out. */
+  const paid: Record<Who, number> = { ...first.bet };
+  const t = {
+    v: first,
+    paid,
+    show(over: Partial<PlayView> = {}) {
+      t.v = { ...t.v, ...over };
+      t.v = { ...t.v, pot: dead + t.v.bet.hero + t.v.bet.bot, stack: { hero: start.hero - paid.hero, bot: start.bot - paid.bot } };
+      deps.show(t.v);
+    },
+    putTo(w: Who, to: number) {
+      paid[w] += to - t.v.bet[w];
+      t.v = { ...t.v, bet: { ...t.v.bet, [w]: to } };
+    },
+    record(d: PlayDecision) { t.v = { ...t.v, log: [...t.v.log, d] }; },
+    /** The bets of the street go to the middle. */
+    collect() {
+      dead += t.v.bet.hero + t.v.bet.bot;
+      t.v = { ...t.v, bet: { hero: 0, bot: 0 } };
+    },
+    async askHero(options: PlayOption[], size?: SizeRange): Promise<Choice> {
+      t.show({ status: 'ask', ask: { street: t.v.street, options, pot: t.v.pot, toCall: Math.min(t.v.stack.hero, Math.max(0, t.v.bet.bot - t.v.bet.hero)), ...(size ? { size } : {}) } });
+      const i = await deps.choose(t.v);
+      if (!fits(i, options, size)) throw new Error('Lựa chọn không hợp lệ');
+      t.show({ status: 'think', ask: null });
+      return i;
+    },
+  };
+  return t;
+}
+type Table = ReturnType<typeof openTable>;
 
 /** Plays one hand to the end. `heroOpens`: the player sits in the opener's seat, else in the BB. Same seed and choices, same cards. */
 export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number, deps: PlayDeps, opponent: Bot = GTO_BOT): Promise<PlayView> {
@@ -303,67 +344,47 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const pick2 = (w: Who) => cards[seatOf(w) === k ? 0 : 1];
   const blind = (seat: number) => (seat === bbs ? 1 : seat === bbs - 1 ? 0.5 : 0);
 
-  let v: PlayView = {
+  const first: PlayView = {
     seed, spot, opponent, hero: { seat: seatOf('hero'), cards: pick2('hero') }, bot: { seat: seatOf('bot'), cards: pick2('bot') },
     heroOop: inPosition(game.n, k, bbs) === heroOpens, street: 'preflop', board: [], pot: 0,
     bet: { hero: blind(seatOf('hero')), bot: blind(seatOf('bot')) }, stack: { hero: 0, bot: 0 }, log: [], status: 'think', ask: null, result: null,
   };
-  /** Chips in the middle that are not bets of the current street. */
-  let dead = 1 + (k === bbs - 1 ? 0 : 0.5);
   const start = { hero: live[seatOf('hero')], bot: live[seatOf('bot')] };
   // heads-up both have what the shorter one can put in; at the full table the opener keeps the ante the BB has paid
   if (allDeals) start.hero = start.bot = Math.min(start.hero, start.bot);
-  /** Chips each has put in, ante left out. */
-  const paid: Record<Who, number> = { ...v.bet };
-  const show = (over: Partial<PlayView> = {}) => {
-    v = { ...v, ...over };
-    v = { ...v, pot: dead + v.bet.hero + v.bet.bot, stack: { hero: start.hero - paid.hero, bot: start.bot - paid.bot } };
-    deps.show(v);
-  };
-  const putTo = (w: Who, to: number) => {
-    paid[w] += to - v.bet[w];
-    v = { ...v, bet: { ...v.bet, [w]: to } };
-  };
-  const record = (d: PlayDecision) => { v = { ...v, log: [...v.log, d] }; };
-  const askHero = async (options: PlayOption[], size?: SizeRange): Promise<Choice> => {
-    show({ status: 'ask', ask: { street: v.street, options, pot: v.pot, toCall: Math.min(v.stack.hero, Math.max(0, v.bet.bot - v.bet.hero)), ...(size ? { size } : {}) } });
-    const i = await deps.choose(v);
-    if (typeof i === 'number' ? !(Number.isInteger(i) && i >= 0 && i < options.length) : !(size && i.to >= size.min - 1e-9 && i.to <= size.max + 1e-9)) throw new Error('Lựa chọn không hợp lệ');
-    show({ status: 'think', ask: null });
-    return i;
-  };
+  const t = openTable(deps, first, start, 1 + (k === bbs - 1 ? 0 : 0.5));
 
   const finish = (end: 'fold' | 'showdown', winner: Who | null): PlayView => {
     // an uncalled part of a bet goes back first
-    const matched = Math.min(paid.hero, paid.bot);
+    const matched = Math.min(t.paid.hero, t.paid.bot);
     const anteOf = (w: Who) => (seatOf(w) === bbs ? 1 : 0);
     const lostBlind = k === bbs - 1 ? 0 : 0.5;
     const pot = 2 * matched + 1 + lostBlind;
     const net = (winner === 'hero' ? pot : winner === null ? pot / 2 : 0) - matched - anteOf('hero');
-    const excess = Math.max(paid.hero, paid.bot) - matched;
+    const excess = Math.max(t.paid.hero, t.paid.bot) - matched;
     if (excess > 0) {
-      const w: Who = paid.hero > paid.bot ? 'hero' : 'bot';
-      paid[w] -= excess;
-      v = { ...v, bet: { ...v.bet, [w]: Math.max(0, v.bet[w] - excess) } };
+      const w: Who = t.paid.hero > t.paid.bot ? 'hero' : 'bot';
+      t.paid[w] -= excess;
+      t.v = { ...t.v, bet: { ...t.v.bet, [w]: Math.max(0, t.v.bet[w] - excess) } };
     }
-    const graded = v.log.filter((d) => d.who === 'hero' && d.grade !== null);
+    const graded = t.v.log.filter((d) => d.who === 'hero' && d.grade !== null);
     const lost = graded.reduce((s, d) => s + d.loss![d.chosen], 0);
-    const exploits = v.log.filter((d) => d.exploit?.grade);
+    const exploits = t.v.log.filter((d) => d.exploit?.grade);
     const exploitLost = exploits.reduce((s, d) => s + d.exploit!.loss![d.chosen], 0);
-    show({ status: 'done', ask: null, result: { end, winner, net, lost, graded: graded.length, exploitLost, exploitGraded: exploits.length } });
-    return v;
+    t.show({ status: 'done', ask: null, result: { end, winner, net, lost, graded: graded.length, exploitLost, exploitGraded: exploits.length } });
+    return t.v;
   };
   const showdown = async (): Promise<PlayView> => {
-    while (v.board.length < 5) {
-      show({ runout: true });
+    while (t.v.board.length < 5) {
+      t.show({ runout: true });
       await deps.pause?.();
-      const n = v.board.length ? 1 : 3;
+      const n = t.v.board.length ? 1 : 3;
       const cards = Array.from({ length: n }, () => deck.pop()!);
       if (n === 3) cards.sort((a, b) => b - a);
-      show({ board: [...v.board, ...cards], street: n === 3 ? 'flop' : v.board.length === 3 ? 'turn' : 'river' });
-      if (v.board.length === 5) await deps.pause?.();
+      t.show({ board: [...t.v.board, ...cards], street: n === 3 ? 'flop' : t.v.board.length === 3 ? 'turn' : 'river' });
+      if (t.v.board.length === 5) await deps.pause?.();
     }
-    const score = (w: Who) => evaluate([...v[w].cards, ...v.board]);
+    const score = (w: Who) => evaluate([...t.v[w].cards, ...t.v.board]);
     const d = score('hero') - score('bot');
     return finish('showdown', d > 0 ? 'hero' : d < 0 ? 'bot' : null);
   };
@@ -372,12 +393,12 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const whoIs = (seat: number): Who => (seat === seatOf('hero') ? 'hero' : 'bot');
   const preflopStep = async (kind: PreflopNodeKind): Promise<ActionKind> => {
     const node: PreflopNode = isOpenerHero(kind) ? { kind, hero: k, opener: k, responder: bbs } : { kind, hero: bbs, opener: k };
-    const who = whoIs(node.hero), cls = classOf(...v[who].cards);
+    const who = whoIs(node.hero), cls = classOf(...t.v[who].cards);
     const full = preflopReport(res, node), r = playable(full, spot);
     const labels = actionLabels(r), chips = (x: number) => fmtBb(allDeals ? Math.round(10 * x) / 10 : x); // heads-up stacks are any number of bb
     const cap = Math.min(start.hero, start.bot);
-    const to = r.actions.map((a, i) => (a === 'fold' ? v.bet[who] : a === 'call' ? Math.min(v.bet[other(who)], start[who]) : a === 'allin' ? start[who] : r.sizes[i]));
-    const options = r.actions.map((a, i): PlayOption => ({ label: a === 'call' && to[i] - v.bet[who] > 0 && kind !== 'rfi' ? `Call ${chips(Math.min(to[i], cap) - v.bet[who])}bb` : a === 'allin' && allDeals ? `All-in ${chips(to[i])}bb` : labels[i], kind: a === 'call' && kind === 'vsLimp' ? 'check' : a, adds: to[i] - v.bet[who] }));
+    const to = r.actions.map((a, i) => (a === 'fold' ? t.v.bet[who] : a === 'call' ? Math.min(t.v.bet[other(who)], start[who]) : a === 'allin' ? start[who] : r.sizes[i]));
+    const options = r.actions.map((a, i): PlayOption => ({ label: a === 'call' && to[i] - t.v.bet[who] > 0 && kind !== 'rfi' ? `Call ${chips(Math.min(to[i], cap) - t.v.bet[who])}bb` : a === 'allin' && allDeals ? `All-in ${chips(to[i])}bb` : labels[i], kind: a === 'call' && kind === 'vsLimp' ? 'check' : a, adds: to[i] - t.v.bet[who] }));
     const freq = r.freq.map((f) => f[cls]);
     const versus = opponent.pre ? playable(preflopReport(real, node), spot) : r;
     // the hand must still be in the range the postflop solution was made for
@@ -387,7 +408,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
       const pot = POT_OF[`${kind} ${a}`];
       return !pot || holds(realPots.get(pot), node.hero, cls);
     };
-    const chosen = who === 'hero' ? (await askHero(options)) as number : botChoice(versus.freq.map((f) => f[cls]), rand, stays);
+    const chosen = who === 'hero' ? (await t.askHero(options)) as number : botChoice(versus.freq.map((f) => f[cls]), rand, stays);
     const s = scorePreflop(r, cls, chosen);
     const reached = r.reach === null || r.reach[cls] >= 0.005;
     // facing an all-in what a call is worth does not depend on how the hand got here
@@ -399,14 +420,14 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const fair = who === 'hero' ? fairPreflop(r, cls, chosen) : null;
     const noGrade: NoGrade | undefined = unsure ?? (fair && !fair.grade ? 'model' : undefined);
     const loss = noGrade ? null : fair ? fair.loss : s.ev.map((e) => Math.max(0, top - e));
-    const seen = { who, street: 'preflop' as const, options, chosen, pot: v.pot, freq: reached ? freq : null, loss };
+    const seen = { who, street: 'preflop' as const, options, chosen, pot: t.v.pot, freq: reached ? freq : null, loss };
     // `stays` knows the ranges of this opponent: another type with a flaw here also calls with hands that this one never does
     const oddsFor = (b: Bot) => {
       const all = preflopPlay(res, kind, b, cls)?.filter((_, i) => r.actions.includes(full.actions[i]));
       const own = all?.some((f) => f > 0) ? all : null; // null too for a hand that only makes the raise left out
       return botOdds(own ?? freq, own && b !== opponent ? (i) => r.actions[i] === 'call' || stays(i) : stays)[chosen];
     };
-    if (who === 'bot') record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
+    if (who === 'bot') t.record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
     else {
       const own = { loss, grade: noGrade ? null : fair!.grade, noGrade, best: s.best };
       let exploit: ExploitGrade = own;
@@ -414,13 +435,13 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
         const { loss, grade, best } = fairExploit(r, versus, cls, chosen);
         exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss, grade, best };
       }
-      record({ ...seen, ...own, ...(!noGrade && fair!.note ? { note: fair!.note } : {}), ...(flawed ? { exploit } : {}) });
+      t.record({ ...seen, ...own, ...(!noGrade && fair!.note ? { note: fair!.note } : {}), ...(flawed ? { exploit } : {}) });
     }
-    putTo(who, to[chosen]);
-    show();
+    t.putTo(who, to[chosen]);
+    t.show();
     return r.actions[chosen];
   };
-  show();
+  t.show();
   const openerWho = whoIs(k), bb = whoIs(bbs);
   let called: CalledPot | null = null;
   const open = await preflopStep('rfi');
@@ -442,23 +463,17 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const pre = pots.get(called)!, realPre = realPots.get(called)!;
   const seat = (p: 0 | 1): Who => whoIs(pre.seats[p]);
   const botSeat: 0 | 1 = seat(0) === 'bot' ? 0 : 1;
-  const skew = { player: botSeat, skew: opponent.post };
-  const collect = () => {
-    dead += v.bet.hero + v.bet.bot;
-    v = { ...v, bet: { hero: 0, bot: 0 } };
-  };
-  collect();
+  t.collect();
 
   const { file, suits } = await drawFlop(deps, spot, called, [...cards[0], ...cards[1]], rand);
   const solved = fitPot(decodeFlop(file, suits, opponent.id), pre.pot);
   for (const c of solved.flop) deck.splice(deck.indexOf(c), 1);
-  show({ street: 'flop', board: solved.flop.slice().sort((a, b) => b - a) });
+  t.show({ street: 'flop', board: solved.flop.slice().sort((a, b) => b - a) });
   // a heads-up match has any stack, the flop file the nearest solved one: the ranges and the all-ins are those of this hand
   const flopSol = fitStack(solved.sol, solved.stack, pre.stack);
   const rangeOn = (s: typeof pre, p: 0 | 1) => Float64Array.from(flopSol.hands[p], (h) => s.ranges[p][classOf(...h.cards)]);
-  const knownOf = (reach: Phase['reach'], floor: number) => reach.map((r) => Array.from(r, (w) => w > floor)) as Phase['known'];
   const reach: Phase['reach'] = [rangeOn(pre, 0), rangeOn(pre, 1)];
-  let phase: Phase = {
+  const phase: Phase = {
     sol: flopSol,
     reach,
     played: rangeOn(realPre, botSeat),
@@ -467,40 +482,73 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     // a pot this bot plays like the solver has no losses of its own
     exploit: async (node) => (solved.exploit.size ? solved.exploit : solved.loss).get(node) ?? null,
   };
-  let leader: 0 | 1 | null = pre.oopRaised ? 0 : 1;
+  const end = await playStreets(t, phase, {
+    deps, rand, opponent, seat, leader: pre.oopRaised ? 0 : 1, draw: () => deck.pop()!, easesTopPair: called === 'srp' && t.v.hero.seat === bbs,
+  });
+  return end === 'showdown' ? showdown() : finish('fold', other(end.folder));
+}
 
-  for (let s = 0; ; s++) {
+const knownOf = (reach: Phase['reach'], floor: number) => reach.map((r) => Array.from(r, (w) => w > floor)) as Phase['known'];
+
+/** A street solved live: `config` gives its game for the player's own sizes so far. `played`: weight of the bot's hands as it plays, by combo index (none: as solved). */
+export async function livePhase(
+  deps: Pick<PlayDeps, 'solve'>, config: (own: OwnSize[]) => PostflopConfig, limits: SolveLimits, skew: PlayerSkew, played?: (combo: number) => number,
+): Promise<Phase> {
+  const solve = async (own: OwnSize[]) => {
+    const next = await deps.solve(config(own), limits);
+    const losses = (s?: PlayerSkew): Losses => async (node, villain) => {
+      const n = next.sol.nodes[node] as PostflopNode & { type: 'decision' };
+      return lossOf(await next.actionEv(node, villain, s), next.sol.hands[n.player].length);
+    };
+    return { sol: next.sol, loss: losses(), exploit: losses(skew) };
+  };
+  const first = await solve([]);
+  const reach = [0, 1].map((p) => Float64Array.from(first.sol.hands[p], (h) => h.weight)) as Phase['reach'];
+  return {
+    ...first, again: solve, reach, known: knownOf(reach, LIVE_FLOOR),
+    played: Float64Array.from(first.sol.hands[skew.player], (h) => (played ? played(comboIndex(...h.cards)) : h.weight)),
+  };
+}
+
+/** What the streets need to know of the hand besides the table and the first solution. */
+export interface StreetsOf {
+  deps: Pick<PlayDeps, 'solve'>;
+  rand: () => number;
+  opponent: Bot;
+  /** Who sits out of position (0) and in position (1). */
+  seat(p: 0 | 1): Who;
+  /** Who bet or raised last before the first street. */
+  leader: 0 | 1 | null;
+  /** The next board card. */
+  draw(): number;
+  /** Exploitability (% pot) up to which a solve is good enough to grade with (default MAX_ROUGH). */
+  maxRough?: number;
+  /** The opponent does not go all-in over a bet for more than this many pots: with few sizes in the tree it would do so too often. */
+  maxJam?: number;
+  /** The player's calls with top pair on the flop are graded mildly (fairGrade.ts). */
+  easesTopPair?: boolean;
+}
+
+/** Plays the streets from the one `phase` was solved for: who folds, or that the hands are shown (the board may not be complete). */
+export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent, seat, leader, draw, easesTopPair, maxRough = MAX_ROUGH, maxJam = Infinity }: StreetsOf): Promise<'showdown' | { folder: Who }> {
+  const botSeat: 0 | 1 = seat(0) === 'bot' ? 0 : 1, flawed = isFlawed(opponent);
+  const skew = { player: botSeat, skew: opponent.post };
+  for (let s = t.v.board.length - 3; ; s++) {
     const street = STREETS[s];
     const end = await playStreet(phase, street);
-    if (end.type === 'fold') return finish('fold', other(seat(end.folder)));
+    if (end.type === 'fold') return { folder: seat(end.folder) };
     // with a size of the player's own the chips can be in before the solved line is all-in, or the other way round
-    if (end.type === 'showdown' || Math.min(v.stack.hero, v.stack.bot) < 0.05) return showdown();
-    collect();
+    if (end.type === 'showdown' || Math.min(t.v.stack.hero, t.v.stack.bot) < 0.05) return 'showdown';
+    t.collect();
     leader = end.leader;
-    const card = deck.pop()!;
-    const board = [...v.board, card];
-    show({ street: STREETS[s + 1], board });
+    const card = draw();
+    const board = [...t.v.board, card];
+    t.show({ street: STREETS[s + 1], board });
     const { sol, reach, played } = phase;
-    const range = (p: 0 | 1) => liveRange(sol, p, reach[p], board, v[seat(p)].cards, flawed && p === botSeat ? played : undefined);
-    const base = { board, pot: v.pot, stack: Math.min(v.stack.hero, v.stack.bot), ranges: [range(0), range(1)] as [Float64Array, Float64Array] };
-    const solve = async (own: OwnSize[] = []) => {
-      const next = await deps.solve(liveConfig({ ...base, own }), LIVE_LIMITS[STREETS[s + 1] as 'turn' | 'river']);
-      const losses = (s?: typeof skew): Losses => async (node, villain) => {
-        const n = next.sol.nodes[node] as PostflopNode & { type: 'decision' };
-        return lossOf(await next.actionEv(node, villain, s), next.sol.hands[n.player].length);
-      };
-      return { sol: next.sol, loss: losses(), exploit: losses(skew) };
-    };
-    const next = await solve();
+    const range = (p: 0 | 1) => liveRange(sol, p, reach[p], board, t.v[seat(p)].cards, flawed && p === botSeat ? played : undefined);
+    const base = { board, pot: t.v.pot, stack: Math.min(t.v.stack.hero, t.v.stack.bot), ranges: [range(0), range(1)] as [Float64Array, Float64Array] };
     const was = new Map(sol.hands[botSeat].map(({ cards: [a, b] }, h) => [comboIndex(a, b), played[h]]));
-    const weights = [0, 1].map((p) => Float64Array.from(next.sol.hands[p], (h) => h.weight)) as Phase['reach'];
-    phase = {
-      ...next,
-      again: solve,
-      reach: weights,
-      played: Float64Array.from(next.sol.hands[botSeat], (h) => (flawed ? was.get(comboIndex(...h.cards)) ?? 0 : h.weight)),
-      known: knownOf(weights, LIVE_FLOOR),
-    };
+    phase = await livePhase(deps, (own) => liveConfig({ ...base, own }), LIVE_LIMITS[STREETS[s + 1] as 'turn' | 'river'], skew, flawed ? (c) => was.get(c) ?? 0 : undefined);
   }
 
   /** One betting round. Leaves the ranges that reach its end in `ph.reach`. */
@@ -510,9 +558,9 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     /** The same for the bot's range as it really plays. */
     let playedShare = 1;
     const equity = ph.sol.hands[botSeat].map((h) => h.equity);
-    const hand = [0, 1].map((p) => handIndex(ph.sol, p as 0 | 1, v[seat(p as 0 | 1)].cards));
+    const hand = [0, 1].map((p) => handIndex(ph.sol, p as 0 | 1, t.v[seat(p as 0 | 1)].cards));
     /** At the start of the street: the shorter stack and the pot. */
-    const behind = Math.min(v.stack.hero, v.stack.bot), startPot = v.pot;
+    const behind = Math.min(t.v.stack.hero, t.v.stack.bot), startPot = t.v.pot;
     /** The solved actions so far. */
     const line: { kind: ActionKind; to: number }[] = [];
     /** A flop bet of the player's own size was answered as another one: the chips are no longer those of the solved line. */
@@ -533,7 +581,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
       if (n.type === 'fold') return { type: 'fold', folder: n.folder };
       if (n.type !== 'decision') return { type: n.type };
       const p = n.player, who = seat(p), h = hand[p], nh = sol.hands[p].length;
-      const mine = v.bet[who], facing = v.bet[other(who)];
+      const mine = t.v.bet[who], facing = t.v.bet[other(who)];
       /** What each action brings the bet of the street to, in steps of 0.1bb. */
       const tos = n.actions.map(({ kind, to }) => {
         if (kind === 'fold' || kind === 'check') return mine;
@@ -564,7 +612,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
       if (real.length > 1) {
         const inRange = h >= 0 && ph.known[p][h];
         const freq = h >= 0 ? n.actions.map((_, a) => strategy[a * nh + h]) : null;
-        const pot = v.pot, opponent = ph.reach[1 - p];
+        const pot = t.v.pot, opponent = ph.reach[1 - p];
         const thin = share[1 - p] < THIN_SHARE;
         // asked for while the player thinks; a failure only costs the grade
         const ask = (f: Losses, reach: Float64Array) => (h >= 0 ? f(id, reach).catch(() => null) : null);
@@ -578,8 +626,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
         if (who === 'bot') {
           const loss = await mineOf(pending);
           // the frequencies are unfinished on a line the player's range hardly ever takes, or in a solve cut short: keep to the good actions
-          const guard = !over && (thin || sol.exploitability > MAX_ROUGH) ? loss : null;
-          const open = (a: number) => real.includes(a) && !(noFold && kinds[a] === 'fold');
+          const guard = !over && (thin || sol.exploitability > maxRough) ? loss : null;
+          const open = (a: number) => real.includes(a) && !(noFold && kinds[a] === 'fold') && !(kinds[a] === 'allin' && facing > mine && tos[a] - facing > maxJam * pot);
           const good = (a: number) => open(a) && (!guard || guard[a] <= POT_LIMITS.noise * pot);
           if (freq) {
             const kept = freq.map((f, a) => (good(a) ? (guard ? Math.max(f, MIN_BOT_FREQ) : f) : 0)), sum = kept.reduce((s, f) => s + f, 0);
@@ -588,12 +636,12 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
             const played = [...skewStrategy(flaw, kinds, [equity[h]], base)];
             i = botChoice(played, rand, open);
             const odds = BOTS.map((b) => botOdds([...skewStrategy(flawOf(b), kinds, [equity[h]], base)], open)[i]);
-            record({ ...seen, chosen: real.indexOf(i), freq: off ? null : ofReal(freq), loss: loss && !off ? ofReal(loss) : null, grade: null, odds, asGto: ofReal(botOdds([...base])), ...(flaw ? { played: ofReal(played) } : {}), ...(guard ? { rare: true as const } : {}) });
-          } else record({ ...seen, chosen: 0, freq, loss, grade: null });
+            t.record({ ...seen, chosen: real.indexOf(i), freq: off ? null : ofReal(freq), loss: loss && !off ? ofReal(loss) : null, grade: null, odds, asGto: ofReal(botOdds([...base])), ...(flaw ? { played: ofReal(played) } : {}), ...(guard ? { rare: true as const } : {}) });
+          } else t.record({ ...seen, chosen: 0, freq, loss, grade: null });
           noFold = false;
         } else {
           const size = n.actions.some((_, a) => raises(a)) ? ownSize(mine, facing, pot, behind) : null;
-          const answer: Choice = own === null ? await askHero(options, size ?? undefined) : { to: own };
+          const answer: Choice = own === null ? await t.askHero(options, size ?? undefined) : { to: own };
           let to: number | null = null;
           if (typeof answer === 'number') i = real[answer];
           else {
@@ -604,9 +652,10 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           if (to !== null && own === null && ph.again && !off && to < behind) {
             // turn and river: the street is solved again with this size, so the bot answers it and it is graded like the others
             owns.push({ player: p, kind: size!.kind, share: shareAt(n.x, p, startPot, to), raises: line.filter((x) => x.kind === 'bet' || x.kind === 'raise' || x.kind === 'allin').length });
-            const next = await ph.again(owns);
-            const at = follow(next.sol, line);
-            if (at !== null) { Object.assign(ph, next); id = at; own = to; continue; }
+            // a solve that fails costs the grade, not the hand: the size is answered as the nearest solved one
+            const next = await ph.again(owns).catch((e) => { if ((e as Error)?.name === 'AbortError') throw e; return null; });
+            const at = next && follow(next.sol, line);
+            if (next && at !== null) { Object.assign(ph, next); id = at; own = to; continue; }
           }
           own = null;
           const no: NoGrade | undefined = to !== null || off ? 'size' : undefined;
@@ -622,12 +671,12 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
             paidTo = to;
           }
           const loss = no ? null : await mineOf(pending);
-          const why = (x: number[] | null, rare: boolean): NoGrade | undefined => no ?? (h < 0 ? 'offRange' : !x || sol.exploitability > MAX_ROUGH ? 'unstable' : rare ? 'thin' : undefined);
+          const why = (x: number[] | null, rare: boolean): NoGrade | undefined => no ?? (h < 0 ? 'offRange' : !x || sol.exploitability > maxRough ? 'unstable' : rare ? 'thin' : undefined);
           const rough: NoGrade | undefined = loss && inRange && unfinished(loss[i], pot, freq![i]) ? 'unstable' : undefined;
           const noGrade = why(loss, thin) ?? rough;
           // the BB's range has no sets here, so the solver raises top pair where players call (fairGrade.ts)
           const capped = POT_LIMITS.inaccuracy * pot * 0.99;
-          const eased = !noGrade && called === 'srp' && street === 'flop' && v.hero.seat === bbs && kinds[i] === 'call' && facing < behind && loss![i] > capped && topPairOrBetter(v.hero.cards, v.board);
+          const eased = !noGrade && easesTopPair && street === 'flop' && kinds[i] === 'call' && facing < behind && loss![i] > capped && topPairOrBetter(t.v.hero.cards, t.v.board);
           if (eased) loss![i] = capped;
           let exploit: ExploitGrade | undefined;
           if (flawed) {
@@ -637,7 +686,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
           }
           const kind: ActionKind = to === behind ? 'allin' : size?.kind ?? 'bet';
           const typed = to === null ? null : { label: postflopLabel(kind, to), kind, adds: to - mine };
-          record({
+          t.record({
             ...seen, ...(typed ? { options: [...options, typed] } : {}), chosen: typed ? options.length : real.indexOf(i), freq: inRange && !no ? ofReal(freq!) : null, loss: loss && ofReal(loss),
             noGrade, grade: noGrade ? null : potGrade(loss![i], pot, inRange ? freq![i] : 0), ...(eased ? { note: TOP_PAIR_NOTE } : {}), ...(exploit ? { exploit } : {}),
           });
@@ -653,12 +702,12 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
       } else {
         // no bet size fits: a check without a choice
         i = real[0];
-        record({ who, street, options, chosen: 0, pot: v.pot, freq: null, loss: null, grade: null });
+        t.record({ who, street, options, chosen: 0, pot: t.v.pot, freq: null, loss: null, grade: null });
       }
       const act = n.actions[i];
       if (act.kind === 'bet' || act.kind === 'raise' || (act.kind === 'allin' && act.to > n.x[1 - p] + 1e-9)) last = p;
-      if (act.kind !== 'fold' && act.kind !== 'check') putTo(who, paidTo ?? tos[i]);
-      show();
+      if (act.kind !== 'fold' && act.kind !== 'check') t.putTo(who, paidTo ?? tos[i]);
+      t.show();
       line.push(act);
       id = act.child;
     }

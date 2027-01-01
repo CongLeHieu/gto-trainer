@@ -27,7 +27,7 @@ export type WorkerRequest = { cores?: number; mem?: number } & (
    * (Drill lại): a covering cached sub-game is served like an urgent request, without sizing the solve for one node.
    */
   | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean; reuse?: boolean }
-  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number; icm?: MultiGame }
+  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number; icm?: MultiGame; /** ICM without the chipEV answer beside it. */ lean?: boolean }
   /** The preflop sub-game against a flawed bot of the bot game (play/bots.ts exploitPreflop). */
   | { id: number; kind: 'preflopExploit'; game: PreflopGame; opener: number; bot: BotId; botOpens: boolean }
   | { id: number; kind: 'run'; game: MultiGame; hero: number }
@@ -182,7 +182,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
   // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).
   if (msg.kind === 'preflop') {
     const svc = await getPreflop();
-    return msg.icm ? svc.getIcm(msg.game, msg.opener, msg.icm, onProgress) : svc.get(msg.game, msg.opener, onProgress);
+    return msg.icm ? svc.getIcm(msg.game, msg.opener, msg.icm, onProgress, msg.lean) : svc.get(msg.game, msg.opener, onProgress);
   }
   if (msg.kind === 'preflopExploit') {
     const [svc, { exploitPreflop, botOf }, { m }] = await Promise.all([getPreflop(), import('./play/bots'), getTieMatrix()]);

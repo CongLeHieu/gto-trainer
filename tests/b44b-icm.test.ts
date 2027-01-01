@@ -140,7 +140,7 @@ describe('service: getIcm', () => {
     const icm = icmOf(s, 20);
     const a = await svc.getIcm(g, 3, icm);
     expect(a.icm).toBeDefined();
-    expect(a.icm!.chipEv.source).toBe('grid');
+    expect(a.icm!.chipEv!.source).toBe('grid');
     expect(a.icm!.chipValue).toBeGreaterThan(0);
     expect(a.converged).toBe(true);
     expect(a.cached).toBe(false);

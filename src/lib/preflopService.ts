@@ -37,7 +37,8 @@ export type PreflopSolution = PreflopOpenerResult & {
  * how the later openers play — 'icm' (full backward chain) or 'chipEV'
  * (their chipEV strategies: the opener's fold value is slightly high, his ICM range slightly too tight).
  */
-export interface PreflopIcmInfo { chipEv: PreflopSolution; chipValue: number; chain: 'icm' | 'chipEV' }
+/** `chipEv`: the same table without the prizes, unless the request was `lean`. */
+export interface PreflopIcmInfo { chipEv?: PreflopSolution; chipValue: number; chain: 'icm' | 'chipEV' }
 
 /**
  * An ICM request whose later openers' chipEV answers would have to be solved on demand (the grid did not load): failed
@@ -230,15 +231,15 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
    * settings; QA B-44b R-4: a grid file that cannot be used fails the request instead of several silent solves). Fold
    * values are cached per table (R-3). Progress: [iteration, cap] of the ICM solve.
    */
-  async function getIcm(game: PreflopGame, k: number, icm: MultiGame, onProgress?: (it: number, cap: number) => void): Promise<PreflopSolution> {
+  async function getIcm(game: PreflopGame, k: number, icm: MultiGame, onProgress?: (it: number, cap: number) => void, lean = false): Promise<PreflopSolution> {
     const errors = preflopOpenerErrors(game, k);
     const mod = await icmModule();
     errors.push(...mod.preflopIcmGameErrors(game, icm));
     if (errors.length) throw new Error(errors.join('; '));
     const icmKey = fnv1a64(JSON.stringify([icm.stacks, icm.ante, icm.mode, icm.payouts, icm.field ?? [], icm.bounty ?? null]));
     const key = `${preflopKey(game, k)}|icm:${icmKey}`;
-    const chipEv = await get(game, k, undefined, true);
-    const serve = (e: Entry, cached: boolean): PreflopSolution => ({ ...e.res, raiseReach: openerRanges(m, e.res, 'vsRaise'), ms: e.ms, cached, equities: e.equities, source: e.source, icm: { ...e.icm!, chipEv } });
+    const chipEv = lean ? undefined : await get(game, k, undefined, true); // for the comparison in Study
+    const serve = (e: Entry, cached: boolean): PreflopSolution => ({ ...e.res, raiseReach: openerRanges(m, e.res, 'vsRaise'), ms: e.ms, cached, equities: e.equities, source: e.source, icm: { ...e.icm!, ...(chipEv ? { chipEv } : {}) } });
     const hit = solved.get(key);
     if (hit) return serve(hit, true);
     const t0 = performance.now();
@@ -251,7 +252,7 @@ export function preflopService({ m, fetchFile, saveData, fingerprint = PREFLOP_G
     if (!memo) chains.set(chainKey, (memo = new Map()));
     const later: PreflopProfile[] = [];
     for (const j of mod.preflopFoldChainNeed(game.n, k, memo)) {
-      later[j] = resultProfile(full ? await getIcm(game, j, icm) : game.stacks ? roughOpener(game, j) : await get(game, j, undefined, true));
+      later[j] = resultProfile(full ? await getIcm(game, j, icm, undefined, lean) : game.stacks ? roughOpener(game, j) : await get(game, j, undefined, true));
     }
     const foldValue = mod.preflopFoldValue(m, game, k, (j) => later[j], payoff, memo);
     const res = besideShort(solvePreflopOpener(m, game, k, { onProgress, payoff, foldValue, target: waitingTarget(game, k) }));
