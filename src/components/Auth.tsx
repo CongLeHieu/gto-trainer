@@ -114,12 +114,6 @@ function SignIn() {
     void googleSignInEnabled().then((on) => { if (live && on) setGoogle(true); });
     return () => { live = false; };
   }, [open, google]);
-  // Back from Google's page can restore this page as it was left: the button works again.
-  useEffect(() => {
-    const shown = (e: PageTransitionEvent) => { if (e.persisted) setLeaving(false); };
-    window.addEventListener('pageshow', shown);
-    return () => window.removeEventListener('pageshow', shown);
-  }, []);
   const close = (e?: Event) => {
     // During a focusout the active element is already the body: Tab out never pulls focus back.
     const inside = box.current?.contains(document.activeElement);
@@ -154,8 +148,8 @@ function SignIn() {
       const { error } = await (await getSupabase())!.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin } });
       if (error) throw error;
       setLoadErr(false);
-      // The page is still here after a while (navigation stopped by the player, no `pageshow` then): the button works again.
-      setTimeout(() => setLeaving(false), 8000);
+      // Navigation stopped, or this page restored by Back (the timer goes on then): the button works again.
+      setTimeout(() => setLeaving(false), 4000);
     } catch (err) { setLeaving(false); failed(err); }
   };
   return (
