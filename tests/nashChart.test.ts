@@ -165,6 +165,10 @@ describe('nash chart: shipped charts (src/lib/nash-charts/*.json)', () => {
     expect(w(c.call[0][6]!, 3)).toBeLessThan(65);
     expect(chartRangeAt(c.push[0], 1)).toEqual(chartRangeAt(c.push[0], 2));
   });
+  it('cut margins stay typed arrays: the chart worker transfers their buffers', () => {
+    const r = chartStackSolve(shippedTieMatrix(), { n: 6, ante: { type: 'bb', amount: 0.5 } }, 3, 0.002);
+    for (const x of [...r.push, ...r.call.flat()]) expect(x).toBeInstanceOf(Float64Array);
+  });
   it('7-max classic ante: stable at 17bb under a 4× tighter solve', () => consistent('7|classic|0.125', 17), 30000);
 
   it('poker-critic boundary cells (9-max no ante UTG, 16bb): A3s is a shove, 99 is not (by margin, not by drifting frequency)', () => {

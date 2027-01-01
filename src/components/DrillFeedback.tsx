@@ -49,7 +49,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
       <table className="icm-table small">
         <tbody>
           <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{icm && <> (<Term id="bb-equiv">bb tương đương</Term>, chip của bạn)</>}</td></tr>
-          <tr><td>Solver</td><td className="numc">{word} {Math.round(100 * freq)}% / fold {100 - Math.round(100 * freq)}%</td></tr>
+          <tr><td>{r.many ? 'Tần suất (ước lượng)' : 'Solver'}</td><td className="numc">{word} {Math.round(100 * freq)}% / fold {100 - Math.round(100 * freq)}%</td></tr>
           {icm ? (
             <tr className="muted"><td>$EV</td><td className="numc">{`${word} ${ev(score.evPlay)} · fold ${ev(score.evFold)} · ${word} − fold ${buyInDiff(score.evPlay - score.evFold)}${spot.game.bounty ? ` ${POOL_NOTE}` : ''}`}</td></tr>
           ) : <>

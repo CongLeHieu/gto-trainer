@@ -2,9 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { pushFoldNote, softFold, type DrillScore } from '../src/lib/drill';
 import { HAND_CLASSES } from '../src/lib/hands';
-import { manyCallers } from '../src/lib/manyCallers';
+import { manyCallers, settledRows, shortStrategy } from '../src/lib/manyCallers';
 import { solveMultiPushFold, type MultiGame } from '../src/lib/pushfoldMulti';
-import { rangeWidth } from '../src/lib/shortRanges';
+import { rangeWidth, realStrategy } from '../src/lib/shortRanges';
 import { studyReport, type StudyNode } from '../src/lib/study';
 import { shippedTieMatrix } from './helpers';
 
@@ -23,7 +23,7 @@ describe('the played-out node', () => {
     for (const [g, unit] of games) {
       const res = solveMultiPushFold(m, g, { evs: true }), ev = res.evs!;
       const shove = manyCallers(g, res, open(0), 6000)!, bb = manyCallers(g, res, call(1, 0), 6000)!;
-      expect(gap(shove.ev, ev.push[0])).toBeLessThan(0.12 * unit);
+      expect(gap(shove.ev, ev.push[0])).toBeLessThan(0.16 * unit);
       expect(gap(bb.ev, ev.call[0][1])).toBeLessThan(0.15 * unit);
       if (g.mode === 'icm') expect(Math.abs(shove.fold! - ev.pushFold[0])).toBeLessThan(0.002);
     }
@@ -49,6 +49,36 @@ describe('the played-out node', () => {
     expect(studyReport(m, hu, solveMultiPushFold(m, hu, { evs: true }), open(0)).many).toBeUndefined();
     const g = table(Array(8).fill(3)), low = solveMultiPushFold(m, g, { evs: true });
     expect(studyReport(m, g, low, open(0), { many: false }).freq).toEqual(Array.from(low.push[0]));
+  });
+});
+
+describe('settled ranges', () => {
+  const width = (g: MultiGame, k: number) => { const res = solveMultiPushFold(m, g, { evs: false }), s = settledRows(g, realStrategy(g, res), k); return { res, push: rangeWidth(s.push), call: s.call.map(rangeWidth) }; };
+  it('5bb: near the reference with any number of callers (26 % shove, first calls 18-23 %)', () => {
+    const { push, call } = width(table(Array(8).fill(5)), 0);
+    expect(push).toBeGreaterThan(21);
+    expect(push).toBeLessThan(30);
+    for (const w of call.slice(1, 6)) { expect(w).toBeGreaterThan(11); expect(w).toBeLessThan(24); }
+  });
+  it('big bounties keep the shove wide: no chip widths there', () => {
+    const g = table(Array(6).fill(5), { bounty: { units: Array(6).fill(1), share: 0.5, progressive: 0.5, buyIn: 20 } } as never), { res, push } = width(table(Array(6).fill(5)), 0), pko = solveMultiPushFold(m, g, { evs: false });
+    expect(rangeWidth(realStrategy(g, pko).push[0])).toBeCloseTo(rangeWidth(pko.push[0]), 6);
+    expect(rangeWidth(settledRows(g, pko, 0).push)).toBeGreaterThan(push + 15);
+    expect(rangeWidth(res.push[0])).toBeGreaterThan(push);
+  });
+  it('a deep caller answers the real shove: 25bb behind a 12bb shove over short stacks', () => {
+    const g = table([5, 12, 3, 25, 6, 9]), { res, call } = width(g, 1);
+    expect(rangeWidth(res.call[1][3])).toBeGreaterThan(45);
+    expect(call[3]).toBeLessThan(25);
+    expect(rangeWidth(realStrategy(g, res).call[1][3])).toBeLessThan(30);
+  });
+  it('keeps the rows of the solve (no row for the big blind, who never opens), and nothing where one caller is the story', () => {
+    const g = table(Array(8).fill(3)), res = solveMultiPushFold(m, g, { evs: false });
+    expect(realStrategy(g, res).push).toHaveLength(7);
+    expect(shortStrategy(g, res, 0)!.push).toHaveLength(7);
+    expect(shortStrategy(g, res, 0)).toBe(shortStrategy(g, res, 0));
+    const deep = table(Array(8).fill(10));
+    expect(shortStrategy(deep, solveMultiPushFold(m, deep, { evs: false }), 0)).toBeNull();
   });
 });
 

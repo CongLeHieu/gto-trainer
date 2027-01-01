@@ -262,6 +262,7 @@ export interface HhScore {
 /** Scores a push/fold plan from the study report of its node (drill scoring), or why it cannot be. */
 export function scorePushFold(plan: PushFoldPlan, r: StudyReport): HhScore | Uncovered {
   if (r.forced) return { model: null, reason: 'Bắt buộc call (đã all-in ở blind)' };
+  if (!r.many && pushFoldBlind(plan)) return SHORT_BETWEEN; // played out with everybody behind: nothing is missing
   const sc = softFold(scoreDecision(r, plan.cls, plan.action), r);
   const play = plan.node.action === 'open' ? 'Shove' : 'Call';
   const notes = [...plan.notes];
@@ -394,7 +395,6 @@ async function analyzeWith(u: HhSetup, model: { icm: boolean; bounty: boolean },
   const plan = { ...first, modelLabel: `${first.modelLabel} · ${name}${left}`, notes: first.notes.filter((x) => x !== BOUNTY_NOTE) };
   const unit = (r: HhScore | Uncovered): HhScore | Uncovered => ('grade' in r ? { ...r, ...(model.icm ? { icm: true as const } : { bounty: true as const }) } : r);
   if (plan.model === 'pushfold') {
-    if (pushFoldBlind(plan)) return { plan, result: SHORT_BETWEEN };
     const pay = setupGame(u, hand, plan.game.stacks, model);
     if ('reason' in pay) return { plan, result: { model: null, reason: pay.reason } };
     const game = { ...pay.game, ante: plan.game.ante };
@@ -434,7 +434,6 @@ export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solve
   const model = setup ? setupModel(setup, hand) : null;
   try {
     if (setup && model) return { hand, spot, ...(await analyzeWith(setup, model, hand, spot, plan, solvers)) };
-    if (plan.model === 'pushfold' && pushFoldBlind(plan)) return done(SHORT_BETWEEN);
     if (plan.model === 'pushfold') return done(scorePushFold(plan, await solvers.pushFold(plan.game, plan.node)));
     if (plan.ownOnly) {
       const own = ownStacksPlan(plan, spot, true), sol = own && await solvers.preflop(own.game, own.node.opener);

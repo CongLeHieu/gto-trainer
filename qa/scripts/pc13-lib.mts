@@ -1,0 +1,16 @@
+import { HAND_CLASSES } from '../../src/lib/hands';
+import { solveMultiPushFold, positionLabels, type MultiGame } from '../../src/lib/pushfoldMulti';
+import { realStrategy } from '../../src/lib/shortRanges';
+import { studyReport } from '../../src/lib/study';
+import { shippedTieMatrix } from '../../tests/helpers';
+export const m = shippedTieMatrix();
+export const w = (r: ArrayLike<number>) => HAND_CLASSES.reduce((a, c, h) => a + (r[h] ?? 0) * c.combos.length, 0) / 13.26;
+export const ix = (l: string) => HAND_CLASSES.findIndex((h) => h.label === l);
+export const A = { bb: { type: 'bb', amount: 1 }, none: { type: 'none', amount: 0 }, classic: { type: 'classic', amount: 0.125 } } as const;
+export const solve = (g: MultiGame, o = {}) => solveMultiPushFold(m, g, { evs: true, ...o });
+export const real = realStrategy;
+export const rep = (g: MultiGame, r: any, hero: number, opener = hero) => studyReport(m, g, r, { action: hero === opener ? 'open' : 'call', hero, opener });
+export const lab = positionLabels;
+export const evw = (r: any) => w(r.diffBb.map((d: number) => (d > 0 ? 1 : 0)));
+export const f = (x: number, d = 0) => x.toFixed(d);
+export { HAND_CLASSES };

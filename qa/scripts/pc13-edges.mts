@@ -1,0 +1,10 @@
+import { A, evw, f, ix, lab, real, rep, solve, w } from './pc13-lib.mts';
+import { manyCallers } from '../../src/lib/manyCallers';
+// sub-game solves against full ones
+for (const g of [{ stacks: [6,4,4,9,3,5,4], ante: A.bb, mode: 'chipEV' }, { stacks: [5,3,20,4,8,3], ante: A.bb, mode: 'icm', payouts: [.35,.24,.16,.11,.08,.06] }] as any[]) { const full = solve(g);
+  for (const k of [2, 3]) { const sub = solve(g, { fromSeat: k }), n = g.stacks.length; for (const j of [k, n - 1]) { const a = rep(g, full, j, k), b = rep(g, sub, j, k); console.log('sub', g.mode, k, j, !!a.many, !!b.many, 'max diff bb', f(Math.max(...a.diffBb.map((x, h) => Number.isNaN(x) ? 0 : Math.abs(x - b.diffBb[h]))), 4), 'pNode', a.reach, b.reach); } } }
+// fold played out under prize money against the solver's fold, where the crowd rule fires
+const P = [.35,.24,.16,.11,.08,.06];
+for (const [nm, g] of [['FT6 uneven', { stacks: [15,3,3,10,3,3], payouts: P }], ['sat', { stacks: [12,3,5,2,8], payouts: [1/3,1/3,1/3] }], ['winner', { stacks: [3,3,3,3,3,3], payouts: [1] }], ['topheavy', { stacks: [3,3,3,3,3,3], payouts: [.6,.25,.15] }], ['ITM far', { stacks: [3,3,3,3,3,3], payouts: Array.from({length:30},(_, i) => (30-i)/465), field: [{ count: 30, stack: 20 }] }]] as any[]) { Object.assign(g, { ante: A.bb, mode: 'icm' }); const r = solve(g), c = real(g, r), n = g.stacks.length;
+  for (let k = 0; k < n - 1; k++) for (const j of [k, n - 2, n - 1]) { if (j < k) continue; const x = rep(g, r, j, k); if (!x.many || x.forced) continue; const fs = j === k ? r.evs!.pushFold[k] : NaN; const e = [0,1].map((s) => manyCallers(g, c, { action: j === k ? 'open' : 'call', hero: j, opener: k } as any, 12000, s + 5)!);
+    console.log(nm, `${lab(n)[j]} v ${lab(n)[k]}`, `solver ${f(w(j === k ? r.push[k] : r.call[k][j]))} cut ${f(w(j === k ? c.push[k] : c.call[k][j]))} drill ${f(evw(x))}`, 'fold solver/played bb', f(fs / r.evs!.chipValue, 3), e.map((y) => f(y.fold! / r.evs!.chipValue, 3)).join(' '), 'AA', f(x.diffBb[ix('AA')], 2)); } }

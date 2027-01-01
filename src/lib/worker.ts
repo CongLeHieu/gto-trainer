@@ -153,8 +153,17 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     const [{ DEFAULT_TARGET }, { m, samplesPerPair }] = await Promise.all([import('./pushfoldMulti'), getTieMatrix()]);
     const { res, ms, cached } = await multiSolve(m, msg.game, { evs: false, target: DEFAULT_TARGET, onProgress, cores: msg.cores, mem: msg.mem, tier: 'main', check });
     const { evs: _evs, ...result } = res; // a Study solve's EVs stay in the worker
-    const { rangeWidth, realStrategy } = await import('./shortRanges'), { push, call, off } = realStrategy(msg.game, res); // few bb: one caller is far too wide
-    const cut = off.some(Boolean), reach = cut ? res.reach.map((_, p) => push.slice(0, p).reduce((a, row) => a * (1 - rangeWidth(row) / 100), 1)) : res.reach;
+    const [{ shortStrategy }, { rangeWidth }] = await Promise.all([import('./manyCallers'), import('./shortRanges')]);
+    const push = res.push.slice(), call = res.call.slice();
+    let cut = false;
+    for (let k = 0; k < push.length; k++) { // few bb: several callers; about 2 s per opener
+      onProgress(k, push.length);
+      await yieldToEvents();
+      check?.();
+      const s = shortStrategy(msg.game, res, k);
+      if (s) { push[k] = s.push[k]; call[k] = s.call[k]; cut = true; }
+    }
+    const reach = cut ? res.reach.map((_, p) => push.slice(0, p).reduce((a, row) => a * (1 - rangeWidth(row) / 100), 1)) : res.reach;
     return { ...result, push, call, reach, cut, samplesPerPair, ms, cached } satisfies MultiPushFoldSolution;
   }
   if (msg.kind === 'study' || msg.kind === 'drill') {

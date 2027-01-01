@@ -39,10 +39,11 @@ const BB_CALL: ByAnte<number> = {
 const BLIND_PER_SHOVE = 0.5;
 /** The other seats call this share of the width the shover shoves, each one further round the table a little more. */
 const CALL_OF_SHOVE: ByAnte<number> = {
-  ante: [[1, 0.79], [1.5, 0.83], [2, 0.82], [3, 0.75], [4, 0.67], [5, 0.64], [6, 0.6], [8, 0.6], [10, 1.3], [12, 10]],
-  none: [[1, 0.79], [1.5, 0.79], [2, 0.7], [3, 0.62], [4, 0.52], [5, 0.5], [6, 0.47], [8, 0.55], [10, 1.3], [12, 10]],
+  ante: [[1, 0.79], [1.5, 0.83], [2, 0.82], [3, 0.75], [4, 0.67], [5, 0.64], [6, 0.55], [8, 0.6], [10, 1.3], [12, 10]],
+  none: [[1, 0.79], [1.5, 0.79], [2, 0.7], [3, 0.62], [4, 0.52], [5, 0.5], [6, 0.47], [8, 0.48], [10, 1.3], [12, 10]],
 };
 const LATER_CALLS = 0.045;
+const DEEP = 8;
 /** A seat much shorter than the shover risks less for the same dead money. */
 const SHORT_CALL = 1.1, SHORTER = 0.7;
 /** Below this chance that two or more call, one caller is the whole story (near the money, the small blind against the big blind): nothing is cut. From there the cut grows to its full size at `SECOND_FULL`. */
@@ -101,7 +102,7 @@ export function secondCaller(strat: RunStrategy, k: number, n: number): number {
 }
 
 /** The solution with its ranges cut to real widths, and per opener whether it was far too wide (`off`) and whether two or more callers are common (`crowd`: the one-caller EVs are wrong there even when the ranges are not too wide, e.g. 4bb with prize money). */
-export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante'>, strat: RunStrategy): RunStrategy & { off: boolean[]; crowd: boolean[] } {
+export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante' | 'bounty'>, strat: RunStrategy): RunStrategy & { off: boolean[]; crowd: boolean[] } {
   const { live, ante } = posts(game), share = Math.min(1, ante.reduce((a, x) => a + x, 0)), n = live.length, off = live.map(() => false), crowd = live.map(() => false);
   const at = <T>(rows: ByAnte<T>, x: number, of: (v: T) => number): number =>
     share * between(rows.ante.map(([a, v]) => [a, of(v)] as const), x) + (1 - share) * between(rows.none.map(([a, v]) => [a, of(v)] as const), x);
@@ -114,21 +115,24 @@ export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante'>, strat: Ru
     if (w > cap + OFF) off[k] = true;
     return narrowed(row, cap, best);
   };
-  for (let k = 0; k < n; k++) {
+  for (let k = 0; k < strat.push.length; k++) {
     const rest = live.slice(k + 1), after = Math.min(7, rest.length);
     const part = after ? Math.min(1, (secondCaller(strat, k, n) - SECOND_CALLER) / (SECOND_FULL - SECOND_CALLER)) : 0;
     crowd[k] = part >= 1;
-    if (part <= 0) { push.push(strat.push[k]); call.push(strat.call[k]); continue; }
+    // a bounty to win: the chip widths do not hold, and the one-caller ranges are near the settled ones
+    if (part <= 0 || game.bounty) { push.push(strat.push[k]); call.push(strat.call[k]); continue; }
     const eff = Math.min(live[k], Math.max(...rest));
     push.push(cut(k, strat.push[k], at(SHOVE, eff, (row) => row[after - 1]), part, SHOVE_ORDER));
-    const shove = rangeWidth(push[k]);
+    const shove = rangeWidth(push[k]), kept = shove / Math.max(1e-9, rangeWidth(strat.push[k]));
     call.push((strat.call[k] ?? []).map((row, j) => {
       if (j <= k || strat.forced[k]?.[j]) return row;
       const size = Math.min(live[k], live[j]), more = BLIND_PER_SHOVE * (shove - 30);
       const shorter = live[j] < SHORTER * live[k];
       const blind = (rows: ByAnte<number>) => (shorter && size <= TINY_BLIND ? 100 : Math.max(0.5 * shove, at(rows, size, same) + (rows === BB_CALL ? Math.max(0, more) : more)));
       const other = (shorter ? SHORT_CALL : at(CALL_OF_SHOVE, size, same) + LATER_CALLS * (j - k - 1)) * shove;
-      return cut(k, row, j === n - 1 ? blind(BB_CALL) : j === n - 2 ? blind(SB_CALL) : other, part, CALL_ORDER);
+      // deep calls of a shove that was cut: they answered the wide one
+      const deep = size >= DEEP ? kept * rangeWidth(row) : 100;
+      return cut(k, row, Math.min(deep, j === n - 1 ? blind(BB_CALL) : j === n - 2 ? blind(SB_CALL) : other), part, CALL_ORDER);
     }));
   }
   return { push, call, forced: strat.forced, off, crowd };

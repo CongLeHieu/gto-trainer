@@ -25,7 +25,7 @@ Product goal and phases: see `docs/ROADMAP.md`. Focus is TOURNAMENTS (MTT: antes
 - `src/lib/play/tableHand.ts` a hand of the tournament run with small raises and streets, any number of players (TRAINER.md §7.1): `betting.ts` rules, `tableNodes.ts` line → solution, `tableRules.ts` rule-of-thumb villains; UI `RunTable.tsx`, `runLive.ts`; `qa/scripts/table-sim.mts`
 - `src/lib/play/flopLookup.ts` Tra cứu > Sau flop (`PostflopTab.tsx`, `postflopLookupRun.ts`): report by board type from `flop-report.json` (`scripts/flop-report.ts`, run after every new flop set); `src/lib/postflop/utility.ts` ICM after the flop (POSTFLOP.md)
 - `src/lib/overcall.ts` value of a call behind a shove and a call; `overcallDrill.ts` the exercise "Gặp shove và call" (TRAINER.md §7.2, `qa/scripts/overcall.cjs`)
-- Under about 6bb the one-caller push/fold solution is far too wide: `src/lib/shortRanges.ts` cuts its ranges to real widths, `manyCallers.ts` plays a node out with any number of callers (drill, Study, hand review), `callRules.ts` who calls behind a caller (TRAINER.md §7.3)
+- Under about 6bb the one-caller push/fold solution is far too wide: `src/lib/shortRanges.ts` says where and cuts its ranges to real widths, `manyCallers.ts` settles the ranges with any number of callers and plays the node out (drill, Study, table, hand review), `callRules.ts` who calls behind a caller (TRAINER.md §7.3)
 - `src/lib/unevenStacks.ts` preflop exercise "Stack lệch": a stack (and bounty) per seat (TRAINER.md §6.3, `qa/scripts/uneven.cjs`)
 - `src/lib/handHistory.ts` PokerStars / GGPoker tournament hand-history parser (phase 7): hands, chip check, positions, hero preflop spots
 - `src/lib/drill*.ts` tournament drills (push/fold spots scored by EV loss)

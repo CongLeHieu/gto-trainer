@@ -226,15 +226,17 @@ average, stage picked by the user), screen and grades are those of the run (`Han
 
 ### 7.3 Push/fold with few bb: any number of callers (B-136, built 2027-01-01)
 
-- **Widths (`shortRanges.ts`).** Measured twice, by independent methods that agree within 2-4 points: `qa/scripts/short-balance.mts` (seats answer each other's ranges until they
-  settle) and `qa/scripts/multicall-nash.mts` (sampled CFR, 200M deals; 30M still read 3-6 points too wide). Two tables, 1bb of antes and none (3bb UTG: 29 % against 21 %), mixed by the antes in the pot.
-  The cut hands go by `SHOVE_ORDER` / `CALL_ORDER`, their EV against the reference (`qa/scripts/short-order.mts`).
-- **The node (`manyCallers.ts`).** When the solution is over 5 points too wide, or two callers are common (35 % and more), push/fold drill, custom drills, Study and hand review (`studyReport`, `many`)
-  deal the node 12,000 times against those ranges: 169 hands per deal, side pots, ICM and bounties exact, who comes in behind a caller by `callRules.ts`. Under ICM the fold is played out too. Heads-up it
-  gives the solver's own EVs (test). Noise about 0.05bb; closer than 0.1bb a hand counts as mixed. About 1 s per node in the worker.
-- **Left out:** bets on later streets for a side pot, FGS (plain ICM under this limit), reference ranges for prize money (the cut is chipEV, equal stacks).
-- **Charts and push/fold table** show the cut ranges, without playing out each cell. Three and more players: 1 and 1.5bb read as 2bb.
-- A fold with players behind is no longer graded milder there: they were counted.
+- **When.** `shortRanges.ts` compares the one-caller solution with width tables (1bb of antes, none; mixed by the antes in the pot): over 5 points too wide, or two callers common (35 % and more), and the
+  solution is not used. The tables were measured twice, by independent methods that agree within 2-4 points: `qa/scripts/short-balance.mts` and `qa/scripts/multicall-nash.mts` (sampled CFR, 200M deals;
+  30M still read 3-6 points too wide). 3bb UTG shoves 29 %, without antes 21 %.
+- **Settled ranges (`settledRows`, `manyCallers.ts`).** The opener and everybody behind him answer each other's ranges for 40 rounds of 250 deals, at this table's stacks, antes, prizes and bounties. So a PKO
+  keeps its wide shoves (the chip tables would cut 79-100 % to 25 %), a 25bb stack behind a 12bb shove over short stacks calls 15 % and not 53 %, and the bubble tightens the callers. 1-2.5 s per opener, kept
+  with the solve. `qa/scripts/settled.mts` prints one-caller, cut and settled side by side.
+- **The node.** Push/fold drill, custom drills, Study and hand review (`studyReport`, `many`) deal it 12,000-24,000 times against the settled ranges: 169 hands per deal, side pots, ICM and bounties exact, who
+  comes in behind a caller by `callRules.ts`. Under ICM the fold is played out too. Heads-up it gives the solver's own EVs (test). Noise about 0.05-0.1bb; closer than 0.1bb a hand counts as mixed. 1-1.5 s per node.
+- **Left out:** bets on later streets for a side pot, FGS (plain ICM under this limit), settling of the seats that open after a fold.
+- **Push/fold table:** settled rows too. **Charts** (equal stacks, chips) and the villains of the tournament run take the cut ranges of the tables, which are smooth. Three and more players: 1 and 1.5bb read as 2bb in the charts.
+- A fold with players behind is no longer graded milder there: they were counted. Hand review grades calls of a 4bb shove with players behind for the same reason.
 
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)
 Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" and replays keep their own tables).

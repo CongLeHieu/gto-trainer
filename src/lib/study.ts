@@ -8,8 +8,7 @@
 // summary, hand-class filters, "borderline" hands (smallest |EV difference|) and the difference between two solutions
 // of the same spot (chipEV vs ICM, with vs without bounty). Bubble factors of the hero's confrontations come from
 // icm.ts. Everything here is pure; the worker (worker.ts) runs `studyReport`, the UI (StudyTab.tsx) the rest.
-import { manyCallers } from './manyCallers';
-import { realStrategy } from './shortRanges';
+import { manyCallers, shortStrategy } from './manyCallers';
 import { callProb, nodePositions, RARE_NODE, settingsHero, vsRange } from './chips';
 import { HAND_CLASSES, HandClass, rangePercent, rangeWeight } from './hands';
 import { bubbleFactorMatrix, icmFinalEquity, poolBuyIns, riskPremiumFromBf } from './icm';
@@ -180,6 +179,8 @@ export interface StudyReport {
   node: StudyNode;
   /** Few bb: EVs, equities and ranges with any number of callers (manyCallers.ts), not the solver's one caller. */
   many?: true;
+  /** `many`, facing a shove: equity against the shover alone (`equity`: his mean share of the pots, callers behind counted). */
+  vsShove?: number[];
   mode: PfMode;
   bounty: boolean;
   labels: string[];
@@ -340,13 +341,6 @@ export function confrontationBfs(g: MultiGame, node: StudyNode, matrix: number[]
 
 /** The draws of a played-out node (its noise, and ranges known only so well): closer than this (bb) both actions are played. */
 const MANY_TIE_BB = 0.1;
-/** The solution with real range widths (shortRanges.ts), once per solve. */
-const realRows = new WeakMap<MultiPushFoldResult, ReturnType<typeof realStrategy>>();
-function realOf(g: MultiGame, res: MultiPushFoldResult) {
-  let x = realRows.get(res);
-  if (!x) realRows.set(res, (x = realStrategy(g, res)));
-  return x;
-}
 
 /**
  * Per solve (the worker caches solves, so per game): the bubble-factor matrix and the hero chip values, computed once
@@ -414,6 +408,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
   let forced = false;
   let nodeReach = 1;
   let pNode = 1;
+  let vsShove: number[] | undefined;
   let breakEven = NaN;
   let villainRange: number[] | null = null;
   let responders: StudyReport['responders'] = [];
@@ -460,17 +455,17 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     if (!forced && foldW > 0 && uWin > uLose) breakEven = clamp((foldSum / foldW - uLose) / (uWin - uLose), 0, 1);
   }
   // Few bb: the first caller does not end the action at a real table, so the node is played out with any number of callers.
-  const real = forced || opts.many === false ? null : realOf(g, res), many = real && (real.off[k] || real.crowd[k]) ? manyCallers(g, real, node) : null;
+  const real = forced || opts.many === false ? null : shortStrategy(g, res, k), many = real && manyCallers(g, real, node);
   if (many && real) {
     for (let h = 0; h < N; h++) {
       evAction[h] = many.ev[h];
-      if (many.fold !== null) evFold[h] = many.fold;
+      if (g.mode === 'icm') evFold[h] = many.fold;
       freq[h] = clamp(0.5 + (many.ev[h] - evFold[h]) / chipValue / (2 * MANY_TIE_BB), 0, 1);
       equity[h] = many.equity[h];
       if (pCalled) pCalled[h] = many.called[h];
     }
     responders = responders.map(({ pos }) => ({ pos, range: res.forced[k][pos] ? Array.from(ALL) : [...real.call[k][pos]] }));
-    if (villainRange) villainRange = real.push[k].map(round3);
+    if (villainRange) { villainRange = real.push[k].map(round3); vsShove = HAND_CLASSES.map((_, h) => vsRange(m, h, villainRange!)[1]); }
     breakEven = NaN; // one price for the whole hand does not exist with side pots and callers behind
     nodeReach = villainRange ? real.call[k].slice(k + 1, hero).reduce((a, row) => a * (1 - rangeWeight(row)), rangeWeight(villainRange)) : 1;
     pNode = real.push.slice(0, k).reduce((a, row) => a * (1 - rangeWeight(row)), nodeReach);
@@ -484,7 +479,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     extras.chip.set(hero, heroChip);
   }
   return {
-    node, ...(many ? { many: true as const } : {}), mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
+    node, ...(many ? { many: true as const } : {}), ...(vsShove ? { vsShove } : {}), mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
     band, shown: freq.map((f, h) => bandFreq(band[h], f)), equity, pCalled, villain: villainRange ? k : null, villainRange, responders,
     chipValue, reach: res.fromSeat > 0 ? NaN : (many ? 1 : res.reach[k]) * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
     exploitability: expl, converged: expl <= res.target, iterations: res.iterations[k],

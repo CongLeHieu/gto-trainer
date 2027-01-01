@@ -12,7 +12,7 @@ type ChipUnits = Partial<Pick<StudyReport, 'chipValue' | 'heroChipValue' | 'mode
  * of a 1× bounty in bb (drillBountyBb), null without bounties.
  */
 export function explainDecision(
-  r: Pick<StudyReport, 'node' | 'labels' | 'stacks' | 'equity' | 'pCalled' | 'breakEven' | 'mode' | 'bf' | 'diffBb'> & ChipUnits,
+  r: Pick<StudyReport, 'node' | 'labels' | 'stacks' | 'equity' | 'pCalled' | 'breakEven' | 'mode' | 'bf' | 'diffBb' | 'many' | 'vsShove'> & ChipUnits,
   cls: number, bounties: number[] | null, bountyBb: number | null,
 ): string[] {
   const out: string[] = [];
@@ -24,7 +24,12 @@ export function explainDecision(
   // B-65(a): the verdict comes from the hand's own EV difference (the grading unit), not from equity vs break-even
   // (measured vs the rounded villain range and averaged over every class: they can disagree by noise).
   let tieShown = false;
-  if (node.action === 'call') {
+  const behind = Array.from({ length: stacks.length - 1 - node.hero }, (_, i) => node.hero + 1 + i);
+  if (node.action === 'call' && r.vsShove && Number.isFinite(eq)) {
+    const verdict = tie ? 'gần như ngang fold' : d > 0 ? 'call có lời' : 'chưa đủ để call';
+    tieShown = tie;
+    out.push(`Equity của tay này vs range shove của ${labels[node.opener]}: ${pct(r.vsShove[cls], 1)}.${behind.length ? ` Tính cả người sau có thể vào thêm, trung bình bạn ăn ${pct(eq, 1)} số chip mình tranh được` : ''} → ${verdict}.`);
+  } else if (node.action === 'call') {
     if (Number.isFinite(r.breakEven) && Number.isFinite(eq)) {
       const verdict = tie ? '≈ ngang EV (solver trộn call / fold)' : d > 0 ? 'đủ' : 'không đủ';
       tieShown = tie;
@@ -43,7 +48,7 @@ export function explainDecision(
     }
   }
   if (bounties && bountyBb !== null) {
-    const vs = node.action === 'call' ? [node.opener] : Array.from({ length: stacks.length - 1 - node.hero }, (_, i) => node.hero + 1 + i);
+    const vs = node.action === 'open' ? behind : r.many ? [node.opener, ...behind] : [node.opener];
     const covered = vs.filter((j) => stacks[node.hero] >= stacks[j]);
     if (covered.length) {
       const best = covered.reduce((a, j) => (bounties[j] > bounties[a] ? j : a), covered[0]);

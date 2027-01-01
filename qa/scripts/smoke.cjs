@@ -832,7 +832,7 @@ async function openSetup(page) {
   rec('nash chart: defaults from settings (8-max, BB ante 1bb), shipped chart loads',
     (await page.getByLabel('Số người ở bàn').inputValue()) === '8' && (await page.getByLabel('Ante').inputValue()) === 'bb:1'
       && (await page.locator('.nc-grid .nc-cell').count()) === 169, await page.locator('h3.nc-title').textContent());
-  rec('nash chart: UTG shove chart, AA = 20+, 72o short only', (await ncVal('AA')) === '20+' && parseFloat(await ncVal('72o')) < 5, `AA ${await ncVal('AA')}, 72o ${await ncVal('72o')}`);
+  rec('nash chart: UTG shove chart, AA = 20+, 72o never', (await ncVal('AA')) === '20+' && (await ncVal('72o')) === '—', `AA ${await ncVal('AA')}, 72o ${await ncVal('72o')}`);
   rec('nash chart: legend with colour scale', (await page.locator('.nc-legend .nc-swatch').count()) >= 7);
   const utg22 = parseFloat(await ncVal('22'));
   await page.getByRole('group', { name: 'Vị trí shove' }).getByRole('button', { name: 'BTN', exact: true }).click();

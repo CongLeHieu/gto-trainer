@@ -128,9 +128,9 @@ export function chartStackSolve(m: TieEquityMatrix, setup: ChartSetup, stack: nu
   const game = chartGame(setup, setup.n > 2 ? Math.max(stack, CHART_TABLE_MIN) : stack), res = solveMultiPushFold(m, game, { target, maxIterations: CHART_MAX_ITERATIONS, margins: true });
   // Few bb: the one-caller ranges are cut to real widths (shortRanges.ts); what is cut off is out, what is left is in.
   const real = realStrategy(game, res), { push, call } = res.margins!;
-  const cut = <T extends ArrayLike<number>>(margin: T, row: number[], was: number[]): ArrayLike<number> =>
-    row === was ? margin : Array.from(margin, (x, h) => (row[h] >= 0.5 ? Math.max(x, CHART_EPS) : -1));
-  return { push: push.map((x, k) => (k < setup.n - 1 ? cut(x, real.push[k], res.push[k]) : x)), call: call.map((rows, k) => rows.map((x, j) => (j > k && k < setup.n - 1 ? cut(x, real.call[k][j], res.call[k][j]) : x))) } as MultiMargins;
+  const cut = (margin: Float64Array, row: number[], was: number[]): Float64Array =>
+    row === was ? margin : Float64Array.from(margin, (x, h) => (row[h] >= 0.5 ? Math.max(x, CHART_EPS) : -1));
+  return { push: push.map((x, k) => (k < setup.n - 1 ? cut(x, real.push[k], res.push[k]) : x)), call: call.map((rows, k) => rows.map((x, j) => (j > k && k < setup.n - 1 ? cut(x, real.call[k][j], res.call[k][j]) : x))) };
 }
 
 interface BuildChartOptions {

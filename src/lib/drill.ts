@@ -510,6 +510,7 @@ export function pushFoldNote(stacks: readonly number[], node: StudyNode, over = 
   }
   if (!realShove(stacks, node)) return 'Ở độ sâu này ngoài đời hiếm ai open shove: xem đây là bài tập của mô hình push/fold.';
   if (sbFirstIn(stacks, node)) return `Bàn thật SB còn limp và raise nhỏ. Ở đây chỉ so shove với fold${effectiveStack(stacks as number[], node) >= SB_LIMP_DRILL_BB ? '; luyện limp ở drill preflop 15–60bb' : ', chưa tính được limp'}.`;
+  if (node.action === 'open' && effectiveStack(stacks as number[], node) <= 2) return 'Bàn thật còn limp. Ở đây chỉ so shove với fold.';
   if (node.action === 'open') return 'Bàn thật còn raise nhỏ (min-raise) và limp. Ở đây chỉ so shove với fold.';
   return null;
 }

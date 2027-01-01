@@ -136,7 +136,7 @@ function PushFoldStudy() {
         <summary>Giả định (xấp xỉ, không phải solver đầy đủ)</summary>
         <ul className="muted small">
           <li>Mô hình push/fold: chỉ shove hoặc fold, tối đa một người call (như Tra cứu → Bảng push/fold). Sát bàn thật khi stack ≤ {PUSH_FOLD_REAL_BB}bb; sâu hơn thì min-raise / limp tốt hơn.</li>
-          <li>Dưới khoảng 6bb, nhiều người cùng call là chuyện thường và mô hình một người call cho range quá rộng. Ở đó range của đối thủ được thu về mức của lời giải cho phép nhiều người call (mẫu: stack đều, chipEV, BB ante), và EV từng tay tính bằng cách chia thử hàng nghìn ván với range đó, có side pot, ICM và bounty (chưa cộng FGS). Sai số khoảng 0.05bb.</li>
+          <li>Khi stack dưới khoảng 6bb, hoặc có stack ngắn ngồi sau, nhiều người cùng call là chuyện thường và mô hình một người call không còn đúng. Ở đó app để mọi ghế điều chỉnh range theo nhau qua hàng nghìn ván chia thử, rồi tính EV từng tay với range đó, có side pot, ICM và bounty (chưa cộng FGS, chưa tính cược sau flop cho side pot). Đây là ước lượng: EV một tay thường lệch khoảng 0.1bb, có khi hơn; tay sát mức thì hai cách chơi đều được.</li>
           <li>EV: chipEV = stack sau ván (hiển thị lời / lỗ so với stack trước ván, bb). ICM = $EV <Term id="malmuth-harville">Malmuth–Harville</Term>, % prize pool và số buy-in (giải PKO: phần prize pool không gồm bounty); chênh lệch EV còn quy ra “≈ bb”: theo giá trị chip trung bình ở bàn (chip TB bàn) và theo giá trị biên của chip hero (chip hero — với stack lớn, mỗi chip của hero thường đáng ít hơn chip trung bình).</li>
           <li>ICM + <Term id="fgs">FGS</Term>: giá trị của mỗi kết quả là $EV sau khi bàn này chơi thêm vài ván push/fold nữa ({FGS_LIMITS}; button xoay, bỏ qua luật button chết, mọi người chơi theo Nash, cũng tối đa một người call), rồi mới tính ICM. Blind không tăng, không ai bị chuyển bàn, các bàn khác đứng yên: gần bubble nhiều bàn, stack ngắn fold thật ra tốt hơn một chút so với mô hình vì bàn khác cũng loại người. Exploitability chỉ đo ván này, không gồm sai số của các ván sau (EV lệch tới khoảng 0.01bb). Bubble factor vẫn là của ICM thường.</li>
           <li>Lời giải đạt exploitability ≤ {STUDY_SOLVE.target}bb mỗi vị trí mở (chặt như bảng Nash). Ô có |EV − EV fold| &lt; {EV_TIE_BB}bb được tô sọc “≈ hoà EV”: hai hành động gần như bằng EV, tần suất hỗn hợp ở đó không có ý nghĩa thực tế; các ô khác hiển thị hành động thuần theo dấu của chênh lệch EV.</li>
@@ -328,7 +328,7 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
       {reports.length === 1 && <Villain r={main} />}
       <p className="small muted">
         {main.converged ? 'Đã hội tụ' : 'CHƯA hội tụ (dừng ở giới hạn vòng lặp)'}: <Term id="exploitability">exploitability</Term> {main.exploitability.toFixed(4)} {main.mode === 'icm' ? <Term id="bb-equiv">bb tương đương</Term> : 'bb'}
-        {' '}ở vị trí mở {main.labels[main.node.opener]}; {reports.map((r) => `${Math.round(r.ms)} ms${r.cached ? ' (cache)' : ''}`).join(' + ')}.
+        {' '}ở vị trí mở {main.labels[main.node.opener]}{main.many && ' (của lời giải một người call; EV ở trên là ước lượng từ các ván chia thử)'}; {reports.map((r) => `${Math.round(r.ms)} ms${r.cached ? ' (cache)' : ''}`).join(' + ')}.
       </p>
     </div>
   );
