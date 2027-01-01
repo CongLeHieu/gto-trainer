@@ -22,6 +22,7 @@ import { visibleBottom } from './places';
 import { Card } from './Card';
 import './drillTable.css';
 import { fmtBb } from './display';
+import { Verdict } from './DrillVerdict';
 import { SeatOval } from './SeatOval';
 import { fmtInt } from '../lib/format';
 import { LazySlot } from './ErrorBoundary';
@@ -57,7 +58,6 @@ import type { DrillSolution } from '../lib/worker';
 export { clockPause, ModesRow };
 
 const Feedback = lazyRetry(() => import('./DrillFeedback').then((m) => ({ default: m.Feedback })));
-const Verdict = lazyRetry(() => import('./DrillFeedback').then((m) => ({ default: m.Verdict })));
 
 const satChunk = memoImport(() => import('../lib/drillSatellite'));
 // Realistic field tables (B-59, lib/drillField): the default stacks of the levels and of Tự chọn.
@@ -645,7 +645,7 @@ label, stack: stacks[pos], act: status(pos), inHand: status(pos) !== 'fold', all
       {/* Answered: the verdict takes the place of the buttons, then the next hand, then the numbers. */}
       <div className="ov-do" ref={doRef}>
         {/* Always mounted, so a screen reader reads the verdict when it comes in. */}
-        <div aria-live="polite">{answer && <LazySlot fallback={<p className="dr-verdict muted small">Đang tải phần giải thích…</p>}><Verdict p={p} a={answer} /></LazySlot>}</div>
+        <div aria-live="polite">{answer && <Verdict p={p} a={answer} />}</div>
         {answer ? (
           <div className="row dr-next"><button className="primary" ref={nextRef} onClick={next}>Tiếp <span className="kbd">(Space)</span></button></div>
         ) : <>
