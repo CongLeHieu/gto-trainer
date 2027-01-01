@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { dealOvercall, overcallHand, overcallRanges, overcallTable } from '../src/lib/overcallDrill';
+import { dealOvercall, overcallErrors, overcallHand, overcallTable } from '../src/lib/overcallDrill';
+import { realShove } from '../src/lib/drill';
 import { studyReport } from '../src/lib/study';
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
-import { defaultRunConfig, finishHand, onPost, resolveHand, type HandResult, type HeroStop } from '../src/lib/tourneyRun';
+import { defaultRunConfig, finishHand, onPost, overcallRanges, realRanges, resolveHand, type HandResult, type HeroStop } from '../src/lib/tourneyRun';
 import { shippedTieMatrix } from './helpers';
 
 const s = withEventType({ ...withFieldSize(sitePreset('gg'), 1000), tableSize: 6 }, 'freezeout'), m = shippedTieMatrix();
@@ -49,4 +50,28 @@ describe('dealOvercall', () => {
     expect(calls(true)).toBe(100);
     expect(calls(false)).toBeLessThan(90);
   }, 60_000);
+
+  it('deals no hand with a range that is solver noise or a shove too deep for the players behind', () => {
+    const sat = withEventType(s, 'satellite');
+    let met = 0;
+    for (const [settings, start] of [[sat, 'bubble'], [sat, 'nearBubble'], [s, 'mid']] as const) {
+      const rand = rng(5);
+      for (let i = 0; i < 6; i++) {
+        const t = overcallTable(settings, { ...defaultRunConfig(settings), start }, rand), sol = solveMultiPushFold(m, t.plan.game, { evs: true }), dealt = dealOvercall(t, sol, rand);
+        if (!dealt) continue;
+        met++;
+        const { plan, turn } = dealt, { opener } = turn.stop;
+        expect(realRanges(sol, turn, onPost(plan))).toBe(true);
+        for (let p = opener + 1; p < plan.stacks.length; p++) expect(realShove(plan.stacks, { action: 'call', hero: p, opener })).toBe(true);
+      }
+    }
+    expect(met).toBeGreaterThan(2);
+  }, 60_000);
+
+  it('says that a table of two has no shove and call', () => {
+    const errors = (x: typeof s) => overcallErrors(x, { ...defaultRunConfig(x), start: 'nearBubble' });
+    expect(errors(s)).toEqual([]);
+    expect(errors({ ...s, tableSize: 2 })).toHaveLength(1);
+    expect(errors(withFieldSize(s, 2))).toHaveLength(1);
+  });
 });

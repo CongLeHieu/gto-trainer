@@ -8,12 +8,12 @@ import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from '.
 import { compute } from '../lib/compute';
 import { isGood } from '../lib/drill';
 import type { OvercallEv } from '../lib/overcall';
-import { dealOvercall, overcallHand, overcallRanges, OVERCALL_STARTS, overcallTable } from '../lib/overcallDrill';
+import { dealOvercall, overcallErrors, overcallHand, overcallStarts, overcallTable } from '../lib/overcallDrill';
 import { isObject } from '../lib/num';
 import { browserStore, readJson } from '../lib/settingsStorage';
 import { EVENT_LABELS, hasBounty, tableLabel, TournamentSettings } from '../lib/tournament';
 import {
-  canOvercall, defaultRunConfig, HeroAct, onPost, overcallInHeroBb, reportFor, RUN_STARTS, RunConfig, runConfigErrors, RunStart, RunState,
+  canOvercall, defaultRunConfig, HeroAct, onPost, overcallInHeroBb, overcallRanges, reportFor, RUN_STARTS, RunConfig, RunStart, RunState,
 } from '../lib/tourneyRun';
 import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
@@ -25,6 +25,7 @@ const TALLY_KEY = 'gto.overcallDrill', NO_TALLY: Tally = { n: 0, good: 0, lost: 
 const TABLES = 12;
 /** Hands tried at a table for the answer wanted. */
 const HANDS = 6;
+const NO_HAND = 'Chưa chia được ván phù hợp ở giai đoạn này. Hãy thử lại hoặc chọn giai đoạn khác.';
 
 function loadTally(): Tally {
   const x = readJson(TALLY_KEY);
@@ -33,6 +34,9 @@ function loadTally(): Tally {
 
 const store = moduleStore({ start: 'nearBubble' as RunStart, hand: null as Hand | null, busy: false, err: '', today: NO_TALLY, all: loadTally() });
 const configOf = (s: TournamentSettings, start: RunStart): RunConfig => ({ ...defaultRunConfig(s), start });
+
+/** The stage picked, or the first one these settings have. */
+const startOf = (s: TournamentSettings, picked: RunStart): RunStart => { const xs = overcallStarts(s); return xs.includes(picked) ? picked : xs[0]; };
 
 async function makeHand(settings: TournamentSettings, start: RunStart, signal: AbortSignal): Promise<Hand> {
   const config = configOf(settings, start);
@@ -46,10 +50,11 @@ async function makeHand(settings: TournamentSettings, start: RunStart, signal: A
     const mine = hero === n - 1 ? sol : await compute<RunSolution>({ kind: 'run', game: table.plan.game, hero }, { signal }), report = reportFor(mine.reports, turn.stop);
     if (!report || !canOvercall(dealt.plan, turn, report)) continue;
     // about half of the answers are a call, as far as the table has such hands: else "always fold" would be a good strategy here
+    // the folds come first from hands that would call one all-in: that is what the exercise teaches
     const wantCall = Math.random() < 0.5;
     let best: Hand | null = null;
     for (let k = 0; k < HANDS; k++) {
-      const plan = overcallHand(dealt.plan, report, wantCall, Math.random);
+      const plan = overcallHand(dealt.plan, report, wantCall || k < HANDS - 2, Math.random);
       const ev = plan && await compute<OvercallEv | null>({ kind: 'overcall', plan, strat: { push: mine.push, call: mine.call, forced: mine.forced }, turn }, { signal });
       if (!plan || !ev) break;
       best = { run: from, cur: { plan, sol: mine, turn, from, free: null, over: overcallInHeroBb(plan, ev, report), skipped: [], act: null, score: null, res: null } };
@@ -57,13 +62,13 @@ async function makeHand(settings: TournamentSettings, start: RunStart, signal: A
     }
     if (best) return best;
   }
-  throw new Error('Chưa chia được ván phù hợp ở giai đoạn này. Hãy thử lại hoặc chọn giai đoạn khác.');
+  throw new Error(NO_HAND);
 }
 
 /** The hand being prepared. Another stage or other settings drop it. */
 let ahead: { key: string; ctl: AbortController; p: Promise<Hand> } | null = null;
 function prepare(settings: TournamentSettings): Promise<Hand> {
-  const { start } = store.get(), key = JSON.stringify([start, settings]);
+  const start = startOf(settings, store.get().start), key = JSON.stringify([start, settings]);
   if (ahead?.key === key) return ahead.p;
   ahead?.ctl.abort();
   const ctl = new AbortController(), p = makeHand(settings, start, ctl.signal);
@@ -85,7 +90,8 @@ async function deal(settings: TournamentSettings) {
   } catch (e) {
     if (g !== gen) return;
     ahead = null;
-    store.set({ busy: false, err: workerErrorMessage((e as Error).message) });
+    const { message } = e as Error;
+    store.set({ busy: false, err: message === NO_HAND ? NO_HAND : workerErrorMessage(message, 'Thử lại') });
   }
 }
 
@@ -106,8 +112,9 @@ const tallyText = ({ n, good, lost }: Tally) => `${good}/${n} câu đúng, trung
 
 export function OvercallDrill() {
   const settings = useTournamentSettings(), openSettings = useOpenSettings(), blocked = useSettingsDialogOpen();
-  const { start, hand, busy, err, today, all } = store.use();
-  const errors = runConfigErrors(configOf(settings, start), settings);
+  const { start: picked, hand, busy, err, today, all } = store.use();
+  const starts = overcallStarts(settings), start = startOf(settings, picked);
+  const errors = overcallErrors(settings, configOf(settings, start));
   useEffect(() => () => { drop(); store.set({ busy: false }); }, []);
   const now = useRef({ settings, blocked });
   now.current = { settings, blocked };
@@ -130,11 +137,11 @@ export function OvercallDrill() {
     <div className="two-col drill">
       <div className="panel">
         <h2>Gặp shove và call</h2>
-        <p className="muted small">Trước bạn đã có người all-in và có người call. Bạn phải thắng cả hai, nên cần bài mạnh hơn nhiều so với khi chỉ gặp một người all-in.</p>
+        <p className="muted small">Trước bạn đã có người all-in và có người call. Pot to hơn nhưng bạn phải thắng nhiều người hơn: nhiều tay đủ để call một người all-in thì ở đây lại phải fold.</p>
         <div className="tr-run-config">
           <label>Giai đoạn{' '}
             <select value={start} disabled={busy && !!hand} onChange={(e) => { drop(); store.set({ start: e.target.value as RunStart, hand: null, busy: false, err: '' }); }}>
-              {RUN_STARTS.filter(([x]) => OVERCALL_STARTS.includes(x)).map(([x, label]) => <option key={x} value={x}>{label}</option>)}
+              {RUN_STARTS.filter(([x]) => starts.includes(x)).map(([x, label]) => <option key={x} value={x}>{label}</option>)}
             </select>
           </label>
           <span className="muted small">
@@ -163,8 +170,8 @@ export function OvercallDrill() {
           <p>{today.n ? `Lần này: ${tallyText(today)}.` : 'Chưa có câu nào được chấm.'}</p>
           {all.n > today.n && <p className="muted small">Từ trước tới nay trên máy này: {tallyText(all)}.</p>}
           <p className="muted small">
-            Bài này cố ý chia nhiều tay đáng call hơn bàn thật: ngoài đời ở chỗ này bạn fold gần hết. Kết quả chỉ lưu trên máy này và chưa tính vào Kế hoạch luyện.
-            {hasBounty(settings.eventType) && ' Bounty chưa được tính.'}
+            Tay bài được chọn để khoảng một nửa số câu nên call, không theo tần suất ở bàn thật. Kết quả chỉ lưu trên máy này và chưa tính vào Kế hoạch luyện.
+            {settings.eventType === 'satellite' && ' Satellite chỉ có giai đoạn giữa giải: gần lúc có vé, gần như không ai call.'}
           </p>
         </div>
       </div>

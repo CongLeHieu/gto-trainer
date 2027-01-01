@@ -168,8 +168,11 @@ Engine `play/tableHand.ts` (`playTable`), records `play/tableRun.ts`, screen `co
 ### 7.2 Exercise "Gặp shove và call" (R-4, built 2027-01-01)
 Luyện tập → "Gặp shove và call" (`lib/overcallDrill.ts`, `components/OvercallDrill.tsx`): one decision per hand with a shove and a call before the hero. Table, stacks (10bb on
 average, stage picked by the user), screen and grades are those of the run (`HandView`, `answerHand`, `overcall.ts`).
-- The table is dealt again until a seat (drawn evenly) faces a shove and a call; the hero changes places with the player there. Spots `overcallSkip` refuses are not used.
+- The table is dealt again until a seat (drawn evenly) faces a shove and a call; the hero changes places with the player there. Spots `overcallSkip` refuses are not used,
+  nor ranges players do not have (`realRanges`: under 2 %, a shove over 50 %, a call over 25 %, from the blinds 40 %; the run does not grade those either), nor shoves deeper than players make against anyone behind. Satellites have the middle stage only; the table needs 3 players.
 - His hand: about half of the answers are a call where the table has such hands (up to 6 hands are valued), else "always fold" would score well. The screen says so.
+  Folds come first from hands that would call one all-in.
+- Bounties are not counted: where chips say fold and the hero covers somebody in the pot, the answer is not graded (the run does the same).
 - The result is kept on the device (`gto.overcallDrill`), not in the account or the training plan.
 
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)

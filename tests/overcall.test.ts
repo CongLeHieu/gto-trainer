@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { overcallEv } from '../src/lib/overcall';
 import { solveMultiPushFold, type MultiGame } from '../src/lib/pushfoldMulti';
-import { callFreq, canOvercall, type HandPlan, type HeroStop, overcallInHeroBb, overcallOk, overcallSkip, resolveHand, type RunState, type RunStrategy, scoreOvercall } from '../src/lib/tourneyRun';
+import { bountyInPlay, callFreq, canOvercall, type HandPlan, type HeroStop, overcallInHeroBb, overcallOk, overcallSkip, resolveHand, type RunState, type RunStrategy, scoreOvercall } from '../src/lib/tourneyRun';
 import { studyReport, type StudyReport } from '../src/lib/study';
 import { shippedTieMatrix } from './helpers';
 
@@ -96,4 +96,11 @@ it('ICM: grades in bb of the hero\'s own stack, like every other turn of the run
   const { score } = scoreOvercall({ level: 0, pool: 1 } as RunState, plan, turn, { ...own, diff: 9 }, 'fold');
   expect(score.lossBb).toBe(4);
   expect(score.lossShare).toBeCloseTo(9 * own.chipValue, 9);
+});
+
+it('bounties count when the hero can knock somebody out', () => {
+  const plan = (stacks: number[]) => ({ heroPos: 3, stacks }) as unknown as HandPlan, turn = { stop: { action: 'call', hero: 3, opener: 0 }, others: [1] } as unknown as HeroStop;
+  expect(bountyInPlay(plan([10, 20, 5, 12]), turn, 'pko')).toBe(true);
+  expect(bountyInPlay(plan([15, 20, 5, 12]), turn, 'pko')).toBe(false); // the short one is not in the pot
+  expect(bountyInPlay(plan([10, 20, 5, 12]), turn, 'freezeout')).toBe(false);
 });

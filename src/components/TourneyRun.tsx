@@ -28,7 +28,7 @@ import type { OvercallEv } from '../lib/overcall';
 import { browserStore } from '../lib/settingsStorage';
 import { anteLabel, EVENT_LABELS, hasBounty, paidCount, SPEEDS, tableLabel, TournamentSettings } from '../lib/tournament';
 import {
-  callPrice, canOvercall, dealPlan, defaultRunConfig, finishHand, freeDecision, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, onPost, overcallInHeroBb, parseRun, reportFor,
+  bountyInPlay, callPrice, canOvercall, dealPlan, defaultRunConfig, finishHand, freeDecision, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, onPost, overcallInHeroBb, parseRun, realRanges, reportFor,
   resolveHand, RUN_AVG_BB,
   RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, RunLogLine, runMode, RunState, runSummary, scoreOvercall, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
 } from '../lib/tourneyRun';
@@ -122,7 +122,7 @@ async function playAhead(run: RunState, signal: AbortSignal, onHand?: (no: numbe
     const turn = first.stop ? heroTurn(plan, first, reportFor(sol.reports, first.stop), run.config.autoFold) : null;
     if (first.stop && turn && !turn.fold) {
       const report = reportFor(sol.reports, first.stop);
-      const ev = canOvercall(plan, first, report)
+      const ev = canOvercall(plan, first, report) && realRanges(sol, first, onPost(plan))
         ? await compute<OvercallEv | null>({ kind: 'overcall', plan, strat: { push: sol.push, call: sol.call, forced: sol.forced }, turn: first }, { signal }) : null;
       const over = ev && overcallInHeroBb(plan, ev, report!);
       return { last: cur, show: { ...base, turn: first, over, free: over ? null : turn.free, res: null } };
@@ -215,11 +215,11 @@ export function answerHand(cur: Shown, act: HeroAct): { next: RunState; cur: Sho
   const turn = cur.turn!, report = reportFor(cur.sol.reports, turn.stop);
   if (cur.free === null && !report) return null;
   // what earlier callers do against an all-in over the top is a rule of thumb: no grade (realism 4, R-3)
-  const unvalued = !!cur.over && act === 'over';
+  const over = !!cur.over && act === 'over', bounty = !!cur.over && cur.over.diff < 0 && bountyInPlay(cur.plan, turn, cur.from.settings.eventType), unvalued = over || bounty;
   const scored = unvalued ? null : cur.over ? scoreOvercall(cur.from, cur.plan, turn, cur.over, act) : cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
   const res = resolveHand(cur.plan, cur.sol, act) as HandResult;
   const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: freeDecision(cur.plan, turn, act) });
-  return { next, cur: { ...cur, ...(unvalued ? { over: null, free: 'đã có người call trước, chưa có số liệu cho all-in lại ở đây' } : {}), act, score: scored?.score ?? null, res } };
+  return { next, cur: { ...cur, ...(unvalued ? { over: null, free: over ? 'đã có người call trước, chưa có số liệu cho all-in lại ở đây' : 'nếu chỉ tính chip thì fold, nhưng bạn có thể loại người khác để lấy bounty, và phần đó chưa được tính' } : {}), act, score: scored?.score ?? null, res } };
 }
 
 /** Next hand: the answered hand stays on screen (dimmed) until the next one arrives (QA U-4). */
@@ -518,7 +518,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
             : <>
               {blindsIn.length > 0 && `${blindsIn.map((p) => plan.labels[p]).join(', ')} đã all-in từ blind. `}
               {node!.action === 'open' ? (hero === 0 ? `Bạn nói đầu tiên ở ${plan.labels[hero]}.` : `Fold tới bạn ở ${plan.labels[hero]}.`)
-                : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${callers.length ? `, ${callers.map((p) => plan.labels[p]).join(', ')} call` : ''}.`}
+                : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${callers.length ? `, ${callers.map((p) => plan.labels[p]).join(', ')} call` : ''}. Bạn ở ${plan.labels[hero]}.`}
               {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (bạn thắng được tối đa ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call (cần khoảng {price}% equity nếu chỉ tính chip{icmMore && ', ICM đòi cao hơn'})</>}.
             </>}
       </p>
@@ -535,7 +535,8 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
         </div>
       )}
       {note && <p className="small muted dr-note">{note}</p>}
-      {asking && s.over && turn!.canOver && <p className="small muted">All-in lại ở đây không được chấm: chưa có số liệu cho việc người đã call sẽ làm gì.</p>}
+      {asking && s.over && turn!.canOver && <p className="small muted">All-in lại ở đây không được chấm: chưa có số liệu cho việc người đã call sẽ làm gì. Raise nhỏ hơn all-in, bàn thật có khi được, ở đây chưa có.</p>}
+      {asking && s.over && bountyInPlay(plan, turn!, run.settings.eventType) && <p className="small muted">Bounty chưa được tính. Khi chip nói fold mà bạn có thể ăn bounty, câu này không chấm.</p>}
       {asking && checksDown && <p className="small muted">Sau khi {isFree(turn!) ? 'check' : 'call'}, bài mở hết tới river: bản này chưa có cược thêm ở side pot.</p>}
       {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.</p>}
       {score && decision && (
@@ -546,7 +547,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
               : <>Bạn {decision.action}; tốt nhất là <b>{decision.best}</b> — EV mất {score.lossBb.toFixed(2)}bb{score.lossShare !== null && <> ({fmtBuyIns(decision.lossBuyIns!)} buy-in)</>}.</>}
           </p>
           <p className="small muted">
-            {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range của những người đã vào pot, call ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${Math.abs(s.over.diff).toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0.3bb coi như ngang nhau.`
+            {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range của những người đã vào pot, call ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${score.stakeBb.toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0.3bb coi như ngang nhau.`
               : `Solver ${word} ${hand} ở đây ${Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.`}
             {price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
             {softened && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}

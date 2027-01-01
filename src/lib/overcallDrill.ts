@@ -1,18 +1,37 @@
 // Exercise "Gặp shove và call" (BACKLOG R-4): hands of a tournament with 10bb on average in which somebody has gone all-in and somebody has
 // called before the hero. Table, stacks and grades are those of the tournament run (tourneyRun.ts, overcall.ts); this module only picks the
 // hands. Pure.
-import { heroDiffBb } from './drill';
+import { heroDiffBb, realShove } from './drill';
 import { HAND_CLASSES } from './hands';
 import { icmFloor } from './drillUnits';
 import type { StudyReport } from './study';
-import { dealPlan, HandPlan, HeroStop, onPost, resolveHand, RunConfig, RunStart, RunState, RunStrategy, startRun } from './tourneyRun';
+import {
+  balancedSeats, dealPlan, HandPlan, HeroStop, onPost, realRanges, resolveHand, RunConfig, runConfigErrors, RunStart, RunState, RunStrategy, startRun, startSettings,
+} from './tourneyRun';
 import type { TournamentSettings } from './tournament';
 
-export const OVERCALL_STARTS: readonly RunStart[] = ['mid', 'nearBubble', 'bubble', 'ftBubble', 'finalTable'];
+const STARTS: readonly RunStart[] = ['mid', 'nearBubble', 'bubble', 'ftBubble', 'finalTable'];
+/** The stages of the exercise. Near the bubble of a satellite nobody calls a shove, let alone behind a call. */
+export const overcallStarts = (s: Pick<TournamentSettings, 'eventType'>): readonly RunStart[] => (s.eventType === 'satellite' ? ['mid'] : STARTS);
 /** Deals tried at one table. About one in a hundred has a shove and a call before a given seat. */
 const DEALS = 3000;
 /** Hands below the one-caller line that are dealt: further down the fold needs no thought. */
 const BELOW = 30;
+/** A hand worth asking: somebody has called, both ranges are real, and the shove is a normal play against everyone who could still answer it. */
+function askable(stacks: readonly number[], strat: RunStrategy, turn: HeroStop, posted: readonly boolean[]): boolean {
+  const { opener } = turn.stop;
+  if (turn.stop.action !== 'call' || !turn.others.some((p) => !posted[p])) return false;
+  if (!stacks.every((_, p) => p <= opener || realShove(stacks, { action: 'call', hero: p, opener }))) return false;
+  return realRanges(strat, turn, posted);
+}
+
+/** Why the exercise cannot be dealt with these settings (Vietnamese; empty: it can): a shove, a call and the hero need three seats. */
+export function overcallErrors(s: TournamentSettings, c: RunConfig): string[] {
+  const err = runConfigErrors(c, s);
+  if (err.length) return err;
+  const { playersLeft, tableSize } = startSettings(s, c);
+  return balancedSeats(playersLeft, tableSize) < 3 ? ['Bài này cần ít nhất 3 người ở bàn: hãy đổi số ghế hoặc số người chơi trong thiết lập giải'] : [];
+}
 
 /** A table of the chosen stage: the state it is dealt from and the plan, whose solution the deals need. */
 export function overcallTable(s: TournamentSettings, c: RunConfig, rand: () => number): { from: RunState; plan: HandPlan } {
@@ -41,7 +60,7 @@ export function dealOvercall(t: { from: RunState; plan: HandPlan }, strat: RunSt
     const moved = seatHero(t.from, t.plan, seats[Math.floor(rand() * seats.length)]);
     const plan: HandPlan = { ...moved.plan, cards, board: deck.slice(2 * n, need), cls: cards.map(([a, b]) => CLASS[a * 52 + b]), u: cards.map(() => rand()) };
     const turn = resolveHand(plan, strat);
-    if (turn.stop && turn.stop.action === 'call' && turn.others.some((p) => !posted[p])) return { from: moved.from, plan, turn };
+    if (turn.stop && askable(plan.stacks, strat, turn, posted)) return { from: moved.from, plan, turn };
   }
   return null;
 }
@@ -62,11 +81,4 @@ export function overcallHand(plan: HandPlan, report: StudyReport, strong: boolea
   if (!left.length) return null;
   const { h, cs } = left[Math.floor(rand() * left.length)], c = cs[Math.floor(rand() * cs.length)];
   return { ...plan, cards: plan.cards.map((x, p) => (p === hero ? [c[0], c[1]] : x)), cls: plan.cls.map((x, p) => (p === hero ? h : x)) };
-}
-
-/** How many hands (%) the shover goes all-in with, and the first caller calls with. */
-export function overcallRanges(strat: RunStrategy, { stop, others }: HeroStop, posted: readonly boolean[]): { shove: number; call: number | null; caller: number | null } {
-  const pct = (f: readonly number[] | undefined) => (100 * HAND_CLASSES.reduce((a, h, i) => a + (f?.[i] ?? 0) * h.combos.length, 0)) / 1326;
-  const caller = [...others].sort((a, b) => a - b).find((p) => !posted[p]) ?? null;
-  return { shove: pct(strat.push[stop.opener]), call: caller === null || strat.forced[stop.opener]?.some(Boolean) ? null : pct(strat.call[stop.opener]?.[caller]), caller };
 }
