@@ -226,7 +226,7 @@ async function openSetup(page) {
     await page.locator('body').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('KeyF');
     await page.waitForSelector('.dr-feedback .icm-table');
-    let fbText = await page.locator('.dr-feedback').textContent();
+    let fbText = (await page.locator('.ov-do, .dr-feedback').allTextContents()).join(' ');
     rec('drill: F answers fold with a grade, EVs of both actions and the solver mix', /^(Chuẩn|Ổn|Hơi lệch|Sai)/.test(fbText.trim()) && /EV fold|\$EV.* · fold /.test(fbText) && /Solver/.test(fbText), fbText.slice(0, 120));
     rec('drill: grade Chuẩn iff no EV lost', fbText.trim().startsWith('Chuẩn') === !/ — mất /.test(fbText), fbText.slice(0, 120));
     // The mini grid is in a lazy chunk (LazySlot): wait for it instead of reading it the moment the feedback appears.
@@ -239,7 +239,7 @@ async function openSetup(page) {
       const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
       const hero = mid(document.querySelector('.ov .dr-hero'));
       return [...document.querySelectorAll('.ov .dr-seat:not(.dr-hero)')].every((e) => mid(e) < hero)
-        && document.querySelectorAll('.ov-button').length === 1 && [...document.querySelectorAll('.ov-bet')].map((e) => e.textContent).join() === '0.5,1';
+        && document.querySelectorAll('.ov-button').length === 1 && [...document.querySelectorAll('.ov-bet')].map((e) => e.textContent).sort().join() === '0.5,1';
     }));
     rec('drill: level progress line "Cấp 1 · 1/30"', /Cấp 1 · 1\/30/.test(await page.locator('.dr-session').textContent()));
     await page.keyboard.press('KeyF');
@@ -250,7 +250,7 @@ async function openSetup(page) {
     const playBtn = (await page.locator('.dr-spot button.dr-play').textContent()).trim();
     await page.keyboard.press(playBtn.startsWith('Shove') ? 'KeyS' : 'KeyC');
     await page.waitForSelector('.dr-feedback .icm-table');
-    fbText = await page.locator('.dr-feedback').textContent();
+    fbText = (await page.locator('.ov-do, .dr-feedback').allTextContents()).join(' ');
     rec(`drill: ${playBtn[0]} key answers ${playBtn.split(' ')[0].toLowerCase()}`, new RegExp(`bạn chọn ${playBtn.split(' ')[0]}|${playBtn.split(' ')[0]} là lựa chọn tốt nhất`, 'i').test(fbText) && (await session()) === '2', fbText.slice(0, 80));
     // T-4: session report opens (lazy chunk) and closes.
     await page.getByRole('button', { name: 'Báo cáo phiên' }).click();
@@ -281,7 +281,7 @@ async function openSetup(page) {
     await page.locator('body').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('KeyF');
     await page.waitForSelector('.dr-feedback .icm-table');
-    fbText = await page.locator('.dr-feedback').textContent();
+    fbText = (await page.locator('.ov-do, .dr-feedback').allTextContents()).join(' ');
     // CLR-1 B-107: the verdict leads with bb; $EV (≤ 2 decimals) and % pool (2 decimals) are one row of the EV table.
     rec('drill: ICM verdict in bb, $EV row in buy-ins and % pool', !/— mất (?![\d.]+bb)/.test(fbText)
       && /\$EV.*?[\d.]+ buy-in \(<?\d+\.\d{2}% pool\)/.test(fbText), fbText.slice(0, 200));
@@ -423,6 +423,7 @@ async function openSetup(page) {
     const stacks = await page.locator('.drill .dr-seat > span:first-of-type').allTextContents();
     await page.locator('.pfd-act:enabled').first().click();
     rec('uneven drill: every seat has its own stack and bounty, the answer is graded', new Set(stacks).size > 2 && (await page.locator('.dr-feedback .dr-grade').count()) === 1, stacks.join(' '));
+    await openSetup(page);
     await page.getByRole('button', { name: 'Thoát bài' }).click();
   }
 
@@ -496,6 +497,7 @@ async function openSetup(page) {
     await drillBtn.click(); // playing closed the panel
     await cd.getByRole('button', { name: 'Chia sẻ bài Smoke BB vs SB' }).click();
     const url = await cd.getByLabel('Link chia sẻ').inputValue();
+    await openSetup(page);
     await page.getByRole('button', { name: 'Thoát bài' }).click();
     rec('custom drill: Thoát bài ends the run', (await page.locator('.dr-spot').count()) === 0);
     await cd.getByRole('button', { name: 'Xoá bài Smoke BB vs SB' }).click();

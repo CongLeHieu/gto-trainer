@@ -1,17 +1,17 @@
 /* Oval table (SeatOval.tsx). Seats are placed from --x / --y (-1..1 from the middle of the plate); the layout follows
    the room the table has, not the screen. */
 .ov-spot { container-type: inline-size; }
-.ov { --w: 342px; --plate: 316px; --over: 44px; --rx: 31%; --ry: 92px; position: relative; width: min(100%, var(--w)); height: calc(var(--plate) + var(--over)); margin: 8px auto; }
+.ov { --w: 342px; --plate: 340px; --over: 44px; --rx: 32%; --ry: 112px; position: relative; width: min(100%, var(--w)); height: calc(var(--plate) + var(--over)); margin: 8px auto; }
 .ov-plate { position: absolute; top: 0; left: 0; width: 100%; height: var(--plate); }
 .ov-wide { display: none; }
 .ov .dr-seat, .ov-bet { position: absolute; left: calc(50% + var(--x) * var(--rx)); top: calc(var(--plate) / 2 + var(--y) * var(--ry)); transform: translate(-50%, -50%); }
 .ov .dr-seat { min-width: 60px; padding: 0; gap: 0; border: 0; background: none; box-shadow: none; line-height: 1.3; white-space: nowrap; }
 .ov .dr-seat b { display: inline-flex; align-items: center; gap: 4px; }
-.ov .dr-seat:not(.dr-fold) > :is(b, span:first-of-type) { font-weight: 600; }
+.ov .dr-seat:not(.dr-fold) > :is(b, .ov-stack) { font-weight: 600; }
 .ov-button { display: inline-grid; place-items: center; width: 17px; height: 17px; border: 1px solid var(--text); border-radius: 50%; background: var(--panel); color: var(--text); font-size: 11px; font-weight: 700; font-style: normal; line-height: 1; }
 /* Two card backs: the seat still holds cards. */
 .ov-cards { width: 15px; height: 12px; background: linear-gradient(var(--brand), var(--brand)) 0 0 / 7px 12px no-repeat, linear-gradient(var(--brand), var(--brand)) 8px 0 / 7px 12px no-repeat; border-radius: 1px; opacity: .8; }
-.ov-bet { --r: .56; left: calc(50% + var(--x) * var(--rx) * var(--r)); top: calc(var(--plate) / 2 + var(--y) * var(--ry) * var(--r)); display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ov-bet { --r: .54; left: calc(50% + var(--x) * var(--rx) * var(--r)); top: calc(var(--plate) / 2 + var(--y) * var(--ry) * var(--r)); display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .ov-bet::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--brand); box-shadow: inset 0 0 0 2px var(--brand), inset 0 0 0 3px var(--panel); }
 .ov-pot { position: absolute; left: 50%; top: calc(var(--plate) / 2); transform: translate(-50%, -50%); font-weight: 600; font-size: var(--fs-md); line-height: 1.25; text-align: center; white-space: nowrap; }
 .ov-pot > span { display: block; font-size: var(--fs-sm); font-weight: 400; }
@@ -24,12 +24,16 @@
 }
 @container (max-width: 300px) { .ov .dr-seat:not(.dr-hero), .ov-bet { font-size: var(--fs-xs); } .ov .dr-seat b { gap: 2px; } .ov-cards { transform: scale(.8); } .ov-button { width: 14px; height: 14px; font-size: 9px; } }
 /* The verdict takes the place of the buttons. */
+/* Buttons or verdict: the same room, so the page does not move between hands. */
+.ov-do { min-height: 150px; scroll-margin-bottom: calc(var(--bar, 0px) + 8px); }
+.ov-do .dr-actions { align-items: stretch; }
+.ov .dr-seat .dr-bounty { color: var(--muted); font-weight: 400; }
 .ov-spot .dr-feedback { border: 0; padding: 0; }
 .dr-verdict { min-height: 64px; margin: 0; }
 .dr-verdict .dr-grade { display: flex; width: fit-content; margin: 0 0 2px; padding: 0; background: none; font-family: Phudu, system-ui, sans-serif; font-size: 30px; line-height: 1.2; gap: 8px; }
 .dr-verdict .dr-grade svg { width: 24px; height: 24px; }
 .dr-verdict .dr-grade-line { margin: 0; font-size: var(--fs-md); }
 .dr-next { margin: 8px 0 12px; }
-/* "Tiếp" is scrolled into view after an answer: clear of the bottom bar. */
-.dr-next button { scroll-margin-bottom: calc(var(--bar, 0px) + 12px); min-height: 48px; min-width: 160px; }
-@container (max-width: 479px) { .ov ~ .dr-actions button, .dr-next button { flex: 1 1 0; } }
+
+.dr-next button { min-height: 48px; min-width: 160px; }
+@container (max-width: 479px) { .ov-do .dr-actions button, .dr-next button { flex: 1 1 0; } }

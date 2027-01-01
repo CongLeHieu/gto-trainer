@@ -18,10 +18,11 @@ export function priceOf(bet: readonly number[], dead: number, hero: number, live
   return { pot: dead + bet.reduce((a, x) => a + Math.min(x, mine + toCall), 0), toCall };
 }
 
-/** `canCall` false: no call is offered (first in without a limp), so only the pot. "Pot 4.7bb, call thêm 1.2bb: cần khoảng 20% equity nếu chỉ tính chip." */
-export function priceText({ pot, toCall }: Price, icm = false, canCall = true, behind = false): string {
-  if (toCall <= EPS || !canCall) return `Pot ${fmtBb(pot)}bb.`;
-  return `Pot ${fmtBb(pot)}bb, call thêm ${fmtBb(toCall)}bb: cần khoảng ${Math.round((100 * toCall) / (pot + toCall))}% equity nếu chỉ tính chip${icm ? ' (ICM đòi cao hơn)' : ''}.${behind ? ' Sau bạn còn người chưa hành động, nên thực tế cần cao hơn mức này một chút.' : ''}`;
+/** `canCall` false: no call is offered (first in without a limp), so only the pot. "Pot 4.7bb, call thêm 1.2bb: cần khoảng 20% equity nếu chỉ tính chip." `total`: every chip on the table, when a bet is above the hero's stack. */
+export function priceText({ pot, toCall }: Price, icm = false, canCall = true, behind = false, total = pot): string {
+  const head = total > pot + EPS ? `Pot ${fmtBb(total)}bb (bạn thắng được tối đa ${fmtBb(pot)}bb)` : `Pot ${fmtBb(pot)}bb`;
+  if (toCall <= EPS || !canCall) return `${head}.`;
+  return `${head}, call thêm ${fmtBb(toCall)}bb: cần khoảng ${Math.round((100 * toCall) / (pot + toCall))}% equity nếu chỉ tính chip${icm ? ' (ICM đòi cao hơn)' : ''}.${behind ? ' Sau bạn còn người chưa hành động, nên thực tế cần cao hơn mức này một chút.' : ''}`;
 }
 
 export interface Pot {

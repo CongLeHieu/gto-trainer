@@ -61,9 +61,11 @@ digits, + and − on one width and comes first in the font stack. Brand name: Ph
 - **Drill settings on a phone:** wrapped in `Setup` (`Setup.tsx`): one line while a hand is shown, open when something in there needs the player.
 - **Oval table** (`SeatOval.tsx`, `oval.ts`, `seatOval.css`; push/fold drill now, the other tables in step 5): the player sits at the
   bottom with the cards on the rim, the others follow clockwise. Each seat: position, dealer button, two card backs while it still holds
-  cards (none = folded), stack; the chips in front are the blinds and bets, the pot is in the middle. Layout by container width, not
+  cards (none = folded), stack; the chips in front are the blinds and bets (a player who is all-in
+  shows "all-in" instead of a stack), the middle shows every chip on the table. Layout by container width, not
   by screen. Seats keep the action order in the DOM; "fold" and "chờ" are read out only. `KO` = bounty at a seat.
 - **Verdict:** after an answer the grade in large type and one line take the place of the buttons, then "Tiếp", then the numbers.
+  `.ov-do` keeps the same room for both, so the page does not move between hands.
 - **Settings of a running drill** fold into one line at every width (`Setup.tsx`), so the hand is on the first screen.
 - **Wide tables:** `.scroll-x` fades at the right edge until scrolled to its end (browsers without scroll timelines: no fade).
 - **Not done:** the shared parts `SegmentedControl`, `StatTable`, `SeatTile`, `Drawer`, `StatusLine` are not extracted.

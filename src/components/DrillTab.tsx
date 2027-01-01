@@ -363,7 +363,8 @@ export function DrillTab({ user }: { user: User | null }) {
   return (
     <div className="two-col drill">
       <div className="panel">
-        <h2>Drill giải đấu — push/fold ≤ 20bb</h2>
+        {/* While a hand is on the table the room is for the hand: the tab above names the drill. */}
+        <h2 className={st.active ? 'sr-only' : undefined}>Drill giải đấu — push/fold ≤ 20bb</h2>
         <Setup running={!!st.active} line={custom ? custom.name : table ? 'Bàn của tôi' : level ? levelLabel(level) : 'Tự chọn'} attention={changed || showCustom || errors.length > 0} run={configKey}>
         <p className="muted small">Mỗi ván một quyết định shove / fold hoặc call / fold, chấm theo EV mất so với lời giải Nash push/fold của chính tình huống đó.</p>
         <div className="row">

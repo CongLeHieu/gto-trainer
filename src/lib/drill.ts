@@ -513,10 +513,11 @@ export function pushFoldNote(stacks: readonly number[], node: StudyNode, over = 
   return null;
 }
 
-/** Pot and price for the hero of a push/fold node (posted blinds and antes, the shove in front of him). */
-export function pushFoldPrice(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): Price {
+/** Pot and price for the hero of a push/fold node (posted blinds and antes, the shove in front of him); `total`: every chip on the table. */
+export function pushFoldPrice(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): Price & { total: number; antes: number } {
   const { ante, live } = posts(g);
-  return priceOf(pushFoldBets(g, node), ante.reduce((a, x) => a + x, 0), node.hero, live[node.hero]);
+  const bets = pushFoldBets(g, node), antes = ante.reduce((a, x) => a + x, 0);
+  return { ...priceOf(bets, antes, node.hero, live[node.hero]), total: bets.reduce((a, x) => a + x, antes), antes };
 }
 
 /** Chips in front of every seat at a push/fold node: the blinds, and the shove the hero faces. */

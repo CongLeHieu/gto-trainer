@@ -41,7 +41,7 @@ export function Verdict({ p, a }: { p: Prepared; a: Answer }) {
   const chosen = nameOf(score.action);
   const hand = HAND_CLASSES[p.deal.cls].label;
   return (
-    <div className="dr-verdict" aria-live="polite">
+    <div className="dr-verdict">
       <GradeBadge grade={score.grade} />
       <p className="dr-grade-line">
         {!timeout && score.action === score.best ? <><b>{chosen[0].toUpperCase() + chosen.slice(1)}</b> là lựa chọn tốt nhất với {hand}</> : <>

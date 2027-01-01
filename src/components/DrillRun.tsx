@@ -585,6 +585,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
   // with the same hand (tab switch, QA R-3). Focus never leaves a text field or the settings dialog (mayTakeFocus).
   const spotRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
+  const doRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = spotRef.current;
     if (!el || handled.has(p)) return;
@@ -596,6 +597,8 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     // replay started far below, QA T-4) or ends below it.
     const { top, bottom } = el.getBoundingClientRect();
     if (top < 0 || bottom > visibleBottom()) el.scrollIntoView({ block: 'nearest' });
+    // Taller than the screen: the buttons matter more than the stage line.
+    doRef.current?.scrollIntoView({ block: 'nearest' });
   }, [p]);
   useEffect(() => {
     if (!answer || handled.has(answer)) return;
@@ -604,7 +607,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     // control that had focus (QA U-5).
     if (mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true });
     // The verdict and "Tiếp" on screen (UX-3).
-    nextRef.current?.scrollIntoView({ block: 'nearest' });
+    doRef.current?.scrollIntoView({ block: 'nearest' });
   }, [answer]);
   const over = canGoOver(spot.game, node);
   const status = (pos: number): string => {
@@ -622,10 +625,10 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       <p className="small muted dr-summary">
         {table ? <>{STAGE_LABELS[table.stage]}{!custom && ' · Bàn của tôi'}</> : spotStageLabel(spot)} · {spotTableLabel(n, s)} · {anteLabel(spot.game.ante)} · còn {fmtInt(s.playersLeft)}/{fmtInt(s.fieldSize)} người,
         {' '}{fmtInt(paidCount(s))} giải được trả · {modeLabel(r.mode, table ? table.stage : spot.stage, !!spot.game.bounty)}
-        {bounties && bb1 !== null && <> · PKO: 1× bounty ≈ {fmtBb(bb1)}bb</>}
+        {bounties && bb1 !== null && <> · PKO: bounty (KO) 1× ≈ {fmtBb(bb1)}bb</>}
       </p>
       <SeatOval
-        hero={node.hero} pot={price.pot}
+        hero={node.hero} pot={price.total} antes={price.antes}
         seats={labels.map((label, pos) => ({
           label, stack: stacks[pos], act: status(pos), cls: pos === node.hero ? 'hero' : status(pos), bet: bets[pos], bounty: bounties?.[pos],
           note: table && !custom && <span className="dr-seatno">ghế {table.seats[pos]}</span>,
@@ -636,29 +639,35 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
           ? <>{node.hero === 0 ? 'Bạn hành động đầu tiên' : 'Mọi người fold tới bạn'} ở <b>{hero}</b> ({fmtBb(stacks[node.hero])}bb, hiệu dụng {fmtBb(eff)}bb). {sb ? 'Shove hay không?' : 'Shove hay fold?'}</>
           : <><b>{labels[node.opener]}</b> shove {fmtBb(stacks[node.opener])}bb{node.hero > node.opener + 1 ? ', những người giữa fold' : ''}. Bạn ở <b>{hero}</b> với {fmtBb(stacks[node.hero])}bb (hiệu dụng {fmtBb(eff)}bb): {over ? 'call, all-in lại hay fold?' : 'call hay fold?'}</>}
       </p>
-      <p className="small dr-price">{node.action === 'call' && <>{priceText(price, r.mode === 'icm')} </>}<span className="muted">Stack ghi trước khi trả blind và ante.</span></p>
+      <p className="small dr-price">{node.action === 'call' && <>{priceText(price, r.mode === 'icm', true, false, price.total)} </>}<span className="muted">Stack ghi trước khi trả blind và ante.</span></p>
       {p.roll !== undefined && <p className="dr-rng">RNG: <b>{p.roll}</b> <span className="muted small">({RNG_RULE(word)})</span></p>}
       {p.modes.timebank && !answer && <TimerBar clock={clock} />}
       {/* Answered: the verdict takes the place of the buttons, then the next hand, then the numbers. */}
-      {answer ? (
-        <div className={`dr-feedback dr-g-${answer.score.grade}`}>
-          <LazySlot fallback={<p className="dr-verdict muted small">Đang tải phần giải thích…</p>}><Verdict p={p} a={answer} /></LazySlot>
+      <div className="ov-do" ref={doRef}>
+        {/* Always mounted, so a screen reader reads the verdict when it comes in. */}
+        <div aria-live="polite">{answer && <LazySlot fallback={<p className="dr-verdict muted small">Đang tải phần giải thích…</p>}><Verdict p={p} a={answer} /></LazySlot>}</div>
+        {answer ? (
           <div className="row dr-next"><button className="primary" ref={nextRef} onClick={next}>Tiếp <span className="kbd">(Space)</span></button></div>
+        ) : <>
+          <div className="row dr-actions">
+            {(over ? ['fold', 'play', 'over'] as const : ['fold', 'play'] as const).map((x) => {
+              const [name, key] = ACTION_LABEL[x === 'play' ? word : x];
+              const label = x === 'fold' && sb ? 'Không shove' : x === 'play' && word === 'call' ? `Call ${fmtBb(price.toCall)}bb${price.toCall >= eff - 0.01 && stacks[node.hero] <= stacks[node.opener] ? ' (all-in)' : ''}` : x === 'over' ? `${name} ${fmtBb(stacks[node.hero])}bb` : name;
+              return <button key={x} onClick={() => act(x)} className={x === 'fold' ? 'dr-act-fold' : 'dr-play'}>{label} <span className="kbd">({key})</span></button>;
+            })}
+          </div>
+          {note && <p className="muted small dr-note">{note}</p>}
+        </>}
+      </div>
+      {answer && (
+        <div className="dr-feedback">
           {custom && isDegenerate(r) && (
             <p className="small">Ở tình huống này solver {r.freq[0] > 0.5 ? word : 'fold'} mọi bài: lời giải không phụ thuộc bài của bạn.</p>
           )}
           <LazySlot><Feedback p={p} a={answer} /></LazySlot>
-        </div>
-      ) : (
-        <div className="row dr-actions">
-          {(over ? ['fold', 'play', 'over'] as const : ['fold', 'play'] as const).map((x) => {
-            const [name, key] = ACTION_LABEL[x === 'play' ? word : x];
-            const label = x === 'fold' && sb ? 'Không shove' : x === 'over' ? `${name} ${fmtBb(stacks[node.hero])}bb` : name;
-            return <button key={x} onClick={() => act(x)} className={x === 'fold' ? 'dr-act-fold' : 'dr-play'}>{label} <span className="kbd">({key})</span></button>;
-          })}
+          {note && <p className="muted small dr-note">{note}</p>}
         </div>
       )}
-      {note && <p className="muted small dr-note">{note}</p>}
     </div>
   );
 });
