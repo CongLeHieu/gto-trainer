@@ -34,7 +34,7 @@ export function PlayMini({ uid = '' }: { uid?: string }) {
   return (
     <div className="two-col drill">
       <div className="panel">
-        <h2>Giải tay đôi với bot</h2>
+        <h2 className={state ? 'sr-only' : undefined}>Giải tay đôi với bot</h2>
         {!state ? <Setup /> : (
           <>
             {!state.done && <Header s={state} h={over || !hand ? null : hand} />}

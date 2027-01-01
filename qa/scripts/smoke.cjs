@@ -378,10 +378,10 @@ async function openSetup(page) {
     await page.getByLabel('Bạn ngồi').selectOption('bb');
     await page.getByRole('button', { name: 'Chia bài' }).click();
     await page.locator('.pb-do .pfd-act').first().waitFor({ timeout: 60000 });
-    rec('bot: a hand is dealt, the bot has opened and its cards are hidden', (await page.locator('.pb-back').count()) === 2 && /Bot (Raise|All-in)/.test(await page.locator('.pb-log').textContent()));
+    rec('bot: a hand is dealt, the bot has opened and its cards are hidden', (await page.locator('.pb-table .ov-cards').count()) === 1 && /Bot (Raise|All-in)/.test(await page.locator('.pb-log').textContent()));
     await page.keyboard.press('f');
     await page.locator('.pb-outcome').waitFor({ timeout: 5000 });
-    rec('bot: a fold ends the hand; bot cards, review and totals are shown', (await page.locator('.pb-back').count()) === 0 && (await page.locator('.pb-step').count()) === 2
+    rec('bot: a fold ends the hand; bot cards, review and totals are shown', (await page.locator('.pb-table .ov-cards').count()) === 0 && (await page.locator('.pb-table .ov-shown').count()) === 1 && (await page.locator('.pb-step').count()) === 2
       && /1 ván/.test(await page.locator('.drill').textContent()), await page.locator('.pb-outcome').textContent());
     // the unnamed opponent (T-11c): one hand, a guess, the answer
     await page.locator('.pb-setup summary').click();
@@ -439,7 +439,7 @@ async function openSetup(page) {
     await page.waitForFunction(() => /bounty/.test(document.querySelector('.drill .dr-seat')?.textContent ?? ''), null, { timeout: 90000 });
     const stacks = await page.locator('.drill .dr-seat > span:first-of-type').allTextContents();
     await page.locator('.pfd-act:enabled').first().click();
-    rec('uneven drill: every seat has its own stack and bounty, the answer is graded', new Set(stacks).size > 2 && (await page.locator('.dr-feedback .dr-grade').count()) === 1, stacks.join(' '));
+    rec('uneven drill: every seat has its own stack and bounty, the answer is graded', new Set(stacks).size > 2 && (await page.locator('.dr-verdict .dr-grade').count()) === 1, stacks.join(' '));
     await openSetup(page);
     await page.getByRole('button', { name: 'Thoát bài' }).click();
   }

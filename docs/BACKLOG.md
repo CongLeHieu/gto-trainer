@@ -237,6 +237,7 @@ _Earlier "Next" specs (DRILL-2, DRILL-1, FIX-3, FIX-2, FIX-1, "Bàn của tôi",
 | B-138 | Equal stacks that bust in the same hand at the hero's table get two places; at a real table they share place and prize (`bustPlaces`; other tables already do) | bug | realism-12 R-5 | 2 | 1 |
 | B-134 | Flats of an open with short blinds behind are too wide: SB 32 % against 20 % published without bounties, 43 % against 26 % in a PKO (18-53bb table of docs/PREFLOP.md §12); over short blinds the BTN and the SB shove too much (SB 19bb into 12bb: 92 % against 61 %); the BB behind an early open and call folds about 65 % at 20 and 40bb (`qa/scripts/bb-after-call.mts`), which looks too tight at 5 to 1. Likely the value of pots of three (`THREE_WAY_SHARE`) and of the SB out of position; a new value needs a new grid and new flops | feature | B-129 | 3 | 5 |
 | B-140 | Push/fold drill: a player behind who is already all-in on his blind (0.8bb BB) cannot fold, but the note says the solution lets everybody behind fold. Do not deal the spot, or say so and do not grade it | bug | RD-2 R-5 | 2 |
+| B-141 | Oval table at 150 % text or more: seats, chips and pot overlap, ranks leave the small cards. Size the text inside the plate by its width with a ceiling, as `HandGrid` does; check with real browser zoom | a11y | RD-5 D-7 | 2 | 2 |
 
 ### Deferred from the P3-1a QA round (fixer, 2026-12-04; reports in qa/reports/P3-1a/)
 - **B-43 (1b grid):**

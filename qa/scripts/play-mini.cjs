@@ -33,7 +33,7 @@ const KEY = 'gto.miniTourney';
         await option.nth(calls >= 0 && (asked % 4 || name === 'phone') ? calls : labels.length - (/^All-in/.test(labels[labels.length - 1]) && labels.length > 2 ? 2 : 1)).click();
       }
       hand++;
-      deepest = Math.max(deepest, 5 - (await page.locator('.pb-slot').count()));
+      deepest = Math.max(deepest, await page.locator('.ov-board .card:not(.ov-slot)').count());
     };
     if (name === 'desktop') {
       for (let h = 0; h < HANDS && !(await end.count()); h++) {

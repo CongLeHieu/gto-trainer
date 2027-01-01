@@ -59,13 +59,18 @@ digits, + and − on one width and comes first in the font stack. Brand name: Ph
 - **Radius:** `--r-cell` 3, `--r-control` 8, `--r-panel` 12, `--r-pill`.
 - **Touch:** `--tap` 40px for every control under `(pointer: coarse)`, except links inside text, term buttons and grid cells.
 - **Drill settings on a phone:** wrapped in `Setup` (`Setup.tsx`): one line while a hand is shown, open when something in there needs the player.
-- **Oval table** (`SeatOval.tsx`, `oval.ts`, `seatOval.css`; push/fold drill now, the other tables in step 5): the player sits at the
+- **Oval table** (`SeatOval.tsx`, `oval.ts`, `seatOval.css`; every screen where hands are dealt): the player sits at the
   bottom with the cards on the rim, the others follow clockwise. Each seat: position, dealer button, two card backs while it still holds
-  cards (none = folded), stack; the chips in front are the blinds and bets (a player who is all-in
-  shows "all-in" instead of a stack), the middle shows every chip on the table. Layout by container width, not
-  by screen. Seats keep the action order in the DOM; "fold" and "chờ" are read out only. `KO` = bounty at a seat.
+  cards (none = folded), the chips left BEHIND; the chips in front are the blinds and bets and are not counted twice. A player who is all-in
+  shows "All-in" instead of a stack. The middle shows every chip on the table; once the hand is over it says "Pot đã chia" and the
+  seats show the stacks after it. With a board on the table a bet is written at the seat, no chips are drawn. Cards turned up by a player who
+  folded are dimmed and marked ("mở bài để học"). Layout by container width, not
+  by screen; two or three seats use a flatter plate (`ov-few`). Seats keep the action order in the DOM. `KO` = bounty at a seat.
+- **Order around a table:** plate, prompt, buttons, log. Nothing sticks over the plate; on a phone the table scrolls to the top on
+  the player's turn (`useTableInSight`).
 - **Verdict:** after an answer the grade in large type and one line take the place of the buttons, then "Tiếp", then the numbers.
-  `.ov-do` keeps the same room for both, so the page does not move between hands.
+  `.ov-do` keeps the same room for both, so the page does not move between hands. Hands of several decisions (bot, run with streets) grade
+  in the review after the hand instead.
 - **Start page of a new visitor** (`Welcome.tsx`, hands in `lib/welcome.ts`): five chosen push/fold hands, no settings, no sign-in; then the drill,
   the bot or "Hôm nay". Shown until played or skipped (`gto.welcome`), never to a browser that has a history or to a signed-in player.
 - **Petal bar** (`PetalBar.tsx`): progress of a short set. Blue = right, brown with a crack = wrong, outline = to come.

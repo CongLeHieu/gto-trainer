@@ -46,6 +46,8 @@ export function Welcome() {
   const h = WELCOME_HANDS[next], labels = positionLabels(h.stacks.length), { node, stacks } = h;
   const hero = labels[node.hero], call = node.action === 'call';
   const price = pushFoldPrice({ stacks, ante: WELCOME_ANTE }, node), note = welcomeNote(h);
+  const posted = stacks[node.hero] - price.behind[node.hero];
+  const stackText = <>{posted > 0.01 ? 'stack' : 'còn'} <b>{fmtBb(stacks[node.hero])}bb</b>{posted > 0.01 && ` (đã đặt ${fmtBb(posted)}bb)`}</>;
   const act = (a: DrillAction) => {
     welcomeStore.set({ answers: [...answers, a] });
     requestAnimationFrame(() => { nextRef.current?.focus({ preventScroll: true }); nextRef.current?.scrollIntoView({ block: 'nearest' }); });
@@ -68,15 +70,15 @@ export function Welcome() {
           hero={node.hero} pot={price.total} antes={price.antes}
           seats={labels.map((label, p) => {
             const shover = call && p === node.opener, out = p < node.hero && !shover;
-            return { label, stack: stacks[p], act: p === node.hero ? 'bạn' : shover ? 'shove' : out ? 'fold' : 'chờ', inHand: !out, allIn: shover, bet: price.bets[p] };
+            return { label, stack: price.behind[p], act: p === node.hero ? 'bạn' : shover ? 'shove' : out ? 'fold' : 'chờ', inHand: !out, allIn: shover, bet: price.bets[p] };
           })}
         ><Card c={h.cards[0]} /><Card c={h.cards[1]} /></SeatOval>
       </div>
       <div className="wl-play">
         {/* Answered: the table says it all, and the verdict fits in its place without a scroll. */}
         <p className={last ? 'sr-only' : 'wl-prompt'} ref={promptRef} tabIndex={-1}>
-          {call ? <><b>{labels[node.opener]}</b> all-in {fmtBb(stacks[node.opener])}bb, mọi người fold tới bạn ở <b>{hero}</b>, còn <b>{fmtBb(stacks[node.hero])}bb</b>.{node.hero < labels.length - 1 && ` Sau bạn còn ${labels.slice(node.hero + 1).join(', ')}.`}</>
-            : <>Bạn ở <b>{hero}</b>, còn <b>{fmtBb(stacks[node.hero])}bb</b>. {node.hero ? `${node.hero > 1 ? node.hero + ' người' : 'Người'} trước đã fold.` : 'Bạn đi đầu tiên.'}</>}
+          {call ? <><b>{labels[node.opener]}</b> all-in {fmtBb(stacks[node.opener])}bb, mọi người fold tới bạn ở <b>{hero}</b>, {stackText}.{node.hero < labels.length - 1 && ` Sau bạn còn ${labels.slice(node.hero + 1).join(', ')}.`}</>
+            : <>Bạn ở <b>{hero}</b>, {stackText}. {node.hero ? `${node.hero > 1 ? node.hero + ' người' : 'Người'} trước đã fold.` : 'Bạn đi đầu tiên.'}</>}
         </p>
         <div className="ov-do">
           <div aria-live="polite">{last && (

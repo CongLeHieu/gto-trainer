@@ -64,7 +64,7 @@ export function PlayBot({ uid = '' }: { uid?: string }) {
   return (
     <div className="two-col drill">
       <div className="panel">
-        <h2>Đấu bot</h2>
+        <h2 className={view ? 'sr-only' : undefined}>Đấu bot</h2>
         {view ? (
           <details className="pb-setup" key={`setup ${view.seed} ${st.repeat}`}>
             <summary className="small">{playing ? <>{st.unnamed ? 'Đối thủ ẩn danh' : view.opponent.name} · {view.spot.label} · bạn ngồi {positionLabels(9)[view.hero.seat]}</> : <>{botName} · {spot.label} · {seatLabel(seat)}</>} (đổi)</summary>

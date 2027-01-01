@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GradeBadge } from './GradeBadge';
 import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
+import { SeatOval } from './SeatOval';
 import { TimerBar } from './decisionClock';
 import { dateText } from './display';
 import { LevelPicker, LevelProgress } from './DrillLevelUi';
@@ -131,7 +132,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
     </TabIntro>
     <div className="two-col drill">
       <div className="panel">
-        <h2>Drill preflop 15–60bb — mọi tình huống</h2>
+        <h2 className={st.active ? 'sr-only' : undefined}>Drill preflop 15–60bb, mọi tình huống</h2>
         <Setup running={!!st.active} line={focus ? focus.name : lv.level ? levelLabel(lv.level) : 'Tự chọn'} attention={changed || errors.length > 0} run={runs}>
         {!st.active && (
           <p className="muted small">
@@ -378,16 +379,14 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
     if (!el || handled.has(s)) return; // once per hand: not again when the view mounts with the same hand (tab switch)
     handled.add(s);
     if (mayTakeFocus(document.activeElement)) el.focus({ preventScroll: true });
-    const { top, bottom } = el.getBoundingClientRect();
-    if (top < 0 || (bottom > visibleBottom() && (s.modes.timebank || window.matchMedia('(max-width: 860px)').matches))) el.scrollIntoView({ block: 'nearest' });
+    if ((el.querySelector('.ov') ?? el).getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'nearest' });
     // A table taller than the screen: the buttons matter more than its first line.
     const low = (el.querySelector('.dr-actions')?.getBoundingClientRect().bottom ?? 0) - visibleBottom();
-    if (low > 0 && window.matchMedia('(max-width: 860px)').matches) window.scrollBy({ top: low + 8 });
+    if (low > 0) window.scrollBy({ top: low + 8 });
   }, [s]);
   useEffect(() => { if (ans && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [ans]);
   // The verdict on screen (QA B-45b D-2): on a phone it starts below the fold.
-  const verdict = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { if (ans) verdict.current?.scrollIntoView({ block: 'nearest' }); }, [ans]);
+  useEffect(() => { if (ans) nextRef.current?.scrollIntoView({ block: 'nearest' }); }, [ans]);
   const hand = HAND_CLASSES[deal.cls].label;
   const villain = r.node.kind === 'rfi' ? null : s.labels[villainOf(r.node)];
   const model = s.model === 'ICM' ? 'icm' : 'chipEV';
@@ -401,50 +400,50 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
     });
   };
   const own = s.uneven, bounties = own?.bounties, turned = !!own && !!ans && bountyTurned(r, own.call, deal.cls);
-  const anted = own ? s.live.some((x, p) => x !== own.stacks[p]) : s.live.some((x) => x !== s.stackBb);
   return (
-    <div className={`dr-spot${busy ? ' pfd-busy' : ''}`} ref={ref} tabIndex={-1} role="group" aria-label="Tình huống" aria-busy={busy}>
+    <div className={`dr-spot ov-spot${busy ? ' pfd-busy' : ''}`} ref={ref} tabIndex={-1} role="group" aria-label="Tình huống" aria-busy={busy}>
       {s.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {s.pos[0]}/{s.pos[1]}</b></p>}
       {s.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, giai đoạn hoặc số người) — EV ICM có thể khác.</p>}
       <p className="small muted dr-summary">
         {nodeTitle(r, preflopModelName({ icm: s.model === 'ICM', bounty: !!bounties }))} · {own && n !== s.settings.tableSize ? `${n} người` : tableLabel(n)}{s.situation ? ` · ${s.situation}` : ''}{s.source === 'solve' && s.model === 'chipEV' && !own ? ' · giải trực tiếp' : ''}{own?.bountyBb ? ` · bounty 1× ≈ ${fmtBounty(own.bountyBb)}bb` : ''}
       </p>
       {s.icmOff && <p className="muted small">{s.icmOff} Tay này chấm theo chipEV.</p>}
-      <div className="dr-table" role="group" aria-label="Bàn">
-        {s.labels.map((l, p) => (
-          <div key={l} className={`dr-seat dr-${s.seats[p].cls}`}>
-            <b>{l}</b><span>{fmtBb(s.live[p])}bb</span>{bounties && <span className="dr-bounty">bounty {fmtBounty(own!.bountyBb! * bounties[p])}bb</span>}<span className="dr-act">{s.seats[p].text}</span>
-          </div>
-        ))}
-      </div>
-      {anted && !own && <p className="muted small">Số ở mỗi ghế: stack còn lại sau ante (đầu ván {fmtBb(s.stackBb)}bb) — đúng bằng mức all-in.</p>}
+      <SeatOval
+        hero={r.node.hero} pot={Math.round(10 * s.chips.table) / 10} antes={s.chips.antes}
+        seats={s.labels.map((label, p) => {
+          const { cls, text } = s.seats[p];
+          return {
+            label, stack: Math.round(10 * (s.live[p] - s.chips.bets[p])) / 10, act: text, say: cls === 'raise', inHand: cls !== 'fold' && cls !== 'out', allIn: cls === 'shove', bet: Math.round(10 * s.chips.bets[p]) / 10,
+            bounty: bounties && `${fmtBounty(own!.bountyBb! * bounties[p])}bb`,
+          };
+        })}
+      ><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></SeatOval>
       <p className="dr-prompt">{s.prompt}</p>
       <p className="small dr-price">{s.price}{own?.need ? ` Tính cả bounty của ${villain}: cần ${pct(own.need, 0)}.` : own?.call ? ` Chưa kể bounty của ${villain} (khoảng ${fmtBounty(own.call)}bb nếu thắng): tính vào thì cần ít hơn.` : ''}</p>
-      <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
       {s.roll !== undefined && <p className="dr-rng">RNG: <b>{s.roll}</b> <span className="muted small">({PFD_RNG_RULE})</span></p>}
       {s.modes.timebank && !ans && <TimerBar clock={clock} />}
-      <div className="row dr-actions">
-        {r.actions.map((a, i) => (
-          <button
-            key={a} disabled={!!ans || busy} onClick={() => answer(i)} aria-pressed={ans ? i === ans.chosen : undefined}
-            className={'pfd-act' + (ans && i === ans.chosen ? ` dr-chosen dr-g-${ans.grade}` : '')}
-          >
-            {labels[i]} <span className="kbd">({ACTION_KEYS[a]})</span>
-            {marked(i) && <span className="dr-best"> ✓ tốt nhất</span>}
-          </button>
-        ))}
-        {ans && <button className="primary" ref={nextRef} disabled={busy} onClick={showNext}>Tiếp <span className="kbd">(Space)</span></button>}
-      </div>
-      {ans && (
-        <div className={`dr-feedback dr-g-${ans.grade}`}>
-          <p role="status" ref={verdict}>
+      <div className="ov-do">
+        {/* Always mounted, so a screen reader reads the verdict when it comes in. */}
+        <div aria-live="polite">{ans && (
+          <div className="dr-verdict">
             <GradeBadge grade={ans.grade} />
-            {answered!.timeout ? (isBest ? <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}. {labels[ans.chosen]} đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
+            <p className="dr-grade-line">
+              {answered!.timeout ? (isBest ? <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}. {labels[ans.chosen]} đúng là tốt nhất với {hand}, nhưng hết giờ thì chấm ít nhất {GRADE_LABELS.inaccuracy}.</>
               : <>Hết giờ, tự {labels[ans.chosen].toLowerCase()}; tốt nhất là <b>{labels[ans.best]}</b> — {lossTail}.</>)
               : isBest ? <>{labels[ans.chosen]} là lựa chọn tốt nhất với {hand}{note}.</>
               : ans.blur ? <>{labels[ans.chosen]} và {labels[ans.best]} đều ổn với {hand}.</>
               : <>Bạn chọn {labels[ans.chosen]}; tốt nhất là <b>{labels[ans.best]}</b> — {lossTail}.</>}
-          </p>
+            </p>
+          </div>
+        )}</div>
+        {ans ? <div className="row dr-next"><button className="primary" ref={nextRef} disabled={busy} onClick={showNext}>Tiếp <span className="kbd">(Space)</span></button></div> : (
+          <div className="row dr-actions">
+            {r.actions.map((a, i) => <button key={a} className="pfd-act" disabled={busy} onClick={() => answer(i)}>{labels[i]} <span className="kbd">({ACTION_KEYS[a]})</span></button>)}
+          </div>
+        )}
+      </div>
+      {ans && (
+        <div className="dr-feedback">
           {answered!.rng && (
             <p className="small">
               {pfdRngLine(r, deal.cls, answered!.rng, labels, answered!.timeout, ans.chosen)}
@@ -458,7 +457,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
             <thead><tr><th>Hành động</th><th className="numc">Solver chơi {hand}</th><th className="numc">EV so với {r.base}</th>{answered!.rng?.mixed && <th className="numc">RNG</th>}</tr></thead>
             <tbody>
               {pctRow(ans.freq).map((f, i) => (
-                <tr key={labels[i]} className={marked(i) ? 'dr-best' : undefined}><td>{labels[i]}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td>{answered!.rng?.mixed && <td className="numc">{bandText(bands.find((b) => b.action === i))}</td>}</tr>
+                <tr key={labels[i]} className={marked(i) ? 'dr-best' : undefined}><td>{labels[i]}{i === ans.chosen && <span className="muted"> (bạn)</span>}</td><td className="numc">{f}%</td><td className="numc">{fmtEvBb(ans.ev[i])}</td>{answered!.rng?.mixed && <td className="numc">{bandText(bands.find((b) => b.action === i))}</td>}</tr>
               ))}
             </tbody>
           </table>
@@ -471,8 +470,9 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
           {!own && sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem lời giải</button></p>}
         </div>
       )}
+      {!own && <p className="muted small">Ai cũng có {fmtBb(s.stackBb)}bb đầu ván. Số ở ghế là chip còn lại sau ante và chip đã đặt.</p>}
       {s.notes.map((x) => <p key={x} className="muted small">{x}</p>)}
-      {anted && own && <p className="muted small">Số ở mỗi ghế là stack còn lại sau ante, đúng bằng mức all-in.{bounties ? ' Bounty đã quy ra bb: phần tiền nhận ngay khi loại người đó.' : ''}</p>}
+      {own && <p className="muted small">Số ở ghế là chip còn lại sau ante và chip đã đặt.{bounties ? ' Bounty đã quy ra bb: phần tiền nhận ngay khi loại người đó.' : ''}</p>}
     </div>
   );
 }

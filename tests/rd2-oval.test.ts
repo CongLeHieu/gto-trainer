@@ -1,4 +1,5 @@
 // The oval table of the practice screens (RD-2): seats, rim and the chips in front of every seat.
+import { contested } from '../src/lib/play/tableHand';
 import { describe, expect, it } from 'vitest';
 import { ovalPetals, seatAngle } from '../src/components/oval';
 import { pushFoldPrice } from '../src/lib/drill';
@@ -48,5 +49,14 @@ describe('chips on the table (pushFoldPrice)', () => {
     expect(p.pot).toBeLessThan(p.total);
     expect(priceText(p)).toMatch(/^Pot 21\.5bb \(bạn thắng được tối đa [\d.]+bb\), call thêm/);
     expect(priceText({ pot: 7.5, toCall: 4 })).toMatch(/^Pot 7\.5bb, call thêm 4bb/);
+  });
+  it('a seat shows the chips behind: stack less ante less the chips in front (QA RD-5 R-1)', () => {
+    const p = pushFoldPrice({ stacks: [10, 15, 20, 30], ante: { type: 'bb', amount: 1 } }, { action: 'call', hero: 3, opener: 0 });
+    expect(p.behind).toEqual([0, 15, 19.5, 28]);
+    expect(p.total + p.behind.reduce((a, x) => a + x, 0)).toBeCloseTo(75);
+  });
+  it('a shove nobody calls is not in the pot (QA RD-5 R-8)', () => {
+    expect(contested([10, 0, 0.5, 1])).toBeCloseTo(2.5);
+    expect(contested([10, 0, 0.5, 10])).toBeCloseTo(20.5);
   });
 });

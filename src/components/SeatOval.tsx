@@ -3,24 +3,33 @@
 // dealer button and the chips in front of each seat are drawn. Seats stay in action order in the DOM.
 import type { CSSProperties, ReactNode } from 'react';
 import { buttonPos } from '../lib/chips';
+import { cardToString } from '../lib/cards';
+import { Card } from './Card';
 import { fmtBb } from './display';
 import { ovalPetals, seatAngle } from './oval';
 import './seatOval.css';
 
 export interface OvalSeat {
   label: string;
-  /** Before blinds and antes, as the prompt says it. */
+  /** Chips left behind, the ones in front of the seat (`bet`) not among them; once the hand is over, with what it won. */
   stack: number;
-  /** What the seat did, in words; shown at the player's own seat, read out at the others (card backs and chips show it). */
+  /** What the seat did, in words; shown at the player's own seat, read out at the others unless `say` (card backs and chips show it). */
   act: string;
+  /** Show `act` at the seat: a played hand, where the chips alone do not tell a raise from a call. */
+  say?: boolean;
+  /** Cards turned up. */
+  cards?: readonly number[] | null;
   /** Still holds cards / has every chip in front of it. */
   inHand: boolean;
   allIn?: boolean;
   /** Chips in front of the seat (blind or bet), bb. */
   bet: number;
-  /** Next to the label of the player's own seat (seat number). */
+  /** Who sits there, before the position. */
+  name?: string;
+  /** Next to the label of the seat (seat number). */
   note?: ReactNode;
-  bounty?: number | null;
+  /** Worth of the bounty, as text ("1.5×"). */
+  bounty?: string | null;
 }
 
 /** Plates of the two layouts (viewBox px): about square on a phone, wide from 480px of room on (seatOval.css). */
@@ -40,34 +49,47 @@ function Plate({ name, w, h, rail, line, fill }: (typeof ART)[number]) {
   );
 }
 
-export function SeatOval({ seats, hero, pot, antes, children }: { seats: OvalSeat[]; hero: number; /** Every chip on the table, antes included. */ pot: number; antes: number; children: ReactNode }) {
+/** Slots for the cards to come, when a street is played. */
+const SLOTS = [0, 1, 2, 3, 4];
+
+/** `board`: the hand is played past the flop (empty: no flop yet); the chips of a street then stand at the seats, where the board leaves room. */
+export function SeatOval({ seats, hero, pot, antes = 0, potLabel = antes > 0 ? 'Pot, có ante' : 'Pot', board, button = buttonPos(seats.length), label = 'Bàn', children }: {
+  seats: OvalSeat[]; hero: number; /** Every chip on the table, antes included. */ pot: number; antes?: number; potLabel?: string; board?: readonly number[]; /** Index of the seat with the dealer button; −1: nobody shown here. */ button?: number; label?: string; children: ReactNode;
+}) {
   const n = seats.length;
-  const button = buttonPos(n);
   const at = (pos: number) => {
     const a = seatAngle((pos - hero + n) % n, n);
     return { '--x': (-Math.sin(a)).toFixed(3), '--y': Math.cos(a).toFixed(3) } as CSSProperties;
   };
   return (
-    <div className="ov-box"><div className="ov" role="group" aria-label="Bàn">
+    <div className="ov-box"><div className={`ov${n <= 3 ? ' ov-few' : ''}${board?.length ? ' ov-street' : ''}`} role="group" aria-label={label}>
       {ART.map((p) => <Plate key={p.name} {...p} />)}
       <div role="list">
       {seats.map((s, pos) => (
-        <div key={s.label} role="listitem" className={`dr-seat${pos === hero ? ' dr-hero' : !s.inHand ? ' dr-fold' : s.allIn ? ' dr-shove' : ''}`} style={at(pos)}>
-          <b>{s.label}{s.inHand && pos !== hero && <i className="ov-cards" aria-hidden="true" />}{pos === button && <i className="ov-button" role="img" aria-label="giữ button">D</i>}</b>
-          {pos === hero && s.note}
+        <div key={s.label} role="listitem" className={`dr-seat${pos === hero ? ' dr-hero' : !s.inHand ? ' dr-fold' : s.allIn ? ' dr-shove' : ''}${s.cards && pos !== hero ? ' ov-open' : ''}`} style={at(pos)}>
+          <b>{s.name && `${s.name} · `}{s.label}{s.inHand && pos !== hero && !s.cards && <i className="ov-cards" aria-hidden="true" />}{pos === button && <i className="ov-button" role="img" aria-label="giữ button">D</i>}</b>
+          {s.note}
+          {s.cards && pos !== hero && <span className="ov-shown" role="img" aria-label={s.cards.map(cardToString).join(' ')}>{s.cards.map((c) => <Card key={c} c={c} />)}</span>}
           {/* All-in: the chips are in front of the seat, not behind it. */}
-          {s.allIn ? <span className="ov-stack dr-act">all-in</span> : <span className="ov-stack">{fmtBb(s.stack)}bb</span>}
-          {s.bounty != null && <span className="dr-bounty"><span className="sr-only">bounty</span><span aria-hidden="true">KO</span> {fmtBb(s.bounty)}×</span>}
-          <span className={pos === hero ? 'dr-act' : 'dr-act sr-only'}>{s.act}</span>
+          {s.allIn ? !s.say && <span className="ov-stack dr-act">all-in</span> : <span className="ov-stack">{fmtBb(s.stack)}bb</span>}
+          {s.bounty != null && <span className="dr-bounty"><span className="sr-only">bounty</span><span aria-hidden="true">KO</span> {s.bounty}</span>}
+          {s.act && <span className={pos === hero || (s.say && !(s.cards && s.inHand)) ? 'dr-act' : 'dr-act sr-only'}>{s.act}</span>}
           {s.bet > 0 && <span className="sr-only">đã đặt {fmtBb(s.bet)}bb</span>}
         </div>
       ))}
       </div>
-      <span className="ov-pot"><span>{antes > 0 ? 'Pot, có ante' : 'Pot'}</span> {fmtBb(pot)}bb</span>
-      <div aria-hidden="true">
-        {seats.map((s, pos) => s.bet > 0 && <span key={s.label} className="ov-bet" style={at(pos)}>{fmtBb(s.bet)}</span>)}
+      <div className="ov-mid">
+        {!!board?.length && (
+          <div className="ov-board" role="img" aria-label={`Board ${board.map(cardToString).join(' ')}`}>
+            {SLOTS.map((i) => (board[i] === undefined ? <span key={i} className="card ov-slot" /> : <Card key={i} c={board[i]} />))}
+          </div>
+        )}
+        <span className="ov-pot"><span>{potLabel}</span> {fmtBb(Math.round(10 * pot) / 10)}bb</span>
       </div>
-      <div className="hand">{children}</div>
+      <div aria-hidden="true">
+        {seats.map((s, pos) => s.bet > 0 && !s.cards && <span key={s.label} className="ov-bet" style={at(pos)}>{fmtBb(s.bet)}</span>)}
+      </div>
+      <div className="hand" role="group" aria-label="Bài của bạn">{children}</div>
     </div></div>
   );
 }
