@@ -4,7 +4,7 @@ import {
   gameFromSettings, MultiGame, multiGameErrors, payoffs, positionLabels, posts, seatOrder, showdownStacks,
   solveMultiPushFold, stealStacks,
 } from '../src/lib/pushfoldMulti';
-import { realisticField } from '../src/lib/icm';
+import { paidOut, realisticField } from '../src/lib/icm';
 import { sitePreset, withEventType, withStage, withTableSize } from '../src/lib/tournament';
 import { rng } from '../src/lib/cards';
 import { BB_ANTE, chip, idx, pct, shippedMatrix, sum } from './helpers';
@@ -153,8 +153,9 @@ describe('multiway push/fold: settings', () => {
     expect(sg.seats).toEqual([5, 6, 1, 2, 3, 4]); // UTG = seat 5, SB = seat 3, BB = seat 4
     expect(sg.game.stacks).toEqual([9, 10, 5, 6, 7, 8]);
     expect(sg.game.bounty!.units).toEqual([1, 3, 1, 2, 1, 1]);
-    // chipEV: one buy-in = chips in play / prize pool (bb).
-    expect(sg.game.bounty!.buyIn).toBeCloseTo((100 * s.avgStackBb) / (s.fieldSize * 0.5), 9);
+    // chipEV: one buy-in = chips in play / (prizes + bounties left) (bb), less the share of two stacks in what is left.
+    const heads = 0.5 * Math.sqrt(s.fieldSize * 100), prizes = s.fieldSize * 0.5 * (1 - paidOut(s.payouts, 100, s.fieldSize).share);
+    expect(sg.game.bounty!.buyIn).toBeCloseTo(((100 * s.avgStackBb) / (prizes + heads)) * 0.98, 9);
     const uni = gameFromSettings(s, { mode: 'chipEV', stackSource: 'uniform', uniformBb: 12, pko: false });
     expect(uni.game.stacks).toEqual(Array(8).fill(12));
     expect(uni.game.bounty).toBeUndefined();

@@ -15,7 +15,7 @@ import { debouncedStore } from '../lib/debouncedStore';
 import { isGood, mergeHistoryRows, withoutDecision } from '../lib/drill';
 import { adaptStep, defaultLevelState, DrillLevel, DrillModes, LevelChange, levelModes, LevelState, parseLevelState } from '../lib/drillLevel';
 import {
-  actionLabels, defaultPfdConfig, drawUnit, parsePfdConfig, PfdConfig, PfdConfigError, pfdIcmOffText, PfdModel, pfdNotes, pfdPrice, PFD_NO_SPOT, pfdPrompt, PfdScore,
+  actionLabels, dealClass, hardClassesPf, defaultPfdConfig, drawUnit, parsePfdConfig, PfdConfig, PfdConfigError, pfdIcmOffText, PfdModel, pfdNotes, pfdPrice, PFD_NO_SPOT, pfdPrompt, PfdScore, type PfdUnit,
   pfdSizes, pfdUnits, SeatState, seatStates, spotName, subgameCandidates, usableReport,
 } from '../lib/drillPreflop';
 import { joinPfdHistory, parsePfdHistory, pfdDecision, PfdDecision, PfdReplay, PFD_HISTORY_MAX, pfdLevelKey, PFD_LOCAL_KEY, readPfdDecision } from '../lib/drillPreflopHistory';
@@ -24,9 +24,11 @@ import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
 import { priceText } from '../lib/pots';
 import { drawResteal, restealClasses, restealConfig, restealSide } from '../lib/resteal';
-import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport } from '../lib/preflopStudy';
+import { bountyOpen, type BountyDoubt, drawUneven, heroHunted, nearestStack, oneAnswer, PER_TABLE, pickUneven, softBounty, TABLES, unevenClasses, unevenConfig, unevenSide, unevenUnits, withBounty } from '../lib/unevenStacks';
+import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport, villainOf, besideText, icmOffText, isCallVsJam, shovesForShort, SHOVES_FOR_SHORT_TEXT } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
-import type { TournamentSettings } from '../lib/tournament';
+import { bountyPayoff } from '../lib/pushfoldMulti';
+import { hasBounty, type TournamentSettings } from '../lib/tournament';
 import { Dealt, dealWeighted } from '../lib/trainer';
 import { newId } from '../lib/uuid';
 import type { PreflopSolution } from '../lib/worker';
@@ -36,6 +38,10 @@ import { workerErrorMessage } from '../lib/workerError';
 export interface Solved {
   r: PreflopReport;
   hard: readonly number[];
+  /** Exercise "Stack lệch": the hands dealt at the node, the table (action order), and the node without the bounty of an all-in he can call. */
+  uneven?: { deal: readonly number[]; stacks: readonly number[]; bounties: readonly number[] | null; /** A 1× bounty, bb. */ bountyBb: number | null; /** The price of the call with the bounty in the pot, 0..1. */ need: number | null } & BountyDoubt;
+  /** The settings the run was on when it was prepared (`settings`: what it was solved for). */
+  base: TournamentSettings;
   settings: TournamentSettings;
   labels: string[];
   stackBb: number;
@@ -260,24 +266,48 @@ function request(t: number, msg: ComputeRequest): Promise<PreflopSolution> {
   return run;
 }
 
-/** The opener's sub-game at a stack, chipEV or ICM (`icmOff`: why ICM is off). */
-async function subgame(t: number, settings: TournamentSettings, stackBb: number, opener: number, model: PfdModel) {
-  const game = preflopGameFromSettings(settings, stackBb);
+/** The opener's sub-game at a stack, chipEV or ICM (`icmOff`: why ICM is off). `uneven`: at the settings' own stacks, and whether the bounties count. */
+async function subgame(t: number, settings: TournamentSettings, stackBb: number, opener: number, model: PfdModel, uneven?: { bounty: boolean }) {
+  const game = preflopGameFromSettings(settings, stackBb, !!uneven);
   let icmOff: string | null = null;
   let icm = null;
   if (model === 'icm') {
-    const ig = preflopIcmGame(settings, stackBb);
-    icmOff = pfdIcmOffText('reason' in ig ? ig.reason : null, game);
+    const ig = preflopIcmGame(settings, stackBb, !!uneven);
+    icmOff = uneven ? ('reason' in ig ? icmOffText(ig.reason, true) : null) : pfdIcmOffText('reason' in ig ? ig.reason : null, game);
     if (!icmOff && 'game' in ig) icm = ig.game;
   }
-  const res = await request(t, { kind: 'preflop', game, opener, ...(icm ? { icm } : {}) });
+  const withIcm = !!icm, res = await request(t, { kind: 'preflop', game, opener, ...(icm ? { icm, lean: true } : {}) });
+  /** What each seat's bounty is worth to the player who takes it, in the unit of the EVs (unevenStacks.ts withBounty). */
+  let paid: number[] | null = null, units: readonly number[] | null = null, bountyBb: number | null = null;
+  if (uneven?.bounty) {
+    const ig = preflopIcmGame(settings, stackBb, true, { icm: withIcm, bounty: true });
+    if ('reason' in ig) throw new PfdConfigError(ig.reason);
+    units = ig.game.bounty!.units;
+    bountyBb = bountyPayoff(ig.game, 1) / (res.icm?.chipValue ?? 1);
+    paid = units.map((u) => u * bountyBb!);
+  }
   /** The hand's story at `node` of this sub-game. */
-  const at = (node: PreflopNode, r: PreflopReport, hard: readonly number[], level: DrillLevel | null): Solved => {
-    const z = pfdSizes(res, node), n = settings.tableSize;
+  const at = (node: PreflopNode, chips: PreflopReport, closeHands: readonly number[], level: DrillLevel | null, base: TournamentSettings): Solved => {
+    const z = pfdSizes(res, node), { n } = game, covers = (p: number) => game.stacks![node.hero] >= game.stacks![p];
+    const r = paid ? withBounty(chips, covers, paid[villainOf(node)]) : chips, hard = r === chips ? closeHands : hardClassesPf(r), open = !!paid && bountyOpen(r, covers);
+    const hunted = !!paid && heroHunted(r, (p) => game.stacks![p] >= game.stacks![node.hero]), pr = pfdPrice(game, node, z);
+    const notes = pfdNotes(n, node, r.actions, r.stackBb, game.sbLimp);
+    if (r.beside !== undefined) notes.push(besideText(r, r.beside));
+    if (open) notes.push(`Bạn có thể ăn bounty của người ít chip hơn, nhưng khi pot còn đánh tiếp thì bài này mới tính chip, chưa cộng bounty. Ngoài đời bạn chơi rộng hơn một chút${withIcm ? '' : ': chơi mạnh hơn lời giải ở tay sát nút chỉ bị tính tối đa mức Hơi lệch'}.`);
+    const facing = isCallVsJam(node.kind), capped = withIcm ? '.' : `: ${facing ? 'call hơi rộng hơn lời giải' : 'bỏ qua một all-in mỏng'} chỉ bị tính tối đa mức Hơi lệch.`;
+    if (hunted) notes.push(facing ? `Người shove đủ chip để loại bạn nên có thể shove rộng hơn vì muốn lấy bounty của bạn. Lời giải chưa tính điều đó${capped}`
+      : `Có người đủ chip để loại bạn, họ sẽ call all-in của bạn rộng hơn vì muốn lấy bounty. Lời giải chưa tính điều đó${capped}`);
+    if (r !== chips && node.kind === 'vsJam' && node.hero < n - 1) notes.push('Bounty ở đây tính như chỉ có bạn call. Người sau vẫn có thể vào theo, nên fold một tay chỉ call được nhờ bounty bị tính tối đa mức Hơi lệch.');
+    if (shovesForShort(r)) notes.push(SHOVES_FOR_SHORT_TEXT);
     return {
-      r, hard, settings, labels: res.labels, stackBb, live: preflopSizes(game, 0).allIn, prompt: pfdPrompt(n, node, z, stackBb),
-      seats: seatStates(n, node, z), notes: pfdNotes(n, node, r.actions, r.stackBb, game.sbLimp), price: priceText(pfdPrice(game, node, z), !!icm, r.actions.includes('call')), model: icm ? 'ICM' : 'chipEV',
-      situation: icm ? icmSituationText(settings, stackBb) : null, icmOff, source: res.source, level,
+      r, hard, base, settings, labels: res.labels, stackBb: uneven ? nearestStack(r.stackBb) : stackBb, live: preflopSizes(game, 0).allIn,
+      prompt: pfdPrompt(n, node, z, game.stacks?.[node.hero] ?? stackBb, node.kind === 'vsJam' && r.actions.includes('allin')),
+      seats: seatStates(n, node, z), notes, price: priceText(pr, withIcm, r.actions.includes('call')), model: withIcm ? 'ICM' : 'chipEV',
+      situation: withIcm ? icmSituationText(settings, stackBb, !!uneven) : null, icmOff, source: res.source, level,
+      ...(uneven ? { uneven: {
+        deal: unevenClasses(r, open, withIcm), stacks: game.stacks!, open, hunted, icm: withIcm, chip: r === chips ? null : chips,
+        need: r === chips || withIcm ? null : pr.toCall / (pr.pot + pr.toCall + paid![villainOf(node)]), bounties: units, bountyBb,
+      } } : {}),
     };
   };
   return { res, at };
@@ -287,14 +317,14 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
 async function prepareReplay(run: ReplayRun, t: number): Promise<Solved | null> {
   while (rp === run && run.queue.length) {
     const it = run.queue[0]; // taken off once its sub-game is there, so a failed request is retried
-    const ok = !preflopGameErrors(preflopGameFromSettings(it.settings, it.stackBb)).length;
-    const sub = ok ? await subgame(t, it.settings, it.stackBb, it.node.opener, it.model) : null;
+    const ok = !preflopGameErrors(preflopGameFromSettings(it.settings, it.stackBb, !!it.uneven)).length && !(it.uneven?.bounty && !hasBounty(it.settings.eventType));
+    const sub = ok ? await subgame(t, it.settings, it.stackBb, it.node.opener, it.model, it.uneven) : null;
     if (t !== turn) throw new Error('stale');
     run.queue.shift();
     const sol = sub && nodeSolution(sub.res, it.node);
     if (sub && sol && sol.actions.length > 1) {
       const r = preflopReport(sub.res, it.node, sub.res.equities);
-      if (r.evVsFold.every((e) => Number.isFinite(e[it.cls]))) return { ...sub.at(it.node, r, [], null), replay: it };
+      if (r.evVsFold.every((e) => Number.isFinite(e[it.cls]))) return { ...sub.at(it.node, r, [], null, it.settings), replay: it };
     }
     settle(run);
     logSkipped(it.card);
@@ -312,6 +342,7 @@ async function prepare(a: Active, t: number, rand: () => number = Math.random): 
   const { config: base, settings } = a;
   const replayed = rp && await prepareReplay(rp, t);
   if (replayed) return replayed;
+  if (base.uneven) return prepareUneven(a, t, rand);
   const level = runLevel(a);
   const config = pfdLevelConfig(base, level);
   const n = settings.tableSize;
@@ -332,14 +363,43 @@ async function prepare(a: Active, t: number, rand: () => number = Math.random): 
       const jams = x && config.resteal ? restealClasses(x.r) : null;
       if (!x) all.add(c.key);
       else if (config.resteal) {
-        if (jams) return at(c.node, x.r, restealSide(jams, rand), level);
+        if (jams) return at(c.node, x.r, restealSide(jams, rand), level, settings);
         resteal.add(c.key);
       }
       else if (level === 1 && !clearDealable(x.r)) clear.add(c.key);
-      else return at(c.node, x.r, x.hard, level);
+      else return at(c.node, x.r, x.hard, level, settings);
     }
   }
 }
+
+/** The table the exercise "Stack lệch" is asking about: PER_TABLE questions from one solve. */
+let table: { settings: TournamentSettings; model: PfdModel; sub: Awaited<ReturnType<typeof subgame>>; units: PfdUnit[]; left: number } | null = null;
+
+/** A question at the table in use, else at a new one (stacks and bounties drawn, one opener's sub-game solved). */
+async function prepareUneven({ config, settings }: Active, t: number, rand: () => number): Promise<Solved> {
+  const { model, kinds } = config, bounty = hasBounty(settings.eventType);
+  for (let i = 0; i < TABLES;) {
+    if (!table || table.settings !== settings || table.model !== model || !table.left || !table.units.length) {
+      i++;
+      const own = drawUneven(settings, rand);
+      // With few players left all but one can be under the solver's 10bb: another table, the settings are fine.
+      if (preflopGameErrors(preflopGameFromSettings(own, 0, true)).length) continue;
+      const all = unevenUnits(own, kinds, model === 'icm'), first = pickUneven(all, rand);
+      if (!first) continue;
+      const sub = await subgame(t, own, first.stackBb, first.node.opener, model, { bounty });
+      table = { settings, model, sub, units: all.filter((u) => u.node.opener === first.node.opener), left: PER_TABLE };
+    }
+    const { sub, units } = table, u = pickUneven(units, rand)!;
+    units.splice(units.indexOf(u), 1);
+    const x = usableReport(sub.res, u.node, sub.res.equities), s = x && sub.at(u.node, x.r, x.hard, null, settings);
+    if (!s || s.uneven!.deal.length < MIN_DEAL || oneAnswer(s.r)) continue;
+    table.left--;
+    return s;
+  }
+  throw new PfdConfigError('Ở thiết lập giải này gần như bàn nào cũng chỉ có một đáp án (thường là fold), nên bài này không đủ câu để hỏi. Đổi giai đoạn hoặc loại giải trong Thiết lập giải, hoặc chọn chipEV.');
+}
+/** Fewer hands than this to deal at a node: the answer would be known before the cards. */
+const MIN_DEAL = 20;
 
 /** Deals a prepared node at its level and the current modes (a replay: its class, RNG as it was played, no timebank). */
 function deal(s: Solved): Shown {
@@ -349,6 +409,10 @@ function deal(s: Solved): Shown {
   }
   const modes = s.level === null ? levelModes(null, modeStore.get()) : PFD_LEVELS[s.level].modes;
   const share = pfdLevelConfig(store.get().active!.config, s.level).hardShare;
+  if (s.uneven) {
+    const side = unevenSide(s.r, s.uneven.deal, s.uneven.open, Math.random), hard = s.hard.filter((h) => side.includes(h)), close = hard.length > 0 && Math.random() < share;
+    return { ...s, modes, deal: dealClass(s.r, close ? hard : side, close), ...(modes.rng ? { roll: drawRoll() } : {}) };
+  }
   return { ...s, modes, deal: dealPfd(s.r, s.level, share, modes.rng, s.hard), ...(modes.rng ? { roll: drawRoll() } : {}) };
 }
 
@@ -368,10 +432,11 @@ export function showNext() {
   pending!.then((s) => {
     if (g !== gen) return;
     waiting = -1;
-    // Prepared for another level (changed meanwhile): prepared again.
-    if (!s.replay && s.level !== runLevel(a)) { pending = null; showNext(); return; }
+    // Prepared for another level or other settings (changed meanwhile): prepared again.
+    const now = store.get().active!;
+    if (!s.replay && (s.level !== runLevel(now) || s.base !== now.settings)) { pending = null; showNext(); return; }
     store.set({ cur: deal(s), answer: null, loading: false });
-    queue(a); // the next hand, while this one is answered
+    queue(now); // the next hand, while this one is answered
   }, (e: Error) => {
     if (g !== gen) return;
     waiting = -1;
@@ -410,6 +475,25 @@ export function start(config: PfdConfig, settings: TournamentSettings, focus?: A
 export const RESTEAL = { id: 'resteal', name: 'Resteal 15–25bb' };
 export const startResteal = (settings: TournamentSettings) => start(restealConfig(store.get().draft.model), settings, RESTEAL);
 
+/** The exercise "Stack lệch" (lib/unevenStacks.ts). */
+export const UNEVEN = { id: 'uneven', name: 'Stack lệch' };
+export const startUneven = (settings: TournamentSettings) => start(unevenConfig(store.get().draft.model), settings, UNEVEN);
+
+/** The run keeps the settings it started on: a step of the daily plan. */
+const fixedRun = (a: Active) => !!a.focus && a.focus.id !== RESTEAL.id && a.focus.id !== UNEVEN.id;
+
+/**
+ * The tournament settings changed while a drill runs (B-93): the hand on screen stays, the next one is dealt on the new ones and the session
+ * goes on. A step of the daily plan keeps its own.
+ */
+export function applySettings(settings: TournamentSettings) {
+  const a = store.get().active;
+  if (!a || a.settings === settings || fixedRun(a)) return;
+  const next = { ...a, settings };
+  store.set({ active: next });
+  if (pending && waiting !== gen && !rp) queue(next);
+}
+
 /** "Drill lại": these mistakes first, then the running drill goes on (none running: the draft config). */
 export function startReplay(items: PfdReplay[], settings: TournamentSettings) {
   endReplay();
@@ -438,11 +522,11 @@ export function answer(i: number | 'timeout') {
   // A click that lands after the time is up, before the tick that fires the timeout, is a timeout too (QA T-B T-2).
   const timed = clock.stop(cur);
   const timeout = i === 'timeout' || !!timed?.expired;
-  const { score, rng } = scorePfd(cur.r, cur.deal.cls, timeout ? 'timeout' : i as number, cur.roll);
+  const { score: graded, rng } = scorePfd(cur.r, cur.deal.cls, timeout ? 'timeout' : i as number, cur.roll), score = cur.uneven ? softBounty(graded, cur.r, cur.deal.cls, cur.uneven) : graded;
   const record = pfdDecision({
     sessionId: st.sessionId, node: cur.r.node, stackBb: cur.stackBb, model: cur.model === 'ICM' ? 'icm' : 'chipEV', settings: cur.settings, cls: cur.deal.cls,
     hard: cur.deal.hard, actions: cur.r.actions, labels: actionLabels(cur.r), title: spotName(cur.r), score, level: cur.level, replay: !!cur.replay, rng, timeout,
-    tb: cur.modes.timebank, ms: timed?.ms, drill: st.active?.focus?.id,
+    ...(cur.uneven ? { table: cur.uneven } : {}), tb: cur.modes.timebank, ms: timed?.ms, drill: st.active?.focus?.id,
   });
   logDecision({ src: 'preflop', uid: levelUser ?? '', rec: record });
   store.set({ answer: { score, rng, timeout }, session: [...st.session, record] });

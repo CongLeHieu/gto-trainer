@@ -2,10 +2,10 @@
 // of those spots. Lazy chunk, loaded when a report is opened.
 import { useEffect, useMemo, useRef } from 'react';
 import { GradeBadge } from './GradeBadge';
-import { dateText, fmtBb } from './display';
+import { dateText } from './display';
 import { GroupTable, StatsLine } from './DrillStatsLine';
 import { GOOD_LABEL } from '../lib/drill';
-import { PfdDecision, pfdReplay, PfdReplay, pfdReport, PFD_HISTORY_MAX } from '../lib/drillPreflopHistory';
+import { PfdDecision, pfdReplay, PfdReplay, pfdReport, pfdTail, PFD_HISTORY_MAX } from '../lib/drillPreflopHistory';
 import { EV_TIE_BB } from '../lib/study';
 import type { TournamentSettings } from '../lib/tournament';
 
@@ -47,7 +47,7 @@ export default function PreflopReport({ records, partial, settings, onReplay, on
                 {rep.worst.map((r, i) => (
                   <tr key={`${r.created_at}-${i}`}>
                     <td>{i + 1}</td><td><b>{r.hand}</b></td>
-                    <td>{r.spot.title}<span className="muted"> · {fmtBb(r.stack_bb)}bb · {r.model === 'icm' ? 'ICM' : 'chipEV'}</span></td>
+                    <td>{r.spot.title}<span className="muted"> · {pfdTail(r)}</span></td>
                     <td>{r.spot.timeout ? 'hết giờ: ' : ''}{r.spot.act} → {r.spot.bestAct}</td>
                     <td><GradeBadge grade={r.grade} /></td>
                     <td className="numc">{r.ev_loss_bb.toFixed(2)}bb</td>

@@ -11,10 +11,12 @@ import { PFD_KINDS, PFD_STACKS, PfdModel, PfdScore } from './drillPreflop';
 import type { PfdRng } from './drillPreflopLevel';
 import { POSITION_ORDER, positionLabels } from './chips';
 import { HAND_BY_LABEL, HAND_CLASSES } from './hands';
+import { fmtBb } from './format';
 import { isInt, isNum, isObject } from './num';
-import type { PfAction } from './preflop';
-import { callNode, isCallKind, isLimpKind, isOpenerHero, PreflopNode, PreflopNodeKind, responderOf } from './preflopStudy';
-import { Ante, ANTE_MAX, AnteType, TABLE_SIZES, TableSize, TournamentSettings, withTableSize } from './tournament';
+import { unevenSeats, unevenSettings } from './unevenStacks';
+import { SEAT_MIN_STACK, type PfAction } from './preflop';
+import { callNode, isCallKind, isCallVsJam, isLimpKind, isOpenerHero, PreflopNode, PreflopNodeKind, responderOf } from './preflopStudy';
+import { Ante, ANTE_MAX, AnteType, hasBounty, TABLE_SIZES, TableSize, TournamentSettings, withTableSize } from './tournament';
 
 /** Compact spot stored with a decision (jsonb). Seats in action order. */
 export interface PfdSpotSummary {
@@ -27,6 +29,9 @@ export interface PfdSpotSummary {
   caller?: number;
   ante: Ante;
   openBb: number;
+  /** Exercise "Stack lệch": every seat's stack and, when they counted, bounty (action order); `stack_bb` is then the nearest grid stack. */
+  stacks?: number[];
+  bounties?: number[];
   /** The SB could limp (settings `open.sb`); absent: raise or fold. */
   sbLimp?: true;
   /** "BB vs UTG 4-bet 17.5bb", and the labels of the chosen and of the best action ("3-bet 6bb"). */
@@ -42,7 +47,7 @@ export interface PfdSpotSummary {
   /** Timebank (s) and decision time (ms). */
   tb?: number;
   ms?: number;
-  /** ICM only: fingerprint of the tournament situation it was graded in (icmPrint). */
+  /** ICM and bounties: fingerprint of the tournament situation it was graded in (icmPrint). */
   icm?: string;
   /** The daily plan's drill it was played in (lib/dailyPlan.ts planTag). */
   drill?: string;
@@ -91,6 +96,8 @@ export interface PfdRecordInput {
   /** The buttons' labels, by action. */
   labels: readonly string[];
   title: string;
+  /** Exercise "Stack lệch": the table (action order). */
+  table?: { stacks: readonly number[]; bounties: readonly number[] | null };
   score: PfdScore;
   level: DrillLevel | null;
   replay?: boolean;
@@ -102,16 +109,16 @@ export interface PfdRecordInput {
 }
 
 export function pfdDecision(x: PfdRecordInput, at = new Date()): PfdDecision {
-  const { node, settings: s, score } = x;
+  const { node, settings: s, score, table } = x;
   return {
     session_id: x.sessionId, node: node.kind, stack_bb: x.stackBb, model: x.model, hand: HAND_CLASSES[x.cls].label,
     action: x.actions[score.chosen], best: x.actions[score.best], grade: score.grade, ev_loss_bb: round6(score.lossBb), stake_bb: round6(score.stakeBb),
     spot: {
-      n: s.tableSize, hero: node.hero, opener: node.opener, ...(node.responder === undefined ? {} : { responder: node.responder }), ...(node.caller === undefined ? {} : { caller: node.caller }),
-      ante: { ...s.ante }, openBb: s.open.openBb, ...(s.open.sb === 'limpRaise' ? { sbLimp: true as const } : {}), title: x.title, act: x.labels[score.chosen], bestAct: x.labels[score.best], hard: x.hard,
+      n: table?.stacks.length ?? s.tableSize, hero: node.hero, opener: node.opener, ...(node.responder === undefined ? {} : { responder: node.responder }), ...(node.caller === undefined ? {} : { caller: node.caller }),
+      ante: { ...s.ante }, openBb: s.open.openBb, ...(table ? { stacks: table.stacks.slice(), ...(table.bounties ? { bounties: table.bounties.slice() } : {}) } : {}), ...(s.open.sb === 'limpRaise' ? { sbLimp: true as const } : {}), title: x.title, act: x.labels[score.chosen], bestAct: x.labels[score.best], hard: x.hard,
       ...(x.replay ? { replay: true as const } : { level: x.level }),
       ...(x.rng ? { rng: x.rng } : {}), ...(x.timeout ? { timeout: true as const } : {}), ...(x.tb ? { tb: x.tb } : {}), ...(x.ms === undefined ? {} : { ms: x.ms }),
-      ...(x.model === 'icm' ? { icm: icmPrint(s) } : {}), ...(x.drill ? { drill: x.drill } : {}),
+      ...(x.model === 'icm' || table?.bounties ? { icm: icmPrint(s) } : {}), ...(x.drill ? { drill: x.drill } : {}),
     },
     created_at: at.toISOString(),
   };
@@ -120,7 +127,7 @@ export function pfdDecision(x: PfdRecordInput, at = new Date()): PfdDecision {
 /** The recorded node when its seats fit the kind and the table, else null. */
 function nodeOf(kind: PreflopNodeKind, s: Record<string, unknown>): PreflopNode | null {
   const { n, hero, opener, responder, caller } = s;
-  if (!TABLE_SIZES.includes(n as TableSize) || !isInt(hero) || !isInt(opener) || (responder !== undefined && !isInt(responder))) return null;
+  if (!(TABLE_SIZES.includes(n as TableSize) || (s.stacks !== undefined && isInt(n) && n >= 3 && n <= 9)) || !isInt(hero) || !isInt(opener) || (responder !== undefined && !isInt(responder))) return null;
   const node: PreflopNode = { kind, hero, opener, ...(responder === undefined ? {} : { responder }) };
   if (isCallKind(kind)) {
     if (!isInt(caller) || !isInt(responder) || !(opener >= 0 && opener < caller && caller < responder && responder < (n as number))) return null;
@@ -137,6 +144,7 @@ function nodeOf(kind: PreflopNodeKind, s: Record<string, unknown>): PreflopNode 
 const okText = (x: unknown): x is string => typeof x === 'string' && x.length <= 80;
 const okAnte = (a: unknown): a is Ante => isObject(a) && ANTE_TYPES.includes(a.type as AnteType) && isNum(a.amount) && a.amount >= 0
   && a.amount <= ANTE_MAX[a.type as AnteType];
+const okSeats = (x: unknown, n: unknown, lo: number): boolean => x === undefined || (Array.isArray(x) && x.length === n && x.every((v) => isNum(v) && v >= lo && v <= RECORD_MAX_BB));
 const okBb = (x: unknown): boolean => isNum(x) && x >= 0 && x <= RECORD_MAX_BB;
 
 /** A stored decision (untrusted) or null when malformed or out of range. */
@@ -148,7 +156,7 @@ export function readPfdDecision(x: unknown): PfdDecision | null {
     && ACTIONS.includes(x.action as PfAction) && ACTIONS.includes(x.best as PfAction) && GRADES.includes(x.grade as DrillGrade)
     && okBb(x.ev_loss_bb) && okBb(x.stake_bb)
     && nodeOf(x.node as PreflopNodeKind, s) !== null && okAnte(s.ante) && isNum(s.openBb) && s.openBb >= 2 && s.openBb <= 5
-    && okText(s.title) && okText(s.act) && okText(s.bestAct);
+    && okSeats(s.stacks, s.n, SEAT_MIN_STACK) && okSeats(s.bounties, s.n, 0) && okText(s.title) && okText(s.act) && okText(s.bestAct);
   return ok ? (x as unknown as PfdDecision) : null;
 }
 
@@ -190,6 +198,10 @@ const POSITION_GROUPS = POSITION_ORDER.map((key) => ({ key, label: key }));
 const LEVEL_GROUPS = [...LEVELS.map((l) => ({ key: String(l), label: `Cấp ${l}` })), { key: 'custom', label: 'Tự chọn' }];
 
 const isReplay = (r: PfdDecision) => r.spot.replay === true;
+const covers = ({ stacks, hero, opener, responder }: PfdSpotSummary): boolean => !!stacks && stacks[hero] >= stacks[hero === opener ? responder ?? hero : opener];
+/** "23bb, stack lệch" or "25bb", and the model: the tail of a decision in the tables. */
+export const pfdTail = ({ node, stack_bb, spot, model }: PfdDecision): string =>
+  `${spot.stacks ? `${fmtBb(spot.stacks[spot.hero])}bb, stack lệch` : `${fmtBb(stack_bb)}bb`} · ${model === 'icm' ? 'ICM' : 'chipEV'}${spot.bounties && isCallVsJam(node) && covers(spot) ? ' + bounty' : ''}`;
 export const heroLabel = (r: PfdDecision): string => positionLabels(r.spot.n)[r.spot.hero];
 
 /** The last `max` sessions (newest first) and the accuracy by node kind over all of `rows` (any order). */
@@ -212,7 +224,7 @@ export interface PfdReport {
 }
 
 export const pfdSpotKey = (r: PfdDecision): string => [r.node, r.stack_bb, r.model, r.hand, r.spot.n, r.spot.hero, r.spot.opener, r.spot.responder ?? '', ...(r.spot.caller === undefined ? [] : [r.spot.caller]),
-  ...(r.spot.sbLimp && (r.model === 'icm' || r.spot.opener === r.spot.n - 2) ? ['limp'] : [])].join('|'); // the SB's own sub-game depends on his limp
+  ...(r.spot.sbLimp && (r.model === 'icm' || r.spot.opener === r.spot.n - 2) ? ['limp'] : []), ...(r.spot.stacks ? [r.spot.stacks.join(','), r.spot.bounties?.join(',') ?? ''] : [])].join('|'); // the SB's own sub-game depends on his limp
 
 /** The report of one session's decisions (any order). */
 export function pfdReport(rows: readonly PfdDecision[], worstN = 10): PfdReport {
@@ -233,16 +245,18 @@ export function pfdReport(rows: readonly PfdDecision[], worstN = 10): PfdReport 
 // ---------------------------------------------------------------------------------------------
 
 /** A mistake to drill again. `changed`: an ICM hand whose payouts / stage / field are no longer the settings'. `card`: replayed for the daily plan. */
-export interface PfdReplay { settings: TournamentSettings; node: PreflopNode; stackBb: number; model: PfdModel; cls: number; hard: boolean; rng: boolean; changed: boolean; card?: string }
+export interface PfdReplay { settings: TournamentSettings; node: PreflopNode; stackBb: number; model: PfdModel; cls: number; hard: boolean; rng: boolean; changed: boolean; card?: string; /** Stack lệch: `settings` holds the table. */ uneven?: { bounty: boolean } }
 
 /** The replay of a decision on the current settings `base` (records are validated on load: always rebuilds). */
 export function pfdReplay(base: TournamentSettings, r: PfdDecision): PfdReplay {
   const s = r.spot;
-  const t = base.tableSize === s.n ? base : withTableSize(base, s.n as TableSize);
+  const sized = (s.stacks ? unevenSeats(base) === s.n || !TABLE_SIZES.includes(s.n as TableSize) : base.tableSize === s.n) ? base : withTableSize(base, s.n as TableSize);
+  const t = s.stacks ? unevenSettings(sized, s.stacks, s.bounties) : sized, prints = r.model === 'icm' || !!s.bounties;
   return {
+    ...(s.stacks ? { uneven: { bounty: !!s.bounties } } : {}),
     settings: { ...t, ante: { ...s.ante }, open: { openBb: s.openBb, sb: s.sbLimp === true ? 'limpRaise' : 'raiseOnly' } }, node: nodeOf(r.node, s as unknown as Record<string, unknown>)!,
     stackBb: r.stack_bb, model: r.model, cls: HAND_BY_LABEL.get(r.hand)!.index, hard: s.hard === true, rng: s.rng !== undefined,
-    changed: r.model === 'icm' && s.icm !== icmPrint(t),
+    changed: prints && (s.icm !== icmPrint(t) || (!!s.bounties && !hasBounty(t.eventType))),
   };
 }
 

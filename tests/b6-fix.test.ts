@@ -9,7 +9,7 @@ import {
   heroDiffBb, heroUnit, ICM_STATIC_NOTE, mergeHistoryRows, OPEN_SHOVE_MAX_BB, openShoveOk, pickDrillNodes, readRecord, scoreDecision,
 } from '../src/lib/drill';
 import { bountyPayoff, solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { bountyValue, poolBuyIns } from '../src/lib/icm';
+import { bountyValue, paidOut, poolBuyIns } from '../src/lib/icm';
 import { evBand, formatDiff, heroChipValue, shownFreq, studyReport, STUDY_SOLVE } from '../src/lib/study';
 import { workerErrorMessage } from '../src/lib/workerError';
 import { sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
@@ -85,10 +85,10 @@ describe('P-1: ICM losses in the hero\'s own chips; same limits at every stage',
 });
 
 describe('P-2 / P-6: bounty value as the solver counts it', () => {
-  it('bountyPayoff = (cash + 50% to-head) × buyIn; drillBountyBb divides by the hero unit', () => {
+  it('bountyPayoff = the cash paid now × buyIn; drillBountyBb divides by the hero unit', () => {
     const g = { bounty: { units: [1, 1], share: 0.5, progressive: 0.5, buyIn: 0.002 } };
     const v = bountyValue(1, g.bounty);
-    expect(bountyPayoff(g, 1)).toBeCloseTo((v.cash + 0.5 * v.toHead) * 0.002, 12);
+    expect(bountyPayoff(g, 1)).toBeCloseTo(v.cash * 0.002, 12);
     expect(drillBountyBb(g, { chipValue: 0.001, heroChipValue: 0.0005, mode: 'icm' })).toBeCloseTo(bountyPayoff(g, 1) / 0.0005, 9);
     expect(drillBountyBb({}, { chipValue: 1 })).toBeNull();
   });
@@ -97,7 +97,8 @@ describe('P-2 / P-6: bounty value as the solver counts it', () => {
     const sp = generateSpot(gg, c, rng(4));
     const sum = sp.game.stacks.reduce((a, b) => a + b, 0);
     expect(sp.settings.avgStackBb * sp.settings.playersLeft).toBeCloseTo(sum, 9);
-    expect(sp.game.bounty!.buyIn).toBeCloseTo(sum / poolBuyIns(sp.settings.fieldSize, 0.5), 9);
+    const { fieldSize, playersLeft, payouts } = sp.settings, prizes = poolBuyIns(fieldSize, 0.5) * (1 - paidOut(payouts, playersLeft, fieldSize).share), heads = 0.5 * playersLeft * bountyMean(fieldSize, playersLeft, 0.5);
+    expect(sp.game.bounty!.buyIn).toBeCloseTo((sum / (prizes + heads)) * (1 - 2 / playersLeft), 9);
   });
 });
 

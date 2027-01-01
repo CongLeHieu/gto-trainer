@@ -2,11 +2,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   bountyBb, forcedCaller, gameFromSettings, gameKey, MultiGame, payoffs, showdownStacks, solveMultiPushFold,
-  stealStacks, tieStacks, TOHEAD_FACTOR,
+  stealStacks, tieStacks,
 } from '../src/lib/pushfoldMulti';
 import { bountyValue, realisticField } from '../src/lib/icm';
 import { rangePercent } from '../src/lib/hands';
-import { sitePreset, withEventType, withFieldSize, withStage, withTableSize } from '../src/lib/tournament';
+import { bountyMean, sitePreset, withEventType, withFieldSize, withStage, withTableSize } from '../src/lib/tournament';
 import { workerErrorMessage } from '../src/lib/workerError';
 import { BB_ANTE, chip, idx, shippedMatrix, shippedTieMatrix, sum } from './helpers';
 
@@ -114,23 +114,32 @@ describe('B-3 fix R-2: blinds already all-in are forced callers', () => {
 });
 
 describe('B-3 fix P-2/P-3: bounty value', () => {
-  it('a won bounty counts cash + TOHEAD_FACTOR × the to-head part', () => {
+  it('a won bounty counts the cash paid now', () => {
     const b = { units: [1, 1, 1], share: 0.5, progressive: 0.5, buyIn: 40 };
     const g: MultiGame = { ...chip([10, 10, 10]), bounty: b };
     const P = payoffs(g);
     const v = bountyValue(1, b);
     // Seat 0 busts seat 1 (equal stacks, BB ante: seat 1 is covered).
     const plain = showdownStacks(g, 0, 1, 0);
-    expect(P.kw[0][1][0] - plain[0]).toBeCloseTo((v.cash + TOHEAD_FACTOR * v.toHead) * 40, 9);
-    expect(TOHEAD_FACTOR).toBe(0.5);
+    expect(P.kw[0][1][0] - plain[0]).toBeCloseTo(v.cash * 40, 9);
   });
 
   it('bountyBb: bb value of one starting bounty for PKO settings, null for freezeout', () => {
     const s = sitePreset('gg');
     const v = bountyValue(1, s.bounty!);
-    const bbPerBuyIn = (s.playersLeft * s.avgStackBb) / (s.fieldSize * (1 - s.bounty!.share));
-    expect(bountyBb(s)).toBeCloseTo((v.cash + 0.5 * v.toHead) * bbPerBuyIn, 9);
+    const heads = s.bounty!.share * s.playersLeft * bountyMean(s.fieldSize, s.playersLeft, s.bounty!.progressive), prizes = s.fieldSize * (1 - s.bounty!.share);
+    expect(bountyBb(s)).toBeCloseTo((v.cash * s.playersLeft * s.avgStackBb * (1 - 2 / s.playersLeft)) / (prizes + heads), 9);
     expect(bountyBb(withEventType(s, 'freezeout'))).toBeNull();
+  });
+
+  it('GTO Wizard\'s example: 200 entries, 70 % left, 50bb on average: about 9.5bb for a starting bounty, not 26bb (realism-8 P-1)', () => {
+    const s = { ...withFieldSize(withEventType(sitePreset('gg'), 'pko'), 200), playersLeft: 140, avgStackBb: 50 };
+    expect(bountyBb(s)).toBeGreaterThan(9);
+    expect(bountyBb(s)).toBeLessThan(10);
+    // First hand: a quarter of a starting stack.
+    expect(bountyBb({ ...s, playersLeft: 200 })! / 50).toBeCloseTo(0.25, 2);
+    // Two left: the winner takes both heads whatever happens before, so busting him now is worth no chips more.
+    expect(bountyBb({ ...s, playersLeft: 2 })).toBe(0);
   });
 });
 

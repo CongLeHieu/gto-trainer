@@ -48,6 +48,8 @@ export interface PfdConfig {
   natural?: true;
   /** The resteal exercise (resteal.ts), never stored: only nodes where the solution re-shoves, hands from around that range. */
   resteal?: true;
+  /** The exercise "Stack lệch" (unevenStacks.ts), never stored: a table with its own stacks for every hand. */
+  uneven?: true;
 }
 
 export const defaultPfdConfig = (): PfdConfig => ({ kinds: PFD_KINDS.map(([k]) => k), stacks: PFD_STACKS.slice(), model: 'chipEV', hardShare: 0.6 });
@@ -132,7 +134,7 @@ export function nodeInTree(game: PreflopGame, node: PreflopNode, sizes = preflop
 }
 
 /** A drawable (stack, node) pair; `key` names it in the set of pairs found not worth drilling. */
-export interface PfdUnit { stackBb: number; node: PreflopNode; key: string }
+export interface PfdUnit { stackBb: number; node: PreflopNode; key: string; /** Uneven stacks: the hero's own. */ heroBb?: number }
 
 /**
  * A node a beginner can take at face value: no pot opened by the SB (limp, raise and shove are close for most of his
@@ -330,6 +332,8 @@ const FREE_CHECK_BB = 0.3;
 const CALL_OR_JAM_BB = 0.55;
 /** See the open with a short stack behind in modelDoubt. */
 const SHORT_BEHIND_BB = 0.5;
+/** See the short blinds in modelDoubt. */
+const SB_FLAT_BB = 0.25, BB_DEFEND_BB = 0.5;
 const NO_DOUBT: Doubt = { ok: [], soft: [], deal: true };
 
 /** Where the model's error is larger than the difference it would grade. */
@@ -356,6 +360,11 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
   const deep = r.stackBb >= 40, bbVsSb = kind === 'vsRaise' && n > 2 && hero === n - 1 && r.node.opener === n - 2;
   if (r.stackBb >= 25 && kind === 'vsRaise' && n > 2 && RAGS[h] && (hero !== n - 1 || bbVsSb)) return { ok: within(PFD_BLUR_BB), soft: ['fold'], deal: false };
   const ok = new Set(within(PFD_BLUR_BB)), soft: PfAction[] = [];
+  // Short blinds facing an open (GTO Wizard, QA realism-8 P-3 / P-4): the model calls too much from the SB and too little from the BB.
+  if (kind === 'vsRaise' && n > 2) {
+    if (hero === n - 2 && r.stackBb <= 25 && best === 'call' && gap('fold') < SB_FLAT_BB) ok.add('fold');
+    if (hero === n - 1 && r.stackBb <= 15 && best === 'fold' && !RAGS[h] && gap('call') < BB_DEFEND_BB) ok.add('call');
+  }
   const allow = (on: boolean, ...as: PfAction[]) => { if (on) for (const a of as) if (a !== best && r.actions!.includes(a)) ok.add(a); };
   /** The options that win more than folding (a call with AK or QQ: and do not trail far). */
   const pays = (...as: PfAction[]) => as.filter((a) => gap(a) < gap('fold') && !(a === 'call' && r.stackBb! <= 30 && label !== 'AA' && label !== 'KK' && gap(a) >= PREMIUM_FLAT_BB));
@@ -446,7 +455,7 @@ export function usableReport(res: PreflopOpenerResult, node: PreflopNode, eqs?: 
   const r = preflopReport(res, node, eqs);
   if (r.rare || r.narrow || r.reachFreq < PFD_MIN_REACH) return null;
   // The 3-bettor's range: the villain's facing a 3-bet, the hero's own facing the answer to it.
-  if (after3bet(node.kind) && (node.kind === 'vs3bet' ? r.openerFreq : r.reachFreq) < min3bet(res.stackBb)) return null;
+  if (after3bet(node.kind) && (node.kind === 'vs3bet' ? r.openerFreq : r.reachFreq) < min3bet(r.stackBb)) return null;
   if (isCallKind(node.kind) && SQUEEZED.has(node.kind) && r.openerFreq < SHORT_MIN_3BET) return null;
   const hard = hardClassesPf(r);
   return hard.length ? { r, hard } : null;
@@ -502,6 +511,8 @@ export interface PfdScore {
   callLow?: true;
   /** The grade is softened because the model's error is large here (SOFT_NOTE). */
   soft?: true;
+  /** … because a bounty is not fully counted (unevenStacks.ts softBounty). */
+  bounty?: true;
   /** The model cannot tell this action from its best one (okNote). */
   blur?: true;
   /**
@@ -527,6 +538,8 @@ export const CALL_LOW_CAP_BB = GRADE_LIMITS.inaccuracy - 0.01;
 const CALL_LOW_CAP = CALL_LOW_CAP_BB;
 export const CALL_LOW_NOTE = 'Theo mô hình thì raise hoặc all-in tốt hơn. Mô hình tính giá trị của call hơi thấp và ngoài đời call ở đây vẫn hay gặp, nên phần mất chỉ tính tối đa mức Hơi lệch: số "EV mất" ở trên là mức giới hạn, không phải chênh lệch EV của mô hình.';
 export const SOFT_NOTE = 'Mô hình chấm lựa chọn khác tốt hơn, nhưng ở loại tình huống này sai số của nó lớn, nên phần mất chỉ tính tối đa mức Hơi lệch.';
+/** The same for a bounty the solution does not fully count. */
+export const BOUNTY_SOFT_NOTE = 'Lời giải chưa tính hết phần bounty ở tình huống này, nên phần mất chỉ tính tối đa mức Hơi lệch.';
 const BLUR_NOTE = 'Ở tay này các lựa chọn gần như ngang nhau, chênh lệch nhỏ hơn sai số của mô hình, nên đều được tính là ổn.';
 const STANDARD_NOTE = 'Mô hình thấy lựa chọn khác hơn hẳn, một phần vì đối thủ trong mô hình phản ứng khác người thật. Ngoài đời đây là cách chơi chuẩn với tay này, nên vẫn được tính là ổn.';
 /** Why an action that is not the best costs nothing; `gapBb` = how far it trails in the model. */
@@ -621,7 +634,7 @@ export function pfdSizes(res: PreflopOpenerResult, node: PreflopNode): PfdSizes 
 
 /** Pot and price for the hero at the node, from the chips every seat has in front of him. `sizes`: the sub-game's sizes. */
 export function pfdPrice(game: PreflopGame, node: PreflopNode, z: PfdSizes): Price {
-  const { blind, ante, live } = posts({ stacks: new Array<number>(game.n).fill(game.stackBb), ante: game.ante });
+  const { blind, ante, live } = posts({ stacks: game.stacks?.slice() ?? new Array<number>(game.n).fill(game.stackBb), ante: game.ante });
   const bet = blind.slice(), k = node.opener, j = responderOf(node);
   const put = (opener: number, responder = bet[j]) => { bet[j] = responder; bet[k] = opener; };
   if (node.caller !== undefined) bet[node.caller] = node.kind === 'cold3bet' ? z.threeBet : node.kind === 'coldJam' ? live[node.caller] : z.open;
@@ -704,8 +717,8 @@ function seatTexts(n: number, node: PreflopNode, z: PfdSizes): string[] {
   });
 }
 
-/** The prompt: what happened so far and the question (Vietnamese; positions by label). */
-export function pfdPrompt(n: number, node: PreflopNode, z: PfdSizes, stackBb: number): string {
+/** The prompt: what happened so far and the question (Vietnamese; positions by label). `stackBb`: the hero's; `reshove`: he may also go all-in over an all-in. */
+export function pfdPrompt(n: number, node: PreflopNode, z: PfdSizes, stackBb: number, reshove = false): string {
   const L = positionLabels(n);
   const k = node.opener, j = responderOf(node);
   const before = (who: number) => (who === 0 ? '' : 'mọi người trước fold, ');
@@ -724,7 +737,7 @@ export function pfdPrompt(n: number, node: PreflopNode, z: PfdSizes, stackBb: nu
     case 'squeezeVsCallJam': return `${L[k]} open ${bb(z.open)}, ${c} call, bạn squeeze lên ${bb(z.squeeze!)} ở ${L[j]}, ${L[k]} fold, ${c} shove. Call hay fold?`;
     case 'rfi': return `${node.hero === 0 ? 'Bạn hành động đầu tiên' : 'Mọi người fold tới bạn'} ở ${L[k]} (${bb(stackBb)}). Bạn làm gì?`;
     case 'vsRaise': return `${capital(before(k))}${L[k]} open ${bb(z.open)}${between}. Bạn ở ${L[j]} (${bb(stackBb)}): bạn làm gì?`;
-    case 'vsJam': return `${capital(before(k))}${L[k]} shove ${bb(z.openerAllIn)}${between}. Bạn ở ${L[j]} (${bb(stackBb)}): call hay fold?`;
+    case 'vsJam': return `${capital(before(k))}${L[k]} shove ${bb(z.openerAllIn)}${between}. Bạn ở ${L[j]} (${bb(stackBb)}): ${reshove ? 'bạn làm gì' : 'call hay fold'}?`;
     case 'vs3bet': return `Bạn open ${bb(z.open)} ở ${L[k]}, ${L[j]} 3-bet lên ${bb(z.threeBet)}${others}. Bạn làm gì?`;
     case 'vs3betJam': return `Bạn open ${bb(z.open)} ở ${L[k]}, ${L[j]} shove ${bb(z.responderAllIn)}${others}. Call hay fold?`;
     case 'vs5bet': return `Bạn open ${bb(z.open)} ở ${L[k]}, ${L[j]} 3-bet ${bb(z.threeBet)}, bạn 4-bet ${bb(z.fourBet)}, ${L[j]} shove. Call hay fold?`;
@@ -762,6 +775,8 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
   if (node.kind === 'vsRaise' && !actions.includes('raise')) out.push('Bàn thật bạn còn 3-bet nhỏ được; ở stack này lời giải chỉ có 3-bet all-in.');
   if (node.kind === 'vsCall' && !actions.includes('raise')) out.push('Bàn thật bạn còn squeeze nhỏ được; ở stack này lời giải chỉ có squeeze all-in.');
   if ((node.kind === 'vsSqueeze' || node.kind === 'callVsSqueeze') && stackBb >= 50) out.push(SMALL_4BET_NOTE);
+  if (node.kind === 'vs3bet' && stackBb >= 40 && !actions.includes('raise')) out.push(SMALL_4BET_NOTE);
+  if (node.kind === 'vsJam' && actions.includes('allin')) out.push('Bàn thật bạn còn raise nhỏ hơn được; lời giải chỉ có call hoặc all-in.');
   if (node.kind === 'vsIso' && !actions.includes('raise')) out.push(LIMP_RAISE_NOTE);
   if (node.kind === 'rfi' && node.hero < n - 2) out.push(`Bàn thật bạn còn limp được; lời giải chỉ có ${actionWords(node.kind, actions)}.`);
   if (node.kind === 'vsRaise' && node.hero < n - 1) {

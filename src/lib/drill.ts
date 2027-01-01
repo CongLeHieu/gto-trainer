@@ -141,6 +141,19 @@ export function defaultDrillConfig(s: TournamentSettings): DrillConfig {
 export const defaultPko = (s: TournamentSettings, source: DrillConfig['source']): boolean =>
   hasBounty(s.eventType) && (source === 'table' || drillStageOf(s.stage) !== 'early');
 
+/**
+ * A running drill's config after the tournament settings went from `was` to `now` (B-93): what still had the value of the old settings
+ * (stage, table size, PKO) takes the new one, what the player set otherwise stays. The same object when nothing changes.
+ */
+export function followSettings(c: DrillConfig, was: TournamentSettings, now: TournamentSettings): DrillConfig {
+  const next: DrillConfig = {
+    ...c, stage: c.stage === drillStageOf(was.stage) ? drillStageOf(now.stage) : c.stage,
+    tableSize: c.tableSize === was.tableSize && TABLE_SIZES.includes(now.tableSize) ? now.tableSize : c.tableSize,
+    pko: hasBounty(now.eventType) && (c.pko === defaultPko(was, c.source) ? defaultPko(now, c.source) : c.pko),
+  };
+  return next.stage === c.stage && next.tableSize === c.tableSize && next.pko === c.pko ? c : next;
+}
+
 export const EARLY_PKO_NOTE = 'Đầu giải PKO: một bounty khởi điểm đáng hàng chục bb so với stack 5–15bb, nên gần như mọi tay đều shove / call — ít quyết định khó.';
 
 /**

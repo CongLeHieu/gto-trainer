@@ -120,7 +120,7 @@ export function MultiPushFold() {
               <input type="checkbox" checked={choice.pko} disabled={uniform} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}
             </label>
           )}
-          {ratio && <span className="muted small pf-bounty">{bountyRatioText(ratio, 'stack TB ở bàn')}, ≈ {fmtBb(ratio.bb / minStack)}× stack ngắn nhất ({fmtBb(minStack)}bb)</span>}
+          {ratio && <span className="muted small pf-bounty">{bountyRatioText(ratio, 'stack TB ở bàn')}{ratio.bb > 0 && <>, ≈ {fmtBb(ratio.bb / minStack)}× stack ngắn nhất ({fmtBb(minStack)}bb)</>}</span>}
           <button className="primary" disabled={busy || sg.errors.length > 0} onClick={solve}>{busy ? 'Đang giải…' : 'Giải'}</button>
           {busy && (
             <>
@@ -241,7 +241,7 @@ function Assumptions() {
         <li>Equity all-in lấy từ ma trận 169×169 tính trước (Monte Carlo), có card removal giữa người shove và người call (cả khi tính EV call lẫn EV fold); bỏ qua card removal của những người đã fold. Hoà (chia pot) là một kết quả riêng: không ai bị loại, không ai nhận bounty.</li>
         <li>SB 0.5bb, BB 1bb; ante (BB ante do BB trả, hoặc ante cổ điển mỗi người) là tiền chết trong pot. Stack khác nhau: chỉ tranh phần stack hiệu dụng, phần dư (kể cả phần blind lớn hơn stack hiệu dụng) trả lại. Người đã all-in bằng blind (hoặc blind đã đủ cho stack người shove) không có lựa chọn: bắt buộc call.</li>
         <li>chipEV: tối đa hoá số chip. ICM: <Term id="malmuth-harville">Malmuth–Harville</Term> trên stack sau ván (gồm cả người ngoài bàn theo phân bố stack “thực tế” quanh stack TB của thiết lập giải); chọn <Term id="fgs">FGS</Term> thì bàn này chơi thêm vài ván push/fold rồi mới tính ICM ({FGS_LIMITS}; blind không tăng, các bàn khác đứng yên; exploitability không gồm sai số của các ván sau). Kết quả ICM tính bằng % prize pool, exploitability quy đổi ra bb theo giá trị chip trung bình ở bàn. Bubble: ICM làm range call chặt hơn nhiều; range shove ở vị trí cuối có thể rộng hơn vì người call chặt lại.</li>
-        <li>PKO/KO: khi người thắng cover và loại người thua, cộng phần bounty nhận ngay bằng tiền + 50% phần cộng vào bounty trên đầu mình (phần này chỉ nhận về sau, khi có người loại mình hoặc mình thắng giải). Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ (ước lượng; nhập bounty từng ghế trong Thiết lập giải). Chỉ tính bounty khi có stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên bounty bị phóng đại. chipEV quy đổi 1 buy-in = tổng chip đang chơi / prize pool.</li>
+        <li>PKO/KO: khi người thắng cover và loại người thua, cộng phần bounty nhận ngay bằng tiền. Phần cộng vào bounty trên đầu mình không tính thêm: nó đã nằm trong giá trị của chip còn lại. Ghế chưa nhập bounty mang bounty trung bình của giai đoạn ≈ (số người đăng ký / số người còn lại)^phần tích luỹ (ước lượng; nhập bounty từng ghế trong Thiết lập giải). Chỉ tính bounty khi có stack từng ghế: khi mọi người cùng stack, ai cũng cover nhau nên bounty bị phóng đại. Quy đổi: 1 buy-in = tổng chip đang chơi / (prize pool chưa trả + tổng bounty còn lại), vì chip còn để ăn các bounty về sau.</li>
         <li>Giải bằng CFR+ (regret matching) theo từng vị trí mở, từ SB ngược về UTG; dừng khi exploitability dưới mục tiêu hoặc tới giới hạn vòng lặp (con số exploitability được hiển thị).</li>
       </ul>
     </details>

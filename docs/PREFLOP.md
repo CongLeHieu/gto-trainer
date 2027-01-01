@@ -1069,4 +1069,4 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
   solved again at the hand's own stacks and table size when one of them is more than 15% off, and that grade counts. An
   error only the real stacks show is not looked for (every hand would need a live solve). In bounty events a looser play than chips allow is not graded when the hero covers
   somebody; push/fold spots with a tiny stack in between are not graded (`pushFoldBlind`).
-- Left (B-48b): the drill with own stacks.
+- Drill: the exercise "Stack lệch" (TRAINER.md §6.3); it grades bounties its own way.

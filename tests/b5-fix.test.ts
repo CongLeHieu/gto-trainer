@@ -24,8 +24,8 @@ describe('B-5 fix R-1 / P-2: call nodes the equilibrium does not reach', () => {
     expect(studyReport(m, g, solve(g), { action: 'call', hero: 2, opener: 1 }).rare).toBe(false);
   });
 
-  it('poker-critic gg PKO example: the SB covers the BTN and (almost) always calls, BB vs BTN is rare', () => {
-    const s = { ...withStage(sitePreset('gg'), 'mid'), stacks: [12, 30, 8, 15, 20, 10, 25, 18], bounties: [1, 2, 1, 1.5, 1, 1, 3, 1], heroSeat: 3, buttonSeat: 1 };
+  it('poker-critic gg PKO example, with a big bounty on the BTN: the SB covers the BTN and (almost) always calls, BB vs BTN is rare', () => {
+    const s = { ...withStage(sitePreset('gg'), 'mid'), stacks: [12, 30, 8, 15, 20, 10, 25, 18], bounties: [8, 2, 1, 1.5, 1, 1, 3, 1], heroSeat: 3, buttonSeat: 1 };
     const sp = studyGames(s, choice({ stackSource: 'settings', pko: true, action: 'call', heroFromBb: 0, openerFromBb: 2 }), 'none');
     const g = sp.games[0].game;
     const res = solve(g);

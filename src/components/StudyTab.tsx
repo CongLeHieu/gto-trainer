@@ -574,7 +574,7 @@ function BountyExplain({ r, bountyBb }: { r: Report; bountyBb: number | null }) 
     <div className="st-explain">
       <h3>Ảnh hưởng của bounty</h3>
       <p className="small muted">
-        {bountyBb !== null && <>Một bounty khởi điểm ≈ <b>{fmtBb(bountyBb)}bb</b> (tiền nhận ngay + 50% phần cộng vào bounty trên đầu mình). </>}
+        {bountyBb !== null && <>Một bounty khởi điểm ≈ <b>{fmtBb(bountyBb)}bb</b> (chỉ phần tiền nhận ngay). </>}
         Bounty chỉ được nhận khi người thắng <b>cover</b> người thua (loại được họ): khi đó call / shove rộng hơn vì có thêm “tiền chết”.
         Người bị cover không nhận bounty, nhưng đối thủ call họ rộng hơn, nên họ shove chặt hơn một chút.
         {r.stacks.every((s) => s === r.stacks[0]) && ' Mọi người cùng stack: ai cũng cover nhau — hiệu ứng bounty bị phóng đại; nên nhập stack từng ghế.'}
