@@ -20,7 +20,7 @@ import { HAND_CLASSES } from './hands';
 import { isNum } from './num';
 import { ChipGame, positionLabels, posts, stealStacks, TieEquityMatrix } from './chips';
 import { Decision, type Payout, PreflopTree, TreeState } from './preflopTree';
-import { pairEquity, pairShare, pairShare3, pairTies, pairWeights, RealizationId } from './realization';
+import { pairEquity, pairShare, pairShare3, pairBust, pairTies, pairWeights, RealizationId } from './realization';
 import type { AnteType } from './tournament';
 
 export interface PreflopGame {
@@ -337,11 +337,20 @@ export const nodeKey = (key: string, j?: number, i?: number) => (j === undefined
 
 /**
  * How often the stacks go in after a called pot: surely at spr 0, 1 − spr / COMMIT_SPR while shallow, a few percent when deep. On chips measured with our
- * postflop solver (scripts/measure-bounty.ts: 9.4 % at spr 2.9, 8.5 % at 3.7, 5.6 % at 6.2), under ICM about half of that. A bounty of `prize` pots raises it
- * by about a third per pot (measured 1.14–1.25 times at half a pot, 1.3–1.5 times at 1.4 pots), far less than that much money in the pot would (B-129).
+ * postflop solver (9.4 % at spr 2.9, 8.5 % at 3.7, 5.6 % at 6.2), under ICM about half of that. Only for the spread of the results: who wins a bounty then is pairBust's.
  */
 const COMMIT_SPR = 2.5;
-const stacksIn = (spr: number, icm: boolean, prize: number) => Math.min(1, Math.max(1 - spr / COMMIT_SPR, (icm ? 0.2 : 0.4) / (1 + spr)) * (1 + prize / 3));
+const stacksIn = (spr: number, icm: boolean) => Math.max(1 - spr / COMMIT_SPR, (icm ? 0.2 : 0.4) / (1 + spr));
+
+/**
+ * Share of a bounty won after the flop (pairBust) that counts from spr 1 on; with nothing left behind it is an all-in and counts in full. Counted in full, everybody plays far too many hands (UTG+1 opens 30 % and the SB defends 77 %
+ * where GTO Wizard has 22 % and 26 %): the call values here are nearly flat around the edge of a range, and our opponents do not fight back after the
+ * flop against somebody who plays for their head. These two values bring the opens to GTO Wizard's published PKO figures (docs/PREFLOP.md §12, qa/scripts/pko-published.mts).
+ */
+const BOUNTY_COUNTS = 0.5;
+const bountyCounts = (spr: number) => Math.max(BOUNTY_COUNTS, 1 - (1 - BOUNTY_COUNTS) * spr);
+/** With a third player in the pot (set with the value above; flats with players behind stay wider than published ones in the SB). */
+const BUST_THREE = 0.2;
 
 /** Opener k's sub-game as a tree, and what is needed to read its result; without the equities (`m`) only its decisions. */
 function subgame(m: TieEquityMatrix | null, g: PreflopGame, k: number, opts: PreflopSubgameOptions = {}) {
@@ -367,7 +376,7 @@ function subgame(m: TieEquityMatrix | null, g: PreflopGame, k: number, opts: Pre
    * The chips in the middle are shown down between `ps`: `put` is what everyone put in. Each layer of the pot goes to the first
    * player of `rank` who paid it in full; what nobody else covers goes back.
    */
-  const settle = (put: readonly number[], ps: readonly number[], rank: readonly number[]) => {
+  const settle = (put: readonly number[], ps: readonly number[], rank: readonly number[], paid: (p: number) => boolean = () => true) => {
     const st = live.map((s, p) => s - put[p]), levels = [...new Set(ps.map((p) => put[p]))].sort((x, y) => x - y);
     let from = 0;
     levels.forEach((to, i) => {
@@ -376,7 +385,7 @@ function subgame(m: TieEquityMatrix | null, g: PreflopGame, k: number, opts: Pre
       from = to;
     });
     put.forEach((x, p) => { st[p] += Math.max(0, x - from); });
-    const busts = ps.filter((p) => st[p] <= 1e-9);
+    const busts = ps.filter((p) => st[p] <= 1e-9 && paid(p));
     if (!busts.length) return pay.util(st);
     // A bounty goes to the player who took the last chips of the one that is out.
     const base = busts.length > 1 ? pay.util(st) : null, by = (p: number) => rank.find((q) => put[q] >= put[p])!;
@@ -385,16 +394,16 @@ function subgame(m: TieEquityMatrix | null, g: PreflopGame, k: number, opts: Pre
     return one;
   };
   /** The all-in of `ps`, called: utilities per winner of the main pot; a side pot he is not in goes to either of the others (`side`). */
-  const allInPay = (inv: number[], ps: number[], to?: (p: number) => number) => {
+  const allInPay = (inv: number[], ps: number[], to?: (p: number) => number, paid?: (p: number) => boolean) => {
     let side: Payout['side'];
     // Equal stacks: the big blind's ante makes his 1bb shorter; that side pot is left out (as in the shipped grid).
     const E = Math.min(...ps.map((p) => live[p]));
     to ??= g.stacks ? (p) => live[p] : () => E;
     const all = invest(inv, ...ps.map((p) => [p, to!(p)] as [number, number]));
     const win = ps.map((w, short) => {
-      const rest = ps.filter((p) => p !== w), u = settle(all, ps, [w, ...rest]);
+      const rest = ps.filter((p) => p !== w), u = settle(all, ps, [w, ...rest], paid);
       if (rest.length < 2 || all[w] >= Math.min(all[rest[0]], all[rest[1]])) return u;
-      const v = settle(all, ps, [w, rest[1], rest[0]]);
+      const v = settle(all, ps, [w, rest[1], rest[0]], paid);
       if (own) side = { short, win: [u, v] };
       return u.map((x, i) => (x + v[i]) / 2);
     });
@@ -428,17 +437,21 @@ function subgame(m: TieEquityMatrix | null, g: PreflopGame, k: number, opts: Pre
     const behind = Math.min(...deep.map((p) => live[p] - inv[p])), spr = behind / pot;
     const now = beside ? allInPay(inv, ps, (p) => inv[p]) : null;
     let win = now ? now.win : ps.map((w) => pay.util(taken(inv, w))), side = now?.side;
-    // What the bounties add for whoever can win one (the average per player).
-    const prize = pay.bounty ? ps.reduce((sum, w) => sum + ps.reduce((b, l) => (l !== w && live[l] - inv[l] <= behind + 1e-9 ? b + pay.bounty!(l) : b), 0), 0) / ps.length : 0;
-    const phi = stacksIn(spr, !!pay.icm, prize / pot) / (deep.length - 1);
+    const phi = stacksIn(spr, !!pay.icm) / (deep.length - 1);
     if (!linear && phi > 0) {
-      const ai = allInPay(inv, ps, (p) => inv[p] + (deep.includes(p) ? behind : 0)), potAI = pot + deep.length * behind;
+      const ai = allInPay(inv, ps, (p) => inv[p] + (deep.includes(p) ? behind : 0), (p) => !deep.includes(p)), potAI = pot + deep.length * behind;
       const mix = (u: Float64Array, a: Float64Array, either: Float64Array[]) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * a[p] + (behind / potAI) * either.reduce((sum, v) => sum + v[p], 0)));
       const both = ai.win.filter((_, q) => deep.includes(ps[q]));
       win = win.map((u, w) => mix(u, ai.win[w], both));
       if (side && ai.side) side = { short: side.short, win: [mix(side.win[0], ai.side.win[0], ai.side.win), mix(side.win[1], ai.side.win[1], ai.side.win)] };
     }
-    tree.end(s, { win, tie: null, side }, (hero, opp) => {
+    // The bounties of this pot: who covers whom, and how often his hand takes the other's last chips.
+    const left = (p: number) => live[p] - inv[p], pair = ps.length > 2 ? BUST_THREE : 1, between = (a: number, b: number) => Math.min(left(a), left(b)) / pot;
+    const prize = pay.bounty && m ? {
+      worth: ps.map((w) => ps.map((l) => (l !== w && deep.includes(w) && deep.includes(l) && left(l) <= left(w) + 1e-9 ? pay.bounty!(l) * pair * bountyCounts(between(w, l)) : 0))),
+      tables: ps.map((w) => ps.map((l) => pairBust(m, between(w, l)))),
+    } : undefined;
+    tree.end(s, { win, tie: null, side, prize }, (hero, opp) => {
       if (beside && !(deep.includes(hero) && deep.includes(opp))) return pairEquity(m!);
       const ip = inPosition(n, opp, hero);
       // Two callers of a third player's raise: valued as if the one in position had raised.

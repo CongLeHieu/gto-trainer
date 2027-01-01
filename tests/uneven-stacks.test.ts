@@ -9,7 +9,8 @@ import { HAND_BY_LABEL, HAND_CLASSES } from '../src/lib/hands';
 import { preflopIcmGame } from '../src/lib/preflopIcm';
 import { preflopService } from '../src/lib/preflopService';
 import { sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
-import { bountyOpen, bountyTurned, drawUneven, heroHunted, oneAnswer, pickUneven, softBounty, unevenClasses, unevenConfig, unevenSettings, unevenSide, unevenUnits, withBounty } from '../src/lib/unevenStacks';
+import { bountyOpen, bountyToCall, bountyTurned, drawUneven, oneAnswer, pickUneven, softBounty, unevenClasses, unevenConfig, unevenSettings, unevenUnits } from '../src/lib/unevenStacks';
+import { bountyPayoff } from '../src/lib/pushfoldMulti';
 import { shippedTieMatrix } from './helpers';
 
 const base = withStage(withFieldSize(sitePreset('gg'), 1000), 'mid'), freeze = withEventType(base, 'freezeout'), pko = withEventType(base, 'pko');
@@ -61,42 +62,41 @@ describe('questions', () => {
     expect(r.actions).toEqual(['fold', 'call', 'allin']);
     expect(pfdPrompt(8, node, pfdSizes(res, node), 30, true)).toMatch(/bạn làm gì\?$/);
   }, 60000);
-  it('a bounty counts in the call of a shove he covers; elsewhere no hand that chips fold is dealt and a bolder answer costs little', async () => {
-    const stacks = [30, 26, 40, 22, 35, 12, 14, 30], t = unevenSettings(pko, stacks, [1, 1, 2, 1, 1, 3, 1, 1]), g = preflopGameFromSettings(t, 0, true);
-    const res = await svc.get(g, 5), at = (kind: 'rfi' | 'vsJam', hero: number) => preflopReport(res, { kind, hero, opener: 5 }, res.equities), covers = (hero: number) => (p: number) => stacks[hero] >= stacks[p];
-    const chip = at('vsJam', 7), r = withBounty(chip, covers(7), 12), A5 = HAND_BY_LABEL.get('A5o')!.index, call = r.actions.indexOf('call');
-    expect(r.evVsFold[call][A5] - chip.evVsFold[call][A5]).toBeCloseTo(12 * chip.equityVsOpener![A5], 9);
-    expect(r.summary[0].pct).toBeLessThan(chip.summary[0].pct);
-    expect(r.summary.reduce((x, y) => x + y.pct, 0)).toBeCloseTo(100, 6);
-    expect(unevenClasses(r, false).filter((h) => bountyTurned(r, chip, h)).length).toBeGreaterThan(5);
-    expect(withBounty(chip, () => false, 12)).toBe(chip); // covered by the shover: nothing to win
-    const o = at('rfi', 5), open = bountyOpen(o, covers(5));
-    expect(open).toBe(false); // 12bb covers nobody behind
+  /** The opener's sub-game on chips and with bounties, and what each seat's bounty is worth. */
+  const both = async (stacks: number[], units: number[], opener: number) => {
+    const t = unevenSettings(pko, stacks, units), g = preflopGameFromSettings(t, 0, true), pay = preflopIcmGame(t, 0, true, { icm: false, bounty: true });
+    if ('reason' in pay) throw new Error(pay.reason);
+    const chips = await svc.get(g, opener), res = await svc.getIcm(g, opener, pay.game, undefined, true);
+    const at = (x: typeof res, kind: PreflopNode['kind'], hero: number) => preflopReport(x, { kind, hero, opener }, x.equities);
+    return { chips, res, at, paid: pay.game.bounty!.units.map((u) => bountyPayoff(pay.game, u)), covers: (hero: number) => (p: number) => stacks[hero] >= stacks[p] };
+  };
+  const played = (r: PreflopReport) => 100 - r.summary[r.actions.indexOf('fold')].pct;
+  it('the bounty of a shove he covers is in the answer, and the screen can say which calls it makes', async () => {
+    const { chips, res, at, paid, covers } = await both([30, 26, 40, 22, 35, 12, 14, 30], [1, 1, 2, 1, 1, 1, 1, 1], 5), chip = at(chips, 'vsJam', 7), r = at(res, 'vsJam', 7), bb = bountyToCall(r, covers(7), paid);
+    expect(bb).toBeCloseTo(paid[5], 9);
+    expect(played(r)).toBeGreaterThan(played(chip) + 5);
+    const turned = unevenClasses(r).filter((h) => bountyTurned(r, bb, h));
+    expect(turned.length).toBeGreaterThan(5);
+    expect(turned).not.toContain(HAND_BY_LABEL.get('AA')!.index);
+    expect(bountyToCall(r, () => false, paid)).toBe(0); // covered by the shover: nothing to win
+    expect(bountyOpen(r, covers(7), paid)).toBe(0); // no pot to play on
+    expect(bountyOpen(at(res, 'rfi', 5), covers(5), paid)).toBe(0); // 12bb covers nobody behind
   }, 60000);
-  it('bounties left out of the answer cost an Inaccuracy at most, a clear fold stays a clear fold', async () => {
-    // The CO (40bb) opens; the SB has 12bb and everybody covers him.
-    const stacks = [30, 26, 40, 22, 40, 35, 12, 30], t = unevenSettings(pko, stacks), g = preflopGameFromSettings(t, 0, true);
-    const res = await svc.get(g, 4), at = (hero: number) => preflopReport(res, { kind: 'vsRaise', hero, opener: 4 }, res.equities), covered = (hero: number) => (p: number) => stacks[p] >= stacks[hero];
-    const sb = at(6), a = (r: typeof sb, x: string) => r.actions.indexOf(x as 'fold'), none = { open: false, hunted: false, icm: false, chip: null };
-    expect(heroHunted(sb, covered(6))).toBe(true);
-    const AA = HAND_BY_LABEL.get('AA')!.index, strong = scorePfd(sb, AA, a(sb, 'fold')).score;
-    expect(softBounty(strong, sb, AA, { ...none, hunted: true })).toBe(strong); // not a thin all-in
-    // Dealt: what chips play, and the folds a bounty does not change.
-    const folds = (open: boolean) => unevenClasses(sb, open).filter((h) => sb.actions[sb.best[h]] === 'fold');
-    expect(folds(true)).toContain(HAND_BY_LABEL.get('72o')!.index);
-    expect(folds(true).length).toBeLessThan(folds(false).length);
-    const trash = HAND_BY_LABEL.get('72o')!.index, wild = scorePfd(sb, trash, a(sb, 'allin')).score;
-    expect(softBounty(wild, sb, trash, { ...none, open: true })).toBe(wild);
-    const close = sb.best.findIndex((b, h) => sb.actions[b] === 'fold' && -sb.evVsFold[a(sb, 'allin')][h] > 0.35 && -sb.evVsFold[a(sb, 'allin')][h] < 0.58), s = scorePfd(sb, close, a(sb, 'allin')).score;
-    expect(softBounty(s, sb, close, none)).toBe(s);
-    expect(softBounty(s, sb, close, { ...none, open: true })).toMatchObject({ grade: 'inaccuracy', soft: true, bounty: true });
+  it('whoever covers opens and defends wider, by about as much as published PKO ranges (GTO Wizard, 75 % of the field left)', async () => {
+    // Opens of UTG+1 (25bb): 18 % without bounties, 21.8 % with; the HJ (53bb) plays 10.9 % and 19.7 % of his hands against them.
+    const { chips, res, at } = await both([18.125, 25.125, 16.125, 53.125, 20.125, 37.125, 19.125, 12.125], [1, 1, 1, 1.5, 1, 1.5, 1, 1], 1);
+    const open = [chips, res].map((x) => played(at(x, 'rfi', 1))), hj = [chips, res].map((x) => played(at(x, 'vsRaise', 3)));
+    expect(open[1]).toBeGreaterThan(open[0] + 1);
+    expect(open[1]).toBeLessThan(25);
+    expect(hj[1]).toBeGreaterThan(hj[0] + 3);
+    expect(hj[1]).toBeLessThan(25);
   }, 60000);
-  it('facing a 3-bet only the 3-bettor has a bounty to win: the seats behind have folded', async () => {
-    const stacks = [30, 30, 30, 12, 20, 15, 18, 50], t = unevenSettings(pko, stacks), g = preflopGameFromSettings(t, 0, true), covers = (p: number) => stacks[2] >= stacks[p];
-    const res = await svc.get(g, 2), at = (responder: number) => preflopReport(res, { kind: 'vs3bet', hero: 2, opener: 2, responder }, res.equities);
-    expect(bountyOpen(at(7), covers)).toBe(false); // the 50bb BB covers him
-    expect(bountyOpen(preflopReport(res, { kind: 'rfi', hero: 2, opener: 2 }, res.equities), covers)).toBe(true);
-  }, 60000);
+  it('the bounties he can win in a pot played on: everybody he covers who is in or still to act', () => {
+    const stacks = [30, 30, 30, 12, 20, 15, 18, 50], paid = [1, 2, 3, 4, 5, 6, 7, 8], labels = stacks.map(String), covers = (p: number) => stacks[2] >= stacks[p];
+    expect(bountyOpen({ node: { kind: 'vs3bet', hero: 2, opener: 2, responder: 7 }, labels }, covers, paid)).toBe(0); // the 50bb BB covers him, the others have folded
+    expect(bountyOpen({ node: { kind: 'vs3bet', hero: 2, opener: 2, responder: 5 }, labels }, covers, paid)).toBe(6);
+    expect(bountyOpen({ node: { kind: 'rfi', hero: 2, opener: 2 }, labels }, covers, paid)).toBe(7);
+  });
   it('the decision keeps the table and is drilled again at it', async () => {
     const t = unevenSettings(pko, st, [1, 1, 2, 1, 1, 3, 1, 1]), g = preflopGameFromSettings(t, 0, true), node = { kind: 'vsRaise' as const, hero: 7, opener: 5 };
     const res = await svc.get(g, 5), r = preflopReport(res, node, res.equities), cls = HAND_BY_LABEL.get('A9o')!.index;
@@ -124,26 +124,17 @@ describe('grades at the limits', () => {
     return { node, actions, stackBb, base: 'fold', labels: ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'], evVsFold: ev.map(all), best: all(top), freq: ev.map((_, i) => all(+(i === top))),
       reach: null, equityVsOpener: null, summary: actions.map((action, i) => ({ action, combos: 0, pct: i === top ? 100 : 0 })) } as unknown as PreflopReport;
   };
-  const grade = (r: PreflopReport, i: number, d: Partial<Parameters<typeof softBounty>[3]>) => softBounty(scorePfd(r, J8, i).score, r, J8, { open: false, hunted: false, icm: false, chip: null, ...d });
-  const open: PreflopNode = { kind: 'rfi', hero: 4, opener: 4 }, face: PreflopNode = { kind: 'vsRaise', hero: 5, opener: 4 }, shove: PreflopNode = { kind: 'vsJam', hero: 5, opener: 4 }, last: PreflopNode = { kind: 'vsJam', hero: 7, opener: 4 };
-  it('a far too bold answer is not excused by a bounty: AA shoved for 40bb instead of raised', () => {
-    expect(grade(flat(open, ['fold', 'raise', 'allin'], [0, 4, 2.1]), 2, { open: true })).toMatchObject({ grade: 'blunder' });
-    expect(grade(flat(face, ['fold', 'call', 'raise', 'allin'], [0, -0.1, -0.5, -3]), 3, { open: true })).toMatchObject({ grade: 'blunder' });
-    expect(grade(flat(face, ['fold', 'call', 'raise', 'allin'], [0, -0.1, -0.5, -3]), 2, { open: true })).toMatchObject({ grade: 'inaccuracy', bounty: true });
-  });
-  it('a thin all-in passed on, and a thin call of a shove, when the other player covers him', () => {
-    const jam = (ev: number) => flat(face, ['fold', 'call', 'allin'], [0, -0.5, ev], 20);
-    expect(grade(jam(0.55), 0, { hunted: true })).toMatchObject({ grade: 'inaccuracy', bounty: true });
-    expect(grade(jam(0.65), 0, { hunted: true }).bounty).toBeUndefined();
-    expect(grade(flat(last, ['fold', 'call'], [0, -0.5]), 1, { hunted: true })).toMatchObject({ grade: 'inaccuracy', bounty: true });
-    expect(grade(flat(last, ['fold', 'call'], [0, -0.7]), 1, { hunted: true }).bounty).toBeUndefined();
-    expect(heroHunted(flat(last, ['fold', 'call'], [0, 1]), (p) => p === 4)).toBe(true);
-    expect(heroHunted(flat(last, ['fold', 'call'], [0, 1]), (p) => p === 5)).toBe(false);
-  });
-  it('folding a call only the bounty makes: milder with players behind, not in the BB', () => {
-    const evs = [0, 1.5], chip = (n: PreflopNode) => flat(n, ['fold', 'call'], [0, -1]);
-    expect(grade(flat(shove, ['fold', 'call'], evs), 0, { chip: chip(shove) })).toMatchObject({ grade: 'inaccuracy', bounty: true });
-    expect(grade(flat(last, ['fold', 'call'], evs), 0, { chip: chip(last) }).bounty).toBeUndefined();
+  const grade = (r: PreflopReport, i: number, bounty: number) => softBounty(scorePfd(r, J8, i).score, r, bounty);
+  const open: PreflopNode = { kind: 'rfi', hero: 4, opener: 4 }, face: PreflopNode = { kind: 'vsRaise', hero: 5, opener: 4 }, last: PreflopNode = { kind: 'vsJam', hero: 7, opener: 4 };
+  it('a bounty to win after the flop makes a close fold or play an Inaccuracy, nothing more', () => {
+    const r = flat(face, ['fold', 'call', 'raise', 'allin'], [0, -0.4, -0.7, -3]);
+    expect(grade(r, 1, 6)).toMatchObject({ grade: 'inaccuracy', soft: true, bounty: true });
+    expect(grade(r, 1, 0).bounty).toBeUndefined();
+    expect(grade(r, 2, 6).bounty).toBeUndefined();
+    expect(grade(r, 3, 6)).toMatchObject({ grade: 'blunder' });
+    expect(grade(flat(face, ['fold', 'call', 'allin'], [0, 0.4, -1]), 0, 6)).toMatchObject({ grade: 'inaccuracy' });
+    // Both play on: the bounty is not what decides. AA shoved for 40bb instead of raised stays what it is.
+    expect(grade(flat(open, ['fold', 'raise', 'allin'], [0, 4, 3.5]), 2, 6).bounty).toBeUndefined();
   });
   it('a node with one answer is not asked', () => {
     const r = flat(last, ['fold', 'call', 'allin'], [0, 1, 0]), split = (a: number, b: number, c: number) => ({ ...r, summary: [a, b, c].map((pct, i) => ({ ...r.summary[i], pct })) });
@@ -151,12 +142,6 @@ describe('grades at the limits', () => {
     expect(oneAnswer(split(1, 52, 47))).toBe(true); // nobody folds to the shove
     expect(oneAnswer(split(10, 50, 40))).toBe(false);
     expect(oneAnswer({ ...split(1, 52, 47), node: open })).toBe(false);
-  });
-  it('the folds of an open bounty are dealt about a third of the time', () => {
-    const r = { ...flat(face, ['fold', 'call'], [0, 1]), best: HAND_CLASSES.map((_, h) => +(h !== A5)) };
-    expect(unevenSide(r, [A5, J8], true, () => 0.1)).toEqual([A5]);
-    expect(unevenSide(r, [A5, J8], true, () => 0.9)).toEqual([J8]);
-    expect(unevenSide(r, [A5, J8], false, () => 0.1)).toEqual([A5, J8]);
   });
   it('short blinds facing an open: the SB may fold a thin call, the BB may defend', () => {
     const at = (hero: number, ev: number, stackBb: number) => modelDoubt(flat({ kind: 'vsRaise', hero, opener: 4 }, ['fold', 'call', 'allin'], [0, ev, -2], stackBb), J8).ok;

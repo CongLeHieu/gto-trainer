@@ -93,3 +93,22 @@ export function shareOf(m: TieEquityMatrix, spr: number, ip: boolean, data: Real
     return v;
   };
 }
+
+/**
+ * How often h takes x's last chips in a called pot that is played on: fit · e^power with e the all-in equity of h against x; at spr 0 that is e. Measured
+ * with our postflop solver (scripts/measure-bounty.ts, B-129): weak hands that call hardly
+ * ever win a bounty, big pairs two to three times as often as the average, and what a bounty adds to a hand's EV is this share times the bounty.
+ * [spr, fit, power], linear between.
+ */
+export const BUST_KNOTS: readonly (readonly [number, number, number])[] = [[0, 1, 1], [1, 0.52, 1.55], [2, 0.38, 2.3], [4, 0.32, 3.8], [6, 0.28, 4.4]];
+export function bustFit(spr: number): { fit: number; power: number } {
+  const k = BUST_KNOTS, i = k.findIndex((x) => x[0] > spr);
+  if (i < 0) { const [s, fit, power] = k[k.length - 1]; return { fit: (fit * (1 + s)) / (1 + spr), power }; }
+  const [a, b] = [k[i - 1], k[i]], t = (spr - a[0]) / (b[0] - a[0]);
+  return { fit: a[1] + t * (b[1] - a[1]), power: a[2] + t * (b[2] - a[2]) };
+}
+/** × how often the hero takes the other's last chips with `spr` behind. */
+export function pairBust(m: TieEquityMatrix, spr: number): Float64Array {
+  const s = Math.round(Math.max(0, spr) * 1000) / 1000, { fit, power } = bustFit(s);
+  return pairTable(m, `bust|${s}`, (_h, _x, i) => fit * m.eq[i] ** power);
+}

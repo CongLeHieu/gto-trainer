@@ -513,7 +513,7 @@ export interface PfdScore {
   callLow?: true;
   /** The grade is softened because the model's error is large here (SOFT_NOTE). */
   soft?: true;
-  /** … because a bounty is not fully counted (unevenStacks.ts softBounty). */
+  /** … because what a bounty adds there is an estimate (unevenStacks.ts softBounty). */
   bounty?: true;
   /** The model cannot tell this action from its best one (okNote). */
   blur?: true;
@@ -541,7 +541,7 @@ const CALL_LOW_CAP = CALL_LOW_CAP_BB;
 export const CALL_LOW_NOTE = 'Theo mô hình thì raise hoặc all-in tốt hơn. Mô hình tính giá trị của call hơi thấp và ngoài đời call ở đây vẫn hay gặp, nên phần mất chỉ tính tối đa mức Hơi lệch: số "EV mất" ở trên là mức giới hạn, không phải chênh lệch EV của mô hình.';
 export const SOFT_NOTE = 'Mô hình chấm lựa chọn khác tốt hơn, nhưng ở loại tình huống này sai số của nó lớn, nên phần mất chỉ tính tối đa mức Hơi lệch.';
 /** The same for a bounty the solution does not fully count. */
-export const BOUNTY_SOFT_NOTE = 'Lời giải chưa tính hết phần bounty ở tình huống này, nên phần mất chỉ tính tối đa mức Hơi lệch.';
+export const BOUNTY_SOFT_NOTE = 'Phần bounty ăn được sau flop là ước tính nên khoảng cách này chưa chắc chắn: chỉ tính tối đa mức Hơi lệch.';
 const BLUR_NOTE = 'Ở tay này các lựa chọn gần như ngang nhau, chênh lệch nhỏ hơn sai số của mô hình, nên đều được tính là ổn.';
 const STANDARD_NOTE = 'Mô hình thấy lựa chọn khác hơn hẳn, một phần vì đối thủ trong mô hình phản ứng khác người thật. Ngoài đời đây là cách chơi chuẩn với tay này, nên vẫn được tính là ổn.';
 /** Why an action that is not the best costs nothing; `gapBb` = how far it trails in the model. */
