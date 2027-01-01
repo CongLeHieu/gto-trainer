@@ -4,7 +4,7 @@ Owner: product-manager (spec) and developer (implementation). Source: the ux-cri
 (`qa/reports/dogfood-2026-12-10/ux-critic.md`, D-1, D-5, D-11).
 
 Look since 2027: **"men lam Bát Tràng"**, chosen by the owner with the name **Inlay**. White porcelain ground, one cobalt
-blue, lotus petals as the only ornament (logo now, the rim of the table next). The UI is light only. It replaces the dark
+blue, lotus petals as the only ornament (logo, rim of the oval table). The UI is light only. It replaces the dark
 lacquer look (UX-1 / B-75), whose values are in the git history.
 
 - Surfaces: `--bg` #EDF1F3, `--panel` #FBFCFC, `--cell` #E6EBF1, `--tint` #DCE5F5 (chosen control, hero seat, intro).
@@ -59,6 +59,12 @@ digits, + and − on one width and comes first in the font stack. Brand name: Ph
 - **Radius:** `--r-cell` 3, `--r-control` 8, `--r-panel` 12, `--r-pill`.
 - **Touch:** `--tap` 40px for every control under `(pointer: coarse)`, except links inside text, term buttons and grid cells.
 - **Drill settings on a phone:** wrapped in `Setup` (`Setup.tsx`): one line while a hand is shown, open when something in there needs the player.
+- **Oval table** (`SeatOval.tsx`, `oval.ts`, `seatOval.css`; push/fold drill now, the other tables in step 5): the player sits at the
+  bottom with the cards on the rim, the others follow clockwise. Each seat: position, dealer button, two card backs while it still holds
+  cards (none = folded), stack; the chips in front are the blinds and bets, the pot is in the middle. Layout by container width, not
+  by screen. Seats keep the action order in the DOM; "fold" and "chờ" are read out only. `KO` = bounty at a seat.
+- **Verdict:** after an answer the grade in large type and one line take the place of the buttons, then "Tiếp", then the numbers.
+- **Settings of a running drill** fold into one line at every width (`Setup.tsx`), so the hand is on the first screen.
 - **Wide tables:** `.scroll-x` fades at the right edge until scrolled to its end (browsers without scroll timelines: no fade).
 - **Not done:** the shared parts `SegmentedControl`, `StatTable`, `SeatTile`, `Drawer`, `StatusLine` are not extracted.
 

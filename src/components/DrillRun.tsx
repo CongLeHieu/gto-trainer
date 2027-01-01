@@ -22,6 +22,7 @@ import { visibleBottom } from './places';
 import { Card } from './Card';
 import './drillTable.css';
 import { fmtBb } from './display';
+import { SeatOval } from './SeatOval';
 import { fmtInt } from '../lib/format';
 import { LazySlot } from './ErrorBoundary';
 import { logSkipped } from './decisionLog';
@@ -36,7 +37,7 @@ import { compute, ComputeOptions, ComputeRequest, computeSecond, pageCores } fro
 import { priceText } from '../lib/pots';
 import {
   canGoOver, DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
-  isGood, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
+  isGood, modeLabel, playWord, pushFoldNote, pushFoldBets, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
   followSettings,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
@@ -56,6 +57,7 @@ import type { DrillSolution } from '../lib/worker';
 export { clockPause, ModesRow };
 
 const Feedback = lazyRetry(() => import('./DrillFeedback').then((m) => ({ default: m.Feedback })));
+const Verdict = lazyRetry(() => import('./DrillFeedback').then((m) => ({ default: m.Verdict })));
 
 const satChunk = memoImport(() => import('../lib/drillSatellite'));
 // Realistic field tables (B-59, lib/drillField): the default stacks of the levels and of Tự chọn.
@@ -591,9 +593,9 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     // controls, so Space / S / C / F act on this hand.
     if (mayTakeFocus(document.activeElement)) el.focus({ preventScroll: true });
     // The hand, stage line to action buttons, in view when it starts above the viewport (Tiếp under the feedback, a
-    // replay started far below, QA T-4) or, in the one-column layout, ends below it. Desktop does not scroll otherwise.
+    // replay started far below, QA T-4) or ends below it.
     const { top, bottom } = el.getBoundingClientRect();
-    if (top < 0 || (bottom > visibleBottom() && window.matchMedia('(max-width: 860px)').matches)) el.scrollIntoView({ block: 'nearest' });
+    if (top < 0 || bottom > visibleBottom()) el.scrollIntoView({ block: 'nearest' });
   }, [p]);
   useEffect(() => {
     if (!answer || handled.has(answer)) return;
@@ -601,19 +603,20 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     // After an answer (click, key or timeout), "Tiếp" takes focus, so Space deals the next hand and never toggles the
     // control that had focus (QA U-5).
     if (mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true });
-    // The verdict and "Tiếp" on screen on a phone (UX-3).
-    if (window.matchMedia('(max-width: 860px)').matches) (spotRef.current?.querySelector('.dr-feedback .dr-grade') ?? nextRef.current)?.scrollIntoView({ block: 'nearest' });
+    // The verdict and "Tiếp" on screen (UX-3).
+    nextRef.current?.scrollIntoView({ block: 'nearest' });
   }, [answer]);
-  const chosen = answer?.over ? 'over' : answer?.score.action, over = canGoOver(spot.game, node);
+  const over = canGoOver(spot.game, node);
   const status = (pos: number): string => {
     if (pos === node.hero) return 'bạn';
     if (node.action === 'call' && pos === node.opener) return 'shove';
     return pos < node.hero ? 'fold' : 'chờ';
   };
   const custom = !!store.get().active?.drill;
+  const price = pushFoldPrice(spot.game, node), bets = pushFoldBets(spot.game, node);
   const sb = sbFirstIn(stacks, node), note = pushFoldNote(stacks, node, over);
   return (
-    <div className="dr-spot" ref={spotRef} tabIndex={-1} role="group" aria-label="Tình huống">
+    <div className="dr-spot ov-spot" ref={spotRef} tabIndex={-1} role="group" aria-label="Tình huống">
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}
       {p.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, số giải trả, loại giải hoặc bounty) — kết quả có thể khác.</p>}
       <p className="small muted dr-summary">
@@ -621,48 +624,41 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
         {' '}{fmtInt(paidCount(s))} giải được trả · {modeLabel(r.mode, table ? table.stage : spot.stage, !!spot.game.bounty)}
         {bounties && bb1 !== null && <> · PKO: 1× bounty ≈ {fmtBb(bb1)}bb</>}
       </p>
-      <div className="dr-table" aria-label="Bàn">
-        {labels.map((l, pos) => (
-          <div key={l} className={`dr-seat dr-${status(pos) === 'bạn' ? 'hero' : status(pos)}`}>
-            <b>{l}</b>
-            {table && !custom && <span className="dr-seatno">ghế {table.seats[pos]}</span>}
-            <span>{fmtBb(stacks[pos])}bb</span>
-            {bounties && <span className="dr-bounty">bounty {fmtBb(bounties[pos])}×</span>}
-            <span className="dr-act">{status(pos)}</span>
-          </div>
-        ))}
-      </div>
+      <SeatOval
+        hero={node.hero} pot={price.pot}
+        seats={labels.map((label, pos) => ({
+          label, stack: stacks[pos], act: status(pos), cls: pos === node.hero ? 'hero' : status(pos), bet: bets[pos], bounty: bounties?.[pos],
+          note: table && !custom && <span className="dr-seatno">ghế {table.seats[pos]}</span>,
+        }))}
+      ><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></SeatOval>
       <p className="dr-prompt">
         {node.action === 'open'
           ? <>{node.hero === 0 ? 'Bạn hành động đầu tiên' : 'Mọi người fold tới bạn'} ở <b>{hero}</b> ({fmtBb(stacks[node.hero])}bb, hiệu dụng {fmtBb(eff)}bb). {sb ? 'Shove hay không?' : 'Shove hay fold?'}</>
           : <><b>{labels[node.opener]}</b> shove {fmtBb(stacks[node.opener])}bb{node.hero > node.opener + 1 ? ', những người giữa fold' : ''}. Bạn ở <b>{hero}</b> với {fmtBb(stacks[node.hero])}bb (hiệu dụng {fmtBb(eff)}bb): {over ? 'call, all-in lại hay fold?' : 'call hay fold?'}</>}
       </p>
-      <p className="small dr-price">{priceText(pushFoldPrice(spot.game, node), r.mode === 'icm', node.action === 'call')} <span className="muted">Stack ghi trước khi trả blind và ante.</span></p>
-      <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
+      <p className="small dr-price">{node.action === 'call' && <>{priceText(price, r.mode === 'icm')} </>}<span className="muted">Stack ghi trước khi trả blind và ante.</span></p>
       {p.roll !== undefined && <p className="dr-rng">RNG: <b>{p.roll}</b> <span className="muted small">({RNG_RULE(word)})</span></p>}
       {p.modes.timebank && !answer && <TimerBar clock={clock} />}
-      <div className="row dr-actions">
-        {/* Answered: the chosen action is pressed and outlined in its grade colour, the best one says "✓ tốt nhất". */}
-        {(over ? ['play', 'over', 'fold'] as const : ['play', 'fold'] as const).map((x) => {
-          const [name, key] = ACTION_LABEL[x === 'play' ? word : x];
-          const label = x === 'fold' && sb ? 'Không shove' : x === 'over' ? `${name} ${fmtBb(stacks[node.hero])}bb` : name;
-          return (
-            <button
-              key={x} disabled={!!answer} onClick={() => act(x)} aria-pressed={answer ? x === chosen : undefined}
-              className={(x === 'fold' ? 'dr-act-fold' : 'dr-play') + (x === chosen ? ` dr-chosen dr-g-${answer!.score.grade}` : '')}
-            >
-              {label} <span className="kbd">({key})</span>
-              {answer && x === (answer.over && answer.score.best === 'play' ? 'over' : answer.score.best) && <span className="dr-best"> ✓ tốt nhất</span>}
-            </button>
-          );
-        })}
-        {answer && <button className="primary" ref={nextRef} onClick={next}>Tiếp <span className="kbd">(Space)</span></button>}
-      </div>
-      {note && <p className="muted small dr-note">{note}</p>}
-      {answer && custom && isDegenerate(r) && (
-        <p className="small">Ở tình huống này solver {r.freq[0] > 0.5 ? word : 'fold'} mọi bài: lời giải không phụ thuộc bài của bạn.</p>
+      {/* Answered: the verdict takes the place of the buttons, then the next hand, then the numbers. */}
+      {answer ? (
+        <div className={`dr-feedback dr-g-${answer.score.grade}`}>
+          <LazySlot fallback={<p className="dr-verdict muted small">Đang tải phần giải thích…</p>}><Verdict p={p} a={answer} /></LazySlot>
+          <div className="row dr-next"><button className="primary" ref={nextRef} onClick={next}>Tiếp <span className="kbd">(Space)</span></button></div>
+          {custom && isDegenerate(r) && (
+            <p className="small">Ở tình huống này solver {r.freq[0] > 0.5 ? word : 'fold'} mọi bài: lời giải không phụ thuộc bài của bạn.</p>
+          )}
+          <LazySlot><Feedback p={p} a={answer} /></LazySlot>
+        </div>
+      ) : (
+        <div className="row dr-actions">
+          {(over ? ['fold', 'play', 'over'] as const : ['fold', 'play'] as const).map((x) => {
+            const [name, key] = ACTION_LABEL[x === 'play' ? word : x];
+            const label = x === 'fold' && sb ? 'Không shove' : x === 'over' ? `${name} ${fmtBb(stacks[node.hero])}bb` : name;
+            return <button key={x} onClick={() => act(x)} className={x === 'fold' ? 'dr-act-fold' : 'dr-play'}>{label} <span className="kbd">({key})</span></button>;
+          })}
+        </div>
       )}
-      {answer && <LazySlot fallback={<p className="muted small">Đang tải phần giải thích…</p>}><Feedback p={p} a={answer} /></LazySlot>}
+      {note && <p className="muted small dr-note">{note}</p>}
     </div>
   );
 });

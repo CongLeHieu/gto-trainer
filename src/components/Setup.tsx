@@ -1,8 +1,8 @@
 import { ReactNode, useId, useState } from 'react';
 
 /**
- * The settings of a drill, above its hand. While it runs they fold into one line on a phone, so the cards are at the top
- * (CSS `.dr-setup`; wider screens always show them). `attention`: something in there needs the player, so they stay open.
+ * The settings of a drill, above its hand. While it runs they fold into one line, so the cards are at the top
+ * (CSS `.dr-setup`). `attention`: something in there needs the player, so they stay open.
  * `run`: changes at every start, which folds them again.
  */
 export function Setup({ running, line, attention, run, children }: { running: boolean; line: string; attention: boolean; run: number; children: ReactNode }) {

@@ -26,18 +26,40 @@ function lossText(s: DrillScore, sat?: number): string {
   return `≈ ${seatPct(s.lossShare, sat)} một ghế (≈ ${bb} theo giá trị chip trung bình của bạn)`;
 }
 
-export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
-  const { r, deal, spot } = p;
+/** What the verdict and the reasons both say about an answer. */
+function answerWords(p: Prepared, a: Answer) {
+  const { r } = p;
   const { score } = a;
-  const { rng, timeout } = a.record.spot;
   const word = playWord(r.node.action);
   const nameOf = (x: DrillScore['action']) => (x === 'play' && a.over ? 'all-in lại' : x === 'fold' && sbFirstIn(r.stacks, r.node) ? 'không shove' : actName(x, word));
+  return { r, score, word, nameOf, icm: r.mode === 'icm', timeout: a.record.spot.timeout, rng: a.record.spot.rng };
+}
+
+/** The grade and the one line under it; SpotView shows it where the buttons were. */
+export function Verdict({ p, a }: { p: Prepared; a: Answer }) {
+  const { r, score, nameOf, icm, timeout, rng } = answerWords(p, a);
   const chosen = nameOf(score.action);
+  const hand = HAND_CLASSES[p.deal.cls].label;
+  return (
+    <div className="dr-verdict" aria-live="polite">
+      <GradeBadge grade={score.grade} />
+      <p className="dr-grade-line">
+        {!timeout && score.action === score.best ? <><b>{chosen[0].toUpperCase() + chosen.slice(1)}</b> là lựa chọn tốt nhất với {hand}</> : <>
+        {hand}: {timeout ? <>hết giờ, tự fold</> : <>bạn chọn <b>{chosen}</b></>};{' '}
+        {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
+        {rng?.mixed && rng.followed ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{nameOf(score.best)}</b></>}
+        {score.lossBb > 0 && <> — mất <b>{lossText(score, r.sat)}</b>{icm && r.sat === undefined && ' tương đương (ICM)'}</>}
+      </p>
+    </div>
+  );
+}
+
+export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
+  const { r, score, word, icm, timeout, rng } = answerWords(p, a);
+  const { deal, spot } = p;
   const softened = !timeout && score.grade !== gradeOf(score.lossBb, score.freqChosen);
-  const hand = HAND_CLASSES[deal.cls].label;
   const freq = r.freq[deal.cls];
   const diff = heroDiffBb(r, deal.cls);
-  const icm = r.mode === 'icm';
   // chipEV: net bb; ICM: $EV "0.98 buy-in (9.80% pool)", ≤ 2 decimals (U-4 / D-3), in one muted row of the table.
   const buyIns = (x: number) => (Number.isFinite(x) ? `${fmtBuyIns(x * spot.pool)} buy-in` : '—');
   // The difference signed as the bb cells ("+0.46", "−0.85"; R-4b / U-5): fmtBuyIns digits, a real minus and a plus.
@@ -48,15 +70,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const ev = (x: number) => (!Number.isFinite(x) ? '—' : icm ? `${buyIns(x)} (${pctShare(x)} pool)` : `${signed(x - r.stacks[r.node.hero], 2)}bb`);
   const why = useMemo(() => explainDecision(r, deal.cls, spot.game.bounty?.units ?? null, drillBountyBb(spot.game, r)), [r, deal.cls, spot.game]);
   return (
-    <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
-      <p className="dr-grade-line">
-        <GradeBadge grade={score.grade} />{' '}
-        {!timeout && score.action === score.best ? <><b>{chosen[0].toUpperCase() + chosen.slice(1)}</b> là lựa chọn tốt nhất với {hand}</> : <>
-        {hand}: {timeout ? <>hết giờ, tự fold</> : <>bạn chọn <b>{chosen}</b></>};{' '}
-        {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
-        {rng?.mixed && rng.followed ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{nameOf(score.best)}</b></>}
-        {score.lossBb > 0 && <> — mất <b>{lossText(score, r.sat)}</b>{icm && r.sat === undefined && ' tương đương (ICM)'}</>}
-      </p>
+    <>
       {r.sat !== undefined && icm && (
         <p className="small dr-sat">
           Bạn có ≈ {seatPct(score.evFold, r.sat)} một ghế nếu fold; {word} ≈ {seatPct(score.evPlay, r.sat)}.
@@ -82,7 +96,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
       </table>
       {why.length > 0 && <ul className="small dr-why">{why.map((t) => <li key={t}>{t}</li>)}</ul>}
       {icm && <p className="muted small">{ICM_STATIC_NOTE}</p>}
-    </div>
+    </>
   );
 }
 

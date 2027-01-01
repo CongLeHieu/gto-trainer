@@ -515,9 +515,14 @@ export function pushFoldNote(stacks: readonly number[], node: StudyNode, over = 
 
 /** Pot and price for the hero of a push/fold node (posted blinds and antes, the shove in front of him). */
 export function pushFoldPrice(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): Price {
-  const { blind, ante, live } = posts(g);
-  const bet = blind.map((b, p) => (node.action === 'call' && p === node.opener ? live[p] : b));
-  return priceOf(bet, ante.reduce((a, x) => a + x, 0), node.hero, live[node.hero]);
+  const { ante, live } = posts(g);
+  return priceOf(pushFoldBets(g, node), ante.reduce((a, x) => a + x, 0), node.hero, live[node.hero]);
+}
+
+/** Chips in front of every seat at a push/fold node: the blinds, and the shove the hero faces. */
+export function pushFoldBets(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): number[] {
+  const { blind, live } = posts(g);
+  return blind.map((b, p) => (node.action === 'call' && p === node.opener ? live[p] : b));
 }
 
 /** A node worth drilling as push/fold at these stacks (pushFoldSkip gives no reason). Replaces openShoveOk's call sites. */

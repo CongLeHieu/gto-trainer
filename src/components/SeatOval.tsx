@@ -1,0 +1,66 @@
+// The oval table of the practice screens (look "men lam", docs/DESIGN-TOKENS.md): a porcelain plate with a painted
+// lotus-petal rim. The player always sits at the bottom with the cards on the rim; the others follow clockwise, the
+// dealer button and the chips in front of each seat are drawn. Seats stay in action order in the DOM.
+import type { CSSProperties, ReactNode } from 'react';
+import { fmtBb } from './display';
+import { ovalPetals, seatAngle } from './oval';
+import './seatOval.css';
+
+export interface OvalSeat {
+  label: string;
+  stack: number;
+  /** What the seat did ("fold", "chờ", "shove") and its style ('hero', 'fold', 'shove', …). Two card backs show who
+   *  still holds cards, so "fold" and "chờ" are only read out. */
+  act: string;
+  cls: string;
+  /** Chips in front of the seat (blind or bet), bb. */
+  bet: number;
+  /** Lines between the label and the stack / under the stack. */
+  note?: ReactNode;
+  bounty?: number | null;
+}
+
+/** Plates of the two layouts (viewBox px): about square on a phone, wide from 480px of room on (seatOval.css). */
+const PLATES = [['tall', 342, 316, 20], ['wide', 560, 330, 24]] as const;
+const ART = PLATES.map(([name, w, h, rail]) => ({ name, w, h, rail, ...ovalPetals(w, h, rail) }));
+
+function Plate({ name, w, h, rail, line, fill }: (typeof ART)[number]) {
+  const ring = (d: number, sw: number) => <ellipse cx={w / 2} cy={h / 2} rx={w / 2 - 2 - d} ry={h / 2 - 2 - d} strokeWidth={sw} />;
+  return (
+    <svg className={`ov-plate ov-${name}`} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true" focusable="false" fill="none" stroke="var(--brand)">
+      <ellipse cx={w / 2} cy={h / 2} rx={w / 2 - 2} ry={h / 2 - 2} fill="var(--panel)" strokeWidth="2" />
+      <path d={line} strokeWidth="1.2" />
+      <path d={fill} fill="var(--brand)" stroke="none" />
+      {ring(rail + 4, 1)}
+      {ring(rail + 8, 2.2)}
+    </svg>
+  );
+}
+
+export function SeatOval({ seats, hero, pot, children }: { seats: OvalSeat[]; hero: number; pot: number; children: ReactNode }) {
+  const n = seats.length;
+  const button = n === 2 ? seats.findIndex((s) => s.label === 'SB') : seats.findIndex((s) => s.label === 'BTN');
+  const at = (pos: number) => {
+    const a = seatAngle((pos - hero + n) % n, n);
+    return { '--x': (-Math.sin(a)).toFixed(3), '--y': Math.cos(a).toFixed(3) } as CSSProperties;
+  };
+  return (
+    <div className="ov" role="group" aria-label="Bàn">
+      {ART.map((p) => <Plate key={p.name} {...p} />)}
+      {seats.map((s, pos) => (
+        <div key={s.label} className={`dr-seat dr-${s.cls}`} style={at(pos)}>
+          <b>{s.label}{s.cls !== 'fold' && s.cls !== 'hero' && <i className="ov-cards" aria-hidden="true" />}{pos === button && <i className="ov-button" role="img" aria-label="giữ button">D</i>}</b>
+          {s.note}
+          <span>{fmtBb(s.stack)}bb</span>
+          {s.bounty != null && <span className="dr-bounty">{s.cls === 'hero' ? 'bounty' : <><span className="sr-only">bounty</span><span aria-hidden="true">KO</span></>} {fmtBb(s.bounty)}×</span>}
+          <span className={s.cls === 'fold' || s.cls === 'chờ' ? 'dr-act sr-only' : 'dr-act'}>{s.act}</span>
+        </div>
+      ))}
+      <span className="ov-pot"><span>Pot</span> {fmtBb(pot)}bb</span>
+      <div aria-hidden="true">
+        {seats.map((s, pos) => s.bet > 0 && <span key={s.label} className="ov-bet" style={at(pos)}>{fmtBb(s.bet)}</span>)}
+      </div>
+      <div className="hand">{children}</div>
+    </div>
+  );
+}

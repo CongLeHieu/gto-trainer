@@ -297,9 +297,8 @@ button.term { display: inline-block; background: none; border: none; border-radi
 details.panel > summary { cursor: pointer; font-weight: 600; }
 .intro p { margin: 0; } .intro .row { margin: 4px 0 0; }
 .view-title { margin: 0 0 12px; }
-/* A running drill on a phone: its settings are one line, the cards come first (Setup.tsx) */
-.dr-setup-line { display: none; }
-@media (max-width: 860px) { .dr-setup-line { display: flex; } .dr-setup.folded { display: none; } }
+/* A running drill: its settings are one line, the cards come first (Setup.tsx) */
+.dr-setup.folded { display: none; }
 /* Settings on a phone: names on the left, controls on one line down the right */
 @media (max-width: 560px) {
   .row > label:has(> select, > .num-input) { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
