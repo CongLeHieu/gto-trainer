@@ -1,0 +1,3 @@
+/* Equity (EquityTab.tsx), loaded with the view: kept out of the first paint (B-121). */
+.eq-track { flex: 0 1 100%; height: 4px; margin-left: 56px; background: var(--border); border-radius: 2px; }
+.eq-bar { display: block; height: 100%; background: var(--accent); }

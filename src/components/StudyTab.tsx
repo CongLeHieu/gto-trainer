@@ -1,6 +1,7 @@
 // Study view (B-5): one short-stack push/fold spot of the tournament settings, studied hand by hand — strategy grid,
 // EV of each action, equity, range summary, filters, borderline hands; chipEV vs ICM and with vs without bounty side by
 // side. Solved in the worker (all nodes of the game at once, cached there); the node maths is in lib/study.ts.
+import './study.css';
 import { PUSH_FOLD_REAL_BB, PUSH_FOLD_REAL_NOTE } from '../lib/study';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { LazySlot } from './ErrorBoundary';

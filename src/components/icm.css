@@ -1,0 +1,20 @@
+/* ICM (IcmTab.tsx), loaded with the view: kept out of the first paint (B-121). */
+.eqc { font-weight: 600; }
+.bf-panel { margin-top: 16px; overflow-x: auto; }
+.bf-matrix th, .bf-matrix td { padding: 6px 8px; border: 1px solid var(--border); min-width: 48px; }
+.bf-matrix th { color: var(--muted); font-weight: 500; }
+.icm-table .hero-radio { width: 24px; height: 24px; margin: 0; }
+.icm-table .seat-del { min-width: 32px; min-height: 32px; font-size: var(--fs-lg); }
+.icm-group { display: inline-flex; align-items: center; gap: 4px; }
+.warn-note { margin: 4px 0; }
+@media (pointer: coarse) {
+  .icm-table .hero-radio { width: 32px; height: 32px; }
+  .icm-table .seat-del { min-width: 40px; min-height: 40px; }
+}
+.icm-seat { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.icm-scroll-hint { display: none; margin: 0; }
+@media (max-width: 560px) {
+  .icm-seats th, .icm-seats td { padding: 4px; }
+  .icm-seats .num-input { width: 4.5em; }
+  .icm-scroll-hint.icm-overflow { display: block; }
+}
