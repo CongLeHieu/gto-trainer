@@ -83,3 +83,24 @@ ICM stages and the final table on screen, PKO with ICM, antes other than the BB 
 
 ## What became of it (author)
 R-1 fixed (`watched` in tableHand.ts: side-pot moves and streets one by one, reason on screen; test). R-2: the screen says the truth before and after; the betting itself is BACKLOG B-135. R-3: the note shows under 5 % folds; over 60 % another one says the BB folds more than players, and a call there costs Hơi lệch at most; the model is B-134. R-4 fixed (test, `realism11-places.mts` 0 wrong). R-5, R-7 fixed (words, pot). R-6 left: the hand is in the log after a reload.
+
+## Second look (commit cec0d70)
+
+**Verdict: OK to ship. R-1, R-4, R-5 and R-7 closed. R-2: wording closed, the missing side-pot betting stays open as B-135.** Same forced set-ups, on screen.
+
+| Decision | Before | Now |
+|---|---|---|
+| Hero all-in, two others with chips | whole board in one frame | every move and street about 1.1 s apart, reason shown: ok |
+| Push/fold, side pot after the hero's call | "không còn lượt cược" | true sentence during and after; still no turn: known gap |
+
+- **R-1 closed.** 16 jams of 3bb, 7 with a side pot: no board jump in any. Example: flop, SB check, CO check, turn, check, check, river, SB bet 6.6bb (pot 17.6), CO call (24.2), then the hands. When a fold ends the side pot, the text changes to "trong pot chỉ còn một người có chip…", the uncalled bet goes back (17.6 to 11bb) and the run-out follows.
+- No leak: opponents' cards stay closed while they can still bet; the side panel and header do not change before the end.
+- Space in the middle of the side pot ends it at once (phone width). Reload there replays the same moves and the same result.
+- **R-2 wording closed.** Before: "Sau khi call, bài mở hết tới river: bản này chưa có cược thêm ở side pot." During: "Pot 26bb. Ở bàn thật, bạn và những người còn chip vẫn cược tiếp cho side pot. Bản này chưa có phần đó nên mở hết board." When the hero is the shover it says "những người còn chip", and the line stays after the result. Still open with B-135: by the code, such a call with players yet to act is graded.
+- **R-5 closed:** "Bạn đã all-in, trong pot chỉ còn một người có chip, nên không còn ai để cược."
+- **R-7 closed for the pot** (26 and 26.5bb, checked by hand). Seats still show starting stacks; fine next to "shove" and "call".
+- **R-4 closed:** `realism11-places.mts`, 0 wrong in all four stages.
+- Heads-up run-outs in both modes: 3, 4, 5 cards about 1.1 s apart, Space works.
+- **R-8 new, minor:** after the last call, check or fold of the side pot, "Những người còn chip vẫn cược tiếp cho side pot" stays for one more pause (1.1 s) though the betting is over. Fix: no such text when the street is over and no more betting can follow.
+
+Not rechecked: R-3 on screen (only read in the diff), R-6 (left as it is).
