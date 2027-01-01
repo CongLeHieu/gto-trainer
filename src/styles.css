@@ -66,6 +66,10 @@ header h1.brand { display: inline-flex; align-items: center; gap: 10px; font-fam
 .hdr-popover [role="status"] { flex: 0 0 100%; white-space: normal; }
 .hdr-popover p { white-space: normal; margin: 0 0 8px; }
 .hdr-popover .row + p { margin: 8px 0 0; }
+/* Google's light button: white, dark text, their "G" */
+.hdr-popover .google-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: var(--tap); background: #fff; color: #1f1f1f; border: 1px solid #747775; font-weight: 600; }
+.hdr-popover .google-btn + p { margin: 12px 0 8px; }
+.app-footer { margin-top: 32px; }
 .hdr-short { display: none; }
 @media (max-width: 900px) {
   /* Height of the bottom bar, for what sticks above it */
