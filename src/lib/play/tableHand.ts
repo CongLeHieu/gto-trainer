@@ -630,7 +630,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     const how = `${o.sure ? 'Bạn có' : 'Theo range ước lượng bạn có'} ${pc(o.have)} equity, call cần ${Math.round(100 * need)}%${icm ? ` khi tính ICM (chỉ tính chip: ${Math.round(100 * chips)}%)` : ''}.`;
     if (!Number.isFinite(o.have)) return { reason: GUESSED };
     if (!o.sure && Math.abs(gap) < CLEAR_CALL) return { reason: TOO_CLOSE, how };
-    if (gap < 0 && o.catches) return { reason: 'chưa biết đối thủ bluff bao nhiêu khi pot nhiều người', how };
+    if (gap < 0 && o.catches) return { reason: 'chưa biết đối thủ bluff bao nhiêu ở đây', how };
     if (o.chosen === right && o.raise) return { reason: `${right} hơn ${right === 'call' ? 'fold' : 'call'}, nhưng raise có thể còn tốt hơn`, how };
     // villains bet by chips here; against one who counts the prizes too, calls between the two prices are part of a good strategy
     if (icm && o.chosen === 'call' && gap <= -CLOSE_CALL && o.have >= chips - CLOSE_CALL) return { reason: 'đủ giá theo chip, thiếu theo ICM; đối thủ ở đây bet theo chip', how };
