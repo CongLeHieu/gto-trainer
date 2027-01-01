@@ -7,6 +7,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { LazySlot } from './ErrorBoundary';
 import { initialSolveState, latestSolver } from './latestSolve';
 import { lazyRetry } from './lazyRetry';
+import { More } from './More';
 import { SolveProgress } from './SolveProgress';
 import { FGS_LIMITS, FgsSelect, fgsNote } from './FgsSelect';
 import type { PushFoldLink } from './PreflopStudy';
@@ -25,7 +26,7 @@ import {
   plays, poolInBuyIns, rangeSummary, RARE_NODE, reportDiff, settingsHeroLabel, signed, titleStack, StrategyDiff, StudyChoice, StudyCompare, studyGames,
   StudyGames, StudyNode, StudyReport, STUDY_SOLVE,
 } from '../lib/study';
-import { anteLabel, EVENT_LABELS, seatedNote, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
+import { anteLabel, chipOnlyStage, EVENT_LABELS, seatedNote, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import type { StudySolution } from '../lib/worker';
 import { Term } from './Term';
 
@@ -114,7 +115,7 @@ function PushFoldStudy() {
   return (
     <div>
       <div className="panel study-spot">
-        <h2>Lời giải push/fold ≤ 20bb</h2>
+        <h2 className="sr-only">Lời giải push/fold ≤ 20bb</h2>
         <p className="muted small">
           Theo Thiết lập giải: {tableLabel(n)}, {anteLabel(settings.ante)}, {EVENT_LABELS[settings.eventType]}, {STAGE_LABELS[settings.stage]},
           {' '}{fmtInt(settings.fieldSize)} người (còn {fmtInt(settings.playersLeft)}).
@@ -176,13 +177,13 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
   const icm = sp.games.some((g) => g.game.mode === 'icm');
   const fgs = Math.max(...sp.games.map((g) => g.game.fgs ?? 0));
   // B-20: a satellite where everyone left has a seat: ICM (and the chipEV ↔ ICM comparison) is meaningless.
-  const seated = seatedNote(settings);
+  const seated = seatedNote(settings), late = chipOnlyStage(settings);
   const compares: [StudyCompare, string][] = [['none', 'Một lời giải'], ['icm', 'So sánh chipEV ↔ ICM'], ['fgs', 'So sánh ICM ↔ FGS'], ...(sp.bountyEvent ? [['bounty', 'So sánh có ↔ không bounty'] as [StudyCompare, string]] : [])];
   return (
     <>
       <div className="row" role="radiogroup" aria-label="Tình huống">
-        <label><input type="radio" name="st-action" checked={c.action === 'open'} onChange={() => update({ action: 'open' })} /> Open shove (được fold tới)</label>
-        <label><input type="radio" name="st-action" checked={c.action === 'call'} onChange={() => update({ action: 'call' })} /> Gặp shove (call / fold)</label>
+        <label><input type="radio" name="st-action" checked={c.action === 'open'} onChange={() => update({ action: 'open' })} /> Open shove</label>
+        <label><input type="radio" name="st-action" checked={c.action === 'call'} onChange={() => update({ action: 'call' })} /> Gặp shove</label>
       </div>
       <div className="row">
         <label>Hero{' '}
@@ -199,15 +200,7 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
             </select>
           </label>
         )}
-        <span className="muted small">→ <b>{nodeTitle(labels, node)}</b>, stack hiệu dụng {fmtBb(effectiveStack(stacks, node))}bb</span>
-      </div>
-      <div className="row" role="radiogroup" aria-label="Nguồn stack">
-        <label><input type="radio" name="st-stack" checked={c.stackSource === 'uniform'} onChange={() => update({ stackSource: 'uniform' })} /> Mọi người cùng stack</label>
-        <label title={hasStacks ? '' : 'Nhập stack từng ghế trong Thiết lập giải'}>
-          <input type="radio" name="st-stack" disabled={!hasStacks} checked={c.stackSource === 'settings'} onChange={() => update({ stackSource: 'settings' })} />
-          {' '}Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}
-        </label>
-        {!hasStacks && <button className="link small" onClick={() => { wantSeatStacks.current = true; openSettings('stacks'); }}>Nhập stack từng ghế</button>}
+        {!uniform && <span className="muted small">stack hiệu dụng {fmtBb(effectiveStack(stacks, node))}bb</span>}
       </div>
       {!deep && node.action === 'open' && effectiveStack(stacks, node) > PUSH_FOLD_REAL_BB && (
         <p className="warn small">{PUSH_FOLD_REAL_NOTE}{effectiveStack(stacks, node) >= 14 && <> <button className="link small" onClick={() => openInStudy({ model: 'chipEV', cls: 0, choice: { stackBb: Math.max(15, Math.round(effectiveStack(stacks, node))), kind: 'rfi', heroFromBb: n - 1 - node.hero, openerFromBb: n - 1 - node.hero, villainFromBb: null } })}>Xem Preflop 15–60bb</button></>}</p>
@@ -224,39 +217,55 @@ function SpotControls({ settings, sp }: { settings: TournamentSettings; sp: Stud
           <input id="st-uniform" type="range" min={1} max={MAX_UNIFORM} step={0.5} value={c.uniformBb} onChange={(e) => update({ uniformBb: +e.target.value })} />
         </div>
       )}
-      <div className="row">
-        <label>Mô hình EV{' '}
-          <select aria-label="Mô hình EV" value={sp.compare === 'fgs' ? 'icm' : c.mode} disabled={sp.compare === 'icm' || sp.compare === 'fgs'} onChange={(e) => update({ mode: e.target.value as StudyChoice['mode'] })}>
-            <option value="chipEV">chipEV (chip)</option>
-            <option value="icm" disabled={!!seated} title={seated || undefined}>ICM ($EV theo bảng thưởng)</option>
-          </select>
-        </label>
-        {icm && <FgsSelect n={n} value={fgs} comparing={sp.compare === 'fgs'} onChange={(x) => update({ fgs: x })} />}
-        {sp.bountyEvent && (
-          <label title={uniform ? PKO_SEATS_TITLE : undefined}>
-            <input type="checkbox" checked={sp.compare === 'bounty' || c.pko} disabled={uniform || sp.compare === 'bounty'} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}
-          </label>
-        )}
-        {ratio && <span className="muted small st-bounty">{bountyRatioText(ratio, 'stack hiệu dụng')}</span>}
-      </div>
-      {icm && !seated && <p className="muted small">{fgsNote(n, fgs)}</p>}
       {fgs > 0 && node.action === 'open' && node.hero >= fgs && stacks[node.hero] <= FGS_WARN_BB && (
         <p className="warn small">{labels[node.hero]} chỉ trả big blind sau {node.hero + 1} ván, ngoài tầm {fgs} ván đang tính: range stack ngắn ở đây có thể chặt hơn thực tế.</p>
       )}
       {ratio && ratio.ratio > 1 && <p className="warn small">{bountyRatioWarn('stack hiệu dụng')}</p>}
-      <div className="row" role="group" aria-label="So sánh">
-        {compares.map(([x, l]) => (
-          <button key={x} className={sp.compare === x ? 'active' : ''} aria-pressed={sp.compare === x} onClick={() => store.set({ compare: x })}
-            disabled={(x === 'bounty' && !sp.bountyCompare) || ((x === 'icm' || x === 'fgs') && !!seated)}
-            title={x === 'bounty' && !sp.bountyCompare ? BOUNTY_CMP_NOTE : (x === 'icm' || x === 'fgs') && seated ? seated : undefined}>{l}</button>
-        ))}
-      </div>
       {seated && <p className="warn small">{seated}</p>}
+      {/* What the answer leaves out is said outside the fold (QA RD-6 D-1). */}
+      {late && !icm && !seated && <p className="warn small">{late}: đang tính theo chip, chưa tính tiền thưởng. <button className="link small" onClick={() => update({ mode: 'icm' })}>Tính theo ICM</button></p>}
       {/* Uniform stacks: no bounty at all (B-61), which also rules out the comparison. */}
-      {sp.bountyEvent && uniform && <p className="muted small">{PKO_SEATS_NOTE}</p>}
+      {sp.bountyEvent && uniform && <p className="warn small">Chưa tính bounty. {PKO_SEATS_NOTE} {hasStacks && <button className="link small" onClick={() => update({ stackSource: 'settings' })}>Dùng stack từng ghế</button>}</p>}
+      {sp.bountyEvent && !uniform && !units && sp.compare !== 'bounty' && <p className="warn small">Chưa tính bounty. <button className="link small" onClick={() => update({ pko: true })}>Tính bounty</button></p>}
+      <More line={[sp.compare === 'none' ? names(c.mode, fgs, units !== undefined) : `đang ${compares.find(([x]) => x === sp.compare)![1].replace('So', 'so')}`, uniform ? 'mọi người cùng stack' : 'stack từng ghế'].join(', ')}>
+        <div className="row" role="radiogroup" aria-label="Nguồn stack">
+          <label><input type="radio" name="st-stack" checked={c.stackSource === 'uniform'} onChange={() => update({ stackSource: 'uniform' })} /> Mọi người cùng stack</label>
+          <label title={hasStacks ? '' : 'Nhập stack từng ghế trong Thiết lập giải'}>
+            <input type="radio" name="st-stack" disabled={!hasStacks} checked={c.stackSource === 'settings'} onChange={() => update({ stackSource: 'settings' })} />
+            {' '}Stack từng ghế (thiết lập giải){!hasStacks && ' — chưa nhập'}
+          </label>
+          {!hasStacks && <button className="link small" onClick={() => { wantSeatStacks.current = true; openSettings('stacks'); }}>Nhập stack từng ghế</button>}
+        </div>
+        <div className="row">
+          <label>Mô hình EV{' '}
+            <select aria-label="Mô hình EV" value={sp.compare === 'fgs' ? 'icm' : c.mode} disabled={sp.compare === 'icm' || sp.compare === 'fgs'} onChange={(e) => update({ mode: e.target.value as StudyChoice['mode'] })}>
+              <option value="chipEV">chipEV (chip)</option>
+              <option value="icm" disabled={!!seated} title={seated || undefined}>ICM ($EV theo bảng thưởng)</option>
+            </select>
+          </label>
+          {icm && <FgsSelect n={n} value={fgs} comparing={sp.compare === 'fgs'} onChange={(x) => update({ fgs: x })} />}
+          {sp.bountyEvent && (
+            <label title={uniform ? PKO_SEATS_TITLE : undefined}>
+              <input type="checkbox" checked={sp.compare === 'bounty' || c.pko} disabled={uniform || sp.compare === 'bounty'} onChange={(e) => update({ pko: e.target.checked })} /> Tính bounty {settings.eventType === 'pko' ? 'PKO' : 'KO'}
+            </label>
+          )}
+          {ratio && <span className="muted small st-bounty">{bountyRatioText(ratio, 'stack hiệu dụng')}</span>}
+        </div>
+        {icm && !seated && <p className="muted small">{fgsNote(n, fgs)}</p>}
+        <div className="row" role="group" aria-label="So sánh">
+          {compares.map(([x, l]) => (
+            <button key={x} className={sp.compare === x ? 'active' : ''} aria-pressed={sp.compare === x} onClick={() => store.set({ compare: x })}
+              disabled={(x === 'bounty' && !sp.bountyCompare) || ((x === 'icm' || x === 'fgs') && !!seated)}
+              title={x === 'bounty' && !sp.bountyCompare ? BOUNTY_CMP_NOTE : (x === 'icm' || x === 'fgs') && seated ? seated : undefined}>{l}</button>
+          ))}
+        </div>
+      </More>
     </>
   );
 }
+
+/** The EV model in words. */
+const names = (mode: StudyChoice['mode'], fgs: number, bounty: boolean) => (mode === 'icm' ? (fgs ? 'theo ICM và FGS' : 'theo ICM') : 'theo chip (chipEV)') + (bounty ? ', có bounty' : '');
 
 interface ResultsProps { solved: Solved; stale: boolean; filter: HandFilter }
 
@@ -274,7 +283,7 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
       {stale && <p className="warn small">Tình huống đã thay đổi — đang hiển thị lời giải trước.</p>}
       <h3 className="st-title">{title} — {titleStack(main.stacks, main.node, solved.perSeat)}{reports.length === 1 ? ` — ${names[0]}` : ''}</h3>
       {anyLive && (
-        <div className="row" role="group" aria-label="Lọc tay bài">
+        <div className="row lk-filter" role="group" aria-label="Lọc tay bài">
           {HAND_FILTERS.map(([f, l]) => (
             <button key={f} className={filter === f ? 'active' : ''} aria-pressed={filter === f} onClick={() => store.set({ filter: f })}>{l}</button>
           ))}
@@ -287,8 +296,8 @@ const Results = memo(function Results({ solved, stale, filter }: ResultsProps) {
           <div key={i}>
             {reports.length > 1 && <h3 className="st-sub">{names[i]}</h3>}
             {r.rare ? <RareNode r={r} /> : <>
-              <Summary r={r} />
               <StudyGrid r={r} inFilter={inFilter} name={names[i]} />
+              <Summary r={r} />
             </>}
           </div>
         ))}

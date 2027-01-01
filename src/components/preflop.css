@@ -21,7 +21,10 @@
 .pfs-spot .pf-notice, .pfs-spot .pf-settings, .pfs-spot .pf-pushfold-note { margin: 4px 0; }
 .pf-status { display: inline-block; min-width: 15em; }
 /* QA P3-1b T-8: the status row keeps one button's height when idle, so an instant stack switch does not move the results. */
-.pfs-spot .pf-statusrow { min-height: calc(1.5em + 14px); }
+.pfs-spot .pf-statusrow { min-height: calc(1.5em + 14px); margin: 0; }
+/* idle: beside the closed "Cách tính" line */
+@media (min-width: 561px) { .pfs-spot .lk-more:not([open]) + .pf-statusrow { margin-top: calc(-1.5em - 14px); justify-content: flex-end; pointer-events: none; } .pfs-spot .pf-statusrow > * { pointer-events: auto; } }
+@media (max-width: 560px) { .pfs-spot .pf-statusrow { min-height: 1.5em; } }
 .pf-other-hint { flex-basis: 100%; }
 .pf-seat-stacks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .pf-seat-hero { text-decoration: underline; text-underline-offset: 3px; }
