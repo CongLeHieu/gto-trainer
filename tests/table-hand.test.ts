@@ -7,7 +7,7 @@ import { HAND_CLASSES } from '../src/lib/hands';
 import { tableRecord, tableText } from '../src/lib/play/tableRun';
 import type { Choice } from '../src/lib/play/playHand';
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
-import { bustRate, dealPlan, defaultRunConfig, finishHand, HandPlan, parseRun, RunState, RunStart, startRun } from '../src/lib/tourneyRun';
+import { bustRate, dealPlan, defaultRunConfig, finishHand, HandPlan, HandResult, parseRun, resolveHand, RunState, RunStart, RunStrategy, sideStart, startRun } from '../src/lib/tourneyRun';
 import { nodeDeps, preflopOf } from './playHelpers';
 
 const base = withEventType({ ...withFieldSize(sitePreset('gg'), 1000), tableSize: 6 }, 'freezeout');
@@ -106,6 +106,50 @@ describe('a hand with small raises', () => {
       n++;
     }
     expect(n).toBeGreaterThan(10);
+  });
+
+  // B-135: at a short table a shove and two calls used to open the whole board, also when the callers had chips left.
+  it('after a shove and two calls the players with chips left bet for the side pot', async () => {
+    let asked = 0, watched = 0;
+    for (let seed = 1; seed < 60 && (!asked || !watched); seed++) {
+      const { plan, st } = deal(seed, 10), n = plan.stacks.length, want = () => total(plan.stacks);
+      plan.stacks.splice(0, n, ...plan.stacks.map((_, p) => [5, 12, 11, 12, 12, 12][p % 6]));
+      const all = (x: number) => HAND_CLASSES.map(() => x), strat: RunStrategy = { push: plan.stacks.map((_, p) => all(p === 0 ? 1 : 0)), call: plan.stacks.map(() => plan.stacks.map((_, p) => all(p === 1 || p === 2 ? 1 : 0))), forced: [] };
+      const first = resolveHand(plan, strat), res = (first.stop ? resolveHand(plan, strat, 'play') : first) as HandResult, start = sideStart(plan, strat, res);
+      const deepIn = res.inHand.filter((p) => p > 0);
+      if (deepIn.length < 2) { expect(start).toBeNull(); continue; }
+      if (!res.inHand.includes(plan.heroPos)) continue;
+      const views: TableView[] = [], v = await playTable(plan, rules, { ...deps(loose(seed), views), pause: async () => {} }, start!);
+      expect(views[0].acts.map((a) => a.street).every((x) => x === 'preflop')).toBe(true);
+      expect(views[0].pot + total(views[0].seats.map((x) => x.behind))).toBeCloseTo(want(), 6);
+      if (v.acts.some((a) => a.street === 'river')) expect(v.runout).toBeUndefined();
+      expect(total(v.result!.final)).toBeCloseTo(want(), 6);
+      expect(v.acts.some((a) => a.street === 'flop')).toBe(true);
+      expect(v.acts.filter((a) => a.street !== 'preflop').every((a) => plan.stacks[a.seat] > 5)).toBe(true);
+      if (plan.heroPos === 0) { watched++; expect(v.decisions.length).toBe(0); expect(views.some((x) => x.runout?.includes('side pot'))).toBe(true); }
+      else { asked++; expect(v.decisions.length).toBeGreaterThan(0); }
+      const next = finishHand(st, plan, v.result!, { free: true, table: tableRecord(st, plan, v).table });
+      expect(next.log[0].text).toContain('Flop');
+      // everybody checks or calls: the chips end as in the push/fold count
+      const calm = await playTable(plan, rules, { ...deps((x) => x.ask!.options.findIndex((o) => o.kind === 'check' || o.kind === 'call')), pause: async () => {} }, start!);
+      if (calm.acts.filter((a) => a.street !== 'preflop').every((a) => a.text === 'Check')) calm.result!.final.forEach((x, p) => expect(x).toBeCloseTo(res.final[p], 6));
+    }
+    expect(asked && watched).toBeTruthy();
+  }, 120_000);
+  it('an all-in over a call: the story keeps the order of the table, each call with the chips it adds', () => {
+    const { plan } = deal(3, 10), n = plan.stacks.length, bb = n - 1;
+    plan.stacks.splice(0, n, ...plan.stacks.map((_, p) => (p === 0 ? 3 : 9)));
+    plan.heroPos = 2;
+    const all = (x: number) => HAND_CLASSES.map(() => x), strat: RunStrategy = { push: plan.stacks.map((_, p) => all(p === 0 ? 1 : 0)), call: plan.stacks.map(() => plan.stacks.map((_, p) => all(p === 1 ? 1 : 0))), forced: [] };
+    const acts = (['call', 'callFold'] as const).map((later) => sideStart(plan, strat, { shover: 0, caller: 1, acts: plan.stacks.map((_, p) => (p === 0 ? 'shove' : p === 1 ? later : p === 2 ? 'over' : p === bb ? 'call' : 'fold')), paid: plan.stacks.map((_, p) => (p === 0 ? 3 : p === 1 ? (later === 'call' ? 6 : 3) : p === bb ? 6 : p === 2 ? 6 : 0)), inHand: [0, 1, 2, bb], pots: [], final: [], winner: 0, tie: false } as unknown as HandResult)!.acts.filter((a) => a.text !== 'Fold' || a.seat === 1).map((a) => `${a.seat} ${a.text}`));
+    expect(acts[0]).toEqual(['0 All-in 3bb', '1 Call 3bb', '2 All-in 6bb', `${bb} Call 5bb`, '1 Call 3bb']);
+    expect(acts[1].slice(-1)).toEqual(['1 Fold']);
+  });
+  it('with somebody all-in only good hands bet at the side pot', () => {
+    const o = { rank: 0.1, place: 0.05, draw: true, others: 2, price: 0, canRaise: true, cbet: false };
+    expect(postRule(o).aggressive).toBeGreaterThan(0);
+    expect(postRule({ ...o, dry: true }).aggressive).toBe(0);
+    expect(postRule({ ...o, rank: 0.95, place: 0.95, dry: true }).aggressive).toBeGreaterThan(0.5);
   });
 
   it('asks the hero at every turn he has: nobody checks, folds or calls for him', async () => {

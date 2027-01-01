@@ -28,14 +28,14 @@ import type { OvercallEv } from '../lib/overcall';
 import { browserStore } from '../lib/settingsStorage';
 import { anteLabel, EVENT_LABELS, hasBounty, paidCount, SPEEDS, tableLabel, TournamentSettings } from '../lib/tournament';
 import {
-  bountyInPlay, callPrice, canOvercall, dealPlan, defaultRunConfig, finishHand, freeDecision, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, onPost, overcallInHeroBb, parseRun, realRanges, reportFor,
-  resolveHand, RUN_AVG_BB,
+  bountyInPlay, callPrice, canOvercall, canPlayOut, dealPlan, defaultRunConfig, finishHand, freeDecision, fmtStack, HandPlan, HandResult, HeroAct, heroIn, HeroStop, heroTurn, ICM_FROM, nextBigBlind, onPost, overcallInHeroBb, parseRun, realRanges, reportFor,
+  resolveHand, sideStart, type FinishExtra, RUN_AVG_BB,
   RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, RunLogLine, runMode, RunState, runSummary, scoreOvercall, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
 } from '../lib/tourneyRun';
 import { hasRaises, type TableView } from '../lib/play/tableHand';
 import { tableRecord, tableShown } from '../lib/play/tableRun';
 import { keyChoice, RunOut, RunTable } from './RunTable';
-import { dropKept, LiveHand, RUNOUT_MS, startLive } from './runLive';
+import { dropKept, keepPre, keptPre, LiveHand, RUNOUT_MS, startLive } from './runLive';
 import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
 
@@ -60,7 +60,7 @@ export interface Shown {
 }
 
 /** A hand with small raises (lib/play/tableHand.ts) on screen: it goes on by itself between his turns. `res`: it is over and committed. */
-interface OnTable { plan: HandPlan; from: RunState; skipped: RunLogLine[]; live: LiveHand; view: TableView; res: HandResult | null; /** Leaving the view does not end it any more. */ keep: () => void }
+interface OnTable { plan: HandPlan; from: RunState; skipped: RunLogLine[]; live: LiveHand; view: TableView; res: HandResult | null; /** Leaving the view does not end it any more. */ keep: () => void; /** The hand began with a shove (sideStart): his answer to it and what it leaves in the run. */ pre?: { cur: Shown; extra: FinishExtra } }
 
 /** What a play-ahead ends with: the last state to commit and the hand to show (null: the run ended without one). */
 interface Ahead { last: RunState; show: Shown | null; table?: OnTable }
@@ -124,10 +124,11 @@ async function playAhead(run: RunState, signal: AbortSignal, onHand?: (no: numbe
     const turn = first.stop ? heroTurn(plan, first, reportFor(sol.reports, first.stop), run.config.autoFold) : null;
     if (first.stop && turn && !turn.fold) {
       const report = reportFor(sol.reports, first.stop);
-      const ev = canOvercall(plan, first, report) && realRanges(sol, first, onPost(plan))
+      const alone = canPlayOut(plan, first, sol.off);
+      const ev = report && (alone || (canOvercall(plan, first, report) && realRanges(sol, first, onPost(plan))))
         ? await compute<OvercallEv | null>({ kind: 'overcall', plan, strat: { push: sol.push, call: sol.call, forced: sol.forced }, turn: first }, { signal }) : null;
       const over = ev && overcallInHeroBb(plan, ev, report!);
-      return { last: cur, show: { ...base, turn: first, over, free: over ? null : turn.free, res: null } };
+      return { last: cur, show: { ...base, turn: first, over, free: over ? null : turn.free ?? (sol.off[first.stop.opener] ? 'stack quá ngắn, lời giải một người call không dùng được ở đây' : null), res: null } };
     }
     const res = (first.stop ? resolveHand(plan, sol, 'fold') : first) as HandResult;
     const next = finishHand(from, plan, res, { auto: true });
@@ -164,10 +165,13 @@ async function advance() {
     const { last, show, table = null } = await startAhead(run).p;
     if (g !== gen) return;
     ahead = null;
+    if (show?.res && openSide(show, { auto: true })) { store.set({ loading: false }); return; }
+    const pre = show?.turn && !show.res ? keptPre(handId(show)) : undefined;
     if (show?.res && dealtOut(show.plan, show.res)) { store.set({ loading: false, table: null }); void dealOut(run, last, show); return; }
     commit(last);
     store.set({ cur: show, table, loading: false });
-    if (table && !table.res) playOn(table);
+    if (pre) answer(pre);
+    else if (table && !table.res) playOn(table);
     else if ((show?.res || table) && !last.finish && mounted) startAhead(last); // the next stretch, while the result is read
   } catch (e) {
     if (g !== gen) return;
@@ -185,7 +189,8 @@ function playOn(table: OnTable) {
   live.watch((view) => { if (mine() && view.status !== 'done') store.set({ table: { ...table, view } }); });
   live.done.then((view) => {
     if (!mine()) return;
-    const next = finishHand(from, plan, view.result!, tableRecord(from, plan, view));
+    const record = tableRecord(from, plan, view), extra = table.pre?.extra;
+    const next = finishHand(from, plan, view.result!, extra ? { ...(extra.auto && view.decisions.length ? {} : extra), table: record.table } : record);
     commit(next);
     dropKept();
     store.set({ table: { ...table, view, res: view.result } });
@@ -208,10 +213,24 @@ function answer(act: HeroAct) {
   if (!cur?.turn || cur.res || cur.dealing || loading || !run || (act === 'over' && !cur.turn.canOver) || (act === 'fold' && isFree(cur.turn))) return;
   const done = answerHand(cur, act);
   if (!done) return;
+  if (openSide(done.cur, done.extra)) return;
   if (dealtOut(cur.plan, done.cur.res!)) { void dealOut(run, done.next, done.cur); return; }
   commit(done.next);
   store.set({ cur: done.cur });
   if (!done.next.finish) startAhead(done.next); // played while the user reads the result
+}
+
+const handId = (x: Pick<Shown, 'from' | 'plan'>) => `${x.from.rng}.${x.plan.no}`;
+/** After a shove he and others, or others while he is all-in, still have chips: the hand goes on from the flop on the table with streets (B-135). */
+function openSide(done: Shown, extra: FinishExtra): boolean {
+  const { plan, from, skipped, sol, act } = done, start = done.res && dealtOut(plan, done.res) ? sideStart(plan, sol, done.res) : null;
+  if (!start) return false;
+  const { open } = from.settings, id = handId(done);
+  if (act) keepPre(id, act);
+  const live = startLive(id, plan, { openBb: open.openBb, sbLimp: open.sb === 'limpRaise' }, start), table: OnTable = { plan, from, skipped, live, view: live.view!, res: null, keep: () => {}, pre: { cur: done, extra } };
+  store.set({ cur: null, table });
+  playOn(table);
+  return true;
 }
 
 /** He is in a showdown: the board comes street by street. */
@@ -233,15 +252,16 @@ async function dealOut(run: RunState, next: RunState, done: Shown) {
 }
 
 /** The hand played out after his answer: the state it leaves and the hand with its grade. null: it cannot be graded. */
-export function answerHand(cur: Shown, act: HeroAct): { next: RunState; cur: Shown } | null {
+export function answerHand(cur: Shown, act: HeroAct): { next: RunState; cur: Shown; extra: FinishExtra } | null {
   const turn = cur.turn!, report = reportFor(cur.sol.reports, turn.stop);
   if (cur.free === null && !report) return null;
   // what earlier callers do against an all-in over the top is a rule of thumb: no grade (realism 4, R-3)
-  const over = !!cur.over && act === 'over', bounty = !!cur.over && cur.over.diff < 0 && bountyInPlay(cur.plan, turn, cur.from.settings.eventType), unvalued = over || bounty;
+  const over = !!cur.over && act === 'over' && turn.others.length > 0, bounty = !!cur.over && cur.over.diff < 0 && bountyInPlay(cur.plan, turn, cur.from.settings.eventType), unvalued = over || bounty;
   const scored = unvalued ? null : cur.over ? scoreOvercall(cur.from, cur.plan, turn, cur.over, act) : cur.free === null ? scoreRunDecision(cur.from, cur.plan, report!, act) : null;
   const res = resolveHand(cur.plan, cur.sol, act) as HandResult;
-  const next = finishHand(cur.from, cur.plan, res, scored ? { decision: scored.decision } : { free: freeDecision(cur.plan, turn, act) });
-  return { next, cur: { ...cur, ...(unvalued ? { over: null, free: over ? 'đã có người call trước, chưa có số liệu cho all-in lại ở đây' : 'nếu chỉ tính chip thì fold, nhưng bạn có thể loại người khác để lấy bounty, và phần đó chưa được tính' } : {}), act, score: scored?.score ?? null, res } };
+  const extra: FinishExtra = scored ? { decision: scored.decision } : { free: freeDecision(cur.plan, turn, act) };
+  const next = finishHand(cur.from, cur.plan, res, extra);
+  return { extra, next, cur: { ...cur, ...(unvalued ? { over: null, free: over ? 'đã có người call trước, chưa có số liệu cho all-in lại ở đây' : 'nếu chỉ tính chip thì fold, nhưng bạn có thể loại người khác để lấy bounty, và phần đó chưa được tính' } : {}), act, score: scored?.score ?? null, res } };
 }
 
 /** Next hand: the answered hand stays on screen (dimmed) until the next one arrives (QA U-4). */
@@ -444,7 +464,21 @@ function TableHand({ t, run, busy }: { t: OnTable; run: RunState; busy: boolean 
     <>
       {!!t.skipped.length && !t.res && <Skipped lines={t.skipped} />}
       <RunTable v={t.view} icm={t.plan.game.mode === 'icm'} act={t.live.act} skip={t.live.skip} busy={busy} next={t.res && !run.finish ? next : null} result={run.log.filter((x) => x.no === t.plan.no).map((x) => x.text).join(' · ')} />
+      {t.res && t.pre?.cur.act && <PreAnswer cur={t.pre.cur} extra={t.pre.extra} />}
     </>
+  );
+}
+
+/** What the grade of a call beside players with chips leaves out. */
+const NO_LATER_BETS = 'Điểm này tính như không ai cược thêm sau flop.';
+/** His answer to the shove, under the hand that went on after it. */
+function PreAnswer({ cur: { score, free, over, act }, extra: { decision } }: { cur: Shown; extra: FinishExtra }) {
+  return (
+    <p className="small">Trước flop: {score && decision
+      ? <>bạn {decision.action} <GradeBadge grade={score.grade} />{score.action !== score.best && <>; tốt nhất là <b>{decision.best}</b>, mất {score.lossBb.toFixed(2)}bb</>}
+        {over && act !== 'fold' && <>. Ước lượng bằng cách chơi thử: {over.diff >= 0 ? 'lời' : 'lỗ'} khoảng {Math.abs(over.diff).toFixed(1)}bb so với fold{over.equity !== undefined && over.need !== undefined && <>, equity khoảng {Math.round(100 * over.equity)}%, cần khoảng {Math.round(100 * over.need)}%</>}</>}
+        {act !== 'fold' && '. '}{act !== 'fold' && NO_LATER_BETS}</>
+      : <>không chấm: {free}.</>}</p>
   );
 }
 
@@ -511,7 +545,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
   /** After the shove two players or more still have chips: at a real table they play on for the side pot (BACKLOG B-135). */
   const shover = node ? (node.action === 'call' ? node.opener : hero) : -1;
   const sidePot = !!res && shover >= 0 && !res.acts.includes('over') && res.inHand.filter((p) => live[p] > live[shover] + 1e-9).length > 1;
-  const SIDE = `Ở bàn thật, ${sidePot && live[hero] > live[shover] + 1e-9 ? 'bạn và những' : 'những'} người còn chip vẫn cược tiếp cho side pot. Bản này chưa có phần đó nên mở hết board.`;
+  const SIDE = `Ở bàn thật, ${sidePot && live[hero] > live[shover] + 1e-9 ? 'bạn và những' : 'những'} người còn chip vẫn cược tiếp cho side pot. Bài tập này không có phần đó nên mở hết board.`;
   const promptId = `tr-prompt-${plan.no}`;
   const need = turn && callPrice(turn);
   /** His equity against everyone in, and what the call needs (ICM included). */
@@ -569,9 +603,9 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
         </div>
       )}
       {note && <p className="small muted dr-note">{note}</p>}
-      {asking && s.over && turn!.canOver && <p className="small muted">All-in lại ở đây không được chấm: chưa có số liệu cho việc người đã call sẽ làm gì. Raise nhỏ hơn all-in, bàn thật có khi được, ở đây chưa có.</p>}
+      {asking && s.over && turn!.canOver && turn!.others.length > 0 && <p className="small muted">All-in lại ở đây không được chấm: chưa có số liệu cho việc người đã call sẽ làm gì. Raise nhỏ hơn all-in, bàn thật có khi được, ở đây chưa có.</p>}
       {asking && s.over && bountyInPlay(plan, turn!, run.settings.eventType) && <p className="small muted">Bounty chưa được tính. Khi chip nói fold mà bạn có thể ăn bounty, câu này không chấm.</p>}
-      {asking && checksDown && <p className="small muted">Sau khi {isFree(turn!) ? 'check' : 'call'}, bài mở hết tới river: bản này chưa có cược thêm ở side pot.</p>}
+      {asking && checksDown && <p className="small muted">{act === answer ? `Sau khi ${isFree(turn!) ? 'check' : 'call'}, nếu còn người khác có chip thì ván đánh tiếp cho side pot.` : `Sau khi ${isFree(turn!) ? 'check' : 'call'}, bài mở hết tới river: bài tập này không có cược thêm ở side pot.`}</p>}
       {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.</p>}
       {score && decision && (
         <div className={`dr-feedback dr-g-${score.grade}`}>
@@ -581,11 +615,12 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
               : <>Bạn {decision.action}; tốt nhất là <b>{decision.best}</b> — EV mất {score.lossBb.toFixed(2)}bb{score.lossShare !== null && <> ({fmtBuyIns(decision.lossBuyIns!)} buy-in)</>}.</>}
           </p>
           <p className="small muted">
-            {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range của những người đã vào pot, call ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${score.stakeBb.toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0.3bb coi như ngang nhau.`
+            {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range ${node!.action === 'open' ? 'call của những người sau bạn' : 'của những người đã vào pot'}, ${word} ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${score.stakeBb.toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0.3bb coi như ngang nhau.`
               : `Solver ${word} ${hand} ở đây ${Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.`}
             {odds ? ` Equity của ${hand} khoảng ${odds.have}%; call cần khoảng ${odds.need}%${icmMore ? ` (nếu chỉ tính chip${later ? ' và không ai call thêm' : ''}: ${price}%, phần chênh là ICM${later ? ' và người sau bạn' : ''})` : later ? `, đã tính cả người sau bạn có thể call (chưa tính họ: ${price}%)` : ''}.`
               : price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
             {softened && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}
+            {checksDown && act === answer && ` ${NO_LATER_BETS}`}
             {s.act === 'over' && ' Điểm chỉ so vào tiền với fold, chưa so call với all-in lại.'}
             {word === 'call' && hasBounty(run.settings.eventType) && ' Chưa tính bounty: giải thật call rộng hơn khi bạn loại được đối thủ.'}
           </p>
@@ -720,7 +755,7 @@ function RunSide({ run }: { run: RunState }) {
           đối thủ open theo lời giải stack đều gần nhất; sau flop hai người được giải với ít cỡ cược (gần tiền theo ICM, xa tiền theo chip); pot từ ba người trở lên đối thủ chơi theo quy tắc gần đúng, kể cả khi bạn đã fold.
         </p>
         <p className="muted small">
-          Bàn ngắn hơn: chỉ có shove hoặc fold, đối thủ chơi cân bằng push/fold. Lời giải tính tối đa một người call. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,
+          Bàn ngắn hơn: chỉ có shove hoặc fold, đối thủ chơi cân bằng push/fold. Lời giải tính tối đa một người call. Dưới khoảng 6bb cách tính đó cho range quá rộng, nên range của đối thủ (và của stack lớn ngồi trước những stack như vậy) được thu về mức của lời giải cho phép nhiều người call (mẫu: stack đều, chipEV), và lượt của bạn được chấm bằng cách chơi thử với range đó. Sau shove, ai trong pot còn chip thì đánh tiếp flop, turn, river cho side pot. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,
           giới hạn điểm rộng gấp đôi. Đối thủ phía sau một shove và một call chỉ vào thêm với tay đủ mạnh cho pot nhiều người (theo ICM: AA, KK, QQ, AK), hoặc khi giá rất rẻ. Chưa tính bounty. Người ở bàn khác là một nhóm (số người + tổng chip), bị loại theo tỉ lệ ước lượng từ chính bàn
           push/fold; sát vùng tiền, người bị loại cùng ván ở các bàn khác nhau tính đồng hạng (hand for hand); blind đi theo ghế BB (không có dead button). Số ván mỗi mức ít dần khi stack trung bình dày lên.
         </p>

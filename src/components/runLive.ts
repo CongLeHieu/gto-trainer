@@ -6,7 +6,7 @@ import { Choice, fits } from '../lib/play/playHand';
 import { playTable, TableDeps, TableRules, TableView } from '../lib/play/tableHand';
 import type { PreflopSolution } from '../lib/preflopService';
 import { browserStore, readJson } from '../lib/settingsStorage';
-import type { HandPlan } from '../lib/tourneyRun';
+import type { HandPlan, HeroAct, SideStart } from '../lib/tourneyRun';
 import { liveSolve } from './liveSolve';
 
 const KEY = 'gto.tourneyRunHand';
@@ -15,7 +15,7 @@ export const RUNOUT_MS = 1100;
 /** A choice and the question it answered. */
 interface Answer { q: string; c: Choice }
 /** `id`: which hand of which run. */
-interface Kept { id: string; choices: Answer[] }
+interface Kept { id: string; choices: Answer[]; /** His answer to the shove, when the hand went on after it. */ pre?: HeroAct }
 /** The question in words: a villain can act otherwise when the street is solved again, and then the old answer does not count. */
 const question = (v: TableView): string => { const a = v.ask!; return [a.street, a.pot.toFixed(2), a.toCall.toFixed(2), ...v.acts.map((x) => `${x.seat}${x.text}`), ...a.options.map((o) => o.label)].join('|'); };
 
@@ -24,6 +24,9 @@ function keptChoices(id: string): Answer[] {
   const x = readJson(KEY);
   return isObject(x) && x.id === id && Array.isArray(x.choices) && x.choices.every((y) => isObject(y) && typeof y.q === 'string' && isChoice(y.c)) ? [...x.choices] : [];
 }
+/** His answer to the shove of hand `id`, which goes on after the flop. */
+export const keepPre = (id: string, pre: HeroAct) => { if (keptPre(id) !== pre) browserStore.setItem(KEY, JSON.stringify({ id, choices: [], pre } satisfies Kept)); };
+export const keptPre = (id: string): HeroAct | undefined => { const x = readJson(KEY); return isObject(x) && x.id === id && ['play', 'over', 'fold'].includes(x.pre as string) ? x.pre as HeroAct : undefined; };
 export const dropKept = () => browserStore.removeItem(KEY);
 
 /** Aborts with the first of the two (AbortSignal.any is missing in browsers still in use). */
@@ -49,10 +52,10 @@ export interface LiveHand {
   stop(): void;
 }
 
-export function startLive(id: string, plan: HandPlan, rules: TableRules): LiveHand {
+export function startLive(id: string, plan: HandPlan, rules: TableRules, from?: SideStart): LiveHand {
   const ctl = new AbortController(), { signal } = ctl;
   const live = <T>(p: Promise<T>): Promise<T> => p.then((x) => { signal.throwIfAborted(); return x; });
-  const kept = keptChoices(id), choices: Answer[] = [];
+  const kept = keptChoices(id), pre = keptPre(id), choices: Answer[] = [];
   let answer: ((c: Choice) => void) | null = null, isReady: (v: TableView) => void = () => {}, failed: (e: unknown) => void = () => {};
   const ready = new Promise<TableView>((ok, no) => { isReady = ok; failed = no; });
   let onView: ((v: TableView) => void) | null = null, seen: () => void = () => {}, hurry: () => void = () => {};
@@ -83,12 +86,12 @@ export function startLive(id: string, plan: HandPlan, rules: TableRules): LiveHa
       if (!a) return;
       answer = null;
       choices.push({ q: question(hand.view!), c });
-      browserStore.setItem(KEY, JSON.stringify({ id, choices } satisfies Kept));
+      browserStore.setItem(KEY, JSON.stringify({ id, choices, ...(pre ? { pre } : {}) } satisfies Kept));
       a(c);
     },
     stop: () => ctl.abort(),
   };
-  hand.done = playTable(plan, rules, deps);
+  hand.done = playTable(plan, rules, deps, from);
   hand.done.then(isReady, failed);
   ready.catch(() => {});
   return hand;

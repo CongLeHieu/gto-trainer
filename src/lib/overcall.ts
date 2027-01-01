@@ -53,7 +53,7 @@ function drawer(w: Float64Array, rand: () => number): () => { cls: number; combo
 /** What the hero's call is worth at `turn`; null when the ranges are empty (a player is in with a hand he never goes in with). */
 export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, deals = OVERCALL_DEALS, seed = plan.no): OvercallEv | null {
   const hero = plan.heroPos, n = plan.stacks.length, rand = rng(seed);
-  const inNow = [turn.stop.opener, ...turn.others];
+  const open = turn.stop.action === 'open', inNow = open ? turn.others : [turn.stop.opener, ...turn.others];
   const draws = inNow.map((p) => ({ p, w: weightsOf(plan, strat, turn, p) }));
   if (draws.some(({ w }) => !w.some((x) => x > 0))) return null;
   const draw = draws.map(({ p, w }) => ({ p, next: drawer(w, rand) }));
@@ -115,6 +115,6 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
   const need = equity - diff / slope;
   return {
     diff, se: Math.sqrt(Math.max(0, squares / deals - diff * diff) / deals), chipValue,
-    ...(slope > 0 && need > 0 && need < 1 ? { equity, need } : {}),
+    ...(!open && slope > 0 && need > 0 && need < 1 ? { equity, need } : {}),
   };
 }
