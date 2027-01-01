@@ -1,0 +1,21 @@
+// Last hands of a run with a side pot (finish, places, chips), and how often a graded lone call is followed by a side pot: npx vite-node qa/scripts/r12-realism-final.mts
+import { HAND_CLASSES } from '../../src/lib/hands'; import { posts } from '../../src/lib/chips'; import { solveMultiPushFold } from '../../src/lib/pushfoldMulti'; import { realStrategy } from '../../src/lib/shortRanges';
+import { playTable } from '../../src/lib/play/tableHand'; import { tableRecord } from '../../src/lib/play/tableRun';
+import { canPlayOut, dealPlan, defaultRunConfig, finishHand, resolveHand, sideStart, startRun, prizeOf, type HandResult } from '../../src/lib/tourneyRun';
+import { sitePreset, withEventType, withFieldSize } from '../../src/lib/tournament'; import { shippedTieMatrix } from '../../tests/helpers';
+const base = withEventType(withFieldSize(sitePreset('gg'), 1000), 'freezeout'), R = Math.random, c: Record<string, number> = {}, inc = (k: string) => { c[k] = (c[k] ?? 0) + 1; }; const sum = (x: number[]) => x.reduce((a, y) => a + y, 0);
+for (let i = 0; i < 4000; i++) {
+  const st = startRun(base, { ...defaultRunConfig(base), start: 'finalTable' as never }, i); let k = 0; st.fieldCount = 0; st.fieldChips = 0; const n = 3 + (i % 2);
+  st.seats = st.seats.map((x) => (x && (x.id === 0 || k++ < n - 1) ? { ...x, chips: Math.round(40 * (x.id === 0 ? 11 : 1 + 9 * R())) / 40 } : null)); st.total = sum(st.seats.map((x) => x?.chips ?? 0)); st.button = st.seats.findIndex(Boolean);
+  const plan = dealPlan(structuredClone(st)), f = HAND_CLASSES.map(() => 0.8), strat = { push: plan.stacks.map(() => f), call: plan.stacks.map(() => plan.stacks.map(() => f)), forced: [] as boolean[][] };
+  const first = resolveHand(plan, strat), res = (first.stop ? resolveHand(plan, strat, 'play') : first) as HandResult, go = sideStart(plan, strat, res); if (!go || !res.inHand.includes(plan.heroPos)) continue;
+  const v = await playTable(plan, { openBb: 2.2, sbLimp: true }, { preflop: async () => { throw 1; }, solve: async () => { throw 1; }, pause: async () => {}, show: () => {}, choose: async (x: any) => x.ask.options.length - 1 } as never, go), fin = v.result!.final;
+  const nx = finishHand(st, plan, v.result!, { free: true, table: tableRecord(st, plan, v).table }), left = fin.filter((x) => x > 1e-9).length, out = fin[plan.heroPos] < 1e-9;
+  inc('side'); if (left === 1 && !out) { inc('won'); if (!nx.finish?.won || nx.finish.place !== 1) inc('BAD won'); } else if (out) { inc('out'); const live = posts({ stacks: plan.stacks, ante: plan.game.ante }).live, up = fin.filter((x, p) => p !== plan.heroPos && (x > 1e-9 || live[p] > live[plan.heroPos])).length; const ties = fin.filter((x, p) => p !== plan.heroPos && x < 1e-9 && Math.abs(live[p] - live[plan.heroPos]) < 1e-9).length; if (ties) inc('tie'); else if (nx.finish?.place !== up + 1) inc('BAD place'); if (Math.abs(nx.finish!.prize - prizeOf(st, nx.finish!.place)) > 1e-9) inc('BAD prize'); }
+  else { if (nx.finish) inc('BAD finish'); if (Math.abs(sum(nx.seats.map((x) => x?.chips ?? 0)) - st.total) > 1e-6) inc('BAD chips'); }
+}
+console.log(c);
+const m = shippedTieMatrix(); let calls = 0, side = 0, out = 0, pot = 0; const memo = new Map();
+for (let i = 0; i < 12000; i++) { const st = startRun(base, { ...defaultRunConfig(base), start: 'mid' as never }, 5e5 + i); const order = st.seats.length; st.button = st.seats.findIndex((x) => x?.id === 0); let q = 0; st.seats.forEach((x) => { if (x) x.chips = x.id === 0 ? 12 : 12; }); const b = st.button; st.seats[(b + order - 2) % order]!.chips = 3; void q;
+  const plan = dealPlan(structuredClone(st)); const key = plan.stacks.join(); if (!memo.has(key)) memo.set(key, realStrategy(plan.game, solveMultiPushFold(m, plan.game, { evs: false }))); const s = memo.get(key), t = resolveHand(plan, s); if (!t.stop || t.stop.action !== 'call' || t.others.length || plan.stacks[t.stop.opener] > 3.5) continue; inc('shove from ' + plan.labels[t.stop.opener]); calls++; if (canPlayOut(plan, t, s.off)) out++; const r = resolveHand(plan, s, 'play') as HandResult; if (sideStart(plan, s, r)) { side++; pot += sum(r.pots.map((x) => x.amount)); } }
+console.log(c, { calls, playedOut: out, side, rate: side / calls, pot: pot / side });

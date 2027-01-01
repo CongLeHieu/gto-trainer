@@ -396,6 +396,8 @@ export interface HandResult {
   winner: number | null;
   /** Every pot was split. */
   tie: boolean;
+  /** Put in by position before the flop, antes left out (push/fold hands). */
+  paid?: number[];
 }
 /** 'callFold': called the shove, then folded to the hero's all-in over it. */
 export type SeatAct = 'fold' | 'shove' | 'call' | 'callFold' | 'over' | 'walk' | 'blind' | null;
@@ -527,7 +529,42 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct):
   const sole = pots.every((x) => x.winners.length === 1 && x.winners[0] === pots[0].winners[0]);
   return {
     shover, caller, acts, inHand: alive, pots, final, winner: showdown && pots.length && sole ? pots[0].winners[0] : null,
-    tie: showdown && pots.every((x) => x.winners.length > 1),
+    tie: showdown && pots.every((x) => x.winners.length > 1), paid: bet,
+  };
+}
+
+/** A hand that goes on after the flop from a shove and its calls: what was put in, who is in, the story and the hands each seat can have (weight by class). */
+export interface SideStart { paid: number[]; inHand: boolean[]; acts: { seat: number; text: string }[]; reach: number[][] }
+/** After a shove two players or more have chips left: they play on for the side pot (B-135). null: the board just comes. */
+export function sideStart(plan: HandPlan, strat: RunStrategy, res: HandResult): SideStart | null {
+  const { shover, paid, inHand } = res, { live } = posts({ stacks: plan.stacks, ante: plan.game.ante });
+  if (shover === null || !paid || inHand.filter((p) => live[p] - paid[p] > EPS).length < 2) return null;
+  // in the order of the table, each call with the chips it adds (as after the flop): the answers to an all-in over the top come after it
+  const { blind } = posts({ stacks: plan.stacks, ante: plan.game.ante }), over = res.acts.indexOf('over'), to = Math.max(live[shover], BIG_BLIND);
+  const acts: SideStart['acts'] = [], call = (x: number) => (x > EPS ? `Call ${fmtStack(x)}bb` : 'Check');
+  res.acts.forEach((a, seat) => {
+    const first = Math.min(to, live[seat]), early = seat < over && (a === 'call' || a === 'callFold');
+    const text = a === 'fold' ? 'Fold' : a === 'shove' || a === 'over' || a === 'blind' ? `All-in ${fmtStack(paid[seat])}bb` : a === null ? null : early ? call(first - blind[seat]) : a === 'walk' ? 'Check' : call(paid[seat] - blind[seat]);
+    if (text) acts.push({ seat, text });
+  });
+  res.acts.forEach((a, seat) => {
+    const more = paid[seat] - Math.min(to, live[seat]);
+    if (a === 'callFold') acts.push({ seat, text: 'Fold' }); else if (a === 'call' && seat < over && more > EPS) acts.push({ seat, text: call(more) });
+  });
+  // the run itself says who goes in: behind a call or a blind all-in on its post that is not the solution's range against the shove alone
+  const heroAct: HeroAct = res.acts[plan.heroPos] === 'over' ? 'over' : res.acts[plan.heroPos] === 'fold' ? 'fold' : 'play';
+  const isIn = (p: number, h: number, u: number) => (resolveHand({ ...plan, cls: plan.cls.map((c, q) => (q === p ? h : c)), u: plan.u.map((x, q) => (q === p ? u : x)) }, strat, heroAct) as HandResult).inHand.includes(p);
+  const goesIn = (p: number, h: number): number => {
+    if (p === shover) return strat.push[p]?.[h] ?? 1;
+    if (res.acts[p] === 'blind' || strat.forced[shover]?.[p]) return 1;
+    if (p === plan.heroPos) return callFreq(strat, shover, p, h, 1);
+    return !isIn(p, h, 0) ? 0 : isIn(p, h, 1 - 1e-12) ? 1 : callFreq(strat, shover, p, h, 1);
+  };
+  // the hand itself is always part of the range
+  const weight = (p: number, h: number) => Math.max(h === plan.cls[p] ? 0.02 : 0, goesIn(p, h));
+  return {
+    paid: [...paid], inHand: plan.stacks.map((_, p) => inHand.includes(p)), acts,
+    reach: plan.stacks.map((_, p) => HAND_CLASSES.map((_c, h) => (inHand.includes(p) ? weight(p, h) : 0))),
   };
 }
 
@@ -777,11 +814,14 @@ export function overcallSkip(plan: HandPlan, { stop, others, toCall, potAll }: H
   const skip = runSkip(plan.stacks, stop);
   if (skip) return skip;
   const to = blind[hero] + toCall, most = Math.max(...[stop.opener, ...others].map((p) => live[p]));
-  if (Math.min(live[hero], most) - to > SIDE_POT_MAX * (potAll + toCall)) return 'sau khi call, bạn và người khác còn nhiều chip để đánh tiếp ở side pot, mà bản này chưa chơi phần đó';
+  if (Math.min(live[hero], most) - to > SIDE_POT_MAX * (potAll + toCall)) return 'sau khi call, bạn và người khác còn nhiều chip để đánh tiếp ở side pot, và phần đó chưa được tính';
   return null;
 }
 export const canOvercall = (plan: HandPlan, turn: HeroStop, report: StudyReport | undefined): boolean =>
   turn.stop.action === 'call' && turn.others.length > 0 && overcallSkip(plan, turn, report) === null;
+/** Nobody has called yet, but the one-caller solution is far too wide here (shortRanges.ts `off`): his shove or call is played out against real ranges instead. */
+export const canPlayOut = (plan: HandPlan, turn: HeroStop, off: readonly boolean[]): boolean =>
+  off[turn.stop.opener] === true && turn.others.length === 0 && turn.toCall * (turn.stop.action === 'open' ? 1 : 0) === 0 && runSkip(plan.stacks, turn.stop) === null;
 
 /** How many hands (%) the shover goes all-in with, and the first caller calls with. */
 export function overcallRanges(strat: RunStrategy, { stop, others }: HeroStop, posted: readonly boolean[]): { shove: number; call: number | null; caller: number | null } {
@@ -803,7 +843,9 @@ export function realRanges(strat: RunStrategy, turn: HeroStop, posted: readonly 
 /** Bounties are played for and he can win one here: a call is worth more than overcall.ts says, so its "fold" is not a verdict. */
 export function bountyInPlay(plan: HandPlan, { stop, others }: HeroStop, eventType: TournamentSettings['eventType']): boolean {
   const mine = plan.stacks[plan.heroPos];
-  return hasBounty(eventType) && [stop.opener, ...others].some((p) => plan.stacks[p] <= mine + EPS);
+  // his own shove: anybody behind him whom he covers can be the one who calls
+  const rivals = stop.action === 'open' ? plan.stacks.map((_, p) => p).filter((p) => p > stop.hero || others.includes(p)) : [stop.opener, ...others];
+  return hasBounty(eventType) && rivals.some((p) => plan.stacks[p] <= mine + EPS);
 }
 
 /** The value in bb of the hero's own stack, the unit of every other grade (drill.ts heroUnitOf): overcall.ts counts in the table's average bb. */
@@ -820,11 +862,11 @@ export function scoreOvercall(st: RunState, plan: HandPlan, turn: HeroStop, { di
   const action = act === 'fold' ? 'fold' : 'play', best = diff >= 0 ? 'play' : 'fold', stakeBb = Math.min(cap, Math.abs(diff));
   const lossBb = action === best ? 0 : stakeBb, tie = Math.abs(diff) < Math.max(OVERCALL_TIE_BB, 2 * se), lossShare = icm ? (action === best ? 0 : Math.abs(diff) * chipValue) : null;
   const grade = tie && lossBb > 0 ? 'correct' : gradeOf(lossBb / 2, 0);
-  const { pos, stackBb, title, hand } = freeDecision(plan, turn, act);
+  const { pos, stackBb, title, hand } = freeDecision(plan, turn, act), word = turn.stop.action === 'open' ? 'shove' : 'call';
   return {
     score: { action, best, evPlay: diff * chipValue, evFold: 0, freqChosen: tie ? 0.5 : 0, lossBb, stakeBb, lossShare, grade },
     decision: {
-      no: plan.no, level: st.level, pos, stackBb, title, hand, action: act === 'over' ? 'all-in lại' : actName(act, 'call'), best: actName(best, 'call'), grade,
+      no: plan.no, level: st.level, pos, stackBb, title, hand, action: act === 'over' ? 'all-in lại' : actName(act, word), best: actName(best, word), grade,
       ev_loss_bb: lossBb, stake_bb: stakeBb, ev_loss_icm: lossShare, lossBuyIns: lossShare === null ? null : lossShare * st.pool, mode: plan.game.mode,
     },
   };

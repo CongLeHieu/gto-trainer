@@ -17,7 +17,7 @@ import { callNode, isCallKind, isOpenerHero, nearestGridStack, PF_KIND_NODE, Pre
 import { ActionKind, classesToCombos, comboIndex, NUM_COMBOS, PostflopConfig, STREETS } from '../postflop/postflop';
 import { resultWorth } from '../postflop/utility';
 import { gameUtility, MultiGame } from '../pushfoldMulti';
-import { HandPlan, HandResult, SeatAct } from '../tourneyRun';
+import { HandPlan, HandResult, SideStart, SeatAct } from '../tourneyRun';
 import { act, allInHand, Betting, legal, Move, nextStreet, playersIn, startPreflop } from './betting';
 import { GTO_BOT } from './bots';
 import { callPrice, CallSpot, shareAgainst } from './callPrice';
@@ -151,7 +151,8 @@ const OFF_LINE = 'cỡ raise trước đó không có trong lời giải';
 const NO_PREFLOP = 'máy không giải được tình huống này';
 const NO_NODE = 'chưa có lời giải cho đường đánh này';
 
-export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDeps): Promise<TableView> {
+/** `from`: the betting before the flop is over (a push/fold hand with a side pot): the hand goes on from the flop. */
+export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDeps, from?: SideStart): Promise<TableView> {
   const n = plan.stacks.length, hero = plan.heroPos, rand = rng(Math.floor(plan.u[0] * 2 ** 32) ^ plan.no);
   const stacks = plan.stacks.map((x) => Math.min(PREFLOP_MAX_STACK, Math.max(SEAT_MIN_STACK, x)));
   const { blind, ante, live } = posts({ stacks: plan.stacks, ante: plan.game.ante });
@@ -433,6 +434,12 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     return beginFlop(flop());
   };
 
+  if (from) {
+    const paid = [...from.paid];
+    s = { ...s, bet: paid, paid: [...paid], behind: live.map((x, p) => Math.max(0, x - paid[p])), inHand: [...from.inHand], turn: null };
+    from.reach.forEach((r, p) => { reach[p] = Float64Array.from(r); guessed[p] = true; });
+    for (const a of from.acts) said(a.seat, a.text);
+  }
   show();
   while (s.turn !== null) {
     const p = s.turn;
@@ -468,7 +475,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   /** Shows the table. He is all-in and two or more others still bet for the side pot: he sees each of their moves and streets. */
   async function watched(): Promise<void> {
     const on = s.inHand[hero] && s.behind[hero] < 1e-9 && !v.result;
-    show(on ? { runout: 'Bạn đã all-in. Những người còn chip vẫn cược tiếp cho side pot.', waiting: undefined, status: 'think' } : {});
+    const more = playersIn(s).filter((p) => p !== hero && s.behind[p] > 1e-9).length > 1;
+    show(on ? { runout: more ? 'Bạn đã all-in. Những người còn chip vẫn cược tiếp cho side pot.' : 'Bạn đã all-in, chờ người còn lại.', waiting: undefined, status: 'think' } : {});
     if (on) await deps.pause?.();
   }
 
@@ -665,7 +673,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
         move(p, m.kind, m.to);
       } else {
         const before = raiser !== null && p !== raiser && s.inHand[raiser] && !s.acted[raiser] && s.behind[raiser] > 1e-9;
-        const place = inRange(rank, weights[p]), f = (i: number) => postRule({ rank: rank[i], place: place[i], draw: !!draw[i], others, price, canRaise: !!can.raise, cbet: p === raiser, before });
+        const place = inRange(rank, weights[p]), f = (i: number) => postRule({ rank: rank[i], place: place[i], draw: !!draw[i], others, price, canRaise: !!can.raise, cbet: p === raiser, before, dry: playersIn(s).some((q) => q !== p && s.behind[q] < 1e-9 && s.bet[q] < 1e-9) });
         const mine = f(comboIndex(...plan.cards[p])), keys = ['passive', 'call', 'aggressive'] as const, i = botChoice(keys.map((k) => mine[k]), rand);
         const next = weights[p].map((x, c) => (rank[c] < 0 ? 0 : x * f(c)[keys[i]]));
         if (next.some((x) => x > 0)) weights[p] = next;
@@ -694,6 +702,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   async function finish(): Promise<TableView> {
     const inHand = playersIn(s), shown = inHand.length > 1, board = plan.board;
     if (shown && s.inHand[hero] && v.board.length < 5) await runOut();
+    else v = { ...v, runout: undefined }; // the last bet was on the river: nothing was run out
     const { final, pots } = settle({
       stacks: plan.stacks, ante, anteType: plan.game.ante.type, bet: s.paid, inHand: s.inHand, score: (p) => evaluate([...plan.cards[p], ...board]),
     });

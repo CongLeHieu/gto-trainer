@@ -51,7 +51,8 @@ export type DrillSolution = StudySolution;
  * the reports of the hero's possible nodes (open shove when not the BB, call vs every earlier opener), from one full
  * solve with action EVs at the solver's default target.
  */
-export type RunSolution = Pick<MultiPushFoldResult, 'push' | 'call' | 'forced'> & { reports: StudyReport[]; ms: number; cached: boolean };
+/** Ranges cut to real widths (shortRanges.ts); `off`: openers whose solution was far too wide, so its `reports` must not grade. */
+export type RunSolution = Pick<MultiPushFoldResult, 'push' | 'call' | 'forced'> & { off: boolean[]; reports: StudyReport[]; ms: number; cached: boolean };
 /** Preflop Study (B-42 / B-43): one opener sub-game, from the shipped grid or solved (preflopService.ts). */
 export type { PreflopSolution } from './preflopService';
 
@@ -177,7 +178,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     const n = msg.game.stacks.length;
     const nodes: StudyNode[] = Array.from({ length: msg.hero }, (_, k) => ({ action: 'call' as const, hero: msg.hero, opener: k }));
     if (msg.hero < n - 1) nodes.unshift({ action: 'open', hero: msg.hero, opener: msg.hero });
-    return { push: res.push, call: res.call, forced: res.forced, reports: nodes.map((x) => studyReport(m, msg.game, res, x, { bf: false })), ms, cached } satisfies RunSolution;
+    return { ...(await import('./shortRanges')).realStrategy(msg.game, res), reports: nodes.map((x) => studyReport(m, msg.game, res, x, { bf: false })), ms, cached } satisfies RunSolution;
   }
   // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).
   if (msg.kind === 'preflop') {
