@@ -89,6 +89,8 @@ export default function App() {
               </Loading>
             </ErrorBoundary>
           </main>
+          {/* Google asks for both links on the start page (docs/SIGN-IN.md) */}
+          {place === 'plan' && <footer className="app-footer small muted"><a href="/quyen-rieng-tu.html">Quyền riêng tư</a> · <a href="/dieu-khoan.html">Điều khoản</a></footer>}
           <TermPopover />
         </div>
       </TournamentSettingsProvider>

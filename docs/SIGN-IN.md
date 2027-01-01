@@ -1,0 +1,32 @@
+# Sign-in: state and how to open it to everyone
+
+State on 2027-01-01: email link only, sent by the default mail service of Supabase. It writes only to members of the
+project's Supabase team, 2 emails an hour, so nobody else can sign in. No Google, no own domain.
+
+Ready in the code: a "Đăng nhập bằng Google" button that shows by itself once Google is on in Supabase
+(`googleSignInEnabled` in `src/lib/db.ts` asks `GET /auth/v1/settings` when the form opens), Vietnamese errors
+(`src/lib/signIn.ts`), `public/quyen-rieng-tu.html` and `public/dieu-khoan.html` with links on the start page.
+Check: `qa/scripts/sign-in.cjs`.
+
+Before this ships: replace `CONTACT_EMAIL` in both pages (this repo is public: use an address the owner agrees to show).
+
+## Step 1: Google (free, no domain)
+1. Owner, [Google Auth Platform](https://console.cloud.google.com/auth/overview): new project, audience External, support email.
+   Branding: home page `https://gto-trainer-hazel.vercel.app`, privacy `/quyen-rieng-tu.html`, terms `/dieu-khoan.html`.
+   Scopes: only `openid`, `userinfo.email`, `userinfo.profile`. Then **Publish app** (in Testing, only listed users are meant to sign in).
+2. Clients → Web application. JavaScript origin `https://gto-trainer-hazel.vercel.app`, redirect URI
+   `https://rohthrfpeualwcmgdkwx.supabase.co/auth/v1/callback`.
+3. Supabase → Authentication → Providers → Google: paste the client ID and secret (never in this repo), enable.
+4. Supabase → Authentication → URL Configuration: Site URL `https://gto-trainer-hazel.vercel.app`, and the same in Redirect URLs.
+5. Check with an account outside the team; the same email as an existing account must open the same data.
+
+Until Google verifies the brand, its page shows the domain `rohthrfpeualwcmgdkwx.supabase.co` instead of "Nước Chuẩn".
+Google refuses sign-in inside the built-in browsers of other apps (`disallowed_useragent`): open the site in a real browser.
+
+## Step 2: email for everyone (needs an own domain)
+1. Owner buys a domain; add it to Vercel, change the Site URL / redirect URLs, Google branding and origin, `og:url` and the
+   image URLs in `index.html` and `supabase/templates/`.
+2. Resend account, add the domain and its DNS records, make an API key.
+3. Supabase → Authentication → SMTP: `smtp.resend.com`, port 465, user `resend`, password = the API key, sender on the domain.
+   The limit becomes 30 emails an hour (can be raised; Resend Free: 100 a day, 3,000 a month).
+4. Paste `supabase/templates/*.html` (B-75a): custom SMTP unlocks the templates.

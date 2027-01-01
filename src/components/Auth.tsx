@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { flushSync } from 'react-dom';
-import { authLoadState, authStartupDone, getSupabase, onSupabaseReady, restoreSession, SUPABASE_LOAD_MSG, SupabaseLoadError, supabaseConfigured } from '../lib/db';
+import { authLoadState, authStartupDone, getSupabase, googleSignInEnabled, onSupabaseReady, restoreSession, SUPABASE_LOAD_MSG, SupabaseLoadError, supabaseConfigured } from '../lib/db';
+import { signInErrorText } from '../lib/signIn';
 import { signOutAfter } from '../lib/signOut';
 import { useSettingsDialogOpen } from './TournamentSettings';
 import { flushBeginner } from './beginner';
@@ -84,6 +85,16 @@ export function AuthBox({ user }: { user: User | null }) {
   return <SignIn />;
 }
 
+/** Google's "G", in its own colours (their branding rules for the button). */
+const GoogleMark = () => (
+  <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+);
+
 /** Starts loading the client ahead of a sign-in (hover / focus of "Đăng nhập"); never rejects. */
 const prefetchSupabase = () => { getSupabase().catch(() => {}); };
 
@@ -99,12 +110,26 @@ function SignIn() {
   const [open, setOpen] = useState(!!linkErr);
   const [loadErr, setLoadErr] = useState(false); // the supabase-js chunk failed to load (offline): error + "Thử lại"
   const [sending, setSending] = useState(false); // chunk load + request in flight: one link per submit (QA B-66a T-3)
+  const [google, setGoogle] = useState(false); // Google sign-in is on in Supabase: show its button
+  const [leaving, setLeaving] = useState(false); // on the way to Google's page
   const settingsOpen = useSettingsDialogOpen();
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const submit = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (settingsOpen) setOpen(false); }, [settingsOpen]);
+  useEffect(() => {
+    if (!open || google) return;
+    let live = true;
+    void googleSignInEnabled().then((on) => { if (live && on) setGoogle(true); });
+    return () => { live = false; };
+  }, [open, google]);
+  // Back from Google's page can restore this page as it was left: the button works again.
+  useEffect(() => {
+    const shown = (e: PageTransitionEvent) => { if (e.persisted) setLeaving(false); };
+    window.addEventListener('pageshow', shown);
+    return () => window.removeEventListener('pageshow', shown);
+  }, []);
   const close = (e?: Event) => {
     // During a focusout the active element is already the body: Tab out never pulls focus back.
     const inside = box.current?.contains(document.activeElement);
@@ -124,11 +149,36 @@ function SignIn() {
     input.current?.focus();
   };
   const result = (m: string) => { setMsg(m); setOpen(true); };
+  /** A failed sign-in: the chunk did not load (error + "Thử lại"), or an error of the request. */
+  const failed = (err: unknown) => {
+    if (err instanceof SupabaseLoadError) { setMsg(''); setLoadErr(true); setOpen(true); }
+    else result(signInErrorText(err as Error));
+  };
+  /** Leaves for Google's page; Google comes back to the app with the session in the URL, like a sign-in link. */
+  const withGoogle = async () => {
+    if (leaving) return;
+    setLeaving(true);
+    setMsg('');
+    clearSignInLinkError();
+    try {
+      const { error } = await (await getSupabase())!.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin } });
+      if (error) throw error;
+      setLoadErr(false);
+    } catch (err) { setLeaving(false); failed(err); }
+  };
   return (
     <div className="hdr-auth" ref={box}>
       <button ref={btn} aria-expanded={open} aria-controls="auth-popover" onClick={toggle} onPointerEnter={prefetchSupabase} onFocus={prefetchSupabase}>Đăng nhập</button>
       <div id="auth-popover" className="hdr-popover panel" hidden={!open}>
         {linkErr && <p className="error small" role="alert">{linkErr}</p>}
+        {google && (
+          <>
+            <button type="button" className="google-btn" onClick={withGoogle} disabled={leaving} aria-busy={leaving}>
+              <GoogleMark />{leaving ? 'Đang mở trang Google…' : 'Đăng nhập bằng Google'}
+            </button>
+            <p className="muted small">Hoặc nhận link đăng nhập qua email:</p>
+          </>
+        )}
         <form
           className="row small"
           onSubmit={async (e) => {
@@ -140,10 +190,9 @@ function SignIn() {
             try {
               const { error } = await (await getSupabase())!.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
               setLoadErr(false);
-              result(error ? error.message : 'Đã gửi link đăng nhập tới email');
+              result(error ? signInErrorText(error) : 'Đã gửi link đăng nhập tới email');
             } catch (err) {
-              if (err instanceof SupabaseLoadError) { setMsg(''); setLoadErr(true); setOpen(true); }
-              else result(`Lỗi đăng nhập: ${(err as Error).message}`);
+              failed(err);
             } finally {
               // A click on the submit left focus on it, and disabling it dropped focus to the body: give it back.
               const lost = document.activeElement === document.body || document.activeElement === submit.current;
