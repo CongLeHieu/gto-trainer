@@ -96,14 +96,17 @@ export interface PostRule {
   canRaise: boolean;
   /** He raised last before the flop and it is the flop. */
   cbet: boolean;
+  /** The last raiser still acts after him on the flop: he checks to him. */
+  before?: boolean;
 }
 /**
  * How often a hand folds or checks / calls / bets or raises. Against a bet the players together go on as often as makes a bluff
  * break even (bet / (pot + bet) of the time all of them fold), each with the best part of his own range.
  */
-export function postRule({ rank, place, draw, others, price, canRaise, cbet }: PostRule): Record<PostRuleKind, number> {
+export function postRule({ rank, place, draw, others, price, canRaise, cbet, before }: PostRule): Record<PostRuleKind, number> {
   const alone = others === 1;
   if (price <= 0) {
+    if (before) return { passive: 1, call: 0, aggressive: 0 };
     const value = place > (alone ? 0.62 : 0.7 + 0.04 * others) && rank > 0.55;
     const bet = value ? 0.8 : draw ? (alone ? 0.6 : 0.35) : cbet ? (alone ? 0.55 : 0.2) : alone && place < 0.25 ? 0.3 : 0;
     return canRaise ? { passive: 1 - bet, call: 0, aggressive: bet } : { passive: 1, call: 0, aggressive: 0 };

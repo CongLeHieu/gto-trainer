@@ -267,7 +267,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     const options: PlayOption[] = [], kinds: PfAction[] = [], tos: number[] = [];
     const add = (kind: PfAction, as: ActionKind, to: number) => { options.push({ label: wordOf(as, to, to - s.bet[p]), kind: as, adds: Math.max(0, to - s.bet[p]) }); kinds.push(kind); tos.push(to); };
     if (can.fold) add('fold', 'fold', s.bet[p]);
-    add('call', can.check ? 'check' : 'call', s.bet[p] + can.call);
+    // a call for his last chips is an all-in to some decisions of the solution
+    add(at('call') < 0 && at('allin') >= 0 && !can.raise && can.call >= s.behind[p] - 1e-9 ? 'allin' : 'call', can.check ? 'check' : 'call', s.bet[p] + can.call);
     if (can.raise && sizeOf >= can.raise.min - 1e-9 && sizeOf < ALLIN_FROM * reachOf(p)) add('raise', 'raise', sizeOf);
     if (can.raise) add('allin', 'allin', all);
     if (rules.autoFold && d && !beside && can.fold) {
@@ -530,7 +531,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
         const m = await askStreet(reason ?? (others > 1 ? MANY : WAS_MANY));
         move(p, m.kind, m.to);
       } else {
-        const place = inRange(rank, weights[p]), f = (i: number) => postRule({ rank: rank[i], place: place[i], draw: !!draw[i], others, price, canRaise: !!can.raise, cbet: p === raiser });
+        const before = raiser !== null && p !== raiser && s.inHand[raiser] && !s.acted[raiser] && s.behind[raiser] > 1e-9;
+        const place = inRange(rank, weights[p]), f = (i: number) => postRule({ rank: rank[i], place: place[i], draw: !!draw[i], others, price, canRaise: !!can.raise, cbet: p === raiser, before });
         const mine = f(comboIndex(...plan.cards[p])), keys = ['passive', 'call', 'aggressive'] as const, i = botChoice(keys.map((k) => mine[k]), rand);
         const next = weights[p].map((x, c) => (rank[c] < 0 ? 0 : x * f(c)[keys[i]]));
         if (next.some((x) => x > 0)) weights[p] = next;

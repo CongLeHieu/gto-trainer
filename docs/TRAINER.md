@@ -155,10 +155,14 @@ Engine `play/tableHand.ts` (`playTable`), records `play/tableRun.ts`, screen `co
 - **Two players after the flop:** the streets of the bot game (`playStreets`), each solved live. A flop stops at 1 % pot or 20 s and is begun while the hero still
   decides before the flop when his call would end the betting. Grades need 1.5 % pot or 0.1bb. First to act without having raised last, the hero is asked at once, while the solve runs: that
   tree has no lead (three times slower with one), so a bet there is answered by the rule of thumb and is not graded. Villains do not lead into him.
-- **Three or more, or the hero has folded:** strength against the board (`postRule`), not graded.
+- **Three or more, or the hero has folded:** not graded. `postRule`: a player's hand by its place in his own range (`inRange`); against a bet the
+  players together fold about as often as a bluff needs to break even; the last raiser bets the flop about 2 times in 3 against one and 1 in 3 against two, the
+  others check to him. The same rule takes over a street the device cannot solve.
 - **ICM:** the preflop solution takes the ICM payoffs near the money (villains' opens from 15bb up stay chipEV); streets are chipEV and not graded there.
 - **Limits.** One flop bet size and one raise; villains' 3-bets and opens have one size; bounties are not counted; deep re-raises go all-in more than players do (B-49b).
-- **Resume.** The hero's choices of the hand are in `gto.tourneyRunHand`; after a reload the same hand is dealt and they are played again.
+- **Resume.** The hero's choices of the hand are in `gto.tourneyRunHand`; after a reload the same hand is dealt and they are played again, each only when its question is
+  word for word the same.
+- **Waits** (measured in our test container, nothing else running): a flop up to 20 s, a preflop decision mostly 5–20 s, the longest near the money (R-3c).
 - QA: qa/reports/realism-6/; `qa/scripts/table-sim.mts` (Node), `realism6-referee.mts` (rules), `run-table.cjs` (browser).
 
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)

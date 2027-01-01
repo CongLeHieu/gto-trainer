@@ -17,7 +17,7 @@ const m = shippedTieMatrix(), part = process.argv[2], base = withEventType(withF
 const W = (r: ArrayLike<number>) => HAND_CLASSES.reduce((a, c, h) => a + r[h] * c.combos.length, 0) / 1326;
 if (part === 'sizes') {
   const memo = new Map<string, ReturnType<typeof preflopOf>>(), pre: typeof preflopOf = (g, k) => { const key = JSON.stringify([g, k]); let r = memo.get(key); if (!r) memo.set(key, (r = preflopOf(g, k))); return r; };
-  for (const size of [2, 3.5, 5, 6, 7, 10]) {
+  for (const size of (process.argv[3] ? process.argv[3].split(",").map(Number) : [2, 3.5, 5, 6, 7, 10])) {
     const bbs: Record<string, number> = {}, mid: Record<string, number> = {}; let wins = 0, hands = 0;
     for (let i = 0; i < 300; i++) {
       const st = startRun(base, { ...defaultRunConfig(base), start: 'mid', avgBb: 10, model: 'chipEV' }, 9000 + i), d = dealPlan(st), stacks = Array(8).fill(30), plan = { ...d, stacks, heroPos: 2, game: { ...d.game, stacks } };

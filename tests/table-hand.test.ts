@@ -127,6 +127,9 @@ describe('villains by the rule of thumb (realism 6, second look)', () => {
     const f = preRule({ ...base, raises: 1, price: 0.3, commits: false, short: true });
     expect(new Set(HAND_CLASSES.map((_, h) => f(h)))).toEqual(new Set(['allin', 'fold']));
   });
+  it('nobody leads into the last raiser before the flop', () => {
+    for (const place of [0.1, 0.5, 0.8, 0.99]) expect(postRule({ rank: place, place, draw: true, others: 1, price: 0, canRaise: true, cbet: false, before: true }).passive).toBe(1);
+  });
   it('a bet of a third of the pot does not win at once more often than its price', () => {
     const board = [4, 21, 38], { rank, draw } = boardStrength(board), w = Float64Array.from({ length: 1326 }, (_, i) => +(rank[i] >= 0 && i % 3 === 0)), place = inRange(rank, w);
     let fold = 0, all = 0;
