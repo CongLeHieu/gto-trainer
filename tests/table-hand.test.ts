@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { hasRaises, playTable, RAISE_FROM_BB, rangeOn, studyNode, TableDeps, TableRules, TableView } from '../src/lib/play/tableHand';
+import { boardStrength, inRange, postRule, preRule } from '../src/lib/play/tableRules';
+import { HAND_CLASSES } from '../src/lib/hands';
 import { tableRecord, tableText } from '../src/lib/play/tableRun';
 import type { Choice } from '../src/lib/play/playHand';
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
@@ -113,3 +115,44 @@ it('deep tables lose fewer players, and the start of a tournament has even stack
   expect(Math.max(...plan.stacks) / Math.min(...plan.stacks)).toBeLessThan(4);
   expect(plan.left).toBeGreaterThan(900);
 });
+
+describe('villains by the rule of thumb (realism 6, second look)', () => {
+  const base = { callers: 0, jammed: false, short: false, closes: false };
+  const goOn = (x: Parameters<typeof preRule>[0]) => { const f = preRule(x); return HAND_CLASSES.reduce((a, c, h) => a + (f(h) === 'fold' ? 0 : c.combos.length), 0) / 1326; };
+  it('a bigger open gets less action, also where it would take a good part of the stack', () => {
+    const shares = [5, 7, 9, 10, 12].map((to) => goOn({ ...base, raises: 1, price: to / (2.5 + 2 * to), commits: to > 9 }));
+    shares.forEach((x, i) => { if (i) expect(x).toBeLessThanOrEqual(shares[i - 1] + 1e-9); });
+  });
+  it('a player too short for a flop goes all-in or folds', () => {
+    const f = preRule({ ...base, raises: 1, price: 0.3, commits: false, short: true });
+    expect(new Set(HAND_CLASSES.map((_, h) => f(h)))).toEqual(new Set(['allin', 'fold']));
+  });
+  it('a bet of a third of the pot does not win at once more often than its price', () => {
+    const board = [4, 21, 38], { rank, draw } = boardStrength(board), w = Float64Array.from({ length: 1326 }, (_, i) => +(rank[i] >= 0 && i % 3 === 0)), place = inRange(rank, w);
+    let fold = 0, all = 0;
+    w.forEach((x, i) => { all += x; fold += x * postRule({ rank: rank[i], place: place[i], draw: !!draw[i], others: 1, price: 0.2, canRaise: true, cbet: false }).passive; });
+    expect(fold / all).toBeLessThan(0.27);
+    expect(fold / all).toBeGreaterThan(0.1);
+  });
+});
+
+it('every graded choice has its loss and is counted, also with a size typed near the usual one', async () => {
+  let typed = 0;
+  for (const seed of [3, 9, 12]) {
+    const { plan, st } = deal(seed);
+    const v = await playTable(plan, rules, deps((x) => {
+      const o = x.ask!.options, up = o.find((y) => y.kind === 'raise');
+      if (x.ask!.street === 'preflop' && up && x.ask!.size) { typed++; return { to: up.adds + x.seats[x.hero].bet + 0.3 }; }
+      return Math.max(0, o.findIndex((y) => y.kind === 'check' || y.kind === 'call'));
+    }));
+    for (const d of v.decisions) if (d.grade) expect(Number.isFinite(d.lost)).toBe(true);
+    expect(tableRecord(st, plan, v).table!.decisions).toHaveLength(v.decisions.filter((d) => d.grade).length);
+  }
+  expect(typed).toBeGreaterThan(0);
+}, 60_000);
+
+it('a flop that cannot be solved is played on without a grade', async () => {
+  const { plan } = deal(1);
+  const v = await playTable(plan, rules, { ...deps((x) => Math.max(0, x.ask!.options.findIndex((o) => o.kind === 'check' || o.kind === 'call'))), solve: async () => { throw new Error('unreachable'); } });
+  expect(v.status).toBe('done');
+}, 60_000);

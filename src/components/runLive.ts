@@ -10,13 +10,17 @@ import type { HandPlan } from '../lib/tourneyRun';
 import { liveSolve } from './playBotRun';
 
 const KEY = 'gto.tourneyRunHand';
+/** A choice and the question it answered. */
+interface Answer { q: string; c: Choice }
 /** `id`: which hand of which run. */
-interface Kept { id: string; choices: Choice[] }
+interface Kept { id: string; choices: Answer[] }
+/** The question in words: a villain can act otherwise when the street is solved again, and then the old answer does not count. */
+const question = (v: TableView): string => { const a = v.ask!; return [a.street, a.pot.toFixed(2), a.toCall.toFixed(2), ...v.acts.map((x) => `${x.seat}${x.text}`), ...a.options.map((o) => o.label)].join('|'); };
 
 const isChoice = (x: unknown): x is Choice => (typeof x === 'number' ? Number.isInteger(x) : isObject(x) && Number.isFinite(x.to));
-function keptChoices(id: string): Choice[] {
+function keptChoices(id: string): Answer[] {
   const x = readJson(KEY);
-  return isObject(x) && x.id === id && Array.isArray(x.choices) && x.choices.every(isChoice) ? [...x.choices] : [];
+  return isObject(x) && x.id === id && Array.isArray(x.choices) && x.choices.every((y) => isObject(y) && typeof y.q === 'string' && isChoice(y.c)) ? [...x.choices] : [];
 }
 export const dropKept = () => browserStore.removeItem(KEY);
 
@@ -44,7 +48,7 @@ export interface LiveHand {
 export function startLive(id: string, plan: HandPlan, rules: TableRules): LiveHand {
   const ctl = new AbortController(), { signal } = ctl;
   const live = <T>(p: Promise<T>): Promise<T> => p.then((x) => { signal.throwIfAborted(); return x; });
-  const kept = keptChoices(id), choices: Choice[] = [];
+  const kept = keptChoices(id), choices: Answer[] = [];
   let answer: ((c: Choice) => void) | null = null, isReady: (v: TableView) => void = () => {}, failed: (e: unknown) => void = () => {};
   const ready = new Promise<TableView>((ok, no) => { isReady = ok; failed = no; });
   const deps: TableDeps = {
@@ -53,9 +57,9 @@ export function startLive(id: string, plan: HandPlan, rules: TableRules): LiveHa
     show: (v) => { if (signal.aborted) return; hand.view = v; hand.onView?.(v); },
     choose: (v) => {
       signal.throwIfAborted();
-      const again = kept.shift(), { options, size } = v.ask!;
+      const old = kept.shift(), again = old?.q === question(v) ? old.c : undefined, { options, size } = v.ask!;
       if (again !== undefined && (typeof again === 'number' ? again >= 0 && again < options.length : !!size && again.to >= size.min && again.to <= size.max)) {
-        choices.push(again);
+        choices.push(old!);
         return Promise.resolve(again);
       }
       kept.length = 0; // a choice that does not fit here: the rest does not either
@@ -69,7 +73,7 @@ export function startLive(id: string, plan: HandPlan, rules: TableRules): LiveHa
       const a = answer;
       if (!a) return;
       answer = null;
-      choices.push(c);
+      choices.push({ q: question(hand.view!), c });
       browserStore.setItem(KEY, JSON.stringify({ id, choices } satisfies Kept));
       a(c);
     },

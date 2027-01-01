@@ -84,7 +84,7 @@ export function RunTable({ v, act, result, icm, next, busy }: {
                   {o.label}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / ask.pot)}%</span>} <span className="kbd">({o.kind === 'allin' ? 'A' : KEYS[o.kind] ?? i + 1})</span>
                 </button>
               ))}
-              {ask.size && !ask.options.some((o) => o.kind === 'allin') && <button className="pfd-act pfd-allin" onClick={() => act({ to: ask.size!.max })}>All-in {bb(ask.size.max)}</button>}
+              {ask.size && !ask.options.some((o) => o.kind === 'allin') && <button className="pfd-act pfd-allin" onClick={() => act({ to: ask.size!.max })}>All-in {bb(ask.size.max)} <span className="kbd">(A)</span></button>}
             </div>
             {ask.size && <OwnSize key={v.acts.length} range={ask.size} act={act} quick limit="stack có thể thắng thua ở đây" />}
             {(ask.ungraded || ask.note) && <p className="muted small pb-note">{ask.ungraded ? `Lượt này không chấm: ${ask.ungraded}.` : ask.note}</p>}

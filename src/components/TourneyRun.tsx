@@ -373,7 +373,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
             <label key={v}><input type="radio" name="tr-model" checked={draft.model === v} onChange={() => set({ model: v })} /> {l}</label>
           ))}
         </fieldset>
-        <label><input type="checkbox" checked={draft.autoFold} onChange={(e) => set({ autoFold: e.target.checked })} /> Chơi nhanh: tự fold tay rác (solver không chơi, fold hơn ≥ 1bb)</label>
+        <label><input type="checkbox" checked={draft.autoFold} onChange={(e) => set({ autoFold: e.target.checked })} /> Chơi nhanh: tự fold tay rác (lời giải không bao giờ chơi và chơi thì lỗ rõ)</label>
       </div>
       {draft.avgBb >= 15 && <p className="muted small">Máy giải bài ngay trên thiết bị của bạn: mỗi ván preflop mất tới khoảng 10 giây, một flop tới khoảng 20 giây (điện thoại lâu hơn).</p>}
       {preview && (

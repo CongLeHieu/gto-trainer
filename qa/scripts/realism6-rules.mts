@@ -18,3 +18,6 @@ let s = nextStreet(go(startPreflop([50, 50, 1.4], bl(3)), C, C, K)); L('flop SB 
 let hu = startPreflop([20, 20], [0.5, 1]); L('HU button first', hu); hu = nextStreet(go(hu, C, K)); L('HU flop BB first', hu);
 s = go(startPreflop([10, 30, 30, 30], bl(4)), R(10), C, F, C); console.log('side pot street goes on', !allInHand(s)); s = nextStreet(s); L('flop side pot, BB first', s);
 console.log('limp by CO, BTN raises, BB all-in...', lineKey([{ seat: 0, kind: 'call' }], 1), lineKey([{ seat: 0, kind: 'call' }, { seat: 1, kind: 'raise' }], 0), lineKey([{ seat: 0, kind: 'call' }, { seat: 2, kind: 'call' }], 3));
+// R-9 again with a caller who still has chips, so that a raise makes sense: +1.9 reopens, +1 does not
+L('open 2.5, jam 3.5, jam 4.4, caller behind, opener', go(startPreflop([50, 3.5, 4.4, 50, 50], bl(5)), R(2.5), R(3.5), R(4.4), C, F));
+L('open 2.5, jam 3.5, caller behind, opener', go(startPreflop([50, 3.5, 50, 50], bl(4)), R(2.5), R(3.5), C, F));

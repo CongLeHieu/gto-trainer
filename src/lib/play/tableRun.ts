@@ -39,7 +39,7 @@ export function tableRecord(st: RunState, plan: HandPlan, v: TableView): FinishE
     });
   }
   const asked = v.decisions.length > 0;
-  return { ...(asked ? {} : { auto: true }), table: { decisions, frees, text: tableText(plan, v.acts, v.result!), involved: v.acts.some((a) => a.seat === hero && a.text !== 'Fold') } };
+  return { ...(asked ? {} : { auto: true }), table: { decisions, frees, text: `${v.autoFolded ? `Tự fold ${base.hand} cho bạn: ` : ''}${tableText(plan, v.acts, v.result!)}`, involved: v.acts.some((a) => a.seat === hero && a.text !== 'Fold') } };
 }
 
 /** The strongest reason to show the hand although he had no choice in it: he was in it, or it ended his tournament. */

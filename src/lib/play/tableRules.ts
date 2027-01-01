@@ -22,19 +22,26 @@ export type RuleKind = 'fold' | 'call' | 'raise' | 'allin';
 export interface PreRule {
   /** Raises and all-ins so far, players who called or limped, and the share of the pot he must pay. */
   raises: number; callers: number; price: number;
-  /** The last bet is (as good as) all-in for him: no small raise is left. */
+  /** A call would take a good part of his stack: he goes all-in or folds. */
   commits: boolean;
+  /** The last raiser is all-in: his range is wider than that of a big raise. */
+  jammed: boolean;
+  /** Too short to see a flop: all-in or fold. */
+  short: boolean;
   /** Nobody acts behind him and he has a blind in (BB). */
   closes: boolean;
 }
-/** What the whole range does before the flop, by class. */
-export function preRule({ raises, callers, price, commits, closes }: PreRule): (cls: number) => RuleKind {
-  if (raises === 0) return (h) => (PRE_RANK[h] < 0.1 ? 'raise' : PRE_RANK[h] < (closes ? 1 : 0.28) ? 'call' : 'fold');
+/** What the whole range does before the flop, by class. The bigger the price, the fewer hands go on. */
+export function preRule({ raises, callers, price, commits, jammed, short, closes }: PreRule): (cls: number) => RuleKind {
+  if (raises === 0) return (h) => (PRE_RANK[h] < (short ? 0.14 : 0.1) ? (short ? 'allin' : 'raise') : closes || (!short && PRE_RANK[h] < 0.28) ? 'call' : 'fold');
+  if (jammed) {
+    const call = Math.max(0.02, (raises === 1 ? 0.24 : 0.1) - 0.3 * Math.max(0, price - 0.2) - 0.02 * callers);
+    return (h) => (PRE_RANK[h] < call ? 'call' : 'fold');
+  }
   const raise = raises === 1 ? Math.max(0.02, 0.045 - 0.01 * callers) : raises === 2 ? 0.02 : 0.012;
-  const call = commits
-    ? Math.max(0.02, (raises === 1 ? 0.24 : 0.1) - 0.3 * Math.max(0, price - 0.2) - 0.02 * callers)
-    : Math.max(raise, raises === 1 ? (closes ? 0.75 : 0.3) - (closes ? 1.5 : 0.6) * price : 0.14 - 0.25 * price);
-  return (h) => (PRE_RANK[h] < raise ? (commits ? 'call' : raises === 1 ? 'raise' : 'allin') : PRE_RANK[h] < call ? 'call' : 'fold');
+  const call = Math.max(raise, raises === 1 ? (closes ? 0.75 : 0.3) - (closes ? 1.5 : 0.6) * price : 0.14 - 0.25 * price);
+  if (commits || short) return (h) => (PRE_RANK[h] < Math.min(call, 0.12) ? 'allin' : 'fold');
+  return (h) => (PRE_RANK[h] < raise ? (raises === 1 ? 'raise' : 'allin') : PRE_RANK[h] < call ? 'call' : 'fold');
 }
 
 /** Strength of every two-card hand on a board: the share of all hands it beats (ties half), and whether it has a good draw. */
@@ -63,18 +70,46 @@ export function boardStrength(board: readonly number[]): { rank: Float64Array; d
   return { rank, draw };
 }
 
+/** Where every hand stands in a player's own range on this board (0 weakest … 1 strongest), from `rank` and his weights. */
+export function inRange(rank: ArrayLike<number>, weights: ArrayLike<number>): Float64Array {
+  const at = Array.from({ length: NUM_COMBOS }, (_, i) => i).filter((i) => rank[i] >= 0 && weights[i] > 0).sort((x, y) => rank[x] - rank[y]);
+  const all = at.reduce((a, i) => a + weights[i], 0), out = new Float64Array(NUM_COMBOS);
+  let below = 0;
+  for (let i = 0; i < at.length;) {
+    let j = i, tie = 0;
+    while (j < at.length && rank[at[j]] === rank[at[i]]) tie += weights[at[j++]];
+    for (let x = i; x < j; x++) out[at[x]] = (below + tie / 2) / all;
+    below += tie;
+    i = j;
+  }
+  return out;
+}
+
 export type PostRuleKind = 'passive' | 'call' | 'aggressive';
+export interface PostRule {
+  /** The hand against all hands (boardStrength), and its place in his own range (inRange). */
+  rank: number; place: number;
+  draw: boolean;
+  others: number;
+  /** The share of the pot he must pay (0: nobody has bet). */
+  price: number;
+  canRaise: boolean;
+  /** He raised last before the flop and it is the flop. */
+  cbet: boolean;
+}
 /**
- * How often a hand folds or checks / calls / bets or raises against `others` opponents. `price`: the share of the pot he must pay
- * (0: nobody has bet).
+ * How often a hand folds or checks / calls / bets or raises. Against a bet the players together go on as often as makes a bluff
+ * break even (bet / (pot + bet) of the time all of them fold), each with the best part of his own range.
  */
-export function postRule(rank: number, draw: boolean, others: number, price: number, canRaise: boolean): Record<PostRuleKind, number> {
+export function postRule({ rank, place, draw, others, price, canRaise, cbet }: PostRule): Record<PostRuleKind, number> {
+  const alone = others === 1;
   if (price <= 0) {
-    const bet = rank > 0.78 + 0.04 * others ? 0.8 : draw ? 0.35 : rank < 0.3 && others < 3 ? 0.06 : 0;
+    const value = place > (alone ? 0.62 : 0.7 + 0.04 * others) && rank > 0.55;
+    const bet = value ? 0.8 : draw ? (alone ? 0.6 : 0.35) : cbet ? (alone ? 0.55 : 0.2) : alone && place < 0.25 ? 0.3 : 0;
     return canRaise ? { passive: 1 - bet, call: 0, aggressive: bet } : { passive: 1, call: 0, aggressive: 0 };
   }
-  const need = Math.min(0.95, 0.5 + 0.8 * price + 0.05 * (others - 1));
-  if (canRaise && rank > 0.95) return { passive: 0, call: 0.3, aggressive: 0.7 };
-  if (rank > need || (draw && price < 0.32)) return { passive: 0, call: 1, aggressive: 0 };
+  const folds = Math.min(0.95, (price / Math.max(0.05, 1 - price)) ** (1 / others));
+  if (canRaise && place > 0.9 && rank > 0.9) return { passive: 0, call: 0.4, aggressive: 0.6 };
+  if (place > folds || (draw && price < 0.34)) return { passive: 0, call: 1, aggressive: 0 };
   return { passive: 1, call: 0, aggressive: 0 };
 }
