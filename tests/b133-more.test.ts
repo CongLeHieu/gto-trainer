@@ -14,8 +14,10 @@ vi.mock('../src/lib/compute', () => ({
 }));
 import { answer, levelStore, showNext, start, store } from '../src/components/preflopDrillRun';
 import { defaultPfdConfig } from '../src/lib/drillPreflop';
+import { rng } from '../src/lib/cards';
 import { defaultSettings } from '../src/lib/tournament';
 
+const SEEDS = [1, 2, 3];
 const settings = { ...defaultSettings(), tableSize: 9 as const };
 const shown = () => store.get().cur!;
 
@@ -24,7 +26,9 @@ describe('preflop drill: more questions while the next hand is solved', () => {
     const svc = preflopService({ m: shippedTieMatrix(), fetchFile: async (n) => JSON.parse(readFileSync(new URL(`../public/preflop/${PREFLOP_GRID_ID}/${n}.json`, import.meta.url), 'utf8')), saveData: () => true });
     worker.answer = (msg) => svc.get(msg.game, msg.opener);
   });
-  beforeEach(() => { worker.hold = false; for (const go of worker.waiting.splice(0)) go(); levelStore.set({ state: { ...levelStore.get().state, level: null } }); });
+  // Seeded draws: a late opener's sub-game (the SB: two decisions) has fewer questions than these tests need.
+  let seed = 0;
+  beforeEach(() => { vi.spyOn(Math, 'random').mockImplementation(rng(SEEDS[seed++])); worker.hold = false; for (const go of worker.waiting.splice(0)) go(); levelStore.set({ state: { ...levelStore.get().state, level: null } }); });
 
   /** A run on fresh settings whose first hand is on screen while the second one hangs in the worker. */
   async function held() {
@@ -35,6 +39,7 @@ describe('preflop drill: more questions while the next hand is solved', () => {
 
   it('two more of the same stack and opener, all different, then it waits', async () => {
     await held();
+    expect(shown().prompt).not.toMatch(/ở SB|BTN open|SB (open|limp)/);
     const first = shown(), keys = [first.key];
     for (let i = 0; i < 2; i++) {
       answer(0);
