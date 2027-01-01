@@ -9,7 +9,7 @@ import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
 import { openInStudy } from './studyLink';
 import { useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { cardToString } from '../lib/cards';
-import { positionLabels } from '../lib/chips';
+import { buttonPos, positionLabels } from '../lib/chips';
 import { isGood } from '../lib/drill';
 import { classOf } from '../lib/hands';
 import { fmtBb, signed } from '../lib/format';
@@ -74,7 +74,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
 }) {
   const ref = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
   const labels = positionLabels(playGame(v.spot).n);
-  const done = v.status === 'done', dealer = labels.length === 2 ? 0 : labels.indexOf('BTN');
+  const done = v.status === 'done', dealer = buttonPos(labels.length);
   // the focus stays in the hand when the buttons go; its end gives the focus to "Ván tiếp"
   useEffect(() => { if (mayTakeFocus(document.activeElement)) ref.current?.focus({ preventScroll: true }); }, [v.log.length]);
   // the options must be in sight when it is the player's turn (the first hand comes in below the page's heading)

@@ -7,6 +7,7 @@ import { GradeBadge } from './GradeBadge';
 import { mayTakeFocus } from './keys';
 import { visibleBottom } from './places';
 import { keysOf, optionOf, OwnSize, STREET_LABELS } from './PlayTable';
+import { buttonPos } from '../lib/chips';
 import { cardToString } from '../lib/cards';
 import { fmtBb } from '../lib/format';
 import type { Choice } from '../lib/play/playHand';
@@ -36,7 +37,7 @@ export function RunTable({ v, act, skip, result, icm, next, busy }: {
   result: string; icm: boolean; next: (() => void) | null; busy: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
-  const done = v.status === 'done', n = v.seats.length, dealer = n === 2 ? 0 : n - 3, ask = v.ask;
+  const done = v.status === 'done', n = v.seats.length, dealer = buttonPos(n), ask = v.ask;
   useLayoutEffect(() => { if (mayTakeFocus(document.activeElement)) ref.current?.focus({ preventScroll: true }); }, [v.no, v.acts.length]);
   useEffect(() => { if (done && mayTakeFocus(document.activeElement)) button.current?.focus({ preventScroll: true }); }, [done]);
   useEffect(() => {

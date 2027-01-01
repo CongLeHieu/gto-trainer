@@ -98,7 +98,7 @@ describe('push/fold drill', () => {
 
   it('price of a call: the shove up to the hero\'s stack', () => {
     const g = { stacks: [20, 10, 6], ante: { type: 'bb' as const, amount: 1 } };
-    expect(pushFoldPrice(g, { action: 'call', hero: 2, opener: 0 })).toEqual({ pot: 7.5, toCall: 4 }); // 5 + 0.5 + 1 + ante 1
+    expect(pushFoldPrice(g, { action: 'call', hero: 2, opener: 0 })).toMatchObject({ pot: 7.5, toCall: 4, total: 22.5, antes: 1 }); // 5 + 0.5 + 1 + ante 1
   });
 });
 
