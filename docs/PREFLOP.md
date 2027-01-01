@@ -1070,20 +1070,20 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
 
 | 1000 entries, 75 % left, stacks 18 / 25 / 16 / 53 / 20 / 37 / 19 / 12bb | GTO Wizard, no bounties → PKO | ours, ICM → ICM + bounty |
 | --- | --- | --- |
-| UTG+1 opens | 18 → 21.8 % | 19.5 → 22.2 % |
-| HJ against him, plays | 10.9 → 19.7 % | 11.8 → 15.5 % |
-| SB against him, plays | 19.8 → 25.9 % | 32.2 → 43.2 % |
-| BB against him, plays | 77.4 → 81.8 % | 63.7 → 84.4 % |
-| HJ opens | 24 → 32.8 % | 25.1 → 33.3 % |
-| BTN 37bb opens over 19 / 12bb blinds | min-open 24.8 → 30.1 % (shoves not given) | raise 18.7 → 3.3 %, all-in 21.8 → 49.1 % |
+| UTG+1 opens | 18 → 21.8 % | 19.3 → 22.2 % |
+| HJ against him, plays | 10.9 → 19.7 % | 11.7 → 15.5 % |
+| SB against him, plays | 19.8 → 25.9 % | 31.5 → 43.2 % |
+| BB against him, plays | 77.4 → 81.8 % | 63.0 → 84.4 % |
+| HJ opens | 24 → 32.8 % | 24.8 → 33.3 % |
+| BTN 37bb opens over 19 / 12bb blinds | min-open 24.8 → 30.1 % (shoves not given) | raise 18.4 → 3.3 %, all-in 21.8 → 49.1 % |
 | SB 19bb shoves into 12bb | 41.4 → 61 % | 53.6 → **91.9 %** |
-| BTN 25bb, blinds 25 / 25 (bbzpoker) | 44.6 % | 43.5 % |
-| BTN 25bb covered by 30 / 35 | 37.3 % | 37.0 % |
-| BTN 40bb covers 25 / 20 | 53.4 % | 52.9 % |
+| BTN 25bb, blinds 25 / 25 (bbzpoker) | 44.6 % | 43.5 % (raise 15.5, all-in 28.0) |
+| BTN 25bb covered by 30 / 35 | 37.3 % | 37.0 % (raise 33.2, all-in 3.8) |
+| BTN 40bb covers 25 / 20 | 53.4 % | 52.9 % (raise 26.8, all-in 26.1) |
 | BTN covered by / covers both blinds, 40bb average, half the field left | 41.9 / 54.1 % | 43.1 / 58.0 % |
 
   The stacks of the last two rows and all bounties are our reading of the articles. Weak spot: flats with short blinds behind, above all in the SB, are too wide, and over short blinds the BTN and the SB
-  shove far more than published (small open and all-in are within 0.2bb there). The exercise does not ask about an open that is under a third of the opener's play (`rareOpen`).
+  shove far more than published (small open and all-in are within 0.2bb on the BTN; in the SB up to 0.9bb, so a small raise that beats folding costs an Inaccuracy at most in the exercise, `softUneven`). The exercise does not ask about an open that is under a third of the opener's play (`rareOpen`).
 - A player who is already all-in beside two deeper ones keeps the whole pot he wins (QA B-129 P-1): until 2027-01-01 the spread of the results gave about a third of it to the other
   two, under ICM too, so re-shoves of 10–17bb looked too weak. Check: with bounties of 0 the answers equal plain chipEV (`tests/b129-bounty.test.ts`).
 - Later openers follow §9.5: with at most two of them they are solved under the same payoffs, else they play chipEV.

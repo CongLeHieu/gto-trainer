@@ -196,6 +196,10 @@ Engine `play/tableHand.ts` (`playTable`), records `play/tableRun.ts`, screen `co
   on a flop where he raised last: the villain checks, or he is first, so his options (`firstBets`) are known; the answer is played once the flop is solved. Clear folds made for him still wait for the
   solution. Once he has folded, villains with 15bb or more play the shipped grid (away from the money): nothing is solved for a hand he only watches. In our test container with 3 s of thinking: about 0 s before a
   preflop question, 0–7 s after the answer, a flop up to 20 s less the thinking. Two flop sizes do not reach a gradable precision in that time (`qa/scripts/flop-sizes.mts`: about 2 % pot).
+- **Run-outs (2027-01-01, asked by the user).** When nobody can bet any more, `runOut` opens the hands, gives back what nobody called, says why there is no more betting (`runout`) and deals flop, turn and
+  river 1.1 s apart (Space: at once); the push/fold hands do the same on screen (`dealOut` in TourneyRun.tsx). The hand is saved first, so a reload does not ask again. Check: `qa/scripts/run-out.cjs`.
+- **Close gaps.** Where the grade forgives a loss inside the model's error the real gap is shown ("ổn, kém 0.04bb", `close`), and an option the solution lacks says so.
+- **How many turns a hand has** (`qa/scripts/run-turns.mts`, 9 players, a tight-aggressive hero): about 1 hand in 8 has two turns or more at 20 and at 40bb; a flop is dealt in about half of all hands at 40bb and a quarter at 20bb.
 - QA: qa/reports/realism-6/; `qa/scripts/table-sim.mts` (Node), `realism6-referee.mts` (rules), `run-table.cjs` (browser).
 
 ### 7.2 Exercise "Gặp shove và call" (R-4, built 2027-01-01)

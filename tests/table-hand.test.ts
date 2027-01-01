@@ -51,6 +51,30 @@ describe('a hand with small raises', () => {
     }
   }, 120_000);
 
+  // The user, 2027-01-01: after an all-in the whole board was there at once. And no street is skipped while somebody can still bet.
+  it('a pot where nobody can bet any more is dealt street by street with the hands open', async () => {
+    let seen = 0;
+    for (let seed = 1; seed < 40 && seen < 3; seed++) {
+      const { plan } = deal(seed, 15), views: TableView[] = [], want = total(plan.stacks);
+      let pauses = 0;
+      const v = await playTable(plan, rules, { ...deps((x) => { const o = x.ask!.options, jam = o.findIndex((y) => y.kind === 'allin'); return jam >= 0 ? jam : o.findIndex((y) => y.kind === 'call' || y.kind === 'check'); }, views), pause: async () => { pauses++; } });
+      const dealt = views.filter((x) => x.runout && x.status !== 'done');
+      if (!dealt.length) { expect(v.result!.inHand.length > 1 && v.result!.inHand.includes(v.hero) && v.acts.every((a) => a.street === 'preflop')).toBe(false); continue; }
+      seen++;
+      expect(dealt.map((x) => x.board.length)).toEqual([0, 3, 4, 5].slice(-dealt.length));
+      expect(pauses).toBe(dealt.length);
+      for (const x of dealt) {
+        expect(x.ask).toBeNull();
+        expect(x.seats.every((y) => !y.inHand || !!y.cards)).toBe(true);
+        expect(x.seats.filter((y) => y.inHand && y.behind > 0.05).length).toBeLessThan(2);
+        expect(total(x.seats.map((y) => y.behind)) + x.pot).toBeCloseTo(want, 6);
+      }
+      expect(v.runout).toMatch(/đã all-in/);
+      expect(total(v.result!.final)).toBeCloseTo(want, 6);
+    }
+    expect(seen).toBe(3);
+  }, 120_000);
+
   it('asks the hero at every turn he has: nobody checks, folds or calls for him', async () => {
     for (const seed of [5, 6, 8, 9]) {
       const { plan } = deal(seed);

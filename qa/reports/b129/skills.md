@@ -5,6 +5,9 @@
 - `/simplify`, `/security-review`: done by hand on the diff by the author, without agents (solver maths, a few constant sentences; no input, storage, network or HTML sink touched). Nothing to change.
 - Skipped: `performance-engineer` (no new loop per iteration beyond one table lookup; solve times printed by `pko-published.mts` stay the same), `ux-critic` (no layout change, sentences only), `tester` (the author ran typecheck, tests, build), `reviewer` (`/code-review` covered it).
 
+## Second look
+Both agents again (verify-realism.md, verify-poker.md): P-1..P-5 and R-1, R-3..R-7 closed. New: `softUneven` (small raise where the model shoves and a thin SB fold cost Hơi lệch at most), a note at BTN / SB opens, a line on players behind in the price, `rareOpen` also for the opener's own next decision, the small 4-bet named from 15bb, a note in the BB after a caller, figures of PREFLOP §12 refreshed.
+
 ## Findings and what became of them
 | Finding | Result |
 |---|---|

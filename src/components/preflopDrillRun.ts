@@ -24,7 +24,7 @@ import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
 import { priceText } from '../lib/pots';
 import { drawResteal, restealClasses, restealConfig, restealSide } from '../lib/resteal';
-import { bountyOpen, bountyToCall, drawUneven, nearestStack, oneAnswer, PER_TABLE, pickUneven, rareOpen, softBounty, TABLES, unevenClasses, unevenConfig, unevenUnits } from '../lib/unevenStacks';
+import { bountyOpen, bountyToCall, drawUneven, nearestStack, oneAnswer, PER_TABLE, pickUneven, rareOpen, softBounty, softUneven, TABLES, unevenClasses, unevenConfig, unevenUnits } from '../lib/unevenStacks';
 import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport, villainOf, besideText, icmOffText, isCallVsJam, shovesForShort, SHOVES_FOR_SHORT_TEXT } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
 import { bountyPayoff } from '../lib/pushfoldMulti';
@@ -312,12 +312,14 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
     const dealt = uneven ? unevenClasses(r, open) : null, hard = dealt ? close.filter((h) => dealt.includes(h)) : close;
     if (r.beside !== undefined) notes.push(besideText(r, r.beside));
     if (uneven && node.kind === 'vsRaise' && node.hero === n - 2 && n > 2) notes.push('Ở SB, lời giải này call rộng hơn các solver lớn: tay call mỏng thì fold cũng ổn.');
+    if (uneven && node.kind === 'rfi' && node.hero >= n - 3 && r.actions.includes('raise')) notes.push('Ở BTN và SB, mô hình này all-in nhiều hơn bàn thật. Raise nhỏ mà vẫn lời hơn fold thì chỉ bị tính tối đa mức Hơi lệch.');
+    if (node.kind === 'vsCall' && node.hero === n - 1) notes.push('Ở BB khi đã có người call, lời giải này gần như không fold; bàn thật vẫn fold những tay yếu nhất.');
     if (open && r.actions.includes('fold')) notes.push('Lời giải đã tính bounty của người ít chip hơn bạn. Phần bounty ăn được sau flop là ước tính, nên ở tay sát nút giữa fold và chơi tiếp, chọn khác lời giải chỉ bị tính tối đa mức Hơi lệch.');
     if (shovesForShort(r)) notes.push(SHOVES_FOR_SHORT_TEXT);
     return {
       r, hard, base, settings, labels: res.labels, stackBb: uneven ? nearestStack(r.stackBb) : stackBb, live,
       prompt: pfdPrompt(n, node, z, game.stacks?.[node.hero] ?? stackBb, node.kind === 'vsJam' && r.actions.includes('allin')),
-      seats: seatStates(n, node, z), notes, price: priceText(pr, withIcm, r.actions.includes('call')), model: withIcm ? 'ICM' : 'chipEV',
+      seats: seatStates(n, node, z), notes, price: priceText(pr, withIcm, r.actions.includes('call'), isCallVsJam(node.kind) && node.hero < n - 1 && seatStates(n, node, z).some((x, p) => p > node.hero && x.cls === 'wait')), model: withIcm ? 'ICM' : 'chipEV',
       situation: withIcm ? icmSituationText(settings, stackBb, !!uneven) : null, icmOff, source: res.source, level,
       ...(dealt ? { uneven: {
         deal: dealt, stacks: game.stacks!, open, call, bounties: units, bountyBb,
@@ -561,7 +563,7 @@ export function answer(i: number | 'timeout') {
   // A click that lands after the time is up, before the tick that fires the timeout, is a timeout too (QA T-B T-2).
   const timed = clock.stop(cur);
   const timeout = i === 'timeout' || !!timed?.expired;
-  const { score: graded, rng } = scorePfd(cur.r, cur.deal.cls, timeout ? 'timeout' : i as number, cur.roll), score = cur.uneven ? softBounty(graded, cur.r, cur.uneven.open) : graded;
+  const { score: graded, rng } = scorePfd(cur.r, cur.deal.cls, timeout ? 'timeout' : i as number, cur.roll), score = cur.uneven ? softUneven(softBounty(graded, cur.r, cur.uneven.open), cur.r, cur.deal.cls) : graded;
   const record = pfdDecision({
     sessionId: st.sessionId, node: cur.r.node, stackBb: cur.stackBb, model: cur.model === 'ICM' ? 'icm' : 'chipEV', settings: cur.settings, cls: cur.deal.cls,
     hard: cur.deal.hard, actions: cur.r.actions, labels: actionLabels(cur.r), title: spotName(cur.r), score, level: cur.level, replay: !!cur.replay, rng, timeout,

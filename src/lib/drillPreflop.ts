@@ -777,7 +777,7 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
   if (node.kind === 'vsRaise' && !actions.includes('raise')) out.push('Bàn thật bạn còn 3-bet nhỏ được; ở stack này lời giải chỉ có 3-bet all-in.');
   if (node.kind === 'vsCall' && !actions.includes('raise')) out.push('Bàn thật bạn còn squeeze nhỏ được; ở stack này lời giải chỉ có squeeze all-in.');
   if ((node.kind === 'vsSqueeze' || node.kind === 'callVsSqueeze') && stackBb >= 50) out.push(SMALL_4BET_NOTE);
-  if (node.kind === 'vs3bet' && stackBb >= 22 && !actions.includes('raise')) out.push(SMALL_4BET_NOTE);
+  if (node.kind === 'vs3bet' && stackBb >= 15 && !actions.includes('raise')) out.push(SMALL_4BET_NOTE);
   if (node.kind === 'vsJam' && actions.includes('allin')) out.push('Bàn thật bạn còn raise nhỏ hơn được; lời giải chỉ có call hoặc all-in.');
   if (node.kind === 'vsIso' && !actions.includes('raise')) out.push(LIMP_RAISE_NOTE);
   if (node.kind === 'rfi' && !actions.includes('raise')) out.push('Bàn thật bạn còn raise nhỏ được; ở stack này lời giải không có cỡ đó.');
@@ -786,7 +786,7 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
     out.push(`Nếu bạn call, người sau còn squeeze được. ${actions.includes('raise') ? 'Nếu bạn 3-bet nhỏ, lời giải chỉ cho họ all-in hoặc fold; bàn thật họ còn call hoặc 4-bet nhỏ được.' : 'Nếu bạn all-in, họ còn call được.'}`);
   }
   if (node.kind === 'rfi' && node.hero === n - 2) {
-    out.push(sbLimp ? 'Limp và raise của nhiều tay gần bằng EV: tần suất chỉ là một trong các cách chơi tốt.'
+    if (!sbLimp || actions.includes('raise')) out.push(sbLimp ? 'Limp và raise của nhiều tay gần bằng EV: tần suất chỉ là một trong các cách chơi tốt.'
       : `${L[node.hero]} không limp theo thiết lập giải này: chỉ ${actionWords(node.kind, actions)}.`);
   }
   if ((node.kind === 'vsRaise' || node.kind === 'vsJam') && node.opener === n - 2 && n > 2 && !sbLimp) out.push('SB không limp theo thiết lập giải này, nên range open của SB rộng hơn khi SB có limp.');

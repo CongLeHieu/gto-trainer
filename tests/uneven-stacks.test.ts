@@ -9,7 +9,7 @@ import { HAND_BY_LABEL, HAND_CLASSES } from '../src/lib/hands';
 import { preflopIcmGame } from '../src/lib/preflopIcm';
 import { preflopService } from '../src/lib/preflopService';
 import { sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
-import { bountyOpen, bountyToCall, bountyTurned, drawUneven, oneAnswer, pickUneven, rareOpen, softBounty, unevenClasses, unevenConfig, unevenSettings, unevenUnits } from '../src/lib/unevenStacks';
+import { bountyOpen, bountyToCall, bountyTurned, drawUneven, oneAnswer, pickUneven, rareOpen, softBounty, softUneven, unevenClasses, unevenConfig, unevenSettings, unevenUnits } from '../src/lib/unevenStacks';
 import { bountyPayoff } from '../src/lib/pushfoldMulti';
 import { shippedTieMatrix } from './helpers';
 
@@ -141,7 +141,17 @@ describe('grades at the limits', () => {
     expect(rareOpen(open(0.08, 0.41), { kind: 'vsRaise', hero: 7, opener: 5 })).toBe(true);
     expect(rareOpen(open(0.3, 0.1), { kind: 'vsRaise', hero: 7, opener: 5 })).toBe(false);
     expect(rareOpen(open(0.08, 0.41), { kind: 'vsJam', hero: 7, opener: 5 })).toBe(false);
+    expect(rareOpen(open(0.08, 0.41), { kind: 'vs3bet', hero: 5, opener: 5, responder: 7 })).toBe(true);
     expect(rareOpen(open(0.08, 0.41), { kind: 'rfi', hero: 5, opener: 5 })).toBe(false);
+  });
+  it('the small raise where the model shoves, and a thin fold in the SB, cost an Inaccuracy at most', () => {
+    const labels = ['BTN', 'SB', 'BB'], ev = (...x: number[]) => x.map((v) => HAND_CLASSES.map(() => v)), score = (chosen: number, best: number, lossBb: number) => ({ chosen, best, ev: [], freq: [], lossBb, losses: [lossBb, lossBb, lossBb], stakeBb: 2, grade: 'mistake' as const });
+    const open = { actions: ['fold', 'raise', 'allin'] as const, node: { kind: 'rfi' as const, hero: 1, opener: 1 }, labels };
+    expect(softUneven(score(1, 2, 0.86), { ...open, actions: [...open.actions], evVsFold: ev(0, 0.4, 1.26) }, 0)).toMatchObject({ grade: 'inaccuracy', soft: true });
+    expect(softUneven(score(1, 2, 0.86), { ...open, actions: [...open.actions], evVsFold: ev(0, -0.1, 0.76) }, 0).grade).toBe('mistake');
+    const sb = { actions: ['fold' as const, 'call' as const], node: { kind: 'vsRaise' as const, hero: 1, opener: 0 }, labels };
+    expect(softUneven(score(0, 1, 0.73), { ...sb, evVsFold: ev(0, 0.73) }, 0).grade).toBe('inaccuracy');
+    expect(softUneven(score(0, 1, 1.4), { ...sb, evVsFold: ev(0, 1.4) }, 0).grade).toBe('mistake');
   });
   it('a node with one answer is not asked', () => {
     const r = flat(last, ['fold', 'call', 'allin'], [0, 1, 0]), split = (a: number, b: number, c: number) => ({ ...r, summary: [a, b, c].map((pct, i) => ({ ...r.summary[i], pct })) });

@@ -122,16 +122,30 @@ export function unevenClasses(r: PreflopReport, open = 0): number[] {
 export function softBounty(score: PfdScore, r: Pick<PreflopReport, 'actions'>, open: number): PfdScore {
   const chosen = r.actions[score.chosen], best = r.actions[score.best];
   if (!(score.lossBb < BOUNTY_DOUBT * open) || (chosen !== 'fold' && best !== 'fold') || score.lossBb <= CALL_LOW_CAP_BB) return score;
-  return { ...score, lossBb: CALL_LOW_CAP_BB, losses: score.losses.map((x, i) => (i === score.chosen ? CALL_LOW_CAP_BB : x)), grade: 'inaccuracy', soft: true, bounty: true };
+  return { ...soften(score), bounty: true };
 }
+
+/** Facing an open in the SB a fold is no clear mistake while the call leads by less than this (bb): the model calls there far more than published ranges (B-134). */
+const SB_CALL_DOUBT_BB = 1;
+/**
+ * Two places where our ranges at unequal stacks are known to be off cost an Inaccuracy at most (QA B-129, second look): the small raise where the solution shoves, when it
+ * still beats folding (the model shoves more than players and hardly knows the answers to that raise), and the fold of a thin call in the SB.
+ */
+export function softUneven(score: PfdScore, r: Pick<PreflopReport, 'actions' | 'evVsFold' | 'node' | 'labels'>, cls: number): PfdScore {
+  const chosen = r.actions[score.chosen], best = r.actions[score.best];
+  const raised = chosen === 'raise' && best === 'allin' && r.evVsFold[score.chosen][cls] > 0;
+  const folded = chosen === 'fold' && best === 'call' && r.node.kind === 'vsRaise' && r.labels.length > 2 && r.node.hero === r.labels.length - 2 && score.lossBb < SB_CALL_DOUBT_BB;
+  return (raised || folded) && score.lossBb > CALL_LOW_CAP_BB ? soften(score) : score;
+}
+const soften = (score: PfdScore): PfdScore => ({ ...score, lossBb: CALL_LOW_CAP_BB, losses: score.losses.map((x, i) => (i === score.chosen ? CALL_LOW_CAP_BB : x)), grade: 'inaccuracy', soft: true });
 
 /**
  * Facing a small raise that the opener makes with a small part of the hands he plays (he shoves the rest): at a real table that raise has more hands in it, so the answers
- * against the solution's few are not asked (QA B-129 R-2).
+ * against the solution's few are not asked (QA B-129 R-2), nor is his own next decision after that raise.
  */
 const RARE_OPEN = 1 / 3;
 export function rareOpen(res: PreflopOpenerResult, node: PreflopNode): boolean {
-  if (node.hero === node.opener || isLimpKind(node.kind) || isCallVsJam(node.kind)) return false;
+  if (node.kind === 'rfi' || isLimpKind(node.kind) || isCallVsJam(node.kind)) return false;
   const { actions, freq } = res.open, share = (a: PfAction) => { const f = freq[actions.indexOf(a)]; return f ? HAND_CLASSES.reduce((t, c, h) => t + c.combos.length * f[h], 0) : 0; };
   return share('raise') < RARE_OPEN * (share('raise') + share('allin'));
 }
