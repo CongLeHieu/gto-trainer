@@ -8,6 +8,9 @@ Ready in the code: a "Đăng nhập bằng Google" button that shows by itself o
 (`src/lib/signIn.ts`), `public/quyen-rieng-tu.html` and `public/dieu-khoan.html` with links on the start page.
 Check: `qa/scripts/sign-in.cjs`.
 
+The app gets a new name (owner, 2027-01-01). Nothing in this plan depends on it, but wait for it before buying a domain or asking Google
+to verify the brand, and then change it in both pages and the email templates.
+
 Before this ships: replace `CONTACT_EMAIL` in both pages (this repo is public: use an address the owner agrees to show).
 
 ## Step 1: Google (free, no domain)
@@ -20,11 +23,11 @@ Before this ships: replace `CONTACT_EMAIL` in both pages (this repo is public: u
 4. Supabase → Authentication → URL Configuration: Site URL `https://gto-trainer-hazel.vercel.app`, and the same in Redirect URLs.
 5. Check with an account outside the team; the same email as an existing account must open the same data.
 
-Until Google verifies the brand, its page shows the domain `rohthrfpeualwcmgdkwx.supabase.co` instead of "Nước Chuẩn".
+Until Google verifies the brand, its page shows the domain `rohthrfpeualwcmgdkwx.supabase.co` instead of the app's name.
 Google refuses sign-in inside the built-in browsers of other apps (`disallowed_useragent`): open the site in a real browser.
 
 ## Step 2: email for everyone (needs an own domain)
-1. Owner buys a domain; add it to Vercel, change the Site URL / redirect URLs, Google branding and origin, `og:url` and the
+1. After the new name is chosen, the owner buys a domain; add it to Vercel, change the Site URL / redirect URLs, Google branding and origin, `og:url` and the
    image URLs in `index.html` and `supabase/templates/`.
 2. Resend account, add the domain and its DNS records, make an API key.
 3. Supabase → Authentication → SMTP: `smtp.resend.com`, port 465, user `resend`, password = the API key, sender on the domain.
