@@ -6,7 +6,7 @@ import { Card } from './Card';
 import { GradeBadge } from './GradeBadge';
 import { mayTakeFocus } from './keys';
 import { visibleBottom } from './places';
-import { KEYS, OwnSize, STREET_LABELS } from './PlayTable';
+import { keysOf, optionOf, OwnSize, STREET_LABELS } from './PlayTable';
 import { cardToString } from '../lib/cards';
 import { fmtBb } from '../lib/format';
 import type { Choice } from '../lib/play/playHand';
@@ -21,8 +21,8 @@ const cardsText = (cards: readonly number[]) => cards.map(cardToString).join(' '
 
 /** What a key stands for: F, C, A (all-in, also where the solution has none) or the number of an option. */
 export function keyChoice({ options, size }: TableAsk, key: string): Choice | null {
-  const k = key.toUpperCase(), i = /^[1-9]$/.test(key) ? (+key <= options.length ? +key - 1 : -1) : options.findIndex((o) => (o.kind === 'allin' ? 'A' : KEYS[o.kind]) === k);
-  return i >= 0 ? i : k === 'A' && size ? { to: size.max } : null;
+  const i = optionOf(options, key);
+  return i >= 0 ? i : key.toUpperCase() === 'A' && size ? { to: size.max } : null;
 }
 
 export function RunTable({ v, act, result, icm, next, busy }: {
@@ -80,7 +80,7 @@ export function RunTable({ v, act, result, icm, next, busy }: {
             <div className="row dr-actions">
               {ask.options.map((o, i) => (
                 <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'fold' : o.kind}`} onClick={() => act(i)}>
-                  {o.label}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / ask.pot)}%</span>} <span className="kbd">({o.kind === 'allin' ? 'A' : KEYS[o.kind] ?? i + 1})</span>
+                  {o.label}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / ask.pot)}%</span>} <span className="kbd">({keysOf(ask.options)[i]})</span>
                 </button>
               ))}
               {ask.size && !ask.options.some((o) => o.kind === 'allin') && <button className="pfd-act pfd-allin" onClick={() => act({ to: ask.size!.max })}>All-in {bb(ask.size.max)} <span className="kbd">(A)</span></button>}

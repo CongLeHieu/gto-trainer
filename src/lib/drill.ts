@@ -242,10 +242,11 @@ export const spotStageLabel = (spot: Pick<DrillSpot, 'stage' | 'settings' | 'gam
 /**
  * Table label of a spot header (U-3): "8-max" for a full table; when the players left are split over several tables
  * (drillSeats: 9 left at 8-max = tables of 5 and 4, the final-table bubble) the event's table size and the seats at
- * the hero's table, "bàn 5 người (giải 8-max)", so "còn 9" never reads as nine players on a 5-max table.
+ * the hero's table, "bàn 5 người (giải 8-max)", so "còn 9" never reads as nine players on a 5-max table; the same at a final table that is
+ * no longer full (B-124).
  */
 export function spotTableLabel(seats: number, s: Pick<TournamentSettings, 'tableSize' | 'playersLeft'>): string {
-  return seats < s.tableSize && s.playersLeft > seats ? `bàn ${seats} người (giải ${s.tableSize}-max)` : tableLabel(seats);
+  return seats < s.tableSize && (seats > 2 || s.playersLeft > seats) ? `bàn ${seats} người (giải ${s.tableSize}-max)` : tableLabel(seats);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -355,11 +356,8 @@ export const seatedStages = (base: TournamentSettings, draft: Pick<DrillConfig, 
 export const drillSeats = (playersLeft: number, c: Pick<DrillConfig, 'tableSize'>): number =>
   Math.max(2, Math.ceil(playersLeft / Math.ceil(playersLeft / c.tableSize)));
 
-/**
- * Seats of the satellite scenario: a full table whatever the players left (not the split tables of drillSeats), since its
- * lessons (short stacks to outlast, "safe vs medium" on the stone bubble) were designed and checked on full tables.
- */
-export const satSeats = (playersLeft: number, c: Pick<DrillConfig, 'tableSize'>): number => Math.max(2, Math.min(c.tableSize, playersLeft));
+/** Seats of the satellite scenario: the tables of drillSeats too (11 left at 8-max are tables of 6 and 5, never a full one; B-122). */
+export const satSeats = drillSeats;
 
 /** Fewest players left at a drilled final table: heads-up has no ICM (B-88). */
 export const FT_MIN_LEFT = 3;

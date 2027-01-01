@@ -620,7 +620,7 @@ function Finish({ run, last }: { run: RunState; last: Pick<Shown, 'plan' | 'res'
   const restartErrors = useMemo(() => runConfigErrors(run.config, settings), [run.config, settings]);
   return (
     <div className="dr-feedback tr-finish" role="status" tabIndex={-1} ref={ref}>
-      <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${fmtInt(f.place)}/${fmtInt(run.settings.fieldSize)}`}</b>
+      <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${fmtInt(f.place)}/${fmtInt(run.settings.fieldSize)}`}</b>{f.tied && f.tied > 0 && <> (đồng hạng với {fmtInt(f.tied)} người ở bàn khác, bị loại cùng ván{f.prize > 0 && '; chia đều giải của các hạng đó'})</>}
         {' '}— nhận {f.prize > 0 ? `${fmtBb(Math.round(f.prize * 100) / 100)} buy-in${bounty ? ' (không gồm bounty)' : ''}` : 'không có tiền thưởng'} sau {run.no} ván.</p>
       {last?.res && last.res.inHand.length > 1 && (
         <>
@@ -686,7 +686,7 @@ function RunSide({ run }: { run: RunState }) {
         <p className="muted small">
           Bàn ngắn hơn: chỉ có shove hoặc fold, đối thủ chơi cân bằng push/fold. Lời giải tính tối đa một người call. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,
           giới hạn điểm rộng gấp đôi. Đối thủ phía sau một shove và một call chỉ vào thêm với tay đủ mạnh cho pot nhiều người (theo ICM: AA, KK, QQ, AK), hoặc khi giá rất rẻ. Chưa tính bounty. Người ở bàn khác là một nhóm (số người + tổng chip), bị loại theo tỉ lệ ước lượng từ chính bàn
-          push/fold; không có hand-for-hand ở bubble; blind đi theo ghế BB (không có dead button). Số ván mỗi mức ít dần khi stack trung bình dày lên.
+          push/fold; sát vùng tiền, người bị loại cùng ván ở các bàn khác nhau tính đồng hạng (hand for hand); blind đi theo ghế BB (không có dead button). Số ván mỗi mức ít dần khi stack trung bình dày lên.
         </p>
       </details>
     </div>

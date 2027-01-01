@@ -26,8 +26,15 @@ export const STREET_LABELS: Record<PlayStreet, string> = { preflop: 'Preflop', f
 const NAMES: Record<Who, string> = { hero: 'Bạn', bot: 'Bot' };
 const bb = (x: number) => `${fmtBb(Math.round(x * 10) / 10)}bb`;
 
-/** Keys of the options: F fold, C check / call, the others by their number (which works for all). */
-export const KEYS: Partial<Record<PlayDecision['options'][number]['kind'], string>> = { fold: 'F', check: 'C', call: 'C' };
+type Option = PlayDecision['options'][number];
+const KEYS: Record<Option['kind'], string> = { fold: 'F', check: 'C', call: 'C', bet: 'B', raise: 'R', allin: 'A' };
+/** The key of each option, as in the drills (B-112): F fold, C check / call, B bet, R raise, A all-in; a second size by its number, which works for all. */
+export const keysOf = (options: readonly Option[]): string[] => options.map((o, i) => (options.findIndex((x) => x.kind === o.kind) === i ? KEYS[o.kind] : String(i + 1)));
+/** The option a key stands for, or -1. */
+export const optionOf = (options: readonly Option[], key: string): number => (/^[1-9]$/.test(key) ? (+key <= options.length ? +key - 1 : -1) : keysOf(options).indexOf(key.toUpperCase()));
+/** An all-in of the shorter stack by the player who has more is a bet that puts the other all-in (B-102). */
+const shown = (o: Option, who: Who, behind?: Record<Who, number>): string =>
+  o.kind === 'allin' && behind && behind[who] > 0.05 ? `${o.label.replace('All-in', 'Đặt')} (${who === 'bot' ? 'đủ để bạn all-in' : 'hết stack của bot'})` : o.label;
 
 /**
  * The keyboard of a table: the options by letter or number, Space / Enter for the next hand. `next`: how to go on once the hand is
@@ -48,8 +55,8 @@ export function usePlayKeys<S extends { view: PlayView | null }>(get: () => S, a
       const deal = go && v.status === 'done' && !isNative(t) ? now.current.next(st) : null;
       if (deal) { e.preventDefault(); deal(); return; }
       if (!v.ask) return;
-      const digit = /^[1-9]$/.test(e.key) ? +e.key - 1 : v.ask.options.findIndex((o) => KEYS[o.kind] === e.key.toUpperCase());
-      if (digit >= 0 && digit < v.ask.options.length) now.current.act(digit);
+      const i = optionOf(v.ask.options, e.key);
+      if (i >= 0) now.current.act(i);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -86,7 +93,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
         <span className="pb-cards" role="img" aria-label={open ? cardsText(p.cards) : 'bài úp'}>
           {open ? p.cards.map((c) => <Card key={c} c={c} />) : [0, 1].map((i) => <span key={i} className="card pb-back" />)}
         </span>
-        <span className="dr-act">{v.bet[w] > 0 && !done ? `đang đặt ${bb(v.bet[w])}` : last && last.street === v.street ? last.options[last.chosen].label : '\u00a0'}</span>
+        <span className="dr-act">{v.bet[w] > 0 && !done ? `đang đặt ${bb(v.bet[w])}` : last && last.street === v.street ? shown(last.options[last.chosen], w, behind) : '\u00a0'}</span>
       </div>
     );
   };
@@ -102,7 +109,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
       </div>
       {seat('hero')}
       <ul className="small pb-log" aria-label="Diễn biến">
-        {streets.map(([s, ds]) => <li key={s}><b>{STREET_LABELS[s]}</b> {ds.map((d) => `${NAMES[d.who]} ${d.options[d.chosen].label}${d.options.length === 1 ? ' (tự động)' : ''}`).join(', ')}</li>)}
+        {streets.map(([s, ds]) => <li key={s}><b>{STREET_LABELS[s]}</b> {ds.map((d) => `${NAMES[d.who]} ${shown(d.options[d.chosen], d.who, behind)}${d.options.length === 1 ? ' (tự động)' : ''}`).join(', ')}</li>)}
       </ul>
       <div className={`pb-do${done && !next ? ' pb-last' : ''}`}>
         {v.ask && (
@@ -111,7 +118,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
             <div className="row dr-actions" ref={actions}>
               {v.ask.options.map((o, i) => (
                 <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'fold' : o.kind}`} onClick={() => act(i)}>
-                  {o.label}{o.kind === 'allin' && behind && behind.hero > 0.05 && <span className="small"> (hết stack của bot)</span>}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / v.ask!.pot)}%</span>} <span className="kbd">({KEYS[o.kind] ?? i + 1})</span>
+                  {shown(o, 'hero', behind)}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / v.ask!.pot)}%</span>} <span className="kbd">({keysOf(v.ask!.options)[i]})</span>
                 </button>
               ))}
             </div>

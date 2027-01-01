@@ -374,6 +374,8 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const lost = graded.reduce((s, d) => s + d.loss![d.chosen], 0);
     const exploits = t.v.log.filter((d) => d.exploit?.grade);
     const exploitLost = exploits.reduce((s, d) => s + d.exploit!.loss![d.chosen], 0);
+    // the pot goes to the winner: the stacks shown are those of the next hand (B-101)
+    for (const w of ['hero', 'bot'] as const) t.paid[w] -= winner === null ? pot / 2 : winner === w ? pot : 0;
     t.show({ status: 'done', ask: null, result: { end, winner, net, lost, graded: graded.length, exploitLost, exploitGraded: exploits.length } });
     return t.v;
   };

@@ -18,7 +18,7 @@ const KEY = 'gto.miniTourney';
     await shot('setup');
     await page.getByRole('button', { name: 'Bắt đầu giải' }).click();
     const next = page.locator('.pb-do button.primary:enabled'), option = page.locator('.pb-do .pfd-act'), end = page.locator('.pm-finish');
-    const chips = async () => (await page.locator('.pm-chips b').allTextContents()).map((x) => +x.replace('.', ''));
+    const chips = async () => (await page.locator('.pm-chips b').allTextContents()).map((x) => +x.replace(/[.,]/g, ''));
     let hand = 0, asked = 0, deepest = 0, longest = 0;
     const play = async () => { // one hand to its end
       for (;;) {

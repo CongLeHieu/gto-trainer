@@ -29,7 +29,8 @@ describe('playHand', () => {
       const dead = 1 + (PLAY_SPOTS[i].opener === 7 ? 0 : 0.5); // ante and the folded SB
       const total = 2 * PLAY_SPOTS[i].stackBb + dead - 1;
       for (const w of views) {
-        expect(w.stack.hero + w.stack.bot + w.pot).toBeCloseTo(total, 6);
+        // once it is over the stacks hold the pot (B-101)
+        expect(w.stack.hero + w.stack.bot + (w.status === 'done' ? 0 : w.pot)).toBeCloseTo(total, 6);
         expect(Math.min(w.stack.hero, w.stack.bot)).toBeGreaterThan(-1e-9);
         if (w.ask) expect(w.ask.toCall).toBeLessThanOrEqual(w.stack.hero + 1e-9);
       }
@@ -39,8 +40,7 @@ describe('playHand', () => {
       const r = v.result!;
       if (r.end === 'showdown') expect(v.board).toHaveLength(5);
       // what the player wins is what the bot and the dead money lose
-      const stack = v.stack.hero + (r.winner === 'hero' ? v.pot : r.winner === null ? v.pot / 2 : 0);
-      expect(stack - PLAY_SPOTS[i].stackBb).toBeCloseTo(r.net, 6);
+      expect(v.stack.hero - PLAY_SPOTS[i].stackBb).toBeCloseTo(r.net, 6);
       for (const d of v.log) {
         if (d.freq && d.options.length > 1) expect(d.freq.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
         if (d.who === 'bot') expect(d.grade).toBeNull();

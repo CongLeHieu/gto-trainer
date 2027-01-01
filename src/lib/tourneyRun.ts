@@ -155,7 +155,7 @@ export interface RunLogLine { no: number; text: string; hero?: boolean; mark?: b
 /** A turn he decided that the push/fold solution cannot score. Calls: the price on chips alone (0..1). No equity: the solver's shoving range is not real at these depths (critic P-8). */
 export interface FreeDecision { no: number; pos: string; stackBb: number; title: string; hand: string; action: string; need: number | null }
 
-export interface RunFinish { place: number; prize: number; won: boolean; seat?: boolean }
+export interface RunFinish { place: number; prize: number; won: boolean; seat?: boolean; /** Out in the same hand as this many players at other tables, hand for hand: one place, the prizes shared. */ tied?: number }
 
 export interface RunState {
   v: 1;
@@ -602,6 +602,36 @@ export function fieldBustRate(avgBb: number, left: number, paidPlaces: number, t
   return toGo > 0 ? Math.min(p, Math.max(BUBBLE_MIN, BUBBLE_SHARE * toGo) / tables) : p;
 }
 
+/**
+ * Players out at the other tables in this hand: about field / seats per table of them, each with one bust at most (bustRate). Never the
+ * whole field: its last player has nobody left to lose to (QA T-7 T-1 / R-3 / P-5: his chips vanished).
+ */
+function fieldBusts(st: RunState, left: number, before: number, rand: () => number): number {
+  if (st.fieldCount <= 1) return 0;
+  const tables = Math.max(1, Math.round(st.fieldCount / balancedSeats(left, st.settings.tableSize)));
+  const p = fieldBustRate(st.total / left / st.bb, before, paid(st), tables);
+  let out = 0;
+  for (let t = 0; t < tables; t++) if (rand() < p) out++;
+  return Math.min(st.fieldCount - 1, out);
+}
+
+/** The tables play hand for hand once the money is this near (players to go per table). */
+const HAND_FOR_HAND = 1;
+/**
+ * The hero's place when `k` players at other tables go out in the same hand (B-123): before the money, hand for hand, they tie and share the
+ * prizes of their places (TDA); at any other time one of them was out first.
+ */
+function bustFinish(st: RunState, place: number, before: number, k: number, rand: () => number): RunFinish {
+  const toGo = before - paid(st), tables = 1 + Math.round(st.fieldCount / st.settings.tableSize);
+  if (k > 0 && toGo > 0 && toGo <= HAND_FOR_HAND * tables) {
+    let prize = 0;
+    for (let p = place - k; p <= place; p++) prize += prizeOf(st, p);
+    return { place: place - k, prize: prize / (k + 1), won: false, tied: k };
+  }
+  const at = place - Math.floor(rand() * (k + 1));
+  return { place: at, prize: prizeOf(st, at), won: false };
+}
+
 /** Busts per other table and hand at an average stack of `avgBb`. */
 export const bustRate = (avgBb: number): number => clamp((BUST_K / Math.max(1e-9, avgBb)) * Math.min(1, BUST_DEEP_BB / Math.max(1e-9, avgBb)), BUST_MIN, BUST_MAX);
 
@@ -638,26 +668,16 @@ export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extr
   const heroInvolved = t ? t.involved : heroIn(plan, res);
   st.log.push({ no: plan.no, text: t ? [t.text, ...busted.map((b) => bustText(plan, b))].join(' → ') : handText(plan, res, busted), ...(heroInvolved ? { hero: true } : {}) });
   for (const b of busted) st.seats[plan.seat[b.pos]] = null;
+  let left = playersLeft(st);
+  const elsewhere = fieldBusts(st, left, plan.left, rand);
   if (heroBust) {
-    st.finish = { place: heroBust.place, prize: prizeOf(st, heroBust.place), won: false };
+    st.finish = bustFinish(st, heroBust.place, plan.left, elsewhere, rand);
     return st;
   }
-  let left = playersLeft(st);
-  // Busts elsewhere: other tables ≈ field / seats per table, each with one bust at most (bustRate). Never the whole
-  // field: its last player has nobody left to lose to (QA T-7 T-1 / R-3 / P-5: his chips vanished).
-  if (st.fieldCount > 1) {
-    const seatsNow = balancedSeats(left, st.settings.tableSize);
-    const avgBb = st.total / left / st.bb;
-    const tables = Math.max(1, Math.round(st.fieldCount / seatsNow));
-    const p = fieldBustRate(avgBb, plan.left, paid(st), tables);
-    let draws = 0;
-    for (let t = 0; t < tables; t++) if (rand() < p) draws++;
-    const k = Math.min(st.fieldCount - 1, draws);
-    if (k > 0) {
-      st.fieldCount -= k;
-      left -= k;
-      st.log.push({ no: plan.no, text: `${k} người bị loại ở bàn khác (còn ${left})` });
-    }
+  if (elsewhere > 0) {
+    st.fieldCount -= elsewhere;
+    left -= elsewhere;
+    st.log.push({ no: plan.no, text: `${elsewhere} người bị loại ở bàn khác (còn ${left})` });
   }
   if (left === 1) {
     st.finish = { place: 1, prize: prizeOf(st, 1), won: true };

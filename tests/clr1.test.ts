@@ -69,7 +69,7 @@ describe('B-95 (U-3): stage label, table label and players left agree', () => {
           } else {
             expect(label).toBe(DRILL_STAGE_LABELS.finalTable);
             expect(left).toBeLessThanOrEqual(seats);
-            expect(spotTableLabel(seats, sp.settings)).toMatch(/^(\d-max|Heads-up)$/);
+            expect(spotTableLabel(seats, sp.settings)).toMatch(/^(\d-max|Heads-up|bàn \d người \(giải \d-max\))$/);
           }
           expect(label === FT_BUBBLE_LABEL).toBe(ftBubble);
           expect(left).toBeLessThanOrEqual(sp.settings.tableSize + 1);
@@ -85,7 +85,7 @@ describe('B-95 (U-3): stage label, table label and players left agree', () => {
   it('the U-3 header: 9 left at 8-max is "bàn 5 người (giải 8-max)", not "5-max"', () => {
     expect(spotTableLabel(5, { tableSize: 8, playersLeft: 9 })).toBe('bàn 5 người (giải 8-max)');
     expect(spotTableLabel(8, { tableSize: 8, playersLeft: 500 })).toBe('8-max');
-    expect(spotTableLabel(6, { tableSize: 8, playersLeft: 6 })).toBe('6-max');
+    expect(spotTableLabel(6, { tableSize: 8, playersLeft: 6 })).toBe('bàn 6 người (giải 8-max)');
   });
 });
 
