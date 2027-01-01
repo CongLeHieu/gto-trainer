@@ -34,7 +34,7 @@ import { posts, type ChipGame } from './chips';
 import { Pot, settle } from './pots';
 import { gameFromSettings, MAX_STACK_BB, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
 import { effectiveStack, poolInBuyIns, StudyNode } from './study';
-import { allSeated, paidCount, Speed, Stage, TABLE_SIZES, TableSize, TournamentSettings, withStage, withTableSize } from './tournament';
+import { allSeated, hasBounty, paidCount, Speed, Stage, TABLE_SIZES, TableSize, TournamentSettings, withStage, withTableSize } from './tournament';
 import { fmtBb } from './format';
 import { actName, DrillScore, gradeOf, heroDiffBb, heroUnitOf, LATE_SHOVE_MAX_BB, normal, OPEN_SHOVE_MAX_BB, playWord, PUSH_FOLD_MAX_BB, pushFoldSkip, realShove, scoreDecision, softFold } from './drill';
 import { RANKS, SUIT_SYMBOLS } from './cards';
@@ -758,6 +758,29 @@ export function overcallSkip(plan: HandPlan, { stop, others, toCall, potAll }: H
 }
 export const canOvercall = (plan: HandPlan, turn: HeroStop, report: StudyReport | undefined): boolean =>
   turn.stop.action === 'call' && turn.others.length > 0 && overcallSkip(plan, turn, report) === null;
+
+/** How many hands (%) the shover goes all-in with, and the first caller calls with. */
+export function overcallRanges(strat: RunStrategy, { stop, others }: HeroStop, posted: readonly boolean[]): { shove: number; call: number | null; caller: number | null } {
+  const pct = (f: readonly number[] | undefined) => (100 * HAND_CLASSES.reduce((a, h, i) => a + (f?.[i] ?? 0) * h.combos.length, 0)) / 1326;
+  const caller = [...others].sort((a, b) => a - b).find((p) => !posted[p]) ?? null;
+  return { shove: pct(strat.push[stop.opener]), call: caller === null || strat.forced[stop.opener]?.some(Boolean) ? null : pct(strat.call[stop.opener]?.[caller]), caller };
+}
+
+/** A range (%) thinner than this is solver noise (satellite bubble). */
+const MIN_RANGE = 2;
+/** Wider than this nobody goes in (%): a shove, a call with players behind, a call from the blinds. With a few bb in play the solution goes far beyond: after one call it lets everybody else fold. */
+const MAX_SHOVE = 50, MAX_CALL = 25, MAX_BLIND_CALL = 40;
+/** Whether players go in with ranges like the solution's: only then is a call behind them worth grading. */
+export function realRanges(strat: RunStrategy, turn: HeroStop, posted: readonly boolean[]): boolean {
+  const { shove, call, caller } = overcallRanges(strat, turn, posted);
+  return shove >= MIN_RANGE && shove <= MAX_SHOVE && (call === null || (call >= MIN_RANGE && call <= (caller! >= posted.length - 2 ? MAX_BLIND_CALL : MAX_CALL)));
+}
+
+/** Bounties are played for and he can win one here: a call is worth more than overcall.ts says, so its "fold" is not a verdict. */
+export function bountyInPlay(plan: HandPlan, { stop, others }: HeroStop, eventType: TournamentSettings['eventType']): boolean {
+  const mine = plan.stacks[plan.heroPos];
+  return hasBounty(eventType) && [stop.opener, ...others].some((p) => plan.stacks[p] <= mine + EPS);
+}
 
 /** The value in bb of the hero's own stack, the unit of every other grade (drill.ts heroUnitOf): overcall.ts counts in the table's average bb. */
 export function overcallInHeroBb(plan: HandPlan, ev: OvercallEv, report: StudyReport): OvercallEv {

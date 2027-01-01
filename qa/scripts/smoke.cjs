@@ -13,6 +13,7 @@ const rec = (name, pass, detail = '') => {
 /** Opens a view by its place in the navigation (UX-3): the section, then the view when the section has several. */
 const PLACES = {
   Plan: ['Hôm nay'], Trainer: ['Luyện tập', 'Push/fold ≤ 20bb'], Preflop: ['Luyện tập', 'Preflop 15–60bb'],
+  Overcall: ['Luyện tập', 'Gặp shove và call'],
   Bot: ['Chơi', 'Đấu bot'], Mini: ['Chơi', 'Giải tay đôi'], Run: ['Chơi', 'Chơi cả giải'],
   Study: ['Tra cứu', 'Lời giải'], 'Push/Fold': ['Tra cứu', 'Bảng push/fold'], Ranges: ['Tra cứu', 'Range'], Equity: ['Tra cứu', 'Equity'], ICM: ['Tra cứu', 'ICM'], Hands: ['Soi hand'],
 };
@@ -383,6 +384,17 @@ async function tab(page, name) {
     await next.waitFor({ timeout: 5000 });
     const after = (await page.locator('.pm-chips b').allTextContents()).map((x) => +x.replace(',', ''));
     rec('mini: the hand moves the chips', after[0] !== 2000 && after[0] + after[1] === 4000, after.join(' / '));
+  }
+
+  // ---------------- Exercise: a shove and a call before the hero (R-4) ----------------
+  {
+    await tab(page, 'Overcall');
+    await page.getByRole('button', { name: 'Bắt đầu luyện' }).click();
+    await page.locator('.dr-actions button:not([disabled])').first().waitFor({ timeout: 60000 });
+    const prompt = await page.locator('.dr-prompt').innerText();
+    await page.keyboard.press('f');
+    await page.locator('.tr-result').waitFor({ timeout: 10000 });
+    rec('overcall: a shove and a call come first, the answer is graded', /shove .*call/.test(prompt) && (await page.locator('.dr-feedback .dr-grade').count()) === 1, prompt);
   }
 
   // ---------------- Trainer: tournament run (T-7) ----------------
