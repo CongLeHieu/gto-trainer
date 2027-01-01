@@ -1,0 +1,33 @@
+/* "Tra cứu → Sau flop" (PostflopTab.tsx); the street view shares postflopLab.css */
+.pft-bar { display: flex; height: 8px; margin-top: 4px; border-radius: var(--r-cell); overflow: hidden; background: var(--cell); }
+.pft-scroll { overflow-x: auto; }
+.pft-table { width: 100%; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
+.pft-table th { font-weight: 400; }
+.pft-table td, .pft-table thead th:not(:first-child) { text-align: right; padding-right: 0; padding-left: 10px; }
+.pft-table thead th { color: var(--muted); vertical-align: bottom; }
+.pft-table tbody th[scope=row] { width: 40%; padding: 6px 0; }
+.pft-table .pft-group th { padding-top: 12px; color: var(--brand); font-weight: 600; }
+.pft-table .pft-on { background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.pft-table button.link { min-height: 32px; }
+.pft-combos tbody th[scope=row] { width: auto; white-space: nowrap; }
+.pft-combos td { white-space: nowrap; }
+.pft-combos caption { text-align: left; padding-bottom: 4px; }
+.pft-flops { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px; }
+.pft-flops button { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 6px 10px; }
+.pft-cards { display: inline-flex; gap: 3px; flex: none; }
+.pft-cards .card { width: 30px; height: 40px; font-size: var(--fs-md); }
+.pft-mix { flex: 1; min-width: 0; }
+.pft-own { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 12px; }
+.pft-own .field { flex: 0 1 180px; }
+.pft-own > button { margin-bottom: 10px; }
+.pft-own p { flex: 1 1 100%; margin-top: 0; }
+.pft-busy p { margin: 8px 0; }
+/* a solve takes minutes: what it does and how to stop it stay in sight */
+.pft-working { position: sticky; bottom: var(--bar, 0px); background: var(--panel); border-top: 1px solid var(--border); z-index: 2; }
+@media (pointer: coarse) { .pft-table button.link { min-height: var(--tap); } }
+.pft-hand h3:focus { outline: none; }
+.pft-hand h3:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/* too few flops to stand for their type */
+.pft-few .pft-bar { opacity: 0.45; }
+.pft-few td, .pft-few button.link { color: var(--muted); font-style: italic; }
+.pft-model { max-width: 420px; }

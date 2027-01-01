@@ -17,7 +17,7 @@ export function preflopIcmPayoff(icm: MultiGame): PreflopIcmPayoff {
   const u = gameUtility(icm);
   const { bounty } = icm;
   return {
-    util: u.util, linear: icm.mode === 'chipEV' && !bounty, chipValue: u.chipValue,
+    util: u.util, linear: icm.mode === 'chipEV' && !bounty, chipValue: u.chipValue, icm: icm.mode !== 'chipEV',
     ...(bounty ? { bounty: (loser: number) => bountyPayoff(icm, bounty.units[loser]) / u.chipValue } : {}),
   };
 }
@@ -75,6 +75,12 @@ export function preflopFoldValue(
 /** What a preflop answer pays besides chips: ICM, the bounties of a PKO / KO, or both. */
 export interface PreflopModel { icm: boolean; bounty: boolean }
 export const preflopModelName = (x: PreflopModel): string => (x.icm ? (x.bounty ? 'ICM + bounty' : 'ICM') : x.bounty ? 'chipEV + bounty' : 'chipEV');
+
+/**
+ * The same game without the bounty of this hand, which the caller adds where it is won (unevenStacks.ts withBounty); under ICM the bounties still to
+ * be won stay in the value of the chips (`later`), as in push/fold (QA realism-10 R-1).
+ */
+export const laterBountiesOnly = ({ bounty, ...rest }: MultiGame): MultiGame => (bounty?.later ? { ...rest, bounty: { ...bounty, buyIn: 0 } } : rest);
 
 /**
  * The payoff game of the settings for the preflop Study (payouts, players left, the field: as push/fold ICM), or why it

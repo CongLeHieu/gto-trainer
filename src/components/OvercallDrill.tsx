@@ -4,9 +4,10 @@ import { useEffect, useRef } from 'react';
 import { isNative, TEXT_ENTRY } from './keys';
 import { moduleStore } from './moduleStore';
 import { answerHand, HandView, Shown } from './TourneyRun';
+import { planBar } from './trainerView';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { compute } from '../lib/compute';
-import { isGood } from '../lib/drill';
+import { drillRecord, drillStageOf, isGood } from '../lib/drill';
 import type { OvercallEv } from '../lib/overcall';
 import { dealOvercall, overcallErrors, overcallHand, overcallStarts, overcallTable } from '../lib/overcallDrill';
 import { isObject } from '../lib/num';
@@ -15,6 +16,7 @@ import { EVENT_LABELS, hasBounty, tableLabel, TournamentSettings } from '../lib/
 import {
   canOvercall, defaultRunConfig, HeroAct, onPost, overcallInHeroBb, overcallRanges, reportFor, RUN_STARTS, RunConfig, RunStart, RunState,
 } from '../lib/tourneyRun';
+import { newId } from '../lib/uuid';
 import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
 
@@ -32,7 +34,9 @@ function loadTally(): Tally {
   return isObject(x) && [x.n, x.good, x.lost].every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0) ? { n: x.n as number, good: x.good as number, lost: x.lost as number } : NO_TALLY;
 }
 
-const store = moduleStore({ start: 'nearBubble' as RunStart, hand: null as Hand | null, busy: false, err: '', today: NO_TALLY, all: loadTally() });
+const store = moduleStore({ start: 'nearBubble' as RunStart, hand: null as Hand | null, busy: false, err: '', saveErr: '', today: NO_TALLY, all: loadTally(), drill: '' });
+/** One session per page load in the history. */
+const session = newId();
 const configOf = (s: TournamentSettings, start: RunStart): RunConfig => ({ ...defaultRunConfig(s), start });
 
 /** The stage picked, or the first one these settings have. */
@@ -95,7 +99,24 @@ async function deal(settings: TournamentSettings) {
   }
 }
 
-function answer(act: HeroAct, settings: TournamentSettings) {
+/** The plan's leak drill (tag `drill`): the exercise at the stage where the leak costs most, when these settings have it. */
+export function startPlanned(drill: string, start: RunStart) {
+  drop();
+  store.set({ drill, hand: null, busy: false, err: '', start });
+}
+
+/** The graded decision goes to the history of the push/fold drill, marked as one behind a call. */
+function save({ plan, turn, score }: Shown, uid: string | undefined) {
+  if (!score) return;
+  const { drill } = store.get(), { settings, game, cls, heroPos } = plan;
+  const record = drillRecord({ settings, game, stage: drillStageOf(settings.stage) }, turn!.stop, cls[heroPos], score, session, new Date(), {
+    level: null, others: turn!.others, ...(drill && planBar.get().step ? { drill } : {}),
+  });
+  // its module brings the push/fold drill along: loaded with the first answer
+  import('./drillSave').then((m) => m.saveRecord(record, uid, (saveErr) => store.set({ saveErr })), () => store.set({ saveErr: 'Không lưu được kết quả: hãy tải lại trang.' }));
+}
+
+function answer(act: HeroAct, settings: TournamentSettings, uid: string | undefined) {
   const { hand, busy, today, all } = store.get();
   if (!hand || hand.cur.res || busy || (act === 'over' && !hand.cur.turn!.canOver)) return;
   const done = answerHand(hand.cur, act);
@@ -105,19 +126,20 @@ function answer(act: HeroAct, settings: TournamentSettings) {
   browserStore.setItem(TALLY_KEY, JSON.stringify(next));
   // one hand, not a tournament: it goes on also when he is out
   store.set({ hand: { cur: done.cur, run: { ...done.next, finish: null } }, today: add(today), all: next });
+  save(done.cur, uid);
   void prepare(settings);
 }
 
 const tallyText = ({ n, good, lost }: Tally) => `${good}/${n} câu đúng, trung bình mất ${(lost / n).toFixed(2)}bb mỗi câu`;
 
-export function OvercallDrill() {
+export function OvercallDrill({ uid }: { uid: string | undefined }) {
   const settings = useTournamentSettings(), openSettings = useOpenSettings(), blocked = useSettingsDialogOpen();
-  const { start: picked, hand, busy, err, today, all } = store.use();
+  const { start: picked, hand, busy, err, saveErr, today, all } = store.use();
   const starts = overcallStarts(settings), start = startOf(settings, picked);
   const errors = overcallErrors(settings, configOf(settings, start));
   useEffect(() => () => { drop(); store.set({ busy: false }); }, []);
-  const now = useRef({ settings, blocked });
-  now.current = { settings, blocked };
+  const now = useRef({ settings, blocked, uid });
+  now.current = { settings, blocked, uid };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as Element | null, { hand: h, busy: b } = store.get();
@@ -127,7 +149,7 @@ export function OvercallDrill() {
         return;
       }
       const act = ({ F: 'fold', C: 'play', A: 'over' } as const)[e.key.toUpperCase()];
-      if (act) answer(act, now.current.settings);
+      if (act) answer(act, now.current.settings, now.current.uid);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -153,7 +175,7 @@ export function OvercallDrill() {
         {!hand && !busy && <div className="row"><button className="primary" disabled={errors.length > 0} onClick={() => void deal(settings)}>Bắt đầu luyện</button></div>}
         {hand && (
           <HandView
-            s={hand.cur} run={hand.run} busy={busy} act={(a) => answer(a, settings)} go={() => void deal(settings)} nextLabel="Câu tiếp"
+            s={hand.cur} run={hand.run} busy={busy} act={(a) => answer(a, settings, uid)} go={() => void deal(settings)} nextLabel="Câu tiếp"
             extra={ranges && labels && (
               <p className="small muted">
                 {labels[hand.cur.turn!.stop.opener]} all-in với khoảng {Math.round(ranges.shove)}% số tay{ranges.caller !== null && ranges.call !== null && `, ${labels[ranges.caller]} call với khoảng ${Math.round(ranges.call)}%`}.
@@ -169,8 +191,9 @@ export function OvercallDrill() {
           <h3>Kết quả</h3>
           <p>{today.n ? `Lần này: ${tallyText(today)}.` : 'Chưa có câu nào được chấm.'}</p>
           {all.n > today.n && <p className="muted small">Từ trước tới nay trên máy này: {tallyText(all)}.</p>}
+          {saveErr && <p className="warn small" role="alert">{saveErr}</p>}
           <p className="muted small">
-            Tay bài được chọn để khoảng một nửa số câu nên call, không theo tần suất ở bàn thật. Kết quả chỉ lưu trên máy này và chưa tính vào Kế hoạch luyện.
+            Tay bài được chọn để khoảng một nửa số câu nên call, không theo tần suất ở bàn thật. Các câu được chấm vào {uid ? 'lịch sử của tài khoản' : 'lịch sử trên máy này'} và được tính trong Kế hoạch luyện. Ván ở đây không chia lại y hệt được nên câu sai không vào mục «Ôn lại tay từng sai»: nếu bạn mất nhiều EV, kế hoạch sẽ xếp thêm bài này.
             {settings.eventType === 'satellite' && ' Satellite chỉ có giai đoạn giữa giải: gần lúc có vé, gần như không ai call.'}
           </p>
         </div>

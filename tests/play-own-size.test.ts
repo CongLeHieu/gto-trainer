@@ -10,7 +10,8 @@ import { rng } from '../src/lib/cards';
 import { nodeDeps } from './playHelpers';
 
 const call = (v: PlayView): number => Math.max(0, v.ask!.options.findIndex((o) => o.kind === 'check' || o.kind === 'call'));
-const chips = (v: PlayView) => v.pot + v.stack.hero + v.stack.bot;
+// once the hand is over the pot is in the winner's stack (`pot` only says how big it was)
+const chips = (v: PlayView) => (v.status === 'done' ? 0 : v.pot) + v.stack.hero + v.stack.bot;
 
 describe('own size', () => {
   it('bets from 1bb, raises by at least the last raise; next to all-in there is nothing left to type', () => {

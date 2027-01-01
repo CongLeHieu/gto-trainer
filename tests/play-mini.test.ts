@@ -125,7 +125,7 @@ describe('heads-up hands', () => {
     for (let seed = 1; seed <= 8; seed++) {
       const views: PlayView[] = [], opens = seed % 2 === 0;
       const v = await playHand(huSpot(stack), opens, seed, nodeDeps(policy(seed), { iterations: 10, views }), BOTS[seed % BOTS.length]);
-      for (const w of views) expect(w.stack.hero + w.stack.bot + w.pot).toBeCloseTo(2 * (stack - 1) + 1, 6);
+      for (const w of views) expect(w.stack.hero + w.stack.bot + (w.status === 'done' ? 0 : w.pot)).toBeCloseTo(2 * (stack - 1) + 1, 6);
       const net = v.result!.net;
       expect(net).toBeGreaterThanOrEqual(-stack - 1e-9);
       expect(net).toBeLessThanOrEqual(stack + 1e-9);

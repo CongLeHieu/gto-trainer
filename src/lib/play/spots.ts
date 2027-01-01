@@ -23,6 +23,8 @@ export const PLAY_SPOTS: readonly PlaySpot[] = [
   { id: 'co30', opener: 5, stackBb: 30, pots: ['srp', 'threeBetPot'], label: 'CO – BB, 30bb' },
   { id: 'sb25', opener: 7, stackBb: 25, pots: ['srp', 'threeBetPot', 'limpPot', 'isoPot'], label: 'SB – BB, 25bb' },
   { id: 'btn20', opener: 6, stackBb: 20, pots: ['srp', 'threeBetPot'], label: 'BTN – BB, 20bb' },
+  // an early open: a tight range against the BB's calls, the other end of BTN – BB
+  { id: 'utg40', opener: 0, stackBb: 40, pots: ['srp', 'threeBetPot'], label: 'UTG – BB, 40bb' },
 ];
 
 /**
@@ -78,7 +80,7 @@ export const FLOPS_PER_POT = 30;
 export const flopsOf = (pot: CalledPot): number => (pot === 'limpPot' || pot === 'isoPot' ? 20 : FLOPS_PER_POT);
 /** Stop of the flop solves (% pot) and their iteration cap (never a time limit: the build is reproducible). */
 export const FLOP_TARGET = 0.3;
-export const FLOP_MAX_ITERATIONS = 150;
+export const FLOP_MAX_ITERATIONS = 300;
 
 const same = (bets: number[], raises: number[], maxRaises: number): StreetSizes => ({ betSizes: [bets, bets], raiseSizes: [raises, raises], maxRaises });
 
@@ -129,7 +131,7 @@ export interface OwnSize { player: 0 | 1; kind: 'bet' | 'raise'; share: number; 
  * river is solved again with all of its own. OOP may always open the street (a donk bet when IP bet or raised last before it);
  * inside the turn solve it cannot lead into the turn's aggressor on the river (`donk`), only in the river's own solve.
  */
-export function liveConfig(o: { board: number[]; pot: number; stack: number; ranges: [Float64Array, Float64Array]; own?: OwnSize[] }): PostflopConfig {
+export function liveConfig(o: { board: number[]; pot: number; stack: number; ranges: [Float64Array, Float64Array]; own?: OwnSize[]; utility?: PostflopConfig['utility'] }): PostflopConfig {
   const turn = o.board.length === 4, own = o.own ?? [];
   const withOwn = (sizes: StreetSizes): StreetSizes => own.reduce((s, x) => {
     const add = (sizes: [number[], number[]]) => sizes.map((y, p) => (p === x.player ? [...y, x.share].sort((a, b) => a - b) : y)) as [number[], number[]];
@@ -139,7 +141,7 @@ export function liveConfig(o: { board: number[]; pot: number; stack: number; ran
     pot: o.pot, stack: o.stack, board: o.board,
     ...(turn ? same([0.75], [0.75], 1) : withOwn(same([0.33, 0.75, 1.5], [0.75], 2))), lastAllin: !turn,
     ...(turn ? { streets: { turn: { ...withOwn(same(withJam([0.5, 1], o.pot, o.stack), withJam([0.75], o.pot, o.stack), 1)), lastAllin: true } } } : {}),
-    allinThreshold: own.length ? 0 : 0.15, addAllin: !turn && o.stack <= MAX_JAM * o.pot, donk: false, oopRaised: true, ranges: o.ranges,
+    allinThreshold: own.length ? 0 : 0.15, addAllin: !turn && o.stack <= MAX_JAM * o.pot, donk: false, oopRaised: true, ranges: o.ranges, utility: o.utility,
   };
 }
 

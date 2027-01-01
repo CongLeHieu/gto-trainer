@@ -24,6 +24,7 @@ const VIEWS = {
   mini: lazyRetry(() => import('./components/PlayMini').then((m) => ({ default: m.PlayMini }))),
   run: lazyRetry(() => import('./components/TourneyRun').then((m) => ({ default: m.TourneyRun }))),
   study: lazyRetry(() => import('./components/StudyTab').then((m) => ({ default: m.StudyTab }))),
+  postflop: lazyRetry(() => import('./components/PostflopTab').then((m) => ({ default: m.PostflopTab }))),
   nash: lazyRetry(() => import('./components/SolverTab').then((m) => ({ default: m.SolverTab }))),
   ranges: lazyRetry(() => import('./components/RangesTab').then((m) => ({ default: m.RangesTab }))),
   equity: lazyRetry(() => import('./components/EquityTab').then((m) => ({ default: m.EquityTab }))),
@@ -34,9 +35,13 @@ const preload = (p: Place) => { void VIEWS[p].preload(); };
 
 function View({ place, user }: { place: Place; user: User | null }) {
   switch (place) {
+    case 'hands': return <VIEWS.hands uid={user?.id} />;
     case 'plan': return <VIEWS.plan uid={user?.id} />;
     case 'pushfold': return <VIEWS.pushfold user={user} />;
     case 'preflop': return <VIEWS.preflop uid={user?.id} />;
+    case 'overcall': return <VIEWS.overcall uid={user?.id} />;
+    case 'bot': return <VIEWS.bot uid={user?.id} />;
+    case 'mini': return <VIEWS.mini uid={user?.id} />;
     case 'ranges': return <VIEWS.ranges user={user} />;
     default: { const V = VIEWS[place]; return <V />; }
   }

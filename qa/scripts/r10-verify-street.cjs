@@ -1,0 +1,7 @@
+// plays one hand of "Chơi cả giải" on from the flop: raise / bet / call by turns, prints every question and the review. TABLE_PORT=9377 node ... <style>
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.connectOverCDP(`http://127.0.0.1:${process.env.TABLE_PORT}`); const p = b.contexts()[0].pages().filter((x) => x.url().startsWith('http')).pop(); await p.setViewportSize({ width: 1280, height: 1000 }); const style = process.argv[2];
+  for (let i = 0; i < 12; i++) { await p.waitForFunction(() => document.querySelector('.dr-actions button:not([disabled])') || [...document.querySelectorAll('button')].some((x) => x.textContent.startsWith('Ván tiếp') && !x.disabled), null, { timeout: 90000 }); const t = (await p.locator('main').innerText()).replace(/\s*\n+\s*/g, ' . ');
+    if (!(await p.locator('.dr-actions button:not([disabled])').count())) { console.log('END', t.slice(t.indexOf('UTG . '), t.indexOf('. Giải này')).slice(0, 3000)); break; }
+    const l = await p.locator('.dr-actions button').allInnerTexts(); console.log('ASK', t.slice(t.indexOf('Pot '), t.indexOf('Cỡ khác')).slice(0, 500)); const f = (re) => l.findIndex((x) => re.test(x)); const order = style === 'jam' ? [/^All-in/, /^(Call|Check)/] : style === 'agg' ? [/^(Bet|Raise)/, /^(Call|Check)/] : [/^(Call|Check)/]; const k = order.map(f).find((x) => x >= 0) ?? 0; await p.locator('.dr-actions button').nth(k).click(); await p.waitForTimeout(700); }
+  process.exit(0); })().catch((e) => { console.error(e.message); process.exit(1); });

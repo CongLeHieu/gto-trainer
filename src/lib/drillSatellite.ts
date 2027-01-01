@@ -121,17 +121,24 @@ export function satelliteDraw(n: number, A: number, types: readonly DrillNodeTyp
   throw new Error('satelliteDraw: unreachable'); // the last (short) try always passes
 }
 
+/** Tables drawn on the stone bubble for a safe-vs-medium one (about one in six is), before any other table is taken. */
+const STONE_TRIES = 60;
+
 /**
  * The players left and the table of a satellite spot (stage: the drill stage settings). Safe vs medium (QA B-58 P-1):
  * on the stone bubble (S + 1 left), where folding AA is right; one or two places above it the solver calls AA there
  * (measured: AA folds 19/19 at S + 1, 2/21 at S + 2..3).
  */
 export function satelliteTable(stage: TournamentSettings, c: DrillConfig, rand: () => number, types: readonly DrillNodeType[] = c.nodes): { left: number; draw: SatDraw } {
-  const left = satPlayersLeft(stage, rand);
-  const n = satSeats(left, c);
+  const left = satPlayersLeft(stage, rand), stone = Math.min(stage.fieldSize, paidCount(stage) + 1);
+  const n = satSeats(left, c), atStone = satSeats(stone, c);
   const draw = satelliteDraw(n, stage.avgStackBb, types, rand);
-  const stone = Math.min(stage.fieldSize, paidCount(stage) + 1);
-  return { left: draw.medium && satSeats(stone, c) === n ? stone : left, draw };
+  if (!draw.medium) return { left, draw };
+  if (n === atStone) return { left: stone, draw };
+  // The balanced tables of the stone bubble have other seats: the same kind of table is drawn again with those.
+  let again = draw;
+  for (let t = 0; t < STONE_TRIES && (t === 0 || !again.medium); t++) again = satelliteDraw(atStone, stage.avgStackBb, types, rand);
+  return { left: stone, draw: again };
 }
 
 /**

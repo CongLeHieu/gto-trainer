@@ -3,7 +3,7 @@
 // Progress is read from today's decisions. Pure module (no UI imports).
 import { DrillConfig, drillConfigErrors, DrillStage, drillStageOf, DEFAULT_HARD_SHARE } from './drill';
 import { PfdConfig, PfdModel } from './drillPreflop';
-import { counted, dayOf, dueCards, GROUP_KEYS, groupLabel, leakProfile, parseGroup, PFD_BANDS, ReviewCard, reviewCards, SRC_LABELS, TrainRow, TrainSrc } from './leaks';
+import { counted, dayOf, dueCards, GROUP_KEYS, groupLabel, leakProfile, OVERCALL, parseGroup, PFD_BANDS, ReviewCard, reviewCards, SRC_LABELS, TrainRow, TrainSrc } from './leaks';
 import { isInt, isObject } from './num';
 import { isPlanTag, planTag } from './planTag';
 import type { PreflopNodeKind } from './preflopStudy';
@@ -51,9 +51,10 @@ function pickDue(cards: readonly ReviewCard[], ready: (c: ReviewCard) => boolean
 
 /**
  * The plan of `day`: `rows` feed the leaks (the newest decisions), `history` the cards (also older mistakes and their
- * replays). `ready`: the card can be rebuilt, and the leak group drilled, on the current settings.
+ * replays). `ready`: the card can be rebuilt, and the leak group drilled, on the current settings. `real`: the groups lost most
+ * in the player's own hands (realHands.ts), worst first: the first one he can drill leads, before the leaks of the drills.
  */
-export function buildPlan(rows: readonly TrainRow[], history: readonly TrainRow[], day: number, ready: { card?: (c: ReviewCard) => boolean; group?: (key: string) => boolean } = {}): DailyPlan {
+export function buildPlan(rows: readonly TrainRow[], history: readonly TrainRow[], day: number, ready: { card?: (c: ReviewCard) => boolean; group?: (key: string) => boolean } = {}, real: readonly string[] = []): DailyPlan {
   const before = (xs: readonly TrainRow[]) => xs.filter((r) => dayOf(r.at) < day);
   const steps: PlanStep[] = [];
   const due = pickDue(dueCards(reviewCards(before(history)).cards, day), ready.card ?? (() => true));
@@ -62,8 +63,9 @@ export function buildPlan(rows: readonly TrainRow[], history: readonly TrainRow[
     if (cards.length) steps.push({ type: 'review', src, cards });
   }
   const past = before(rows);
-  const leaks = leakProfile(past).filter((l) => ready.group?.(l.key) ?? true).slice(0, FOCUS_STEPS);
-  for (const l of leaks) steps.push({ type: 'focus', group: l.key, hands: FOCUS_HANDS });
+  const can = (key: string) => ready.group?.(key) ?? true, own = real.find(can);
+  const leaks = [...(own ? [own] : []), ...leakProfile(past).map((l) => l.key).filter((key) => key !== own && can(key))].slice(0, FOCUS_STEPS);
+  for (const group of leaks) steps.push({ type: 'focus', group, hands: FOCUS_HANDS });
   if (leaks.length < FOCUS_STEPS) {
     // Too little history for a leak: the drill with fewer decisions first.
     const n = (src: TrainSrc) => counted(past).filter((r) => r.src === src).length;
@@ -94,7 +96,7 @@ export function stepDone(s: PlanStep, rows: readonly TrainRow[], day: number, sk
     const seen = new Set(today.filter((r) => r.replay).map((r) => r.card));
     return s.cards.filter((c) => seen.has(c) || skipped.has(c)).length;
   }
-  const mine = today.filter((r) => !r.replay && r.src === stepSrc(s) && (s.type === 'focus' ? r.drill === planTag(s.group) : !isPlanTag(r.drill)));
+  const mine = today.filter((r) => !r.replay && r.src === stepSrc(s) && (s.type === 'focus' ? r.drill === planTag(s.group) : !isPlanTag(r.drill) && r.kind !== OVERCALL));
   return Math.min(s.hands, mine.length);
 }
 

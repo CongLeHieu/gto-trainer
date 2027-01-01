@@ -12,6 +12,8 @@ export function lru<K, V>(max: number) {
       if (m.size >= max) m.delete(m.keys().next().value!);
       m.set(k, v);
     },
+    delete(k: K) { m.delete(k); },
+    clear() { m.clear(); },
   };
 }
 

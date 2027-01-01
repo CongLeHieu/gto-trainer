@@ -242,10 +242,11 @@ export const spotStageLabel = (spot: Pick<DrillSpot, 'stage' | 'settings' | 'gam
 /**
  * Table label of a spot header (U-3): "8-max" for a full table; when the players left are split over several tables
  * (drillSeats: 9 left at 8-max = tables of 5 and 4, the final-table bubble) the event's table size and the seats at
- * the hero's table, "bàn 5 người (giải 8-max)", so "còn 9" never reads as nine players on a 5-max table.
+ * the hero's table, "bàn 5 người (giải 8-max)", so "còn 9" never reads as nine players on a 5-max table; the same at a final table that is
+ * no longer full (B-124).
  */
 export function spotTableLabel(seats: number, s: Pick<TournamentSettings, 'tableSize' | 'playersLeft'>): string {
-  return seats < s.tableSize && s.playersLeft > seats ? `bàn ${seats} người (giải ${s.tableSize}-max)` : tableLabel(seats);
+  return seats < s.tableSize && (seats > 2 || s.playersLeft > seats) ? `bàn ${seats} người (giải ${s.tableSize}-max)` : tableLabel(seats);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -355,11 +356,8 @@ export const seatedStages = (base: TournamentSettings, draft: Pick<DrillConfig, 
 export const drillSeats = (playersLeft: number, c: Pick<DrillConfig, 'tableSize'>): number =>
   Math.max(2, Math.ceil(playersLeft / Math.ceil(playersLeft / c.tableSize)));
 
-/**
- * Seats of the satellite scenario: a full table whatever the players left (not the split tables of drillSeats), since its
- * lessons (short stacks to outlast, "safe vs medium" on the stone bubble) were designed and checked on full tables.
- */
-export const satSeats = (playersLeft: number, c: Pick<DrillConfig, 'tableSize'>): number => Math.max(2, Math.min(c.tableSize, playersLeft));
+/** Seats of the satellite scenario: the tables of drillSeats too (11 left at 8-max are tables of 6 and 5, never a full one; B-122). */
+export const satSeats = drillSeats;
 
 /** Fewest players left at a drilled final table: heads-up has no ICM (B-88). */
 export const FT_MIN_LEFT = 3;
@@ -497,10 +495,17 @@ export const sbFirstIn = (stacks: readonly number[], node: StudyNode): boolean =
 /** Players behind a hero who faces a shove: he can go all-in over it, and they can wake up; the one-caller model has neither. */
 export const playersBehind = (stacks: readonly number[], node: StudyNode): boolean => node.action === 'call' && node.hero < stacks.length - 1;
 
-/** What a player has at a real table and this shove / fold drill has not, said beside the buttons (null: nothing). */
-export function pushFoldNote(stacks: readonly number[], node: StudyNode): string | null {
+/** The hero can go all-in over the shove he faces: he has more than the bet, and so has somebody behind him who could still answer. */
+export function canGoOver(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): boolean {
+  if (node.action !== 'call') return false;
+  const { blind, live } = posts(g), to = Math.max(live[node.opener], 1) + 1e-9; // 1: a full big blind at least
+  return live[node.hero] > to && live.some((x, p) => p > node.hero && x > to && x > blind[p]);
+}
+
+/** What a player has at a real table and this shove / fold drill has not, said beside the buttons (null: nothing). `over`: canGoOver. */
+export function pushFoldNote(stacks: readonly number[], node: StudyNode, over = false): string | null {
   if (playersBehind(stacks, node)) {
-    return `${stacks[node.hero] > stacks[node.opener] ? 'Bàn thật bạn còn all-in lại được để đuổi người sau; ở đây call và all-in lại tính như nhau. ' : ''}Lời giải coi như những người sau bạn fold hết, nên với tay sát mức, fold vẫn được chấm nhẹ tay.`;
+    return `Lời giải coi như những người sau bạn fold hết, nên ${over ? 'call và all-in lại được chấm như nhau; ' : ''}với tay sát mức, fold vẫn được chấm nhẹ tay.`;
   }
   if (!realShove(stacks, node)) return 'Ở độ sâu này ngoài đời hiếm ai open shove: xem đây là bài tập của mô hình push/fold.';
   if (sbFirstIn(stacks, node)) return `Bàn thật SB còn limp và raise nhỏ. Ở đây chỉ so shove với fold${effectiveStack(stacks as number[], node) >= SB_LIMP_DRILL_BB ? '; luyện limp ở drill preflop 15–60bb' : ', chưa tính được limp'}.`;
@@ -790,6 +795,8 @@ export interface DrillSpotSummary {
   drill?: string;
   /** The event's table size (CLR-1 R-2): a replay keeps "bàn 5 người (giải 8-max)". Absent in older records. */
   ts?: TableSize;
+  /** Exercise "Gặp shove và call" (TRAINER.md §7.2): who is in for the shove before the hero. Not replayed by the drill, which has one caller. */
+  others?: number[];
 }
 
 /** Options of drillRecord: `hard` = dealt from the non-trivial classes; the others as in DrillSpotSummary. */
@@ -803,6 +810,7 @@ export interface DrillRecordOptions {
   tb?: number;
   ms?: number;
   drill?: string;
+  others?: readonly number[];
 }
 
 /** One saved decision (the drill_decisions row without id / user). ev_loss_icm: share of the prize pool (0..1). */
@@ -830,7 +838,7 @@ const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 /** The record of a scored decision (options: DrillRecordOptions; absent keys are not stored). */
 export function drillRecord(
   spot: Pick<DrillSpot, 'settings' | 'game' | 'stage' | 'table' | 'sat'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(),
-  { hard, prem, level, replay, rng, timeout, tb, ms, drill }: DrillRecordOptions = {},
+  { hard, prem, level, replay, rng, timeout, tb, ms, drill, others }: DrillRecordOptions = {},
 ): DrillRecord {
   const g = spot.game;
   return {
@@ -856,6 +864,7 @@ export function drillRecord(
       ...(spot.sat === undefined ? {} : { sat: spot.sat }),
       ...(drill ? { drill } : {}),
       ts: spot.settings.tableSize,
+      ...(others ? { others: others.slice() } : {}),
     },
     created_at: at.toISOString(),
   };
@@ -1061,6 +1070,8 @@ export const DRILL_DB_KEEP = 5000;
  * (drill_decisions_ev_check): change both together.
  */
 export const RECORD_MAX_BB = 1000;
+/** A loss or a pot as the history keeps it: 0..RECORD_MAX_BB, to a thousandth of a big blind. */
+export const roundBb = (x: number): number => Math.round(Math.min(RECORD_MAX_BB, Math.max(0, x)) * 1000) / 1000;
 
 /** A stored record (local history, untrusted JSON) or null when malformed or out of range. */
 export function readRecord(x: unknown): DrillRecord | null {

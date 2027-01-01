@@ -34,6 +34,12 @@ describe('a hand with small raises', () => {
       }, views));
       for (const x of views) if (x.status !== 'done') expect(total(x.seats.map((y) => y.behind)) + x.pot).toBeCloseTo(want, 6);
       expect(total(v.result!.final)).toBeCloseTo(want, 6);
+      // after the hand the seats hold what they won (realism 10, U-6); a guessed range shows no frequencies (R-3); his own raise is his (R-7)
+      expect(total(v.seats.map((y) => y.behind))).toBeCloseTo(want, 6);
+      for (const d of v.decisions) {
+        if (d.reason?.includes('chỉ là ước lượng')) expect(d.freq).toBeNull();
+        expect(d.title).not.toContain(`${plan.labels[v.hero]} `);
+      }
       expect(v.board.length === 5 || v.result!.inHand.length === 1).toBe(true);
       const again = await playTable(plan, rules, deps(loose(seed)));
       const once = await playTable(plan, rules, deps(loose(seed)));
@@ -291,11 +297,18 @@ describe('the last call is graded by its price (R-3b)', () => {
     expect(d.options[d.best ?? d.loss!.indexOf(0)].kind).toBe('fold');
     expect(Number.isNaN(d.loss![d.options.findIndex((o) => o.kind === 'allin' || o.kind === 'raise')] ?? NaN)).toBe(true);
   }, 60_000);
+  const bubble = { ...big, tableSize: 6 as const };
+  const passive = (v: TableView): Choice => Math.max(0, v.ask!.options.findIndex((o) => o.kind === 'check' || o.kind === 'call'));
+  const onBubble = (seed: number) => playTable(dealPlan(startRun(bubble, { ...defaultRunConfig(bubble), start: 'bubble', avgBb: 20 }, seed)), rules, { ...deps(passive), solve: nodeDeps(() => 0, { iterations: 8 }).solve });
   it('guessed ranges stay guesses near the money: a limped pot on the bubble', async () => {
-    const plan = dealPlan(startRun(big, { ...defaultRunConfig(big), start: 'bubble', avgBb: 20 }, 5019));
-    const pick = (v: TableView): Choice => Math.max(0, v.ask!.options.findIndex((o) => o.kind === 'check' || o.kind === 'call'));
-    const v = await playTable(plan, rules, { ...deps(pick), solve: nodeDeps(() => 0, { iterations: 8 }).solve }), priced = v.decisions.filter((d) => d.how?.includes('equity'));
+    const priced = (await onBubble(5039)).decisions.filter((d) => d.how?.includes('equity'));
     expect(priced.length).toBeGreaterThan(0);
     for (const d of priced) { expect(d.how).toContain('Theo range ước lượng'); expect(d.grade).not.toBe('blunder'); }
   }, 60_000);
+  it('near the money the streets are solved for the prizes: checks are graded too, as a share of them', async () => {
+    const after = (await onBubble(5030)).decisions.filter((d) => d.street !== 'preflop' && d.grade);
+    expect(after.map((d) => d.options[d.chosen].kind)).toContain('check');
+    for (const d of after) expect(d.share).toBeGreaterThanOrEqual(0);
+    expect(after.find((d) => d.how)?.how).toContain('khi tính ICM');
+  }, 120_000);
 });

@@ -354,7 +354,7 @@ async function main() {
       await idle();
       await page.getByRole('radio', { name: 'Gặp open raise' }).check();
       await page.getByLabel('Vị trí hero').selectOption({ label: 'BB' });
-      await page.getByLabel('Người open').selectOption({ label: 'BTN' });
+      await page.getByLabel('Người open', { exact: true }).selectOption({ label: 'BTN' });
       await idle();
       const ts = await page.evaluate(() => performance.now());
       await page.getByLabel('Vị trí hero').selectOption({ label: 'SB' });
@@ -506,7 +506,7 @@ async function main() {
       }
       ncSwitch.push(median(per));
       ncSwitchTbt.push(await tbtSince(page, ts));
-      // Hover sweep in-page (synthetic mouseover, as React's onMouseEnter listens to it): per-hover time until the
+      // Hover sweep in-page (synthetic mouseover + mousemove, as HandGrid listens to the move): per-hover time until the
       // re-render has been committed (next macrotask), max over the 169 cells, and blocking time of the whole sweep.
       const th = await page.evaluate(() => performance.now());
       ncHoverMax.push(await page.evaluate(async () => {
@@ -516,6 +516,7 @@ async function main() {
           const a = performance.now();
           if (prev) prev.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: el }));
           el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: prev }));
+          el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: 1 })); // HandGrid ignores a move of 0
           await new Promise((r) => setTimeout(r, 0));
           max = Math.max(max, performance.now() - a);
           prev = el;

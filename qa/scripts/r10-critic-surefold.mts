@@ -1,0 +1,22 @@
+// "A fold that is right by 0.15bb on chips is right with ICM" (hhAnalysis SURE_FOLD): the hero covers the table on the bubble. npx vite-node qa/scripts/r10-critic-surefold.mts
+import { readFileSync } from 'node:fs';
+import { shippedTieMatrix } from '../../tests/helpers';
+import { preflopService } from '../../src/lib/preflopService';
+import { PREFLOP_GRID_ID } from '../../src/lib/preflopGridId';
+import { preflopIcmFullChain, preflopIcmGame } from '../../src/lib/preflopIcm';
+import { defaultSettings, withStage, withTableSize } from '../../src/lib/tournament';
+import { HAND_CLASSES } from '../../src/lib/hands';
+const sv = preflopService({ m: shippedTieMatrix(), fetchFile: async (n) => JSON.parse(readFileSync(`public/preflop/${PREFLOP_GRID_ID}/${n}.json`, 'utf8')) });
+const stage = process.argv[2] as any, hero = +process.argv[3], big = +process.argv[4], rest = +process.argv[5], n = 8;
+const stacks = Array.from({ length: n }, (_, p) => (p === hero ? big : rest));
+const s = { ...withStage(withTableSize(defaultSettings(), 8), stage), buttonSeat: n - 2, avgStackBb: 30 };
+const r = preflopIcmGame(s as any, rest); if ('reason' in r) throw new Error(r.reason);
+const icm = { ...r.game, stacks, ante: { type: 'bb', amount: 1 } } as any;
+const even = { n, stackBb: rest, ante: { type: 'bb', amount: 1 }, openBb: 2.2 } as any, own = { ...even, stacks };
+console.log('hero', hero, 'full chain', preflopIcmFullChain(n, hero), 'left', s.playersLeft, 'stacks', stacks.join());
+const a = await sv.get(even, hero), b = await sv.getIcm(own, hero, icm, undefined, true);
+const ev = (x: any, h: number) => { const f = x.open.actions.indexOf('fold'); return Math.max(...x.open.ev.map((e: number[], i: number) => (i === f ? -99 : e[h]))) - x.open.ev[f][h]; };
+const tot = (x: any) => HAND_CLASSES.reduce((t, c, h) => t + c.combos.length * (1 - x.open.freq[x.open.actions.indexOf('fold')][h]), 0) / 13.26;
+console.log('opens: chips', tot(a).toFixed(1), 'ICM', tot(b).toFixed(1));
+const bad = HAND_CLASSES.map((c, h) => ({ l: c.label, n: c.combos.length, chip: ev(a, h), icm: ev(b, h) })).filter((x) => x.chip < -0.15 && x.icm > 0.03);
+console.log('called a sure fold by chips, but an open by ICM:', (bad.reduce((t, x) => t + x.n, 0) / 13.26).toFixed(1) + '% of hands;', bad.sort((x, y) => y.icm - x.icm).slice(0, 14).map((x) => `${x.l} chips ${x.chip.toFixed(2)} ICM +${x.icm.toFixed(2)}`).join(', '));

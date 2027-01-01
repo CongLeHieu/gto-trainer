@@ -350,7 +350,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
       </p>
       <p className="small pf-notice">
         Khi bàn còn ít nhất hai stack từ 12.5bb, bạn chơi đủ như bàn thật: limp, raise nhỏ, 3-bet, cỡ cược tự chọn, flop, turn, river. Khi cả bàn ngắn hơn,
-        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó), và sau flop khi gần tiền. Ở các chỗ đó, cú call cuối (river hoặc all-in) vẫn được chấm fold hay call theo giá pot, gần tiền theo ICM. Đối thủ ở các chỗ đó chơi theo quy tắc gần đúng.
+        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó). Ở hai trường hợp này, cú call cuối (river hoặc all-in) vẫn được chấm fold hay call theo giá pot, và đối thủ chơi theo quy tắc gần đúng. Pot hai người thì được chấm ở mọi street (gần tiền chấm theo ICM), trừ lượt đầu ở flop khi bạn đi trước người raise, và ở flop cỡ tự nhập, cả all-in khi lời giải không có.
       </p>
       <p className="small pf-settings">
         {fmtInt(settings.fieldSize)} người · {fmtInt(paid)} giải thưởng · {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · {EVENT_LABELS[settings.eventType]}{' '}
@@ -466,8 +466,8 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
   const seatText = (p: number): { cls: string; text: string } => {
     const a = actOf(p);
     if (p === hero && !res) return { cls: '', text: 'bạn' };
-    if (a === 'shove' && p === n - 2 && broke[n - 1]) return { cls: 'shove', text: 'call' };
-    if (a === 'shove' || a === 'call') return { cls: 'shove', text: a };
+    if (a === 'call' || (a === 'shove' && p === n - 2 && broke[n - 1])) return { cls: 'call', text: 'call' };
+    if (a === 'shove') return { cls: 'shove', text: a };
     if (a === 'callFold') return { cls: 'fold', text: 'call rồi fold' };
     if (a === 'over') return { cls: 'shove', text: 'all-in lại' };
     if (a === 'blind') return { cls: 'shove', text: 'all-in từ blind' };
@@ -481,12 +481,17 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
   const blindsIn = turn ? turn.others.filter((p) => broke[p]) : [];
   const decision: RunDecision | undefined = score ? run.decisions[run.decisions.length - 1] : undefined;
   /** Calling leaves him chips behind and someone else can be in with chips too: at a real table they would play on for a side pot. */
-  const checksDown = !!turn && node!.action === 'call' && live[hero] > blind[hero] + turn.toCall + 1e-9 && (callers.length > 0 || hero < n - 1);
+  const checksDown = !!turn && node!.action === 'call' && live[hero] > blind[hero] + turn.toCall + 1e-9
+    && plan.stacks.some((_, p) => (callers.includes(p) || p > hero) && !broke[p] && live[p] > blind[hero] + turn.toCall + 1e-9);
   const promptId = `tr-prompt-${plan.no}`;
   const need = turn && callPrice(turn);
+  /** His equity against everyone in, and what the call needs (ICM included). */
+  const odds = s.over?.equity !== undefined && s.over.need !== undefined ? { have: Math.round(100 * s.over.equity), need: Math.round(100 * s.over.need) } : null;
   const price = need === null ? null : Math.round(100 * need);
   /** ICM asks for more than the chip price while a third player is left. */
   const icmMore = runMode(s.from) === 'icm' && plan.left > 2;
+  /** Seats after him that can still come in: their calls are in `odds`, which then differs from the price on the prompt. */
+  const later = !!s.over && plan.stacks.some((_, p) => p > hero && !broke[p]);
   const softened = !s.over && !!score && score.grade !== gradeOf(score.lossBb, score.freqChosen);
   const note = !turn || !node || s.free !== null || s.over ? null : node.action === 'open' ? (isCall(turn) ? null : pushFoldNote(plan.stacks, node))
     : playersBehind(plan.stacks, node) ? 'Lời giải coi như những người sau bạn fold hết.' : null;
@@ -549,7 +554,8 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
           <p className="small muted">
             {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range của những người đã vào pot, call ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${score.stakeBb.toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0.3bb coi như ngang nhau.`
               : `Solver ${word} ${hand} ở đây ${Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.`}
-            {price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
+            {odds ? ` Equity của ${hand} khoảng ${odds.have}%; call cần khoảng ${odds.need}%${icmMore ? ` (nếu chỉ tính chip${later ? ' và không ai call thêm' : ''}: ${price}%, phần chênh là ICM${later ? ' và người sau bạn' : ''})` : later ? `, đã tính cả người sau bạn có thể call (chưa tính họ: ${price}%)` : ''}.`
+              : price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
             {softened && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}
             {s.act === 'over' && ' Điểm chỉ so vào tiền với fold, chưa so call với all-in lại.'}
             {word === 'call' && hasBounty(run.settings.eventType) && ' Chưa tính bounty: giải thật call rộng hơn khi bạn loại được đối thủ.'}
@@ -620,7 +626,7 @@ function Finish({ run, last }: { run: RunState; last: Pick<Shown, 'plan' | 'res'
   const restartErrors = useMemo(() => runConfigErrors(run.config, settings), [run.config, settings]);
   return (
     <div className="dr-feedback tr-finish" role="status" tabIndex={-1} ref={ref}>
-      <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${fmtInt(f.place)}/${fmtInt(run.settings.fieldSize)}`}</b>
+      <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${fmtInt(f.place)}/${fmtInt(run.settings.fieldSize)}`}</b>{f.tied && f.tied > 0 && <> (đồng hạng với {fmtInt(f.tied)} người ở bàn khác, bị loại cùng ván{f.prize > 0 && '; chia đều giải của các hạng đó'})</>}
         {' '}— nhận {f.prize > 0 ? `${fmtBb(Math.round(f.prize * 100) / 100)} buy-in${bounty ? ' (không gồm bounty)' : ''}` : 'không có tiền thưởng'} sau {run.no} ván.</p>
       {last?.res && last.res.inHand.length > 1 && (
         <>
@@ -681,12 +687,12 @@ function RunSide({ run }: { run: RunState }) {
         </p>
         <p className="muted small">
           Đây là mô phỏng xấp xỉ, không phải GTO chính xác. Bàn có hai stack từ 12.5bb: preflop giải theo stack từng người (tối đa ba người vào pot, gần tiền có ICM);
-          đối thủ open theo lời giải stack đều gần nhất; sau flop hai người giải theo chipEV với ít cỡ cược; pot từ ba người trở lên đối thủ chơi theo quy tắc gần đúng, kể cả khi bạn đã fold.
+          đối thủ open theo lời giải stack đều gần nhất; sau flop hai người được giải với ít cỡ cược (gần tiền theo ICM, xa tiền theo chip); pot từ ba người trở lên đối thủ chơi theo quy tắc gần đúng, kể cả khi bạn đã fold.
         </p>
         <p className="muted small">
           Bàn ngắn hơn: chỉ có shove hoặc fold, đối thủ chơi cân bằng push/fold. Lời giải tính tối đa một người call. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,
           giới hạn điểm rộng gấp đôi. Đối thủ phía sau một shove và một call chỉ vào thêm với tay đủ mạnh cho pot nhiều người (theo ICM: AA, KK, QQ, AK), hoặc khi giá rất rẻ. Chưa tính bounty. Người ở bàn khác là một nhóm (số người + tổng chip), bị loại theo tỉ lệ ước lượng từ chính bàn
-          push/fold; không có hand-for-hand ở bubble; blind đi theo ghế BB (không có dead button). Số ván mỗi mức ít dần khi stack trung bình dày lên.
+          push/fold; sát vùng tiền, người bị loại cùng ván ở các bàn khác nhau tính đồng hạng (hand for hand); blind đi theo ghế BB (không có dead button). Số ván mỗi mức ít dần khi stack trung bình dày lên.
         </p>
       </details>
     </div>

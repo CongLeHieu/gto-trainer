@@ -1,31 +1,40 @@
 // The hand against a bot on screen, shared by the single hands (PlayBot.tsx) and the mini-tournament (PlayMini.tsx): the table with the
 // player's options, the review with the grades, and the keyboard.
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import './playBot.css';
 import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
 import { GradeBadge } from './GradeBadge';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
-import { useSettingsDialogOpen } from './TournamentSettings';
+import { openInStudy } from './studyLink';
+import { useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { cardToString } from '../lib/cards';
 import { positionLabels } from '../lib/chips';
 import { isGood } from '../lib/drill';
+import { classOf } from '../lib/hands';
 import { fmtBb, signed } from '../lib/format';
 import { isFlawed } from '../lib/play/bots';
 import { Choice, ExploitGrade, PlayDecision, PlayStreet, PlayView, SizeRange, Who } from '../lib/play/playHand';
 import { visibleBottom } from './places';
 import { DEEP_JAM_BB } from '../lib/play/fairGrade';
-import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice, waitText, weaknessFits } from '../lib/play/review';
+import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, RAISED_BY_FLOATER, rareChoice, waitText, weaknessFits, weaknessText } from '../lib/play/review';
 import { ALLIN_FROM } from '../lib/play/sizes';
 import { playGame } from '../lib/play/spots';
-import { pctRow } from '../lib/preflopStudy';
+import { pctRow, preflopGameFromSettings, studyChoice } from '../lib/preflopStudy';
 
 export const STREET_LABELS: Record<PlayStreet, string> = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const NAMES: Record<Who, string> = { hero: 'Bạn', bot: 'Bot' };
 const bb = (x: number) => `${fmtBb(Math.round(x * 10) / 10)}bb`;
 
-/** Keys of the options: F fold, C check / call, the others by their number (which works for all). */
-export const KEYS: Partial<Record<PlayDecision['options'][number]['kind'], string>> = { fold: 'F', check: 'C', call: 'C' };
+type Option = PlayDecision['options'][number];
+const KEYS: Record<Option['kind'], string> = { fold: 'F', check: 'C', call: 'C', bet: 'B', raise: 'R', allin: 'A' };
+/** The key of each option, as in the drills (B-112): F fold, C check / call, B bet, R raise, A all-in; two sizes by their numbers, which work for all (the letter: the smaller one). */
+export const keysOf = (options: readonly Option[]): string[] => options.map((o, i) => (options.filter((x) => x.kind === o.kind).length === 1 ? KEYS[o.kind] : String(i + 1)));
+/** The option a key stands for, or -1. */
+export const optionOf = (options: readonly Option[], key: string): number => (/^[1-9]$/.test(key) ? (+key <= options.length ? +key - 1 : -1) : options.findIndex((o) => KEYS[o.kind] === key.toUpperCase()));
+/** An all-in of the shorter stack by the player who has more is a bet that puts the other all-in (B-102). */
+const shown = (o: Option, who: Who, behind?: Record<Who, number>): string =>
+  o.kind === 'allin' && behind && behind[who] > 0.05 ? `${o.label.replace('All-in', 'Đặt')} (${who === 'bot' ? 'đủ để bạn all-in' : 'hết stack của bot'})` : o.label;
 
 /**
  * The keyboard of a table: the options by letter or number, Space / Enter for the next hand. `next`: how to go on once the hand is
@@ -46,8 +55,8 @@ export function usePlayKeys<S extends { view: PlayView | null }>(get: () => S, a
       const deal = go && v.status === 'done' && !isNative(t) ? now.current.next(st) : null;
       if (deal) { e.preventDefault(); deal(); return; }
       if (!v.ask) return;
-      const digit = /^[1-9]$/.test(e.key) ? +e.key - 1 : v.ask.options.findIndex((o) => KEYS[o.kind] === e.key.toUpperCase());
-      if (digit >= 0 && digit < v.ask.options.length) now.current.act(digit);
+      const i = optionOf(v.ask.options, e.key);
+      if (i >= 0) now.current.act(i);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -84,7 +93,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
         <span className="pb-cards" role="img" aria-label={open ? cardsText(p.cards) : 'bài úp'}>
           {open ? p.cards.map((c) => <Card key={c} c={c} />) : [0, 1].map((i) => <span key={i} className="card pb-back" />)}
         </span>
-        <span className="dr-act">{v.bet[w] > 0 && !done ? `đang đặt ${bb(v.bet[w])}` : last && last.street === v.street ? last.options[last.chosen].label : '\u00a0'}</span>
+        <span className="dr-act">{v.bet[w] > 0 && !done ? `đang đặt ${bb(v.bet[w])}` : last && last.street === v.street ? shown(last.options[last.chosen], w, behind) : '\u00a0'}</span>
       </div>
     );
   };
@@ -100,7 +109,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
       </div>
       {seat('hero')}
       <ul className="small pb-log" aria-label="Diễn biến">
-        {streets.map(([s, ds]) => <li key={s}><b>{STREET_LABELS[s]}</b> {ds.map((d) => `${NAMES[d.who]} ${d.options[d.chosen].label}${d.options.length === 1 ? ' (tự động)' : ''}`).join(', ')}</li>)}
+        {streets.map(([s, ds]) => <li key={s}><b>{STREET_LABELS[s]}</b> {ds.map((d) => `${NAMES[d.who]} ${shown(d.options[d.chosen], d.who, behind)}${d.options.length === 1 ? ' (tự động)' : ''}`).join(', ')}</li>)}
       </ul>
       <div className={`pb-do${done && !next ? ' pb-last' : ''}`}>
         {v.ask && (
@@ -108,8 +117,8 @@ export function HandTable({ v, dealing, act, next, behind }: {
             <p className="dr-prompt" role="status">{STREET_LABELS[v.ask.street]}, pot {bb(v.ask.pot)}. {v.ask.options.some((o) => o.kind === 'call') ? `Bạn cần thêm ${bb(v.ask.toCall)} để theo.` : 'Đến lượt bạn.'}</p>
             <div className="row dr-actions" ref={actions}>
               {v.ask.options.map((o, i) => (
-                <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'fold' : o.kind}`} onClick={() => act(i)}>
-                  {o.label}{o.kind === 'allin' && behind && behind.hero > 0.05 && <span className="small"> (hết stack của bot)</span>}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / v.ask!.pot)}%</span>} <span className="kbd">({KEYS[o.kind] ?? i + 1})</span>
+                <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'call' : o.kind}`} onClick={() => act(i)}>
+                  {shown(o, 'hero', behind)}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / v.ask!.pot)}%</span>} <span className="kbd">({keysOf(v.ask!.options)[i]})</span>
                 </button>
               ))}
             </div>
@@ -185,14 +194,16 @@ function Lost({ d, g }: { d: PlayDecision; g: Pick<ExploitGrade, 'grade' | 'loss
   return (
     <>
       <GradeBadge grade={g.grade} />
-      {x >= 0.005 && <span className="small">mất {x.toFixed(2)}bb{d.street !== 'preflop' && ` (${Math.max(1, Math.round((100 * x) / d.pot))}% pot)`}</span>}
+      {x >= 0.005 && <span className="small">mất {x.toFixed(2)}bb{d.street !== 'preflop' && ` (${x < 0.01 * d.pot ? 'dưới 1' : Math.round((100 * x) / d.pot)}% pot)`}</span>}
     </>
   );
 }
 
 /** Every decision of the hand: what was played, how often the solver plays each option with that hand, what it loses. */
-export function HandReview({ v }: { v: PlayView }) {
-  const flawed = isFlawed(v.opponent);
+export function HandReview({ v, again }: { v: PlayView; again?: () => void }) {
+  const flawed = isFlawed(v.opponent), pushFold = !v.spot.pots.length, settings = useTournamentSettings();
+  const own = useMemo(() => preflopGameFromSettings(settings, v.spot.stackBb), [settings, v.spot.stackBb]);
+  const choiceOf = (d: PlayDecision) => (d.who === 'hero' && d.node ? studyChoice({ game: playGame(v.spot), node: d.node }, own) : null);
   return (
     <div className="panel pb-review">
       <h3>Xem lại ván</h3>
@@ -201,6 +212,7 @@ export function HandReview({ v }: { v: PlayView }) {
           if (d.options.length === 1) return null; // automatic checks: in the log beside the table
           const share = d.freq && pctRow(d.freq), played = d.played && pctRow(d.played);
           const other = deviation(d);
+          const choice = choiceOf(d);
           const tag = d.who === 'bot' ? botPlay(v.log, i) : null;
           return (
             <li key={i} className={`pb-step pb-${d.who}${['mistake', 'blunder'].includes(mainGrade(v.opponent, d)?.grade ?? '') ? ' pb-bad' : ''}`}>
@@ -220,15 +232,16 @@ export function HandReview({ v }: { v: PlayView }) {
               {deepJamBest(d, v.spot.stackBb) && !d.note && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật. Đừng học theo tần suất all-in ở đây.</p>}
               {d.who === 'hero' && d.street !== 'preflop' && d.street !== 'flop' && d.grade && !d.freq && <p className="small muted">Solver không tới đây với tay này. Điểm vẫn dùng được: nó so các lựa chọn của bạn trước đúng range và cách chơi của bot từ đây trở đi.</p>}
               {!flawed && rareChoice(d) && <p className="small">Solver gần như không chơi cách này, nhưng EV mất rất ít.</p>}
-              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop, v.opponent) : weaknessFits(v.opponent, d, other.exploit) && `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
+              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop, v.opponent) : weaknessFits(v.opponent, d, other.exploit, pushFold) && (v.opponent.id === 'floater' && d.options[other.exploit].kind === 'call' && v.log.slice(0, i).some((x) => x.who === 'hero' && x.street === d.street && x.options[x.chosen].kind === 'bet') ? RAISED_BY_FLOATER : `Điểm yếu của bot: ${weaknessText(v.opponent, pushFold)}`)}</p>}
               <p className="small muted pb-mix">
                 {d.options.map((o, k) => (
                   <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>
                     {o.label}{played ? ` ${played[k]}%${share && share[k] !== played[k] ? ` (solver ${share[k]}%)` : ''}` : share ? ` ${share[k]}%` : ''}
-                    {d.who === 'hero' && (flawed ? d.exploit?.grade && d.exploit.loss && ` (khai thác ${lossText(d.exploit.loss[k], d.exploit.best !== undefined && k !== d.exploit.best)})` : d.grade && d.loss && ` (${lossText(d.loss[k], d.best !== undefined && k !== d.best)})`)}
+                    {d.who === 'hero' && (flawed && d.exploit?.grade && d.exploit.loss ? ` (khai thác ${lossText(d.exploit.loss[k], d.exploit.best !== undefined && k !== d.exploit.best)})` : flawed && !(d.grade && d.loss) ? '' : d.grade && d.loss && ` (${flawed ? 'GTO ' : ''}${lossText(d.loss[k], d.best !== undefined && k !== d.best)})`)}
                   </span>
                 ))}
               </p>
+              {choice && <p className="small"><button className="link" onClick={() => openInStudy({ model: 'chipEV', cls: classOf(...v.hero.cards), choice })}>Xem cả range trong Tra cứu</button></p>}
               {d.rare && <p className="small muted">Solver hiếm khi đi tới đây, nên bot chỉ chọn các hành động gần tốt nhất, không theo đúng tần suất.</p>}
               {d.equity !== undefined && <p className="small muted">Equity đầu {STREET_LABELS[d.street].toLowerCase()} so với cả range {d.who === 'hero' ? 'của bot' : 'của bạn'}: {Math.round(100 * d.equity)}%.</p>}
             </li>
@@ -240,6 +253,8 @@ export function HandReview({ v }: { v: PlayView }) {
           ? 'Ở lượt của bạn, số % là tần suất của solver với đúng tay đó, trong ngoặc là EV mất so với cách khai thác tốt nhất. Ở lượt của bot, số % là tần suất thật của bot này.'
           : 'Số % là tần suất solver chọn mỗi hành động với đúng tay đó. Số trong ngoặc là EV mất so với hành động tốt nhất.'}
       </p>
+      {v.spot.players !== 2 && !v.log.some(choiceOf) && <p className="muted small">Ván này được giải với BB ante 1bb và open {playGame(v.spot).openBb}bb. Đổi Thiết lập giải cho giống thì mở được range của từng quyết định trong Tra cứu.</p>}
+      {again && <button onClick={again}>Chơi lại ván này</button>}
     </div>
   );
 }

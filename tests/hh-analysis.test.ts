@@ -57,7 +57,7 @@ describe('planSpot', () => {
     expect(planSpot(h, s[0])).toEqual({ model: null, reason: 'Pot đã có người limp: chỉ chấm BB gặp SB limp' });
     expect(planSpot(h, s[1]).model).toBeNull();
     expect((planSpot(h, s[1]) as { reason: string }).reason).toMatch(/đã có người limp/);
-    expect((plan1(GG) as { reason: string }).reason).toMatch(/^Gặp open raise ở 10\.1bb/);
+    expect((plan1(GG.replace('202,758', '182,758')) as { reason: string }).reason).toMatch(/^Gặp open raise ở 9\.1bb/);
   });
 });
 

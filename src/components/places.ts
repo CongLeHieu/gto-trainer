@@ -12,7 +12,7 @@ export const SECTIONS = [
   { id: 'today', label: 'Hôm nay', views: [['plan', 'Kế hoạch luyện']] },
   { id: 'drill', label: 'Luyện tập', views: [['pushfold', 'Push/fold ≤ 20bb'], ['preflop', 'Preflop 15–60bb'], ['overcall', 'Gặp shove và call']] },
   { id: 'play', label: 'Chơi', views: [['bot', 'Đấu bot'], ['mini', 'Giải tay đôi'], ['run', 'Chơi cả giải']] },
-  { id: 'lookup', label: 'Tra cứu', views: [['study', 'Lời giải'], ['nash', 'Bảng push/fold'], ['ranges', 'Range'], ['equity', 'Equity'], ['icm', 'ICM']] },
+  { id: 'lookup', label: 'Tra cứu', views: [['study', 'Lời giải'], ['postflop', 'Sau flop'], ['nash', 'Bảng push/fold'], ['ranges', 'Range'], ['equity', 'Equity'], ['icm', 'ICM']] },
   { id: 'hands', label: 'Soi hand', views: [['hands', 'Hand đã chơi']] },
 ] as const;
 export type Section = (typeof SECTIONS)[number];

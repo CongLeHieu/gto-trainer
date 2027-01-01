@@ -47,6 +47,8 @@ const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv
       if (SHOTS && (await page.locator('.pb-slot').count()) === 0) await page.screenshot({ path: `${SHOTS}/${name}-end.png`, fullPage: true });
       if ((await page.locator('.pb-back').count()) !== 0) rec(`${name}: bot cards shown after the hand`, false);
       if (id === 'hidden' && (await page.locator('.pb-two').count())) rec(`${name}: the type stays hidden`, false);
+      const lines = await page.locator('.pb-setup').count();
+      if (lines !== 1) rec(`${id}: one setup line after hand ${h + 1}`, false, `${lines}`);
       if (h < HANDS - 1 || id !== 'hidden') await next.click();
     }
     if (id === 'hidden') {

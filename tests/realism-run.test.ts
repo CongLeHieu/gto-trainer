@@ -4,7 +4,7 @@ import { playersLeftRange } from '../src/lib/drill';
 import { settle } from '../src/lib/pots';
 import { classOf, HAND_CLASSES } from '../src/lib/hands';
 import {
-  dealPlan, defaultRunConfig, finishHand, HandPlan, HandResult, handText, heroIn, HeroStop, heroTurn, freeDecision, levelHands, nextBigBlind, nextLevelIn, overcallOk, parseRun,
+  dealPlan, defaultRunConfig, finishHand, HandPlan, HandResult, handText, heroIn, HeroStop, heroTurn, freeDecision, levelHands, nextBigBlind, nextLevelIn, overcallOk, parseRun, playersLeft, prizeOf,
   resolveHand, RunStrategy, RunState, startRun,
 } from '../src/lib/tourneyRun';
 import { itmNote, sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
@@ -256,5 +256,36 @@ describe('two busts in one hand (TDA rule 22)', () => {
     const final = plan.stacks.map((x, p) => (p === 0 || p === n - 1 ? 0 : p === 1 ? x + 9.5 : x));
     const next = finishHand(st, plan, { shover: 1, caller: 0, acts: plan.stacks.map(() => null), inHand: [0, 1, n - 1], pots: [], final, winner: 1, tie: false });
     expect(next.finish!.place).toBe(plan.left - 1);
+  });
+});
+
+describe('out in the same hand as players at other tables (B-123)', () => {
+  const s = withEventType(withFieldSize(sitePreset('gg'), 1000), 'freezeout');
+  /** The hero loses all his chips in the first hand of a run. */
+  const out = (start: 'bubble' | 'mid', seed: number) => {
+    const st = startRun(s, { ...defaultRunConfig(s), start }, seed);
+    if (start === 'bubble') st.fieldCount -= playersLeft(st) - s.payouts.length - 1; // one more to go
+    const plan = dealPlan(st), final = plan.stacks.slice(), to = (plan.heroPos + 1) % final.length;
+    final[to] += final[plan.heroPos];
+    final[plan.heroPos] = 0;
+    const end = finishHand(st, plan, { final } as unknown as Parameters<typeof finishHand>[2], { table: { decisions: [], frees: [], text: '', involved: true } }), f = end.finish!;
+    expect(end.log[end.log.length - 1].text).toContain(`(hạng ${f.place})`); // realism 10, N-5: one place in the result and in the story
+    return { st, f };
+  };
+  it('on the bubble they tie and share the prizes; earlier somebody was out first', () => {
+    let tied = 0, paid = 0;
+    const places = new Set<number>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const { st, f } = out('bubble', seed), left = playersLeft(st);
+      expect(left).toBe(s.payouts.length + 1);
+      if (f.tied) { tied++; expect(f.place).toBe(left - f.tied); const all = Array.from({ length: f.tied + 1 }, (_, i) => prizeOf(st, left - i)); expect(f.prize).toBeCloseTo(all.reduce((a, x) => a + x, 0) / all.length, 9); paid += +(f.prize > 0); }
+      else { expect(f.place).toBe(left); expect(f.prize).toBe(0); }
+      const mid = out('mid', seed);
+      expect(mid.f.tied).toBeUndefined();
+      places.add(playersLeft(mid.st) - mid.f.place);
+    }
+    expect(tied).toBeGreaterThan(5);
+    expect(paid).toBeGreaterThan(0);
+    expect(places.size).toBeGreaterThan(2);
   });
 });

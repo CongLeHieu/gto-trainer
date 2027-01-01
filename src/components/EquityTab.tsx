@@ -1,3 +1,4 @@
+import './equity.css';
 import { useEffect, useMemo, useRef } from 'react';
 import { compute } from '../lib/compute';
 import { assertNoCardConflict, parseCards } from '../lib/cards';

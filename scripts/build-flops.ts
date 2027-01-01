@@ -1,5 +1,6 @@
 // Solves the flops of the bot game (T-11a): public/flops/<contentId>/<spot>-<srp|3bp|limp|iso>-NN.json and src/lib/play/flopSetId.ts.
-// Deterministic (iteration counts, never time limits). About 6 hours in all on 4 cores (a limped rainbow flop takes 15 minutes and 1.5 GB).
+// Deterministic (iteration counts, never time limits). About 8 hours in all on 4 cores (a limped rainbow flop takes 15 minutes and 1.5 GB).
+// Faster: a one-off GitHub Actions workflow with 18 shards running `--worker <name>` took 25 minutes (docs/BOTS.md).
 //
 //   npm run build:flops                 # what is missing in the build folder, then publish; resumes after an interruption
 //   npm run build:flops -- --jobs 2

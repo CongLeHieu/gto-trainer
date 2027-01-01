@@ -13,10 +13,10 @@ export function actionLabel(a: PostflopAction, x: [number, number], player: 0 | 
   switch (a.kind) {
     case 'fold': return 'Fold';
     case 'check': return 'Check';
-    case 'call': return `Call ${fmtBb(a.to - x[player])} bb`;
-    case 'bet': return `Bet ${Math.round(((a.to - x[player]) / (pot + x[0] + x[1])) * 100)}% pot · ${fmtBb(a.to - base[player])} bb`;
-    case 'raise': return `Raise lên ${fmtBb(a.to - base[player])} bb`;
-    case 'allin': return `All-in ${fmtBb(a.to - base[player])} bb`;
+    case 'call': return `Call ${fmtBb(a.to - x[player])}bb`;
+    case 'bet': return `Bet ${Math.round(((a.to - x[player]) / (pot + x[0] + x[1])) * 100)}% pot · ${fmtBb(a.to - base[player])}bb`;
+    case 'raise': return `Raise lên ${fmtBb(a.to - base[player])}bb`;
+    case 'allin': return `All-in ${fmtBb(a.to - base[player])}bb`;
   }
 }
 
@@ -32,14 +32,14 @@ export function endNote(sol: PostflopSolution, a: PostflopAction, street: Street
 }
 
 /**
- * Header facts of a node: pot now, effective stack behind (once any bet is called) and, when no bet is pending, the
+ * Header facts of a node: pot now, what the player to act has left (`player`; else what is left once any bet is called) and, when no bet is pending, the
  * stack-to-pot ratio (QA P4-1 P-5).
  */
-export function potLabel(pot: number, stack: number, x: [number, number]): string {
+export function potLabel(pot: number, stack: number, x: [number, number], player?: 0 | 1): string {
   const now = pot + x[0] + x[1];
-  const behind = Math.max(0, stack - Math.max(x[0], x[1]));
+  const behind = Math.max(0, stack - (player === undefined ? Math.max(x[0], x[1]) : x[player]));
   const spr = x[0] === x[1] && now > 0 ? ` (SPR ${fmtBb(behind / now)})` : '';
-  return `pot ${fmtBb(now)} bb · còn ${fmtBb(behind)} bb${spr}`;
+  return `pot ${fmtBb(now)}bb · còn ${fmtBb(behind)}bb${spr}`;
 }
 
 /** Exploitability for display: a converged tiny tree can come out at -1e-12, which must not read "-0.00" (QA P4-1 T-4). */

@@ -8,7 +8,7 @@
 // history itself, so it is the same on every device and needs no table of its own. Pure module (no UI imports).
 import { POSITION_ORDER } from './chips';
 import { DRILL_STAGE_LABELS, DRILL_STAGES, DrillGrade, DrillRecord, drillStats, DrillStats, groupBy, isGood, keyedStats, NODE_LABELS } from './drill';
-import { DEPTH_BUCKETS, depthBucket, effectiveOf, isTimeout, positionOf, spotKey, UNKNOWN } from './drillReport';
+import { DEPTH_BUCKETS, depthBucket, effectiveOf, isOvercall, isTimeout, positionOf, spotKey, UNKNOWN } from './drillReport';
 import { PFD_KINDS, PFD_STACKS } from './drillPreflop';
 import { heroLabel, PfdDecision, pfdSpotKey } from './drillPreflopHistory';
 import { isPlanTag } from './planTag';
@@ -40,6 +40,10 @@ export type TrainRow = {
   drill?: string;
 } & ({ src: 'pushfold'; rec: DrillRecord } | { src: 'preflop'; rec: PfdDecision });
 
+/** Kind of the decisions behind a shove and a call (exercise "Gặp shove và call"); one group for every stack: the exercise deals them as they come. */
+export const OVERCALL = 'overcall';
+export const OVERCALL_BAND = '≤ 20bb';
+
 /** Stack bands of the preflop drill's stacks (bb, whole table). */
 export const PFD_BANDS: { key: string; stacks: number[] }[] = [
   { key: '15–20bb', stacks: PFD_STACKS.filter((s) => s <= 20) },
@@ -54,7 +58,8 @@ const isMistake = (r: Parameters<typeof missed>[0] & { ev_loss_bb: number }): bo
 /** Graded Mistake or Blunder (≥ 0.3bb). */
 const isBad = (g: DrillGrade): boolean => g === 'mistake' || g === 'blunder';
 
-function pfdDir(chosen: PfAction, best: PfAction): LeakDir | null {
+/** What a wrong preflop action was. */
+export function pfdDir(chosen: PfAction, best: PfAction): LeakDir | null {
   if (chosen === best) return null;
   if (chosen === 'fold') return 'tight';
   if (best === 'fold') return 'loose';
@@ -69,7 +74,7 @@ export function pushfoldRow(rec: DrillRecord): TrainRow | null {
   const position = positionOf(rec), band = depthBucket(effectiveOf(rec));
   if (position === UNKNOWN || band === UNKNOWN) return null;
   return {
-    src: 'pushfold', rec, at: rec.created_at, kind: rec.node, band, position, stage: rec.stage, replay: rec.spot.replay === true, timeout: isTimeout(rec),
+    src: 'pushfold', rec, at: rec.created_at, kind: isOvercall(rec) ? OVERCALL : rec.node, band, position, stage: rec.stage, replay: rec.spot.replay === true, timeout: isTimeout(rec),
     dir: isMistake(rec) ? (rec.action === 'fold' ? 'tight' : 'loose') : null,
     card: `pushfold|${rec.stage}|${rec.spot.mode}|${spotKey(rec)}`, ...tag(rec.spot.drill),
   };
@@ -87,9 +92,10 @@ export function preflopRow(rec: PfdDecision): TrainRow {
 
 /**
  * Identity of a decision, for the same answer seen twice: just answered in this page, and loaded back from the account
- * (another id, timestamp and rounding there). The decision time in ms tells repeats of one hand in a session apart.
+ * (another id, timestamp and rounding there). The decision time in ms tells repeats of one hand in a session apart; the
+ * exercise "Gặp shove và call" has no clock, its stacks are new every hand.
  */
-export const rowKey = ({ rec }: TrainRow): string => [rec.session_id, rec.node, rec.hand, rec.spot.hero, rec.spot.opener, rec.action, rec.spot.ms ?? ''].join('|');
+export const rowKey = ({ rec, src, kind }: TrainRow): string => [rec.session_id, rec.node, rec.hand, rec.spot.hero, rec.spot.opener, rec.action, rec.spot.ms ?? '', ...(src === 'pushfold' && kind === OVERCALL ? rec.spot.stacks : [])].join('|');
 
 /** `rows` and the `more` ones it lacks. */
 export function joinRows(rows: readonly TrainRow[], more: readonly TrainRow[]): TrainRow[] {
@@ -121,7 +127,9 @@ const KIND_FREQ: Record<PreflopNodeKind, number> = {
   rfi: 46, vsRaise: 40, vsJam: 3, vs3bet: 4, vs3betJam: 3, vs4bet: 0.5, vs4betJam: 1, vs5bet: 0.1, vsLimp: 2, vsIso: 0.7, vsLimpJam: 0.3, vsLimpRaise: 0.1,
   vsCall: 6, cold3bet: 3, coldJam: 1.5, vsSqueeze: 0.5, vsSqueezeJam: 0.5, callVsSqueeze: 0.3, callVsSqueezeJam: 0.3, squeezeVsJam: 0.2, squeezeVsCallJam: 0.1,
 };
-const kindWeight = (src: TrainSrc, kind: string): number => (src === 'pushfold' ? 1 : Math.sqrt(KIND_FREQ[kind as PreflopNodeKind] / KIND_FREQ.rfi));
+/** A shove and a call before the hero: about one in fifteen of the spots with a shove before him. */
+const OVERCALL_WEIGHT = 0.3;
+const kindWeight = (src: TrainSrc, kind: string): number => (src === 'pushfold' ? (kind === OVERCALL ? OVERCALL_WEIGHT : 1) : Math.sqrt(KIND_FREQ[kind as PreflopNodeKind] / KIND_FREQ.rfi));
 
 export interface LeakGroup {
   /** "pushfold|call|7–10bb" */
@@ -142,14 +150,15 @@ export interface LeakGroup {
   few: boolean;
 }
 
-const KIND_LABELS: Record<TrainSrc, ReadonlyMap<string, string>> = { pushfold: new Map(Object.entries(NODE_LABELS)), preflop: new Map(PFD_KINDS) };
+const KIND_LABELS: Record<TrainSrc, ReadonlyMap<string, string>> = { pushfold: new Map([...Object.entries(NODE_LABELS), [OVERCALL, 'Gặp shove và call']]), preflop: new Map(PFD_KINDS) };
 /** "Gặp shove (call / fold) · 7–10bb" */
 export const groupLabel = (src: TrainSrc, kind: string, band: string): string => `${KIND_LABELS[src].get(kind) ?? kind} · ${band}`;
-export const groupKey = (r: Pick<TrainRow, 'src' | 'kind' | 'band'>): string => `${r.src}|${r.kind}|${r.band}`;
+export const groupKey = (r: Pick<TrainRow, 'src' | 'kind' | 'band'>): string => `${r.src}|${r.kind}|${r.kind === OVERCALL ? OVERCALL_BAND : r.band}`;
 
 /** Every group key there is (a stored plan is checked against them). */
 export const GROUP_KEYS: ReadonlySet<string> = new Set([
   ...(['open', 'call'] as const).flatMap((kind) => DEPTH_BUCKETS.map((b) => groupKey({ src: 'pushfold', kind, band: b.key }))),
+  groupKey({ src: 'pushfold', kind: OVERCALL, band: OVERCALL_BAND }),
   ...PFD_KINDS.flatMap(([kind]) => PFD_BANDS.map((b) => groupKey({ src: 'preflop', kind, band: b.key }))),
 ]);
 /** The parts of a group key (one of GROUP_KEYS). */
@@ -190,7 +199,7 @@ export function leakProfile(rows: readonly TrainRow[]): LeakGroup[] {
       // Little data: small slips on close hands name no leak, unless they repeat.
       const few = g.length < FEW_N;
       if (few && bad.length < 3 && !bad.some((r) => isBad(r.rec.grade))) continue;
-      const { src, kind, band } = g[0];
+      const { src, kind, band } = parseGroup(key);
       out.push({
         key, src, kind, band, label: groupLabel(src, kind, band), stats, mistakes: bad.length, score: kindWeight(src, kind) * (capped(g) + PRIOR_N * mean) / (g.length + PRIOR_N),
         dir: top(bad, (r) => r.dir, 2 / 3), stage: top(bad, (r) => r.stage, 0.5), position: top(bad, (r) => r.position, 0.5), few,
@@ -279,7 +288,8 @@ export interface ReviewCard { key: string; row: TrainRow; step: number; due: num
 export function reviewCards(rows: readonly TrainRow[]): { cards: ReviewCard[]; learnt: number } {
   const cards = new Map<string, ReviewCard>();
   const learnt = new Set<string>();
-  for (const row of rows.filter((r) => !r.timeout && !Number.isNaN(dayOf(r.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+  // No cards of the exercise "Gặp shove và call": its hands cannot be dealt again. Its leak group brings the player back to it.
+  for (const row of rows.filter((r) => !r.timeout && r.kind !== OVERCALL && !Number.isNaN(dayOf(r.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
     const key = row.card, day = dayOf(row.at), card = cards.get(key);
     const { grade } = row.rec;
     const worst = card && loss(card.row) >= loss(row) ? card.row : row;

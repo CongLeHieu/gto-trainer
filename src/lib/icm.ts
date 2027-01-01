@@ -400,19 +400,22 @@ export function bubbleFactor(stacks: number[], payouts: number[], i: number, j: 
  */
 export const riskPremiumFromBf = (bf: number): number => (bf === Infinity ? 0.5 : bf / (1 + bf) - 0.5);
 
-/** Bubble factors between every pair of table players: bf[i][j] = i vs j (NaN on the diagonal). */
-export function bubbleFactorMatrix(stacks: number[], payouts: number[], others?: Field): number[][] {
-  return matrixOn(...prepare(stacks, payouts, others, {}, true));
+/** Bubble factors between every pair of table players: bf[i][j] = i vs j (NaN on the diagonal). `later`: see matrixOn. */
+export function bubbleFactorMatrix(stacks: number[], payouts: number[], others?: Field, later = 0): number[][] {
+  const [s, P] = prepare(stacks, payouts, others, {}, true);
+  return matrixOn(s, P, later * (stacks[0] / s[0])); // `prepare` scales the chips
 }
 
-function matrixOn(stacks: number[], P: Problem): number[][] {
+/** `later`: value of a chip besides the prizes (PKO: the bounties it will win), won and lost with the effective stack. */
+function matrixOn(stacks: number[], P: Problem, later = 0): number[][] {
   const t = stacks.length;
   const bf = stacks.map(() => new Array<number>(t).fill(NaN));
   for (let i = 0; i < t; i++) {
     for (let j = i + 1; j < t; j++) {
       const [b, iWins, jWins] = pairStates(stacks, P, i, j);
-      bf[i][j] = bfFrom(b[0], iWins[0], jWins[0]);
-      bf[j][i] = bfFrom(b[1], jWins[1], iWins[1]);
+      const x = later * Math.min(stacks[i], stacks[j]);
+      bf[i][j] = bfFrom(b[0], iWins[0] + x, jWins[0] - x);
+      bf[j][i] = bfFrom(b[1], jWins[1] + x, iWins[1] - x);
     }
   }
   return bf;

@@ -24,19 +24,19 @@ import './drillTable.css';
 import { fmtBb } from './display';
 import { fmtInt } from '../lib/format';
 import { LazySlot } from './ErrorBoundary';
-import { logDecision, logSkipped } from './decisionLog';
+import { logSkipped } from './decisionLog';
+import { saveRecord } from './drillSave';
 import { lazyRetry, memoImport } from './lazyRetry';
 import { TimerBar } from './decisionClock';
 import { clock, clockPause, clockShow, clockStop, modesAt, ModesRow } from './DrillModes';
-import { appendLocal, historyStore, levelStore, progressStore, removeLocal, setLevelState, store } from './DrillTab';
+import { levelStore, progressStore, setLevelState, store } from './DrillTab';
 import { mayTakeFocus } from './keys';
 import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
 import { compute, ComputeOptions, ComputeRequest, computeSecond, pageCores } from '../lib/compute';
 import { priceText } from '../lib/pots';
-import { onRestored, saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
-  DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
-  isGood, mergeHistoryRows, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
+  canGoOver, DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
+  isGood, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
   followSettings,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
@@ -535,64 +535,32 @@ export function cancel() {
  * too (QA T-B T-2: the clock's ticks fire the timeout up to 100 ms late, more on a busy main thread); the decision time
  * is capped at the timebank, and omitted when the clock is not this hand's (QA T-B R-4).
  */
-export function answerSpot(action: DrillAction | 'timeout', uid: string | undefined) {
+export function answerSpot(action: DrillAction | 'over' | 'timeout', uid: string | undefined) {
   const s = store.get();
-  if (!s.cur || s.answer || s.loading) return;
+  if (!s.cur || s.answer || s.loading || (action === 'over' && !canGoOver(s.cur.spot.game, s.cur.r.node))) return;
   const { spot, r, deal, replay, level, modes, roll } = s.cur;
   const timed = clockStop(s.cur);
-  const a = timed?.expired ? 'timeout' : action;
+  const a = timed?.expired ? 'timeout' : action === 'over' ? 'play' : action, over = action === 'over' && a === 'play';
   const drill = s.active?.drill?.id;
   const { score, rng } = scoreModes(r, deal.cls, a, roll);
   const extra = { rng, timeout: a === 'timeout', ms: timed?.ms, ...(modes.timebank ? { tb: modes.timebank } : {}), drill };
   const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true, ...extra } : { hard: deal.hard, prem: deal.prem, level, ...extra });
-  store.set({ answer: { score, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
-  logDecision({ src: 'pushfold', uid: uid ?? '', rec: record });
+  store.set({ answer: { score, record, over }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
   if (replay && rp) settle(rp, replay, isGood(score.grade));
   // Adaptive level (replays and Tự chọn answers are not counted); a change shows its banner until the next answer.
   const lv = levelStore.get();
   const step = adaptStep(lv.state, record);
   if (step.state !== lv.state) setLevelState(step.state, step.change);
   else if (lv.banner) levelStore.set({ banner: null });
-  if (!uid) {
-    appendLocal(record);
-    // The session is still being restored: the decision moves to the account once it is known (B-66c).
-    onRestored(async (id) => {
-      if (!id || !await saveToAccount(id, record)) return;
-      removeLocal(record);
-      logDecision({ src: 'pushfold', uid: id, rec: record }); // the account's plan may have loaded before the save
-    });
-    return;
-  }
-  void saveToAccount(uid, record).then((ok) => { if (ok) store.set({ saveErr: '' }); });
-}
-
-/**
- * Saves a decision to account `uid` and shows it in its history; false (and the reason shown) when it was not saved. Never rejects.
- * A success leaves an earlier error up: hands moved after the restore are saved in a row, one of them may have failed.
- */
-async function saveToAccount(uid: string, record: DrillRecord): Promise<boolean> {
-  try {
-    const saved = await saveDrillDecision(uid, record);
-    // Merged by id: a history load that was in flight may already hold this row.
-    if (saved && historyStore.get().key === uid) historyStore.set({ rows: mergeHistoryRows(historyStore.get().rows, [{ ...record, ...saved }]) });
-    return true;
-  } catch (e) {
-    store.set({
-      // Signed in here but the session is gone (expired): the decision was not saved (QA B-6 R-4).
-      saveErr: e instanceof SessionExpiredError
-        ? 'Không lưu được kết quả: phiên đăng nhập đã hết hạn. Đăng nhập lại để lưu vào tài khoản.'
-        : `Không lưu được kết quả: ${(e as Error).message}`,
-    });
-    return false;
-  }
+  saveRecord(record, uid, (saveErr) => store.set({ saveErr }));
 }
 
 /** The hands / answers SpotView already focused and scrolled for: a remount with the same one (tab switch, QA R-3) does nothing. */
 const handled = new WeakSet<object>();
 /** Action button label and key hint by play word (playWord) or fold. */
-const ACTION_LABEL = { shove: ['Shove', 'S'], call: ['Call', 'C'], fold: ['Fold', 'F'] } as const;
+const ACTION_LABEL = { shove: ['Shove', 'S'], call: ['Call', 'C'], fold: ['Fold', 'F'], over: ['All-in lại', 'A'] } as const;
 
-export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Prepared; answer: Answer | null; act: (a: DrillAction) => void; uid: string | undefined }) {
+export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Prepared; answer: Answer | null; act: (a: DrillAction | 'over') => void; uid: string | undefined }) {
   const { spot, r, deal } = p;
   const { node, labels, stacks } = r;
   const s = spot.settings;
@@ -636,14 +604,14 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
     // The verdict and "Tiếp" on screen on a phone (UX-3).
     if (window.matchMedia('(max-width: 860px)').matches) (spotRef.current?.querySelector('.dr-feedback .dr-grade') ?? nextRef.current)?.scrollIntoView({ block: 'nearest' });
   }, [answer]);
-  const chosen = answer?.score.action;
+  const chosen = answer?.over ? 'over' : answer?.score.action, over = canGoOver(spot.game, node);
   const status = (pos: number): string => {
     if (pos === node.hero) return 'bạn';
     if (node.action === 'call' && pos === node.opener) return 'shove';
     return pos < node.hero ? 'fold' : 'chờ';
   };
   const custom = !!store.get().active?.drill;
-  const sb = sbFirstIn(stacks, node), note = pushFoldNote(stacks, node);
+  const sb = sbFirstIn(stacks, node), note = pushFoldNote(stacks, node, over);
   return (
     <div className="dr-spot" ref={spotRef} tabIndex={-1} role="group" aria-label="Tình huống">
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}
@@ -667,7 +635,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       <p className="dr-prompt">
         {node.action === 'open'
           ? <>{node.hero === 0 ? 'Bạn hành động đầu tiên' : 'Mọi người fold tới bạn'} ở <b>{hero}</b> ({fmtBb(stacks[node.hero])}bb, hiệu dụng {fmtBb(eff)}bb). {sb ? 'Shove hay không?' : 'Shove hay fold?'}</>
-          : <><b>{labels[node.opener]}</b> shove {fmtBb(stacks[node.opener])}bb{node.hero > node.opener + 1 ? ', những người giữa fold' : ''}. Bạn ở <b>{hero}</b> với {fmtBb(stacks[node.hero])}bb (hiệu dụng {fmtBb(eff)}bb): call hay fold?</>}
+          : <><b>{labels[node.opener]}</b> shove {fmtBb(stacks[node.opener])}bb{node.hero > node.opener + 1 ? ', những người giữa fold' : ''}. Bạn ở <b>{hero}</b> với {fmtBb(stacks[node.hero])}bb (hiệu dụng {fmtBb(eff)}bb): {over ? 'call, all-in lại hay fold?' : 'call hay fold?'}</>}
       </p>
       <p className="small dr-price">{priceText(pushFoldPrice(spot.game, node), r.mode === 'icm', node.action === 'call')} <span className="muted">Stack ghi trước khi trả blind và ante.</span></p>
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
@@ -675,16 +643,16 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       {p.modes.timebank && !answer && <TimerBar clock={clock} />}
       <div className="row dr-actions">
         {/* Answered: the chosen action is pressed and outlined in its grade colour, the best one says "✓ tốt nhất". */}
-        {(['play', 'fold'] as const).map((x) => {
-          const [name, key] = ACTION_LABEL[x === 'play' ? word : 'fold'];
-          const label = x === 'fold' && sb ? 'Không shove' : name;
+        {(over ? ['play', 'over', 'fold'] as const : ['play', 'fold'] as const).map((x) => {
+          const [name, key] = ACTION_LABEL[x === 'play' ? word : x];
+          const label = x === 'fold' && sb ? 'Không shove' : x === 'over' ? `${name} ${fmtBb(stacks[node.hero])}bb` : name;
           return (
             <button
               key={x} disabled={!!answer} onClick={() => act(x)} aria-pressed={answer ? x === chosen : undefined}
-              className={(x === 'play' ? `dr-play dr-play-${word}` : 'dr-act-fold') + (x === chosen ? ` dr-chosen dr-g-${answer!.score.grade}` : '')}
+              className={(x === 'play' ? `dr-play dr-play-${word}` : x === 'over' ? 'dr-play dr-play-shove' : 'dr-act-fold') + (x === chosen ? ` dr-chosen dr-g-${answer!.score.grade}` : '')}
             >
               {label} <span className="kbd">({key})</span>
-              {answer && x === answer.score.best && <span className="dr-best"> ✓ tốt nhất</span>}
+              {answer && x === (answer.over && answer.score.best === 'play' ? 'over' : answer.score.best) && <span className="dr-best"> ✓ tốt nhất</span>}
             </button>
           );
         })}

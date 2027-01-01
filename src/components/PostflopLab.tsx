@@ -11,16 +11,13 @@ import { preflopSpotForm } from '../lib/postflop/preflopSpot';
 import { PRESETS, SOLVE_LIMITS, spotConfig } from '../lib/postflop/spot';
 import type { SolveResponse } from '../lib/postflop/postflopWorker';
 import { loadActionEvInWorker, loadStreetInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
-import { largestRemainder } from '../lib/num';
 import { Card } from './Card';
+import { actionColors, cardLabel, mixCells, pcts } from './postflopParts';
 import { HandCell, HandGrid } from './HandGrid';
 import { PostflopFromPreflop } from './PostflopFromPreflop';
 import './postflopLab.css';
 
 const PLAYER = ['OOP', 'IP'] as const;
-
-/** Whole percentages of a strategy row that add up to 100 (no "Check 100% · Bet 1%"). */
-const pcts = (freqs: number[]) => largestRemainder(freqs.map((f) => f * 100), 100).map((p) => `${p}%`);
 
 const fmtTime = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : fmtSecs(ms));
 
@@ -44,20 +41,6 @@ function countCards(s: string): number {
 /** The flop of a board being typed, for a spot that starts there; the sample's flop while it has no three cards. */
 function flopText(s: string): string {
   return countCards(s) >= 3 ? parseCards(s).slice(0, 3).map(cardToString).join(' ') : PRESETS.flop.board;
-}
-
-/** Bet / raise sizes get stronger fills as they grow; check and call share the passive colour. */
-function actionColors(actions: PostflopAction[]): string[] {
-  const aggressive = actions.filter((a) => a.kind === 'bet' || a.kind === 'raise').length;
-  let k = 0;
-  return actions.map((a) => {
-    // fold is hatched: its plain fill is as dark as an empty cell (QA P4-0 D-1)
-    if (a.kind === 'fold') return 'repeating-linear-gradient(135deg, var(--act-fold) 0 3px, color-mix(in srgb, var(--act-fold) 45%, #fff) 3px 6px)';
-    if (a.kind === 'check' || a.kind === 'call') return 'var(--act-call)';
-    if (a.kind === 'allin') return 'var(--act-allin)';
-    const shade = aggressive > 1 ? 55 + Math.round((45 * k++) / (aggressive - 1)) : 100;
-    return `color-mix(in srgb, var(--act-raise) ${shade}%, #3a2600)`;
-  });
 }
 
 /** The shown solution; `stale`: the worker no longer holds it (a later solve was stopped), so unopened rivers cannot load. */
@@ -372,8 +355,6 @@ const Result = memo(function Result({ sol, line, setLine, setSol, solving }: {
 /** Two decimals, without a "-0.00". */
 const fmtEv = (x: number) => (Math.abs(x) < 0.005 ? 0 : x).toFixed(2);
 
-const cardLabel = (c: number) => `${RANKS[rankOf(c)]}${SUIT_SYMBOLS[suitOf(c)]}`;
-
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /**
@@ -439,20 +420,7 @@ function DecisionView({ sol, path, suits, street, reach, actionEv, selected, set
   const pot = sol.pot;
   const cells = useMemo((): HandCell[] => {
     if (node.type !== 'decision') return [];
-    const colors = actionColors(node.actions);
-    return HAND_CLASSES.map((h) => {
-      const m = mix[h.index];
-      if (!(m.weight > 0)) return { className: 'pfl-out', aria: `${h.label}: không có ở nút này`, content: <span>{h.label}</span> };
-      return {
-        aria: `${h.label}: ${pcts(m.freqs).map((p, i) => `${actionLabel(node.actions[i], node.x, node.player, pot, base)} ${p}`).join(', ')}`,
-        content: <>
-          <span className="pfl-mix" aria-hidden="true">
-            {m.freqs.map((f, i) => (f > 0.005 ? <span key={i} style={{ flexGrow: f, background: colors[i] }} /> : null))}
-          </span>
-          <span className="on-fill-label">{h.label}</span>
-        </>,
-      };
-    });
+    return mixCells(mix, node.actions.map((a) => actionLabel(a, node.x, node.player, pot, base)), actionColors(node.actions));
   }, [node, mix, pot, base]);
   if (node.type !== 'decision') return null;
   const colors = actionColors(node.actions);
@@ -473,7 +441,7 @@ function DecisionView({ sol, path, suits, street, reach, actionEv, selected, set
   const dash = pending ? '…' : '–';
   return (
     <>
-      <h3 ref={heading} tabIndex={-1}>Lượt {PLAYER[node.player]} · {potLabel(pot, sol.stack, node.x)}</h3>
+      <h3 ref={heading} tabIndex={-1}>Lượt {PLAYER[node.player]} · {potLabel(pot, sol.stack, node.x, node.player)}</h3>
       {node.actions.length === 1 && node.x[0] < sol.stack && (
         <p className="muted small">{PLAYER[node.player]} chỉ được check ở đây (đang tắt donk bet hoặc không có size bet): bấm Check để đi tiếp.</p>
       )}

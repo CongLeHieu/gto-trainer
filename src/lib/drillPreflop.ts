@@ -365,6 +365,8 @@ export function modelDoubt(r: DealReport, h: number): Doubt {
     if (hero === n - 2 && r.stackBb <= 25 && best === 'call' && gap('fold') < SB_FLAT_BB) ok.add('fold');
     if (hero === n - 1 && r.stackBb <= 15 && best === 'fold' && !RAGS[h] && gap('call') < BB_DEFEND_BB) ok.add('call');
   }
+  // With a caller in front the BB gets 6 to 1 and closes the betting: at a real table every hand with some play sees that flop (realism 10).
+  if (kind === 'vsCall' && hero === n - 1 && r.stackBb <= 15 && best === 'fold' && !RAGS[h] && gap('call') < BB_DEFEND_BB) ok.add('call');
   const allow = (on: boolean, ...as: PfAction[]) => { if (on) for (const a of as) if (a !== best && r.actions!.includes(a)) ok.add(a); };
   /** The options that win more than folding (a call with AK or QQ: and do not trail far). */
   const pays = (...as: PfAction[]) => as.filter((a) => gap(a) < gap('fold') && !(a === 'call' && r.stackBb! <= 30 && label !== 'AA' && label !== 'KK' && gap(a) >= PREMIUM_FLAT_BB));

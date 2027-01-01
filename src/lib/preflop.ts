@@ -255,6 +255,8 @@ export interface PreflopPayoff {
   linear: boolean;
   /** What busting seat `loser` pays the winner besides the chips (PKO / KO), in the units of `util`. */
   bounty?: (loser: number) => number;
+  /** The prizes count (ICM): deep stacks go in about half as often as on chips. */
+  icm?: boolean;
 }
 export const CHIP_EV_PAYOFF: PreflopPayoff = { util: (s) => Float64Array.from(s), linear: true };
 
@@ -333,9 +335,13 @@ const PURIFY_PASSES = 3;
 
 export const nodeKey = (key: string, j?: number, i?: number) => (j === undefined ? key : i === undefined ? `${key}:${j}` : `${key}:${j}:${i}`);
 
-/** How often the stacks go in after a called pot (ICM): surely at spr 0, 1 − spr / COMMIT_SPR while shallow, a few percent when deep (0.2 / (1 + spr)). */
+/**
+ * How often the stacks go in after a called pot: surely at spr 0, 1 − spr / COMMIT_SPR while shallow, a few percent when deep. On chips measured with our
+ * postflop solver (scripts/measure-bounty.ts: 9.4 % at spr 2.9, 8.5 % at 3.7, 5.6 % at 6.2), under ICM about half of that. A bounty of `prize` pots raises it
+ * by about a third per pot (measured 1.14–1.25 times at half a pot, 1.3–1.5 times at 1.4 pots), far less than that much money in the pot would (B-129).
+ */
 const COMMIT_SPR = 2.5;
-const stacksIn = (spr: number) => Math.max(1 - spr / COMMIT_SPR, 0.2 / (1 + spr));
+const stacksIn = (spr: number, icm: boolean, prize: number) => Math.min(1, Math.max(1 - spr / COMMIT_SPR, (icm ? 0.2 : 0.4) / (1 + spr)) * (1 + prize / 3));
 
 /** Opener k's sub-game as a tree, and what is needed to read its result; without the equities (`m`) only its decisions. */
 function subgame(m: TieEquityMatrix | null, g: PreflopGame, k: number, opts: PreflopSubgameOptions = {}) {
@@ -422,9 +428,9 @@ function subgame(m: TieEquityMatrix | null, g: PreflopGame, k: number, opts: Pre
     const behind = Math.min(...deep.map((p) => live[p] - inv[p])), spr = behind / pot;
     const now = beside ? allInPay(inv, ps, (p) => inv[p]) : null;
     let win = now ? now.win : ps.map((w) => pay.util(taken(inv, w))), side = now?.side;
-    // A bounty is dead money for whoever can win it: the stacks go in as often as with that much more in the pot (the average per player).
+    // What the bounties add for whoever can win one (the average per player).
     const prize = pay.bounty ? ps.reduce((sum, w) => sum + ps.reduce((b, l) => (l !== w && live[l] - inv[l] <= behind + 1e-9 ? b + pay.bounty!(l) : b), 0), 0) / ps.length : 0;
-    const phi = stacksIn(behind / (pot + prize)) / (deep.length - 1);
+    const phi = stacksIn(spr, !!pay.icm, prize / pot) / (deep.length - 1);
     if (!linear && phi > 0) {
       const ai = allInPay(inv, ps, (p) => inv[p] + (deep.includes(p) ? behind : 0)), potAI = pot + deep.length * behind;
       const mix = (u: Float64Array, a: Float64Array, either: Float64Array[]) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * a[p] + (behind / potAI) * either.reduce((sum, v) => sum + v[p], 0)));

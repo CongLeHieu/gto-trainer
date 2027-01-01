@@ -92,10 +92,11 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
   is dealt only when it trails by enough that a bounty does not change it (`clearFold`: 0.25bb as opener, 0.6bb facing an open, 0.1bb in ICM; measured with
   `qa/scripts/uneven-foldband.mts`; those folds are 35 % of the questions there), and a bolder answer than the chips' best costs an Inaccuracy at most (`softBounty`). Only within those same limits: AA shoved for 40bb stays a mistake. The same cap holds for passing on a thin
   all-in when somebody who covers the hero would call for his bounty, for a thin call of such a player's shove, and for folding a call that only the bounty makes with players behind.
-- Value of a bounty, in every view (`pushfoldMulti.ts` `perBuyIn`): the cash paid now × chips in play / (prizes not paid yet + bounties left), × (1 − 2 / players left):
+- Value of a bounty, in every view (`pushfoldMulti.ts` `bountyPrice`): the cash paid now × chips in play / (prizes not paid yet + bounties left), × (1 − 2 / players left):
   a starting bounty of a 50 % PKO is a quarter of a stack on the first hand, 9.4bb in GTO Wizard's example (200 entries, 70 % left, 50bb) and nothing heads-up, where the winner takes
-  both heads anyway. Until round 8 it was 2–3 times as much. In ICM the bounty is scaled by prizes / (prizes + bounties left); the lower risk premium that the later bounties bring is not
-  modelled (B-128).
+  both heads anyway. Until round 8 it was 2–3 times as much. In ICM the bounty keeps its cash value and every chip also gets its share of
+  the bounties still on the heads (`bounty.later`, in proportion to the stack, B-128): the risk premium on the bubble of a 50 % PKO drops from 12.6 to 8.5 points (30bb against 41bb).
+  Not modelled: a big stack wins more than its share, because it covers more players.
 - With that value the solver's own bounty model (PREFLOP.md §12) opens and calls all-ins sensibly but still flats an open too wide (UTG+2 39 % over a short UTG+1), and takes
   5–14 s a table: not used for grades yet (B-129).
 - Decisions keep the table (`spot.stacks`, `spot.bounties`), are filed under the nearest grid stack and can be drilled again; "Xem lời giải" is not offered (Study shows the settings' own table).
@@ -178,13 +179,12 @@ Engine `play/tableHand.ts` (`playTable`), records `play/tableRun.ts`, screen `co
 - **Three or more, or the hero has folded:** not graded. `postRule`: a player's hand by its place in his own range (`inRange`); against a bet the
   players together fold about as often as a bluff needs to break even; the last raiser bets the flop about 2 times in 3 against one and 1 in 3 against two, the
   others check to him. The same rule takes over a street the device cannot solve.
-- **The last call (R-3b, `play/callPrice.ts`).** Where a street has no grades (near the money, guessed ranges, three or more), a fold or call that ends the betting (river, or
+- **The last call (R-3b, `play/callPrice.ts`).** Where a street has no grades (guessed ranges, three or more, a solve that stopped too early), a fold or call that ends the betting (river, or
   all-in, nobody left to act, no side pot) is graded by the equity the hand has and the call needs, near the money in ICM. The equity comes from the chip solution (heads-up) or from
   the ranges the rule of thumb keeps; by guessed ranges only a gap of 12 points or more is graded, never worse than a mistake, and a hand that beats half of all hands is never told that its call was wrong (how
-  often players bluff into several is not known); by the solution near the money a gap under 4 points is right either way, and a call between the chip price and the ICM price is not graded, as
-  villains bet by chips there. Nothing is called right when a raise may be better. With several rivals each is as likely to take the pot. Before the last call, near the money: a fold that chips already want, and a call that chips already refuse, are graded (prizes only make a call worse). Bets and raises are not.
+  often players bluff into several is not known). Nothing is called right when a raise may be better. With several rivals each is as likely to take the pot. Bets and raises are not graded there.
   Check: `qa/scripts/table-price.mts`.
-- **ICM:** the preflop solution takes the ICM payoffs near the money (villains' opens from 15bb up stay chipEV); streets are chipEV and only the calls above are graded there.
+- **ICM:** the preflop solution takes the ICM payoffs near the money (villains' opens from 15bb up stay chipEV); since 2027-01-01 the streets of two players are solved for the prizes too (`postflop/utility.ts`, POSTFLOP.md "ICM after the flop"): villains play that solution and every choice is graded, in bb of the table's average chip and as a share of the prizes. Players out of the pot keep their stacks; prizes, not bounties.
 - **Limits.** One flop bet size and one raise; villains' 3-bets and opens have one size; bounties are not counted; deep re-raises go all-in more than players do (B-49b).
 - **Resume.** The hero's choices of the hand are in `gto.tourneyRunHand`; after a reload the same hand is dealt and they are played again, each only when its question is
   word for word the same.
@@ -202,7 +202,11 @@ average, stage picked by the user), screen and grades are those of the run (`Han
 - His hand: about half of the answers are a call where the table has such hands (up to 6 hands are valued), else "always fold" would score well. The screen says so.
   Folds come first from hands that would call one all-in.
 - Bounties are not counted: where chips say fold and the hero covers somebody in the pot, the answer is not graded (the run does the same).
-- The result is kept on the device (`gto.overcallDrill`), not in the account or the training plan.
+- After the answer it says his equity against everyone in and what the call needs, ICM included (`overcallEv`: `equity` is his mean share of the chips he can win; `need` is where a straight line through share and value of the call meets the fold). Without ICM `need` is the chip price.
+- Graded answers go to the history of the push/fold drill (`drillSave.ts`, account or browser): a `call` decision with `spot.others`, who is in for the shove. The training
+  plan has them as a leak group of their own ("Gặp shove và call", every stack together) and opens this exercise for it, at the stage that costs most. They make no review
+  cards (the hand cannot be dealt again with one caller) and do not count for the free push/fold steps or the level. The running score stays on the device (`gto.overcallDrill`).
+  Session report: its worst hands list them, "Drill lại" leaves them out.
 
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)
 Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" and replays keep their own tables).
@@ -220,6 +224,7 @@ Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" 
   classes ≥ 1bb from the line also uses its pure classes > 0.5bb from it; a spot with fewer than 3 classes on
   a side is redrawn (after two redraws, one class is enough).
 - Any-two (degenerate) nodes of realistic tables are skipped.
+- **All-in over a shove (R-4).** Offered (key A) when the hero has more than the bet and somebody behind him does too (`canGoOver`). The solver has one caller, so it is graded as the call: in or not; the screen says so.
 
 ## 9. Custom drills (T-9, built 2026-12-25)
 Trainer → Push/fold → "Bài drill của tôi" (lib/customDrill.ts, lib/drillFilter.ts, components/CustomDrills.tsx).
@@ -241,7 +246,7 @@ Trainer → Push/fold → "Bài drill của tôi" (lib/customDrill.ts, lib/drill
 
 ## 10. Training plan (T-8, built 2026-12-25)
 Trainer → "Kế hoạch luyện" (lib/leaks.ts, lib/dailyPlan.ts; components/planRun.ts, TrainingPlan.tsx). It reads the
-history of both drills; there is no new table.
+history of both drills, and of the hands against the bots for a panel of its own (below).
 - **Leaks.** A group = node type × stack band (push/fold: effective stack, up to 20bb; preflop: 15–20 / 25–30 / 40–60bb), over its
   newest 100 decisions. "Drill lại" replays (a selection of mistakes) and timeouts (no decision) are left out; following the RNG roll of
   a mixed hand is no mistake. Order: EV lost per hand, one hand capped at 3bb, shrunk toward the drill's own mean with a weight of 10
@@ -260,9 +265,16 @@ history of both drills; there is no new table.
   hands (free steps).
 - **Leak drills** run on their own config, so they do not move the level: the group's node type and stacks; push/fold spots are
   redrawn until the effective stack is in the group's band, at the stage where the group loses most, 60% close hands (30% at Cấp 1).
+- **Hands against the bots (T-11e).** Panel "Ván đấu với bot": what the player loses against the GTO bot's strategy by street and situation, and the costliest hands, with
+  "Chơi lại" on the same deal (`play/botHistory.ts`, `botHistoryRun.ts`, table `bot_decisions`, newest 5,000 kept). Only decisions the game graded are saved. They are not in the leak
+  groups above: the spots and the grades differ from the drills'.
+- **Real hands (T-8b).** "Soi hand" → "Đưa vào Kế hoạch luyện" keeps the scored preflop decisions of an import (`lib/realHands.ts`, `realHandsRun.ts`, table
+  `hand_decisions`, latest 5,000; signed out 1,000 in the browser); nothing is kept before the player presses it, and never the file or an opponent. A
+  decision imported again is replaced. Panel "Hand thật của bạn": groups as above from 5 decisions and 2 mistakes on, ordered by all the EV lost there (how often a
+  spot comes up is in the hands themselves). The worst group that a drill deals takes the first leak step of the plan. Re-shoves at 10–13bb form a group no drill deals.
 - **Weekly table.** Leaves out replays, timeouts and the plan's leak drills (the worst spots would read as playing worse).
-- **Limits.** Groups mix difficulty levels (higher levels deal closer hands). Hands from imported histories are not
-  counted. The solutions behind the grades are approximations.
+- **Limits.** Groups mix difficulty levels (higher levels deal closer hands). Hands from imported histories are
+  counted apart, before the flop only. The solutions behind the grades are approximations.
 
 ## Build order (mapped to the backlog)
 Do now with existing data → after B-2/B-3 → after the postflop solver:

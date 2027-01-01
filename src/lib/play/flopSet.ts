@@ -6,7 +6,7 @@ import { suitOf, cardToString, parseCards, rankOf } from '../cards';
 import { isNum, isObject } from '../num';
 import type { CalledPot } from '../preflop';
 import { ACTION_KINDS, comboIndex, mapCard, PostflopNode, PostflopSolution, PostflopSolve, reachAlong, SuitMap } from '../postflop/postflop';
-import { skewLead, skewStrategy } from '../postflop/skew';
+import { priceAt, skewLead, skewStrategy } from '../postflop/skew';
 import { Bot, BotId, BOTS_KEY } from './bots';
 import type { PlaySpot } from './spots';
 
@@ -144,7 +144,7 @@ export function encodeFlop(solve: PostflopSolve, flop: number[], pot: number, st
     const hands = sol.hands.slice() as PostflopSolution['hands'], equity = sol.hands[player].map((h) => h.equity);
     hands[player] = sol.hands[player].map((h) => ({ ...h, weight: range[comboIndex(...h.cards)] }));
     const nodes = sol.nodes.map((n, id) => (n?.type === 'decision' && n.player === player
-      ? { ...n, strategy: skewStrategy(lead && id === 0 ? skewLead(bot.post.flop) : bot.post.flop, n.actions.map((a) => a.kind), equity, n.strategy) } : n));
+      ? { ...n, strategy: skewStrategy(lead && id === 0 ? skewLead(bot.post.flop) : bot.post.flop, n.actions.map((a) => a.kind), equity, n.strategy, priceAt(pot, n.x, player)) } : n));
     return { skew: { player, skew: bot.post }, id: bot.id, player, sol: { ...sol, hands, nodes } };
   });
   const ids = sol.nodes.flatMap((n, i) => (n ? [i] : []));

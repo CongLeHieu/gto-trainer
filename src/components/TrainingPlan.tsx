@@ -3,16 +3,25 @@
 import './trainingPlan.css';
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { openGlossary } from './beginner';
+import { botHistory, loadBotHistory } from './botHistoryRun';
 import { decisionLog } from './decisionLog';
 import { fmtBb } from './display';
 import { accText, EV_RATE, GroupTable } from './DrillStatsLine';
+import { GradeBadge } from './GradeBadge';
 import { closeDone, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
+import { clearReal, loadReal, realHistory } from './realHandsRun';
 import { Term } from './Term';
 import { go, Place } from './places';
 import { planBar } from './trainerView';
-import { useTournamentSettings } from './TournamentSettings';
+import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
+import { SUIT_SYMBOLS } from '../lib/cards';
+import { EVENT_LABELS, tableLabel } from '../lib/tournament';
 import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
+import { BotDecision, botLeaks, botSpotLabel, botWorst, BOT_HISTORY_MAX, BOT_POT_LABELS } from '../lib/play/botHistory';
+import { SITUATION_LABELS } from '../lib/hhAnalysis';
+import { realLeaks, realWorst, REAL_MAX } from '../lib/realHands';
 import { HANDS_A_DAY, handsToday } from '../lib/play/handsToday';
+import { PLAY_SPOTS } from '../lib/play/spots';
 import { authLoadState } from '../lib/db';
 import { DRILL_STAGE_LABELS, DrillStage, DrillStats, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
 import { effectiveOf, situationText } from '../lib/drillReport';
@@ -44,7 +53,7 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
   const day = useToday();
   // While a stored session is being restored the signed-out plan is not shown (it would be another player's).
   const restoring = useSyncExternalStore(authLoadState.subscribe, authLoadState.get, authLoadState.get).startup === 'restoring';
-  useEffect(() => { closeDone(); if (!restoring) load(uid); }, [uid, restoring]);
+  useEffect(() => { closeDone(); if (!restoring) { load(uid); loadBotHistory(uid); } }, [uid, restoring]);
   const mine = st.uid === uid && !restoring;
   const loaded = mine ? st.loaded : null;
   useEffect(() => { if (loaded) ensurePlan(settings, day); }, [loaded, settings, day]);
@@ -72,6 +81,8 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
       <div>
         <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(() => startStep(settings, s))} msg={msg} fresh={n === 0} hands={handsToday(day)} />
         <Leaks leaks={leaks} n={n} play={(g) => run(() => startLeak(settings, g))} />
+        <RealHands uid={uid} play={(g) => run(() => startLeak(settings, g))} />
+        <BotLeaks retry={() => loadBotHistory(uid)} />
       </div>
       <div>
         <Review cards={review.cards} learnt={review.learnt} day={day} />
@@ -198,6 +209,141 @@ function Leaks({ leaks, n, play }: { leaks: LeakGroup[]; n: number; play: (group
   );
 }
 
+/** "Ah 5h" as "A♥ 5♥". */
+const suited = (cards: string) => cards.replace(/([2-9TJQKA])([cdhs])/g, (_, r: string, s: string) => r + SUIT_SYMBOLS['cdhs'.indexOf(s)]);
+const MODEL_TEXT = { chip: 'theo chip', bounty: 'theo chip và bounty', icm: 'theo ICM' } as const;
+
+/** The player's own tournament hands (T-8b): where they lose most, and the drill of it. */
+function RealHands({ uid, play }: { uid: string; play: (group: string) => void }) {
+  const settings = useTournamentSettings(), openSettings = useOpenSettings();
+  const { rows, loading, err } = realHistory.use();
+  const leaks = useMemo(() => realLeaks(rows), [rows]), worst = useMemo(() => realWorst(rows), [rows]);
+  const hands = useMemo(() => new Set(rows.map((r) => r.hand_no)).size, [rows]);
+  const [ask, setAsk] = useState(false), [msg, setMsg] = useState('');
+  const open = <button className="link" onClick={() => go('hands')}>Soi hand</button>;
+  return (
+    <div className="panel">
+      <h2>Hand thật của bạn</h2>
+      {err ? <p className="error small" role="alert">{err} <button className="link" onClick={() => void loadReal(uid)}>Thử lại</button></p>
+        : loading ? <p className="muted small" role="status">Đang tải hand thật…</p>
+          : !rows.length ? <p className="small">Chưa có hand nào. Dán lịch sử hand ở {open} rồi bấm <b>Đưa vào Kế hoạch luyện</b>: lỗi bạn hay mắc ở giải thật sẽ thành bài luyện.</p> : (
+            <>
+              <p className="muted small">{rows.length >= REAL_MAX ? `${REAL_MAX} quyết định gần nhất` : `${rows.length} quyết định preflop được chấm`} trong {hands} hand.{!leaks.length && ' Chưa thấy loại tình huống nào sai lặp lại.'} Thêm hand ở {open}.</p>
+              {leaks.length > 0 && (
+                <ol className="tp-leaks">
+                  {leaks.slice(0, 3).map((l) => (
+                    <li key={l.key}>
+                      <div className="tp-what">
+                        <b>{l.label}</b>
+                        <p className="small">
+                          {l.mistakes}/{l.n} quyết định lệch hoặc sai · {Math.round(100 * l.share)}% tổng EV mất
+                          {l.dir && <> · chủ yếu <b>{DIR_LABELS[l.dir]}</b></>}{l.few && <span className="muted"> · ít dữ liệu, chưa chắc chắn</span>}
+                        </p>
+                      </div>
+                      {l.group && <button onClick={() => play(l.group!)}>Luyện<span className="sr-only"> {l.label}</span></button>}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {leaks.some((l) => l.group) && <p className="muted small">Bài luyện chia ván theo giải trong Thiết lập giải ({EVENT_LABELS[settings.eventType]}, {tableLabel(settings.tableSize)}), không phải đúng giải và giai đoạn của các hand này. <button className="link" onClick={() => openSettings()}>Đổi cho giống</button></p>}
+              {worst.length > 0 && (
+                <details>
+                  <summary className="small">Quyết định tốn nhất ({worst.length})</summary>
+                  <ul className="tp-worst small">
+                    {worst.map((r) => (
+                      <li key={`${r.hand_no} ${r.seq}`}>
+                        <b>{suited(r.spot.cards)}</b> <GradeBadge grade={r.grade} /> mất {fmtBb(Math.round(10 * r.ev_loss_bb) / 10)}bb {MODEL_TEXT[r.model]}
+                        <br /><span className="muted">{SITUATION_LABELS[r.kind]} · {r.spot.position} · {r.spot.players} người · {fmtBb(Math.round(10 * r.spot.stack) / 10)}bb · hand #{r.hand_no}</span>
+                        <br />Bạn chọn {r.spot.act}, tốt nhất là <b>{r.spot.bestAct}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <p className="small">
+                {ask ? <>Xoá kết quả của {hands} hand đã lưu? <button onClick={() => { setAsk(false); setMsg(''); clearReal(uid).catch((e: Error) => setMsg(e.message)); }}>Xoá</button> <button className="link" onClick={() => setAsk(false)}>Giữ lại</button></>
+                  : <button className="link" onClick={() => setAsk(true)}>Xoá hand đã lưu</button>}
+              </p>
+              {msg && <p className="error small" role="alert">{msg}</p>}
+            </>
+          )}
+    </div>
+  );
+}
+
+/** The bot game at the table where a leak costs most. */
+async function playAt(spot: string) {
+  if (!PLAY_SPOTS.some((s) => s.id === spot)) { go('mini'); return; }
+  // a session against the unnamed opponent keeps its own table
+  const { HIDDEN, inPlay, playStore, setConfig } = await import('./playBotRun'); // the bot game's chunk: not with the plan
+  const { config, session } = playStore.get();
+  if (!(config.bot === HIDDEN && session && !session.revealed) && !inPlay(playStore.get())) setConfig({ spot });
+  go('bot');
+}
+
+/** Deals the hand of a costly decision again in "Đấu bot". */
+async function playAgain(r: BotDecision): Promise<string> {
+  const { canReplay, replayHand } = await import('./playBotRun');
+  if (!canReplay(r)) return 'Ván này không chia lại được nữa: bộ flop của bot đã đổi từ lúc đó.';
+  if (!replayHand(r)) return 'Bạn đang có ván chưa xong ở Đấu bot: chơi xong ván đó rồi quay lại đây.';
+  go('bot');
+  return '';
+}
+
+const potText = (r: BotDecision) => (r.spot.pot ? `${BOT_POT_LABELS[r.spot.pot]} · ` : '');
+
+/** The whole hands against the bots (T-11e): where the EV goes, by street, and the costliest decisions. */
+function BotLeaks({ retry }: { retry: () => void }) {
+  const { rows, loading, err } = botHistory.use(), [no, setNo] = useState('');
+  const leaks = useMemo(() => botLeaks(rows), [rows]), worst = useMemo(() => botWorst(rows), [rows]);
+  const hands = useMemo(() => new Set(rows.map((r) => r.hand_id)).size, [rows]);
+  return (
+    <div className="panel">
+      <h2>Ván đấu với bot</h2>
+      {err ? <p className="error small" role="alert">{err} <button className="link" onClick={retry}>Thử lại</button></p>
+        : loading ? <p className="muted small" role="status">Đang tải các ván với bot…</p>
+          : !rows.length ? <p className="small">Chưa có ván nào được lưu. Chơi vài ván ở <button className="link" onClick={() => go('bot')}>Đấu bot</button>, trang này sẽ chỉ ra bạn mất EV nhiều nhất ở vòng nào.</p> : (
+            <>
+              <p className="muted small">{rows.length >= BOT_HISTORY_MAX ? `${BOT_HISTORY_MAX} quyết định gần nhất` : `${rows.length} quyết định được chấm`} trong {hands} ván.{!leaks.length && ' Chơi thêm để thấy vòng nào mất nhiều EV.'}</p>
+              {leaks.length > 0 && (
+                <ol className="tp-leaks">
+                  {leaks.slice(0, 3).map((l) => (
+                    <li key={l.key}>
+                      <div className="tp-what">
+                        <b>{l.label}</b>
+                        <p className="small">
+                          {l.mistakes}/{l.n} quyết định lệch hoặc sai · {Math.round(100 * l.share)}% tổng EV mất
+                          {l.few ? <span className="muted"> · ít dữ liệu, chưa chắc chắn</span> : l.dir && <> · chủ yếu <b>{DIR_LABELS[l.dir]}</b></>}
+                        </p>
+                      </div>
+                      <button onClick={() => void playAt(l.spot)}>Chơi<span className="sr-only"> ở bàn mất nhiều nhất: {l.label}</span></button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {worst.length > 0 && (
+                <details>
+                  <summary className="small">Quyết định tốn nhất ({worst.length})</summary>
+                  <ul className="tp-worst small">
+                    {worst.map((r) => (
+                      <li key={r.hand_id}>
+                        <b>{suited(r.spot.cards)}</b>{r.spot.board && <> trên <b>{suited(r.spot.board)}</b></>} <GradeBadge grade={r.grade} /> mất {fmtBb(Math.round(10 * r.ev_loss_bb) / 10)}bb
+                        <br /><span className="muted">{botSpotLabel(r.spot)} · bạn ngồi {r.spot.seat} · {potText(r)}pot {fmtBb(Math.round(10 * r.pot_bb) / 10)}bb</span>
+                        <br />Bạn chọn {r.spot.act}, {r.bot === 'hidden' || r.bot === 'gto' ? 'tốt nhất là' : 'tốt nhất trước bot này là'} <b>{r.spot.bestAct}</b>
+                        {r.spot.again && <><br /><button className="link" onClick={() => void playAgain(r).then(setNo)}>Chơi lại ván này</button></>}
+                      </li>
+                    ))}
+                  </ul>
+                  {no && <p className="small warn" role="alert">{no}</p>}
+                </details>
+              )}
+              <p className="muted small">Với bot có điểm yếu, điểm so với cách khai thác tốt nhất; với bot GTO và đối thủ ẩn danh, so với solver. Mỗi quyết định tính tối đa 5bb.</p>
+            </>
+          )}
+    </div>
+  );
+}
+
 /** Situation of a card, without its answer. */
 function cardText({ row }: ReviewCard): string {
   if (row.src === 'preflop') return `${row.rec.spot.title} · ${fmtBb(row.rec.stack_bb)}bb`;
@@ -211,7 +357,7 @@ function Review({ cards, learnt, day }: { cards: ReviewCard[]; learnt: number; d
     <div className="panel">
       <h3>Ôn lại tay từng sai</h3>
       <p className="small">Đến hạn: <b>{due.length}</b> · Đang theo dõi: <b>{cards.length}</b> · Đã qua đủ {REVIEW_DAYS.length} lần ôn: <b>{learnt}</b></p>
-      {!cards.length && <p className="muted small">Chưa có tay nào cần ôn. Tay bạn chơi sai sẽ tự quay lại đây sau {REVIEW_DAYS[0]} ngày.</p>}
+      {!cards.length && <p className="muted small">Chưa có tay nào cần ôn. Tay bạn chơi sai trong hai drill push/fold và preflop sẽ tự quay lại đây sau {REVIEW_DAYS[0]} ngày. Câu sai ở «Gặp shove và call» thì kế hoạch xếp thêm cả bài đó.</p>}
       {due.length > REVIEW_MAX && <p className="muted small">Mỗi ngày kế hoạch lấy tối đa {REVIEW_MAX} tay, các tay còn lại chờ những ngày sau.</p>}
       {shown.length > 0 && (
         <details>

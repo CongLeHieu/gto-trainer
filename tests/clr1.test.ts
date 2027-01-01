@@ -69,7 +69,7 @@ describe('B-95 (U-3): stage label, table label and players left agree', () => {
           } else {
             expect(label).toBe(DRILL_STAGE_LABELS.finalTable);
             expect(left).toBeLessThanOrEqual(seats);
-            expect(spotTableLabel(seats, sp.settings)).toMatch(/^(\d-max|Heads-up)$/);
+            expect(spotTableLabel(seats, sp.settings)).toMatch(/^(\d-max|Heads-up|bàn \d người \(giải \d-max\))$/);
           }
           expect(label === FT_BUBBLE_LABEL).toBe(ftBubble);
           expect(left).toBeLessThanOrEqual(sp.settings.tableSize + 1);
@@ -85,7 +85,7 @@ describe('B-95 (U-3): stage label, table label and players left agree', () => {
   it('the U-3 header: 9 left at 8-max is "bàn 5 người (giải 8-max)", not "5-max"', () => {
     expect(spotTableLabel(5, { tableSize: 8, playersLeft: 9 })).toBe('bàn 5 người (giải 8-max)');
     expect(spotTableLabel(8, { tableSize: 8, playersLeft: 500 })).toBe('8-max');
-    expect(spotTableLabel(6, { tableSize: 8, playersLeft: 6 })).toBe('6-max');
+    expect(spotTableLabel(6, { tableSize: 8, playersLeft: 6 })).toBe('bàn 6 người (giải 8-max)');
   });
 });
 
@@ -106,10 +106,8 @@ describe('B-96 (U-4): one number convention', () => {
     return statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(f) ? [p] : [];
   });
   const src = files(join(__dirname, '../src'));
-  // IcmTab.tsx belongs to the UX-3a package in flight (it is converted there / when it merges).
-  const PENDING = new Set(['IcmTab.tsx']);
   it("no toLocaleString('vi-VN') outside the date helper (components/display.ts)", () => {
-    const hits = src.filter((p) => !PENDING.has(p.split('/').pop()!) && !p.endsWith(join('components', 'display.ts')))
+    const hits = src.filter((p) => !p.endsWith(join('components', 'display.ts')))
       .flatMap((p) => readFileSync(p, 'utf8').split('\n').map((l, i) => [p, i + 1, l] as const)).filter(([, , l]) => /toLocaleString\(\s*('vi-VN'|\))/.test(l));
     expect(hits.map(([p, i]) => `${p}:${i}`)).toEqual([]);
   });

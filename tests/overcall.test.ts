@@ -29,6 +29,15 @@ describe('overcallEv', () => {
     expect(aa.se).toBeLessThan(0.3);
     expect(ev('JJ')).toEqual(jj); // same hand, same answer
   });
+  it('says the equity and what the call needs: the chip price without ICM, more with it', () => {
+    const gi = game(true), si = solveMultiPushFold(shippedTieMatrix(), gi, {});
+    const c = spot('JJ', g, s), i = spot('JJ', gi, si);
+    const chip = overcallEv(c.plan, s, c.turn, 6000)!, icm = overcallEv(i.plan, si, i.turn, 6000)!;
+    expect(chip.need!).toBeCloseTo(c.turn.toCall / (c.turn.pot + c.turn.toCall), 1);
+    expect(chip.equity! > chip.need!).toBe(chip.diff > 0);
+    expect(icm.need!).toBeGreaterThan(chip.need! + 0.05);
+    expect(icm.equity! > icm.need!).toBe(icm.diff > 0);
+  });
   it('ICM asks for far more', () => {
     const gi = game(true), si = solveMultiPushFold(shippedTieMatrix(), gi, {});
     const chip = spot('AJs', g, s), icm = spot('AJs', gi, si);
