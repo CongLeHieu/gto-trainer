@@ -19,6 +19,7 @@ const VIEWS = {
   plan: lazyRetry(() => import('./components/TrainingPlan').then((m) => ({ default: m.TrainingPlan }))),
   pushfold: lazyRetry(() => import('./components/DrillTab').then((m) => ({ default: m.DrillTab }))),
   preflop: lazyRetry(() => import('./components/PreflopDrill').then((m) => ({ default: m.PreflopDrill }))),
+  overcall: lazyRetry(() => import('./components/OvercallDrill').then((m) => ({ default: m.OvercallDrill }))),
   bot: lazyRetry(() => import('./components/PlayBot').then((m) => ({ default: m.PlayBot }))),
   mini: lazyRetry(() => import('./components/PlayMini').then((m) => ({ default: m.PlayMini }))),
   run: lazyRetry(() => import('./components/TourneyRun').then((m) => ({ default: m.TourneyRun }))),
