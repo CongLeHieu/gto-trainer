@@ -10,17 +10,18 @@ import { evaluate } from '../evaluator';
 import { fmtBb } from '../format';
 import { HAND_CLASSES } from '../hands';
 import { settle } from '../pots';
-import { inPosition, PfAction, PREFLOP_MAX_STACK, PreflopGame, PreflopOpenerResult, SEAT_MIN_STACK, SMALL_OPEN_ROOM, tableDepth } from '../preflop';
+import { inPosition, PfAction, PREFLOP_MAX_STACK, PreflopGame, PreflopOpenerResult, preflopShape, SEAT_MIN_STACK, SMALL_OPEN_ROOM, tableDepth } from '../preflop';
 import { PF_GRID } from '../preflopGrid';
 import type { PreflopSolution } from '../preflopService';
 import { callNode, isCallKind, isOpenerHero, nearestGridStack, PF_KIND_NODE, PreflopColdNode, PreflopNode, PreflopNodeKind, preflopReport } from '../preflopStudy';
 import { ActionKind, classesToCombos, comboIndex, NUM_COMBOS, PostflopConfig, STREETS } from '../postflop/postflop';
-import type { MultiGame } from '../pushfoldMulti';
+import { gameUtility, MultiGame } from '../pushfoldMulti';
 import { HandPlan, HandResult, SeatAct } from '../tourneyRun';
 import { act, allInHand, Betting, legal, Move, nextStreet, playersIn, startPreflop } from './betting';
 import { GTO_BOT } from './bots';
-import { botChoice, Choice, fits, livePhase, MAX_ROUGH, NoGrade, openTable, PlayDecision, PlayDeps, PlayOption, playStreets, PlayStreet, PlayView, SizeRange, SolveLimits, Who } from './playHand';
-import { ALLIN_FROM, round1 } from './sizes';
+import { callPrice, CallSpot, shareAgainst } from './callPrice';
+import { Ask, botChoice, Choice, fits, livePhase, MAX_ROUGH, NoGrade, openTable, PlayDecision, PlayDeps, PlayOption, playStreets, PlayStreet, PlayView, POT_LIMITS, postflopLabel, potGrade, SizeRange, SolveLimits, Who } from './playHand';
+import { ALLIN_FROM, ownSize, round1 } from './sizes';
 import { LIVE_LIMITS, liveConfig, PLAY_SPOTS } from './spots';
 import { boardStrength, inRange, postRule, PRE_RANK, preRule } from './tableRules';
 import { asPlayed, atKey, LineAct, lineKey } from './tableNodes';
@@ -55,7 +56,7 @@ export interface TableSeat { label: string; behind: number; bet: number; inHand:
 export interface TableAct { seat: number; street: PlayStreet; text: string }
 export interface TableAsk { street: PlayStreet; options: PlayOption[]; pot: number; toCall: number; size?: SizeRange; /** The choice will not be graded, and why. */ ungraded?: string; /** Which of the choices are not. */ note?: string }
 /** A choice of the hero: `PlayDecision` as in the bot game, `reason`: why it has no grade, in words. */
-export interface TableDecision extends PlayDecision { title: string; reason?: string; /** Lost by the choice and at stake (bb); `share`: of the prizes, near the money. */ lost?: number; stake?: number; share?: number }
+export interface TableDecision extends PlayDecision { title: string; reason?: string; /** What the grade rests on, in words: the equity he had and needed. */ how?: string; /** Lost by the choice and at stake (bb); `share`: of the prizes, near the money. */ lost?: number; stake?: number; share?: number }
 export interface TableView {
   no: number;
   hero: number;
@@ -133,8 +134,17 @@ const BESIDE = 'có người đã all-in theo bên cạnh, lời giải không t
 const NO_SOLVE = 'máy không giải được vòng cược này';
 const WAS_MANY = 'vòng cược này bắt đầu với ba người trở lên: chưa có lời giải';
 const NEAR_MONEY = 'gần tiền, lời giải sau flop chưa tính ICM';
+/** By ranges that are estimates only a fold or call this far (equity) from its price is graded. */
+const CLEAR_CALL = 0.12;
+/** Near the money the solution's ranges ignore the prizes: this close to the price (equity) fold and call are both right. */
+const CLOSE_CALL = 0.04;
+/** From this equity on a call where he could raise is not graded: the raise may be better. */
+const RAISE_TOO = 0.85;
+const TOO_CLOSE = 'fold và call sát nhau theo range ước lượng';
+const RAISES = 'chỉ fold và call chấm được ở đây';
 const GUESSED = 'range trước flop ở đây chỉ là ước lượng';
 const OFF_LINE = 'cỡ raise trước đó không có trong lời giải';
+const NO_PREFLOP = 'máy không giải được tình huống này';
 const NO_NODE = 'chưa có lời giải cho đường đánh này';
 
 export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDeps): Promise<TableView> {
@@ -149,9 +159,10 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   const orNull = (e: unknown) => { if ((e as Error)?.name === 'AbortError') throw e; return null; };
   const solved = new Map<string, Promise<PreflopSolution | null>>();
   let openAt = rules.openBb;
+  const solutionKey = (k: number) => `${k} ${openAt}`;
   /** Opener k's game at the open size of the hand: the hero may have chosen his own. */
   const solutionOf = (k: number) => {
-    const key = `${k} ${openAt}`;
+    const key = solutionKey(k);
     let p = solved.get(key);
     if (!p) solved.set(key, (p = deps.preflop({ ...own, openBb: openAt }, k, icm ? { ...plan.game, stacks } : undefined).catch(orNull)));
     return p;
@@ -164,6 +175,11 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   const potFor = (p: number) => { const top = s.paid[p] + legal(s).call; return antes + s.paid.reduce((a, x) => a + Math.min(x, top), 0); };
   /** The most seat p can lose on this street: a raise near it is an all-in. */
   const reachOf = (p: number) => Math.min(s.bet[p] + s.behind[p], Math.max(...s.bet.map((x, q) => (q !== p && s.inHand[q] ? x + s.behind[q] : 0))));
+
+  let prizes: ReturnType<typeof gameUtility> | null = null;
+  const utility = () => (prizes ??= gameUtility(plan.game));
+  /** What the stacks after the hand are worth to him. */
+  const worth = () => (final: number[]): number => (icm ? utility().util(final)[hero] : final[hero]);
 
   let s: Betting = startPreflop(live, blind);
   let v: TableView = {
@@ -209,11 +225,30 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   /** The first call of the big blind has its own name. */
   const wordOf = (as: ActionKind, to: number, adds: number) => (as === 'call' && v.street === 'preflop' && !line.length ? `Limp ${bb(adds)}` : WORD[as](to, adds));
   const classFreq = (sol: { freq: ArrayLike<ArrayLike<number>> }) => (h: number) => Array.from(sol.freq, (f) => f[h]);
+  /** A solution as it fits the line so far (the line goes on while it is being solved). */
+  const fitLine = () => { const j = line.length > 1 && line[0].kind === 'raise' ? line[1].seat : null, by = short; return <T extends PreflopOpenerResult>(res: T): T => (j === null ? res : asPlayed(res, j, by)); };
+  /** What the solution offers seat p here, known before it is solved; null: it has no such decision. */
+  const offered = (p: number): Pick<Decide, 'kinds' | 'to'> | null => {
+    const key = lineKey(line, p);
+    if (!key || off) return null;
+    const at = atKey(fitLine()(preflopShape({ ...own, openBb: openAt }, line.length ? line[0].seat : p)), key);
+    return at && { kinds: at.actions, to: at.sizes };
+  };
+  /** The hero has folded and watches: the others play the shipped grid at the stack they can win from each other, which is there at once. */
+  const fromGrid = async (p: number): Promise<Decide | null> => {
+    // against an all-in it is that stack which counts, however deep the others are
+    const k = line[0].seat, last = line[line.length - 1], eff = Math.min(live[p], last.kind === 'allin' ? live[last.seat] : Math.max(...line.filter((x) => x.seat !== p).map((x) => live[x.seat])));
+    if (eff < GRID_FROM_BB || live[k] < GRID_FROM_BB) return null;
+    const near = gridGame(own, n, k, eff), shift = near.opener - k, key = lineKey(line.map((x) => ({ ...x, seat: x.seat + shift })), p + shift);
+    const res = key && (await deps.preflop(near.game, near.opener).catch(orNull)), sol = res && atKey(res, key);
+    return sol ? { kinds: [...sol.actions], to: sol.sizes.map((x, a) => (sol.actions[a] === 'allin' ? live[p] : x)), freq: classFreq(sol) } : null;
+  };
   /** The solution's decision of seat p after the line so far, or null. */
   const fromSolution = async (p: number): Promise<Decide | null> => {
-    const k = line.length ? line[0].seat : p, key = lineKey(line, p);
+    const k = line.length ? line[0].seat : p, key = lineKey(line, p), fit = fitLine();
     if (!key || off) return null;
-    const all = await solutionOf(k), res = all && (line.length > 1 && line[0].kind === 'raise' ? asPlayed(all, line[1].seat, short) : all), sol = res && atKey(res, key);
+    if (!s.inHand[hero] && !icm && line.length && !solved.has(solutionKey(k))) { const d = await fromGrid(p); if (d) return d; }
+    const all = await solutionOf(k), res = all && fit(all), sol = res && atKey(res, key);
     if (!sol) return null;
     const at = (k: PfAction) => sol.actions.indexOf(k), call = at('call'), jam = at('allin'), plays = classFreq(sol);
     // the model's price of a called pot lets short stacks call raises, which players do not do
@@ -260,10 +295,11 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
 
   const heroPreflop = async (): Promise<void> => {
     const p = hero, cls = plan.cls[p], can = legal(s), all = s.bet[p] + s.behind[p];
-    show({ waiting: line.length ? 'Đang giải tình huống này theo stack của bàn…' : 'Đang giải theo stack của bàn…' });
-    const d = await fromSolution(p);
-    const at = (k: PfAction) => d?.kinds.indexOf(k) ?? -1;
-    const sizeOf = at('raise') >= 0 ? d!.to[at('raise')] : line.length ? standardRaise(p) : rules.openBb;
+    // he is asked at once: what the solution offers does not depend on solving it, which goes on while he thinks
+    const o = offered(p), solving = o ? fromSolution(p) : Promise.resolve(null);
+    solving.catch(() => {}); // it fails where it is awaited
+    const at = (k: PfAction) => o?.kinds.indexOf(k) ?? -1;
+    const sizeOf = at('raise') >= 0 ? o!.to[at('raise')] : line.length ? standardRaise(p) : rules.openBb;
     const options: PlayOption[] = [], kinds: PfAction[] = [], tos: number[] = [];
     const add = (kind: PfAction, as: ActionKind, to: number) => { options.push({ label: wordOf(as, to, to - s.bet[p]), kind: as, adds: Math.max(0, to - s.bet[p]) }); kinds.push(kind); tos.push(to); };
     if (can.fold) add('fold', 'fold', s.bet[p]);
@@ -271,18 +307,21 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     add(at('call') < 0 && at('allin') >= 0 && !can.raise && can.call >= s.behind[p] - 1e-9 ? 'allin' : 'call', can.check ? 'check' : 'call', s.bet[p] + can.call);
     if (can.raise && sizeOf >= can.raise.min - 1e-9 && sizeOf < ALLIN_FROM * reachOf(p)) add('raise', 'raise', sizeOf);
     if (can.raise) add('allin', 'allin', all);
-    if (rules.autoFold && d && !beside && can.fold) {
-      const x = scoreHero(d, cls, 'fold', 0, kinds), others = x.loss?.filter((y, i) => kinds[i] !== 'fold' && Number.isFinite(y)) ?? [];
-      if ((x.freq?.[0] ?? 0) >= 0.995 && others.length && Math.min(...others) >= CLEAR_FOLD_BB) { v = { ...v, autoFolded: true }; move(p, 'fold', 0); show(); return; }
+    if (rules.autoFold && o && !beside && can.fold) {
+      show({ waiting: 'Đang xem tay này có fold rõ không…' });
+      const d = await solving, x = d && scoreHero(d, cls, 'fold', 0, kinds), others = x?.loss?.filter((y, i) => kinds[i] !== 'fold' && Number.isFinite(y)) ?? [];
+      if ((x?.freq?.[0] ?? 0) >= 0.995 && others.length && Math.min(...others) >= CLEAR_FOLD_BB) { v = { ...v, autoFolded: true }; move(p, 'fold', 0); show(); return; }
     }
-    early = d ? flopAhead(d) : null;
+    early = null;
+    let thinking = true;
+    solving.then((d) => { if (d && thinking) early = flopAhead(d); }).catch(() => {});
     const pot = potFor(p), size: SizeRange | undefined = can.raise && can.raise.min < ALLIN_FROM * all ? { kind: 'raise', min: round1(can.raise.min), max: can.raise.max, base: { level: s.level, pot: pot + can.call } } : undefined;
-    const ungraded = d ? (beside ? BESIDE : undefined) : off ? OFF_LINE : NO_NODE, first = !line.length;
-    const plain = d ? options.filter((_, i) => d.kinds.indexOf(kinds[i]) < 0).map((o) => o.label.replace(/ .*/, '')) : [];
+    const ungraded = o ? (beside ? BESIDE : undefined) : off ? OFF_LINE : NO_NODE, first = !line.length;
+    const plain = o ? options.filter((_, i) => o.kinds.indexOf(kinds[i]) < 0).map((x) => x.label.replace(/ .*/, '')) : [];
     /** The biggest open the solution has for his stack. */
     const most = Math.min(OPEN_MAX, Math.floor((10 * live[p]) / SMALL_OPEN_ROOM + 1e-6) / 10);
-    const sizes = !size ? '' : first && at('raise') >= 0 ? `Cỡ tự nhập được chấm từ ${OPEN_MIN} tới ${bb(most)}.` : at('raise') >= 0 ? `Cỡ tự nhập chỉ được chấm khi gần ${bb(d?.to[at('raise')] ?? 0)}.` : 'Cỡ tự nhập không được chấm.';
-    const note = d && !beside ? [plain.length ? `${plain.join(', ')} ở đây không được chấm.` : '', sizes].filter(Boolean).join(' ') : '';
+    const sizes = !size ? '' : first && at('raise') >= 0 ? `Cỡ tự nhập được chấm từ ${OPEN_MIN} tới ${bb(most)}.` : at('raise') >= 0 ? `Cỡ tự nhập chỉ được chấm khi gần ${bb(sizeOf)}.` : 'Cỡ tự nhập không được chấm.';
+    const note = o && !beside ? [plain.length ? `${plain.join(', ')} ở đây không được chấm.` : '', sizes].filter(Boolean).join(' ') : '';
     const c = await ask({ street: 'preflop', options, pot, toCall: can.call, ...(size ? { size } : {}), ...(ungraded ? { ungraded } : {}), ...(note ? { note } : {}) });
     let kind: PfAction, to: number, chosen: number;
     if (typeof c === 'number') { kind = kinds[c]; to = tos[c]; chosen = c; }
@@ -292,8 +331,10 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       const same = kinds.findIndex((x, i) => x === kind && (x === 'allin' || Math.abs(tos[i] - to) < 0.051));
       chosen = same >= 0 ? same : options.push({ label: WORD.raise(to, to - s.bet[p]), kind: 'raise', adds: to - s.bet[p] }) - 1;
     }
-    if (early && kind !== 'call') { early.stop.abort(); early = null; }
-    const std = d && at('raise') >= 0 ? d.to[at('raise')] : sizeOf;
+    thinking = false;
+    if (kind !== 'call') dropFlop();
+    show({ waiting: 'Đang chấm lựa chọn của bạn…' });
+    const d = await solving, std = sizeOf;
     let score = d ? scoreHero(d, cls, kind, first && kind === 'raise' ? std : to, kinds) : null, played = d;
     if (kind === 'raise' && first) {
       openAt = Math.min(OPEN_MAX, Math.max(OPEN_MIN, round1(to)));
@@ -309,7 +350,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     if (score?.loss && score.lost !== undefined && chosen === score.loss.length) score = { ...score, loss: [...score.loss, score.lost], freq: score.freq && [...score.freq, NaN] };
     v = { ...v, decisions: [...v.decisions, {
       who: 'hero', street: 'preflop', options, chosen, pot, title: titleOf(), freq: score?.freq ?? null, loss: score?.loss ?? null, grade: score?.grade ?? null, ...(score?.best !== undefined ? { best: score.best } : {}),
-      ...(score?.grade ? costOf(score.loss!, chosen, d!.chip) : { reason: score?.reason ?? ungraded ?? NO_NODE }),
+      ...(score?.grade ? costOf(score.loss!, chosen, d!.chip) : { reason: score?.reason ?? ungraded ?? NO_PREFLOP }),
     }] };
     const known = played && played.kinds.includes(kind) && !off ? played : null;
     if (!known && kind !== 'fold') guessed[p] = true;
@@ -370,6 +411,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   const lastRaiser = () => line.filter((x) => x.kind !== 'call').pop()?.seat ?? null;
   /** The flop solve begun while the hero still thinks about a call that would end the betting. */
   let early: { stop: AbortController; solve: ReturnType<PlayDeps['solve']> } | null = null;
+  const dropFlop = () => { early?.stop.abort(); early = null; };
   const beginFlop = (config: PostflopConfig): NonNullable<typeof early> => {
     const stop = new AbortController(), solve = deps.solve(config, FLOP_LIMITS, stop.signal);
     solve.catch(() => {}); // it fails where it is awaited
@@ -418,23 +460,35 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   /** Two players: the streets of the bot game, solved live. False: only this street was played, by the rule of thumb. */
   async function headsUp(weights: Float64Array[], raiser: number | null): Promise<boolean> {
     const board = v.board, { villain, heroIp, seatOf, base, oopRaised, opens, flop } = spotOf(s, weights, board, raiser);
+    let mine: string | null = null;
     if (opens) {
       early ??= beginFlop(flop());
       const m = await askStreet(raiser === null ? GUESSED : LEAD);
       if (m.kind !== 'call') {
-        early.stop.abort();
-        early = null;
+        dropFlop();
         guessed[hero] = true;
         move(hero, m.kind, m.to);
         show();
         await manyWay(weights, LEAD);
         return false;
       }
+      mine = WORD.check(0, 0);
     }
     const before = v;
     const { pot, stack: behind } = base, who = (p: 0 | 1): Who => (seatOf(p) === hero ? 'hero' : 'bot'), at = (w: Who) => (w === 'hero' ? hero : villain);
+    const PRICED = icm ? 'Gần tiền: chỉ fold và call được chấm, khi tính được theo ICM.' : 'Chỉ chấm fold và call, khi đúng sai rõ ràng theo range ước lượng.';
     const sb: Betting = s, none = icm ? NEAR_MONEY : guessed[hero] || guessed[villain] ? GUESSED : undefined;
-    show({ waiting: board.length === 3 ? 'Đang giải flop, khoảng 15–30 giây…' : 'Đang giải…' });
+    const askSolved = (a: Ask) => ask({ street: a.street, options: a.options, pot: a.pot, toCall: a.toCall, ...(a.size ? { size: a.size } : {}), ...(none && a.toCall > 0 && (icm || a.street === 'river' || (a.pot + a.toCall - pot) / 2 >= behind - 0.051) ? { note: PRICED } : none ? { ungraded: none } : a.street === 'flop' && a.size ? { note: 'Ở flop, cỡ tự nhập không được chấm.' } : {}) });
+    /** He raised last before the flop: the villain checks to him, or he is first. What he can do is known before the solve, so he is asked while it runs. */
+    let chose: { options: PlayOption[]; c: Choice } | null = null;
+    if (board.length === 3 && raiser === hero) {
+      early ??= beginFlop(flop());
+      if (heroIp) said(villain, WORD.check(0, 0));
+      const { options, size } = firstBets(flop());
+      chose = { options, c: await askSolved({ street: 'flop', options, pot, toCall: 0, ...(size ? { size } : {}) }) };
+    }
+    if (chose) mine = typeof chose.c === 'number' ? chose.options[chose.c].label : WORD[chose.c.to > ALLIN_FROM * behind ? 'allin' : 'bet'](chose.c.to, 0);
+    show({ waiting: board.length === 3 ? `${mine ? `Bạn chọn ${mine}. ` : ''}Đang giải flop, có thể tới 30 giây…` : 'Đang giải…' });
     const config = (own: Parameters<typeof liveConfig>[0]['own']): PostflopConfig => (board.length === 3 ? flop() : liveConfig({ ...base, own }));
     const skew = { player: (who(0) === 'bot' ? 0 : 1) as 0 | 1, skew: {} };
     let phase: Awaited<ReturnType<typeof livePhase>>;
@@ -444,7 +498,16 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       if ((e as Error)?.name === 'AbortError') throw e;
       // too big for the device: the street is played by the rule of thumb instead of ending the tournament
       early = null;
-      if (opens) move(hero, 'call', 0);
+      if (chose) {
+        // what he chose while it was being solved still stands
+        const { options, c } = chose, to = typeof c === 'number' ? options[c].adds : c.to;
+        v = before;
+        if (heroIp) move(villain, 'call', 0);
+        const all = typeof c === 'number' ? options : [...options, { label: WORD.bet(to, to), kind: 'bet' as const, adds: to }], i = typeof c === 'number' ? c : options.length;
+        unsolved(all, i, pot, NO_SOLVE);
+        move(hero, to < 1e-9 ? 'call' : all[i].kind === 'allin' ? 'allin' : 'raise', to);
+        show();
+      } else if (opens) move(hero, 'call', 0);
       await manyWay(weights, NO_SOLVE);
       return false;
     }
@@ -455,6 +518,25 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       seed: 0, spot: PLAY_SPOTS[0], opponent: GTO_BOT, hero: { seat: hero, cards: plan.cards[hero] }, bot: { seat: villain, cards: plan.cards[villain] }, heroOop: !heroIp, street: v.street, board: [...board],
       pot, bet: { hero: 0, bot: 0 }, stack: { hero: behind, bot: behind }, log: [], status: 'think', ask: null, result: null,
     };
+    /**
+     * Near the money or from guessed ranges: a fold or call by what the solution says it wins on chips. Where the call ends the betting that gives
+     * its equity, and with it the grade (ICM too). Before that only what prizes cannot turn around: they make a call worse, never better.
+     */
+    const byLosses = (d: PlayDecision, loss: number[]): Partial<TableDecision> | null => {
+      const f = d.options.findIndex((o) => o.kind === 'fold'), c = d.options.findIndex((o) => o.kind === 'call'), kind = d.options[d.chosen].kind;
+      if (f < 0 || c < 0) return null;
+      if (kind !== 'fold' && kind !== 'call') return { reason: RAISES, loss: null };
+      const call = d.options[c].adds, more = loss[f] - loss[c], all = (d.pot + call - pot) / 2, mine = all - call, raise = d.options.length > 2;
+      if (d.street === 'river' || all >= behind - 0.051) {
+        const has = (q: number) => (q === hero ? mine : q === villain ? all : 0);
+        const spot: CallSpot = { hero, rivals: [villain], behind: sb.behind.map((x, q) => x - has(q)), paid: sb.paid.map((x, q) => x + has(q)), antes, call };
+        return byPrice({ spot, have: Math.min(1, Math.max(0, (more + call) / (d.pot + call))), pot: d.pot, chosen: kind, options: d.options, sure: !guessed[hero] && !guessed[villain], raise: raise && Math.min(loss[f], loss[c]) > POT_LIMITS.noise * d.pot });
+      }
+      const lost = kind === 'call' ? Math.max(0, -more) : Math.max(0, more), noise = POT_LIMITS.noise * d.pot;
+      if (!icm || guessed[hero] || guessed[villain] || (kind === 'call' ? lost < (sb.behind[hero] > sb.behind[villain] ? POT_LIMITS.inaccuracy * d.pot : noise) : lost >= noise || loss[f] >= noise)) return { reason: icm ? NEAR_MONEY : none, loss: null };
+      const mineOnly = d.options.map((_, i) => (i === f ? Math.max(0, more) : i === c ? Math.max(0, -more) : NaN));
+      return { loss: mineOnly, grade: potGrade(lost, d.pot, 0), how: 'Chỉ tính chip thì fold đã là đúng, gần tiền thường càng nên fold.', ...costOf(mineOnly, d.chosen, utility().chipValue) };
+    };
     /** The view of the bot game, on this table. */
     const mirror = (x: PlayView) => {
       const bets = s.bet.map(() => 0), left = [...s.behind], put = [...sb.paid];
@@ -462,7 +544,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       s = { ...s, bet: bets, behind: left, paid: put };
       const acts = x.log.map((d): TableAct => ({ seat: at(d.who), street: d.street, text: d.options[d.chosen].label }));
       const decisions = x.log.filter((d) => d.who === 'hero' && d.options.length > 1).map((d): TableDecision => {
-        const why = none ?? (d.noGrade && NO_REASON[d.noGrade]);
+        const why = none ?? (d.noGrade && NO_REASON[d.noGrade]), priced = none && !d.noGrade && d.loss ? byLosses(d, d.loss) : null;
+        if (priced) return { ...d, title: `${STREET_WORD[d.street]}, pot ${bb(d.pot)}`, freq: null, grade: null, ...priced };
         return { ...d, title: `${STREET_WORD[d.street]}, pot ${bb(d.pot)}`, ...(why ? { grade: null, reason: why } : d.grade && d.loss ? costOf(d.loss, d.chosen) : {}) };
       });
       const lastOf = (q: number) => acts.filter((a) => a.seat === q && a.street === x.street).pop()?.text ?? '';
@@ -470,7 +553,12 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     };
     const t = openTable({
       show: (x) => { mirror(x); show({ status: 'think', ask: null, waiting: x.status === 'think' ? 'Đối thủ đang nghĩ…' : undefined }); },
-      choose: async (x) => { mirror(x); const a = x.ask!; return ask({ street: a.street, options: a.options, pot: a.pot, toCall: a.toCall, ...(a.size ? { size: a.size } : {}), ...(none ? { ungraded: none } : a.street === 'flop' && a.size ? { note: 'Ở flop, cỡ tự nhập không được chấm.' } : {}) }); },
+      choose: async (x) => {
+        mirror(x);
+        const a = x.ask!, was = chose;
+        chose = null;
+        return was && was.options.map((o) => o.label).join() === a.options.map((o) => o.label).join() ? was.c : askSolved(a);
+      },
     }, first, { hero: behind, bot: behind }, pot);
     const deck = plan.board.slice(board.length);
     /** The turn or river that could not be solved. */
@@ -497,8 +585,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   }
 
   /** The hero's turn on a street without a solution: every option of a table, no grade. */
-  async function askStreet(why: string): Promise<{ kind: PfAction; to: number }> {
-    const p = hero, can = legal(s), pot = potFor(p), all = s.bet[p] + s.behind[p], bet = s.level < 1e-9, people = playersIn(s).length;
+  async function askStreet(why: string, weights?: Float64Array[]): Promise<{ kind: PfAction; to: number }> {
+    const p = hero, can = legal(s), pot = potFor(p), all = s.bet[p] + s.behind[p], bet = s.level < 1e-9;
     const options: PlayOption[] = [], tos: number[] = [], kinds: PfAction[] = [];
     const add = (kind: PfAction, as: ActionKind, to: number) => { options.push({ label: WORD[as](to, to - s.bet[p]), kind: as, adds: Math.max(0, to - s.bet[p]) }); tos.push(to); kinds.push(kind); };
     if (can.fold) add('fold', 'fold', s.bet[p]);
@@ -511,11 +599,45 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       add('allin', 'allin', all);
     }
     const size: SizeRange | undefined = can.raise && can.raise.min < ALLIN_FROM * all ? { kind: bet ? 'bet' : 'raise', min: round1(can.raise.min), max: all, base: { level: s.level, pot: pot + can.call } } : undefined;
-    const c = await ask({ street: v.street, options, pot, toCall: can.call, ...(size ? { size } : {}), ungraded: why });
+    const closes = closingCall(p);
+    const c = await ask({ street: v.street, options, pot, toCall: can.call, ...(size ? { size } : {}), ...(closes ? { note: `Chỉ chấm fold và call, khi đúng sai rõ ràng theo range ước lượng${icm ? ' và ICM' : ''}.` } : { ungraded: why }) });
     const to = typeof c === 'number' ? tos[c] : c.to, kind: PfAction = typeof c === 'number' ? kinds[c] : 'raise';
     const chosen = typeof c === 'number' ? c : options.push({ label: WORD[bet ? 'bet' : 'raise'](to, to - s.bet[p]), kind: bet ? 'bet' : 'raise', adds: to - s.bet[p] }) - 1;
-    v = { ...v, decisions: [...v.decisions, { who: 'hero', street: v.street, options, chosen, pot, title: `${STREET_WORD[v.street]}, pot ${bb(pot)}${people > 2 ? `, ${people} người` : ''}`, freq: null, loss: null, grade: null, reason: why }] };
+    if (closes && weights && (kind === 'fold' || kind === 'call')) {
+      const have = shareAgainst(plan.cards[p], v.board, closes.rivals.map((q) => weights[q]), rand);
+      addDecision({ options, chosen, pot }, byPrice({ spot: closes, have, pot, chosen: kind, options, sure: false, raise: !!can.raise && have >= RAISE_TOO, catches: boardStrength(v.board).rank[comboIndex(...plan.cards[p])] >= 0.5 }));
+    } else unsolved(options, chosen, pot, closes ? RAISES : why);
     return { kind, to };
+  }
+  /** His choice on a street without a solution. */
+  function unsolved(options: PlayOption[], chosen: number, pot: number, reason: string) { addDecision({ options, chosen, pot }, { reason }); }
+  function addDecision(d: Pick<TableDecision, 'options' | 'chosen' | 'pot'>, score: Partial<TableDecision>) {
+    const people = playersIn(s).length;
+    v = { ...v, decisions: [...v.decisions, { who: 'hero', street: v.street, title: `${STREET_WORD[v.street]}, pot ${bb(d.pot)}${people > 2 ? `, ${people} người` : ''}`, freq: null, loss: null, grade: null, ...d, ...score }] };
+  }
+  /** The hero's call when it ends the betting for good (the river, or all-in) and every rival has as much in the pot as he will; else null. */
+  function closingCall(p: number): CallSpot | null {
+    const { call } = legal(s);
+    if (call < 1e-9) return null;
+    const next = act(s, { kind: 'call' }), rivals = playersIn(s).filter((q) => q !== p);
+    if (next.turn !== null || (v.board.length < 5 && !allInHand(next)) || rivals.some((q) => s.paid[q] < next.paid[p] - 1e-6)) return null;
+    return { hero: p, rivals, behind: s.behind, paid: s.paid, antes, call };
+  }
+  /** Grade of a fold or a call that ends the betting, by the equity it has and needs. `sure`: the equity comes from the solution. */
+  function byPrice(o: { spot: CallSpot; have: number; pot: number; chosen: 'fold' | 'call'; options: PlayOption[]; sure: boolean; /** A raise may be better than both. */ raise: boolean; /** By the rule of thumb: the hand beats bluffs, and how often players bluff into several is not known. */ catches?: boolean }): Partial<TableDecision> {
+    const { need, swing } = callPrice(o.spot, worth()), chips = o.spot.call / (o.pot + o.spot.call), pc = (x: number) => (!o.sure && x < 0.05 ? 'dưới 5%' : `${Math.round(100 * x)}%`);
+    const gap = o.have - need, right = gap >= 0 ? 'call' : 'fold';
+    const how = `${o.sure ? 'Bạn có' : 'Theo range ước lượng bạn có'} ${pc(o.have)} equity, call cần ${Math.round(100 * need)}%${icm ? ` khi tính ICM (chỉ tính chip: ${Math.round(100 * chips)}%)` : ''}.`;
+    if (!Number.isFinite(o.have)) return { reason: GUESSED };
+    if (!o.sure && Math.abs(gap) < CLEAR_CALL) return { reason: TOO_CLOSE, how };
+    if (gap < 0 && o.catches) return { reason: 'chưa biết đối thủ bluff bao nhiêu ở đây', how };
+    if (o.chosen === right && o.raise) return { reason: `${right} hơn ${right === 'call' ? 'fold' : 'call'}, nhưng raise có thể còn tốt hơn`, how };
+    // villains bet by chips here; against one who counts the prizes too, calls between the two prices are part of a good strategy
+    if (icm && o.chosen === 'call' && gap <= -CLOSE_CALL && o.have >= chips - CLOSE_CALL) return { reason: 'đủ giá theo chip, thiếu theo ICM; đối thủ ở đây bet theo chip', how };
+    const diff = o.sure && Math.abs(gap) < CLOSE_CALL ? 0 : gap * swing;
+    const loss = o.options.map((x) => (x.kind === 'fold' ? Math.max(0, diff) : x.kind === 'call' ? Math.max(0, -diff) : NaN)), chosen = o.options.findIndex((x) => x.kind === o.chosen);
+    const grade = potGrade(loss[chosen], o.pot, 0);
+    return { loss, how, grade: o.sure && !diff ? 'correct' : !o.sure && grade === 'blunder' ? 'mistake' : grade, ...costOf(loss, chosen, icm ? utility().chipValue : undefined) };
   }
 
   /** One street by the rule of thumb: three or more, or what the solution does not have. */
@@ -528,7 +650,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       const price = can.call / (pot + can.call), bet = s.level < 1e-9, up = (x: number) => round1(bet ? x * pot : s.level + x * (pot + can.call));
       const fit = (x: number) => (can.raise ? Math.min(can.raise.max, Math.max(can.raise.min, x)) : all);
       if (p === hero) {
-        const m = await askStreet(reason ?? (others > 1 ? MANY : WAS_MANY));
+        const m = await askStreet(reason ?? (others > 1 ? MANY : WAS_MANY), weights);
         move(p, m.kind, m.to);
       } else {
         const before = raiser !== null && p !== raiser && s.inHand[raiser] && !s.acted[raiser] && s.behind[raiser] > 1e-9;
@@ -583,4 +705,11 @@ export function liveFlop(o: { board: number[]; pot: number; stack: number; range
   const same = (bet: number[], raise: number[], maxRaises: number) => ({ betSizes: [bet, bet] as [number[], number[]], raiseSizes: [raise, raise] as [number[], number[]], maxRaises });
   const jam = o.stack <= 2.5 * o.pot ? [1000] : [];
   return { ...o, ...same([0.66], [0.5], 0), streets: { flop: { ...same([0.33, ...jam], [0.5, ...jam], 1), lastAllin: true } }, allinThreshold: 0.15, addAllin: false, donk: false, oopRaised: lead };
+}
+
+/** What the first to bet on a flop of `liveFlop` can do, as the solver will offer it (game.rs `options`): known before the solve. */
+export function firstBets({ pot, stack, streets, allinThreshold }: PostflopConfig): { options: PlayOption[]; size: SizeRange | null } {
+  const tos = streets!.flop!.betSizes[0].map((x) => (stack - x * pot < allinThreshold * (pot + 2 * x * pot) + 1e-9 ? stack : x * pot));
+  const options = [0, ...new Set(tos)].map((x): PlayOption => { const kind: ActionKind = !x ? 'check' : x === stack ? 'allin' : 'bet', to = kind === 'bet' ? round1(x) : x; return { label: postflopLabel(kind, to), kind, adds: to }; });
+  return { options, size: ownSize(0, 0, pot, stack) };
 }

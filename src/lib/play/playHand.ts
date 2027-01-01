@@ -252,7 +252,7 @@ export function liveRange(sol: PostflopSolution, p: 0 | 1, reach: Float64Array, 
   return out;
 }
 
-const postflopLabel = (kind: ActionKind, to: number): string => {
+export const postflopLabel = (kind: ActionKind, to: number): string => {
   const x = String(Math.round(to * 10) / 10);
   return kind === 'fold' ? 'Fold' : kind === 'check' ? 'Check' : kind === 'call' ? `Call ${x}bb` : kind === 'bet' ? `Bet ${x}bb` : kind === 'raise' ? `Raise ${x}bb` : `All-in ${x}bb`;
 };

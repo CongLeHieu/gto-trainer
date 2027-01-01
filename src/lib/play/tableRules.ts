@@ -108,7 +108,7 @@ export function postRule({ rank, place, draw, others, price, canRaise, cbet, bef
   if (price <= 0) {
     if (before) return { passive: 1, call: 0, aggressive: 0 };
     const value = place > (alone ? 0.62 : 0.7 + 0.04 * others) && rank > 0.55;
-    const bet = value ? 0.8 : draw ? (alone ? 0.6 : 0.35) : cbet ? (alone ? 0.55 : 0.2) : alone && place < 0.25 ? 0.3 : 0;
+    const bet = value ? 0.8 : draw ? (alone ? 0.6 : 0.35) : cbet ? (alone ? 0.55 : 0.2) : place < (alone ? 0.25 : 0.12) ? (alone ? 0.3 : 0.2) : 0;
     return canRaise ? { passive: 1 - bet, call: 0, aggressive: bet } : { passive: 1, call: 0, aggressive: 0 };
   }
   const folds = Math.min(0.95, (price / Math.max(0.05, 1 - price)) ** (1 / others));

@@ -22,6 +22,9 @@ export interface SolveState<S> {
 /** The request fields of a view's module store before any request (spread into its moduleStore). */
 export const initialSolveState = <S>(): SolveState<S> => ({ solved: null, progress: null, err: '', running: null, cancelledKey: '' });
 
+/** The view has been open this long before its first automatic solve. */
+const ENTER_MS = 300;
+
 interface Store<S> { get(): SolveState<S>; set(patch: Partial<SolveState<S>>): void; use(): SolveState<S> }
 
 /**
@@ -46,6 +49,8 @@ export function latestSolver<S extends { key: string }, R>(store: Store<S>, chan
    * (cooperatively, the worker keeps its caches); another node of the same game waits for it and is then a cache hit.
    */
   let slowWork = '';
+  /** The running request was started by useAutoSolve, not by the player's Giải button. */
+  let auto = false, starting = false;
   const done = (patch: Partial<SolveState<S>> = {}) => store.set({ running: null, progress: null, ...patch });
 
   /**
@@ -58,6 +63,7 @@ export function latestSolver<S extends { key: string }, R>(store: Store<S>, chan
     if (st.running?.key === key) return;
     if (st.running && slowWork && slowWork !== slow) ctl?.abort();
     slowWork = slow;
+    auto = starting;
     if (!ctl || ctl.signal.aborted) ctl = new AbortController();
     store.set({ running: { key, started: false }, err: '', progress: null, cancelledKey: '' });
     cancelLatest = computeLatest<R>(channel, req, ({ result, error }) => {
@@ -88,10 +94,17 @@ export function latestSolver<S extends { key: string }, R>(store: Store<S>, chan
   /**
    * Solves `key` as soon as it changes (debounced by `debounceMs` when `slider` changed, e.g. a stack slider) unless it
    * is blocked (invalid input), already solved (shown or cached), running, or was cancelled. `start` sends the request.
+   * The worker is shared with every other view (B-117): a view only passed through solves nothing (ENTER_MS), and with `stopOnLeave` (kinds the
+   * worker stops cooperatively, compute.ts) an automatic solve ends when the player leaves; it starts again when he is back.
    */
-  function useAutoSolve(key: string, { blocked, slider, debounceMs, start }: { blocked: boolean; slider: number; debounceMs: number; start: () => void }) {
+  function useAutoSolve(key: string, { blocked, slider, debounceMs, start, stopOnLeave = false }: { blocked: boolean; slider: number; debounceMs: number; start: () => void; stopOnLeave?: boolean }) {
     const { cancelledKey } = store.use();
-    const lastSlider = useRef(slider);
+    const lastSlider = useRef(slider), entered = useRef(false);
+    useEffect(() => () => {
+      if (!stopOnLeave || !auto || !store.get().running) return;
+      ctl?.abort();
+      done();
+    }, [stopOnLeave]);
     useEffect(() => {
       const moved = lastSlider.current !== slider;
       lastSlider.current = slider;
@@ -114,7 +127,9 @@ export function latestSolver<S extends { key: string }, R>(store: Store<S>, chan
       }
       if (blocked || st.solved?.key === key || st.running?.key === key || st.cancelledKey === key) return;
       clearTimeout(autoTimer);
-      autoTimer = setTimeout(start, moved ? debounceMs : 0);
+      const wait = entered.current ? 0 : ENTER_MS;
+      entered.current = true;
+      autoTimer = setTimeout(() => { starting = true; try { start(); } finally { starting = false; } }, moved ? debounceMs : wait);
       return () => clearTimeout(autoTimer);
     }, [key, blocked, cancelledKey]);
   }

@@ -108,7 +108,7 @@ function PushFoldStudy() {
 
   // Study browser: the spot is solved as soon as it changes (debounced only for the stack slider, F-4). Results come from
   // the worker cache when the game was solved before (another node of it, or a previous visit).
-  solver.useAutoSolve(key, { blocked: sp.errors.length > 0, slider: choice.uniformBb, debounceMs: 200, start: solve });
+  solver.useAutoSolve(key, { blocked: sp.errors.length > 0, slider: choice.uniformBb, debounceMs: 200, start: solve, stopOnLeave: true });
 
   return (
     <div>

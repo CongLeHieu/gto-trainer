@@ -178,11 +178,20 @@ Engine `play/tableHand.ts` (`playTable`), records `play/tableRun.ts`, screen `co
 - **Three or more, or the hero has folded:** not graded. `postRule`: a player's hand by its place in his own range (`inRange`); against a bet the
   players together fold about as often as a bluff needs to break even; the last raiser bets the flop about 2 times in 3 against one and 1 in 3 against two, the
   others check to him. The same rule takes over a street the device cannot solve.
-- **ICM:** the preflop solution takes the ICM payoffs near the money (villains' opens from 15bb up stay chipEV); streets are chipEV and not graded there.
+- **The last call (R-3b, `play/callPrice.ts`).** Where a street has no grades (near the money, guessed ranges, three or more), a fold or call that ends the betting (river, or
+  all-in, nobody left to act, no side pot) is graded by the equity the hand has and the call needs, near the money in ICM. The equity comes from the chip solution (heads-up) or from
+  the ranges the rule of thumb keeps; by guessed ranges only a gap of 12 points or more is graded, never worse than a mistake, and a hand that beats half of all hands is never told that its call was wrong (how
+  often players bluff into several is not known); by the solution near the money a gap under 4 points is right either way, and a call between the chip price and the ICM price is not graded, as
+  villains bet by chips there. Nothing is called right when a raise may be better. With several rivals each is as likely to take the pot. Before the last call, near the money: a fold that chips already want, and a call that chips already refuse, are graded (prizes only make a call worse). Bets and raises are not.
+  Check: `qa/scripts/table-price.mts`.
+- **ICM:** the preflop solution takes the ICM payoffs near the money (villains' opens from 15bb up stay chipEV); streets are chipEV and only the calls above are graded there.
 - **Limits.** One flop bet size and one raise; villains' 3-bets and opens have one size; bounties are not counted; deep re-raises go all-in more than players do (B-49b).
 - **Resume.** The hero's choices of the hand are in `gto.tourneyRunHand`; after a reload the same hand is dealt and they are played again, each only when its question is
   word for word the same.
-- **Waits** (measured in our test container, nothing else running): a flop up to 20 s, a preflop decision mostly 5–20 s, the longest near the money (R-3c).
+- **Waits (R-3c).** The hero is asked as soon as it is his turn: what the solution offers (`preflopShape`) is known without solving, the solve runs while he thinks and the grade comes after. The same
+  on a flop where he raised last: the villain checks, or he is first, so his options (`firstBets`) are known; the answer is played once the flop is solved. Clear folds made for him still wait for the
+  solution. Once he has folded, villains with 15bb or more play the shipped grid (away from the money): nothing is solved for a hand he only watches. In our test container with 3 s of thinking: about 0 s before a
+  preflop question, 0–7 s after the answer, a flop up to 20 s less the thinking. Two flop sizes do not reach a gradable precision in that time (`qa/scripts/flop-sizes.mts`: about 2 % pot).
 - QA: qa/reports/realism-6/; `qa/scripts/table-sim.mts` (Node), `realism6-referee.mts` (rules), `run-table.cjs` (browser).
 
 ### 7.2 Exercise "Gặp shove và call" (R-4, built 2027-01-01)
