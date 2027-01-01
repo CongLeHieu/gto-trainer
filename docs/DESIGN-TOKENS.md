@@ -66,6 +66,9 @@ digits, + and − on one width and comes first in the font stack. Brand name: Ph
   by screen. Seats keep the action order in the DOM; "fold" and "chờ" are read out only. `KO` = bounty at a seat.
 - **Verdict:** after an answer the grade in large type and one line take the place of the buttons, then "Tiếp", then the numbers.
   `.ov-do` keeps the same room for both, so the page does not move between hands.
+- **Start page of a new visitor** (`Welcome.tsx`, hands in `lib/welcome.ts`): five chosen push/fold hands, no settings, no sign-in; then the drill,
+  the bot or "Hôm nay". Shown until played or skipped (`gto.welcome`), never to a browser that has a history or to a signed-in player.
+- **Petal bar** (`PetalBar.tsx`): progress of a short set. Blue = right, brown with a crack = wrong, outline = to come.
 - **Settings of a running drill** fold into one line at every width (`Setup.tsx`), so the hand is on the first screen.
 - **Wide tables:** `.scroll-x` fades at the right edge until scrolled to its end (browsers without scroll timelines: no fade).
 - **Not done:** the shared parts `SegmentedControl`, `StatTable`, `SeatTile`, `Drawer`, `StatusLine` are not extracted.

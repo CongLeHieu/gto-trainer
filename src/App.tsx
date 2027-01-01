@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { AuthBox, useUser } from './components/Auth';
 import { TournamentSettingsButton, TournamentSettingsProvider } from './components/TournamentSettings';
@@ -12,6 +12,8 @@ import { onStudySpot } from './components/studyLink';
 import { BrandLogo } from './components/BrandLogo';
 import { MainNav, SectionNav } from './components/MainNav';
 import { PlanBar } from './components/PlanBar';
+import { closeWelcome, welcomeStore } from './components/welcomeRun';
+import { authLoadState } from './lib/db';
 import { go, INTRO_OF, Place, placeStore, sectionOf } from './components/places';
 
 // Every view is its own chunk (a failed load is retried by "Thử lại").
@@ -31,12 +33,22 @@ const VIEWS = {
   icm: lazyRetry(() => import('./components/IcmTab').then((m) => ({ default: m.IcmTab }))),
   hands: lazyRetry(() => import('./components/HandsTab').then((m) => ({ default: m.HandsTab }))),
 };
+/** The first hands of a new visitor (RD-3), in place of "Hôm nay" until they are played or skipped. */
+const Welcome = lazyRetry(() => import('./components/Welcome').then((m) => ({ default: m.Welcome })));
 const preload = (p: Place) => { void VIEWS[p].preload(); };
+
+function Today({ uid }: { uid: string | undefined }) {
+  const { done } = welcomeStore.use();
+  const restoring = useSyncExternalStore(authLoadState.subscribe, authLoadState.get, authLoadState.get).startup === 'restoring';
+  // Somebody with an account knows the app: signing out does not bring the start page back.
+  useEffect(() => { if (uid && !done) closeWelcome(); }, [uid, done]);
+  return done || uid || restoring ? <VIEWS.plan uid={uid} /> : <Welcome />;
+}
 
 function View({ place, user }: { place: Place; user: User | null }) {
   switch (place) {
     case 'hands': return <VIEWS.hands uid={user?.id} />;
-    case 'plan': return <VIEWS.plan uid={user?.id} />;
+    case 'plan': return <Today uid={user?.id} />;
     case 'pushfold': return <VIEWS.pushfold user={user} />;
     case 'preflop': return <VIEWS.preflop uid={user?.id} />;
     case 'overcall': return <VIEWS.overcall uid={user?.id} />;
