@@ -118,6 +118,7 @@ function Decisions({ v }: { v: TableView }) {
               <p><span className="muted small">{d.title}</span> <b>{d.options[d.chosen].label}</b>{' '}
                 {d.grade ? <><GradeBadge grade={d.grade} />{(d.lost ?? 0) >= 0.005 && <span className="small"> mất {d.lost!.toFixed(2)}bb</span>}</> : <span className="muted small">không chấm: {d.reason}</span>}
               </p>
+              {d.how && <p className="small muted">{d.how}</p>}
               {d.street === 'preflop' && d.options.some((o, k) => o.kind === 'allin' && o.adds >= DEEP_JAM && (d.freq?.[k] ?? 0) >= 0.2) && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật. Đừng học theo tần suất all-in ở đây.</p>}
               {share && (
                 <p className="small muted pb-mix">

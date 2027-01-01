@@ -272,3 +272,23 @@ describe('the hero does not wait for the solver (R-3c)', () => {
     expect(after).toBeGreaterThan(3);
   }, 120_000);
 });
+
+describe('the last call is graded by its price (R-3b)', () => {
+  const big = withEventType(withFieldSize(sitePreset('gg'), 1000), 'freezeout');
+  const playOn = (seed: number): ((v: TableView) => Choice) => {
+    const r = rng(seed);
+    return (v) => { const o = v.ask!.options, up = o.findIndex((y) => y.kind === 'raise' || y.kind === 'bet'), stay = o.findIndex((y) => y.kind === 'check' || y.kind === 'call'), x = r(); return v.street === 'preflop' ? (x < 0.5 && up >= 0 && v.ask!.toCall < 2.1 ? up : stay) : x < 0.2 && up >= 0 ? up : x < 0.8 || !v.ask!.toCall ? stay : 0; };
+  };
+  for (const [start, seed, hand, word] of [['bubble', 3016, 16, 'khi tính ICM'], ['mid', 7014, 14, 'Theo range ước lượng']] as const) it(`${start}: a call with next to nothing is a mistake, and says what it needed`, async () => {
+    const plan = dealPlan(startRun(big, { ...defaultRunConfig(big), start, avgBb: 20 }, seed));
+    const v = await playTable(plan, rules, { ...deps(playOn(hand)), solve: nodeDeps(() => 0, { iterations: 8 }).solve });
+    const d = v.decisions.find((x) => x.how)!;
+    expect(d.options[d.chosen].kind).toBe('call');
+    expect(d.grade).toBe('mistake');
+    expect(d.how).toContain(word);
+    expect(d.lost).toBeGreaterThan(1);
+    expect(d.share === undefined).toBe(start === 'mid');
+    expect(d.options[d.best ?? d.loss!.indexOf(0)].kind).toBe('fold');
+    expect(Number.isNaN(d.loss![d.options.findIndex((o) => o.kind === 'allin' || o.kind === 'raise')] ?? NaN)).toBe(true);
+  }, 60_000);
+});
