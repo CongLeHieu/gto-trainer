@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { solvePreflopOpener } from '../src/lib/preflop';
 import { act, allInHand, Betting, legal, nextStreet, startPreflop } from '../src/lib/play/betting';
-import { atKey, LineAct, lineKey } from '../src/lib/play/tableNodes';
+import { asPlayed, atKey, LineAct, lineKey } from '../src/lib/play/tableNodes';
+import { besideShort } from '../src/lib/preflopStudy';
 import { shippedTieMatrix } from './helpers';
 
 const start = (stacks: number[]): Betting => startPreflop(stacks.map((x, p) => (p === stacks.length - 1 ? x - 1 : x)), stacks.map((_, p) => (p === stacks.length - 1 ? 1 : p === stacks.length - 2 ? 0.5 : 0)));
@@ -109,4 +110,18 @@ describe('rules found by the realism round 6', () => {
     expect(t.turn).toBe(0);
     expect(legal(t).raise).toBeNull();
   });
+});
+
+it('a short blind who folded is not counted as all-in beside the 3-bet or the jam, one who came in is', () => {
+  const stacks = [30, 30, 30, 40, 40, 2.5], g = { n: 6, stackBb: 40, stacks, ante: { type: 'bb' as const, amount: 1 }, openBb: 2 };
+  const raw = solvePreflopOpener(shippedTieMatrix(), g, 3, { maxIterations: 100 }), res = besideShort(raw);
+  const line = (kind: LineAct['kind']): LineAct[] => [{ seat: 3, kind: 'raise' }, { seat: 4, kind }];
+  const at = (x: typeof res, kind: LineAct['kind']) => atKey(x, lineKey(line(kind), 3)!);
+  expect(res.beside!.threeBet[4]).toBe(5); // else this table tests nothing
+  expect(at(res, 'raise')).not.toBe(at(raw, 'raise'));
+  expect(at(asPlayed(res, 4, null), 'raise')).toBe(at(raw, 'raise'));
+  expect(at(asPlayed(res, 4, null), 'allin')).toBe(at(raw, 'allin'));
+  expect(at(asPlayed(res, 4, 5), 'raise')).toBe(raw.extra!['vs3bet+5:4']);
+  expect(asPlayed(res, 4, null).beside!.threeBet[4]).toBeNull();
+  expect(at(asPlayed(raw, 4, 5), 'raise')).toBe(raw.extra!['vs3bet+5:4']);
 });

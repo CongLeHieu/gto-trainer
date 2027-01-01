@@ -10,7 +10,7 @@ import { evaluate } from '../evaluator';
 import { fmtBb } from '../format';
 import { HAND_CLASSES } from '../hands';
 import { settle } from '../pots';
-import { inPosition, PfAction, PreflopGame, PreflopOpenerResult, SEAT_MIN_STACK, tableDepth } from '../preflop';
+import { inPosition, PfAction, PreflopGame, PreflopOpenerResult, SEAT_MIN_STACK, SMALL_OPEN_ROOM, tableDepth } from '../preflop';
 import { PF_GRID } from '../preflopGrid';
 import type { PreflopSolution } from '../preflopService';
 import { nearestGridStack, PF_KIND_NODE, PreflopNode, PreflopNodeKind, preflopReport } from '../preflopStudy';
@@ -23,7 +23,7 @@ import { botChoice, Choice, livePhase, MAX_ROUGH, NoGrade, openTable, PlayDecisi
 import { ALLIN_FROM, round1 } from './sizes';
 import { LIVE_LIMITS, liveConfig, PLAY_SPOTS } from './spots';
 import { boardStrength, inRange, postRule, PRE_RANK, preRule } from './tableRules';
-import { atKey, LineAct, lineKey } from './tableNodes';
+import { asPlayed, atKey, LineAct, lineKey } from './tableNodes';
 
 /** From this second biggest stack on (bb) a hand is played with small raises; shorter tables have only all-in or fold (tourneyRun.ts). */
 export const RAISE_FROM_BB = 12.5;
@@ -131,6 +131,7 @@ const NO_REASON: Record<NoGrade, string> = {
 };
 const MANY = 'pot từ ba người trở lên: chưa có lời giải';
 const LEAD = 'chưa có lời giải cho bet trước người raise preflop';
+const BESIDE = 'có người đã all-in theo bên cạnh, lời giải không tính người này';
 const NO_SOLVE = 'máy không giải được vòng cược này';
 const WAS_MANY = 'vòng cược này bắt đầu với ba người trở lên: chưa có lời giải';
 const NEAR_MONEY = 'gần tiền, lời giải sau flop chưa tính ICM';
@@ -206,6 +207,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
 
   // ---- before the flop
   const line: LineAct[] = [];
+  /** The seat that came in beside a raise and a 3-bet with less than the 3-bet: not in `line`, the solution has decisions beside him. */
+  let short: number | null = null;
   /** The first call of the big blind has its own name. */
   const wordOf = (as: ActionKind, to: number, adds: number) => (as === 'call' && v.street === 'preflop' && !line.length ? `Limp ${bb(adds)}` : WORD[as](to, adds));
   const classFreq = (sol: { freq: ArrayLike<ArrayLike<number>> }) => (h: number) => Array.from(sol.freq, (f) => f[h]);
@@ -213,7 +216,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   const fromSolution = async (p: number): Promise<Decide | null> => {
     const k = line.length ? line[0].seat : p, key = lineKey(line, p);
     if (!key || off) return null;
-    const res = await solutionOf(k), sol = res && atKey(res, key);
+    const all = await solutionOf(k), res = all && (line.length > 1 && line[0].kind === 'raise' ? asPlayed(all, line[1].seat, short) : all), sol = res && atKey(res, key);
     if (!sol) return null;
     const at = (k: PfAction) => sol.actions.indexOf(k), call = at('call'), jam = at('allin'), plays = classFreq(sol);
     // the model's price of a called pot lets short stacks call raises, which players do not do
@@ -247,11 +250,14 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     const can = legal(s), x = raisesSoFar() === 0 ? 3 + line.length : (raisesSoFar() === 1 ? 3 : 2.3) * s.level + line.filter((y, i) => i > 0 && y.kind === 'call').length * s.level;
     return can.raise ? round1(Math.min(can.raise.max, Math.max(can.raise.min, x))) : live[p];
   };
+  /** A player called all-in beside a raise and a call: the solution does not count him, so the hero is not graded after that. */
+  let beside = false;
   const noteLine = (p: number, as: ActionKind) => {
     if (as === 'fold' || (as === 'check' && line.length === 0)) return;
     const broke = s.behind[p] < 1e-9;
-    // a call that takes his last chips is an all-in to the solution; beside two others already in, it changes nothing for them
-    if (as === 'call' && broke && line.length > 1) return;
+    // a call that takes his last chips is an all-in to the solution; beside a raise and a call it changes little for the others. After an
+    // all-in it is the call the solution knows: the next one faces both
+    if (as === 'call' && broke && line.length > 1 && line[line.length - 1].kind !== 'allin') { if (line.length === 2 && line.every((x) => x.kind === 'raise')) short = p; else beside = true; return; }
     line.push({ seat: p, kind: as === 'check' ? 'call' : as === 'call' ? (broke && line.length === 1 && line[0].kind === 'raise' ? 'allin' : 'call') : as === 'allin' ? 'allin' : 'raise' });
   };
 
@@ -267,16 +273,18 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     add('call', can.check ? 'check' : 'call', s.bet[p] + can.call);
     if (can.raise && sizeOf >= can.raise.min - 1e-9 && sizeOf < ALLIN_FROM * reachOf(p)) add('raise', 'raise', sizeOf);
     if (can.raise) add('allin', 'allin', all);
-    if (rules.autoFold && d && can.fold) {
+    if (rules.autoFold && d && !beside && can.fold) {
       const x = scoreHero(d, cls, 'fold', 0, kinds), others = x.loss?.filter((y, i) => kinds[i] !== 'fold' && Number.isFinite(y)) ?? [];
       if ((x.freq?.[0] ?? 0) >= 0.995 && others.length && Math.min(...others) >= CLEAR_FOLD_BB) { v = { ...v, autoFolded: true }; move(p, 'fold', 0); show(); return; }
     }
     early = d ? flopAhead(d) : null;
     const pot = potFor(p), size: SizeRange | undefined = can.raise && can.raise.min < ALLIN_FROM * all ? { kind: 'raise', min: round1(can.raise.min), max: can.raise.max, base: { level: s.level, pot: pot + can.call } } : undefined;
-    const ungraded = d ? undefined : off ? OFF_LINE : NO_NODE, first = !line.length;
+    const ungraded = d ? (beside ? BESIDE : undefined) : off ? OFF_LINE : NO_NODE, first = !line.length;
     const plain = d ? options.filter((_, i) => d.kinds.indexOf(kinds[i]) < 0).map((o) => o.label.replace(/ .*/, '')) : [];
-    const sizes = !size ? '' : first ? `Cỡ tự nhập được chấm từ ${OPEN_MIN} tới ${OPEN_MAX}bb.` : at('raise') >= 0 ? `Cỡ tự nhập chỉ được chấm khi gần ${bb(d?.to[at('raise')] ?? 0)}.` : 'Cỡ tự nhập không được chấm.';
-    const note = d ? [plain.length ? `${plain.join(', ')} ở đây không được chấm.` : '', sizes].filter(Boolean).join(' ') : '';
+    /** The biggest open the solution has for his stack. */
+    const most = Math.min(OPEN_MAX, Math.floor((10 * live[p]) / SMALL_OPEN_ROOM + 1e-6) / 10);
+    const sizes = !size ? '' : first && at('raise') >= 0 ? `Cỡ tự nhập được chấm từ ${OPEN_MIN} tới ${bb(most)}.` : at('raise') >= 0 ? `Cỡ tự nhập chỉ được chấm khi gần ${bb(d?.to[at('raise')] ?? 0)}.` : 'Cỡ tự nhập không được chấm.';
+    const note = d && !beside ? [plain.length ? `${plain.join(', ')} ở đây không được chấm.` : '', sizes].filter(Boolean).join(' ') : '';
     const c = await ask({ street: 'preflop', options, pot, toCall: can.call, ...(size ? { size } : {}), ...(ungraded ? { ungraded } : {}), ...(note ? { note } : {}) });
     let kind: PfAction, to: number, chosen: number;
     if (typeof c === 'number') { kind = kinds[c]; to = tos[c]; chosen = c; }
@@ -298,6 +306,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
         score = played && d && score?.grade ? ownOpen(d, played, cls, score, kinds) : { grade: null, loss: null, freq: null, reason: off ? NO_REASON.size : score?.reason };
       }
     } else if (kind === 'raise' && Math.abs(to - std) > SIZE_OFF * std) off = true;
+    if (beside) score = { grade: null, loss: null, freq: null, reason: BESIDE };
     // his own size near the solution's is one more option, worth the same
     if (score?.loss && score.lost !== undefined && chosen === score.loss.length) score = { ...score, loss: [...score.loss, score.lost], freq: score.freq && [...score.freq, NaN] };
     v = { ...v, decisions: [...v.decisions, {
@@ -465,8 +474,25 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       choose: async (x) => { mirror(x); const a = x.ask!; return ask({ street: a.street, options: a.options, pot: a.pot, toCall: a.toCall, ...(a.size ? { size: a.size } : {}), ...(none ? { ungraded: none } : a.street === 'flop' && a.size ? { note: 'Ở flop, cỡ tự nhập không được chấm.' } : {}) }); },
     }, first, { hero: behind, bot: behind }, pot);
     const deck = plan.board.slice(board.length);
-    const end = await playStreets(t, phase, { deps, rand, opponent: GTO_BOT, seat: who, leader: raiser === null ? null : oopRaised ? 0 : 1, draw: () => deck.shift()!, maxRough, maxJam: 2.5 });
+    /** The turn or river that could not be solved. */
+    let failed: unknown = null;
+    const solve = (c: PostflopConfig, l: SolveLimits) => deps.solve(c, l).catch((e) => { failed = e; throw e; });
+    const end = await playStreets(t, phase, { deps: { solve }, rand, opponent: GTO_BOT, seat: who, leader: raiser === null ? null : oopRaised ? 0 : 1, draw: () => deck.shift()!, maxRough, maxJam: 2.5 }).catch((e) => {
+      if (e !== failed || (e as Error)?.name === 'AbortError') throw e;
+      return null;
+    });
     mirror(t.v);
+    if (!end) {
+      // the new street is open and nobody has acted: it is played by the rule of thumb, from the ranges that left the first solved street
+      played = false;
+      for (const p of [0, 1] as const) {
+        const w = (weights[seatOf(p)] = new Float64Array(NUM_COMBOS));
+        phase.sol.hands[p].forEach((h, i) => { w[comboIndex(...h.cards)] = phase.reach[p][i]; });
+      }
+      s = nextStreet(s);
+      show();
+      return manyWay(weights, NO_SOLVE);
+    }
     if (end !== 'showdown') s = { ...s, inHand: s.inHand.map((x, p) => x && p !== at(end.folder)) };
   }
 

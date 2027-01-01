@@ -58,3 +58,26 @@ export function atKey(res: PreflopOpenerResult, key: string): PreflopNodeSolutio
   if ((PREFLOP_CALL_NODES as readonly string[]).includes(name)) return res.calls[name as (typeof PREFLOP_CALL_NODES)[number]][j]?.[i] ?? null;
   return res.extra?.[key] ?? null;
 }
+
+/** What follows a 3-bet: the solver has it once alone and once with a short seat i all-in beside the two ("vs3bet+i:j"). */
+const AFTER_THREE_BET = ['vs3bet', 'vs4bet', 'vs4betRaise', 'vs5bet'] as const;
+/**
+ * The solution as it fits this hand after seat j's 3-bet or all-in. A result counts a very short blind as all-in beside them when he mostly
+ * is (preflopStudy.ts besideShort); at the table he has acted: `short` is the seat that came in for less than the 3-bet, null: nobody did.
+ */
+export function asPlayed<T extends PreflopOpenerResult>(res: T, j: number, short: number | null): T {
+  const { extra, beside } = res;
+  if (!extra || (short === null && !beside)) return res;
+  const out: T = { ...res }, set = (name: (typeof AFTER_THREE_BET)[number] | 'vsResponderJam', x: PreflopNodeSolution | null) => { (out[name] = res[name].slice())[j] = x; };
+  const threeBet = beside?.threeBet.slice() ?? res.vsRaise.map(() => null), jam = beside?.jam.slice() ?? res.vsRaise.map(() => null);
+  if (short !== null) {
+    for (const name of AFTER_THREE_BET) set(name, extra[`${name}+${short}:${j}`] ?? null);
+    threeBet[j] = short;
+  } else if (extra[`vs3bet:${j}`]) {
+    for (const name of AFTER_THREE_BET) set(name, extra[`${name}:${j}`] ?? null);
+    threeBet[j] = null;
+  }
+  // a call of the all-in has its own decision (vsColdCall)
+  if (extra[`vsResponderJam:${j}`]) { set('vsResponderJam', extra[`vsResponderJam:${j}`]); jam[j] = null; }
+  return { ...out, beside: { threeBet, jam } };
+}

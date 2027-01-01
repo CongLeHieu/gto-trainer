@@ -649,9 +649,10 @@ export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent
           if (to !== null && own === null && ph.again && !off && to < behind) {
             // turn and river: the street is solved again with this size, so the bot answers it and it is graded like the others
             owns.push({ player: p, kind: size!.kind, share: shareAt(n.x, p, startPot, to), raises: line.filter((x) => x.kind === 'bet' || x.kind === 'raise' || x.kind === 'allin').length });
-            const next = await ph.again(owns);
-            const at = follow(next.sol, line);
-            if (at !== null) { Object.assign(ph, next); id = at; own = to; continue; }
+            // a solve that fails costs the grade, not the hand: the size is answered as the nearest solved one
+            const next = await ph.again(owns).catch((e) => { if ((e as Error)?.name === 'AbortError') throw e; return null; });
+            const at = next && follow(next.sol, line);
+            if (next && at !== null) { Object.assign(ph, next); id = at; own = to; continue; }
           }
           own = null;
           const no: NoGrade | undefined = to !== null || off ? 'size' : undefined;

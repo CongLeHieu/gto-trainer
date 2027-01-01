@@ -156,3 +156,61 @@ it('a flop that cannot be solved is played on without a grade', async () => {
   const v = await playTable(plan, rules, { ...deps((x) => Math.max(0, x.ask!.options.findIndex((o) => o.kind === 'check' || o.kind === 'call'))), solve: async () => { throw new Error('unreachable'); } });
   expect(v.status).toBe('done');
 }, 60_000);
+
+it('a turn that cannot be solved is played on without a grade', async () => {
+  let failed = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const { plan } = deal(seed), d = deps((x) => Math.max(0, x.ask!.options.findIndex((o) => o.kind === 'check' || o.kind === 'call')));
+    const v = await playTable(plan, rules, { ...d, solve: async (c, l) => { if (c.board.length > 3) { failed++; throw new Error('unreachable'); } return d.solve(c, l); } });
+    expect(v.status).toBe('done');
+    expect(total(v.result!.final)).toBeCloseTo(total(plan.stacks), 6);
+    for (const x of v.decisions) if (x.street === 'turn' || x.street === 'river') expect(x.grade).toBeNull();
+  }
+  expect(failed).toBeGreaterThan(0);
+}, 120_000);
+
+it('a caller whose last chips go in after an all-in counts: the opener is asked facing both', async () => {
+  const { plan } = deal(1), n = plan.stacks.length, c = (s: string) => '23456789TJQKA'.indexOf(s[0]) * 4 + 'cdhs'.indexOf(s[1]);
+  const hands = ['7c2d', '8c3d', '9c2h', 'AcKc', 'AsAh', 'KsKh'].map((x) => [c(x.slice(0, 2)), c(x.slice(2))] as [number, number]);
+  const stacks = [30, 30, 30, 30, 14, 11], titles: string[] = [];
+  expect(n).toBe(6);
+  const mine: HandPlan = {
+    ...plan, heroPos: 3, stacks, game: { ...plan.game, stacks }, cards: hands, cls: hands.map(([a, b]) => HAND_CLASSES.findIndex((h) => h.combos.some(([x, y]) => (x === a && y === b) || (x === b && y === a)))),
+    board: ['2c', '5d', '9h', 'Jd', '3s'].map(c),
+  };
+  for (let no = 1; no <= 6; no++) {
+    await playTable({ ...mine, no }, rules, deps((x) => {
+      const o = x.ask!.options;
+      if (x.acts.every((a) => a.text === 'Fold')) return o.findIndex((y) => y.kind === 'raise');
+      return 0;
+    })).then((v) => titles.push(v.decisions[1]?.title ?? ''));
+  }
+  expect(titles.some((t) => t.includes('SB all-in, BB call'))).toBe(true);
+}, 120_000);
+
+it('says a typed open is graded only up to the size the solution has for his stack', async () => {
+  const { plan } = deal(1);
+  for (const [mine, want] of [[7, 'Cỡ tự nhập không được chấm.'], [18, 'từ 2 tới 4.5bb.']] as const) {
+    const stacks = plan.stacks.map((_, p) => (p === 0 ? mine : 30)), notes: string[] = [];
+    await playTable({ ...plan, heroPos: 0, stacks, game: { ...plan.game, stacks } }, rules, deps((x) => { notes.push(x.ask!.note ?? ''); return 0; }));
+    expect(notes[0]).toContain(want);
+  }
+}, 120_000);
+
+it('a player all-in for a call beside a raise and a call: the hero is asked, not graded', async () => {
+  const { plan } = deal(1), c = (s: string) => '23456789TJQKA'.indexOf(s[0]) * 4 + 'cdhs'.indexOf(s[1]);
+  const hands = ['7c2d', '8c3d', 'AsAh', 'KsJs', '8s8h', 'AcKc'].map((x) => [c(x.slice(0, 2)), c(x.slice(2))] as [number, number]), stacks = [30, 30, 30, 30, 2, 30];
+  const mine: HandPlan = {
+    ...plan, heroPos: 5, stacks, game: { ...plan.game, stacks }, cards: hands, cls: hands.map(([a, b]) => HAND_CLASSES.findIndex((h) => h.combos.some(([x, y]) => (x === a && y === b) || (x === b && y === a)))),
+    board: ['2c', '5d', '9h', 'Jd', '3s'].map(c),
+  };
+  let met = 0;
+  for (let no = 1; no <= 20 && !met; no++) {
+    const v = await playTable({ ...mine, no }, rules, deps(() => 0)), texts = v.acts.slice(0, 5).map((a) => a.text);
+    if (!/^Raise/.test(texts[2]) || !/^Call/.test(texts[3]) || /^Fold/.test(texts[4])) continue;
+    met++;
+    expect(v.decisions[0].grade).toBeNull();
+    expect(v.decisions[0].reason).toContain('bên cạnh');
+  }
+  expect(met).toBeGreaterThan(0);
+}, 120_000);
