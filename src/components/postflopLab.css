@@ -8,11 +8,11 @@
 .pfl-path { margin: 8px 0; }
 .pfl-act { display: inline-flex; align-items: center; gap: 6px; }
 .pfl-act i { display: inline-block; width: 12px; height: 12px; border-radius: var(--r-cell); }
-.pfl-grid .pfl-mix { position: absolute; inset: 0; display: flex; opacity: .9; }
+.pfl-grid .pfl-mix { position: absolute; inset: 0; display: flex; }
 .pfl-grid .cell.pfl-out { color: var(--muted); background: color-mix(in srgb, var(--cell) 60%, transparent); }
 @media (max-width: 560px) { .pfl-lab .field-row { flex-wrap: wrap; } .pfl-lab .field-row .field { flex: 1 1 40%; } .pfl-lab .num-input { width: 100%; box-sizing: border-box; } }
 .pfl-act.pfl-end { padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-control); }
-.pfl-act.pfl-zero { opacity: .55; }
+.pfl-act.pfl-zero { color: var(--muted); border-color: var(--border); }
 .pfl-lab .pfl-check { display: flex; align-items: center; gap: 8px; margin: 6px 0; min-height: 40px; }
 .pfl-lab .pfl-check input { flex: none; width: 20px; height: 20px; }
 .pfl-hint { margin: 0 0 10px; }

@@ -84,11 +84,11 @@ export function RunTable({ v, act, skip, result, icm, next, busy }: {
             </p>
             <div className="row dr-actions">
               {ask.options.map((o, i) => (
-                <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'call' : o.kind}`} onClick={() => act(i)}>
+                <button key={o.label} className="pfd-act" onClick={() => act(i)}>
                   {o.label}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / ask.pot)}%</span>} <span className="kbd">({keysOf(ask.options)[i]})</span>
                 </button>
               ))}
-              {ask.size && !ask.options.some((o) => o.kind === 'allin') && <button className="pfd-act pfd-allin" onClick={() => act({ to: ask.size!.max })}>All-in {bb(ask.size.max)} <span className="kbd">(A)</span></button>}
+              {ask.size && !ask.options.some((o) => o.kind === 'allin') && <button className="pfd-act" onClick={() => act({ to: ask.size!.max })}>All-in {bb(ask.size.max)} <span className="kbd">(A)</span></button>}
             </div>
             {ask.size && <OwnSize key={v.acts.length} range={ask.size} act={act} quick limit="stack có thể thắng thua ở đây" />}
             {(ask.ungraded || ask.note) && <p className="muted small pb-note">{ask.ungraded ? `Lượt này không chấm: ${ask.ungraded}.` : ask.note}</p>}
@@ -122,7 +122,7 @@ function Decisions({ v, icm }: { v: TableView; icm: boolean }) {
           const priced = !!d.grade && !!d.loss && d.loss.length === d.options.length;
           const best = d.best ?? (priced && !d.freq ? d.loss!.indexOf(Math.min(...d.loss!.filter(Number.isFinite))) : d.freq && d.loss ? d.loss.reduce((b, x, k) => (x < 0.005 && (b < 0 || (d.freq![k] || 0) > (d.freq![b] || 0)) ? k : b), -1) : -1);
           return (
-            <li key={i} className={`pb-step pb-hero${d.grade === 'mistake' || d.grade === 'blunder' ? ' pb-bad' : ''}`}>
+            <li key={i} className={`pb-step pb-hero${d.grade ? ` dr-g-${d.grade}` : ''}`}>
               <p><span className="muted small">{d.title}</span> <b>{d.options[d.chosen].label}</b>{' '}
                 {d.grade ? <><GradeBadge grade={d.grade} />{(d.lost ?? 0) >= 0.005 && <span className="small"> mất {d.lost!.toFixed(2)}bb</span>}</> : <span className="muted small">không chấm: {d.reason}</span>}
               </p>

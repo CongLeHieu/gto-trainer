@@ -101,3 +101,14 @@ describe('B-75: grades, share image, icons, emails', () => {
     for (const f of ['magic-link', 'confirm-signup']) expect(readFileSync(join(ROOT, `supabase/templates/${f}.html`), 'utf8')).toContain('href="{{ .ConfirmationURL }}"');
   });
 });
+
+describe('RD-1: figures on one width', () => {
+  it('the figures font comes first in the body font and covers the digits', () => {
+    const css = readFileSync(join(ROOT, 'src/styles.css'), 'utf8');
+    expect(css).toMatch(/body \{[^}]*font: 15px\/1\.5 'Inlay Figures', 'Be Vietnam Pro'/);
+    for (const w of [400, 600]) {
+      expect(css).toMatch(new RegExp(`'Inlay Figures'; font-weight: ${w};[^}]*inlay-figures-${w}\\.woff2[^}]*U\\+30-39`));
+      expect(existsSync(join(ROOT, `src/fonts/inlay-figures-${w}.woff2`))).toBe(true);
+    }
+  });
+});

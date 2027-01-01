@@ -649,7 +649,7 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
           return (
             <button
               key={x} disabled={!!answer} onClick={() => act(x)} aria-pressed={answer ? x === chosen : undefined}
-              className={(x === 'play' ? `dr-play dr-play-${word}` : x === 'over' ? 'dr-play dr-play-shove' : 'dr-act-fold') + (x === chosen ? ` dr-chosen dr-g-${answer!.score.grade}` : '')}
+              className={(x === 'fold' ? 'dr-act-fold' : 'dr-play') + (x === chosen ? ` dr-chosen dr-g-${answer!.score.grade}` : '')}
             >
               {label} <span className="kbd">({key})</span>
               {answer && x === (answer.over && answer.score.best === 'play' ? 'over' : answer.score.best) && <span className="dr-best"> ✓ tốt nhất</span>}

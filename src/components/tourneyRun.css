@@ -8,7 +8,7 @@
 .tr-log li { overflow-wrap: anywhere; margin: 2px 0; }
 .tr-log-hero { font-weight: 600; }
 .tr-finish { margin: 10px 0; }
-.tr-run-config label { font-size: var(--fs-sm); }
+.tr-run-config label { font-size: var(--fs-sm); min-width: 0; max-width: 100%; }
 .tr-run-config fieldset label { display: block; margin: 4px 0; }
 .tr-run-config select, .tr-run-config input { font-size: var(--fs-sm); }
 .tr-link { min-height: 32px; }

@@ -31,10 +31,12 @@ and buttons.
 - Text on a fill is `--on-fill` #0f1419, without a pill: ≥ 4.5:1 on every fill.
 - **Buttons of a decision carry no action colour and look alike**: a coloured Shove button pointed at an answer before the
   player had thought. The order and the words tell them apart.
+- `--range` #5C80D6 fills a hand that is in a range when the grid says nothing about actions (Range, Equity, Sau flop).
 - Diff grids: blue = more / better, brown = less / worse (`UP` / `DOWN`), readable under dark text at full strength.
 
 ### Type
-Body: Be Vietnam Pro 400 / 600 (self-hosted). Brand name: Phudu 700, caps only, so never for text with "bb" in it.
+Body: Be Vietnam Pro 400 / 600 (self-hosted). It has no tabular figures: `Inlay Figures` (`scripts/figures-font.py`) puts its
+digits, + and − on one width and comes first in the font stack. Brand name: Phudu 700, caps only, so never for text with "bb" in it.
 
 ## Part 2: design system (B-73, binding since UX-2)
 

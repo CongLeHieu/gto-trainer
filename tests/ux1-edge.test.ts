@@ -112,7 +112,6 @@ const lum = (c: number[]) => {
   return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
 };
 const ratio = (a: number[], b: number[]) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-const over = (top: number[], alpha: number, bot: number[]) => top.map((v, i) => v * alpha + bot[i] * (1 - alpha));
 
 describe('B-54 / B-55 edge: contrast of the tokens as defined in src/styles.css', () => {
   const panel = hex('panel'), cell = hex('cell'), bg = hex('bg');
@@ -143,14 +142,13 @@ describe('B-54 / B-55 edge: contrast of the tokens as defined in src/styles.css'
     for (const t of ['text', 'muted', 'brand']) for (const s of ['bg', 'panel', 'cell', 'tint']) expect(ratio(hex(t), hex(s)), `${t} on ${s}`).toBeGreaterThanOrEqual(4.5);
     expect(ratio(hex('on-accent'), hex('brand'))).toBeGreaterThanOrEqual(4.5);
   });
-  it('hand labels: --on-fill on every action fill (at the .85 fill opacity), the empty cell and the diff colours ≥ 4.5', () => {
+  it('hand labels: --on-fill on every action fill, the empty cell and the diff colours ≥ 4.5', () => {
     expect(css).toMatch(/\.on-fill-label \{ color: var\(--on-fill\); \}/);
     expect(readFileSync(join(ROOT, 'src/components/RangeGrid.tsx'), 'utf8')).toContain('className="cell-label on-fill-label"');
     for (const a of ['act-allin', 'act-call', 'act-raise', 'act-fold']) {
       expect(ratio(hex('on-fill'), hex(a)), a).toBeGreaterThanOrEqual(4.5);
-      expect(ratio(hex('on-fill'), over(hex(a), 0.85, cell)), a).toBeGreaterThanOrEqual(4.5);
     }
-    for (const c of [cell, UP.split(',').map(Number), DOWN.split(',').map(Number)]) expect(ratio(hex('on-fill'), c)).toBeGreaterThanOrEqual(4.5);
+    for (const c of [cell, hex('range'), UP.split(',').map(Number), DOWN.split(',').map(Number)]) expect(ratio(hex('on-fill'), c)).toBeGreaterThanOrEqual(4.5);
   });
   it('no action button of the drills carries an action colour', () => {
     expect(css).not.toMatch(/\.(dr-play|dr-act-fold|pfd)[^{]*\{[^}]*var\(--act-/);
@@ -160,10 +158,11 @@ describe('B-54 / B-55 edge: contrast of the tokens as defined in src/styles.css'
 // ---------------------------------------------------------------- CSS guards (B-43 merge rules, B-53 media)
 describe('UX-1 edge: CSS guards', () => {
   it('rules on the shared .cell class are the base rules plus the shared grid modes (B-73: one HandGrid)', () => {
-    const sels = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(^|\})\s*([^{}@]+)\{/g)].map((m) => m[2].trim()).flatMap((s) => s.split(',').map((x) => x.trim()))
+    // :where(:not(.cell, …)) leaves the grid cells out: not a rule on .cell
+    const sels = [...css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/:where\(:not\([^)]*\)\)/g, '').matchAll(/(^|\})\s*([^{}@]+)\{/g)].map((m) => m[2].trim()).flatMap((s) => s.split(',').map((x) => x.trim()))
       .filter((s) => /(^|[\s>+~(])\.cell\b/.test(s));
     expect(new Set(sels)).toEqual(new Set([
-      '.cell', '.grid.paintable .cell', '.grid-act .cell', '.cell .fill', '.grid-act .cell .fill', '.cell span', '.cell.hl', '.cell:focus-visible',
+      '.cell', '.grid.paintable .cell', '.grid-act .cell', '.cell .fill', '.cell span', '.cell.hl', '.cell:focus-visible',
       '.cell.st-dim', '.cell.st-dim.hl', '.cell.picked:not(.hl)',
     ]));
   });
