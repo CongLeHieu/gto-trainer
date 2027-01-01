@@ -181,6 +181,8 @@ export interface StudyReport {
   many?: true;
   /** `many`, facing a shove: equity against the shover alone (`equity`: his mean share of the pots, callers behind counted). */
   vsShove?: number[];
+  /** The same on chips alone: the share of those pots that pays for the call. */
+  needShare?: number[];
   mode: PfMode;
   bounty: boolean;
   labels: string[];
@@ -455,7 +457,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     if (!forced && foldW > 0 && uWin > uLose) breakEven = clamp((foldSum / foldW - uLose) / (uWin - uLose), 0, 1);
   }
   // Few bb: the first caller does not end the action at a real table, so the node is played out with any number of callers.
-  const real = forced || opts.many === false ? null : shortStrategy(g, res, k), many = real && manyCallers(g, real, node);
+  const real = forced || opts.many === false ? null : shortStrategy(g, res, node), many = real && manyCallers(g, real, node);
   if (many && real) {
     for (let h = 0; h < N; h++) {
       evAction[h] = many.ev[h];
@@ -479,7 +481,7 @@ export function studyReport(m: TieEquityMatrix, g: MultiGame, res: MultiPushFold
     extras.chip.set(hero, heroChip);
   }
   return {
-    node, ...(many ? { many: true as const } : {}), ...(vsShove ? { vsShove } : {}), mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
+    node, ...(many ? { many: true as const } : {}), ...(vsShove ? { vsShove } : {}), ...(vsShove && many && g.mode === 'chipEV' && !g.bounty ? { needShare: many.need } : {}), mode: res.mode, bounty: !!g.bounty, labels: res.labels, stacks: g.stacks.slice(), forced, freq, evAction, evFold, diffBb,
     band, shown: freq.map((f, h) => bandFreq(band[h], f)), equity, pCalled, villain: villainRange ? k : null, villainRange, responders,
     chipValue, reach: res.fromSeat > 0 ? NaN : (many ? 1 : res.reach[k]) * pNode, nodeReach, rare: nodeReach < RARE_NODE, breakEven, heroChipValue: heroChip,
     exploitability: expl, converged: expl <= res.target, iterations: res.iterations[k],

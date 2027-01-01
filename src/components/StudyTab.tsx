@@ -388,7 +388,7 @@ function StudyLegend({ r }: { r: Report }) {
     <ActionLegend items={[
       { label: r.node.action === 'open' ? 'Shove' : 'Call', color },
       { label: 'Fold', color: FOLD_COLOR },
-      { label: `≈ hoà EV (|EV ${actionWord(r)} − EV fold| < ${EV_TIE_BB}bb, số = % ${actionWord(r)} của solver)`, color, className: 'st-tie' },
+      { label: `≈ hoà EV (|EV ${actionWord(r)} − EV fold| < ${EV_TIE_BB}bb, số = % ${actionWord(r)} ${r.many ? 'ước lượng' : 'của solver'})`, color, className: 'st-tie' },
     ]} />
   );
 }
@@ -522,6 +522,13 @@ function FgsExplain({ a, b, changed }: { a: Report; b: Report; changed: number }
   const d = HAND_CLASSES.reduce((s, h, i) => s + (h.combos.length / 1326) * (b.diffBb[i] - a.diffBb[i]), 0);
   const act = actionWord(b);
   const hero = b.labels[b.node.hero];
+  // Played out with many callers (manyCallers.ts): plain ICM after the hand, so the difference is not what the next hands are worth.
+  if (a.many || b.many) return (
+    <div className="st-explain">
+      <h3>Vì sao FGS khác ICM</h3>
+      <p className="small">Ở stack này app chia thử từng ván với nhiều người có thể cùng call, và cách tính đó chưa cộng FGS. Vì vậy chênh lệch ở trên không cho biết các ván sau đáng giá bao nhiêu.</p>
+    </div>
+  );
   return (
     <div className="st-explain">
       <h3>Vì sao FGS khác ICM</h3>

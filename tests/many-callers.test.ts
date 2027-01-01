@@ -82,6 +82,24 @@ describe('settled ranges', () => {
   });
 });
 
+describe('a call with players behind', () => {
+  it('8bb: the seats behind cost the first caller more than they cost the shover (one caller: A9o and 44 look fine)', () => {
+    const g = table(Array(8).fill(8)), res = solveMultiPushFold(m, g, { evs: true }), r = studyReport(m, g, res, call(1, 0)), one = studyReport(m, g, res, call(1, 0), { many: false });
+    for (const h of ['A9o', '44']) { expect(one.diffBb[cls(h)]).toBeGreaterThan(0.2); expect(r.diffBb[cls(h)]).toBeLessThan(-0.1); }
+    expect(studyReport(m, g, res, open(0)).many).toBeUndefined();
+  });
+  it('the share of the pots and the share needed give the verdict of the EV', () => {
+    const g = table(Array(8).fill(4)), r = studyReport(m, g, solveMultiPushFold(m, g, { evs: true }), call(3, 0));
+    for (let h = 0; h < 169; h++) if (Math.abs(r.diffBb[h]) > 0.01) expect(r.equity[h] > r.needShare![h]).toBe(r.diffBb[h] > 0);
+    expect(r.vsShove![cls('AA')]).toBeGreaterThan(r.equity[cls('AA')]);
+  });
+  it('with bounties a second caller comes in at 8bb too: the shover meets more hands', () => {
+    const g = table(Array(8).fill(8), { bounty: { units: Array(8).fill(1), share: 0.5, progressive: 0.5, buyIn: 20 } } as never), res = solveMultiPushFold(m, g, { evs: false });
+    const pko = manyCallers(g, res, open(0), 3000)!, plain = manyCallers({ ...g, bounty: undefined }, res, open(0), 3000)!;
+    expect(pko.equity[cls('AA')]).toBeLessThan(plain.equity[cls('AA')] - 0.02);
+  });
+});
+
 describe('a fold with players behind', () => {
   const s = { action: 'fold', best: 'play', grade: 'mistake' } as DrillScore, r = { node: call(2, 0), stacks: [4, 4, 4, 4, 4] };
   it('is not graded milder when those players were counted', () => {

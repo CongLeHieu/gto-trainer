@@ -5,7 +5,8 @@
 import { ChartFile, chartKey, decodeChartFile, encodeChartFile, NashChart, SHIPPED_KEYS } from './nashChart';
 import { browserStore, KeyValueStore } from './settingsStorage';
 
-export const CHART_STORAGE_KEY = 'gto.nashCharts.v2';
+/** v3: ranges with few bb cut to real widths (B-136); the file header does not tell them from the older one-caller charts. */
+export const CHART_STORAGE_KEY = 'gto.nashCharts.v3';
 export const STORED_CHARTS = 6;
 
 type Stored = { key: string; file: ChartFile }[];

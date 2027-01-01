@@ -63,7 +63,7 @@ describe('push/fold ranges with few bb', () => {
       const cards = stacks.map((_, p) => (p ? [rest[2 * p], rest[2 * p + 1]] : [c[0], c[1]]) as [number, number]);
       const plan = { no: 1, stacks, game: game(stacks), heroPos: 0, cards, cls: stacks.map((_, p) => (p ? 0 : h)), u: stacks.map(() => 0.5), board: rest.slice(-5), left: 500, labels: stacks.map((_, p) => `S${p}`) } as unknown as HandPlan;
       const turn = resolveHand(plan, real) as HeroStop;
-      expect(canPlayOut(plan, turn, real.off)).toBe(true);
+      expect(canPlayOut(plan, turn, real)).toBe(true);
       return overcallEv(plan, real, turn, 6000)!;
     };
     expect(ev('AA').diff).toBeGreaterThan(1);

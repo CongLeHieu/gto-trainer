@@ -110,3 +110,74 @@ Fix: tighten `CALL_OF_SHOVE` at 6-8bb and blend played-out and solver EVs across
 - FGS comparison in Study.
 - The overcall rule itself against an independent solver. A 2M-deal run of `multicall-nash.mts` was too noisy to use.
 - The screens in a browser; sentences were read in the source.
+
+# Second look (HEAD 33771f4)
+
+**Verdict: NOT fit to ship for PKO from about 8bb (S-1, one line to change). Chips, ICM and satellite nodes in the drill, Study and the table are fit.** S-2 should be fixed or its calls left ungraded. S-3 and S-4 can wait.
+
+Scripts: `qa/scripts/pc13b-*.mts`. `pc13b-many.mts` is a copy of `manyCallers.ts` with the overcall line changed, used for S-1 only.
+
+## Status of the first findings
+| Finding | Status |
+|---|---|
+| P-1 | Fixed up to 5bb. The same settings now give 100 % in the table and the drill. From 8bb see S-1 |
+| P-2 | Fixed: BTN 25bb call 53 -> 16 (best response 15), BB 69 -> 32 (34) |
+| P-3 | Fixed: CO 27 (best response 31), HJ 18 (22), UTG over short blinds 16 (14) |
+| P-4 | Fixed in table, drill and Study: HJ call 11, SB 27, BTN shove 48. Still open in the tournament run: S-2 |
+| P-5 | Fixed: 8-max UTG drill 25 / 23 / 23 / 20 / 22 / 20 at 5 / 6 / 6.5 / 7 / 7.5 / 8bb |
+| P-6 | Fixed |
+
+## Open
+
+### S-1 MAJOR: with bounties, villains behind a shove and a call fold hands worth several bb
+The overcall rule turns tight once the price is over 0.29 (about 8bb): 55+, two cards from the ten up, A9s. A bounty makes far more hands worth it. BTN behind a UTG shove and a HJ call, 8-max, equal stacks:
+
+| Game | price | calls one shove | rule | right | rule loses |
+|---|---|---|---|---|---|
+| 2bb bounty, 5bb | 0.286 | 80 | 80 | 86 | 0.005bb |
+| 2bb bounty, 8bb | 0.302 | 45 | 17 | 40 | 0.18bb |
+| PKO "mid" preset, ICM, 8bb | 0.302 | 100 | 17 | 100 | 3.8bb |
+| PKO "mid" preset, chips, 12bb | 0.312 | 92 | 17 | 91 | 3.3bb |
+
+"Right" = share of hands whose overcall beats folding; "loses" is the average over all hands. In the third row the rule folds A8s at +10.1bb.
+
+Effect on the hero's UTG node, rule against "a second caller plays his first-call range":
+- **2bb bounty, 8bb:** shove 39 against 47. HJ call 40 against 48 (first caller UTG+1 36 against 45). EVs 0.47bb off on average; 13 classes change sides with a gap over 0.3bb (J9o -0.14 / +0.58).
+- **PKO "mid", chips, 12bb:** EVs 3.3bb off on average, AA +32.9 against +47.7; the shove range stays 87. The best action rarely changes there, but the EV shown is wrong.
+
+Fix: with a bounty in play, a second caller plays his first-call range (`u < freq`) at any price. It matches "right" within 5 points in rows 2 to 4 and 6 in row 1. I did not measure third callers. Add a test at 8bb; 5bb does not show the error.
+
+### S-2 MAJOR: the tournament run still plays and grades crowded prize-money nodes with the one-caller solution
+The cut hardly acts under ICM, and `off` stays false, so `canPlayOut` never plays these turns out. Spot of P-4 (6 seats, 36 left, 30 paid):
+
+| Node | run villains | settled | run report | drill | classes with opposite advice by > 0.15bb |
+|---|---|---|---|---|---|
+| 3bb, HJ call vs UTG | 25 | 11 | 29 | 11 | 27 |
+| 3bb, SB call vs UTG | 46 | 27 | 46 | 31 | 19 |
+| 3bb, SB call vs BTN | 68 | 39 | 67 | 38 | 34 |
+| 3bb, BTN shove | 58 | 48 | 57 | 51 | 0 |
+| 4bb, HJ call vs UTG | 15 | 9 | 15 | 9 | 7 |
+
+- HJ with A2o at 3bb: the run report says call +0.18bb, the drill says -0.64bb. The same hand gets opposite advice in two parts of the app.
+- Shoves are mostly fine; the calls are the problem.
+
+Fix: use `shortStrategy` for the opener in the hero's turn (1-3 s, while he thinks), or treat `crowd` under ICM like `off`. Until then, do not grade calls there.
+
+### S-3 MINOR: step where settling switches on
+Callers behind jump when `crowd` goes off:
+- Chips, 8 seats, UTG+1 call vs UTG at 7.5bb: one-caller 16 in use, settled 11.
+- ICM 5bb, HJ call: 13 in use, settled 9.
+- PKO with a 2bb bounty, 11bb, UTG+1 call: 18 in use, settled 12.
+
+Shove widths agree within 2 points at all eight one-caller nodes near the threshold I tested, so this only loosens early callers. Lowering `SECOND_FULL` to about 0.2 would cover these three.
+
+### S-4 NIT: small wobble
+Borderline widths move with the draws: satellite CO shove 26, six times more deals 30, best response 32. That costs 0.006bb per hand. The 0.1bb "mixed" band absorbs most of it.
+
+## Checked and fine
+- **Convergence:** against a best response with other seeds the settled ranges leave at most 0.012bb per decision to gain, in 17 nodes: chips, 9 seats at 3 and 7bb, uneven stacks, ICM, satellite, PKO with unequal bounties. In PKO this holds under the app's own overcall rule (S-1).
+- **9 seats, 3bb, chips:** UTG 25, longer run 25. 1.3 to 4.5 s per opener with two processes running.
+- **Overcall rule on chips and ICM:** costs 0.01 to 0.07bb in the five spots tested, mostly by calling too wide from the SB.
+
+## Not checked
+Third callers with bounties, the run in a browser, FGS comparison, and the waiting time of a 9-seat table on a phone.

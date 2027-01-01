@@ -101,9 +101,10 @@ export function secondCaller(strat: RunStrategy, k: number, n: number): number {
   return 1 - none - one;
 }
 
-/** The solution with its ranges cut to real widths, and per opener whether it was far too wide (`off`) and whether two or more callers are common (`crowd`: the one-caller EVs are wrong there even when the ranges are not too wide, e.g. 4bb with prize money). */
-export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante' | 'bounty'>, strat: RunStrategy): RunStrategy & { off: boolean[]; crowd: boolean[] } {
-  const { live, ante } = posts(game), share = Math.min(1, ante.reduce((a, x) => a + x, 0)), n = live.length, off = live.map(() => false), crowd = live.map(() => false);
+/** The solution with its ranges cut to real widths, and per opener whether it was far too wide (`off`) and the chance that two or more call (`crowd`). */
+
+export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante' | 'bounty'>, strat: RunStrategy): RunStrategy & { off: boolean[]; crowd: number[] } {
+  const { live, ante } = posts(game), share = Math.min(1, ante.reduce((a, x) => a + x, 0)), n = live.length, off = live.map(() => false), crowd = live.map(() => 0);
   const at = <T>(rows: ByAnte<T>, x: number, of: (v: T) => number): number =>
     share * between(rows.ante.map(([a, v]) => [a, of(v)] as const), x) + (1 - share) * between(rows.none.map(([a, v]) => [a, of(v)] as const), x);
   const same = (v: number) => v;
@@ -117,8 +118,8 @@ export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante' | 'bounty'>
   };
   for (let k = 0; k < strat.push.length; k++) {
     const rest = live.slice(k + 1), after = Math.min(7, rest.length);
-    const part = after ? Math.min(1, (secondCaller(strat, k, n) - SECOND_CALLER) / (SECOND_FULL - SECOND_CALLER)) : 0;
-    crowd[k] = part >= 1;
+    crowd[k] = after ? secondCaller(strat, k, n) : 0;
+    const part = Math.min(1, (crowd[k] - SECOND_CALLER) / (SECOND_FULL - SECOND_CALLER));
     // a bounty to win: the chip widths do not hold, and the one-caller ranges are near the settled ones
     if (part <= 0 || game.bounty) { push.push(strat.push[k]); call.push(strat.call[k]); continue; }
     const eff = Math.min(live[k], Math.max(...rest));
@@ -137,3 +138,11 @@ export function realStrategy(game: Pick<MultiGame, 'stacks' | 'ante' | 'bounty'>
   }
   return { push, call, forced: strat.forced, off, crowd };
 }
+
+/** From these chances of a second caller the one-caller EVs are wrong even where its ranges are not too wide: the players behind cost a caller more than they cost the shover. */
+const CROWD = { shove: SECOND_FULL, call: 0.12 }, CROWD_TABLE = 0.21;
+/** The decision needs more than one caller: a shove or the last call, or a call with players behind. */
+export const needsMany = ({ off, crowd }: { off: readonly boolean[]; crowd: readonly number[] }, { action, hero, opener }: { action: 'open' | 'call'; hero: number; opener: number }): boolean =>
+  off[opener] || crowd[opener] >= (action === 'call' && hero < off.length - 1 ? CROWD.call : CROWD.shove);
+/** The same for all rows of an opener in the push/fold table. */
+export const needsManyRows = ({ off, crowd }: { off: readonly boolean[]; crowd: readonly number[] }, k: number): boolean => off[k] || crowd[k] >= CROWD_TABLE;

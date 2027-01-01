@@ -41,6 +41,7 @@ import { actName, DrillScore, gradeOf, heroDiffBb, heroUnitOf, LATE_SHOVE_MAX_BB
 import { RANKS, SUIT_SYMBOLS } from './cards';
 import { icmFloor } from './drillUnits';
 import type { OvercallEv } from './overcall';
+import { needsMany } from './shortRanges';
 import type { StudyReport } from './study';
 
 export { callFreq, overcallOk, type RunStrategy };
@@ -789,9 +790,9 @@ export function overcallSkip(plan: HandPlan, { stop, others, toCall, potAll }: H
 }
 export const canOvercall = (plan: HandPlan, turn: HeroStop, report: StudyReport | undefined): boolean =>
   turn.stop.action === 'call' && turn.others.length > 0 && overcallSkip(plan, turn, report) === null;
-/** Nobody has called yet, but the one-caller solution is far too wide here (shortRanges.ts `off`): his shove or call is played out against real ranges instead. */
-export const canPlayOut = (plan: HandPlan, turn: HeroStop, off: readonly boolean[]): boolean =>
-  off[turn.stop.opener] === true && turn.others.length === 0 && turn.toCall * (turn.stop.action === 'open' ? 1 : 0) === 0 && runSkip(plan.stacks, turn.stop) === null;
+/** Nobody has called yet, but the one-caller solution does not hold here (shortRanges.ts `needsMany`): his shove or call is played out against real ranges instead. */
+export const canPlayOut = (plan: HandPlan, turn: HeroStop, sol: { off: readonly boolean[]; crowd: readonly number[] }): boolean =>
+  needsMany(sol, turn.stop) && turn.others.length === 0 && turn.toCall * (turn.stop.action === 'open' ? 1 : 0) === 0 && runSkip(plan.stacks, turn.stop) === null;
 
 /** How many hands (%) the shover goes all-in with, and the first caller calls with. */
 export function overcallRanges(strat: RunStrategy, { stop, others }: HeroStop, posted: readonly boolean[]): { shove: number; call: number | null; caller: number | null } {

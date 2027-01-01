@@ -71,7 +71,7 @@ export const MiniGrid = memo(function MiniGrid({ p }: { p: Prepared }) {
     <div className="panel dr-grid">
       <h3>Range {word} của {r.labels[r.node.hero]} — {HAND_CLASSES[deal.cls].label} được tô viền</h3>
       <RangeGrid range={r.shown} highlight={deal.cls} label={`Range ${word} của ${r.labels[r.node.hero]}`} action={word} />
-      <p className="muted small">{r.many ? 'Stack ngắn: EV tính bằng cách chơi thử hàng nghìn ván, nhiều người có thể cùng call; range đối thủ là ước lượng.' : 'Lời giải Nash push/fold (một người call tối đa), xấp xỉ — không phải solver đầy đủ.'} Ô ≈ hoà EV hiển thị tần suất của solver.</p>
+      <p className="muted small">{r.many ? 'Stack ngắn: EV tính bằng cách chơi thử hàng nghìn ván, nhiều người có thể cùng call; range đối thủ là ước lượng.' : 'Lời giải Nash push/fold (một người call tối đa), xấp xỉ — không phải solver đầy đủ.'} Ô ≈ hoà EV hiển thị tần suất{r.many ? ' ước lượng' : ' của solver'}.</p>
     </div>
   );
 });

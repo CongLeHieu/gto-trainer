@@ -229,7 +229,7 @@ const Results = memo(function Results({ solved, stale, busy, opener, caller }: R
       <p className="small pf-summary">
         {res.mode === 'icm' ? 'ICM' : 'chipEV'}{sg.game.fgs ? ` + FGS ${sg.game.fgs} ván` : ''}{sg.game.bounty ? ' + bounty' : ''}, {n} người, {res.cut ? 'stack ngắn: có tính nhiều người cùng call (ước lượng)' : '1 người call (đơn giản hoá)'}
         {choice.stackSource === 'uniform' ? `, mỗi người ${fmtBb(choice.uniformBb)}bb` : ', stack theo thiết lập giải'}.
-        {' '}<Term id="exploitability">Exploitability</Term>: <b>{worst.toFixed(4)} {bb}/ván</b> (mục tiêu ≤ {res.target} {bb} ở mỗi vị trí mở, mỗi lần được fold tới; tệ nhất: {res.labels[worstAt]};{' '}
+        {' '}<Term id="exploitability">Exploitability</Term>{res.cut && ' của lời giải một người call'}: <b>{worst.toFixed(4)} {bb}/ván</b> (mục tiêu ≤ {res.target} {bb} ở mỗi vị trí mở, mỗi lần được fold tới; tệ nhất: {res.labels[worstAt]};{' '}
         {res.converged ? 'đã đạt' : 'CHƯA đạt — dừng ở giới hạn vòng lặp'}). Tổng cộng mọi vị trí (theo xác suất được fold tới): {res.exploitability.toFixed(4)} {bb}/ván.
         {' '}{fmtInt(res.iterations.reduce((a, b) => a + b, 0))} vòng CFR+, {Math.round(res.ms)} ms{res.cached ? ' (cache)' : ''}.
       </p>

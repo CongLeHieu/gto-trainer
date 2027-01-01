@@ -81,3 +81,53 @@ A raise to 2bb is all-in there. Only the limp is missing. Steps: HJ first in wit
 - "Chơi cả giải" beyond four hands.
 - No published solver (HRC, ICMIZER) was consulted: the reference for R-2 is the project's own balance loop.
 - That `origin/main` does not crash was read from the code, not run.
+
+# Second look (commit 33771f4)
+
+**Verdict: fit to ship.** The blocker is gone and no answer checked is worse than on production. Three points stay open as follow-ups, R-9 first. The one thing that got worse is the wait (R-10).
+
+| Finding | State |
+|---|---|
+| R-1 table crash | **closed**: 3, 5, 7, 10bb, ICM at 5bb, PKO and bubble ICM with stacks per seat all solve, no errors |
+| R-2 6-7bb too tight | **closed for shoves**: A7o UTG 7bb is "Hơi lệch 0.11bb" (was "Sai 0.36"); good UTG shoves 25 / 23 / 20 / 22 / 20% at 5 / 6 / 7 / 7.5 / 8bb. Calls from 7.5bb: R-9 |
+| R-3 no reason on call cards | **mostly closed**: both equities are shown; the two texts now disagree, R-11 |
+| R-4 stated error | **closed**: see the Study text and docs; single hands still move about 0.1bb between runs |
+| R-5 hand review | **closed**: QJo in LJ against a 4bb shove is graded "Chuẩn" |
+| R-6 players behind | **closed**: "lúc này bạn tranh được", bounty line names CO and BB |
+| R-7 solver credit | **partly**: R-12 |
+| R-8 min-raise at 2bb | **closed**: only the limp is named |
+
+Table widths: UTG 29% at 3bb, 25% at 5bb, 22% at 7bb, 17% at 10bb. Phone 390: answer card and ranges fit, no sideways scroll.
+
+## Open
+
+### R-9 MAJOR (already on production): calls behind a 7.5-8bb shove are graded in the wrong direction
+UTG+1 facing an UTG shove, 8-max, BB ante, even stacks, chipEV (`qa/scripts/rc13-eight.mts`; "played" = settled ranges, 100,000 deals):
+
+| Hand | 7bb graded / played | 7.5bb graded / played | 8bb graded / played |
+|---|---|---|---|
+| A9o | -0.47 / -0.63 | **+0.59 / -0.72** | **+0.37 / -0.74** |
+| 44 | -0.30 / -0.20 | **+0.64 / -0.39** | **+0.53 / -0.45** |
+| ATo | +0.22 / +0.28 | +1.32 / +0.10 | +1.16 / +0.08 |
+
+Half a blind more turns a clear fold into a clear call. The chart folds 44 and A9o at 7.5bb and 44 at 8bb. The note beside the buttons admits that players behind are taken to fold, but the call is still graded best.
+Cause: the node is played out only when the ranges are too wide or two callers are common; from 7.5bb neither holds, though 5-6 players behind still cost the caller about 1bb.
+Fix: play out every call with players behind up to about 10bb (check where the two numbers meet), or do not grade where they differ in sign.
+
+### R-10 MINOR: waits grew
+- Answering at once, 16 hands at 2-5bb, ICM: 4.7 s on average, 12.3 s at most (first look: about 1 s, at most 2.8 s). With about 2 s of reading per hand: 0.1-5 s, once 9 s.
+- Push/fold table: 11-12 s at 3-7bb, 15 s with ICM, 19 s with PKO and stacks per seat. Progress is shown, but it runs to 62% and starts again at 0%.
+- Measured in a shared container (load 2-3); a phone was not measured.
+
+Fix: settle the next hand while the player reads, show UTG's row first in the table, one progress bar.
+
+### R-11 MINOR: price text and answer card contradict each other
+A9o in LJ against a 3bb shove. Before: "cần khoảng 35% equity ... Sau bạn còn người chưa hành động, nên thực tế cần cao hơn mức này một chút". After: "trung bình bạn ăn 25.9% số chip mình tranh được → call có lời". A player reads 25.9% as less than 35%. With more callers the pot grows, so the share needed falls (here to about 24%); what must be higher is the equity against the shover alone.
+Fix: give the share needed on the card ("cần ≈ 24%"), and before the answer say "equity với riêng người shove cần cao hơn".
+
+### R-12 NIT: leftovers of R-7
+- The drill grid and the Study legend of a played-out node still say "tần suất của solver" / "% call của solver".
+- The table prints "Exploitability 0.0017 ... 266 ms" under settled ranges that took 12 s; both belong to the one-caller solution.
+
+## Not checked this time
+"Chơi cả giải", RNG and speed modes, classic ante, tables with FGS, a real phone.

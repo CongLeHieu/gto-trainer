@@ -12,7 +12,7 @@ type ChipUnits = Partial<Pick<StudyReport, 'chipValue' | 'heroChipValue' | 'mode
  * of a 1× bounty in bb (drillBountyBb), null without bounties.
  */
 export function explainDecision(
-  r: Pick<StudyReport, 'node' | 'labels' | 'stacks' | 'equity' | 'pCalled' | 'breakEven' | 'mode' | 'bf' | 'diffBb' | 'many' | 'vsShove'> & ChipUnits,
+  r: Pick<StudyReport, 'node' | 'labels' | 'stacks' | 'equity' | 'pCalled' | 'breakEven' | 'mode' | 'bf' | 'diffBb' | 'many' | 'vsShove' | 'needShare'> & ChipUnits,
   cls: number, bounties: number[] | null, bountyBb: number | null,
 ): string[] {
   const out: string[] = [];
@@ -28,7 +28,7 @@ export function explainDecision(
   if (node.action === 'call' && r.vsShove && Number.isFinite(eq)) {
     const verdict = tie ? 'gần như ngang fold' : d > 0 ? 'call có lời' : 'chưa đủ để call';
     tieShown = tie;
-    out.push(`Equity của tay này vs range shove của ${labels[node.opener]}: ${pct(r.vsShove[cls], 1)}.${behind.length ? ` Tính cả người sau có thể vào thêm, trung bình bạn ăn ${pct(eq, 1)} số chip mình tranh được` : ''} → ${verdict}.`);
+    out.push(`Equity của tay này vs range shove của ${labels[node.opener]}: ${pct(r.vsShove[cls], 1)}.${behind.length ? ` Tính cả người sau có thể vào thêm, trung bình bạn ăn ${pct(eq, 1)} số chip mình tranh được${r.needShare ? `, cần ${pct(r.needShare[cls], 1)} để hoà vốn (nhiều người vào thì pot lớn hơn, nên cần ít hơn)` : ''}` : ''} → ${verdict}.`);
   } else if (node.action === 'call') {
     if (Number.isFinite(r.breakEven) && Number.isFinite(eq)) {
       const verdict = tie ? '≈ ngang EV (solver trộn call / fold)' : d > 0 ? 'đủ' : 'không đủ';

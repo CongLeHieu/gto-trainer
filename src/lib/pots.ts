@@ -27,7 +27,7 @@ export function priceOf(bet: readonly number[], dead: number, hero: number, live
 export function priceText({ pot, toCall, total = pot }: Price, icm = false, canCall = true, behind = false): string {
   const head = total > pot + EPS ? `Pot ${fmtBb(total)}bb (${behind ? 'lúc này bạn tranh được' : 'bạn thắng được tối đa'} ${fmtBb(pot)}bb)` : `Pot ${fmtBb(pot)}bb`;
   if (toCall <= EPS || !canCall) return `${head}.`;
-  return `${head}, call thêm ${fmtBb(toCall)}bb: cần khoảng ${Math.round((100 * toCall) / (pot + toCall))}% equity nếu chỉ tính chip${icm ? ' (ICM đòi cao hơn)' : ''}.${behind ? ' Sau bạn còn người chưa hành động, nên thực tế cần cao hơn mức này một chút.' : ''}`;
+  return `${head}, call thêm ${fmtBb(toCall)}bb: cần khoảng ${Math.round((100 * toCall) / (pot + toCall))}% equity nếu chỉ tính chip${icm ? ' (ICM đòi cao hơn)' : ''}.${behind ? ' Sau bạn còn người chưa hành động, nên riêng với người vừa cược, equity cần cao hơn mức này một chút.' : ''}`;
 }
 
 export interface Pot {
