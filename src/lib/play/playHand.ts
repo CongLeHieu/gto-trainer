@@ -85,6 +85,9 @@ export interface SizeRange { kind: 'bet' | 'raise'; min: number; max: number; ba
 export interface Ask { street: PlayStreet; options: PlayOption[]; pot: number; toCall: number; size?: SizeRange }
 /** The player's answer: the index of an option, or a bet or raise of his own size. */
 export type Choice = number | { to: number };
+/** Whether a choice is one of the options, or a size the player may type. */
+export const fits = (c: Choice, options: readonly PlayOption[], size?: SizeRange): boolean =>
+  (typeof c === 'number' ? Number.isInteger(c) && c >= 0 && c < options.length : !!size && c.to >= size.min - 1e-9 && c.to <= size.max + 1e-9);
 
 export interface PlayView {
   seed: number;
@@ -309,7 +312,7 @@ export function openTable(deps: Pick<PlayDeps, 'choose' | 'show'>, first: PlayVi
     async askHero(options: PlayOption[], size?: SizeRange): Promise<Choice> {
       t.show({ status: 'ask', ask: { street: t.v.street, options, pot: t.v.pot, toCall: Math.min(t.v.stack.hero, Math.max(0, t.v.bet.bot - t.v.bet.hero)), ...(size ? { size } : {}) } });
       const i = await deps.choose(t.v);
-      if (typeof i === 'number' ? !(Number.isInteger(i) && i >= 0 && i < options.length) : !(size && i.to >= size.min - 1e-9 && i.to <= size.max + 1e-9)) throw new Error('Lựa chọn không hợp lệ');
+      if (!fits(i, options, size)) throw new Error('Lựa chọn không hợp lệ');
       t.show({ status: 'think', ask: null });
       return i;
     },

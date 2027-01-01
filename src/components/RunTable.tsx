@@ -9,8 +9,8 @@ import { visibleBottom } from './places';
 import { KEYS, OwnSize, STREET_LABELS } from './PlayTable';
 import { cardToString } from '../lib/cards';
 import { fmtBb } from '../lib/format';
-import type { Choice, PlayOption } from '../lib/play/playHand';
-import type { TableView } from '../lib/play/tableHand';
+import type { Choice } from '../lib/play/playHand';
+import type { TableAsk, TableView } from '../lib/play/tableHand';
 import { pctRow } from '../lib/preflopStudy';
 import { tableLabel } from '../lib/tournament';
 
@@ -19,11 +19,10 @@ const bb = (x: number) => `${fmtBb(Math.round(x * 10) / 10)}bb`;
 const DEEP_JAM = 18;
 const cardsText = (cards: readonly number[]) => cards.map(cardToString).join(' ');
 
-/** The option a key stands for: F, C, A (all-in) or its number. */
-export function keyOption(options: readonly PlayOption[], key: string): number {
-  if (/^[1-9]$/.test(key)) return +key <= options.length ? +key - 1 : -1;
-  const k = key.toUpperCase();
-  return options.findIndex((o) => (o.kind === 'allin' ? 'A' : KEYS[o.kind]) === k);
+/** What a key stands for: F, C, A (all-in, also where the solution has none) or the number of an option. */
+export function keyChoice({ options, size }: TableAsk, key: string): Choice | null {
+  const k = key.toUpperCase(), i = /^[1-9]$/.test(key) ? (+key <= options.length ? +key - 1 : -1) : options.findIndex((o) => (o.kind === 'allin' ? 'A' : KEYS[o.kind]) === k);
+  return i >= 0 ? i : k === 'A' && size ? { to: size.max } : null;
 }
 
 export function RunTable({ v, act, result, icm, next, busy }: {

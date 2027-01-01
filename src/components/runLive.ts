@@ -2,12 +2,12 @@
 // kept in the browser, so that a reload in the middle of a hand comes back to the same turn.
 import { compute } from '../lib/compute';
 import { isObject } from '../lib/num';
-import type { Choice } from '../lib/play/playHand';
+import { Choice, fits } from '../lib/play/playHand';
 import { playTable, TableDeps, TableRules, TableView } from '../lib/play/tableHand';
 import type { PreflopSolution } from '../lib/preflopService';
 import { browserStore, readJson } from '../lib/settingsStorage';
 import type { HandPlan } from '../lib/tourneyRun';
-import { liveSolve } from './playBotRun';
+import { liveSolve } from './liveSolve';
 
 const KEY = 'gto.tourneyRunHand';
 /** A choice and the question it answered. */
@@ -52,13 +52,13 @@ export function startLive(id: string, plan: HandPlan, rules: TableRules): LiveHa
   let answer: ((c: Choice) => void) | null = null, isReady: (v: TableView) => void = () => {}, failed: (e: unknown) => void = () => {};
   const ready = new Promise<TableView>((ok, no) => { isReady = ok; failed = no; });
   const deps: TableDeps = {
-    preflop: (game, opener, icm) => live(compute<PreflopSolution>({ kind: 'preflop', game, opener, ...(icm ? { icm } : {}) })),
+    preflop: (game, opener, icm) => live(compute<PreflopSolution>({ kind: 'preflop', game, opener, ...(icm ? { icm, lean: true } : {}) }, { signal })),
     solve: (config, limits, ahead) => liveSolve(config, limits, ahead ? either(signal, ahead) : signal),
     show: (v) => { if (signal.aborted) return; hand.view = v; hand.onView?.(v); },
     choose: (v) => {
       signal.throwIfAborted();
       const old = kept.shift(), again = old?.q === question(v) ? old.c : undefined, { options, size } = v.ask!;
-      if (again !== undefined && (typeof again === 'number' ? again >= 0 && again < options.length : !!size && again.to >= size.min && again.to <= size.max)) {
+      if (again !== undefined && fits(again, options, size)) {
         choices.push(old!);
         return Promise.resolve(again);
       }

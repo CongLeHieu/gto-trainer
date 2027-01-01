@@ -13,10 +13,9 @@ import { Choice, playHand, PlayDeps, PlayView, SolveLimits } from '../lib/play/p
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
 import { flopsOf, PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
 import type { CalledPot } from '../lib/preflop';
-import { PostflopConfig, STALE_SOLVE } from '../lib/postflop/postflop';
-import { loadActionEvInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
 import { fetchGridJson, PreflopGridFileError, PreflopSolution } from '../lib/preflopService';
 import { browserStore, readJson } from '../lib/settingsStorage';
+import { liveSolve } from './liveSolve';
 import { moduleStore } from './moduleStore';
 
 /** The opponent whose type is drawn at random and guessed (T-11c, lib/play/hidden.ts). */
@@ -110,29 +109,6 @@ const lately = new Map<string, number[]>();
 const flopKey = (spot: PlaySpot, pot: CalledPot) => `${spot.id} ${pot}`;
 /** Time (ms) between the streets when both are all-in. */
 const RUNOUT_MS = 1100;
-
-/** A street solved in the worker. The solve ends with `signal`. */
-export async function liveSolve(config: PostflopConfig, limits: SolveLimits, signal: AbortSignal): ReturnType<PlayDeps['solve']> {
-  const live = <T>(p: Promise<T>): Promise<T> => p.then((x) => { signal.throwIfAborted(); return x; });
-  const run = () => live(solvePostflopInWorker({ config, ...limits }, { signal }));
-  const sol = await run();
-  let token = sol.token, again: Promise<void> | null = null;
-  return {
-    sol,
-    // the worker keeps its last solve only: when the other table (Đấu bot / Giải tay đôi) has solved since, this one is solved again
-    actionEv: async (node, reach, skew) => {
-      const asked = token;
-      try {
-        return await live(loadActionEvInWorker(asked, node, reach, skew));
-      } catch (e) {
-        signal.throwIfAborted();
-        if ((e as Error).message !== STALE_SOLVE) throw e;
-        if (token === asked) await (again ??= run().then((x) => { token = x.token; }).finally(() => { again = null; }));
-        return live(loadActionEvInWorker(token, node, reach, skew));
-      }
-    },
-  };
-}
 
 /** A table where one hand at a time is played: the player's answers, the loaders, and dropping the hand for a new one. */
 export function playTable(fresh = false) {

@@ -2,6 +2,8 @@
 // tournament run plays its hands with small raises on it (docs/TRAINER.md §7.1). Seats are in action order before the flop (UTG … SB, BB).
 // Chips in big blinds. Pure: every action returns a new state.
 
+import { postflopOrder } from '../preflop';
+
 const EPS = 1e-9;
 
 export interface Betting {
@@ -54,12 +56,9 @@ export function startPreflop(live: readonly number[], blind: readonly number[]):
   return { ...s, turn: nextTurn(s, null) };
 }
 
-/** After the flop the small blind acts first; heads-up the big blind does. */
-export const postflopOrder = (n: number): number[] => (n === 2 ? [1, 0] : Array.from({ length: n }, (_, i) => (n - 2 + i) % n));
-
 /** The next street: the bets go to the middle. */
 export function nextStreet(s: Betting): Betting {
-  const n = s.bet.length, out: Betting = { ...s, bet: s.bet.map(() => 0), acted: s.bet.map(() => false), order: postflopOrder(n), level: 0, step: 1, turn: null };
+  const n = s.bet.length, out: Betting = { ...s, bet: s.bet.map(() => 0), acted: s.bet.map(() => false), order: s.bet.map((_, p) => p).sort((a, b) => postflopOrder(n, a) - postflopOrder(n, b)), level: 0, step: 1, turn: null };
   return { ...out, turn: nextTurn(out, null) };
 }
 

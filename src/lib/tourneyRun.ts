@@ -535,7 +535,7 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct):
 export const fmtStack = (x: number): string => fmtBb(Math.round(x * 10) / 10);
 const cardsText = (c: readonly number[]) => c.map((x) => RANKS[x >> 2] + SUIT_SYMBOLS[x & 3]).join(' ');
 
-const nameOf = (plan: HandPlan, p: number) => (p === plan.heroPos ? `Bạn (${plan.labels[p]})` : plan.labels[p]);
+export const nameOf = (plan: HandPlan, p: number) => (p === plan.heroPos ? `Bạn (${plan.labels[p]})` : plan.labels[p]);
 const bustText = (plan: HandPlan, b: { pos: number; place: number }) => `${nameOf(plan, b.pos)} bị loại (hạng ${b.place})`;
 
 /** The cards at a showdown and who won what; empty without one. */

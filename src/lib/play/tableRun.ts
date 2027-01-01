@@ -1,7 +1,7 @@
 // The hands of the tournament run that are played with small raises (R-3): when a table has them, and what a finished hand leaves in the
 // run's records and log (tourneyRun.ts finishHand).
 import { HAND_CLASSES } from '../hands';
-import { FinishExtra, FreeDecision, HandPlan, HandResult, RunDecision, RunState, showdownText } from '../tourneyRun';
+import { FinishExtra, FreeDecision, HandPlan, HandResult, nameOf, RunDecision, RunState, showdownText } from '../tourneyRun';
 import type { TableAct, TableDecision, TableView } from './tableHand';
 
 const STREETS_TEXT = { preflop: '', flop: 'Flop: ', turn: 'Turn: ', river: 'River: ' };
@@ -10,7 +10,7 @@ const short = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
 
 /** The hand in one line: folds before anybody is in are left out. */
 export function tableText(plan: HandPlan, acts: readonly TableAct[], res: HandResult): string {
-  const who = (p: number) => (p === plan.heroPos ? `Bạn (${plan.labels[p]})` : plan.labels[p]);
+  const who = (p: number) => nameOf(plan, p);
   const first = acts.findIndex((a) => a.text !== 'Fold'), told = acts.filter((a, i) => a.text !== 'Fold' || a.street !== 'preflop' || a.seat === plan.heroPos || (first >= 0 && i > first && acts.slice(0, i).some((b) => b.seat === a.seat && b.text !== 'Fold')));
   const parts = (['preflop', 'flop', 'turn', 'river'] as const).flatMap((s) => {
     const xs = told.filter((a) => a.street === s);

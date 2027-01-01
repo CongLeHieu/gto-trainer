@@ -34,7 +34,7 @@ import {
 } from '../lib/tourneyRun';
 import { hasRaises, type TableView } from '../lib/play/tableHand';
 import { tableRecord, tableShown } from '../lib/play/tableRun';
-import { keyOption, RunTable } from './RunTable';
+import { keyChoice, RunTable } from './RunTable';
 import { dropKept, LiveHand, startLive } from './runLive';
 import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
@@ -283,9 +283,8 @@ export function TourneyRun() {
         return;
       }
       if (s.table) {
-        const { ask } = s.table.view, i = ask ? keyOption(ask.options, e.key) : -1;
-        if (i >= 0) s.table.live.act(i);
-        else if (ask?.size && e.key.toUpperCase() === 'A') s.table.live.act({ to: ask.size.max });
+        const { ask } = s.table.view, c = ask && keyChoice(ask, e.key);
+        if (c !== null) s.table.live.act(c);
         return;
       }
       if (!s.cur) return;
