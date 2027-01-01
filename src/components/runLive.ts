@@ -15,7 +15,7 @@ export const RUNOUT_MS = 1100;
 /** A choice and the question it answered. */
 interface Answer { q: string; c: Choice }
 /** `id`: which hand of which run. */
-interface Kept { id: string; choices: Answer[]; /** His answer to the shove, when the hand went on after it. */ pre?: HeroAct }
+interface Kept { id: string; choices: Answer[]; /** His answers to the shove (and to an all-in over it), when the hand went on after them. */ pre?: HeroAct[] }
 /** The question in words: a villain can act otherwise when the street is solved again, and then the old answer does not count. */
 const question = (v: TableView): string => { const a = v.ask!; return [a.street, a.pot.toFixed(2), a.toCall.toFixed(2), ...v.acts.map((x) => `${x.seat}${x.text}`), ...a.options.map((o) => o.label)].join('|'); };
 
@@ -24,9 +24,12 @@ function keptChoices(id: string): Answer[] {
   const x = readJson(KEY);
   return isObject(x) && x.id === id && Array.isArray(x.choices) && x.choices.every((y) => isObject(y) && typeof y.q === 'string' && isChoice(y.c)) ? [...x.choices] : [];
 }
-/** His answer to the shove of hand `id`, which goes on after the flop. */
-export const keepPre = (id: string, pre: HeroAct) => { if (keptPre(id) !== pre) browserStore.setItem(KEY, JSON.stringify({ id, choices: [], pre } satisfies Kept)); };
-export const keptPre = (id: string): HeroAct | undefined => { const x = readJson(KEY); return isObject(x) && x.id === id && ['play', 'over', 'fold'].includes(x.pre as string) ? x.pre as HeroAct : undefined; };
+/** His answers to the shove of hand `id`, which goes on: after the flop, or with an all-in over his call. */
+export const keepPre = (id: string, pre: HeroAct[]) => { if (keptPre(id).join() !== pre.join()) browserStore.setItem(KEY, JSON.stringify({ id, choices: [], pre } satisfies Kept)); };
+export const keptPre = (id: string): HeroAct[] => {
+  const x = readJson(KEY), pre = isObject(x) && x.id === id ? [x.pre].flat() : [];
+  return pre.every((y) => ['play', 'over', 'fold'].includes(y as string)) ? pre as HeroAct[] : [];
+};
 export const dropKept = () => browserStore.removeItem(KEY);
 
 /** Aborts with the first of the two (AbortSignal.any is missing in browsers still in use). */

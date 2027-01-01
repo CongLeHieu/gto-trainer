@@ -11,6 +11,8 @@ const PREMIUM = new Set(['AA', 'KK', 'QQ', 'AKs', 'AKo']);
 const CHEAP_OVERCALL = 0.25;
 /** The same on chips alone behind one caller: the second call of a shove of 5bb or less (qa/scripts/multicall-nash.mts: as wide as the first one). */
 const CHEAP_SECOND = 0.29;
+/** The same behind an all-in over the shove: only the rest of a short stack, or a small part of a pot with three players. */
+const CHEAP_BEHIND_OVER = 0.15;
 const TEN = 8, FIVE = 3, NINE = 7;
 /** Hands that still win enough against two ranges: pairs from 55, two cards from the ten up, A9s (measured with overcall.ts, qa/scripts/r4-overcall.mts). */
 const standsUp = (cls: number): boolean => {
@@ -20,9 +22,19 @@ const standsUp = (cls: number): boolean => {
 /**
  * The rule for villains behind a shove and a call: `freq` = the solver's call frequency against the shove alone. `wide`: on chips
  * alone with one caller so far; with more callers, or under ICM, only the premium hands make money. `u` above 1: he has folded.
+ * `over`: somebody went all-in over the shove with a strong hand: a price that is good against the shove alone is not.
  */
-export const overcallOk = (cls: number, freq: number, u: number, price: number, wide = false): boolean =>
-  price <= (wide ? CHEAP_SECOND : CHEAP_OVERCALL) ? u < freq : u <= 1 && freq >= 0.5 && (PREMIUM.has(HAND_CLASSES[cls].label) || (wide && standsUp(cls)));
+export const overcallOk = (cls: number, freq: number, u: number, price: number, wide = false, over = false): boolean =>
+  price <= (over ? CHEAP_BEHIND_OVER : wide ? CHEAP_SECOND : CHEAP_OVERCALL) ? u < freq : u <= 1 && freq >= 0.5 && (PREMIUM.has(HAND_CLASSES[cls].label) || (wide && standsUp(cls)));
+
+/**
+ * A villain who goes in behind a short shove with chips and players behind him goes all-in over it with pairs and aces, to be alone against
+ * the shover; hands that like company (KQ, JTs) just call (`qa/scripts/over-or-call.mts`). Behind a caller: with the premium hands.
+ */
+export const goesOver = (cls: number, behindCaller: boolean): boolean => {
+  const { label } = HAND_CLASSES[cls];
+  return (label.length === 2 || label[0] === 'A') && (!behindCaller || PREMIUM.has(label));
+};
 
 /**
  * How often villain `j` calls the shove with his class. A blind between them that is all-in on its post has always called first, so the

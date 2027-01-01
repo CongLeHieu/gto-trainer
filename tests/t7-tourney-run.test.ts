@@ -38,7 +38,7 @@ function playOut(st: RunState, maxHands = 5000): { st: RunState; checks: number 
     if (first.stop) {
       const node = first.stop;
       const f = node.action === 'open' ? strat.push[node.hero][plan.cls[plan.heroPos]] : strat.call[node.opener][node.hero][plan.cls[plan.heroPos]];
-      res = resolveHand(plan, strat, f > 0.5 ? 'play' : 'fold');
+      res = resolveHand(plan, strat, f > 0.5 ? ['play', 'play'] : 'fold');
     }
     if (res.stop) throw new Error('stopped twice');
     const before = chipsOf(st);

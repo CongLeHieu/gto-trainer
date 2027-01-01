@@ -141,8 +141,8 @@ describe('a hand with small raises', () => {
     plan.stacks.splice(0, n, ...plan.stacks.map((_, p) => (p === 0 ? 3 : 9)));
     plan.heroPos = 2;
     const all = (x: number) => HAND_CLASSES.map(() => x), strat: RunStrategy = { push: plan.stacks.map((_, p) => all(p === 0 ? 1 : 0)), call: plan.stacks.map(() => plan.stacks.map((_, p) => all(p === 1 ? 1 : 0))), forced: [] };
-    const acts = (['call', 'callFold'] as const).map((later) => sideStart(plan, strat, { shover: 0, caller: 1, acts: plan.stacks.map((_, p) => (p === 0 ? 'shove' : p === 1 ? later : p === 2 ? 'over' : p === bb ? 'call' : 'fold')), paid: plan.stacks.map((_, p) => (p === 0 ? 3 : p === 1 ? (later === 'call' ? 6 : 3) : p === bb ? 6 : p === 2 ? 6 : 0)), inHand: [0, 1, 2, bb], pots: [], final: [], winner: 0, tie: false } as unknown as HandResult)!.acts.filter((a) => a.text !== 'Fold' || a.seat === 1).map((a) => `${a.seat} ${a.text}`));
-    expect(acts[0]).toEqual(['0 All-in 3bb', '1 Call 3bb', '2 All-in 6bb', `${bb} Call 5bb`, '1 Call 3bb']);
+    const acts = (['call', 'callFold'] as const).map((later) => sideStart(plan, strat, { shover: 0, caller: 1, line: [{ seat: 0, act: 'shove', add: 3 }, { seat: 1, act: 'call', add: 3 }, { seat: 2, act: 'over', add: 6 }, { seat: bb, act: 'call', add: 5 }, { seat: 1, act: later, add: later === 'call' ? 3 : 0 }], acts: plan.stacks.map((_, p) => (p === 0 ? 'shove' : p === 1 ? later : p === 2 ? 'over' : p === bb ? 'call' : 'fold')), paid: plan.stacks.map((_, p) => (p === 0 ? 3 : p === 1 ? (later === 'call' ? 6 : 3) : p === bb ? 6 : p === 2 ? 6 : 0)), inHand: [0, 1, 2, bb], pots: [], final: [], winner: 0, tie: false } as unknown as HandResult)!.acts.filter((a) => a.text !== 'Fold' || a.seat === 1).map((a) => `${a.seat} ${a.text}`));
+    expect(acts[0]).toEqual(['0 All-in 3bb', '1 Call 3bb', '2 All-in 9bb', `${bb} Call 5bb`, '1 Call 3bb']);
     expect(acts[1].slice(-1)).toEqual(['1 Fold']);
   });
   it('with somebody all-in only good hands bet at the side pot', () => {

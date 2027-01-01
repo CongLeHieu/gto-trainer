@@ -6,7 +6,7 @@ import { rng } from './cards';
 import { posts } from './chips';
 import { HAND_CLASSES } from './hands';
 import { gameUtility } from './pushfoldMulti';
-import { type Bust, bustPlaces, callFreq, HandPlan, HandResult, HeroStop, resolveHand, RunStrategy } from './tourneyRun';
+import { type Bust, bustPlaces, callFreq, type HandPlan, type HeroAct, type HeroStop, resolveHand, type RunStrategy } from './tourneyRun';
 
 export interface OvercallEv {
   /** EV(call) − EV(fold) in bb (ICM: bb-equivalent) and its standard error. All-in over the top is not valued: what earlier callers do then is a rule of thumb. */
@@ -30,8 +30,8 @@ function weightsOf(plan: HandPlan, strat: RunStrategy, turn: HeroStop, p: number
   if (live[p] <= blind[p] + 1e-9) return new Float64Array(HAND_CLASSES.length).fill(1);
   // the run itself says who goes in: at the lowest draw every hand that ever does, at the highest only those that always do
   const isIn = (cls: number, u: number): boolean => {
-    const r = resolveHand({ ...plan, cls: plan.cls.map((c, q) => (q === p ? cls : c)), u: plan.u.map((x, q) => (q === p ? u : x)) }, strat);
-    return !!r.stop && r.others.includes(p);
+    const r = resolveHand({ ...plan, cls: plan.cls.map((c, q) => (q === p ? cls : c)), u: plan.u.map((x, q) => (q === p ? u : x)) }, strat, turn.before);
+    return !!r.stop && r.others.includes(p) && r.acts?.[p] === turn.acts?.[p]; // a call and an all-in over the shove are different hands
   };
   return Float64Array.from(HAND_CLASSES, (_, cls) => (!isIn(cls, 0) ? 0 : isIn(cls, 1 - 1e-12) ? 1 : callFreq(strat, opener, p, cls, 1)));
 }
@@ -65,7 +65,7 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
   if (draws.some(({ w }) => !w.some((x) => x > 0))) return null;
   const draw = draws.map(({ p, w }) => ({ p, next: drawer(w, rand) }));
   const { util, chipValue } = gameUtility(plan.game);
-  const behind = Array.from({ length: n - 1 - hero }, (_, i) => hero + 1 + i);
+  const before = turn.before ?? [], behind = before.length ? [] : Array.from({ length: n - 1 - hero }, (_, i) => hero + 1 + i);
   const classOfCombo = new Map(HAND_CLASSES.flatMap((h, i) => h.combos.map(([a, b]) => [a < b ? a * 52 + b : b * 52 + a, i] as const)));
   const seen = new Map<string, number>(), start = posts({ stacks: plan.stacks, ante: plan.game.ante }).live;
   const value = (final: number[]): number => {
@@ -80,11 +80,20 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
     return v;
   };
   const used = new Uint8Array(52);
-  const rest = Math.max(0, start[hero] - posts({ stacks: plan.stacks, ante: plan.game.ante }).blind[hero] - turn.toCall);
   let sum = 0, squares = 0, eq = 0, eq2 = 0, worth = 0, both = 0;
+  const add = (call: number, fold: number, got: number) => {
+    eq += got;
+    eq2 += got * got;
+    worth += call;
+    both += got * call;
+    sum += call - fold;
+    squares += (call - fold) ** 2;
+  };
+  /** Deals in which somebody goes over his call, by who: he calls again or gives up, whichever is worth more there. */
+  const again = new Map<number, { call: [number, number]; quit: [number, number]; fold: number }[]>();
   for (let d = 0; d < deals; d++) {
-    // who folded before the hero stays out, also where `strat` would play his hand (settled ranges, manyCallers.ts): 2 = never
-    const cards = plan.cards.slice(), cls = plan.cls.slice(), u = plan.u.map((x, p) => (p < hero && !inNow.includes(p) ? 2 : x));
+    // who has folded stays out, also where `strat` would play his hand (settled ranges, manyCallers.ts): 2 = never
+    const cards = plan.cards.slice(), cls = plan.cls.slice(), u = plan.u.map((x, p) => ((before.length ? p !== hero : p < hero) && !inNow.includes(p) ? 2 : x));
     // every hand in the pot again when two of them share a card: the joint range, not one after the other
     for (let ok = false; !ok;) {
       used.fill(0);
@@ -108,14 +117,22 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
       u[p] = rand();
     }
     const deal: HandPlan = { ...plan, cards, cls, u, board: [card(), card(), card(), card(), card()] };
-    const [called, folded] = (['play', 'fold'] as const).map((act) => resolveHand(deal, strat, act) as HandResult), call = value(called.final), fold = value(folded.final);
-    const open = called.pots.reduce((a, x) => a + (x.eligible.includes(hero) ? x.amount : 0), 0), got = open > 0 ? Math.min(1, Math.max(0, (called.final[hero] - rest) / open)) : 0;
-    eq += got;
-    eq2 += got * got;
-    worth += call;
-    both += got * call;
-    sum += call - fold;
-    squares += (call - fold) ** 2;
+    const end = (acts: HeroAct[]): [number, number] | number => {
+      const r = resolveHand(deal, strat, acts);
+      if (r.stop) return r.others.find((p) => r.acts?.[p] === 'over') ?? r.others[0];
+      const open = r.pots.reduce((a, x) => a + (x.eligible.includes(hero) ? x.amount : 0), 0);
+      return [value(r.final), open > 0 ? Math.min(1, Math.max(0, (r.final[hero] - (start[hero] - r.paid![hero])) / open)) : 0];
+    };
+    const called = end([...before, 'play']), [fold] = end([...before, 'fold']) as [number, number];
+    if (typeof called === 'number') {
+      const row = { call: end([...before, 'play', 'play']) as [number, number], quit: end([...before, 'play', 'fold']) as [number, number], fold };
+      const rows = again.get(called);
+      if (rows) rows.push(row); else again.set(called, [row]);
+    } else add(called[0], fold, called[1]);
+  }
+  for (const rows of again.values()) {
+    const stay = rows.reduce((a, x) => a + x.call[0] - x.quit[0], 0) > 0;
+    for (const x of rows) { const [v, got] = stay ? x.call : x.quit; add(v, x.fold, got); }
   }
   const diff = sum / deals;
   // what a share of the pot is worth: the line through (share, value of the call) over all deals; the call breaks even where it meets the fold
