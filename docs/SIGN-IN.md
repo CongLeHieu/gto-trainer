@@ -29,9 +29,12 @@ Google refuses sign-in inside the built-in browsers of other apps (`disallowed_u
 ## Step 2: email for everyone (needs an own domain)
 1. The owner buys a domain; add it to Vercel, change the Site URL / redirect URLs, Google branding and origin, `og:url` and the
    image URLs in `index.html` and `supabase/templates/`.
-2. Resend's [acceptable use policy](https://resend.com/legal/acceptable-use) forbids "gambling services or products". This is a study tool without
-   real money, but ask their support first and say so; prefer a domain without "poker" in it.
-   Resend account, add the domain and its DNS records, make an API key.
-3. Supabase → Authentication → SMTP: `smtp.resend.com`, port 465, user `resend`, password = the API key, sender on the domain.
-   The limit becomes 30 emails an hour (can be raised; Resend Free: 100 a day, 3,000 a month).
+2. Mail service: Amazon SES (from 0.10 USD per 1,000 emails). Not Resend: its
+   [acceptable use policy](https://resend.com/legal/acceptable-use) forbids "gambling services or products", it reviews no use case in advance
+   and grants no exceptions; a study tool may be fine, but a closed account would stop every sign-in email. The
+   [AWS policy](https://aws.amazon.com/aup/) does not name gambling. Still prefer a domain without "poker" in it.
+   Owner: AWS account, verify the domain (DNS records), ask for production access (a new account only writes to verified addresses),
+   create SMTP credentials.
+3. Supabase → Authentication → SMTP: the SES host of the region, port, user and password (never in this repo), sender on the domain.
+   The limit becomes 30 emails an hour (can be raised).
 4. Paste `supabase/templates/*.html` (B-75a): custom SMTP unlocks the templates.
