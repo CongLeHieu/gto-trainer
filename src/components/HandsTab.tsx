@@ -224,7 +224,7 @@ function ToPlan({ results, uid }: { results: HhResult[]; uid: string }) {
     setState({ of: results });
     addReal(uid, results).then((n) => setState({ of: results, n }), (e: Error) => setState({ of: results, err: e.message }));
   };
-  if (cur?.n !== undefined) return <p className="small" role="status">Đã đưa {cur.n} quyết định vào <button type="button" className="link" onClick={() => go('plan')}>Kế hoạch luyện</button>: lỗi hay lặp lại sẽ thành bài luyện.</p>;
+  if (cur?.n !== undefined) return <p className="small" role="status" tabIndex={-1} ref={(el) => el?.focus({ preventScroll: true })}>Đã đưa {cur.n} quyết định vào <button type="button" className="link" onClick={() => go('plan')}>Kế hoạch luyện</button>: lỗi hay lặp lại sẽ thành bài luyện.</p>;
   return (
     <div className="hh-plan">
       <button type="button" disabled={!!cur && !cur.err} onClick={save}>Đưa vào Kế hoạch luyện</button>
@@ -339,7 +339,7 @@ export function HandsTab({ uid = '' }: { uid?: string }) {
       {results.length > 0 && (
         <div className="panel">
           <Summary results={results} total={total} running={running} />
-          {used ? <p className="small">Chấm theo <b>{used.icm ? 'ICM' : 'chip và bounty'}</b>, còn {fmtInt(used.playersLeft)}/{fmtInt(used.settings.fieldSize)} người{used.fromBb > 0 && `, từ big blind ${fmtInt(used.fromBb)}`}.{used.icm && ' EV mất ở các quyết định này tính bằng bb tương đương: phần tiền mất đổi ra chip của bạn.'}</p> : <p className="small muted">Chấm theo chip: chưa tính tiền thưởng (ICM) và bounty.</p>}
+          {used ? <p className="small">Chấm theo <b>{used.icm ? (results.some((r) => isBountyHand(r.hand)) ? 'ICM và bounty' : 'ICM') : 'chip và bounty'}</b>, còn {fmtInt(used.playersLeft)}/{fmtInt(used.settings.fieldSize)} người{used.fromBb > 0 && `, từ big blind ${fmtInt(used.fromBb)}`}.{used.icm && ' EV mất ở các quyết định này tính bằng bb tương đương: phần tiền mất đổi ra chip của bạn.'}</p> : <p className="small muted">Chấm theo chip: chưa tính tiền thưởng (ICM) và bounty.</p>}
           {!running && results.some((r) => 'grade' in r.result) && <ToPlan results={results} uid={uid} />}
           <div className="row small hh-filters">
             <label><input type="checkbox" checked={onlyErrors} onChange={(e) => store.set({ onlyErrors: e.target.checked })} /> Chỉ hiện sai sót ({GRADE_LABELS.inaccuracy} trở lên)</label>
@@ -349,7 +349,7 @@ export function HandsTab({ uid = '' }: { uid?: string }) {
               <option value="loss">EV mất nhiều nhất</option>
             </select></label>
           </div>
-          <div className="hh-table-wrap">
+          <div className="hh-table-wrap scroll-x">
             <table className="hh-table">
               <thead>
                 <tr><th>Hand</th><th>Vị trí</th><th>Bài</th><th>Tình huống</th><th>Bạn chơi</th><th>Nên chơi</th><th>EV mất</th><th>Đánh giá</th><th>Mô hình</th></tr>
@@ -360,7 +360,7 @@ export function HandsTab({ uid = '' }: { uid?: string }) {
             {shown.length > MAX_ROWS && <p className="muted small">Đang hiện {MAX_ROWS} / {shown.length} dòng: dùng bộ lọc hoặc sắp xếp theo EV mất để xem các lỗi lớn nhất.</p>}
           </div>
           <p className="muted small">
-            Kết quả gần đúng, không phải GTO chính xác. Dưới 13bb dùng push/fold với stack thật của bàn (gặp open raise hoặc min-raise ở 10–13bb thì giải lời giải preflop bằng stack thật); từ 13bb, khi chấm theo chip, dùng lời giải preflop tính sẵn (mọi stack bằng nhau, cỡ open và ante gần nhất, xem cột Mô hình), rồi chỗ nào bị tính là lỗi
+            Kết quả gần đúng, không phải GTO chính xác. Dưới 13bb dùng push/fold với stack thật của bàn (gặp open raise hoặc min-raise ở 10–13bb thì giải lại preflop bằng stack thật); từ 13bb, khi chấm theo chip, dùng lời giải preflop tính sẵn (mọi stack bằng nhau, cỡ open và ante gần nhất, xem cột Mô hình), rồi chỗ nào bị tính là lỗi
             thì giải lại bằng stack thật. Quyết định đã được chấm đúng thì không giải lại, nên lỗi chỉ lộ ra với stack thật có thể bị sót. Chưa chấm: pot có limp
             (trừ SB limp và BB sau SB limp), từ hai người call open trở lên, call hoặc 4-bet nhỏ sau một 3-bet của người khác, gặp 4-bet trở lên, 3-bet và 4-bet cỡ quá khác lời giải, stack trên 70bb.
           </p>

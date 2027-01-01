@@ -1,6 +1,7 @@
 // State of "Tra cứu → Sau flop": the spot and question of the report, and the hand being walked through, street by street. Lives in the
 // module, so it is there when the player comes back to the view.
 import { compute } from '../lib/compute';
+import { cardToString } from '../lib/cards';
 import raw from '../lib/play/flop-report.json';
 import { FlopReport, IcmStage, nextRange, OWN_FLOP_LIMITS, ownFlopConfig, PackedReport, realHands, reportKey, sameFlop, stageGame, stageWorth, unpackReport } from '../lib/play/flopLookup';
 import { decodeFlop, flopFileName, lossOf, SolvedFlop } from '../lib/play/flopSet';
@@ -64,6 +65,7 @@ let job: AbortController | null = null;
 /** A street solved again for the losses of a hand, after the worker went on to another one. */
 let again: AbortController | null = null;
 export function stopLookup() {
+  if (!lookup.get().streets.length) place = null; // nothing was opened
   again?.abort();
   job?.abort();
   job = null;
@@ -79,6 +81,7 @@ async function run(text: string, slow: boolean, f: (signal: AbortSignal) => Prom
     const streets = await f(mine.signal);
     if (!mine.signal.aborted) lookup.set({ streets, busy: null });
   } catch (e) {
+    place = null;
     if (!mine.signal.aborted) lookup.set({ error: (e as Error).message, busy: null });
   }
   if (job === mine) job = null;
@@ -89,6 +92,9 @@ export function pickSpot(spot: PlaySpot, pot: CalledPot) {
   const pots = spot.pots.filter((p) => reportOf(spot, p));
   lookup.set({ spot: spot.id, pot: pots.includes(pot) ? pot : pots[0], line: null, type: null, streets: [], error: '', ...(spot.players === 2 ? { model: 'chips' } : {}) });
 }
+/** Where the list stood when a flop was opened from it, and which one. */
+let place: { k: number; y: number } | null = null;
+export const takePlace = () => { const x = place; place = null; return x; };
 export function closeHand() {
   stopLookup();
   lookup.set({ streets: [], error: '' });
@@ -130,6 +136,7 @@ const fetchFlop = async (spot: string, pot: CalledPot, i: number, suits: SuitMap
 /** Opens a flop of the report: as shipped for chips, solved in the browser for prizes. */
 export function openFlop(i: number, settings: TournamentSettings, suits: SuitMap = SAME_SUITS) {
   const { spot, pot, model } = lookup.get();
+  place = { k: i, y: scrollY };
   if (model === 'chips') void run('Đang tải flop…', false, async () => [shipped(await fetchFlop(spot, pot, i, suits))]);
   else solveFlop(reportOf(spotNow(lookup.get()), pot)!.flops[i].flop.map((c) => mapCard(suits, c)), settings, { i, suits });
 }
@@ -142,7 +149,7 @@ export function openOwn(cards: number[], settings: TournamentSettings) {
 /** `chips`: the same flop among the shipped ones. */
 function solveFlop(cards: number[], settings: TournamentSettings, chips?: { i: number; suits: SuitMap }) {
   const st = lookup.get(), spot = spotNow(st), { pot, model } = st;
-  void run('Đang giải flop…', true, async (signal) => {
+  void run(`Đang giải flop ${cards.map(cardToString).join(' ')}…`, true, async (signal) => {
     const icm = model === 'chips' ? null : stageGame(settings, spot, model);
     if (icm && 'reason' in icm) throw new Error(icm.reason);
     const worth = icm ? stageWorth(icm.game, spot) : undefined;

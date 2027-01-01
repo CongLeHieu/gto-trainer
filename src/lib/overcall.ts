@@ -14,6 +14,9 @@ export interface OvercallEv {
   se: number;
   /** Payoff units per bb (ICM: share of the prize pool). */
   chipValue: number;
+  /** His share of the chips he can win, on average, and the share at which call and fold are worth the same (ICM included). */
+  equity?: number;
+  need?: number;
 }
 
 /** Deals played by default: a standard error of about 0.1bb at 10bb stacks. */
@@ -70,7 +73,8 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
     return v;
   };
   const used = new Uint8Array(52);
-  let sum = 0, squares = 0;
+  const rest = Math.max(0, start[hero] - posts({ stacks: plan.stacks, ante: plan.game.ante }).blind[hero] - turn.toCall);
+  let sum = 0, squares = 0, eq = 0, eq2 = 0, worth = 0, both = 0;
   for (let d = 0; d < deals; d++) {
     const cards = plan.cards.slice(), cls = plan.cls.slice(), u = plan.u.slice();
     // every hand in the pot again when two of them share a card: the joint range, not one after the other
@@ -96,10 +100,21 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
       u[p] = rand();
     }
     const deal: HandPlan = { ...plan, cards, cls, u, board: [card(), card(), card(), card(), card()] };
-    const [call, fold] = (['play', 'fold'] as const).map((act) => value((resolveHand(deal, strat, act) as HandResult).final));
+    const [called, folded] = (['play', 'fold'] as const).map((act) => resolveHand(deal, strat, act) as HandResult), call = value(called.final), fold = value(folded.final);
+    const open = called.pots.reduce((a, x) => a + (x.eligible.includes(hero) ? x.amount : 0), 0), got = open > 0 ? Math.min(1, Math.max(0, (called.final[hero] - rest) / open)) : 0;
+    eq += got;
+    eq2 += got * got;
+    worth += call;
+    both += got * call;
     sum += call - fold;
     squares += (call - fold) ** 2;
   }
   const diff = sum / deals;
-  return { diff, se: Math.sqrt(Math.max(0, squares / deals - diff * diff) / deals), chipValue };
+  // what a share of the pot is worth: the line through (share, value of the call) over all deals; the call breaks even where it meets the fold
+  const equity = eq / deals, slope = (both / deals - equity * (worth / deals)) / (eq2 / deals - equity * equity);
+  const need = equity - diff / slope;
+  return {
+    diff, se: Math.sqrt(Math.max(0, squares / deals - diff * diff) / deals), chipValue,
+    ...(slope > 0 && need > 0 && need < 1 ? { equity, need } : {}),
+  };
 }

@@ -13,7 +13,9 @@ import { clearReal, loadReal, realHistory } from './realHandsRun';
 import { Term } from './Term';
 import { go, Place } from './places';
 import { planBar } from './trainerView';
-import { useTournamentSettings } from './TournamentSettings';
+import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
+import { SUIT_SYMBOLS } from '../lib/cards';
+import { EVENT_LABELS, tableLabel } from '../lib/tournament';
 import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
 import { BotDecision, botLeaks, botSpotLabel, botWorst, BOT_HISTORY_MAX, BOT_POT_LABELS } from '../lib/play/botHistory';
 import { SITUATION_LABELS } from '../lib/hhAnalysis';
@@ -207,10 +209,13 @@ function Leaks({ leaks, n, play }: { leaks: LeakGroup[]; n: number; play: (group
   );
 }
 
+/** "Ah 5h" as "A♥ 5♥". */
+const suited = (cards: string) => cards.replace(/([2-9TJQKA])([cdhs])/g, (_, r: string, s: string) => r + SUIT_SYMBOLS['cdhs'.indexOf(s)]);
 const MODEL_TEXT = { chip: 'theo chip', bounty: 'theo chip và bounty', icm: 'theo ICM' } as const;
 
 /** The player's own tournament hands (T-8b): where they lose most, and the drill of it. */
 function RealHands({ uid, play }: { uid: string; play: (group: string) => void }) {
+  const settings = useTournamentSettings(), openSettings = useOpenSettings();
   const { rows, loading, err } = realHistory.use();
   const leaks = useMemo(() => realLeaks(rows), [rows]), worst = useMemo(() => realWorst(rows), [rows]);
   const hands = useMemo(() => new Set(rows.map((r) => r.hand_no)).size, [rows]);
@@ -240,13 +245,14 @@ function RealHands({ uid, play }: { uid: string; play: (group: string) => void }
                   ))}
                 </ol>
               )}
+              {leaks.some((l) => l.group) && <p className="muted small">Bài luyện chia ván theo giải trong Thiết lập giải ({EVENT_LABELS[settings.eventType]}, {tableLabel(settings.tableSize)}), không phải đúng giải và giai đoạn của các hand này. <button className="link" onClick={() => openSettings()}>Đổi cho giống</button></p>}
               {worst.length > 0 && (
                 <details>
                   <summary className="small">Quyết định tốn nhất ({worst.length})</summary>
                   <ul className="tp-worst small">
                     {worst.map((r) => (
                       <li key={`${r.hand_no} ${r.seq}`}>
-                        <b>{r.spot.cards}</b> <GradeBadge grade={r.grade} /> mất {fmtBb(Math.round(10 * r.ev_loss_bb) / 10)}bb {MODEL_TEXT[r.model]}
+                        <b>{suited(r.spot.cards)}</b> <GradeBadge grade={r.grade} /> mất {fmtBb(Math.round(10 * r.ev_loss_bb) / 10)}bb {MODEL_TEXT[r.model]}
                         <br /><span className="muted">{SITUATION_LABELS[r.kind]} · {r.spot.position} · {r.spot.players} người · {fmtBb(Math.round(10 * r.spot.stack) / 10)}bb · hand #{r.hand_no}</span>
                         <br />Bạn chọn {r.spot.act}, tốt nhất là <b>{r.spot.bestAct}</b>
                       </li>
@@ -255,8 +261,8 @@ function RealHands({ uid, play }: { uid: string; play: (group: string) => void }
                 </details>
               )}
               <p className="small">
-                {ask ? <>Xóa kết quả của {hands} hand đã lưu? <button onClick={() => { setAsk(false); setMsg(''); clearReal(uid).catch((e: Error) => setMsg(e.message)); }}>Xóa</button> <button className="link" onClick={() => setAsk(false)}>Giữ lại</button></>
-                  : <button className="link" onClick={() => setAsk(true)}>Xóa hand đã lưu</button>}
+                {ask ? <>Xoá kết quả của {hands} hand đã lưu? <button onClick={() => { setAsk(false); setMsg(''); clearReal(uid).catch((e: Error) => setMsg(e.message)); }}>Xoá</button> <button className="link" onClick={() => setAsk(false)}>Giữ lại</button></>
+                  : <button className="link" onClick={() => setAsk(true)}>Xoá hand đã lưu</button>}
               </p>
               {msg && <p className="error small" role="alert">{msg}</p>}
             </>
@@ -275,11 +281,20 @@ async function playAt(spot: string) {
   go('bot');
 }
 
+/** Deals the hand of a costly decision again in "Đấu bot". */
+async function playAgain(r: BotDecision): Promise<string> {
+  const { canReplay, replayHand } = await import('./playBotRun');
+  if (!canReplay(r)) return 'Ván này không chia lại được nữa: bộ flop của bot đã đổi từ lúc đó.';
+  if (!replayHand(r)) return 'Bạn đang có ván chưa xong ở Đấu bot: chơi xong ván đó rồi quay lại đây.';
+  go('bot');
+  return '';
+}
+
 const potText = (r: BotDecision) => (r.spot.pot ? `${BOT_POT_LABELS[r.spot.pot]} · ` : '');
 
 /** The whole hands against the bots (T-11e): where the EV goes, by street, and the costliest decisions. */
 function BotLeaks({ retry }: { retry: () => void }) {
-  const { rows, loading, err } = botHistory.use();
+  const { rows, loading, err } = botHistory.use(), [no, setNo] = useState('');
   const leaks = useMemo(() => botLeaks(rows), [rows]), worst = useMemo(() => botWorst(rows), [rows]);
   const hands = useMemo(() => new Set(rows.map((r) => r.hand_id)).size, [rows]);
   return (
@@ -312,12 +327,14 @@ function BotLeaks({ retry }: { retry: () => void }) {
                   <ul className="tp-worst small">
                     {worst.map((r) => (
                       <li key={r.hand_id}>
-                        <b>{r.spot.cards}</b>{r.spot.board && <> trên <b>{r.spot.board}</b></>} <GradeBadge grade={r.grade} /> mất {fmtBb(Math.round(10 * r.ev_loss_bb) / 10)}bb
+                        <b>{suited(r.spot.cards)}</b>{r.spot.board && <> trên <b>{suited(r.spot.board)}</b></>} <GradeBadge grade={r.grade} /> mất {fmtBb(Math.round(10 * r.ev_loss_bb) / 10)}bb
                         <br /><span className="muted">{botSpotLabel(r.spot)} · bạn ngồi {r.spot.seat} · {potText(r)}pot {fmtBb(Math.round(10 * r.pot_bb) / 10)}bb</span>
                         <br />Bạn chọn {r.spot.act}, {r.bot === 'hidden' || r.bot === 'gto' ? 'tốt nhất là' : 'tốt nhất trước bot này là'} <b>{r.spot.bestAct}</b>
+                        {r.spot.again && <><br /><button className="link" onClick={() => void playAgain(r).then(setNo)}>Chơi lại ván này</button></>}
                       </li>
                     ))}
                   </ul>
+                  {no && <p className="small warn" role="alert">{no}</p>}
                 </details>
               )}
               <p className="muted small">Với bot có điểm yếu, điểm so với cách khai thác tốt nhất; với bot GTO và đối thủ ẩn danh, so với solver. Mỗi quyết định tính tối đa 5bb.</p>
@@ -340,7 +357,7 @@ function Review({ cards, learnt, day }: { cards: ReviewCard[]; learnt: number; d
     <div className="panel">
       <h3>Ôn lại tay từng sai</h3>
       <p className="small">Đến hạn: <b>{due.length}</b> · Đang theo dõi: <b>{cards.length}</b> · Đã qua đủ {REVIEW_DAYS.length} lần ôn: <b>{learnt}</b></p>
-      {!cards.length && <p className="muted small">Chưa có tay nào cần ôn. Tay bạn chơi sai sẽ tự quay lại đây sau {REVIEW_DAYS[0]} ngày.</p>}
+      {!cards.length && <p className="muted small">Chưa có tay nào cần ôn. Tay bạn chơi sai trong hai drill push/fold và preflop sẽ tự quay lại đây sau {REVIEW_DAYS[0]} ngày. Câu sai ở «Gặp shove và call» thì kế hoạch xếp thêm cả bài đó.</p>}
       {due.length > REVIEW_MAX && <p className="muted small">Mỗi ngày kế hoạch lấy tối đa {REVIEW_MAX} tay, các tay còn lại chờ những ngày sau.</p>}
       {shown.length > 0 && (
         <details>

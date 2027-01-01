@@ -63,6 +63,9 @@ export function deviation(d: PlayDecision): Deviation | null {
 /** The bot's weakness as the player reads it, with this kind of stack. */
 export const weaknessText = (bot: Bot, pushFold: boolean): string => (pushFold ? bot.short?.text ?? 'Stack ngắn: bot đánh push/fold như solver.' : bot.weakness);
 
+/** The reason to call when this bot has raised the player's bet: a floater's weakness text speaks of bets after a check. */
+export const RAISED_BY_FLOATER = 'Range của bot ở đây có nhiều tay rác đã call từ flop.';
+
 /** Whether the bot's weakness is the reason for playing `best` (realism 4, R-4): else the page gives none. */
 export function weaknessFits(bot: Bot, d: PlayDecision, best: number, pushFold = false): boolean {
   const { kind } = d.options[best];
@@ -98,6 +101,8 @@ export const NO_GRADE_TEXT: Record<NoGrade, string> = {
 /** Why a decision has no grade; before the flop there is no flop to speak of. */
 export const noGradeText = (d: PlayDecision): string | undefined => {
   const why = d.noGrade ?? d.exploit?.noGrade;
+  // only the grade against the weakness is missing
+  if (why && d.grade && !d.noGrade) return `Điểm khai thác: ${NO_GRADE_TEXT[why][0].toLowerCase()}${NO_GRADE_TEXT[why].slice(1)}`;
   if (why === 'size' && d.street !== 'flop') return 'Không chấm: máy chưa giải được đúng cỡ bet này';
   return why === 'offRange' && d.street === 'preflop' ? 'Không chấm: solver không đi tới đây với tay này, nên không có số liệu cho nó' : why && NO_GRADE_TEXT[why];
 };

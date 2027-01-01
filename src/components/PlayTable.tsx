@@ -17,7 +17,7 @@ import { isFlawed } from '../lib/play/bots';
 import { Choice, ExploitGrade, PlayDecision, PlayStreet, PlayView, SizeRange, Who } from '../lib/play/playHand';
 import { visibleBottom } from './places';
 import { DEEP_JAM_BB } from '../lib/play/fairGrade';
-import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice, waitText, weaknessFits, weaknessText } from '../lib/play/review';
+import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, RAISED_BY_FLOATER, rareChoice, waitText, weaknessFits, weaknessText } from '../lib/play/review';
 import { ALLIN_FROM } from '../lib/play/sizes';
 import { playGame } from '../lib/play/spots';
 import { pctRow, preflopGameFromSettings, studyChoice } from '../lib/preflopStudy';
@@ -28,10 +28,10 @@ const bb = (x: number) => `${fmtBb(Math.round(x * 10) / 10)}bb`;
 
 type Option = PlayDecision['options'][number];
 const KEYS: Record<Option['kind'], string> = { fold: 'F', check: 'C', call: 'C', bet: 'B', raise: 'R', allin: 'A' };
-/** The key of each option, as in the drills (B-112): F fold, C check / call, B bet, R raise, A all-in; a second size by its number, which works for all. */
-export const keysOf = (options: readonly Option[]): string[] => options.map((o, i) => (options.findIndex((x) => x.kind === o.kind) === i ? KEYS[o.kind] : String(i + 1)));
+/** The key of each option, as in the drills (B-112): F fold, C check / call, B bet, R raise, A all-in; two sizes by their numbers, which work for all (the letter: the smaller one). */
+export const keysOf = (options: readonly Option[]): string[] => options.map((o, i) => (options.filter((x) => x.kind === o.kind).length === 1 ? KEYS[o.kind] : String(i + 1)));
 /** The option a key stands for, or -1. */
-export const optionOf = (options: readonly Option[], key: string): number => (/^[1-9]$/.test(key) ? (+key <= options.length ? +key - 1 : -1) : keysOf(options).indexOf(key.toUpperCase()));
+export const optionOf = (options: readonly Option[], key: string): number => (/^[1-9]$/.test(key) ? (+key <= options.length ? +key - 1 : -1) : options.findIndex((o) => KEYS[o.kind] === key.toUpperCase()));
 /** An all-in of the shorter stack by the player who has more is a bet that puts the other all-in (B-102). */
 const shown = (o: Option, who: Who, behind?: Record<Who, number>): string =>
   o.kind === 'allin' && behind && behind[who] > 0.05 ? `${o.label.replace('All-in', 'Đặt')} (${who === 'bot' ? 'đủ để bạn all-in' : 'hết stack của bot'})` : o.label;
@@ -117,7 +117,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
             <p className="dr-prompt" role="status">{STREET_LABELS[v.ask.street]}, pot {bb(v.ask.pot)}. {v.ask.options.some((o) => o.kind === 'call') ? `Bạn cần thêm ${bb(v.ask.toCall)} để theo.` : 'Đến lượt bạn.'}</p>
             <div className="row dr-actions" ref={actions}>
               {v.ask.options.map((o, i) => (
-                <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'fold' : o.kind}`} onClick={() => act(i)}>
+                <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'call' : o.kind}`} onClick={() => act(i)}>
                   {shown(o, 'hero', behind)}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / v.ask!.pot)}%</span>} <span className="kbd">({keysOf(v.ask!.options)[i]})</span>
                 </button>
               ))}
@@ -194,7 +194,7 @@ function Lost({ d, g }: { d: PlayDecision; g: Pick<ExploitGrade, 'grade' | 'loss
   return (
     <>
       <GradeBadge grade={g.grade} />
-      {x >= 0.005 && <span className="small">mất {x.toFixed(2)}bb{d.street !== 'preflop' && ` (${Math.max(1, Math.round((100 * x) / d.pot))}% pot)`}</span>}
+      {x >= 0.005 && <span className="small">mất {x.toFixed(2)}bb{d.street !== 'preflop' && ` (${x < 0.01 * d.pot ? 'dưới 1' : Math.round((100 * x) / d.pot)}% pot)`}</span>}
     </>
   );
 }
@@ -232,12 +232,12 @@ export function HandReview({ v, again }: { v: PlayView; again?: () => void }) {
               {deepJamBest(d, v.spot.stackBb) && !d.note && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật. Đừng học theo tần suất all-in ở đây.</p>}
               {d.who === 'hero' && d.street !== 'preflop' && d.street !== 'flop' && d.grade && !d.freq && <p className="small muted">Solver không tới đây với tay này. Điểm vẫn dùng được: nó so các lựa chọn của bạn trước đúng range và cách chơi của bot từ đây trở đi.</p>}
               {!flawed && rareChoice(d) && <p className="small">Solver gần như không chơi cách này, nhưng EV mất rất ít.</p>}
-              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop, v.opponent) : weaknessFits(v.opponent, d, other.exploit, pushFold) && `Điểm yếu của bot: ${weaknessText(v.opponent, pushFold)}`}</p>}
+              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop, v.opponent) : weaknessFits(v.opponent, d, other.exploit, pushFold) && (v.opponent.id === 'floater' && d.options[other.exploit].kind === 'call' && v.log.slice(0, i).some((x) => x.who === 'hero' && x.street === d.street && x.options[x.chosen].kind === 'bet') ? RAISED_BY_FLOATER : `Điểm yếu của bot: ${weaknessText(v.opponent, pushFold)}`)}</p>}
               <p className="small muted pb-mix">
                 {d.options.map((o, k) => (
                   <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>
                     {o.label}{played ? ` ${played[k]}%${share && share[k] !== played[k] ? ` (solver ${share[k]}%)` : ''}` : share ? ` ${share[k]}%` : ''}
-                    {d.who === 'hero' && (flawed ? d.exploit?.grade && d.exploit.loss && ` (khai thác ${lossText(d.exploit.loss[k], d.exploit.best !== undefined && k !== d.exploit.best)})` : d.grade && d.loss && ` (${lossText(d.loss[k], d.best !== undefined && k !== d.best)})`)}
+                    {d.who === 'hero' && (flawed && d.exploit?.grade && d.exploit.loss ? ` (khai thác ${lossText(d.exploit.loss[k], d.exploit.best !== undefined && k !== d.exploit.best)})` : flawed && !(d.grade && d.loss) ? '' : d.grade && d.loss && ` (${flawed ? 'GTO ' : ''}${lossText(d.loss[k], d.best !== undefined && k !== d.best)})`)}
                   </span>
                 ))}
               </p>

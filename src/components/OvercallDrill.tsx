@@ -193,7 +193,7 @@ export function OvercallDrill({ uid }: { uid: string | undefined }) {
           {all.n > today.n && <p className="muted small">Từ trước tới nay trên máy này: {tallyText(all)}.</p>}
           {saveErr && <p className="warn small" role="alert">{saveErr}</p>}
           <p className="muted small">
-            Tay bài được chọn để khoảng một nửa số câu nên call, không theo tần suất ở bàn thật. Các câu được chấm vào {uid ? 'lịch sử của tài khoản' : 'lịch sử trên máy này'} và được tính trong Kế hoạch luyện.
+            Tay bài được chọn để khoảng một nửa số câu nên call, không theo tần suất ở bàn thật. Các câu được chấm vào {uid ? 'lịch sử của tài khoản' : 'lịch sử trên máy này'} và được tính trong Kế hoạch luyện. Ván ở đây không chia lại y hệt được nên câu sai không vào mục «Ôn lại tay từng sai»: nếu bạn mất nhiều EV, kế hoạch sẽ xếp thêm bài này.
             {settings.eventType === 'satellite' && ' Satellite chỉ có giai đoạn giữa giải: gần lúc có vé, gần như không ai call.'}
           </p>
         </div>

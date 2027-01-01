@@ -441,7 +441,7 @@ function DecisionView({ sol, path, suits, street, reach, actionEv, selected, set
   const dash = pending ? '…' : '–';
   return (
     <>
-      <h3 ref={heading} tabIndex={-1}>Lượt {PLAYER[node.player]} · {potLabel(pot, sol.stack, node.x)}</h3>
+      <h3 ref={heading} tabIndex={-1}>Lượt {PLAYER[node.player]} · {potLabel(pot, sol.stack, node.x, node.player)}</h3>
       {node.actions.length === 1 && node.x[0] < sol.stack && (
         <p className="muted small">{PLAYER[node.player]} chỉ được check ở đây (đang tắt donk bet hoặc không có size bet): bấm Check để đi tiếp.</p>
       )}

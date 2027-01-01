@@ -41,24 +41,25 @@ describe('P4-1 P-1: bet / raise / all-in labels count from the start of the stre
     expect(streetStart(sol, path)).toEqual([6, 6]);
   });
 
-  it('a river bet of 50 % of the 24 bb pot reads 12 bb, the all-in reads the 24 bb left', () => {
+  it('a river bet of 50 % of the 24bb pot reads 12 bb, the all-in reads the 24bb left', () => {
     const n = decision(sol, riverRoot);
     const base = streetStart(sol, path);
-    expect(actionLabel(child(sol, riverRoot, 'bet'), n.x, 0, 12, base)).toBe('Bet 50% pot · 12 bb');
-    expect(actionLabel(child(sol, riverRoot, 'allin'), n.x, 0, 12, base)).toBe('All-in 24 bb');
+    expect(actionLabel(child(sol, riverRoot, 'bet'), n.x, 0, 12, base)).toBe('Bet 50% pot · 12bb');
+    expect(actionLabel(child(sol, riverRoot, 'allin'), n.x, 0, 12, base)).toBe('All-in 24bb');
     // facing that bet, IP's raise is told from the street start too, the call by the chips still to put in
     const facing = child(sol, riverRoot, 'bet').child;
     const f = decision(sol, facing);
-    expect(actionLabel(child(sol, facing, 'call'), f.x, 1, 12, base)).toBe('Call 12 bb');
+    expect(actionLabel(child(sol, facing, 'call'), f.x, 1, 12, base)).toBe('Call 12bb');
     const allin = child(sol, facing, 'allin');
-    expect(actionLabel(allin, f.x, 1, 12, base)).toBe('All-in 24 bb');
+    expect(actionLabel(allin, f.x, 1, 12, base)).toBe('All-in 24bb');
     // the turn's own labels are unchanged
-    expect(actionLabel(bet, [0, 0], 0, 12, [0, 0])).toBe('Bet 50% pot · 6 bb');
+    expect(actionLabel(bet, [0, 0], 0, 12, [0, 0])).toBe('Bet 50% pot · 6bb');
   });
 
   it('pot label: pot, stack behind and SPR when no bet is pending', () => {
-    expect(potLabel(12, 30, [6, 6])).toBe('pot 24 bb · còn 24 bb (SPR 1)');
-    expect(potLabel(12, 30, [6, 18])).toBe('pot 36 bb · còn 12 bb');
+    expect(potLabel(12, 30, [6, 6])).toBe('pot 24bb · còn 24bb (SPR 1)');
+    expect(potLabel(12, 30, [6, 18], 0)).toBe('pot 36bb · còn 24bb'); // the player to act, not the one who bet
+    expect(potLabel(12, 30, [6, 18])).toBe('pot 36bb · còn 12bb');
   });
 });
 

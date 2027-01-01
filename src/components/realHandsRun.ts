@@ -42,7 +42,7 @@ export async function addReal(uid: string, results: readonly HhResult[]): Promis
 /** Forgets every kept hand of `uid`. */
 export async function clearReal(uid: string): Promise<void> {
   if (uid) {
-    try { await deleteRealDecisions(uid); } catch (e) { throw why(e, 'Không xóa được'); }
+    try { await deleteRealDecisions(uid); } catch (e) { throw why(e, 'Không xoá được'); }
   } else keepLocal([]);
   if (user === uid) realHistory.set({ rows: [], err: '' });
 }

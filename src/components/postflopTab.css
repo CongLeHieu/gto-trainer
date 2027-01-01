@@ -22,8 +22,12 @@
 .pft-own > button { margin-bottom: 10px; }
 .pft-own p { flex: 1 1 100%; margin-top: 0; }
 .pft-busy p { margin: 8px 0; }
+/* a solve takes minutes: what it does and how to stop it stay in sight */
+.pft-working { position: sticky; bottom: var(--bar, 0px); background: var(--panel); border-top: 1px solid var(--border); z-index: 2; }
+@media (pointer: coarse) { .pft-table button.link { min-height: var(--tap); } }
 .pft-hand h3:focus { outline: none; }
 .pft-hand h3:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 /* too few flops to stand for their type */
-.pft-few { opacity: 0.6; }
+.pft-few .pft-bar { opacity: 0.45; }
+.pft-few td, .pft-few button.link { color: var(--muted); font-style: italic; }
 .pft-model { max-width: 420px; }

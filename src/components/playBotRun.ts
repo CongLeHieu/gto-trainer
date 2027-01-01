@@ -9,6 +9,7 @@ import { flopFileName } from '../lib/play/flopSet';
 import { countHand } from '../lib/play/handsToday';
 import { addHiddenHand, hideType, HiddenSession, newSession, parseRecord, parseSession, storeSession } from '../lib/play/hidden';
 import { Choice, playHand, PlayDeps, PlayView, SolveLimits } from '../lib/play/playHand';
+import { BotDecision, potOf, setTag } from '../lib/play/botHistory';
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
 import { flopsOf, PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
 import type { CalledPot } from '../lib/preflop';
@@ -184,8 +185,10 @@ export const canRepeat = (st: PlayState): boolean => st.view?.status === 'done' 
 
 /** Deals the finished hand once more, with the same cards: practice, so it counts nowhere. */
 export async function repeatHand(): Promise<void> {
-  if (!last || !canRepeat(playStore.get())) return;
-  const { spot, opens, seed, bot } = last, repeat = playStore.get().repeat + 1;
+  if (canRepeat(playStore.get())) await dealAgain(playStore.get().repeat + 1);
+}
+async function dealAgain(repeat: number): Promise<void> {
+  const { spot, opens, seed, bot } = last!;
   lately.clear();
   latelyBefore.forEach((x, k) => lately.set(k, x));
   playStore.set({ dealing: true, error: '' });
@@ -194,6 +197,20 @@ export async function repeatHand(): Promise<void> {
   } catch (e) {
     playStore.set({ error: (e as Error).message, dealing: false });
   }
+}
+
+/** Whether a stored decision's hand can be dealt again: same flops as then, one of the tables of this page. */
+export const canReplay = ({ bot, spot: s }: BotDecision): boolean => bot !== HIDDEN && s.again?.set === setTag && PLAY_SPOTS.some((x) => x.id === s.spot);
+/** Deals the hand of a stored decision again, with the same cards and flop (repeatHand). False while another hand is being played. */
+export function replayHand({ bot: id, spot: s }: BotDecision): boolean {
+  const st = playStore.get(), spot = PLAY_SPOTS.find((x) => x.id === s.spot), { again } = s;
+  if (!spot || !again || inPlay(st)) return false;
+  const bot = botOf(id);
+  if (!openSession(st)) setConfig({ bot: bot.id, spot: spot.id });
+  last = { spot, opens: again.opens, seed: again.seed, bot };
+  latelyBefore = new Map([[flopKey(spot, again.pot), again.seen]]);
+  void dealAgain(1);
+  return true;
 }
 
 /** Deals a new hand (dropping the one in play, which does not count). */
@@ -212,7 +229,8 @@ export async function dealHand(): Promise<void> {
     const v = await table.play(spot, opens, seed, bot, show);
     if (!v) return;
     countHand(dayOf(new Date()));
-    saveBotHand(v, !!session);
+    const pot = potOf(v.log);
+    saveBotHand(v, !!session, { seed, opens, pot, seen: latelyBefore.get(flopKey(spot, pot)) ?? [], set: setTag });
     if (session) {
       lastHidden = v;
       setSession(addHiddenHand(session, v));

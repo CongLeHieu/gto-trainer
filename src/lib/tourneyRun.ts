@@ -805,7 +805,7 @@ export function bountyInPlay(plan: HandPlan, { stop, others }: HeroStop, eventTy
 /** The value in bb of the hero's own stack, the unit of every other grade (drill.ts heroUnitOf): overcall.ts counts in the table's average bb. */
 export function overcallInHeroBb(plan: HandPlan, ev: OvercallEv, report: StudyReport): OvercallEv {
   const unit = heroUnitOf({ ...report, floor: icmFloor(plan.game) }), k = ev.chipValue / unit;
-  return { diff: ev.diff * k, se: ev.se * k, chipValue: unit };
+  return { ...ev, diff: ev.diff * k, se: ev.se * k, chipValue: unit };
 }
 
 /** Closer than this (bb), or than two standard errors, call and fold are worth the same: the ranges are not known better. */

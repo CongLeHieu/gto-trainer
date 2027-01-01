@@ -34,6 +34,12 @@ describe('a hand with small raises', () => {
       }, views));
       for (const x of views) if (x.status !== 'done') expect(total(x.seats.map((y) => y.behind)) + x.pot).toBeCloseTo(want, 6);
       expect(total(v.result!.final)).toBeCloseTo(want, 6);
+      // after the hand the seats hold what they won (realism 10, U-6); a guessed range shows no frequencies (R-3); his own raise is his (R-7)
+      expect(total(v.seats.map((y) => y.behind))).toBeCloseTo(want, 6);
+      for (const d of v.decisions) {
+        if (d.reason?.includes('chỉ là ước lượng')) expect(d.freq).toBeNull();
+        expect(d.title).not.toContain(`${plan.labels[v.hero]} `);
+      }
       expect(v.board.length === 5 || v.result!.inHand.length === 1).toBe(true);
       const again = await playTable(plan, rules, deps(loose(seed)));
       const once = await playTable(plan, rules, deps(loose(seed)));

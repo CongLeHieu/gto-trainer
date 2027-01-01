@@ -1,8 +1,10 @@
 // The hands against the bots in the training plan (T-11e).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BotDecision, botDir, botLeaks, botWorst, BOT_DB_KEEP, handDecisions, readBotDecision, readBotHistory } from '../src/lib/play/botHistory';
+import { BotDecision, botDir, botLeaks, botWorst, BOT_DB_KEEP, handDecisions, readBotDecision, readBotHistory, setTag } from '../src/lib/play/botHistory';
 import { GTO_BOT, botOf } from '../src/lib/play/bots';
+import { drawFlop } from '../src/lib/play/playHand';
+import { rng } from '../src/lib/cards';
 import type { PlayDecision, PlayView } from '../src/lib/play/playHand';
 import { PLAY_SPOTS } from '../src/lib/play/spots';
 import { parseCards } from '../src/lib/cards';
@@ -35,6 +37,19 @@ describe('decisions against the bots', () => {
     const limp = d({ who: 'bot', street: 'preflop', options: [opt('fold', 'Fold'), opt('call', 'Limp'), opt('raise', 'Raise')], chosen: 1 });
     const check = d({ who: 'hero', street: 'preflop', options: [opt('check', 'Check'), opt('raise', 'Raise 4bb')], chosen: 0, loss: [0, 0.2], grade: 'best' });
     expect(handDecisions(view([limp, check, flop]), 'h', false).map((r) => [r.facing, r.spot.pot])).toEqual([[false, undefined], [true, 'limpPot']]);
+  });
+  it('keeps what the hand was dealt from, and the same flop comes again (realism 10, U-5)', async () => {
+    const again = { seed: 7, opens: true, pot: 'srp' as const, seen: [3, 11], set: setTag };
+    const rows = handDecisions(view([open, flop]), 'h', false, new Date(), again);
+    expect(readBotHistory(JSON.parse(JSON.stringify(rows)))[0].spot.again).toEqual(again);
+    expect(handDecisions(view([open, flop]), 'h', true, new Date(), again)[0].spot.again).toBeUndefined(); // the type stays hidden
+    for (const bad of [{ seed: 'x' }, { seen: [1.5] }, { seen: 3 }, { pot: 'x' }]) expect(readBotDecision({ ...rows[0], spot: { ...rows[0].spot, again: { ...again, ...bad } } })).toBeNull();
+    // the flop file only has to name its cards here
+    const files = ['Kh8h5c', '2c3d4h', 'AcAd7s'], drawn = async (seen: number[]) => {
+      const got = await drawFlop({ seen: (_s, _p, i) => seen.includes(i), flop: async (_s, _p, i) => ({ flop: files[i % 3], format: 2 }) }, PLAY_SPOTS[0], 'srp', parseCards('QsQd9c9d'), rng(5));
+      return JSON.stringify(got);
+    };
+    expect(await drawn(again.seen)).toBe(await drawn([...again.seen]));
   });
   const row = (x: Partial<BotDecision>, i = 0): BotDecision => ({ ...handDecisions(view([open, flop]), `h${i}`, false)[0], ...x });
   it('refuses damaged rows', () => {

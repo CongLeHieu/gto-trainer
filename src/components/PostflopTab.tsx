@@ -15,7 +15,7 @@ import { HandCell, HandGrid } from './HandGrid';
 import { useBackCloses } from './places';
 import { actionColors, cardLabel, mixCells, pcts } from './postflopParts';
 import { useTournamentSettings } from './TournamentSettings';
-import { closeHand, dealNext, lookup, LookupModel, LOOKUP_SPOTS, openFlop, openOwn, pickSpot, reportOf, spotNow, stopLookup, StreetAt, walkTo } from './postflopLookupRun';
+import { closeHand, dealNext, takePlace, lookup, LookupModel, LOOKUP_SPOTS, openFlop, openOwn, pickSpot, reportOf, spotNow, stopLookup, StreetAt, walkTo } from './postflopLookupRun';
 import './postflopLab.css';
 import './postflopTab.css';
 
@@ -27,8 +27,9 @@ const aggression = (acts: readonly ReportAct[], freq: readonly number[]) => freq
 
 /** "Check 20% · Bet 80%": the sizes are in the bar. */
 function shortMix(acts: readonly ReportAct[], freq: readonly number[]): string {
-  const aggr = aggression(acts, freq), name = acts[0].kind === 'fold' ? 'Raise' : 'Bet';
-  return [...acts.flatMap((a, i) => (['fold', 'check', 'call'].includes(a.kind) ? [`${actName(a)} ${pct(freq[i])}`] : [])), `${name} ${pct(aggr)}`].join(' · ');
+  const calm = acts.flatMap((a, i) => (['fold', 'check', 'call'].includes(a.kind) ? [i] : []));
+  const names = [...calm.map((i) => actName(acts[i])), acts[0].kind === 'fold' ? 'Raise' : 'Bet'], shares = pcts([...calm.map((i) => freq[i]), aggression(acts, freq)]);
+  return names.map((n, k) => `${n} ${shares[k]}`).join(' · ');
 }
 
 function Bar({ freq, colors }: { freq: readonly number[]; colors: readonly string[] }) {
@@ -52,6 +53,14 @@ function Report() {
   const type = BOARD_TYPES.find((t) => t.key === st.type);
   const flops = report.flops.map((f, k) => ({ ...f, k, aggr: aggression(line.acts, f.freq[i]) })).filter((f) => !type || type.is(f.flop)).sort((a, b) => b.aggr - a.aggr);
   const pots = spot.pots.filter((p) => reportOf(spot, p));
+  const list = useRef<HTMLUListElement>(null);
+  // back from a flop: to the place in the list where it was opened
+  useEffect(() => {
+    const was = takePlace();
+    if (!was) return;
+    scrollTo(0, was.y);
+    list.current?.querySelector<HTMLButtonElement>(`[data-k="${was.k}"]`)?.focus({ preventScroll: true });
+  }, []);
   return (
     <>
       <section className="panel">
@@ -76,7 +85,7 @@ function Report() {
             {report.lines.map((l) => <option key={l.key} value={l.key}>{lineTitle(l.key, names)}{l.key === lead ? (pot === 'limpPot' ? '' : ' (người raise cuối preflop)') : ''}</option>)}
           </select>
         </label>
-        <p className="small">Đầu flop: pot {fmtBb(report.pot)} bb, mỗi người còn {fmtBb(report.stack)} bb. {names[0]} đi trước, {names[1]} đi sau ở mọi street sau flop.</p>
+        <p className="small">Đầu flop: pot {fmtBb(report.pot)}bb, mỗi người còn {fmtBb(report.stack)}bb. {names[0]} đi trước, {names[1]} đi sau ở mọi street sau flop.</p>
         {report.bbLacks.length > 0 && <p className="small">{lackText(report.bbLacks)}</p>}
       </section>
 
@@ -117,10 +126,10 @@ function Report() {
           </label>
         )}
         {st.model !== 'chips' && <p className="muted small">Theo tiền thưởng của giải trong Thiết lập giải, cả bàn cùng stack{hasBounty(settings.eventType) && '. Chưa tính bounty: có bounty thì nên call và all-in rộng hơn lời giải này'}. Flop được giải lại ngay trên máy, thường 1 tới 3 phút. Số trong danh sách vẫn là theo chip, để so sánh.</p>}
-        <ul className="pft-flops">
+        <ul className="pft-flops" ref={list}>
           {flops.map((f) => (
             <li key={f.k}>
-              <button type="button" disabled={!!busy} onClick={() => openFlop(f.k, settings)} aria-label={`Flop ${f.flop.map(cardLabel).join(' ')}: ${line.acts.map((a, k) => `${actName(a)} ${pct(f.freq[i][k])}`).join(', ')}`}>
+              <button type="button" data-k={f.k} disabled={!!busy} onClick={() => openFlop(f.k, settings)} aria-label={`Flop ${f.flop.map(cardLabel).join(' ')}: ${pcts(f.freq[i]).map((p, k) => `${actName(line.acts[k])} ${p}`).join(', ')}`}>
                 <span className="pft-cards">{f.flop.map((c) => <Card key={c} c={c} />)}</span>
                 <span className="pft-mix"><Bar freq={f.freq[i]} colors={colors} /><span className="small">{shortMix(line.acts, f.freq[i])}</span></span>
               </button>
@@ -159,7 +168,7 @@ function takeaway(line: ReportLine, rows: ReturnType<typeof byType>, who: string
   const name = (r: typeof hi) => `«${r.group}: ${r.label}»`, verb = facing ? 'fold' : 'bet';
   if (of(hi) < 0.08) return `${who} gần như không ${verb} ở đây, board nào cũng vậy.`;
   if (of(hi) - of(lo) < 0.08) return `${who} ${verb} khoảng ${pct(of(hi))} số tay, gần như nhau ở mọi loại board.`;
-  return `${who} ${verb} nhiều nhất trên ${name(hi)} (${pct(of(hi))} số tay${facing ? '' : mainSize(line, hi.freq)}), ít nhất trên ${name(lo)} (${pct(of(lo))}${facing ? '' : mainSize(line, lo.freq)}).`;
+  return `Trong các loại có từ ${ENOUGH} flop, ${who} ${verb} nhiều nhất trên ${name(hi)} (${pct(of(hi))} số tay${facing ? '' : mainSize(line, hi.freq)}), ít nhất trên ${name(lo)} (${pct(of(lo))}${facing ? '' : mainSize(line, lo.freq)}).`;
 }
 
 function OwnFlop() {
@@ -195,9 +204,12 @@ function Busy() {
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [busy]);
+  const stop = useRef<HTMLButtonElement>(null), slow = !!busy?.slow;
+  // the button pressed is off while it solves: the focus goes to the one that stops it
+  useEffect(() => { if (slow) stop.current?.focus({ preventScroll: true }); }, [slow]);
   return (
-    <div className="pft-busy" role="status">
-      {busy && <p>{busy.text} <span aria-hidden="true">{now > 0 ? `${now} giây` : ''}</span> <button type="button" onClick={stopLookup}>Dừng</button></p>}
+    <div className={`pft-busy${busy ? ' pft-working' : ''}`} role="status">
+      {busy && <p>{busy.text} <span aria-hidden="true">{now > 0 ? `${now} giây` : ''}</span> <button type="button" ref={stop} onClick={stopLookup}>Dừng</button></p>}
       {error && <p className="error">{error}</p>}
     </div>
   );
@@ -282,7 +294,7 @@ function Decision({ at, s, node, names, head }: { at: StreetAt; s: number; node:
   const mean = hand === null || !loss?.length ? null : classActionEv(sol, id, reach[p], loss, hand);
   return (
     <>
-      <h3 ref={head} tabIndex={-1}>Lượt {who} · {potLabel(pot, stack, node.x)}</h3>
+      <h3 ref={head} tabIndex={-1}>Lượt {who} · {potLabel(pot, stack, node.x, p)}</h3>
       <div className="row">
         {node.actions.map((a, i) => {
           const body = <><i style={{ background: colors[i] }} /> {labels[i]} <b>{freqs[i]}</b>{chip && <span className="muted small">chip {chip[i]}</span>}</>, cls = `pfl-act${freqs[i] === '0%' ? ' pfl-zero' : ''}`;
@@ -298,8 +310,10 @@ function Decision({ at, s, node, names, head }: { at: StreetAt; s: number; node:
         <button type="button" className={theirs ? '' : 'active'} aria-pressed={!theirs} onClick={() => setTheirs(false)}>{who} chơi thế nào</button>
         <button type="button" className={theirs ? 'active' : ''} aria-pressed={theirs} onClick={() => setTheirs(true)}>{foe} còn những tay nào</button>
       </div>
+      <div className="grid-split">
       <HandGrid label={theirs ? `Range còn lại của ${foe}` : `Chiến lược của ${who}`} cells={cells} className="pfl-grid" hl={theirs ? -1 : hand ?? -1} selected={theirs ? -1 : hand ?? -1}
         onSelect={theirs ? undefined : setHand} />
+      <div className="grid-side">
       {theirs ? <p className="muted small">Ô càng đầy: {foe} càng hay có tay đó khi tới đây, so với tay hay có nhất.</p>
         : hand === null ? <p className="muted small">Bấm một tay để xem từng chất và mỗi hành động kém nước tốt nhất bao nhiêu.</p>
           : !combos.length ? <p className="small"><b>{HAND_CLASSES[hand].label}</b>: {who} không có tay này ở đây.</p>
@@ -315,7 +329,9 @@ function Decision({ at, s, node, names, head }: { at: StreetAt; s: number; node:
                 </table>
               </div>
             )}
-      <p className="muted small">Chênh dưới khoảng {fmtBb(0.03 * pot)} bb có thể chỉ là sai số của lời giải: coi như ngang nhau. {at.worth ? `Tính theo tiền thưởng (ICM), đổi ra bb${bounty ? '; chưa tính bounty' : ''}.` : 'Tính theo chip, chưa có ICM.'}</p>
+      </div>
+      </div>
+      <p className="muted small">Chênh dưới khoảng {fmtBb(0.03 * pot)}bb có thể chỉ là sai số của lời giải: coi như ngang nhau. {at.worth ? `Tính theo tiền thưởng (ICM), đổi ra bb${bounty ? '; chưa tính bounty' : ''}.` : 'Tính theo chip, chưa có ICM.'}</p>
     </>
   );
 }
@@ -333,7 +349,7 @@ function rangeCells(hands: readonly { cards: readonly [number, number] }[], reac
     const x = sum[h.index] / (n[h.index] || 1) / top;
     return x < 0.005 ? { className: 'pfl-out', aria: `${h.label}: không còn`, content: <span>{h.label}</span> } : {
       aria: `${h.label}: ${pct(x)}`,
-      content: <><span className="pfl-mix" aria-hidden="true"><span style={{ flexGrow: x, background: 'var(--act-raise)' }} /><span style={{ flexGrow: 1 - x }} /></span><span className="on-fill-label">{h.label}</span></>,
+      content: <><span className="pfl-mix" aria-hidden="true"><span style={{ flexGrow: x, background: 'var(--brand)' }} /><span style={{ flexGrow: 1 - x }} /></span><span className="on-fill-label">{h.label}</span></>,
     };
   });
 }

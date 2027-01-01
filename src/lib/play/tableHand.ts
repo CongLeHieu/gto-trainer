@@ -189,7 +189,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   const reach = plan.stacks.map(() => new Float64Array(169).fill(1));
   const show = (over: Partial<TableView> = {}) => {
     v = { ...v, ...over };
-    v = { ...v, pot: antes + (v.result ? contested(s.paid) : s.paid.reduce((a, x) => a + x, 0)), seats: v.seats.map((x, p) => ({ ...x, behind: s.behind[p], bet: s.bet[p], inHand: s.inHand[p], cards: p === hero || x.cards ? plan.cards[p] : null })) };
+    v = { ...v, pot: antes + (v.result ? contested(s.paid) : s.paid.reduce((a, x) => a + x, 0)), seats: v.seats.map((x, p) => ({ ...x, behind: v.result ? v.result.final[p] : s.behind[p], bet: s.bet[p], inHand: s.inHand[p], cards: p === hero || x.cards ? plan.cards[p] : null })) };
     deps.show(v);
   };
   const said = (p: number, text: string) => { v = { ...v, acts: [...v.acts, { seat: p, street: v.street, text }], seats: v.seats.map((x, q) => (q === p ? { ...x, last: text } : x)) }; };
@@ -361,7 +361,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   const titleOf = (): string => {
     if (!line.length) return s.level > 1 + 1e-9 ? 'Preflop' : 'Mọi người fold tới bạn';
     const word: Record<LineAct['kind'], string> = { call: 'call', raise: 'raise', allin: 'all-in' };
-    return `Gặp ${line.map((x, i) => `${plan.labels[x.seat]} ${i === 0 && x.kind === 'call' ? 'limp' : word[x.kind]}`).join(', ')}`;
+    const said = line.map((x, i) => `${x.seat === hero ? 'bạn' : plan.labels[x.seat]} ${i === 0 && x.kind === 'call' ? 'limp' : word[x.kind]}`).join(', ');
+    return line.some((x) => x.seat === hero) ? said[0].toUpperCase() + said.slice(1) : `Gặp ${said}`;
   };
   /** His own open size against the solution's: what it earns less than the usual one is added to the loss of the raise. */
   const ownOpen = (d: Decide, mine: Decide, cls: number, x: Scored, shown: PfAction[]): Scored => {
@@ -545,7 +546,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       const decisions = x.log.filter((d) => d.who === 'hero' && d.options.length > 1).map((d): TableDecision => {
         const why = none ?? (d.noGrade && NO_REASON[d.noGrade]), priced = (none || icm) && !d.noGrade && d.loss ? byLosses(d, d.loss) : null;
         if (priced && none) return { ...d, title: `${STREET_WORD[d.street]}, pot ${bb(d.pot)}`, freq: null, grade: null, ...priced };
-        return { ...d, title: `${STREET_WORD[d.street]}, pot ${bb(d.pot)}`, ...(why ? { grade: null, reason: why } : d.grade && d.loss ? { ...costOf(d.loss, d.chosen, icm ? utility().chipValue : undefined), ...(priced?.how ? { how: priced.how } : {}) } : {}) };
+        return { ...d, title: `${STREET_WORD[d.street]}, pot ${bb(d.pot)}`, ...(why ? { grade: null, reason: why, ...(none ? { freq: null } : {}) } : d.grade && d.loss ? { ...costOf(d.loss, d.chosen, icm ? utility().chipValue : undefined), ...(priced?.how ? { how: priced.how } : {}) } : {}) };
       });
       const lastOf = (q: number) => acts.filter((a) => a.seat === q && a.street === x.street).pop()?.text ?? '';
       v = { ...v, street: x.street, board: x.board, acts: [...before.acts, ...acts], decisions: [...before.decisions, ...decisions], seats: v.seats.map((y, q) => ({ ...y, last: lastOf(q) })) };

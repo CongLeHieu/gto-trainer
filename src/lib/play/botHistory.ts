@@ -10,11 +10,12 @@ import type { CalledPot } from '../preflop';
 import type { ActionKind } from '../postflop/postflop';
 import { BOTS, BotId } from './bots';
 import type { PlayDecision, PlayStreet, PlayView } from './playHand';
+import { FLOP_SET_ID } from './flopSetId';
 import { bestOf, mainGrade } from './review';
 import { FLOP_SPOTS } from './spots';
 
 export type BotPot = Exclude<CalledPot, 'fourBetPot'>;
-export const BOT_POT_LABELS: Record<BotPot, string> = { srp: 'pot raise, call', threeBetPot: 'pot 3-bet', limpPot: 'pot limp', isoPot: 'pot limp, raise' };
+export const BOT_POT_LABELS: Record<BotPot, string> = { srp: 'single raised pot (SRP)', threeBetPot: 'pot 3-bet', limpPot: 'pot limp', isoPot: 'pot limp, raise' };
 const STREETS: readonly PlayStreet[] = ['preflop', 'flop', 'turn', 'river'];
 const ACTS: readonly ActionKind[] = ['fold', 'check', 'call', 'bet', 'raise', 'allin'];
 
@@ -30,7 +31,14 @@ export interface BotSpotSummary {
   cards: string;
   act: string;
   bestAct: string;
+  /** What the hand was dealt from, to play it again; absent for the unnamed opponent and the match. */
+  again?: Again;
 }
+/** `seen`: the flops left out when this one was drawn. `set`: the flops shipped then (another set has other boards). */
+export interface Again { seed: number; opens: boolean; pot: BotPot; seen: number[]; set: string }
+export const setTag = FLOP_SET_ID.slice(0, 8);
+const readAgain = (x: unknown): boolean => isObject(x) && isNum(x.seed) && typeof x.opens === 'boolean' && Object.keys(BOT_POT_LABELS).includes(x.pot as string) && okText(x.set)
+  && Array.isArray(x.seen) && x.seen.length <= 40 && x.seen.every((i) => Number.isInteger(i) && i >= 0 && i < 100);
 /** One graded decision (the bot_decisions row without user). `grade` and `ev_loss_bb`: against the best exploit when the bot's weakness was known. */
 export interface BotDecision {
   id?: number;
@@ -54,14 +62,14 @@ export interface BotDecision {
 const round = (x: number) => Math.round(Math.min(RECORD_MAX_BB, Math.max(0, x)) * 1000) / 1000;
 const raised = (d: PlayDecision) => ['raise', 'allin'].includes(d.options[d.chosen].kind);
 /** The pot the preflop actions led to. */
-function potOf(log: readonly PlayDecision[]): BotPot {
+export function potOf(log: readonly PlayDecision[]): BotPot {
   const pre = log.filter((d) => d.street === 'preflop'), raises = pre.filter(raised).length;
   return pre[0]?.options[pre[0].chosen].kind === 'call' ? (raises ? 'isoPot' : 'limpPot') : raises > 1 ? 'threeBetPot' : 'srp';
 }
 const CARDS: Record<PlayStreet, number> = { preflop: 0, flop: 3, turn: 4, river: 5 };
 
 /** The graded decisions of a finished hand. `hidden`: the opponent's type was not known, so only the solver's grade is fair. */
-export function handDecisions(v: PlayView, handId: string, hidden: boolean, at = new Date()): BotDecision[] {
+export function handDecisions(v: PlayView, handId: string, hidden: boolean, at = new Date(), again?: Again): BotDecision[] {
   const text = (cards: readonly number[]) => cards.map(cardToString).join(' ');
   const pot = potOf(v.log);
   return v.log.flatMap((d, i): BotDecision[] => {
@@ -74,6 +82,7 @@ export function handDecisions(v: PlayView, handId: string, hidden: boolean, at =
       spot: {
         spot: v.spot.id, stack: round(v.spot.stackBb), seat: positionLabels(v.spot.players ?? 9)[v.hero.seat], ...(d.street === 'preflop' ? {} : { pot }),
         board: text(v.board.slice(0, CARDS[d.street])), cards: text(v.hero.cards), act: d.options[d.chosen].label, bestAct: d.options[best].label,
+        ...(again && !hidden ? { again } : {}),
       },
       created_at: at.toISOString(),
     }];
@@ -90,7 +99,7 @@ export function readBotDecision(x: unknown): BotDecision | null {
     && (x.bot === 'hidden' || BOTS.some((b) => b.id === x.bot)) && typeof x.hand === 'string' && HAND_BY_LABEL.has(x.hand)
     && has(ACTS, x.action) && has(ACTS, x.best) && has(GRADES, x.grade) && okBb(x.ev_loss_bb) && okBb(x.pot_bb)
     && okText(s.spot) && okBb(s.stack) && okText(s.seat) && (s.pot === undefined || has(Object.keys(BOT_POT_LABELS), s.pot))
-    && [s.board, s.cards, s.act, s.bestAct].every((t) => okText(t));
+    && [s.board, s.cards, s.act, s.bestAct].every((t) => okText(t)) && (s.again === undefined || readAgain(s.again));
   return ok ? (x as unknown as BotDecision) : null;
 }
 

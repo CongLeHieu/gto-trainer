@@ -1,7 +1,7 @@
 // The player's decisions against the bots (T-11e): kept in the account, signed out in this browser. What they are and what the plan reads from
 // them: lib/play/botHistory.ts.
 import { loadBotDecisions, onRestored, saveBotDecisions, SessionExpiredError } from '../lib/db';
-import { BotDecision, BOT_HISTORY_MAX, BOT_LOCAL_KEY, handDecisions, readBotHistory } from '../lib/play/botHistory';
+import { Again, BotDecision, BOT_HISTORY_MAX, BOT_LOCAL_KEY, handDecisions, readBotHistory } from '../lib/play/botHistory';
 import type { PlayView } from '../lib/play/playHand';
 import { browserStore, readJson } from '../lib/settingsStorage';
 import { newId } from '../lib/uuid';
@@ -70,8 +70,8 @@ async function toAccount(uid: string, rows: readonly BotDecision[]): Promise<boo
 }
 
 /** Keeps the graded decisions of a finished hand. `hidden`: against the unnamed opponent. */
-export function saveBotHand(v: PlayView, hidden = false): void {
-  const rows = handDecisions(v, newId(), hidden);
+export function saveBotHand(v: PlayView, hidden = false, again?: Again): void {
+  const rows = handDecisions(v, newId(), hidden, new Date(), again);
   if (!rows.length) return;
   if (player) { void toAccount(player, rows); return; }
   browserStore.setItem(BOT_LOCAL_KEY, JSON.stringify(join(local(), rows)));
