@@ -77,7 +77,7 @@ Status: P4-0 prototype (heads-up river DCFR in Rust/WASM, lab page `/?lab=postfl
 
 ### Phase 7 — Hand history analysis
 - Parsers for PokerStars / GGPoker tournament hand histories (stacks, antes, bounties, payouts when available).
-- Each hero decision compared to the nearest solved spot (solve on demand) with chipEV and ICM, EV loss, suggested action; batch upload, filters, tags; feeds the leak profile.
+- Each hero decision compared to the nearest solved spot (solve on demand) with chipEV, bounties or ICM (the player gives the players left and the payouts, `hhSetup.ts`), EV loss, suggested action; batch upload, filters, tags; feeds the leak profile.
 
 ## Process per phase
 Implement → `/qa-round` (tester, poker-critic, reviewer, fixer) → `/code-review --fix`, `/simplify`, `/security-review` → merge → deploy.

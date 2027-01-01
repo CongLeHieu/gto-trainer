@@ -1,8 +1,9 @@
 // "Bài drill của tôi" (T-9): the saved drills (account when signed in, else this device), the builder (a fixed spot, or
 // random tables / "Bàn của tôi" with the drill's own config controls), links, and the drill of an opened link. Lazy chunk
 // of DrillTab, with lib/customDrill.ts. A drill starts through DrillTab startCustom and runs on its own settings.
-import { InputHTMLAttributes, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './customDrills.css';
+import { Num } from './Num';
 import { ConfigPanel, levelStore, startCustom } from './DrillTab';
 import { newId } from '../lib/uuid';
 import { planInfo } from './DrillTable';
@@ -359,15 +360,6 @@ function Builder({ edit, uid, current, busy }: { edit: Edit; uid: string | undef
       </div>
     </form>
   );
-}
-
-/**
- * A number input that keeps what is typed (QA D-5): cleared, it shows empty (its value is 0, which the checks reject), not
- * "0" in front of the next digits.
- */
-function Num({ value, onValue, ...rest }: { value: number; onValue: (x: number) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  const [text, setText] = useState(String(value));
-  return <input type="number" inputMode="decimal" {...rest} value={+text === value ? text : String(value)} onChange={(e) => { setText(e.target.value); onValue(+e.target.value); }} />;
 }
 
 /** The table, the decision and the tournament stage of a fixed spot. */

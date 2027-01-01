@@ -4,17 +4,21 @@
 //  - preflop CFR+ (15–60bb, uniform stacks, grid settings): open raise / all-in / fold, facing one open raise or shove; blind vs blind
 //    with the SB's limp (B-46): the SB first in, the BB behind an SB limp; one cold caller, and a squeeze over him (B-47).
 // Everything else (other limped pots, two callers, 4-bets, deep stacks, 10-max) is reported as not covered, with
-// the reason, instead of being guessed. chipEV only: the history carries no payout table, so no ICM.
+// the reason, instead of being guessed. chipEV, unless the player says the payouts and the players left (HhSetup, B-100): then every
+// decision is solved live at the hand's own stacks with ICM and / or the bounties.
 import { okNote, CALL_LOW_NOTE, SOFT_NOTE, JAM_DEALT_MAX, pfLosses, reached, realOptions, stableClass } from './drillPreflop';
+import { bountyOpen, heroHunted, softBounty, withBounty } from './unevenStacks';
+import { type HhSetup, isBountyHand, setupGame, setupModel } from './hhSetup';
 import { gradeOf, pushFoldSkip, scoreDecision, softFold, type DrillGrade } from './drill';
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
 import { positionLabels } from './chips';
 import { classOf } from './hands';
 import { isoSize, preflopGameErrors, preflopSizes, PREFLOP_MAX_STACK, SEAT_MIN_STACK, tableDepth, type PfAction, type PreflopGame } from './preflop';
 import { PF_GRID } from './preflopGrid';
-import { actionLabel, besideSeat, callNode, isCallKind, isCallVsJam, limpNode, nodeDepth, nodeSolution, shortBehind, PF_NODE_GROUPS, preflopReport, type PreflopChoice, type PreflopNode, type PreflopReport } from './preflopStudy';
+import { actionLabel, besideSeat, callNode, isCallKind, isCallVsJam, limpNode, nodeDepth, nodeSolution, shortBehind, villainOf, PF_NODE_GROUPS, preflopReport, type PreflopChoice, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
-import { MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
+import { preflopIcmFullChain, preflopIcmGameErrors, preflopModelName } from './preflopIcm';
+import { bountyPayoff, MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
 
 /** The lines over the open that a hand can be in. */
@@ -25,7 +29,7 @@ export const SITUATION_LABELS = { ...Object.fromEntries(PF_NODE_GROUPS.flatMap((
 
 interface PlanBase { situation: HhSituation; cls: number; notes: string[]; /** The game solved, for the UI ("Preflop 20bb · 6-max · BB ante 1bb · open 2bb"). */ modelLabel: string }
 export type PushFoldPlan = PlanBase & { model: 'pushfold'; game: MultiGame; node: StudyNode; action: 'play' | 'fold' };
-export type PreflopPlan = PlanBase & { model: 'preflop'; game: PreflopGame; node: PreflopNode; action: PfAction };
+export type PreflopPlan = PlanBase & { model: 'preflop'; game: PreflopGame; node: PreflopNode; action: PfAction; /** No shipped solution is near: solved at the hand's own stacks only. */ ownOnly?: true };
 export type Uncovered = { model: null; reason: string };
 export type HhPlan = PushFoldPlan | PreflopPlan | Uncovered;
 
@@ -34,6 +38,8 @@ export const ALLIN_SHARE = 0.85;
 /** Effective stacks the preflop grid serves (snapped to PF_GRID.stacks); outside, the decision is not covered. */
 export const PF_EFF_MIN = 13;
 export const PF_EFF_MAX = 70;
+/** From here to PF_EFF_MIN a min-raise first in and the answer to an open raise are solved live at the hand's stacks (the limits of "Stack lệch"). */
+export const OWN_EFF_MIN = 10;
 
 const nearest = (xs: readonly number[], x: number) => xs.reduce((b, v) => (Math.abs(v - x) < Math.abs(b - x) ? v : b));
 const fmt = (x: number) => String(Math.round(x * 10) / 10);
@@ -95,8 +101,6 @@ export const THREEBET_SNAP = 0.3;
 
 const anteText = (a: { type: string; amount: number }) =>
   a.type === 'none' ? 'không ante' : a.type === 'bb' ? `BB ante ${fmt(a.amount)}bb` : `ante ${fmt(a.amount * 100)}% bb`;
-/** Bounty event (PKO / KO): the buy-in has a bounty part or a seat shows one. */
-const isBountyHand = (hand: ParsedHand) => (hand.buyIn?.bounty ?? 0) > 0 || hand.seats.some((x) => x.bounty !== null);
 export const BOUNTY_NOTE = 'Giải bounty: chấm theo chipEV, chưa tính giá trị bounty (thực tế nên call / shove rộng hơn)';
 /** Off-grid opens further than this (bb) from the nearest grid size are not scored. */
 export const OPEN_SNAP_MAX = 0.4;
@@ -132,6 +136,7 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
   if (caller !== undefined && (o as { allIn: boolean }).allIn) return no('Đã có người call cú open all-in trước bạn: chưa có mô hình');
   if (caller !== undefined && s.opener!.toBb >= ALLIN_SHARE * s.stacksBb[caller]) return no('Người call open đã all-in: chưa có mô hình');
   const situation: HhSituation = vsLimp ? 'vsLimp' : caller !== undefined ? 'vsCall' : !o ? 'rfi' : o.allIn ? 'vsJam' : 'vsRaise';
+  const action0 = allIn ? 'allin' : s.action;
   const sbFirst = situation === 'rfi' && h === n - 2;
   if (!o && !reraise && s.action === 'call' && !sbFirst) return no('Limp: mô hình chỉ cho SB limp, các vị trí khác open raise / shove / fold');
   const bountyNote = isBountyHand(hand) ? [BOUNTY_NOTE] : [];
@@ -144,7 +149,8 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
     const stacks = s.stacksBb.map((x) => Math.min(MAX_STACK_BB, x));
     const anteBb = hand.ante / hand.bb;
     const wanted = o ? true : eff < PF_EFF_MIN;
-    if (wanted && pushFoldSkip(stacks, node) === null && anteBb <= 2) {
+    const minRaise = !pfAction && s.action === 'raise' && eff >= OWN_EFF_MIN && eff < PF_EFF_MIN;
+    if (wanted && !minRaise && pushFoldSkip(stacks, node) === null && anteBb <= 2) {
       if (!pfAction) return no(`${s.action === 'call' ? 'Limp' : 'Min-raise'} ở ${fmt(eff)}bb hiệu dụng: mô hình push/fold chỉ có shove hoặc fold`);
       const ante: MultiGame['ante'] = !(anteBb > 0) ? { type: 'none', amount: 0 } : { type: hand.bbAnte ? 'bb' : 'classic', amount: anteBb };
       return {
@@ -156,9 +162,10 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
 
   // Preflop CFR+: uniform stacks at the nearest grid stack, grid antes and open sizes.
   const notes: string[] = [];
-  if (eff < PF_EFF_MIN) {
+  const ownOnly = eff < PF_EFF_MIN && eff >= OWN_EFF_MIN && caller === undefined && !reraise && !vsLimp && (o ? !o.allIn : action0 === 'raise');
+  if (eff < PF_EFF_MIN && !ownOnly) {
     return no(o && !o.allIn
-      ? `Gặp open raise ở ${fmt(eff)}bb hiệu dụng: chưa có mô hình (push/fold chỉ có open shove và call shove)`
+      ? `Gặp open raise ở ${fmt(eff)}bb hiệu dụng: chưa có mô hình (dưới ${OWN_EFF_MIN}bb chỉ chấm open shove và call shove)`
       : `Stack hiệu dụng ${fmt(eff)}bb ở vị trí này: chưa có mô hình`);
   }
   if (eff > PF_EFF_MAX) return no(`Stack hiệu dụng ${fmt(eff)}bb: sâu hơn ${PF_EFF_MAX}bb chưa có lời giải`);
@@ -231,7 +238,7 @@ export function planSpot(hand: ParsedHand, s: HeroPreflopSpot): HhPlan {
     }
   }
   const modelLabel = `Preflop ${stackBb}bb · ${gn === 2 ? 'heads-up' : `${gn}-max`} · ${anteText(ante)}${(o && !o.allIn) || (action === 'raise' && !vsLimp) ? ` · open ${fmt(sbLimp && gn > 2 ? openBb + 1 : openBb)}bb` : ''}${sbLimp ? ' · SB có limp' : ''}`;
-  return { model: 'preflop', situation, cls, notes, game, node, action, modelLabel };
+  return { model: 'preflop', situation, cls, notes, game, node, action, modelLabel, ...(ownOnly ? { ownOnly: true as const } : {}) };
 }
 
 export interface HhScore {
@@ -244,6 +251,8 @@ export interface HhScore {
   chosen: string;
   best: string;
   notes: string[];
+  /** The loss is in bb-equivalents of an ICM answer. */
+  icm?: true;
 }
 
 /** Scores a push/fold plan from the study report of its node (drill scoring), or why it cannot be. */
@@ -311,7 +320,7 @@ export function summarize(results: readonly (HhScore | Uncovered | null)[]): HhS
 /** The solves a run needs, injected (the UI: the worker; tests: in-process). */
 export interface HhSolvers {
   pushFold: (game: MultiGame, node: StudyNode) => Promise<StudyReport>;
-  preflop: (game: PreflopGame, opener: number) => Promise<PreflopSolution>;
+  preflop: (game: PreflopGame, opener: number, icm?: MultiGame) => Promise<PreflopSolution>;
 }
 
 export interface HhResult {
@@ -326,11 +335,11 @@ const EVEN_STACKS = 0.15;
 
 /**
  * The plan at the hand's own stacks (B-48), or null when they are about even, every stack that still matters (from the opener on)
- * near the solved one. A seat with less than the solver's shortest stack counts as that: closer than leaving the uniform answer. Solved live (seconds), so only for a decision the uniform solution calls an error.
+ * near the solved one (`always`: also then). A seat with less than the solver's shortest stack counts as that: closer than leaving the uniform answer. Solved live (seconds), so only for a decision the uniform solution calls an error.
  */
-export function ownStacksPlan(plan: PreflopPlan, s: HeroPreflopSpot): PreflopPlan | null {
+export function ownStacksPlan(plan: PreflopPlan, s: HeroPreflopSpot, always = false): PreflopPlan | null {
   const { game, node } = plan, n = s.stacksBb.length, shift = game.n - n, stacks = s.stacksBb.map((x) => Math.max(SEAT_MIN_STACK, Math.min(PREFLOP_MAX_STACK, x)));
-  if (!stacks.slice(node.opener - shift).some((x) => Math.abs(x - game.stackBb) > EVEN_STACKS * game.stackBb)) return null;
+  if (!always && !stacks.slice(node.opener - shift).some((x) => Math.abs(x - game.stackBb) > EVEN_STACKS * game.stackBb)) return null;
   const own: PreflopGame = { ...game, n, stackBb: tableDepth(stacks), stacks };
   if (preflopGameErrors(own).length) return null;
   const seat = (p: number) => p - shift;
@@ -360,14 +369,76 @@ function pushFoldBlind(plan: PushFoldPlan): boolean {
   return stacks.some((x, p) => p > hero && p < n - 1 && x <= stacks[hero] / 3 && stacks.slice(p + 1).some((y) => y > x));
 }
 
-/** Plans and scores one decision. A failed solve becomes a not-covered result with the error as its reason. */
-export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solvers: HhSolvers): Promise<HhResult> {
+const SHORT_BETWEEN: Uncovered = { model: null, reason: 'Có stack rất ngắn xen giữa: mô hình push/fold không cho người ngồi sau hành động tiếp nên không chấm' };
+const NO_NODE: Uncovered = { model: null, reason: 'Với stack thật của bàn này, lời giải không có tình huống đó nên không chấm' };
+
+/**
+ * A fold that is right by more than this (bb) in chips is right with ICM and with a bounty to win too (bounties: the limits measured for the
+ * exercise "Stack lệch"). From the early seats most hands are such folds, and a solve there takes 5 to 15 seconds.
+ */
+const SURE_FOLD = { rfi: 0.15, later: 0.3 }, SURE_FOLD_BOUNTY = { rfi: 0.25, later: 0.6 };
+function sureFold(r: HhScore | Uncovered, kind: PreflopNode['kind'], bounty: boolean): boolean {
+  if (!('options' in r) || !r.options || r.chosen !== 'Fold' || r.lossBb > 0) return false;
+  const need = (bounty ? SURE_FOLD_BOUNTY : SURE_FOLD)[kind === 'rfi' ? 'rfi' : 'later'], others = r.options.filter((o) => o.label !== 'Fold');
+  return others.length > 0 && others.every((o) => o.ev < -need);
+}
+
+/** Scores a covered decision with the payouts and bounties of the setup, at the hand's own stacks. */
+async function analyzeWith(u: HhSetup, model: { icm: boolean; bounty: boolean }, hand: ParsedHand, spot: HeroPreflopSpot, first: PushFoldPlan | PreflopPlan, solvers: HhSolvers): Promise<{ plan: HhPlan; result: HhScore | Uncovered }> {
+  const name = preflopModelName(model), left = model.icm ? `, còn ${u.playersLeft} người` : '';
+  const plan = { ...first, modelLabel: `${first.modelLabel} · ${name}${left}`, notes: first.notes.filter((x) => x !== BOUNTY_NOTE) };
+  const unit = (r: HhScore | Uncovered): HhScore | Uncovered => (model.icm && 'grade' in r ? { ...r, icm: true } : r);
+  if (plan.model === 'pushfold') {
+    if (pushFoldBlind(plan)) return { plan, result: SHORT_BETWEEN };
+    const pay = setupGame(u, hand, plan.game.stacks, model);
+    if ('reason' in pay) return { plan, result: { model: null, reason: pay.reason } };
+    const game = { ...pay.game, ante: plan.game.ante };
+    return { plan: { ...plan, game }, result: unit(scorePushFold(plan, await solvers.pushFold(game, plan.node))) };
+  }
+  const grid = first as PreflopPlan;
+  if (!grid.ownOnly && grid.action === 'fold' && !preflopIcmFullChain(grid.game.n, grid.node.opener)) { // the shipped chip solution says at once which folds are beyond doubt
+    const chips = await solvers.preflop(grid.game, grid.node.opener), quick = scorePreflop(grid, preflopReport(chips, grid.node, chips.equities));
+    if ('grade' in quick && sureFold(quick, grid.node.kind, model.bounty)) return { plan: first, result: { ...quick, notes: [...quick.notes.filter((x) => x !== BOUNTY_NOTE), `Fold này rõ ràng nên chỉ so theo chip, không giải lại với ${name}`] } };
+  }
+  const own = ownStacksPlan(plan, spot, true);
+  if (!own) return { plan, result: NO_NODE };
+  if (own.action === 'allin' && shortBehind(own.game.stacks!, own.node, nodeDepth(own.game, own.node))) return { plan: own, result: { model: null, reason: 'Sau bạn có stack rất ngắn: mô hình coi all-in sâu ngang với raise nhỏ nên không chấm' } };
+  const pay = setupGame(u, hand, own.game.stacks!, model);
+  if ('reason' in pay) return { plan: own, result: { model: null, reason: pay.reason } };
+  const { bounty, ...rest } = pay.game, icm: MultiGame = { ...rest, ante: own.game.ante };
+  if (model.icm && preflopIcmGameErrors(own.game, icm).length) return { plan: own, result: NO_NODE };
+  const sol = await solvers.preflop(own.game, own.node.opener, model.icm ? icm : undefined);
+  if (!nodeSolution(sol, own.node) || besideSeat(sol, own.node) !== null) return { plan: own, result: NO_NODE };
+  const r = preflopReport(sol, own.node, sol.equities);
+  if (!bounty) return { plan: own, result: unit(scorePreflop(own, r)) };
+  // As the exercise "Stack lệch" (unevenStacks.ts): the bounty is added where a call wins it with the pot; elsewhere it makes the grade milder.
+  const { stacks } = own.game, { hero } = own.node, covers = (p: number) => stacks![hero] >= stacks![p], unitBb = bountyPayoff({ bounty }, 1) / (sol.icm?.chipValue ?? 1);
+  const paid = withBounty(r, covers, bounty.units[villainOf(own.node)] * unitBb), sc = scorePreflop(own, paid);
+  if (!('grade' in sc)) return { plan: own, result: sc };
+  const open = bountyOpen(paid, covers), chosen = paid.actions.indexOf(own.action);
+  const soft = softBounty(
+    { chosen, best: paid.best[own.cls], ev: [], freq: [], lossBb: sc.lossBb, losses: paid.actions.map(() => 0), stakeBb: 0, grade: sc.grade }, paid, own.cls,
+    { open, hunted: heroHunted(paid, (p) => stacks![p] >= stacks![hero]), icm: model.icm, chip: paid === r ? null : r },
+  );
+  const notes = [...sc.notes, ...(paid !== r ? [`Đã cộng bounty của người shove (khoảng ${fmt(bounty.units[villainOf(own.node)] * unitBb)}bb nếu thắng)`] : open ? ['Pot còn đánh tiếp: bounty chưa được cộng, ngoài đời chơi rộng hơn một chút'] : []), ...(soft.bounty ? ['Chấm nhẹ đi vì phần bounty chưa chắc chắn'] : [])];
+  return { plan: own, result: unit({ ...sc, lossBb: soft.lossBb, grade: soft.grade, notes }) };
+}
+
+/** Plans and scores one decision; `setup`: with the payouts and bounties the player gave. A failed solve becomes a not-covered result with the error as its reason. */
+export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solvers: HhSolvers, setup?: HhSetup): Promise<HhResult> {
   const plan = planSpot(hand, spot);
   const done = (result: HhScore | Uncovered, by: HhPlan = plan): HhResult => ({ hand, spot, plan: by, result: bountyChase(hand, spot, result) });
   if (plan.model === null) return done(plan);
+  const model = setup ? setupModel(setup, hand) : null;
   try {
-    if (plan.model === 'pushfold' && pushFoldBlind(plan)) return done({ model: null, reason: 'Có stack rất ngắn xen giữa: mô hình push/fold không cho người ngồi sau hành động tiếp nên không chấm' });
+    if (setup && model) return { hand, spot, ...(await analyzeWith(setup, model, hand, spot, plan, solvers)) };
+    if (plan.model === 'pushfold' && pushFoldBlind(plan)) return done(SHORT_BETWEEN);
     if (plan.model === 'pushfold') return done(scorePushFold(plan, await solvers.pushFold(plan.game, plan.node)));
+    if (plan.ownOnly) {
+      const own = ownStacksPlan(plan, spot, true), sol = own && await solvers.preflop(own.game, own.node.opener);
+      if (!own || !sol || !nodeSolution(sol, own.node) || besideSeat(sol, own.node) !== null) return done(NO_NODE);
+      return done(scorePreflop(own, preflopReport(sol, own.node, sol.equities)), own);
+    }
     const sol = await solvers.preflop(plan.game, plan.node.opener);
     const first = scorePreflop(plan, preflopReport(sol, plan.node, sol.equities));
     // An error only counts at the stacks the hand was really played with.
@@ -376,7 +447,7 @@ export async function analyzeSpot(hand: ParsedHand, spot: HeroPreflopSpot, solve
     if (!own || ('chosen' in first && first.chosen.startsWith('All-in') && shortBehind(own.game.stacks, own.node, nodeDepth(own.game, own.node)))) return done(first);
     const real = await solvers.preflop(own.game, own.node.opener);
     // In the solution a very short seat is all-in beside the two; in the hand he folded.
-    if (!nodeSolution(real, own.node) || besideSeat(real, own.node) !== null) return done({ model: null, reason: 'Với stack thật của bàn này, lời giải không có tình huống đó nên không chấm' }, own);
+    if (!nodeSolution(real, own.node) || besideSeat(real, own.node) !== null) return done(NO_NODE, own);
     return done(scorePreflop(own, preflopReport(real, own.node, real.equities)), own);
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
