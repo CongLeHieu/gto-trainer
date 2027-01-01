@@ -8,10 +8,12 @@ import { effectiveStack } from '../src/lib/study';
 import { defaultDrillConfig, drillConfigErrors, DrillGrade, drillRecord, DrillRecord, drillStageSettings, generateSpot, readRecord } from '../src/lib/drill';
 import { pfdConfigErrors, PFD_KINDS, PFD_STACKS } from '../src/lib/drillPreflop';
 import { icmPrint, pfdReplay, PfdDecision, readPfdDecision } from '../src/lib/drillPreflopHistory';
-import { depthBucket, replaySpot } from '../src/lib/drillReport';
+import { depthBucket, replaySpot, situationText } from '../src/lib/drillReport';
 import {
-  breakdown, dayOf, dueCards, GROUP_KEYS, handGroup, joinRows, leakProfile, PFD_BANDS, preflopRow, pushfoldRow, reviewCards, TrainRow, weekly, wholeWeeksFrom,
+  breakdown, dayOf, dueCards, GROUP_KEYS, handGroup, joinRows, leakProfile, OVERCALL, parseGroup, PFD_BANDS, preflopRow, pushfoldRow, reviewCards, TrainRow, weekly, wholeWeeksFrom,
 } from '../src/lib/leaks';
+import { overcallErrors } from '../src/lib/overcallDrill';
+import { defaultRunConfig } from '../src/lib/tourneyRun';
 import { planTag } from '../src/lib/planTag';
 import type { PfAction } from '../src/lib/preflop';
 import { defaultSettings, sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
@@ -23,7 +25,7 @@ const D0 = dayOf(at(0));
 let ms = 0;
 
 const LOSS: Record<DrillGrade, number> = { best: 0, correct: 0.01, inaccuracy: 0.2, mistake: 0.6, blunder: 2 };
-interface Opts { hand?: string; grade?: DrillGrade; loss?: number; stacks?: number[]; hero?: number; opener?: number; action?: 'fold' | 'play'; replay?: boolean; timeout?: boolean; drill?: string }
+interface Opts { hand?: string; grade?: DrillGrade; loss?: number; stacks?: number[]; hero?: number; opener?: number; action?: 'fold' | 'play'; replay?: boolean; timeout?: boolean; drill?: string; others?: number[] }
 /** A push/fold decision: BB calls a BTN shove at 8bb by default. */
 function pf(day: number, o: Opts = {}, min = 0): TrainRow {
   const stacks = o.stacks ?? [8, 8, 8, 8], hero = o.hero ?? 3, opener = o.opener ?? 1, grade = o.grade ?? 'best', open = hero === opener;
@@ -33,7 +35,7 @@ function pf(day: number, o: Opts = {}, min = 0): TrainRow {
     ev_loss_bb: o.loss ?? LOSS[grade], stake_bb: 3, ev_loss_icm: null,
     spot: {
       n: stacks.length, stacks, hero, opener, mode: 'icm', ante: { type: 'bb', amount: 1 }, playersLeft: 40, fieldSize: 200, ms: ++ms,
-      ...(o.replay ? { replay: true as const } : {}), ...(o.timeout ? { timeout: true as const } : {}), ...(o.drill ? { drill: o.drill } : {}),
+      ...(o.replay ? { replay: true as const } : {}), ...(o.timeout ? { timeout: true as const } : {}), ...(o.drill ? { drill: o.drill } : {}), ...(o.others ? { others: o.others } : {}),
     },
     created_at: at(day, min).toISOString(),
   };
@@ -53,6 +55,29 @@ function pre(day: number, o: { hand?: string; grade?: DrillGrade; action?: PfAct
   return preflopRow(read!);
 }
 const many = (n: number, f: (i: number) => TrainRow) => Array.from({ length: n }, (_, i) => f(i));
+
+describe('exercise "Gặp shove và call" in the plan (R-4)', () => {
+  const behind = (day: number, o: Opts = {}) => pf(day, { stacks: [6, 11, 9, 14], hero: 3, opener: 0, others: [1], ...o });
+  const bad = (i: number) => behind(-2, { grade: i % 2 ? 'blunder' : 'best' });
+  const key = 'pushfold|overcall|≤ 20bb';
+  it('is a leak group of its own over every stack, without cards, and the plan drills it', () => {
+    const rows = many(12, (i) => (i < 6 ? bad(i) : behind(-2, { stacks: [12, 11, 9, 14], grade: 'mistake' })));
+    expect(leakProfile(rows).map((l) => [l.key, l.label])).toEqual([[key, 'Gặp shove và call · ≤ 20bb']]);
+    expect(reviewCards(rows).cards).toHaveLength(0);
+    const plan = buildPlan(rows, rows, D0), step = plan.steps.find((s) => s.type === 'focus')!;
+    expect(step).toMatchObject({ group: key });
+    expect(readPlan(JSON.stringify(plan), D0)).toEqual(plan);
+    const today = [behind(0, { drill: planTag(key) }), behind(0), pf(0)];
+    expect(stepDone(step, today, D0)).toBe(1);
+    expect(stepDone({ type: 'free', src: 'pushfold', hands: 15 }, today, D0)).toBe(1); // the push/fold hand only
+  });
+  it('is named in the report and never replayed with one caller', () => {
+    const { rec } = behind(0) as TrainRow & { src: 'pushfold' };
+    expect(situationText(rec)).toMatch(/shove và call$/);
+    expect(replaySpot(defaultSettings(), rec)).toBeNull();
+    expect(situationText((pf(0) as TrainRow & { src: 'pushfold' }).rec)).toMatch(/shove$/);
+  });
+});
 
 describe('spaced repetition', () => {
   const miss = pf(0, { grade: 'blunder' });
@@ -175,7 +200,7 @@ describe('leak profile', () => {
   });
 
   it('every group a row can fall in is a known key; the preflop bands cover the drill stacks once', () => {
-    expect(GROUP_KEYS.size).toBe(2 * 4 + PFD_KINDS.length * 3);
+    expect(GROUP_KEYS.size).toBe(2 * 4 + 1 + PFD_KINDS.length * 3);
     expect(PFD_BANDS.flatMap((b) => b.stacks)).toEqual(PFD_STACKS);
   });
 
@@ -237,7 +262,7 @@ describe('daily plan', () => {
 
   it('a push/fold leak drill deals its own effective-stack band', () => {
     const s = sitePreset('gg'), rand = rng(7);
-    for (const g of [...GROUP_KEYS].filter((k) => k.startsWith('pushfold'))) {
+    for (const g of [...GROUP_KEYS].filter((k) => k.startsWith('pushfold') && parseGroup(k).kind !== OVERCALL)) {
       const c = focusConfig(s, g, 'bubble')!;
       for (let i = 0; i < 40; i++) {
         const stage = drillStageSettings(s, c);
@@ -276,6 +301,7 @@ describe('daily plan', () => {
   it('every leak group has a valid drill on the usual events', () => {
     const events = [sitePreset('gg'), sitePreset('stars'), withEventType(sitePreset('stars'), 'freezeout'), withFieldSize(withEventType(sitePreset('gg'), 'satellite'), 100)];
     for (const g of GROUP_KEYS) {
+      if (parseGroup(g).kind === OVERCALL) { expect(overcallErrors(events[0], { ...defaultRunConfig(events[0]), start: 'mid' })).toEqual([]); continue; }
       if (g.startsWith('preflop')) { expect(pfdConfigErrors(focusPfdConfig(g, 'chipEV', true))).toEqual([]); continue; }
       for (const s of events) {
         const c = focusConfig(s, g, 'finalTable');

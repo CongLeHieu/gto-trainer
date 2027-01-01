@@ -202,7 +202,10 @@ average, stage picked by the user), screen and grades are those of the run (`Han
 - His hand: about half of the answers are a call where the table has such hands (up to 6 hands are valued), else "always fold" would score well. The screen says so.
   Folds come first from hands that would call one all-in.
 - Bounties are not counted: where chips say fold and the hero covers somebody in the pot, the answer is not graded (the run does the same).
-- The result is kept on the device (`gto.overcallDrill`), not in the account or the training plan.
+- Graded answers go to the history of the push/fold drill (`drillSave.ts`, account or browser): a `call` decision with `spot.others`, who is in for the shove. The training
+  plan has them as a leak group of their own ("Gặp shove và call", every stack together) and opens this exercise for it, at the stage that costs most. They make no review
+  cards (the hand cannot be dealt again with one caller) and do not count for the free push/fold steps or the level. The running score stays on the device (`gto.overcallDrill`).
+  Session report: its worst hands list them, "Drill lại" leaves them out.
 
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)
 Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" and replays keep their own tables).
@@ -241,7 +244,7 @@ Trainer → Push/fold → "Bài drill của tôi" (lib/customDrill.ts, lib/drill
 
 ## 10. Training plan (T-8, built 2026-12-25)
 Trainer → "Kế hoạch luyện" (lib/leaks.ts, lib/dailyPlan.ts; components/planRun.ts, TrainingPlan.tsx). It reads the
-history of both drills; there is no new table.
+history of both drills, and of the hands against the bots for a panel of its own (below).
 - **Leaks.** A group = node type × stack band (push/fold: effective stack, up to 20bb; preflop: 15–20 / 25–30 / 40–60bb), over its
   newest 100 decisions. "Drill lại" replays (a selection of mistakes) and timeouts (no decision) are left out; following the RNG roll of
   a mixed hand is no mistake. Order: EV lost per hand, one hand capped at 3bb, shrunk toward the drill's own mean with a weight of 10
@@ -260,6 +263,9 @@ history of both drills; there is no new table.
   hands (free steps).
 - **Leak drills** run on their own config, so they do not move the level: the group's node type and stacks; push/fold spots are
   redrawn until the effective stack is in the group's band, at the stage where the group loses most, 60% close hands (30% at Cấp 1).
+- **Hands against the bots (T-11e).** Panel "Ván đấu với bot": what the player loses against the GTO bot's strategy by street and situation, and the costliest hands, with
+  "Chơi lại" on the same deal (`play/botHistory.ts`, `botHistoryRun.ts`, table `bot_decisions`, newest 5,000 kept). Only decisions the game graded are saved. They are not in the leak
+  groups above: the spots and the grades differ from the drills'.
 - **Weekly table.** Leaves out replays, timeouts and the plan's leak drills (the worst spots would read as playing worse).
 - **Limits.** Groups mix difficulty levels (higher levels deal closer hands). Hands from imported histories are not
   counted. The solutions behind the grades are approximations.

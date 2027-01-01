@@ -3,7 +3,7 @@
 // Progress is read from today's decisions. Pure module (no UI imports).
 import { DrillConfig, drillConfigErrors, DrillStage, drillStageOf, DEFAULT_HARD_SHARE } from './drill';
 import { PfdConfig, PfdModel } from './drillPreflop';
-import { counted, dayOf, dueCards, GROUP_KEYS, groupLabel, leakProfile, parseGroup, PFD_BANDS, ReviewCard, reviewCards, SRC_LABELS, TrainRow, TrainSrc } from './leaks';
+import { counted, dayOf, dueCards, GROUP_KEYS, groupLabel, leakProfile, OVERCALL, parseGroup, PFD_BANDS, ReviewCard, reviewCards, SRC_LABELS, TrainRow, TrainSrc } from './leaks';
 import { isInt, isObject } from './num';
 import { isPlanTag, planTag } from './planTag';
 import type { PreflopNodeKind } from './preflopStudy';
@@ -94,7 +94,7 @@ export function stepDone(s: PlanStep, rows: readonly TrainRow[], day: number, sk
     const seen = new Set(today.filter((r) => r.replay).map((r) => r.card));
     return s.cards.filter((c) => seen.has(c) || skipped.has(c)).length;
   }
-  const mine = today.filter((r) => !r.replay && r.src === stepSrc(s) && (s.type === 'focus' ? r.drill === planTag(s.group) : !isPlanTag(r.drill)));
+  const mine = today.filter((r) => !r.replay && r.src === stepSrc(s) && (s.type === 'focus' ? r.drill === planTag(s.group) : !isPlanTag(r.drill) && r.kind !== OVERCALL));
   return Math.min(s.hands, mine.length);
 }
 

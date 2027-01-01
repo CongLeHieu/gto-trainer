@@ -24,19 +24,19 @@ import './drillTable.css';
 import { fmtBb } from './display';
 import { fmtInt } from '../lib/format';
 import { LazySlot } from './ErrorBoundary';
-import { logDecision, logSkipped } from './decisionLog';
+import { logSkipped } from './decisionLog';
+import { saveRecord } from './drillSave';
 import { lazyRetry, memoImport } from './lazyRetry';
 import { TimerBar } from './decisionClock';
 import { clock, clockPause, clockShow, clockStop, modesAt, ModesRow } from './DrillModes';
-import { appendLocal, historyStore, levelStore, progressStore, removeLocal, setLevelState, store } from './DrillTab';
+import { levelStore, progressStore, setLevelState, store } from './DrillTab';
 import { mayTakeFocus } from './keys';
 import type { Active, Answer, Prepared, Solved, State } from './DrillTab';
 import { compute, ComputeOptions, ComputeRequest, computeSecond, pageCores } from '../lib/compute';
 import { priceText } from '../lib/pots';
-import { onRestored, saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
   DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
-  isGood, mergeHistoryRows, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
+  isGood, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
   followSettings,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
@@ -546,45 +546,13 @@ export function answerSpot(action: DrillAction | 'timeout', uid: string | undefi
   const extra = { rng, timeout: a === 'timeout', ms: timed?.ms, ...(modes.timebank ? { tb: modes.timebank } : {}), drill };
   const record = drillRecord(spot, r.node, deal.cls, score, s.sessionId, new Date(), replay ? { hard: deal.hard, replay: true, ...extra } : { hard: deal.hard, prem: deal.prem, level, ...extra });
   store.set({ answer: { score, record }, session: [...s.session, record], sessionBuyIns: s.sessionBuyIns + (score.lossShare ?? 0) * spot.pool });
-  logDecision({ src: 'pushfold', uid: uid ?? '', rec: record });
   if (replay && rp) settle(rp, replay, isGood(score.grade));
   // Adaptive level (replays and Tự chọn answers are not counted); a change shows its banner until the next answer.
   const lv = levelStore.get();
   const step = adaptStep(lv.state, record);
   if (step.state !== lv.state) setLevelState(step.state, step.change);
   else if (lv.banner) levelStore.set({ banner: null });
-  if (!uid) {
-    appendLocal(record);
-    // The session is still being restored: the decision moves to the account once it is known (B-66c).
-    onRestored(async (id) => {
-      if (!id || !await saveToAccount(id, record)) return;
-      removeLocal(record);
-      logDecision({ src: 'pushfold', uid: id, rec: record }); // the account's plan may have loaded before the save
-    });
-    return;
-  }
-  void saveToAccount(uid, record).then((ok) => { if (ok) store.set({ saveErr: '' }); });
-}
-
-/**
- * Saves a decision to account `uid` and shows it in its history; false (and the reason shown) when it was not saved. Never rejects.
- * A success leaves an earlier error up: hands moved after the restore are saved in a row, one of them may have failed.
- */
-async function saveToAccount(uid: string, record: DrillRecord): Promise<boolean> {
-  try {
-    const saved = await saveDrillDecision(uid, record);
-    // Merged by id: a history load that was in flight may already hold this row.
-    if (saved && historyStore.get().key === uid) historyStore.set({ rows: mergeHistoryRows(historyStore.get().rows, [{ ...record, ...saved }]) });
-    return true;
-  } catch (e) {
-    store.set({
-      // Signed in here but the session is gone (expired): the decision was not saved (QA B-6 R-4).
-      saveErr: e instanceof SessionExpiredError
-        ? 'Không lưu được kết quả: phiên đăng nhập đã hết hạn. Đăng nhập lại để lưu vào tài khoản.'
-        : `Không lưu được kết quả: ${(e as Error).message}`,
-    });
-    return false;
-  }
+  saveRecord(record, uid, (saveErr) => store.set({ saveErr }));
 }
 
 /** The hands / answers SpotView already focused and scrolled for: a remount with the same one (tab switch, QA R-3) does nothing. */

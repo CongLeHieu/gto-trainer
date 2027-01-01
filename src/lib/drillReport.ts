@@ -158,6 +158,9 @@ export function effectiveOf(r: DrillRecord): number {
   return x ? effectiveStack(x.stacks, x.node) : NaN;
 }
 
+/** A decision of the exercise "Gặp shove và call": somebody had called the shove before the hero. */
+export const isOvercall = (r: DrillRecord): boolean => r.node === 'call' && Array.isArray(parse(r).s.others);
+
 const isReplay = (r: DrillRecord): boolean => parse(r).s.replay === true;
 
 /** The record timed out (T-3): its action is the worse-EV one, recorded for the timeout. */
@@ -179,7 +182,7 @@ export function levelGroupOf(r: DrillRecord): string {
 /** Dedupe key of a mistake: hand, node, hero, opener, stacks, bounties. */
 export const spotKey = (r: DrillRecord): string => {
   const { s } = parse(r);
-  return JSON.stringify([r.hand, r.node, s.hero, s.opener, s.stacks, s.bounties ?? null]);
+  return JSON.stringify([r.hand, r.node, s.hero, s.opener, s.stacks, s.bounties ?? null, ...(isOvercall(r) ? [s.others] : [])]);
 };
 
 const asKeys = (xs: readonly string[]) => xs.map((key) => ({ key, label: key }));
@@ -211,7 +214,8 @@ export function sessionReport(records: readonly DrillRecord[], worstN = 10): Ses
 export function situationText(r: DrillRecord): string {
   if (r.node === 'open') return 'Open shove';
   const x = parse(r).x;
-  return x ? `Call vs ${positionLabels(x.n)[x.node.opener]} shove` : 'Gặp shove';
+  const more = isOvercall(r) ? ' và call' : '';
+  return x ? `Call vs ${positionLabels(x.n)[x.node.opener]} shove${more}` : `Gặp shove${more}`;
 }
 
 /** The better action of a mistake: the other one ("fold" when the user played, else shove / call). */
@@ -247,7 +251,8 @@ function inputOf(r: DrillRecord): ReplayInput | null {
 
 function readInput(r: DrillRecord, { s, x }: Parsed): ReplayInput | null {
   const cls = HAND_BY_LABEL.get(r.hand)?.index;
-  if (!x || cls === undefined || !DRILL_STAGES.includes(r.stage as DrillStage)) return null;
+  // The drill's spots have one caller: a decision behind a shove and a call is not one of them.
+  if (!x || cls === undefined || isOvercall(r) || !DRILL_STAGES.includes(r.stage as DrillStage)) return null;
   const { n, stacks, node } = x;
   if (!stacks.every((v) => v > 0 && v <= MAX_STACK_BB)) return null;
   const mode = s.mode as PfMode;

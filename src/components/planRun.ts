@@ -11,14 +11,16 @@ import { parsePfdHistory, pfdReplay, PfdReplay, PFD_HISTORY_MAX, pfdLevelKey, PF
 import { PfdConfig, pfdIcmOffText, pfdUnits } from '../lib/drillPreflop';
 import { levelKey, parseLevelState } from '../lib/drillLevel';
 import { replayCounts, ReplayItem, replayGroups, replaySpot } from '../lib/drillReport';
-import { dayOf, groupLabel, joinRows, leakProfile, parseGroup, preflopRow, pushfoldRow, ReviewCard, reviewCards, TrainRow, TrainSrc, wholeWeeksFrom } from '../lib/leaks';
+import { dayOf, groupLabel, joinRows, leakProfile, OVERCALL, parseGroup, preflopRow, pushfoldRow, ReviewCard, reviewCards, TrainRow, TrainSrc, wholeWeeksFrom } from '../lib/leaks';
 import { isInt, isObject } from '../lib/num';
+import { overcallErrors, overcallStarts } from '../lib/overcallDrill';
 import { planTag } from '../lib/planTag';
 import { preflopGameErrors } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
 import { preflopGameFromSettings } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
 import type { TournamentSettings } from '../lib/tournament';
+import { defaultRunConfig, RunStart } from '../lib/tourneyRun';
 
 /** `recent`: the newest decisions (leaks, weeks); `review`: older mistakes and their replays too (cards only). */
 interface Loaded { recent: TrainRow[]; review: TrainRow[]; from: Partial<Record<TrainSrc, number>> }
@@ -179,9 +181,13 @@ const pushfoldDrill = () => import('./DrillTab');
 const preflopDrill = () => import('./preflopDrillRun');
 
 /** The drill of a leak group for player `uid`, or null when the settings leave no such spot. */
-function focusOf(settings: TournamentSettings, uid: string, group: string, rows: readonly TrainRow[]): { src: 'pushfold'; config: DrillConfig } | { src: 'preflop'; config: PfdConfig } | null {
+function focusOf(settings: TournamentSettings, uid: string, group: string, rows: readonly TrainRow[]): { src: 'overcall'; start: RunStart } | { src: 'pushfold'; config: DrillConfig } | { src: 'preflop'; config: PfdConfig } | null {
   const { src, kind } = parseGroup(group);
   const leak = leakProfile(rows).find((l) => l.key === group);
+  if (kind === OVERCALL) {
+    const starts = overcallStarts(settings), start = starts.find((x) => x === leak?.stage) ?? starts[0];
+    return overcallErrors(settings, { ...defaultRunConfig(settings), start }).length ? null : { src: 'overcall', start };
+  }
   if (src === 'pushfold') {
     const config = focusConfig(settings, group, leak?.stage ?? null, parseLevelState(browserStore.getItem(levelKey(uid))).level === 1);
     return config && { src, config };
@@ -206,7 +212,13 @@ async function startFocus(settings: TournamentSettings, group: string): Promise<
   if (!f) return false;
   const { src, kind, band } = parseGroup(group);
   const drill = { id: planTag(group), name: groupLabel(src, kind, band) };
-  if (f.src === 'pushfold') {
+  if (f.src === 'overcall') {
+    const m = await import('./OvercallDrill');
+    if (gone(uid)) return true;
+    if (away()) return false;
+    m.startPlanned(drill.id, f.start);
+    go('overcall');
+  } else if (f.src === 'pushfold') {
     const m = await pushfoldDrill();
     if (gone(uid)) return true;
     if (away()) return false;

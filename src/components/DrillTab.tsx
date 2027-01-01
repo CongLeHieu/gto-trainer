@@ -184,6 +184,10 @@ if (typeof window !== 'undefined') {
 
 /** Appends a signed-out answer to the local history (localStorage, and the history panel when it shows it). */
 export function appendLocal(record: DrillRecord) {
+  if (historyStore.get().key !== '') { // the drill was not opened yet (an exercise saves here too)
+    writes.flush();
+    local = parseLocalHistory(browserStore.getItem(LOCAL_KEY));
+  }
   const rows = local = appendLocalHistory(local, record);
   writes.set(LOCAL_KEY, () => JSON.stringify(rows));
   if (historyStore.get().key === '') historyStore.set({ rows: local });
