@@ -53,12 +53,13 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
   the push/fold scale (`gradeOf`: Correct < 0.05bb or < 0.3bb when the solver plays the action ≥ 25%). Stake =
   EV(best) − EV(worst). Session stats reuse `drillStats` (EV-weighted accuracy, Best/Correct %).
 - **Feedback.** Per action: the solver's frequency for this hand and its EV vs fold; all-in equity vs the villain's
-  range at the node; the node's whole-range summary. Model notes on the hand: non-BB responders cannot flat, the SB
-  may limp only with that setting (PREFLOP.md §10; jams of speculative hands and near ties after a limp are not dealt), a non-BB 3-bettor's range is wider than real; bounties are not counted (uniform stacks).
-- **Against a real table (realism-2, `modelDoubt`).** Hands where the model's error is larger than the difference it would grade are
-  not dealt, and the action real players take costs nothing: suited opens by seat, weak offsuit opens from 25bb, close BB calls from
-  20bb, all-in 4-bets from 30bb outside QQ+ / AK / A2s–A5s, close calls of a 3-bet all-in. All-ins nobody makes that deep
-  (`JAM_DEALT_MAX`) are neither dealt nor graded. The hand import and the Preflop lookup follow the same rules. Remove them with B-49.
+  range at the node; the node's whole-range summary. Model notes on the hand: the SB may limp only with that
+  setting (PREFLOP.md §10); only the BB overcalls behind a cold call (PREFLOP.md §11); bounties are not counted (uniform stacks).
+- **Against a real table (`modelDoubt`, B-49).** Called pots are valued from our postflop solves, with an error of up to about
+  0.1bb per hand, so an action within 0.1bb of the best one costs nothing (exact where a call ends the betting). From 30bb, all-ins
+  nobody makes (small pairs and suited hands without an ace or king before a raise; over a 3-bet all but 88+, AQ+, AJs, KQs, A2s–A5s)
+  are not dealt. Folding to a 3-bet all-in from 25bb is free when the call wins under 0.5bb. All-ins deeper than `JAM_DEALT_MAX`
+  are neither dealt nor graded. The hand import and the Preflop lookup follow the same rules.
 - **Not yet.** Per-seat stacks (B-48); several hands per ICM sub-game and the other leftovers of B-45c (docs/BACKLOG.md).
 
 ### 6.1 Levels, RNG, timebank, history (B-45b, built 2026-12-25)
@@ -79,6 +80,16 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
 - **"Drill lại".** Rebuilt on the recorded table, ante, open size, stack and node, so a chipEV replay has the same solution; ICM
   hands take the payouts and stage of the current settings (a warning says when they differ).
 - **"Xem trong Study"** opens the hand's node, stack, model and hand when the settings still give the same solution.
+
+### 6.2 Resteal exercise and grades of standard plays (realism round 5, 2026-12-31)
+- "Luyện resteal 15–25bb" (`src/lib/resteal.ts`): one open in front, hero at 15, 20 or 25bb in any seat that re-shoves at least 3 % of its hands. Every
+  option of the solution is offered (fold, call, small 3-bet, all-in). 85 % of the hands lie on the all-in line, half of them all-ins, half within 0.3bb of one. Runs as Tự chọn: no level changes.
+- The open comes mostly from the CO, BTN and SB (about 60 % of the hands), as at a table; a hand the solution shoves is never taught as a small 3-bet or a call.
+- Grades: JJ, TT, AQs, AJs, KQs raised small over an open cost nothing from 25bb when the raise beats a fold and trails by under 0.8bb (AQo, ATs, KJs: an
+  Inaccuracy at most), because the model's preference jumps between neighbouring seats; as a squeeze over a call they stay an Inaccuracy at most beyond that. Folding to a re-shove over an open
+  and a call (or a cold shove) from 25bb is an Inaccuracy at most except with TT+, AK, and AQs, 99 when the CO or BTN opened: the model re-shoves wider than people do. At 20bb the same rule holds
+  for an earlier open only, AQs and 99 excepted too. From 40bb, a call of a squeeze with a cold caller up to the HJ still to act within 0.65bb of folding: an Inaccuracy at most.
+- Not covered: stacks under 15bb facing a small open (the grid starts at 15bb).
 
 ## 7. Tournament run mode (T-7, built 2026-12-24)
 Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/TourneyRun.tsx, worker request `run`).
@@ -102,9 +113,17 @@ Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/Tourn
   post stays in the hand; more than one player can call a shove (villains behind a call: `overcallOk`, a rule of thumb: AA–QQ / AK, or any
   calling hand at a cheap price); the hero may also go all-in over a shove.
 - **The hero always decides (realism review, 2026-12-25).** Every turn he has is asked, with the pot, the price and the callers so far. Not
-  scored, with the reason on screen: someone else is already in (the solver has one caller), over 20bb or a UTG–CO open over 12bb
+  scored, with the reason on screen: someone else is already in outside the model's depth (inside it: next point), over 20bb or a UTG–CO open over 12bb
   effective, a call against a shove over 12bb effective from UTG–CO / 15bb from BTN–SB (`runSkip`), an SB hand whose best answer is fold (it would limp),
   nodes not reached at equilibrium. Auto-fold is a shortcut, off by default. Before, the model played 44 % of his turns, all-ins included.
+- **Shove and call before the hero (realism round 4, `overcall.ts`).** The one-caller solution has no EV there. His call and fold are played
+  out 12,000 times (worker request `overcall`, ~0.1–0.2 s): the shover's and first caller's hands from their solver ranges, later callers' from
+  `overcallOk`, players behind him by the same rule, side pots and ICM per deal. Grades use twice the drill's limits, and under 0.3bb or two standard
+  errors call and fold count as equal. When he busts together with another player he gets the place of his own stack (`bustPlaces`). Not graded, with the reason: all-in over the
+  top (what earlier callers do then is a rule of thumb), and calls that leave chips worth over 25 % of the pot to bet in a side pot. Behind a blind that is all-in on its post the
+  solution holds no range: `callFreq` takes an earlier seat's.
+  `overcallOk` was too tight on chips alone (AA–QQ / AK): with one caller, villains now also come in with 55+, two cards from the ten up and A9s, if they would
+  call the shove alone (`qa/scripts/r4-overcall.mts`); with more callers or ICM only the premium hands gain.
 - **Scoring.** As the push/fold drill (`scoreDecision` with the hand's ICM floor): grade, EV lost in bb and, for ICM
   hands, the $EV lost in buy-ins (share of the pool × pool). The side panel shows the drill stats, a decision table, the
   hand log, the hero's stack at every level; the end shows place, prize (buy-ins) and the EV lost, with the note that
@@ -119,6 +138,32 @@ Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/Tourn
   is a count and chips; busts elsewhere follow a rate model, not simulated tables.
 - **Not yet (T-7b).** Bounties (PKO heads, bounty cash), deeper stacks through the preflop solver nodes (B-45), saving
   runs to the history / account and a run report, tuning the bust-rate and blind models on real tournament data.
+
+### 7.1 Small raises and play after the flop (R-3, built 2027-01-01)
+Engine `play/tableHand.ts` (`playTable`), records `play/tableRun.ts`, screen `components/RunTable.tsx`, loaders and resume `components/runLive.ts`.
+- **Which hands.** The table's second biggest stack ≥ 12.5bb (`hasRaises`): small raises and all streets. Shorter tables stay push/fold (§7). Starts: also
+  "Đầu giải" (the whole field, even stacks) and averages of 30 / 40 / 60bb; deep tables lose fewer players (`bustRate`).
+- **Rules** (`play/betting.ts`): any number of players, minimum raise, short all-ins (several that add up to a full raise open the betting again), streets. No strategy.
+  Stacks are whole chips (1/40 of the first big blind), so nobody is left with a sliver.
+- **Before the flop** (`play/tableNodes.ts`): the line of actions gives the key of the decision in the solution with the table's own stacks (PREFLOP.md §12: 0.1–10 s per
+  opener). Villains first in play the shipped grid at the nearest stack, under 15bb the table's own solution. The hero's own open size (2–5bb) is solved as the
+  game's open size: villains answer it, and the raise is graded by what it earns less than the usual size. Another size more than 20 % off: rule of thumb from there, no grades.
+- **No solution** (a fourth player, a limp before the SB): villains play `tableRules.ts` over all 169 hands; the choice is not graded, nor are the streets after it, as the
+  ranges are guesses. What will not be graded is said beside the buttons (`ungraded`, `note`).
+- **Ranges.** Every seat keeps the weights of its hands through the line; the streets are solved with them. Villains under 10bb do not flat a raise (the model's
+  pot values let them): that share goes all-in or folds.
+- **Two players after the flop:** the streets of the bot game (`playStreets`), each solved live. A flop stops at 1 % pot or 20 s and is begun while the hero still
+  decides before the flop when his call would end the betting. Grades need 1.5 % pot or 0.1bb. First to act without having raised last, the hero is asked at once, while the solve runs: that
+  tree has no lead (three times slower with one), so a bet there is answered by the rule of thumb and is not graded. Villains do not lead into him.
+- **Three or more, or the hero has folded:** not graded. `postRule`: a player's hand by its place in his own range (`inRange`); against a bet the
+  players together fold about as often as a bluff needs to break even; the last raiser bets the flop about 2 times in 3 against one and 1 in 3 against two, the
+  others check to him. The same rule takes over a street the device cannot solve.
+- **ICM:** the preflop solution takes the ICM payoffs near the money (villains' opens from 15bb up stay chipEV); streets are chipEV and not graded there.
+- **Limits.** One flop bet size and one raise; villains' 3-bets and opens have one size; bounties are not counted; deep re-raises go all-in more than players do (B-49b).
+- **Resume.** The hero's choices of the hand are in `gto.tourneyRunHand`; after a reload the same hand is dealt and they are played again, each only when its question is
+  word for word the same.
+- **Waits** (measured in our test container, nothing else running): a flop up to 20 s, a preflop decision mostly 5–20 s, the longest near the money (R-3c).
+- QA: qa/reports/realism-6/; `qa/scripts/table-sim.mts` (Node), `realism6-referee.mts` (rules), `run-table.cjs` (browser).
 
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)
 Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" and replays keep their own tables).

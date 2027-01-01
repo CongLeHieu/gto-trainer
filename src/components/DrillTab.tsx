@@ -20,6 +20,7 @@ import { LazySlot } from './ErrorBoundary';
 import { lazyRetry, memoImport } from './lazyRetry';
 import { moduleStore } from './moduleStore';
 import { onSharedDrill } from './sharedDrill';
+import { Setup } from './Setup';
 import { leaveStep } from './trainerView';
 import { DrillHistoryRow, loadDrillDecisions } from '../lib/db';
 import {
@@ -352,6 +353,7 @@ export function DrillTab({ user }: { user: User | null }) {
     <div className="two-col drill">
       <div className="panel">
         <h2>Drill giải đấu — push/fold ≤ 20bb</h2>
+        <Setup running={!!st.active} line={custom ? custom.name : table ? 'Bàn của tôi' : level ? levelLabel(level) : 'Tự chọn'} attention={changed || showCustom || errors.length > 0} run={configKey}>
         <p className="muted small">Mỗi ván một quyết định shove / fold hoặc call / fold, chấm theo EV mất so với lời giải Nash push/fold của chính tình huống đó.</p>
         <div className="row">
           <button className={st.active && (!custom || planDrill) ? 'dr-start' : 'primary dr-start'} disabled={blockedStart} onClick={startNow}>{st.active && !custom ? (changed ? 'Áp dụng & chia lại' : 'Chia lại') : planDrill ? 'Chơi drill thường' : 'Bắt đầu drill'}</button>
@@ -398,6 +400,7 @@ export function DrillTab({ user }: { user: User | null }) {
             trên tay khó. ICM: % pool là phần quỹ thưởng (PKO: không tính bounty).
           </p>
         </details>
+        </Setup>
         {banner && <p role="status" className="dr-level-banner small">{levelBanner(banner, (st.active?.config ?? draft).nodes)}</p>}
         {/* tabIndex -1: "Chơi tay đầu tiên" focuses the first one while Start is disabled (QA FIX-2 R-5). */}
         {errors.map((e) => <p key={e} className="error small dr-config-error" tabIndex={-1}>{e}</p>)}
@@ -640,11 +643,13 @@ function ReportPanel({ view, session, buyIns, settings, fallback, blocked }: {
 
 /**
  * B-74b: brings "Bắt đầu drill" into view and focuses it (it does not start a run). While it is disabled, the first
- * config error (or the stage select) gets the focus instead, so the reason is read out (QA FIX-2 R-5).
+ * config error (or the stage select) gets the focus instead, so the reason is read out (QA FIX-2 R-5). While its settings are folded: the hand's first action.
  */
 function focusStart() {
   const b = document.querySelector<HTMLButtonElement>('.dr-start');
-  const target = b && !b.disabled ? b
+  // On a phone the settings of a running drill are folded away (Setup.tsx): the hand is what to play.
+  const folded = document.querySelector('.dr-setup.folded') && b && !b.offsetParent;
+  const target = folded ? document.querySelector<HTMLElement>('.dr-actions button:enabled') : b && !b.disabled ? b
     : document.querySelector<HTMLElement>('.dr-config-error') ?? document.querySelector<HTMLElement>('select[aria-label="Giai đoạn"]') ?? b;
   if (!target) return;
   const d = target.closest('details');
@@ -674,7 +679,7 @@ function HistoryPanel({ rows, signedIn, err, loading, uid }: {
       ) : (
         <div className="scroll-x">
           <table className="icm-table small">
-            <thead><tr><th>Phiên / nhóm</th><th className="numc">Số tay</th><th className="numc">Accuracy</th><th className="numc">EV mất (bb)</th><th /></tr></thead>
+            <thead><tr><th>Phiên / nhóm</th><th className="numc">Số QĐ</th><th className="numc">Accuracy /100</th><th className="numc">EV mất (bb)</th><th /></tr></thead>
             <tbody>
               <tr><th colSpan={5}>Phiên gần đây</th></tr>
               {h.sessions.map((x) => (

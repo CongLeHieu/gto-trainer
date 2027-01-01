@@ -6,6 +6,7 @@ import type { FutureTable, MultiGame, MultiPushFoldResult, TieEquityMatrix } fro
 import type { StudyNode, StudyReport } from './study';
 import type { PreflopGame } from './preflop';
 import type { BotId } from './play/bots';
+import type { HandPlan, HeroStop, RunStrategy } from './tourneyRun';
 import { getMatrix, getTieMatrix } from './matrices';
 import { lazy } from './lru';
 import { cancellableQueue, Reply, safePost, yieldToEvents } from './serial';
@@ -26,10 +27,11 @@ export type WorkerRequest = { cores?: number; mem?: number } & (
    * (Drill lại): a covering cached sub-game is served like an urgent request, without sizing the solve for one node.
    */
   | { id: number; kind: 'drill'; game: MultiGame; nodes: StudyNode[]; count: number; skipDegenerate?: boolean; urgent?: boolean; reuse?: boolean }
-  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number; icm?: MultiGame }
+  | { id: number; kind: 'preflop'; game: PreflopGame; opener: number; icm?: MultiGame; /** ICM without the chipEV answer beside it. */ lean?: boolean }
   /** The preflop sub-game against a flawed bot of the bot game (play/bots.ts exploitPreflop). */
   | { id: number; kind: 'preflopExploit'; game: PreflopGame; opener: number; bot: BotId; botOpens: boolean }
-  | { id: number; kind: 'run'; game: MultiGame; hero: number });
+  | { id: number; kind: 'run'; game: MultiGame; hero: number }
+  | { id: number; kind: 'overcall'; plan: HandPlan; strat: RunStrategy; turn: HeroStop });
 /** Cooperative cancel of a queued or running solve request (workerClient.ts RequestOptions.coop). */
 type CancelMessage = { kind: 'cancel'; target: number };
 
@@ -168,6 +170,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
     }
     return result satisfies DrillSolution;
   }
+  if (msg.kind === 'overcall') return (await import('./overcall')).overcallEv(msg.plan, msg.strat, msg.turn);
   if (msg.kind === 'run') {
     const [{ studyReport }, { DEFAULT_TARGET }, { m }] = await Promise.all([import('./study'), import('./pushfoldMulti'), getTieMatrix()]);
     const { res, ms, cached } = await multiSolve(m, msg.game, { evs: true, target: DEFAULT_TARGET, onProgress, cores: msg.cores, mem: msg.mem, tier: 'probation', check });
@@ -179,7 +182,7 @@ async function handle(msg: WorkerRequest, check?: () => void): Promise<unknown> 
   // Shipped grid file or on-demand solve (progress every 10 iterations as [iteration, cap]).
   if (msg.kind === 'preflop') {
     const svc = await getPreflop();
-    return msg.icm ? svc.getIcm(msg.game, msg.opener, msg.icm, onProgress) : svc.get(msg.game, msg.opener, onProgress);
+    return msg.icm ? svc.getIcm(msg.game, msg.opener, msg.icm, onProgress, msg.lean) : svc.get(msg.game, msg.opener, onProgress);
   }
   if (msg.kind === 'preflopExploit') {
     const [svc, { exploitPreflop, botOf }, { m }] = await Promise.all([getPreflop(), import('./play/bots'), getTieMatrix()]);

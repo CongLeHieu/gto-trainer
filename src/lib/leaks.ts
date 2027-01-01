@@ -117,7 +117,10 @@ const PUSHFOLD_MAX_EFF = 20;
  * an open shove and the limp nodes: estimates). The order multiplies by the square root of it, so a leak in a common spot goes
  * first while a large one in a rare spot can still show.
  */
-const KIND_FREQ: Record<PreflopNodeKind, number> = { rfi: 46, vsRaise: 40, vsJam: 3, vs3bet: 4, vs3betJam: 3, vs4bet: 0.5, vs4betJam: 1, vs5bet: 0.1, vsLimp: 2, vsIso: 0.7, vsLimpJam: 0.3, vsLimpRaise: 0.1 };
+const KIND_FREQ: Record<PreflopNodeKind, number> = {
+  rfi: 46, vsRaise: 40, vsJam: 3, vs3bet: 4, vs3betJam: 3, vs4bet: 0.5, vs4betJam: 1, vs5bet: 0.1, vsLimp: 2, vsIso: 0.7, vsLimpJam: 0.3, vsLimpRaise: 0.1,
+  vsCall: 6, cold3bet: 3, coldJam: 1.5, vsSqueeze: 0.5, vsSqueezeJam: 0.5, callVsSqueeze: 0.3, callVsSqueezeJam: 0.3, squeezeVsJam: 0.2, squeezeVsCallJam: 0.1,
+};
 const kindWeight = (src: TrainSrc, kind: string): number => (src === 'pushfold' ? 1 : Math.sqrt(KIND_FREQ[kind as PreflopNodeKind] / KIND_FREQ.rfi));
 
 export interface LeakGroup {

@@ -4,8 +4,8 @@ import { fnv1a64 } from '../src/lib/preflopGrid';
 import { decodeFlop, FlopFile, flopClasses, flopFileName, sampleFlops, SUIT_MAPS } from '../src/lib/play/flopSet';
 import { FLOP_SET_ID } from '../src/lib/play/flopSetId';
 import { BOTS, BOTS_KEY, flopRanges } from '../src/lib/play/bots';
-import { EXTRA_WEIGHT, FLOP_TARGET, flopConfig, flopsOf, FLOP_SPOTS, PLAY_SPOTS } from '../src/lib/play/spots';
-import { RARE_SHARE } from '../src/lib/postflop/preflopSpot';
+import { bbSeat, EXTRA_SHARE, EXTRA_WEIGHT, FLOP_TARGET, flopConfig, flopsOf, FLOP_SPOTS, PLAY_SPOTS } from '../src/lib/play/spots';
+import { preflopSpot, RARE_SHARE } from '../src/lib/postflop/preflopSpot';
 import { comboIndex, handIndex, SAME_SUITS } from '../src/lib/postflop/postflop';
 import { parseCards, rankOf, suitOf } from '../src/lib/cards';
 import { shippedTieMatrix } from './helpers';
@@ -37,9 +37,14 @@ describe('shipped flops', () => {
   it.each(pots.map((x) => [flopFileName(x.spot, x.pot, 0).slice(0, -3), x] as const))('%s: ranges of the preflop solution, solved to the target', async (_, { spot, pot }) => {
     const game = playGame(spot);
     const covers = await Promise.all((spot.covers ?? []).map((stackBb) => preflopOf({ ...game, stackBb }, spot.opener)));
-    const { spot: s } = flopRanges(shippedTieMatrix(), spot, await preflopOf(game, spot.opener), pot, covers)!;
+    const res = await preflopOf(game, spot.opener), { spot: s } = flopRanges(shippedTieMatrix(), spot, res, pot, covers)!;
+    const solver = preflopSpot(game, res, bbSeat(spot), pot, true)!.ranges;
     // the hands only a flawed bot brings weigh next to nothing in the solve
-    for (const r of s.ranges) expect(r.filter((x) => x === EXTRA_WEIGHT).length * EXTRA_WEIGHT).toBeLessThan(0.05 * r.reduce((a, x) => a + x, 0));
+    s.ranges.forEach((r, p) => {
+      const extra = r.filter((_, h) => solver[p][h] <= 0), sum = (x: number[]) => x.reduce((a, w) => a + w, 0);
+      expect(Math.max(0, ...extra)).toBeLessThanOrEqual(EXTRA_WEIGHT);
+      expect(sum(extra)).toBeLessThanOrEqual(EXTRA_SHARE * sum(solver[p]) + 1e-9);
+    });
     expect(Math.min(...s.shares)).toBeGreaterThan(RARE_SHARE); // a line the solution really plays
     for (let i = 0; i < flopsOf(pot); i++) {
       const file = flopFile(flopFileName(spot, pot, i)) as FlopFile;

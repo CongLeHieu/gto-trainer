@@ -4,26 +4,26 @@
 import { memo, useMemo } from 'react';
 import { GradeBadge } from './GradeBadge';
 import { RangeGrid } from './RangeGrid';
-import { pct } from './display';
 import { Term } from './Term';
 import { actName, gradeOf, drillBountyBb, DrillScore, heroDiffBb, ICM_STATIC_NOTE, playersBehind, playWord, SAT_SAFE_AVG, sbFirstIn } from '../lib/drill';
 import { explainDecision } from '../lib/drillExplain';
 import { rngLine } from '../lib/drillRng';
 import { TIMEOUT_LINE } from '../lib/drillTimebank';
 import { HAND_CLASSES } from '../lib/hands';
-import { formatEv, signed } from '../lib/study';
+import { fmtBuyIns, pct, pctShare, signed } from '../lib/format';
 import type { Answer, Prepared } from './DrillTab';
 
 /** PKO / KO: the ICM pool excludes the bounties (QA B-6 P-10). */
 const POOL_NOTE = '(quỹ thưởng, không tính bounty)';
 
-const seatPct = (x: number, sat: number) => `${(x * sat * 100).toFixed(1)}%`;
+const seatPct = (x: number, sat: number) => pct(x * sat, 1);
 
-function lossText(s: DrillScore, pool: number, bounty: boolean, sat?: number): string {
-  if (s.lossShare === null) return `${s.lossBb.toFixed(2)}bb`;
+/** The loss of the verdict line, bb first (D-3: $EV and % pool are in the EV table's muted row). */
+function lossText(s: DrillScore, sat?: number): string {
+  const bb = `${s.lossBb.toFixed(2)}bb`;
   // Satellite (B-60): the loss as a share of one seat first; bb at the hero's own average chip value.
-  if (sat !== undefined) return `≈ ${seatPct(s.lossShare, sat)} một ghế (≈ ${s.lossBb.toFixed(2)}bb theo giá trị chip trung bình của bạn)`;
-  return `${(s.lossShare * 100).toFixed(4)}% pool${bounty ? ` ${POOL_NOTE}` : ''} = ${(s.lossShare * pool).toFixed(4)} buy-in (≈ ${s.lossBb.toFixed(2)}bb chip của bạn)`;
+  if (s.lossShare === null || sat === undefined) return bb;
+  return `≈ ${seatPct(s.lossShare, sat)} một ghế (≈ ${bb} theo giá trị chip trung bình của bạn)`;
 }
 
 export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
@@ -37,17 +37,27 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const hand = HAND_CLASSES[deal.cls].label;
   const freq = r.freq[deal.cls];
   const diff = heroDiffBb(r, deal.cls);
+  const icm = r.mode === 'icm';
+  // chipEV: net bb; ICM: $EV "0.98 buy-in (9.80% pool)", ≤ 2 decimals (U-4 / D-3), in one muted row of the table.
+  const buyIns = (x: number) => (Number.isFinite(x) ? `${fmtBuyIns(x * spot.pool)} buy-in` : '—');
+  // The difference signed as the bb cells ("+0.46", "−0.85"; R-4b / U-5): fmtBuyIns digits, a real minus and a plus.
+  const buyInDiff = (x: number) => {
+    const t = buyIns(x);
+    return !Number.isFinite(x) || /^[—<]/.test(t) ? t : x > 0 ? `+${t}` : t.replace(/^(>?)-/, '$1−');
+  };
+  const ev = (x: number) => (!Number.isFinite(x) ? '—' : icm ? `${buyIns(x)} (${pctShare(x)} pool)` : `${signed(x - r.stacks[r.node.hero], 2)}bb`);
   const why = useMemo(() => explainDecision(r, deal.cls, spot.game.bounty?.units ?? null, drillBountyBb(spot.game, r)), [r, deal.cls, spot.game]);
   return (
     <div className={`dr-feedback dr-g-${score.grade}`} aria-live="polite">
       <p className="dr-grade-line">
         <GradeBadge grade={score.grade} />{' '}
+        {!timeout && score.action === score.best ? <><b>{chosen[0].toUpperCase() + chosen.slice(1)}</b> là lựa chọn tốt nhất với {hand}</> : <>
         {hand}: {timeout ? <>hết giờ, tự fold</> : <>bạn chọn <b>{chosen}</b></>};{' '}
         {/* QA T-B P-6: a mixed hand played by the roll can be a hair under the other action's EV. */}
-        {rng?.mixed && rng.followed && score.action !== score.best ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{nameOf(score.best)}</b>
-        {score.lossBb > 0 && <> — mất <b>{lossText(score, spot.pool, !!spot.game.bounty, r.sat)}</b></>}
+        {rng?.mixed && rng.followed ? 'EV cao hơn một chút là' : 'tốt nhất là'} <b>{nameOf(score.best)}</b></>}
+        {score.lossBb > 0 && <> — mất <b>{lossText(score, r.sat)}</b>{icm && r.sat === undefined && ' tương đương (ICM)'}</>}
       </p>
-      {r.sat !== undefined && r.mode === 'icm' && (
+      {r.sat !== undefined && icm && (
         <p className="small dr-sat">
           Bạn có ≈ {seatPct(score.evFold, r.sat)} một ghế nếu fold; {word} ≈ {seatPct(score.evPlay, r.sat)}.
           {score.best === 'fold' && r.stacks[r.node.hero] >= SAT_SAFE_AVG * spot.settings.avgStackBb && ' Satellite: chip thừa gần như không có giá trị — đừng mạo hiểm ghế.'}
@@ -59,14 +69,18 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
       {rng && <p className={`dr-rng-line small${rng.mixed && !rng.followed && !timeout ? ' warn' : ''}`}>{rngLine(rng, word, !!timeout)}</p>}
       <table className="icm-table small">
         <tbody>
-          <tr><td>EV {word}</td><td className="numc">{formatEv(r, score.evPlay, spot.pool)}</td></tr>
-          <tr><td>EV fold</td><td className="numc">{formatEv(r, score.evFold, spot.pool)}</td></tr>
-          <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{r.mode === 'icm' && <> (<Term id="bb-equiv">bb tương đương</Term>, chip của bạn)</>}</td></tr>
+          <tr><td>EV {word} − fold</td><td className={'numc' + (diff > 0 ? ' ok' : diff < 0 ? ' error' : '')}>{signed(diff, 2)}bb{icm && <> (<Term id="bb-equiv">bb tương đương</Term>, chip của bạn)</>}</td></tr>
           <tr><td>Solver</td><td className="numc">{word} {Math.round(100 * freq)}% / fold {100 - Math.round(100 * freq)}%</td></tr>
+          {icm ? (
+            <tr className="muted"><td>$EV</td><td className="numc">{`${word} ${ev(score.evPlay)} · fold ${ev(score.evFold)} · ${word} − fold ${buyInDiff(score.evPlay - score.evFold)}${spot.game.bounty ? ` ${POOL_NOTE}` : ''}`}</td></tr>
+          ) : <>
+            <tr><td>EV {word}</td><td className="numc">{ev(score.evPlay)}</td></tr>
+            <tr><td>EV fold</td><td className="numc">{ev(score.evFold)}</td></tr>
+          </>}
         </tbody>
       </table>
       {why.length > 0 && <ul className="small dr-why">{why.map((t) => <li key={t}>{t}</li>)}</ul>}
-      {r.mode === 'icm' && <p className="muted small">{ICM_STATIC_NOTE}</p>}
+      {icm && <p className="muted small">{ICM_STATIC_NOTE}</p>}
     </div>
   );
 }

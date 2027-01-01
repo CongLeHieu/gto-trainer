@@ -1,20 +1,21 @@
 // The "Đấu bot" run (T-11a): the hand being played (lib/play/playHand.ts), the session's totals and the loaders. Lives in the
 // module, so a hand survives a switch of view or tab.
 import { compute, ComputeRequest } from '../lib/compute';
+import { dayOf } from '../lib/leaks';
 import { lazy, lru } from '../lib/lru';
 import { isObject } from '../lib/num';
 import { Bot, BotId, botOf, botPlays, GTO_BOT, Solution } from '../lib/play/bots';
 import { flopFileName } from '../lib/play/flopSet';
 import { FLOP_SET_ID } from '../lib/play/flopSetId';
+import { countHand } from '../lib/play/handsToday';
 import { addHiddenHand, hideType, HiddenSession, newSession, parseRecord, parseSession, storeSession } from '../lib/play/hidden';
-import { Choice, playHand, PlayDeps, PlayView } from '../lib/play/playHand';
+import { Choice, playHand, PlayDeps, PlayView, SolveLimits } from '../lib/play/playHand';
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
 import { flopsOf, PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
 import type { CalledPot } from '../lib/preflop';
-import { STALE_SOLVE } from '../lib/postflop/postflop';
-import { loadActionEvInWorker, solvePostflopInWorker } from '../lib/postflop/postflopClient';
 import { fetchGridJson, PreflopGridFileError, PreflopSolution } from '../lib/preflopService';
 import { browserStore, readJson } from '../lib/settingsStorage';
+import { liveSolve } from './liveSolve';
 import { moduleStore } from './moduleStore';
 
 /** The opponent whose type is drawn at random and guessed (T-11c, lib/play/hidden.ts). */
@@ -52,7 +53,9 @@ function saveTotals(bot: BotId, totals: PlayTotals): void {
 }
 const firstConfig = storedConfig();
 export const playStore = moduleStore({
-  config: firstConfig, view: null as PlayView | null, error: '', dealing: false, totals: storedTotals(botOf(firstConfig.bot).id),
+  config: firstConfig, view: null as PlayView | null,
+  /** `view` is a hand against the unnamed opponent. */
+  unnamed: false, error: '', dealing: false, totals: storedTotals(botOf(firstConfig.bot).id),
   session: parseSession(readJson(SESSION_KEY)), record: parseRecord(readJson(RECORD_KEY)),
 });
 type PlayState = ReturnType<typeof playStore.get>;
@@ -127,26 +130,7 @@ export function playTable(fresh = false) {
         return false;
       } } : {}),
       flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i)).catch((e) => { throw new Error(e instanceof PreflopGridFileError ? 'Trang đã có bản mới: hãy tải lại trang' : 'Không tải được flop: kiểm tra mạng'); })),
-      solve: async (config, limits) => {
-        const run = () => live(solvePostflopInWorker({ config, ...limits }, { signal }));
-        const sol = await run();
-        let token = sol.token, again: Promise<void> | null = null;
-        return {
-          sol,
-          // the worker keeps its last solve only: when the other table (Đấu bot / Giải tay đôi) has solved since, this one is solved again
-          actionEv: async (node, reach, skew) => {
-            const asked = token;
-            try {
-              return await live(loadActionEvInWorker(asked, node, reach, skew));
-            } catch (e) {
-              signal.throwIfAborted();
-              if ((e as Error).message !== STALE_SOLVE) throw e;
-              if (token === asked) await (again ??= run().then((x) => { token = x.token; }).finally(() => { again = null; }));
-              return live(loadActionEvInWorker(token, node, reach, skew));
-            }
-          },
-        };
-      },
+      solve: (config, limits) => liveSolve(config, limits, signal),
       choose: () => new Promise((ok, fail) => {
         if (signal.aborted) { fail(signal.reason); return; }
         answer = ok;
@@ -211,9 +195,10 @@ export async function dealHand(): Promise<void> {
   const opens = seat === 'random' ? Math.random() < 0.5 : seat === 'opener';
   playStore.set({ dealing: true, error: '', ...(session ? { session } : {}) }); // the last hand stays on screen until the new one is there
   try {
-    const show = (v: PlayView) => playStore.set({ view: session ? hideType(v) : v, dealing: false });
+    const show = (v: PlayView) => playStore.set({ view: session ? hideType(v) : v, unnamed: !!session, dealing: false });
     const v = await table.play(spot, opens, (Math.random() * 2 ** 32) >>> 0, bot, show);
     if (!v) return;
+    countHand(dayOf(new Date()));
     if (session) {
       lastHidden = v;
       setSession(addHiddenHand(session, v));

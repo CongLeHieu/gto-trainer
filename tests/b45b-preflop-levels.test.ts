@@ -40,15 +40,15 @@ describe('levels', () => {
     const c = { ...defaultPfdConfig(), model: 'icm' as const, stacks: [15] };
     expect(pfdLevelConfig(c, null)).toBe(c);
     expect(pfdLevelConfig(c, 1)).toEqual({ kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], model: 'icm', hardShare: 0, natural: true, basic: true });
-    expect(pfdLevelConfig(c, 4).kinds).toHaveLength(11); // all but the 5-bet shove: too few nodes (realism-2)
+    expect(pfdLevelConfig(c, 4).kinds).toEqual(PFD_KINDS.map(([k]) => k).filter((k) => k !== 'vs5bet')); // too few nodes (realism-2)
     for (const l of [2, 3, 4] as const) expect(pfdLevelConfig(c, l).kinds.length).toBeGreaterThanOrEqual(pfdLevelConfig(c, (l - 1) as 1).kinds.length);
   });
 
-  it('Cấp 1 only defends the BB and has no pot opened by the SB, except heads-up (model limits)', () => {
+  it('Cấp 1 has no pot opened by the SB, except heads-up; every seat behind an opener answers him', () => {
     const units = pfdUnits(8, pfdLevelConfig(defaultPfdConfig(), 1), gameAt);
     const facing = units.filter((u) => u.node.kind === 'vsRaise');
-    expect(facing.length).toBe(3 * 6);
-    expect(facing.every((u) => u.node.hero === 7)).toBe(true);
+    expect(facing.length).toBe(3 * (28 - 1)); // stacks × (opener, responder) pairs without SB–BB
+    expect(new Set(facing.map((u) => u.node.hero)).size).toBe(7);
     expect(units.some((u) => u.node.opener === 6)).toBe(false);
     const hu = (bb: number) => preflopGameFromSettings(withTableSize(settings, 2), bb);
     expect(pfdUnits(2, pfdLevelConfig(defaultPfdConfig(), 1), hu)).toHaveLength(3 * 2);
@@ -69,8 +69,9 @@ describe('levels', () => {
       expect(scorePfd(r, d.cls, r.best[d.cls]).score.grade).toBe('best');
       // Any other answer is a real mistake, but for the other aggressive one when it is as good.
       r.actions.forEach((x, k) => {
-        const { lossBb, grade, callLow } = scorePfd(r, d.cls, k).score;
+        const { lossBb, grade, callLow, soft } = scorePfd(r, d.cls, k).score;
         if (callLow) { expect([x, grade]).toEqual(['call', 'inaccuracy']); return; } // flatting a hand that should raise
+        if (soft) { expect(grade).toBe('inaccuracy'); return; } // folding a hand near the edge
         if (lossBb < 0.3 - 1e-9) { expect(side === 'aggressive' ? ['raise', 'allin'] : [best]).toContain(x); expect(['best', 'correct']).toContain(grade); }
       });
       seen.set(side, (seen.get(side) ?? 0) + 1);
@@ -82,19 +83,32 @@ describe('levels', () => {
   it('Cấp 1 deals the BB its premium 3-bets, split between raise and all-in at the same EV (QA P-1)', async () => {
     const { r } = await at({ kind: 'vsRaise', hero: 7, opener: 0 });
     const { aggressive } = clearSides(r);
-    for (const h of ['AA', 'AKs']) expect(aggressive).toContain(HAND_BY_LABEL.get(h)!.index);
+    expect(aggressive).toContain(HAND_BY_LABEL.get('AA')!.index);
+    expect(aggressive.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('a level draws the kinds by weight and only the BB faces an open (realism review P-4)', () => {
+  it('Cấp 1 has one right side: no hand whose answer of another side costs nothing (AK facing a 3-bet)', () => {
+    const label = (l: string) => HAND_BY_LABEL.get(l)!.index;
+    const flat = (v: number) => new Array<number>(169).fill(v);
+    const r = {
+      node: { kind: 'vs3bet', hero: 5, opener: 5, responder: 7 }, stackBb: 40, labels: new Array<string>(8).fill(''), actions: ['fold', 'call', 'raise', 'allin'],
+      reach: null, freq: [0, 1, 0, 0].map(flat), evVsFold: [0, 3, 2.5, 2.4].map(flat), best: flat(1),
+    } as unknown as Parameters<typeof clearSides>[0];
+    const { call } = clearSides(r);
+    expect(call).toContain(label('AQs'));
+    for (const l of ['AA', 'AKs', 'AKo']) expect(call).not.toContain(label(l));
+  });
+
+  it('a level draws the kinds by weight, and every seat faces opens (realism review P-4, B-47)', () => {
     const c = pfdLevelConfig(defaultPfdConfig(), 4);
     const units = pfdUnits(8, c, gameAt);
     const rand = rng(7), N = 4000;
     const drawn = Array.from({ length: N }, () => drawUnit(units, new Set(), rand, c.natural)!);
     const share = (k: string) => drawn.filter((u) => u.node.kind === k).length / N;
-    expect(share('rfi')).toBeCloseTo(4 / 21, 1);
-    expect(share('vs5bet')).toBeCloseTo(1 / 21, 1);
+    expect(share('rfi')).toBeGreaterThan(share('vs3bet') * 1.5);
+    expect(share('vs3bet')).toBeGreaterThan(share('vsSqueeze') * 1.4);
     const facing = drawn.filter((u) => u.node.kind === 'vsRaise');
-    expect(facing.filter((u) => u.node.hero === 7).length / facing.length).toBe(1);
+    expect(new Set(facing.map((u) => u.node.hero)).size).toBe(7);
   });
 
   it('Cấp 3 → 4 uses the drill\'s own median time (60% of 15 s)', () => {
@@ -234,7 +248,8 @@ describe('stored mode toggles (B-41)', () => {
 describe('schema.sql: preflop_decisions', () => {
   const sql = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
   it('lists every node kind, has RLS, explicit grants and the retention limit', () => {
-    expect(sql).toContain(`check (node in (${PFD_KINDS.map(([k]) => k).map((k) => `''${k}''`).join(', ')}))`);
+    const kinds = /preflop_decisions_node_v3_check', 'check \(node in \((.*?)\)\)'/.exec(sql)![1].split(', ');
+    for (const [k] of PFD_KINDS) expect(kinds).toContain(`''${k}''`);
     expect(sql).toContain('alter table public.preflop_decisions enable row level security;');
     expect(sql).toContain('revoke all on public.preflop_decisions from anon;');
     expect(sql).toContain('grant select, insert, delete on public.preflop_decisions to authenticated;');

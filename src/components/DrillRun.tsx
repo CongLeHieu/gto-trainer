@@ -22,6 +22,7 @@ import { visibleBottom } from './places';
 import { Card } from './Card';
 import './drillTable.css';
 import { fmtBb } from './display';
+import { fmtInt } from '../lib/format';
 import { LazySlot } from './ErrorBoundary';
 import { logDecision, logSkipped } from './decisionLog';
 import { lazyRetry, memoImport } from './lazyRetry';
@@ -35,7 +36,7 @@ import { priceText } from '../lib/pots';
 import { onRestored, saveDrillDecision, SessionExpiredError } from '../lib/db';
 import {
   DrillAction, drillBountyBb, DrillConfig, drillMode, drillRecord, DrillRecord, DrillSetupError, DrillSpot, drillStageSettings, generateSpot, handsPerSolve,
-  isGood, mergeHistoryRows, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, kindOf,
+  isGood, mergeHistoryRows, modeLabel, playWord, pushFoldNote, pushFoldPrice, sameNode, sbFirstIn, satelliteScenario, spotStageLabel, spotTableLabel, kindOf,
 } from '../lib/drill';
 import { withSpotUnits } from '../lib/drillUnits';
 import { dealAt } from '../lib/drillPremium';
@@ -47,7 +48,7 @@ import { dealRng, drawRoll, RNG_RULE } from '../lib/drillRng';
 import { scoreModes } from '../lib/drillTimebank';
 import { dealWeighted } from '../lib/trainer';
 import { effectiveStack, isDegenerate } from '../lib/study';
-import { anteLabel, paidCount, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
+import { anteLabel, paidCount, STAGE_LABELS, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
 import type { DrillSolution } from '../lib/worker';
 
@@ -623,8 +624,8 @@ export const SpotView = memo(function SpotView({ p, answer, act, uid }: { p: Pre
       {p.replay && p.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {p.pos[0]}/{p.pos[1]}</b></p>}
       {p.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, số giải trả, loại giải hoặc bounty) — kết quả có thể khác.</p>}
       <p className="small muted dr-summary">
-        {table ? <>{STAGE_LABELS[table.stage]}{!custom && ' · Bàn của tôi'}</> : spotStageLabel(spot)} · {tableLabel(n)} · {anteLabel(spot.game.ante)} · còn {s.playersLeft.toLocaleString('vi-VN')}/{s.fieldSize.toLocaleString('vi-VN')} người,
-        {' '}{paidCount(s).toLocaleString('vi-VN')} giải được trả · {modeLabel(r.mode, table ? table.stage : spot.stage, !!spot.game.bounty)}
+        {table ? <>{STAGE_LABELS[table.stage]}{!custom && ' · Bàn của tôi'}</> : spotStageLabel(spot)} · {spotTableLabel(n, s)} · {anteLabel(spot.game.ante)} · còn {fmtInt(s.playersLeft)}/{fmtInt(s.fieldSize)} người,
+        {' '}{fmtInt(paidCount(s))} giải được trả · {modeLabel(r.mode, table ? table.stage : spot.stage, !!spot.game.bounty)}
         {bounties && bb1 !== null && <> · PKO: 1× bounty ≈ {fmtBb(bb1)}bb</>}
       </p>
       <div className="dr-table" aria-label="Bàn">

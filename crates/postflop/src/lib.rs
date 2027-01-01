@@ -220,6 +220,12 @@ pub unsafe extern "C" fn pf_new(ptr: *const f64, len: usize) -> *mut Handle {
 
 static LAST_ERROR: AtomicU32 = AtomicU32::new(0);
 
+/// Lets this instance build flop trees up to MAX_BUILD_BUFFER_LEN (the flop builder; too much memory for a browser).
+#[no_mangle]
+pub extern "C" fn pf_allow_large() {
+    game::ALLOW_LARGE.store(true, Ordering::Relaxed);
+}
+
 /// Why the last `pf_new` failed: 0 = it did not, else a `GameError` code.
 #[no_mangle]
 pub extern "C" fn pf_last_error() -> u32 {

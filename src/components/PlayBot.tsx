@@ -23,6 +23,8 @@ export function PlayBot() {
   const spot = PLAY_SPOTS.find((s) => s.id === spotId)!, bot = botOf(config.bot), flawed = isFlawed(bot);
   const botName = hidden ? 'Đối thủ ẩn danh' : bot.name;
   const over = sessionOver(st);
+  /** The settings may already be those of the next hand: the line above the table tells of the one on it, also once it is over. */
+  const playing = !error && view;
 
   usePlayKeys(playStore.get, act, (st) => (sessionOver(st) ? null : () => void dealHand()));
 
@@ -61,9 +63,9 @@ export function PlayBot() {
         <h2>Đấu bot</h2>
         {view ? (
           <details className="pb-setup">
-            <summary className="small">{botName} · {spot.label} · {seatLabel(seat)} (đổi)</summary>
+            <summary className="small">{playing ? <>{st.unnamed ? 'Đối thủ ẩn danh' : view.opponent.name} · {view.spot.label} · bạn ngồi {positionLabels(9)[view.hero.seat]}</> : <>{botName} · {spot.label} · {seatLabel(seat)}</>} (đổi)</summary>
             {setup}
-            <p className="muted small">Lựa chọn mới dùng từ ván sau.</p>
+            <p className="muted small">Lựa chọn mới dùng từ ván sau{playing && `: ${botName} · ${spot.label} · ${seatLabel(seat)}`}.</p>
           </details>
         ) : (
           <>
@@ -100,10 +102,10 @@ export function PlayBot() {
           <details className="dr-grading">
             <summary className="small">Cách chấm và giới hạn của bot</summary>
             <p className="muted small">
-              Preflop chấm như drill preflop. Sau flop, EV mất tính theo pot lúc quyết định: dưới {POT_LIMITS.noise * 100}% pot là sai số của lời giải nên vẫn tính là đúng;
+              Preflop chấm như drill preflop, nhưng nhẹ hơn ở vài chỗ mô hình lệch thực tế: từ 20bb, khi mô hình muốn all-in thì limp hoặc raise nhỏ cũng tính là đúng, và BB call open cũng vậy (trừ JJ+ và AK); raise và all-in sau khi SB limp không chấm. Sau flop, EV mất tính theo pot lúc quyết định: dưới {POT_LIMITS.noise * 100}% pot là sai số của lời giải nên vẫn tính là đúng;
               {' '}{GRADE_LABELS.inaccuracy} dưới {POT_LIMITS.inaccuracy * 100}%, {GRADE_LABELS.mistake} dưới {POT_LIMITS.mistake * 100}%, còn lại {GRADE_LABELS.blunder}.
               Không chấm khi bot đi nhánh đó dưới {THIN_SHARE * 100}% số lần, khi máy bạn giải chưa kịp chính xác, và ở flop khi preflop solver không chơi tay của bạn như vậy.
-              EV preflop kém chắc hơn EV sau flop, vì mô hình preflop chỉ ước lượng phần chơi sau flop: ví dụ nó thích 3-bet hơn call với đôi tầm trung ở BB.
+              EV preflop kém chắc hơn EV sau flop, vì mô hình preflop chỉ ước lượng phần chơi sau flop: ví dụ nó thích all-in hoặc 3-bet hơn call với mọi đôi ở BB.
             </p>
             <p className="muted small">
               Bot có điểm yếu vẫn chơi lời giải đó nhưng bị cố ý làm lệch: một phần tần suất của tay yếu (hoặc của mọi tay định fold, định call) chuyển sang hành động khác. Đây là mẫu để luyện, không phải
@@ -116,8 +118,8 @@ export function PlayBot() {
             </p>
             <p className="muted small">
               Bot chơi lời giải xấp xỉ, không phải GTO chính xác: tính theo chip (chưa có ICM), bàn 9 người đã fold hết còn hai người, BB ante 1bb, open 2.2bb (SB 3.2bb). SB được
-              limp, BB raise lại 3bb (tay đôi 3.5bb). Ở stack dưới 28bb bot chỉ 3-bet all-in. Bot chỉ bet các cỡ dưới đây. Bạn được nhập cỡ khác sau flop: turn và river được giải lại với cỡ đó và chấm như thường; ở flop bot trả lời như gặp cỡ gần nhất và không chấm. Flop: người raise cuối bet 33% hoặc 75% pot, người kia 33%; pot 3-bet 33%, pot limp 50%. Turn 50% hoặc 100%, river 33%, 75%, 150%. Có thêm all-in khi stack còn tối đa 2,5 lần pot; bị raise thì luôn all-in lại được. Người ngoài vị trí
-              luôn tự chọn check hay bet, kể cả bet trước vào người bet hoặc raise cuối ở vòng trước (donk bet). Ở stack 30–40bb solver gần như luôn check chỗ này, chỉ donk nhiều hơn ở board thấp, liền nhau hoặc có đôi. Ở 20bb nó donk nhiều hơn, có lẽ nhiều hơn thực tế, vì range preflop của mô hình chỉ là xấp xỉ. Hai cỡ c-bet 33% và 75% thường lời gần ngang nhau, nên đừng học thuộc tỉ lệ giữa hai cỡ. Trong pot 3-bet, tần suất bet theo từng loại flop phụ thuộc nhiều vào range preflop xấp xỉ của mô hình, có thể khác thực tế. Flop lấy từ {flopsOf('srp')} flop đại diện đã giải sẵn cho mỗi loại pot ({flopsOf('limpPot')} với pot có limp), đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
+              limp, BB raise lại 3bb (tay đôi 3.5bb). Bot all-in preflop nhiều hơn người chơi thật. Trong mô hình, BB không call open bằng đôi, và ở 20–25bb gần như không call bằng Ax: bot BB vì vậy không có set trên board không đôi, và flop không được chấm khi bạn call bằng các tay này. Bot 3-bet nhỏ hoặc all-in; dưới khoảng 18bb chỉ còn all-in. Bot chỉ bet các cỡ dưới đây. Bạn được nhập cỡ khác sau flop: turn và river được giải lại với cỡ đó và chấm như thường; ở flop bot trả lời như gặp cỡ gần nhất và không chấm. Flop: người raise cuối bet 33% hoặc 75% pot, người kia 33%; pot 3-bet 33%, pot limp 33% hoặc 75% (cả hai người). Turn 50% hoặc 100%, river 33%, 75%, 150%. Có thêm all-in khi stack còn tối đa 2,5 lần pot; bị raise thì luôn all-in lại được. Người ngoài vị trí
+              luôn tự chọn check hay bet, kể cả bet trước vào người bet hoặc raise cuối ở vòng trước (donk bet). Ở stack 30–40bb solver gần như luôn check chỗ này, chỉ donk nhiều hơn ở board thấp, liền nhau hoặc có đôi. Ở 20bb nó donk khoảng 10%. Khi SB limp rồi call raise, solver donk rất nhiều (khoảng 44%) vì range của mô hình ở đó khác thực tế: đừng học tần suất này. Ở 30–40bb hai cỡ c-bet 33% và 75% thường lời gần ngang nhau, nên đừng học thuộc tỉ lệ giữa hai cỡ; ở 20bb và ở pot SB limp rồi call raise, cỡ 33% tốt hơn rõ. Trong pot 3-bet, tần suất bet theo từng loại flop phụ thuộc nhiều vào range preflop xấp xỉ của mô hình, có thể khác thực tế. Flop lấy từ {flopsOf('srp')} flop đại diện đã giải sẵn cho mỗi loại pot ({flopsOf('limpPot')} với pot có limp), đổi chất ngẫu nhiên. Turn và river giải ngay trên máy bạn.
             </p>
           </details>
         </div>

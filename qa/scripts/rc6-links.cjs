@@ -1,0 +1,9 @@
+// Realism 5 checker: "Các lựa chọn" and the way into Study for every row of a pasted file. node qa/scripts/rc6-links.cjs <file> [phone]
+const { chromium, devices } = require('playwright'); const fs = require('fs');
+(async () => { const phone = process.argv[3] === 'phone', b = await chromium.launch(); const p = await (await b.newContext(phone ? devices['iPhone 13'] : { viewport: { width: 1280, height: 900 } })).newPage();
+  p.on('pageerror', (e) => console.log('PAGEERROR', e.message)); p.on('console', (m) => m.type() === 'error' && console.log('ERR', m.text()));
+  const load = async () => { await p.goto('http://localhost:4177/'); await p.getByRole('button', { name: 'Soi hand' }).first().click(); await p.locator('.hh-paste').fill(fs.readFileSync(process.argv[2], 'utf8')); await p.getByRole('button', { name: /^Phân tích/ }).click(); await p.waitForSelector('.hh-why', { timeout: 60000 }); await p.waitForTimeout(9000); };
+  await load(); const n = await p.locator('.hh-table tbody tr').count();
+  for (let i = 0; i < n; i++) { const r = p.locator('.hh-table tbody tr').nth(i), w = r.locator('.hh-why'); if (await w.count()) await w.locator('summary').click(); console.log(`ROW ${i}`, (await r.innerText()).replace(/\s*\n\s*/g, ' / '));
+    const l = w.locator('button'); if (await l.count()) { await (phone ? l.tap() : l.click()); await p.waitForSelector('.pf-detail', { timeout: 30000 }); await p.waitForTimeout(1500); console.log('   STUDY', (await p.locator('main').innerText()).match(/[^\n]*(?:vs|open)[^\n]*chipEV[^\n]*/)?.[0], '|', (await p.locator('.pf-detail').innerText()).replace(/\s*\n\s*/g, ' ').slice(0, 330)); if (i === 0) await p.screenshot({ path: `/tmp/rc6-link-${phone ? 'ph' : 'dt'}.png` }); await load(); } }
+  await b.close(); })().catch((e) => { console.error(e.message); process.exit(1); });

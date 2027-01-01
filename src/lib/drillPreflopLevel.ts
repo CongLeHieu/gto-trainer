@@ -3,11 +3,10 @@
 // deals here and scores the practice modes with more than two actions.
 //
 //   Tự chọn (null)   the config as is
-//   Cấp 1 Cơ bản     open (RFI) and BB vs an open raise at 25–40bb; clear hands only, the answer drawn first so that every
-//                    side comes up. No other seat facing an open (the model lets only the BB flat: a model artefact) and no pot
-//                    opened by the SB (limp, raise and shove are close: not a basic lesson).
-//   Cấp 2 Trung bình + facing an open shove / a 3-bet shove, the BB vs an SB limp, every stack; 60% close hands
-//   Cấp 3 Nâng cao   + facing a 3-bet / a 4-bet shove, the limper vs a raise / shove; 80% close hands, RNG mode
+//   Cấp 1 Cơ bản     open (RFI) and facing an open raise at 25–40bb; clear hands only, the answer drawn first so that every
+//                    side comes up. No pot opened by the SB (limp, raise and shove are close: not a basic lesson).
+//   Cấp 2 Trung bình + facing an open shove / a 3-bet shove, the BB vs an open and a call or an SB limp, every stack; 60% close hands
+//   Cấp 3 Nâng cao   + facing a 3-bet, a squeeze / a 4-bet shove, the limper vs a raise / shove; 80% close hands, RNG mode
 //   Cấp 4 Chuyên gia every node kind; 90% close hands, RNG, a 15 s timebank (longer than push/fold's 10 s: up to four
 //                    actions and a betting line to read)
 //
@@ -17,7 +16,7 @@ import type { RngInfo } from './drillRng';
 import { drawRoll, MIXED_MIN, PURE_LINE, RNG_MIXED_SHARE } from './drillRng';
 import { DrillLevel, DrillModes, LevelChange, LEVEL_NAME } from './drillLevel';
 import { atLeast } from './drillTimebank';
-import { dealable, dealClass, dealPreflop, PfdConfig, PfdScore, PFD_KINDS, PFD_STACKS, scorePreflop } from './drillPreflop';
+import { dealable, dealClass, dealPreflop, PfdConfig, PfdScore, PFD_KINDS, PFD_STACKS, pfLosses, scorePreflop } from './drillPreflop';
 import { HAND_CLASSES } from './hands';
 import type { PfAction } from './preflop';
 import type { PreflopNodeKind, PreflopReport } from './preflopStudy';
@@ -45,15 +44,15 @@ interface PfdLevelPolicy {
 export const PFD_LEVELS: Record<DrillLevel, PfdLevelPolicy> = {
   1: {
     kinds: ['rfi', 'vsRaise'], stacks: [25, 30, 40], deal: 'clear', basic: true, modes: { rng: false, timebank: null },
-    text: 'open và BB gặp open ở 25–40bb, tay rõ ràng',
+    text: 'open và gặp open ở 25–40bb, tay rõ ràng',
   },
   2: {
-    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3betJam', 'vsLimp'], stacks: PFD_STACKS, deal: 0.6, modes: { rng: false, timebank: null },
-    text: 'mọi mức stack, thêm gặp 3-bet shove và open shove (chủ yếu ở 15bb), BB gặp SB limp, 60% tay khó',
+    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3betJam', 'vsCall', 'vsLimp'], stacks: PFD_STACKS, deal: 0.6, modes: { rng: false, timebank: null },
+    text: 'mọi mức stack, thêm gặp 3-bet shove và open shove (chủ yếu ở 15bb), BB gặp open và call hoặc SB limp, 60% tay khó',
   },
   3: {
-    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3bet', 'vs3betJam', 'vs4betJam', 'vsLimp', 'vsIso', 'vsLimpJam'], stacks: PFD_STACKS, deal: 0.8, modes: { rng: true, timebank: null },
-    text: 'thêm gặp 3-bet, 4-bet shove và SB limp gặp raise / shove, 80% tay khó, RNG',
+    kinds: ['rfi', 'vsRaise', 'vsJam', 'vs3bet', 'vs3betJam', 'vs4betJam', 'vsCall', 'coldJam', 'vsSqueeze', 'callVsSqueeze', 'vsSqueezeJam', 'callVsSqueezeJam', 'vsLimp', 'vsIso', 'vsLimpJam'], stacks: PFD_STACKS, deal: 0.8, modes: { rng: true, timebank: null },
+    text: 'thêm gặp 3-bet, squeeze, 4-bet shove và SB limp gặp raise / shove, 80% tay khó, RNG',
   },
   4: {
     kinds: PFD_KINDS.map(([k]) => k).filter((k) => k !== 'vs5bet'), stacks: PFD_STACKS, deal: 0.9, modes: { rng: true, timebank: PFD_LEVEL4_TIMEBANK_S },
@@ -74,7 +73,7 @@ export function pfdLevelConfig(c: PfdConfig, level: DrillLevel | null): PfdConfi
   };
 }
 
-type Report = Pick<PreflopReport, 'actions' | 'reach' | 'freq' | 'evVsFold' | 'best'>;
+type Report = Pick<PreflopReport, 'actions' | 'reach' | 'freq' | 'evVsFold' | 'best'> & Partial<Pick<PreflopReport, 'node' | 'stackBb' | 'summary' | 'labels'>>;
 
 // ---------------------------------------------------------------------------------------------
 // Cấp 1: clear hands
@@ -94,18 +93,19 @@ const isAggressive = (a: PfAction): boolean => a === 'raise' || a === 'allin';
 /**
  * The clear classes by side, empty for a side with fewer than PFD_CLEAR_MIN. A raise and an all-in that are close to each
  * other still make a clear hand when either answer is graded Best / Correct: AA in the BB at 30bb is 3-bet 67% / all-in 33%
- * with the same EV (QA B-45b P-1: such hands were left out, so the BB never had a 3-bet).
+ * with the same EV (QA B-45b P-1: such hands were left out, so the BB never had a 3-bet). An answer of another side that
+ * costs nothing (pfLosses `ok`: a call with AKs facing a 3-bet) makes the hand unclear: it would have two right answers.
  */
 export function clearSides(r: Report): ClearSides {
   const out: ClearSides = { fold: [], call: [], aggressive: [] };
   for (let h = 0; h < HAND_CLASSES.length; h++) {
     if (!dealable(r, h)) continue;
-    const b = r.best[h];
+    const b = r.best[h], { ok } = pfLosses(r, h);
     let freq = 0;
     const clear = r.actions.every((a, i) => {
       const loss = r.evVsFold[b][h] - r.evVsFold[i][h];
-      if (i === b || (isAggressive(a) && isAggressive(r.actions[b]) && isGood(gradeOf(loss, r.freq[i][h])))) { freq += r.freq[i][h]; return true; }
-      return loss >= PFD_CLEAR_GAP_BB;
+      if (i === b || (isAggressive(a) && isAggressive(r.actions[b]) && (ok.includes(i) || isGood(gradeOf(loss, r.freq[i][h]))))) { freq += r.freq[i][h]; return true; }
+      return loss >= PFD_CLEAR_GAP_BB && !ok.includes(i);
     });
     if (clear && freq >= PFD_CLEAR_FREQ) out[isAggressive(r.actions[b]) ? 'aggressive' : r.actions[b] as 'fold' | 'call'].push(h);
   }
@@ -181,13 +181,27 @@ export const PFD_RNG_RULE = 'nếu tay hỗn hợp: số thấp = hành động 
 export const PFD_RNG_NOTE = 'Tay hỗn hợp: số thấp chọn hành động mạnh trước (all-in, raise, call, rồi fold) theo tần suất solver; tay thuần: bỏ qua RNG. RNG luyện kỷ luật tần suất: ở tay hỗn hợp các hành động gần bằng EV nhau (chênh < 0.3bb) và tần suất solver chỉ xấp xỉ, '
   + 'nên mọi tay vẫn chấm theo EV; Đúng / Sai tần suất chỉ để tham khảo.';
 
-/** "Đúng tần suất: RNG 37 → 3-bet 6bb" / "Sai tần suất: RNG 37 → nên call" / the pure line. */
-export function pfdRngLine(r: Pick<PreflopReport, 'actions' | 'freq'>, h: number, x: PfdRng, labels: readonly string[], timeout = false): string {
+/** A pure-looking hand whose table still prints another action at 1–9% (CLR-1 player U-3): below MIXED_MIN it gets no roll. */
+export const NEAR_PURE_LINE = `Gần như thuần (RNG không áp dụng: hành động khác dưới ${Math.round(MIXED_MIN * 100)}% là nhiễu của solver)`;
+
+/**
+ * "Đúng tần suất: RNG 37 → 3-bet 6bb" / "Sai tần suất: RNG 37 → nên call" / the pure line. `chosen`: the answer; an
+ * action the roll never picks at this hand (under MIXED_MIN) is a choice of action, not of frequency (CLR-1 R-8 / U-1).
+ */
+export function pfdRngLine(r: Pick<PreflopReport, 'actions' | 'freq'>, h: number, x: PfdRng, labels: readonly string[], timeout = false, chosen?: number): string {
+  const bands = rngBands(r, h);
   // Split by the solver but with a real EV gap (QA B-45b P-5): not a mix, and not pure either.
-  if (!x.mixed) return rngBands(r, h).length > 1 ? 'RNG không áp dụng: các hành động chênh EV từ 0.3bb, tần suất solver chưa hội tụ' : PURE_LINE;
+  if (!x.mixed) {
+    if (bands.length > 1) return 'RNG không áp dụng: các hành động chênh EV từ 0.3bb, tần suất solver chưa hội tụ';
+    return r.freq.some((f, i) => (bands.length === 0 || i !== bands[0].action) && f[h] >= 0.005) ? NEAR_PURE_LINE : PURE_LINE;
+  }
   const act = labels[rngActionPf(r, h, x.roll)];
   if (timeout) return `RNG ${x.roll} → ${act}`;
-  return x.followed ? `Đúng tần suất: RNG ${x.roll} → ${act}` : `Sai tần suất: RNG ${x.roll} → nên ${act}`;
+  if (x.followed) return `Đúng tần suất: RNG ${x.roll} → ${act}`;
+  if (chosen !== undefined && !bands.some((b) => b.action === chosen)) {
+    return `RNG ${x.roll} → ${act}. Solver không trộn ${labels[chosen]} ở tay này, nên đây là chọn sai hành động, không phải sai tần suất`;
+  }
+  return `Sai tần suất: RNG ${x.roll} → nên ${act}`;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -13,7 +13,9 @@ import { isGood } from '../lib/drill';
 import { fmtBb, signed } from '../lib/format';
 import { isFlawed } from '../lib/play/bots';
 import { Choice, ExploitGrade, PlayDecision, PlayStreet, PlayView, SizeRange, Who } from '../lib/play/playHand';
-import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice } from '../lib/play/review';
+import { visibleBottom } from './places';
+import { DEEP_JAM_BB } from '../lib/play/fairGrade';
+import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice, waitText, weaknessFits } from '../lib/play/review';
 import { ALLIN_FROM } from '../lib/play/sizes';
 import { playGame } from '../lib/play/spots';
 import { pctRow } from '../lib/preflopStudy';
@@ -23,7 +25,7 @@ const NAMES: Record<Who, string> = { hero: 'Bạn', bot: 'Bot' };
 const bb = (x: number) => `${fmtBb(Math.round(x * 10) / 10)}bb`;
 
 /** Keys of the options: F fold, C check / call, the others by their number (which works for all). */
-const KEYS: Partial<Record<PlayDecision['options'][number]['kind'], string>> = { fold: 'F', check: 'C', call: 'C' };
+export const KEYS: Partial<Record<PlayDecision['options'][number]['kind'], string>> = { fold: 'F', check: 'C', call: 'C' };
 
 /**
  * The keyboard of a table: the options by letter or number, Space / Enter for the next hand. `next`: how to go on once the hand is
@@ -66,6 +68,12 @@ export function HandTable({ v, dealing, act, next, behind }: {
   const done = v.status === 'done', dealer = labels.length === 2 ? 0 : labels.indexOf('BTN');
   // the focus stays in the hand when the buttons go; its end gives the focus to "Ván tiếp"
   useEffect(() => { if (mayTakeFocus(document.activeElement)) ref.current?.focus({ preventScroll: true }); }, [v.log.length]);
+  // the options must be in sight when it is the player's turn (the first hand comes in below the page's heading)
+  const actions = useRef<HTMLDivElement>(null), asked = !!v.ask;
+  useEffect(() => {
+    const el = actions.current;
+    if (asked && el && el.getBoundingClientRect().bottom > visibleBottom()) el.scrollIntoView({ block: 'nearest' });
+  }, [asked, v.log.length]);
   useEffect(() => { if (done && mayTakeFocus(document.activeElement)) button.current?.focus({ preventScroll: true }); }, [done]);
   const seat = (w: Who) => {
     const p = v[w], open = w === 'hero' || done || v.runout;
@@ -98,7 +106,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
         {v.ask && (
           <>
             <p className="dr-prompt" role="status">{STREET_LABELS[v.ask.street]}, pot {bb(v.ask.pot)}. {v.ask.options.some((o) => o.kind === 'call') ? `Bạn cần thêm ${bb(v.ask.toCall)} để theo.` : 'Đến lượt bạn.'}</p>
-            <div className="row dr-actions">
+            <div className="row dr-actions" ref={actions}>
               {v.ask.options.map((o, i) => (
                 <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'fold' : o.kind}`} onClick={() => act(i)}>
                   {o.label}{o.kind === 'allin' && behind && behind.hero > 0.05 && <span className="small"> (hết stack của bot)</span>}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / v.ask!.pot)}%</span>} <span className="kbd">({KEYS[o.kind] ?? i + 1})</span>
@@ -106,8 +114,8 @@ export function HandTable({ v, dealing, act, next, behind }: {
               ))}
             </div>
             {v.ask.size && <OwnSize key={v.log.length} range={v.ask.size} act={act} />}
-            {v.ask.street === 'preflop' && v.ask.options.some((o) => o.kind === 'raise' || o.kind === 'allin') && v.stack.hero > 2 && (
-              <p className="muted small pb-note">Preflop bot chỉ biết các cỡ ở trên.{v.stack.bot > 0.05 && !v.ask.options.some((o) => o.kind === 'raise') && ` Ở bàn thật bạn còn có thể ${v.ask.options.some((o) => o.kind === 'call' || o.kind === 'check') ? ['raise nhỏ', '3-bet nhỏ', '4-bet nhỏ'][Math.min(2, v.log.filter((d) => ['raise', 'allin'].includes(d.options[d.chosen].kind)).length)] : 'limp hoặc raise nhỏ'}.`}</p>
+            {v.ask.street === 'preflop' && v.ask.options.some((o) => o.kind === 'raise' || o.kind === 'allin') && v.stack.hero > 1 && (
+              <p className="muted small pb-note">Preflop bot chỉ biết các cỡ ở trên.{v.ask.options.some((o) => o.kind === 'check') && v.ask.options.some((o) => o.kind === 'raise') && ` Raise${v.spot.stackBb >= DEEP_JAM_BB ? ' và all-in' : ''} ở đây không được chấm.`}{v.log.length === 0 && v.spot.opener < v.bot.seat - 1 && v.ask.options.some((o) => o.kind === 'raise') && ' Ở bàn thật bạn còn limp được.'}{v.stack.bot > 0.05 && !v.ask.options.some((o) => o.kind === 'raise') && ` Ở bàn thật bạn còn có thể ${v.ask.options.some((o) => o.kind === 'call' || o.kind === 'check') ? ['raise nhỏ', '3-bet nhỏ', '4-bet nhỏ'][Math.min(2, v.log.filter((d) => ['raise', 'allin'].includes(d.options[d.chosen].kind)).length)] : v.stack.hero > 2 ? 'limp hoặc raise nhỏ' : 'limp'}.`}</p>
             )}
             {v.ask.street === 'flop' && v.ask.size && <p className="muted small pb-note">Ở flop, cỡ tự nhập không được chấm.</p>}
           </>
@@ -124,8 +132,17 @@ export function HandTable({ v, dealing, act, next, behind }: {
   );
 }
 
+/** The sizes players use most: shares of the pot for a bet, multiples of the last bet for a raise. */
+export function quickSizes(r: SizeRange): [string, number][] {
+  const at = (x: number) => Math.round(10 * x) / 10;
+  const all: [string, number][] = r.kind === 'bet'
+    ? [['⅓ pot', at(r.base.level + r.base.pot / 3)], ['½ pot', at(r.base.level + r.base.pot / 2)], ['¾ pot', at(r.base.level + 0.75 * r.base.pot)], ['Pot', at(r.base.level + r.base.pot)]]
+    : [['Tối thiểu', Math.ceil(10 * r.min - 1e-6) / 10], ['2.5x', at(2.5 * r.base.level)], ['3x', at(3 * r.base.level)], ['Pot', at(r.base.level + r.base.pot)]];
+  return all.filter(([, x], i) => x >= r.min - 1e-9 && x <= ALLIN_FROM * r.max && all.findIndex(([, y]) => y === x) === i);
+}
+
 /** A bet or raise of the player's own size, in bb. */
-function OwnSize({ range: r, act }: { range: SizeRange; act: (c: Choice) => void }) {
+export function OwnSize({ range: r, act, quick = false, limit = 'stack ngắn hơn trong hai bên' }: { range: SizeRange; act: (c: Choice) => void; /** Buttons that fill in the common sizes. */ quick?: boolean; limit?: string }) {
   const [text, setText] = useState('');
   const to = parseFloat(text.replace(',', '.')), ok = to >= r.min && to <= r.max + 0.05, jam = to > ALLIN_FROM * r.max;
   const name = r.kind === 'bet' ? 'Bet' : 'Raise lên', id = 'pb-own';
@@ -136,7 +153,8 @@ function OwnSize({ range: r, act }: { range: SizeRange; act: (c: Choice) => void
       <input id={id} inputMode="decimal" autoComplete="off" value={text} placeholder={`${fmtBb(r.min)}–${fmtBb(Math.floor(10 * r.max) / 10)}`} aria-invalid={text !== '' && !ok} onChange={(e) => setText(e.target.value)} />
       <span className="small">bb</span>
       <button disabled={!ok}>{ok && jam ? `All-in ${bb(r.max)}` : name}{ok && !jam && ` ${bb(to)}`}{ok && !jam && r.kind === 'bet' && <span className="small"> {share}%</span>}</button>
-      {text !== '' && !ok && <span className="small" role="status">Từ {bb(r.min)} tới {fmtBb(Math.floor(10 * r.max) / 10)}bb (stack ngắn hơn trong hai bên)</span>}
+      {text !== '' && !ok && <span className="small" role="status">Từ {bb(r.min)} tới {fmtBb(Math.floor(10 * r.max) / 10)}bb ({limit})</span>}
+      {quick && <span className="pb-quick">{quickSizes(r).map(([label, x]) => <button type="button" key={label} onClick={() => setText(String(x))}>{label}</button>)}</span>}
     </form>
   );
 }
@@ -146,18 +164,19 @@ function Outcome({ v }: { v: PlayView }) {
   const made = (w: Who) => handText([...v[w].cards, ...v.board], [...v[w === 'hero' ? 'bot' : 'hero'].cards, ...v.board]);
   const flawed = isFlawed(v.opponent);
   const grades = v.log.flatMap((d) => { const x = mainGrade(v.opponent, d); return x?.grade && x.loss ? [{ d, grade: x.grade, lost: x.loss[d.chosen] }] : []; });
+  const skipped = v.log.filter((d) => d.who === 'hero' && d.options.length > 1 && !mainGrade(v.opponent, d)?.grade).length;
   const worst = grades.filter((x) => !isGood(x.grade)).sort((a, b) => b.lost - a.lost)[0];
   return (
     <p className="pb-outcome" role="status">
-      <b>{r.winner === null ? 'Chia pot' : r.winner === 'hero' ? 'Bạn thắng' : 'Bot thắng'} ({signed(r.net, 1)}bb)</b>
+      <b>{r.winner === null ? 'Chia pot' : r.winner === 'hero' ? 'Bạn thắng' : 'Bot thắng'} ({r.winner === 'bot' && 'bạn '}{signed(r.net, 1)}bb)</b>
       {r.end === 'showdown' ? <>. Bạn: {made('hero')}. Bot: {made('bot')}.</> : <>. {r.winner === 'hero' ? 'Bot' : 'Bạn'} fold.</>}
-      {grades.length > 0 && <> EV mất {(flawed ? r.exploitLost : r.lost).toFixed(2)}bb{flawed && ' so với cách khai thác tốt nhất'} trong {grades.length} quyết định được chấm.</>}
+      {grades.length > 0 && <> EV mất {(flawed ? r.exploitLost : r.lost).toFixed(2)}bb{flawed && ' so với cách khai thác tốt nhất'} trong {grades.length} quyết định được chấm{skipped > 0 && `, ${skipped} quyết định không chấm`}.</>}
       {worst && <> Tốn nhất: {STREET_LABELS[worst.d.street].toLowerCase()} {worst.d.options[worst.d.chosen].label} (−{worst.lost.toFixed(2)}bb).</>}
     </p>
   );
 }
 
-const lossText = (x: number) => (x < 0.005 ? 'tốt nhất' : `−${x.toFixed(2)}bb`);
+const lossText = (x: number, right = false) => (x < 0.005 ? (right ? 'ổn' : 'tốt nhất') : `−${x.toFixed(2)}bb`);
 
 /** Badge and EV lost of a graded choice. */
 function Lost({ d, g }: { d: PlayDecision; g: Pick<ExploitGrade, 'grade' | 'loss'> }) {
@@ -197,17 +216,20 @@ export function HandReview({ v }: { v: PlayView }) {
                 </p>
               )}
               {d.who === 'hero' && noGradeText(d) && <p className="muted small">{noGradeText(d)}.</p>}
-              {deepJamBest(d, v.spot.stackBb) && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật, vì nó đánh giá thấp phần chơi sau flop. Đừng học theo tần suất all-in ở đây.</p>}
+              {d.note && <p className="small">{flawed && 'Về điểm GTO: '}{d.note}</p>}
+              {deepJamBest(d, v.spot.stackBb) && !d.note && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật. Đừng học theo tần suất all-in ở đây.</p>}
+              {d.who === 'hero' && d.street !== 'preflop' && d.street !== 'flop' && d.grade && !d.freq && <p className="small muted">Solver không tới đây với tay này. Điểm vẫn dùng được: nó so các lựa chọn của bạn trước đúng range và cách chơi của bot từ đây trở đi.</p>}
               {!flawed && rareChoice(d) && <p className="small">Solver gần như không chơi cách này, nhưng EV mất rất ít.</p>}
-              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? 'Chơi chậm ở đây lời hơn vì bot sẽ mắc lỗi nhiều hơn khi ván đi tiếp.' : `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
+              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop, v.opponent) : weaknessFits(v.opponent, d, other.exploit) && `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
               <p className="small muted pb-mix">
                 {d.options.map((o, k) => (
                   <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>
                     {o.label}{played ? ` ${played[k]}%${share && share[k] !== played[k] ? ` (solver ${share[k]}%)` : ''}` : share ? ` ${share[k]}%` : ''}
-                    {d.who === 'hero' && (flawed ? d.exploit?.loss && ` (khai thác ${lossText(d.exploit.loss[k])})` : d.loss && ` (${lossText(d.loss[k])})`)}
+                    {d.who === 'hero' && (flawed ? d.exploit?.grade && d.exploit.loss && ` (khai thác ${lossText(d.exploit.loss[k], d.exploit.best !== undefined && k !== d.exploit.best)})` : d.grade && d.loss && ` (${lossText(d.loss[k], d.best !== undefined && k !== d.best)})`)}
                   </span>
                 ))}
               </p>
+              {d.rare && <p className="small muted">Solver hiếm khi đi tới đây, nên bot chỉ chọn các hành động gần tốt nhất, không theo đúng tần suất.</p>}
               {d.equity !== undefined && <p className="small muted">Equity đầu {STREET_LABELS[d.street].toLowerCase()} so với cả range {d.who === 'hero' ? 'của bot' : 'của bạn'}: {Math.round(100 * d.equity)}%.</p>}
             </li>
           );

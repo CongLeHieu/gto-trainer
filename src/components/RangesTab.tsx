@@ -51,6 +51,7 @@ export function RangesTab({ user }: { user: User | null }) {
   return (
     <div className="two-col">
       <div>
+        <h2 className="view-title">Vẽ và lưu range</h2>
         <RangeGrid range={range} label="Range đang sửa" onPaint={(i) => { const cur = rangesWork.get().range; if (cur[i] === brush) return; const n = [...cur]; n[i] = brush; setRange(n); }} />
         <p className="muted small">{rangePercent(range).toFixed(1)}% combos · <span className="hint-touch">chạm vào ô để tô với tần suất của cọ.</span><span className="hint-fine">kéo chuột để tô với tần suất của cọ. Bàn phím: mũi tên để di chuyển, Enter hoặc Space để tô, giữ Shift + mũi tên để tô liền.</span></p>
         <p className="muted small">Muốn có sẵn range giải đấu: dùng “Nạp range giải đấu”.</p>
@@ -81,7 +82,7 @@ export function RangesTab({ user }: { user: User | null }) {
         </div>
         {err && <p className="error">{err}</p>}
         <h3>Range đã lưu</h3>
-        {!user ? <p className="muted small">Đăng nhập để lưu range vào database.</p> : (
+        {!user ? <p className="muted small">Đăng nhập để lưu range vào tài khoản.</p> : (
           <>
             <div className="row">
               <input placeholder="Tên range" maxLength={100} value={name} onChange={(e) => rangesWork.set({ name: e.target.value })} />

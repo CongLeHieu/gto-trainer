@@ -44,11 +44,13 @@ export function HandGrid({ label, cells, className, hl = -1, selected = -1, pick
   const stop = selected >= 0 ? selected : focused >= 0 ? focused : Math.max(hl, 0);
 
   // The handlers read the latest props through a ref: the cells keep the same `on` object and stay memoised.
+  /** The cell under the moving pointer. */
+  const over = useRef(-1);
   const props = useRef({ onHover, onSelect, onPaint });
   props.current = { onHover, onSelect, onPaint };
   const on = useRef<CellEvents>({
     down: (h) => { if (props.current.onPaint) { painting.current = true; props.current.onPaint(h); } },
-    enter: (h) => { props.current.onHover?.(h); if (painting.current) props.current.onPaint?.(h); },
+    enter: (h) => { if (over.current === h) return; over.current = h; props.current.onHover?.(h); if (painting.current) props.current.onPaint?.(h); },
     focus: (h) => { setFocused(h); props.current.onHover?.(-1); props.current.onSelect?.(h); },
     // detail 0: Enter / Space / assistive technology; a mouse press has already painted.
     click: (h, detail) => { if (detail === 0) props.current.onPaint?.(h); props.current.onSelect?.(h); },
@@ -68,7 +70,7 @@ export function HandGrid({ label, cells, className, hl = -1, selected = -1, pick
   return (
     <div
       ref={root} role="grid" aria-label={label} aria-readonly={!onPaint} className={'grid' + (className ? ` ${className}` : '')}
-      onMouseLeave={() => { endPaint(); onHover?.(-1); }} onMouseUp={endPaint} onKeyDown={onKeyDown}
+      onMouseLeave={() => { over.current = -1; endPaint(); onHover?.(-1); }} onMouseUp={endPaint} onKeyDown={onKeyDown}
     >
       {ROWS.map((r) => (
         <div key={r} role="row" className="grid-row">
@@ -89,12 +91,14 @@ interface CellEvents {
   click: (h: number, detail: number) => void;
 }
 
+/** A grid that opens under a resting pointer or a finger just lifted must not show that cell instead of its own hand: only a pointer that moves counts
+ * (the browser sends an enter and a move of 0 px there; an enter never carries its distance). */
 const Cell = memo(function Cell({ h, c, on, hl, picked, dim, stop }: { h: number; c: HandCell; on: CellEvents; hl: boolean; picked: boolean; dim: boolean; stop: boolean }) {
   return (
     <button
       type="button" role="gridcell" data-h={h} tabIndex={stop ? 0 : -1} aria-label={c.aria} aria-selected={hl} title={c.aria}
       className={'cell' + (c.className ? ` ${c.className}` : '') + (dim ? ' st-dim' : '') + (hl ? ' hl' : '') + (picked ? ' picked' : '')} style={c.style}
-      onMouseDown={(e) => { if (e.button === 0) on.down(h); }} onMouseEnter={() => on.enter(h)}
+      onMouseDown={(e) => { if (e.button === 0) on.down(h); }} onMouseMove={(e) => { if (e.movementX || e.movementY) on.enter(h); }}
       onFocus={() => on.focus(h)} onClick={(e) => on.click(h, e.detail)}
     >
       {c.content}

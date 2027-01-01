@@ -5,13 +5,14 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } 
 import { openGlossary } from './beginner';
 import { decisionLog } from './decisionLog';
 import { fmtBb } from './display';
-import { GroupTable } from './DrillStatsLine';
-import { closeBar, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
+import { accText, EV_RATE, GroupTable } from './DrillStatsLine';
+import { closeDone, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
 import { Term } from './Term';
 import { go, Place } from './places';
 import { planBar } from './trainerView';
 import { useTournamentSettings } from './TournamentSettings';
 import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
+import { HANDS_A_DAY, handsToday } from '../lib/play/handsToday';
 import { authLoadState } from '../lib/db';
 import { DRILL_STAGE_LABELS, DrillStage, DrillStats, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
 import { effectiveOf, situationText } from '../lib/drillReport';
@@ -43,7 +44,7 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
   const day = useToday();
   // While a stored session is being restored the signed-out plan is not shown (it would be another player's).
   const restoring = useSyncExternalStore(authLoadState.subscribe, authLoadState.get, authLoadState.get).startup === 'restoring';
-  useEffect(() => { closeBar(); if (!restoring) load(uid); }, [uid, restoring]);
+  useEffect(() => { closeDone(); if (!restoring) load(uid); }, [uid, restoring]);
   const mine = st.uid === uid && !restoring;
   const loaded = mine ? st.loaded : null;
   useEffect(() => { if (loaded) ensurePlan(settings, day); }, [loaded, settings, day]);
@@ -69,7 +70,7 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
     {n === 0 && <Starter />}
     <div className="two-col drill tp">
       <div>
-        <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(() => startStep(settings, s))} msg={msg} fresh={n === 0} />
+        <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(() => startStep(settings, s))} msg={msg} fresh={n === 0} hands={handsToday(day)} />
         <Leaks leaks={leaks} n={n} play={(g) => run(() => startLeak(settings, g))} />
       </div>
       <div>
@@ -115,7 +116,7 @@ function Starter() {
   );
 }
 
-function Today({ steps, done, play, msg, fresh }: { steps: PlanStep[]; done: number[]; play: (s: PlanStep) => void; msg: string; fresh: boolean }) {
+function Today({ steps, done, play, msg, fresh, hands }: { steps: PlanStep[]; done: number[]; play: (s: PlanStep) => void; msg: string; fresh: boolean; hands: number }) {
   const next = steps.findIndex((s, i) => done[i] < stepHands(s));
   const left = steps.reduce((a, s, i) => a + stepHands(s) - done[i], 0);
   const free = steps.every((s) => s.type === 'free');
@@ -130,7 +131,7 @@ function Today({ steps, done, play, msg, fresh }: { steps: PlanStep[]; done: num
     <div className="panel" ref={ref}>
       <h2 tabIndex={-1}>Kế hoạch hôm nay</h2>
       <p className={next < 0 ? 'tp-over' : 'muted small'}>
-        {next < 0 ? 'Xong kế hoạch hôm nay. Ngày mai có kế hoạch mới từ kết quả hôm nay.'
+        {next < 0 ? hands < HANDS_A_DAY ? 'Xong phần drill hôm nay. Giờ chơi vài ván với bot để dùng những gì vừa luyện.' : 'Xong kế hoạch hôm nay. Ngày mai có kế hoạch mới từ kết quả hôm nay.'
           : <>Còn khoảng {planMinutes(left)} phút. {fresh ? 'Chơi những tay đầu tiên để tìm điểm yếu của bạn.'
             : free ? 'Chơi thêm ở cấp độ của bạn để tìm điểm yếu.' : 'Làm lần lượt từ trên xuống. Tay chơi hôm nay được tính cho kế hoạch ngày mai.'}</>}
       </p>
@@ -145,6 +146,11 @@ function Today({ steps, done, play, msg, fresh }: { steps: PlanStep[]; done: num
             </li>
           );
         })}
+        <li className={hands >= HANDS_A_DAY ? 'tp-done' : undefined}>
+          <span className="tp-what">Chơi với bot, mỗi ván từ preflop tới river</span>
+          <span className="tp-count">{hands >= HANDS_A_DAY ? 'Xong' : `${hands}/${HANDS_A_DAY}`}</span>
+          {hands < HANDS_A_DAY && <button className={next < 0 ? 'primary' : ''} onClick={() => go('bot')}>{hands ? 'Tiếp tục' : 'Bắt đầu'}<span className="sr-only"> chơi với bot</span></button>}
+        </li>
       </ol>
       {msg && <p className="warn small" role="alert">{msg}</p>}
     </div>
@@ -169,7 +175,7 @@ function Leaks({ leaks, n, play }: { leaks: LeakGroup[]; n: number; play: (group
               <div className="tp-what">
                 <b>{l.label}</b> <span className="muted small">{SRC_LABELS[l.src]}</span>
                 <p className="small">
-                  {l.mistakes}/{l.stats.n} tay lệch hoặc sai · <Term id="ev-loss">EV mất</Term> {l.stats.bbPer100.toFixed(0)}bb/100 tay
+                  {l.mistakes}/{l.stats.n} quyết định lệch hoặc sai · <Term id="ev-loss">{EV_RATE}</Term> {l.stats.bbPer100.toFixed(0)}bb
                   {!l.few && l.dir && <> · chủ yếu <b>{DIR_LABELS[l.dir]}</b></>}
                   {!l.few && where(l) && <> · mất nhiều nhất ở {where(l)}</>}
                   {l.few && <span className="muted"> · ít dữ liệu, chưa chắc chắn</span>}
@@ -230,7 +236,7 @@ function Review({ cards, learnt, day }: { cards: ReviewCard[]; learnt: number; d
   );
 }
 
-const cells = (s: DrillStats | null) => (s ? <><td className="numc">{s.n}</td><td className="numc">{s.accuracy.toFixed(1)}</td><td className="numc">{s.bbPer100.toFixed(0)}</td></> : <><td className="numc">—</td><td className="numc">—</td><td className="numc">—</td></>);
+const cells = (s: DrillStats | null) => (s ? <><td className="numc">{s.n}</td><td className="numc">{accText(s)}</td><td className="numc">{s.bbPer100.toFixed(0)}bb</td></> : <><td className="numc">—</td><td className="numc">—</td><td className="numc">—</td></>);
 
 function Weeks({ weeks }: { weeks: ReturnType<typeof weekly> }) {
   if (!weeks.length) return null;
@@ -242,12 +248,12 @@ function Weeks({ weeks }: { weeks: ReturnType<typeof weekly> }) {
         <table className="icm-table small tp-weeks">
           <thead>
             <tr><th rowSpan={2}>Tuần từ</th>{srcs.map((s) => <th key={s} colSpan={3} className="numc">{SRC_LABELS[s]}</th>)}</tr>
-            <tr>{srcs.map((s) => <Fragment key={s}><th className="numc">Tay</th><th className="numc">Accuracy</th><th className="numc">bb/100</th></Fragment>)}</tr>
+            <tr>{srcs.map((s) => <Fragment key={s}><th className="numc">Số QĐ</th><th className="numc">Accuracy /100</th><th className="numc"><Term id="ev-loss">EV mất <span style={{ whiteSpace: 'nowrap' }}>/100 QĐ</span></Term></th></Fragment>)}</tr>
           </thead>
           <tbody>{weeks.map((w) => <tr key={w.start}><td>{dayText(w.start)}</td>{cells(w.pushfold)}{cells(w.preflop)}</tr>)}</tbody>
         </table>
       </div>
-      <p className="muted small">bb/100: EV mất trên 100 quyết định, càng thấp càng tốt. Không tính tay drill lại, tay hết giờ và bài luyện điểm yếu. Lên cấp độ khó hơn thì số này thường tăng, vì cấp cao chia nhiều tay sát ngưỡng hơn.</p>
+      <p className="muted small">{EV_RATE}: EV mất (bb) trên 100 quyết định, càng thấp càng tốt. Không tính tay drill lại, tay hết giờ và bài luyện điểm yếu. Lên cấp độ khó hơn thì số này thường tăng, vì cấp cao chia nhiều tay sát ngưỡng hơn.</p>
     </div>
   );
 }

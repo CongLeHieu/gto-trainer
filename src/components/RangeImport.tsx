@@ -20,7 +20,7 @@ import {
 } from '../lib/preflopStudy';
 import {
   EMPTY_IMPORT_NOTE, effectiveStackBb, heroStackBb, importDefaults, importName, importSettingsKey, NashChoice, NashKind, nashCaption, nashEdgeNote, nashSeats,
-  noFlatNote, optionIndex, preflopCaption, PreflopImportChoice, preflopImportActions, preflopImportNote, preflopImportWeights,
+  optionIndex, preflopCaption, PreflopImportChoice, preflopImportActions, preflopImportNote, preflopImportWeights,
 } from '../lib/rangeImport';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 import { workerErrorMessage } from '../lib/workerError';
@@ -336,8 +336,8 @@ export function RangeImport({ source }: { source: ImportSource }) {
       )}
       {body}
       <p className="muted small ri-approx">
-        Range nạp vào lấy từ mô hình xấp xỉ, không phải solver đầy đủ: Preflop 15–60bb là chipEV, mọi người cùng stack, chỉ BB được call (flat),
-        sau flop ước lượng (chi tiết ở Tra cứu → Lời giải → Preflop 15–60bb); Nash chart là push/fold chipEV, mọi người cùng stack, tối đa 1 người call.
+        Range nạp vào lấy từ mô hình xấp xỉ, không phải solver đầy đủ: Preflop 15–60bb là chipEV, mọi người cùng stack,
+        giá trị sau flop là số đo trung bình (chi tiết ở Tra cứu → Lời giải → Preflop 15–60bb); Nash chart là push/fold chipEV, mọi người cùng stack, tối đa 1 người call.
       </p>
       <div className="row">
         <button ref={button} className="primary" disabled={run !== null || blocked !== null} onClick={start}>{IMPORT_BUTTON}</button>
@@ -379,7 +379,6 @@ function SettingsLink() {
 function preflopPart(settings: TournamentSettings, c: PreflopImportChoice, set: (c: PreflopImportChoice) => void): { body: ReactElement; blocked: string | null } {
   const { n, heroDefault, game, node, options, option } = preflopSpot(settings, c);
   const labels = positionLabels(n);
-  const noFlat = noFlatNote(n, node, options[0]);
   const errors = preflopGameErrors(game);
   const note = heroNote(n, c.kind, requestedHero(n, c, heroDefault), node.hero);
   const heroes = node.kind === 'rfi' ? labels.slice(0, n - 1).map((l, p) => [l, p] as const) : labels.slice(1).map((l, i) => [l, i + 1] as const);
@@ -421,7 +420,6 @@ function preflopPart(settings: TournamentSettings, c: PreflopImportChoice, set: 
           </label>
         )}
       </div>
-      {noFlat && <p className="muted small ri-noflat">{noFlat}</p>}
       {!onPreflopGridFamily(game) && <p className="muted small ri-offgrid">Thiết lập này không có dữ liệu tính sẵn — range được giải trực tiếp khi nạp (vài giây).</p>}
       {errors.map((e) => <p key={e} className="error small">{e}</p>)}
     </>

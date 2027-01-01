@@ -1,5 +1,5 @@
 // Solves the flops of the bot game (T-11a): public/flops/<contentId>/<spot>-<srp|3bp|limp|iso>-NN.json and src/lib/play/flopSetId.ts.
-// Deterministic (iteration counts, never time limits). About 45 s per single-raised flop and process, about 2.5 hours in all on 4 cores.
+// Deterministic (iteration counts, never time limits). About 6 hours in all on 4 cores (a limped rainbow flop takes 15 minutes and 1.5 GB).
 //
 //   npm run build:flops                 # what is missing in the build folder, then publish; resumes after an interruption
 //   npm run build:flops -- --jobs 2
@@ -49,7 +49,7 @@ async function work(names: string[]) {
     const r = flopRanges(m, j.spot, await service.get(game, j.spot.opener), j.pot, covers);
     if (!r) throw new Error(`${j.name}: no such pot`);
     const s = r.spot;
-    const solve = new PostflopEngine(module).create(flopConfig(s, j.pot, j.flop));
+    const solve = new PostflopEngine(module, true).create(flopConfig(s, j.pot, j.flop));
     runSolve(solve, { maxIterations: FLOP_MAX_ITERATIONS, targetExploitability: FLOP_TARGET, step: 5 });
     const file = encodeFlop(solve, j.flop, s.pot, s.stack, r.bots.map((b) => ({ ...b, range: classesToCombos(b.range) })), !s.oopRaised);
     writeFileSync(`${fileOf(j.name)}.tmp`, JSON.stringify(file));
@@ -69,7 +69,7 @@ async function main() {
     if (!j) return;
     await new Promise<void>((ok, fail) => {
       spawn(process.execPath, [join(ROOT, 'node_modules/vite-node/dist/cli.mjs'), join(ROOT, 'scripts/build-flops.ts'), '--worker', j.name], { stdio: 'inherit' })
-        .on('exit', (code) => (code ? fail(new Error(`${j.name} failed`)) : ok()));
+        .on('exit', (code, signal) => (code === 0 ? ok() : fail(new Error(`${j.name} failed (${signal ?? code})`)))); // a worker killed for memory has a signal and no code
     });
     return next();
   };

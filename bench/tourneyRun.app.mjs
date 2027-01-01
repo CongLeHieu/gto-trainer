@@ -70,10 +70,12 @@ async function runCase(id, setup, budgetMs, seed) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(BASE);
-  await page.locator('nav button', { hasText: 'Trainer' }).first().click();
-  await page.getByRole('button', { name: 'Push/fold ≤ 20bb', exact: true }).waitFor();
+  // UX-3: the run is the view "Chơi cả giải" of the section "Chơi"; the view switch is timed from the section bar.
+  await page.locator('.main-nav button', { hasText: 'Chơi' }).click();
+  await page.locator('.section-nav').getByRole('button', { name: 'Đấu bot', exact: true }).click();
+  await page.locator('.section-nav').getByRole('button', { name: 'Chơi cả giải', exact: true }).waitFor();
   let t = Date.now();
-  await page.getByRole('button', { name: 'Chơi cả giải', exact: true }).click();
+  await page.locator('.section-nav').getByRole('button', { name: 'Chơi cả giải', exact: true }).click();
   await page.getByRole('button', { name: 'Bắt đầu giải' }).waitFor();
   const viewMs = Date.now() - t;
   await setup(page);

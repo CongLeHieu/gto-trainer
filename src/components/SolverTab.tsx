@@ -9,6 +9,7 @@ import { compute } from '../lib/compute';
 import { rangePercent } from '../lib/hands';
 import { DEFAULT_ITERATIONS } from '../lib/pushfold';
 import { workerErrorMessage } from '../lib/workerError';
+import { fmtInt } from '../lib/format';
 import type { PushFoldSolution } from '../lib/worker';
 import { Term } from './Term';
 
@@ -27,6 +28,7 @@ export function SolverTab() {
   const { view } = viewStore.use();
   return (
     <div>
+      <h2 className="view-title">Bảng push/fold</h2>
       <div className="row" role="group" aria-label="Chế độ solver">
         {VIEWS.map(([v, label]) => (
           <button key={v} className={view === v ? 'active' : ''} aria-pressed={view === v} onClick={() => viewStore.set({ view: v })}>{label}</button>
@@ -65,7 +67,7 @@ function HuSolver() {
       <div className="panel">
         <p className="muted small">
           Heads-up cuối giải, chỉ có blind (SB shove hoặc fold, BB call hoặc fold) — mô hình tham khảo; bàn có ante, ICM hoặc PKO: dùng "Nhiều người (theo thiết lập giải)". Dùng ma trận equity 169×169 tính trước
-          (Monte Carlo{res && ` ${res.samplesPerPair.toLocaleString()} mẫu mỗi cặp`}, có tính card removal) + fictitious play {DEFAULT_ITERATIONS} vòng.
+          (Monte Carlo{res && ` ${fmtInt(res.samplesPerPair)} mẫu mỗi cặp`}, có tính card removal) + fictitious play {DEFAULT_ITERATIONS} vòng.
           Push/fold sát bàn thật khi <Term id="effective-stack">stack hiệu dụng</Term> ≤ {WARN_STACK}bb; stack sâu hơn thì min-raise/limp tốt hơn.
         </p>
         <div className="row">

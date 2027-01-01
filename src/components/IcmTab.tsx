@@ -5,7 +5,7 @@ import {
   REALISTIC_FIELD_SHAPE, realisticField, chipChop, realisticGroups, riskPremiumFromBf,
 } from '../lib/icm';
 import { isInt } from '../lib/num';
-import { defaultBountyUnits, hasBounty, seatedNote, TournamentSettings } from '../lib/tournament';
+import { equalSeats, defaultBountyUnits, hasBounty, seatedNote, TournamentSettings } from '../lib/tournament';
 import { useTournamentSettings } from './TournamentSettings';
 import { BF_LOCKED, diverging, fmtBf, pct } from './display';
 import { Term } from './Term';
@@ -262,6 +262,8 @@ export function IcmTab() {
   const money = (buyIns: number) => (price ? (buyIns * price).toLocaleString('vi-VN', { maximumFractionDigits: buyIns * price < 1000 ? 2 : 0 }) : buyIns.toFixed(2));
   // Only when everyone left sits here: a deal by chips next to the ICM one.
   const chop = others === 0 && parsed.ok ? chipChop(parsed.stacks, payouts) : null;
+  /** A satellite's seat as a share of the pool: players there think in seats. 0 when a custom table has unequal places (more than a last cash prize). */
+  const seatShare = settings.eventType === 'satellite' && equalSeats({ eventType: settings.eventType, payouts }) >= paid - 1 ? payouts[0] ?? 0 : 0;
   const busted = paidOut(payouts, left, settings.fieldSize);
   // B-20: a satellite where everyone left has a seat: every action has the same $EV.
   // Only for a valid players left (QA FIX-2 T-2): an input error describes no state this message could apply to.
@@ -271,6 +273,7 @@ export function IcmTab() {
   return (
     <div>
       <div className="panel">
+        <h2>Tính ICM</h2>
         <p className="muted small">
           Theo bảng trả thưởng trong Thiết lập giải (<Term id="malmuth-harville">Malmuth–Harville</Term>, {settings.fieldSize.toLocaleString('vi-VN')} entry, trả {paid.toLocaleString('vi-VN')} hạng
           {withBounty ? `; payout là phần prize pool không tính bounty (${pct(1 - bountyShare, 0)} buy-in)` : ''}).
@@ -356,7 +359,7 @@ export function IcmTab() {
                         onChange={(e) => setRow(i, { bounty: e.target.value })} /></td>
                     )}
                     <td className="numc">{shown ? pct(shown.chipShare[i], others > 1000 ? 4 : 2) : ''}</td>
-                    <td className="numc eqc">{shown ? pct(shown.equity[i], 3) : ''}</td>
+                    <td className="numc eqc">{shown ? pct(shown.equity[i], 3) : ''}{shown && seatShare > 0 && <span className="muted"> ({(shown.equity[i] / seatShare).toFixed(2)} vé)</span>}</td>
                     <td className="numc">{shown ? money(shown.equity[i] * pool) : ''}</td>
                     {chop && <td className="numc">{money(chop[i] * pool)}</td>}
                     {withBounty && <td className="numc">{bv ? money(bv.cash) : ''}</td>}

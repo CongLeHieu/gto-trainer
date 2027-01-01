@@ -4,6 +4,7 @@ import { assertNoCardConflict, parseCards } from '../lib/cards';
 import { compactRange, emptyRange, classOf, HAND_CLASSES, parseRange, rangePercent } from '../lib/hands';
 import type { EquityResult, Player } from '../lib/equity';
 import { pct } from './display';
+import { fmtInt } from '../lib/format';
 import { moduleStore } from './moduleStore';
 import { RangeGrid } from './RangeGrid';
 
@@ -81,6 +82,7 @@ export function EquityTab() {
   return (
     <div className="two-col">
     <div className="panel">
+      <h2>Tính equity</h2>
       <p className="muted small">Mỗi người chơi: bài cụ thể (<code>AsKs</code>) hoặc range (<code>TT+, AQs+, AKo</code>; <code>20%</code> = 20% tay có equity cao nhất với bài bất kỳ, không phải range open 20%; <code>random</code> = hai lá bất kỳ), gõ vào ô hoặc bấm “Lưới” để chọn.</p>
       {inputs.map((v, i) => {
         const eq = eqOf(i);
@@ -108,7 +110,7 @@ export function EquityTab() {
       <div aria-live="polite">
         {err && <p className="error">{err}</p>}
         {res && <p className="sr-only">Equity: {res.rows.map((row, k) => `P${row + 1} ${pct(res.r.equity[k], 1)}`).join(' · ')}</p>}
-        {res && <p className="muted small">Mô phỏng {res.r.samples.toLocaleString()} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
+        {res && <p className="muted small">Mô phỏng {fmtInt(res.r.samples)} mẫu (sai số ±~{(50 / Math.sqrt(res.r.samples)).toFixed(1)}%) · win/tie: {res.r.win.map((w, k) => `P${res.rows[k] + 1} ${(w * 100).toFixed(1)}/${(res.r.tie[k] * 100).toFixed(1)}`).join(' · ')}</p>}
       </div>
     </div>
     {picking >= 0 && picking < inputs.length && <RangePicker key={picking} row={picking} value={inputs[picking]} set={(s) => setInput(picking, s)} />}

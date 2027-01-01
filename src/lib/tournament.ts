@@ -1,5 +1,6 @@
 // Tournament (MTT) settings model: types, site + payout presets, validation and (de)serialization.
 // Pure module — no DOM / storage access here (see components/TournamentSettings.tsx for persistence).
+import { fmtInt, fmtNum } from './format';
 import { isInt, isNum, isObject } from './num';
 import { lru } from './lru';
 
@@ -200,7 +201,7 @@ const SMALL_FIELD_MAX = 45;
 
 /** Field size accepted by the payout generator and validation: an integer 2..MAX_FIELD_SIZE. */
 export const validField = (n: number) => Number.isInteger(n) && n >= 2 && n <= MAX_FIELD_SIZE;
-export const FIELD_SIZE_ERROR = `Số người chơi phải là số nguyên từ 2 đến ${MAX_FIELD_SIZE.toLocaleString('vi-VN')}`;
+export const FIELD_SIZE_ERROR = `Số người chơi phải là số nguyên từ 2 đến ${fmtInt(MAX_FIELD_SIZE)}`;
 const validSeatCount = (k: unknown): k is number => typeof k === 'number' && Number.isInteger(k) && k >= 1 && k <= MAX_FIELD_SIZE;
 
 /** Satellite: `seats` equal prizes (any leftover cash for the next place is ignored). Invalid seat counts → [1]. */
@@ -293,7 +294,7 @@ function parseNumberToken(t: string, dotThousands: boolean): number {
  * The result is normalized so it sums to exactly 1 and has at most MAX_CUSTOM_PLACES places.
  */
 export function parsePayoutTable(text: string): ParsedPayouts {
-  if (text.length > MAX_PASTE_CHARS) return { error: `Bảng dán quá dài (tối đa ${MAX_PASTE_CHARS.toLocaleString('vi-VN')} ký tự)` };
+  if (text.length > MAX_PASTE_CHARS) return { error: `Bảng dán quá dài (tối đa ${fmtInt(MAX_PASTE_CHARS)} ký tự)` };
   const norm = plainDashes(text);
   const dotThousands = /\d{1,3}(?:\.\d{3}){2,}(?![\d.,])/.test(norm) || /[đ₫]|\bvnd\b/i.test(norm);
   const lines = norm.split(/\r?\n|;/).map((l) => l.trim()).filter(Boolean);
@@ -314,7 +315,7 @@ export function parsePayoutTable(text: string): ParsedPayouts {
       if (b < a) return { error: `Khoảng hạng không hợp lệ ở dòng "${item.slice(0, 30)}"` };
       count = b - a + 1;
     } else tok = lastNumberToken(item);
-    if (values.length + count > MAX_CUSTOM_PLACES) return { error: `Bảng trả thưởng tối đa ${MAX_CUSTOM_PLACES.toLocaleString('vi-VN')} hạng` };
+    if (values.length + count > MAX_CUSTOM_PLACES) return { error: `Bảng trả thưởng tối đa ${fmtInt(MAX_CUSTOM_PLACES)} hạng` };
     if (tok === null) return { error: `Không đọc được số trong dòng "${item.slice(0, 30)}"` };
     const v = parseNumberToken(tok, dotThousands);
     if (!Number.isFinite(v)) return { error: `Không đọc được số trong dòng "${item.slice(0, 30)}"` };
@@ -324,7 +325,7 @@ export function parsePayoutTable(text: string): ParsedPayouts {
   if (values.some((v) => !(v > 0))) return { error: 'Mỗi giải thưởng phải lớn hơn 0' };
   const sum = values.reduce((a, b) => a + b, 0);
   const payouts = values.map((v) => v / sum);
-  const fmt = (x: number) => x.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+  const fmt = (x: number) => fmtNum(x, 2);
   if (norm.includes('%')) {
     if (sum > 100.5) return { error: `Tổng phần trăm là ${fmt(sum)}% — vượt quá 100%` };
     if (sum < 99.5) {
@@ -561,7 +562,7 @@ function payoutErrors(p: unknown, s?: TournamentSettings, fieldOk = false): stri
   if (Math.abs(sum - 1) > 1e-6) err.push(`Tổng giải thưởng phải bằng 100% (hiện tại ${(sum * 100).toFixed(4)}%)`);
   if (increasing) err.push('Giải thưởng phải giảm dần theo thứ hạng');
   if (fieldOk && s && p.length > s.fieldSize) err.push('Số giải trả thưởng không được nhiều hơn số người chơi');
-  if (s?.payoutPreset === 'custom' && p.length > MAX_CUSTOM_PLACES) err.push(`Bảng trả thưởng tự nhập tối đa ${MAX_CUSTOM_PLACES.toLocaleString('vi-VN')} hạng`);
+  if (s?.payoutPreset === 'custom' && p.length > MAX_CUSTOM_PLACES) err.push(`Bảng trả thưởng tự nhập tối đa ${fmtInt(MAX_CUSTOM_PLACES)} hạng`);
   return err;
 }
 
@@ -730,7 +731,7 @@ export function syncAction(local: StoredSettings, remote: StoredSettings): SyncA
 }
 
 export const eventShort = (e: EventType): string => (e === 'pko' ? 'PKO' : e === 'ko' ? 'KO' : EVENT_LABELS[e].split(' ')[0]);
-export const fieldLabel = (s: Pick<TournamentSettings, 'fieldSize'>): string => `${s.fieldSize.toLocaleString('en-US')} người`;
+export const fieldLabel = (s: Pick<TournamentSettings, 'fieldSize'>): string => `${fmtInt(s.fieldSize)} người`;
 
 /** Short one-line summary for the header button, e.g. "GGPoker · 8-max · PKO · 1,000 người". */
 export function summarize(s: TournamentSettings): string {
