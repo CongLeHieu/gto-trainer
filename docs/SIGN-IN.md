@@ -8,8 +8,8 @@ Ready in the code: a "Đăng nhập bằng Google" button that shows by itself o
 (`src/lib/signIn.ts`), `public/quyen-rieng-tu.html` and `public/dieu-khoan.html` with links on the start page.
 Check: `qa/scripts/sign-in.cjs`.
 
-The app gets a new name (owner, 2027-01-01). Nothing in this plan depends on it, but wait for it before buying a domain or asking Google
-to verify the brand, and then change it in both pages and the email templates.
+The new app name is **Inlay** (owner, 2027-01-01); both pages already say it, so this ships with the redesign, not before. Then the app, the
+email templates and Google's branding must say it too.
 
 Before this ships: replace `CONTACT_EMAIL` in both pages (this repo is public: use an address the owner agrees to show).
 
@@ -27,9 +27,11 @@ Until Google verifies the brand, its page shows the domain `rohthrfpeualwcmgdkwx
 Google refuses sign-in inside the built-in browsers of other apps (`disallowed_useragent`): open the site in a real browser.
 
 ## Step 2: email for everyone (needs an own domain)
-1. After the new name is chosen, the owner buys a domain; add it to Vercel, change the Site URL / redirect URLs, Google branding and origin, `og:url` and the
+1. The owner buys a domain; add it to Vercel, change the Site URL / redirect URLs, Google branding and origin, `og:url` and the
    image URLs in `index.html` and `supabase/templates/`.
-2. Resend account, add the domain and its DNS records, make an API key.
+2. Resend's [acceptable use policy](https://resend.com/legal/acceptable-use) forbids "gambling services or products". This is a study tool without
+   real money, but ask their support first and say so; prefer a domain without "poker" in it.
+   Resend account, add the domain and its DNS records, make an API key.
 3. Supabase → Authentication → SMTP: `smtp.resend.com`, port 465, user `resend`, password = the API key, sender on the domain.
    The limit becomes 30 emails an hour (can be raised; Resend Free: 100 a day, 3,000 a month).
 4. Paste `supabase/templates/*.html` (B-75a): custom SMTP unlocks the templates.
