@@ -39,3 +39,14 @@ it('the values of a sub-game with bounties agree with its strategy, and nobody g
   const safe = solve([1, 0, 0]);
   safe.r.open.freq.forEach((f, a) => f.forEach((x, h) => expect(Math.abs(x - none.r.open.freq[a][h])).toBeLessThan(1e-9)));
 }, 60000);
+
+// QA B-129 P-1: a short stack that won all-in against two deeper callers lost part of the pot to them.
+it('bounties of 0 change nothing, also for a 12bb stack all-in beside two deep ones', () => {
+  const g: PreflopGame = { n: 4, stackBb: 30, stacks: [50, 30, 12, 30], ante: { type: 'bb', amount: 1 }, openBb: 2 };
+  const game = { stacks: g.stacks!.slice(), ante: g.ante, mode: 'chipEV', bounty: { units: [0, 0, 0, 0], share: 0.5, progressive: 0.5, buyIn: 24 } } as unknown as MultiGame;
+  const payoff = preflopIcmPayoff(game), opts = { maxIterations: 200, target: 0, foldValue: preflopWalkValue(g) };
+  for (const k of [0, 2]) {
+    const a = solvePreflopOpener(m, g, k, opts), b = solvePreflopOpener(m, g, k, { ...opts, payoff });
+    for (const [x, y] of [[a.open, b.open], ...(k === 0 ? [[a.vsRaise[2]!, b.vsRaise[2]!], [a.vsRaise[1]!, b.vsRaise[1]!]] : [])]) y.ev.forEach((e, i) => e.forEach((v, h) => expect(Math.abs(v - x.ev[i][h])).toBeLessThan(0.02)));
+  }
+}, 60000);

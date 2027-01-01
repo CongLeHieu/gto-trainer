@@ -95,8 +95,9 @@ lines that are hardly ever reached kept wrong EVs (1–3bb on a bad all-in), so 
 - A question needs stacks that differ by half or more among the players who matter. ICM: only the last openers (their later seats are solved with ICM too).
 - PKO / KO: the sub-game is solved with the bounties (B-129, PREFLOP.md §12), so opens, flats, re-shoves and calls are graded with them, and the villains' ranges count them
   too. What a bounty won after the flop is worth is an estimate: where the hero can still win one, playing on instead of folding (or the other way round) costs an
-  Inaccuracy at most while it trails by less than a tenth of that bounty (`softBounty`), and a flat that leads the fold by less than that is not dealt (`unevenClasses`). Flats with
-  players behind are still wider than published ones, so some of them are taught too loosely.
+  Inaccuracy at most while it trails by less than a tenth of that bounty (`softBounty`), and a flat outside the BB that leads the fold by less than that
+  (or than 0.25bb, in every event) is not dealt (`unevenClasses`): flats with players behind are still wider than published ones (B-134). Nor is a small open that the opener makes with less than a
+  third of the hands he plays (`rareOpen`).
 - Value of a bounty, in every view (`pushfoldMulti.ts` `bountyPrice`): the cash paid now × chips in play / (prizes not paid yet + bounties left), × (1 − 2 / players left):
   a starting bounty of a 50 % PKO is a quarter of a stack on the first hand, 9.4bb in GTO Wizard's example (200 entries, 70 % left, 50bb) and nothing heads-up, where the winner takes
   both heads anyway. Until round 8 it was 2–3 times as much. In ICM the bounty keeps its cash value and every chip also gets its share of

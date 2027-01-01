@@ -419,7 +419,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
       </div>
       {anted && !own && <p className="muted small">Số ở mỗi ghế: stack còn lại sau ante (đầu ván {fmtBb(s.stackBb)}bb) — đúng bằng mức all-in.</p>}
       <p className="dr-prompt">{s.prompt}</p>
-      <p className="small dr-price">{s.price}{own?.need ? ` Tính cả bounty của ${villain}: cần ${pct(own.need, 0)}.` : ''}</p>
+      <p className="small dr-price">{s.price}{own?.need ? ` Tính cả bounty của ${villain}: cần ${pct(own.need, 0)}.` : own?.call ? ` Chưa kể bounty của ${villain} (khoảng ${fmtBounty(own.call)}bb nếu thắng): tính vào thì cần ít hơn.` : ''}</p>
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
       {s.roll !== undefined && <p className="dr-rng">RNG: <b>{s.roll}</b> <span className="muted small">({PFD_RNG_RULE})</span></p>}
       {s.modes.timebank && !ans && <TimerBar clock={clock} />}

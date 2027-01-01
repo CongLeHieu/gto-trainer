@@ -1,6 +1,6 @@
 // Our preflop model with and without bounties beside GTO Wizard's published PKO / classic numbers (B-129). npx vite-node qa/scripts/pko-published.mts <icm|chipEV> [opener seats, 0 = UTG] [bounty scale]
 // Source: blog.gtowizard.com "PKO versus Classic" (preflop RFI, responding to an open): 8-max, 1000 entries, 75 % left, stacks below.
-import { preflopIcmGame, laterBountiesOnly } from '../../src/lib/preflopIcm';
+import { preflopIcmGame } from '../../src/lib/preflopIcm';
 import { preflopGameFromSettings, preflopReport, summaryText, type PreflopNode } from '../../src/lib/preflopStudy';
 import { preflopService } from '../../src/lib/preflopService';
 import { bountyPayoff } from '../../src/lib/pushfoldMulti';

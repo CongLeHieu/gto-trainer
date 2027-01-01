@@ -439,11 +439,15 @@ function subgame(m: TieEquityMatrix | null, g: PreflopGame, k: number, opts: Pre
     let win = now ? now.win : ps.map((w) => pay.util(taken(inv, w))), side = now?.side;
     const phi = stacksIn(spr, !!pay.icm) / (deep.length - 1);
     if (!linear && phi > 0) {
-      const ai = allInPay(inv, ps, (p) => inv[p] + (deep.includes(p) ? behind : 0), (p) => !deep.includes(p)), potAI = pot + deep.length * behind;
-      const mix = (u: Float64Array, a: Float64Array, either: Float64Array[]) => u.map((x, p) => (1 - phi) * x + phi * ((pot / potAI) * a[p] + (behind / potAI) * either.reduce((sum, v) => sum + v[p], 0)));
+      const ai = allInPay(inv, ps, (p) => inv[p] + (deep.includes(p) ? behind : 0), (p) => !deep.includes(p));
+      // `now`: what is in the middle for the winner. Somebody already all-in keeps the pot he wins, whatever the others do beside him (QA B-129 P-1).
+      const mix = (u: Float64Array, a: Float64Array, either: Float64Array[], now: number) => u.map((x, p) => (1 - phi) * x + phi * ((now * a[p] + behind * either.reduce((sum, v) => sum + v[p], 0)) / (now + deep.length * behind)));
       const both = ai.win.filter((_, q) => deep.includes(ps[q]));
-      win = win.map((u, w) => mix(u, ai.win[w], both));
-      if (side && ai.side) side = { short: side.short, win: [mix(side.win[0], ai.side.win[0], ai.side.win), mix(side.win[1], ai.side.win[1], ai.side.win)] };
+      win = win.map((u, w) => (deep.includes(ps[w]) ? mix(u, ai.win[w], both, pot) : u.map((x, p) => (1 - phi) * x + phi * ai.win[w][p])));
+      if (side && ai.side) {
+        const main = inv.reduce((a, x) => a + Math.min(x, inv[ps[side!.short]]), antes), [x, y] = ai.side.win;
+        side = { short: side.short, win: [mix(side.win[0], x, ai.side.win, pot - main), mix(side.win[1], y, ai.side.win, pot - main)] };
+      }
     }
     // The bounties of this pot: who covers whom, and how often his hand takes the other's last chips.
     const left = (p: number) => live[p] - inv[p], pair = ps.length > 2 ? BUST_THREE : 1, between = (a: number, b: number) => Math.min(left(a), left(b)) / pot;

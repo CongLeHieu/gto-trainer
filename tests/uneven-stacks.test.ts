@@ -9,7 +9,7 @@ import { HAND_BY_LABEL, HAND_CLASSES } from '../src/lib/hands';
 import { preflopIcmGame } from '../src/lib/preflopIcm';
 import { preflopService } from '../src/lib/preflopService';
 import { sitePreset, withEventType, withFieldSize, withStage } from '../src/lib/tournament';
-import { bountyOpen, bountyToCall, bountyTurned, drawUneven, oneAnswer, pickUneven, softBounty, unevenClasses, unevenConfig, unevenSettings, unevenUnits } from '../src/lib/unevenStacks';
+import { bountyOpen, bountyToCall, bountyTurned, drawUneven, oneAnswer, pickUneven, rareOpen, softBounty, unevenClasses, unevenConfig, unevenSettings, unevenUnits } from '../src/lib/unevenStacks';
 import { bountyPayoff } from '../src/lib/pushfoldMulti';
 import { shippedTieMatrix } from './helpers';
 
@@ -88,7 +88,7 @@ describe('questions', () => {
     const open = [chips, res].map((x) => played(at(x, 'rfi', 1))), hj = [chips, res].map((x) => played(at(x, 'vsRaise', 3)));
     expect(open[1]).toBeGreaterThan(open[0] + 1);
     expect(open[1]).toBeLessThan(25);
-    expect(hj[1]).toBeGreaterThan(hj[0] + 3);
+    expect(hj[1]).toBeGreaterThan(hj[0] + 2);
     expect(hj[1]).toBeLessThan(25);
   }, 60000);
   it('the bounties he can win in a pot played on: everybody he covers who is in or still to act', () => {
@@ -104,7 +104,7 @@ describe('questions', () => {
       sessionId: 'x', node, stackBb: 15, model: 'chipEV', settings: t, cls, hard: false, actions: r.actions, labels: actionLabels(r), title: 'BB vs BTN', score: scorePfd(r, cls, 0).score, level: null,
       table: { stacks: st, bounties: [1, 1, 2, 1, 1, 3, 1, 1] },
     }))))!;
-    expect(pfdTail(d)).toBe('12bb, stack lệch · chipEV');
+    expect(pfdTail(d)).toBe('12bb, stack lệch · chipEV + bounty');
     expect(JSON.stringify(d.spot).length).toBeLessThan(2000);
     const again = pfdReplay(pko, d);
     expect(again.changed).toBe(false);
@@ -135,6 +135,13 @@ describe('grades at the limits', () => {
     expect(grade(flat(face, ['fold', 'call', 'allin'], [0, 0.4, -1]), 0, 6)).toMatchObject({ grade: 'inaccuracy' });
     // Both play on: the bounty is not what decides. AA shoved for 40bb instead of raised stays what it is.
     expect(grade(flat(open, ['fold', 'raise', 'allin'], [0, 4, 3.5]), 2, 6).bounty).toBeUndefined();
+  });
+  it('an open that is a small part of what the opener plays is not asked about', () => {
+    const open = (raise: number, allin: number) => ({ open: { actions: ['fold', 'raise', 'allin'], freq: [1 - raise - allin, raise, allin].map((x) => HAND_CLASSES.map(() => x)) } }) as unknown as Parameters<typeof rareOpen>[0];
+    expect(rareOpen(open(0.08, 0.41), { kind: 'vsRaise', hero: 7, opener: 5 })).toBe(true);
+    expect(rareOpen(open(0.3, 0.1), { kind: 'vsRaise', hero: 7, opener: 5 })).toBe(false);
+    expect(rareOpen(open(0.08, 0.41), { kind: 'vsJam', hero: 7, opener: 5 })).toBe(false);
+    expect(rareOpen(open(0.08, 0.41), { kind: 'rfi', hero: 5, opener: 5 })).toBe(false);
   });
   it('a node with one answer is not asked', () => {
     const r = flat(last, ['fold', 'call', 'allin'], [0, 1, 0]), split = (a: number, b: number, c: number) => ({ ...r, summary: [a, b, c].map((pct, i) => ({ ...r.summary[i], pct })) });

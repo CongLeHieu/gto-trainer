@@ -382,7 +382,8 @@ const NO_NODE: Uncovered = { model: null, reason: 'Với stack thật của bàn
  */
 const SURE_FOLD = { rfi: 0.15, later: 0.3 }, SURE_FOLD_BOUNTY = { rfi: 0.25, later: 0.6 };
 function sureFold(r: HhScore | Uncovered, kind: PreflopNode['kind'], bounty: boolean): boolean {
-  if (!('options' in r) || !r.options || r.chosen !== 'Fold' || r.lossBb > 0) return false;
+  // Facing an all-in the bounty is worth equity × several bb: chips alone do not settle that fold (QA B-129 P-3).
+  if (!('options' in r) || !r.options || r.chosen !== 'Fold' || r.lossBb > 0 || (bounty && isCallVsJam(kind))) return false;
   const need = (bounty ? SURE_FOLD_BOUNTY : SURE_FOLD)[kind === 'rfi' ? 'rfi' : 'later'], others = r.options.filter((o) => o.label !== 'Fold');
   return others.length > 0 && others.every((o) => o.ev < -need);
 }
@@ -416,7 +417,7 @@ async function analyzeWith(u: HhSetup, model: { icm: boolean; bounty: boolean },
   const r = preflopReport(sol, own.node, sol.equities);
   if (!bounty) return { plan: own, result: unit(scorePreflop(own, r)) };
   // As the exercise "Stack lệch" (unevenStacks.ts): what a bounty won after the flop is worth is an estimate, which makes close grades milder.
-  const { stacks } = own.game, { hero } = own.node, covers = (p: number) => stacks![hero] >= stacks![p], unitBb = bountyPayoff({ bounty }, 1) / (sol.icm?.chipValue ?? 1);
+  const live = preflopSizes(own.game, own.node.opener).allIn, { hero } = own.node, covers = (p: number) => live[hero] >= live[p], unitBb = bountyPayoff({ bounty }, 1) / (sol.icm?.chipValue ?? 1);
   const paid = bounty.units.map((u) => u * unitBb), sc = scorePreflop(own, r);
   if (!('grade' in sc)) return { plan: own, result: sc };
   const call = bountyToCall(r, covers, paid);

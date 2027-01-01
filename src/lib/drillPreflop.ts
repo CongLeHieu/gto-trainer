@@ -777,9 +777,10 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
   if (node.kind === 'vsRaise' && !actions.includes('raise')) out.push('Bàn thật bạn còn 3-bet nhỏ được; ở stack này lời giải chỉ có 3-bet all-in.');
   if (node.kind === 'vsCall' && !actions.includes('raise')) out.push('Bàn thật bạn còn squeeze nhỏ được; ở stack này lời giải chỉ có squeeze all-in.');
   if ((node.kind === 'vsSqueeze' || node.kind === 'callVsSqueeze') && stackBb >= 50) out.push(SMALL_4BET_NOTE);
-  if (node.kind === 'vs3bet' && stackBb >= 40 && !actions.includes('raise')) out.push(SMALL_4BET_NOTE);
+  if (node.kind === 'vs3bet' && stackBb >= 22 && !actions.includes('raise')) out.push(SMALL_4BET_NOTE);
   if (node.kind === 'vsJam' && actions.includes('allin')) out.push('Bàn thật bạn còn raise nhỏ hơn được; lời giải chỉ có call hoặc all-in.');
   if (node.kind === 'vsIso' && !actions.includes('raise')) out.push(LIMP_RAISE_NOTE);
+  if (node.kind === 'rfi' && !actions.includes('raise')) out.push('Bàn thật bạn còn raise nhỏ được; ở stack này lời giải không có cỡ đó.');
   if (node.kind === 'rfi' && node.hero < n - 2) out.push(`Bàn thật bạn còn limp được; lời giải chỉ có ${actionWords(node.kind, actions)}.`);
   if (node.kind === 'vsRaise' && node.hero < n - 1) {
     out.push(`Nếu bạn call, người sau còn squeeze được. ${actions.includes('raise') ? 'Nếu bạn 3-bet nhỏ, lời giải chỉ cho họ all-in hoặc fold; bàn thật họ còn call hoặc 4-bet nhỏ được.' : 'Nếu bạn all-in, họ còn call được.'}`);

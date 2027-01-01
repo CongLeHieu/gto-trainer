@@ -3,9 +3,9 @@
 // hero who covers, and a re-shove from 10–14bb count as they do at a real table. Pure module.
 import { drawBounties, normal, pick, roundTo } from './drill';
 import { CALL_LOW_CAP_BB, dealable, JAM_DEALT_MAX, nodeInTree, nodesOfKind, PFD_STACKS, realOptions, type PfdConfig, type PfdModel, type PfdScore, type PfdUnit } from './drillPreflop';
-import { isCallKind, isCallVsJam, nodeDepth, preflopGameFromSettings, PreflopNode, PreflopNodeKind, responderOf, villainOf, type PreflopReport } from './preflopStudy';
+import { isCallKind, isCallVsJam, isLimpKind, nodeDepth, preflopGameFromSettings, PreflopNode, PreflopNodeKind, responderOf, villainOf, type PreflopReport } from './preflopStudy';
 import { HAND_CLASSES } from './hands';
-import { preflopSizes, type PfAction } from './preflop';
+import { preflopSizes, type PfAction, type PreflopOpenerResult } from './preflop';
 import { seatOrder } from './chips';
 import { PF_ICM_FULL_CHAIN_MAX } from './preflopIcm';
 import { bountyMean, hasBounty, TournamentSettings } from './tournament';
@@ -107,13 +107,15 @@ export const bountyOpen = ({ node, labels }: Pick<PreflopReport, 'node' | 'label
  * the opens come out as published ones do (preflop.ts BOUNTY_COUNTS), and it still calls more than those do from the SB. About 0.5bb for a starting bounty at 25bb.
  */
 const BOUNTY_DOUBT = 0.1;
+/** A flat with players behind that leads the fold by less than this is not dealt, in any event. */
+const THIN_FLAT_BB = 0.25;
 /**
- * The hands to deal at a node. Not a flat of an open that leads the fold by less than the doubt about the bounties he can win (`open`: bountyOpen): with players
- * behind our ranges flat wider than published ones, and that hand would be taught as a call. The BB closes the betting: there they agree.
+ * The hands to deal at a node. Not a thin flat of an open outside the BB, nor one that leads the fold by less than the doubt about the bounties he can win (`open`:
+ * bountyOpen): with players behind our ranges flat wider than published ones (BACKLOG B-134), and that hand would be taught as a call. The BB closes the betting: there they agree.
  */
 export function unevenClasses(r: PreflopReport, open = 0): number[] {
-  const flat = open > 0 && r.node.kind === 'vsRaise' && r.node.hero < r.labels.length - 1, fold = r.actions.indexOf('fold');
-  return r.best.flatMap((b, h) => (dealable(r, h) && !(flat && r.actions[b] === 'call' && r.evVsFold[b][h] - r.evVsFold[fold][h] < BOUNTY_DOUBT * open) ? [h] : []));
+  const thin = Math.max(THIN_FLAT_BB, BOUNTY_DOUBT * open), flat = r.node.kind === 'vsRaise' && r.node.hero < r.labels.length - 1, fold = r.actions.indexOf('fold');
+  return r.best.flatMap((b, h) => (dealable(r, h) && !(flat && r.actions[b] === 'call' && r.evVsFold[b][h] - r.evVsFold[fold][h] < thin) ? [h] : []));
 }
 
 /** An Inaccuracy at most where the answer trails by less than that: between playing on and folding a thin hand a real table can go either way. */
@@ -121,6 +123,17 @@ export function softBounty(score: PfdScore, r: Pick<PreflopReport, 'actions'>, o
   const chosen = r.actions[score.chosen], best = r.actions[score.best];
   if (!(score.lossBb < BOUNTY_DOUBT * open) || (chosen !== 'fold' && best !== 'fold') || score.lossBb <= CALL_LOW_CAP_BB) return score;
   return { ...score, lossBb: CALL_LOW_CAP_BB, losses: score.losses.map((x, i) => (i === score.chosen ? CALL_LOW_CAP_BB : x)), grade: 'inaccuracy', soft: true, bounty: true };
+}
+
+/**
+ * Facing a small raise that the opener makes with a small part of the hands he plays (he shoves the rest): at a real table that raise has more hands in it, so the answers
+ * against the solution's few are not asked (QA B-129 R-2).
+ */
+const RARE_OPEN = 1 / 3;
+export function rareOpen(res: PreflopOpenerResult, node: PreflopNode): boolean {
+  if (node.hero === node.opener || isLimpKind(node.kind) || isCallVsJam(node.kind)) return false;
+  const { actions, freq } = res.open, share = (a: PfAction) => { const f = freq[actions.indexOf(a)]; return f ? HAND_CLASSES.reduce((t, c, h) => t + c.combos.length * f[h], 0) : 0; };
+  return share('raise') < RARE_OPEN * (share('raise') + share('allin'));
 }
 
 /** One action for (almost) every hand, or a shove nobody folds to: known before the cards. */

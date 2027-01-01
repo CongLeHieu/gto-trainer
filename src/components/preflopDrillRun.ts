@@ -24,7 +24,7 @@ import { preflopGameErrors, preflopSizes } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
 import { priceText } from '../lib/pots';
 import { drawResteal, restealClasses, restealConfig, restealSide } from '../lib/resteal';
-import { bountyOpen, bountyToCall, drawUneven, nearestStack, oneAnswer, PER_TABLE, pickUneven, softBounty, TABLES, unevenClasses, unevenConfig, unevenUnits } from '../lib/unevenStacks';
+import { bountyOpen, bountyToCall, drawUneven, nearestStack, oneAnswer, PER_TABLE, pickUneven, rareOpen, softBounty, TABLES, unevenClasses, unevenConfig, unevenUnits } from '../lib/unevenStacks';
 import { icmSituationText, nodeSolution, preflopGameFromSettings, PreflopNode, preflopReport, PreflopReport, villainOf, besideText, icmOffText, isCallVsJam, shovesForShort, SHOVES_FOR_SHORT_TEXT } from '../lib/preflopStudy';
 import { browserStore } from '../lib/settingsStorage';
 import { bountyPayoff } from '../lib/pushfoldMulti';
@@ -306,15 +306,16 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
   const units = uneven?.bounty ? icm!.bounty!.units : null, bountyBb = units && bountyPayoff(icm!, 1) / (res.icm?.chipValue ?? 1), paid = units?.map((u) => u * bountyBb!);
   /** The hand's story at `node` of this sub-game. */
   const at = (node: PreflopNode, r: PreflopReport, close: readonly number[], level: DrillLevel | null, base: TournamentSettings): Solved => {
-    const z = pfdSizes(res, node), { n } = game, covers = (p: number) => game.stacks![node.hero] >= game.stacks![p];
+    const z = pfdSizes(res, node), { n } = game, live = preflopSizes(game, 0).allIn, covers = (p: number) => live[node.hero] >= live[p];
     const pr = pfdPrice(game, node, z), open = paid ? bountyOpen(r, covers, paid) : 0, call = paid ? bountyToCall(r, covers, paid) : 0;
     const notes = pfdNotes(n, node, r.actions, r.stackBb, game.sbLimp);
     const dealt = uneven ? unevenClasses(r, open) : null, hard = dealt ? close.filter((h) => dealt.includes(h)) : close;
     if (r.beside !== undefined) notes.push(besideText(r, r.beside));
-    if (open) notes.push('Lời giải đã tính bounty của người ít chip hơn bạn. Phần bounty ăn được sau flop là ước tính, nên ở tay sát nút giữa fold và chơi tiếp, chọn khác lời giải chỉ bị tính tối đa mức Hơi lệch.');
+    if (uneven && node.kind === 'vsRaise' && node.hero === n - 2 && n > 2) notes.push('Ở SB, lời giải này call rộng hơn các solver lớn: tay call mỏng thì fold cũng ổn.');
+    if (open && r.actions.includes('fold')) notes.push('Lời giải đã tính bounty của người ít chip hơn bạn. Phần bounty ăn được sau flop là ước tính, nên ở tay sát nút giữa fold và chơi tiếp, chọn khác lời giải chỉ bị tính tối đa mức Hơi lệch.');
     if (shovesForShort(r)) notes.push(SHOVES_FOR_SHORT_TEXT);
     return {
-      r, hard, base, settings, labels: res.labels, stackBb: uneven ? nearestStack(r.stackBb) : stackBb, live: preflopSizes(game, 0).allIn,
+      r, hard, base, settings, labels: res.labels, stackBb: uneven ? nearestStack(r.stackBb) : stackBb, live,
       prompt: pfdPrompt(n, node, z, game.stacks?.[node.hero] ?? stackBb, node.kind === 'vsJam' && r.actions.includes('allin')),
       seats: seatStates(n, node, z), notes, price: priceText(pr, withIcm, r.actions.includes('call')), model: withIcm ? 'ICM' : 'chipEV',
       situation: withIcm ? icmSituationText(settings, stackBb, !!uneven) : null, icmOff, source: res.source, level,
@@ -417,7 +418,7 @@ async function prepareUneven({ config, settings }: Active, t: number, rand: () =
     }
     const { sub, units } = table, u = pickUneven(units, rand)!;
     units.splice(units.indexOf(u), 1);
-    const x = usableReport(sub.res, u.node, sub.res.equities), s = x && sub.at(u.node, x.r, x.hard, null, settings);
+    const x = usableReport(sub.res, u.node, sub.res.equities), s = x && !rareOpen(sub.res, u.node) && sub.at(u.node, x.r, x.hard, null, settings);
     if (!s || s.uneven!.deal.length < MIN_DEAL || oneAnswer(s.r)) continue;
     table.left--;
     return s;
