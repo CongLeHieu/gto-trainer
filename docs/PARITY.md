@@ -12,7 +12,7 @@ Feature list below is from public descriptions/reviews; verify details before bu
 | | PKO / bounty solutions | B-3, B-5 | 🟡 (push/fold ≤ 20bb only; Study B-5 compares with ↔ without bounty) |
 | | Postflop solutions (flop/turn/river), board texture, hand categories, draws, blockers | Phase 4 | 🟡 (lab page only: own solver from the flop, typed ranges, chipEV; no texture or category views) |
 | | Aggregated flop reports (strategy across all flops by texture) | Phase 4 | ⬜ |
-| | Custom solving in-app (own engine, WASM) incl. ICM terminal payoffs | Phase 4 | 🟡 (lab page, flop to river, chipEV; no ICM postflop yet) |
+| | Custom solving in-app (own engine, WASM) incl. ICM terminal payoffs | Phase 4 | 🟡 (flop to river in the browser, chips or ICM; Tra cứu > Sau flop by board type, own flops, turn and river; 10 preflop spots) |
 | | Pre-solved solution library for standard MTT spots (own solution factory, docs/SOURCES.md) | Solution factory (ROADMAP), B-43 | ⬜ (push/fold Nash charts shipped (B-4); preflop 15–60bb grid planned in B-43) |
 | | Node-locking (force a strategy, re-solve) | Phase 4+ | ⬜ |
 | | Range builder (build a range, compare to solution, scored) | Ranges tab → Phase 3 | 🟡 |

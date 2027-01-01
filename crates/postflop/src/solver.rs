@@ -297,20 +297,23 @@ impl Solver {
         if opp.iter().all(|&r| r == 0.0) {
             return vec![0.0; n];
         }
-        let pot = g.cfg.pot;
         let compat = g.compat_totals(t, opp);
-        // winning pays pot + x, losing -x, a tie pot / 2: the mean of the two plus or minus (pot / 2 + x)
-        let mix = |x: f64, net: Vec<f64>| compat.iter().zip(net).map(|(c, d)| pot / 2.0 * c + (pot / 2.0 + x) * d).collect();
+        // in chips winning pays pot + x, losing -x, a tie pot / 2: the mean of the two plus or minus (pot / 2 + x)
+        let mix = |x: f64, (net, ties): (Vec<f64>, Vec<f64>)| {
+            let (mean, half, tie) = g.cfg.showdown_worth(t, x);
+            compat.iter().zip(net).zip(ties).map(|((c, d), e)| mean * c + half * d + tie * e).collect()
+        };
         match g.nodes[node] {
             Node::Fold { folder, x } => {
-                let u = if folder as usize == t { -x[t] } else { pot + x[folder as usize] };
+                let u = g.cfg.fold_worth(t, folder as usize, x);
                 compat.iter().map(|s| u * s).collect()
             }
             Node::Showdown { x, slot } => {
                 let (w, l) = self.showdown_sums(t, opp, slot as usize);
-                mix(x, w.iter().zip(l).map(|(w, l)| w - l).collect())
+                let ties = compat.iter().zip(&w).zip(&l).map(|((c, w), l)| c - w - l).collect();
+                mix(x, (w.iter().zip(l).map(|(w, l)| w - l).collect(), ties))
             }
-            Node::Runout { x, slot } => mix(x, self.runout_net(t, opp, slot as usize)),
+            Node::Runout { x, slot } => mix(x, (self.runout_net(t, opp, slot as usize), self.runout_ties(t, opp, slot as usize))),
             Node::Decision { .. } | Node::Chance { .. } => unreachable!(),
         }
     }
@@ -332,6 +335,34 @@ impl Solver {
             }
         }
         net
+    }
+
+    /// The same for the reach it ties with; zeros in chips, where a tie is the mean of winning and losing.
+    fn runout_ties(&self, t: usize, opp: &[f64], slot: usize) -> Vec<f64> {
+        let g = &self.game;
+        let n = g.hands[t].cards.len();
+        let mut ties = vec![0.0; n];
+        if g.cfg.utility.is_none() {
+            return ties;
+        }
+        if slot == FULL_BOARD {
+            for (&r, row) in opp.iter().zip(g.runout_ties[t].chunks_exact(n)) {
+                ties.iter_mut().zip(row).for_each(|(v, &d)| *v += r * d as f64 / g.runouts);
+            }
+            return ties;
+        }
+        for s in g.slots(slot) {
+            let mut reach = opp.to_vec();
+            for c in g.slot_cards(s) {
+                g.hands[1 - t].with_card[c as usize].iter().for_each(|&h| reach[h] = 0.0);
+            }
+            let all = g.compat_totals(t, &reach);
+            let (w, l) = self.showdown_sums(t, &reach, s);
+            for h in (0..n).filter(|&h| g.hands[t].strength[s][h] > 0) {
+                ties[h] += (all[h] - w[h] - l[h]) / 44.0;
+            }
+        }
+        ties
     }
 
     /// For each hand of `t`, compatible opponent reach that it beats and that it loses to on the board of `slot`. Two
@@ -433,34 +464,36 @@ impl Solver {
     }
 
     /// Exploitability of the average strategy profile in % of the starting pot:
-    /// mean over the two players of (best-response value - equilibrium share).
+    /// mean over the two players of (best-response value - value of the profile). In chips the two values add up to the pot; with a
+    /// `utility` they are computed too.
     pub fn exploitability(&self) -> f64 {
         if let Some((_, e)) = self.checked.get().filter(|c| c.0 == self.iterations) {
             return e;
         }
-        let br: f64 = (0..2).map(|t| self.best_response(t)).sum();
-        let e = (br - self.game.cfg.pot) / 2.0 / self.game.cfg.pot * 100.0;
+        let value = |average| (0..2).map(|t| self.root_f32(t, average)).sum::<f64>();
+        let have = if self.game.cfg.utility.is_some() { value(true) } else { self.game.cfg.pot };
+        let e = (value(false) - have) / 2.0 / self.game.cfg.pot * 100.0;
         self.checked.set(Some((self.iterations, e)));
         e
     }
 
-    /// `root_value(t, Mode::BestResponse)` in f32 (about twice as fast).
-    fn best_response(&self, t: usize) -> f64 {
-        let v = self.best_values(0, t, &self.game.hands[1 - t].weight, None);
+    /// `root_value` in f32 (about twice as fast), of the best response or of the average strategy.
+    pub(crate) fn root_f32(&self, t: usize, average: bool) -> f64 {
+        let v = self.best_values(0, t, &self.game.hands[1 - t].weight, None, average);
         v.iter().zip(&self.game.hands[t].weight).map(|(v, w)| v * w).sum::<f64>() / self.game.compatible_pairs
     }
 
-    /// Counterfactual values of `t`'s best response from `node` on, against opponent reach `opp` (not all zero).
-    fn best_values(&self, node: usize, t: usize, opp: &[f64], skewed: Option<Skewed>) -> Vec<f64> {
+    /// Counterfactual values of `t`'s best response (or `average` strategy) from `node` on, against opponent reach `opp` (not all zero).
+    fn best_values(&self, node: usize, t: usize, opp: &[f64], skewed: Option<Skewed>, average: bool) -> Vec<f64> {
         let g = &self.game;
         let opp32: Vec<f32> = opp.iter().map(|&w| w as f32).collect();
         let mut out = vec![0.0f32; g.hands[t].cards.len()];
         let mut scratch = vec![0.0f32; scratch_len(g, node)];
         let at = Place { street: g.cfg.first_street(), slot: FULL_BOARD };
         match &self.buffers {
-            Buffers::None => return self.evaluate(node, t, opp, Mode::BestResponse),
-            Buffers::Full(s) => best(&Best { g, sums: &s.strategy_sum, t, skewed }, node, at, &opp32, &mut out, &mut scratch),
-            Buffers::Packed(s) => best(&Best { g, sums: &s.strategy_sum, t, skewed }, node, at, &opp32, &mut out, &mut scratch),
+            Buffers::None => return self.evaluate(node, t, opp, if average { Mode::Average } else { Mode::BestResponse }),
+            Buffers::Full(s) => best(&Best { g, sums: &s.strategy_sum, t, skewed, average }, node, at, &opp32, &mut out, &mut scratch),
+            Buffers::Packed(s) => best(&Best { g, sums: &s.strategy_sum, t, skewed, average }, node, at, &opp32, &mut out, &mut scratch),
         }
         out.into_iter().map(f64::from).collect()
     }
@@ -501,9 +534,9 @@ impl Solver {
         let compat = g.compat_totals(t, &opp);
         let mut out = Vec::with_capacity(edges.len() * compat.len());
         for e in edges {
-            let v = self.best_values(e.child as usize, t, &opp, skewed);
+            let v = self.best_values(e.child as usize, t, &opp, skewed, false);
             // below MIN_COMPATIBLE the f32 values are rounding noise
-            out.extend(v.iter().zip(&compat).map(|(v, &c)| if c > MIN_COMPATIBLE { v / c + x[t] } else { f64::NAN }));
+            out.extend(v.iter().zip(&compat).map(|(v, &c)| if c > MIN_COMPATIBLE { v / c - g.cfg.worth(t, -x[t]) } else { f64::NAN }));
         }
         Some(out)
     }
@@ -684,14 +717,14 @@ impl<T: Cell> Pass<'_, T> {
             let (player, edges, offset) = match g.nodes[node as usize] {
                 Node::Decision { player, edges, offset, .. } => (player as usize, g.actions(edges), offset as usize),
                 Node::Fold { folder, x } => {
-                    let u = if folder as usize == t { -x[t] } else { g.cfg.pot + x[folder as usize] };
-                    rv.folds.push(Terminal { reach, value, tie: u as f32, win: 0.0 });
+                    let u = g.cfg.fold_worth(t, folder as usize, x);
+                    rv.folds.push(Terminal { reach, value, mean: u as f32, half: 0.0, tie: 0.0 });
                     continue;
                 }
                 Node::Showdown { x, slot: s } => {
                     slot = s as usize;
-                    let half = g.cfg.pot as f32 / 2.0;
-                    rv.showdowns.push(Terminal { reach, value, tie: half, win: half + x as f32 });
+                    let (mean, half, tie) = showdown_f32(g, t, x);
+                    rv.showdowns.push(Terminal { reach, value, mean, half, tie });
                     continue;
                 }
                 _ => unreachable!(),
@@ -816,13 +849,13 @@ fn compatible(g: &Game, t: usize, opp: &[f32], u: f32, out: &mut [f32]) {
     }
 }
 
-/// Adds to `out`, for every hand of `t` that exists on the board of `slot`, `tie` x compatible opponent reach + `win` x
-/// (reach it beats - reach it loses to).
+/// Adds to `out`, for every hand of `t` that exists on the board of `slot`, `mean` x compatible opponent reach + `half` x
+/// (reach it beats - reach it loses to) + `tie` x reach it ties with.
 ///
 /// With T the compatible total, L the part strictly weaker and E the part equal, beats - loses = L + (L + E) - T: one
 /// ascending sweep is enough when every opponent hand is added once when its strength is reached and once more when it
-/// is passed. The weights are folded into the per-card sums, which start at (tie - win) x T.
-pub(crate) fn showdown(g: &Game, t: usize, opp: &[f32], slot: usize, tie: f32, win: f32, out: &mut [f32]) {
+/// is passed. The weights are folded into the per-card sums, which start at (mean - half) x T.
+pub(crate) fn showdown(g: &Game, t: usize, opp: &[f32], slot: usize, mean: f32, half: f32, tie: f32, out: &mut [f32]) {
     let (mine, theirs): (&Hands, &Hands) = (&g.hands[t], &g.hands[1 - t]);
     let (ms, ts) = (&mine.strength[slot][..], &theirs.strength[slot][..]);
     let (mo, to) = (&mine.sorted[slot][..], &theirs.sorted[slot][..]);
@@ -830,23 +863,23 @@ pub(crate) fn showdown(g: &Game, t: usize, opp: &[f32], slot: usize, tie: f32, w
     for &(a, b, o) in to {
         sums.add((a, b), opp[o as usize]);
     }
-    sums.card.iter_mut().for_each(|c| *c *= tie - win);
-    sums.all *= tie - win;
+    sums.card.iter_mut().for_each(|c| *c *= mean - half);
+    sums.all *= mean - half;
     let (mut reached, mut passed) = (0, 0);
     for &(a, b, h) in mo {
         let h = h as usize;
         while reached < to.len() && ts[to[reached].2 as usize] <= ms[h] {
             let (a, b, o) = to[reached];
-            sums.add((a, b), win * opp[o as usize]);
+            sums.add((a, b), (half + tie) * opp[o as usize]);
             reached += 1;
         }
         while passed < reached && ts[to[passed].2 as usize] < ms[h] {
             let (a, b, o) = to[passed];
-            sums.add((a, b), win * opp[o as usize]);
+            sums.add((a, b), (half - tie) * opp[o as usize]);
             passed += 1;
         }
         let same = g.same[t][h].map_or(0.0, |j| opp[j]);
-        out[h] += sums.compatible((a, b)) + tie * same;
+        out[h] += sums.compatible((a, b)) + (mean + tie) * same;
     }
 }
 
@@ -894,12 +927,13 @@ struct Step {
     reached: u32,
 }
 
-/// `tie` x compatible reach + `win` x (reach beaten - reach lost to), for the opponent reach at `reach`.
+/// `mean` x compatible reach + `half` x (reach beaten - reach lost to) + `tie` x reach tied with, for the opponent reach at `reach`.
 struct Terminal {
     reach: usize,
     value: usize,
+    mean: f32,
+    half: f32,
     tie: f32,
-    win: f32,
 }
 
 type Lanes = [f32; 4];
@@ -938,8 +972,11 @@ fn terminals<const SHOWDOWN: bool>(g: &Game, t: usize, slot: usize, jobs: &[Term
     // unused lanes repeat the first job
     let job = |l: usize| jobs.get(l).unwrap_or(&jobs[0]);
     let r: [&[f32]; 4] = std::array::from_fn(|l| &reach[job(l).reach..][..no]);
-    let tie: Lanes = std::array::from_fn(|l| job(l).tie);
-    let win: Lanes = std::array::from_fn(|l| job(l).win);
+    let tie: Lanes = std::array::from_fn(|l| job(l).mean);
+    let win: Lanes = std::array::from_fn(|l| job(l).half);
+    // a hand tied with counts `tie` more than the mean while it is read
+    let (up, down): (Lanes, Lanes) = (std::array::from_fn(|l| win[l] + job(l).tie), std::array::from_fn(|l| win[l] - job(l).tie));
+    let level: Lanes = std::array::from_fn(|l| job(l).mean + job(l).tie);
     lanes.resize(no + 1 + nt, [0.0; 4]);
     let (opp, out) = lanes.split_at_mut(no + 1);
     let ([r0, r1, r2, r3], cards) = (r, &theirs.cards[..]);
@@ -979,15 +1016,15 @@ fn terminals<const SHOWDOWN: bool>(g: &Game, t: usize, slot: usize, jobs: &[Term
             let ties = &to[below as usize..equal as usize];
             for &(a, b, o) in ties {
                 let x = &opp[o as usize];
-                sums.add((a, b), &std::array::from_fn(|l| win[l] * x[l]));
+                sums.add((a, b), &std::array::from_fn(|l| up[l] * x[l]));
             }
             for &(a, b, h) in &mo[i..read as usize] {
                 let (v, s) = (sums.compatible((a, b)), &opp[same[h as usize] as usize]);
-                out[h as usize] = std::array::from_fn(|l| v[l] + tie[l] * s[l]);
+                out[h as usize] = std::array::from_fn(|l| v[l] + level[l] * s[l]);
             }
             for &(a, b, o) in ties {
                 let x = &opp[o as usize];
-                sums.add((a, b), &std::array::from_fn(|l| win[l] * x[l]));
+                sums.add((a, b), &std::array::from_fn(|l| down[l] * x[l]));
             }
             (j, i) = (equal as usize, read as usize);
         }
@@ -997,22 +1034,32 @@ fn terminals<const SHOWDOWN: bool>(g: &Game, t: usize, slot: usize, jobs: &[Term
     }
 }
 
+/// `Config::showdown_worth` in f32.
+fn showdown_f32(g: &Game, t: usize, x: f64) -> (f32, f32, f32) {
+    if g.cfg.utility.is_none() {
+        let half = g.cfg.pot as f32 / 2.0;
+        return (half, half + x as f32, 0.0);
+    }
+    let (mean, half, tie) = g.cfg.showdown_worth(t, x);
+    (mean as f32, half as f32, tie as f32)
+}
+
 /// `Pass::cfr` at a fold, showdown or runout node.
 #[inline(never)]
 fn terminal(g: &Game, node: usize, t: usize, opp: &[f32], out: &mut [f32]) {
-    let pot = g.cfg.pot as f32;
     match g.nodes[node] {
         Node::Fold { folder, x } => {
-            let u = if folder as usize == t { -x[t] } else { g.cfg.pot + x[folder as usize] };
+            let u = g.cfg.fold_worth(t, folder as usize, x);
             compatible(g, t, opp, u as f32, out);
         }
         Node::Showdown { x, slot } => {
             out.fill(0.0);
-            showdown(g, t, opp, slot as usize, pot / 2.0, pot / 2.0 + x as f32, out);
+            let (mean, half, tie) = showdown_f32(g, t, x);
+            showdown(g, t, opp, slot as usize, mean, half, tie, out);
         }
         Node::Runout { x, slot } => {
-            let win = pot / 2.0 + x as f32;
-            compatible(g, t, opp, pot / 2.0, out);
+            let (mean, win, tie) = showdown_f32(g, t, x);
+            compatible(g, t, opp, mean, out);
             if slot as usize == FULL_BOARD {
                 for (&r, row) in opp.iter().zip(g.runout[t].chunks_exact(out.len())) {
                     if r > 0.0 {
@@ -1020,9 +1067,15 @@ fn terminal(g: &Game, node: usize, t: usize, opp: &[f32], out: &mut [f32]) {
                         out.iter_mut().zip(row).for_each(|(v, &d)| *v += k * d);
                     }
                 }
+                for (&r, row) in opp.iter().zip(g.runout_ties[t].chunks_exact(out.len())) {
+                    if r > 0.0 {
+                        let k = r * tie / g.runouts as f32;
+                        out.iter_mut().zip(row).for_each(|(v, &d)| *v += k * d);
+                    }
+                }
             } else {
                 for s in g.slots(slot as usize) {
-                    showdown(g, t, opp, s, 0.0, win / 44.0, out);
+                    showdown(g, t, opp, s, 0.0, win / 44.0, tie / 44.0, out);
                 }
             }
         }
@@ -1036,16 +1089,29 @@ struct Best<'a, T> {
     sums: &'a [T],
     t: usize,
     skewed: Option<Skewed<'a>>,
+    /// `t` plays its average strategy instead of a best response.
+    average: bool,
 }
 
 /// Values of `t`'s best response to the opponent's average (or skewed) strategy, from a reach that is not all zero.
 #[inline(never)]
 fn best<T: Cell>(b: &Best<T>, node: usize, at: Place, opp: &[f32], out: &mut [f32], scratch: &mut [f32]) {
-    let &Best { g, sums, t, skewed } = b;
+    let &Best { g, sums, t, skewed, average } = b;
     match g.nodes[node] {
         Node::Decision { player, x, edges, offset } => {
             let (edges, nh) = (g.actions(edges), g.hands[player as usize].cards.len());
             let (v, rest) = scratch.split_at_mut(out.len());
+            if player as usize == t && average {
+                let (strategy, rest) = rest.split_at_mut(edges.len() * nh);
+                let (total, rest) = rest.split_at_mut(nh);
+                current_strategy(&sums[offset as usize..offset as usize + edges.len() * nh], strategy, total);
+                out.fill(0.0);
+                for (e, s) in edges.iter().zip(strategy.chunks_exact(nh)) {
+                    best(b, e.child as usize, at, opp, v, rest);
+                    out.iter_mut().zip(s).zip(v.iter()).for_each(|((o, &s), &v)| *o += s * v);
+                }
+                return;
+            }
             if player as usize == t {
                 out.fill(f32::NEG_INFINITY);
                 for e in edges {

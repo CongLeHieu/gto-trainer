@@ -33,6 +33,22 @@ Owner: developer.
 - **Sizes** with the lab's flop sizes on a rainbow board: BTN vs BB 30 bb 52M entries (26 s), SB vs BB 60 bb 135M (about 540 MB),
   3-bet pots 22-37M, 4-bet pots 6M.
 
+## ICM after the flop (2027-01-01)
+Chips are not money near the prizes, so the solver takes a worth per result (`PostflopConfig.utility`, input format 7). Without it nothing changes.
+- **What is in it** (`utility.ts` `resultWorth`): for each player 49 evenly spaced results from losing the effective stack to winning the pot and the other stack, in the units of the
+  table's utility (`gameUtility`: ICM, bounties), 0 = giving up now. Between two points a straight line (within about 0.01bb). The two ends are separate values: there somebody may be out, which
+  is where a bounty is won. The same table serves every chop, fold and showdown of the tree.
+- **In the solver** the game is no longer constant-sum: each showdown carries the mean and half the gap of win and loss, and the worth of a tie, per player; exploitability = (sum of what each
+  gains by a best answer) / 2 / pot. DCFR has no guarantee there; measured on bubble spots it converges faster than on chips (flop, 60 iterations: 0.22 % of the pot against 0.44 %).
+- **Seen:** BTN 40bb against the BB on the bubble, everybody equal: the c-bet goes from nearly always, mostly big, to about two in three, mostly small; fewer raises and all-ins. As in published ICM work.
+- **Where:** the tournament run near the money (TRAINER.md §7.1) and Tra cứu > Sau flop, "Bubble" and "Bàn cuối": the preflop ranges are the ICM ones of the same table, everybody with the same stack, the prizes those of the settings.
+- **Not in it:** later hands (FGS), players out of the pot busting elsewhere, bounties in the lookup.
+
+## Lookup by board type (2027-01-01)
+`scripts/flop-report.ts` writes `src/lib/play/flop-report.json` from the shipped flops (run it after every new flop set; a test fails otherwise): per pot and flop, how often each side checks, bets, raises.
+Tra cứu > Sau flop (`PostflopTab.tsx`, `flopLookup.ts`) averages it by type of board, opens any of the flops, and walks it to the river: turn and river are solved in the browser with the ranges that took the
+line. An own flop is solved on the spot (30 to 120 s). Check: `qa/scripts/postflop-lookup.cjs`.
+
 ## P4-2 — flop + turn + river
 - **Game**: a 3-card board solves the whole hand: flop betting, a chance node over 49 turns, turn betting, 48 rivers each.
   `pot`, `stack` and `x` are counted from the first street solved, as before. All-ins called before the river are one
@@ -116,7 +132,7 @@ Owner: developer.
 - **Limits**: trees over 4M action×hand entries are refused while they are built (`GameError::TreeTooLarge`), keeping a
   worker under ~200 MB; the lab stops at 0.1% pot, 2,000 iterations or 20 s and warns when it did not converge.
 - **Payoffs**: chipEV on a river-start basis (the pot belongs to nobody: winner `pot + x_loser`, loser `−x_loser`, tie
-  `pot/2`), so `EV_OOP + EV_IP = pot`. No ICM yet.
+  `pot/2`), so `EV_OOP + EV_IP = pot`. ICM: see "ICM after the flop".
 - **Algorithm**: vector-form **Discounted CFR** (α = 1.5, β = 0, γ = 2, discounts applied with t − 1 as in the paper),
   alternating updates, full-width over hands.
   Showdown and fold terminals are O(n) per call: hands sorted by strength, two sweeps with per-card reach sums for exact
@@ -146,8 +162,7 @@ Owner: developer.
    - **turn subtrees split across k Web Workers** (est. 2.5-3.5x on 4 cores; no SharedArrayBuffer: a worker owns some turn
      cards and exchanges only the reach and value vectors at the flop's chance nodes each iteration);
    - ~~a batch of solved flops as static files~~ and ~~re-solving a turn from the ranges that reach it~~ (T-11a, docs/BOTS.md);
-2. **ICM terminal payoffs**: map final stacks through the tournament's ICM (constant-sum no longer holds: use per-player
-   utilities; exploitability in $EV).
+2. ~~ICM terminal payoffs~~: done, see "ICM after the flop".
 3. ~~**Ranges from the preflop solver**~~ (P4-3).
 4. **Study integration**: postflop view in the Study tab (after B-44), hand-category filters, board texture reports.
 5. **Performance**: multi-threading (SharedArrayBuffer needs COOP/COEP), caching of solved spots (ROADMAP).

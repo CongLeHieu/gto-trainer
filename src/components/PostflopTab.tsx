@@ -5,14 +5,16 @@ import { makeCard, parseCards } from '../lib/cards';
 import { fmtBb } from '../lib/format';
 import { classOf, HAND_CLASSES } from '../lib/hands';
 import { BOT_POT_LABELS, BotPot } from '../lib/play/botHistory';
-import { average, BOARD_TYPES, byType, leadLine, lineTitle, ReportAct, ReportLine, seatNames } from '../lib/play/flopLookup';
+import { average, BOARD_TYPES, byType, ICM_STAGES, IcmStage, leadLine, lineTitle, ReportAct, ReportLine, seatNames } from '../lib/play/flopLookup';
 import { actionFrequencies, classActionEv, classMix, PostflopNode, reachAlong, STREETS } from '../lib/postflop/postflop';
 import { actionLabel, endNote, potLabel } from '../lib/postflop/labels';
 import type { CalledPot } from '../lib/preflop';
+import { STAGE_LABELS } from '../lib/tournament';
 import { Card } from './Card';
 import { HandCell, HandGrid } from './HandGrid';
 import { useBackCloses } from './places';
 import { actionColors, cardLabel, mixCells, pcts } from './postflopParts';
+import { useTournamentSettings } from './TournamentSettings';
 import { closeHand, dealNext, lookup, LOOKUP_SPOTS, openFlop, openOwn, pickSpot, reportOf, spotNow, stopLookup, StreetAt, walkTo } from './postflopLookupRun';
 import './postflopLab.css';
 import './postflopTab.css';
@@ -39,7 +41,7 @@ export function PostflopTab() {
 }
 
 function Report() {
-  const st = lookup.use(), spot = spotNow(st), { pot, busy } = st;
+  const st = lookup.use(), spot = spotNow(st), { pot, busy } = st, settings = useTournamentSettings();
   const report = reportOf(spot, pot)!, names = seatNames(spot);
   const lead = leadLine(spot, pot), i = Math.max(0, report.lines.findIndex((l) => l.key === (st.line ?? lead)));
   const line = report.lines[i], colors = actionColors(line.acts), who = names[line.player];
@@ -102,10 +104,19 @@ function Report() {
       <section className="panel">
         <h3>{type ? `Flop: ${type.group.toLowerCase()} · ${type.label}` : 'Từng flop'} ({flops.length})</h3>
         <p className="muted small">Xếp từ bet / raise nhiều nhất tới ít nhất.</p>
+        {spot.players !== 2 && (
+          <label className="field pft-model">Khi mở một flop, tính theo
+            <select value={st.model} onChange={(e) => lookup.set({ model: e.target.value as 'chips' | IcmStage })}>
+              <option value="chips">Chip (có sẵn)</option>
+              {ICM_STAGES.map((x) => <option key={x} value={x}>ICM: {STAGE_LABELS[x]}</option>)}
+            </select>
+          </label>
+        )}
+        {st.model !== 'chips' && <p className="muted small">Theo tiền thưởng của giải trong Thiết lập giải, cả bàn cùng stack. Flop được giải lại ngay trên máy, thường 30 tới 120 giây. Số trong danh sách vẫn là theo chip, để so sánh.</p>}
         <ul className="pft-flops">
           {flops.map((f) => (
             <li key={f.k}>
-              <button type="button" disabled={!!busy} onClick={() => openFlop(f.k)} aria-label={`Flop ${f.flop.map(cardLabel).join(' ')}: ${line.acts.map((a, k) => `${actName(a)} ${pct(f.freq[i][k])}`).join(', ')}`}>
+              <button type="button" disabled={!!busy} onClick={() => openFlop(f.k, settings)} aria-label={`Flop ${f.flop.map(cardLabel).join(' ')}: ${line.acts.map((a, k) => `${actName(a)} ${pct(f.freq[i][k])}`).join(', ')}`}>
                 <span className="pft-cards">{f.flop.map((c) => <Card key={c} c={c} />)}</span>
                 <span className="pft-mix"><Bar freq={f.freq[i]} colors={colors} /><span className="small">{shortMix(line.acts, f.freq[i])}</span></span>
               </button>
@@ -142,14 +153,14 @@ function takeaway(line: ReportLine, rows: ReturnType<typeof byType>, who: string
 
 function OwnFlop() {
   const [text, setText] = useState(''), [error, setError] = useState('');
-  const { busy } = lookup.use();
+  const { busy } = lookup.use(), settings = useTournamentSettings();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     try {
       const cards = parseCards(text);
       if (cards.length !== 3) throw new Error('Flop cần đúng 3 lá, ví dụ Kd 8s 5h.');
       setError('');
-      openOwn(cards);
+      openOwn(cards, settings);
     } catch (x) { setError((x as Error).message); }
   };
   return (
@@ -192,7 +203,7 @@ function Hand() {
   return (
     <section className="panel pft-hand">
       <button type="button" onClick={closeHand}>‹ Về bảng theo loại board</button>
-      <h2>{spot.label} · {BOT_POT_LABELS[st.pot as BotPot]}</h2>
+      <h2>{spot.label} · {BOT_POT_LABELS[st.pot as BotPot]}{st.model === 'chips' ? '' : ` · ICM, ${STAGE_LABELS[st.model]}`}</h2>
       <div className="row pfl-board" aria-label="Board">{at.board.map((c) => <Card key={c} c={c} />)}</div>
       <nav className="pfl-path small" aria-label="Các bước đã đi">
         {streets.map((x, k) => <Steps key={k} at={x} s={k} last={k === s} names={names} />)}
@@ -238,6 +249,11 @@ function Decision({ at, s, node, names, head }: { at: StreetAt; s: number; node:
   const reach = useMemo(() => reachAlong(sol, path), [sol, path]);
   const labels = node.actions.map((a) => actionLabel(a, node.x, p, pot, [0, 0])), colors = actionColors(node.actions);
   const text = labels.join('|');
+  /** The same decision played for chips. */
+  const chip = useMemo(() => {
+    const n = at.chips?.nodes[id];
+    return n?.type === 'decision' && n.actions.map((a) => a.kind).join() === node.actions.map((a) => a.kind).join() ? pcts(actionFrequencies(at.chips!, id, reachAlong(at.chips!, path)[n.player])) : null;
+  }, [at, id, node, path]);
   const [freqs, mix] = useMemo(() => [pcts(actionFrequencies(sol, id, reach[p])), classMix(sol, id, reach[p])], [sol, id, reach, p]);
   const cells = useMemo(() => (theirs ? rangeCells(sol.hands[1 - p], reach[1 - p]) : mixCells(mix, text.split('|'), actionColors(node.actions))), [theirs, sol, reach, p, mix, text, node]);
   useEffect(() => {
@@ -255,7 +271,7 @@ function Decision({ at, s, node, names, head }: { at: StreetAt; s: number; node:
       <h3 ref={head} tabIndex={-1}>Lượt {who} · {potLabel(pot, stack, node.x)}</h3>
       <div className="row">
         {node.actions.map((a, i) => {
-          const body = <><i style={{ background: colors[i] }} /> {labels[i]} <b>{freqs[i]}</b></>, cls = `pfl-act${freqs[i] === '0%' ? ' pfl-zero' : ''}`;
+          const body = <><i style={{ background: colors[i] }} /> {labels[i]} <b>{freqs[i]}</b>{chip && <span className="muted small">chip {chip[i]}</span>}</>, cls = `pfl-act${freqs[i] === '0%' ? ' pfl-zero' : ''}`;
           const end = endNote(sol, a, STREETS[s]), next = sol.nodes[a.child].type === 'chance';
           // after the river there is nothing more to deal
           if (end !== null || (next && s === 2)) return <span key={i} className={`${cls} pfl-end`}>{body} <span className="muted">· {end ?? 'lật bài'}</span></span>;
@@ -285,7 +301,7 @@ function Decision({ at, s, node, names, head }: { at: StreetAt; s: number; node:
                 </table>
               </div>
             )}
-      <p className="muted small">Chênh dưới khoảng {fmtBb(0.03 * pot)} bb có thể chỉ là sai số của lời giải: coi như ngang nhau. Tính theo chip, chưa có ICM.</p>
+      <p className="muted small">Chênh dưới khoảng {fmtBb(0.03 * pot)} bb có thể chỉ là sai số của lời giải: coi như ngang nhau. {at.worth ? 'Tính theo tiền thưởng (ICM), đổi ra bb.' : 'Tính theo chip, chưa có ICM.'}</p>
     </>
   );
 }

@@ -31,11 +31,11 @@ pub mod game;
 pub mod skew;
 pub mod solver;
 
-use game::{Config, Game, GameError, Node, StreetSizes, NUM_COMBOS};
+use game::{Config, Game, GameError, Node, StreetSizes, Utility, NUM_COMBOS};
 use solver::Solver;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-pub const FORMAT_VERSION: f64 = 6.0;
+pub const FORMAT_VERSION: f64 = 7.0;
 
 /// Decodes the input buffer; value rules (board, sizes, limits) are `Config::validate`'s job.
 pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
@@ -86,6 +86,18 @@ pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
     let range = |next: &mut dyn FnMut() -> Result<f64, GameError>| (0..NUM_COMBOS).map(|_| next()).collect::<Result<Vec<f64>, _>>();
     let w0 = range(&mut next)?;
     let w1 = range(&mut next)?;
+    // 0: chips; else the length of both players' tables, then [worth of busting, of busting the opponent, table] of each
+    let n = count(next()?)?;
+    let utility = if n == 0 {
+        None
+    } else if n > 1025 {
+        return Err(GameError::Settings);
+    } else {
+        let mut one = || -> Result<Utility, GameError> {
+            Ok(Utility { ends: [next()?, next()?], table: (0..n).map(|_| next()).collect::<Result<_, _>>()? })
+        };
+        Some([one()?, one()?])
+    };
     Ok(Config {
         pot,
         stack,
@@ -96,6 +108,7 @@ pub fn parse_input(v: &[f64]) -> Result<Config, GameError> {
         donk,
         oop_raised,
         ranges: [w0, w1],
+        utility,
     })
 }
 
@@ -123,6 +136,11 @@ pub fn encode_input(cfg: &Config) -> Vec<f64> {
     }
     v.extend(&cfg.ranges[0]);
     v.extend(&cfg.ranges[1]);
+    v.push(cfg.utility.as_ref().map_or(0, |u| u[0].table.len()) as f64);
+    for u in cfg.utility.iter().flatten() {
+        v.extend(u.ends);
+        v.extend(&u.table);
+    }
     v
 }
 

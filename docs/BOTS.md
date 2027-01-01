@@ -68,7 +68,7 @@ table; the poker-critic checks that the two agree.
   with a hand outside the solver's range, or where the bot's line is thin.
 - **Hands players bring** (`nearHands` in `bots.ts`, realism 10): the model's BB never flats pairs or most suited aces, so a player who did had no flop grade and the bot had no sets. Up to 200 combos per player in
   raised pots (100 in the others), the ones that lose least by the call, are in the flop solves with next to no weight: they get a strategy and a grade, the others' answers stay.
-- **Not in it yet**: ICM after the flop, more than two players (the tournament run has both, rule-of-thumb villains).
+- **Not in it yet**: ICM after the flop, more than two players (the tournament run has both: ICM solved, rule-of-thumb villains with three).
 
 ## T-11b as built
 - **Flaws** (`src/lib/play/bots.ts`, `BOTS`): per street, shares of probability moved between actions (`postflop/skew.ts`): check → bet and

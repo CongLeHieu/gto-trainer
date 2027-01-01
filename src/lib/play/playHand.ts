@@ -530,12 +530,14 @@ export interface StreetsOf {
   maxRough?: number;
   /** The opponent does not go all-in over a bet for more than this many pots: with few sizes in the tree it would do so too often. */
   maxJam?: number;
+  /** What the results of a street that starts with this pot and stack are worth, when not their chips (ICM). */
+  worth?: (pot: number, stack: number) => PostflopConfig['utility'];
   /** The player's calls with top pair on the flop are graded mildly (fairGrade.ts). */
   easesTopPair?: boolean;
 }
 
 /** Plays the streets from the one `phase` was solved for: who folds, or that the hands are shown (the board may not be complete). */
-export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent, called, seat, leader, draw, easesTopPair, maxRough = MAX_ROUGH, maxJam = Infinity }: StreetsOf): Promise<'showdown' | { folder: Who }> {
+export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent, called, seat, leader, draw, worth, easesTopPair, maxRough = MAX_ROUGH, maxJam = Infinity }: StreetsOf): Promise<'showdown' | { folder: Who }> {
   const botSeat: 0 | 1 = seat(0) === 'bot' ? 0 : 1, flawed = isFlawed(opponent);
   const skew = { player: botSeat, skew: postOf(opponent, called) };
   for (let s = t.v.board.length - 3; ; s++) {
@@ -551,7 +553,8 @@ export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent
     t.show({ street: STREETS[s + 1], board });
     const { sol, reach, played } = phase;
     const range = (p: 0 | 1) => liveRange(sol, p, reach[p], board, t.v[seat(p)].cards, flawed && p === botSeat ? played : undefined);
-    const base = { board, pot: t.v.pot, stack: Math.min(t.v.stack.hero, t.v.stack.bot), ranges: [range(0), range(1)] as [Float64Array, Float64Array] };
+    const pot = t.v.pot, stack = Math.min(t.v.stack.hero, t.v.stack.bot);
+    const base = { board, pot, stack, ranges: [range(0), range(1)] as [Float64Array, Float64Array], utility: worth?.(pot, stack) };
     const was = new Map(sol.hands[botSeat].map(({ cards: [a, b] }, h) => [comboIndex(a, b), played[h]]));
     phase = await livePhase(deps, (own) => liveConfig({ ...base, own }), LIVE_LIMITS[STREETS[s + 1] as 'turn' | 'river'], skew, flawed ? (c) => was.get(c) ?? 0 : undefined);
   }

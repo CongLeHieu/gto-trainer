@@ -1,14 +1,18 @@
 // "Tra cứu → Sau flop" (plan step 6): the solved flops of the bot game read as a reference. A report over all the flops of a pot (how
 // often each player bets, by type of board) comes from a small summary written by scripts/flop-report.ts; a single flop is its full
 // file (flopSet.ts), its turn and river solved live. Pure.
-import { positionLabels } from '../chips';
+import { positionLabels, posts } from '../chips';
 import { rankOf, suitOf } from '../cards';
 import { isNum } from '../num';
 import { ActionKind, actionFrequencies, comboIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopSolution, reachAlong, SuitMap } from '../postflop/postflop';
 import type { PreflopSpot } from '../postflop/preflopSpot';
+import { resultWorth } from '../postflop/utility';
 import { CalledPot, inPosition } from '../preflop';
+import { preflopIcmGame } from '../preflopIcm';
+import { gameUtility, MultiGame } from '../pushfoldMulti';
+import { TableSize, TournamentSettings, withStage, withTableSize } from '../tournament';
 import { SolvedFlop, SUIT_MAPS } from './flopSet';
-import { bbSeat, EXTRA_WEIGHT, flopConfig, PlaySpot } from './spots';
+import { bbSeat, EXTRA_WEIGHT, flopConfig, playGame, PlaySpot } from './spots';
 
 /** Share of the pot of a bet (the chips added), or of the pot after a call for a raise. */
 export interface ReportAct { kind: ActionKind; share: number }
@@ -165,3 +169,21 @@ export function ownFlopConfig(s: PreflopSpot, pot: CalledPot, flop: number[]): P
 }
 /** Stops of such a solve (% pot, iterations, time). */
 export const OWN_FLOP_LIMITS = { targetExploitability: 0.5, maxIterations: 80, maxMs: 90_000 };
+
+// --- On prizes instead of chips (ICM) -------------------------------------------------------------------------------------
+
+/** Stages a flop can be solved for, besides chips. Heads-up the last two play for one prize jump, so chips and ICM are the same. */
+export const ICM_STAGES = ['bubble', 'finalTable'] as const;
+export type IcmStage = (typeof ICM_STAGES)[number];
+/** The prizes of the spot's table, everybody with the same stack, at that stage of the player's tournament; or why there are none. */
+export function stageGame(settings: TournamentSettings, spot: PlaySpot, stage: IcmStage): { game: MultiGame } | { reason: string } {
+  const g = playGame(spot), r = preflopIcmGame({ ...withStage(withTableSize(settings, g.n as TableSize), stage), stacks: undefined }, spot.stackBb);
+  return 'game' in r ? { game: { ...r.game, ante: g.ante } } : r;
+}
+/** What the results of a flop, turn or river of this pot are worth under `icm`, by the pot and the stack behind when it starts. */
+export function stageWorth(icm: MultiGame, spot: PlaySpot): (pot: number, stack: number) => PostflopConfig['utility'] {
+  const { util } = gameUtility(icm), pg = posts(icm), k = spot.opener, j = bbSeat(spot);
+  const seats: [number, number] = inPosition(icm.stacks.length, k, j) ? [k, j] : [j, k];
+  const most = Math.min(pg.live[k], pg.live[j]);
+  return (pot, stack) => resultWorth({ pot, stack, seats, util, behind: pg.live.map((x, p) => (p === k || p === j ? x - (most - stack) : x - pg.blind[p])) });
+}

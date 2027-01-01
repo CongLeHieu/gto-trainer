@@ -53,6 +53,16 @@ pub struct StreetSizes {
 pub const FLOP: usize = 0;
 pub const RIVER: usize = 2;
 
+/// What a player's result is worth when chips are not money (ICM, bounties). A result is counted like the payoffs: chips won since the
+/// start of the solve, the pot belonging to nobody, from -stack to pot + stack.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Utility {
+    /// Worth of evenly spaced results from -stack to pot + stack, read by interpolation (at least 2).
+    pub table: Vec<f64>,
+    /// Worth of losing the whole stack and of winning the opponent's: a bounty is won only there.
+    pub ends: [f64; 2],
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub pot: f64,
@@ -72,6 +82,8 @@ pub struct Config {
     pub oop_raised: bool,
     /// Range weights in [0, 1] over the 1326 combos, per player.
     pub ranges: [Vec<f64>; 2],
+    /// None: chips (every result is worth itself).
+    pub utility: Option<[Utility; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -186,6 +198,8 @@ pub struct Game {
     /// `runout[p][o * hands(p) + h]`: number of runouts of the board on which hand h of player p beats opponent hand o
     /// minus those on which it loses (0 for hands sharing a card), out of `runouts`. Empty on a 5-card board.
     pub runout: [Vec<f32>; 2],
+    /// The same layout: number of runouts that tie. Only with a `utility` (in chips a tie is the mean of winning and losing).
+    pub runout_ties: [Vec<f32>; 2],
     /// Runouts two disjoint hands can both see: C(45, 2) from the flop, 44 from the turn.
     pub runouts: f64,
 }
@@ -250,10 +264,45 @@ impl Config {
                 return Err(Settings);
             }
         }
+        for u in self.utility.iter().flatten() {
+            if !(2..=1025).contains(&u.table.len()) || u.table.iter().chain(&u.ends).any(|v| !v.is_finite()) {
+                return Err(Settings);
+            }
+        }
         if !(self.allin_threshold.is_finite() && self.allin_threshold >= 0.0) {
             return Err(Settings);
         }
         Ok(())
+    }
+
+    /// What the result `chips` (see `Utility`) is worth to player `t`.
+    pub fn worth(&self, t: usize, chips: f64) -> f64 {
+        let Some(u) = &self.utility else { return chips };
+        let u = &u[t];
+        if chips <= EPS - self.stack {
+            return u.ends[0];
+        }
+        if chips >= self.pot + self.stack - EPS {
+            return u.ends[1];
+        }
+        let last = u.table.len() - 1;
+        let at = (chips + self.stack) / (self.pot + 2.0 * self.stack) * last as f64;
+        let i = (at as usize).min(last - 1);
+        u.table[i] + (at - i as f64) * (u.table[i + 1] - u.table[i])
+    }
+
+    /// Worth to `t` of `folder` folding with `x` in.
+    pub fn fold_worth(&self, t: usize, folder: usize, x: [f64; 2]) -> f64 {
+        self.worth(t, if folder == t { -x[t] } else { self.pot + x[folder] })
+    }
+
+    /// Worth to `t` of a showdown with `x` in by both, as (mean, half, tie): a win is mean + half, a loss mean - half, a tie mean + tie.
+    pub fn showdown_worth(&self, t: usize, x: f64) -> (f64, f64, f64) {
+        if self.utility.is_none() {
+            return (self.pot / 2.0, self.pot / 2.0 + x, 0.0);
+        }
+        let (w, l) = (self.worth(t, self.pot + x), self.worth(t, -x));
+        ((w + l) / 2.0, (w - l) / 2.0, self.worth(t, self.pot / 2.0) - (w + l) / 2.0)
     }
 
     /// Caps on the nodes and on the strategy entries (a flop game stores its entries in i16, see `solver::Buffers`).
@@ -307,6 +356,7 @@ impl Game {
             compatible_pairs: 0.0,
             perm_from: [vec![Vec::new(); 24], vec![Vec::new(); 24]],
             runout: [Vec::new(), Vec::new()],
+            runout_ties: [Vec::new(), Vec::new()],
             runouts: 1.0,
             hands,
         };
@@ -616,6 +666,22 @@ impl Game {
         }
         self.runouts = if self.cfg.board.len() == 3 { 990.0 } else { 44.0 };
         self.runout = [vec![0.0; n0 * n1], vec![0.0; n0 * n1]];
+        if self.cfg.utility.is_some() {
+            let mut ties = [vec![0.0; n0 * n1], vec![0.0; n0 * n1]];
+            for slot in self.slots(FULL_BOARD) {
+                let theirs = &self.hands[1].strength[slot];
+                for (i, &s) in self.hands[0].strength[slot].iter().enumerate().filter(|x| *x.1 > 0) {
+                    for (j, _) in theirs.iter().enumerate().filter(|x| *x.1 == s) {
+                        let ((a, b), (c, d)) = (self.hands[0].cards[i], self.hands[1].cards[j]);
+                        if a != c && a != d && b != c && b != d {
+                            ties[0][j * n0 + i] += 1.0;
+                            ties[1][i * n1 + j] += 1.0;
+                        }
+                    }
+                }
+            }
+            self.runout_ties = ties;
+        }
         for (i, &(a, b)) in self.hands[0].cards.iter().enumerate() {
             for (j, &(c, d)) in self.hands[1].cards.iter().enumerate() {
                 if a != c && a != d && b != c && b != d {

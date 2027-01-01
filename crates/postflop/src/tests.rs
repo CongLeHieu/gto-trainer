@@ -41,6 +41,7 @@ fn cfg(board_s: &str, oop: &[&str], ip: &[&str], bets: Vec<f64>) -> Config {
         donk: true,
         oop_raised: false,
         ranges: [range(oop), range(ip)],
+        utility: None,
     }
 }
 
@@ -219,7 +220,7 @@ fn showdown_sums_match_brute_force() {
         // the solver's f32 single sweep: tie x compatible + win x (w - l)
         let opp32: Vec<f32> = opp.iter().map(|&r| r as f32).collect();
         let mut fast = vec![0.0f32; w.len()];
-        crate::solver::showdown(g, t, &opp32, FULL_BOARD, 5.0, 12.0, &mut fast);
+        crate::solver::showdown(g, t, &opp32, FULL_BOARD, 5.0, 12.0, 0.0, &mut fast);
         for h in 0..g.hands[t].cards.len() {
             let (a, b) = g.hands[t].cards[h];
             let (mut bw, mut bl, mut bt) = (0.0, 0.0, 0.0);
@@ -286,9 +287,15 @@ fn raise_respects_min_raise() {
 const TURN_OOP: &[&str] = &["AA", "KK", "88", "55", "AK", "AQ", "KQ", "QJ", "JT", "T9", "98", "76", "66", "A5"];
 const TURN_IP: &[&str] = &["AA", "KK", "AK", "AQ", "KQ", "QQ", "JJ", "TT", "87", "65", "43", "K8", "A2"];
 
-/// OOP's share of the pot at showdown, by brute force over compatible pairs and runouts.
+/// OOP's share of the pot at showdown, by brute force.
 fn brute_equity(c: &Config) -> f64 {
-    let (mut share, mut pairs) = (0.0, 0.0);
+    let [win, tie, _] = brute_results(c);
+    win + tie / 2.0
+}
+
+/// How often OOP wins, ties and loses at showdown, by brute force over compatible pairs and runouts.
+fn brute_results(c: &Config) -> [f64; 3] {
+    let (mut share, mut pairs) = ([0.0; 3], 0.0);
     let n = c.board.len();
     let mut seven = [0u8; 7];
     seven[..n].copy_from_slice(&c.board);
@@ -311,12 +318,12 @@ fn brute_equity(c: &Config) -> f64 {
                 let s0 = crate::eval::evaluate(&seven);
                 (seven[5], seven[6]) = (x, y);
                 let s1 = crate::eval::evaluate(&seven);
-                share += w / runouts.len() as f64 * if s0 > s1 { 1.0 } else if s0 == s1 { 0.5 } else { 0.0 };
+                share[if s0 > s1 { 0 } else if s0 == s1 { 1 } else { 2 }] += w / runouts.len() as f64;
             }
             pairs += w;
         }
     }
-    share / pairs
+    share.map(|x| x / pairs)
 }
 
 /// Without bets (check down) or with no chips behind (all-in on the first street), OOP's EV is its showdown equity
@@ -844,4 +851,85 @@ fn street_equities_match_the_later_game() {
             assert!((mine[h] - e).abs() < 5e-3, "{dealt}: {} vs {e}", mine[h]);
         }
     }
+}
+
+// ---- Results that are not worth their chips (ICM, bounties) ----
+
+/// A table for the results -stack..pot + stack of `c`.
+fn worth(c: &Config, n: usize, f: impl Fn(f64) -> f64, ends: [f64; 2]) -> Utility {
+    Utility { table: (0..n).map(|i| f((c.pot + 2.0 * c.stack) * i as f64 / (n - 1) as f64 - c.stack)).collect(), ends }
+}
+
+/// Every result worth its chips: the same solution as without a table.
+#[test]
+fn a_straight_utility_changes_nothing() {
+    for board in ["Kh 8h 5c", "Kh 8h 5c 2s", "Kh 8h 5c 2s 7d"] {
+        let plain = flop_cfg(board);
+        let mut c = plain.clone();
+        let u = worth(&c, 5, |x| x, [-c.stack, c.pot + c.stack]);
+        c.utility = Some([u.clone(), u]);
+        let [a, b] = [plain, c].map(|c| {
+            let mut s = Solver::new(Game::new(c).unwrap());
+            s.run(40).unwrap();
+            s
+        });
+        assert!((a.root_ev(0) - b.root_ev(0)).abs() < 1e-3, "{board}");
+        assert!((a.exploitability() - b.exploitability()).abs() < 1e-3, "{board}: {} {}", a.exploitability(), b.exploitability());
+    }
+}
+
+/// Checked down or all-in from the start: a win, a tie and a loss are each worth what the table says, before every street.
+#[test]
+fn utility_of_wins_ties_and_losses() {
+    use crate::solver::Mode;
+    for board in ["Kh Kd 5c 5s", "Kh 8d 5c", "Kh Qh Jh", "Ah Kd Qc Js Ts"] {
+        let mut c = cfg(board, &["KQ", "88", "JT", "A5"], &["AA", "K8", "76", "AQ"], vec![]);
+        c.add_allin = false;
+        let [win, tie, lose] = if c.board.len() == 5 { [0.0, 1.0, 0.0] } else { brute_results(&c) };
+        assert!(tie > 0.0);
+        for stack in [0.0, 50.0] {
+            c.stack = stack;
+            let bounty = if stack == 0.0 { 3.0 } else { 0.0 };
+            let f = |x: f64| (x + 60.0).sqrt() * 4.0;
+            let u = worth(&c, 801, f, [f(-stack) - bounty, f(c.pot + stack) + bounty]);
+            c.utility = Some([u.clone(), u]);
+            let mut s = Solver::new(Game::new(c.clone()).unwrap());
+            s.run(1).unwrap();
+            let want = win * (f(10.0) + bounty) + tie * f(5.0) + lose * (f(0.0) - bounty);
+            assert!((s.root_ev(0) - want).abs() < 1e-4, "{board} {stack}: {} {want}", s.root_ev(0));
+            assert!((s.root_f32(0, true) - want).abs() < 1e-3);
+            assert!((s.root_value(0, Mode::BestResponse) - want).abs() < 1e-4);
+            assert!(s.exploitability().abs() < 1e-2);
+        }
+    }
+}
+
+/// With losses that hurt more than wins help, the solve converges, the f32 and f64 walks agree, folding is worth 0 and bluff-catchers fold more.
+#[test]
+fn risk_makes_the_caller_fold_more() {
+    use crate::solver::Mode;
+    let fold = |risky: bool| {
+        let mut c = cfg("Ah 8d 5c 2s Kc", &["QQ"], &["AA", "JT"], vec![1.0]);
+        c.add_allin = false;
+        c.stack = 10.0;
+        if risky {
+            let u = worth(&c, 65, |x| if x < 0.0 { 1.5 * x } else { x }, [-15.0, 20.0]);
+            c.utility = Some([u.clone(), u]);
+        }
+        let mut s = Solver::new(Game::new(c).unwrap());
+        s.run(2000).unwrap();
+        assert!(s.exploitability() < 0.3, "{}", s.exploitability());
+        for average in [false, true] {
+            let mode = if average { Mode::Average } else { Mode::BestResponse };
+            assert!((s.root_f32(1, average) - s.root_value(1, mode)).abs() < 1e-3);
+        }
+        let g = &s.game;
+        let facing = children(g, children(g, 0)[0])[1];
+        let ev = s.action_ev(facing as usize, &g.hands[1].weight).unwrap();
+        assert!(ev[..g.hands[0].cards.len()].iter().all(|v| v.abs() < 1e-4));
+        s.average_strategy(facing as usize)[0]
+    };
+    // pot 10, bet 10: the bettor is indifferent at half the calls; losing the bet is worth 15, so a bluff needs 15 / 25 folds
+    let (chips, risk) = (fold(false), fold(true));
+    assert!((chips - 0.5).abs() < 0.03 && (risk - 0.6).abs() < 0.03, "{chips} {risk}");
 }

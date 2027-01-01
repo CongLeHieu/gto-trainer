@@ -350,7 +350,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
       </p>
       <p className="small pf-notice">
         Khi bàn còn ít nhất hai stack từ 12.5bb, bạn chơi đủ như bàn thật: limp, raise nhỏ, 3-bet, cỡ cược tự chọn, flop, turn, river. Khi cả bàn ngắn hơn,
-        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó), và sau flop khi gần tiền. Ở các chỗ đó, cú call cuối (river hoặc all-in) vẫn được chấm fold hay call theo giá pot, gần tiền theo ICM. Đối thủ ở các chỗ đó chơi theo quy tắc gần đúng.
+        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó). Gần tiền, flop, turn và river hai người cũng được giải và chấm theo ICM. Ở các chỗ đó, cú call cuối (river hoặc all-in) vẫn được chấm fold hay call theo giá pot, gần tiền theo ICM. Đối thủ ở các chỗ đó chơi theo quy tắc gần đúng.
       </p>
       <p className="small pf-settings">
         {fmtInt(settings.fieldSize)} người · {fmtInt(paid)} giải thưởng · {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · {EVENT_LABELS[settings.eventType]}{' '}
@@ -681,7 +681,7 @@ function RunSide({ run }: { run: RunState }) {
         </p>
         <p className="muted small">
           Đây là mô phỏng xấp xỉ, không phải GTO chính xác. Bàn có hai stack từ 12.5bb: preflop giải theo stack từng người (tối đa ba người vào pot, gần tiền có ICM);
-          đối thủ open theo lời giải stack đều gần nhất; sau flop hai người giải theo chipEV với ít cỡ cược; pot từ ba người trở lên đối thủ chơi theo quy tắc gần đúng, kể cả khi bạn đã fold.
+          đối thủ open theo lời giải stack đều gần nhất; sau flop hai người được giải với ít cỡ cược (gần tiền theo ICM, xa tiền theo chip); pot từ ba người trở lên đối thủ chơi theo quy tắc gần đúng, kể cả khi bạn đã fold.
         </p>
         <p className="muted small">
           Bàn ngắn hơn: chỉ có shove hoặc fold, đối thủ chơi cân bằng push/fold. Lời giải tính tối đa một người call. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,

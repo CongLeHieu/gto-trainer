@@ -3,9 +3,10 @@
 // Chip amounts are in bb; player 0 = OOP (acts first), 1 = IP.
 import { classOf, HAND_CLASSES } from '../hands';
 import { encodeSkew, PlayerSkew } from './skew';
+import type { ResultWorth } from './utility';
 
 export const NUM_COMBOS = 1326;
-const FORMAT_VERSION = 6;
+const FORMAT_VERSION = 7;
 
 /** Index of the two-card combo {a, b} in the canonical 1326 order (a < b, row by row), same as the Rust side. */
 export function comboIndex(a: number, b: number): number {
@@ -63,6 +64,8 @@ export interface PostflopConfig extends StreetSizes {
   oopRaised?: boolean;
   /** 1326 combo weights per player, [OOP, IP]. */
   ranges: [ArrayLike<number>, ArrayLike<number>];
+  /** What results are worth, [OOP, IP], when not their chips (ICM, bounties: utility.ts). Every EV is then in its units. */
+  utility?: [ResultWorth, ResultWorth];
 }
 
 /** Street a board starts on. */
@@ -80,10 +83,12 @@ export function encodeInput(c: PostflopConfig): Float64Array {
     v.push(maxRaises, lastAllin ? 1 : 0);
     for (const p of [0, 1] as const) v.push(betSizes[p].length, ...betSizes[p], raiseSizes[p].length, ...raiseSizes[p]);
   }
-  const out = new Float64Array(v.length + 2 * NUM_COMBOS);
+  const worth = c.utility ? [c.utility[0].table.length, ...c.utility.flatMap((u) => [...u.ends, ...u.table])] : [0];
+  const out = new Float64Array(v.length + 2 * NUM_COMBOS + worth.length);
   out.set(v);
   out.set(c.ranges[0], v.length);
   out.set(c.ranges[1], v.length + NUM_COMBOS);
+  out.set(worth, v.length + 2 * NUM_COMBOS);
   return out;
 }
 

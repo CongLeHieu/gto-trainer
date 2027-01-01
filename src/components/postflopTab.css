@@ -24,3 +24,4 @@
 .pft-busy p { margin: 8px 0; }
 .pft-hand h3:focus { outline: none; }
 .pft-hand h3:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pft-model { max-width: 420px; }

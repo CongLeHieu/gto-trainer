@@ -54,6 +54,19 @@ const rec = (n, ok, x = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'F
     await p.locator('.pft-own button').click();
     rec(`${name}: two cards refused`, /3 lá/.test(await p.locator('.pft-own .error').innerText()));
     if (own && name === 'desk') {
+      await sel.nth(3).selectOption('bubble');
+      await p.locator('.pft-flops button').nth(2).click();
+      const t0 = Date.now();
+      await p.waitForSelector('.pfl-grid', { timeout: 240000 });
+      await p.locator('button.pfl-act', { hasText: 'Check' }).first().click();
+      rec(`${name}: ICM flop`, /chip/.test(await p.locator('.pfl-act').first().innerText()), `${Math.round((Date.now() - t0) / 1000)} s; ${(await p.locator('.pfl-act').allInnerTexts()).join(' / ').replace(/\n/g, ' ')}`);
+      await p.screenshot({ path: `${out}/pft-icm.png`, fullPage: true });
+      await p.locator('button.pfl-act', { hasText: 'Check' }).first().click();
+      await p.locator('.pfl-rivers button').nth(20).click();
+      await p.waitForSelector('.pft-hand h3:has-text("Lượt BB")', { timeout: 60000 });
+      rec(`${name}: ICM turn`, true, (await p.locator('.pfl-act').allInnerTexts()).join(' / ').replace(/\n/g, ' '));
+      await p.goBack();
+      await sel.nth(3).selectOption('chips');
       await p.locator('.pft-own input').fill('Jd 8s 3h');
       const t = Date.now();
       await p.locator('.pft-own button').click();
