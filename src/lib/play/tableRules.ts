@@ -3,20 +3,9 @@
 import { evaluate } from '../evaluator';
 import { HAND_CLASSES } from '../hands';
 import { comboIndex, NUM_COMBOS } from '../postflop/postflop';
+import { PRE_RANK } from '../preRank';
 
-/** Share of the 1326 hands that are stronger before the flop, by class: Chen's points, a little more for suits and pairs in big pots. */
-export const PRE_RANK: readonly number[] = (() => {
-  const high = (r: number) => [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 10][r];
-  const points = HAND_CLASSES.map((c) => {
-    if (c.type === 'pair') return Math.max(5, 2 * high(c.hi)) + (c.hi < 9 ? 1 : 0);
-    const gap = c.hi - c.lo - 1;
-    return high(c.hi) + (c.type === 'suited' ? 2.5 : 0) - [0, 1, 2, 4][Math.min(3, gap)] - (gap > 3 ? 1 : 0) + (gap < 2 && c.hi < 10 && c.hi > 2 ? 1 : 0) + (c.label.startsWith('AK') ? 1.5 : 0) + c.lo / 100;
-  });
-  const order = HAND_CLASSES.map((_, h) => h).sort((a, b) => points[b] - points[a]), out = new Array<number>(169).fill(0);
-  let before = 0;
-  for (const h of order) { out[h] = before / 1326; before += HAND_CLASSES[h].combos.length; }
-  return out;
-})();
+export { PRE_RANK };
 
 export type RuleKind = 'fold' | 'call' | 'raise' | 'allin';
 export interface PreRule {
@@ -98,17 +87,19 @@ export interface PostRule {
   cbet: boolean;
   /** The last raiser still acts after him on the flop: he checks to him. */
   before?: boolean;
+  /** Somebody is all-in: a bluff cannot win the main pot, so only good hands bet. */
+  dry?: boolean;
 }
 /**
  * How often a hand folds or checks / calls / bets or raises. Against a bet the players together go on as often as makes a bluff
  * break even (bet / (pot + bet) of the time all of them fold), each with the best part of his own range.
  */
-export function postRule({ rank, place, draw, others, price, canRaise, cbet, before }: PostRule): Record<PostRuleKind, number> {
+export function postRule({ rank, place, draw, others, price, canRaise, cbet, before, dry }: PostRule): Record<PostRuleKind, number> {
   const alone = others === 1;
   if (price <= 0) {
     if (before) return { passive: 1, call: 0, aggressive: 0 };
     const value = place > (alone ? 0.62 : 0.7 + 0.04 * others) && rank > 0.55;
-    const bet = value ? 0.8 : draw ? (alone ? 0.6 : 0.35) : cbet ? (alone ? 0.55 : 0.2) : place < (alone ? 0.25 : 0.12) ? (alone ? 0.3 : 0.2) : 0;
+    const bet = value ? 0.8 : dry ? 0 : draw ? (alone ? 0.6 : 0.35) : cbet ? (alone ? 0.55 : 0.2) : place < (alone ? 0.25 : 0.12) ? (alone ? 0.3 : 0.2) : 0;
     return canRaise ? { passive: 1 - bet, call: 0, aggressive: bet } : { passive: 1, call: 0, aggressive: 0 };
   }
   const folds = Math.min(0.95, (price / Math.max(0.05, 1 - price)) ** (1 / others));
