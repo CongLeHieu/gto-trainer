@@ -94,7 +94,7 @@ function parseForm(f: Form, payouts: number[], withBounty: boolean, fieldSize: n
   const m = Number.isInteger(left) ? left - stacks.length : NaN;
   const errors: string[] = [];
   if (!Number.isInteger(left) || left < stacks.length) errors.push(`Số người còn lại phải là số nguyên ≥ số người ở bàn (${stacks.length})`);
-  else if (left > fieldSize) errors.push(`Số người còn lại tối đa ${fieldSize.toLocaleString('vi-VN')} (số entry của giải)`);
+  else if (left > fieldSize) errors.push(`Số người còn lại tối đa ${fieldSize.toLocaleString('en-US')} (số entry của giải)`);
   if (withBounty && !bounties.every((b) => Number.isFinite(b) && b > 0)) errors.push('Bounty mỗi ghế phải là số lớn hơn 0');
   const custom = m > 0 && f.fieldMode === 'custom';
   let field: (FieldGroup & { label?: string })[] = [];
@@ -102,7 +102,7 @@ function parseForm(f: Form, payouts: number[], withBounty: boolean, fieldSize: n
     field = f.groups.map((g) => ({ count: num(g.count), stack: toBb(g.stack) }));
     const total = fieldCount(field);
     if (field.every((g) => isInt(g.count) && g.count >= 0) && total !== m) {
-      errors.push(`Tổng số người các nhóm (${total.toLocaleString('vi-VN')}) phải bằng số người ngoài bàn (${m.toLocaleString('vi-VN')})`);
+      errors.push(`Tổng số người các nhóm (${total.toLocaleString('en-US')}) phải bằng số người ngoài bàn (${m.toLocaleString('en-US')})`);
     }
   } else if (m > 0) {
     const avg = toBb(f.fieldAvg);
@@ -260,7 +260,7 @@ export function IcmTab() {
   // $EV and bounties in money once the price of a buy-in is typed.
   const price = num(form.buyIn) > 0 ? num(form.buyIn) : null;
   const prizeUnit = price ? 'tiền' : 'buy-in';
-  const money = (buyIns: number) => (price ? (buyIns * price).toLocaleString('vi-VN', { maximumFractionDigits: buyIns * price < 1000 ? 2 : 0 }) : buyIns.toFixed(2));
+  const money = (buyIns: number) => (price ? (buyIns * price).toLocaleString('en-US', { maximumFractionDigits: buyIns * price < 1000 ? 2 : 0 }) : buyIns.toFixed(2));
   // Only when everyone left sits here: a deal by chips next to the ICM one.
   const chop = others === 0 && parsed.ok ? chipChop(parsed.stacks, payouts) : null;
   /** A satellite's seat as a share of the pool: players there think in seats. 0 when a custom table has unequal places (more than a last cash prize). */
@@ -276,7 +276,7 @@ export function IcmTab() {
       <div className="panel">
         <h2>Tính ICM</h2>
         <p className="muted small">
-          Theo bảng trả thưởng trong Thiết lập giải (<Term id="malmuth-harville">Malmuth–Harville</Term>, {settings.fieldSize.toLocaleString('vi-VN')} entry, trả {paid.toLocaleString('vi-VN')} hạng
+          Theo bảng trả thưởng trong Thiết lập giải (<Term id="malmuth-harville">Malmuth–Harville</Term>, {settings.fieldSize.toLocaleString('en-US')} entry, trả {paid.toLocaleString('en-US')} hạng
           {withBounty ? `; payout là phần prize pool không tính bounty (${pct(1 - bountyShare, 0)} buy-in)` : ''}).
         </p>
         <div className="row">
@@ -374,7 +374,7 @@ export function IcmTab() {
               })}
               {others > 0 && parsed.others.map((g, i) => (
                 <tr className="muted" key={`g${i}`}>
-                  <td colSpan={2}>{groupLabel(form.fieldMode, parsed.others, i)} (×{g.count.toLocaleString('vi-VN')}{form.fieldMode === 'avg' ? '' : `, ${fmtStack(toUnit(g.stack))} ${unitLabel}`})</td>
+                  <td colSpan={2}>{groupLabel(form.fieldMode, parsed.others, i)} (×{g.count.toLocaleString('en-US')}{form.fieldMode === 'avg' ? '' : `, ${fmtStack(toUnit(g.stack))} ${unitLabel}`})</td>
                   {withBounty && <td />}
                   <td className="numc">{shown ? pct(shown.groupChipShare[i], 3) : ''}</td>
                   <td className="numc">{shown ? pct(shown.groupEach[i], 3) : ''}</td>
@@ -389,7 +389,7 @@ export function IcmTab() {
         <div className="row">
           {form.rows.length < MAX_SEATS && <button ref={addRef} onClick={addSeat}>+ Ghế</button>}
           <span className="muted small icm-status" aria-live="polite">
-            {busy ? 'Đang tính…' : shown ? `Prize pool ${pool.toLocaleString('vi-VN')} buy-in · ${others > 0 ? `tính đủ theo mô hình (${fieldLabel})` : 'tính chính xác theo mô hình'}` : ''}
+            {busy ? 'Đang tính…' : shown ? `Prize pool ${pool.toLocaleString('en-US')} buy-in · ${others > 0 ? `tính đủ theo mô hình (${fieldLabel})` : 'tính chính xác theo mô hình'}` : ''}
             {seatedMsg && <>{busy || shown ? ' · ' : ''}{seatedMsg}</>}
           </span>
         </div>
@@ -402,8 +402,8 @@ export function IcmTab() {
         )}
         {shown && busted.players > 0 && (
           <p className="muted small">
-            Tổng $EV của {left.toLocaleString('vi-VN')} người còn lại = {pct(1 - busted.share, 1)} pool (&lt; 100%) vì đã trả
-            thưởng cho {busted.players.toLocaleString('vi-VN')} người bị loại ({pct(busted.share, 1)} pool).
+            Tổng $EV của {left.toLocaleString('en-US')} người còn lại = {pct(1 - busted.share, 1)} pool (&lt; 100%) vì đã trả
+            thưởng cho {busted.players.toLocaleString('en-US')} người bị loại ({pct(busted.share, 1)} pool).
           </p>
         )}
         {parsed.errors.length > 0 && <ul className="error small settings-errors">{parsed.errors.map((e) => <li key={e}>{e}</li>)}</ul>}

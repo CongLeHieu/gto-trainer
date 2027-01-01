@@ -106,10 +106,8 @@ describe('B-96 (U-4): one number convention', () => {
     return statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(f) ? [p] : [];
   });
   const src = files(join(__dirname, '../src'));
-  // IcmTab.tsx belongs to the UX-3a package in flight (it is converted there / when it merges).
-  const PENDING = new Set(['IcmTab.tsx']);
   it("no toLocaleString('vi-VN') outside the date helper (components/display.ts)", () => {
-    const hits = src.filter((p) => !PENDING.has(p.split('/').pop()!) && !p.endsWith(join('components', 'display.ts')))
+    const hits = src.filter((p) => !p.endsWith(join('components', 'display.ts')))
       .flatMap((p) => readFileSync(p, 'utf8').split('\n').map((l, i) => [p, i + 1, l] as const)).filter(([, , l]) => /toLocaleString\(\s*('vi-VN'|\))/.test(l));
     expect(hits.map(([p, i]) => `${p}:${i}`)).toEqual([]);
   });
