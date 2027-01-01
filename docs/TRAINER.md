@@ -180,8 +180,9 @@ Engine `play/tableHand.ts` (`playTable`), records `play/tableRun.ts`, screen `co
   others check to him. The same rule takes over a street the device cannot solve.
 - **The last call (R-3b, `play/callPrice.ts`).** Where a street has no grades (near the money, guessed ranges, three or more), a fold or call that ends the betting (river, or
   all-in, nobody left to act, no side pot) is graded by the equity the hand has and the call needs, near the money in ICM. The equity comes from the chip solution (heads-up) or from
-  the ranges the rule of thumb keeps; by guessed ranges only a gap of 12 points or more is graded, never worse than a mistake; by the solution near the money a gap under 4 points is
-  right either way. Before the last call, near the money: a fold that chips already want, and a call that chips already refuse, are graded (prizes only make a call worse). Bets and raises are not.
+  the ranges the rule of thumb keeps; by guessed ranges only a gap of 12 points or more is graded, never worse than a mistake, and a hand that beats half of all hands is never told that its call was wrong (how
+  often players bluff into several is not known); by the solution near the money a gap under 4 points is right either way, and a call between the chip price and the ICM price is not graded, as
+  villains bet by chips there. Nothing is called right when a raise may be better. With several rivals each is as likely to take the pot. Before the last call, near the money: a fold that chips already want, and a call that chips already refuse, are graded (prizes only make a call worse). Bets and raises are not.
   Check: `qa/scripts/table-price.mts`.
 - **ICM:** the preflop solution takes the ICM payoffs near the money (villains' opens from 15bb up stay chipEV); streets are chipEV and only the calls above are graded there.
 - **Limits.** One flop bet size and one raise; villains' 3-bets and opens have one size; bounties are not counted; deep re-raises go all-in more than players do (B-49b).

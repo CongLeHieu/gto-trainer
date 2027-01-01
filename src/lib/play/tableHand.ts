@@ -236,7 +236,8 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   };
   /** The hero has folded and watches: the others play the shipped grid at the stack they can win from each other, which is there at once. */
   const fromGrid = async (p: number): Promise<Decide | null> => {
-    const k = line[0].seat, eff = Math.min(live[p], Math.max(...line.filter((x) => x.seat !== p).map((x) => live[x.seat])));
+    // against an all-in it is that stack which counts, however deep the others are
+    const k = line[0].seat, last = line[line.length - 1], eff = Math.min(live[p], last.kind === 'allin' ? live[last.seat] : Math.max(...line.filter((x) => x.seat !== p).map((x) => live[x.seat])));
     if (eff < GRID_FROM_BB || live[k] < GRID_FROM_BB) return null;
     const near = gridGame(own, n, k, eff), shift = near.opener - k, key = lineKey(line.map((x) => ({ ...x, seat: x.seat + shift })), p + shift);
     const res = key && (await deps.preflop(near.game, near.opener).catch(orNull)), sol = res && atKey(res, key);
@@ -459,6 +460,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
   /** Two players: the streets of the bot game, solved live. False: only this street was played, by the rule of thumb. */
   async function headsUp(weights: Float64Array[], raiser: number | null): Promise<boolean> {
     const board = v.board, { villain, heroIp, seatOf, base, oopRaised, opens, flop } = spotOf(s, weights, board, raiser);
+    let mine: string | null = null;
     if (opens) {
       early ??= beginFlop(flop());
       const m = await askStreet(raiser === null ? GUESSED : LEAD);
@@ -470,12 +472,13 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
         await manyWay(weights, LEAD);
         return false;
       }
+      mine = WORD.check(0, 0);
     }
     const before = v;
     const { pot, stack: behind } = base, who = (p: 0 | 1): Who => (seatOf(p) === hero ? 'hero' : 'bot'), at = (w: Who) => (w === 'hero' ? hero : villain);
-    const PRICED = icm ? 'Gần tiền: chỉ fold và call được chấm, khi tính được theo ICM.' : 'Chỉ chấm fold và call ở cú call cuối, khi đúng sai rõ ràng theo range ước lượng.';
+    const PRICED = icm ? 'Gần tiền: chỉ fold và call được chấm, khi tính được theo ICM.' : 'Chỉ chấm fold và call, khi đúng sai rõ ràng theo range ước lượng.';
     const sb: Betting = s, none = icm ? NEAR_MONEY : guessed[hero] || guessed[villain] ? GUESSED : undefined;
-    const askSolved = (a: Ask) => ask({ street: a.street, options: a.options, pot: a.pot, toCall: a.toCall, ...(a.size ? { size: a.size } : {}), ...(none && a.toCall > 0 ? { note: PRICED } : none ? { ungraded: none } : a.street === 'flop' && a.size ? { note: 'Ở flop, cỡ tự nhập không được chấm.' } : {}) });
+    const askSolved = (a: Ask) => ask({ street: a.street, options: a.options, pot: a.pot, toCall: a.toCall, ...(a.size ? { size: a.size } : {}), ...(none && a.toCall > 0 && (icm || a.street === 'river' || (a.pot + a.toCall - pot) / 2 >= behind - 0.051) ? { note: PRICED } : none ? { ungraded: none } : a.street === 'flop' && a.size ? { note: 'Ở flop, cỡ tự nhập không được chấm.' } : {}) });
     /** He raised last before the flop: the villain checks to him, or he is first. What he can do is known before the solve, so he is asked while it runs. */
     let chose: { options: PlayOption[]; c: Choice } | null = null;
     if (board.length === 3 && raiser === hero) {
@@ -484,7 +487,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       const { options, size } = firstBets(flop());
       chose = { options, c: await askSolved({ street: 'flop', options, pot, toCall: 0, ...(size ? { size } : {}) }) };
     }
-    const mine = chose && (typeof chose.c === 'number' ? chose.options[chose.c].label : WORD.bet(chose.c.to, 0));
+    if (chose) mine = typeof chose.c === 'number' ? chose.options[chose.c].label : WORD[chose.c.to > ALLIN_FROM * behind ? 'allin' : 'bet'](chose.c.to, 0);
     show({ waiting: board.length === 3 ? `${mine ? `Bạn chọn ${mine}. ` : ''}Đang giải flop, có thể tới 30 giây…` : 'Đang giải…' });
     const config = (own: Parameters<typeof liveConfig>[0]['own']): PostflopConfig => (board.length === 3 ? flop() : liveConfig({ ...base, own }));
     const skew = { player: (who(0) === 'bot' ? 0 : 1) as 0 | 1, skew: {} };
@@ -527,12 +530,12 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       if (d.street === 'river' || all >= behind - 0.051) {
         const has = (q: number) => (q === hero ? mine : q === villain ? all : 0);
         const spot: CallSpot = { hero, rivals: [villain], behind: sb.behind.map((x, q) => x - has(q)), paid: sb.paid.map((x, q) => x + has(q)), antes, call };
-        return byPrice({ spot, have: Math.min(1, Math.max(0, (more + call) / (d.pot + call))), pot: d.pot, chosen: kind, options: d.options, sure: none !== GUESSED, raise: raise && Math.min(loss[f], loss[c]) > POT_LIMITS.noise * d.pot });
+        return byPrice({ spot, have: Math.min(1, Math.max(0, (more + call) / (d.pot + call))), pot: d.pot, chosen: kind, options: d.options, sure: !guessed[hero] && !guessed[villain], raise: raise && Math.min(loss[f], loss[c]) > POT_LIMITS.noise * d.pot });
       }
       const lost = kind === 'call' ? Math.max(0, -more) : Math.max(0, more), noise = POT_LIMITS.noise * d.pot;
-      if (!icm || guessed[hero] || guessed[villain] || (kind === 'call' ? lost < noise : lost >= noise || loss[f] >= noise)) return { reason: icm ? NEAR_MONEY : none, loss: null };
+      if (!icm || guessed[hero] || guessed[villain] || (kind === 'call' ? lost < (sb.behind[hero] > sb.behind[villain] ? POT_LIMITS.inaccuracy * d.pot : noise) : lost >= noise || loss[f] >= noise)) return { reason: icm ? NEAR_MONEY : none, loss: null };
       const mineOnly = d.options.map((_, i) => (i === f ? Math.max(0, more) : i === c ? Math.max(0, -more) : NaN));
-      return { loss: mineOnly, grade: potGrade(lost, d.pot, 0), how: 'Chỉ tính chip thì fold đã là đúng, gần tiền càng nên fold.', ...costOf(mineOnly, d.chosen, utility().chipValue) };
+      return { loss: mineOnly, grade: potGrade(lost, d.pot, 0), how: 'Chỉ tính chip thì fold đã là đúng, gần tiền thường càng nên fold.', ...costOf(mineOnly, d.chosen, utility().chipValue) };
     };
     /** The view of the bot game, on this table. */
     const mirror = (x: PlayView) => {
@@ -602,7 +605,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     const chosen = typeof c === 'number' ? c : options.push({ label: WORD[bet ? 'bet' : 'raise'](to, to - s.bet[p]), kind: bet ? 'bet' : 'raise', adds: to - s.bet[p] }) - 1;
     if (closes && weights && (kind === 'fold' || kind === 'call')) {
       const have = shareAgainst(plan.cards[p], v.board, closes.rivals.map((q) => weights[q]), rand);
-      addDecision({ options, chosen, pot }, byPrice({ spot: closes, have, pot, chosen: kind, options, sure: false, raise: !!can.raise && have >= RAISE_TOO }));
+      addDecision({ options, chosen, pot }, byPrice({ spot: closes, have, pot, chosen: kind, options, sure: false, raise: !!can.raise && have >= RAISE_TOO, catches: boardStrength(v.board).rank[comboIndex(...plan.cards[p])] >= 0.5 }));
     } else unsolved(options, chosen, pot, closes ? RAISES : why);
     return { kind, to };
   }
@@ -621,15 +624,20 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     return { hero: p, rivals, behind: s.behind, paid: s.paid, antes, call };
   }
   /** Grade of a fold or a call that ends the betting, by the equity it has and needs. `sure`: the equity comes from the solution. */
-  function byPrice(o: { spot: CallSpot; have: number; pot: number; chosen: 'fold' | 'call'; options: PlayOption[]; sure: boolean; /** A raise may be better than a call that is right. */ raise: boolean }): Partial<TableDecision> {
-    const { need, swing } = callPrice(o.spot, worth()), diff = (o.have - need) * swing, pc = (x: number) => (x < 0.005 ? 'gần 0%' : `${Math.round(100 * x)}%`);
-    const how = `${o.sure ? 'Bạn có' : 'Theo range ước lượng bạn có'} ${pc(o.have)} equity, call cần ${pc(need)}${icm ? ' khi tính ICM' : ''}.`;
+  function byPrice(o: { spot: CallSpot; have: number; pot: number; chosen: 'fold' | 'call'; options: PlayOption[]; sure: boolean; /** A raise may be better than both. */ raise: boolean; /** By the rule of thumb: the hand beats bluffs, and how often players bluff into several is not known. */ catches?: boolean }): Partial<TableDecision> {
+    const { need, swing } = callPrice(o.spot, worth()), chips = o.spot.call / (o.pot + o.spot.call), pc = (x: number) => (!o.sure && x < 0.05 ? 'dưới 5%' : `${Math.round(100 * x)}%`);
+    const gap = o.have - need, right = gap >= 0 ? 'call' : 'fold';
+    const how = `${o.sure ? 'Bạn có' : 'Theo range ước lượng bạn có'} ${pc(o.have)} equity, call cần ${Math.round(100 * need)}%${icm ? ` khi tính ICM (chỉ tính chip: ${Math.round(100 * chips)}%)` : ''}.`;
     if (!Number.isFinite(o.have)) return { reason: GUESSED };
-    if (!o.sure && Math.abs(o.have - need) < CLEAR_CALL) return { reason: TOO_CLOSE, how };
-    if (o.chosen === 'call' && diff > 0 && o.raise) return { reason: 'call hơn fold, nhưng raise có thể còn tốt hơn', how };
+    if (!o.sure && Math.abs(gap) < CLEAR_CALL) return { reason: TOO_CLOSE, how };
+    if (gap < 0 && o.catches) return { reason: 'chưa biết đối thủ bluff bao nhiêu khi pot nhiều người', how };
+    if (o.chosen === right && o.raise) return { reason: `${right} hơn ${right === 'call' ? 'fold' : 'call'}, nhưng raise có thể còn tốt hơn`, how };
+    // villains bet by chips here; against one who counts the prizes too, calls between the two prices are part of a good strategy
+    if (icm && o.chosen === 'call' && gap <= -CLOSE_CALL && o.have >= chips - CLOSE_CALL) return { reason: 'đủ giá theo chip, thiếu theo ICM; đối thủ ở đây bet theo chip', how };
+    const diff = o.sure && Math.abs(gap) < CLOSE_CALL ? 0 : gap * swing;
     const loss = o.options.map((x) => (x.kind === 'fold' ? Math.max(0, diff) : x.kind === 'call' ? Math.max(0, -diff) : NaN)), chosen = o.options.findIndex((x) => x.kind === o.chosen);
     const grade = potGrade(loss[chosen], o.pot, 0);
-    return { loss, how, grade: o.sure && loss[chosen] > 0 && Math.abs(o.have - need) < CLOSE_CALL ? 'correct' : !o.sure && grade === 'blunder' ? 'mistake' : grade, ...costOf(loss, chosen, icm ? utility().chipValue : undefined) };
+    return { loss, how, grade: o.sure && !diff ? 'correct' : !o.sure && grade === 'blunder' ? 'mistake' : grade, ...costOf(loss, chosen, icm ? utility().chipValue : undefined) };
   }
 
   /** One street by the rule of thumb: three or more, or what the solution does not have. */

@@ -9,15 +9,16 @@ export interface CallSpot { hero: number; rivals: readonly number[]; behind: rea
 /** What the call wins and costs, in the units of `util` (bb on chips, bb-equivalents of the prizes near the money). */
 export interface CallPrice { /** Share of the pot he needs (0..1). */ need: number; /** Winning against losing. */ swing: number }
 
-/** `util`: the hero's worth of every seat's stack after the hand. When he does not win, the rivals share the pot. */
+/** `util`: the hero's worth of every seat's stack after the hand. When he does not win, each rival is as likely to take the pot (one of them does, they never split it). */
 export function callPrice({ hero, rivals, behind, paid, antes, call }: CallSpot, util: (final: number[]) => number): CallPrice {
   const top = paid[hero] + call, pot = antes + paid.reduce((a, x) => a + Math.min(x, top), 0);
-  const end = (calls: boolean, wins: boolean) => behind.map((x, p) => {
+  const end = (calls: boolean, winner: number) => util(behind.map((x, p) => {
     const left = x + Math.max(0, paid[p] - top); // what nobody can call comes back
-    if (p === hero) return left - (calls ? call : 0) + (wins ? pot + call : 0);
-    return left + (!wins && rivals.includes(p) ? (pot + (calls ? call : 0)) / rivals.length : 0);
-  });
-  const fold = util(end(false, false)), win = util(end(true, true)), lose = util(end(true, false));
+    if (p === hero) return left - (calls ? call : 0) + (winner === p ? pot + call : 0);
+    return left + (winner === p ? pot + (calls ? call : 0) : 0);
+  }));
+  const lost = (calls: boolean) => rivals.reduce((a, q) => a + end(calls, q), 0) / rivals.length;
+  const fold = lost(false), win = end(true, hero), lose = lost(true);
   return { need: (fold - lose) / (win - lose), swing: win - lose };
 }
 

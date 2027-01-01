@@ -25,6 +25,12 @@ describe('the price of a last call', () => {
     const at = { ...spot, behind: [12, 0, 20, 4], paid: [5, 15, 1, 0] };
     expect(callPrice(at, (f) => util(f)[0]).need).toBeGreaterThan(callPrice(at, (f) => f[0]).need + 0.05);
   });
+  it('against two, one of them takes the whole pot: the others never split it', () => {
+    const { util } = gameUtility({ stacks: [20, 20, 20, 20], ante: { type: 'bb', amount: 0 }, mode: 'icm', payouts: [0.5, 0.3, 0.2] });
+    const { need } = callPrice({ hero: 0, rivals: [1, 2], behind: [15, 0, 0, 20], paid: [5, 20, 20, 0], antes: 0, call: 15 }, (f) => util(f)[0]);
+    const one = (f: number[]) => util(f)[0], fold = (one([15, 45, 0, 20]) + one([15, 0, 45, 20])) / 2, lose = (one([0, 60, 0, 20]) + one([0, 0, 60, 20])) / 2;
+    expect(need).toBeCloseTo((fold - lose) / (one([60, 0, 0, 20]) - lose), 9);
+  });
 });
 
 describe('the share of the pot against ranges', () => {

@@ -291,4 +291,11 @@ describe('the last call is graded by its price (R-3b)', () => {
     expect(d.options[d.best ?? d.loss!.indexOf(0)].kind).toBe('fold');
     expect(Number.isNaN(d.loss![d.options.findIndex((o) => o.kind === 'allin' || o.kind === 'raise')] ?? NaN)).toBe(true);
   }, 60_000);
+  it('guessed ranges stay guesses near the money: a limped pot on the bubble', async () => {
+    const plan = dealPlan(startRun(big, { ...defaultRunConfig(big), start: 'bubble', avgBb: 20 }, 5019));
+    const pick = (v: TableView): Choice => Math.max(0, v.ask!.options.findIndex((o) => o.kind === 'check' || o.kind === 'call'));
+    const v = await playTable(plan, rules, { ...deps(pick), solve: nodeDeps(() => 0, { iterations: 8 }).solve }), priced = v.decisions.filter((d) => d.how?.includes('equity'));
+    expect(priced.length).toBeGreaterThan(0);
+    for (const d of priced) { expect(d.how).toContain('Theo range ước lượng'); expect(d.grade).not.toBe('blunder'); }
+  }, 60_000);
 });

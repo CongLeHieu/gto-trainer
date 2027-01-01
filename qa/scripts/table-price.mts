@@ -4,7 +4,7 @@ import { hasRaises, playTable } from '../../src/lib/play/tableHand';
 import { dealPlan, defaultRunConfig, RunStart, startRun } from '../../src/lib/tourneyRun';
 import { sitePreset, withEventType, withFieldSize } from '../../src/lib/tournament';
 import { nodeDeps, preflopOf } from '../../tests/playHelpers';
-const [N = '30', start = 'bubble', avg = '25', secs = '100', seed = '1'] = process.argv.slice(2), t0 = Date.now();
+const [N = '30', start = 'bubble', avg = '20', secs = '100', seed = '1'] = process.argv.slice(2), t0 = Date.now();
 const base = withEventType(withFieldSize(sitePreset('gg'), 1000), 'freezeout'), sum: Record<string, number> = {};
 for (let h = 0; h < +N && Date.now() - t0 < 1000 * +secs; h++) {
   const st = startRun(base, { ...defaultRunConfig(base), start: start as RunStart, avgBb: +avg }, +seed * 1000 + h), plan = dealPlan(st);
