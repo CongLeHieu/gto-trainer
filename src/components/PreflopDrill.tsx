@@ -13,7 +13,7 @@ import { LazySlot } from './ErrorBoundary';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
 import { lazyRetry } from './lazyRetry';
 import { ModeToggles } from './ModeToggles';
-import { answer, Answered, clock, historyStore, levelStore, loadUser, modeStore, newSession, quit, setDraft, setLevelState, showNext, Shown, start, startReplay, startResteal, RESTEAL, store } from './preflopDrillRun';
+import { answer, Answered, applySettings, clock, historyStore, levelStore, loadUser, modeStore, newSession, quit, setDraft, setLevelState, showNext, Shown, start, startReplay, startResteal, startUneven, RESTEAL, store, UNEVEN } from './preflopDrillRun';
 import { Setup } from './Setup';
 import { openInStudy } from './studyLink';
 import { TabIntro } from './TabIntro';
@@ -26,13 +26,14 @@ import { DrillLevel, levelLabel, levelModes } from '../lib/drillLevel';
 import {
   ACTION_KEYS, actionLabels, okNote, SOFT_NOTE, PFD_BLUR_BB, CALL_LOW_NOTE, missingKindText, PfdConfig, pfdConfigErrors, pfdEven, pfdTopNote, PFD_HARD_BB, PFD_HARD_SHARES, pfdIcmOffText, pfdMissingKinds, PFD_NO_SPOT, PFD_KINDS, PFD_STACKS,
 } from '../lib/drillPreflop';
-import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, sameSolution } from '../lib/drillPreflopHistory';
+import { PfdDecision, pfdHistory, PFD_HISTORY_MAX, pfdTail, sameSolution } from '../lib/drillPreflopHistory';
 import { pfdLevelBanner, pfdLevelConfig, PFD_LEVEL4_TIMEBANK_S, PFD_LEVELS, PFD_PROMOTE_MEDIAN_MS, pfdRngLine, PFD_RNG_NOTE, PFD_RNG_RULE, rngBands } from '../lib/drillPreflopLevel';
 import { fmtBb, pct } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
+import { bountyTurned, unevenSeats } from '../lib/unevenStacks';
 import { preflopGameErrors } from '../lib/preflop';
 import { onPreflopGridFamily } from '../lib/preflopGrid';
-import { preflopIcmGame } from '../lib/preflopIcm';
+import { preflopIcmGame, preflopModelName } from '../lib/preflopIcm';
 import { fmtEvBb, isOpenerHero, nodeTitle, PF_NODE_GROUPS, pctRow, preflopGameFromSettings, responderOf, sbText, summaryText, VERY_DEEP_JAM_BB, villainOf } from '../lib/preflopStudy';
 import { anteLabel, EVENT_LABELS, hasBounty, STAGE_LABELS, tableLabel, TournamentSettings } from '../lib/tournament';
 
@@ -71,14 +72,19 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
     return pfdIcmOffText('reason' in ig ? ig.reason : null, game);
   }, [draft.model, gameErrors, settings, game]);
   const focus = st.active?.focus;
-  const changed = !!st.active && !focus && (st.active.settings !== settings || st.active.config !== draft);
+  const changed = !!st.active && !focus && st.active.config !== draft;
+  // A saved "Thiết lập giải" counts from the next hand on, without a click and without ending the session (B-93).
+  useEffect(() => { if (!gameErrors.length) applySettings(settings); }, [settings, gameErrors]);
+  const exercise = focus?.id === RESTEAL.id || focus?.id === UNEVEN.id;
+  const oldHand = !!cur && !cur.replay && !!st.active && (!focus || exercise) && cur.base !== settings;
   const stats = useMemo(() => drillStats(st.session), [st.session]);
   const reportId = st.report?.owner === uid ? st.report.id : null;
   const reported = useMemo(() => (reportId === st.sessionId ? st.session : history.rows.filter((r) => r.session_id === reportId)), [reportId, st.sessionId, st.session, history.rows]);
   const reportBtn = useRef<HTMLButtonElement>(null);
   const closeReport = () => { store.set({ report: null }); (reportBtn.current ?? document.querySelector<HTMLElement>('.dr-start'))?.focus(); };
   const mixedModels = useMemo(() => new Set(st.session.map((x) => x.model)).size > 1, [st.session]);
-  const slow = ((st.active?.config.model ?? draft.model) === 'icm' && !icmOff) || !onGrid;
+  const seats = unevenSeats(settings);
+  const slow = focus?.id === UNEVEN.id || ((st.active?.config.model ?? draft.model) === 'icm' && !icmOff) || !onGrid;
 
   // The clock pauses while the settings dialog or the glossary is open, or the page is hidden.
   const reading = useGlossaryOpen();
@@ -134,10 +140,10 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
           </p>
         )}
         <p className="small pf-settings">
-          {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · open {fmtBb(settings.open.openBb)}bb · {sbText(settings)} · stack đều cả bàn{' '}
+          {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · open {fmtBb(settings.open.openBb)}bb · {sbText(settings)} · {focus?.id === UNEVEN.id ? 'mỗi ghế một stack' : 'stack đều cả bàn'}{' '}
           <button className="link small" onClick={() => openSettings()}>Thiết lập giải</button>
         </p>
-        {hasBounty(settings.eventType) && <p className="warn small pf-notice">{EVENT_LABELS[settings.eventType]}: drill preflop chưa tính bounty (stack đều cả bàn). Với ≤ 20bb, drill push/fold có bounty.</p>}
+        {hasBounty(settings.eventType) && focus?.id !== UNEVEN.id && <p className="warn small pf-notice">{EVENT_LABELS[settings.eventType]}: các bài stack đều chưa tính bounty. Muốn luyện có bounty: bấm "Luyện stack lệch", hoặc drill push/fold với ≤ 20bb.</p>}
         {draft.model === 'chipEV' && settings.stage !== 'early' && settings.stage !== 'mid' && (
           <p className="muted small pf-notice">{STAGE_LABELS[settings.stage]}: đang chấm theo chipEV — chọn ICM trong Cấu hình để tính áp lực giải thưởng.</p>
         )}
@@ -152,15 +158,22 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
               Luyện {RESTEAL.name.toLowerCase()}
             </button>
           )}
+          {focus?.id !== UNEVEN.id && seats > 2 && (
+            <button disabled={gameErrors.length > 0} onClick={() => { leaveStep(); document.querySelector<HTMLDetailsElement>('.drill .dr-config')?.removeAttribute('open'); setRuns((n) => n + 1); startUneven(settings); }}>
+              Luyện {UNEVEN.name.toLowerCase()}
+            </button>
+          )}
           <LevelPicker state={lv} set={setLevelState} desc={(l) => PFD_LEVELS[l].text} />
-          {changed && <span className="warn small">Cấu hình hoặc thiết lập giải đã đổi — bấm Áp dụng để dùng.</span>}
+          {changed && <span className="warn small">Cấu hình đã đổi — bấm Áp dụng để dùng.</span>}
         </div>
         {!st.active && (
-          <p className="muted small">Resteal: bạn còn 15–25bb, trước mặt có người open. Chọn tay để all-in lại, call hoặc fold, chủ yếu với các tay quanh mép range all-in.</p>
+          <p className="muted small">Resteal: bạn còn 15–25bb, trước mặt có người open. Chọn tay để all-in lại, call hoặc fold, chủ yếu với các tay quanh mép range all-in.
+            {seats > 2 && <> Stack lệch: mỗi ghế một stack như bàn thật, có người ngắn, có người nhiều chip hơn bạn{hasBounty(settings.eventType) ? ', và có bounty' : ''}.</>}
+          </p>
         )}
         {focus && (
           <p className="small dr-custom">
-            Đang luyện <b>{focus.name}</b> (không tính lên/xuống cấp{st.active!.settings !== settings ? '; vẫn theo thiết lập giải lúc bắt đầu' : ''}). <button className="link small" onClick={() => { leaveStep(); quit(); document.querySelector<HTMLElement>('.dr-start')?.focus(); }}>Thoát bài</button>
+            Đang luyện <b>{focus.name}</b> (không tính lên/xuống cấp{!exercise && st.active!.settings !== settings ? '; vẫn theo thiết lập giải lúc bắt đầu' : ''}). <button className="link small" onClick={() => { leaveStep(); quit(); document.querySelector<HTMLElement>('.dr-start')?.focus(); }}>Thoát bài</button>
           </p>
         )}
         {errors.length > 0 && <ul className="warn small">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
@@ -168,6 +181,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
         {!focus && <Config draft={draft} level={lv.level} />}
         </Setup>
         {banner && <p role="status" className="dr-level-banner small">{pfdLevelBanner(banner)}</p>}
+        {oldHand && <p className="muted small" role="status">Thiết lập giải vừa đổi: ván này vẫn theo thiết lập cũ, từ ván sau theo thiết lập mới.</p>}
         {cur && <Spot s={cur} ans={ans} busy={st.loading} settings={settings} />}
         {st.saveErr && <p className="error small">{st.saveErr}</p>}
         {st.loading && <p className="muted small" role="status">{slow ? 'Đang giải tình huống (vài giây)…' : 'Đang chia bài…'}</p>}
@@ -203,7 +217,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
                 <tbody>
                   {st.session.slice(-15).reverse().map((x, i) => (
                     <tr key={st.session.length - i}>
-                      <td>{x.spot.title}<span className="muted"> · {fmtBb(x.stack_bb)}bb · {x.model === 'icm' ? 'ICM' : 'chipEV'}</span></td><td>{x.hand}</td>
+                      <td>{x.spot.title}<span className="muted"> · {pfdTail(x)}</span></td><td>{x.hand}</td>
                       <td>{x.spot.timeout ? 'hết giờ: ' : ''}{x.spot.act}</td><td>{x.spot.bestAct}</td>
                       <td><GradeBadge grade={x.grade} /></td><td className="numc">{x.ev_loss_bb.toFixed(2)}</td>
                     </tr>
@@ -231,7 +245,7 @@ export function PreflopDrill({ uid = '' }: { uid?: string }) {
               3-bet, squeeze nhỏ với AA, KK, QQ, AK luôn được chấm là ổn. Fold một tay sát mép trước một open hoặc 3-bet mất tối đa mức {GRADE_LABELS.inaccuracy}.
             </p>
             <p className="muted small">
-              Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn, tối đa một người cold call cộng BB,
+              Lời giải là xấp xỉ, không phải GTO chính xác: stack đều cả bàn (trừ bài Stack lệch), tối đa một người cold call cộng BB,
               giá trị sau flop là số đo trung bình từ solver postflop của app (xem Tra cứu → Lời giải → Preflop 15–60bb → “Vì sao xấp xỉ?”).
             </p>
           </details>
@@ -381,23 +395,24 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
         callerFromBb: r.node.caller === undefined ? null : seat(r.node.caller) },
     });
   };
-  const anted = s.live.some((x) => x !== s.stackBb);
+  const own = s.uneven, bounties = own?.bounties, turned = !!own && !!ans && bountyTurned(r, own.chip, deal.cls);
+  const anted = own ? s.live.some((x, p) => x !== own.stacks[p]) : s.live.some((x) => x !== s.stackBb);
   return (
     <div className={`dr-spot${busy ? ' pfd-busy' : ''}`} ref={ref} tabIndex={-1} role="group" aria-label="Tình huống" aria-busy={busy}>
       {s.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {s.pos[0]}/{s.pos[1]}</b></p>}
       {s.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, giai đoạn hoặc số người) — EV ICM có thể khác.</p>}
       <p className="small muted dr-summary">
-        {nodeTitle(r, s.model)} · {tableLabel(n)}{s.situation ? ` · ${s.situation}` : ''}{s.source === 'solve' && s.model === 'chipEV' ? ' · giải trực tiếp' : ''}
+        {nodeTitle(r, preflopModelName({ icm: s.model === 'ICM', bounty: !!own?.chip }))} · {own && n !== s.settings.tableSize ? `${n} người` : tableLabel(n)}{s.situation ? ` · ${s.situation}` : ''}{s.source === 'solve' && s.model === 'chipEV' && !own ? ' · giải trực tiếp' : ''}{own?.bountyBb ? ` · bounty 1× ≈ ${fmtBb(Math.round(own.bountyBb * 2) / 2)}bb` : ''}
       </p>
       {s.icmOff && <p className="muted small">{s.icmOff} Tay này chấm theo chipEV.</p>}
       <div className="dr-table" role="group" aria-label="Bàn">
         {s.labels.map((l, p) => (
           <div key={l} className={`dr-seat dr-${s.seats[p].cls}`}>
-            <b>{l}</b><span>{fmtBb(s.live[p])}bb</span><span className="dr-act">{s.seats[p].text}</span>
+            <b>{l}</b><span>{fmtBb(s.live[p])}bb</span>{bounties && <span className="dr-bounty">bounty {fmtBb(bounties[p])}×</span>}<span className="dr-act">{s.seats[p].text}</span>
           </div>
         ))}
       </div>
-      {anted && <p className="muted small">Số ở mỗi ghế: stack còn lại sau ante (đầu ván {fmtBb(s.stackBb)}bb) — đúng bằng mức all-in.</p>}
+      {anted && <p className="muted small">Số ở mỗi ghế: stack còn lại sau ante{own ? '' : ` (đầu ván ${fmtBb(s.stackBb)}bb)`} — đúng bằng mức all-in.</p>}
       <p className="dr-prompt">{s.prompt}</p>
       <p className="small dr-price">{s.price}</p>
       {s.notes.map((x) => <p key={x} className="muted small">{x}</p>)}
@@ -446,8 +461,10 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
           {r.equityVsOpener && Number.isFinite(r.equityVsOpener[deal.cls]) && villain && (
             <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}{r.node.kind === 'vsCall' ? ', chưa tính người đã call' : r.node.kind === 'coldJam' ? `; ${s.labels[r.node.opener]} còn ở sau nên cần nhiều hơn` : ''}.</p>
           )}
+          {own?.chip && <p className="small muted">EV ở trên đã cộng bounty của {villain} (khoảng {fmtBb(Math.round(own.bountyBb! * bounties![villainOf(r.node)] * 2) / 2)}bb) theo xác suất thắng. Range shove của {villain} vẫn là range tính theo {s.model === 'ICM' ? 'ICM' : 'chip'}.</p>}
+          {turned && <p className="small">Chưa tính bounty thì tay này fold: bounty của {villain} làm call có lời.</p>}
           <p className="small muted">Cả range ở đây: {summaryText(r)}.</p>
-          {sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem lời giải</button></p>}
+          {!own && sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem lời giải</button></p>}
         </div>
       )}
     </div>

@@ -81,6 +81,18 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
   hands take the payouts and stage of the current settings (a warning says when they differ).
 - **"Xem trong Study"** opens the hand's node, stack, model and hand when the settings still give the same solution.
 
+### 6.3 Uneven stacks and bounties (B-48b, realism round 8, 2027-01-01)
+- "Luyện stack lệch" (`src/lib/unevenStacks.ts`): every table is drawn (log-normal stacks around the settings' average, kept in 18–30bb; 4–80bb a seat), the
+  opener's sub-game is solved at those stacks (PREFLOP.md §12), and up to `PER_TABLE` questions are asked from one solve, so the next hand is mostly ready at
+  once. Hero from 10bb, at most 60bb at stake: this also covers the re-shove over a small open at 10–14bb and the all-in over a short shove (R-4).
+- A question needs stacks that differ by half or more among the players who matter. ICM: only the last openers (their later seats are solved with ICM too).
+- PKO / KO: the sub-game is solved without bounties. Where the hero can call the all-in of somebody he covers, equity × bounty is added to the call
+  (`withBounty`), against the range that is shoved for chips. In pots that are still played the bounty is not counted: the screen says so, no hand that chips fold
+  is dealt there, and a bolder answer than the chips' best costs an Inaccuracy at most (`softBounty`). The solver's own bounty model is not used for grades:
+  at 1× ≈ 11bb it opens every hand on the BTN.
+- Decisions keep the table (`spot.stacks`, `spot.bounties`), are filed under the nearest grid stack and can be drilled again; "Xem lời giải" is not offered (Study shows the settings' own table).
+- B-93: a saved "Thiết lập giải" reaches the running drill (preflop, and the random push/fold drill) from the next hand; the session goes on. Steps of the daily plan and custom drills keep their own.
+
 ### 6.2 Resteal exercise and grades of standard plays (realism round 5, 2026-12-31)
 - "Luyện resteal 15–25bb" (`src/lib/resteal.ts`): one open in front, hero at 15, 20 or 25bb in any seat that re-shoves at least 3 % of its hands. Every
   option of the solution is offered (fold, call, small 3-bet, all-in). 85 % of the hands lie on the all-in line, half of them all-ins, half within 0.3bb of one. Runs as Tự chọn: no level changes.

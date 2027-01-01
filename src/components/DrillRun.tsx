@@ -465,6 +465,20 @@ export function start(config: DrillConfig, settings: TournamentSettings, mode: S
 }
 
 /**
+ * The tournament settings changed while a drill runs (B-93): the hand on screen stays, what was prepared is dropped and the next hand is
+ * dealt on the new ones; the session goes on. Custom drills keep their own, replayed hands theirs.
+ */
+export function applySettings(settings: TournamentSettings) {
+  const { active, cur } = store.get();
+  if (!active || active.drill || active.settings === settings) return;
+  if (rp) { store.set({ active: { ...active, settings, turn: 0 } }); return; } // counts once the replayed hands are done
+  const late = waiting;
+  newGen();
+  store.set({ active: { ...active, settings, turn: 0 }, before: late ? null : cur });
+  if (late) waitForHand(); else prefetch();
+}
+
+/**
  * "Drill lại" (aborts the current run's requests like Chia lại; the first game is solved right away), then the running
  * drill continues; without one, the session's custom drill or the draft config and the settings (`fallback`, valid: SessionReport disables the
  * button otherwise, QA T-A R-6).

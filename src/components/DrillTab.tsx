@@ -148,6 +148,8 @@ const LOCAL_KEY = LOCAL_HISTORY_KEY;
 export const store = moduleStore({
   /** Draft config (null = defaults from the settings) and the config / settings the running drill uses. */
   draft: null as DrillConfig | null,
+  /** The hand that was on screen when the tournament settings changed (B-93): the next one follows the new ones. */
+  before: null as Prepared | null,
   active: null as Active | null,
   cur: null as Prepared | null,
   answer: null as Answer | null,
@@ -299,7 +301,10 @@ export function DrillTab({ user }: { user: User | null }) {
   const custom = st.active?.drill;
   const planDrill = isPlanTag(custom?.id);
   const ofReport = report?.current ? sessionDrill : undefined;
-  const changed = !!st.active && !custom && (st.active.settings !== settings || st.active.config !== st.draft);
+  const changed = !!st.active && !custom && ((st.active.settings !== settings && errors.length > 0) || st.active.config !== st.draft);
+  // A saved "Thiết lập giải" counts from the next hand on, without a click and without ending the session (B-93).
+  const applies = !!st.active && !custom && st.active.settings !== settings && errors.length === 0;
+  useEffect(() => { if (applies) withRun((m) => m.applySettings(settings)); }, [applies, settings]);
   // A hand is only shown by the engine, so R is loaded whenever there is one to answer.
   const act = useCallback((action: DrillAction) => R?.answerSpot(action, uid), [uid]);
 
@@ -416,6 +421,7 @@ export function DrillTab({ user }: { user: User | null }) {
             {st.active && st.err.retry && <button onClick={() => startRun(st.active!, 'resume')}>Thử lại</button>}
           </div>
         )}
+        {cur && st.before === cur && <p className="muted small" role="status">Thiết lập giải vừa đổi: ván này vẫn theo thiết lập cũ, từ ván sau theo thiết lập mới.</p>}
         {cur && R && <R.SpotView p={cur} answer={answer} act={act} uid={uid} />}
         {st.saveErr && <p className="error small">{st.saveErr}</p>}
       </div>

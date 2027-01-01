@@ -394,7 +394,20 @@ async function tab(page, name) {
     const prompt = await page.locator('.dr-prompt').innerText();
     await page.keyboard.press('f');
     await page.locator('.tr-result').waitFor({ timeout: 10000 });
-    rec('overcall: a shove and a call come first, the answer is graded', /shove .*call/.test(prompt) && (await page.locator('.dr-feedback .dr-grade').count()) === 1, prompt);
+    // the event here is a PKO: a fold is left ungraded, and says so, when he could win a bounty
+    const graded = await page.locator('.dr-feedback .dr-grade').count(), bounty = await page.getByText(/Lượt này không chấm: nếu chỉ tính chip thì fold, nhưng bạn có thể loại người khác để lấy bounty/).count();
+    rec('overcall: a shove and a call come first, the answer is graded (or its bounty is named)', /shove .*call/.test(prompt) && graded + bounty === 1, prompt);
+  }
+
+  // ---------------- Preflop exercise "Stack lệch" (B-48b) ----------------
+  {
+    await tab(page, 'Preflop');
+    await page.getByRole('button', { name: 'Luyện stack lệch' }).click();
+    await page.waitForFunction(() => /bounty/.test(document.querySelector('.drill .dr-seat')?.textContent ?? ''), null, { timeout: 90000 });
+    const stacks = await page.locator('.drill .dr-seat > span:first-of-type').allTextContents();
+    await page.locator('.pfd-act:enabled').first().click();
+    rec('uneven drill: every seat has its own stack and bounty, the answer is graded', new Set(stacks).size > 2 && (await page.locator('.dr-feedback .dr-grade').count()) === 1, stacks.join(' '));
+    await page.getByRole('button', { name: 'Thoát bài' }).click();
   }
 
   // ---------------- Trainer: tournament run (T-7) ----------------

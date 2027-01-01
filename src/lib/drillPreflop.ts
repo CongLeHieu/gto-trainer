@@ -48,6 +48,8 @@ export interface PfdConfig {
   natural?: true;
   /** The resteal exercise (resteal.ts), never stored: only nodes where the solution re-shoves, hands from around that range. */
   resteal?: true;
+  /** The exercise "Stack lệch" (unevenStacks.ts), never stored: a table with its own stacks for every hand. */
+  uneven?: true;
 }
 
 export const defaultPfdConfig = (): PfdConfig => ({ kinds: PFD_KINDS.map(([k]) => k), stacks: PFD_STACKS.slice(), model: 'chipEV', hardShare: 0.6 });
@@ -446,7 +448,7 @@ export function usableReport(res: PreflopOpenerResult, node: PreflopNode, eqs?: 
   const r = preflopReport(res, node, eqs);
   if (r.rare || r.narrow || r.reachFreq < PFD_MIN_REACH) return null;
   // The 3-bettor's range: the villain's facing a 3-bet, the hero's own facing the answer to it.
-  if (after3bet(node.kind) && (node.kind === 'vs3bet' ? r.openerFreq : r.reachFreq) < min3bet(res.stackBb)) return null;
+  if (after3bet(node.kind) && (node.kind === 'vs3bet' ? r.openerFreq : r.reachFreq) < min3bet(r.stackBb)) return null;
   if (isCallKind(node.kind) && SQUEEZED.has(node.kind) && r.openerFreq < SHORT_MIN_3BET) return null;
   const hard = hardClassesPf(r);
   return hard.length ? { r, hard } : null;
@@ -621,7 +623,7 @@ export function pfdSizes(res: PreflopOpenerResult, node: PreflopNode): PfdSizes 
 
 /** Pot and price for the hero at the node, from the chips every seat has in front of him. `sizes`: the sub-game's sizes. */
 export function pfdPrice(game: PreflopGame, node: PreflopNode, z: PfdSizes): Price {
-  const { blind, ante, live } = posts({ stacks: new Array<number>(game.n).fill(game.stackBb), ante: game.ante });
+  const { blind, ante, live } = posts({ stacks: game.stacks?.slice() ?? new Array<number>(game.n).fill(game.stackBb), ante: game.ante });
   const bet = blind.slice(), k = node.opener, j = responderOf(node);
   const put = (opener: number, responder = bet[j]) => { bet[j] = responder; bet[k] = opener; };
   if (node.caller !== undefined) bet[node.caller] = node.kind === 'cold3bet' ? z.threeBet : node.kind === 'coldJam' ? live[node.caller] : z.open;
@@ -704,8 +706,8 @@ function seatTexts(n: number, node: PreflopNode, z: PfdSizes): string[] {
   });
 }
 
-/** The prompt: what happened so far and the question (Vietnamese; positions by label). */
-export function pfdPrompt(n: number, node: PreflopNode, z: PfdSizes, stackBb: number): string {
+/** The prompt: what happened so far and the question (Vietnamese; positions by label). `stackBb`: the hero's; `reshove`: he may also go all-in over an all-in. */
+export function pfdPrompt(n: number, node: PreflopNode, z: PfdSizes, stackBb: number, reshove = false): string {
   const L = positionLabels(n);
   const k = node.opener, j = responderOf(node);
   const before = (who: number) => (who === 0 ? '' : 'mọi người trước fold, ');
@@ -724,7 +726,7 @@ export function pfdPrompt(n: number, node: PreflopNode, z: PfdSizes, stackBb: nu
     case 'squeezeVsCallJam': return `${L[k]} open ${bb(z.open)}, ${c} call, bạn squeeze lên ${bb(z.squeeze!)} ở ${L[j]}, ${L[k]} fold, ${c} shove. Call hay fold?`;
     case 'rfi': return `${node.hero === 0 ? 'Bạn hành động đầu tiên' : 'Mọi người fold tới bạn'} ở ${L[k]} (${bb(stackBb)}). Bạn làm gì?`;
     case 'vsRaise': return `${capital(before(k))}${L[k]} open ${bb(z.open)}${between}. Bạn ở ${L[j]} (${bb(stackBb)}): bạn làm gì?`;
-    case 'vsJam': return `${capital(before(k))}${L[k]} shove ${bb(z.openerAllIn)}${between}. Bạn ở ${L[j]} (${bb(stackBb)}): call hay fold?`;
+    case 'vsJam': return `${capital(before(k))}${L[k]} shove ${bb(z.openerAllIn)}${between}. Bạn ở ${L[j]} (${bb(stackBb)}): ${reshove ? 'bạn làm gì' : 'call hay fold'}?`;
     case 'vs3bet': return `Bạn open ${bb(z.open)} ở ${L[k]}, ${L[j]} 3-bet lên ${bb(z.threeBet)}${others}. Bạn làm gì?`;
     case 'vs3betJam': return `Bạn open ${bb(z.open)} ở ${L[k]}, ${L[j]} shove ${bb(z.responderAllIn)}${others}. Call hay fold?`;
     case 'vs5bet': return `Bạn open ${bb(z.open)} ở ${L[k]}, ${L[j]} 3-bet ${bb(z.threeBet)}, bạn 4-bet ${bb(z.fourBet)}, ${L[j]} shove. Call hay fold?`;

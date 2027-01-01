@@ -101,11 +101,11 @@ const preflopItem = (settings: TournamentSettings, c: ReviewCard): PfdReplay | n
   if (c.row.src !== 'preflop') return null;
   const it = pfdReplay(settings, c.row.rec);
   if (it.changed) return null;
-  const game = preflopGameFromSettings(it.settings, it.stackBb);
+  const game = preflopGameFromSettings(it.settings, it.stackBb, !!it.uneven);
   if (preflopGameErrors(game).length) return null;
   if (it.model === 'icm') {
-    const ig = preflopIcmGame(it.settings, it.stackBb);
-    if (pfdIcmOffText('reason' in ig ? ig.reason : null, game)) return null;
+    const ig = preflopIcmGame(it.settings, it.stackBb, !!it.uneven);
+    if ('reason' in ig || (!it.uneven && pfdIcmOffText(null, game))) return null;
   }
   return { ...it, card: c.key };
 };
