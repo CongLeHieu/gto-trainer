@@ -349,7 +349,7 @@ function rangeCells(hands: readonly { cards: readonly [number, number] }[], reac
     const x = sum[h.index] / (n[h.index] || 1) / top;
     return x < 0.005 ? { className: 'pfl-out', aria: `${h.label}: không còn`, content: <span>{h.label}</span> } : {
       aria: `${h.label}: ${pct(x)}`,
-      content: <><span className="pfl-mix" aria-hidden="true"><span style={{ flexGrow: x, background: 'var(--brand)' }} /><span style={{ flexGrow: 1 - x }} /></span><span className="on-fill-label">{h.label}</span></>,
+      content: <><span className="pfl-mix" aria-hidden="true"><span style={{ flexGrow: x, background: 'var(--range)' }} /><span style={{ flexGrow: 1 - x }} /></span><span className="on-fill-label">{h.label}</span></>,
     };
   });
 }

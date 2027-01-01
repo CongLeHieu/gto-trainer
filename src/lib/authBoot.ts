@@ -29,7 +29,7 @@ export function shouldLoadAuthAtStartup(storageKeys: readonly string[], href: st
 }
 
 /**
- * The error of a sign-in link redirect (B-66e; hash or query, e.g. an expired or used magic link), or null: a message in
+ * The error of a sign-in redirect (B-66e; hash or query, e.g. an expired or used magic link, or Google sign-in cancelled), or null: a message in
  * Vietnamese, and the URL without it (path + remaining query; the hash, which holds only auth params then, is dropped).
  * The text of the URL is never shown: anyone can write a link with their own `error_description`.
  */
@@ -45,7 +45,7 @@ export function signInLinkError(href: string): { message: string; url: string } 
   return {
     message: expired
       ? 'Link đăng nhập đã hết hạn hoặc đã được dùng. Nhập email để nhận link mới.'
-      : 'Không đăng nhập được bằng link này. Nhập email để nhận link mới.',
+      : 'Không đăng nhập được. Hãy thử lại.',
     url: u.pathname + u.search + (inHash ? '' : u.hash),
   };
 }

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { DrillGrade, GRADE_LABELS } from '../lib/drill';
 
 /**
- * Badge shapes (B-75): the brand's lacquer chip, breaking a little more with every grade, so a grade reads without its
+ * Badge shapes (B-75): the brand's chip, breaking a little more with every grade, so a grade reads without its
  * colour. Chuẩn: whole chip with the check mark; Ổn: whole chip; Hơi lệch: a wedge chipped off; Sai: split in two;
  * Sai nặng: shards.
  */

@@ -119,7 +119,7 @@ function parseForm(f: Form, payouts: number[], withBounty: boolean, fieldSize: n
   return { stacks, bounties, others: fieldGroups(field), othersCount: m, errors, ok };
 }
 
-/** Heatmap colour: neutral at BF 1, red as the bubble factor grows (≥ 2.5 = full), green below 1. */
+/** Heatmap colour: neutral at BF 1, brown as the bubble factor grows (≥ 2.5 = full), blue below 1. */
 function bfColor(bf: number): string {
   if (!Number.isFinite(bf)) return Number.isNaN(bf) ? 'transparent' : diverging(false, '.9');
   if (bf < 1) return diverging(true, Math.min(0.8, (1 - bf) * 2).toFixed(2));

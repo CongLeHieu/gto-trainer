@@ -15,6 +15,7 @@
     "build:wasm": "sh scripts/build-wasm.sh"
   },
   "dependencies": {
+    "@fontsource/be-vietnam-pro": "^6.0.2",
     "@fontsource/phudu": "^5.3.1",
     "@supabase/supabase-js": "^2",
     "@vercel/analytics": "^2.0.1",

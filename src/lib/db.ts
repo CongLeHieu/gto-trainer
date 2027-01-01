@@ -4,6 +4,7 @@ import type { PfdDecision } from './drillPreflopHistory';
 import type { BotDecision } from './play/botHistory';
 import type { RealDecision } from './realHands';
 import { lazyClient } from './lazyClient';
+import { googleEnabled } from './signIn';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -88,6 +89,18 @@ export function authStartupDone(userId: string | null): void {
 /** The Supabase client, loaded once (memoised); null when not configured. Rejects with SupabaseLoadError (retry: call again). */
 export function getSupabase(): Promise<SupabaseClient | null> {
   return supabaseConfigured ? client.get() : Promise.resolve(null);
+}
+
+/**
+ * Is Google sign-in on in the Supabase project? Asked when the sign-in form opens, so the button appears once the owner
+ * turns Google on, without a new build. False on any failure; asked again the next time.
+ */
+export async function googleSignInEnabled(): Promise<boolean> {
+  if (!supabaseConfigured) return false;
+  try {
+    const r = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key! } });
+    return r.ok && googleEnabled(await r.json());
+  } catch { return false; }
 }
 
 /** The client if it is already loaded, else null (sync: for writes that must start now, e.g. on pagehide). */

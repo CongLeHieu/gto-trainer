@@ -595,7 +595,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
         <div className="row dr-actions tr-actions">
           {actions.map(({ act: x, label, key }) => (
             <button key={x} disabled={!!res || busy} onClick={() => act(x)} aria-pressed={res ? s.act === x : undefined}
-              className={(x === 'fold' ? 'dr-act-fold' : `dr-play dr-play-${word}`) + (s.act === x ? ` dr-chosen${score ? ` dr-g-${score.grade}` : ''}` : '')}>
+              className={(x === 'fold' ? 'dr-act-fold' : 'dr-play') + (s.act === x ? ` dr-chosen${score ? ` dr-g-${score.grade}` : ''}` : '')}>
               {label} <span className="kbd">({key})</span>
               {score && score.best === x && <span className="dr-best"> ✓ tốt nhất</span>}
             </button>

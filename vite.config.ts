@@ -37,7 +37,11 @@ export default defineConfig({
   plugins: [react(), authPreload()],
   // The browsers Vite 5 built for ('modules'); the Vite 8 default (Safari 16.4+) would drop older phones, e.g. it emits
   // `@media (width<=640px)`, which they ignore.
-  build: { target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'] },
+  build: {
+    target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
+    // Small fonts stay files: inlined they grow the first CSS by 3 KB gzipped
+    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
+  },
   worker: { format: 'es' },
   // Many tests run full solves: 2-6 s here, up to twice that on a slow CI runner (the default limit is 5 s).
   test: { testTimeout: 30_000 },

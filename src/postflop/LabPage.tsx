@@ -5,7 +5,7 @@ import { PostflopLab } from '../components/PostflopLab';
 export default function LabPage() {
   return (
     <main id="main" className="pfl-page">
-      <p className="small pfl-back"><a href="./">← Về Nước Chuẩn</a></p>
+      <p className="small pfl-back"><a href="./">← Về Inlay</a></p>
       <PostflopLab />
     </main>
   );

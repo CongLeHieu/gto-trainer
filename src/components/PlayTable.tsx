@@ -117,7 +117,7 @@ export function HandTable({ v, dealing, act, next, behind }: {
             <p className="dr-prompt" role="status">{STREET_LABELS[v.ask.street]}, pot {bb(v.ask.pot)}. {v.ask.options.some((o) => o.kind === 'call') ? `Bạn cần thêm ${bb(v.ask.toCall)} để theo.` : 'Đến lượt bạn.'}</p>
             <div className="row dr-actions" ref={actions}>
               {v.ask.options.map((o, i) => (
-                <button key={o.label} className={`pfd-act pfd-${o.kind === 'bet' ? 'raise' : o.kind === 'check' ? 'call' : o.kind}`} onClick={() => act(i)}>
+                <button key={o.label} className="pfd-act" onClick={() => act(i)}>
                   {shown(o, 'hero', behind)}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / v.ask!.pot)}%</span>} <span className="kbd">({keysOf(v.ask!.options)[i]})</span>
                 </button>
               ))}
@@ -214,8 +214,9 @@ export function HandReview({ v, again }: { v: PlayView; again?: () => void }) {
           const other = deviation(d);
           const choice = choiceOf(d);
           const tag = d.who === 'bot' ? botPlay(v.log, i) : null;
+          const grade = mainGrade(v.opponent, d)?.grade;
           return (
-            <li key={i} className={`pb-step pb-${d.who}${['mistake', 'blunder'].includes(mainGrade(v.opponent, d)?.grade ?? '') ? ' pb-bad' : ''}`}>
+            <li key={i} className={`pb-step pb-${d.who}${grade ? ` dr-g-${grade}` : ''}`}>
               <p>
                 <span className="muted small">{STREET_LABELS[d.street]}</span> <b>{NAMES[d.who]}: {d.options[d.chosen].label}</b>{' '}
                 {tag && <span className="pb-tag">{tag}</span>}
