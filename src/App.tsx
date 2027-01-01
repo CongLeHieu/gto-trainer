@@ -66,7 +66,7 @@ export default function App() {
           {/* Skip link (UX-1 B-54): first focusable element; focuses <main id="main" tabIndex={-1}> without touching the URL hash (auth tokens). */}
           <a className="skip-link sr-only" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Bỏ qua tới nội dung</a>
           <header>
-            <h1 className="brand"><BrandLogo />Nước Chuẩn</h1>
+            <h1 className="brand"><BrandLogo /><span className="brand-name">Nước Chuẩn</span></h1>
             <MainNav />
             <div className="hdr-tools">
               <GlossaryButton />
