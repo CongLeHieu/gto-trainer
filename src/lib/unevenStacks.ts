@@ -126,16 +126,18 @@ export function softBounty(score: PfdScore, r: Pick<PreflopReport, 'actions'>, o
 }
 
 /** Facing an open in the SB a fold is no clear mistake while the call leads by less than this (bb): the model calls there far more than published ranges (B-134). */
-const SB_CALL_DOUBT_BB = 1;
+const SB_CALL_DOUBT_BB = 1, BB_CALL_DOUBT_BB = 0.5;
 /**
- * Two places where our ranges at unequal stacks are known to be off cost an Inaccuracy at most (QA B-129, second look): the small raise where the solution shoves, when it
- * still beats folding (the model shoves more than players and hardly knows the answers to that raise), and the fold of a thin call in the SB.
+ * Three places where our ranges at unequal stacks are known to be off cost an Inaccuracy at most (QA B-129, second look): the small raise where the solution shoves, when it
+ * still beats folding (the model shoves more than players and hardly knows the answers to that raise), the fold of a thin call in the SB, and a thin call in the BB behind a caller.
  */
 export function softUneven(score: PfdScore, r: Pick<PreflopReport, 'actions' | 'evVsFold' | 'node' | 'labels'>, cls: number): PfdScore {
   const chosen = r.actions[score.chosen], best = r.actions[score.best];
   const raised = chosen === 'raise' && best === 'allin' && r.evVsFold[score.chosen][cls] > 0;
   const folded = chosen === 'fold' && best === 'call' && r.node.kind === 'vsRaise' && r.labels.length > 2 && r.node.hero === r.labels.length - 2 && score.lossBb < SB_CALL_DOUBT_BB;
-  return (raised || folded) && score.lossBb > CALL_LOW_CAP_BB ? soften(score) : score;
+  // the BB gets about 5 to 1 after a caller and the model still folds two hands in three
+  const cheap = chosen === 'call' && best === 'fold' && r.node.kind === 'vsCall' && r.node.hero === r.labels.length - 1 && score.lossBb < BB_CALL_DOUBT_BB;
+  return (raised || folded || cheap) && score.lossBb > CALL_LOW_CAP_BB ? soften(score) : score;
 }
 const soften = (score: PfdScore): PfdScore => ({ ...score, lossBb: CALL_LOW_CAP_BB, losses: score.losses.map((x, i) => (i === score.chosen ? CALL_LOW_CAP_BB : x)), grade: 'inaccuracy', soft: true });
 

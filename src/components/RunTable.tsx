@@ -27,7 +27,7 @@ export function keyChoice({ options, size }: TableAsk, key: string): Choice | nu
 
 /** Nobody can bet any more: why, while the board comes. */
 export function RunOut({ why, skip }: { why: string; skip: () => void }) {
-  return <p className="dr-prompt" role="status">{why} Đang chia nốt board… <button className="link small" onClick={skip}>Xem luôn <span className="kbd">(Space)</span></button></p>;
+  return <p className="dr-prompt" role="status">{why} Đang chia tiếp… <button className="link small" onClick={skip}>Xem luôn <span className="kbd">(Space)</span></button></p>;
 }
 
 export function RunTable({ v, act, skip, result, icm, next, busy }: {
@@ -99,7 +99,7 @@ export function RunTable({ v, act, skip, result, icm, next, busy }: {
         {done && (
           <>
             <p className="small tr-result" role="status">{result}</p>
-            {v.runout && <p className="small muted">{v.runout} Vì vậy không có lượt nào ở các street còn lại.</p>}
+            {v.runout && <p className="small muted">{v.runout} Vì vậy bạn không có lượt nào ở các street còn lại.</p>}
             {next && <div className="row"><button className="primary" ref={button} disabled={busy} onClick={next}>Ván tiếp <span className="kbd">(Space)</span></button></div>}
             <Decisions v={v} icm={icm} />
           </>

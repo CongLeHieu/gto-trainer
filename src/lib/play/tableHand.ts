@@ -460,10 +460,17 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       if (await headsUp(combos, v.board.length === 3 ? raiser : null)) break;
       continue;
     }
-    show();
+    await watched();
     await manyWay(combos);
   }
   return finish();
+
+  /** Shows the table. He is all-in and two or more others still bet for the side pot: he sees each of their moves and streets. */
+  async function watched(): Promise<void> {
+    const on = s.inHand[hero] && s.behind[hero] < 1e-9 && !v.result;
+    show(on ? { runout: 'Bạn đã all-in. Những người còn chip vẫn cược tiếp cho side pot.', waiting: undefined, status: 'think' } : {});
+    if (on) await deps.pause?.();
+  }
 
   /** Two players: the streets of the bot game, solved live. False: only this street was played, by the rule of thumb. */
   async function headsUp(weights: Float64Array[], raiser: number | null): Promise<boolean> {
@@ -664,7 +671,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
         if (next.some((x) => x > 0)) weights[p] = next;
         move(p, (['fold', 'call', 'raise'] as const)[i], fit(up(0.6)));
       }
-      show();
+      await watched();
     }
   }
 
@@ -675,7 +682,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     s = { ...s, paid: s.paid.map((x, q) => (q === p ? x - back : x)), behind: s.behind.map((x, q) => (q === p ? x + back : x)), bet: s.bet.map(() => 0) };
     const broke = inHand.filter((q) => s.behind[q] < 0.05);
     const who = broke.map((q) => (q === hero ? 'bạn' : plan.labels[q])).join(', ');
-    const runout = broke.length === inHand.length ? 'Mọi người trong pot đã all-in, không còn ai cược được nữa.' : `${who[0].toUpperCase()}${who.slice(1)} đã all-in, không còn ai có chip để cược với ${broke.includes(hero) ? 'nhau' : 'bạn'}.`;
+    const runout = broke.length === inHand.length ? 'Mọi người trong pot đã all-in, không còn ai cược được nữa.' : `${who[0].toUpperCase()}${who.slice(1)} đã all-in, ${broke.includes(hero) ? 'trong pot chỉ còn một người có chip, nên không còn ai để cược' : 'không còn ai có chip để cược với bạn'}.`;
     v = { ...v, seats: v.seats.map((x, q) => (s.inHand[q] ? { ...x, cards: plan.cards[q] } : x)) };
     for (let k = v.board.length; ; k = k ? k + 1 : 3) {
       show({ status: 'think', ask: null, waiting: undefined, runout, board: plan.board.slice(0, k), street: (['preflop', 'flop', 'turn', 'river'] as const)[Math.max(0, k - 2)] });

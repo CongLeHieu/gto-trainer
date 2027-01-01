@@ -151,6 +151,9 @@ describe('grades at the limits', () => {
     expect(softUneven(score(1, 2, 0.86), { ...open, actions: [...open.actions], evVsFold: ev(0, -0.1, 0.76) }, 0).grade).toBe('mistake');
     const sb = { actions: ['fold' as const, 'call' as const], node: { kind: 'vsRaise' as const, hero: 1, opener: 0 }, labels };
     expect(softUneven(score(0, 1, 0.73), { ...sb, evVsFold: ev(0, 0.73) }, 0).grade).toBe('inaccuracy');
+    const bb = { actions: ['fold' as const, 'call' as const], node: { kind: 'vsCall' as const, hero: 2, opener: 0, caller: 1 }, labels };
+    expect(softUneven(score(1, 0, 0.4), { ...bb, evVsFold: ev(0, -0.4) }, 0).grade).toBe('inaccuracy');
+    expect(softUneven(score(1, 0, 0.9), { ...bb, evVsFold: ev(0, -0.9) }, 0).grade).toBe('mistake');
     expect(softUneven(score(0, 1, 1.4), { ...sb, evVsFold: ev(0, 1.4) }, 0).grade).toBe('mistake');
   });
   it('a node with one answer is not asked', () => {

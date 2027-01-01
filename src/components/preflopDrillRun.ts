@@ -313,7 +313,9 @@ async function subgame(t: number, settings: TournamentSettings, stackBb: number,
     if (r.beside !== undefined) notes.push(besideText(r, r.beside));
     if (uneven && node.kind === 'vsRaise' && node.hero === n - 2 && n > 2) notes.push('Ở SB, lời giải này call rộng hơn các solver lớn: tay call mỏng thì fold cũng ổn.');
     if (uneven && node.kind === 'rfi' && node.hero >= n - 3 && r.actions.includes('raise')) notes.push('Ở BTN và SB, mô hình này all-in nhiều hơn bàn thật. Raise nhỏ mà vẫn lời hơn fold thì chỉ bị tính tối đa mức Hơi lệch.');
-    if (node.kind === 'vsCall' && node.hero === n - 1) notes.push('Ở BB khi đã có người call, lời giải này gần như không fold; bàn thật vẫn fold những tay yếu nhất.');
+    const folds = r.summary.find((x) => x.action === 'fold')?.pct ?? 0, bbThird = node.kind === 'vsCall' && node.hero === n - 1;
+    if (uneven && bbThird && folds > 60) notes.push('Ở BB với giá rẻ thế này, lời giải fold nhiều hơn bàn thật: call thêm những tay sát nút chỉ bị tính tối đa mức Hơi lệch.');
+    if (bbThird && folds < 5) notes.push('Ở BB khi đã có người call, lời giải này gần như không fold; bàn thật vẫn fold những tay yếu nhất.');
     if (open && r.actions.includes('fold')) notes.push('Lời giải đã tính bounty của người ít chip hơn bạn. Phần bounty ăn được sau flop là ước tính, nên ở tay sát nút giữa fold và chơi tiếp, chọn khác lời giải chỉ bị tính tối đa mức Hơi lệch.');
     if (shovesForShort(r)) notes.push(SHOVES_FOR_SHORT_TEXT);
     return {

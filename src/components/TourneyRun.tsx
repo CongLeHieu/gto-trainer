@@ -508,6 +508,10 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
   /** Calling leaves him chips behind and someone else can be in with chips too: at a real table they would play on for a side pot. */
   const checksDown = !!turn && node!.action === 'call' && live[hero] > blind[hero] + turn.toCall + 1e-9
     && plan.stacks.some((_, p) => (callers.includes(p) || p > hero) && !broke[p] && live[p] > blind[hero] + turn.toCall + 1e-9);
+  /** After the shove two players or more still have chips: at a real table they play on for the side pot (BACKLOG B-135). */
+  const shover = node ? (node.action === 'call' ? node.opener : hero) : -1;
+  const sidePot = !!res && shover >= 0 && !res.acts.includes('over') && res.inHand.filter((p) => live[p] > live[shover] + 1e-9).length > 1;
+  const SIDE = `Ở bàn thật, ${sidePot && live[hero] > live[shover] + 1e-9 ? 'bạn và những' : 'những'} người còn chip vẫn cược tiếp cho side pot. Bản này chưa có phần đó nên mở hết board.`;
   const promptId = `tr-prompt-${plan.no}`;
   const need = turn && callPrice(turn);
   /** His equity against everyone in, and what the call needs (ICM included). */
@@ -591,9 +595,10 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
       {res && !run.finish && ( // after the last hand the result box above has them
         <>
           {res.inHand.length > 1 && <div className="tr-board" aria-label="Board">{plan.board.map((c, i) => (i < (s.dealing?.n ?? 5) ? <Card key={c} c={c} /> : <span key={c} className="card pb-slot" />))}</div>}
-          {s.dealing ? <RunOut why="Pot này đã all-in, không còn lượt cược." skip={hurry} /> : <p className="small tr-result" role={score ? undefined : 'status'}>{run.log.filter((x) => x.no === plan.no).map((x) => x.text).join(' · ')}</p>}
+          {s.dealing ? <RunOut why={`Pot ${fmtStack(res.pots.reduce((a, x) => a + x.amount, 0))}bb. ${sidePot ? SIDE : 'Đã all-in, không còn lượt cược.'}`} skip={hurry} /> : <p className="small tr-result" role={score ? undefined : 'status'}>{run.log.filter((x) => x.no === plan.no).map((x) => x.text).join(' · ')}</p>}
         </>
       )}
+      {over && sidePot && <p className="small muted">{SIDE}</p>}
       {over && !run.finish && <div className="row"><button className="primary" ref={nextRef} disabled={busy} onClick={go}>{nextLabel} <span className="kbd">(Space)</span></button></div>}
     </div>
   );
