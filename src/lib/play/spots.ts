@@ -80,7 +80,7 @@ export const FLOPS_PER_POT = 30;
 export const flopsOf = (pot: CalledPot): number => (pot === 'limpPot' || pot === 'isoPot' ? 20 : FLOPS_PER_POT);
 /** Stop of the flop solves (% pot) and their iteration cap (never a time limit: the build is reproducible). */
 export const FLOP_TARGET = 0.3;
-export const FLOP_MAX_ITERATIONS = 150;
+export const FLOP_MAX_ITERATIONS = 300;
 
 const same = (bets: number[], raises: number[], maxRaises: number): StreetSizes => ({ betSizes: [bets, bets], raiseSizes: [raises, raises], maxRaises });
 
