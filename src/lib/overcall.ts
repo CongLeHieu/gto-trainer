@@ -6,7 +6,7 @@ import { rng } from './cards';
 import { posts } from './chips';
 import { HAND_CLASSES } from './hands';
 import { gameUtility } from './pushfoldMulti';
-import { bustPlaces, callFreq, HandPlan, HandResult, HeroStop, resolveHand, RunStrategy } from './tourneyRun';
+import { type Bust, bustPlaces, callFreq, HandPlan, HandResult, HeroStop, resolveHand, RunStrategy } from './tourneyRun';
 
 export interface OvercallEv {
   /** EV(call) − EV(fold) in bb (ICM: bb-equivalent) and its standard error. All-in over the top is not valued: what earlier callers do then is a rule of thumb. */
@@ -50,6 +50,13 @@ function drawer(w: Float64Array, rand: () => number): () => { cls: number; combo
   };
 }
 
+/** The prize of a place, or the mean of the places that equal stacks share. */
+function sharedPrize(payouts: readonly number[], { place, ties = 0 }: Bust): number {
+  let sum = 0;
+  for (let p = place; p <= place + ties; p++) sum += payouts[p - 1] ?? 0;
+  return sum / (ties + 1);
+}
+
 /** What the hero's call is worth at `turn`; null when the ranges are empty (a player is in with a hand he never goes in with). */
 export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, deals = OVERCALL_DEALS, seed = plan.no): OvercallEv | null {
   const hero = plan.heroPos, n = plan.stacks.length, rand = rng(seed);
@@ -65,9 +72,9 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
     const key = final.map((x) => x.toFixed(4)).join();
     let v = seen.get(key);
     if (v === undefined) {
-      // two busts in one hand: he takes the place of his own stack, not half of both (TDA 22, as finishHand pays; realism 4, R-2)
-      const place = plan.game.mode === 'icm' && final[hero] <= 1e-9 ? bustPlaces(start, final, plan.left).find((b) => b.pos === hero)!.place : 0;
-      v = place ? (plan.game.payouts![place - 1] ?? 0) / chipValue : util(final)[hero];
+      // two busts in one hand: he takes the place of his own stack, half of both only with equal stacks (TDA 22, as finishHand pays; realism 4, R-2)
+      const place = plan.game.mode === 'icm' && final[hero] <= 1e-9 ? bustPlaces(start, final, plan.left).find((b) => b.pos === hero)! : null;
+      v = place ? sharedPrize(plan.game.payouts!, place) / chipValue : util(final)[hero];
       seen.set(key, v);
     }
     return v;

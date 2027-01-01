@@ -159,7 +159,7 @@ export interface RunLogLine { no: number; text: string; hero?: boolean; mark?: b
 /** A turn he decided that the push/fold solution cannot score. Calls: the price on chips alone (0..1). No equity: the solver's shoving range is not real at these depths (critic P-8). */
 export interface FreeDecision { no: number; pos: string; stackBb: number; title: string; hand: string; action: string; need: number | null }
 
-export interface RunFinish { place: number; prize: number; won: boolean; seat?: boolean; /** Out in the same hand as this many players at other tables, hand for hand: one place, the prizes shared. */ tied?: number }
+export interface RunFinish { place: number; prize: number; won: boolean; seat?: boolean; /** Out in the same hand as this many others (equal stacks at his table, or other tables hand for hand): one place, the prizes shared. */ tied?: number; /** How many of them sat at his table. */ tiedHere?: number }
 
 export interface RunState {
   v: 1;
@@ -544,7 +544,7 @@ export const fmtStack = (x: number): string => fmtBb(Math.round(x * 10) / 10);
 const cardsText = (c: readonly number[]) => c.map((x) => RANKS[x >> 2] + SUIT_SYMBOLS[x & 3]).join(' ');
 
 export const nameOf = (plan: HandPlan, p: number) => (p === plan.heroPos ? `Bạn (${plan.labels[p]})` : plan.labels[p]);
-const bustText = (plan: HandPlan, b: { pos: number; place: number }) => `${nameOf(plan, b.pos)} bị loại (hạng ${b.place})`;
+const bustText = (plan: HandPlan, b: Bust) => `${nameOf(plan, b.pos)} bị loại (${b.ties ? 'đồng ' : ''}hạng ${b.place})`;
 
 /** The cards at a showdown and who won what; empty without one. */
 export function showdownText(plan: HandPlan, res: HandResult): string[] {
@@ -590,11 +590,16 @@ export const heroIn = (plan: HandPlan, res: HandResult): boolean => {
   return a === 'walk' ? res.inHand.length > 1 : a !== null && a !== 'fold';
 };
 
-/** Bust places of the positions at 0 chips: the smaller starting stack finishes lower; `left` players were in. */
-export function bustPlaces(start: readonly number[], final: readonly number[], left: number): { pos: number; place: number }[] {
+export interface Bust { pos: number; /** The best of the places he shares. */ place: number; /** Others with the same stack out in this hand: they share place and prize. */ ties?: number }
+/** Bust places of the positions at 0 chips: the smaller starting stack finishes lower, equal stacks tie (TDA rule 22); `left` players were in. */
+export function bustPlaces(start: readonly number[], final: readonly number[], left: number): Bust[] {
   const out = final.map((x, pos) => ({ pos, x })).filter((v) => v.x <= 1e-9).map((v) => v.pos);
   out.sort((a, b) => start[a] - start[b]);
-  return out.map((pos, i) => ({ pos, place: left - i }));
+  const same = (a: number, b: number) => Math.abs(start[a] - start[b]) < 1e-6;
+  return out.map((pos) => {
+    const level = out.filter((q) => same(q, pos)).length, above = out.filter((q) => !same(q, pos) && start[q] > start[pos]).length;
+    return { pos, place: left - out.length + above + 1, ...(level > 1 ? { ties: level - 1 } : {}) };
+  });
 }
 
 /**
@@ -628,16 +633,21 @@ const HAND_FOR_HAND = 1;
 /**
  * The hero's place when `k` players at other tables go out in the same hand (B-123): before the money, hand for hand, they tie and share the
  * prizes of their places (the usual house rule; TDA rule 22 ranks only players of one table); at any other time one of them was out first.
+ * `ties`: players of his own table with the same stack, always level with him; `place` is the best place they share.
  */
-function bustFinish(st: RunState, place: number, before: number, k: number, rand: () => number): RunFinish {
+function bustFinish(st: RunState, { place, ties = 0 }: Bust, before: number, k: number, rand: () => number): RunFinish {
+  /** `up` players of other tables level with him too, or `ahead` of them out after him. */
+  const shared = (up: number, ahead = 0): RunFinish => {
+    const tied = up + ties, best = place - ahead - up;
+    let prize = 0;
+    for (let p = best; p <= best + tied; p++) prize += prizeOf(st, p);
+    return { place: best, prize: prize / (tied + 1), won: false, ...(tied ? { tied } : {}), ...(ties ? { tiedHere: ties } : {}) };
+  };
   const toGo = before - paid(st), tables = 1 + Math.round(st.fieldCount / st.settings.tableSize);
   if (k > 0 && toGo > 0 && toGo <= HAND_FOR_HAND * tables) {
-    let prize = 0;
-    for (let p = place - k; p <= place; p++) prize += prizeOf(st, p);
-    return { place: place - k, prize: prize / (k + 1), won: false, tied: k };
+    return shared(k);
   }
-  const at = place - Math.floor(rand() * (k + 1));
-  return { place: at, prize: prizeOf(st, at), won: false };
+  return shared(0, Math.floor(rand() * (k + 1)));
 }
 
 /** Busts per other table and hand at an average stack of `avgBb`. */
@@ -669,7 +679,7 @@ export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extr
     st.free = (st.free ?? 0) + t.frees.length;
     st.freeHands = [...(st.freeHands ?? []), ...t.frees].slice(-FREE_MAX);
   }
-  // Two bust in one hand: the bigger stack after the antes finishes higher (TDA rule 22).
+  // Two bust in one hand: the bigger stack after the antes finishes higher, equal ones tie (TDA rule 22).
   const busted = bustPlaces(posts({ stacks: plan.stacks, ante: plan.game.ante }).live, res.final, plan.left);
   plan.seat.forEach((i, p) => { st.seats[i]!.chips = Math.max(0, res.final[p]) * st.bb; });
   const heroBust = busted.find((b) => b.pos === plan.heroPos);
@@ -678,7 +688,7 @@ export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extr
   let left = playersLeft(st);
   const elsewhere = fieldBusts(st, left, plan.left, rand);
   if (heroBust) {
-    st.finish = bustFinish(st, heroBust.place, plan.left, elsewhere, rand);
+    st.finish = bustFinish(st, heroBust, plan.left, elsewhere, rand);
     // bigger stacks of his table that went out with him stay above him (TDA rule 22)
     const was = heroBust.place, up = was - st.finish.place;
     for (const b of busted) if (b !== heroBust && b.place <= was) b.place -= up;

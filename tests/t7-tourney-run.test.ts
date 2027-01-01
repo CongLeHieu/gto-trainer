@@ -141,6 +141,10 @@ describe('T-7 tournament run engine', () => {
   it('bust places: the smaller starting stack finishes lower', () => {
     expect(bustPlaces([5, 3, 10], [0, 0, 18], 20)).toEqual([{ pos: 1, place: 20 }, { pos: 0, place: 19 }]);
   });
+  it('bust places: equal stacks share the best of their places (TDA rule 22, B-138)', () => {
+    expect(bustPlaces([5, 5, 10], [0, 0, 20], 20)).toEqual([{ pos: 0, place: 19, ties: 1 }, { pos: 1, place: 19, ties: 1 }]);
+    expect(bustPlaces([5, 3, 5, 10], [0, 0, 0, 23], 9)).toEqual([{ pos: 1, place: 9 }, { pos: 0, place: 7, ties: 1 }, { pos: 2, place: 7, ties: 1 }]);
+  });
 
   it('auto model switches to ICM near the money', () => {
     const st = startRun(base, cfg({ start: 'mid' }), 1);

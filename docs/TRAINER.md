@@ -127,7 +127,7 @@ Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/Tourn
   and their chips). Before each hand the table is balanced to the seat count of evenly split tables (12 left on 9-max =
   6-handed); extra villains move to the field, missing seats come from it with a stack drawn log-normally around the
   field's average (the last field player takes the field's exact chips: chips are conserved). Players busted at the
-  table take the lowest places left (smaller stack after the antes lower, TDA rule 22). The field loses players at 1.2 / A busts per other
+  table take the lowest places left (smaller stack after the antes lower, equal stacks share place and prize, TDA rule 22). The field loses players at 1.2 / A busts per other
   table and hand (A = average stack in bb, clamped 0.03–0.25), a Poisson draw. Satellites end when everyone left has a
   seat.
 - **One hand.** A game of the multiway push/fold solver (stacks over 100bb capped for the solver only; ICM with the

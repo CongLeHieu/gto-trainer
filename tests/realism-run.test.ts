@@ -272,6 +272,20 @@ describe('out in the same hand as players at other tables (B-123)', () => {
     expect(end.log[end.log.length - 1].text).toContain(`(hạng ${f.place})`); // realism 10, N-5: one place in the result and in the story
     return { st, f };
   };
+  it('equal stacks of his own table out with him share place and prizes, the field or not (B-138)', () => {
+    for (const start of ['bubble', 'finalTable'] as const) for (let seed = 1; seed <= 12; seed++) {
+      const st = startRun(s, { ...defaultRunConfig(s), start }, seed), plan = dealPlan(st), h = plan.heroPos, n = plan.stacks.length, seats = Array.from({ length: n }, (_, p) => p);
+      const mate = seats.find((p) => p !== h && p < n - 2 && h < n - 2), to = seats.find((p) => p !== h && p !== mate)!;
+      if (mate === undefined) continue;
+      plan.stacks[mate] = plan.stacks[h];
+      const final = plan.stacks.slice(); final[to] += 2 * plan.stacks[h]; final[h] = final[mate] = 0;
+      const end = finishHand(st, plan, { final } as unknown as Parameters<typeof finishHand>[2], { table: { decisions: [], frees: [], text: '', involved: true } }), f = end.finish!;
+      expect(f.tiedHere).toBe(1);
+      const mean = Array.from({ length: f.tied! + 1 }, (_, i) => prizeOf(st, f.place + i)).reduce((x, y) => x + y, 0) / (f.tied! + 1);
+      expect(f.prize).toBeCloseTo(mean, 9);
+      expect(end.log[end.log.length - 1].text.split(`(đồng hạng ${f.place})`)).toHaveLength(3);
+    }
+  });
   it('on the bubble they tie and share the prizes; earlier somebody was out first', () => {
     let tied = 0, paid = 0;
     const places = new Set<number>();

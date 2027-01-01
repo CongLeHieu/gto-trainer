@@ -677,6 +677,9 @@ function FreeHands({ run }: { run: RunState }) {
   );
 }
 
+/** Who shares his place: players of his table with the same stack, and players of other tables (hand for hand). */
+const tiedWith = (all: number, here: number): string => [here && `${fmtInt(here)} người cùng bàn có stack bằng bạn`, all > here && `${fmtInt(all - here)} người ở bàn khác`].filter(Boolean).join(' và ');
+
 function Finish({ run, last }: { run: RunState; last: Pick<Shown, 'plan' | 'res'> | null }) {
   const f = run.finish!;
   const s = runSummary(run);
@@ -689,7 +692,7 @@ function Finish({ run, last }: { run: RunState; last: Pick<Shown, 'plan' | 'res'
   const restartErrors = useMemo(() => runConfigErrors(run.config, settings), [run.config, settings]);
   return (
     <div className="dr-feedback tr-finish" role="status" tabIndex={-1} ref={ref}>
-      <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${fmtInt(f.place)}/${fmtInt(run.settings.fieldSize)}`}</b>{f.tied && f.tied > 0 && <> (đồng hạng với {fmtInt(f.tied)} người ở bàn khác, bị loại cùng ván{f.prize > 0 && '; chia đều giải của các hạng đó'})</>}
+      <p className="tr-finish-title"><b>{f.won ? 'Vô địch!' : f.seat ? `Có vé (còn ${f.place} người, ai cũng có vé)` : `Bị loại ở hạng ${fmtInt(f.place)}/${fmtInt(run.settings.fieldSize)}`}</b>{f.tied && f.tied > 0 && <> (đồng hạng với {tiedWith(f.tied, f.tiedHere ?? 0)}, bị loại cùng ván{f.prize > 0 && '; chia đều giải của các hạng đó'})</>}
         {' '}— nhận {f.prize > 0 ? `${fmtBb(Math.round(f.prize * 100) / 100)} buy-in${bounty ? ' (không gồm bounty)' : ''}` : 'không có tiền thưởng'} sau {run.no} ván.</p>
       {last?.res && last.res.inHand.length > 1 && (
         <>
