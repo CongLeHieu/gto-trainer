@@ -6,4 +6,4 @@ dist
 .vercel
 .env*
 qa/scripts/*-results.json
-crates/postflop/target
+crates/*/target

@@ -1,4 +1,5 @@
 {
+  "_doc_b133": "B-133 (2027-01-01): the preflop tree grew with the cold calls and squeezes (B-47), so the first ICM solve went from under 8 s to 17.4 s; SIMD sums brought it to 12.7 s (docs/TRAINER.md 6: two more questions are asked from the sub-game at hand meanwhile, so the player rarely waits for it). drill.preflop.icmSession.max 8000 -> 16000, drill.preflop.session.chipEV.max 150 -> 250 (the larger grid files: 190 ms).",
   "_doc_b121": "B-121 (2027-01-01): lazy chunks re-based to about 8 % over the measured build (KB = 1024 bytes). They grew with shipped features, not by accident: TourneyRun 29 -> 68 KB = hands with small raises and all streets in \"Choi ca giai\" (TRAINER.md 7.1) and the review of them; PreflopStudy / preflopStudy / study = a stack per seat, ICM and bounties; worker / postflopWorker = ICM after the flop and measured pot values; Glossary = new terms; chips, drillFilter, pkoRatio, preflopIcm = their helpers. First budgets for the chunks of the bot game, the plan, the postflop lookup and the real hands. Also: spr10 river wasm memory 3.5 -> 4 MB (3.69 measured: room for the ICM table), run.hand.finalTable.9max.chipEV.reports 5 -> 12 ms (8.4 measured alone on the machine, well under a frame). First paint (index.js, index.css) keeps its budget.",
   "_doc_b18_b68": "B-18 / B-68 (exact ICM for any field, FGS; qa/reports/B-18-B-68/performance.md, 2026-12-25; shared 4 vCPU container, load 1.5-7). icm.*, multiway.solve.*.icm, drill.spot.*.icm and app.drill.firstSpot.bubble tightened to about 2x measured. Written reason for icm.bfMatrix.N9 5 -> 7: a final table without a field was cheaper with the old subset DP (1.6 -> 4.5 ms). icm.malmuthHarville.* now warm the JIT first (200 calls). fgs.N<seats>.hands<d> = serial Node solve (BENCH_ONLY=fgs), 1.5-2x measured (9-max 9.7-17.3 s between runs). app.fgs.9max.* = bench/fgsPool.app.mts (pool of 2 helpers; cancel worst of 5; not in npm run bench). bundle.fgsWorker.js holds its own solver + ICM engine (16.92 / 6.88 KB raw / gz), fgsPool.js 3.30 / 1.76; bundle.pkoRatio.js 0.75 / 0.53 -> 1.50 / 0.95 (the FgsSelect component now lands in this shared chunk); all 1.15x. bundle.icmWorker.js removed.",
   "_doc_b79": "B-79 / B-80 (Vite 8, React 19; qa/reports/B-79/skills.md; KB raw / gz). Written reason for re-basing bundle.index.js 200 / 66 -> 276 / 88.5 and .prod 205 / 68.4 -> 283 / 91 (measured + 3%; now 267.4 / 85.8): react-dom 19 is about 78 KB raw / 23 KB gz larger than 18; Vite 8 alone made index.js slightly smaller. First paint on a 4x slower CPU at 1.6 Mbps: 944 -> 1080 ms.",
@@ -97,8 +98,8 @@
     "pfd.parse.500": { "max": 10 },
     "pfd.json.500": { "max": 260 },
     "drill.preflop.prepare.main.max": { "max": 16 },
-    "drill.preflop.session.chipEV.max": { "max": 150 },
-    "drill.preflop.icmSession.max": { "max": 8000 },
+    "drill.preflop.session.chipEV.max": { "max": 250 },
+    "drill.preflop.icmSession.max": { "max": 16000 },
     "postflop.river.labDefault": { "max": 70 },
     "postflop.river.narrow.s3.r3": { "max": 140 },
     "postflop.river.wide.s2.r2": { "max": 120 },

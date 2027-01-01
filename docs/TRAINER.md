@@ -62,6 +62,12 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
   are neither dealt nor graded. The hand import and the Preflop lookup follow the same rules.
 - **Not yet.** Per-seat stacks (B-48); several hands per ICM sub-game and the other leftovers of B-45c (docs/BACKLOG.md).
 
+**Waiting (B-133, 2027-01-01).** The next hand is solved while this one is answered. With ICM that takes 3–12 s, longer than a fast answer. When it
+is not ready, the drill asks up to two more decisions of the sub-game it already has (same opener and stack, other seats, new cards; the open first),
+then waits. Not in "Drill lại" and "Stack lệch" (which has its own questions per table), nor after a change of settings or level. The sums of the
+solver run with SIMD (`crates/pairsum`), with the same bits as before. Starting an ICM solve from the chipEV answer was three times faster, but
+lines that are hardly ever reached kept wrong EVs (1–3bb on a bad all-in), so a mistake there would be graded too mildly: not used.
+
 ### 6.1 Levels, RNG, timebank, history (B-45b, built 2026-12-25)
 - **Levels** (`lib/drillPreflopLevel.ts`; the adaptive window and thresholds are §3's). A level sets the node kinds, stacks, hard
   share and modes; table, antes, open size and the EV model stay the user's. Cấp 1: RFI and BB vs open at 25–40bb, clear

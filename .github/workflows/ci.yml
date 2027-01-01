@@ -24,7 +24,7 @@ jobs:
           rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' crates/postflop/rust-toolchain.toml)" --profile minimal --target wasm32-unknown-unknown
           (cd crates/postflop && cargo test --release --locked)
           sh scripts/build-wasm.sh
-          git diff --exit-code -- src/lib/postflop/solver.wasm || { echo "solver.wasm is stale: run sh scripts/build-wasm.sh and commit it"; exit 1; }
+          git diff --exit-code -- src/lib/postflop/solver.wasm src/lib/pairSumWasm.ts || { echo "solver.wasm or pairSumWasm.ts is stale: run sh scripts/build-wasm.sh and commit it"; exit 1; }
       - run: npx tsc -p .
       - run: npm run typecheck:tests
       - run: npm test
