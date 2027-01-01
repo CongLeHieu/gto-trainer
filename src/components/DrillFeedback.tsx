@@ -31,7 +31,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
   const { score } = a;
   const { rng, timeout } = a.record.spot;
   const word = playWord(r.node.action);
-  const nameOf = (x: DrillScore['action']) => (x === 'fold' && sbFirstIn(r.stacks, r.node) ? 'không shove' : actName(x, word));
+  const nameOf = (x: DrillScore['action']) => (x === 'play' && a.over ? 'all-in lại' : x === 'fold' && sbFirstIn(r.stacks, r.node) ? 'không shove' : actName(x, word));
   const chosen = nameOf(score.action);
   const softened = !timeout && score.grade !== gradeOf(score.lossBb, score.freqChosen);
   const hand = HAND_CLASSES[deal.cls].label;
@@ -66,6 +66,7 @@ export function Feedback({ p, a }: { p: Prepared; a: Answer }) {
       {timeout && <p className="dr-timeout small">{TIMEOUT_LINE}</p>}
       {score.action === 'fold' && score.best === 'play' && sbFirstIn(r.stacks, r.node) && <p className="small">Phần mất này là so với fold. Nếu ở bàn thật bạn limp thì chưa tính được{softened && ', nên chấm nhẹ đi một bậc'}.</p>}
       {softened && playersBehind(r.stacks, r.node) && <p className="small">Lời giải coi như người sau bạn luôn fold. Thật ra họ có thể có bài mạnh, nên fold được chấm nhẹ đi một bậc.</p>}
+      {a.over && <p className="small">Điểm chỉ so vào tiền với fold. Ở bàn thật, all-in lại đuổi được người sau bạn, nhưng khi họ vẫn theo thì bạn mất nhiều chip hơn là chỉ call.</p>}
       {rng && <p className={`dr-rng-line small${rng.mixed && !rng.followed && !timeout ? ' warn' : ''}`}>{rngLine(rng, word, !!timeout)}</p>}
       <table className="icm-table small">
         <tbody>

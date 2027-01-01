@@ -1,7 +1,7 @@
 // Realism review, round 2: the drills offer and grade what a player really has (qa/reports/realism-1).
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
-import { defaultDrillConfig, type DrillScore, GRADE_LIMITS, generateSpot, gradeOf, pushFoldNote, pushFoldPrice, realShove, softFold } from '../src/lib/drill';
+import { canGoOver, defaultDrillConfig, type DrillScore, GRADE_LIMITS, generateSpot, gradeOf, pushFoldNote, pushFoldPrice, realShove, softFold } from '../src/lib/drill';
 import { fieldDraw } from '../src/lib/drillField';
 import { LEVEL_POLICY } from '../src/lib/drillLevel';
 import { dealable, defaultPfdConfig, modelDoubt, pfLosses, pfdPrice, pfdUnits, realOptions, scorePreflop } from '../src/lib/drillPreflop';
@@ -132,9 +132,18 @@ describe('round 2, played by hand (qa/reports/realism-2)', () => {
     expect(softFold(s(0.49), at(5, 'open'), true).grade).toBe('mistake');
   });
 
+  it('offers the all-in over a shove only when it can push somebody out (R-4)', () => {
+    const over = (stacks: number[], hero: number, opener: number) => canGoOver({ stacks, ante: { type: 'bb', amount: 1 } }, { action: 'call', hero, opener });
+    expect(over([6.5, 10, 10, 10], 1, 0)).toBe(true);
+    expect(over([10, 6.5, 10, 10], 1, 0)).toBe(false); // he cannot raise
+    expect(over([6.5, 10, 6, 5], 1, 0)).toBe(false); // those behind have no more than the bet
+    expect(over([6.5, 10, 10, 10], 3, 0)).toBe(false); // the last to act
+    expect(over([0.5, 10, 1, 1.5], 1, 0)).toBe(false); // the bet counts as a full big blind
+  });
+
   it('says beside the buttons that a re-shove and the players behind are missing (D-2)', () => {
     const node = { action: 'call', hero: 3, opener: 2 } as const;
-    expect(pushFoldNote([10, 10, 11, 13.5, 10, 10, 10, 10], node)).toMatch(/all-in lại/);
+    expect(pushFoldNote([10, 10, 11, 13.5, 10, 10, 10, 10], node, true)).toMatch(/all-in lại/);
     expect(pushFoldNote([10, 10, 11, 9, 10, 10, 10, 10], node)).not.toMatch(/all-in lại/);
     expect(pushFoldNote([10, 10, 11, 9, 10, 10, 10, 10], { ...node, hero: 7 })).toBeNull();
     expect(pushFoldNote(Array(8).fill(10), { action: 'open', hero: 6, opener: 6 })).not.toMatch(/drill preflop/); // that drill starts at 15bb

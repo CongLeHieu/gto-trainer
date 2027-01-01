@@ -223,6 +223,7 @@ Random tables of the push/fold drill (levels and Tự chọn; "Bàn của tôi" 
   classes ≥ 1bb from the line also uses its pure classes > 0.5bb from it; a spot with fewer than 3 classes on
   a side is redrawn (after two redraws, one class is enough).
 - Any-two (degenerate) nodes of realistic tables are skipped.
+- **All-in over a shove (R-4).** Offered (key A) when the hero has more than the bet and somebody behind him does too (`canGoOver`). The solver has one caller, so it is graded as the call: in or not; the screen says so.
 
 ## 9. Custom drills (T-9, built 2026-12-25)
 Trainer → Push/fold → "Bài drill của tôi" (lib/customDrill.ts, lib/drillFilter.ts, components/CustomDrills.tsx).

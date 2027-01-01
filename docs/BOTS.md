@@ -50,7 +50,7 @@ table; the poker-critic checks that the two agree.
 3. ~~Best response against an arbitrary fixed strategy~~ (T-11b: `actionEv` with a skew).
 
 ## T-11a as built
-- **Spots** (`src/lib/play/spots.ts`): BTN–BB 40bb, CO–BB 30bb, SB–BB 25bb, BTN–BB 20bb at a 9-handed table, BB ante 1bb, open 2.2bb.
+- **Spots** (`src/lib/play/spots.ts`): BTN–BB 40bb, CO–BB 30bb, SB–BB 25bb, BTN–BB 20bb, UTG–BB 40bb at a 9-handed table, BB ante 1bb, open 2.2bb.
   The player takes either seat; in the BB, only deals the bot opens are kept. No stack of 60bb: its small 4-bet pots are the thin
   lines to stay off. A raise that leads to a pot without solved flops (`hasFlops`: small 4-bets at 40bb, small 3-bets in a spot without a
   3-bet pot or smaller than the solved one) is left out of the options and named beside the buttons.
@@ -66,7 +66,9 @@ table; the poker-critic checks that the two agree.
   so it keeps to actions within 3 % pot of its best one. After an action the solver never takes, the player's range is left as it was.
 - **Grade**: preflop as in the preflop drill; postflop by share of the pot (under 3 % = noise, 8 %, 20 %). No grade for a flop decision
   with a hand outside the solver's range, or where the bot's line is thin.
-- **Not in it yet**: ICM, saving hands to the account and the leak profile, more spots and flops.
+- **Hands players bring** (`nearHands` in `bots.ts`, realism 10): the model's BB never flats pairs or most suited aces, so a player who did had no flop grade and the bot had no sets. Up to 200 combos per player in
+  raised pots (100 in the others), the ones that lose least by the call, are in the flop solves with next to no weight: they get a strategy and a grade, the others' answers stay.
+- **Not in it yet**: ICM after the flop, more than two players (the tournament run has both, rule-of-thumb villains).
 
 ## T-11b as built
 - **Flaws** (`src/lib/play/bots.ts`, `BOTS`): per street, shares of probability moved between actions (`postflop/skew.ts`): check → bet and
@@ -77,11 +79,13 @@ table; the poker-critic checks that the two agree.
 | Bot | Flaw |
 |---|---|
 | Hay bluff | weak hands: half of the checks become bets, 20–25 % of the folds become raises, every street |
-| Call air (float) | flop: 60 % of all folds become calls; turn and river: 40–50 % of the checks of weak hands become bets |
-| Call 3-bet nhẹ | as the opener: 60 % of the folds to a 3-bet become calls (15 % against a 3-bet shove); solver play after the flop |
+| Call air (float) | flop: 60 % of all folds become calls, when the price is not far off (`callPrice` 0.8); turn and river: 40–50 % of the checks of weak hands become bets |
+| Call 3-bet nhẹ | as the opener: 60 % of the folds to a 3-bet become calls (15 % against a 3-bet shove); after the flop in 3-bet pots 70 % of the bets of his weak hands become checks |
 | Fold quá nhiều | 45 % of the calls short of a strong hand become folds; half of the thin calls before the flop too |
-| Call quá rộng | about half of the folds with some equity become calls, 60 % of the raises become calls; solver play before the flop |
+| Call quá rộng | about half of the folds with some equity become calls, when his equity is at least 1 / 1.1 / 1.3 times the price (flop / turn / river: no more calls of a river shove with king high), 60 % of the raises become calls; solver play before the flop |
 
+- **Price** (`callPrice`, `hold` in `skew.ts` and `skew.rs`, realism 10): a fold turns into a call only with equity of at least the price times `callPrice`; `hold` is the share of a weak hand's bets that become checks.
+  Before it the best exploit of the light 3-bet caller was to slow-play strong hands, because his added hands bluffed like the solver's; now it is to bet them (`qa/scripts/r10-slow.mts`, `r10-station.mts`).
 - **Two ranges.** The solves and the GTO grade follow the bot's range as the solver plays it; the exploit follows the range as it really
   plays. Hands only the flawed bot brings are in the solves with next to no weight, so they get a strategy without changing the others'.
 - **Exploit grade.** `Solver::action_ev` with `set_skew` (Rust, `skew.rs`): the opponent plays its average strategy with the flaw on this and
@@ -124,18 +128,24 @@ table; the poker-critic checks that the two agree.
 - **Any stack.** Preflop is solved live at the hand's real stack (about 0.1 s). Flops are solved ahead at 40, 30, 22 and 17bb (`HU_SPOTS`, 340
   files) and used for the nearest stack by ratio (`huSpot`), with the ranges and all-ins of the real one (`fitStack`); `covers` puts the hands
   that only come at the other stacks into those solves. The turn and river are solved live at the real stack. Flop grades between two depths are therefore less precise.
-- **Short stacks.** Under 12.5bb only all-in or fold; there every bot plays like the solver (the flaws have no push/fold part). At 2bb or
+- **Short stacks.** Under 12.5bb only all-in or fold. The bluffer shoves wider from the SB, the over-folder shoves and calls tighter, the station calls wider (`short` in `bots.ts`, `qa/scripts/short-flaws.mts`); the floater plays like the solver. The exploit grade counts it. At 2bb or
   less the BB is all-in from blind and ante; the player in the SB still chooses fold or all-in (`shortAsk`, not graded).
 - **Every deal counts**: the bot may fold its small blind (at the 9-handed spots only hands it opens are dealt).
 - **Winning chance.** Heads-up the chance to win grows with the chips, so a loss of EV is shown as a share of the match too: 1bb costs more at high blinds.
 - **Limp** (B-46b, below): the small blind now folds 7–16 % of hands instead of 23–30 %.
 - **State** is stored after every hand; a reload deals the same hand again.
 
+## T-11e as built (realism round 10)
+- **Hands are kept** (`botHistory.ts`, `components/botHistoryRun.ts`): the graded decisions of every finished hand, in the account (table `bot_decisions`, newest 5,000, own rows only) or in the browser (`gto.botHistory:anon`, 500).
+  Hands with a hidden opponent are saved without his type. Hôm nay → "Ván đấu với bot" shows the loss by street and situation and the costliest hands.
+- **"Chơi lại ván này"**: the same cards for both, the same table and opponent; it counts neither in the totals nor in the history.
+- **Link to the lookup** under a preflop decision, when the tournament settings give the same table; otherwise it says what to change.
+
 ## B-46b as built: the small blind limps
 - **Where.** SB–BB 25bb and every heads-up hand from 12.5bb up (`playGame` sets `sbLimp` when the spot has a `limpPot`). The line is the preflop
   model's (docs/PREFLOP.md §10): limp; the BB checks, raises to 3bb (3.5bb heads-up) or jams; the limper answers, and may shove over the raise.
 - **Two more called pots**, `limpPot` (limp, check) and `isoPot` (limp, raise, call), 20 flops each (the files of the wide limped ranges are the
-  largest); 650 files (93 MB) in all. After a limp nobody has raised, so both sides bet 33 % or 75 % pot.
+  largest); 710 files in all. After a limp nobody has raised, so both sides bet 33 % or 75 % pot.
 - **Depths.** Heads-up flops are solved at 40, 30, 22 and 17bb, no longer at 20 and 15bb: at 15bb the SB has no small raise and the BB none over a limp, so their
   ranges would be empty.
 - **Flaws.** The over-folder also folds its limps to a raise or a jam; the other types limp like the solver. A raise over a limp does not count as a 3-bet.
@@ -180,8 +190,7 @@ response never earns less than the GTO strategy against the same bot; hands can 
 - **Not yet:** own sizes before the flop; small 4-bets at 40bb (no solved flops for a 4-bet pot).
 
 ## What the exploit grade may claim (realism round 4)
-- Against the light 3-bet caller the best exploit with KK is mostly to check: the hands he adds bluff as often as the solver's (`qa/scripts/r4-kk.mts`), and fold to a bet. True for this bot, not
-  a lesson for the table. `exploitGrade`: a bet or raise the solver also likes is at worst "Hơi lệch" when the exploit is only to wait; the EV loss stays.
+- Against the light 3-bet caller the best exploit with KK was mostly to check; since realism 10 his added hands stop bluffing and betting is best on most flops (`qa/scripts/r4-kk.mts`). `exploitGrade`: a bet or raise the solver also likes is at worst "Hơi lệch" when the exploit is only to wait; the EV loss stays.
 - On a line the solver hardly takes, its answers to a bet or raise are unfinished: nothing resting on them gets an exploit grade; call, check and fold do.
 - `unfinished`: an action the solver plays 10 % or more that would lose 8 % of the pot means the branch is not solved well; no GTO grade.
 - Ungraded choices show no EV losses. Rows of the bot on rare lines say that it keeps to its good actions.

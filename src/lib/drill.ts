@@ -497,10 +497,17 @@ export const sbFirstIn = (stacks: readonly number[], node: StudyNode): boolean =
 /** Players behind a hero who faces a shove: he can go all-in over it, and they can wake up; the one-caller model has neither. */
 export const playersBehind = (stacks: readonly number[], node: StudyNode): boolean => node.action === 'call' && node.hero < stacks.length - 1;
 
-/** What a player has at a real table and this shove / fold drill has not, said beside the buttons (null: nothing). */
-export function pushFoldNote(stacks: readonly number[], node: StudyNode): string | null {
+/** The hero can go all-in over the shove he faces: he has more than the bet, and so has somebody behind him who could still answer. */
+export function canGoOver(g: Pick<MultiGame, 'stacks' | 'ante'>, node: StudyNode): boolean {
+  if (node.action !== 'call') return false;
+  const { blind, live } = posts(g), to = Math.max(live[node.opener], 1) + 1e-9; // 1: a full big blind at least
+  return live[node.hero] > to && live.some((x, p) => p > node.hero && x > to && x > blind[p]);
+}
+
+/** What a player has at a real table and this shove / fold drill has not, said beside the buttons (null: nothing). `over`: canGoOver. */
+export function pushFoldNote(stacks: readonly number[], node: StudyNode, over = false): string | null {
   if (playersBehind(stacks, node)) {
-    return `${stacks[node.hero] > stacks[node.opener] ? 'Bàn thật bạn còn all-in lại được để đuổi người sau; ở đây call và all-in lại tính như nhau. ' : ''}Lời giải coi như những người sau bạn fold hết, nên với tay sát mức, fold vẫn được chấm nhẹ tay.`;
+    return `Lời giải coi như những người sau bạn fold hết, nên ${over ? 'call và all-in lại được chấm như nhau; ' : ''}với tay sát mức, fold vẫn được chấm nhẹ tay.`;
   }
   if (!realShove(stacks, node)) return 'Ở độ sâu này ngoài đời hiếm ai open shove: xem đây là bài tập của mô hình push/fold.';
   if (sbFirstIn(stacks, node)) return `Bàn thật SB còn limp và raise nhỏ. Ở đây chỉ so shove với fold${effectiveStack(stacks as number[], node) >= SB_LIMP_DRILL_BB ? '; luyện limp ở drill preflop 15–60bb' : ', chưa tính được limp'}.`;

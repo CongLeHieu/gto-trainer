@@ -50,7 +50,8 @@ export interface Solved { spot: DrillSpot; r: WithUnits<DrillSolution[number]>; 
  * run size without the skipped items; `modes`: RNG / timebank of the hand; `roll`: the RNG roll (RNG mode only).
  */
 export interface Prepared extends Solved { deal: DealtHand; level: DrillLevel | null; pos?: [number, number]; modes: DrillModes; roll?: number }
-export interface Answer { score: DrillScore; record: DrillRecord }
+/** `over`: he went all-in over the shove; the solver has one answer for that and a call. */
+export interface Answer { score: DrillScore; record: DrillRecord; over?: boolean }
 /**
  * `turn`: "Bàn của tôi" with rotation, the turn of the next spot (DrillRun; kept by a 'resume' start, QA B-58 R-1). `drill`:
  * a custom drill (T-9), run on its own config and settings as Tự chọn whatever the level.
@@ -310,9 +311,9 @@ export function DrillTab({ user }: { user: User | null }) {
   const applies = !!st.active && !custom && st.active.settings !== settings && !blockedStart;
   useEffect(() => { if (applies) withRun((m) => m.applySettings(settings)); }, [applies, settings]);
   // A hand is only shown by the engine, so R is loaded whenever there is one to answer.
-  const act = useCallback((action: DrillAction) => R?.answerSpot(action, uid), [uid]);
+  const act = useCallback((action: DrillAction | 'over') => R?.answerSpot(action, uid), [uid]);
 
-  // Keyboard: S = shove (open), C = call (facing a shove), F = fold, Space / Enter = next. One listener.
+  // Keyboard: S = shove (open), C = call (facing a shove), A = all-in over it, F = fold, Space / Enter = next. One listener.
   const blocked = useSettingsDialogOpen();
   const keys = useRef({ act, blocked });
   keys.current = { act, blocked };
@@ -341,6 +342,7 @@ export function DrillTab({ user }: { user: User | null }) {
       const k = e.key.toLowerCase();
       const node = s.cur?.r.node.action;
       if ((k === 's' && node === 'open') || (k === 'c' && node === 'call')) keys.current.act('play');
+      else if (k === 'a') keys.current.act('over');
       else if (k === 'f') keys.current.act('fold');
       else if ((e.key === ' ' || e.key === 'Enter') && !native && s.answer) { e.preventDefault(); R?.next(); }
     };
