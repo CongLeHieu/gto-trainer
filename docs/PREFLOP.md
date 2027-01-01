@@ -1060,9 +1060,32 @@ k raises → each seat behind, in order: fold | call | 3-bet | all-in
 - Sizes follow the shorter stack of the pair (a third / half of it, §2). Called pots: §2.1 at the pair's effective SPR.
 - ICM (§9.5) takes the same stacks. Bounties: `preflopIcmGame(…, { icm, bounty })` = the push/fold payoff game
   (pushfoldMulti `gameUtility`), only with own stacks (B-61). The winner of a busted player's last chips gets his bounty;
-  two busted at once are paid one by one. How often the stacks go in after a called pot is measured
-  with our postflop solver (`scripts/measure-bounty.ts`, `stacksIn`, B-129): on chips 9 % at SPR 2.9, 6 % at 6.2, about half under ICM, and a third more per pot-sized bounty (until
-  2027-01-01 the bounty counted as money in the pot, which overdid it 3 to 4 times at 20bb).
+  two busted at once are paid one by one.
+- Bounties in a called pot that is played on (B-129, 2027-01-01). `scripts/measure-bounty.ts` solves called pots with our postflop solver and reads per hand how
+  often it takes the other's last chips. That share is steep in the hand's equity e and hardly depends on the bounty: about 0.52·e^1.55 at SPR 1, 0.38·e^2.3 at
+  2, 0.32·e^3.8 at 4 (`realization.ts` `BUST_KNOTS`, `pairBust`); what a bounty adds to the hand's EV is this share times the bounty. Before, every hand got the same share,
+  72o as much as AA, and the solver played 2 to 3 times too many hands.
+- Counted in full, this still plays too wide (UTG+1 30 %, the SB defends 77 %). So half of it counts from SPR 1 on (all of it with nothing behind), and a fifth of that
+  in a pot of three (`BOUNTY_COUNTS`, `BUST_THREE`): two numbers **set by hand** to published GTO Wizard figures, not derived. `qa/scripts/pko-published.mts`:
+
+| 1000 entries, 75 % left, stacks 18 / 25 / 16 / 53 / 20 / 37 / 19 / 12bb | GTO Wizard, no bounties → PKO | ours, ICM → ICM + bounty |
+| --- | --- | --- |
+| UTG+1 opens | 18 → 21.8 % | 19.3 → 22.2 % |
+| HJ against him, plays | 10.9 → 19.7 % | 11.7 → 15.5 % |
+| SB against him, plays | 19.8 → 25.9 % | 31.5 → 43.2 % |
+| BB against him, plays | 77.4 → 81.8 % | 63.0 → 84.4 % |
+| HJ opens | 24 → 32.8 % | 24.8 → 33.3 % |
+| BTN 37bb opens over 19 / 12bb blinds | min-open 24.8 → 30.1 % (shoves not given) | raise 18.4 → 3.3 %, all-in 21.8 → 49.1 % |
+| SB 19bb shoves into 12bb | 41.4 → 61 % | 53.6 → **91.9 %** |
+| BTN 25bb, blinds 25 / 25 (bbzpoker) | 44.6 % | 43.5 % (raise 15.5, all-in 28.0) |
+| BTN 25bb covered by 30 / 35 | 37.3 % | 37.0 % (raise 33.2, all-in 3.8) |
+| BTN 40bb covers 25 / 20 | 53.4 % | 52.9 % (raise 26.8, all-in 26.1) |
+| BTN covered by / covers both blinds, 40bb average, half the field left | 41.9 / 54.1 % | 43.1 / 58.0 % |
+
+  The stacks of the last two rows and all bounties are our reading of the articles. Weak spot: flats with short blinds behind, above all in the SB, are too wide, and over short blinds the BTN and the SB
+  shove far more than published (small open and all-in are within 0.2bb on the BTN; in the SB up to 0.9bb, so a small raise that beats folding costs an Inaccuracy at most in the exercise, `softUneven`). The exercise does not ask about an open that is under a third of the opener's play (`rareOpen`).
+- A player who is already all-in beside two deeper ones keeps the whole pot he wins (QA B-129 P-1): until 2027-01-01 the spread of the results gave about a third of it to the other
+  two, under ICM too, so re-shoves of 10–17bb looked too weak. Check: with bounties of 0 the answers equal plain chipEV (`tests/b129-bounty.test.ts`).
 - Later openers follow §9.5: with at most two of them they are solved under the same payoffs, else they play chipEV.
   With own stacks those chipEV answers are solved on the spot and stop early (`roughOpener`): same ranges to 0.1 point, UTG 9-max 23 s instead of 43.
 - Imported hands (`hhAnalysis.ts` `ownStacksPlan`): scored on the grid at the nearest uniform stack first; an inaccuracy or worse is

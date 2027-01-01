@@ -93,18 +93,16 @@ lines that are hardly ever reached kept wrong EVs (1–3bb on a bad all-in), so 
   once. Hero from 10bb, at most 60bb at stake: this also covers the re-shove over a small open at 10–14bb and the all-in over a short shove (R-4).
 - Near the money and later the stacks spread more; a re-shove from 14bb or less comes up three times as often. A shove that nobody would fold to is not asked.
 - A question needs stacks that differ by half or more among the players who matter. ICM: only the last openers (their later seats are solved with ICM too).
-- PKO / KO: the sub-game is solved without bounties. Where the hero can call the all-in of somebody he covers, equity × bounty is added to the call
-  (`withBounty`), against the range that is shoved for chips. In pots that are still played the bounty is not counted: the screen says so, a hand that chips fold
-  is dealt only when it trails by enough that a bounty does not change it (`clearFold`: 0.25bb as opener, 0.6bb facing an open, 0.1bb in ICM; measured with
-  `qa/scripts/uneven-foldband.mts`; those folds are 35 % of the questions there), and a bolder answer than the chips' best costs an Inaccuracy at most (`softBounty`). Only within those same limits: AA shoved for 40bb stays a mistake. The same cap holds for passing on a thin
-  all-in when somebody who covers the hero would call for his bounty, for a thin call of such a player's shove, and for folding a call that only the bounty makes with players behind.
+- PKO / KO: the sub-game is solved with the bounties (B-129, PREFLOP.md §12), so opens, flats, re-shoves and calls are graded with them, and the villains' ranges count them
+  too. What a bounty won after the flop is worth is an estimate: where the hero can still win one, playing on instead of folding (or the other way round) costs an
+  Inaccuracy at most while it trails by less than a tenth of that bounty (`softBounty`), and a flat outside the BB that leads the fold by less than that
+  (or than 0.25bb, in every event) is not dealt (`unevenClasses`): flats with players behind are still wider than published ones (B-134). Nor is a small open that the opener makes with less than a
+  third of the hands he plays (`rareOpen`).
 - Value of a bounty, in every view (`pushfoldMulti.ts` `bountyPrice`): the cash paid now × chips in play / (prizes not paid yet + bounties left), × (1 − 2 / players left):
   a starting bounty of a 50 % PKO is a quarter of a stack on the first hand, 9.4bb in GTO Wizard's example (200 entries, 70 % left, 50bb) and nothing heads-up, where the winner takes
   both heads anyway. Until round 8 it was 2–3 times as much. In ICM the bounty keeps its cash value and every chip also gets its share of
   the bounties still on the heads (`bounty.later`, in proportion to the stack, B-128): the risk premium on the bubble of a 50 % PKO drops from 12.6 to 8.5 points (30bb against 41bb).
   Not modelled: a big stack wins more than its share, because it covers more players.
-- With that value the solver's own bounty model (PREFLOP.md §12) opens and calls all-ins sensibly but still flats an open too wide (UTG+2 39 % over a short UTG+1), and takes
-  5–14 s a table: not used for grades yet (B-129).
 - Decisions keep the table (`spot.stacks`, `spot.bounties`), are filed under the nearest grid stack and can be drilled again; "Xem lời giải" is not offered (Study shows the settings' own table).
 - B-93: a saved "Thiết lập giải" reaches the running drill (preflop, and the random push/fold drill) from the next hand; the session goes on. Steps of the daily plan and custom drills keep their own.
 
@@ -198,6 +196,10 @@ Engine `play/tableHand.ts` (`playTable`), records `play/tableRun.ts`, screen `co
   on a flop where he raised last: the villain checks, or he is first, so his options (`firstBets`) are known; the answer is played once the flop is solved. Clear folds made for him still wait for the
   solution. Once he has folded, villains with 15bb or more play the shipped grid (away from the money): nothing is solved for a hand he only watches. In our test container with 3 s of thinking: about 0 s before a
   preflop question, 0–7 s after the answer, a flop up to 20 s less the thinking. Two flop sizes do not reach a gradable precision in that time (`qa/scripts/flop-sizes.mts`: about 2 % pot).
+- **Run-outs (2027-01-01, asked by the user).** When nobody can bet any more, `runOut` opens the hands, gives back what nobody called, says why there is no more betting (`runout`) and deals flop, turn and
+  river 1.1 s apart (Space: at once); the push/fold hands do the same on screen (`dealOut` in TourneyRun.tsx). The hand is saved first, so a reload does not ask again. Check: `qa/scripts/run-out.cjs`.
+- **Close gaps.** Where the grade forgives a loss inside the model's error the real gap is shown ("ổn, kém 0.04bb", `close`), and an option the solution lacks says so.
+- **How many turns a hand has** (`qa/scripts/run-turns.mts`, 9 players, a tight-aggressive hero): about 1 hand in 8 has two turns or more at 20 and at 40bb; a flop is dealt in about half of all hands at 40bb and a quarter at 20bb.
 - QA: qa/reports/realism-6/; `qa/scripts/table-sim.mts` (Node), `realism6-referee.mts` (rules), `run-table.cjs` (browser).
 
 ### 7.2 Exercise "Gặp shove và call" (R-4, built 2027-01-01)

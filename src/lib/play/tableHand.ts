@@ -57,7 +57,7 @@ export interface TableSeat { label: string; behind: number; bet: number; inHand:
 export interface TableAct { seat: number; street: PlayStreet; text: string }
 export interface TableAsk { street: PlayStreet; options: PlayOption[]; pot: number; toCall: number; size?: SizeRange; /** The choice will not be graded, and why. */ ungraded?: string; /** Which of the choices are not. */ note?: string }
 /** A choice of the hero: `PlayDecision` as in the bot game, `reason`: why it has no grade, in words. */
-export interface TableDecision extends PlayDecision { title: string; reason?: string; /** What the grade rests on, in words: the equity he had and needed. */ how?: string; /** Lost by the choice and at stake (bb); `share`: of the prizes, near the money. */ lost?: number; stake?: number; share?: number }
+export interface TableDecision extends PlayDecision { title: string; reason?: string; /** What the grade rests on, in words: the equity he had and needed. */ how?: string; /** Lost by the choice and at stake (bb); `share`: of the prizes, near the money. */ lost?: number; stake?: number; share?: number; /** By option, where the grade forgives a gap inside the model's error: the gap (bb). */ close?: number[] }
 export interface TableView {
   no: number;
   hero: number;
@@ -72,6 +72,8 @@ export interface TableView {
   status: 'ask' | 'think' | 'done';
   /** What the solver is doing while the hero waits. */
   waiting?: string;
+  /** The hero is in a pot where nobody can bet any more, and why: the hands are open and the rest of the board comes street by street. */
+  runout?: string;
   ask: TableAsk | null;
   result: HandResult | null;
 }
@@ -82,10 +84,12 @@ export interface TableDeps {
   /** `signal`: the solve was begun ahead and is not needed any more. */
   solve(...a: [...Parameters<PlayDeps['solve']>, AbortSignal?]): ReturnType<PlayDeps['solve']>;
   choose(v: TableView): Promise<Choice>;
+  /** Between the streets of a run-out (none: no pause). */
+  pause?(): Promise<void>;
   show(v: TableView): void;
 }
 
-interface Scored { grade: DrillGrade | null; loss: number[] | null; freq: number[] | null; best?: number; reason?: string; /** What the choice lost, by the usual size when he typed one near it. */ lost?: number }
+interface Scored { grade: DrillGrade | null; loss: number[] | null; freq: number[] | null; best?: number; reason?: string; /** What the choice lost, by the usual size when he typed one near it. */ lost?: number; close?: number[] }
 
 const noScore = (reason?: string, freq: number[] | null = null): Scored => ({ grade: null, loss: null, freq, reason });
 
@@ -349,7 +353,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
     // his own size near the solution's is one more option, worth the same
     if (score?.loss && score.lost !== undefined && chosen === score.loss.length) score = { ...score, loss: [...score.loss, score.lost], freq: score.freq && [...score.freq, NaN] };
     v = { ...v, decisions: [...v.decisions, {
-      who: 'hero', street: 'preflop', options, chosen, pot, title: titleOf(), freq: score?.freq ?? null, loss: score?.loss ?? null, grade: score?.grade ?? null, ...(score?.best !== undefined ? { best: score.best } : {}),
+      who: 'hero', street: 'preflop', options, chosen, pot, title: titleOf(), freq: score?.freq ?? null, loss: score?.loss ?? null, grade: score?.grade ?? null, ...(score?.best !== undefined ? { best: score.best } : {}), ...(score?.close?.some((x) => x >= 0.005) ? { close: score.close } : {}),
       ...(score?.grade ? costOf(score.loss!, chosen, d!.chip) : { reason: score?.reason ?? ungraded ?? NO_PREFLOP }),
     }] };
     const known = played && played.kinds.includes(kind) && !off ? played : null;
@@ -384,7 +388,7 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       const r = preflopReport(d.res!, node);
       if (r.reach && r.reach[cls] < 0.005 && !facesJam) return noScore(NO_REASON.offRange);
       const x = scorePreflop(r, cls, i), best = shown.indexOf(d.kinds[x.best]);
-      return { grade: x.grade, loss: by(x.losses).map((y, a) => (d.kinds.indexOf(shown[a]) === i ? x.lossBb : y)), freq: by(freq), lost: x.lossBb, ...(best >= 0 ? { best } : {}) };
+      return { grade: x.grade, loss: by(x.losses).map((y, a) => (d.kinds.indexOf(shown[a]) === i ? x.lossBb : y)), freq: by(freq), lost: x.lossBb, ...(best >= 0 ? { best } : {}), close: by(x.ev.map((e, a) => (a !== x.best && x.losses[a] === 0 ? Math.max(0, x.ev[x.best] - e) : 0))) };
     }
     const ev = sol.ev.map((e) => e[cls]), top = Math.max(...ev), loss = ev.map((e) => top - e);
     if (!ev.every(Number.isFinite) || freq.some((f, a) => f >= 0.25 && loss[a] >= 0.3)) return noScore(NO_REASON.unstable, by(freq));
@@ -456,10 +460,17 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
       if (await headsUp(combos, v.board.length === 3 ? raiser : null)) break;
       continue;
     }
-    show();
+    await watched();
     await manyWay(combos);
   }
   return finish();
+
+  /** Shows the table. He is all-in and two or more others still bet for the side pot: he sees each of their moves and streets. */
+  async function watched(): Promise<void> {
+    const on = s.inHand[hero] && s.behind[hero] < 1e-9 && !v.result;
+    show(on ? { runout: 'Bạn đã all-in. Những người còn chip vẫn cược tiếp cho side pot.', waiting: undefined, status: 'think' } : {});
+    if (on) await deps.pause?.();
+  }
 
   /** Two players: the streets of the bot game, solved live. False: only this street was played, by the rule of thumb. */
   async function headsUp(weights: Float64Array[], raiser: number | null): Promise<boolean> {
@@ -660,12 +671,29 @@ export async function playTable(plan: HandPlan, rules: TableRules, deps: TableDe
         if (next.some((x) => x > 0)) weights[p] = next;
         move(p, (['fold', 'call', 'raise'] as const)[i], fit(up(0.6)));
       }
-      show();
+      await watched();
     }
   }
 
-  function finish(): TableView {
+  /** Nobody can bet any more: the hands are opened and the rest of the board is dealt as at a table, one street after the other. */
+  async function runOut(): Promise<void> {
+    const inHand = playersIn(s), top = Math.max(...s.paid), p = s.paid.indexOf(top), back = top - Math.max(...s.paid.filter((_, q) => q !== p));
+    // what nobody called goes back to him
+    s = { ...s, paid: s.paid.map((x, q) => (q === p ? x - back : x)), behind: s.behind.map((x, q) => (q === p ? x + back : x)), bet: s.bet.map(() => 0) };
+    const broke = inHand.filter((q) => s.behind[q] < 0.05);
+    const who = broke.map((q) => (q === hero ? 'bạn' : plan.labels[q])).join(', ');
+    const runout = broke.length === inHand.length ? 'Mọi người trong pot đã all-in, không còn ai cược được nữa.' : `${who[0].toUpperCase()}${who.slice(1)} đã all-in, ${broke.includes(hero) ? 'trong pot chỉ còn một người có chip, nên không còn ai để cược' : 'không còn ai có chip để cược với bạn'}.`;
+    v = { ...v, seats: v.seats.map((x, q) => (s.inHand[q] ? { ...x, cards: plan.cards[q] } : x)) };
+    for (let k = v.board.length; ; k = k ? k + 1 : 3) {
+      show({ status: 'think', ask: null, waiting: undefined, runout, board: plan.board.slice(0, k), street: (['preflop', 'flop', 'turn', 'river'] as const)[Math.max(0, k - 2)] });
+      await deps.pause?.();
+      if (k === 5) return;
+    }
+  }
+
+  async function finish(): Promise<TableView> {
     const inHand = playersIn(s), shown = inHand.length > 1, board = plan.board;
+    if (shown && s.inHand[hero] && v.board.length < 5) await runOut();
     const { final, pots } = settle({
       stacks: plan.stacks, ante, anteType: plan.game.ante.type, bet: s.paid, inHand: s.inHand, score: (p) => evaluate([...plan.cards[p], ...board]),
     });

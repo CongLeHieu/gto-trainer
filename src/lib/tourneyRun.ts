@@ -671,6 +671,9 @@ export function finishHand(prev: RunState, plan: HandPlan, res: HandResult, extr
   const elsewhere = fieldBusts(st, left, plan.left, rand);
   if (heroBust) {
     st.finish = bustFinish(st, heroBust.place, plan.left, elsewhere, rand);
+    // bigger stacks of his table that went out with him stay above him (TDA rule 22)
+    const was = heroBust.place, up = was - st.finish.place;
+    for (const b of busted) if (b !== heroBust && b.place <= was) b.place -= up;
     heroBust.place = st.finish.place; // the story names the same place as the result
   }
   st.log.push({ no: plan.no, text: t ? [t.text, ...busted.map((b) => bustText(plan, b))].join(' → ') : handText(plan, res, busted), ...(heroInvolved ? { hero: true } : {}) });

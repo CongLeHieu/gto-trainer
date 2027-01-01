@@ -51,6 +51,63 @@ describe('a hand with small raises', () => {
     }
   }, 120_000);
 
+  // The user, 2027-01-01: after an all-in the whole board was there at once. And no street is skipped while somebody can still bet.
+  it('a pot where nobody can bet any more is dealt street by street with the hands open', async () => {
+    let seen = 0;
+    for (let seed = 1; seed < 40 && seen < 3; seed++) {
+      const { plan } = deal(seed, 15), views: TableView[] = [], want = total(plan.stacks);
+      let pauses = 0;
+      const v = await playTable(plan, rules, { ...deps((x) => { const o = x.ask!.options, jam = o.findIndex((y) => y.kind === 'allin'); return jam >= 0 ? jam : o.findIndex((y) => y.kind === 'call' || y.kind === 'check'); }, views), pause: async () => { pauses++; } });
+      const dealt = views.filter((x) => x.runout && x.status !== 'done');
+      if (!dealt.length) { expect(v.result!.inHand.length > 1 && v.result!.inHand.includes(v.hero) && v.acts.every((a) => a.street === 'preflop')).toBe(false); continue; }
+      seen++;
+      expect(dealt.map((x) => x.board.length)).toEqual([0, 3, 4, 5].slice(-dealt.length));
+      expect(pauses).toBe(dealt.length);
+      for (const x of dealt) {
+        expect(x.ask).toBeNull();
+        expect(x.seats.every((y) => !y.inHand || !!y.cards)).toBe(true);
+        expect(x.seats.filter((y) => y.inHand && y.behind > 0.05).length).toBeLessThan(2);
+        expect(total(x.seats.map((y) => y.behind)) + x.pot).toBeCloseTo(want, 6);
+      }
+      expect(v.runout).toMatch(/đã all-in/);
+      expect(total(v.result!.final)).toBeCloseTo(want, 6);
+    }
+    expect(seen).toBe(3);
+  }, 120_000);
+
+  it('the hero all-in, two others with chips: their side pot is played move by move before his eyes', async () => {
+    let seen = 0;
+    for (let seed = 1; seed < 80 && !seen; seed++) {
+      const { plan } = deal(seed, 40), views: TableView[] = [];
+      plan.stacks[plan.heroPos] = 3;
+      let pauses = 0;
+      const v = await playTable(plan, rules, { ...deps((x) => { const o = x.ask!.options, jam = o.findIndex((y) => y.kind === 'allin'); return jam >= 0 ? jam : o.findIndex((y) => y.kind === 'call' || y.kind === 'check'); }, views), pause: async () => { pauses++; } });
+      const side = views.filter((x) => x.status !== 'done' && x.runout?.includes('side pot'));
+      if (!side.length) continue;
+      seen++;
+      expect(side[0].board.length).toBe(3);
+      expect(pauses).toBeGreaterThanOrEqual(side.length);
+      for (const x of side) expect(x.seats.filter((y) => y.inHand).length).toBeGreaterThan(1);
+      expect(total(v.result!.final)).toBeCloseTo(total(plan.stacks), 6);
+    }
+    expect(seen).toBe(1);
+  }, 120_000);
+  it('two out in one hand: the bigger stack finishes higher, also when others go out elsewhere (TDA rule 22)', () => {
+    let n = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const { st, plan } = deal(seed, 20), h = plan.heroPos, big = plan.stacks.findIndex((x, p) => p !== h && x > plan.stacks[h] + 1), w = plan.stacks.findIndex((_, p) => p !== h && p !== big);
+      if (big < 0) continue;
+      const final = [...plan.stacks];
+      final[w] += final[h] + final[big]; final[h] = final[big] = 0;
+      const e = finishHand(st, plan, { final } as never, { table: { decisions: [], frees: [], text: '', involved: true } });
+      const other = /bị loại \(hạng (\d+)\)/g, places = [...e.log[e.log.length - 1].text.matchAll(other)].map((x) => +x[1]);
+      expect(Math.max(...places)).toBe(e.finish!.place);
+      expect(new Set(places).size).toBe(2);
+      n++;
+    }
+    expect(n).toBeGreaterThan(10);
+  });
+
   it('asks the hero at every turn he has: nobody checks, folds or calls for him', async () => {
     for (const seed of [5, 6, 8, 9]) {
       const { plan } = deal(seed);

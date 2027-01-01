@@ -7,7 +7,7 @@
 // the reason, instead of being guessed. chipEV, unless the player says the payouts and the players left (HhSetup, B-100): then every
 // decision is solved live at the hand's own stacks with ICM and / or the bounties.
 import { okNote, CALL_LOW_NOTE, SOFT_NOTE, JAM_DEALT_MAX, pfLosses, reached, realOptions, stableClass } from './drillPreflop';
-import { bountyOpen, heroHunted, softBounty, withBounty } from './unevenStacks';
+import { bountyOpen, bountyToCall, softBounty } from './unevenStacks';
 import { type HhSetup, isBountyHand, setupGame, setupModel } from './hhSetup';
 import { gradeOf, pushFoldSkip, scoreDecision, softFold, type DrillGrade } from './drill';
 import type { HeroPreflopSpot, ParsedHand } from './handHistory';
@@ -17,7 +17,7 @@ import { isoSize, preflopGameErrors, preflopSizes, PREFLOP_MAX_STACK, SEAT_MIN_S
 import { PF_GRID } from './preflopGrid';
 import { actionLabel, besideSeat, callNode, isCallKind, isCallVsJam, limpNode, nodeDepth, nodeSolution, shortBehind, villainOf, PF_NODE_GROUPS, preflopReport, type PreflopChoice, type PreflopNode, type PreflopReport } from './preflopStudy';
 import type { PreflopSolution } from './preflopService';
-import { preflopIcmFullChain, preflopIcmGameErrors, preflopModelName, laterBountiesOnly } from './preflopIcm';
+import { preflopIcmFullChain, preflopIcmGameErrors, preflopModelName} from './preflopIcm';
 import { bountyPayoff, MAX_STACK_BB, type MultiGame } from './pushfoldMulti';
 import type { StudyNode, StudyReport } from './study';
 
@@ -382,7 +382,8 @@ const NO_NODE: Uncovered = { model: null, reason: 'Với stack thật của bàn
  */
 const SURE_FOLD = { rfi: 0.15, later: 0.3 }, SURE_FOLD_BOUNTY = { rfi: 0.25, later: 0.6 };
 function sureFold(r: HhScore | Uncovered, kind: PreflopNode['kind'], bounty: boolean): boolean {
-  if (!('options' in r) || !r.options || r.chosen !== 'Fold' || r.lossBb > 0) return false;
+  // Facing an all-in the bounty is worth equity × several bb: chips alone do not settle that fold (QA B-129 P-3).
+  if (!('options' in r) || !r.options || r.chosen !== 'Fold' || r.lossBb > 0 || (bounty && isCallVsJam(kind))) return false;
   const need = (bounty ? SURE_FOLD_BOUNTY : SURE_FOLD)[kind === 'rfi' ? 'rfi' : 'later'], others = r.options.filter((o) => o.label !== 'Fold');
   return others.length > 0 && others.every((o) => o.ev < -need);
 }
@@ -409,22 +410,19 @@ async function analyzeWith(u: HhSetup, model: { icm: boolean; bounty: boolean },
   if (own.action === 'allin' && shortBehind(own.game.stacks!, own.node, nodeDepth(own.game, own.node))) return { plan: own, result: { model: null, reason: 'Sau bạn có stack rất ngắn: mô hình coi all-in sâu ngang với raise nhỏ nên không chấm' } };
   const pay = setupGame(u, hand, own.game.stacks!, model);
   if ('reason' in pay) return { plan: own, result: { model: null, reason: pay.reason } };
-  const { bounty } = pay.game, icm: MultiGame = { ...laterBountiesOnly(pay.game), ante: own.game.ante };
-  if (model.icm && preflopIcmGameErrors(own.game, icm).length) return { plan: own, result: NO_NODE };
-  const sol = await solvers.preflop(own.game, own.node.opener, model.icm ? icm : undefined);
+  const { bounty } = pay.game, icm: MultiGame = { ...pay.game, ante: own.game.ante };
+  if (preflopIcmGameErrors(own.game, icm).length) return { plan: own, result: NO_NODE };
+  const sol = await solvers.preflop(own.game, own.node.opener, icm);
   if (!nodeSolution(sol, own.node) || besideSeat(sol, own.node) !== null) return { plan: own, result: NO_NODE };
   const r = preflopReport(sol, own.node, sol.equities);
   if (!bounty) return { plan: own, result: unit(scorePreflop(own, r)) };
-  // As the exercise "Stack lệch" (unevenStacks.ts): the bounty is added where a call wins it with the pot; elsewhere it makes the grade milder.
-  const { stacks } = own.game, { hero } = own.node, covers = (p: number) => stacks![hero] >= stacks![p], unitBb = bountyPayoff({ bounty }, 1) / (sol.icm?.chipValue ?? 1);
-  const paid = withBounty(r, covers, bounty.units[villainOf(own.node)] * unitBb), sc = scorePreflop(own, paid);
+  // As the exercise "Stack lệch" (unevenStacks.ts): what a bounty won after the flop is worth is an estimate, which makes close grades milder.
+  const live = preflopSizes(own.game, own.node.opener).allIn, { hero } = own.node, covers = (p: number) => live[hero] >= live[p], unitBb = bountyPayoff({ bounty }, 1) / (sol.icm?.chipValue ?? 1);
+  const paid = bounty.units.map((u) => u * unitBb), sc = scorePreflop(own, r);
   if (!('grade' in sc)) return { plan: own, result: sc };
-  const open = bountyOpen(paid, covers), chosen = paid.actions.indexOf(own.action);
-  const soft = softBounty(
-    { chosen, best: paid.best[own.cls], ev: [], freq: [], lossBb: sc.lossBb, losses: paid.actions.map(() => 0), stakeBb: 0, grade: sc.grade }, paid, own.cls,
-    { open, hunted: heroHunted(paid, (p) => stacks![p] >= stacks![hero]), icm: model.icm, chip: paid === r ? null : r },
-  );
-  const notes = [...sc.notes, ...(paid !== r ? [`Đã cộng bounty của người shove (khoảng ${fmt(bounty.units[villainOf(own.node)] * unitBb)}bb nếu thắng)`] : open ? ['Pot còn đánh tiếp: bounty chưa được cộng, ngoài đời chơi rộng hơn một chút'] : []), ...(soft.bounty ? ['Chấm nhẹ đi vì phần bounty chưa chắc chắn'] : [])];
+  const call = bountyToCall(r, covers, paid);
+  const soft = softBounty({ chosen: r.actions.indexOf(own.action), best: r.best[own.cls], ev: [], freq: [], lossBb: sc.lossBb, losses: r.actions.map(() => 0), stakeBb: 0, grade: sc.grade }, r, bountyOpen(r, covers, paid));
+  const notes = [...sc.notes, ...(call ? [`Đã cộng bounty của người shove (khoảng ${fmt(call)}bb nếu thắng)`] : []), ...(soft.bounty ? ['Chấm nhẹ đi vì phần bounty ăn được sau flop chỉ là ước tính'] : [])];
   return { plan: own, result: unit({ ...sc, lossBb: soft.lossBb, grade: soft.grade, notes }) };
 }
 

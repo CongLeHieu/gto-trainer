@@ -10,6 +10,8 @@ import type { HandPlan } from '../lib/tourneyRun';
 import { liveSolve } from './liveSolve';
 
 const KEY = 'gto.tourneyRunHand';
+/** Time (ms) between the streets when nobody can bet any more. */
+export const RUNOUT_MS = 1100;
 /** A choice and the question it answered. */
 interface Answer { q: string; c: Choice }
 /** `id`: which hand of which run. */
@@ -36,8 +38,10 @@ function either(a: AbortSignal, b: AbortSignal): AbortSignal {
 
 export interface LiveHand {
   view: TableView | null;
-  /** Called with every view once the hand is on screen. */
-  onView: ((v: TableView) => void) | null;
+  /** The hand is on screen: `f` gets every view from now on. A run-out waits for this. */
+  watch(f: (v: TableView) => void): void;
+  /** The rest of a run-out at once. */
+  skip(): void;
   /** The first turn of the hero, or the end of the hand when he has none. */
   ready: Promise<TableView>;
   done: Promise<TableView>;
@@ -51,10 +55,13 @@ export function startLive(id: string, plan: HandPlan, rules: TableRules): LiveHa
   const kept = keptChoices(id), choices: Answer[] = [];
   let answer: ((c: Choice) => void) | null = null, isReady: (v: TableView) => void = () => {}, failed: (e: unknown) => void = () => {};
   const ready = new Promise<TableView>((ok, no) => { isReady = ok; failed = no; });
+  let onView: ((v: TableView) => void) | null = null, seen: () => void = () => {}, hurry: () => void = () => {};
+  const onScreen = new Promise<void>((ok) => { seen = ok; }), hurried = new Promise<void>((ok) => { hurry = ok; });
   const deps: TableDeps = {
     preflop: (game, opener, icm) => live(compute<PreflopSolution>({ kind: 'preflop', game, opener, ...(icm ? { icm, lean: true } : {}) }, { signal })),
     solve: (config, limits, ahead) => liveSolve(config, limits, ahead ? either(signal, ahead) : signal),
-    show: (v) => { if (signal.aborted) return; hand.view = v; hand.onView?.(v); },
+    show: (v) => { if (signal.aborted) return; hand.view = v; onView?.(v); if (v.runout) isReady(v); },
+    pause: () => live(onScreen.then(() => Promise.race([hurried, new Promise<void>((ok) => { setTimeout(ok, RUNOUT_MS); })]))),
     choose: (v) => {
       signal.throwIfAborted();
       const old = kept.shift(), again = old?.q === question(v) ? old.c : undefined, { options, size } = v.ask!;
@@ -68,7 +75,9 @@ export function startLive(id: string, plan: HandPlan, rules: TableRules): LiveHa
     },
   };
   const hand: LiveHand = {
-    view: null, onView: null, ready, done: null as unknown as Promise<TableView>,
+    view: null, ready,
+    watch(f) { onView = f; seen(); },
+    skip: () => hurry(), done: null as unknown as Promise<TableView>,
     act(c) {
       const a = answer;
       if (!a) return;

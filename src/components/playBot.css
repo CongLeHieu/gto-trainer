@@ -8,7 +8,7 @@
 .pb-board { display: flex; justify-content: center; gap: var(--sp-1); }
 .pb-table .card { width: 48px; height: 66px; font-size: var(--fs-xl); }
 .pb-table .pb-back { background: repeating-linear-gradient(45deg, var(--lacquer) 0 6px, #5A2217 6px 12px); border: 2px solid var(--brand); }
-.pb-table .pb-slot { background: none; box-shadow: none; border: 1px dashed var(--border-input); }
+.pb-table .pb-slot, .tr-board .pb-slot { background: none; box-shadow: none; border: 1px dashed var(--border-input); }
 .pb-pot { margin: var(--sp-2) 0 0; font-variant-numeric: tabular-nums; }
 /* the buttons keep their place while the bot thinks */
 .pb-do { min-height: 104px; }
