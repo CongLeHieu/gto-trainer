@@ -27,7 +27,7 @@ let bad = 0; const ok = (name, x, more = '') => { if (!x) bad++; console.log(`${
   await p.reload(); await open('Hôm nay'); await p.getByText('Luyện điểm yếu').first().waitFor();
   const text = await p.locator('body').innerText(); await p.screenshot({ path: `${out}/op-plan.png`, fullPage: true });
   ok('a leak of its own', /Gặp shove và call · ≤ 20bb/.test(text)); ok('no review card', !/Ôn \d+ tay/.test(text));
-  await p.locator('li, .tp-step', { hasText: 'Luyện điểm yếu — Gặp shove và call' }).getByRole('button').first().click();
+  await p.locator('li, .tp-step', { hasText: 'Luyện điểm yếu: Gặp shove và call' }).getByRole('button').first().click();
   await p.getByRole('heading', { name: 'Gặp shove và call' }).waitFor(); ok('the plan opens the exercise', /0\/12/.test(await p.locator('.tp-bar').innerText()));
   await p.getByRole('button', { name: 'Bắt đầu luyện' }).click(); const g2 = await play(3);
   await p.screenshot({ path: `${out}/op-bar.png` });

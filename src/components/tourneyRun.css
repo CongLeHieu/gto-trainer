@@ -2,7 +2,6 @@
 .tr-run-config { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 8px 0; }
 .tr-run-config fieldset { flex-basis: 100%; }
 .tr-run-head { line-height: 1.6; }
-.dr-seat .tr-cards { font-size: var(--fs-xs); font-weight: 600; }
 .tr-result { margin: 8px 0; overflow-wrap: anywhere; }
 .tr-log { margin: 4px 0 8px; }
 .tr-log li { overflow-wrap: anywhere; margin: 2px 0; }
@@ -12,33 +11,25 @@
 .tr-run-config fieldset label { display: block; margin: 4px 0; }
 .tr-run-config select, .tr-run-config input { font-size: var(--fs-sm); }
 .tr-link { min-height: 32px; }
-.tr-mini .card, .tr-board .card { width: 26px; height: 34px; font-size: var(--fs-sm); border-radius: var(--r-cell); box-shadow: none; margin: 0 1px; }
+.tr-board .card { width: 26px; height: 34px; font-size: var(--fs-sm); border-radius: var(--r-cell); box-shadow: none; margin: 0 1px; }
 .tr-board { display: flex; gap: 2px; margin: 8px 0 0; }
 .tr-finish { outline: none; }
 .tr-finish-title { font-size: var(--fs-lg); }
 .tr-decisions td { vertical-align: top; }
 .tr-log { list-style: none; padding-left: 0; }
 .tr-quit { margin-top: 8px; }
-.tr-post { font-size: var(--fs-xs); }
 @media (max-width: 480px) {
   .tr-actions { flex-wrap: nowrap; gap: 6px; }
   .tr-actions button { flex: 1 1 auto; padding-left: 8px; padding-right: 8px; }
   .tr-actions .kbd { display: none; }
 }
 /* a hand with small raises (R-3) */
-.rt-hand { display: flex; gap: var(--sp-1); margin-bottom: var(--sp-2); }
 .rt-table .pb-do { min-height: 190px; }
 .rt-table .pb-do.pb-last { min-height: 0; }
 .rt-table .rt-log { min-height: 3.6em; }
 .rt-review { margin-top: var(--sp-3); }
 @media (max-width: 560px) {
-  .rt-table { scroll-margin-top: var(--sp-2); }
-  .rt-table .dr-table { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-  .rt-table .dr-seat { padding: 3px 2px; font-size: var(--fs-xs); line-height: 1.3; min-height: 0; }
-  .rt-table .pb-dealer { width: 1.3em; line-height: 1.3em; font-size: var(--fs-xs); }
-  .rt-table .tr-mini .card { width: 24px; height: 30px; font-size: var(--fs-xs); }
   .rt-table .rt-log { font-size: var(--fs-xs); min-height: 0; }
-  .rt-hand { float: right; margin: 0 0 0 var(--sp-2); }
   .rt-table .dr-prompt { font-size: var(--fs-sm); margin: var(--sp-1) 0; }
   .rt-table .dr-actions { clear: both; flex-wrap: wrap; }
 }

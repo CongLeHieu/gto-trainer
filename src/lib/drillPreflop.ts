@@ -635,7 +635,7 @@ export function pfdSizes(res: PreflopOpenerResult, node: PreflopNode): PfdSizes 
 }
 
 /** Pot and price for the hero at the node, from the chips every seat has in front of him. `sizes`: the sub-game's sizes. */
-export function pfdPrice(game: PreflopGame, node: PreflopNode, z: PfdSizes): Price {
+export function pfdPrice(game: PreflopGame, node: PreflopNode, z: PfdSizes): Price & { bets: number[]; antes: number; total: number } {
   const { blind, ante, live } = posts({ stacks: game.stacks?.slice() ?? new Array<number>(game.n).fill(game.stackBb), ante: game.ante });
   const bet = blind.slice(), k = node.opener, j = responderOf(node);
   const put = (opener: number, responder = bet[j]) => { bet[j] = responder; bet[k] = opener; };
@@ -658,7 +658,8 @@ export function pfdPrice(game: PreflopGame, node: PreflopNode, z: PfdSizes): Pri
     case 'vsLimpJam': put(1, z.responderAllIn); break;
     case 'vsLimpRaise': put(z.openerAllIn, z.iso!); break;
   }
-  return priceOf(bet, ante.reduce((a, x) => a + x, 0), node.hero, live[node.hero]);
+  const antes = ante.reduce((a, x) => a + x, 0);
+  return { ...priceOf(bet, antes, node.hero, live[node.hero]), bets: bet, antes, total: antes + bet.reduce((a, x) => a + x, 0) };
 }
 
 const bb = (x: number) => `${fmtBb(x)}bb`;

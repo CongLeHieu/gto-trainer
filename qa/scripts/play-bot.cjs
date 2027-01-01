@@ -30,8 +30,8 @@ const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv
         await option.first().or(next).waitFor({ timeout: 60000 });
         waits.push(Date.now() - t0);
         if (await next.isVisible()) break;
-        const backs = await page.locator('.pb-back').count();
-        if (backs !== 2) rec(`${name}: bot cards hidden while playing`, false, String(backs));
+        const backs = await page.locator('.pb-table .ov-cards').count();
+        if (backs !== 1) rec(`${name}: bot cards hidden while playing`, false, String(backs));
         if (SHOTS && asked === 1 && h === 0) await page.screenshot({ path: `${SHOTS}/${name}-play.png`, fullPage: true });
         const box = await option.last().boundingBox();
         if (box.y + box.height > height) rec(`${name}: buttons on screen`, false, `${Math.round(box.y + box.height)} > ${height}`);
@@ -42,10 +42,10 @@ const BASE = process.argv[2] || 'http://localhost:4173/', HANDS = +(process.argv
         const i = labels[0].startsWith('Fold') && calls < 0 ? raise : (h + asked) % 3 === 0 && raise >= 0 && asked > 1 ? raise : Math.max(calls, 0);
         await option.nth(i).click();
       }
-      deepest = Math.max(deepest, 5 - (await page.locator('.pb-slot').count()));
+      deepest = Math.max(deepest, await page.locator('.ov-board .card:not(.ov-slot)').count());
       ends.push((await page.locator('.pb-outcome').textContent()).trim());
-      if (SHOTS && (await page.locator('.pb-slot').count()) === 0) await page.screenshot({ path: `${SHOTS}/${name}-end.png`, fullPage: true });
-      if ((await page.locator('.pb-back').count()) !== 0) rec(`${name}: bot cards shown after the hand`, false);
+      if (SHOTS && (await page.locator('.ov-board .card:not(.ov-slot)').count()) === 5) await page.screenshot({ path: `${SHOTS}/${name}-end.png`, fullPage: true });
+      if ((await page.locator('.pb-table .ov-cards').count()) !== 0) rec(`${name}: bot cards shown after the hand`, false);
       if (id === 'hidden' && (await page.locator('.pb-two').count())) rec(`${name}: the type stays hidden`, false);
       const lines = await page.locator('.pb-setup').count();
       if (lines !== 1) rec(`${id}: one setup line after hand ${h + 1}`, false, `${lines}`);

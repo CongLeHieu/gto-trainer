@@ -1,7 +1,7 @@
 // T-8: leak profile, spaced repetition and the daily plan (src/lib/leaks.ts, src/lib/dailyPlan.ts), and the account query.
 import { describe, expect, it, vi } from 'vitest';
 import { rng } from '../src/lib/cards';
-import { buildPlan, DailyPlan, focusConfig, focusPfdConfig, FOCUS_HANDS, readPlan, REVIEW_MAX, stepDone, stepHands } from '../src/lib/dailyPlan';
+import { buildPlan, DailyPlan, focusConfig, focusPfdConfig, FOCUS_HANDS, readPlan, REVIEW_MAX, stepDone, stepHands, stepMarks } from '../src/lib/dailyPlan';
 import { drawInBand } from '../src/lib/drillFilter';
 import { fieldSpot } from '../src/lib/drillField';
 import { effectiveStack } from '../src/lib/study';
@@ -286,6 +286,16 @@ describe('daily plan', () => {
     // A step begun before midnight goes on after it.
     expect(stepDone(free, [pf(1), pf(2)], D0 + 1)).toBe(2);
     expect(stepDone(focus, many(40, () => pf(1, { drill: planTag(group) })), D0 + 1)).toBe(FOCUS_HANDS);
+  });
+
+  it('the petals: the grades in the order played, a card by its last answer, a skipped one without a grade', () => {
+    const at = (r: TrainRow, min: number): TrainRow => ({ ...r, at: new Date(Date.parse(r.at) + min * 6e4).toISOString() });
+    const free = { type: 'free' as const, src: 'pushfold' as const, hands: 15 };
+    expect(stepMarks(free, [at(pf(1, { grade: 'blunder' }), 2), pf(1)], D0 + 1)).toEqual(['best', 'blunder']);
+    const a = pf(0, { grade: 'blunder' }), b = pf(0, { grade: 'blunder', hand: 'K2o' });
+    const review = { type: 'review' as const, src: 'pushfold' as const, cards: [b.card, a.card] };
+    const again = [pf(1, { grade: 'mistake', replay: true }), at(pf(1, { replay: true }), 3)];
+    expect(stepMarks(review, [a, b, ...again], D0 + 1, new Set([b.card]))).toEqual(['best', null]);
   });
 
   it('a stored plan is read back for its day only, and rejected when malformed', () => {

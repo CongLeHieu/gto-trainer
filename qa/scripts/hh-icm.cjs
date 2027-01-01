@@ -44,7 +44,7 @@ let bad = 0; const ok = (c, t) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${t}`); 
     if (!(await panel.isVisible())) await p.goto(BASE);
     await p.screenshot({ path: `${OUT}/hh-${name}-plan.png`, fullPage: true });
     ok(/4\/8 quyết định lệch hoặc sai/.test(await panel.innerText()), `${name}: the leak is named`);
-    ok(/Luyện điểm yếu — Gặp open.*25–30bb/.test(await p.locator('.tp-steps').innerText()), `${name}: its drill leads the plan`);
+    ok(/Luyện điểm yếu: Gặp open.*25–30bb/.test(await p.locator('.tp-steps').innerText()), `${name}: its drill leads the plan`);
     await panel.getByRole('button', { name: /^Luyện/ }).click(); await p.locator('.drill').first().waitFor();
     await p.getByText('Luyện điểm yếu').first().waitFor(); ok(true, `${name}: the drill opens`);
     ok(!errs.length, `${name}: no errors ${errs.join(' | ')}`); await p.close();

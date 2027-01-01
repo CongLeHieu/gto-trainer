@@ -1,15 +1,15 @@
 // The hand against a bot on screen, shared by the single hands (PlayBot.tsx) and the mini-tournament (PlayMini.tsx): the table with the
 // player's options, the review with the grades, and the keyboard.
-import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import './playBot.css';
 import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
 import { GradeBadge } from './GradeBadge';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
+import { OvalSeat, SeatOval } from './SeatOval';
 import { openInStudy } from './studyLink';
 import { useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
-import { cardToString } from '../lib/cards';
-import { positionLabels } from '../lib/chips';
+import { buttonPos, positionLabels } from '../lib/chips';
 import { isGood } from '../lib/drill';
 import { classOf } from '../lib/hands';
 import { fmtBb, signed } from '../lib/format';
@@ -63,10 +63,19 @@ export function usePlayKeys<S extends { view: PlayView | null }>(get: () => S, a
   }, [get]);
 }
 
-const cardsText = (cards: readonly number[]) => cards.map(cardToString).join(' ');
+/** When the player is asked something (or the hand is over), the table and the buttons are on screen. */
+export function useTableInSight(table: RefObject<HTMLElement | null>, box: RefObject<HTMLElement | null>, on: boolean, turn: unknown): void {
+  useEffect(() => {
+    const t = table.current, b = box.current;
+    if (!on || !t || !b) return;
+    // a phone holds the seats, the board and the buttons only when the table begins at the top of the screen
+    if (matchMedia('(max-width: 560px)').matches) { if (b.getBoundingClientRect().bottom > visibleBottom() || t.getBoundingClientRect().top < 0) t.scrollIntoView({ block: 'start' }); }
+    else if (b.getBoundingClientRect().bottom > visibleBottom()) b.scrollIntoView({ block: 'nearest' });
+  }, [table, box, on, turn]);
+}
 
 /**
- * The hand on the table: both seats, the board, what happened, the player's options and, when it is over, the outcome.
+ * The hand on the table: the two seats, the board, what happened, the player's options and, when it is over, the outcome.
  * `behind`: chips (bb) a player has beyond the stack in play.
  */
 export function HandTable({ v, dealing, act, next, behind }: {
@@ -74,48 +83,35 @@ export function HandTable({ v, dealing, act, next, behind }: {
 }) {
   const ref = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
   const labels = positionLabels(playGame(v.spot).n);
-  const done = v.status === 'done', dealer = labels.length === 2 ? 0 : labels.indexOf('BTN');
+  const done = v.status === 'done';
   // the focus stays in the hand when the buttons go; its end gives the focus to "Ván tiếp"
   useEffect(() => { if (mayTakeFocus(document.activeElement)) ref.current?.focus({ preventScroll: true }); }, [v.log.length]);
   // the options must be in sight when it is the player's turn (the first hand comes in below the page's heading)
-  const actions = useRef<HTMLDivElement>(null), asked = !!v.ask;
-  useEffect(() => {
-    const el = actions.current;
-    if (asked && el && el.getBoundingClientRect().bottom > visibleBottom()) el.scrollIntoView({ block: 'nearest' });
-  }, [asked, v.log.length]);
+  const box = useRef<HTMLDivElement>(null);
+  useTableInSight(ref, box, !!v.ask || done, v.log.length);
   useEffect(() => { if (done && mayTakeFocus(document.activeElement)) button.current?.focus({ preventScroll: true }); }, [done]);
-  const seat = (w: Who) => {
-    const p = v[w], open = w === 'hero' || done || v.runout;
-    const own = v.log.filter((d) => d.who === w), last = own[own.length - 1];
-    return (
-      <div className={`dr-seat pb-seat${w === 'hero' ? ' dr-hero' : ''}`}>
-        <span className="pb-name"><b>{NAMES[w]} · {labels[p.seat]}{p.seat === dealer && <> <abbr className="pb-dealer" title="Người giữ button (dealer)">D</abbr></>}</b><span>còn {bb(v.stack[w] + (behind?.[w] ?? 0))}</span></span>
-        <span className="pb-cards" role="img" aria-label={open ? cardsText(p.cards) : 'bài úp'}>
-          {open ? p.cards.map((c) => <Card key={c} c={c} />) : [0, 1].map((i) => <span key={i} className="card pb-back" />)}
-        </span>
-        <span className="dr-act">{v.bet[w] > 0 && !done ? `đang đặt ${bb(v.bet[w])}` : last && last.street === v.street ? shown(last.options[last.chosen], w, behind) : '\u00a0'}</span>
-      </div>
-    );
-  };
+  const lastOf = (w: Who) => { const own = v.log.filter((d) => d.who === w), d = own[own.length - 1]; return d && d.street === v.street ? shown(d.options[d.chosen], w, behind) : ''; };
+  const at = (x: number) => Math.round(x * 10) / 10;
+  // The two of them face to face; everybody else has folded, the blinds they left are in the pot.
+  const two = ([v.hero, v.bot] as const).map((x, i): OvalSeat => {
+    const w = i ? 'bot' : 'hero', said = lastOf(w), stack = at(v.stack[w] + (behind?.[w] ?? 0));
+    const folded = done && v.result!.end === 'fold' && v.result!.winner !== w;
+    return {
+      label: labels[x.seat], stack, act: folded ? (i ? 'đã fold, mở bài để học' : 'Fold') : said || (i ? '' : 'bạn'), say: !!said || folded, inHand: !folded, allIn: !done && stack < 0.05, bet: done ? 0 : at(v.bet[w]),
+      name: i ? 'Bot' : undefined, cards: i && (done || v.runout) ? x.cards : null,
+    };
+  });
   const streets = (['preflop', 'flop', 'turn', 'river'] as const).map((s) => [s, v.log.filter((d) => d.street === s)] as const).filter(([, ds]) => ds.length > 0);
   return (
     <div className="dr-spot pb-table" ref={ref} tabIndex={-1} role="group" aria-label="Ván bài" aria-busy={v.status === 'think'}>
-      {seat('bot')}
-      <div className="pb-middle">
-        <div className="pb-board" role="img" aria-label={v.board.length ? `Board ${cardsText(v.board)}` : 'Chưa có flop'}>
-          {[0, 1, 2, 3, 4].map((i) => (v.board[i] === undefined ? <span key={i} className="card pb-slot" /> : <Card key={i} c={v.board[i]} />))}
-        </div>
-        <p className="pb-pot">Pot <b>{bb(v.pot)}</b>{v.street === 'preflop' && !done && <span className="muted small"> (có blind và ante)</span>}</p>
-      </div>
-      {seat('hero')}
-      <ul className="small pb-log" aria-label="Diễn biến">
-        {streets.map(([s, ds]) => <li key={s}><b>{STREET_LABELS[s]}</b> {ds.map((d) => `${NAMES[d.who]} ${shown(d.options[d.chosen], d.who, behind)}${d.options.length === 1 ? ' (tự động)' : ''}`).join(', ')}</li>)}
-      </ul>
-      <div className={`pb-do${done && !next ? ' pb-last' : ''}`}>
+      <SeatOval seats={two} hero={0} button={[v.hero.seat, v.bot.seat].indexOf(buttonPos(labels.length))} pot={at(v.pot)} potLabel={done ? 'Pot đã chia' : v.street === 'preflop' ? 'Pot, có blind và ante' : undefined} board={v.board}>
+        {v.hero.cards.map((c) => <Card key={c} c={c} />)}
+      </SeatOval>
+      <div className={`pb-do${done && !next ? ' pb-last' : ''}`} ref={box}>
         {v.ask && (
           <>
             <p className="dr-prompt" role="status">{STREET_LABELS[v.ask.street]}, pot {bb(v.ask.pot)}. {v.ask.options.some((o) => o.kind === 'call') ? `Bạn cần thêm ${bb(v.ask.toCall)} để theo.` : 'Đến lượt bạn.'}</p>
-            <div className="row dr-actions" ref={actions}>
+            <div className="row dr-actions">
               {v.ask.options.map((o, i) => (
                 <button key={o.label} className="pfd-act" onClick={() => act(i)}>
                   {shown(o, 'hero', behind)}{o.kind === 'bet' && <span className="small"> {Math.round((100 * o.adds) / v.ask!.pot)}%</span>} <span className="kbd">({keysOf(v.ask!.options)[i]})</span>
@@ -133,10 +129,13 @@ export function HandTable({ v, dealing, act, next, behind }: {
         {done && (
           <>
             <Outcome v={v} />
-            {next && <div className="row"><button className="primary" ref={button} disabled={dealing} onClick={next.go}>{next.label}</button></div>}
+            {next && <div className="row dr-next"><button className="primary" ref={button} disabled={dealing} onClick={next.go}>{next.label}</button></div>}
           </>
         )}
       </div>
+      <ul className="small pb-log" aria-label="Diễn biến">
+        {streets.map(([s, ds]) => <li key={s}><b>{STREET_LABELS[s]}</b> {ds.map((d) => `${NAMES[d.who]} ${shown(d.options[d.chosen], d.who, behind)}${d.options.length === 1 ? ' (tự động)' : ''}`).join(', ')}</li>)}
+      </ul>
     </div>
   );
 }

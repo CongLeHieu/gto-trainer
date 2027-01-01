@@ -186,7 +186,7 @@ select { max-width: 100%; background: var(--panel); color: var(--text); border: 
 /* Every control is a 40px target on touch screens (B-73); text buttons inside a sentence (.link, .term) and grid cells keep their size */
 @media (pointer: coarse) {
   :where(button:not(.link, .term, .cell), select, input:not([type=checkbox], [type=radio], [type=range], [type=file])) { min-height: var(--tap); }
-  header button.link, .st-table button.link, .intro button.link, .tp-start button.link, .row > button.link { min-height: var(--tap); }
+  header button.link, .st-table button.link, .intro button.link, .tp-help button.link, .row > button.link { min-height: var(--tap); }
   header .hdr-help { min-width: var(--tap); min-height: var(--tap); }
   summary { padding-block: 9px; }
   label:has(> input[type=radio], > input[type=checkbox]) { display: inline-block; padding-block: 9px; }
@@ -297,9 +297,8 @@ button.term { display: inline-block; background: none; border: none; border-radi
 details.panel > summary { cursor: pointer; font-weight: 600; }
 .intro p { margin: 0; } .intro .row { margin: 4px 0 0; }
 .view-title { margin: 0 0 12px; }
-/* A running drill on a phone: its settings are one line, the cards come first (Setup.tsx) */
-.dr-setup-line { display: none; }
-@media (max-width: 860px) { .dr-setup-line { display: flex; } .dr-setup.folded { display: none; } }
+/* A running drill: its settings are one line, the cards come first (Setup.tsx) */
+.dr-setup.folded { display: none; }
 /* Settings on a phone: names on the left, controls on one line down the right */
 @media (max-width: 560px) {
   .row > label:has(> select, > .num-input) { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }

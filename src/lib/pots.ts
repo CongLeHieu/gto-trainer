@@ -6,7 +6,12 @@ import type { AnteType } from './tournament';
 const EPS = 1e-9;
 
 /** What a player reads first at the table: the pot he can win and what he must add to call. */
-export interface Price { pot: number; toCall: number }
+export interface Price {
+  pot: number;
+  toCall: number;
+  /** Every chip on the table, when it can be more than what the hero can win (`pot`). */
+  total?: number;
+}
 
 /**
  * The price for the hero from the chips in front of every seat (`bet`: blinds and bets; `dead`: antes; `live`: the
@@ -19,9 +24,10 @@ export function priceOf(bet: readonly number[], dead: number, hero: number, live
 }
 
 /** `canCall` false: no call is offered (first in without a limp), so only the pot. "Pot 4.7bb, call thêm 1.2bb: cần khoảng 20% equity nếu chỉ tính chip." */
-export function priceText({ pot, toCall }: Price, icm = false, canCall = true, behind = false): string {
-  if (toCall <= EPS || !canCall) return `Pot ${fmtBb(pot)}bb.`;
-  return `Pot ${fmtBb(pot)}bb, call thêm ${fmtBb(toCall)}bb: cần khoảng ${Math.round((100 * toCall) / (pot + toCall))}% equity nếu chỉ tính chip${icm ? ' (ICM đòi cao hơn)' : ''}.${behind ? ' Sau bạn còn người chưa hành động, nên thực tế cần cao hơn mức này một chút.' : ''}`;
+export function priceText({ pot, toCall, total = pot }: Price, icm = false, canCall = true, behind = false): string {
+  const head = total > pot + EPS ? `Pot ${fmtBb(total)}bb (bạn thắng được tối đa ${fmtBb(pot)}bb)` : `Pot ${fmtBb(pot)}bb`;
+  if (toCall <= EPS || !canCall) return `${head}.`;
+  return `${head}, call thêm ${fmtBb(toCall)}bb: cần khoảng ${Math.round((100 * toCall) / (pot + toCall))}% equity nếu chỉ tính chip${icm ? ' (ICM đòi cao hơn)' : ''}.${behind ? ' Sau bạn còn người chưa hành động, nên thực tế cần cao hơn mức này một chút.' : ''}`;
 }
 
 export interface Pot {

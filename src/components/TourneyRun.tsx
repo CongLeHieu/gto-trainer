@@ -11,6 +11,7 @@
 import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GradeBadge } from './GradeBadge';
 import { Card } from './Card';
+import { SeatOval } from './SeatOval';
 import { StatsLine } from './DrillStatsLine';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
 import { moduleStore } from './moduleStore';
@@ -32,7 +33,7 @@ import {
   resolveHand, sideStart, type FinishExtra, RUN_AVG_BB,
   RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, RunLogLine, runMode, RunState, runSummary, scoreOvercall, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
 } from '../lib/tourneyRun';
-import { hasRaises, type TableView } from '../lib/play/tableHand';
+import { contested, hasRaises, type TableView } from '../lib/play/tableHand';
 import { tableRecord, tableShown } from '../lib/play/tableRun';
 import { keyChoice, RunOut, RunTable } from './RunTable';
 import { dropKept, keepPre, keptPre, LiveHand, RUNOUT_MS, startLive } from './runLive';
@@ -357,7 +358,7 @@ export function TourneyRun() {
       </TabIntro>}
       <div className="two-col drill">
         <div className="panel">
-          <h2>Chơi cả giải</h2>
+          <h2 className={run ? 'sr-only' : undefined}>Chơi cả giải</h2>
           {!run && <Setup draft={draft} settings={settings} errors={errors} preview={preview} openSettings={() => openSettings()} />}
           {run?.finish && <Finish run={run} last={cur ?? table} />}
           {run && <RunHeader run={run} cur={cur ?? table} />}
@@ -534,8 +535,14 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
     if (a === 'walk') return { cls: '', text: res && res.inHand.length === 1 ? 'ăn blind' : 'check' };
     return { cls: '', text: p === hero ? 'bạn' : '' };
   };
-  /** Chips a seat posted, as on the felt in front of it. */
-  const posted = (p: number) => blind[p] + ante[p];
+  /** Chips in front of a seat: the blind, the shove, or what a caller matches of it. */
+  const betOf = (p: number) => {
+    const a = actOf(p), from = node?.action === 'call' ? live[node.opener] : 0;
+    return a === 'shove' ? live[p] : a === 'call' || a === 'callFold' ? Math.max(blind[p], Math.min(live[p], from)) : blind[p];
+  };
+  const one = (x: number) => Math.round(10 * x) / 10;
+  const antes = ante.reduce((a, x) => a + x, 0);
+  const onTable = one(res?.paid ? antes + contested(res.paid) : antes + plan.stacks.reduce((a, _, p) => a + betOf(p), 0));
   const callers = turn ? turn.others.filter((p) => actOf(p) === 'call') : [];
   const blindsIn = turn ? turn.others.filter((p) => broke[p]) : [];
   const decision: RunDecision | undefined = score ? run.decisions[run.decisions.length - 1] : undefined;
@@ -559,25 +566,19 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
   const note = !turn || !node || s.free !== null || s.over ? null : node.action === 'open' ? (isCall(turn) ? null : pushFoldNote(plan.stacks, node))
     : playersBehind(plan.stacks, node) ? 'Lời giải coi như những người sau bạn fold hết.' : null;
   const actions: { act: HeroAct; label: string; key: string }[] = !turn ? [] : [
-    { act: 'play', label: word === 'shove' ? `All-in ${fmtStack(plan.stacks[hero])}bb` : isFree(turn) ? 'Check' : `Call ${fmtStack(turn.toCall)}bb`, key: word === 'shove' ? 'S' : 'C' },
-    ...(turn.canOver ? [{ act: 'over' as const, label: `All-in lại ${fmtStack(plan.stacks[hero])}bb`, key: 'A' }] : []),
     ...(isFree(turn) ? [] : [{ act: 'fold' as const, label: 'Fold', key: 'F' }]),
+    { act: 'play', label: word === 'shove' ? `All-in ${fmtStack(plan.stacks[hero])}bb` : isFree(turn) ? 'Check' : `Call ${fmtStack(turn.toCall)}bb`, key: word === 'shove' ? 'A' : 'C' },
+    ...(turn.canOver ? [{ act: 'over' as const, label: `All-in lại ${fmtStack(plan.stacks[hero])}bb`, key: 'A' }] : []),
   ];
   return (
-    <div className={`dr-spot${busy ? ' pfd-busy' : ''}`} ref={ref} tabIndex={-1} role="group" aria-label={`Ván ${plan.no}`} aria-describedby={promptId} aria-busy={busy}>
-      <div className="dr-table" role="group" aria-label={`Bàn ${tableLabel(n)}`}>
-        {plan.labels.map((l, p) => {
-          const t = seatText(p);
-          return (
-            <div key={l} className={`dr-seat${t.cls ? ` dr-${t.cls}` : ''}${p === hero ? ' dr-hero' : ''}`}>
-              <b>{l}</b><span>{fmtStack(plan.stacks[p])}bb</span>
-              {posted(p) > 0 && <span className="muted tr-post">đặt {fmtStack(posted(p))}</span>}
-              {shown(p) && <span className="tr-mini">{plan.cards[p].map((c) => <Card key={c} c={c} />)}</span>}
-              <span className="dr-act">{t.text}</span>
-            </div>
-          );
+    <div className={`dr-spot ov-spot${busy ? ' pfd-busy' : ''}`} ref={ref} tabIndex={-1} role="group" aria-label={`Ván ${plan.no}`} aria-describedby={promptId} aria-busy={busy}>
+      <SeatOval
+        label={`Bàn ${tableLabel(n)}`} hero={hero} pot={onTable} antes={antes} potLabel={over ? 'Pot đã chia' : res ? 'Pot' : undefined} board={res && res.inHand.length > 1 && !run.finish ? plan.board.slice(0, s.dealing?.n ?? 5) : undefined}
+        seats={plan.labels.map((label, p) => {
+          const t = seatText(p), inHand = t.cls !== 'fold';
+          return { label, stack: one(over && res ? res.final[p] : live[p] - betOf(p)), act: t.text, say: inHand && !!t.text && (over || t.cls !== 'shove'), inHand, allIn: !over && t.cls === 'shove', bet: res ? 0 : one(betOf(p)), cards: shown(p) ? plan.cards[p] : null };
         })}
-      </div>
+      ><Card c={plan.cards[hero][0]} /><Card c={plan.cards[hero][1]} /></SeatOval>
       {!!s.skipped.length && !res && <Skipped lines={s.skipped} />}
       <p className="dr-prompt" id={promptId}>
         {!turn ? (res && heroIn(plan, res) ? (broke[hero] ? 'Blind và ante đã lấy hết stack của bạn: bạn all-in, không còn lượt quyết định.'
@@ -590,16 +591,9 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
               {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (bạn thắng được tối đa ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call (cần khoảng {price}% equity nếu chỉ tính chip{icmMore && ', ICM đòi cao hơn'})</>}.
             </>}
       </p>
-      <div className="hand"><Card c={plan.cards[hero][0]} /><Card c={plan.cards[hero][1]} /></div>
-      {turn && (
+      {turn && !res && (
         <div className="row dr-actions tr-actions">
-          {actions.map(({ act: x, label, key }) => (
-            <button key={x} disabled={!!res || busy} onClick={() => act(x)} aria-pressed={res ? s.act === x : undefined}
-              className={(x === 'fold' ? 'dr-act-fold' : 'dr-play') + (s.act === x ? ` dr-chosen${score ? ` dr-g-${score.grade}` : ''}` : '')}>
-              {label} <span className="kbd">({key})</span>
-              {score && score.best === x && <span className="dr-best"> ✓ tốt nhất</span>}
-            </button>
-          ))}
+          {actions.map(({ act: x, label, key }) => <button key={x} disabled={busy} onClick={() => act(x)} className={x === 'fold' ? 'dr-act-fold' : 'dr-play'}>{label} <span className="kbd">({key})</span></button>)}
         </div>
       )}
       {note && <p className="small muted dr-note">{note}</p>}
@@ -608,12 +602,14 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
       {asking && checksDown && <p className="small muted">{act === answer ? `Sau khi ${isFree(turn!) ? 'check' : 'call'}, nếu còn người khác có chip thì ván đánh tiếp cho side pot.` : `Sau khi ${isFree(turn!) ? 'check' : 'call'}, bài mở hết tới river: bài tập này không có cược thêm ở side pot.`}</p>}
       {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.</p>}
       {score && decision && (
-        <div className={`dr-feedback dr-g-${score.grade}`}>
-          <p role="status">
-            <GradeBadge grade={score.grade} />{' '}
+        <div className="dr-feedback">
+          <div className="dr-verdict" role="status">
+            <GradeBadge grade={score.grade} />
+            <p className="dr-grade-line">
             {score.action === score.best ? (s.act === 'over' ? <>Vào tiền với {hand} là đúng.</> : <>{decision.action} là lựa chọn tốt nhất với {hand}.</>)
               : <>Bạn {decision.action}; tốt nhất là <b>{decision.best}</b> — EV mất {score.lossBb.toFixed(2)}bb{score.lossShare !== null && <> ({fmtBuyIns(decision.lossBuyIns!)} buy-in)</>}.</>}
-          </p>
+            </p>
+          </div>
           <p className="small muted">
             {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range ${node!.action === 'open' ? 'call của những người sau bạn' : 'của những người đã vào pot'}, ${word} ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${score.stakeBb.toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0.3bb coi như ngang nhau.`
               : `Solver ${word} ${hand} ở đây ${Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.`}
@@ -629,12 +625,11 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
       )}
       {res && !run.finish && ( // after the last hand the result box above has them
         <>
-          {res.inHand.length > 1 && <div className="tr-board" aria-label="Board">{plan.board.map((c, i) => (i < (s.dealing?.n ?? 5) ? <Card key={c} c={c} /> : <span key={c} className="card pb-slot" />))}</div>}
           {s.dealing ? <RunOut why={`Pot ${fmtStack(res.pots.reduce((a, x) => a + x.amount, 0))}bb. ${sidePot ? SIDE : 'Đã all-in, không còn lượt cược.'}`} skip={hurry} /> : <p className="small tr-result" role={score ? undefined : 'status'}>{run.log.filter((x) => x.no === plan.no).map((x) => x.text).join(' · ')}</p>}
         </>
       )}
       {over && sidePot && <p className="small muted">{SIDE}</p>}
-      {over && !run.finish && <div className="row"><button className="primary" ref={nextRef} disabled={busy} onClick={go}>{nextLabel} <span className="kbd">(Space)</span></button></div>}
+      {over && !run.finish && <div className="row dr-next"><button className="primary" ref={nextRef} disabled={busy} onClick={go}>{nextLabel} <span className="kbd">(Space)</span></button></div>}
     </div>
   );
 }

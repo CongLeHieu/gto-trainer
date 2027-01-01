@@ -57,11 +57,11 @@ describe('preflop drill', () => {
   it('pot and price at each kind of node', () => {
     const z = { open: 2, threeBet: 7, fourBet: 16, openerAllIn: 40, responderAllIn: 39, iso: 3 };
     const at = (node: Parameters<typeof pfdPrice>[1]) => pfdPrice(game, node, z);
-    expect(at({ kind: 'rfi', hero: 0, opener: 0 })).toEqual({ pot: 2.5, toCall: 1 });
-    expect(at({ kind: 'vsRaise', hero: 7, opener: 5 })).toEqual({ pot: 4.5, toCall: 1 });
-    expect(at({ kind: 'vs3bet', hero: 5, opener: 5, responder: 7 })).toEqual({ pot: 10.5, toCall: 5 });
-    expect(at({ kind: 'vsJam', hero: 7, opener: 5 })).toEqual({ pot: 41.5, toCall: 38 }); // the BB has 39 left after his ante
-    expect(at({ kind: 'vsLimp', hero: 7, opener: 6 })).toEqual({ pot: 3, toCall: 0 });
+    expect(at({ kind: 'rfi', hero: 0, opener: 0 })).toMatchObject({ pot: 2.5, toCall: 1 });
+    expect(at({ kind: 'vsRaise', hero: 7, opener: 5 })).toMatchObject({ pot: 4.5, toCall: 1 });
+    expect(at({ kind: 'vs3bet', hero: 5, opener: 5, responder: 7 })).toMatchObject({ pot: 10.5, toCall: 5 });
+    expect(at({ kind: 'vsJam', hero: 7, opener: 5 })).toMatchObject({ pot: 41.5, toCall: 38 }); // the BB has 39 left after his ante
+    expect(at({ kind: 'vsLimp', hero: 7, opener: 6 })).toMatchObject({ pot: 3, toCall: 0 });
     expect(priceText({ pot: 4.5, toCall: 1 })).toBe('Pot 4.5bb, call thêm 1bb: cần khoảng 18% equity nếu chỉ tính chip.');
     expect(priceText({ pot: 3, toCall: 0 })).toBe('Pot 3bb.');
   });
@@ -98,7 +98,7 @@ describe('push/fold drill', () => {
 
   it('price of a call: the shove up to the hero\'s stack', () => {
     const g = { stacks: [20, 10, 6], ante: { type: 'bb' as const, amount: 1 } };
-    expect(pushFoldPrice(g, { action: 'call', hero: 2, opener: 0 })).toEqual({ pot: 7.5, toCall: 4 }); // 5 + 0.5 + 1 + ante 1
+    expect(pushFoldPrice(g, { action: 'call', hero: 2, opener: 0 })).toMatchObject({ pot: 7.5, toCall: 4, total: 22.5, antes: 1 }); // 5 + 0.5 + 1 + ante 1
   });
 });
 
