@@ -55,6 +55,11 @@ describe('the setup of a hand', () => {
     expect(setupErrors(near)).toEqual([]);
     expect(setupErrors({ ...near, playersLeft: 1001 })).toHaveLength(1);
   });
+  it('the stacks and bounties of the settings\' own table do not limit the players left', () => {
+    const n = base.tableSize, pko = withEventType(base, 'pko');
+    const own = { ...pko, stacks: Array<number>(n).fill(20), bounties: Array<number>(n).fill(1), buttonSeat: n, heroSeat: n };
+    expect(setupErrors({ ...near, settings: own, playersLeft: 4 })).toEqual([]);
+  });
 });
 
 describe('analyzeSpot with a setup', () => {

@@ -94,9 +94,10 @@ export function closeHand() {
   lookup.set({ streets: [], error: '' });
 }
 
-/** The street the worker solved last: only its losses can be asked without solving it again. */
+/** The street the worker solved last: only its losses can be asked without solving it again. null while it solves, and after a stopped solve. */
 let latest: PostflopConfig | null = null;
 async function solved(config: PostflopConfig, limits: Parameters<typeof liveSolve>[1], signal: AbortSignal, model: LookupModel): Promise<StreetAt> {
+  latest = null;
   let s = await liveSolve(config, limits, signal);
   latest = config;
   /** By node: a street is always walked with the same hands. */
@@ -109,6 +110,7 @@ async function solved(config: PostflopConfig, limits: Parameters<typeof liveSolv
       if (latest !== config) {
         again?.abort();
         again = new AbortController();
+        latest = null;
         s = await liveSolve(config, limits, again.signal);
         latest = config;
       }

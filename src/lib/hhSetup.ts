@@ -61,7 +61,9 @@ export function setupGame(u: HhSetup, hand: ParsedHand, stacksBb: readonly numbe
 export function setupErrors(u: HhSetup): string[] {
   const { playersLeft: left, settings: s } = u;
   if (!Number.isInteger(left) || left < 2 || left > s.fieldSize) return [`Số người còn lại phải từ 2 đến ${s.fieldSize}`];
-  return validateSettings({ ...s, playersLeft: left });
+  // The stacks and bounties of the settings are not used: every hand brings its own table (handSettings).
+  const { stacks: _stacks, bounties: _bounties, ...rest } = s;
+  return validateSettings({ ...rest, playersLeft: left, buttonSeat: 1, heroSeat: 1 });
 }
 
 /** The levels of the hands, smallest big blind first. */

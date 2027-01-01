@@ -92,9 +92,9 @@ describe('B-95 edge: labels for 7-max and heads-up, and stages other than the fi
     expect(stageLabelOf('finalTable', 9, 8)).toBe(FT_BUBBLE_LABEL);
     expect(stageLabelOf('finalTable', 8, 8)).toBe(DRILL_STAGE_LABELS.finalTable);
   });
-  it('spotTableLabel: split tables name the event size, full or short-handed final tables the seats', () => {
+  it('spotTableLabel: split tables name the event size, and so does a short-handed final table (B-124)', () => {
     expect(spotTableLabel(5, { tableSize: 9, playersLeft: 10 })).toBe('bàn 5 người (giải 9-max)');
     expect(spotTableLabel(2, { tableSize: 2, playersLeft: 3 })).toBe('Heads-up');
-    expect(spotTableLabel(3, { tableSize: 9, playersLeft: 3 })).toMatch(/^3-max$/);
+    expect(spotTableLabel(3, { tableSize: 9, playersLeft: 3 })).toBe('bàn 3 người (giải 9-max)');
   });
 });
