@@ -77,12 +77,6 @@ export interface PreflopModel { icm: boolean; bounty: boolean }
 export const preflopModelName = (x: PreflopModel): string => (x.icm ? (x.bounty ? 'ICM + bounty' : 'ICM') : x.bounty ? 'chipEV + bounty' : 'chipEV');
 
 /**
- * The same game without the bounty of this hand, which the caller adds where it is won (unevenStacks.ts withBounty); under ICM the bounties still to
- * be won stay in the value of the chips (`later`), as in push/fold (QA realism-10 R-1).
- */
-export const laterBountiesOnly = ({ bounty, ...rest }: MultiGame): MultiGame => (bounty?.later ? { ...rest, bounty: { ...bounty, buyIn: 0 } } : rest);
-
-/**
  * The payoff game of the settings for the preflop Study (payouts, players left, the field: as push/fold ICM), or why it
  * does not apply (Vietnamese). At a uniform `stackBb`, or with `perSeat` the stacks of the settings; only those can have
  * bounties (with equal stacks everyone covers everyone; stackChoice).

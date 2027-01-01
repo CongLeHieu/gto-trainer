@@ -19,9 +19,9 @@ export function priceOf(bet: readonly number[], dead: number, hero: number, live
 }
 
 /** `canCall` false: no call is offered (first in without a limp), so only the pot. "Pot 4.7bb, call thêm 1.2bb: cần khoảng 20% equity nếu chỉ tính chip." */
-export function priceText({ pot, toCall }: Price, icm = false, canCall = true): string {
+export function priceText({ pot, toCall }: Price, icm = false, canCall = true, behind = false): string {
   if (toCall <= EPS || !canCall) return `Pot ${fmtBb(pot)}bb.`;
-  return `Pot ${fmtBb(pot)}bb, call thêm ${fmtBb(toCall)}bb: cần khoảng ${Math.round((100 * toCall) / (pot + toCall))}% equity nếu chỉ tính chip${icm ? ' (ICM đòi cao hơn)' : ''}.`;
+  return `Pot ${fmtBb(pot)}bb, call thêm ${fmtBb(toCall)}bb: cần khoảng ${Math.round((100 * toCall) / (pot + toCall))}% equity nếu chỉ tính chip${icm ? ' (ICM đòi cao hơn)' : ''}.${behind ? ' Sau bạn còn người chưa hành động, nên thực tế cần cao hơn mức này một chút.' : ''}`;
 }
 
 export interface Pot {

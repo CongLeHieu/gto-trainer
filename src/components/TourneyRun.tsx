@@ -34,8 +34,8 @@ import {
 } from '../lib/tourneyRun';
 import { hasRaises, type TableView } from '../lib/play/tableHand';
 import { tableRecord, tableShown } from '../lib/play/tableRun';
-import { keyChoice, RunTable } from './RunTable';
-import { dropKept, LiveHand, startLive } from './runLive';
+import { keyChoice, RunOut, RunTable } from './RunTable';
+import { dropKept, LiveHand, RUNOUT_MS, startLive } from './runLive';
 import type { RunSolution } from '../lib/worker';
 import { workerErrorMessage } from '../lib/workerError';
 
@@ -53,6 +53,8 @@ export interface Shown {
   skipped: RunLogLine[];
   /** After the answer: what he did, the score (scored turns) and the result. */
   act: HeroAct | null;
+  /** The hands are open and `n` cards of the board are dealt; `res` comes when all are. */
+  dealing?: { res: HandResult; n: number };
   score: DrillScore | null;
   res: HandResult | null;
 }
@@ -162,6 +164,7 @@ async function advance() {
     const { last, show, table = null } = await startAhead(run).p;
     if (g !== gen) return;
     ahead = null;
+    if (show?.res && dealtOut(show.plan, show.res)) { store.set({ loading: false, table: null }); void dealOut(run, last, show); return; }
     commit(last);
     store.set({ cur: show, table, loading: false });
     if (table && !table.res) playOn(table);
@@ -179,7 +182,7 @@ async function advance() {
 function playOn(table: OnTable) {
   const { live, from, plan } = table, mine = () => store.get().table?.live === live;
   table.keep();
-  live.onView = (view) => { if (mine() && view.status !== 'done') store.set({ table: { ...table, view } }); };
+  live.watch((view) => { if (mine() && view.status !== 'done') store.set({ table: { ...table, view } }); });
   live.done.then((view) => {
     if (!mine()) return;
     const next = finishHand(from, plan, view.result!, tableRecord(from, plan, view));
@@ -202,12 +205,31 @@ const isCall = (t: HeroStop) => t.stop.action === 'call' || t.toCall > 1e-9;
 
 function answer(act: HeroAct) {
   const { cur, run, loading } = store.get();
-  if (!cur?.turn || cur.res || loading || !run || (act === 'over' && !cur.turn.canOver) || (act === 'fold' && isFree(cur.turn))) return;
+  if (!cur?.turn || cur.res || cur.dealing || loading || !run || (act === 'over' && !cur.turn.canOver) || (act === 'fold' && isFree(cur.turn))) return;
   const done = answerHand(cur, act);
   if (!done) return;
+  if (dealtOut(cur.plan, done.cur.res!)) { void dealOut(run, done.next, done.cur); return; }
   commit(done.next);
   store.set({ cur: done.cur });
   if (!done.next.finish) startAhead(done.next); // played while the user reads the result
+}
+
+/** He is in a showdown: the board comes street by street. */
+const dealtOut = (plan: HandPlan, res: HandResult) => res.inHand.length > 1 && res.inHand.includes(plan.heroPos);
+/** Ends the pauses of the run-out on screen. */
+let hurry: () => void = () => {};
+/** Opens the hands and deals the board; then the hand counts. It is saved at once: a reload does not ask the question again. */
+async function dealOut(run: RunState, next: RunState, done: Shown) {
+  saveRun(next);
+  if (!next.finish && mounted) startAhead(next);
+  const now = new Promise<void>((ok) => { hurry = ok; });
+  for (const n of [0, 3, 4, 5]) {
+    const cur: Shown = { ...done, res: null, score: null, dealing: { res: done.res!, n } };
+    store.set({ cur });
+    await Promise.race([now, new Promise((ok) => { setTimeout(ok, RUNOUT_MS); })]);
+    if (store.get().run !== run || store.get().cur !== cur) return; // the run was given up
+  }
+  store.set({ run: next, cur: done });
 }
 
 /** The hand played out after his answer: the state it leaves and the hand with its grade. null: it cannot be graded. */
@@ -291,10 +313,12 @@ export function TourneyRun() {
       }
       if (s.table) {
         const { ask } = s.table.view, c = ask && keyChoice(ask, e.key);
-        if (c !== null) s.table.live.act(c);
+        if (s.table.view.runout && e.key === ' ' && !isNative(t)) { e.preventDefault(); s.table.live.skip(); }
+        else if (c !== null) s.table.live.act(c);
         return;
       }
       if (!s.cur) return;
+      if (s.cur.dealing) { if (e.key === ' ' && !isNative(t)) { e.preventDefault(); hurry(); } return; }
       const k = e.key.toUpperCase();
       if (k === 'F') answer('fold');
       else if (k === 'C') { if (s.cur.turn && isCall(s.cur.turn)) answer('play'); }
@@ -381,6 +405,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
         </fieldset>
         <label><input type="checkbox" checked={draft.autoFold} onChange={(e) => set({ autoFold: e.target.checked })} /> Chơi nhanh: tự fold tay rác (lời giải không bao giờ chơi và chơi thì lỗ rõ)</label>
       </div>
+      <p className="muted small">Muốn nhiều ván có raise, call và đánh tới river: chọn Đầu giải với stack trung bình từ 30bb. Stack càng ngắn, càng nhiều ván chỉ có all-in hoặc fold.</p>
       {draft.avgBb >= 15 && <p className="muted small">Máy giải bài ngay trên thiết bị của bạn: mỗi ván preflop mất tới khoảng 10 giây, một flop tới khoảng 20 giây (điện thoại lâu hơn).</p>}
       {preview && (
         <p className="muted small">
@@ -418,7 +443,7 @@ function TableHand({ t, run, busy }: { t: OnTable; run: RunState; busy: boolean 
   return (
     <>
       {!!t.skipped.length && !t.res && <Skipped lines={t.skipped} />}
-      <RunTable v={t.view} icm={t.plan.game.mode === 'icm'} act={t.live.act} busy={busy} next={t.res && !run.finish ? next : null} result={run.log.filter((x) => x.no === t.plan.no).map((x) => x.text).join(' · ')} />
+      <RunTable v={t.view} icm={t.plan.game.mode === 'icm'} act={t.live.act} skip={t.live.skip} busy={busy} next={t.res && !run.finish ? next : null} result={run.log.filter((x) => x.no === t.plan.no).map((x) => x.text).join(' · ')} />
     </>
   );
 }
@@ -429,7 +454,7 @@ const handled = new WeakSet<Shown>();
 export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'Ván tiếp', extra }: {
   s: Shown; run: RunState; busy: boolean; act?: (a: HeroAct) => void; go?: () => void; nextLabel?: string; extra?: ReactNode;
 }) {
-  const { plan, turn, score, res } = s;
+  const { plan, turn, score } = s, res = s.res ?? s.dealing?.res ?? null, over = !!s.res;
   const node = turn?.stop ?? null;
   const ref = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
@@ -445,7 +470,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
     const el = ref.current;
     if (el && el.getBoundingClientRect().bottom > visibleBottom() && window.matchMedia('(max-width: 860px)').matches) el.scrollIntoView({ block: 'end' });
   }, [s, turn, res]);
-  useEffect(() => { if (res && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [res]);
+  useEffect(() => { if (over && mayTakeFocus(document.activeElement)) nextRef.current?.focus({ preventScroll: true }); }, [over]);
   const n = plan.stacks.length;
   const hero = plan.heroPos;
   const cls = plan.cls[hero];
@@ -483,6 +508,10 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
   /** Calling leaves him chips behind and someone else can be in with chips too: at a real table they would play on for a side pot. */
   const checksDown = !!turn && node!.action === 'call' && live[hero] > blind[hero] + turn.toCall + 1e-9
     && plan.stacks.some((_, p) => (callers.includes(p) || p > hero) && !broke[p] && live[p] > blind[hero] + turn.toCall + 1e-9);
+  /** After the shove two players or more still have chips: at a real table they play on for the side pot (BACKLOG B-135). */
+  const shover = node ? (node.action === 'call' ? node.opener : hero) : -1;
+  const sidePot = !!res && shover >= 0 && !res.acts.includes('over') && res.inHand.filter((p) => live[p] > live[shover] + 1e-9).length > 1;
+  const SIDE = `Ở bàn thật, ${sidePot && live[hero] > live[shover] + 1e-9 ? 'bạn và những' : 'những'} người còn chip vẫn cược tiếp cho side pot. Bản này chưa có phần đó nên mở hết board.`;
   const promptId = `tr-prompt-${plan.no}`;
   const need = turn && callPrice(turn);
   /** His equity against everyone in, and what the call needs (ICM included). */
@@ -565,11 +594,12 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
       )}
       {res && !run.finish && ( // after the last hand the result box above has them
         <>
-          {res.inHand.length > 1 && <div className="tr-board" aria-label="Board">{plan.board.map((c) => <Card key={c} c={c} />)}</div>}
-          <p className="small tr-result" role={score ? undefined : 'status'}>{run.log.filter((x) => x.no === plan.no).map((x) => x.text).join(' · ')}</p>
+          {res.inHand.length > 1 && <div className="tr-board" aria-label="Board">{plan.board.map((c, i) => (i < (s.dealing?.n ?? 5) ? <Card key={c} c={c} /> : <span key={c} className="card pb-slot" />))}</div>}
+          {s.dealing ? <RunOut why={`Pot ${fmtStack(res.pots.reduce((a, x) => a + x.amount, 0))}bb. ${sidePot ? SIDE : 'Đã all-in, không còn lượt cược.'}`} skip={hurry} /> : <p className="small tr-result" role={score ? undefined : 'status'}>{run.log.filter((x) => x.no === plan.no).map((x) => x.text).join(' · ')}</p>}
         </>
       )}
-      {res && !run.finish && <div className="row"><button className="primary" ref={nextRef} disabled={busy} onClick={go}>{nextLabel} <span className="kbd">(Space)</span></button></div>}
+      {over && sidePot && <p className="small muted">{SIDE}</p>}
+      {over && !run.finish && <div className="row"><button className="primary" ref={nextRef} disabled={busy} onClick={go}>{nextLabel} <span className="kbd">(Space)</span></button></div>}
     </div>
   );
 }

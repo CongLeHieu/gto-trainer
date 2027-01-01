@@ -40,6 +40,8 @@ export interface Payout {
    * order) the side pot. The side pot goes by the pair table of those two; `win[short]` above is the average.
    */
   side?: { short: number; win: [Float64Array, Float64Array] };
+  /** Bounties won in a pot that is played on: `worth[me][q]` for live player `me` who busts live player q, as often as his pair table says (0: no). */
+  prize?: { worth: number[][]; tables: Float64Array[][] };
 }
 interface Terminal {
   live: Edge[];
@@ -156,6 +158,7 @@ export class PreflopTree {
         if (q === me) continue;
         live[q].sums.set(t.tables[me][q], live[q].sums.get(t.tables[me][q]) ?? zeros());
         if (t.tieTable) live[q].sums.set(t.tieTable, live[q].sums.get(t.tieTable) ?? zeros());
+        if (pay.prize?.worth[me][q]) live[q].sums.set(pay.prize.tables[me][q], live[q].sums.get(pay.prize.tables[me][q]) ?? zeros());
       }
     });
     for (let f: Folds | null = folds; f; f = f.up) f.edge?.node.after.push(t);
@@ -299,6 +302,13 @@ export class PreflopTree {
       }
       if (tie > 0) out[p] += tie * (pay.tie![p] - (pay.win[0][p] + pay.win[1][p]) / 2);
     }
+    if (out && pay.prize) live.forEach((e, me) => {
+      const won = this.prize.fill(0);
+      this.prizes({ t, me }, won);
+      let sum = 0;
+      for (let h = 0; h < N; h++) sum += PRIOR[h] * e.r[h] * won[h];
+      out[e.node.seat] += sum;
+    });
     return mass;
   }
   /** Non-linear payoffs: what a seat that has folded can expect, per fold. */
@@ -334,10 +344,22 @@ export class PreflopTree {
     for (let h = 0; h < N; h++) { const w = PRIOR[h] * r[h]; a += w * m[h]; b += w * s[h]; }
     return a > 0 ? b / a : 0.5;
   }
+  private readonly prize = zeros();
+  /** Adds the bounties that live player `me` wins at terminal t to `out`. */
+  private prizes({ t, me }: Leaf, out: Float64Array) {
+    const { live, pay } = t, prod = t.folds.prod;
+    for (let q = 0; q < live.length; q++) {
+      const w = q === me ? 0 : pay.prize!.worth[me][q];
+      if (!w) continue;
+      const s = live[q].sums.get(pay.prize!.tables[me][q])!, other = live.length > 2 ? live[3 - me - q].m : null;
+      for (let h = 0; h < N; h++) out[h] += prod[h] * w * s[h] * (other ? other[h] : 1);
+    }
+  }
   /** Adds terminal t's value for its live player `me` to `out`. */
   private leaf({ t, me }: Leaf, out: Float64Array) {
     const { live, pay } = t;
     for (let q = 0; q < live.length; q++) if (q !== me && !live[q].cnt) return; // nobody comes here
+    if (pay.prize) this.prizes({ t, me }, out);
     const prod = t.folds.prod, p = live[me].node.seat, mine = pay.win[me][p];
     if (live.length === 1) { for (let h = 0; h < N; h++) out[h] += prod[h] * mine; return; }
     if (live.length === 2) {

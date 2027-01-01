@@ -513,7 +513,7 @@ export interface PfdScore {
   callLow?: true;
   /** The grade is softened because the model's error is large here (SOFT_NOTE). */
   soft?: true;
-  /** … because a bounty is not fully counted (unevenStacks.ts softBounty). */
+  /** … because what a bounty adds there is an estimate (unevenStacks.ts softBounty). */
   bounty?: true;
   /** The model cannot tell this action from its best one (okNote). */
   blur?: true;
@@ -541,7 +541,7 @@ const CALL_LOW_CAP = CALL_LOW_CAP_BB;
 export const CALL_LOW_NOTE = 'Theo mô hình thì raise hoặc all-in tốt hơn. Mô hình tính giá trị của call hơi thấp và ngoài đời call ở đây vẫn hay gặp, nên phần mất chỉ tính tối đa mức Hơi lệch: số "EV mất" ở trên là mức giới hạn, không phải chênh lệch EV của mô hình.';
 export const SOFT_NOTE = 'Mô hình chấm lựa chọn khác tốt hơn, nhưng ở loại tình huống này sai số của nó lớn, nên phần mất chỉ tính tối đa mức Hơi lệch.';
 /** The same for a bounty the solution does not fully count. */
-export const BOUNTY_SOFT_NOTE = 'Lời giải chưa tính hết phần bounty ở tình huống này, nên phần mất chỉ tính tối đa mức Hơi lệch.';
+export const BOUNTY_SOFT_NOTE = 'Phần bounty ăn được sau flop là ước tính nên khoảng cách này chưa chắc chắn: chỉ tính tối đa mức Hơi lệch.';
 const BLUR_NOTE = 'Ở tay này các lựa chọn gần như ngang nhau, chênh lệch nhỏ hơn sai số của mô hình, nên đều được tính là ổn.';
 const STANDARD_NOTE = 'Mô hình thấy lựa chọn khác hơn hẳn, một phần vì đối thủ trong mô hình phản ứng khác người thật. Ngoài đời đây là cách chơi chuẩn với tay này, nên vẫn được tính là ổn.';
 /** Why an action that is not the best costs nothing; `gapBb` = how far it trails in the model. */
@@ -777,15 +777,16 @@ export function pfdNotes(n: number, node: PreflopNode, actions: readonly PfActio
   if (node.kind === 'vsRaise' && !actions.includes('raise')) out.push('Bàn thật bạn còn 3-bet nhỏ được; ở stack này lời giải chỉ có 3-bet all-in.');
   if (node.kind === 'vsCall' && !actions.includes('raise')) out.push('Bàn thật bạn còn squeeze nhỏ được; ở stack này lời giải chỉ có squeeze all-in.');
   if ((node.kind === 'vsSqueeze' || node.kind === 'callVsSqueeze') && stackBb >= 50) out.push(SMALL_4BET_NOTE);
-  if (node.kind === 'vs3bet' && stackBb >= 40 && !actions.includes('raise')) out.push(SMALL_4BET_NOTE);
+  if (node.kind === 'vs3bet' && stackBb >= 15 && !actions.includes('raise')) out.push(SMALL_4BET_NOTE);
   if (node.kind === 'vsJam' && actions.includes('allin')) out.push('Bàn thật bạn còn raise nhỏ hơn được; lời giải chỉ có call hoặc all-in.');
   if (node.kind === 'vsIso' && !actions.includes('raise')) out.push(LIMP_RAISE_NOTE);
+  if (node.kind === 'rfi' && !actions.includes('raise')) out.push('Bàn thật bạn còn raise nhỏ được; ở stack này lời giải không có cỡ đó.');
   if (node.kind === 'rfi' && node.hero < n - 2) out.push(`Bàn thật bạn còn limp được; lời giải chỉ có ${actionWords(node.kind, actions)}.`);
   if (node.kind === 'vsRaise' && node.hero < n - 1) {
     out.push(`Nếu bạn call, người sau còn squeeze được. ${actions.includes('raise') ? 'Nếu bạn 3-bet nhỏ, lời giải chỉ cho họ all-in hoặc fold; bàn thật họ còn call hoặc 4-bet nhỏ được.' : 'Nếu bạn all-in, họ còn call được.'}`);
   }
   if (node.kind === 'rfi' && node.hero === n - 2) {
-    out.push(sbLimp ? 'Limp và raise của nhiều tay gần bằng EV: tần suất chỉ là một trong các cách chơi tốt.'
+    if (!sbLimp || actions.includes('raise')) out.push(sbLimp ? 'Limp và raise của nhiều tay gần bằng EV: tần suất chỉ là một trong các cách chơi tốt.'
       : `${L[node.hero]} không limp theo thiết lập giải này: chỉ ${actionWords(node.kind, actions)}.`);
   }
   if ((node.kind === 'vsRaise' || node.kind === 'vsJam') && node.opener === n - 2 && n > 2 && !sbLimp) out.push('SB không limp theo thiết lập giải này, nên range open của SB rộng hơn khi SB có limp.');

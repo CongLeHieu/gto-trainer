@@ -400,14 +400,14 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
         callerFromBb: r.node.caller === undefined ? null : seat(r.node.caller) },
     });
   };
-  const own = s.uneven, bounties = own?.bounties, turned = !!own && !!ans && bountyTurned(r, own.chip, deal.cls);
+  const own = s.uneven, bounties = own?.bounties, turned = !!own && !!ans && bountyTurned(r, own.call, deal.cls);
   const anted = own ? s.live.some((x, p) => x !== own.stacks[p]) : s.live.some((x) => x !== s.stackBb);
   return (
     <div className={`dr-spot${busy ? ' pfd-busy' : ''}`} ref={ref} tabIndex={-1} role="group" aria-label="Tình huống" aria-busy={busy}>
       {s.pos && <p className="dr-replay-banner small"><b>Drill lại lỗi {s.pos[0]}/{s.pos[1]}</b></p>}
       {s.replay?.changed && <p className="warn small">Thiết lập giải đã đổi kể từ lúc chơi (payout, giai đoạn hoặc số người) — EV ICM có thể khác.</p>}
       <p className="small muted dr-summary">
-        {nodeTitle(r, preflopModelName({ icm: s.model === 'ICM', bounty: !!own?.chip }))} · {own && n !== s.settings.tableSize ? `${n} người` : tableLabel(n)}{s.situation ? ` · ${s.situation}` : ''}{s.source === 'solve' && s.model === 'chipEV' && !own ? ' · giải trực tiếp' : ''}{own?.bountyBb ? ` · bounty 1× ≈ ${fmtBounty(own.bountyBb)}bb` : ''}
+        {nodeTitle(r, preflopModelName({ icm: s.model === 'ICM', bounty: !!bounties }))} · {own && n !== s.settings.tableSize ? `${n} người` : tableLabel(n)}{s.situation ? ` · ${s.situation}` : ''}{s.source === 'solve' && s.model === 'chipEV' && !own ? ' · giải trực tiếp' : ''}{own?.bountyBb ? ` · bounty 1× ≈ ${fmtBounty(own.bountyBb)}bb` : ''}
       </p>
       {s.icmOff && <p className="muted small">{s.icmOff} Tay này chấm theo chipEV.</p>}
       <div className="dr-table" role="group" aria-label="Bàn">
@@ -419,7 +419,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
       </div>
       {anted && !own && <p className="muted small">Số ở mỗi ghế: stack còn lại sau ante (đầu ván {fmtBb(s.stackBb)}bb) — đúng bằng mức all-in.</p>}
       <p className="dr-prompt">{s.prompt}</p>
-      <p className="small dr-price">{s.price}{own?.need ? ` Tính cả bounty của ${villain}: cần ${pct(own.need, 0)}.` : ''}</p>
+      <p className="small dr-price">{s.price}{own?.need ? ` Tính cả bounty của ${villain}: cần ${pct(own.need, 0)}.` : own?.call ? ` Chưa kể bounty của ${villain} (khoảng ${fmtBounty(own.call)}bb nếu thắng): tính vào thì cần ít hơn.` : ''}</p>
       <div className="hand"><Card c={deal.cards[0]} /><Card c={deal.cards[1]} /></div>
       {s.roll !== undefined && <p className="dr-rng">RNG: <b>{s.roll}</b> <span className="muted small">({PFD_RNG_RULE})</span></p>}
       {s.modes.timebank && !ans && <TimerBar clock={clock} />}
@@ -465,7 +465,7 @@ function Spot({ s, ans: answered, busy, settings }: { s: Shown; ans: Answered | 
           {r.equityVsOpener && Number.isFinite(r.equityVsOpener[deal.cls]) && villain && (
             <p className="small">Equity all-in của {hand} vs range của {villain} ở đây: {pct(r.equityVsOpener[deal.cls], 0)}{r.node.kind === 'vsCall' ? ', chưa tính người đã call' : r.node.kind === 'coldJam' ? `; ${s.labels[r.node.opener]} còn ở sau nên cần nhiều hơn` : ''}.</p>
           )}
-          {own?.chip && <p className="small muted">EV ở trên đã cộng bounty của {villain} (khoảng {fmtBounty(own.bountyBb! * bounties![villainOf(r.node)])}bb) theo xác suất thắng. Range shove của {villain} vẫn là range tính theo {s.model === 'ICM' ? 'ICM' : 'chip'}.</p>}
+          {!!own?.call && <p className="small muted">EV ở trên đã cộng bounty của {villain} (khoảng {fmtBounty(own.call)}bb) theo xác suất thắng.</p>}
           {turned && <p className="small">Chưa tính bounty thì tay này fold: bounty của {villain} làm call có lời.</p>}
           <p className="small muted">Cả range ở đây: {summaryText(r)}.</p>
           {!own && sameSolution(s.settings, settings, model, r.node) && <p className="small"><button className="link small" onClick={study}>Xem lời giải</button></p>}

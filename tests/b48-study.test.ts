@@ -68,7 +68,7 @@ describe('stacks of the settings in the preflop Study', () => {
     const out = [25, 53.5, 0, 60, 17.5, 29];
     expect(pay.util(out, 1, 2)[1] - pay.util(out)[1]).toBeCloseTo(pay.bounty!(2), 9);
     const r = await svc.getIcm(g, 3, ig.game), open = at(6, 'rfi', 3);
-    expect(pct(preflopReport(r, open), 'fold')).toBeLessThan(pct(preflopReport(r.icm!.chipEv!, open), 'fold') - 10);
+    expect(pct(preflopReport(r, open), 'fold')).toBeLessThan(pct(preflopReport(r.icm!.chipEv!, open), 'fold') - 5);
     expect(preflopModelName(B)).toBe('chipEV + bounty');
   });
 });

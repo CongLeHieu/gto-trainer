@@ -25,8 +25,13 @@ export function keyChoice({ options, size }: TableAsk, key: string): Choice | nu
   return i >= 0 ? i : key.toUpperCase() === 'A' && size ? { to: size.max } : null;
 }
 
-export function RunTable({ v, act, result, icm, next, busy }: {
-  v: TableView; act: (c: Choice) => void;
+/** Nobody can bet any more: why, while the board comes. */
+export function RunOut({ why, skip }: { why: string; skip: () => void }) {
+  return <p className="dr-prompt" role="status">{why} Đang chia tiếp… <button className="link small" onClick={skip}>Xem luôn <span className="kbd">(Space)</span></button></p>;
+}
+
+export function RunTable({ v, act, skip, result, icm, next, busy }: {
+  v: TableView; act: (c: Choice) => void; /** Ends the pauses of a run-out. */ skip: () => void;
   /** The hand in words once it is over. */
   result: string; icm: boolean; next: (() => void) | null; busy: boolean;
 }) {
@@ -52,7 +57,7 @@ export function RunTable({ v, act, result, icm, next, busy }: {
             <b>{x.label}{p === dealer && <> <abbr className="pb-dealer" title="Người giữ button (dealer)">D</abbr></>}</b>
             <span>{x.behind < 0.05 && x.inHand && !done ? 'all-in' : bb(x.behind)}</span>
             {x.bet > 0 && !x.last && <span className="muted tr-post">đặt {bb(x.bet)}</span>}
-            {done && p !== v.hero && x.cards && <span className="tr-mini" role="img" aria-label={cardsText(x.cards)}>{x.cards.map((c) => <Card key={c} c={c} />)}</span>}
+            {(done || v.runout) && p !== v.hero && x.cards && <span className="tr-mini" role="img" aria-label={cardsText(x.cards)}>{x.cards.map((c) => <Card key={c} c={c} />)}</span>}
             <span className="dr-act">{x.last || (x.inHand ? (p === v.hero ? 'bạn' : '') : 'Fold')}</span>
           </div>
         ))}
@@ -89,10 +94,12 @@ export function RunTable({ v, act, result, icm, next, busy }: {
             {(ask.ungraded || ask.note) && <p className="muted small pb-note">{ask.ungraded ? `Lượt này không chấm: ${ask.ungraded}.` : ask.note}</p>}
           </>
         )}
-        {v.status === 'think' && <p className="muted dr-prompt" role="status">{v.waiting ?? 'Đang chơi…'}</p>}
+        {!done && v.runout && <RunOut why={v.runout} skip={skip} />}
+        {v.status === 'think' && !v.runout && <p className="muted dr-prompt" role="status">{v.waiting ?? 'Đang chơi…'}</p>}
         {done && (
           <>
             <p className="small tr-result" role="status">{result}</p>
+            {v.runout && <p className="small muted">{v.runout} Vì vậy bạn không có lượt nào ở các street còn lại.</p>}
             {next && <div className="row"><button className="primary" ref={button} disabled={busy} onClick={next}>Ván tiếp <span className="kbd">(Space)</span></button></div>}
             <Decisions v={v} icm={icm} />
           </>
@@ -127,7 +134,7 @@ function Decisions({ v, icm }: { v: TableView; icm: boolean }) {
                 <p className="small muted pb-mix">
                   {d.options.map((o, k) => (
                     <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>
-                      {o.label}{share && share[k] !== null && share[k] !== undefined ? ` ${share[k]}%` : ''}{d.grade && d.loss && Number.isFinite(d.loss[k]) ? ` (${d.loss[k] < 0.005 ? (k === best ? 'tốt nhất' : 'ổn') : `−${d.loss[k].toFixed(2)}bb`})` : ''}
+                      {o.label}{share && share[k] !== null && share[k] !== undefined ? ` ${share[k]}%` : ''}{d.grade && d.loss && Number.isFinite(d.loss[k]) ? ` (${d.loss[k] < 0.005 ? (k === best ? 'tốt nhất' : (d.close?.[k] ?? 0) >= 0.005 ? `ổn, kém ${d.close![k].toFixed(2)}bb` : 'ổn') : `−${d.loss[k].toFixed(2)}bb`})` : d.grade && (!d.loss || !Number.isFinite(d.loss[k])) ? ' (lời giải không có)' : ''}
                     </span>
                   ))}
                 </p>
@@ -136,7 +143,7 @@ function Decisions({ v, icm }: { v: TableView; icm: boolean }) {
           );
         })}
       </ol>
-      <p className="muted small">Số % là tần suất của lời giải với đúng tay đó, trong ngoặc là EV mất so với lựa chọn tốt nhất. Sau flop, bậc điểm tính theo cỡ pot.</p>
+      <p className="muted small">Số % là tần suất của lời giải với đúng tay đó, trong ngoặc là EV mất so với lựa chọn tốt nhất.{v.decisions.some((d) => d.grade && d.close) && ' “Ổn, kém …bb”: lời giải xếp thấp hơn một chút, nhưng chênh lệch nhỏ hơn sai số của mô hình nên không trừ điểm.'} Sau flop, bậc điểm tính theo cỡ pot.</p>
     </div>
   );
 }

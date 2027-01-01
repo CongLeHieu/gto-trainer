@@ -430,7 +430,7 @@ async function tab(page, name) {
           await page.keyboard.press('c');
           await page.waitForFunction(() => document.querySelector('.tr-result, .tr-finish') || document.querySelector('.dr-actions button:not([disabled])'), null, { timeout: 60000 });
         }
-        await page.locator('.tr-result, .tr-finish').first().waitFor({ timeout: 5000 }); // graded or "Lượt này không chấm"
+        await page.locator('.tr-result, .tr-finish').first().waitFor({ timeout: 15000 }); // graded or "Lượt này không chấm"
         asked++;
       }
       if (await page.locator('.tr-finish').count()) break;

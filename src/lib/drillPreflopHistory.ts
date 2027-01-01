@@ -198,10 +198,9 @@ const POSITION_GROUPS = POSITION_ORDER.map((key) => ({ key, label: key }));
 const LEVEL_GROUPS = [...LEVELS.map((l) => ({ key: String(l), label: `Cấp ${l}` })), { key: 'custom', label: 'Tự chọn' }];
 
 const isReplay = (r: PfdDecision) => r.spot.replay === true;
-const covers = ({ stacks, hero, opener, responder }: PfdSpotSummary): boolean => !!stacks && stacks[hero] >= stacks[hero === opener ? responder ?? hero : opener];
 /** "23bb, stack lệch" or "25bb", and the model: the tail of a decision in the tables. */
-export const pfdTail = ({ node, stack_bb, spot, model }: PfdDecision): string =>
-  `${spot.stacks ? `${fmtBb(spot.stacks[spot.hero])}bb, stack lệch` : `${fmtBb(stack_bb)}bb`} · ${model === 'icm' ? 'ICM' : 'chipEV'}${spot.bounties && isCallVsJam(node) && covers(spot) ? ' + bounty' : ''}`;
+export const pfdTail = ({ stack_bb, spot, model }: PfdDecision): string =>
+  `${spot.stacks ? `${fmtBb(spot.stacks[spot.hero])}bb, stack lệch` : `${fmtBb(stack_bb)}bb`} · ${model === 'icm' ? 'ICM' : 'chipEV'}${spot.bounties ? ' + bounty' : ''}`;
 export const heroLabel = (r: PfdDecision): string => positionLabels(r.spot.n)[r.spot.hero];
 
 /** The last `max` sessions (newest first) and the accuracy by node kind over all of `rows` (any order). */
