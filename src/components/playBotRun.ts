@@ -6,16 +6,16 @@ import { lazy, lru } from '../lib/lru';
 import { isObject } from '../lib/num';
 import { Bot, BotId, botOf, botPlays, GTO_BOT, Solution } from '../lib/play/bots';
 import { flopFileName } from '../lib/play/flopSet';
-import { FLOP_SET_ID } from '../lib/play/flopSetId';
 import { countHand } from '../lib/play/handsToday';
 import { addHiddenHand, hideType, HiddenSession, newSession, parseRecord, parseSession, storeSession } from '../lib/play/hidden';
 import { Choice, playHand, PlayDeps, PlayView, SolveLimits } from '../lib/play/playHand';
 import { addHand, noTotals, parseTotals, PlayTotals } from '../lib/play/review';
 import { flopsOf, PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
 import type { CalledPot } from '../lib/preflop';
-import { fetchGridJson, PreflopGridFileError, PreflopSolution } from '../lib/preflopService';
+import type { PreflopSolution } from '../lib/preflopService';
 import { browserStore, readJson } from '../lib/settingsStorage';
 import { saveBotHand } from './botHistoryRun';
+import { dropFlops, loadFlop } from './flopFiles';
 import { liveSolve } from './liveSolve';
 import { moduleStore } from './moduleStore';
 
@@ -84,20 +84,6 @@ export const setConfig = (over: Partial<PlayConfig>) => {
 };
 export const resetTotals = () => saveTotals(botOf(playStore.get().config.bot).id, noTotals());
 
-const flopUrl = (name: string) => `${import.meta.env.BASE_URL}flops/${FLOP_SET_ID}/${name}.json`;
-const files = new Map<string, Promise<unknown>>();
-/** A flop file, kept once loaded; a failed load is tried again by the next hand. */
-function loadFlop(name: string): Promise<unknown> {
-  let p = files.get(name);
-  if (!p) {
-    // one more try: a hand in play must not end for a single lost request
-    p = fetchGridJson(flopUrl(name)).catch((e) => { if (e instanceof PreflopGridFileError) throw e; return fetchGridJson(flopUrl(name)); });
-    files.set(name, p);
-    p.catch(() => files.delete(name));
-  }
-  return p;
-}
-
 /** The preflop exploits of a bot, the last few: a match (T-11d) has another stack almost every hand. */
 const exploits = lru<string, () => Promise<Solution>>(12);
 function loadExploit(req: ComputeRequest): Promise<Solution> {
@@ -134,7 +120,7 @@ export function playTable(fresh = false) {
         lately.set(key, [...list, i].slice(-Math.floor((2 * flopsOf(pot)) / 3)));
         return false;
       } } : {}),
-      flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i)).catch((e) => { throw new Error(e instanceof PreflopGridFileError ? 'Trang đã có bản mới: hãy tải lại trang' : 'Không tải được flop: kiểm tra mạng'); })),
+      flop: (spot, pot, i) => live(loadFlop(flopFileName(spot, pot, i))),
       solve: (config, limits) => liveSolve(config, limits, signal),
       choose: () => new Promise((ok, fail) => {
         if (signal.aborted) { fail(signal.reason); return; }
@@ -181,7 +167,7 @@ export function playTable(fresh = false) {
         return mine.signal.aborted ? null : v;
       } catch (e) {
         if (mine.signal.aborted) return null;
-        files.clear(); // a damaged file must not come back
+        dropFlops();
         throw e;
       }
     },

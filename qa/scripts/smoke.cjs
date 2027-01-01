@@ -15,7 +15,7 @@ const PLACES = {
   Plan: ['Hôm nay'], Trainer: ['Luyện tập', 'Push/fold ≤ 20bb'], Preflop: ['Luyện tập', 'Preflop 15–60bb'],
   Overcall: ['Luyện tập', 'Gặp shove và call'],
   Bot: ['Chơi', 'Đấu bot'], Mini: ['Chơi', 'Giải tay đôi'], Run: ['Chơi', 'Chơi cả giải'],
-  Study: ['Tra cứu', 'Lời giải'], 'Push/Fold': ['Tra cứu', 'Bảng push/fold'], Ranges: ['Tra cứu', 'Range'], Equity: ['Tra cứu', 'Equity'], ICM: ['Tra cứu', 'ICM'], Hands: ['Soi hand'],
+  Study: ['Tra cứu', 'Lời giải'], Postflop: ['Tra cứu', 'Sau flop'], 'Push/Fold': ['Tra cứu', 'Bảng push/fold'], Ranges: ['Tra cứu', 'Range'], Equity: ['Tra cứu', 'Equity'], ICM: ['Tra cứu', 'ICM'], Hands: ['Soi hand'],
 };
 async function tab(page, name) {
   const [section, view] = PLACES[name];
@@ -1104,6 +1104,17 @@ async function tab(page, name) {
   await page.getByRole('button', { name: 'Push/fold ≤ 20bb' }).click();
   await page.waitForSelector('.st-grid', { timeout: 60000 });
 
+  // ---------------- Sau flop ----------------
+  await tab(page, 'Postflop');
+  await page.waitForSelector('.pft-table', { timeout: 30000 });
+  const flopsShown = await page.locator('.pft-flops li').count();
+  await page.locator('.pft-flops button').first().click();
+  await page.waitForSelector('.pfl-grid', { timeout: 30000 });
+  await page.locator('button.pfl-act', { hasText: 'Check' }).first().click();
+  rec('postflop: report of 30 flops, a flop opens and its line goes on', flopsShown === 30 && /^Lượt BTN/.test(await page.locator('.pft-hand h3').innerText()), `${flopsShown}`);
+  await page.goBack();
+  rec('postflop: Back returns to the report', await page.locator('.pft-table').isVisible());
+
   // ---------------- ICM ----------------
   await tab(page, 'ICM');
   await page.waitForSelector('.bf-matrix', { timeout: 30000 });
@@ -1153,7 +1164,7 @@ async function tab(page, name) {
   }
 
   // Tab switching back and forth keeps app alive
-  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Hands', 'Trainer']) await tab(page, t);
+  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'Postflop', 'ICM', 'Hands', 'Trainer']) await tab(page, t);
   rec('tabs: switching all tabs no crash', (await page.locator('h2').count()) === 1);
 
   // Phase 7: Hands tab reads a pasted PokerStars hand and scores the hero's preflop decision.
@@ -1176,7 +1187,7 @@ async function tab(page, name) {
   // B-67: no cash copy left on any tab (default settings, drawer closed). A seat's stack of 100bb on a
   // drill table ("SB 100bb"; drawFieldStacks clamps at the 100bb cap, so it is common) is a tournament stack, not cash copy.
   const cashHits = [];
-  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'ICM', 'Hands']) {
+  for (const t of ['Trainer', 'Study', 'Ranges', 'Equity', 'Push/Fold', 'Postflop', 'ICM', 'Hands']) {
     await tab(page, t);
     await page.waitForTimeout(300);
     const txt = await page.evaluate(() => document.body.innerText);
