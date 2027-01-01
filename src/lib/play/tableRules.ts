@@ -70,11 +70,11 @@ export type PostRuleKind = 'passive' | 'call' | 'aggressive';
  */
 export function postRule(rank: number, draw: boolean, others: number, price: number, canRaise: boolean): Record<PostRuleKind, number> {
   if (price <= 0) {
-    const bet = rank > 0.84 + 0.03 * others ? 0.75 : draw ? 0.3 : rank < 0.3 && others < 3 ? 0.06 : 0;
+    const bet = rank > 0.78 + 0.04 * others ? 0.8 : draw ? 0.35 : rank < 0.3 && others < 3 ? 0.06 : 0;
     return canRaise ? { passive: 1 - bet, call: 0, aggressive: bet } : { passive: 1, call: 0, aggressive: 0 };
   }
   const need = Math.min(0.95, 0.5 + 0.8 * price + 0.05 * (others - 1));
-  if (canRaise && rank > 0.965) return { passive: 0, call: 0.45, aggressive: 0.55 };
+  if (canRaise && rank > 0.95) return { passive: 0, call: 0.3, aggressive: 0.7 };
   if (rank > need || (draw && price < 0.32)) return { passive: 0, call: 1, aggressive: 0 };
   return { passive: 1, call: 0, aggressive: 0 };
 }

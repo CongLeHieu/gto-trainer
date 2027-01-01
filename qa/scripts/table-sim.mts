@@ -17,7 +17,7 @@ for (let h = 0; h < N; h++) {
   const sol = solveMultiPushFold(m, plan.game, { evs: false, maxIterations: 40 }), rand = rng(h), flops: string[] = [];
   const deps = nodeDeps(() => 0, { iterations: it, onSolve: (ms, b, e) => { flops.push(`${b}:${(ms / 1000).toFixed(1)}s@${e.toFixed(1)}%`); } });
   let last: TableView | null = null, solveMs = 0;
-  const v = await playTable(plan, { openBb: base.open.openBb, sbLimp: base.open.sb === 'limpRaise', strat: { push: sol.push, call: sol.call, forced: sol.forced } as never }, {
+  const v = await playTable(plan, { openBb: base.open.openBb, sbLimp: base.open.sb === 'limpRaise' }, {
     preflop: async (g, k) => { const t = Date.now(), r = await preflopOf(g, k); solveMs = Math.max(solveMs, Date.now() - t); return r; }, solve: deps.solve,
     // a hero who mostly checks, calls and raises small
     choose: async (x) => { const o = x.ask!.options, pick = o.findIndex((y) => y.kind === 'check' || y.kind === 'call'), up = o.findIndex((y) => y.kind === 'raise' || y.kind === 'bet'); const r = rand(); return loose ? (r < 0.3 && up >= 0 ? up : r < 0.9 ? pick : 0) : r < 0.15 && up >= 0 ? up : r < 0.5 ? pick : 0; },

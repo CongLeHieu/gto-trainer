@@ -4,15 +4,13 @@ import { rng } from '../src/lib/cards';
 import { hasRaises, playTable, RAISE_FROM_BB, rangeOn, studyNode, TableDeps, TableRules, TableView } from '../src/lib/play/tableHand';
 import { tableRecord, tableText } from '../src/lib/play/tableRun';
 import type { Choice } from '../src/lib/play/playHand';
-import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
 import { bustRate, dealPlan, defaultRunConfig, finishHand, HandPlan, parseRun, RunState, RunStart, startRun } from '../src/lib/tourneyRun';
-import { shippedTieMatrix } from './helpers';
 import { nodeDeps, preflopOf } from './playHelpers';
 
 const base = withEventType({ ...withFieldSize(sitePreset('gg'), 1000), tableSize: 6 }, 'freezeout');
 const deal = (seed: number, avgBb = 30, start: RunStart = 'mid'): { st: RunState; plan: HandPlan } => { const st = startRun(base, { ...defaultRunConfig(base), start, avgBb, model: 'chipEV' }, seed); return { st, plan: dealPlan(st) }; };
-const rules = (plan: HandPlan): TableRules => { const s = solveMultiPushFold(shippedTieMatrix(), plan.game, { evs: false, maxIterations: 20 }); return { openBb: 2, sbLimp: true, strat: { push: s.push, call: s.call, forced: s.forced } }; };
+const rules: TableRules = { openBb: 2, sbLimp: true };
 const deps = (choose: (v: TableView) => Choice, views: TableView[] = []): TableDeps => ({ preflop: (g, k) => preflopOf(g, k), solve: nodeDeps(() => 0, { iterations: 3 }).solve, choose: async (v) => choose(v), show: (v) => { views.push(v); } });
 const total = (xs: readonly number[]) => xs.reduce((a, x) => a + x, 0);
 /** Plays on without folding, raising now and then. */
@@ -22,7 +20,7 @@ describe('a hand with small raises', () => {
   it('keeps every chip, offers what a table offers, and plays the same hand twice', async () => {
     for (const seed of [1, 2, 3, 4]) {
       const { plan, st } = deal(seed), views: TableView[] = [], want = total(plan.stacks);
-      const v = await playTable(plan, rules(plan), deps((x) => {
+      const v = await playTable(plan, rules, deps((x) => {
         const kinds = x.ask!.options.map((o) => o.kind), facing = x.ask!.toCall > 1e-9;
         expect(kinds.includes('fold')).toBe(facing);
         expect(kinds.includes(facing ? 'call' : 'check')).toBe(true);
@@ -35,8 +33,8 @@ describe('a hand with small raises', () => {
       for (const x of views) if (x.status !== 'done') expect(total(x.seats.map((y) => y.behind)) + x.pot).toBeCloseTo(want, 6);
       expect(total(v.result!.final)).toBeCloseTo(want, 6);
       expect(v.board.length === 5 || v.result!.inHand.length === 1).toBe(true);
-      const again = await playTable(plan, rules(plan), deps(loose(seed)));
-      const once = await playTable(plan, rules(plan), deps(loose(seed)));
+      const again = await playTable(plan, rules, deps(loose(seed)));
+      const once = await playTable(plan, rules, deps(loose(seed)));
       expect(again.acts).toEqual(once.acts);
       expect(again.result).toEqual(once.result);
       const next = finishHand(st, plan, v.result!, tableRecord(st, plan, v));
@@ -46,17 +44,44 @@ describe('a hand with small raises', () => {
   }, 120_000);
 
   it('asks the hero at every turn he has: nobody checks, folds or calls for him', async () => {
-    for (const seed of [5, 6]) {
+    for (const seed of [5, 6, 8, 9]) {
       const { plan } = deal(seed);
-      const v = await playTable(plan, rules(plan), deps(loose(seed)));
-      expect(v.decisions.length).toBe(v.acts.filter((a) => a.seat === plan.heroPos).length);
+      let asked = 0;
+      const v = await playTable(plan, rules, deps((x) => { asked++; expect(x.ask!.options.length).toBeGreaterThan(1); return loose(seed)(x); }));
+      expect(v.acts.filter((a) => a.seat === plan.heroPos).length).toBe(asked);
     }
-  }, 60_000);
+  }, 120_000);
+
+  it('the price counts only the chips he can win', async () => {
+    for (const seed of [1, 2, 5, 8]) {
+      const { plan } = deal(seed);
+      await playTable(plan, rules, deps((x) => {
+        const me = x.seats[x.hero], most = me.behind + me.bet;
+        expect(x.ask!.pot).toBeLessThanOrEqual(x.pot + 1e-6);
+        for (const y of x.seats) if (y.bet > most + 1e-6) expect(x.ask!.pot).toBeLessThan(x.pot);
+        return loose(seed + 1)(x);
+      }));
+    }
+  }, 120_000);
+
+  it('villains fold more to a big open than to a small one', async () => {
+    let small = 0, big = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const { plan } = deal(seed);
+      if (plan.heroPos !== plan.stacks.length - 3) continue; // the button
+      for (const to of [2, 5]) {
+        const v = await playTable(plan, rules, deps((x) => (x.acts.every((a) => a.seat !== x.hero) && x.ask!.toCall === 1 ? { to } : 0)));
+        const answers = v.acts.filter((a) => a.street === 'preflop' && a.seat > plan.heroPos && a.text === 'Fold').length;
+        if (to === 2) small += answers; else big += answers;
+      }
+    }
+    expect(big).toBeGreaterThan(small);
+  }, 120_000);
 
   it('grades the preflop choice where the solution has it, and takes any legal size', async () => {
     const { plan } = deal(7);
     let first = true;
-    const v = await playTable(plan, rules(plan), deps((x) => {
+    const v = await playTable(plan, rules, deps((x) => {
       if (first && x.ask!.size) { first = false; return { to: x.ask!.size.min }; }
       return 0;
     }));
@@ -66,7 +91,7 @@ describe('a hand with small raises', () => {
 
   it('refuses a size outside the rules', async () => {
     const { plan } = deal(7);
-    await expect(playTable(plan, rules(plan), deps((x) => ({ to: (x.ask!.size?.min ?? 2) - 0.5 })))).rejects.toThrow('không hợp lệ');
+    await expect(playTable(plan, rules, deps((x) => ({ to: (x.ask!.size?.min ?? 2) - 0.5 })))).rejects.toThrow('không hợp lệ');
   }, 60_000);
 });
 

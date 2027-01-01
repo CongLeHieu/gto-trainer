@@ -86,3 +86,27 @@ describe('decisions of the solution', () => {
     expect(names.size).toBeGreaterThan(20);
   });
 });
+
+describe('rules found by the realism round 6', () => {
+  it('a blind who covers the all-in of the last player left has nothing to decide', () => {
+    let s = startPreflop([20, 20, 20, 0.4], [0, 0, 0.5, 0.4]);
+    s = act(s, { kind: 'fold' });
+    s = act(s, { kind: 'fold' });
+    expect(s.turn).toBeNull();
+  });
+  it('short all-ins that add up to a full raise open the betting again', () => {
+    // opens to 2.5, all-in 3.5, all-in 4.4: 1.9 more than his bet, a full raise is 1.5
+    let s = startPreflop([40, 3.5, 4.4, 30, 30], [0, 0, 0, 0.5, 1]);
+    s = act(s, { kind: 'raise', to: 2.5 });
+    s = act(s, { kind: 'raise', to: 3.5 });
+    const once = s;
+    s = act(s, { kind: 'raise', to: 4.4 });
+    for (let i = 0; i < 2; i++) s = act(s, { kind: s.turn === 3 ? 'call' : 'fold' });
+    expect(s.turn).toBe(0);
+    expect(legal(s).raise).not.toBeNull();
+    let t = once;
+    for (let i = 0; i < 3; i++) t = act(t, { kind: t.turn === 3 ? 'call' : 'fold' });
+    expect(t.turn).toBe(0);
+    expect(legal(t).raise).toBeNull();
+  });
+});

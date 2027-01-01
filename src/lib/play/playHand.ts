@@ -520,12 +520,14 @@ export interface StreetsOf {
   draw(): number;
   /** Exploitability (% pot) up to which a solve is good enough to grade with (default MAX_ROUGH). */
   maxRough?: number;
+  /** The opponent does not go all-in over a bet for more than this many pots: with few sizes in the tree it would do so too often. */
+  maxJam?: number;
   /** The player's calls with top pair on the flop are graded mildly (fairGrade.ts). */
   easesTopPair?: boolean;
 }
 
 /** Plays the streets from the one `phase` was solved for: who folds, or that the hands are shown (the board may not be complete). */
-export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent, seat, leader, draw, easesTopPair, maxRough = MAX_ROUGH }: StreetsOf): Promise<'showdown' | { folder: Who }> {
+export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent, seat, leader, draw, easesTopPair, maxRough = MAX_ROUGH, maxJam = Infinity }: StreetsOf): Promise<'showdown' | { folder: Who }> {
   const botSeat: 0 | 1 = seat(0) === 'bot' ? 0 : 1, flawed = isFlawed(opponent);
   const skew = { player: botSeat, skew: opponent.post };
   for (let s = t.v.board.length - 3; ; s++) {
@@ -622,7 +624,7 @@ export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent
           const loss = await mineOf(pending);
           // the frequencies are unfinished on a line the player's range hardly ever takes, or in a solve cut short: keep to the good actions
           const guard = !over && (thin || sol.exploitability > maxRough) ? loss : null;
-          const open = (a: number) => real.includes(a) && !(noFold && kinds[a] === 'fold');
+          const open = (a: number) => real.includes(a) && !(noFold && kinds[a] === 'fold') && !(kinds[a] === 'allin' && facing > mine && tos[a] - facing > maxJam * pot);
           const good = (a: number) => open(a) && (!guard || guard[a] <= POT_LIMITS.noise * pot);
           if (freq) {
             const kept = freq.map((f, a) => (good(a) ? (guard ? Math.max(f, MIN_BOT_FREQ) : f) : 0)), sum = kept.reduce((s, f) => s + f, 0);

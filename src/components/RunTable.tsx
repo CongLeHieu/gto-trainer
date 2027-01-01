@@ -26,10 +26,10 @@ export function keyOption(options: readonly PlayOption[], key: string): number {
   return options.findIndex((o) => (o.kind === 'allin' ? 'A' : KEYS[o.kind]) === k);
 }
 
-export function RunTable({ v, act, result, next, busy }: {
+export function RunTable({ v, act, result, icm, next, busy }: {
   v: TableView; act: (c: Choice) => void;
   /** The hand in words once it is over. */
-  result: string; next: (() => void) | null; busy: boolean;
+  result: string; icm: boolean; next: (() => void) | null; busy: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
   const done = v.status === 'done', n = v.seats.length, dealer = n === 2 ? 0 : n - 3, ask = v.ask;
@@ -76,7 +76,7 @@ export function RunTable({ v, act, result, next, busy }: {
         {ask && (
           <>
             <p className="dr-prompt" role="status">
-              {STREET_LABELS[ask.street]}, bạn ở {me.label}, pot {bb(ask.pot)}. {ask.toCall > 0 ? `Cần thêm ${bb(ask.toCall)} để theo (khoảng ${Math.round((100 * ask.toCall) / (ask.pot + ask.toCall))}% equity).` : 'Đến lượt bạn.'}
+              {STREET_LABELS[ask.street]}, bạn ở {me.label}, pot {bb(ask.pot)}{v.pot - ask.pot > 0.05 && ' (phần bạn có thể thắng)'}. {ask.toCall > 0 ? `Cần thêm ${bb(ask.toCall)} để theo (khoảng ${Math.round((100 * ask.toCall) / (ask.pot + ask.toCall))}% equity nếu chỉ tính chip${icm ? '; gần tiền cần hơn' : ''}).` : 'Đến lượt bạn.'}
             </p>
             <div className="row dr-actions">
               {ask.options.map((o, i) => (
@@ -87,7 +87,7 @@ export function RunTable({ v, act, result, next, busy }: {
               {ask.size && !ask.options.some((o) => o.kind === 'allin') && <button className="pfd-act pfd-allin" onClick={() => act({ to: ask.size!.max })}>All-in {bb(ask.size.max)}</button>}
             </div>
             {ask.size && <OwnSize key={v.acts.length} range={ask.size} act={act} quick limit="stack có thể thắng thua ở đây" />}
-            {ask.ungraded && <p className="muted small pb-note">Lượt này không chấm: {ask.ungraded}.</p>}
+            {(ask.ungraded || ask.note) && <p className="muted small pb-note">{ask.ungraded ? `Lượt này không chấm: ${ask.ungraded}.` : ask.note}</p>}
           </>
         )}
         {v.status === 'think' && <p className="muted dr-prompt" role="status">{v.waiting ?? 'Đang chơi…'}</p>}
@@ -113,6 +113,7 @@ function Decisions({ v }: { v: TableView }) {
         {v.decisions.map((d, i) => {
           if (d.options.length === 1) return null;
           const share = d.freq && d.freq.every((x) => !Number.isNaN(x)) ? pctRow(d.freq) : d.freq?.map((x) => (Number.isNaN(x) ? null : Math.round(100 * x)));
+          const best = d.best ?? (d.freq && d.loss ? d.loss.reduce((b, x, k) => (x < 0.005 && (b < 0 || (d.freq![k] || 0) > (d.freq![b] || 0)) ? k : b), -1) : -1);
           return (
             <li key={i} className={`pb-step pb-hero${d.grade === 'mistake' || d.grade === 'blunder' ? ' pb-bad' : ''}`}>
               <p><span className="muted small">{d.title}</span> <b>{d.options[d.chosen].label}</b>{' '}
@@ -123,7 +124,7 @@ function Decisions({ v }: { v: TableView }) {
                 <p className="small muted pb-mix">
                   {d.options.map((o, k) => (
                     <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>
-                      {o.label}{share[k] !== null && share[k] !== undefined ? ` ${share[k]}%` : ''}{d.grade && d.loss && Number.isFinite(d.loss[k]) ? ` (${d.loss[k] < 0.005 ? 'tốt nhất' : `−${d.loss[k].toFixed(2)}bb`})` : ''}
+                      {o.label}{share[k] !== null && share[k] !== undefined ? ` ${share[k]}%` : ''}{d.grade && d.loss && Number.isFinite(d.loss[k]) ? ` (${d.loss[k] < 0.005 ? (k === best ? 'tốt nhất' : 'ổn') : `−${d.loss[k].toFixed(2)}bb`})` : ''}
                     </span>
                   ))}
                 </p>
@@ -132,7 +133,7 @@ function Decisions({ v }: { v: TableView }) {
           );
         })}
       </ol>
-      <p className="muted small">Số % là tần suất của lời giải với đúng tay đó, trong ngoặc là EV mất so với lựa chọn tốt nhất.</p>
+      <p className="muted small">Số % là tần suất của lời giải với đúng tay đó, trong ngoặc là EV mất so với lựa chọn tốt nhất. Sau flop, bậc điểm tính theo cỡ pot.</p>
     </div>
   );
 }

@@ -32,7 +32,7 @@ import {
   resolveHand, RUN_AVG_BB,
   RUN_MODELS, RUN_STARTS, SeatAct, RunConfig, runConfigErrors, RunDecision, RunLogLine, runMode, RunState, runSummary, scoreOvercall, scoreRunDecision, SPEED_TEXT, START_BB_CHIPS, startRun, startSettings,
 } from '../lib/tourneyRun';
-import { GRID_FROM_BB, hasRaises, type TableView } from '../lib/play/tableHand';
+import { hasRaises, type TableView } from '../lib/play/tableHand';
 import { tableRecord, tableShown } from '../lib/play/tableRun';
 import { keyOption, RunTable } from './RunTable';
 import { dropKept, LiveHand, startLive } from './runLive';
@@ -107,9 +107,7 @@ async function playAhead(run: RunState, signal: AbortSignal, onHand?: (no: numbe
     onHand?.(plan.no);
     const skipped = from.log.filter((x) => x.no > run.no);
     if (hasRaises(plan.stacks)) {
-      // the push/fold strategies are only for villains too short to raise small
-      const strat = plan.stacks.some((x) => x < GRID_FROM_BB) ? await compute<RunSolution>({ kind: 'run', game: plan.game, hero: plan.heroPos }, { signal }) : { push: [], call: [], forced: [] };
-      const { open } = run.settings, live = startLive(`${cur.rng}.${plan.no}`, plan, { openBb: open.openBb, sbLimp: open.sb === 'limpRaise', strat, autoFold: run.config.autoFold });
+      const { open } = run.settings, live = startLive(`${cur.rng}.${plan.no}`, plan, { openBb: open.openBb, sbLimp: open.sb === 'limpRaise', autoFold: run.config.autoFold });
       signal.addEventListener('abort', live.stop);
       const view = await live.ready, table = { plan, from, skipped, live, view, keep: () => signal.removeEventListener('abort', live.stop) };
       if (view.status !== 'done') return { last: cur, show: null, table: { ...table, res: null } };
@@ -346,7 +344,7 @@ function Setup({ draft, settings, errors, preview, openSettings }: {
       </p>
       <p className="small pf-notice">
         Khi bàn còn ít nhất hai stack từ 12.5bb, bạn chơi đủ như bàn thật: limp, raise nhỏ, 3-bet, cỡ cược tự chọn, flop, turn, river. Khi cả bàn ngắn hơn,
-        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB, và sau flop khi gần tiền. Đối thủ ở các chỗ đó chơi theo quy tắc gần đúng.
+        mỗi ván là all-in hoặc fold. <b>Không chấm:</b> pot từ ba người trở lên sau flop, limp trước SB (và các street sau đó), và sau flop khi gần tiền. Đối thủ ở các chỗ đó chơi theo quy tắc gần đúng.
       </p>
       <p className="small pf-settings">
         {fmtInt(settings.fieldSize)} người · {fmtInt(paid)} giải thưởng · {tableLabel(settings.tableSize)} · {anteLabel(settings.ante)} · {EVENT_LABELS[settings.eventType]}{' '}
@@ -414,7 +412,7 @@ function TableHand({ t, run, busy }: { t: OnTable; run: RunState; busy: boolean 
   return (
     <>
       {!!t.skipped.length && !t.res && <Skipped lines={t.skipped} />}
-      <RunTable v={t.view} act={t.live.act} busy={busy} next={t.res && !run.finish ? next : null} result={run.log.filter((x) => x.no === t.plan.no).map((x) => x.text).join(' · ')} />
+      <RunTable v={t.view} icm={t.plan.game.mode === 'icm'} act={t.live.act} busy={busy} next={t.res && !run.finish ? next : null} result={run.log.filter((x) => x.no === t.plan.no).map((x) => x.text).join(' · ')} />
     </>
   );
 }
@@ -672,8 +670,7 @@ function RunSide({ run }: { run: RunState }) {
         </p>
         <p className="muted small">
           Đây là mô phỏng xấp xỉ, không phải GTO chính xác. Bàn có hai stack từ 12.5bb: preflop giải theo stack từng người (tối đa ba người vào pot, gần tiền có ICM);
-          đối thủ open theo lời giải stack đều gần nhất; sau flop hai người giải theo chipEV với ít cỡ cược; pot từ ba người trở lên đối thủ chơi theo quy tắc gần đúng, và khi bạn đã fold
-          thì những người còn lại check tới river.
+          đối thủ open theo lời giải stack đều gần nhất; sau flop hai người giải theo chipEV với ít cỡ cược; pot từ ba người trở lên đối thủ chơi theo quy tắc gần đúng, kể cả khi bạn đã fold.
         </p>
         <p className="muted small">
           Bàn ngắn hơn: chỉ có shove hoặc fold, đối thủ chơi cân bằng push/fold. Lời giải tính tối đa một người call. Khi đã có người vào pot trước bạn, điểm là ước lượng: chơi thử hàng nghìn lần với range của những người đó,

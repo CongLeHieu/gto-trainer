@@ -27,7 +27,9 @@ export interface Legal { fold: boolean; check: boolean; call: number; raise: { m
 export type Move = { kind: 'fold' } | { kind: 'check' } | { kind: 'call' } | { kind: 'raise'; to: number };
 
 const canAct = (s: Betting, p: number) => s.inHand[p] && s.behind[p] > EPS;
-const owes = (s: Betting, p: number) => s.level - s.bet[p] > EPS;
+/** What seat p must match: no more than the biggest stack still in can put in (a big blind who is all-in for 0.4bb costs 0.4bb). */
+const matchFor = (s: Betting, p: number) => Math.min(s.level, Math.max(0, ...s.order.filter((q) => q !== p && s.inHand[q]).map((q) => s.bet[q] + s.behind[q])));
+const owes = (s: Betting, p: number) => matchFor(s, p) - s.bet[p] > EPS;
 
 /** The next seat with something to decide, after seat `from` in the order of the street (null: from the start). */
 function nextTurn(s: Betting, from: number | null): number | null {
@@ -64,9 +66,11 @@ export function nextStreet(s: Betting): Betting {
 export function legal(s: Betting): Legal {
   const p = s.turn;
   if (p === null) throw new Error('Không đến lượt ai');
-  const all = s.bet[p] + s.behind[p], toCall = Math.max(0, Math.min(s.level, all) - s.bet[p]);
+  const all = s.bet[p] + s.behind[p], toCall = Math.max(0, Math.min(matchFor(s, p), all) - s.bet[p]);
   const answered = s.order.some((q) => q !== p && canAct(s, q));
-  const raise = !s.acted[p] && answered && all > s.level + EPS ? { min: Math.min(all, s.level + s.step), max: all } : null;
+  // he has acted: only a full raise since then lets him raise again, also when several short all-ins add up to one (TDA 47)
+  const open = !s.acted[p] || s.level - s.bet[p] >= s.step - EPS;
+  const raise = open && answered && all > s.level + EPS ? { min: Math.min(all, s.level + s.step), max: all } : null;
   return { fold: toCall > EPS, check: toCall <= EPS, call: toCall, raise };
 }
 
