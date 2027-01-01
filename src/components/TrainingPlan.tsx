@@ -8,7 +8,8 @@ import { decisionLog } from './decisionLog';
 import { fmtBb } from './display';
 import { accText, EV_RATE, GroupTable } from './DrillStatsLine';
 import { GradeBadge } from './GradeBadge';
-import { closeDone, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
+import { PetalRing } from './PetalRing';
+import { closeDone, marksOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
 import { clearReal, loadReal, realHistory } from './realHandsRun';
 import { Term } from './Term';
 import { go, Place } from './places';
@@ -23,7 +24,7 @@ import { realLeaks, realWorst, REAL_MAX } from '../lib/realHands';
 import { HANDS_A_DAY, handsToday } from '../lib/play/handsToday';
 import { PLAY_SPOTS } from '../lib/play/spots';
 import { authLoadState } from '../lib/db';
-import { DRILL_STAGE_LABELS, DrillStage, DrillStats, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
+import { DRILL_STAGE_LABELS, DrillGrade, DrillStage, DrillStats, GRADE_LABELS, GRADE_LIMITS, isGood } from '../lib/drill';
 import { effectiveOf, situationText } from '../lib/drillReport';
 import {
   breakdown, counted, dayOf, dayText, DIR_LABELS, dueCards, FEW_N, GROUP_N, LEAK_MIN_N, LeakGroup, leakProfile, ReviewCard, reviewCards, REVIEW_DAYS, SRC_LABELS, weekly,
@@ -61,31 +62,39 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
   const { recent, history } = useMemo(() => trainRows(), [loaded, log]);
   const leaks = useMemo(() => leakProfile(recent), [recent]);
   const review = useMemo(() => reviewCards(history), [history]);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState<{ text: string } | null>(null); // a new object each time: the same message again is shown again
   const run = (start: () => Promise<boolean>) => {
     if (starting) return;
     starting = true;
-    setMsg('');
-    start().then((ok) => { if (!ok) setMsg(NOTHING); }, (e: Error) => setMsg(`Không mở được drill: ${e.message}`)).finally(() => { starting = false; });
+    setMsg(null);
+    start().then((ok) => { if (!ok) setMsg({ text: NOTHING }); }, (e: Error) => setMsg({ text: `Không mở được drill: ${e.message}` })).finally(() => { starting = false; });
   };
 
   if (mine && st.err) {
-    return <div className="panel"><h2>Kế hoạch luyện</h2><p className="error small" role="alert">{st.err}</p><button onClick={() => load(uid)}>Thử lại</button></div>;
+    return (
+      <div className="tp">
+        <div className="panel"><h2>Kế hoạch luyện</h2><p className="error small" role="alert">{st.err}</p><div className="row"><button className="primary" onClick={() => load(uid)}>Thử lại</button><button onClick={() => go('pushfold')}>Luyện không cần kế hoạch</button></div></div>
+        <Ways />
+      </div>
+    );
   }
   if (!loaded || st.plan?.day !== day) return <p className="muted" role="status">Đang tải lịch sử luyện tập…</p>;
   const n = counted(recent).length;
+  const { steps } = st.plan, marks = steps.map((s) => marksOf(s, history, day)), hands = handsToday(day);
+  const play = (s: PlanStep) => run(() => startStep(settings, s));
   return (
-    <>
-    {n === 0 && <Starter />}
-    <div className="two-col drill tp">
+    <div className="drill tp">
+    <Now steps={steps} marks={marks} play={play} msg={msg} leak={leaks[0]} n={n} hands={hands} />
+    <div className="two-col">
       <div>
-        <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(() => startStep(settings, s))} msg={msg} fresh={n === 0} hands={handsToday(day)} />
-        <Leaks leaks={leaks} n={n} play={(g) => run(() => startLeak(settings, g))} />
+        <Steps steps={steps} done={marks.map((m) => m.length)} play={play} hands={hands} />
+        {n > 0 && <Leaks leaks={leaks} n={n} play={(g) => run(() => startLeak(settings, g))} />}
         <RealHands uid={uid} play={(g) => run(() => startLeak(settings, g))} />
         <BotLeaks retry={() => loadBotHistory(uid)} />
       </div>
       <div>
-        <Review cards={review.cards} learnt={review.learnt} day={day} />
+        <Ways />
+        {history.length > 0 && <Review cards={review.cards} learnt={review.learnt} day={day} />}
         <Weeks weeks={weekly(recent, 6, loaded.from)} />
         {n > 0 && (
           <div className="panel">
@@ -101,51 +110,73 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
         {!uid && <p className="muted small">Chưa đăng nhập: kế hoạch dựa trên 500 quyết định gần nhất của mỗi drill trong trình duyệt này. Đăng nhập trước khi luyện để giữ lịch sử lâu hơn.</p>}
       </div>
     </div>
-    </>
+    </div>
   );
 }
 
-const STARTS: [Place, string, string][] = [
-  ['pushfold', 'Luyện từng quyết định', 'App chia một tình huống, bạn chọn shove, call hoặc fold rồi biết ngay đúng hay sai.'],
-  ['bot', 'Chơi trọn ván với bot', 'Đánh từ preflop tới river. Hết ván xem bài của bot và điểm từng quyết định.'],
-  ['study', 'Tra lời giải', 'Xem tay nào nên raise, shove, call hay fold ở từng vị trí và stack.'],
-  ['hands', 'Soi hand đã chơi', 'Dán lịch sử hand từ PokerStars hoặc GGPoker để tìm chỗ mất EV ở preflop.'],
+const WAYS: [Place, string, string][] = [
+  ['bot', 'Chơi với bot', 'Trọn ván, từ preflop tới river'],
+  ['study', 'Tra lời giải', 'Tay nào nên raise, all-in, call hay fold'],
+  ['hands', 'Soi hand đã chơi', 'Dán hand từ PokerStars, GGPoker'],
 ];
 
-/** Shown until the first drill hand: what the app does, in the player's words, each with its way in. */
-function Starter() {
+/** The other ways into the app, beside the plan. */
+function Ways() {
   return (
-    <section className="tp-start" aria-labelledby="tp-start-h">
-      <h2 id="tp-start-h">Bạn muốn làm gì?</h2>
-      <ul>
-        {STARTS.map(([place, title, text]) => (
-          <li key={place}><button onClick={() => go(place)}><b>{title}</b><span className="muted small">{text}</span></button></li>
-        ))}
-      </ul>
-      <p className="small muted">Gặp từ lạ? <button className="link" onClick={(e) => { void openGlossary(null, e.currentTarget); }}>Mở bảng thuật ngữ</button></p>
+    <ul className="tp-ways">
+      {WAYS.map(([place, title, text]) => (
+        <li key={place}><button onClick={() => go(place)}><b>{title}</b><span className="muted small">{text}</span></button></li>
+      ))}
+      <li className="small muted tp-help">Gặp từ lạ? <button className="link" onClick={(e) => { void openGlossary(null, e.currentTarget); }}>Mở bảng thuật ngữ</button></li>
+    </ul>
+  );
+}
+
+/** "Open / shove · 7–10bb" breaks only between its parts. */
+const unbroken = (label: string) => label.replace(/(\d)–(\d)/g, '$1\u2060–\u2060$2').replace(/ \/ /g, '\u00a0/\u00a0');
+
+/** The top of the page: how far the exercise is, where the player loses most, and one button to go on. */
+function Now({ steps, marks, play, msg, leak, n, hands }: { steps: PlanStep[]; marks: (DrillGrade | null)[][]; play: (s: PlanStep) => void; msg: { text: string } | null; leak: LeakGroup | undefined; n: number; hands: number }) {
+  const next = steps.findIndex((s, i) => marks[i].length < stepHands(s)), step = steps[next];
+  // Back from the bar above a drill: the keyboard goes on from here.
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!planBar.get().back) return;
+    planBar.set({ back: false });
+    ref.current?.focus();
+  }, []);
+  // The buttons of the lists below report here too, and may be far down the page.
+  const note = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (msg) note.current?.scrollIntoView({ block: 'nearest' }); }, [msg]);
+  const graded = marks.flat().filter((g) => g !== null);
+  const bots = Math.min(hands, HANDS_A_DAY), over = !step && bots >= HANDS_A_DAY;
+  return (
+    <section className="tp-now" aria-labelledby="tp-now-h">
+      <h2 id="tp-now-h" className="sr-only">Hôm nay</h2>
+      {step ? <PetalRing total={stepHands(step)} marks={marks[next]} unit="tay" /> : <PetalRing total={HANDS_A_DAY} marks={Array<null>(bots).fill(null)} unit="ván với bot" />}
+      <div className="tp-say">
+        {step ? (
+          <>
+            <p>{leak ? <>{leak.few ? 'Có thể bạn hay mất EV ở' : 'Bạn hay mất EV nhất ở'} <b>{unbroken(leak.label)}</b>{leak.few ? ' (mới có ít tay)' : leak.dir && <>: {DIR_LABELS[leak.dir]}</>}.</>
+              : n < LEAK_MIN_N ? 'Chơi vài chục tay, app sẽ chỉ ra chỗ bạn hay mất EV.' : 'Chưa thấy chỗ nào bạn mất EV rõ rệt.'}</p>
+            <p className="muted">{steps.length > 1 && `Bài ${next + 1}/${steps.length}: `}{unbroken(stepTitle(step))}, khoảng {planMinutes(stepHands(step) - marks[next].length)} phút.</p>
+          </>
+        ) : <p>{over ? 'Xong kế hoạch hôm nay. Ngày mai có kế hoạch mới từ kết quả hôm nay.' : 'Xong phần luyện hôm nay. Giờ chơi vài ván với bot để dùng những gì vừa luyện.'}{graded.length > 0 && <> Hôm nay đúng <b>{graded.filter(isGood).length}/{graded.length}</b> tay luyện.</>}</p>}
+        {step ? <button ref={ref} className="primary" onClick={() => play(step)}>{marks[next].length || next > 0 ? 'Đi tiếp' : 'Bắt đầu'}</button>
+          : <button ref={ref} className={over ? undefined : 'primary'} onClick={() => go(over ? 'pushfold' : 'bot')}>{over ? 'Luyện thêm' : 'Chơi với bot'}</button>}
+        {msg && <p ref={note} className="warn small" role="alert">{msg.text}</p>}
+      </div>
     </section>
   );
 }
 
-function Today({ steps, done, play, msg, fresh, hands }: { steps: PlanStep[]; done: number[]; play: (s: PlanStep) => void; msg: string; fresh: boolean; hands: number }) {
-  const next = steps.findIndex((s, i) => done[i] < stepHands(s));
+/** Every exercise of the day, to pick one out of order. */
+function Steps({ steps, done, play, hands }: { steps: PlanStep[]; done: number[]; play: (s: PlanStep) => void; hands: number }) {
   const left = steps.reduce((a, s, i) => a + stepHands(s) - done[i], 0);
-  const free = steps.every((s) => s.type === 'free');
-  // Back from the bar above a drill: the keyboard goes on from the next step.
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!planBar.get().back) return;
-    planBar.set({ back: false });
-    (ref.current?.querySelector<HTMLElement>('.tp-steps .primary') ?? ref.current?.querySelector('h2'))?.focus();
-  }, []);
   return (
-    <div className="panel" ref={ref}>
-      <h2 tabIndex={-1}>Kế hoạch hôm nay</h2>
-      <p className={next < 0 ? 'tp-over' : 'muted small'}>
-        {next < 0 ? hands < HANDS_A_DAY ? 'Xong phần drill hôm nay. Giờ chơi vài ván với bot để dùng những gì vừa luyện.' : 'Xong kế hoạch hôm nay. Ngày mai có kế hoạch mới từ kết quả hôm nay.'
-          : <>Còn khoảng {planMinutes(left)} phút. {fresh ? 'Chơi những tay đầu tiên để tìm điểm yếu của bạn.'
-            : free ? 'Chơi thêm ở cấp độ của bạn để tìm điểm yếu.' : 'Làm lần lượt từ trên xuống. Tay chơi hôm nay được tính cho kế hoạch ngày mai.'}</>}
-      </p>
+    <div className="panel">
+      <h2>Kế hoạch hôm nay</h2>
+      {left > 0 && <p className="muted small">Còn khoảng {planMinutes(left)} phút luyện. Tay chơi hôm nay được tính cho kế hoạch ngày mai.</p>}
       <ol className="tp-steps">
         {steps.map((s, i) => {
           const of = stepHands(s), over = done[i] >= of;
@@ -153,17 +184,16 @@ function Today({ steps, done, play, msg, fresh, hands }: { steps: PlanStep[]; do
             <li key={i} className={over ? 'tp-done' : undefined}>
               <span className="tp-what">{stepTitle(s)}</span>
               <span className="tp-count">{over ? 'Xong' : `${done[i]}/${of}`}</span>
-              {!over && <button className={i === next ? 'primary' : ''} onClick={() => play(s)}>{done[i] ? 'Tiếp tục' : 'Bắt đầu'}<span className="sr-only"> {stepTitle(s)}</span></button>}
+              {!over && <button onClick={() => play(s)}>{done[i] ? 'Tiếp tục' : 'Bắt đầu'}<span className="sr-only"> {stepTitle(s)}</span></button>}
             </li>
           );
         })}
         <li className={hands >= HANDS_A_DAY ? 'tp-done' : undefined}>
           <span className="tp-what">Chơi với bot, mỗi ván từ preflop tới river</span>
           <span className="tp-count">{hands >= HANDS_A_DAY ? 'Xong' : `${hands}/${HANDS_A_DAY}`}</span>
-          {hands < HANDS_A_DAY && <button className={next < 0 ? 'primary' : ''} onClick={() => go('bot')}>{hands ? 'Tiếp tục' : 'Bắt đầu'}<span className="sr-only"> chơi với bot</span></button>}
+          {hands < HANDS_A_DAY && <button onClick={() => go('bot')}>{hands ? 'Tiếp tục' : 'Bắt đầu'}<span className="sr-only"> chơi với bot</span></button>}
         </li>
       </ol>
-      {msg && <p className="warn small" role="alert">{msg}</p>}
     </div>
   );
 }
@@ -221,12 +251,13 @@ function RealHands({ uid, play }: { uid: string; play: (group: string) => void }
   const hands = useMemo(() => new Set(rows.map((r) => r.hand_no)).size, [rows]);
   const [ask, setAsk] = useState(false), [msg, setMsg] = useState('');
   const open = <button className="link" onClick={() => go('hands')}>Soi hand</button>;
+  if (!rows.length && !err) return null; // "Soi hand đã chơi" above is the way in
   return (
     <div className="panel">
       <h2>Hand thật của bạn</h2>
       {err ? <p className="error small" role="alert">{err} <button className="link" onClick={() => void loadReal(uid)}>Thử lại</button></p>
         : loading ? <p className="muted small" role="status">Đang tải hand thật…</p>
-          : !rows.length ? <p className="small">Chưa có hand nào. Dán lịch sử hand ở {open} rồi bấm <b>Đưa vào Kế hoạch luyện</b>: lỗi bạn hay mắc ở giải thật sẽ thành bài luyện.</p> : (
+          : (
             <>
               <p className="muted small">{rows.length >= REAL_MAX ? `${REAL_MAX} quyết định gần nhất` : `${rows.length} quyết định preflop được chấm`} trong {hands} hand.{!leaks.length && ' Chưa thấy loại tình huống nào sai lặp lại.'} Thêm hand ở {open}.</p>
               {leaks.length > 0 && (
@@ -297,12 +328,13 @@ function BotLeaks({ retry }: { retry: () => void }) {
   const { rows, loading, err } = botHistory.use(), [no, setNo] = useState('');
   const leaks = useMemo(() => botLeaks(rows), [rows]), worst = useMemo(() => botWorst(rows), [rows]);
   const hands = useMemo(() => new Set(rows.map((r) => r.hand_id)).size, [rows]);
+  if (!rows.length && !err && !loading) return null;
   return (
     <div className="panel">
       <h2>Ván đấu với bot</h2>
       {err ? <p className="error small" role="alert">{err} <button className="link" onClick={retry}>Thử lại</button></p>
         : loading ? <p className="muted small" role="status">Đang tải các ván với bot…</p>
-          : !rows.length ? <p className="small">Chưa có ván nào được lưu. Chơi vài ván ở <button className="link" onClick={() => go('bot')}>Đấu bot</button>, trang này sẽ chỉ ra bạn mất EV nhiều nhất ở vòng nào.</p> : (
+          : (
             <>
               <p className="muted small">{rows.length >= BOT_HISTORY_MAX ? `${BOT_HISTORY_MAX} quyết định gần nhất` : `${rows.length} quyết định được chấm`} trong {hands} ván.{!leaks.length && ' Chơi thêm để thấy vòng nào mất nhiều EV.'}</p>
               {leaks.length > 0 && (

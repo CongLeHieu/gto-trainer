@@ -5,9 +5,9 @@ import { moduleStore } from './moduleStore';
 import { go, placeStore } from './places';
 import { loadReal, realHistory } from './realHandsRun';
 import { leaveStep, planBar } from './trainerView';
-import { buildPlan, DailyPlan, focusConfig, focusPfdConfig, PlanStep, readPlan, stepDone, stepHands, stepTitle } from '../lib/dailyPlan';
+import { buildPlan, DailyPlan, focusConfig, focusPfdConfig, PlanStep, readPlan, stepMarks, stepHands, stepTitle } from '../lib/dailyPlan';
 import { loadTrainingRows } from '../lib/db';
-import { DrillConfig, LOCAL_HISTORY_KEY, LOCAL_HISTORY_MAX, parseLocalHistory, readRecord } from '../lib/drill';
+import { DrillConfig, DrillGrade, LOCAL_HISTORY_KEY, LOCAL_HISTORY_MAX, parseLocalHistory, readRecord } from '../lib/drill';
 import { parsePfdHistory, pfdReplay, PfdReplay, PFD_HISTORY_MAX, pfdLevelKey, PFD_LOCAL_KEY, readPfdDecision } from '../lib/drillPreflopHistory';
 import { PfdConfig, pfdIcmOffText, pfdUnits } from '../lib/drillPreflop';
 import { levelKey, parseLevelState } from '../lib/drillLevel';
@@ -138,7 +138,8 @@ export function ensurePlan(settings: TournamentSettings, day: number) {
   planStore.set({ plan: next });
 }
 
-export const doneOf = (s: PlanStep, rows: readonly TrainRow[], day: number): number => stepDone(s, rows, day, skippedToday(planStore.get().uid ?? '', day));
+export const marksOf = (s: PlanStep, rows: readonly TrainRow[], day: number): (DrillGrade | null)[] => stepMarks(s, rows, day, skippedToday(planStore.get().uid ?? '', day));
+export const doneOf = (...a: Parameters<typeof marksOf>): number => marksOf(...a).length;
 
 /** The step being played, for the bar above the drills; dropped when it is done or the player leaves it (leaveStep). */
 let playing: { step: PlanStep; day: number; uid: string } | null = null;

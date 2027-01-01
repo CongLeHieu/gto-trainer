@@ -186,7 +186,7 @@ select { max-width: 100%; background: var(--panel); color: var(--text); border: 
 /* Every control is a 40px target on touch screens (B-73); text buttons inside a sentence (.link, .term) and grid cells keep their size */
 @media (pointer: coarse) {
   :where(button:not(.link, .term, .cell), select, input:not([type=checkbox], [type=radio], [type=range], [type=file])) { min-height: var(--tap); }
-  header button.link, .st-table button.link, .intro button.link, .tp-start button.link, .row > button.link { min-height: var(--tap); }
+  header button.link, .st-table button.link, .intro button.link, .tp-help button.link, .row > button.link { min-height: var(--tap); }
   header .hdr-help { min-width: var(--tap); min-height: var(--tap); }
   summary { padding-block: 9px; }
   label:has(> input[type=radio], > input[type=checkbox]) { display: inline-block; padding-block: 9px; }
