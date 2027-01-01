@@ -30,6 +30,7 @@
 import { evaluate } from './evaluator';
 import { classOf, HAND_CLASSES } from './hands';
 import { clamp } from './num';
+import { callFreq, overcallOk, type RunStrategy } from './callRules';
 import { posts, type ChipGame } from './chips';
 import { Pot, settle } from './pots';
 import { gameFromSettings, MAX_STACK_BB, MultiGame, PfMode, positionLabels } from './pushfoldMulti';
@@ -40,7 +41,10 @@ import { actName, DrillScore, gradeOf, heroDiffBb, heroUnitOf, LATE_SHOVE_MAX_BB
 import { RANKS, SUIT_SYMBOLS } from './cards';
 import { icmFloor } from './drillUnits';
 import type { OvercallEv } from './overcall';
+import { needsMany } from './shortRanges';
 import type { StudyReport } from './study';
+
+export { callFreq, overcallOk, type RunStrategy };
 
 // ---------------------------------------------------------------------------------------------
 // Config
@@ -321,8 +325,6 @@ export interface HandPlan {
   settings: TournamentSettings;
 }
 
-/** The solver strategies the hand needs (worker 'run' request; MultiPushFoldResult's push / call / forced). */
-export interface RunStrategy { push: number[][]; call: number[][][]; forced: boolean[][] }
 
 /** Occupied seats in table order starting after the button: the seat of each position (button = third from the end). */
 function positionsOf(st: RunState): number[] {
@@ -416,37 +418,6 @@ export function onPost(plan: HandPlan): boolean[] {
 export function vsShortBb(plan: HandPlan): boolean {
   return plan.heroPos === plan.stacks.length - 2 && onPost(plan)[plan.heroPos + 1];
 }
-/** Hands a villain plays behind a shove and a call when the price is not cheap. */
-const PREMIUM = new Set(['AA', 'KK', 'QQ', 'AKs', 'AKo']);
-/** Price (share of the pot he must pay) up to which a villain also overcalls with every hand he would call one shove with. */
-const CHEAP_OVERCALL = 0.25;
-const TEN = 8, FIVE = 3, NINE = 7;
-/** Hands that still win enough against two ranges: pairs from 55, two cards from the ten up, A9s (measured with overcall.ts, qa/scripts/r4-overcall.mts). */
-const standsUp = (cls: number): boolean => {
-  const { label, combos: [[a, b]] } = HAND_CLASSES[cls], lo = Math.min(a >> 2, b >> 2);
-  return lo >= TEN || (label.length === 2 ? lo >= FIVE : label === 'A9s' && lo === NINE);
-};
-/**
- * The rule for villains behind a shove and a call: `freq` = the solver's call frequency against the shove alone. `wide`: on chips
- * alone with one caller so far; with more callers, or under ICM, only the premium hands make money.
- */
-export const overcallOk = (cls: number, freq: number, u: number, price: number, wide = false): boolean =>
-  price <= CHEAP_OVERCALL ? u < freq : freq >= 0.5 && (PREMIUM.has(HAND_CLASSES[cls].label) || (wide && standsUp(cls)));
-
-/**
- * How often villain `j` calls the shove with his class. A blind between them that is all-in on its post has always called first, so the
- * solution never comes to `j` there and holds no range for him (realism 4, R-1): the range of an earlier seat facing the same shove, or
- * the hands that stand up in a big pot.
- */
-export function callFreq(strat: RunStrategy, shover: number, j: number, cls: number, price: number): number {
-  const forced = strat.forced[shover] ?? [], own = strat.call[shover]?.[j]?.[cls] ?? 0;
-  const first = forced.findIndex((x, i) => x && i > shover);
-  if (first < 0 || first >= j) return own;
-  if (price <= CHEAP_OVERCALL) return 1;
-  const near = first - 1 > shover ? strat.call[shover]?.[first - 1]?.[cls] : undefined;
-  return near ?? (standsUp(cls) ? 1 : 0);
-}
-
 /**
  * Plays the hand by the strategies up to the hero's decision (`hero` undefined → HeroStop) or to the end. Pure: the
  * same plan, strategy and hero action give the same result. Order and chips follow the real rules: a player whose post took
@@ -819,9 +790,9 @@ export function overcallSkip(plan: HandPlan, { stop, others, toCall, potAll }: H
 }
 export const canOvercall = (plan: HandPlan, turn: HeroStop, report: StudyReport | undefined): boolean =>
   turn.stop.action === 'call' && turn.others.length > 0 && overcallSkip(plan, turn, report) === null;
-/** Nobody has called yet, but the one-caller solution is far too wide here (shortRanges.ts `off`): his shove or call is played out against real ranges instead. */
-export const canPlayOut = (plan: HandPlan, turn: HeroStop, off: readonly boolean[]): boolean =>
-  off[turn.stop.opener] === true && turn.others.length === 0 && turn.toCall * (turn.stop.action === 'open' ? 1 : 0) === 0 && runSkip(plan.stacks, turn.stop) === null;
+/** Nobody has called yet, but the one-caller solution does not hold here (shortRanges.ts `needsMany`): his shove or call is played out against real ranges instead. */
+export const canPlayOut = (plan: HandPlan, turn: HeroStop, sol: { off: readonly boolean[]; crowd: readonly number[] }): boolean =>
+  needsMany(sol, turn.stop) && turn.others.length === 0 && turn.toCall * (turn.stop.action === 'open' ? 1 : 0) === 0 && runSkip(plan.stacks, turn.stop) === null;
 
 /** How many hands (%) the shover goes all-in with, and the first caller calls with. */
 export function overcallRanges(strat: RunStrategy, { stop, others }: HeroStop, posted: readonly boolean[]): { shove: number; call: number | null; caller: number | null } {

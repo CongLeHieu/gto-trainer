@@ -1,0 +1,7 @@
+// How often does a seat that folded by the run's cut ranges come back in when the turn is replayed with the settled ones?
+import { shortStrategy } from '../../src/lib/manyCallers'; import { A, f, HAND_CLASSES, lab, real, solve } from './pc13-lib.mts';
+const far = { mode: 'icm', payouts: Array.from({ length: 30 }, (_, i) => (30 - i) / 465), field: [{ count: 30, stack: 20 }] };
+for (const [nm, g, k, j] of [['chip 3bb', { stacks: Array(8).fill(3), mode: 'chipEV' }, 0, 6], ['chip 3bb', { stacks: Array(8).fill(3), mode: 'chipEV' }, 0, 7], ['chip 5bb', { stacks: Array(8).fill(5), mode: 'chipEV' }, 0, 6], ['chip 5bb', { stacks: Array(8).fill(5), mode: 'chipEV' }, 0, 7], ['P-2', { stacks: [5,12,3,25,6,9], mode: 'chipEV' }, 1, 5], ['ICM 3bb', { stacks: Array(6).fill(3), ...far }, 0, 4]] as [string, any, number, number][]) {
+  g.ante = A.bb; const r = solve(g), c = real(g, r), ss = shortStrategy(g, r, { action: 'call', hero: j, opener: k } as any)!; let none = 1; const per: string[] = [];
+  for (let p = k + 1; p < j; p++) { let back = 0, fold = 0; HAND_CLASSES.forEach((h, i) => { const a = c.call[k][p][i], b = ss.call[k][p][i]; back += h.combos.length * Math.max(0, b - a); fold += h.combos.length * (1 - a); }); none *= 1 - back / fold; per.push(`${lab(g.stacks.length)[p]} ${f(100 * back / fold, 1)}%`); }
+  console.log(`${nm} ${lab(g.stacks.length)[j]} v ${lab(g.stacks.length)[k]}: a folded seat comes back in ${f(100 * (1 - none), 1)}% of the turns (${per.join(', ')})`); }

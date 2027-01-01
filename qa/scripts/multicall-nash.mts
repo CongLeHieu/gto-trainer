@@ -57,3 +57,7 @@ console.log(`${S}bb ${N} seats ${M}M deals ${((Date.now() - t0) / 1000).toFixed(
 console.log(' shove  any callers', seats.map((p) => pct((h) => avg(at(-1, p, 0) + h))).join(' '), '| one caller', seats.map((p) => pct((h) => one.push[p][h])).join(' '));
 for (const o of [0, Math.floor(N / 2), N - 3]) console.log(` call vs seat ${o}: first`, [...Array(N - 1 - o).keys()].map((x) => pct((h) => avg(at(o, o + 1 + x, 0) + h))).join(' '), '| one caller', [...Array(N - 1 - o).keys()].map((x) => pct((h) => one.call[o][o + 1 + x][h])).join(' '), '| behind 1', [...Array(Math.max(0, N - 2 - o)).keys()].map((x) => pct((h) => avg(at(o, o + 2 + x, 1) + h))).join(' '), '| behind 2', [...Array(Math.max(0, N - 3 - o)).keys()].map((x) => pct((h) => avg(at(o, o + 3 + x, 2) + h))).join(' '));
 if (process.env.HANDS) console.log(' UTG shoves', HAND_CLASSES.map((c, h) => [c.label, avg(at(-1, 0, 0) + h)] as const).filter((x) => x[1] > 0.5).map((x) => x[0]).join(' '));
+// DUMP=<file>: the strategies as JSON, read by short-order.mts.
+import { writeFileSync } from 'node:fs';
+const row = (o: number, p: number, k: number) => HAND_CLASSES.map((_, h) => avg(at(o, p, k) + h));
+if (process.env.DUMP) writeFileSync(process.env.DUMP, JSON.stringify({ push: seats.map((p) => row(-1, p, 0)), call: seats.map((o) => [...Array(N).keys()].map((p) => (p > o ? [0, 1, 2].map((k) => row(o, p, k)) : []))) }));

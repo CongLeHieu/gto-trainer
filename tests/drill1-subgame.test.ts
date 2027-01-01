@@ -47,9 +47,10 @@ function expectSameFrom(sub: MultiPushFoldResult, full: MultiPushFoldResult, fro
 function expectSameReports(g: MultiGame, sub: MultiPushFoldResult, full: MultiPushFoldResult, from: number) {
   const nodes = [...nodesOf(g.stacks.length, 'open'), ...nodesOf(g.stacks.length, 'call')].filter((x) => x.opener >= from && pushFoldNodeOk(g.stacks, x));
   expect(nodes.length).toBeGreaterThan(0);
-  for (const node of nodes) {
-    const { reach: _a, ...a } = studyReport(m, g, sub, node);
-    const { reach: _b, ...b } = studyReport(m, g, full, node);
+  // the solver's numbers of every node; the last one also as shown with any number of callers (seconds per node, a function of these rows)
+  for (const [node, many] of [...nodes.map((x) => [x, false] as const), [nodes[nodes.length - 1], true] as const]) {
+    const { reach: _a, ...a } = studyReport(m, g, sub, node, { many });
+    const { reach: _b, ...b } = studyReport(m, g, full, node, { many });
     expect(a).toEqual(b);
   }
 }

@@ -25,6 +25,7 @@ import { drillStats, DrillScore, gradeOf, GRADE_LABELS, GRADE_LIMITS, playersBeh
 import { posts } from '../lib/chips';
 import { fmtBb, fmtBuyIns, fmtFloor, fmtInt } from '../lib/format';
 import { HAND_CLASSES } from '../lib/hands';
+import type { RunStrategy } from '../lib/callRules';
 import type { OvercallEv } from '../lib/overcall';
 import { browserStore } from '../lib/settingsStorage';
 import { anteLabel, EVENT_LABELS, hasBounty, paidCount, SPEEDS, tableLabel, TournamentSettings } from '../lib/tournament';
@@ -125,11 +126,13 @@ async function playAhead(run: RunState, signal: AbortSignal, onHand?: (no: numbe
     const turn = first.stop ? heroTurn(plan, first, reportFor(sol.reports, first.stop), run.config.autoFold) : null;
     if (first.stop && turn && !turn.fold) {
       const report = reportFor(sol.reports, first.stop);
-      const alone = canPlayOut(plan, first, sol.off);
+      const alone = canPlayOut(plan, first, sol);
+      // the seats around this shove answer each other for this table (manyCallers.ts); what the villains did so far stays
+      const near = alone ? await compute<RunStrategy | null>({ kind: 'runShort', game: plan.game, node: first.stop }, { signal }) : null;
       const ev = report && (alone || (canOvercall(plan, first, report) && realRanges(sol, first, onPost(plan))))
-        ? await compute<OvercallEv | null>({ kind: 'overcall', plan, strat: { push: sol.push, call: sol.call, forced: sol.forced }, turn: first }, { signal }) : null;
+        ? await compute<OvercallEv | null>({ kind: 'overcall', plan, strat: near ?? { push: sol.push, call: sol.call, forced: sol.forced }, turn: first }, { signal }) : null;
       const over = ev && overcallInHeroBb(plan, ev, report!);
-      return { last: cur, show: { ...base, turn: first, over, free: over ? null : turn.free ?? (sol.off[first.stop.opener] ? 'stack quá ngắn, lời giải một người call không dùng được ở đây' : null), res: null } };
+      return { last: cur, show: { ...base, turn: first, over, free: over ? null : turn.free ?? (alone ? 'stack quá ngắn, lời giải một người call không dùng được ở đây' : null), res: null } };
     }
     const res = (first.stop ? resolveHand(plan, sol, 'fold') : first) as HandResult;
     const next = finishHand(from, plan, res, { auto: true });
@@ -588,7 +591,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
               {blindsIn.length > 0 && `${blindsIn.map((p) => plan.labels[p]).join(', ')} đã all-in từ blind. `}
               {node!.action === 'open' ? (hero === 0 ? `Bạn nói đầu tiên ở ${plan.labels[hero]}.` : `Fold tới bạn ở ${plan.labels[hero]}.`)
                 : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${callers.length ? `, ${callers.map((p) => plan.labels[p]).join(', ')} call` : ''}. Bạn ở ${plan.labels[hero]}.`}
-              {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (bạn thắng được tối đa ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call (cần khoảng {price}% equity nếu chỉ tính chip{icmMore && ', ICM đòi cao hơn'})</>}.
+              {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (${hero < plan.stacks.length - 1 ? 'lúc này bạn tranh được' : 'bạn thắng được tối đa'} ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call (cần khoảng {price}% equity nếu chỉ tính chip{icmMore && ', ICM đòi cao hơn'})</>}.
             </>}
       </p>
       {turn && !res && (

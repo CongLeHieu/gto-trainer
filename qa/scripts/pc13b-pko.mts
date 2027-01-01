@@ -1,0 +1,12 @@
+// PKO: overcall rule of the app against "a second caller plays his first-call range" (pc13b-many.mts, a copy with that one line changed)
+import { bountyPayoff, gameFromSettings, gameUtility } from '../../src/lib/pushfoldMulti';
+import { defaultSettings, withEventType, withStage } from '../../src/lib/tournament';
+import * as app from '../../src/lib/manyCallers'; import * as alt from './pc13b-many.mts';
+import { A, f, HAND_CLASSES, lab, real, solve, w } from './pc13-lib.mts';
+const U = (n: number, s: number) => Array(n).fill(s), B = (n: number, bb: number) => { const b = { units: U(n, 1), share: .5, progressive: .5, buyIn: 1 } as any; b.buyIn = bb / bountyPayoff({ bounty: b }, 1); return { bounty: b }; };
+const pk = (mode: any, stacks: number[]) => { const s = withStage(withEventType(defaultSettings(), 'pko'), 'mid') as any; s.tableSize = stacks.length; s.stacks = stacks; return gameFromSettings(s, { mode, stackSource: 'settings', uniformBb: 4, pko: true, fgs: 0 } as never).game as any; };
+for (const [nm, g, k] of [['PKO 2bb bounty 8bb', { stacks: U(8,8), ante: A.bb, mode: 'chipEV', ...B(8,2) }, 0], ['PKO mid chip 8bb', pk('chipEV', U(8,8)), 0], ['PKO mid chip 12bb', pk('chipEV', U(8,12)), 0], ['PKO mid icm 12bb', pk('icm', U(8,12)), 0]] as [string, any, number][]) {
+  const r = solve(g, { evs: false }), c = real(g, r), cv = gameUtility(g).chipValue, used = !!app.shortStrategy(g, r, k);
+  const R = [app, alt].map((m) => { const s = m.settledRows(g, c, k), real2 = { forced: r.forced, push: c.push.map((x, p) => p === k ? s.push : x), call: c.call.map((x, p) => p === k ? s.call : x) }; const e = m.manyCallers(g, real2, { action: 'open', hero: k, opener: k } as any, 10000, 3)!; return { s, d: e.ev.map((x) => (x - e.fold) / cv) }; });
+  const D = HAND_CLASSES.map((h, i) => [h.label, R[0].d[i], R[1].d[i]] as const), flip = D.filter(([, a, b]) => a * b < 0 && Math.abs(a - b) > .3).sort((x, y) => Math.abs(y[1] - y[2]) - Math.abs(x[1] - x[2]));
+  console.log(`${nm} ${lab(8)[k]} settled used ${used}: shove rule ${f(w(R[0].s.push))} wide ${f(w(R[1].s.push))} one-caller ${f(w(r.push[k]))}; calls rule ${R[0].s.call.slice(1).map((x) => f(w(x)))} wide ${R[1].s.call.slice(1).map((x) => f(w(x)))}; mean |EV gap| ${f(D.reduce((a, [, x, y]) => a + Math.abs(x - y), 0) / 169, 2)}bb; AA ${D.filter((x) => x[0] === 'AA').map((x) => x.slice(1).map((y) => f(+y, 2)).join('/'))}; flips ${flip.length}: ${flip.slice(0, 8).map(([l, a, b]) => `${l} ${f(a, 2)}/${f(b, 2)}`).join(' ')}`); }

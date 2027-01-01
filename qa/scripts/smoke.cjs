@@ -771,7 +771,7 @@ const more = async (p) => { await p.locator('.lk-more').waitFor(); const c = p.l
   rec('pushfold multi: later positions shove wider (UTG < CO < BTN < SB)', shoves[0] < shoves[4] && shoves[4] < shoves[5] && shoves[5] < shoves[6], shoves.join(' / '));
   const bbCalls = mw.rows.slice(0, 7).map((r) => pctOf(r[5]));
   rec('pushfold multi: BB calls wider vs SB than vs UTG', bbCalls[6] > bbCalls[0], bbCalls.join(' / '));
-  rec('pushfold multi: exploitability + iterations reported', /Exploitability: [\d.]+ bb\/ván/.test(mw.summary) && /đã đạt/.test(mw.summary), `${mw.summary.slice(0, 160)} (${mw.ms}ms)`);
+  rec('pushfold multi: exploitability + iterations reported', /Exploitability[^:]*: [\d.]+ bb\/ván/.test(mw.summary) && /đã đạt/.test(mw.summary), `${mw.summary.slice(0, 160)} (${mw.ms}ms)`);
   rec('pushfold multi: shove + call grids shown', (await page.locator('.pf-results .grid').count()) === 2 && /UTG shove/.test(await page.locator('h3.pf-shove').textContent()));
   await page.getByRole('group', { name: 'Vị trí shove' }).getByRole('button', { name: 'SB', exact: true }).click();
   rec('pushfold multi: choose SB opener -> BB call grid', /SB shove/.test(await page.locator('h3.pf-shove').textContent()) && /BB/.test(await page.getByLabel('Người call', { exact: true }).inputValue().then(() => page.locator('h3.pf-call').textContent())));
@@ -835,7 +835,7 @@ const more = async (p) => { await p.locator('.lk-more').waitFor(); const c = p.l
   rec('nash chart: defaults from settings (8-max, BB ante 1bb), shipped chart loads',
     (await page.getByLabel('Số người ở bàn').inputValue()) === '8' && (await page.getByLabel('Ante').inputValue()) === 'bb:1'
       && (await page.locator('.nc-grid .nc-cell').count()) === 169, await page.locator('h3.nc-title').textContent());
-  rec('nash chart: UTG shove chart, AA = 20+, 72o short only', (await ncVal('AA')) === '20+' && parseFloat(await ncVal('72o')) < 5, `AA ${await ncVal('AA')}, 72o ${await ncVal('72o')}`);
+  rec('nash chart: UTG shove chart, AA = 20+, 72o never', (await ncVal('AA')) === '20+' && (await ncVal('72o')) === '—', `AA ${await ncVal('AA')}, 72o ${await ncVal('72o')}`);
   rec('nash chart: legend with colour scale', (await page.locator('.nc-legend .nc-swatch').count()) >= 7);
   const utg22 = parseFloat(await ncVal('22'));
   await page.getByRole('group', { name: 'Vị trí shove' }).getByRole('button', { name: 'BTN', exact: true }).click();

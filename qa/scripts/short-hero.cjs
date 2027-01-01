@@ -13,7 +13,7 @@ const [base = 'http://localhost:4173', hands = '12', bb = '3'] = process.argv.sl
     await page.waitForFunction(() => document.querySelector('.tr-finish') || document.querySelector('.dr-actions button:not([disabled])') || [...document.querySelectorAll('button')].some((x) => x.textContent.startsWith('Ván tiếp')), null, { timeout: 60000 });
     const play = page.locator('.dr-actions button').first();
     if (!(await play.count())) { console.log(k, 'no turn'); continue; }
-    const q = await page.locator('.dr-prompt').first().textContent(), cards = await page.locator('.dr-spot > .hand').textContent(), note = await page.locator('.dr-spot > .muted').allTextContents();
+    const q = await page.locator('.dr-prompt').first().textContent(), cards = await page.locator('.dr-spot .ov-hero, .dr-spot .ov-me').first().textContent({ timeout: 2000 }).catch(() => ''), note = await page.locator('.dr-spot > .muted').allTextContents();
     await (k % 2 ? play : page.locator('.dr-actions button', { hasText: /Fold/ }).first()).click().catch(() => {});
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some((x) => x.textContent.startsWith('Ván tiếp')) || document.querySelector('.tr-finish'), null, { timeout: 60000 }).catch(() => {});
     console.log(k, cards, '|', q, '|', note.join(' ; '), '\n    =>', (await page.locator('.dr-feedback, p:has-text("Trước flop:")').allTextContents()).join(' ').slice(0, 520));

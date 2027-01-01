@@ -23,9 +23,12 @@ import {
   CHART_MAX_ITERATIONS, CHART_TARGET, MultiGame, MultiMargins, positionLabels, solveMultiPushFold, TieEquityMatrix,
 } from './pushfoldMulti';
 import { N_CLASSES } from './pushfold';
+import { realStrategy } from './shortRanges';
 import type { Ante } from './tournament';
 
 export const CHART_MIN = 1;
+/** Below this stack a table of three or more shows the ranges of this stack: with everybody on 1bb all is in the pot anyway, and hands that shove at 3bb would fold there. */
+export const CHART_TABLE_MIN = 2;
 export const CHART_MAX = 20;
 export const CHART_STEP = 0.5;
 /** Uniform stacks (bb) solved for a chart: 1, 1.5, ..., 20. */
@@ -122,7 +125,12 @@ export function chartFromSolves(setup: ChartSetup, grid: number[], solves: Multi
 
 /** EV margins of the setup's solve at one grid stack (chipEV, uniform stacks; CHART_TARGET unless given). */
 export function chartStackSolve(m: TieEquityMatrix, setup: ChartSetup, stack: number, target = CHART_TARGET): MultiMargins {
-  return solveMultiPushFold(m, chartGame(setup, stack), { target, maxIterations: CHART_MAX_ITERATIONS, margins: true }).margins!;
+  const game = chartGame(setup, setup.n > 2 ? Math.max(stack, CHART_TABLE_MIN) : stack), res = solveMultiPushFold(m, game, { target, maxIterations: CHART_MAX_ITERATIONS, margins: true });
+  // Few bb: the one-caller ranges are cut to real widths (shortRanges.ts); what is cut off is out, what is left is in.
+  const real = realStrategy(game, res), { push, call } = res.margins!;
+  const cut = (margin: Float64Array, row: number[], was: number[]): Float64Array =>
+    row === was ? margin : Float64Array.from(margin, (x, h) => (row[h] >= 0.5 ? Math.max(x, CHART_EPS) : -1));
+  return { push: push.map((x, k) => (k < setup.n - 1 ? cut(x, real.push[k], res.push[k]) : x)), call: call.map((rows, k) => rows.map((x, j) => (j > k && k < setup.n - 1 ? cut(x, real.call[k][j], res.call[k][j]) : x))) };
 }
 
 interface BuildChartOptions {

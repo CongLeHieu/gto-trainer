@@ -1,0 +1,9 @@
+// call nodes around the 12 % switch: EVs of the one-caller report, the drill report and the played-out node with settled ranges
+import { manyCallers, settledRows, shortStrategy } from '../../src/lib/manyCallers'; import { studyReport } from '../../src/lib/study';
+import { A, evw, f, HAND_CLASSES, lab, m, real, solve, w } from './pc13-lib.mts';
+const U = (n: number, s: number) => Array(n).fill(s), far = { mode: 'icm', payouts: Array.from({ length: 30 }, (_, i) => (30 - i) / 465), field: [{ count: 30, stack: 20 }] };
+const S: [string, number[], any, number, number][] = process.argv[2] === 'a' ? [7.5,10,11,12,13,14].map((s) => ['chip', U(8,s), {}, 0, 1]) : [...[11,12,13].map((s) => ['chip', U(8,s), {}, 4, 5] as any), ...[5,6,7].map((s) => ['ICM', U(6,s), far, 0, 1] as any)];
+for (const [nm, stacks, more, k, j] of S) { const g = { stacks, ante: A.bb, mode: 'chipEV', ...more } as any, r = solve(g), c = real(g, r), n = stacks.length, nd = { action: 'call', hero: j, opener: k } as any;
+  const a = studyReport(m, g, r, nd, { many: false }), b = studyReport(m, g, r, nd), s = settledRows(g, c, k), e = manyCallers(g, { forced: c.forced, push: c.push.map((x, p) => p === k ? s.push : x), call: c.call.map((x, p) => p === k ? s.call : x) }, nd, 20000, 9)!;
+  const d = e.ev.map((x) => (x - e.fold) / a.chipValue), t = shortStrategy(g, r, k), gap = HAND_CLASSES.map((h, i) => [h.label, a.diffBb[i], d[i]] as const).filter((x) => x[1] * x[2] < 0 && Math.abs(x[2]) > .3).sort((x, y) => Math.abs(y[2]) - Math.abs(x[2]));
+  console.log(`${nm} ${stacks[0]}bb ${lab(n)[j]} v ${lab(n)[k]}: crowd ${f(c.crowd[k], 2)} drill ${b.many ? 'played out' : 'one-caller'} ${f(evw(b), 1)}%, one-caller ${f(evw(a), 1)}%, settled ${f(w(s.call[j]), 1)}%, table ${f(w((t ?? r).call[k][j]), 1)}% ${t ? '(settled)' : '(one)'}; one-caller wrong by >0.3bb: ${gap.length} ${gap.slice(0, 6).map((x) => `${x[0]} ${f(x[1], 2)}/${f(x[2], 2)}`).join(' ')}`); }

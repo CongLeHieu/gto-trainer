@@ -2,10 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'node:fs';
 import {
   buildNashChart, CHART_EPS, CHART_GRID, CHART_MAX, CHART_MIN, CHART_PLUS, CHART_STEP, CHART_TARGET, chartFileName,
-  chartFromSolves, chartGame, chartKey, chartRow, ChartRow, decodeChart, decodeChartFile, encodeChart, encodeChartFile,
+  chartFromSolves, chartGame, chartKey, chartRangeAt, chartRow, chartStackSolve, ChartRow, decodeChart, decodeChartFile, encodeChart, encodeChartFile,
   formatChartValue, formatRanges, isShipped, SHIPPED_SETUPS,
 } from '../src/lib/nashChart';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
+import { rangePercent } from '../src/lib/hands';
 import { N_CLASSES } from '../src/lib/pushfold';
 import { loadShippedChart } from '../src/lib/shippedCharts';
 import { idx, shippedChart, shippedChartFile, shippedTieMatrix } from './helpers';
@@ -134,8 +135,7 @@ describe('nash chart: shipped charts (src/lib/nash-charts/*.json)', () => {
   // 0.5% of the checked cells may still differ (the old frequency rule moved ~10% of the cells).
   const consistent = (key: string, stack: number) => {
     const c = shipped(key);
-    const r = solveMultiPushFold(shippedTieMatrix(), chartGame(c, stack), { target: CHART_TARGET / 4, maxIterations: 20000, margins: true });
-    expect(r.converged).toBe(true);
+    const r = { margins: chartStackSolve(shippedTieMatrix(), c, stack, CHART_TARGET / 4) };
     const bad: string[] = [];
     let checked = 0;
     const near = (x: number) => x > 0 && Math.abs(x - stack) <= CHART_STEP + 1e-9;
@@ -158,6 +158,17 @@ describe('nash chart: shipped charts (src/lib/nash-charts/*.json)', () => {
   it('9-max no ante: stable at 16bb (UTG A3s / 99 region) under a 4× tighter solve', () => consistent('9|none|0', 16), 30000);
   it('9-max BB ante: stable at 10bb under a 4× tighter solve', () => consistent('9|bb|1', 10), 30000);
   it('8-max no ante: stable at 4.5bb under a 4× tighter solve', () => consistent('8|none|0', 4.5), 30000);
+  it('few bb: real widths, as many may call (B-136): 3bb UTG about 29 %, not 90 %, and 1bb reads like 2bb', () => {
+    const c = shipped('8|bb|1'), w = (row: ChartRow, bb: number) => rangePercent(chartRangeAt(row, bb));
+    expect(w(c.push[0], 3)).toBeGreaterThan(22);
+    expect(w(c.push[0], 3)).toBeLessThan(36);
+    expect(w(c.call[0][6]!, 3)).toBeLessThan(65);
+    expect(chartRangeAt(c.push[0], 1)).toEqual(chartRangeAt(c.push[0], 2));
+  });
+  it('cut margins stay typed arrays: the chart worker transfers their buffers', () => {
+    const r = chartStackSolve(shippedTieMatrix(), { n: 6, ante: { type: 'bb', amount: 0.5 } }, 3, 0.002);
+    for (const x of [...r.push, ...r.call.flat()]) expect(x).toBeInstanceOf(Float64Array);
+  });
   it('7-max classic ante: stable at 17bb under a 4× tighter solve', () => consistent('7|classic|0.125', 17), 30000);
 
   it('poker-critic boundary cells (9-max no ante UTG, 16bb): A3s is a shove, 99 is not (by margin, not by drifting frequency)', () => {

@@ -75,6 +75,14 @@ describe('B-4 fix: computed charts persisted in localStorage (F-2)', () => {
     for (const c of charts.slice(0, 2)) expect(got(chartKey(c))).toBeUndefined();
   });
 
+  it('does not show charts stored before the ranges with few bb were cut (B-136)', () => {
+    const s = mem();
+    storeChart(charts[0], s);
+    const old = mem();
+    old.setItem('gto.nashCharts.v2', s.getItem(CHART_STORAGE_KEY)!);
+    expect(storedCharts(old)(chartKey(charts[0]))).toBeUndefined();
+  });
+
   it('ignores storage errors and malformed / stale entries', () => {
     const s = mem();
     s.failWrites = true;

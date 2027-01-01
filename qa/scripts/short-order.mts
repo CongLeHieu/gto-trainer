@@ -1,28 +1,15 @@
-// Order of the hands for a short all-in: equity against two hands of the best third (shortRanges.ts ALLIN_ORDER): npx vite-node qa/scripts/short-order.mts [deals per class]
-import { rng } from '../../src/lib/cards';
-import { evaluate } from '../../src/lib/evaluator';
+// Order of the hands in shortRanges.ts (SHOVE_ORDER, CALL_ORDER): their EV against the strategies of multicall-nash.mts at 2, 3, 4 and 5bb.
+// First DUMP=/tmp/ref<stack>.json npx vite-node qa/scripts/multicall-nash.mts <stack> 8 30 for each stack.
+import { readFileSync } from 'node:fs';
 import { HAND_CLASSES } from '../../src/lib/hands';
-import { PRE_RANK } from '../../src/lib/preRank';
-const D = +(process.argv[2] ?? 30000), rand = rng(5);
-let order = PRE_RANK as readonly number[];
-for (let round = 0; round < 2; round++) { // the second round takes the best third by the first one's own order
-  const pool = HAND_CLASSES.flatMap((c, h) => (order[h] < 0.33 ? c.combos : []));
-  const eq = HAND_CLASSES.map((c) => {
-    let got = 0, n = 0;
-    while (n < D) {
-      const me = c.combos[n % c.combos.length], a = pool[Math.floor(rand() * pool.length)], b = pool[Math.floor(rand() * pool.length)], used = new Set([...me, ...a, ...b]);
-      if (used.size < 6) continue;
-      const board: number[] = [];
-      while (board.length < 5) { const x = Math.floor(rand() * 52); if (!used.has(x)) { used.add(x); board.push(x); } }
-      const s = [me, a, b].map((x) => evaluate([...x, ...board])), top = Math.max(...s);
-      if (s[0] === top) got += 1 / s.filter((x) => x === top).length;
-      n++;
-    }
-    return got / D;
-  });
-  const by = eq.map((_, h) => h).sort((x, y) => eq[y] - eq[x]), out = new Array<number>(169);
-  let before = 0;
-  for (const h of by) { out[h] = before / 1326; before += HAND_CLASSES[h].combos.length; }
-  order = out;
-  if (round) console.log(by.map((h) => HAND_CLASSES[h].label).join(' '));
+import { manyCallers } from '../../src/lib/manyCallers';
+const sq = (x: number) => Math.tanh(x / 0.3);
+const P = new Float64Array(169), C = new Float64Array(169), one = Array(169).fill(0);
+for (const S of [2, 3, 4, 5]) {
+  const ref = JSON.parse(readFileSync(`/tmp/ref${S}.json`, 'utf8')), g = { stacks: Array(8).fill(S), ante: { type: 'bb', amount: 1 }, mode: 'chipEV' } as never;
+  const r = { push: [...ref.push, one], call: [...ref.call.map((x: number[][][]) => x.map((y) => y[0] ?? [])), []], forced: Array(8).fill(Array(8).fill(false)) } as never;
+  for (let o = 0; o < 7; o++) { const e = manyCallers(g, r, { action: 'open', hero: o, opener: o }, 20000)!.ev; e.forEach((v, h) => (P[h] += sq(v - S + (o === 6 ? 0.5 : 0)))); }
+  for (const o of [0, 2, 4, 5]) for (let j = o + 1; j < 8; j++) { const e = manyCallers(g, r, { action: 'call', hero: j, opener: o }, 20000)!.ev; e.forEach((v, h) => (C[h] += sq(v - S + (j === 7 ? 2 : j === 6 ? 0.5 : 0)))); }
 }
+const lab = (sc: Float64Array) => HAND_CLASSES.map((c, h) => [c.label, sc[h]] as const).sort((a, b) => b[1] - a[1]).map((x) => x[0]).join(' ');
+console.log('PUSH', lab(P)); console.log('CALL', lab(C));
