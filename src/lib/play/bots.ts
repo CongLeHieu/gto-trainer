@@ -5,10 +5,11 @@
 // The shipped flops hold the best exploit of every bot (flopSet.ts): after a change to `post` or `pre`, run
 // `npm run build:flops` again (tests/play-flops.test.ts compares BOTS_KEY).
 import type { TieEquityMatrix } from '../chips';
-import { CalledPot, evaluatePreflopProfile, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopSeatNode, resultProfile } from '../preflop';
+import { HAND_CLASSES } from '../hands';
+import { CalledPot, evaluatePreflopProfile, PfAction, PreflopGame, PreflopNodeSolution, PreflopOpenerResult, PreflopSeatNode, resultProfile } from '../preflop';
 import { fnv1a64 } from '../preflopGrid';
 import type { PreflopNodeKind } from '../preflopStudy';
-import { PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
+import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import type { StreetSkews } from '../postflop/skew';
 import { bbSeat, EXTRA_SHARE, EXTRA_WEIGHT, playGame, PlaySpot } from './spots';
 
@@ -31,11 +32,15 @@ export interface Bot {
   /** What it does wrong, as the player reads it. */
   weakness: string;
   post: StreetSkews;
+  /** The only pots `post` is played in; absent: every pot. */
+  postPots?: readonly CalledPot[];
   pre?: Partial<Record<FlawNode, PreflopSkew>>;
   /** The weakness only shows when the bot opens and the player 3-bets. */
   opensOnly?: true;
 }
 
+/** Bets fewer of his weak hands. */
+const PASSIVE = { weak: 0.4, hold: 0.7 };
 const FOLDS = { fold: 0.5, below: 1 };
 export const BOTS: readonly Bot[] = [
   { id: 'gto', name: 'Bot GTO', weakness: 'Đánh theo tần suất của solver, có cả bluff và call nhẹ.', post: {} },
@@ -45,11 +50,13 @@ export const BOTS: readonly Bot[] = [
   },
   {
     id: 'floater', name: 'Call air (float)', weakness: 'Call flop với cả tay rác, rồi bet cướp pot ở turn hoặc river khi bạn check.',
-    post: { flop: { call: 0.6 }, turn: { weak: 0.4, bluff: 0.5 }, river: { weak: 0.4, bluff: 0.4 } },
+    // floats a c-bet, not an all-in: the bigger the bet, the better the hand
+    post: { flop: { call: 0.6, callPrice: 0.8 }, turn: { weak: 0.4, bluff: 0.5 }, river: { weak: 0.4, bluff: 0.4 } },
   },
   {
-    id: 'light3bet', name: 'Call 3-bet nhẹ', weakness: 'Open xong bị 3-bet thì call với quá nhiều tay yếu.',
-    post: {}, pre: { vs3bet: { call: 0.6 }, vsResponderJam: { call: 0.15 } }, opensOnly: true,
+    id: 'light3bet', name: 'Call 3-bet nhẹ', weakness: 'Open xong bị 3-bet thì call với quá nhiều tay yếu, sau đó ít khi bluff.',
+    // he called to see cards, not to bluff: weak hands mostly check when they could bet
+    post: { flop: PASSIVE, turn: PASSIVE, river: PASSIVE }, postPots: ['threeBetPot'], pre: { vs3bet: { call: 0.6 }, vsResponderJam: { call: 0.15 } }, opensOnly: true,
   },
   {
     id: 'folder', name: 'Fold quá nhiều', weakness: 'Bỏ bài quá dễ khi bị bet, raise hoặc 3-bet.',
@@ -59,17 +66,21 @@ export const BOTS: readonly Bot[] = [
   {
     id: 'station', name: 'Call quá rộng', weakness: 'Sau flop call quá nhiều, rất ít khi raise.',
     post: {
-      flop: { call: 0.55, callMin: 0.2, soften: 0.6 }, turn: { call: 0.55, callMin: 0.2, soften: 0.6 }, river: { call: 0.5, callMin: 0.15, soften: 0.6 },
+      flop: { call: 0.55, callMin: 0.2, callPrice: 1, soften: 0.6 }, turn: { call: 0.55, callMin: 0.2, callPrice: 1.1, soften: 0.6 },
+      // no card to come: a high card alone does not call an all-in
+      river: { call: 0.5, callMin: 0.15, callPrice: 1.3, soften: 0.6 },
     },
   },
 ];
 export const GTO_BOT = BOTS[0];
 /** The bot has a weakness: the player is graded against its best exploit too. */
 export const isFlawed = (b: Bot): boolean => b !== GTO_BOT;
+/** How the bot deviates after the flop in this pot. */
+export const postOf = (b: Bot, pot: CalledPot | undefined): StreetSkews => (!b.postPots || (pot && b.postPots.includes(pot)) ? b.post : {});
 export const botOf = (id: unknown): Bot => BOTS.find((b) => b.id === id) ?? GTO_BOT;
 
 /** What the shipped flops depend on: every bot's changes. */
-export const BOTS_KEY = fnv1a64(JSON.stringify(BOTS.map(({ id, post, pre }) => [id, post, pre ?? null])));
+export const BOTS_KEY = fnv1a64(JSON.stringify(BOTS.map(({ id, post, pre, postPots }) => [id, post, pre ?? null, postPots ?? null])));
 
 /** Whether the spot can show the bot's weakness. */
 export const botPlays = (b: Bot, s: PlaySpot): boolean => !b.opensOnly || s.pots.includes('threeBetPot');
@@ -152,8 +163,37 @@ export function botRange(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot:
   return { range: s.ranges[player], player };
 }
 
+/** A hand counts as one a player brings when the step that brings it loses at most this much against folding (bb): a fold is then no clear advice. */
+const NEAR_FOLD = 0.1;
+/** At most this many combos per player: each one makes the flop slower to solve and bigger to load. Most in the pot that comes up most. */
+const nearCombos = (pot: CalledPot) => (pot === 'srp' ? 200 : 100);
 /**
- * What a flop of the pot is solved with: the solver's ranges plus the hands only a flawed bot brings, or that only come at one of the other
+ * Hands the solution never brings to the pot but a player does (R-11: a pair flatted in the BB, AK that calls a 3-bet, an open a little too wide):
+ * those worth most after the last step into the pot, per [OOP, IP].
+ */
+export function nearHands(game: PreflopGame, res: Solution, s: PreflopSpot, pot: CalledPot): [number[], number[]] {
+  const bb = game.n - 1, raise = res.raiseReach[bb] ?? [], limp = res.open.freq[res.open.actions.indexOf('call')] ?? [];
+  type Step = [PreflopNodeSolution | null | undefined, PfAction, ArrayLike<number>?];
+  const steps: Partial<Record<CalledPot, [Step, Step]>> = {
+    srp: [[res.open, 'raise'], [res.vsRaise[bb], 'call']],
+    threeBetPot: [[res.vs3bet[bb], 'call', raise], [res.vsRaise[bb], 'raise']],
+    limpPot: [[res.open, 'call'], [res.vsLimp[bb], 'call']],
+    isoPot: [[res.vsIso[bb], 'call', limp], [res.vsLimp[bb], 'raise']],
+  };
+  const pick = ([node, action, before]: Step, own: readonly number[]): number[] => {
+    const i = node?.actions.indexOf(action) ?? -1;
+    if (!node || i < 0) return [];
+    const fold = node.actions.indexOf('fold'), ev = node.ev[i];
+    let left = nearCombos(pot);
+    return own.flatMap((w, h) => (w <= 0 && (!before || before[h] >= MIN_RANGE_WEIGHT) && (fold < 0 || ev[h] >= node.ev[fold][h] - NEAR_FOLD) ? [h] : []))
+      .sort((a, b) => ev[b] - ev[a] || a - b).filter((h) => (left -= HAND_CLASSES[h].combos.length) >= 0);
+  };
+  const at = steps[pot];
+  return s.seats.map((seat, p) => (at ? pick(at[seat === res.k ? 0 : 1], s.ranges[p]) : [])) as [number[], number[]];
+}
+
+/**
+ * What a flop of the pot is solved with: the solver's ranges plus the hands only a flawed bot or a player brings (nearHands), or that only come at one of the other
  * stacks the flops are used for (`covers`: the solutions at `spot.covers`); and those bots.
  */
 export function flopRanges(m: TieEquityMatrix, spot: PlaySpot, res: Solution, pot: CalledPot, covers: readonly Solution[] = []): { spot: PreflopSpot; bots: { bot: Bot; range: number[]; player: 0 | 1 }[] } | null {
@@ -170,8 +210,9 @@ export function flopRanges(m: TieEquityMatrix, spot: PlaySpot, res: Solution, po
     const at = { ...spot, stackBb: spot.covers![i] }, own = preflopSpot(playGame(at), sol, bbSeat(spot), pot, true);
     return own ? [...own.ranges.map((range, player) => ({ range, player })), ...flawed(at, sol)] : [];
   });
+  const near = nearHands(playGame(spot), res, s, pot);
   const ranges = s.ranges.map((range, p) => {
-    const extra = range.map((w, h) => w <= 0 && [...bots, ...others].some((b) => b.player === p && b.range[h] > 0)), n = extra.filter(Boolean).length;
+    const extra = range.map((w, h) => w <= 0 && (near[p].includes(h) || [...bots, ...others].some((b) => b.player === p && b.range[h] > 0))), n = extra.filter(Boolean).length;
     // a narrow range (heads-up 3-bet pots) must not fill up with them
     const weight = Math.min(EXTRA_WEIGHT, (EXTRA_SHARE * range.reduce((a, w) => a + w, 0)) / n);
     return range.map((w, h) => (extra[h] ? weight : w));

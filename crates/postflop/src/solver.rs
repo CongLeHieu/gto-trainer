@@ -1043,7 +1043,7 @@ struct Best<'a, T> {
 fn best<T: Cell>(b: &Best<T>, node: usize, at: Place, opp: &[f32], out: &mut [f32], scratch: &mut [f32]) {
     let &Best { g, sums, t, skewed } = b;
     match g.nodes[node] {
-        Node::Decision { player, edges, offset, .. } => {
+        Node::Decision { player, x, edges, offset } => {
             let (edges, nh) = (g.actions(edges), g.hands[player as usize].cards.len());
             let (v, rest) = scratch.split_at_mut(out.len());
             if player as usize == t {
@@ -1060,7 +1060,9 @@ fn best<T: Cell>(b: &Best<T>, node: usize, at: Place, opp: &[f32], out: &mut [f3
             current_strategy(&sums[block], reach, total);
             if let Some(s) = skewed {
                 let kinds: Vec<ActionKind> = edges.iter().map(|e| e.action.kind).collect();
-                skew::apply(&s.skew.streets[at.street], &kinds, s.at(g, at), reach);
+                let call = (x[1 - player as usize] - x[player as usize]).max(0.0);
+                let price = call / (g.cfg.pot + x[0] + x[1] + call);
+                skew::apply(&s.skew.streets[at.street], &kinds, s.at(g, at), price as f32, reach);
             }
             out.fill(0.0);
             for (e, r) in edges.iter().zip(reach.chunks_exact_mut(nh)) {

@@ -3,39 +3,47 @@ import { describe, expect, it } from 'vitest';
 import { parseCards } from '../src/lib/cards';
 import { evaluate } from '../src/lib/evaluator';
 import { parseRange } from '../src/lib/hands';
-import { BOTS } from '../src/lib/play/bots';
 import { classesToCombos, PostflopNode, reachAlong, runSolve, withStreet } from '../src/lib/postflop/postflop';
-import { encodeSkew, skewLead, skewStrategy, StreetSkews } from '../src/lib/postflop/skew';
+import { BOTS } from '../src/lib/play/bots';
+import { encodeSkew, priceAt, skewLead, skewStrategy, StreetSkews } from '../src/lib/postflop/skew';
 import { newEngine } from './playHelpers';
 
 /** Every kind of change, other ones on each street. */
 const MESSY: StreetSkews = {
-  turn: { weak: 0.45, bluff: 0.5, raise: 0.3, call: 0.4, callMin: 0.1, soften: 0.5 },
-  river: { weak: 0.4, bluff: 0.6, raise: 0.2, call: 0.1, callMin: 0.2, fold: 0.5, foldMax: 0.8 },
+  turn: { weak: 0.45, bluff: 0.5, raise: 0.3, call: 0.4, callMin: 0.1, callPrice: 0.9, soften: 0.5, hold: 0.3 },
+  river: { weak: 0.4, bluff: 0.6, raise: 0.2, call: 0.1, callMin: 0.2, callPrice: 0.8, hold: 0.2, fold: 0.5, foldMax: 0.8 },
 };
 
 describe('skewStrategy', () => {
   it('moves the shares it should, and keeps the sum', () => {
     const k = { weak: 0.4, bluff: 0.5, raise: 0.3, call: 0.2, fold: 0.5, foldMax: 0.95, soften: 0.5 };
     // hands: weak, strong
-    const s = skewStrategy(k, ['fold', 'call', 'raise'], [0.2, 0.9], Float64Array.of(0.8, 0, 0.2, 0.4, 0, 0.6));
+    const s = skewStrategy(k, ['fold', 'call', 'raise'], [0.2, 0.9], Float64Array.of(0.8, 0, 0.2, 0.4, 0, 0.6), 0);
     [0.8 - 0.24 - 0.16 + 0.1, 0.2, 0.2 + 0.16 - 0.1, 0.4 - 0.2 + 0.3, 0.24, 0.3].forEach((x, i) => expect(s[i]).toBeCloseTo(x, 12));
-    expect([...skewStrategy(k, ['check', 'bet', 'bet', 'allin'], [0.2], Float64Array.of(1, 0, 0, 0))]).toEqual([0.5, 0, 0.5, 0]);
-    expect([...skewStrategy(k, ['check', 'allin'], [0.9], Float64Array.of(0.7, 0.3))]).toEqual([0.7, 0.3]);
+    expect([...skewStrategy(k, ['check', 'bet', 'bet', 'allin'], [0.2], Float64Array.of(1, 0, 0, 0), 0)]).toEqual([0.5, 0, 0.5, 0]);
+    expect([...skewStrategy(k, ['check', 'allin'], [0.9], Float64Array.of(0.7, 0.3), 0)]).toEqual([0.7, 0.3]);
+  });
+  it('a bigger bet needs a better hand to call; a passive bot checks weak hands instead of betting', () => {
+    const k = { call: 0.5, callMin: 0.2, callPrice: 1 }, row = () => Float64Array.of(1, 0);
+    expect(priceAt(10, [0, 20], 0)).toBeCloseTo(0.4, 12);
+    expect([...skewStrategy(k, ['fold', 'call'], [0.3], row(), priceAt(10, [0, 5], 0))]).toEqual([0.5, 0.5]);
+    expect([...skewStrategy(k, ['fold', 'call'], [0.3], row(), priceAt(10, [0, 20], 0))]).toEqual([1, 0]);
+    const s = skewStrategy({ weak: 0.4, hold: 0.5 }, ['check', 'bet', 'allin'], [0.3, 0.6], Float64Array.of(0.2, 0.2, 0.6, 0.6, 0.2, 0.2), 0);
+    [0.6, 0.2, 0.3, 0.6, 0.1, 0.2].forEach((x, i) => expect(s[i]).toBeCloseTo(x, 12));
   });
   it('adds no bluffs to a donk bet, and keeps the rest of the flaw', () => {
     const k = { weak: 0.4, bluff: 0.5, raise: 0.3 };
-    expect([...skewStrategy(skewLead(k), ['check', 'bet'], [0.2], Float64Array.of(0.9, 0.1))]).toEqual([0.9, 0.1]);
+    expect([...skewStrategy(skewLead(k), ['check', 'bet'], [0.2], Float64Array.of(0.9, 0.1), 0)]).toEqual([0.9, 0.1]);
     expect(skewLead(k)).toEqual({ ...k, bluff: 0 });
     expect(skewLead(undefined)).toBeUndefined();
   });
   it('leaves a strategy alone without a flaw, and never leaves 0..1 with those of the bots', () => {
     const s = Float64Array.of(0.5, 0.3, 0.2);
-    expect(skewStrategy(undefined, ['fold', 'call', 'raise'], [0.1], s)).toBe(s);
-    expect([...skewStrategy({}, ['fold', 'call', 'raise'], [0.1], s)]).toEqual([...s]);
+    expect(skewStrategy(undefined, ['fold', 'call', 'raise'], [0.1], s, 0)).toBe(s);
+    expect([...skewStrategy({}, ['fold', 'call', 'raise'], [0.1], s, 0)]).toEqual([...s]);
     for (const b of BOTS) for (const k of Object.values(b.post)) for (const e of [0, 0.1, 0.3, 0.5, 0.99]) {
       for (const row of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.3, 0.3, 0.4]]) for (const kinds of [['fold', 'call', 'raise'], ['check', 'bet', 'allin']] as const) {
-        const x = skewStrategy(k, kinds, [e], Float64Array.from(row));
+        const x = skewStrategy(k, kinds, [e], Float64Array.from(row), 0);
         expect(Math.min(...x)).toBeGreaterThanOrEqual(-1e-12);
         expect(x.reduce((a, y) => a + y, 0)).toBeCloseTo(1, 12);
       }
@@ -93,7 +101,7 @@ describe('actionEv against a skewed opponent', () => {
       }
       if (n.type !== 'decision') throw new Error('unknown node');
       if (n.player === t) return n.actions.map((a) => walk(a.child, reach, equity, river)).reduce((x, y) => x.map((v, i) => Math.max(v, y[i])));
-      const played = skewStrategy(skew[river < 0 ? 'turn' : 'river'], n.actions.map((a) => a.kind), equity, n.strategy);
+      const played = skewStrategy(skew[river < 0 ? 'turn' : 'river'], n.actions.map((a) => a.kind), equity, n.strategy, priceAt(10, n.x, n.player));
       return n.actions.map((a, k) => walk(a.child, reach.map((r, j) => r * played[k * reach.length + j]), equity, river)).reduce((x, y) => x.map((v, i) => v + y[i]));
     };
     return { walk, against };
@@ -121,8 +129,9 @@ describe('actionEv against a skewed opponent', () => {
     const reach = Float64Array.from(sol.hands[1], (h) => h.weight), plain = s.actionEv(0, reach);
     s.actionEv(0, reach, { player: 1, skew: MESSY });
     expect(s.actionEv(0, reach)).toEqual(plain);
-    expect(encodeSkew(MESSY)).toHaveLength(24);
+    expect(encodeSkew(MESSY)).toHaveLength(30);
     expect(() => s.actionEv(0, reach, { player: 1, skew: { turn: { bluff: 2 } } })).toThrow();
+    for (const b of BOTS) expect(s.actionEv(0, reach, { player: 1, skew: b.post })).toHaveLength(plain.length); // every bot is in range
     expect(() => s.actionEv(0, reach, { player: 1, skew: { turn: { raise: 0.6, call: 0.6 } } })).toThrow();
   });
 });

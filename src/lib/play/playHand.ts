@@ -16,7 +16,7 @@ import type { PreflopSolution } from '../preflopService';
 import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopNode, PostflopSolution, Street, STREETS } from '../postflop/postflop';
 import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import { PlayerSkew, skewLead, skewStrategy } from '../postflop/skew';
-import { Bot, BOTS, botSpot, GTO_BOT, isFlawed, preflopPlay, Solution } from './bots';
+import { Bot, BOTS, botSpot, GTO_BOT, isFlawed, postOf, preflopPlay, Solution } from './bots';
 import { fairExploit, fairPreflop, TOP_PAIR_NOTE, topPairOrBetter } from './fairGrade';
 import { decodeFlop, fitPot, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
 import { ALLIN_FROM, closestSize, facingMore, ownSize, round1, shareAt } from './sizes';
@@ -483,7 +483,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     exploit: async (node) => (solved.exploit.size ? solved.exploit : solved.loss).get(node) ?? null,
   };
   const end = await playStreets(t, phase, {
-    deps, rand, opponent, seat, leader: pre.oopRaised ? 0 : 1, draw: () => deck.pop()!, easesTopPair: called === 'srp' && t.v.hero.seat === bbs,
+    deps, rand, opponent, seat, called, leader: pre.oopRaised ? 0 : 1, draw: () => deck.pop()!, easesTopPair: called === 'srp' && t.v.hero.seat === bbs,
   });
   return end === 'showdown' ? showdown() : finish('fold', other(end.folder));
 }
@@ -515,6 +515,8 @@ export interface StreetsOf {
   deps: Pick<PlayDeps, 'solve'>;
   rand: () => number;
   opponent: Bot;
+  /** The pot the flop was dealt in; absent: not one of the bot game's (the GTO bot plays it). */
+  called?: CalledPot;
   /** Who sits out of position (0) and in position (1). */
   seat(p: 0 | 1): Who;
   /** Who bet or raised last before the first street. */
@@ -530,9 +532,9 @@ export interface StreetsOf {
 }
 
 /** Plays the streets from the one `phase` was solved for: who folds, or that the hands are shown (the board may not be complete). */
-export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent, seat, leader, draw, easesTopPair, maxRough = MAX_ROUGH, maxJam = Infinity }: StreetsOf): Promise<'showdown' | { folder: Who }> {
+export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent, called, seat, leader, draw, easesTopPair, maxRough = MAX_ROUGH, maxJam = Infinity }: StreetsOf): Promise<'showdown' | { folder: Who }> {
   const botSeat: 0 | 1 = seat(0) === 'bot' ? 0 : 1, flawed = isFlawed(opponent);
-  const skew = { player: botSeat, skew: opponent.post };
+  const skew = { player: botSeat, skew: postOf(opponent, called) };
   for (let s = t.v.board.length - 3; ; s++) {
     const street = STREETS[s];
     const end = await playStreet(phase, street);
@@ -605,7 +607,9 @@ export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent
       const ofReal = <T,>(x: readonly T[]): T[] => real.map((i) => x[i]);
       /** OOP may lead into the last aggressor here. */
       const lead = id === 0 && leader === 1;
-      const flawOf = (b: Bot) => (lead ? skewLead(b.post[street]) : b.post[street]), flaw = flawOf(opponent);
+      const flawOf = (b: Bot) => (lead ? skewLead(postOf(b, called)[street]) : postOf(b, called)[street]), flaw = flawOf(opponent);
+      /** What a call pays, with the chips really on the table. */
+      const price = Math.max(0, facing - mine) / (t.v.pot + Math.max(0, facing - mine));
       let i = 0;
       /** Chips of a flop size of the player's own, in place of those of the solved action. */
       let paidTo: number | null = null;
@@ -633,9 +637,9 @@ export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent
             const kept = freq.map((f, a) => (good(a) ? (guard ? Math.max(f, MIN_BOT_FREQ) : f) : 0)), sum = kept.reduce((s, f) => s + f, 0);
             const call = Math.max(0, kinds.indexOf('call'));
             const base = Float64Array.from(kept, (f, a) => (sum > 0 ? f / sum : a === call ? 1 : 0));
-            const played = [...skewStrategy(flaw, kinds, [equity[h]], base)];
+            const played = [...skewStrategy(flaw, kinds, [equity[h]], base, price)];
             i = botChoice(played, rand, open);
-            const odds = BOTS.map((b) => botOdds([...skewStrategy(flawOf(b), kinds, [equity[h]], base)], open)[i]);
+            const odds = BOTS.map((b) => botOdds([...skewStrategy(flawOf(b), kinds, [equity[h]], base, price)], open)[i]);
             t.record({ ...seen, chosen: real.indexOf(i), freq: off ? null : ofReal(freq), loss: loss && !off ? ofReal(loss) : null, grade: null, odds, asGto: ofReal(botOdds([...base])), ...(flaw ? { played: ofReal(played) } : {}), ...(guard ? { rare: true as const } : {}) });
           } else t.record({ ...seen, chosen: 0, freq, loss, grade: null });
           noFold = false;
@@ -692,7 +696,7 @@ export async function playStreets(t: Table, phase: Phase, { deps, rand, opponent
           });
         }
         if (flawed && p === botSeat) {
-          const s = skewStrategy(flaw, kinds, equity, strategy);
+          const s = skewStrategy(flaw, kinds, equity, strategy, price);
           playedShare *= shareOf(ph.played, s, i);
           ph.played = nextReach(ph.played, (x) => s[i * nh + x]);
         }

@@ -23,6 +23,8 @@ export const PLAY_SPOTS: readonly PlaySpot[] = [
   { id: 'co30', opener: 5, stackBb: 30, pots: ['srp', 'threeBetPot'], label: 'CO – BB, 30bb' },
   { id: 'sb25', opener: 7, stackBb: 25, pots: ['srp', 'threeBetPot', 'limpPot', 'isoPot'], label: 'SB – BB, 25bb' },
   { id: 'btn20', opener: 6, stackBb: 20, pots: ['srp', 'threeBetPot'], label: 'BTN – BB, 20bb' },
+  // an early open: a tight range against the BB's calls, the other end of BTN – BB
+  { id: 'utg40', opener: 0, stackBb: 40, pots: ['srp', 'threeBetPot'], label: 'UTG – BB, 40bb' },
 ];
 
 /**

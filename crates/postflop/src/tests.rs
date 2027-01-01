@@ -763,9 +763,11 @@ fn exported_suits_map_the_solved_card() {
 
 // ---- skewed strategies (T-11b) ----
 
-const NO_SKEW: [f64; 24] = [0.0; 24];
+const NO_SKEW: [f64; 30] = [0.0; 30];
 /// Every kind of change at once, a different one on each street.
-const MESSY: [f64; 24] = [0.4, 0.5, 0.3, 0.2, 0.0, 0.0, 0.0, 0.0, 0.4, 0.6, 0.0, 0.5, 0.2, 0.0, 0.0, 0.5, 0.5, 0.6, 0.0, 0.0, 0.0, 0.6, 0.85, 0.0];
+const MESSY: [f64; 30] = [
+    0.4, 0.5, 0.3, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 0.6, 0.0, 0.5, 0.2, 0.0, 0.0, 0.5, 0.9, 0.3, 0.5, 0.6, 0.0, 0.0, 0.0, 0.6, 0.85, 0.0, 0.0, 0.2,
+];
 
 #[test]
 fn skew_moves_probability_and_keeps_the_sum() {
@@ -773,13 +775,21 @@ fn skew_moves_probability_and_keeps_the_sum() {
     let k = Skew::parse(0, &MESSY).unwrap().streets[0];
     // hands: weak, strong
     let mut s = vec![0.8, 0.1, 0.2, 0.2, 0.0, 0.7];
-    apply(&k, &[ActionKind::Fold, ActionKind::Call, ActionKind::Raise], &[0.2, 0.9], &mut s);
+    apply(&k, &[ActionKind::Fold, ActionKind::Call, ActionKind::Raise], &[0.2, 0.9], 0.3, &mut s);
     let want = [0.8 * 0.5, 0.1 * 0.8, 0.2 + 0.16, 0.2 + 0.02, 0.24, 0.7];
     s.iter().zip(want).for_each(|(a, b)| assert!((a - b).abs() < 1e-6, "{s:?}"));
     // the middle bet takes the bluffs
     let mut s = vec![1.0, 0.0, 0.0, 0.0];
-    apply(&k, &[ActionKind::Check, ActionKind::Bet, ActionKind::Bet, ActionKind::Bet], &[0.2], &mut s);
+    apply(&k, &[ActionKind::Check, ActionKind::Bet, ActionKind::Bet, ActionKind::Bet], &[0.2], 0.0, &mut s);
     assert_eq!(s, [0.5, 0.0, 0.5, 0.0]);
+    // too little equity for the price: no extra calls; a passive street turns weak bets into checks
+    let turn = Skew::parse(0, &MESSY).unwrap().streets[1];
+    let mut s = vec![1.0, 1.0, 0.0, 0.0];
+    apply(&turn, &[ActionKind::Fold, ActionKind::Call], &[0.3, 0.5], 0.4, &mut s);
+    assert_eq!(s, [1.0, 0.5, 0.0, 0.5]);
+    let mut s = vec![0.0, 0.0, 1.0, 1.0];
+    apply(&turn, &[ActionKind::Check, ActionKind::Bet], &[0.3, 0.5], 0.0, &mut s);
+    s.iter().zip([0.3, 0.0, 0.7, 1.0]).for_each(|(a, b)| assert!((a - b).abs() < 1e-6, "{s:?}"));
     assert!(Skew::parse(2, &MESSY).is_none() && Skew::parse(0, &MESSY[1..]).is_none());
     let mut bad = MESSY;
     bad[2] = 0.9; // with the 0.2 of the calls: more than every fold
