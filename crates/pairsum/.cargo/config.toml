@@ -1,0 +1,3 @@
+# The caller brings the memory (the tables are its size); no stack is needed.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128", "-C", "link-arg=--import-memory", "-C", "link-arg=-zstack-size=0"]

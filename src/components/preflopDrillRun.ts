@@ -60,6 +60,10 @@ export interface Solved {
   /** The level it was prepared for (null: Tự chọn or a replay). */
   level: DrillLevel | null;
   replay?: PfdReplay;
+  /** Another decision of the same solved sub-game (null: none left), dealt when the next hand's solve is not ready (B-133). */
+  more?: () => Solved | null;
+  /** The drawn (stack, decision) pair: not drawn twice in a row. */
+  key?: string;
 }
 /** A dealt hand; `roll`: RNG mode only; `pos`: a replay's number and the run's size. */
 export interface Shown extends Solved { deal: Dealt; modes: DrillModes; roll?: number; pos?: [number, number] }
@@ -229,6 +233,13 @@ let pending: Promise<Solved> | null = null;
 let turn = 0;
 /** The generation whose showNext waits for `pending` (-1: none): a second click while dealing does nothing. */
 let waiting = -1;
+/** `pending` has its answer: the next hand comes at once. */
+let ready = false;
+/** Hands dealt in a row from the sub-game on screen while the next one is solved: at most MORE_MAX, so the stacks and seats keep changing. */
+let extra = 0;
+const MORE_MAX = 2;
+/** Draws again this often when the drawn decision is the one on screen (a config may hold only that one). */
+const REDRAWS = 5;
 /** The drill's requests run one at a time: each waits for the previous one; a queued one of an older drill is not sent. */
 let inflight: Promise<unknown> = Promise.resolve();
 /**
@@ -355,20 +366,32 @@ async function prepare(a: Active, t: number, rand: () => number = Math.random): 
   const { all, clear, resteal } = deadSets(settings, config.model);
   for (let miss = 0; ; miss++) {
     const dead = level === 1 ? new Set([...all, ...clear]) : config.resteal ? new Set([...all, ...resteal]) : all;
-    const u = config.resteal ? drawResteal(units, dead, n, rand) : drawUnit(units, dead, rand, config.natural);
+    const draw = () => (config.resteal ? drawResteal(units, dead, n, rand) : drawUnit(units, dead, rand, config.natural)), shown = store.get().cur?.key;
+    let u = draw();
+    for (let i = 0; i < REDRAWS && u && u.key === shown; i++) u = draw();
     if (!u) throw new PfdConfigError(PFD_NO_SPOT);
     const { res, at } = await subgame(t, settings, u.stackBb, u.node.opener, config.model);
-    for (const c of subgameCandidates(units, dead, u, miss >= OTHER_KINDS_AFTER, rand)) {
-      const x = usableReport(res, c.node, res.equities);
-      const jams = x && config.resteal ? restealClasses(x.r) : null;
-      if (!x) all.add(c.key);
-      else if (config.resteal) {
-        if (jams) return at(c.node, x.r, restealSide(jams, rand), level, settings);
-        resteal.add(c.key);
+    const used = new Set<string>();
+    /** The first usable one of these decisions of the sub-game; the others are remembered as dead. */
+    const pick = (from: PfdUnit[]): Solved | null => {
+      for (const c of from) {
+        if (used.has(c.key)) continue;
+        used.add(c.key);
+        const x = usableReport(res, c.node, res.equities);
+        const jams = x && config.resteal ? restealClasses(x.r) : null;
+        if (!x) all.add(c.key);
+        else if (config.resteal) {
+          if (jams) return { ...at(c.node, x.r, restealSide(jams, rand), level, settings), key: c.key };
+          resteal.add(c.key);
+        }
+        else if (level === 1 && !clearDealable(x.r)) clear.add(c.key);
+        else return { ...at(c.node, x.r, x.hard, level, settings), key: c.key };
       }
-      else if (level === 1 && !clearDealable(x.r)) clear.add(c.key);
-      else return at(c.node, x.r, x.hard, level, settings);
-    }
+      return null;
+    };
+    const first = pick(subgameCandidates(units, dead, u, miss >= OTHER_KINDS_AFTER, rand));
+    // Each opener has one open and many answers to it: the open comes first, or fast play would ask hardly any (realism B-133 R-1).
+    if (first) return { ...first, more: () => pick(subgameCandidates(units, dead, u!, true, rand).sort((a, b) => +(b.node.kind === 'rfi') - +(a.node.kind === 'rfi'))) };
   }
 }
 
@@ -417,14 +440,25 @@ function deal(s: Solved): Shown {
 }
 
 function queue(a: Active) {
-  pending = prepare(a, ++turn);
-  pending.catch(() => {}); // shown (or dropped) by showNext
+  const p = pending = prepare(a, ++turn);
+  ready = false;
+  const done = () => { if (pending === p) ready = true; };
+  p.then(done, done); // shown (or dropped) by showNext
 }
 
 /** The next hand. The current one stays on screen, dimmed, until it arrives (QA B-45 U-1: no layout collapse). */
 export function showNext() {
   const a = store.get().active;
   if (!a || waiting === gen) return;
+  const { cur, answer: answered } = store.get();
+  if (pending && !ready && !rp && cur?.more && answered && extra < MORE_MAX && cur.base === a.settings && cur.level === runLevel(a)) {
+    const s = cur.more();
+    if (s) {
+      extra++;
+      store.set({ cur: deal({ ...s, more: cur.more }), answer: null, err: '' });
+      return;
+    }
+  }
   if (!pending) queue(a);
   const g = gen;
   waiting = g;
@@ -435,6 +469,7 @@ export function showNext() {
     // Prepared for another level or other settings (changed meanwhile): prepared again.
     const now = store.get().active!;
     if (!s.replay && (s.level !== runLevel(now) || s.base !== now.settings)) { pending = null; showNext(); return; }
+    extra = 0;
     store.set({ cur: deal(s), answer: null, loading: false });
     queue(now); // the next hand, while this one is answered
   }, (e: Error) => {

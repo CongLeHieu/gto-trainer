@@ -8,6 +8,7 @@
 //   share = 1/3 + THREE_WAY·Σ_q (f(h, x_q) − 1/2),
 // so every value is a sum of products of matrix × vector sums and the shares always add up to 1.
 import { HAND_CLASSES } from './hands';
+import { PAIR_SUM_WASM } from './pairSumWasm';
 import type { PfAction } from './preflop';
 
 const N = HAND_CLASSES.length;
@@ -88,6 +89,27 @@ const ones = () => zeros().fill(1);
 /** Stands for every table of a tree built for its decisions only. */
 const NONE = new Float64Array(0);
 
+/** Where the WebAssembly sums keep the packed classes, their weights and the result; the tables follow. */
+const IDX = 0, WEIGHTS = 1024, OUT = 3072, TABLES = 8192;
+/** Doubles in a row of a table there: the 169 classes and a pad. */
+const ROW = N + 1, PAGE = 65536;
+/** A tree that is only evaluated (a grid file) goes over its ranges this often at most: not worth laying out its tables. */
+const FEW_PASSES = 12;
+/**
+ * The sums over a range with SIMD (crates/pairsum): the same additions in the same order as `mul`, so the same bits, about 4x faster. One
+ * memory for all trees, which holds the tables of the tree that used it last. Null: no SIMD here, `mul` does the work.
+ */
+const simd = (() => {
+  try {
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    const code = Uint8Array.from(atob(PAIR_SUM_WASM), (c) => c.charCodeAt(0));
+    const { sum } = new WebAssembly.Instance(new WebAssembly.Module(code), { env: { memory } }).exports as { sum: (table: number, idx: number, w: number, cnt: number, out: number) => void };
+    return { memory, sum, owner: null as PreflopTree | null, at: new Map<Float64Array, number>(), idx: new Uint32Array(0), w: new Float64Array(0), out: new Float64Array(0) };
+  } catch {
+    return null;
+  }
+})();
+
 export class PreflopTree {
   readonly decisions: Decision[] = [];
   readonly terminals: Terminal[] = [];
@@ -165,8 +187,39 @@ export class PreflopTree {
     }
   }
 
+  /** Puts this tree's tables (by opponent class: a column of `mul`'s is a row there) in the memory of the SIMD sums; false: not available. */
+  private passes = 0;
+  private simdReady(): boolean {
+    if (!simd) return false;
+    if (simd.owner === this) return true;
+    if (++this.passes <= FEW_PASSES) return false;
+    const tables = new Set<Float64Array>([this.pair]), size = ROW * N * 8;
+    for (const d of this.decisions) for (const e of d.edges) for (const t of e.sums.keys()) tables.add(t);
+    const { memory } = simd, pages = Math.ceil((TABLES + tables.size * size) / PAGE), have = memory.buffer.byteLength / PAGE;
+    simd.owner = null;
+    try { if (pages > have) memory.grow(pages - have); } catch { return false; }
+    const all = new Float64Array(memory.buffer);
+    simd.at.clear();
+    let at = TABLES;
+    for (const t of tables) {
+      const base = at / 8;
+      for (let h = 0; h < N; h++) for (let x = 0; x < N; x++) all[base + x * ROW + h] = t[h * N + x];
+      simd.at.set(t, at);
+      at += size;
+    }
+    simd.idx = new Uint32Array(memory.buffer, IDX, N); simd.w = new Float64Array(memory.buffer, WEIGHTS, N); simd.out = new Float64Array(memory.buffer, OUT, N);
+    simd.owner = this;
+    return true;
+  }
+
   /** Reaches and masses of the decisions that `who` picks, from the profile `P`. */
   forward(P: 'cur' | 'avg', who: (d: Decision) => boolean) {
+    const fast = this.simdReady() ? simd : null;
+    const mul = (table: Float64Array, cnt: number, out: Float64Array) => {
+      if (!fast) return this.mul(table, cnt, out);
+      fast.sum(fast.at.get(table)!, IDX, WEIGHTS, cnt, OUT);
+      out.set(fast.out);
+    };
     for (const d of this.decisions) {
       if (!who(d)) continue;
       const before = d.prev;
@@ -180,8 +233,9 @@ export class PreflopTree {
       }
       for (const e of d.edges) {
         const cnt = e.sums.size || e !== wide ? this.pack(e.r) : 0;
-        if (e !== wide) { if (cnt) this.mul(this.pair, cnt, e.m); else e.m.fill(0); }
-        for (const [table, out] of e.sums) if (cnt) this.mul(table, cnt, out); else out.fill(0);
+        if (fast) { fast.idx.set(this.nz); fast.w.set(this.nzW); }
+        if (e !== wide) { if (cnt) mul(this.pair, cnt, e.m); else e.m.fill(0); }
+        for (const [table, out] of e.sums) if (cnt) mul(table, cnt, out); else out.fill(0);
       }
       // The masses of a decision's actions add up to the mass that came to it: the widest one (mostly the fold) needs no sum of its own.
       const m = wide.m;
@@ -356,13 +410,19 @@ export class PreflopTree {
   step(who: (d: Decision) => boolean, t: number) {
     for (const d of this.decisions) {
       if (!who(d)) continue;
-      const nA = d.actions.length, { regret, cur, cfv, v, sum, den } = d, own = d.prev?.r;
-      for (let h = 0; h < N; h++) {
-        const w = own ? t * own[h] : t;
-        if (w > 0) { den[h] += w; for (let a = 0; a < nA; a++) sum[a][h] += w * cur[a][h]; }
-        let tot = 0;
-        for (let a = 0; a < nA; a++) { const x = regret[a][h] + cfv[a][h] - v[h]; tot += regret[a][h] = x > 0 ? x : 0; }
-        for (let a = 0; a < nA; a++) cur[a][h] = tot > 0 ? regret[a][h] / tot : 1 / nA;
+      const nA = d.actions.length, { v, den } = d, own = d.prev?.r, tot = this.nzW.fill(0);
+      if (own) for (let h = 0; h < N; h++) den[h] += t * own[h]; else for (let h = 0; h < N; h++) den[h] += t;
+      for (let a = 0; a < nA; a++) {
+        const sum = d.sum[a], cur = d.cur[a], regret = d.regret[a], cfv = d.cfv[a];
+        for (let h = 0; h < N; h++) {
+          sum[h] += (own ? t * own[h] : t) * cur[h];
+          const x = regret[h] + cfv[h] - v[h];
+          tot[h] += regret[h] = x > 0 ? x : 0;
+        }
+      }
+      for (let a = 0; a < nA; a++) {
+        const cur = d.cur[a], regret = d.regret[a];
+        for (let h = 0; h < N; h++) cur[h] = tot[h] > 0 ? regret[h] / tot[h] : 1 / nA;
       }
     }
   }
