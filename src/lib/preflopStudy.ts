@@ -73,6 +73,21 @@ export interface PreflopChoice { stackBb: number; kind: PreflopNodeKind; heroFro
  */
 export interface PreflopNode { kind: PreflopNodeKind; hero: number; opener: number; responder?: number; caller?: number }
 
+/**
+ * The place in Study of a scored uniform-stack decision, for a table with the settings' `own` game; null when that game is another one
+ * (ante, open size, heads-up, the opener's seat missing). A sub-game only depends on the seats from the opener on, except for the pot of a classic ante.
+ */
+export function studyChoice(plan: { game: PreflopGame; node: PreflopNode }, own: PreflopGame): PreflopChoice | null {
+  const { game, node } = plan, seat = (p: number) => game.n - 1 - p;
+  const sbOpens = node.opener === game.n - 2;
+  if (game.stacks || (game.n === 2) !== (own.n === 2) || seat(node.opener) > own.n - 1 || game.openBb !== own.openBb || game.ante.type !== own.ante.type
+    || Math.abs(game.ante.amount - own.ante.amount) > 1e-9 || (game.ante.type === 'classic' && game.n !== own.n) || (sbOpens && !!game.sbLimp !== !!own.sbLimp)) return null;
+  return {
+    stackBb: game.stackBb, kind: node.kind, heroFromBb: seat(node.hero), openerFromBb: seat(node.opener),
+    villainFromBb: node.responder === undefined ? null : seat(node.responder), callerFromBb: node.caller === undefined ? null : seat(node.caller),
+  };
+}
+
 /** The responder seat of a node (index into the result's seat-indexed nodes). */
 export const responderOf = (node: PreflopNode): number => node.responder ?? node.hero;
 /** The other player of a facing node: the responder when the hero is the opener, else the opener. */

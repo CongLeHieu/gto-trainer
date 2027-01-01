@@ -37,6 +37,8 @@ function View({ place, user }: { place: Place; user: User | null }) {
     case 'plan': return <VIEWS.plan uid={user?.id} />;
     case 'pushfold': return <VIEWS.pushfold user={user} />;
     case 'preflop': return <VIEWS.preflop uid={user?.id} />;
+    case 'bot': return <VIEWS.bot uid={user?.id} />;
+    case 'mini': return <VIEWS.mini uid={user?.id} />;
     case 'ranges': return <VIEWS.ranges user={user} />;
     default: { const V = VIEWS[place]; return <V />; }
   }

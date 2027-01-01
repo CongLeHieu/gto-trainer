@@ -1,10 +1,10 @@
 // The flawed bots (T-11b, src/lib/play/bots.ts): preflop flaws and their exploit, whole hands with two grades.
 import { describe, expect, it } from 'vitest';
 import { classOf, rangeWeight } from '../src/lib/hands';
-import { BOTS, botOf, botPlays, exploitPreflop, GTO_BOT } from '../src/lib/play/bots';
+import { BotId, BOTS, botOf, botPlays, exploitPreflop, GTO_BOT } from '../src/lib/play/bots';
 import { ExploitGrade, PlayDecision, playHand, PlayView } from '../src/lib/play/playHand';
 import { addHand, deviation, noTotals, parseTotals } from '../src/lib/play/review';
-import { PLAY_BB, PLAY_SPOTS, playGame } from '../src/lib/play/spots';
+import { huSpot, PLAY_BB, PLAY_SPOTS, playGame } from '../src/lib/play/spots';
 import type { PfAction, PreflopNodeSolution, PreflopOpenerResult } from '../src/lib/preflop';
 import { shippedTieMatrix } from './helpers';
 import { nodeDeps, preflopOf } from './playHelpers';
@@ -50,6 +50,26 @@ describe('exploitPreflop', () => {
         }
       }
     }
+  });
+});
+
+describe('push/fold flaws', () => {
+  it('each weak bot is exploited the way a player would: call the loose shover wider, shove any two at the folder, shove tighter at the station', async () => {
+    const g = playGame(huSpot(10)), res = await preflopOf(g, 0), of = (id: BotId, opens: boolean) => exploitPreflop(m, g, res, botOf(id), opens);
+    const jam = (x: PreflopOpenerResult) => share(x.open, 'allin'), call = (x: PreflopOpenerResult) => share(x.vsJam[1], 'call');
+    expect(jam(of('bluffer', true))).toBeGreaterThan(jam(res) + 0.1);
+    expect(call(of('bluffer', true))).toBeGreaterThan(call(res) + 0.05);
+    expect(call(of('folder', false))).toBeLessThan(call(res) - 0.1);
+    expect(jam(of('folder', false))).toBeGreaterThan(0.95);
+    expect(call(of('station', false))).toBeGreaterThan(call(res) + 0.1);
+    expect(jam(of('station', false))).toBeLessThan(jam(res) - 0.05);
+    for (const id of ['gto', 'floater'] as const) expect(of(id, true)).toBe(res);
+  });
+  it('a hand against such a bot has both grades, and stays out of the flops the key stands for', async () => {
+    const spot = huSpot(9), v = await playHand(spot, true, 3, nodeDeps(() => 1), botOf('station'));
+    const d = v.log.find((x) => x.who === 'hero')!;
+    expect([!!d.grade, !!d.exploit?.grade]).toEqual([true, true]);
+    expect(v.log.find((x) => x.who === 'bot')?.played).toBeDefined();
   });
 });
 

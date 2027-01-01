@@ -2,6 +2,7 @@
 // are lib/play/miniTourney.ts, a hand is lib/play/playHand.ts, the table and the review are those of the single hands (PlayTable.tsx).
 import { useEffect, useRef } from 'react';
 import './playMini.css';
+import { botHistory, setBotPlayer } from './botHistoryRun';
 import { Card } from './Card';
 import { GradeBadge } from './GradeBadge';
 import { mayTakeFocus } from './keys';
@@ -14,13 +15,16 @@ import {
   blindOf, chipsBehind, handsLeft, levelOf, matchOf, MINI_BLINDS, MINI_CHIPS, MINI_SIZES, MINI_SPEEDS, MiniHand, miniHand, miniPlace, miniRounds, MiniSize, MiniSpeed, MiniState,
   miniTotals, roundName, roundWon,
 } from '../lib/play/miniTourney';
+import { weaknessText } from '../lib/play/review';
 import type { PlayView } from '../lib/play/playHand';
 import { HU_RAISE_BB, HU_SPOTS } from '../lib/play/spots';
 
 const SPEED_LABELS: Record<MiniSpeed, string> = { regular: 'Thường', turbo: 'Nhanh' };
 const blinds = (big: number) => `${fmtInt(big / 2)}/${fmtInt(big)}`;
 
-export function PlayMini() {
+export function PlayMini({ uid = '' }: { uid?: string }) {
+  useEffect(() => setBotPlayer(uid), [uid]);
+  const { saveErr } = botHistory.use();
   const { state, view, hand, error, dealing } = miniStore.use();
   usePlayKeys(miniStore.get, actMini, ({ state: s }) => (s && !s.done ? () => void dealMini() : null));
   // a stored tournament goes on with its next hand
@@ -37,6 +41,7 @@ export function PlayMini() {
             {state.done && <Finish s={state} />}
             {won && over && !dealing && <p className="pm-won" role="status"><b>Bạn thắng {roundName(state.config, state.round).toLowerCase()}.</b> Trận sau gặp {opponent(state, state.round + 1)}, hai bên lại có {fmtInt(MINI_CHIPS)} chip.</p>}
             {error && <p className="warn" role="alert">{error}. <button className="link" onClick={() => void dealMini()}>Chia lại ván này</button></p>}
+            {saveErr && <p className="warn small" role="alert">{saveErr}</p>}
             {!view && !error && !state.done && <p className="muted" role="status">Đang chia bài…</p>}
             {view && hand && !error && (
               <HandTable key={hand.seed} v={view} dealing={dealing} act={actMini} behind={{ hero: chipsBehind(hand, 'hero'), bot: chipsBehind(hand, 'bot') }}
@@ -90,7 +95,7 @@ function Header({ s, h }: { s: MiniState; h: MiniHand | null }) {
   const left = handsLeft(s);
   return (
     <div className="pm-head">
-      <p><b>{roundName(s.config, s.round)}</b> gặp {opponent(s, s.round)}.{isFlawed(bot) && <> <span className="muted small">{next.spot.pots.length ? bot.weakness : 'Stack ngắn: bot đánh push/fold như solver.'}</span></>}</p>
+      <p><b>{roundName(s.config, s.round)}</b> gặp {opponent(s, s.round)}.{isFlawed(bot) && <> <span className="muted small">{weaknessText(bot, !next.spot.pots.length)}</span></>}</p>
       {m.won === null && (
         <p className="small">
           {h ? 'Ván' : 'Ván tới:'} {m.hands + 1} · blind <b>{blinds(next.bb)}</b> · {left === 1 ? 'sau ván này' : `sau ${left} ván`} lên {blinds(blindOf(levelOf(s) + 1))}
@@ -168,7 +173,7 @@ function Rules() {
         Người giữ button đặt small blind và nói trước ở preflop, sau flop thì nói sau. Button đổi bên sau mỗi ván. Big blind trả thêm ante bằng một big blind. Các mức blind: {MINI_BLINDS.map(blinds).join(', ')}. Mỗi trận bắt đầu lại từ mức đầu.
       </p>
       <p className="muted small">
-        Preflop được giải theo đúng stack của ván, một cỡ open 2.2bb. Small blind được limp; big blind khi đó check, raise 3.5bb hoặc all-in. Mô hình preflop chỉ ước lượng phần chơi sau flop, nên big blind all-in nhiều hơn người chơi thật, cả sau limp lẫn sau raise, nhất là dưới 30bb. Vì vậy call open hoặc check sau limp thường vẫn được tính là đúng, còn raise sau limp (từ 20bb cả all-in) không được chấm. Dưới khoảng 20bb, 3-bet chỉ còn all-in, còn ở bàn thật vẫn có 3-bet nhỏ. Dưới {HU_RAISE_BB}bb chỉ còn all-in hoặc fold, và ở đó mọi bot đều đánh như solver.
+        Preflop được giải theo đúng stack của ván, một cỡ open 2.2bb. Small blind được limp; big blind khi đó check, raise 3.5bb hoặc all-in. Mô hình preflop chỉ ước lượng phần chơi sau flop, nên big blind all-in nhiều hơn người chơi thật, cả sau limp lẫn sau raise, nhất là dưới 30bb. Vì vậy call open hoặc check sau limp thường vẫn được tính là đúng, còn raise sau limp (từ 20bb cả all-in) không được chấm. Dưới khoảng 20bb, 3-bet chỉ còn all-in, còn ở bàn thật vẫn có 3-bet nhỏ. Dưới {HU_RAISE_BB}bb chỉ còn all-in hoặc fold, và ở đó chỉ vài bot có điểm yếu riêng (ghi ở đầu trận), các bot còn lại đánh như solver.
         Flop lấy từ lời giải ở mốc stack gần nhất ({HU_SPOTS.map((x) => x.stackBb).join(', ')}bb), nên điểm ở flop kém chính xác hơn khi stack nằm giữa hai mốc. Mô hình cho small blind limp nhiều tay mạnh, nhất là dưới khoảng 25bb, nên sau một lần raise nhỏ big blind donk khoảng 25–35% số flop (và ở stack ngắn cũng fold nhiều), hơn thực tế: đừng học tần suất ở nhánh này. Turn và river giải theo stack thật ngay trên máy bạn.
         Đây là lời giải xấp xỉ, không phải GTO chính xác.
       </p>

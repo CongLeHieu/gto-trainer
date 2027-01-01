@@ -4,7 +4,7 @@ import { memo, useMemo } from 'react';
 import { compute } from '../lib/compute';
 import { GRADES, GRADE_LABELS } from '../lib/drill';
 import { heroPreflopSpots, parseHandHistories, type HeroPreflopSpot, type ParsedHand, type ParseResult } from '../lib/handHistory';
-import { actionText, analyzeSpot, situationLabel, studyChoice, summarize, type HhResult, type HhSolvers } from '../lib/hhAnalysis';
+import { actionText, analyzeSpot, situationLabel, summarize, type HhResult, type HhSolvers } from '../lib/hhAnalysis';
 import type { PreflopSolution } from '../lib/preflopService';
 import type { StudySolution } from '../lib/worker';
 import { GradeBadge } from './GradeBadge';
@@ -13,7 +13,7 @@ import { moduleStore } from './moduleStore';
 import { openInStudy } from './studyLink';
 import { useTournamentSettings } from './TournamentSettings';
 import { HAND_CLASSES } from '../lib/hands';
-import { fmtEvBb, preflopGameFromSettings } from '../lib/preflopStudy';
+import { fmtEvBb, preflopGameFromSettings, studyChoice } from '../lib/preflopStudy';
 
 /** Total size of the files read at once (a month of hands is a few MB). */
 export const HH_MAX_BYTES = 20 * 1024 * 1024;

@@ -26,3 +26,6 @@
 .tp-start li button:focus-visible { outline-offset: -3px; }
 .tp-start b { color: var(--brand); }
 @media (max-width: 560px) { .tp-start ul { grid-template-columns: 1fr; } }
+.tp-worst { list-style: none; padding: 0; margin: 8px 0; }
+.tp-worst > li { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.tp-worst > li:last-child { border-bottom: none; }

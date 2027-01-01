@@ -1,24 +1,26 @@
 // The hand against a bot on screen, shared by the single hands (PlayBot.tsx) and the mini-tournament (PlayMini.tsx): the table with the
 // player's options, the review with the grades, and the keyboard.
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import './playBot.css';
 import { useGlossaryOpen } from './beginner';
 import { Card } from './Card';
 import { GradeBadge } from './GradeBadge';
 import { isNative, mayTakeFocus, TEXT_ENTRY } from './keys';
-import { useSettingsDialogOpen } from './TournamentSettings';
+import { openInStudy } from './studyLink';
+import { useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { cardToString } from '../lib/cards';
 import { positionLabels } from '../lib/chips';
 import { isGood } from '../lib/drill';
+import { classOf } from '../lib/hands';
 import { fmtBb, signed } from '../lib/format';
 import { isFlawed } from '../lib/play/bots';
 import { Choice, ExploitGrade, PlayDecision, PlayStreet, PlayView, SizeRange, Who } from '../lib/play/playHand';
 import { visibleBottom } from './places';
 import { DEEP_JAM_BB } from '../lib/play/fairGrade';
-import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice, waitText, weaknessFits } from '../lib/play/review';
+import { botPlay, deviation, deepJamBest, handText, mainGrade, noGradeText, rareChoice, waitText, weaknessFits, weaknessText } from '../lib/play/review';
 import { ALLIN_FROM } from '../lib/play/sizes';
 import { playGame } from '../lib/play/spots';
-import { pctRow } from '../lib/preflopStudy';
+import { pctRow, preflopGameFromSettings, studyChoice } from '../lib/preflopStudy';
 
 export const STREET_LABELS: Record<PlayStreet, string> = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const NAMES: Record<Who, string> = { hero: 'Bạn', bot: 'Bot' };
@@ -191,8 +193,9 @@ function Lost({ d, g }: { d: PlayDecision; g: Pick<ExploitGrade, 'grade' | 'loss
 }
 
 /** Every decision of the hand: what was played, how often the solver plays each option with that hand, what it loses. */
-export function HandReview({ v }: { v: PlayView }) {
-  const flawed = isFlawed(v.opponent);
+export function HandReview({ v, again }: { v: PlayView; again?: () => void }) {
+  const flawed = isFlawed(v.opponent), pushFold = !v.spot.pots.length, settings = useTournamentSettings();
+  const own = useMemo(() => preflopGameFromSettings(settings, v.spot.stackBb), [settings, v.spot.stackBb]);
   return (
     <div className="panel pb-review">
       <h3>Xem lại ván</h3>
@@ -201,6 +204,7 @@ export function HandReview({ v }: { v: PlayView }) {
           if (d.options.length === 1) return null; // automatic checks: in the log beside the table
           const share = d.freq && pctRow(d.freq), played = d.played && pctRow(d.played);
           const other = deviation(d);
+          const choice = d.who === 'hero' && d.node ? studyChoice({ game: playGame(v.spot), node: d.node }, own) : null;
           const tag = d.who === 'bot' ? botPlay(v.log, i) : null;
           return (
             <li key={i} className={`pb-step pb-${d.who}${['mistake', 'blunder'].includes(mainGrade(v.opponent, d)?.grade ?? '') ? ' pb-bad' : ''}`}>
@@ -220,7 +224,7 @@ export function HandReview({ v }: { v: PlayView }) {
               {deepJamBest(d, v.spot.stackBb) && !d.note && <p className="small">Mô hình preflop all-in ở stack này nhiều hơn người chơi thật. Đừng học theo tần suất all-in ở đây.</p>}
               {d.who === 'hero' && d.street !== 'preflop' && d.street !== 'flop' && d.grade && !d.freq && <p className="small muted">Solver không tới đây với tay này. Điểm vẫn dùng được: nó so các lựa chọn của bạn trước đúng range và cách chơi của bot từ đây trở đi.</p>}
               {!flawed && rareChoice(d) && <p className="small">Solver gần như không chơi cách này, nhưng EV mất rất ít.</p>}
-              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop, v.opponent) : weaknessFits(v.opponent, d, other.exploit) && `Điểm yếu của bot: ${v.opponent.weakness}`}</p>}
+              {other && <p className="small">Trước bot này tốt nhất là <b>{d.options[other.exploit].label}</b>, còn solver thường {d.options[other.solver].label}{other.mixed && ' (cũng có lúc chơi như cách khai thác)'}. {other.waits ? waitText(d, other.exploit, d.street === 'river' && !v.heroOop, v.opponent) : weaknessFits(v.opponent, d, other.exploit, pushFold) && `Điểm yếu của bot: ${weaknessText(v.opponent, pushFold)}`}</p>}
               <p className="small muted pb-mix">
                 {d.options.map((o, k) => (
                   <span key={o.label} className={k === d.chosen ? 'pb-chosen' : undefined}>
@@ -229,6 +233,7 @@ export function HandReview({ v }: { v: PlayView }) {
                   </span>
                 ))}
               </p>
+              {choice && <p className="small"><button className="link" onClick={() => openInStudy({ model: 'chipEV', cls: classOf(...v.hero.cards), choice })}>Xem cả range trong Tra cứu</button></p>}
               {d.rare && <p className="small muted">Solver hiếm khi đi tới đây, nên bot chỉ chọn các hành động gần tốt nhất, không theo đúng tần suất.</p>}
               {d.equity !== undefined && <p className="small muted">Equity đầu {STREET_LABELS[d.street].toLowerCase()} so với cả range {d.who === 'hero' ? 'của bot' : 'của bạn'}: {Math.round(100 * d.equity)}%.</p>}
             </li>
@@ -240,6 +245,7 @@ export function HandReview({ v }: { v: PlayView }) {
           ? 'Ở lượt của bạn, số % là tần suất của solver với đúng tay đó, trong ngoặc là EV mất so với cách khai thác tốt nhất. Ở lượt của bot, số % là tần suất thật của bot này.'
           : 'Số % là tần suất solver chọn mỗi hành động với đúng tay đó. Số trong ngoặc là EV mất so với hành động tốt nhất.'}
       </p>
+      {again && <button onClick={again}>Chơi lại ván này</button>}
     </div>
   );
 }

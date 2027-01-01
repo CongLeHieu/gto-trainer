@@ -232,4 +232,43 @@ exception when insufficient_privilege then raise notice 'anon has no preflop acc
 end $$;
 rollback;
 SQL
+# T-11e: bot_decisions — own rows only, checks, retention, no anon access, no update.
+psql -v ON_ERROR_STOP=1 -d $DB -At <<'SQL'
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.bot_decisions (hand_id, street, facing, bot, hand, action, best, grade, ev_loss_bb, pot_bb, spot, created_at)
+  select '00000000-0000-0000-0000-000000000001', 'turn', true, 'gto', 'AJo', 'call', 'fold', 'mistake', 2.5, 20, '{"spot":"btn40"}', now() - i * interval '1 second'
+  from generate_series(1, 5100) i;
+select 'A bot rows after the trim (5000..5050): ' || count(*) from public.bot_decisions;
+do $$ begin
+  begin
+    update public.bot_decisions set grade = 'best';
+    raise exception 'FAIL: update allowed';
+  exception when insufficient_privilege then raise notice 'no update: OK';
+  end;
+  begin
+    insert into public.bot_decisions (user_id, hand_id, street, facing, bot, hand, action, best, grade, ev_loss_bb, pot_bb, spot)
+      values ('00000000-0000-0000-0000-00000000000b', gen_random_uuid(), 'flop', false, 'gto', 'AA', 'check', 'bet', 'blunder', 1, 1, '{}');
+    raise exception 'FAIL: A wrote B row';
+  exception when insufficient_privilege then raise notice 'A cannot write B bot row: OK';
+  end;
+  begin
+    insert into public.bot_decisions (hand_id, street, facing, bot, hand, action, best, grade, ev_loss_bb, pot_bb, spot)
+      values (gen_random_uuid(), 'showdown', false, 'gto', 'AA', 'check', 'bet', 'blunder', 1, 1, '{}');
+    raise exception 'FAIL: bad street accepted';
+  exception when check_violation then raise notice 'bad bot street rejected: OK';
+  end;
+end $$;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select 'B sees A bot rows (0): ' || count(*) from public.bot_decisions;
+reset role;
+set local role anon;
+do $$ begin
+  perform 1 from public.bot_decisions;
+  raise exception 'FAIL: anon can read bot decisions';
+exception when insufficient_privilege then raise notice 'anon has no bot access: OK';
+end $$;
+rollback;
+SQL
 psql -q -d postgres -c "drop database $DB"

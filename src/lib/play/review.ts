@@ -3,7 +3,7 @@ import { RANKS } from '../cards';
 import { isGood, DrillGrade, GRADE_LIMITS, GRADES } from '../drill';
 import { categoryOf, evaluate } from '../evaluator';
 import { isNum, isObject } from '../num';
-import { Bot, isFlawed } from './bots';
+import { Bot, flawsOf, isFlawed } from './bots';
 import { ExploitGrade, NoGrade, PlayDecision, PlayView, POT_LIMITS } from './playHand';
 
 /** Equity (against the player's whole range) under which a bet of the bot is called a bluff, and a call a float. */
@@ -60,10 +60,13 @@ export function deviation(d: PlayDecision): Deviation | null {
     : null;
 }
 
+/** The bot's weakness as the player reads it, with this kind of stack. */
+export const weaknessText = (bot: Bot, pushFold: boolean): string => (pushFold ? bot.short?.text ?? 'Stack ngắn: bot đánh push/fold như solver.' : bot.weakness);
+
 /** Whether the bot's weakness is the reason for playing `best` (realism 4, R-4): else the page gives none. */
-export function weaknessFits(bot: Bot, d: PlayDecision, best: number): boolean {
+export function weaknessFits(bot: Bot, d: PlayDecision, best: number, pushFold = false): boolean {
   const { kind } = d.options[best];
-  if (d.street === 'preflop') return !!bot.pre;
+  if (d.street === 'preflop') return !!flawsOf(bot, pushFold);
   const k = bot.post[d.street];
   if (AGGRESSIVE.includes(kind)) return !!k?.fold || (!!k?.call && (d.equity ?? 0) >= 0.5);
   return kind === 'call' && !!(k?.bluff || k?.raise);

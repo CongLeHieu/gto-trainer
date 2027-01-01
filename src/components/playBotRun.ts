@@ -15,6 +15,7 @@ import { flopsOf, PLAY_SPOTS, PlaySpot, Seat } from '../lib/play/spots';
 import type { CalledPot } from '../lib/preflop';
 import { fetchGridJson, PreflopGridFileError, PreflopSolution } from '../lib/preflopService';
 import { browserStore, readJson } from '../lib/settingsStorage';
+import { saveBotHand } from './botHistoryRun';
 import { liveSolve } from './liveSolve';
 import { moduleStore } from './moduleStore';
 
@@ -56,6 +57,8 @@ export const playStore = moduleStore({
   config: firstConfig, view: null as PlayView | null,
   /** `view` is a hand against the unnamed opponent. */
   unnamed: false, error: '', dealing: false, totals: storedTotals(botOf(firstConfig.bot).id),
+  /** How many times the hand on the table was dealt again (repeatHand); 0: a new hand. */
+  repeat: 0,
   session: parseSession(readJson(SESSION_KEY)), record: parseRecord(readJson(RECORD_KEY)),
 });
 type PlayState = ReturnType<typeof playStore.get>;
@@ -106,6 +109,8 @@ function loadExploit(req: ComputeRequest): Promise<Solution> {
 
 /** Solved flops of the last hands, newest last, per table and pot: a flop comes back once two thirds of the set have been seen. */
 const lately = new Map<string, number[]>();
+/** `lately` before the hand on the table: the same hand dealt again draws the same flop. */
+let latelyBefore = new Map<string, number[]>();
 const flopKey = (spot: PlaySpot, pot: CalledPot) => `${spot.id} ${pot}`;
 /** Time (ms) between the streets when both are all-in. */
 const RUNOUT_MS = 1100;
@@ -186,6 +191,25 @@ export function playTable(fresh = false) {
 const table = playTable(true);
 export const act = table.act;
 
+/** What the last hand was dealt from; null: none yet, or against the unnamed opponent. */
+let last: { spot: PlaySpot; opens: boolean; seed: number; bot: Bot } | null = null;
+/** The hand on the table, over and against a named bot, can be played again. */
+export const canRepeat = (st: PlayState): boolean => st.view?.status === 'done' && !st.unnamed && !st.dealing && last?.seed === st.view.seed;
+
+/** Deals the finished hand once more, with the same cards: practice, so it counts nowhere. */
+export async function repeatHand(): Promise<void> {
+  if (!last || !canRepeat(playStore.get())) return;
+  const { spot, opens, seed, bot } = last, repeat = playStore.get().repeat + 1;
+  lately.clear();
+  latelyBefore.forEach((x, k) => lately.set(k, x));
+  playStore.set({ dealing: true, error: '' });
+  try {
+    await table.play(spot, opens, seed, bot, (view) => playStore.set({ view, unnamed: false, dealing: false, repeat }));
+  } catch (e) {
+    playStore.set({ error: (e as Error).message, dealing: false });
+  }
+}
+
 /** Deals a new hand (dropping the one in play, which does not count). */
 export async function dealHand(): Promise<void> {
   const st = playStore.get(), { spot: spotId, seat } = settingsOf(st);
@@ -195,10 +219,14 @@ export async function dealHand(): Promise<void> {
   const opens = seat === 'random' ? Math.random() < 0.5 : seat === 'opener';
   playStore.set({ dealing: true, error: '', ...(session ? { session } : {}) }); // the last hand stays on screen until the new one is there
   try {
-    const show = (v: PlayView) => playStore.set({ view: session ? hideType(v) : v, unnamed: !!session, dealing: false });
-    const v = await table.play(spot, opens, (Math.random() * 2 ** 32) >>> 0, bot, show);
+    const show = (v: PlayView) => playStore.set({ view: session ? hideType(v) : v, unnamed: !!session, dealing: false, repeat: 0 });
+    const seed = (Math.random() * 2 ** 32) >>> 0;
+    latelyBefore = new Map(lately);
+    last = session ? null : { spot, opens, seed, bot };
+    const v = await table.play(spot, opens, seed, bot, show);
     if (!v) return;
     countHand(dayOf(new Date()));
+    saveBotHand(v, !!session);
     if (session) {
       lastHidden = v;
       setSession(addHiddenHand(session, v));

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DrillRecord } from './drill';
 import type { PfdDecision } from './drillPreflopHistory';
+import type { BotDecision } from './play/botHistory';
 import { lazyClient } from './lazyClient';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -233,6 +234,24 @@ export async function loadPreflopDecisions(limit: number, read: (x: unknown) => 
   const { data, error } = await supabase.from('preflop_decisions').select(PFD_COLUMNS).order('created_at', { ascending: false }).limit(limit);
   if (error) throw requestError(error);
   return (data ?? []).map(read).filter((r): r is PfdDecision => r !== null);
+}
+
+/** Saves the graded decisions of one hand against a bot (T-11e) of user `userId`, in one request. */
+export async function saveBotDecisions(userId: string, rows: readonly BotDecision[]): Promise<void> {
+  if (!supabaseConfigured || !rows.length) return;
+  const supabase = await client.get();
+  const { error } = await supabase.from('bot_decisions').insert(rows.map(({ id: _id, created_at: _clientTime, ...row }) => ({ ...row, user_id: userId })));
+  if (error) throw requestError(error);
+}
+
+/** The signed-in user's latest decisions against the bots, newest first (RLS: own rows only). Rows are untrusted: `read` = readBotHistory. */
+export async function loadBotDecisions(limit: number, read: (x: unknown) => BotDecision[]): Promise<BotDecision[]> {
+  if (!supabaseConfigured) return [];
+  const supabase = await client.get();
+  const { data, error } = await supabase.from('bot_decisions').select('id,hand_id,street,facing,bot,hand,action,best,grade,ev_loss_bb,pot_bb,spot,created_at')
+    .order('created_at', { ascending: false }).limit(limit);
+  if (error) throw requestError(error);
+  return read(data);
 }
 
 const DRILL_COLUMNS = 'id,session_id,stage,node,hand,action,grade,ev_loss_bb,stake_bb,ev_loss_icm,spot,created_at';

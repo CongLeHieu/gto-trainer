@@ -3,16 +3,20 @@
 import './trainingPlan.css';
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { openGlossary } from './beginner';
+import { botHistory, loadBotHistory } from './botHistoryRun';
 import { decisionLog } from './decisionLog';
 import { fmtBb } from './display';
 import { accText, EV_RATE, GroupTable } from './DrillStatsLine';
+import { GradeBadge } from './GradeBadge';
 import { closeDone, doneOf, ensurePlan, load, planStore, startLeak, startStep, trainRows } from './planRun';
 import { Term } from './Term';
 import { go, Place } from './places';
 import { planBar } from './trainerView';
 import { useTournamentSettings } from './TournamentSettings';
 import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
+import { BotDecision, botLeaks, botSpotLabel, botWorst, BOT_HISTORY_MAX, BOT_POT_LABELS } from '../lib/play/botHistory';
 import { HANDS_A_DAY, handsToday } from '../lib/play/handsToday';
+import { PLAY_SPOTS } from '../lib/play/spots';
 import { authLoadState } from '../lib/db';
 import { DRILL_STAGE_LABELS, DrillStage, DrillStats, GRADE_LABELS, GRADE_LIMITS } from '../lib/drill';
 import { effectiveOf, situationText } from '../lib/drillReport';
@@ -44,7 +48,7 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
   const day = useToday();
   // While a stored session is being restored the signed-out plan is not shown (it would be another player's).
   const restoring = useSyncExternalStore(authLoadState.subscribe, authLoadState.get, authLoadState.get).startup === 'restoring';
-  useEffect(() => { closeDone(); if (!restoring) load(uid); }, [uid, restoring]);
+  useEffect(() => { closeDone(); if (!restoring) { load(uid); loadBotHistory(uid); } }, [uid, restoring]);
   const mine = st.uid === uid && !restoring;
   const loaded = mine ? st.loaded : null;
   useEffect(() => { if (loaded) ensurePlan(settings, day); }, [loaded, settings, day]);
@@ -72,6 +76,7 @@ export function TrainingPlan({ uid = '' }: { uid?: string }) {
       <div>
         <Today steps={st.plan.steps} done={st.plan.steps.map((s) => doneOf(s, history, day))} play={(s) => run(() => startStep(settings, s))} msg={msg} fresh={n === 0} hands={handsToday(day)} />
         <Leaks leaks={leaks} n={n} play={(g) => run(() => startLeak(settings, g))} />
+        <BotLeaks retry={() => loadBotHistory(uid)} />
       </div>
       <div>
         <Review cards={review.cards} learnt={review.learnt} day={day} />
@@ -194,6 +199,68 @@ function Leaks({ leaks, n, play }: { leaks: LeakGroup[]; n: number; play: (group
           khó chia nhiều tay sát ngưỡng hơn, nên EV mất giữa các cấp không so sánh trực tiếp được. Lời giải dùng để chấm là xấp xỉ, không phải GTO chính xác.
         </p>
       </details>
+    </div>
+  );
+}
+
+/** The bot game at the table where a leak costs most. */
+async function playAt(spot: string) {
+  if (!PLAY_SPOTS.some((s) => s.id === spot)) { go('mini'); return; }
+  // a session against the unnamed opponent keeps its own table
+  const { HIDDEN, inPlay, playStore, setConfig } = await import('./playBotRun'); // the bot game's chunk: not with the plan
+  const { config, session } = playStore.get();
+  if (!(config.bot === HIDDEN && session && !session.revealed) && !inPlay(playStore.get())) setConfig({ spot });
+  go('bot');
+}
+
+const potText = (r: BotDecision) => (r.spot.pot ? `${BOT_POT_LABELS[r.spot.pot]} · ` : '');
+
+/** The whole hands against the bots (T-11e): where the EV goes, by street, and the costliest decisions. */
+function BotLeaks({ retry }: { retry: () => void }) {
+  const { rows, loading, err } = botHistory.use();
+  const leaks = useMemo(() => botLeaks(rows), [rows]), worst = useMemo(() => botWorst(rows), [rows]);
+  const hands = useMemo(() => new Set(rows.map((r) => r.hand_id)).size, [rows]);
+  return (
+    <div className="panel">
+      <h2>Ván đấu với bot</h2>
+      {err ? <p className="error small" role="alert">{err} <button className="link" onClick={retry}>Thử lại</button></p>
+        : loading ? <p className="muted small" role="status">Đang tải các ván với bot…</p>
+          : !rows.length ? <p className="small">Chưa có ván nào được lưu. Chơi vài ván ở <button className="link" onClick={() => go('bot')}>Đấu bot</button>, trang này sẽ chỉ ra bạn mất EV nhiều nhất ở vòng nào.</p> : (
+            <>
+              <p className="muted small">{rows.length >= BOT_HISTORY_MAX ? `${BOT_HISTORY_MAX} quyết định gần nhất` : `${rows.length} quyết định được chấm`} trong {hands} ván.{!leaks.length && ' Chơi thêm để thấy vòng nào mất nhiều EV.'}</p>
+              {leaks.length > 0 && (
+                <ol className="tp-leaks">
+                  {leaks.slice(0, 3).map((l) => (
+                    <li key={l.key}>
+                      <div className="tp-what">
+                        <b>{l.label}</b>
+                        <p className="small">
+                          {l.mistakes}/{l.n} quyết định lệch hoặc sai · {Math.round(100 * l.share)}% tổng EV mất
+                          {l.few ? <span className="muted"> · ít dữ liệu, chưa chắc chắn</span> : l.dir && <> · chủ yếu <b>{DIR_LABELS[l.dir]}</b></>}
+                        </p>
+                      </div>
+                      <button onClick={() => void playAt(l.spot)}>Chơi<span className="sr-only"> ở bàn mất nhiều nhất: {l.label}</span></button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {worst.length > 0 && (
+                <details>
+                  <summary className="small">Quyết định tốn nhất ({worst.length})</summary>
+                  <ul className="tp-worst small">
+                    {worst.map((r) => (
+                      <li key={r.hand_id}>
+                        <b>{r.spot.cards}</b>{r.spot.board && <> trên <b>{r.spot.board}</b></>} <GradeBadge grade={r.grade} /> mất {fmtBb(Math.round(10 * r.ev_loss_bb) / 10)}bb
+                        <br /><span className="muted">{botSpotLabel(r.spot)} · bạn ngồi {r.spot.seat} · {potText(r)}pot {fmtBb(Math.round(10 * r.pot_bb) / 10)}bb</span>
+                        <br />Bạn chọn {r.spot.act}, {r.bot === 'hidden' || r.bot === 'gto' ? 'tốt nhất là' : 'tốt nhất trước bot này là'} <b>{r.spot.bestAct}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <p className="muted small">Với bot có điểm yếu, điểm so với cách khai thác tốt nhất; với bot GTO và đối thủ ẩn danh, so với solver. Mỗi quyết định tính tối đa 5bb.</p>
+            </>
+          )}
     </div>
   );
 }

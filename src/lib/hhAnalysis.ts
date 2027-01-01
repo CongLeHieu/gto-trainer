@@ -100,21 +100,6 @@ const isBountyHand = (hand: ParsedHand) => (hand.buyIn?.bounty ?? 0) > 0 || hand
 export const BOUNTY_NOTE = 'Giải bounty: chấm theo chipEV, chưa tính giá trị bounty (thực tế nên call / shove rộng hơn)';
 /** Off-grid opens further than this (bb) from the nearest grid size are not scored. */
 export const OPEN_SNAP_MAX = 0.4;
-/**
- * The place in Study of a scored uniform-stack decision, for a table with the settings' `own` game; null when that game is another one
- * (ante, open size, heads-up, the opener's seat missing). A sub-game only depends on the seats from the opener on, except for the pot of a classic ante.
- */
-export function studyChoice(plan: PreflopPlan, own: PreflopGame): PreflopChoice | null {
-  const { game, node } = plan, seat = (p: number) => game.n - 1 - p;
-  const sbOpens = node.opener === game.n - 2;
-  if (game.stacks || (game.n === 2) !== (own.n === 2) || seat(node.opener) > own.n - 1 || game.openBb !== own.openBb || game.ante.type !== own.ante.type
-    || Math.abs(game.ante.amount - own.ante.amount) > 1e-9 || (game.ante.type === 'classic' && game.n !== own.n) || (sbOpens && !!game.sbLimp !== !!own.sbLimp)) return null;
-  return {
-    stackBb: game.stackBb, kind: node.kind, heroFromBb: seat(node.hero), openerFromBb: seat(node.opener),
-    villainFromBb: node.responder === undefined ? null : seat(node.responder), callerFromBb: node.caller === undefined ? null : seat(node.caller),
-  };
-}
-
 /** Raises over an SB limp (bb to) scored with the model's one size (3bb, heads-up 3.5bb), up to a third of the stack. */
 export const ISO_RANGE = { min: 2.5, max: 4, maxHu: 4.5 };
 

@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { modelDoubt, pfdUnits, scorePreflop, usableReport } from '../src/lib/drillPreflop';
-import { scorePreflop as scoreImport, studyChoice, type PreflopPlan } from '../src/lib/hhAnalysis';
+import { scorePreflop as scoreImport, type PreflopPlan } from '../src/lib/hhAnalysis';
+import { studyChoice } from '../src/lib/preflopStudy';
 import type { PreflopGame } from '../src/lib/preflop';
 import { PREFLOP_GRID_ID } from '../src/lib/preflopGridId';
 import { preflopService } from '../src/lib/preflopService';

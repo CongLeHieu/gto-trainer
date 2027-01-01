@@ -275,3 +275,74 @@ revoke all on function public.preflop_decisions_trim() from public, anon, authen
 drop trigger if exists preflop_decisions_trim on public.preflop_decisions;
 create trigger preflop_decisions_trim after insert on public.preflop_decisions
   for each row execute function public.preflop_decisions_trim();
+
+-- ---------------------------------------------------------------------------------------------
+-- T-11e: graded decisions of the hands against the bots (one row per decision, `hand_id` joins those of a hand). Idempotent.
+-- spot = compact summary (src/lib/play/botHistory.ts BotSpotSummary; validated client-side on every read).
+create table if not exists public.bot_decisions (
+  id bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  hand_id uuid not null,
+  street text not null,
+  facing boolean not null,
+  bot text not null,
+  hand text not null,
+  action text not null,
+  best text not null,
+  grade text not null,
+  ev_loss_bb real not null,
+  pot_bb real not null,
+  spot jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists bot_decisions_user_idx on public.bot_decisions(user_id, created_at desc);
+
+alter table public.bot_decisions enable row level security;
+
+drop policy if exists "own bot decisions" on public.bot_decisions;
+create policy "own bot decisions" on public.bot_decisions
+  for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+do $$
+declare
+  c record;
+begin
+  for c in select * from (values
+    ('bot_decisions_street_check', 'check (street in (''preflop'', ''flop'', ''turn'', ''river''))'),
+    ('bot_decisions_bot_check', 'check (length(bot) between 1 and 20)'),
+    ('bot_decisions_hand_check', 'check (length(hand) between 2 and 3)'),
+    ('bot_decisions_action_check', 'check (action in (''fold'', ''check'', ''call'', ''bet'', ''raise'', ''allin'') and best in (''fold'', ''check'', ''call'', ''bet'', ''raise'', ''allin''))'),
+    ('bot_decisions_grade_check', 'check (grade in (''best'', ''correct'', ''inaccuracy'', ''mistake'', ''blunder''))'),
+    ('bot_decisions_ev_check', 'check (ev_loss_bb >= 0 and ev_loss_bb <= 1000 and pot_bb >= 0 and pot_bb <= 1000)'),
+    ('bot_decisions_spot_check', 'check (jsonb_typeof(spot) = ''object'' and octet_length(spot::text) <= 2000)')
+  ) as t(name, def)
+  loop
+    if not exists (
+      select 1 from pg_constraint
+      where conrelid = 'public.bot_decisions'::regclass and conname = c.name
+    ) then
+      execute format('alter table public.bot_decisions add constraint %I %s', c.name, c.def);
+    end if;
+  end loop;
+end $$;
+
+revoke all on public.bot_decisions from anon;
+revoke all on public.bot_decisions from authenticated;
+grant select, insert, delete on public.bot_decisions to authenticated;
+
+-- Retention: the newest 5,000 per user, as drill_decisions_trim ("offset 4999" = src/lib/play/botHistory.ts BOT_DB_KEEP).
+create or replace function public.bot_decisions_trim() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.id % 50 = 0 then
+    delete from public.bot_decisions d
+    where d.user_id = new.user_id
+      and d.created_at < (select x.created_at from public.bot_decisions x where x.user_id = new.user_id
+                          order by x.created_at desc offset 4999 limit 1);
+  end if;
+  return null;
+end $$;
+revoke all on function public.bot_decisions_trim() from public, anon, authenticated;
+drop trigger if exists bot_decisions_trim on public.bot_decisions;
+create trigger bot_decisions_trim after insert on public.bot_decisions
+  for each row execute function public.bot_decisions_trim();

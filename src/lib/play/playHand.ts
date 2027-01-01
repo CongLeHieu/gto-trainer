@@ -16,7 +16,7 @@ import type { PreflopSolution } from '../preflopService';
 import { ActionKind, comboIndex, handIndex, mapCard, NUM_COMBOS, PostflopConfig, PostflopNode, PostflopSolution, Street, STREETS } from '../postflop/postflop';
 import { MIN_RANGE_WEIGHT, PreflopSpot, preflopSpot } from '../postflop/preflopSpot';
 import { PlayerSkew, skewLead, skewStrategy } from '../postflop/skew';
-import { Bot, BOTS, botSpot, GTO_BOT, isFlawed, postOf, preflopPlay, Solution } from './bots';
+import { Bot, BOTS, botSpot, flawsOf, GTO_BOT, isFlawed, postOf, preflopPlay, Solution } from './bots';
 import { fairExploit, fairPreflop, TOP_PAIR_NOTE, topPairOrBetter } from './fairGrade';
 import { decodeFlop, fitPot, fitStack, flopCards, lossOf, SUIT_MAPS } from './flopSet';
 import { ALLIN_FROM, closestSize, facingMore, ownSize, round1, shareAt } from './sizes';
@@ -76,6 +76,8 @@ export interface PlayDecision {
   asGto?: number[];
   /** The bot's choices: a line so rare that it keeps to its good actions, away from the solver's frequencies. */
   rare?: true;
+  /** Before the flop: the decision as the lookup names it. */
+  node?: PreflopNode;
   /** Postflop: equity of the hand against the other player's whole range at the start of the street. */
   equity?: number;
 }
@@ -330,11 +332,12 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
   const res = await deps.preflop(game, k);
   const flawed = isFlawed(opponent);
   /** The bot's nodes: as it plays; the player's: what each action is worth against it. */
-  const real = opponent.pre ? await deps.exploit(game, k, opponent, !heroOpens) : res;
+  const pushFold = game.allowRaise === false, strays = !!flawsOf(opponent, pushFold);
+  const real = strays ? await deps.exploit(game, k, opponent, !heroOpens) : res;
   const seatOf = (w: Who) => ((w === 'hero') === heroOpens ? k : bbs);
   const live = preflopSizes(game, k).allIn;
   const pots = new Map(spot.pots.map((p) => [p, preflopSpot(game, res, bbs, p, true)]));
-  const realPots = opponent.pre ? new Map(spot.pots.map((p) => [p, botSpot(game, res, real, p, !heroOpens)])) : pots;
+  const realPots = strays ? new Map(spot.pots.map((p) => [p, botSpot(game, res, real, p, !heroOpens)])) : pots;
   /** The range the postflop solution of the pot was made for holds class `cls` in that seat. */
   const holds = (s: PreflopSpot | null | undefined, seat: number, cls: number) => !!s && s.ranges[s.seats.indexOf(seat)][cls] > 0;
   /** How often the opener plays class `cls` as a raise or limp the postflop solution knows, or all-in. */
@@ -400,7 +403,7 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const to = r.actions.map((a, i) => (a === 'fold' ? t.v.bet[who] : a === 'call' ? Math.min(t.v.bet[other(who)], start[who]) : a === 'allin' ? start[who] : r.sizes[i]));
     const options = r.actions.map((a, i): PlayOption => ({ label: a === 'call' && to[i] - t.v.bet[who] > 0 && kind !== 'rfi' ? `Call ${chips(Math.min(to[i], cap) - t.v.bet[who])}bb` : a === 'allin' && allDeals ? `All-in ${chips(to[i])}bb` : labels[i], kind: a === 'call' && kind === 'vsLimp' ? 'check' : a, adds: to[i] - t.v.bet[who] }));
     const freq = r.freq.map((f) => f[cls]);
-    const versus = opponent.pre ? playable(preflopReport(real, node), spot) : r;
+    const versus = strays ? playable(preflopReport(real, node), spot) : r;
     // the hand must still be in the range the postflop solution was made for
     const stays = (i: number) => {
       const a = r.actions[i];
@@ -420,18 +423,18 @@ export async function playHand(spot: PlaySpot, heroOpens: boolean, seed: number,
     const fair = who === 'hero' ? fairPreflop(r, cls, chosen) : null;
     const noGrade: NoGrade | undefined = unsure ?? (fair && !fair.grade ? 'model' : undefined);
     const loss = noGrade ? null : fair ? fair.loss : s.ev.map((e) => Math.max(0, top - e));
-    const seen = { who, street: 'preflop' as const, options, chosen, pot: t.v.pot, freq: reached ? freq : null, loss };
+    const seen = { who, street: 'preflop' as const, options, chosen, pot: t.v.pot, freq: reached ? freq : null, loss, node };
     // `stays` knows the ranges of this opponent: another type with a flaw here also calls with hands that this one never does
     const oddsFor = (b: Bot) => {
-      const all = preflopPlay(res, kind, b, cls)?.filter((_, i) => r.actions.includes(full.actions[i]));
+      const all = preflopPlay(res, kind, b, cls, pushFold)?.filter((_, i) => r.actions.includes(full.actions[i]));
       const own = all?.some((f) => f > 0) ? all : null; // null too for a hand that only makes the raise left out
       return botOdds(own ?? freq, own && b !== opponent ? (i) => r.actions[i] === 'call' || stays(i) : stays)[chosen];
     };
-    if (who === 'bot') t.record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(opponent.pre ? { played: versus.freq.map((f) => f[cls]) } : {}) });
+    if (who === 'bot') t.record({ ...seen, grade: null, odds: BOTS.map(oddsFor), asGto: botOdds(freq, stays), ...(strays ? { played: versus.freq.map((f) => f[cls]) } : {}) });
     else {
       const own = { loss, grade: noGrade ? null : fair!.grade, noGrade, best: s.best };
       let exploit: ExploitGrade = own;
-      if (opponent.pre) {
+      if (strays) {
         const { loss, grade, best } = fairExploit(r, versus, cls, chosen);
         exploit = noGrade ? { loss: null, grade: null, noGrade } : { loss, grade, best };
       }

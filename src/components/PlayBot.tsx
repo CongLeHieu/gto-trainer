@@ -1,9 +1,11 @@
 // "Đấu bot" (T-11a, docs/BOTS.md): one heads-up hand at a time against the GTO bot or a bot with a weakness (T-11b), preflop
 // to river, then the review: the bot's cards, its frequencies, and the EV every choice of the player lost (against a flawed
 // bot also what it lost against the best exploit). The hand itself is lib/play/playHand.ts.
+import { useEffect } from 'react';
 import './playBot.css';
+import { botHistory, setBotPlayer } from './botHistoryRun';
 import { GradeBadge } from './GradeBadge';
-import { act, dealHand, HIDDEN, inPlay, openSession, PlayConfig, playStore, resetTotals, sessionOver, setConfig, settingsOf, spotsOf } from './playBotRun';
+import { act, canRepeat, dealHand, HIDDEN, inPlay, openSession, PlayConfig, playStore, repeatHand, resetTotals, sessionOver, setConfig, settingsOf, spotsOf } from './playBotRun';
 import { PlayHidden } from './PlayHidden';
 import { HandReview, HandTable, usePlayKeys } from './PlayTable';
 import { positionLabels } from '../lib/chips';
@@ -15,7 +17,9 @@ import { flopsOf, PLAY_SPOTS, Seat } from '../lib/play/spots';
 
 const LABELS = positionLabels(9);
 const SEATS: readonly (readonly [Seat, string])[] = [['random', 'Ngẫu nhiên'], ['opener', 'Người open'], ['bb', 'BB (bot open)']];
-export function PlayBot() {
+export function PlayBot({ uid = '' }: { uid?: string }) {
+  useEffect(() => setBotPlayer(uid), [uid]);
+  const { saveErr } = botHistory.use();
   const st = playStore.use();
   const { config, view, error, dealing, totals } = st;
   const hidden = config.bot === HIDDEN, session = openSession(st);
@@ -78,11 +82,13 @@ export function PlayBot() {
           </>
         )}
         {error && <p className="warn" role="alert">{error}. <button className="link" onClick={() => void dealHand()}>Chia ván mới</button></p>}
-        {view && !error && <HandTable key={view.seed} v={view} dealing={dealing} act={act} next={{ go: () => void dealHand(), label: over ? 'Phiên mới' : <>Ván tiếp <span className="kbd">(Space)</span></> }} />}
+        {saveErr && <p className="warn small" role="alert">{saveErr}</p>}
+        {st.repeat > 0 && view && !error && <p className="muted small" role="status">Ván chơi lại với đúng bài và flop cũ: không tính vào tổng kết hay kế hoạch luyện.</p>}
+        {view && !error && <HandTable key={`${view.seed} ${st.repeat}`} v={view} dealing={dealing} act={act} next={{ go: () => void dealHand(), label: over ? 'Phiên mới' : <>Ván tiếp <span className="kbd">(Space)</span></> }} />}
       </div>
       <div>
         {hidden && st.session && <PlayHidden session={st.session} record={st.record} busy={inPlay(st)} />}
-        {view?.status === 'done' && <HandReview v={view} />}
+        {view?.status === 'done' && <HandReview v={view} again={canRepeat(st) ? () => void repeatHand() : undefined} />}
         <div className="panel">
           {!hidden && <><h3>Tổng kết với {flawed ? `bot “${bot.name}”` : 'bot GTO'} (trên máy này)</h3>
           {totals.hands === 0 ? <p className="muted small">Chưa có ván nào.</p> : (
