@@ -8,10 +8,10 @@ Ready in the code: a "Đăng nhập bằng Google" button that shows by itself o
 (`src/lib/signIn.ts`), `public/quyen-rieng-tu.html` and `public/dieu-khoan.html` with links on the start page.
 Check: `qa/scripts/sign-in.cjs`.
 
-The new app name is **Inlay** (owner, 2027-01-01); both pages already say it, so this ships with the redesign, not before. Then the app, the
-email templates and Google's branding must say it too.
+The new app name is **Inlay** (owner, 2027-01-01); both pages already say it, with the old name beside it until the app is renamed. Google's
+branding says Inlay too; the email templates follow with the redesign.
 
-Before this ships: replace `CONTACT_EMAIL` in both pages (this repo is public: use an address the owner agrees to show).
+Contact address in both pages: chosen by the owner on 2027-01-01.
 
 ## Step 1: Google (free, no domain)
 1. Owner, [Google Auth Platform](https://console.cloud.google.com/auth/overview): new project, audience External, support email.
