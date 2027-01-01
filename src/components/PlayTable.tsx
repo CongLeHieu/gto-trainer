@@ -196,6 +196,7 @@ function Lost({ d, g }: { d: PlayDecision; g: Pick<ExploitGrade, 'grade' | 'loss
 export function HandReview({ v, again }: { v: PlayView; again?: () => void }) {
   const flawed = isFlawed(v.opponent), pushFold = !v.spot.pots.length, settings = useTournamentSettings();
   const own = useMemo(() => preflopGameFromSettings(settings, v.spot.stackBb), [settings, v.spot.stackBb]);
+  const choiceOf = (d: PlayDecision) => (d.who === 'hero' && d.node ? studyChoice({ game: playGame(v.spot), node: d.node }, own) : null);
   return (
     <div className="panel pb-review">
       <h3>Xem lại ván</h3>
@@ -204,7 +205,7 @@ export function HandReview({ v, again }: { v: PlayView; again?: () => void }) {
           if (d.options.length === 1) return null; // automatic checks: in the log beside the table
           const share = d.freq && pctRow(d.freq), played = d.played && pctRow(d.played);
           const other = deviation(d);
-          const choice = d.who === 'hero' && d.node ? studyChoice({ game: playGame(v.spot), node: d.node }, own) : null;
+          const choice = choiceOf(d);
           const tag = d.who === 'bot' ? botPlay(v.log, i) : null;
           return (
             <li key={i} className={`pb-step pb-${d.who}${['mistake', 'blunder'].includes(mainGrade(v.opponent, d)?.grade ?? '') ? ' pb-bad' : ''}`}>
@@ -245,6 +246,7 @@ export function HandReview({ v, again }: { v: PlayView; again?: () => void }) {
           ? 'Ở lượt của bạn, số % là tần suất của solver với đúng tay đó, trong ngoặc là EV mất so với cách khai thác tốt nhất. Ở lượt của bot, số % là tần suất thật của bot này.'
           : 'Số % là tần suất solver chọn mỗi hành động với đúng tay đó. Số trong ngoặc là EV mất so với hành động tốt nhất.'}
       </p>
+      {v.spot.players !== 2 && !v.log.some(choiceOf) && <p className="muted small">Ván này được giải với BB ante 1bb và open {playGame(v.spot).openBb}bb. Đổi Thiết lập giải cho giống thì mở được range của từng quyết định trong Tra cứu.</p>}
       {again && <button onClick={again}>Chơi lại ván này</button>}
     </div>
   );
