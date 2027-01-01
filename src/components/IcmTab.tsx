@@ -446,7 +446,8 @@ export function IcmTab() {
           <li>Prize pool = số entry × buy-in (bỏ qua phí; giải re-entry tính mỗi lần mua vào){withBounty ? '; với PKO/KO chỉ tính phần không phải bounty' : ''}.
             {withBounty && (progressive > 0
               ? ` Bounty KHÔNG cộng vào $EV ICM. PKO: loại một người, bạn nhận ngay ${pct(1 - progressive, 0)} bounty của họ bằng tiền (cột “tiền ngay”), ${pct(progressive, 0)} còn lại cộng vào bounty trên đầu bạn (không phải tiền ngay: người loại bạn sẽ nhận phần đó; nếu vô địch bạn nhận lại).`
-              : ' Bounty KHÔNG cộng vào $EV ICM. KO: loại một người, bạn nhận ngay toàn bộ bounty của họ bằng tiền.')}</li>
+              : ' Bounty KHÔNG cộng vào $EV ICM. KO: loại một người, bạn nhận ngay toàn bộ bounty của họ bằng tiền.')}
+            {withBounty && ' Bubble factor ở trang này vì thế cao hơn thực tế. Push/fold, Study và các bài luyện tính thêm phần bounty bạn còn ăn được về sau (theo tỉ lệ chip), nên risk premium ở đó thấp hơn.'}</li>
         </ul>
       </details>
     </div>

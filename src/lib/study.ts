@@ -314,7 +314,7 @@ export { callProb, vsRange };
 function bfMatrix(g: MultiGame): number[][] | null {
   if (g.mode !== 'icm' || !g.payouts) return null;
   try {
-    return bubbleFactorMatrix(g.stacks, g.payouts, g.field);
+    return bubbleFactorMatrix(g.stacks, g.payouts, g.field, g.bounty?.later);
   } catch {
     return null; // invalid ICM input: NaN bubble factors
   }
@@ -368,9 +368,9 @@ export function heroChipValue(g: MultiGame, hero: number): number {
   };
   try {
     const up = at(d);
-    const v = (up[hero] - at(-d)[hero]) / (2 * d);
+    const later = g.bounty?.later ?? 0, v = (up[hero] - at(-d)[hero]) / (2 * d) + later;
     // Table's average chip value at the +d stacks (close enough for a noise threshold; no extra ICM evaluation).
-    const avg = up.reduce((a, b) => a + b, 0) / (g.stacks.reduce((a, b) => a + b, 0) + d);
+    const avg = up.reduce((a, b) => a + b, 0) / (g.stacks.reduce((a, b) => a + b, 0) + d) + later;
     return v > 0 && v >= HERO_CHIP_MIN * avg ? v : NaN;
   } catch {
     return NaN;

@@ -92,10 +92,11 @@ Trainer → "Preflop 15–60bb" (the view switch sits above the push/fold drill;
   is dealt only when it trails by enough that a bounty does not change it (`clearFold`: 0.25bb as opener, 0.6bb facing an open, 0.1bb in ICM; measured with
   `qa/scripts/uneven-foldband.mts`; those folds are 35 % of the questions there), and a bolder answer than the chips' best costs an Inaccuracy at most (`softBounty`). Only within those same limits: AA shoved for 40bb stays a mistake. The same cap holds for passing on a thin
   all-in when somebody who covers the hero would call for his bounty, for a thin call of such a player's shove, and for folding a call that only the bounty makes with players behind.
-- Value of a bounty, in every view (`pushfoldMulti.ts` `perBuyIn`): the cash paid now × chips in play / (prizes not paid yet + bounties left), × (1 − 2 / players left):
+- Value of a bounty, in every view (`pushfoldMulti.ts` `bountyPrice`): the cash paid now × chips in play / (prizes not paid yet + bounties left), × (1 − 2 / players left):
   a starting bounty of a 50 % PKO is a quarter of a stack on the first hand, 9.4bb in GTO Wizard's example (200 entries, 70 % left, 50bb) and nothing heads-up, where the winner takes
-  both heads anyway. Until round 8 it was 2–3 times as much. In ICM the bounty is scaled by prizes / (prizes + bounties left); the lower risk premium that the later bounties bring is not
-  modelled (B-128).
+  both heads anyway. Until round 8 it was 2–3 times as much. In ICM the bounty keeps its cash value and every chip also gets its share of
+  the bounties still on the heads (`bounty.later`, in proportion to the stack, B-128): the risk premium on the bubble of a 50 % PKO drops from 12.6 to 8.5 points (30bb against 41bb).
+  Not modelled: a big stack wins more than its share, because it covers more players.
 - With that value the solver's own bounty model (PREFLOP.md §12) opens and calls all-ins sensibly but still flats an open too wide (UTG+2 39 % over a short UTG+1), and takes
   5–14 s a table: not used for grades yet (B-129).
 - Decisions keep the table (`spot.stacks`, `spot.bounties`), are filed under the nearest grid stack and can be drilled again; "Xem lời giải" is not offered (Study shows the settings' own table).
