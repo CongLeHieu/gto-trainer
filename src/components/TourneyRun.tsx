@@ -251,9 +251,9 @@ const NO_GRADE = 'chưa có số liệu cho lượt này';
 export async function gradeTwice(cur: Shown): Promise<Shown> {
   const { plan, sol, near } = cur, turn = cur.turn!, report = reportAt(sol, turn.stop), strat = near ?? { push: sol.push, call: sol.call, forced: sol.forced };
   const why = report ? overcallSkip(plan, turn, report) : NO_GRADE;
-  const ev = report && why === null && realRanges(strat, turn, onPost(plan)) ? await compute<OvercallEv | null>({ kind: 'overcall', plan, strat, turn }) : null;
+  const real = realRanges(strat, turn, onPost(plan)), ev = report && why === null && real ? await compute<OvercallEv | null>({ kind: 'overcall', plan, strat, turn }) : null;
   const over = ev && overcallInHeroBb(plan, ev, report!);
-  return { ...cur, over, free: over ? null : why ?? NO_GRADE };
+  return { ...cur, over, free: over ? null : why ?? (real ? NO_GRADE : 'range của lời giải ở đây khác xa người thật') };
 }
 
 const handId = (x: Pick<Shown, 'from' | 'plan'>) => `${x.from.rng}.${x.plan.no}`;

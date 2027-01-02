@@ -77,3 +77,21 @@ Not checked: bounties at the second turn, and the screens in a browser.
 ## Ideas
 - Say in one line why a villain goes over ("để đánh tay đôi với người shove"), so the player learns to do it with 99 or AJ himself.
 - Grade the hero's own all-in over against a call when nobody has called yet: the play-out engine now has everything it needs.
+
+## Second look (c6d3ca6)
+
+**Verdict: ship.** P-1, P-2, P-3 and P-5 are closed. P-4 is withdrawn: the TDA 22 text counts the stack after the ante (read by the coordinator, not by me). One new minor finding, P-6.
+
+- **P-1 closed.** CO 3bb shove, BTN calls then folds, hero SB, BB over: `need` is now 27.6 %, the same as the price. App / play-out: 55 +1.65 / +1.99, A9s -0.32 / -0.08, JTs -0.20 / -0.32, KQs -1.67 / -1.47, QJo -1.78 / -1.66 (standard error 0.11). What is left is card removal of the folded seats.
+- **P-2 closed.** BB behind the all-in over, others folded, chips: no hand the rule plays loses. Still folded although they earn: 1.2-3.8 % of hands in seven spots (before: 5.7-10.4 %), 5.3 % against a SB who goes over a CO shove with a 62 % calling range. They are mostly 55, 44, ATo and suited broadways at about +0.6 to +1.8bb, fair for a simple rule. ICM: nothing missing except 99 at the final table (+0.5); AKo one place before the money still loses 0.7 and AKs 0.4.
+- **`goesOver` still holds.** Average gain over a flat call, now that others defend: 0.13 (2bb UTG), 0.11 and 0.17 (3bb UTG), 0.20 and 0.10 (3bb CO), 0.09 (5bb CO), 0.08 (5bb BTN), 0.03bb (8bb CO). Lost against the best choice: 0.004-0.073bb on chips, 0.012-0.030bb with ICM. Weak aces from the first seats lose 0.3-0.6bb by it, AA 0.3-1.2bb; neither is worth a special case. The comment in `callRules.ts` still says 0.07-0.17bb, measured against the old folds; now it is under 0.08.
+- **Hero behind an all-in over**, app / play-out: 99 +3.38 / +2.89, TT +4.29 / +3.90, AQo +1.80 / +2.29, AJs +1.58 / +1.68, KQs +0.02 / +0.28, 55 +0.39 / +0.16. ICM: -1.25 / -1.27, -2.47 / -2.34, -3.43 / -3.35. No answer changes sign. The gaps of up to 0.5bb go one way (pairs too high, high cards too low) because the app ignores what the folded seats threw away. Second turns, first calls and shared places are as before.
+
+### P-6 (minor) Once somebody has called the all-in over, the next villain still defends as if nobody had
+`over` stays `first`. BB behind a shove, an over and a call by the SB (price 24-27 %):
+- Chips: AJo loses 0.7-1.9bb and A9s 1.0-2.5bb; 66 is about even. 77+, AJs, AQs, KQs and AK earn.
+- ICM: JJ loses 1.0-2.4, TT 2.2-3.8 and AKo 2.5-3.8bb; QQ loses 0.1-1.7.
+
+Rare (four players all-in), and no effect on the hero's grade was seen.
+
+Fix: when a caller stands behind the one who went over, drop 66, A9s and AJo on chips and keep only AA, KK with ICM.

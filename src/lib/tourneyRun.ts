@@ -472,12 +472,13 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct |
     const callers: number[] = [];
     const couldGoOver: number[] = [];
     let over: 'first' | 'later' | null = null; // somebody went all-in over the shove: right behind it, or behind a caller
+    let overCalled = false;
     let fullRaise = Math.max(BIG_BLIND, to - BIG_BLIND); // a smaller raise does not let somebody who has acted raise again (TDA rule 49-A)
     /** A villain's answer to the bet `to`; the first one plays the solver's call, later ones overcallOk. */
     const villainIn = (j: number): boolean => {
       const cost = Math.min(to, live[j]) - bet[j], price = cost / (potFor(j) + cost), freq = callFreq(strat, shover!, j, plan.cls[j], price);
       if (!callers.length) return (strat.forced[shover!]?.[j] ?? false) || plan.u[j] < freq;
-      return overcallOk(plan.cls[j], freq, plan.u[j], price, over === null && plan.game.mode === 'chipEV' && callers.filter((c) => c !== j).length === 1, over, plan.game.mode === 'icm');
+      return overcallOk(plan.cls[j], freq, plan.u[j], price, over === null && plan.game.mode === 'chipEV' && callers.filter((c) => c !== j).length === 1, over, plan.game.mode === 'icm', overCalled);
     };
     const settled = (j: number) => bet[j] >= Math.min(to, live[j]) - EPS;
     // Once around the table; whoever called before somebody went over the top answers again.
@@ -505,6 +506,7 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct |
           if (may && goesOver(plan.cls[j], callers.length > 0)) goOver(); else goIn(j, to, round ? acts[j] : 'call');
         } else { inHand[j] = false; note(j, round ? 'callFold' : 'fold'); continue; }
         if (!callers.includes(j)) callers.push(j);
+        overCalled ||= over !== null && acts[j] === 'call';
       }
     }
     caller = callers.find((j) => inHand[j]) ?? inHand.findIndex((x, p) => x && p !== shover);

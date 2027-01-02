@@ -3,6 +3,8 @@ const { chromium } = require('playwright');
 (async () => {
   const [base, secs, stage = 'mid'] = process.argv.slice(2), b = await chromium.launch(), page = await b.newPage({ viewport: { width: 390, height: 844 } }), errors = [], t0 = Date.now();
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  // WIDE=1: more hands go all-in behind a call, so that the second question comes up (a check of the screen, not of the ranges)
+  if (process.env.WIDE) await page.route('**/*.js', async (r) => { const res = await r.fetch(), t = await res.text(); await r.fulfill({ response: res, body: t.replace(/([`"'])AA\1,\1KK\1,\1QQ\1,\1AKs\1,\1AKo\1/g, (x, q) => x + ['JJ','TT','99','88','77','66','55','44','33','22','AQs','AQo','AJs','AJo','ATs','ATo','A9s','A9o','A8s','A8o','A7s','A5s','A4s','A3s','A2s'].map((h) => ',' + q + h + q).join('')) }); });
   await page.goto(base); await page.getByRole('button', { name: 'Luyện tập' }).or(page.getByRole('link', { name: 'Luyện tập' })).first().click();
   await page.getByRole('button', { name: 'Gặp shove và call' }).or(page.getByRole('link', { name: 'Gặp shove và call' })).first().click();
   await page.locator('.tr-run-config select').selectOption(stage); await page.getByRole('button', { name: 'Bắt đầu luyện' }).click();
@@ -16,7 +18,7 @@ const { chromium } = require('playwright');
     await page.waitForFunction(() => document.querySelector('.tr-result') || document.querySelector('.dr-actions button:not([disabled])'), null, { timeout: 15000 });
     if (!(await page.locator('.tr-result').count())) {
       twice++; const q = await text(); console.log('\nAGAIN', q.slice(q.search(/[A-Z+\d]+ shove/))); if (twice === 1) await page.screenshot({ path: '/tmp/r14-drill-again.png', fullPage: true });
-      await page.locator('.dr-actions button', { hasText: twice % 2 ? /^Fold/ : /^Call/ }).first().click(); await page.locator('.tr-result').waitFor({ timeout: 15000 });
+      await page.locator('.dr-actions button', { hasText: /^Call/ }).first().click(); await page.locator('.tr-result').waitFor({ timeout: 15000 });
       const d = await text(); console.log(' =>', d.slice(d.indexOf('Bạn ở')));
     }
     if (/không chấm/.test(await text())) noGrade++;

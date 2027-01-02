@@ -53,3 +53,27 @@ Hero 11bb behind a 3bb shove may raise to 5bb or more. The app has only all-in, 
 
 ## Not checked
 Calling at the second turn of the exercise; second turns under ICM on screen; PKO; satellites; the strength of the villains' ranges (poker-critic); a tie with busts at other tables hand for hand. No production check.
+
+## Second look (HEAD c6d3ca6)
+
+**Verdict: accepted. R-1 to R-4 are closed. One new minor finding, R-5.**
+
+| Changed decision | Real table | App now | Verdict |
+|---|---|---|---|
+| Facing a shove, nobody called | fold, call, any legal raise, all-in | fold, call, all-in; "Bàn thật còn raise nhỏ hơn all-in, ở đây chưa có." | OK (said) |
+| Second turn, full raise over his call, somebody has chips | fold, call, raise | fold, call, all-in; smaller raise said when legal | OK |
+| Second turn, less than a full raise | fold, call | fold, call | OK |
+
+- **R-1 closed.** Referee: 14,550 hands, 74 second turns, no illegal all-in, no missing one, no other error. Screen (HJ 11bb, CO all-in 4.2 over 3): Fold / Call 1.2bb. Of 3,178 second turns in `r14-realism-behind.mts`, 126 offer an all-in, none of them after an under-raise.
+- **R-2 closed.** No refusal for a side pot that cannot exist, and the sentence about it never appears wrongly (319 times, all true). A call of his last 1bb at 3 % is graded on screen.
+- **R-3 closed.** "HJ shove 9bb, CO call, bạn call, SB all-in lại 12bb"; "CO shove 5.6bb, BTN call, bạn call, BB all-in lại 18bb, BTN fold".
+- **R-4 closed.** Shown on the first and the second turn. The flag agreed with my own rule on all 3,178 second turns; absent on screen where only 1bb is left above the shove.
+- **Second turns without a grade: 462 of 3,178 (15 %)**, counted with the solution's ranges, before they are settled for the table: 404 because the ranges are wider or thinner than players have (`realRanges`), 58 because real side-pot betting is left.
+- **Exercise, second turn called:** prompt, grades of both turns, log and "Câu tiếp" are right. It did not come up in 140 normal hands, so for this check the served script was changed in the browser to let more hands go all-in behind a call (`WIDE=1`, `r14-realism-drill.cjs`); one such hand in 32. This checks the screen, not the ranges.
+- No console error; the second question survives a reload in all four hands.
+
+### R-5 (minor, wording; from the code, not seen on screen): vague reason for the 404
+When `realRanges` refuses, `gradeTwice` says "chưa có số liệu cho lượt này". The real reason is that the ranges are not ones players have.
+- Fix: say "range của lời giải ở đây khác xa người thật nên không chấm".
+
+Not checked: ICM, PKO and satellites on the second turn; the new defending ranges behind an all-in (`DEFEND`, poker-critic); production.

@@ -79,6 +79,8 @@ describe('all-in over a short shove', () => {
   it('behind an all-in by a pair or an ace 99 and AQs earn on chips, with prize money TT and AK; behind a caller premiums', () => {
     const goes = (l: string, over: 'first' | 'later', icm = false) => overcallOk(idx(l), 1, 0.5, 0.35, false, over, icm);
     expect([goes('99', 'first'), goes('AQs', 'first'), goes('A5s', 'first'), goes('99', 'first', true), goes('TT', 'first', true), goes('99', 'later')]).toEqual([true, true, false, false, true, false]);
+    expect(['AJo', 'TT'].map((l) => overcallOk(idx(l), 1, 0.5, 0.35, false, 'first', false, true))).toEqual([false, true]); // and somebody has called it
+    expect(['QQ', 'KK'].map((l) => overcallOk(idx(l), 1, 0.5, 0.35, false, 'first', true, true))).toEqual([false, true]);
   });
   it('both answers are kept in the run', () => {
     const run = startRun(base, { ...defaultRunConfig(base), start: 'mid' }, 5), plan = dealPlan(run), none = plan.stacks.map(() => new Array(169).fill(0));

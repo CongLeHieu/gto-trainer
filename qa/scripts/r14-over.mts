@@ -39,8 +39,13 @@ for (const [name, g, k, j] of S) {
       const d = deal(b, h.combos[i % h.combos.length], (p, q, u) => p === k ? u < s.push[k][q] : p === j ? goesOver(q, false) && u < s.call[k][j][q] : true), r = (['c', 'f'] as const).map((a) => U(play(g.stacks, k, d.cards, d.board, (p, x) => { if (p === b) { price = x.price; return a; } return p === j ? 'o' : 'f'; }).fin)[b] / chipValue);
       e += r[0] - r[1]; e2 += (r[0] - r[1]) ** 2;
     }
-    const q = e / (D / 2), se = Math.sqrt(e2) / (D / 2), plays = overcallOk(c, s.call[k][b][c], 0, price, false, true); good.push({ l: h.label, d: q, se, plays, w: h.combos.length, price });
+    const q = e / (D / 2), se = Math.sqrt(e2) / (D / 2), plays = overcallOk(c, s.call[k][b][c], 0, price, false, 'first', g.mode === 'icm'); good.push({ l: h.label, d: q, se, plays, w: h.combos.length, price });
   });
+  // the same with the SB already in behind the over (by the rule)
+  const sb = n - 2; if (j < sb) { const r2: any[] = []; for (const l of ['QQ', 'JJ', 'TT', '99', '77', '66', 'AKo', 'AQs', 'AQo', 'AJs', 'AJo', 'A9s', 'KQs']) {
+    const c = HAND_CLASSES.findIndex((h) => h.label === l), h = HAND_CLASSES[c]; let e = 0, e2 = 0, price = 0, pl = false; const M = D;
+    for (let i = 0; i < M; i++) { const d = deal(b, h.combos[i % h.combos.length], (p, q, u) => p === k ? u < s.push[k][q] : p === j ? goesOver(q, false) && u < s.call[k][j][q] : p === sb ? overcallOk(q, s.call[k][sb][q], 0, .36, false, 'first', g.mode === 'icm') : true), r = (['c', 'f'] as const).map((a) => U(play(g.stacks, k, d.cards, d.board, (p, x) => { if (p === b) { price = x.price; return a; } return p === j ? 'o' : p === sb ? 'c' : 'f'; }).fin)[b]); e += r[0] - r[1]; e2 += (r[0] - r[1]) ** 2; }
+    pl = overcallOk(c, s.call[k][b][c], 0, price, false, 'first', g.mode === 'icm'); r2.push(`${pl ? '' : '('}${l} ${(e / M).toFixed(2)}${pl ? '' : ')'}`); if (l === 'KQs') console.log(`  BB behind over and SB call, price ${(100 * price).toFixed(0)}%, se ~${(Math.sqrt(e2) / M).toFixed(2)} (brackets: rule folds): ${r2.join(', ')}`); } }
   const miss = good.filter((r) => !r.plays && r.d > 2 * r.se).sort((x, y) => y.d - x.d), bad = good.filter((r) => r.plays && r.d < -2 * r.se);
   console.log(`  BB behind it, price ${(100 * good[0].price).toFixed(0)}%: rule plays ${good.filter((r) => r.plays).map((r) => r.l).join(' ').slice(0, 60)}; folds but earns (${(miss.reduce((a, r) => a + r.w, 0) / 13.26).toFixed(1)}% of hands): ${show(miss.slice(0, 24))}; plays but loses: ${show(bad) || '-'}`);
 }
