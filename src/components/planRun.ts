@@ -2,6 +2,7 @@
 // and starts its steps in the drill views. Maths in lib/leaks.ts and lib/dailyPlan.ts.
 import { decisionLog, logSkipped } from './decisionLog';
 import { moduleStore } from './moduleStore';
+import type { OvercallReplay } from './OvercallDrill';
 import { go, placeStore } from './places';
 import { loadReal, realHistory } from './realHandsRun';
 import { leaveStep, planBar } from './trainerView';
@@ -12,9 +13,9 @@ import { parsePfdHistory, pfdReplay, PfdReplay, PFD_HISTORY_MAX, pfdLevelKey, PF
 import { PfdConfig, pfdIcmOffText, pfdUnits } from '../lib/drillPreflop';
 import { levelKey, parseLevelState } from '../lib/drillLevel';
 import { replayCounts, ReplayItem, replayGroups, replaySpot } from '../lib/drillReport';
-import { dayOf, groupLabel, joinRows, leakProfile, OVERCALL, parseGroup, preflopRow, pushfoldRow, ReviewCard, reviewCards, TrainRow, TrainSrc, wholeWeeksFrom } from '../lib/leaks';
+import { dayOf, groupLabel, joinRows, leakProfile, OVERCALL, parseGroup, preflopRow, pushfoldRow, ReviewCard, reviewCards, reviewSrc, ReviewSrc, TrainRow, TrainSrc, wholeWeeksFrom } from '../lib/leaks';
 import { isInt, isObject } from '../lib/num';
-import { overcallErrors, overcallStarts } from '../lib/overcallDrill';
+import { overcallErrors, overcallStarts, redoPlan } from '../lib/overcallDrill';
 import { planTag } from '../lib/planTag';
 import { preflopGameErrors } from '../lib/preflop';
 import { preflopIcmGame } from '../lib/preflopIcm';
@@ -113,7 +114,11 @@ const preflopItem = (settings: TournamentSettings, c: ReviewCard): PfdReplay | n
   }
   return { ...it, card: c.key };
 };
-const ready = (settings: TournamentSettings) => (c: ReviewCard): boolean => (c.row.src === 'pushfold' ? pushfoldItem(settings, c) : preflopItem(settings, c)) !== null;
+const overcallItem = (settings: TournamentSettings, c: ReviewCard): OvercallReplay | null => {
+  const again = c.row.src === 'pushfold' ? redoPlan(settings, c.row.rec) : null;
+  return again && { ...again, card: c.key };
+};
+const ready = (settings: TournamentSettings) => (c: ReviewCard): boolean => (reviewSrc(c) === OVERCALL ? overcallItem(settings, c) : c.row.src === 'pushfold' ? pushfoldItem(settings, c) : preflopItem(settings, c)) !== null;
 
 // ---------------------------------------------------------------------------------------------
 // The plan of the day
@@ -219,7 +224,7 @@ async function startFocus(settings: TournamentSettings, group: string): Promise<
     const m = await import('./OvercallDrill');
     if (gone(uid)) return true;
     if (away()) return false;
-    m.startPlanned(drill.id, f.start);
+    m.startPlanned(drill.id, f.start, settings);
     go('overcall');
   } else if (f.src === 'pushfold') {
     const m = await pushfoldDrill();
@@ -240,7 +245,7 @@ async function startFocus(settings: TournamentSettings, group: string): Promise<
 }
 
 /** Replays `keys` of one drill; cards of other settings stay for later. False when none can be played now. */
-async function startReview(settings: TournamentSettings, src: TrainSrc, keys: readonly string[]): Promise<boolean> {
+async function startReview(settings: TournamentSettings, src: ReviewSrc, keys: readonly string[]): Promise<boolean> {
   const uid = planStore.get().uid ?? '';
   const { cards } = reviewCards(trainRows().history);
   const todo: ReviewCard[] = [];
@@ -249,7 +254,15 @@ async function startReview(settings: TournamentSettings, src: TrainSrc, keys: re
     if (c) todo.push(c); else logSkipped(k); // no longer in the history
   }
   const build = <T,>(of: (s: TournamentSettings, c: ReviewCard) => T | null): T[] => todo.flatMap((c) => of(settings, c) ?? []);
-  if (src === 'pushfold') {
+  if (src === OVERCALL) {
+    const items = build(overcallItem);
+    if (!items.length) return !todo.length;
+    const m = await import('./OvercallDrill');
+    if (gone(uid)) return true;
+    if (away()) return false;
+    m.startReview(items, settings);
+    go('overcall');
+  } else if (src === 'pushfold') {
     const items = build(pushfoldItem);
     if (!items.length) return !todo.length;
     const m = await pushfoldDrill();

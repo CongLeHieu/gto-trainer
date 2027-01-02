@@ -3,7 +3,7 @@
 // Progress is read from today's decisions. Pure module (no UI imports).
 import { DrillConfig, drillConfigErrors, DrillStage, drillStageOf, DEFAULT_HARD_SHARE, DrillGrade } from './drill';
 import { PfdConfig, PfdModel } from './drillPreflop';
-import { counted, dayOf, dueCards, GROUP_KEYS, groupLabel, leakProfile, OVERCALL, parseGroup, PFD_BANDS, ReviewCard, reviewCards, SRC_LABELS, TrainRow, TrainSrc } from './leaks';
+import { counted, dayOf, dueCards, GROUP_KEYS, groupLabel, leakProfile, OVERCALL, parseGroup, PFD_BANDS, ReviewCard, reviewCards, reviewSrc, ReviewSrc, SRC_LABELS, TrainRow, TrainSrc } from './leaks';
 import { isInt, isObject } from './num';
 import { isPlanTag, planTag } from './planTag';
 import type { PreflopNodeKind } from './preflopStudy';
@@ -14,7 +14,7 @@ import { hasBounty, TournamentSettings } from './tournament';
  * own level.
  */
 export type PlanStep =
-  | { type: 'review'; src: TrainSrc; cards: string[] }
+  | { type: 'review'; src: ReviewSrc; cards: string[] }
   | { type: 'focus'; group: string; hands: number }
   | { type: 'free'; src: TrainSrc; hands: number };
 export interface DailyPlan { day: number; steps: PlanStep[] }
@@ -31,10 +31,10 @@ const SECONDS_PER_HAND = 25;
 export const stepHands = (s: PlanStep): number => (s.type === 'review' ? s.cards.length : s.hands);
 /** Minutes of `hands` hands. */
 export const planMinutes = (hands: number): number => Math.max(1, Math.round((hands * SECONDS_PER_HAND) / 60));
-export const stepSrc = (s: PlanStep): TrainSrc => (s.type === 'focus' ? parseGroup(s.group).src : s.src);
+export const stepSrc = (s: PlanStep): TrainSrc => (s.type === 'focus' ? parseGroup(s.group).src : s.src === OVERCALL ? 'pushfold' : s.src);
 
 export function stepTitle(s: PlanStep): string {
-  if (s.type === 'review') return `Ôn ${s.cards.length} tay từng sai ở ${SRC_LABELS[s.src]}`;
+  if (s.type === 'review') return `Ôn ${s.cards.length} tay từng sai ở ${s.src === OVERCALL ? 'Gặp shove và call' : SRC_LABELS[s.src]}`;
   if (s.type === 'free') return `Chơi ${s.hands} tay ${SRC_LABELS[s.src]}`;
   const { src, kind, band } = parseGroup(s.group);
   return `Luyện điểm yếu: ${groupLabel(src, kind, band)}`;
@@ -58,8 +58,8 @@ export function buildPlan(rows: readonly TrainRow[], history: readonly TrainRow[
   const before = (xs: readonly TrainRow[]) => xs.filter((r) => dayOf(r.at) < day);
   const steps: PlanStep[] = [];
   const due = pickDue(dueCards(reviewCards(before(history)).cards, day), ready.card ?? (() => true));
-  for (const src of ['pushfold', 'preflop'] as const) {
-    const cards = due.filter((c) => c.row.src === src).map((c) => c.key);
+  for (const src of ['pushfold', OVERCALL, 'preflop'] as const) {
+    const cards = due.filter((c) => reviewSrc(c) === src).map((c) => c.key);
     if (cards.length) steps.push({ type: 'review', src, cards });
   }
   const past = before(rows);
@@ -83,7 +83,7 @@ export function readPlan(raw: string | null, day: number): DailyPlan | null {
   const okSrc = (s: unknown) => s === 'pushfold' || s === 'preflop';
   const okHands = (n: unknown) => isInt(n) && n >= 1 && n <= 100;
   const ok = x.steps.every((s: unknown) => isObject(s) && (
-    (s.type === 'review' && okSrc(s.src) && Array.isArray(s.cards) && s.cards.length >= 1 && s.cards.length <= REVIEW_MAX && s.cards.every((c) => typeof c === 'string'))
+    (s.type === 'review' && (okSrc(s.src) || s.src === OVERCALL) && Array.isArray(s.cards) && s.cards.length >= 1 && s.cards.length <= REVIEW_MAX && s.cards.every((c) => typeof c === 'string'))
     || (s.type === 'focus' && typeof s.group === 'string' && GROUP_KEYS.has(s.group) && okHands(s.hands))
     || (s.type === 'free' && okSrc(s.src) && okHands(s.hands))));
   return ok ? (x as unknown as DailyPlan) : null;

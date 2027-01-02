@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { rng } from '../src/lib/cards';
 import { HAND_CLASSES } from '../src/lib/hands';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
-import { dealOvercall, overcallErrors, overcallHand, overcallTable } from '../src/lib/overcallDrill';
-import { realShove } from '../src/lib/drill';
+import { dealOvercall, overcallErrors, overcallHand, overcallTable, redoOf, redoPlan } from '../src/lib/overcallDrill';
+import { drillRecord, drillStageOf, realShove } from '../src/lib/drill';
+import { pushfoldRow, reviewCards } from '../src/lib/leaks';
 import { studyReport } from '../src/lib/study';
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
 import { defaultRunConfig, finishHand, onPost, overcallRanges, realRanges, resolveHand, type HandResult, type HeroStop } from '../src/lib/tourneyRun';
@@ -66,6 +67,30 @@ describe('dealOvercall', () => {
       }
     }
     expect(met).toBeGreaterThan(2);
+  }, 60_000);
+
+  it('deals a mistake again exactly as it was, only in the same tournament (B-130)', () => {
+    const rand = rng(3);
+    for (let i = 0, met = 0; met < 2; i++) {
+      expect(i).toBeLessThan(12);
+      const t = overcallTable(s, { ...defaultRunConfig(s), start: 'nearBubble' }, rand), sol = solveMultiPushFold(m, t.plan.game, { evs: true }), dealt = dealOvercall(t, sol, rand);
+      if (!dealt) continue;
+      met++;
+      const plan = overcallHand(dealt.plan, studyReport(m, dealt.plan.game, sol, dealt.turn.stop, { bf: false }), false, rand)!, at = new Date(2026, 11, 1);
+      const score = { action: 'play', grade: 'blunder', lossBb: 2, stakeBb: 5, lossShare: null } as never;
+      const save = (replay: boolean) => JSON.parse(JSON.stringify(drillRecord({ ...plan, stage: drillStageOf(plan.settings.stage) }, dealt.turn.stop, plan.cls[plan.heroPos], score, 'x', at, { others: dealt.turn.others, redo: redoOf(t.seed, 'nearBubble', plan), replay })));
+      const rec = save(false), again = redoPlan(s, rec)!;
+      expect(again.plan).toEqual(plan);
+      expect(again.from).toEqual(dealt.from);
+      expect(resolveHand(again.plan, sol)).toEqual(resolveHand(plan, sol));
+      expect(JSON.stringify(rec.spot).length).toBeLessThan(2000); // the account takes 4000
+      const row = pushfoldRow(rec)!;
+      expect(reviewCards([row]).cards.map((c) => c.key)).toEqual([pushfoldRow(save(true))!.card]);
+      expect(redoPlan(withFieldSize(s, 500), rec)).toBeNull();
+      expect(redoPlan(withEventType(s, 'pko'), rec)).toBeNull();
+      expect(redoPlan({ ...s, tableSize: 8 }, rec)).toBeNull();
+      for (const bad of [undefined, {}, { ...rec.spot.redo, cards: [1, 1] }, { ...rec.spot.redo, hero: 99 }, { ...rec.spot.redo, start: 'x' }]) expect(redoPlan(s, { spot: { ...rec.spot, redo: bad } })).toBeNull();
+    }
   }, 60_000);
 
   it('says that a table of two has no shove and call', () => {

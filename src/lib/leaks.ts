@@ -17,6 +17,8 @@ import type { PreflopNodeKind } from './preflopStudy';
 import { EV_TIE_BB } from './study';
 
 export type TrainSrc = 'pushfold' | 'preflop';
+/** Where a card is reviewed: the drill of its decision, or the exercise it came from. */
+export type ReviewSrc = TrainSrc | typeof OVERCALL;
 export const SRC_LABELS: Record<TrainSrc, string> = { pushfold: 'Push/fold', preflop: 'Preflop 15–60bb' };
 
 /** How a mistake went wrong: folded too much, played too much, called instead of raising, raised instead of calling, wrong size. */
@@ -284,12 +286,14 @@ export const REVIEW_DAYS: readonly number[] = [1, 3, 7, 21];
 /** A missed hand under review. `row`: its costliest wrong answer (rebuilt for the replay). `step`: index in REVIEW_DAYS. */
 export interface ReviewCard { key: string; row: TrainRow; step: number; due: number }
 
+export const reviewSrc = ({ row }: ReviewCard): ReviewSrc => (row.kind === OVERCALL ? OVERCALL : row.src);
+
 /** The cards still under review and how many were learnt (every step passed), from the whole history (any order). */
 export function reviewCards(rows: readonly TrainRow[]): { cards: ReviewCard[]; learnt: number } {
   const cards = new Map<string, ReviewCard>();
   const learnt = new Set<string>();
-  // No cards of the exercise "Gặp shove và call": its hands cannot be dealt again. Its leak group brings the player back to it.
-  for (const row of rows.filter((r) => !r.timeout && r.kind !== OVERCALL && !Number.isNaN(dayOf(r.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+  // A hand of the exercise "Gặp shove và call" without the data to deal it again (before 2027-01-02) makes no card.
+  for (const row of rows.filter((r) => !r.timeout && (r.kind !== OVERCALL || (r.src === 'pushfold' && !!r.rec.spot.redo)) && !Number.isNaN(dayOf(r.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
     const key = row.card, day = dayOf(row.at), card = cards.get(key);
     const { grade } = row.rec;
     const worst = card && loss(card.row) >= loss(row) ? card.row : row;

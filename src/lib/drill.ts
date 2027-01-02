@@ -803,7 +803,11 @@ export interface DrillSpotSummary {
   ts?: TableSize;
   /** Exercise "Gặp shove và call" (TRAINER.md §7.2): who is in for the shove before the hero. Not replayed by the drill, which has one caller. */
   others?: number[];
+  /** The same exercise: what deals the hand again (overcallDrill.ts redoPlan). Absent before 2027-01-02. */
+  redo?: OvercallRedo;
 }
+/** Seed and stage of the table, the hero's position, every card (two per position, then the board) and the draws of the players. */
+export interface OvercallRedo { seed: number; start: string; hero: number; cards: number[]; u: number[] }
 
 /** Options of drillRecord: `hard` = dealt from the non-trivial classes; the others as in DrillSpotSummary. */
 export interface DrillRecordOptions {
@@ -817,6 +821,7 @@ export interface DrillRecordOptions {
   ms?: number;
   drill?: string;
   others?: readonly number[];
+  redo?: OvercallRedo;
 }
 
 /** One saved decision (the drill_decisions row without id / user). ev_loss_icm: share of the prize pool (0..1). */
@@ -844,7 +849,7 @@ const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 /** The record of a scored decision (options: DrillRecordOptions; absent keys are not stored). */
 export function drillRecord(
   spot: Pick<DrillSpot, 'settings' | 'game' | 'stage' | 'table' | 'sat'>, node: StudyNode, cls: number, s: DrillScore, sessionId: string, at = new Date(),
-  { hard, prem, level, replay, rng, timeout, tb, ms, drill, others }: DrillRecordOptions = {},
+  { hard, prem, level, replay, rng, timeout, tb, ms, drill, others, redo }: DrillRecordOptions = {},
 ): DrillRecord {
   const g = spot.game;
   return {
@@ -871,6 +876,7 @@ export function drillRecord(
       ...(drill ? { drill } : {}),
       ts: spot.settings.tableSize,
       ...(others ? { others: others.slice() } : {}),
+      ...(redo ? { redo } : {}),
     },
     created_at: at.toISOString(),
   };

@@ -1,12 +1,13 @@
 // Exercise "Gặp shove và call" (BACKLOG R-4): hands of a tournament with 10bb on average in which somebody has gone all-in and somebody has
 // called before the hero. Table, stacks and grades are those of the tournament run (tourneyRun.ts, overcall.ts); this module only picks the
 // hands. Pure.
-import { heroDiffBb, realShove } from './drill';
+import { DrillRecord, heroDiffBb, OvercallRedo, realShove, tourneyPrint } from './drill';
 import { HAND_CLASSES } from './hands';
 import { icmFloor } from './drillUnits';
+import { isInt, isObject } from './num';
 import type { StudyReport } from './study';
 import {
-  balancedSeats, dealPlan, HandPlan, HeroStop, onPost, realRanges, resolveHand, RunConfig, runConfigErrors, RunStart, RunState, RunStrategy, startRun, startSettings,
+  balancedSeats, dealPlan, defaultRunConfig, HandPlan, HeroStop, onPost, realRanges, resolveHand, RunConfig, runConfigErrors, RunStart, RunState, RunStrategy, startRun, startSettings,
 } from './tourneyRun';
 import type { TournamentSettings } from './tournament';
 
@@ -34,9 +35,9 @@ export function overcallErrors(s: TournamentSettings, c: RunConfig): string[] {
 }
 
 /** A table of the chosen stage: the state it is dealt from and the plan, whose solution the deals need. */
-export function overcallTable(s: TournamentSettings, c: RunConfig, rand: () => number): { from: RunState; plan: HandPlan } {
-  const from = startRun(s, c, Math.floor(rand() * 2 ** 32));
-  return { from, plan: dealPlan(from) };
+export function overcallTable(s: TournamentSettings, c: RunConfig, rand: () => number): { from: RunState; plan: HandPlan; seed: number } {
+  const seed = Math.floor(rand() * 2 ** 32), from = startRun(s, c, seed);
+  return { from, plan: dealPlan(from), seed };
 }
 
 /** Puts the hero in position `p`: he changes places with the player there, stacks included. */
@@ -58,11 +59,33 @@ export function dealOvercall(t: { from: RunState; plan: HandPlan }, strat: RunSt
     for (let i = 0; i < need; i++) { const j = i + Math.floor(rand() * (52 - i)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
     const cards = t.plan.seat.map((_, p): [number, number] => [deck[2 * p], deck[2 * p + 1]]);
     const moved = seatHero(t.from, t.plan, seats[Math.floor(rand() * seats.length)]);
-    const plan: HandPlan = { ...moved.plan, cards, board: deck.slice(2 * n, need), cls: cards.map(([a, b]) => CLASS[a * 52 + b]), u: cards.map(() => rand()) };
+    const plan: HandPlan = { ...moved.plan, cards, board: deck.slice(2 * n, need), cls: cards.map(([a, b]) => CLASS[a * 52 + b]), u: cards.map(() => Math.floor(rand() * 1e4) / 1e4) };
     const turn = resolveHand(plan, strat);
     if (turn.stop && !turn.acts?.includes('over') && askable(plan.stacks, strat, turn, posted)) return { from: moved.from, plan, turn };
   }
   return null;
+}
+
+/** What the record of a hand keeps to deal it again. */
+export const redoOf = (seed: number, start: RunStart, { heroPos, cards, board, u }: HandPlan): OvercallRedo => ({ seed, start, hero: heroPos, cards: [...cards.flat(), ...board], u: [...u] });
+
+/**
+ * The hand of a record dealt again on the settings `s`: same table, cards and draws. null: the record has no such data (older ones), or
+ * these settings give another table, prizes or bounties.
+ */
+export function redoPlan(s: TournamentSettings, { spot }: Pick<DrillRecord, 'spot'>): { from: RunState; plan: HandPlan; seed: number; start: RunStart } | null {
+  const x: unknown = spot.redo;
+  if (!isObject(x) || !isInt(x.seed) || !isInt(x.hero) || !Array.isArray(x.cards) || !Array.isArray(x.u)) return null;
+  const start = overcallStarts(s).find((y) => y === x.start), cards = x.cards as number[], u = x.u as number[], n = u.length;
+  if (!start || cards.length !== 2 * n + 5 || x.hero < 2 || x.hero >= n || new Set(cards).size !== cards.length || !cards.every((c) => isInt(c) && c >= 0 && c < 52) || !u.every((v) => typeof v === 'number' && v >= 0 && v < 1)) return null;
+  const c = { ...defaultRunConfig(s), start };
+  if (overcallErrors(s, c).length) return null;
+  const from = startRun(s, c, x.seed), table = dealPlan(from);
+  if (table.stacks.length !== n || tourneyPrint(table.settings) !== spot.tourney) return null;
+  const moved = seatHero(from, table, x.hero), { ante, stacks, bounty } = moved.plan.game, same = (a: readonly number[] = [], b: readonly number[] = []) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
+  if (!same(stacks, spot.stacks) || !same(bounty?.units, spot.bounties) || ante.type !== spot.ante.type || ante.amount !== spot.ante.amount) return null;
+  const two = u.map((_, p): [number, number] => [cards[2 * p], cards[2 * p + 1]]);
+  return { from: moved.from, seed: x.seed, start, plan: { ...moved.plan, cards: two, board: cards.slice(2 * n), cls: two.map(([a, b]) => CLASS[a * 52 + b]), u: [...u] } };
 }
 const CLASS = new Int16Array(52 * 52);
 HAND_CLASSES.forEach((h, i) => h.combos.forEach(([a, b]) => { CLASS[a * 52 + b] = CLASS[b * 52 + a] = i; }));

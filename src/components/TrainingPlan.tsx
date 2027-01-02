@@ -389,7 +389,7 @@ function Review({ cards, learnt, day }: { cards: ReviewCard[]; learnt: number; d
     <div className="panel">
       <h3>Ôn lại tay từng sai</h3>
       <p className="small">Đến hạn: <b>{due.length}</b> · Đang theo dõi: <b>{cards.length}</b> · Đã qua đủ {REVIEW_DAYS.length} lần ôn: <b>{learnt}</b></p>
-      {!cards.length && <p className="muted small">Chưa có tay nào cần ôn. Tay bạn chơi sai trong hai drill push/fold và preflop sẽ tự quay lại đây sau {REVIEW_DAYS[0]} ngày. Câu sai ở «Gặp shove và call» thì kế hoạch xếp thêm cả bài đó.</p>}
+      {!cards.length && <p className="muted small">Chưa có tay nào cần ôn. Tay bạn chơi sai ở push/fold, preflop và «Gặp shove và call» sẽ tự quay lại đây sau {REVIEW_DAYS[0]} ngày.</p>}
       {due.length > REVIEW_MAX && <p className="muted small">Mỗi ngày kế hoạch lấy tối đa {REVIEW_MAX} tay, các tay còn lại chờ những ngày sau.</p>}
       {shown.length > 0 && (
         <details>
