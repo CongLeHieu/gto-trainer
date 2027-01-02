@@ -34,7 +34,7 @@ function playHand(st: RunState): { plan: HandPlan; res: Done; next: RunState } {
   if (res.stop) {
     const node = res.stop;
     const f = node.action === 'open' ? strat.push[node.hero][plan.cls[plan.heroPos]] : strat.call[node.opener][node.hero][plan.cls[plan.heroPos]];
-    res = resolveHand(plan, strat, f > 0.5 ? 'play' : 'fold');
+    res = resolveHand(plan, strat, f > 0.5 ? ['play', 'play'] : 'fold');
   }
   if (res.stop) throw new Error('stopped twice');
   return { plan, res, next: finishHand(st, plan, res) };

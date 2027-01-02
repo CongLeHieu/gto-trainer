@@ -60,7 +60,7 @@ export function dealOvercall(t: { from: RunState; plan: HandPlan }, strat: RunSt
     const moved = seatHero(t.from, t.plan, seats[Math.floor(rand() * seats.length)]);
     const plan: HandPlan = { ...moved.plan, cards, board: deck.slice(2 * n, need), cls: cards.map(([a, b]) => CLASS[a * 52 + b]), u: cards.map(() => rand()) };
     const turn = resolveHand(plan, strat);
-    if (turn.stop && askable(plan.stacks, strat, turn, posted)) return { from: moved.from, plan, turn };
+    if (turn.stop && !turn.acts?.includes('over') && askable(plan.stacks, strat, turn, posted)) return { from: moved.from, plan, turn };
   }
   return null;
 }

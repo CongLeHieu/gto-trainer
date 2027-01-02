@@ -70,13 +70,13 @@ describe('push/fold ranges with few bb', () => {
     expect(ev('94o').diff).toBeLessThan(-0.3);
   });
   it('side pot: a seat behind a shove and a call has the hands it really goes in with, not all that would call the shove alone', () => {
-    const stacks = [8, 11, 11, 11, 11, 11], { real } = solve(stacks), labels = ['AA', 'KK', '72o', 'QQ', '94o', '83o'];
+    const stacks = [8, 11, 11, 11, 11, 11], { real } = solve(stacks), labels = ['AA', 'KK', '72o', 'KQs', '94o', '83o'];
     const cards = labels.map((l) => [...HAND_CLASSES[idx(l)].combos[0]] as [number, number]), used = new Set(cards.flat());
     const plan = { no: 1, stacks, game: game(stacks), heroPos: 1, cards, cls: labels.map(idx), u: stacks.map(() => 0.5), board: Array.from({ length: 52 }, (_, i) => i).filter((c) => !used.has(c)).slice(0, 5), left: 500, labels: stacks.map((_, p) => `S${p}`) } as unknown as HandPlan;
     const { reach } = sideStart(plan, real, resolveHand(plan, real, 'play') as HandResult)!;
-    expect(reach[3][idx('QQ')]).toBe(1);
+    expect(reach[3][idx('KQs')]).toBe(1);
     HAND_CLASSES.forEach((_, h) => {
-      const goes = (resolveHand({ ...plan, cls: plan.cls.map((c, p) => (p === 3 ? h : c)), u: stacks.map(() => 0) }, real, 'play') as HandResult).inHand.includes(3);
+      const goes = (resolveHand({ ...plan, cls: plan.cls.map((c, p) => (p === 3 ? h : c)), u: stacks.map(() => 0) }, real, ['play', 'play']) as HandResult).acts[3] === 'call'; // not with the hands that go over the top
       expect(reach[3][h] > 0).toBe(goes);
     });
     expect(reach[3].filter((x) => x > 0).length).toBeLessThan(real.call[0][3].filter((x) => x > 0).length);

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { isNative, TEXT_ENTRY } from './keys';
 import { moduleStore } from './moduleStore';
-import { answerHand, HandView, Shown } from './TourneyRun';
+import { answerHand, gradeTwice, HandView, Shown } from './TourneyRun';
 import { planBar } from './trainerView';
 import { useOpenSettings, useSettingsDialogOpen, useTournamentSettings } from './TournamentSettings';
 import { compute } from '../lib/compute';
@@ -121,12 +121,18 @@ function answer(act: HeroAct, settings: TournamentSettings, uid: string | undefi
   if (!hand || hand.cur.res || busy || (act === 'over' && !hand.cur.turn!.canOver)) return;
   const done = answerHand(hand.cur, act);
   if (!done) return;
-  const { score } = done.cur, add = (t: Tally): Tally => (score ? { n: t.n + 1, good: t.good + +isGood(score.grade), lost: t.lost + score.lossBb } : t);
+  if (!done.next) { // somebody went all-in over his call
+    store.set({ busy: true });
+    void gradeTwice(done.cur).catch(() => ({ ...done.cur, free: 'chưa có số liệu cho lượt này' })).then((cur) => { if (store.get().hand === hand) store.set({ hand: { ...hand, cur }, busy: false }); });
+    return;
+  }
+  // the exercise is about the first answer, behind a shove and a call
+  const first = done.cur.first?.cur ?? done.cur, { score } = first, add = (t: Tally): Tally => (score ? { n: t.n + 1, good: t.good + +isGood(score.grade), lost: t.lost + score.lossBb } : t);
   const next = add(all);
   browserStore.setItem(TALLY_KEY, JSON.stringify(next));
   // one hand, not a tournament: it goes on also when he is out
   store.set({ hand: { cur: done.cur, run: { ...done.next, finish: null } }, today: add(today), all: next });
-  save(done.cur, uid);
+  save(first, uid);
   void prepare(settings);
 }
 
@@ -154,7 +160,7 @@ export function OvercallDrill({ uid }: { uid: string | undefined }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const ranges = hand && overcallRanges(hand.cur.sol, hand.cur.turn!, onPost(hand.cur.plan)), labels = hand?.cur.plan.labels;
+  const ranges = hand && overcallRanges(hand.cur.sol, (hand.cur.first?.cur ?? hand.cur).turn!, onPost(hand.cur.plan)), labels = hand?.cur.plan.labels;
   return (
     <div className="two-col drill">
       <div className="panel">

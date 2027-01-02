@@ -101,6 +101,7 @@ describe('tournament run hands', () => {
     expect(r.inHand).toEqual([0, 1, 2]);
     expect(sum(r.final)).toBeCloseTo(22.6, 9);
     h.plan.heroPos = 2;
+    h.plan.cls[1] = idx('KQo'); // he would go over the shove with AKo
     h.call(0, 1);
     const b = resolveHand(h.plan, h.strat) as HeroStop;
     expect([b.stop.hero, b.toCall, b.canOver]).toEqual([2, 0, true]);
@@ -126,7 +127,7 @@ describe('tournament run hands', () => {
     expect(heroIn(w.plan, resolveHand(w.plan, w.strat) as HandResult)).toBe(false);
   });
   it('P-3: the hero is asked behind a shove and a call, with the callers, pot and price of the real hand', () => {
-    const h = hand([10, 14, 25], 2, ['7s 6s', 'Ah Qd', 'Kc Kd'], '2d 9c 5h 2s Jd');
+    const h = hand([10, 14, 25], 2, ['7s 6s', 'Qh Td', 'Kc Kd'], '2d 9c 5h 2s Jd');
     h.shove(0); h.call(0, 1);
     const s = resolveHand(h.plan, h.strat) as HeroStop;
     expect(s.stop).toEqual({ action: 'call', hero: 2, opener: 0 });
@@ -150,7 +151,7 @@ describe('tournament run hands', () => {
     expect((resolveHand(short.plan, short.strat) as HeroStop).canOver).toBe(false); // nobody left to answer
   });
   it('the summary keeps the calls the solution cannot score, with their price (realism-2 R-3)', () => {
-    const h = hand([10, 14, 25], 2, ['7s 6s', 'Ah Qd', '6c 3c'], '2d 9c 5h 2s Jd');
+    const h = hand([10, 14, 25], 2, ['7s 6s', 'Qh Td', '6c 3c'], '2d 9c 5h 2s Jd');
     h.shove(0); h.call(0, 1);
     const s = resolveHand(h.plan, h.strat) as HeroStop;
     const free = freeDecision(h.plan, s, 'play');
@@ -169,7 +170,7 @@ describe('tournament run hands', () => {
     const h = hand([10, 40, 35], 2, ['7s 6s', '9h 8d', 'Kc Kd'], '2d 9c 5h 2s Jd');
     h.shove(0); h.call(0, 1); h.strat.call[0][1].fill(1);
     const acts = resolveHand(h.plan, h.strat, 'over') as HandResult;
-    expect(handText(h.plan, { ...acts, acts: ['shove', 'call', 'over'], inHand: [0, 1, 2] }, [])).toMatch(/all-in lại 35bb → \S+ call thêm/);
+    expect(handText(h.plan, { ...acts, line: [...acts.line!.slice(0, 3), { seat: 1, act: 'call', add: 24 }], inHand: [0, 1, 2] }, [])).toMatch(/all-in lại 35bb → \S+ call thêm/);
     const run = startRun(base, { ...defaultRunConfig(base), start: 'finalTable' }, 5);
     const start = { ...run, fieldCount: 1, fieldChips: 10 }; // one player more than the table seats
     const plan = { ...dealPlan(structuredClone(start)), left: run.settings.tableSize + 1 };
@@ -272,6 +273,20 @@ describe('out in the same hand as players at other tables (B-123)', () => {
     expect(end.log[end.log.length - 1].text).toContain(`(hạng ${f.place})`); // realism 10, N-5: one place in the result and in the story
     return { st, f };
   };
+  it('equal stacks of his own table out with him share place and prizes, the field or not (B-138)', () => {
+    for (const start of ['bubble', 'finalTable'] as const) for (let seed = 1; seed <= 12; seed++) {
+      const st = startRun(s, { ...defaultRunConfig(s), start }, seed), plan = dealPlan(st), h = plan.heroPos, n = plan.stacks.length, seats = Array.from({ length: n }, (_, p) => p);
+      const mate = seats.find((p) => p !== h && p < n - 2 && h < n - 2), to = seats.find((p) => p !== h && p !== mate)!;
+      if (mate === undefined) continue;
+      plan.stacks[mate] = plan.stacks[h];
+      const final = plan.stacks.slice(); final[to] += 2 * plan.stacks[h]; final[h] = final[mate] = 0;
+      const end = finishHand(st, plan, { final } as unknown as Parameters<typeof finishHand>[2], { table: { decisions: [], frees: [], text: '', involved: true } }), f = end.finish!;
+      expect(f.tiedHere).toBe(1);
+      const mean = Array.from({ length: f.tied! + 1 }, (_, i) => prizeOf(st, f.place + i)).reduce((x, y) => x + y, 0) / (f.tied! + 1);
+      expect(f.prize).toBeCloseTo(mean, 9);
+      expect(end.log[end.log.length - 1].text.split(`(đồng hạng ${f.place})`)).toHaveLength(3);
+    }
+  });
   it('on the bubble they tie and share the prizes; earlier somebody was out first', () => {
     let tied = 0, paid = 0;
     const places = new Set<number>();

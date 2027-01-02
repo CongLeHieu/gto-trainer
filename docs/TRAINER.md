@@ -127,7 +127,7 @@ Trainer → "Chơi cả giải" (third view; lib/tourneyRun.ts, components/Tourn
   and their chips). Before each hand the table is balanced to the seat count of evenly split tables (12 left on 9-max =
   6-handed); extra villains move to the field, missing seats come from it with a stack drawn log-normally around the
   field's average (the last field player takes the field's exact chips: chips are conserved). Players busted at the
-  table take the lowest places left (smaller stack after the antes lower, TDA rule 22). The field loses players at 1.2 / A busts per other
+  table take the lowest places left (smaller stack after the antes lower, equal stacks share place and prize, TDA rule 22). The field loses players at 1.2 / A busts per other
   table and hand (A = average stack in bb, clamped 0.03–0.25), a Poisson draw. Satellites end when everyone left has a
   seat.
 - **One hand.** A game of the multiway push/fold solver (stacks over 100bb capped for the solver only; ICM with the
@@ -237,6 +237,9 @@ average, stage picked by the user), screen and grades are those of the run (`Han
 - **Left out:** bets on later streets for a side pot, FGS (plain ICM under this limit), settling of the seats that open after a fold.
 - **Push/fold table:** settled rows too. **Charts** (equal stacks, chips) and the villains of the tournament run take the cut ranges of the tables, which are smooth. Three and more players: 1 and 1.5bb read as 2bb in the charts.
 - **Tournament run:** the hero's turn before any call is played out (`overcall.ts`) against the settled ranges of that opener (`runShort`); what villains did before stays.
+- **All-in over a short shove (B-137, tables under 12.5bb):** a villain who goes in with chips and players behind him goes all-in over the shove with pairs and aces (`goesOver`, measured in `qa/scripts/over-or-call.mts`:
+  0.1-0.3bb better than a call on average, near nothing over 8bb; only AA clearly loses by it); behind a caller only with premium hands. Nobody else goes over after that; who is behind needs 66+, A9s+, AJo+, KQs (ICM: TT+, AK),
+  a premium hand when he went over a caller, or a price of 15 % or less. The hero is asked behind it, and a second time when it comes over his call (he may raise again only after a full raise, TDA 49-A). `overcall.ts` values his first call with the better of his two later answers. Only villains of the run do this: the drill, Study and the table have calls only.
 - A fold with players behind is no longer graded milder there: they were counted. Hand review grades calls of a 4bb shove with players behind for the same reason.
 
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)

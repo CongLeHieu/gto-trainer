@@ -93,7 +93,9 @@ it('ICM: two busts in one hand pay the hero the place of his stack (realism 4, R
 });
 
 it('is not graded when much can still be bet in a side pot, with the reason (realism 4, R-3)', () => {
-  const g = game(false, [4, 12, 12, 13]), s = solveMultiPushFold(shippedTieMatrix(), g, {}), { plan, turn } = spot('JJ', g, s);
+  const g = game(false, [4, 12, 12, 13]), s = solveMultiPushFold(shippedTieMatrix(), g, {}), { plan } = spot('JJ', g, s);
+  plan.cls[1] = cls('KQs'); // a flat call: with AA he goes over the top
+  const turn = resolveHand(plan, s) as HeroStop;
   expect(overcallSkip(plan, turn, {} as StudyReport)).toContain('side pot');
   expect(overcallSkip(plan, turn, { rare: true } as StudyReport)).toContain('hiếm');
 });
