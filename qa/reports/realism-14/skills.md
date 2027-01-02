@@ -1,7 +1,7 @@
 # Realism 14 (all-in over a short shove B-137, equal stacks out together B-138): what ran
 
 - realism-checker and poker-critic twice each (reports beside this file). Not ready at first; accepted on the second look.
-- `/code-review`, `/simplify`, `/security-review`: by hand on the diff. Security: the one stored field that changed (`pre`, the answers kept for a reload) is checked against the three action names; nothing else from outside. Nothing to change.
+- `/code-review low --fix`: no findings. `/simplify`, `/security-review`: by hand on the diff. Security: the one stored field that changed (`pre`, the answers kept for a reload) is checked against the three action names; nothing else from outside. Nothing to change.
 - Skipped: `performance-engineer` (the play-out replays a deal up to twice more, only where somebody goes over a call: no longer waits seen), `ux-critic` (one more question on the same screen; looked at on 1280 and 390px), `tester` (the author ran typecheck, tests, build, smoke), `reviewer` (diff read by the author and by both agents).
 
 | Finding | Result |
