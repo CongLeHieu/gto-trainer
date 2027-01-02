@@ -64,3 +64,34 @@ Not grading it is right. Fix: add "tay này vẫn còn trong kế hoạch".
 - Sit & go, PKO and satellite reviews on screen: only in the engine.
 - Match hands under 29bb.
 - The bot list and the settings change at desktop width; the midnight, match and free-size runs were at desktop width only.
+
+## Second look (commit c4847d6)
+
+Scripts: `r15b-change.cjs`, `r15b-last.cjs`, and `r15-free.cjs` and `r15-bot.cjs` again. R-1 was run by the coordinator; here only its code was read.
+
+**Verdict: R-1 and R-3 to R-7 are closed. R-2 is closed except for one path (S-1). 1 major and 3 minor findings are open.**
+
+| Screen | Now | Verdict |
+|---|---|---|
+| Review, settings or stage changed on the screen, in another view, or after an answer | hand gone, bar gone, reason shown, cards wait in the plan; PKO refuses to start them | OK |
+| Review left while its first hand is being dealt, settings changed elsewhere | the old freezeout hand under the PKO header | S-1 |
+| Bot list | graded and ungraded counts, whole board, result, match stack, reason for no replay, limit | OK, except S-2 |
+| Ungraded answer in a review | "tay này vẫn còn trong Kế hoạch luyện" | OK |
+| Caller with nothing behind, at the seat (D-8) | only "call": no stack and no "all-in" | not fixed, S-4 |
+
+**S-1, major (rest of R-2): a review left during its first deal keeps its old hands.** Start the step, go to Hôm nay before the hand is on the table, change to PKO, go back, "Bắt đầu luyện".
+The bar still says 0/12, no note is shown, and the freezeout hand is dealt under the PKO header without bounties. Later cards follow it.
+Cause: `stale` needs a hand or `busy`. Leaving sets `busy` to false with no hand, while `again` is still full.
+Fix: count waiting review cards as dealt (keep that in the store), or run `redoPlan` on the current settings before each card.
+
+**S-2, minor: a fold on the button is listed as "hoà".** Fold on the BTN with no blind posted: the list says "hoà", which at a table means a split pot. The table itself says "Bot thắng (bạn 0.0bb)". Seen on every BTN fold.
+Fix: for a net of 0 after a fold say "fold, không mất chip", and keep "hoà" for a showdown. The record has to keep which one it was.
+
+**S-3, minor: a finished review is called stopped.** Answer the last card, then change the stage: "Đã dừng ôn … Các tay chưa ôn vẫn nằm trong Kế hoạch luyện", while the plan says "Xong".
+Fix: show the note only when cards are left, or the hand on the table is not answered.
+
+**S-4, minor: D-8 does not show "all-in" yet.** HJ calls 8.5bb with his whole 8.5bb stack (AQo hand, 390px): the seat says "HJ / call". The "0bb" is gone and "all-in" is not there, so the screen now says less than before.
+Cause: the seat passes both `allIn` and `say`, and `SeatOval` writes "all-in" only when `say` is off.
+Fix: for such a caller use the text "call, all-in" in `act`, and check it on the screen.
+
+Not checked: signed in, a second question in a review (never dealt), and the D-8 seat in the tournament run.
