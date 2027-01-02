@@ -13,6 +13,8 @@ const CHEAP_OVERCALL = 0.25;
 const CHEAP_SECOND = 0.29;
 /** The same behind an all-in over the shove: only the rest of a short stack, or a small part of a pot with three players. */
 const CHEAP_BEHIND_OVER = 0.15;
+/** What earns behind an all-in with any pair or ace over the shove, on chips and with prize money (played out: qa/reports/realism-14, P-2). */
+const DEFEND = new Set('AA KK QQ JJ TT 99 88 77 66 AKs AQs AJs ATs A9s AKo AQo AJo KQs'.split(' ')), DEFEND_ICM = new Set('AA KK QQ JJ TT AKs AKo'.split(' '));
 const TEN = 8, FIVE = 3, NINE = 7;
 /** Hands that still win enough against two ranges: pairs from 55, two cards from the ten up, A9s (measured with overcall.ts, qa/scripts/r4-overcall.mts). */
 const standsUp = (cls: number): boolean => {
@@ -22,14 +24,15 @@ const standsUp = (cls: number): boolean => {
 /**
  * The rule for villains behind a shove and a call: `freq` = the solver's call frequency against the shove alone. `wide`: on chips
  * alone with one caller so far; with more callers, or under ICM, only the premium hands make money. `u` above 1: he has folded.
- * `over`: somebody went all-in over the shove with a strong hand: a price that is good against the shove alone is not.
+ * `over`: somebody went all-in over the shove, right behind it (`first`: any pair or ace) or behind a caller (premium hands): a price that is good
+ * against the shove alone is not.
  */
-export const overcallOk = (cls: number, freq: number, u: number, price: number, wide = false, over = false): boolean =>
-  price <= (over ? CHEAP_BEHIND_OVER : wide ? CHEAP_SECOND : CHEAP_OVERCALL) ? u < freq : u <= 1 && freq >= 0.5 && (PREMIUM.has(HAND_CLASSES[cls].label) || (wide && standsUp(cls)));
+export const overcallOk = (cls: number, freq: number, u: number, price: number, wide = false, over: 'first' | 'later' | null = null, icm = false): boolean =>
+  price <= (over ? CHEAP_BEHIND_OVER : wide ? CHEAP_SECOND : CHEAP_OVERCALL) ? u < freq : u <= 1 && freq >= 0.5 && ((over === 'first' ? (icm ? DEFEND_ICM : DEFEND) : PREMIUM).has(HAND_CLASSES[cls].label) || (wide && standsUp(cls)));
 
 /**
  * A villain who goes in behind a short shove with chips and players behind him goes all-in over it with pairs and aces, to be alone against
- * the shover; hands that like company (KQ, JTs) just call (`qa/scripts/over-or-call.mts`). Behind a caller: with the premium hands.
+ * the shover; hands that like company (KQ, JTs) just call. A simple rule: 0.07-0.17bb a hand worse than the best choice (`qa/scripts/over-or-call.mts`). Behind a caller: with the premium hands.
  */
 export const goesOver = (cls: number, behindCaller: boolean): boolean => {
   const { label } = HAND_CLASSES[cls];

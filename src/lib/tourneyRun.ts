@@ -387,6 +387,9 @@ export interface HeroStop {
   acts?: SeatAct[];
   /** Villains who went in and could have gone all-in over the shove: their call and their all-in are different hands (`goesOver`). */
   free?: number[];
+  line?: HandResult['line'];
+  /** At a real table he could also raise to less than all-in. */
+  smaller?: true;
   /** What he did earlier in this hand: he called and somebody behind him went all-in over the shove (B-137). */
   before?: HeroAct[];
 }
@@ -468,12 +471,13 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct |
     let to = Math.max(live[shover], BIG_BLIND); // the bet to match: a full big blind at least, also when the shove or the BB's own post is smaller
     const callers: number[] = [];
     const couldGoOver: number[] = [];
-    let over: number | null = null; // who went all-in over the shove last
+    let over: 'first' | 'later' | null = null; // somebody went all-in over the shove: right behind it, or behind a caller
+    let fullRaise = Math.max(BIG_BLIND, to - BIG_BLIND); // a smaller raise does not let somebody who has acted raise again (TDA rule 49-A)
     /** A villain's answer to the bet `to`; the first one plays the solver's call, later ones overcallOk. */
     const villainIn = (j: number): boolean => {
       const cost = Math.min(to, live[j]) - bet[j], price = cost / (potFor(j) + cost), freq = callFreq(strat, shover!, j, plan.cls[j], price);
       if (!callers.length) return (strat.forced[shover!]?.[j] ?? false) || plan.u[j] < freq;
-      return overcallOk(plan.cls[j], freq, plan.u[j], price, over === null && plan.game.mode === 'chipEV' && callers.filter((c) => c !== j).length === 1, over !== null);
+      return overcallOk(plan.cls[j], freq, plan.u[j], price, over === null && plan.game.mode === 'chipEV' && callers.filter((c) => c !== j).length === 1, over, plan.game.mode === 'icm');
     };
     const settled = (j: number) => bet[j] >= Math.min(to, live[j]) - EPS;
     // Once around the table; whoever called before somebody went over the top answers again.
@@ -481,8 +485,8 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct |
       for (let j = shover + 1; j < n; j++) {
         if (allInOnPost[j] || (round > 0 && (!inHand[j] || settled(j)))) continue;
         // Over the top: he has more than the bet, and a player behind or an earlier caller has chips left to answer with.
-        const canOver = live[j] > to + EPS && live.some((x, p) => p > shover! && p !== j && !allInOnPost[p] && ((round === 0 && p > j) || inHand[p]) && x > to + EPS);
-        const goOver = () => { to = live[j]; over = j; goIn(j, to, 'over'); };
+        const canOver = live[j] > to + EPS && (round === 0 || to - bet[j] >= fullRaise - EPS) && live.some((x, p) => p > shover! && p !== j && !allInOnPost[p] && ((round === 0 && p > j) || inHand[p]) && x > to + EPS);
+        const goOver = () => { fullRaise = Math.max(fullRaise, live[j] - to); to = live[j]; over ??= callers.length ? 'later' : 'first'; goIn(j, to, 'over'); };
         // His blind covers the bet: he is in, with a decision only when he can still raise a caller (check or all-in).
         const covered = round === 0 && (settled(j) || (j === n - 1 && !callers.length && (strat.forced[shover]?.[j] ?? false)));
         if (j === plan.heroPos && !(covered && !canOver)) {
@@ -490,7 +494,7 @@ export function resolveHand(plan: HandPlan, strat: RunStrategy, hero?: HeroAct |
           if (act === undefined) {
             return {
               stop: { action: 'call', hero: j, opener: shover }, others: inHand.map((x, p) => (x && p !== shover && p !== j ? p : -1)).filter((p) => p >= 0),
-              pot: potFor(j), potAll: potAll(), toCall: Math.min(to, live[j]) - bet[j], canOver, paid: [...bet], acts: [...acts], free: couldGoOver.slice(), ...(round ? { before: heroActs.slice() } : {}),
+              pot: potFor(j), potAll: potAll(), toCall: Math.min(to, live[j]) - bet[j], canOver, paid: [...bet], acts: [...acts], free: couldGoOver.slice(), line: line.slice(), ...(canOver && live[j] > to + fullRaise + EPS ? { smaller: true as const } : {}), ...(round ? { before: heroActs.slice() } : {}),
             };
           }
           if (act === 'fold') { inHand[j] = false; note(j, round ? 'callFold' : 'fold'); continue; }
@@ -800,13 +804,13 @@ const SIDE_POT_MAX = 0.25;
  * Someone is already in for a shove: why overcall.ts cannot value the call (null: it can; realism review R-4). It plays the
  * board out, so it only fits while hardly any chips are left to bet.
  */
-export function overcallSkip(plan: HandPlan, { stop, others, toCall, potAll }: HeroStop, report: StudyReport | undefined): string | null {
+export function overcallSkip(plan: HandPlan, { stop, others, toCall, potAll, paid }: HeroStop, report: StudyReport | undefined): string | null {
   const { live, blind } = posts({ stacks: plan.stacks, ante: plan.game.ante }), hero = plan.heroPos;
   if (live[stop.opener] <= BIG_BLIND + EPS) return 'shove không quá 1bb nên nhiều người vào pot với gần như mọi tay';
   if (!report || report.rare) return 'tình huống hiếm, chưa có range đủ tin cậy';
   const skip = runSkip(plan.stacks, stop);
   if (skip) return skip;
-  const to = blind[hero] + toCall, most = Math.max(...[stop.opener, ...others].map((p) => live[p]));
+  const to = (paid?.[hero] ?? blind[hero]) + toCall, most = Math.max(...[stop.opener, ...others].map((p) => live[p]));
   if (Math.min(live[hero], most) - to > SIDE_POT_MAX * (potAll + toCall)) return 'sau khi call, bạn và người khác còn nhiều chip để đánh tiếp ở side pot, và phần đó chưa được tính';
   return null;
 }

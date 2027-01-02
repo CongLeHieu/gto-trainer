@@ -238,8 +238,8 @@ average, stage picked by the user), screen and grades are those of the run (`Han
 - **Push/fold table:** settled rows too. **Charts** (equal stacks, chips) and the villains of the tournament run take the cut ranges of the tables, which are smooth. Three and more players: 1 and 1.5bb read as 2bb in the charts.
 - **Tournament run:** the hero's turn before any call is played out (`overcall.ts`) against the settled ranges of that opener (`runShort`); what villains did before stays.
 - **All-in over a short shove (B-137, tables under 12.5bb):** a villain who goes in with chips and players behind him goes all-in over the shove with pairs and aces (`goesOver`, measured in `qa/scripts/over-or-call.mts`:
-  0.3-2bb better than a call; KQ, JTs lose 0.5-1bb by it); behind a caller only with premium hands. Nobody else goes over after that; who is behind needs a premium hand, or 15 % equity or less. The hero is asked
-  behind it, and a second time when it comes over his call. `overcall.ts` values his first call with the better of his two later answers. Only villains of the run do this: the drill, Study and the table have calls only.
+  0.1-0.3bb better than a call on average, near nothing over 8bb; only AA clearly loses by it); behind a caller only with premium hands. Nobody else goes over after that; who is behind needs 66+, A9s+, AJo+, KQs (ICM: TT+, AK),
+  a premium hand when he went over a caller, or a price of 15 % or less. The hero is asked behind it, and a second time when it comes over his call (he may raise again only after a full raise, TDA 49-A). `overcall.ts` values his first call with the better of his two later answers. Only villains of the run do this: the drill, Study and the table have calls only.
 - A fold with players behind is no longer graded milder there: they were counted. Hand review grades calls of a 4bb shove with players behind for the same reason.
 
 ## 8. How push/fold drill tables are drawn (B-59, DRILL-3 2026-12-25)

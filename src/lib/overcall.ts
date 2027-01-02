@@ -31,7 +31,7 @@ function weightsOf(plan: HandPlan, strat: RunStrategy, turn: HeroStop, p: number
   // the run itself says who goes in: at the lowest draw every hand that ever does, at the highest only those that always do
   const isIn = (cls: number, u: number): boolean => {
     const r = resolveHand({ ...plan, cls: plan.cls.map((c, q) => (q === p ? cls : c)), u: plan.u.map((x, q) => (q === p ? u : x)) }, strat, turn.before);
-    return !!r.stop && r.others.includes(p) && r.acts?.[p] === turn.acts?.[p]; // a call and an all-in over the shove are different hands
+    return !!r.stop && r.acts?.[p] === turn.acts?.[p]; // a call and an all-in over the shove are different hands
   };
   return Float64Array.from(HAND_CLASSES, (_, cls) => (!isIn(cls, 0) ? 0 : isIn(cls, 1 - 1e-12) ? 1 : callFreq(strat, opener, p, cls, 1)));
 }
@@ -61,7 +61,9 @@ function sharedPrize(payouts: readonly number[], { place, ties = 0 }: Bust): num
 export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, deals = OVERCALL_DEALS, seed = plan.no): OvercallEv | null {
   const hero = plan.heroPos, n = plan.stacks.length, rand = rng(seed);
   const open = turn.stop.action === 'open', inNow = open ? turn.others : [turn.stop.opener, ...turn.others];
-  const draws = inNow.map((p) => ({ p, w: weightsOf(plan, strat, turn, p) }));
+  // who called and then folded to the all-in over the shove: his chips are in the pot and his cards gone
+  const gone = (turn.acts ?? []).flatMap((a, p) => (a === 'callFold' && p !== hero ? [p] : []));
+  const draws = [...inNow, ...gone].map((p) => ({ p, w: weightsOf(plan, strat, turn, p) }));
   if (draws.some(({ w }) => !w.some((x) => x > 0))) return null;
   const draw = draws.map(({ p, w }) => ({ p, next: drawer(w, rand) }));
   const { util, chipValue } = gameUtility(plan.game);
@@ -93,7 +95,7 @@ export function overcallEv(plan: HandPlan, strat: RunStrategy, turn: HeroStop, d
   const again = new Map<number, { call: [number, number]; quit: [number, number]; fold: number }[]>();
   for (let d = 0; d < deals; d++) {
     // who has folded stays out, also where `strat` would play his hand (settled ranges, manyCallers.ts): 2 = never
-    const cards = plan.cards.slice(), cls = plan.cls.slice(), u = plan.u.map((x, p) => ((before.length ? p !== hero : p < hero) && !inNow.includes(p) ? 2 : x));
+    const cards = plan.cards.slice(), cls = plan.cls.slice(), u = plan.u.map((x, p) => ((before.length ? p !== hero : p < hero) && !draws.some((y) => y.p === p) ? 2 : x));
     // every hand in the pot again when two of them share a card: the joint range, not one after the other
     for (let ok = false; !ok;) {
       used.fill(0);

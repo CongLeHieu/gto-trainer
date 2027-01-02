@@ -2,9 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { overcallEv } from '../src/lib/overcall';
 import { parseCard } from '../src/lib/cards';
-import { goesOver } from '../src/lib/callRules';
+import { goesOver, overcallOk } from '../src/lib/callRules';
 import { classOf, HAND_CLASSES } from '../src/lib/hands';
-import { defaultRunConfig, dealPlan, finishHand, freeDecision, handText, overcallRanges, resolveHand, startRun, type HandPlan, type HandResult, type HeroStop, type RunStrategy } from '../src/lib/tourneyRun';
+import { defaultRunConfig, dealPlan, finishHand, freeDecision, handText, overcallRanges, overcallSkip, resolveHand, startRun, type HandPlan, type HandResult, type HeroStop, type RunStrategy } from '../src/lib/tourneyRun';
+import type { StudyReport } from '../src/lib/study';
 import { sitePreset, withFieldSize } from '../src/lib/tournament';
 
 const base = withFieldSize(sitePreset('gg'), 200), idx = (l: string) => HAND_CLASSES.findIndex((h) => h.label === l);
@@ -60,6 +61,24 @@ describe('all-in over a short shove', () => {
     };
     expect(ev('KK')).toBeGreaterThan(3);
     expect(ev('T8o')).toBeLessThan(-0.5);
+  });
+  it('a caller who gave up before his second turn leaves his chips in the pot (realism 14, P-1)', () => {
+    const { plan, strat } = spot([3, 12, 11, 12], 2, ['7s 6s', 'Kh Td', '5c 5d', 'Ac Ad']), t = resolveHand(plan, strat, 'play') as HeroStop;
+    expect(t.acts).toEqual(['shove', 'callFold', 'call', 'over']);
+    const ev = overcallEv(plan, strat, t, 6000)!;
+    expect(Math.abs(ev.need! - t.toCall / (t.pot + t.toCall))).toBeLessThan(0.03);
+  });
+  it('an all-in for less than a full raise does not let the hero raise again (TDA 49-A); his chips in the pot count (R-1, R-2)', () => {
+    // 3bb is a raise of 2bb: 4.2bb on top is too small, 5bb is not
+    const at = (over: number) => resolveHand(...(Object.values(spot([3, 12, over, 12], 1, ['7s 6s', 'Kh Qd', 'Ac Ad', 'Qc Qs'])) as [HandPlan, RunStrategy]), 'play') as HeroStop;
+    expect([at(4.2).acts![2], at(4.2).canOver, at(5).canOver]).toEqual(['over', false, true]);
+    const all = spot([3, 11, 12, 12], 1, ['7s 6s', 'Kh Qd', 'Ac Ad', '9s 4d']), t = resolveHand(all.plan, all.strat, 'play') as HeroStop;
+    expect(t.toCall).toBeCloseTo(8, 9);
+    expect(overcallSkip(all.plan, t, {} as StudyReport)).toBeNull(); // all-in with the call: no side pot to play
+  });
+  it('behind an all-in by a pair or an ace 99 and AQs earn on chips, with prize money TT and AK; behind a caller premiums', () => {
+    const goes = (l: string, over: 'first' | 'later', icm = false) => overcallOk(idx(l), 1, 0.5, 0.35, false, over, icm);
+    expect([goes('99', 'first'), goes('AQs', 'first'), goes('A5s', 'first'), goes('99', 'first', true), goes('TT', 'first', true), goes('99', 'later')]).toEqual([true, true, false, false, true, false]);
   });
   it('both answers are kept in the run', () => {
     const run = startRun(base, { ...defaultRunConfig(base), start: 'mid' }, 5), plan = dealPlan(run), none = plan.stacks.map(() => new Array(169).fill(0));

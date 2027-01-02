@@ -583,12 +583,13 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
   const one = (x: number) => Math.round(10 * x) / 10;
   const antes = ante.reduce((a, x) => a + x, 0);
   const onTable = one(res?.paid ? antes + contested(res.paid) : antes + plan.stacks.reduce((a, _, p) => a + betOf(p), 0));
-  const callers = turn ? turn.others.filter((p) => actOf(p) === 'call') : [], overs = turn ? turn.others.filter((p) => actOf(p) === 'over') : [];
+  const callers = turn ? turn.others.filter((p) => actOf(p) === 'call') : [];
   const blindsIn = turn ? turn.others.filter((p) => broke[p]) : [];
   const decision: RunDecision | undefined = score ? run.decisions[run.decisions.length - 1] : undefined;
+  const mine = turn?.paid?.[hero] ?? blind[hero];
   /** Calling leaves him chips behind and someone else can be in with chips too: at a real table they would play on for a side pot. */
-  const checksDown = !!turn && node!.action === 'call' && live[hero] > blind[hero] + turn.toCall + 1e-9
-    && plan.stacks.some((_, p) => (callers.includes(p) || (p > hero && !turn.before)) && !broke[p] && live[p] > blind[hero] + turn.toCall + 1e-9);
+  const checksDown = !!turn && node!.action === 'call' && live[hero] > mine + turn.toCall + 1e-9
+    && plan.stacks.some((_, p) => (callers.includes(p) || (p > hero && !turn.before)) && !broke[p] && live[p] > mine + turn.toCall + 1e-9);
   /** After the shove two players or more still have chips: at a real table they play on for the side pot (BACKLOG B-135). */
   const shover = node ? (node.action === 'call' ? node.opener : hero) : -1;
   const sidePot = !!res?.paid && shover >= 0 && res.inHand.filter((p) => live[p] > res.paid![p] + 1e-9).length > 1;
@@ -627,7 +628,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
             : <>
               {blindsIn.length > 0 && `${blindsIn.map((p) => plan.labels[p]).join(', ')} đã all-in từ blind. `}
               {node!.action === 'open' ? (hero === 0 ? `Bạn nói đầu tiên ở ${plan.labels[hero]}.` : `Fold tới bạn ở ${plan.labels[hero]}.`)
-                : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${turn.before ? ', bạn call' : ''}${turn.others.filter((p) => !broke[p]).map((p) => (overs.includes(p) ? `, ${plan.labels[p]} all-in lại ${fmtStack(plan.stacks[p])}bb` : `, ${plan.labels[p]} call`)).join('')}. ${turn.before ? 'Lại tới lượt bạn ở' : 'Bạn ở'} ${plan.labels[hero]}.`}
+                : `${plan.labels[node!.opener]} shove ${fmtStack(plan.stacks[node!.opener])}bb${(turn.line ?? []).filter((x) => x.seat !== node!.opener && x.act !== 'fold').map(({ seat, act: a }) => `, ${seat === hero ? 'bạn' : plan.labels[seat]} ${a === 'over' ? `all-in lại ${fmtStack(plan.stacks[seat])}bb` : a === 'callFold' ? 'fold' : 'call'}`).join('')}. ${turn.before ? 'Lại tới lượt bạn ở' : 'Bạn ở'} ${plan.labels[hero]}.`}
               {' '}Pot <b>{fmtStack(turn.potAll)}bb</b>{turn.potAll - turn.pot > 0.05 && ` (${hero < plan.stacks.length - 1 && !turn.before ? 'lúc này bạn tranh được' : 'bạn thắng được tối đa'} ${fmtStack(turn.pot)}bb)`}{turn.toCall > 0 && <>, cần thêm <b>{fmtStack(turn.toCall)}bb</b> để call (cần khoảng {price}% equity nếu chỉ tính chip{icmMore && ', ICM đòi cao hơn'})</>}.
             </>}
       </p>
@@ -637,7 +638,8 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
         </div>
       )}
       {note && <p className="small muted dr-note">{note}</p>}
-      {asking && s.over && turn!.canOver && turn!.others.length > 0 && <p className="small muted">All-in lại ở đây không được chấm: chưa có số liệu cho việc người đã call sẽ làm gì. Raise nhỏ hơn all-in, bàn thật có khi được, ở đây chưa có.</p>}
+      {asking && s.over && turn!.canOver && turn!.others.length > 0 && <p className="small muted">All-in lại ở đây không được chấm: chưa có số liệu cho việc người đã call sẽ làm gì.</p>}
+      {asking && turn!.smaller && <p className="small muted">Bàn thật còn raise nhỏ hơn all-in, ở đây chưa có.</p>}
       {asking && s.over && bountyInPlay(plan, turn!, run.settings.eventType) && <p className="small muted">Bounty chưa được tính. Khi chip nói fold mà bạn có thể ăn bounty, câu này không chấm.</p>}
       {asking && checksDown && <p className="small muted">{act === answer ? `Sau khi ${isFree(turn!) ? 'check' : 'call'}, nếu còn người khác có chip thì ván đánh tiếp cho side pot.` : `Sau khi ${isFree(turn!) ? 'check' : 'call'}, bài mở hết tới river: bài tập này không có cược thêm ở side pot.`}</p>}
       {turn && s.free !== null && <p className="small muted" role={res ? 'status' : undefined}>Lượt này không chấm: {s.free}.</p>}
@@ -653,7 +655,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
           <p className="small muted">
             {s.over ? `Ước lượng: chơi thử hàng nghìn lần với range ${node!.action === 'open' ? 'call của những người sau bạn' : 'của những người đã vào pot'}, ${word} ${s.over.diff >= 0 ? 'lời' : 'lỗ'} khoảng ${score.stakeBb.toFixed(1)}bb so với fold. Range người call sau chỉ là quy tắc gần đúng, nên lệch dưới 0.3bb coi như ngang nhau.`
               : `Solver ${word} ${hand} ở đây ${Math.round(100 * (report?.freq[cls] ?? 0))}% số lần.`}
-            {odds ? ` Equity của ${hand} khoảng ${odds.have}%; call cần khoảng ${odds.need}%${icmMore ? ` (nếu chỉ tính chip${later ? ' và không ai call thêm' : ''}: ${price}%, phần chênh là ICM${later ? ' và người sau bạn' : ''})` : later ? `, đã tính cả người sau bạn có thể call (chưa tính họ: ${price}%)` : ''}.`
+            {odds ? ` Equity của ${hand} khoảng ${odds.have}%; call cần khoảng ${odds.need}%${icmMore ? ` (nếu chỉ tính chip${later ? ' và không ai call thêm' : ''}: ${price}%, phần chênh là ICM${later ? ' và người sau bạn' : ''})` : later ? `, đã tính cả người sau bạn có thể call hoặc all-in lại (chưa tính họ: ${price}%)` : ''}.`
               : price !== null && ` Giá call: cần khoảng ${price}% equity nếu chỉ tính chip${icmMore ? '; ICM đòi cao hơn' : ''}.`}
             {softened && ' Lời giải coi như người sau bạn luôn fold, nên fold được chấm nhẹ đi một bậc.'}
             {checksDown && act === answer && ` ${NO_LATER_BETS}`}
