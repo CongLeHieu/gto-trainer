@@ -123,12 +123,16 @@ export const BUFFER_HANDS = 3;
 export const DEEP_BUFFER_HANDS = 6;
 const MAX_JOBS = 2;
 
+/** Tables with seats this short (bb) are played out with many callers (manyCallers.ts), 1-3 s a hand on one thread (B-139). Exported for tests. */
+const PLAYED_OUT_BB = 6;
+export const playedOut = (c: Pick<DrillConfig, 'minBb' | 'source'>, level: DrillLevel | null): boolean => level === null && c.source !== 'table' && c.minBb < PLAYED_OUT_BB;
+
 /**
- * Two solving workers for the run (perf DRILL-1 F-1): a satellite event on 4+ cores. The other
+ * Two solving workers for the run (perf DRILL-1 F-1): a satellite event, or few bb (`slow`, B-139), on 4+ cores. The other
  * cores are idle and the CFR solves (median ~3 s, 1–3 hands) on one thread give ~0.6 hands/s,
  * under the ~0.75 a 1 s answer cadence uses; the second job in flight then runs on the second worker. Exported for tests.
  */
-export const dualSolver = (s: Pick<TournamentSettings, 'eventType'>, cores: number | undefined): boolean => s.eventType === 'satellite' && (cores ?? 0) >= 4;
+export const dualSolver = (s: Pick<TournamentSettings, 'eventType'>, cores: number | undefined, slow = false): boolean => (s.eventType === 'satellite' || slow) && (cores ?? 0) >= 4;
 
 /** A job's request on its lane's worker. */
 const solve = <T,>(job: Job, req: ComputeRequest, opts: ComputeOptions): Promise<T> => (job.lane ? computeSecond<T>(req, opts) : compute<T>(req, opts));
@@ -227,12 +231,14 @@ async function prepare(a: Active, g: number, signal: AbortSignal, job: Job): Pro
       draw = (nodes) => fieldSpot(a.settings, { ...cfg, nodes }, stage);
     }
     const spot = drawInBand(cfg.effBb, () => drawAtPos(cfg.heroPos, (anyNode) => draw(anyNode ? all : types)));
-    expectHands(job, expected(handsPerSolve(spot.game.mode)));
+    // played-out hands cost more than the solve they share: one at a time, so that the next one is there sooner
+    const count = playedOut(a.config, level) ? 1 : handsPerSolve(spot.game.mode);
+    expectHands(job, expected(count));
     // Satellite scenario (B-60) and field tables (DRILL-3 D-3: short-handed PKO final tables have any-two calls):
     // degenerate nodes are skipped. While the user waits (`urgent`), the worker solves only the first candidate's
     // sub-game; the other hands are the nodes it covers.
     const rs = (await solve<DrillSolution>(job, {
-      kind: 'drill', game: spot.game, nodes: spot.candidates, count: handsPerSolve(spot.game.mode), urgent: waiting,
+      kind: 'drill', game: spot.game, nodes: spot.candidates, count, urgent: waiting,
       ...(spot.sat !== undefined || cfg.stacks === 'field' ? { skipDegenerate: true } : {}),
     }, { signal, onProgress: progressOf(g, job) })).map((r) => solved(spot, r)).filter((s) => level !== 1 || level1Dealable(s.r, i < attempts / 2 ? CLEAR_VARIETY : 1));
     if (g === gen) {
@@ -350,7 +356,7 @@ function spawn() {
   if (!a || !ctl) return;
   const g = gen;
   // "Bàn của tôi" stays on one worker: its positions repeat from that worker's cache.
-  const lane = a.config.source !== 'table' && dualSolver(a.settings, pageCores()) && jobs.some((j) => j.lane === 0) ? 1 : 0;
+  const lane = a.config.source !== 'table' && dualSolver(a.settings, pageCores(), playedOut(a.config, runLevel(a))) && jobs.some((j) => j.lane === 0) ? 1 : 0;
   const job: Job = { hands: expected(expectedHands(a.config, runLevel(a))), lane };
   jobs.push(job);
   produce(a, g, ctl.signal, job).then(
