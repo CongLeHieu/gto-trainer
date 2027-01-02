@@ -617,7 +617,7 @@ export function HandView({ s, run, busy, act = answer, go = next, nextLabel = 'V
         label={`Bàn ${tableLabel(n)}`} hero={hero} pot={onTable} antes={antes} potLabel={over ? 'Pot đã chia' : res ? 'Pot' : undefined} board={res && res.inHand.length > 1 && !run.finish ? plan.board.slice(0, s.dealing?.n ?? 5) : undefined}
         seats={plan.labels.map((label, p) => {
           const t = seatText(p), inHand = t.cls !== 'fold';
-          return { label, stack: one(over && res ? res.final[p] : live[p] - betOf(p)), act: t.text, say: inHand && !!t.text && (over || t.cls !== 'shove'), inHand, allIn: !over && t.cls === 'shove', bet: res ? 0 : one(betOf(p)), cards: shown(p) ? plan.cards[p] : null };
+          return { label, stack: one(over && res ? res.final[p] : live[p] - betOf(p)), act: t.text, say: inHand && !!t.text && (over || t.cls !== 'shove'), inHand, allIn: !over && (t.cls === 'shove' || (t.cls === 'call' && live[p] - betOf(p) < 0.05)), bet: res ? 0 : one(betOf(p)), cards: shown(p) ? plan.cards[p] : null };
         })}
       ><Card c={plan.cards[hero][0]} /><Card c={plan.cards[hero][1]} /></SeatOval>
       {!!s.skipped.length && !res && <Skipped lines={s.skipped} />}

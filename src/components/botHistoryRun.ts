@@ -14,6 +14,8 @@ export const botHistory = moduleStore({
   err: '',
   /** The last hand could not be saved to the account. */
   saveErr: '',
+  /** The list of hands on "Đấu bot" opens when that page shows (link on "Hôm nay"). */
+  openList: false,
 });
 
 /** Whose history this is ('' signed out; null: not asked yet, or it failed to load). */

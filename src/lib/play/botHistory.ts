@@ -12,7 +12,7 @@ import { BOTS, BotId } from './bots';
 import type { PlayDecision, PlayStreet, PlayView } from './playHand';
 import { FLOP_SET_ID } from './flopSetId';
 import { bestOf, mainGrade } from './review';
-import { FLOP_SPOTS } from './spots';
+import { PLAY_SPOTS } from './spots';
 
 export type BotPot = Exclude<CalledPot, 'fourBetPot'>;
 export const BOT_POT_LABELS: Record<BotPot, string> = { srp: 'single raised pot (SRP)', threeBetPot: 'pot 3-bet', limpPot: 'pot limp', isoPot: 'pot limp, raise' };
@@ -33,7 +33,11 @@ export interface BotSpotSummary {
   bestAct: string;
   /** What the hand was dealt from, to play it again; absent for the unnamed opponent and the match. */
   again?: Again;
+  /** How the hand ended, with what the graded decisions alone do not show; absent in older rows. */
+  end?: HandEnd;
 }
+/** `asked`: all the decisions of the player. `net`: chips won or lost (bb). `board`: every card that came. */
+export interface HandEnd { asked: number; net: number; board: string }
 /** `seen`: the flops left out when this one was drawn. `set`: the flops shipped then (another set has other boards). */
 export interface Again { seed: number; opens: boolean; pot: BotPot; seen: number[]; set: string }
 export const setTag = FLOP_SET_ID.slice(0, 8);
@@ -70,7 +74,7 @@ const CARDS: Record<PlayStreet, number> = { preflop: 0, flop: 3, turn: 4, river:
 /** The graded decisions of a finished hand. `hidden`: the opponent's type was not known, so only the solver's grade is fair. */
 export function handDecisions(v: PlayView, handId: string, hidden: boolean, at = new Date(), again?: Again): BotDecision[] {
   const text = (cards: readonly number[]) => cards.map(cardToString).join(' ');
-  const pot = potOf(v.log);
+  const pot = potOf(v.log), end: HandEnd | undefined = v.result ? { asked: v.log.filter((d) => d.who === 'hero').length, net: Math.round(100 * v.result.net) / 100, board: text(v.board) } : undefined;
   return v.log.flatMap((d, i): BotDecision[] => {
     const g = d.who !== 'hero' ? null : hidden ? d : mainGrade(v.opponent, d);
     if (!g?.grade || !g.loss) return [];
@@ -81,7 +85,7 @@ export function handDecisions(v: PlayView, handId: string, hidden: boolean, at =
       spot: {
         spot: v.spot.id, stack: roundBb(v.spot.stackBb), seat: positionLabels(v.spot.players ?? 9)[v.hero.seat], ...(d.street === 'preflop' ? {} : { pot }),
         board: text(v.board.slice(0, CARDS[d.street])), cards: text(v.hero.cards), act: d.options[d.chosen].label, bestAct: d.options[best].label,
-        ...(again && !hidden ? { again } : {}),
+        ...(again && !hidden ? { again } : {}), ...(end ? { end } : {}),
       },
       created_at: at.toISOString(),
     }];
@@ -89,6 +93,7 @@ export function handDecisions(v: PlayView, handId: string, hidden: boolean, at =
 }
 
 const okText = (x: unknown, max = 40): x is string => typeof x === 'string' && x.length <= max;
+const readEnd = (x: unknown): boolean => isObject(x) && Number.isInteger(x.asked) && isNum(x.net) && Math.abs(x.net) <= RECORD_MAX_BB && okText(x.board);
 const okBb = (x: unknown): boolean => isNum(x) && x >= 0 && x <= RECORD_MAX_BB;
 /** A stored decision (untrusted) or null when malformed. */
 export function readBotDecision(x: unknown): BotDecision | null {
@@ -98,7 +103,7 @@ export function readBotDecision(x: unknown): BotDecision | null {
     && (x.bot === 'hidden' || BOTS.some((b) => b.id === x.bot)) && typeof x.hand === 'string' && HAND_BY_LABEL.has(x.hand)
     && has(ACTS, x.action) && has(ACTS, x.best) && has(GRADES, x.grade) && okBb(x.ev_loss_bb) && okBb(x.pot_bb)
     && okText(s.spot) && okBb(s.stack) && okText(s.seat) && (s.pot === undefined || has(Object.keys(BOT_POT_LABELS), s.pot))
-    && [s.board, s.cards, s.act, s.bestAct].every((t) => okText(t)) && (s.again === undefined || readAgain(s.again));
+    && [s.board, s.cards, s.act, s.bestAct].every((t) => okText(t)) && (s.again === undefined || readAgain(s.again)) && (s.end === undefined || readEnd(s.end));
   return ok ? (x as unknown as BotDecision) : null;
 }
 
@@ -168,7 +173,9 @@ export function botWorst(rows: readonly BotDecision[], max = 5): BotDecision[] {
 
 /** The hands of the history, newest first: their graded decisions in the order played, all the EV lost and the worst grade. */
 export function botHands(rows: readonly BotDecision[]): { id: string; rows: BotDecision[]; lost: number; worst: DrillGrade }[] {
-  return [...groupBy(rows, (r) => r.hand_id)].map(([id, g]) => ({
+  // a full history was cut by decisions: its oldest hand may have lost some
+  const all = [...groupBy(rows, (r) => r.hand_id)], whole = rows.length >= BOT_HISTORY_MAX && all.length > 1 ? all.slice(0, -1) : all;
+  return whole.map(([id, g]) => ({
     // one hand is saved at one time; the account numbers its decisions
     id, rows: [...g].sort((a, b) => STREETS.indexOf(a.street) - STREETS.indexOf(b.street) || (a.id ?? 0) - (b.id ?? 0)),
     lost: g.reduce((s, r) => s + r.ev_loss_bb, 0), worst: GRADES[Math.max(...g.map((r) => GRADES.indexOf(r.grade)))],
@@ -176,4 +183,6 @@ export function botHands(rows: readonly BotDecision[]): { id: string; rows: BotD
 }
 /** "A♠ K♦" from "As Kd". */
 export const suitText = (cards: string): string => cards.replace(/([2-9TJQKA])([cdhs])/g, (_, r: string, s: string) => r + SUIT_SYMBOLS['cdhs'.indexOf(s)]);
-export const botSpotLabel = (s: BotSpotSummary): string => FLOP_SPOTS.find((x) => x.id === s.spot)?.label ?? 'SB – BB tay đôi';
+/** A hand of "Giải tay đôi": played at any stack, the flops are of the nearest depth. */
+export const isMatch = (s: BotSpotSummary): boolean => !PLAY_SPOTS.some((x) => x.id === s.spot);
+export const botSpotLabel = (s: BotSpotSummary): string => PLAY_SPOTS.find((x) => x.id === s.spot)?.label ?? `Giải tay đôi, ${Math.round(10 * s.stack) / 10}bb`;

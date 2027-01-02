@@ -367,7 +367,7 @@ function BotLeaks({ retry }: { retry: () => void }) {
                   {no && <p className="small warn" role="alert">{no}</p>}
                 </details>
               )}
-              <p className="muted small">Với bot có điểm yếu, điểm so với cách khai thác tốt nhất; với bot GTO và đối thủ ẩn danh, so với solver. Mỗi quyết định tính tối đa 5bb. Mọi ván đã chơi nằm ở cuối trang <button className="link" onClick={() => go('bot')}>Đấu bot</button>.</p>
+              <p className="muted small">Với bot có điểm yếu, điểm so với cách khai thác tốt nhất; với bot GTO và đối thủ ẩn danh, so với solver. Mỗi quyết định tính tối đa 5bb. <button className="link" onClick={() => { botHistory.set({ openList: true }); go('bot'); }}>Xem các ván đã chơi với bot</button>.</p>
             </>
           )}
     </div>

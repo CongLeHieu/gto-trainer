@@ -95,7 +95,7 @@ export function preflopRow(rec: PfdDecision): TrainRow {
 /**
  * Identity of a decision, for the same answer seen twice: just answered in this page, and loaded back from the account
  * (another id, timestamp and rounding there). The decision time in ms tells repeats of one hand in a session apart; the
- * exercise "Gặp shove và call" has no clock, its stacks are new every hand.
+ * exercise "Gặp shove và call" had none in its first answers, its stacks are new every hand.
  */
 export const rowKey = ({ rec, src, kind }: TrainRow): string => [rec.session_id, rec.node, rec.hand, rec.spot.hero, rec.spot.opener, rec.action, rec.spot.ms ?? '', ...(src === 'pushfold' && kind === OVERCALL ? rec.spot.stacks : [])].join('|');
 

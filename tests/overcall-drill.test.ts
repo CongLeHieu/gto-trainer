@@ -5,7 +5,7 @@ import { HAND_CLASSES } from '../src/lib/hands';
 import { solveMultiPushFold } from '../src/lib/pushfoldMulti';
 import { dealOvercall, overcallErrors, overcallHand, overcallTable, redoOf, redoPlan } from '../src/lib/overcallDrill';
 import { drillRecord, drillStageOf, realShove } from '../src/lib/drill';
-import { pushfoldRow, reviewCards } from '../src/lib/leaks';
+import { joinRows, pushfoldRow, reviewCards } from '../src/lib/leaks';
 import { studyReport } from '../src/lib/study';
 import { sitePreset, withEventType, withFieldSize } from '../src/lib/tournament';
 import { defaultRunConfig, finishHand, onPost, overcallRanges, realRanges, resolveHand, type HandResult, type HeroStop } from '../src/lib/tourneyRun';
@@ -78,7 +78,7 @@ describe('dealOvercall', () => {
       met++;
       const plan = overcallHand(dealt.plan, studyReport(m, dealt.plan.game, sol, dealt.turn.stop, { bf: false }), false, rand)!, at = new Date(2026, 11, 1);
       const score = { action: 'play', grade: 'blunder', lossBb: 2, stakeBb: 5, lossShare: null } as never;
-      const save = (replay: boolean) => JSON.parse(JSON.stringify(drillRecord({ ...plan, stage: drillStageOf(plan.settings.stage) }, dealt.turn.stop, plan.cls[plan.heroPos], score, 'x', at, { others: dealt.turn.others, redo: redoOf(t.seed, 'nearBubble', plan), replay })));
+      const save = (replay: boolean, ms = 1200) => JSON.parse(JSON.stringify(drillRecord({ ...plan, stage: drillStageOf(plan.settings.stage) }, dealt.turn.stop, plan.cls[plan.heroPos], score, 'x', at, { others: dealt.turn.others, ms, redo: redoOf(t.seed, 'nearBubble', plan), replay })));
       const rec = save(false), again = redoPlan(s, rec)!;
       expect(again.plan).toEqual(plan);
       expect(again.from).toEqual(dealt.from);
@@ -86,6 +86,8 @@ describe('dealOvercall', () => {
       expect(JSON.stringify(rec.spot).length).toBeLessThan(2000); // the account takes 4000
       const row = pushfoldRow(rec)!;
       expect(reviewCards([row]).cards.map((c) => c.key)).toEqual([pushfoldRow(save(true))!.card]);
+      // the same wrong answer again on a page left open is another answer (realism 15, R-1)
+      expect(joinRows([row], [row, pushfoldRow(save(true, 3400))!])).toHaveLength(2);
       expect(redoPlan(withFieldSize(s, 500), rec)).toBeNull();
       expect(redoPlan(withEventType(s, 'pko'), rec)).toBeNull();
       expect(redoPlan({ ...s, tableSize: 8 }, rec)).toBeNull();

@@ -69,4 +69,7 @@
 .pb-hands > li { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .pb-hands > li:last-child { border-bottom: none; }
 .pb-hands ol { margin: 4px 0; padding-left: 20px; }
-@media (pointer: coarse) { .pb-hands summary { padding: 6px 0; } .pb-hands button.link { min-height: 32px; } }
+.pb-hands ol li { padding: 3px 0; }
+.pb-hands .nowrap { white-space: nowrap; }
+.pb-hands summary { cursor: pointer; }
+@media (pointer: coarse) { .pb-hands summary { min-height: var(--tap); align-content: center; } .pb-hands button.link { min-height: var(--tap); } }

@@ -26,5 +26,5 @@ const { chromium } = require('playwright');
     const q = await ask(); console.log('again:', asked.includes(q), q); if (shot && !i) await page.screenshot({ path: `${shot}-again.png` });
     await page.keyboard.press('f'); await page.locator('.tr-result').waitFor(); await page.waitForTimeout(600); await page.getByRole('button', { name: /Câu tiếp/ }).click();
   }
-  await ask(); console.log('then a new hand:', !(await page.getByText('Ôn lại: đúng ván').count())); await nav('Hôm nay'); await page.waitForTimeout(800); console.log('step after:', (await step.innerText()).replace(/\s+/g, ' '), errors); await b.close();
+  await ask(); console.log('then a new hand:', !(await page.getByText('Ôn lại đúng ván').count())); await nav('Hôm nay'); await page.waitForTimeout(800); console.log('step after:', (await step.innerText()).replace(/\s+/g, ' '), errors); await b.close();
 })().catch((e) => { console.error(e.message.slice(0, 600)); process.exit(1); });

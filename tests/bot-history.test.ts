@@ -1,7 +1,7 @@
 // The hands against the bots in the training plan (T-11e).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BotDecision, botDir, botHands, botLeaks, botWorst, BOT_DB_KEEP, handDecisions, readBotDecision, readBotHistory, setTag, suitText } from '../src/lib/play/botHistory';
+import { BotDecision, botDir, botHands, botLeaks, botSpotLabel, botWorst, BOT_DB_KEEP, BOT_HISTORY_MAX, isMatch, handDecisions, readBotDecision, readBotHistory, setTag, suitText } from '../src/lib/play/botHistory';
 import { GTO_BOT, botOf } from '../src/lib/play/bots';
 import { drawFlop } from '../src/lib/play/playHand';
 import { rng } from '../src/lib/cards';
@@ -27,6 +27,20 @@ describe('decisions against the bots', () => {
     expect(botHands(rows)[0].rows.map((r) => r.id)).toEqual([7, 8, 9]);
     expect(botHands(rows)[0].lost).toBeCloseTo(1.1);
     expect(suitText('As Kd')).toBe('A♠ K♦');
+  });
+  it('says what the graded decisions leave out: the other turns, the whole board, the result (realism 15, R-4)', () => {
+    const done = { ...view([open, call, flop, ungraded]), result: { net: -12.345 } } as unknown as PlayView, rows = handDecisions(done, 'h', false);
+    expect(rows[1].spot.end).toEqual({ asked: 3, net: -12.34, board: 'Kh 8h 5c 2s 7d' });
+    expect(readBotHistory(JSON.parse(JSON.stringify(rows)))).toEqual(rows);
+    for (const end of [3, { asked: 1.5, net: 0, board: '' }, { asked: 1, net: 1e9, board: '' }, { asked: 1, net: 0 }]) expect(readBotDecision({ ...rows[0], spot: { ...rows[0].spot, end } })).toBeNull();
+  });
+  it('names a match hand with its own stack, and leaves out a hand the limit may have cut (realism 15, R-3, R-7)', () => {
+    const [x] = handDecisions(view([open, call]), 'h', false);
+    expect([botSpotLabel(x.spot), isMatch(x.spot)]).toEqual(['BTN – BB, 40bb', false]);
+    expect([botSpotLabel({ ...x.spot, spot: 'hu40', stack: 34.84 }), isMatch({ ...x.spot, spot: 'hupf' })]).toEqual(['Giải tay đôi, 34.8bb', true]);
+    const rows = Array.from({ length: BOT_HISTORY_MAX }, (_, i) => ({ ...x, hand_id: `h${i >> 1}` }));
+    expect(botHands(rows)).toHaveLength(BOT_HISTORY_MAX / 2 - 1);
+    expect(botHands(rows.slice(1))).toHaveLength(BOT_HISTORY_MAX / 2);
   });
   it('keeps the graded choices of the player only, with the board of their street', () => {
     const rows = handDecisions(view([open, call, flop, ungraded]), 'h1', false);
