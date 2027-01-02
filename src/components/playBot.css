@@ -63,3 +63,10 @@
 .pb-bar > span { display: block; height: 100%; background: var(--muted); }
 .pb-true .pb-bar > span { background: var(--accent); }
 .pb-notes .pb-clear :is(th, td) { font-weight: 700; }
+
+/* B-131: the hands played so far */
+.pb-hands { list-style: none; padding: 0; margin: 8px 0; }
+.pb-hands > li { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.pb-hands > li:last-child { border-bottom: none; }
+.pb-hands ol { margin: 4px 0; padding-left: 20px; }
+@media (pointer: coarse) { .pb-hands summary { padding: 6px 0; } .pb-hands button.link { min-height: 32px; } }

@@ -6,6 +6,7 @@ import './playBot.css';
 import { botHistory, setBotPlayer } from './botHistoryRun';
 import { GradeBadge } from './GradeBadge';
 import { act, canRepeat, dealHand, HIDDEN, inPlay, openSession, PlayConfig, playStore, repeatHand, resetTotals, sessionOver, setConfig, settingsOf, spotsOf } from './playBotRun';
+import { BotHands } from './PlayHands';
 import { PlayHidden } from './PlayHidden';
 import { HandReview, HandTable, usePlayKeys } from './PlayTable';
 import { positionLabels } from '../lib/chips';
@@ -129,6 +130,7 @@ export function PlayBot({ uid = '' }: { uid?: string }) {
             </p>
           </details>
         </div>
+        <BotHands uid={uid} busy={inPlay(st)} />
       </div>
     </div>
   );

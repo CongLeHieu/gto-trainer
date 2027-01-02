@@ -1,6 +1,6 @@
 // The player's graded decisions against the bots (T-11e): the record kept in the account (supabase/schema.sql bot_decisions) or in this
 // browser, and what the training plan reads from it. Pure; loading and saving in components/botHistoryRun.ts.
-import { cardToString } from '../cards';
+import { cardToString, SUIT_SYMBOLS } from '../cards';
 import { positionLabels } from '../chips';
 import { DrillGrade, GRADES, groupBy, isGood, RECORD_MAX_BB, roundBb } from '../drill';
 import { FEW_N, LEAK_MIN_MISTAKES, LEAK_MIN_N, LeakDir } from '../leaks';
@@ -165,4 +165,15 @@ export function botWorst(rows: readonly BotDecision[], max = 5): BotDecision[] {
   const seen = new Set<string>();
   return rows.filter((r) => !isGood(r.grade)).sort((a, b) => b.ev_loss_bb - a.ev_loss_bb).filter((r) => !seen.has(r.hand_id) && seen.add(r.hand_id)).slice(0, max);
 }
+
+/** The hands of the history, newest first: their graded decisions in the order played, all the EV lost and the worst grade. */
+export function botHands(rows: readonly BotDecision[]): { id: string; rows: BotDecision[]; lost: number; worst: DrillGrade }[] {
+  return [...groupBy(rows, (r) => r.hand_id)].map(([id, g]) => ({
+    // one hand is saved at one time; the account numbers its decisions
+    id, rows: [...g].sort((a, b) => STREETS.indexOf(a.street) - STREETS.indexOf(b.street) || (a.id ?? 0) - (b.id ?? 0)),
+    lost: g.reduce((s, r) => s + r.ev_loss_bb, 0), worst: GRADES[Math.max(...g.map((r) => GRADES.indexOf(r.grade)))],
+  })).sort((a, b) => Date.parse(b.rows[0].created_at) - Date.parse(a.rows[0].created_at));
+}
+/** "A♠ K♦" from "As Kd". */
+export const suitText = (cards: string): string => cards.replace(/([2-9TJQKA])([cdhs])/g, (_, r: string, s: string) => r + SUIT_SYMBOLS['cdhs'.indexOf(s)]);
 export const botSpotLabel = (s: BotSpotSummary): string => FLOP_SPOTS.find((x) => x.id === s.spot)?.label ?? 'SB – BB tay đôi';

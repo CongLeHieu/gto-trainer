@@ -1,7 +1,7 @@
 // The hands against the bots in the training plan (T-11e).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BotDecision, botDir, botLeaks, botWorst, BOT_DB_KEEP, handDecisions, readBotDecision, readBotHistory, setTag } from '../src/lib/play/botHistory';
+import { BotDecision, botDir, botHands, botLeaks, botWorst, BOT_DB_KEEP, handDecisions, readBotDecision, readBotHistory, setTag, suitText } from '../src/lib/play/botHistory';
 import { GTO_BOT, botOf } from '../src/lib/play/bots';
 import { drawFlop } from '../src/lib/play/playHand';
 import { rng } from '../src/lib/cards';
@@ -20,6 +20,14 @@ const flop = d({ who: 'hero', street: 'flop', options: [opt('fold', 'Fold'), opt
 const ungraded = d({ who: 'hero', street: 'turn', options: [opt('check', 'Check'), opt('bet', 'Bet 4bb')], chosen: 0, noGrade: 'thin' });
 
 describe('decisions against the bots', () => {
+  it('lists the hands newest first, their decisions in order (B-131)', () => {
+    const [pre] = handDecisions(view([open, call, flop]), 'old', false, new Date(2026, 11, 1)), at = new Date(2026, 11, 2).toISOString();
+    const rows: BotDecision[] = [{ ...pre, hand_id: 'new', street: 'flop', id: 9, grade: 'mistake', ev_loss_bb: 1, created_at: at }, { ...pre, hand_id: 'new', street: 'flop', id: 8, grade: 'best', ev_loss_bb: 0, created_at: at }, { ...pre, hand_id: 'new', id: 7, created_at: at }, pre];
+    expect(botHands(rows).map((h) => [h.id, h.rows.map((r) => r.street), h.worst])).toEqual([['new', ['preflop', 'flop', 'flop'], 'mistake'], ['old', ['preflop'], 'correct']]);
+    expect(botHands(rows)[0].rows.map((r) => r.id)).toEqual([7, 8, 9]);
+    expect(botHands(rows)[0].lost).toBeCloseTo(1.1);
+    expect(suitText('As Kd')).toBe('A♠ K♦');
+  });
   it('keeps the graded choices of the player only, with the board of their street', () => {
     const rows = handDecisions(view([open, call, flop, ungraded]), 'h1', false);
     expect(rows.map((r) => [r.street, r.facing, r.action, r.best, r.grade, r.ev_loss_bb])).toEqual([['preflop', true, 'call', 'raise', 'correct', 0.1], ['flop', true, 'fold', 'call', 'blunder', 2]]);

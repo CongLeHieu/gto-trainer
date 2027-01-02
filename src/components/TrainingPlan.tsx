@@ -15,10 +15,9 @@ import { Term } from './Term';
 import { go, Place } from './places';
 import { planBar } from './trainerView';
 import { useOpenSettings, useTournamentSettings } from './TournamentSettings';
-import { SUIT_SYMBOLS } from '../lib/cards';
 import { EVENT_LABELS, tableLabel } from '../lib/tournament';
 import { planMinutes, PlanStep, REVIEW_MAX, stepHands, stepTitle } from '../lib/dailyPlan';
-import { BotDecision, botLeaks, botSpotLabel, botWorst, BOT_HISTORY_MAX, BOT_POT_LABELS } from '../lib/play/botHistory';
+import { BotDecision, botLeaks, botSpotLabel, botWorst, BOT_HISTORY_MAX, BOT_POT_LABELS, suitText as suited } from '../lib/play/botHistory';
 import { SITUATION_LABELS } from '../lib/hhAnalysis';
 import { realLeaks, realWorst, REAL_MAX } from '../lib/realHands';
 import { HANDS_A_DAY, handsToday } from '../lib/play/handsToday';
@@ -240,7 +239,6 @@ function Leaks({ leaks, n, play }: { leaks: LeakGroup[]; n: number; play: (group
 }
 
 /** "Ah 5h" as "A♥ 5♥". */
-const suited = (cards: string) => cards.replace(/([2-9TJQKA])([cdhs])/g, (_, r: string, s: string) => r + SUIT_SYMBOLS['cdhs'.indexOf(s)]);
 const MODEL_TEXT = { chip: 'theo chip', bounty: 'theo chip và bounty', icm: 'theo ICM' } as const;
 
 /** The player's own tournament hands (T-8b): where they lose most, and the drill of it. */
@@ -369,7 +367,7 @@ function BotLeaks({ retry }: { retry: () => void }) {
                   {no && <p className="small warn" role="alert">{no}</p>}
                 </details>
               )}
-              <p className="muted small">Với bot có điểm yếu, điểm so với cách khai thác tốt nhất; với bot GTO và đối thủ ẩn danh, so với solver. Mỗi quyết định tính tối đa 5bb.</p>
+              <p className="muted small">Với bot có điểm yếu, điểm so với cách khai thác tốt nhất; với bot GTO và đối thủ ẩn danh, so với solver. Mỗi quyết định tính tối đa 5bb. Mọi ván đã chơi nằm ở cuối trang <button className="link" onClick={() => go('bot')}>Đấu bot</button>.</p>
             </>
           )}
     </div>
