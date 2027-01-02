@@ -142,12 +142,16 @@ describe('hand buffer (DrillRun), QA DRILL-1 R-1 / R-3 / R-4 / F-1', () => {
     const { dualSolver } = await import('../src/components/DrillRun');
     const sat = withEventType(gg, 'satellite');
     expect([dualSolver(sat, 4), dualSolver(sat, 8), dualSolver(sat, 2), dualSolver(sat, undefined), dualSolver(gg, 8)]).toEqual([true, true, false, false, false]);
+    // B-139: tables played out with many callers too; only own random tables from under 6bb, never a level
+    const { playedOut } = await import('../src/components/DrillRun');
+    expect([dualSolver(gg, 4, true), dualSolver(gg, 2, true)]).toEqual([true, false]);
+    expect([playedOut({ minBb: 2, source: 'random' }, null), playedOut({ minBb: 2, source: 'random' }, 2), playedOut({ minBb: 2, source: 'table' }, null), playedOut({ minBb: 6, source: 'random' }, null)]).toEqual([true, false, false, false]);
   });
 
   // Tự chọn, bubble, ICM, random stacks: the 3-hand buffer (BUFFER_HANDS).
   const custom = async () => {
     const r = await setup(null);
-    return { ...r, config: { ...r.config, stage: 'bubble' as const, model: 'icm' as const, stacks: 'random' as const } };
+    return { ...r, config: { ...r.config, stage: 'bubble' as const, model: 'icm' as const, stacks: 'random' as const, minBb: 8 } };
   };
   /** Settles every request in flight with `n` hands until no new request comes. */
   const drain = async (n: number) => {
