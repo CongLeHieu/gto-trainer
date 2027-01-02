@@ -305,7 +305,8 @@ const more = async (p) => { await p.locator('.lk-more').waitFor(); const c = p.l
     // CLR-1 B-107: the verdict leads with bb; $EV (≤ 2 decimals) and % pool (2 decimals) are one row of the EV table.
     rec('drill: ICM verdict in bb, $EV row in buy-ins and % pool', !/— mất (?![\d.]+bb)/.test(fbText)
       && /\$EV.*?[\d.]+ buy-in \(<?\d+\.\d{2}% pool\)/.test(fbText), fbText.slice(0, 200));
-    // DRILL-2 Part A AC 1: Chia lại twice, Huỷ, then Thử lại / Tiếp: the solves are cancelled cooperatively, no new Worker.
+    // DRILL-2 Part A AC 1: Chia lại twice, Huỷ, then Thử lại / Tiếp: the solves are cancelled cooperatively, no new Worker
+    // (one more may be the drill's second solver, started with few bb: dualSolver, B-139; restarts would add two or more).
     const workers0 = await page.evaluate(() => window.__workers);
     const decisions0 = +(await session());
     await openSetup(page);
@@ -320,7 +321,7 @@ const more = async (p) => { await p.locator('.lk-more').waitFor(); const c = p.l
     else if (await page.locator('.dr-feedback').count()) await page.keyboard.press('Space');
     await page.waitForFunction(() => document.querySelector('.dr-spot .hand .card') && !document.querySelector('.dr-feedback'), null, { timeout: 60000 });
     const workers1 = await page.evaluate(() => window.__workers);
-    rec('drill: Chia lại ×2 + Huỷ + Thử lại construct no new Worker (cooperative cancel)', workers0 > 0 && workers1 === workers0, `${workers0} → ${workers1}`);
+    rec('drill: Chia lại ×2 + Huỷ + Thử lại construct no new Worker (cooperative cancel)', workers0 > 0 && workers1 <= workers0 + 1, `${workers0} → ${workers1}`);
     rec('drill: a hand is shown after the cancel', (await page.locator('.dr-spot .hand .card').count()) === 2);
     rec('drill: the session still counts after the cancel', +(await session()) >= decisions0, `${decisions0} → ${await session()}`);
   }
@@ -913,7 +914,7 @@ const more = async (p) => { await p.locator('.lk-more').waitFor(); const c = p.l
   {
     const timing = await page.locator('.study-results p', { hasText: 'exploitability' }).first().textContent();
     const stWorkers1 = await page.evaluate(() => window.__workers);
-    rec('study: after 2 drill Chia lại (no new Worker) the same game comes from the worker cache ("(cache)")', /\(cache\)/.test(timing) && stWorkers1 === stWorkers0, `${timing.trim().slice(-40)}; Workers ${stWorkers0} → ${stWorkers1}`);
+    rec('study: after 2 drill Chia lại (no new Worker) the same game comes from the worker cache ("(cache)")', /\(cache\)/.test(timing) && stWorkers1 <= stWorkers0 + 1, `${timing.trim().slice(-40)}; Workers ${stWorkers0} → ${stWorkers1}`);
   }
   await page.getByLabel('Vị trí hero').selectOption({ label: 'BTN' });
   await stIdle();
